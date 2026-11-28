@@ -72,7 +72,7 @@ For a Wassel-managed ad account, the wallet holds budget × (1 + the `ads_spend`
 | `config/marketing-compliance.json` `landingPageChecksEnabled`, plus env `APP_MARKETING_LANDING_CHECK_ENABLED` | Off |
 | `config/marketing-compliance.json` `aiPolicyReadingEnabled` (advisory only) | Off |
 | `config/social-connect.json` `connectEnabled`, `platforms.meta.enabled`, plus env `APP_CONNECT_ENABLED` | Off |
-| `config/social-adapters.json` `metaOrganicEnabled`, plus env `APP_META_ORGANIC_ENABLED` | Off |
+| `config/social-adapters.json` `metaOrganicEnabled`, plus env `APP_META_ORGANIC_ENABLED` | On in config since 28 Nov for the TEST recordings; off without the env flag and while automatic publishing is off |
 
 Everything added for social and ads is off. Turning on a Wassel-managed campaign also needs the holds switch, so spending stays refused there until the wallet capability is switched on. That now includes the environment's own Meta account (above): **Meta turn-on needs `holdsEnabled` and `APP_ADS_HOLDS_ENABLED=true`.**
 

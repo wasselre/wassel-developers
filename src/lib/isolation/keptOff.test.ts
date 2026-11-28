@@ -21,6 +21,8 @@ describe('switches kept off for the TEST Connect recordings', () => {
     expect(metaAds.writesEnabled).toBe(false);
     expect(platformDataDeletionCapability.enabled).toBe(false);
     expect(Object.values(metaBillingCapability).every(enabled => enabled === false)).toBe(true);
-    expect(socialAdapters.metaOrganicEnabled).toBe(false);
+    // 28 Nov, Meta App Review clips 7–10: metaOrganicEnabled and metaPostResultsEnabled are on in config, and each still
+    // needs its env switch on the deployment. Facebook post results stay off until read_insights is in the login configuration.
+    expect(socialAdapters.metaFacebookPostResultsEnabled).toBe(false);
   });
 });

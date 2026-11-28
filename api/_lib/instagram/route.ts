@@ -56,7 +56,8 @@ export function isInHouseDestination(destination: SocialDestination | undefined 
 type Environment = Record<string, string | undefined>;
 
 /**
- * Wassel's own posting switch for a platform. Every one is off by default.
+ * Wassel's own posting switch for a platform. Every one is off by default, except Meta's config switch (on since
+ * 28 Nov for the TEST recordings), which still needs APP_META_ORGANIC_ENABLED on the deployment.
  * Instagram and Facebook also need B7's Meta picker on (`metaAdAccountPickerEnabled`): the picker is
  * where the client chooses the one Page and Instagram account used for ads and posts, so the own
  * connection never starts without a way to make that choice (B1 recheck R1).

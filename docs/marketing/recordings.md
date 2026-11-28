@@ -108,7 +108,7 @@ For: `instagram_manage_insights` (and `read_insights` only once Facebook post re
 4. If Meta refuses a post or asks the app to slow down, show its plain-language state beside that post. Earlier automatic-publishing numbers and their source/time remain visible.
 
 - **Owner needed:** none.
-- **Blocked by:** activation on TEST and live observation, not by B10 code. Technical: `config/social-adapters.json` `metaPostResultsEnabled: true`; env `APP_META_POST_RESULTS_ENABLED=true`; the Meta connection must grant `instagram_manage_insights`. Leave `metaFacebookPostResultsEnabled` and `APP_META_FACEBOOK_POST_RESULTS_ENABLED` off: they need `read_insights` in configuration `1761920818632709`, in the app's permissions and in App Review first. M-R2/M-R3 supply the published posts. The implementation and synthetic tests do not prove a live Meta response; record this screen before submitting.
+- **Blocked by:** activation on TEST and live observation, not by B10 code. Technical: `config/social-adapters.json` `metaPostResultsEnabled: true` (on since 28 Nov); env `APP_META_POST_RESULTS_ENABLED=true`; the Meta connection must grant `instagram_manage_insights`. Leave `metaFacebookPostResultsEnabled` and `APP_META_FACEBOOK_POST_RESULTS_ENABLED` off: they need `read_insights` in configuration `1761920818632709`, in the app's permissions and in App Review first. M-R2/M-R3 supply the published posts. The implementation and synthetic tests do not prove a live Meta response; record this screen before submitting.
 - Technical: wd-test `APP_META_CLIENT_ID`, `APP_META_CLIENT_SECRET`, `APP_META_CONFIG_ID`; `config/social-connect.json` `platforms.meta.enabled: true`; `metaAdAccountPickerEnabled: true`.
 
 ### M-R5. Create a paused campaign

@@ -103,9 +103,20 @@ describe('per-platform route selection (B1)', () => {
 });
 
 describe('switches and markers', () => {
-  it('keeps every own connection off by default, whatever the environment says', () => {
+  it('keeps every non-Meta own connection off by default, whatever the environment says', () => {
     const env = { APP_META_ORGANIC_ENABLED: 'true', APP_TIKTOK_ENABLED: 'true', APP_SNAPCHAT_ENABLED: 'true', APP_LINKEDIN_ENABLED: 'true', APP_X_ENABLED: 'true' };
-    for (const platform of PUBLISH_PLATFORMS) expect(inHouseSwitchOn(platform, env)).toBe(false);
+    for (const platform of PUBLISH_PLATFORMS.filter(item => item !== 'instagram' && item !== 'facebook')) expect(inHouseSwitchOn(platform, env)).toBe(false);
+  });
+
+  it('keeps the own Meta connection off on a deployment without APP_META_ORGANIC_ENABLED or the picker', () => {
+    // metaOrganicEnabled is on in config for the TEST recordings (28 Nov); each deployment still decides by its env.
+    for (const platform of ['instagram', 'facebook'] as const) {
+      expect(inHouseSwitchOn(platform, {}, { picker: () => true })).toBe(false);
+      expect(inHouseSwitchOn(platform, { APP_META_ORGANIC_ENABLED: 'false' }, { picker: () => true })).toBe(false);
+      expect(inHouseSwitchOn(platform, { APP_META_ORGANIC_ENABLED: 'true' }, { picker: () => false })).toBe(false);
+      expect(inHouseSwitchOn(platform, { APP_META_ORGANIC_ENABLED: 'true' }, { picker: () => true })).toBe(true);
+      expect(inHouseSwitchOn(platform, { APP_META_ORGANIC_ENABLED: 'true' }, { organic: false, picker: () => true })).toBe(false);
+    }
   });
 
   it('selects the bridge only for the platforms the config names', () => {

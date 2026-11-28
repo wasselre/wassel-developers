@@ -132,7 +132,7 @@ Each platform's posts go one of two ways, chosen per platform by `api/_lib/insta
 2. Otherwise **bundle.social**, when it is selected for the platform in `config/social-adapters.json` (`"bundle"`) and set up for the company.
 3. Otherwise the platform cannot be posted to, and the screen says why.
 
-| Platform | Own-route switch (all `false` today) | Env (must be `true`) | bundle.social selected |
+| Platform | Own-route switch (`false` today, except `metaOrganicEnabled`: on in config since 28 Nov for the TEST recordings) | Env (must be `true`) | bundle.social selected |
 | --- | --- | --- | --- |
 | Instagram, Facebook | `config/social-adapters.json` `metaOrganicEnabled`, **and** `config/social-connect.json` `metaAdAccountPickerEnabled` | `APP_META_ORGANIC_ENABLED` | Instagram yes, Facebook no |
 | TikTok | `config/ad-platforms.json` `platforms.tiktok.organicEnabled` | `APP_TIKTOK_ENABLED` | yes |

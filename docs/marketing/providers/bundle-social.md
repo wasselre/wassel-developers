@@ -45,7 +45,7 @@ post is always followed on the route it was sent on, even if the platform's rout
 | Switch | Where | Default |
 | --- | --- | --- |
 | Automatic publishing (both routes) | `config/bundle-social.json` `automaticPublishingEnabled` + env `APP_INSTAGRAM_ENABLED=true`, service key, `CRON_SECRET` | off |
-| Instagram and Facebook, own connection | `config/social-adapters.json` `metaOrganicEnabled` + env `APP_META_ORGANIC_ENABLED=true` + B7's Meta picker (`config/social-connect.json` `metaAdAccountPickerEnabled`, which needs `connectEnabled` and `platforms.meta.enabled`) | off |
+| Instagram and Facebook, own connection | `config/social-adapters.json` `metaOrganicEnabled` + env `APP_META_ORGANIC_ENABLED=true` + B7's Meta picker (`config/social-connect.json` `metaAdAccountPickerEnabled`, which needs `connectEnabled` and `platforms.meta.enabled`) | on in config since 28 Nov (TEST recordings); off without the env flag, and nothing posts while automatic publishing is off |
 | TikTok, own connection | `config/ad-platforms.json` `tiktok.organicEnabled` + env `APP_TIKTOK_ENABLED=true` | off |
 | Snapchat, own connection | `snapchat.organicEnabled` + `snapchatAllowlisted` + env `APP_SNAPCHAT_ENABLED=true` | off |
 | LinkedIn, own connection | `linkedin.organicEnabled` + env `APP_LINKEDIN_ENABLED=true` | off |

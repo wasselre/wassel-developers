@@ -18,7 +18,7 @@ This supports platform-review recordings M-R1, G-R1, and T-R1. See [`docs/market
 
 ## What stays off and why
 
-- **Posting, organic routes, and automatic publishing:** `config/bundle-social.json`, `config/social-adapters.json`, and every ad-platform `organicEnabled` stay off. `vercel.json` has no cron. Publishing needs its own reviewed change and publishing cron.
+- **Posting, organic routes, and automatic publishing:** `config/bundle-social.json`, `config/social-adapters.json`, and every ad-platform `organicEnabled` stay off. Exception since 28 November: two Meta values in `config/social-adapters.json` are on in config and still need their env flags; see the last section. `vercel.json` has no cron. Publishing needs its own reviewed change and publishing cron.
 - **Ads writes and turn-on:** `config/meta-ads.json` keeps `writesEnabled: false`, and every ad-platform `adsEnabled` stays false. This change does not set `APP_META_DRAFTS_ENABLED`, `APP_META_WORKFLOW_ENABLED`, `APP_META_MANAGE_ENABLED`, or `APP_META_SPENDING_ENABLED`.
 - **Later Google and TikTok recordings:** `APP_GOOGLE_ADS_ENABLED` and `google_ads.adsEnabled` are for G-R2 and G-R3 only. `APP_TIKTOK_ENABLED` and `tiktok.organicEnabled` are for T-R2 only. This change does not set them; they remain in "Leave unset".
 - **Wallet holds and settlement:** `config/ads-billing.json` stays off.
@@ -99,3 +99,33 @@ Connected accounts stay as rows. Disconnect them in `/m/connections` first if th
 ## Customers
 
 No other company gets this until `scripts/fleet/rollout.mjs` moves `release`. That command must not run for this change.
+
+## Meta posting and post results in config (28 November, Meta App Review clips 7–10)
+
+Two values in `config/social-adapters.json` are now on. They reach TEST through `main` only. Each also needs its own environment flag on the deployment, so a company without the flag sees no change (`api/_lib/instagram/route.test.ts`, `api/_lib/social/metaPostResults.test.ts`):
+
+- `metaOrganicEnabled: true`. Needs `APP_META_ORGANIC_ENABLED=true` and the picker's `APP_CONNECT_ENABLED=true`. It changes nothing while automatic publishing is off: every channel stays "publishing off" (`api/_lib/instagram/route.ts`).
+- `metaPostResultsEnabled: true`. Needs `APP_META_POST_RESULTS_ENABLED=true`. Instagram post results only. `metaFacebookPostResultsEnabled` stays off until `read_insights` is in configuration `1761920818632709`, in the app's permissions and in App Review.
+
+**Still off, and why:** `config/bundle-social.json` `automaticPublishingEnabled` and the `/api/cron/instagram` timer in `vercel.json`. They go together (`scripts/audit-isolation.mjs`).
+
+- The committed `false` is what stops an accidentally true `APP_INSTAGRAM_ENABLED` from posting on any company (`docs/instagram-publishing.md`). No fleet script records which customer projects set that flag.
+- A timer in `vercel.json` runs on every company's deployment once `release` moves, every 5 minutes. It reads that company's plan from its database before it checks `CRON_SECRET` (the module gate in `api/_lib/isolation.ts`).
+
+Turning them on is the separate activation in `docs/instagram-publishing.md`: the owner's request, the release lock, no stale jobs on TEST, and the image rendition check. Before that:
+
+- Confirm that no customer Vercel project sets `APP_INSTAGRAM_ENABLED=true`.
+- Either keep `release` still until both are off again, or first make `/api/cron/instagram` return before the module gate while `runtimeReady()` is false.
+
+Until then, clips 7–9 cannot post. Clip 10 needs a post from clip 7.
+
+**Before any `rollout.mjs` while these are on:** confirm that no customer Vercel project sets `APP_META_ORGANIC_ENABLED` or `APP_META_POST_RESULTS_ENABLED` to `true`. No fleet script records these flags. With either set, that company would see Meta's columns on Results and need `instagram_manage_insights` at its next Connect, or have the organic Graph permit open (nothing calls it while publishing is off).
+
+| Vercel project | Variable | Value | When |
+| --- | --- | --- | --- |
+| wd-test | `APP_META_ORGANIC_ENABLED` | `true` | Clips 7–9, with publishing activation |
+| wd-test | `APP_INSTAGRAM_ENABLED` | `true` | Clips 7–9, only after publishing activation |
+| wd-test | `APP_META_POST_RESULTS_ENABLED` | `true` | Clip 10 |
+| wd-test | `APP_META_FACEBOOK_POST_RESULTS_ENABLED` | leave unset | Needs `read_insights` first |
+
+Rollback: unset the flags on wd-test and redeploy, or `git revert` this commit.

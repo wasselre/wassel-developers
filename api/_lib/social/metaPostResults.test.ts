@@ -7,6 +7,7 @@ import {
   INSTAGRAM_STORY_RESULT_METRICS,
   metaFacebookPostResultsEnabled,
   metaInsightsUrl,
+  metaPostResultsEnabled,
   parseMetaInsights,
   parseMetaResultCandidate,
   permitsMetaPostResults,
@@ -179,6 +180,9 @@ describe('Meta results refresh', () => {
     expect(metaFacebookPostResultsEnabled({ APP_META_POST_RESULTS_ENABLED: 'true' }, true, true)).toBe(false);
     expect(metaFacebookPostResultsEnabled({ APP_META_FACEBOOK_POST_RESULTS_ENABLED: 'true' }, true, true)).toBe(false);
     expect(metaFacebookPostResultsEnabled({})).toBe(false);
+    // The config switch alone (on for the TEST recordings) never turns results on for a deployment.
+    expect(metaPostResultsEnabled({})).toBe(false);
+    expect(metaPostResultsEnabled({ APP_META_POST_RESULTS_ENABLED: 'false' })).toBe(false);
   });
 
   it('skips Facebook Page posts while the Facebook switch is off and reads Instagram alone', async () => {

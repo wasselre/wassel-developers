@@ -1,6 +1,6 @@
 # Claude skills for Wassel's product method
 
-Four claude.ai skills guide Claude through the product method, one job each. Claude works only through Wassel HQ's
+Five claude.ai skills: a guide for the whole method and one skill per step. Claude works only through Wassel HQ's
 development space («مساحة التطوير», https://hq.wassel.re) and its connection (the Wassel HQ connector, MCP server `wassel-hq-dev` served by the `hq-dev` function; tools in
 `control/supabase/functions/hq-dev/core.mjs`, board conventions in `docs/hq/dev-space.md`). The method itself is the
 owner's explainer (https://claude.ai/artifact/AjGfsDNvTmGyhPP1pGNEzH) and the "Simple plan" tab of
@@ -8,6 +8,7 @@ https://claude.ai/artifact/9sDFt2VxXEB6iFsT6DzeZH.
 
 | Step | Skill | Use it when |
 | --- | --- | --- |
+| All steps (the guide) | [`wassel-product-method`](wassel-product-method/SKILL.md) | Starting, continuing, "where are we?", "what next?": it reads where each process stands, proposes the next step and hands it to that step's skill. It does no step's work itself |
 | 1 Gather | [`wassel-gather-sources`](wassel-gather-sources/SKILL.md) | Muhammad met someone, held an interview, found a competitor, report, file or link, or wants to know what research a workspace still lacks |
 | 2 Map the business (skill A) | [`wassel-map-business`](wassel-map-business/SKILL.md) | Drawing the workspace's processes and steps from the sources only, arguing steps with no source, recording which operator confirmed a process |
 | 3 Map the app (skill B) | [`wassel-map-app`](wassel-map-app/SKILL.md) | Linking the app's screens to the map's steps, recording facts ("screens for 4 of 7 steps"), flagging processes the app reveals, listing screens that serve no step |
@@ -38,8 +39,13 @@ The first draft, `wassel-process-map` (it mixed steps 2 and 3), is replaced by `
    with `SKILL.md` inside it).
 2. In claude.ai, as an organisation owner: Settings → Capabilities → Skills (organisation skills) → upload the zip.
    Do it once per skill. If a skill of the same name exists (for example after an update), replace it.
-3. Muhammad switches the skills on in his own claude.ai (Settings → Capabilities → Skills) and connects HQ: in HQ,
-   «اتصال Claude» makes his personal connection address; he adds it in claude.ai as a custom connector.
-4. In a chat he just asks for the work («لنرسم عمليات إدارة الأملاك من المصادر»); Claude loads the matching skill.
+3. Muhammad switches all five skills on in his own claude.ai (Settings → Capabilities → Skills) and connects HQ: in
+   HQ, «اتصال Claude» makes his personal key. In claude.ai, Settings → Connectors → Add custom connector: name
+   `wassel-hq`, URL `https://kaosxpbflwxggptcfwyr.supabase.co/functions/v1/hq-dev/mcp`, Authentication **No
+   sign-in**, and a request header `Authorization` = `Bearer hqd_…` (HQ has no OAuth sign-in). If headers are not
+   accepted, use No sign-in with the address from «نسخ عنوان الموصل بالمفتاح» instead (it ends `/mcp/hqd_…`).
+   The `claude mcp add …` command HQ shows is for Claude Code in a terminal only.
+4. In a chat he starts with «وين وصلنا؟» or "take me through the method" (the guide loads), or asks for a job
+   directly («لنرسم عمليات إدارة الأملاك من المصادر», the step's skill loads).
 
 When a tool in `core.mjs` changes name or arguments, update the skills that use it and upload the new zips.

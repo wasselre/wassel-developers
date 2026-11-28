@@ -17,7 +17,7 @@ describe('recruiting durable workflow and permissions',()=>{
   await expect(call(stranger,'SELECT public.hq_jobs_list() r')).rejects.toMatchObject({message:'permission_required'});
   await expect(call(viewer,'SELECT public.hq_job_save($1,null) r',[JSON.stringify(job)])).rejects.toMatchObject({message:'permission_required'});
   // Owner decision 2026-11-28 (20261128140000_hq_users.sql): hq_require_aal2 is off, so a password-only (AAL1) session is let in.
-  await expect(call(owner,'SELECT public.hq_jobs_list() r',[],'aal1')).resolves.toBeDefined();
+  await expect(call(owner,'SELECT public.hq_jobs_list() r',[],'aal1')).resolves.toEqual(expect.anything());
   // Switching the setting back on still refuses AAL1.
   await db.exec("UPDATE public.control_settings SET value='on' WHERE key='hq_require_aal2'");
   try{await expect(call(owner,'SELECT public.hq_jobs_list() r',[],'aal1')).rejects.toMatchObject({message:'second_factor_required'});}

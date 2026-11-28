@@ -145,4 +145,4 @@ The optional first-run item is `whatsapp_line`, in the Technical workspace at so
 - `node --test control/whatsapp/` covers the DuoPlus device-control client, the scripted-phone automation, hand-overs, and the HQ limits on the real control chain.
 - `node scripts/product/rendered/whatsapp-line-order.mjs` opens `whatsapp-line-order-preview.html` at 360, 390 and 1366 px in Arabic and English.
 
-Live provider provisioning, Meta approval and the wallet migration's final price-list shape are external prerequisites; these tests use synthetic stubs and make no network calls.
+Live provider provisioning and the wallet migration's final price-list shape are external prerequisites (Meta approved the official sign-up permissions on 2026-11-17); these tests use synthetic stubs and make no network calls.

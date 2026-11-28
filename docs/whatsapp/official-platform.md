@@ -17,14 +17,14 @@ Set up on 2026-11-01 under Wassel's verified portfolio:
 
 | Asset | Id | Notes |
 | --- | --- | --- |
-| Meta app "Wassel Messaging" | `1763285098117044` | Tech Provider, Independent. App Review for `whatsapp_business_messaging` and `whatsapp_business_management` submitted 2026-11-01, in review |
+| Meta app "Wassel Messaging" | `1763285098117044` | Tech Provider, Independent. App Review for `whatsapp_business_messaging` and `whatsapp_business_management` submitted 2026-11-01 and **approved 2026-11-17**; the app was published on 2026-11-22 ([issue #2](https://github.com/wasselre/wassel-developers/issues/2)) |
 | Test number +1 555 194 5085 | phone number id `1417581324770534` | Sends only to phones added in the app's API setup |
 | Test WhatsApp account | `1444133197851144` | |
 | Test Messaging account | `1439883334198119` | Templates `visit_reminder`, `visit_reminder_review`, `visit_reminder_1` approved |
 
-What waits for App Review (Meta's own pages, read 2026-11-01): reaching accounts Wassel does not own, which means other companies connecting through Embedded Signup. A business on its own accounts needs no App Review, so the manual connection can be tested on the test number.
+What App Review unlocks (Meta's own pages, read 2026-11-01): reaching accounts Wassel does not own, which means other companies connecting through Embedded Signup. Since the approval, that waits only on Wassel's own set-up ("Approval day" below) and one live pilot. A business on its own accounts needs no App Review, so the manual connection can be tested on the test number.
 
-Not yet known: Meta says some webhooks are not sent while the app is in development mode, without saying which. Live inbound delivery still needs verification.
+Meta says some webhooks are not sent while an app is in development mode, without saying which; publishing the app on 2026-11-22 took it out of development mode. Live inbound delivery on a connected company's number still needs verification (the pilot in issue #2).
 
 ## How a company's messages reach its own deployment
 
@@ -86,7 +86,7 @@ The server sends only `{code, waba_id, phone_number_id}` to `APP_WHATSAPP_CONTRO
 - Meta's refusal answers 502 with Meta's numeric error code; no answer in time 504; missing `META_APP_ID`/`META_APP_SECRET` 503; switch `CLOUD_SIGNUP_EXCHANGE_ENABLED` not `true` 503.
 - `GET …/v1/cloud-signup/health`, signed over an empty body, answers a verified company with `{exchange_enabled, meta_app_id, meta_app_secret}` as true/false and `company_key: 'verified'`. A verified answer proves both sides hold the same key without showing it.
 - Supabase serves it at `https://<wd-control ref>.supabase.co/functions/v1/cloud-signup/…`, so a company's `APP_WHATSAPP_CONTROL_URL` is `https://<wd-control ref>.supabase.co/functions` (a base address with a short path prefix is accepted; the guard compares the whole URL). Deploy it with `--no-verify-jwt`: companies hold no wd-control session; the HMAC is the authentication.
-- Tests: `node --test control/supabase/functions/cloud-signup/exchange.node.mjs` (the service against fakes of Meta's documented answers) and `api/_lib/whatsappCloud/signupControl.test.ts` (the company's real signer against the real handler). **Built to Meta's published spec, not observed live; not deployed.** Not done: checking the returned token against the WABA (Meta's `debug_token` is not in the provider spec), and a one-use record of codes (Meta's code is single use; the five-minute signature window limits replay).
+- Tests: `node --test control/supabase/functions/cloud-signup/exchange.node.mjs` (the service against fakes of Meta's documented answers) and `api/_lib/whatsappCloud/signupControl.test.ts` (the company's real signer against the real handler). **Built to Meta's published spec; deployed to wd-control on 2026-11-28 (version 1, JWT check off); the exchange itself is not yet observed live.** Not done: checking the returned token against the WABA (Meta's `debug_token` is not in the provider spec), and a one-use record of codes (Meta's code is single use; the five-minute signature window limits replay).
 
 After the exchange, onboarding subscribes the WABA as above, then registers an ordinary number with `messaging_product: 'whatsapp'` and a server-generated six-digit PIN. `FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING` skips registration. Token and PIN each get a line-specific Vault name, set on `app_whatsapp_cloud_lines`; secret-name columns are not browser-selectable. Documented registration failures, including `133016` and its 72-hour pause, leave the line inactive with an Arabic/English `signup_error`. The final number check and activation reuse `activateCloudLine`, not a second activation path.
 
@@ -166,7 +166,7 @@ Settings → WhatsApp opens for holders of its existing grant (`settings_whatsap
 
 W5 adds exactly `20261112700600_whatsapp_cloud_signup.sql` and `20261112700700_whatsapp_cloud_bsuid_threads.sql`. They are additive and replayable, and their new RPCs call an optional `whatsapp_official` module gate through a helper that treats an absent module hook as enabled. They were exercised on a synthetic database with Vault and wallet stubs. **Applied to the test company** on 2026-11-12 (release `connector-2026-11-12T02:16:08.711Z-924688ca1dc0`; ledger hashes match the files, checked 2026-11-16). They stay inert while `signupEnabled` is false.
 
-Still to do: live Meta onboarding/App Review validation, deploying and validating the exchange service on wd-control, real Vault integration, real wallet/price-list validation, and assigning a conversation from the flow builder. Graph `v27.0` is retained because it is the current version in `docs/whatsapp/providers/meta-whatsapp.md`; the existing live official connection must be retested after deployment. The official webhook queues filed messages for the assistant, but the assistant's own switches still decide whether it answers.
+Still to do: live Meta onboarding validation (one pilot business; App Review itself was approved on 2026-11-17), validating the exchange service on wd-control (deployed 2026-11-28), real Vault integration, real wallet/price-list validation, and assigning a conversation from the flow builder. Graph `v27.0` is retained because it is the current version in `docs/whatsapp/providers/meta-whatsapp.md`; the existing live official connection must be retested after deployment. The official webhook queues filed messages for the assistant, but the assistant's own switches still decide whether it answers.
 
 ## Release to the test company (existing manual connection, 2026-11-03)
 
@@ -197,6 +197,13 @@ Settings → WhatsApp → Official lines shows **Ready for official sign-up?** (
 
 Two stages. Nobody types a secret into chat, code or an SQL editor.
 
+**Status (2026-11-28):** Meta approved App Review on 2026-11-17 (submitted 2026-11-01), and the app was published on 2026-11-22 ([issue #2](https://github.com/wasselre/wassel-developers/issues/2)), so step 6 of stage 1 is no longer needed. On the test company on 2026-11-28:
+
+- Step 1, the secrets were entered: the test company's Vercel `APP_WHATSAPP_CONTROL_URL` and a new test-only `APP_WHATSAPP_LINE_SERVICE_KEY` (the test company never had a line-service key, so there was none to reuse), and on wd-control `META_APP_ID`, `META_APP_SECRET`, `CLOUD_SIGNUP_EXCHANGE_ENABLED=true` and the Vault secret `line_service/test`.
+- Step 2, `cloud-signup` was deployed to wd-control (version 1, JWT check off).
+- Step 3, `https://test.app.wassel.re/` was added to the Meta app's allowed domains for the JavaScript SDK and its valid OAuth redirect URIs.
+- Step 4, the readiness check ran. Its exchange row failed because the deployment's global egress guard refused the signed health GET; the change "WhatsApp readiness: let the exchange-service health GET through the global egress guard" fixes that. Check again once it is deployed, then step 5 and stage 2.
+
 **The three secrets.**
 
 | Secret | Where it goes |
@@ -205,18 +212,18 @@ Two stages. Nobody types a secret into chat, code or an SQL editor.
 | 2. **Line-service signing key** | the company's Vercel `APP_WHATSAPP_LINE_SERVICE_KEY`, and wd-control's Vault as `line_service/<company slug>`, which only the exchange service reads. **Reuse the company's existing key from the fleet secret store** (`whatsappLineServiceKey`, set by the WhatsApp onboarding step): a new value would break that company's line orders and callbacks. Copy it into wd-control with `FLEET_ALLOW_PROVIDER_WRITES=1 FLEET_CONTROL_REF=<wd-control ref> node scripts/fleet/whatsapp-signup-key.mjs --slug <slug> --apply` (dry run without `--apply`; it never prints the value and never makes a new key). The control line service finds its key through each company's own `key_secret_name`, not this name. |
 | 3. **Webhook verify token** (a random value) | the company's Vercel `APP_WA_CLOUD_VERIFY_TOKEN` (the test company has it) |
 
-### Stage 1: before submitting App Review (test company; Wassel admins and testers only)
+### Stage 1: the test company (Wassel admins and testers only)
 
 1. **Enter the secrets** above. Also set wd-control function secrets `META_APP_ID=1763285098117044` and `CLOUD_SIGNUP_EXCHANGE_ENABLED=true`, and the test company's Vercel `APP_WHATSAPP_CONTROL_URL=https://<wd-control ref>.supabase.co/functions`, `VITE_WA_CLOUD_APP_ID`, `VITE_WA_CLOUD_CONFIG_ID` (Meta App Dashboard → WhatsApp → Embedded Signup → configuration id). Check that the test company's row in wd-control `fleet_companies` has its exact `origin` (its `APP_ORIGIN`). Redeploy the test company so new variables are read.
 2. **Deploy the exchange service** to wd-control (a separate owner go; it writes to wd-control): `supabase functions deploy cloud-signup --project-ref <wd-control ref> --no-verify-jwt` from `control/supabase/functions` (`index.ts`, `exchange.mjs`).
 3. **Meta dashboard settings** for app Wassel Messaging: Business Verification done and the app a Tech Provider; Facebook Login for Business → Client OAuth settings → **Login with JavaScript SDK: Yes**, and the test company's origin under **Allowed domains for the JavaScript SDK** and **Valid OAuth redirect URIs**; App settings → privacy policy URL, data-deletion URL and app icon.
 4. **Run the readiness check**: Settings → WhatsApp → Official lines → **Ready for official sign-up?** Every item but the switch must say **Ready**. Fix what it names, then **Check again**.
 5. **Switch sign-up on for the test company**: a reviewed code change sets `signupEnabled: true` in `src/lib/isolation/whatsappCloud.ts` and `officialSignupEnabled: true` in `config/whatsapp-line-service.json`, shipped to `main` (the test company). Leave `coexistenceEnabled` and `walletMetaBillingEnabled` off. Other companies follow `release`, which only `rollout.mjs` moves, so they stay off.
-6. **Record the App Review screencast** with a tester's number (a phone added as a tester in the app, never `sales`, `wassel_ops` or a gateway number): Connect with Facebook, finish Meta's pop-up, the line turns active, send and receive one message. Then submit App Review.
+6. **App Review**: done. Meta approved both permissions on 2026-11-17, so no screencast or submission is left.
 
-### Stage 2: after Meta approves
+### Stage 2: after the switch (Meta approved on 2026-11-17)
 
-1. **Connect one client number** on the test company through Connect with Facebook, send and receive one message, and check that Meta's billing page asks for the client's own card. Record the result in this file.
+1. **Connect one client number** on the test company through Connect with Facebook, with a Meta user who has no role on the Wassel Messaging app ([issue #2](https://github.com/wasselre/wassel-developers/issues/2)), send and receive one message, and check that Meta's billing page asks for the client's own card. Record the result in this file.
 2. **Other companies**: per company, the three secrets (key copied with the script above), its origin in the Meta app's allowed domains, its `fleet_companies.origin`, then a reviewed `release` rollout that carries the switch.
 
 **Rollback** at any point: set wd-control's `CLOUD_SIGNUP_EXCHANGE_ENABLED=false` (the exchange answers 503 at once, no Meta call) and revert the switch change (`signupEnabled`, `officialSignupEnabled` back to false). Lines already connected keep working; their tokens stay in each company's Vault.

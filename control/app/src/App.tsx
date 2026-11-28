@@ -91,6 +91,13 @@ function RealGate({ url, anonymousKey, clientFactory }: { url: string; anonymous
     return (
       <SignInPage
         connectionFailed={connectionFailed}
+        onPassword={async (email, password) => {
+          if (!client) throw new Error('Control client unavailable');
+          const { error } = await client.auth.signInWithPassword({ email, password });
+          if (error) throw error;
+          setConnectionFailed(false);
+          setSignedIn(true);
+        }}
         onSendCode={async (email) => {
           if (!client) throw new Error('Control client unavailable');
           const { error } = await client.auth.signInWithOtp({ email, options: { shouldCreateUser: false } });
@@ -150,17 +157,30 @@ function secondFactorApi(client: ControlClient): SecondFactorApi {
   };
 }
 
-function SignInPage({ onSendCode, onVerifyCode, connectionFailed }: {
+const fieldBox = 'min-h-14 rounded-xl border border-brand-earth/30 bg-white px-4 py-2 focus-within:outline-2 focus-within:outline-brand-earth';
+const mainAction = 'mt-6 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-brand-earth px-5 py-2 text-base font-bold text-brand-cream focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-earth disabled:cursor-not-allowed';
+const quietAction = 'mt-2 min-h-11 w-full rounded-xl px-4 py-2 text-base font-bold text-brand-earth focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-earth disabled:cursor-not-allowed sm:min-h-10';
+
+/** Email and password first (owner decision 2026-11-28); an emailed one-time code stays one quiet tap away. */
+function SignInPage({ onPassword, onSendCode, onVerifyCode, connectionFailed }: {
+  onPassword: (email: string, password: string) => Promise<void>;
   onSendCode: (email: string) => Promise<void>;
   onVerifyCode: (email: string, token: string) => Promise<void>;
   connectionFailed: boolean;
 }) {
   const { language, setLanguage, t } = useControlI18n();
   const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [token, setToken] = useState('');
-  const [stage, setStage] = useState<'email' | 'code'>('email');
+  const [stage, setStage] = useState<'password' | 'email' | 'code'>('password');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<MessageKey | null>(connectionFailed ? 'authUnavailable' : null);
+
+  function switchTo(next: 'password' | 'email') {
+    setError(connectionFailed ? 'authUnavailable' : null);
+    setToken('');
+    setStage(next);
+  }
 
   async function sendCode() {
     setBusy(true);
@@ -175,17 +195,34 @@ function SignInPage({ onSendCode, onVerifyCode, connectionFailed }: {
     }
   }
 
+  function submitPassword(event: FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    onPassword(email.trim(), password).catch(() => setError('passwordError')).finally(() => setBusy(false));
+  }
+
   function submitEmail(event: FormEvent) {
     event.preventDefault();
+    if (busy) return;
     void sendCode();
   }
 
   function submitCode(event: FormEvent) {
     event.preventDefault();
+    if (busy) return;
     setBusy(true);
     setError(null);
     onVerifyCode(email.trim(), token).catch(() => setError('signInError')).finally(() => setBusy(false));
   }
+
+  const emailField = (
+    <div className={fieldBox}>
+      <label htmlFor="control-email" className="block text-sm font-bold text-brand-earth">{t('email')}</label>
+      <input id="control-email" type="email" required autoComplete="username" dir="ltr" className="w-full bg-transparent text-base text-brand-shade outline-none" value={email} onChange={(event) => setEmail(event.target.value)} />
+    </div>
+  );
 
   return (
     <main className="flex min-h-screen items-center justify-center px-4 py-6 text-brand-shade sm:px-8">
@@ -198,34 +235,50 @@ function SignInPage({ onSendCode, onVerifyCode, connectionFailed }: {
         <section className="rounded-2xl border border-brand-earth/20 bg-white p-6 sm:p-8">
           <p className="text-sm text-brand-earth">{t('operations')}</p>
           <h1 className="mt-1 text-2xl font-bold leading-9 sm:text-[28px]">{t('signInTitle')}</h1>
-          <p className="mt-2 text-base leading-7 text-brand-earth">{stage === 'email' ? t('signInHint') : t('codeSent')}</p>
+          <p className="mt-2 text-base leading-7 text-brand-earth">{stage === 'password' ? t('signInHint') : stage === 'email' ? t('codeHint') : t('codeSent')}</p>
 
           {error && <p role="alert" className="mt-4 rounded-xl px-4 py-3 text-base" style={{ backgroundColor: '#F6DED8', color: '#8E2F22' }}>{t(error)}</p>}
 
-          {stage === 'email' ? (
-            <form className="mt-6" onSubmit={submitEmail}>
-              <div className="min-h-14 rounded-xl border border-brand-earth/30 bg-white px-4 py-2 focus-within:outline-2 focus-within:outline-brand-earth">
-                <label htmlFor="control-email" className="block text-sm font-bold text-brand-earth">{t('email')}</label>
-                <input id="control-email" type="email" required autoComplete="email" dir="ltr" className="w-full bg-transparent text-base text-brand-shade outline-none" value={email} onChange={(event) => setEmail(event.target.value)} />
+          {stage === 'password' && (
+            <form className="mt-6" onSubmit={submitPassword}>
+              {emailField}
+              <div className={`${fieldBox} mt-4`}>
+                <label htmlFor="control-password" className="block text-sm font-bold text-brand-earth">{t('password')}</label>
+                <input id="control-password" type="password" required autoComplete="current-password" dir="ltr" className="w-full bg-transparent text-base text-brand-shade outline-none" value={password} onChange={(event) => setPassword(event.target.value)} />
               </div>
-              <button type="submit" disabled={busy} className="mt-6 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-brand-earth px-5 py-2 text-base font-bold text-brand-cream focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-earth disabled:cursor-not-allowed sm:min-h-10">
+              <button type="submit" disabled={busy} className={mainAction}>
+                {busy && <LoaderCircle aria-hidden="true" className="animate-spin" size={20} strokeWidth={2} />}
+                {t(busy ? 'signingIn' : 'signIn')}
+              </button>
+              <button type="button" disabled={busy} className={quietAction} onClick={() => switchTo('email')}>{t('useCodeInstead')}</button>
+            </form>
+          )}
+
+          {stage === 'email' && (
+            <form className="mt-6" onSubmit={submitEmail}>
+              {emailField}
+              <button type="submit" disabled={busy} className={mainAction}>
                 {busy && <LoaderCircle aria-hidden="true" className="animate-spin" size={20} strokeWidth={2} />}
                 {t(busy ? 'sendingCode' : 'sendCode')}
               </button>
+              <button type="button" disabled={busy} className={quietAction} onClick={() => switchTo('password')}>{t('usePasswordInstead')}</button>
             </form>
-          ) : (
+          )}
+
+          {stage === 'code' && (
             <form className="mt-6" onSubmit={submitCode}>
-              <div className="min-h-14 rounded-xl border border-brand-earth/30 bg-white px-4 py-2 focus-within:outline-2 focus-within:outline-brand-earth">
+              <div className={fieldBox}>
                 <label htmlFor="control-code" className="block text-sm font-bold text-brand-earth">{t('codeLabel')}</label>
                 <input id="control-code" type="text" required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6,10}" maxLength={10} dir="ltr" className="w-full bg-transparent text-base text-brand-shade outline-none" value={token} onChange={(event) => setToken(toLatinDigits(event.target.value).replace(/\D/g, ""))} />
               </div>
-              <button type="submit" disabled={busy} className="mt-6 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-brand-earth px-5 py-2 text-base font-bold text-brand-cream focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-earth disabled:cursor-not-allowed sm:min-h-10">
+              <button type="submit" disabled={busy} className={mainAction}>
                 {busy && <LoaderCircle aria-hidden="true" className="animate-spin" size={20} strokeWidth={2} />}
                 {t(busy ? 'verifying' : 'verifyCode')}
               </button>
-              <button type="button" disabled={busy} className="mt-2 min-h-11 w-full rounded-xl px-4 py-2 text-base font-bold text-brand-earth focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-earth disabled:cursor-not-allowed sm:min-h-10" onClick={() => void sendCode()}>
+              <button type="button" disabled={busy} className={quietAction} onClick={() => void sendCode()}>
                 {t('resendCode')}
               </button>
+              <button type="button" disabled={busy} className={quietAction} onClick={() => switchTo('password')}>{t('usePasswordInstead')}</button>
             </form>
           )}
         </section>

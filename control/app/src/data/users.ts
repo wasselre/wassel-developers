@@ -22,13 +22,16 @@ async function usersServer<T>(s: HqSource, body: Record<string, unknown>): Promi
 }
 
 export const createUser = (s: HqSource, email: string, password: string, keys: string[]) => usersServer<HqUser>(s, { op: 'create', email, password, keys });
-export const setPassword = (s: HqSource, userId: string, password: string) => usersServer<{ ok: true }>(s, { op: 'password', userId, password });
+/** A new password for someone (a user manager), or for yourself when userId is null (anyone signed in). */
+export const setPassword = (s: HqSource, userId: string | null, password: string) =>
+  usersServer<{ ok: true }>(s, userId ? { op: 'password', userId, password } : { op: 'password', password });
 
 /** The groups the permissions are shown in, by their key's start. */
-export function permissionGroup(key: string): 'dev' | 'clients' | 'money' | 'fleet' | 'other' {
+export function permissionGroup(key: string): 'dev' | 'clients' | 'jobs' | 'money' | 'fleet' | 'other' {
   if (key.startsWith('hq.dev')) return 'dev';
-  if (/^hq\.(clients|switches|tickets|requests|jobs)/.test(key)) return 'clients';
-  if (/^hq\.(prices|wallet)/.test(key)) return 'money';
+  if (/^hq\.(clients|switches|tickets|requests)\./.test(key)) return 'clients';
+  if (/^hq\.(jobs|applications)\./.test(key)) return 'jobs';
+  if (/^hq\.(prices|wallet)\./.test(key)) return 'money';
   if (key.startsWith('fleet.')) return 'fleet';
   return 'other';
 }

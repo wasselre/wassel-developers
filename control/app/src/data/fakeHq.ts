@@ -6,6 +6,7 @@ import type {
 import { riyadhToday } from './hq';
 import { defaultFields, type Job, type Application } from './jobs';
 import type { DevFake } from './devFake';
+import type { HqPermission, HqUser } from './users';
 
 type Item = Omit<HqCatalogueItem, 'prices' | 'upcoming'>;
 
@@ -48,6 +49,28 @@ const CLIENTS: HqClientRow[] = [
 ];
 
 const OPERATOR = '00000000-0000-4000-8000-000000000999';
+
+/** The sample permission catalogue the Users page offers (labels as the control database seeds them). */
+const PERMISSIONS: HqPermission[] = [
+  { key: 'fleet.release', labelEn: 'Release to the fleet', labelAr: 'إطلاق التحديثات للأسطول' },
+  { key: 'fleet.view', labelEn: 'See the fleet', labelAr: 'عرض أسطول الشركات' },
+  { key: 'hq.applications.manage', labelEn: 'Handle job applications', labelAr: 'معالجة طلبات التوظيف' },
+  { key: 'hq.applications.view', labelEn: 'See job applications', labelAr: 'عرض طلبات التوظيف' },
+  { key: 'hq.audit.view', labelEn: 'See the change log', labelAr: 'عرض سجل التغييرات' },
+  { key: 'hq.clients.view', labelEn: 'See clients', labelAr: 'عرض العملاء' },
+  { key: 'hq.dev.use', labelEn: 'Use the development space', labelAr: 'استخدام مساحة التطوير' },
+  { key: 'hq.jobs.manage', labelEn: 'Edit job posts', labelAr: 'تعديل إعلانات الوظائف' },
+  { key: 'hq.jobs.view', labelEn: 'See job posts', labelAr: 'عرض إعلانات الوظائف' },
+  { key: 'hq.prices.manage', labelEn: 'Set prices', labelAr: 'تحديد الأسعار' },
+  { key: 'hq.prices.view', labelEn: 'See prices', labelAr: 'عرض الأسعار' },
+  { key: 'hq.requests.manage', labelEn: 'Handle website requests', labelAr: 'معالجة طلبات الموقع' },
+  { key: 'hq.requests.view', labelEn: 'See website requests', labelAr: 'عرض طلبات الموقع' },
+  { key: 'hq.switches.manage', labelEn: 'Switch what a client has', labelAr: 'تشغيل ما لدى العميل وإيقافه' },
+  { key: 'hq.tickets.manage', labelEn: 'Answer tickets', labelAr: 'الرد على التذاكر' },
+  { key: 'hq.tickets.view', labelEn: 'See tickets', labelAr: 'عرض التذاكر' },
+  { key: 'hq.users.manage', labelEn: 'Manage HQ users and what they may open', labelAr: 'إدارة مستخدمي المقر وما يفتحه كل منهم' },
+  { key: 'hq.wallet.view', labelEn: 'See client wallets', labelAr: 'عرض محافظ العملاء' },
+];
 
 const WEBSITE_REQUESTS: HqWebsiteRequest[] = [
   {
@@ -97,8 +120,42 @@ const WEBSITE_REQUESTS: HqWebsiteRequest[] = [
 ];
 
 export function createFakeHqSource(options: { keys?: string[]; failWith?: { code: string; message: string } } = {}): HqSource {
-  const keys = options.keys ?? ['hq.clients.view', 'hq.switches.manage', 'hq.prices.view', 'hq.prices.manage', 'hq.wallet.view', 'hq.tickets.view', 'hq.tickets.manage', 'hq.requests.view', 'hq.requests.manage', 'hq.audit.view', 'hq.jobs.view', 'hq.jobs.manage', 'hq.applications.view', 'hq.applications.manage', 'hq.dev.use'];
+  const keys = options.keys ?? ['hq.clients.view', 'hq.switches.manage', 'hq.prices.view', 'hq.prices.manage', 'hq.wallet.view', 'hq.tickets.view', 'hq.tickets.manage', 'hq.requests.view', 'hq.requests.manage', 'hq.audit.view', 'hq.jobs.view', 'hq.jobs.manage', 'hq.applications.view', 'hq.applications.manage', 'hq.dev.use', 'hq.users.manage'];
   const prices: { item: string; period: Period; amountSar: number | null; from: string }[] = [];
+  const users: HqUser[] = [
+    { id: OPERATOR, email: 'owner@example.test', active: true, addedAt: '2026-11-13T05:00:00Z', lastSignInAt: new Date().toISOString(), keys: [...keys].sort() },
+    { id: '00000000-0000-4000-8000-000000000998', email: 'support@example.test', active: true, addedAt: '2026-11-20T09:00:00Z', lastSignInAt: '2026-11-25T08:15:00Z', keys: ['hq.clients.view', 'hq.tickets.manage', 'hq.tickets.view'] },
+    { id: '00000000-0000-4000-8000-000000000997', email: 'former@example.test', active: false, addedAt: '2026-11-14T09:00:00Z', lastSignInAt: null, keys: ['hq.dev.use'] },
+  ];
+  // The hq-users Edge Function in sample mode: the same refusals, kept in memory.
+  const usersFunction = (body: Record<string, unknown>) => {
+    const fail = (error: string) => ({ data: null, error: { context: { json: async () => ({ error }) } } });
+    const password = typeof body.password === 'string' ? body.password : '';
+    if (password.length < 10 || password.length > 200) return fail('weak_password');
+    if (body.op === 'create') {
+      if (!keys.includes('hq.users.manage')) return fail('permission_required');
+      const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail('invalid_email');
+      const chosen = Array.isArray(body.keys) ? [...new Set(body.keys as string[])] : [];
+      if (chosen.some((k) => !PERMISSIONS.some((p) => p.key === k))) return fail('invalid_keys');
+      const existing = users.find((u) => u.email === email);
+      if (existing?.active) return fail('email_taken');
+      const user: HqUser = existing ?? { id: crypto.randomUUID(), email, active: true, addedAt: new Date().toISOString(), lastSignInAt: null, keys: [] };
+      user.active = true;
+      user.keys = chosen.sort();
+      if (!existing) users.push(user);
+      log('hq_user_add', null, { user: user.id, email, keys: user.keys });
+      return { data: { result: structuredClone(user) }, error: null };
+    }
+    if (body.op === 'password') {
+      const target = body.userId === undefined ? OPERATOR : body.userId;
+      if (target !== OPERATOR && !keys.includes('hq.users.manage')) return fail('permission_required');
+      if (!users.some((u) => u.id === target)) return fail('user_not_found');
+      log('hq_user_password', null, { user: target, email: users.find((u) => u.id === target)!.email, own: target === OPERATOR });
+      return { data: { result: { ok: true } }, error: null };
+    }
+    return fail('unknown_operation');
+  };
   const requests = WEBSITE_REQUESTS.map((request) => ({ ...request, contactVia: [...request.contactVia], departments: [...request.departments] }));
   const requestStatuses: WebsiteRequestStatus[] = ['new', 'contacted', 'meeting_set', 'closed', 'spam'];
   const switches = new Map<string, { enabled: boolean; reason: string; updatedAt: string; pushedAt: string | null }>([
@@ -184,7 +241,23 @@ export function createFakeHqSource(options: { keys?: string[]; failWith?: { code
       const a=applications.find(a=>a.id===p_id);if(!a||a.version!==p_version)return refuse('version_conflict');
       a.status=String(p_status);a.note=String(p_note);a.version++;return {data:structuredClone(a),error:null};
     },
-    hq_me: () => ({ data: { operator: true, email: 'owner@example.test', aal: 'aal2', secondFactorRequired: true, keys } satisfies HqMe, error: null }),
+    hq_me: () => ({ data: { operator: true, email: 'owner@example.test', aal: 'aal1', secondFactorRequired: false, keys } satisfies HqMe, error: null }),
+    hq_permissions: () => keys.includes('hq.users.manage') ? { data: PERMISSIONS.map((p) => ({ ...p })), error: null } : denied('hq.users.manage'),
+    hq_users: () => keys.includes('hq.users.manage')
+      ? { data: [...users].sort((a, b) => Number(b.active) - Number(a.active) || a.email.localeCompare(b.email)).map((u) => structuredClone(u)), error: null }
+      : denied('hq.users.manage'),
+    hq_user_access: ({ p_user, p_keys, p_active }) => {
+      if (!keys.includes('hq.users.manage')) return denied('hq.users.manage');
+      const user = users.find((u) => u.id === p_user);
+      if (!user) return refuse('user_not_found');
+      const next = [...new Set((p_keys ?? []) as string[])];
+      if (next.some((k) => !PERMISSIONS.some((p) => p.key === k))) return refuse('invalid_keys');
+      if (user.id === OPERATOR && (!p_active || !next.includes('hq.users.manage'))) return refuse('cannot_lock_yourself_out');
+      user.active = Boolean(p_active);
+      user.keys = next.sort();
+      log('hq_user_access', null, { user: user.id, email: user.email, keys: user.keys, active: user.active });
+      return { data: structuredClone(user), error: null };
+    },
     hq_clients: () => {
       if (!keys.includes('hq.clients.view')) return denied('hq.clients.view');
       return { data: CLIENTS.map((client) => ({
@@ -357,7 +430,9 @@ export function createFakeHqSource(options: { keys?: string[]; failWith?: { code
 
   return {
     storage: { from: (bucket: string) => (bucket === 'hq-dev' ? devFiles : applicationFiles) },
-    functions: { invoke: async (name: string, invokeOptions: { body: Record<string, unknown> }) => (await devSpace()).functions.invoke(name, invokeOptions) },
+    functions: { invoke: async (name: string, invokeOptions: { body: Record<string, unknown> }) => name === 'hq-users'
+      ? usersFunction(invokeOptions.body)
+      : (await devSpace()).functions.invoke(name, invokeOptions) },
     async rpc(name, args = {}) {
       if (options.failWith) return { data: null, error: options.failWith };
       if (name.startsWith('hq_dev')) return (await devSpace()).rpc(name, args);

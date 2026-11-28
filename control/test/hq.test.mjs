@@ -106,6 +106,15 @@ describe('HQ users', () => {
     await fails(as(OWNER, 'aal2', `SELECT public.hq_user_access('${OWNER}', '{hq.users.manage}', false)`), /cannot_lock_yourself_out/);
     await as(OWNER, 'aal2', `SELECT public.hq_user_access('${NEW}', '{hq.dev.use}', false)`);
     await fails(as(NEW, 'aal2', `SELECT public.hq_dev('workspaces.list', '{}')`), /permission_required/);
+    const [off] = await as(null, null, `SELECT public.hq_user_service_is_active('${NEW}') AS r`);
+    expect(off.r).toBe(false);
+    // Added again after being switched off: back on with exactly what was ticked now.
+    const [back] = await as(null, null, `SELECT public.hq_user_service_add('${OWNER}', '${NEW}', 'muhammad@example.test', '{hq.tickets.view}') AS r`);
+    expect(back.r).toMatchObject({ active: true, keys: ['hq.tickets.view'] });
+    const [on] = await as(null, null, `SELECT public.hq_user_service_is_active('${NEW}') AS r`);
+    expect(on.r).toBe(true);
+    await fails(as(null, null, `SELECT public.hq_user_service_add('${OWNER}', '${NEW}', 'muhammad@example.test', '{hq.dev.use}')`), /email_taken/);
+    await fails(as(NEW, 'aal2', `SELECT public.hq_user_service_is_active('${NEW}')`), /permission denied/);
     const audit = (await db.query(`SELECT action FROM public.fleet_audit WHERE action IN ('hq_user_add', 'hq_user_access')`)).rows.map((r) => r.action);
     expect(audit).toEqual(expect.arrayContaining(['hq_user_add', 'hq_user_access']));
   });

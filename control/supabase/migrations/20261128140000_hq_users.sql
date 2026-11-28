@@ -67,7 +67,8 @@ BEGIN
   UPDATE public.fleet_operators SET active = p_active WHERE user_id = p_user;
   DELETE FROM public.fleet_operator_permissions WHERE user_id = p_user AND NOT (key = ANY (v_keys));
   INSERT INTO public.fleet_operator_permissions(user_id, key) SELECT p_user, k FROM unnest(v_keys) k ON CONFLICT DO NOTHING;
-  PERFORM control_private.hq_audit('hq_user_access', NULL, jsonb_build_object('user', p_user, 'keys', to_jsonb(v_keys), 'active', p_active));
+  PERFORM control_private.hq_audit('hq_user_access', NULL, jsonb_build_object('user', p_user,
+    'email', (SELECT o.email FROM public.fleet_operators o WHERE o.user_id = p_user), 'keys', to_jsonb(v_keys), 'active', p_active));
   RETURN control_private.hq_user_json(p_user);
 END $$;
 
@@ -80,8 +81,13 @@ BEGIN
   IF EXISTS (SELECT 1 FROM unnest(v_keys) k WHERE NOT EXISTS (SELECT 1 FROM public.fleet_permission_catalog c WHERE c.key = k)) THEN
     RAISE EXCEPTION 'invalid_keys' USING ERRCODE = '22023';
   END IF;
+  IF EXISTS (SELECT 1 FROM public.fleet_operators o WHERE o.user_id = p_user AND o.active) THEN
+    RAISE EXCEPTION 'email_taken' USING ERRCODE = '23505';
+  END IF;
+  -- Someone switched off earlier comes back with exactly what was ticked now.
   INSERT INTO public.fleet_operators(user_id, email, active) VALUES (p_user, lower(btrim(p_email)), true)
   ON CONFLICT (user_id) DO UPDATE SET email = EXCLUDED.email, active = true;
+  DELETE FROM public.fleet_operator_permissions WHERE user_id = p_user AND NOT (key = ANY (v_keys));
   INSERT INTO public.fleet_operator_permissions(user_id, key) SELECT p_user, k FROM unnest(v_keys) k ON CONFLICT DO NOTHING;
   INSERT INTO public.fleet_audit(actor, action, slug, detail)
   VALUES (p_actor::text, 'hq_user_add', NULL, jsonb_build_object('user', p_user, 'email', lower(btrim(p_email)), 'keys', to_jsonb(v_keys), 'via', 'hq-users'));
@@ -93,6 +99,13 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, contr
   SELECT control_private.hq_user_manager(p_actor);
 $$;
 
+-- Service only: whether this sign-in is already a switched-on HQ user (then adding them again is refused before
+-- their password is touched).
+CREATE FUNCTION public.hq_user_service_is_active(p_user uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT EXISTS (SELECT 1 FROM public.fleet_operators o WHERE o.user_id = p_user AND o.active);
+$$;
+
 CREATE FUNCTION public.hq_user_service_audit(p_actor uuid, p_action text, p_detail jsonb) RETURNS void
 LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
   INSERT INTO public.fleet_audit(actor, action, slug, detail) VALUES (p_actor::text, p_action, NULL, coalesce(p_detail, '{}'::jsonb) || '{"via":"hq-users"}');
@@ -102,6 +115,6 @@ REVOKE ALL ON FUNCTION control_private.hq_user_manager(uuid), control_private.hq
 REVOKE ALL ON FUNCTION public.hq_permissions(), public.hq_users(), public.hq_user_access(uuid, text[], boolean) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.hq_permissions(), public.hq_users(), public.hq_user_access(uuid, text[], boolean) TO authenticated;
 REVOKE ALL ON FUNCTION public.hq_user_service_add(uuid, uuid, text, text[]), public.hq_user_service_manager(uuid),
-  public.hq_user_service_audit(uuid, text, jsonb) FROM PUBLIC, anon, authenticated;
+  public.hq_user_service_is_active(uuid), public.hq_user_service_audit(uuid, text, jsonb) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.hq_user_service_add(uuid, uuid, text, text[]), public.hq_user_service_manager(uuid),
-  public.hq_user_service_audit(uuid, text, jsonb) TO service_role;
+  public.hq_user_service_is_active(uuid), public.hq_user_service_audit(uuid, text, jsonb) TO service_role;

@@ -169,9 +169,11 @@ export function Choices<V extends string>({ label, value, options, onChange, dis
   );
 }
 
-export function TextField({ id, label, hint, value, onChange, multiline, inputMode, dir, disabled, invalid, latinDigits }: {
+export function TextField({ id, label, hint, value, onChange, multiline, inputMode, dir, disabled, invalid, latinDigits, type = 'text', autoComplete }: {
   id: string; label: string; hint?: string; value: string; onChange: (value: string) => void; multiline?: boolean;
   inputMode?: 'text' | 'decimal' | 'email' | 'tel'; dir?: 'ltr' | 'rtl' | 'auto'; disabled?: boolean; invalid?: boolean;
+  /** Email and password boxes keep the browser's own keyboard and password-manager behaviour. */
+  type?: 'text' | 'email' | 'password'; autoComplete?: string;
   /** Arabic-keyboard digits become Latin as they are typed. */
   latinDigits?: boolean;
 }) {
@@ -184,7 +186,7 @@ export function TextField({ id, label, hint, value, onChange, multiline, inputMo
         {multiline ? (
           <textarea id={id} rows={4} dir={dir} disabled={disabled} aria-invalid={invalid || undefined} aria-describedby={hint ? `${id}-hint` : undefined} className={`${fieldClass} resize-y`} value={value} onChange={(event) => change(event.target.value)} />
         ) : (
-          <input id={id} type="text" inputMode={inputMode} dir={dir} disabled={disabled} aria-invalid={invalid || undefined} aria-describedby={hint ? `${id}-hint` : undefined} className={fieldClass} value={value} onChange={(event) => change(event.target.value)} />
+          <input id={id} type={type} autoComplete={autoComplete} inputMode={inputMode} dir={dir} disabled={disabled} aria-invalid={invalid || undefined} aria-describedby={hint ? `${id}-hint` : undefined} className={fieldClass} value={value} onChange={(event) => change(event.target.value)} />
         )}
       </div>
       {hint && <p id={`${id}-hint`} className="mt-1 text-sm leading-6" style={quietTextStyle}>{hint}</p>}

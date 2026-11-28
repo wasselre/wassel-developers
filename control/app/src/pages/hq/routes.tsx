@@ -21,7 +21,9 @@ export type HqRoute =
   | { name: 'request'; id: string; from?: WebsiteRequestFilter }
   | { name: 'prices' }
   | { name: 'audit' }
-  | { name: 'fleet' };
+  | { name: 'fleet' }
+  | { name: 'users' }
+  | { name: 'account' };
 
 const requestFilters: WebsiteRequestFilter[] = ['new', 'contacted', 'meeting_set', 'closed', 'spam', 'all'];
 
@@ -56,6 +58,8 @@ export function parseRoute(hash: string): HqRoute {
   if (parts[0] === 'prices') return { name: 'prices' };
   if (parts[0] === 'audit') return { name: 'audit' };
   if (parts[0] === 'fleet') return { name: 'fleet' };
+  if (parts[0] === 'users') return { name: 'users' };
+  if (parts[0] === 'account') return { name: 'account' };
   return { name: 'clients' };
 }
 

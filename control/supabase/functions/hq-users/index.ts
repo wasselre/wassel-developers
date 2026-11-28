@@ -1,7 +1,7 @@
 // hq-users: Wassel HQ's users, on wd-control only (owner decision 2026-11-28).
 //
 //   POST /hq-users  {op: 'create', email, password, keys}   a new HQ user with a password and what they may open
-//   POST /hq-users  {op: 'password', userId, password}      a new password for a user (or for yourself)
+//   POST /hq-users  {op: 'password', userId?, password}     a new password for a user; without userId, for yourself
 //
 // The caller is the signed-in HQ operator (their session in "Authorization: Bearer …"). Creating a sign-in or setting a
 // password needs the service key, so it happens here; who may do it is decided in the database:
@@ -76,6 +76,10 @@ Deno.serve(async (request) => {
           if (list.data.users.length < 200) break;
         }
         if (!userId) return reply(409, { error: 'email_taken' });
+        // Someone already in HQ and switched on is changed from the list, never reset by adding them again.
+        const current = await service.rpc('hq_user_service_is_active', { p_user: userId });
+        if (current.error) throw current.error;
+        if (current.data === true) return reply(409, { error: 'email_taken' });
         const updated = await service.auth.admin.updateUserById(userId, { password, ban_duration: 'none' });
         if (updated.error) throw updated.error;
       } else {
@@ -86,12 +90,12 @@ Deno.serve(async (request) => {
       return reply(200, { result: data });
     }
     if (body.op === 'password') {
-      const userId = typeof body.userId === 'string' ? body.userId : '';
+      const userId = body.userId === undefined || body.userId === null ? actor : typeof body.userId === 'string' ? body.userId : '';
       if (!/^[0-9a-f-]{36}$/i.test(userId)) return reply(400, { error: 'invalid_user' });
       if (userId !== actor && !(await manager())) return reply(403, { error: 'permission_required' });
       const updated = await service.auth.admin.updateUserById(userId, { password });
       if (updated.error) return reply(400, { error: /not.?found/i.test(updated.error.message) ? 'user_not_found' : 'failed' });
-      await service.rpc('hq_user_service_audit', { p_actor: actor, p_action: 'hq_user_password', p_detail: { user: userId, own: userId === actor } });
+      await service.rpc('hq_user_service_audit', { p_actor: actor, p_action: 'hq_user_password', p_detail: { user: userId, email: updated.data.user?.email ?? null, own: userId === actor } });
       return reply(200, { result: { ok: true } });
     }
     return reply(400, { error: 'unknown_operation' });

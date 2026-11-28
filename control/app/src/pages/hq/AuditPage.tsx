@@ -43,7 +43,7 @@ function actionKey(action: string) {
   const known = ['hq_switch_set', 'hq_price_set', 'hq_ticket_open', 'hq_ticket_reply', 'hq_ticket_update', 'hq_switches_pushed', 'hq_wallet_prices_pushed', 'hq_catalogue_sync',
     'website_request_received', 'website_request_updated', 'website_request_deleted', 'website_requests_purged',
     'company_upsert', 'company_set_status', 'onboarding_run_start', 'onboarding_run_finish', 'onboarding_step_record', 'issuer_set',
-    'setup_progress_write', 'operator_added'] as const;
+    'setup_progress_write', 'operator_added', 'hq_user_add', 'hq_user_access', 'hq_user_password'] as const;
   return (known as readonly string[]).includes(action) ? (`action.${action}` as `action.${(typeof known)[number]}`) : null;
 }
 
@@ -81,6 +81,12 @@ function describe(row: HqAuditRow, language: Language): string {
   if (row.action === 'website_request_received') return `#${formatNumber(Number(d.number), language)} · ${hqMaybe(language, `requestLanguage.${String(d.lang)}`)}`;
   if (row.action === 'website_request_updated') return `#${formatNumber(Number(d.number), language)}: ${hqMaybe(language, `requestStatus.${String(d.before)}`)} ${arrow} ${hqMaybe(language, `requestStatus.${String(d.after)}`)}`;
   if (row.action === 'website_request_deleted') return `#${formatNumber(Number(d.number), language)} · ${hqMaybe(language, `requestDeleteReason.${String(d.reason)}`)}`;
+  if (row.action === 'hq_user_add' || row.action === 'hq_user_access') {
+    const keys = Array.isArray(d.keys) ? d.keys.length : 0;
+    const state = row.action === 'hq_user_access' ? ` · ${hqMaybe(language, d.active === false ? 'userOff' : 'userOn')}` : '';
+    return `${typeof d.email === 'string' ? d.email : hqMaybe(language, 'unknown')}${state} · ${hqMaybe(language, 'userKeys')}: ${formatNumber(keys, language)}`;
+  }
+  if (row.action === 'hq_user_password') return `${typeof d.email === 'string' ? d.email : hqMaybe(language, 'unknown')}${d.own ? ` · ${hqMaybe(language, 'ownPassword')}` : ''}`;
   if (row.action === 'website_requests_purged') return `${hqMaybe(language, 'requestResults')}: ${formatNumber(Number(d.count ?? 0), language)}`;
   return '';
 }

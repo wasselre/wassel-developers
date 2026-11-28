@@ -16,10 +16,12 @@ import RequestPage from './RequestPage';
 import RequestsPage from './RequestsPage';
 import TicketPage from './TicketPage';
 import TicketsPage from './TicketsPage';
+import UsersPage from './UsersPage';
+import AccountPage from './AccountPage';
 import { parseRoute, routeHref, type HqRoute, type Navigate } from './routes';
 import { quietButton } from './ui';
 
-const menu: { name: 'clients' | 'tickets' | 'requests' | 'jobs' | 'dev' | 'prices' | 'audit' | 'fleet'; label: HqKey; key?: string }[] = [
+const menu: { name: 'clients' | 'tickets' | 'requests' | 'jobs' | 'dev' | 'prices' | 'audit' | 'fleet' | 'users'; label: HqKey; key?: string }[] = [
   { name: 'clients', label: 'navClients', key: 'hq.clients.view' },
   { name: 'tickets', label: 'navTickets', key: 'hq.tickets.view' },
   { name: 'requests', label: 'navRequests', key: 'hq.requests.view' },
@@ -28,9 +30,10 @@ const menu: { name: 'clients' | 'tickets' | 'requests' | 'jobs' | 'dev' | 'price
   { name: 'prices', label: 'navPrices', key: 'hq.prices.view' },
   { name: 'audit', label: 'navAudit', key: 'hq.audit.view' },
   { name: 'fleet', label: 'navFleet', key: 'fleet.view' },
+  { name: 'users', label: 'navUsers', key: 'hq.users.manage' },
 ];
 
-function section(route: HqRoute): (typeof menu)[number]['name'] {
+function section(route: HqRoute): (typeof menu)[number]['name'] | 'account' {
   if (route.name === 'devProcess' || route.name === 'devSource' || route.name === 'devTicket') return 'dev';
   if (route.name === 'job' || route.name === 'applications') return 'jobs';
   if (route.name === 'client') return 'clients';
@@ -46,6 +49,7 @@ export default function HqShell({ hqSource, fleetSource, fakeMode, onSignOut, in
   const canViewJobs = useCan('hq.jobs.view');
   const canUseDev = useCan('hq.dev.use');
   const canViewClients = useCan('hq.clients.view');
+  const canManageUsers = useCan('hq.users.manage');
   // Someone who may use only the development space (product owner, developer) opens on it, not on the clients page.
   const keys = useKeys();
   // An operator without the clients page (the product owner, a developer) sees only the sections they may open.
@@ -84,7 +88,7 @@ export default function HqShell({ hqSource, fleetSource, fakeMode, onSignOut, in
     if (typeof document === 'undefined') return;
     document.title = newRequestCount > 0
       ? `(${formatNumber(newRequestCount, language)}) ${t('hqName')}`
-      : `${t(menu.find((item) => item.name === section(route))!.label)} | ${t('hqName')}`;
+      : `${t(menu.find((item) => item.name === section(route))?.label ?? 'navAccount')} | ${t('hqName')}`;
     if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') window.scrollTo(0, 0);
   }, [route, language, newRequestCount]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -104,12 +108,14 @@ export default function HqShell({ hqSource, fleetSource, fakeMode, onSignOut, in
           </a>
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" className={quietButton} onClick={() => setLanguage(language === 'ar' ? 'en' : 'ar')}>{language === 'ar' ? 'English' : 'العربية'}</button>
+            <a href={routeHref({ name: 'account' })} aria-current={current === 'account' ? 'page' : undefined} className={quietButton}
+              onClick={(event) => { event.preventDefault(); navigate({ name: 'account' }); }}>{t('navAccount')}</a>
             {!fakeMode && onSignOut && <button type="button" className={`${quietButton}`} onClick={onSignOut}>{t('signOut')}</button>}
           </div>
         </div>
         <nav aria-label={t('hqName')} className="mx-auto w-full max-w-[1440px] px-2 sm:px-6">
           <ul className="flex flex-wrap gap-x-1">
-            {menu.filter(item => (item.name !== 'jobs' || canViewJobs) && (item.name !== 'dev' || canUseDev) && (!devOnly || !item.key || keys.includes(item.key))).map((item) => {
+            {menu.filter(item => (item.name !== 'jobs' || canViewJobs) && (item.name !== 'dev' || canUseDev) && (item.name !== 'users' || canManageUsers) && (!devOnly || !item.key || keys.includes(item.key))).map((item) => {
               const active = item.name === current;
               return (
                 <li key={item.name}>
@@ -161,6 +167,8 @@ export default function HqShell({ hqSource, fleetSource, fakeMode, onSignOut, in
         {route.name === 'prices' && <PricesPage source={hqSource} />}
         {route.name === 'audit' && <AuditPage source={hqSource} navigate={navigate} />}
         {route.name === 'fleet' && <FleetPage source={fleetSource} fakeMode={fakeMode} embedded />}
+        {route.name === 'users' && <UsersPage source={hqSource} />}
+        {route.name === 'account' && <AccountPage source={hqSource} />}
       </main>
     </div>
   );

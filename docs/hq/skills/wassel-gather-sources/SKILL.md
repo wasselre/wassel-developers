@@ -40,11 +40,25 @@ The summary (`summary`, markdown) carries the substance: for an interview, what 
 it matters (who does what, how often, the numbers, the exceptions, the tools they use today: Excel, WhatsApp,
 paper). For a competitor, what it does for this workspace and what its screens show. Keep facts and impressions apart.
 
+## Where things stand: the stage of each process
+
+Beside its status, HQ records for each process the step of the method its work has reached, its **stage**:
+`mapping` (step 2), `app_mapping` (3), `understanding` (4a), `designing` (4b), `building` (4c), `testing` (4d),
+`ready`. A new process starts at `mapping`. Start every session with `list_board_processes` (`workspace`): one row
+per process with its stage, status, confirmation, steps, steps with screens, sources and open tickets.
+`workspaces_overview` gives the same in numbers for every workspace.
+
+A stage moves with `set_process_stage` (`id`, `stage`, `version`) only when Muhammad agrees the work has reached it,
+by the mapping and improving skills. This skill never moves a stage. It changes the process's `version`: read it again before the next save on that process.
+If the connector has no `list_board_processes` or `set_process_stage` (an HQ released before stages), use
+`list_processes` instead, skip the stage moves, and tell Muhammad once.
+
 ## The conversation, in order
 
 ### 1. Which workspace
-Ask which workspace, and confirm its key with `list_workspaces` (for example `property`). Say back in one line what
-you will do.
+Ask which workspace, and confirm its key with `list_workspaces` (for example `property`). Call
+`list_board_processes` for it, so you know how far mapping has got and which processes have few sources. Say back in
+one line what you will do.
 
 ### 2. What is already there
 `list_sources` with `workspace` = the key. Show Muhammad a short table: title, kind, date (for interviews), consent
@@ -83,6 +97,7 @@ End every session with a short gap report for the workspace, from `list_sources`
 - **Field files:** real forms, spreadsheets, contracts, WhatsApp exports the office uses today.
 - **Consent:** people and interviews with consent `not_asked` or empty.
 - **Unread or thin sources:** a source with no summary, an interview with no transcript or notes.
+- **Processes with few sources:** from `list_board_processes`, the processes whose `sources` count is 0 or 1.
 - **Contradictions you noticed** between sources, each with both sources named.
 
 Do not count the reports later steps write about the app as research (`details.author` «Muhammad with Claude»:

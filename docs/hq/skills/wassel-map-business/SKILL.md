@@ -1,6 +1,6 @@
 ---
 name: wassel-map-business
-description: Step 2 of Wassel's product method (skill A) — map how a Wassel workspace's business really runs in real offices (for example إدارة الأملاك), from the sources in Wassel HQ only, never from the app. Use it whenever the product owner wants to draw, add, change or check business processes and their steps on HQ's whiteboard («السبورة»), turn an interview into steps, argue steps that have no source, or record that a real operator confirmed a process. Not for app screens (wassel-map-app), research intake (wassel-gather-sources), or improving a process, tickets, test cases or status (wassel-improve-process).
+description: Step 2 of Wassel's product method (skill A) — map how a Wassel workspace's business really runs in real offices (for example إدارة الأملاك), from the sources in Wassel HQ only, never from the app. Use it whenever the product owner wants to draw, add, change or check business processes and their steps on HQ's board («اللوحة»), turn an interview into steps, argue steps that have no source, or record that a real operator confirmed a process. Not for app screens (wassel-map-app), research intake (wassel-gather-sources), or improving a process, tickets, test cases or status (wassel-improve-process).
 ---
 
 # Step 2: map the business from the sources
@@ -37,10 +37,28 @@ Read `reference/board.md` before your first drawing: box kinds, coordinates, the
 9. **Arabic on the board; talk in the user's language.**
 10. **`get_board` before every drawing session and every batch**, so nothing is duplicated.
 
+## Where things stand: the stage of each process
+
+Beside its status, HQ records for each process the step of the method its work has reached, its **stage**:
+`mapping` (step 2), `app_mapping` (3), `understanding` (4a), `designing` (4b), `building` (4c), `testing` (4d),
+`ready`. A new process starts at `mapping`. Start every session with `list_board_processes` (`workspace`): one row
+per process with its stage, status, confirmation, steps, steps with screens, sources and open tickets.
+`workspaces_overview` gives the same in numbers for every workspace.
+
+A stage moves with `set_process_stage` (`id`, `stage`, `version`) only when Muhammad agrees the work has reached it,
+as this skill says below:
+- New processes start at `mapping` by themselves; this skill moves no stage forward. When the map of a process is
+  agreed (section 5 done), tell Muhammad it is ready for step 3 (wassel-map-app moves it on).
+- A process at a later stage whose map you change here: say what changed, and that its later work (screen links,
+  the agreed flow, test cases) may need another look. Move it back to `mapping` only if Muhammad says so. It changes the process's `version`: read it again before the next save on that process.
+If the connector has no `list_board_processes` or `set_process_stage` (an HQ released before stages), use
+`list_processes` instead, skip the stage moves, and tell Muhammad once.
+
 ## The conversation, in order
 
 ### 1. Agree the scope
-Ask which workspace and confirm its key with `list_workspaces`. Say back in one paragraph what the business of that
+Ask which workspace and confirm its key with `list_workspaces`, then `list_board_processes` to see where each
+process stands. Say back in one paragraph what the business of that
 workspace is, in Muhammad's words. Get his yes before going on.
 
 ### 2. Read everything first
@@ -101,7 +119,7 @@ A short summary in chat: processes, steps, decisions, open questions, boxes with
 
 ## Tools used (exact names)
 
-Read: `list_workspaces`, `get_board` (`workspace`), `list_processes` (`workspace`), `get_process` (`id`),
+Read: `list_workspaces`, `list_board_processes` (`workspace`), `get_board` (`workspace`), `list_processes` (`workspace`), `get_process` (`id`),
 `list_sources` (`kind`, `workspace`, `search`), `get_source` (`id`).
 Draw: `add_board_process`, `add_board_box`, `draw_arrow`, `link_processes`, `unlink_processes`, `save_box_text`,
 `move_on_board` (arguments in `reference/board.md`).

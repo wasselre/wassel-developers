@@ -35,11 +35,27 @@ added in claude.ai; it calls itself `wassel-hq-dev`), on HQ's screen catalogue (
 9. **Claude decides nothing.** Keeping or removing a screen is Muhammad's decision (`decide_screen`), recorded only
    when he states it.
 
+## Where things stand: the stage of each process
+
+Beside its status, HQ records for each process the step of the method its work has reached, its **stage**:
+`mapping` (step 2), `app_mapping` (3), `understanding` (4a), `designing` (4b), `building` (4c), `testing` (4d),
+`ready`. A new process starts at `mapping`. Start every session with `list_board_processes` (`workspace`): one row
+per process with its stage, status, confirmation, steps, steps with screens, sources and open tickets.
+`workspaces_overview` gives the same in numbers for every workspace.
+
+A stage moves with `set_process_stage` (`id`, `stage`, `version`) only when Muhammad agrees the work has reached it,
+as this skill says below:
+- Work on a process whose map Muhammad says is agreed. When you start on it, move it from `mapping` to
+  `app_mapping`. A process still being mapped stays at `mapping`: say so and skip it.
+- It stays at `app_mapping` when step 3 is done for it; step 4 (wassel-improve-process) moves it on. It changes the process's `version`: read it again before the next save on that process.
+If the connector has no `list_board_processes` or `set_process_stage` (an HQ released before stages), use
+`list_processes` instead, skip the stage moves, and tell Muhammad once.
+
 ## The conversation, in order
 
 ### 1. Scope
 Ask which workspace; confirm its key with `list_workspaces` (it shows how many screens and how many are linked to no
-step). `get_board` for the map, `list_screens` with `workspace` for the screens. If the map has no processes yet,
+step). `list_board_processes` for where each process stands, `get_board` for the map, `list_screens` with `workspace` for the screens. If the map has no processes yet,
 stop: step 2 (wassel-map-business) comes first.
 
 ### 2. Process by process
@@ -52,7 +68,8 @@ For each process on the map, in the order the work flows:
 - Link what Muhammad agrees: `link_step_screens` (`stepId`, `add: [screen keys]`; `remove` to undo a wrong link).
 - A step with no screen is a fact: say it plainly, do not invent one.
 - Before leaving the process, state its facts in one line, for example «4 من 7 خطوات لها شاشات؛ لا شاشة لـ:
-  التحصيل، التسوية، إشعار المالك». Count steps of kind `step` only, and say so.
+  التحصيل، التسوية، إشعار المالك». Use the counts `list_board_processes` gives (`steps` and `stepsWithScreens`: every box but notes), so your
+  numbers match HQ's process list.
 
 ### 3. What the app shows that the map does not
 - `list_screens` with `workspace` and `unlinkedOnly: true`: screens linked to no step (screens Muhammad already
@@ -78,10 +95,10 @@ Record the result as one `report` source, so the facts are kept with the workspa
 
 ## Tools used (exact names)
 
-Read: `list_workspaces`, `get_board` (`workspace`), `get_process` (`id`: steps with their linked screens and
+Read: `list_workspaces`, `list_board_processes` (`workspace`), `get_board` (`workspace`), `get_process` (`id`: steps with their linked screens and
 pictures), `list_screens` (`workspace`, `unlinkedOnly`, `includeRetired`), `get_file_url` (`id`: a picture's link
 for 10 minutes), `list_sources` (`workspace`, `search`).
-Write: `link_step_screens` (`stepId`, `add`, `remove`), `save_screen_view`, `delete_screen_view` (`key`, only a view
+Write: `set_process_stage` (`id`, `stage`, `version`), `link_step_screens` (`stepId`, `add`, `remove`), `save_screen_view`, `delete_screen_view` (`key`, only a view
 you added by mistake), `set_screen_route` (`key`, `route`: the address the automatic picture capture opens, when
 Muhammad gives it), `upload_file` (screen pictures), `decide_screen` (`key`, `decision`, `note`), `save_source`
 (the report).

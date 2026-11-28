@@ -22,6 +22,11 @@ The rules every skill keeps: Claude decides nothing; Arabic on the board, the us
 before drawing; never claim a source says what was not read in it; stop and ask when sources disagree. Steps 2 and 3
 record facts only and never rate or fix: every process stays Not rated until step 4.
 
+Each process also carries a **stage** (`mapping`, `app_mapping`, `understanding`, `designing`, `building`,
+`testing`, `ready`) beside its status. Every skill starts with `list_board_processes`; skill B moves a process to
+`app_mapping`, skill C through `understanding` … `ready`, each when Muhammad agrees. On an HQ released before stages,
+the skills fall back to `list_processes` and skip the moves.
+
 Each skill is self-contained (its own rules and tool list), because each is uploaded and switched on separately.
 The first draft, `wassel-process-map` (it mixed steps 2 and 3), is replaced by `wassel-map-business` and
 `wassel-map-app`.

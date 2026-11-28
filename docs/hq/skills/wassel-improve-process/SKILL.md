@@ -33,15 +33,38 @@ cases and the results are kept.
 6. **Arabic on the board and in HQ; talk in the user's language.**
 7. **`get_board` before drawing anything** (in step 4 you only add note boxes, if any), so nothing is duplicated.
 
+## Where things stand: the stage of each process
+
+Beside its status, HQ records for each process the step of the method its work has reached, its **stage**:
+`mapping` (step 2), `app_mapping` (3), `understanding` (4a), `designing` (4b), `building` (4c), `testing` (4d),
+`ready`. A new process starts at `mapping`. Start every session with `list_board_processes` (`workspace`): one row
+per process with its stage, status, confirmation, steps, steps with screens, sources and open tickets.
+`workspaces_overview` gives the same in numbers for every workspace.
+
+A stage moves with `set_process_stage` (`id`, `stage`, `version`) only when Muhammad agrees the work has reached it,
+as this skill says below. Each part of step 4 moves it when that
+part starts:
+- 4a starts on the chosen process → `understanding`; 4b → `designing`; 4c → `building`; 4d → `testing`.
+- A failed case sends the process back to `building` while its ticket is built, then `testing` again.
+- Every case passed and the status set to Works → `ready`. Step 5 (Proven) leaves it at `ready`.
+Say each move to Muhammad in one line as you make it. It changes the process's `version`: read it again before the next save on that process.
+If the connector has no `list_board_processes` or `set_process_stage` (an HQ released before stages), use
+`list_processes` instead, skip the stage moves, and tell Muhammad once.
+
 ## Choose the process
 
 Step 4 starts once the workspace's main processes are mapped. Propose the next process; Muhammad chooses.
-- `list_processes` (`workspace`): each process's status and whether a real operator confirmed it.
+- `list_board_processes` (`workspace`): each process's stage, status, confirmation, steps with screens and open
+  tickets.
+- **Mapped against the app.** Step 3 done: stage `app_mapping` (or later, for a process already in step 4). A
+  process still at `mapping` goes through wassel-map-app first.
 - **Confirmed only.** A process no real operator confirmed is not ready: say so, and point to wassel-map-business.
 - **Most important.** HQ does not store importance yet: ask Muhammad which processes money flows through, and which
   buyers ask about. Do not guess it.
 - **Weakest status first:** Not usable (غير صالح للاستخدام), then Not rated (لم يُقيَّم), then Works (يعمل).
   Never a Proven process.
+- **Finish before starting.** A process already in step 4 (stage `understanding`, `designing`, `building` or
+  `testing`) is continued, not replaced, unless Muhammad says otherwise.
 - Propose one, with the reason in one line each (importance, confirmed by whom, status). One process at a time.
 
 ## 4a. Understand today
@@ -136,14 +159,14 @@ was checked, processes whose status or confirmation changed, new sources.
 
 ## Tools used (exact names)
 
-Read: `list_workspaces`, `list_processes` (`workspace`), `get_board` (`workspace`), `get_process` (`id`),
+Read: `list_workspaces`, `list_board_processes` (`workspace`), `workspaces_overview`, `list_processes` (`workspace`), `get_board` (`workspace`), `get_process` (`id`),
 `list_screens` (`workspace`), `get_file_url` (`id`), `list_sources` (`kind`, `workspace`, `search`), `get_source`
 (`id`), `list_tickets` (`workspace`, `status`, `assignee`, `whose`), `get_ticket` (`id` or `number`),
 `list_operators`, `workspace_week` (`workspace`).
 Write: `save_source` (the improvement report; `kind`, `title`, `summary`, `details`, `links`, `id`, `version`),
 `save_ticket` (`workspace`, `title`, `problem`, `checkText`, `targets`, `status`, `assignee`, `mockupFile`, `id`,
 `version`), `comment_ticket` (`ticketId`, `body`), `reorder_tickets` (`workspace`, `ids`), `upload_file`,
-`save_process` (`id`, `status`, `statusNote`, `version`), `add_board_box` (a `note` box only, for an open question
+`save_process` (`id`, `status`, `statusNote`, `version`), `set_process_stage` (`id`, `stage`, `version`), `add_board_box` (a `note` box only, for an open question
 found while testing).
 Not used here: changing the map's steps, arrows or rules (that is wassel-map-business), `delete_ticket` unless
 Muhammad asks for that exact ticket.

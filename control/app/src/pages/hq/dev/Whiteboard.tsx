@@ -144,7 +144,7 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
   // The board is nearly a screen tall: below the short header at first, the whole view after a small scroll.
   const [height, setHeight] = useState(640);
   useEffect(() => {
-    const size = () => { setHeight(Math.max(480, window.innerHeight - 72)); };
+    const size = () => { setHeight(Math.max(480, window.innerHeight - 16)); };
     size();
     window.addEventListener('resize', size);
     return () => window.removeEventListener('resize', size);
@@ -156,7 +156,14 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
   const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && window.innerWidth < 640);
   useEffect(() => { const on = () => setNarrow(window.innerWidth < 640); window.addEventListener('resize', on); return () => window.removeEventListener('resize', on); }, []);
   // Opening the Processes tab brings the board into view: it is the page.
-  useEffect(() => { const el = wrap.current; if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 8 }); }, []);
+  // Scrolled once the page above has finished laying out (fonts, the folded numbers), so the whole board and its dock
+  // are on screen.
+  useEffect(() => {
+    const go = () => { const el = wrap.current; if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 8 }); };
+    const timers = [window.setTimeout(go, 50), window.setTimeout(go, 400)];
+    void document.fonts?.ready.then(go);
+    return () => timers.forEach((t) => window.clearTimeout(t));
+  }, []);
   const [sources, setSources] = useState<DevSourceRow[] | null>(null);
   const [screens, setScreens] = useState<DevScreen[] | null>(null);
   const wrap = useRef<HTMLDivElement>(null);
@@ -200,7 +207,7 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
       const id = `s:${s.id}`;
       const old = before.get(id);
       out.push({
-        id, type: 'step', parentId: `p:${s.processId}`, position: stepPlace(s, index, f), data: { id: s.id }, zIndex: 2, hidden: map,
+        id, type: 'step', parentId: `p:${s.processId}`, position: stepPlace(s, index, f), data: { id: s.id }, zIndex: 4, hidden: map,
         selected: old?.selected ?? false, ariaLabel: s.title, ...(old?.measured ? { measured: old.measured } : {}),
         initialWidth: s.kind === 'note' ? 200 : s.kind === 'decide' ? 160 : STEP_W, initialHeight: s.kind === 'decide' ? 110 : STEP_H,
       });
@@ -233,7 +240,7 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
     const out: Edge[] = [];
     const arrow = (id: string, source: string, target: string, a: Partial<BoardArrow>, kind: 'edge' | 'link' | 'derived', cross: boolean): Edge => ({
       id, source, target, sourceHandle: `a${sides(source, target)[0]}`, targetHandle: `a${sides(source, target)[1]}`,
-      type: 'arrow', selectable: kind !== 'derived', selected: id === chosenArrow, zIndex: kind === 'edge' ? 3 : 1,
+      type: 'arrow', selectable: kind !== 'derived', selected: id === chosenArrow, zIndex: kind === 'edge' ? 2 : 1,
       data: { kind, arrowId: a.id, label: a.label ?? '', dashed: Boolean(a.dashed), cross },
       markerEnd: { type: MarkerType.ArrowClosed, color: cross || kind !== 'edge' ? '#B8734F' : '#8A7A6C', width: 18, height: 18 },
     });
@@ -274,19 +281,26 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
 
   const focusProcess = useCallback((id: string) => {
     setPanel(null); setListOpen(false);
-    setNodes((ns) => ns.map((n) => ({ ...n, selected: n.id === `p:${id}` })));
+    const phone = typeof window !== 'undefined' && window.innerWidth < 640;
+    // On a phone the chosen frame's buttons would cover the board's own; the frame is shown, not chosen.
+    setNodes((ns) => ns.map((n) => ({ ...n, selected: !phone && n.id === `p:${id}` })));
     // On a phone a whole frame is too small to read: start at its first box, full size.
-    if (typeof window !== 'undefined' && window.innerWidth < 640) {
+    if (phone) {
       const f = frames.get(id);
-      const steps = board.steps.filter((st) => st.processId === id && st.x !== null);
+      const steps = board.steps.filter((st) => st.processId === id && st.x !== null && st.kind !== 'note');
       if (f && steps.length) {
-        const first = steps.sort((a, b2) => (a.y! - b2.y!) || (language === 'ar' ? b2.x! - a.x! : a.x! - b2.x!))[0]!;
+        // The first box: a start box, else one no arrow of this process leads to, else the first in reading order.
+        const inside = new Set(steps.map((st) => st.id));
+        const entered = new Set(board.edges.filter((e) => inside.has(e.from) && inside.has(e.to)).map((e) => e.to));
+        const order = (a: BoardStep, b2: BoardStep) => (a.y! - b2.y!) || (language === 'ar' ? b2.x! - a.x! : a.x! - b2.x!);
+        const first = steps.filter((st) => st.kind === 'start' && !entered.has(st.id)).sort(order)[0]
+          ?? steps.filter((st) => !entered.has(st.id)).sort(order)[0] ?? steps.sort(order)[0]!;
         void flow.setCenter(f.x + first.x! + STEP_W / 2, f.y + first.y! + STEP_H / 2, { zoom: 1, duration: 400 });
         return;
       }
     }
     void flow.fitView({ nodes: [{ id: `p:${id}` }], padding: 0.08, maxZoom: 1.1, minZoom: MAP_BELOW + 0.05, duration: 400 });
-  }, [flow, setNodes, frames, board.steps, language]);
+  }, [flow, setNodes, frames, board.steps, board.edges, language]);
 
   // ---- Writes
   const lists = { sources, screens };
@@ -373,8 +387,16 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
     const mine = board.steps.filter((s) => s.processId === processId).map((s, i) => (f ? stepPlace(s, i, f) : { x: s.x ?? 0, y: s.y ?? 0 }));
     const busy = (px: number, py: number) => mine.some((m) => px < m.x + STEP_W + 24 && px + STEP_W + 24 > m.x && py < m.y + STEP_H + 24 && py + STEP_H + 24 > m.y);
     const step0 = dir ?? { x: language === 'ar' ? -220 : 220, y: 0 };
+    // The nearest free place: further along the direction first, then a row (or column) to either side of it.
     let px = x, py = y;
-    for (let i = 0; i < 20 && busy(px, py); i += 1) { px += step0.x || 0; py += step0.y || (step0.x ? 0 : 130); }
+    if (busy(px, py)) {
+      const along = (k: number) => ({ x: x + (step0.x || 0) * k, y: y + (step0.y || 0) * k });
+      const side = step0.x ? { x: 0, y: 130 } : { x: 220, y: 0 };
+      const tries: { x: number; y: number }[] = [];
+      for (let k = 0; k <= 6; k += 1) { const a = along(k); tries.push(a, { x: a.x + side.x, y: a.y + side.y }, { x: a.x - side.x, y: a.y - side.y }); }
+      const spot = tries.find((t) => !busy(t.x, t.y));
+      if (spot) { px = spot.x; py = spot.y; }
+    }
     // Past the frame's top or left edge: the frame grows that way and its boxes move with it, so nothing overlaps.
     const growX = Math.max(0, 16 - px), growY = Math.max(0, HEAD + 8 - py);
     if (f && (growX || growY)) {
@@ -388,12 +410,11 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
     }
     try {
       const step = await addBoardStep(source, { processId, kind, title, x: Math.round(px), y: Math.round(py), ...(after ? { after, label } : {}) });
-      let next: DevBoard | null = null;
-      apply((b) => {
-        next = { ...b, steps: [...b.steps, step], edges: after ? [...b.edges, { id: `new-${step.id}`, from: after, to: step.id, label, dashed: false }] : b.edges };
-        return next;
-      });
-      if (next) fitFrame(processId, next);
+      const edge = after ? [{ id: `new-${step.id}`, from: after, to: step.id, label, dashed: false }] : [];
+      apply((b) => ({ ...b, steps: [...b.steps, step], edges: [...b.edges, ...edge] }));
+      // The frame grows right or down to hold it (left and up were handled above).
+      fitFrame(processId, { ...board, processes: board.processes.map((p) => (f && p.id === processId ? { ...p, x: f.x - growX, y: f.y - growY, w: f.w + growX, h: f.h + growY } : p)),
+        steps: [...board.steps.map((st) => (st.processId === processId && st.x !== null && st.y !== null ? { ...st, x: st.x + growX, y: st.y + growY } : st)), step] });
       setNodes((ns) => ns.map((n) => ({ ...n, selected: n.id === `s:${step.id}` })));
       setEditing({ kind: 'step', id: step.id });
       // The arrow's real id comes with the next load; keep the board honest about it.
@@ -739,7 +760,7 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
         </div>
 
         {/* Where a box's small buttons go when they cannot sit above it: on a phone, and for a process frame. */}
-        <div ref={setDockEl} className="pointer-events-none absolute inset-x-2 top-14 z-20 flex justify-center [&>*]:pointer-events-auto" />
+        <div ref={setDockEl} className="pointer-events-none absolute inset-x-2 top-16 z-20 flex justify-center [&>*]:pointer-events-auto" />
 
         {/* The open panel: beside the board on a computer, a sheet at the bottom on a phone. */}
         {panel && (
@@ -985,7 +1006,10 @@ function PanelBody({ ui, panel }: { ui: Ui; panel: Panel }) {
   const close = () => b.setPanel(null);
   const heading = (text: string) => <h3 className="flex items-center justify-between gap-2 text-base font-bold">{text}<button type="button" onClick={close} aria-label={T('إغلاق', 'Close')} className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-brand-earth hover:bg-brand-cream focus-visible:outline-2 focus-visible:outline-brand-earth"><X aria-hidden="true" size={18} /></button></h3>;
   return (
-    <div role="dialog" aria-label={item.title} className={`${panelBox} nodrag nopan nowheel`} onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => { if (e.key === 'Escape') close(); e.stopPropagation(); }}>
+    <div role="dialog" aria-label={item.title} className={`${panelBox} nodrag nopan nowheel`} onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => {
+      if (e.key === 'Escape') { close(); window.setTimeout(() => document.querySelector<HTMLElement>(`.react-flow__node[data-id="${ui.kind === 'process' ? 'p' : 's'}:${ui.id}"]`)?.focus({ preventScroll: true }), 0); }
+      e.stopPropagation();
+    }}>
       {panel === 'note' && <TextPanel ui={ui} field="note" heading={heading(T(`ملاحظة: ${item.title}`, `Note: ${item.title}`))} hint={T('ما قاله الناس، ما لاحظته، أي شيء يستحق التذكّر.', 'What people said, what you noticed, anything worth remembering.')} value={item.note} />}
       {panel === 'rules' && <TextPanel ui={ui} field="rules" heading={heading(T(`القواعد: ${item.title}`, `Rules: ${item.title}`))} hint={T('الشروط والاستثناءات: متى يحدث هذا، ومن يقرّر، وما الحدود.', 'Conditions and exceptions: when this happens, who decides, what the limits are.')} value={item.rules} />}
       {panel === 'sources' && <SourcesPanel ui={ui} heading={heading(T(`المصادر: ${item.title}`, `Sources: ${item.title}`))} />}

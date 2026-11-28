@@ -50,7 +50,8 @@ as this skill says below:
 - New processes start at `mapping` by themselves; this skill moves no stage forward. When the map of a process is
   agreed (section 5 done), tell Muhammad it is ready for step 3 (wassel-map-app moves it on).
 - A process at a later stage whose map you change here: say what changed, and that its later work (screen links,
-  the agreed flow, test cases) may need another look. Move it back to `mapping` only if Muhammad says so. It changes the process's `version`: read it again before the next save on that process.
+  the agreed flow, test cases) may need another look, and that its «اكتمل» mark in the step-3 facts report no
+  longer holds until step 3 looks at it again (wassel-map-app). Move it back to `mapping` only if Muhammad says so. It changes the process's `version`: read it again before the next save on that process.
 If the connector has no `list_board_processes` or `set_process_stage` (an HQ released before stages), use
 `list_processes` instead, skip the stage moves, and tell Muhammad once.
 

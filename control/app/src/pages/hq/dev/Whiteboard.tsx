@@ -8,13 +8,13 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import {
-  Diamond, FileText, Hand, Link2, ListOrdered, Maximize2, Minimize2, Minus, MonitorSmartphone, MousePointer2, NotebookPen, Pencil, Plus,
-  RectangleHorizontal, ScanSearch, Scaling, SquareStack, StickyNote, Ticket, Trash2, Waypoints, X,
+  ArrowLeftRight, Diamond, FileText, Hand, Link2, ListOrdered, Maximize2, Minimize2, Minus, MonitorSmartphone, MoreHorizontal, MousePointer2,
+  NotebookPen, Pencil, Plus, RectangleHorizontal, ScanSearch, Scaling, Shapes, SquareStack, StickyNote, Ticket, Trash2, Waypoints, X,
 } from 'lucide-react';
 import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   addBoardProcess, addBoardStep, deleteBoardLink, deleteEdge, deleteProcess, deleteStep, linkSource, linkStepScreens, loadBoard, loadScreens,
-  loadSources, placeOnBoard, saveBoardEdge, saveBoardLink, saveBoardText, saveProcess, saveTicket, unlinkSource,
+  loadSources, placeOnBoard, saveBoardEdge, saveBoardLink, saveBoardText, saveProcess, saveSource, saveTicket, unlinkSource, type SourceKind,
   type BoardArrow, type BoardPlace, type BoardProcess, type BoardStep, type BoxKind, type DevBoard, type DevScreen, type DevSourceRow,
   type DevWorkspace, type ProcessStatus,
 } from '../../../data/dev';
@@ -33,7 +33,22 @@ const HEAD = 56;
 const FRAME_DEFAULT = { w: 900, h: 400 };
 
 type Ui = { kind: 'process' | 'step'; id: string };
-type Panel = 'note' | 'rules' | 'sources' | 'screens' | 'ticket' | 'status' | 'delete' | null;
+type Panel = 'note' | 'rules' | 'sources' | 'screens' | 'ticket' | 'status' | 'delete' | 'link' | 'kind' | null;
+
+/** Counted words: «مصدر واحد», «مصدران», «3 مصادر»; "1 source", "3 sources". */
+export function counted(n: number, language: 'ar' | 'en', ar: [string, string, string], en: [string, string]) {
+  const num = formatNumber(n, language);
+  if (language === 'en') return `${num} ${n === 1 ? en[0] : en[1]}`;
+  if (n === 1) return `${ar[0]} واحد`.replace(/ة واحد$/, 'ة واحدة');
+  if (n === 2) return ar[1];
+  return n <= 10 ? `${num} ${ar[2]}` : `${num} ${ar[0]}`;
+}
+export const WORDS = {
+  steps: [['خطوة', 'خطوتان', 'خطوات'], ['step', 'steps']],
+  sources: [['مصدر', 'مصدران', 'مصادر'], ['source', 'sources']],
+  screens: [['شاشة', 'شاشتان', 'شاشات'], ['screen', 'screens']],
+  tickets: [['تذكرة', 'تذكرتان', 'تذاكر'], ['ticket', 'tickets']],
+} as const satisfies Record<string, [[string, string, string], [string, string]]>;
 
 type Ctx = {
   board: DevBoard;
@@ -42,7 +57,11 @@ type Ctx = {
   setEditing: (ui: Ui | null) => void;
   panel: { ui: Ui; panel: Panel } | null;
   setPanel: (panel: { ui: Ui; panel: Panel } | null) => void;
-  rename: (ui: Ui, title: string) => void;
+  rename: (ui: Ui, title: string) => boolean;
+  removeArrow: (kind: 'edge' | 'link', id: string) => void;
+  closeArrow: () => void;
+  changed: () => void;
+  addSource: (row: DevSourceRow) => void;
   remove: (ui: Ui) => void;
   focusProcess: (id: string) => void;
   addStepIn: (processId: string, kind: BoxKind) => void;
@@ -118,16 +137,25 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
   const [panel, setPanel] = useState<{ ui: Ui; panel: Panel } | null>(null);
   const [message, setMessage] = useState<{ text: string; tone: 'info' | 'danger' } | null>(null);
   const [full, setFull] = useState(false);
-  const [listOpen, setListOpen] = useState(() => typeof window === 'undefined' || window.innerWidth >= 900);
+  const [listOpen, setListOpen] = useState(false);
+  // The board is nearly a screen tall: below the short header at first, the whole view after a small scroll.
+  const [height, setHeight] = useState(640);
+  useEffect(() => {
+    const size = () => { setHeight(Math.max(480, window.innerHeight - 72)); };
+    size();
+    window.addEventListener('resize', size);
+    return () => window.removeEventListener('resize', size);
+  }, []);
   const [hand, setHand] = useState(false);
   const [chosenArrow, setChosenArrow] = useState<string | null>(null);
+  const [more, setMore] = useState(false);
   const [sources, setSources] = useState<DevSourceRow[] | null>(null);
   const [screens, setScreens] = useState<DevScreen[] | null>(null);
   const wrap = useRef<HTMLDivElement>(null);
   const toast = useCallback((text: string) => { setMessage({ text, tone: 'info' }); }, []);
   // Full screen is the browser's own (Escape leaves it); where it is refused, the board takes the whole window height.
   useEffect(() => {
-    const sync = () => { setFull(document.fullscreenElement === wrap.current); setTimeout(() => void flow.fitView({ padding: 0.08, duration: 200 }), 80); };
+    const sync = () => { setFull(document.fullscreenElement === wrap.current); };
     document.addEventListener('fullscreenchange', sync);
     return () => document.removeEventListener('fullscreenchange', sync);
   }, [flow]);
@@ -226,16 +254,20 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
     if (fitted.current || nodes.length === 0) return;
     fitted.current = true;
     requestAnimationFrame(() => {
-      if (focus && frames.has(focus)) void flow.fitView({ nodes: [{ id: `p:${focus}` }], padding: 0.08, maxZoom: 1.1, minZoom: MAP_BELOW + 0.05 });
-      else void flow.fitView({ padding: 0.08, maxZoom: 1 });
+      if (focus && frames.has(focus)) { void flow.fitView({ nodes: [{ id: `p:${focus}` }], padding: 0.08, maxZoom: 1.1, minZoom: MAP_BELOW + 0.05 }); wrap.current?.scrollIntoView({ block: 'start' }); }
+      else showMap(false);
     });
-  }, [nodes.length, focus, frames, flow]);
+  }, [nodes.length, focus, frames, flow]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** The process map: everything in view, zoomed out past the line where frames become boxes. */
+  const showMap = useCallback((animate = true) => {
+    void flow.fitView({ padding: 0.08, maxZoom: MAP_BELOW - 0.03, ...(animate ? { duration: 400 } : {}) });
+  }, [flow]);
 
   const focusProcess = useCallback((id: string) => {
-    setPanel(null);
+    setPanel(null); setListOpen(false);
     setNodes((ns) => ns.map((n) => ({ ...n, selected: n.id === `p:${id}` })));
     void flow.fitView({ nodes: [{ id: `p:${id}` }], padding: 0.08, maxZoom: 1.1, minZoom: MAP_BELOW + 0.05, duration: 400 });
-    if (typeof window !== 'undefined' && window.innerWidth < 900) setListOpen(false);
   }, [flow, setNodes]);
 
   // ---- Writes
@@ -243,22 +275,38 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
   const needSources = useCallback(() => { if (!sources) loadSources(source, {}).then(setSources, fail); }, [sources, source, fail]);
   const needScreens = useCallback(() => { if (!screens) loadScreens(source, { workspace: workspace.key }).then(setScreens, fail); }, [screens, source, workspace.key, fail]);
 
-  const rename = useCallback((ui: Ui, title: string) => {
-    setEditing(null);
+  const rename = useCallback((ui: Ui, title: string): boolean => {
     const text = title.trim();
     const current = ui.kind === 'process' ? board.processes.find((p) => p.id === ui.id) : board.steps.find((s) => s.id === ui.id);
-    if (!current) return;
+    if (!current) { setEditing(null); return true; }
     const isNote = ui.kind === 'step' && (current as BoardStep).kind === 'note';
-    if (isNote ? text === (current as BoardStep).note : text === current.title) return;
-    if (!isNote && text.length < 2) { toast(T('الاسم حرفان على الأقل.', 'A name needs at least two letters.')); return; }
-    const values = isNote ? { note: text } : { title: text };
+    // A name too short keeps the box open with what was typed, and says why.
+    if (!isNote && text.length < 2) { toast(T('الاسم حرفان على الأقل.', 'A name needs at least two letters.')); return false; }
+    setEditing(null);
+    if (isNote ? text === (current as BoardStep).note : text === current.title) return true;
+    const values = { ...(isNote ? { note: text } : { title: text }), version: current.version };
     saveBoardText(source, ui.kind, ui.id, values).then((saved) => {
       apply((b) => ui.kind === 'process'
         ? { ...b, processes: b.processes.map((p) => (p.id === ui.id ? { ...p, ...(saved as BoardProcess), x: p.x, y: p.y, w: p.w, h: p.h } : p)) }
         : { ...b, steps: b.steps.map((s) => (s.id === ui.id ? { ...s, ...(saved as BoardStep), x: s.x, y: s.y } : s)) });
       if (ui.kind === 'process') onChanged();
-    }, fail);
-  }, [board, source, apply, fail, toast, onChanged, T]);
+    }, (error) => { fail(error); reload(); });
+    return true;
+  }, [board, source, apply, fail, toast, onChanged, reload, T]);
+
+  // ---- Deleting a box or an arrow waits five seconds with Undo; a process asks first instead.
+  const [pending, setPending] = useState<{ text: string; undo: () => void; commit: () => void; timer: number } | null>(null);
+  const pendingRef = useRef(pending); pendingRef.current = pending;
+  const flush = useCallback(() => { const p = pendingRef.current; if (p) { window.clearTimeout(p.timer); p.commit(); setPending(null); } }, []);
+  useEffect(() => () => { const p = pendingRef.current; if (p) { window.clearTimeout(p.timer); p.commit(); } }, []);
+  const undoable = useCallback((text: string, change: (b: DevBoard) => DevBoard, commit: () => Promise<unknown>) => {
+    flush();
+    let before: DevBoard | null = null;
+    setBoard((b) => { before = b; return change(b); });
+    const run = () => { commit().then(onChanged, (error) => { fail(error); if (before) setBoard(before); }); };
+    const timer = window.setTimeout(() => { setPending(null); run(); }, 5000);
+    setPending({ text, timer, commit: run, undo: () => { window.clearTimeout(timer); if (before) setBoard(before); setPending(null); } });
+  }, [flush, onChanged, fail]);
 
   const remove = useCallback((ui: Ui) => {
     setPanel(null);
@@ -270,11 +318,16 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
       }, fail);
       return;
     }
-    deleteStep(source, ui.id).then(() => {
-      apply((b) => ({ ...b, steps: b.steps.filter((s) => s.id !== ui.id), edges: b.edges.filter((e) => e.from !== ui.id && e.to !== ui.id) }));
-      toast(T('حُذف الصندوق.', 'Box deleted.'));
-    }, fail);
-  }, [source, apply, fail, toast, onChanged, T]);
+    undoable(T('حُذف الصندوق.', 'Box deleted.'),
+      (b) => ({ ...b, steps: b.steps.filter((s) => s.id !== ui.id), edges: b.edges.filter((e) => e.from !== ui.id && e.to !== ui.id) }),
+      () => deleteStep(source, ui.id));
+  }, [source, apply, fail, toast, onChanged, undoable, T]);
+  const removeArrow = useCallback((kind: 'edge' | 'link', id: string) => {
+    setChosenArrow(null);
+    undoable(T('حُذف السهم.', 'Arrow deleted.'),
+      (b) => (kind === 'edge' ? { ...b, edges: b.edges.filter((e) => e.id !== id) } : { ...b, links: b.links.filter((l) => l.id !== id) }),
+      () => (kind === 'edge' ? deleteEdge(source, id) : deleteBoardLink(source, id)));
+  }, [source, undoable, T]);
 
   /** Grows a frame so its steps fit, after a box lands near or past its edge. */
   const fitFrame = useCallback((processId: string, b: DevBoard) => {
@@ -286,13 +339,22 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
     placeOnBoard(source, [{ kind: 'process', id: processId, x: f.x, y: f.y, w, h }]).catch(fail);
   }, [apply, source, fail]);
 
+  /** The word a new arrow from a decision starts with: its first answer is Yes, its second No. */
+  const answerFor = useCallback((from: string) => {
+    const step = board.steps.find((s) => s.id === from);
+    if (step?.kind !== 'decide') return '';
+    const out = board.edges.filter((e) => e.from === from).length;
+    return out === 0 ? T('نعم', 'Yes') : out === 1 ? T('لا', 'No') : '';
+  }, [board, T]);
+
   const newStep = useCallback(async (processId: string, kind: BoxKind, x: number, y: number, after?: string) => {
+    const label = after ? answerFor(after) : '';
     const title = kind === 'decide' ? T('سؤال؟', 'Question?') : kind === 'start' ? T('بداية', 'Start') : kind === 'note' ? T('ملاحظة', 'Note') : T('خطوة جديدة', 'New step');
     try {
-      const step = await addBoardStep(source, { processId, kind, title, x: Math.round(Math.max(16, x)), y: Math.round(Math.max(HEAD, y)), ...(after ? { after } : {}) });
+      const step = await addBoardStep(source, { processId, kind, title, x: Math.round(Math.max(16, x)), y: Math.round(Math.max(HEAD, y)), ...(after ? { after, label } : {}) });
       let next: DevBoard | null = null;
       apply((b) => {
-        next = { ...b, steps: [...b.steps, step], edges: after ? [...b.edges, { id: `new-${step.id}`, from: after, to: step.id, label: '', dashed: false }] : b.edges };
+        next = { ...b, steps: [...b.steps, step], edges: after ? [...b.edges, { id: `new-${step.id}`, from: after, to: step.id, label, dashed: false }] : b.edges };
         return next;
       });
       if (next) fitFrame(processId, next);
@@ -300,8 +362,9 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
       setEditing({ kind: 'step', id: step.id });
       // The arrow's real id comes with the next load; keep the board honest about it.
       if (after) loadBoard(source, workspace.key).then((fresh) => apply((b) => ({ ...b, edges: fresh.edges })), () => undefined);
+      onChanged();
     } catch (error) { fail(error); }
-  }, [source, workspace.key, apply, fail, fitFrame, setNodes, T]);
+  }, [source, workspace.key, apply, fail, fitFrame, setNodes, onChanged, answerFor, T]);
 
   const newProcess = useCallback(async (x: number, y: number, after?: string) => {
     try {
@@ -319,11 +382,14 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
     const f = frames.get(processId); if (!f) return;
     const mine = board.steps.filter((s) => s.processId === processId && s.x !== null);
     const row = mine.filter((s) => (s.y ?? 0) < HEAD + 90);
-    const x = row.length ? Math.min(...row.map((s) => s.x!)) - 220 : f.w - 220;
-    const fits = x >= 16;
-    void newStep(processId, kind, fits ? x : f.w - 220, fits ? HEAD + 30 : Math.max(...mine.map((s) => (s.y ?? 0))) + 130);
+    // In Arabic the row grows to the left from the right edge; in English to the right from the left edge.
+    const rtl = language === 'ar';
+    const first = rtl ? f.w - 220 : 40;
+    const x = row.length ? (rtl ? Math.min(...row.map((s) => s.x!)) - 220 : Math.max(...row.map((s) => s.x!)) + 220) : first;
+    const fits = x >= 16 && x + STEP_W <= f.w - 16;
+    void newStep(processId, kind, fits ? x : first, fits ? HEAD + 30 : Math.max(...mine.map((s) => (s.y ?? 0))) + 130);
     if (map) focusProcess(processId);
-  }, [frames, board.steps, newStep, map, focusProcess]);
+  }, [frames, board.steps, newStep, map, focusProcess, language]);
 
   // ---- Arrows
   const connectFrom = useRef<{ x: number; y: number } | null>(null);
@@ -332,16 +398,15 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
     const [ka, a] = c.source.split(':') as [string, string];
     const [kb, b] = c.target.split(':') as [string, string];
     if (ka === 's' && kb === 's') {
-      saveBoardEdge(source, { from: a, to: b }).then((saved) => {
+      const label = answerFor(a);
+      saveBoardEdge(source, { from: a, to: b, ...(label ? { label } : {}) }).then((saved) => {
         apply((bd) => ({ ...bd, edges: [...bd.edges.filter((e) => !(e.from === a && e.to === b)), saved] }));
-        const from = board.steps.find((s) => s.id === a);
         setNodes((ns) => ns.map((n) => ({ ...n, selected: false })));
-        if (from?.kind === 'decide') toast(T('انقر السهم لتكتب عليه «نعم» أو «لا».', 'Click the arrow to write “Yes” or “No” on it.'));
       }, fail);
     } else if (ka === 'p' && kb === 'p') {
       saveBoardLink(source, { from: a, to: b }).then((saved) => apply((bd) => ({ ...bd, links: [...bd.links.filter((l) => !(l.from === a && l.to === b)), saved] })), fail);
     }
-  }, [source, apply, fail, board.steps, setNodes, toast, T]);
+  }, [source, apply, fail, setNodes, answerFor]);
 
   const onConnectEnd = useCallback((event: MouseEvent | TouchEvent, state: FinalConnectionState) => {
     if (state.isValid || !state.fromNode) return;
@@ -450,6 +515,16 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
   };
   const dockAdd = (kind: BoxKind | 'process') => {
     if (kind === 'process') { const c = centre(); void newProcess(c.x - FRAME_DEFAULT.w / 2, c.y - FRAME_DEFAULT.h / 2); return; }
+    // With one box chosen, the new one follows it, beside it in reading order (a note sits beside it unjoined).
+    const chosen = nodes.filter((n) => n.selected);
+    const from = chosen.length === 1 && chosen[0]!.id.startsWith('s:') ? board.steps.find((s) => `s:${s.id}` === chosen[0]!.id) : undefined;
+    if (from && from.kind !== 'note' && !map) {
+      const f = frames.get(from.processId)!;
+      const at = stepPlace(from, 0, f);
+      const x = language === 'ar' ? at.x - 260 : at.x + 260;
+      void newStep(from.processId, kind, x, at.y + (kind === 'note' ? 100 : 0), kind === 'note' ? undefined : from.id);
+      return;
+    }
     const pid = selectedProcess();
     if (!pid) { toast(T('اختر إجراءً أولاً (انقر إطاره)، ثم أضف الخطوة فيه.', 'Pick a process first (click its frame), then add the step to it.')); return; }
     const f = frames.get(pid)!;
@@ -470,16 +545,16 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
   const onKeyDown = (event: React.KeyboardEvent) => {
     if ((event.target as HTMLElement).closest('input, textarea, [role="dialog"]')) return;
     if (event.key === 'Escape') { setPanel(null); setEditing(null); return; }
+    // Enter on a box moves into its small buttons.
+    if (event.key === 'Enter' && (event.target as HTMLElement).classList.contains('react-flow__node')) {
+      window.setTimeout(() => document.querySelector<HTMLButtonElement>('[data-wb-toolbar] button')?.focus(), 60);
+      return;
+    }
     if (event.key !== 'Delete' && event.key !== 'Backspace') return;
     const sel = nodes.filter((n) => n.selected);
     if (!sel.length && chosenArrow && (chosenArrow.startsWith('e:') || chosenArrow.startsWith('l:'))) {
       event.preventDefault();
-      const id = chosenArrow.slice(2);
-      const isEdge = chosenArrow.startsWith('e:');
-      (isEdge ? deleteEdge(source, id) : deleteBoardLink(source, id)).then(() => {
-        apply((b) => (isEdge ? { ...b, edges: b.edges.filter((e) => e.id !== id) } : { ...b, links: b.links.filter((l) => l.id !== id) }));
-        setChosenArrow(null); toast(T('حُذف السهم.', 'Arrow deleted.'));
-      }, fail);
+      removeArrow(chosenArrow.startsWith('e:') ? 'edge' : 'link', chosenArrow.slice(2));
       return;
     }
     if (sel.length === 1) {
@@ -491,8 +566,10 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
 
   const onlyOneSelected = nodes.filter((n) => n.selected).length === 1;
   const ctx: Ctx = {
+    removeArrow, closeArrow: () => setChosenArrow(null),
     board, map, editing, setEditing, panel, setPanel, rename, remove, focusProcess, addStepIn, apply, fail, toast, source, workspace, navigate,
-    ...lists, needSources, needScreens, onlyOneSelected, resized, plus,
+    ...lists, needSources, needScreens, onlyOneSelected, resized, plus, changed: onChanged,
+    addSource: (row: DevSourceRow) => setSources((list) => [row, ...(list ?? [])]),
   };
   const ordered = [...board.processes].sort((a, b) => (frames.get(a.id)!.y - frames.get(b.id)!.y) || (frames.get(b.id)!.x - frames.get(a.id)!.x));
   const stepCount = (pid: string) => board.steps.filter((s) => s.processId === pid && s.kind !== 'note').length;
@@ -504,9 +581,11 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
       <div
         ref={wrap}
         onKeyDown={onKeyDown}
-        className={`relative w-full overflow-hidden bg-brand-cream ${full ? 'h-screen' : 'h-[calc(100vh_-_190px)] min-h-[520px] rounded-2xl border border-brand-earth/20'}`}
+        className={`relative w-full overflow-hidden bg-brand-cream ${full ? 'h-screen' : 'rounded-2xl border border-brand-earth/20'}`}
+        style={full ? undefined : { height }}
       >
-        <div className="absolute inset-0" dir="ltr" onDoubleClick={onDoubleClick}>
+        <div className="absolute inset-0" dir="ltr" onDoubleClick={onDoubleClick}
+          onScrollCapture={(e) => { const el = e.target as HTMLElement; if (el.classList?.contains('react-flow') && (el.scrollLeft || el.scrollTop)) { el.scrollLeft = 0; el.scrollTop = 0; } }}>
           <ReactFlow
             aria-label={T(`لوحة ${workspace.nameAr}`, `${workspace.nameEn} board`)}
             nodes={nodes}
@@ -549,7 +628,7 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
             {map ? T('خريطة الإجراءات: كبّر لترى الخطوات', 'Process map: zoom in to see the steps') : T('الخطوات: صغّر لترى الإجراءات كلها', 'Steps: zoom out to see every process')}
           </span>
           <div className="pointer-events-auto flex gap-2">
-            <button type="button" className={chip} aria-pressed={listOpen} aria-controls="wb-list" onClick={() => setListOpen((v) => !v)}><ListOrdered aria-hidden="true" size={16} />{T('الإجراءات', 'Processes')}</button>
+            <button type="button" className={chip} aria-pressed={listOpen} aria-controls="wb-list" onClick={() => { setPanel(null); setListOpen((v) => !v); }}><ListOrdered aria-hidden="true" size={16} />{T('الإجراءات', 'Processes')}</button>
             <button type="button" className={chip} aria-pressed={full} onClick={toggleFull}>
               {full ? <Minimize2 aria-hidden="true" size={16} /> : <Maximize2 aria-hidden="true" size={16} />}{full ? T('تصغير اللوحة', 'Exit full screen') : T('ملء الشاشة', 'Full screen')}
             </button>
@@ -558,9 +637,9 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
         {listOpen && (
           <nav id="wb-list" aria-label={T('الإجراءات', 'Processes')} className="absolute end-3 top-14 z-10 max-h-[calc(100%_-_160px)] w-[min(250px,calc(100%_-_24px))] overflow-auto rounded-2xl border border-brand-earth/20 bg-white p-2 shadow-md">
             <ol className="space-y-1">
-              <li><button type="button" className={listItem} onClick={() => void flow.fitView({ padding: 0.08, duration: 400 })}><span className="text-brand-earth">{T('كل الإجراءات', 'Every process')}</span><small>{n(board.processes.length)}</small></button></li>
+              <li><button type="button" className={listItem} onClick={() => { setListOpen(false); showMap(); }}><span className="text-brand-earth">{T('كل الإجراءات', 'Every process')}</span><small>{n(board.processes.length)}</small></button></li>
               {ordered.map((p) => (
-                <li key={p.id}><button type="button" className={listItem} onClick={() => focusProcess(p.id)}><span>{p.title}</span><small>{T(`${n(stepCount(p.id))} خطوات`, `${n(stepCount(p.id))} steps`)}</small></button></li>
+                <li key={p.id}><button type="button" className={listItem} onClick={() => focusProcess(p.id)}><span>{p.title}</span><small>{counted(stepCount(p.id), language, ...WORDS.steps)}</small></button></li>
               ))}
             </ol>
             {board.processes.length === 0 && <p className="p-2 text-sm leading-6 text-brand-earth">{T('لا إجراءات بعد. «إجراء» في الأسفل يضيف أول إجراء.', 'No processes yet. “Process” at the bottom adds the first one.')}</p>}
@@ -569,29 +648,61 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
 
         {board.processes.length === 0 && (
           <div className="pointer-events-none absolute inset-0 z-[5] grid place-items-center p-6">
-            <div className="max-w-md rounded-2xl border border-brand-earth/20 bg-white p-5 text-center leading-7">
+            <div className="pointer-events-auto max-w-md space-y-3 rounded-2xl border border-brand-earth/20 bg-white p-5 text-center leading-7">
               <p className="text-lg font-bold">{T('اللوحة فارغة', 'The board is empty')}</p>
-              <p className="text-brand-earth">{T('أضف أول إجراء من «إجراء» في الأسفل، أو انقر مرتين في أي مكان. يمكن لـ Claude أن يرسمها عبر الاتصال.', 'Add the first process with “Process” at the bottom, or double-click anywhere. Claude can draw it through the connection.')}</p>
+              <p className="text-brand-earth">{T('ابدأ بأول إجراء كما يجري في الواقع، ثم أضف خطواته داخله. يمكن لـ Claude أن يرسمها عبر الاتصال.', 'Start with the first process as it really runs, then add its steps inside it. Claude can draw it through the connection.')}</p>
+              <button type="button" onClick={() => dockAdd('process')} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand-earth px-5 text-base font-bold text-brand-cream focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-earth"><Plus aria-hidden="true" size={18} />{T('إضافة أول إجراء', 'Add the first process')}</button>
             </div>
           </div>
         )}
 
-        {/* The tool dock. */}
-        <div role="toolbar" aria-label={T('أدوات اللوحة', 'Board tools')} className="absolute bottom-3 left-1/2 z-10 flex max-w-[calc(100%_-_24px)] -translate-x-1/2 gap-0.5 overflow-x-auto rounded-2xl border border-brand-earth/20 bg-white p-1 shadow-md">
-          <DockButton icon={<MousePointer2 size={18} />} label={T('تحديد', 'Select')} pressed={!hand} onClick={() => setHand(false)} />
-          <DockButton icon={<Hand size={18} />} label={T('تحريك', 'Move')} pressed={hand} onClick={() => setHand(true)} />
-          <span className="mx-1 w-px shrink-0 bg-brand-sand" />
+        {/* The tool dock. On a phone the four most used stay; "More" shows the rest above them. */}
+        <div role="toolbar" aria-label={T('أدوات اللوحة', 'Board tools')} className="absolute inset-x-0 bottom-3 z-10 mx-auto flex w-fit max-w-[calc(100%_-_16px)] flex-wrap-reverse justify-center gap-0.5 rounded-2xl border border-brand-earth/20 bg-white p-1 shadow-md">
+          <span className={`${more ? 'flex' : 'hidden'} w-full flex-wrap justify-center gap-0.5 border-b border-brand-sand pb-1 sm:hidden`}>
+            <DockButton icon={<MousePointer2 size={18} />} label={T('تحديد', 'Select')} pressed={!hand} onClick={() => setHand(false)} />
+            <DockButton icon={<Hand size={18} />} label={T('تحريك', 'Move')} pressed={hand} onClick={() => setHand(true)} />
+            <DockButton icon={<Waypoints size={18} />} label={T('بداية/نهاية', 'Start/end')} onClick={() => dockAdd('start')} />
+            <DockButton icon={<StickyNote size={18} />} label={T('ملاحظة', 'Note')} onClick={() => dockAdd('note')} />
+            <DockButton icon={<Minus size={18} />} label={T('تصغير', 'Zoom out')} onClick={() => void flow.zoomOut({ duration: 200 })} />
+            <DockButton icon={<Plus size={18} />} label={T('تكبير', 'Zoom in')} onClick={() => void flow.zoomIn({ duration: 200 })} />
+          </span>
+          <span className="hidden sm:contents">
+            <DockButton icon={<MousePointer2 size={18} />} label={T('تحديد', 'Select')} pressed={!hand} onClick={() => setHand(false)} />
+            <DockButton icon={<Hand size={18} />} label={T('تحريك', 'Move')} pressed={hand} onClick={() => setHand(true)} />
+            <span className="mx-1 w-px shrink-0 bg-brand-sand" />
+          </span>
           <DockButton icon={<SquareStack size={18} />} label={T('إجراء', 'Process')} onClick={() => dockAdd('process')} />
           <DockButton icon={<RectangleHorizontal size={18} />} label={T('خطوة', 'Step')} onClick={() => dockAdd('step')} />
           <DockButton icon={<Diamond size={18} />} label={T('قرار', 'Decision')} onClick={() => dockAdd('decide')} />
-          <DockButton icon={<Waypoints size={18} />} label={T('بداية/نهاية', 'Start/end')} onClick={() => dockAdd('start')} />
-          <DockButton icon={<StickyNote size={18} />} label={T('ملاحظة', 'Note')} onClick={() => dockAdd('note')} />
-          <span className="mx-1 w-px shrink-0 bg-brand-sand" />
-          <DockButton icon={<Minus size={18} />} label={T('تصغير', 'Zoom out')} onClick={() => void flow.zoomOut({ duration: 200 })} />
-          <ZoomLabel />
-          <DockButton icon={<Plus size={18} />} label={T('تكبير', 'Zoom in')} onClick={() => void flow.zoomIn({ duration: 200 })} />
-          <DockButton icon={<ScanSearch size={18} />} label={T('الخريطة', 'Map')} onClick={() => void flow.fitView({ padding: 0.08, duration: 400 })} />
+          <span className="hidden sm:contents">
+            <DockButton icon={<Waypoints size={18} />} label={T('بداية/نهاية', 'Start/end')} onClick={() => dockAdd('start')} />
+            <DockButton icon={<StickyNote size={18} />} label={T('ملاحظة', 'Note')} onClick={() => dockAdd('note')} />
+            <span className="mx-1 w-px shrink-0 bg-brand-sand" />
+            <DockButton icon={<Minus size={18} />} label={T('تصغير', 'Zoom out')} onClick={() => void flow.zoomOut({ duration: 200 })} />
+            <ZoomLabel />
+            <DockButton icon={<Plus size={18} />} label={T('تكبير', 'Zoom in')} onClick={() => void flow.zoomIn({ duration: 200 })} />
+          </span>
+          <DockButton icon={<ScanSearch size={18} />} label={T('الخريطة', 'Map')} onClick={() => showMap()} />
+          <span className="sm:hidden"><DockButton icon={<MoreHorizontal size={18} />} label={T('المزيد', 'More')} pressed={more} onClick={() => setMore((v) => !v)} /></span>
         </div>
+
+        {/* The open panel: beside the board on a computer, a sheet at the bottom on a phone. */}
+        {panel && (
+          <div className="absolute inset-x-2 bottom-2 z-30 max-h-[75%] overflow-auto sm:inset-x-auto sm:bottom-auto sm:end-3 sm:top-14 sm:max-h-[calc(100%_-_150px)] sm:w-[360px]">
+            <PanelBody ui={panel.ui} panel={panel.panel} />
+          </div>
+        )}
+
+        {/* Undo for a deleted box or arrow. */}
+        {pending && (
+          <div role="status" className="absolute bottom-24 left-1/2 z-30 w-[min(420px,calc(100%_-_24px))] -translate-x-1/2 overflow-hidden rounded-xl bg-brand-shade text-brand-cream shadow-lg">
+            <div className="flex items-center justify-between gap-3 px-4 py-2">
+              <span className="text-sm font-bold">{pending.text}</span>
+              <button type="button" onClick={pending.undo} className="min-h-10 rounded-lg px-3 text-sm font-bold text-brand-cream underline underline-offset-4 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-white">{T('تراجع', 'Undo')}</button>
+            </div>
+            <div className="wb-undo-line h-1 bg-brand-copper" />
+          </div>
+        )}
 
         <p role="status" className={`pointer-events-none absolute left-1/2 top-14 z-20 -translate-x-1/2 rounded-xl px-4 py-2 text-sm font-bold shadow ${message ? '' : 'sr-only'} ${message?.tone === 'danger' ? 'bg-[#8E2F22] text-white' : 'bg-brand-shade text-brand-cream'}`}>
           {message?.text}
@@ -607,7 +718,7 @@ const listItem = 'flex w-full min-h-10 items-center justify-between gap-2 rounde
 function DockButton({ icon, label, onClick, pressed }: { icon: ReactNode; label: string; onClick: () => void; pressed?: boolean }) {
   return (
     <button type="button" onClick={onClick} aria-pressed={pressed}
-      className="flex min-h-12 min-w-[54px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl px-2 text-xs font-bold text-brand-earth hover:bg-brand-cream aria-pressed:bg-brand-cream aria-pressed:ring-1 aria-pressed:ring-brand-copper focus-visible:outline-2 focus-visible:outline-brand-earth">
+      className="flex min-h-12 min-w-[54px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl px-2 text-[13px] font-bold text-brand-earth hover:bg-brand-cream aria-pressed:bg-brand-cream aria-pressed:ring-1 aria-pressed:ring-brand-copper focus-visible:outline-2 focus-visible:outline-brand-earth">
       <span aria-hidden="true">{icon}</span><span className="whitespace-nowrap">{label}</span>
     </button>
   );
@@ -616,7 +727,7 @@ function DockButton({ icon, label, onClick, pressed }: { icon: ReactNode; label:
 function ZoomLabel() {
   const { language } = useHqText();
   const zoom = useStore((s) => s.transform[2]);
-  return <span className="self-center px-1 text-xs tabular-nums text-brand-earth">{formatNumber(Math.round(zoom * 100), language)}٪</span>;
+  return <span className="self-center px-1 text-[13px] tabular-nums text-brand-earth">{formatNumber(Math.round(zoom * 100), language)}%</span>;
 }
 
 function BackgroundDots() {
@@ -637,9 +748,11 @@ function Pluses({ ui, live = true }: { ui: Ui; live?: boolean }) {
     <>
       {sides.map(([position, id]) => <Handle key={`a${id}`} id={`a${id}`} type="source" position={position} isConnectable={false} className="wb-anchor" />)}
       {live && sides.map(([position, id, ar, en]) => (
-        <Handle key={id} id={id} type="source" position={position} className="wb-plus"
+        <Handle key={id} id={id} type="source" position={position} className="wb-plus" role="button" tabIndex={0}
+          aria-label={T(`صندوق متصل ${ar}`, `A connected box ${en}`)}
           title={T(`انقر: صندوق متصل ${ar}. اسحب: سهم إلى صندوق آخر`, `Click: a connected box ${en}. Drag: an arrow to another box`)}
-          onClick={(event) => { event.stopPropagation(); b.plus(ui, position); }} />
+          onClick={(event) => { event.stopPropagation(); b.plus(ui, position); }}
+          onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); b.plus(ui, position); } }} />
       ))}
     </>
   );
@@ -656,7 +769,6 @@ const ProcessNode = memo(function ProcessNode({ data, selected, width, height }:
   // Zoomed out, the words grow to stay readable, but never past what the frame can hold.
   const inv = b.map ? Math.min(1 / Math.max(zoom, 0.05), (Number(height) || 400) / 130, (Number(width) || 900) / 240) : 1;
   const editingMe = b.editing?.kind === 'process' && b.editing.id === p.id;
-  const n = (v: number) => formatNumber(v, language);
   const status = p.status ? T(...statusWords[p.status]) : null;
   return (
     <>
@@ -672,12 +784,17 @@ const ProcessNode = memo(function ProcessNode({ data, selected, width, height }:
           {editingMe
             ? <EditTitle value={p.title} onDone={(text) => b.rename({ kind: 'process', id: p.id }, text)} label={T('اسم الإجراء', 'Process name')} />
             : <span className="font-bold text-brand-earth" style={{ fontSize: b.map ? `calc(18px * ${inv})` : 17 }}>{p.title}</span>}
-          <span className="font-bold text-[#8A7A6C]" style={{ fontSize: b.map ? `calc(12.5px * ${inv})` : 12.5 }}>
-            {steps ? T(`${n(steps)} خطوات`, `${n(steps)} steps`) : T('لا خطوات بعد', 'No steps yet')}
+          <span className="font-bold text-brand-earth" style={{ fontSize: b.map ? `calc(13px * ${inv})` : 13 }}>
+            {steps ? counted(steps, language, ...WORDS.steps) : T('لا خطوات بعد', 'No steps yet')}
             {status ? ` · ${status}` : ''}{p.confirmed ? T(' · مؤكَّد', ' · confirmed') : ''}
           </span>
           <Badges note={p.note} rules={p.rules} sources={p.sourceIds.length} tickets={p.tickets.filter((t) => t.status !== 'done').length} scale={b.map ? inv : 1} />
         </div>
+        {!b.map && steps === 0 && (
+          <p className="pointer-events-none absolute inset-x-6 top-1/2 -translate-y-1/2 text-center text-sm font-bold leading-6 text-brand-earth">
+            {T('لا خطوات بعد. اختر الإطار ثم «خطوة هنا»، أو انقر مرتين داخله.', 'No steps yet. Choose the frame and “Step here”, or double-click inside it.')}
+          </p>
+        )}
       </div>
       </div>
     </>
@@ -717,25 +834,31 @@ const StepNode = memo(function StepNode({ data, selected }: NodeProps) {
 function Badges({ note, rules, sources, screens = 0, tickets, scale = 1 }: { note: string; rules: string; sources: number; screens?: number; tickets: number; scale?: number }) {
   const T = useT();
   const { language } = useHqText();
-  const n = (v: number) => formatNumber(v, language);
-  const parts = [note ? T('ملاحظة', 'Note') : '', rules ? T('قواعد', 'Rules') : '', sources ? T(`مصادر ${n(sources)}`, `Sources ${n(sources)}`) : '',
-    screens ? T(`شاشات ${n(screens)}`, `Screens ${n(screens)}`) : '', tickets ? T(`تذاكر ${n(tickets)}`, `Tickets ${n(tickets)}`) : ''].filter(Boolean);
+  const parts = [note ? T('ملاحظة', 'Note') : '', rules ? T('قواعد', 'Rules') : '', sources ? counted(sources, language, ...WORDS.sources) : '',
+    screens ? counted(screens, language, ...WORDS.screens) : '', tickets ? counted(tickets, language, ...WORDS.tickets) : ''].filter(Boolean);
   if (!parts.length) return null;
   return (
-    <span className="flex flex-wrap justify-center gap-1 font-bold text-brand-earth" style={{ fontSize: 11 * scale }}>
+    <span className="flex flex-wrap justify-center gap-1 font-bold text-brand-earth" style={{ fontSize: 12 * scale }}>
       {parts.map((p) => <span key={p} className="rounded-full border border-brand-sand bg-brand-cream" style={{ padding: `0 ${6 * scale}px` }}>{p}</span>)}
     </span>
   );
 }
 
-function EditTitle({ value, onDone, multiline, label }: { value: string; onDone: (text: string) => void; multiline?: boolean; label: string }) {
+function EditTitle({ value, onDone, multiline, label }: { value: string; onDone: (text: string) => boolean; multiline?: boolean; label: string }) {
   const [text, setText] = useState(value);
   const done = useRef(false);
-  const finish = (keep: boolean) => { if (done.current) return; done.current = true; onDone(keep ? text : value); };
+  const ref = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
+  // A refused name keeps the box open with what was typed.
+  const finish = (keep: boolean) => {
+    if (done.current) return;
+    done.current = true;
+    if (!onDone(keep ? text : value)) { done.current = false; window.setTimeout(() => ref.current?.focus({ preventScroll: true }), 0); }
+  };
+  // Focus without letting the browser scroll the board's container (which would shift the whole drawing).
+  useEffect(() => { const el = ref.current; if (el) { el.focus({ preventScroll: true }); el.select(); } }, []);
   const common = {
-    'aria-label': label, value: text, autoFocus: true,
+    'aria-label': label, value: text, ref,
     className: 'nodrag nopan w-full rounded-md border border-brand-copper bg-white px-1.5 py-1 text-center text-[inherit] font-[inherit] text-brand-shade',
-    onFocus: (e: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => e.currentTarget.select(),
     onBlur: () => finish(true),
     onKeyDown: (e: React.KeyboardEvent) => { e.stopPropagation(); if (e.key === 'Enter' && !(multiline && e.shiftKey)) { e.preventDefault(); finish(true); } if (e.key === 'Escape') finish(false); },
   };
@@ -759,7 +882,6 @@ function Toolbar({ ui, selected, title }: { ui: Ui; selected: boolean; title: st
   const step = isProcess ? null : (item as BoardStep);
   const open = b.panel && b.panel.ui.id === ui.id ? b.panel.panel : null;
   const toggle = (panel: Panel) => b.setPanel(open === panel ? null : { ui, panel });
-  const n = (v: number) => formatNumber(v, language);
   const buttons: [Panel | 'rename' | 'steps' | 'add', ReactNode, string, (() => void)?][] = [];
   if (isProcess && b.map) buttons.push(['steps', <ScanSearch key="i" size={16} />, T('افتح الخطوات', 'Open the steps'), () => b.focusProcess(ui.id)]);
   if (isProcess && !b.map) buttons.push(['add', <Plus key="i" size={16} />, T('خطوة هنا', 'Step here'), () => b.addStepIn(ui.id, 'step')]);
@@ -767,31 +889,32 @@ function Toolbar({ ui, selected, title }: { ui: Ui; selected: boolean; title: st
   if (step?.kind !== 'note') {
     buttons.push(['note', <NotebookPen key="i" size={16} />, item.note ? T('ملاحظة •', 'Note •') : T('ملاحظة', 'Note')]);
     buttons.push(['rules', <FileText key="i" size={16} />, item.rules ? T('قواعد •', 'Rules •') : T('قواعد', 'Rules')]);
-    buttons.push(['sources', <Link2 key="i" size={16} />, item.sourceIds.length ? T(`مصدر ${n(item.sourceIds.length)}`, `Source ${n(item.sourceIds.length)}`) : T('مصدر', 'Source')]);
-    if (step) buttons.push(['screens', <MonitorSmartphone key="i" size={16} />, step.screenKeys.length ? T(`شاشة ${n(step.screenKeys.length)}`, `Screen ${n(step.screenKeys.length)}`) : T('شاشة', 'Screen')]);
-    buttons.push(['ticket', <Ticket key="i" size={16} />, item.tickets.length ? T(`تذكرة ${n(item.tickets.length)}`, `Ticket ${n(item.tickets.length)}`) : T('تذكرة', 'Ticket')]);
+    buttons.push(['sources', <Link2 key="i" size={16} />, item.sourceIds.length ? counted(item.sourceIds.length, language, ...WORDS.sources) : T('مصدر', 'Source')]);
+    if (step) buttons.push(['screens', <MonitorSmartphone key="i" size={16} />, step.screenKeys.length ? counted(step.screenKeys.length, language, ...WORDS.screens) : T('شاشة', 'Screen')]);
+    buttons.push(['ticket', <Ticket key="i" size={16} />, item.tickets.length ? counted(item.tickets.length, language, ...WORDS.tickets) : T('تذكرة', 'Ticket')]);
+    buttons.push(['link', <ArrowLeftRight key="i" size={16} />, T('يؤدي إلى…', 'Leads to…')]);
+    if (step) buttons.push(['kind', <Shapes key="i" size={16} />, T('النوع', 'Kind')]);
     if (isProcess) buttons.push(['status', <Scaling key="i" size={16} />, T('الحالة', 'Status')]);
   }
   buttons.push(['delete', <Trash2 key="i" size={16} />, T('حذف', 'Delete'), step ? () => b.remove(ui) : undefined]);
   return (
     <NodeToolbar isVisible position={Position.Top} offset={isProcess && !b.map ? 8 : 40} className="nodrag nopan">
       <div dir={language === 'ar' ? 'rtl' : 'ltr'} className="relative flex flex-col items-center">
-        <div role="toolbar" aria-label={T(`أدوات «${title}»`, `Tools for “${title}”`)} className="flex max-w-[min(640px,92vw)] flex-wrap justify-center gap-0.5 rounded-xl bg-brand-shade p-1 shadow-lg">
+        <div role="toolbar" data-wb-toolbar aria-label={T(`أدوات «${title}»`, `Tools for “${title}”`)} className="flex max-w-[min(640px,calc(100vw_-_24px))] flex-wrap justify-center gap-0.5 rounded-xl bg-brand-shade p-1 shadow-lg">
           {buttons.map(([key, icon, label, run]) => (
             <button key={key} type="button" aria-expanded={run ? undefined : open === key}
               onClick={(e) => { e.stopPropagation(); if (run) run(); else toggle(key as Panel); }}
-              className={`flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-[13px] font-bold hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-white ${key === 'delete' ? 'text-[#F6DED8]' : 'text-brand-cream'} ${open === key ? 'bg-white/15' : ''}`}>
+              className={`flex min-h-11 items-center gap-1.5 sm:min-h-10 whitespace-nowrap rounded-lg px-2.5 text-[13px] font-bold hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-white ${key === 'delete' ? 'text-[#F6DED8]' : 'text-brand-cream'} ${open === key ? 'bg-white/15' : ''}`}>
               <span aria-hidden="true">{icon}</span>{label}
             </button>
           ))}
         </div>
-        {open && <div className="absolute top-full z-20 mt-2"><PanelBody ui={ui} panel={open} /></div>}
       </div>
     </NodeToolbar>
   );
 }
 
-const panelBox = 'w-[min(340px,90vw)] space-y-3 rounded-2xl border border-brand-earth/20 bg-white p-4 text-start text-sm leading-6 text-brand-shade shadow-xl';
+const panelBox = 'w-full space-y-3 rounded-2xl border border-brand-earth/20 bg-white p-4 text-start text-sm leading-6 text-brand-shade shadow-xl';
 const panelMain = 'inline-flex min-h-10 items-center justify-center rounded-xl bg-brand-earth px-4 text-sm font-bold text-brand-cream disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-brand-earth';
 const panelQuiet = 'inline-flex min-h-10 items-center justify-center rounded-xl border border-brand-earth/25 bg-white px-4 text-sm font-bold text-brand-earth focus-visible:outline-2 focus-visible:outline-brand-earth';
 const panelInput = 'nodrag nopan block w-full rounded-xl border border-brand-earth/30 bg-white px-3 py-2 text-sm text-brand-shade focus:outline-2 focus:outline-brand-earth';
@@ -802,7 +925,7 @@ function PanelBody({ ui, panel }: { ui: Ui; panel: Panel }) {
   const item = ui.kind === 'process' ? b.board.processes.find((p) => p.id === ui.id) : b.board.steps.find((s) => s.id === ui.id);
   if (!item) return null;
   const close = () => b.setPanel(null);
-  const heading = (text: string) => <h3 className="flex items-center justify-between gap-2 text-base font-bold">{text}<button type="button" onClick={close} aria-label={T('إغلاق', 'Close')} className="rounded-lg p-1 text-brand-earth hover:bg-brand-cream"><X aria-hidden="true" size={16} /></button></h3>;
+  const heading = (text: string) => <h3 className="flex items-center justify-between gap-2 text-base font-bold">{text}<button type="button" onClick={close} aria-label={T('إغلاق', 'Close')} className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-brand-earth hover:bg-brand-cream focus-visible:outline-2 focus-visible:outline-brand-earth"><X aria-hidden="true" size={18} /></button></h3>;
   return (
     <div role="dialog" aria-label={item.title} className={`${panelBox} nodrag nopan nowheel`} onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => { if (e.key === 'Escape') close(); e.stopPropagation(); }}>
       {panel === 'note' && <TextPanel ui={ui} field="note" heading={heading(T(`ملاحظة: ${item.title}`, `Note: ${item.title}`))} hint={T('ما قاله الناس، ما لاحظته، أي شيء يستحق التذكّر.', 'What people said, what you noticed, anything worth remembering.')} value={item.note} />}
@@ -811,10 +934,12 @@ function PanelBody({ ui, panel }: { ui: Ui; panel: Panel }) {
       {panel === 'screens' && ui.kind === 'step' && <ScreensPanel id={ui.id} heading={heading(T(`الشاشات: ${item.title}`, `Screens: ${item.title}`))} />}
       {panel === 'ticket' && <TicketPanel ui={ui} heading={heading(T(`تذكرة تطوير: ${item.title}`, `Development ticket: ${item.title}`))} />}
       {panel === 'status' && ui.kind === 'process' && <StatusPanel id={ui.id} heading={heading(T(`حالة «${item.title}»`, `Status of “${item.title}”`))} />}
+      {panel === 'link' && <LinkPanel ui={ui} heading={heading(T(`«${item.title}» يؤدي إلى…`, `“${item.title}” leads to…`))} />}
+      {panel === 'kind' && ui.kind === 'step' && <KindPanel id={ui.id} heading={heading(T(`نوع «${item.title}»`, `Kind of “${item.title}”`))} />}
       {panel === 'delete' && (
         <>
           {heading(T(`حذف «${item.title}»؟`, `Delete “${item.title}”?`))}
-          <p>{T('تُحذف معه خطواته وأسهمها. التذاكر تبقى.', 'Its steps and their arrows go with it. Tickets stay.')}</p>
+          <p>{T('تُحذف معه خطواته وأسهمها. الإجراءات الأخرى والتذاكر تبقى.', 'Its steps and their arrows go with it. Other processes and tickets stay.')}</p>
           <div className="flex flex-wrap gap-2">
             <button type="button" className={`${panelMain} !bg-[#8E2F22] !text-white`} onClick={() => b.remove(ui)}>{T('نعم، احذف الإجراء', 'Yes, delete the process')}</button>
             <button type="button" className={panelQuiet} onClick={close} autoFocus>{T('إلغاء', 'Cancel')}</button>
@@ -833,18 +958,19 @@ function TextPanel({ ui, field, heading, hint, value }: { ui: Ui; field: 'note' 
   const save = async () => {
     setBusy(true);
     try {
-      const saved = await saveBoardText(b.source, ui.kind, ui.id, { [field]: text });
+      const current = ui.kind === 'process' ? b.board.processes.find((p) => p.id === ui.id) : b.board.steps.find((s) => s.id === ui.id);
+      const saved = await saveBoardText(b.source, ui.kind, ui.id, { [field]: text, ...(current ? { version: current.version } : {}) });
       b.apply((bd) => ui.kind === 'process'
-        ? { ...bd, processes: bd.processes.map((p) => (p.id === ui.id ? { ...p, note: (saved as BoardProcess).note, rules: saved.rules } : p)) }
-        : { ...bd, steps: bd.steps.map((s) => (s.id === ui.id ? { ...s, note: (saved as BoardStep).note, rules: saved.rules } : s)) });
+        ? { ...bd, processes: bd.processes.map((p) => (p.id === ui.id ? { ...p, note: (saved as BoardProcess).note, rules: saved.rules, version: saved.version } : p)) }
+        : { ...bd, steps: bd.steps.map((s) => (s.id === ui.id ? { ...s, note: (saved as BoardStep).note, rules: saved.rules, title: saved.title, version: saved.version } : s)) });
       b.setPanel(null); b.toast(T('حُفظت.', 'Saved.'));
     } catch (error) { b.fail(error); } finally { setBusy(false); }
   };
   return (
     <>
       {heading}
-      <p className="text-brand-earth">{hint}</p>
-      <textarea className={`${panelInput} min-h-28`} value={text} onChange={(e) => setText(e.target.value)} autoFocus aria-label={field === 'note' ? T('الملاحظة', 'Note') : T('القواعد', 'Rules')} />
+      <label className="block space-y-1"><span className="text-brand-earth">{hint}</span>
+        <textarea className={`${panelInput} min-h-28`} value={text} onChange={(e) => setText(e.target.value)} autoFocus /></label>
       <button type="button" className={panelMain} disabled={busy} onClick={() => void save()}>{T('حفظ', 'Save')}</button>
     </>
   );
@@ -870,7 +996,8 @@ function SourcesPanel({ ui, heading }: { ui: Ui; heading: ReactNode }) {
     <>
       {heading}
       <p className="text-brand-earth">{T('من أين عرفنا هذا؟ اختر مصدراً أو أكثر.', 'Where did we learn this? Pick one or more sources.')}</p>
-      <input className={panelInput} placeholder={T('ابحث في المصادر', 'Search the sources')} aria-label={T('ابحث في المصادر', 'Search the sources')} value={q} onChange={(e) => setQ(e.target.value)} />
+      <label className="block space-y-1"><span className="font-bold">{T('ابحث في المصادر', 'Search the sources')}</span>
+        <input className={panelInput} value={q} onChange={(e) => setQ(e.target.value)} /></label>
       {b.sources === null ? <p>{T('جارٍ التحميل…', 'Loading…')}</p> : (
         <ul className="max-h-56 space-y-0.5 overflow-auto">
           {list.map((s) => (
@@ -884,8 +1011,49 @@ function SourcesPanel({ ui, heading }: { ui: Ui; heading: ReactNode }) {
           {list.length === 0 && <li className="px-2 text-brand-earth">{T('لا مصادر بهذا الاسم.', 'No source by that name.')}</li>}
         </ul>
       )}
-      <button type="button" className={panelQuiet} onClick={() => b.navigate({ name: 'dev', ws: b.workspace.key, tab: 'sources' })}>{T('إضافة مصدر جديد', 'Add a new source')}</button>
+      <NewSource ui={ui} />
     </>
+  );
+}
+
+/** A source made here, already linked to the box: its name and kind now, the rest later on the Sources tab. */
+function NewSource({ ui }: { ui: Ui }) {
+  const T = useT();
+  const b = useBoard();
+  const [open, setOpen] = useState(false);
+  const [title, setTitle] = useState('');
+  const [kind, setKind] = useState<SourceKind>('interview');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  if (!open) return <button type="button" className={panelQuiet} onClick={() => setOpen(true)}><Plus aria-hidden="true" size={16} />{T('مصدر جديد مربوط بهذا الصندوق', 'A new source linked to this box')}</button>;
+  const create = async () => {
+    if (title.trim().length < 2) { setError(T('اكتب اسم المصدر (حرفان على الأقل).', 'Write the source’s name (at least two letters).')); return; }
+    setBusy(true); setError('');
+    try {
+      const made = await saveSource(b.source, { kind, title: title.trim(), links: [{ kind: ui.kind, id: ui.id }] });
+      b.addSource(made);
+      b.apply((bd) => ui.kind === 'process'
+        ? { ...bd, processes: bd.processes.map((p) => (p.id === ui.id ? { ...p, sourceIds: [...p.sourceIds, made.id] } : p)) }
+        : { ...bd, steps: bd.steps.map((s) => (s.id === ui.id ? { ...s, sourceIds: [...s.sourceIds, made.id] } : s)) });
+      setTitle(''); setOpen(false); b.toast(T('أُضيف المصدر ورُبط.', 'Source added and linked.')); b.changed();
+    } catch (e) { b.fail(e); } finally { setBusy(false); }
+  };
+  return (
+    <div className="space-y-2 rounded-xl border border-brand-sand p-3">
+      <label className="block space-y-1"><span className="font-bold">{T('اسم المصدر', 'Source name')}</span>
+        <input className={panelInput} value={title} onChange={(e) => setTitle(e.target.value)} autoFocus /></label>
+      <fieldset className="flex flex-wrap gap-1"><legend className="mb-1 font-bold">{T('نوعه', 'Its kind')}</legend>
+        {(['interview', 'person', 'report', 'competitor'] as const).map((k) => (
+          <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)}
+            className="min-h-10 rounded-full border border-brand-sand px-3 font-bold text-brand-earth aria-pressed:border-brand-copper aria-pressed:bg-brand-sand/50">{T(...kindWords[k])}</button>
+        ))}
+      </fieldset>
+      {error && <p role="alert" className="font-bold text-[#8E2F22]">{error}</p>}
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={panelMain} disabled={busy} onClick={() => void create()}>{T('إضافة وربط', 'Add and link')}</button>
+        <button type="button" className={panelQuiet} onClick={() => setOpen(false)}>{T('إلغاء', 'Cancel')}</button>
+      </div>
+    </div>
   );
 }
 
@@ -910,14 +1078,15 @@ function ScreensPanel({ id, heading }: { id: string; heading: ReactNode }) {
     <>
       {heading}
       <p className="text-brand-earth">{T('أي شاشة في التطبيق تخدم هذه الخطوة؟', 'Which app screen serves this step?')}</p>
-      <input className={panelInput} placeholder={T('ابحث عن شاشة', 'Search for a screen')} aria-label={T('ابحث عن شاشة', 'Search for a screen')} value={q} onChange={(e) => setQ(e.target.value)} />
+      <label className="block space-y-1"><span className="font-bold">{T('ابحث عن شاشة', 'Search for a screen')}</span>
+        <input className={panelInput} value={q} onChange={(e) => setQ(e.target.value)} /></label>
       {b.screens === null ? <p>{T('جارٍ التحميل…', 'Loading…')}</p> : (
         <ul className="max-h-56 space-y-0.5 overflow-auto">
           {list.map((s) => (
             <li key={s.key}>
               <label className="flex min-h-10 cursor-pointer items-center gap-2 rounded-lg px-2 hover:bg-brand-cream">
                 <input type="checkbox" className="h-4 w-4 accent-[#6B4226]" checked={step.screenKeys.includes(s.key)} disabled={busy === s.key} onChange={(e) => void toggle(s.key, e.target.checked)} />
-                <span className="flex-1">{screenLabel(s, language)}</span>{s.route && <small className="text-brand-earth" dir="ltr">{s.route}</small>}
+                <span className="flex-1">{screenLabel(s, language)}</span>
               </label>
             </li>
           ))}
@@ -945,7 +1114,7 @@ function TicketPanel({ ui, heading }: { ui: Ui; heading: ReactNode }) {
       const row = { id: t.id, number: t.number, title: t.title, status: t.status };
       b.apply((bd) => ui.kind === 'process' ? { ...bd, processes: bd.processes.map((p) => (p.id === ui.id ? { ...p, tickets: [...p.tickets, row] } : p)) } : { ...bd, steps: bd.steps.map((s) => (s.id === ui.id ? { ...s, tickets: [...s.tickets, row] } : s)) });
       setTitle(''); setDetail('');
-      b.toast(T(`فُتحت التذكرة #${formatNumber(t.number, language)}.`, `Ticket #${t.number} opened.`));
+      b.toast(T(`فُتحت التذكرة #${formatNumber(t.number, language)}.`, `Ticket #${t.number} opened.`)); b.changed();
     } catch (e) { b.fail(e); } finally { setBusy(false); }
   };
   return (
@@ -962,9 +1131,11 @@ function TicketPanel({ ui, heading }: { ui: Ui; heading: ReactNode }) {
           ))}
         </ul>
       )}
-      <input className={panelInput} placeholder={T('ما المشكلة أو المطلوب؟ (سطر واحد يكفي)', 'What is the problem or the need? (one line is enough)')} aria-label={T('عنوان التذكرة', 'Ticket title')} value={title} onChange={(e) => setTitle(e.target.value)} autoFocus
-        onKeyDown={(e) => { if (e.key === 'Enter') void create(); }} />
-      <textarea className={`${panelInput} min-h-16`} placeholder={T('تفاصيل (اختياري)', 'Details (optional)')} aria-label={T('تفاصيل التذكرة', 'Ticket details')} value={detail} onChange={(e) => setDetail(e.target.value)} />
+      <label className="block space-y-1"><span className="font-bold">{T('ما المشكلة أو المطلوب؟ سطر واحد يكفي.', 'What is the problem or the need? One line is enough.')}</span>
+      <input className={panelInput} value={title} onChange={(e) => setTitle(e.target.value)} autoFocus
+        onKeyDown={(e) => { if (e.key === 'Enter') void create(); }} /></label>
+      <label className="block space-y-1"><span className="font-bold">{T('تفاصيل (اختياري)', 'Details (optional)')}</span>
+        <textarea className={`${panelInput} min-h-16`} value={detail} onChange={(e) => setDetail(e.target.value)} /></label>
       {error && <p role="alert" className="font-bold text-[#8E2F22]">{error}</p>}
       <button type="button" className={panelMain} disabled={busy} onClick={() => void create()}>{T('افتح التذكرة', 'Open the ticket')}</button>
     </>
@@ -974,33 +1145,128 @@ function TicketPanel({ ui, heading }: { ui: Ui; heading: ReactNode }) {
 function StatusPanel({ id, heading }: { id: string; heading: ReactNode }) {
   const T = useT();
   const b = useBoard();
+  useEffect(() => { b.needSources(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const p = b.board.processes.find((x) => x.id === id)!;
   const [status, setStatus] = useState<ProcessStatus | 'unrated'>(p.status ?? 'unrated');
   const [confirmed, setConfirmed] = useState(p.confirmed);
   const [who, setWho] = useState(p.confirmedNote);
+  // Who confirmed it: a person or interview source (those linked here first), or a note.
+  const people = (b.sources ?? []).filter((s) => s.kind === 'person' || s.kind === 'interview')
+    .sort((x, y) => Number(p.sourceIds.includes(y.id)) - Number(p.sourceIds.includes(x.id)));
+  const [by, setBy] = useState<string>('');
+  useEffect(() => { if (!by && people.length && p.sourceIds.some((sid) => people.some((x) => x.id === sid))) setBy(people[0]!.id); }, [people.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const [busy, setBusy] = useState(false);
   const save = async () => {
     setBusy(true);
     try {
-      const saved = await saveProcess(b.source, { id, status: status === 'unrated' ? null : status, confirmed, ...(confirmed ? { confirmedNote: who } : {}) });
+      const saved = await saveProcess(b.source, { id, status: status === 'unrated' ? null : status, confirmed,
+        ...(confirmed ? { confirmedSource: by || null, confirmedNote: who } : {}) });
       b.apply((bd) => ({ ...bd, processes: bd.processes.map((x) => (x.id === id ? { ...x, status: saved.status, confirmed: saved.confirmed, confirmedNote: saved.confirmedNote, version: saved.version } : x)) }));
-      b.setPanel(null); b.toast(T('حُفظت الحالة.', 'Status saved.'));
+      b.setPanel(null); b.toast(T('حُفظت الحالة.', 'Status saved.')); b.changed();
     } catch (error) { b.fail(error); } finally { setBusy(false); }
   };
   return (
     <>
       {heading}
       <fieldset className="space-y-1">
-        <legend className="sr-only">{T('الحالة', 'Status')}</legend>
+        <legend className="mb-1 font-bold">{T('الحالة', 'Status')}</legend>
         {(['unrated', 'not_usable', 'works', 'proven'] as const).map((value) => (
-          <label key={value} className="flex min-h-9 cursor-pointer items-center gap-2 rounded-lg px-2 hover:bg-brand-cream">
+          <label key={value} className="flex min-h-10 cursor-pointer items-center gap-2 rounded-lg px-2 hover:bg-brand-cream">
             <input type="radio" name={`status-${id}`} className="accent-[#6B4226]" checked={status === value} onChange={() => setStatus(value)} />{T(...statusWords[value])}
           </label>
         ))}
       </fieldset>
-      <label className="flex items-center gap-2 font-bold"><input type="checkbox" className="h-4 w-4 accent-[#6B4226]" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />{T('أكّده مشغّل حقيقي', 'Confirmed by a real operator')}</label>
-      {confirmed && <input className={panelInput} placeholder={T('من أكّده؟', 'Who confirmed it?')} aria-label={T('من أكّده؟', 'Who confirmed it?')} value={who} onChange={(e) => setWho(e.target.value)} />}
+      <label className="flex min-h-10 items-center gap-2 font-bold"><input type="checkbox" className="h-4 w-4 accent-[#6B4226]" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />{T('أكّده مشغّل حقيقي', 'Confirmed by a real operator')}</label>
+      {confirmed && (
+        <>
+          <fieldset className="space-y-1">
+            <legend className="mb-1 font-bold">{T('من أكّده؟', 'Who confirmed it?')}</legend>
+            {people.slice(0, 8).map((x) => (
+              <label key={x.id} className="flex min-h-10 cursor-pointer items-center gap-2 rounded-lg px-2 hover:bg-brand-cream">
+                <input type="radio" name={`by-${id}`} className="accent-[#6B4226]" checked={by === x.id} onChange={() => setBy(x.id)} /><span className="flex-1">{x.title}</span><small className="text-brand-earth">{T(...kindWords[x.kind])}</small>
+              </label>
+            ))}
+            <label className="flex min-h-10 cursor-pointer items-center gap-2 rounded-lg px-2 hover:bg-brand-cream">
+              <input type="radio" name={`by-${id}`} className="accent-[#6B4226]" checked={by === ''} onChange={() => setBy('')} />{T('غير ذلك: أكتب من أكّده', 'Someone else: I write who')}
+            </label>
+          </fieldset>
+          <label className="block space-y-1"><span className="font-bold">{by ? T('ملاحظة (اختياري)', 'Note (optional)') : T('من أكّده وكيف', 'Who confirmed it, and how')}</span>
+            <input className={panelInput} value={who} onChange={(e) => setWho(e.target.value)} /></label>
+        </>
+      )}
       <button type="button" className={panelMain} disabled={busy} onClick={() => void save()}>{T('حفظ', 'Save')}</button>
+    </>
+  );
+}
+
+/** Arrows out of a box, to any box of the same kind in the workspace: tick to draw one, untick to remove it. */
+function LinkPanel({ ui, heading }: { ui: Ui; heading: ReactNode }) {
+  const T = useT();
+  const b = useBoard();
+  const [q, setQ] = useState('');
+  const [busy, setBusy] = useState<string | null>(null);
+  const words = q.trim().toLowerCase();
+  const titleOf = (pid: string) => b.board.processes.find((p) => p.id === pid)?.title ?? '';
+  const options = ui.kind === 'process'
+    ? b.board.processes.filter((p) => p.id !== ui.id).map((p) => ({ id: p.id, title: p.title, group: '' }))
+    : b.board.steps.filter((s) => s.id !== ui.id && s.kind !== 'note').map((s) => ({ id: s.id, title: s.title, group: titleOf(s.processId) }));
+  const list = options.filter((o) => !words || `${o.title} ${o.group}`.toLowerCase().includes(words)).slice(0, 80);
+  const arrows = ui.kind === 'process' ? b.board.links : b.board.edges;
+  const toggle = async (to: string, on: boolean) => {
+    setBusy(to);
+    try {
+      if (on) {
+        const saved = await (ui.kind === 'process' ? saveBoardLink : saveBoardEdge)(b.source, { from: ui.id, to });
+        b.apply((bd) => ui.kind === 'process' ? { ...bd, links: [...bd.links, saved] } : { ...bd, edges: [...bd.edges, saved] });
+      } else {
+        const a = arrows.find((x) => x.from === ui.id && x.to === to);
+        if (a) b.removeArrow(ui.kind === 'process' ? 'link' : 'edge', a.id);
+      }
+    } catch (error) { b.fail(error); } finally { setBusy(null); }
+  };
+  return (
+    <>
+      {heading}
+      <p className="text-brand-earth">{ui.kind === 'process' ? T('اختر الإجراءات التي يقود إليها. يمكن أن يقود إلى أكثر من إجراء.', 'Choose the processes it leads to. It can lead to more than one.') : T('اختر الخطوات التي تليها، في هذا الإجراء أو غيره.', 'Choose the steps that follow it, in this process or another.')}</p>
+      <label className="block space-y-1"><span className="font-bold">{T('ابحث', 'Search')}</span>
+        <input className={panelInput} value={q} onChange={(e) => setQ(e.target.value)} autoFocus /></label>
+      <ul className="max-h-64 space-y-0.5 overflow-auto">
+        {list.map((o) => (
+          <li key={o.id}>
+            <label className="flex min-h-10 cursor-pointer items-center gap-2 rounded-lg px-2 hover:bg-brand-cream">
+              <input type="checkbox" className="h-4 w-4 accent-[#6B4226]" disabled={busy === o.id} checked={arrows.some((x) => x.from === ui.id && x.to === o.id)} onChange={(e) => void toggle(o.id, e.target.checked)} />
+              <span className="flex-1">{o.title}</span>{o.group && <small className="text-brand-earth">{o.group}</small>}
+            </label>
+          </li>
+        ))}
+        {list.length === 0 && <li className="px-2 text-brand-earth">{T('لا شيء بهذا الاسم.', 'Nothing by that name.')}</li>}
+      </ul>
+    </>
+  );
+}
+
+/** A step's kind: step, decision, start/end or note, kept with everything on it. */
+function KindPanel({ id, heading }: { id: string; heading: ReactNode }) {
+  const T = useT();
+  const b = useBoard();
+  const s = b.board.steps.find((x) => x.id === id)!;
+  const kinds: [BoxKind, string, string][] = [['step', 'خطوة', 'Step'], ['decide', 'قرار (سؤال تتفرّع منه الأسهم)', 'Decision (a question its arrows answer)'], ['start', 'بداية أو نهاية', 'Start or end'], ['note', 'ملاحظة', 'Note']];
+  const set = async (kind: BoxKind) => {
+    try {
+      const saved = await saveBoardText(b.source, 'step', id, { boxKind: kind, version: s.version });
+      b.apply((bd) => ({ ...bd, steps: bd.steps.map((x) => (x.id === id ? { ...x, kind: saved.kind, version: saved.version } : x)) }));
+      b.setPanel(null);
+    } catch (error) { b.fail(error); }
+  };
+  return (
+    <>
+      {heading}
+      <div className="space-y-1">
+        {kinds.map(([kind, ar, en]) => (
+          <button key={kind} type="button" aria-pressed={s.kind === kind} onClick={() => void set(kind)}
+            className="flex min-h-10 w-full items-center rounded-lg px-3 text-start font-bold text-brand-shade hover:bg-brand-cream aria-pressed:bg-brand-sand/50">{T(ar, en)}</button>
+        ))}
+      </div>
     </>
   );
 }
@@ -1027,13 +1293,7 @@ function ArrowEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, tar
       b.apply((bd) => d.kind === 'edge' ? { ...bd, edges: bd.edges.map((e) => (e.id === arrow.id ? { ...saved } : e)) } : { ...bd, links: bd.links.map((l) => (l.id === arrow.id ? { ...saved } : l)) });
     }, b.fail);
   };
-  const drop = () => {
-    if (!d.arrowId) return;
-    (d.kind === 'edge' ? deleteEdge(b.source, d.arrowId) : deleteBoardLink(b.source, d.arrowId)).then(() => {
-      b.apply((bd) => d.kind === 'edge' ? { ...bd, edges: bd.edges.filter((e) => e.id !== d.arrowId) } : { ...bd, links: bd.links.filter((l) => l.id !== d.arrowId) });
-      b.toast(T('حُذف السهم.', 'Arrow deleted.'));
-    }, b.fail);
-  };
+  const drop = () => { if (d.arrowId && d.kind !== 'derived') b.removeArrow(d.kind, d.arrowId); };
   return (
     <>
       <BaseEdge id={id} path={path} markerEnd={markerEnd} interactionWidth={18}
@@ -1044,17 +1304,19 @@ function ArrowEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, tar
             style={{ transform: `translate(-50%, -50%) translate(${lx}px, ${ly}px)`, fontSize: 12 * inv }}>{d.label}</span>
         )}
         {selected && d.kind !== 'derived' && (
-          <div dir={language === 'ar' ? 'rtl' : 'ltr'} className="nodrag nopan pointer-events-auto absolute z-30 w-[min(300px,80vw)] space-y-2 rounded-2xl border border-brand-earth/20 bg-white p-3 text-sm shadow-xl"
+          <div role="dialog" aria-label={T('السهم', 'The arrow')} dir={language === 'ar' ? 'rtl' : 'ltr'} className="nodrag nopan pointer-events-auto absolute z-30 w-[min(300px,80vw)] space-y-2 rounded-2xl border border-brand-earth/20 bg-white p-3 text-sm shadow-xl"
             style={{ transform: `translate(-50%, 18px) translate(${lx}px, ${ly}px) scale(${1 / Math.max(zoom, 0.3)})`, transformOrigin: 'top center' }}
             onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-            <p className="font-bold">{T('كلمة على السهم', 'A word on the arrow')}</p>
+            <p className="flex items-center justify-between gap-2 font-bold">{T('كلمة على السهم', 'A word on the arrow')}
+              <button type="button" onClick={() => b.closeArrow()} aria-label={T('إغلاق', 'Close')} className="grid h-10 w-10 place-items-center rounded-lg text-brand-earth hover:bg-brand-cream"><X aria-hidden="true" size={18} /></button></p>
             <div className="flex flex-wrap gap-1">
               {[T('نعم', 'Yes'), T('لا', 'No'), T('وافق', 'Approved'), T('رفض', 'Refused'), T('طارئ', 'Urgent')].map((w) => (
-                <button key={w} type="button" onClick={() => save({ label: w })} className="min-h-8 rounded-full border border-brand-sand px-3 font-bold text-brand-earth hover:bg-brand-cream">{w}</button>
+                <button key={w} type="button" onClick={() => save({ label: w })} className="min-h-10 rounded-full border border-brand-sand px-3 font-bold text-brand-earth hover:bg-brand-cream">{w}</button>
               ))}
             </div>
-            <input className={panelInput} value={word} onChange={(e) => setWord(e.target.value)} placeholder={T('أو اكتب كلمة', 'Or type a word')} aria-label={T('الكلمة على السهم', 'The word on the arrow')}
-              onKeyDown={(e) => { if (e.key === 'Enter') save({ label: word.trim() }); }} onBlur={() => { if (word.trim() !== d.label) save({ label: word.trim() }); }} />
+            <label className="block space-y-1"><span className="font-bold">{T('أو اكتب كلمة', 'Or type a word')}</span>
+            <input className={panelInput} value={word} onChange={(e) => setWord(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') save({ label: word.trim() }); }} onBlur={() => { if (word.trim() !== d.label) save({ label: word.trim() }); }} /></label>
             <div className="flex flex-wrap gap-2">
               <button type="button" className={panelQuiet} onClick={() => save({ dashed: !d.dashed })}>{d.dashed ? T('خط متصل', 'Solid line') : T('خط متقطع', 'Dashed line')}</button>
               <button type="button" className={`${panelQuiet} !text-[#8E2F22]`} onClick={drop}><Trash2 aria-hidden="true" size={16} />{T('حذف السهم', 'Delete the arrow')}</button>
@@ -1086,9 +1348,12 @@ const BOARD_CSS = `
 .wb-anchor.react-flow__handle { opacity: 0; pointer-events: none; width: 1px; height: 1px; min-width: 0; min-height: 0; border: 0; }
 .react-flow__node-process .wb-plus.react-flow__handle { width: calc(22px * var(--inv, 1)); height: calc(22px * var(--inv, 1)); }
 .react-flow__edgelabel-renderer { z-index: 1000; }
+.react-flow__node:focus-visible { outline: 3px solid #B8734F; outline-offset: 4px; border-radius: 12px; }
+.wb-plus:focus-visible { opacity: 1 !important; outline: 3px solid #B8734F; outline-offset: 2px; }
+@keyframes wb-undo { from { width: 100%; } to { width: 0%; } }
+.wb-undo-line { animation: wb-undo 5s linear forwards; }
 .react-flow__connection-path { stroke: #B8734F; stroke-width: 2; stroke-dasharray: 5 4; }
 .react-flow__node.selected { box-shadow: none; }
 .react-flow__nodesselection-rect, .react-flow__selection { background: rgba(184,115,79,.08); border: 1px dashed #B8734F; }
 @media (prefers-reduced-motion: reduce) { .react-flow__viewport { transition: none !important; } }
 `;
-

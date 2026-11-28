@@ -42,6 +42,8 @@ INSERT INTO public.hq_dev_process_links(workspace, from_process, to_process, das
 SELECT c.workspace, c.parent_id, c.id, true, 'migration'
 FROM public.hq_dev_processes c WHERE c.parent_id IS NOT NULL
 ON CONFLICT DO NOTHING;
+-- The arrow replaces the hierarchy: deleting the former parent must not take the other process with it.
+UPDATE public.hq_dev_processes SET parent_id = NULL WHERE parent_id IS NOT NULL;
 
 -- Lay out what exists: each process's steps keep their shape, moved to start inside the frame; frames in two
 -- columns per workspace, the first on the right (the boards read right to left).
@@ -120,6 +122,29 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, public, control_private, pg_te
     'tickets', control_private.hq_dev_board_tickets('step', s.id));
 $$;
 
+-- A frame size within bounds, refused in words otherwise.
+CREATE FUNCTION control_private.hq_dev_board_size(a jsonb, p_name text, p_min double precision) RETURNS double precision
+LANGUAGE plpgsql IMMUTABLE SET search_path = pg_catalog, control_private, pg_temp AS $$
+DECLARE v double precision := control_private.hq_dev_number(a, p_name);
+BEGIN
+  IF v IS NOT NULL AND (v < p_min OR v > 20000) THEN RAISE EXCEPTION 'invalid_%', p_name USING ERRCODE = '22023'; END IF;
+  RETURN v;
+END $$;
+
+-- A process left with no steps can no longer be Works or Proven: back to not rated, in the change log.
+CREATE FUNCTION control_private.hq_dev_board_unrate(p_actor uuid, p_via text, p_process uuid) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, control_private, pg_temp AS $$
+DECLARE pr public.hq_dev_processes;
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.hq_dev_steps s WHERE s.process_id = p_process) THEN RETURN; END IF;
+  UPDATE public.hq_dev_processes SET status = NULL, status_note = '', updated_at = now(), version = version + 1
+  WHERE id = p_process AND status IN ('works', 'proven') RETURNING * INTO pr;
+  IF FOUND THEN
+    PERFORM control_private.hq_dev_audit(p_actor, p_via, 'hq_dev_process_save', jsonb_build_object('process', pr.id,
+      'workspace', pr.workspace, 'status', NULL, 'confirmed', pr.confirmed, 'new', false, 'reason', 'last_step_moved'));
+  END IF;
+END $$;
+
 CREATE FUNCTION control_private.hq_dev_board(p_actor uuid, p_via text, p_op text, p_args jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, control_private, pg_temp AS $$
 DECLARE
@@ -159,7 +184,7 @@ BEGIN
       IF control_private.hq_dev_number(e, 'x') IS NULL OR control_private.hq_dev_number(e, 'y') IS NULL THEN RAISE EXCEPTION 'invalid_items' USING ERRCODE = '22023'; END IF;
       IF v_kind = 'process' THEN
         UPDATE public.hq_dev_processes SET frame_x = control_private.hq_dev_number(e, 'x'), frame_y = control_private.hq_dev_number(e, 'y'),
-          frame_w = coalesce(control_private.hq_dev_number(e, 'w'), frame_w), frame_h = coalesce(control_private.hq_dev_number(e, 'h'), frame_h)
+          frame_w = coalesce(control_private.hq_dev_board_size(e, 'w', 200), frame_w), frame_h = coalesce(control_private.hq_dev_board_size(e, 'h', 120), frame_h)
         WHERE id = v_id;
       ELSIF v_kind = 'step' THEN
         SELECT * INTO st FROM public.hq_dev_steps WHERE id = v_id FOR UPDATE;
@@ -177,6 +202,7 @@ BEGIN
           position_y = control_private.hq_dev_number(e, 'y'), version = version + CASE WHEN v_to <> st.process_id THEN 1 ELSE 0 END,
           updated_at = CASE WHEN v_to <> st.process_id THEN now() ELSE updated_at END
         WHERE id = v_id;
+        IF v_to <> st.process_id THEN PERFORM control_private.hq_dev_board_unrate(p_actor, p_via, st.process_id); END IF;
       ELSE RAISE EXCEPTION 'invalid_items' USING ERRCODE = '22023';
       END IF;
       IF FOUND THEN v_count := v_count + 1; END IF;
@@ -190,7 +216,7 @@ BEGIN
     VALUES (v_ws, control_private.hq_dev_text(a, 'title', 2, 200),
       coalesce((SELECT max(p.sort) + 1 FROM public.hq_dev_processes p WHERE p.workspace = v_ws), 0),
       coalesce(control_private.hq_dev_number(a, 'x'), 0), coalesce(control_private.hq_dev_number(a, 'y'), 0),
-      coalesce(control_private.hq_dev_number(a, 'w'), 900), coalesce(control_private.hq_dev_number(a, 'h'), 400), actor)
+      coalesce(control_private.hq_dev_board_size(a, 'w', 200), 900), coalesce(control_private.hq_dev_board_size(a, 'h', 120), 400), actor)
     RETURNING * INTO pr;
     -- "+" beside a process: the new one follows it.
     v_from := control_private.hq_dev_uuid(a, 'after', false);
@@ -226,12 +252,14 @@ BEGIN
     RETURN control_private.hq_dev_board_step(st);
 
   WHEN 'board.text' THEN
-    -- {kind: 'process'|'step', id, title?, note?, rules?}: one box's words, saved as they are typed.
+    -- {kind: 'process'|'step', id, title?, note?, rules?, boxKind?, version?}: one box's words (and a step's kind).
+    -- With version, a save over someone else's change is refused.
     v_kind := control_private.hq_dev_text(a, 'kind', 1, 10);
     v_id := control_private.hq_dev_uuid(a, 'id', true);
     IF v_kind = 'process' THEN
       SELECT * INTO pr FROM public.hq_dev_processes WHERE id = v_id FOR UPDATE;
       IF NOT FOUND THEN RAISE EXCEPTION 'process_not_found' USING ERRCODE = 'P0002'; END IF;
+      PERFORM control_private.hq_dev_version_ok(a, pr.version);
       UPDATE public.hq_dev_processes SET
         title = CASE WHEN a ? 'title' THEN control_private.hq_dev_text(a, 'title', 2, 200) ELSE title END,
         description = CASE WHEN a ? 'note' THEN coalesce(control_private.hq_dev_text(a, 'note', 0, 20000), '') ELSE description END,
@@ -243,6 +271,9 @@ BEGIN
     ELSIF v_kind = 'step' THEN
       SELECT * INTO st FROM public.hq_dev_steps WHERE id = v_id FOR UPDATE;
       IF NOT FOUND THEN RAISE EXCEPTION 'step_not_found' USING ERRCODE = 'P0002'; END IF;
+      PERFORM control_private.hq_dev_version_ok(a, st.version);
+      v_kind := coalesce(control_private.hq_dev_text(a, 'boxKind', 0, 10), st.kind);
+      IF v_kind NOT IN ('step', 'decide', 'start', 'note') THEN RAISE EXCEPTION 'invalid_boxKind' USING ERRCODE = '22023'; END IF;
       v_text := CASE WHEN a ? 'note' THEN coalesce(control_private.hq_dev_text(a, 'note', 0, 20000), '') END;
       UPDATE public.hq_dev_steps SET
         -- A note box shows its note; its title follows the note's start so lists and tickets can name it.
@@ -250,7 +281,7 @@ BEGIN
           WHEN st.kind = 'note' AND char_length(v_text) >= 2 THEN left(regexp_replace(v_text, '\s+', ' ', 'g'), 80) ELSE title END,
         description = coalesce(v_text, description),
         rules = CASE WHEN a ? 'rules' THEN coalesce(control_private.hq_dev_text(a, 'rules', 0, 20000), '') ELSE rules END,
-        updated_at = now(), version = version + 1
+        kind = v_kind, updated_at = now(), version = version + 1
       WHERE id = v_id RETURNING * INTO st;
       UPDATE public.hq_dev_processes SET updated_at = now() WHERE id = st.process_id;
       PERFORM control_private.hq_dev_audit(p_actor, p_via, 'hq_dev_step_save', jsonb_build_object('step', st.id, 'process', st.process_id, 'new', false));
@@ -312,6 +343,20 @@ END $$;
 -- A step's edges follow it when it moves; process.get's arrows stay those that start in the process. The old
 -- edge.save keeps its own-process rule for the connector's existing tool.
 
+-- process.save keeps accepting parentId from older callers, but the board has no hierarchy: a parent becomes an arrow
+-- from it to the process, and parent_id stays empty (so deleting one process never deletes another).
+CREATE FUNCTION control_private.hq_dev_process_save(p_actor uuid, p_via text, p_args jsonb) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, control_private, pg_temp AS $$
+DECLARE a jsonb := coalesce(p_args, '{}'::jsonb); v_parent uuid; v_result jsonb;
+BEGIN
+  v_parent := control_private.hq_dev_uuid(a, 'parentId', false);
+  v_result := control_private.hq_dev_run(p_actor, p_via, 'process.save', a - 'parentId');
+  IF v_parent IS NOT NULL THEN
+    PERFORM control_private.hq_dev_board(p_actor, p_via, 'board.link_save', jsonb_build_object('from', v_parent, 'to', v_result ->> 'id', 'dashed', true));
+  END IF;
+  RETURN v_result;
+END $$;
+
 CREATE OR REPLACE FUNCTION public.hq_dev(p_op text, p_args jsonb DEFAULT '{}'::jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, control_private, pg_temp AS $$
 BEGIN
@@ -320,6 +365,7 @@ BEGIN
   PERFORM control_private.hq_dev_args_check(p_op, coalesce(p_args, '{}'::jsonb));
   IF p_op = 'operators.list' THEN RETURN control_private.hq_dev_assignees(); END IF;
   IF p_op LIKE 'board.%' THEN RETURN control_private.hq_dev_board(auth.uid(), 'app', p_op, p_args); END IF;
+  IF p_op = 'process.save' THEN RETURN control_private.hq_dev_process_save(auth.uid(), 'app', p_args); END IF;
   RETURN control_private.hq_dev_run(auth.uid(), 'app', p_op, p_args);
 END $$;
 
@@ -343,10 +389,14 @@ BEGIN
   PERFORM control_private.hq_dev_args_check(p_op, coalesce(p_args, '{}'::jsonb));
   IF p_op = 'operators.list' THEN RETURN control_private.hq_dev_assignees(); END IF;
   IF p_op LIKE 'board.%' THEN RETURN control_private.hq_dev_board(tok.user_id, 'connector', p_op, p_args); END IF;
+  IF p_op = 'process.save' THEN RETURN control_private.hq_dev_process_save(tok.user_id, 'connector', p_args); END IF;
   RETURN control_private.hq_dev_run(tok.user_id, 'connector', p_op, p_args);
 END $$;
 
 REVOKE ALL ON FUNCTION control_private.hq_dev_board(uuid, text, text, jsonb) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION control_private.hq_dev_board_size(jsonb, text, double precision) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION control_private.hq_dev_board_unrate(uuid, text, uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION control_private.hq_dev_process_save(uuid, text, jsonb) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION control_private.hq_dev_board_tickets(text, uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION control_private.hq_dev_board_process(public.hq_dev_processes) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION control_private.hq_dev_board_step(public.hq_dev_steps) FROM PUBLIC, anon, authenticated;

@@ -114,13 +114,14 @@ describe('development space access', () => {
 describe('processes, steps, sources, screens and tickets', () => {
   let processId; let childId; let stepA; let stepB; let personId; let interviewId; let ticketId;
 
-  it('builds a process with subprocesses and steps', async () => {
+  it('builds processes and steps; a parent given by an older caller becomes an arrow, never a hierarchy', async () => {
     const p = await dev(PRODUCT, 'process.save', { workspace: 'property', title: 'Rent collection' });
     processId = p.id;
     expect(p.status).toBeNull();
     const child = await dev(PRODUCT, 'process.save', { workspace: 'property', title: 'Late rent', parentId: processId });
     childId = child.id;
-    await fails(dev(PRODUCT, 'process.save', { id: processId, parentId: childId }), /invalid_parentId/);
+    expect(child.parentId).toBeNull();
+    await fails(dev(PRODUCT, 'process.save', { workspace: 'property', title: 'Elsewhere', parentId: LEGACY_A }), /process_not_found/);
     await fails(dev(PRODUCT, 'process.save', { workspace: 'nowhere', title: 'X y' }), /workspace_not_found/);
     stepA = (await dev(PRODUCT, 'step.save', { processId, title: 'Send the invoice', roles: ['Accountant'], exceptions: ['Tenant pays in cash'] })).id;
     const b = await dev(PRODUCT, 'step.save', { processId, title: 'Record the payment', after: stepA });
@@ -129,7 +130,9 @@ describe('processes, steps, sources, screens and tickets', () => {
     const got = await dev(PRODUCT, 'process.get', { id: processId });
     expect(got.stepList).toHaveLength(2);
     expect(got.edges).toEqual([expect.objectContaining({ from: stepA, to: stepB })]);
-    expect(got.children[0].title).toBe('Late rent');
+    expect(got.children).toEqual([]);
+    const board = await dev(PRODUCT, 'board.get', { workspace: 'property' });
+    expect(board.links).toEqual([expect.objectContaining({ from: processId, to: childId, dashed: true })]);
     expect(got.stepList[0].exceptions).toEqual(['Tenant pays in cash']);
   });
 
@@ -322,6 +325,9 @@ describe('processes, steps, sources, screens and tickets', () => {
     expect(t.targets.map((x) => x.id)).toEqual([stepA]);
     await dev(PRODUCT, 'process.delete', { id: processId });
     expect((await dev(PRODUCT, 'ticket.get', { id: ticketId })).targets).toEqual([]);
+    // The process it pointed to stays: an arrow, not a parent.
+    expect((await dev(PRODUCT, 'processes.list', { workspace: 'property' })).map((p) => p.id)).toEqual([childId]);
+    await dev(PRODUCT, 'process.delete', { id: childId });
     expect(await dev(PRODUCT, 'processes.list', { workspace: 'property' })).toEqual([]);
   });
 
@@ -403,6 +409,8 @@ describe('the workspace whiteboard', () => {
     }
     expect(step(LEGACY_S4).kind).toBe('step');
     expect(board.links).toEqual([expect.objectContaining({ from: LEGACY_A, to: LEGACY_B, dashed: true })]);
+    // The arrow replaces the hierarchy: no parent is left to take the other process with it on delete.
+    expect((await db.query(`SELECT count(*)::int AS n FROM public.hq_dev_processes WHERE parent_id IS NOT NULL`)).rows[0].n).toBe(0);
   });
 
   let p1; let p2; let s1; let s2; let s3;
@@ -482,12 +490,35 @@ describe('the workspace whiteboard', () => {
     await fails(as(PRODUCT, 'aal2', `SELECT control_private.hq_dev_board('${PRODUCT}', 'app', 'board.get', '{"workspace":"sales"}')`), /permission denied/);
   });
 
+  it('refuses frame sizes out of bounds in words, unrates a process whose last step moved away, refuses a stale text save and changes a box\'s kind', async () => {
+    await fails(dev(PRODUCT, 'board.place', { items: [{ kind: 'process', id: p1, x: 0, y: 0, w: 10 }] }), /invalid_w/);
+    await fails(dev(PRODUCT, 'board.process_add', { workspace: 'sales', title: 'Tiny one', h: 5 }), /invalid_h/);
+    const lone = (await dev(PRODUCT, 'board.process_add', { workspace: 'sales', title: 'Lonely' })).id;
+    const only = (await dev(PRODUCT, 'board.step_add', { processId: lone, title: 'The only step' })).id;
+    await dev(PRODUCT, 'process.save', { id: lone, status: 'works' });
+    await dev(PRODUCT, 'board.place', { items: [{ kind: 'step', id: only, x: 100, y: 100, processId: p1 }] });
+    expect((await dev(PRODUCT, 'board.get', { workspace: 'sales' })).processes.find((p) => p.id === lone).status).toBeNull();
+    const box = (await dev(PRODUCT, 'board.get', { workspace: 'sales' })).steps.find((s) => s.id === only);
+    const turned = await dev(PRODUCT, 'board.text', { kind: 'step', id: only, boxKind: 'decide', title: 'Ready?', version: box.version });
+    expect([turned.kind, turned.title]).toEqual(['decide', 'Ready?']);
+    await fails(dev(PRODUCT, 'board.text', { kind: 'step', id: only, title: 'Old copy', version: box.version }), /version_conflict/);
+    await fails(dev(PRODUCT, 'board.text', { kind: 'step', id: only, boxKind: 'circle' }), /invalid_boxKind/);
+    await dev(PRODUCT, 'process.delete', { id: lone });
+  });
+
   it('deletes a process with its boxes and arrows, keeping the other process\'s boxes', async () => {
     await dev(PRODUCT, 'process.delete', { id: p2 });
     const board = await dev(PRODUCT, 'board.get', { workspace: 'sales' });
     expect(board.steps.some((s) => s.id === s2 || s.id === s3)).toBe(false);
     expect(board.steps.some((s) => s.id === s1)).toBe(true);
     expect(board.links).toEqual([]);
+  });
+
+  it('deletes a former parent without its former sub-process', async () => {
+    await dev(PRODUCT, 'process.delete', { id: LEGACY_A });
+    const board = await dev(PRODUCT, 'board.get', { workspace: 'marketing' });
+    expect(board.processes.map((p) => p.id)).toEqual([LEGACY_B]);
+    expect(board.steps.map((s) => s.id)).toEqual([LEGACY_S4]);
   });
 });
 

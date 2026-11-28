@@ -48,16 +48,26 @@ function Home({ source, ws, tab, navigate, focus }: { source: HqSource; ws?: str
     <>
       <PageTitle
         title={T('مساحة التطوير', 'Development space')}
-        hint={T('لكل مساحة عمل: المصادر، وخريطة إجراءات العمل وخطواتها، وشاشات التطبيق التي تخدم كل خطوة، وتذاكر التطوير.', 'For each workspace: the sources, the map of business processes and their steps, the app screens each step uses, and the development tickets.')}
+        hint={tab === 'board' ? undefined : T('لكل مساحة عمل: المصادر، وخريطة إجراءات العمل وخطواتها، وشاشات التطبيق التي تخدم كل خطوة، وتذاكر التطوير.', 'For each workspace: the sources, the map of business processes and their steps, the app screens each step uses, and the development tickets.')}
         actions={<button type="button" className={quietButton} onClick={reload}>{T('تحديث', 'Refresh')}</button>}
       />
       <Loaded state={state} onRetry={reload}>{(spaces) => {
         const current = spaces.find((space) => space.key === ws) ?? spaces[0]!;
         return (
-          <div className="mt-6 space-y-5">
-            <WorkspacePicker spaces={spaces} current={current} tab={tab} navigate={navigate} />
-            <Progress space={current} />
-            <Week key={`week-${current.key}`} source={source} space={current} navigate={navigate} />
+          <div className={tab === 'board' ? 'mt-3 space-y-3' : 'mt-6 space-y-5'}>
+            <WorkspacePicker spaces={spaces} current={current} tab={tab} navigate={navigate} compact={tab === 'board'} />
+            {/* On the board the numbers and the week stay one click away, so the board is the page. */}
+            {tab === 'board' ? (
+              <details className="rounded-xl border border-brand-earth/15 bg-white px-3">
+                <summary className="min-h-10 cursor-pointer py-2 text-sm font-bold text-brand-earth">{T('الأرقام وهذا الأسبوع', 'Numbers and this week')}</summary>
+                <div className="space-y-3 pb-3"><Progress space={current} /><Week key={`week-${current.key}`} source={source} space={current} navigate={navigate} /></div>
+              </details>
+            ) : (
+              <>
+                <Progress space={current} />
+                <Week key={`week-${current.key}`} source={source} space={current} navigate={navigate} />
+              </>
+            )}
             <nav aria-label={T('أقسام مساحة التطوير', 'Development space sections')} className="border-b border-brand-earth/15">
               <ul className="flex flex-wrap gap-x-1">
                 {TABS.map((item) => (
@@ -87,13 +97,13 @@ function Home({ source, ws, tab, navigate, focus }: { source: HqSource; ws?: str
   );
 }
 
-function WorkspacePicker({ spaces, current, tab, navigate }: { spaces: DevWorkspace[]; current: DevWorkspace; tab: DevTab; navigate: Navigate }) {
+function WorkspacePicker({ spaces, current, tab, navigate, compact }: { spaces: DevWorkspace[]; current: DevWorkspace; tab: DevTab; navigate: Navigate; compact?: boolean }) {
   const T = useT();
   const { language } = useHqText();
   return (
     <div>
-      <p id="dev-workspace-label" className="mb-2 text-sm font-bold text-brand-earth">{T('مساحة العمل', 'Workspace')}</p>
-      <div role="group" aria-labelledby="dev-workspace-label" className="flex flex-wrap gap-2">
+      <p id="dev-workspace-label" className={compact ? 'sr-only' : 'mb-2 text-sm font-bold text-brand-earth'}>{T('مساحة العمل', 'Workspace')}</p>
+      <div role="group" aria-labelledby="dev-workspace-label" className={compact ? 'flex gap-2 overflow-x-auto pb-1' : 'flex flex-wrap gap-2'}>
         {spaces.map((space) => {
           const chosen = space.key === current.key;
           return (
@@ -101,7 +111,7 @@ function WorkspacePicker({ spaces, current, tab, navigate }: { spaces: DevWorksp
               key={space.key}
               to={{ name: 'dev', ws: space.key, tab }}
               navigate={navigate}
-              className={`inline-flex min-h-11 items-center gap-2 rounded-xl border px-4 py-2 text-base font-bold focus-visible:outline-2 focus-visible:outline-brand-earth sm:min-h-10 ${chosen ? 'border-2 border-brand-copper bg-brand-sand text-brand-earth' : 'border-brand-earth/30 bg-white text-brand-earth'}`}
+              className={`inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border px-4 py-2 text-base font-bold focus-visible:outline-2 focus-visible:outline-brand-earth sm:min-h-10 ${chosen ? 'border-2 border-brand-copper bg-brand-sand text-brand-earth' : 'border-brand-earth/30 bg-white text-brand-earth'}`}
             >
               <span aria-current={chosen ? 'true' : undefined}>{language === 'ar' ? space.nameAr : space.nameEn}</span>
               {space.processes > 0 && <span className="text-sm font-medium">{formatNumber(space.processes, language)}</span>}

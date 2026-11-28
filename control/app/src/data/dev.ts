@@ -117,7 +117,7 @@ export const loadBoard = (s: HqSource, workspace: string) => dev<DevBoard>(s, 'b
 export const placeOnBoard = (s: HqSource, items: BoardPlace[]) => dev<{ placed: number }>(s, 'board.place', { items });
 export const addBoardProcess = (s: HqSource, values: { workspace: string; title: string; x: number; y: number; w?: number; h?: number; after?: string }) => dev<BoardProcess>(s, 'board.process_add', values);
 export const addBoardStep = (s: HqSource, values: { processId: string; kind: BoxKind; title: string; x: number; y: number; after?: string; note?: string }) => dev<BoardStep>(s, 'board.step_add', values);
-export const saveBoardText = <T extends 'process' | 'step'>(s: HqSource, kind: T, id: string, values: { title?: string; note?: string; rules?: string }) =>
+export const saveBoardText = <T extends 'process' | 'step'>(s: HqSource, kind: T, id: string, values: { title?: string; note?: string; rules?: string; boxKind?: BoxKind; version?: number }) =>
   dev<T extends 'process' ? BoardProcess : BoardStep>(s, 'board.text', { kind, id, ...values });
 export const saveBoardEdge = (s: HqSource, values: { from: string; to: string; label?: string; dashed?: boolean }) => dev<BoardArrow>(s, 'board.edge_save', values);
 export const saveBoardLink = (s: HqSource, values: { from: string; to: string; label?: string; dashed?: boolean }) => dev<BoardArrow>(s, 'board.link_save', values);

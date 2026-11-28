@@ -60,7 +60,7 @@ export default function Overview({ source, navigate }: { source: HqSource; navig
             {spaces.map((w) => (
               <li key={w.key} className="space-y-2 rounded-2xl border border-brand-earth/20 bg-white p-4">
                 <div className="flex items-center justify-between gap-2">
-                  <HqLink to={{ name: 'dev', ws: w.key, tab: 'list' }} navigate={navigate} className="flex min-h-11 items-center text-base font-bold text-brand-shade underline-offset-4 hover:underline">{name(w)}</HqLink>
+                  <HqLink to={{ name: 'dev', ws: w.key, tab: 'list' }} navigate={navigate} className="flex min-h-11 min-w-11 items-center text-base font-bold text-brand-shade underline-offset-4 hover:underline">{name(w)}</HqLink>
                   <span className="text-sm font-bold text-brand-earth">{w.processes ? counted(w.processes, language, ...WORDS.processes) : T('لا عمليات', 'No processes')}</span>
                 </div>
                 {w.processes > 0 && (

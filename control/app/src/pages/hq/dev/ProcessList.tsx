@@ -46,7 +46,7 @@ export default function ProcessList({ source, workspace, navigate }: { source: H
                   <th className="px-4 py-3 text-start">{T('العملية', 'Process')}</th>
                   <th className="px-3 py-3 text-start">{T('المرحلة', 'Stage')}</th>
                   <th className="px-3 py-3 text-start">{T('الحالة', 'Status')}</th>
-                  <th className="px-3 py-3 text-start">{T('مؤكَّد', 'Confirmed')}</th>
+                  <th className="px-3 py-3 text-start">{T('مؤكَّدة', 'Confirmed')}</th>
                   <th className="px-3 py-3 text-start">{T('خطوات لها شاشات', 'Steps with screens')}</th>
                   <th className="px-3 py-3 text-start">{T('مصادر', 'Sources')}</th>
                   <th className="px-3 py-3 text-start">{T('تذاكر مفتوحة', 'Open tickets')}</th>

@@ -229,7 +229,7 @@ Two stages. Nobody types a secret into chat, code or an SQL editor.
 
 ### Stage 2: after the switch (Meta approved on 2026-11-17)
 
-1. **Connect one client number** on the test company through Connect with Facebook, with a Meta user who has no role on the Wassel Messaging app ([issue #2](https://github.com/wasselre/wassel-developers/issues/2)), send and receive one message, and check that Meta's billing page asks for the client's own card. Record the result in this file.
+1. **Connect one client number** on the test company through Connect with Facebook, with a Meta user who has no role on the Wassel Messaging app ([issue #2](https://github.com/wasselre/wassel-developers/issues/2)), send and receive one message, and check that Meta's billing page asks for the client's own card. Record the result in this file. **Not before the token-store retry fix lands** (the retry gap in "Still to do"). A failure after the token is stored would otherwise strand that number, so try it first with a number you can afford to lose.
 2. **Other companies**: per company, the three secrets (key copied with the script above), its origin in the Meta app's allowed domains, its `fleet_companies.origin`, then a reviewed `release` rollout that carries the switch.
 
 **Know before any rollout (from the 2026-11-28 review):**

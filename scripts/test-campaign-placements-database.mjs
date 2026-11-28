@@ -85,8 +85,8 @@ await test('an app still sending the retired key gets the catalogue key, once', 
   const id = (await mk('campaign_create', { name: 'Old app campaign', project_id: PROJECT, preset_id: await leads(), confirmed: true,
     settings: { daily_budget: 100, placements: ['facebook_feed', 'instagram_stories', 'instagram_story'] } })).id;
   assert.deepEqual(await placementsOf(id), ['facebook_feed', 'instagram_story']);
-  // Presets are written directly here: the preset_save action itself fails before any write
-  // (its ON CONFLICT (id) names the function's own variable id), a separate pre-existing fault.
+  // Presets are written directly here: this harness stops before migration 20261104200000, which
+  // fixed preset_save's ON CONFLICT (id), so preset_save itself cannot run in it.
   await reset();
   await db.query(`update app_marketing_presets set settings = settings || '{"placements":["instagram_stories","instagram_feed"]}' where id = $1`, [OLD_PRESET]);
   assert.deepEqual(await presetPlacements(OLD_PRESET), ['instagram_story', 'instagram_feed']);

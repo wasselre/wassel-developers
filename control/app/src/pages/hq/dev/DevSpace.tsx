@@ -103,7 +103,7 @@ function WorkspacePicker({ spaces, current, tab, navigate, compact }: { spaces: 
   return (
     <div>
       <p id="dev-workspace-label" className={compact ? 'sr-only' : 'mb-2 text-sm font-bold text-brand-earth'}>{T('مساحة العمل', 'Workspace')}</p>
-      <div role="group" aria-labelledby="dev-workspace-label" className={compact ? 'flex gap-2 overflow-x-auto pb-1' : 'flex flex-wrap gap-2'}>
+      <div role="group" aria-labelledby="dev-workspace-label" className={compact ? 'flex gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible' : 'flex flex-wrap gap-2'}>
         {spaces.map((space) => {
           const chosen = space.key === current.key;
           return (

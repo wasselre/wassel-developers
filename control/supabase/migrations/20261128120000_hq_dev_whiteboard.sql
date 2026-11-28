@@ -105,7 +105,7 @@ $$;
 CREATE FUNCTION control_private.hq_dev_board_process(p public.hq_dev_processes) RETURNS jsonb
 LANGUAGE sql STABLE SET search_path = pg_catalog, public, control_private, pg_temp AS $$
   SELECT jsonb_build_object('id', p.id, 'title', p.title, 'note', p.description, 'rules', p.rules, 'status', p.status,
-    'confirmed', p.confirmed, 'confirmedNote', p.confirmed_note, 'x', p.frame_x, 'y', p.frame_y, 'w', p.frame_w, 'h', p.frame_h,
+    'confirmed', p.confirmed, 'confirmedNote', p.confirmed_note, 'confirmedSource', p.confirmed_source, 'x', p.frame_x, 'y', p.frame_y, 'w', p.frame_w, 'h', p.frame_h,
     'version', p.version,
     'sourceIds', (SELECT coalesce(jsonb_agg(l.source_id ORDER BY l.source_id), '[]'::jsonb) FROM public.hq_dev_source_links l
       WHERE l.target_kind = 'process' AND l.target_id = p.id::text),

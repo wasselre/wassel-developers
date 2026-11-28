@@ -103,7 +103,7 @@ export const deleteEdge = (s: HqSource, id: string) => dev<unknown>(s, 'edge.del
 export type BoxKind = 'step' | 'decide' | 'start' | 'note';
 export type BoardTicket = { id: string; number: number; title: string; status: TicketStatus };
 export type BoardProcess = {
-  id: string; title: string; note: string; rules: string; status: ProcessStatus | null; confirmed: boolean; confirmedNote: string;
+  id: string; title: string; note: string; rules: string; status: ProcessStatus | null; confirmed: boolean; confirmedNote: string; confirmedSource: string | null;
   x: number | null; y: number | null; w: number | null; h: number | null; version: number; sourceIds: string[]; tickets: BoardTicket[];
 };
 export type BoardStep = {

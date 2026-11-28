@@ -11,6 +11,7 @@ import {
   ArrowLeftRight, Diamond, FileText, Hand, Link2, ListOrdered, Maximize2, Minimize2, Minus, MonitorSmartphone, MoreHorizontal, MousePointer2,
   NotebookPen, Pencil, Plus, RectangleHorizontal, ScanSearch, Scaling, Shapes, SquareStack, StickyNote, Ticket, Trash2, Waypoints, X,
 } from 'lucide-react';
+import { createPortal } from 'react-dom';
 import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   addBoardProcess, addBoardStep, deleteBoardLink, deleteEdge, deleteProcess, deleteStep, linkSource, linkStepScreens, loadBoard, loadScreens,
@@ -60,6 +61,8 @@ type Ctx = {
   rename: (ui: Ui, title: string) => boolean;
   removeArrow: (kind: 'edge' | 'link', id: string) => void;
   closeArrow: () => void;
+  narrow: boolean;
+  dock: HTMLElement | null;
   changed: () => void;
   addSource: (row: DevSourceRow) => void;
   remove: (ui: Ui) => void;
@@ -149,6 +152,11 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
   const [hand, setHand] = useState(false);
   const [chosenArrow, setChosenArrow] = useState<string | null>(null);
   const [more, setMore] = useState(false);
+  const [dockEl, setDockEl] = useState<HTMLElement | null>(null);
+  const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && window.innerWidth < 640);
+  useEffect(() => { const on = () => setNarrow(window.innerWidth < 640); window.addEventListener('resize', on); return () => window.removeEventListener('resize', on); }, []);
+  // Opening the Processes tab brings the board into view: it is the page.
+  useEffect(() => { const el = wrap.current; if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 8 }); }, []);
   const [sources, setSources] = useState<DevSourceRow[] | null>(null);
   const [screens, setScreens] = useState<DevScreen[] | null>(null);
   const wrap = useRef<HTMLDivElement>(null);
@@ -267,8 +275,18 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
   const focusProcess = useCallback((id: string) => {
     setPanel(null); setListOpen(false);
     setNodes((ns) => ns.map((n) => ({ ...n, selected: n.id === `p:${id}` })));
+    // On a phone a whole frame is too small to read: start at its first box, full size.
+    if (typeof window !== 'undefined' && window.innerWidth < 640) {
+      const f = frames.get(id);
+      const steps = board.steps.filter((st) => st.processId === id && st.x !== null);
+      if (f && steps.length) {
+        const first = steps.sort((a, b2) => (a.y! - b2.y!) || (language === 'ar' ? b2.x! - a.x! : a.x! - b2.x!))[0]!;
+        void flow.setCenter(f.x + first.x! + STEP_W / 2, f.y + first.y! + STEP_H / 2, { zoom: 1, duration: 400 });
+        return;
+      }
+    }
     void flow.fitView({ nodes: [{ id: `p:${id}` }], padding: 0.08, maxZoom: 1.1, minZoom: MAP_BELOW + 0.05, duration: 400 });
-  }, [flow, setNodes]);
+  }, [flow, setNodes, frames, board.steps, language]);
 
   // ---- Writes
   const lists = { sources, screens };
@@ -347,11 +365,29 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
     return out === 0 ? T('نعم', 'Yes') : out === 1 ? T('لا', 'No') : '';
   }, [board, T]);
 
-  const newStep = useCallback(async (processId: string, kind: BoxKind, x: number, y: number, after?: string) => {
+  const newStep = useCallback(async (processId: string, kind: BoxKind, x: number, y: number, after?: string, dir?: { x: number; y: number }) => {
     const label = after ? answerFor(after) : '';
     const title = kind === 'decide' ? T('سؤال؟', 'Question?') : kind === 'start' ? T('بداية', 'Start') : kind === 'note' ? T('ملاحظة', 'Note') : T('خطوة جديدة', 'New step');
+    // Never on top of another box: step on (in the direction it was added) until the place is free.
+    const f = frames.get(processId);
+    const mine = board.steps.filter((s) => s.processId === processId).map((s, i) => (f ? stepPlace(s, i, f) : { x: s.x ?? 0, y: s.y ?? 0 }));
+    const busy = (px: number, py: number) => mine.some((m) => px < m.x + STEP_W + 24 && px + STEP_W + 24 > m.x && py < m.y + STEP_H + 24 && py + STEP_H + 24 > m.y);
+    const step0 = dir ?? { x: language === 'ar' ? -220 : 220, y: 0 };
+    let px = x, py = y;
+    for (let i = 0; i < 20 && busy(px, py); i += 1) { px += step0.x || 0; py += step0.y || (step0.x ? 0 : 130); }
+    // Past the frame's top or left edge: the frame grows that way and its boxes move with it, so nothing overlaps.
+    const growX = Math.max(0, 16 - px), growY = Math.max(0, HEAD + 8 - py);
+    if (f && (growX || growY)) {
+      const items: BoardPlace[] = [{ kind: 'process', id: processId, x: f.x - growX, y: f.y - growY, w: f.w + growX, h: f.h + growY }];
+      for (const s of board.steps) if (s.processId === processId && s.x !== null && s.y !== null) items.push({ kind: 'step', id: s.id, x: s.x + growX, y: s.y + growY });
+      setBoard((b) => ({ ...b,
+        processes: b.processes.map((p) => (p.id === processId ? { ...p, x: f.x - growX, y: f.y - growY, w: f.w + growX, h: f.h + growY } : p)),
+        steps: b.steps.map((s) => (s.processId === processId && s.x !== null && s.y !== null ? { ...s, x: s.x + growX, y: s.y + growY } : s)) }));
+      try { await placeOnBoard(source, items); } catch (error) { fail(error); return; }
+      px += growX; py += growY;
+    }
     try {
-      const step = await addBoardStep(source, { processId, kind, title, x: Math.round(Math.max(16, x)), y: Math.round(Math.max(HEAD, y)), ...(after ? { after, label } : {}) });
+      const step = await addBoardStep(source, { processId, kind, title, x: Math.round(px), y: Math.round(py), ...(after ? { after, label } : {}) });
       let next: DevBoard | null = null;
       apply((b) => {
         next = { ...b, steps: [...b.steps, step], edges: after ? [...b.edges, { id: `new-${step.id}`, from: after, to: step.id, label, dashed: false }] : b.edges };
@@ -364,7 +400,7 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
       if (after) loadBoard(source, workspace.key).then((fresh) => apply((b) => ({ ...b, edges: fresh.edges })), () => undefined);
       onChanged();
     } catch (error) { fail(error); }
-  }, [source, workspace.key, apply, fail, fitFrame, setNodes, onChanged, answerFor, T]);
+  }, [source, workspace.key, apply, fail, fitFrame, setNodes, onChanged, answerFor, frames, board.steps, language, T]);
 
   const newProcess = useCallback(async (x: number, y: number, after?: string) => {
     try {
@@ -457,7 +493,8 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
     const landed = [...frames.values()].find((f) => inside(f, target.x + STEP_W / 2, target.y + STEP_H / 2));
     const processId = clicked || !landed ? own : landed.id;
     const f = frames.get(processId)!;
-    void newStep(processId, 'step', target.x - f.x, target.y - f.y, id);
+    const dir = side === Position.Right ? { x: 220, y: 0 } : side === Position.Left ? { x: -220, y: 0 } : side === Position.Top ? { x: 0, y: -130 } : { x: 0, y: 130 };
+    void newStep(processId, 'step', target.x - f.x, target.y - f.y, id, clicked ? dir : undefined);
   };
   const plus = (ui: Ui, side: Position) => {
     const node = flow.getInternalNode(`${ui.kind === 'process' ? 'p' : 's'}:${ui.id}`);
@@ -489,8 +526,18 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
     }
     if (!items.length) return;
     setBoard(next);
-    placeOnBoard(source, items).then(() => { for (const i of items) if (i.kind === 'step') fitFrame(i.processId ?? next.steps.find((s) => s.id === i.id)!.processId, next); }, (error) => { fail(error); reload(); });
-  }, [board, frames, flow, source, fail, reload, fitFrame, toast, T]);
+    placeOnBoard(source, items).then(() => {
+      for (const i of items) if (i.kind === 'step') fitFrame(i.processId ?? next.steps.find((s) => s.id === i.id)!.processId, next);
+      // A box that changed process has a new version (and its old process may have been unrated): read them back,
+      // so the next rename is not refused as someone else's change.
+      if (items.some((i) => i.kind === 'step' && i.processId)) {
+        loadBoard(source, workspace.key).then((fresh) => setBoard((b) => ({ ...b,
+          steps: b.steps.map((st) => { const f = fresh.steps.find((x) => x.id === st.id); return f ? { ...st, version: f.version, processId: f.processId } : st; }),
+          processes: b.processes.map((p) => { const f = fresh.processes.find((x) => x.id === p.id); return f ? { ...p, version: f.version, status: f.status } : p; }) })), () => undefined);
+        onChanged();
+      }
+    }, (error) => { fail(error); reload(); });
+  }, [board, frames, flow, source, workspace.key, fail, reload, fitFrame, onChanged, toast, T]);
 
   const resized = useCallback((id: string, r: { x: number; y: number; width: number; height: number }) => {
     const x = Math.round(r.x), y = Math.round(r.y), w = Math.round(r.width), h = Math.round(r.height);
@@ -543,8 +590,13 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
 
   // ---- Keys: Delete removes a box or an arrow (a process asks first); Escape closes what is open.
   const onKeyDown = (event: React.KeyboardEvent) => {
-    if ((event.target as HTMLElement).closest('input, textarea, [role="dialog"]')) return;
-    if (event.key === 'Escape') { setPanel(null); setEditing(null); return; }
+    if ((event.target as HTMLElement).closest('input, textarea') || ((event.target as HTMLElement).closest('[role="dialog"]') && event.key !== 'Escape')) return;
+    if (event.key === 'Escape') {
+      setPanel(null); setEditing(null);
+      const chosen = nodes.find((n) => n.selected);
+      if (chosen) window.setTimeout(() => document.querySelector<HTMLElement>(`.react-flow__node[data-id="${chosen.id}"]`)?.focus({ preventScroll: true }), 0);
+      return;
+    }
     // Enter on a box moves into its small buttons.
     if (event.key === 'Enter' && (event.target as HTMLElement).classList.contains('react-flow__node')) {
       window.setTimeout(() => document.querySelector<HTMLButtonElement>('[data-wb-toolbar] button')?.focus(), 60);
@@ -566,7 +618,7 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
 
   const onlyOneSelected = nodes.filter((n) => n.selected).length === 1;
   const ctx: Ctx = {
-    removeArrow, closeArrow: () => setChosenArrow(null),
+    removeArrow, closeArrow: () => setChosenArrow(null), narrow, dock: dockEl,
     board, map, editing, setEditing, panel, setPanel, rename, remove, focusProcess, addStepIn, apply, fail, toast, source, workspace, navigate,
     ...lists, needSources, needScreens, onlyOneSelected, resized, plus, changed: onChanged,
     addSource: (row: DevSourceRow) => setSources((list) => [row, ...(list ?? [])]),
@@ -686,9 +738,12 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
           <span className="sm:hidden"><DockButton icon={<MoreHorizontal size={18} />} label={T('المزيد', 'More')} pressed={more} onClick={() => setMore((v) => !v)} /></span>
         </div>
 
+        {/* Where a box's small buttons go when they cannot sit above it: on a phone, and for a process frame. */}
+        <div ref={setDockEl} className="pointer-events-none absolute inset-x-2 top-14 z-20 flex justify-center [&>*]:pointer-events-auto" />
+
         {/* The open panel: beside the board on a computer, a sheet at the bottom on a phone. */}
         {panel && (
-          <div className="absolute inset-x-2 bottom-2 z-30 max-h-[75%] overflow-auto sm:inset-x-auto sm:bottom-auto sm:end-3 sm:top-14 sm:max-h-[calc(100%_-_150px)] sm:w-[360px]">
+          <div className="absolute inset-x-2 bottom-2 z-30 max-h-[75%] overflow-auto sm:inset-x-auto sm:bottom-auto sm:end-3 sm:top-28 sm:max-h-[calc(100%_-_190px)] sm:w-[360px]">
             <PanelBody ui={panel.ui} panel={panel.panel} />
           </div>
         )}
@@ -818,7 +873,8 @@ const StepNode = memo(function StepNode({ data, selected }: NodeProps) {
       {s.kind !== 'note' && <Pluses ui={{ kind: 'step', id: s.id }} />}
       <Toolbar ui={{ kind: 'step', id: s.id }} selected={selected} title={s.title} />
       {s.kind === 'decide' ? (
-        <div className={`relative grid h-[110px] w-[160px] place-items-center px-6 text-center text-[13.5px] font-bold leading-5 text-brand-shade ${selected ? 'wb-decide-sel' : ''}`}>
+        <div className={`relative grid w-[170px] place-items-center px-7 text-center text-[13.5px] font-bold leading-5 text-brand-shade ${selected ? 'wb-decide-sel' : ''}`}
+          style={{ height: 110 + (s.title.length > 22 ? 24 : 0) + ((s.rules || s.note || s.sourceIds.length || s.screenKeys.length || s.tickets.length) ? 36 : 0) }}>
           <span aria-hidden="true" className="wb-diamond absolute inset-0" />
           <div className="relative flex flex-col items-center gap-1">{body}{badges}</div>
         </div>
@@ -897,8 +953,8 @@ function Toolbar({ ui, selected, title }: { ui: Ui; selected: boolean; title: st
     if (isProcess) buttons.push(['status', <Scaling key="i" size={16} />, T('الحالة', 'Status')]);
   }
   buttons.push(['delete', <Trash2 key="i" size={16} />, T('حذف', 'Delete'), step ? () => b.remove(ui) : undefined]);
-  return (
-    <NodeToolbar isVisible position={Position.Top} offset={isProcess && !b.map ? 8 : 40} className="nodrag nopan">
+  const docked = b.narrow || (isProcess && !b.map);
+  const bar = (
       <div dir={language === 'ar' ? 'rtl' : 'ltr'} className="relative flex flex-col items-center">
         <div role="toolbar" data-wb-toolbar aria-label={T(`أدوات «${title}»`, `Tools for “${title}”`)} className="flex max-w-[min(640px,calc(100vw_-_24px))] flex-wrap justify-center gap-0.5 rounded-xl bg-brand-shade p-1 shadow-lg">
           {buttons.map(([key, icon, label, run]) => (
@@ -910,8 +966,10 @@ function Toolbar({ ui, selected, title }: { ui: Ui; selected: boolean; title: st
           ))}
         </div>
       </div>
-    </NodeToolbar>
   );
+  // On a phone, and for a frame (whose top may be out of view), the buttons sit at the top of the board.
+  if (docked) return b.dock ? createPortal(bar, b.dock) : null;
+  return <NodeToolbar isVisible position={Position.Top} offset={40} className="nodrag nopan">{bar}</NodeToolbar>;
 }
 
 const panelBox = 'w-full space-y-3 rounded-2xl border border-brand-earth/20 bg-white p-4 text-start text-sm leading-6 text-brand-shade shadow-xl';
@@ -1153,7 +1211,8 @@ function StatusPanel({ id, heading }: { id: string; heading: ReactNode }) {
   // Who confirmed it: a person or interview source (those linked here first), or a note.
   const people = (b.sources ?? []).filter((s) => s.kind === 'person' || s.kind === 'interview')
     .sort((x, y) => Number(p.sourceIds.includes(y.id)) - Number(p.sourceIds.includes(x.id)));
-  const [by, setBy] = useState<string>('');
+  // Starts on who confirmed it before, else on a person or interview already linked to the process.
+  const [by, setBy] = useState<string>(p.confirmedSource ?? '');
   useEffect(() => { if (!by && people.length && p.sourceIds.some((sid) => people.some((x) => x.id === sid))) setBy(people[0]!.id); }, [people.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const [busy, setBusy] = useState(false);
   const save = async () => {
@@ -1161,7 +1220,7 @@ function StatusPanel({ id, heading }: { id: string; heading: ReactNode }) {
     try {
       const saved = await saveProcess(b.source, { id, status: status === 'unrated' ? null : status, confirmed,
         ...(confirmed ? { confirmedSource: by || null, confirmedNote: who } : {}) });
-      b.apply((bd) => ({ ...bd, processes: bd.processes.map((x) => (x.id === id ? { ...x, status: saved.status, confirmed: saved.confirmed, confirmedNote: saved.confirmedNote, version: saved.version } : x)) }));
+      b.apply((bd) => ({ ...bd, processes: bd.processes.map((x) => (x.id === id ? { ...x, status: saved.status, confirmed: saved.confirmed, confirmedNote: saved.confirmedNote, confirmedSource: saved.confirmedSource, version: saved.version } : x)) }));
       b.setPanel(null); b.toast(T('حُفظت الحالة.', 'Status saved.')); b.changed();
     } catch (error) { b.fail(error); } finally { setBusy(false); }
   };
@@ -1348,7 +1407,7 @@ const BOARD_CSS = `
 .wb-anchor.react-flow__handle { opacity: 0; pointer-events: none; width: 1px; height: 1px; min-width: 0; min-height: 0; border: 0; }
 .react-flow__node-process .wb-plus.react-flow__handle { width: calc(22px * var(--inv, 1)); height: calc(22px * var(--inv, 1)); }
 .react-flow__edgelabel-renderer { z-index: 1000; }
-.react-flow__node:focus-visible { outline: 3px solid #B8734F; outline-offset: 4px; border-radius: 12px; }
+.react-flow__node.selectable:focus-visible, .react-flow__node:focus-visible { outline: 3px solid #B8734F !important; outline-offset: 4px; border-radius: 12px; }
 .wb-plus:focus-visible { opacity: 1 !important; outline: 3px solid #B8734F; outline-offset: 2px; }
 @keyframes wb-undo { from { width: 100%; } to { width: 0%; } }
 .wb-undo-line { animation: wb-undo 5s linear forwards; }

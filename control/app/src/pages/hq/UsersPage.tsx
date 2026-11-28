@@ -1,7 +1,7 @@
 // HQ users (owner decision 2026-11-28): add a person with an email and a password, tick what they may open, change it
 // later, give a new password, or switch them off. Opens with hq.users.manage; the database decides every change.
-import { Copy, Eye, EyeOff, KeyRound, Plus, UserRound } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { ChevronDown, Copy, Eye, EyeOff, KeyRound, Plus, UserRound } from 'lucide-react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { loadMe, type HqSource } from '../../data/hq';
 import { createUser, loadPermissions, loadUsers, permissionGroup, setPassword, setUserAccess, type HqPermission, type HqUser } from '../../data/users';
 import { formatDay, useHqText } from '../../hqI18n';
@@ -72,6 +72,21 @@ function HandOver({ email, password, onClose }: { email: string; password: strin
   );
 }
 
+/** Computers get the list as a table, phones as cards (P10.1, P10.2). */
+function useWide(): boolean {
+  const query = '(min-width: 768px)';
+  const read = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(query).matches;
+  const [wide, setWide] = useState(read);
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined;
+    const list = window.matchMedia(query);
+    const change = () => setWide(list.matches);
+    list.addEventListener('change', change);
+    return () => list.removeEventListener('change', change);
+  }, []);
+  return wide;
+}
+
 /** Which one thing is open on the page: the new-user form, or one user's access or password. */
 type Open = { kind: 'new' } | { kind: 'access' | 'password'; id: string } | null;
 
@@ -87,6 +102,10 @@ export default function UsersPage({ source }: { source: HqSource }) {
   const [added, setAdded] = useState<{ email: string; password: string } | null>(null);
   const open = openState;
   const setOpen = (next: Open) => { setAdded(null); setOpenState(next); };
+  const wide = useWide();
+  /** Switched-off people sit in their own folded group; someone switched off on this visit stays put (with Undo). */
+  const [kept, setKept] = useState<Set<string>>(() => new Set());
+  const [showOff, setShowOff] = useState(false);
   if (!allowed) return <Denied permission="hq.users.manage" />;
   return (
     <>
@@ -110,18 +129,49 @@ export default function UsersPage({ source }: { source: HqSource }) {
             )}
             {users.length === 0
               ? <Empty title={T('لا مستخدمين بعد', 'No users yet')} hint={T('أضف أول مستخدم ببريده وكلمة مرور.', 'Add the first user with their email and a password.')} />
-              : (
-                <ul className="space-y-4" aria-label={T('المستخدمون', 'Users')}>
-                  {users.map((user) => (
-                    <li key={user.id}>
-                      <UserCard source={source} user={user} permissions={permissions} self={user.email.toLowerCase() === myEmail}
-                        open={open && open.kind !== 'new' && open.id === user.id ? open.kind : null}
-                        onOpen={(kind) => setOpen(kind ? { kind, id: user.id } : null)}
-                        onSaved={(next) => replace({ myEmail, permissions, users: users.map((u) => (u.id === next.id ? next : u)) })} />
-                    </li>
-                  ))}
-                </ul>
-              )}
+              : (() => {
+                const item = (user: HqUser) => (
+                  <UserCard key={user.id} layout={wide ? 'row' : 'card'} source={source} user={user} permissions={permissions} self={user.email.toLowerCase() === myEmail}
+                    open={open && open.kind !== 'new' && open.id === user.id ? open.kind : null}
+                    onOpen={(kind) => setOpen(kind ? { kind, id: user.id } : null)}
+                    onSaved={(next) => {
+                      if (user.active && !next.active) setKept((set) => new Set(set).add(next.id));
+                      replace({ myEmail, permissions, users: users.map((u) => (u.id === next.id ? next : u)) });
+                    }} />
+                );
+                const main = users.filter((u) => u.active || kept.has(u.id));
+                const off = users.filter((u) => !u.active && !kept.has(u.id));
+                const list = (group: HqUser[], label: string) => (wide ? (
+                  <div className={`${card} overflow-x-auto`}>
+                    <table className="w-full min-w-[720px] text-start" aria-label={label}>
+                      <thead>
+                        <tr className="text-sm font-bold text-brand-earth">
+                          <th scope="col" className="px-4 py-3 text-start">{T('المستخدم', 'User')}</th>
+                          <th scope="col" className="px-4 py-3 text-start">{T('الحالة', 'State')}</th>
+                          <th scope="col" className="px-4 py-3 text-start">{T('الصلاحيات', 'Permissions')}</th>
+                          <th scope="col" className="px-4 py-3 text-start">{T('آخر دخول', 'Last signed in')}</th>
+                          <th scope="col" className="px-4 py-3 text-start"><span className="sr-only">{T('الإجراءات', 'Actions')}</span></th>
+                        </tr>
+                      </thead>
+                      <tbody>{group.map(item)}</tbody>
+                    </table>
+                  </div>
+                ) : <ul className="space-y-4" aria-label={label}>{group.map((user) => <li key={user.id}>{item(user)}</li>)}</ul>);
+                return (
+                  <>
+                    {main.length > 0 && list(main, T('المستخدمون', 'Users'))}
+                    {off.length > 0 && (
+                      <section className="space-y-3">
+                        <button type="button" className={quietButton} aria-expanded={showOff} aria-controls="switched-off-users" onClick={() => setShowOff(!showOff)}>
+                          <ChevronDown aria-hidden="true" size={20} className={showOff ? 'rotate-180' : ''} />
+                          {T(`الموقوفون (${formatNumber(off.length, language)})`, `Switched off (${formatNumber(off.length, language)})`)}
+                        </button>
+                        <div id="switched-off-users" hidden={!showOff}>{showOff && list(off, T('الموقوفون', 'Switched off'))}</div>
+                      </section>
+                    )}
+                  </>
+                );
+              })()}
           </>
         )}</Loaded>
       </div>
@@ -208,7 +258,8 @@ function NewUser({ source, permissions, onCancel, onAdded }: { source: HqSource;
   );
 }
 
-function UserCard({ source, user, permissions, self, open, onOpen, onSaved }: {
+function UserCard({ layout = 'card', source, user, permissions, self, open, onOpen, onSaved }: {
+  layout?: 'card' | 'row';
   source: HqSource; user: HqUser; permissions: HqPermission[]; self: boolean; open: 'access' | 'password' | null;
   onOpen: (kind: 'access' | 'password' | null) => void; onSaved: (user: HqUser) => void;
 }) {
@@ -242,20 +293,11 @@ function UserCard({ source, user, permissions, self, open, onOpen, onSaved }: {
   };
   const lastSeen = user.lastSignInAt ? lastSignIn(user.lastSignInAt, language) : null;
   const notice = message && <Notice tone={message.tone}>{message.text}</Notice>;
-  return (
-    <section className={`${card} space-y-3 p-4 sm:p-5`} aria-label={user.email}>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <UserRound aria-hidden="true" size={20} className="text-brand-copper" />
-        <h2 className="break-all text-lg font-bold"><bdi dir="ltr">{user.email}</bdi></h2>
-        {self && <Chip>{T('أنت', 'You')}</Chip>}
-        <Chip tone={user.active ? 'success' : 'danger'}>{user.active ? T('مفعّل', 'Active') : T('موقوف', 'Switched off')}</Chip>
-      </div>
-      <p className="text-base text-brand-earth">
-        {T(`يفتح ${formatNumber(user.keys.length, language)} من ${formatNumber(permissions.length, language)} صلاحية`, `Opens ${formatNumber(user.keys.length, language)} of ${formatNumber(permissions.length, language)} permissions`)}
-        {' · '}
-        {lastSeen ? T(`آخر دخول ${lastSeen}`, `Last signed in ${lastSeen}`) : T('لم يدخل بعد', 'Not signed in yet')}
-      </p>
-      <div className="flex flex-wrap gap-2">
+  const opens = T(`يفتح ${formatNumber(user.keys.length, language)} من ${formatNumber(permissions.length, language)} صلاحية`, `Opens ${formatNumber(user.keys.length, language)} of ${formatNumber(permissions.length, language)} permissions`);
+  const seen = lastSeen ? T(`آخر دخول ${lastSeen}`, `Last signed in ${lastSeen}`) : T('لم يدخل بعد', 'Not signed in yet');
+  const state = <Chip tone={user.active ? 'success' : 'danger'}>{user.active ? T('مفعّل', 'Active') : T('موقوف', 'Switched off')}</Chip>;
+  const actions = (
+    <div className="flex flex-wrap gap-2">
         <button type="button" className={outlineButton} aria-expanded={open === 'access'} onClick={() => toggle('access')}>{T('الصلاحيات', 'Access')}</button>
         {self
           ? <a href="#/account" className={outlineButton}><KeyRound aria-hidden="true" size={20} />{T('كلمة مروري', 'My password')}</a>
@@ -265,7 +307,10 @@ function UserCard({ source, user, permissions, self, open, onOpen, onSaved }: {
             {user.active ? T('إيقاف المستخدم', 'Switch off') : T('إعادة تفعيل المستخدم', 'Switch back on')}
           </button>
         )}
-      </div>
+    </div>
+  );
+  const below: ReactNode = (
+    <>
       {undoOff && !user.active && (
         <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-2 text-base" style={successStyle}>
           <span>{T(`أوقفنا ${user.email}. لن يفتح المقر حتى تعيد تفعيله.`, `Switched ${user.email} off. They cannot open HQ until you switch them back on.`)}</span>
@@ -311,6 +356,36 @@ function UserCard({ source, user, permissions, self, open, onOpen, onSaved }: {
           </div>
         </form>
       )}
+    </>
+  );
+  const hasBelow = Boolean((undoOff && !user.active) || handOver || open || message);
+  if (layout === 'row') {
+    return (
+      <>
+        <tr className="border-t border-brand-earth/10 align-middle" aria-label={user.email}>
+          <th scope="row" className="px-4 py-3 text-start font-bold">
+            <span className="flex flex-wrap items-center gap-2"><bdi dir="ltr" className="break-all">{user.email}</bdi>{self && <Chip>{T('أنت', 'You')}</Chip>}</span>
+          </th>
+          <td className="px-4 py-3">{state}</td>
+          <td className="px-4 py-3 text-base">{T(`${formatNumber(user.keys.length, language)} من ${formatNumber(permissions.length, language)}`, `${formatNumber(user.keys.length, language)} of ${formatNumber(permissions.length, language)}`)}</td>
+          <td className="px-4 py-3 text-base text-brand-earth">{lastSeen ?? T('لم يدخل بعد', 'Not signed in yet')}</td>
+          <td className="px-4 py-3">{actions}</td>
+        </tr>
+        {hasBelow && <tr aria-label={user.email}><td colSpan={5} className="space-y-3 px-4 pb-4">{below}</td></tr>}
+      </>
+    );
+  }
+  return (
+    <section className={`${card} space-y-3 p-4 sm:p-5`} aria-label={user.email}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <UserRound aria-hidden="true" size={20} className="text-brand-copper" />
+        <h2 className="break-all text-lg font-bold"><bdi dir="ltr">{user.email}</bdi></h2>
+        {self && <Chip>{T('أنت', 'You')}</Chip>}
+        {state}
+      </div>
+      <p className="text-base text-brand-earth">{opens}{' · '}{seen}</p>
+      {actions}
+      {below}
     </section>
   );
 }

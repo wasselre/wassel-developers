@@ -283,6 +283,19 @@ describe('HQ users page', () => {
     expect(text(renderer.root)).toContain('لوحة المبيعات');
   });
 
+  it('folds switched-off people, and shows a table on a computer', async () => {
+    const renderer = await render({ name: 'users' });
+    expect(renderer.root.findAll((n) => n.type === 'section' && n.props['aria-label'] === 'former@example.test')).toHaveLength(0);
+    await click(renderer, 'Switched off (1)');
+    expect(text(cardOf(renderer, 'former@example.test'))).toContain('Switch back on');
+    vi.stubGlobal('window', { matchMedia: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }), location: { hash: '' } });
+    const wide = await render({ name: 'users' });
+    const table = wide.root.findAllByType('table')[0]!;
+    expect(table.findAll((n) => n.type === 'tr' && n.props['aria-label'] === 'support@example.test').length).toBeGreaterThan(0);
+    await act(async () => { table.findAll((n) => n.type === 'button' && text(n).trim() === 'Switch off')[0]!.props.onClick(); await flush(); });
+    expect(text(wide.root.findAllByType('table')[0]!)).toContain('Undo');
+  });
+
   it('keeps one thing open at a time', async () => {
     const renderer = await render({ name: 'users' });
     await act(async () => { cardOf(renderer, 'support@example.test').findAll((n) => n.type === 'button' && text(n).trim() === 'Access')[0]!.props.onClick(); await flush(); });

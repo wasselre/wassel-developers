@@ -48,7 +48,7 @@ beforeAll(async () => {
     GRANT SELECT, INSERT, DELETE ON storage.objects TO authenticated;
     GRANT ALL ON storage.objects TO service_role;
     CREATE SCHEMA auth;
-    CREATE TABLE auth.users(id uuid PRIMARY KEY, banned_until timestamptz);
+    CREATE TABLE auth.users(id uuid PRIMARY KEY, banned_until timestamptz, last_sign_in_at timestamptz);
     CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS
       $$ SELECT nullif(current_setting('test.auth_uid', true), '')::uuid $$;
     CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS
@@ -82,6 +82,8 @@ beforeAll(async () => {
   }
   // The product owner gets only the development space.
   await db.exec(`INSERT INTO public.fleet_operator_permissions(user_id, key) VALUES ('${PRODUCT}', 'hq.dev.use')`);
+  // The chain leaves the second factor off (owner decision 2026-11-28); switched on here to keep checking the rule.
+  await db.exec(`UPDATE public.control_settings SET value = 'on' WHERE key = 'hq_require_aal2'`);
 }, 120_000);
 
 afterAll(async () => { await db.close(); });

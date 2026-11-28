@@ -35,7 +35,7 @@ beforeAll(async () => {
     GRANT USAGE ON SCHEMA storage TO authenticated,anon,service_role;
     GRANT SELECT ON storage.objects TO authenticated;
     CREATE SCHEMA auth;
-    CREATE TABLE auth.users(id uuid PRIMARY KEY);
+    CREATE TABLE auth.users(id uuid PRIMARY KEY, last_sign_in_at timestamptz);
     CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS
       $$ SELECT nullif(current_setting('test.auth_uid', true), '')::uuid $$;
     CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS
@@ -62,6 +62,54 @@ beforeAll(async () => {
 }, 120_000);
 
 afterAll(async () => { await db.close(); });
+
+// The chain leaves the second factor off (owner decision 2026-11-28); these tests switch it on to check the rule
+// still holds whenever it is on.
+let secondFactorAfterChain = '';
+beforeAll(async () => {
+  secondFactorAfterChain = (await db.query(`SELECT value FROM public.control_settings WHERE key = 'hq_require_aal2'`)).rows[0].value;
+  await db.exec(`UPDATE public.control_settings SET value = 'on' WHERE key = 'hq_require_aal2'`);
+});
+
+describe('HQ sign-in', () => {
+  it('leaves the authenticator step off after the chain, as the owner decided', () => {
+    expect(secondFactorAfterChain).toBe('off');
+  });
+});
+
+describe('HQ users', () => {
+  const NEW = '00000000-0000-4000-8000-000000000209';
+  it('lets only a user manager list users and the permissions they can give', async () => {
+    await fails(as(SUPPORT, 'aal2', 'SELECT public.hq_users()'), /permission_required/);
+    const [row] = await as(OWNER, 'aal2', 'SELECT public.hq_users() AS r');
+    expect(row.r.map((u) => u.email)).toEqual(expect.arrayContaining(['owner@example.test', 'support@example.test']));
+    const [perms] = await as(OWNER, 'aal2', 'SELECT public.hq_permissions() AS r');
+    expect(perms.r.map((p) => p.key)).toEqual(expect.arrayContaining(['hq.dev.use', 'hq.users.manage']));
+  });
+
+  it('adds a user only through the service, for a user manager, with known keys', async () => {
+    await db.exec(`INSERT INTO auth.users(id) VALUES ('${NEW}')`);
+    await fails(as(OWNER, 'aal2', `SELECT public.hq_user_service_add('${OWNER}', '${NEW}', 'x@example.test', '{hq.dev.use}')`), /permission denied/);
+    await fails(as(null, null, `SELECT public.hq_user_service_add('${SUPPORT}', '${NEW}', 'x@example.test', '{hq.dev.use}')`), /permission_required/);
+    await fails(as(null, null, `SELECT public.hq_user_service_add('${OWNER}', '${NEW}', 'x@example.test', '{nope.key}')`), /invalid_keys/);
+    const [row] = await as(null, null, `SELECT public.hq_user_service_add('${OWNER}', '${NEW}', ' Muhammad@Example.test ', '{hq.dev.use}') AS r`);
+    expect(row.r).toMatchObject({ email: 'muhammad@example.test', active: true, keys: ['hq.dev.use'] });
+    const [me] = await as(NEW, 'aal1', 'SELECT public.hq_me() AS r');
+    expect(me.r.keys).toEqual(['hq.dev.use']);
+  });
+
+  it('changes what a user may open, switches them off, and never lets you lock yourself out', async () => {
+    const [row] = await as(OWNER, 'aal2', `SELECT public.hq_user_access('${NEW}', '{hq.dev.use,hq.tickets.view}', true) AS r`);
+    expect(row.r.keys).toEqual(['hq.dev.use', 'hq.tickets.view']);
+    await fails(as(OWNER, 'aal2', `SELECT public.hq_user_access('${NEW}', '{made.up}', true)`), /invalid_keys/);
+    await fails(as(OWNER, 'aal2', `SELECT public.hq_user_access('${OWNER}', '{hq.dev.use}', true)`), /cannot_lock_yourself_out/);
+    await fails(as(OWNER, 'aal2', `SELECT public.hq_user_access('${OWNER}', '{hq.users.manage}', false)`), /cannot_lock_yourself_out/);
+    await as(OWNER, 'aal2', `SELECT public.hq_user_access('${NEW}', '{hq.dev.use}', false)`);
+    await fails(as(NEW, 'aal2', `SELECT public.hq_dev('workspaces.list', '{}')`), /permission_required/);
+    const audit = (await db.query(`SELECT action FROM public.fleet_audit WHERE action IN ('hq_user_add', 'hq_user_access')`)).rows.map((r) => r.action);
+    expect(audit).toEqual(expect.arrayContaining(['hq_user_add', 'hq_user_access']));
+  });
+});
 
 describe('Wassel HQ access', () => {
   it('refuses anonymous callers, non-operators and missing keys', async () => {

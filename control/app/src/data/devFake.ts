@@ -22,7 +22,7 @@ const STUBS = `
   GRANT USAGE ON SCHEMA storage TO authenticated, anon, service_role;
   GRANT SELECT, INSERT, DELETE ON storage.objects TO authenticated;
   CREATE SCHEMA auth;
-  CREATE TABLE auth.users(id uuid PRIMARY KEY, banned_until timestamptz);
+  CREATE TABLE auth.users(id uuid PRIMARY KEY, banned_until timestamptz, last_sign_in_at timestamptz);
   CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('test.auth_uid', true), '')::uuid $$;
   CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT coalesce(nullif(current_setting('test.jwt', true), ''), '{}')::jsonb $$;
   GRANT USAGE ON SCHEMA public, auth TO anon, authenticated, service_role;

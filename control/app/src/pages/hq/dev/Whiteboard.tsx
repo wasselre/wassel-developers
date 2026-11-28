@@ -245,8 +245,10 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
       return dy >= 0 ? ['b', 't'] : ['t', 'b'];
     };
     const out: Edge[] = [];
+    const names = new Map<string, string>([...board.steps.map((st) => [`s:${st.id}`, st.title] as const), ...board.processes.map((p) => [`p:${p.id}`, p.title] as const)]);
     const arrow = (id: string, source: string, target: string, a: Partial<BoardArrow>, kind: 'edge' | 'link' | 'derived', cross: boolean): Edge => ({
-      id, source, target, sourceHandle: `a${sides(source, target)[0]}`, targetHandle: `a${sides(source, target)[1]}`,
+      id, source, target,
+      ariaLabel: (language === 'ar' ? `سهم من «${names.get(source) ?? ''}» إلى «${names.get(target) ?? ''}»` : `Arrow from “${names.get(source) ?? ''}” to “${names.get(target) ?? ''}”`) + (a.label ? ` (${a.label})` : ''), sourceHandle: `a${sides(source, target)[0]}`, targetHandle: `a${sides(source, target)[1]}`,
       type: 'arrow', selectable: kind !== 'derived', selected: id === chosenArrow, zIndex: kind === 'edge' ? 2 : 1,
       data: { kind, arrowId: a.id, label: a.label ?? '', dashed: Boolean(a.dashed), cross },
       markerEnd: { type: MarkerType.ArrowClosed, color: cross || kind !== 'edge' ? '#B8734F' : '#8A7A6C', width: 18, height: 18 },
@@ -268,7 +270,7 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
       out.push(arrow(`d:${a}>${b}`, `p:${a}`, `p:${b}`, { label: e.label, dashed: e.dashed }, 'derived', true));
     }
     return out;
-  }, [board, map, frames, chosenArrow]);
+  }, [board, map, frames, chosenArrow, language]);
 
   // ---- Fit: the whole map at first, or the process asked for (again whenever another process is asked for).
   const fitted = useRef<string | null>(null);
@@ -278,7 +280,8 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
     if (fitted.current !== null && (fitted.current === want || !want)) return;
     fitted.current = want;
     requestAnimationFrame(() => {
-      if (want) {
+      if (want && window.innerWidth < 640) { focusProcess(want); wrap.current?.scrollIntoView({ block: 'start' }); }
+      else if (want) {
         setNodes((ns) => ns.map((n) => ({ ...n, selected: n.id === `p:${want}` })));
         const fit = () => void flow.fitView({ nodes: [{ id: `p:${want}` }], padding: FOCUS_PAD, maxZoom: 1.1, minZoom: MAP_BELOW + 0.05 });
         fit();
@@ -349,6 +352,18 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
   const pendingRef = useRef(pending); pendingRef.current = pending;
   const flush = useCallback(() => { const p = pendingRef.current; if (p) { window.clearTimeout(p.timer); p.commit(); setPending(null); } }, []);
   useEffect(() => () => { const p = pendingRef.current; if (p) { window.clearTimeout(p.timer); p.commit(); } }, []);
+  // A reload or a closed tab inside the undo window: save the waiting change now, and ask the browser to hold the
+  // page a moment (its "leave this page?" question) so the save can finish (BW-D1).
+  useEffect(() => {
+    const leaving = (event: BeforeUnloadEvent) => {
+      if (!pendingRef.current) return;
+      flush();
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', leaving);
+    return () => window.removeEventListener('beforeunload', leaving);
+  }, [flush]);
   const undoable = useCallback((text: string, change: (b: DevBoard) => DevBoard, commit: () => Promise<unknown>) => {
     flush();
     let before: DevBoard | null = null;
@@ -440,6 +455,8 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
         processes: bd.processes.map((p) => (p.id === processId ? { ...p, x: f.x, y: f.y, w: width, h: height } : p)),
         steps: bd.steps.map((st) => (spot.has(st.id) ? { ...st, ...spot.get(st.id)! } : st)) }),
       () => placeOnBoard(source, items));
+    // The tidied process, whole, in view (it may have grown past the screen's edge).
+    window.setTimeout(() => void flow.fitView({ nodes: [{ id: `p:${processId}` }], padding: FOCUS_PAD, maxZoom: 1.1, minZoom: MAP_BELOW + 0.05, duration: 300 }), 60);
   }, [frames, board, language, flow, undoable, source, T]);
 
   /** The word a new arrow from a decision starts with: its first answer is Yes, its second No. */
@@ -1092,7 +1109,7 @@ function Toolbar({ ui, selected, title }: { ui: Ui; selected: boolean; title: st
 
 const panelBox = 'w-full space-y-3 rounded-2xl border border-brand-earth/20 bg-white p-4 text-start text-sm leading-6 text-brand-shade shadow-xl';
 const panelMain = 'inline-flex min-h-10 items-center justify-center rounded-xl bg-brand-earth px-4 text-sm font-bold text-brand-cream disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-brand-earth';
-const panelQuiet = 'inline-flex min-h-10 items-center justify-center rounded-xl border border-brand-earth/25 bg-white px-4 text-sm font-bold text-brand-earth focus-visible:outline-2 focus-visible:outline-brand-earth';
+const panelQuiet = 'inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-brand-earth/25 bg-white px-4 text-sm font-bold text-brand-earth focus-visible:outline-2 focus-visible:outline-brand-earth';
 const panelInput = 'nodrag nopan block w-full rounded-xl border border-brand-earth/30 bg-white px-3 py-2 text-sm text-brand-shade focus:outline-2 focus:outline-brand-earth';
 
 function PanelBody({ ui, panel }: { ui: Ui; panel: Panel }) {
@@ -1391,7 +1408,7 @@ function StagePanel({ id, heading }: { id: string; heading: ReactNode }) {
     try {
       const saved = await setProcessStage(b.source, id, stage, p.version);
       b.apply((bd) => ({ ...bd, processes: bd.processes.map((x) => (x.id === id ? { ...x, stage: saved.stage, stageAt: saved.stageAt, version: saved.version } : x)) }));
-      b.setPanel(null); b.toast(T('حُفظت المرحلة.', 'Stage saved.')); b.changed();
+      b.setPanel(null); b.changed();
       requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-wb-toolbar] [data-key="stage"]')?.focus({ preventScroll: true }));
     } catch (error) { b.fail(error); } finally { setBusy(false); }
   };

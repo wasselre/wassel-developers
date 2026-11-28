@@ -212,6 +212,14 @@ describe('failed official signup retry', () => {
     const taken = await begin();
     expect(taken).toMatchObject({ id: stuck.id, signup_state: 'exchanging' });
     expect(await scalar<number>('select count(*)::int from app_whatsapp_cloud_lines where phone_number_id=$1', [phoneNumberId])).toBe(1);
+    // Activation finished (the line receives) but its last state write was lost: still never taken over.
+    await service(() => scalar('select public.app_whatsapp_cloud_signup_state($1,$2,$3)', [stuck.id, 'verifying', null]));
+    const session = await service(() => scalar<string>('select public.app_whatsapp_cloud_signup_ready($1,$2)', [stuck.id, '+15551940001']));
+    // What activation does once Meta confirms the number (receiving needs the paired phone to match).
+    await q('update app_whatsapp_connections set paired_phone = expected_phone, inbound_enabled = true where session_name = $1', [session]);
+    await q("update app_whatsapp_cloud_lines set updated_at = now() - interval '1 day' where id = $1", [stuck.id]);
+    await expect(begin()).rejects.toThrow(/already another line/);
+    expect(await q('select inbound_enabled from app_whatsapp_connections where session_name=$1', [session])).toEqual([{ inbound_enabled: true }]);
     await service(() => scalar('select public.app_whatsapp_cloud_signup_state($1,$2,$3)', [stuck.id, 'active', null]));
     await q("update app_whatsapp_cloud_lines set updated_at = now() - interval '1 day' where id = $1", [stuck.id]);
     await expect(begin()).rejects.toThrow(/already another line/);

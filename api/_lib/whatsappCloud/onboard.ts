@@ -13,7 +13,7 @@ export interface CloudOnboardInput extends CloudSignupExchangeInput { business_i
 
 function failure(code: number | null): { en: string; ar: string; code: number | null } {
   if (code === 133016) return { code, en: 'Meta has paused registration for this number for 72 hours. Try again after that pause.', ar: 'أوقفت ميتا تسجيل هذا الرقم لمدة 72 ساعة. أعد المحاولة بعد انتهاء المهلة.' };
-  if (code === 133005) return { code, en: 'Meta needs the number’s existing two-step verification PIN. Start sign-up again with that PIN.', ar: 'تحتاج ميتا رمز التحقق بخطوتين الحالي للرقم. أعد التسجيل باستخدام ذلك الرمز.' };
+  if (code === 133005) return { code, en: 'This number already has its own two-step verification PIN. Turn two-step verification off for it in WhatsApp Manager, then start sign-up again.', ar: 'لهذا الرقم رمز تحقق بخطوتين خاص به. أوقف التحقق بخطوتين لهذا الرقم من مدير واتساب، ثم ابدأ التسجيل مرة أخرى.' };
   if (code === 80007 || code === 80008) return { code, en: 'Meta asked us to slow down. The line is still paused; try again later.', ar: 'طلبت ميتا تخفيف سرعة الطلبات. الخط ما زال متوقفاً؛ أعد المحاولة لاحقاً.' };
   return { code, en: 'Meta could not finish setting up this number. The line is still paused; start sign-up again.', ar: 'لم تكمل ميتا إعداد هذا الرقم. الخط ما زال متوقفاً؛ أعد بدء التسجيل.' };
 }

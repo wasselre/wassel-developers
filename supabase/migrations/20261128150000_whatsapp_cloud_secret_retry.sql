@@ -14,7 +14,8 @@
 -- 3. A stuck attempt. A sign-up cut off mid-way (a request ended by the platform, or a failure write
 --    that did not land) left the line in an in-progress state, and begin refused it for good. Begin now
 --    also reuses an in-progress line that has not moved for 10 minutes; a real attempt takes well under
---    a minute. Active and manual lines are never reused. Its grants are unchanged (CREATE OR REPLACE).
+--    a minute. Active and manual lines, and any line already receiving messages, are never reused. Its
+--    grants are unchanged (CREATE OR REPLACE).
 --
 -- Backward compatible and replayable: CREATE OR REPLACE and one new function, no data change.
 
@@ -88,10 +89,14 @@ BEGIN
   SELECT * INTO v_line FROM public.app_whatsapp_cloud_lines WHERE phone_number_id = p_phone_number_id FOR UPDATE;
   IF FOUND THEN
     -- Reused only when it failed, or when an attempt stopped mid-way and has not moved for 10 minutes.
+    -- A line already receiving messages finished activating even if its last state write was lost, so it
+    -- is never taken over (that would switch its receiving off).
     IF v_line.waba_id <> p_waba_id OR NOT (
          v_line.signup_state = 'failed'
          OR (v_line.signup_state IN ('exchanging', 'subscribing', 'registering', 'verifying')
-             AND v_line.updated_at < now() - interval '10 minutes')) THEN
+             AND v_line.updated_at < now() - interval '10 minutes'
+             AND NOT EXISTS (SELECT 1 FROM public.app_whatsapp_connections c
+                              WHERE c.session_name = v_line.session_name AND c.inbound_enabled))) THEN
       RAISE EXCEPTION 'This Meta number is already another line' USING ERRCODE = 'WS409';
     END IF;
     v_id := v_line.id;

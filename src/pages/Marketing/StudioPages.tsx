@@ -62,10 +62,16 @@ export function ExecutionCard({ execution }: { execution: Execution }) {
     meta_ad: ["إنشاء الإعلان المعتمد", "Approved ad creation"],
     organic: ["النشر العضوي", "Organic publication"],
   };
+  // A Meta row starts "blocked · meta_not_configured" at final approval and stays so until every ad of that content
+  // exists in Meta (app_meta_workflow_service then marks it succeeded): it means approved and not all created in Meta
+  // yet, whatever the connection. The card states only that; the old Recheck and Connections settings cannot create
+  // it, so they are not offered for it.
+  const metaKind = execution.kind === "meta_ad" || execution.kind === "meta_structure";
+  const waitingForMeta = metaKind && execution.status === "blocked" && execution.reason === "meta_not_configured";
   const reasons: Record<string, [string, string]> = {
     meta_not_configured: [
-      "حساب Meta غير مربوط. اربط حساب الشركة لبدء الإنشاء.",
-      "Meta is not connected. Connect your company account to start creation.",
+      "معتمد، ولم تُنشأ كل إعلاناته في Meta بعد.",
+      "Approved. Its ads are not all created in Meta yet.",
     ],
     account_not_connected: [
       "حساب النشر وخدمة النشر غير مربوطين.",
@@ -86,12 +92,14 @@ export function ExecutionCard({ execution }: { execution: Execution }) {
           tone={
             execution.status === "succeeded"
               ? "success"
-              : ["blocked", "failed"].includes(execution.status)
+              : !waitingForMeta && ["blocked", "failed"].includes(execution.status)
                 ? "attention"
                 : "neutral"
           }
         >
-          {execution.status === "blocked"
+          {waitingForMeta
+            ? s.text("بانتظار الإنشاء في Meta", "Waiting for Meta creation")
+            : execution.status === "blocked"
             ? s.text("يحتاج إجراء", "Needs attention")
             : execution.status === "succeeded"
               ? execution.kind==='meta_ad'||execution.kind==='meta_structure'?s.text("أُنشئ · متوقف", "Created · paused"):s.text("تم الإنشاء", "Created")
@@ -122,7 +130,7 @@ export function ExecutionCard({ execution }: { execution: Execution }) {
           <ExternalLink size={13} />
         </a>
       )}
-      {["blocked", "failed"].includes(execution.status) && (
+      {["blocked", "failed"].includes(execution.status) && !waitingForMeta && (
         <div className="app-meta-row" style={{ marginTop: 13 }}>
           <Link className="app-btn" to={s.href("/m/settings")}>
             {s.text("إعدادات الربط", "Connections")}

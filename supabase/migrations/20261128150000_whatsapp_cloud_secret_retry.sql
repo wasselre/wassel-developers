@@ -1,15 +1,22 @@
--- Official WhatsApp sign-up: a retried sign-up can store its new token and PIN.
+-- Official WhatsApp sign-up: a retry can finish on the same number.
 --
--- A failed sign-up keeps its line row, and a retry for the same number and account reuses it
--- (app_whatsapp_cloud_signup_begin, 20261112700600). The line's secrets are named by the line id
--- (whatsapp_cloud_token_<line>, whatsapp_cloud_pin_<line>), and Supabase Vault keeps one secret per
--- name (unique index vault.secrets_name_idx). The store always called vault.create_secret, so the
--- retry's store failed and "try again" could never finish on that number. It now replaces the value
--- of an existing secret with vault.update_secret, as app_private.telephony_secret_write does
--- (20261112200500), and creates the secret only when none exists.
+-- 1. Secrets. A failed sign-up keeps its line row, and a retry for the same number and account reuses
+--    it (app_whatsapp_cloud_signup_begin, 20261112700600). The line's secrets are named by the line id
+--    (whatsapp_cloud_token_<line>, whatsapp_cloud_pin_<line>), and Supabase Vault keeps one secret per
+--    name (unique index vault.secrets_name_idx). The store always called vault.create_secret, so the
+--    retry's store failed and "try again" could never finish on that number. It now replaces the value
+--    of an existing secret with vault.update_secret, as app_private.telephony_secret_write does
+--    (20261112200500), and creates the secret only when none exists. Same signature, checks, names and
+--    grants as before; one writer per secret name at a time.
+-- 2. The PIN. If an earlier attempt's registration reached Meta, Meta keeps that PIN as the number's
+--    two-step PIN, and a new one would be refused (133005). public.app_whatsapp_cloud_pin_read gives the
+--    server the stored PIN (service role only, like app_whatsapp_cloud_token_read) so a retry reuses it.
+-- 3. A stuck attempt. A sign-up cut off mid-way (a request ended by the platform, or a failure write
+--    that did not land) left the line in an in-progress state, and begin refused it for good. Begin now
+--    also reuses an in-progress line that has not moved for 10 minutes; a real attempt takes well under
+--    a minute. Active and manual lines are never reused. Its grants are unchanged (CREATE OR REPLACE).
 --
--- Same signature, checks, names and grants as before; one writer per secret name at a time.
--- Backward compatible and replayable: CREATE OR REPLACE, no data change.
+-- Backward compatible and replayable: CREATE OR REPLACE and one new function, no data change.
 
 CREATE OR REPLACE FUNCTION app_private.whatsapp_cloud_secret_store(p_line uuid, p_kind text, p_secret text) RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
@@ -47,3 +54,66 @@ END $$;
 
 REVOKE ALL ON FUNCTION app_private.whatsapp_cloud_secret_store(uuid,text,text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION app_private.whatsapp_cloud_secret_store(uuid,text,text) TO service_role;
+
+CREATE OR REPLACE FUNCTION public.app_whatsapp_cloud_pin_read(p_line uuid) RETURNS text
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE v_name text; v_secret text;
+BEGIN
+  IF NOT app_private.whatsapp_cloud_module_on() THEN
+    RAISE EXCEPTION 'Official WhatsApp is not enabled' USING ERRCODE = 'WS409';
+  END IF;
+  SELECT pin_secret_name INTO v_name FROM public.app_whatsapp_cloud_lines WHERE id = p_line;
+  IF v_name IS NULL THEN RETURN NULL; END IF;
+  EXECUTE 'SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = $1' INTO v_secret USING v_name;
+  RETURN v_secret;
+END $$;
+
+REVOKE ALL ON FUNCTION public.app_whatsapp_cloud_pin_read(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.app_whatsapp_cloud_pin_read(uuid) TO service_role;
+
+CREATE OR REPLACE FUNCTION public.app_whatsapp_cloud_signup_begin(
+  p_phone_number_id text, p_waba_id text, p_business_id text, p_coexistence boolean DEFAULT false
+) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE v_id uuid := gen_random_uuid(); v_session text; v_line public.app_whatsapp_cloud_lines;
+BEGIN
+  IF NOT app_private.whatsapp_cloud_module_on() THEN
+    RAISE EXCEPTION 'Official WhatsApp is not enabled' USING ERRCODE = 'WS409';
+  END IF;
+  IF NOT app_private.has('technical', 'whatsapp.official.connect') THEN
+    RAISE EXCEPTION 'Permission required: connect official WhatsApp' USING ERRCODE = 'WS403';
+  END IF;
+  IF p_phone_number_id !~ '^[0-9]{5,30}$' OR p_waba_id !~ '^[0-9]{5,30}$'
+     OR p_business_id !~ '^[0-9]{5,30}$' THEN RAISE EXCEPTION 'Meta signup ids are invalid' USING ERRCODE = 'WS422'; END IF;
+  SELECT * INTO v_line FROM public.app_whatsapp_cloud_lines WHERE phone_number_id = p_phone_number_id FOR UPDATE;
+  IF FOUND THEN
+    -- Reused only when it failed, or when an attempt stopped mid-way and has not moved for 10 minutes.
+    IF v_line.waba_id <> p_waba_id OR NOT (
+         v_line.signup_state = 'failed'
+         OR (v_line.signup_state IN ('exchanging', 'subscribing', 'registering', 'verifying')
+             AND v_line.updated_at < now() - interval '10 minutes')) THEN
+      RAISE EXCEPTION 'This Meta number is already another line' USING ERRCODE = 'WS409';
+    END IF;
+    v_id := v_line.id;
+    v_session := v_line.session_name;
+    UPDATE public.app_whatsapp_cloud_lines SET business_id = p_business_id, coexistence = p_coexistence,
+      signup_state = 'exchanging', signup_error = NULL, signup_at = now(), updated_at = now()
+     WHERE id = v_id RETURNING * INTO v_line;
+    UPDATE public.app_whatsapp_connections SET pairing_enabled = true, inbound_enabled = false,
+      version = version + 1, updated_at = now() WHERE session_name = v_session;
+    RETURN jsonb_build_object('id', v_line.id, 'session_name', v_line.session_name,
+      'phone_number_id', v_line.phone_number_id, 'waba_id', v_line.waba_id,
+      'business_id', v_line.business_id, 'coexistence', v_line.coexistence, 'signup_state', v_line.signup_state);
+  END IF;
+  v_session := 'app_official_' || left(replace(v_id::text, '-', ''), 12);
+  INSERT INTO public.app_whatsapp_connections(session_name, expected_phone, purpose, label_ar, label_en,
+    pairing_enabled, inbound_enabled, provider)
+  VALUES (v_session, NULL, 'sales', 'الخط الرسمي', 'Official line', true, false, 'meta_cloud');
+  INSERT INTO public.app_whatsapp_cloud_lines(id, session_name, phone_number_id, waba_id, business_id,
+    coexistence, signup_state, signup_at)
+  VALUES (v_id, v_session, p_phone_number_id, p_waba_id, p_business_id, p_coexistence, 'exchanging', now())
+  RETURNING * INTO v_line;
+  RETURN jsonb_build_object('id', v_line.id, 'session_name', v_line.session_name,
+    'phone_number_id', v_line.phone_number_id, 'waba_id', v_line.waba_id,
+    'business_id', v_line.business_id, 'coexistence', v_line.coexistence, 'signup_state', v_line.signup_state);
+END $$;

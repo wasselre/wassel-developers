@@ -193,5 +193,27 @@ describe('failed official signup retry', () => {
     ]);
     // As in Supabase Vault, creating the same name again is refused, so only the update path makes the retry work.
     await expect(q("select vault.create_secret('x', $1, 'duplicate')", [`whatsapp_cloud_token_${first.id}`])).rejects.toThrow(/duplicate key|unique/);
+    // The server reads the stored PIN back to reuse it; nobody signed in may.
+    expect(await service(() => scalar('select public.app_whatsapp_cloud_pin_read($1)', [first.id]))).toBe('222222');
+    await expect(as(PEOPLE.other, () => scalar('select public.app_whatsapp_cloud_pin_read($1)', [first.id]))).rejects.toThrow(/permission denied/);
+  });
+
+  it('lets a retry take over an attempt stuck mid-way for 10 minutes, never sooner and never an active line', async () => {
+    const phoneNumberId = '177777777777777';
+    const begin = () => as(PEOPLE.other, () => scalar<{ id: string; signup_state: string }>(
+      'select public.app_whatsapp_cloud_signup_begin($1,$2,$3,$4)', [phoneNumberId, WABA, '123456789', false]));
+    const stuck = await begin();
+    await service(() => scalar('select public.app_whatsapp_cloud_signup_state($1,$2,$3)', [stuck.id, 'registering', null]));
+    // A request cut off here leaves the line in progress; right away it still belongs to that attempt.
+    await expect(begin()).rejects.toThrow(/already another line/);
+    await q("update app_whatsapp_cloud_lines set updated_at = now() - interval '9 minutes' where id = $1", [stuck.id]);
+    await expect(begin()).rejects.toThrow(/already another line/);
+    await q("update app_whatsapp_cloud_lines set updated_at = now() - interval '11 minutes' where id = $1", [stuck.id]);
+    const taken = await begin();
+    expect(taken).toMatchObject({ id: stuck.id, signup_state: 'exchanging' });
+    expect(await scalar<number>('select count(*)::int from app_whatsapp_cloud_lines where phone_number_id=$1', [phoneNumberId])).toBe(1);
+    await service(() => scalar('select public.app_whatsapp_cloud_signup_state($1,$2,$3)', [stuck.id, 'active', null]));
+    await q("update app_whatsapp_cloud_lines set updated_at = now() - interval '1 day' where id = $1", [stuck.id]);
+    await expect(begin()).rejects.toThrow(/already another line/);
   });
 });

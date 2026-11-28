@@ -68,6 +68,17 @@ describe('official-line subscribe and registration', () => {
     expect(JSON.stringify(answer)).not.toContain('business-token');
     for (const spy of [log, error]) expect(JSON.stringify(spy.mock.calls)).not.toContain(register.pin);
     expect(f.serviceRpc.mock.calls.filter(([name]) => name === 'app_whatsapp_cloud_signup_state').map(([, args]) => args.p_state)).toEqual(['subscribing', 'registering', 'verifying', 'active']);
+    // Each Meta step has its own time limit, so a hang ends as a failure that can be retried at once.
+    for (const call of calls) expect(call.init.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('reuses the PIN an earlier attempt stored instead of making a new one', async () => {
+    const calls = graphAnswer();
+    f.serviceRpc.mockImplementation(async (name: string) => ({ data: name === 'app_whatsapp_cloud_pin_read' ? '654321' : null, error: null }));
+    await onboardCloudLine(input, { rpc: f.callerRpc });
+    const register = JSON.parse(String(calls[1]?.init.body)) as { pin: string };
+    expect(register.pin).toBe('654321');
+    expect(f.serviceRpc.mock.calls.some(([name]) => name === 'app_whatsapp_cloud_pin_store')).toBe(false);
   });
 
   it('refuses the coexistence finish event while coexistence is off, before preparing anything', async () => {

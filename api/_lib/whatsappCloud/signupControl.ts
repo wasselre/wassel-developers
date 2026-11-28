@@ -7,6 +7,9 @@ import { guardedFetch } from '../../../src/lib/isolation/network.js';
 
 export interface CloudSignupExchangeInput { code: string; waba_id: string; phone_number_id: string }
 
+/** Longer than the service's own 10 s call to Meta, well inside the platform's limit for the whole request. */
+export const EXCHANGE_TIMEOUT_MS = 12_000;
+
 /**
  * The company's side of wd-control's `cloud-signup` service (control/supabase/functions/cloud-signup):
  * `x-wassel-company` names this deployment's origin, and `x-wassel-signature` is hex HMAC-SHA256 over
@@ -31,6 +34,8 @@ export async function exchangeCloudSignupCode(input: CloudSignupExchangeInput, b
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(await signedHeaders(secret, company, body)) },
     body,
+    // The service's own call to Meta stops at 10 s; a hang here must end as a failure the person can retry.
+    signal: AbortSignal.timeout(EXCHANGE_TIMEOUT_MS),
   });
   if (!response.ok) throw new Error('The sign-up code could not be exchanged. Start again.');
   const answer: unknown = await response.json().catch(() => null);

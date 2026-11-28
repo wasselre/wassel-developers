@@ -36,6 +36,8 @@ describe('control-plane sign-up exchange', () => {
     expect(url).toBe(`https://control.example.test${CLOUD_SIGNUP_CONTROL_PATH}`);
     const body = JSON.stringify(input);
     expect(init).toMatchObject({ method: 'POST', body, redirect: 'manual' });
+    // A hung exchange must end as a failure the person can retry, not stall the whole sign-up request.
+    expect(init.signal).toBeInstanceOf(AbortSignal);
     const headers = init.headers as Record<string, string>;
     const timestamp = Math.floor(Date.now() / 1000).toString();
     expect(headers['x-wassel-timestamp']).toBe(timestamp);

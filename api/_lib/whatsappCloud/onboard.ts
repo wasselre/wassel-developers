@@ -28,8 +28,15 @@ async function state(line: string, value: string, error: Record<string, unknown>
   await rpc('app_whatsapp_cloud_signup_state', { p_line: line, p_state: value, p_error: error });
 }
 
+/** Each Meta step stops at 10 s, so a hang ends as a failure the person can retry at once. */
+export const META_STEP_TIMEOUT_MS = 10_000;
+
+function newPin(): string {
+  return String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] ?? 0) % 900000);
+}
+
 async function meta(request: GraphRequest): Promise<void> {
-  const response = await guardedFetch(fetch, undefined, permitsWhatsAppCloudLine)(request.url, request.init);
+  const response = await guardedFetch(fetch, undefined, permitsWhatsAppCloudLine)(request.url, { ...request.init, signal: AbortSignal.timeout(META_STEP_TIMEOUT_MS) });
   const body = (await response.json().catch(() => null)) as { success?: unknown; error?: unknown } | null;
   if (!response.ok || body?.success !== true) {
     const error = classifyGraphError(response.status, body);
@@ -72,8 +79,11 @@ export async function onboardCloudLine(input: CloudOnboardInput, caller: SignupC
       await state(line, 'verifying');
     } else {
       await state(line, 'registering');
-      const pin = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] ?? 0) % 900000);
-      await rpc('app_whatsapp_cloud_pin_store', { p_line: line, p_pin: pin });
+      // A retry keeps an earlier attempt's PIN: if that attempt's registration reached Meta, Meta holds it
+      // as the number's two-step PIN and refuses a new one (133005). A new PIN only when none is stored.
+      const stored = await rpc('app_whatsapp_cloud_pin_read', { p_line: line });
+      const pin = typeof stored === 'string' && /^[0-9]{6}$/.test(stored) ? stored : newPin();
+      if (pin !== stored) await rpc('app_whatsapp_cloud_pin_store', { p_line: line, p_pin: pin });
       await meta(registerPhoneRequest({ token }, input.phone_number_id, pin));
       await state(line, 'verifying');
     }

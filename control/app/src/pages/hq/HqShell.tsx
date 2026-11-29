@@ -20,7 +20,12 @@ import TicketsPage from './TicketsPage';
 import UsersPage from './UsersPage';
 import AccountPage from './AccountPage';
 import { parseRoute, routeHref, type HqRoute, type Navigate } from './routes';
-import { quietButton } from './ui';
+import { Briefcase, Building2, History, Inbox, KeyRound, Languages, LifeBuoy, LogOut, Server, Tag, UserCog, Workflow, type LucideIcon } from 'lucide-react';
+import type { FrameLink } from '@/components/ui/standard/frameLinks';
+import { Button } from '@/components/ui/standard/Button';
+import type { StandardIcon } from '@/components/ui/standard/icons';
+import { StandardFrame } from '@/components/ui/standard/StandardFrame';
+import { StandardLanguageProvider } from '@/components/ui/standard/language';
 
 const menu: { name: 'clients' | 'tickets' | 'requests' | 'jobs' | 'dev' | 'goals' | 'prices' | 'audit' | 'fleet' | 'users'; label: HqKey; key?: string }[] = [
   { name: 'clients', label: 'navClients', key: 'hq.clients.view' },
@@ -34,6 +39,18 @@ const menu: { name: 'clients' | 'tickets' | 'requests' | 'jobs' | 'dev' | 'goals
   { name: 'fleet', label: 'navFleet', key: 'fleet.view' },
   { name: 'users', label: 'navUsers', key: 'hq.users.manage' },
 ];
+
+// B5: the menu's stroke icons, 20 px and hidden from screen readers.
+function hqIcon(Source: LucideIcon): StandardIcon {
+  const Icon: StandardIcon = (props) => <Source size={20} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" {...props} />;
+  return Icon;
+}
+
+const menuIcons: Record<(typeof menu)[number]['name'], StandardIcon> = {
+  clients: hqIcon(Building2), tickets: hqIcon(LifeBuoy), requests: hqIcon(Inbox), jobs: hqIcon(Briefcase), dev: hqIcon(Workflow),
+  prices: hqIcon(Tag), audit: hqIcon(History), fleet: hqIcon(Server), users: hqIcon(UserCog),
+};
+const accountIcon = hqIcon(KeyRound);
 
 function section(route: HqRoute): (typeof menu)[number]['name'] | 'account' {
   if (route.name === 'devProcess' || route.name === 'devOverview' || route.name === 'devSource' || route.name === 'devTicket') return 'dev';
@@ -97,49 +114,36 @@ export default function HqShell({ hqSource, fleetSource, fakeMode, onSignOut, in
   const current = section(route);
   const requestsChanged = () => setRequestsVersion((value) => value + 1);
 
+  const links: FrameLink[] = visible.map((item) => ({
+    key: item.name,
+    label: item.name === 'requests' && newRequestCount > 0 ? `${t(item.label)} (${formatNumber(newRequestCount, language)})` : t(item.label),
+    href: routeHref({ name: item.name }),
+    icon: menuIcons[item.name],
+  }));
+  const account = (
+    <div className="flex flex-col items-stretch gap-1">
+      <Button tone="quiet" icon={<Languages aria-hidden size={20} />} onClick={() => setLanguage(language === 'ar' ? 'en' : 'ar')}>{language === 'ar' ? 'English' : 'العربية'}</Button>
+      {!fakeMode && onSignOut && <Button tone="quiet" icon={<LogOut aria-hidden size={20} />} onClick={() => { void onSignOut(); }}>{t('signOut')}</Button>}
+    </div>
+  );
+  const logo = (
+    <a href={routeHref(home)} onClick={(event) => { event.preventDefault(); navigate(home); }} aria-label={t('hqName')} className="flex flex-col items-start gap-2 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-copper">
+      <img src="/brand/wassel-logo-earth.svg" alt="" className="brand-logo" />
+      <span className="rounded-full bg-brand-sand px-3 py-0.5 text-sm font-bold leading-6 text-brand-earth">{language === 'ar' ? 'المقر الرئيسي' : 'Head office'}</span>
+    </a>
+  );
+
   return (
-    <div className="min-h-screen text-brand-shade">
-      <header className="border-b border-brand-earth/15 bg-white">
-        <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-8">
-          <a href={routeHref(home)} onClick={(event) => { event.preventDefault(); navigate(home); }} className="min-h-11 py-2 text-xl font-bold leading-7 text-brand-shade focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-earth">
-            {t('hqName')}
-          </a>
-          <div className="flex flex-wrap items-center gap-2">
-            <button type="button" className={quietButton} onClick={() => setLanguage(language === 'ar' ? 'en' : 'ar')}>{language === 'ar' ? 'English' : 'العربية'}</button>
-            <a href={routeHref({ name: 'account' })} aria-current={current === 'account' ? 'page' : undefined} className={`${quietButton} ${current === 'account' ? 'underline decoration-2 underline-offset-8' : ''}`}
-              onClick={(event) => { event.preventDefault(); navigate({ name: 'account' }); }}>{t('navAccount')}</a>
-            {!fakeMode && onSignOut && <button type="button" className={`${quietButton}`} onClick={onSignOut}>{t('signOut')}</button>}
-          </div>
-        </div>
-        <nav aria-label={t('hqName')} className="mx-auto w-full max-w-[1440px] px-2 sm:px-6">
-          <ul className="flex flex-wrap gap-x-1">
-            {visible.map((item) => {
-              const active = item.name === current;
-              return (
-                <li key={item.name}>
-                  <a
-                    href={routeHref({ name: item.name })}
-                    aria-current={active ? 'page' : undefined}
-                    onClick={(event) => { event.preventDefault(); navigate({ name: item.name }); }}
-                    className={`inline-flex min-h-11 items-center border-b-2 px-3 text-base font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-earth ${active ? 'border-brand-earth text-brand-shade' : 'border-transparent text-brand-earth'}`}
-                  >
-                    {t(item.label)}
-                    {item.name === 'requests' && <RequestsNavBadge count={newRequestCount} />}
-                  </a>
-                </li>
-              );
-            })}
-          </ul>
-        </nav>
-      </header>
-
-      {fakeMode && (
-        <div className="mx-auto w-full max-w-[1440px] px-4 pt-4 sm:px-8">
-          <p role="status" className="rounded-xl border border-brand-earth/20 bg-brand-sand px-4 py-3 text-base leading-6 text-brand-earth">{t('sampleBanner')}</p>
-        </div>
-      )}
-
-      <main className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-8">
+    <StandardLanguageProvider language={language}>
+      <StandardFrame
+        menu={links}
+        currentKey={current}
+        menuFooter={[{ key: 'account', label: t('navAccount'), href: routeHref({ name: 'account' }), icon: accountIcon }]}
+        account={account}
+        logo={logo}
+        onNavigate={(href) => navigate(parseRoute(href))}
+      >
+        {fakeMode && <p role="status" className="mb-6 rounded-xl border border-brand-earth/15 bg-white px-4 py-2 text-sm leading-6 text-brand-earth">{t('sampleBanner')}</p>}
         {route.name === 'clients' && <ClientsPage source={hqSource} navigate={navigate} />}
         {route.name === 'client' && <ClientPage key={route.slug} source={hqSource} slug={route.slug} navigate={navigate} />}
         {route.name === 'tickets' && <TicketsPage source={hqSource} navigate={navigate} />}
@@ -168,8 +172,8 @@ export default function HqShell({ hqSource, fleetSource, fakeMode, onSignOut, in
         {route.name === 'fleet' && <FleetPage source={fleetSource} fakeMode={fakeMode} embedded />}
         {route.name === 'users' && <UsersPage source={hqSource} />}
         {route.name === 'account' && <AccountPage source={hqSource} />}
-      </main>
-    </div>
+      </StandardFrame>
+    </StandardLanguageProvider>
   );
 }
 

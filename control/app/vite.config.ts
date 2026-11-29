@@ -17,9 +17,12 @@ export default defineConfig({
     port: Number(process.env.PORT) || 5201,
   },
   resolve: {
-    alias: {
-      '@': path.resolve(appRoot, '../../src'),
-    },
+    // The shared design-standard components (src/components/ui/standard) read the language from the app's store; HQ
+    // gives them a small stand-in so the app's database client never enters the HQ bundle.
+    alias: [
+      { find: /^@\/stores\/appStore$/, replacement: path.resolve(appRoot, 'src/standardStore.ts') },
+      { find: '@', replacement: path.resolve(appRoot, '../../src') },
+    ],
     dedupe: ['react', 'react-dom'],
   },
 });

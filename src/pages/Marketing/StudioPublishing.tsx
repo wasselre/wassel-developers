@@ -45,6 +45,7 @@ import { publishErrorText, routeReasonText, routesFor, tiktokChoicesText } from 
 import type { SocialPlatform } from "@/lib/marketingOS/instagram";
 import { PublishRoutes } from "./social/PublishRoutes";
 import { TikTokPostingScreen, type TikTokPostSettings } from "./social/TikTokPostingScreen";
+import { useAssetUrls, useLatchedUrl } from "./lib/assetUrls";
 
 /**
  * Why «جدولة النشر التلقائي» cannot be pressed yet, in the order a person fixes things, or null when
@@ -152,8 +153,7 @@ export function SchedulePublication({
   const [platformChoice, setPlatformChoice] = useState(publication?.platform ?? "");
   const platform = ((publication || open.includes(platformChoice)) && platformChoice ? platformChoice : planned[0] ?? open[0]) ?? "instagram";
   const route = routes.find((r) => r.platform === platform);
-  const [tiktok, setTiktok] = useState<TikTokPostSettings | null>(null);
-  const onTiktok = useCallback((settings: TikTokPostSettings) => setTiktok(settings), []);
+  const [tiktokConsent, setTikTokConsent] = useState<{ draft: string; settings: TikTokPostSettings } | null>(null);
   const tiktokPanel = platform === "tiktok" && route?.route === "in_house";
   // Each placement is its own publication with the files of its shape.
   const choices = catalog.filter((p) => p.platform === platform && (content?.placements ?? []).includes(p.key));
@@ -197,6 +197,20 @@ export function SchedulePublication({
         return Boolean(d && (!d.kind || placement.media.includes(d.kind)) && fitsPlacement(d.width, d.height, placement));
       })
     : assets;
+  const tiktokAsset = tiktokPanel && sent.length === 1 && sent[0]?.kind === "video" && sent[0].file_id
+    ? { ...sent[0], url: null, thumb_url: null } : null;
+  const tiktokCaption = showsCaption ? String(content?.data.caption ?? "") : "";
+  const tiktokDraft = tiktokAsset && content && route?.connectionId
+    ? JSON.stringify([route.connectionId, route.externalId, content.id, content.updated_at, placement?.key, tiktokAsset.id, tiktokAsset.file_id, tiktokCaption])
+    : "";
+  const { urlFor, retry: retryPreview } = useAssetUrls([tiktokAsset]);
+  const { url: tiktokPreview, reset: resetPreview } = useLatchedUrl(urlFor(tiktokAsset), tiktokDraft || null);
+  const [loadedTikTokDraft, setLoadedTikTokDraft] = useState<string | null>(null);
+  const tiktok = tiktokDraft && loadedTikTokDraft === tiktokDraft && tiktokConsent?.draft === tiktokDraft
+    ? tiktokConsent.settings : null;
+  const onTiktok = useCallback((settings: TikTokPostSettings) => {
+    setTikTokConsent({ draft: tiktokDraft, settings });
+  }, [tiktokDraft]);
   const rules = preflightPublishSet(
     platform,
     sent.filter((a) => a !== undefined).map(a=>({...a,rendered:Boolean(a.file_id && ['photo','design'].includes(a.kind) && /^image\/(jpeg|png|webp)$/.test(a.mime_type ?? ''))})),
@@ -380,11 +394,45 @@ export function SchedulePublication({
             <p className="publish-routes__detail">{s.text("يحدد الشريك خيارات نشر تيك توك حتى توافق تيك توك على اتصال وصل المباشر.", "The partner service sets TikTok's posting choices until TikTok approves Wassel's own connection.")}</p>
           )}
           {tiktokPanel && route?.connectionId && (
-            <TikTokPostingScreen
-              profile={{ connectionId: route.connectionId, externalId: route.externalId ?? "", displayName: route.handle ?? "" }}
-              loadCreator={loadTikTokCreatorInfo}
-              onChange={onTiktok}
-            />
+            <>
+              <section className="app-card" aria-label={s.text("معاينة منشور تيك توك", "TikTok post preview")}>
+                {tiktokPreview ? (
+                  <video
+                    key={tiktokDraft}
+                    src={tiktokPreview}
+                    controls
+                    preload="metadata"
+                    className="max-h-72 max-w-full"
+                    aria-label={s.text("الفيديو المعتمد للنشر", "Approved video to publish")}
+                    onLoadedMetadata={() => setLoadedTikTokDraft(tiktokDraft)}
+                    onError={() => {
+                      setLoadedTikTokDraft(null);
+                      setTikTokConsent(null);
+                      resetPreview();
+                    }}
+                  />
+                ) : (
+                  <p role="status">{s.text("اختر فيديو معتمد واعرضه قبل تأكيد النشر.", "Choose an approved video and preview it before confirming the post.")}</p>
+                )}
+                {tiktokPreview && loadedTikTokDraft !== tiktokDraft && (
+                  <MarketingButton type="button" className="app-btn" onClick={() => { resetPreview(); retryPreview(); }}>
+                    {s.text("إعادة تحميل المعاينة", "Reload preview")}
+                  </MarketingButton>
+                )}
+                <p className="whitespace-pre-wrap">{tiktokCaption}</p>
+                {content && <Link className="app-btn" to={s.href(`/m/content/${content.id}`)}>
+                  {s.text("افتح المحتوى لتعديل النص واعتماده", "Open the content to revise and approve its caption")}
+                </Link>}
+              </section>
+              {tiktokDraft && loadedTikTokDraft === tiktokDraft && (
+                <TikTokPostingScreen
+                  key={tiktokDraft}
+                  profile={{ connectionId: route.connectionId, externalId: route.externalId ?? "", displayName: route.handle ?? "" }}
+                  loadCreator={loadTikTokCreatorInfo}
+                  onChange={onTiktok}
+                />
+              )}
+            </>
           )}
           <PreflightPanel
             result={preflight.result}

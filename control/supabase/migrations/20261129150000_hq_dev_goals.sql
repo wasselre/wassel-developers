@@ -201,7 +201,7 @@ BEGIN
   -- A goal with no one responsible is never "now".
   SELECT r.n INTO v_rank FROM (
     SELECT x.id, row_number() OVER (ORDER BY x.sort, x.created_at) AS n FROM public.hq_dev_goals x
-    WHERE x.owner_id = g.owner_id AND x.status IN ('on_track', 'at_risk', 'stuck', 'ready_to_check')) r
+    WHERE x.owner_id = g.owner_id AND x.status IN ('on_track', 'at_risk', 'stuck', 'ready_to_check') AND x.start_on <= v_today) r
   WHERE r.id = g.id;
   RETURN jsonb_build_object(
     'id', g.id, 'title', g.title, 'endGoal', g.end_goal, 'status', g.status, 'workspace', g.workspace,
@@ -488,6 +488,10 @@ BEGIN
       INSERT INTO public.hq_dev_goal_checks(goal_id, title, sort)
       VALUES (g.id, v_text, coalesce((SELECT max(c2.sort) + 1 FROM public.hq_dev_goal_checks c2 WHERE c2.goal_id = g.id), 0)) RETURNING * INTO c;
     ELSE
+      IF EXISTS (SELECT 1 FROM public.hq_dev_goal_checks c2 JOIN public.hq_dev_goals g2 ON g2.id = c2.goal_id
+                 WHERE c2.id = v_id AND g2.status IN ('done', 'dropped')) THEN
+        RAISE EXCEPTION 'goal_finished' USING ERRCODE = '22023';
+      END IF;
       UPDATE public.hq_dev_goal_checks SET title = v_text WHERE id = v_id RETURNING * INTO c;
       IF NOT FOUND THEN RAISE EXCEPTION 'check_not_found' USING ERRCODE = 'P0002'; END IF;
     END IF;
@@ -513,6 +517,10 @@ BEGIN
 
   WHEN 'check.delete' THEN
     PERFORM control_private.hq_goals_manager(p_actor);
+    IF EXISTS (SELECT 1 FROM public.hq_dev_goal_checks c2 JOIN public.hq_dev_goals g2 ON g2.id = c2.goal_id
+               WHERE c2.id = control_private.hq_dev_uuid(a, 'id', true) AND g2.status IN ('done', 'dropped')) THEN
+      RAISE EXCEPTION 'goal_finished' USING ERRCODE = '22023';
+    END IF;
     DELETE FROM public.hq_dev_goal_checks WHERE id = control_private.hq_dev_uuid(a, 'id', true) RETURNING * INTO c;
     IF NOT FOUND THEN RAISE EXCEPTION 'check_not_found' USING ERRCODE = 'P0002'; END IF;
     PERFORM control_private.hq_dev_audit(p_actor, p_via, 'hq_goal_check_delete', jsonb_build_object('goal', c.goal_id, 'title', c.title));

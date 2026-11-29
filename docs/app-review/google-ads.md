@@ -39,7 +39,11 @@ The Search Console verified owner also holds Google Cloud's Owner role on the pr
 
 ## Sensitive-scope form draft
 
+**Decision, 29 November 2026: Google gets the connection-only text** (the second quote below, 477 characters, within the form's 1,000). Reason: reviewers can only exercise what is switched on in TEST, and Google campaigns are off there, so the G-R1 recording shows connection and account choice only. The full text below is kept for a later review once campaigns are switched on in TEST; ask Google in the case whether that needs a new submission.
+
 **Scope** `https://www.googleapis.com/auth/adwords`
+
+Full text (for later, not submitted now):
 
 > Wassel Marketing Cloud is a web application for real-estate developers to manage their marketing work. A team member with permission to manage connections starts Google sign-in in Wassel. Wassel uses the Google Ads API to identify directly accessible Google Ads accounts, read their account ID, name, currency and manager status, and let the team choose an eligible advertiser account for its workspace. Wassel stores encrypted OAuth credentials so it can renew the connection and make authorized requests. When campaign management is available, authorized team members can create paused Search campaigns, explicitly start or pause eligible campaigns, and read Google Ads cost, clicks and impressions for their workspace reporting. Google Ads provides one Ads API OAuth scope for these operations. The grant is used by Wassel's server to perform actions and display results in the company's workspace.
 
@@ -48,6 +52,8 @@ The Search Console verified owner also holds Google Cloud's Owner role on the pr
 > Wassel uses the Google Account subject identifier to keep one OAuth grant for each connected Google sign-in and link it to the Ads accounts returned by Google.
 
 The recording and form must agree with the enabled features the reviewer can exercise. If verification is limited to the deployed connection flow, use this draft for that scope of review and ask Google in the case whether to resubmit when campaign management is introduced.
+
+Connection-only text (**chosen; submit this** for `adwords`):
 
 > An authorized team member connects their Google Ads access inside Wassel Marketing Cloud. The app uses the Google Ads API to read the IDs, names, currencies and manager status of Ads accounts the signed-in person can directly access. The team can select an eligible advertiser account for its workspace and manage the connection. Encrypted OAuth credentials support renewal of that connection. The Google Ads API provides a single Ads scope for this account-discovery workflow.
 

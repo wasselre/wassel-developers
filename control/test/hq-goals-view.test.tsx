@@ -143,7 +143,7 @@ describe('goals screens', () => {
     await type(renderer, 'ask-title', 'Export clients to Excel');
     const add = buttons(renderer, 'Add to New asks')[0]!;
     await act(async () => { await add.props.onClick(); });
-    await settle(renderer, 'Added “Export clients to Excel” to New asks.');
+    await settle(renderer, 'Added “\u2068Export clients to Excel\u2069” to New asks.');
     expect(buttons(renderer, 'Add to a goal').length).toBeGreaterThan(0);
     // Later can be undone.
     const later = buttons(renderer, 'Later')[0]!;

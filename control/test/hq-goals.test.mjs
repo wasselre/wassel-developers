@@ -351,3 +351,50 @@ describe("Claude's connector", () => {
     await fails(as(DEVELOPER, `SELECT public.hq_dev_goals_connector('${token}', 'goals.list', '{}')`), /permission denied/);
   });
 });
+
+describe('traces, drafts and the week (deployed review round)', () => {
+  it('logs a moved target, start and responsible person, with who did it, and counts target moves', async () => {
+    let g = await goals(OWNER, 'goal.save', { title: 'Trace goal', endGoal: 'A goal whose dates move around.', ownerId: DEVELOPER, targetOn: '2099-12-15' });
+    g = await goals(OWNER, 'goal.save', { id: g.id, version: g.version, targetOn: '2099-12-31', ownerId: OPS });
+    g = await goals(OWNER, 'goal.save', { id: g.id, version: g.version, targetOn: null });
+    expect(g.targetMoves).toBe(2);
+    const log = (await goals(OWNER, 'goal.get', { id: g.id })).log.filter((e) => e.kind === 'event').map((e) => e.happened);
+    expect(log).toEqual(expect.arrayContaining(['target_moved: 2099-12-15 2099-12-31', 'target_moved: 2099-12-31 none',
+      'owner_changed: developer@example.test ops@example.test']));
+    const rows = (await db.query(`SELECT author, via FROM public.hq_dev_goal_updates WHERE goal_id = $1 AND happened LIKE 'target_moved:%'`, [g.id])).rows;
+    expect(rows.every((r) => r.author === OWNER && r.via === 'app')).toBe(true);
+    const saved = await goals(OWNER, 'goal.save', { id: g.id, version: g.version, title: 'Trace goal renamed' });
+    expect(saved.targetMoves).toBe(2);
+  });
+
+  it('keeps a goal Claude proposes as a draft until a manager confirms it or saves it in HQ', async () => {
+    const token = (await as(OWNER, `SELECT public.hq_dev_token_create('Claude drafts', 30) AS r`))[0].r.token;
+    const a = await connector(token, 'goal.save', { title: 'Drafted by Claude', endGoal: 'Claude proposed this end goal.', ownerId: DEVELOPER, draft: true });
+    expect(a.draft).toBe(true);
+    const plain = await connector(token, 'goal.save', { title: 'Decided through Claude', endGoal: 'The manager decided this one.', ownerId: DEVELOPER });
+    expect(plain.draft).toBe(false);
+    await fails(goals(DEVELOPER, 'goal.confirm', { id: a.id }), /permission_required/);
+    const confirmed = await goals(OWNER, 'goal.confirm', { id: a.id });
+    expect(confirmed.draft).toBe(false);
+    expect(confirmed.version).toBe(a.version + 1);
+    expect((await goals(OWNER, 'goal.confirm', { id: a.id })).version).toBe(confirmed.version);
+    const b = await connector(token, 'goal.save', { title: 'Second draft', endGoal: 'Another proposal from Claude.', ownerId: DEVELOPER, draft: true });
+    const edited = await goals(OWNER, 'goal.save', { id: b.id, version: b.version, endGoal: 'Another proposal, corrected by the owner.' });
+    expect(edited.draft).toBe(false);
+    const log = (await goals(OWNER, 'goal.get', { id: b.id })).log.map((e) => e.happened);
+    expect(log).toContain('draft_confirmed');
+  });
+
+  it('leaves the synthetic reviewer accounts out of the week even when they wrote', async () => {
+    const REVIEWER = '00000000-0000-4000-8000-000000000599';
+    await db.exec(`
+      INSERT INTO auth.users VALUES ('${REVIEWER}');
+      INSERT INTO public.fleet_operators(user_id, email) VALUES ('${REVIEWER}', 'wassel-hq-dev-ui@example.invalid');
+      INSERT INTO public.fleet_operator_permissions(user_id, key) VALUES ('${REVIEWER}', 'hq.dev.use');
+    `);
+    await goals(REVIEWER, 'update.post', { happened: 'REVIEW work outside the goals.' });
+    const week = await goals(OWNER, 'goals.week');
+    expect(week.people.map((p) => p.email)).not.toContain('wassel-hq-dev-ui@example.invalid');
+    expect(week.people.map((p) => p.email)).toContain('developer@example.test');
+  });
+});

@@ -24,6 +24,10 @@ export type Goal = {
   checks: { done: number; total: number }; tickets: { done: number; total: number };
   lastUpdate: GoalLastUpdate | null; endGoalChanges: number; endGoalChanged: { at: string; byEmail: string | null } | null;
   doneAt: string | null; doneNote: string; createdAt: string; updatedAt: string; version: number;
+  /** Proposed by Claude and not yet confirmed by a manager. */
+  draft: boolean;
+  /** How many times the target date has moved (each move is a line in the log). */
+  targetMoves: number;
 };
 
 export type GoalUpdate = {
@@ -66,6 +70,7 @@ export const goalsOp = <T>(source: HqSource, op: string, args: Record<string, un
 export const loadGoals = (s: HqSource, filter: { status?: 'active' | 'finished' | 'all'; person?: string } = {}) => goalsOp<GoalList>(s, 'goals.list', filter);
 export const loadGoal = (s: HqSource, id: string) => goalsOp<GoalDetail>(s, 'goal.get', { id });
 export const saveGoal = (s: HqSource, values: Record<string, unknown>) => goalsOp<Goal>(s, 'goal.save', values);
+export const confirmGoal = (s: HqSource, id: string) => goalsOp<Goal>(s, 'goal.confirm', { id });
 export const setGoalStatus = (s: HqSource, id: string, status: GoalStatus, note?: string, version?: number) =>
   goalsOp<Goal>(s, 'goal.status', { id, status, ...(note ? { note } : {}), ...(version !== undefined ? { version } : {}) });
 export const orderGoals = (s: HqSource, ids: string[]) => goalsOp<{ id: string; sort: number }[]>(s, 'goals.order', { ids });
@@ -85,8 +90,8 @@ export const deleteAsk = (s: HqSource, id: string) => goalsOp<unknown>(s, 'ask.d
 export const loadTeam = (s: HqSource) => goalsOp<GoalPerson[]>(s, 'goals.people');
 
 /** Cards that need the owner first: stuck, waiting to be checked or late; then the owner's order. */
-export function needsYou(goal: Goal): boolean {
-  return goal.status === 'stuck' || goal.status === 'ready_to_check' || goal.late;
+export function needsYou(goal: Goal, manager = false): boolean {
+  return goal.status === 'stuck' || goal.status === 'ready_to_check' || goal.late || (manager && goal.draft);
 }
 
 /** A YYYY-MM-DD day plus some days, in UTC (days carry no time). */

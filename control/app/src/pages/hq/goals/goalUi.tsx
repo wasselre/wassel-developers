@@ -1,14 +1,25 @@
 // Shared pieces of the goals pages: wording in both languages, status chips, the goal card, the day field, the
 // done-with-undo notice and the daily-update line that its writer can correct the same day.
-import { AlarmClock, BellOff, CheckCircle2, Target } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { AlarmClock, BellOff, CheckCircle2, PencilLine, Target } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { addDays, editUpdate, endOfMonth, shortName, type AskWhere, type Goal, type GoalStatus, type GoalUpdate } from '../../../data/goals';
 import type { HqSource } from '../../../data/hq';
 import { formatDay, parseDay, useHqText } from '../../../hqI18n';
 import { formatNumber } from '../../../i18n';
 import { HqLink, type Navigate } from '../routes';
-import { Busy, Chip, Notice, TextField, card, outlineButton, quietButton, successStyle, type Tone } from '../ui';
+import { Busy, Chip, Notice, TextField, card, dangerButton as baseDanger, successStyle, outlineButton as baseOutline, quietButton as baseQuiet, type Tone } from '../ui';
+
+// A disabled secondary button must look disabled (P1.5): HQ's shared outline/quiet/danger styles have no disabled look
+// yet, so the goals screens add one here instead of changing every HQ screen at once.
+const off = 'disabled:opacity-50 disabled:border-dashed';
+export const outlineButton = `${baseOutline} ${off}`;
+export const quietButton = `${baseQuiet} ${off}`;
+export const dangerButton = `${baseDanger} ${off}`;
 import { formatDate, useRefusal, useT } from '../dev/devUi';
+
+/** Keeps a quoted name in its own direction inside a sentence of the other language (A3): Unicode first-strong
+ * isolate … pop directional isolate, so «واتساب عبر Meta API» reads right in English and «REVIEW» in Arabic. */
+export const q = (text: string | null | undefined) => `\u2068${text ?? ""}\u2069`;
 
 export const goalStatusWords: Record<GoalStatus, [string, string]> = {
   on_track: ['يسير جيداً', 'On track'],
@@ -56,6 +67,7 @@ export function GoalFlags({ goal }: { goal: Goal }) {
   const T = useT();
   return (
     <>
+      {goal.draft && <Chip><PencilLine aria-hidden="true" size={14} />{T('مسودة من Claude', 'Draft by Claude')}</Chip>}
       {goal.now && <Chip><Target aria-hidden="true" size={14} />{T('الآن', 'Now')}</Chip>}
       <GoalStatusChip status={goal.status} />
       {goal.late && <Chip tone="danger"><AlarmClock aria-hidden="true" size={14} />{T('متأخر', 'Late')}</Chip>}
@@ -76,6 +88,16 @@ export function useDueWords() {
     if (goal.daysLeft === 0) return T(`الهدف ${date} · اليوم`, `Target ${date} · today`);
     if (goal.daysLeft > 0) return T(`الهدف ${date} · بقي ${days(goal.daysLeft)}`, `Target ${date} · ${days(goal.daysLeft)} left`);
     return T(`الهدف ${date} · متأخر ${days(-goal.daysLeft, true)}`, `Target ${date} · ${days(-goal.daysLeft)} late`);
+  };
+}
+
+/** "Moved once / twice / 3 times" in both languages. */
+export function useMoveWords() {
+  const { language } = useHqText();
+  const n = (v: number) => formatNumber(v, language);
+  return {
+    moves: (count: number) => (count === 1 ? 'مرة واحدة' : count === 2 ? 'مرتين' : count <= 10 ? `${n(count)} مرات` : `${n(count)} مرة`),
+    movesEn: (count: number) => (count === 1 ? 'once' : count === 2 ? 'twice' : `${n(count)} times`),
   };
 }
 
@@ -111,6 +133,7 @@ export function GoalCard({ goal, today, navigate, actions, updatedToday, positio
   const dayWords = useDayWords();
   const n = (v: number) => formatNumber(v, language);
   const alert = goal.status === 'stuck' || goal.late;
+  const { moves, movesEn } = useMoveWords();
   return (
     <article className={`${card} flex min-w-0 flex-col gap-2 p-4 ${alert ? 'border-[#8E2F22]' : ''}`}>
       <div className="flex flex-wrap items-center gap-1.5">
@@ -118,9 +141,9 @@ export function GoalCard({ goal, today, navigate, actions, updatedToday, positio
         <GoalFlags goal={goal} />
       </div>
       <h3 className="text-lg font-bold leading-7">
-        <HqLink to={{ name: 'goal', id: goal.id }} navigate={navigate} className="underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-brand-earth">{goal.title}</HqLink>
+        <HqLink to={{ name: 'goal', id: goal.id }} navigate={navigate} className="underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-brand-earth"><bdi>{goal.title}</bdi></HqLink>
       </h3>
-      <p className="line-clamp-3 text-base leading-7 text-brand-earth">{goal.endGoal}</p>
+      <p dir="auto" className="line-clamp-3 text-start text-base leading-7 text-brand-earth">{goal.endGoal}</p>
       {goal.endGoalChanged && (
         <p className="text-sm text-brand-earth">{T(`تغيّر الهدف النهائي ${formatDate(goal.endGoalChanged.at, language)} · `, `End goal changed ${formatDate(goal.endGoalChanged.at, language)} · `)}<bdi>{shortName(goal.endGoalChanged.byEmail)}</bdi></p>
       )}
@@ -135,11 +158,12 @@ export function GoalCard({ goal, today, navigate, actions, updatedToday, positio
         <bdi>{goal.ownerEmail ? shortName(goal.ownerEmail) : T('بلا مسؤول', 'No one responsible')}</bdi>
         {goal.helpers.length > 0 && <> + {goal.helpers.map((h, i) => <bdi key={h.userId}>{i > 0 ? '، ' : ''}{shortName(h.email)}</bdi>)}</>}
         {due(goal) && <> · {due(goal)}</>}
+        {goal.targetMoves > 0 && <> · {T(`تغيّر الموعد ${moves(goal.targetMoves)}`, `Target moved ${movesEn(goal.targetMoves)}`)}</>}
       </p>
       <div className="border-t border-brand-earth/10 pt-2 text-base leading-7">
         {goal.lastUpdate ? (
-          <p><strong>{dayWords(goal.lastUpdate.day, today)}:</strong> {goal.lastUpdate.happened}
-            {goal.lastUpdate.next && <> <span className="text-brand-earth">{T('التالي:', 'Next:')} {goal.lastUpdate.next}</span></>}
+          <p><strong>{dayWords(goal.lastUpdate.day, today)}:</strong> <bdi>{goal.lastUpdate.happened}</bdi>
+            {goal.lastUpdate.next && <> <span className="text-brand-earth">{T('التالي:', 'Next:')} <bdi>{goal.lastUpdate.next}</bdi></span></>}
           </p>
         ) : <p className="text-brand-earth">{T('لا تحديث بعد.', 'No update yet.')}</p>}
         {updatedToday && <p className="mt-1"><Chip tone="success"><CheckCircle2 aria-hidden="true" size={14} />{T('كتبت تحديث اليوم', 'You wrote today’s update')}</Chip></p>}
@@ -194,32 +218,58 @@ export function Why({ reason }: { reason: string | null }) {
   return <p className="text-sm leading-6 text-brand-earth">{reason}</p>;
 }
 
-/** What just happened, in the past tense, with Undo when it can be taken back (P5.2). */
+/** What just happened, in the past tense (W3). An action that can be taken back shows the undo bar (P5.2): a dark bar
+ * at the bottom with «تراجع» and a copper line running down the 5 seconds; then it goes. Without undo it is an
+ * ordinary saved notice in place. */
 export type Done = { text: string; undo?: () => Promise<void> } | null;
+const UNDO_MS = 5000;
 export function DoneNotice({ done, onClear }: { done: Done; onClear: () => void }) {
   const T = useT();
   const refusal = useRefusal();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  useEffect(() => { setError(''); }, [done]);
+  const [running, setRunning] = useState(false);
+  const clear = useRef(onClear);
+  clear.current = onClear;
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => {
+    setError(''); setRunning(false);
+    if (!done?.undo) return undefined;
+    const frame = setTimeout(() => setRunning(true), 20);
+    timer.current = setTimeout(() => clear.current(), UNDO_MS);
+    return () => { clearTimeout(frame); clearTimeout(timer.current); };
+  }, [done]);
   if (!done) return null;
+  if (!done.undo) {
+    return <div role="status" className="rounded-xl px-4 py-2 text-base leading-7" style={successStyle}>{done.text}</div>;
+  }
+  const undo = async () => {
+    clearTimeout(timer.current); setBusy(true);
+    try { await done.undo!(); clear.current(); } catch (failure) { setError(refusal(failure)); } finally { setBusy(false); }
+  };
   return (
-    <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-xl px-4 py-2 text-base leading-7" style={successStyle}>
-      <span>{done.text}</span>
-      {done.undo && (
-        <button type="button" className={`${quietButton} border border-[#2F5634] bg-white`} disabled={busy} aria-disabled={busy || undefined}
-          onClick={async () => { setBusy(true); try { await done.undo!(); onClear(); } catch (failure) { setError(refusal(failure)); } finally { setBusy(false); } }}>
-          <Busy busy={busy}>{T('تراجع', 'Undo')}</Busy>
-        </button>
-      )}
-      {error && <span className="w-full"><Notice tone="danger">{error}</Notice></span>}
+    <div role="status" className="fixed inset-x-3 bottom-24 z-40 mx-auto max-w-xl overflow-hidden rounded-xl bg-brand-earth text-white shadow-lg sm:bottom-6">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-base leading-7">
+        <span className="min-w-0">{done.text}</span>
+        <div className="flex gap-1">
+          <button type="button" className="inline-flex min-h-11 items-center rounded-xl px-3 font-bold text-white underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-white sm:min-h-10"
+            disabled={busy} aria-disabled={busy || undefined} onClick={undo}>
+            <Busy busy={busy}>{T('تراجع', 'Undo')}</Busy>
+          </button>
+          {error && <button type="button" className="inline-flex min-h-11 items-center rounded-xl px-3 text-white focus-visible:outline-2 focus-visible:outline-white sm:min-h-10" onClick={() => clear.current()}>{T('إغلاق', 'Close')}</button>}
+        </div>
+        {error && <p className="w-full rounded-lg bg-white px-3 py-1 text-sm" style={{ color: '#8E2F22' }}>{error}</p>}
+      </div>
+      {!error && <div aria-hidden="true" className="h-1 bg-brand-copper" style={{ width: running ? '0%' : '100%', transition: running ? `width ${UNDO_MS}ms linear` : 'none' }} />}
     </div>
   );
 }
 
 /** A daily-update line; its writer corrects it on its own day only. */
-export function UpdateEntry({ source, entry, label, onChanged, showGoal, navigate }: {
+export function UpdateEntry({ source, entry, label, onChanged, showGoal, navigate, frozen }: {
   source: HqSource; entry: GoalUpdate; label: string; onChanged: () => void; showGoal?: boolean; navigate?: Navigate;
+  /** The goal is finished: its updates are history and are not offered for correction. */
+  frozen?: boolean;
 }) {
   const T = useT();
   const refusal = useRefusal();
@@ -241,7 +291,7 @@ export function UpdateEntry({ source, entry, label, onChanged, showGoal, navigat
     <li className="border-b border-brand-earth/10 py-3 text-base leading-7">
       <p className="flex flex-wrap items-center gap-x-1 text-sm font-bold text-brand-earth">
         {showGoal && (entry.goalId && navigate
-          ? <HqLink to={{ name: 'goal', id: entry.goalId }} navigate={navigate} className="underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-brand-earth">{entry.goalTitle}</HqLink>
+          ? <HqLink to={{ name: 'goal', id: entry.goalId }} navigate={navigate} className="underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-brand-earth"><bdi>{entry.goalTitle}</bdi></HqLink>
           : showGoal && !entry.goalId ? <Chip>{T('خارج الأهداف', 'Outside the goals')}</Chip> : null)}
         {showGoal && ' · '}
         {label && <><span>{label}</span> · </>}<bdi>{shortName(entry.authorEmail)}</bdi>
@@ -263,15 +313,15 @@ export function UpdateEntry({ source, entry, label, onChanged, showGoal, navigat
         </div>
       ) : (
         <>
-          <p className="whitespace-pre-line">{entry.happened}</p>
-          {entry.blocked && <p><strong>{T('يوقفه:', 'Blocked by:')}</strong> {entry.blocked}</p>}
-          {entry.next && <p className="text-brand-earth"><strong>{T('التالي:', 'Next:')}</strong> {entry.next}</p>}
+          <p dir="auto" className="whitespace-pre-line text-start">{entry.happened}</p>
+          {entry.blocked && <p><strong>{T('يوقفه:', 'Blocked by:')}</strong> <bdi>{entry.blocked}</bdi></p>}
+          {entry.next && <p className="text-brand-earth"><strong>{T('التالي:', 'Next:')}</strong> <bdi>{entry.next}</bdi></p>}
           {entry.links.length > 0 && (
             <ul className="mt-1 space-y-1">{entry.links.map((link) => (
               <li key={link}><a href={link} target="_blank" rel="noreferrer" className="inline-flex max-w-full items-center gap-1 break-all text-sm font-bold text-brand-earth underline underline-offset-4"><bdi>{link}</bdi></a></li>
             ))}</ul>
           )}
-          {entry.canEdit && <button type="button" className={`${quietButton} -ms-4`} onClick={() => setEditing(true)}>{T('صحّح تحديثك (اليوم فقط)', 'Correct your update (today only)')}</button>}
+          {entry.canEdit && !frozen && <button type="button" className={`${quietButton} -ms-4`} onClick={() => setEditing(true)}>{T('صحّح تحديثك (اليوم فقط)', 'Correct your update (today only)')}</button>}
         </>
       )}
     </li>
@@ -281,17 +331,31 @@ export function UpdateEntry({ source, entry, label, onChanged, showGoal, navigat
 /** A log line in words: daily updates as written; HQ's own events from their code. */
 export function useEventWords() {
   const T = useT();
+  const { language } = useHqText();
   return (entry: GoalUpdate) => {
     if (entry.kind === 'update') return entry.happened;
     const text = entry.happened;
-    if (text === 'goal_created') return T('أُنشئ الهدف.', 'Goal created.');
-    if (text === 'end_goal_changed') return T('تغيّر نص الهدف النهائي.', 'The end goal was reworded.');
-    if (text.startsWith('check_done: ')) return T(`تمّت نقطة: ${text.slice(12)}`, `Check done: ${text.slice(12)}`);
-    if (text.startsWith('check_undone: ')) return T(`أُعيد فتح نقطة: ${text.slice(14)}`, `Check reopened: ${text.slice(14)}`);
-    if (text.startsWith('from_ask: ')) return T(`أُضيف من «الطلبات الجديدة»: ${text.slice(10)}`, `Added from New asks: ${text.slice(10)}`);
+    if (text === 'goal_created') return T('أُنشئ الهدف', 'Goal created');
+    if (text === 'end_goal_changed') return T('تغيّر نص الهدف النهائي', 'The end goal was reworded');
+    if (text === 'draft_confirmed') return T('أكّد المدير المسودة', 'A manager confirmed the draft');
+    const traced = /^(target_moved|start_moved|owner_changed): (\S+) (\S+)$/.exec(text);
+    if (traced) {
+      const [, what, from, to] = traced;
+      if (what === 'owner_changed') {
+        const who = (v: string) => (v === 'none' ? T('لا أحد', 'no one') : shortName(v));
+        return T(`تغيّر المسؤول من ${q(who(from!))} إلى ${q(who(to!))}`, `Responsible changed from ${q(who(from!))} to ${q(who(to!))}`);
+      }
+      const day = (v: string) => (v === 'none' ? T('بلا تاريخ', 'no date') : formatDay(v, language));
+      return what === 'target_moved'
+        ? T(`تغيّر موعد الهدف من ${day(from!)} إلى ${day(to!)}`, `Target moved from ${day(from!)} to ${day(to!)}`)
+        : T(`تغيّر موعد البدء من ${day(from!)} إلى ${day(to!)}`, `Start moved from ${day(from!)} to ${day(to!)}`);
+    }
+    if (text.startsWith('check_done: ')) return T(`تمّت نقطة: ${q(text.slice(12))}`, `Check done: ${q(text.slice(12))}`);
+    if (text.startsWith('check_undone: ')) return T(`أُعيد فتح نقطة: ${q(text.slice(14))}`, `Check reopened: ${q(text.slice(14))}`);
+    if (text.startsWith('from_ask: ')) return T(`أُضيف من «الطلبات الجديدة»: ${q(text.slice(10))}`, `Added from New asks: ${q(text.slice(10))}`);
     const moved = entry.statusTo ? T(`الحالة: ${goalStatusWords[entry.statusTo][0]}`, `Status: ${goalStatusWords[entry.statusTo][1]}`) : '';
-    if (text === 'status_changed') return `${moved}.`;
-    return moved ? `${moved}. ${text}` : text;
+    if (text === 'status_changed') return moved;
+    return moved ? `${moved}: ${q(text)}` : q(text);
   };
 }
 

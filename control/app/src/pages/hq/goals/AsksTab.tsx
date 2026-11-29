@@ -10,14 +10,18 @@ import {
 } from '../../../data/goals';
 import { useHqText } from '../../../hqI18n';
 import { HqLink, type Navigate } from '../routes';
-import { Busy, Chip, Choices, Empty, Loaded, Notice, TextField, card, mainButton, outlineButton, quietButton, useLoad } from '../ui';
+import { Busy, Chip, Choices, Empty, Loaded, Notice, TextField, card, mainButton, useLoad } from '../ui';
 import { Meta, PickOne, formatDate, toLines, useRefusal, useT } from '../dev/devUi';
-import { DayField, DoneNotice, Why, dayValid, whereWords, type Done } from './goalUi';
+import { DayField, dayValid, DoneNotice, outlineButton, q, quietButton, whereWords, Why, type Done } from './goalUi';
 
 type Filter = 'open' | 'decided';
 type Extra = { goals: Goal[]; team: GoalPerson[]; spaces: DevWorkspace[] };
 
-export default function AsksTab({ source, canManage, navigate, today }: { source: HqSource; canManage: boolean; navigate: Navigate; today: string }) {
+export default function AsksTab({ source, canManage, navigate, today, onCountsChanged }: {
+  source: HqSource; canManage: boolean; navigate: Navigate; today: string;
+  /** The tab's count of open asks lives on the goals list: refresh it after an ask is added or decided (G8). */
+  onCountsChanged?: () => void;
+}) {
   const T = useT();
   const [filter, setFilter] = useState<Filter>('open');
   const [state, reload, replace] = useLoad(() => loadAsks(source, filter), [source, filter]);
@@ -27,7 +31,7 @@ export default function AsksTab({ source, canManage, navigate, today }: { source
   const data: Extra = extra.kind === 'ready' ? extra.data : { goals: [], team: [], spaces: [] };
   return (
     <div className="space-y-5">
-      <AddAsk source={source} onAdded={(ask) => { if (filter === 'open' && state.kind === 'ready') replace([ask, ...state.data]); else reload(); }} />
+      <AddAsk source={source} onAdded={(ask) => { if (filter === 'open' && state.kind === 'ready') replace([ask, ...state.data]); else reload(); onCountsChanged?.(); }} />
       <Choices label={T('اعرض', 'Show')} value={filter} onChange={setFilter} options={[
         { value: 'open' as const, label: T('تنتظر القرار', 'Waiting for a decision') },
         { value: 'decided' as const, label: T('تقرّر فيها', 'Decided') },
@@ -40,7 +44,7 @@ export default function AsksTab({ source, canManage, navigate, today }: { source
             {asks.map((ask) => (
               <li key={ask.id}>
                 <AskRow ask={ask} source={source} canManage={canManage} navigate={navigate} today={today} data={data}
-                  onChanged={(next) => replace(asks.map((a) => (a.id === next.id ? next : a)))} />
+                  onChanged={(next) => { replace(asks.map((a) => (a.id === next.id ? next : a))); onCountsChanged?.(); }} />
               </li>
             ))}
           </ul>
@@ -65,7 +69,7 @@ function AddAsk({ source, onAdded }: { source: HqSource; onAdded: (ask: Ask) => 
     try {
       const ask = await saveAsk(source, { title: title.trim(), askedBy: askedBy.trim(), whereFrom: where, note: note.trim() });
       setTitle(''); setAskedBy(''); setNote('');
-      setMessage({ tone: 'success', text: T(`أضفنا «${ask.title}» إلى الطلبات الجديدة.`, `Added “${ask.title}” to New asks.`) });
+      setMessage({ tone: 'success', text: T(`أضفنا «${q(ask.title)}» إلى الطلبات الجديدة.`, `Added “${q(ask.title)}” to New asks.`) });
       onAdded(ask);
     } catch (failure) {
       setMessage({ tone: 'danger', text: refusal(failure) });
@@ -136,11 +140,11 @@ function AskRow({ ask, source, canManage, navigate, today, data, onChanged }: {
       setMode('none');
       if (decision === 'later' || decision === 'no') {
         setDone({
-          text: decision === 'later' ? T(`أجّلنا «${ask.title}».`, `Moved “${ask.title}” to later.`) : T(`قرّرنا: لا لـ«${ask.title}».`, `Decided no on “${ask.title}”.`),
+          text: decision === 'later' ? T(`أجّلنا «${q(ask.title)}».`, `Moved “${q(ask.title)}” to later.`) : T(`قرّرنا: لا لـ«${q(ask.title)}».`, `Decided no on “${q(ask.title)}”.`),
           undo: async () => { onChanged(await decideAsk(source, { id: ask.id, decision: 'reopen' })); },
         });
       } else {
-        setDone({ text: decision === 'new_goal' ? T(`صار «${next.goalTitle}» هدفاً جديداً.`, `“${next.goalTitle}” is now a goal.`) : T(`أضفناه إلى «${next.goalTitle}».`, `Added it to “${next.goalTitle}”.`) });
+        setDone({ text: decision === 'new_goal' ? T(`صار «${q(next.goalTitle)}» هدفاً جديداً.`, `“${q(next.goalTitle)}” is now a goal.`) : T(`أضفناه إلى «${q(next.goalTitle)}».`, `Added it to “${q(next.goalTitle)}”.`) });
       }
     } catch (failure) {
       setError(refusal(failure));
@@ -161,14 +165,14 @@ function AskRow({ ask, source, canManage, navigate, today, data, onChanged }: {
     <article className={`${card} space-y-3 p-4`}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <h3 className="text-lg font-bold leading-7">{ask.title}</h3>
+          <h3 dir="auto" className="text-start text-lg font-bold leading-7">{ask.title}</h3>
           <Meta parts={[ask.askedBy && T(`طلبه: ${ask.askedBy}`, `Asked by ${ask.askedBy}`), T(...whereWords[ask.whereFrom]), formatDate(ask.createdAt, language),
             ask.createdByEmail && T(`كتبه ${shortName(ask.createdByEmail)}`, `written by ${shortName(ask.createdByEmail)}`), ask.via === 'connector' && T('عبر Claude', 'via Claude')]} />
-          {ask.note && <p className="mt-1 text-base leading-7">{ask.note}</p>}
+          {ask.note && <p dir="auto" className="mt-1 text-start text-base leading-7">{ask.note}</p>}
         </div>
         {ask.decision && <Chip tone={ask.decision === 'new_goal' || ask.decision === 'added' ? 'success' : 'neutral'}>{T(...decisionWords[ask.decision])}</Chip>}
       </div>
-      {ask.goalId && <p className="text-base"><HqLink to={{ name: 'goal', id: ask.goalId }} navigate={navigate} className="font-bold text-brand-earth underline underline-offset-4">{T('افتح الهدف', 'Open the goal')}: {ask.goalTitle}</HqLink></p>}
+      {ask.goalId && <p className="text-base"><HqLink to={{ name: 'goal', id: ask.goalId }} navigate={navigate} className="font-bold text-brand-earth underline underline-offset-4">{T('افتح الهدف', 'Open the goal')}: <bdi>{ask.goalTitle}</bdi></HqLink></p>}
       {ask.decisionNote && <p className="text-base text-brand-earth">{T('السبب:', 'Reason:')} {ask.decisionNote}</p>}
       <DoneNotice done={done} onClear={() => setDone(null)} />
       {canManage && open && mode === 'none' && (

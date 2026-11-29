@@ -45,6 +45,18 @@ Everyone on the team sees everything (decision 12).
   after they agree (marked "via Claude"), to offer `capture_ask` for new requests, and at the start of a working
   session to name the person's quiet, late or stuck goals.
 
+## Traces and drafts (after the deployed review, 2026-11-29)
+
+- Moving a goal's target date or start date, or giving it to another responsible person, writes a line in its log
+  (who, from what, to what), and cards and the goal page say how many times the target has moved. A late goal
+  cannot be quietly "un-lated". Migration `20261129160000_hq_dev_goals_trace.sql`: trigger `hq_dev_goals_trace`;
+  the two entry points pass through `control_private.hq_goals_entry`, which records the actor for it.
+- A goal Claude proposes (`save_goal` with `draft: true` through the connector) is a draft: it carries «مسودة من
+  Claude», counts under "need you" for managers, and the goal page asks a manager to confirm it as it is
+  (`goal.confirm`) or edit it; saving an edit in HQ confirms it too. Both leave «أكّد المدير المسودة» in the log.
+- HQ's synthetic reviewer accounts (`@example.invalid`) never appear in "This week", even when they wrote.
+- Undoable actions show the 5-second undo bar (P5.2); user-written text keeps its own direction in either language.
+
 ## Decisions kept for later
 
 - Reminder over WhatsApp when a goal goes quiet: after our own WhatsApp line is ready (decision 4).

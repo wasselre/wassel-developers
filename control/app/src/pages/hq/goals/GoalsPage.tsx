@@ -3,29 +3,67 @@
 // needs attention), my goals (today's updates), this week (who wrote what), new asks (the inbox whoever manages goals
 // decides) and finished.
 import { ArrowDown, ArrowUp, ListChecks, Plus } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { loadGoals, needsYou, orderGoals, postUpdate, type Goal, type GoalList } from '../../../data/goals';
 import type { HqSource } from '../../../data/hq';
 import { useHqText } from '../../../hqI18n';
 import { formatNumber } from '../../../i18n';
 import { useCan } from '../access';
 import { HqLink, type GoalsTab, type HqRoute, type Navigate } from '../routes';
-import { Busy, Denied, Empty, Loaded, Notice, PageTitle, TextField, mainButton, outlineButton, quietButton, useLoad } from '../ui';
+import { Busy, Denied, Empty, Loaded, Notice, PageTitle, TextField, mainButton, useLoad } from '../ui';
 import { useRefusal, useT } from '../dev/devUi';
 import AsksTab from './AsksTab';
 import GoalPage from './GoalPage';
 import WeekTab from './WeekTab';
-import { GoalCard, Why } from './goalUi';
+import { GoalCard, outlineButton, q, quietButton, Why } from './goalUi';
 
-const TABS: { tab: GoalsTab; ar: string; en: string }[] = [
-  { tab: 'all', ar: 'كل الأهداف', en: 'All goals' },
-  { tab: 'mine', ar: 'أهدافي', en: 'My goals' },
-  { tab: 'asks', ar: 'الطلبات الجديدة', en: 'New asks' },
-  { tab: 'week', ar: 'هذا الأسبوع', en: 'This week' },
-  { tab: 'finished', ar: 'المنجزة والملغاة', en: 'Finished' },
+// The short words fit three sections and «المزيد» on one line of a phone (P6.1, P6.3).
+const TABS: { tab: GoalsTab; ar: string; en: string; arShort: string; enShort: string }[] = [
+  { tab: 'all', ar: 'كل الأهداف', en: 'All goals', arShort: 'الكل', enShort: 'All' },
+  { tab: 'mine', ar: 'أهدافي', en: 'My goals', arShort: 'أهدافي', enShort: 'Mine' },
+  { tab: 'asks', ar: 'الطلبات الجديدة', en: 'New asks', arShort: 'الطلبات', enShort: 'Asks' },
+  { tab: 'week', ar: 'هذا الأسبوع', en: 'This week', arShort: 'الأسبوع', enShort: 'Week' },
+  { tab: 'finished', ar: 'المنجزة والملغاة', en: 'Finished', arShort: 'المنجزة', enShort: 'Finished' },
 ];
 
+/** On a phone: the first two sections, then the one shown if it is further along (else the third). */
+function phoneTabs(tab: GoalsTab): GoalsTab[] {
+  const third = TABS.findIndex((item) => item.tab === tab) >= 2 ? tab : TABS[2]!.tab;
+  return [TABS[0]!.tab, TABS[1]!.tab, third];
+}
+
 type Filter = 'attention' | 'late' | 'quiet' | null;
+
+/** «المزيد» on a phone: the other sections in a panel right under the tab row (P6.1). HQ keeps no overlays
+ * (fleet-view design test), so the "sheet" opens in place instead of over the page; Escape or «إغلاق» closes it. */
+function MoreSheet({ tab, openAsks, navigate, onClose }: { tab: GoalsTab; openAsks: number; navigate: Navigate; onClose: () => void }) {
+  const T = useT();
+  const { language } = useHqText();
+  const first = useRef<HTMLAnchorElement | null>(null);
+  useEffect(() => {
+    first.current?.focus();
+    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [onClose]);
+  const rest = TABS.filter((item) => !phoneTabs(tab).includes(item.tab));
+  return (
+    <div id="goals-more" className="mt-2 rounded-2xl border border-brand-earth/15 bg-white p-3 shadow-sm sm:hidden">
+      <ul className="space-y-1">
+        {rest.map((item, index) => (
+          <li key={item.tab}>
+            <HqLink to={{ name: 'goals', tab: item.tab }} navigate={(to) => { onClose(); navigate(to); }} linkRef={index === 0 ? (node) => { first.current = node; } : undefined}
+              className="flex min-h-12 items-center rounded-xl px-3 text-lg font-bold text-brand-shade focus-visible:outline-2 focus-visible:outline-brand-earth">
+              {T(item.ar, item.en)}
+              {item.tab === 'asks' && openAsks > 0 && <span className="ms-1 text-sm">({formatNumber(openAsks, language)})</span>}
+            </HqLink>
+          </li>
+        ))}
+      </ul>
+      <button type="button" className={`${quietButton} mt-1 w-full`} onClick={onClose}>{T('إغلاق', 'Close')}</button>
+    </div>
+  );
+}
 
 export default function GoalsPage({ source, route, navigate }: { source: HqSource; route: HqRoute; navigate: Navigate }) {
   const allowed = useCan('hq.dev.use');
@@ -58,7 +96,7 @@ function Home({ source, tab, navigate }: { source: HqSource; tab: GoalsTab; navi
       <Loaded state={state} onRetry={reload}>{(list) => {
         const active = list.goals.filter((g) => g.status !== 'done' && g.status !== 'dropped');
         const counts: { key: Exclude<Filter, null>; value: number; label: string }[] = [
-          { key: 'attention', value: active.filter(needsYou).length, label: attentionWord },
+          { key: 'attention', value: active.filter((g) => needsYou(g, canManage)).length, label: attentionWord },
           { key: 'late', value: active.filter((g) => g.late).length, label: T('متأخرة', 'late') },
           { key: 'quiet', value: active.filter((g) => g.quiet).length, label: T('بلا تحديث', 'without updates') },
         ];
@@ -79,29 +117,28 @@ function Home({ source, tab, navigate }: { source: HqSource; tab: GoalsTab; navi
               </div>
             )}
             <nav aria-label={T('أقسام الأهداف', 'Goals sections')} className="border-b border-brand-earth/15">
-              <ul className="flex flex-wrap gap-x-1">
-                {TABS.map((item, index) => {
+              <ul className="flex flex-nowrap gap-x-1 sm:flex-wrap">
+                {TABS.map((item) => {
                   // A phone shows three sections and "More" (P6.1); the section shown always stays visible.
-                  const tucked = index >= 3 && item.tab !== tab && !more;
+                  const tucked = !phoneTabs(tab).includes(item.tab);
                   return (
-                    <li key={item.tab} className={tucked ? 'hidden sm:block' : undefined}>
+                    <li key={item.tab} className={tucked ? 'hidden sm:block' : 'shrink-0'}>
                       <HqLink to={{ name: 'goals', tab: item.tab }} navigate={navigate} current={item.tab === tab}
-                        className={`inline-flex min-h-11 items-center border-b-2 px-3 text-base font-bold focus-visible:outline-2 focus-visible:outline-brand-earth ${item.tab === tab ? 'border-brand-earth text-brand-shade' : 'border-transparent text-brand-earth'}`}>
-                        {T(item.ar, item.en)}
+                        className={`inline-flex min-h-11 items-center whitespace-nowrap border-b-2 px-2 text-base font-bold focus-visible:outline-2 focus-visible:outline-brand-earth sm:px-3 ${item.tab === tab ? 'border-brand-earth text-brand-shade' : 'border-transparent text-brand-earth'}`}>
+                        <span className="sm:hidden">{T(item.arShort, item.enShort)}</span><span className="hidden sm:inline">{T(item.ar, item.en)}</span>
                         {item.tab === 'asks' && list.openAsks > 0 && <span className="ms-1 text-sm">({n(list.openAsks)})</span>}
                       </HqLink>
                     </li>
                   );
                 })}
-                {!more && TABS.some((item, index) => index >= 3 && item.tab !== tab) && (
-                  <li className="sm:hidden"><button type="button" className="inline-flex min-h-11 items-center px-3 text-base font-bold text-brand-earth" onClick={() => setMore(true)}>{T('المزيد', 'More')}</button></li>
-                )}
+                <li className="shrink-0 sm:hidden"><button type="button" aria-expanded={more} aria-controls="goals-more" className="inline-flex min-h-11 items-center whitespace-nowrap px-2 text-base font-bold text-brand-earth focus-visible:outline-2 focus-visible:outline-brand-earth" onClick={() => setMore(!more)}>{T('المزيد', 'More')}</button></li>
               </ul>
+              {more && <MoreSheet tab={tab} openAsks={list.openAsks} navigate={navigate} onClose={() => setMore(false)} />}
             </nav>
             {tab === 'all' && <AllGoals source={source} list={list} navigate={navigate} canManage={canManage} filter={filter} onOrdered={replace} />}
             {tab === 'mine' && <MyGoals source={source} list={list} navigate={navigate} onPosted={refresh} />}
             {tab === 'week' && <WeekTab source={source} today={list.today} navigate={navigate} />}
-            {tab === 'asks' && <AsksTab source={source} canManage={canManage} navigate={navigate} today={list.today} />}
+            {tab === 'asks' && <AsksTab source={source} canManage={canManage} navigate={navigate} today={list.today} onCountsChanged={refresh} />}
             {tab === 'finished' && (list.goals.length === 0
               ? <Empty title={T('لا أهداف منجزة بعد', 'No finished goals yet')} />
               : <Grid>{list.goals.map((goal) => <GoalCard key={goal.id} goal={goal} today={list.today} navigate={navigate} />)}</Grid>)}
@@ -130,7 +167,7 @@ function AllGoals({ source, list, navigate, canManage, filter, onOrdered }: {
   if (goals.length === 0) {
     return <Empty title={T('لا أهداف بعد', 'No goals yet')} hint={canManage ? T('ابدأ بأول هدف: اكتب ما نبنيه وشكل النهاية.', 'Start with the first goal: write what we are building and what done looks like.') : T('ينشئ الأهداف من لديه صلاحية إدارتها.', 'Goals are created by whoever manages them.')} />;
   }
-  const shown = goals.filter((g) => filter === null || (filter === 'attention' ? needsYou(g) : filter === 'late' ? g.late : g.quiet));
+  const shown = goals.filter((g) => filter === null || (filter === 'attention' ? needsYou(g, canManage) : filter === 'late' ? g.late : g.quiet));
   const move = async (goal: Goal, by: -1 | 1) => {
     const ids = goals.map((g) => g.id);
     const at = ids.indexOf(goal.id);
@@ -164,10 +201,10 @@ function AllGoals({ source, list, navigate, canManage, filter, onOrdered }: {
         <ol className="space-y-2">
           {goals.map((goal, index) => (
             <li key={goal.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand-earth/20 bg-white px-3 py-2">
-              <span className="min-w-0 text-base font-bold"><span className="me-2 text-brand-earth">{formatNumber(index + 1, 'en')}.</span>{goal.title}</span>
+              <span className="min-w-0 text-base font-bold"><span className="me-2 text-brand-earth">{formatNumber(index + 1, 'en')}.</span><bdi>{goal.title}</bdi></span>
               <span className="flex gap-2">
-                <button type="button" className={outlineButton} disabled={busy || index === 0} onClick={() => move(goal, -1)} aria-label={T(`انقل «${goal.title}» قبل الذي فوقه`, `Move “${goal.title}” earlier`)}><ArrowUp aria-hidden="true" size={18} />{T('قبله', 'Earlier')}</button>
-                <button type="button" className={outlineButton} disabled={busy || index === goals.length - 1} onClick={() => move(goal, 1)} aria-label={T(`انقل «${goal.title}» بعد الذي تحته`, `Move “${goal.title}” later`)}><ArrowDown aria-hidden="true" size={18} />{T('بعده', 'Later')}</button>
+                <button type="button" className={outlineButton} disabled={busy || index === 0} onClick={() => move(goal, -1)} aria-label={T(`انقل «${q(goal.title)}» قبل الذي فوقه`, `Move “${q(goal.title)}” earlier`)}><ArrowUp aria-hidden="true" size={18} />{T('قبله', 'Earlier')}</button>
+                <button type="button" className={outlineButton} disabled={busy || index === goals.length - 1} onClick={() => move(goal, 1)} aria-label={T(`انقل «${q(goal.title)}» بعد الذي تحته`, `Move “${q(goal.title)}” later`)}><ArrowDown aria-hidden="true" size={18} />{T('بعده', 'Later')}</button>
               </span>
             </li>
           ))}

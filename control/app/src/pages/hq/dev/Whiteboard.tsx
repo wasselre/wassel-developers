@@ -215,7 +215,7 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
       const old = before.get(id);
       out.push({
         id, type: 'step', parentId: `p:${s.processId}`, position: stepPlace(s, index, f), data: { id: s.id }, zIndex: 4, hidden: map,
-        selected: old?.selected ?? false, ariaLabel: s.title, ...(old?.measured ? { measured: old.measured } : {}),
+        selected: old?.selected ?? false, ariaLabel: s.title, ...(s.kind !== 'note' && s.note.trim() ? { domAttributes: { 'aria-describedby': `wb-note-${s.id}` } } : {}), ...(old?.measured ? { measured: old.measured } : {}),
         initialWidth: s.kind === 'note' ? 200 : s.kind === 'decide' ? 160 : STEP_W, initialHeight: s.kind === 'decide' ? 110 : STEP_H,
       });
     }
@@ -300,6 +300,25 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
     void flow.fitView({ padding: 0.08, maxZoom: MAP_BELOW - 0.03, ...(phone ? { minZoom: 0.22 } : {}), ...(animate ? { duration: 400 } : {}) });
   }, [flow]);
 
+  /** Clicking an arrow whose other end is off the screen takes you to that box (owner request 2026-11-29): the end
+   *  farther from where you clicked, chosen so you can see where you landed. With both ends in view, the click shows the
+   *  arrow's buttons as before. Returns whether it moved. */
+  const followArrow = (event: { clientX: number; clientY: number; target: EventTarget | null }, edge: { source: string; target: string }) => {
+    const box = (event.target as Element | null)?.closest('.react-flow')?.getBoundingClientRect();
+    const a = flow.getInternalNode(edge.source), z = flow.getInternalNode(edge.target);
+    if (!box || !a || !z) return false;
+    const at = flow.screenToFlowPosition({ x: event.clientX, y: event.clientY });
+    const centre = (n: NonNullable<typeof a>) => ({ x: n.internals.positionAbsolute.x + (n.measured.width ?? 0) / 2, y: n.internals.positionAbsolute.y + (n.measured.height ?? 0) / 2 });
+    const far = Math.hypot(centre(a).x - at.x, centre(a).y - at.y) > Math.hypot(centre(z).x - at.x, centre(z).y - at.y) ? a : z;
+    const tl = flow.flowToScreenPosition(far.internals.positionAbsolute);
+    const br = flow.flowToScreenPosition({ x: far.internals.positionAbsolute.x + (far.measured.width ?? 0), y: far.internals.positionAbsolute.y + (far.measured.height ?? 0) });
+    if (tl.x >= box.left && tl.y >= box.top && br.x <= box.right && br.y <= box.bottom) return false;
+    setNodes((ns) => ns.map((n) => (n.id === far.id ? (n.selected ? n : { ...n, selected: true }) : n.selected ? { ...n, selected: false } : n)));
+    const c = centre(far);
+    if (far.id.startsWith('p:')) void flow.fitView({ nodes: [{ id: far.id }], padding: FOCUS_PAD, maxZoom: 1.1, minZoom: MAP_BELOW + 0.05, duration: 500 });
+    else void flow.setCenter(c.x, c.y, { zoom: Math.min(1.1, Math.max(flow.getZoom(), 0.9)), duration: 500 });
+    return true;
+  };
   const focusProcess = useCallback((id: string) => {
     setPanel(null); setListOpen(false);
     const phone = typeof window !== 'undefined' && window.innerWidth < 640;
@@ -778,7 +797,11 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
             onConnectEnd={onConnectEnd}
             connectOnClick={false}
             onPaneClick={() => { setPanel(null); setEditing(null); setChosenArrow(null); }}
-            onEdgeClick={(_, edge) => { setPanel(null); setNodes((ns) => ns.map((n) => (n.selected ? { ...n, selected: false } : n))); setChosenArrow(edge.selectable === false ? null : edge.id); }}
+            onEdgeClick={(event, edge) => {
+              setPanel(null);
+              if (followArrow(event, edge)) { setChosenArrow(null); return; }
+              setNodes((ns) => ns.map((n) => (n.selected ? { ...n, selected: false } : n))); setChosenArrow(edge.selectable === false ? null : edge.id);
+            }}
             onNodeClick={() => setChosenArrow(null)}
             connectionMode={ConnectionMode.Loose}
             connectionRadius={36}
@@ -979,22 +1002,62 @@ const ProcessNode = memo(function ProcessNode({ data, selected, width, height }:
   );
 });
 
-const StepNode = memo(function StepNode({ data, selected }: NodeProps) {
+const StepNode = memo(function StepNode({ data, selected, dragging }: NodeProps) {
   const T = useT();
   const { language } = useHqText();
   const b = useBoard();
+  // A box's note shows beside it while the mouse is on the box, or the box has keyboard focus (owner request
+  // 2026-11-29). Drawn at screen size beside the box, on the side with room, and out of the way while working.
+  const [peek, setPeek] = useState<{ position: Position; align: 'start' | 'end' } | null>(null);
+  const wait = useRef<number | undefined>(undefined);
+  const me = useRef<HTMLDivElement>(null);
+  const connecting = useStore((st) => st.connection.inProgress);
+  const show = (el: HTMLElement, delay: number) => {
+    window.clearTimeout(wait.current);
+    wait.current = window.setTimeout(() => {
+      const box = el.getBoundingClientRect();
+      const flow = el.closest('.react-flow')?.getBoundingClientRect();
+      if (!flow) return;
+      let left = flow.left, right = flow.right;
+      const list = document.getElementById('wb-list')?.getBoundingClientRect();
+      if (list && list.width) { if (list.left > box.right) right = Math.min(right, list.left); else if (list.right < box.left) left = Math.max(left, list.right); }
+      const roomRight = right - box.right, roomLeft = box.left - left;
+      setPeek({ position: roomRight >= 320 || roomRight >= roomLeft ? Position.Right : Position.Left, align: flow.bottom - box.top >= 320 ? 'start' : 'end' });
+    }, delay);
+  };
+  const hide = () => { window.clearTimeout(wait.current); setPeek(null); };
+  useEffect(() => {
+    const node = me.current?.closest<HTMLElement>('.react-flow__node');
+    if (!node) return;
+    const onFocus = () => { if (node.matches(':focus-visible')) show(node, 0); };
+    node.addEventListener('focus', onFocus); node.addEventListener('blur', hide);
+    return () => { node.removeEventListener('focus', onFocus); node.removeEventListener('blur', hide); window.clearTimeout(wait.current); };
+  }, []);
   const s = b.board.steps.find((x) => x.id === data.id);
   if (!s) return null;
   const editingMe = b.editing?.kind === 'step' && b.editing.id === s.id;
+  const note = s.kind !== 'note' ? s.note.trim() : '';
+  const panelMine = b.panel?.ui.kind === 'step' && b.panel.ui.id === s.id;
   const ring = selected ? 'outline outline-[2.5px] outline-offset-[3px] outline-brand-copper' : '';
   const body = editingMe
     ? <EditTitle value={s.kind === 'note' ? s.note || '' : s.title} multiline={s.kind === 'note'} onDone={(text) => b.rename({ kind: 'step', id: s.id }, text)} label={T('اسم الصندوق', 'Box name')} />
     : <span className="[overflow-wrap:anywhere]">{s.kind === 'note' ? s.note || s.title : s.title}</span>;
   const badges = <Badges note={s.kind === 'note' ? '' : s.note} rules={s.rules} sources={s.sourceIds.length} screens={s.screenKeys.length} tickets={s.tickets.filter((t) => t.status !== 'done').length} />;
   return (
-    <div dir={language === 'ar' ? 'rtl' : 'ltr'} className="relative">
+    <div ref={me} dir={language === 'ar' ? 'rtl' : 'ltr'} className="relative"
+      onPointerEnter={note ? (event) => { if (event.pointerType !== 'touch') show(event.currentTarget, 250); } : undefined} onPointerLeave={note ? hide : undefined}>
       {s.kind !== 'note' && <Pluses ui={{ kind: 'step', id: s.id }} />}
       <Toolbar ui={{ kind: 'step', id: s.id }} selected={selected} title={s.title} />
+      {note && <span id={`wb-note-${s.id}`} className="sr-only">{T(`ملاحظة: ${note}`, `Note: ${note}`)}</span>}
+      {note && (
+        <NodeToolbar isVisible={!!peek && !dragging && !connecting && !editingMe && !panelMine} position={peek?.position ?? Position.Right} align={peek?.align ?? 'start'} offset={48}
+          className="wb-note-pop" style={{ zIndex: 1001 }} aria-hidden="true">
+          <span dir={language === 'ar' ? 'rtl' : 'ltr'} className="block">
+            <span className="mb-1 block text-[12px] font-bold text-brand-earth">{T('ملاحظة', 'Note')}</span>
+            <span className="wb-note-text">{note}</span>
+          </span>
+        </NodeToolbar>
+      )}
       {s.kind === 'decide' ? (
         <div className={`relative grid w-[170px] place-items-center px-7 text-center text-[13.5px] font-bold leading-5 text-brand-shade ${selected ? 'wb-decide-sel' : ''}`}
           style={{ height: 110 + (s.title.length > 22 ? 24 : 0) + ((s.rules || s.note || s.sourceIds.length || s.screenKeys.length || s.tickets.length) ? 36 : 0) }}>
@@ -1600,6 +1663,12 @@ const BOARD_CSS = `
 .react-flow__node-step:hover { z-index: 999 !important; }
 .react-flow__node.selected .wb-plus, .wb-plus:hover, .wb-plus:focus-visible { opacity: 1; }
 .wb-plus:hover { background: #B8734F; }
+/* A box's note, shown beside it at screen size while the mouse is on the box; never blocks the pointer. */
+.wb-note-pop { width: 260px; padding: 10px 12px; border-radius: 10px; border: 1px solid #B8734F; background: #F8F5E9; color: #302820;
+  font-size: 13.5px; line-height: 1.6; text-align: start; white-space: pre-wrap; overflow-wrap: anywhere; pointer-events: none;
+  box-shadow: 0 6px 18px rgba(48,40,32,.18); animation: wb-note-in .12s ease-out; }
+@keyframes wb-note-in { from { opacity: 0; } to { opacity: 1; } }
+.wb-note-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 12; overflow: hidden; }
 .wb-anchor.react-flow__handle { opacity: 0; pointer-events: none; width: 1px; height: 1px; min-width: 0; min-height: 0; border: 0; }
 .react-flow__node-process .wb-plus.react-flow__handle { width: calc(22px * var(--inv, 1)); height: calc(22px * var(--inv, 1)); }
 .react-flow__edgelabel-renderer { z-index: 1000; }

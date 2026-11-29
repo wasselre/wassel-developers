@@ -81,10 +81,11 @@ function fixture(campaignObjects: { external_id: string; status?: string }[] = [
     throw new Error(`Unexpected fake path ${path}`);
   });
   const permit = vi.fn(async () => true);
+  const protection = { on: true };
   const runningCheck = vi.fn(async () => {});
   const pauseCampaigns = vi.fn(async (_customerId: string, _externalIds: string[]): Promise<ManagerPauseResult[] | void> => {});
   const pauseOutsideCampaigns = vi.fn(async (_customerId: string): Promise<OutsideSpendEvent[]> => []);
-  const service = googleBillingService(db, 'actor', { enabled: () => true, env, transport, token: async () => 'synthetic-manager-token', permit, runningCheck, pauseCampaigns, pauseOutsideCampaigns, now: () => NOW });
+  const service = googleBillingService(db, 'actor', { enabled: () => true, protectionEnabled: () => protection.on, env, transport, token: async () => 'synthetic-manager-token', permit, runningCheck, pauseCampaigns, pauseOutsideCampaigns, now: () => NOW });
   return {
     db, from, rpc, upsert, transport, permit, runningCheck, pauseCampaigns, pauseOutsideCampaigns, service, objectUpdates,
     setLink: (status: string) => { linkResults = [{ customerClientLink: { clientCustomer: `customers/${CLIENT}`, managerLinkId: '7788', status } }]; },
@@ -92,6 +93,7 @@ function fixture(campaignObjects: { external_id: string; status?: string }[] = [
       billingResults = [{ billingSetup: { id: '8899', status, paymentsAccount, ...CURRENT_SCHEDULE, ...schedule } }];
     },
     refuseInvite: () => { inviteRefused = true; },
+    protection,
   };
 }
 
@@ -167,6 +169,18 @@ describe('Google manager and payments contracts', () => {
       body: { operation: { create: { paymentsAccount: RESOURCE, startTimeType: 'NOW' } } },
     });
     expect(setup.body).not.toHaveProperty('operation.create.paymentsAccountInfo');
+  });
+
+  it('refuses to make Wassel the payer while the spend watcher is off, before any Google call', async () => {
+    const f = fixture();
+    f.setLink('ACTIVE');
+    f.protection.on = false;
+    await expect(f.service.setup()).rejects.toMatchObject({ status: 409, code: 'spending_protection_unavailable' });
+    expect(f.transport).not.toHaveBeenCalled();
+    expect(f.runningCheck).not.toHaveBeenCalled();
+    expect(f.upsert).not.toHaveBeenCalled();
+    f.protection.on = true;
+    await expect(f.service.setup()).resolves.toMatchObject({ billing_status: 'pending' });
   });
 
   it('refuses setup with running-campaign names before payments or billing mutation', async () => {

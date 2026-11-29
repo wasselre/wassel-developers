@@ -12,6 +12,7 @@ import { chosenGoogleCustomer, requireChosenGoogleCustomer, type ChosenGoogleCus
 import { activeGoogleManagerLink } from './managerAccess.js';
 import { assertNoOtherCampaignsRunning, pauseEnabledOutsideCampaigns, type OutsideSpendEvent } from './outsideSpend.js';
 import { pauseGoogleCampaignsWithManager, type ManagerPauseResult } from './managerPause.js';
+import { adsMonitorEnabled } from '../../../src/lib/isolation/adsBilling.js';
 
 export const managerLinkQuery = (client: string) => `SELECT customer_client_link.client_customer, customer_client_link.manager_link_id, customer_client_link.status FROM customer_client_link WHERE customer_client_link.client_customer = 'customers/${client}'`;
 export const billingSetupQuery = 'SELECT billing_setup.id, billing_setup.status, billing_setup.payments_account, billing_setup.start_date_time, billing_setup.end_date_time, billing_setup.end_time_type FROM billing_setup';
@@ -146,6 +147,8 @@ interface BillingOptions {
   env?: NodeJS.ProcessEnv;
   now?: () => number;
   runningCheck?: typeof assertNoOtherCampaignsRunning;
+  /** The account-wide spend watcher (docs/marketing/wassel-pays.md, precondition 1). */
+  protectionEnabled?: () => boolean;
   pauseCampaigns?: (customerId: string, externalIds: string[]) => Promise<ManagerPauseResult[] | void>;
   pauseOutsideCampaigns?: (customerId: string) => Promise<OutsideSpendEvent[]>;
 }
@@ -312,6 +315,10 @@ export function googleBillingService(db: SupabaseClient, actorId: string, option
   }
 
   async function setup(): Promise<BillingLinkState> {
+    // Precondition 1: Wassel never becomes the payer of an account the spend watcher cannot cover. Once the
+    // setup is approved the account joins the watcher's list, and turn-on still needs its own check within
+    // five minutes (requireFreshProtection). Refused before any Google call.
+    if (!(options.protectionEnabled ?? adsMonitorEnabled)()) throw new GoogleBillingError(409, 'spending_protection_unavailable');
     const config = await configuration();
     const { manager, chosen } = config;
     const current = await recheck();

@@ -27,8 +27,8 @@ notice drops every fee line. Checks: `api/_lib/platformData/activationFoundation
    `20261118062732`). For every account Wassel pays for, it re-reads the billing setup, pauses every enabled campaign
    that has no open Wassel hold (outside campaigns and Wassel campaigns whose hold has closed), settles each open hold
    from Google's cost and closes due holds. Turn-on needs a successful check of that account within five minutes
-   (`requireFreshProtection`). **Open gap (fix proposed 29 Nov):** `billing_setup` does not yet require the watcher,
-   so Wassel could become the payer of an account nothing watches. The watcher runs only with
+   (`requireFreshProtection`), and **Wassel cannot become the payer while the watcher is off**: `billing_setup`
+   refuses with `spending_protection_unavailable` before any Google call (29 Nov). The watcher runs only with
    `config/ads-billing.json` `monitorEnabled`, `APP_ADS_MONITOR_ENABLED=true`, `ADS_MONITOR_SECRET` and the
    company's Vault `ads_monitor_enabled`, set by `scripts/marketing/ads-monitor.mjs`
    (`docs/marketing/activation-engineering.md`). It counts as running only once `ads-monitor.mjs status` shows it
@@ -178,7 +178,7 @@ compiled service switches work; server routes retain every environment check.
 | `config/ad-platforms.json` and `APP_GOOGLE_ADS_ENABLED=true` | Existing Google Ads platform gate; unchanged by this feature. |
 | Existing Connect switches and Google OAuth connection | Supply the chosen client customer and its renewable token. |
 | `config/ads-billing.json` `holdsEnabled` / `settlementEnabled`, `APP_ADS_HOLDS_ENABLED=true` | Required for the wallet hold and daily settlement. No new wallet table is added. |
-| `config/ads-billing.json` `monitorEnabled`, `APP_ADS_MONITOR_ENABLED=true`, `ADS_MONITOR_SECRET`, Vault `ads_monitor_enabled` | The spend watcher (precondition 1). Required for turn-on. |
+| `config/ads-billing.json` `monitorEnabled`, `APP_ADS_MONITOR_ENABLED=true`, `ADS_MONITOR_SECRET`, Vault `ads_monitor_enabled` | The spend watcher (precondition 1). Required for `billing_setup` and for turn-on. |
 | `APP_GOOGLE_ADS_MANAGER_ID` | Ten digits without hyphens; identifies Wassel's manager. Non-secret but never hardcoded. |
 | `APP_GOOGLE_ADS_MANAGER_REFRESH_TOKEN` | Secret refresh token of Wassel's Google user that administers that manager. Never logged or returned. |
 | `APP_GOOGLE_ADS_CLIENT_ID`, `APP_GOOGLE_ADS_CLIENT_SECRET` | Existing OAuth client credentials used for the manager's token exchange. |

@@ -35,7 +35,7 @@ Everyone on the team sees everything (decision 12).
 ## Where
 
 - HQ: **Goals** in the menu (`#/goals`, `#/goals/mine`, `#/goals/week`, `#/goals/asks`, `#/goals/finished`,
-  `#/goal/<id>`, `#/goal/new`). A person holding only `hq.dev.use` now lands on Goals, then the development space.
+  `#/goal/<id>`, `#/goal/new`). Goals sits right after the development space in the menu, so a person holding only `hq.dev.use` still lands on the development space.
 - Database: control migration `20261129150000_hq_dev_goals.sql`. One dispatcher, `control_private.hq_goals_run`,
   reached by `public.hq_dev_goals` (HQ) and `public.hq_dev_goals_connector` (service role, the same personal `hqd_`
   tokens as the development space). The development space's own functions are unchanged.

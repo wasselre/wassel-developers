@@ -22,13 +22,13 @@ import AccountPage from './AccountPage';
 import { parseRoute, routeHref, type HqRoute, type Navigate } from './routes';
 import { quietButton } from './ui';
 
-const menu: { name: 'clients' | 'tickets' | 'requests' | 'jobs' | 'goals' | 'dev' | 'prices' | 'audit' | 'fleet' | 'users'; label: HqKey; key?: string }[] = [
+const menu: { name: 'clients' | 'tickets' | 'requests' | 'jobs' | 'dev' | 'goals' | 'prices' | 'audit' | 'fleet' | 'users'; label: HqKey; key?: string }[] = [
   { name: 'clients', label: 'navClients', key: 'hq.clients.view' },
   { name: 'tickets', label: 'navTickets', key: 'hq.tickets.view' },
   { name: 'requests', label: 'navRequests', key: 'hq.requests.view' },
   { name: 'jobs', label: 'navJobs', key: 'hq.jobs.view' },
-  { name: 'goals', label: 'navGoals', key: 'hq.dev.use' },
   { name: 'dev', label: 'navDev', key: 'hq.dev.use' },
+  { name: 'goals', label: 'navGoals', key: 'hq.dev.use' },
   { name: 'prices', label: 'navPrices', key: 'hq.prices.view' },
   { name: 'audit', label: 'navAudit', key: 'hq.audit.view' },
   { name: 'fleet', label: 'navFleet', key: 'fleet.view' },

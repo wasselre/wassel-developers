@@ -8,6 +8,7 @@ import FleetPage from '../FleetPage';
 import { useCan, useKeys } from './access';
 import JobsPage from './JobsPage';
 import DevSpace from './dev/DevSpace';
+import GoalsPage from './goals/GoalsPage';
 import AuditPage from './AuditPage';
 import ClientPage from './ClientPage';
 import ClientsPage from './ClientsPage';
@@ -21,11 +22,12 @@ import AccountPage from './AccountPage';
 import { parseRoute, routeHref, type HqRoute, type Navigate } from './routes';
 import { quietButton } from './ui';
 
-const menu: { name: 'clients' | 'tickets' | 'requests' | 'jobs' | 'dev' | 'prices' | 'audit' | 'fleet' | 'users'; label: HqKey; key?: string }[] = [
+const menu: { name: 'clients' | 'tickets' | 'requests' | 'jobs' | 'goals' | 'dev' | 'prices' | 'audit' | 'fleet' | 'users'; label: HqKey; key?: string }[] = [
   { name: 'clients', label: 'navClients', key: 'hq.clients.view' },
   { name: 'tickets', label: 'navTickets', key: 'hq.tickets.view' },
   { name: 'requests', label: 'navRequests', key: 'hq.requests.view' },
   { name: 'jobs', label: 'navJobs', key: 'hq.jobs.view' },
+  { name: 'goals', label: 'navGoals', key: 'hq.dev.use' },
   { name: 'dev', label: 'navDev', key: 'hq.dev.use' },
   { name: 'prices', label: 'navPrices', key: 'hq.prices.view' },
   { name: 'audit', label: 'navAudit', key: 'hq.audit.view' },
@@ -35,6 +37,7 @@ const menu: { name: 'clients' | 'tickets' | 'requests' | 'jobs' | 'dev' | 'price
 
 function section(route: HqRoute): (typeof menu)[number]['name'] | 'account' {
   if (route.name === 'devProcess' || route.name === 'devOverview' || route.name === 'devSource' || route.name === 'devTicket') return 'dev';
+  if (route.name === 'goal') return 'goals';
   if (route.name === 'job' || route.name === 'applications') return 'jobs';
   if (route.name === 'client') return 'clients';
   if (route.name === 'ticket') return 'tickets';
@@ -158,6 +161,7 @@ export default function HqShell({ hqSource, fleetSource, fakeMode, onSignOut, in
           />
         )}
         {(route.name === 'jobs' || route.name === 'job' || route.name === 'applications') && <JobsPage key={JSON.stringify(route)} source={hqSource} route={route} navigate={navigate} />}
+        {(route.name === 'goals' || route.name === 'goal') && <GoalsPage source={hqSource} route={route} navigate={navigate} />}
         {(route.name === 'dev' || route.name === 'devProcess' || route.name === 'devOverview' || route.name === 'devSource' || route.name === 'devTicket') && <DevSpace source={hqSource} route={route} navigate={navigate} />}
         {route.name === 'prices' && <PricesPage source={hqSource} />}
         {route.name === 'audit' && <AuditPage source={hqSource} navigate={navigate} />}

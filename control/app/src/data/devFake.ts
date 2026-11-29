@@ -1,6 +1,7 @@
 // The development space in sample-data mode: the real control chain on an in-browser PGlite, so every screen runs
 // the same database rules as wd-control. Loaded only when HQ has no control project (see fakeHq.ts). Nothing here
 // leaves the page; stored files are kept in memory until reload.
+import { seedGoals } from './goalsFake';
 import type { RpcResult } from './hq';
 
 export const FAKE_OPERATOR = '00000000-0000-4000-8000-000000000999';
@@ -39,6 +40,7 @@ async function boot(keys: readonly string[]): Promise<Db> {
   await db.query(`INSERT INTO public.fleet_operator_permissions(user_id, key) SELECT $1, unnest($2::text[])`, [FAKE_OPERATOR, [...keys]]);
   await db.query(`INSERT INTO public.fleet_operator_permissions(user_id, key) VALUES ($1, 'hq.dev.use')`, [PRODUCT_OWNER]);
   await seed(db);
+  await seedGoals(db, FAKE_OPERATOR, PRODUCT_OWNER, keys);
   return db;
 }
 
@@ -123,7 +125,7 @@ export function createDevFake(keys: readonly string[]): DevFake {
   return {
     async rpc(name, args) {
       const params: Record<string, string[]> = {
-        hq_dev: ['p_op', 'p_args'], hq_dev_tokens_list: [], hq_dev_token_create: ['p_label', 'p_days'], hq_dev_token_revoke: ['p_id'],
+        hq_dev: ['p_op', 'p_args'], hq_dev_goals: ['p_op', 'p_args'], hq_dev_tokens_list: [], hq_dev_token_create: ['p_label', 'p_days'], hq_dev_token_revoke: ['p_id'],
       };
       const order = params[name];
       if (!order) return { data: null, error: { code: 'P0001', message: 'unknown_request' } };

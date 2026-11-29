@@ -68,6 +68,7 @@ const PERMISSIONS: HqPermission[] = [
   { key: 'hq.switches.manage', labelEn: 'Switch what a client has', labelAr: 'تشغيل ما لدى العميل وإيقافه' },
   { key: 'hq.tickets.manage', labelEn: 'Answer tickets', labelAr: 'الرد على التذاكر' },
   { key: 'hq.tickets.view', labelEn: 'See tickets', labelAr: 'عرض التذاكر' },
+  { key: 'hq.goals.manage', labelEn: 'Manage development goals (create, end goal, dates, order, confirm done, decide new asks)', labelAr: 'إدارة أهداف التطوير (الإنشاء، الهدف النهائي، التواريخ، الترتيب، تأكيد الإنجاز، قرار الطلبات الجديدة)' },
   { key: 'hq.users.manage', labelEn: 'Manage HQ users and what they may open', labelAr: 'إدارة مستخدمي المقر وما يفتحه كل منهم' },
   { key: 'hq.wallet.view', labelEn: 'See client wallets', labelAr: 'عرض محافظ العملاء' },
 ];
@@ -120,7 +121,7 @@ const WEBSITE_REQUESTS: HqWebsiteRequest[] = [
 ];
 
 export function createFakeHqSource(options: { keys?: string[]; failWith?: { code: string; message: string } } = {}): HqSource {
-  const keys = options.keys ?? ['hq.clients.view', 'hq.switches.manage', 'hq.prices.view', 'hq.prices.manage', 'hq.wallet.view', 'hq.tickets.view', 'hq.tickets.manage', 'hq.requests.view', 'hq.requests.manage', 'hq.audit.view', 'hq.jobs.view', 'hq.jobs.manage', 'hq.applications.view', 'hq.applications.manage', 'hq.dev.use', 'hq.users.manage', 'fleet.view'];
+  const keys = options.keys ?? ['hq.clients.view', 'hq.switches.manage', 'hq.prices.view', 'hq.prices.manage', 'hq.wallet.view', 'hq.tickets.view', 'hq.tickets.manage', 'hq.requests.view', 'hq.requests.manage', 'hq.audit.view', 'hq.jobs.view', 'hq.jobs.manage', 'hq.applications.view', 'hq.applications.manage', 'hq.dev.use', 'hq.goals.manage', 'hq.users.manage', 'fleet.view'];
   const prices: { item: string; period: Period; amountSar: number | null; from: string }[] = [];
   const users: HqUser[] = [
     { id: OPERATOR, email: 'owner@example.test', active: true, addedAt: '2026-11-13T05:00:00Z', lastSignInAt: new Date().toISOString(), keys: [...keys].sort() },

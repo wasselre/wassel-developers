@@ -73,13 +73,17 @@ describe('development space routes', () => {
 });
 
 describe('development space screens', () => {
-  it('opens a product owner on the development space and shows only what they may open', async () => {
+  it('opens a product owner on their goals and shows only what they may open', async () => {
+    // Development goals (2026-11-29) come first, so the team starts the day on its goals.
     const renderer = await render(undefined, createFakeHqSource({ keys: ['hq.dev.use'] }));
-    await settle(renderer, 'Property management');
-    await settle(renderer, 'تحصيل الإيجار');
+    await settle(renderer, 'Development goals');
     const labels = menuLabels(renderer);
-    expect(labels).toHaveLength(1);
-    expect(labels[0]).toContain('Development space');
+    expect(labels).toHaveLength(2);
+    expect(labels[0]).toContain('Goals');
+    expect(labels[1]).toContain('Development space');
+    const dev = await render({ name: 'dev' }, createFakeHqSource({ keys: ['hq.dev.use'] }));
+    await settle(dev, 'Property management');
+    await settle(dev, 'تحصيل الإيجار');
   }, 60_000);
 
   it('keeps the full menu for the owner, with the development space in it', async () => {

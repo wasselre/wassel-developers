@@ -5,7 +5,12 @@ import type { WebsiteRequestFilter } from '../../data/hq';
 export type DevTab = 'board' | 'list' | 'sources' | 'screens' | 'tickets' | 'connect';
 export const DEV_TABS: DevTab[] = ['board', 'list', 'sources', 'screens', 'tickets', 'connect'];
 
+export type GoalsTab = 'all' | 'mine' | 'week' | 'asks' | 'finished';
+export const GOALS_TABS: GoalsTab[] = ['all', 'mine', 'week', 'asks', 'finished'];
+
 export type HqRoute =
+  | { name: 'goals'; tab?: GoalsTab }
+  | { name: 'goal'; id: string }
   | { name: 'dev'; ws?: string; tab?: DevTab }
   | { name: 'devProcess'; id: string }
   | { name: 'devOverview' }
@@ -36,6 +41,11 @@ export function parseRoute(hash: string): HqRoute {
     const ws = parts[1] && /^[a-z][a-z0-9_]{0,39}$/.test(parts[1]) ? parts[1] : undefined;
     return { name: 'dev', ws, tab };
   }
+  if (parts[0] === 'goals') {
+    const tab = GOALS_TABS.find((value) => value === parts[1]);
+    return tab && tab !== 'all' ? { name: 'goals', tab } : { name: 'goals' };
+  }
+  if (parts[0] === 'goal' && parts[1]) return { name: 'goal', id: parts[1] };
   if (parts[0] === 'dev-overview') return { name: 'devOverview' };
   if (parts[0] === 'dev-process' && parts[1]) return { name: 'devProcess', id: parts[1] };
   if (parts[0] === 'dev-source' && parts[1]) return { name: 'devSource', id: parts[1] };
@@ -67,6 +77,8 @@ export function parseRoute(hash: string): HqRoute {
 
 export function routeHref(route: HqRoute): string {
   if (route.name === 'dev') return `#/dev${route.ws ? `/${route.ws}${route.tab && route.tab !== 'board' ? `/${route.tab}` : ''}` : ''}`;
+  if (route.name === 'goals') return `#/goals${route.tab && route.tab !== 'all' ? `/${route.tab}` : ''}`;
+  if (route.name === 'goal') return `#/goal/${encodeURIComponent(route.id)}`;
   if (route.name === 'devOverview') return '#/dev-overview';
   if (route.name === 'devProcess') return `#/dev-process/${encodeURIComponent(route.id)}`;
   if (route.name === 'devSource') return `#/dev-source/${encodeURIComponent(route.id)}`;

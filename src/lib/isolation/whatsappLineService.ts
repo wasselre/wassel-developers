@@ -15,12 +15,18 @@ export function whatsappLineServicePathEnabled(path: string, config: Capability 
   return false;
 }
 
+/**
+ * The line service's HTTPS base: an origin, or an origin with a short path prefix such as `/functions` for
+ * wd-control's Edge Function (`<base>/v1/line-orders/<uuid>/<action>` then reaches the `line-orders` function,
+ * as `APP_WHATSAPP_CONTROL_URL` reaches cloud-signup). No credentials, query, fragment or trailing slash.
+ */
 export function lineServiceOrigin(value = typeof process !== 'undefined' ? process.env.APP_WHATSAPP_LINE_SERVICE_URL : undefined): string | null {
   if (!value?.trim()) return null;
   try {
     const url = new URL(value.trim());
-    if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash) return null;
-    return url.origin;
+    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) return null;
+    if (url.pathname === '/') return url.origin;
+    return /^(\/[a-z0-9-]{1,40}){1,3}$/.test(url.pathname) ? `${url.origin}${url.pathname}` : null;
   } catch {
     return null;
   }
@@ -43,7 +49,11 @@ export function permitsWhatsAppLineService(
   origin = lineServiceOrigin(),
   config: Capability = whatsappLineServiceCapability,
 ): boolean {
-  return config.lineServiceEgressEnabled && method === 'POST' && Boolean(origin)
-    && url.origin === origin && !url.username && !url.password && !url.search && !url.hash
-    && ACTION_PATH.test(url.pathname);
+  if (!config.lineServiceEgressEnabled || method !== 'POST' || !origin) return false;
+  if (url.username || url.password || url.search || url.hash) return false;
+  let base: URL;
+  try { base = new URL(origin); } catch { return false; }
+  const prefix = base.pathname === '/' ? '' : base.pathname;
+  return url.origin === base.origin && url.pathname.startsWith(`${prefix}/`)
+    && ACTION_PATH.test(url.pathname.slice(prefix.length));
 }

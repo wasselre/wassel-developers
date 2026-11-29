@@ -21,12 +21,36 @@ describe('WhatsApp line-service capability', () => {
     expect(whatsappLineServicePathEnabled('/api/whatsapp/line-order-callback', { ...on, callbackEnabled: false })).toBe(false);
   });
 
-  it('accepts only a credential-free HTTPS origin', () => {
+  it('accepts a credential-free HTTPS origin, or one with a short path prefix (wd-control\'s /functions)', () => {
     expect(lineServiceOrigin('https://lines.example.com')).toBe(origin);
     expect(lineServiceOrigin('https://lines.example.com/')).toBe(origin);
-    for (const value of ['http://lines.example.com', 'https://lines.example.com/path', 'https://u:p@lines.example.com', 'https://lines.example.com/?x=1', 'not a URL', '']) {
+    expect(lineServiceOrigin('https://control.example.com/functions')).toBe('https://control.example.com/functions');
+    expect(lineServiceOrigin('https://control.example.com/a/b-2/c')).toBe('https://control.example.com/a/b-2/c');
+    for (const value of [
+      'http://lines.example.com', 'https://u:p@lines.example.com', 'https://lines.example.com/?x=1', 'https://lines.example.com/#x',
+      'https://control.example.com/functions/', 'https://control.example.com/Functions', 'https://control.example.com/a/b/c/d',
+      'https://control.example.com/functions%2Fv1', 'https://control.example.com/fn.v1', `https://control.example.com/${'a'.repeat(41)}`,
+      'not a URL', '',
+    ]) {
       expect(lineServiceOrigin(value)).toBeNull();
     }
+  });
+
+  it('reaches the line-orders Edge Function under wd-control\'s /functions prefix, and nothing beside it', () => {
+    const base = 'https://control.example.com/functions';
+    process.env.APP_WHATSAPP_LINE_SERVICE_URL = base;
+    expect(lineServiceEndpoint(order, 'create')).toBe(`${base}/v1/line-orders/${order}/create`);
+    expect(permitsWhatsAppLineService(new URL(`${base}${path}`), 'POST', base, on)).toBe(true);
+    for (const url of [
+      `https://control.example.com${path}`,
+      `https://control.example.com/functionsx${path}`,
+      `https://control.example.com/other${path}`,
+      `${base}/v1/cloud-signup/exchange`,
+      `${base}${path}/extra`,
+      `${base}${path}?x=1`,
+      `https://other.example.com/functions${path}`,
+    ]) expect(permitsWhatsAppLineService(new URL(url), 'POST', base, on), url).toBe(false);
+    expect(permitsWhatsAppLineService(new URL(`${base}${path}`), 'POST', 'not a URL', on)).toBe(false);
   });
 
   it('builds only the four UUID line-order endpoints', () => {

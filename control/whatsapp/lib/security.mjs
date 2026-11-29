@@ -1,3 +1,5 @@
+// Buffer is imported, not taken from the global: the line-orders Edge Function runs this file under Deno.
+import { Buffer } from 'node:buffer';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 const SENSITIVE = /(password|secret|token|authorization|api[-_]?key|^code$|^pin$|coupon_code)/i;

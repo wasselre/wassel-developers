@@ -1,0 +1,480 @@
+// node --test control/supabase/functions/line-orders/handler.node.mjs
+//
+// The line service's HTTPS home against a local PGlite database with the real WhatsApp control migrations,
+// the sign-up key door and the timers migration. A clearly marked TEST STUB stands in for fleet-ops' core
+// (fleet_companies, the permission catalogue, control_private.can) and for Supabase Vault. Synthetic companies,
+// keys, phones and provider answers only; no environment file, remote database, provider or company is reached.
+import test, { after, before, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { PGlite } from '@electric-sql/pglite';
+import { signedHeaders, verifyWasselSignature } from '../../../whatsapp/lib/security.mjs';
+import {
+  MIN_ACTION_MS, RESERVE_MS, claimAutomationStart, controlLookups, fetchUntil, handleLineOrders, lineServiceSwitches,
+  postgresDb, routeOf, runDeadline, statusOf, withTimeBudget,
+} from './handler.mjs';
+
+const pg = new PGlite();
+// The same adapter the Edge Function uses over postgres.js (`unsafe`, `begin`), here over PGlite.
+const db = postgresDb({
+  unsafe: async (text, params) => (await pg.query(text, params)).rows,
+  begin: (run) => pg.transaction((tx) => run({ unsafe: async (text, params) => (await tx.query(text, params)).rows })),
+});
+const q = async (text, params = []) => (await pg.query(text, params)).rows;
+
+const now = Date.parse('2026-11-29T08:00:00Z');
+const ORDER = '11111111-1111-4111-8111-111111111111';
+const ALPHA = 'https://alpha.app.example.test';
+const BETA = 'https://beta.app.example.test';
+const KEY = 'synthetic-alpha-line-key';
+const BETA_KEY = 'synthetic-beta-line-key';
+const CRON = 'synthetic-cron-secret-0123456789';
+const PHONE = '+966500000001';
+const create = { order_id: ORDER, kind: 'wassel', phone_e164: PHONE, requester_display_name: 'Synthetic requester' };
+
+let calls;
+let routes;
+let tasks;
+let logs;
+
+async function fakeFetch(url, init = {}) {
+  const target = new URL(url);
+  calls.push({ url: `${target.origin}${target.pathname}`, init });
+  const route = routes[`${target.origin}${target.pathname}`];
+  return route ? route(target, init) : new Response('not found', { status: 404 });
+}
+
+function deps(env = {}, extra = {}) {
+  return {
+    env: (name) => env[name],
+    now: () => now,
+    bootAt: now - 1_000,
+    db,
+    ...controlLookups(db),
+    fetch: fakeFetch,
+    defer: (promise) => { tasks.push(promise); },
+    log: (message, detail) => { logs.push({ message, detail }); },
+    ...extra,
+  };
+}
+
+const ON = { LINE_SERVICE_RECEIVER_ENABLED: 'true' };
+
+function orderRequest(action, body, { key = KEY, origin = ALPHA, orderId = ORDER, path = `/line-orders/${orderId}/${action}`, method = 'POST' } = {}) {
+  const rawBody = typeof body === 'string' ? body : JSON.stringify(body);
+  const headers = { ...signedHeaders(key, rawBody, now), 'x-wassel-company': origin };
+  return new Request(`https://control.example.test${path}`, { method, headers, ...(method === 'POST' ? { body: rawBody } : {}) });
+}
+
+function timerRequest(job, secret = CRON) {
+  return new Request(`https://control.example.test/line-orders/timers/${job}`, {
+    method: 'POST', headers: { Authorization: `Bearer ${secret}`, 'Content-Type': 'application/json' }, body: '{}',
+  });
+}
+
+const json = async (response) => ({ status: response.status, body: await response.json() });
+const callbacksTo = (origin) => calls.filter((call) => call.url === `${origin}/api/whatsapp/line-order-callback`)
+  .map((call) => JSON.parse(call.init.body));
+
+function acceptCallbacks(origin, key) {
+  routes[`${origin}/api/whatsapp/line-order-callback`] = (_url, init) => {
+    const valid = verifyWasselSignature({
+      rawBody: init.body, timestamp: init.headers['x-wassel-timestamp'], signature: init.headers['x-wassel-signature'], secret: key, now,
+    });
+    return valid ? Response.json({ ok: true }) : new Response('bad signature', { status: 401 });
+  };
+}
+
+before(async () => {
+  // TEST STUB of fleet-ops' core and of Supabase Vault. It exists only in this test file.
+  await pg.exec(`
+    CREATE ROLE anon NOLOGIN;
+    CREATE ROLE authenticated NOLOGIN;
+    CREATE ROLE service_role NOLOGIN;
+    CREATE SCHEMA control_private;
+    CREATE TABLE public.fleet_companies(slug text PRIMARY KEY, status text NOT NULL, origin text NOT NULL, name_en text, name_ar text);
+    CREATE TABLE public.fleet_permission_catalog(key text PRIMARY KEY, label_en text, label_ar text);
+    CREATE FUNCTION control_private.can(p_key text) RETURNS boolean LANGUAGE sql STABLE AS $stub$ SELECT false $stub$;
+    CREATE SCHEMA vault;
+    CREATE TABLE vault.decrypted_secrets(name text PRIMARY KEY, decrypted_secret text);
+    CREATE FUNCTION control_private.secret_get(p_name text) RETURNS text LANGUAGE sql STABLE AS
+      $stub$ SELECT s.decrypted_secret FROM vault.decrypted_secrets s WHERE s.name = p_name LIMIT 1 $stub$;
+    CREATE TABLE public.control_settings(key text PRIMARY KEY, value text NOT NULL);
+  `);
+  for (const name of [
+    '20261112000500_whatsapp_gateways.sql',
+    '20261112000510_whatsapp_phones.sql',
+    '20261112000520_whatsapp_line_service.sql',
+    '20261112000530_whatsapp_ops.sql',
+    '20261116300000_whatsapp_caps.sql',
+    '20261128120000_cloud_signup_company_key.sql',
+    '20261129120000_line_service_timers.sql',
+  ]) {
+    await pg.exec(readFileSync(new URL(`../../migrations/${name}`, import.meta.url), 'utf8'));
+  }
+});
+
+after(async () => { await pg.close(); });
+
+beforeEach(async () => {
+  calls = [];
+  routes = {};
+  tasks = [];
+  logs = [];
+  await pg.exec(`
+    DELETE FROM public.wa_line_probe_state;
+    DELETE FROM public.wa_caps_outbox;
+    DELETE FROM public.wa_ops_alerts;
+    DELETE FROM public.wa_line_service_events;
+    DELETE FROM public.wa_line_service_orders;
+    DELETE FROM public.wa_usage_daily;
+    DELETE FROM public.wa_provider_audit;
+    DELETE FROM public.wa_gateway_tenants;
+    DELETE FROM public.wa_phones;
+    DELETE FROM public.wa_gateways;
+    DELETE FROM public.control_settings;
+    DELETE FROM vault.decrypted_secrets;
+    DELETE FROM public.fleet_companies;
+    INSERT INTO public.fleet_companies(slug, status, origin, name_en, name_ar) VALUES
+      ('alpha', 'active', '${ALPHA}', 'Synthetic Alpha', 'شركة ألفا التجريبية'),
+      ('beta', 'active', '${BETA}', 'Synthetic Beta', NULL),
+      ('gone', 'suspended', 'https://gone.app.example.test', NULL, NULL);
+    INSERT INTO vault.decrypted_secrets(name, decrypted_secret) VALUES
+      ('line_service/alpha', '${KEY}'), ('line_service/beta', '${BETA_KEY}'),
+      ('line_service_cron_secret', '${CRON}'), ('wa_tenant/alpha', 'synthetic-tenant-key'),
+      ('monitor_cron_secret', 'not-for-this-function');
+  `);
+  acceptCallbacks(ALPHA, KEY);
+});
+
+test('routes: the company paths as Supabase serves them, the timers, and nothing else', () => {
+  assert.deepEqual(routeOf(`/line-orders/${ORDER}/create`), { kind: 'order', orderId: ORDER, action: 'create' });
+  assert.deepEqual(routeOf(`/functions/v1/line-orders/${ORDER.toUpperCase()}/PIN`), { kind: 'order', orderId: ORDER, action: 'pin' });
+  assert.deepEqual(routeOf('/line-orders/timers/probe'), { kind: 'timer', job: 'probe' });
+  for (const path of [
+    '/line-orders', `/line-orders/${ORDER}`, `/line-orders/${ORDER}/delete`, `/line-orders/not-a-uuid/code`,
+    `/line-orders/${ORDER}/code/extra`, '/line-orders/timers/purchase', '/line-orders/timers/', `/cloud-signup/${ORDER}/code`,
+    `/xline-orders/${ORDER}/code`,
+  ]) assert.equal(routeOf(path), null, path);
+});
+
+test('switches: everything is off unless spelled exactly, and the worker limit only ever shrinks', () => {
+  const off = lineServiceSwitches(() => undefined);
+  assert.equal(off.receiver, false);
+  assert.equal(off.timers.size, 0);
+  assert.equal(off.automationCompanies.size, 0);
+  assert.equal(off.dataImpulse, null);
+  assert.equal(off.workerLimitMs, 400_000);
+  const env = {
+    LINE_SERVICE_RECEIVER_ENABLED: 'TRUE', LINE_SERVICE_TIMERS: 'caps, probe,purchase,,Stock',
+    LINE_SERVICE_AUTOMATION_COMPANIES: 'alpha, Beta,-x', DATAIMPULSE_LOGIN: 'login', LINE_SERVICE_WORKER_LIMIT_MS: '150000',
+  };
+  const some = lineServiceSwitches((name) => env[name]);
+  assert.equal(some.receiver, false);
+  assert.deepEqual([...some.timers], ['caps', 'probe']);
+  assert.deepEqual([...some.automationCompanies], ['alpha']);
+  assert.equal(some.dataImpulse, null);
+  assert.equal(some.workerLimitMs, 150_000);
+  assert.equal(lineServiceSwitches((name) => ({ LINE_SERVICE_WORKER_LIMIT_MS: '900000' })[name]).workerLimitMs, 400_000);
+});
+
+test('off by default: the receiver answers 503 and changes nothing', async () => {
+  const response = await json(await handleLineOrders(orderRequest('create', create), deps()));
+  assert.deepEqual(response, { status: 503, body: { error: 'line service off' } });
+  assert.equal((await q('SELECT count(*)::int AS n FROM public.wa_line_service_orders'))[0].n, 0);
+  assert.equal(calls.length, 0);
+});
+
+test('a company\'s signed create is stored for a person, with its key reference and no phone number in the answer', async () => {
+  const response = await handleLineOrders(orderRequest('create', create), deps(ON));
+  const text = await response.text();
+  assert.equal(response.status, 200);
+  assert.deepEqual(JSON.parse(text), { ok: true });
+  assert.equal(text.includes(PHONE), false);
+  const [order] = await q('SELECT * FROM public.wa_line_service_orders');
+  assert.equal(order.company, 'alpha');
+  assert.equal(order.queue, 'assisted');
+  assert.equal(order.callback_origin, ALPHA);
+  assert.equal(order.callback_key_secret_name, 'line_service/alpha');
+  assert.equal(order.requester_name, 'Synthetic requester');
+  // Assisted: no robot, no provider call, no callback yet.
+  assert.equal(tasks.length, 0);
+  assert.equal(calls.length, 0);
+  assert.equal(JSON.stringify(logs).includes(PHONE), false);
+
+  // The company's outbox may send it again: same order, still one row.
+  assert.equal((await handleLineOrders(orderRequest('create', create), deps(ON))).status, 200);
+  assert.equal((await q('SELECT count(*)::int AS n FROM public.wa_line_service_orders'))[0].n, 1);
+  // The same id for another number is refused outright (the outbox stops on 409).
+  const other = { ...create, phone_e164: '+966500000002' };
+  assert.deepEqual(await json(await handleLineOrders(orderRequest('create', other), deps(ON))), { status: 409, body: { error: 'conflict' } });
+});
+
+test('who is asking: unknown, inactive, borrowed or unsigned requests get 401 with no detail; a failed lookup 503', async () => {
+  const refusals = [
+    orderRequest('create', create, { key: 'wrong-key' }),
+    orderRequest('create', create, { key: BETA_KEY }), // beta's key does not speak for alpha
+    orderRequest('create', create, { origin: BETA }), // nor alpha's for beta
+    orderRequest('create', create, { origin: 'https://gone.app.example.test' }),
+    orderRequest('create', create, { origin: 'https://unknown.app.example.test' }),
+    orderRequest('create', create, { origin: `${ALPHA}/path` }),
+  ];
+  for (const request of refusals) assert.deepEqual(await json(await handleLineOrders(request, deps(ON))), { status: 401, body: { error: 'unauthorized' } });
+  const unsigned = new Request(`https://control.example.test/line-orders/${ORDER}/create`, { method: 'POST', body: JSON.stringify(create), headers: { 'x-wassel-company': ALPHA } });
+  assert.equal((await handleLineOrders(unsigned, deps(ON))).status, 401);
+  const broken = deps(ON, { resolveCompany: async () => { throw new Error('registry down'); } });
+  assert.deepEqual(await json(await handleLineOrders(orderRequest('create', create), broken)), { status: 503, body: { error: 'unavailable' } });
+  assert.equal((await q('SELECT count(*)::int AS n FROM public.wa_line_service_orders'))[0].n, 0);
+});
+
+test('requests the company should not retry get 4xx; temporary trouble gets 503', async () => {
+  assert.equal((await handleLineOrders(orderRequest('create', '{bad json'), deps(ON))).status, 400);
+  assert.equal((await handleLineOrders(orderRequest('create', { ...create, phone_e164: 'nope' }), deps(ON))).status, 400);
+  assert.equal((await handleLineOrders(orderRequest('create', { ...create, pad: 'x'.repeat(17_000) }), deps(ON))).status, 413);
+  assert.equal((await handleLineOrders(orderRequest('create', create, { method: 'GET' }), deps(ON))).status, 405);
+  // A code for an order that has not arrived yet: temporary (404), the create may still be on its way.
+  assert.deepEqual(await json(await handleLineOrders(orderRequest('code', { code: '123456' }), deps(ON))), { status: 404, body: { error: 'order not found' } });
+  await handleLineOrders(orderRequest('create', create), deps(ON));
+  // An assisted order takes no code from the app (a Wassel person calls): refused outright.
+  assert.equal((await handleLineOrders(orderRequest('code', { code: '123456' }), deps(ON))).status, 409);
+  assert.equal((await handleLineOrders(orderRequest('code', { code: '12' }), deps(ON))).status, 400);
+  const cancelled = await handleLineOrders(orderRequest('cancel', {}), deps(ON));
+  assert.equal(cancelled.status, 200);
+  assert.equal((await q('SELECT state, queue FROM public.wa_line_service_orders'))[0].state, 'cancelled');
+  const failing = deps(ON, { db: { query: async () => { throw new Error('database down'); }, transaction: async () => { throw new Error('database down'); } } });
+  assert.equal((await handleLineOrders(orderRequest('cancel', {}), failing)).status, 503);
+
+  assert.equal(statusOf(Object.assign(new Error('x'), { status: 401 })), 401);
+  assert.equal(statusOf(new Error('The order id is already used for another request')), 409);
+  assert.equal(statusOf(new Error('This order is not waiting for a pin')), 409);
+  assert.equal(statusOf(new Error('A six-digit pin is required')), 400);
+  assert.equal(statusOf(new Error('The company refused the line-order callback')), 503);
+});
+
+function duoplusRoutes({ agentAnswer = { state: 'FAILED', success: false, result_json: '{"success":false}' } } = {}) {
+  routes['https://openapi.duoplus.net/api/v1/cloudPhone/list'] = () => Response.json({
+    code: 200, data: { list: [{ id: 'D-1', region: 'synthetic-region', ip: '203.0.113.7' }, { id: 'D-2', region: 'synthetic-region', ip: '203.0.113.8' }] },
+  });
+  routes['https://agent-gateway.duoplus.net/agent-command'] = () => Response.json(agentAnswer);
+}
+
+const AUTOMATIC = { ...ON, LINE_SERVICE_AUTOMATION_COMPANIES: 'alpha', DUOPLUS_API_KEY: 'synthetic-duoplus-key' };
+
+test('automatic company: the create starts the robot once, in the background, and a phone failure goes to a person', async () => {
+  await q(`INSERT INTO public.wa_phones(duoplus_id, state, power_status) VALUES ('D-1', 'stock', 'on'), ('D-2', 'stock', 'on')`);
+  duoplusRoutes();
+  // The company sends its create twice at once (a retry crossing the first): one robot run only.
+  const [first, second] = await Promise.all([
+    handleLineOrders(orderRequest('create', create), deps(AUTOMATIC)),
+    handleLineOrders(orderRequest('create', create), deps(AUTOMATIC)),
+  ]);
+  assert.deepEqual([first.status, second.status], [200, 200]);
+  assert.equal(tasks.length, 1);
+  await Promise.all(tasks);
+
+  const [order] = await q('SELECT * FROM public.wa_line_service_orders');
+  assert.equal(order.queue, 'assisted');
+  assert.equal(order.state, 'needs_help');
+  assert.equal(order.automation.help.step, 'enter_number');
+  assert.equal(typeof order.automation.started_at, 'string');
+  const reserved = await q("SELECT id, duoplus_id FROM public.wa_phones WHERE state = 'reserved'");
+  assert.equal(reserved.length, 1);
+  assert.equal(order.phone, reserved[0].id);
+  const states = callbacksTo(ALPHA).map((body) => body.state);
+  assert.deepEqual(states, ['phone_ready', 'needs_help']);
+  assert.match(callbacksTo(ALPHA)[1].detail.reason, /^automation:enter_number:/);
+  // The robot asked DuoPlus for the reserved phone's Region/CloudIP and used the agent gateway with them.
+  const agent = calls.find((call) => call.url === 'https://agent-gateway.duoplus.net/agent-command');
+  assert.equal(agent.init.headers.Region, 'synthetic-region');
+  assert.equal(agent.init.headers.CloudIP, reserved[0].duoplus_id === 'D-1' ? '203.0.113.7' : '203.0.113.8');
+  assert.equal(await claimAutomationStart(db, order.id, new Date(now).toISOString()), false);
+});
+
+test('a run started late in the worker\'s life stops before the wall clock and hands over with time_budget', async () => {
+  await q(`INSERT INTO public.wa_phones(duoplus_id, state, power_status) VALUES ('D-1', 'stock', 'on')`);
+  duoplusRoutes({ agentAnswer: { state: 'SUCCEEDED', success: true, result_json: '{"success":true}' } });
+  const late = deps(AUTOMATIC, { bootAt: now - 395_000 });
+  assert.equal((await handleLineOrders(orderRequest('create', create), late)).status, 200);
+  await Promise.all(tasks);
+  const [order] = await q('SELECT * FROM public.wa_line_service_orders');
+  assert.equal(order.queue, 'assisted');
+  assert.equal(order.automation.help.reason, 'time_budget');
+  assert.equal(callbacksTo(ALPHA).at(-1).detail.reason, 'automation:enter_number:time_budget');
+  // No phone action was started once the run had no time left.
+  assert.equal(calls.some((call) => call.url === 'https://agent-gateway.duoplus.net/agent-command'), false);
+});
+
+test('a company outside LINE_SERVICE_AUTOMATION_COMPANIES, or no DuoPlus key, stays with a person', async () => {
+  await q(`INSERT INTO public.wa_phones(duoplus_id, state, power_status) VALUES ('D-1', 'stock', 'on')`);
+  acceptCallbacks(BETA, BETA_KEY);
+  await handleLineOrders(orderRequest('create', create, { key: BETA_KEY, origin: BETA }), deps(AUTOMATIC));
+  await handleLineOrders(orderRequest('create', { ...create, order_id: '22222222-2222-4222-8222-222222222222' }, { orderId: '22222222-2222-4222-8222-222222222222' }),
+    deps({ ...AUTOMATIC, DUOPLUS_API_KEY: '' }));
+  const queues = (await q('SELECT company, queue FROM public.wa_line_service_orders ORDER BY company')).map((row) => `${row.company}:${row.queue}`);
+  assert.deepEqual(queues, ['alpha:assisted', 'beta:assisted']);
+  assert.equal(tasks.length, 0);
+});
+
+test('time budget helpers: refuse a phone action without enough time, cut DuoPlus requests at the deadline', async () => {
+  let clock = 0;
+  const used = [];
+  const device = { id: 'D', readScreen: async () => { used.push('read'); return { nodes: [] }; }, tap: async () => used.push('tap'),
+    type: async () => used.push('type'), key: async () => used.push('key'), openApp: async () => used.push('open'),
+    back: async () => used.push('back'), wait: async () => used.push('wait') };
+  const guarded = withTimeBudget(device, { deadline: 60_000, now: () => clock });
+  await guarded.readScreen();
+  await guarded.wait(3_000);
+  clock = 60_000 - MIN_ACTION_MS + 1;
+  await assert.rejects(guarded.tap({ text: 'x' }), (error) => error.reason === 'time_budget');
+  await assert.rejects(guarded.wait(1), (error) => error.reason === 'time_budget');
+  assert.deepEqual(used, ['read', 'wait']);
+
+  const seen = [];
+  const cut = fetchUntil(async (url, init) => { seen.push(init.signal); return new Response('ok'); }, { deadline: 10_000, now: () => clock });
+  clock = 0;
+  await cut('https://example.test', {});
+  assert.equal(seen[0] instanceof AbortSignal, true);
+  clock = 9_500;
+  await assert.rejects(cut('https://example.test', {}), (error) => error.name === 'TimeoutError');
+
+  assert.equal(runDeadline({ startedAt: 5_000, bootAt: 0 }), 400_000 - RESERVE_MS);
+  assert.equal(runDeadline({ startedAt: 5_000, bootAt: undefined }), 405_000 - RESERVE_MS);
+  assert.equal(runDeadline({ startedAt: 5_000, bootAt: 0, workerLimitMs: 150_000 }), 150_000 - RESERVE_MS);
+});
+
+test('timers: Bearer from Vault first, then the function\'s own switch per job', async () => {
+  assert.deepEqual(await json(await handleLineOrders(timerRequest('stock', 'wrong'), deps({ LINE_SERVICE_TIMERS: 'stock' }))), { status: 401, body: { error: 'unauthorized' } });
+  assert.equal((await handleLineOrders(timerRequest('stock', 'not-for-this-function'), deps({ LINE_SERVICE_TIMERS: 'stock' }))).status, 401);
+  assert.deepEqual(await json(await handleLineOrders(timerRequest('stock'), deps())), { status: 503, body: { error: 'timer off', job: 'stock' } });
+  await q("DELETE FROM vault.decrypted_secrets WHERE name = 'line_service_cron_secret'");
+  assert.equal((await handleLineOrders(timerRequest('stock'), deps({ LINE_SERVICE_TIMERS: 'stock' }))).status, 401);
+  const get = new Request('https://control.example.test/line-orders/timers/stock', { method: 'GET', headers: { Authorization: `Bearer ${CRON}` } });
+  assert.equal((await handleLineOrders(get, deps({ LINE_SERVICE_TIMERS: 'stock' }))).status, 405);
+});
+
+test('stock and power timers plan without spending: no DuoPlus call, only phone-seen times recorded', async () => {
+  await q(`INSERT INTO public.wa_phones(duoplus_id, state, power_status) VALUES ('D-1', 'stock', 'on'), ('D-2', 'in_use', 'off')`);
+  const env = { LINE_SERVICE_TIMERS: 'stock,power', DUOPLUS_API_KEY: 'synthetic-duoplus-key' };
+  assert.deepEqual(await json(await handleLineOrders(timerRequest('stock'), deps(env))), {
+    status: 200, body: { ok: true, job: 'stock', stock: 1, purchase_quantity: 2, renewals: 0 },
+  });
+  assert.deepEqual(await json(await handleLineOrders(timerRequest('power'), deps(env))), {
+    status: 200, body: { ok: true, job: 'power', seen: 1, planned: 0 },
+  });
+  assert.equal(calls.length, 0);
+  const seen = await q("SELECT duoplus_id FROM public.wa_phones WHERE phone_seen_at IS NOT NULL");
+  assert.deepEqual(seen.map((row) => row.duoplus_id), ['D-1']);
+  assert.equal((await q('SELECT count(*)::int AS n FROM public.wa_provider_audit'))[0].n, 0);
+});
+
+test('caps timer delivers each company\'s newest limits through its signed callback and records the answer', async () => {
+  await q("SELECT control_private.wa_caps_queue('alpha')");
+  const response = await json(await handleLineOrders(timerRequest('caps'), deps({ LINE_SERVICE_TIMERS: 'caps' })));
+  assert.deepEqual(response, { status: 200, body: { ok: true, job: 'caps', delivered: 1, failed: 0 } });
+  const [body] = callbacksTo(ALPHA);
+  assert.equal(body.action, 'line_caps');
+  const [outbox] = await q("SELECT delivered_version, version FROM public.wa_caps_outbox WHERE company = 'alpha'");
+  assert.equal(outbox.delivered_version, outbox.version);
+});
+
+test('probe timer remembers sessions between runs: WORKING is reported once, two failures make UNREACHABLE', async () => {
+  await q(`INSERT INTO public.wa_gateways(id, gcp_project, region, machine_type, origin, status, capacity)
+           VALUES ('gw-01', 'synthetic-project', 'me-central1', 'e2-small', 'https://gw.example.test', 'active', 10)`);
+  await q(`INSERT INTO public.wa_gateway_tenants(gateway_id, company, tenant, key_secret_name) VALUES ('gw-01', 'alpha', 'alpha', 'wa_tenant/alpha')`);
+  let healthy = true;
+  routes['https://gw.example.test/healthz'] = () => Response.json({ gatewayReachable: healthy });
+  routes['https://gw.example.test/waha/api/sessions'] = (_url, init) => (init.headers['x-app-proxy-secret'] === 'synthetic-tenant-key'
+    ? Response.json([{ name: 'app_alpha_1', status: 'WORKING' }]) : new Response('no', { status: 401 }));
+  const probes = [];
+  routes[`${ALPHA}/api/whatsapp/line-probe`] = (_url, init) => { probes.push(JSON.parse(init.body)); return Response.json({ ok: true }); };
+  const env = { LINE_SERVICE_TIMERS: 'probe' };
+
+  assert.deepEqual((await json(await handleLineOrders(timerRequest('probe'), deps(env)))).body, { ok: true, job: 'probe', sessions: 1, changes: 1 });
+  assert.deepEqual((await json(await handleLineOrders(timerRequest('probe'), deps(env)))).body.changes, 0);
+  healthy = false;
+  assert.equal((await json(await handleLineOrders(timerRequest('probe'), deps(env)))).body.changes, 0);
+  assert.equal((await json(await handleLineOrders(timerRequest('probe'), deps(env)))).body.changes, 1);
+  assert.deepEqual(probes.map((body) => body.status), ['WORKING', 'UNREACHABLE']);
+  const [state] = await q('SELECT observation FROM public.wa_line_probe_state');
+  assert.equal(state.observation.status, 'UNREACHABLE');
+  assert.equal((await q('SELECT count(*)::int AS n FROM public.wa_ops_alerts'))[0].n, 2);
+});
+
+test('retries need automation, usage needs DataImpulse credentials; both refuse plainly', async () => {
+  const env = { LINE_SERVICE_TIMERS: 'retries,usage' };
+  assert.deepEqual(await json(await handleLineOrders(timerRequest('retries'), deps(env))), { status: 503, body: { error: 'automation off', job: 'retries' } });
+  assert.deepEqual(await json(await handleLineOrders(timerRequest('usage'), deps(env))), { status: 503, body: { error: 'not configured', job: 'usage' } });
+  assert.equal(calls.length, 0);
+});
+
+test('lookups: company keys only through the sign-up door, the registry by its exact origin', async () => {
+  const lookups = controlLookups(db);
+  assert.equal(await lookups.resolveSecret('line_service/alpha'), KEY);
+  assert.equal(await lookups.resolveSecret('monitor_cron_secret'), null);
+  assert.equal(await lookups.resolveSecret('line_service_cron_secret'), null);
+  assert.equal((await lookups.resolveCompany(ALPHA)).slug, 'alpha');
+  assert.equal(await lookups.resolveCompany('https://unknown.app.example.test'), null);
+  await q(`INSERT INTO public.fleet_companies(slug, status, origin) VALUES ('twin', 'active', '${ALPHA}')`);
+  assert.equal(await lookups.resolveCompany(ALPHA), null);
+});
+
+test('the timers migration schedules nothing by default and only listed, known timers when asked', async () => {
+  // PGlite has no pg_cron: applying returns at once and schedules nothing.
+  assert.deepEqual((await q('SELECT control_private.line_service_schedule_apply() AS jobs'))[0].jobs, []);
+  await pg.exec(`
+    CREATE SCHEMA cron;
+    CREATE TABLE cron.job(jobid bigserial PRIMARY KEY, jobname text UNIQUE, schedule text, command text);
+    CREATE FUNCTION cron.schedule(p_name text, p_schedule text, p_command text) RETURNS bigint LANGUAGE sql AS
+      $stub$ INSERT INTO cron.job(jobname, schedule, command) VALUES (p_name, p_schedule, p_command) RETURNING jobid $stub$;
+    CREATE FUNCTION cron.unschedule(p_id bigint) RETURNS boolean LANGUAGE sql AS
+      $stub$ DELETE FROM cron.job WHERE jobid = p_id RETURNING true $stub$;
+    CREATE SCHEMA net;
+    CREATE TABLE net.posts(id bigserial PRIMARY KEY, url text, headers jsonb, timeout integer);
+    CREATE FUNCTION net.http_post(url text, body jsonb DEFAULT '{}', params jsonb DEFAULT '{}', headers jsonb DEFAULT '{}', timeout_milliseconds integer DEFAULT 5000)
+      RETURNS bigint LANGUAGE sql AS $stub$ INSERT INTO net.posts(url, headers, timeout) VALUES (url, headers, timeout_milliseconds) RETURNING id $stub$;
+  `);
+  try {
+    assert.deepEqual((await q('SELECT control_private.line_service_schedule_apply() AS jobs'))[0].jobs, []);
+    await q("INSERT INTO public.control_settings(key, value) VALUES ('line_service_timers', ' probe,caps ,probe')");
+    // Configuration missing: no origin in Vault.
+    await assert.rejects(q('SELECT control_private.line_service_schedule_apply()'), /configuration missing/);
+    await q("INSERT INTO vault.decrypted_secrets(name, decrypted_secret) VALUES ('control_origin', 'https://control.example.test/')");
+    assert.deepEqual((await q('SELECT control_private.line_service_schedule_apply() AS jobs'))[0].jobs, ['caps', 'probe']);
+    const jobs = await q('SELECT jobname, schedule, command FROM cron.job ORDER BY jobname');
+    assert.deepEqual(jobs.map((job) => [job.jobname, job.schedule]), [['line-service-caps', '*/5 * * * *'], ['line-service-probe', '* * * * *']]);
+    // The scheduled command carries no secret.
+    assert.equal(jobs.every((job) => !job.command.includes(CRON)), true);
+
+    await q("SELECT control_private.line_service_dispatch('probe')");
+    const [post] = await q('SELECT url, headers, timeout FROM net.posts');
+    assert.equal(post.url, 'https://control.example.test/functions/v1/line-orders/timers/probe');
+    assert.equal(post.headers.Authorization, `Bearer ${CRON}`);
+    assert.equal(post.timeout, 120000);
+    await assert.rejects(q("SELECT control_private.line_service_dispatch('purchase')"), /unknown_line_service_timer/);
+
+    await q("UPDATE public.control_settings SET value = 'probe,purchase' WHERE key = 'line_service_timers'");
+    await assert.rejects(q('SELECT control_private.line_service_schedule_apply()'), /unknown_line_service_timer: purchase/);
+    // Turning it off again removes every line-service job and leaves other jobs alone.
+    await q("INSERT INTO cron.job(jobname, schedule, command) VALUES ('fleet-monitor', '*/15 * * * *', 'SELECT 1')");
+    await q("DELETE FROM public.control_settings WHERE key = 'line_service_timers'");
+    assert.deepEqual((await q('SELECT control_private.line_service_schedule_apply() AS jobs'))[0].jobs, []);
+    assert.deepEqual((await q('SELECT jobname FROM cron.job')).map((job) => job.jobname), ['fleet-monitor']);
+
+    for (const name of ['line_service_dispatch(text)', 'line_service_schedule_apply()', 'line_service_timer_schedule(text)']) {
+      const [{ acl }] = await q(`SELECT proacl::text AS acl FROM pg_proc WHERE oid = 'control_private.${name}'::regprocedure`);
+      assert.equal(/(^|[{,])(anon|authenticated)=/.test(acl) || /(^|[{,])=X/.test(acl), false, `${name}: ${acl}`);
+    }
+    const [{ rls }] = await q("SELECT relrowsecurity AS rls FROM pg_class WHERE oid = 'public.wa_line_probe_state'::regclass");
+    assert.equal(rls, true);
+  } finally {
+    await pg.exec('DROP SCHEMA cron CASCADE; DROP SCHEMA net CASCADE;');
+  }
+});
+
+test('the postgres.js adapter rolls a failed transaction back', async () => {
+  await assert.rejects(db.transaction(async (tx) => {
+    await tx.query(`INSERT INTO public.wa_phones(duoplus_id) VALUES ('D-rollback')`);
+    throw new Error('stop');
+  }), /stop/);
+  assert.equal((await q("SELECT count(*)::int AS n FROM public.wa_phones WHERE duoplus_id = 'D-rollback'"))[0].n, 0);
+});

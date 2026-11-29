@@ -163,6 +163,43 @@ describe('line-order route permissions and assisted setup', () => {
       .rejects.toMatchObject({ status: 401 });
   });
 
+  it('reaches wd-control\'s line-orders Edge Function under the /functions base, which stores the order for its company', async () => {
+    // APP_WHATSAPP_LINE_SERVICE_URL for the Edge Function is `https://<wd-control ref>.supabase.co/functions`.
+    const base = 'https://control.example.test/functions';
+    vi.stubEnv('APP_WHATSAPP_LINE_SERVICE_URL', base);
+    vi.stubEnv('APP_WHATSAPP_LINE_SERVICE_KEY', key);
+    expect((await orderHandler(request({ action: 'create', kind: 'wassel', phone: '+966551234567', risk_accepted: true }))).status).toBe(200);
+    const [url, init] = f.fetch.mock.calls[0] as [string, { body: string; headers: Record<string, string> }];
+    expect(url).toBe(`${base}/v1/line-orders/${id}/create`);
+    const { handleLineOrders } = await import('../../../control/supabase/functions/line-orders/handler.mjs');
+    const rows: Array<Record<string, unknown>> = [];
+    const db = {
+      query: async (text: string, params: unknown[] = []) => {
+        if (text.includes('INSERT INTO public.wa_line_service_orders') && rows.length === 0) {
+          rows.push({ id: 'control-order', company: params[0], company_order_id: params[1], kind: params[2], phone_e164: params[3], queue: params[4], callback_origin: params[6], callback_key_secret_name: params[7] });
+        }
+        if (text.startsWith('SELECT * FROM public.wa_line_service_orders')) return { rows: rows.filter(row => row.company === params[0] && row.company_order_id === params[1]) };
+        return { rows: [] };
+      },
+      transaction: async (run: (client: unknown) => Promise<unknown>) => run(db),
+    };
+    const deps = {
+      env: (name: string) => ({ LINE_SERVICE_RECEIVER_ENABLED: 'true' } as Record<string, string>)[name],
+      now: () => Date.now(), bootAt: Date.now(), db, fetch: f.fetch, defer: () => undefined, log: () => undefined,
+      resolveCompany: async (named: string) => (named === origin ? { slug: 'alpha', status: 'active', origin } : null),
+      resolveSecret: async (name: string) => (name === lineServiceKeyName('alpha') ? key : null),
+      readControlSecret: async () => null,
+    };
+    // Supabase hands the function its path without `/functions/v1`; a custom domain may keep it. Both route.
+    for (const path of [new URL(url).pathname, new URL(url).pathname.replace(/^\/functions\/v1/, '')]) {
+      const response = await handleLineOrders(new Request(`https://control.example.test${path}`, { method: 'POST', headers: init.headers, body: init.body }), deps);
+      expect(response.status).toBe(200);
+    }
+    expect(rows).toEqual([expect.objectContaining({ company: 'alpha', company_order_id: id, queue: 'assisted', callback_origin: origin, callback_key_secret_name: 'line_service/alpha' })]);
+    const forged = await handleLineOrders(new Request(url, { method: 'POST', headers: { ...init.headers, 'x-wassel-signature': '0'.repeat(64) }, body: init.body }), deps);
+    expect(forged.status).toBe(401);
+  });
+
   it('sends nothing without this deployment origin, so the line service is never asked to guess the company', async () => {
     vi.stubEnv('APP_WHATSAPP_LINE_SERVICE_URL', 'https://lines.example.com');
     vi.stubEnv('APP_WHATSAPP_LINE_SERVICE_KEY', key);

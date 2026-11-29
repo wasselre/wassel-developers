@@ -23,11 +23,15 @@ vi.mock('../app/src/pages/hq/dev/Whiteboard', async () => {
   };
 });
 
+// The shared standard frame reads the screen width. Sample mode runs PGlite, which treats any \`window\` as a browser, so
+// these tests keep \`window\` undefined and draw the computer layout.
+vi.mock('@/components/ui/standard/responsive', () => ({ useNarrowScreen: () => false }));
+
 const mounted: ReactTestRenderer[] = [];
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  vi.stubGlobal('document', { documentElement: { lang: '', dir: '' }, title: '' });
+  vi.stubGlobal('document', { documentElement: { lang: '', dir: '', style: { setProperty() {}, removeProperty() {} } }, title: '' });
 });
 
 afterEach(async () => {

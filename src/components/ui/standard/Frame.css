@@ -494,3 +494,39 @@
 .standard-contact-bar--bar .standard-contact-bar__item:hover {
   background: var(--standard-cream);
 }
+
+/* MenuBadge: a count beside a menu label; on the phone bar it sits on the icon's corner. */
+.standard-menu-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  margin-inline-start: auto;
+  padding: 0 var(--standard-space-8);
+  border-radius: var(--standard-radius-chip);
+  background: var(--standard-sand);
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-bold);
+  line-height: 1;
+}
+
+.standard-side-menu__item--current .standard-menu-badge {
+  background: var(--standard-white);
+}
+
+.standard-phone-menu__icon {
+  position: relative;
+}
+
+.standard-phone-menu__icon .standard-menu-badge {
+  position: absolute;
+  inset-block-start: -6px;
+  inset-inline-end: -2px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid var(--standard-white);
+  font-size: 13px;
+}

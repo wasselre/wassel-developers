@@ -116,7 +116,10 @@ export default function HqShell({ hqSource, fleetSource, fakeMode, onSignOut, in
 
   const links: FrameLink[] = visible.map((item) => ({
     key: item.name,
-    label: item.name === 'requests' && newRequestCount > 0 ? `${t(item.label)} (${formatNumber(newRequestCount, language)})` : t(item.label),
+    label: t(item.label),
+    badge: item.name === 'requests' && newRequestCount > 0
+      ? { text: formatNumber(newRequestCount, language), label: `${t('requestStatus.new')}: ${formatNumber(newRequestCount, language)}` }
+      : undefined,
     href: routeHref({ name: item.name }),
     icon: menuIcons[item.name],
   }));
@@ -206,15 +209,4 @@ function useNewRequestCount(source: HqSource, version: number): number {
   }, [source, canView, version]);
 
   return count;
-}
-
-function RequestsNavBadge({ count }: { count: number }) {
-  const { t, language } = useHqText();
-  if (count === 0) return null;
-  return (
-    <span className="ms-1 inline-flex min-w-5 items-center justify-center rounded-full border border-brand-copper bg-brand-sand px-1.5 py-0.5 text-xs leading-5 text-brand-earth">
-      <span aria-hidden="true">{formatNumber(count, language)}</span>
-      <span className="sr-only">{`${t('requestStatus.new')}: ${formatNumber(count, language)}`}</span>
-    </span>
-  );
 }

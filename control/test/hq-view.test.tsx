@@ -17,7 +17,15 @@ const ALL_KEYS = ['hq.clients.view', 'hq.switches.manage', 'hq.prices.view', 'hq
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  vi.stubGlobal('document', { documentElement: { lang: '', dir: '' }, title: '' });
+  vi.stubGlobal('document', { documentElement: { lang: '', dir: '', style: { setProperty() {}, removeProperty() {} } }, title: '' });
+  // The shared standard frame reads the screen width; these tests draw the computer layout.
+  if (typeof window === 'undefined') {
+    vi.stubGlobal('window', {
+      matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }), location: { hash: '' },
+      innerWidth: 1366, innerHeight: 900, scrollY: 0, scrollTo() {}, addEventListener() {}, removeEventListener() {},
+      setTimeout: (fn: () => void, ms?: number) => setTimeout(fn, ms), clearTimeout: (id: ReturnType<typeof setTimeout>) => clearTimeout(id),
+    });
+  }
 });
 
 afterEach(async () => {

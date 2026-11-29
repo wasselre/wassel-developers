@@ -27,13 +27,15 @@ beforeEach(() => {
   vi.stubGlobal('window', {
     location: { hash: '' },
     scrollTo: vi.fn(),
+    // The shared standard frame reads the screen width; the computer layout unless a test says otherwise.
+    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
     addEventListener: vi.fn((name: string, listener: () => void) => { (windowListeners[name] ??= []).push(listener); }),
     removeEventListener: vi.fn((name: string, listener: () => void) => {
       windowListeners[name] = (windowListeners[name] ?? []).filter((entry) => entry !== listener);
     }),
   });
   vi.stubGlobal('document', {
-    documentElement: { lang: '', dir: '' }, title: '', visibilityState: 'visible',
+    documentElement: { lang: '', dir: '', style: { setProperty() {}, removeProperty() {} } }, title: '', visibilityState: 'visible',
     addEventListener: vi.fn((name: string, listener: () => void) => { (documentListeners[name] ??= []).push(listener); }),
     removeEventListener: vi.fn((name: string, listener: () => void) => {
       documentListeners[name] = (documentListeners[name] ?? []).filter((entry) => entry !== listener);
@@ -138,7 +140,8 @@ describe('HQ website requests', () => {
     expect(renderer.root.findAll((node) => node.props['aria-label'] === 'New: 2')).toHaveLength(0);
     expect(renderer.root.findAll((node) => node.props.className === 'sr-only' && text(node) === 'New: 2')).toHaveLength(1);
     expect(renderer.root.findAll((node) => node.type === 'span' && node.props['aria-hidden'] === 'true' && text(node) === '2')).toHaveLength(1);
-    const live = renderer.root.findAll((node) => node.props['aria-live'] === 'polite');
+    // The page's own announcements; the shared frame's buttons keep their own live region.
+    const live = renderer.root.findByType('main').findAll((node) => node.props['aria-live'] === 'polite');
     expect(live).toHaveLength(1);
     expect(text(live[0]!)).toBe('Results: 2');
     expect(live[0]!.props.className).toContain('sr-only');
@@ -342,7 +345,8 @@ describe('HQ website requests', () => {
     const cards = renderer.root.findAllByType('ul').find((node) => node.props.className?.includes('lg:hidden'));
     expect(cards).toBeTruthy();
     expect(text(cards!)).toContain('Job title');
-    for (const button of renderer.root.findAllByType('button')) {
+    // The page's buttons; the shared frame's account buttons are sized by the standard Button.
+    for (const button of renderer.root.findByType('main').findAllByType('button')) {
       expect(button.props.className, text(button)).toMatch(/min-h-(?:11|12)/);
       expect(button.props.className, text(button)).toContain('focus-visible');
     }

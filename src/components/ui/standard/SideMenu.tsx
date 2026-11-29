@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { currentLinkKey, navigateOnClick, type FrameLink } from './frameLinks';
+import { MenuBadge } from './MenuBadge';
 import { standardDirection, useStandardLanguage } from './language';
 import type { Navigate } from './useBackWithState';
 import './tokens.css';
@@ -29,7 +30,7 @@ const TEXT = {
 function MenuList({ items, current, onNavigate }: { items: FrameLink[]; current?: string; onNavigate?: Navigate }) {
   return (
     <ul className="standard-side-menu__list">
-      {items.map(({ key, label, href, icon: Icon }) => {
+      {items.map(({ key, label, href, icon: Icon, badge }) => {
         const isCurrent = key === current;
         return (
           <li key={key}>
@@ -41,6 +42,7 @@ function MenuList({ items, current, onNavigate }: { items: FrameLink[]; current?
             >
               {Icon && <Icon className="standard-side-menu__icon" />}
               <span>{label}</span>
+              {badge && <MenuBadge badge={badge} />}
             </a>
           </li>
         );

@@ -13,6 +13,13 @@ export interface FrameLink {
    * so a page that belongs to no workspace marks nothing.
    */
   match?: string;
+  /** A small count beside the label ("2" new requests): `text` is shown, `label` is read out ("New: 2"). */
+  badge?: FrameBadge;
+}
+
+export interface FrameBadge {
+  text: string;
+  label: string;
 }
 
 function underPrefix(path: string, prefix: string) {

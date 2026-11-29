@@ -1,6 +1,7 @@
 import { useState, type MouseEvent, type ReactNode } from 'react';
 import { currentLinkKey, navigateOnClick, type FrameLink } from './frameLinks';
 import { icons } from './icons';
+import { MenuBadge } from './MenuBadge';
 import { standardDirection, useStandardLanguage } from './language';
 import { Overlay } from './Overlay';
 import type { Navigate } from './useBackWithState';
@@ -38,7 +39,7 @@ function SheetList({ items, current, label, onPick }: { items: FrameLink[]; curr
   return (
     <nav aria-label={label}>
       <ul className="standard-phone-more__list">
-        {items.map(({ key, label: itemLabel, href, icon: Icon }) => (
+        {items.map(({ key, label: itemLabel, href, icon: Icon, badge }) => (
           <li key={key}>
             <a
               className={`standard-phone-more__item${key === current ? ' standard-phone-more__item--current' : ''}`}
@@ -48,6 +49,7 @@ function SheetList({ items, current, label, onPick }: { items: FrameLink[]; curr
             >
               {Icon && <Icon className="standard-phone-more__icon" />}
               <span>{itemLabel}</span>
+              {badge && <MenuBadge badge={badge} />}
             </a>
           </li>
         ))}
@@ -78,7 +80,7 @@ export function PhoneMenu({ items, moreItems = [], currentKey, currentPath, menu
   return (
     <nav className="standard-phone-menu" dir={standardDirection(language)} aria-label={label ?? text.label}>
       <ul className="standard-phone-menu__list">
-        {shown.map(({ key, label: itemLabel, href, icon: Icon }) => {
+        {shown.map(({ key, label: itemLabel, href, icon: Icon, badge }) => {
           const isCurrent = key === current;
           return (
             <li key={key}>
@@ -88,7 +90,7 @@ export function PhoneMenu({ items, moreItems = [], currentKey, currentPath, menu
                 aria-current={isCurrent ? 'page' : undefined}
                 onClick={navigateOnClick(href, onNavigate)}
               >
-                <span className="standard-phone-menu__icon">{Icon && <Icon />}</span>
+                <span className="standard-phone-menu__icon">{Icon && <Icon />}{badge && <MenuBadge badge={badge} />}</span>
                 <span className="standard-phone-menu__label">{itemLabel}</span>
               </a>
             </li>

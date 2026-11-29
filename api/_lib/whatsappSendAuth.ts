@@ -28,7 +28,7 @@ import { assertProjectUrl } from '../../src/lib/isolation/policy.js';
 import { getServiceSupabase } from './supabaseServer.js';
 import { uuidV5FromWidSync } from './chatIngest.js';
 import { logServerActivity } from './activityLogger.js';
-import { outgoingFileName } from './whatsappMediaFacts.js';
+import { outgoingFileName, outgoingMedia } from './whatsappMediaFacts.js';
 
 /** Keep the country code and the last two digits: `+9665•••••67`. */
 export function maskPhone(raw: string | null | undefined): string {
@@ -328,7 +328,10 @@ export async function recordOutboundMessage(args: {
   // delivered the message twice on 2026-07-28.
   const id = args.messageWid
     || (args.outcome === 'accepted' ? `sent:${args.reference}` : `failed:${args.reference}`);
-  const kind = args.mediaFileId ? 'document' : 'text';
+  // A picture, video or audio file is recorded as itself, so the chat shows it as one: an official
+  // line sends no echo of its own messages that could correct a "document" row later.
+  const media = args.mediaFileId ? outgoingMedia(args.mediaFileId, args.mediaFileName) : null;
+  const kind = media ? media.kind : 'text';
   const fileName = args.mediaFileId ? outgoingFileName(args.mediaFileName, null) : undefined;
   const ack = args.outcome === 'accepted' ? 'sent' : 'failed';
 
@@ -348,7 +351,7 @@ export async function recordOutboundMessage(args: {
     ack,
     date: new Date().toISOString(),
     media_file_id: args.mediaFileId ?? null,
-    media_mime: null,
+    media_mime: media?.mime ?? null,
     media_size: null,
     media_caption: args.mediaCaption ?? null,
     reference: args.reference,

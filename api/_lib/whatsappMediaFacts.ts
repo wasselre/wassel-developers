@@ -46,6 +46,52 @@ export function outgoingFileName(name: string | null | undefined, mime: string |
   return ext && !clean.toLowerCase().endsWith(`.${ext}`) ? `${clean}.${ext}` : clean;
 }
 
+export type OutgoingMediaKind = 'image' | 'video' | 'audio' | 'document';
+
+/** The picture, video and audio types an official line sends as themselves, by extension; the same
+ *  rules as `cloudMediaKind` (`whatsappCloud/send.ts`), which chooses the type Meta is sent. */
+const OUTGOING_MEDIA: Record<string, { kind: Exclude<OutgoingMediaKind, 'document'>; mime: string }> = {
+  jpg: { kind: 'image', mime: 'image/jpeg' },
+  jpeg: { kind: 'image', mime: 'image/jpeg' },
+  png: { kind: 'image', mime: 'image/png' },
+  mp4: { kind: 'video', mime: 'video/mp4' },
+  '3gp': { kind: 'video', mime: 'video/3gpp' },
+  aac: { kind: 'audio', mime: 'audio/aac' },
+  amr: { kind: 'audio', mime: 'audio/amr' },
+  mp3: { kind: 'audio', mime: 'audio/mpeg' },
+  m4a: { kind: 'audio', mime: 'audio/mp4' },
+  ogg: { kind: 'audio', mime: 'audio/ogg' },
+  opus: { kind: 'audio', mime: 'audio/ogg' },
+};
+
+const DOCUMENT_MIME: Record<string, string> = Object.fromEntries(
+  Object.entries(DOCUMENT_EXTENSION).map(([mime, ext]) => [ext, mime]),
+);
+
+/** The lower-case extension of a stored file's ref or a file name, without any query or fragment. */
+function extensionOf(value: string | null | undefined): string | null {
+  if (typeof value !== 'string') return null;
+  const last = (value.split(/[?#]/)[0] ?? '').split('/').pop() ?? '';
+  const dot = last.lastIndexOf('.');
+  return dot > 0 && dot < last.length - 1 ? last.slice(dot + 1).toLowerCase() : null;
+}
+
+/**
+ * What an outgoing file message is, for the chat's own record: a picture, video or audio note
+ * when its stored ref or its name has one of those extensions (pictures first, as Meta is sent),
+ * otherwise a document. An official line gets no echo of its own sends to correct the row later,
+ * so a picture recorded as a document stays a file card in the chat (TEST, 29 Nov).
+ */
+export function outgoingMedia(ref: string | null | undefined, name?: string | null): { kind: OutgoingMediaKind; mime: string | null } {
+  const found = [extensionOf(ref), extensionOf(name)].map((ext) => (ext ? OUTGOING_MEDIA[ext] : undefined));
+  for (const kind of ['image', 'video', 'audio'] as const) {
+    const match = found.find((type) => type?.kind === kind);
+    if (match) return { kind, mime: match.mime };
+  }
+  const ext = extensionOf(ref) ?? extensionOf(name);
+  return { kind: 'document', mime: (ext && DOCUMENT_MIME[ext]) || null };
+}
+
 /**
  * What WhatsApp itself records about a media message's file: its name
  * (documents only) and its size in bytes.

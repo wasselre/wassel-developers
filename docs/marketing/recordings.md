@@ -15,8 +15,8 @@ Every recording Wassel needs, per platform. Written 16 November 2026 (B22) from 
 | [M-R7](#m-r7-numbers-and-the-account-overview) | Meta: numbers and account overview | — | — |
 | [M-R8](#m-r8-disconnect-erase-and-metas-deletion-request) | Meta: disconnect, erase, deletion request | Facebook test-user sign-in | Record last |
 | [G-R1](#g-r1-connect-google-ads-and-choose-the-account) | Google: connect and choose the account | Google sign-in | Google Ads test advertiser |
-| [G-R2](#g-r2-create-a-paused-search-campaign) | Google: paused Search campaign | — | B14 |
-| [G-R3](#g-r3-monthly-google-ads-statement) | Google: monthly statement | — | B15 (for real numbers) |
+| [G-R2](#g-r2-create-a-paused-search-campaign) | Google: paused Search campaign | Clicks in Incognito (Google refuses automated browsers) | Google's `adwords` approval, then E5 stage 1 switches |
+| [G-R3](#g-r3-monthly-google-ads-statement) | Google: monthly statement | Clicks in Incognito | As G-R2; real numbers need a real advertiser's spend |
 | [T-R1](#t-r1-connect-tiktok) | TikTok: connect | Sandbox test-account sign-in | — |
 | [T-R2](#t-r2-post-a-video-with-tiktoks-posting-rules) | TikTok: post a video | — | Publishing cron |
 | [T-R3](#t-r3-post-after-the-audit) | TikTok: post after the audit | — | TikTok audit |
@@ -182,21 +182,24 @@ For: OAuth verification of `adwords`. Screen: `/m/connections`. Record it from `
 
 ### G-R2. Create a paused Search campaign
 
-For: OAuth verification; Standard access. Screen: `/m/campaigns`.
-1. Create a Search campaign from Wassel; show it `PAUSED` in the Google Ads account.
+For: Google's second `adwords` review (campaign management). Screen: `/m/campaigns` ("Your Google campaigns"). Updated 29 November 2026: the scene-by-scene script, switch order and checks are in the Google E5 runbook (onboarding folder, `GOOGLE-E5-RUNBOOK.md`).
+1. `/m/connections`: "Google campaigns run on: Wassel Ads Test Advertiser (300-022-3874)".
+2. `/m/campaigns`: "New Google Search campaign" → fill the form (fake keywords, 3 headlines, 2 descriptions, landing page, lifetime budget, dates) → create. Wassel says "The Google campaign was created paused. No spending has started."
+3. Google Ads (as the test sign-in) shows the campaign **Paused** in the test advertiser.
+4. Back in Wassel, "Update numbers": zero clicks and cost (Google test accounts never serve ads).
 
-- **Owner needed:** none (yes and an amount for any turn-on).
-- **Blocked by:** B14.
-- Technical: wd-test `APP_GOOGLE_ADS_CLIENT_ID`, `APP_GOOGLE_ADS_CLIENT_SECRET`, `APP_GOOGLE_ADS_ENABLED=true`; `config/social-connect.json` `platforms.google_ads.enabled: true`; `config/ad-platforms.json` `platforms.google_ads.adsEnabled: true`.
+- **Owner needed:** Saad clicks in an Incognito window and Claude films the real screen (the G-R1 method; Google refuses automated browsers). No turn-on in this video.
+- **Blocked by:** Google's approval of the first `adwords` review, then E5 stage 1. The test advertiser 300-022-3874 is a Google test account: it can't serve ads or have billing, so a turn-on there is refused (`client_billing_missing`).
+- Technical: `config/ad-platforms.json` `platforms.google_ads.adsEnabled: true`; `config/google-ads-wassel-pays.json` `campaignsEnabled: true`; wd-test `APP_GOOGLE_ADS_ENABLED=true`, `APP_GOOGLE_ADS_CAMPAIGNS_ENABLED=true` (plus `APP_GOOGLE_ADS_CLIENT_ID`, `APP_GOOGLE_ADS_CLIENT_SECRET`, set since 16 November), then redeploy. Customer-pays turn-on adds `clientPaysEnabled` and `APP_GOOGLE_ADS_CLIENT_PAYS_ENABLED`.
 
 ### G-R3. Monthly Google Ads statement
 
-For: OAuth verification (scope use); third-party policy. Screen: `/m/spend`.
-1. «كشف Google Ads الشهري» / "Monthly Google Ads statement": customer ID, actual Google cost, clicks, impressions, currency.
+For: Google's second review (scope use); third-party policy. Screen: `/m/spend`.
+1. "Monthly Google Ads statement": customer ID, Google's cost, clicks, impressions, currency, with no Wassel fee.
 
-- **Owner needed:** none.
-- **Blocked by:** B15 for real numbers. Until then the section shows its empty-month text.
-- Technical: wd-test `APP_GOOGLE_ADS_CLIENT_ID`, `APP_GOOGLE_ADS_CLIENT_SECRET`, `APP_GOOGLE_ADS_ENABLED=true`; `config/social-connect.json` `platforms.google_ads.enabled: true`; `config/ad-platforms.json` `platforms.google_ads.adsEnabled: true`.
+- **Owner needed:** Saad clicks in Incognito, Claude films.
+- **Blocked by:** as G-R2. "Update numbers" fills the statement for campaigns with no wallet hold too (customer pays). A Google test account reports no cost, so on TEST the month shows "No Google cost is recorded for this month." Real numbers need a real advertiser's spend (Saad's yes and an amount).
+- Technical: as G-R2.
 
 ## TikTok (app review; Content Posting audit)
 

@@ -43,9 +43,11 @@ The Search Console verified owner also holds Google Cloud's Owner role on the pr
 
 **Scope** `https://www.googleapis.com/auth/adwords`
 
-Full text (for later, not submitted now):
+Full text (for the second review, after campaigns are switched on in TEST; 801 characters; updated 29 November 2026 for the "customer pays Google" decision in `docs/marketing/wassel-pays.md`):
 
-> Wassel Marketing Cloud is a web application for real-estate developers to manage their marketing work. A team member with permission to manage connections starts Google sign-in in Wassel. Wassel uses the Google Ads API to identify directly accessible Google Ads accounts, read their account ID, name, currency and manager status, and let the team choose an eligible advertiser account for its workspace. Wassel stores encrypted OAuth credentials so it can renew the connection and make authorized requests. When campaign management is available, authorized team members can create paused Search campaigns, explicitly start or pause eligible campaigns, and read Google Ads cost, clicks and impressions for their workspace reporting. Google Ads provides one Ads API OAuth scope for these operations. The grant is used by Wassel's server to perform actions and display results in the company's workspace.
+> An authorized team member connects their Google Ads access inside Wassel Marketing Cloud. The app uses the Google Ads API to read the IDs, names, currencies and manager status of Ads accounts the person can directly access, and the team selects one advertiser account for its workspace. Authorized team members can then create Search campaigns, which are always created paused, and pause or end them. Starting a campaign is a separate action that first confirms the advertiser has its own approved Google Ads billing; Google bills the advertiser's own account. Wassel reads cost, clicks and impressions to show campaign results and a monthly statement in the workspace. Encrypted OAuth credentials support renewal of the connection. The Google Ads API provides a single Ads scope for these operations.
+
+Before submitting it, tell Google in the open case that campaign management is being enabled in TEST (our submission said it was off), and ask whether to add the new demos to that review or submit a new one. Demos: G-R2 (paused campaign) and G-R3 (monthly statement) in `docs/marketing/recordings.md`.
 
 **Non-sensitive scope** `openid`
 
@@ -66,8 +68,8 @@ Use a dedicated Wassel TEST marketing role and a disposable Google test advertis
 | Scene | Record | Evidence condition |
 | --- | --- | --- |
 | G-R1 | In English on `https://test.app.wassel.re/m/connections`, show the Google Ads disclosure before Connect. Record the exact public consent-screen brand, English grant and OAuth client ID in Google's address bar. Grant with the approved test identity, return to Wassel, choose the disposable advertiser and reload to show persistence. | Ready to record after the reviewed disclosure is deployed and the test identity and eligible advertiser are confirmed. Avoid recording the login challenge, OAuth codes, token values, private data or passwords. |
-| G-R2 | On `/m/campaigns`, open or create the disposable Wassel campaign, create a paused Google Search campaign and re-open it. Show the resulting status in Google Ads without turning it on. | Implemented. Both server environment gates and both checked-in campaign gates are off. Requires an explicitly authorized, independently reviewed TEST-only capability release and an eligible SAR advertiser fixture. |
-| G-R3 | On `/m/spend`, show the Google monthly statement. If authorized historical results exist for a disposable fixture, show that data and how it was obtained. | The Google import path requires an open platform wallet hold. A fresh paused campaign and a Google test account cannot produce a populated statement. An empty statement is evidence of the empty state only. |
+| G-R2 | On `/m/campaigns`, open or create the disposable Wassel campaign, create a paused Google Search campaign and re-open it. Show the resulting status in Google Ads without turning it on. | Implemented; the switches are off until Google approves the first review. The SAR test advertiser 300-022-3874 is chosen on TEST (29 November). A Google test account can't serve ads or have billing, so a turn-on there is refused (`client_billing_missing`); the video shows creation only. |
+| G-R3 | On `/m/spend`, show the Google monthly statement. If authorized historical results exist for a disposable fixture, show that data and how it was obtained. | "Update numbers" now imports Google's daily numbers for campaigns with no wallet hold too (customer pays), but a Google test account reports no cost, so on TEST the statement shows its empty month. An empty statement is evidence of the empty state only. |
 
 Produce the recording through the real flow, check it for secrets and unrelated account details, and obtain approval before uploading the unlisted YouTube video or submitting it in Verification Center. The Data Access form has a 1,000-character justification field and requires the demo URL before Save is available. The separate scope application remains pending. [Google's demo instructions](https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification)
 
@@ -95,15 +97,7 @@ Produce the recording through the real flow, check it for secrets and unrelated 
 >
 > Wassel Marketing team
 
-**Google Ads billing support** (separate case, if authorized)
-
-> Hello Google Ads team,
->
-> Our Google Cloud project wassel-marketing has active Basic access. We would like to confirm which monthly-invoicing arrangement is available to our Saudi Google Ads manager for agency-paid SAR advertiser accounts. Each participating company will use a separate advertiser account.
->
-> Please confirm eligibility, which payments-profile link type supports direct setup, the administrator permissions and account-budget controls required, and the supported process and effective time for ending an active paying setup. Please also clarify accrued liability, final cost adjustments and VAT statements when the manager link or payments arrangement ends.
->
-> Wassel Marketing team
+**Google Ads billing support (done differently, 29 November 2026).** Google's "Apply for monthly invoicing" contact form is a credit-line application: the commercial registration upload, legal name, company representative, billing contact, at least USD 5,000 a month expected spend, a client account ID and a legal certification, for an account active at least a year. Wassel's manager isn't eligible, and decision C has customers pay Google directly first, so nothing was applied for. Four technical questions went to Google Ads API support instead (support.google.com/google-ads/contact/google_ads_api), as dev1@wassel.re: which payments-profile link type lets BillingSetupService create billing setups; whether AccountBudgetProposalService works on a manager-paid account; what happens to an approved billing setup when the advertiser unlinks; and whether an API operation ends a started billing setup. **Case 3-1552000040877**, answer pending.
 
 ## Submission record
 

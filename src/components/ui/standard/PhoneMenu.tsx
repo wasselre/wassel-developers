@@ -90,8 +90,10 @@ export function PhoneMenu({ items, moreItems = [], currentKey, currentPath, menu
                 aria-current={isCurrent ? 'page' : undefined}
                 onClick={navigateOnClick(href, onNavigate)}
               >
-                <span className="standard-phone-menu__icon">{Icon && <Icon />}{badge && <MenuBadge badge={badge} />}</span>
+                <span className="standard-phone-menu__icon">{Icon && <Icon />}{badge && <span className="standard-menu-badge" aria-hidden="true">{badge.text}</span>}</span>
                 <span className="standard-phone-menu__label">{phoneLabel ?? itemLabel}</span>
+                {/* Read after the label, as in the side menu. */}
+                {badge && <span className="sr-only">{badge.label}</span>}
               </a>
             </li>
           );

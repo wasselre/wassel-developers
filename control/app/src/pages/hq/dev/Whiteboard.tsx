@@ -41,6 +41,15 @@ type Panel = 'note' | 'rules' | 'sources' | 'screens' | 'ticket' | 'status' | 's
 /** Room above a process brought into view, for the board's controls and the frame's buttons docked there. */
 const FOCUS_PAD = { top: '150px', bottom: '40px', x: '32px' } as const;
 
+
+/** The HQ frame's fixed bars on a phone (the top bar and the bottom menu), so the board fits between them. */
+function frameBars(): { top: number; bottom: number } {
+  if (typeof document === 'undefined') return { top: 0, bottom: 0 };
+  const top = document.querySelector('.standard-phone-top')?.getBoundingClientRect().height ?? 0;
+  const bottom = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--standard-frame-bottom')) || 0;
+  return { top, bottom };
+}
+
 export function counted(n: number, language: 'ar' | 'en', ar: [string, string, string], en: [string, string]) {
   const num = formatNumber(n, language);
   if (language === 'en') return `${num} ${n === 1 ? en[0] : en[1]}`;
@@ -154,7 +163,7 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
   // The board is nearly a screen tall: below the short header at first, the whole view after a small scroll.
   const [height, setHeight] = useState(640);
   useEffect(() => {
-    const size = () => { setHeight(Math.max(480, window.innerHeight - 16)); };
+    const size = () => { const bars = frameBars(); setHeight(Math.max(480, window.innerHeight - bars.top - bars.bottom - 16)); };
     size();
     window.addEventListener('resize', size);
     return () => window.removeEventListener('resize', size);
@@ -172,7 +181,7 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
   // Scrolled once the page above has finished laying out (fonts, the folded numbers), so the whole board and its dock
   // are on screen.
   useEffect(() => {
-    const go = () => { const el = wrap.current; if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 8 }); };
+    const go = () => { const el = wrap.current; if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - frameBars().top - 8 }); };
     const timers = [window.setTimeout(go, 50), window.setTimeout(go, 400)];
     void document.fonts?.ready.then(go);
     return () => timers.forEach((t) => window.clearTimeout(t));

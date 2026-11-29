@@ -163,7 +163,7 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
   const [chosenArrow, setChosenArrow] = useState<string | null>(null);
   // After a click on an arrow took the board to its far box: where it went, the way back, and that arrow's buttons.
   const [hoverArrow, setHoverArrow] = useState<string | null>(null);
-  const [jumped, setJumped] = useState<{ name: string; back: Viewport; arrow: string | null } | null>(null);
+  const [jumped, setJumped] = useState<{ name: string; inside: string; back: Viewport; arrow: string | null } | null>(null);
   const [more, setMore] = useState(false);
   const [dockEl, setDockEl] = useState<HTMLElement | null>(null);
   const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && window.innerWidth < 640);
@@ -327,9 +327,12 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
     const far = Math.hypot(centre(a).x - at.x, centre(a).y - at.y) > Math.hypot(centre(z).x - at.x, centre(z).y - at.y) ? a : z;
     const tl = flow.flowToScreenPosition(far.internals.positionAbsolute);
     const br = flow.flowToScreenPosition({ x: far.internals.positionAbsolute.x + (far.measured.width ?? 0), y: far.internals.positionAbsolute.y + (far.measured.height ?? 0) });
-    if (tl.x >= box.left && tl.y >= box.top && br.x <= box.right && br.y <= box.bottom) return false;
+    // On the process map both ends are usually in view, so a click there always goes to the far process.
+    if (!map && tl.x >= box.left && tl.y >= box.top && br.x <= box.right && br.y <= box.bottom) return false;
     const d = edge.data as { fromName?: string; toName?: string } | undefined;
-    setJumped({ name: (far.id === edge.source ? d?.fromName : d?.toName) ?? '', back: flow.getViewport(), arrow: edge.selectable === false ? null : edge.id });
+    const step = far.id.startsWith('s:') ? board.steps.find((x) => `s:${x.id}` === far.id) : undefined;
+    const inside = step ? board.processes.find((x) => x.id === step.processId)?.title ?? '' : '';
+    setJumped({ name: (far.id === edge.source ? d?.fromName : d?.toName) ?? '', inside, back: flow.getViewport(), arrow: edge.selectable === false ? null : edge.id });
     goTo(far.id);
     return true;
   };
@@ -337,7 +340,7 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
   const arrowOptions = (edgeId: string) => {
     const edge = flow.getEdge(edgeId);
     const a = edge && flow.getInternalNode(edge.source), z = edge && flow.getInternalNode(edge.target);
-    setJumped(null);
+    setJumped((j) => (j ? { ...j, arrow: null } : j));
     if (!a || !z) return;
     setNodes((ns) => ns.map((n) => (n.selected ? { ...n, selected: false } : n)));
     setChosenArrow(edgeId);
@@ -345,7 +348,7 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
     void flow.setCenter((mid(a, 'x') + mid(z, 'x')) / 2, (mid(a, 'y') + mid(z, 'y')) / 2 + 120 / flow.getZoom(), { zoom: flow.getZoom(), duration: 500 });
   };
   const focusProcess = useCallback((id: string) => {
-    setPanel(null); setListOpen(false);
+    setPanel(null); setListOpen(false); setJumped(null);
     const phone = typeof window !== 'undefined' && window.innerWidth < 640;
     // On a phone the chosen frame's buttons would cover the board's own; the frame is shown, not chosen.
     setNodes((ns) => ns.map((n) => ({ ...n, selected: !phone && n.id === `p:${id}` })));
@@ -828,7 +831,7 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
               if (followArrow(event, edge)) return;
               setNodes((ns) => ns.map((n) => (n.selected ? { ...n, selected: false } : n))); setChosenArrow(edge.selectable === false ? null : edge.id);
             }}
-            onNodeClick={() => setChosenArrow(null)}
+            onNodeClick={() => { setChosenArrow(null); setJumped(null); }}
             onEdgeMouseEnter={(_, edge) => setHoverArrow(edge.id)}
             onEdgeMouseLeave={() => setHoverArrow(null)}
             connectionMode={ConnectionMode.Loose}
@@ -924,7 +927,7 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
         {/* After a click on an arrow moved the board: where it went, the way back, and that arrow's own buttons. */}
         {jumped && (
           <div role="status" className={`absolute left-1/2 ${pending ? 'bottom-40' : 'bottom-24'} z-30 flex w-max max-w-[calc(100%_-_24px)] -translate-x-1/2 flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-brand-shade px-4 py-1.5 text-brand-cream shadow-lg`}>
-            <span className="text-sm font-bold">{T(`انتقلت إلى «${jumped.name}»`, `Moved to “${jumped.name}”`)}</span>
+            <span className="text-sm font-bold">{jumped.inside ? T(`انتقلت إلى «${jumped.name}» في «${jumped.inside}»`, `Moved to “${jumped.name}” in “${jumped.inside}”`) : T(`انتقلت إلى «${jumped.name}»`, `Moved to “${jumped.name}”`)}</span>
             <span className="flex items-center gap-1">
               <button type="button" onClick={() => { void flow.setViewport(jumped.back, { duration: 500 }); setNodes((ns) => ns.map((n) => (n.selected ? { ...n, selected: false } : n))); setJumped(null); }}
                 className="min-h-10 rounded-lg px-3 text-sm font-bold underline underline-offset-4 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-white">{T('رجوع', 'Back')}</button>
@@ -1050,12 +1053,15 @@ const StepNode = memo(function StepNode({ data, selected, dragging }: NodeProps)
   const b = useBoard();
   // A box's note shows beside it while the mouse is on the box, or the box has keyboard focus (owner request
   // 2026-11-29). Drawn at screen size beside the box, on the side with room, and out of the way while working.
-  const [peek, setPeek] = useState<{ position: Position; align: 'start' | 'end' } | null>(null);
+  const [peek, setPeek] = useState<{ position: Position; align: 'start' | 'center' | 'end' } | null>(null);
+  // Escape keeps the note closed until the mouse leaves the box (the board puts focus back on the box after Escape).
+  const shut = useRef(false);
   const wait = useRef<number | undefined>(undefined);
   const me = useRef<HTMLDivElement>(null);
   const connecting = useStore((st) => st.connection.inProgress || st.paneDragging);
   const show = (el: HTMLElement, delay: number) => {
     window.clearTimeout(wait.current);
+    if (shut.current) return;
     wait.current = window.setTimeout(() => {
       const box = el.getBoundingClientRect();
       const flow = el.closest('.react-flow')?.getBoundingClientRect();
@@ -1064,13 +1070,14 @@ const StepNode = memo(function StepNode({ data, selected, dragging }: NodeProps)
       const list = document.getElementById('wb-list')?.getBoundingClientRect();
       if (list && list.width) { if (list.left > box.right) right = Math.min(right, list.left); else if (list.right < box.left) left = Math.max(left, list.right); }
       const roomRight = right - box.right, roomLeft = box.left - left;
+      if (Math.max(roomRight, roomLeft) < 308) { setPeek({ position: flow.bottom - box.bottom >= box.top - flow.top ? Position.Bottom : Position.Top, align: 'center' }); return; }
       setPeek({ position: roomRight >= 320 || roomRight >= roomLeft ? Position.Right : Position.Left, align: flow.bottom - box.top >= 320 ? 'start' : 'end' });
     }, delay);
   };
   const hide = () => { window.clearTimeout(wait.current); setPeek(null); };
   useEffect(() => {
     if (!peek) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') hide(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { shut.current = true; hide(); } };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [peek]);
@@ -1093,7 +1100,7 @@ const StepNode = memo(function StepNode({ data, selected, dragging }: NodeProps)
   const badges = <Badges note={s.kind === 'note' ? '' : s.note} rules={s.rules} sources={s.sourceIds.length} screens={s.screenKeys.length} tickets={s.tickets.filter((t) => t.status !== 'done').length} />;
   return (
     <div ref={me} dir={language === 'ar' ? 'rtl' : 'ltr'} className="relative"
-      onPointerEnter={note ? (event) => { if (event.pointerType !== 'touch') show(event.currentTarget, 250); } : undefined} onPointerLeave={note ? hide : undefined}>
+      onPointerEnter={note ? (event) => { if (event.pointerType !== 'touch') show(event.currentTarget, 250); } : undefined} onPointerLeave={note ? () => { shut.current = false; hide(); } : undefined}>
       {s.kind !== 'note' && <Pluses ui={{ kind: 'step', id: s.id }} />}
       <Toolbar ui={{ kind: 'step', id: s.id }} selected={selected} title={s.title} />
       {note && <span id={`wb-note-${s.id}`} className="sr-only">{T(`ملاحظة: ${note}`, `Note: ${note}`)}</span>}
@@ -1101,7 +1108,7 @@ const StepNode = memo(function StepNode({ data, selected, dragging }: NodeProps)
         <NodeToolbar isVisible={!!peek && !dragging && !connecting && !editingMe && !panelMine} position={peek?.position ?? Position.Right} align={peek?.align ?? 'start'} offset={48}
           className="wb-note-pop" style={{ zIndex: 1001 }} aria-hidden="true">
           <span dir={language === 'ar' ? 'rtl' : 'ltr'} className="block">
-            <span className="mb-1 block text-[12px] font-bold text-brand-earth">{T('ملاحظة', 'Note')}</span>
+            <span className="mb-1 block text-[13px] font-bold text-brand-earth">{T('ملاحظة', 'Note')}</span>
             <span className="wb-note-text">{note}</span>
           </span>
         </NodeToolbar>
@@ -1631,7 +1638,7 @@ function ArrowEdge({ id, source, target, sourceX, sourceY, targetX, targetY, sou
   const inv = b.map ? 1 / Math.max(zoom, 0.05) : 1;
   const [word, setWord] = useState(d.label);
   useEffect(() => setWord(d.label), [d.label]);
-  const color = selected ? '#B8734F' : d.cross || d.kind !== 'edge' ? '#B8734F' : '#8A7A6C';
+  const color = hover ? '#6B4226' : selected ? '#B8734F' : d.cross || d.kind !== 'edge' ? '#B8734F' : '#8A7A6C';
   const save = (values: { label?: string; dashed?: boolean }) => {
     if (!d.arrowId) return;
     const arrow = (d.kind === 'edge' ? b.board.edges : b.board.links).find((a) => a.id === d.arrowId);
@@ -1662,9 +1669,9 @@ function ArrowEdge({ id, source, target, sourceX, sourceY, targetX, targetY, sou
   return (
     <>
       <BaseEdge id={id} path={path} markerEnd={markerEnd} interactionWidth={0}
-        style={{ stroke: color, strokeWidth: (selected || hover ? 2.6 : d.kind === 'edge' && !d.cross ? 1.6 : 2) * inv, strokeDasharray: d.dashed ? `${6 * inv} ${5 * inv}` : undefined }} />
+        style={{ stroke: color, strokeWidth: (hover ? 3.4 : selected ? 2.6 : d.kind === 'edge' && !d.cross ? 1.6 : 2) * inv, strokeDasharray: d.dashed ? `${6 * inv} ${5 * inv}` : undefined }} />
       <path d={path} fill="none" stroke="transparent" strokeWidth={18 * inv} className="react-flow__edge-interaction">
-        <title>{T(`من «${d.fromName}» إلى «${d.toName}»${d.label ? ` (${d.label})` : ''}. انقر للذهاب إلى الطرف الآخر.`, `From “${d.fromName}” to “${d.toName}”${d.label ? ` (${d.label})` : ''}. Click to go to the other end.`)}</title>
+        <title>{T(`من «${d.fromName}» إلى «${d.toName}»${d.label ? ` (${d.label})` : ''}. ${b.map ? 'انقر للذهاب إلى الطرف الآخر.' : 'انقر لخيارات السهم، أو للانتقال إلى طرفه البعيد إن كان خارج الشاشة.'}`, `From “${d.fromName}” to “${d.toName}”${d.label ? ` (${d.label})` : ''}. ${b.map ? 'Click to go to the other end.' : 'Click for the arrow’s options, or to go to its far end when that is off the screen.'}`)}</title>
       </path>
       <EdgeLabelRenderer>
         {d.label && (!b.map || hover || selected) && (
@@ -1673,7 +1680,7 @@ function ArrowEdge({ id, source, target, sourceX, sourceY, targetX, targetY, sou
         )}
         {selected && d.kind !== 'derived' && (
           <div role="dialog" aria-label={T('السهم', 'The arrow')} dir={language === 'ar' ? 'rtl' : 'ltr'} className="nodrag nopan pointer-events-auto absolute z-30 w-[min(300px,80vw)] space-y-2 rounded-2xl border border-brand-earth/20 bg-white p-3 text-sm shadow-xl"
-            style={{ transform: `translate(-50%, 18px) translate(${lx}px, ${ly}px) scale(${1 / Math.max(zoom, 0.3)})`, transformOrigin: 'top center' }}
+            style={{ transform: `translate(-50%, 18px) translate(${lx}px, ${ly}px) scale(${1 / Math.max(zoom, 0.01)})`, transformOrigin: 'top center' }}
             onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
             <p className="flex items-center justify-between gap-2 font-bold">{T('كلمة على السهم', 'A word on the arrow')}
               <button type="button" onClick={() => b.closeArrow()} aria-label={T('إغلاق', 'Close')} className="grid h-10 w-10 place-items-center rounded-lg text-brand-earth hover:bg-brand-cream"><X aria-hidden="true" size={18} /></button></p>

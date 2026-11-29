@@ -1089,7 +1089,8 @@ const StepNode = memo(function StepNode({ data, selected, dragging }: NodeProps)
     const node = me.current?.closest<HTMLElement>('.react-flow__node');
     if (!node) return;
     const onFocus = () => { if (node.matches(':focus-visible')) show(node, 0); };
-    const onBlur = () => { shut.current = false; hide(); };
+    // The board briefly moves focus off and back onto the box after Escape; only a real departure lifts the hold.
+    const onBlur = () => { hide(); window.setTimeout(() => { if (document.activeElement !== node) shut.current = false; }, 0); };
     node.addEventListener('focus', onFocus); node.addEventListener('blur', onBlur);
     return () => { node.removeEventListener('focus', onFocus); node.removeEventListener('blur', onBlur); window.clearTimeout(wait.current); };
   }, []);

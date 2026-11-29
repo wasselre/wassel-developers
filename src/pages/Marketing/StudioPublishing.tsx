@@ -198,7 +198,7 @@ export function SchedulePublication({
       })
     : assets;
   const tiktokAsset = tiktokPanel && sent.length === 1 && sent[0]?.kind === "video" && sent[0].file_id
-    ? { ...sent[0], url: null, thumb_url: null } : null;
+    ? { ...sent[0], kind: "video" as const, url: null, thumb_url: null } : null;
   const tiktokCaption = showsCaption ? String(content?.data.caption ?? "") : "";
   const tiktokDraft = tiktokAsset && content && route?.connectionId
     ? JSON.stringify([route.connectionId, route.externalId, content.id, content.updated_at, placement?.key, tiktokAsset.id, tiktokAsset.file_id, tiktokCaption])
@@ -340,7 +340,7 @@ export function SchedulePublication({
                   label: platformName(r.platform, s.ar),
                   disabled: Boolean(publication) ? r.platform !== platform : !r.route,
                 }))}
-                onChange={(value) => { setPlatformChoice(value); setPlacementKey(""); setTiktok(null); }}
+                onChange={(value) => { setPlatformChoice(value); setPlacementKey(""); setTikTokConsent(null); }}
               />
               {/* SPEC W7: a platform that cannot be chosen says why, right under the choices. */}
               {closed.length > 0 && (

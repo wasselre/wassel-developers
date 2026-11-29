@@ -44,6 +44,15 @@ const set = (scope, slug, phone, values, reason = 'Owner decision', userId = OWN
 before(async () => {
   await db.exec(`
     CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
+    -- TEST-ONLY stub of Supabase Storage, not a migration: PGlite has no storage schema, and the HQ files the
+    -- chain replays (20261117161338_hq_jobs, 20261127120000_hq_dev_space) add buckets and object policies.
+    -- The same two tables as control/test/control-database.test.mjs; the limits tests never read them.
+    CREATE SCHEMA storage;
+    CREATE TABLE storage.buckets(id text PRIMARY KEY, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
+    CREATE TABLE storage.objects(id uuid DEFAULT gen_random_uuid(), bucket_id text, name text);
+    ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
+    GRANT USAGE ON SCHEMA storage TO authenticated, anon, service_role;
+    GRANT SELECT ON storage.objects TO authenticated;
     CREATE SCHEMA auth;
     CREATE TABLE auth.users(id uuid PRIMARY KEY);
     CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('test.auth_uid', true), '')::uuid $$;
@@ -78,12 +87,22 @@ test('the global limits start at the owner-approved defaults and every client in
   assert.deepEqual(alpha.effective.new_contact_daily_cap, { value: 20, source: 'global' });
 });
 
-test('only operators with the key and a second factor read or change limits', async () => {
+test('only operators with the key read or change limits, with a second factor whenever HQ requires one', async () => {
   assert.match(await refusal(as(OUTSIDER, 'aal2', 'SELECT public.hq_wa_caps()')), /permission_required/);
-  assert.match(await refusal(as(VIEWER, 'aal1', 'SELECT public.hq_wa_caps()')), /second_factor_required/);
   assert.ok(await caps(VIEWER));
   assert.match(await refusal(set('global', null, null, { grace_days: 5 }, 'Viewer try', VIEWER)), /permission_required/);
-  assert.match(await refusal(set('global', null, null, { grace_days: 5 }, 'No factor', OWNER, 'aal1')), /second_factor_required/);
+  // Owner decision 2026-11-28 (20261128140000_hq_users.sql): hq_require_aal2 is off, so a password-only (AAL1)
+  // session is let in, as for every other HQ screen.
+  assert.equal((await db.query("SELECT value FROM public.control_settings WHERE key = 'hq_require_aal2'")).rows[0].value, 'off');
+  assert.ok((await as(VIEWER, 'aal1', 'SELECT public.hq_wa_caps() AS v'))[0].v);
+  // Switching the setting back on still refuses AAL1, for reading and for changing.
+  await db.exec("UPDATE public.control_settings SET value = 'on' WHERE key = 'hq_require_aal2'");
+  try {
+    assert.match(await refusal(as(VIEWER, 'aal1', 'SELECT public.hq_wa_caps()')), /second_factor_required/);
+    assert.match(await refusal(set('global', null, null, { grace_days: 5 }, 'No factor', OWNER, 'aal1')), /second_factor_required/);
+  } finally {
+    await db.exec("UPDATE public.control_settings SET value = 'off' WHERE key = 'hq_require_aal2'");
+  }
   assert.match(await refusal(as(OWNER, 'aal2', 'SELECT * FROM public.wa_caps_global')), /permission denied/);
   assert.match(await refusal(as(OWNER, 'aal2', 'SELECT control_private.wa_caps_for_company($1)', ['alpha'])), /permission denied/);
 });

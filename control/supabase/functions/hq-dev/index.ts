@@ -114,9 +114,16 @@ Deno.serve(async (request) => {
   const pathToken = /^\/mcp\/(hqd_[0-9a-f]{64})$/.exec(path)?.[1];
   const token = pathToken ?? (bearer.startsWith('hqd_') ? bearer : '');
   let run: Run;
+  let runGoals: Run;
   if (token) {
     run = async (op, args = {}) => {
       const { data, error } = await service.rpc('hq_dev_connector', { p_token: token, p_op: op, p_args: args });
+      if (error) throw refusalFrom(error, op);
+      return data;
+    };
+    // Development goals have their own dispatcher (control migration 20261129150000), checked the same way.
+    runGoals = async (op, args = {}) => {
+      const { data, error } = await service.rpc('hq_dev_goals_connector', { p_token: token, p_op: op, p_args: args });
       if (error) throw refusalFrom(error, op);
       return data;
     };
@@ -127,6 +134,11 @@ Deno.serve(async (request) => {
     });
     run = async (op, args = {}) => {
       const { data, error } = await user.rpc('hq_dev', { p_op: op, p_args: args });
+      if (error) throw refusalFrom(error, op);
+      return data;
+    };
+    runGoals = async (op, args = {}) => {
+      const { data, error } = await user.rpc('hq_dev_goals', { p_op: op, p_args: args });
       if (error) throw refusalFrom(error, op);
       return data;
     };
@@ -149,13 +161,15 @@ Deno.serve(async (request) => {
     if (path === '/mcp' || pathToken) {
       if (!token) return reply(401, { error: 'unauthorized' });
       await run('whoami');
-      const answer = await handleMcp(await readJson(request, MAX_UPLOAD_BASE64 + 100_000, 'file_too_large'), { run: cleaned, special });
+      const answer = await handleMcp(await readJson(request, MAX_UPLOAD_BASE64 + 100_000, 'file_too_large'), { run: cleaned, runGoals, special });
       return answer === null ? new Response(null, { status: 202, headers }) : reply(200, answer);
     }
     if (path === '/api') {
       const body = await readJson(request, 2_000_000);
       if (typeof body?.op !== 'string') throw new HqDevError('invalid_op');
-      return reply(200, { result: await cleaned(body.op, body.args ?? {}) }, cors);
+      // area "goals" runs a development-goals operation; anything else is the development space.
+      const result = body.area === 'goals' ? await runGoals(body.op, body.args ?? {}) : await cleaned(body.op, body.args ?? {});
+      return reply(200, { result }, cors);
     }
     if (path === '/upload') {
       if (!token) return reply(401, { error: 'unauthorized' });

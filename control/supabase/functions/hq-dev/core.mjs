@@ -5,7 +5,7 @@
 
 export const MCP_PROTOCOL = '2025-06-18';
 const MCP_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
-export const SERVER_INFO = { name: 'wassel-hq-dev', title: 'Wassel HQ development space', version: '1.0.0' };
+export const SERVER_INFO = { name: 'wassel-hq-dev', title: 'Wassel HQ development space', version: '1.1.0' };
 export const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 export const WIZPER = 'fal-ai/wizper';
 
@@ -64,6 +64,25 @@ export const TOOLS = [
   { name: 'delete_file', special: 'deleteFile', write: true, description: 'Delete a stored file.', inputSchema: obj({ id }, ['id']) },
   { name: 'transcribe_recording', special: 'transcribe', write: true, description: "Send an interview's recording (fileId) to the transcriber; the transcript lands on the source. Check with get_source; call again with check true to collect a finished one.", inputSchema: obj({ sourceId: id, fileId: id, check: { type: 'boolean' } }, ['sourceId']) },
 ];
+
+// Development goals (docs/hq/goals.md): run by control_private.hq_goals_run through public.hq_dev_goals_connector.
+const goal_status = { type: 'string', enum: ['on_track', 'at_risk', 'stuck', 'paused', 'ready_to_check'], description: 'Only if it changed' };
+const GOAL_TOOLS = [
+  { name: 'list_goals', op: 'goals.list', description: "The team's development goals in the owner's order, each with its end goal, responsible person, helpers, target date, days left, status (on_track, at_risk, stuck, paused, ready_to_check, done, dropped), late, quiet (no update for two working days), now (the person's top three), done-when checks and linked tickets done, and the last update. status: active (default), finished or all. person: an operator id, or \"me\". Also returns updatedToday (goal ids the caller already updated today), outsideToday and openAsks.", inputSchema: obj({ status: { type: 'string', enum: ['active', 'finished', 'all'] }, person: text('Operator id, or "me"') }) },
+  { name: 'get_goal', op: 'goal.get', description: 'One goal in full: end goal and its earlier wording, done-when checks, links (tickets, processes, addresses), the asks added to it, and its log of daily updates and events, newest first.', inputSchema: obj({ id }, ['id']) },
+  { name: 'post_goal_update', op: 'update.post', write: true, description: "Write the person's daily update on a goal: happened (what happened today, exactly), blocked (what stops it, optional), next (the next step, required on a goal) and, only if it changed, status (on_track, at_risk, stuck, paused, ready_to_check). Leave goalId out for work outside the goals. ALWAYS show the person the draft and post only after they agree; the update is marked as written via Claude. links: up to 5 https addresses (a screenshot, a pull request).", inputSchema: obj({ goalId: id, happened: text('What happened today, 3-4000 characters'), blocked: text('What is blocking it'), next: text('The next step'), status: goal_status, links: strings('https addresses') }, ['happened']) },
+  { name: 'edit_goal_update', op: 'update.edit', write: true, description: "Correct one of the caller's own updates, the same day only. Later corrections are a new update.", inputSchema: obj({ id, happened: text('What happened'), blocked: text('What is blocking it'), next: text('The next step'), links: strings('https addresses') }, ['id']) },
+  { name: 'set_goal_status', op: 'goal.status', write: true, description: "Move a goal to on_track, at_risk, stuck, paused or ready_to_check (when every done-when check is met). done (with note) and dropped are for people who manage goals. Pass version to refuse a save over someone else's change.", inputSchema: obj({ id, status: { type: 'string', enum: ['on_track', 'at_risk', 'stuck', 'paused', 'ready_to_check', 'done', 'dropped'] }, note: text('Why; required for done'), version: { type: 'number' } }, ['id', 'status']) },
+  { name: 'tick_goal_check', op: 'check.tick', write: true, description: 'Tick (done true) or untick a done-when check of a goal.', inputSchema: obj({ id, done: { type: 'boolean' } }, ['id', 'done']) },
+  { name: 'link_goal', op: 'goal.link', write: true, description: 'Link a development ticket (id or number), a process (id) or an https address (url, label) to a goal.', inputSchema: obj({ goalId: id, kind: { type: 'string', enum: ['ticket', 'process', 'url'] }, id, number: { type: 'number' }, url: text('https address'), label: text('Short name for the address') }, ['goalId', 'kind']) },
+  { name: 'capture_ask', op: 'ask.save', write: true, description: "Put a new ask that came up on WhatsApp, in a meeting or on a call into the New asks inbox in one line, instead of starting work on it. The owner decides it (a new goal, add to a goal, later or no).", inputSchema: obj({ title: text('What is asked, 3-300 characters'), askedBy: text('Who asked'), whereFrom: { type: 'string', enum: ['whatsapp', 'meeting', 'call', 'other'] }, note: text('Anything else worth keeping') }, ['title']) },
+  { name: 'list_asks', op: 'asks.list', description: 'New asks: open (default: waiting or later), decided, or all.', inputSchema: obj({ filter: { type: 'string', enum: ['open', 'decided', 'all'] } }) },
+  { name: 'goals_week', op: 'goals.week', description: "What each person wrote in the last 7 days (or since a YYYY-MM-DD day, at most 62 days back): updates on goals and work outside the goals, newest first.", inputSchema: obj({ since: text('YYYY-MM-DD') }) },
+  { name: 'save_goal', op: 'goal.save', write: true, description: 'For people who manage goals: create a goal (title, endGoal = the full picture of done in plain words, ownerId, helpers, startOn, targetOn YYYY-MM-DD, workspace, checks = done-when lines) or change one (id). A changed end goal keeps its earlier wording.', inputSchema: obj({ id, title: text('2-200 characters'), endGoal: text('10-4000 characters'), ownerId: { type: ['string', 'null'] }, helpers: strings('Operator ids'), startOn: text('YYYY-MM-DD'), targetOn: { type: ['string', 'null'] }, workspace: { type: ['string', 'null'] }, checks: strings('Done-when lines, on creation'), version: { type: 'number' } }) },
+  { name: 'decide_ask', op: 'ask.decide', write: true, description: 'For people who manage goals: decide a new ask. new_goal (endGoal required; title, ownerId, targetOn optional), added (goalId; asCheck true also adds it to done-when), later or no.', inputSchema: obj({ id, decision: { type: 'string', enum: ['new_goal', 'added', 'later', 'no'] }, goalId: id, asCheck: { type: 'boolean' }, endGoal: text('For new_goal'), title: text('For new_goal'), ownerId: { type: ['string', 'null'] }, targetOn: text('YYYY-MM-DD'), note: text('Why') }, ['id', 'decision']) },
+  { name: 'list_team', op: 'goals.people', description: 'The people a goal can be given to (id and email).', inputSchema: obj({}) },
+].map((tool) => ({ ...tool, goals: true }));
+TOOLS.push(...GOAL_TOOLS);
 
 const byName = new Map(TOOLS.map((tool) => [tool.name, tool]));
 
@@ -146,7 +165,8 @@ const rpcResult = (rpcId, result) => ({ jsonrpc: '2.0', id: rpcId, result });
 const rpcError = (rpcId, code, message) => ({ jsonrpc: '2.0', id: rpcId ?? null, error: { code, message } });
 
 /**
- * One MCP message (or a batch). `deps.run(op, args)` runs a development-space operation as the token's operator;
+ * One MCP message (or a batch). `deps.run(op, args)` runs a development-space operation as the token's operator,
+ * `deps.runGoals(op, args)` a goals operation;
  * `deps.special[name](args)` runs upload, fileUrl, deleteFile or transcribe. Returns the reply, or null for a
  * notification.
  */
@@ -166,7 +186,7 @@ export async function handleMcp(message, deps) {
       protocolVersion: MCP_VERSIONS.includes(params?.protocolVersion) ? params.protocolVersion : MCP_PROTOCOL,
       capabilities: { tools: { listChanged: false } },
       serverInfo: SERVER_INFO,
-      instructions: 'Wassel HQ development space: per workspace, the sources gathered (competitors, people met, interviews, reports, files, links), the business processes with their steps, the app screens each step uses, and the development tickets. Read before writing; a process is trusted only once a real operator confirmed it. Each process also has a stage (where the work on it has got to); move it with set_process_stage when the work moves on, with the person\'s agreement. You act as the operator whose token this is, and every change is recorded in the HQ change log.',
+      instructions: 'Wassel HQ development space: per workspace, the sources gathered (competitors, people met, interviews, reports, files, links), the business processes with their steps, the app screens each step uses, and the development tickets. Read before writing; a process is trusted only once a real operator confirmed it. Each process also has a stage (where the work on it has got to); move it with set_process_stage when the work moves on, with the person\'s agreement. Development goals: at the start of a working session call list_goals with person "me" and tell the person which of their goals are quiet, late or stuck. When something new is asked on WhatsApp or in a meeting, offer capture_ask instead of starting on it. At the end of the day, offer to write the daily update for each goal they worked on (and work outside the goals): draft it from what they did, show it, and post_goal_update only after they agree. You act as the operator whose token this is, and every change is recorded in the HQ change log.',
     });
   }
   if (method === 'ping') return rpcResult(rpcId, {});
@@ -185,7 +205,7 @@ export async function handleMcp(message, deps) {
     if (!tool) return rpcError(rpcId, -32602, `Unknown tool: ${String(params?.name)}`);
     try {
       const args = toolArguments(tool, params?.arguments);
-      const value = tool.special ? await deps.special[tool.special](args) : await deps.run(tool.op, args);
+      const value = tool.special ? await deps.special[tool.special](args) : tool.goals ? await deps.runGoals(tool.op, args) : await deps.run(tool.op, args);
       return rpcResult(rpcId, { content: [{ type: 'text', text: JSON.stringify(value) }], structuredContent: { result: value } });
     } catch (error) {
       const code = error instanceof HqDevError ? error.code : refusalCode(error);

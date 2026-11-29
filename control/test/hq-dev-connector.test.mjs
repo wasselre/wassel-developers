@@ -7,13 +7,19 @@ import {
 } from '../supabase/functions/hq-dev/core.mjs';
 
 // Every development-space migration: the operations the database offers.
-const migration = ['20261127120000_hq_dev_space.sql', '20261128120000_hq_dev_whiteboard.sql', '20261128170000_hq_dev_stage.sql']
-  .map((file) => readFileSync(new URL(`../supabase/migrations/${file}`, import.meta.url), 'utf8')).join('\n');
+const read = (files) => files.map((file) => readFileSync(new URL(`../supabase/migrations/${file}`, import.meta.url), 'utf8')).join('\n');
+const migration = read(['20261127120000_hq_dev_space.sql', '20261128120000_hq_dev_whiteboard.sql', '20261128170000_hq_dev_stage.sql']);
+const goalsMigration = read(['20261129150000_hq_dev_goals.sql']);
 
 function fakeDeps() {
   const calls = [];
   return {
     calls,
+    runGoals: async (op, args) => {
+      calls.push(['goals', op, args]);
+      if (op === 'update.post' && !args.happened) throw { message: 'invalid_happened' };
+      return { goals: op, args };
+    },
     run: async (op, args) => {
       calls.push([op, args]);
       if (op === 'process.save' && !args.title) throw { message: 'invalid_title' };
@@ -22,6 +28,26 @@ function fakeDeps() {
     special: { upload: async (args) => ({ uploaded: args.name }), fileUrl: async () => ({ url: 'https://signed.example.test' }), deleteFile: async () => ({}), transcribe: async () => ({ status: 'pending' }) },
   };
 }
+
+describe('development goals tools', () => {
+  it('run through the goals dispatcher, never the development space one', async () => {
+    const deps = fakeDeps();
+    const answer = await handleMcp({ jsonrpc: '2.0', id: 30, method: 'tools/call', params: { name: 'post_goal_update', arguments: { goalId: 'g', happened: 'Shipped it', next: 'Check it', author: 'someone else' } } }, deps);
+    expect(answer.result.structuredContent.result).toEqual({ goals: 'update.post', args: { goalId: 'g', happened: 'Shipped it', next: 'Check it' } });
+    expect(deps.calls).toEqual([['goals', 'update.post', { goalId: 'g', happened: 'Shipped it', next: 'Check it' }]]);
+    const refused = await handleMcp({ jsonrpc: '2.0', id: 31, method: 'tools/call', params: { name: 'post_goal_update', arguments: {} } }, deps);
+    expect(refused.result).toMatchObject({ isError: true, content: [{ text: 'Refused: invalid_happened' }] });
+  });
+
+  it('tell Claude to show the daily update before posting it and to capture new asks', async () => {
+    const init = await handleMcp({ jsonrpc: '2.0', id: 32, method: 'initialize', params: {} }, fakeDeps());
+    expect(init.result.instructions).toMatch(/post_goal_update only after they agree/);
+    expect(init.result.instructions).toMatch(/capture_ask/);
+    expect(TOOLS.find((t) => t.name === 'post_goal_update').description).toMatch(/ALWAYS show the person the draft/);
+    expect(TOOLS.filter((t) => t.goals).map((t) => t.name)).toEqual(['list_goals', 'get_goal', 'post_goal_update', 'edit_goal_update',
+      'set_goal_status', 'tick_goal_check', 'link_goal', 'capture_ask', 'list_asks', 'goals_week', 'save_goal', 'decide_ask', 'list_team']);
+  });
+});
 
 describe('MCP handling', () => {
   it('initializes, lists every tool and ignores notifications', async () => {
@@ -55,7 +81,7 @@ describe('MCP handling', () => {
 
   it('only offers operations the database has, never the token or catalogue-free ones', () => {
     for (const tool of TOOLS.filter((t) => t.op && t.op !== 'whoami')) {
-      expect(migration, tool.op).toContain(`'${tool.op}'`);
+      expect(tool.goals ? goalsMigration : migration, tool.op).toContain(`'${tool.op}'`);
     }
     expect(TOOLS.some((t) => /token/.test(t.op ?? ''))).toBe(false);
     expect(() => toolArguments(TOOLS[0], [1])).toThrow(HqDevError);

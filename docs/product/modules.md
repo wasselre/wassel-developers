@@ -49,7 +49,7 @@ Existing companies are grandfathered: every module is entitled for them, so noth
   `config/ads-billing.json`, `config/marketing-compliance.json`, `config/meta-ads.json`).
   `config/ad-platforms.json` also carries the TikTok and Snapchat `organicEnabled` switches, but a config has
   one owner and most of the file is about ads.
-- **`social_publishing`** owns organic publishing (`/api/instagram`, `publishing.*`, `config/social-adapters.json`).
+- **`social_publishing`** owns organic publishing (`/api/instagram`, `/api/tiktok-media`, `publishing.*`, `config/social-adapters.json`).
   Every adapter from `getSocialAdapter` (`api/_lib/social/adapters/registry.ts`) asks the module before
   `prepare`, `publish` and `metrics`; `status` and `cancel` stay open so a post sent before the module went
   off can still be settled or stopped.

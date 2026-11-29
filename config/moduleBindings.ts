@@ -1147,7 +1147,8 @@ export const modulesConfig = {
       "pages": [],
       "apiPrefixes": [
         "/api/cron/instagram",
-        "/api/instagram"
+        "/api/instagram",
+        "/api/tiktok-media"
       ],
       "permissionPrefixes": [
         {

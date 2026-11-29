@@ -96,4 +96,30 @@ describe('TikTok organic audit and publishing rules', () => {
     await expect(f.adapter.publish(f.post, f.ctx)).resolves.toMatchObject({ state: 'failed', detail: expect.stringContaining('egress') });
     expect(f.requests).toHaveLength(0);
   });
+  it('sends TikTok only a video link on this deployment\'s verified media address (TT-D2)', async () => {
+    const f = syntheticTikTokOrganic();
+    await expect(f.adapter.publish(f.post, f.ctx)).resolves.toMatchObject({ state: 'confirmed' });
+    const init = f.requests.find(request => request.url.endsWith('/video/init/'));
+    expect(init?.body?.source_info).toEqual({ source: 'PULL_FROM_URL', video_url: f.post.media[0]!.url });
+    expect(String((init?.body?.source_info as Record<string, unknown>).video_url)).toMatch(/^https:\/\/app\.invalid\/api\/tiktok-media\//);
+  });
+  it.each([
+    ['a storage address', 'https://faketestproject00000.supabase.co/storage/v1/object/sign/test/approved.mp4?token=synthetic'],
+    ['another host', 'https://cdn.invalid/api/tiktok-media/00000000-0000-4000-8000-000000000008.1794571200.x'],
+    ['a deeper path', 'https://app.invalid/api/tiktok-media/a/b'],
+    ['a query string', 'https://app.invalid/api/tiktok-media/x?y=1'],
+    ['plain http', 'http://app.invalid/api/tiktok-media/x'],
+  ])('refuses %s before any TikTok call, in prepare as in publish', async (_label, url) => {
+    const f = syntheticTikTokOrganic();
+    f.post.media = [{ url, kind: 'video' }];
+    await expect(f.adapter.prepare!(f.post, f.ctx)).rejects.toThrow(/verified address/);
+    await expect(f.adapter.publish(f.post, f.ctx)).resolves.toMatchObject({ state: 'unknown', detail: expect.stringContaining('verified address') });
+    expect(f.requests).toHaveLength(0);
+  });
+  it('needs no media address for a file TikTok receives by upload', async () => {
+    const f = syntheticTikTokOrganic();
+    f.post.data = { ...f.post.data, source: 'FILE_UPLOAD' };
+    f.post.media = [{ url: 'https://faketestproject00000.supabase.co/storage/v1/object/sign/test/approved.mp4?token=synthetic', kind: 'video' }];
+    await expect(f.adapter.publish(f.post, f.ctx)).resolves.toMatchObject({ state: 'confirmed' });
+  });
 });

@@ -88,6 +88,7 @@ export const API_WITHOUT_PERMISSION = {
   'api/broker-portal.ts': 'public: an outside broker opens a secret link; app_broker_portal_public checks the link, broker and mandates',
   'api/broker-portal-send.ts': 'public: the same secret link; app_broker_portal_public checks it',
   'api/tracked-link.ts': 'public: a customer opens a tracked link; app_tracked_link_public decides what shows',
+  'api/tiktok-media.ts': 'public: TikTok\'s servers download one approved video by a signed link that expires after 90 minutes (key derived from APP_CONNECT_STATE_SECRET, bound to the exact file row), only while TikTok posting is on; also TikTok\'s URL-prefix verification file from the environment',
   'api/fleet/monitor.ts': 'machine-only: the fleet monitor reads counts with this company\'s own monitor token; no person uses it, so no role permission',
   'api/platform-data/deletion.ts': 'machine-only: timestamped HMAC from the connect relay (key derived from APP_CONNECT_STATE_SECRET) forwarding a platform\'s data deletion request; no person uses it',
   'api/webhook/waha.ts': 'webhook: signed by the gateway (WAHA_WEBHOOK_SECRET)',

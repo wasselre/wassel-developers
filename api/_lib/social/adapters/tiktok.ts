@@ -1,5 +1,7 @@
 // Platform contract: docs/marketing/platforms/tiktok.md §§2.1–2.11. Built to the published spec, not observed live.
 import { adPlatformEnabled, permitsAdPlatform, tiktokAuditPassed } from '../../../../src/lib/isolation/adPlatforms.js';
+import { deploymentOrigin } from '../../../../src/lib/isolation/deployment.js';
+import { isTikTokMediaUrl } from '../../../../src/lib/isolation/tiktokMedia.js';
 import { createSocialConnectionRequest, permitsSocialAccount } from '../../socialConnections/index.js';
 import {
   createTokenThrottle, defaultOrganicTransport, positiveNumber, publicMediaUrl, readApprovedMedia, record,
@@ -34,6 +36,8 @@ export interface TikTokOrganicOptions {
   recentPostingAccounts?: (ctx: SocialAdapterContext) => Promise<string[]>;
   throttle?: (token: string, endpoint: 'creator' | 'init' | 'status') => Promise<void>;
   now?: () => number;
+  /** This deployment's address, whose /api/tiktok-media/ TikTok verified (TT-D2); APP_ORIGIN by default. */
+  mediaOrigin?: () => string | null;
 }
 
 class TikTokProviderError extends Error {
@@ -128,6 +132,7 @@ export function createTikTokOrganicAdapter(options: TikTokOrganicOptions = {}): 
   const audited = options.auditPassed ?? (() => tiktokAuditPassed());
   const readMedia = options.readMedia ?? ((post: SocialPost, ctx: SocialAdapterContext) => readApprovedMedia(post, ctx, 64 * 1024 * 1024));
   const now = options.now ?? Date.now;
+  const mediaOrigin = options.mediaOrigin ?? deploymentOrigin;
   const throttle = options.throttle ?? (async (token, endpoint) => {
     await (endpoint === 'creator' ? creatorThrottle : endpoint === 'init' ? initThrottle : statusThrottle)(token);
   });
@@ -172,6 +177,10 @@ export function createTikTokOrganicAdapter(options: TikTokOrganicOptions = {}): 
 
   async function validate(post: SocialPost, ctx: SocialAdapterContext) {
     if (post.placement !== 'feed' || post.media.length !== 1 || post.media[0]?.kind !== 'video') throw new Error('TikTok Direct Post requires exactly one approved feed video.');
+    // TikTok pulls the video only from a domain or URL prefix it verified as ours (TT-D2): a storage address would fail there.
+    if ((post.data?.source ?? 'PULL_FROM_URL') === 'PULL_FROM_URL' && !isTikTokMediaUrl(post.media[0]?.url, mediaOrigin())) {
+      throw new Error('TikTok downloads the video only from Wassel\'s own verified address (/api/tiktok-media/). Nothing was sent.');
+    }
     const account = await resolve(ctx);
     const creator = await creatorInfo(ctx);
     if (!audited()) {

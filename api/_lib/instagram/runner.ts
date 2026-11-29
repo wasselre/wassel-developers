@@ -6,6 +6,7 @@ import { AdapterNotEnabled, type SocialAdapterContext, type SocialAdapterPlatfor
 import { bundleErrorText, PERMALINK_HOSTS } from '../social/adapters/bundle.js';
 import { assertPreflight } from '../marketingCompliance/assertPreflight.js';
 import { inHouseSwitchOn, isInHouseDestination } from './route.js';
+import { TikTokMediaLinkError, tiktokMediaUrl } from '../tiktokMedia/link.js';
 
 export interface Job {
   id: string; execution_id: string; content_id: string; publication_id: string;
@@ -104,6 +105,20 @@ export function verifyFile(snapshot: ApprovedFile, file: Record<string,unknown>,
     || file.archived_at || file.storage_bucket !== snapshot.bucket || file.storage_path !== snapshot.path
     || file.mime_type !== snapshot.mime_type || Number(file.size_bytes) !== Number(snapshot.size_bytes)
     || (file.content_etag ?? null) !== snapshot.etag || asset.url) throw new Error('The final file no longer matches its approval. Open a production revision.');
+}
+/**
+ * TikTok downloads a Direct Post video itself, and only from an address it verified as Wassel's (TT-D2):
+ * this deployment's /api/tiktok-media/, never a storage address. The link opens the approved file only.
+ */
+async function tiktokVideoUrl(approved: ApprovedFile): Promise<string> {
+  try {
+    return await tiktokMediaUrl({fileId:approved.file_id,bucket:approved.bucket,path:approved.path,mimeType:approved.mime_type,sizeBytes:approved.size_bytes,etag:approved.etag});
+  } catch (e) {
+    console.error('[publishing] TikTok video link:', e instanceof TikTokMediaLinkError ? e.reason : (e as Error).message);
+    throw new Error(e instanceof TikTokMediaLinkError && e.reason==='not_video'
+      ? 'TikTok takes an MP4, MOV or WebM video. Nothing was sent.'
+      : 'This deployment cannot give TikTok a link to the video yet. Nothing was sent.');
+  }
 }
 function approvedMediaData(m: {approved: ApprovedFile; file: Record<string,unknown>; asset: Record<string,unknown>}): Record<string,unknown> {
   const rawDuration = m.asset.duration_seconds ?? m.file.duration_seconds;
@@ -228,6 +243,10 @@ export async function runJob(db: SupabaseClient, job: Job, provider = liveProvid
       ...(job.snapshot.data || media.length===1 ? {data:{...(job.snapshot.data??{}),...(media.length===1 ? approvedMediaData(media[0]!) : {})}} : {}),
     };
     for (const m of media) {
+      if (inHouse && platform==='tiktok' && m.asset.kind==='video') {
+        socialPost.media.push({url:await tiktokVideoUrl(m.approved),kind:'video'});
+        continue;
+      }
       const signed = await db.storage.from(m.approved.bucket).createSignedUrl(m.approved.path,3600,m.rendered ? {transform:{...RENDITION_BOX,resize:'contain',format:'origin',quality:85}} : undefined);
       if (signed.error || !signed.data?.signedUrl) throw new Error('Unable to prepare approved media for publishing.');
       socialPost.media.push({url:signed.data.signedUrl,kind:m.asset.kind as SocialPost['media'][number]['kind']});

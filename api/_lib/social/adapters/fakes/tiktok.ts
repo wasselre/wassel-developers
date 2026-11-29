@@ -26,7 +26,8 @@ export function syntheticTikTokOrganic() {
   });
   const post: SocialPost = {
     referenceKey: 'app-ig-00000000-0000-4000-8000-000000000001', scheduledAt: '2026-11-13T10:00:00Z', caption: 'Approved synthetic video', placement: 'feed',
-    media: [{ url: 'https://example.com/approved/video.mp4', kind: 'video' }],
+    // A TikTok media link on the test deployment's own address (APP_ORIGIN https://app.invalid; TT-D2).
+    media: [{ url: `https://app.invalid/api/tiktok-media/00000000-0000-4000-8000-000000000008.1794571200.${'A'.repeat(43)}`, kind: 'video' }],
     data: { privacy_level: 'PUBLIC_TO_EVERYONE', video_duration_seconds: 10 },
   };
   const ctx: SocialAdapterContext = {

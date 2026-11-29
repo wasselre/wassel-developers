@@ -237,10 +237,11 @@ export function DoneNotice({ done, onClear }: { done: Done; onClear: () => void 
   const bar = useRef<HTMLDivElement | null>(null);
   const undoButton = useRef<HTMLButtonElement | null>(null);
   const home = useRef<HTMLSpanElement | null>(null);
-  const close = () => {
-    const inside = !!bar.current && bar.current.contains(document.activeElement);
+  const focusInside = () => !!bar.current && bar.current.contains(document.activeElement);
+  // `wasInside` is read before «تراجع» turns busy: a disabled button loses focus to the page (DUI2-2b).
+  const close = (wasInside = focusInside()) => {
     clear.current();
-    if (inside) home.current?.focus();
+    if (wasInside) home.current?.focus();
   };
   const closeRef = useRef(close);
   closeRef.current = close;
@@ -258,8 +259,12 @@ export function DoneNotice({ done, onClear }: { done: Done; onClear: () => void 
     return <>{anchor}<div role="status" className="rounded-xl px-4 py-2 text-base leading-7" style={successStyle}>{done.text}</div></>;
   }
   const undo = async () => {
+    const wasInside = focusInside();
     clearTimeout(timer.current); setBusy(true);
-    try { await done.undo!(); close(); } catch (failure) { setError(refusal(failure)); } finally { setBusy(false); }
+    try { await done.undo!(); close(wasInside); } catch (failure) {
+      setError(refusal(failure));
+      if (wasInside) setTimeout(() => undoButton.current?.focus(), 0);
+    } finally { setBusy(false); }
   };
   return (
     <>{anchor}
@@ -271,7 +276,7 @@ export function DoneNotice({ done, onClear }: { done: Done; onClear: () => void 
             ref={undoButton} disabled={busy} aria-disabled={busy || undefined} onClick={undo}>
             <Busy busy={busy}>{T('تراجع', 'Undo')}</Busy>
           </button>
-          {error && <button type="button" className="inline-flex min-h-11 items-center rounded-xl px-3 text-white focus-visible:outline-2 focus-visible:outline-white sm:min-h-10" onClick={close}>{T('إغلاق', 'Close')}</button>}
+          {error && <button type="button" className="inline-flex min-h-11 items-center rounded-xl px-3 text-white focus-visible:outline-2 focus-visible:outline-white sm:min-h-10" onClick={() => close()}>{T('إغلاق', 'Close')}</button>}
         </div>
         {error && <p className="w-full rounded-lg bg-white px-3 py-1 text-sm" style={{ color: '#8E2F22' }}>{error}</p>}
       </div>

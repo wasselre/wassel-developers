@@ -323,8 +323,12 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
     const a = flow.getInternalNode(edge.source), z = flow.getInternalNode(edge.target);
     if (!box || !a || !z) return false;
     const at = flow.screenToFlowPosition({ x: event.clientX, y: event.clientY });
-    const centre = (n: NonNullable<typeof a>) => ({ x: n.internals.positionAbsolute.x + (n.measured.width ?? 0) / 2, y: n.internals.positionAbsolute.y + (n.measured.height ?? 0) / 2 });
-    const far = Math.hypot(centre(a).x - at.x, centre(a).y - at.y) > Math.hypot(centre(z).x - at.x, centre(z).y - at.y) ? a : z;
+    // Distance from the click to each box's nearest edge (not its centre), so a very wide box doesn't count as far.
+    const gap = (n: NonNullable<typeof a>) => {
+      const x0 = n.internals.positionAbsolute.x, y0 = n.internals.positionAbsolute.y, x1 = x0 + (n.measured.width ?? 0), y1 = y0 + (n.measured.height ?? 0);
+      return Math.hypot(Math.max(x0 - at.x, 0, at.x - x1), Math.max(y0 - at.y, 0, at.y - y1));
+    };
+    const far = gap(a) > gap(z) ? a : z;
     const tl = flow.flowToScreenPosition(far.internals.positionAbsolute);
     const br = flow.flowToScreenPosition({ x: far.internals.positionAbsolute.x + (far.measured.width ?? 0), y: far.internals.positionAbsolute.y + (far.measured.height ?? 0) });
     // On the process map both ends are usually in view, so a click there always goes to the far process.
@@ -929,7 +933,7 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
           <div role="status" className={`absolute left-1/2 ${pending ? 'bottom-40' : 'bottom-24'} z-30 flex w-max max-w-[calc(100%_-_24px)] -translate-x-1/2 flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-brand-shade px-4 py-1.5 text-brand-cream shadow-lg`}>
             <span className="text-sm font-bold">{jumped.inside ? T(`انتقلت إلى «${jumped.name}» في «${jumped.inside}»`, `Moved to “${jumped.name}” in “${jumped.inside}”`) : T(`انتقلت إلى «${jumped.name}»`, `Moved to “${jumped.name}”`)}</span>
             <span className="flex items-center gap-1">
-              <button type="button" onClick={() => { void flow.setViewport(jumped.back, { duration: 500 }); setNodes((ns) => ns.map((n) => (n.selected ? { ...n, selected: false } : n))); setJumped(null); }}
+              <button type="button" onClick={() => { void flow.setViewport(jumped.back, { duration: 500 }); setNodes((ns) => ns.map((n) => (n.selected ? { ...n, selected: false } : n))); setChosenArrow(null); setJumped(null); }}
                 className="min-h-10 rounded-lg px-3 text-sm font-bold underline underline-offset-4 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-white">{T('رجوع', 'Back')}</button>
               {jumped.arrow && <button type="button" onClick={() => arrowOptions(jumped.arrow!)}
                 className="min-h-10 rounded-lg px-3 text-sm font-bold underline underline-offset-4 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-white">{T('خيارات السهم', 'Arrow options')}</button>}
@@ -1085,8 +1089,9 @@ const StepNode = memo(function StepNode({ data, selected, dragging }: NodeProps)
     const node = me.current?.closest<HTMLElement>('.react-flow__node');
     if (!node) return;
     const onFocus = () => { if (node.matches(':focus-visible')) show(node, 0); };
-    node.addEventListener('focus', onFocus); node.addEventListener('blur', hide);
-    return () => { node.removeEventListener('focus', onFocus); node.removeEventListener('blur', hide); window.clearTimeout(wait.current); };
+    const onBlur = () => { shut.current = false; hide(); };
+    node.addEventListener('focus', onFocus); node.addEventListener('blur', onBlur);
+    return () => { node.removeEventListener('focus', onFocus); node.removeEventListener('blur', onBlur); window.clearTimeout(wait.current); };
   }, []);
   const s = b.board.steps.find((x) => x.id === data.id);
   if (!s) return null;
@@ -1735,6 +1740,11 @@ const BOARD_CSS = `
 .wb-note-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 12; overflow: hidden; }
 .wb-anchor.react-flow__handle { opacity: 0; pointer-events: none; width: 1px; height: 1px; min-width: 0; min-height: 0; border: 0; }
 .react-flow__node-process .wb-plus.react-flow__handle { width: calc(22px * var(--inv, 1)); height: calc(22px * var(--inv, 1)); }
+/* On the map a process's "+" sits right against its card and takes clicks only while the card is pointed at or chosen,
+   so an invisible "+" never catches a click meant for an arrow passing by. */
+.react-flow__node-process .wb-plus.react-flow__handle-top { top: calc(-11px * var(--inv, 1)); } .react-flow__node-process .wb-plus.react-flow__handle-bottom { bottom: calc(-11px * var(--inv, 1)); }
+.react-flow__node-process .wb-plus.react-flow__handle-left { left: calc(-11px * var(--inv, 1)); } .react-flow__node-process .wb-plus.react-flow__handle-right { right: calc(-11px * var(--inv, 1)); }
+.react-flow__node-process:not(:hover):not(.selected) .wb-plus:not(:focus-visible) { pointer-events: none; }
 .react-flow__edgelabel-renderer { z-index: 1000; }
 .react-flow__node.selectable:focus-visible, .react-flow__node:focus-visible { outline: 3px solid #B8734F !important; outline-offset: 4px; border-radius: 12px; }
 .wb-plus:focus-visible { opacity: 1 !important; outline: 3px solid #B8734F; outline-offset: 2px; }

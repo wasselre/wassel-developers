@@ -101,14 +101,17 @@ export function routeHref(route: HqRoute): string {
 export type Navigate = (route: HqRoute) => void;
 
 /** A link inside HQ that keeps the browser's own link behaviour (open in new tab) and routes in place otherwise. */
-export function HqLink({ to, navigate, className, children, linkRef }: {
+export function HqLink({ to, navigate, className, children, linkRef, current }: {
   to: HqRoute; navigate: Navigate; className?: string; children: ReactNode;
   linkRef?: (node: HTMLAnchorElement | null) => void;
+  /** Marks the link as the page shown (a tab). */
+  current?: boolean;
 }) {
   return (
     <a
       ref={linkRef}
       href={routeHref(to)}
+      aria-current={current ? 'page' : undefined}
       className={className}
       onClick={(event) => {
         if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;

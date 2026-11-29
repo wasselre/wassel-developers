@@ -1,7 +1,9 @@
 // New asks: whatever comes up on WhatsApp, on a call or in a meeting goes here in one line instead of being started.
-// Whoever manages goals decides each one: a new goal, added to a goal, later, or no.
+// Whoever manages goals decides each one: a new goal, added to a goal (as a done-when check, a development ticket or
+// just a note), later, or no. "Later" and "no" can be undone; a decided ask stays on screen with what happened.
 import { Inbox, Plus } from 'lucide-react';
 import { useState } from 'react';
+import { loadWorkspaces, type DevWorkspace } from '../../../data/dev';
 import type { HqSource } from '../../../data/hq';
 import {
   ASK_WHERE, addDays, decideAsk, loadAsks, loadGoals, loadTeam, saveAsk, shortName, type Ask, type AskDecision, type AskWhere, type Goal, type GoalPerson,
@@ -9,16 +11,20 @@ import {
 import { useHqText } from '../../../hqI18n';
 import { HqLink, type Navigate } from '../routes';
 import { Busy, Chip, Choices, Empty, Loaded, Notice, TextField, card, mainButton, outlineButton, quietButton, useLoad } from '../ui';
-import { Meta, PickOne, formatDate, useRefusal, useT } from '../dev/devUi';
-import { DayField, dayValid, whereWords } from './goalUi';
+import { Meta, PickOne, formatDate, toLines, useRefusal, useT } from '../dev/devUi';
+import { DayField, DoneNotice, Why, dayValid, whereWords, type Done } from './goalUi';
 
 type Filter = 'open' | 'decided';
+type Extra = { goals: Goal[]; team: GoalPerson[]; spaces: DevWorkspace[] };
 
 export default function AsksTab({ source, canManage, navigate, today }: { source: HqSource; canManage: boolean; navigate: Navigate; today: string }) {
   const T = useT();
   const [filter, setFilter] = useState<Filter>('open');
   const [state, reload, replace] = useLoad(() => loadAsks(source, filter), [source, filter]);
-  const [extra] = useLoad(async () => canManage ? { goals: (await loadGoals(source)).goals, team: await loadTeam(source) } : { goals: [] as Goal[], team: [] as GoalPerson[] }, [source, canManage]);
+  const [extra] = useLoad<Extra>(async () => canManage
+    ? { goals: (await loadGoals(source)).goals, team: await loadTeam(source), spaces: await loadWorkspaces(source) }
+    : { goals: [], team: [], spaces: [] }, [source, canManage]);
+  const data: Extra = extra.kind === 'ready' ? extra.data : { goals: [], team: [], spaces: [] };
   return (
     <div className="space-y-5">
       <AddAsk source={source} onAdded={(ask) => { if (filter === 'open' && state.kind === 'ready') replace([ask, ...state.data]); else reload(); }} />
@@ -26,15 +32,15 @@ export default function AsksTab({ source, canManage, navigate, today }: { source
         { value: 'open' as const, label: T('تنتظر القرار', 'Waiting for a decision') },
         { value: 'decided' as const, label: T('تقرّر فيها', 'Decided') },
       ]} />
+      {!canManage && <p className="text-base leading-7 text-brand-earth">{T('يقرّر فيها من لديه صلاحية إدارة الأهداف.', 'Whoever manages goals decides them.')}</p>}
       <Loaded state={state} onRetry={reload}>{(asks) => asks.length === 0
         ? <Empty icon={<Inbox aria-hidden="true" className="mx-auto text-brand-copper" size={24} />} title={filter === 'open' ? T('لا طلبات تنتظر', 'No asks waiting') : T('لم يُقرَّر في طلب بعد', 'No ask decided yet')} />
         : (
           <ul className="space-y-3">
             {asks.map((ask) => (
               <li key={ask.id}>
-                <AskRow ask={ask} source={source} canManage={canManage} navigate={navigate} today={today}
-                  goals={extra.kind === 'ready' ? extra.data.goals : []} team={extra.kind === 'ready' ? extra.data.team : []}
-                  onDecided={(next) => replace(asks.flatMap((a) => (a.id !== next.id ? [a] : filter === 'open' && next.decision !== 'later' ? [] : [next])))} />
+                <AskRow ask={ask} source={source} canManage={canManage} navigate={navigate} today={today} data={data}
+                  onChanged={(next) => replace(asks.map((a) => (a.id === next.id ? next : a)))} />
               </li>
             ))}
           </ul>
@@ -53,6 +59,7 @@ function AddAsk({ source, onAdded }: { source: HqSource; onAdded: (ask: Ask) => 
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
+  const reason = title.trim().length < 3 ? T('اكتب المطلوب (3 أحرف على الأقل) لتضيفه.', 'Write what is asked (at least 3 characters) to add it.') : null;
   const save = async () => {
     setBusy(true); setMessage(null);
     try {
@@ -77,9 +84,10 @@ function AddAsk({ source, onAdded }: { source: HqSource; onAdded: (ask: Ask) => 
       </div>
       <TextField id="ask-note" label={T('ملاحظة (اختياري)', 'Note (optional)')} value={note} onChange={setNote} multiline />
       {message && <Notice tone={message.tone}>{message.text}</Notice>}
-      <button type="button" className={mainButton} disabled={busy || title.trim().length < 3} aria-disabled={busy || undefined} onClick={save}>
+      <button type="button" className={mainButton} disabled={busy || Boolean(reason)} aria-disabled={busy || undefined} onClick={save}>
         <Busy busy={busy}><Plus aria-hidden="true" size={18} />{T('أضف إلى الطلبات الجديدة', 'Add to New asks')}</Busy>
       </button>
+      <Why reason={reason} />
     </section>
   );
 }
@@ -91,32 +99,64 @@ const decisionWords: Record<AskDecision, [string, string]> = {
   no: ['لا', 'No'],
 };
 
-function AskRow({ ask, source, canManage, navigate, today, goals, team, onDecided }: {
-  ask: Ask; source: HqSource; canManage: boolean; navigate: Navigate; today: string; goals: Goal[]; team: GoalPerson[]; onDecided: (ask: Ask) => void;
+type Mode = 'none' | 'new_goal' | 'added' | 'no';
+type AddAs = 'check' | 'ticket' | 'note';
+
+function AskRow({ ask, source, canManage, navigate, today, data, onChanged }: {
+  ask: Ask; source: HqSource; canManage: boolean; navigate: Navigate; today: string; data: Extra; onChanged: (ask: Ask) => void;
 }) {
   const T = useT();
   const { language } = useHqText();
   const refusal = useRefusal();
-  const [mode, setMode] = useState<'none' | 'new_goal' | 'added'>('none');
+  const [mode, setMode] = useState<Mode>('none');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [done, setDone] = useState<Done>(null);
+  // New goal
+  const [title, setTitle] = useState(ask.title);
   const [endGoal, setEndGoal] = useState('');
   const [owner, setOwner] = useState('');
   const [target, setTarget] = useState(addDays(today, 30));
+  const [checks, setChecks] = useState('');
+  // Add to a goal
   const [goalId, setGoalId] = useState('');
-  const [asCheck, setAsCheck] = useState(true);
-  const open = ask.decision === null || ask.decision === 'later';
+  const [addAs, setAddAs] = useState<AddAs>('check');
+  const [workspace, setWorkspace] = useState('');
+  // No
+  const [why, setWhy] = useState('');
+  const open = ask.decision === null || ask.decision === 'later' || ask.decision === 'no';
+  const chosenGoal = data.goals.find((g) => g.id === goalId);
+  const ticketSpace = workspace || chosenGoal?.workspace || '';
+
   const decide = async (decision: AskDecision, extra: Record<string, unknown> = {}) => {
     setBusy(true); setError('');
     try {
-      onDecided(await decideAsk(source, { id: ask.id, decision, ...extra }));
+      const next = await decideAsk(source, { id: ask.id, decision, ...extra });
+      onChanged(next);
       setMode('none');
+      if (decision === 'later' || decision === 'no') {
+        setDone({
+          text: decision === 'later' ? T(`أجّلنا «${ask.title}».`, `Moved “${ask.title}” to later.`) : T(`قرّرنا: لا لـ«${ask.title}».`, `Decided no on “${ask.title}”.`),
+          undo: async () => { onChanged(await decideAsk(source, { id: ask.id, decision: 'reopen' })); },
+        });
+      } else {
+        setDone({ text: decision === 'new_goal' ? T(`صار «${next.goalTitle}» هدفاً جديداً.`, `“${next.goalTitle}” is now a goal.`) : T(`أضفناه إلى «${next.goalTitle}».`, `Added it to “${next.goalTitle}”.`) });
+      }
     } catch (failure) {
       setError(refusal(failure));
     } finally {
       setBusy(false);
     }
   };
+
+  const checkLines = toLines(checks);
+  const newReason = title.trim().length < 2 ? T('اكتب اسم الهدف.', 'Write the goal’s name.')
+    : endGoal.trim().length < 10 ? T('اكتب الهدف النهائي (10 أحرف على الأقل).', 'Write the end goal (at least 10 characters).')
+    : !owner ? T('اختر المسؤول عن الهدف.', 'Choose who is responsible.')
+    : !dayValid(target, today, { optional: true }) ? T('اكتب التاريخ المستهدف بالشكل 2026-12-15، من اليوم أو بعده.', 'Type the target date as 2026-12-15, today or later.')
+    : checkLines.length > 12 ? T('12 نقطة على الأكثر.', 'At most 12 checks.') : null;
+  const addReason = !goalId ? T('اختر الهدف.', 'Choose the goal.') : addAs === 'ticket' && !ticketSpace ? T('اختر مساحة العمل للتذكرة.', 'Choose the ticket’s workspace.') : null;
+
   return (
     <article className={`${card} space-y-3 p-4`}>
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -126,45 +166,67 @@ function AskRow({ ask, source, canManage, navigate, today, goals, team, onDecide
             ask.createdByEmail && T(`كتبه ${shortName(ask.createdByEmail)}`, `written by ${shortName(ask.createdByEmail)}`), ask.via === 'connector' && T('عبر Claude', 'via Claude')]} />
           {ask.note && <p className="mt-1 text-base leading-7">{ask.note}</p>}
         </div>
-        {ask.decision && <Chip tone={ask.decision === 'no' ? 'neutral' : ask.decision === 'later' ? 'neutral' : 'success'}>{T(...decisionWords[ask.decision])}</Chip>}
+        {ask.decision && <Chip tone={ask.decision === 'new_goal' || ask.decision === 'added' ? 'success' : 'neutral'}>{T(...decisionWords[ask.decision])}</Chip>}
       </div>
-      {ask.goalId && <p className="text-base"><HqLink to={{ name: 'goal', id: ask.goalId }} navigate={navigate} className="font-bold text-brand-earth underline underline-offset-4">{ask.goalTitle}</HqLink></p>}
-      {ask.decisionNote && <p className="text-base text-brand-earth">{ask.decisionNote}</p>}
+      {ask.goalId && <p className="text-base"><HqLink to={{ name: 'goal', id: ask.goalId }} navigate={navigate} className="font-bold text-brand-earth underline underline-offset-4">{T('افتح الهدف', 'Open the goal')}: {ask.goalTitle}</HqLink></p>}
+      {ask.decisionNote && <p className="text-base text-brand-earth">{T('السبب:', 'Reason:')} {ask.decisionNote}</p>}
+      <DoneNotice done={done} onClear={() => setDone(null)} />
       {canManage && open && mode === 'none' && (
         <div className="flex flex-wrap gap-2" role="group" aria-label={T('القرار', 'Decision')}>
           <button type="button" className={outlineButton} disabled={busy} onClick={() => setMode('new_goal')}>{T('هدف جديد', 'New goal')}</button>
           <button type="button" className={outlineButton} disabled={busy} onClick={() => setMode('added')}>{T('أضِفه إلى هدف', 'Add to a goal')}</button>
           {ask.decision !== 'later' && <button type="button" className={outlineButton} disabled={busy} onClick={() => decide('later')}>{T('لاحقاً', 'Later')}</button>}
-          <button type="button" className={outlineButton} disabled={busy} onClick={() => decide('no')}>{T('لا', 'No')}</button>
+          {ask.decision !== 'no' && <button type="button" className={outlineButton} disabled={busy} onClick={() => setMode('no')}>{T('لا', 'No')}</button>}
+        </div>
+      )}
+      {mode === 'no' && (
+        <div className="space-y-3 rounded-xl border border-brand-earth/20 p-3">
+          <TextField id={`ask-why-${ask.id}`} label={T('لماذا؟ (اختياري، يراه من كتب الطلب)', 'Why? (optional, the person who wrote it sees it)')} value={why} onChange={setWhy} />
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={outlineButton} disabled={busy} onClick={() => decide('no', why.trim() ? { note: why.trim() } : {})}><Busy busy={busy}>{T('قرّر: لا', 'Decide no')}</Busy></button>
+            <button type="button" className={quietButton} onClick={() => setMode('none')}>{T('إلغاء', 'Cancel')}</button>
+          </div>
         </div>
       )}
       {mode === 'new_goal' && (
         <div className="space-y-3 rounded-xl border border-brand-earth/20 p-3">
-          <TextField id={`ask-end-${ask.id}`} label={T('الهدف النهائي: ما شكل النهاية؟', 'End goal: what does done look like?')} value={endGoal} onChange={setEndGoal} multiline />
-          <PickOne id={`ask-owner-${ask.id}`} label={T('المسؤول', 'Responsible')} value={owner} onChange={setOwner} emptyLabel={T('لاحقاً', 'Later')}
-            options={team.map((p) => ({ value: p.userId, label: shortName(p.email), hint: p.email }))} />
+          <TextField id={`ask-title-${ask.id}`} label={T('اسم الهدف', 'Goal name')} value={title} onChange={setTitle} />
+          <TextField id={`ask-end-${ask.id}`} label={T('الهدف النهائي: ما شكل النهاية؟ (10 أحرف على الأقل)', 'End goal: what does done look like? (at least 10 characters)')} value={endGoal} onChange={setEndGoal} multiline />
+          <TextField id={`ask-checks-${ask.id}`} label={T('ينتهي عندما (نقطة في كل سطر، من 3 إلى 6)', 'Done when (one check per line, 3 to 6)')} value={checks} onChange={setChecks} multiline />
+          <PickOne id={`ask-owner-${ask.id}`} label={T('المسؤول', 'Responsible')} value={owner} onChange={setOwner}
+            options={data.team.map((p) => ({ value: p.userId, label: shortName(p.email) }))} />
           <DayField id={`ask-target-${ask.id}`} label={T('التاريخ المستهدف', 'Target date')} value={target} onChange={setTarget} today={today} optional />
           <div className="flex flex-wrap gap-2">
-            <button type="button" className={mainButton} disabled={busy || endGoal.trim().length < 10 || !dayValid(target, today, { optional: true })}
-              onClick={() => decide('new_goal', { endGoal: endGoal.trim(), ...(owner ? { ownerId: owner } : {}), ...(target.trim() ? { targetOn: target.trim() } : {}) })}>
+            <button type="button" className={outlineButton} disabled={busy || Boolean(newReason)}
+              onClick={() => decide('new_goal', { title: title.trim(), endGoal: endGoal.trim(), ownerId: owner, checks: checkLines, ...(target.trim() ? { targetOn: target.trim() } : {}) })}>
               <Busy busy={busy}>{T('أنشئ الهدف', 'Create the goal')}</Busy>
             </button>
             <button type="button" className={quietButton} onClick={() => setMode('none')}>{T('إلغاء', 'Cancel')}</button>
           </div>
+          <Why reason={newReason} />
         </div>
       )}
       {mode === 'added' && (
         <div className="space-y-3 rounded-xl border border-brand-earth/20 p-3">
           <PickOne id={`ask-goal-${ask.id}`} label={T('إلى أي هدف؟', 'To which goal?')} value={goalId} onChange={setGoalId}
-            options={goals.map((g) => ({ value: g.id, label: g.title }))} />
-          <label className="flex min-h-11 items-center gap-2 text-base">
-            <input type="checkbox" className="size-5 accent-[#6B4226]" checked={asCheck} onChange={(event) => setAsCheck(event.target.checked)} />
-            {T('أضِفه أيضاً نقطةً في «ينتهي عندما»', 'Also add it as a done-when check')}
-          </label>
+            options={data.goals.map((g) => ({ value: g.id, label: g.title }))} />
+          <Choices label={T('كيف؟', 'How?')} value={addAs} onChange={setAddAs} options={[
+            { value: 'check' as const, label: T('نقطة في «ينتهي عندما»', 'A done-when check') },
+            { value: 'ticket' as const, label: T('تذكرة تطوير', 'A development ticket') },
+            { value: 'note' as const, label: T('ملاحظة في سجل الهدف', 'A note in the goal’s log') },
+          ]} />
+          {addAs === 'ticket' && (
+            <PickOne id={`ask-space-${ask.id}`} label={T('مساحة العمل للتذكرة', 'The ticket’s workspace')} value={ticketSpace} onChange={setWorkspace}
+              options={data.spaces.map((s) => ({ value: s.key, label: language === 'ar' ? s.nameAr : s.nameEn }))} />
+          )}
           <div className="flex flex-wrap gap-2">
-            <button type="button" className={mainButton} disabled={busy || !goalId} onClick={() => decide('added', { goalId, asCheck })}><Busy busy={busy}>{T('أضِفه إلى الهدف', 'Add it to the goal')}</Busy></button>
+            <button type="button" className={outlineButton} disabled={busy || Boolean(addReason)}
+              onClick={() => decide('added', { goalId, asCheck: addAs === 'check', asTicket: addAs === 'ticket', ...(addAs === 'ticket' ? { workspace: ticketSpace } : {}) })}>
+              <Busy busy={busy}>{T('أضِفه إلى الهدف', 'Add it to the goal')}</Busy>
+            </button>
             <button type="button" className={quietButton} onClick={() => setMode('none')}>{T('إلغاء', 'Cancel')}</button>
           </div>
+          <Why reason={addReason} />
         </div>
       )}
       {error && <Notice tone="danger">{error}</Notice>}

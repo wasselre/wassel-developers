@@ -10,6 +10,8 @@ export const WORKING_STATUSES: GoalStatus[] = ['on_track', 'at_risk', 'stuck', '
 export type AskWhere = 'whatsapp' | 'meeting' | 'call' | 'other';
 export const ASK_WHERE: AskWhere[] = ['whatsapp', 'meeting', 'call', 'other'];
 export type AskDecision = 'new_goal' | 'added' | 'later' | 'no';
+/** Undo of later or no: the ask waits for a decision again. */
+export type AskDecisionCall = AskDecision | 'reopen';
 
 export type GoalPerson = { userId: string; email: string };
 export type GoalLastUpdate = { id: string; day: string; at: string; happened: string; blocked: string; next: string; authorEmail: string | null; via: 'app' | 'connector' };
@@ -20,7 +22,7 @@ export type Goal = {
   startOn: string; targetOn: string | null; sort: number; daysLeft: number | null;
   late: boolean; quiet: boolean; now: boolean;
   checks: { done: number; total: number }; tickets: { done: number; total: number };
-  lastUpdate: GoalLastUpdate | null; endGoalChanges: number;
+  lastUpdate: GoalLastUpdate | null; endGoalChanges: number; endGoalChanged: { at: string; byEmail: string | null } | null;
   doneAt: string | null; doneNote: string; createdAt: string; updatedAt: string; version: number;
 };
 
@@ -53,8 +55,8 @@ export type GoalList = {
 };
 
 export type GoalWeek = {
-  since: string; today: string;
-  people: { userId: string; email: string | null; onGoals: number; outside: number; days: number; updates: GoalUpdate[] }[];
+  since: string; today: string; workingDays: number;
+  people: { userId: string; email: string | null; onGoals: number; outside: number; days: number; goals: number; updates: GoalUpdate[] }[];
 };
 
 /** One goals operation. */
@@ -78,7 +80,7 @@ export const editUpdate = (s: HqSource, values: { id: string; happened?: string;
 export const loadWeek = (s: HqSource, since?: string) => goalsOp<GoalWeek>(s, 'goals.week', since ? { since } : {});
 export const loadAsks = (s: HqSource, filter: 'open' | 'decided' | 'all' = 'open') => goalsOp<Ask[]>(s, 'asks.list', { filter });
 export const saveAsk = (s: HqSource, values: { id?: string; title: string; askedBy?: string; whereFrom?: AskWhere; note?: string }) => goalsOp<Ask>(s, 'ask.save', values);
-export const decideAsk = (s: HqSource, values: { id: string; decision: AskDecision; goalId?: string; asCheck?: boolean; endGoal?: string; title?: string; ownerId?: string; targetOn?: string; note?: string }) => goalsOp<Ask>(s, 'ask.decide', values);
+export const decideAsk = (s: HqSource, values: { id: string; decision: AskDecisionCall; goalId?: string; asCheck?: boolean; asTicket?: boolean; workspace?: string; endGoal?: string; title?: string; ownerId?: string; targetOn?: string; checks?: string[]; note?: string }) => goalsOp<Ask>(s, 'ask.decide', values);
 export const deleteAsk = (s: HqSource, id: string) => goalsOp<unknown>(s, 'ask.delete', { id });
 export const loadTeam = (s: HqSource) => goalsOp<GoalPerson[]>(s, 'goals.people');
 

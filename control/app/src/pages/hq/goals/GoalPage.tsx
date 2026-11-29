@@ -1,20 +1,19 @@
 // One goal: the full end goal (and how it was worded before), the done-when checks, today's update and the log,
-// its status, links and the asks added to it. Managers also create, edit, confirm done and delete it here.
+// its status, links and the asks added to it. Whoever manages goals also creates, edits, finishes and deletes it.
+// One main button per state (P1.2): "Save today's update" on a goal, "Create/Save the goal" in the form.
 import { ArrowLeft, ArrowRight, ExternalLink, Plus, Trash2 } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { loadWorkspaces, type DevWorkspace } from '../../../data/dev';
 import type { HqSource } from '../../../data/hq';
 import {
-  WORKING_STATUSES, addDays, deleteCheck, deleteGoal, editUpdate, linkGoal, loadGoal, loadGoals, loadTeam, postUpdate, saveCheck, saveGoal,
-  setGoalStatus, shortName, tickCheck, unlinkGoal, type GoalDetail, type GoalPerson, type GoalStatus, type GoalUpdate,
+  WORKING_STATUSES, addDays, deleteCheck, deleteGoal, linkGoal, loadGoal, loadGoals, loadTeam, postUpdate, saveCheck, saveGoal,
+  setGoalStatus, shortName, tickCheck, unlinkGoal, type GoalDetail, type GoalLink, type GoalPerson, type GoalStatus,
 } from '../../../data/goals';
 import { useHqText } from '../../../hqI18n';
 import { HqLink, type Navigate } from '../routes';
-import { Busy, Chip, Choices, Loaded, Notice, PageTitle, TextField, card, mainButton, outlineButton, quietButton, useLoad } from '../ui';
+import { Busy, Chip, Choices, Empty, Loaded, Notice, PageTitle, TextField, card, dangerButton, dangerStyle, mainButton, outlineButton, quietButton, useLoad } from '../ui';
 import { ConfirmAction, Meta, PickOne, Section, formatDate, toLines, useRefusal, useT } from '../dev/devUi';
-import { DayField, GoalFlags, dayValid, goalStatusWords, useDayWords, useDueWords, useEventWords } from './goalUi';
-
-type Message = { tone: 'success' | 'danger'; text: string } | null;
+import { DayField, DoneNotice, GoalFlags, UpdateEntry, Why, dayValid, goalStatusWords, useDayWords, useDueWords, useEventWords, type Done } from './goalUi';
 
 export default function GoalPage({ source, id, navigate }: { source: HqSource; id: string; navigate: Navigate }) {
   if (id === 'new') return <NewGoal source={source} navigate={navigate} />;
@@ -32,11 +31,25 @@ function BackLink({ navigate }: { navigate: Navigate }) {
   );
 }
 
-/** The team and today's date for the forms. */
+/** A wide screen (two columns) or a phone (one column, today's update first). */
+function useWide(): boolean {
+  const query = '(min-width: 1024px)';
+  const [wide, setWide] = useState(() => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(query).matches);
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const list = window.matchMedia(query);
+    const change = () => setWide(list.matches);
+    list.addEventListener?.('change', change);
+    return () => list.removeEventListener?.('change', change);
+  }, []);
+  return wide;
+}
+
+/** The team, the workspaces and today's date for the forms. */
 function useFormData(source: HqSource) {
   return useLoad(async () => {
     const [list, team, spaces] = await Promise.all([loadGoals(source), loadTeam(source), loadWorkspaces(source)]);
-    return { today: list.today, team, spaces };
+    return { today: list.today, me: list.me, team, spaces };
   }, [source]);
 }
 
@@ -68,20 +81,25 @@ function GoalForm({ source, today, team, spaces, goal, onSaved, onCancel }: {
   const [owner, setOwner] = useState(goal?.ownerId ?? '');
   const [helpers, setHelpers] = useState<string[]>(goal?.helpers.map((h) => h.userId) ?? []);
   const [start, setStart] = useState(goal?.startOn ?? today);
-  const [target, setTarget] = useState(goal?.targetOn ?? addDays(today, 30));
+  const [target, setTarget] = useState(goal ? goal.targetOn ?? '' : addDays(today, 30));
   const [workspace, setWorkspace] = useState(goal?.workspace ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const checkLines = toLines(checks);
   const startOk = dayValid(start, today, { allowPast: true });
   const targetOk = dayValid(target, today, { optional: true, allowPast: true }) && (!target.trim() || !startOk || target.trim() >= start.trim());
-  const ready = title.trim().length >= 2 && endGoal.trim().length >= 10 && startOk && targetOk && checkLines.length <= 12;
+  const reason = title.trim().length < 2 ? T('اكتب اسم الهدف (حرفان على الأقل).', 'Write the goal’s name (at least 2 characters).')
+    : endGoal.trim().length < 10 ? T('اكتب الهدف النهائي (10 أحرف على الأقل).', 'Write the end goal (at least 10 characters).')
+    : !owner ? T('اختر المسؤول عن الهدف.', 'Choose who is responsible.')
+    : !startOk ? T('اكتب تاريخ البدء بالشكل 2026-12-15.', 'Type the start date as 2026-12-15.')
+    : !targetOk ? T('التاريخ المستهدف بالشكل 2026-12-15، في يوم البدء أو بعده.', 'The target date as 2026-12-15, on or after the start date.')
+    : checkLines.length > 12 ? T('12 نقطة على الأكثر في «ينتهي عندما».', 'At most 12 done-when checks.') : null;
   const save = async () => {
     setBusy(true); setError('');
     try {
       const saved = await saveGoal(source, {
         ...(goal ? { id: goal.id, version: goal.version } : { checks: checkLines }),
-        title: title.trim(), endGoal: endGoal.trim(), ownerId: owner || null, helpers: helpers.filter((h) => h !== owner),
+        title: title.trim(), endGoal: endGoal.trim(), ownerId: owner, helpers: helpers.filter((h) => h !== owner),
         startOn: start.trim(), targetOn: target.trim() || null, workspace: workspace || null,
       });
       onSaved(saved.id);
@@ -92,16 +110,20 @@ function GoalForm({ source, today, team, spaces, goal, onSaved, onCancel }: {
     }
   };
   return (
-    <form className={`${card} space-y-4 p-4 sm:p-5`} onSubmit={(event) => { event.preventDefault(); if (ready && !busy) void save(); }}>
+    <form className={`${card} space-y-4 p-4 sm:p-5`} onSubmit={(event) => { event.preventDefault(); if (!reason && !busy) void save(); }}>
       <TextField id="goal-title" label={T('الاسم', 'Name')} hint={T('مثال: واتساب عبر Meta API', 'For example: WhatsApp through the Meta API')} value={title} onChange={setTitle} />
       <TextField id="goal-end" label={T('الهدف النهائي', 'End goal')} multiline value={endGoal} onChange={setEndGoal}
-        hint={goal ? T('إن غيّرته يبقى النص القديم محفوظاً ويظهر للجميع.', 'If you change it, the old words are kept and shown to everyone.') : T('الصورة الكاملة للنهاية: ماذا يستطيع العميل أو الفريق أن يفعل عندما ينتهي؟', 'The full picture of done: what can the client or the team do once it is finished?')} />
-      {!goal && <TextField id="goal-checks" label={T('ينتهي عندما (نقطة في كل سطر)', 'Done when (one check per line)')} multiline value={checks} onChange={setChecks}
-        hint={T('من 3 إلى 6 نقاط تقيس التقدّم. مثال: ربط رقم تجريبي.', '3 to 6 checks that measure progress. For example: test number connected.')} />}
-      <PickOne id="goal-owner" label={T('المسؤول', 'Responsible')} value={owner} onChange={setOwner} emptyLabel={T('لم يُحدَّد', 'Not set')}
-        options={team.map((p) => ({ value: p.userId, label: shortName(p.email), hint: p.email }))} />
+        hint={goal ? T('إن غيّرته يبقى النص القديم محفوظاً ويظهر للجميع. 10 أحرف على الأقل.', 'If you change it, the old words are kept and shown to everyone. At least 10 characters.') : T('الصورة الكاملة للنهاية: ماذا يستطيع العميل أو الفريق أن يفعل عندما ينتهي؟ 10 أحرف على الأقل.', 'The full picture of done: what can the client or the team do once it is finished? At least 10 characters.')} />
+      {!goal && (
+        <TextField id="goal-checks" label={T('ينتهي عندما (نقطة في كل سطر)', 'Done when (one check per line)')} multiline value={checks} onChange={setChecks}
+          hint={checkLines.length > 0 && (checkLines.length < 3 || checkLines.length > 6)
+            ? T(`كتبت ${checkLines.length}. المتفق عليه من 3 إلى 6 نقاط.`, `You wrote ${checkLines.length}. The agreed range is 3 to 6 checks.`)
+            : T('من 3 إلى 6 نقاط تقيس التقدّم. مثال: ربط رقم تجريبي.', '3 to 6 checks that measure progress. For example: test number connected.')} />
+      )}
+      <PickOne id="goal-owner" label={T('المسؤول (شخص واحد)', 'Responsible (one person)')} value={owner} onChange={setOwner}
+        options={team.map((p) => ({ value: p.userId, label: shortName(p.email) }))} />
       <fieldset>
-        <legend className="mb-2 text-sm font-bold text-brand-earth">{T('من يساعد', 'Who helps')}</legend>
+        <legend className="mb-2 text-sm font-bold text-brand-earth">{T('من يساعد (اختياري)', 'Who helps (optional)')}</legend>
         <div className="flex flex-wrap gap-2">
           {team.filter((p) => p.userId !== owner).map((p) => {
             const on = helpers.includes(p.userId);
@@ -116,50 +138,55 @@ function GoalForm({ source, today, team, spaces, goal, onSaved, onCancel }: {
         </div>
       </fieldset>
       <div className="grid gap-4 sm:grid-cols-2">
-        <DayField id="goal-start" label={T('تاريخ البدء', 'Start date')} value={start} onChange={setStart} today={today} allowPast />
-        <DayField id="goal-target" label={T('التاريخ المستهدف', 'Target date')} value={target} onChange={setTarget} today={today} allowPast optional />
+        <DayField id="goal-start" label={T('تاريخ البدء', 'Start date')} value={start} onChange={setStart} today={today} allowPast starting />
+        <DayField id="goal-target" label={T('التاريخ المستهدف (اختياري)', 'Target date (optional)')} value={target} onChange={setTarget} today={today} allowPast optional />
       </div>
-      {!targetOk && target.trim() && <Notice tone="danger">{T('التاريخ المستهدف يكون بعد تاريخ البدء.', 'The target date comes after the start date.')}</Notice>}
       <PickOne id="goal-workspace" label={T('مساحة العمل (اختياري)', 'Workspace (optional)')} value={workspace} onChange={setWorkspace} emptyLabel={T('أكثر من مساحة أو لا شيء', 'Several or none')}
         options={spaces.map((s) => ({ value: s.key, label: language === 'ar' ? s.nameAr : s.nameEn }))} />
       {error && <Notice tone="danger">{error}</Notice>}
       <div className="flex flex-wrap gap-2">
-        <button type="submit" className={mainButton} disabled={!ready || busy} aria-disabled={busy || undefined}>
+        <button type="submit" className={mainButton} disabled={Boolean(reason) || busy} aria-disabled={busy || undefined}>
           <Busy busy={busy}>{goal ? T('حفظ الهدف', 'Save the goal') : T('أنشئ الهدف', 'Create the goal')}</Busy>
         </button>
         <button type="button" className={quietButton} onClick={onCancel}>{T('إلغاء', 'Cancel')}</button>
       </div>
+      <Why reason={reason} />
     </form>
   );
 }
 
 function ExistingGoal({ source, id, navigate }: { source: HqSource; id: string; navigate: Navigate }) {
-  const [state, reload, replace, refresh] = useLoad(() => loadGoal(source, id), [source, id]);
-  const [today] = useLoad(async () => (await loadGoals(source, { status: 'finished' })).today, [source]);
+  const T = useT();
+  const [state, reload, , refresh] = useLoad(async () => {
+    const [goal, list] = await Promise.all([loadGoal(source, id), loadGoals(source, { status: 'finished' })]);
+    return { goal, today: list.today };
+  }, [source, id]);
   return (
     <>
       <BackLink navigate={navigate} />
-      <Loaded state={state} onRetry={reload}>{(goal) => (
-        <GoalView source={source} goal={goal} today={today.kind === 'ready' ? today.data : goal.startOn} navigate={navigate} reload={refresh} replace={replace} />
+      <Loaded state={state} onRetry={reload} missing={
+        <Empty title={T('هذا الهدف لم يعد موجوداً', 'This goal no longer exists')} hint={T('ربما حُذف. ارجع إلى كل الأهداف.', 'It may have been deleted. Go back to all goals.')}
+          action={<HqLink className={outlineButton} navigate={navigate} to={{ name: 'goals' }}>{T('كل الأهداف', 'All goals')}</HqLink>} />
+      }>{({ goal, today }) => (
+        <GoalView source={source} goal={goal} today={today} navigate={navigate} reload={refresh} />
       )}</Loaded>
     </>
   );
 }
 
-function GoalView({ source, goal, today, navigate, reload }: { source: HqSource; goal: GoalDetail; today: string; navigate: Navigate; reload: () => void; replace: (goal: GoalDetail) => void }) {
+function GoalView({ source, goal, today, navigate, reload }: { source: HqSource; goal: GoalDetail; today: string; navigate: Navigate; reload: () => void }) {
   const T = useT();
   const { language } = useHqText();
   const due = useDueWords();
-  const refusal = useRefusal();
+  const wide = useWide();
   const [editing, setEditing] = useState(false);
-  const [deleteError, setDeleteError] = useState('');
-  const [form] = useFormData(source);
+  const [form, reloadForm] = useFormData(source);
   const finished = goal.status === 'done' || goal.status === 'dropped';
   if (editing) {
     return (
       <>
         <PageTitle title={T(`تعديل «${goal.title}»`, `Edit “${goal.title}”`)} />
-        <Loaded state={form} onRetry={reload}>{({ team, spaces }) => (
+        <Loaded state={form} onRetry={reloadForm}>{({ team, spaces }) => (
           <div className="mt-6 max-w-3xl">
             <GoalForm source={source} today={today} team={team} spaces={spaces} goal={goal} onSaved={() => { setEditing(false); reload(); }} onCancel={() => setEditing(false)} />
           </div>
@@ -167,6 +194,20 @@ function GoalView({ source, goal, today, navigate, reload }: { source: HqSource;
       </>
     );
   }
+  const update = !finished ? <TodayUpdate key="update" source={source} goal={goal} onPosted={reload} /> : null;
+  const details: ReactNode[] = [
+    <EndGoal key="end" goal={goal} />,
+    <Checks key="checks" source={source} goal={goal} onChanged={reload} />,
+    <StatusBox key="status" source={source} goal={goal} onChanged={reload} />,
+    <Links key="links" source={source} goal={goal} navigate={navigate} onChanged={reload} />,
+    goal.asks.length > 0 ? (
+      <Section key="asks" title={T('طلبات أُضيفت إليه', 'Asks added to it')}>
+        <ul className="space-y-2">{goal.asks.map((ask) => <li key={ask.id} className="text-base leading-7">{ask.title} <span className="text-sm text-brand-earth">· {formatDate(ask.decidedAt, language)}</span></li>)}</ul>
+      </Section>
+    ) : null,
+    goal.canManage ? <DeleteGoal key="delete" source={source} goal={goal} navigate={navigate} /> : null,
+  ];
+  const log = <Log key="log" source={source} goal={goal} today={today} onChanged={reload} />;
   return (
     <>
       <PageTitle title={goal.title} actions={goal.canManage ? <button type="button" className={outlineButton} onClick={() => setEditing(true)}>{T('تعديل الهدف', 'Edit the goal')}</button> : undefined} />
@@ -177,30 +218,15 @@ function GoalView({ source, goal, today, navigate, reload }: { source: HqSource;
         T(`بدأ ${formatDayShort(goal.startOn, language)}`, `Started ${formatDayShort(goal.startOn, language)}`),
         due(goal),
       ]} />
-      <div className="mt-6 grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-        <div className="min-w-0 space-y-5">
-          <EndGoal goal={goal} />
-          <Checks source={source} goal={goal} onChanged={reload} />
-          <StatusBox source={source} goal={goal} onChanged={reload} />
-          <Links source={source} goal={goal} navigate={navigate} onChanged={reload} />
-          {goal.asks.length > 0 && (
-            <Section title={T('طلبات أُضيفت إليه', 'Asks added to it')}>
-              <ul className="space-y-2">{goal.asks.map((ask) => <li key={ask.id} className="text-base leading-7">{ask.title} <span className="text-sm text-brand-earth">· {formatDate(ask.decidedAt, language)}</span></li>)}</ul>
-            </Section>
-          )}
-          {goal.canManage && (
-            <ConfirmAction label={<><Trash2 aria-hidden="true" size={18} />{T('حذف الهدف', 'Delete the goal')}</>}
-              warning={T('يُحذف الهدف مع سجله ونقاطه وروابطه، ولا يمكن التراجع. لإيقافه مع بقاء سجله اجعله «ملغى».', 'The goal goes with its log, checks and links, and this cannot be undone. To stop it and keep its log, set it to Dropped.')}
-              confirmLabel={T('احذفه نهائياً', 'Delete it for good')}
-              onConfirm={async () => { setDeleteError(''); try { await deleteGoal(source, goal.id); navigate({ name: 'goals' }); } catch (failure) { setDeleteError(refusal(failure)); } }} />
-          )}
-          {deleteError && <Notice tone="danger">{deleteError}</Notice>}
+      {wide ? (
+        <div className="mt-6 grid grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] items-start gap-5">
+          <div className="min-w-0 space-y-5">{details}</div>
+          <div className="min-w-0 space-y-5">{update}{log}</div>
         </div>
-        <div className="min-w-0 space-y-5">
-          {!finished && <TodayUpdate source={source} goal={goal} onPosted={reload} />}
-          <Log source={source} goal={goal} today={today} onChanged={reload} />
-        </div>
-      </div>
+      ) : (
+        // On a phone the day's job comes first: today's update, then the goal, then the log.
+        <div className="mt-6 space-y-5">{update}{details}{log}</div>
+      )}
     </>
   );
 }
@@ -212,13 +238,14 @@ function formatDayShort(day: string, language: 'ar' | 'en') {
 function EndGoal({ goal }: { goal: GoalDetail }) {
   const T = useT();
   const { language } = useHqText();
+  const count = goal.endGoalHistory.length;
   return (
     <Section title={T('الهدف النهائي', 'End goal')}>
       <p className="whitespace-pre-line text-lg leading-8">{goal.endGoal}</p>
-      {goal.endGoalHistory.length > 0 && (
+      {count > 0 && (
         <details className="mt-3 rounded-xl border border-brand-earth/15 px-3">
           <summary className="min-h-11 cursor-pointer py-2 text-base font-bold text-brand-earth">
-            {T(`تغيّر الهدف ${goal.endGoalHistory.length === 1 ? 'مرة واحدة' : `${goal.endGoalHistory.length} مرات`} · عرض النص القديم`, `End goal changed ${goal.endGoalHistory.length === 1 ? 'once' : `${goal.endGoalHistory.length} times`} · see the old words`)}
+            {T(`تغيّر الهدف ${count === 1 ? 'مرة واحدة' : count === 2 ? 'مرتين' : `${count} مرات`} · عرض النص القديم`, `End goal changed ${count === 1 ? 'once' : `${count} times`} · see the old words`)}
           </summary>
           <ol className="space-y-3 pb-3">
             {goal.endGoalHistory.map((h, index) => (
@@ -240,35 +267,43 @@ function Checks({ source, goal, onChanged }: { source: HqSource; goal: GoalDetai
   const [adding, setAdding] = useState('');
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
+  const finished = goal.status === 'done' || goal.status === 'dropped';
   const run = async (key: string, work: () => Promise<unknown>) => {
     setBusy(key); setError('');
     try { await work(); onChanged(); } catch (failure) { setError(refusal(failure)); } finally { setBusy(''); }
   };
+  const total = goal.checkList.length;
   return (
     <Section title={T('ينتهي عندما', 'Done when')}>
-      {goal.checkList.length === 0 && <p className="text-base text-brand-earth">{T('لا نقاط بعد.', 'No checks yet.')}</p>}
+      {total === 0 && <p className="text-base text-brand-earth">{T('لا نقاط بعد. المتفق عليه من 3 إلى 6 نقاط.', 'No checks yet. The agreed range is 3 to 6.')}</p>}
+      {total > 0 && (total < 3 || total > 6) && <p className="mb-2 text-sm text-brand-earth">{T(`${total} نقاط. المتفق عليه من 3 إلى 6.`, `${total} checks. The agreed range is 3 to 6.`)}</p>}
       <ul className="space-y-1">
         {goal.checkList.map((check) => (
           <li key={check.id} className="flex flex-wrap items-center justify-between gap-2">
             <label className="flex min-h-11 items-center gap-3 text-base">
-              <input type="checkbox" className="size-5 accent-[#6B4226]" checked={check.done} disabled={Boolean(busy)}
+              <input type="checkbox" className="size-5 accent-[#6B4226]" checked={check.done} disabled={Boolean(busy) || finished}
                 onChange={(event) => run(check.id, () => tickCheck(source, check.id, event.target.checked))} />
               <span className={check.done ? 'text-brand-earth line-through' : ''}>{check.title}</span>
             </label>
-            {goal.canManage && (
-              <button type="button" className={quietButton} disabled={Boolean(busy)} aria-label={T(`احذف النقطة «${check.title}»`, `Remove the check “${check.title}”`)}
-                onClick={() => run(check.id, () => deleteCheck(source, check.id))}><Trash2 aria-hidden="true" size={18} /></button>
+            {goal.canManage && !finished && (
+              <ConfirmAction label={<><Trash2 aria-hidden="true" size={18} /><span className="sr-only">{T(`احذف «${check.title}»`, `Remove “${check.title}”`)}</span></>}
+                warning={T(`تُحذف النقطة «${check.title}» من «ينتهي عندما». لا يمكن التراجع.`, `“${check.title}” leaves the done-when list. This cannot be undone.`)}
+                confirmLabel={T('احذف النقطة', 'Remove the check')} busy={Boolean(busy)}
+                onConfirm={() => run(check.id, () => deleteCheck(source, check.id))} />
             )}
           </li>
         ))}
       </ul>
-      {goal.canManage && (
-        <div className="mt-3 flex flex-wrap items-end gap-2">
-          <div className="min-w-0 flex-1"><TextField id="check-new" label={T('نقطة جديدة', 'A new check')} value={adding} onChange={setAdding} /></div>
-          <button type="button" className={outlineButton} disabled={Boolean(busy) || adding.trim().length < 2}
-            onClick={() => run('new', async () => { await saveCheck(source, { goalId: goal.id, title: adding.trim() }); setAdding(''); })}>
-            <Plus aria-hidden="true" size={18} />{T('أضف النقطة', 'Add the check')}
-          </button>
+      {goal.canManage && !finished && (
+        <div className="mt-3 space-y-2">
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="min-w-0 flex-1"><TextField id="check-new" label={T('نقطة جديدة', 'A new check')} value={adding} onChange={setAdding} /></div>
+            <button type="button" className={outlineButton} disabled={Boolean(busy) || adding.trim().length < 2}
+              onClick={() => run('new', async () => { await saveCheck(source, { goalId: goal.id, title: adding.trim() }); setAdding(''); })}>
+              <Plus aria-hidden="true" size={18} />{T('أضف النقطة', 'Add the check')}
+            </button>
+          </div>
+          <Why reason={adding.length > 0 && adding.trim().length < 2 ? T('النقطة حرفان على الأقل.', 'A check needs at least 2 characters.') : null} />
         </div>
       )}
       {error && <div className="mt-2"><Notice tone="danger">{error}</Notice></div>}
@@ -281,47 +316,65 @@ function StatusBox({ source, goal, onChanged }: { source: HqSource; goal: GoalDe
   const { language } = useHqText();
   const refusal = useRefusal();
   const [note, setNote] = useState('');
+  const [finishing, setFinishing] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<Message>(null);
+  const [error, setError] = useState('');
+  const [done, setDone] = useState<Done>(null);
   const finished = goal.status === 'done' || goal.status === 'dropped';
   const change = async (status: GoalStatus, withNote?: string) => {
-    setBusy(true); setMessage(null);
+    const before = goal.status;
+    setBusy(true); setError('');
     try {
       await setGoalStatus(source, goal.id, status, withNote, goal.version);
+      setFinishing(false); setNote('');
+      // Every status change can be taken back; going back from done or dropped is reopening, which managers do.
+      const canUndo = !(status === 'done' || status === 'dropped') || goal.canManage;
+      setDone({
+        text: T(`غيّرنا الحالة إلى «${goalStatusWords[status][0]}».`, `Status changed to “${goalStatusWords[status][1]}”.`),
+        undo: canUndo ? async () => { await setGoalStatus(source, goal.id, before); onChanged(); } : undefined,
+      });
       onChanged();
     } catch (failure) {
-      setMessage({ tone: 'danger', text: refusal(failure) });
+      setError(refusal(failure));
     } finally {
       setBusy(false);
     }
   };
   return (
     <Section title={T('الحالة', 'Status')}>
-      {finished ? (
-        <div className="space-y-3">
-          <p className="text-base leading-7">{goal.status === 'done'
-            ? T(`أُنجز ${formatDate(goal.doneAt, language)}.`, `Done ${formatDate(goal.doneAt, language)}.`)
-            : T('أُلغي هذا الهدف.', 'This goal was dropped.')}</p>
-          {goal.doneNote && <p className="text-base leading-7">{goal.doneNote}</p>}
-          {goal.canManage && <button type="button" className={outlineButton} disabled={busy} onClick={() => change('on_track')}>{T('أعِد فتح الهدف', 'Reopen the goal')}</button>}
-        </div>
-      ) : (
-        <div className="space-y-4">
-          <Choices label={T('غيّر الحالة', 'Change the status')} value={goal.status} disabled={busy} onChange={(status) => change(status)}
-            options={WORKING_STATUSES.map((value) => ({ value, label: T(...goalStatusWords[value]) }))} />
-          <p className="text-sm leading-6 text-brand-earth">{T('«جاهز للتأكيد» عندما تتحقق كل نقاط «ينتهي عندما». الإنجاز يؤكده صاحب صلاحية إدارة الأهداف.', '“Ready to check” once every done-when check is met. Done is confirmed by whoever manages goals.')}</p>
-          {goal.canManage && (
-            <div className="space-y-2 rounded-xl border border-brand-earth/15 p-3">
-              <TextField id="goal-done-note" label={T('ملاحظة التأكيد (كيف تحققت؟)', 'Confirmation note (how did you check?)')} value={note} onChange={setNote} multiline />
-              <div className="flex flex-wrap gap-2">
-                <button type="button" className={mainButton} disabled={busy || note.trim().length < 3} onClick={() => change('done', note.trim())}>{T('أكّد أنه منجز', 'Confirm it is done')}</button>
-                <button type="button" className={outlineButton} disabled={busy} onClick={() => change('dropped', note.trim() || undefined)}>{T('ألغِ الهدف', 'Drop the goal')}</button>
+      <div className="space-y-4">
+        <DoneNotice done={done} onClear={() => setDone(null)} />
+        {finished ? (
+          <>
+            <p className="text-base leading-7">{goal.status === 'done'
+              ? T(`أُنجز ${formatDate(goal.doneAt, language)}.`, `Done ${formatDate(goal.doneAt, language)}.`)
+              : T('أُلغي هذا الهدف.', 'This goal was dropped.')}</p>
+            {goal.doneNote && <p className="text-base leading-7">{goal.doneNote}</p>}
+            {goal.canManage && <button type="button" className={outlineButton} disabled={busy} onClick={() => change('on_track')}>{T('أعِد فتح الهدف', 'Reopen the goal')}</button>}
+          </>
+        ) : (
+          <>
+            <Choices label={T('غيّر الحالة', 'Change the status')} value={goal.status} disabled={busy} onChange={(status) => change(status)}
+              options={WORKING_STATUSES.map((value) => ({ value, label: T(...goalStatusWords[value]) }))} />
+            <p className="text-sm leading-6 text-brand-earth">{T('«جاهز للتأكيد» عندما تتحقق كل نقاط «ينتهي عندما». الإنجاز يؤكده من لديه صلاحية إدارة الأهداف.', '“Ready to check” once every done-when check is met. Done is confirmed by whoever manages goals.')}</p>
+            {goal.canManage && !finishing && (
+              <button type="button" className={outlineButton} onClick={() => setFinishing(true)}>{goal.status === 'ready_to_check' ? T('أكّد الإنجاز…', 'Confirm it is done…') : T('إنهاء الهدف…', 'Finish the goal…')}</button>
+            )}
+            {goal.canManage && finishing && (
+              <div className="space-y-2 rounded-xl border border-brand-earth/15 p-3">
+                <TextField id="goal-done-note" label={T('كيف تحققت أنه منجز؟ (أو لماذا يُلغى)', 'How did you check it is done? (or why drop it)')} value={note} onChange={setNote} multiline />
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className={outlineButton} disabled={busy || note.trim().length < 3} onClick={() => change('done', note.trim())}>{T('أكّد أنه منجز', 'Confirm it is done')}</button>
+                  <button type="button" className={outlineButton} disabled={busy} onClick={() => change('dropped', note.trim() || undefined)}>{T('ألغِ الهدف', 'Drop the goal')}</button>
+                  <button type="button" className={quietButton} onClick={() => setFinishing(false)}>{T('إلغاء', 'Cancel')}</button>
+                </div>
+                <Why reason={note.trim().length < 3 ? T('للتأكيد اكتب كيف تحققت (3 أحرف على الأقل). الإلغاء لا يحتاج سبباً.', 'To confirm, write how you checked (at least 3 characters). Dropping needs no reason.') : null} />
               </div>
-            </div>
-          )}
-        </div>
-      )}
-      {message && <div className="mt-2"><Notice tone={message.tone}>{message.text}</Notice></div>}
+            )}
+          </>
+        )}
+        {error && <Notice tone="danger">{error}</Notice>}
+      </div>
     </Section>
   );
 }
@@ -335,13 +388,22 @@ function Links({ source, goal, navigate, onChanged }: { source: HqSource; goal: 
   const [number, setNumber] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [done, setDone] = useState<Done>(null);
+  const finished = goal.status === 'done' || goal.status === 'dropped';
   const run = async (work: () => Promise<unknown>) => {
     setBusy(true); setError('');
     try { await work(); onChanged(); } catch (failure) { setError(refusal(failure)); } finally { setBusy(false); }
   };
+  const relink = (link: GoalLink) => linkGoal(source, link.kind === 'url'
+    ? { goalId: goal.id, kind: 'url', url: link.url!, label: link.label }
+    : link.kind === 'ticket' ? { goalId: goal.id, kind: 'ticket', id: link.ticketId! } : { goalId: goal.id, kind: 'process', id: link.processId! });
   const ticketNumber = Number(number.trim());
+  const reason = kind === 'url'
+    ? (!/^https:\/\/\S+$/.test(url.trim()) ? T('اكتب عنواناً كاملاً يبدأ بـ https://', 'Type a full address starting with https://') : null)
+    : (!(Number.isInteger(ticketNumber) && ticketNumber > 0) ? T('اكتب رقم التذكرة.', 'Type the ticket number.') : null);
   return (
     <Section title={T('مرتبط بـ', 'Linked to')}>
+      <DoneNotice done={done} onClear={() => setDone(null)} />
       {goal.links.length === 0 && <p className="text-base text-brand-earth">{T('لا روابط بعد: تذاكر تطوير، عمليات، أو روابط مثل طلب GitHub.', 'No links yet: development tickets, processes, or addresses such as a GitHub issue.')}</p>}
       <ul className="space-y-2">
         {goal.links.map((link) => {
@@ -355,56 +417,112 @@ function Links({ source, goal, navigate, onChanged }: { source: HqSource; goal: 
                 <Chip>{link.kind === 'ticket' ? T('تذكرة', 'Ticket') : link.kind === 'process' ? T('عملية', 'Process') : T('رابط', 'Link')}</Chip>{' '}{body}
                 {link.ticketStatus && <span className="text-sm text-brand-earth"> · {link.ticketStatus === 'done' ? T('منجزة', 'done') : T('جارية', 'in progress')}</span>}
               </span>
-              <button type="button" className={quietButton} disabled={busy} aria-label={T('أزل الرابط', 'Remove the link')} onClick={() => run(() => unlinkGoal(source, link.id))}><Trash2 aria-hidden="true" size={18} /></button>
+              {!finished && (
+                <button type="button" className={quietButton} disabled={busy} aria-label={T(`أزل الرابط «${link.title}»`, `Remove the link “${link.title}”`)}
+                  onClick={() => run(async () => {
+                    await unlinkGoal(source, link.id);
+                    setDone({ text: T(`أزلنا «${link.title}» من الهدف.`, `Removed “${link.title}” from the goal.`), undo: async () => { await relink(link); onChanged(); } });
+                  })}><Trash2 aria-hidden="true" size={18} /></button>
+              )}
             </li>
           );
         })}
       </ul>
-      <div className="mt-4 space-y-3 border-t border-brand-earth/10 pt-3">
-        <Choices label={T('أضف رابطاً', 'Add a link')} value={kind} onChange={setKind} options={[
-          { value: 'url' as const, label: T('عنوان https', 'https address') },
-          { value: 'ticket' as const, label: T('تذكرة تطوير برقمها', 'Development ticket by number') },
-        ]} />
-        {kind === 'url' ? (
-          <div className="grid gap-3 sm:grid-cols-2">
-            <TextField id="link-url" label={T('العنوان', 'Address')} value={url} onChange={setUrl} dir="ltr" />
-            <TextField id="link-label" label={T('اسم قصير (اختياري)', 'Short name (optional)')} value={label} onChange={setLabel} />
-          </div>
-        ) : <TextField id="link-number" label={T('رقم التذكرة', 'Ticket number')} value={number} onChange={setNumber} latinDigits inputMode="decimal" dir="ltr" />}
-        <button type="button" className={outlineButton}
-          disabled={busy || (kind === 'url' ? !/^https:\/\/\S+$/.test(url.trim()) : !(Number.isInteger(ticketNumber) && ticketNumber > 0))}
-          onClick={() => run(async () => {
-            await linkGoal(source, kind === 'url' ? { goalId: goal.id, kind, url: url.trim(), label: label.trim() } : { goalId: goal.id, kind, number: ticketNumber });
-            setUrl(''); setLabel(''); setNumber('');
-          })}>
-          <Plus aria-hidden="true" size={18} />{T('أضف الرابط', 'Add the link')}
-        </button>
-        <p className="text-sm leading-6 text-brand-earth">{T('لربط عملية من لوحة العمليات اطلب ذلك من Claude، مثلاً: «اربط عملية طلب الصيانة بهذا الهدف».', 'To link a process from the board, ask Claude, for example: “link the maintenance request process to this goal”.')}</p>
-        {error && <Notice tone="danger">{error}</Notice>}
-      </div>
+      {!finished && (
+        <div className="mt-4 space-y-3 border-t border-brand-earth/10 pt-3">
+          <Choices label={T('أضف رابطاً', 'Add a link')} value={kind} onChange={setKind} options={[
+            { value: 'url' as const, label: T('عنوان https', 'https address') },
+            { value: 'ticket' as const, label: T('تذكرة تطوير برقمها', 'Development ticket by number') },
+          ]} />
+          {kind === 'url' ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <TextField id="link-url" label={T('العنوان', 'Address')} value={url} onChange={setUrl} dir="ltr" />
+              <TextField id="link-label" label={T('اسم قصير (اختياري)', 'Short name (optional)')} value={label} onChange={setLabel} />
+            </div>
+          ) : <TextField id="link-number" label={T('رقم التذكرة', 'Ticket number')} value={number} onChange={setNumber} latinDigits inputMode="decimal" dir="ltr" />}
+          <button type="button" className={outlineButton} disabled={busy || Boolean(reason)}
+            onClick={() => run(async () => {
+              await linkGoal(source, kind === 'url' ? { goalId: goal.id, kind, url: url.trim(), label: label.trim() } : { goalId: goal.id, kind, number: ticketNumber });
+              setUrl(''); setLabel(''); setNumber('');
+            })}>
+            <Plus aria-hidden="true" size={18} />{T('أضف الرابط', 'Add the link')}
+          </button>
+          <Why reason={reason} />
+          <p className="text-sm leading-6 text-brand-earth">{T('لربط عملية من لوحة العمليات اطلب ذلك من Claude، مثلاً: «اربط عملية طلب الصيانة بهذا الهدف».', 'To link a process from the board, ask Claude, for example: “link the maintenance request process to this goal”.')}</p>
+        </div>
+      )}
+      {error && <div className="mt-2"><Notice tone="danger">{error}</Notice></div>}
     </Section>
   );
+}
+
+/** Deleting a goal throws away its whole log, so the person types its name first (P3.3). */
+function DeleteGoal({ source, goal, navigate }: { source: HqSource; goal: GoalDetail; navigate: Navigate }) {
+  const T = useT();
+  const refusal = useRefusal();
+  const [asking, setAsking] = useState(false);
+  const [typed, setTyped] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  if (!asking) return <button type="button" className={quietButton} onClick={() => setAsking(true)}><Trash2 aria-hidden="true" size={18} />{T('حذف الهدف', 'Delete the goal')}</button>;
+  const matches = typed.trim() === goal.title.trim();
+  return (
+    <div role="alert" className="space-y-3 rounded-xl p-3" style={dangerStyle}>
+      <p className="text-base leading-7">{T('يُحذف الهدف مع سجله اليومي ونصوصه القديمة ونقاطه وروابطه، ولا يمكن التراجع. لإيقافه مع بقاء سجله اختر «إنهاء الهدف…» ثم «ألغِ الهدف».', 'The goal goes with its daily log, its earlier wording, checks and links, and this cannot be undone. To stop it and keep its log, use “Finish the goal…” then “Drop the goal”.')}</p>
+      <TextField id="goal-delete-name" label={T(`اكتب اسم الهدف للتأكيد: ${goal.title}`, `Type the goal’s name to confirm: ${goal.title}`)} value={typed} onChange={setTyped} />
+      {error && <Notice tone="danger">{error}</Notice>}
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={dangerButton} style={{ backgroundColor: '#8E2F22', color: '#FFFFFF' }} disabled={!matches || busy} aria-disabled={busy || undefined}
+          onClick={async () => { setBusy(true); setError(''); try { await deleteGoal(source, goal.id); navigate({ name: 'goals' }); } catch (failure) { setError(refusal(failure)); setBusy(false); } }}>
+          <Busy busy={busy}>{T('احذف الهدف وسجله نهائياً', 'Delete the goal and its log for good')}</Busy>
+        </button>
+        <button type="button" className={`${quietButton} bg-white`} onClick={() => { setAsking(false); setTyped(''); }}>{T('إلغاء', 'Cancel')}</button>
+      </div>
+    </div>
+  );
+}
+
+type Draft = { happened: string; blocked: string; next: string; links: string };
+const draftKey = (goalId: string) => `wassel-hq-goal-update:${goalId}`;
+function readDraft(goalId: string): Draft | null {
+  try {
+    const raw = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(draftKey(goalId)) : null;
+    return raw ? (JSON.parse(raw) as Draft) : null;
+  } catch { return null; }
+}
+function writeDraft(goalId: string, draft: Draft | null) {
+  try {
+    if (typeof sessionStorage === 'undefined') return;
+    if (!draft || Object.values(draft).every((v) => !v.trim())) sessionStorage.removeItem(draftKey(goalId));
+    else sessionStorage.setItem(draftKey(goalId), JSON.stringify(draft));
+  } catch { /* a private window keeps no draft */ }
 }
 
 function TodayUpdate({ source, goal, onPosted }: { source: HqSource; goal: GoalDetail; onPosted: () => void }) {
   const T = useT();
   const refusal = useRefusal();
-  const [happened, setHappened] = useState('');
-  const [blocked, setBlocked] = useState('');
-  const [next, setNext] = useState('');
+  // What is typed survives leaving the page until it is saved (L4.4).
+  const [draft] = useState(() => readDraft(goal.id));
+  const [happened, setHappened] = useState(draft?.happened ?? '');
+  const [blocked, setBlocked] = useState(draft?.blocked ?? '');
+  const [next, setNext] = useState(draft?.next ?? '');
+  const [links, setLinks] = useState(draft?.links ?? '');
   const [status, setStatus] = useState<GoalStatus | 'same'>('same');
-  const [links, setLinks] = useState('');
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<Message>(null);
+  const [message, setMessage] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
+  useEffect(() => { writeDraft(goal.id, { happened, blocked, next, links }); }, [goal.id, happened, blocked, next, links]);
   const linkLines = toLines(links);
   const linksOk = linkLines.length <= 5 && linkLines.every((line) => /^https:\/\/\S+$/.test(line));
-  const ready = happened.trim().length >= 3 && next.trim().length >= 3 && linksOk;
+  const reason = happened.trim().length < 3 ? T('اكتب ماذا حدث اليوم (3 أحرف على الأقل) لتحفظ.', 'Write what happened today (at least 3 characters) to save.')
+    : next.trim().length < 3 ? T('اكتب الخطوة التالية (3 أحرف على الأقل) لتحفظ.', 'Write the next step (at least 3 characters) to save.')
+    : !linksOk ? T('كل رابط يبدأ بـ https://، حتى 5 روابط.', 'Each link starts with https://, up to 5.') : null;
   const save = async () => {
     setBusy(true); setMessage(null);
     try {
       await postUpdate(source, { goalId: goal.id, happened: happened.trim(), blocked: blocked.trim(), next: next.trim(), ...(status !== 'same' ? { status } : {}), links: linkLines });
       setHappened(''); setBlocked(''); setNext(''); setStatus('same'); setLinks('');
-      setMessage({ tone: 'success', text: T('حفظنا تحديث اليوم.', 'Saved today’s update.') });
+      writeDraft(goal.id, null);
+      setMessage({ tone: 'success', text: T('حفظنا تحديث اليوم. يمكنك تصحيحه اليوم من السجل.', 'Saved today’s update. You can correct it today from the log.') });
       onPosted();
     } catch (failure) {
       setMessage({ tone: 'danger', text: refusal(failure) });
@@ -414,7 +532,7 @@ function TodayUpdate({ source, goal, onPosted }: { source: HqSource; goal: GoalD
   };
   return (
     <Section title={T('تحديث اليوم', 'Today’s update')}>
-      <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); if (ready && !busy) void save(); }}>
+      <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); if (!reason && !busy) void save(); }}>
         <TextField id="update-happened" label={T('ماذا حدث اليوم بالضبط؟', 'What happened today, exactly?')} value={happened} onChange={setHappened} multiline />
         <TextField id="update-blocked" label={T('ما الذي يوقفه؟ (اختياري)', 'What is blocking it? (optional)')} value={blocked} onChange={setBlocked} multiline />
         <TextField id="update-next" label={T('الخطوة التالية', 'Next step')} value={next} onChange={setNext} />
@@ -425,7 +543,11 @@ function TodayUpdate({ source, goal, onPosted }: { source: HqSource; goal: GoalD
         <TextField id="update-links" label={T('روابط (اختياري، رابط في كل سطر)', 'Links (optional, one per line)')} value={links} onChange={setLinks} multiline dir="ltr" invalid={!linksOk}
           hint={T('صورة شاشة أو طلب دمج: عناوين تبدأ بـ https://، حتى 5.', 'A screenshot or pull request: addresses starting with https://, up to 5.')} />
         {message && <Notice tone={message.tone}>{message.text}</Notice>}
-        <button type="submit" className={mainButton} disabled={!ready || busy} aria-disabled={busy || undefined}><Busy busy={busy}>{T('حفظ تحديث اليوم', 'Save today’s update')}</Busy></button>
+        {/* On a phone the save stays at the bottom of the screen while typing (L4.3). */}
+        <div className="sticky bottom-0 -mx-4 space-y-1 border-t border-brand-earth/10 bg-white px-4 pt-2 pb-[max(8px,env(safe-area-inset-bottom))] lg:static lg:mx-0 lg:border-0 lg:px-0 lg:pb-0">
+          <button type="submit" className={mainButton} disabled={Boolean(reason) || busy} aria-disabled={busy || undefined}><Busy busy={busy}>{T('حفظ تحديث اليوم', 'Save today’s update')}</Busy></button>
+          <Why reason={reason} />
+        </div>
       </form>
     </Section>
   );
@@ -439,60 +561,11 @@ function Log({ source, goal, today, onChanged }: { source: HqSource; goal: GoalD
   return (
     <Section title={T('السجل', 'Log')}>
       {goal.log.length === 0 && <p className="text-base text-brand-earth">{T('لا شيء بعد.', 'Nothing yet.')}</p>}
-      <ol className="space-y-1">
+      <ol>
         {goal.log.map((entry) => entry.kind === 'event'
           ? <li key={entry.id} className="border-b border-brand-earth/10 py-2 text-sm leading-6 text-brand-earth">{words(entry)} · <bdi>{shortName(entry.authorEmail)}</bdi> · {formatDate(entry.at, language)}</li>
           : <UpdateEntry key={entry.id} source={source} entry={entry} label={dayWords(entry.day, today)} onChanged={onChanged} />)}
       </ol>
     </Section>
-  );
-}
-
-function UpdateEntry({ source, entry, label, onChanged }: { source: HqSource; entry: GoalUpdate; label: string; onChanged: () => void }) {
-  const T = useT();
-  const refusal = useRefusal();
-  const [editing, setEditing] = useState(false);
-  const [happened, setHappened] = useState(entry.happened);
-  const [blocked, setBlocked] = useState(entry.blocked);
-  const [next, setNext] = useState(entry.next);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const save = async () => {
-    setBusy(true); setError('');
-    try { await editUpdate(source, { id: entry.id, happened: happened.trim(), blocked: blocked.trim(), next: next.trim() }); setEditing(false); onChanged(); }
-    catch (failure) { setError(refusal(failure)); } finally { setBusy(false); }
-  };
-  return (
-    <li className="border-b border-brand-earth/10 py-3 text-base leading-7">
-      <p className="text-sm font-bold text-brand-earth">{label} · <bdi>{shortName(entry.authorEmail)}</bdi>
-        {entry.via === 'connector' && <> · {T('عبر Claude', 'via Claude')}</>}
-        {entry.editedAt && <> · {T('عُدّل', 'edited')}</>}
-        {entry.statusTo && <> · {T(`الحالة: ${goalStatusWords[entry.statusTo][0]}`, `Status: ${goalStatusWords[entry.statusTo][1]}`)}</>}
-      </p>
-      {editing ? (
-        <div className="mt-2 space-y-2">
-          <TextField id={`edit-h-${entry.id}`} label={T('ماذا حدث', 'What happened')} value={happened} onChange={setHappened} multiline />
-          <TextField id={`edit-b-${entry.id}`} label={T('ما الذي يوقفه', 'What is blocking it')} value={blocked} onChange={setBlocked} />
-          <TextField id={`edit-n-${entry.id}`} label={T('الخطوة التالية', 'Next step')} value={next} onChange={setNext} />
-          {error && <Notice tone="danger">{error}</Notice>}
-          <div className="flex flex-wrap gap-2">
-            <button type="button" className={mainButton} disabled={busy || happened.trim().length < 3 || (entry.goalId !== null && next.trim().length < 3)} onClick={save}><Busy busy={busy}>{T('حفظ التصحيح', 'Save the correction')}</Busy></button>
-            <button type="button" className={quietButton} onClick={() => setEditing(false)}>{T('إلغاء', 'Cancel')}</button>
-          </div>
-        </div>
-      ) : (
-        <>
-          <p className="whitespace-pre-line">{entry.happened}</p>
-          {entry.blocked && <p><strong>{T('يوقفه:', 'Blocked by:')}</strong> {entry.blocked}</p>}
-          {entry.next && <p className="text-brand-earth"><strong>{T('التالي:', 'Next:')}</strong> {entry.next}</p>}
-          {entry.links.length > 0 && (
-            <ul className="mt-1 space-y-1">{entry.links.map((link) => (
-              <li key={link}><a href={link} target="_blank" rel="noreferrer" className="inline-flex max-w-full items-center gap-1 break-all text-sm font-bold text-brand-earth underline underline-offset-4"><bdi>{link}</bdi><ExternalLink aria-hidden="true" size={14} /></a></li>
-            ))}</ul>
-          )}
-          {entry.canEdit && <button type="button" className={`${quietButton} -ms-4`} onClick={() => setEditing(true)}>{T('صحّح تحديثك (اليوم فقط)', 'Correct your update (today only)')}</button>}
-        </>
-      )}
-    </li>
   );
 }

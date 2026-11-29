@@ -79,8 +79,15 @@ describe('goals screens', () => {
     expect(text).toContain('تحتاجك');
     expect(text).toContain('هدف جديد');
     expect(text).toContain('متأخر');
-    expect(text).toContain('هادئ');
-    expect(buttons(renderer, 'للأعلى').length).toBeGreaterThan(0);
+    expect(text).toContain('بلا تحديث منذ يومَي عمل');
+    // Arranging the order is one list with earlier / later.
+    const arrange = buttons(renderer, 'رتّب الأهداف')[0]!;
+    await act(async () => { arrange.props.onClick(); });
+    expect(buttons(renderer, 'قبله').length).toBeGreaterThan(0);
+    // The counts filter the list.
+    const late = buttons(renderer, 'متأخرة')[0]!;
+    await act(async () => { late.props.onClick(); });
+    await settle(renderer, 'الأهداف المختارة');
   }, 60_000);
 
   it('shows a team member the goals without the managers\' controls', async () => {
@@ -88,7 +95,8 @@ describe('goals screens', () => {
     await settle(renderer, 'All goals in order');
     const text = JSON.stringify(renderer.toJSON());
     expect(text).not.toContain('New goal');
-    expect(buttons(renderer, 'Up')).toHaveLength(0);
+    expect(text).toContain('need attention');
+    expect(buttons(renderer, 'Arrange the goals')).toHaveLength(0);
   }, 60_000);
 
   it('refuses the goals without the development space', async () => {
@@ -119,6 +127,9 @@ describe('goals screens', () => {
     await type(renderer, 'goal-title', 'Owner monthly report');
     await type(renderer, 'goal-end', 'Every owner gets a monthly report by email without anyone sending it.');
     await type(renderer, 'goal-checks', 'Report designed\nEmail sent on TEST');
+    await settle(renderer, 'Choose who is responsible.');
+    const owner = buttons(renderer, 'product')[0]!;
+    await act(async () => { owner.props.onClick(); });
     const form = renderer.root.findAll((node) => node.type === 'form')[0]!;
     await act(async () => { await form.props.onSubmit({ preventDefault() {} }); });
     await settle(renderer, 'Owner monthly report');
@@ -134,5 +145,17 @@ describe('goals screens', () => {
     await act(async () => { await add.props.onClick(); });
     await settle(renderer, 'Added “Export clients to Excel” to New asks.');
     expect(buttons(renderer, 'Add to a goal').length).toBeGreaterThan(0);
+    // Later can be undone.
+    const later = buttons(renderer, 'Later')[0]!;
+    await act(async () => { await later.props.onClick(); });
+    await settle(renderer, 'to later.');
+    const undo = buttons(renderer, 'Undo')[0]!;
+    const laterBefore = buttons(renderer, 'Later').length;
+    await act(async () => { await undo.props.onClick(); });
+    for (let i = 0; i < 40 && buttons(renderer, 'Later').length === laterBefore; i += 1) {
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 25)); });
+    }
+    expect(buttons(renderer, 'Later').length).toBe(laterBefore + 1);
+    expect(JSON.stringify(renderer.toJSON())).not.toContain('to later.');
   }, 60_000);
 });

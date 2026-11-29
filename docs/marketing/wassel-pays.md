@@ -6,13 +6,32 @@ to its manager, uses an existing Wassel payments account, and holds the client's
 The implementation follows the published Google v26 contracts in
 [platforms/google-ads.md](platforms/google-ads.md); no live Google or deployment verification has been performed.
 
+## Who pays Google (decision, 29 Nov 2026)
+
+**Decided by Saad on 29 Nov 2026: option C, "both, in order".** The first live customers pay Google directly from
+their own Google Ads account (billing country Saudi Arabia). "Wassel pays", described below, stays built and switched
+off until Google approves monthly invoicing for Wassel's manager with a payments-profile link that lets Wassel's API
+create billing setups, answers the account-budget question (precondition 2), and the spend watcher has run clean on
+TEST. Then a customer can move to "Wassel pays".
+
+**Why:** "Wassel pays" cannot go live before Google grants monthly invoicing: Google's consolidated billing needs the
+monthly invoicing setting, and invoicing needs a business registered for at least a year, the account's own spend
+history over the last 12 months and a credit check, which Wassel's new manager (0 linked accounts, no payments
+profile) does not have. A customer paying Google directly puts no ad spend at risk for Wassel, needs no Google credit
+approval, and matches Meta, where the customer already pays Meta directly.
+
+**Not built yet:** a direct payer cannot turn a campaign on from Wassel today (`activateGoogleCampaign` refuses with
+`wassel_not_payer`). The customer-pays turn-on path (its own switch, no wallet hold, a read that the customer's own
+Google billing is active, the turn-on screen's words) is a separate step on the Google Ads track.
+
 ## Fee (every Wassel-pays platform: Google, LinkedIn, TikTok, Snapchat)
 
 The owner's decision is **no Wassel fee for now** (16 Nov). Since migration `20261118062732` (applied to TEST),
 `app_private.ads_margin_factor()` returns 1 and `app_ad_holds.margin_factor` defaults to 1, so every new hold,
 top-up and client-fee row charges 0%; holds opened earlier keep the factor they were opened with. The function no
 longer reads the price list, whose `ads_spend` row still says 30%: nothing on the ad paths reads that row (only the
-generic meter `price_for` and the operator price listing do), and making the row agree is proposed (29 Nov). Turning
+generic meter `price_for` and the operator price listing do). Making the row agree (a dated 0% row) was proposed on
+29 Nov; Saad left that for a later decision, so the row stays as it is. Turning
 a fee on later is a reviewed change to `ads_margin_factor()` and the fee notice, never a price-list edit alone. The
 fee switch (`config/ads-fee-notice.json` `enabled`) gates the notice and what the spend screens show; at 0% the
 notice drops every fee line. Checks: `api/_lib/platformData/activationFoundation.database.test.ts` and

@@ -1,6 +1,7 @@
 import { next, rewrite } from '@vercel/functions';
 import { apiPathEnabled, deploymentBound, UNBOUND_RESPONSE } from './src/lib/isolation/policy.js';
 import { isAppHost, isSiteStaticPath, PREVIEW_BASE, SITE_BASE_PARAM, SITE_PATH_PARAM } from './src/lib/site/host.js';
+import { TIKTOK_MEDIA_ROUTE } from './src/lib/isolation/tiktokMedia.js';
 
 /** The company website (docs/website.md): one of its pages, rendered by /api/site. */
 function sitePage(url: URL, preview: boolean): Response {
@@ -10,6 +11,16 @@ function sitePage(url: URL, preview: boolean): Response {
   });
   target.searchParams.set(SITE_PATH_PARAM, preview ? url.pathname.slice(PREVIEW_BASE.length) || '/' : url.pathname);
   if (preview) target.searchParams.set(SITE_BASE_PARAM, PREVIEW_BASE);
+  return rewrite(target);
+}
+
+/**
+ * TikTok downloads a video, or reads its verification file, by one name under /api/tiktok-media/ (TT-D2):
+ * one function serves them, with the name in f. Nothing the downloader adds to the address is passed on.
+ */
+function tiktokMedia(url: URL): Response {
+  const target = new URL(TIKTOK_MEDIA_ROUTE, url);
+  target.searchParams.set('f', url.pathname.slice(TIKTOK_MEDIA_ROUTE.length + 1));
   return rewrite(target);
 }
 
@@ -31,6 +42,7 @@ export default function middleware(request: Request) {
   if (!apiPathEnabled(path)) {
     return Response.json({ error: 'This capability is disabled for this deployment.', code: 'CAPABILITY_DISABLED' }, { status: 503 });
   }
+  if (path.startsWith(`${TIKTOK_MEDIA_ROUTE}/`)) return tiktokMedia(url);
   if (path !== '/api/version') return next();
   const raw = (process.env.VERCEL_GIT_COMMIT_SHA ?? '').trim();
   return Response.json({

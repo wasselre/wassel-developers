@@ -737,7 +737,7 @@
       "requires": [],
       "alwaysOn": false,
       "pages": [],
-      "apiPrefixes": ["/api/cron/instagram", "/api/instagram"],
+      "apiPrefixes": ["/api/cron/instagram", "/api/instagram", "/api/tiktok-media"],
       "permissionPrefixes": [{ "kind": "marketing", "prefix": "publishing." }],
       "configs": ["config/bundle-social.json", "config/instagram-capability.json", "config/social-adapters.json"],
       "workerLanes": [],

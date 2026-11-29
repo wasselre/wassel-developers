@@ -385,6 +385,21 @@ describe('traces, drafts and the week (deployed review round)', () => {
     expect(log).toContain('draft_confirmed');
   });
 
+  it('keeps drafts out of "now" and quiet, does not count a first target as a move, and audits a draft saved in HQ', async () => {
+    const token = (await as(OWNER, `SELECT public.hq_dev_token_create('Claude drafts 2', 30) AS r`))[0].r.token;
+    const d = await connector(token, 'goal.save', { title: 'Unconfirmed draft', endGoal: 'A proposal nobody agreed to yet.', ownerId: OPS, draft: true, startOn: '2020-01-01' });
+    expect(d.now).toBe(false);
+    expect(d.quiet).toBe(false);
+    const dated = await goals(OWNER, 'goal.save', { id: d.id, version: d.version, targetOn: '2099-06-01' });
+    expect(dated.draft).toBe(false);
+    expect(dated.targetMoves).toBe(0);
+    expect(dated.now).toBe(true);
+    const moved = await goals(OWNER, 'goal.save', { id: d.id, version: dated.version, targetOn: '2099-07-01' });
+    expect(moved.targetMoves).toBe(1);
+    const audit = (await db.query(`SELECT count(*)::int AS n FROM public.fleet_audit WHERE action = 'hq_goal_confirm' AND detail ->> 'goal' = $1`, [d.id])).rows[0].n;
+    expect(audit).toBe(1);
+  });
+
   it('leaves the synthetic reviewer accounts out of the week even when they wrote', async () => {
     const REVIEWER = '00000000-0000-4000-8000-000000000599';
     await db.exec(`

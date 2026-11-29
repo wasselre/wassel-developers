@@ -36,13 +36,13 @@ type Filter = 'attention' | 'late' | 'quiet' | null;
 
 /** «المزيد» on a phone: the other sections in a panel right under the tab row (P6.1). HQ keeps no overlays
  * (fleet-view design test), so the "sheet" opens in place instead of over the page; Escape or «إغلاق» closes it. */
-function MoreSheet({ tab, openAsks, navigate, onClose }: { tab: GoalsTab; openAsks: number; navigate: Navigate; onClose: () => void }) {
+function MoreSheet({ tab, openAsks, navigate, onClose }: { tab: GoalsTab; openAsks: number; navigate: Navigate; onClose: (back: boolean) => void }) {
   const T = useT();
   const { language } = useHqText();
   const first = useRef<HTMLAnchorElement | null>(null);
   useEffect(() => {
     first.current?.focus();
-    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
+    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(true); };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   }, [onClose]);
@@ -52,7 +52,7 @@ function MoreSheet({ tab, openAsks, navigate, onClose }: { tab: GoalsTab; openAs
       <ul className="space-y-1">
         {rest.map((item, index) => (
           <li key={item.tab}>
-            <HqLink to={{ name: 'goals', tab: item.tab }} navigate={(to) => { onClose(); navigate(to); }} linkRef={index === 0 ? (node) => { first.current = node; } : undefined}
+            <HqLink to={{ name: 'goals', tab: item.tab }} navigate={(to) => { onClose(false); navigate(to); }} linkRef={index === 0 ? (node) => { first.current = node; } : undefined}
               className="flex min-h-12 items-center rounded-xl px-3 text-lg font-bold text-brand-shade focus-visible:outline-2 focus-visible:outline-brand-earth">
               {T(item.ar, item.en)}
               {item.tab === 'asks' && openAsks > 0 && <span className="ms-1 text-sm">({formatNumber(openAsks, language)})</span>}
@@ -60,7 +60,7 @@ function MoreSheet({ tab, openAsks, navigate, onClose }: { tab: GoalsTab; openAs
           </li>
         ))}
       </ul>
-      <button type="button" className={`${quietButton} mt-1 w-full`} onClick={onClose}>{T('إغلاق', 'Close')}</button>
+      <button type="button" className={`${quietButton} mt-1 w-full`} onClick={() => onClose(true)}>{T('إغلاق', 'Close')}</button>
     </div>
   );
 }
@@ -79,6 +79,8 @@ function Home({ source, tab, navigate }: { source: HqSource; tab: GoalsTab; navi
   const canManage = useCan('hq.goals.manage');
   const [filter, setFilter] = useState<Filter>(null);
   const [more, setMore] = useState(false);
+  // Closing «المزيد» with Escape or «إغلاق» gives focus back to its button (DUI2-2).
+  const moreButton = useRef<HTMLButtonElement | null>(null);
   const scope = tab === 'mine' ? { person: 'me' } : tab === 'finished' ? { status: 'finished' as const } : {};
   const [state, reload, replace, refresh] = useLoad(() => loadGoals(source, scope), [source, tab]);
   const n = (v: number) => formatNumber(v, language);
@@ -131,9 +133,9 @@ function Home({ source, tab, navigate }: { source: HqSource; tab: GoalsTab; navi
                     </li>
                   );
                 })}
-                <li className="shrink-0 sm:hidden"><button type="button" aria-expanded={more} aria-controls="goals-more" className="inline-flex min-h-11 items-center whitespace-nowrap px-2 text-base font-bold text-brand-earth focus-visible:outline-2 focus-visible:outline-brand-earth" onClick={() => setMore(!more)}>{T('المزيد', 'More')}</button></li>
+                <li className="shrink-0 sm:hidden"><button ref={moreButton} type="button" aria-expanded={more} aria-controls="goals-more" className="inline-flex min-h-11 items-center whitespace-nowrap px-2 text-base font-bold text-brand-earth focus-visible:outline-2 focus-visible:outline-brand-earth" onClick={() => setMore(!more)}>{T('المزيد', 'More')}</button></li>
               </ul>
-              {more && <MoreSheet tab={tab} openAsks={list.openAsks} navigate={navigate} onClose={() => setMore(false)} />}
+              {more && <MoreSheet tab={tab} openAsks={list.openAsks} navigate={navigate} onClose={(back) => { setMore(false); if (back) moreButton.current?.focus(); }} />}
             </nav>
             {tab === 'all' && <AllGoals source={source} list={list} navigate={navigate} canManage={canManage} filter={filter} onOrdered={replace} />}
             {tab === 'mine' && <MyGoals source={source} list={list} navigate={navigate} onPosted={refresh} />}

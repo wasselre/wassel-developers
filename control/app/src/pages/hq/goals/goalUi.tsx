@@ -232,36 +232,52 @@ export function DoneNotice({ done, onClear }: { done: Done; onClear: () => void 
   const clear = useRef(onClear);
   clear.current = onClear;
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // Keyboard focus (DUI2-2): it moves to «تراجع» when the bar appears, so it can be reached within the five seconds,
+  // and back to this place in the page (not the top) when the bar goes while focus was on it.
+  const bar = useRef<HTMLDivElement | null>(null);
+  const undoButton = useRef<HTMLButtonElement | null>(null);
+  const home = useRef<HTMLSpanElement | null>(null);
+  const close = () => {
+    const inside = !!bar.current && bar.current.contains(document.activeElement);
+    clear.current();
+    if (inside) home.current?.focus();
+  };
+  const closeRef = useRef(close);
+  closeRef.current = close;
   useEffect(() => {
     setError(''); setRunning(false);
     if (!done?.undo) return undefined;
+    undoButton.current?.focus();
     const frame = setTimeout(() => setRunning(true), 20);
-    timer.current = setTimeout(() => clear.current(), UNDO_MS);
+    timer.current = setTimeout(() => closeRef.current(), UNDO_MS);
     return () => { clearTimeout(frame); clearTimeout(timer.current); };
   }, [done]);
-  if (!done) return null;
+  const anchor = <span ref={home} tabIndex={-1} className="sr-only" />;
+  if (!done) return anchor;
   if (!done.undo) {
-    return <div role="status" className="rounded-xl px-4 py-2 text-base leading-7" style={successStyle}>{done.text}</div>;
+    return <>{anchor}<div role="status" className="rounded-xl px-4 py-2 text-base leading-7" style={successStyle}>{done.text}</div></>;
   }
   const undo = async () => {
     clearTimeout(timer.current); setBusy(true);
-    try { await done.undo!(); clear.current(); } catch (failure) { setError(refusal(failure)); } finally { setBusy(false); }
+    try { await done.undo!(); close(); } catch (failure) { setError(refusal(failure)); } finally { setBusy(false); }
   };
   return (
-    <div role="status" className="fixed inset-x-3 bottom-24 z-40 mx-auto max-w-xl overflow-hidden rounded-xl bg-brand-earth text-white shadow-lg sm:bottom-6">
+    <>{anchor}
+    <div ref={bar} role="status" className="fixed inset-x-3 bottom-24 z-40 mx-auto max-w-xl overflow-hidden rounded-xl bg-brand-earth text-white shadow-lg sm:bottom-6">
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-base leading-7">
         <span className="min-w-0">{done.text}</span>
         <div className="flex gap-1">
           <button type="button" className="inline-flex min-h-11 items-center rounded-xl px-3 font-bold text-white underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-white sm:min-h-10"
-            disabled={busy} aria-disabled={busy || undefined} onClick={undo}>
+            ref={undoButton} disabled={busy} aria-disabled={busy || undefined} onClick={undo}>
             <Busy busy={busy}>{T('تراجع', 'Undo')}</Busy>
           </button>
-          {error && <button type="button" className="inline-flex min-h-11 items-center rounded-xl px-3 text-white focus-visible:outline-2 focus-visible:outline-white sm:min-h-10" onClick={() => clear.current()}>{T('إغلاق', 'Close')}</button>}
+          {error && <button type="button" className="inline-flex min-h-11 items-center rounded-xl px-3 text-white focus-visible:outline-2 focus-visible:outline-white sm:min-h-10" onClick={close}>{T('إغلاق', 'Close')}</button>}
         </div>
         {error && <p className="w-full rounded-lg bg-white px-3 py-1 text-sm" style={{ color: '#8E2F22' }}>{error}</p>}
       </div>
       {!error && <div aria-hidden="true" className="h-1 bg-brand-copper" style={{ width: running ? '0%' : '100%', transition: running ? `width ${UNDO_MS}ms linear` : 'none' }} />}
     </div>
+    </>
   );
 }
 
@@ -346,6 +362,8 @@ export function useEventWords() {
         return T(`تغيّر المسؤول من ${q(who(from!))} إلى ${q(who(to!))}`, `Responsible changed from ${q(who(from!))} to ${q(who(to!))}`);
       }
       const day = (v: string) => (v === 'none' ? T('بلا تاريخ', 'no date') : formatDay(v, language));
+      // A first target date is a plan, not a slip (DBW2-1): it is said as set, and not counted as a move.
+      if (what === 'target_moved' && from === 'none') return T(`حُدّد موعد الهدف: ${day(to!)}`, `Target set to ${day(to!)}`);
       return what === 'target_moved'
         ? T(`تغيّر موعد الهدف من ${day(from!)} إلى ${day(to!)}`, `Target moved from ${day(from!)} to ${day(to!)}`)
         : T(`تغيّر موعد البدء من ${day(from!)} إلى ${day(to!)}`, `Start moved from ${day(from!)} to ${day(to!)}`);

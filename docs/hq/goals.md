@@ -69,3 +69,11 @@ Everyone on the team sees everything (decision 12).
 ```bash
 npx vitest run control/test/hq-goals.test.mjs control/test/hq-goals-view.test.tsx control/test/hq-dev-connector.test.mjs
 ```
+
+## Second deployed review (2026-11-29)
+
+- A draft takes no "Now" place and never turns quiet until a manager confirms it; saving a draft in HQ writes the same `hq_goal_confirm` audit as «أكّد المسودة كما هي», and confirming shows a short saved notice.
+- Giving a goal its first target date is said as «حُدّد موعد الهدف» and is not counted under "Target moved".
+- Log events made through the connector carry «عبر Claude», as updates do.
+- Keyboard: the undo bar takes focus on «تراجع» and gives it back to its place in the page when it closes; closing «المزيد» returns focus to its button.
+- Migration `20261129170000_hq_dev_goals_drafts_now.sql` (replaces `hq_goals_row` and `hq_goals_entry` only).

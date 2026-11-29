@@ -191,6 +191,7 @@ function GoalView({ source, goal, today, navigate, reload }: { source: HqSource;
   const [editing, setEditing] = useState(false);
   const [form, reloadForm] = useFormData(source);
   const { moves, movesEn } = useMoveWords();
+  const [confirmedDraft, setConfirmedDraft] = useState(false);
   const space = form.kind === 'ready' && goal.workspace ? form.data.spaces.find((w) => w.key === goal.workspace) : undefined;
   const workspaceName = space ? (language === 'ar' ? space.nameAr : space.nameEn) : null;
   const finished = goal.status === 'done' || goal.status === 'dropped';
@@ -224,7 +225,8 @@ function GoalView({ source, goal, today, navigate, reload }: { source: HqSource;
     <>
       <PageTitle title={q(goal.title)} actions={goal.canManage ? <button type="button" className={outlineButton} onClick={() => setEditing(true)}>{T('تعديل الهدف', 'Edit the goal')}</button> : undefined} />
       <div className="mt-3 flex flex-wrap gap-1.5"><GoalFlags goal={goal} /></div>
-      {goal.draft && <DraftBanner source={source} goal={goal} onConfirmed={reload} />}
+      {goal.draft && <DraftBanner source={source} goal={goal} onConfirmed={() => { setConfirmedDraft(true); reload(); }} />}
+      {!goal.draft && confirmedDraft && <div className="mt-4"><Notice tone="success">{T('أكّدنا المسودة: صار هدفاً متفقاً عليه.', 'Draft confirmed: it is now an agreed goal.')}</Notice></div>}
       <Meta className="mt-2 text-base text-brand-earth" parts={[
         goal.ownerEmail ? T(`المسؤول: ${shortName(goal.ownerEmail)}`, `Responsible: ${shortName(goal.ownerEmail)}`) : T('بلا مسؤول', 'No one responsible'),
         workspaceName && T(`مساحة العمل: ${workspaceName}`, `Workspace: ${workspaceName}`),
@@ -401,8 +403,8 @@ function StatusBox({ source, goal, onChanged }: { source: HqSource; goal: GoalDe
         {finished ? (
           <>
             <p className="text-base leading-7">{goal.status === 'done'
-              ? T(`أُنجز ${formatDate(goal.doneAt, language)}.`, `Done ${formatDate(goal.doneAt, language)}.`)
-              : T('أُلغي هذا الهدف.', 'This goal was dropped.')}</p>
+              ? T(`أُنجز ${formatDate(goal.doneAt, language)}`, `Done ${formatDate(goal.doneAt, language)}`)
+              : T('أُلغي هذا الهدف', 'This goal was dropped')}</p>
             {goal.doneNote && <p className="text-base leading-7">{goal.doneNote}</p>}
             {goal.canManage && <button type="button" className={outlineButton} disabled={busy} onClick={() => change('on_track')}>{T('أعِد فتح الهدف', 'Reopen the goal')}</button>}
           </>
@@ -417,7 +419,7 @@ function StatusBox({ source, goal, onChanged }: { source: HqSource; goal: GoalDe
             )}
             {goal.canManage && finishing && (
               <div className="space-y-2 rounded-xl border border-brand-earth/15 p-3">
-                <TextField id="goal-done-note" label={openChecks(goal).length > 0 ? T('كيف تحققت أنه منجز، ولماذا بقيت نقاط مفتوحة؟ (أو لماذا يُلغى)', 'How did you check it is done, and why are checks still open? (or why drop it)') : T('كيف تحققت أنه منجز؟ (أو لماذا يُلغى)', 'How did you check it is done? (or why drop it)')} value={note} onChange={setNote} multiline />
+                <TextField id="goal-done-note" label={openChecks(goal).length > 0 ? T('كيف تحققت أنه منجز، ولماذا بقيت نقاط مفتوحة؟', 'How did you check it is done, and why are checks still open?') : T('كيف تحققت أنه منجز؟', 'How did you check it is done?')} value={note} onChange={setNote} multiline />
                 <div className="flex flex-wrap gap-2">
                   <button type="button" className={outlineButton} disabled={busy || note.trim().length < 3} onClick={() => change('done', note.trim())}>{T('أكّد أنه منجز', 'Confirm it is done')}</button>
                   <button type="button" className={outlineButton} disabled={busy} onClick={() => change('dropped', note.trim() || undefined)}>{T('ألغِ الهدف', 'Drop the goal')}</button>
@@ -618,7 +620,7 @@ function Log({ source, goal, today, onChanged }: { source: HqSource; goal: GoalD
       {goal.log.length === 0 && <p className="text-base text-brand-earth">{T('لا شيء بعد.', 'Nothing yet.')}</p>}
       <ol>
         {goal.log.map((entry) => entry.kind === 'event'
-          ? <li key={entry.id} className="border-b border-brand-earth/10 py-2 text-sm leading-6 text-brand-earth">{words(entry)} · <bdi>{shortName(entry.authorEmail)}</bdi> · {formatDate(entry.at, language)}</li>
+          ? <li key={entry.id} className="border-b border-brand-earth/10 py-2 text-sm leading-6 text-brand-earth">{words(entry)} · <bdi>{shortName(entry.authorEmail)}</bdi>{entry.via === 'connector' && <> · {T('عبر Claude', 'via Claude')}</>} · {formatDate(entry.at, language)}</li>
           : <UpdateEntry key={entry.id} source={source} entry={entry} label={dayWords(entry.day, today)} onChanged={onChanged} frozen={goal.status === 'done' || goal.status === 'dropped'} />)}
       </ol>
     </Section>

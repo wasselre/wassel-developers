@@ -14,7 +14,7 @@ Every recording Wassel needs, per platform. Written 16 November 2026 (B22) from 
 | [M-R6](#m-r6-turn-on-pause-and-budget) | Meta: turn on, pause, budget | Card on the test ad account; yes and an amount for spend | — |
 | [M-R7](#m-r7-numbers-and-the-account-overview) | Meta: numbers and account overview | — | — |
 | [M-R8](#m-r8-disconnect-erase-and-metas-deletion-request) | Meta: disconnect, erase, deletion request | Facebook test-user sign-in | Record last |
-| [G-R1](#g-r1-connect-google-ads-and-choose-the-account) | Google: connect and choose the account | Google sign-in | Brand verification |
+| [G-R1](#g-r1-connect-google-ads-and-choose-the-account) | Google: connect and choose the account | Google sign-in | Google Ads test advertiser |
 | [G-R2](#g-r2-create-a-paused-search-campaign) | Google: paused Search campaign | — | B14 |
 | [G-R3](#g-r3-monthly-google-ads-statement) | Google: monthly statement | — | B15 (for real numbers) |
 | [T-R1](#t-r1-connect-tiktok) | TikTok: connect | Sandbox test-account sign-in | — |
@@ -165,20 +165,20 @@ For: data deletion; Data Use Checkup. Screens: `/m/connections`, wassel.re, `con
 
 ## Google Ads (sensitive-scope verification; Standard access later)
 
-The Google user must be a test user on the consent screen while the app is in Testing.
+Checked live on 29 November 2026: the consent screen is External and **In production**, the Wassel Marketing brand is verified and shown, and the Cloud project has **Basic** Google Ads API access. There is no test-user list, so any Google user can sign in. Until Google approves the sensitive `adwords` scope, sign-ins count toward Google's 100-user cap (0 used on 29 November) and Google may show its unverified-app screen.
 
 ### G-R1. Connect Google Ads and choose the account
 
 For: OAuth verification of `adwords`. Screen: `/m/connections`. Record it from `https://test.app.wassel.re`: the connect state returns to the address the flow started from.
-1. English UI. The Google Ads card: Connect.
+1. English UI. The Google Ads card: pause on the data-use notice above Connect ("Wassel uses Google sign-in to find the Google Ads accounts you can access…" and the privacy-policy link), then Connect.
 2. **Pause on the address bar** showing Google's consent URL with `client_id`.
 3. The consent screen with the app name "Wassel Marketing" and the Google Ads scope.
 4. Allow. Back in Wassel: the Google login row.
 5. Under «حملاتك في Google» / "Your Google campaigns", the accounts, with manager accounts marked; «استخدم هذا الحساب لحملاتك» / "Use this account for campaigns".
 
-- **Owner needed:** Google sign-in.
-- **Blocked by:** brand verification published; a Google Ads test account the Google user can reach.
-- Technical: wd-test `APP_GOOGLE_ADS_CLIENT_ID`, `APP_GOOGLE_ADS_CLIENT_SECRET` (owner, `set-secret.sh`); `config/social-connect.json` `platforms.google_ads.enabled: true`.
+- **Owner needed:** Google sign-in with the dedicated test identity.
+- **Blocked by:** a Google Ads test advertiser (non-manager) that the test identity can reach directly. Brand verification is published (checked 29 November); the data-use notice ships to TEST with this change.
+- Technical: wd-test `APP_GOOGLE_ADS_CLIENT_ID`, `APP_GOOGLE_ADS_CLIENT_SECRET` (set since 16 November); `config/social-connect.json` `platforms.google_ads.enabled: true`.
 
 ### G-R2. Create a paused Search campaign
 
@@ -379,7 +379,7 @@ For: the Snap contact; Wassel's records. Screen: `/m/campaigns` → «حملات
 1. **Shared preparation.**
 2. **T-R1, T-R2** first: the TikTok app cannot be saved without its sandbox video.
 3. **M-R1** (it also logs the API calls Meta needs before review opens), then **M-R5, M-R6, M-R7**, then **M-R2, M-R3**.
-4. **G-R1** once brand verification is published, and G-R3 as it stands; **G-R2** after B14.
+4. **G-R1** once the Google Ads test advertiser is ready (brand verification is published), and G-R3 as it stands; **G-R2** after B14.
 5. Activate post results on TEST and record **M-R4** for Instagram and Facebook; submit Meta once M-R1 to M-R7 are done.
 6. **M-R8** last for Meta: it disconnects and erases the test connection.
 7. **X-R1**, then **X-R2** once the owner buys credits.

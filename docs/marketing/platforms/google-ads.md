@@ -625,7 +625,7 @@ and the customer ID must be shown or available on request.
 
 1. **Connect.** The `wassel-marketing` project has Basic access and TEST has the OAuth client settings. The app requests `adwords` and `openid`. Use a directly accessible Google Ads test advertiser and an authorized test identity.
 2. **Public OAuth.** The app is External and In production with verified branding published. Follow the [verification package](../../app-review/google-ads.md) for the separate sensitive `adwords` review and real consent and account-selection demonstration.
-3. **Campaigns.** Explorer supports paused Search campaign creation and reporting on eligible existing accounts. Wassel's own campaign gates also need a reviewed TEST activation. Google test accounts support paused campaign creation and do not return serving metrics.
+3. **Campaigns.** The project's Basic access (which covers everything Explorer allowed) supports paused Search campaign creation and reporting on eligible existing accounts. Wassel's own campaign gates also need a reviewed TEST activation. Google test accounts support paused campaign creation and do not return serving metrics.
 4. **Funded billing.** The project satisfies the Basic access requirement. Verify the manager's monthly invoicing, eligible SAR payments account and independent payer credential before any funded test. Confirm any account-creation eligibility if the workflow needs `createCustomerClient`. Standard access is for usage that needs more than 15,000 operations per rolling 24 hours.
 5. **Advertiser transparency.** Use one Ads account per advertiser, obtain applicable fee acknowledgement and keep Google cost, clicks and impressions separate from any Wassel fee.
 

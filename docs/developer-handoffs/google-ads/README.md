@@ -2,6 +2,8 @@
 
 **Observed 22 November 2026.** Finish the Google Ads sensitive-scope review for Wassel Marketing Cloud and release the bilingual Google data-use notice to the isolated Wassel TEST app when the project gates pass.
 
+**Update, 29 November 2026.** Rechecked live: Basic access, External and In production, brand verified and shown, `adwords` review not submitted. The notice was cherry-picked onto current `main` (no conflicts) and released to TEST with the recordings and app-review updates; step 1's Marketing Controls readiness fix was already on `main`. Steps 3 to 5 remain.
+
 ## Provider status
 
 | Area | Verified state and remaining work |

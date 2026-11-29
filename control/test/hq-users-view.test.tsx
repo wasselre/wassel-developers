@@ -148,6 +148,23 @@ describe('HQ sign-in', () => {
     expect(auth.verifyOtp).toHaveBeenCalledWith({ email: 'owner@example.test', token: '123456', type: 'email' });
   });
 
+  it('stops empty boxes and a short code before asking the sign-in service', async () => {
+    const { auth, factory } = fakeAuth();
+    const renderer = await renderApp(factory);
+    await submit(renderer, 'Sign in');
+    expect(auth.signInWithPassword).not.toHaveBeenCalled();
+    expect(text(renderer.root)).toContain('Email');
+    await click(renderer, 'Send me a sign-in code instead');
+    await submit(renderer, 'Send sign-in code');
+    expect(auth.signInWithOtp).not.toHaveBeenCalled();
+    await type(renderer, 'control-email', 'owner@example.test');
+    await submit(renderer, 'Send sign-in code');
+    await type(renderer, 'control-code', '123');
+    await submit(renderer, 'Sign in to the control app');
+    expect(auth.verifyOtp).not.toHaveBeenCalled();
+    expect(text(renderer.root)).toContain('Type the 6 to 10 digits from the email.');
+  });
+
   it('goes back from the code to the password form, in Arabic too', async () => {
     const { factory } = fakeAuth();
     const renderer = await renderApp(factory, 'ar');

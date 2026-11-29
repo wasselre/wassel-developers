@@ -3,10 +3,10 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { Languages } from 'lucide-react';
 import { Button } from '@/components/ui/standard/Button';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
-import { TextField } from '@/components/ui/standard/Field';
+import { StandardForm, TextField, useStandardForm } from '@/components/ui/standard/Field';
 import { StandardLanguageProvider } from '@/components/ui/standard/language';
 import '@/pages/auth/account.css';
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { fakeFleetSource } from './data/fake';
 import type { FleetSource } from './data/fleet';
 import { createFakeHqSource } from './data/fakeHq';
@@ -207,28 +207,27 @@ function SignInPage({ onPassword, onSendCode, onVerifyCode, connectionFailed }: 
     }
   }
 
-  function submitPassword(event: FormEvent) {
-    event.preventDefault();
+  function submitPassword() {
     if (busy) return;
     setBusy(true);
     setError(null);
     onPassword(email.trim(), password).catch((cause: unknown) => setError(signInFailure(cause))).finally(() => setBusy(false));
   }
 
-  function submitEmail(event: FormEvent) {
-    event.preventDefault();
+  function submitEmail() {
     if (busy) return;
     void sendCode();
   }
 
-  function submitCode(event: FormEvent) {
-    event.preventDefault();
+  function submitCode() {
     if (busy) return;
     setBusy(true);
     setError(null);
     onVerifyCode(email.trim(), token).catch(() => setError('signInError')).finally(() => setBusy(false));
   }
 
+  // Empty boxes and a code that is not 6 to 10 digits are stopped here, with the box's own message (P7.4).
+  const form = useStandardForm();
   const failureText = error ? t(error) : '';
   const emailField = (
     <TextField id="control-email" label={t('email')} type="email" required autoComplete="username" dir="ltr" value={email} onChange={setEmail} disabled={busy} />
@@ -250,7 +249,7 @@ function SignInPage({ onPassword, onSendCode, onVerifyCode, connectionFailed }: 
           </header>
           <div className="standard-account__card">
             {stage === 'password' && (
-              <form className="standard-account__form" onSubmit={submitPassword} noValidate>
+              <StandardForm form={form} className="standard-account__form" onSubmit={submitPassword}>
                 <p>{t('signInHint')}</p>
                 {emailField}
                 <TextField id="control-password" label={t('password')} type="password" required autoComplete="current-password" dir="ltr" value={password} onChange={setPassword} disabled={busy} />
@@ -259,11 +258,11 @@ function SignInPage({ onPassword, onSendCode, onVerifyCode, connectionFailed }: 
                 <div className="standard-account__actions">
                   <Button tone="quiet" disabled={busy} onClick={() => switchTo('email')}>{t('useCodeInstead')}</Button>
                 </div>
-              </form>
+              </StandardForm>
             )}
 
             {stage === 'email' && (
-              <form className="standard-account__form" onSubmit={submitEmail} noValidate>
+              <StandardForm form={form} className="standard-account__form" onSubmit={submitEmail}>
                 <p>{t('codeHint')}</p>
                 {emailField}
                 {error && <FailureBanner attempt={attempt} message={failureText} onClose={() => setError(null)} />}
@@ -271,21 +270,22 @@ function SignInPage({ onPassword, onSendCode, onVerifyCode, connectionFailed }: 
                 <div className="standard-account__actions">
                   <Button tone="quiet" disabled={busy} onClick={() => switchTo('password')}>{t('usePasswordInstead')}</Button>
                 </div>
-              </form>
+              </StandardForm>
             )}
 
             {stage === 'code' && (
-              <form className="standard-account__form" onSubmit={submitCode} noValidate>
+              <StandardForm form={form} className="standard-account__form" onSubmit={submitCode}>
                 <p>{t('codeSent')}</p>
                 <TextField id="control-code" label={t('codeLabel')} required inputMode="numeric" autoComplete="one-time-code" maxLength={10} dir="ltr"
-                  value={token} onChange={(value) => setToken(toLatinDigits(value).replace(/\D/g, ''))} disabled={busy} />
+                  value={token} onChange={(value) => setToken(toLatinDigits(value).replace(/\D/g, ''))} disabled={busy}
+                  validate={(value) => /^[0-9]{6,10}$/.test(value) ? undefined : t('codeFormat')} />
                 {error && <FailureBanner attempt={attempt} message={failureText} onClose={() => setError(null)} />}
                 <Button type="submit" busy={busy} fullWidth>{t(busy ? 'verifying' : 'verifyCode')}</Button>
                 <div className="standard-account__actions">
                   <Button tone="quiet" disabled={busy} onClick={() => void sendCode()}>{t('resendCode')}</Button>
                   <Button tone="quiet" disabled={busy} onClick={() => switchTo('password')}>{t('usePasswordInstead')}</Button>
                 </div>
-              </form>
+              </StandardForm>
             )}
           </div>
           <p className="standard-account__footer">{t('signInFooter')}</p>

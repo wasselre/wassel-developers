@@ -15,6 +15,7 @@ import { holdsAny, requirePermission } from '../_lib/workspaceAccess.js';
 import { scopedClient } from '../_lib/whatsappChatAccess.js';
 import { HaberchatError } from '../_lib/whatsappTypes.js';
 import { createTemplate, deleteTemplate, syncTemplates } from '../_lib/whatsappCloud/templates.js';
+import { appUserIdFor } from '../_lib/appUser.js';
 import type { TemplateCategory } from '../_lib/whatsappCloud/graph.js';
 
 export const config = {
@@ -43,7 +44,10 @@ async function handler(req: Request): Promise<Response> {
         if (!draft || typeof draft.name !== 'string' || typeof draft.language !== 'string' || !CATEGORIES.includes(category) || !Array.isArray(draft.components)) {
           return jsonError(400, 'A template needs a name, a language, a category and its parts');
         }
-        const row = await createTemplate(wabaId, { name: draft.name, language: draft.language, category, components: draft.components }, user.userId);
+        // created_by references users(id). Looked up before Meta is asked, so a template is never sent for review and then left unrecorded.
+        const createdBy = await appUserIdFor(user.userId);
+        if (!createdBy) return jsonError(403, 'Active account required');
+        const row = await createTemplate(wabaId, { name: draft.name, language: draft.language, category, components: draft.components }, createdBy);
         return jsonOk(row, 201);
       }
       if (action === 'delete') {

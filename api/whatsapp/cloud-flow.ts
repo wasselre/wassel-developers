@@ -13,6 +13,7 @@ import { getServiceSupabase } from '../_lib/supabaseServer.js';
 import { authorizeWhatsappSend } from '../_lib/whatsappSendAuth.js';
 import { HaberchatError } from '../_lib/whatsappTypes.js';
 import { requirePermission } from '../_lib/workspaceAccess.js';
+import { appUserIdFor } from '../_lib/appUser.js';
 import { uuidV5FromWidSync } from '../_lib/chatIngest.js';
 import { startFlowByPerson } from '../_lib/whatsappCloud/flows.js';
 import { cloudLineBySession } from '../_lib/whatsappCloud/lines.js';
@@ -42,7 +43,10 @@ async function handler(req: Request): Promise<Response> {
         const check = checkFlow(flow.graph);
         const problems = [...check.errors, ...checkTriggers(flow.triggers)];
         if (problems.length > 0) return Response.json({ error: 'Fix the flow before switching it on', code: 'FLOW_PROBLEMS', problems }, { status: 422 });
-        const { data: published, error: publishError } = await db.rpc('app_whatsapp_flow_publish', { p_id: id, p_version: version, p_user: user.userId });
+        // updated_by references users(id): the person's own id, never the login's.
+        const actor = await appUserIdFor(user.userId, db);
+        if (!actor) return jsonError(403, 'Active account required');
+        const { data: published, error: publishError } = await db.rpc('app_whatsapp_flow_publish', { p_id: id, p_version: version, p_user: actor });
         if (publishError) return Response.json({ error: publishError.message, code: publishError.message === 'version_mismatch' ? 'version_mismatch' : null }, { status: 409 });
         return jsonOk(published);
       }

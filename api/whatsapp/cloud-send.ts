@@ -14,6 +14,7 @@ import { HaberchatError } from '../_lib/whatsappTypes.js';
 import { stopFlowsForPerson } from '../_lib/whatsappCloud/flows.js';
 import { cloudLineBySession } from '../_lib/whatsappCloud/lines.js';
 import { sendCloudTemplate } from '../_lib/whatsappCloud/send.js';
+import { appUserIdFor } from '../_lib/appUser.js';
 
 export const config = {
   runtime: 'edge',
@@ -45,7 +46,7 @@ async function handler(req: Request): Promise<Response> {
         reference, messageWid: sent.wid, outcome: 'accepted', sendSource: 'template', sentBy: user.userId,
       });
       try {
-        await stopFlowsForPerson(line.session, auth.chatWid, user.userId);
+        await stopFlowsForPerson(line.session, auth.chatWid, await appUserIdFor(user.userId));
       } catch (err) {
         // The template went; a flow left running is reported, not a failed send.
         console.error('[cloud-send] stopping the flow failed:', err instanceof Error ? err.message : String(err));

@@ -27,6 +27,7 @@ import { authorizeWhatsappSend, logSendAttempt, recordOutboundMessage, findPrior
 import { lineDownResponse, restrictionResponse } from '../_lib/whatsappLine.js';
 import { stopFlowsForPerson } from '../_lib/whatsappCloud/flows.js';
 import { cloudLineForSend } from '../_lib/whatsappCloud/lines.js';
+import { appUserIdFor } from '../_lib/appUser.js';
 
 export const config = {
   runtime: 'edge',
@@ -150,7 +151,7 @@ async function handler(req: Request): Promise<Response> {
         });
         // On an official line a person's message stops the flow there, so the two never talk over each other.
         try {
-          if (deviceId && await cloudLineForSend(deviceId)) await stopFlowsForPerson(deviceId, auth.chatWid, user.userId);
+          if (deviceId && await cloudLineForSend(deviceId)) await stopFlowsForPerson(deviceId, auth.chatWid, await appUserIdFor(user.userId));
         } catch (flowErr) {
           console.error('[messages] stopping the flow failed:', flowErr instanceof Error ? flowErr.message : String(flowErr));
         }

@@ -440,7 +440,7 @@ describe('HQ prices', () => {
 
   it('reads Arabic-keyboard digits in both code boxes', async () => {
     const app = readFileSync(fileURLToPath(new URL('../app/src/App.tsx', import.meta.url)), 'utf8');
-    expect(app).toContain('setToken(toLatinDigits(event.target.value).replace(/\\D/g, ""))');
+    expect(app).toContain("setToken(toLatinDigits(value).replace(/\\D/g, ''))");
     let level = 'aal1';
     const source: HqSource = { rpc: (name, args) => name === 'hq_me'
       ? Promise.resolve({ data: { operator: true, aal: level, secondFactorRequired: true, keys: ALL_KEYS, email: null }, error: null })

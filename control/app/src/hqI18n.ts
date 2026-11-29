@@ -3,6 +3,7 @@ import { useControlI18n, type Language } from './i18n';
 
 const en = {
   hqName: 'Wassel HQ',
+  hqTagline: 'Head office',
   navClients: 'Clients',
   navTickets: 'Tickets',
   navPrices: 'Prices',
@@ -268,6 +269,7 @@ const en = {
   ticketOpened: 'Ticket opened.',
   // Website meeting requests.
   navRequests: 'Website requests',
+  navRequestsShort: 'Requests',
   navJobs: 'Jobs',
   requestsTitle: 'Website requests',
   requestsHint: 'Meeting requests sent from wassel.re, newest first.',
@@ -469,6 +471,7 @@ export type HqKey = keyof typeof en;
 
 const ar: Record<HqKey, string> = {
   hqName: 'مقر وصل',
+  hqTagline: 'المقر الرئيسي',
   navClients: 'العملاء',
   navTickets: 'التذاكر',
   navPrices: 'الأسعار',
@@ -729,6 +732,7 @@ const ar: Record<HqKey, string> = {
   openTicketSave: 'فتح التذكرة',
   ticketOpened: 'فُتحت التذكرة.',
   navRequests: 'طلبات الموقع',
+  navRequestsShort: 'الطلبات',
   navJobs: 'الوظائف',
   requestsTitle: 'طلبات الموقع',
   requestsHint: 'طلبات الاجتماع المرسلة من wassel.re، الأحدث أولاً.',

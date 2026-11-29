@@ -117,6 +117,7 @@ export default function HqShell({ hqSource, fleetSource, fakeMode, onSignOut, in
   const links: FrameLink[] = visible.map((item) => ({
     key: item.name,
     label: t(item.label),
+    phoneLabel: item.name === 'requests' ? t('navRequestsShort') : undefined,
     badge: item.name === 'requests' && newRequestCount > 0
       ? { text: formatNumber(newRequestCount, language), label: `${t('requestStatus.new')}: ${formatNumber(newRequestCount, language)}` }
       : undefined,
@@ -125,14 +126,21 @@ export default function HqShell({ hqSource, fleetSource, fakeMode, onSignOut, in
   }));
   const account = (
     <div className="flex flex-col items-stretch gap-1">
-      <Button tone="quiet" icon={<Languages aria-hidden size={20} />} onClick={() => setLanguage(language === 'ar' ? 'en' : 'ar')}>{language === 'ar' ? 'English' : 'العربية'}</Button>
-      {!fakeMode && onSignOut && <Button tone="quiet" icon={<LogOut aria-hidden size={20} />} onClick={() => { void onSignOut(); }}>{t('signOut')}</Button>}
+      <Button tone="quiet" className="w-full !justify-start" icon={<Languages aria-hidden size={20} />} onClick={() => setLanguage(language === 'ar' ? 'en' : 'ar')}>{language === 'ar' ? 'English' : 'العربية'}</Button>
+      {!fakeMode && onSignOut && <Button tone="quiet" className="w-full !justify-start" icon={<LogOut aria-hidden size={20} />} onClick={() => { void onSignOut(); }}>{t('signOut')}</Button>}
     </div>
   );
   const logo = (
     <a href={routeHref(home)} onClick={(event) => { event.preventDefault(); navigate(home); }} aria-label={t('hqName')} className="flex flex-col items-start gap-2 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-copper">
       <img src="/brand/wassel-logo-earth.svg" alt="" className="brand-logo" />
-      <span className="rounded-full bg-brand-sand px-3 py-0.5 text-sm font-bold leading-6 text-brand-earth">{language === 'ar' ? 'المقر الرئيسي' : 'Head office'}</span>
+      <span className="rounded-full bg-brand-sand px-3 py-0.5 text-sm font-bold leading-6 text-brand-earth">{t('hqTagline')}</span>
+    </a>
+  );
+
+  const phoneLogo = (
+    <a href={routeHref(home)} onClick={(event) => { event.preventDefault(); navigate(home); }} aria-label={t('hqName')} className="flex min-h-11 items-center gap-2 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-copper">
+      <img src="/brand/wassel-logo-earth.svg" alt="" className="h-8 w-auto" />
+      <span className="rounded-full bg-brand-sand px-2.5 py-0.5 text-sm font-bold leading-6 text-brand-earth">{t('hqTagline')}</span>
     </a>
   );
 
@@ -144,6 +152,7 @@ export default function HqShell({ hqSource, fleetSource, fakeMode, onSignOut, in
         menuFooter={[{ key: 'account', label: t('navAccount'), href: routeHref({ name: 'account' }), icon: accountIcon }]}
         account={account}
         logo={logo}
+        phoneTop={{ brand: phoneLogo }}
         onNavigate={(href) => navigate(parseRoute(href))}
       >
         {fakeMode && <p role="status" className="mb-6 rounded-xl border border-brand-earth/15 bg-white px-4 py-2 text-sm leading-6 text-brand-earth">{t('sampleBanner')}</p>}

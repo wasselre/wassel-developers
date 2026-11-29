@@ -27,6 +27,8 @@ export interface PhoneTopBarProps {
   back?: TopBarBack;
   /** At most two icon actions, on the left in Arabic (F3). */
   actions?: TopBarAction[];
+  /** Shown on the right when there is no back link (a section's own page): the product's logo. */
+  brand?: ReactNode;
   onNavigate?: Navigate;
 }
 
@@ -36,7 +38,7 @@ const TEXT = {
 } as const;
 
 /** F3: the phone top bar, 56 px, back on the right with → and the previous page's name, up to two icon actions. */
-export function PhoneTopBar({ back, actions = [], onNavigate }: PhoneTopBarProps) {
+export function PhoneTopBar({ back, actions = [], brand, onNavigate }: PhoneTopBarProps) {
   const language = useStandardLanguage();
   const direction = standardDirection(language);
   const text = TEXT[language];
@@ -50,6 +52,7 @@ export function PhoneTopBar({ back, actions = [], onNavigate }: PhoneTopBarProps
   );
   return (
     <header className="standard-phone-top" dir={direction} aria-label={text.label}>
+      {!back && brand && <div className="standard-phone-top__brand">{brand}</div>}
       {back && (back.href
         ? (
           <a

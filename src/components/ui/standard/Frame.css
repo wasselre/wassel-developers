@@ -530,3 +530,11 @@
   border: 1px solid var(--standard-white);
   font-size: 13px;
 }
+
+/* PhoneTopBar brand: the logo where a section's own page has no back link. */
+.standard-phone-top__brand {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding-inline: var(--standard-space-8);
+}

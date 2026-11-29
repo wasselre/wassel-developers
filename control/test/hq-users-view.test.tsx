@@ -14,6 +14,8 @@ const mounted: ReactTestRenderer[] = [];
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.stubGlobal('document', { documentElement: { lang: '', dir: '', style: { setProperty() {}, removeProperty() {} } }, title: '' });
+  // The sign-in page's standard failure banner checks focus targets against HTMLElement.
+  if (typeof HTMLElement === 'undefined') vi.stubGlobal('HTMLElement', class {});
   // The shared standard frame reads the screen width; these tests draw the computer layout.
   if (typeof window === 'undefined') {
     vi.stubGlobal('window', {

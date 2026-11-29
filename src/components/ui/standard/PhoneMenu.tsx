@@ -80,7 +80,7 @@ export function PhoneMenu({ items, moreItems = [], currentKey, currentPath, menu
   return (
     <nav className="standard-phone-menu" dir={standardDirection(language)} aria-label={label ?? text.label}>
       <ul className="standard-phone-menu__list">
-        {shown.map(({ key, label: itemLabel, href, icon: Icon, badge }) => {
+        {shown.map(({ key, label: itemLabel, phoneLabel, href, icon: Icon, badge }) => {
           const isCurrent = key === current;
           return (
             <li key={key}>
@@ -91,7 +91,7 @@ export function PhoneMenu({ items, moreItems = [], currentKey, currentPath, menu
                 onClick={navigateOnClick(href, onNavigate)}
               >
                 <span className="standard-phone-menu__icon">{Icon && <Icon />}{badge && <MenuBadge badge={badge} />}</span>
-                <span className="standard-phone-menu__label">{itemLabel}</span>
+                <span className="standard-phone-menu__label">{phoneLabel ?? itemLabel}</span>
               </a>
             </li>
           );

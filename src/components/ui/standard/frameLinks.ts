@@ -15,6 +15,8 @@ export interface FrameLink {
   match?: string;
   /** A small count beside the label ("2" new requests): `text` is shown, `label` is read out ("New: 2"). */
   badge?: FrameBadge;
+  /** A shorter name for the phone bottom bar, where long labels are cut off. */
+  phoneLabel?: string;
 }
 
 export interface FrameBadge {

@@ -338,13 +338,13 @@ describe('Google campaign screen when the customer pays Google', () => {
     f.api.campaigns = vi.fn(async () => clientView());
     f.api.activate = vi.fn(async () => ({ state: 'confirmed' as const, status: 'ENABLED', payer: 'client', hold: null }));
     const renderer = await render(f.api, { summary });
-    expect(all(renderer)).toContain('When one turns on, Google bills your own Google Ads account; nothing is held in your Wassel wallet.');
-    expect(textOf(renderer.root.findByProps({ 'data-testid': 'google-client-pays' }) as unknown as Node)).toContain('Wassel holds nothing from your wallet');
+    expect(all(renderer)).toContain('When one turns on, Google bills your own Google Ads account; nothing is held in your wallet.');
+    expect(textOf(renderer.root.findByProps({ 'data-testid': 'google-client-pays' }) as unknown as Node)).toContain('nothing is held from your wallet');
     expect(all(renderer)).not.toContain('إشعار الرسوم');
     expect(all(renderer)).not.toContain("Turning on needs Wassel's fee notice");
     await act(async () => { button(renderer, 'Turn on').props.onClick(); });
     const dialog = renderer.root.findByProps({ role: 'dialog' });
-    expect(textOf(dialog as unknown as Node)).toContain('Google bills your own Google Ads account for this campaign. Nothing is held in your Wassel wallet.');
+    expect(textOf(dialog as unknown as Node)).toContain('Google bills your own Google Ads account for this campaign. Nothing is held in your wallet.');
     expect(textOf(dialog as unknown as Node)).not.toContain('Exact amount to be held');
     expect(textOf(dialog as unknown as Node)).not.toContain('Wassel fee');
     expect(renderer.root.findAllByProps({ 'data-testid': 'google-hold-amount' })).toHaveLength(0);

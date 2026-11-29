@@ -156,7 +156,7 @@ export default function GoogleCampaigns({ api = googleAdsApi, wallet = planApi }
       <div>
         <h2 id="google-campaigns-title">{s.text('حملاتك على Google', 'Your Google campaigns')}</h2>
         <p>{clientPays
-          ? s.text('حملات بحث تُنشأ متوقفة. عند تشغيلها تفوترها Google على حساب Google Ads الخاص بك، ولا يُحجز أي مبلغ في محفظة وصل.', 'Search campaigns are created paused. When one turns on, Google bills your own Google Ads account; nothing is held in your Wassel wallet.')
+          ? s.text('حملات بحث تُنشأ متوقفة. عند تشغيلها تفوترها Google على حساب Google Ads الخاص بك، ولا يُحجز أي مبلغ في محفظتك.', 'Search campaigns are created paused. When one turns on, Google bills your own Google Ads account; nothing is held in your wallet.')
           : s.text('حملات بحث تُنشأ متوقفة، ولا تعمل إلا بعد إشعار الرسوم والتحقق من الدفع والمحفظة.', 'Search campaigns are created paused and turn on only after fee, payer and wallet checks.')}</p>
       </div>
       <div className="app-actions">
@@ -180,7 +180,7 @@ export default function GoogleCampaigns({ api = googleAdsApi, wallet = planApi }
       {clientPays
         ? customerReady && <div className="app-notice" data-testid="google-client-pays">
           <AlertCircle size={17} />
-          <span>{s.text('تفوتر Google حساب Google Ads هذا مباشرة، ولا تحجز وصل أي مبلغ من محفظتك. قبل كل تشغيل تتحقق وصل في Google Ads من وجود إعداد دفع معتمد في الحساب.', 'Google bills this Google Ads account directly, and Wassel holds nothing from your wallet. Before each turn-on, Wassel checks in Google Ads that the account has an approved billing setup.')}</span>
+          <span>{s.text('تفوتر Google حساب Google Ads هذا مباشرة، ولا يُحجز أي مبلغ من محفظتك. يتحقق كل تشغيل أولاً في Google Ads من وجود إعداد دفع معتمد في الحساب.', 'Google bills this Google Ads account directly, and nothing is held from your wallet. Each turn-on first checks in Google Ads that the account has an approved billing setup.')}</span>
         </div>
         : !data.fee_notice_enabled
           ? <div className="app-notice"><AlertCircle size={17} /><span>{activationReason}</span></div>
@@ -256,7 +256,7 @@ export default function GoogleCampaigns({ api = googleAdsApi, wallet = planApi }
     </>}>
       <p><strong><bdi>{turnOn.name}</bdi></strong></p>
       <div className="app-notice" data-testid="google-client-pays-turn-on"><AlertCircle size={17} /><span>
-        {s.text('تفوتر Google حساب Google Ads الخاص بك عن هذه الحملة. لا يُحجز أي مبلغ في محفظة وصل. تتحقق وصل أولاً في Google Ads من وجود إعداد دفع معتمد في الحساب، ثم تشغّل الحملة.', 'Google bills your own Google Ads account for this campaign. Nothing is held in your Wassel wallet. Wassel first checks in Google Ads that the account has an approved billing setup, then turns the campaign on.')}
+        {s.text('تفوتر Google حساب Google Ads الخاص بك عن هذه الحملة. لا يُحجز أي مبلغ في محفظتك. يتحقق التشغيل أولاً في Google Ads من وجود إعداد دفع معتمد في الحساب، ثم تُشغَّل الحملة.', 'Google bills your own Google Ads account for this campaign. Nothing is held in your wallet. Turning on first checks in Google Ads that the account has an approved billing setup, then turns the campaign on.')}
       </span></div>
       <p>{s.text('الميزانية الكاملة (تفوترها Google على حسابك): ', 'Lifetime budget (Google bills your account): ')}<strong><bdi>{f.money(turnOn.lifetime_budget)}</bdi></strong></p>
     </Modal>}
@@ -282,7 +282,7 @@ export default function GoogleCampaigns({ api = googleAdsApi, wallet = planApi }
       <button className="app-btn primary" disabled={Boolean(busy)} onClick={() => { const row = ending; setEnding(null); void run('end', row.external_id); }}>{ending.hold === null ? s.text('أوقف وأنهِ', 'Pause and end') : s.text('أوقف وابدأ الإنهاء', 'Pause and start ending')}</button>
     </>}>
       <p><strong><bdi>{ending.name}</bdi></strong></p>
-      {ending.hold === null ? <p>{s.text('ستوقف وصل الحملة أولاً ثم تسجّلها منتهية. لا يوجد مبلغ محجوز في محفظتك، فلا شيء يُعاد؛ تفوتر Google حساب Google Ads الخاص بك عن الإنفاق حتى الآن. لا يمكن تشغيل الحملة بعد إنهائها.', 'Wassel pauses the campaign first, then marks it ended. Nothing is held in your wallet, so there is nothing to return; Google bills your own Google Ads account for spend so far. The campaign cannot be turned on after ending.')}</p>
+      {ending.hold === null ? <p>{s.text('تُوقَف الحملة أولاً ثم تُسجَّل منتهية. لا يوجد مبلغ محجوز في محفظتك، فلا شيء يُعاد؛ تفوتر Google حساب Google Ads الخاص بك عن الإنفاق حتى الآن. لا يمكن تشغيل الحملة بعد إنهائها.', 'The campaign is paused first, then marked ended. Nothing is held in your wallet, so there is nothing to return; Google bills your own Google Ads account for spend so far. The campaign cannot be turned on after ending.')}</p>
         : <p>{s.text('ستوقف وصل الحملة أولاً، ولن يتغير الحجز إذا لم يتأكد الإيقاف. بعد تأكيد الإيقاف تسجّل وصل طلب الإنهاء وتسوّي ما تبلغه Google الآن. يُعاد المبلغ غير المستخدم بعد 24 ساعة، بعد تسوية تكاليف Google المتأخرة. لا يمكن تشغيل الحملة بعد إنهائها.', 'Wassel pauses the campaign first, and the hold stays unchanged if pause is not confirmed. After a confirmed pause, Wassel records the ending request and settles the spend Google reports now. Unused money returns after 24 hours, once late Google costs are settled. The campaign cannot be turned on after ending.')}</p>}
     </Modal>}
   </section>;

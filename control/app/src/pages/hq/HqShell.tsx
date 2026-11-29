@@ -20,7 +20,7 @@ import TicketsPage from './TicketsPage';
 import UsersPage from './UsersPage';
 import AccountPage from './AccountPage';
 import { parseRoute, routeHref, type HqRoute, type Navigate } from './routes';
-import { Briefcase, Building2, History, Inbox, KeyRound, Languages, LifeBuoy, LogOut, Server, Tag, UserCog, Workflow, type LucideIcon } from 'lucide-react';
+import { Briefcase, Building2, History, Inbox, KeyRound, Languages, LifeBuoy, LogOut, Server, Tag, Target, UserCog, Workflow, type LucideIcon } from 'lucide-react';
 import type { FrameLink } from '@/components/ui/standard/frameLinks';
 import { Button } from '@/components/ui/standard/Button';
 import type { StandardIcon } from '@/components/ui/standard/icons';
@@ -47,7 +47,7 @@ function hqIcon(Source: LucideIcon): StandardIcon {
 }
 
 const menuIcons: Record<(typeof menu)[number]['name'], StandardIcon> = {
-  clients: hqIcon(Building2), tickets: hqIcon(LifeBuoy), requests: hqIcon(Inbox), jobs: hqIcon(Briefcase), dev: hqIcon(Workflow),
+  clients: hqIcon(Building2), tickets: hqIcon(LifeBuoy), requests: hqIcon(Inbox), jobs: hqIcon(Briefcase), dev: hqIcon(Workflow), goals: hqIcon(Target),
   prices: hqIcon(Tag), audit: hqIcon(History), fleet: hqIcon(Server), users: hqIcon(UserCog),
 };
 const accountIcon = hqIcon(KeyRound);

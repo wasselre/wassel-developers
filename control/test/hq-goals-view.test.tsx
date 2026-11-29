@@ -10,11 +10,14 @@ import { ControlI18nProvider, type Language } from '../app/src/i18n';
 import HqRoot from '../app/src/pages/hq/HqRoot';
 import { parseRoute, routeHref, type HqRoute } from '../app/src/pages/hq/routes';
 
+// The standard frame asks for the screen width; the sample database must not see a browser window.
+vi.mock('@/components/ui/standard/responsive', () => ({ useNarrowScreen: () => false }));
+
 const mounted: ReactTestRenderer[] = [];
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  vi.stubGlobal('document', { documentElement: { lang: '', dir: '' }, title: '' });
+  vi.stubGlobal('document', { documentElement: { lang: '', dir: '', style: { setProperty() {}, removeProperty() {} } }, title: '' });
 });
 
 afterEach(async () => {

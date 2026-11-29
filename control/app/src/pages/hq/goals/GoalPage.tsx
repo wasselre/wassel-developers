@@ -191,6 +191,8 @@ function GoalView({ source, goal, today, navigate, reload }: { source: HqSource;
   const [editing, setEditing] = useState(false);
   const [form, reloadForm] = useFormData(source);
   const { moves, movesEn } = useMoveWords();
+  const space = form.kind === 'ready' && goal.workspace ? form.data.spaces.find((w) => w.key === goal.workspace) : undefined;
+  const workspaceName = space ? (language === 'ar' ? space.nameAr : space.nameEn) : null;
   const finished = goal.status === 'done' || goal.status === 'dropped';
   if (editing) {
     return (
@@ -225,6 +227,7 @@ function GoalView({ source, goal, today, navigate, reload }: { source: HqSource;
       {goal.draft && <DraftBanner source={source} goal={goal} onConfirmed={reload} />}
       <Meta className="mt-2 text-base text-brand-earth" parts={[
         goal.ownerEmail ? T(`المسؤول: ${shortName(goal.ownerEmail)}`, `Responsible: ${shortName(goal.ownerEmail)}`) : T('بلا مسؤول', 'No one responsible'),
+        workspaceName && T(`مساحة العمل: ${workspaceName}`, `Workspace: ${workspaceName}`),
         goal.helpers.length > 0 && T(`يساعد: ${goal.helpers.map((h) => shortName(h.email)).join('، ')}`, `Helping: ${goal.helpers.map((h) => shortName(h.email)).join(', ')}`),
         T(`بدأ ${formatDay(goal.startOn, language)}`, `Started ${formatDay(goal.startOn, language)}`),
         due(goal),

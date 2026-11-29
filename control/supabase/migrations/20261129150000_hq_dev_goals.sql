@@ -195,11 +195,13 @@ DECLARE
 BEGIN
   SELECT * INTO v_last FROM public.hq_dev_goal_updates u WHERE u.goal_id = g.id AND u.kind = 'update'
   ORDER BY u.created_at DESC LIMIT 1;
-  v_since := coalesce(v_last.day, (g.created_at AT TIME ZONE 'Asia/Riyadh')::date);
+  -- Quiet counts from the last update, or from when the work starts (a goal planned for later is not quiet yet).
+  v_since := coalesce(v_last.day, greatest(g.start_on, (g.created_at AT TIME ZONE 'Asia/Riyadh')::date));
   -- "Now": the responsible person's top three active goals in the owner's order.
+  -- A goal with no one responsible is never "now".
   SELECT r.n INTO v_rank FROM (
     SELECT x.id, row_number() OVER (ORDER BY x.sort, x.created_at) AS n FROM public.hq_dev_goals x
-    WHERE x.owner_id IS NOT DISTINCT FROM g.owner_id AND x.status IN ('on_track', 'at_risk', 'stuck', 'ready_to_check')) r
+    WHERE x.owner_id = g.owner_id AND x.status IN ('on_track', 'at_risk', 'stuck', 'ready_to_check')) r
   WHERE r.id = g.id;
   RETURN jsonb_build_object(
     'id', g.id, 'title', g.title, 'endGoal', g.end_goal, 'status', g.status, 'workspace', g.workspace,
@@ -209,7 +211,7 @@ BEGIN
     'startOn', g.start_on, 'targetOn', g.target_on, 'sort', g.sort,
     'daysLeft', CASE WHEN g.target_on IS NULL THEN NULL ELSE g.target_on - v_today END,
     'late', g.target_on IS NOT NULL AND g.target_on < v_today AND g.status NOT IN ('done', 'dropped'),
-    'quiet', v_active AND control_private.hq_goals_working_days(v_since, v_today) >= 2,
+    'quiet', v_active AND g.start_on <= v_today AND control_private.hq_goals_working_days(v_since, v_today) >= 2,
     'now', v_rank IS NOT NULL AND v_rank <= 3,
     'checks', jsonb_build_object(
       'done', (SELECT count(*) FROM public.hq_dev_goal_checks c WHERE c.goal_id = g.id AND c.done_at IS NOT NULL),
@@ -223,6 +225,8 @@ BEGIN
       'at', v_last.created_at, 'happened', v_last.happened, 'blocked', v_last.blocked, 'next', v_last.next_step,
       'authorEmail', control_private.hq_goals_email(v_last.author), 'via', v_last.via) END,
     'endGoalChanges', (SELECT count(*) FROM public.hq_dev_goal_end_history h WHERE h.goal_id = g.id),
+    'endGoalChanged', (SELECT jsonb_build_object('at', h.changed_at, 'byEmail', control_private.hq_goals_email(h.changed_by))
+      FROM public.hq_dev_goal_end_history h WHERE h.goal_id = g.id ORDER BY h.changed_at DESC LIMIT 1),
     'doneAt', g.done_at, 'doneNote', g.done_note, 'createdAt', g.created_at, 'updatedAt', g.updated_at, 'version', g.version);
 END $$;
 
@@ -379,6 +383,8 @@ BEGIN
       g.owner_id := control_private.hq_dev_uuid(a, 'ownerId', false);
       PERFORM control_private.hq_goals_operator(g.owner_id);
     END IF;
+    -- One person is responsible for every goal (decision: "Responsible: one person").
+    IF g.owner_id IS NULL THEN RAISE EXCEPTION 'invalid_ownerId' USING ERRCODE = '22023'; END IF;
     IF a ? 'workspace' THEN
       g.workspace := control_private.hq_dev_text(a, 'workspace', 0, 40);
       IF g.workspace = '' THEN g.workspace := NULL; END IF;
@@ -435,7 +441,7 @@ BEGIN
     v_old := coalesce(control_private.hq_dev_text(a, 'note', 0, 2000), '');
     IF v_text = 'done' AND char_length(v_old) < 3 THEN RAISE EXCEPTION 'done_needs_note' USING ERRCODE = '22023'; END IF;
     IF v_text = g.status THEN RETURN control_private.hq_goals_row(g); END IF;
-    PERFORM control_private.hq_goals_event(g.id, p_actor, p_via, CASE WHEN v_old = '' THEN 'status_changed' ELSE v_old END, g.status, v_text);
+    PERFORM control_private.hq_goals_event(g.id, p_actor, p_via, CASE WHEN char_length(v_old) < 3 THEN 'status_changed' ELSE v_old END, g.status, v_text);
     UPDATE public.hq_dev_goals SET status = v_text, updated_at = now(), version = version + 1,
       done_at = CASE WHEN v_text = 'done' THEN now() ELSE NULL END,
       done_by = CASE WHEN v_text = 'done' THEN p_actor ELSE NULL END,
@@ -447,7 +453,7 @@ BEGIN
   -- The owner's order, top first; goals not named keep their order after them.
   WHEN 'goals.order' THEN
     PERFORM control_private.hq_goals_manager(p_actor);
-    IF jsonb_typeof(a -> 'ids') <> 'array' OR jsonb_array_length(a -> 'ids') > 200 THEN RAISE EXCEPTION 'invalid_ids' USING ERRCODE = '22023'; END IF;
+    IF jsonb_typeof(a -> 'ids') IS DISTINCT FROM 'array' OR jsonb_array_length(a -> 'ids') > 200 THEN RAISE EXCEPTION 'invalid_ids' USING ERRCODE = '22023'; END IF;
     BEGIN
       SELECT array_agg(value::uuid ORDER BY ordinality) INTO v_ids FROM jsonb_array_elements_text(a -> 'ids') WITH ORDINALITY;
     EXCEPTION WHEN invalid_text_representation THEN RAISE EXCEPTION 'invalid_ids' USING ERRCODE = '22023';
@@ -477,6 +483,7 @@ BEGIN
     IF v_id IS NULL THEN
       SELECT * INTO g FROM public.hq_dev_goals WHERE id = control_private.hq_dev_uuid(a, 'goalId', true);
       IF NOT FOUND THEN RAISE EXCEPTION 'goal_not_found' USING ERRCODE = 'P0002'; END IF;
+      IF g.status IN ('done', 'dropped') THEN RAISE EXCEPTION 'goal_finished' USING ERRCODE = '22023'; END IF;
       IF (SELECT count(*) FROM public.hq_dev_goal_checks c2 WHERE c2.goal_id = g.id) >= 12 THEN RAISE EXCEPTION 'too_many_checks' USING ERRCODE = '22023'; END IF;
       INSERT INTO public.hq_dev_goal_checks(goal_id, title, sort)
       VALUES (g.id, v_text, coalesce((SELECT max(c2.sort) + 1 FROM public.hq_dev_goal_checks c2 WHERE c2.goal_id = g.id), 0)) RETURNING * INTO c;
@@ -490,6 +497,9 @@ BEGIN
   WHEN 'check.tick' THEN
     SELECT * INTO c FROM public.hq_dev_goal_checks WHERE id = control_private.hq_dev_uuid(a, 'id', true) FOR UPDATE;
     IF NOT FOUND THEN RAISE EXCEPTION 'check_not_found' USING ERRCODE = 'P0002'; END IF;
+    IF EXISTS (SELECT 1 FROM public.hq_dev_goals g2 WHERE g2.id = c.goal_id AND g2.status IN ('done', 'dropped')) THEN
+      RAISE EXCEPTION 'goal_finished' USING ERRCODE = '22023';
+    END IF;
     IF jsonb_typeof(a -> 'done') <> 'boolean' THEN RAISE EXCEPTION 'invalid_done' USING ERRCODE = '22023'; END IF;
     IF (a ->> 'done')::boolean <> (c.done_at IS NOT NULL) THEN
       UPDATE public.hq_dev_goal_checks SET done_at = CASE WHEN (a ->> 'done')::boolean THEN now() END,
@@ -497,6 +507,7 @@ BEGIN
       WHERE id = c.id RETURNING * INTO c;
       PERFORM control_private.hq_goals_event(c.goal_id, p_actor, p_via,
         CASE WHEN c.done_at IS NOT NULL THEN 'check_done: ' ELSE 'check_undone: ' END || c.title, NULL, NULL);
+      PERFORM control_private.hq_dev_audit(p_actor, p_via, 'hq_goal_check_tick', jsonb_build_object('goal', c.goal_id, 'check', c.id, 'done', c.done_at IS NOT NULL));
     END IF;
     RETURN jsonb_build_object('id', c.id, 'goalId', c.goal_id, 'title', c.title, 'done', c.done_at IS NOT NULL);
 
@@ -504,12 +515,14 @@ BEGIN
     PERFORM control_private.hq_goals_manager(p_actor);
     DELETE FROM public.hq_dev_goal_checks WHERE id = control_private.hq_dev_uuid(a, 'id', true) RETURNING * INTO c;
     IF NOT FOUND THEN RAISE EXCEPTION 'check_not_found' USING ERRCODE = 'P0002'; END IF;
+    PERFORM control_private.hq_dev_audit(p_actor, p_via, 'hq_goal_check_delete', jsonb_build_object('goal', c.goal_id, 'title', c.title));
     RETURN jsonb_build_object('deleted', c.id);
 
   -- Links: anyone in the team links a ticket, a process or an https address to a goal.
   WHEN 'goal.link' THEN
     SELECT * INTO g FROM public.hq_dev_goals WHERE id = control_private.hq_dev_uuid(a, 'goalId', true);
     IF NOT FOUND THEN RAISE EXCEPTION 'goal_not_found' USING ERRCODE = 'P0002'; END IF;
+    IF g.status IN ('done', 'dropped') THEN RAISE EXCEPTION 'goal_finished' USING ERRCODE = '22023'; END IF;
     v_text := control_private.hq_dev_text(a, 'kind', 1, 20);
     IF (SELECT count(*) FROM public.hq_dev_goal_links l WHERE l.goal_id = g.id) >= 100 THEN RAISE EXCEPTION 'too_many_links' USING ERRCODE = '22023'; END IF;
     IF v_text = 'ticket' THEN
@@ -535,8 +548,12 @@ BEGIN
     RETURN control_private.hq_goals_row(g);
 
   WHEN 'goal.unlink' THEN
-    DELETE FROM public.hq_dev_goal_links WHERE id = control_private.hq_dev_uuid(a, 'id', true) RETURNING goal_id INTO v_id;
+    SELECT l.goal_id INTO v_id FROM public.hq_dev_goal_links l WHERE l.id = control_private.hq_dev_uuid(a, 'id', true);
     IF NOT FOUND THEN RAISE EXCEPTION 'link_not_found' USING ERRCODE = 'P0002'; END IF;
+    IF EXISTS (SELECT 1 FROM public.hq_dev_goals g2 WHERE g2.id = v_id AND g2.status IN ('done', 'dropped')) THEN
+      RAISE EXCEPTION 'goal_finished' USING ERRCODE = '22023';
+    END IF;
+    DELETE FROM public.hq_dev_goal_links WHERE id = control_private.hq_dev_uuid(a, 'id', true);
     PERFORM control_private.hq_dev_audit(p_actor, p_via, 'hq_goal_unlink', jsonb_build_object('goal', v_id));
     RETURN jsonb_build_object('unlinked', true, 'goalId', v_id);
 
@@ -577,12 +594,13 @@ BEGIN
     IF u.author IS DISTINCT FROM p_actor THEN RAISE EXCEPTION 'not_your_update' USING ERRCODE = '42501'; END IF;
     IF u.day <> v_today THEN RAISE EXCEPTION 'update_closed' USING ERRCODE = '22023'; END IF;
     UPDATE public.hq_dev_goal_updates SET
-      happened = coalesce(control_private.hq_dev_text(a, 'happened', 3, 4000), happened),
+      happened = CASE WHEN a ? 'happened' THEN control_private.hq_dev_text(a, 'happened', 3, 4000) ELSE happened END,
       blocked = CASE WHEN a ? 'blocked' THEN coalesce(control_private.hq_dev_text(a, 'blocked', 0, 2000), '') ELSE blocked END,
       next_step = CASE WHEN a ? 'next' THEN coalesce(control_private.hq_dev_text(a, 'next', CASE WHEN u.goal_id IS NULL THEN 0 ELSE 3 END, 2000), '') ELSE next_step END,
       links = CASE WHEN a ? 'links' THEN control_private.hq_goals_links(a) ELSE links END,
       edited_at = now()
     WHERE id = u.id RETURNING * INTO u;
+    PERFORM control_private.hq_dev_audit(p_actor, p_via, 'hq_goal_update_edit', jsonb_build_object('goal', u.goal_id, 'update', u.id));
     RETURN control_private.hq_goals_update_json(u, p_actor);
 
   -- What each person wrote in the last 7 days (or since a day), newest first, with work outside the goals.
@@ -590,12 +608,20 @@ BEGIN
     v_since := coalesce(control_private.hq_goals_date(a, 'since'), v_today - 6);
     IF v_since < v_today - 62 THEN RAISE EXCEPTION 'invalid_since' USING ERRCODE = '22023'; END IF;
     RETURN jsonb_build_object('since', v_since, 'today', v_today,
-      'people', (SELECT coalesce(jsonb_agg(p ORDER BY p ->> 'email'), '[]'::jsonb) FROM (
-        SELECT jsonb_build_object('userId', u2.author, 'email', control_private.hq_goals_email(u2.author),
-          'onGoals', count(*) FILTER (WHERE u2.goal_id IS NOT NULL), 'outside', count(*) FILTER (WHERE u2.goal_id IS NULL),
-          'days', count(DISTINCT u2.day),
-          'updates', jsonb_agg(control_private.hq_goals_update_json(u2, p_actor) ORDER BY u2.day DESC, u2.created_at DESC)) AS p
-        FROM public.hq_dev_goal_updates u2 WHERE u2.kind = 'update' AND u2.day >= v_since GROUP BY u2.author) s));
+      -- Everyone on the team, including whoever wrote nothing (that is the drift worth seeing), then anyone else who wrote.
+      'workingDays', (SELECT count(*) FROM generate_series(v_since, v_today, interval '1 day') d WHERE extract(isodow FROM d::date) NOT IN (5, 6)),
+      'people', (SELECT coalesce(jsonb_agg(p ORDER BY (p ->> 'days')::int = 0, p ->> 'email'), '[]'::jsonb) FROM (
+        SELECT jsonb_build_object('userId', w.user_id, 'email', control_private.hq_goals_email(w.user_id),
+          'onGoals', (SELECT count(*) FROM public.hq_dev_goal_updates u2 WHERE u2.kind = 'update' AND u2.author = w.user_id AND u2.day >= v_since AND u2.goal_id IS NOT NULL),
+          'outside', (SELECT count(*) FROM public.hq_dev_goal_updates u2 WHERE u2.kind = 'update' AND u2.author = w.user_id AND u2.day >= v_since AND u2.goal_id IS NULL),
+          'days', (SELECT count(DISTINCT u2.day) FROM public.hq_dev_goal_updates u2 WHERE u2.kind = 'update' AND u2.author = w.user_id AND u2.day >= v_since),
+          'goals', (SELECT count(*) FROM public.hq_dev_goals x WHERE x.status IN ('on_track', 'at_risk', 'stuck', 'ready_to_check')
+            AND (x.owner_id = w.user_id OR EXISTS (SELECT 1 FROM public.hq_dev_goal_people gp WHERE gp.goal_id = x.id AND gp.user_id = w.user_id))),
+          'updates', (SELECT coalesce(jsonb_agg(control_private.hq_goals_update_json(u2, p_actor) ORDER BY u2.day DESC, u2.created_at DESC), '[]'::jsonb)
+            FROM public.hq_dev_goal_updates u2 WHERE u2.kind = 'update' AND u2.author = w.user_id AND u2.day >= v_since)) AS p
+        FROM (SELECT o.user_id FROM public.fleet_operators o WHERE o.active AND control_private.hq_goals_can(o.user_id, 'hq.dev.use')
+                AND o.email NOT LIKE '%@example.invalid'
+              UNION SELECT u3.author FROM public.hq_dev_goal_updates u3 WHERE u3.kind = 'update' AND u3.day >= v_since) w) s));
 
   -- New asks: anyone in the team adds one; the managers decide.
   WHEN 'asks.list' THEN
@@ -622,7 +648,7 @@ BEGIN
       IF NOT FOUND THEN RAISE EXCEPTION 'ask_not_found' USING ERRCODE = 'P0002'; END IF;
       IF k.created_by IS DISTINCT FROM p_actor AND NOT v_manager THEN RAISE EXCEPTION 'permission_required' USING ERRCODE = '42501', DETAIL = 'hq.goals.manage'; END IF;
       IF k.decision IS NOT NULL AND k.decision <> 'later' THEN RAISE EXCEPTION 'ask_decided' USING ERRCODE = '22023'; END IF;
-      UPDATE public.hq_dev_asks SET title = coalesce(control_private.hq_dev_text(a, 'title', 3, 300), title),
+      UPDATE public.hq_dev_asks SET title = CASE WHEN a ? 'title' THEN control_private.hq_dev_text(a, 'title', 3, 300) ELSE title END,
         asked_by = CASE WHEN a ? 'askedBy' THEN coalesce(control_private.hq_dev_text(a, 'askedBy', 0, 120), '') ELSE asked_by END,
         where_from = CASE WHEN a ? 'whereFrom' THEN v_text ELSE where_from END,
         note = CASE WHEN a ? 'note' THEN coalesce(control_private.hq_dev_text(a, 'note', 0, 2000), '') ELSE note END
@@ -637,24 +663,54 @@ BEGIN
     PERFORM control_private.hq_goals_manager(p_actor);
     SELECT * INTO k FROM public.hq_dev_asks WHERE id = control_private.hq_dev_uuid(a, 'id', true) FOR UPDATE;
     IF NOT FOUND THEN RAISE EXCEPTION 'ask_not_found' USING ERRCODE = 'P0002'; END IF;
-    IF k.decision IS NOT NULL AND k.decision <> 'later' THEN RAISE EXCEPTION 'ask_decided' USING ERRCODE = '22023'; END IF;
+    -- "Later" and "no" can be decided again; an ask that became or joined a goal stays with it.
+    IF k.decision IN ('new_goal', 'added') THEN RAISE EXCEPTION 'ask_decided' USING ERRCODE = '22023'; END IF;
     v_text := control_private.hq_dev_text(a, 'decision', 1, 20);
     v_old := coalesce(control_private.hq_dev_text(a, 'note', 0, 2000), '');
+    -- Undo of "later" or "no": the ask waits for a decision again.
+    IF v_text = 'reopen' THEN
+      IF k.decision IS NULL THEN RETURN control_private.hq_goals_ask_json(k); END IF;
+      UPDATE public.hq_dev_asks SET decision = NULL, goal_id = NULL, decision_note = '', decided_by = NULL, decided_at = NULL
+      WHERE id = k.id RETURNING * INTO k;
+      PERFORM control_private.hq_dev_audit(p_actor, p_via, 'hq_ask_decide', jsonb_build_object('ask', k.id, 'decision', 'reopen'));
+      RETURN control_private.hq_goals_ask_json(k);
+    END IF;
     IF v_text = 'new_goal' THEN
       g := NULL;
+      PERFORM control_private.hq_goals_operator(control_private.hq_dev_uuid(a, 'ownerId', true));
+      IF control_private.hq_goals_date(a, 'targetOn') < v_today THEN RAISE EXCEPTION 'invalid_targetOn' USING ERRCODE = '22023'; END IF;
       INSERT INTO public.hq_dev_goals(title, end_goal, owner_id, target_on, sort, created_by)
       VALUES (CASE WHEN a ? 'title' THEN control_private.hq_dev_text(a, 'title', 2, 200) ELSE left(k.title, 200) END, control_private.hq_dev_text(a, 'endGoal', 10, 4000),
-        control_private.hq_dev_uuid(a, 'ownerId', false), control_private.hq_goals_date(a, 'targetOn'),
+        control_private.hq_dev_uuid(a, 'ownerId', true), control_private.hq_goals_date(a, 'targetOn'),
         coalesce((SELECT max(x.sort) + 1 FROM public.hq_dev_goals x), 0), p_actor) RETURNING * INTO g;
       PERFORM control_private.hq_goals_operator(g.owner_id);
+      v_n := 0;
+      FOREACH v_old IN ARRAY coalesce(control_private.hq_dev_list(a, 'checks', 12, 300), '{}') LOOP
+        IF char_length(v_old) < 2 THEN RAISE EXCEPTION 'invalid_checks' USING ERRCODE = '22023'; END IF;
+        INSERT INTO public.hq_dev_goal_checks(goal_id, title, sort) VALUES (g.id, v_old, v_n);
+        v_n := v_n + 1;
+      END LOOP;
+      v_old := coalesce(control_private.hq_dev_text(a, 'note', 0, 2000), '');
       PERFORM control_private.hq_goals_event(g.id, p_actor, p_via, 'from_ask: ' || k.title, NULL, 'on_track');
     ELSIF v_text = 'added' THEN
       SELECT * INTO g FROM public.hq_dev_goals WHERE id = control_private.hq_dev_uuid(a, 'goalId', true);
       IF NOT FOUND THEN RAISE EXCEPTION 'goal_not_found' USING ERRCODE = 'P0002'; END IF;
+      IF g.status IN ('done', 'dropped') THEN RAISE EXCEPTION 'goal_finished' USING ERRCODE = '22023'; END IF;
       IF jsonb_typeof(a -> 'asCheck') = 'boolean' AND (a ->> 'asCheck')::boolean THEN
         IF (SELECT count(*) FROM public.hq_dev_goal_checks c2 WHERE c2.goal_id = g.id) >= 12 THEN RAISE EXCEPTION 'too_many_checks' USING ERRCODE = '22023'; END IF;
         INSERT INTO public.hq_dev_goal_checks(goal_id, title, sort)
         VALUES (g.id, k.title, coalesce((SELECT max(c2.sort) + 1 FROM public.hq_dev_goal_checks c2 WHERE c2.goal_id = g.id), 0));
+      END IF;
+      -- As a development ticket in a workspace (the goal's own unless one is named), linked to the goal.
+      IF jsonb_typeof(a -> 'asTicket') = 'boolean' AND (a ->> 'asTicket')::boolean THEN
+        v_text := coalesce(nullif(control_private.hq_dev_text(a, 'workspace', 0, 40), ''), g.workspace);
+        IF v_text IS NULL THEN RAISE EXCEPTION 'invalid_workspace' USING ERRCODE = '22023'; END IF;
+        e := control_private.hq_dev_run(p_actor, p_via, 'ticket.save', jsonb_build_object('workspace', v_text,
+          'title', left(CASE WHEN char_length(k.title) < 3 THEN k.title || '...' ELSE k.title END, 200),
+          'problem', k.title || CASE WHEN k.note <> '' THEN E'\n\n' || k.note ELSE '' END
+            || E'\n\n' || 'من «الطلبات الجديدة» / From New asks' || CASE WHEN k.asked_by <> '' THEN ': ' || k.asked_by ELSE '' END));
+        INSERT INTO public.hq_dev_goal_links(goal_id, kind, ticket_id, created_by) VALUES (g.id, 'ticket', (e ->> 'id')::uuid, p_actor) ON CONFLICT DO NOTHING;
+        v_text := 'added';
       END IF;
       PERFORM control_private.hq_goals_event(g.id, p_actor, p_via, 'from_ask: ' || k.title, NULL, NULL);
     ELSIF v_text IN ('later', 'no') THEN
@@ -674,13 +730,15 @@ BEGIN
       RAISE EXCEPTION 'permission_required' USING ERRCODE = '42501', DETAIL = 'hq.goals.manage';
     END IF;
     DELETE FROM public.hq_dev_asks WHERE id = k.id;
+    PERFORM control_private.hq_dev_audit(p_actor, p_via, 'hq_ask_delete', jsonb_build_object('ask', k.id, 'title', k.title));
     RETURN jsonb_build_object('deleted', k.id);
 
   -- The team: operators who use the development space (for the responsible person and helpers).
   WHEN 'goals.people' THEN
     RETURN (SELECT coalesce(jsonb_agg(jsonb_build_object('userId', o.user_id, 'email', o.email) ORDER BY o.email), '[]'::jsonb)
       FROM public.fleet_operators o WHERE o.active AND control_private.hq_goals_can(o.user_id, 'hq.dev.use')
-        AND o.email NOT LIKE '%@example.invalid');
+        AND o.email NOT LIKE '%@example.invalid'
+        AND NOT EXISTS (SELECT 1 FROM auth.users au WHERE au.id = o.user_id AND au.banned_until > now()));
 
   ELSE
     RAISE EXCEPTION 'unknown_operation' USING ERRCODE = '22023', DETAIL = p_op;

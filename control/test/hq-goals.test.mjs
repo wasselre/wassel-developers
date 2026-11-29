@@ -93,6 +93,9 @@ describe('access', () => {
     await db.exec(`INSERT INTO auth.users VALUES ('00000000-0000-4000-8000-000000000509');
       INSERT INTO public.fleet_operators(user_id, email) VALUES ('00000000-0000-4000-8000-000000000509', 'bot@example.invalid');
       INSERT INTO public.fleet_operator_permissions(user_id, key) VALUES ('00000000-0000-4000-8000-000000000509', 'hq.dev.use')`);
+    await db.exec(`INSERT INTO auth.users(id, banned_until) VALUES ('00000000-0000-4000-8000-000000000510', now() + interval '1 year');
+      INSERT INTO public.fleet_operators(user_id, email) VALUES ('00000000-0000-4000-8000-000000000510', 'banned@example.test');
+      INSERT INTO public.fleet_operator_permissions(user_id, key) VALUES ('00000000-0000-4000-8000-000000000510', 'hq.dev.use')`);
     const people = await goals(DEVELOPER, 'goals.people');
     expect(people.map((p) => p.email)).toEqual(['developer@example.test', 'ops@example.test', 'owner@example.test']);
   });
@@ -117,12 +120,16 @@ describe('goals, checks and the end goal', () => {
   });
 
   it('validates its fields', async () => {
-    await fails(goals(OWNER, 'goal.save', { title: 'X', endGoal: 'Long enough end goal' }), /invalid_title/);
-    await fails(goals(OWNER, 'goal.save', { title: 'Short end', endGoal: 'too short' }), /invalid_endGoal/);
-    await fails(goals(OWNER, 'goal.save', { title: 'Bad date', endGoal: 'Long enough end goal', targetOn: '15/12/2026' }), /invalid_targetOn/);
-    await fails(goals(OWNER, 'goal.save', { title: 'Before start', endGoal: 'Long enough end goal', startOn: '2026-12-10', targetOn: '2026-12-01' }), /invalid_targetOn/);
-    await fails(goals(OWNER, 'goal.save', { title: 'Outsider', endGoal: 'Long enough end goal', ownerId: OUTSIDER }), /invalid_person/);
-    await fails(goals(OWNER, 'goal.save', { title: 'Nowhere', endGoal: 'Long enough end goal', workspace: 'nowhere' }), /invalid_workspace/);
+    const base = { endGoal: 'Long enough end goal', ownerId: DEVELOPER };
+    await fails(goals(OWNER, 'goal.save', { ...base, title: 'X' }), /invalid_title/);
+    await fails(goals(OWNER, 'goal.save', { ...base, title: 'Short end', endGoal: 'too short' }), /invalid_endGoal/);
+    await fails(goals(OWNER, 'goal.save', { ...base, title: 'Bad date', targetOn: '15/12/2026' }), /invalid_targetOn/);
+    await fails(goals(OWNER, 'goal.save', { ...base, title: 'Before start', startOn: '2026-12-10', targetOn: '2026-12-01' }), /invalid_targetOn/);
+    await fails(goals(OWNER, 'goal.save', { ...base, title: 'Outsider', ownerId: OUTSIDER }), /invalid_person/);
+    await fails(goals(OWNER, 'goal.save', { ...base, title: 'Nowhere', workspace: 'nowhere' }), /invalid_workspace/);
+    // One person is responsible for every goal.
+    await fails(goals(OWNER, 'goal.save', { title: 'Nobody', endGoal: 'Long enough end goal' }), /invalid_ownerId/);
+    await fails(goals(OWNER, 'goal.save', { id: whatsapp, ownerId: null }), /invalid_ownerId/);
   });
 
   it('keeps the old end goal when it changes, and refuses a stale save', async () => {
@@ -157,6 +164,7 @@ describe('goals, checks and the end goal', () => {
     expect(list.map((g) => g.title).slice(0, 2)).toEqual(['Extra 2', 'WhatsApp through the Meta API']);
     expect(list.find((g) => g.title === 'Extra 1').now).toBe(false);
     await fails(goals(OWNER, 'goals.order', { ids: ['not-a-uuid'] }), /invalid_ids/);
+    await fails(goals(OWNER, 'goals.order', {}), /invalid_ids/);
     for (const id of extra) await goals(OWNER, 'goal.delete', { id });
     await fails(goals(DEVELOPER, 'goal.delete', { id: map }), /permission_required/);
   });
@@ -186,6 +194,16 @@ describe('goals, checks and the end goal', () => {
     expect(done).toMatchObject({ status: 'done', doneNote: 'Checked on TEST with a real ad account.', now: false });
     await fails(goals(DEVELOPER, 'goal.status', { id: marketing, status: 'on_track' }), /permission_required/);
     await fails(goals(DEVELOPER, 'update.post', { goalId: marketing, happened: 'More work', next: 'Nothing' }), /goal_finished/);
+    // A confirmed goal stays as it was confirmed: no ticking, linking or unlinking.
+    const check = await goals(OWNER, 'check.save', { goalId: whatsapp, title: 'Temporary' });
+    await db.exec(`UPDATE public.hq_dev_goal_checks SET goal_id = '${marketing}' WHERE id = '${check.id}'`);
+    await fails(goals(DEVELOPER, 'check.tick', { id: check.id, done: true }), /goal_finished/);
+    await fails(goals(DEVELOPER, 'goal.link', { goalId: marketing, kind: 'url', url: 'https://example.com/x' }), /goal_finished/);
+    await db.exec(`DELETE FROM public.hq_dev_goal_checks WHERE id = '${check.id}'`);
+    // A drop with a very short reason still records the change.
+    const extra = await goals(OWNER, 'goal.save', { title: 'Short-lived', endGoal: 'Something we stop at once.', ownerId: DEVELOPER });
+    expect((await goals(OWNER, 'goal.status', { id: extra.id, status: 'dropped', note: 'no' })).status).toBe('dropped');
+    await goals(OWNER, 'goal.delete', { id: extra.id });
     expect((await goals(OWNER, 'goals.list')).goals.map((g) => g.id)).not.toContain(marketing);
     expect((await goals(OWNER, 'goals.list', { status: 'finished' })).goals.map((g) => g.id)).toEqual([marketing]);
   });
@@ -237,6 +255,8 @@ describe('daily updates', () => {
 
   it('lets only its writer edit an update, and only the same day', async () => {
     await fails(goals(OPS, 'update.edit', { id: updateId, happened: 'Someone else' }), /not_your_update/);
+    // Changing one field leaves the others as they are.
+    expect((await goals(DEVELOPER, 'update.edit', { id: updateId, next: 'Upload the commercial registration.' })).happened).toBe('Sent the app for review.');
     const edited = await goals(DEVELOPER, 'update.edit', { id: updateId, happened: 'Sent the app for Meta review.' });
     expect(edited.editedAt).not.toBeNull();
     await db.exec(`UPDATE public.hq_dev_goal_updates SET day = day - 1 WHERE id = '${updateId}'`);
@@ -250,6 +270,9 @@ describe('daily updates', () => {
     const dev = week.people.find((p) => p.email === 'developer@example.test');
     expect(dev).toMatchObject({ onGoals: 1, outside: 1, days: 1 });
     expect(dev.updates.map((u) => u.goalTitle)).toEqual([null, 'WhatsApp through the Meta API']);
+    // Everyone on the team is listed, including whoever wrote nothing.
+    expect(week.people.find((p) => p.email === 'owner@example.test')).toMatchObject({ days: 0, updates: [] });
+    expect(week.workingDays).toBeGreaterThan(0);
     await fails(goals(OWNER, 'goals.week', { since: '2000-01-01' }), /invalid_since/);
   });
 });
@@ -275,13 +298,26 @@ describe('new asks', () => {
     const full = await goals(OWNER, 'goal.get', { id: goalId });
     expect(full.checkList.at(-1).title).toBe('Call now button on the client page');
     expect(full.asks.map((k) => k.id)).toEqual([askA]);
-    await fails(goals(OWNER, 'ask.decide', { id: askB, decision: 'new_goal' }), /invalid_endGoal/);
-    const made = await goals(OWNER, 'ask.decide', { id: askB, decision: 'new_goal', endGoal: 'Owners receive a monthly report by email.', ownerId: DEVELOPER });
+    await fails(goals(OWNER, 'ask.decide', { id: askB, decision: 'new_goal', ownerId: DEVELOPER }), /invalid_endGoal/);
+    await fails(goals(OWNER, 'ask.decide', { id: askB, decision: 'new_goal', endGoal: 'Owners receive a monthly report by email.' }), /invalid_ownerId/);
+    await fails(goals(OWNER, 'ask.decide', { id: askB, decision: 'new_goal', endGoal: 'Owners receive a monthly report by email.', ownerId: OUTSIDER }), /invalid_person/);
+    await fails(goals(OWNER, 'ask.decide', { id: askB, decision: 'new_goal', endGoal: 'Owners receive a monthly report by email.', ownerId: DEVELOPER, targetOn: '2020-01-01' }), /invalid_targetOn/);
+    expect((await goals(OPS, 'ask.save', { id: askA === undefined ? askB : askB, note: 'x' }).catch((e) => e.message))).toMatch(/permission_required/);
+    const made = await goals(OWNER, 'ask.decide', { id: askB, decision: 'new_goal', endGoal: 'Owners receive a monthly report by email.', ownerId: DEVELOPER, checks: ['Report designed', 'Sent on TEST'] });
     expect(made.goalTitle).toBe('Monthly owner report by email');
+    expect((await goals(OWNER, 'goal.get', { id: made.goalId })).checks).toEqual({ done: 0, total: 2 });
+    await fails(goals(OWNER, 'ask.decide', { id: askB, decision: 'no' }), /ask_decided/);
     await goals(OWNER, 'ask.decide', { id: askC, decision: 'later' });
     expect((await goals(OWNER, 'asks.list')).map((k) => k.id)).toEqual([askC]);
     await goals(OWNER, 'ask.decide', { id: askC, decision: 'no', note: 'Not this quarter.' });
-    await fails(goals(OWNER, 'ask.decide', { id: askC, decision: 'later' }), /ask_decided/);
+    // Undo of a "no": the ask waits again.
+    expect((await goals(OWNER, 'ask.decide', { id: askC, decision: 'reopen' })).decision).toBeNull();
+    await fails(goals(OWNER, 'ask.decide', { id: askA, decision: 'reopen' }), /ask_decided/);
+    // A "no" or waiting ask can be decided again; here it becomes a development ticket on a goal.
+    const ticketed = await goals(OWNER, 'ask.decide', { id: askC, decision: 'added', goalId, asTicket: true, workspace: 'marketing' });
+    expect(ticketed.decision).toBe('added');
+    const withTicket = await goals(OWNER, 'goal.get', { id: goalId });
+    expect(withTicket.links.find((l) => l.kind === 'ticket')).toMatchObject({ title: 'Connect LinkedIn Ads', workspace: 'marketing' });
     expect((await goals(OWNER, 'asks.list', { filter: 'decided' }))).toHaveLength(3);
     expect((await goals(OWNER, 'goals.list')).openAsks).toBe(0);
   });

@@ -118,7 +118,8 @@ type ConnectionRow = { id: string; external_id: string; display_name: string; he
 /**
  * The company's healthy, unexpired connections for a platform that grant its posting scopes, one per
  * platform account: a Page or profile registered twice (Wassel-managed and client-owned) counts once,
- * the client-owned row first (B1 review F3).
+ * the client-owned row first (B1 review F3). A client-owned TikTok profile with a dated expiry stays
+ * eligible after expiry, because its adapter renews the token first (TT-D3).
  *
  * Facebook and Instagram with the Meta picker on (B7, `metaAdAccountPickerEnabled`): posts use the same
  * Page and Instagram account the client chose for its campaigns (`app_meta_campaign_identity`), one choice
@@ -140,7 +141,11 @@ export function registryConnections(
       const expires = row.token_expires_at;
       const fresh = expires === null || (Number.isFinite(Date.parse(expires)) && Date.parse(expires) > now());
       const scopes = Array.isArray(row.scopes) ? row.scopes as string[] : [];
-      return fresh && required.every(scope => scopes.includes(scope));
+      // TT-D3: a client-owned TikTok profile keeps a refresh token, and the adapter renews it before use
+      // (freshConnectionToken), so an expired access token alone does not drop it to the bridge.
+      const renewableTikTok = platform === 'tiktok' && row.mode === 'client_owned'
+        && expires !== null && Number.isFinite(Date.parse(expires));
+      return (fresh || renewableTikTok) && required.every(scope => scopes.includes(scope));
     });
     const byAccount = new Map<string, ConnectionRow>();
     for (const row of [...usable].sort((a, b) => Number(b.mode === 'client_owned') - Number(a.mode === 'client_owned'))) {

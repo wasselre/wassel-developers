@@ -179,6 +179,9 @@ function keywords(settings: Record<string, unknown>): { text: string; matchType:
   });
 }
 
+/** Google fills {campaignid} on every click (ValueTrack); the site keeps utm_id with the request. */
+export const GOOGLE_CAMPAIGN_URL_SUFFIX = 'utm_id={campaignid}';
+
 function createBody(settings: Record<string, unknown>, id: string, name: string, micros: number, times: { start: string; end: string }): Record<string, unknown> {
   const group = `customers/${id}/adGroups/-3`;
   return {
@@ -191,6 +194,8 @@ function createBody(settings: Record<string, unknown>, id: string, name: string,
         resourceName: `customers/${id}/campaigns/-2`, name, status: 'PAUSED', advertisingChannelType: 'SEARCH',
         containsEuPoliticalAdvertising: settings.contains_eu_political_advertising === 'CONTAINS_EU_POLITICAL_ADVERTISING' ? 'CONTAINS_EU_POLITICAL_ADVERTISING' : 'DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING',
         campaignBudget: `customers/${id}/campaignBudgets/-1`, targetSpend: {}, startDateTime: times.start, endDateTime: times.end,
+        // Every click lands with this campaign's id, so the company website credits the lead to it (20261129700100).
+        finalUrlSuffix: GOOGLE_CAMPAIGN_URL_SUFFIX,
       } } },
       { adGroupOperation: { create: {
         resourceName: group, campaign: `customers/${id}/campaigns/-2`, name: optionalText(settings.ad_group_name, 'Google ad-group name', 255) ?? `${name} — مجموعة`, status: 'ENABLED', type: 'SEARCH_STANDARD',

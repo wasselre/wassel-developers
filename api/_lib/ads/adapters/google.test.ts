@@ -69,6 +69,8 @@ describe('Google Ads v26', () => {
     expect(budget).toMatchObject({ period: 'CUSTOM_PERIOD', totalAmountMicros: '100250000', explicitlyShared: false });
     expect(budget).not.toHaveProperty('amountMicros');
     expect(search).toMatchObject({ status: 'PAUSED', advertisingChannelType: 'SEARCH', containsEuPoliticalAdvertising: 'DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING', startDateTime: '2026-11-13 00:00:00', endDateTime: '2026-11-20 00:00:00' });
+    // The company website credits a lead to this campaign through utm_id (20261129700100).
+    expect(search).toMatchObject({ finalUrlSuffix: 'utm_id={campaignid}' });
     expect(operations[2]!.adGroupOperation!.create.status).toBe('ENABLED');
     expect(operations[3]!.adGroupCriterionOperation!.create.status).toBe('ENABLED');
     expect(operations.at(-1)!.adGroupAdOperation!.create.ad).toMatchObject({ finalUrls: ['https://example.com/property'] });

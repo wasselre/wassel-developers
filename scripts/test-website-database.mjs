@@ -133,6 +133,9 @@ await db.exec(`ALTER TABLE public.client_attributions DROP CONSTRAINT client_att
   $function$;`);
 await db.exec(statement('20261019230000_meta_insights.sql', /CREATE TABLE public\.app_meta_objects \([\s\S]*?\n\);/));
 await load('_website_lead_attribution.sql');
+// Google campaign credit (20261129700100) reads the Google campaigns the app created.
+await db.exec(statement('20261112300500_ad_platform_objects.sql', /CREATE TABLE public\.app_ad_platform_objects \([\s\S]*?\n\);/));
+await load('_website_google_campaign_credit.sql');
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];
@@ -631,6 +634,46 @@ await check('campaign credit: what cannot be traced to one app campaign is never
   const { row } = await sent({ phone: '0551130020', ip_hash: '9'.repeat(64), attribution: { ad_id: '120000000000502' } });
   const t = await touchesOf(row.client_id);
   assert.deepEqual([t[0].channel, t[0].campaign_id, t[0].execution_id, t[0].ad_id], ['paid_ad', C.tagged, null, null]);
+});
+
+await check('campaign credit: a Google ad is a paid touch for the app campaign that made it', async () => {
+  const G = uuid(7141), GONE = uuid(7149);
+  await db.exec(`INSERT INTO mos_campaigns(id, name) VALUES ('${G}', 'Google winter');
+    INSERT INTO app_ad_platform_objects(platform, kind, external_id, parent, campaign_ref, status, request_key) VALUES
+      ('google_ads', 'campaign', '21234567890', '1234567890', '${G}', 'ENABLED', 'google:${G}:campaign'),
+      ('google_ads', 'campaign', '21234567891', '1234567890', '${GONE}', 'ENABLED', 'google:${GONE}:campaign'),
+      ('meta', 'campaign', '21234567892', 'act_1', '${C.winter}', 'PAUSED', 'meta:${C.winter}:campaign');`);
+  // The campaign's URL suffix (or Google's gad_campaignid) puts its id in utm_id next to the click id.
+  const first = await sent({ phone: '0551150001', ip_hash: ipOf(41), attribution: { gclid: 'EAIaIQ-fixture', utm_id: '21234567890' } });
+  let t = await touchesOf(first.row.client_id);
+  assert.deepEqual(t.map((x) => [x.touch_type, x.channel, x.source, x.campaign_id, x.execution_id, x.ad_id]), [['first', 'paid_ad', 'lead_form', G, null, null]]);
+  assert.match(t[0].note, /^Website: Google campaign 21234567890$/);
+  // The same client later from a Meta ad: Meta's campaign takes the last touch, Google keeps the first.
+  await sent({ kind: 'callback', phone: '0551150001', ip_hash: ipOf(41), attribution: { campaign_id: '120000000000201' } });
+  t = await touchesOf(first.row.client_id);
+  assert.deepEqual(t.map((x) => [x.touch_type, x.campaign_id]), [['first', G], ['last', C.spring]]);
+  // An iPhone click carries gbraid or wbraid instead of gclid.
+  const ios = await sent({ phone: '0551150002', ip_hash: ipOf(42), attribution: { wbraid: 'fixture', utm_id: '21234567890', utm_source: 'google' } });
+  assert.deepEqual((await touchesOf(ios.row.client_id)).map((x) => [x.channel, x.campaign_id]), [['paid_ad', G]]);
+  // Never credited to a Google campaign: no Google click id, a campaign the app did not make, an app campaign
+  // that no longer exists, another platform's campaign with the same id, or a utm_id that is not an id.
+  const cases = [
+    [{ utm_source: 'google', utm_id: '21234567890' }, 'other', 'no Google click id'],
+    [{ gclid: 'x', utm_id: '29999999999' }, 'other', 'a Google campaign the app did not make'],
+    [{ gclid: 'x', utm_id: '21234567891' }, 'other', 'an app campaign that no longer exists'],
+    [{ gclid: 'x', utm_id: '21234567892' }, 'other', "a Meta campaign's registry row"],
+    [{ gclid: 'x', utm_id: 'winter-2026' }, 'other', 'utm_id that is not an id'],
+  ];
+  let n = 0;
+  for (const [attribution, channel, why] of cases) {
+    const { row } = await sent({ phone: `05511510${String(++n).padStart(2, '0')}`, ip_hash: ipOf(50 + n), attribution });
+    const touches = await touchesOf(row.client_id);
+    assert.deepEqual(touches.map((x) => [x.channel, x.campaign_id]), [[channel, null]], why);
+    assert.doesNotMatch(touches[0].note, /Google campaign/, why);
+  }
+  // A Meta id in the same request still comes first.
+  const both = await sent({ phone: '0551150099', ip_hash: ipOf(60), attribution: { gclid: 'x', utm_id: '21234567890', campaign_id: '120000000000101' } });
+  assert.deepEqual((await touchesOf(both.row.client_id)).map((x) => [x.channel, x.campaign_id]), [['paid_ad', C.winter]]);
 });
 
 await check('campaign credit: without tags, the referring site says direct, organic or referral, for new clients only', async () => {

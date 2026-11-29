@@ -25,6 +25,8 @@ var K=['utm_source','utm_medium','utm_campaign','utm_content','utm_term','utm_id
 var A=null;try{A=JSON.parse(sessionStorage.getItem('site_attr')||'null')}catch(e){A=null}
 var q=new URLSearchParams(location.search),got={},n=0,entry=false;
 K.forEach(function(k){var v=q.get(k);if(v){got[k]=v.slice(0,200);n++}});
+// Google's own campaign id (gad_campaignid) is the campaign's id, which utm_id holds: kept when the address has no utm_id.
+var gc=q.get('gad_campaignid');if(gc&&/^[0-9]{1,20}$/.test(gc)&&!got.utm_id){got.utm_id=gc;n++}
 if(!A||n){entry=!A;A={a:n?got:(A&&A.a)||{},l:location.pathname,r:(document.referrer||'').slice(0,500)}}
 try{sessionStorage.setItem('site_attr',JSON.stringify(A))}catch(e){}
 function source(){var a=A.a||{},r=A.r||'';if(a.utm_source)return a.utm_source.toLowerCase();if(a.gclid||a.gbraid||a.wbraid)return 'google_ads';if(a.fbclid||a.campaign_id)return 'meta';if(a.ttclid)return 'tiktok';if(a.sccid)return 'snapchat';if(a.twclid)return 'x';

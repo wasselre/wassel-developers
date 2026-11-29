@@ -6,32 +6,46 @@ to its manager, uses an existing Wassel payments account, and holds the client's
 The implementation follows the published Google v26 contracts in
 [platforms/google-ads.md](platforms/google-ads.md); no live Google or deployment verification has been performed.
 
-## Fee precondition (every Wassel-pays platform: Google, LinkedIn, TikTok, Snapchat)
+## Fee (every Wassel-pays platform: Google, LinkedIn, TikTok, Snapchat)
 
-The owner's decision is **no Wassel fee for now** (16 Nov). The fee the hold paths charge is not yet zero: each hold
-takes `app_private.ads_margin_factor()` when it opens, which reads the price list's active `ads_spend` margin
-(`app_price_list.margin_pct`, still **30%**) and falls back to **1.30** when no price row exists. The fee switch
-(`config/ads-fee-notice.json` `enabled`) only gates the notice and what the spend screens show; it does not change
-what a hold charges. **Before any hold path goes live** (`config/ads-billing.json` `holdsEnabled` /
-`settlementEnabled`, or any platform's `wasselBillingEnabled`), the owner decides one of: set the `ads_spend` margin
-to 0 (and the fallback with it), or make every hold path refuse while the fee switch is off. Neither is done; this
-change does not alter the price list or any SQL.
+The owner's decision is **no Wassel fee for now** (16 Nov). Since migration `20261118062732` (applied to TEST),
+`app_private.ads_margin_factor()` returns 1 and `app_ad_holds.margin_factor` defaults to 1, so every new hold,
+top-up and client-fee row charges 0%; holds opened earlier keep the factor they were opened with. The function no
+longer reads the price list, whose `ads_spend` row still says 30%: nothing on the ad paths reads that row (only the
+generic meter `price_for` and the operator price listing do), and making the row agree is proposed (29 Nov). Turning
+a fee on later is a reviewed change to `ads_margin_factor()` and the fee notice, never a price-list edit alone. The
+fee switch (`config/ads-fee-notice.json` `enabled`) gates the notice and what the spend screens show; at 0% the
+notice drops every fee line. Checks: `api/_lib/platformData/activationFoundation.database.test.ts` and
+`googleWasselPaysSafety.database.test.ts`.
 
 ## Hard release precondition
 
 **`wasselBillingEnabled` must not go on until all three of these are true:**
 
-1. Either a confirmed `AccountBudgetProposal` capped to the open holds is in place, **or** a scheduled account-wide
-   spend check is running.
-2. Google has answered whether account budgets apply to a manager payments account.
-3. Before `wasselBillingEnabled` goes on, the 30-day connection purge must delete identifying connection data on day
-   30 even while a hold is open, keeping only the accounting link (hold, spend and campaign ids). Today the purge
-   waits for open holds, which would break the privacy promise ("within 30 days of disconnect") for Wassel-paid
-   accounts.
+1. **A running account-wide spend check (or a capped account budget).** Built, switched off: the spend watcher
+   (`api/_lib/ads/monitor.ts`, route `/api/cron/ads`, pg_cron `app-ads-monitor` every minute, migration
+   `20261118062732`). For every account Wassel pays for, it re-reads the billing setup, pauses every enabled campaign
+   that has no open Wassel hold (outside campaigns and Wassel campaigns whose hold has closed), settles each open hold
+   from Google's cost and closes due holds. Turn-on needs a successful check of that account within five minutes
+   (`requireFreshProtection`). **Open gap (fix proposed 29 Nov):** `billing_setup` does not yet require the watcher,
+   so Wassel could become the payer of an account nothing watches. The watcher runs only with
+   `config/ads-billing.json` `monitorEnabled`, `APP_ADS_MONITOR_ENABLED=true`, `ADS_MONITOR_SECRET` and the
+   company's Vault `ads_monitor_enabled`, set by `scripts/marketing/ads-monitor.mjs`
+   (`docs/marketing/activation-engineering.md`). It counts as running only once `ads-monitor.mjs status` shows it
+   scheduled; switch it on before `wasselBillingEnabled`. What it cannot do: spend between two checks (about a
+   minute) and Google's late cost corrections still land on Wassel, and an account it cannot read is reported
+   (`last_error`, "Spending protection" view) but not paused. A capped `AccountBudgetProposal` would close that gap;
+   it needs monthly invoicing and Google's answer (2).
+2. **Google has answered** whether account budgets apply to a manager payments account, and which payments-profile
+   link type lets Wassel create billing setups by API. Not yet asked (29 Nov).
+3. **Done:** the 30-day connection purge deletes identifying connection data on day 30 even while a hold is open,
+   keeping only the accounting link (billing link, hold, spend and campaign ids). Migration `20261118062732`
+   (`social_connections_purge_revoked`, live on TEST; its body matches the file) erases the revoked sign-in, its
+   customers, their details and Vault tokens, and clears the chosen account; `app_google_ads_billing_links`,
+   `app_ad_holds`, `app_ad_spend_daily` and `app_ad_platform_objects` stay. Check:
+   `api/_lib/platformData/googleWasselPaysSafety.database.test.ts`.
 
-Neither an `AccountBudgetProposal` nor a scheduler is built by this change. The turn-on and manual-sync guards below
-do not satisfy this precondition. The day-30 purge requirement is also not implemented by this release. These requirements are also recorded in `config/google-ads-wassel-pays.json` and the switch table below;
-enabling the billing switch is a separately reviewed capability change.
+Enabling the billing switch is a separately reviewed capability change.
 
 ## Flow
 
@@ -159,11 +173,12 @@ compiled service switches work; server routes retain every environment check.
 | Setting | Required effect |
 | --- | --- |
 | `config/google-ads-wassel-pays.json` `campaignsEnabled` | Must be `true` with the existing `google_ads` ads platform switch and `APP_GOOGLE_ADS_CAMPAIGNS_ENABLED=true`. |
-| `config/google-ads-wassel-pays.json` `wasselBillingEnabled` | Must be `true` with campaigns, `APP_GOOGLE_ADS_BILLING_ENABLED=true`, and a valid manager id. **Off until the scheduler-or-confirmed-AccountBudgetProposal precondition above is satisfied and Google has answered the manager-payments account-budget question. Before enablement, the 30-day connection purge must delete identifying connection data on day 30 even while a hold is open, keeping only the accounting link (hold, spend and campaign ids). Today the purge waits for open holds, which would break the privacy promise ("within 30 days of disconnect") for Wassel-paid accounts.** |
+| `config/google-ads-wassel-pays.json` `wasselBillingEnabled` | Must be `true` with campaigns, `APP_GOOGLE_ADS_BILLING_ENABLED=true`, and a valid manager id. **Off until the spend watcher is running and Google has answered the account-budget and link-type questions (hard release precondition 1 and 2). Precondition 3, the day-30 purge, is met by `20261118062732`.** |
 | `config/ads-fee-notice.json` | `enabled` controls the fee route/UI and is mandatory for campaign turn-on; `version` and the configured HTTPS `termsUrl` identify the notice. Owner approval of final wording and VAT treatment is required before enabling. |
 | `config/ad-platforms.json` and `APP_GOOGLE_ADS_ENABLED=true` | Existing Google Ads platform gate; unchanged by this feature. |
 | Existing Connect switches and Google OAuth connection | Supply the chosen client customer and its renewable token. |
-| `config/ads-billing.json` `holdsEnabled` / `settlementEnabled`, `APP_ADS_HOLDS_ENABLED=true` | Required for the wallet hold and daily settlement. No new wallet table or schedule is added. |
+| `config/ads-billing.json` `holdsEnabled` / `settlementEnabled`, `APP_ADS_HOLDS_ENABLED=true` | Required for the wallet hold and daily settlement. No new wallet table is added. |
+| `config/ads-billing.json` `monitorEnabled`, `APP_ADS_MONITOR_ENABLED=true`, `ADS_MONITOR_SECRET`, Vault `ads_monitor_enabled` | The spend watcher (precondition 1). Required for turn-on. |
 | `APP_GOOGLE_ADS_MANAGER_ID` | Ten digits without hyphens; identifies Wassel's manager. Non-secret but never hardcoded. |
 | `APP_GOOGLE_ADS_MANAGER_REFRESH_TOKEN` | Secret refresh token of Wassel's Google user that administers that manager. Never logged or returned. |
 | `APP_GOOGLE_ADS_CLIENT_ID`, `APP_GOOGLE_ADS_CLIENT_SECRET` | Existing OAuth client credentials used for the manager's token exchange. |
@@ -205,7 +220,7 @@ The UI translates these into plain Arabic and English; unknown codes get a non-r
 ## Safety boundaries and unresolved questions
 
 - Each Wassel campaign has a Google total-budget cap equal to its wallet-held lifetime budget. There is no claim of
-  an account-wide hard cap. The hard release precondition at the top remains unsatisfied by this code.
+  an account-wide hard cap; the spend watcher is the account-wide check (precondition 1).
 - **NOT IN DOCS:** whether `AccountBudgetProposal` applies to a manager payments account without monthly invoicing;
   whether an existing approved client billing setup can switch to Wassel's manager payments account using `NOW`; an
   API operation to terminate an active APPROVED BillingSetup; REST JSON response examples for the manager invite,
@@ -215,8 +230,9 @@ The UI translates these into plain Arabic and English; unknown codes get a non-r
   billing mutations are bound in the permit path to the chosen connected customer. Manager fallback is restricted to
   the active-linked customer's campaign search and status pause, never create/ENABLE. Query strings, wrong
   hosts/methods/ids, additional path segments and `:moveManagerLink` are refused.
-- There is deliberately no cron or schedule: the person presses **Update numbers**. A future scheduler needs its own
-  reviewed capability. No external service, migration, scheduler or deployment is activated by this code.
+- The person can press **Update numbers** at any time. The spend watcher (`app-ads-monitor`) also settles open holds
+  every minute once it is switched on (precondition 1). No external service, scheduler or deployment is activated by
+  this code.
 - **Owner decision required before the billing switch goes on:** who pays outside spend that already happened.
 - Owner inputs before any live trial: satisfy the hard release precondition; obtain Google's account-budget answer;
   approve final fee wording/VAT treatment; supply the manager and existing SAR payments account, manager user's OAuth
@@ -248,12 +264,11 @@ call, account or deployment has been verified.**
 2. **An outside-spend check on a schedule, or an account-level cap.** The turn-on refusal and the "Update numbers"
    check below are manual. Before Wassel pays, either a reviewed scheduled job runs the outside-spend check and
    pause for every Wassel-paid account, or an account-level total budget capped to the open holds is in place.
-   Neither is built: LinkedIn documents no account-level budget field among those read, and there is deliberately
-   no scheduler.
+   The scheduled spend watcher (`app-ads-monitor`, precondition 1 of the Google section) is built, switched off, and
+   covers ad accounts where Wassel is billing admin. LinkedIn documents no account-level budget field among those read.
 3. **The day-30 purge keeps only the accounting link.** The chosen-account row is deleted with the LinkedIn sign-in
-   by the 30-day connection purge (cascade); holds, spend and campaign ids stay. The purge itself must also delete
-   identifying LinkedIn connection data on day 30 even while a hold is open (the same requirement as Google's
-   precondition 3).
+   by the 30-day connection purge (cascade); holds, spend and campaign ids stay. Since `20261118062732` the purge deletes
+   identifying LinkedIn connection data on day 30 even while a hold is open (as for Google's precondition 3).
 4. **LinkedIn has answered L3** (`Docs/build-plans/platform-applications.md` 8.7): whether Wassel's member may be
    billing admin on ad accounts clients own, paying by card until invoicing; whether the role can be granted by API;
    and whether invoicing is available for a Saudi billing region in SAR.

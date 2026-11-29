@@ -366,7 +366,7 @@ export const studioBrochures = {
 };
 
 export const googleAdsWasselPays = {
-  "_comment": "wasselBillingEnabled must not go on until a confirmed AccountBudgetProposal capped to the open holds or a scheduled account-wide spend check is running, and Google has answered on account budgets for a manager payments account. Before wasselBillingEnabled goes on, the 30-day connection purge must delete identifying connection data on day 30 even while a hold is open, keeping only the accounting link (hold, spend and campaign ids). Today the purge waits for open holds, which would break the privacy promise (\"within 30 days of disconnect\") for Wassel-paid accounts.",
+  "_comment": "wasselBillingEnabled must not go on until the spend watcher (config/ads-billing.json monitorEnabled, app-ads-monitor) is running, and Google has answered on account budgets and the payments-profile link type for a manager payments account (docs/marketing/wassel-pays.md, hard release precondition). The day-30 purge already deletes identifying connection data while a hold is open (20261118062732), and new holds charge 0%.",
   "campaignsEnabled": false,
   "wasselBillingEnabled": false
 };

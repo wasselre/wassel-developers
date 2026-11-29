@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { AuthError } from '../auth.js';
 import { googleAdsHttp } from './http.js';
 import { GoogleCampaignError } from './campaigns.js';
+import { AdsProtectionError } from '../ads/protection.js';
 
 const createBody = {
   action: 'create_paused', campaign_id: '00000000-0000-4000-8000-000000000001', lifetime_budget: 100.25,
@@ -129,6 +130,14 @@ describe('Google Ads HTTP validation and access', () => {
     expect(await response.json()).toMatchObject({
       code: 'outside_spend', campaigns: [{ name: 'Direct campaign', cost_micros: '1000000', clears_on: '2026-12-16' }], hold_kept: true,
     });
+  });
+
+  it('answers the spend watcher refusal as itself, not as Google being unavailable', async () => {
+    const f = fixture();
+    f.functions.activate.mockRejectedValueOnce(new AdsProtectionError());
+    const response = await googleAdsHttp(post(bodies.activate!), f.dependencies);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'spending_protection_unavailable', code: 'spending_protection_unavailable' });
   });
 
   it('never accepts a customer from the request and enforces strict keys and an 8 KiB body limit', async () => {

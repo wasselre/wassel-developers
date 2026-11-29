@@ -6,6 +6,7 @@ import { callerSupabase, requirePermission, type Need } from '../workspaceAccess
 import { getServiceSupabase } from '../supabaseServer.js';
 import { googleCampaignsEnabled } from '../../../src/lib/isolation/googleAdsWasselPays.js';
 import { AdsBillingError } from '../ads/billing.js';
+import { AdsProtectionError } from '../ads/protection.js';
 import { PreflightBlocked } from '../marketingCompliance/assertPreflight.js';
 import { httpsUrl } from '../ads/adapters/direct.js';
 import { activateGoogleCampaign, createPausedGoogleCampaign, endGoogleCampaign, GoogleCampaignError, googleCampaignsView, pauseGoogleCampaign, recheckGoogleCampaign } from './campaigns.js';
@@ -165,6 +166,8 @@ export async function googleAdsHttp(req: Request, dependencies: Partial<typeof d
     if (error instanceof ManagerTokenError || error instanceof GoogleSpendSyncError || error instanceof FeeNoticeError) {
       return reply({ error: error.code, code: error.code }, error.status);
     }
+    // The spend watcher's refusal (turn-on, protection view and actions) is its own answer, not "Google unavailable".
+    if (error instanceof AdsProtectionError) return reply({ error: error.code, code: error.code }, error.status);
     if (error instanceof AdsBillingError) return reply({ error: error.code, code: error.code, ...(error.neededSar !== undefined ? { needed_sar: error.neededSar } : {}) }, error.status);
     if (error instanceof AuthError) return reply({ error: error.message }, error.status);
     if (error instanceof PreflightBlocked) return reply({ error: error.message, code: 'preflight_blocked', issues: error.issues }, error.status);

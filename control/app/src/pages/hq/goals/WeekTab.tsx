@@ -21,7 +21,7 @@ export default function WeekTab({ source, today, navigate }: { source: HqSource;
       ? <Empty title={T('لا أحد في الفريق بعد', 'No one in the team yet')} />
       : (
         <div className="space-y-5">
-          <p className="text-base leading-7 text-brand-earth">{T(`آخر 7 أيام (${days(week.workingDays)} عمل). الأحدث أولاً.`, `The last 7 days (${days(week.workingDays)} of work). Newest first.`)}</p>
+          <p className="text-base leading-7 text-brand-earth">{T(`آخر 7 أيام، فيها من أيام العمل: ${n(week.workingDays)}. الأحدث أولاً.`, `The last 7 days, with ${days(week.workingDays)} of work. Newest first.`)}</p>
           {week.people.map((person) => {
             const dayList = [...new Set(person.updates.map((u) => u.day))];
             const silent = person.days === 0;
@@ -30,7 +30,7 @@ export default function WeekTab({ source, today, navigate }: { source: HqSource;
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <h2 id={`week-${person.userId}`} className="text-lg font-bold"><bdi>{shortName(person.email)}</bdi></h2>
                   <p className="text-sm text-brand-earth">
-                    {T(`كتب في ${days(person.days)} من ${days(week.workingDays)} · ${n(person.onGoals)} على الأهداف · ${n(person.outside)} خارجها · ${n(person.goals)} أهداف قائمة`,
+                    {T(`أيام كتب فيها: ${n(person.days)} من ${n(week.workingDays)} · على الأهداف: ${n(person.onGoals)} · خارجها: ${n(person.outside)} · أهدافه القائمة: ${n(person.goals)}`,
                       `Wrote on ${days(person.days)} of ${days(week.workingDays)} · ${n(person.onGoals)} on goals · ${n(person.outside)} outside · ${n(person.goals)} active goals`)}
                   </p>
                 </div>
@@ -43,7 +43,7 @@ export default function WeekTab({ source, today, navigate }: { source: HqSource;
                           <h3 className="text-base font-bold text-brand-earth">{dayWords(day, today)}</h3>
                           <ul>
                             {person.updates.filter((u) => u.day === day).map((u) => (
-                              <UpdateEntry key={u.id} source={source} entry={u} label={dayWords(u.day, today)} onChanged={refresh} showGoal navigate={navigate} />
+                              <UpdateEntry key={u.id} source={source} entry={u} label="" onChanged={refresh} showGoal navigate={navigate} />
                             ))}
                           </ul>
                         </div>

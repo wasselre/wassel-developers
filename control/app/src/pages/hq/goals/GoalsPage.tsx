@@ -93,7 +93,7 @@ function Home({ source, tab, navigate }: { source: HqSource; tab: GoalsTab; navi
                     </li>
                   );
                 })}
-                {!more && TABS.findIndex((item) => item.tab === tab) < 3 && (
+                {!more && TABS.some((item, index) => index >= 3 && item.tab !== tab) && (
                   <li className="sm:hidden"><button type="button" className="inline-flex min-h-11 items-center px-3 text-base font-bold text-brand-earth" onClick={() => setMore(true)}>{T('المزيد', 'More')}</button></li>
                 )}
               </ul>

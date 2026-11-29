@@ -323,6 +323,7 @@ function StatusBox({ source, goal, onChanged }: { source: HqSource; goal: GoalDe
   const finished = goal.status === 'done' || goal.status === 'dropped';
   const change = async (status: GoalStatus, withNote?: string) => {
     const before = goal.status;
+    const beforeNote = goal.doneNote;
     setBusy(true); setError('');
     try {
       await setGoalStatus(source, goal.id, status, withNote, goal.version);
@@ -331,7 +332,8 @@ function StatusBox({ source, goal, onChanged }: { source: HqSource; goal: GoalDe
       const canUndo = !(status === 'done' || status === 'dropped') || goal.canManage;
       setDone({
         text: T(`غيّرنا الحالة إلى «${goalStatusWords[status][0]}».`, `Status changed to “${goalStatusWords[status][1]}”.`),
-        undo: canUndo ? async () => { await setGoalStatus(source, goal.id, before); onChanged(); } : undefined,
+        // Back to done needs its confirmation note again: the one it had.
+        undo: canUndo ? async () => { await setGoalStatus(source, goal.id, before, before === 'done' ? beforeNote || undefined : undefined); onChanged(); } : undefined,
       });
       onChanged();
     } catch (failure) {

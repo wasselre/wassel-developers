@@ -32,14 +32,15 @@ export const whereWords: Record<AskWhere, [string, string]> = {
   other: ['غير ذلك', 'Other'],
 };
 
-/** A number of days in words: Arabic counts change form with the number. */
+/** A number of days in words: Arabic counts change form with the number, and two days read «يومان» only as the
+ * subject («بقي يومان»); after other words («متأخر يومين»، «في يومين») pass after = true. */
 export function useDays() {
   const { language } = useHqText();
-  return (count: number) => {
+  return (count: number, after = false) => {
     const n = formatNumber(count, language);
     if (language === 'en') return `${n} ${count === 1 ? 'day' : 'days'}`;
     if (count === 1) return 'يوم واحد';
-    if (count === 2) return 'يومان';
+    if (count === 2) return after ? 'يومين' : 'يومان';
     if (count >= 3 && count <= 10) return `${n} أيام`;
     return `${n} يوماً`;
   };
@@ -74,7 +75,7 @@ export function useDueWords() {
     if (goal.status === 'done' || goal.status === 'dropped') return T(`الهدف ${date}`, `Target ${date}`);
     if (goal.daysLeft === 0) return T(`الهدف ${date} · اليوم`, `Target ${date} · today`);
     if (goal.daysLeft > 0) return T(`الهدف ${date} · بقي ${days(goal.daysLeft)}`, `Target ${date} · ${days(goal.daysLeft)} left`);
-    return T(`الهدف ${date} · متأخر ${days(-goal.daysLeft)}`, `Target ${date} · ${days(-goal.daysLeft)} late`);
+    return T(`الهدف ${date} · متأخر ${days(-goal.daysLeft, true)}`, `Target ${date} · ${days(-goal.daysLeft)} late`);
   };
 }
 
@@ -113,7 +114,7 @@ export function GoalCard({ goal, today, navigate, actions, updatedToday, positio
   return (
     <article className={`${card} flex min-w-0 flex-col gap-2 p-4 ${alert ? 'border-[#8E2F22]' : ''}`}>
       <div className="flex flex-wrap items-center gap-1.5">
-        {position !== undefined && <span className="me-1 text-base font-bold text-brand-earth" aria-label={T(`الترتيب ${n(position)}`, `Position ${n(position)}`)}>{n(position)}.</span>}
+        {position !== undefined && <span className="me-1 text-base font-bold text-brand-earth"><span className="sr-only">{T('الترتيب', 'Position')} </span>{n(position)}.</span>}
         <GoalFlags goal={goal} />
       </div>
       <h3 className="text-lg font-bold leading-7">
@@ -243,7 +244,7 @@ export function UpdateEntry({ source, entry, label, onChanged, showGoal, navigat
           ? <HqLink to={{ name: 'goal', id: entry.goalId }} navigate={navigate} className="underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-brand-earth">{entry.goalTitle}</HqLink>
           : showGoal && !entry.goalId ? <Chip>{T('خارج الأهداف', 'Outside the goals')}</Chip> : null)}
         {showGoal && ' · '}
-        <span>{label}</span> · <bdi>{shortName(entry.authorEmail)}</bdi>
+        {label && <><span>{label}</span> · </>}<bdi>{shortName(entry.authorEmail)}</bdi>
         {entry.via === 'connector' && <> · {T('عبر Claude', 'via Claude')}</>}
         {entry.editedAt && <> · {T('صُحّح', 'corrected')}</>}
         {entry.statusTo && <> · {T(`الحالة: ${goalStatusWords[entry.statusTo][0]}`, `Status: ${goalStatusWords[entry.statusTo][1]}`)}</>}

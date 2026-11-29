@@ -621,6 +621,7 @@ BEGIN
             FROM public.hq_dev_goal_updates u2 WHERE u2.kind = 'update' AND u2.author = w.user_id AND u2.day >= v_since)) AS p
         FROM (SELECT o.user_id FROM public.fleet_operators o WHERE o.active AND control_private.hq_goals_can(o.user_id, 'hq.dev.use')
                 AND o.email NOT LIKE '%@example.invalid'
+                AND NOT EXISTS (SELECT 1 FROM auth.users au WHERE au.id = o.user_id AND au.banned_until > now())
               UNION SELECT u3.author FROM public.hq_dev_goal_updates u3 WHERE u3.kind = 'update' AND u3.day >= v_since) w) s));
 
   -- New asks: anyone in the team adds one; the managers decide.

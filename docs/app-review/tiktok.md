@@ -86,7 +86,7 @@ TikTok's `PULL_FROM_URL` downloads a video only from a domain or URL prefix the 
 3. Deploy TEST with this change. Then open `https://test.app.wassel.re/api/tiktok-media/<that file name>`: it must show the file's text.
 4. Click **Verify** in the sandbox. Keep the variables set afterwards, so TikTok can check the file again.
 
-TikTok's domain verification (a DNS TXT signature) covers the domain and its subdomains (`docs/marketing/platforms/tiktok.md` §2.6). So the sandbox's own TXT record for `wassel.re` (Phase A), added beside Production's and never replacing it, is the other route: it covers `test.app.wassel.re` with no file and no deployment. Production's already-verified `wassel.re` covers every customer's `<company>.app.wassel.re/api/tiktok-media/`, so customers need neither variable.
+TikTok's domain verification (a DNS TXT signature) covers the domain and its subdomains (`docs/marketing/platforms/tiktok.md` §2.6). So the sandbox's own TXT record for `wassel.re` (Phase A), added beside Production's and never replacing it, is the other route: it covers `test.app.wassel.re` with no file and no deployment. Production's already-verified `wassel.re` covers every customer's `companyname.app.wassel.re/api/tiktok-media/`, so customers need neither variable.
 
 ## 2. TikTok API for Business
 

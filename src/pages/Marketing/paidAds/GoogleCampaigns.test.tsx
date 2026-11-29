@@ -326,3 +326,94 @@ describe('Google campaign screen', () => {
     expect(all(renderer)).toContain('أُنشئت حملة Google متوقفة');
   });
 });
+
+describe('Google campaign screen when the customer pays Google', () => {
+  const clientView = (): GoogleCampaignsView => ({ ...view(), payer: 'client', client_pays_enabled: true, billing: null, fee_notice_enabled: false,
+    fee_notice: { ...fee, accepted: false } });
+
+  it('says Google bills the customer’s own account, skips the fee notice, and holds nothing in the wallet', async () => {
+    flags.ar = false;
+    const summary = vi.fn(async () => walletSummary());
+    const f = fixture();
+    f.api.campaigns = vi.fn(async () => clientView());
+    f.api.activate = vi.fn(async () => ({ state: 'confirmed' as const, status: 'ENABLED', payer: 'client', hold: null }));
+    const renderer = await render(f.api, { summary });
+    expect(all(renderer)).toContain('When one turns on, Google bills your own Google Ads account; nothing is held in your Wassel wallet.');
+    expect(textOf(renderer.root.findByProps({ 'data-testid': 'google-client-pays' }) as unknown as Node)).toContain('Wassel holds nothing from your wallet');
+    expect(all(renderer)).not.toContain('إشعار الرسوم');
+    expect(all(renderer)).not.toContain("Turning on needs Wassel's fee notice");
+    await act(async () => { button(renderer, 'Turn on').props.onClick(); });
+    const dialog = renderer.root.findByProps({ role: 'dialog' });
+    expect(textOf(dialog as unknown as Node)).toContain('Google bills your own Google Ads account for this campaign. Nothing is held in your Wassel wallet.');
+    expect(textOf(dialog as unknown as Node)).not.toContain('Exact amount to be held');
+    expect(textOf(dialog as unknown as Node)).not.toContain('Wassel fee');
+    expect(renderer.root.findAllByProps({ 'data-testid': 'google-hold-amount' })).toHaveLength(0);
+    expect(summary).not.toHaveBeenCalled();
+    expect(renderer.root.findAll(node => node.type === 'button' && textOf(node as unknown as Node).includes('Hold and turn on'))).toHaveLength(0);
+    const turnOn = renderer.root.findAll(node => node.type === 'button' && node.props.className === 'app-btn primary');
+    expect(turnOn).toHaveLength(1);
+    await act(async () => { turnOn[0]!.props.onClick(); });
+    expect(f.api.activate).toHaveBeenCalledWith('42');
+    expect(all(renderer)).toContain('Google bills your own Google Ads account; nothing was held in your wallet.');
+  });
+
+  it('shows the customer-billing refusal in plain Arabic and English, never the code', async () => {
+    for (const ar of [true, false]) {
+      flags.ar = ar;
+      const f = fixture();
+      f.api.campaigns = vi.fn(async () => clientView());
+      f.api.activate = vi.fn(async () => { throw new GoogleRequestError(409, 'client_billing_missing', undefined, { payer: 'client' }); });
+      const renderer = await render(f.api);
+      await act(async () => { button(renderer, ar ? 'تشغيل' : 'Turn on').props.onClick(); });
+      const primary = renderer.root.find(node => node.type === 'button' && node.props.className === 'app-btn primary');
+      await act(async () => { primary.props.onClick(); });
+      expect(all(renderer)).toContain(ar ? 'لا يوجد في حساب Google Ads هذا إعداد دفع معتمد وساري' : 'This Google Ads account has no approved, current billing setup');
+      expect(all(renderer)).not.toContain('client_billing_missing');
+    }
+  });
+
+  it('ends a campaign with no hold without promising money back, and updates its numbers without settlement', async () => {
+    flags.ar = false;
+    const f = fixture();
+    const data = clientView();
+    data.campaigns = [{ ...data.campaigns[0]!, status: 'ENABLED', hold: null }];
+    f.api.campaigns = vi.fn(async () => data);
+    f.api.end = vi.fn(async () => ({ state: 'confirmed' as const, status: 'ENDED', hold_closed: false }));
+    f.api.sync = vi.fn(async () => ({ hold_id: null, rows: [] }));
+    const renderer = await render(f.api);
+    expect(renderer.root.findAll(node => node.type === 'button' && textOf(node as unknown as Node).includes('End and return unused money'))).toHaveLength(0);
+    await act(async () => { button(renderer, 'Update numbers').props.onClick(); });
+    expect(f.api.sync).toHaveBeenCalledWith('42');
+    expect(all(renderer)).toContain('Nothing is settled from your wallet; Google bills your own account.');
+    await act(async () => { button(renderer, 'End campaign').props.onClick(); });
+    const dialog = renderer.root.findByProps({ role: 'dialog' });
+    expect(textOf(dialog as unknown as Node)).toContain('Nothing is held in your wallet, so there is nothing to return');
+    expect(textOf(dialog as unknown as Node)).not.toContain('Unused money returns');
+    await act(async () => { button(renderer, 'Pause and end').props.onClick(); });
+    expect(f.api.end).toHaveBeenCalledWith('42');
+    expect(all(renderer)).toContain('The campaign has ended. Nothing was held, so there is nothing to return.');
+  });
+
+  it('pauses a campaign with no hold without mentioning returned money', async () => {
+    flags.ar = false;
+    const f = fixture();
+    const data = clientView();
+    data.campaigns = [{ ...data.campaigns[0]!, status: 'ENABLED', hold: null }];
+    f.api.campaigns = vi.fn(async () => data);
+    const renderer = await render(f.api);
+    await act(async () => { button(renderer, 'Pause').props.onClick(); });
+    expect(all(renderer)).toContain('Google confirmed the campaign is paused.');
+    expect(all(renderer)).not.toContain('Unused money returns');
+  });
+
+  it('keeps the Wassel-pays screen unchanged when Wassel pays', async () => {
+    flags.ar = false;
+    const f = fixture();
+    f.api.campaigns = vi.fn(async () => ({ ...view(), payer: 'wassel' as const, client_pays_enabled: true }));
+    const renderer = await render(f.api);
+    expect(all(renderer)).toContain('Search campaigns are created paused and turn on only after fee, payer and wallet checks.');
+    expect(renderer.root.findAllByProps({ 'data-testid': 'google-client-pays' })).toHaveLength(0);
+    await act(async () => { button(renderer, 'Turn on').props.onClick(); });
+    expect(button(renderer, 'Hold and turn on')).toBeTruthy();
+  });
+});

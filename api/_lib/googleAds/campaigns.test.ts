@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { registryGoogleAccount, type GoogleAdsAdapter, type GoogleTransportRequest } from '../ads/adapters/google.js';
-import { activateGoogleCampaign, createPausedGoogleCampaign, endGoogleCampaign, GoogleCampaignError, recheckGoogleCampaign } from './campaigns.js';
+import { activateGoogleCampaign, createPausedGoogleCampaign, endGoogleCampaign, GoogleCampaignError, googleCampaignsView, googlePayerFor, pauseGoogleCampaign, recheckGoogleCampaign } from './campaigns.js';
+import { GoogleClientBillingError } from './clientBilling.js';
 import { GoogleBillingError } from './billingLink.js';
 import { outsideSpendQuery, outsideSpendWindow } from './outsideSpend.js';
 
@@ -52,6 +53,8 @@ function database({ connected = true, currency = 'SAR', settled = 0, status = 'P
     builder.is = vi.fn(() => builder);
     builder.not = vi.fn(() => builder);
     builder.in = vi.fn(() => builder);
+    builder.gte = vi.fn(() => builder);
+    builder.lte = vi.fn(() => builder);
     builder.order = vi.fn(() => builder);
     builder.limit = vi.fn(async () => result(false));
     builder.maybeSingle = vi.fn(async () => result(true));
@@ -395,5 +398,173 @@ describe('Google campaign creation customer binding', () => {
     await expect(createPausedGoogleCampaign(nonSar.db, nonSar.db, 'actor', input, f.options)).rejects.toMatchObject({ code: 'currency_not_sar' });
     expect(f.createPaused).not.toHaveBeenCalled();
     expect(f.transport).not.toHaveBeenCalled();
+  });
+});
+
+/** Customer pays Google (decision C, 29 Nov 2026): the customer's own Google Ads billing, no fee, no hold. */
+function clientFixture(state: Parameters<typeof database>[0] = {}) {
+  const f = fixture(state);
+  const clientBilling = vi.fn(async () => {
+    f.events.push('client-billing');
+    return { billing_setup_id: '555', payments_account: 'customers/1234567890/paymentsAccounts/1111-2222-3333-4444', start_date_time: '2026-11-01 00:00:00' };
+  });
+  const protection = vi.fn(async () => { f.events.push('watcher'); });
+  const beforeActivate = vi.fn(async () => { f.events.push('ad-check'); return null; });
+  const wasselBillingStarted = vi.fn(async () => false);
+  const options = {
+    ...f.options, payerEnabled: () => false, clientEnabled: () => true, clientBilling, protection, beforeActivate, wasselBillingStarted,
+  };
+  return { ...f, clientBilling, protection, beforeActivate, wasselBillingStarted, options };
+}
+
+describe('Google campaign turn-on when the customer pays Google', () => {
+  it("reads the customer's own billing, then turns on with no fee, Wassel payer, watcher, outside spend or hold", async () => {
+    const f = clientFixture();
+    await expect(activateGoogleCampaign(f.db, 'actor', '42', f.options)).resolves.toEqual({
+      state: 'confirmed', status: 'ENABLED', external_id: '42', payer: 'client', hold: null,
+    });
+    expect(f.events).toEqual(['client-billing', 'ad-check', 'enable']);
+    expect(f.clientBilling).toHaveBeenCalledWith(f.db, 'actor', CUSTOMER, f.options);
+    expect(f.beforeActivate).toHaveBeenCalledWith(f.db, expect.objectContaining({ payer: 'client', connectionMode: 'client_owned', externalCampaignId: '42' }));
+    expect(f.readFee).not.toHaveBeenCalled();
+    expect(f.requirePayer).not.toHaveBeenCalled();
+    expect(f.protection).not.toHaveBeenCalled();
+    expect(f.transport).not.toHaveBeenCalled();
+    expect(f.cancelHold).not.toHaveBeenCalled();
+    expect(f.changeStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['client_billing_missing', 'client_billing_unavailable', 'wassel_billing_active', 'customer_not_connected', 'egress_refused'])(
+    'refuses %s before the ad check or any Google write', async code => {
+      const f = clientFixture();
+      f.options.clientBilling = vi.fn(async () => {
+        throw new GoogleClientBillingError(code === 'client_billing_unavailable' || code === 'egress_refused' ? 503 : 409, code);
+      });
+      const refusal = await activateGoogleCampaign(f.db, 'actor', '42', f.options).catch(error => error);
+      expect(refusal).toBeInstanceOf(GoogleCampaignError);
+      expect(refusal).toMatchObject({ code, extra: { payer: 'client' } });
+      expect(f.beforeActivate).not.toHaveBeenCalled();
+      expect(f.changeStatus).not.toHaveBeenCalled();
+      expect(f.cancelHold).not.toHaveBeenCalled();
+    });
+
+  it('refuses a customer that is not the connected chosen SAR customer before reading billing', async () => {
+    for (const state of [{ connected: false }, { currency: 'USD' }]) {
+      const f = clientFixture(state);
+      await expect(activateGoogleCampaign(f.db, 'actor', '42', f.options)).rejects.toBeTruthy();
+      expect(f.clientBilling).not.toHaveBeenCalled();
+      expect(f.changeStatus).not.toHaveBeenCalled();
+    }
+  });
+
+  it('says nothing was held when Google refuses or leaves the turn-on unclear, and sends no second enable', async () => {
+    const refused = clientFixture();
+    refused.changeStatus.mockResolvedValueOnce({ state: 'failed', detail: 'refused' });
+    await expect(activateGoogleCampaign(refused.db, 'actor', '42', refused.options)).rejects.toMatchObject({ status: 502, code: 'enable_refused_client_pays' });
+
+    const unclear = clientFixture();
+    unclear.changeStatus.mockResolvedValueOnce({ state: 'unknown', detail: 'timeout' });
+    await expect(activateGoogleCampaign(unclear.db, 'actor', '42', unclear.options)).rejects.toMatchObject({ status: 409, code: 'enable_unconfirmed_client_pays' });
+
+    const thrown = clientFixture();
+    thrown.changeStatus.mockRejectedValueOnce(new Error('socket closed'));
+    await expect(activateGoogleCampaign(thrown.db, 'actor', '42', thrown.options)).rejects.toMatchObject({ status: 409, code: 'enable_unconfirmed_client_pays' });
+    for (const f of [refused, unclear, thrown]) {
+      expect(f.changeStatus).toHaveBeenCalledTimes(1);
+      expect(f.cancelHold).not.toHaveBeenCalled();
+    }
+  });
+
+  it('turns nothing on and releases the hold if a hold appears anyway', async () => {
+    const f = clientFixture();
+    f.options.beforeActivate = vi.fn(async () => ({ ok: true as const, holdId: 'hold-x', amountHeld: 100, required: true, mode: 'wallet' }));
+    await expect(activateGoogleCampaign(f.db, 'actor', '42', f.options)).rejects.toMatchObject({ code: 'connection_mode_unavailable' });
+    expect(f.cancelHold).toHaveBeenCalledWith(f.db, 'google_ads', CAMPAIGN_REF);
+    expect(f.changeStatus).not.toHaveBeenCalled();
+  });
+
+  it('keeps paused-first: an ENDED or unclear campaign is refused before billing is read', async () => {
+    for (const status of ['ENDED', 'enable_unclear', 'ending']) {
+      const f = clientFixture({ status });
+      await expect(activateGoogleCampaign(f.db, 'actor', '42', f.options)).rejects.toMatchObject({ code: 'campaign_state_unclear' });
+      expect(f.clientBilling).not.toHaveBeenCalled();
+    }
+  });
+});
+
+describe('Google payer choice between the two switches', () => {
+  it('follows the only switch that is on, and refuses with both off', async () => {
+    const f = clientFixture();
+    await expect(googlePayerFor(f.db, CUSTOMER, { ...f.options, payerEnabled: () => false, clientEnabled: () => true })).resolves.toBe('client');
+    await expect(googlePayerFor(f.db, CUSTOMER, { ...f.options, payerEnabled: () => true, clientEnabled: () => false })).resolves.toBe('wassel');
+    await expect(googlePayerFor(f.db, CUSTOMER, { ...f.options, payerEnabled: () => false, clientEnabled: () => false })).resolves.toBe('none');
+    expect(f.wasselBillingStarted).not.toHaveBeenCalled();
+
+    const off = fixture();
+    await expect(activateGoogleCampaign(off.db, 'actor', '42', { ...off.options, payerEnabled: () => false, clientEnabled: () => false }))
+      .rejects.toMatchObject({ code: 'wassel_not_payer' });
+    expect(off.changeStatus).not.toHaveBeenCalled();
+  });
+
+  it('with both on, keeps a customer whose Wassel billing started on the Wassel path and lets the rest pay Google', async () => {
+    const started = fixture();
+    const startedOptions = { ...started.options, clientEnabled: () => true, wasselBillingStarted: vi.fn(async () => true), clientBilling: vi.fn() };
+    await expect(activateGoogleCampaign(started.db, 'actor', '42', startedOptions)).resolves.toMatchObject({ hold: { id: 'hold-1' } });
+    expect(started.events).toEqual(['fee', 'payer', 'outside', 'hold', 'enable']);
+    expect(startedOptions.clientBilling).not.toHaveBeenCalled();
+
+    const fresh = clientFixture();
+    const freshOptions = { ...fresh.options, payerEnabled: () => true };
+    await expect(activateGoogleCampaign(fresh.db, 'actor', '42', freshOptions)).resolves.toMatchObject({ payer: 'client', hold: null });
+    expect(fresh.wasselBillingStarted).toHaveBeenCalledWith(fresh.db, CUSTOMER);
+    expect(fresh.requirePayer).not.toHaveBeenCalled();
+  });
+
+  it("refuses when Wassel's billing record cannot be read with both switches on", async () => {
+    const f = clientFixture();
+    const options = {
+      ...f.options, payerEnabled: () => true,
+      wasselBillingStarted: vi.fn(async (): Promise<boolean> => { throw new GoogleClientBillingError(503, 'billing_link_unavailable'); }),
+    };
+    await expect(activateGoogleCampaign(f.db, 'actor', '42', options)).rejects.toMatchObject({ status: 503, code: 'billing_link_unavailable' });
+    expect(f.changeStatus).not.toHaveBeenCalled();
+  });
+});
+
+describe('Google campaigns the customer pays for after turn-on', () => {
+  it('pauses with no hold work', async () => {
+    const f = clientFixture({ status: 'ENABLED', hasHold: false });
+    await expect(pauseGoogleCampaign(f.db, 'actor', '42', f.options)).resolves.toMatchObject({ state: 'confirmed', external_id: '42' });
+    expect(f.requestEarlyClose).not.toHaveBeenCalled();
+    expect(f.settle).not.toHaveBeenCalled();
+  });
+
+  it('ends straight away with nothing to settle, close or return', async () => {
+    const f = clientFixture({ status: 'ENABLED', hasHold: false });
+    await expect(endGoogleCampaign(f.db, 'actor', '42', f.options)).resolves.toEqual({ state: 'confirmed', status: 'ENDED', external_id: '42', hold_closed: false });
+    expect(f.pause).toHaveBeenCalledTimes(1);
+    expect(f.requestEarlyClose).not.toHaveBeenCalled();
+    expect(f.settle).not.toHaveBeenCalled();
+    expect(f.close).not.toHaveBeenCalled();
+    expect(f.cancelHold).not.toHaveBeenCalled();
+    expect(f.updates).toContainEqual({ table: 'app_ad_platform_objects', patch: { status: 'ENDED' } });
+  });
+
+  it('rechecks an unclear turn-on without looking for money to release', async () => {
+    const f = clientFixture({ status: 'enable_unclear', hasHold: false });
+    f.readStatus.mockResolvedValueOnce({ state: 'confirmed', status: 'PAUSED' });
+    await expect(recheckGoogleCampaign(f.db, 'actor', '42', f.options)).resolves.toMatchObject({ state: 'confirmed', status: 'PAUSED', hold_released: false, hold_kept: false });
+    expect(f.readSpend).not.toHaveBeenCalled();
+    expect(f.cancelHold).not.toHaveBeenCalled();
+  });
+
+  it('tells the screen who pays, with no Wassel billing read while only the customer pays', async () => {
+    const f = clientFixture({ hasHold: false });
+    const view = await googleCampaignsView(f.db, 'actor', f.options);
+    expect(view).toMatchObject({ payer: 'client', client_pays_enabled: true, billing: null });
+    expect(view.campaigns[0]).toMatchObject({ external_id: '42', hold: null });
+    const none = fixture({ hasHold: false });
+    await expect(googleCampaignsView(none.db, 'actor', { ...none.options, payerEnabled: () => false, clientEnabled: () => false }))
+      .resolves.toMatchObject({ payer: 'none', client_pays_enabled: false });
   });
 });

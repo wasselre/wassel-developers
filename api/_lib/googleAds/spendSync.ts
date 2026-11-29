@@ -85,8 +85,31 @@ export async function syncGoogleCampaign(db: SupabaseClient, actorId: string, ex
   const { data, error } = await db.from('app_ad_holds')
     .select('id,external_campaign_id,opened_at,status').eq('platform', 'google_ads').eq('external_campaign_id', externalId).maybeSingle();
   if (error) throw new GoogleSpendSyncError(503, 'hold_unavailable');
-  if (!data) throw new GoogleSpendSyncError(404, 'hold_not_found');
+  if (!data) return syncNumbersOnly(db, actorId, externalId, options);
   return syncHold(db, actorId, data as HoldRow, { ...options, checkOutside: true });
+}
+
+/**
+ * A campaign with no wallet hold (the customer pays Google itself, or it was never turned on): Google's daily numbers
+ * are saved for the campaign table and the monthly statement, and nothing is settled, closed or charged. No outside-
+ * spend check runs, because no Wassel money is at stake.
+ */
+export async function syncNumbersOnly(db: SupabaseClient, actorId: string, externalId: string, options: SyncOptions = {}) {
+  const enabled = options.enabled ?? googleCampaignsEnabled;
+  if (!enabled()) throw new GoogleSpendSyncError(503, 'google_campaigns_disabled');
+  if (!/^\d+$/.test(externalId)) throw new GoogleSpendSyncError(404, 'campaign_not_found');
+  const { data, error } = await db.from('app_ad_platform_objects').select('external_id,created_at')
+    .eq('platform', 'google_ads').eq('kind', 'campaign').eq('external_id', externalId).maybeSingle();
+  if (error) throw new GoogleSpendSyncError(503, 'campaign_unavailable');
+  if (!data) throw new GoogleSpendSyncError(404, 'campaign_not_found');
+  const adapter = options.adapter ?? createGoogleAdsAdapter({ enabled });
+  const now = options.now ?? Date.now;
+  const created = Date.parse(String(data.created_at ?? ''));
+  const from = day(Math.max(Number.isFinite(created) ? created : 0, now() - 89 * 86_400_000));
+  const to = day(now());
+  const rows = await adapter.readSpend(externalId, { from, to }, { db, actorId, level: 'campaign' });
+  await upsertInsights(db, externalId, rows);
+  return { hold_id: null, external_id: externalId, from, to, rows, settlements: [], closed: [] };
 }
 
 export async function syncAllGoogleHolds(db: SupabaseClient, actorId = 'server', options: SyncOptions = {}) {

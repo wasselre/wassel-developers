@@ -73,24 +73,35 @@ export default function GoogleCampaigns({ api = googleAdsApi, wallet = planApi }
     } catch (cause) { setError(cause); }
   }, [api, enabled]);
   useEffect(() => { if (enabled) void load(); }, [enabled, load]);
+  // The customer's own Google Ads billing pays Google: no fee notice, no wallet hold (decision C).
+  const clientPays = data?.payer === 'client';
   useEffect(() => {
     let live = true;
-    if (!turnOn) return;
+    if (!turnOn || clientPays) return;
     setBalance(null);
     setBalanceError(false);
     wallet.summary().then(value => { if (live) setBalance(value); }).catch(() => { if (live) setBalanceError(true); });
     return () => { live = false; };
-  }, [turnOn, wallet, balanceRetry]);
+  }, [turnOn, clientPays, wallet, balanceRetry]);
 
   async function run(action: 'activate' | 'pause' | 'end' | 'recheck' | 'sync', externalId: string) {
     setBusy(`${action}:${externalId}`);
     setError(null);
     setNotice('');
+    const noHold = data?.campaigns.find(row => row.external_id === externalId)?.hold === null;
     try {
       const result = action === 'activate' ? await api.activate(externalId)
         : action === 'pause' ? await api.pause(externalId)
           : action === 'end' ? await api.end(externalId)
             : action === 'recheck' ? await api.recheck(externalId) : await api.sync(externalId);
+      if (action === 'recheck' && noHold && result.hold_released !== true && result.hold_kept !== true) {
+        setNotice(result.state !== 'confirmed'
+          ? s.text('لم تتأكد حالة الحملة في Google بعد.', 'Google’s campaign state is still unclear.')
+          : result.status === 'PAUSED' ? s.text('أكدت Google إيقاف الحملة.', 'Google confirmed the campaign is paused.')
+            : s.text('أكدت Google أن الحملة تعمل.', 'Google confirmed that the campaign is on.'));
+        await load();
+        return;
+      }
       if (action === 'recheck') {
         setNotice(result.state !== 'confirmed'
           ? s.text('لم تتأكد حالة الحملة في Google بعد. لم يتغير الحجز.', 'Google’s campaign state is still unclear. The hold was not changed.')
@@ -105,12 +116,19 @@ export default function GoogleCampaigns({ api = googleAdsApi, wallet = planApi }
       if (result.state && result.state !== 'confirmed') {
         throw new GoogleRequestError(502, action === 'activate' ? result.state === 'failed' ? 'enable_refused' : 'enable_unconfirmed' : action === 'pause' || action === 'end' ? 'pause_unconfirmed' : 'google_unavailable');
       }
-      setNotice(action === 'activate' ? s.text('أكدت Google تشغيل الحملة.', 'Google confirmed that the campaign is on.')
-        : action === 'pause' ? s.text('أكدت Google إيقاف الحملة. يعود المبلغ غير المستخدم بعد التسوية أو تاريخ الانتهاء.', 'Google confirmed the campaign is paused. Unused money returns after settlement or the end date.')
-          : action === 'end' ? result.status === 'ENDED'
-            ? s.text('انتهت الحملة وسُوّي إنفاقها.', 'The campaign has ended and its spend was settled.')
-            : s.text('تنتهي الحملة. يُعاد المبلغ غير المستخدم بعد 24 ساعة، بعد تسوية تكاليف Google المتأخرة.', 'The campaign is ending. Unused money returns after 24 hours, once late Google costs are settled.')
-            : s.text('حُدّثت تكلفة Google والتسوية.', 'Google cost and settlement were updated.'));
+      setNotice(action === 'activate' ? result.payer === 'client'
+        ? s.text('أكدت Google تشغيل الحملة. تفوتر Google حساب Google Ads الخاص بك، ولم يُحجز أي مبلغ في محفظتك.', 'Google confirmed that the campaign is on. Google bills your own Google Ads account; nothing was held in your wallet.')
+        : s.text('أكدت Google تشغيل الحملة.', 'Google confirmed that the campaign is on.')
+        : action === 'pause' ? noHold ? s.text('أكدت Google إيقاف الحملة.', 'Google confirmed the campaign is paused.')
+          : s.text('أكدت Google إيقاف الحملة. يعود المبلغ غير المستخدم بعد التسوية أو تاريخ الانتهاء.', 'Google confirmed the campaign is paused. Unused money returns after settlement or the end date.')
+          : action === 'end' ? result.status === 'ENDED' && result.hold_closed === false
+            ? s.text('انتهت الحملة. لم يُحجز أي مبلغ، فلا شيء يُعاد.', 'The campaign has ended. Nothing was held, so there is nothing to return.')
+            : result.status === 'ENDED'
+              ? s.text('انتهت الحملة وسُوّي إنفاقها.', 'The campaign has ended and its spend was settled.')
+              : s.text('تنتهي الحملة. يُعاد المبلغ غير المستخدم بعد 24 ساعة، بعد تسوية تكاليف Google المتأخرة.', 'The campaign is ending. Unused money returns after 24 hours, once late Google costs are settled.')
+            : result.hold_id === null
+              ? s.text('حُدّثت أرقام Google. لا يُسوّى أي مبلغ من محفظتك؛ تفوتر Google حسابك مباشرة.', 'Google’s numbers were updated. Nothing is settled from your wallet; Google bills your own account.')
+              : s.text('حُدّثت تكلفة Google والتسوية.', 'Google cost and settlement were updated.'));
       await load();
     } catch (cause) { setError(cause); }
     finally { setBusy(''); }
@@ -123,7 +141,7 @@ export default function GoogleCampaigns({ api = googleAdsApi, wallet = planApi }
   const customerReady = customer?.connected === true && customer.currency === 'SAR';
   const feeAccepted = data?.fee_notice_enabled === true && data.fee_notice.accepted;
   const billing = data?.billing ?? null;
-  const activationReason = !data?.fee_notice_enabled
+  const activationReason = clientPays ? '' : !data?.fee_notice_enabled
     ? s.text('لا يمكن التشغيل قبل تفعيل إشعار رسوم وصل.', "Turning on needs Wassel's fee notice, which is not switched on yet.")
     : !feeAccepted ? s.text('وافق على إشعار الرسوم أعلاه', 'Accept the fee notice above')
       : billing === null ? s.text('لا يمكن لوصل الدفع لـ Google بعد.', "Wassel can't pay Google yet.")
@@ -137,7 +155,9 @@ export default function GoogleCampaigns({ api = googleAdsApi, wallet = planApi }
     <div className="app-section-head">
       <div>
         <h2 id="google-campaigns-title">{s.text('حملاتك على Google', 'Your Google campaigns')}</h2>
-        <p>{s.text('حملات بحث تُنشأ متوقفة، ولا تعمل إلا بعد إشعار الرسوم والتحقق من الدفع والمحفظة.', 'Search campaigns are created paused and turn on only after fee, payer and wallet checks.')}</p>
+        <p>{clientPays
+          ? s.text('حملات بحث تُنشأ متوقفة. عند تشغيلها تفوترها Google على حساب Google Ads الخاص بك، ولا يُحجز أي مبلغ في محفظة وصل.', 'Search campaigns are created paused. When one turns on, Google bills your own Google Ads account; nothing is held in your Wassel wallet.')
+          : s.text('حملات بحث تُنشأ متوقفة، ولا تعمل إلا بعد إشعار الرسوم والتحقق من الدفع والمحفظة.', 'Search campaigns are created paused and turn on only after fee, payer and wallet checks.')}</p>
       </div>
       <div className="app-actions">
         {canPush && <button className="app-btn" disabled={!customerReady} onClick={() => setCreating(true)}>{s.text('حملة Google Search جديدة', 'New Google Search campaign')}</button>}
@@ -157,10 +177,15 @@ export default function GoogleCampaigns({ api = googleAdsApi, wallet = planApi }
           <Link to={s.href('/m/connections')}>{s.text('الحسابات المتصلة', 'Connections')}</Link></span>
       </div> : <p><bdi>{customer!.customer_id_dashed} · {customer!.display_name}</bdi></p>}
 
-      {!data.fee_notice_enabled
-        ? <div className="app-notice"><AlertCircle size={17} /><span>{activationReason}</span></div>
-        : !data.fee_notice.accepted && <FeeNotice route="google_ads" onAccepted={() => void load()} />}
-      {billing && <div className="app-notice">
+      {clientPays
+        ? customerReady && <div className="app-notice" data-testid="google-client-pays">
+          <AlertCircle size={17} />
+          <span>{s.text('تفوتر Google حساب Google Ads هذا مباشرة، ولا تحجز وصل أي مبلغ من محفظتك. قبل كل تشغيل تتحقق وصل في Google Ads من وجود إعداد دفع معتمد في الحساب.', 'Google bills this Google Ads account directly, and Wassel holds nothing from your wallet. Before each turn-on, Wassel checks in Google Ads that the account has an approved billing setup.')}</span>
+        </div>
+        : !data.fee_notice_enabled
+          ? <div className="app-notice"><AlertCircle size={17} /><span>{activationReason}</span></div>
+          : !data.fee_notice.accepted && <FeeNotice route="google_ads" onAccepted={() => void load()} />}
+      {billing && !clientPays && <div className="app-notice">
         <AlertCircle size={17} />
         <span>{billing.billing_status === 'stop_requested'
           ? s.text('الخطوة التالية: أنهِ إعداد الدفع النشط من إعدادات الفوترة في Google Ads أو عبر دعم Google. لا تتيح وصل تشغيل أي حملة بعد طلب الإيقاف.', 'Next step: end the active billing setup in Google Ads billing settings or through Google support. Wassel blocks every turn-on after a stop request.')
@@ -201,15 +226,15 @@ export default function GoogleCampaigns({ api = googleAdsApi, wallet = planApi }
               <td data-label={s.text('النقرات', 'Clicks')}>{f.n(row.clicks)}</td>
               <td data-label={s.text('مرات الظهور', 'Impressions')}>{f.n(row.impressions)}</td>
               <td data-label={s.text('الإجراء', 'Action')}><div className="pa-actions">
-                {row.status === 'PAUSED' && !status.ended && canActivate && (feeAccepted && billing?.wassel_payer === true
+                {row.status === 'PAUSED' && !status.ended && canActivate && (clientPays || (feeAccepted && billing?.wassel_payer === true)
                   ? <button className="app-btn" disabled={Boolean(busy)} onClick={() => setTurnOn(row)}>{s.text('تشغيل', 'Turn on')}</button>
                   : <span className="app-muted">{activationReason}</span>)}
                 {['enabling', 'enable_unclear'].includes(row.status) && canPush && <button className="app-btn" disabled={Boolean(busy)} onClick={() => void run('recheck', row.external_id)}>
                   <RefreshCw size={14} className={busy === `recheck:${row.external_id}` ? 'app-spin' : ''} />{s.text('تحقق في Google', 'Check at Google')}
                 </button>}
                 {row.status === 'ENABLED' && canPush && <button className="app-btn" disabled={Boolean(busy)} onClick={() => void run('pause', row.external_id)}>{s.text('إيقاف', 'Pause')}</button>}
-                {['PAUSED', 'ENABLED', 'ending'].includes(row.status) && canPush && <button className="app-btn" disabled={Boolean(busy)} onClick={() => setEnding(row)}>{row.status === 'ending' ? s.text('إعادة المحاولة', 'Try again') : s.text('إنهاء وإرجاع المبلغ غير المستخدم', 'End and return unused money')}</button>}
-                {row.hold?.status === 'open' && <button className="app-btn" disabled={Boolean(busy)} onClick={() => void run('sync', row.external_id)}>
+                {['PAUSED', 'ENABLED', 'ending'].includes(row.status) && canPush && <button className="app-btn" disabled={Boolean(busy)} onClick={() => setEnding(row)}>{row.status === 'ending' ? s.text('إعادة المحاولة', 'Try again') : row.hold === null ? s.text('إنهاء الحملة', 'End campaign') : s.text('إنهاء وإرجاع المبلغ غير المستخدم', 'End and return unused money')}</button>}
+                {(row.hold?.status === 'open' || (row.hold === null && ['ENABLED', 'PAUSED', 'ending', 'ENDED'].includes(row.status) && (clientPays || row.status !== 'PAUSED'))) && <button className="app-btn" disabled={Boolean(busy)} onClick={() => void run('sync', row.external_id)}>
                   <RefreshCw size={14} className={busy === `sync:${row.external_id}` ? 'app-spin' : ''} />{s.text('تحديث الأرقام', 'Update numbers')}
                 </button>}
               </div></td>
@@ -223,7 +248,19 @@ export default function GoogleCampaigns({ api = googleAdsApi, wallet = planApi }
       setNotice(s.text('أُنشئت حملة Google متوقفة. لم يبدأ أي إنفاق.', 'The Google campaign was created paused. No spending has started.'));
       await load();
     }} />}
-    {turnOn && data && <Modal title={s.text('تشغيل حملة Google', 'Turn on Google campaign')} onClose={() => setTurnOn(null)} footer={<>
+    {turnOn && data && clientPays && <Modal title={s.text('تشغيل حملة Google', 'Turn on Google campaign')} onClose={() => setTurnOn(null)} footer={<>
+      <button className="app-btn" onClick={() => setTurnOn(null)}>{s.text('إلغاء', 'Cancel')}</button>
+      <button className="app-btn primary" disabled={Boolean(busy)} onClick={() => { const row = turnOn; setTurnOn(null); void run('activate', row.external_id); }}>
+        {s.text('شغّل', 'Turn on')}
+      </button>
+    </>}>
+      <p><strong><bdi>{turnOn.name}</bdi></strong></p>
+      <div className="app-notice" data-testid="google-client-pays-turn-on"><AlertCircle size={17} /><span>
+        {s.text('تفوتر Google حساب Google Ads الخاص بك عن هذه الحملة. لا يُحجز أي مبلغ في محفظة وصل. تتحقق وصل أولاً في Google Ads من وجود إعداد دفع معتمد في الحساب، ثم تشغّل الحملة.', 'Google bills your own Google Ads account for this campaign. Nothing is held in your Wassel wallet. Wassel first checks in Google Ads that the account has an approved billing setup, then turns the campaign on.')}
+      </span></div>
+      <p>{s.text('الميزانية الكاملة (تفوترها Google على حسابك): ', 'Lifetime budget (Google bills your account): ')}<strong><bdi>{f.money(turnOn.lifetime_budget)}</bdi></strong></p>
+    </Modal>}
+    {turnOn && data && !clientPays && <Modal title={s.text('تشغيل حملة Google', 'Turn on Google campaign')} onClose={() => setTurnOn(null)} footer={<>
       <button className="app-btn" onClick={() => setTurnOn(null)}>{s.text('إلغاء', 'Cancel')}</button>
       <button className="app-btn primary" disabled={Boolean(busy) || !balance || insufficient} onClick={() => { const row = turnOn; setTurnOn(null); void run('activate', row.external_id); }}>
         {s.text('احجز وشغّل', 'Hold and turn on')}
@@ -242,10 +279,11 @@ export default function GoogleCampaigns({ api = googleAdsApi, wallet = planApi }
     </Modal>}
     {ending && <Modal title={s.text('إنهاء حملة Google', 'End Google campaign')} onClose={() => setEnding(null)} footer={<>
       <button className="app-btn" onClick={() => setEnding(null)}>{s.text('إلغاء', 'Cancel')}</button>
-      <button className="app-btn primary" disabled={Boolean(busy)} onClick={() => { const row = ending; setEnding(null); void run('end', row.external_id); }}>{s.text('أوقف وابدأ الإنهاء', 'Pause and start ending')}</button>
+      <button className="app-btn primary" disabled={Boolean(busy)} onClick={() => { const row = ending; setEnding(null); void run('end', row.external_id); }}>{ending.hold === null ? s.text('أوقف وأنهِ', 'Pause and end') : s.text('أوقف وابدأ الإنهاء', 'Pause and start ending')}</button>
     </>}>
       <p><strong><bdi>{ending.name}</bdi></strong></p>
-      <p>{s.text('ستوقف وصل الحملة أولاً، ولن يتغير الحجز إذا لم يتأكد الإيقاف. بعد تأكيد الإيقاف تسجّل وصل طلب الإنهاء وتسوّي ما تبلغه Google الآن. يُعاد المبلغ غير المستخدم بعد 24 ساعة، بعد تسوية تكاليف Google المتأخرة. لا يمكن تشغيل الحملة بعد إنهائها.', 'Wassel pauses the campaign first, and the hold stays unchanged if pause is not confirmed. After a confirmed pause, Wassel records the ending request and settles the spend Google reports now. Unused money returns after 24 hours, once late Google costs are settled. The campaign cannot be turned on after ending.')}</p>
+      {ending.hold === null ? <p>{s.text('ستوقف وصل الحملة أولاً ثم تسجّلها منتهية. لا يوجد مبلغ محجوز في محفظتك، فلا شيء يُعاد؛ تفوتر Google حساب Google Ads الخاص بك عن الإنفاق حتى الآن. لا يمكن تشغيل الحملة بعد إنهائها.', 'Wassel pauses the campaign first, then marks it ended. Nothing is held in your wallet, so there is nothing to return; Google bills your own Google Ads account for spend so far. The campaign cannot be turned on after ending.')}</p>
+        : <p>{s.text('ستوقف وصل الحملة أولاً، ولن يتغير الحجز إذا لم يتأكد الإيقاف. بعد تأكيد الإيقاف تسجّل وصل طلب الإنهاء وتسوّي ما تبلغه Google الآن. يُعاد المبلغ غير المستخدم بعد 24 ساعة، بعد تسوية تكاليف Google المتأخرة. لا يمكن تشغيل الحملة بعد إنهائها.', 'Wassel pauses the campaign first, and the hold stays unchanged if pause is not confirmed. After a confirmed pause, Wassel records the ending request and settles the spend Google reports now. Unused money returns after 24 hours, once late Google costs are settled. The campaign cannot be turned on after ending.')}</p>}
     </Modal>}
   </section>;
 }

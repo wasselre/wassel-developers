@@ -3,13 +3,14 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { createGoogleAdsAdapter, googleAdsTransport, type GoogleAdsAdapter, type GoogleTransport } from '../ads/adapters/google.js';
 import { record, type AdPlatformPermit } from '../ads/adapters/direct.js';
 import { beforeActivate, cancelHold, requestEarlyClose, type BillingHold } from '../ads/billing.js';
-import { googleCampaignsEnabled, googleWasselBillingEnabled } from '../../../src/lib/isolation/googleAdsWasselPays.js';
+import { googleCampaignsEnabled, googleClientPaysEnabled, googleWasselBillingEnabled } from '../../../src/lib/isolation/googleAdsWasselPays.js';
 import { adsFeeNoticeEnabled } from '../../../src/lib/isolation/adsFeeNotice.js';
 import { readFeeNotice, type FeeNoticeState } from '../feeNotice/http.js';
 import { googleBillingService } from './billingLink.js';
 import { chosenGoogleCustomer, requireChosenGoogleCustomer } from './account.js';
 import { syncHold, type SyncOptions } from './spendSync.js';
 import { checkGoogleOutsideSpend, riyadhDay, type OutsideSpendOptions } from './outsideSpend.js';
+import { GoogleClientBillingError, requireClientBilling, wasselBillingStarted } from './clientBilling.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -48,7 +49,13 @@ export interface CampaignOptions extends OutsideSpendOptions {
   permit?: AdPlatformPermit;
   now?: () => number;
   outsideCheck?: typeof checkGoogleOutsideSpend;
+  clientEnabled?: () => boolean;
+  clientBilling?: typeof requireClientBilling;
+  wasselBillingStarted?: typeof wasselBillingStarted;
 }
+
+/** Who pays Google for a turn-on: Wassel's payments account, the customer's own billing, or nobody yet. */
+export type GooglePayer = 'wassel' | 'client' | 'none';
 
 function runtime(options: CampaignOptions) {
   const enabled = options.enabled ?? googleCampaignsEnabled;
@@ -58,6 +65,9 @@ function runtime(options: CampaignOptions) {
     feeEnabled: options.feeEnabled ?? adsFeeNoticeEnabled,
     readFee: options.readFee ?? ((db: SupabaseClient) => readFeeNotice(db, 'google_ads')),
     payerEnabled: options.payerEnabled ?? googleWasselBillingEnabled,
+    clientEnabled: options.clientEnabled ?? googleClientPaysEnabled,
+    clientBilling: options.clientBilling ?? requireClientBilling,
+    wasselStarted: options.wasselBillingStarted ?? wasselBillingStarted,
     before: options.beforeActivate ?? beforeActivate,
     cancel: options.cancelHold ?? cancelHold,
     requestEarlyClose: options.requestEarlyClose ?? requestEarlyClose,
@@ -65,6 +75,25 @@ function runtime(options: CampaignOptions) {
     transport: options.transport ?? googleAdsTransport,
     now: options.now ?? Date.now,
   };
+}
+
+async function asCampaignError<T>(work: () => Promise<T>): Promise<T> {
+  try { return await work(); } catch (error) {
+    if (error instanceof GoogleClientBillingError) throw new GoogleCampaignError(error.status, error.code, { payer: 'client' });
+    throw error;
+  }
+}
+
+/**
+ * The two payer switches are separate. With only one on, it decides. With both on, a customer whose Wassel billing
+ * has started stays on the Wassel path (fee, payer check, watcher, hold); every other customer pays Google itself.
+ */
+export async function googlePayerFor(db: SupabaseClient, customerId: string, options: CampaignOptions = {}): Promise<GooglePayer> {
+  const deps = runtime(options);
+  const wassel = deps.payerEnabled();
+  if (!deps.clientEnabled()) return wassel ? 'wassel' : 'none';
+  if (!wassel) return 'client';
+  return await asCampaignError(() => deps.wasselStarted(db, customerId)) ? 'wassel' : 'client';
 }
 
 async function campaignObject(db: SupabaseClient, externalId: string): Promise<Record<string, unknown>> {
@@ -131,6 +160,7 @@ export async function activateGoogleCampaign(db: SupabaseClient, actorId: string
   const object = await campaignObject(db, externalId);
   if (object.status === 'ENABLED') return { state: 'confirmed', external_id: externalId, already_enabled: true };
   if (object.status !== 'PAUSED') throw new GoogleCampaignError(409, 'campaign_state_unclear');
+  if (await googlePayerFor(db, String(object.parent), options) === 'client') return activateClientPaid(db, actorId, externalId, object, options);
   if (!deps.feeEnabled()) throw new GoogleCampaignError(409, 'fee_notice_required');
   const notice = await deps.readFee(db);
   if (!notice.accepted) throw new GoogleCampaignError(409, 'fee_notice_required');
@@ -160,6 +190,37 @@ export async function activateGoogleCampaign(db: SupabaseClient, actorId: string
   }
   if (changed.state === 'unknown') throw new GoogleCampaignError(409, 'enable_unconfirmed', { hold_released: false, hold_kept: true });
   return { ...changed, external_id: externalId, hold: { id: held.holdId, amount_held: held.amountHeld } };
+}
+
+/**
+ * Customer pays Google: no fee notice, no Wassel payer check, no spend watcher and no wallet hold. The customer's own
+ * approved, current billing setup is read first with the customer's own sign-in (never Wassel's manager login), and
+ * the enable itself uses the customer's sign-in only. Paused-first, `campaigns.activate` and `paid_ads` still apply.
+ */
+async function activateClientPaid(db: SupabaseClient, actorId: string, externalId: string, object: Record<string, unknown>, options: CampaignOptions) {
+  const deps = runtime(options);
+  await chosenForObject(db, object);
+  await asCampaignError(() => deps.clientBilling(db, actorId, String(object.parent), options));
+  // The copy and landing-page check still runs; a client-owned account with payer 'client' opens no hold.
+  const held: BillingHold | null = await deps.before(db, {
+    platform: 'google_ads', campaignRef: String(object.campaign_ref), lifetimeBudgetSar: Number(object.lifetime_budget),
+    endsAt: String(object.ends_at), subject: { kind: 'campaign', subjectRef: String(object.campaign_ref), platform: 'google_ads' },
+    externalCampaignId: externalId, connectionMode: 'client_owned', payer: 'client',
+  });
+  if (held) {
+    // Never reached by the reviewed billing rules; if a hold appears anyway, nothing is turned on.
+    try { await deps.cancel(db, 'google_ads', String(object.campaign_ref)); } catch { /* The refusal below stands. */ }
+    throw new GoogleCampaignError(409, 'connection_mode_unavailable', { payer: 'client' });
+  }
+  let changed;
+  try {
+    changed = await deps.adapter.changeStatus(externalId, { db, actorId, level: 'campaign' }, 'ENABLED');
+  } catch {
+    throw new GoogleCampaignError(409, 'enable_unconfirmed_client_pays', { payer: 'client' });
+  }
+  if (changed.state === 'failed') throw new GoogleCampaignError(502, 'enable_refused_client_pays', { payer: 'client' });
+  if (changed.state === 'unknown') throw new GoogleCampaignError(409, 'enable_unconfirmed_client_pays', { payer: 'client' });
+  return { ...changed, external_id: externalId, payer: 'client' as const, hold: null };
 }
 
 export async function pauseGoogleCampaign(db: SupabaseClient, actorId: string, externalId: string, options: CampaignOptions = {}) {
@@ -238,7 +299,9 @@ export async function googleCampaignsView(db: SupabaseClient, actorId: string, o
   if (!deps.enabled()) throw new GoogleCampaignError(503, 'google_campaigns_disabled');
   const chosen = await chosenGoogleCustomer(db);
   const fee = await deps.readFee(db);
-  const billing = (options.payerEnabled ?? googleWasselBillingEnabled)() ? await googleBillingService(db, actorId).current() : null;
+  const billing = deps.payerEnabled() ? await googleBillingService(db, actorId).current() : null;
+  const payer: GooglePayer = chosen ? await googlePayerFor(db, chosen.customerId, options)
+    : deps.clientEnabled() && !deps.payerEnabled() ? 'client' : deps.payerEnabled() ? 'wassel' : 'none';
   const objects = await db.from('app_ad_platform_objects')
     .select('external_id,parent,campaign_ref,status,lifetime_budget,ends_at,created_at')
     .eq('platform', 'google_ads').eq('kind', 'campaign').order('created_at', { ascending: false }).limit(200);
@@ -263,6 +326,8 @@ export async function googleCampaignsView(db: SupabaseClient, actorId: string, o
     fee_notice: fee,
     fee_notice_enabled: deps.feeEnabled(),
     billing,
+    payer,
+    client_pays_enabled: deps.clientEnabled(),
     outside_spend_events: outside.data ?? [],
     campaigns: rows.map(row => {
       const days = (insights.data ?? []).filter(item => item.external_id === row.external_id);

@@ -65,6 +65,9 @@ export interface GoogleCampaignsView {
   fee_notice: GoogleFeeNotice;
   fee_notice_enabled: boolean;
   billing: GoogleBillingState | null;
+  /** Who pays Google for this customer's turn-ons: Wassel (fee, payer check, hold) or the customer's own billing. */
+  payer?: 'wassel' | 'client' | 'none';
+  client_pays_enabled?: boolean;
   outside_spend_events: GoogleOutsideSpendEvent[];
   campaigns: GoogleCampaign[];
 }

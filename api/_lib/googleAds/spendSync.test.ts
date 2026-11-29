@@ -140,3 +140,58 @@ describe('Google spend synchronization', () => {
     expect(d.from).not.toHaveBeenCalled();
   });
 });
+
+describe('Google numbers for a campaign with no wallet hold (the customer pays Google)', () => {
+  function noHoldDatabase(object: Record<string, unknown> | null = { external_id: '42', created_at: '2026-11-12T08:00:00Z' }) {
+    const insightUpsert = vi.fn(async () => ({ error: null }));
+    const rpc = vi.fn(async () => { throw new Error('No RPC expected'); });
+    const tables: string[] = [];
+    const from = vi.fn((table: string) => {
+      tables.push(table);
+      if (table === 'app_ad_insights_daily') return { upsert: insightUpsert };
+      const builder: Record<string, unknown> = {};
+      builder.select = vi.fn(() => builder);
+      builder.eq = vi.fn(() => builder);
+      builder.maybeSingle = vi.fn(async () => ({ data: table === 'app_ad_holds' ? null : object, error: null }));
+      return builder;
+    });
+    return { db: { from, rpc } as unknown as SupabaseClient, from, rpc, insightUpsert, tables };
+  }
+
+  it('saves Google’s daily numbers for the report and settles, closes and checks nothing else', async () => {
+    const d = noHoldDatabase();
+    const readSpend = vi.fn(async () => spendRows);
+    const settle = vi.fn(async () => []);
+    const close = vi.fn(async () => []);
+    const outsideCheck = vi.fn(async () => []);
+    const result = await syncGoogleCampaign(d.db, 'actor', '42', {
+      enabled: () => true, adapter: { readSpend } as unknown as GoogleAdsAdapter, now: () => Date.parse('2026-11-16T12:00:00Z'), settle, close, outsideCheck,
+    });
+    expect(readSpend).toHaveBeenCalledWith('42', { from: '2026-11-12', to: '2026-11-16' }, expect.objectContaining({ actorId: 'actor' }));
+    expect(d.insightUpsert).toHaveBeenCalledWith([
+      { platform: 'google_ads', external_id: '42', day: '2026-11-10', spend: 40, impressions: 100, clicks: 10, currency: 'SAR' },
+      { platform: 'google_ads', external_id: '42', day: '2026-11-11', spend: 1.25, impressions: 20, clicks: 2, currency: 'SAR' },
+    ], { onConflict: 'platform,external_id,day' });
+    expect(result).toEqual({ hold_id: null, external_id: '42', from: '2026-11-12', to: '2026-11-16', rows: spendRows, settlements: [], closed: [] });
+    expect(settle).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
+    expect(outsideCheck).not.toHaveBeenCalled();
+    expect(d.rpc).not.toHaveBeenCalled();
+  });
+
+  it('reads at most 90 Riyadh days for an old campaign', async () => {
+    const d = noHoldDatabase({ external_id: '42', created_at: '2026-01-01T00:00:00Z' });
+    const readSpend = vi.fn(async () => []);
+    await syncGoogleCampaign(d.db, 'actor', '42', { enabled: () => true, adapter: { readSpend } as unknown as GoogleAdsAdapter, now: () => Date.parse('2026-11-16T12:00:00Z') });
+    expect(readSpend).toHaveBeenCalledWith('42', { from: '2026-08-19', to: '2026-11-16' }, expect.any(Object));
+    expect(d.insightUpsert).not.toHaveBeenCalled();
+  });
+
+  it('refuses an unknown campaign without calling Google', async () => {
+    const d = noHoldDatabase(null);
+    const readSpend = vi.fn(async () => []);
+    await expect(syncGoogleCampaign(d.db, 'actor', '42', { enabled: () => true, adapter: { readSpend } as unknown as GoogleAdsAdapter }))
+      .rejects.toMatchObject({ status: 404, code: 'campaign_not_found' });
+    expect(readSpend).not.toHaveBeenCalled();
+  });
+});

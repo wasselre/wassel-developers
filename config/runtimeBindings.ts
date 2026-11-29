@@ -366,9 +366,10 @@ export const studioBrochures = {
 };
 
 export const googleAdsWasselPays = {
-  "_comment": "wasselBillingEnabled must not go on until the spend watcher (config/ads-billing.json monitorEnabled, app-ads-monitor) is running, and Google has answered on account budgets and the payments-profile link type for a manager payments account (docs/marketing/wassel-pays.md, hard release precondition). The day-30 purge already deletes identifying connection data while a hold is open (20261118062732), and new holds charge 0%.",
+  "_comment": "wasselBillingEnabled must not go on until the spend watcher (config/ads-billing.json monitorEnabled, app-ads-monitor) is running, and Google has answered on account budgets and the payments-profile link type for a manager payments account (docs/marketing/wassel-pays.md, hard release precondition). The day-30 purge already deletes identifying connection data while a hold is open (20261118062732), and new holds charge 0%. clientPaysEnabled (decision C, 29 Nov 2026) lets a connected client-owned SAR customer turn on a campaign that Google bills to that customer's own Google Ads account: no fee notice, no Wassel payer check, no spend watcher and no wallet hold, but an approved, current billing setup of the customer's own is read first (docs/marketing/wassel-pays.md, Who pays Google). It also needs APP_GOOGLE_ADS_CLIENT_PAYS_ENABLED=true.",
   "campaignsEnabled": false,
-  "wasselBillingEnabled": false
+  "wasselBillingEnabled": false,
+  "clientPaysEnabled": false
 };
 
 export const adsFeeNotice = {

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { adPlatformCapability } from './adPlatforms';
 import { apiPathEnabled } from './policy';
 import {
-  googleAdsManagerId, googleAdsWasselPaysCapability, googleCampaignsEnabled, googleWasselBillingEnabled,
+  googleAdsManagerId, googleAdsWasselPaysCapability, googleCampaignsEnabled, googleClientPaysEnabled, googleWasselBillingEnabled,
   permitsGoogleAdsManagerFallback, permitsGoogleAdsWasselBilling, permitsGoogleAdsWasselBillingCustomer,
 } from './googleAdsWasselPays';
 import { adsFeeNoticeCapability, adsFeeNoticeEnabled } from './adsFeeNotice';
@@ -53,6 +53,35 @@ describe('Google Wassel-pays and fee-notice switches', () => {
     expect(googleWasselBillingEnabled(undefined, config)).toBe(true);
     expect(googleCampaignsEnabled(undefined, { ...config, campaignsEnabled: false })).toBe(false);
     expect(googleWasselBillingEnabled(undefined, { ...config, wasselBillingEnabled: false })).toBe(false);
+    expect(googleClientPaysEnabled(undefined, { ...config, clientPaysEnabled: true })).toBe(true);
+    expect(googleClientPaysEnabled(undefined, config)).toBe(false);
+  });
+
+  it('ships the customer-pays switch off, separate from Wassel billing, and needs its own server flag', () => {
+    expect(googleAdsWasselPaysCapability.clientPaysEnabled).toBe(false);
+    expect(googleClientPaysEnabled()).toBe(false);
+    const clientEnv = { ...env, APP_GOOGLE_ADS_BILLING_ENABLED: 'false', APP_GOOGLE_ADS_MANAGER_ID: '', APP_GOOGLE_ADS_CLIENT_PAYS_ENABLED: 'true' };
+    const clientOnly = { campaignsEnabled: true, wasselBillingEnabled: false, clientPaysEnabled: true };
+    // On without Wassel billing or any manager id: the customer's own billing pays Google.
+    expect(googleClientPaysEnabled(clientEnv, clientOnly)).toBe(true);
+    expect(googleWasselBillingEnabled(clientEnv, clientOnly)).toBe(false);
+    // Both switches may be on together.
+    expect(googleClientPaysEnabled({ ...env, APP_GOOGLE_ADS_CLIENT_PAYS_ENABLED: 'true' }, { ...config, clientPaysEnabled: true })).toBe(true);
+    expect(googleWasselBillingEnabled({ ...env, APP_GOOGLE_ADS_CLIENT_PAYS_ENABLED: 'true' }, { ...config, clientPaysEnabled: true })).toBe(true);
+    // Off unless the config switch, the exact server flag and the campaign switches are all on.
+    expect(googleClientPaysEnabled({ ...clientEnv, APP_GOOGLE_ADS_CLIENT_PAYS_ENABLED: '1' }, clientOnly)).toBe(false);
+    expect(googleClientPaysEnabled(clientEnv, { ...clientOnly, clientPaysEnabled: false })).toBe(false);
+    expect(googleClientPaysEnabled(clientEnv, { ...clientOnly, campaignsEnabled: false })).toBe(false);
+    expect(googleClientPaysEnabled({ ...clientEnv, APP_GOOGLE_ADS_CAMPAIGNS_ENABLED: 'false' }, clientOnly)).toBe(false);
+    adPlatformCapability.platforms.google_ads.adsEnabled = false;
+    expect(googleClientPaysEnabled(clientEnv, clientOnly)).toBe(false);
+  });
+
+  it('opens no manager egress for the customer-pays switch', () => {
+    const clientEnv = { ...env, APP_GOOGLE_ADS_BILLING_ENABLED: 'false', APP_GOOGLE_ADS_CLIENT_PAYS_ENABLED: 'true' };
+    const clientOnly = { campaignsEnabled: true, wasselBillingEnabled: false, clientPaysEnabled: true };
+    expect(permitsGoogleAdsWasselBilling(new URL('https://oauth2.googleapis.com/token'), 'POST', clientEnv, clientOnly)).toBe(false);
+    expect(permitsGoogleAdsWasselBilling(new URL('https://googleads.googleapis.com/v26/customers/1234567890/googleAds:search'), 'POST', clientEnv, clientOnly)).toBe(false);
   });
 });
 

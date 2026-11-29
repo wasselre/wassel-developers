@@ -20,9 +20,54 @@ history over the last 12 months and a credit check, which Wassel's new manager (
 profile) does not have. A customer paying Google directly puts no ad spend at risk for Wassel, needs no Google credit
 approval, and matches Meta, where the customer already pays Meta directly.
 
-**Not built yet:** a direct payer cannot turn a campaign on from Wassel today (`activateGoogleCampaign` refuses with
-`wassel_not_payer`). The customer-pays turn-on path (its own switch, no wallet hold, a read that the customer's own
-Google billing is active, the turn-on screen's words) is a separate step on the Google Ads track.
+### Customer pays Google: the turn-on path (built 29 Nov 2026, switched off)
+
+The customer-pays turn-on is built and **off**: `config/google-ads-wassel-pays.json` `clientPaysEnabled: false`, and
+it also needs `APP_GOOGLE_ADS_CLIENT_PAYS_ENABLED=true` on the deployment plus every existing campaign switch
+(`campaignsEnabled`, the `google_ads` ads platform switch, `APP_GOOGLE_ADS_ENABLED`, `APP_GOOGLE_ADS_CAMPAIGNS_ENABLED`).
+Gate: `googleClientPaysEnabled()` in `src/lib/isolation/googleAdsWasselPays.ts`. It opens no new egress: the billing
+read uses the existing registry-bound `googleAds:search` permit (`permitsAdPlatform`), never manager egress.
+
+**Which path a turn-on takes** (`googlePayerFor` in `api/_lib/googleAds/campaigns.ts`). The two switches are separate:
+
+| `wasselBillingEnabled` | `clientPaysEnabled` | Turn-on for the chosen customer |
+| --- | --- | --- |
+| off | off | Refused as before (`fee_notice_required` or `wassel_not_payer`). |
+| on | off | "Wassel pays", unchanged (fee notice, live payer check, outside spend, spend watcher, wallet hold). |
+| off | on | The customer pays Google. |
+| on | on | "Wassel pays" for a customer whose Wassel billing has started (its `app_google_ads_billing_links` row is `pending`, `approved_held`, `approved`, `stop_requested` or `failed` with no confirmed removal); every other customer pays Google. |
+
+**Customer-pays turn-on** (`activateClientPaid`): the campaign must be the durable `PAUSED` one (paused-first stays),
+the caller needs Marketing `campaigns.activate` and the `paid_ads` module, and the campaign's customer must be the
+connected, chosen, client-owned SAR customer. Then, in order:
+
+1. `requireClientBilling` (`api/_lib/googleAds/clientBilling.ts`) refuses `wassel_billing_active` if Wassel's own
+   record shows its billing started, then reads `billing_setup` (the same GAQL as `billingLink.ts`) with **the
+   customer's own Google sign-in only**: no manager token, no `login-customer-id`, no fallback. A customer only
+   Wassel's manager could open is refused `customer_not_connected`. It needs an `APPROVED` setup whose start has
+   passed and whose end has not (Riyadh time); otherwise `client_billing_missing` (Google would not serve the ads
+   anyway). If that current setup is Wassel's payments account (`APP_GOOGLE_ADS_PAYMENTS_ACCOUNT_ID`), it refuses
+   `wassel_billing_active`, so Wassel is never billed for spend it holds nothing against. An unclear read is
+   `client_billing_unavailable`.
+2. The copy and landing-page check (`beforeActivate` with `payer: 'client'`), which opens **no wallet hold** for a
+   client-owned account. If a hold ever came back, it is released and the turn-on refused
+   (`connection_mode_unavailable`).
+3. One `ENABLED` call with the customer's own sign-in. A refusal is `enable_refused_client_pays` (the campaign is back
+   to `PAUSED` and can be tried again); an unclear outcome is `enable_unconfirmed_client_pays` (the campaign stays
+   `enable_unclear` until "Check at Google").
+
+It skips the fee notice, the Wassel payer check, the outside-spend check and the spend watcher: no Wassel money is
+at stake. The turn-on screen (`src/pages/Marketing/paidAds/GoogleCampaigns.tsx`) shows no fee notice, says Google
+bills the customer's own Google Ads account and nothing is held in the Wassel wallet, shows no fee, hold or wallet
+balance, and its button reads "Turn on" instead of "Hold and turn on".
+
+**After turn-on:** pause works as before; end pauses and marks the campaign `ENDED` at once, with nothing to settle,
+close or return; "Check at Google" looks for no money to release; "Update numbers" (`syncNumbersOnly` in
+`spendSync.ts`, for a campaign with no hold) saves Google's daily numbers to `app_ad_insights_daily` for up to 90
+Riyadh days and settles, closes and charges nothing. The campaign table's "Google cost (30 days)" and the monthly
+Google Ads statement (`app_google_ads_insights`) read those daily rows, so spend reporting works without a hold.
+Tests: `campaigns.test.ts`, `clientBilling.test.ts`, `spendSync.test.ts`, `googleAdsWasselPays.test.ts`,
+`GoogleCampaigns.test.tsx`. Built to the published spec; not observed live.
 
 ## Fee (every Wassel-pays platform: Google, LinkedIn, TikTok, Snapchat)
 
@@ -193,7 +238,8 @@ compiled service switches work; server routes retain every environment check.
 | --- | --- |
 | `config/google-ads-wassel-pays.json` `campaignsEnabled` | Must be `true` with the existing `google_ads` ads platform switch and `APP_GOOGLE_ADS_CAMPAIGNS_ENABLED=true`. |
 | `config/google-ads-wassel-pays.json` `wasselBillingEnabled` | Must be `true` with campaigns, `APP_GOOGLE_ADS_BILLING_ENABLED=true`, and a valid manager id. **Off until the spend watcher is running and Google has answered the account-budget and link-type questions (hard release precondition 1 and 2). Precondition 3, the day-30 purge, is met by `20261118062732`.** |
-| `config/ads-fee-notice.json` | `enabled` controls the fee route/UI and is mandatory for campaign turn-on; `version` and the configured HTTPS `termsUrl` identify the notice. Owner approval of final wording and VAT treatment is required before enabling. |
+| `config/google-ads-wassel-pays.json` `clientPaysEnabled` | The customer pays Google from its own Google Ads account (decision C). Must be `true` with campaigns and `APP_GOOGLE_ADS_CLIENT_PAYS_ENABLED=true`; needs no manager id, fee notice, holds or watcher. Off on 29 Nov 2026. See "Customer pays Google: the turn-on path". |
+| `config/ads-fee-notice.json` | `enabled` controls the fee route/UI and is mandatory for a Wassel-paid campaign turn-on; `version` and the configured HTTPS `termsUrl` identify the notice. Owner approval of final wording and VAT treatment is required before enabling. |
 | `config/ad-platforms.json` and `APP_GOOGLE_ADS_ENABLED=true` | Existing Google Ads platform gate; unchanged by this feature. |
 | Existing Connect switches and Google OAuth connection | Supply the chosen client customer and its renewable token. |
 | `config/ads-billing.json` `holdsEnabled` / `settlementEnabled`, `APP_ADS_HOLDS_ENABLED=true` | Required for the wallet hold and daily settlement. No new wallet table is added. |
@@ -223,6 +269,8 @@ The UI translates these into plain Arabic and English; unknown codes get a non-r
 - Fee/account/payer: `fee_notice_required`, `fee_changed`, `customer_not_connected`, `currency_not_sar`,
   `wassel_not_payer`, `manager_link_required`, `manager_link_not_pending`, `manager_link_unconfirmed`,
   `billing_setup_unconfirmed`, `billing_link_unavailable`, `billing_stop_requested`, `billing_stop_unconfirmed`.
+- Customer pays Google: `client_billing_missing`, `client_billing_unavailable`, `wassel_billing_active`,
+  `enable_refused_client_pays`, `enable_unconfirmed_client_pays`. Refusals from that path carry `payer: "client"`.
 - Outside campaigns: `other_campaigns_running`, `outside_spend`, `outside_spend_unavailable`,
   `outside_spend_log_unavailable`.
 - Provider and campaign state: `google_response_invalid`, `google_request_refused`, `google_unavailable`,

@@ -5,6 +5,8 @@ import { adsFeeNoticeEnabled } from './adsFeeNotice.js';
 export interface GoogleAdsWasselPaysCapability {
   campaignsEnabled: boolean;
   wasselBillingEnabled: boolean;
+  /** Decision C (29 Nov 2026): the customer's own Google Ads billing pays Google; nothing is held in the wallet. */
+  clientPaysEnabled?: boolean;
   _comment?: string;
 }
 
@@ -34,6 +36,18 @@ export function googleWasselBillingEnabled(
 ): boolean {
   if (!googleCampaignsEnabled(env, config) || config.wasselBillingEnabled !== true) return false;
   return env === undefined || (env.APP_GOOGLE_ADS_BILLING_ENABLED === 'true' && googleAdsManagerId(env) !== null);
+}
+
+/**
+ * The customer-pays turn-on (decision C). Separate from `wasselBillingEnabled`: either, both or neither may be on.
+ * It never opens manager egress; the customer's own billing is read with the customer's own Google sign-in.
+ */
+export function googleClientPaysEnabled(
+  env: Environment | undefined = serverEnv(),
+  config: GoogleAdsWasselPaysCapability = googleAdsWasselPaysCapability,
+): boolean {
+  if (!googleCampaignsEnabled(env, config) || config.clientPaysEnabled !== true) return false;
+  return env === undefined || env.APP_GOOGLE_ADS_CLIENT_PAYS_ENABLED === 'true';
 }
 
 export function googleAdsPathEnabled(path: string): boolean {

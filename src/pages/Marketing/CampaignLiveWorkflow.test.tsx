@@ -26,7 +26,7 @@ const apis = (linked: boolean): CampaignApis => ({
 let tree: ReactTestRenderer | undefined;
 afterEach(() => { if (tree) act(() => tree!.unmount()); tree = undefined; vi.unstubAllGlobals(); });
 
-async function render(linked: boolean, given = apis(linked)) {
+async function render(linked: boolean, given = apis(linked), metaCreated?: boolean) {
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
   vi.stubGlobal('localStorage', { getItem: () => null, setItem() {}, removeItem() {} });
   vi.stubGlobal('addEventListener', () => undefined);
@@ -34,12 +34,13 @@ async function render(linked: boolean, given = apis(linked)) {
   vi.stubGlobal('window', globalThis);
   await act(async () => {
     tree = create(<CampaignLive campaignId="00000000-0000-4000-8000-000000000154" projectId="p" ar={false} apis={given}
-      content={<p>content</p>} contentCount={0} setup={<p data-testid="setup">setup</p>} workflow={<p data-testid="workflow">workflow</p>} />);
+      content={<p>content</p>} contentCount={0} setup={<p data-testid="setup">setup</p>} workflow={<p data-testid="workflow">workflow</p>} metaCreated={metaCreated} />);
   });
   await act(async () => { await Promise.resolve(); });
   return tree!;
 }
 const has = (t: ReactTestRenderer, id: string) => t.root.findAll((node) => node.props['data-testid'] === id).length > 0;
+const textOf = (node: ReactTestRenderer['root']): string => node.children.map((child) => typeof child === 'string' ? child : textOf(child)).join('');
 
 describe('A campaign page and its paused ad steps', () => {
   it('shows the ad steps on a campaign linked in Meta, where the set-up is gone', async () => {
@@ -66,5 +67,20 @@ describe('A campaign page and its paused ad steps', () => {
     const t = await render(false);
     expect(has(t, 'setup')).toBe(true);
     expect(has(t, 'workflow')).toBe(false);
+    expect(textOf(t.root)).toContain('Not in Meta');
+  });
+
+  it('says the paused campaign is created in Meta before it is linked, keeping the set-up (C-156)', async () => {
+    const t = await render(false, apis(false), true);
+    expect(textOf(t.root)).toContain('Created in Meta · paused');
+    expect(textOf(t.root)).not.toContain('Not in Meta');
+    expect(has(t, 'setup')).toBe(true);
+    expect(has(t, 'workflow')).toBe(false);
+  });
+
+  it('follows Meta once the campaign is linked, whatever the set-up box said', async () => {
+    const t = await render(true, apis(true), true);
+    expect(textOf(t.root)).not.toContain('Created in Meta · paused');
+    expect(has(t, 'workflow')).toBe(true);
   });
 });

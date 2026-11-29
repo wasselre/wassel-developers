@@ -110,9 +110,11 @@ type Tab = "results" | "sets" | "ads" | "content" | "arrivals";
  * A campaign linked in Meta shows `workflow` above the tabs: its paused ad steps, which draw themselves only
  * while a step is unfinished, so a rejected or unconfirmed step can still be retried or rechecked.
  */
-export function CampaignLive({ campaignId, projectId, ar, apis = campaignApis, content, contentCount, setup, workflow, creativeOf }: {
+export function CampaignLive({ campaignId, projectId, ar, apis = campaignApis, content, contentCount, setup, workflow, creativeOf, metaCreated = false }: {
   campaignId: string; projectId: string | null; ar: boolean; apis?: CampaignApis;
   content: ReactNode; contentCount: number; setup: ReactNode; workflow?: ReactNode; creativeOf?: (metaAdId: string) => Creative | null;
+  /** The campaign box in `setup` reports the paused campaign created in Meta, before the app links it. */
+  metaCreated?: boolean;
 }) {
   const t = (a: string, e: string) => (ar ? a : e);
   const [period, setPeriod] = useState<CampaignPeriod>("all");
@@ -137,7 +139,7 @@ export function CampaignLive({ campaignId, projectId, ar, apis = campaignApis, c
   const lastLinked = useRef<{ campaignId: string; linked: boolean } | null>(null);
   if (d.meta) lastLinked.current = { campaignId, linked };
   const workflowShown = d.meta ? linked : lastLinked.current?.campaignId === campaignId && lastLinked.current.linked;
-  const state = runState(d.meta, linked);
+  const state = runState(d.meta, linked, metaCreated);
   const view = useMemo(() => buildView(d.meta, d.apps, d.links), [d.meta, d.apps, d.links]);
   const f = formats(ar, d.meta?.currency ?? null);
   const inMeta = linked || d.loading;
@@ -216,7 +218,7 @@ function StatusPanel({ state, meta, metaError: _metaError, loading, ar, f, refre
     <div className="app-camp-status" role="status">
       <div className="app-camp-status-main">
         <RunBadge state={state} ar={ar} />
-        {state.key !== "not_in_meta" && state.key !== "waiting" && (
+        {state.key !== "not_in_meta" && state.key !== "created_paused" && state.key !== "waiting" && (
           <span className="app-camp-facts">
             {t(`${f.n(state.activeSets)} من ${f.n(state.sets)} مجموعات تعمل`, `${state.activeSets} of ${state.sets} ad sets on`)}
             {" · "}{t(`${f.n(state.activeAds)} من ${f.n(state.ads)} إعلانات تعمل`, `${state.activeAds} of ${state.ads} ads on`)}
@@ -225,7 +227,7 @@ function StatusPanel({ state, meta, metaError: _metaError, loading, ar, f, refre
           </span>
         )}
       </div>
-      {state.key !== "not_in_meta" && (
+      {state.key !== "not_in_meta" && state.key !== "created_paused" && (
         <div className="app-camp-status-side">
           <span className="app-meta-muted">
             {!meta.enabled ? t("استيراد أرقام Meta غير مفعّل.", "Importing Meta numbers is off.")

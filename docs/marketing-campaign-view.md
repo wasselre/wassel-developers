@@ -20,7 +20,8 @@ project link on the card still opens the project.
 | مفعّلة · لم تصرف اليوم بعد | on, ads on, no spend reported today yet |
 | مفعّلة · لا إعلان يعمل | on, but every ad is paused |
 | متوقفة / قيد المراجعة / فيها مشكلة / مؤرشفة | Meta's own state (a problem wins over everything) |
-| ليست في Meta | the app campaign is not linked to a Meta campaign |
+| أُنشئت في Meta · متوقفة | the paused campaign was created in Meta from the campaign page, but the app has not linked it yet (the link is saved with the ad plan, at "Check files and prepare ads"); the page's Meta campaign box reports it (since 29 November 2026) |
+| ليست في Meta | the app campaign is not linked to a Meta campaign, and no paused campaign was created for it |
 
 Ads inherit their ad set's and campaign's state in Meta's effective status, so
 "ads on" already means the ad set and campaign are on too.

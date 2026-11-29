@@ -1,12 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { metaCampaignRequest } from '@/lib/metaConnection/client';
 import type { MetaCampaignDraft } from '@/lib/metaConnection/drafts';
 import { dateText, useStudio, Status } from './StudioWorkspace';
 
-export function StudioMetaCampaign({ campaignId }: { campaignId: string }) {
+/** `onCreated` hears whether the paused campaign is created in Meta, once each check settles, with the campaign it is about. */
+export function StudioMetaCampaign({ campaignId, onCreated }: { campaignId: string; onCreated?: (created: boolean, campaignId: string) => void }) {
   const s = useStudio();
   const [draft, setDraft] = useState<MetaCampaignDraft | null>(null);
   const [busy, setBusy] = useState(true);
+  const report = useRef(onCreated);
+  report.current = onCreated;
+  // The answer names its own campaign, so a slow answer never lands on another campaign's label.
+  useEffect(() => { if (!busy) report.current?.(draft?.state === 'created', draft?.campaignId ?? campaignId); }, [busy, draft, campaignId]);
   const [review, setReview] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => { let live = true; setBusy(true); setDraft(null); setError('');

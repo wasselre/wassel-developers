@@ -40,7 +40,7 @@ export function firstDay(meta: MetaCampaignNumbers | null): string | null {
 }
 
 // ---------------------------------------------------------------- running or not
-export type RunKey = 'running' | 'idle' | 'no_ads' | 'paused' | 'issue' | 'review' | 'archived' | 'waiting' | 'not_in_meta';
+export type RunKey = 'running' | 'idle' | 'no_ads' | 'paused' | 'issue' | 'review' | 'archived' | 'waiting' | 'created_paused' | 'not_in_meta';
 export type Tone = 'success' | 'attention' | 'danger' | 'neutral';
 export interface RunState {
   key: RunKey; tone: Tone;
@@ -54,7 +54,7 @@ const REVIEW = ['IN_PROCESS', 'PENDING_REVIEW', 'PREAPPROVED'];
 const GONE = ['ARCHIVED', 'DELETED'];
 const TONE: Record<RunKey, Tone> = {
   running: 'success', idle: 'attention', no_ads: 'attention', paused: 'neutral', issue: 'danger',
-  review: 'attention', archived: 'neutral', waiting: 'neutral', not_in_meta: 'neutral',
+  review: 'attention', archived: 'neutral', waiting: 'neutral', created_paused: 'neutral', not_in_meta: 'neutral',
 };
 
 /**
@@ -62,7 +62,7 @@ const TONE: Record<RunKey, Tone> = {
  * set that is on (Meta's effective status carries the parents), and it spent
  * today. On without spend today, or on with no ad running, says so.
  */
-export function runState(meta: MetaCampaignNumbers | null, linked: boolean): RunState {
+export function runState(meta: MetaCampaignNumbers | null, linked: boolean, createdPaused = false): RunState {
   const objects = meta?.objects ?? [];
   const campaigns = objects.filter((o) => o.level === 'campaign');
   const sets = objects.filter((o) => o.level === 'adset');
@@ -71,7 +71,9 @@ export function runState(meta: MetaCampaignNumbers | null, linked: boolean): Run
   const today = campaigns.some((c) => c.today) ? campaigns.reduce((a, c) => a + (c.today?.spend ?? 0), 0) : null;
   const base = { sets: sets.length, activeSets: sets.filter(on).length, ads: ads.length, activeAds: ads.filter(on).length, todaySpend: today };
   const state = (key: RunKey): RunState => ({ key, tone: TONE[key], ...base });
-  if (!linked) return state('not_in_meta');
+  // The paused campaign exists in Meta before the app links it (the link is saved with the ad plan), so the
+  // label follows the campaign box (StudioMetaCampaign) until then instead of saying it is not in Meta.
+  if (!linked) return state(createdPaused ? 'created_paused' : 'not_in_meta');
   if (!campaigns.length) return state('waiting');
   const statuses = campaigns.map((c) => c.effective_status ?? '');
   if (statuses.some((s) => PROBLEM.includes(s)) || campaigns.some((c) => c.issues.length)) return state('issue');
@@ -94,6 +96,7 @@ const RUN_LABEL: Record<RunKey, [string, string]> = {
   review: ['In review at Meta', 'قيد المراجعة في Meta'],
   archived: ['Archived', 'مؤرشفة'],
   waiting: ['Linked · Meta has not reported it yet', 'مربوطة · لم تصل أرقامها من Meta بعد'],
+  created_paused: ['Created in Meta · paused', 'أُنشئت في Meta · متوقفة'],
   not_in_meta: ['Not in Meta', 'ليست في Meta'],
 };
 export const runLabel = (k: RunKey, ar: boolean) => RUN_LABEL[k][ar ? 1 : 0];

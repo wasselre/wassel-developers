@@ -3,7 +3,7 @@ import type { AdLink } from '../adAttribution/client';
 import type { MarketingAds } from '../dashboards/client';
 import type { MetaCampaignNumbers, MetaObject, MetaSums } from './client';
 import {
-  TABLE_START, budgetOf, buildView, columnValue, dayRows, filterCount, firstDay, nameHas, parseAmount, periodRange, rowStatus, runState, tableRows,
+  TABLE_START, budgetOf, buildView, columnValue, dayRows, filterCount, firstDay, nameHas, parseAmount, periodRange, rowStatus, runLabel, runState, tableRows,
   type TableFilters, type TableState, type ViewRow,
 } from './campaignView';
 
@@ -61,6 +61,11 @@ describe('running or not', () => {
     expect(runState(tree({ issues: [{ summary: 'x' } as never] }), true).key).toBe('issue');
     expect(runState(tree({ effective_status: 'ARCHIVED' }), true).key).toBe('archived');
     expect(runState(tree(), false).key).toBe('not_in_meta');
+    // Created as paused in Meta but not linked yet (the link is saved with the ad plan): not "Not in Meta".
+    expect(runState(tree(), false, true)).toMatchObject({ key: 'created_paused', tone: 'neutral' });
+    expect(runLabel('created_paused', false)).toBe('Created in Meta · paused');
+    expect(runLabel('created_paused', true)).toBe('أُنشئت في Meta · متوقفة');
+    expect(runState(tree(), true, true).key).toBe('running');
     expect(runState(meta([]), true).key).toBe('waiting');
     expect(runState(null, true).key).toBe('waiting');
   });

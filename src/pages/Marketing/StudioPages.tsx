@@ -170,6 +170,7 @@ export function CampaignDetail({ campaignApi }: { campaignApi?: CampaignApis } =
   const { campaignId } = useParams();
   const c = s.data.campaigns.find((x) => x.id === campaignId);
   const [creating, setCreating] = useState(false);
+  const [metaCreated, setMetaCreated] = useState<{ campaignId: string; created: boolean } | null>(null);
   if (!c)
     return (
       <><MarketingPageTitle>{s.text("الحملة", "Campaign")}</MarketingPageTitle><StudioEmpty
@@ -220,6 +221,7 @@ export function CampaignDetail({ campaignApi }: { campaignApi?: CampaignApis } =
       </div>
       <CampaignLive apis={campaignApi}
         campaignId={c.id}
+        metaCreated={metaCreated?.campaignId === c.id && metaCreated.created}
         workflow={<StudioMetaWorkflow campaignId={c.id} linked />}
         projectId={c.project_id}
         ar={s.ar}
@@ -311,7 +313,7 @@ export function CampaignDetail({ campaignApi }: { campaignApi?: CampaignApis } =
               </dl>
             </div>
             <div className="app-stack">
-              <StudioMetaCampaign campaignId={c.id} />
+              <StudioMetaCampaign campaignId={c.id} onCreated={(created, campaignId) => setMetaCreated({ campaignId, created })} />
               <div className="app-notice">
                 {s.text(
                   "نجاح الإنشاء لا يشغّل الحملة. يُشغَّل الإعلان من شاشة الإعلانات المدفوعة، ولمن يملك صلاحية التشغيل فقط.",

@@ -9,6 +9,6 @@
     "snapchat": { "enabled": false },
     "google_ads": { "enabled": true },
     "linkedin": { "enabled": false },
-    "x": { "enabled": false }
+    "x": { "enabled": true }
   }
 }

@@ -32,14 +32,14 @@ describe('social Connect capability', () => {
     vi.unstubAllEnvs();
   });
 
-  it('shipped switches (TEST recordings, 2026-11-16)', () => {
+  it('shipped switches (TEST recordings, 2026-11-16; X Connect only, 2026-11-29)', () => {
     vi.stubEnv('APP_CONNECT_ENABLED', 'true');
     expect(socialConnectCapability.connectEnabled).toBe(true);
     expect(socialConnectCapability.metaAdAccountPickerEnabled).toBe(true);
-    for (const platform of ['meta', 'google_ads', 'tiktok'] as const) {
+    for (const platform of ['meta', 'google_ads', 'tiktok', 'x'] as const) {
       expect(socialConnectCapability.platforms[platform].enabled).toBe(true);
     }
-    for (const platform of ['snapchat', 'linkedin', 'x'] as const) {
+    for (const platform of ['snapchat', 'linkedin'] as const) {
       expect(socialConnectCapability.platforms[platform].enabled).toBe(false);
     }
     for (const path of [

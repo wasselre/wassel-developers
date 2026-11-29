@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Connection } from '@/lib/socialConnections';
-import { accountCount, accountDisplayName, cardAccounts, cardStatus, CONNECTION_CARDS, orderedConnectionCards, platformLabel, splitRevoked } from './model';
+import { accountCount, accountDisplayName, accountKindLabel, cardAccounts, cardStatus, CONNECTION_CARDS, orderedConnectionCards, platformLabel, splitRevoked } from './model';
 
 function row(platform: Connection['platform'], account_kind: Connection['account_kind'], health: Connection['health'] = 'connected'): Connection {
   return {
@@ -36,6 +36,26 @@ describe('Connections screen model', () => {
     expect(live.map(item => item.health)).toEqual(['connected']);
     expect(revoked.map(item => item.id)).toEqual(['old']);
     expect(cardStatus(CONNECTION_CARDS[1]!, [{ ...row('tiktok', 'profile', 'revoked') }])).toBe('not_connected');
+  });
+
+  it('keeps X Ads records visible without treating an Ads grant as publishing access', () => {
+    const x = CONNECTION_CARDS.find(card => card.key === 'x')!;
+    const ads = [row('x', 'login'), row('x', 'ad_account')];
+
+    expect(cardAccounts(x, ads)).toEqual(ads);
+    expect(cardStatus(x, ads)).toBe('not_connected');
+    expect(cardStatus(x, [...ads, row('x', 'profile', 'needs_reconnect')])).toBe('needs_reconnect');
+    expect(cardStatus(x, [...ads, row('x', 'profile', 'revoked')])).toBe('not_connected');
+    expect(cardStatus(x, [{ ...row('x', 'profile'), token_expires_at: '2026-01-01T00:00:00Z' }])).toBe('connected');
+  });
+
+  it('labels X Ads records separately from Google sign-in and organic X', () => {
+    expect(accountKindLabel(row('x', 'login'), false)).toBe('X Ads sign-in');
+    expect(accountKindLabel(row('x', 'login'), true)).toBe('تسجيل الدخول إلى إعلانات إكس');
+    expect(accountKindLabel(row('x', 'ad_account'), false)).toBe('X Ads account');
+    expect(accountKindLabel(row('x', 'ad_account'), true)).toBe('حساب إعلانات إكس');
+    expect(accountKindLabel(row('x', 'profile'), false)).toBe('Profile');
+    expect(accountKindLabel(row('google_ads', 'login'), false)).toBe('Google sign-in');
   });
 
   it('counts accounts the way Arabic says them', () => {

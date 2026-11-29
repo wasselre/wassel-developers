@@ -29,6 +29,7 @@ export function cardAccounts(card: ConnectionCardDefinition, rows: Connection[])
 
 export function cardStatus(card: ConnectionCardDefinition, rows: Connection[]) {
   const accounts = cardAccounts(card, rows);
+  if (card.key === 'x') return connectionStatus(accounts.filter(row => row.account_kind === 'profile'));
   // B13 (UI-4): Google customers hold no token; their Google sign-in does. A live sign-in that is not connected
   // (Google refused the renewal) means the card needs reconnecting, whatever its customer rows say.
   if (card.key === 'google_ads' && accounts.some(row => row.account_kind === 'login' && row.health !== 'revoked' && row.health !== 'connected')) {
@@ -50,7 +51,11 @@ export const ACCOUNT_KIND_LABELS = {
 
 /** The kind of one stored account in the reader's language; an X profile is simply the account (UI O-1). */
 export function accountKindLabel(account: Pick<Connection, 'platform' | 'account_kind'>, ar: boolean): string {
-  if (account.platform === 'x' && account.account_kind === 'profile') return ar ? 'الحساب' : 'Profile';
+  if (account.platform === 'x') {
+    if (account.account_kind === 'profile') return ar ? 'الحساب' : 'Profile';
+    if (account.account_kind === 'login') return ar ? 'تسجيل الدخول إلى إعلانات إكس' : 'X Ads sign-in';
+    if (account.account_kind === 'ad_account') return ar ? 'حساب إعلانات إكس' : 'X Ads account';
+  }
   const label = ACCOUNT_KIND_LABELS[account.account_kind];
   return ar ? label[0] : label[1];
 }

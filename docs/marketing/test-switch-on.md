@@ -130,3 +130,19 @@ Clips 7–9 can post once wd-test has `APP_INSTAGRAM_ENABLED=true` and `CRON_SEC
 | wd-test | `APP_META_FACEBOOK_POST_RESULTS_ENABLED` | leave unset | Needs `read_insights` first |
 
 Rollback: unset the flags on wd-test and redeploy, or `git revert` this commit.
+
+## X Connect only (29 November, recording X-R1)
+
+`config/social-connect.json` `platforms.x.enabled` is now `true`. It reaches TEST through `main` only; `release` is not moved.
+
+**What it turns on:** a Marketing manager (`marketing.connections_manage`) gets **Connect** on the X card in Marketing → Accounts (`/m/connections`). X's consent screen asks for `tweet.read tweet.write users.read media.write offline.access` with PKCE (S256) and returns through `https://connect.wassel.re/callback/x`. After the token exchange, TEST makes one charged profile lookup, `GET https://api.x.com/2/users/me`, and stores one X `profile` row with its keys in the Vault. A viewer cannot start it.
+
+**What stays off:** X posting (`config/ad-platforms.json` `x.organicEnabled: false`, `config/social-adapters.json` `"x": "none"`, no `APP_X_ENABLED` on wd-test), and X Ads (`x.adsEnabled`, `xAdsApproved` and every `config/x-ads.json` switch false). The posting timer cannot send an X post: no X route is selected. On 29 Nov wd-test held no X connections and no open publishing jobs.
+
+**Accounts card fix in the same change:** only an X `profile` decides the X card's status, so a later X Ads sign-in or ad-account row cannot show it as Connected; those rows are labelled "X Ads sign-in" and "X Ads account" (English and Arabic).
+
+**Environment (names only, checked 29 Nov with `vercel env ls`):** wd-test has `APP_CONNECT_ENABLED`, `APP_CONNECT_STATE_SECRET`, `APP_X_CLIENT_ID` and `APP_X_CLIENT_SECRET`; wassel-connect has `APP_CONNECT_ENABLED`, `APP_CONNECT_STATE_SECRET` and `CONNECT_ALLOWED_ORIGINS`. Nothing to set. wd-mena has none of `APP_CONNECT_ENABLED` or `APP_X_*`, so a later `rollout.mjs` leaves X Connect inert there until its own values are set.
+
+**Provider side:** X app 33642943 (Pay Per Use, read and write) had `https://connect.wassel.re/callback/x` saved on 22 Nov. Check the credit balance and the USD 5 cap before the Connect: the profile lookup is charged.
+
+**Rollback:** set `platforms.x.enabled` back to `false` (or `git revert` this commit). Disconnect any X row in `/m/connections` first if the X profile should be released.

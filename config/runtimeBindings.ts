@@ -234,7 +234,7 @@ export const socialConnect = {
       "enabled": false
     },
     "x": {
-      "enabled": false
+      "enabled": true
     }
   }
 };

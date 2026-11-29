@@ -1,6 +1,6 @@
 import { execFile, execFileSync } from 'node:child_process';
 import { readFileSync, realpathSync } from 'node:fs';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve, win32 } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validateDeploymentPlan } from './plan.mjs';
 import { GATEWAY_BUNDLE_FILES, gatewayHost, privateBundleDirectory } from './prepare.mjs';
@@ -25,6 +25,9 @@ export function buildCommands(plan, phase, { address, bundleDir } = {}) {
     const commands = [
       cloud(plan, ['projects', 'create', plan.projectId, '--name=App WhatsApp', `--labels=${labels}`]),
       cloud(plan, ['billing', 'projects', 'link', plan.projectId, `--billing-account=${plan.billingAccount}`]),
+      // The budget call is charged to --project (gcloud's billing/quota_project defaults to CURRENT_PROJECT),
+      // and Google requires the Budget API enabled "in the project you are using to call" it, so it is on first.
+      cloud(plan, ['services', 'enable', 'billingbudgets.googleapis.com', 'compute.googleapis.com', 'secretmanager.googleapis.com', 'iam.googleapis.com', 'iap.googleapis.com']),
     ];
     // A gateway never exists without its spending alert (validateDeploymentPlan requires 1 to 5 channels).
     commands.push(cloud(plan, [
@@ -34,7 +37,6 @@ export function buildCommands(plan, phase, { address, bundleDir } = {}) {
       `--notifications-rule-monitoring-notification-channels=${plan.budgetNotificationChannels.join(',')}`,
     ]));
     commands.push(
-      cloud(plan, ['services', 'enable', 'compute.googleapis.com', 'secretmanager.googleapis.com', 'iam.googleapis.com', 'iap.googleapis.com']),
       cloud(plan, ['compute', 'networks', 'create', plan.network, '--subnet-mode=custom']),
       cloud(plan, ['compute', 'networks', 'subnets', 'create', plan.subnet, `--network=${plan.network}`, `--region=${plan.region}`, `--range=${plan.cidr}`]),
       cloud(plan, ['compute', 'firewall-rules', 'create', 'app-whatsapp-web', `--network=${plan.network}`, '--allow=tcp:80,tcp:443', '--source-ranges=0.0.0.0/0', '--target-tags=app-whatsapp']),
@@ -82,6 +84,36 @@ export function assertReleaseLock(root = repoRoot) {
   return true;
 }
 
+// On Windows gcloud is only gcloud.cmd, which execFile cannot start without a shell (ENOENT for
+// "gcloud", EINVAL for "gcloud.cmd"). It runs through cmd.exe with every argument quoted; anything
+// cmd.exe or a batch file could still reinterpret inside quotes is refused instead of escaped.
+const WINDOWS_UNSAFE = /["%!^\r\n]/;
+
+export function nativeCommand(file, args, { platform = process.platform, env = process.env } = {}) {
+  if (platform !== 'win32') return { file, args, options: {} };
+  const systemRoot = env.SystemRoot ?? 'C:\\Windows';
+  // Git for Windows puts GNU tar first on PATH, and it reads "C:\..." as a remote host.
+  if (file === 'tar') return { file: win32.join(systemRoot, 'System32', 'tar.exe'), args, options: {} };
+  if (file !== 'gcloud') return { file, args, options: {} };
+  if (args.some(argument => typeof argument !== 'string' || WINDOWS_UNSAFE.test(argument) || argument.endsWith('\\'))) {
+    throw new Error('A gcloud argument cannot be passed safely through gcloud.cmd');
+  }
+  const line = ['gcloud.cmd', ...args].map(part => `"${part}"`).join(' ');
+  return {
+    file: env.ComSpec ?? win32.join(systemRoot, 'System32', 'cmd.exe'),
+    args: ['/d', '/s', '/c', `"${line}"`],
+    options: { windowsVerbatimArguments: true },
+  };
+}
+
+export function createNativeExecFile({ platform = process.platform, env = process.env, execFileImpl = execFile } = {}) {
+  return (file, args, options, callback) => {
+    let command;
+    try { command = nativeCommand(file, args, { platform, env }); } catch (error) { callback(error, '', ''); return undefined; }
+    return execFileImpl(command.file, command.args, { ...options, ...command.options }, callback);
+  };
+}
+
 function execute(execFileImpl, file, args) {
   return new Promise((resolveCommand, rejectCommand) => {
     execFileImpl(file, args, { encoding: 'utf8', shell: false }, (error, stdout) => {
@@ -92,7 +124,7 @@ function execute(execFileImpl, file, args) {
 }
 
 export async function runProvision(plan, phase, {
-  apply = false, address, bundleDir, execFileImpl = execFile, lockChecker = assertReleaseLock,
+  apply = false, address, bundleDir, execFileImpl = createNativeExecFile(), lockChecker = assertReleaseLock,
   readFileImpl = readFileSync, output = line => console.log(line),
 } = {}) {
   validateDeploymentPlan(plan);

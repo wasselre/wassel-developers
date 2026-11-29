@@ -5,7 +5,10 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildGatewayPlan, validateDeploymentPlan } from './plan.mjs';
 import { createTenantSecrets, gatewayHost, GATEWAY_BUNDLE_FILES, privateBundleDirectory } from './prepare.mjs';
-import { assertDedicatedProject, buildCommands, releaseLockPath, runProvision } from './provision.mjs';
+import { assertDedicatedProject, buildCommands, createNativeExecFile, nativeCommand, releaseLockPath, runProvision } from './provision.mjs';
+import { execFile } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { createUpgradeOperations, planUpgrade, runUpgrade } from './upgrade.mjs';
 import { proxyWaha } from '../../infra/whatsapp/proxy.mjs';
 
@@ -130,7 +133,10 @@ test('every gateway gets its budget alert, with the exact GA budget flags', () =
   const plan = { ...approvedPlan(), budgetNotificationChannels: [first, second] };
   assert.equal(validateDeploymentPlan(plan), plan);
   const commands = buildCommands(plan, 'project');
-  assert.deepEqual(commands[2], [
+  // The Budget API is enabled on the new project before the budget call that is charged to it.
+  assert.deepEqual(commands[2].slice(0, 3), ['services', 'enable', 'billingbudgets.googleapis.com']);
+  assert.deepEqual(commands[1].slice(0, 3), ['billing', 'projects', 'link']);
+  assert.deepEqual(commands[3], [
     'billing', 'budgets', 'create', '--billing-account=ABCDEF-123456-ABCDEF',
     '--display-name=gw-01 monthly gateway budget', '--budget-amount=40',
     '--filter-projects=projects/app-fake-whatsapp', '--calendar-period=month',
@@ -196,6 +202,60 @@ test('host apply uses shell-free tar and excludes plain tenant keys from the VM 
   assert.deepEqual(tar.args.slice(4), GATEWAY_BUNDLE_FILES);
   assert.equal(tar.args.includes('tenant-keys.json'), false);
   assert.equal(tar.args.includes('.env.vercel'), false);
+});
+
+test('Windows runs gcloud.cmd through cmd.exe with every provisioning argument quoted, and System32 tar', () => {
+  const env = { SystemRoot: 'C:\\Windows', ComSpec: 'C:\\Windows\\system32\\cmd.exe' };
+  const plan = approvedPlan();
+  const windowsBundle = 'C:\\Users\\someone\\gateway private\\gw-01';
+  const commands = [...buildCommands(plan, 'project'), ...buildCommands(plan, 'host', { address, bundleDir })];
+  for (const command of commands) {
+    const native = nativeCommand('gcloud', command, { platform: 'win32', env });
+    assert.equal(native.file, env.ComSpec);
+    assert.deepEqual(native.args.slice(0, 3), ['/d', '/s', '/c']);
+    assert.equal(native.args[3], `""gcloud.cmd" ${command.map(part => `"${part}"`).join(' ')}"`);
+    assert.equal(native.options.windowsVerbatimArguments, true);
+  }
+  const spaced = ['compute', 'instances', 'create', 'gw-01', `--metadata-from-file=startup-script=${windowsBundle}\\bootstrap.sh`, '--name=App WhatsApp'];
+  assert.match(nativeCommand('gcloud', spaced, { platform: 'win32', env }).args[3], /"--name=App WhatsApp"/);
+  for (const unsafe of ['--display-name=a"b', '--x=%PATH%', '--x=!y!', '--x=a^b', 'C:\\dir\\', 'a\nb']) {
+    assert.throws(() => nativeCommand('gcloud', ['projects', 'describe', unsafe], { platform: 'win32', env }), /cannot be passed safely/);
+  }
+  assert.deepEqual(nativeCommand('tar', ['-czf', 'x'], { platform: 'win32', env }), { file: 'C:\\Windows\\System32\\tar.exe', args: ['-czf', 'x'], options: {} });
+  assert.deepEqual(nativeCommand('gcloud', ['info'], { platform: 'linux', env }), { file: 'gcloud', args: ['info'], options: {} });
+  assert.deepEqual(nativeCommand('tar', ['-czf', 'x'], { platform: 'darwin', env }), { file: 'tar', args: ['-czf', 'x'], options: {} });
+});
+
+test('the native launcher refuses an unsafe Windows argument without starting a process', () => {
+  const calls = [];
+  const run = createNativeExecFile({ platform: 'win32', env: {}, execFileImpl: (...call) => calls.push(call) });
+  let failure;
+  run('gcloud', ['projects', 'describe', 'a"b'], { shell: false }, error => { failure = error; });
+  assert.match(failure.message, /cannot be passed safely/);
+  assert.equal(calls.length, 0);
+  run('gcloud', ['info'], { shell: false, encoding: 'utf8' }, () => {});
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], 'C:\\Windows\\System32\\cmd.exe');
+  assert.deepEqual(calls[0][2], { shell: false, encoding: 'utf8', windowsVerbatimArguments: true });
+});
+
+test('on Windows a gcloud.cmd receives each provisioning argument unchanged', { skip: process.platform !== 'win32' && 'needs cmd.exe' }, async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'gcloud-cmd-'));
+  try {
+    // A stand-in gcloud.cmd that forwards %* the way the real launcher does and prints what arrived.
+    writeFileSync(join(directory, 'gcloud.cmd'), '@echo off\r\nnode -e "process.stdout.write(JSON.stringify(process.argv.slice(1)))" -- %*\r\n');
+    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^path$/i.test(name)));
+    env.Path = `${directory};${process.env.PATH ?? process.env.Path ?? ''}`;
+    const run = createNativeExecFile({ execFileImpl: (file, args, options, callback) => execFile(file, args, { ...options, env }, callback) });
+    const plan = approvedPlan();
+    const commands = [...buildCommands(plan, 'project'), buildCommands(plan, 'host', { address, bundleDir })[5]];
+    for (const command of commands) {
+      const output = await new Promise((resolveRun, rejectRun) => run('gcloud', command, { encoding: 'utf8', shell: false }, (error, stdout) => (error ? rejectRun(error) : resolveRun(stdout))));
+      assert.deepEqual(JSON.parse(output), command);
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 test('release lock path follows the common Git directory like session.mjs', () => {

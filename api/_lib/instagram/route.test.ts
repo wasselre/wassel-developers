@@ -142,6 +142,29 @@ describe('switches and markers', () => {
     expect(found).toEqual([{ accountId: `inhouse:${uuid(1)}`, connectionId: uuid(1), externalId: 'a', handle: 'Fresh' }]);
     expect(filters).toEqual([['platform', 'tiktok'], ['account_kind', 'profile'], ['health', 'connected']]);
   });
+
+  it('keeps renewable client-owned TikTok profiles eligible after expiry, but not unscoped, managed or undated ones', async () => {
+    const row = { id: uuid(1), external_id: 'creator', display_name: 'TikTok creator', health: 'connected',
+      token_expires_at: '2020-01-01T00:00:00Z', scopes: ['video.publish', 'user.info.basic'], mode: 'client_owned' };
+    const rows = [
+      row,
+      { ...row, id: uuid(2), external_id: 'without-scope', scopes: ['user.info.basic'] },
+      { ...row, id: uuid(3), external_id: 'not-client-owned', mode: 'wassel_managed' },
+      { ...row, id: uuid(4), external_id: 'invalid-expiry', token_expires_at: 'invalid' },
+    ];
+    const query = { select: () => query, eq: () => query, limit: async () => ({ data: rows, error: null }) };
+    const db = { from: () => query } as unknown as SupabaseClient;
+    const found = await registryConnections(db, Date.now, () => false)('tiktok');
+    expect(found).toEqual([{ accountId: `inhouse:${uuid(1)}`, connectionId: uuid(1), externalId: 'creator', handle: 'TikTok creator' }]);
+  });
+
+  it('still drops an expired Instagram connection: only TikTok profiles renew here', async () => {
+    const rows = [{ id: uuid(1), external_id: 'ig', display_name: 'IG', health: 'connected',
+      token_expires_at: '2020-01-01T00:00:00Z', scopes: [], mode: 'client_owned' }];
+    const query = { select: () => query, eq: () => query, limit: async () => ({ data: rows, error: null }) };
+    const db = { from: () => query } as unknown as SupabaseClient;
+    expect(await registryConnections(db, Date.now, () => false)('instagram')).toEqual([]);
+  });
 });
 
 describe('Facebook and Instagram use the Page and account chosen for campaigns (B7)', () => {

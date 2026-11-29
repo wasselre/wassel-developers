@@ -11,10 +11,10 @@ X has **no app review or screencast** for posting. Every post is real and billed
 | Developer account | wasselre. |
 | App | Read and write, type **Web App** (confidential client). Callback `https://connect.wassel.re/callback/x`. Website, organisation, terms and privacy filled. |
 | Credentials | Owner regenerated the client secret and set `APP_X_CLIENT_ID` and `APP_X_CLIENT_SECRET` on wd-test. |
-| Connect in the app (B13) | Built and released to TEST, switched off. The token exchange follows X's documented confidential-client flow (`POST https://api.x.com/2/oauth2/token` with a Basic header: [user access token](https://docs.x.com/fundamentals/authentication/oauth-2-0/user-access-token), cited in `platform-applications.md` §9.2). Not observed live. |
+| Connect in the app (B13) | Built; on for TEST since 2026-11-29 (Connect only; posting and X Ads off; `docs/marketing/test-switch-on.md`). The token exchange follows X's documented confidential-client flow (`POST https://api.x.com/2/oauth2/token` with a Basic header: [user access token](https://docs.x.com/fundamentals/authentication/oauth-2-0/user-access-token), cited in `platform-applications.md` §9.2). Not observed live. |
 | Posting route | Built (`api/_lib/social/adapters/x.ts`), off: `config/ad-platforms.json` `platforms.x.organicEnabled`, env `APP_X_ENABLED`. bundle.social is not selected for X. |
-| Credits | **None bought.** |
-| Ads API | Not applied for. |
+| Credits | Bought by the owner on 22 Nov (Pay Per Use); that day the billing-cycle cap was USD 5.00 and auto-recharge off. Check the balance before each live test: every Connect makes one charged `GET /2/users/me`. |
+| Ads API | Standard Access requested on 22 Nov for app 33642943 (X answered "Success!", no request number); waiting for X's decision. |
 
 ## 2. Scopes
 

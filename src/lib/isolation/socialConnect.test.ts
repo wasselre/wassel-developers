@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { adPlatformEnabled } from './adPlatforms';
 import {
   connectRedirectUri,
   GOOGLE_ADS_ACCOUNT_PATH,
@@ -52,6 +53,16 @@ describe('social Connect capability', () => {
       expect(socialConnectPathEnabled(path)).toBe(true);
     }
     expect(socialConnectPathEnabled('/api/connect/erase')).toBe(false);
+  });
+
+  it('shipped X switch opens Connect egress only, never X posting or X Ads (2026-11-29)', () => {
+    vi.stubEnv('APP_CONNECT_ENABLED', 'true');
+    expect(permitsConnectTokenExchange(new URL('https://api.x.com/2/oauth2/token'), 'POST')).toBe(true);
+    expect(permitsConnectAccountDiscovery(new URL('https://api.x.com/2/users/me'), 'GET')).toBe(true);
+    expect(permitsConnectAccountDiscovery(new URL('https://api.x.com/2/tweets'), 'POST')).toBe(false);
+    const env = { APP_X_ENABLED: 'true' };
+    expect(adPlatformEnabled('x', 'organic', env)).toBe(false);
+    expect(adPlatformEnabled('x', 'ads', env)).toBe(false);
   });
 
   it('opens only the reviewed Connect paths while the capability is on', () => {

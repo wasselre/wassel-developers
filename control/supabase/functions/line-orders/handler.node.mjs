@@ -269,6 +269,10 @@ function duoplusRoutes({ agentAnswer = { state: 'FAILED', success: false, result
     data: { success: true, ip: '203.0.113.60', country: proxyCountry, user: JSON.parse(init.body).user, password: JSON.parse(init.body).password },
   });
   routes['https://openapi.duoplus.net/api/v1/cloudPhone/initProxy'] = () => Response.json({ code: 200, data: { message: 'Success' }, message: 'Success' });
+  // The phone's own brand and model, which initProxy is told to keep.
+  routes['https://openapi.duoplus.net/api/v1/cloudPhone/info'] = (_url, init) => Response.json({
+    code: 200, message: 'Success', data: { id: JSON.parse(init.body).image_id, device: { brand: 'samsung', model: 'SM-S9180' } },
+  });
 }
 
 // A phone with a plan login on its row and the plan's password in Vault, as a person sets up the test line.
@@ -317,6 +321,9 @@ test('automatic company: the create starts the robot once, in the background, an
   const init = JSON.parse(calls.find((call) => call.url.endsWith('/cloudPhone/initProxy')).init.body);
   assert.deepEqual(init.images[0].proxy, { host: 'gw.dataimpulse.com', port: 11000, protocol: 'socks5', user: 'synthetic-plan-login__cr.sa;sessttl.120', password: PROXY_PASSWORD });
   assert.equal(init.images[0].image_id, reserved[0].duoplus_id);
+  // The phone keeps its brand and model: read from cloudPhone/info before and after initProxy.
+  assert.deepEqual([init.images[0].brand, init.images[0].model], ['samsung', 'SM-S9180']);
+  assert.equal(calls.filter((call) => call.url.endsWith('/cloudPhone/info')).length, 2);
   assert.equal(order.automation.proxy.port, 11000);
   assert.equal(JSON.stringify([order, await q('SELECT * FROM public.wa_line_service_events'), logs]).includes(PROXY_PASSWORD), false);
 });

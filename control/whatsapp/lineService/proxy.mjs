@@ -4,8 +4,11 @@
 // When: right after the phone is reserved for the order and before it is powered on or WhatsApp is opened.
 //   - A phone sits in stock for days or weeks, and nothing automatic puts it there (purchases are drafted only),
 //     so a check made at stock time could be stale by the time the phone is used. At reservation it is fresh.
-//   - initProxy gives a phone a new brand and model when none are named (help.duoplus.net/docs/proxy-init), so it
-//     must run before WhatsApp is registered on that phone, never on a phone that already holds a line.
+//   - initProxy gives a phone a new brand and model when none are named (help.duoplus.net/docs/proxy-init), and a
+//     WhatsApp number whose phone changes identity can be flagged. So the step never lets it: it reads the phone's
+//     current brand and model (cloudPhone/info) and names exactly those, refuses when it cannot read them, checks
+//     afterwards that they did not change, and runs only on a phone reserved for this very order, not banned,
+//     whose number this order has never sent to WhatsApp. Anything else goes to a person.
 //   - Set before power-on, the phone boots straight onto the Saudi network, and a failed check costs no paid
 //     power-on time.
 //
@@ -186,21 +189,62 @@ async function proxyLogin({ db, phone, proxy, sessionMinutes }) {
   return fail('proxy_details_missing');
 }
 
+/** Company states that mean this order's number already reached WhatsApp on the phone. */
+export const AFTER_NUMBER_STATES = Object.freeze([
+  'number_sent', 'waiting_for_code', 'code_checking', 'pin_needed', 'registered', 'linking', 'checking_number',
+  'live', 'wrong_code', 'code_expired', 'number_banned',
+]);
+
+/**
+ * The only phone the step may touch: reserved for this very order, never banned, and this order never told the
+ * company its number reached WhatsApp. Anything else may already hold a WhatsApp account.
+ */
+export async function phoneIsFresh(db, order, phone) {
+  if (phone.state !== 'reserved' || String(phone.line_order_id ?? '') !== String(order.id) || phone.banned_at) return false;
+  const sent = await db.query(
+    `SELECT 1 FROM public.wa_line_service_events
+      WHERE order_id = $1 AND direction = 'outbound' AND state = ANY($2::text[]) LIMIT 1`,
+    [order.id, [...AFTER_NUMBER_STATES]],
+  );
+  return sent.rows.length === 0;
+}
+
+/**
+ * The phone's current brand and model from DuoPlus (`cloudPhone/info` `device`), or null when they cannot be read.
+ * initProxy is always given exactly these, so it never assigns new ones.
+ */
+export async function phoneIdentity(duoplus, imageId) {
+  let info;
+  try { info = await duoplus.info(imageId); } catch { return null; }
+  if (!info || info.dryRun || (info.id !== undefined && info.id !== imageId)) return null;
+  const brand = typeof info.device?.brand === 'string' ? info.device.brand.trim() : '';
+  const model = typeof info.device?.model === 'string' ? info.device.model.trim() : '';
+  if (!brand || !model || brand.length > 64 || model.length > 64) return null;
+  return { brand, model };
+}
+
 /**
  * Make sure the reserved phone's internet goes through a Saudi mobile proxy. Answers `{ ok: true, port, mode,
  * country }` or `{ ok: false, reason }`; the caller hands a failure to a person at step `set_proxy`.
  *
  * `proxy` is the line service's wiring: `{ settings, readSecret(name), reseller, withinBudget() }`. `reseller` is a
  * DataImpulse reseller client, present only while its switch is on; `withinBudget()` says whether the run still has
- * time for provider calls. `duoplus` needs `checkProxy` and `initProxy`.
+ * time for provider calls. `duoplus` needs `info`, `checkProxy` and `initProxy`.
  */
 export async function setPhoneProxy({ db, order, phone, duoplus, proxy }) {
   if (!proxy || typeof proxy !== 'object') return fail('proxy_not_configured');
   if (!phone?.id || typeof phone.duoplus_id !== 'string' || !phone.duoplus_id) return fail('proxy_phone_unknown');
-  if (!db?.transaction || !duoplus?.checkProxy || !duoplus?.initProxy) return fail('proxy_not_configured');
+  if (!db?.transaction || !duoplus?.info || !duoplus?.checkProxy || !duoplus?.initProxy) return fail('proxy_not_configured');
+  let fresh;
+  try { fresh = await phoneIsFresh(db, order, phone); } catch { fresh = false; }
+  if (!fresh) return fail('phone_not_fresh');
   let settings;
   try { settings = proxySettings(proxy.settings ?? {}); } catch { return fail('proxy_settings_invalid'); }
   if (typeof proxy.withinBudget === 'function' && !proxy.withinBudget()) return fail('time_budget');
+
+  // The phone keeps its brand and model: unreadable means no initProxy at all.
+  const identity = await phoneIdentity(duoplus, phone.duoplus_id);
+  if (!identity) return fail('phone_identity_unknown');
 
   const login = await proxyLogin({ db, phone, proxy, sessionMinutes: settings.sessionMinutes });
   if (!login.ok) {
@@ -230,11 +274,17 @@ export async function setPhoneProxy({ db, order, phone, duoplus, proxy }) {
 
   try {
     await duoplus.initProxy({
-      images: [{ image_id: phone.duoplus_id, ip_scan_channel: settings.ipScanChannel, proxy: endpoint, locale: { ...PHONE_LOCALE } }],
+      images: [{
+        image_id: phone.duoplus_id, ip_scan_channel: settings.ipScanChannel, proxy: endpoint, locale: { ...PHONE_LOCALE },
+        brand: identity.brand, model: identity.model,
+      }],
     }, { apply: true });
   } catch {
     return fail('proxy_setup_failed');
   }
+  // Proof the identity held: a changed or unreadable brand or model stops here, before WhatsApp is ever opened.
+  const after = await phoneIdentity(duoplus, phone.duoplus_id);
+  if (!after || after.brand !== identity.brand || after.model !== identity.model) return fail('phone_identity_changed');
   const note = {
     port, mode: login.mode, country: SAUDI,
     exit_ip: typeof check.ip === 'string' && check.ip.length <= 64 ? check.ip : null,

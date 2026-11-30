@@ -20,9 +20,14 @@ const key = 'synthetic-line-key';
 const now = Date.parse('2026-11-16T09:00:00Z');
 const company = { slug: 'alpha', key_secret_name: 'vault://test/alpha', callback_origin: 'https://alpha.example.test', automation_enabled: true };
 // The phone's Saudi internet (lineService/proxy.mjs, its own tests in line-proxy.node.mjs) with synthetic answers:
-// a plan login on the phone row, its password from a stubbed Vault reader, DuoPlus's check answering from Saudi Arabia.
+// a plan login on the phone row, its password from a stubbed Vault reader, DuoPlus's check answering from Saudi Arabia,
+// and the phone's own brand and model, which initProxy keeps.
 const proxyWiring = { readSecret: async (name) => (name === 'wa_proxy/synthetic-plan' ? 'synthetic-proxy-password' : null) };
-const proxyDuoPlus = { checkProxy: async () => ({ success: true, country: 'sa', ip: '203.0.113.9' }), initProxy: async () => ({ message: 'Success' }) };
+const proxyDuoPlus = {
+  info: async (id) => ({ id, device: { brand: 'samsung', model: 'SM-S9180' } }),
+  checkProxy: async () => ({ success: true, country: 'sa', ip: '203.0.113.9' }),
+  initProxy: async () => ({ message: 'Success' }),
+};
 const stockPhone = (duoplusId, power) => db.query(
   `INSERT INTO public.wa_phones(duoplus_id, state, power_status, proxy_login, proxy_password_secret_name)
    VALUES ($1, 'stock', $2, 'synthetic-plan-login', 'wa_proxy/synthetic-plan')`, [duoplusId, power]);

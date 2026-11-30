@@ -89,10 +89,23 @@ async function stockPhone(duoplusId, { login = PLAN_LOGIN, secret = 'wa_proxy/pl
   );
 }
 
-function fakeDuoPlus({ check = SAUDI_CHECK, checkError = null, initError = null } = {}) {
+// The phone's current identity as DuoPlus's cloudPhone/info reports it (`device.brand`, `device.model`).
+const IDENTITY = { brand: 'samsung', model: 'SM-S9180' };
+
+/** Fake OpenAPI client. Provider changes and checks go to `calls`; identity reads go to `infos`. */
+function fakeDuoPlus({ check = SAUDI_CHECK, checkError = null, initError = null, identity = IDENTITY, identityAfter, infoError = null } = {}) {
   const calls = [];
+  const infos = [];
   return {
     calls,
+    infos,
+    async info(imageId) {
+      infos.push(imageId);
+      if (infoError) throw infoError;
+      const initialised = calls.some((call) => call.call === 'init');
+      const device = initialised && identityAfter !== undefined ? identityAfter : identity;
+      return { id: imageId, device };
+    },
     async checkProxy(body) { calls.push({ call: 'check', body }); if (checkError) throw checkError; return check; },
     async initProxy(body, control) { calls.push({ call: 'init', body, control }); if (initError) throw initError; return { message: 'Success' }; },
     async powerOn(ids, control) { calls.push({ call: 'powerOn', ids, control }); return {}; },
@@ -155,8 +168,10 @@ test('a phone with a plan login: checked from Saudi Arabia, then set on the phon
   assert.deepEqual(duoplus.calls.map((call) => call.call), ['check', 'init']);
   const expected = { host: PROXY_HOST, port: 11000, protocol: 'socks5', user: `${PLAN_LOGIN}__cr.sa;sessttl.120`, password: PLAN_PASSWORD };
   assert.deepEqual(duoplus.calls[0].body, { ...expected, ip_scan_channel: 'ip2location' });
-  assert.deepEqual(duoplus.calls[1].body, { images: [{ image_id: 'SYN-PLAN', ip_scan_channel: 'ip2location', proxy: expected, locale: { ...PHONE_LOCALE } }] });
+  // initProxy names the phone's current brand and model, so DuoPlus never assigns new ones; read before and after.
+  assert.deepEqual(duoplus.calls[1].body, { images: [{ image_id: 'SYN-PLAN', ip_scan_channel: 'ip2location', proxy: expected, locale: { ...PHONE_LOCALE }, ...IDENTITY }] });
   assert.equal(duoplus.calls[1].control.apply, true);
+  assert.deepEqual(duoplus.infos, ['SYN-PLAN', 'SYN-PLAN']);
   assert.deepEqual(PHONE_LOCALE, { country: 'SA', timezone: 'Asia/Riyadh', language: 'en-GB' });
 
   const saved = await orderRow(order.id);
@@ -313,10 +328,74 @@ test('reseller switch on: one mobile Saudi sub-user per phone, password only in 
   assert.equal(order.automation.proxy.mode, 'subuser');
   assert.equal((await everything()).includes(SUB_PASSWORD), false);
 
-  // The same phone in a later order keeps its sub-user: nothing new is created.
-  const again = await setPhoneProxy({ db, order: await newOrder(), phone, duoplus: fakeDuoPlus(), proxy: wiring({ reseller }) });
+  // The same phone, freed and reserved for a later order, keeps its sub-user: nothing new is created.
+  const later = await newOrder();
+  const again = await setPhoneProxy({ db, order: later, phone: { ...phone, line_order_id: later.id }, duoplus: fakeDuoPlus(), proxy: wiring({ reseller }) });
   assert.equal(again.ok, true);
   assert.equal(created.length, 1);
+});
+
+test('the phone keeps its brand and model: unreadable before, or changed after, goes to a person before WhatsApp is opened', async () => {
+  const created = [];
+  const reseller = { async createSubUser(body) { created.push(body); return { id: 50, login: 'synthetic-sub-50', password: SUB_PASSWORD }; } };
+  const unreadable = [
+    [{ infoError: new Error('DuoPlus request failed (500) for /api/v1/cloudPhone/info') }, 'error'],
+    [{ identity: { brand: 'samsung' } }, 'no model'],
+    [{ identity: { brand: '', model: 'SM-S9180' } }, 'no brand'],
+    [{ identity: null }, 'no device'],
+  ];
+  for (const [index, [answers, label]] of unreadable.entries()) {
+    await q(`INSERT INTO public.wa_phones(duoplus_id, state, power_status) VALUES ($1, 'stock', 'on')`, [`SYN-ID-${index}`]);
+    const run = harness({ duoplus: fakeDuoPlus(answers), proxy: wiring({ reseller }) });
+    await startLineAutomation({ db, order: await newOrder(), ...run });
+    assert.deepEqual(run.callbacks, [{ state: 'needs_help', reason: 'automation:set_proxy:phone_identity_unknown' }], label);
+    assert.equal(run.duoplus.calls.length, 0, `${label}: no check and no initProxy`);
+  }
+  assert.equal(created.length, 0, 'no sub-user is made for a phone whose identity cannot be kept');
+
+  // An answer about another phone is not this phone's identity.
+  await stockPhone('SYN-ID-OTHER');
+  const other = fakeDuoPlus();
+  other.info = async () => ({ id: 'SOMEONE-ELSE', device: IDENTITY });
+  const wrongPhone = harness({ duoplus: other });
+  await startLineAutomation({ db, order: await newOrder(), ...wrongPhone });
+  assert.deepEqual(wrongPhone.callbacks, [{ state: 'needs_help', reason: 'automation:set_proxy:phone_identity_unknown' }]);
+
+  // DuoPlus changed the identity anyway: stop before power-on and the number.
+  await stockPhone('SYN-ID-CHANGED');
+  const changed = harness({ duoplus: fakeDuoPlus({ identityAfter: { brand: 'xiaomi', model: '2201117TG' } }) });
+  await startLineAutomation({ db, order: await newOrder(), ...changed });
+  assert.deepEqual(changed.callbacks, [{ state: 'needs_help', reason: 'automation:set_proxy:phone_identity_changed' }]);
+  assert.deepEqual(changed.duoplus.calls.map((call) => call.call), ['check', 'init']);
+});
+
+test('only a fresh phone: never one whose number this order sent to WhatsApp, one in use, banned, or reserved for another order', async () => {
+  // An order whose number already reached WhatsApp (number_sent) is retried from set_proxy: nothing is touched.
+  await stockPhone('SYN-USED');
+  const order = await newOrder();
+  const first = harness();
+  await startLineAutomation({ db, order, ...first });
+  await q(`UPDATE public.wa_line_service_orders SET state = 'needs_help',
+             automation = automation || jsonb_build_object('retry', jsonb_build_object('step', 'set_proxy')) WHERE id = $1`, [order.id]);
+  await q(`INSERT INTO public.wa_line_service_events(order_id, event_id, direction, kind, state) VALUES ($1, 'synthetic-sent', 'outbound', 'advance', 'number_sent')`, [order.id]);
+  const retry = harness();
+  const retried = await runRetries({ db, automation: { ...retry.automation, duoplus: retry.duoplus }, advanceOrder: retry.advanceOrder });
+  assert.deepEqual(retried.map((entry) => entry.help?.reason), ['phone_not_fresh']);
+  assert.deepEqual([retry.duoplus.calls.length, retry.duoplus.infos.length], [0, 0], 'no DuoPlus call at all');
+
+  // Called directly with a phone that is not reserved for this order.
+  const [phone] = await q(`SELECT * FROM public.wa_phones WHERE duoplus_id = 'SYN-USED'`);
+  const another = await newOrder();
+  for (const [row, label] of [
+    [{ ...phone, line_order_id: another.id, state: 'in_use' }, 'in use'],
+    [{ ...phone, line_order_id: another.id, banned_at: new Date().toISOString() }, 'banned'],
+    [phone, 'reserved for another order'],
+  ]) {
+    const duoplus = fakeDuoPlus();
+    const result = await setPhoneProxy({ db, order: another, phone: row, duoplus, proxy: wiring() });
+    assert.deepEqual(result, { ok: false, reason: 'phone_not_fresh' }, label);
+    assert.deepEqual([duoplus.calls.length, duoplus.infos.length], [0, 0], label);
+  }
 });
 
 test('reseller switch: off means a person; a failed create or an unrecordable sub-user goes to a person with its id kept', async () => {
@@ -352,31 +431,37 @@ test('through the real DuoPlus client: the documented request shapes, and dry-ru
   const duoplus = createDuoPlusClient({
     apiKey: 'synthetic-duoplus-key', sleep: async () => {},
     fetchImpl: async (url, init) => {
-      sent.push({ path: url.slice(DUOPLUS_BASE_URL.length), body: JSON.parse(init.body) });
+      const body = JSON.parse(init.body);
+      sent.push({ path: url.slice(DUOPLUS_BASE_URL.length), body });
+      if (url.endsWith('/api/v1/cloudPhone/info')) return Response.json({ code: 200, data: { id: body.image_id, device: IDENTITY }, message: 'Success' });
       if (url.endsWith('/api/v1/proxy/check')) return Response.json({ code: 200, data: SAUDI_CHECK, message: 'Success' });
       return Response.json({ code: 200, data: { message: 'Success' }, message: 'Success' });
     },
   });
   const run = harness({ duoplus });
   assert.deepEqual(await startLineAutomation({ db, order: await newOrder(), ...run }), { status: 'waiting_for_code' });
-  assert.deepEqual(sent.map((call) => call.path), ['/api/v1/proxy/check', '/api/v1/cloudPhone/initProxy']);
-  assert.deepEqual(sent[1].body.images[0].locale, { country: 'SA', timezone: 'Asia/Riyadh', language: 'en-GB' });
-  assert.equal(sent[1].body.images[0].proxy.port, 11000);
-  assert.equal(sent[1].body.images[0].image_id, 'SYN-REAL');
+  assert.deepEqual(sent.map((call) => call.path), ['/api/v1/cloudPhone/info', '/api/v1/proxy/check', '/api/v1/cloudPhone/initProxy', '/api/v1/cloudPhone/info']);
+  const init = sent[2].body.images[0];
+  assert.deepEqual(init.locale, { country: 'SA', timezone: 'Asia/Riyadh', language: 'en-GB' });
+  assert.deepEqual([init.brand, init.model], [IDENTITY.brand, IDENTITY.model], 'the client passes brand and model through');
+  assert.equal(init.proxy.port, 11000);
+  assert.equal(init.image_id, 'SYN-REAL');
 
   // A failed check arrives inside a successful envelope and still stops the step.
   await stockPhone('SYN-REAL-2');
   const failing = createDuoPlusClient({
     apiKey: 'synthetic-duoplus-key', sleep: async () => {},
-    fetchImpl: async () => Response.json({ code: 200, data: { success: false, tips: 'Connection test failed!', user: 'x', password: 'y' }, message: 'Success' }),
+    fetchImpl: async (url, init) => (url.endsWith('/api/v1/cloudPhone/info')
+      ? Response.json({ code: 200, data: { id: JSON.parse(init.body).image_id, device: IDENTITY }, message: 'Success' })
+      : Response.json({ code: 200, data: { success: false, tips: 'Connection test failed!', user: 'x', password: 'y' }, message: 'Success' })),
   });
   const failed = harness({ duoplus: failing });
   await startLineAutomation({ db, order: await newOrder(), ...failed });
   assert.deepEqual(failed.callbacks, [{ state: 'needs_help', reason: 'automation:set_proxy:proxy_check_failed' }]);
 
-  // No fetch: the client stays dry-run, so the check is not confirmed and the phone is not touched.
+  // No fetch: the client stays dry-run, so nothing is confirmed and the phone is not touched.
   await stockPhone('SYN-DRY');
   const dry = harness({ duoplus: createDuoPlusClient({ apiKey: 'synthetic-duoplus-key' }) });
   await startLineAutomation({ db, order: await newOrder(), ...dry });
-  assert.deepEqual(dry.callbacks, [{ state: 'needs_help', reason: 'automation:set_proxy:proxy_check_failed' }]);
+  assert.deepEqual(dry.callbacks, [{ state: 'needs_help', reason: 'automation:set_proxy:phone_identity_unknown' }]);
 });

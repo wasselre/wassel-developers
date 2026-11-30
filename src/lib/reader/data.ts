@@ -63,3 +63,15 @@ export interface TypePlan { unit_model: string; file_id: string }
 export const listTypePlans = (projectId: string): Promise<TypePlan[]> => rpc<TypePlan[] | null>('app_project_type_plans_list', { p_project: projectId }).then((r) => r ?? []);
 export const setTypePlan = (projectId: string, model: string, fileId: string | null): Promise<boolean> =>
   rpc<boolean>('app_project_type_plan_set', { p_project: projectId, p_model: model, p_file: fileId });
+
+/**
+ * The server's current version of each unit (missing ids are gone). Read directly, never through the store: the store
+ * may skip a read-back of a row it just wrote, so a reading's last unit was recorded with no version (B11, 30 Nov).
+ */
+export async function unitVersions(ids: readonly string[]): Promise<Map<string, number | null>> {
+  if (!supabase) throw new Error('The database is not connected.');
+  if (!ids.length) return new Map();
+  const { data, error } = await supabase.from('unified_records').select('id, version').in('id', [...ids]);
+  if (error) throw new Error(error.message);
+  return new Map((data ?? []).map((r: { id: string; version: number | null }) => [r.id, r.version ?? null]));
+}

@@ -8,7 +8,7 @@ import { deleteOnServer } from '@/pages/Records/salesRouted';
 import { useAppStore } from '@/stores/appStore';
 import type { AppRecord } from '@/types';
 import { blockingFlags, unitDataOf } from './apply';
-import { importStatus, markRunUndone, recordRun, type ReaderRun, type RunChange } from './data';
+import { importStatus, markRunUndone, recordRun, unitVersions, type ReaderRun, type RunChange } from './data';
 import type { ReaderRow } from './rows';
 
 export function unitsModelId(): string | null {
@@ -46,8 +46,7 @@ export async function saveReading(input: { projectId: string; rows: readonly Rea
     }
     // The version undo compares against comes from the server: a new unit's local copy has none until it is read
     // back (B11, 29 Nov: all 22 units of a reading were recorded with no version, so undo never saw later edits).
-    await useAppStore.getState().refreshRecordById(record.id);
-    let afterVersion = (useAppStore.getState().records[modelId] ?? []).find((r) => r.id === record.id)?.version ?? null;
+    let afterVersion = (await unitVersions([record.id])).get(record.id) ?? null;
     // A new unit the file calls sold or reserved takes that status at once. If it cannot, the unit is removed
     // again, so it is never left on sale (owner, 17 Nov: "added with their status").
     const status = 'status' in row.edits ? row.edits.status : row.values.status;
@@ -97,6 +96,12 @@ export function changedSinceSave(change: RunChange, current: AppRecord | undefin
   return change.action === 'insert' && current.version > 1;
 }
 
+/** The same check against the server's versions (absent from the map = the unit is gone). */
+function changedOnServer(change: RunChange, versions: Map<string, number | null>): boolean {
+  if (!versions.has(change.unit_id)) return change.action === 'update';
+  return changedSinceSave(change, { version: versions.get(change.unit_id) ?? undefined } as AppRecord);
+}
+
 export interface UndoOutcome { done: boolean; changedSince: string[]; refused: string[] }
 
 /**
@@ -108,16 +113,16 @@ export async function undoRun(run: ReaderRun): Promise<UndoOutcome> {
   const modelId = unitsModelId();
   if (!modelId) return { done: false, changedSince: [], refused: [] };
   const store = useAppStore.getState();
-  await Promise.all(run.changes.map((c) => store.refreshRecordById(c.unit_id)));
-  const records = useAppStore.getState().records[modelId] ?? [];
-  const changedSince = run.changes.filter((c) => changedSinceSave(c, records.find((r) => r.id === c.unit_id))).map((c) => c.unit_id);
+  const versions = await unitVersions(run.changes.map((c) => c.unit_id));
+  const changedSince = run.changes.filter((c) => changedOnServer(c, versions)).map((c) => c.unit_id);
   if (changedSince.length) return { done: false, changedSince, refused: [] };
+  await Promise.all(run.changes.map((c) => store.refreshRecordById(c.unit_id)));
   const refused: string[] = [];
   for (const c of [...run.changes].reverse()) {
     const state = useAppStore.getState();
     const current = (state.records[modelId] ?? []).find((r) => r.id === c.unit_id);
     if (c.action === 'insert') {
-      if (current && !(await removeUnit(modelId, c.unit_id))) refused.push(c.unit_id);
+      if (versions.has(c.unit_id) && !(await removeUnit(modelId, c.unit_id))) refused.push(c.unit_id);
     } else if (current && c.before) {
       const result = await state.saveRecord({ ...current, data: c.before });
       if (result.status !== 'saved') refused.push(c.unit_id);

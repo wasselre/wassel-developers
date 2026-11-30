@@ -103,7 +103,8 @@ export async function readFiles(input: {
       return null;
     }
     try {
-      const answer = await readerStep<T>({ projectId, ...body }, ar, signal);
+      // The same key lets the server hand back (or wait for) a call a refresh cut off, instead of paying twice (board B10).
+      const answer = await readerStep<T>({ projectId, ...body, ...(cacheKey ? { requestKey: cacheKey } : {}) }, ar, signal);
       if (cacheKey) void keepAnswer(cacheKey, answer);
       return answer;
     } catch (err) {

@@ -8,7 +8,9 @@
  *   { action: 'read_project', images, text, choices }        a new project's own facts from its files (no project yet)
  * Every call needs Projects & Inventory `inventory.reader`, the company's reader switch
  * (`app_reader_settings.is_enabled`, off by default) and the AI budget for `document_reader`.
- * The answer is data for the review table; nothing is saved to units here.
+ * The answer is data for the review table; nothing is saved to units here. A project step may carry
+ * `requestKey` (project, file, page and step): its answer is kept for a day, so the same step asked again
+ * (a refresh while the call ran) reuses it or waits for it instead of paying twice (board B10).
  */
 import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
@@ -20,6 +22,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { isolatedHandler } from './_lib/isolation.js';
 import { PayloadTooLargeError, readNodeBodyLimited, sendPayloadTooLarge } from './_lib/httpBody.js';
 import { projectReaderCapability } from '../src/lib/isolation/projectReader.js';
+import { requestKeyOf, stepKey, stepOnce, type ClaimState, type StepStore } from './_lib/projectReader/stepOnce.js';
 import { COUNT_SYSTEM, PageReadSchema, PROJECT_SYSTEM, ProjectReadSchema, READ_SYSTEM, RoomCountSchema, SHEET_SYSTEM, SheetMapSchema } from './_lib/projectReader/prompts.js';
 
 export const config = { runtime: 'nodejs', maxDuration: 180, regions: ['bom1'] };
@@ -34,7 +37,7 @@ const MAX_PROJECT_IMAGE_BASE64 = 1_300_000;
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
 type Action = 'read_page' | 'count_rooms' | 'map_sheet' | 'read_project';
-interface Body { action?: Action; projectId?: string; image?: string; mediaType?: string; preview?: string; images?: unknown; text?: string; choices?: unknown; language?: 'ar' | 'en' }
+interface Body { action?: Action; projectId?: string; requestKey?: unknown; image?: string; mediaType?: string; preview?: string; images?: unknown; text?: string; choices?: unknown; language?: 'ar' | 'en' }
 
 function plain(ar: boolean, arText: string, enText: string): string {
   return ar ? arText : enText;
@@ -52,6 +55,24 @@ async function ask<T>(client: Anthropic, model: string, system: string, schema: 
   if (res.stop_reason === 'max_tokens') throw new Error('cut_off');
   const text = res.content.find((b): b is Anthropic.TextBlock => b.type === 'text')?.text ?? '';
   return schema.parse(JSON.parse(text));
+}
+
+/** The step answers kept in the company's own database, under the caller's access (`inventory.reader`). */
+function readerStepStore(req: Request, projectId: string): StepStore {
+  const db = callerSupabase(req);
+  return {
+    async claim(key, action) {
+      const { data, error } = await db.rpc('app_reader_step_claim', { p_project: projectId, p_key: key, p_action: action });
+      if (error) throw new Error(error.message);
+      const state = (data as ClaimState | null)?.state;
+      if (state !== 'claimed' && state !== 'running' && state !== 'done') throw new Error('unexpected claim');
+      return data as ClaimState;
+    },
+    async finish(key, result) {
+      const { error } = await db.rpc('app_reader_step_finish', { p_project: projectId, p_key: key, p_result: result });
+      if (error) throw new Error(error.message);
+    },
+  };
 }
 
 async function handler(req: Request): Promise<Response> {
@@ -114,11 +135,21 @@ async function handler(req: Request): Promise<Response> {
       area: 'internal', callSite: 'api/projects-reader', operation: action, feature: 'document_reader',
       entityKind: 'project', entityId, userId: user.userId,
     });
+    const call = (): Promise<unknown> => {
+      if (action === 'read_page') return ask(client, model, READ_SYSTEM, PageReadSchema, content, 16_000);
+      if (action === 'read_project') return ask(client, model, PROJECT_SYSTEM, ProjectReadSchema, content, 8_000);
+      if (action === 'count_rooms') return ask(client, model, COUNT_SYSTEM, RoomCountSchema, content, 4_000);
+      return ask(client, model, SHEET_SYSTEM, SheetMapSchema, content, 8_000);
+    };
+    const requestKey = action === 'read_project' ? null : requestKeyOf(body.requestKey);
     try {
-      if (action === 'read_page') return jsonOk({ result: await ask(client, model, READ_SYSTEM, PageReadSchema, content, 16_000) });
-      if (action === 'read_project') return jsonOk({ result: await ask(client, model, PROJECT_SYSTEM, ProjectReadSchema, content, 8_000) });
-      if (action === 'count_rooms') return jsonOk({ result: await ask(client, model, COUNT_SYSTEM, RoomCountSchema, content, 4_000) });
-      return jsonOk({ result: await ask(client, model, SHEET_SYSTEM, SheetMapSchema, content, 8_000) });
+      if (!requestKey) return jsonOk({ result: await call() });
+      const outcome = await stepOnce(readerStepStore(req, body.projectId!), stepKey(action, requestKey), action, call);
+      if ('busy' in outcome) {
+        return jsonError(504, plain(ar, 'ما زالت هذه الصفحة تُقرأ من طلب سابق. اضغط «متابعة» بعد قليل، ولن تُدفع مرة أخرى.',
+          'This page is still being read by an earlier request. Press Continue in a moment; it will not be paid again.'));
+      }
+      return jsonOk({ result: outcome.result, reused: outcome.reused });
     } catch (err) {
       if (isAiBudgetRefusal(err)) {
         // The reason and retry time travel with the message, so the browser resumes at the real time (owner, 17 Nov).

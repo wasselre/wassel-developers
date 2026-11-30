@@ -137,6 +137,9 @@ export function buildPlatformAuthorizeUrl(
     url.searchParams.set('client_key', clientId);
     url.searchParams.set('response_type', 'code');
     url.searchParams.set('scope', definition.scopes.join(','));
+    // Always show TikTok's permission page, even for an account that approved Wassel before: the publisher sees
+    // exactly what is granted on every Connect (TikTok Login Kit `disable_auto_auth=1`; docs/marketing/platforms/tiktok.md).
+    url.searchParams.set('disable_auto_auth', '1');
   } else if (platform === 'snapchat' || platform === 'linkedin') {
     url.searchParams.set('client_id', clientId);
     url.searchParams.set('response_type', 'code');

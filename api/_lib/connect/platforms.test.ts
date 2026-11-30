@@ -74,6 +74,7 @@ describe('Connect platform contracts', () => {
     const tiktok = new URL(await buildPlatformAuthorizeUrl('tiktok', 'signed-state', undefined, env, capability));
     expect(tiktok.searchParams.get('client_key')).toBe('tiktok-id');
     expect(tiktok.searchParams.get('scope')).toBe('video.publish,user.info.basic');
+    expect(tiktok.searchParams.get('disable_auto_auth')).toBe('1');
     const x = new URL(await buildPlatformAuthorizeUrl('x', 'signed-state', 'challenge', env, capability));
     expect(x.origin).toBe('https://x.com');
     expect(x.searchParams.get('code_challenge')).toBe('challenge');

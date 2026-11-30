@@ -11,6 +11,15 @@ Board step G3, recorded 2026-11-30. The robot's screen table (`screens.mjs`) was
 - **Tools:** each screen is a DuoPlus `get_ui_state` answer read through `lib/duoplusAgent.mjs`. Screenshots were never requested.
 - **Personal data:** removed before saving. Chat rows were dropped, phone numbers and emails masked, and the business and linked-device names replaced. `test/recorded-screens.node.mjs` fails if a number, an email or Arabic text appears in a fixture.
 
+## Which way each screen was reached
+
+| How | Screens | What a fresh phone may show differently |
+|---|---|---|
+| WhatsApp's "Add account" (Settings → account switcher), not a fresh install's first run | `welcome` (titled "Add an account"), `phone_entry` | A first run is titled "Welcome to WhatsApp Business" and may ask for notifications first. The button and field ids should match, but that is unproven until a fresh install is recorded. |
+| The existing signed-in account, read-only | `backup_setup`, `update_required` (both), `home`, `menu`, `settings`, `linked_devices`, `link_scanner`, `pairing_entry` | A brand-new account may show the backup offer at a different point and may have no chats; the robot's checks don't depend on either. |
+| Not recorded: needs a **fresh phone** | the first-run welcome page, `permission_prompt` (notifications) | — |
+| Not recorded: needs a **fresh phone and the Saudi SIM** (a number that gets the SMS) | `confirm_number`, `code_entry`, `code_wrong`, `code_expired`, `pin_entry`, `pin_wrong`, `restore_backup`, `profile`, `business_details`, and the order of screens right after a new sign-up | — |
+
 ## What is real now
 
 | Screen (`screens.mjs`) | Fixture(s) in `fixtures/recorded/` | What the recording showed |

@@ -15,7 +15,7 @@ vi.mock('../../../config/runtimeBindings.js', async (importOriginal) => ({
   whatsappAgent: { enabled: true, providerEnabled: true, sendingEnabled: true },
   whatsapp: { aiRepliesEnabled: true, sendingEnabled: true },
 }));
-import { deliverAgentOnce } from './runtime.js';
+import { deliverAgentOnce, DELIVERY_WAIT_REASONS } from './runtime.js';
 
 const delivery = { id: 'o1', token: 't1', session: 'app_official', chat_wid: '966500000001@c.us', payload: { kind: 'text', text: 'Hello' } };
 const official = { session: 'app_official', phoneNumberId: 'number-1', wabaId: 'account', purpose: 'sales', expectedPhone: '+966500000000', open: true, active: true };
@@ -64,6 +64,23 @@ describe('a delivery on an official line', () => {
     const db = database();
     await expect(deliverAgentOnce(db.svc)).resolves.toEqual({ sent: false, reason: 'line_paused_billing' });
     expect(db.names()).toContain('app_wa_agent_delivery_release');
+  });
+  // Decision (A4): Meta's 24-hour window is not a wait. Only the customer writing again reopens it,
+  // and that message starts a new turn with a fresh reply, so a held one would go out stale.
+  it('fails visibly, never waits, when the last check says the 24-hour window has closed', async () => {
+    expect(DELIVERY_WAIT_REASONS.has('window_closed')).toBe(false);
+    const db = database({ app_wa_agent_delivery_ready: false, app_whatsapp_line_down_state: null, app_wa_agent_block: 'window_closed' });
+    await expect(deliverAgentOnce(db.svc)).resolves.toEqual({ sent: false, reason: 'pre_send_failed' });
+    expect(f.sendOnLine).not.toHaveBeenCalled();
+    expect(db.names()).toContain('app_wa_agent_delivery_finish');
+    expect(db.names()).not.toContain('app_wa_agent_delivery_release');
+  });
+  it('waits, never uncertain, when Meta refuses the line itself', async () => {
+    f.sendOnLine.mockRejectedValue(new f.LineDown('app_official is down (FAILED)'));
+    const db = database();
+    await expect(deliverAgentOnce(db.svc)).resolves.toEqual({ sent: false, reason: 'line_down' });
+    expect(db.names()).toContain('app_wa_agent_delivery_release');
+    expect(db.names()).not.toContain('app_wa_agent_delivery_finish');
   });
   it('a WAHA line is still asked about on the WAHA server', async () => {
     f.cloudLine.mockResolvedValue(null);

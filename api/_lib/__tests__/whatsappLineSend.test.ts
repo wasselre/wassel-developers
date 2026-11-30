@@ -34,6 +34,7 @@ vi.mock('../whatsappSendAuth', () => ({ authorizeWhatsappSend: f.authorize, reco
 
 import { readLine, sendMessage, sendOnLine, WhatsAppLineDownError } from '../whatsappGateway';
 import { refusedLineStatus } from '../whatsappLine';
+import { HaberchatError } from '../whatsappTypes';
 import { WahaError } from '../waha';
 import handler from '../../haberchat/messages';
 
@@ -167,6 +168,28 @@ describe('an automated send', () => {
     await expect(sendOnLine({ ...input, deviceId: 'app_official' })).resolves.toMatchObject({ wid: 'wamid.sent' });
     expect(f.cloudSend).toHaveBeenCalledWith(line, expect.objectContaining({ deviceId: 'app_official' }));
     expect(f.send).not.toHaveBeenCalled();
+  });
+  it('on an official line Meta refuses as broken is a line-down: it never left, and WAHA is never asked', async () => {
+    f.cloudLine.mockResolvedValue({ session: 'app_official', phoneNumberId: 'number-1' });
+    f.cloudSend.mockRejectedValue(new HaberchatError(503, 'The official line cannot send until it is fixed: token expired', { code: 'LINE_REFUSED', meta_code: 190, retryable: false }));
+    const err = await sendOnLine({ ...input, deviceId: 'app_official' }).catch((e: unknown) => e) as WhatsAppLineDownError;
+    expect(err).toBeInstanceOf(WhatsAppLineDownError);
+    expect(err.line).toMatchObject({ session_name: 'app_official', status: 'FAILED' });
+    // Meta's refusal already marked the line FAILED (whatsappCloud/send.ts); nothing here reports again.
+    expect(observed()).toEqual([]);
+    expect(f.status).not.toHaveBeenCalled();
+    expect(f.send).not.toHaveBeenCalled();
+  });
+  it.each([
+    ['the 24-hour window closed', 409, 'WINDOW_CLOSED'],
+    ['the customer cannot be reached', 422, 'RECIPIENT_UNAVAILABLE'],
+    ['Meta did not complete it', 503, 'META_UNAVAILABLE'],
+  ])('on an official line leaves any other Meta refusal as it was (%s)', async (_why, status, code) => {
+    f.cloudLine.mockResolvedValue({ session: 'app_official', phoneNumberId: 'number-1' });
+    f.cloudSend.mockRejectedValue(new HaberchatError(status, 'Meta refused the message', { code, meta_code: null, retryable: false }));
+    const err = await sendOnLine({ ...input, deviceId: 'app_official' }).catch((e: unknown) => e) as HaberchatError;
+    expect(err).not.toBeInstanceOf(WhatsAppLineDownError);
+    expect(err).toMatchObject({ status, body: { code } });
   });
 });
 

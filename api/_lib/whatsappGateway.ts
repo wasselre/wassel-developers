@@ -414,7 +414,17 @@ export async function sendOnLine(input: { deviceId: string; phone: string; body?
   if (typeof reason === 'string' && reason) return { status: 'waiting', reason, wid: null, reference: null };
   assertSendingEnabled();
   const cloudLine = await cloudLineForSend(input.deviceId);
-  if (cloudLine) return sendOnCloudLine(cloudLine, await withCloudMedia(input));
+  if (cloudLine) {
+    const media = await withCloudMedia(input);
+    try {
+      return await sendOnCloudLine(cloudLine, media);
+    } catch (err) {
+      // Meta refused the line itself and already marked it FAILED (whatsappCloud/send.ts): the message
+      // never left, so it waits for the line like a gateway's dead-line refusal. Other refusals are unchanged.
+      if (err instanceof HaberchatError && (err.body as { code?: unknown } | undefined)?.code === 'LINE_REFUSED') throw await lineDownError(input.deviceId, 'FAILED');
+      throw err;
+    }
+  }
   return sendThrough(input);
 }
 

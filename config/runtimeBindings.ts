@@ -266,7 +266,7 @@ export const adPlatforms = {
   "application": "wassel-developers",
   "platforms": {
     "tiktok": {
-      "organicEnabled": false,
+      "organicEnabled": true,
       "adsEnabled": false,
       "tiktokAuditPassed": false,
       "tiktokSandboxEnabled": false

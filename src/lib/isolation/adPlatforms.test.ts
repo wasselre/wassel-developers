@@ -31,11 +31,12 @@ function options(platform: AdPlatform, operation: AdPlatformOperation, config = 
 describe('non-Meta platform switches', () => {
   it('ships every platform off and requires both config and an exact environment flag', () => {
     for (const platform of ['tiktok', 'snapchat', 'google_ads', 'linkedin', 'x'] as const) {
-      expect(adPlatformCapability.platforms[platform].organicEnabled).toBe(false);
+      // 30 Nov (TikTok board F1): TikTok organic is on in config for TEST's private test post; the env flag still decides.
+      expect(adPlatformCapability.platforms[platform].organicEnabled).toBe(platform === 'tiktok');
       expect(adPlatformCapability.platforms[platform].adsEnabled).toBe(false);
       for (const operation of ['organic', 'ads'] as const) {
         expect(adPlatformEnabled(platform, operation)).toBe(false);
-        expect(adPlatformEnabled(platform, operation, { [adPlatformEnvironmentVariable(platform)]: 'true' })).toBe(false);
+        expect(adPlatformEnabled(platform, operation, { [adPlatformEnvironmentVariable(platform)]: 'true' })).toBe(platform === 'tiktok' && operation === 'organic');
         expect(adPlatformEnabled(platform, operation, { [adPlatformEnvironmentVariable(platform)]: '1' }, configuration(platform, operation))).toBe(false);
         expect(adPlatformEnabled(platform, operation, {}, configuration(platform, operation))).toBe(false);
       }
@@ -48,7 +49,7 @@ describe('non-Meta platform switches', () => {
   });
 
   it('does not confuse the selected organic and ads capabilities', async () => {
-    const gate = options('tiktok', 'organic', configuration('tiktok', 'ads'));
+    const gate = options('tiktok', 'organic', configuration('tiktok', 'ads', { organicEnabled: false }));
     await expect(permitsAdPlatform(new URL('https://open.tiktokapis.com/v2/post/publish/creator_info/query/'), 'POST', gate)).resolves.toBe(false);
     expect(gate.permitAccount).not.toHaveBeenCalled();
   });

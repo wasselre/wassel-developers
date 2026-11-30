@@ -10,8 +10,10 @@ import { platformDataDeletionCapability } from './platformDataDeletion';
 
 describe('switches kept off for the TEST Connect recordings', () => {
   it('keeps publishing, ads writes, billing, deletion and crons off', () => {
-    for (const platform of Object.values(adPlatforms.platforms)) {
-      expect(platform.organicEnabled).toBe(false);
+    for (const [name, platform] of Object.entries(adPlatforms.platforms)) {
+      // 30 Nov (TikTok board F1): TikTok organic posting is on in config for TEST's private "Only me" test post. It still
+      // needs APP_TIKTOK_ENABLED=true on the deployment, and tiktokAuditPassed stays false, so every post stays private.
+      expect(platform.organicEnabled).toBe(name === 'tiktok');
       expect(platform.adsEnabled).toBe(false);
     }
     // 28 Nov (Meta App Review clips 7-10, board M4b): publishing is on in the binding with the reviewed 5-minute timer.

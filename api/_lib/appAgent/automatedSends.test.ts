@@ -1,0 +1,100 @@
+/**
+ * Board step A8: which automated sends pause the WhatsApp assistant, on the real migrations.
+ *
+ * The pause rule (app_private.wa_agent_block, "a person's message pauses the assistant") counts
+ * every outgoing message whose send_source is not 'ai' and that is not one of the assistant's own
+ * outbox deliveries. This file pins what that means for each automated sender. Kept on purpose
+ * (Saad, 30 Nov 2026): see docs/whatsapp/project-agent-build.md, board step A8.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { PGlite } from '@electric-sql/pglite';
+// @ts-expect-error A plain script helper, shared with no build.
+import { bootAssistantDatabase, uuid } from '../../../scripts/lib/assistant-database.mjs';
+
+let db: PGlite;
+const q = async <T = Record<string, unknown>>(sql: string, args: unknown[] = []) => (await db.query<T>(sql, args)).rows;
+const scalar = async <T = unknown>(sql: string, args: unknown[] = []): Promise<T> => Object.values((await q<Record<string, T>>(sql, args))[0] ?? { v: null })[0] as T;
+const json = (v: unknown) => (v && typeof v === 'object' ? JSON.stringify(v) : v);
+const service = async <T>(run: () => Promise<T>): Promise<T> => { await db.exec('SET ROLE service_role'); try { return await run(); } finally { await db.exec('RESET ROLE'); } };
+const call = (name: string, ...args: unknown[]) => scalar(`select public.${name}(${args.map((_, i) => `$${i + 1}`).join(',')})`, args.map(json));
+const model = (name: string) => scalar<string>('select id from models where name=$1', [name]);
+const insert = async (name: string, data: unknown, id: string = crypto.randomUUID()) => { await q('insert into records(id,model_id,data) values($1,$2,$3)', [id, await model(name), JSON.stringify(data)]); return id; };
+
+const LINE = 'app_sales';
+const block = (chat: string) => scalar<string | null>('select app_private.wa_agent_block($1,$2)', [LINE, chat]);
+const statusOf = (chat: string) => scalar<string>('select status from app_wa_agent_conversations where chat_wid=$1', [chat]);
+
+let seq = 9100;
+async function customer() {
+  const n = seq++;
+  const digits = `96650${String(n).padStart(7, '0')}`;
+  const client = await insert('clients', { client_name: `Client ${n}`, phone_number: `+${digits}`, initial_action: 'none' });
+  const chat = `${digits}@c.us`;
+  const record = await insert('chats', { client_link: client, wid: chat });
+  const message = async (flow: 'in' | 'out', body: string, source: string | null = null, id = `m-${crypto.randomUUID()}`) => {
+    await q('insert into chat_messages(id,device_id,chat_wid,conversation_record_id,flow,kind,body,date,send_source) values($1,$2,$3,$4,$5,$6,$7,$8,$9)', [id, LINE, chat, record, flow, 'text', body, new Date().toISOString(), source]);
+    return id;
+  };
+  // The customer writes; the assistant is active in this chat.
+  const first = await message('in', 'Need three bedrooms');
+  const queued = await service(() => call('app_wa_agent_enqueue', LINE, first)) as { queued: boolean };
+  expect(queued.queued).toBe(true);
+  return { client, chat, message };
+}
+
+beforeAll(async () => {
+  db = await bootAssistantDatabase('./');
+  await db.exec(`INSERT INTO app_whatsapp_connections(session_name,expected_phone,purpose,pairing_enabled,paired_phone,inbound_enabled) VALUES
+    ('${LINE}','+966500000000','sales',true,'+966500000000',true);`);
+  const project = await insert('all_projects', { project_name: 'Synthetic Project' }, uuid(100));
+  await q('insert into app_wa_agent_projects(project_id,enabled) values($1,true)', [project]);
+  await q(`update app_wa_agent_policy set config=config||$1::jsonb`, [JSON.stringify({ mode: 'on', schedule_mode: 'always', max_turns: 20 })]);
+}, 120_000);
+afterAll(async () => { await db?.close(); });
+
+describe('automated sends and the assistant pause (A8, decision a on 30 Nov 2026: keep as is)', () => {
+  // send_source as each sender stamps it today:
+  //  flow       official-line WhatsApp Flows (api/_lib/whatsappCloud/flows.ts)
+  //  workflow   the Workflows builder's "send WhatsApp message" step (src/lib/workflowEngine.ts → /api/haberchat/messages)
+  //  broadcast  official-line campaigns (api/_lib/whatsappCloud/broadcasts.ts)
+  //  template   a person's template send (api/whatsapp/cloud-send.ts)
+  //  opt_out    the automatic "you are unsubscribed" reply (api/_lib/whatsappCloud/automation.ts)
+  //  media_batch scheduled or fanned-out sends through the worker queue (worker/src/index.ts)
+  it.each(['flow', 'workflow', 'broadcast', 'template', 'opt_out', 'media_batch'])('a %s message counts as a person and pauses the assistant', async (source) => {
+    const c = await customer();
+    expect(await block(c.chat)).toBeNull();
+    await c.message('out', 'Automated message', source);
+    expect(await block(c.chat)).toBe('human');
+    // The next customer message is not answered, and the chat is marked as a person's.
+    const thanks = await c.message('in', 'Thanks');
+    const reply = await service(() => call('app_wa_agent_enqueue', LINE, thanks)) as { queued: boolean; blocked_by?: string };
+    expect(reply).toMatchObject({ queued: false, blocked_by: 'human' });
+    expect(await statusOf(c.chat)).toBe('human');
+  });
+
+  it('the webhook echo of a Flow message pauses at once, too (app_wa_agent_human)', async () => {
+    const c = await customer();
+    const id = await c.message('out', 'Flow step', 'flow');
+    await service(() => call('app_wa_agent_human', LINE, id));
+    expect(await statusOf(c.chat)).toBe('human');
+    expect(await scalar<number>(`select count(*)::int from app_wa_agent_jobs where chat_wid=$1 and status='queued'`, [c.chat])).toBe(0);
+  });
+
+  it('the assistant\'s own messages never pause it (tagged ai, or matched to its outbox)', async () => {
+    const c = await customer();
+    await c.message('out', 'Assistant reply', 'ai');
+    expect(await block(c.chat)).toBeNull();
+    // A delivered outbox row whose chat message carries no send_source (an echo that arrived first).
+    await q(`update app_wa_agent_jobs set run_after=now()-interval '1 second' where chat_wid=$1 and status='queued'`, [c.chat]);
+    const job = await service(() => call('app_wa_agent_claim')) as { id: string; token: string };
+    await service(() => call('app_wa_agent_commit', job.id, job.token, { reply: 'Happy to help.', actions: [], language: 'en' }));
+    await q(`update app_wa_agent_outbox set status='cancelled' where status='pending' and chat_wid<>$1`, [c.chat]);
+    const receipt = await service(() => call('app_wa_agent_delivery_claim')) as { id: string; token: string; chat_wid: string };
+    expect(receipt.chat_wid).toBe(c.chat);
+    await service(() => call('app_wa_agent_delivery_finish', receipt.id, receipt.token, 'wid-assistant-a8', false));
+    await c.message('out', 'Happy to help.', null, 'wid-assistant-a8');
+    expect(await block(c.chat)).toBeNull();
+    await service(() => call('app_wa_agent_human', LINE, 'wid-assistant-a8'));
+    expect(await statusOf(c.chat)).toBe('active');
+  });
+});

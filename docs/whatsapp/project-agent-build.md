@@ -122,3 +122,11 @@ Before this fix, `deliverAgentOnce` (`api/_lib/appAgent/runtime.ts`) asked the W
 Now delivery asks `cloudLineForSend` first, the same question `sendOnLine` asks. An official line is up when its registry row is open (Settings) and active (Meta confirmed the number); otherwise the reply waits as `line_down`, exactly as before. A WAHA line is still read on the WAHA server and its paired number still checked. The reply never moves to another line, and `sendOnLine` still runs the single safety check `app_private.wa_agent_block` before every send.
 
 Proof: `api/_lib/appAgent/officialLineDelivery.test.ts` (failed with `line_down` before the change, passes after); all agent tests, the 27 agent database scenarios and the API typecheck pass. No switch, secret or model was touched.
+
+## 2026-11-30 — automated messages pause the assistant, by decision (board step A8)
+
+Question checked: do messages sent by automations count as "a person's message" and pause the assistant? Yes. `app_private.wa_agent_block` counts every outgoing message not tagged `send_source = 'ai'` and not one of the assistant's own outbox deliveries. So official-line Flows (`flow`), the Workflows builder's WhatsApp step (`workflow`), campaigns (`broadcast`) and the automatic unsubscribe reply (`opt_out`) all pause it in that chat until someone presses Resume. The assistant's own replies and follow-ups never pause it.
+
+Options weighed: (a) keep this; (b) automations never pause it, which risks the Flow and the assistant both answering the same customer message; (c) a Flow pauses it only while its run is live. Decision (Saad, 30 Nov 2026): **(a), keep as is.** No code changed.
+
+Proof that pins this behaviour: `api/_lib/appAgent/automatedSends.test.ts`. A later change to the rule must change that test on purpose.

@@ -29,6 +29,7 @@ import { permitsAdPlatform } from '../../src/lib/isolation/adPlatforms.js';
 import { permitsGoogleTokenRevoke } from './connect/providerRevoke.js';
 import { permitsGoogleAdsWasselBilling } from '../../src/lib/isolation/googleAdsWasselPays.js';
 import { permitsLinkedinAdsWasselPays } from '../../src/lib/isolation/linkedinAdsWasselPays.js';
+import { relayTikTokAds } from './tiktokAds/relay.js';
 
 export { permitsMaqsam, permitsTelephony } from './telephony/egress.js';
 
@@ -85,6 +86,7 @@ async function permitsReviewedNetwork(url: URL, method: string): Promise<boolean
 const marker = Symbol.for('app.fetch-isolation');
 const state = globalThis as typeof globalThis & { [marker]?: boolean };
 if (!state[marker]) {
-  globalThis.fetch = guardMetaAdAccountEgress(guardMetaMutations(guardedFetch(globalThis.fetch.bind(globalThis), deploymentOrigin() ?? undefined, permitsReviewedNetwork)));
+  // TikTok ads requests are permitted on their real address first, then leave through the sin1 relay (B2).
+  globalThis.fetch = guardMetaAdAccountEgress(guardMetaMutations(guardedFetch(relayTikTokAds(globalThis.fetch.bind(globalThis)), deploymentOrigin() ?? undefined, permitsReviewedNetwork)));
   state[marker] = true;
 }

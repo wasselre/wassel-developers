@@ -8,7 +8,8 @@
   "outputDirectory": "dist",
   "functions": {
     "api/studio-writer-tick.ts": { "maxDuration": 800 },
-    "api/tiktok-media.ts": { "maxDuration": 800 }
+    "api/tiktok-media.ts": { "maxDuration": 800 },
+    "api/tiktok-ads-relay.ts": { "maxDuration": 60, "regions": ["sin1"] }
   },
   "rewrites": [
     {

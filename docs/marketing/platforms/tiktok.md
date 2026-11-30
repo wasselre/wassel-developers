@@ -869,6 +869,32 @@ above (while the campaigns switch is on), on the production host. W1–W4
 pass the existing `permitsAdPlatform` paths and the registry account check, and the route's adapter permit also
 requires the campaigns switch.
 
+### 5.3a Ads calls leave from Singapore (TikTok track B2, 2026-11-30)
+
+TikTok's API for Business refuses Indian addresses: from Vercel `bom1` (Mumbai, where every deployment's functions
+run) `business-api.tiktok.com` answered 403 "Client IP address is in banned Country list." Checked live on
+2026-11-29 with keyless calls: `sin1`, `fra1` and `iad1` answered; `sin1` was the fastest to both ads hosts
+(about 140 ms, against about 210 ms from `fra1`) and is the nearest region to the Mumbai database. TikTok's sign-in and
+posting hosts (`open.tiktokapis.com`) answer from `bom1` and are not affected.
+
+So only the TikTok ads HTTP request moves:
+
+- Every function keeps running in `bom1`. A request to `business-api.tiktok.com` or `sandbox-ads.tiktok.com` is
+  permitted there as before (`permitsTikTokAdsSetup` / `permitsAdPlatform`, registry account), then the fetch layer
+  `relayTikTokAds` (`api/_lib/tiktokAds/relay.ts`, installed beneath the network guard in
+  `api/_lib/networkIsolation.ts`) sends it to `<APP_ORIGIN>/api/tiktok-ads-relay` instead of calling TikTok.
+- `api/tiktok-ads-relay.ts` is the only function pinned to `sin1` (`vercel.json` `functions`). It takes one
+  envelope (method, TikTok URL, `Access-Token` and `Content-Type` only, body) signed with HMAC-SHA256 under a key
+  derived from `APP_CONNECT_STATE_SECRET` (`wassel/tiktok-ads-relay/v1`), refuses one older than 60 seconds, one for
+  any other host or outside `/open_api/`, and any request while TikTok ads are off or when it is not in `sin1`. It
+  sends the request through its own network guard (the same permits run again) and returns TikTok's status and body.
+- This covers every caller with no change to it: the TikTok ads route (`api/tiktok-ads.ts`), the advertiser token
+  swap in the Connect callback (edge runtime), the ads monitor (`api/cron/ads.ts`) and settlement pauses.
+- Nothing is stored in `sin1` and no database call moves; the TikTok token and the request pass through it in memory,
+  as they would through any outbound call. Customer deployments get it with the code, through `release`; no new
+  environment variable.
+- Not covered: `scripts/fleet/ads-accounts.mjs` calls TikTok from wherever it is run.
+
 ### 5.4 Switches (all off)
 
 - `config/tiktok-snapchat-ads.json` `tiktok.advertiserAuthEnabled`, `tiktok.campaignsEnabled`;

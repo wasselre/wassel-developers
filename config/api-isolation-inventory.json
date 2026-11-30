@@ -71,6 +71,7 @@
     "api/ads-fee-notice.ts",
     "api/google-ads.ts",
     "api/tiktok-ads.ts",
+    "api/tiktok-ads-relay.ts",
     "api/tiktok-media.ts",
     "api/snapchat-ads.ts",
     "api/linkedin-ads.ts"

@@ -1,0 +1,49 @@
+# WhatsApp Business screens recorded on a DuoPlus phone
+
+Board step G3, recorded 2026-11-30. The robot's screen table (`screens.mjs`) was built from guesses; this records which parts are now real.
+
+## How they were recorded
+
+- **Phone:** a DuoPlus cloud phone, Android 15, English (en-GB), on a Saudi mobile proxy. It already held a company WhatsApp Business account, which was kept signed in.
+- **Start screens:** reached through WhatsApp's own Settings → account switcher → "Add WhatsApp Business account". This opens the same terms and number screens as a fresh install, without removing the existing account. "Agree and continue" was tapped with the owner's yes. No number was typed and Next was never tapped, so no SMS was sent. The flow was then cancelled.
+- **After-sign-up screens:** read on the existing account (home, ⋮ menu, Settings, Linked devices, scanner, pairing-code screen). Nothing was linked and no code was typed.
+- **Versions:** the build installed on the phone in October 2026, then 2.26.45.80 after a Google Play update. The old build refused to add an account until it was updated.
+- **Tools:** each screen is a DuoPlus `get_ui_state` answer read through `lib/duoplusAgent.mjs`. Screenshots were never requested.
+- **Personal data:** removed before saving. Chat rows were dropped, phone numbers and emails masked, and the business and linked-device names replaced. `test/recorded-screens.node.mjs` fails if a number, an email or Arabic text appears in a fixture.
+
+## What is real now
+
+| Screen (`screens.mjs`) | Fixture(s) in `fixtures/recorded/` | What the recording showed |
+|---|---|---|
+| `welcome` | `welcome.add-account*.json` | `eula_accept` as guessed; "AGREE AND CONTINUE" before 2.26.45.80, "Agree and continue" from it |
+| `phone_entry` | `phone-entry.json` | `registration_cc` (prefilled "Saudi Arabia, plus 966"), `registration_phone`, `registration_submit` (frame) around "Next" (`button_view`) |
+| `update_required` | `update-required.hard.json`, `update-required.warning.json` | Hard stop `software_too_old_title` + DOWNLOAD; warning dialog "needs to be updated in 2 …" with Cancel/Update |
+| `backup_setup` (new) | `backup-setup.json` | "Back up your messages and media"; NOT NOW is `gdrive_new_user_setup_not_now_btn` |
+| `home` | `home.json` | `menuitem_overflow` ("More options") and `fab` ("New chat") |
+| `menu` | `menu*.json` | Rows are plain texts without [clickable]; from 2.26.45.80 Settings and Events are buttons `menuitem_settings`, `menuitem_events` |
+| `settings` (new) | `settings.json` | Linked devices row `settings_linked_devices_row` |
+| `linked_devices` | `linked-devices*.json` | `link_device_button`; "1 of 4 devices linked." |
+| `link_scanner` | `link-scanner*.json` | Camera hint OK (`ok`) and "Link with phone number instead" (`bottom_banner`) |
+| `pairing_entry` | `pairing-entry*.json` | "Enter code"; eight boxes described "Enter 8-character code, 1 of 8" … "8 of 8", no ids; `enter_code_description` |
+
+Changed in the robot because of them: `device.mjs` reads DuoPlus's text listing; the pairing, home, linked-devices and scanner matchers use the real ids; the backup offer is answered NOT NOW; the scanner's OK is tapped first; the first code box is tapped before typing; Settings → Linked devices works.
+
+## What DuoPlus's gateway really does
+
+- `get_ui_state` returns the elements as a text listing in `message` (`result_text` empty), cut to about 50 characters per text, with no bounds. Other fields: `current_app`, `snapshot_id`, `captured_at`, `snapshot_age_ms`, `snapshot_cached`.
+- **CLICK_ELEMENT on a pop-up menu row taps the middle of the menu**, whichever row is named (by text, resource id or `element_order`). In the 9-row menu "Settings" and "Linked devices" both opened "Lists"; in a 3-row menu "Settings" opened row 2. So the robot cannot open Linked devices from the ⋮ menu: it hands the order to a person at screen `menu` (tested).
+- CLICK_COORDINATE (0–1000 scale) is exact: a position click opened Settings and Linked devices from the menu. Without bounds the robot cannot compute one.
+- KEYBOARD_OPERATION `tab` was refused while the menu was open; `enter` did nothing.
+- CLICK_ELEMENT by resource id worked everywhere outside pop-up menus. OPEN_APP, PAGE_BACK, GO_TO_HOME and SLIDE_PAGE `{ "direction": "up" }` answered SUCCEEDED.
+- The phone listed `http_status` 1 when on; the gateway answered `ready` within two minutes of power-on.
+
+## Still guessed (needs a number that receives the SMS, or a fresh install)
+
+`confirm_number`, `code_entry`, `code_wrong`, `code_expired`, `pin_entry`, `pin_wrong`, `restore_backup`, `profile`, `business_details`, `permission_prompt` (fresh install only), `banned`, `too_many_attempts`. Typing an 8-character pairing code into the eight boxes in one INPUT_CONTENT is also unproven.
+
+From the October 2026 sign-up of another company's number on a DuoPlus phone (written up, not recorded): WhatsApp offered SMS or a call for the code, asked for notifications, contacts and media access, and asked for business name, category and hours.
+
+## Open blockers for the link step
+
+1. The ⋮ menu: fix by reading uiautomator bounds (`/api/v1/cloudPhone/command` with `DuoPlusDumpUI`, needs ADB on the phone) and tapping by position, or by DuoPlus fixing CLICK_ELEMENT in pop-ups.
+2. A gateway pairing code to type (a WAHA server).

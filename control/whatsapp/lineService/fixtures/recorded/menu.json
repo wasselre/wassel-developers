@@ -1,0 +1,16 @@
+{
+  "label": "recorded from a real DuoPlus cloud phone; personal data removed",
+  "screen": "menu",
+  "recordedOn": "2026-11-30",
+  "device": "DuoPlus cloud phone, Android 15, English (en-GB), Saudi proxy",
+  "whatsappBusiness": "2.26.45.80",
+  "reachedBy": "the ⋮ button on the Chats tab",
+  "removed": "nothing",
+  "answer": {
+    "success": true,
+    "lang": "en",
+    "current_app": "com.whatsapp.w4b",
+    "result_text": "",
+    "message": "Current screen interactive elements:\n\n[Buttons]\n  - [Events] (Button) id:com.whatsapp.w4b:id/menuitem_events\n  - [Settings] (Button) id:com.whatsapp.w4b:id/menuitem_settings\n\n[Text Information]\n  - \"Advertise\" (TextView) id:com.whatsapp.w4b:id/title\n  - \"New group\" (TextView) id:com.whatsapp.w4b:id/title\n  - \"Business broadcasts\" (TextView) id:com.whatsapp.w4b:id/title\n  - \"Communities\" (TextView) id:com.whatsapp.w4b:id/title\n  - \"Lists\" (TextView) id:com.whatsapp.w4b:id/title\n  - \"Linked devices\" (TextView) id:com.whatsapp.w4b:id/title\n  - \"Starred\" (TextView) id:com.whatsapp.w4b:id/title\n  - \"Orders\" (TextView) id:com.whatsapp.w4b:id/title\n  - \"Events\" (TextView) id:com.whatsapp.w4b:id/title\n  - \"Settings X\" (TextView) id:com.whatsapp.w4b:id/title\n"
+  }
+}

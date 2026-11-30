@@ -140,7 +140,7 @@ export async function runStep(device, step, input = {}, {
         }
         if (screen.name === 'code_expired') return { status: 'done', outcome: 'code_expired', trace };
         if (screen.name === 'pin_entry') return { status: 'done', outcome: 'pin_needed', trace };
-        if (['restore_backup', 'profile', 'business_details', 'home'].includes(screen.name)) return { status: 'done', outcome: 'registered', trace };
+        if (['restore_backup', 'profile', 'business_details', 'backup_setup', 'home'].includes(screen.name)) return { status: 'done', outcome: 'registered', trace };
         throw new Help('unexpected_screen', screen.name);
       }
 
@@ -157,7 +157,7 @@ export async function runStep(device, step, input = {}, {
           return { status: 'done', outcome: 'wrong_pin', trace };
         }
         if (screen.name === 'pin_entry') { await poll(); continue; }
-        if (['restore_backup', 'profile', 'business_details', 'home'].includes(screen.name)) return { status: 'done', outcome: 'registered', trace };
+        if (['restore_backup', 'profile', 'business_details', 'backup_setup', 'home'].includes(screen.name)) return { status: 'done', outcome: 'registered', trace };
         throw new Help('unexpected_screen', screen.name);
       }
 
@@ -174,6 +174,7 @@ export async function runStep(device, step, input = {}, {
           continue;
         }
         if (screen.name === 'business_details') { await tap(screen.nodes, CONTROLS.nextText, CONTROLS.skip, CONTROLS.notNow); continue; }
+        if (screen.name === 'backup_setup') { await tap(screen.nodes, CONTROLS.backupNotNow); continue; }
         throw new Help('unexpected_screen', screen.name);
       }
 
@@ -181,10 +182,18 @@ export async function runStep(device, step, input = {}, {
         if (state.typed && (screen.name === 'linked_devices' || screen.name === 'home')) return { status: 'done', outcome: 'linked', trace };
         if (state.typed && screen.name === 'pairing_entry') { await poll(); continue; }
         if (visits > MAX_SAME_SCREEN) throw new Help('stuck', screen.name);
+        if (screen.name === 'backup_setup') { await tap(screen.nodes, CONTROLS.backupNotNow); continue; }
         if (screen.name === 'home') { await tap(screen.nodes, CONTROLS.moreOptions); continue; }
+        // On a DuoPlus phone the menu rows are not clickable elements (see screens.mjs): control_missing, a person.
         if (screen.name === 'menu') { await tap(screen.nodes, CONTROLS.linkedDevices); continue; }
+        if (screen.name === 'settings') { await tap(screen.nodes, CONTROLS.settingsLinkedDevices); continue; }
         if (screen.name === 'linked_devices') { await tap(screen.nodes, CONTROLS.linkDevice); continue; }
-        if (screen.name === 'link_scanner') { await tap(screen.nodes, CONTROLS.linkWithNumber); continue; }
+        if (screen.name === 'link_scanner') {
+          // The camera hint's OK first: recorded, the link under it did not always react while the hint was up.
+          if (hasControl(screen.nodes, CONTROLS.scannerOk)) { await tap(screen.nodes, CONTROLS.scannerOk); continue; }
+          await tap(screen.nodes, CONTROLS.linkWithNumber);
+          continue;
+        }
         if (screen.name === 'confirm_number') { await tap(screen.nodes, CONTROLS.dialogOk); continue; }
         if (screen.name === 'pairing_entry') {
           if (typeof input.getPairingCode !== 'function') throw new Help('pairing_code_unavailable', screen.name);
@@ -192,8 +201,9 @@ export async function runStep(device, step, input = {}, {
           try { pairing = await input.getPairingCode(); } catch { throw new Help('pairing_code_unavailable', screen.name); }
           const text = String(pairing ?? '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
           if (!/^[0-9A-Z]{8}$/.test(text)) throw new Help('pairing_code_invalid', screen.name);
-          actions += 1;
-          await device.type(text, { clearFirst: true });
+          // Eight boxes: the first is tapped, then all eight characters are typed. ASSUMED: WhatsApp moves to
+          // the next box by itself (not recorded; it needs a pairing code from a gateway).
+          await type(screen.nodes, CONTROLS.pairingFirstBox, text);
           state.typed = true;
           await device.wait(settleMs);
           continue;

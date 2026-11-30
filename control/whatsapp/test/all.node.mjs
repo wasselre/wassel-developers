@@ -7,5 +7,6 @@ import './duoplus-agent.node.mjs';
 import './line-service.node.mjs';
 import './placement-tenant.node.mjs';
 import './probe.node.mjs';
+import './recorded-screens.node.mjs';
 import './regression.node.mjs';
 import './stock-usage-power-wipe.node.mjs';

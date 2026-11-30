@@ -1,0 +1,16 @@
+{
+  "label": "recorded from a real DuoPlus cloud phone; personal data removed",
+  "screen": "welcome",
+  "recordedOn": "2026-11-30",
+  "device": "DuoPlus cloud phone, Android 15, English (en-GB), Saudi proxy",
+  "whatsappBusiness": "older build installed on the phone in October 2026",
+  "reachedBy": "Settings > account switcher > Add WhatsApp Business account",
+  "removed": "nothing",
+  "answer": {
+    "success": true,
+    "lang": "en",
+    "current_app": "com.whatsapp.w4b",
+    "result_text": "",
+    "message": "Current screen interactive elements:\n\n[Buttons]\n  - \"AGREE AND CONTINUE\" (Button) id:com.whatsapp.w4b:id/eula_accept [clickable]\n  - [Back] (ImageButton) id:com.whatsapp.w4b:id/wds_toolbar_nav_button [clickable]\n\n[Images/Icons]\n  - [More options] (ImageView) id:com.whatsapp.w4b:id/menuitem_overflow [clickable] [long-clickable]\n\n[Other Elements]\n  - [Learn more] (View) [clickable]\n  - [WhatsApp Business App Privacy Policy] (View) [clickable]\n  - [WhatsApp Business Terms of Service] (View) [clickable]\n\n[Text Information]\n  - \"Add an account\" (TextView) id:com.whatsapp.w4b:id/smb_title\n  - \"A simple, secure and reliable way for your busines...\" (TextView) id:com.whatsapp.w4b:id/smb_subtitle\n  - \"To help improve experiences for you and your custo...\" (TextView) id:com.whatsapp.w4b:id/eula_smb_disclosures\n  - \"Please read our WhatsApp Business App Privacy Poli...\" (TextView) id:com.whatsapp.w4b:id/eula_view\n"
+  }
+}

@@ -1,11 +1,21 @@
 // The WhatsApp Business screens the automation knows, and the controls it uses on each.
 //
-// ASSUMED — confirm with DuoPlus: every resource id and English label below. They come from WhatsApp
-// Business's public registration and Linked-devices screens as Wassel's people have used them, not from a
-// recording of a DuoPlus phone. The phone's locale is set to English when the proxy is initialized
-// (`initProxy` `locale.language`), so English labels are what the screen should show. Recordings from a real
-// DuoPlus phone (owner step: a DuoPlus account) replace `scripts/*.json` and adjust this table; until then an
-// unknown screen is never tapped blindly — the order goes to a Wassel person ("needs help").
+// RECORDED 2026-11-30 (board step G3) on a real DuoPlus cloud phone (Android 15, English): the screens marked
+// `recorded: true` and the controls marked RECORDED below come from DuoPlus get_ui_state answers, saved without
+// personal data in `fixtures/recorded/` (WhatsApp Business 2.26.45.80 and the older build that phone had before).
+// The start screens were reached through WhatsApp's own "Add account", so no number was registered.
+//
+// ASSUMED — confirm with a recording: every screen without `recorded: true` and every control without RECORDED.
+// They need a number that receives the SMS code (the code, PIN, Restore backup, profile and business screens),
+// a fresh install (the notification permission prompt), or a refusal WhatsApp only shows to some numbers
+// (banned, too many attempts). The phone's locale is set to English when the proxy is initialized
+// (`initProxy` `locale.language`), so English labels are what the screen shows. An unknown screen is never
+// tapped blindly: the order goes to a Wassel person ("needs help").
+//
+// DuoPlus limit found while recording: CLICK_ELEMENT on a row of a pop-up menu (WhatsApp's ⋮ menu) taps the
+// middle of the menu, whichever row is named, by text, resource id or element_order. So the robot cannot open
+// "Linked devices" from the menu yet: the menu rows are listed without [clickable], `hasControl` refuses them,
+// and the step goes to a person at screen `menu`. CLICK_COORDINATE is exact, but get_ui_state gives no bounds.
 
 export const WA_BUSINESS = 'com.whatsapp.w4b';
 const id = (name) => `${WA_BUSINESS}:id/${name}`;
@@ -14,49 +24,71 @@ const id = (name) => `${WA_BUSINESS}:id/${name}`;
  * Each screen: `when` is a list of alternatives; one alternative matches when all its parts match a node.
  * A part is { resourceId } (exact), { text } (case-insensitive substring), or { contentDesc } (substring).
  * Order matters: the first screen that matches wins, so dialogs and refusals come before the screens behind them.
+ * DuoPlus cuts long texts to about 50 characters ("…became out of da..."), so a text part should be an early phrase.
  */
 export const SCREENS = [
   { name: 'banned', when: [[{ text: 'not allowed to use WhatsApp' }], [{ text: 'This account can no longer use WhatsApp' }], [{ text: 'is banned' }]] },
-  { name: 'update_required', when: [[{ text: 'out of date' }], [{ text: 'update WhatsApp' }], [{ text: 'Update required' }]] },
+  // Recorded twice: the hard stop ("This version of WhatsApp Business became out of date", DOWNLOAD) and the
+  // warning dialog ("This version of WhatsApp needs to be updated in 2 …", Cancel / Update). Both go to a person:
+  // an app that expires in days would take the client's line down with it.
+  {
+    name: 'update_required',
+    recorded: true,
+    when: [[{ resourceId: id('software_too_old_title') }], [{ text: 'update WhatsApp' }], [{ text: 'out of date' }], [{ text: 'needs to be updated' }], [{ text: 'Update required' }]],
+  },
   { name: 'too_many_attempts', when: [[{ text: 'too many times' }], [{ text: 'Try again in' }], [{ text: 'wait before requesting' }]] },
   { name: 'code_wrong', when: [[{ text: 'code you entered is incorrect' }], [{ text: 'Wrong code' }], [{ text: 'invalid code' }]] },
   { name: 'code_expired', when: [[{ text: 'code has expired' }], [{ text: 'code expired' }]] },
   { name: 'pin_wrong', when: [[{ text: 'Wrong PIN' }], [{ text: 'PIN is incorrect' }]] },
   { name: 'confirm_number', when: [[{ text: 'Is this OK' }, { resourceId: 'android:id/button1' }], [{ text: 'correct number' }, { resourceId: 'android:id/button1' }]] },
   { name: 'permission_prompt', when: [[{ resourceId: 'com.android.permissioncontroller:id/permission_deny_button' }], [{ text: 'Not now' }, { text: 'contacts' }]] },
-  { name: 'welcome', when: [[{ resourceId: id('eula_accept') }], [{ text: 'Agree and continue' }]] },
-  { name: 'phone_entry', when: [[{ resourceId: id('registration_cc') }, { resourceId: id('registration_phone') }]] },
+  // After sign-up WhatsApp offers Google storage backup; the phone has no Google account for it, so: NOT NOW.
+  { name: 'backup_setup', recorded: true, when: [[{ resourceId: id('gdrive_new_user_setup_not_now_btn') }], [{ text: 'Back up your messages and media' }]] },
+  // Recorded through "Add account" (title "Add an account"); a fresh install shows the same button.
+  { name: 'welcome', recorded: true, when: [[{ resourceId: id('eula_accept') }], [{ text: 'Agree and continue' }]] },
+  // The country code box came prefilled "Saudi Arabia, plus 966" behind the Saudi proxy and SIM.
+  { name: 'phone_entry', recorded: true, when: [[{ resourceId: id('registration_cc') }, { resourceId: id('registration_phone') }]] },
   { name: 'pin_entry', when: [[{ text: 'Two-step verification' }, { text: 'PIN' }], [{ resourceId: id('verify_pin_input') }]] },
   { name: 'code_entry', when: [[{ resourceId: id('verify_sms_code_input') }], [{ text: 'Verifying your number' }], [{ text: 'Enter 6-digit code' }]] },
   { name: 'restore_backup', when: [[{ text: 'Restore backup' }, { text: 'Skip' }], [{ resourceId: id('perform_restore') }]] },
   { name: 'profile', when: [[{ resourceId: id('registration_name') }], [{ text: 'Business name' }, { text: 'Next' }]] },
   { name: 'business_details', when: [[{ text: 'Business category' }], [{ text: 'Business type' }]] },
-  { name: 'pairing_entry', when: [[{ text: 'Enter code' }, { resourceId: id('enter_code_boxes') }], [{ text: 'Enter code shown on' }]] },
-  { name: 'link_scanner', when: [[{ text: 'Link with phone number instead' }], [{ text: 'Scan QR code' }]] },
-  { name: 'linked_devices', when: [[{ text: 'Linked devices' }, { text: 'Link a device' }]] },
-  { name: 'menu', when: [[{ text: 'Linked devices' }, { text: 'Settings' }]] },
-  { name: 'home', when: [[{ contentDesc: 'More options' }, { text: 'Chats' }], [{ resourceId: id('menuitem_overflow') }]] },
+  // "Enter code": eight separate boxes described "Enter 8-character code, 1 of 8" … "8 of 8", with no resource id.
+  { name: 'pairing_entry', recorded: true, when: [[{ resourceId: id('enter_code_description') }], [{ contentDesc: 'Enter 8-character code' }]] },
+  { name: 'link_scanner', recorded: true, when: [[{ resourceId: id('bottom_banner') }, { text: 'Link with phone number instead' }], [{ text: 'Scan QR code' }]] },
+  // "LINK A DEVICE" before the update, "Link a device" after it; the same id both times.
+  { name: 'linked_devices', recorded: true, when: [[{ resourceId: id('link_device_button') }], [{ text: 'Linked devices' }, { text: 'Link a device' }]] },
+  // Settings also lists "Linked devices" and is titled "Settings", so it must come before the menu.
+  { name: 'settings', recorded: true, when: [[{ resourceId: id('settings_linked_devices_row') }]] },
+  // The ⋮ menu: "Settings" is a text row before 2.26.45.80 and a [Settings] button (menuitem_settings) from it.
+  { name: 'menu', recorded: true, when: [[{ text: 'Linked devices' }, { text: 'Settings' }], [{ text: 'Linked devices' }, { resourceId: id('menuitem_settings') }]] },
+  // The Chats tab: the ⋮ button and the New chat button.
+  { name: 'home', recorded: true, when: [[{ resourceId: id('menuitem_overflow') }, { resourceId: id('fab') }]] },
 ];
 
-/** The controls the automation acts on. Same caveat as above. */
+/** The controls the automation acts on. RECORDED ones were seen on the phone; the rest are ASSUMED. */
 export const CONTROLS = {
-  agree: { resourceId: id('eula_accept') },
-  agreeText: { text: 'Agree and continue' },
-  countryCode: { resourceId: id('registration_cc') },
-  phoneNumber: { resourceId: id('registration_phone') },
-  next: { resourceId: id('registration_submit') },
-  nextText: { text: 'Next' },
-  dialogOk: { resourceId: 'android:id/button1' },
+  agree: { resourceId: id('eula_accept') }, // RECORDED
+  agreeText: { text: 'Agree and continue' }, // RECORDED (all capitals before 2.26.45.80)
+  countryCode: { resourceId: id('registration_cc') }, // RECORDED
+  phoneNumber: { resourceId: id('registration_phone') }, // RECORDED
+  next: { resourceId: id('registration_submit') }, // RECORDED: the clickable frame around the Next button
+  nextText: { text: 'Next' }, // RECORDED: the button itself (id button_view)
+  dialogOk: { resourceId: 'android:id/button1' }, // RECORDED on WhatsApp's own dialogs (Update); ASSUMED on the number check
   permissionDeny: { resourceId: 'com.android.permissioncontroller:id/permission_deny_button' },
   notNow: { text: 'Not now' },
+  backupNotNow: { resourceId: id('gdrive_new_user_setup_not_now_btn') }, // RECORDED
   codeInput: { resourceId: id('verify_sms_code_input') },
   pinInput: { resourceId: id('verify_pin_input') },
   skip: { text: 'Skip' },
   businessName: { resourceId: id('registration_name') },
-  moreOptions: { contentDesc: 'More options' },
-  linkedDevices: { text: 'Linked devices' },
-  linkDevice: { text: 'Link a device' },
-  linkWithNumber: { text: 'Link with phone number instead' },
+  moreOptions: { resourceId: id('menuitem_overflow') }, // RECORDED (content description "More options")
+  linkedDevices: { text: 'Linked devices' }, // RECORDED label; see the pop-up menu limit above
+  settingsLinkedDevices: { resourceId: id('settings_linked_devices_row') }, // RECORDED
+  linkDevice: { resourceId: id('link_device_button') }, // RECORDED
+  scannerOk: { resourceId: id('ok') }, // RECORDED: the hint over the camera; tapped before the link below
+  linkWithNumber: { resourceId: id('bottom_banner') }, // RECORDED: "Link with phone number instead"
+  pairingFirstBox: { contentDesc: 'Enter 8-character code, 1 of 8' }, // RECORDED
   resendSms: { text: 'Resend SMS' },
 };
 

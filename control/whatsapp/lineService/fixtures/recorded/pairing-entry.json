@@ -1,0 +1,16 @@
+{
+  "label": "recorded from a real DuoPlus cloud phone; personal data removed",
+  "screen": "pairing_entry",
+  "recordedOn": "2026-11-30",
+  "device": "DuoPlus cloud phone, Android 15, English (en-GB), Saudi proxy",
+  "whatsappBusiness": "2.26.45.80",
+  "reachedBy": "OK on the camera hint, then Link with phone number instead (no code typed)",
+  "removed": "nothing",
+  "answer": {
+    "success": true,
+    "lang": "en",
+    "current_app": "com.whatsapp.w4b",
+    "result_text": "",
+    "message": "Current screen interactive elements:\n\n[Buttons]\n  - [Back] (ImageButton) id:com.whatsapp.w4b:id/wds_toolbar_nav_button [clickable]\n\n[Input Fields]\n  - [Enter 8-character code, 1 of 8] (EditText) [clickable]\n  - [Enter 8-character code, 2 of 8] (EditText) [clickable]\n  - [Enter 8-character code, 3 of 8] (EditText) [clickable]\n  - [Enter 8-character code, 4 of 8] (EditText) [clickable]\n  - [Enter 8-character code, 5 of 8] (EditText) [clickable]\n  - [Enter 8-character code, 6 of 8] (EditText) [clickable]\n  - [Enter 8-character code, 7 of 8] (EditText) [clickable]\n  - [Enter 8-character code, 8 of 8] (EditText) [clickable]\n\n[Other Elements]\n  - [Learn more] (View) [clickable]\n\n[Text Information]\n  - \"Enter code\" (TextView)\n  - \"To get your code: Go to WhatsApp on the web or on ...\" (TextView) id:com.whatsapp.w4b:id/enter_code_description\n  - \"Never enter a code if you didn’t request it.\" (TextView) id:com.whatsapp.w4b:id/enter_code_hint\n"
+  }
+}

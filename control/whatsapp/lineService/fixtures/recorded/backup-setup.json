@@ -1,0 +1,16 @@
+{
+  "label": "recorded from a real DuoPlus cloud phone; personal data removed",
+  "screen": "backup_setup",
+  "recordedOn": "2026-11-30",
+  "device": "DuoPlus cloud phone, Android 15, English (en-GB), Saudi proxy",
+  "whatsappBusiness": "older build installed on the phone in October 2026",
+  "reachedBy": "the first screen after opening the app; left there after sign-up in October",
+  "removed": "nothing",
+  "answer": {
+    "success": true,
+    "lang": "en",
+    "current_app": "com.whatsapp.w4b",
+    "result_text": "",
+    "message": "Current screen interactive elements:\n\n[Buttons]\n  - [Google Account,None selected] (Button) id:com.whatsapp.w4b:id/settings_gdrive_change_account_view [clickable]\n  - [Automatic backups,Daily] (Button) id:com.whatsapp.w4b:id/settings_gdrive_change_frequency_view [clickable]\n  - \"DONE\" (Button) id:com.whatsapp.w4b:id/gdrive_new_user_setup_btn [clickable]\n  - \"NOT NOW\" (Button) id:com.whatsapp.w4b:id/gdrive_new_user_setup_not_now_btn [clickable]\n\n[Other Elements]\n  - [Include video in chats] (LinearLayout) id:com.whatsapp.w4b:id/include_video_setting [clickable]\n  - [Back up using cellular] (LinearLayout) id:com.whatsapp.w4b:id/settings_gdrive_network_settings_view [clickable]\n\n[Text Information]\n  - \"Google storage backup\" (TextView)\n  - \"Back up your messages and media\" (TextView) id:com.whatsapp.w4b:id/header_textview\n  - \"Back up your chats and media to the cloud so you d...\" (TextView) id:com.whatsapp.w4b:id/sub_header_textview\n  - \"Google Account\" (TextView) id:com.whatsapp.w4b:id/row_text\n  - \"None selected\" (TextView) id:com.whatsapp.w4b:id/row_subtext\n  - \"Automatic backups\" (TextView) id:com.whatsapp.w4b:id/row_text\n  - \"Daily\" (TextView) id:com.whatsapp.w4b:id/row_subtext\n  - \"Include video in chats\" (TextView) id:com.whatsapp.w4b:id/row_text\n  - \"Back up using cellular\" (TextView) id:com.whatsapp.w4b:id/row_text\n  - \"End-to-end encryption\" (TextView) id:com.whatsapp.w4b:id/header_textview\n  - \"For added security, you can protect your backup wi...\" (TextView) id:com.whatsapp.w4b:id/sub_header_textview\n"
+  }
+}

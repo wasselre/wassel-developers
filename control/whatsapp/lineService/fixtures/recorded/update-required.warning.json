@@ -1,0 +1,16 @@
+{
+  "label": "recorded from a real DuoPlus cloud phone; personal data removed",
+  "screen": "update_required",
+  "recordedOn": "2026-11-30",
+  "device": "DuoPlus cloud phone, Android 15, English (en-GB), Saudi proxy",
+  "whatsappBusiness": "older build installed on the phone in October 2026",
+  "reachedBy": "opening the app after NOT NOW on the backup offer",
+  "removed": "nothing",
+  "answer": {
+    "success": true,
+    "lang": "en",
+    "current_app": "com.whatsapp.w4b",
+    "result_text": "",
+    "message": "Current screen interactive elements:\n\n[Buttons]\n  - \"Cancel\" (Button) id:android:id/button2 [clickable]\n  - \"Update\" (Button) id:android:id/button1 [clickable]\n\n[Text Information]\n  - \"Update WhatsApp\" (TextView) id:com.whatsapp.w4b:id/alertTitle\n  - \"This version of WhatsApp needs to be updated in 2 ...\" (TextView) id:android:id/message\n"
+  }
+}

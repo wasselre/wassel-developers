@@ -1,0 +1,16 @@
+{
+  "label": "recorded from a real DuoPlus cloud phone; personal data removed",
+  "screen": "linked_devices",
+  "recordedOn": "2026-11-30",
+  "device": "DuoPlus cloud phone, Android 15, English (en-GB), Saudi proxy",
+  "whatsappBusiness": "2.26.45.80",
+  "reachedBy": "Linked devices",
+  "removed": "linked device name",
+  "answer": {
+    "success": true,
+    "lang": "en",
+    "current_app": "com.whatsapp.w4b",
+    "result_text": "",
+    "message": "Current screen interactive elements:\n\n[Buttons]\n  - [Back] (ImageButton) id:com.whatsapp.w4b:id/wds_toolbar_nav_button [clickable]\n  - \"Link a device\" (Button) id:com.whatsapp.w4b:id/link_device_button [clickable]\n  - \"Link more with Meta One\" (Button) id:com.whatsapp.w4b:id/get_meta_verified_button [clickable]\n\n[Other Elements]\n  - (no text) (FrameLayout) [clickable]\n\n[Text Information]\n  - \"Linked devices\" (TextView)\n  - \"1 of 4 devices linked.\" (TextView) id:com.whatsapp.w4b:id/header_text\n  - \"LINKED DEVICES\" (TextView)\n  - \"Tap a device to edit or remove it\" (TextView)\n  - \"[device name]\" (TextView) id:com.whatsapp.w4b:id/name\n  - \"Logged out\" (TextView) id:com.whatsapp.w4b:id/status\n  - \"Devices can access all account messages. Customers...\" (TextView) id:com.whatsapp.w4b:id/footer_text_view\n"
+  }
+}

@@ -23,16 +23,62 @@ export function xmlNodes(xml) {
   });
 }
 
+// One element line of a get_ui_state listing: `- <label> (<Class>) [id:<resource-id>] [clickable] [long-clickable]`,
+// where the label is "text", [content description] or (no text). Parsed from the end, so a label may contain
+// brackets or parentheses of its own.
+const LISTING_LINE = /^\s*-\s+(.*)\s+\(([A-Za-z][\w.$]*)\)(?:\s+id:(\S+))?((?:\s+\[[a-z-]+\])*)\s*$/;
+
 /**
- * The element tree of a get_ui_state answer, as flat nodes.
- * ASSUMED — confirm with DuoPlus: the page names no field for the tree. This accepts a uiautomator XML string
- * (in `result_text`, `ui_tree` or `xml`) or an array of elements under `elements`, `nodes`, `ui_tree`,
- * `a11y_tree` or `children`, with text / resource_id / content_desc / class_name in snake or camel case.
+ * The element listing DuoPlus's get_ui_state returns, as flat nodes. RECORDED 2026-11-30 on a real DuoPlus
+ * phone: the answer's `message` (with `result_text` empty) reads
+ *   Current screen interactive elements:
+ *   [Buttons]
+ *     - "Agree and continue" (Button) id:com.whatsapp.w4b:id/eula_accept [clickable]
+ *   [Input Fields]
+ *     - "Phone number" (EditText) id:com.whatsapp.w4b:id/registration_phone [clickable] [long-clickable]
+ *   [Text Information]
+ *     - "Enter your phone number" (TextView) id:com.whatsapp.w4b:id/register_phone_toolbar_title
+ * Long texts are cut to about 50 characters and end in "...". There are no bounds, so a node cannot be tapped
+ * by position. An element without [clickable] (a pop-up menu row, a plain text) is not clickable.
+ */
+export function listingNodes(text) {
+  if (typeof text !== 'string') return [];
+  const nodes = [];
+  for (const line of text.split('\n')) {
+    const match = LISTING_LINE.exec(line);
+    if (!match) continue;
+    const [, label, className, resourceId = '', flags] = match;
+    const quoted = /^"(.*)"$/s.exec(label);
+    const bracketed = /^\[(.*)\]$/s.exec(label);
+    nodes.push({
+      text: quoted ? quoted[1] : '',
+      resourceId,
+      contentDesc: bracketed ? bracketed[1] : '',
+      className,
+      clickable: /\[clickable\]/.test(flags),
+      bounds: '',
+    });
+  }
+  return nodes;
+}
+
+function isListing(value) {
+  return typeof value === 'string' && /^\s*-\s+.*\([A-Za-z][\w.$]*\)/m.test(value);
+}
+
+/**
+ * The elements of a get_ui_state answer, as flat nodes.
+ * RECORDED: DuoPlus answers with the text listing above in `message` (see `listingNodes`). Also accepted, for
+ * other gateways and older answers: a uiautomator XML string (in `result_text`, `ui_tree` or `xml`) or an array
+ * of elements under `elements`, `nodes`, `ui_tree`, `a11y_tree` or `children`.
  */
 export function uiNodes(state) {
   if (!state || typeof state !== 'object') return [];
   for (const field of ['ui_tree', 'xml', 'result_text']) {
     if (typeof state[field] === 'string' && state[field].includes('<node')) return xmlNodes(state[field]);
+  }
+  for (const field of ['message', 'result_text']) {
+    if (isListing(state[field])) return listingNodes(state[field]);
   }
   const out = [];
   const walk = (value) => {

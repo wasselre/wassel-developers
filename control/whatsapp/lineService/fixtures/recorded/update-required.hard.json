@@ -1,0 +1,16 @@
+{
+  "label": "recorded from a real DuoPlus cloud phone; personal data removed",
+  "screen": "update_required",
+  "recordedOn": "2026-11-30",
+  "device": "DuoPlus cloud phone, Android 15, English (en-GB), Saudi proxy",
+  "whatsappBusiness": "older build installed on the phone in October 2026",
+  "reachedBy": "Agree and continue on the Add account terms, before the update",
+  "removed": "nothing",
+  "answer": {
+    "success": true,
+    "lang": "en",
+    "current_app": "com.whatsapp.w4b",
+    "result_text": "",
+    "message": "Current screen interactive elements:\n\n[Buttons]\n  - \"DOWNLOAD\" (Button) id:com.whatsapp.w4b:id/download [clickable]\n\n[Images/Icons]\n  - (no text) (ImageView) id:com.whatsapp.w4b:id/update_whatsapp [clickable]\n\n[Text Information]\n  - \"Update WhatsApp\" (TextView) id:com.whatsapp.w4b:id/software_too_old_title\n  - \"This version of WhatsApp Business became out of da...\" (TextView) id:com.whatsapp.w4b:id/software_too_old\n  - \"Your device's date is 30 Nov 2026. If this is inco...\" (TextView) id:com.whatsapp.w4b:id/current_date\n"
+  }
+}

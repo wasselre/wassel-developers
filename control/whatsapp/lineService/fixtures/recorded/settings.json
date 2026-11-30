@@ -1,0 +1,16 @@
+{
+  "label": "recorded from a real DuoPlus cloud phone; personal data removed",
+  "screen": "settings",
+  "recordedOn": "2026-11-30",
+  "device": "DuoPlus cloud phone, Android 15, English (en-GB), Saudi proxy",
+  "whatsappBusiness": "older build installed on the phone in October 2026",
+  "reachedBy": "Settings from the ⋮ menu (opened by a position click)",
+  "removed": "business name",
+  "answer": {
+    "success": true,
+    "lang": "en",
+    "current_app": "com.whatsapp.w4b",
+    "result_text": "",
+    "message": "Current screen interactive elements:\n\n[Buttons]\n  - [Back] (ImageButton) id:com.whatsapp.w4b:id/wds_toolbar_nav_button [clickable]\n  - [Search] (Button) id:com.whatsapp.w4b:id/menuitem_search [clickable]\n  - \"RESERVE USERNAME\" (Button) id:com.whatsapp.w4b:id/settings_username_entrypoint_button [clickable]\n  - [Subscriptions,Explore premium benefits] (Button) id:com.whatsapp.w4b:id/subscriptions_row_item [clickable]\n  - [Linked devices,Use WhatsApp on other devices] (Button) id:com.whatsapp.w4b:id/settings_linked_devices_row [clickable]\n  - [Account,Security notifications, change number] (Button) id:com.whatsapp.w4b:id/settings_account_info [clickable]\n  - [Privacy,Blocked accounts, disappearing messages] (Button) id:com.whatsapp.w4b:id/privacy_preference [clickable]\n  - [Lists,Manage people and groups] (Button) id:com.whatsapp.w4b:id/settings_lists_inflated [clickable]\n  - [Chats,Theme, wallpapers, chat history] (Button) id:com.whatsapp.w4b:id/settings_chat [clickable]\n\n[Images/Icons]\n  - [You] (ImageView) id:com.whatsapp.w4b:id/profile_info_photo\n  - [QR code] (ImageView) id:com.whatsapp.w4b:id/profile_info_qr_code [clickable]\n  - [Button to switch or add an account] (ImageView) id:com.whatsapp.w4b:id/account_switcher_button\n\n[Other Elements]\n  - (no text) (LinearLayout) id:com.whatsapp.w4b:id/profile_info [clickable]\n  - (no text) (RelativeLayout) id:com.whatsapp.w4b:id/account_switcher_button_layout [clickable]\n\n[Text Information]\n  - \"Settings\" (TextView)\n  - \"[business name]\" (TextView) id:com.whatsapp.w4b:id/profile_info_name\n  - \"Subscriptions\" (TextView) id:com.whatsapp.w4b:id/row_text\n  - \"Explore premium benefits\" (TextView) id:com.whatsapp.w4b:id/row_subtext\n  - \"Linked devices\" (TextView) id:com.whatsapp.w4b:id/row_text\n  - \"Use WhatsApp on other devices\" (TextView) id:com.whatsapp.w4b:id/row_subtext\n  - \"Account\" (TextView) id:com.whatsapp.w4b:id/row_text\n  - \"Security notifications, change number\" (TextView) id:com.whatsapp.w4b:id/row_subtext\n  - \"Privacy\" (TextView) id:com.whatsapp.w4b:id/row_text\n  - \"Blocked accounts, disappearing messages\" (TextView) id:com.whatsapp.w4b:id/row_subtext\n  - \"Lists\" (TextView) id:com.whatsapp.w4b:id/row_text\n  - \"Manage people and groups\" (TextView) id:com.whatsapp.w4b:id/row_subtext\n"
+  }
+}

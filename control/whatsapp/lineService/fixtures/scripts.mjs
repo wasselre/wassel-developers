@@ -1,6 +1,9 @@
-// SYNTHETIC SCRIPTS, NOT RECORDED FROM A DEVICE. They replay the WhatsApp Business screens as screens.mjs
-// expects them (ASSUMED — confirm with DuoPlus). Once the owner creates a DuoPlus account, recordings of a real
-// phone (get_ui_state answers saved per step) replace these and the selector table is corrected to match.
+// SYNTHETIC SCRIPTS, NOT RECORDED FROM A DEVICE. They replay a whole setup so the runner's steps can be tested.
+// Screens recorded on a real DuoPlus phone (fixtures/recorded/, 2026-11-30) are mirrored here with their real
+// resource ids: welcome, number, backup offer, home, Linked devices, the scanner and the pairing-code screen.
+// The rest (number check, code, PIN, Restore backup, profile, business) are still guesses until a number that
+// gets the SMS is recorded. One deliberate difference: here the ⋮ menu's "Linked devices" row can be tapped,
+// so the later steps stay covered; on a real DuoPlus phone it cannot (see screens.mjs and the recorded tests).
 export const SYNTHETIC_LABEL = 'synthetic script, not recorded from a device';
 
 const W = 'com.whatsapp.w4b:id/';
@@ -33,14 +36,22 @@ const screens = {
   pin_wrong: { nodes: [t('Wrong PIN. Try again.'), { resourceId: 'android:id/button1', text: 'OK' }], on: { 'tap:android:id/button1': 'pin_screen_after_code' } },
   restore: { nodes: [t('Restore backup'), t('Skip'), t('Restore')], on: { 'tap:Skip': 'profile' } },
   profile: { nodes: [t('Profile info'), r('registration_name'), r('registration_submit', { text: 'Next' })], on: { [`tap:${W}registration_submit`]: 'business' } },
-  business: { nodes: [t('Business category'), t('Next')], on: { 'tap:Next': 'home' } },
-  home: { nodes: [t('WhatsApp Business'), t('Chats'), { contentDesc: 'More options' }], on: { 'tap:More options': 'menu' } },
+  business: { nodes: [t('Business category'), t('Next')], on: { 'tap:Next': 'backup' } },
+  backup: {
+    nodes: [t('Back up your messages and media'), r('gdrive_new_user_setup_btn', { text: 'DONE' }), r('gdrive_new_user_setup_not_now_btn', { text: 'NOT NOW' })],
+    on: { [`tap:${W}gdrive_new_user_setup_not_now_btn`]: 'home' },
+  },
+  home: { nodes: [t('Chats'), r('menuitem_overflow', { contentDesc: 'More options' }), r('fab', { contentDesc: 'New chat' })], on: { [`tap:${W}menuitem_overflow`]: 'menu' } },
   menu: { nodes: [t('New group'), t('Linked devices'), t('Settings')], on: { 'tap:Linked devices': 'linked_empty' } },
-  linked_empty: { nodes: [t('Linked devices'), t('Link a device'), t('Use WhatsApp on Web, Desktop, or other devices.')], on: { 'tap:Link a device': 'scanner' } },
-  scanner: { nodes: [t('Scan QR code'), t('Link with phone number instead')], on: { 'tap:Link with phone number instead': 'pairing' } },
-  pairing: { nodes: [t('Enter code shown on the other device'), t('Enter code'), r('enter_code_boxes')], on: { 'type=ABCD1234': 'pairing_wait' } },
-  pairing_wait: { nodes: [t('Enter code'), r('enter_code_boxes'), t('Logging in…')], on: { wait: { to: 'linked_one', after: 1 } } },
-  linked_one: { nodes: [t('Linked devices'), t('Link a device'), t('Device status'), t('Active now')], on: {} },
+  linked_empty: { nodes: [t('Linked devices'), r('link_device_button', { text: 'Link a device' }), t('Use WhatsApp on Web, Desktop, or other devices.')], on: { [`tap:${W}link_device_button`]: 'scanner' } },
+  scanner: { nodes: [t('Scan QR code'), r('ok', { text: 'OK' }), r('bottom_banner', { text: 'Link with phone number instead' })], on: { [`tap:${W}ok`]: 'scanner_ready' } },
+  scanner_ready: { nodes: [t('Scan QR code'), r('bottom_banner', { text: 'Link with phone number instead' })], on: { [`tap:${W}bottom_banner`]: 'pairing' } },
+  pairing: {
+    nodes: [t('Enter code'), r('enter_code_description', { text: 'To get your code: Go to WhatsApp on the web or on ...' }), { contentDesc: 'Enter 8-character code, 1 of 8' }, { contentDesc: 'Enter 8-character code, 2 of 8' }],
+    on: { 'type=ABCD1234': 'pairing_wait' },
+  },
+  pairing_wait: { nodes: [t('Enter code'), r('enter_code_description'), t('Logging in…')], on: { wait: { to: 'linked_one', after: 1 } } },
+  linked_one: { nodes: [t('Linked devices'), r('link_device_button', { text: 'Link a device' }), t('Device status'), t('Active now')], on: {} },
   banned: { nodes: [t('This account is not allowed to use WhatsApp due to spam.'), t('Support')], on: {} },
   update: { nodes: [t('This version of WhatsApp Business is out of date.'), t('Update')], on: {} },
   survey: { nodes: [t('Rate your experience'), t('Maybe later')], on: {} },

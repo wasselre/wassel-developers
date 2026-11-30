@@ -1,0 +1,16 @@
+{
+  "label": "recorded from a real DuoPlus cloud phone; personal data removed",
+  "screen": "home",
+  "recordedOn": "2026-11-30",
+  "device": "DuoPlus cloud phone, Android 15, English (en-GB), Saudi proxy",
+  "whatsappBusiness": "older build installed on the phone in October 2026",
+  "reachedBy": "Chats tab; chat rows removed before saving",
+  "removed": "chat rows",
+  "answer": {
+    "success": true,
+    "lang": "en",
+    "current_app": "com.whatsapp.w4b",
+    "result_text": "",
+    "message": "Current screen interactive elements:\n\n[Buttons]\n  - [dismiss] (Button) id:com.whatsapp.w4b:id/dismiss_icon [clickable]\n  - [Camera] (ImageButton) id:com.whatsapp.w4b:id/menuitem_camera [clickable]\n  - [Message your assistant] (ImageButton) id:com.whatsapp.w4b:id/fab_second [clickable] [long-clickable]\n  - [New chat] (ImageButton) id:com.whatsapp.w4b:id/fab [clickable]\n\n[Images/Icons]\n  - [More options] (ImageView) id:com.whatsapp.w4b:id/menuitem_overflow [clickable] [long-clickable]\n\n[Other Elements]\n  - [Search…] (LinearLayoutCompat) id:com.whatsapp.w4b:id/search_bar_inner_layout [clickable]\n  - (no text) (ViewGroup) id:com.whatsapp.w4b:id/wdsbanner [clickable]\n  - (no text) (FrameLayout) [clickable]\n  - (no text) (FrameLayout) [clickable]\n  - [Tools] (FrameLayout) [clickable]\n\n[Text Information]\n  - \"Search…\" (TextView) id:com.whatsapp.w4b:id/search_text\n  - \"Send your first broadcast\" (TextView) id:com.whatsapp.w4b:id/banner_header\n  - \"Reach customers with one message, right in their c...\" (TextView) id:com.whatsapp.w4b:id/banner_description\n  - \"Chats\" (TextView) id:com.whatsapp.w4b:id/navigation_bar_item_large_label_view\n  - \"Calls\" (TextView) id:com.whatsapp.w4b:id/navigation_bar_item_small_label_view\n  - \"Updates\" (TextView) id:com.whatsapp.w4b:id/navigation_bar_item_small_label_view\n  - \"Tools\" (TextView) id:com.whatsapp.w4b:id/navigation_bar_item_small_label_view\n"
+  }
+}

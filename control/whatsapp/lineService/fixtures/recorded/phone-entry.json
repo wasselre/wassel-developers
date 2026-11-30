@@ -1,0 +1,16 @@
+{
+  "label": "recorded from a real DuoPlus cloud phone; personal data removed",
+  "screen": "phone_entry",
+  "recordedOn": "2026-11-30",
+  "device": "DuoPlus cloud phone, Android 15, English (en-GB), Saudi proxy",
+  "whatsappBusiness": "2.26.45.80",
+  "reachedBy": "Agree and continue on the Add account terms (nothing typed, Next never tapped)",
+  "removed": "nothing",
+  "answer": {
+    "success": true,
+    "lang": "en",
+    "current_app": "com.whatsapp.w4b",
+    "result_text": "",
+    "message": "Current screen interactive elements:\n\n[Buttons]\n  - [Back] (ImageButton) id:com.whatsapp.w4b:id/wds_toolbar_nav_button [clickable]\n  - \"Next\" (Button) id:com.whatsapp.w4b:id/button_view [clickable]\n\n[Input Fields]\n  - \"Country code for Saudi Arabia, plus 966\" (EditText) id:com.whatsapp.w4b:id/registration_cc [clickable] [long-clickable]\n  - \"Phone number\" (EditText) id:com.whatsapp.w4b:id/registration_phone [clickable] [long-clickable]\n\n[Clickable Texts]\n  - \"Saudi Arabia\" (TextView) id:com.whatsapp.w4b:id/registration_country [clickable]\n\n[Images/Icons]\n  - [More options] (ImageView) id:com.whatsapp.w4b:id/menuitem_overflow [clickable] [long-clickable]\n\n[Other Elements]\n  - [Learn more] (View) [clickable]\n  - (no text) (FrameLayout) id:com.whatsapp.w4b:id/registration_submit [clickable]\n\n[Text Information]\n  - \"Enter your phone number\" (TextView) id:com.whatsapp.w4b:id/register_phone_toolbar_title\n  - \"WhatsApp will verify your account and may send acc...\" (TextView) id:com.whatsapp.w4b:id/description\n  - \"+\" (TextView)\n"
+  }
+}

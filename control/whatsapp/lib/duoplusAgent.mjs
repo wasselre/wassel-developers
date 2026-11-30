@@ -1,7 +1,9 @@
 // DuoPlus "AI-Controlled Cloud Phone API": the device-control gateway that reads the screen, taps, types
-// and presses keys on one cloud phone. Built to the published page, not observed live:
-// https://help.duoplus.net/docs/AIControlled-Cloud-Phone-API (read 2026-11-16). Anything the page does not
-// state is marked "ASSUMED — confirm with DuoPlus" here and in docs/whatsapp/providers/duoplus.md.
+// and presses keys on one cloud phone. Built to the published page
+// https://help.duoplus.net/docs/AIControlled-Cloud-Phone-API (read 2026-11-16) and used live on 2026-11-30
+// (board step G3, a real DuoPlus phone): get_ui_state, CLICK_ELEMENT, CLICK_COORDINATE, OPEN_APP, PAGE_BACK,
+// GO_TO_HOME and SLIDE_PAGE answered SUCCEEDED as documented. Anything still unseen is marked
+// "ASSUMED — confirm with DuoPlus" here and in docs/whatsapp/providers/duoplus.md.
 //
 // Rules taken from that page:
 // - one endpoint, POST https://agent-gateway.duoplus.net/agent-command, headers
@@ -142,8 +144,11 @@ export function createDuoPlusAgent({
     },
     /**
      * The screen: the parsed result of get_ui_state. The page sends it as the top-level `action` and as
-     * `payload.action`, with `lang`. ASSUMED — confirm with DuoPlus: the element tree's field name and shape
-     * (the page does not document them); `uiNodes()` in lineService/device.mjs accepts the likely shapes.
+     * `payload.action`, with `lang`. RECORDED 2026-11-30: the elements come as a text listing in `message`
+     * (`result_text` empty), with `current_app`, `snapshot_id`, `captured_at`, `snapshot_age_ms` and
+     * `snapshot_cached`, and no bounds; `uiNodes()` in lineService/device.mjs reads it. No screenshot was sent.
+     * Seen live: CLICK_ELEMENT on a pop-up menu row taps the menu's middle (lineService/screens.mjs), and
+     * KEYBOARD_OPERATION `tab` is refused while a menu is open.
      */
     async uiState() {
       const answer = await submit({ action: 'get_ui_state', payload: { task_type: 'ai', action: 'get_ui_state', lang } }, { stateChanging: false });

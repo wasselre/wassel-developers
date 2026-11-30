@@ -195,6 +195,8 @@ export function withTimeBudget(device, { deadline, now, minActionMs = MIN_ACTION
     async openApp(name) { guard(minActionMs); return device.openApp(name); },
     async back() { guard(minActionMs); return device.back(); },
     async wait(ms) { guard(minActionMs + Number(ms ?? 0)); return device.wait(ms); },
+    // Tapping by position (the ⋮ menu's rows) only where the phone can do it; the runner hands over otherwise.
+    ...(typeof device.tapAt === 'function' ? { async tapAt(selector) { guard(minActionMs); return device.tapAt(selector); } } : {}),
   };
 }
 
@@ -316,7 +318,8 @@ async function automationFor({ deps, switches, allowed }) {
         apiKey: switches.duoplusApiKey, region: item.region, cloudIp: item.ip,
         fetchImpl: fetchUntil(deps.fetch, { deadline: deadline + QUERY_GRACE_MS, now: deps.now }),
       });
-      return withTimeBudget(createDuoPlusDevice({ agent, phoneId: duoplusId }), { deadline, now: deps.now });
+      // The OpenAPI client and the phone's Android version let the robot read real positions (the ⋮ menu).
+      return withTimeBudget(createDuoPlusDevice({ agent, phoneId: duoplusId, duoplus, os: item.os ?? null }), { deadline, now: deps.now });
     },
     defer(task) {
       const run = Promise.resolve().then(task).catch(() => {

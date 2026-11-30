@@ -396,6 +396,13 @@ test('time budget helpers: refuse a phone action without enough time, cut DuoPlu
   await assert.rejects(guarded.tap({ text: 'x' }), (error) => error.reason === 'time_budget');
   await assert.rejects(guarded.wait(1), (error) => error.reason === 'time_budget');
   assert.deepEqual(used, ['read', 'wait']);
+  // Tapping by position (the ⋮ menu) is offered only when the phone can, and is refused without time too.
+  assert.equal('tapAt' in guarded, false);
+  const positioned = withTimeBudget({ ...device, tapAt: async () => used.push('tapAt') }, { deadline: 60_000, now: () => clock });
+  await assert.rejects(positioned.tapAt({ text: 'Linked devices' }), (error) => error.reason === 'time_budget');
+  clock = 0;
+  await positioned.tapAt({ text: 'Linked devices' });
+  assert.deepEqual(used, ['read', 'wait', 'tapAt']);
 
   const seen = [];
   const cut = fetchUntil(async (url, init) => { seen.push(init.signal); return new Response('ok'); }, { deadline: 10_000, now: () => clock });

@@ -4,7 +4,8 @@
 //
 // Transitions, checked in this order for the current screen:
 //   `type=<text>`  typing exactly that text;   `type`  typing anything;
-//   `tap:<id|text|desc>`  tapping that control;   `open:<package>`;   `key:<name>`;   `back`;
+//   `tap:<id|text|desc>`  tapping that control;   `tapAt:<text|id|desc>`  tapping it by position;
+//   `open:<package>`;   `key:<name>`;   `back`;
 //   `wait`  each wait (`{ to, after }` moves only after that many waits on this screen).
 // A transition is a screen name, `{ to, after }`, or `{ error: 'unknown_outcome' | 'action_failed' }`.
 
@@ -49,6 +50,11 @@ export function createFakeDevice(script, { start } = {}) {
       const key = selectorKey(selector);
       actions.push(`tap:${key}`);
       move(on()[`tap:${key}`]);
+    },
+    async tapAt(selector) {
+      const key = selector?.text ?? selector?.resourceId ?? selector?.contentDesc ?? '';
+      actions.push(`tapAt:${key}`);
+      move(on()[`tapAt:${key}`]);
     },
     async type(text) {
       actions.push('type');

@@ -2,8 +2,8 @@
 // Screens recorded on a real DuoPlus phone (fixtures/recorded/, 2026-11-30) are mirrored here with their real
 // resource ids: welcome, number, backup offer, home, Linked devices, the scanner and the pairing-code screen.
 // The rest (number check, code, PIN, Restore backup, profile, business) are still guesses until a number that
-// gets the SMS is recorded. One deliberate difference: here the ⋮ menu's "Linked devices" row can be tapped,
-// so the later steps stay covered; on a real DuoPlus phone it cannot (see screens.mjs and the recorded tests).
+// gets the SMS is recorded. The ⋮ menu's "Linked devices" row is tapped by position (`tapAt`), as on a real
+// DuoPlus phone (see screens.mjs, test/recorded-screens.node.mjs and test/menu-position.node.mjs).
 export const SYNTHETIC_LABEL = 'synthetic script, not recorded from a device';
 
 const W = 'com.whatsapp.w4b:id/';
@@ -42,7 +42,7 @@ const screens = {
     on: { [`tap:${W}gdrive_new_user_setup_not_now_btn`]: 'home' },
   },
   home: { nodes: [t('Chats'), r('menuitem_overflow', { contentDesc: 'More options' }), r('fab', { contentDesc: 'New chat' })], on: { [`tap:${W}menuitem_overflow`]: 'menu' } },
-  menu: { nodes: [t('New group'), t('Linked devices'), t('Settings')], on: { 'tap:Linked devices': 'linked_empty' } },
+  menu: { nodes: [t('New group'), t('Linked devices'), t('Settings')], on: { 'tapAt:Linked devices': 'linked_empty' } },
   linked_empty: { nodes: [t('Linked devices'), r('link_device_button', { text: 'Link a device' }), t('Use WhatsApp on Web, Desktop, or other devices.')], on: { [`tap:${W}link_device_button`]: 'scanner' } },
   scanner: { nodes: [t('Scan QR code'), r('ok', { text: 'OK' }), r('bottom_banner', { text: 'Link with phone number instead' })], on: { [`tap:${W}ok`]: 'scanner_ready' } },
   scanner_ready: { nodes: [t('Scan QR code'), r('bottom_banner', { text: 'Link with phone number instead' })], on: { [`tap:${W}bottom_banner`]: 'pairing' } },

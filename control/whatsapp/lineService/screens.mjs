@@ -13,9 +13,11 @@
 // tapped blindly: the order goes to a Wassel person ("needs help").
 //
 // DuoPlus limit found while recording: CLICK_ELEMENT on a row of a pop-up menu (WhatsApp's ⋮ menu) taps the
-// middle of the menu, whichever row is named, by text, resource id or element_order. So the robot cannot open
-// "Linked devices" from the menu yet: the menu rows are listed without [clickable], `hasControl` refuses them,
-// and the step goes to a person at screen `menu`. CLICK_COORDINATE is exact, but get_ui_state gives no bounds.
+// middle of the menu, whichever row is named, by text, resource id or element_order, and get_ui_state gives no
+// bounds. The menu rows are listed without [clickable], so `hasControl` refuses them and they are never tapped
+// by element. Instead the runner taps the "Linked devices" row by its position (`device.tapAt`): the device reads
+// the row's real bounds from a uiautomator dump and sends CLICK_COORDINATE, which was exact when recorded. A dump
+// that does not show exactly that row hands the order to a person at screen `menu`.
 
 export const WA_BUSINESS = 'com.whatsapp.w4b';
 const id = (name) => `${WA_BUSINESS}:id/${name}`;
@@ -84,6 +86,9 @@ export const CONTROLS = {
   businessName: { resourceId: id('registration_name') },
   moreOptions: { resourceId: id('menuitem_overflow') }, // RECORDED (content description "More options")
   linkedDevices: { text: 'Linked devices' }, // RECORDED label; see the pop-up menu limit above
+  // RECORDED: the ⋮ menu row (TextView, id `title`, in both builds). Tapped by position only (`device.tapAt`),
+  // matched exactly on both fields in the uiautomator dump.
+  linkedDevicesRow: { text: 'Linked devices', resourceId: id('title') },
   settingsLinkedDevices: { resourceId: id('settings_linked_devices_row') }, // RECORDED
   linkDevice: { resourceId: id('link_device_button') }, // RECORDED
   scannerOk: { resourceId: id('ok') }, // RECORDED: the hint over the camera; tapped before the link below

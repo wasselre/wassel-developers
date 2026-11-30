@@ -117,16 +117,52 @@ test('entering the number runs on the recorded welcome and number screens', asyn
   assert.ok(device.actions.includes(`tap:${W}registration_submit`));
 });
 
-test('linking stops at the recorded ⋮ menu and goes to a person', async () => {
-  const device = recordedPhone({
-    home: { nodes: nodesOf('home'), on: { [`tap:${W}menuitem_overflow`]: 'menu' } },
-    menu: { nodes: nodesOf('menu'), on: {} },
-  }, 'home');
-  const result = await runStep(device, 'link_device', { getPairingCode: async () => 'ABCD1234' }, fast);
-  assert.equal(result.status, 'needs_help');
-  assert.equal(result.reason, 'control_missing');
-  assert.equal(result.screen, 'menu');
-  assert.equal(device.typed.length, 0);
+test('from home the robot opens Linked devices from the recorded ⋮ menu by position, then links', async () => {
+  for (const menu of ['menu', 'menu.old']) {
+    const scannerWithoutHint = nodesOf('link-scanner').filter((node) => node.resourceId !== `${W}ok`);
+    const device = recordedPhone({
+      home: { nodes: nodesOf('home'), on: { [`tap:${W}menuitem_overflow`]: 'menu' } },
+      menu: { nodes: nodesOf(menu), on: { 'tapAt:Linked devices': 'linked' } },
+      linked: { nodes: nodesOf('linked-devices'), on: { [`tap:${W}link_device_button`]: 'scanner' } },
+      scanner: { nodes: nodesOf('link-scanner'), on: { [`tap:${W}ok`]: 'scanner_ready' } },
+      scanner_ready: { nodes: scannerWithoutHint, on: { [`tap:${W}bottom_banner`]: 'pairing' } },
+      pairing: { nodes: nodesOf('pairing-entry'), on: { 'type=ABCD1234': 'linked_after' } },
+      linked_after: { nodes: nodesOf('linked-devices'), on: {} },
+    }, 'home');
+    const result = await runStep(device, 'link_device', { getPairingCode: async () => 'ABCD1234' }, fast);
+    assert.deepEqual([result.status, result.outcome], ['done', 'linked'], menu);
+    assert.deepEqual(result.trace, ['home', 'menu', 'linked_devices', 'link_scanner', 'link_scanner', 'pairing_entry', 'linked_devices'], menu);
+    // The menu row is tapped by position only, never as an element (which would open the menu's middle row).
+    assert.ok(device.actions.includes('tapAt:Linked devices'), menu);
+    assert.equal(device.actions.includes('tap:Linked devices'), false, menu);
+    assert.deepEqual(device.typed, ['ABCD1234'], menu);
+  }
+});
+
+test('at the recorded ⋮ menu: no position, a phone that cannot tap by position, or a tap that lands elsewhere goes to a person', async () => {
+  const home = { nodes: nodesOf('home'), on: { [`tap:${W}menuitem_overflow`]: 'menu' } };
+  const unreadable = recordedPhone({ home, menu: { nodes: nodesOf('menu'), on: { 'tapAt:Linked devices': { error: 'screen_position_unreadable' } } } }, 'home');
+  const first = await runStep(unreadable, 'link_device', { getPairingCode: async () => 'ABCD1234' }, fast);
+  assert.deepEqual([first.status, first.reason, first.screen, first.unknownOutcome], ['needs_help', 'screen_position_unreadable', 'menu', false]);
+
+  const plain = recordedPhone({ home, menu: { nodes: nodesOf('menu'), on: {} } }, 'home');
+  delete plain.tapAt;
+  const second = await runStep(plain, 'link_device', { getPairingCode: async () => 'ABCD1234' }, fast);
+  assert.deepEqual([second.status, second.reason, second.screen], ['needs_help', 'control_missing', 'menu']);
+  assert.equal(plain.actions.includes('tap:Linked devices'), false);
+
+  // The tap opened another menu row (Lists): an unknown screen is never tapped, and a person takes over.
+  const lists = { nodes: [{ text: 'Lists', className: 'TextView' }, { text: 'Create a list', className: 'TextView' }], on: {} };
+  const wrong = recordedPhone({ home, menu: { nodes: nodesOf('menu'), on: { 'tapAt:Linked devices': 'lists' } }, lists }, 'home');
+  const third = await runStep(wrong, 'link_device', { getPairingCode: async () => 'ABCD1234' }, fast);
+  assert.deepEqual([third.status, third.reason], ['needs_help', 'unexpected_screen']);
+  assert.equal(wrong.typed.length, 0);
+
+  // A tap that leaves the menu up is tried three times at most.
+  const stuck = recordedPhone({ home, menu: { nodes: nodesOf('menu'), on: {} } }, 'home');
+  const fourth = await runStep(stuck, 'link_device', { getPairingCode: async () => 'ABCD1234' }, fast);
+  assert.deepEqual([fourth.status, fourth.reason, fourth.screen], ['needs_help', 'stuck', 'menu']);
+  assert.equal(stuck.actions.filter((action) => action === 'tapAt:Linked devices').length, 3);
 });
 
 test('from Settings the robot links through the recorded screens: Linked devices, OK, link by number, code', async () => {

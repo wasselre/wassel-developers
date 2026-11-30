@@ -1,6 +1,7 @@
 // One cloud phone as the automation sees it: read the screen, tap, type, press a key, open an app.
 // `createDuoPlusDevice` drives a real DuoPlus phone through the agent gateway (lib/duoplusAgent.mjs);
 // `lineService/fakeDevice.mjs` replays a scripted phone for tests. Both return the same shapes.
+import { WA_BUSINESS } from './screens.mjs';
 
 function decode(value) {
   return value.replaceAll('&quot;', '"').replaceAll('&apos;', "'").replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
@@ -100,6 +101,69 @@ export function uiNodes(state) {
   return out;
 }
 
+// Tapping by position, for pop-up menu rows (RECORDINGS.md: CLICK_ELEMENT on a pop-up menu row taps the menu's
+// middle, get_ui_state gives no bounds, CLICK_COORDINATE on DuoPlus's 0–1000 scale is exact). The real bounds
+// come from DuoPlus's own uiautomator dump, which runs only through its OpenAPI ADB command
+// (`/api/v1/cloudPhone/command`, ADB on, 10 s limit; docs/whatsapp/providers/duoplus.md: `DuoPlusDumpUI` on
+// Android 10/11/12/15, `DuoPlusDumpUI2` on 15pro). `wm size` gives the screen the bounds are measured in.
+const DUMP_FILE = '/sdcard/wassel-ui.xml';
+
+/** The one fixed shell command for a position read; never built from input. */
+export function dumpCommand(os) {
+  const tool = /15\s*-?\s*pro/i.test(String(os ?? '')) ? 'DuoPlusDumpUI2' : 'DuoPlusDumpUI';
+  return `${tool} ${DUMP_FILE} >/dev/null 2>&1; wm size; cat ${DUMP_FILE}; rm -f ${DUMP_FILE}`;
+}
+
+function positionError(reason) {
+  return Object.assign(new Error(`The phone screen position could not be used (${reason})`), { reason });
+}
+
+/**
+ * The output of `dumpCommand` as `{ width, height, rotation, nodes }`, each node with its package and pixel
+ * bounds, or null when it is not a size line plus a uiautomator dump. An override size wins over the physical
+ * one, because uiautomator measures bounds in the size the screen is drawn at.
+ */
+export function parseDump(content) {
+  if (typeof content !== 'string') return null;
+  const size = /Override size:\s*(\d+)x(\d+)/.exec(content) ?? /Physical size:\s*(\d+)x(\d+)/.exec(content);
+  const start = content.indexOf('<');
+  if (!size || start < 0 || !/<hierarchy\b/.test(content)) return null;
+  const xml = content.slice(start);
+  const rotation = Number(/<hierarchy\b[^>]*\brotation="(\d+)"/.exec(xml)?.[1] ?? 0);
+  const nodes = [...xml.matchAll(/<node\b([^>]*)>/g)].map((match) => {
+    const attributes = {};
+    for (const attribute of match[1].matchAll(/([:\w-]+)="([^"]*)"/g)) attributes[attribute[1]] = decode(attribute[2]);
+    const bounds = /^\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]$/.exec(attributes.bounds ?? '');
+    return {
+      text: attributes.text ?? '', resourceId: attributes['resource-id'] ?? '', contentDesc: attributes['content-desc'] ?? '',
+      className: attributes.class ?? '', packageName: attributes.package ?? '',
+      box: bounds ? bounds.slice(1, 5).map(Number) : null,
+    };
+  });
+  return { width: Number(size[1]), height: Number(size[2]), rotation, nodes };
+}
+
+/**
+ * Where to tap one control, on DuoPlus's 0–1000 scale: `{ x, y }`, or `{ reason }` when the dump does not show
+ * exactly one element of WhatsApp Business matching every given field of the selector (text, resource id,
+ * content description: exact), with bounds inside an upright screen. The caller then hands the order to a person.
+ */
+export function positionOf(dump, selector, { packageName = WA_BUSINESS } = {}) {
+  if (!dump || !(dump.width > 0) || !(dump.height > 0)) return { reason: 'screen_position_unreadable' };
+  if (dump.rotation !== 0) return { reason: 'screen_rotated' };
+  const fields = [['text', selector?.text], ['resourceId', selector?.resourceId], ['contentDesc', selector?.contentDesc]]
+    .filter(([, value]) => typeof value === 'string' && value);
+  if (fields.length === 0) return { reason: 'control_missing' };
+  const matches = dump.nodes.filter((node) => node.packageName === packageName && fields.every(([field, value]) => node[field] === value));
+  if (matches.length !== 1) return { reason: matches.length === 0 ? 'control_missing' : 'control_ambiguous' };
+  const [left, top, right, bottom] = matches[0].box ?? [];
+  if (!(left >= 0 && top >= 0 && left < right && top < bottom && right <= dump.width && bottom <= dump.height)) {
+    return { reason: 'control_off_screen' };
+  }
+  const scale = (value, size) => Math.min(1000, Math.max(0, Math.round((value / size) * 1000)));
+  return { x: scale((left + right) / 2, dump.width), y: scale((top + bottom) / 2, dump.height) };
+}
+
 /** The documented CLICK_ELEMENT / WAIT_FOR_SELECTOR selector for one of our selectors. */
 function agentSelectorOf(selector) {
   const result = {};
@@ -110,7 +174,11 @@ function agentSelectorOf(selector) {
   return result;
 }
 
-export function createDuoPlusDevice({ agent, phoneId, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
+/**
+ * `duoplus` (the OpenAPI client, lib/duoplus.mjs) and `os` (the phone's list item `os`) are needed only to tap
+ * by position; without them `tapAt` refuses and the order goes to a person.
+ */
+export function createDuoPlusDevice({ agent, phoneId, duoplus = null, os = null, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
   if (!agent || typeof agent.uiState !== 'function' || typeof agent.act !== 'function') throw new Error('A DuoPlus agent is required');
   return {
     id: phoneId ?? null,
@@ -120,6 +188,22 @@ export function createDuoPlusDevice({ agent, phoneId, sleep = (ms) => new Promis
     },
     async tap(selector) {
       await agent.act('CLICK_ELEMENT', { ...agentSelectorOf(selector), wait_after: 800 });
+    },
+    /**
+     * Tap a control by its real position: read the uiautomator dump through the OpenAPI ADB command, find
+     * exactly that control (`positionOf`), and send CLICK_COORDINATE. Nothing is tapped unless the dump shows it.
+     */
+    async tapAt(selector) {
+      if (typeof duoplus?.command !== 'function' || typeof phoneId !== 'string' || !phoneId) throw positionError('screen_position_unavailable');
+      let answer;
+      try {
+        answer = await duoplus.command({ image_id: phoneId, command: dumpCommand(os) }, { apply: true });
+      } catch {
+        throw positionError('screen_position_unreadable');
+      }
+      const place = positionOf(parseDump(answer?.content), selector);
+      if (!Number.isInteger(place.x) || !Number.isInteger(place.y)) throw positionError(place.reason);
+      await agent.act('CLICK_COORDINATE', { x: place.x, y: place.y, wait_after: 800 });
     },
     /** Types into the focused field. The text (a code, PIN or pairing code) is never logged. */
     async type(text, { clearFirst = true } = {}) {

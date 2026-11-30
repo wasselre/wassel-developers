@@ -184,8 +184,17 @@ export async function runStep(device, step, input = {}, {
         if (visits > MAX_SAME_SCREEN) throw new Help('stuck', screen.name);
         if (screen.name === 'backup_setup') { await tap(screen.nodes, CONTROLS.backupNotNow); continue; }
         if (screen.name === 'home') { await tap(screen.nodes, CONTROLS.moreOptions); continue; }
-        // On a DuoPlus phone the menu rows are not clickable elements (see screens.mjs): control_missing, a person.
-        if (screen.name === 'menu') { await tap(screen.nodes, CONTROLS.linkedDevices); continue; }
+        // On a DuoPlus phone a menu row tapped as an element opens the menu's middle row (screens.mjs), so the
+        // "Linked devices" row is tapped by its position. A device that cannot, or a dump that does not show exactly
+        // that row, goes to a person; a tap that lands elsewhere meets an unknown or wrong screen and does too.
+        if (screen.name === 'menu') {
+          if (typeof device.tapAt !== 'function' || !screen.nodes.some((node) => node.text === CONTROLS.linkedDevicesRow.text)) {
+            throw new Help('control_missing', screen.name);
+          }
+          actions += 1;
+          await device.tapAt(CONTROLS.linkedDevicesRow);
+          continue;
+        }
         if (screen.name === 'settings') { await tap(screen.nodes, CONTROLS.settingsLinkedDevices); continue; }
         if (screen.name === 'linked_devices') { await tap(screen.nodes, CONTROLS.linkDevice); continue; }
         if (screen.name === 'link_scanner') {

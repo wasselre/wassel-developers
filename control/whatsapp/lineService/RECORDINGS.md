@@ -35,12 +35,12 @@ Board step G3, recorded 2026-11-30. The robot's screen table (`screens.mjs`) was
 | `link_scanner` | `link-scanner*.json` | Camera hint OK (`ok`) and "Link with phone number instead" (`bottom_banner`) |
 | `pairing_entry` | `pairing-entry*.json` | "Enter code"; eight boxes described "Enter 8-character code, 1 of 8" … "8 of 8", no ids; `enter_code_description` |
 
-Changed in the robot because of them: `device.mjs` reads DuoPlus's text listing; the pairing, home, linked-devices and scanner matchers use the real ids; the backup offer is answered NOT NOW; the scanner's OK is tapped first; the first code box is tapped before typing; Settings → Linked devices works.
+Changed in the robot because of them: `device.mjs` reads DuoPlus's text listing; the pairing, home, linked-devices and scanner matchers use the real ids; the backup offer is answered NOT NOW; the scanner's OK is tapped first; the first code box is tapped before typing; Settings → Linked devices works; the ⋮ menu's Linked devices row is tapped by position (section below).
 
 ## What DuoPlus's gateway really does
 
 - `get_ui_state` returns the elements as a text listing in `message` (`result_text` empty), cut to about 50 characters per text, with no bounds. Other fields: `current_app`, `snapshot_id`, `captured_at`, `snapshot_age_ms`, `snapshot_cached`.
-- **CLICK_ELEMENT on a pop-up menu row taps the middle of the menu**, whichever row is named (by text, resource id or `element_order`). In the 9-row menu "Settings" and "Linked devices" both opened "Lists"; in a 3-row menu "Settings" opened row 2. So the robot cannot open Linked devices from the ⋮ menu: it hands the order to a person at screen `menu` (tested).
+- **CLICK_ELEMENT on a pop-up menu row taps the middle of the menu**, whichever row is named (by text, resource id or `element_order`). In the 9-row menu "Settings" and "Linked devices" both opened "Lists"; in a 3-row menu "Settings" opened row 2. So the robot never taps a menu row as an element. Since 30 Nov it taps "Linked devices" by position instead (`device.tapAt`, below); without that it hands the order to a person at screen `menu`.
 - CLICK_COORDINATE (0–1000 scale) is exact: a position click opened Settings and Linked devices from the menu. Without bounds the robot cannot compute one.
 - KEYBOARD_OPERATION `tab` was refused while the menu was open; `enter` did nothing.
 - CLICK_ELEMENT by resource id worked everywhere outside pop-up menus. OPEN_APP, PAGE_BACK, GO_TO_HOME and SLIDE_PAGE `{ "direction": "up" }` answered SUCCEEDED.
@@ -52,7 +52,19 @@ Changed in the robot because of them: `device.mjs` reads DuoPlus's text listing;
 
 From the October 2026 sign-up of another company's number on a DuoPlus phone (written up, not recorded): WhatsApp offered SMS or a call for the code, asked for notifications, contacts and media access, and asked for business name, category and hours.
 
+## The ⋮ menu: tapped by position (built 2026-11-30, not yet run on a phone)
+
+At screen `menu` the runner calls `device.tapAt(CONTROLS.linkedDevicesRow)` (text "Linked devices", id `title`, as recorded in both builds). On a DuoPlus phone (`device.mjs`):
+
+1. One fixed command through the OpenAPI ADB endpoint (`/api/v1/cloudPhone/command`, 10-second limit): `DuoPlusDumpUI /sdcard/wassel-ui.xml >/dev/null 2>&1; wm size; cat /sdcard/wassel-ui.xml; rm -f /sdcard/wassel-ui.xml` (`DuoPlusDumpUI2` on a 15pro phone, from the phone's list item `os`). It needs **ADB on** for the phone.
+2. `positionOf()` needs exactly one element of WhatsApp Business with that text and id, bounds inside an upright screen; the screen size is `wm size` (an override size wins).
+3. One `CLICK_COORDINATE` at the row's centre on DuoPlus's 0–1000 scale. The runner then reads the screen again as always: Linked devices continues; another screen (for example Lists) is unknown and goes to a person; a menu still up is tried three times at most.
+
+Anything else hands the order to a person at screen `menu` with the reason: `screen_position_unavailable` (no OpenAPI client), `screen_position_unreadable` (ADB off, a refused command, or no size and dump), `control_missing`, `control_ambiguous`, `control_off_screen` or `screen_rotated`.
+
+Tested on the recorded screens (`test/recorded-screens.node.mjs`, both menu builds) and through the real DuoPlus device code with a uiautomator dump built to the recorded menu's rows (`fixtures/menu-dump.txt`, **synthetic: no dump was recorded**, `test/menu-position.node.mjs`). Still unproven on a phone: that `DuoPlusDumpUI` captures the pop-up menu window while it is open, and its exact output.
+
 ## Open blockers for the link step
 
-1. The ⋮ menu: fix by reading uiautomator bounds (`/api/v1/cloudPhone/command` with `DuoPlusDumpUI`, needs ADB on the phone) and tapping by position, or by DuoPlus fixing CLICK_ELEMENT in pop-ups.
-2. A gateway pairing code to type (a WAHA server).
+1. A gateway pairing code to type (a WAHA server).
+2. A first live run of the position tap above (ADB on, the menu open).

@@ -9,7 +9,7 @@ import { assertDedicatedProject, buildCommands, createNativeExecFile, nativeComm
 import { execFile } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { createUpgradeOperations, planUpgrade, runUpgrade } from './upgrade.mjs';
+import { createUpgradeOperations, planUpgrade, runUpgrade, SESSION_LIST_SCRIPT } from './upgrade.mjs';
 import { proxyWaha } from '../../infra/whatsapp/proxy.mjs';
 import { registryRows, registrySql } from './register.mjs';
 import { appVariables, applyVariables, describeVariables, readBundle } from './app-env.mjs';
@@ -338,7 +338,22 @@ test('upgrade commands use only documented gcloud flags and reach the host throu
     assert.deepEqual(call.slice(0, 6), ['gcloud', 'compute', 'ssh', 'gw-01', '--zone=me-central1-a', '--tunnel-through-iap']);
     assert.match(call[6], /^--command=/);
     assert.ok(!call.includes('--command'));
+    // Only characters every hop passes untouched, and every argument survives the Windows launcher.
+    assert.match(call[6], /^--command=[A-Za-z0-9 /.&|=+_-]+$/);
+    assert.doesNotThrow(() => nativeCommand(call[0], call.slice(1), { platform: 'win32', env: {} }));
   }
+  const decode = call => Buffer.from(/echo ([A-Za-z0-9+/=]+) \| base64 -d/.exec(call[6])[1], 'base64').toString('utf8');
+  const restart = decode(calls[1]);
+  assert.match(restart, /^set -eu\ncd \/opt\/app-whatsapp\n/);
+  assert.ok(restart.includes(`APP_WAHA_IMAGE=devlikeapro/waha@${digest}|' .env.gateway`));
+  assert.match(calls[1][6], /\| base64 -d \| bash$/);
+  const listed = decode(calls[2]);
+  assert.equal(listed, SESSION_LIST_SCRIPT);
+  assert.match(calls[2][6], /\| base64 -d \| sudo docker compose --env-file \.env\.gateway exec -T relay node --input-type=module$/);
+  // The session check is valid JavaScript once decoded (it used to lose its quotes in the VM's shell).
+  const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
+  assert.doesNotThrow(() => new AsyncFunction(listed));
+  assert.ok(listed.includes('fetch("http://gateway:3000/api/sessions"'));
 });
 
 test('legacy relay sends the gateway key only to the fixed private container', async () => {

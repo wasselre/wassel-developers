@@ -1,11 +1,16 @@
-import { execFile } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createNativeExecFile } from './provision.mjs';
 
 const repoRoot = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const defaultImagesFile = resolve(repoRoot, 'infra/whatsapp/images.json');
 const digestPattern = /^sha256:[0-9a-f]{64}$/;
+// Remote work travels base64-encoded, so no quote, pipe or caret has to survive cmd.exe, gcloud,
+// ssh and the VM's shell on the way: the old inline JavaScript lost its own single quotes in the
+// VM's shell, so the session check could never run.
+const encoded = text => Buffer.from(text, 'utf8').toString('base64');
+export const SESSION_LIST_SCRIPT = 'const r=await fetch("http://gateway:3000/api/sessions",{headers:{"X-Api-Key":process.env.APP_WAHA_API_KEY}});if(!r.ok)process.exit(1);const v=await r.json();if(!Array.isArray(v))process.exit(1);process.stdout.write(JSON.stringify(v.map(s=>({name:s.name,status:s.status}))));';
 
 function gatewayPlan(gateway) {
   if (!gateway || typeof gateway !== 'object' || Array.isArray(gateway)) throw new Error('Invalid gateway upgrade entry');
@@ -48,7 +53,7 @@ function execute(execFileImpl, file, args) {
 }
 
 export function createUpgradeOperations({
-  execFileImpl = execFile, imagesFile = defaultImagesFile,
+  execFileImpl = createNativeExecFile(), imagesFile = defaultImagesFile,
   readFileImpl = readFileSync, writeFileImpl = writeFileSync, clock = () => new Date(),
 } = {}) {
   const cloud = (projectId, args) => execute(execFileImpl, 'gcloud', [...args, `--project=${projectId}`, '--quiet']);
@@ -68,12 +73,13 @@ export function createUpgradeOperations({
       const repository = readImages().waha?.split('@')[0];
       if (!/^[a-z0-9./-]+$/.test(repository ?? '')) throw new Error('Pinned WAHA repository is invalid');
       const image = `${repository}@${digest}`;
-      const command = `set -eu; cd /opt/app-whatsapp; sudo sed -i 's|^APP_WAHA_IMAGE=.*|APP_WAHA_IMAGE=${image}|' .env.gateway; sudo docker compose --env-file .env.gateway --profile manual-whatsapp up -d --no-build gateway`;
+      const script = `set -eu\ncd /opt/app-whatsapp\nsudo sed -i 's|^APP_WAHA_IMAGE=.*|APP_WAHA_IMAGE=${image}|' .env.gateway\nsudo docker compose --env-file .env.gateway --profile manual-whatsapp up -d --no-build gateway\n`;
+      const command = `echo ${encoded(script)} | base64 -d | bash`;
       await cloud(gateway.projectId, ['compute', 'ssh', gateway.instance, `--zone=${gateway.zone}`, '--tunnel-through-iap', `--command=${command}`]);
     },
     async listSessions(gateway) {
-      const script = "const r=await fetch('http://gateway:3000/api/sessions',{headers:{'X-Api-Key':process.env.APP_WAHA_API_KEY}});if(!r.ok)process.exit(1);const v=await r.json();if(!Array.isArray(v))process.exit(1);process.stdout.write(JSON.stringify(v.map(s=>({name:s.name,status:s.status}))));";
-      const command = `cd /opt/app-whatsapp && sudo docker compose --env-file .env.gateway exec -T relay node --input-type=module -e '${script}'`;
+      // node reads the module from stdin when it is given no script.
+      const command = `cd /opt/app-whatsapp && echo ${encoded(SESSION_LIST_SCRIPT)} | base64 -d | sudo docker compose --env-file .env.gateway exec -T relay node --input-type=module`;
       const output = await cloud(gateway.projectId, ['compute', 'ssh', gateway.instance, `--zone=${gateway.zone}`, '--tunnel-through-iap', `--command=${command}`]);
       try {
         const sessions = JSON.parse(output.trim().split('\n').at(-1));

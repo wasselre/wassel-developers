@@ -1,5 +1,5 @@
 import { execFile, execFileSync } from 'node:child_process';
-import { readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve, win32 } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validateDeploymentPlan } from './plan.mjs';
@@ -89,6 +89,15 @@ export function assertReleaseLock(root = repoRoot) {
 // cmd.exe or a batch file could still reinterpret inside quotes is refused instead of escaped.
 const WINDOWS_UNSAFE = /["%!^\r\n]/;
 
+export function findGcloudCmd(env = process.env) {
+  const key = Object.keys(env).find(name => /^path$/i.test(name));
+  for (const entry of String(key ? env[key] : '').split(';')) {
+    const directory = entry.trim().replace(/^"(.*)"$/, '$1');
+    if (directory && existsSync(win32.join(directory, 'gcloud.cmd'))) return win32.join(directory, 'gcloud.cmd');
+  }
+  throw new Error('gcloud.cmd was not found on PATH');
+}
+
 export function nativeCommand(file, args, { platform = process.platform, env = process.env } = {}) {
   if (platform !== 'win32') return { file, args, options: {} };
   const systemRoot = env.SystemRoot ?? 'C:\\Windows';
@@ -98,7 +107,11 @@ export function nativeCommand(file, args, { platform = process.platform, env = p
   if (args.some(argument => typeof argument !== 'string' || WINDOWS_UNSAFE.test(argument) || argument.endsWith('\\'))) {
     throw new Error('A gcloud argument cannot be passed safely through gcloud.cmd');
   }
-  const line = ['gcloud.cmd', ...args].map(part => `"${part}"`).join(' ');
+  // cmd.exe gives a batch file started by a quoted bare name the current directory as %~dp0, and
+  // gcloud.cmd finds its bundled Python from %~dp0 ("Python was not found"), so it starts by full path.
+  const gcloud = findGcloudCmd(env);
+  if (WINDOWS_UNSAFE.test(gcloud)) throw new Error('The gcloud.cmd path cannot be passed safely through cmd.exe');
+  const line = [gcloud, ...args].map(part => `"${part}"`).join(' ');
   return {
     file: env.ComSpec ?? win32.join(systemRoot, 'System32', 'cmd.exe'),
     args: ['/d', '/s', '/c', `"${line}"`],

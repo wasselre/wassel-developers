@@ -1,5 +1,5 @@
 Object.assign(process.env, { APP_PROJECT_REF: 'faketestproject00000', APP_VERCEL_PROJECT_ID: 'prj_fake', APP_GCP_PROJECT_ID: 'app-fake-whatsapp' });
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -212,8 +212,14 @@ test('host apply uses shell-free tar and excludes plain tenant keys from the VM 
   assert.equal(tar.args.includes('.env.vercel'), false);
 });
 
-test('Windows runs gcloud.cmd through cmd.exe with every provisioning argument quoted, and System32 tar', () => {
-  const env = { SystemRoot: 'C:\\Windows', ComSpec: 'C:\\Windows\\system32\\cmd.exe' };
+// A folder holding an empty gcloud.cmd, so the launcher can resolve its full path in these tests.
+const fakeGcloudDirectory = mkdtempSync(join(tmpdir(), 'gcloud-path-'));
+writeFileSync(join(fakeGcloudDirectory, 'gcloud.cmd'), '');
+const fakeGcloud = join(fakeGcloudDirectory, 'gcloud.cmd');
+after(() => rmSync(fakeGcloudDirectory, { recursive: true, force: true }));
+
+test('Windows runs gcloud.cmd by its full path through cmd.exe with every provisioning argument quoted, and System32 tar', () => {
+  const env = { SystemRoot: 'C:\\Windows', ComSpec: 'C:\\Windows\\system32\\cmd.exe', Path: `C:\\nowhere;"${fakeGcloudDirectory}"` };
   const plan = approvedPlan();
   const windowsBundle = 'C:\\Users\\someone\\gateway private\\gw-01';
   const commands = [...buildCommands(plan, 'project'), ...buildCommands(plan, 'host', { address, bundleDir })];
@@ -221,7 +227,7 @@ test('Windows runs gcloud.cmd through cmd.exe with every provisioning argument q
     const native = nativeCommand('gcloud', command, { platform: 'win32', env });
     assert.equal(native.file, env.ComSpec);
     assert.deepEqual(native.args.slice(0, 3), ['/d', '/s', '/c']);
-    assert.equal(native.args[3], `""gcloud.cmd" ${command.map(part => `"${part}"`).join(' ')}"`);
+    assert.equal(native.args[3], `""${fakeGcloud}" ${command.map(part => `"${part}"`).join(' ')}"`);
     assert.equal(native.options.windowsVerbatimArguments, true);
   }
   const spaced = ['compute', 'instances', 'create', 'gw-01', `--metadata-from-file=startup-script=${windowsBundle}\\bootstrap.sh`, '--name=App WhatsApp'];
@@ -229,6 +235,7 @@ test('Windows runs gcloud.cmd through cmd.exe with every provisioning argument q
   for (const unsafe of ['--display-name=a"b', '--x=%PATH%', '--x=!y!', '--x=a^b', 'C:\\dir\\', 'a\nb']) {
     assert.throws(() => nativeCommand('gcloud', ['projects', 'describe', unsafe], { platform: 'win32', env }), /cannot be passed safely/);
   }
+  assert.throws(() => nativeCommand('gcloud', ['info'], { platform: 'win32', env: { Path: 'C:\\nowhere' } }), /not found on PATH/);
   assert.deepEqual(nativeCommand('tar', ['-czf', 'x'], { platform: 'win32', env }), { file: 'C:\\Windows\\System32\\tar.exe', args: ['-czf', 'x'], options: {} });
   assert.deepEqual(nativeCommand('gcloud', ['info'], { platform: 'linux', env }), { file: 'gcloud', args: ['info'], options: {} });
   assert.deepEqual(nativeCommand('tar', ['-czf', 'x'], { platform: 'darwin', env }), { file: 'tar', args: ['-czf', 'x'], options: {} });
@@ -236,7 +243,7 @@ test('Windows runs gcloud.cmd through cmd.exe with every provisioning argument q
 
 test('the native launcher refuses an unsafe Windows argument without starting a process', () => {
   const calls = [];
-  const run = createNativeExecFile({ platform: 'win32', env: {}, execFileImpl: (...call) => calls.push(call) });
+  const run = createNativeExecFile({ platform: 'win32', env: { PATH: fakeGcloudDirectory }, execFileImpl: (...call) => calls.push(call) });
   let failure;
   run('gcloud', ['projects', 'describe', 'a"b'], { shell: false }, error => { failure = error; });
   assert.match(failure.message, /cannot be passed safely/);
@@ -250,16 +257,20 @@ test('the native launcher refuses an unsafe Windows argument without starting a 
 test('on Windows a gcloud.cmd receives each provisioning argument unchanged', { skip: process.platform !== 'win32' && 'needs cmd.exe' }, async () => {
   const directory = mkdtempSync(join(tmpdir(), 'gcloud-cmd-'));
   try {
-    // A stand-in gcloud.cmd that forwards %* the way the real launcher does and prints what arrived.
-    writeFileSync(join(directory, 'gcloud.cmd'), '@echo off\r\nnode -e "process.stdout.write(JSON.stringify(process.argv.slice(1)))" -- %*\r\n');
+    // A stand-in gcloud.cmd that forwards %* the way the real launcher does and prints what arrived,
+    // plus its own folder (%~dp0), which the real one uses to find its bundled Python.
+    writeFileSync(join(directory, 'gcloud.cmd'), '@echo off\r\nnode -e "process.stdout.write(JSON.stringify(process.argv.slice(1)))" -- "%~dp0." %*\r\n');
     const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^path$/i.test(name)));
     env.Path = `${directory};${process.env.PATH ?? process.env.Path ?? ''}`;
-    const run = createNativeExecFile({ execFileImpl: (file, args, options, callback) => execFile(file, args, { ...options, env }, callback) });
+    // The same env decides which gcloud.cmd is found, so only the stand-in can ever run here.
+    const run = createNativeExecFile({ env, execFileImpl: (file, args, options, callback) => execFile(file, args, { ...options, env }, callback) });
     const plan = approvedPlan();
     const commands = [...buildCommands(plan, 'project'), buildCommands(plan, 'host', { address, bundleDir })[5]];
     for (const command of commands) {
       const output = await new Promise((resolveRun, rejectRun) => run('gcloud', command, { encoding: 'utf8', shell: false }, (error, stdout) => (error ? rejectRun(error) : resolveRun(stdout))));
-      assert.deepEqual(JSON.parse(output), command);
+      const [folder, ...received] = JSON.parse(output);
+      assert.equal(resolve(folder).toLowerCase(), resolve(directory).toLowerCase());
+      assert.deepEqual(received, command);
     }
   } finally {
     rmSync(directory, { recursive: true, force: true });
@@ -340,7 +351,7 @@ test('upgrade commands use only documented gcloud flags and reach the host throu
     assert.ok(!call.includes('--command'));
     // Only characters every hop passes untouched, and every argument survives the Windows launcher.
     assert.match(call[6], /^--command=[A-Za-z0-9 /.&|=+_-]+$/);
-    assert.doesNotThrow(() => nativeCommand(call[0], call.slice(1), { platform: 'win32', env: {} }));
+    assert.doesNotThrow(() => nativeCommand(call[0], call.slice(1), { platform: 'win32', env: { Path: fakeGcloudDirectory } }));
   }
   const decode = call => Buffer.from(/echo ([A-Za-z0-9+/=]+) \| base64 -d/.exec(call[6])[1], 'base64').toString('utf8');
   const restart = decode(calls[1]);

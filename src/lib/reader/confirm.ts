@@ -4,6 +4,7 @@
  * exactly as for a unit added by hand. Each save is recorded as a run; undo restores the values
  * before, or removes the units it added, only while nobody has changed those units since.
  */
+import { deleteOnServer } from '@/pages/Records/salesRouted';
 import { useAppStore } from '@/stores/appStore';
 import type { AppRecord } from '@/types';
 import { blockingFlags, unitDataOf } from './apply';
@@ -43,8 +44,10 @@ export async function saveReading(input: { projectId: string; rows: readonly Rea
       reason = 'message' in result && typeof result.message === 'string' ? result.message : result.status;
       break;
     }
-    let after = (useAppStore.getState().records[modelId] ?? []).find((r) => r.id === record.id);
-    let afterVersion = after?.version ?? null;
+    // The version undo compares against comes from the server: a new unit's local copy has none until it is read
+    // back (B11, 29 Nov: all 22 units of a reading were recorded with no version, so undo never saw later edits).
+    await useAppStore.getState().refreshRecordById(record.id);
+    let afterVersion = (useAppStore.getState().records[modelId] ?? []).find((r) => r.id === record.id)?.version ?? null;
     // A new unit the file calls sold or reserved takes that status at once. If it cannot, the unit is removed
     // again, so it is never left on sale (owner, 17 Nov: "added with their status").
     const status = 'status' in row.edits ? row.edits.status : row.values.status;
@@ -53,9 +56,8 @@ export async function saveReading(input: { projectId: string; rows: readonly Rea
         const set = await importStatus(record.id, status);
         afterVersion = set.version;
         await useAppStore.getState().refreshRecordById(record.id);
-        after = (useAppStore.getState().records[modelId] ?? []).find((r) => r.id === record.id);
       } catch (err) {
-        useAppStore.getState().deleteRecord(modelId, record.id);
+        await removeUnit(modelId, record.id);
         failedAt = i + 1;
         reason = err instanceof Error ? err.message : String(err);
         break;
@@ -71,27 +73,57 @@ export async function saveReading(input: { projectId: string; rows: readonly Rea
   return { added, updated, failedAt, reason, runId };
 }
 
-/** Undoes a run whole, or not at all: a unit changed since (its version moved) blocks it and is named. */
-export async function undoRun(run: ReaderRun): Promise<{ done: boolean; changedSince: string[] }> {
+/** Removes a unit on the server first, and from this browser only once the server confirms it is gone. */
+async function removeUnit(modelId: string, unitId: string): Promise<boolean> {
+  const outcome = await deleteOnServer({ id: modelId, is_hardcoded: isHardcoded(modelId) }, unitId);
+  if (outcome.kind !== 'deleted') return false;
+  useAppStore.getState().deleteRecord(modelId, unitId);
+  return true;
+}
+
+function isHardcoded(modelId: string): boolean {
+  return useAppStore.getState().models.find((m) => m.id === modelId)?.is_hardcoded === true;
+}
+
+/**
+ * A unit changed since the reading saved it. Read from the server, never this browser's copy (a stale copy refused an
+ * undo on 29 Nov). A unit added by an older reading that recorded no version counts as changed once it is past its
+ * first version, so undo can never remove a unit someone edited (B11).
+ */
+export function changedSinceSave(change: RunChange, current: AppRecord | undefined): boolean {
+  if (!current) return change.action === 'update';
+  if (current.version == null) return false;
+  if (change.after_version != null) return current.version !== change.after_version;
+  return change.action === 'insert' && current.version > 1;
+}
+
+export interface UndoOutcome { done: boolean; changedSince: string[]; refused: string[] }
+
+/**
+ * Undoes a run whole, or not at all: a unit changed since (its version moved) blocks it and is named. Units it added
+ * are deleted on the server first; the run is marked undone only when every one is really gone (B12, 29 Nov: undo said
+ * "Undone" while the units stayed, because the row rules turned the browser's delete into nothing).
+ */
+export async function undoRun(run: ReaderRun): Promise<UndoOutcome> {
   const modelId = unitsModelId();
-  if (!modelId) return { done: false, changedSince: [] };
+  if (!modelId) return { done: false, changedSince: [], refused: [] };
+  const store = useAppStore.getState();
+  await Promise.all(run.changes.map((c) => store.refreshRecordById(c.unit_id)));
   const records = useAppStore.getState().records[modelId] ?? [];
-  const changedSince = run.changes.filter((c) => {
-    const current = records.find((r) => r.id === c.unit_id);
-    if (!current) return c.action === 'update';
-    return c.after_version != null && current.version != null && current.version !== c.after_version;
-  }).map((c) => c.unit_id);
-  if (changedSince.length) return { done: false, changedSince };
+  const changedSince = run.changes.filter((c) => changedSinceSave(c, records.find((r) => r.id === c.unit_id))).map((c) => c.unit_id);
+  if (changedSince.length) return { done: false, changedSince, refused: [] };
+  const refused: string[] = [];
   for (const c of [...run.changes].reverse()) {
     const state = useAppStore.getState();
     const current = (state.records[modelId] ?? []).find((r) => r.id === c.unit_id);
     if (c.action === 'insert') {
-      if (current) state.deleteRecord(modelId, c.unit_id);
+      if (current && !(await removeUnit(modelId, c.unit_id))) refused.push(c.unit_id);
     } else if (current && c.before) {
       const result = await state.saveRecord({ ...current, data: c.before });
-      if (result.status !== 'saved') return { done: false, changedSince: [c.unit_id] };
+      if (result.status !== 'saved') refused.push(c.unit_id);
     }
   }
+  if (refused.length) return { done: false, changedSince: [], refused };
   await markRunUndone(run.id);
-  return { done: true, changedSince: [] };
+  return { done: true, changedSince: [], refused: [] };
 }

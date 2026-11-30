@@ -26,7 +26,7 @@ import { SEED_MODELS, SEED_GROUPS } from '@/data/seedModels';
 import { SEED_PROFILES, SEED_ROLES, SEED_USERS } from '@/data/seedUsers';
 import { executeWorkflows, executeWebhookWorkflows } from '@/lib/workflowEngine';
 import { isModelServerEnrolled, loadServerEnrolledModelIds } from '@/lib/serverWorkflowEnrollment';
-import { assignAutoIdsAsync } from '@/lib/autoIdAssigner';
+import { AutoIdRpcError, assignAutoIdsAsync, autoIdRefused } from '@/lib/autoIdAssigner';
 import { applyFieldFallbacks } from '@/lib/fieldFallbackResolver';
 import { computeAllFormulas } from '@/lib/formulaEngine';
 import { runMigrations, healSystemModelGroups, healClientsSchema, healDecksSchema, healMapsConfigForModels, healDisplayedChildModels, refreshSystemModels, pruneRemovedSystemModels } from '@/lib/schemaMigrations';
@@ -4608,6 +4608,14 @@ export const useAppStore = create<AppState>((set, get) => ({
         enrichedData = assigned.data;
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
+        // A refusal is not a lost connection (reader B8, 29 Nov): the server said no to the automatic code
+        // (insufficient_privilege), so retrying later can never pass. Say it was refused, and queue nothing.
+        if (autoIdRefused(err)) {
+          const cause = (err as AutoIdRpcError).cause;
+          reportSupabaseError('records', 'rpc', `auto_id_assign: ${msg}`, { error: cause, queued: false });
+          const ar = get().language === 'ar';
+          return { status: 'conflict', kind: 'hard_stop', message: writeFailureMessage(cause, false, ar) };
+        }
         reportSupabaseError('records', 'rpc', `auto_id_assign: ${msg}`, { error: err, queued: true });
         enqueuePendingWrite({
           op: 'record_upsert',

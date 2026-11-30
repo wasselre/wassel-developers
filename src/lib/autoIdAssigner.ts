@@ -252,3 +252,13 @@ export function renumberAutoIdField(
   const finalRecords = records.map((r) => byId.get(r.id) ?? r);
   return { records: finalRecords, model: updatedModel };
 }
+
+/**
+ * True when the server refused the automatic code (no create permission: Postgres 42501 insufficient_privilege),
+ * as opposed to a network failure. A refusal never passes on retry, so the save must not be queued as offline.
+ */
+export function autoIdRefused(err: unknown): boolean {
+  if (!(err instanceof AutoIdRpcError)) return false;
+  const cause = err.cause as { code?: unknown; message?: unknown } | undefined;
+  return cause?.code === '42501' || (typeof cause?.message === 'string' && /lacks create permission/.test(cause.message));
+}

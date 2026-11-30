@@ -273,7 +273,7 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
   const undo = async (run: ReaderRun): Promise<void> => {
     try {
       const result = await undoRun(run);
-      if (!result.done) fail(new Error(t.undoBlocked(result.changedSince.length)));
+      if (!result.done) fail(new Error(result.refused.length ? t.undoRefused(result.refused.length) : t.undoBlocked(result.changedSince.length)));
       else setNotice(t.undone);
       setRuns(await listRuns(projectId));
     } catch (err) {

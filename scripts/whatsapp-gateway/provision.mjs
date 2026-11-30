@@ -116,16 +116,31 @@ export function createNativeExecFile({ platform = process.platform, env = proces
 
 function execute(execFileImpl, file, args) {
   return new Promise((resolveCommand, rejectCommand) => {
-    execFileImpl(file, args, { encoding: 'utf8', shell: false }, (error, stdout) => {
-      if (error) rejectCommand(new Error(`${file} command failed`, { cause: error }));
+    execFileImpl(file, args, { encoding: 'utf8', shell: false }, (error, stdout, stderr) => {
+      if (error) rejectCommand(Object.assign(new Error(`${file} command failed`, { cause: error }), { stderr: String(stderr ?? '') }));
       else resolveCommand(String(stdout ?? ''));
     });
   });
 }
 
+// Google warns that an API enabled moments ago can keep answering "has not been used in project ...
+// or it is disabled" for a few minutes. Such a refusal created nothing, so only that answer is retried;
+// any other failure stops the phase as before.
+const NOT_YET_ENABLED = /SERVICE_DISABLED|has not been used in project|it is disabled/;
+export async function executeAfterEnable(execFileImpl, file, args, { attempts = 8, delayMs = 15_000, sleep = milliseconds => new Promise(resolveSleep => setTimeout(resolveSleep, milliseconds)) } = {}) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await execute(execFileImpl, file, args);
+    } catch (error) {
+      if (attempt >= attempts || !NOT_YET_ENABLED.test(error.stderr ?? '')) throw error;
+      await sleep(delayMs);
+    }
+  }
+}
+
 export async function runProvision(plan, phase, {
   apply = false, address, bundleDir, execFileImpl = createNativeExecFile(), lockChecker = assertReleaseLock,
-  readFileImpl = readFileSync, output = line => console.log(line),
+  readFileImpl = readFileSync, output = line => console.log(line), sleep,
 } = {}) {
   validateDeploymentPlan(plan);
   const commands = buildCommands(plan, phase, { address, bundleDir });
@@ -135,7 +150,12 @@ export async function runProvision(plan, phase, {
   }
   lockChecker(repoRoot);
   if (phase === 'project') {
-    for (const command of commands) await execute(execFileImpl, 'gcloud', command);
+    let enabled = false;
+    for (const command of commands) {
+      if (enabled) await executeAfterEnable(execFileImpl, 'gcloud', command, sleep ? { sleep } : {});
+      else await execute(execFileImpl, 'gcloud', command);
+      if (command[0] === 'services' && command[1] === 'enable') enabled = true;
+    }
     return commands;
   }
 

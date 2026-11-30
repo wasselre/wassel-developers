@@ -472,3 +472,32 @@ test('applying app variables adds only absent ones and never overwrites a gatewa
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('the project phase waits out a just-enabled API and nothing else', async () => {
+  const plan = approvedPlan();
+  const commands = buildCommands(plan, 'project');
+  let budgetTries = 0;
+  const slept = [];
+  const exec = (file, args, _options, done) => {
+    if (args[0] === 'billing' && args[1] === 'budgets') {
+      budgetTries++;
+      if (budgetTries < 3) { done(new Error('exit 1'), '', 'ERROR: Cloud Billing Budget API has not been used in project app-fake-whatsapp before or it is disabled. SERVICE_DISABLED'); return; }
+    }
+    done(null, args.includes('addresses') && args.includes('describe') ? '203.0.113.12\n' : '', '');
+  };
+  await runProvision(plan, 'project', { apply: true, execFileImpl: exec, lockChecker: () => true, sleep: async ms => { slept.push(ms); } });
+  assert.equal(budgetTries, 3);
+  assert.deepEqual(slept, [15000, 15000]);
+
+  let created = 0;
+  const refused = (file, args, _options, done) => {
+    if (args[0] === 'projects' && args[1] === 'create') created++;
+    if (args[0] === 'compute' && args[1] === 'networks') { done(new Error('exit 1'), '', 'ERROR: quota exceeded'); return; }
+    done(null, '', '');
+  };
+  const pauses = [];
+  await assert.rejects(runProvision(plan, 'project', { apply: true, execFileImpl: refused, lockChecker: () => true, sleep: async ms => { pauses.push(ms); } }), /gcloud command failed/);
+  assert.equal(created, 1);
+  assert.deepEqual(pauses, []);
+  assert.equal(commands[2][0], 'services');
+});

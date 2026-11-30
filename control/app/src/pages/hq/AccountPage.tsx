@@ -19,7 +19,10 @@ const phoneDigits = (value: string) => value.replace(/[\s\-().]/g, '');
 /** What the box shows for a stored number: the part after +966 for Saudi numbers, the whole number otherwise. */
 const phoneShown = (stored: string | null | undefined) => (stored?.startsWith("+966") ? stored.slice(4) : stored ?? '');
 /** After a failed check, put the keyboard on the first box that needs fixing. */
-const focusFirst = (ids: Array<string | false>) => { const id = ids.find(Boolean); if (id) document.getElementById(id)?.focus(); };
+const focusFirst = (ids: Array<string | false>) => {
+  const id = ids.find(Boolean);
+  if (id && typeof document !== "undefined" && typeof document.getElementById === "function") document.getElementById(id)?.focus();
+};
 
 type T = (ar: string, en: string) => string;
 

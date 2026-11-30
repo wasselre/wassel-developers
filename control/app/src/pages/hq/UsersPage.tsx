@@ -362,7 +362,7 @@ function UserCard({ layout = 'card', source, user, permissions, self, open, onOp
   const reach = (
     <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-base font-normal text-brand-earth">
       {name && <bdi dir="ltr" className="break-all">{user.email}</bdi>}
-      {user.phone && <a href={`tel:${user.phone}`} className="underline underline-offset-4 hover:text-brand-shade" aria-label={T(`اتصل بـ ${name ?? user.email}`, `Call ${name ?? user.email}`)}><bdi dir="ltr">{user.phone}</bdi></a>}
+      {user.phone && <a href={`tel:${user.phone}`} className="inline-flex min-h-11 items-center px-1 underline underline-offset-4 hover:text-brand-shade" aria-label={T(`اتصل بـ ${name ?? user.email}`, `Call ${name ?? user.email}`)}><bdi dir="ltr">{user.phone}</bdi></a>}
     </span>
   );
   const hasReach = Boolean(name || user.phone);

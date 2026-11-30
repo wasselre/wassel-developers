@@ -698,9 +698,15 @@ function fromSchedules(lines: readonly TextLine[], page: PageData, facts: UnitSh
     const h = height(title.box);
     const list = lines.find((line) => line !== title && line.box.x0 >= title.box.x1 && Math.abs(centre(line.box)[1] - cy) <= h && CODE_LIST.test(line.folded.replace(/\s+/g, '')));
     if (!list) continue;
+    // A cell a unit table already read is that table's: a type column ("2BR") beside a price
+    // ("845,000") is no title over a list of codes (board B9).
+    const inList = (item: TextItem): boolean => item.box.x0 >= list.box.x0 - 1 && item.box.x1 <= list.box.x1 + 1 && Math.abs(centre(item.box)[1] - cy) <= h;
+    if (page.text.some((item) => used.has(item) && inList(item))) continue;
     const bare = list.folded.replace(/\s+/g, '');
+    // "845,000" is an amount: no unit is numbered "000".
+    if (bare.split(',').some((code) => /^0+$/.test(code))) continue;
     if (!bare.includes(',') && (printedTimes.get(bare) ?? 0) > 2) continue;
-    for (const item of page.text) if (item.box.x0 >= list.box.x0 - 1 && item.box.x1 <= list.box.x1 + 1 && Math.abs(centre(item.box)[1] - cy) <= h) used.add(item);
+    for (const item of page.text) if (inList(item)) used.add(item);
     lists.push({ title, list, codes: list.folded.replace(/\s+/g, '').split(',') });
   }
   // "20 ,205" and "4" overlapping on one row read as "20" and "2054": codes of another length than

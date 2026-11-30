@@ -386,3 +386,29 @@ describe('a US plate with a type phrase beside every number', () => {
     expect(units.find((u) => u.code === '201')?.bedrooms).toBe(1);
   });
 });
+
+describe('a typed price list whose type column sits beside the price (board B9)', () => {
+  // Page 1 of the 29 Nov live-test file ("Palm Grove Residences", fictional), boxes as pdf.js gives them.
+  const items = [
+    at('Palm Grove Residences (fictional test) - Price list', 50, 44, 372.58, 16, 16),
+    at('Building A - Floor 1', 50, 71, 93.53, 11, 11),
+    at('Unit No', 50, 110, 35.55, 10, 10), at('Type', 130, 110, 23.34, 10, 10), at('Floor', 220, 110, 25, 10, 10), at('Area (sq m)', 290, 110, 55.01, 10, 10), at('Price (SAR)', 390, 110, 55.01, 10, 10), at('Status', 490, 110, 30.56, 10, 10),
+    at('A-101', 50, 132, 26.68, 10, 10), at('2BR', 130, 132, 19.45, 10, 10), at('1', 220, 132, 5.56, 10, 10), at('112.5', 290, 132, 25.02, 10, 10), at('845,000', 390, 132, 36.14, 10, 10), at('Available', 490, 132, 40.57, 10, 10),
+    at('A-102', 50, 154, 26.68, 10, 10), at('3BR', 130, 154, 19.45, 10, 10), at('1', 220, 154, 5.56, 10, 10), at('138.0', 290, 154, 25.02, 10, 10), at('1,020,000', 390, 154, 44.48, 10, 10), at('Available', 490, 154, 40.57, 10, 10),
+    at('A-103', 50, 176, 26.68, 10, 10), at('2BR', 130, 176, 19.45, 10, 10), at('1', 220, 176, 5.56, 10, 10), at('110.0', 290, 176, 25.02, 10, 10), at('830,000', 390, 176, 36.14, 10, 10), at('Available', 490, 176, 40.57, 10, 10),
+    at('A-104', 50, 198, 26.68, 10, 10), at('1BR', 130, 198, 19.45, 10, 10), at('1', 220, 198, 5.56, 10, 10), at('78.4', 290, 198, 19.46, 10, 10), at('590,000', 390, 198, 36.14, 10, 10), at('Available', 490, 198, 40.57, 10, 10),
+  ];
+  const page = pageOf({ width: 595.28, height: 841.89, text: items });
+
+  it('reads the four units and never a price as unit codes', () => {
+    const units = readNamedUnits(page, null, facts(items), false);
+    expect(units.map((u) => u.code)).toEqual(['A-101', 'A-102', 'A-103', 'A-104']);
+    expect(units.map((u) => u.price)).toEqual([845000, 1020000, 830000, 590000]);
+  });
+
+  it('takes no price beside a type title as a list of codes, even with no table header', () => {
+    const noHeader = items.filter((item) => !['Unit No', 'Type', 'Floor', 'Area (sq m)', 'Price (SAR)', 'Status'].includes(item.str));
+    const codes = readNamedUnits(pageOf({ width: 595.28, height: 841.89, text: noHeader }), null, facts(noHeader), false).map((u) => u.code);
+    for (const junk of ['845', '000', '830', '590', '020']) expect(codes).not.toContain(junk);
+  });
+});

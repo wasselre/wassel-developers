@@ -103,9 +103,16 @@ describe('per-platform route selection (B1)', () => {
 });
 
 describe('switches and markers', () => {
-  it('keeps every non-Meta own connection off by default, whatever the environment says', () => {
+  it('keeps every other non-Meta own connection off by default, whatever the environment says', () => {
     const env = { APP_META_ORGANIC_ENABLED: 'true', APP_TIKTOK_ENABLED: 'true', APP_SNAPCHAT_ENABLED: 'true', APP_LINKEDIN_ENABLED: 'true', APP_X_ENABLED: 'true' };
-    for (const platform of PUBLISH_PLATFORMS.filter(item => item !== 'instagram' && item !== 'facebook')) expect(inHouseSwitchOn(platform, env)).toBe(false);
+    for (const platform of PUBLISH_PLATFORMS.filter(item => item !== 'instagram' && item !== 'facebook' && item !== 'tiktok')) expect(inHouseSwitchOn(platform, env)).toBe(false);
+  });
+
+  it('turns the own TikTok connection on only on a deployment with APP_TIKTOK_ENABLED=true', () => {
+    // TikTok organicEnabled is on in config since 30 Nov (TEST sign-in and private posts); each deployment still decides by its env.
+    expect(inHouseSwitchOn('tiktok', {})).toBe(false);
+    expect(inHouseSwitchOn('tiktok', { APP_TIKTOK_ENABLED: 'false' })).toBe(false);
+    expect(inHouseSwitchOn('tiktok', { APP_TIKTOK_ENABLED: 'true' })).toBe(true);
   });
 
   it('keeps the own Meta connection off on a deployment without APP_META_ORGANIC_ENABLED or the picker', () => {

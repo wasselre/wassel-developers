@@ -15,8 +15,16 @@
  *   LINE_SERVICE_TIMERS=caps,probe,...      which timer jobs run when called; empty runs none
  *   LINE_SERVICE_AUTOMATION_COMPANIES=slug  companies whose orders the phone robot takes; empty means a person
  *   DUOPLUS_API_KEY                         needed by the robot; without it nobody's orders are automatic
- *   DATAIMPULSE_LOGIN, DATAIMPULSE_PASSWORD needed by the usage timer only
+ *   DATAIMPULSE_LOGIN, DATAIMPULSE_PASSWORD the reseller API sign-in: the usage timer, and new sub-users below
+ *   DATAIMPULSE_RESELLER_ENABLED=true       the robot may create one Saudi mobile sub-user for a phone that has no
+ *                                           proxy login on its row (needs the sign-in above); otherwise a person
  * and the database schedule needs `control_settings.line_service_timers` (control migration 20261129120000).
+ *
+ * Saudi internet. Before a reserved phone is powered on, the robot puts its traffic through a DataImpulse Saudi
+ * mobile proxy (whatsapp/lineService/proxy.mjs, step `set_proxy`): the phone row's proxy login with its password
+ * from Vault (`wa_proxy/...`, read through control_private.secret_get), checked from Saudi Arabia, then initProxy.
+ * HQ may tune it in `control_settings.line_service_settings.proxy` (ports, reserved_ports, session_minutes,
+ * ip_scan_channel); absent, it uses ports 11000-11999 and never 19999.
  *
  * Time on the phone. An Edge Function worker lives at most 400 seconds on wd-control's plan (Supabase "Limits":
  * the wall clock counts from the worker's start, across every request it serves), while DuoPlus allows one phone
@@ -100,6 +108,7 @@ export function lineServiceSwitches(env) {
     dataImpulse: read('DATAIMPULSE_LOGIN') && read('DATAIMPULSE_PASSWORD')
       ? { login: read('DATAIMPULSE_LOGIN'), password: read('DATAIMPULSE_PASSWORD') }
       : null,
+    dataImpulseReseller: read('DATAIMPULSE_RESELLER_ENABLED') === 'true',
     workerLimitMs: Math.min(WORKER_LIMIT_MS, Math.max(60_000, Number(read('LINE_SERVICE_WORKER_LIMIT_MS')) || WORKER_LIMIT_MS)),
   };
 }
@@ -254,6 +263,25 @@ export async function claimAutomationStart(db, orderId, at) {
   return rows.length === 1;
 }
 
+/** The proxy step needs this long for DuoPlus's proxy check (read retries included) and initProxy. */
+export const PROXY_STEP_MS = 60_000;
+
+/**
+ * The Saudi-internet step's wiring (whatsapp/lineService/proxy.mjs): HQ's proxy settings, proxy passwords from
+ * Vault (the step itself reads only `wa_proxy/` names), and a DataImpulse reseller client only while
+ * DATAIMPULSE_RESELLER_ENABLED is on and its sign-in is set.
+ */
+export function lineProxy({ deps, switches, settings, deadline }) {
+  return {
+    settings: settings.proxy ?? {},
+    readSecret: (name) => deps.readControlSecret(name),
+    reseller: switches.dataImpulseReseller && switches.dataImpulse
+      ? createDataImpulseClient({ ...switches.dataImpulse, fetchImpl: deps.fetch, actor: 'edge:line-orders' })
+      : null,
+    withinBudget: () => deadline - deps.now() >= PROXY_STEP_MS,
+  };
+}
+
 /**
  * The robot's wiring for one background run, or null while automation is off. `allowed(slug)` says which
  * companies' orders it may take; `companies` gives each one's profile name.
@@ -270,6 +298,7 @@ async function automationFor({ deps, switches, allowed }) {
     duoplus,
     // Power-on stays refused unless HQ's settings hold a reviewed ceiling and price (lib/audit.mjs priceGuard).
     power: { priceCeilingUsd: settings.power_price_ceiling_usd, estimatedPriceUsd: settings.power_unit_price_usd },
+    proxy: lineProxy({ deps, switches, settings, deadline }),
     profileFor: (order) => ({ businessName: companies.get(order.company)?.business_name ?? null }),
     getPairingCode: async (order) => (await requestGatewayPairingCode(order, { resolveSecret: deps.resolveSecret, fetchImpl: deps.fetch })).code,
     async deviceFor(order) {

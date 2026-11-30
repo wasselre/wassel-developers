@@ -35,6 +35,7 @@ const stateText = (state: WhatsAppLineOrderState, ar: boolean) => STATE_TEXT[sta
 const HELP_STEP: Record<string, { en: string; ar: string }> = {
   reserve_phone: { en: 'preparing the cloud phone', ar: 'تجهيز الهاتف السحابي' },
   power_on: { en: 'preparing the cloud phone', ar: 'تجهيز الهاتف السحابي' },
+  set_proxy: { en: "setting the phone's Saudi internet", ar: 'ضبط الإنترنت السعودي للهاتف' },
   enter_number: { en: 'entering your number in WhatsApp', ar: 'إدخال رقمك في واتساب' },
   type_code: { en: 'entering the WhatsApp code', ar: 'إدخال رمز واتساب' },
   type_pin: { en: 'entering the PIN', ar: 'إدخال رمز PIN' },

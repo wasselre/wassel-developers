@@ -99,6 +99,9 @@ before(async () => {
     CREATE TABLE vault.decrypted_secrets(name text PRIMARY KEY, decrypted_secret text);
     CREATE FUNCTION control_private.secret_get(p_name text) RETURNS text LANGUAGE sql STABLE AS
       $stub$ SELECT s.decrypted_secret FROM vault.decrypted_secrets s WHERE s.name = p_name LIMIT 1 $stub$;
+    CREATE FUNCTION control_private.secret_set(p_name text, p_value text) RETURNS void LANGUAGE sql AS
+      $stub$ INSERT INTO vault.decrypted_secrets(name, decrypted_secret) VALUES (p_name, p_value)
+             ON CONFLICT (name) DO UPDATE SET decrypted_secret = excluded.decrypted_secret $stub$;
     CREATE TABLE public.control_settings(key text PRIMARY KEY, value text NOT NULL);
   `);
   for (const name of [
@@ -164,16 +167,20 @@ test('switches: everything is off unless spelled exactly, and the worker limit o
   assert.equal(off.timers.size, 0);
   assert.equal(off.automationCompanies.size, 0);
   assert.equal(off.dataImpulse, null);
+  assert.equal(off.dataImpulseReseller, false);
   assert.equal(off.workerLimitMs, 400_000);
   const env = {
     LINE_SERVICE_RECEIVER_ENABLED: 'TRUE', LINE_SERVICE_TIMERS: 'caps, probe,purchase,,Stock',
     LINE_SERVICE_AUTOMATION_COMPANIES: 'alpha, Beta,-x', DATAIMPULSE_LOGIN: 'login', LINE_SERVICE_WORKER_LIMIT_MS: '150000',
+    DATAIMPULSE_RESELLER_ENABLED: 'yes',
   };
   const some = lineServiceSwitches((name) => env[name]);
   assert.equal(some.receiver, false);
   assert.deepEqual([...some.timers], ['caps', 'probe']);
   assert.deepEqual([...some.automationCompanies], ['alpha']);
   assert.equal(some.dataImpulse, null);
+  assert.equal(some.dataImpulseReseller, false);
+  assert.equal(lineServiceSwitches((name) => ({ DATAIMPULSE_RESELLER_ENABLED: 'true' })[name]).dataImpulseReseller, true);
   assert.equal(some.workerLimitMs, 150_000);
   assert.equal(lineServiceSwitches((name) => ({ LINE_SERVICE_WORKER_LIMIT_MS: '900000' })[name]).workerLimitMs, 400_000);
 });
@@ -251,17 +258,34 @@ test('requests the company should not retry get 4xx; temporary trouble gets 503'
   assert.equal(statusOf(new Error('The company refused the line-order callback')), 503);
 });
 
-function duoplusRoutes({ agentAnswer = { state: 'FAILED', success: false, result_json: '{"success":false}' } } = {}) {
+function duoplusRoutes({ agentAnswer = { state: 'FAILED', success: false, result_json: '{"success":false}' }, proxyCountry = 'sa' } = {}) {
   routes['https://openapi.duoplus.net/api/v1/cloudPhone/list'] = () => Response.json({
     code: 200, data: { list: [{ id: 'D-1', region: 'synthetic-region', ip: '203.0.113.7' }, { id: 'D-2', region: 'synthetic-region', ip: '203.0.113.8' }] },
   });
   routes['https://agent-gateway.duoplus.net/agent-command'] = () => Response.json(agentAnswer);
+  // The Saudi-internet step: DuoPlus's proxy check (it echoes the login back) and initProxy.
+  routes['https://openapi.duoplus.net/api/v1/proxy/check'] = (_url, init) => Response.json({
+    code: 200, message: 'Success',
+    data: { success: true, ip: '203.0.113.60', country: proxyCountry, user: JSON.parse(init.body).user, password: JSON.parse(init.body).password },
+  });
+  routes['https://openapi.duoplus.net/api/v1/cloudPhone/initProxy'] = () => Response.json({ code: 200, data: { message: 'Success' }, message: 'Success' });
 }
+
+// A phone with a plan login on its row and the plan's password in Vault, as a person sets up the test line.
+const PROXY_PASSWORD = 'synthetic-plan-password';
+async function proxyPhones(...ids) {
+  for (const id of ids) {
+    await q(`INSERT INTO public.wa_phones(duoplus_id, state, power_status, proxy_login, proxy_password_secret_name)
+             VALUES ($1, 'stock', 'on', 'synthetic-plan-login', 'wa_proxy/test-plan')`, [id]);
+  }
+  await q(`INSERT INTO vault.decrypted_secrets(name, decrypted_secret) VALUES ('wa_proxy/test-plan', $1)`, [PROXY_PASSWORD]);
+}
+const proxyCalls = () => calls.filter((call) => /\/api\/v1\/(proxy\/check|cloudPhone\/initProxy)$/.test(call.url)).map((call) => call.url.split('/api/v1/')[1]);
 
 const AUTOMATIC = { ...ON, LINE_SERVICE_AUTOMATION_COMPANIES: 'alpha', DUOPLUS_API_KEY: 'synthetic-duoplus-key' };
 
 test('automatic company: the create starts the robot once, in the background, and a phone failure goes to a person', async () => {
-  await q(`INSERT INTO public.wa_phones(duoplus_id, state, power_status) VALUES ('D-1', 'stock', 'on'), ('D-2', 'stock', 'on')`);
+  await proxyPhones('D-1', 'D-2');
   duoplusRoutes();
   // The company sends its create twice at once (a retry crossing the first): one robot run only.
   const [first, second] = await Promise.all([
@@ -288,10 +312,17 @@ test('automatic company: the create starts the robot once, in the background, an
   assert.equal(agent.init.headers.Region, 'synthetic-region');
   assert.equal(agent.init.headers.CloudIP, reserved[0].duoplus_id === 'D-1' ? '203.0.113.7' : '203.0.113.8');
   assert.equal(await claimAutomationStart(db, order.id, new Date(now).toISOString()), false);
+  // Before phone_ready, the phone's internet was checked from Saudi Arabia and set, with the Vault password.
+  assert.deepEqual(proxyCalls(), ['proxy/check', 'cloudPhone/initProxy']);
+  const init = JSON.parse(calls.find((call) => call.url.endsWith('/cloudPhone/initProxy')).init.body);
+  assert.deepEqual(init.images[0].proxy, { host: 'gw.dataimpulse.com', port: 11000, protocol: 'socks5', user: 'synthetic-plan-login__cr.sa;sessttl.120', password: PROXY_PASSWORD });
+  assert.equal(init.images[0].image_id, reserved[0].duoplus_id);
+  assert.equal(order.automation.proxy.port, 11000);
+  assert.equal(JSON.stringify([order, await q('SELECT * FROM public.wa_line_service_events'), logs]).includes(PROXY_PASSWORD), false);
 });
 
 test('a run started late in the worker\'s life stops before the wall clock and hands over with time_budget', async () => {
-  await q(`INSERT INTO public.wa_phones(duoplus_id, state, power_status) VALUES ('D-1', 'stock', 'on')`);
+  await proxyPhones('D-1');
   duoplusRoutes({ agentAnswer: { state: 'SUCCEEDED', success: true, result_json: '{"success":true}' } });
   const late = deps(AUTOMATIC, { bootAt: now - 395_000 });
   assert.equal((await handleLineOrders(orderRequest('create', create), late)).status, 200);
@@ -299,9 +330,46 @@ test('a run started late in the worker\'s life stops before the wall clock and h
   const [order] = await q('SELECT * FROM public.wa_line_service_orders');
   assert.equal(order.queue, 'assisted');
   assert.equal(order.automation.help.reason, 'time_budget');
-  assert.equal(callbacksTo(ALPHA).at(-1).detail.reason, 'automation:enter_number:time_budget');
+  // The first step that needs time is the phone's Saudi internet; nothing was asked of DuoPlus or the phone.
+  assert.equal(callbacksTo(ALPHA).at(-1).detail.reason, 'automation:set_proxy:time_budget');
+  assert.deepEqual(proxyCalls(), []);
   // No phone action was started once the run had no time left.
   assert.equal(calls.some((call) => call.url === 'https://agent-gateway.duoplus.net/agent-command'), false);
+});
+
+test('Saudi internet: a phone without a proxy login goes to a person; with the reseller switch on it gets its own sub-user', async () => {
+  await q(`INSERT INTO public.wa_phones(duoplus_id, state, power_status) VALUES ('D-1', 'stock', 'on')`);
+  duoplusRoutes();
+  assert.equal((await handleLineOrders(orderRequest('create', create), deps(AUTOMATIC))).status, 200);
+  await Promise.all(tasks);
+  assert.deepEqual(callbacksTo(ALPHA).map((body) => [body.state, body.detail.reason ?? null]), [['needs_help', 'automation:set_proxy:proxy_details_missing']]);
+  assert.deepEqual(proxyCalls(), []);
+
+  // Reseller switch on but no sign-in: still a person, and DataImpulse is never called.
+  const second = '22222222-2222-4222-8222-222222222222';
+  await q(`INSERT INTO public.wa_phones(duoplus_id, state, power_status) VALUES ('D-2', 'stock', 'on')`);
+  await handleLineOrders(orderRequest('create', { ...create, order_id: second }, { orderId: second }), deps({ ...AUTOMATIC, DATAIMPULSE_RESELLER_ENABLED: 'true' }));
+  await Promise.all(tasks);
+  assert.equal(callbacksTo(ALPHA).at(-1).detail.reason, 'automation:set_proxy:proxy_details_missing');
+  assert.equal(calls.some((call) => call.url.startsWith('https://api.dataimpulse.com/')), false);
+
+  // Switch and sign-in: one mobile Saudi sub-user, its password into Vault, its login and id onto the row.
+  const third = '33333333-3333-4333-8333-333333333333';
+  // D-1 (still without a login) goes back to stock for this order.
+  await q(`UPDATE public.wa_phones SET state = 'stock', line_order_id = NULL WHERE duoplus_id = 'D-1'`);
+  routes['https://api.dataimpulse.com/reseller/user/token/get'] = () => Response.json({ token: 'synthetic-jwt' });
+  routes['https://api.dataimpulse.com/reseller/sub-user/create'] = () => Response.json({ id: 9, login: 'synthetic-sub-9', password: 'synthetic-sub-password' });
+  const reseller = { ...AUTOMATIC, DATAIMPULSE_RESELLER_ENABLED: 'true', DATAIMPULSE_LOGIN: 'synthetic-api-login', DATAIMPULSE_PASSWORD: 'synthetic-api-password' };
+  await handleLineOrders(orderRequest('create', { ...create, order_id: third }, { orderId: third }), deps(reseller));
+  await Promise.all(tasks);
+  const created = calls.find((call) => call.url === 'https://api.dataimpulse.com/reseller/sub-user/create');
+  assert.deepEqual(JSON.parse(created.init.body).default_pool_parameters, { countries: ['sa'], rotation_interval: 120 });
+  assert.equal(JSON.parse(created.init.body).pool_type, 'mobile');
+  const [phone] = await q(`SELECT id, proxy_login, proxy_subuser_id, proxy_password_secret_name FROM public.wa_phones WHERE line_order_id = (SELECT id FROM public.wa_line_service_orders WHERE company_order_id = $1)`, [third]);
+  assert.deepEqual([phone.proxy_login, phone.proxy_subuser_id, phone.proxy_password_secret_name], ['synthetic-sub-9', 9, `wa_proxy/${phone.id}`]);
+  assert.equal((await controlLookups(db).readControlSecret(`wa_proxy/${phone.id}`)), 'synthetic-sub-password');
+  assert.match(callbacksTo(ALPHA).at(-1).detail.reason, /^automation:enter_number:/);
+  assert.equal(JSON.stringify([await q('SELECT * FROM public.wa_line_service_orders'), await q('SELECT * FROM public.wa_line_service_events'), logs]).includes('synthetic-sub-password'), false);
 });
 
 test('a company outside LINE_SERVICE_AUTOMATION_COMPANIES, or no DuoPlus key, stays with a person', async () => {

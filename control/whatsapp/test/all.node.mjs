@@ -4,6 +4,7 @@ import './dataimpulse.node.mjs';
 import './database.node.mjs';
 import './duoplus.node.mjs';
 import './duoplus-agent.node.mjs';
+import './line-proxy.node.mjs';
 import './line-service.node.mjs';
 import './placement-tenant.node.mjs';
 import './probe.node.mjs';

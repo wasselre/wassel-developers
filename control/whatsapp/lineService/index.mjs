@@ -3,6 +3,7 @@ import { assistedChecklist, ORDER_STATES, targetStateForStep } from './checklist
 import { assertObject, companyCallbackUrl, redact, signedJsonRequest, verifyWasselSignature } from '../lib/security.mjs';
 import { automateNumber, automateRetry, automateSecret, handOver } from './automate.mjs';
 import { reservePhone } from '../stock.mjs';
+import { PROXY_STEP, setPhoneProxy } from './proxy.mjs';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ACTIONS = new Set(['create', 'code', 'pin', 'cancel']);
@@ -294,20 +295,47 @@ export async function runSecretAutomation({ db, order, action, secret, automatio
 }
 
 /**
- * Start an automatic order: reserve a stock phone, power it on (only within the configured price ceiling),
- * tell the company the phone is ready, then enter the number. Anything missing hands the order to a person.
+ * The phone this order already holds (a retry from reserve_phone, set_proxy or power_on keeps it), or a newly
+ * reserved stock phone. Reserving a second phone for the same order would break the one-phone-per-order rule.
+ */
+async function phoneForOrder(db, order) {
+  if (order.phone && db?.query) {
+    const held = await db.query(
+      `SELECT * FROM public.wa_phones WHERE id = $1 AND line_order_id = $2 AND state = 'reserved'`,
+      [order.phone, order.id],
+    );
+    if (held.rows[0]) return held.rows[0];
+  }
+  return reservePhone(db, order.id, order.company ?? null);
+}
+
+/** Steps a retry resumes by starting the order again from the phone. */
+const START_STEPS = new Set(['reserve_phone', PROXY_STEP, 'power_on']);
+
+/**
+ * Start an automatic order: reserve a stock phone, put its internet through a Saudi mobile proxy (proxy.mjs),
+ * power it on (only within the configured price ceiling), tell the company the phone is ready, then enter the
+ * number. Anything missing hands the order to a person.
  */
 export async function startLineAutomation({ db, order, automation, advanceOrder, duoplus, power = {} }) {
   if (order.queue !== 'automation' || !automation || typeof automation.deviceFor !== 'function') return { status: 'assisted' };
   const base = automationContext({ db, order, automation, advanceOrder, device: null });
   let phone;
   try {
-    phone = await reservePhone(db, order.id, order.company ?? null);
+    phone = await phoneForOrder(db, order);
   } catch {
     return handOver({ ...base, step: 'reserve_phone', result: { reason: 'stock_unavailable' } });
   }
   if (!phone) return handOver({ ...base, step: 'reserve_phone', result: { reason: 'no_stock_phone' } });
   if (db?.query) await db.query('UPDATE public.wa_line_service_orders SET phone = $2, updated_at = now() WHERE id = $1', [order.id, phone.id]);
+  // No phone serves an order before its traffic goes through a Saudi mobile proxy.
+  let internet;
+  try {
+    internet = await setPhoneProxy({ db, order, phone, duoplus, proxy: automation.proxy });
+  } catch {
+    internet = { ok: false, reason: 'proxy_setup_failed' };
+  }
+  if (!internet.ok) return handOver({ ...base, step: PROXY_STEP, result: { reason: internet.reason } });
   if (phone.power_status !== 'on') {
     try {
       if (!duoplus?.powerOn) throw new Error('no DuoPlus client');
@@ -425,7 +453,7 @@ export async function runRetries({ db, automation, advanceOrder, limit = 5 }) {
   const results = [];
   for (const order of rows) {
     const step = order.automation?.retry?.step ?? order.automation?.help?.step ?? null;
-    if (step === 'reserve_phone' || step === 'power_on') {
+    if (START_STEPS.has(step)) {
       results.push({ order: order.id, ...(await startLineAutomation({ db, order, automation, advanceOrder, duoplus: automation.duoplus, power: automation.power })) });
       continue;
     }

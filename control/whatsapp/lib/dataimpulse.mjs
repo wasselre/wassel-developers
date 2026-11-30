@@ -47,7 +47,7 @@ export function createDataImpulseClient({
   tokenCache = {},
   actor = 'control-service',
 } = {}) {
-  if (typeof login !== 'string' || !login || typeof password !== 'string' || !password) throw new Error('DataImpulse dashboard credentials are required');
+  if (typeof login !== 'string' || !login || typeof password !== 'string' || !password) throw new Error('DataImpulse reseller API credentials are required');
   let cachedToken = tokenCache.token;
   let tokenExpiresAt = Number(tokenCache.expiresAt ?? 0);
 

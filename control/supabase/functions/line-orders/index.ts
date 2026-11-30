@@ -16,8 +16,9 @@
  * (`line_service/<slug>` names, control migration 20261128120000).
  *
  * Off until switched on, all as function secrets: LINE_SERVICE_RECEIVER_ENABLED, LINE_SERVICE_TIMERS,
- * LINE_SERVICE_AUTOMATION_COMPANIES with DUOPLUS_API_KEY, and DATAIMPULSE_LOGIN/DATAIMPULSE_PASSWORD for the usage
- * timer. The schedule itself is control migration 20261129120000 (`control_settings.line_service_timers`).
+ * LINE_SERVICE_AUTOMATION_COMPANIES with DUOPLUS_API_KEY, DATAIMPULSE_LOGIN/DATAIMPULSE_PASSWORD for the usage
+ * timer, and DATAIMPULSE_RESELLER_ENABLED for one proxy sub-user per phone. The schedule itself is control
+ * migration 20261129120000 (`control_settings.line_service_timers`).
  */
 import postgres from 'npm:postgres@3.4.5';
 import { controlLookups, handleLineOrders, postgresDb } from './handler.mjs';

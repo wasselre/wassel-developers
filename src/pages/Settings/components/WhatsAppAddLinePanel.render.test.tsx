@@ -350,8 +350,13 @@ describe('automatic setup (Sales V1 S3)', () => {
     const out = html(helped, data(helped));
     expect(out).toContain('The automatic setup stopped while entering your number in WhatsApp. A Wassel person is finishing it');
     expect(out).not.toContain('unexpected_screen');
+    // The phone's Saudi internet (line service step set_proxy) has its own plain words.
+    const proxy = { ...order('needs_help'), code_entry: 'person' as const, failure_reason: 'automation:set_proxy:proxy_details_missing' };
+    expect(html(proxy, data(proxy))).toMatch(/stopped while setting the phone(&#x27;|')s Saudi internet\./);
+    expect(html(proxy, data(proxy))).not.toContain('proxy_details_missing');
     f.language = 'ar';
     expect(html(helped, data(helped))).toContain('توقّف الإعداد التلقائي أثناء إدخال رقمك في واتساب');
+    expect(html(proxy, data(proxy))).toContain('توقّف الإعداد التلقائي أثناء ضبط الإنترنت السعودي للهاتف');
     const plain = { ...order('needs_help'), failure_reason: 'needs_help' };
     expect(html(plain, data(plain))).not.toContain('stopped while');
   });

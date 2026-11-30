@@ -19,6 +19,13 @@ const OUTSIDER = '00000000-0000-4000-8000-000000000203';
 const key = 'synthetic-line-key';
 const now = Date.parse('2026-11-16T09:00:00Z');
 const company = { slug: 'alpha', key_secret_name: 'vault://test/alpha', callback_origin: 'https://alpha.example.test', automation_enabled: true };
+// The phone's Saudi internet (lineService/proxy.mjs, its own tests in line-proxy.node.mjs) with synthetic answers:
+// a plan login on the phone row, its password from a stubbed Vault reader, DuoPlus's check answering from Saudi Arabia.
+const proxyWiring = { readSecret: async (name) => (name === 'wa_proxy/synthetic-plan' ? 'synthetic-proxy-password' : null) };
+const proxyDuoPlus = { checkProxy: async () => ({ success: true, country: 'sa', ip: '203.0.113.9' }), initProxy: async () => ({ message: 'Success' }) };
+const stockPhone = (duoplusId, power) => db.query(
+  `INSERT INTO public.wa_phones(duoplus_id, state, power_status, proxy_login, proxy_password_secret_name)
+   VALUES ($1, 'stock', $2, 'synthetic-plan-login', 'wa_proxy/synthetic-plan')`, [duoplusId, power]);
 
 const tx = {
   query: (sql, params) => db.query(sql, params),
@@ -178,7 +185,7 @@ test('the line service pushes signed limits to each client and records the ackno
 
 test('an automatic order: the code is typed by the line service, and a failure lands in HQ as needs help', async () => {
   const orderId = '22222222-2222-4222-8222-222222222222';
-  await db.query(`INSERT INTO public.wa_phones(duoplus_id, state, power_status) VALUES ('SYN1', 'stock', 'on')`);
+  await stockPhone('SYN1', 'on');
   const createBody = JSON.stringify({ order_id: orderId, kind: 'wassel', phone_e164: '+966559876543' });
   const created = await receive({ action: 'create', orderId, rawBody: createBody, headers: signedHeaders(key, createBody, now), company, resolveSecret: async () => key, db, now });
   assert.equal(created.order.queue, 'automation');
@@ -190,9 +197,9 @@ test('an automatic order: the code is typed by the line service, and a failure l
     return { ok: true };
   };
   const device = createFakeDevice(setupScript());
-  const automation = { deviceFor: async () => device, getPairingCode: async () => 'ABCD1234', profile: { businessName: 'Alpha' }, runOptions: { settleMs: 0, pollMs: 0 } };
+  const automation = { deviceFor: async () => device, getPairingCode: async () => 'ABCD1234', profile: { businessName: 'Alpha' }, runOptions: { settleMs: 0, pollMs: 0 }, proxy: proxyWiring };
   const control = (await db.query('SELECT * FROM public.wa_line_service_orders WHERE company_order_id = $1', [orderId])).rows[0];
-  const started = await startLineAutomation({ db: tx, order: control, automation, advanceOrder });
+  const started = await startLineAutomation({ db: tx, order: control, automation, advanceOrder, duoplus: proxyDuoPlus });
   assert.deepEqual(started, { status: 'waiting_for_code' });
   assert.deepEqual(callbacks.map((call) => call.state), ['phone_ready', 'number_sent', 'waiting_for_code']);
   assert.equal((await db.query("SELECT state FROM public.wa_phones WHERE duoplus_id = 'SYN1'")).rows[0].state, 'reserved');
@@ -206,12 +213,12 @@ test('an automatic order: the code is typed by the line service, and a failure l
 
   // A second order meets a screen the table does not know: it goes to a person and shows in HQ.
   const second = '33333333-3333-4333-8333-333333333333';
-  await db.query(`INSERT INTO public.wa_phones(duoplus_id, state, power_status) VALUES ('SYN2', 'stock', 'on')`);
+  await stockPhone('SYN2', 'on');
   const body2 = JSON.stringify({ order_id: second, kind: 'wassel', phone_e164: '+966550000001' });
   await receive({ action: 'create', orderId: second, rawBody: body2, headers: signedHeaders(key, body2, now), company, resolveSecret: async () => key, db, now });
   const control2 = (await db.query('SELECT * FROM public.wa_line_service_orders WHERE company_order_id = $1', [second])).rows[0];
   callbacks.length = 0;
-  const helped = await startLineAutomation({ db: tx, order: control2, automation: { ...automation, deviceFor: async () => createFakeDevice(unexpectedScript()) }, advanceOrder });
+  const helped = await startLineAutomation({ db: tx, order: control2, automation: { ...automation, deviceFor: async () => createFakeDevice(unexpectedScript()) }, advanceOrder, duoplus: proxyDuoPlus });
   assert.equal(helped.status, 'needs_help');
   assert.deepEqual(callbacks.at(-1), { state: 'needs_help', detail: { reason: 'automation:enter_number:unexpected_screen', help_step: 'enter_number', help_screen: 'unknown' }, codeEntry: 'person' });
   const list = (await as(OWNER, 'aal2', 'SELECT public.hq_wa_lines_needing_help() AS v'))[0].v;
@@ -231,10 +238,10 @@ test('no stock phone, or no phone power allowed, hands the order over instead of
   const control = (await db.query('SELECT * FROM public.wa_line_service_orders WHERE company_order_id = $1', [orderId])).rows[0];
   const states = [];
   const advanceOrder = async (_order, state, detail) => { states.push([state, detail.reason]); return { ok: true }; };
-  const automation = { deviceFor: async () => createFakeDevice(setupScript()) };
+  const automation = { deviceFor: async () => createFakeDevice(setupScript()), proxy: proxyWiring };
   assert.equal((await startLineAutomation({ db: tx, order: control, automation, advanceOrder })).help.reason, 'no_stock_phone');
-  await db.query(`INSERT INTO public.wa_phones(duoplus_id, state, power_status) VALUES ('SYN3', 'stock', 'off')`);
-  const result = await startLineAutomation({ db: tx, order: control, automation, advanceOrder, duoplus: { powerOn: async () => { throw new Error('A positive ceiling must be configured'); } } });
+  await stockPhone('SYN3', 'off');
+  const result = await startLineAutomation({ db: tx, order: control, automation, advanceOrder, duoplus: { ...proxyDuoPlus, powerOn: async () => { throw new Error('A positive ceiling must be configured'); } } });
   assert.equal(result.help.step, 'power_on');
   assert.deepEqual(states, [['needs_help', 'automation:reserve_phone:no_stock_phone'], ['needs_help', 'automation:power_on:power_on_not_allowed']]);
 });

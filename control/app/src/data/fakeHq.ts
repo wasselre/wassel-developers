@@ -125,7 +125,7 @@ export function createFakeHqSource(options: { keys?: string[]; failWith?: { code
   const prices: { item: string; period: Period; amountSar: number | null; from: string }[] = [];
   const users: HqUser[] = [
     { id: OPERATOR, email: 'owner@example.test', active: true, addedAt: '2026-11-13T05:00:00Z', lastSignInAt: new Date().toISOString(), keys: [...keys].sort() },
-    { id: '00000000-0000-4000-8000-000000000998', email: 'support@example.test', active: true, addedAt: '2026-11-20T09:00:00Z', lastSignInAt: '2026-11-25T08:15:00Z', keys: ['hq.clients.view', 'hq.tickets.manage', 'hq.tickets.view'] },
+    { id: '00000000-0000-4000-8000-000000000998', email: 'support@example.test', name: 'Sample Support', phone: '+966551234567', active: true, addedAt: '2026-11-20T09:00:00Z', lastSignInAt: '2026-11-25T08:15:00Z', keys: ['hq.clients.view', 'hq.tickets.manage', 'hq.tickets.view'] },
     { id: '00000000-0000-4000-8000-000000000997', email: 'former@example.test', active: false, addedAt: '2026-11-14T09:00:00Z', lastSignInAt: null, keys: ['hq.dev.use'] },
   ];
   const names = (list: string[]) => list.map((key) => {
@@ -273,6 +273,8 @@ export function createFakeHqSource(options: { keys?: string[]; failWith?: { code
       else if (/^[1-9]\d{10,14}$/.test(digits)) phone = `+${digits}`;
       else if (digits) return refuse('invalid_phone');
       me.name = name; me.phone = phone;
+      const own = users.find((u) => u.id === OPERATOR);
+      if (own) { own.name = name; own.phone = phone; }
       return { data: { name, phone }, error: null };
     },
     hq_permissions: () => keys.includes('hq.users.manage') ? { data: PERMISSIONS.map((p) => ({ ...p })), error: null } : denied('hq.users.manage'),

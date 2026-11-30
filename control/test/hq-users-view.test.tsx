@@ -241,6 +241,9 @@ describe('HQ users page', () => {
     const source = createFakeHqSource();
     const renderer = await render({ name: 'users' }, { source });
     const id = '00000000-0000-4000-8000-000000000998';
+    // The name and mobile a person saved in My account show with their email.
+    expect(text(cardOf(renderer, 'support@example.test'))).toContain('Sample Support');
+    expect(cardOf(renderer, 'support@example.test').findAll((n) => n.type === 'a' && n.props.href === 'tel:+966551234567')).toHaveLength(1);
     await act(async () => { cardOf(renderer, 'support@example.test').findAll((n) => n.type === 'button' && text(n).trim() === 'Access')[0]!.props.onClick(); await flush(); });
     await tick(renderer, `${id}-hq.dev.use`, true);
     await click(renderer, 'Save access');
@@ -379,9 +382,14 @@ describe('My account details and email', () => {
     expect(text(renderer.root)).toContain('Your details are saved.');
     const me = await source.rpc('hq_me');
     expect(me.data).toMatchObject({ name: 'Rayyan', phone: '+966551234567' });
+    expect(renderer.root.find((n) => n.type === 'input' && n.props.id === 'account-phone').props.value).toBe('551234567');
     await type(renderer, 'account-phone', '12');
     await submit(renderer, 'Save my details');
-    expect(text(renderer.root)).toContain('Enter a valid mobile number');
+    expect(text(renderer.root)).toContain('Enter a 9-digit Saudi mobile starting with 5');
+    expect(renderer.root.find((n) => n.type === 'input' && n.props.id === 'account-phone').props['aria-invalid']).toBe(true);
+    await type(renderer, 'account-phone', '+44 7700 900123');
+    await submit(renderer, 'Save my details');
+    expect((await source.rpc('hq_me')).data).toMatchObject({ phone: '+447700900123' });
   });
 
   it('changes the sign-in email only with the current password', async () => {
@@ -390,6 +398,8 @@ describe('My account details and email', () => {
     await type(renderer, 'account-email', 'new@example.test');
     await submit(renderer, 'Change the email');
     expect(text(renderer.root)).toContain('Type your current password to confirm the change.');
+    expect(text(renderer.root)).toContain('The two emails do not match.');
+    await type(renderer, 'account-email-again', 'NEW@example.test');
     await type(renderer, 'account-email-password', 'not the password');
     await submit(renderer, 'Change the email');
     expect(text(renderer.root)).toContain('The current password is not right.');

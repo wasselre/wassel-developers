@@ -142,10 +142,17 @@ Deno.serve(async (request) => {
       const signedIn = await check.auth.signInWithPassword({ email: before, password });
       if (signedIn.error || signedIn.data.user?.id !== actor) return reply(400, { error: 'wrong_password' });
       await check.auth.signOut({ scope: 'local' }).catch(() => undefined);
+      // Another sign-in already holding the email: say so (Auth itself only reports a database duplicate as a failure).
+      for (let page = 1; page <= 20; page += 1) {
+        const list = await service.auth.admin.listUsers({ page, perPage: 200 });
+        if (list.error) throw list.error;
+        if (list.data.users.some((u) => u.id !== actor && (u.email ?? '').toLowerCase() === email)) return reply(409, { error: 'email_taken' });
+        if (list.data.users.length < 200) break;
+      }
       const updated = await service.auth.admin.updateUserById(actor, { email, email_confirm: true });
       if (updated.error) {
-        return reply(updated.error.code === 'email_exists' || /already|registered|exists/i.test(updated.error.message) ? 409 : 400,
-          { error: updated.error.code === 'email_exists' || /already|registered|exists/i.test(updated.error.message) ? 'email_taken' : 'failed' });
+        const taken = updated.error.code === 'email_exists' || /already|registered|exists|duplicate|unique|23505/i.test(updated.error.message);
+        return reply(taken ? 409 : 400, { error: taken ? 'email_taken' : 'failed' });
       }
       const saved = await service.rpc('hq_user_service_email', { p_user: actor, p_email: email });
       if (saved.error) {

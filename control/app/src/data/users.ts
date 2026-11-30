@@ -3,7 +3,7 @@
 // the service key. The database decides who may do each.
 import { call, HqRefusal, type HqSource } from './hq';
 
-export type HqUser = { id: string; email: string; active: boolean; addedAt: string; lastSignInAt: string | null; keys: string[] };
+export type HqUser = { id: string; email: string; name?: string | null; phone?: string | null; active: boolean; addedAt: string; lastSignInAt: string | null; keys: string[] };
 export type HqPermission = { key: string; labelEn: string | null; labelAr: string };
 
 export const loadUsers = (s: HqSource) => call<HqUser[]>(s, 'hq_users');

@@ -358,13 +358,22 @@ function UserCard({ layout = 'card', source, user, permissions, self, open, onOp
       )}
     </>
   );
+  const name = user.name?.trim() || null;
+  const reach = (
+    <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-base font-normal text-brand-earth">
+      {name && <bdi dir="ltr" className="break-all">{user.email}</bdi>}
+      {user.phone && <a href={`tel:${user.phone}`} className="underline underline-offset-4 hover:text-brand-shade" aria-label={T(`اتصل بـ ${name ?? user.email}`, `Call ${name ?? user.email}`)}><bdi dir="ltr">{user.phone}</bdi></a>}
+    </span>
+  );
+  const hasReach = Boolean(name || user.phone);
   const hasBelow = Boolean((undoOff && !user.active) || handOver || open || message);
   if (layout === 'row') {
     return (
       <>
         <tr className="border-t border-brand-earth/10 align-middle" aria-label={user.email}>
           <th scope="row" className="px-4 py-3 text-start font-bold">
-            <span className="flex flex-wrap items-center gap-2"><bdi dir="ltr" className="break-all">{user.email}</bdi>{self && <Chip>{T('أنت', 'You')}</Chip>}</span>
+            <span className="flex flex-wrap items-center gap-2">{name ? <span>{name}</span> : <bdi dir="ltr" className="break-all">{user.email}</bdi>}{self && <Chip>{T('أنت', 'You')}</Chip>}</span>
+            {hasReach && reach}
           </th>
           <td className="px-4 py-3">{state}</td>
           <td className="px-4 py-3 text-base">{T(`${formatNumber(user.keys.length, language)} من ${formatNumber(permissions.length, language)}`, `${formatNumber(user.keys.length, language)} of ${formatNumber(permissions.length, language)}`)}</td>
@@ -379,10 +388,11 @@ function UserCard({ layout = 'card', source, user, permissions, self, open, onOp
     <section className={`${card} space-y-3 p-4 sm:p-5`} aria-label={user.email}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <UserRound aria-hidden="true" size={20} className="text-brand-copper" />
-        <h2 className="break-all text-lg font-bold"><bdi dir="ltr">{user.email}</bdi></h2>
+        <h2 className="break-all text-lg font-bold">{name ?? <bdi dir="ltr">{user.email}</bdi>}</h2>
         {self && <Chip>{T('أنت', 'You')}</Chip>}
         {state}
       </div>
+      {hasReach && reach}
       <p className="text-base text-brand-earth">{opens}{' · '}{seen}</p>
       {actions}
       {below}

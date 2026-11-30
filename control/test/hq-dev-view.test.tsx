@@ -14,7 +14,10 @@ import { parseRoute, routeHref, type HqRoute } from '../app/src/pages/hq/routes'
 vi.mock('../app/src/pages/hq/dev/Whiteboard', async () => {
   const React = await import('react');
   const data = await import('../app/src/data/dev');
+  const actual = await vi.importActual<typeof import('../app/src/pages/hq/dev/Whiteboard')>('../app/src/pages/hq/dev/Whiteboard');
   return {
+    counted: actual.counted,
+    WORDS: actual.WORDS,
     default: ({ source, workspace }: { source: HqSource; workspace: { key: string } }) => {
       const [board, setBoard] = React.useState<Awaited<ReturnType<typeof data.loadBoard>> | null>(null);
       React.useEffect(() => { void data.loadBoard(source, workspace.key).then(setBoard); }, [source, workspace.key]);

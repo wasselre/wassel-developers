@@ -5,16 +5,25 @@ import { useState, type FormEvent } from 'react';
 import { HqRefusal, loadMe, type HqMe, type HqSource } from '../../data/hq';
 import { changeMyEmail, saveMyAccount, setPassword } from '../../data/users';
 import { useHqText } from '../../hqI18n';
-import { Busy, Loaded, Notice, PageTitle, TextField, card, mainButton, refusalMessage, useLoad } from './ui';
+import { Busy, Loaded, Notice, PageTitle, TextField, card, mainButton, outlineButton, refusalMessage, useLoad } from './ui';
 
 export const MIN_PASSWORD = 10;
 /** Supabase Auth reads at most 72 bytes of a password. */
 export const MAX_PASSWORD = 72;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/** A Saudi mobile typed after the fixed +966 (05… or 5…), or a full international number starting with + or 00. */
+const SAUDI_MOBILE = /^0?5\d{8}$/;
+const INTERNATIONAL = /^(\+|00)[1-9]\d{7,14}$/;
+const international = (value: string) => /^(\+|00)/.test(value.trim());
+const phoneDigits = (value: string) => value.replace(/[\s\-().]/g, '');
+/** What the box shows for a stored number: the part after +966 for Saudi numbers, the whole number otherwise. */
+const phoneShown = (stored: string | null | undefined) => (stored?.startsWith("+966") ? stored.slice(4) : stored ?? '');
+/** After a failed check, put the keyboard on the first box that needs fixing. */
+const focusFirst = (ids: Array<string | false>) => { const id = ids.find(Boolean); if (id) document.getElementById(id)?.focus(); };
 
 type T = (ar: string, en: string) => string;
 
-export default function AccountPage({ source }: { source: HqSource }) {
+export default function AccountPage({ source, onSignOut }: { source: HqSource; onSignOut?: () => void | Promise<void> }) {
   const { language } = useHqText();
   const T: T = (ar, en) => (language === 'ar' ? ar : en);
   const [me, reload] = useLoad(() => loadMe(source), [source]);
@@ -25,7 +34,7 @@ export default function AccountPage({ source }: { source: HqSource }) {
         <div className="mt-6 space-y-6">
           <DetailsForm source={source} me={data} T={T} />
           <EmailForm source={source} me={data} T={T} />
-          <PasswordForm source={source} T={T} />
+          <PasswordForm source={source} T={T} onSignOut={onSignOut} />
         </div>
       )}</Loaded>
     </div>
@@ -41,26 +50,29 @@ function useMessage() {
 function DetailsForm({ source, me, T }: { source: HqSource; me: HqMe; T: T }) {
   const message = useMessage();
   const [name, setName] = useState(me.name ?? '');
-  const [phone, setPhone] = useState(me.phone ?? '');
+  const [phone, setPhone] = useState(phoneShown(me.phone));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [tried, setTried] = useState(false);
   const nameBad = name.trim().length > 0 && name.trim().length < 2;
+  const [phoneRefused, setPhoneRefused] = useState(false);
+  const typed = phoneDigits(phone);
+  const phoneBad = phoneRefused || (typed.length > 0 && !(international(typed) ? INTERNATIONAL.test(typed) : SAUDI_MOBILE.test(typed)));
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (busy) return;
     setTried(true); setSaved(false);
-    if (nameBad) { setError(null); return; }
+    if (nameBad || phoneBad) { setError(null); focusFirst([nameBad && 'account-name', phoneBad && 'account-phone']); return; }
     setBusy(true); setError(null);
     try {
       const result = await saveMyAccount(source, name, phone);
-      setName(result.name ?? ''); setPhone(result.phone ?? ''); setTried(false); setSaved(true);
+      setName(result.name ?? ''); setPhone(phoneShown(result.phone)); setTried(false); setSaved(true);
     } catch (failure) {
+      if (failure instanceof HqRefusal && failure.code === 'invalid_phone') { setPhoneRefused(true); focusFirst(['account-phone']); return; }
       setError(message(failure, {
         invalid_name: T('الاسم من 2 إلى 80 حرفاً.', 'The name must be 2 to 80 characters.'),
-        invalid_phone: T('اكتب رقم جوال صحيحاً، مثل 0551234567 أو ‎+9665…', 'Enter a valid mobile number, such as 0551234567 or +9665…'),
       }));
     } finally { setBusy(false); }
   };
@@ -71,11 +83,14 @@ function DetailsForm({ source, me, T }: { source: HqSource; me: HqMe; T: T }) {
       {error && <Notice tone="danger">{error}</Notice>}
       {saved && <Notice tone="success">{T('حُفظت بياناتك.', 'Your details are saved.')}</Notice>}
       <TextField id="account-name" label={T('الاسم', 'Name')} autoComplete="name" value={name} invalid={tried && nameBad}
-        hint={tried && nameBad ? T('الاسم من 2 إلى 80 حرفاً.', 'The name must be 2 to 80 characters.') : T('يظهر لزملائك في المقر.', 'Shown to your colleagues in HQ.')}
+        hint={tried && nameBad ? T('الاسم من 2 إلى 80 حرفاً.', 'The name must be 2 to 80 characters.') : T('يظهر لمن يدير المستخدمين في المقر.', 'Shown to whoever manages users in HQ.')}
         onChange={(v) => { setName(v); setSaved(false); }} />
-      <TextField id="account-phone" label={T('رقم الجوال', 'Mobile number')} type="text" inputMode="tel" autoComplete="tel" dir="ltr" latinDigits value={phone}
-        hint={T('مثل 0551234567. يُحفظ بالصيغة الدولية.', 'For example 0551234567. Saved in international form.')}
-        onChange={(v) => { setPhone(v); setSaved(false); }} />
+      <TextField id="account-phone" label={T('رقم الجوال', 'Mobile number')} type="text" inputMode="tel" autoComplete="tel-national" dir="ltr" latinDigits value={phone}
+        prefix={international(phone) ? undefined : '+966'} invalid={(tried || phoneRefused) && phoneBad}
+        hint={(tried || phoneRefused) && phoneBad
+          ? T('اكتب رقم جوال سعودياً من 9 أرقام يبدأ بـ 5، أو رقماً دولياً يبدأ بـ +.', 'Enter a 9-digit Saudi mobile starting with 5, or an international number starting with +.')
+          : T('مثل 551234567 بعد ‎+966. لرقم خارج السعودية اكتبه كاملاً يبدأ بـ +.', 'For example 551234567 after +966. For a number outside Saudi Arabia, type it in full starting with +.')}
+        onChange={(v) => { setPhone(v); setPhoneRefused(false); setSaved(false); }} />
       <button type="submit" className={`${mainButton} w-full sm:w-auto`} aria-disabled={busy || undefined}>
         <Busy busy={busy}>{T(busy ? 'جارٍ الحفظ…' : 'حفظ البيانات', busy ? 'Saving…' : 'Save my details')}</Busy>
       </button>
@@ -87,23 +102,25 @@ function EmailForm({ source, me, T }: { source: HqSource; me: HqMe; T: T }) {
   const message = useMessage();
   const [shown, setShown] = useState(me.email);
   const [email, setEmail] = useState('');
+  const [again, setAgain] = useState('');
   const [current, setCurrent] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
   const [tried, setTried] = useState(false);
   const emailBad = !EMAIL.test(email.trim());
+  const againBad = !emailBad && again.trim().toLowerCase() !== email.trim().toLowerCase();
   const currentBad = current.length === 0;
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (busy) return;
     setTried(true); setSaved(null);
-    if (emailBad || currentBad) { setError(null); return; }
+    if (emailBad || againBad || currentBad) { setError(null); focusFirst([emailBad && 'account-email', againBad && 'account-email-again', currentBad && 'account-email-password']); return; }
     setBusy(true); setError(null);
     try {
       const result = await changeMyEmail(source, email.trim(), current);
-      setEmail(''); setCurrent(''); setTried(false); setSaved(result.email); setShown(result.email);
+      setEmail(''); setAgain(''); setCurrent(''); setTried(false); setSaved(result.email); setShown(result.email);
     } catch (failure) {
       setError(message(failure, {
         wrong_password: T('كلمة المرور الحالية غير صحيحة. إن لم تضع كلمة مرور بعد، ضعها أولاً من القسم التالي.', 'The current password is not right. If you have not set a password yet, set one first below.'),
@@ -123,17 +140,20 @@ function EmailForm({ source, me, T }: { source: HqSource; me: HqMe; T: T }) {
       <TextField id="account-email" type="email" inputMode="email" autoComplete="email" dir="ltr" label={T('البريد الجديد', 'New email')} value={email}
         invalid={tried && emailBad} hint={tried && emailBad ? T('اكتب بريداً إلكترونياً كاملاً.', 'Enter a full email address.') : undefined}
         onChange={(v) => { setEmail(v); setSaved(null); }} />
+      <TextField id="account-email-again" type="email" inputMode="email" autoComplete="off" dir="ltr" label={T('أعد كتابة البريد الجديد', 'Type the new email again')} value={again}
+        invalid={tried && againBad} hint={tried && againBad ? T('البريدان غير متطابقين. اكتبه مرة أخرى.', 'The two emails do not match. Type it again.') : T('من الآن تدخل بهذا البريد، فتأكد من كتابته.', 'You will sign in with this email from now on, so check it.')}
+        onChange={(v) => { setAgain(v); setSaved(null); }} />
       <TextField id="account-email-password" type="password" autoComplete="current-password" dir="ltr" label={T('كلمة المرور الحالية', 'Current password')} value={current}
-        invalid={tried && currentBad} hint={tried && currentBad ? T('اكتب كلمة مرورك الحالية لتأكيد التغيير.', 'Type your current password to confirm the change.') : T('للتأكد أنك صاحب الحساب.', 'To make sure it is you.')}
+        invalid={tried && currentBad} hint={tried && currentBad ? T('اكتب كلمة مرورك الحالية لتأكيد التغيير.', 'Type your current password to confirm the change.') : T('للتأكد أنك صاحب الحساب. إن كنت تدخل برمز يصلك بالبريد ولم تضع كلمة مرور، ضعها أولاً من القسم التالي.', 'To make sure it is you. If you sign in with an emailed code and have no password yet, set one first in the next section.')}
         onChange={(v) => { setCurrent(v); setSaved(null); }} />
-      <button type="submit" className={`${mainButton} w-full sm:w-auto`} aria-disabled={busy || undefined}>
+      <button type="submit" className={`${outlineButton} min-h-12 w-full sm:w-auto sm:min-h-10`} aria-disabled={busy || undefined}>
         <Busy busy={busy}>{T(busy ? 'جارٍ الحفظ…' : 'تغيير البريد', busy ? 'Saving…' : 'Change the email')}</Busy>
       </button>
     </form>
   );
 }
 
-function PasswordForm({ source, T }: { source: HqSource; T: T }) {
+function PasswordForm({ source, T, onSignOut }: { source: HqSource; T: T; onSignOut?: () => void | Promise<void> }) {
   const message = useMessage();
   const [password, setPw] = useState('');
   const [again, setAgain] = useState('');
@@ -148,7 +168,7 @@ function PasswordForm({ source, T }: { source: HqSource; T: T }) {
     event.preventDefault();
     if (busy) return;
     setTried(true); setSaved(false);
-    if (short || differs) { setError(null); return; }
+    if (short || differs) { setError(null); focusFirst([short && 'account-password', differs && 'account-password-again']); return; }
     setBusy(true); setError(null);
     try {
       await setPassword(source, null, password);
@@ -163,14 +183,19 @@ function PasswordForm({ source, T }: { source: HqSource; T: T }) {
       <h2 id="account-password-title" className="text-lg font-bold text-brand-shade">{T('كلمة المرور', 'Password')}</h2>
       <p className="text-base leading-7 text-brand-earth">{T('اختر كلمة من 10 أحرف على الأقل لا تستخدمها في مكان آخر.', 'Choose at least 10 characters you do not use anywhere else.')}</p>
       {error && <Notice tone="danger">{error}</Notice>}
-      {saved && <Notice tone="success">{T('حُفظت كلمة المرور الجديدة. استخدمها في دخولك القادم.', 'New password saved. Use it the next time you sign in.')}</Notice>}
+      {saved && (
+        <div className="space-y-3">
+          <Notice tone="success">{T('حُفظت كلمة المرور الجديدة. أُنهي دخولك الحالي لحمايتك، فادخل من جديد بكلمة المرور الجديدة.', 'New password saved. Your current sign-in has ended to keep your account safe, so sign in again with the new password.')}</Notice>
+          {onSignOut && <button type="button" className={`${outlineButton} min-h-12 w-full sm:w-auto sm:min-h-10`} onClick={() => { void onSignOut(); }}>{T('الدخول من جديد', 'Sign in again')}</button>}
+        </div>
+      )}
       <TextField id="account-password" type="password" autoComplete="new-password" dir="ltr" label={T('كلمة المرور الجديدة', 'New password')}
         hint={tried && short ? T('كلمة المرور من 10 إلى 72 حرفاً.', 'The password must be 10 to 72 characters.') : T('من 10 إلى 72 حرفاً.', '10 to 72 characters.')}
         invalid={tried && short} value={password} onChange={(v) => { setPw(v); setSaved(false); }} />
       <TextField id="account-password-again" type="password" autoComplete="new-password" dir="ltr" label={T('أعد كتابتها', 'Type it again')}
         hint={tried && differs && !short ? T('الكلمتان غير متطابقتين. اكتبها مرة أخرى.', 'The two do not match. Type it again.') : undefined}
         invalid={tried && differs && !short} value={again} onChange={(v) => { setAgain(v); setSaved(false); }} />
-      <button type="submit" className={`${mainButton} w-full sm:w-auto`} aria-disabled={busy || undefined}>
+      <button type="submit" className={`${outlineButton} min-h-12 w-full sm:w-auto sm:min-h-10`} aria-disabled={busy || undefined}>
         <Busy busy={busy}>{T(busy ? 'جارٍ الحفظ…' : 'حفظ كلمة المرور', busy ? 'Saving…' : 'Save the password')}</Busy>
       </button>
     </form>

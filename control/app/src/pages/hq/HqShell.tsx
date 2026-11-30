@@ -208,7 +208,7 @@ export default function HqShell({ hqSource, fleetSource, fakeMode, onSignOut, in
         {route.name === 'audit' && <AuditPage source={hqSource} navigate={navigate} />}
         {route.name === 'fleet' && <FleetPage source={fleetSource} fakeMode={fakeMode} embedded />}
         {route.name === 'users' && <UsersPage source={hqSource} />}
-        {route.name === 'account' && <AccountPage source={hqSource} />}
+        {route.name === 'account' && <AccountPage source={hqSource} onSignOut={fakeMode ? undefined : onSignOut} />}
       </StandardFrame>
     </StandardLanguageProvider>
   );

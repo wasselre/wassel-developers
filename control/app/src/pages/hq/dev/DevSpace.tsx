@@ -16,7 +16,7 @@ import SourcePage from './SourcePage';
 import Sources from './Sources';
 import TicketPage from './TicketPage';
 import Tickets from './Tickets';
-import Whiteboard from './Whiteboard';
+import Whiteboard, { WORDS, counted } from './Whiteboard';
 import { StatusChip, formatDate, kindWords, useT } from './devUi';
 
 const TABS: { tab: DevTab; ar: string; en: string }[] = [
@@ -121,6 +121,8 @@ function WorkspacePicker({ spaces, current, tab, navigate }: { spaces: DevWorksp
   const button = useRef<HTMLButtonElement | null>(null);
   const firstItem = useRef<HTMLAnchorElement | null>(null);
   const name = (space: DevWorkspace) => (language === 'ar' ? space.nameAr : space.nameEn);
+  const processes = (count: number) => counted(count, language, ...WORDS.processes);
+  const total = spaces.reduce((sum, space) => sum + space.processes, 0);
   useEffect(() => {
     if (!open) return;
     firstItem.current?.focus();
@@ -138,7 +140,7 @@ function WorkspacePicker({ spaces, current, tab, navigate }: { spaces: DevWorksp
         className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-brand-earth/30 bg-white px-4 text-base text-brand-earth focus-visible:outline-2 focus-visible:outline-brand-earth">
         <span className="text-sm">{T('مساحة العمل:', 'Workspace:')}</span>
         <span className="font-bold text-brand-shade">{current ? name(current) : T('كل المساحات', 'All workspaces')}</span>
-        {current && current.processes > 0 && <span className="text-sm">({formatNumber(current.processes, language)})</span>}
+        {(current ? current.processes : total) > 0 && <span className="text-sm">({processes(current ? current.processes : total)})</span>}
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" className={open ? 'rotate-180' : undefined}><path d="m6 9 6 6 6-6" /></svg>
       </button>
       {open && (
@@ -147,7 +149,8 @@ function WorkspacePicker({ spaces, current, tab, navigate }: { spaces: DevWorksp
             {/* Every workspace in numbers: processes per stage and per status. */}
             <li>
               <HqLink to={{ name: 'devOverview' }} navigate={choose} current={!current} linkRef={(node) => { firstItem.current = node; }} className={itemClass(!current)}>
-                {T('كل المساحات', 'All workspaces')}
+                <span>{T('كل المساحات', 'All workspaces')}</span>
+                {total > 0 && <span className="text-sm font-medium">{processes(total)}</span>}
               </HqLink>
             </li>
             {spaces.map((space) => {
@@ -156,7 +159,7 @@ function WorkspacePicker({ spaces, current, tab, navigate }: { spaces: DevWorksp
                 <li key={space.key}>
                   <HqLink to={{ name: 'dev', ws: space.key, tab }} navigate={choose} current={chosen} className={itemClass(chosen)}>
                     <span>{name(space)}</span>
-                    {space.processes > 0 && <span className="text-sm font-medium">{formatNumber(space.processes, language)}</span>}
+                    {space.processes > 0 && <span className="text-sm font-medium">{processes(space.processes)}</span>}
                   </HqLink>
                 </li>
               );

@@ -27,6 +27,7 @@ function approvedPlan(overrides = {}) {
     ...plan, approvedMonthlyUsd: 40, estimatedMonthlyUsd: 30,
     estimateVerifiedOn: new Date().toISOString(), billingAccount: 'ABCDEF-123456-ABCDEF',
     budgetNotificationChannels: ['projects/app-fake-whatsapp/notificationChannels/100'],
+    organizationId: '123456789012',
   };
 }
 
@@ -93,6 +94,10 @@ test('plan defaults stay unprovisioned and validate dynamic regions, sizes and t
     { ...approvedPlan(), budgetNotificationChannels: ['alerts@example.invalid'] },
     { ...approvedPlan(), budgetNotificationChannels: Array(6).fill(channel) },
     { ...approvedPlan(), budgetNotificationChannels: [] },
+    { ...approvedPlan(), organizationId: null },
+    { ...approvedPlan(), organizationId: 123456789012 },
+    { ...approvedPlan(), organizationId: 'wassel.re' },
+    { ...approvedPlan(), organizationId: 'organizations/123456789012' },
   ]) assert.throws(() => validateDeploymentPlan(invalid));
 });
 
@@ -119,7 +124,7 @@ test('dry-run prints exactly the gcloud argument lists and runs nothing', async 
   assert.equal(lockChecks, 0);
   assert.equal(commands.length, 13);
   assert.deepEqual(commands[0], [
-    'projects', 'create', 'app-fake-whatsapp', '--name=App WhatsApp',
+    'projects', 'create', 'app-fake-whatsapp', '--name=App WhatsApp', '--organization=123456789012',
     '--labels=application=wassel-developers,dedicated=whatsapp',
     '--project=app-fake-whatsapp', '--quiet',
   ]);

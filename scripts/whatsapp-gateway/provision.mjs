@@ -23,7 +23,7 @@ export function buildCommands(plan, phase, { address, bundleDir } = {}) {
   const serviceAccount = `${plan.serviceAccount}@${plan.projectId}.iam.gserviceaccount.com`;
   if (phase === 'project') {
     const commands = [
-      cloud(plan, ['projects', 'create', plan.projectId, '--name=App WhatsApp', `--labels=${labels}`]),
+      cloud(plan, ['projects', 'create', plan.projectId, '--name=App WhatsApp', `--organization=${plan.organizationId}`, `--labels=${labels}`]),
       cloud(plan, ['billing', 'projects', 'link', plan.projectId, `--billing-account=${plan.billingAccount}`]),
       // The budget call is charged to --project (gcloud's billing/quota_project defaults to CURRENT_PROJECT),
       // and Google requires the Budget API enabled "in the project you are using to call" it, so it is on first.

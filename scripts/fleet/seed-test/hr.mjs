@@ -33,6 +33,7 @@
  * Packs are frozen only while every employee on the payroll in those months is this run's.
  */
 import { text } from './sql.mjs';
+import { FEMALE } from './fake.mjs';
 
 const PHONE_BASE = 3800;
 const arr = (list) => `ARRAY[${list.map(text).join(',')}]::text[]`;
@@ -80,6 +81,8 @@ const TIME_NOTES = ['عمل في الموقع', 'اجتماع مع المقاو�
 const TIME_REJECT = ['لا يطابق سجل الحضور.', 'غير معتمد من المشرف.'];
 const CORRECTIONS = ['نسيت تسجيل الخروج.', 'امتد العمل بعد الدوام.', 'تصحيح وقت الحضور.'];
 const TODAY = `(now() AT TIME ZONE 'Asia/Riyadh')::date`;
+// The female first names seed_person draws from (HR stores no gender; leave for a birth follows it).
+const FEMALE_FIRST_NAMES = `ARRAY[${FEMALE.map(([ar]) => text(ar)).join(', ')}]::text[]`;
 
 const DECLARE = `self_claims text := current_setting('request.jwt.claims', true);
   me uuid; tag text := pg_temp.seed_tag(); today date := (now() AT TIME ZONE 'Asia/Riyadh')::date;
@@ -292,13 +295,15 @@ $seed_hr_assignments$;`;
  */
 function leaveBody(half) {
   return `DO $seed_hr_leave$
-DECLARE ${DECLARE} working uuid[]; s date; fin date; typ text; annual integer; st text; cv jsonb; lid text; approver jsonb; asker jsonb;
+DECLARE ${DECLARE} working uuid[]; s date; fin date; typ text; annual integer; st text; cv jsonb; lid text; approver jsonb; asker jsonb; female boolean;
 BEGIN
   ${OPEN}
   SELECT array_agg((x->>'id')::uuid ORDER BY x->>'employee_number') INTO working FROM jsonb_array_elements(emps) x WHERE x->>'status' IN ('active', 'leaving');
   FOR e IN ${WORKING(half)} LOOP
     CONTINUE WHEN NOT pg_temp.seed_chance(0.8);
     emp := (e->>'id')::uuid; ss := (e->>'service_start')::date; annual := 0;
+    -- HR keeps no gender: a woman is known by her first name, which came from the female name pool.
+    female := split_part(e->>'name_ar', ' ', 1) = ANY (${FEMALE_FIRST_NAMES});
     approver := CASE WHEN ${IN_TEAM} THEN lm ELSE jsonb_build_object('id', me, 'auth', self_claims::jsonb ->> 'sub') END;
     -- Up to three leaves in slots far enough apart never to overlap, from about a year ago to two months ahead.
     FOR k IN 0..2 LOOP
@@ -306,7 +311,9 @@ BEGIN
       s := pg_temp.seed_day(-330 + k * 140 + pg_temp.seed_int(0, 100));
       CONTINUE WHEN ss IS NULL OR s < ss + 14;
       typ := CASE WHEN annual < 2 AND pg_temp.seed_chance(0.55) THEN 'annual'
-        ELSE pg_temp.seed_pick(ARRAY['sick', 'sick', 'unpaid', 'exams', 'marriage', 'bereavement_close', 'bereavement_sibling', 'paternity', 'hajj']) END;
+        -- A birth gives a father paternity leave and a mother maternity leave.
+        ELSE pg_temp.seed_pick(ARRAY['sick', 'sick', 'unpaid', 'exams', 'marriage', 'bereavement_close', 'bereavement_sibling',
+          CASE WHEN female THEN 'maternity' ELSE 'paternity' END, 'hajj']) END;
       IF typ = 'hajj' AND s - ss < 760 THEN typ := 'sick'; END IF;
       IF typ = 'annual' THEN annual := annual + 1; END IF;
       fin := CASE typ WHEN 'annual' THEN s + pg_temp.seed_int(2, 9) WHEN 'unpaid' THEN s + pg_temp.seed_int(2, 9)
@@ -315,16 +322,18 @@ BEGIN
       ${AS('asker')}
       j := public.app_hr_leave_action('request', jsonb_build_object('request_key', tag || ':leave:' || (e->>'employee_number') || ':' || k,
         'employee_id', emp, 'type', typ, 'starts_on', s::text, 'ends_on', fin::text,
-        'event_date', CASE WHEN typ IN ('marriage', 'bereavement_close', 'bereavement_sibling', 'paternity') THEN s::text END,
+        'event_date', CASE WHEN typ IN ('marriage', 'bereavement_close', 'bereavement_sibling', 'paternity', 'maternity') THEN s::text END,
         'reason', pg_temp.seed_note_ar(${pick(LEAVE_REASONS)})));
       ${AS_ME}
       lid := j->>'id'; fin := (j->>'ends_on')::date; p := random();
       -- Leave that is over has been decided and checked; only leave from the last three weeks may still
-      -- wait for the manager (requested) or for HR's check (approved).
+      -- wait for the manager (requested) or for HR's check (approved). Leave still running that began
+      -- more than three weeks ago (a long maternity leave) has at least been approved.
       st := CASE WHEN fin < today
         THEN CASE WHEN p < 0.60 THEN 'validated' WHEN p < 0.75 THEN CASE WHEN s >= today - 21 THEN 'approved' ELSE 'validated' END
                   WHEN p < 0.85 THEN 'rejected' WHEN p < 0.95 THEN 'cancelled' ELSE CASE WHEN s >= today - 21 THEN 'requested' ELSE 'rejected' END END
-        ELSE CASE WHEN p < 0.45 THEN 'requested' WHEN p < 0.75 THEN 'approved' WHEN p < 0.85 THEN 'validated' WHEN p < 0.93 THEN 'rejected' ELSE 'cancelled' END END;
+        ELSE CASE WHEN p < 0.45 THEN CASE WHEN s >= today - 21 THEN 'requested' ELSE 'approved' END
+                  WHEN p < 0.75 THEN 'approved' WHEN p < 0.85 THEN 'validated' WHEN p < 0.93 THEN 'rejected' ELSE 'cancelled' END END;
       IF st IN ('approved', 'validated') OR (st IN ('cancelled', 'rejected') AND pg_temp.seed_chance(0.5)) THEN
         ${AS('approver')}
         j := public.app_hr_leave_action('approve', jsonb_build_object('id', lid, 'version', j->>'version'));
@@ -356,6 +365,8 @@ BEGIN
         PERFORM public.app_hr_leave_action('cancel', jsonb_build_object('id', lid, 'version', j->>'version', 'reason', ${pick(LEAVE_CANCEL)}));
       END IF;
       ${AS_ME}
+      -- Maternity leave (84 days) is longer than the gap to the next slot: it is that year's last leave.
+      EXIT WHEN typ = 'maternity';
     END LOOP;
     -- A carry-over agreed with the employer, adjusted by the HR custodian (a balance movement, kept for good).
     IF pg_temp.seed_chance(0.1) THEN
@@ -602,6 +613,11 @@ SELECT jsonb_build_object(
         WHERE te.employee_id IN (SELECT id FROM e) AND c.status = 'requested' AND te.work_date < ${TODAY} - 30)
     + (SELECT count(*) FROM public.app_hr_cover v JOIN public.app_hr_leave_requests r ON r.id = v.leave_request_id
         WHERE r.employee_id IN (SELECT id FROM e) AND v.status = 'needed' AND r.ends_on < ${TODAY}),
+  -- Leave for a birth: maternity for women, paternity for men (wrong_gender is 0 also while seeded).
+  'maternity_leave', (SELECT count(*) FROM public.app_hr_leave_requests WHERE employee_id IN (SELECT id FROM e) AND type_key = 'maternity'),
+  'birth_leave_wrong_gender', (SELECT count(*) FROM public.app_hr_leave_requests l JOIN public.app_hr_employees x ON x.id = l.employee_id
+      WHERE l.employee_id IN (SELECT id FROM e) AND l.type_key IN ('maternity', 'paternity')
+        AND (l.type_key = 'maternity') IS DISTINCT FROM (split_part(x.name_ar, ' ', 1) = ANY (${FEMALE_FIRST_NAMES}))),
   -- Kept by design (append-only, and what it holds on to), found through the marker:
   'kept_employees', (SELECT count(*) FROM ke),
   'kept_leave', (SELECT count(*) FROM kl),

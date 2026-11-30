@@ -606,6 +606,20 @@ ${finalGuard(ctx.tag)}`;
 }
 
 /**
+ * The manager board's escalation notices (app_escalation_log, kind sales_board_escalation) name no alarm: only
+ * the supervisor, the sweep time and a count in the title. The sweep stamps escalation_notified_at with that time
+ * on every alarm it reports and sends each to ws_supervisor(alarm owner), so those alarms are the notice's.
+ * run_n counts how many of them are in `alarms` (a CTE or temp table of this run's alarm ids); n is the title's count.
+ */
+function boardLinks(alarms) {
+  return `board AS (SELECT e.id, substring(e.title_en from '^([0-9]+) ')::int AS n,
+      (SELECT count(*) FROM public.app_sales_alarms a WHERE a.id IN (SELECT id FROM ${alarms}) AND a.escalation_notified_at = e.at
+        AND app_private.ws_supervisor(a.workspace_id, a.owner_user_id) = e.user_id) AS run_n
+    FROM public.app_escalation_log e WHERE e.kind = 'sales_board_escalation'
+      AND e.at >= coalesce((SELECT min(a.escalation_notified_at) FROM public.app_sales_alarms a WHERE a.id IN (SELECT id FROM ${alarms})), 'infinity'))`;
+}
+
+/**
  * Counts of this run. Plain keys are what remove deletes (all 0 afterwards); kept_* keys are the
  * permanent deal rows and what stays with them, found through the marker so they still count after
  * remove: offers and reservations by status, their frozen documents, events, company signatures,
@@ -620,7 +634,10 @@ function countSql(tag) {
   rr AS (${runRecords(tag, 'removable', 'SELECT id FROM ever', 'SELECT * FROM tx')}),
   kr AS (${runRecords(tag, 'kept', 'SELECT id FROM ever', 'SELECT * FROM tx')}),
   keep AS (SELECT id FROM kr UNION SELECT id FROM tx),
-  tasks AS (SELECT id FROM rr WHERE name IN ('followups', 'appointments') UNION SELECT id FROM kr WHERE name IN ('followups', 'appointments'))
+  tasks AS (SELECT id FROM rr WHERE name IN ('followups', 'appointments') UNION SELECT id FROM kr WHERE name IN ('followups', 'appointments')),
+  runalarms AS (SELECT a.id FROM public.app_sales_alarms a WHERE a.client_id IN (SELECT id FROM ever)
+     OR a.subject_id IN (SELECT id::text FROM rr UNION SELECT id::text FROM kr UNION SELECT id::text FROM tx)),
+  ${boardLinks('runalarms')}
 SELECT jsonb_build_object(
   'clients', (SELECT count(*) FROM c),
   'followups', (SELECT count(*) FROM rr WHERE name = 'followups'),
@@ -639,8 +656,9 @@ SELECT jsonb_build_object(
   'sequence_runs', (SELECT count(*) FROM public.app_sales_sequence_runs s WHERE s.client_id IN (SELECT id FROM c)),
   'summary_queue', (SELECT count(*) FROM public.app_client_summary_queue q WHERE q.client_id IN (SELECT id FROM c))
     + (SELECT count(*) FROM public.app_client_summaries s WHERE s.client_id IN (SELECT id FROM c)),
-  'alarms', (SELECT count(*) FROM public.app_sales_alarms a WHERE a.client_id IN (SELECT id FROM ever)
-     OR a.subject_id IN (SELECT id::text FROM rr UNION SELECT id::text FROM kr)),
+  'alarms', (SELECT count(*) FROM runalarms),
+  'board_escalations', (SELECT count(*) FROM board WHERE run_n > 0 AND run_n = n),
+  'kept_board_escalations', (SELECT count(*) FROM board WHERE run_n > 0 AND run_n < n),
   'escalations', (SELECT count(*) FROM public.app_escalation_log e WHERE substring(e.url from ${text(UUID_RE)})::uuid IN (SELECT id FROM tasks)
      OR substring(e.dedupe_key from ${text(UUID_RE)})::uuid IN (SELECT id FROM tasks)),
   'open_work_of_kept_clients', (SELECT count(*) FROM kr JOIN public.records r ON r.id = kr.id
@@ -735,6 +753,8 @@ BEGIN
   CREATE TEMP TABLE sales_rm_alarms ON COMMIT DROP AS
     SELECT a.id FROM public.app_sales_alarms a WHERE a.client_id IN (SELECT id FROM sales_rm_ever)
       OR a.subject_id IN (SELECT id::text FROM sales_rm UNION SELECT id::text FROM sales_keep);
+  -- A board escalation notice goes only when every alarm it reported is this run's; a mixed one stays.
+  DELETE FROM public.app_escalation_log WHERE id IN (WITH ${boardLinks('sales_rm_alarms')} SELECT id FROM board WHERE run_n > 0 AND run_n = n);
   DELETE FROM public.app_sales_alarm_exclusions WHERE alarm_id IN (SELECT id FROM sales_rm_alarms);
   DELETE FROM public.app_sales_alarms WHERE id IN (SELECT id FROM sales_rm_alarms);
   DELETE FROM public.app_quality_reviews WHERE client_id IN (SELECT id FROM sales_rm WHERE name = 'clients') OR subject_id IN (SELECT id FROM sales_rm)

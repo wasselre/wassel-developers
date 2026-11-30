@@ -28,6 +28,8 @@
  * holds it, then takes the next free one of 2000-2899 (the phone is unique among active people).
  */
 
+import { switchActor } from './sql.mjs';
+
 const BASE = 2000;
 const PH = { contractor: BASE, owner: BASE + 50, tenant: BASE + 250, guarantor: BASE + 550, applicant: BASE + 650, buyer: BASE + 750, enquiry: BASE + 900 };
 /** Existing TEST files the owner allowed to be linked (round 2): one picture and some PDFs. */
@@ -1198,81 +1200,155 @@ BEGIN
 END $pm$;`;
 }
 
-/** This run's rows: the same selections for count (as CTEs) and remove (as temp tables). `t(x)` names a set. */
+/** The account `remove` closes the kept rows as (the one the parts act as). */
+const ACTOR = 'Review · System owner';
+
+/**
+ * This run's rows: the same selections for count (as CTEs) and remove (as temp tables). `t(x)` names a set.
+ * The k* sets are kept for good: every row a posted journal names (dues, receipts and their allocations
+ * and fees, deposit settlements, openings, owner settlements, bills and their payments), and what such a
+ * row needs (its lease, repair, inspection, agreement terms, unit, building and people).
+ */
 function selections(tag, run, t) {
   const note = `'%${tag})%'`;
   const lines = 'public.app_pm_journal_lines';
+  const ids = (x) => `SELECT id FROM ${t(x)}`;
   return [
     ['p', `SELECT id FROM public.app_pm_parties WHERE email LIKE '%.${tag}@example.com' OR notes LIKE ${note}`],
     ['b', `SELECT id FROM public.app_pm_buildings WHERE notes LIKE ${note} OR id IN (SELECT entity_id FROM public.app_pm_request_keys WHERE action = 'building_save' AND key LIKE '${tag}-b-%')`],
-    ['u', `SELECT id FROM public.app_pm_units WHERE building_id IN (SELECT id FROM ${t('b')}) OR id IN (SELECT entity_id FROM public.app_pm_request_keys WHERE action = 'unit_save' AND key LIKE '${tag}-u-%')`],
-    ['a', `SELECT id FROM public.app_pm_agreements WHERE notes LIKE ${note} OR owner_party_id IN (SELECT id FROM ${t('p')}) OR id IN (SELECT agreement_id FROM public.app_pm_agreement_units WHERE pm_unit_id IN (SELECT id FROM ${t('u')}))`],
-    ['e', `SELECT id FROM public.app_pm_enquiries WHERE notes LIKE ${note} OR party_id IN (SELECT id FROM ${t('p')}) OR pm_unit_id IN (SELECT id FROM ${t('u')})`],
-    ['v', `SELECT id FROM public.app_pm_viewings WHERE enquiry_id IN (SELECT id FROM ${t('e')}) OR pm_unit_id IN (SELECT id FROM ${t('u')})`],
-    ['ap', `SELECT id FROM public.app_pm_applications WHERE notes LIKE ${note} OR party_id IN (SELECT id FROM ${t('p')}) OR pm_unit_id IN (SELECT id FROM ${t('u')}) OR enquiry_id IN (SELECT id FROM ${t('e')})`],
-    ['l', `SELECT id FROM public.app_pm_leases WHERE pm_unit_id IN (SELECT id FROM ${t('u')}) OR application_id IN (SELECT id FROM ${t('ap')}) OR id IN (SELECT lease_id FROM public.app_pm_lease_parties WHERE party_id IN (SELECT id FROM ${t('p')}))`],
-    ['i', `SELECT id FROM public.app_pm_inspections WHERE notes LIKE ${note} OR pm_unit_id IN (SELECT id FROM ${t('u')}) OR lease_id IN (SELECT id FROM ${t('l')})`],
-    ['r', `SELECT id FROM public.app_pm_requests WHERE request_key LIKE '${tag}-%' OR pm_unit_id IN (SELECT id FROM ${t('u')}) OR building_id IN (SELECT id FROM ${t('b')}) OR lease_id IN (SELECT id FROM ${t('l')}) OR inspection_id IN (SELECT id FROM ${t('i')})`],
-    ['o', `SELECT id FROM public.app_pm_ownership WHERE pm_unit_id IN (SELECT id FROM ${t('u')}) OR party_id IN (SELECT id FROM ${t('p')})`],
-    ['rc', `SELECT id FROM public.app_pm_receipts WHERE request_id LIKE '${tag}-%' OR lease_id IN (SELECT id FROM ${t('l')})`],
-    ['du', `SELECT id FROM public.app_pm_dues WHERE lease_id IN (SELECT id FROM ${t('l')}) OR request_id IN (SELECT id FROM ${t('r')})`],
-    ['bl', `SELECT id FROM public.app_pm_bills WHERE description LIKE ${note} OR request_id IN (SELECT id FROM ${t('r')}) OR supplier_party_id IN (SELECT id FROM ${t('p')}) OR id IN (SELECT bill_id FROM public.app_pm_bill_parts WHERE pm_unit_id IN (SELECT id FROM ${t('u')}))`],
-    // Kept for good: what posted journal lines name, and what such a row needs.
-    ['kl', `SELECT id FROM ${t('l')} WHERE id IN (SELECT lease_id FROM ${lines} WHERE lease_id IS NOT NULL)`],
-    ['kap', `SELECT id FROM ${t('ap')} WHERE id IN (SELECT application_id FROM public.app_pm_leases WHERE id IN (SELECT id FROM ${t('kl')}))`],
-    ['ke', `SELECT id FROM ${t('e')} WHERE id IN (SELECT enquiry_id FROM public.app_pm_applications WHERE id IN (SELECT id FROM ${t('kap')}))`],
-    ['kv', `SELECT id FROM public.app_pm_viewings WHERE id IN (SELECT id FROM ${t('v')}) AND enquiry_id IN (SELECT id FROM ${t('ke')})`],
+    ['u', `SELECT id FROM public.app_pm_units WHERE building_id IN (${ids('b')}) OR id IN (SELECT entity_id FROM public.app_pm_request_keys WHERE action = 'unit_save' AND key LIKE '${tag}-u-%')`],
+    ['a', `SELECT id FROM public.app_pm_agreements WHERE notes LIKE ${note} OR owner_party_id IN (${ids('p')}) OR id IN (SELECT agreement_id FROM public.app_pm_agreement_units WHERE pm_unit_id IN (${ids('u')}))`],
+    ['e', `SELECT id FROM public.app_pm_enquiries WHERE notes LIKE ${note} OR party_id IN (${ids('p')}) OR pm_unit_id IN (${ids('u')})`],
+    ['v', `SELECT id FROM public.app_pm_viewings WHERE enquiry_id IN (${ids('e')}) OR pm_unit_id IN (${ids('u')})`],
+    ['ap', `SELECT id FROM public.app_pm_applications WHERE notes LIKE ${note} OR party_id IN (${ids('p')}) OR pm_unit_id IN (${ids('u')}) OR enquiry_id IN (${ids('e')})`],
+    ['l', `SELECT id FROM public.app_pm_leases WHERE pm_unit_id IN (${ids('u')}) OR application_id IN (${ids('ap')}) OR id IN (SELECT lease_id FROM public.app_pm_lease_parties WHERE party_id IN (${ids('p')}))`],
+    ['i', `SELECT id FROM public.app_pm_inspections WHERE notes LIKE ${note} OR pm_unit_id IN (${ids('u')}) OR lease_id IN (${ids('l')})`],
+    ['r', `SELECT id FROM public.app_pm_requests WHERE request_key LIKE '${tag}-%' OR pm_unit_id IN (${ids('u')}) OR building_id IN (${ids('b')}) OR lease_id IN (${ids('l')}) OR inspection_id IN (${ids('i')})`],
+    ['o', `SELECT id FROM public.app_pm_ownership WHERE pm_unit_id IN (${ids('u')}) OR party_id IN (${ids('p')})`],
+    ['rc', `SELECT id FROM public.app_pm_receipts WHERE request_id LIKE '${tag}-%' OR lease_id IN (${ids('l')})`],
+    ['du', `SELECT id FROM public.app_pm_dues WHERE lease_id IN (${ids('l')}) OR request_id IN (${ids('r')})`],
+    ['bl', `SELECT id FROM public.app_pm_bills WHERE description LIKE ${note} OR request_id IN (${ids('r')}) OR supplier_party_id IN (${ids('p')}) OR id IN (SELECT bill_id FROM public.app_pm_bill_parts WHERE pm_unit_id IN (${ids('u')}))`],
+    ['kj', `SELECT DISTINCT journal_id AS id FROM ${lines} WHERE party_id IN (${ids('p')}) OR pm_unit_id IN (${ids('u')}) OR lease_id IN (${ids('l')})`],
+    // Rows a posted journal names.
+    ['kdu', `SELECT x.id FROM public.app_pm_dues x WHERE x.id IN (${ids('du')}) AND x.posted_journal_id IS NOT NULL`],
+    ['krc', `SELECT x.id FROM public.app_pm_receipts x WHERE x.id IN (${ids('rc')}) AND x.journal_id IS NOT NULL`],
+    ['kds', `SELECT x.id FROM public.app_pm_deposit_settlements x WHERE x.lease_id IN (${ids('l')}) AND x.journal_id IS NOT NULL`],
+    ['kop', `SELECT x.id FROM public.app_pm_openings x WHERE (x.note LIKE ${note} OR x.lease_id IN (${ids('l')}) OR x.party_id IN (${ids('p')})) AND x.journal_id IS NOT NULL`],
+    ['kse', `SELECT x.id FROM public.app_pm_settlements x WHERE x.owner_party_id IN (${ids('p')}) AND x.journal_id IS NOT NULL`],
+    ['kbl', `SELECT x.id FROM public.app_pm_bills x WHERE x.id IN (${ids('bl')}) AND (x.journal_id IS NOT NULL OR x.correction_journal_id IS NOT NULL)`],
+    ['kfe', `SELECT x.id FROM public.app_pm_fees x WHERE x.receipt_id IN (${ids('krc')})`],
+    ['kal', `SELECT x.id FROM public.app_pm_allocations x WHERE x.receipt_id IN (${ids('krc')}) OR x.due_id IN (${ids('kdu')})`],
+    ['kbp', `SELECT x.id FROM public.app_pm_bill_payments x WHERE x.bill_id IN (${ids('kbl')})`],
+    // What those rows need: the repair a tenant charge or a bill came from, its inspection, the lease, its application.
+    ['kr', `SELECT id FROM ${t('r')} WHERE id IN (SELECT request_id FROM public.app_pm_dues WHERE id IN (${ids('kdu')}))
+      OR id IN (SELECT request_id FROM public.app_pm_bills WHERE id IN (${ids('kbl')}))`],
+    ['kl0', `SELECT id FROM ${t('l')} WHERE id IN (SELECT lease_id FROM ${lines} WHERE lease_id IS NOT NULL)
+      OR id IN (SELECT lease_id FROM public.app_pm_dues WHERE id IN (${ids('kdu')})) OR id IN (SELECT lease_id FROM public.app_pm_receipts WHERE id IN (${ids('krc')}))
+      OR id IN (SELECT lease_id FROM public.app_pm_deposit_settlements WHERE id IN (${ids('kds')})) OR id IN (SELECT lease_id FROM public.app_pm_openings WHERE id IN (${ids('kop')}))`],
+    ['ki', `SELECT id FROM ${t('i')} WHERE id IN (SELECT inspection_id FROM public.app_pm_requests WHERE id IN (${ids('kr')}))
+      OR id IN (SELECT x.id FROM public.app_pm_inspections x WHERE x.kind = 'move_out' AND x.status = 'completed' AND x.lease_id IN (${ids('kl0')}))`],
+    ['kl', `SELECT id FROM ${t('l')} WHERE id IN (${ids('kl0')}) OR id IN (SELECT lease_id FROM public.app_pm_requests WHERE id IN (${ids('kr')}))
+      OR id IN (SELECT lease_id FROM public.app_pm_inspections WHERE id IN (${ids('ki')}))`],
+    ['kap', `SELECT id FROM ${t('ap')} WHERE id IN (SELECT application_id FROM public.app_pm_leases WHERE id IN (${ids('kl')}))`],
+    ['ke', `SELECT id FROM ${t('e')} WHERE id IN (SELECT enquiry_id FROM public.app_pm_applications WHERE id IN (${ids('kap')}))`],
+    ['kv', `SELECT id FROM public.app_pm_viewings WHERE id IN (${ids('v')}) AND enquiry_id IN (${ids('ke')})`],
     ['ku', `SELECT id FROM ${t('u')} WHERE id IN (SELECT pm_unit_id FROM ${lines} WHERE pm_unit_id IS NOT NULL)
-      OR id IN (SELECT pm_unit_id FROM public.app_pm_leases WHERE id IN (SELECT id FROM ${t('kl')}))
-      OR id IN (SELECT pm_unit_id FROM public.app_pm_applications WHERE id IN (SELECT id FROM ${t('kap')}))
-      OR id IN (SELECT pm_unit_id FROM public.app_pm_enquiries WHERE id IN (SELECT id FROM ${t('ke')}))
-      OR id IN (SELECT pm_unit_id FROM public.app_pm_viewings WHERE id IN (SELECT id FROM ${t('kv')}))`],
-    ['kb', `SELECT id FROM ${t('b')} WHERE id IN (SELECT building_id FROM public.app_pm_units WHERE id IN (SELECT id FROM ${t('ku')}))`],
+      OR id IN (SELECT pm_unit_id FROM public.app_pm_leases WHERE id IN (${ids('kl')}))
+      OR id IN (SELECT pm_unit_id FROM public.app_pm_applications WHERE id IN (${ids('kap')}))
+      OR id IN (SELECT pm_unit_id FROM public.app_pm_enquiries WHERE id IN (${ids('ke')}))
+      OR id IN (SELECT pm_unit_id FROM public.app_pm_viewings WHERE id IN (${ids('kv')}))
+      OR id IN (SELECT pm_unit_id FROM public.app_pm_requests WHERE id IN (${ids('kr')}))
+      OR id IN (SELECT pm_unit_id FROM public.app_pm_inspections WHERE id IN (${ids('ki')}))
+      OR id IN (SELECT pm_unit_id FROM public.app_pm_bill_parts WHERE bill_id IN (${ids('kbl')}))`],
+    ['kb', `SELECT id FROM ${t('b')} WHERE id IN (SELECT building_id FROM public.app_pm_units WHERE id IN (${ids('ku')}))
+      OR id IN (SELECT building_id FROM public.app_pm_requests WHERE id IN (${ids('kr')}))`],
+    ['kag', `SELECT id FROM ${t('a')} WHERE id IN (SELECT agreement_id FROM public.app_pm_agreement_terms WHERE id IN (SELECT terms_id FROM public.app_pm_fees WHERE id IN (${ids('kfe')})))`],
     ['kp', `SELECT id FROM ${t('p')} WHERE id IN (SELECT party_id FROM ${lines} WHERE party_id IS NOT NULL)
-      OR id IN (SELECT party_id FROM public.app_pm_lease_parties WHERE lease_id IN (SELECT id FROM ${t('kl')}))
-      OR id IN (SELECT party_id FROM public.app_pm_applications WHERE id IN (SELECT id FROM ${t('kap')}))
-      OR id IN (SELECT party_id FROM public.app_pm_enquiries WHERE id IN (SELECT id FROM ${t('ke')}))`],
-    ['kj', `SELECT DISTINCT journal_id AS id FROM ${lines} WHERE party_id IN (SELECT id FROM ${t('p')}) OR pm_unit_id IN (SELECT id FROM ${t('u')}) OR lease_id IN (SELECT id FROM ${t('l')})`],
-    ['h', `SELECT id FROM public.app_handoffs WHERE (source_table = 'app_pm_requests' AND source_id IN (SELECT id FROM ${t('r')}))
-      OR (source_table = 'app_pm_agreements' AND source_id IN (SELECT id FROM ${t('a')})) OR payload::text LIKE ${note}
+      OR id IN (SELECT party_id FROM public.app_pm_lease_parties WHERE lease_id IN (${ids('kl')}))
+      OR id IN (SELECT party_id FROM public.app_pm_applications WHERE id IN (${ids('kap')}))
+      OR id IN (SELECT party_id FROM public.app_pm_enquiries WHERE id IN (${ids('ke')}))
+      OR id IN (SELECT contractor_party_id FROM public.app_pm_requests WHERE id IN (${ids('kr')}))
+      OR id IN (SELECT reported_by_party_id FROM public.app_pm_requests WHERE id IN (${ids('kr')}))
+      OR id IN (SELECT contractor_party_id FROM public.app_pm_quotes WHERE request_id IN (${ids('kr')}))
+      OR id IN (SELECT approved_by_party_id FROM public.app_pm_quotes WHERE request_id IN (${ids('kr')}))
+      OR id IN (SELECT contractor_party_id FROM public.app_pm_warranty_claims WHERE request_id IN (${ids('kr')}))
+      OR id IN (SELECT supplier_party_id FROM public.app_pm_bills WHERE id IN (${ids('kbl')}))
+      OR id IN (SELECT owner_party_id FROM public.app_pm_agreements WHERE id IN (${ids('kag')}))
+      OR id IN (SELECT owner_party_id FROM public.app_pm_settlements WHERE id IN (${ids('kse')}))
+      OR id IN (SELECT party_id FROM public.app_pm_openings WHERE id IN (${ids('kop')}))`],
+    ['h', `SELECT id FROM public.app_handoffs WHERE (source_table = 'app_pm_requests' AND source_id IN (${ids('r')}))
+      OR (source_table = 'app_pm_agreements' AND source_id IN (${ids('a')})) OR payload::text LIKE ${note}
       OR (type = 'pm_agreement_review' AND payload->>'number' LIKE 'MA-${run}-%') OR payload->>'unit_id' IN (SELECT id::text FROM ${t('u')})`],
-    ['ids', `SELECT id FROM ${t('p')} UNION SELECT id FROM ${t('b')} UNION SELECT id FROM ${t('u')} UNION SELECT id FROM ${t('a')} UNION SELECT id FROM ${t('e')}
-      UNION SELECT id FROM ${t('v')} UNION SELECT id FROM ${t('ap')} UNION SELECT id FROM ${t('l')} UNION SELECT id FROM ${t('i')} UNION SELECT id FROM ${t('r')}
-      UNION SELECT id FROM ${t('o')} UNION SELECT id FROM ${t('rc')} UNION SELECT id FROM ${t('bl')}`],
-    ['keep', `SELECT id FROM ${t('kp')} UNION SELECT id FROM ${t('kb')} UNION SELECT id FROM ${t('ku')} UNION SELECT id FROM ${t('kl')}
-      UNION SELECT id FROM ${t('kap')} UNION SELECT id FROM ${t('ke')} UNION SELECT id FROM ${t('kv')}`],
+    ['ids', `${ids('p')} UNION ${ids('b')} UNION ${ids('u')} UNION ${ids('a')} UNION ${ids('e')} UNION ${ids('v')} UNION ${ids('ap')} UNION ${ids('l')}
+      UNION ${ids('i')} UNION ${ids('r')} UNION ${ids('o')} UNION ${ids('rc')} UNION ${ids('bl')}`],
+    ['keep', `${ids('kp')} UNION ${ids('kb')} UNION ${ids('ku')} UNION ${ids('kl')} UNION ${ids('kap')} UNION ${ids('ke')} UNION ${ids('kv')}
+      UNION ${ids('kr')} UNION ${ids('ki')} UNION ${ids('krc')} UNION ${ids('kbl')} UNION ${ids('kag')} UNION ${ids('kds')} UNION ${ids('kop')} UNION ${ids('kse')}`],
   ];
 }
 
+/**
+ * Counts of this run. Plain keys are what `remove` deletes or must leave closed (all 0 afterwards);
+ * kept_* keys are the rows the app never lets go (posted journals and what they name) and stay.
+ */
 function countSql(ctx) {
   const sets = selections(ctx.tag, runId(ctx), (x) => x);
   const minus = (a, b) => `(SELECT count(*) FROM (SELECT id FROM ${a} EXCEPT SELECT id FROM ${b}) z)`;
   const c = (sql) => `(SELECT count(*) FROM ${sql})`;
+  const not = (set) => `id NOT IN (SELECT id FROM ${set})`;
   return `WITH ${sets.map(([n, sql]) => `${n} AS (${sql})`).join(',\n  ')}
 SELECT jsonb_build_object(
   'people', ${minus('p', 'kp')}, 'buildings', ${minus('b', 'kb')}, 'units', ${minus('u', 'ku')}, 'ownership', ${c('o')},
-  'agreements', ${c('a')}, 'agreement_terms', ${c('public.app_pm_agreement_terms WHERE agreement_id IN (SELECT id FROM a)')},
+  'agreements', ${minus('a', 'kag')}, 'agreement_terms', ${c('public.app_pm_agreement_terms WHERE agreement_id IN (SELECT id FROM a EXCEPT SELECT id FROM kag)')},
   'enquiries', ${minus('e', 'ke')}, 'viewings', ${minus('v', 'kv')}, 'applications', ${minus('ap', 'kap')}, 'leases', ${minus('l', 'kl')},
   'lease_versions', ${c('public.app_pm_lease_versions WHERE lease_id IN (SELECT id FROM l EXCEPT SELECT id FROM kl)')},
   'lease_parties', ${c('public.app_pm_lease_parties WHERE lease_id IN (SELECT id FROM l EXCEPT SELECT id FROM kl)')},
-  'inspections', ${c('i')}, 'repairs', ${c('r')}, 'quotes', ${c('public.app_pm_quotes WHERE request_id IN (SELECT id FROM r)')},
-  'warranty_claims', ${c('public.app_pm_warranty_claims WHERE request_id IN (SELECT id FROM r)')},
-  'file_links', ${c('public.app_pm_files WHERE entity_id IN (SELECT id FROM ids)')},
-  'request_keys', ${c(`public.app_pm_request_keys WHERE (key LIKE '${ctx.tag}-%' OR entity_id IN (SELECT id FROM ids)) AND coalesce(entity_id NOT IN (SELECT id FROM keep), true)`)},
-  'dues', ${c('du')}, 'receipts', ${c('rc')},
-  'allocations', ${c('public.app_pm_allocations WHERE receipt_id IN (SELECT id FROM rc) OR due_id IN (SELECT id FROM du)')},
-  'fees', ${c('public.app_pm_fees WHERE receipt_id IN (SELECT id FROM rc)')},
+  'inspections', ${minus('i', 'ki')}, 'repairs', ${minus('r', 'kr')},
+  'quotes', ${c('public.app_pm_quotes WHERE request_id IN (SELECT id FROM r EXCEPT SELECT id FROM kr)')},
+  'warranty_claims', ${c('public.app_pm_warranty_claims WHERE request_id IN (SELECT id FROM r EXCEPT SELECT id FROM kr)')},
+  'file_links', ${c('public.app_pm_files WHERE entity_id IN (SELECT id FROM ids EXCEPT SELECT id FROM keep)')},
+  'request_keys', ${c(`public.app_pm_request_keys WHERE (key LIKE '${ctx.tag}-%' OR entity_id IN (SELECT id FROM ids)) AND coalesce(entity_id NOT IN (SELECT id FROM keep), true)`)}
+  ) || jsonb_build_object(
+  'dues', ${minus('du', 'kdu')}, 'receipts', ${minus('rc', 'krc')},
+  'allocations', ${c(`public.app_pm_allocations WHERE (receipt_id IN (SELECT id FROM rc) OR due_id IN (SELECT id FROM du)) AND ${not('kal')}`)},
+  'fees', ${c(`public.app_pm_fees WHERE receipt_id IN (SELECT id FROM rc) AND ${not('kfe')}`)},
   'promises', ${c('public.app_pm_promises WHERE lease_id IN (SELECT id FROM l)')},
   'disputes', ${c('public.app_pm_disputes WHERE lease_id IN (SELECT id FROM l) OR due_id IN (SELECT id FROM du)')},
-  'deposit_settlements', ${c('public.app_pm_deposit_settlements WHERE lease_id IN (SELECT id FROM l)')},
-  'openings', ${c(`public.app_pm_openings WHERE note LIKE '%${ctx.tag})%' OR lease_id IN (SELECT id FROM l) OR party_id IN (SELECT id FROM p)`)},
+  'deposit_settlements', ${c(`public.app_pm_deposit_settlements WHERE lease_id IN (SELECT id FROM l) AND ${not('kds')}`)},
+  'openings', ${c(`public.app_pm_openings WHERE (note LIKE '%${ctx.tag})%' OR lease_id IN (SELECT id FROM l) OR party_id IN (SELECT id FROM p)) AND ${not('kop')}`)},
   'statements', ${c('public.app_pm_statements WHERE owner_party_id IN (SELECT id FROM p)')},
-  'settlements', ${c('public.app_pm_settlements WHERE owner_party_id IN (SELECT id FROM p)')},
-  'bills', ${c('bl')}, 'bill_payments', ${c('public.app_pm_bill_payments WHERE bill_id IN (SELECT id FROM bl)')},
+  'settlements', ${c(`public.app_pm_settlements WHERE owner_party_id IN (SELECT id FROM p) AND ${not('kse')}`)},
+  'bills', ${minus('bl', 'kbl')}, 'bill_payments', ${c(`public.app_pm_bill_payments WHERE bill_id IN (SELECT id FROM bl) AND ${not('kbp')}`)}
+  ) || jsonb_build_object(
+  -- What remove leaves closed: no kept lease still running, and nothing open on the kept rows.
+  'running_kept_leases', ${c("public.app_pm_leases WHERE id IN (SELECT id FROM kl) AND status IN ('draft', 'approved', 'active')")},
+  'open_work_on_kept_rows', ${c("public.app_pm_viewings WHERE id IN (SELECT id FROM kv) AND status = 'booked'")}
+    + ${c("public.app_pm_requests WHERE id IN (SELECT id FROM kr) AND status NOT IN ('completed', 'closed', 'cancelled')")}
+    + ${c("public.app_pm_receipts WHERE lease_id IN (SELECT id FROM kl) AND status = 'pending'")}
+    + ${c("public.app_pm_bills WHERE id IN (SELECT id FROM kbl) AND status = 'posted' AND corrected_at IS NULL")}
+    + ${c("public.app_pm_agreements WHERE id IN (SELECT id FROM kag) AND status IN ('draft', 'active')")}
+    + ${c("public.app_pm_units WHERE id IN (SELECT id FROM ku) AND status = 'active'")}
+    + ${c("public.app_pm_buildings WHERE id IN (SELECT id FROM kb) AND status = 'active'")}
+    + ${c("public.app_pm_parties WHERE id IN (SELECT id FROM kp) AND status = 'active'")}
+    + ${c("public.app_pm_inspections WHERE id IN (SELECT id FROM ki) AND status NOT IN ('completed', 'cancelled')")}
+    + ${c(`public.app_pm_leases x WHERE x.id IN (SELECT id FROM kl) AND x.status IN ('ended', 'terminated') AND x.moved_in_at IS NOT NULL
+        AND (x.moved_out_at IS NULL OR NOT EXISTS (SELECT 1 FROM public.app_pm_inspections z WHERE z.lease_id = x.id AND z.kind = 'move_out' AND z.status = 'completed'))`)}
+    + ${c("public.app_pm_leases x WHERE x.id IN (SELECT id FROM kl) AND (app_private.pm_lease_balance(x.id)->>'overdue')::numeric > 0")},
+  'open_handoffs', ${c("public.app_handoffs WHERE id IN (SELECT id FROM h) AND status IN ('open', 'accepted')")}
+  ) || jsonb_build_object(
   'kept_people', ${c('kp')}, 'kept_buildings', ${c('kb')}, 'kept_units', ${c('ku')}, 'kept_leases', ${c('kl')},
+  'kept_ended_leases', ${c("public.app_pm_leases WHERE id IN (SELECT id FROM kl) AND status IN ('ended', 'terminated', 'cancelled')")},
   'kept_lease_versions', ${c('public.app_pm_lease_versions WHERE lease_id IN (SELECT id FROM kl)')},
   'kept_lease_parties', ${c('public.app_pm_lease_parties WHERE lease_id IN (SELECT id FROM kl)')},
-  'kept_enquiries', ${c('ke')}, 'kept_viewings', ${c('kv')}, 'kept_applications', ${c('kap')},
+  'kept_enquiries', ${c('ke')}, 'kept_viewings', ${c('kv')}, 'kept_applications', ${c('kap')}
+  ) || jsonb_build_object(
+  'kept_inspections', ${c('ki')}, 'kept_repairs', ${c('kr')}, 'kept_quotes', ${c('public.app_pm_quotes WHERE request_id IN (SELECT id FROM kr)')},
+  'kept_warranty_claims', ${c('public.app_pm_warranty_claims WHERE request_id IN (SELECT id FROM kr)')},
+  'kept_agreements', ${c('kag')}, 'kept_agreement_terms', ${c('public.app_pm_agreement_terms WHERE agreement_id IN (SELECT id FROM kag)')}
+  ) || jsonb_build_object(
+  'kept_dues', ${c('kdu')}, 'kept_receipts', ${c('krc')}, 'kept_allocations', ${c('kal')}, 'kept_fees', ${c('kfe')},
+  'kept_deposit_settlements', ${c('kds')}, 'kept_openings', ${c('kop')}, 'kept_settlements', ${c('kse')},
+  'kept_bills', ${c('kbl')}, 'kept_bill_payments', ${c('kbp')},
+  'kept_file_links', ${c('public.app_pm_files WHERE entity_id IN (SELECT id FROM keep)')},
   'kept_request_keys', ${c('public.app_pm_request_keys WHERE entity_id IN (SELECT id FROM keep)')},
   'kept_journals', ${c('kj')}, 'kept_journal_lines', ${c('public.app_pm_journal_lines WHERE journal_id IN (SELECT id FROM kj)')},
   'kept_handoffs', ${c('h')}, 'kept_handoff_events', ${c('public.app_handoff_events WHERE handoff_id IN (SELECT id FROM h)')},
@@ -1280,39 +1356,184 @@ SELECT jsonb_build_object(
   'kept_history', ${c('public.app_pm_log WHERE entity_id IN (SELECT id FROM ids) OR pm_unit_id IN (SELECT id FROM u)')})`;
 }
 
+/**
+ * Takes this run out. Nothing here changes a trigger, the schema or a guard.
+ * 1. As the acting Review account, through the app's own actions, the run is closed the way an office
+ *    closes a portfolio: hand-offs still waiting are withdrawn, open repairs cancelled, receipts waiting
+ *    verified, what kept leases still owe paid, posted bills paid, booked viewings cancelled, leases not
+ *    started cancelled and running ones terminated, tenants moved out with a completed move-out
+ *    inspection, the agreements a fee names ended, and the kept units archived.
+ * 2. Everything a posted journal does not name is deleted (plain DELETEs, in foreign-key order).
+ * 3. The kept buildings and people are archived. What stays is counted under kept_*.
+ */
 function removeSql(ctx) {
-  const sets = selections(ctx.tag, runId(ctx), (x) => `seed_pm_${x}`);
-  return `-- Property management: this run's rows and the link and key rows the app wrote for them. Kept, because the app never
--- deletes them: the change history, hand-offs and their events, posted journals, and the leases, units, buildings
--- and people those journals name (with what such a lease needs). Nothing here changes a trigger, the schema or a guard.
-${sets.map(([n, sql]) => `DROP TABLE IF EXISTS pg_temp.seed_pm_${n};\nCREATE TEMP TABLE seed_pm_${n} ON COMMIT DROP AS ${sql};`).join('\n')}
-DELETE FROM public.app_pm_allocations WHERE receipt_id IN (SELECT id FROM seed_pm_rc) OR due_id IN (SELECT id FROM seed_pm_du);
-DELETE FROM public.app_pm_fees WHERE receipt_id IN (SELECT id FROM seed_pm_rc);
+  const tag = ctx.tag;
+  const pre = selections(tag, runId(ctx), (x) => `seed_pmx_${x}`);
+  const sets = selections(tag, runId(ctx), (x) => `seed_pm_${x}`);
+  const temp = (list, prefix) => list.map(([n, sql]) => `DROP TABLE IF EXISTS pg_temp.${prefix}${n};\nCREATE TEMP TABLE ${prefix}${n} ON COMMIT DROP AS ${sql};`).join('\n');
+  const why = `'سُحبت بيانات الاختبار من النظام (بيانات تجريبية ${tag})'`;
+  return `-- Property management: close this run through the app, then delete what no posted journal names.
+RESET ROLE;
+${temp(pre, 'seed_pmx_')}
+-- Reads for the closing step (SECURITY DEFINER, as the connection's role: the pm tables have no grants).
+CREATE OR REPLACE FUNCTION pg_temp.pm_rm_today() RETURNS date LANGUAGE sql STABLE SECURITY DEFINER AS $f$ SELECT app_private.pm_today() $f$;
+CREATE OR REPLACE FUNCTION pg_temp.pm_rm_repairs() RETURNS TABLE(id uuid) LANGUAGE sql STABLE SECURITY DEFINER AS $f$
+  SELECT x.id FROM public.app_pm_requests x WHERE x.id IN (SELECT id FROM seed_pmx_r) AND x.status NOT IN ('completed', 'closed', 'cancelled') ORDER BY x.id $f$;
+CREATE OR REPLACE FUNCTION pg_temp.pm_rm_handoffs() RETURNS TABLE(id uuid, source_table text, source_id uuid) LANGUAGE sql STABLE SECURITY DEFINER AS $f$
+  SELECT h.id, h.source_table, h.source_id FROM public.app_handoffs h WHERE h.id IN (SELECT id FROM seed_pmx_h) AND h.status IN ('open', 'accepted')
+     AND h.source_table IN ('app_pm_requests', 'app_pm_agreements') ORDER BY h.opened_at, h.id $f$;
+CREATE OR REPLACE FUNCTION pg_temp.pm_rm_pending() RETURNS TABLE(id uuid) LANGUAGE sql STABLE SECURITY DEFINER AS $f$
+  SELECT x.id FROM public.app_pm_receipts x WHERE x.lease_id IN (SELECT id FROM seed_pmx_kl) AND x.status = 'pending' ORDER BY x.received_on, x.id $f$;
+CREATE OR REPLACE FUNCTION pg_temp.pm_rm_owing() RETURNS TABLE(id uuid, number text, open numeric, collect boolean) LANGUAGE sql STABLE SECURITY DEFINER AS $f$
+  SELECT l.id, l.number, (SELECT sum(d.amount - d.allocated) FROM public.app_pm_dues d WHERE d.lease_id = l.id AND d.cancelled_at IS NULL AND d.due_on <= app_private.pm_today()),
+    coalesce((app_private.pm_unit_agreement(l.pm_unit_id, app_private.pm_today())->'terms'->>'can_collect_rent')::boolean, false)
+    FROM public.app_pm_leases l WHERE l.id IN (SELECT id FROM seed_pmx_kl)
+     AND EXISTS (SELECT 1 FROM public.app_pm_dues d WHERE d.lease_id = l.id AND d.cancelled_at IS NULL AND d.due_on <= app_private.pm_today() AND d.allocated < d.amount)
+   ORDER BY l.number $f$;
+CREATE OR REPLACE FUNCTION pg_temp.pm_rm_bills() RETURNS TABLE(id uuid, number text, rest numeric) LANGUAGE sql STABLE SECURITY DEFINER AS $f$
+  SELECT x.id, x.number, x.amount - x.paid FROM public.app_pm_bills x WHERE x.id IN (SELECT id FROM seed_pmx_kbl) AND x.status = 'posted' AND x.corrected_at IS NULL
+     AND x.amount > x.paid ORDER BY x.id $f$;
+CREATE OR REPLACE FUNCTION pg_temp.pm_rm_viewings() RETURNS TABLE(id uuid) LANGUAGE sql STABLE SECURITY DEFINER AS $f$
+  SELECT x.id FROM public.app_pm_viewings x WHERE x.id IN (SELECT id FROM seed_pmx_kv) AND x.status = 'booked' ORDER BY x.id $f$;
+-- Every lease of the run not started yet, and every kept one.
+CREATE OR REPLACE FUNCTION pg_temp.pm_rm_leases() RETURNS TABLE(id uuid, unit uuid, status text, kept boolean, moved_in boolean, moved_out boolean)
+LANGUAGE sql STABLE SECURITY DEFINER AS $f$
+  SELECT l.id, l.pm_unit_id, l.status, l.id IN (SELECT id FROM seed_pmx_kl), l.moved_in_at IS NOT NULL, l.moved_out_at IS NOT NULL
+    FROM public.app_pm_leases l WHERE l.id IN (SELECT id FROM seed_pmx_kl) OR (l.id IN (SELECT id FROM seed_pmx_l) AND l.status = 'approved') ORDER BY l.number $f$;
+CREATE OR REPLACE FUNCTION pg_temp.pm_rm_move_out(lease uuid) RETURNS TABLE(done boolean, open uuid) LANGUAGE sql STABLE SECURITY DEFINER AS $f$
+  SELECT EXISTS (SELECT 1 FROM public.app_pm_inspections i WHERE i.lease_id = lease AND i.kind = 'move_out' AND i.status = 'completed'),
+    (SELECT i.id FROM public.app_pm_inspections i WHERE i.lease_id = lease AND i.kind = 'move_out' AND i.status = 'open' ORDER BY i.started_at DESC LIMIT 1) $f$;
+CREATE OR REPLACE FUNCTION pg_temp.pm_rm_items(iid uuid) RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER AS $f$
+  SELECT i.items FROM public.app_pm_inspections i WHERE i.id = iid $f$;
+CREATE OR REPLACE FUNCTION pg_temp.pm_rm_image() RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER AS $f$
+  SELECT f.id FROM public.files f WHERE f.id = '${FILES.image[0]}' AND coalesce(f.status, 'active') = 'active' $f$;
+-- Read when the agreements are ended, so it includes the fees charged on the receipts paid just before.
+CREATE OR REPLACE FUNCTION pg_temp.pm_rm_agreements() RETURNS TABLE(id uuid) LANGUAGE sql STABLE SECURITY DEFINER AS $f$
+  SELECT x.id FROM public.app_pm_agreements x WHERE x.id IN (SELECT id FROM seed_pmx_a) AND x.status = 'active'
+     AND x.id IN (SELECT t.agreement_id FROM public.app_pm_agreement_terms t JOIN public.app_pm_fees f ON f.terms_id = t.id
+       JOIN public.app_pm_receipts r ON r.id = f.receipt_id WHERE r.lease_id IN (SELECT id FROM seed_pmx_l)) ORDER BY x.id $f$;
+CREATE OR REPLACE FUNCTION pg_temp.pm_rm_units() RETURNS TABLE(id uuid) LANGUAGE sql STABLE SECURITY DEFINER AS $f$
+  SELECT x.id FROM public.app_pm_units x WHERE x.id IN (SELECT id FROM seed_pmx_ku) AND x.status = 'active' ORDER BY x.id $f$;
+${switchActor(ACTOR)}
+SET LOCAL ROLE authenticated;
+DO $pm_close$
+DECLARE x record; s record; res jsonb; iid uuid; it jsonb; results jsonb; n int; img uuid := pg_temp.pm_rm_image(); today date := pg_temp.pm_rm_today();
+  why text := ${why};
+BEGIN
+  -- Repairs still open are cancelled (which withdraws what they sent to Procurement or Finance); other hand-offs still waiting are withdrawn.
+  FOR x IN SELECT * FROM pg_temp.pm_rm_repairs() LOOP
+    PERFORM public.app_pm_maintenance_action('cancel', jsonb_build_object('id', x.id, 'reason', why));
+  END LOOP;
+  FOR x IN SELECT * FROM pg_temp.pm_rm_handoffs() LOOP
+    IF x.source_table = 'app_pm_requests' THEN
+      PERFORM public.app_pm_route_action('withdraw', jsonb_build_object('request_id', x.source_id, 'handoff_id', x.id, 'reason', why));
+    ELSE
+      PERFORM public.app_pm_agreement_review_action('withdraw', jsonb_build_object('agreement_id', x.source_id, 'handoff_id', x.id, 'reason', why));
+    END IF;
+  END LOOP;
+  -- Receipts waiting for verification are verified, and what a kept lease still owes is paid, so no kept tenant is left in arrears.
+  FOR x IN SELECT * FROM pg_temp.pm_rm_pending() LOOP
+    PERFORM public.app_pm_rent_action('receipt_verify', jsonb_build_object('id', x.id));
+  END LOOP;
+  FOR x IN SELECT * FROM pg_temp.pm_rm_owing() LOOP
+    res := public.app_pm_rent_action('receipt_record', jsonb_build_object('lease_id', x.id, 'amount', x.open, 'received_on', today,
+      'method', CASE WHEN x.collect THEN 'bank_transfer' ELSE 'owner_direct' END, 'reference', 'RM-' || x.number,
+      'request_id', '${tag}-rm-' || x.number, 'evidence', '[]'::jsonb));
+    PERFORM public.app_pm_rent_action('receipt_verify', jsonb_build_object('id', res->>'id'));
+  END LOOP;
+  -- Bills posted and still owed are paid.
+  FOR x IN SELECT * FROM pg_temp.pm_rm_bills() LOOP
+    PERFORM public.app_pm_finance_action('bill_pay', jsonb_build_object('id', x.id, 'amount', x.rest, 'paid_on', today, 'reference', 'RM-' || coalesce(x.number, x.id::text)));
+  END LOOP;
+  FOR x IN SELECT * FROM pg_temp.pm_rm_viewings() LOOP
+    PERFORM public.app_pm_leasing_action('viewing_result', jsonb_build_object('id', x.id, 'status', 'cancelled', 'outcome', why));
+  END LOOP;
+  -- Leases: one not started is cancelled, a running one terminated today; a tenant who moved in moves out, with the move-out inspection done.
+  FOR x IN SELECT * FROM pg_temp.pm_rm_leases() LOOP
+    IF x.status = 'approved' AND NOT x.moved_in THEN
+      PERFORM public.app_pm_leasing_action('cancel', jsonb_build_object('id', x.id, 'reason', why));
+    ELSIF x.status = 'active' THEN
+      PERFORM public.app_pm_leasing_action('terminate', jsonb_build_object('id', x.id, 'ended_on', today, 'reason', why));
+    END IF;
+    IF x.kept AND x.moved_in AND x.status IN ('active', 'ended', 'terminated') THEN
+      IF NOT x.moved_out THEN PERFORM public.app_pm_leasing_action('move_out', jsonb_build_object('id', x.id, 'keys_returned', true)); END IF;
+      SELECT * INTO s FROM pg_temp.pm_rm_move_out(x.id);
+      IF NOT s.done AND img IS NOT NULL THEN
+        iid := coalesce(s.open, (public.app_pm_inspection_action('start', jsonb_build_object('pm_unit_id', x.unit, 'lease_id', x.id, 'kind', 'move_out'))->>'id')::uuid);
+        results := '{}'::jsonb; n := 0;
+        FOR it IN SELECT v FROM jsonb_array_elements(pg_temp.pm_rm_items(iid)) v LOOP
+          n := n + 1;
+          results := results || jsonb_build_object(it->>'key', jsonb_build_object('condition', 'good',
+            'reading', CASE WHEN coalesce((it->>'reading')::boolean, false) THEN lpad((1000 + n * 137)::text, 5, '0') END));
+          IF coalesce((it->>'photo_required')::boolean, false) THEN
+            PERFORM public.app_pm_inspection_action('photo_link', jsonb_build_object('id', iid, 'item_key', it->>'key', 'file_id', img));
+          END IF;
+        END LOOP;
+        PERFORM public.app_pm_inspection_action('save', jsonb_build_object('id', iid, 'results', results, 'keys_count', 2, 'notes', why));
+        PERFORM public.app_pm_inspection_action('complete', jsonb_build_object('id', iid, 'outcome', 'ready'));
+      END IF;
+    END IF;
+  END LOOP;
+  -- The agreements a fee was charged under end today, and the kept units leave management.
+  FOR x IN SELECT * FROM pg_temp.pm_rm_agreements() LOOP
+    PERFORM public.app_pm_agreement_action('end', jsonb_build_object('id', x.id, 'ends_on', today, 'reason', why));
+  END LOOP;
+  FOR x IN SELECT * FROM pg_temp.pm_rm_units() LOOP
+    PERFORM public.app_pm_property_action('unit_archive', jsonb_build_object('id', x.id, 'reason', why));
+  END LOOP;
+END
+$pm_close$;
+RESET ROLE;
+-- Kept, because the app never deletes them: the change history, hand-offs and their events, posted journals, the rows
+-- they name (dues, receipts, allocations, fees, deposit settlements, openings, owner settlements, bills, payments) and
+-- what those rows need. Everything else of the run goes.
+${temp(sets, 'seed_pm_')}
 DELETE FROM public.app_pm_disputes WHERE lease_id IN (SELECT id FROM seed_pm_l) OR due_id IN (SELECT id FROM seed_pm_du);
 DELETE FROM public.app_pm_promises WHERE lease_id IN (SELECT id FROM seed_pm_l);
-DELETE FROM public.app_pm_deposit_settlements WHERE lease_id IN (SELECT id FROM seed_pm_l);
-DELETE FROM public.app_pm_openings WHERE note LIKE '%${ctx.tag})%' OR lease_id IN (SELECT id FROM seed_pm_l) OR party_id IN (SELECT id FROM seed_pm_p);
+DELETE FROM public.app_pm_allocations WHERE (receipt_id IN (SELECT id FROM seed_pm_rc) OR due_id IN (SELECT id FROM seed_pm_du)) AND id NOT IN (SELECT id FROM seed_pm_kal);
+DELETE FROM public.app_pm_fees WHERE receipt_id IN (SELECT id FROM seed_pm_rc) AND id NOT IN (SELECT id FROM seed_pm_kfe);
+DELETE FROM public.app_pm_deposit_settlements WHERE lease_id IN (SELECT id FROM seed_pm_l) AND id NOT IN (SELECT id FROM seed_pm_kds);
+DELETE FROM public.app_pm_openings WHERE (note LIKE '%${tag})%' OR lease_id IN (SELECT id FROM seed_pm_l) OR party_id IN (SELECT id FROM seed_pm_p)) AND id NOT IN (SELECT id FROM seed_pm_kop);
 DELETE FROM public.app_pm_statements WHERE owner_party_id IN (SELECT id FROM seed_pm_p);
-DELETE FROM public.app_pm_settlements WHERE owner_party_id IN (SELECT id FROM seed_pm_p);
-DELETE FROM public.app_pm_bill_payments WHERE bill_id IN (SELECT id FROM seed_pm_bl);
-DELETE FROM public.app_pm_bills WHERE id IN (SELECT id FROM seed_pm_bl);
-DELETE FROM public.app_pm_dues WHERE id IN (SELECT id FROM seed_pm_du);
-DELETE FROM public.app_pm_receipts WHERE id IN (SELECT id FROM seed_pm_rc);
-DELETE FROM public.app_pm_request_keys WHERE (key LIKE '${ctx.tag}-%' OR entity_id IN (SELECT id FROM seed_pm_ids)) AND coalesce(entity_id NOT IN (SELECT id FROM seed_pm_keep), true);
-DELETE FROM public.app_pm_files WHERE entity_id IN (SELECT id FROM seed_pm_ids);
-DELETE FROM public.app_pm_warranty_claims WHERE request_id IN (SELECT id FROM seed_pm_r);
-DELETE FROM public.app_pm_quotes WHERE request_id IN (SELECT id FROM seed_pm_r);
-DELETE FROM public.app_pm_requests WHERE id IN (SELECT id FROM seed_pm_r);
-DELETE FROM public.app_pm_inspections WHERE id IN (SELECT id FROM seed_pm_i);
+DELETE FROM public.app_pm_settlements WHERE owner_party_id IN (SELECT id FROM seed_pm_p) AND id NOT IN (SELECT id FROM seed_pm_kse);
+DELETE FROM public.app_pm_bill_payments WHERE bill_id IN (SELECT id FROM seed_pm_bl) AND id NOT IN (SELECT id FROM seed_pm_kbp);
+DELETE FROM public.app_pm_bills WHERE id IN (SELECT id FROM seed_pm_bl EXCEPT SELECT id FROM seed_pm_kbl);
+DELETE FROM public.app_pm_dues WHERE id IN (SELECT id FROM seed_pm_du EXCEPT SELECT id FROM seed_pm_kdu);
+DELETE FROM public.app_pm_receipts WHERE id IN (SELECT id FROM seed_pm_rc EXCEPT SELECT id FROM seed_pm_krc);
+DELETE FROM public.app_pm_request_keys WHERE (key LIKE '${tag}-%' OR entity_id IN (SELECT id FROM seed_pm_ids)) AND coalesce(entity_id NOT IN (SELECT id FROM seed_pm_keep), true);
+DELETE FROM public.app_pm_files WHERE entity_id IN (SELECT id FROM seed_pm_ids EXCEPT SELECT id FROM seed_pm_keep);
+DELETE FROM public.app_pm_warranty_claims WHERE request_id IN (SELECT id FROM seed_pm_r EXCEPT SELECT id FROM seed_pm_kr);
+DELETE FROM public.app_pm_quotes WHERE request_id IN (SELECT id FROM seed_pm_r EXCEPT SELECT id FROM seed_pm_kr);
+DELETE FROM public.app_pm_requests WHERE id IN (SELECT id FROM seed_pm_r EXCEPT SELECT id FROM seed_pm_kr);
+DELETE FROM public.app_pm_inspections WHERE id IN (SELECT id FROM seed_pm_i EXCEPT SELECT id FROM seed_pm_ki);
 DELETE FROM public.app_pm_leases WHERE id IN (SELECT id FROM seed_pm_l EXCEPT SELECT id FROM seed_pm_kl);
 DELETE FROM public.app_pm_viewings WHERE id IN (SELECT id FROM seed_pm_v EXCEPT SELECT id FROM seed_pm_kv);
 DELETE FROM public.app_pm_applications WHERE id IN (SELECT id FROM seed_pm_ap EXCEPT SELECT id FROM seed_pm_kap);
 DELETE FROM public.app_pm_enquiries WHERE id IN (SELECT id FROM seed_pm_e EXCEPT SELECT id FROM seed_pm_ke);
-DELETE FROM public.app_pm_agreements WHERE id IN (SELECT id FROM seed_pm_a);
+DELETE FROM public.app_pm_agreement_units WHERE agreement_id IN (SELECT id FROM seed_pm_kag) AND pm_unit_id NOT IN (SELECT id FROM seed_pm_ku);
+DELETE FROM public.app_pm_agreements WHERE id IN (SELECT id FROM seed_pm_a EXCEPT SELECT id FROM seed_pm_kag);
 DELETE FROM public.app_pm_ownership WHERE id IN (SELECT id FROM seed_pm_o);
 DELETE FROM public.app_pm_units WHERE id IN (SELECT id FROM seed_pm_u EXCEPT SELECT id FROM seed_pm_ku);
 DELETE FROM public.app_pm_buildings WHERE id IN (SELECT id FROM seed_pm_b EXCEPT SELECT id FROM seed_pm_kb);
-DELETE FROM public.app_pm_parties WHERE id IN (SELECT id FROM seed_pm_p EXCEPT SELECT id FROM seed_pm_kp);`;
+DELETE FROM public.app_pm_parties WHERE id IN (SELECT id FROM seed_pm_p EXCEPT SELECT id FROM seed_pm_kp);
+-- The kept buildings and people leave the lists too.
+CREATE OR REPLACE FUNCTION pg_temp.pm_rm_buildings() RETURNS TABLE(id uuid) LANGUAGE sql STABLE SECURITY DEFINER AS $f$
+  SELECT x.id FROM public.app_pm_buildings x WHERE x.id IN (SELECT id FROM seed_pm_kb) AND x.status = 'active' ORDER BY x.id $f$;
+CREATE OR REPLACE FUNCTION pg_temp.pm_rm_parties() RETURNS TABLE(id uuid) LANGUAGE sql STABLE SECURITY DEFINER AS $f$
+  SELECT x.id FROM public.app_pm_parties x WHERE x.id IN (SELECT id FROM seed_pm_kp) AND x.status = 'active' ORDER BY x.id $f$;
+SET LOCAL ROLE authenticated;
+DO $pm_close_people$
+DECLARE x record; why text := ${why};
+BEGIN
+  FOR x IN SELECT * FROM pg_temp.pm_rm_buildings() LOOP
+    PERFORM public.app_pm_property_action('building_archive', jsonb_build_object('id', x.id, 'reason', why));
+  END LOOP;
+  FOR x IN SELECT * FROM pg_temp.pm_rm_parties() LOOP
+    PERFORM public.app_pm_party_action('archive', jsonb_build_object('id', x.id, 'reason', why));
+  END LOOP;
+END
+$pm_close_people$;
+RESET ROLE;`;
 }
 
 export default {
@@ -1325,8 +1546,10 @@ export default {
     return `${s.nC + s.nO + s.nT + s.nG + s.nA} people + up to ${s.nBuy} Sales buyers (${s.nO} owners, ${s.nT} tenants, ${s.nG} guarantors, ${s.nA} applicants, `
       + `${s.nC} contractors), ${s.nB + 1} buildings, ${s.nU} units with ownership, an agreement per owner (draft, active, renewed, ended, cancelled; `
       + `fee changes; Legal reviews), leases through move-in and move-out with their inspections and versions, ${s.nE} enquiries with viewings and `
-      + `applications, unit states and marketing, ${s.nR}+ repairs (quotes, pictures, completion, warranty, bills, hand-offs), and in every third `
-      + `building rent schedules, receipts, promises, disputes, deposits, openings, bills, owner statements and settlements.`;
+      + `applications, unit states and marketing, ${s.nR}+ repairs (quotes, pictures, completion, warranty, bills, hand-offs), and in every `
+      + `building but the newly handed-over ones (every eighth, the developer's empty inventory units) rent schedules, receipts (about one running `
+      + `lease in eight behind), promises, disputes, deposits, openings, bills, owner statements and settlements. remove keeps what posted journals `
+      + `name and closes it: leases terminated, tenants moved out, units, buildings and people archived.`;
   },
   parts: (ctx) => {
     const s = sizes(ctx);

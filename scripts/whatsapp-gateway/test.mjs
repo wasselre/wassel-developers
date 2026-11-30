@@ -11,6 +11,9 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createUpgradeOperations, planUpgrade, runUpgrade } from './upgrade.mjs';
 import { proxyWaha } from '../../infra/whatsapp/proxy.mjs';
+import { registryRows, registrySql } from './register.mjs';
+import { appVariables, applyVariables, describeVariables, readBundle } from './app-env.mjs';
+import { whatsappTenantForSlug } from '../fleet/lib/whatsappOnboarding.mjs';
 
 const checkout = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const bundleDir = resolve(checkout, '..', 'gateway-fixture-private');
@@ -363,4 +366,94 @@ test('legacy relay denies foreign routes, URL codes and unsafe upstream hosts be
   const unauthorized = await proxyWaha(new Request('https://fixture.invalid/waha/api/sessions'), { ...config, fetchImpl });
   assert.equal(unauthorized.status, 401);
   assert.equal(calls, 0);
+});
+
+const fixtureTenant = whatsappTenantForSlug('fixture');
+const fixturePlan = () => buildGatewayPlan('app-fake-whatsapp', { tenants: [{ tenant: fixtureTenant }] });
+const fixtureBinding = (plan, overrides = {}) => ({
+  origin: `https://${gatewayHost(address)}`, tenants: plan.tenants,
+  supabaseProjectRef: plan.supabaseProjectRef, vercelProjectId: plan.vercelProjectId, ...overrides,
+});
+
+test('registry rows come from the reviewed plan and binding, as reviewable SQL with no key', () => {
+  const plan = fixturePlan();
+  const rows = registryRows({ plan, binding: fixtureBinding(plan), company: 'fixture' });
+  assert.deepEqual(rows.gateway, {
+    id: 'gw-01', gcp_project: 'app-fake-whatsapp', region: 'me-central1', machine_type: 'e2-medium',
+    origin: 'https://app-203-0-113-12.sslip.io', status: 'active', capacity: 1,
+  });
+  assert.equal(rows.tenant.key_secret_name, `vault://wd-control/whatsapp/tenants/${fixtureTenant}/relay-key`);
+  assert.equal(rows.tenant.dedicated, true);
+  const sql = registrySql(rows);
+  assert.equal(sql.apply, [
+    'BEGIN;',
+    "INSERT INTO public.wa_gateways(id, gcp_project, region, machine_type, origin, status, capacity) VALUES ('gw-01', 'app-fake-whatsapp', 'me-central1', 'e2-medium', 'https://app-203-0-113-12.sslip.io', 'active', 1);",
+    `INSERT INTO public.wa_gateway_tenants(gateway_id, company, tenant, key_secret_name, dedicated, legacy) VALUES ('gw-01', 'fixture', '${fixtureTenant}', 'vault://wd-control/whatsapp/tenants/${fixtureTenant}/relay-key', true, false);`,
+    'COMMIT;',
+  ].join('\n'));
+  assert.equal(sql.vaultSecretName, rows.tenant.key_secret_name);
+  assert.ok(sql.rollback.includes('SET removed_at = now()'));
+  assert.match(sql.rollback, /SET status = 'retired'/);
+  assert.doesNotMatch(sql.apply + sql.rollback, /DELETE/);
+});
+
+test('registry rows refuse another company, origin or plan', () => {
+  const plan = fixturePlan();
+  assert.throws(() => registryRows({ plan, binding: fixtureBinding(plan), company: 'other' }), /does not belong/);
+  assert.throws(() => registryRows({ plan, binding: fixtureBinding(plan, { origin: 'https://gateway.example.com' }), company: 'fixture' }), /sslip/);
+  assert.throws(() => registryRows({ plan, binding: fixtureBinding(plan, { origin: 'https://app-10-0-0-1.sslip.io' }), company: 'fixture' }));
+  assert.throws(() => registryRows({ plan, binding: fixtureBinding(plan, { vercelProjectId: 'prj_other' }), company: 'fixture' }), /another plan/);
+  assert.throws(() => registryRows({ plan: { ...plan, tenants: [{ tenant: fixtureTenant }, { tenant: 'beta' }] }, binding: fixtureBinding(plan), company: 'fixture' }));
+});
+
+function writeAppBundle(directory, { key = 'b'.repeat(64), webhook = 'c'.repeat(64), origin = `https://${gatewayHost(address)}` } = {}) {
+  const plan = fixturePlan();
+  writeFileSync(join(directory, 'binding.json'), JSON.stringify(fixtureBinding(plan, { origin })));
+  writeFileSync(join(directory, '.env.vercel'), `WAHA_PROXY_URL=${origin}
+WAHA_WEBHOOK_SECRET=${webhook}
+`);
+  writeFileSync(join(directory, 'tenant-keys.json'), JSON.stringify([{ tenant: fixtureTenant, key }]));
+}
+
+test('app variables come from the private bundle, and the dry run shows no secret', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'app-env-'));
+  try {
+    writeAppBundle(directory);
+    const plan = appVariables(readBundle(directory), 'fixture');
+    assert.equal(plan.projectId, 'prj_fake');
+    assert.deepEqual(plan.variables.map(row => [row.key, row.type]), [
+      ['APP_WHATSAPP_TENANT', 'plain'], ['WAHA_PROXY_URL', 'plain'],
+      ['APP_WHATSAPP_PROXY_SECRET', 'encrypted'], ['WAHA_WEBHOOK_SECRET', 'encrypted'],
+    ]);
+    const shown = JSON.stringify(describeVariables(plan.variables));
+    assert.doesNotMatch(shown, /b{64}|c{64}/);
+    assert.match(shown, /sha256:[a-f0-9]{8}/);
+    assert.throws(() => appVariables(readBundle(directory), 'other'), /does not belong/);
+    writeAppBundle(directory, { key: 'short' });
+    assert.throws(() => appVariables(readBundle(directory), 'fixture'), /tenant key/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('applying app variables adds only absent ones and never overwrites a gateway key', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'app-env-'));
+  try {
+    writeAppBundle(directory);
+    const plan = appVariables(readBundle(directory), 'fixture');
+    const calls = [];
+    const request = existing => async (path, options) => {
+      calls.push({ path, options });
+      return options ? { created: options.body } : { envs: existing.map(key => ({ key })) };
+    };
+    const kept = await applyVariables(plan, request(['WAHA_WEBHOOK_SECRET', 'APP_ORIGIN']));
+    assert.deepEqual(kept, { added: ['APP_WHATSAPP_TENANT', 'WAHA_PROXY_URL', 'APP_WHATSAPP_PROXY_SECRET'], kept: ['WAHA_WEBHOOK_SECRET'] });
+    assert.equal(calls[1].path, '/v10/projects/prj_fake/env');
+    assert.equal(calls[1].options.method, 'POST');
+    calls.length = 0;
+    await assert.rejects(applyVariables(plan, request(['APP_WHATSAPP_PROXY_SECRET'])), /nothing was changed: APP_WHATSAPP_PROXY_SECRET/);
+    assert.equal(calls.length, 1);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });

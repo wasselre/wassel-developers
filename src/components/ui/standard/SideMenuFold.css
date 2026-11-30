@@ -1,0 +1,59 @@
+/* An opt-in folding menu: a strip of icons, labels kept for screen readers and shown on hover. */
+.standard-side-menu__logo {
+  gap: var(--standard-space-8);
+  justify-content: space-between;
+}
+
+.standard-side-menu__fold {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: var(--standard-radius-12);
+  background: transparent;
+  color: var(--standard-earth);
+  cursor: pointer;
+}
+
+.standard-side-menu__fold:hover {
+  background: var(--standard-cream);
+}
+
+.standard-side-menu__fold:focus-visible {
+  outline: 2px solid var(--standard-copper);
+  outline-offset: 2px;
+}
+
+.standard-side-menu--folded {
+  flex-basis: 76px;
+  width: 76px;
+  padding-inline: var(--standard-space-8);
+}
+
+.standard-side-menu--folded .standard-side-menu__logo {
+  flex-direction: column;
+  padding-inline: 0;
+}
+
+.standard-side-menu--folded .standard-side-menu__item {
+  position: relative;
+  justify-content: center;
+  padding: 0;
+}
+
+.standard-side-menu--folded .standard-side-menu__account {
+  padding: 0;
+}
+
+.standard-side-menu__dot {
+  position: absolute;
+  top: 8px;
+  inset-inline-end: 12px;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--standard-copper);
+}

@@ -247,7 +247,7 @@ function NewUser({ source, permissions, onCancel, onAdded }: { source: HqSource;
           value={email} onChange={setEmail} />
         <OtherPasswordField id="new-user-password" label={T('كلمة المرور', 'Password')} invalid={tried && shortPassword} value={password} onChange={setPw} />
       </div>
-      <p className="text-base leading-7 text-brand-earth">{T('أعطِ الشخص البريد وكلمة المرور بنفسك؛ يغيّرها من «كلمة مروري» أعلى الصفحة بعد دخوله.', 'Give the person the email and password yourself; after signing in they can change it from “My password” at the top of the page.')}</p>
+      <p className="text-base leading-7 text-brand-earth">{T('أعطِ الشخص البريد وكلمة المرور بنفسك؛ يغيّرها من «حسابي» في القائمة بعد دخوله.', 'Give the person the email and password yourself; after signing in they can change it from “My account” in the menu.')}</p>
       <h3 className="text-lg font-bold">{T('ما يفتحه', 'What they may open')}</h3>
       <PermissionPicker permissions={permissions} chosen={keys} onChange={setKeys} idPrefix="new" />
       <div className="flex flex-col gap-2 sm:flex-row">
@@ -300,7 +300,7 @@ function UserCard({ layout = 'card', source, user, permissions, self, open, onOp
     <div className="flex flex-wrap gap-2">
         <button type="button" className={outlineButton} aria-expanded={open === 'access'} onClick={() => toggle('access')}>{T('الصلاحيات', 'Access')}</button>
         {self
-          ? <a href="#/account" className={outlineButton}><KeyRound aria-hidden="true" size={20} />{T('كلمة مروري', 'My password')}</a>
+          ? <a href="#/account" className={outlineButton}><KeyRound aria-hidden="true" size={20} />{T('حسابي', 'My account')}</a>
           : <button type="button" className={outlineButton} aria-expanded={open === 'password'} onClick={() => toggle('password')}><KeyRound aria-hidden="true" size={20} />{T('كلمة مرور جديدة', 'New password')}</button>}
         {!self && (
           <button type="button" className={quietButton} aria-disabled={busy || undefined} onClick={() => void switchTo(!user.active)}>

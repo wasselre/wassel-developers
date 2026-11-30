@@ -133,6 +133,7 @@ export function createFakeHqSource(options: { keys?: string[]; failWith?: { code
     return { key, en: p?.labelEn ?? null, ar: p?.labelAr ?? null };
   });
   // The hq-users Edge Function in sample mode: the same refusals, kept in memory.
+  const me: { email: string; name: string | null; phone: string | null } = { email: 'owner@example.test', name: null, phone: null };
   const usersFunction = (body: Record<string, unknown>) => {
     const fail = (error: string) => ({ data: null, error: { context: { json: async () => ({ error }) } } });
     const password = typeof body.password === 'string' ? body.password : '';
@@ -159,6 +160,18 @@ export function createFakeHqSource(options: { keys?: string[]; failWith?: { code
       if (target === OPERATOR ? !person?.active : !person) return fail(target === OPERATOR ? 'permission_required' : 'user_not_found');
       log('hq_user_password', null, { user: target, email: users.find((u) => u.id === target)!.email, own: target === OPERATOR });
       return { data: { result: { ok: true } }, error: null };
+    }
+    if (body.op === 'email') {
+      const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail('invalid_email');
+      // Sample mode: the current password is «sample-password».
+      if (password !== 'sample-password') return fail('wrong_password');
+      if (users.some((u) => u.email === email && u.id !== OPERATOR)) return fail('email_taken');
+      log('hq_user_email', null, { from: me.email, to: email, own: true });
+      me.email = email;
+      const self = users.find((u) => u.id === OPERATOR);
+      if (self) self.email = email;
+      return { data: { result: { email } }, error: null };
     }
     return fail('unknown_operation');
   };
@@ -247,7 +260,21 @@ export function createFakeHqSource(options: { keys?: string[]; failWith?: { code
       const a=applications.find(a=>a.id===p_id);if(!a||a.version!==p_version)return refuse('version_conflict');
       a.status=String(p_status);a.note=String(p_note);a.version++;return {data:structuredClone(a),error:null};
     },
-    hq_me: () => ({ data: { operator: true, switchedOff: false, email: 'owner@example.test', aal: 'aal1', secondFactorRequired: false, keys } satisfies HqMe, error: null }),
+    hq_me: () => ({ data: { operator: true, switchedOff: false, email: me.email, name: me.name, phone: me.phone, aal: 'aal1', secondFactorRequired: false, keys } satisfies HqMe, error: null }),
+    hq_my_account_save: ({ p_name, p_phone }) => {
+      const name = String(p_name ?? '').trim().replace(/\s+/g, ' ') || null;
+      if (name && (name.length < 2 || name.length > 80)) return refuse('invalid_name');
+      const digits = String(p_phone ?? '').replace(/[\s\-().]/g, '');
+      let phone: string | null = null;
+      if (/^05\d{8}$/.test(digits)) phone = `+966${digits.slice(1)}`;
+      else if (/^5\d{8}$/.test(digits)) phone = `+966${digits}`;
+      else if (/^00[1-9]\d{7,14}$/.test(digits)) phone = `+${digits.slice(2)}`;
+      else if (/^\+[1-9]\d{7,14}$/.test(digits)) phone = digits;
+      else if (/^[1-9]\d{10,14}$/.test(digits)) phone = `+${digits}`;
+      else if (digits) return refuse('invalid_phone');
+      me.name = name; me.phone = phone;
+      return { data: { name, phone }, error: null };
+    },
     hq_permissions: () => keys.includes('hq.users.manage') ? { data: PERMISSIONS.map((p) => ({ ...p })), error: null } : denied('hq.users.manage'),
     hq_users: () => keys.includes('hq.users.manage')
       ? { data: [...users].sort((a, b) => Number(b.active) - Number(a.active) || a.email.localeCompare(b.email)).map((u) => structuredClone(u)), error: null }

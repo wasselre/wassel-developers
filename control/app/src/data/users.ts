@@ -26,6 +26,12 @@ export const createUser = (s: HqSource, email: string, password: string, keys: s
 export const setPassword = (s: HqSource, userId: string | null, password: string) =>
   usersServer<{ ok: true }>(s, userId ? { op: 'password', userId, password } : { op: 'password', password });
 
+/** Your own sign-in email; `password` is your current password. */
+export const changeMyEmail = (s: HqSource, email: string, password: string) => usersServer<{ email: string }>(s, { op: 'email', email, password });
+/** Your own name and mobile number (empty clears). The number comes back in international form. */
+export const saveMyAccount = (s: HqSource, name: string, phone: string) =>
+  call<{ name: string | null; phone: string | null }>(s, 'hq_my_account_save', { p_name: name, p_phone: phone });
+
 /** The groups the permissions are shown in, by their key's start. */
 export function permissionGroup(key: string): 'dev' | 'clients' | 'jobs' | 'money' | 'fleet' | 'other' {
   if (key.startsWith('hq.dev')) return 'dev';

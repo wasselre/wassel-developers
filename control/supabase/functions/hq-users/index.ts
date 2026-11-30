@@ -2,6 +2,7 @@
 //
 //   POST /hq-users  {op: 'create', email, password, keys}   a new HQ user with a password and what they may open
 //   POST /hq-users  {op: 'password', userId?, password}     a new password for an HQ user; without userId, for yourself
+//   POST /hq-users  {op: 'email', email, password}          your own new sign-in email; password is your current one
 //
 // Passwords are 10 to 72 characters (Auth's own limit); Auth's password rules answer weak_password.
 //
@@ -128,6 +129,32 @@ Deno.serve(async (request) => {
       const audit = await service.rpc('hq_user_service_audit', { p_actor: actor, p_action: 'hq_user_password', p_detail: { user: userId, email: updated.data.user?.email ?? null, own } });
       if (audit.error) console.error(`[hq-users] password changed but not logged: ${audit.error.message}`);
       return reply(200, { result: { ok: true } });
+    }
+    if (body.op === 'email') {
+      // Your own sign-in email, while you are a switched-on HQ user. The current password proves it is you at the
+      // keyboard (a session left open is not enough to move the sign-in elsewhere).
+      if ((await state(actor)) !== 'active') return reply(403, { error: 'permission_required' });
+      const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+      if (!EMAIL.test(email) || email.length > 254) return reply(400, { error: 'invalid_email' });
+      const before = (who.data.user?.email ?? '').toLowerCase();
+      if (email === before) return reply(200, { result: { email } });
+      const check = createClient(url, Deno.env.get('SUPABASE_ANON_KEY') || '', { auth: { persistSession: false, autoRefreshToken: false } });
+      const signedIn = await check.auth.signInWithPassword({ email: before, password });
+      if (signedIn.error || signedIn.data.user?.id !== actor) return reply(400, { error: 'wrong_password' });
+      await check.auth.signOut({ scope: 'local' }).catch(() => undefined);
+      const updated = await service.auth.admin.updateUserById(actor, { email, email_confirm: true });
+      if (updated.error) {
+        return reply(updated.error.code === 'email_exists' || /already|registered|exists/i.test(updated.error.message) ? 409 : 400,
+          { error: updated.error.code === 'email_exists' || /already|registered|exists/i.test(updated.error.message) ? 'email_taken' : 'failed' });
+      }
+      const saved = await service.rpc('hq_user_service_email', { p_user: actor, p_email: email });
+      if (saved.error) {
+        // Keep the sign-in and HQ's record the same: put the old email back.
+        const back = await service.auth.admin.updateUserById(actor, { email: before, email_confirm: true });
+        if (back.error) console.error(`[hq-users] email not recorded and not restored: ${back.error.message}`);
+        return reply(400, { error: 'failed' });
+      }
+      return reply(200, { result: { email } });
     }
     return reply(400, { error: 'unknown_operation' });
   } catch (error) {

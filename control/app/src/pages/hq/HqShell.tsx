@@ -20,9 +20,9 @@ import TicketsPage from './TicketsPage';
 import UsersPage from './UsersPage';
 import AccountPage from './AccountPage';
 import { parseRoute, routeHref, type HqRoute, type Navigate } from './routes';
-import { Briefcase, Building2, History, Inbox, KeyRound, Languages, LifeBuoy, LogOut, Server, Tag, Target, UserCog, Workflow, type LucideIcon } from 'lucide-react';
+import { Briefcase, Building2, CircleUserRound, History, Inbox, Languages, LifeBuoy, LogOut, Server, Tag, Target, UserCog, Workflow, type LucideIcon } from 'lucide-react';
 import type { FrameLink } from '@/components/ui/standard/frameLinks';
-import { Button } from '@/components/ui/standard/Button';
+import { Button, IconButton } from '@/components/ui/standard/Button';
 import type { StandardIcon } from '@/components/ui/standard/icons';
 import { StandardFrame } from '@/components/ui/standard/StandardFrame';
 import { StandardLanguageProvider } from '@/components/ui/standard/language';
@@ -50,7 +50,13 @@ const menuIcons: Record<(typeof menu)[number]['name'], StandardIcon> = {
   clients: hqIcon(Building2), tickets: hqIcon(LifeBuoy), requests: hqIcon(Inbox), jobs: hqIcon(Briefcase), dev: hqIcon(Workflow), goals: hqIcon(Target),
   prices: hqIcon(Tag), audit: hqIcon(History), fleet: hqIcon(Server), users: hqIcon(UserCog),
 };
-const accountIcon = hqIcon(KeyRound);
+const accountIcon = hqIcon(CircleUserRound);
+
+// The computer side menu starts folded to its icons (owner, 2026-11-30); each device remembers the person's choice.
+const MENU_OPEN = 'wassel-hq:menu-open';
+function readMenuOpen(): boolean {
+  try { return typeof window !== 'undefined' && window.localStorage?.getItem(MENU_OPEN) === '1'; } catch { return false; }
+}
 
 function section(route: HqRoute): (typeof menu)[number]['name'] | 'account' {
   if (route.name === 'devProcess' || route.name === 'devOverview' || route.name === 'devSource' || route.name === 'devTicket') return 'dev';
@@ -81,6 +87,11 @@ export default function HqShell({ hqSource, fleetSource, fakeMode, onSignOut, in
   const [requestDeleted, setRequestDeleted] = useState(false);
   const previousRoute = useRef(route);
   const newRequestCount = useNewRequestCount(hqSource, requestsVersion);
+  const [menuOpen, setMenuOpen] = useState(readMenuOpen);
+  const toggleMenu = () => setMenuOpen((open) => {
+    try { window.localStorage?.setItem(MENU_OPEN, open ? '0' : '1'); } catch { /* private mode: this visit only */ }
+    return !open;
+  });
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
@@ -124,7 +135,13 @@ export default function HqShell({ hqSource, fleetSource, fakeMode, onSignOut, in
     href: routeHref({ name: item.name }),
     icon: menuIcons[item.name],
   }));
-  const account = (
+  const languageLabel = language === 'ar' ? 'English' : 'العربية';
+  const account = !menuOpen ? (
+    <div className="flex flex-col items-center gap-1">
+      <IconButton tone="quiet" label={languageLabel} title={languageLabel} icon={<Languages aria-hidden size={20} />} onClick={() => setLanguage(language === 'ar' ? 'en' : 'ar')} />
+      {!fakeMode && onSignOut && <IconButton tone="quiet" label={t('signOut')} title={t('signOut')} icon={<LogOut aria-hidden size={20} />} onClick={() => { void onSignOut(); }} />}
+    </div>
+  ) : (
     <div className="flex flex-col items-stretch gap-1">
       <Button tone="quiet" className="w-full !justify-start" icon={<Languages aria-hidden size={20} />} onClick={() => setLanguage(language === 'ar' ? 'en' : 'ar')}>{language === 'ar' ? 'English' : 'العربية'}</Button>
       {!fakeMode && onSignOut && <Button tone="quiet" className="w-full !justify-start" icon={<LogOut aria-hidden size={20} />} onClick={() => { void onSignOut(); }}>{t('signOut')}</Button>}
@@ -132,8 +149,13 @@ export default function HqShell({ hqSource, fleetSource, fakeMode, onSignOut, in
   );
   const logo = (
     <a href={routeHref(home)} onClick={(event) => { event.preventDefault(); navigate(home); }} aria-label={t('hqName')} className="flex flex-col items-start gap-2 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-copper">
-      <img src="/brand/wassel-logo-earth.svg" alt="" className="brand-logo" />
-      <span className="rounded-full bg-brand-sand px-3 py-0.5 text-sm font-bold leading-6 text-brand-earth">{t('hqTagline')}</span>
+      <img src="/brand/wassel-logo-earth.svg" alt="" className="h-auto w-28" />
+      <span className="rounded-full bg-brand-sand px-2.5 py-0.5 text-xs font-bold leading-5 text-brand-earth">{t('hqTagline')}</span>
+    </a>
+  );
+  const foldedLogo = (
+    <a href={routeHref(home)} onClick={(event) => { event.preventDefault(); navigate(home); }} aria-label={t('hqName')} className="flex size-11 items-center justify-center rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-copper">
+      <img src="/brand/wassel-symbol-earth.svg" alt="" className="size-8 object-contain" />
     </a>
   );
 
@@ -152,6 +174,9 @@ export default function HqShell({ hqSource, fleetSource, fakeMode, onSignOut, in
         menuFooter={[{ key: 'account', label: t('navAccount'), href: routeHref({ name: 'account' }), icon: accountIcon }]}
         account={account}
         logo={logo}
+        menuFolded={!menuOpen}
+        onToggleMenuFolded={toggleMenu}
+        foldedLogo={foldedLogo}
         phoneTop={{ brand: phoneLogo }}
         onNavigate={(href) => navigate(parseRoute(href))}
       >

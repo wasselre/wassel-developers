@@ -1,5 +1,6 @@
 // The development space: one workspace at a time, with its process board, sources, screens and tickets, and the
 // Claude connection. Everything is read and written through public.hq_dev (hq.dev.use).
+import { useEffect, useRef, useState } from 'react';
 import { loadProcess, loadWeek, loadWorkspaces, type DevWorkspace } from '../../../data/dev';
 import type { HqSource } from '../../../data/hq';
 import { useHqText } from '../../../hqI18n';
@@ -65,7 +66,7 @@ function Home({ source, ws, tab, navigate, focus, overview }: { source: HqSource
         );
         return (
           <div className={tab === 'board' ? 'mt-3 space-y-3' : 'mt-6 space-y-5'}>
-            <WorkspacePicker spaces={spaces} current={current} tab={tab} navigate={navigate} compact={tab === 'board'} />
+            <WorkspacePicker spaces={spaces} current={current} tab={tab} navigate={navigate} />
             {/* On the board the numbers and the week stay one click away, so the board is the page. */}
             {tab === 'board' ? (
               <details className="rounded-xl border border-brand-earth/15 bg-white px-3">
@@ -108,36 +109,61 @@ function Home({ source, ws, tab, navigate, focus, overview }: { source: HqSource
   );
 }
 
-function WorkspacePicker({ spaces, current, tab, navigate, compact }: { spaces: DevWorkspace[]; current?: DevWorkspace; tab: DevTab; navigate: Navigate; compact?: boolean }) {
+/**
+ * The workspace: one button naming the one shown, opening a short list of all of them right under it (owner,
+ * 2026-11-30: no row of a button per workspace). Escape, a click outside or a choice closes it.
+ */
+function WorkspacePicker({ spaces, current, tab, navigate }: { spaces: DevWorkspace[]; current?: DevWorkspace; tab: DevTab; navigate: Navigate }) {
   const T = useT();
   const { language } = useHqText();
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement | null>(null);
+  const button = useRef<HTMLButtonElement | null>(null);
+  const firstItem = useRef<HTMLAnchorElement | null>(null);
+  const name = (space: DevWorkspace) => (language === 'ar' ? space.nameAr : space.nameEn);
+  useEffect(() => {
+    if (!open) return;
+    firstItem.current?.focus();
+    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') { setOpen(false); button.current?.focus(); } };
+    const outside = (event: MouseEvent) => { if (box.current && !box.current.contains(event.target as Node)) setOpen(false); };
+    window.addEventListener('keydown', key);
+    document.addEventListener('mousedown', outside);
+    return () => { window.removeEventListener('keydown', key); document.removeEventListener('mousedown', outside); };
+  }, [open]);
+  const choose = (to: HqRoute) => { setOpen(false); navigate(to); };
+  const itemClass = (chosen: boolean) => `flex min-h-11 items-center justify-between gap-3 rounded-lg px-3 text-base focus-visible:outline-2 focus-visible:outline-brand-earth ${chosen ? 'bg-brand-sand font-bold text-brand-shade' : 'text-brand-earth hover:bg-brand-cream'}`;
   return (
-    <div>
-      <p id="dev-workspace-label" className={compact ? 'sr-only' : 'mb-2 text-sm font-bold text-brand-earth'}>{T('مساحة العمل', 'Workspace')}</p>
-      <div role="group" aria-labelledby="dev-workspace-label" className={compact ? 'flex gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible' : 'flex flex-wrap gap-2'}>
-        {/* Every workspace in numbers: processes per stage and per status. */}
-        <HqLink
-          to={{ name: 'devOverview' }}
-          navigate={navigate}
-          className={`inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border px-4 py-2 text-base font-bold focus-visible:outline-2 focus-visible:outline-brand-earth sm:min-h-10 ${!current ? 'border-2 border-brand-copper bg-brand-sand text-brand-earth' : 'border-brand-earth/30 bg-white text-brand-earth'}`}
-        >
-          <span aria-current={!current ? 'true' : undefined}>{T('كل المساحات', 'All workspaces')}</span>
-        </HqLink>
-        {spaces.map((space) => {
-          const chosen = space.key === current?.key;
-          return (
-            <HqLink
-              key={space.key}
-              to={{ name: 'dev', ws: space.key, tab }}
-              navigate={navigate}
-              className={`inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border px-4 py-2 text-base font-bold focus-visible:outline-2 focus-visible:outline-brand-earth sm:min-h-10 ${chosen ? 'border-2 border-brand-copper bg-brand-sand text-brand-earth' : 'border-brand-earth/30 bg-white text-brand-earth'}`}
-            >
-              <span aria-current={chosen ? 'true' : undefined}>{language === 'ar' ? space.nameAr : space.nameEn}</span>
-              {space.processes > 0 && <span className="text-sm font-medium">{formatNumber(space.processes, language)}</span>}
-            </HqLink>
-          );
-        })}
-      </div>
+    <div ref={box} className="relative inline-block">
+      <button ref={button} type="button" aria-expanded={open} aria-controls="dev-workspace-list" onClick={() => setOpen(!open)}
+        className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-brand-earth/30 bg-white px-4 text-base text-brand-earth focus-visible:outline-2 focus-visible:outline-brand-earth">
+        <span className="text-sm">{T('مساحة العمل:', 'Workspace:')}</span>
+        <span className="font-bold text-brand-shade">{current ? name(current) : T('كل المساحات', 'All workspaces')}</span>
+        {current && current.processes > 0 && <span className="text-sm">({formatNumber(current.processes, language)})</span>}
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" className={open ? 'rotate-180' : undefined}><path d="m6 9 6 6 6-6" /></svg>
+      </button>
+      {open && (
+        <div id="dev-workspace-list" className="absolute start-0 top-full z-20 mt-1 max-h-[70vh] w-72 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-brand-earth/15 bg-white p-1.5 shadow-lg">
+          <ul aria-label={T('مساحات العمل', 'Workspaces')}>
+            {/* Every workspace in numbers: processes per stage and per status. */}
+            <li>
+              <HqLink to={{ name: 'devOverview' }} navigate={choose} current={!current} linkRef={(node) => { firstItem.current = node; }} className={itemClass(!current)}>
+                {T('كل المساحات', 'All workspaces')}
+              </HqLink>
+            </li>
+            {spaces.map((space) => {
+              const chosen = space.key === current?.key;
+              return (
+                <li key={space.key}>
+                  <HqLink to={{ name: 'dev', ws: space.key, tab }} navigate={choose} current={chosen} className={itemClass(chosen)}>
+                    <span>{name(space)}</span>
+                    {space.processes > 0 && <span className="text-sm font-medium">{formatNumber(space.processes, language)}</span>}
+                  </HqLink>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }

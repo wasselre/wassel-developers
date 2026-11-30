@@ -35,6 +35,10 @@ export interface StandardFrameProps {
    */
   chrome?: 'full' | 'none';
   logo?: ReactNode;
+  /** Opt-in folding side menu on a computer (see SideMenu): the state, the toggle and the small logo shown folded. */
+  menuFolded?: boolean;
+  onToggleMenuFolded?: () => void;
+  foldedLogo?: ReactNode;
   /** The page top: breadcrumb, title and the title row's main button. On a phone the button moves to the bottom. */
   top?: PageTopProps;
   /** False when the page draws its own phone heading (a record page's identity block, L2.1). */
@@ -65,6 +69,9 @@ export function StandardFrame({
   account,
   chrome = 'full',
   logo,
+  menuFolded,
+  onToggleMenuFolded,
+  foldedLogo,
   top,
   phoneTitle = true,
   phoneTop,
@@ -110,6 +117,9 @@ export function StandardFrame({
           currentKey={currentKey}
           currentPath={currentPath}
           logo={logo}
+          folded={menuFolded}
+          onToggleFolded={onToggleMenuFolded}
+          foldedLogo={foldedLogo}
           menuFooter={menuFooter}
           account={account}
           onNavigate={onNavigate}

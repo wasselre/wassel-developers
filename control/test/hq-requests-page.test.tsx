@@ -19,13 +19,17 @@ const focused: { type: string; text: string; href?: string; value?: string; role
 const windowListeners: Record<string, (() => void)[]> = {};
 const documentListeners: Record<string, (() => void)[]> = {};
 
+let menuOpen = '1';
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   focused.splice(0);
+  menuOpen = '1';
   for (const key of Object.keys(windowListeners)) delete windowListeners[key];
   for (const key of Object.keys(documentListeners)) delete documentListeners[key];
   vi.stubGlobal('window', {
     location: { hash: '' },
+    // The side menu opened out (it starts folded otherwise); the folded menu has its own test.
+    localStorage: { getItem: (key: string) => (key === 'wassel-hq:menu-open' ? menuOpen : null), setItem: (_key: string, value: string) => { menuOpen = value; } },
     scrollTo: vi.fn(),
     // The shared standard frame reads the screen width; the computer layout unless a test says otherwise.
     matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
@@ -124,6 +128,22 @@ async function submit(renderer: ReactTestRenderer, containing: string) {
 }
 
 describe('HQ website requests', () => {
+  it('starts with the side menu folded to icons, keeps names for screen readers, and remembers opening it', async () => {
+    menuOpen = '0';
+    const renderer = await render();
+    const aside = renderer.root.findByType('aside');
+    expect(String(aside.props.className)).toContain('standard-side-menu--folded');
+    const requests = aside.find((node) => node.type === 'a' && node.props.href === '#/requests');
+    expect(requests.props.title).toBe('Website requests (New: 2)');
+    expect(text(requests)).toContain('Website requests');
+    const open = aside.find((node) => node.type === 'button' && node.props['aria-label'] === 'Show the menu');
+    expect(open.props['aria-expanded']).toBe(false);
+    await act(async () => { open.props.onClick(); await flush(); });
+    expect(menuOpen).toBe('1');
+    expect(String(renderer.root.findByType('aside').props.className)).not.toContain('folded');
+    expect(renderer.root.findAll((node) => node.type === 'button' && node.props['aria-label'] === 'Hide the menu')).toHaveLength(1);
+  });
+
   it('renders counts, Western digits, quiet announcements, badge text and the retention notice in English', async () => {
     const renderer = await render();
     const page = text(renderer.root);

@@ -140,7 +140,7 @@ describe('HQ sign-in', () => {
     await submit(renderer, 'Sign in');
     expect(text(renderer.root)).toContain('The email or password is not right.');
     await click(renderer, 'Send me a sign-in code instead');
-    expect(text(renderer.root)).toContain('set a password under “My password”');
+    expect(text(renderer.root)).toContain('set a password under “My account”');
     await submit(renderer, 'Send sign-in code');
     expect(auth.signInWithOtp).toHaveBeenCalledWith({ email: 'owner@example.test', options: { shouldCreateUser: false } });
     await type(renderer, 'control-code', '١٢٣٤٥٦');
@@ -192,12 +192,12 @@ describe('HQ users page', () => {
     expect(routeHref({ name: 'account' })).toBe('#/account');
   });
 
-  it('shows Users in the menu only for a user manager, and My password for everyone', async () => {
+  it('shows Users in the menu only for a user manager, and My account for everyone', async () => {
     const manager = await render({ name: 'clients' });
     expect(manager.root.findAll((node) => node.type === 'a' && text(node).trim() === 'Users')).toHaveLength(1);
     const dev = await render({ name: 'dev' }, { source: createFakeHqSource({ keys: ['hq.dev.use'] }) });
     expect(dev.root.findAll((node) => node.type === 'a' && text(node).trim() === 'Users')).toHaveLength(0);
-    expect(dev.root.findAll((node) => node.type === 'a' && text(node).trim() === 'My password')).toHaveLength(1);
+    expect(dev.root.findAll((node) => node.type === 'a' && text(node).trim() === 'My account')).toHaveLength(1);
     const denied = await render({ name: 'users' }, { source: createFakeHqSource({ keys: ['hq.dev.use'] }) });
     expect(text(denied.root)).toContain('hq.users.manage');
   });
@@ -341,7 +341,7 @@ describe('HQ users page', () => {
   });
 });
 
-describe('My password', () => {
+describe('My account', () => {
   it('lets anyone set their own password, checking length and a second typing', async () => {
     const source = createFakeHqSource({ keys: ['hq.dev.use'] });
     const renderer = await render({ name: 'account' }, { source });
@@ -366,5 +366,35 @@ describe('My password', () => {
     await type(renderer, 'account-password-again', 'a long password');
     await submit(renderer, 'حفظ كلمة المرور');
     expect(text(renderer.root)).toContain('انتهت جلسة دخولك');
+  });
+});
+
+describe('My account details and email', () => {
+  it('saves a name and a local mobile number in international form', async () => {
+    const source = createFakeHqSource({ keys: ['hq.dev.use'] });
+    const renderer = await render({ name: 'account' }, { source });
+    await type(renderer, 'account-name', 'Rayyan');
+    await type(renderer, 'account-phone', '055 123 4567');
+    await submit(renderer, 'Save my details');
+    expect(text(renderer.root)).toContain('Your details are saved.');
+    const me = await source.rpc('hq_me');
+    expect(me.data).toMatchObject({ name: 'Rayyan', phone: '+966551234567' });
+    await type(renderer, 'account-phone', '12');
+    await submit(renderer, 'Save my details');
+    expect(text(renderer.root)).toContain('Enter a valid mobile number');
+  });
+
+  it('changes the sign-in email only with the current password', async () => {
+    const source = createFakeHqSource({ keys: ['hq.dev.use'] });
+    const renderer = await render({ name: 'account' }, { source });
+    await type(renderer, 'account-email', 'new@example.test');
+    await submit(renderer, 'Change the email');
+    expect(text(renderer.root)).toContain('Type your current password to confirm the change.');
+    await type(renderer, 'account-email-password', 'not the password');
+    await submit(renderer, 'Change the email');
+    expect(text(renderer.root)).toContain('The current password is not right.');
+    await type(renderer, 'account-email-password', 'sample-password');
+    await submit(renderer, 'Change the email');
+    expect(text(renderer.root)).toContain('Sign in with new@example.test from now on.');
   });
 });

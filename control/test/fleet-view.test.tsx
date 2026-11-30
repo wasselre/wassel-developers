@@ -19,6 +19,8 @@ beforeEach(() => {
   if (typeof window === 'undefined') {
     vi.stubGlobal('window', {
       matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }), location: { hash: '' },
+      // The side menu opened out, as the person chose on this device (it starts folded otherwise).
+      localStorage: { getItem: (key: string) => (key === 'wassel-hq:menu-open' ? '1' : null), setItem() {} },
       innerWidth: 1366, innerHeight: 900, scrollY: 0, scrollTo() {}, addEventListener() {}, removeEventListener() {},
       setTimeout: (fn: () => void, ms?: number) => setTimeout(fn, ms), clearTimeout: (id: ReturnType<typeof setTimeout>) => clearTimeout(id),
     });

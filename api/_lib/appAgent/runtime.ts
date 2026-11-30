@@ -10,6 +10,7 @@ import { whatsappAgent as config, whatsapp } from '../../../config/runtimeBindin
 import { requireRegisteredSession, verifyPairedIdentity } from '../whatsappConnection.js';
 import { readLine, sendOnLine, uploadFile, WhatsAppLineDownError } from '../whatsappGateway.js';
 import { readDownLine } from '../whatsappLine.js';
+import { cloudLineForSend } from '../whatsappCloud/lines.js';
 import { upsertChatMessage, bumpConversationRecord, uuidV5FromWidSync } from '../chatIngest.js';
 import { assertProjectUrl } from '../../../src/lib/isolation/policy.js';
 export async function rpc<T>(svc: SupabaseClient, name: string, args: Record<string, unknown> = {}): Promise<T> {
@@ -111,10 +112,19 @@ export async function deliverAgentOnce(svc: SupabaseClient): Promise<{
     };
     try {
         const registered = await requireRegisteredSession(o.session, true, true);
-        const actual = await readLine(o.session, 'delivery', 2);
-        if (actual.status !== 'WORKING')
-            return await waitForLine();
-        verifyPairedIdentity(registered.expected_phone, actual);
+        // An official (Meta) line has no WAHA session, so the WAHA server would always call it down.
+        // Its state is its registry row; sendOnLine makes the same choice, so the reply stays on this line.
+        const official = await cloudLineForSend(o.session);
+        if (official) {
+            if (!official.open || !official.active)
+                return await waitForLine();
+        }
+        else {
+            const actual = await readLine(o.session, 'delivery', 2);
+            if (actual.status !== 'WORKING')
+                return await waitForLine();
+            verifyPairedIdentity(registered.expected_phone, actual);
+        }
         let body = o.payload.text;
         let mediaFileId: string | undefined;
         if (o.payload.kind === 'project') {

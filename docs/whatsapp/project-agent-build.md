@@ -114,3 +114,11 @@ Screenshots use the real settings component, official local logo/fonts/palette, 
 Final local verification passed: production build, API and worker typechecks, 83 application tests (including the 24 new agent tests), eight session-tool checks, isolation/service-client audits and both dependency audits (zero findings). The additional database runs passed: 26 agent, eight connection and 33 existing Sales scenarios. Known existing Vite chunk-size/dynamic-import warnings remain. Screenshots and preview-only draft interactions were verified; no authenticated hosted save, paid model call, live WhatsApp delivery or production deployment was performed.
 
 Rebased onto fresh `origin/main` at `cce9eb9`, preserving the other session's property/legal fields and component-quantity changes. Tool responses show up to six candidate projects or thirty matching units with actual totals/facets; a requested unit code can narrow that catalog, and recorded component quantities are retained as facts. No private legal registers are exposed automatically.
+
+## 2026-11-30 — replies on official lines no longer wait forever (board step A4)
+
+Before this fix, `deliverAgentOnce` (`api/_lib/appAgent/runtime.ts`) asked the WAHA server about every line before sending. An official line (Meta's Cloud API) has no WAHA session, so the answer was always "not working" and every reply on it went back to waiting as `line_down`, forever.
+
+Now delivery asks `cloudLineForSend` first, the same question `sendOnLine` asks. An official line is up when its registry row is open (Settings) and active (Meta confirmed the number); otherwise the reply waits as `line_down`, exactly as before. A WAHA line is still read on the WAHA server and its paired number still checked. The reply never moves to another line, and `sendOnLine` still runs the single safety check `app_private.wa_agent_block` before every send.
+
+Proof: `api/_lib/appAgent/officialLineDelivery.test.ts` (failed with `line_down` before the change, passes after); all agent tests, the 27 agent database scenarios and the API typecheck pass. No switch, secret or model was touched.

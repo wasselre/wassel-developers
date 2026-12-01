@@ -82,7 +82,7 @@ The variable names above were checked against `api/_lib/connect/platforms.ts`, `
 ## Provider-side prerequisites (not code)
 
 - **Meta:** `https://connect.wassel.re/callback/meta` is registered as a redirect. Done 15 November.
-- **Google:** `https://connect.wassel.re/callback/google_ads` is registered on the OAuth client. Done 16 November. The app is in Testing, so only listed test users can sign in. A Google user who is not on the Auth Platform test-user list sees "access was declined" at G-R1. G-R1 is blocked by brand verification, per `docs/marketing/recordings.md`.
+- **Google:** `https://connect.wassel.re/callback/google_ads` is registered on the OAuth client. Done 16 November. Since 29 November the app is External and In production with the brand verified (live check in `docs/app-review/google-ads.md`), so any Google user can sign in. Until Google approves the `adwords` data-access review, it shows its unverified-app screen first. G-R1 was recorded on 29 November.
 - **TikTok:** the Login Kit redirect `https://connect.wassel.re/callback/tiktok` was entered on 15 November, but the app could not be saved until a sandbox demo video is uploaded (status file). NOT VERIFIED that it is saved; check before T-R1.
 - **Database:** migrations `20261112301500` (picker) and `20261112301600` (Google/X tokens) are already applied to TEST.
 

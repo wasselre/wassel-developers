@@ -33,12 +33,19 @@ function fail(message) {
   process.exit(1);
 }
 
+// Asks the hosting address first. Some networks cut connections to it, so a connection that
+// fails outright falls back to the company's own address; an HTTP error answer never does.
 async function served(company) {
-  const origin = company.versionOrigin ?? company.origin;
-  const response = await fetch(`${origin}/api/version`, { cache: 'no-store' });
-  if (!response.ok) throw new Error(`${company.slug} answered ${response.status} at /api/version`);
-  const body = await response.json();
-  return { sha: body.sha, deployedAt: body.deployedAt ?? null };
+  const origins = [...new Set([company.versionOrigin, company.origin].filter(Boolean))];
+  let failure;
+  for (const origin of origins) {
+    let response;
+    try { response = await fetch(`${origin}/api/version`, { cache: 'no-store' }); } catch (error) { failure = error; continue; }
+    if (!response.ok) throw new Error(`${company.slug} answered ${response.status} at /api/version`);
+    const body = await response.json();
+    return { sha: body.sha, deployedAt: body.deployedAt ?? null };
+  }
+  throw failure;
 }
 
 async function smoke(company) {

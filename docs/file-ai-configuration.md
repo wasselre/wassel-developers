@@ -27,9 +27,34 @@ access changed. The database checks the same keys: `file_ai_settings_read`, `fil
 ## How a file is read
 
 Upload → the `files` insert trigger queues one job in `file_enrichment_jobs` (while `is_enabled` is on, the type is in
-`read_kinds` and the plan offers file AI; never for social intake) → the AI worker claims it → reads it →
-`file_enrichment_complete` applies the result. Every allowed upload is queued: before S5 a file past
-`max_queue_depth` was skipped silently and never read; now the settings page and the upload dialog show the queue.
+`read_kinds` and the plan offers file AI; never for social intake, never for a property management paper) → the AI
+worker claims it → reads it → `file_enrichment_complete` applies the result. Every allowed upload is queued: before S5
+a file past `max_queue_depth` was skipped silently and never read; now the settings page and the upload dialog show
+the queue.
+
+### Property management papers are never read
+
+File AI sends the whole file to Anthropic, outside the Kingdom, and Ejar-related papers must stay and be processed
+in the Kingdom (Dammam move plan, finding #8). Since migration `20261201100000_file_ai_skips_pm_papers.sql` a
+property management paper never reaches File AI, whatever the File AI settings say.
+
+A file is a property management paper (`app_private.file_ai_pm_paper`) when:
+- it was uploaded from a Property management screen: `files.origin = 'property_management'`, set by the screens' one
+  upload path (`supabasePmApi.upload` in `src/lib/propertyManagement/api.ts`), so it is never queued at all; or
+- it is or was attached in property management: any `app_pm_files` row, removed ones included (papers on a person,
+  building, unit, agreement, lease, application, inspection, repair, quote, receipt, bill, statement, settlement or
+  deposit, with the title deed and the proxy document), an agreement's signed copy
+  (`app_pm_agreements.signed_file_id`), ownership evidence (`app_pm_ownership.evidence_file_id`), or the evidence of
+  a deposit deduction (`app_pm_deposit_settlements.deductions[].evidence`).
+
+Property handoffs to Legal, Procurement and Finance carry only files attached in property management, so the rule
+covers them. Kept out at four points: `file_enrichment_enqueue` refuses one for any reason (upload, retry, re-read);
+attaching a file in any of the places above drops its queued job (triggers `*_no_file_ai`);
+`file_enrichment_claim_next` drops a queued job for one instead of handing it to the worker; and the migration
+dropped the papers already waiting. A job already running when its file is attached is not called back; that needs
+a file uploaded elsewhere and attached within seconds. A paper File AI read before this rule keeps what it wrote on
+it. Checks: `scripts/test-file-ai-pm-papers-database.mjs` (run by `npm test`) and
+`src/lib/propertyManagement/uploadOrigin.test.ts`.
 
 `config/file-ai.json` `analysis` is read at run time (`worker/src/fileAi/profile.ts`, checked when the lane starts):
 models, output limits, size limits and the pipeline. Before S5 these values were copied into code.

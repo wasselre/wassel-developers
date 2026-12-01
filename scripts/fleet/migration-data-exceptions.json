@@ -13,6 +13,7 @@
     {"table": "app_model_grants", "reason": "AGENTS.md access rule: a record type's view/edit keys are set in its migration (access catalogue, no business rows)"},
     {"table": "app_social_connections", "reason": "schema backfill only: copy existing updated_at into the new revoked_at column for rows already revoked, so the retention clock works before the first nightly purge; no company data is introduced"},
     {"table": "mos_campaigns", "reason": "schema backfill only (20261128160000): inside a stored campaign's placement list, rename the retired key instagram_stories to the catalogue key instagram_story; nothing else in the row changes and no company data is introduced"},
-    {"table": "app_marketing_presets", "reason": "schema backfill only (20261128160000): inside a stored preset's placement list, rename the retired key instagram_stories to the catalogue key instagram_story; nothing else in the row changes and no company data is introduced"}
+    {"table": "app_marketing_presets", "reason": "schema backfill only (20261128160000): inside a stored preset's placement list, rename the retired key instagram_stories to the catalogue key instagram_story; nothing else in the row changes and no company data is introduced"},
+    {"table": "public.file_enrichment_jobs", "reason": "queue clean-up only (20261201100000): drop File AI jobs still waiting for property management papers, which must stay in the Kingdom (Dammam move plan finding #8); it removes waiting work, never a file or a business record, and introduces no company data"}
   ]
 }

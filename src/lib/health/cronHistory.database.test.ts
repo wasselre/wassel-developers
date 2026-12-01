@@ -104,3 +104,36 @@ describe('trimming the scheduler run history', () => {
     expect(await scalar<boolean>(`select exists (select 1 from pg_extension where extname = 'pg_cron')`)).toBe(false);
   });
 });
+
+// 20261201100100_cron_history_two_days.sql: the same hourly job keeps two days (Dammam move plan, finding #16).
+const TWO_DAYS = readFileSync('supabase/migrations/20261201100100_cron_history_two_days.sql', 'utf8');
+const TWO_DAYS_COMMAND = `select app_private.cron_history_trim(interval '2 days')`;
+
+describe('keeping two days of scheduler history', () => {
+  it('reschedules the same job, at the same minute, with the window written in its command', () => {
+    expect(TWO_DAYS).toContain(`cron.schedule('app-cron-history-trim', '41 * * * *', $cmd$${TWO_DAYS_COMMAND}$cmd$)`);
+    // The release refuses to finish unless pg_cron holds exactly that one job with that command.
+    expect(TWO_DAYS).toContain(`command = $cmd$${TWO_DAYS_COMMAND}$cmd$ AND active`);
+    expect(TWO_DAYS).toContain(`(SELECT count(*) FROM cron.job WHERE jobname = 'app-cron-history-trim') <> 1`);
+    // Updated in place by name, never removed and added again, so the job keeps its id and its history.
+    expect(TWO_DAYS).not.toMatch(/cron\.unschedule/);
+  });
+
+  it('applies cleanly, twice, and schedules nothing without pg_cron', async () => {
+    await db.exec(TWO_DAYS);
+    await db.exec(TWO_DAYS);
+    expect(await scalar<boolean>(`select exists (select 1 from pg_extension where extname = 'pg_cron')`)).toBe(false);
+  });
+
+  it('deletes finished runs older than two days, keeping every job its newest ten', async () => {
+    await seed();
+    const recentBefore = await scalar<number>(`select count(*)::int from cron.job_run_details where coalesce(end_time, start_time) >= now() - interval '2 days'`);
+    // Job 1's runs 576 to 3000 ended more than two days ago (run 576 ended 2 days and 28 seconds ago);
+    // job 2 keeps its three old runs; job 3 keeps its newest ten burst runs and the five under way or
+    // without a time, and loses five.
+    expect(await trim(`interval '2 days'`)).toBe(2425 + 5);
+    expect(await left()).toEqual({ 1: 575, 2: 3, 3: 15 });
+    expect(await scalar<number>(`select count(*)::int from cron.job_run_details where coalesce(end_time, start_time) >= now() - interval '2 days'`)).toBe(recentBefore);
+    expect(await trim(`interval '2 days'`)).toBe(0);
+  });
+});

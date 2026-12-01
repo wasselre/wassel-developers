@@ -219,7 +219,10 @@ export type FileOrigin =
   | 'derived_rendition'
   | 'system_artifact'
   /** Registered from a collected competitor/developer social post (Competitor Watch → Files bridge, 2026-09-13). */
-  | 'social_intake';
+  | 'social_intake'
+  /** Uploaded from a Property management screen: a lease, deed, ID or proxy paper, never sent to File AI
+   *  (migration 20261201100000_file_ai_skips_pm_papers.sql). */
+  | 'property_management';
 
 /** business = eligible for the Library. system = machine artefact (a compressed
  *  copy, a preview rendition), shown only under its parent. */

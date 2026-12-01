@@ -305,7 +305,9 @@ export const supabasePmApi: PmApi = {
   agreementReviewAction: (action, payload) => call('app_pm_agreement_review_action', { p_action: action, p_payload: payload }),
   handoff: (id) => handoffsApi.get(id),
   recordEvidence: async (id, date, note, fileId) => handoffsApi.recordEvidence(id, date, note, fileId) as unknown as Row,
-  upload: async (file) => (await uploadFile(file, {})).id,
+  // A property paper (lease, deed, ID, proxy) is marked at upload, so File AI never queues it
+  // (20261201100000_file_ai_skips_pm_papers.sql).
+  upload: async (file) => (await uploadFile(file, { origin: 'property_management' })).id,
   openFile: async (fileId) => { window.open((await signDownloadUrl(fileId)).url, '_blank', 'noopener'); },
 };
 export const PmApiContext = createContext<PmApi>(supabasePmApi);

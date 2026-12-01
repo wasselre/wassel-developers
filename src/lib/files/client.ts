@@ -18,6 +18,7 @@ import { privateFileUrl, privateFileUrls } from '@/lib/files/privateUrls';
 import { useAppStore } from '@/stores/appStore';
 import { probeMediaMetadata } from '@/lib/files/mediaProbe';
 import type {
+  FileOrigin,
   FileRow,
   FilePermission,
   FilePermissionRole,
@@ -144,6 +145,9 @@ export interface UploadOpts {
   /** What the file is (file_document_types.value). Its type sets how far it may go: a national
    *  ID added as one is named from the start. Absent: the database picks from the file kind. */
   documentType?: string | null;
+  /** Where the file comes from. Absent: the database's default, a direct upload. The Property
+   *  management screens say 'property_management', which keeps the paper away from File AI. */
+  origin?: Extract<FileOrigin, 'property_management'>;
   /**
    * Report 0..1 upload progress. Supplying this switches the byte transfer from
    * supabase-js (which exposes no progress) to a direct XHR PUT against the
@@ -390,6 +394,7 @@ export async function uploadFile(file: File, opts: UploadOpts = {}): Promise<Fil
       model_id: opts.modelId ?? null,
       record_id: opts.recordId ?? null,
       ...(opts.documentType ? { document_type: opts.documentType } : {}),
+      ...(opts.origin ? { origin: opts.origin } : {}),
       uploaded_by_user_id: appUserId,
       original_name: file.name,
       mime_type: file.type || 'application/octet-stream',

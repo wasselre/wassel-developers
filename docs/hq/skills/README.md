@@ -44,12 +44,12 @@ process is ready in Wassel when every flow covering it is. Status stays per proc
 its flows passed, and kept while a newer flow covering it is built unless one of that flow's cases fails. Skill B
 moves no stage (step 3 is done once for the whole workspace and marked «اكتمل» in its report; comparing a flow in
 step 5 waits for it, drafting in step 4 does not). HQ refuses the old process stages (`designing`, `building`,
-`testing`, `ready`, `understanding`, `app_mapping`) since the flow layer.
+`testing`, `ready`, `understanding`, `app_mapping`) since the flow layer (`stage_moved_to_flows`).
 
 **Flows in HQ.** Flows are kept on HQ's Wassel map with the connector's flow tools (`list_flows`, `get_flow`,
 `save_flow`, `save_flow_record`, `save_station`, `save_field`, `save_flow_question`, `set_flow_stage`,
 `mark_in_app`, `open_station_ticket`, `link_station_ticket` and their delete and order tools; `docs/hq/dev-space.md`,
-"Claude's tools for the Wassel map"). The design skill's `reference/flow-in-hq.md` says which tool holds each part of
+"Claude's tools for the Wassel map", as of hq-flow-layer commit d20f6182). The design skill's `reference/flow-in-hq.md` says which tool holds each part of
 a flow and a station. What HQ has no place for yet (the code read, Muhammad's run on TEST, the test cases and their
 results) step 5 keeps in a report «تدفق: <flow title> — الخطوة ٥» (skill C's `reference/step5-report.md`). Flows saved
 as reports «تدفق: <title>» before the flow tools are moved into HQ by the design skill. These skills need HQ's flow

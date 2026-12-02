@@ -162,8 +162,8 @@ Walk the work in order and draft two or three stations, then show Muhammad and s
 - **What happens** («ماذا يحدث»), plainly: for a system or external-party station, what Wassel does by itself (sends a
   reminder in the company's name, opens a late-payment period) or what the other party does with what they receive.
 - **Covers:** the steps, full or partial, and for a partial one which part.
-- **Reads from:** the records of this flow or another flow whose values it uses (or the record's name, if its flow is
-  not drafted yet), so nothing is typed twice.
+- **Reads from:** the records of this flow or another flow whose values it uses (`list_flows` lists each flow's
+  records), or the record's name if its flow is not drafted yet, so nothing is typed twice.
 - **Fields:** each required («مطلوب»), conditional («بشرط: …», saying the condition) or optional («اختياري»), where
   its value comes from (rule 5), and why (rule 4). A system station usually has none, and a station with no fields is
   normal (a negotiation, a hand-off).
@@ -172,19 +172,24 @@ Walk the work in order and draft two or three stations, then show Muhammad and s
   station (`upload_file`, `ownerKind: "station"`, role `mockup`).
 - **Checks:** what Wassel refuses or warns about, each from the map (with its step) or «اقتراح بلا مصدر».
 - **Then:** the state the record moves to, what else changes, and who is told.
-- **Open questions:** `save_flow_question` (`flowId`, `text`, `stationIds`, `outsideMap`, `askOf`: `product` for
-  Muhammad, `operator` for someone running the work in an office).
+- **Open questions:** `save_flow_question` (`flowId`, `text`, `stationIds`, `stepIds` (the map's steps it concerns;
+  see section 5 before citing a step no station covers), `outsideMap`, `askOf`: `product` for Muhammad, `operator` for
+  someone running the work in an office).
 
 ### 5. Check the draft
 Read the flow back (`get_flow`) and go through these with Muhammad, one at a time (group small ones). Fix each, or
 leave it as an open question:
 1. **Coverage:** `get_flow` lists, for each process the flow covers, its steps (its steps, decision boxes, starts and
-   ends; notes left out) and the stations covering each; a step with no station is a gap. HQ counts steps only: the
-   answers of each decision and the exceptions in each step's rules are yours to check against the coverage list
-   (section 2). A step, decision answer or exception with no station is a gap: give it a station, or, if the map is
-   wrong or incomplete there, correct the map first (wassel-map-business). A question can stand in place of a station
-   only for an open-question note of the map («سؤال مفتوح: …», which goes to the flow's questions) and for an end the
-   map itself defers (named in an end of the flow, with the map's words).
+   ends; notes left out), the stations covering each (full or partial) and the questions citing it, with counts:
+   `total`, `covered` (by any station), `full` (by a station in full) and `leftOut` (no station, but a question cites
+   it, so HQ treats it as left out on purpose). HQ counts steps only: the answers of each decision and the exceptions
+   in each step's rules are yours to check against the coverage list (section 2). A step, decision answer or
+   exception with no station is a gap: give it a station, or, if the map is wrong or incomplete there, correct the map
+   first (wassel-map-business). A question can stand in place of a station only for an open-question note of the map
+   («سؤال مفتوح: …», which goes to the flow's questions; notes are not counted) and for an end the map itself defers
+   (named in an end of the flow, with the map's words, and cited in the question's `stepIds`). Cite no other uncovered
+   step in a question's `stepIds`: HQ would count it as left out, but it is still a gap. A step covered only in part
+   says where the rest is (another station, or another flow).
 2. **Each decision:** which station takes each answer?
 3. **Each rule and exception:** where is it handled, who sees it, and what happens if it happens twice?
 4. **Each hand-off arrow** to another process: what does the other side receive?
@@ -209,10 +214,14 @@ flow's summary (`save_flow`), because HQ keeps only the date of the flow's lates
 Save as you go (the flow and its head, each record, each agreed station), so a later chat can continue it from
 `get_flow`. Every save takes the `version` you read; HQ refuses a save over someone else's change
 (`version_conflict`): read the flow again, tell Muhammad in one line, and retry once. Lists replace what is stored
-when you send them: send the whole list, and pass the ids of the items you keep (states, fields), or they are
-deleted. A station that step 5 has already compared also carries each check's `appMark` and `appNote`: pass them
-back as they are when you resend its checks (they are not read for drafting), or the comparison is lost. Other refusals name what is missing (`reason_required`, `condition_required`, `part_required`): fix that and
-save again.
+when you send them: send the whole list, and keep each item you mean to keep (a state by its id; a field by its id,
+or by its name). On a station that step 5 has already compared, a check resent with the same words and source keeps
+its comparison by itself, and a field kept by its id or name keeps its own; send no `appMark` while drafting (it is
+not read here), so nothing is cleared. A check you reword loses its comparison: tell Muhammad that check goes back to
+step 5 to be marked again. Give each field of a station its own name: a field sent without its id but with the name
+of an existing field is that field. A line whose map step was deleted shows `removedStep` instead of its step:
+send `removedStep` back to keep it (see "When a question is answered or the map changes"). Other refusals name what
+is missing (`reason_required`, `condition_required`, `part_required`): fix that and save again.
 
 ### 7. Close
 Tell Muhammad in a few lines: the stations by executor type, the coverage («١٥ / ١٥ خطوة»), the fields (required,
@@ -234,6 +243,13 @@ answer them. The flow is in HQ's «خريطة وصل» tab. Then the next move:
   moved, and ask Muhammad whether the flow needs another agreement. If it does, move it back to `drafting` on
   Muhammad's yes and agree it again. If the flow is already in step 5, its comparison and test cases may need another
   look there (wassel-improve-process).
+- **A step deleted from the map** stays visible on the flows that used it: a station's cover shows it as removed
+  (`removed: true`, with its title), a start, end, hand-off or check carries it as `removedStep`, and a field keeps it
+  as its reason (`reasonStepRemoved`) until another is given. Go through each with Muhammad. A start, end, hand-off or
+  check: give it the step that replaced it, keep the line as it is (send `removedStep` back), or drop it. A removed
+  cover can only be given the replacing step or dropped: leave the `removed: true` entries out when you send `covers`
+  (sending one back is refused, `invalid_covers`), so decide them before the station's next save that sends
+  `covers`.
 
 ## Tools used (exact names)
 

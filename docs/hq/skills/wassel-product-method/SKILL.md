@@ -70,9 +70,10 @@ chat, «كمّل» or "continue" means continue that step: do not read the statu
    A workspace that is not in HQ is the founder's decision and is set up in HQ, not here.
 3. For that workspace, `list_board_processes` (each process's stage `mapping` or `mapped`, status, confirmation and
    flows) and `list_sources` (`workspace`).
-   - **Flows:** `list_flows` (`workspace`): each flow's stage and counts, and `uncovered`, the processes no flow covers
-     yet (the ones still to design). For a flow in step 5, or with open questions, `get_flow` (`id`): whether its
-     stations are already marked against the app, and its open questions still waiting for an answer (and for whom).
+   - **Flows:** `list_flows` (`workspace`): each flow's stage, its coverage (`coverageCounts`: steps covered, covered
+     in full, left out for a question), how far step 5 has compared it (`markCounts`), its open questions, and
+     `uncovered`, the processes no flow covers yet (the ones still to design). For a flow with open questions,
+     `get_flow` (`id`): those still waiting for an answer, and for whom.
    - **Old report flows:** a report titled «تدفق: …» without «— الخطوة ٥» is a flow from before HQ had flow tools.
      If its summary does not start with «نُقل إلى خريطة وصل», wassel-design-flow moves it into HQ; if it does, but
      still says «أقسام الخطوة ٥ لم تُنقل بعد», wassel-improve-process moves those. Say which applies.
@@ -98,8 +99,8 @@ Judge in this order and propose the first that applies, with the reason in one o
 may pick another step; the method allows going back at any time. Things HQ does not record (a month in a real office
 done, which processes are the main ones and the most important) come from asking Muhammad.
 
-1. **A flow already in step 5** (`refining`, `building` or `testing`, or `comparing` with stations already marked
-   against the app): continue it with step 5. If its tickets are waiting on Saad, also look at item 5: the next
+1. **A flow already in step 5** (`refining`, `building` or `testing`, or `comparing` with something already marked
+   against the app in its `markCounts`): continue it with step 5. If its tickets are waiting on Saad, also look at item 5: the next
    agreed flow can be compared and refined meanwhile. Test one flow at a time.
 2. **A process at Works whose month in a real office Muhammad says is done:** step 6, record Proven (it needs the
    process confirmed by a real operator).
@@ -107,9 +108,9 @@ done, which processes are the main ones and the most important) come from asking
    Muhammad; the founder decides.
 4. **A flow at `drafting`:** continue it with step 4, unless all it waits for is answers from an operator: then
    step 1 for those questions, and go on to items 5 and 6.
-5. **An agreed flow not yet compared** (`comparing`, no station marked yet) **and step 3 marked «اكتمل» for the
-   workspace:** step 5 on it (the most important first, then the weakest statuses among its processes). If step 3 is
-   not yet «اكتمل», step 3 first: comparing with the app waits for it.
+5. **An agreed flow not yet compared** (`comparing`, nothing marked in its `markCounts`) **and step 3 marked «اكتمل»
+   for the workspace:** step 5 on it (the most important first, then the weakest statuses among its processes). If
+   step 3 is not yet «اكتمل», step 3 first: comparing with the app waits for it.
 6. **A main process that no flow covers yet (`uncovered`) and is `mapped`:** step 4, a new flow for the most important
    of them, taking together the processes that move the same record or happen in one sitting. Confirmation is not
    needed; say which processes are confirmed. Mention loose mapping work alongside
@@ -152,7 +153,8 @@ When the step's skill reaches its end (its summary or report), come back here:
   someone else (an operator to meet, questions for an operator, tickets with Saad, an office to recruit).
 
 For the Thursday demo with the founder, `workspace_week` (`workspace`) gives what moved in the last 7 days: tickets
-done and how each was checked, processes whose status or confirmation changed, new sources.
+done and how each was checked, processes whose status or confirmation changed, flows started or moved to another
+stage, new sources.
 
 ## Tools this guide uses (exact names)
 

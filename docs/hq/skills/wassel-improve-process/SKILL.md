@@ -73,7 +73,8 @@ report (the code read, Muhammad's run on TEST, the test cases and their results)
 - **A process's stage** is only its map's (`mapping`, `mapped`), set in steps 2 and 4; this skill never moves it. A
   process is ready in Wassel when every flow covering it is `ready`.
 - `list_flows` (`workspace`): the flows (stage, processes, stations, counts, tickets) and the processes no flow
-  covers. `get_flow` (`id`): one flow in full, with its app marks, its stations' tickets and its coverage.
+  covers. Its `markCounts` (for stations, fields and checks: total, marked, missing, differs) show how far 5a has
+  got: nothing marked means the flow is agreed but not compared yet. `get_flow` (`id`): one flow in full, with its app marks, its stations' tickets and its coverage.
   `list_board_processes` (`workspace`): each process's status, confirmation and the flows covering it.
   `workspaces_overview` gives the numbers for every workspace.
 - **Status across flows:** a process covered by several flows is Works only once its cases in all of them have
@@ -91,7 +92,8 @@ report (the code read, Muhammad's run on TEST, the test cases and their results)
 ## Choose the flow
 
 Propose the next flow; Muhammad chooses.
-- **A flow already in step 5** (`refining`, `building` or `testing`, or `comparing` with app marks already set) is
+- **A flow already in step 5** (`refining`, `building` or `testing`, or `comparing` with something marked in its
+  `markCounts`) is
   continued, not replaced, unless Muhammad says otherwise. While its tickets wait on Saad, the next agreed flow can be
   compared and refined (5a, 5b); test one flow at a time (5d).
 - **An agreed flow only:** one that has left `drafting`. A flow at `drafting` goes back to step 4
@@ -174,8 +176,10 @@ an operator recorded as a source with wassel-gather-sources): record it on the q
 (keep the app extra, or a ticket for reason ب). If the answer changes the map, the map is changed first
 (wassel-map-business).
 
-When you resend a station's lists (`save_station`), keep what is stored: the ids of its fields, and each check's
-`appMark` and `appNote`. Then check the refined flow again (`get_flow` coverage): every step, decision answer and
+When you resend a station's lists (`save_station`), keep what is stored: each field by its id (or its name), and
+each check with the same words and source, which keeps its mark and note by itself; send `appMark` on a check only to
+change it (`null` clears it). A line whose map step was deleted carries `removedStep`: send it back, or give the step
+that replaced it; leave removed covers (`removed: true`) out of `covers` (sending one is refused). Then check the refined flow again (`get_flow` coverage): every step, decision answer and
 exception of the covered processes still has a station. Muhammad agrees the refined flow: move it to `building`.
 
 ## 5c. Tickets come from stations
@@ -192,7 +196,8 @@ exception of the covered processes still has a station. Muhammad agrees the refi
    in the flow's workspace, on the steps the station covers, and keeps it on the station. Leave the assignee empty
    unless Muhammad names someone (`save_ticket` with `id` and `assignee`; `list_operators` gives ids). A mockup is a
    standalone HTML file: `upload_file` (`ownerKind: "ticket"`, role `mockup`), then `save_ticket` with `id` and
-   `mockupFile`.
+   `mockupFile`. When you change a ticket with `save_ticket`, send `targets` only if you mean to: targets that include
+   a station (`{kind: "station", id}`) replace the ticket's station links; without stations they leave them.
 3. Order: `reorder_tickets` (`workspace`, `ids` top first) only in the order Muhammad gives.
 4. Saad builds; Muhammad moves a ticket to done after checking it on TEST. You can follow with `list_tickets`,
    `get_ticket` and the station's tickets in `get_flow`, and comment with `comment_ticket` when asked.
@@ -244,7 +249,7 @@ When Muhammad reports the month is done:
   with Muhammad's yes.
 
 For the Thursday demo, `workspace_week` (`workspace`) gives what moved in the last 7 days: tickets done and how each
-was checked, processes whose status or confirmation changed, new sources.
+was checked, processes whose status or confirmation changed, flows started or moved to another stage, new sources.
 
 ## Tools used (exact names)
 

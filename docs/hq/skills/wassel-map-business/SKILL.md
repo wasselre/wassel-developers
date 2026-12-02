@@ -57,7 +57,8 @@ flows (`get_flow`) for the stations that cover the step. A field anywhere in the
 reason, so also look through the workspace's other flows (`list_flows`, then `get_flow`) for fields whose reason is
 this step. Read only that, never as evidence (rule 1). Tell Muhammad which flows and stations are affected: an agreed
 flow may need another agreement (wassel-design-flow), and one in step 5 its comparison and test cases
-(wassel-improve-process).
+(wassel-improve-process). A step deleted from the map (`delete_step`, on Muhammad's word) stays visible on those flows
+as a removed line until wassel-design-flow gives it the step that replaced it or drops it.
 
 ## The conversation, in order
 

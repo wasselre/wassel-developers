@@ -73,3 +73,16 @@ The runtime image holds only `dist/` and the bundled server (`server/dist/`), an
 - **Edge Functions.** The functions container gets `SUPABASE_URL` set to the public address (a self-run stack gives it `http://kong:8000` by default) and the secret `APP_DATA_ORIGIN`. Each function compares the two (`supabase/functions/_shared/projectOrigin.ts`) and refuses to act otherwise. "Verify JWT" is one setting for every function on a self-run stack: it is off, and each function checks the token itself.
 - **Keys.** Mint the stack's anon and service keys with a `ref` claim equal to the company's `APP_PROJECT_REF`, as hosted keys carry one. The AI worker refuses a service key whose `ref` is not its own.
 - **Rate limits.** The app's server calls the stack through the load balancer, from Cloud Run's address. A sign-in rate limit on the load balancer must not count those calls as one noisy client.
+
+## The database: reads, releases and the tool for sessions
+
+The Supabase connector and the Management API cannot reach a company's own stack. Its Postgres is reached directly, through Google's IAP tunnel (the server has no public address), as the person signed in to `gcloud`. The target is a company value, so it comes from the shell:
+
+```
+FLEET_DB_TARGET=<project>/<zone>/<server>/<password secret>[/<user>[/<database>[/<port>]]]
+```
+
+The zone must be in `me-central2`. The password is read from Secret Manager into memory only (`scripts/fleet/lib/directDb.mjs`).
+
+- **Sessions: `node scripts/db.mjs "<sql>"`.** Reading is the default: only `SELECT`, `WITH`, `TABLE`, `VALUES`, `SHOW` and `EXPLAIN` are accepted, and they run in one read-only transaction that is rolled back, on a session whose transactions are read-only. A write needs `--write --step <release step>`; it runs as one transaction, named in the database (`application_name`) and in the log. Every statement is logged before it runs and again with its outcome in `.fleet/db-log/<date>.jsonl` (or `DB_TOOL_LOG`); the log never holds the password. For a third wall, connect sessions as a read-only database role.
+- **Releases: `apply-chain.mjs` and `rollout.mjs` as before**, with `FLEET_DB_TARGET` and `FLEET_DB_REF=<the company's APP_PROJECT_REF>` set. `runSql` (`scripts/fleet/lib/supabase.mjs`) then sends each text over one direct connection instead of the Management API's `database/query`, and refuses any other company's ref. The ledger's identity guard still refuses a database bound to another company.

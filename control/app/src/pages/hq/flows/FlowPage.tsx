@@ -227,7 +227,7 @@ function StageControl() {
     open > 0 ? countOf(open, language, ...COUNT.openQuestions) : null,
     uncompared > 0 ? T(`${countOf(uncompared, 'ar', ...COUNT.items)} لم تُقارن بالتطبيق`, `${countOf(uncompared, 'en', ...COUNT.items)} not compared with the app`) : null,
     tickets > 0 ? countOf(tickets, language, ...COUNT.openTickets) : null,
-    unmapped.length > 0 ? T(`${countOf(unmapped.length, 'ar', ...COUNT.processes)} خريطتها لم تجهز بعد`, `${countOf(unmapped.length, 'en', ...COUNT.processes)} whose map is not ready yet`) : null,
+    unmapped.length > 0 ? T(`${countOf(unmapped.length, 'ar', ...COUNT.processes)} ${unmapped.length === 2 ? 'خريطتهما' : 'خريطتها'} لم تجهز بعد`, `${countOf(unmapped.length, 'en', ...COUNT.processes)} whose map is not ready yet`) : null,
   ].filter((x): x is string => x !== null);
   const choose = (stage: FlowStage) => {
     if (stage === 'ready' && flow.stage !== 'ready' && outstanding.length > 0) { setAskReady(true); return; }
@@ -246,7 +246,7 @@ function StageControl() {
           <p className="text-base">{T('لم يكتمل التدفق بعد: ', 'The flow is not finished yet: ')}{outstanding.join(T('، ', ', '))}. {T('«جاهز» يعني أن العمليات التي يغطيها تعمل في وصل.', '“Ready” means the processes it covers work in Wassel.')}</p>
           <div className="flex flex-wrap gap-2">
             <button type="button" id="flow-ready-confirm" className={mainButton} disabled={busy} onClick={() => { setAskReady(false); void set('ready'); }}>{T('انقله إلى «جاهز» مع ذلك', 'Move it to “Ready” anyway')}</button>
-            <button type="button" className={quietButton} onClick={() => setAskReady(false)}>{T('ليس الآن', 'Not now')}</button>
+            <button type="button" className={quietButton} onClick={() => { setAskReady(false); focusSoon(() => document.querySelector<HTMLElement>('#flow-stage-chooser button[aria-pressed="true"]')); }}>{T('ليس الآن', 'Not now')}</button>
           </div>
         </div>
       )}
@@ -260,7 +260,7 @@ function StageControl() {
 function StageChooser({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { ref.current?.querySelector?.<HTMLElement>('button[aria-pressed="true"]')?.focus?.(); }, []);
-  return <div ref={ref} className={`${card} w-full space-y-2 p-3`}>{children}</div>;
+  return <div ref={ref} id="flow-stage-chooser" className={`${card} w-full space-y-2 p-3`}>{children}</div>;
 }
 
 function Points({ label, points }: { label: string; points: FlowPoint[] }) {

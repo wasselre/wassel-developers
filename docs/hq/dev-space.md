@@ -87,8 +87,8 @@ collection) and agreed in https://claude.ai/artifact/HLtaSJZhmkA6DXfztBnpBJ. The
   placed by the flow itself («بداية التدفق», «نهاية التدفق», «يسلّم التدفق عندها»; `points` on the step) and counts as
   covered in full (deployed review DBW-1, migration `20261202130000_hq_dev_flows_review.sql`). Counts: `total`, `covered`
   (a station, or the flow's own point), `full` (a station covers it in full, or the flow's own point), `leftOut`.
-- **Names**: two flows of one workspace cannot share a name (compared without case and outer spaces); a second one is
-  refused with `flow_exists`.
+- **Names**: two flows of one workspace cannot share a name (compared without case, outer spaces or repeated inner spaces;
+  migration `20261202140000_hq_dev_flows_names.sql`); a second one is refused with `flow_exists`.
 - **Ready**: moving a flow to «جاهز» while anything is unfinished (steps with no place, open questions, items not compared,
   open tickets, covered processes whose map is not ready) lists what is left and asks once; it is a reminder, not a refusal.
 - **A business step deleted from the map** stays visible where the flow used it: a station's coverage keeps its title
@@ -229,7 +229,7 @@ Then deploy the `hq-dev` function with `--no-verify-jwt` and HQ (`scripts/jobs/b
 `wassel-hq`).
 
 The same applies to every later control file (whiteboard, stages, goals, and the Wassel map's
-`20261202120000_hq_dev_flows.sql` and `20261202130000_hq_dev_flows_review.sql`): the injected chain is the files in
+`20261202120000_hq_dev_flows.sql`, `20261202130000_hq_dev_flows_review.sql`, `20261202140000_hq_dev_flows_names.sql`): the injected chain is the files in
 `fleet.applied` plus the new ones, in order.
 
 **The Wassel map's release, in this order** (a wrong order only refuses requests; nothing is corrupted):

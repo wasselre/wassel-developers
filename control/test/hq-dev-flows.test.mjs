@@ -584,6 +584,7 @@ describe('after the first deployed review', () => {
   it('refuses a second flow with the same name in a workspace, on create and on rename (DBW-3)', async () => {
     const one = await flows(PRODUCT, 'flow.save', { workspace: 'property', title: 'Deposit refund' });
     await fails(flows(PRODUCT, 'flow.save', { workspace: 'property', title: '  deposit REFUND ' }), /flow_exists/);
+    await fails(flows(PRODUCT, 'flow.save', { workspace: 'property', title: 'Deposit   refund' }), /flow_exists/);
     const token = (await as(PRODUCT, `SELECT public.hq_dev_token_create('Duplicate names', 30) AS r`))[0].r.token;
     await fails(connector(token, 'flow.save', { workspace: 'property', title: 'Deposit refund' }), /flow_exists/);
     const two = await flows(PRODUCT, 'flow.save', { workspace: 'property', title: 'Deposit refund, disputes' });

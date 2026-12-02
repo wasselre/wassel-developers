@@ -11,7 +11,7 @@
  */
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { createServer } from 'node:net';
+import { connect as connectSocket, createServer } from 'node:net';
 import { join } from 'node:path';
 import pg from 'pg';
 
@@ -25,10 +25,22 @@ export function parseTarget(text) {
   if (!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(project)) throw new Error('The target names no valid Google project.');
   if (!/^me-central2-[a-z]$/.test(zone)) throw new Error('The target\'s zone must be in Dammam (me-central2).');
   if (!NAME.test(instance)) throw new Error('The target names no valid server.');
-  if (!/^[A-Za-z0-9_-]{1,255}$/.test(secret)) throw new Error('The target names no valid secret.');
+  // secret, or secret#KEY: the KEY= line of a secret that holds a settings (.env) file, such as the stack's own.
+  if (!/^[A-Za-z0-9_-]{1,255}(#[A-Z][A-Z0-9_]{0,63})?$/.test(secret)) throw new Error('The target names no valid secret.');
   if (!/^[a-z_][a-z0-9_.-]{0,62}$/.test(user) || !/^[a-z_][a-z0-9_]{0,62}$/.test(database)) throw new Error('The target names no valid database user or database.');
   if (!/^[0-9]{2,5}$/.test(port)) throw new Error('The target names no valid port.');
   return { project, zone, instance, secret, user, database, port: Number(port) };
+}
+
+/** The value of KEY in a settings (.env) text; null when it has none. */
+export function settingFrom(text, key) {
+  for (const line of String(text).split(/\r?\n/)) {
+    const match = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/.exec(line);
+    if (!match || match[1] !== key) continue;
+    const value = match[2].trim();
+    return /^(['"])(.*)\1$/.test(value) ? value.slice(1, -1) : value;
+  }
+  return null;
 }
 
 /** The target as it may be logged: everything but the password, which it never holds. */
@@ -41,15 +53,29 @@ export function gcloudCommand(env = process.env) {
   return process.platform === 'win32' && windows && existsSync(windows) ? windows : 'gcloud';
 }
 
-// Every argument is checked by parseTarget, so a .cmd shell on Windows (which Node requires) sees no metacharacters.
-const viaShell = (command) => process.platform === 'win32' && /\.cmd$/i.test(command);
+/**
+ * How to start gcloud. On Windows it is a .cmd file, which Node starts only through the shell: then one
+ * command line, with the program's path quoted (it holds "Cloud SDK"). Every argument is checked by
+ * parseTarget first, so the shell sees no metacharacters in them.
+ */
+function gcloudCall(gcloud, args) {
+  if (process.platform === 'win32' && /\.cmd$/i.test(gcloud)) {
+    if (args.some((arg) => /["&|<>^%!\s]/.test(arg))) throw new Error('Refusing a gcloud argument the Windows shell would read.');
+    return { file: `"${gcloud}" ${args.join(' ')}`, args: [], shell: true };
+  }
+  return { file: gcloud, args, shell: false };
+}
 
 function readSecret(target, gcloud) {
+  const [name, key] = target.secret.split('#');
+  const call = gcloudCall(gcloud, ['secrets', 'versions', 'access', 'latest', `--secret=${name}`, `--project=${target.project}`]);
   return new Promise((resolve, reject) => {
-    execFile(gcloud, ['secrets', 'versions', 'access', 'latest', `--secret=${target.secret}`, `--project=${target.project}`],
-      { shell: viaShell(gcloud), maxBuffer: 64 * 1024, windowsHide: true }, (error, stdout) => {
-        if (error) reject(new Error(`Could not read the secret ${target.secret} in ${target.project} (is gcloud signed in, and may you read it?).`));
-        else resolve(String(stdout).replace(/\r?\n$/, ''));
+    execFile(call.file, call.args,
+      { shell: call.shell, maxBuffer: 256 * 1024, windowsHide: true }, (error, stdout) => {
+        if (error) return reject(new Error(`Could not read the secret ${name} in ${target.project} (is gcloud signed in, and may you read it?).`));
+        const value = key ? settingFrom(stdout, key) : String(stdout).replace(/\r?\n$/, '');
+        if (!value) return reject(new Error(`The secret ${name} holds no ${key}.`));
+        resolve(value);
       });
   });
 }
@@ -70,19 +96,40 @@ function stopTunnel(child) {
   } catch { /* Already gone. */ }
 }
 
-async function openTunnel(target, gcloud) {
+function accepts(port) {
+  return new Promise((resolve) => {
+    const socket = connectSocket({ host: '127.0.0.1', port }, () => { socket.destroy(); resolve(true); });
+    socket.on('error', () => resolve(false));
+  });
+}
+
+/**
+ * The tunnel: by default SSH through IAP (port 22, the only port the stack's firewall opens to IAP,
+ * plan §4.3) forwarding a local port to the database port on the server itself. With
+ * FLEET_DB_TUNNEL=port, IAP's TCP tunnel straight to the database port (that port must be open to IAP).
+ */
+async function openTunnel(target, gcloud, env = process.env) {
   const port = await freePort();
-  const child = spawn(gcloud, ['compute', 'start-iap-tunnel', target.instance, String(target.port), `--local-host-port=127.0.0.1:${port}`,
-    `--zone=${target.zone}`, `--project=${target.project}`], { shell: viaShell(gcloud), detached: process.platform !== 'win32', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const direct = env.FLEET_DB_TUNNEL === 'port';
+  const args = direct
+    ? ['compute', 'start-iap-tunnel', target.instance, String(target.port), `--local-host-port=127.0.0.1:${port}`, `--zone=${target.zone}`, `--project=${target.project}`]
+    : ['compute', 'ssh', target.instance, `--zone=${target.zone}`, `--project=${target.project}`, '--tunnel-through-iap', '--quiet',
+      '--strict-host-key-checking=no', '--', '-N', '-L', `127.0.0.1:${port}:127.0.0.1:${target.port}`];
+  const call = gcloudCall(gcloud, args);
+  const child = spawn(call.file, call.args, { shell: call.shell, detached: process.platform !== 'win32', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   process.once('exit', () => stopTunnel(child));
   let said = '';
-  await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`The IAP tunnel to ${target.instance} did not open in 30 s: ${said.slice(-400)}`)), 30_000);
-    const listen = (chunk) => { said += chunk; if (/Listening on port/i.test(said)) { clearTimeout(timer); resolve(); } };
-    child.stdout.on('data', listen);
-    child.stderr.on('data', listen);
-    child.once('exit', (code) => { clearTimeout(timer); reject(new Error(`The IAP tunnel to ${target.instance} closed (${code}): ${said.slice(-400)}`)); });
-  });
+  let closed = null;
+  child.stdout.on('data', (chunk) => { said += chunk; });
+  child.stderr.on('data', (chunk) => { said += chunk; });
+  child.once('exit', (code) => { closed = code; });
+  const deadline = Date.now() + 45_000;
+  for (;;) {
+    if (closed !== null) throw new Error(`The tunnel to ${target.instance} closed (${closed}): ${said.slice(-400)}`);
+    if ((!direct || /Listening on port/i.test(said)) && await accepts(port)) break;
+    if (Date.now() > deadline) { stopTunnel(child); throw new Error(`The tunnel to ${target.instance} did not open in 45 s: ${said.slice(-400)}`); }
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
   // Idle, the tunnel must not keep a finished script alive; the exit handler stops it.
   child.unref();
   child.stdout.unref?.();
@@ -109,7 +156,7 @@ export async function connect(target, { readOnly = true, application = 'wassel-f
   openTunnelFn = openTunnel, readSecretFn = readSecret, Client = pg.Client } = {}) {
   const gcloud = gcloudCommand(env);
   const password = await readSecretFn(target, gcloud);
-  const tunnel = await openTunnelFn(target, gcloud);
+  const tunnel = await openTunnelFn(target, gcloud, env);
   const options = [readOnly ? '-c default_transaction_read_only=on' : '', statementTimeoutMs ? `-c statement_timeout=${statementTimeoutMs}` : ''].filter(Boolean).join(' ');
   const client = new Client({ host: '127.0.0.1', port: tunnel.port, user: target.user, database: target.database, password,
     application_name: application, connectionTimeoutMillis: 20_000, types, ...(options ? { options } : {}) });
@@ -127,6 +174,6 @@ export async function connect(target, { readOnly = true, application = 'wassel-f
         return (Array.isArray(result) ? result : [result]).map((r) => ({ command: r.command, rowCount: r.rowCount, rows: r.rows ?? [] }));
       } finally { stream?.unref?.(); }
     },
-    async close() { try { await client.end(); } finally { stopTunnel(tunnel.child); } },
+    async close() { stream?.ref?.(); try { await client.end(); } finally { stopTunnel(tunnel.child); } },
   };
 }

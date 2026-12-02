@@ -82,7 +82,15 @@ The Supabase connector and the Management API cannot reach a company's own stack
 FLEET_DB_TARGET=<project>/<zone>/<server>/<password secret>[/<user>[/<database>[/<port>]]]
 ```
 
-The zone must be in `me-central2`. The password is read from Secret Manager into memory only (`scripts/fleet/lib/directDb.mjs`).
+The zone must be in `me-central2`. The password is read from Secret Manager into memory only (`scripts/fleet/lib/directDb.mjs`). `<secret>#KEY` reads one line of a secret that holds a settings file, such as the stack's own (`POSTGRES_PASSWORD`). On a compose stack the database is reached through its connection pooler: the user is `postgres.<POOLER_TENANT_ID>`, port 5432.
+
+The tunnel is SSH through IAP (port 22, the only port the stack's firewall opens to IAP) with the database port forwarded from the server itself, so no database port is ever opened. `FLEET_DB_TUNNEL=port` uses IAP's TCP tunnel straight to the database port instead, which needs that port open to IAP.
+
+For example, the sandbox (2 Dec 2026):
+
+```
+FLEET_DB_TARGET='wassel-dammam-test-1130/me-central2-a/sandbox-supabase/sandbox-stack-env#POSTGRES_PASSWORD/postgres.sandbox/postgres/5432'
+```
 
 - **Sessions: `node scripts/db.mjs "<sql>"`.** Reading is the default: only `SELECT`, `WITH`, `TABLE`, `VALUES`, `SHOW` and `EXPLAIN` are accepted, and they run in one read-only transaction that is rolled back, on a session whose transactions are read-only. A write needs `--write --step <release step>`; it runs as one transaction, named in the database (`application_name`) and in the log. Every statement is logged before it runs and again with its outcome in `.fleet/db-log/<date>.jsonl` (or `DB_TOOL_LOG`); the log never holds the password. For a third wall, connect sessions as a read-only database role.
 - **Releases: `apply-chain.mjs` and `rollout.mjs` as before**, with `FLEET_DB_TARGET` and `FLEET_DB_REF=<the company's APP_PROJECT_REF>` set. `runSql` (`scripts/fleet/lib/supabase.mjs`) then sends each text over one direct connection instead of the Management API's `database/query`, and refuses any other company's ref. The ledger's identity guard still refuses a database bound to another company.

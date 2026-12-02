@@ -119,7 +119,7 @@ async function recordings() {
 Deno.serve(createCallingSyncHandler({
   enabled: config.enabled && config.providers.hatif.enabled && Deno.env.get('TELEPHONY_ENABLED') === 'true',
   secret: Deno.env.get('HATIF_SCHEDULER_SECRET') ?? '',
-  projectUrl: Deno.env.get('SUPABASE_URL') ?? '', projectRef: deploymentBinding().supabaseProjectRef,
+  projectUrl: Deno.env.get('SUPABASE_URL') ?? '', projectRef: deploymentBinding().supabaseProjectRef, dataOrigin: deploymentBinding().dataOrigin,
   contacts,
   recordings,
 }));

@@ -3,6 +3,7 @@
  * own switch is on, against this deployment's own project, with fal's queue as its one provider.
  */
 import { readFileSync } from 'node:fs';
+import { projectOriginFor } from '../lib/isolationPolicy.js';
 
 export interface TranscriptionProfile {
   application: string;
@@ -20,7 +21,7 @@ export function validateTranscriptionEnvironment(env: NodeJS.ProcessEnv, profile
       || profile.activation.enabled !== true || profile.activation.scope !== 'transcription-only') {
     throw new Error('The transcription capability is not approved for this application');
   }
-  const origin = `https://${ref}.supabase.co`;
+  const origin = projectOriginFor(env, ref);
   if (env.SUPABASE_URL !== origin) throw new Error('The transcription database URL must match this deployment\'s project exactly');
   if (!env.SUPABASE_SERVICE_ROLE_KEY?.trim()) throw new Error('Transcription requires SUPABASE_SERVICE_ROLE_KEY');
   if (!env[profile.credentials.providerKey]?.trim()) throw new Error(`Transcription requires ${profile.credentials.providerKey}`);

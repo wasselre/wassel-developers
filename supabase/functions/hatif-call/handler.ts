@@ -1,3 +1,4 @@
+import { projectOriginFor } from '../_shared/projectOrigin.ts';
 import { hatifSecretsEqual, hatifWebhookChannel, normalizeHatifWebhook, verifyHatifSignature } from '../_shared/hatif.ts';
 
 export type HatifWebhookAuth = {
@@ -11,6 +12,7 @@ export type HatifWebhookDependencies = {
   enabled: boolean;
   projectUrl: string;
   projectRef: string;
+  dataOrigin?: string;
   loadAuth(connectionId: string): Promise<HatifWebhookAuth | null>;
   ingest(connectionId: string, channelId: string, call: Record<string, unknown>, recordingUrl: string | null): Promise<string>;
   defer?(connectionId: string, channelId: string, call: Record<string, unknown>, recordingUrl: string | null): Promise<string>;
@@ -34,7 +36,7 @@ export function createHatifWebhookHandler(deps: HatifWebhookDependencies) {
   return async (req: Request): Promise<Response> => {
     if (req.method !== 'POST') return reply(405, { error: 'POST required' });
     if (!deps.enabled) return reply(503, { error: 'Hatif calling is disabled' });
-    if (!deps.projectRef || deps.projectUrl !== `https://${deps.projectRef}.supabase.co`) return reply(503, { error: 'Project binding mismatch' });
+    if (!deps.projectRef || deps.projectUrl !== projectOriginFor(deps.projectRef, deps.dataOrigin)) return reply(503, { error: 'Project binding mismatch' });
     const target = address(new URL(req.url).pathname);
     if (!target) return reply(400, { error: 'Invalid Hatif webhook address' });
     const length = Number(req.headers.get('content-length') ?? 0);

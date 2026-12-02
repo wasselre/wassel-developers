@@ -43,7 +43,7 @@ try { const parsed = JSON.parse(Deno.env.get('MAQSAM_INCOMING_CALL_ID_PATH') ?? 
 Deno.serve(createHandler({
   enabled: config.enabled && telephony.enabled && telephony.providers.maqsam.enabled
     && Deno.env.get('TELEPHONY_ENABLED') === 'true' && Deno.env.get('MAQSAM_INCOMING_ENABLED') === 'true',
-  projectUrl: Deno.env.get('SUPABASE_URL') ?? '', projectRef: deploymentBinding().supabaseProjectRef, appOrigin: deploymentBinding().appOrigin,
+  projectUrl: Deno.env.get('SUPABASE_URL') ?? '', projectRef: deploymentBinding().supabaseProjectRef, dataOrigin: deploymentBinding().dataOrigin, appOrigin: deploymentBinding().appOrigin,
   webhookSecret: Deno.env.get('MAQSAM_INCOMING_WEBHOOK_SECRET') ?? '', schedulerSecret: Deno.env.get('MAQSAM_INCOMING_SCHEDULER_SECRET') ?? '', publicKey: privateKey && subject ? publicKey : '', callIdPath,
   getCall: async id => (await provider()).get(id),
   stage: call => rpc('app_maqsam_incoming_stage', { p_id: String(call.id), p_started: new Date(call.timestamp * 1000).toISOString(), p_direction: call.type, p_state: call.state, p_phone: call.callerNumber ?? null }),

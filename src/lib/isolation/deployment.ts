@@ -34,6 +34,21 @@ export function deploymentProjectRef(): string | null {
   return isProjectRef(ref) ? ref : null;
 }
 
+/**
+ * The company's own Supabase stack, when it runs one instead of a hosted project (the move to
+ * Google, docs/cloud-run.md): APP_DATA_ORIGIN on the server, VITE_APP_DATA_ORIGIN in the browser,
+ * such as https://test-data.app.wassel.re. `undefined` when unset: the project is hosted, at
+ * https://<ref>.supabase.co, as before. `null` when set but malformed, or when it names a hosted
+ * project: the guards then refuse everything instead of falling back to the hosted address.
+ */
+export function deploymentDataOrigin(): string | null | undefined {
+  const value = (typeof process !== 'undefined' ? process.env?.APP_DATA_ORIGIN : undefined)
+    ?? (import.meta.env?.VITE_APP_DATA_ORIGIN as string | undefined);
+  if (!value?.trim()) return undefined;
+  const origin = plainOrigin(value, true);
+  return origin && !new URL(origin).hostname.endsWith('.supabase.co') ? origin : null;
+}
+
 /** The Supabase URL this server was configured with, not yet compared with its ref. */
 export function deploymentSupabaseUrl(): string | undefined {
   return typeof process !== 'undefined' ? process.env?.SUPABASE_URL ?? process.env?.VITE_SUPABASE_URL : undefined;

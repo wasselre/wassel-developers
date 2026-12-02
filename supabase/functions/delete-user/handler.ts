@@ -1,7 +1,8 @@
+import { projectOriginFor } from '../_shared/projectOrigin.ts';
 export interface AuthIdentity { id: string; email: string | null }
 export interface DeleteUserDependencies {
   projectUrl: string;
-  config: { enabled: boolean; supabaseProjectRef: string; appOrigin: string; allowedOrigins: string[] };
+  config: { enabled: boolean; supabaseProjectRef: string; dataOrigin?: string; appOrigin: string; allowedOrigins: string[] };
   /** The caller's auth id and role, or null for an invalid session. */
   authenticate(token: string): Promise<{ authId: string; role: 'administrator' | 'member' } | null>;
   getIdentity(authId: string): Promise<AuthIdentity | null>;
@@ -34,7 +35,7 @@ export function createDeleteUserHandler(deps: DeleteUserDependencies) {
       'Cache-Control': 'no-store', 'Vary': 'Origin',
     };
     const json = (body: unknown, status = 200) => Response.json(body, { status, headers: cors });
-    if (!deps.config.enabled || deps.projectUrl !== `https://${deps.config.supabaseProjectRef}.supabase.co`) {
+    if (!deps.config.enabled || deps.projectUrl !== projectOriginFor(deps.config.supabaseProjectRef, deps.config.dataOrigin)) {
       return json({ ok: false, error: 'User deletion is unavailable in this environment.' }, 503);
     }
     if (origin && !approvedOrigin) return json({ ok: false, error: 'Unapproved origin.' }, 403);

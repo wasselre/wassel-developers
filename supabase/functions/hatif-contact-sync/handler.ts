@@ -1,3 +1,4 @@
+import { projectOriginFor } from '../_shared/projectOrigin.ts';
 import { hatifSecretsEqual } from '../_shared/hatif.ts';
 
 export type CallingSyncDependencies = {
@@ -5,6 +6,7 @@ export type CallingSyncDependencies = {
   secret: string;
   projectUrl: string;
   projectRef: string;
+  dataOrigin?: string;
   contacts(): Promise<unknown>;
   recordings(): Promise<unknown>;
 };
@@ -14,7 +16,7 @@ export function createCallingSyncHandler(deps: CallingSyncDependencies) {
     const reply = (status: number, body: unknown) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
     if (req.method !== 'POST') return reply(405, { error: 'POST required' });
     if (!deps.enabled) return reply(503, { error: 'Hatif calling is disabled' });
-    if (!deps.projectRef || deps.projectUrl !== `https://${deps.projectRef}.supabase.co`) return reply(503, { error: 'Project binding mismatch' });
+    if (!deps.projectRef || deps.projectUrl !== projectOriginFor(deps.projectRef, deps.dataOrigin)) return reply(503, { error: 'Project binding mismatch' });
     const authorization = req.headers.get('authorization') ?? '';
     const token = authorization.toLowerCase().startsWith('bearer ') ? authorization.slice(7) : '';
     if (deps.secret.length < 32 || !hatifSecretsEqual(token, deps.secret)) return reply(401, { error: 'Scheduler authentication required' });

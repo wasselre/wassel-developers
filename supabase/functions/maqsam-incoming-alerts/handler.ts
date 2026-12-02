@@ -1,8 +1,9 @@
+import { projectOriginFor } from '../_shared/projectOrigin.ts';
 import { type ProviderCall } from '../maqsam-auto-import/provider.ts';
 import {VoiceError,type VoiceStatus} from './voice.ts';
 export type Delivery = {id:string;lease:string;endpoint:string;p256dh:string;auth:string;payload:Record<string,unknown>;expires_at:string};
 export interface Dependencies {
-  enabled:boolean;projectUrl:string;projectRef:string;appOrigin:string;webhookSecret:string;schedulerSecret:string;publicKey:string;callIdPath?:string[];
+  enabled:boolean;projectUrl:string;projectRef:string;dataOrigin?:string;appOrigin:string;webhookSecret:string;schedulerSecret:string;publicKey:string;callIdPath?:string[];
   getCall(id:string):Promise<ProviderCall>;
   stage(call:ProviderCall):Promise<void>;
   refreshIds():Promise<string[]>;
@@ -36,7 +37,7 @@ export function createHandler(d:Dependencies) {
   if(origin&&!allowedOrigins.has(origin))return reply(403,{error:'Unapproved app origin'});
   if(req.method==='OPTIONS')return new Response(null,{status:204,headers:cors});
   if(req.method!=='POST')return reply(405,{error:'POST required'});
-  if(!d.enabled||!d.projectRef||d.projectUrl!==`https://${d.projectRef}.supabase.co`)return reply(503,{error:'Incoming call alerts are not activated'});
+  if(!d.enabled||!d.projectRef||d.projectUrl!==projectOriginFor(d.projectRef,d.dataOrigin))return reply(503,{error:'Incoming call alerts are not activated'});
   if(Number(req.headers.get('content-length'))>4096)return reply(413,{error:'Request too large'});
   let body:Record<string,unknown>;
   try{const raw=await req.text();if(raw.length>4096)return reply(413,{error:'Request too large'});body=JSON.parse(raw);if(!body||typeof body!=='object'||Array.isArray(body))throw 0;}catch{return reply(400,{error:'Invalid request'});}

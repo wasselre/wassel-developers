@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { projectOriginFor } from '../lib/isolationPolicy.js';
 
 export function validateFileAiEnvironment(env: NodeJS.ProcessEnv, profile: Record<string, any>, isolation: Record<string, any>) {
   const ref = env.APP_PROJECT_REF?.trim();
@@ -7,7 +8,7 @@ export function validateFileAiEnvironment(env: NodeJS.ProcessEnv, profile: Recor
       || profile.activation.enabled !== true || profile.activation.scope !== 'file-enrichment-only') {
     throw new Error('File AI capability is not approved for this application');
   }
-  const origin = `https://${ref}.supabase.co`;
+  const origin = projectOriginFor(env, ref);
   if (env.SUPABASE_URL !== origin) throw new Error('File AI database URL must match the independent project exactly');
   for (const key of ['SUPABASE_SERVICE_ROLE_KEY', 'FAL_KEY']) {
     if (!env[key]?.trim()) throw new Error(`File AI requires ${key}`);
@@ -33,7 +34,7 @@ export function fileAiAllows(url: URL, projectOrigin: string): boolean {
   return [projectOrigin, 'https://api.anthropic.com', 'https://queue.fal.run'].includes(url.origin) && !url.username && !url.password;
 }
 
-export function fileAiFetch(base: typeof fetch, projectOrigin = `https://${process.env.APP_PROJECT_REF?.trim()}.supabase.co`): typeof fetch {
+export function fileAiFetch(base: typeof fetch, projectOrigin = projectOriginFor(process.env, process.env.APP_PROJECT_REF?.trim())): typeof fetch {
   return (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
     if (!fileAiAllows(url, projectOrigin)) throw new Error('File AI network destination is not approved');

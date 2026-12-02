@@ -21,8 +21,10 @@
  * the original request is repeated on the primary.
  *
  * VITE_SUPABASE_READ_URL switches this on; unset, every request goes to the
- * primary as before.
+ * primary as before. A company on its own stack (VITE_APP_DATA_ORIGIN) has no
+ * hosted replica, so the setting is ignored there.
  */
+import { deploymentDataOrigin } from './isolation/deployment';
 
 /**
  * Database functions the browser calls that only read. Each one's whole call
@@ -170,7 +172,8 @@ const MAX_GET_URL = 4000;
 
 /** The load-balancer origin when `value` is exactly the bound project's; otherwise null. */
 export function loadBalancerOrigin(value: string | undefined, projectRef: string | null): string | null {
-  if (!value || !projectRef) return null;
+  // On its own stack the company's data lives only there: never read from a hosted replica.
+  if (!value || !projectRef || deploymentDataOrigin() !== undefined) return null;
   let url: URL;
   try {
     url = new URL(value);

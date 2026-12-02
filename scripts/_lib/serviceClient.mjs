@@ -5,7 +5,7 @@ import { deploymentBinding } from '../validate-project-env.mjs';
 /** Identity-tagged scripts client, restricted to this independent project. */
 export function getIndependentServiceClient(url, serviceRoleKey, serviceName) {
   const binding = deploymentBinding();
-  if(url !== `https://${binding.supabaseProjectRef}.supabase.co` || !serviceName?.startsWith('scripts:')) throw Error('Invalid independent service client binding');
+  if(url !== binding.projectOrigin || !serviceName?.startsWith('scripts:')) throw Error('Invalid independent service client binding');
   return createClient(url,serviceRoleKey,{
     auth:{persistSession:false,autoRefreshToken:false},
     global:{headers:{'x-wassel-service':serviceName,'x-wassel-build':'independent-verification','x-wassel-instance':'local'},

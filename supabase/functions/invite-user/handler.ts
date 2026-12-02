@@ -1,7 +1,8 @@
+import { projectOriginFor } from '../_shared/projectOrigin.ts';
 export interface InvitationTarget { id: string; email: string; auth_uid: string | null; is_active: boolean }
 export interface InvitationDependencies {
   projectUrl: string;
-  config: { enabled: boolean; supabaseProjectRef: string; appOrigin: string; allowedOrigins: string[]; redirectPath: string };
+  config: { enabled: boolean; supabaseProjectRef: string; dataOrigin?: string; appOrigin: string; allowedOrigins: string[]; redirectPath: string };
   authenticate(token: string): Promise<'administrator' | 'member' | null>;
   findTarget(email: string): Promise<InvitationTarget | null>;
   generateLink(email: string, target: InvitationTarget, redirect: string): Promise<{ url: string; authId: string }>;
@@ -27,7 +28,7 @@ export function createInvitationHandler(deps: InvitationDependencies) {
       'Cache-Control': 'no-store', 'Vary': 'Origin',
     };
     const json = (body: unknown, status = 200) => Response.json(body, { status, headers: cors });
-    if (!deps.config.enabled || deps.projectUrl !== `https://${deps.config.supabaseProjectRef}.supabase.co`) {
+    if (!deps.config.enabled || deps.projectUrl !== projectOriginFor(deps.config.supabaseProjectRef, deps.config.dataOrigin)) {
       return json({ ok: false, error: 'Invitations are unavailable in this environment.' }, 503);
     }
     if (origin && !approvedOrigin) return json({ ok: false, error: 'Unapproved invitation origin.' }, 403);

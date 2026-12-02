@@ -1,0 +1,30 @@
+# Running a company on Google Cloud (Dammam)
+
+Wassel is moving every company from Supabase and Vercel in Mumbai to Google Cloud in Dammam (`me-central2`): Supabase's own open-source stack on one server per company, and this app on Cloud Run behind a regional load balancer. The plan is in the onboarding folder (`gcp-migration/ACTION-PLAN.md`, Version A).
+
+**Everything here sits behind settings.** With them unset, which is every Vercel deployment today, the code behaves exactly as before. A company switches on the night it moves.
+
+## The settings
+
+| Setting | Where | What it does |
+|---|---|---|
+| `APP_DATA_ORIGIN`, `VITE_APP_DATA_ORIGIN` | server, browser build, worker, Edge Function secrets | The company's own stack, for example `https://test-data.app.wassel.re`. Replaces `https://<ref>.supabase.co` everywhere. Server and browser must be equal. |
+
+`APP_PROJECT_REF` stays the company's identity: its old Supabase ref. It still names the device caches, the release ledger and the credentials (below).
+
+## The address rule
+
+`assertProjectUrl` (`src/lib/isolation/policy.ts`) and its copies in the worker, the Edge Functions and the scripts accept one database address per deployment:
+
+- **`APP_DATA_ORIGIN` unset:** `https://<APP_PROJECT_REF>.supabase.co`, as before.
+- **`APP_DATA_ORIGIN` set:** that exact address, plain https. Every hosted project, the company's own included, is refused, so a forgotten Mumbai address cannot write to the old database after the switch. `VITE_SUPABASE_READ_URL` (the hosted read replica) must stay unset and is ignored.
+- **Malformed:** everything is refused. There is no fallback to the hosted address.
+- **Outside production** only test addresses are allowed (`.example`, `.test`, `.invalid`, `localhost`), as only fake refs are.
+
+The browser and the server use the same public address, so the links the server signs (files, sign-in) are links users can open.
+
+## What the company's stack needs
+
+- **Gateway address.** GoTrue's `API_EXTERNAL_URL` and Storage's public URL are the stack's public address (`APP_DATA_ORIGIN`), so sign-in links and file links point there.
+- **Edge Functions.** The functions container gets `SUPABASE_URL` set to the public address (a self-run stack gives it `http://kong:8000` by default) and the secret `APP_DATA_ORIGIN`. Each function compares the two (`supabase/functions/_shared/projectOrigin.ts`) and refuses to act otherwise. "Verify JWT" is one setting for every function on a self-run stack: it is off, and each function checks the token itself.
+- **Keys.** Mint the stack's anon and service keys with a `ref` claim equal to the company's `APP_PROJECT_REF`, as hosted keys carry one. The AI worker refuses a service key whose `ref` is not its own.

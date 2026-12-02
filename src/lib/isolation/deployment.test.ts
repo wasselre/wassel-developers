@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { assertProjectUrl, assertServiceAccessAllowed, deploymentBound, PROJECT_REF } from './policy';
-import { deploymentOrigin, deploymentProjectRef, instagramAccount, isFakeProjectRef, isProjectRef, metaAds, whatsapp } from './deployment';
+import { assertProjectUrl, assertServiceAccessAllowed, deploymentBound, PROJECT_REF, projectOrigin } from './policy';
+import { deploymentDataOrigin, deploymentOrigin, deploymentProjectRef, instagramAccount, isFakeProjectRef, isProjectRef, metaAds, whatsapp } from './deployment';
+import { loadBalancerOrigin } from '../supabaseReadRouting';
 import { guardedFetch } from './network';
 import { permitsMetaRead, permitsMetaPausedCreation } from '../metaConnection/policy';
 import { workflowEdge } from '../metaConnection/workflowPolicy';
@@ -55,6 +56,52 @@ describe('a deployment names its own project', () => {
     expect(isFakeProjectRef('faketestproject00000')).toBe(true);
     // Real refs are letters only, so one that happens to start with "fake" is still real.
     expect(isFakeProjectRef('fakeabcdefghijklmnop')).toBe(false);
+  });
+});
+
+describe('a company on its own Supabase stack (APP_DATA_ORIGIN)', () => {
+  const stack = 'https://own-data.example';
+  const onStack = (address = stack) => { vi.stubEnv('APP_DATA_ORIGIN', address); vi.stubEnv('SUPABASE_URL', address); };
+
+  it('binds to that stack, and the hosted project stays the default', () => {
+    expect(projectOrigin()).toBe(own);
+    onStack();
+    expect(deploymentDataOrigin()).toBe(stack);
+    expect(projectOrigin()).toBe(stack);
+    expect(assertProjectUrl(`${stack}/rest/v1/models`)).toBe(stack);
+    expect(deploymentBound()).toBe(true);
+  });
+
+  it('refuses every hosted project once the stack is set, its own included', () => {
+    onStack();
+    for (const url of [own, other, 'https://faketestproject00000-all.supabase.co']) expect(() => assertProjectUrl(url), url).toThrow('does not match');
+    vi.stubEnv('SUPABASE_URL', own);
+    expect(deploymentBound()).toBe(false);
+    expect(loadBalancerOrigin('https://faketestproject00000-all.supabase.co', PROJECT_REF)).toBeNull();
+  });
+
+  it('refuses every other address, whatever a caller makes of the URL', () => {
+    onStack();
+    for (const url of ['https://other-data.example', 'http://own-data.example', 'https://own-data.example:8443',
+      'https://user:pass@own-data.example', 'https://own-data.example.evil.example', 'https://evil.example/own-data.example']) {
+      expect(() => assertProjectUrl(url), url).toThrow();
+    }
+  });
+
+  it.each(['not a url', 'http://own-data.example', 'https://own-data.example:8443', 'https://own-data.example/rest', 'https://faketestproject00000.supabase.co'])(
+    'fails closed, with no fallback to the hosted project, on the stack address %j', (address) => {
+      vi.stubEnv('APP_DATA_ORIGIN', address);
+      expect(deploymentDataOrigin()).toBeNull();
+      expect(projectOrigin()).toBeNull();
+      expect(() => assertProjectUrl(own)).toThrow('does not match');
+      expect(deploymentBound()).toBe(false);
+    });
+
+  it('stops the middleware when the stack and the configured URL disagree', async () => {
+    onStack();
+    vi.stubEnv('SUPABASE_URL', own);
+    const refused = middleware(new Request('https://app.invalid/api/whatsapp/session'));
+    expect((await refused.json()).code).toBe('DEPLOYMENT_NOT_BOUND');
   });
 });
 

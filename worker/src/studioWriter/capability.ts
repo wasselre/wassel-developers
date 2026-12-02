@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { projectOriginFor } from '../lib/isolationPolicy.js';
 
 interface WriterProfile {
   application: string;
@@ -15,7 +16,7 @@ export function validateWriterEnvironment(env: NodeJS.ProcessEnv, profile: Write
       || profile.activation.enabled !== true || profile.activation.scope !== 'writer-only') {
     throw new Error('The writer capability is not approved for this application');
   }
-  const origin = `https://${ref}.supabase.co`;
+  const origin = projectOriginFor(env, ref);
   if (env.SUPABASE_URL !== origin) throw new Error('The writer database URL must match this deployment\'s project exactly');
   if (!env.SUPABASE_SERVICE_ROLE_KEY?.trim()) throw new Error('The writer requires SUPABASE_SERVICE_ROLE_KEY');
   if (!(env.APP_ANTHROPIC_API_KEY?.trim() || env.ANTHROPIC_API_KEY?.trim())) throw new Error(`The writer requires APP_ANTHROPIC_API_KEY or legacy ${profile.credentials.providerKey}`);
@@ -37,7 +38,7 @@ export function writerAllows(url: URL, projectOrigin: string): boolean {
   return [projectOrigin, 'https://api.anthropic.com'].includes(url.origin) && !url.username && !url.password;
 }
 
-export function writerFetch(base: typeof fetch, projectOrigin = `https://${process.env.APP_PROJECT_REF?.trim()}.supabase.co`): typeof fetch {
+export function writerFetch(base: typeof fetch, projectOrigin = projectOriginFor(process.env, process.env.APP_PROJECT_REF?.trim())): typeof fetch {
   return (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
     if (!writerAllows(url, projectOrigin)) throw new Error('The writer\'s network destination is not approved');

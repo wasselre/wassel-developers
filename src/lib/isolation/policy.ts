@@ -1,7 +1,7 @@
 import { xAdsPathEnabled } from './xAds.js';
 import { adsMonitorPathEnabled } from './adsBilling.js';
 import { isolation, maqsam } from '../../../config/runtimeBindings.js';
-import { deploymentProjectRef, deploymentSupabaseUrl, isFakeProjectRef } from './deployment.js';
+import { deploymentDataOrigin, deploymentProjectRef, deploymentSupabaseUrl, isFakeProjectRef } from './deployment.js';
 import { instagramPathEnabled } from './instagram.js';
 import { whatsappPathEnabled } from './whatsapp.js';
 import { whatsappCloudPathEnabled } from './whatsappCloud.js';
@@ -31,11 +31,28 @@ import { tiktokAdsRelayPathEnabled } from './tiktokAdsRelay.js';
 export const PROJECT_REF = deploymentProjectRef();
 export const CACHE_NAMESPACE = `wassel-developers:${PROJECT_REF ?? 'unconfigured'}:`;
 
+/**
+ * This deployment's own Supabase address: its own stack's (APP_DATA_ORIGIN) when it runs one,
+ * otherwise https://<ref>.supabase.co. Null when no project is bound or the stack's address is malformed.
+ */
+export function projectOrigin(): string | null {
+  const ref = deploymentProjectRef();
+  if (!ref) return null;
+  const data = deploymentDataOrigin();
+  return data === undefined ? `https://${ref}.supabase.co` : data;
+}
+
 /** The origin of this deployment's own Supabase project. Throws for anything else, and when no project is bound. */
 export function assertProjectUrl(value: string): string {
   const ref = deploymentProjectRef();
   if (!ref) throw new Error('This deployment has no Supabase project: set APP_PROJECT_REF (server) and VITE_APP_PROJECT_REF (browser).');
   const url = new URL(value);
+  const data = deploymentDataOrigin();
+  if (data !== undefined) {
+    // Its own stack: exactly that address. A hosted project, its own included, is refused.
+    if (!data || url.origin !== data || url.username || url.password) throw new Error('Supabase URL does not match this deployment\'s project.');
+    return url.origin;
+  }
   if (url.protocol !== 'https:' || url.hostname !== `${ref}.supabase.co` || url.port || url.username || url.password) {
     throw new Error('Supabase URL does not match this deployment\'s project.');
   }

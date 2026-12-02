@@ -71,11 +71,32 @@ describe('Google Ads v26', () => {
     expect(search).toMatchObject({ status: 'PAUSED', advertisingChannelType: 'SEARCH', containsEuPoliticalAdvertising: 'DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING', startDateTime: '2026-11-13 00:00:00', endDateTime: '2026-11-20 00:00:00' });
     // The company website credits a lead to this campaign through utm_id (20261129700100).
     expect(search).toMatchObject({ finalUrlSuffix: 'utm_id={campaignid}' });
-    expect(operations[2]!.adGroupOperation!.create.status).toBe('ENABLED');
-    expect(operations[3]!.adGroupCriterionOperation!.create.status).toBe('ENABLED');
+    expect(operations.find(operation => operation.adGroupOperation)!.adGroupOperation!.create.status).toBe('ENABLED');
+    expect(operations.find(operation => operation.adGroupCriterionOperation)!.adGroupCriterionOperation!.create.status).toBe('ENABLED');
     expect(operations.at(-1)!.adGroupAdOperation!.create.ad).toMatchObject({ finalUrls: ['https://example.com/property'] });
     expect(f.requests[0]?.managerId).toBe('9988776655');
     expect(f.store.rows.values().next().value).toMatchObject({ status: 'PAUSED', lifetime_budget: 100.25, ends_at: '2026-11-19T21:00:00.000Z' });
+  });
+
+  it('targets people in Saudi Arabia, Arabic and English, on Google Search only, in the same request (E8c)', async () => {
+    const f = fixture();
+    await expect(f.adapter.createPaused(f.campaign, f.ctx)).resolves.toEqual({ state: 'confirmed', externalCampaignId: '42' });
+    const operations = f.requests[0]?.body.mutateOperations as Array<Record<string, Record<string, Record<string, unknown>>>>;
+    expect(f.requests[0]?.url).toMatch(/\/googleAds:mutate$/);
+    const search = operations[1]!.campaignOperation!.create;
+    expect(search.networkSettings).toEqual({ targetGoogleSearch: true, targetSearchNetwork: false, targetContentNetwork: false, targetPartnerSearchNetwork: false });
+    expect(search.geoTargetTypeSetting).toEqual({ positiveGeoTargetType: 'PRESENCE', negativeGeoTargetType: 'PRESENCE' });
+    const criteria = operations.filter(operation => operation.campaignCriterionOperation).map(operation => operation.campaignCriterionOperation!.create);
+    expect(criteria).toEqual([
+      { campaign: 'customers/1234567890/campaigns/-2', location: { geoTargetConstant: 'geoTargetConstants/2682' } },
+      { campaign: 'customers/1234567890/campaigns/-2', language: { languageConstant: 'languageConstants/1019' } },
+      { campaign: 'customers/1234567890/campaigns/-2', language: { languageConstant: 'languageConstants/1000' } },
+    ]);
+    // The criteria follow the campaign they point at (temporary id -2) and come before the ad group.
+    const kinds = operations.map(operation => Object.keys(operation)[0]);
+    expect(kinds.slice(0, 6)).toEqual(['campaignBudgetOperation', 'campaignOperation', 'campaignCriterionOperation', 'campaignCriterionOperation', 'campaignCriterionOperation', 'adGroupOperation']);
+    // Still created paused, and nothing else in the request enables serving.
+    expect(search.status).toBe('PAUSED');
   });
 
   it('never repeats an unclear atomic create and refuses daily budgets before a call', async () => {

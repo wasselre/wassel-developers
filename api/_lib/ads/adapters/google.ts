@@ -182,6 +182,19 @@ function keywords(settings: Record<string, unknown>): { text: string; matchType:
 /** Google fills {campaignid} on every click (ValueTrack); the site keeps utm_id with the request. */
 export const GOOGLE_CAMPAIGN_URL_SUFFIX = 'utm_id={campaignid}';
 
+/**
+ * Default targeting for every Search campaign Wassel creates (board E8c, 2 Dec 2026). Without a location Google
+ * shows ads in every country, and the customer pays for those clicks. So each campaign is limited to people in
+ * Saudi Arabia, Arabic and English searches, and Google Search only (no search partners, no Display Network).
+ * Google's ids: geo target 2682 = Saudi Arabia; languages 1019 = Arabic, 1000 = English. There is no picker yet.
+ */
+export const GOOGLE_DEFAULT_TARGETING = Object.freeze({
+  geoTargetConstant: 'geoTargetConstants/2682',
+  languageConstants: Object.freeze(['languageConstants/1019', 'languageConstants/1000']),
+  networkSettings: Object.freeze({ targetGoogleSearch: true, targetSearchNetwork: false, targetContentNetwork: false, targetPartnerSearchNetwork: false }),
+  geoTargetTypeSetting: Object.freeze({ positiveGeoTargetType: 'PRESENCE', negativeGeoTargetType: 'PRESENCE' }),
+});
+
 function createBody(settings: Record<string, unknown>, id: string, name: string, micros: number, times: { start: string; end: string }): Record<string, unknown> {
   const group = `customers/${id}/adGroups/-3`;
   return {
@@ -196,7 +209,17 @@ function createBody(settings: Record<string, unknown>, id: string, name: string,
         campaignBudget: `customers/${id}/campaignBudgets/-1`, targetSpend: {}, startDateTime: times.start, endDateTime: times.end,
         // Every click lands with this campaign's id, so the company website credits the lead to it (20261129700100).
         finalUrlSuffix: GOOGLE_CAMPAIGN_URL_SUFFIX,
+        // Google Search only, shown to people in the targeted country (not people merely interested in it).
+        networkSettings: { ...GOOGLE_DEFAULT_TARGETING.networkSettings },
+        geoTargetTypeSetting: { ...GOOGLE_DEFAULT_TARGETING.geoTargetTypeSetting },
       } } },
+      // Saudi Arabia, then Arabic and English, in the same atomic request as the paused campaign.
+      { campaignCriterionOperation: { create: {
+        campaign: `customers/${id}/campaigns/-2`, location: { geoTargetConstant: GOOGLE_DEFAULT_TARGETING.geoTargetConstant },
+      } } },
+      ...GOOGLE_DEFAULT_TARGETING.languageConstants.map(languageConstant => ({ campaignCriterionOperation: { create: {
+        campaign: `customers/${id}/campaigns/-2`, language: { languageConstant },
+      } } })),
       { adGroupOperation: { create: {
         resourceName: group, campaign: `customers/${id}/campaigns/-2`, name: optionalText(settings.ad_group_name, 'Google ad-group name', 255) ?? `${name} — مجموعة`, status: 'ENABLED', type: 'SEARCH_STANDARD',
       } } },

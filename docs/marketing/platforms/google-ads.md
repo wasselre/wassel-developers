@@ -469,6 +469,16 @@ with headers `Content-Type: application/json`, `login-customer-id: {MANAGER_CUST
 - Temporary negative IDs (`-1`, `-2`, `-3`) link new resources within one request.
 - A keyword criterion example is **NOT IN DOCS** on the REST examples page. Following the documented fields and the mutate pattern, add an `adGroupCriterionOperation.create` with `adGroup`, `status`, and `keyword: {text, matchType}`.
 
+### Default targeting in Wassel's create (board E8c, 2 December 2026)
+
+Google: "Without location targeting, your ads would show in all regions worldwide" ([location targeting](https://developers.google.com/google-ads/api/docs/targeting/location-targeting), read 2026-12-02). The customer pays for those clicks under the customer-pays decision, so every Search campaign Wassel creates carries a default, in the same atomic `googleAds:mutate` as the paused campaign (`GOOGLE_DEFAULT_TARGETING` in `api/_lib/ads/adapters/google.ts`):
+
+- **Location:** Saudi Arabia, `campaignCriterionOperation.create` `{campaign: "customers/{ID}/campaigns/-2", location: {geoTargetConstant: "geoTargetConstants/2682"}}`, with the campaign's `geoTargetTypeSetting` `{positiveGeoTargetType: "PRESENCE", negativeGeoTargetType: "PRESENCE"}`: people in Saudi Arabia, not people only searching about it.
+- **Languages:** Arabic and English, two `campaignCriterionOperation.create` `{campaign: …, language: {languageConstant: "languageConstants/1019"}}` and `…/1000`.
+- **Networks:** Google Search only, the campaign's `networkSettings` `{targetGoogleSearch: true, targetSearchNetwork: false, targetContentNetwork: false, targetPartnerSearchNetwork: false}` (no search partners, no Display Network).
+
+The criteria follow the campaign operation they point at (temporary id `-2`) and come before the ad group. The campaign is still created `PAUSED`. There is no country or language picker yet; Saudi Arabia only is the default. Bidding is unchanged (`targetSpend: {}`, no per-click ceiling); a top price per click is a separate decision.
+
 ### Enable (mutate status to ENABLED)
 The REST examples document update with `updateMask`. Reconstructed from the key tree (that example renames; set `status` the same way):
 

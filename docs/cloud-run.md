@@ -50,7 +50,7 @@ As on Vercel:
 Callers cannot set platform headers. The server removes any `x-vercel-*`, `x-middleware-*` and `x-client-region` header a caller sends, then sets:
 - `x-real-ip` and `x-forwarded-for` to the caller's address. Google's load balancer appends `<client>, <load balancer>` to `X-Forwarded-For`, so the client is the second entry from the end; anything before it came from the caller.
 - `x-forwarded-host` to the `Host` the load balancer received.
-- `x-vercel-ip-country` from the load balancer's custom request header `X-Client-Region: {client_region}` (set on the backend service), for the company website's visit counts.
+- `x-vercel-ip-country` from a custom request header `X-Client-Region: {client_region}`, for the company website's visit counts, where the load balancer can add one. **The regional external load balancer that Version A uses can't**: Google refuses custom request headers on a regional `EXTERNAL_MANAGED` backend service (found on the sandbox). There, visits are counted with no country until the app gets another source, such as a lookup of the caller's address.
 
 Build and run it locally against a built `dist/` (fake settings from `.env.example`):
 

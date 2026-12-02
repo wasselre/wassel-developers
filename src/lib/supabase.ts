@@ -1,10 +1,12 @@
 import { assertProjectUrl, CACHE_NAMESPACE, PROJECT_REF } from './isolation/policy';
+import { keyBelongsToDeployment } from './isolation/deployment';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { makeLoginRecoveryFetch, shareRenewal } from './loginRecoveryFetch';
 import { loadBalancerOrigin, makeReadRoutingFetch } from './supabaseReadRouting';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+if (supabaseKey && !keyBelongsToDeployment(supabaseKey)) throw new Error('The public key does not belong to the project of this deployment (its ref claim).');
 const projectOrigin = supabaseUrl && supabaseKey ? assertProjectUrl(supabaseUrl) : null;
 
 // Per-tab + build identifiers attached to EVERY PostgREST request as headers.

@@ -1,13 +1,13 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.103.3';
 import { InputError, readLimitedBody, validateApplicant, validateFields, validateFiles } from './validation.mjs';
-import { projectOriginFor } from '../../../../supabase/functions/_shared/projectOrigin.ts';
+import { keyBelongsTo, projectOriginFor } from '../_shared/projectOrigin.ts';
 const reply = (status: number, body: unknown) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
 const digest = async (value: ArrayBuffer | string) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', typeof value === 'string' ? new TextEncoder().encode(value) : value)), byte => byte.toString(16).padStart(2, '0')).join('');
 const canonical = (value: any): string => value && typeof value === 'object' ? (Array.isArray(value) ? '[' + value.map(canonical).join(',') + ']' : '{' + Object.keys(value).sort().map(key => JSON.stringify(key) + ':' + canonical(value[key])).join(',') + '}') : JSON.stringify(value);
 Deno.serve(async (request) => {
     const url = Deno.env.get('SUPABASE_URL') || '';
     const ref = Deno.env.get('FLEET_CONTROL_REF') || '';
-    if (!/^[a-z0-9]{20}$/.test(ref) || url !== projectOriginFor(ref, Deno.env.get('APP_DATA_ORIGIN') || ''))
+    if (!/^[a-z0-9]{20}$/.test(ref) || url !== projectOriginFor(ref, Deno.env.get('APP_DATA_ORIGIN') || '') || !keyBelongsTo(ref, Deno.env.get('APP_DATA_ORIGIN') || '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || ''))
         return reply(503, { error: 'unavailable' });
     const db = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '', { auth: { persistSession: false }, global: { fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(20000) }) } });
     let id: string | undefined, lease: string | undefined;

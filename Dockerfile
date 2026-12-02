@@ -40,6 +40,7 @@ ENV NODE_ENV=production \
     APP_COMMIT_SHA=${APP_COMMIT_SHA}
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/server/dist ./server/dist
+COPY --from=build /app/server/smoke.mjs ./server/smoke.mjs
 USER node
 EXPOSE 8080
 CMD ["node", "--enable-source-maps", "server/dist/index.js"]

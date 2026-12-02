@@ -7,7 +7,13 @@
 # then is it pushed to Artifact Registry in me-central2.
 #
 #   gcloud builds submit --region=me-central2 --project=<build project> --config=cloudbuild/app.yaml \
-#     --substitutions=_COMPANY=test,_TAG=<commit>,_APP_PROJECT_REF=...,_APP_ORIGIN=...,_DATA_ORIGIN=...,_ANON_KEY=...
+#     --substitutions=_COMPANY=test,_TAG=<commit>,_APP_PROJECT_REF=...,_APP_ORIGIN=...,_DATA_ORIGIN=...,\
+#       _ANON_KEY_SECRET=projects/<project>/secrets/<name>/versions/latest
+#
+# The public key (with the company's ref claim) is read from Secret Manager by the build itself
+# (_ANON_KEY_SECRET), so nobody types it; the build's service account needs secretAccessor on that
+# secret. It goes to a build volume, never into the Docker build context. _ANON_KEY (the value itself)
+# still works for a test build with a made-up key.
 #
 # A build trigger fills _TAG from the commit. With _DEPLOY_PROJECT set, the image is also deployed
 # as the Cloud Run service <_COMPANY>-app there, reachable only through the load balancer, with
@@ -22,6 +28,7 @@ substitutions:
   _APP_ORIGIN: ''
   _DATA_ORIGIN: ''
   _ANON_KEY: ''
+  _ANON_KEY_SECRET: ''
   _ENVIRONMENT: production
   _GOOGLE_MAPS_API_KEY: ''
   _VAPID_PUBLIC_KEY: ''
@@ -44,6 +51,18 @@ options:
   dynamicSubstitutions: true
 timeout: 1800s
 steps:
+  - id: anon-key
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: bash
+    volumes: [{ name: keys, path: /keys }]
+    args:
+      - -ceu
+      - |
+        umask 077
+        if [ -n "${_ANON_KEY_SECRET}" ]; then gcloud secrets versions access "${_ANON_KEY_SECRET}" > /keys/anon; else printf "%s" "${_ANON_KEY}" > /keys/anon; fi
+        [ -s /keys/anon ] || { echo "The public key is required: _ANON_KEY_SECRET (or _ANON_KEY for a made-up test key)"; exit 1; }
+        echo "public key read: $$(wc -c < /keys/anon) bytes"
+
   - id: settings
     name: gcr.io/cloud-builders/docker
     entrypoint: bash
@@ -54,12 +73,16 @@ steps:
         [[ "${_COMPANY}" =~ ^[a-z][a-z0-9-]{1,30}$ ]] || { echo "_COMPANY must be a short lowercase name"; exit 1; }
         [[ "${_REGION}" == me-central2 ]] || { echo "Images are built and kept in me-central2 only"; exit 1; }
         [[ "${_TAG}" =~ ^[A-Za-z0-9._-]{7,64}$ ]] || { echo "_TAG must be the commit (a trigger sets it)"; exit 1; }
-        [ -n "${_APP_PROJECT_REF}" ] && [ -n "${_APP_ORIGIN}" ] && [ -n "${_DATA_ORIGIN}" ] && [ -n "${_ANON_KEY}" ] || { echo "_APP_PROJECT_REF, _APP_ORIGIN, _DATA_ORIGIN and _ANON_KEY (the public key, with the company ref claim) are required"; exit 1; }
+        [ -n "${_APP_PROJECT_REF}" ] && [ -n "${_APP_ORIGIN}" ] && [ -n "${_DATA_ORIGIN}" ] || { echo "_APP_PROJECT_REF, _APP_ORIGIN and _DATA_ORIGIN are required"; exit 1; }
 
   - id: build
     name: gcr.io/cloud-builders/docker
+    entrypoint: bash
+    volumes: [{ name: keys, path: /keys }]
     args:
-      - build
+      - -ceu
+      - docker build --build-arg=VITE_SUPABASE_ANON_KEY="$$(cat /keys/anon)" "$$@"
+      - build-with-key
       - --build-arg=APP_PROJECT_REF=${_APP_PROJECT_REF}
       - --build-arg=VITE_APP_PROJECT_REF=${_APP_PROJECT_REF}
       - --build-arg=APP_ORIGIN=${_APP_ORIGIN}
@@ -67,7 +90,6 @@ steps:
       - --build-arg=VITE_APP_DATA_ORIGIN=${_DATA_ORIGIN}
       - --build-arg=SUPABASE_URL=${_DATA_ORIGIN}
       - --build-arg=VITE_SUPABASE_URL=${_DATA_ORIGIN}
-      - --build-arg=VITE_SUPABASE_ANON_KEY=${_ANON_KEY}
       - --build-arg=VITE_GOOGLE_MAPS_API_KEY=${_GOOGLE_MAPS_API_KEY}
       - --build-arg=VITE_VAPID_PUBLIC_KEY=${_VAPID_PUBLIC_KEY}
       - --build-arg=VITE_WA_CLOUD_APP_ID=${_WA_CLOUD_APP_ID}

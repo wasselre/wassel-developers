@@ -16,9 +16,14 @@ function script(name, body) {
 const alive = (pid) => {
   try {
     process.kill(pid, 0);
-    return true;
   } catch {
     return false;
+  }
+  // On Linux an ended process can stay listed until it is reaped (in a container whose first process doesn't reap).
+  try {
+    return readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1]?.[0] !== 'Z';
+  } catch {
+    return true;
   }
 };
 

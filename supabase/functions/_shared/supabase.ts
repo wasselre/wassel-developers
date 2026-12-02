@@ -2,6 +2,7 @@
 // Bypasses RLS; only use inside functions — never ship the key to the browser.
 
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.103.3";
+import { keyBelongsTo } from "./projectOrigin.ts";
 
 // Cache one client per service name (each edge function is its own isolate, so
 // the map holds at most a couple of entries).
@@ -20,6 +21,10 @@ export function getServiceClient(serviceName = "edge:unknown"): SupabaseClient {
   const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   if (!url || !key) {
     throw new Error("SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY missing from env");
+  }
+  // On a self-run stack the key, not the address, names the company (docs/cloud-run.md).
+  if (!keyBelongsTo(Deno.env.get("APP_PROJECT_REF") ?? "", Deno.env.get("APP_DATA_ORIGIN") ?? "", key)) {
+    throw new Error("SUPABASE_SERVICE_ROLE_KEY does not belong to this company (its ref claim)");
   }
   const client = createClient(url, key, {
     auth: { persistSession: false },

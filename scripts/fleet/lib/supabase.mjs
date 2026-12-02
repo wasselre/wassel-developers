@@ -1,5 +1,6 @@
 /**
- * Thin client for the Supabase Management API. No psql or Docker is needed.
+ * Thin client for the Supabase Management API. No psql or Docker is needed. A company on its own
+ * stack in Dammam is reached by a direct connection instead (runSql, lib/directDb.mjs).
  * The token comes from SUPABASE_ACCESS_TOKEN and is never printed.
  */
 const API = 'https://api.supabase.com/v1';
@@ -56,7 +57,26 @@ export async function retrying(send, { attempts = 4, delayMs = (attempt) => atte
   }
 }
 
-/** Runs one SQL text as one implicit transaction. */
-export const runSql = (ref, query) => retrying(() => api(`/projects/${ref}/database/query`, { method: 'POST', body: { query } }));
+let direct = null;
+
+/**
+ * Runs one SQL text as one implicit transaction and returns the last statement's rows.
+ *
+ * A company on its own Supabase stack in Dammam (docs/cloud-run.md) has no Management API: with
+ * FLEET_DB_TARGET set (project/zone/instance/secret, lib/directDb.mjs) the text goes over one direct
+ * connection through Google's IAP tunnel instead, for the company named in FLEET_DB_REF only. The
+ * release ledger's identity guard (lib/apply.mjs) still refuses a database bound to another company.
+ */
+export async function runSql(ref, query, env = process.env) {
+  if (!env.FLEET_DB_TARGET) return retrying(() => api(`/projects/${ref}/database/query`, { method: 'POST', body: { query } }));
+  if (env.FLEET_DB_REF !== ref) throw new Error(`FLEET_DB_TARGET is set for ${env.FLEET_DB_REF || 'no company (set FLEET_DB_REF)'}, not ${ref}.`);
+  if (!direct || direct.ref !== ref) {
+    const { connect, parseTarget } = await import('./directDb.mjs');
+    direct = { ref, db: connect(parseTarget(env.FLEET_DB_TARGET), { readOnly: false, application: `wassel-release:${ref}`, env }) };
+    direct.db.catch(() => { direct = null; });
+  }
+  const results = await (await direct.db).query(query);
+  return results[results.length - 1]?.rows ?? [];
+}
 
 export { stripOuterTransaction } from './chain.mjs';

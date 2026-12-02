@@ -18,7 +18,7 @@ https://claude.ai/artifact/9sDFt2VxXEB6iFsT6DzeZH; both describe the method from
 | 1 Gather | [`wassel-gather-sources`](wassel-gather-sources/SKILL.md) | Muhammad met someone, held an interview, found a competitor, report, file or link, or wants to know what research a workspace still lacks (including the questions flows and step 3 left for an operator) |
 | 2 Map the business (skill A) | [`wassel-map-business`](wassel-map-business/SKILL.md) | Drawing the workspace's processes and steps from the sources only, arguing steps with no source, putting roles, rules and exceptions in each step's own fields, recording which operator confirmed a process |
 | 3 Sweep the app (skill B) | [`wassel-map-app`](wassel-map-app/SKILL.md) | Once per workspace (again when its code changes): read the app's code and list the jobs it runs that no process on the map covers, as facts, each a question for an operator whose answer is recorded in the report |
-| 4 Design a flow | [`wassel-design-flow`](wassel-design-flow/SKILL.md) | Drafting on HQ's Wassel map how one or more processes should run in Wassel, from the business map only: stations (system user, system, external party), their fields (each with a reason), checks and screen ideas, until every step, decision answer and exception has a station and Muhammad agrees (the flow leaves `drafting`) |
+| 4 Design a flow | [`wassel-design-flow`](wassel-design-flow/SKILL.md) | Drafting on HQ's Wassel map how one or more processes should run in Wassel, from the business map only: stations (system user, system, external party), their fields (each with a reason), checks and screen ideas, until every step, decision answer and exception has a place (a station, or the flow's own start or end for a map start or end box) and Muhammad agrees (the flow leaves `drafting`) |
 | 5 Bring the flow into the app (skill C) | [`wassel-improve-process`](wassel-improve-process/SKILL.md) | 5a compare an agreed flow with the app (code and one TEST run): each station, field and check marked «موجود», «موجود بشكل مختلف» or «غير موجود»; 5b refine both (the app's way where every decision and exception still has a place; a ticket only where the app leaves an exception nowhere, adds office work or sends the person out of Wassel); 5c tickets from stations; 5d test cases from the real exceptions and the honest status of each process |
 | 6 Prove | none (recorded with `wassel-improve-process`) | A real office has run the process in Wassel for a month: one `save_process` with Proven, explained at the end of skill C |
 
@@ -48,12 +48,15 @@ step 5 waits for it, drafting in step 4 does not). HQ refuses the old process st
 
 **Flows in HQ.** Flows are kept on HQ's Wassel map with the connector's flow tools (`list_flows`, `get_flow`,
 `save_flow`, `save_flow_record`, `save_station`, `save_field`, `save_flow_question`, `set_flow_stage`,
-`mark_in_app`, `open_station_ticket`, `link_station_ticket` and their delete and order tools; `docs/hq/dev-space.md`,
-"Claude's tools for the Wassel map", as of hq-flow-layer commit d20f6182). The design skill's `reference/flow-in-hq.md` says which tool holds each part of
-a flow and a station. What HQ has no place for yet (the code read, Muhammad's run on TEST, the test cases and their
-results) step 5 keeps in a report «تدفق: <flow title> — الخطوة ٥» (skill C's `reference/step5-report.md`). Flows saved
-as reports «تدفق: <title>» before the flow tools are moved into HQ by the design skill. These skills need HQ's flow
-layer (connector 1.3.0) live: upload them together with that release, not before.
+`mark_in_app`, `open_station_ticket`, `link_station_ticket` and their delete and order tools;
+`docs/hq/dev-space.md`, "Claude's tools for the Wassel map"; connector 1.3.1). The design skill's
+`reference/flow-in-hq.md` says which tool holds each part of a flow and a station. A flow's starts, ends and
+hand-offs linked to the map's start and end boxes place those boxes in its coverage when the flow really starts,
+ends or hands off there, so no station is made only for them, and two flows of a workspace cannot share a name
+(`flow_exists`). What HQ has no place for yet (the code read, Muhammad's run on TEST, the test cases and their
+results) step 5 keeps in a report «تدفق: <flow title> — الخطوة ٥» (skill C's `reference/step5-report.md`). Flows
+saved as reports «تدفق: <title>» before the flow tools are moved into HQ by the design skill. These skills need HQ's
+flow layer, live since 2026-12-02 (connector 1.3.1 or later).
 
 Each skill is self-contained (its own rules and tool list), because each is uploaded and switched on separately.
 The first draft, `wassel-process-map` (it mixed steps 2 and 3), is replaced by `wassel-map-business` and

@@ -177,10 +177,12 @@ an operator recorded as a source with wassel-gather-sources): record it on the q
 (wassel-map-business).
 
 When you resend a station's lists (`save_station`), keep what is stored: each field by its id (or its name), and
-each check with the same words and source, which keeps its mark and note by itself; send `appMark` on a check only to
-change it (`null` clears it). A line whose map step was deleted carries `removedStep`: send it back, or give the step
-that replaced it; leave removed covers (`removed: true`) out of `covers` (sending one is refused). Then check the refined flow again (`get_flow` coverage): every step, decision answer and
-exception of the covered processes still has a station. Muhammad agrees the refined flow: move it to `building`.
+each check with the same words and source, which keeps its mark and note by itself; send `appMark` on a check only
+to change it (`null` clears it). A line whose map step was deleted carries `removedStep`: send it back, or give the
+step that replaced it; leave removed covers (`removed: true`) out of `covers` (sending one is refused). Then check
+the refined flow again (`get_flow` coverage): every step, decision answer and exception of the covered processes
+still has a place (a station, or for a start or end box of the map the flow's own start, end or hand-off linked to
+it). Muhammad agrees the refined flow: move it to `building`.
 
 ## 5c. Tickets come from stations
 
@@ -221,7 +223,7 @@ exception of the covered processes still has a station. Muhammad agrees the refi
    `status: "not_usable"`, a `statusNote` naming the failed cases and the flow, and `version`, with Muhammad's yes.
 
 ### Status, on each process
-1. **Works:** a process is Works when every step, decision answer and exception of it has a station in an agreed
+1. **Works:** a process is Works when every step, decision answer and exception of it has a place in an agreed
    flow, and every test case for it, in every flow that covers it, passed with no workaround on the current app (its
    cases from all those flows together). Propose `save_process` with `id`, `status: "works"`, `statusNote` («نجحت كل
    حالات الاختبار الـ N لهذه العملية على TEST بلا التفاف، YYYY-MM-DD — تدفق: …») and `version`, and save it when

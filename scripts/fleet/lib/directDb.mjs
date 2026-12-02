@@ -148,12 +148,29 @@ const types = {
   },
 };
 
+/** The refs a database is bound to (fleet.identity, written by the first release); [] when it has none yet. */
+export const IDENTITY_SQL = `SELECT CASE WHEN to_regclass('fleet.identity') IS NULL THEN '[]'::json
+  ELSE (SELECT coalesce(json_agg(ref ORDER BY ref), '[]'::json) FROM fleet.identity) END AS refs`;
+
 /**
- * Opens one connection. `readOnly` makes every transaction of the session read-only; the
- * database tool adds its own checks on top (scripts/db.mjs).
+ * Throws unless the database is bound to exactly `ref` (fleet.identity). A database not bound yet
+ * passes only with allowUnbound (a company's very first release, which binds it).
+ */
+export function checkIdentity(refs, ref, { allowUnbound = false } = {}) {
+  const list = Array.isArray(refs) ? refs : [];
+  if (list.length === 0 && allowUnbound) return;
+  if (list.length !== 1 || list[0] !== ref) {
+    throw new Error(`This database is bound to ${list.length ? list.join(', ') : 'no company'}, not ${ref}: refusing to use it.`);
+  }
+}
+
+/**
+ * Opens one connection. `readOnly` makes every transaction of the session read-only by default.
+ * `expectRef`: refuse the database unless fleet.identity holds exactly that company (checkIdentity).
+ * The connection reports `dead` once it or its tunnel fails, so a caller can open a new one.
  */
 export async function connect(target, { readOnly = true, application = 'wassel-fleet', env = process.env, statementTimeoutMs = 0,
-  openTunnelFn = openTunnel, readSecretFn = readSecret, Client = pg.Client } = {}) {
+  expectRef = null, allowUnbound = false, openTunnelFn = openTunnel, readSecretFn = readSecret, Client = pg.Client } = {}) {
   const gcloud = gcloudCommand(env);
   const password = await readSecretFn(target, gcloud);
   const tunnel = await openTunnelFn(target, gcloud, env);
@@ -163,17 +180,31 @@ export async function connect(target, { readOnly = true, application = 'wassel-f
   try { await client.connect(); } catch (error) { stopTunnel(tunnel.child); throw new Error(`Could not connect to ${describeTarget(target)}: ${error.message}`); }
   const stream = client.connection?.stream;
   stream?.unref?.();
-  client.on('error', () => { /* A dropped idle connection: the next query reconnects or fails visibly. */ });
-  return {
+  const state = { dead: false };
+  const die = () => { state.dead = true; };
+  client.on('error', die);
+  client.on('end', die);
+  tunnel.child?.once?.('exit', die);
+  const run = async (config) => {
+    stream?.ref?.();
+    try {
+      const result = await client.query(config);
+      return (Array.isArray(result) ? result : [result]).map((r) => ({ command: r.command, rowCount: r.rowCount, rows: r.rows ?? [] }));
+    } finally { stream?.unref?.(); }
+  };
+  const db = {
     target,
+    get dead() { return state.dead; },
     /** Runs one SQL text (simple protocol: one implicit transaction) and returns every statement's rows. */
-    async query(sql) {
-      stream?.ref?.();
-      try {
-        const result = await client.query(sql);
-        return (Array.isArray(result) ? result : [result]).map((r) => ({ command: r.command, rowCount: r.rowCount, rows: r.rows ?? [] }));
-      } finally { stream?.unref?.(); }
-    },
+    query: (sql) => run(sql),
+    /** Runs exactly one statement (extended protocol: Postgres refuses a second one in the text). */
+    async one(sql) { return (await run({ text: sql, queryMode: 'extended' }))[0]; },
+    /** The refs fleet.identity binds this database to. */
+    async identity() { return (await run({ text: IDENTITY_SQL, queryMode: 'extended' }))[0].rows[0]?.refs ?? []; },
     async close() { stream?.ref?.(); try { await client.end(); } finally { stopTunnel(tunnel.child); } },
   };
+  if (expectRef) {
+    try { checkIdentity(await db.identity(), expectRef, { allowUnbound }); } catch (error) { await db.close().catch(() => {}); throw error; }
+  }
+  return db;
 }

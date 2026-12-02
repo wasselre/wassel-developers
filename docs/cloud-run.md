@@ -66,21 +66,30 @@ The runtime image holds only `dist/` and the bundled server (`server/dist/`), an
 
 ## The database: reads, releases and the tool for sessions
 
-The Supabase connector and the Management API cannot reach a company's own stack. Its Postgres is reached directly, through Google's IAP tunnel (the server has no public address), as the person signed in to `gcloud`. The target is a company value, so it comes from the shell:
+The Supabase connector and the Management API cannot reach a company's own stack. Its Postgres is reached directly, through Google's IAP tunnel (the server has no public address), as the person signed in to `gcloud`. A target is a company value, so it comes from the shell:
 
 ```
-FLEET_DB_TARGET=<project>/<zone>/<server>/<password secret>[/<user>[/<database>[/<port>]]]
+<project>/<zone>/<server>/<password secret>[/<user>[/<database>[/<port>]]]
 ```
 
 The zone must be in `me-central2`. The password is read from Secret Manager into memory only (`scripts/fleet/lib/directDb.mjs`). `<secret>#KEY` reads one line of a secret that holds a settings file, such as the stack's own (`POSTGRES_PASSWORD`). On a compose stack the database is reached through its connection pooler: the user is `postgres.<POOLER_TENANT_ID>`, port 5432.
 
 The tunnel is SSH through IAP (port 22, the only port the stack's firewall opens to IAP) with the database port forwarded from the server itself, so no database port is ever opened. `FLEET_DB_TUNNEL=port` uses IAP's TCP tunnel straight to the database port instead, which needs that port open to IAP.
 
+**Every direct connection proves which company it reached** before it is used for a release or a write: the database's `fleet.identity` must hold exactly that company's ref, or the connection is refused. A database not bound yet passes only for a company's first release (`FLEET_DB_ALLOW_UNBOUND=<ref>`), which binds it.
+
+- **Sessions: `node scripts/db.mjs "<sql>"`, with `DB_TOOL_TARGET`** (never the releases' variables, so a target left in the shell by a release is not picked up).
+  - Reading is the default. Only `SELECT`, `WITH`, `TABLE`, `VALUES`, `SHOW` and `EXPLAIN` are accepted. They run in one read-only transaction that is rolled back, each statement sent alone over the extended protocol, so Postgres itself refuses a second statement and a `COMMIT` can never be slipped in. The reader treats comments, quotes, nested comments and `$` inside names as Postgres does.
+  - A write needs four things: `--write`, `--step <release>:<step>`, `--ref <APP_PROJECT_REF>`, and `--confirm-target <project>` (the target's project typed again). It runs only after the database proves it is that company, prints the target and the identity first, and runs as one transaction named in the database (`application_name`).
+  - Every run is logged before it runs and again with its outcome, with the identity, in `.fleet/db-log/<date>.jsonl` (or `DB_TOOL_LOG`). The log never holds the password.
+  - For a third wall, read as a role whose transactions are read-only by default.
+- **Releases: `apply-chain.mjs`, `rollout.mjs` and the other fleet scripts as before**, with each moved company's target in `FLEET_DB_TARGETS` (JSON, `{"<ref>": "<target>"}`; `FLEET_DB_TARGET` with `FLEET_DB_REF` is the shorthand for one).
+  - `runSql` (`scripts/fleet/lib/supabase.mjs`) keeps one direct connection per company, checked as above and opened again if it drops. Every other company stays on the Management API.
+  - A company that has moved must never fall back to its old hosted copy. So list it in `FLEET_DB_MOVED` wherever releases run, and on the switch night mark the old project retired (`CREATE TABLE fleet.moved_to (target text, moved_at timestamptz default now())`). The Management API path refuses a retired project, whatever the shell says.
+
 For example, the sandbox (2 Dec 2026):
 
 ```
-FLEET_DB_TARGET='wassel-dammam-test-1130/me-central2-a/sandbox-supabase/sandbox-stack-env#POSTGRES_PASSWORD/postgres.sandbox/postgres/5432'
+DB_TOOL_TARGET='wassel-dammam-test-1130/me-central2-a/sandbox-supabase/sandbox-stack-env#POSTGRES_PASSWORD/postgres.sandbox/postgres/5432'
+FLEET_DB_TARGETS='{"rcuynkyurmclemfbccvj": "<the same target>"}'
 ```
-
-- **Sessions: `node scripts/db.mjs "<sql>"`.** Reading is the default: only `SELECT`, `WITH`, `TABLE`, `VALUES`, `SHOW` and `EXPLAIN` are accepted, and they run in one read-only transaction that is rolled back, on a session whose transactions are read-only. A write needs `--write --step <release step>`; it runs as one transaction, named in the database (`application_name`) and in the log. Every statement is logged before it runs and again with its outcome in `.fleet/db-log/<date>.jsonl` (or `DB_TOOL_LOG`); the log never holds the password. For a third wall, connect sessions as a read-only database role.
-- **Releases: `apply-chain.mjs` and `rollout.mjs` as before**, with `FLEET_DB_TARGET` and `FLEET_DB_REF=<the company's APP_PROJECT_REF>` set. `runSql` (`scripts/fleet/lib/supabase.mjs`) then sends each text over one direct connection instead of the Management API's `database/query`, and refuses any other company's ref. The ledger's identity guard still refuses a database bound to another company.

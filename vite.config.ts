@@ -24,7 +24,8 @@ const releaseFacts = (ownRef: string | undefined) => ({
 // On Vercel CLI deploys (which carry no commit context): the env var is
 // either unset or a string of zeros — both treated as fallback.
 // Locally: falls back to a timestamp so dev rebuilds still differ.
-const rawSha = (process.env.VERCEL_GIT_COMMIT_SHA ?? '').trim();
+// Off Vercel (the Google build, docs/cloud-run.md) the build passes APP_COMMIT_SHA instead.
+const rawSha = (process.env.VERCEL_GIT_COMMIT_SHA ?? process.env.APP_COMMIT_SHA ?? '').trim();
 const isZeroes = /^0+$/.test(rawSha);
 const buildVersion =
   rawSha && !isZeroes

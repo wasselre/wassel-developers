@@ -1,0 +1,232 @@
+// The app server for Google Cloud Run (docs/cloud-run.md). It does for one company's
+// deployment what Vercel does today, so the same code runs on both:
+//   1. middleware.ts runs first, for the paths its matcher names; its next() and rewrite()
+//      (from @vercel/functions) are plain headers on the Response, read here;
+//   2. /api/... goes to the route file that serves it: a Web handler (runtime 'edge')
+//      gets a Request and returns a Response, a Node handler gets Node's request and response;
+//   3. everything else is a file of dist/, or the single-page app's index.html (vercel.json).
+// waitUntil() from @vercel/functions reads Vercel's request context; this server provides it,
+// and on shutdown waits for the work still running. Nothing here is used on Vercel.
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { createReadStream, existsSync, statSync } from 'node:fs';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { extname, join, normalize, sep } from 'node:path';
+import { Readable } from 'node:stream';
+
+type Handler = (...args: any[]) => unknown;
+export interface RouteModule { default: Handler; config?: { runtime?: string } }
+export interface Route { path: string; load: () => Promise<RouteModule> }
+export interface Middleware { (request: Request): Response | Promise<Response>; }
+export interface AppOptions {
+  routes: Route[];
+  middleware?: Middleware;
+  /** middleware.ts's config.matcher: the paths it runs for. */
+  matcher?: string[];
+  /** The built app (vite build): dist/. */
+  distDir: string;
+  /** Behind Google's load balancer, which appends "<client>, <load balancer>" to X-Forwarded-For. */
+  behindLoadBalancer?: boolean;
+}
+
+const REQUEST_CONTEXT = Symbol.for('@vercel/request-context');
+const context = new AsyncLocalStorage<{ waitUntil(promise: Promise<unknown>): void }>();
+const pending = new Set<Promise<unknown>>();
+
+/** Work handed to waitUntil() that has not finished yet; awaited before the server exits. */
+export async function settlePending(timeoutMs: number): Promise<void> {
+  const all = Promise.allSettled([...pending]);
+  await Promise.race([all, new Promise(resolve => setTimeout(resolve, timeoutMs).unref())]);
+}
+
+function track(promise: Promise<unknown>): void {
+  const settled = Promise.resolve(promise).catch(error => console.error('waitUntil task failed', error)).finally(() => pending.delete(settled));
+  pending.add(settled);
+}
+
+// @vercel/functions reads globalThis[Symbol.for('@vercel/request-context')].get().waitUntil.
+(globalThis as Record<symbol, unknown>)[REQUEST_CONTEXT] = { get: () => context.getStore() ?? {} };
+
+/** api/haberchat/files/[id].ts serves /api/haberchat/files/<anything but a slash>. */
+export function routePattern(path: string): RegExp {
+  const body = path.split('/').map(part => /^\[[^\]]+\]$/.test(part) ? '[^/]+' : part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('/');
+  return new RegExp(`^${body}/?$`);
+}
+
+/** Static routes before dynamic ones, as Vercel matches them. */
+export function routeTable(routes: Route[]): { route: Route; pattern: RegExp }[] {
+  return [...routes].sort((a, b) => Number(a.path.includes('[')) - Number(b.path.includes('[')))
+    .map(route => ({ route, pattern: routePattern(route.path) }));
+}
+
+const TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.map': 'application/json; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.xml': 'application/xml; charset=utf-8',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp',
+  '.avif': 'image/avif', '.ico': 'image/x-icon', '.woff': 'font/woff', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.otf': 'font/otf',
+  '.wasm': 'application/wasm', '.pdf': 'application/pdf', '.mp3': 'audio/mpeg', '.mp4': 'video/mp4', '.webm': 'video/webm',
+};
+
+/** vercel.json "rewrites": every path but these is the single-page app. */
+const SPA_EXCLUDED = /^\/(?:api\/|assets\/|fonts\/|manifest\.webmanifest$|sw\.js$)/;
+
+function cacheControl(path: string): string {
+  if (path === '/sw.js') return 'no-cache, no-store, must-revalidate';
+  // Vite names these by their content, so a name never changes meaning.
+  if (path.startsWith('/assets/')) return 'public, max-age=31536000, immutable';
+  return 'public, max-age=0, must-revalidate';
+}
+
+/** A file of dist/, never outside it; null when there is none. */
+function distFile(distDir: string, pathname: string): string | null {
+  let decoded: string;
+  try { decoded = decodeURIComponent(pathname); } catch { return null; /* A malformed address names no file. */ }
+  if (decoded.includes('\0')) return null;
+  const file = normalize(join(distDir, decoded));
+  if (file !== distDir && !file.startsWith(distDir + sep)) return null;
+  try { return statSync(file).isFile() ? file : null; } catch { return null; /* Not there. */ }
+}
+
+function sendFile(req: IncomingMessage, res: ServerResponse, file: string, urlPath: string): void {
+  const stat = statSync(file);
+  const etag = `W/"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`;
+  const type = TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream';
+  res.setHeader('Content-Type', type);
+  res.setHeader('Cache-Control', cacheControl(urlPath));
+  res.setHeader('ETag', etag);
+  res.setHeader('Vary', 'Accept-Encoding');
+  if (req.headers['if-none-match'] === etag) { res.statusCode = 304; res.end(); return; }
+  // Text files are compressed once, when the image is built (server/precompress.mjs).
+  const accepted = String(req.headers['accept-encoding'] ?? '');
+  let body = file;
+  for (const [encoding, suffix] of [['br', '.br'], ['gzip', '.gz']] as const) {
+    if (new RegExp(`\\b${encoding}\\b`).test(accepted) && existsSync(file + suffix)) {
+      body = file + suffix;
+      res.setHeader('Content-Encoding', encoding);
+      break;
+    }
+  }
+  res.setHeader('Content-Length', statSync(body).size);
+  if (req.method === 'HEAD') { res.end(); return; }
+  createReadStream(body).pipe(res);
+}
+
+/**
+ * The caller's address, as Vercel gives it: X-Real-IP and X-Forwarded-For hold only the client.
+ * Google's load balancer appends "<client>, <load balancer>", so anything before those two came
+ * from the caller and is not trusted. Without the load balancer (local work), the socket's address.
+ */
+export function clientAddress(req: IncomingMessage, behindLoadBalancer: boolean): string {
+  if (behindLoadBalancer) {
+    const hops = String(req.headers['x-forwarded-for'] ?? '').split(',').map(part => part.trim()).filter(Boolean);
+    if (hops.length >= 2) return hops[hops.length - 2] ?? '';
+  }
+  return req.socket.remoteAddress ?? '';
+}
+
+/** The request as a handler sees it on Vercel: platform headers set here, never taken from the caller. */
+function platformHeaders(req: IncomingMessage, behindLoadBalancer: boolean): void {
+  const client = clientAddress(req, behindLoadBalancer);
+  const country = String(req.headers['x-client-region'] ?? '').trim();
+  for (const name of Object.keys(req.headers)) {
+    if (name.startsWith('x-vercel-') || name.startsWith('x-middleware-') || name === 'x-client-region') delete req.headers[name];
+  }
+  req.headers['x-real-ip'] = client;
+  req.headers['x-forwarded-for'] = client;
+  req.headers['x-forwarded-host'] = req.headers.host ?? '';
+  // The load balancer's custom header X-Client-Region: {client_region} (a country code).
+  if (/^[A-Za-z]{2}$/.test(country)) req.headers['x-vercel-ip-country'] = country.toUpperCase();
+}
+
+function webHeaders(req: IncomingMessage): Headers {
+  const headers = new Headers();
+  for (const [name, value] of Object.entries(req.headers)) {
+    if (Array.isArray(value)) for (const one of value) headers.append(name, one);
+    else if (value !== undefined) headers.set(name, value);
+  }
+  return headers;
+}
+
+async function sendResponse(req: IncomingMessage, res: ServerResponse, response: Response): Promise<void> {
+  res.statusCode = response.status;
+  const cookies = response.headers.getSetCookie();
+  response.headers.forEach((value, name) => { if (name !== 'set-cookie') res.setHeader(name, value); });
+  if (cookies.length) res.setHeader('Set-Cookie', cookies);
+  if (!response.body || req.method === 'HEAD') { res.end(); return; }
+  await new Promise<void>((resolve, reject) => {
+    const body = Readable.fromWeb(response.body as import('node:stream/web').ReadableStream);
+    body.on('error', reject);
+    res.on('close', resolve);
+    body.pipe(res);
+  });
+}
+
+function fail(res: ServerResponse, status: number, message: string): void {
+  if (res.headersSent) { res.destroy(); return; }
+  res.statusCode = status;
+  res.setHeader('Content-Type', 'application/json');
+  res.setHeader('Cache-Control', 'no-store');
+  res.end(JSON.stringify({ error: message }));
+}
+
+export function createApp(options: AppOptions) {
+  const distDir = normalize(options.distDir);
+  const table = routeTable(options.routes);
+  const matchers = (options.matcher ?? []).map(source => new RegExp(`^${source}$`));
+  const loaded = new Map<string, Promise<RouteModule>>();
+  const load = (route: Route) => {
+    let module = loaded.get(route.path);
+    if (!module) { module = route.load(); loaded.set(route.path, module); module.catch(() => loaded.delete(route.path)); }
+    return module;
+  };
+
+  return async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    try {
+      platformHeaders(req, options.behindLoadBalancer === true);
+      const proto = options.behindLoadBalancer && req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
+      let url = new URL(req.url ?? '/', `${proto}://${req.headers.host ?? 'localhost'}`);
+      const method = (req.method ?? 'GET').toUpperCase();
+
+      if (options.middleware && matchers.some(pattern => pattern.test(url.pathname))) {
+        // The middleware reads the address and headers only, never the body.
+        const answer = await options.middleware(new Request(url, { method, headers: webHeaders(req) }));
+        const rewrite = answer.headers.get('x-middleware-rewrite');
+        if (rewrite) {
+          const target = new URL(rewrite, url);
+          if (target.origin !== url.origin) return fail(res, 500, 'Rewrite to another origin');
+          url = target;
+          req.url = url.pathname + url.search;
+        } else if (answer.headers.get('x-middleware-next') !== '1') {
+          return await sendResponse(req, res, answer);
+        }
+      }
+
+      if (url.pathname.startsWith('/api/')) {
+        const found = table.find(entry => entry.pattern.test(url.pathname));
+        if (!found) return fail(res, 404, 'Not found');
+        const module = await load(found.route);
+        const store = { waitUntil: track };
+        await context.run(store, async () => {
+          if (module.config?.runtime === 'edge') {
+            const body = method === 'GET' || method === 'HEAD' ? undefined : Readable.toWeb(req) as unknown as BodyInit;
+            const request = new Request(url, { method, headers: webHeaders(req), body, duplex: 'half' } as RequestInit);
+            const response = await module.default(request, store) as Response;
+            await sendResponse(req, res, response);
+          } else {
+            await module.default(req, res);
+          }
+        });
+        return;
+      }
+
+      if (method !== 'GET' && method !== 'HEAD') return fail(res, 405, 'Method not allowed');
+      const file = distFile(distDir, url.pathname);
+      if (file) return sendFile(req, res, file, url.pathname);
+      if (!SPA_EXCLUDED.test(url.pathname)) return sendFile(req, res, join(distDir, 'index.html'), '/index.html');
+      return fail(res, 404, 'Not found');
+    } catch (error) {
+      console.error('Request failed', error);
+      fail(res, 500, 'Internal error');
+    }
+  };
+}

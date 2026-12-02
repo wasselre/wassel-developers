@@ -11,6 +11,6 @@
     "incremental": true,
     "tsBuildInfoFile": "node_modules/.cache/typecheck.tsbuildinfo"
   },
-  "include": ["middleware.ts", "api/**/*.ts", "src/**/*.ts", "src/**/*.tsx"],
+  "include": ["middleware.ts", "api/**/*.ts", "src/**/*.ts", "src/**/*.tsx", "server/app.ts"],
   "exclude": ["src/**/*.test.ts", "src/**/*.test.tsx", "api/**/*.test.ts"]
 }

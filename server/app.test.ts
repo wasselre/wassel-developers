@@ -1,0 +1,107 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
+import { next, rewrite, waitUntil } from '@vercel/functions';
+import { clientAddress, createApp, routePattern, routeTable, settlePending, type Route } from './app';
+import { routeFiles, routePath, routesSource } from './build.mjs';
+
+const dist = mkdtempSync(join(tmpdir(), 'wassel-dist-'));
+mkdirSync(join(dist, 'assets'));
+writeFileSync(join(dist, 'index.html'), '<!doctype html><title>app</title>');
+writeFileSync(join(dist, 'assets', 'index-abc.js'), 'console.log(1)');
+writeFileSync(join(dist, 'assets', 'index-abc.js.gz'), gzipSync('console.log(1)'));
+writeFileSync(join(dist, 'sw.js'), 'self');
+writeFileSync(join(dist, '..', 'secret.txt'), 'outside dist');
+
+let finished = false;
+const edge = (body: (req: Request) => Response | Promise<Response>) => async () => ({ default: body, config: { runtime: 'edge' } });
+const routes: Route[] = [
+  { path: '/api/echo', load: edge(async req => Response.json({ method: req.method, body: await req.text(), ip: req.headers.get('x-real-ip'), country: req.headers.get('x-vercel-ip-country') })) },
+  { path: '/api/files/[id]', load: edge(req => Response.json({ dynamic: new URL(req.url).pathname })) },
+  { path: '/api/files/list', load: edge(() => Response.json({ static: true })) },
+  { path: '/api/site', load: edge(req => Response.json({ site: new URL(req.url).searchParams.get('path') })) },
+  { path: '/api/later', load: edge(() => { waitUntil(new Promise(resolve => setTimeout(() => { finished = true; resolve(null); }, 30))); return new Response('sent'); }) },
+  { path: '/api/cookies', load: edge(() => { const headers = new Headers(); headers.append('Set-Cookie', 'a=1'); headers.append('Set-Cookie', 'b=2'); return new Response(null, { status: 204, headers }); }) },
+  { path: '/api/node', load: async () => ({ default: (req: IncomingMessage, res: ServerResponse) => { res.setHeader('Content-Type', 'text/plain'); res.end(`node ${req.url}`); } }) },
+  { path: '/api/broken', load: async () => { throw new Error('missing module'); } },
+];
+function middleware(request: Request): Response {
+  const url = new URL(request.url);
+  if (url.pathname === '/blocked') return new Response('no', { status: 451 });
+  if (url.pathname.startsWith('/page/')) return rewrite(new URL(`/api/site?path=${url.pathname.slice(6)}`, url));
+  if (url.pathname === '/elsewhere') return rewrite('https://evil.example/api/echo');
+  return next();
+}
+
+let server: Server;
+let base = '';
+beforeAll(async () => {
+  const app = createApp({ routes, middleware, matcher: ['/((?!assets/).*)'], distDir: dist, behindLoadBalancer: true });
+  server = createServer((req, res) => { void app(req, res); });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+});
+afterAll(() => { server.close(); rmSync(dist, { recursive: true, force: true }); rmSync(join(dist, '..', 'secret.txt'), { force: true }); });
+
+describe('the Cloud Run app server', () => {
+  it('matches routes as Vercel does: a fixed name before a [segment]', () => {
+    expect(routePattern('/api/files/[id]').test('/api/files/abc')).toBe(true);
+    expect(routePattern('/api/files/[id]').test('/api/files/abc/more')).toBe(false);
+    expect(routePattern('/api/version').test('/api/version/')).toBe(true);
+    expect(routeTable(routes).findIndex(r => r.route.path === '/api/files/list')).toBeLessThan(routeTable(routes).findIndex(r => r.route.path === '/api/files/[id]'));
+  });
+
+  it('runs Web and Node handlers, with dynamic segments and a body', async () => {
+    expect(await (await fetch(`${base}/api/files/list`)).json()).toEqual({ static: true });
+    expect(await (await fetch(`${base}/api/files/x1`)).json()).toEqual({ dynamic: '/api/files/x1' });
+    expect(await (await fetch(`${base}/api/echo`, { method: 'POST', body: 'hello' })).json()).toMatchObject({ method: 'POST', body: 'hello' });
+    expect(await (await fetch(`${base}/api/node?x=1`)).text()).toBe('node /api/node?x=1');
+  });
+
+  it('follows the middleware: its answer, next() and a same-origin rewrite only', async () => {
+    expect((await fetch(`${base}/blocked`)).status).toBe(451);
+    expect(await (await fetch(`${base}/page/about`)).json()).toEqual({ site: 'about' });
+    expect((await fetch(`${base}/elsewhere`)).status).toBe(500);
+  });
+
+  it('takes the caller\'s address and country from the load balancer only', async () => {
+    const answer = await (await fetch(`${base}/api/echo`, { headers: { 'x-forwarded-for': '6.6.6.6, 1.2.3.4, 35.0.0.1', 'x-client-region': 'sa', 'x-vercel-ip-country': 'US' } })).json();
+    expect(answer).toMatchObject({ ip: '1.2.3.4', country: 'SA' });
+    const spoofed = await (await fetch(`${base}/api/echo`, { headers: { 'x-vercel-ip-country': 'US', 'x-real-ip': '6.6.6.6' } })).json();
+    expect(spoofed.country).toBeNull();
+    expect(spoofed.ip).not.toBe('6.6.6.6');
+    expect(clientAddress({ headers: {}, socket: { remoteAddress: '10.0.0.9' } } as unknown as IncomingMessage, false)).toBe('10.0.0.9');
+  });
+
+  it('keeps every cookie and finishes waitUntil work after answering', async () => {
+    const res = await fetch(`${base}/api/cookies`);
+    expect(res.headers.getSetCookie()).toEqual(['a=1', 'b=2']);
+    finished = false;
+    expect(await (await fetch(`${base}/api/later`)).text()).toBe('sent');
+    await settlePending(1000);
+    expect(finished).toBe(true);
+  });
+
+  it('serves the built files, the single-page app, and nothing outside dist', async () => {
+    const asset = await fetch(`${base}/assets/index-abc.js`, { headers: { 'accept-encoding': 'gzip' } });
+    expect(asset.headers.get('cache-control')).toContain('immutable');
+    expect(await asset.text()).toBe('console.log(1)');
+    expect((await fetch(`${base}/sw.js`)).headers.get('cache-control')).toBe('no-cache, no-store, must-revalidate');
+    expect(await (await fetch(`${base}/settings/plan`)).text()).toContain('<title>app</title>');
+    expect((await fetch(`${base}/assets/missing.js`)).status).toBe(404);
+    expect((await fetch(`${base}/api/unknown`)).status).toBe(404);
+    expect(await (await fetch(`${base}/..%2fsecret.txt`)).text()).not.toContain('outside dist');
+    expect((await fetch(`${base}/api/broken`)).status).toBe(500);
+  });
+
+  it('builds one entry per route file, never a helper or a test', () => {
+    const files = routeFiles();
+    expect(files.length).toBeGreaterThan(70);
+    expect(files.some(file => /[\\/]_lib[\\/]|\.test\.ts$/.test(file))).toBe(false);
+    expect(files.map(routePath)).toContain('/api/haberchat/files/[id]');
+    expect(routesSource([files[0]])).toContain(`load: () => import("../..${routePath(files[0])}.ts")`);
+  });
+});

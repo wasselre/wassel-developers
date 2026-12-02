@@ -1,0 +1,17 @@
+# The image build (Dockerfile) needs the sources and the lockfile, nothing local.
+node_modules
+**/node_modules
+dist
+server/dist
+server/.generated
+.git
+.vercel
+.fleet
+.claude
+.env
+.env.*
+!.env.example
+*.log
+coverage
+test-results
+playwright-report

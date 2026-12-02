@@ -9,6 +9,11 @@ Wassel is moving every company from Supabase and Vercel in Mumbai to Google Clou
 | Setting | Where | What it does |
 |---|---|---|
 | `APP_DATA_ORIGIN`, `VITE_APP_DATA_ORIGIN` | server, browser build, worker, Edge Function secrets | The company's own stack, for example `https://test-data.app.wassel.re`. Replaces `https://<ref>.supabase.co` everywhere. Server and browser must be equal. |
+| `APP_ENVIRONMENT` | server, build | `production` on a real company. Vercel's `VERCEL_ENV` wins where it exists. |
+| `APP_COMMIT_SHA`, `APP_DEPLOYED_AT` | image | What `/api/version` reports, in place of `VERCEL_GIT_COMMIT_SHA` and `VERCEL_DEPLOYMENT_CREATED_AT`. |
+| `APP_INSTANCE` | server | The `x-wassel-instance` tag on database calls, in place of `VERCEL_REGION`. |
+| `APP_BEHIND_LOAD_BALANCER` | image (`true`) | The caller's address is taken from Google's load balancer (below). |
+| `PORT` | Cloud Run | The port the server listens on. |
 
 `APP_PROJECT_REF` stays the company's identity: its old Supabase ref. It still names the device caches, the release ledger and the credentials (below).
 
@@ -23,8 +28,38 @@ Wassel is moving every company from Supabase and Vercel in Mumbai to Google Clou
 
 The browser and the server use the same public address, so the links the server signs (files, sign-in) are links users can open.
 
+## The app server (`server/`)
+
+`server/app.ts` does for one deployment what Vercel does:
+
+1. `middleware.ts` runs first, for the paths its `config.matcher` names. Its `next()` and `rewrite()` from `@vercel/functions` are headers on the Response (`x-middleware-next`, `x-middleware-rewrite`), read by the server. A rewrite to another origin is refused.
+2. `/api/...` goes to its route file. A file with `runtime: 'edge'` gets a Web `Request`; any other gets Node's request and response, as on Vercel's Node runtime (the routes read the body themselves when `req.body` is unset). Each route is loaded on first use.
+3. Everything else is a file of `dist/`, or `index.html` for the single-page app (the `vercel.json` rewrite). Vite's hashed `assets/` are cached for a year; `sw.js` is never cached; text files are sent compressed (`server/precompress.mjs` writes `.br` and `.gz` when the image is built).
+
+`waitUntil()` from `@vercel/functions` works: the server provides the request context it reads and, on `SIGTERM`, waits up to 8 seconds for that work. **Cloud Run must keep the CPU between requests** (instance-based billing, "CPU always allocated"), or the work handed to `waitUntil()` after an answer is starved.
+
+Callers cannot set platform headers. The server removes any `x-vercel-*`, `x-middleware-*` and `x-client-region` header a caller sends, then sets:
+- `x-real-ip` and `x-forwarded-for` to the caller's address. Google's load balancer appends `<client>, <load balancer>` to `X-Forwarded-For`, so the client is the second entry from the end; anything before it came from the caller.
+- `x-forwarded-host` to the `Host` the load balancer received.
+- `x-vercel-ip-country` from the load balancer's custom request header `X-Client-Region: {client_region}` (set on the backend service), for the company website's visit counts.
+
+Build and run it locally against a built `dist/` (fake settings from `.env.example`):
+
+```bash
+npx vite build && node server/build.mjs
+node server/dist/index.js --check-routes   # every route loads, or the build fails
+PORT=5197 node server/dist/index.js
+```
+
+## The image (`Dockerfile`): one per company
+
+The browser's settings are fixed when the app is built, so each company gets its own image, built with its own `VITE_` values passed as build arguments: `APP_PROJECT_REF`, `VITE_APP_PROJECT_REF`, `APP_ORIGIN`, `APP_DATA_ORIGIN`, `VITE_APP_DATA_ORIGIN`, `SUPABASE_URL`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (public), and the optional public `VITE_` keys. The build runs `scripts/check-isolation.mjs` first, so an image for mismatched settings is never built. No server key enters the image: Cloud Run reads `SUPABASE_SERVICE_ROLE_KEY` and the provider keys from Secret Manager when the app starts.
+
+The runtime image holds only `dist/` and the bundled server (`server/dist/`), and runs as the `node` user.
+
 ## What the company's stack needs
 
 - **Gateway address.** GoTrue's `API_EXTERNAL_URL` and Storage's public URL are the stack's public address (`APP_DATA_ORIGIN`), so sign-in links and file links point there.
 - **Edge Functions.** The functions container gets `SUPABASE_URL` set to the public address (a self-run stack gives it `http://kong:8000` by default) and the secret `APP_DATA_ORIGIN`. Each function compares the two (`supabase/functions/_shared/projectOrigin.ts`) and refuses to act otherwise. "Verify JWT" is one setting for every function on a self-run stack: it is off, and each function checks the token itself.
 - **Keys.** Mint the stack's anon and service keys with a `ref` claim equal to the company's `APP_PROJECT_REF`, as hosted keys carry one. The AI worker refuses a service key whose `ref` is not its own.
+- **Rate limits.** The app's server calls the stack through the load balancer, from Cloud Run's address. A sign-in rate limit on the load balancer must not count those calls as one noisy client.

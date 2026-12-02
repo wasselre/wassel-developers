@@ -19,9 +19,10 @@ substitutions:
   _RELAY_PROJECT: ''
   _RELAY_SERVICE_ACCOUNT: ''
   _RELAY_SECRETS: ''
-  # As in app.yaml: a sandbox test may use _INGRESS=all with _ACCESS=--no-allow-unauthenticated.
+  # As in app.yaml: only through the load balancer, with no invoker check (the organisation forbids allUsers).
+  # A sandbox project outside the Dammam folder may use _INGRESS=all with _ACCESS=--invoker-iam-check.
   _INGRESS: internal-and-cloud-load-balancing
-  _ACCESS: --allow-unauthenticated
+  _ACCESS: --no-invoker-iam-check
 options:
   machineType: E2_HIGHCPU_8
   logging: CLOUD_LOGGING_ONLY

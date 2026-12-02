@@ -153,6 +153,69 @@ describe('the Cloud Run app server', () => {
     expect((await fetch(`${base}/api/version-none`)).headers.get('strict-transport-security')).toBeNull(); // plain http: none
   });
 
+  it('cancels the handler\'s stream when the client leaves, even before the handler returns, and adds no listener per wait', async () => {
+    let cancelled = 0;
+    let started!: () => void;
+    const handlerStarted = new Promise<void>(resolve => { started = resolve; });
+    let release!: () => void;
+    const returned = new Promise<void>(resolve => { release = resolve; });
+    const chunk = new Uint8Array(64 * 1024);
+    const endless = () => new ReadableStream<Uint8Array>({ pull(c) { c.enqueue(chunk); }, cancel() { cancelled++; } });
+    let sent = 0;
+    const long = () => new ReadableStream<Uint8Array>({ pull(c) { if (sent++ < 300) c.enqueue(chunk); else c.close(); } });
+    const app = createApp({
+      distDir: dist,
+      routes: [
+        { path: '/api/late', load: edge(async () => { started(); await returned; return new Response(endless()); }) },
+        { path: '/api/long', load: edge(() => new Response(long())) },
+      ],
+    });
+    let mostCloseListeners = 0;
+    const handled: Promise<void>[] = [];
+    const serverClosed: Promise<void>[] = [];
+    const local = createServer((req, res) => {
+      res.on('newListener', event => { if (event === 'close') mostCloseListeners = Math.max(mostCloseListeners, res.listenerCount('close') + 1); });
+      serverClosed.push(new Promise(resolve => res.once('close', () => resolve())));
+      handled.push(app(req, res));
+    });
+    await new Promise<void>(resolve => local.listen(0, '127.0.0.1', resolve));
+    const port = (local.address() as { port: number }).port;
+    const warnings: string[] = [];
+    const onWarning = (warning: Error) => warnings.push(warning.name);
+    process.on('warning', onWarning);
+    const settled = (promise: Promise<void>) => Promise.race([promise.then(() => true), new Promise(resolve => setTimeout(() => resolve(false), 2000))]);
+    try {
+      // The client leaves while the handler is still working; the handler then returns an endless body.
+      const early = httpRequest({ host: '127.0.0.1', port, path: '/api/late' });
+      early.on('error', () => {});
+      early.end();
+      await handlerStarted;
+      early.destroy();
+      await serverClosed[0];
+      release();
+      expect(await settled(handled[0])).toBe(true);
+      expect(cancelled).toBe(1);
+
+      // A slow reader of a long body: many waits for room, never a pile of listeners or a leak warning.
+      mostCloseListeners = 0;
+      const bytes = await new Promise<number>((resolve, reject) => {
+        httpRequest({ host: '127.0.0.1', port, path: '/api/long' }, async response => {
+          let total = 0;
+          for await (const part of response) { total += (part as Buffer).length; await new Promise(r => setTimeout(r, 1)); }
+          resolve(total);
+        }).on('error', reject).end();
+      });
+      expect(bytes).toBe(300 * chunk.length);
+      expect(await settled(handled[1])).toBe(true);
+      expect(mostCloseListeners).toBeLessThanOrEqual(5);
+      expect(warnings).not.toContain('MaxListenersExceededWarning');
+    } finally {
+      process.off('warning', onWarning);
+      release();
+      local.close();
+    }
+  });
+
   it('builds one entry per route file, never a helper or a test', () => {
     const files = routeFiles();
     expect(files.length).toBeGreaterThan(70);

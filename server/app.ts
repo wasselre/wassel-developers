@@ -164,15 +164,26 @@ async function sendResponse(req: IncomingMessage, res: ServerResponse, response:
   if (!response.body) { res.end(); return; }
   if (req.method === 'HEAD') { await response.body.cancel().catch(() => {}); res.end(); return; }
   const reader = (response.body as ReadableStream<Uint8Array>).getReader();
-  // When the client leaves, the handler's stream is cancelled (its read then ends).
+  // When the client leaves, the handler's stream is cancelled (its read then ends). A client that left
+  // before the handler returned has already had its 'close', so the response's own state is checked too.
   let left = false;
-  const onClose = () => { if (!res.writableFinished) { left = true; reader.cancel().catch(() => {}); } };
+  const leave = () => { if (!left) { left = true; reader.cancel().catch(() => {}); } };
+  const onClose = () => { if (!res.writableFinished) leave(); };
   res.once('close', onClose);
   try {
     for (;;) {
+      if (res.destroyed) { leave(); break; }
       const { done, value } = await reader.read();
       if (done || left) break;
-      if (!res.write(value)) await new Promise(resolve => { res.once('drain', resolve); res.once('close', resolve); });
+      if (!res.write(value)) {
+        // Wait for room or for the client to leave; either way both listeners go, so a long body adds none.
+        await new Promise<void>(resolve => {
+          if (res.destroyed) { resolve(); return; }
+          const settle = () => { res.off('drain', settle); res.off('close', settle); resolve(); };
+          res.on('drain', settle);
+          res.on('close', settle);
+        });
+      }
     }
     if (!left) res.end();
   } catch (error) {

@@ -3,7 +3,8 @@
 Six claude.ai skills: a guide for the whole method and one skill per step (step 6 is recorded by the step-5 skill).
 Claude works through Wassel HQ's development space («مساحة التطوير», https://hq.wassel.re) and its connection (the
 Wassel HQ connector, MCP server `wassel-hq-dev` served by the `hq-dev` function; tools in
-`control/supabase/functions/hq-dev/core.mjs`, board conventions in `docs/hq/dev-space.md`). Steps 3 and 5 also read
+`control/supabase/functions/hq-dev/core.mjs`, board conventions and the Wassel map's flow tools in
+`docs/hq/dev-space.md`). Steps 3 and 5 also read
 the app's code: this repository, branch `main` (the TEST company's code), through GitHub in claude.ai or the local
 checkout in Claude Code. Step 4 never reads the app: a flow is drafted from the business map, then compared with the
 app in step 5 (owner, 2026-12-02). HQ's screen catalogue and the screens linked to steps are not used by any skill
@@ -17,8 +18,8 @@ https://claude.ai/artifact/9sDFt2VxXEB6iFsT6DzeZH; both describe the method from
 | 1 Gather | [`wassel-gather-sources`](wassel-gather-sources/SKILL.md) | Muhammad met someone, held an interview, found a competitor, report, file or link, or wants to know what research a workspace still lacks (including the questions flows and step 3 left for an operator) |
 | 2 Map the business (skill A) | [`wassel-map-business`](wassel-map-business/SKILL.md) | Drawing the workspace's processes and steps from the sources only, arguing steps with no source, putting roles, rules and exceptions in each step's own fields, recording which operator confirmed a process |
 | 3 Sweep the app (skill B) | [`wassel-map-app`](wassel-map-app/SKILL.md) | Once per workspace (again when its code changes): read the app's code and list the jobs it runs that no process on the map covers, as facts, each a question for an operator whose answer is recorded in the report |
-| 4 Design a flow | [`wassel-design-flow`](wassel-design-flow/SKILL.md) | Drafting how one or more processes should run in Wassel, from the business map only: stations (system user, system, external party), their fields (each with a reason), checks and screen ideas, until every step, decision answer and exception has a station and Muhammad agrees it ready |
-| 5 Bring the flow into the app (skill C) | [`wassel-improve-process`](wassel-improve-process/SKILL.md) | 5a compare a ready flow with the app (code and one TEST run): each station and field «موجود», «موجود بشكل مختلف» or «غير موجود»; 5b refine both (the app's way where every decision and exception still has a place; a ticket only where the app leaves an exception nowhere, adds office work or sends the person out of Wassel); 5c tickets from stations; 5d test cases from the real exceptions and the honest status of each process |
+| 4 Design a flow | [`wassel-design-flow`](wassel-design-flow/SKILL.md) | Drafting on HQ's Wassel map how one or more processes should run in Wassel, from the business map only: stations (system user, system, external party), their fields (each with a reason), checks and screen ideas, until every step, decision answer and exception has a station and Muhammad agrees (the flow leaves `drafting`) |
+| 5 Bring the flow into the app (skill C) | [`wassel-improve-process`](wassel-improve-process/SKILL.md) | 5a compare an agreed flow with the app (code and one TEST run): each station, field and check marked «موجود», «موجود بشكل مختلف» or «غير موجود»; 5b refine both (the app's way where every decision and exception still has a place; a ticket only where the app leaves an exception nowhere, adds office work or sends the person out of Wassel); 5c tickets from stations; 5d test cases from the real exceptions and the honest status of each process |
 | 6 Prove | none (recorded with `wassel-improve-process`) | A real office has run the process in Wassel for a month: one `save_process` with Proven, explained at the end of skill C |
 
 Step 6 has no skill because it is a month of a real office's work, not a conversation with Claude; Claude's only
@@ -33,24 +34,26 @@ many-to-many, and one station can cover several steps. Status (Not usable, Works
 The rules every skill keeps: Claude decides nothing; Arabic in HQ, the user's language in chat; `get_board` before
 drawing; never claim a source says what was not read in it; stop and ask when sources disagree. Steps 2 to 4 never
 rate: every process stays Not rated until step 5. Reports written by Muhammad with Claude (the step-3 report, the
-flows, the proof reports) are never evidence for the business map.
+step-5 reports, the proof reports) and the flows on the Wassel map are never evidence for the business map.
 
-**Where things stand.** Each process carries a **stage** beside its status: `mapping` (steps 2 and 3), `designing`
-(a flow covering it is in step 4, or in 5a and 5b), `building` (5c), `testing` (5d), `ready`. A process covered by
-several flows takes the stage of the least advanced agreed flow; a Works process stays Works while a newer flow
-covering it is built, unless one of that flow's cases fails. Skill B moves no stage
-(step 3 is done once for the whole workspace and marked «اكتمل» in its report; comparing a flow in step 5 waits for
-it, drafting in step 4 does not); the design skill moves a process from `mapping` to `designing`; skill C moves the
-rest, each when Muhammad agrees. HQ still accepts `understanding` and `app_mapping`, but no skill sets them. On an HQ
-released before stages, the skills fall back to `list_processes` and skip the moves.
+**Where things stand.** A process's **stage** is its map's: `mapping`, or `mapped` (its map is enough to draft a
+flow from), set by the map skill (A) or the design skill on Muhammad's yes. The work after the map is the stage of
+the **flows** covering it, moved with `set_flow_stage` when Muhammad agrees: `drafting` (step 4) → `comparing` →
+`refining` → `building` → `testing` → `ready` (step 5, skill C). Leaving `drafting` is the agreement to the draft. A
+process is ready in Wassel when every flow covering it is. Status stays per process: Works once all its cases in all
+its flows passed, and kept while a newer flow covering it is built unless one of that flow's cases fails. Skill B
+moves no stage (step 3 is done once for the whole workspace and marked «اكتمل» in its report; comparing a flow in
+step 5 waits for it, drafting in step 4 does not). HQ refuses the old process stages (`designing`, `building`,
+`testing`, `ready`, `understanding`, `app_mapping`) since the flow layer.
 
-**Flows in HQ (for now).** HQ has no flow tools yet, so each flow is kept as one `report` source «تدفق: <title>»,
-written by Muhammad with Claude and linked to every process it covers, whose header line «المرحلة» says where the
-flow stands («مسودة», «جاهز», «مقارنة», «تنقيح», «بناء واختبار», «مكتمل»). HQ caps a summary at 50,000 characters, so
-a long flow keeps its step-5 sections in a second report «تدفق: <title> — الخطوة ٥». Its format is in each of the two skills'
-`reference/flow-report.md`. When HQ's flow layer ships (its tools, flow stages, where test cases live, tickets on
-stations), update `wassel-design-flow`, `wassel-improve-process`, the guide and this README to use it, and upload
-the new zips.
+**Flows in HQ.** Flows are kept on HQ's Wassel map with the connector's flow tools (`list_flows`, `get_flow`,
+`save_flow`, `save_flow_record`, `save_station`, `save_field`, `save_flow_question`, `set_flow_stage`,
+`mark_in_app`, `open_station_ticket`, `link_station_ticket` and their delete and order tools; `docs/hq/dev-space.md`,
+"Claude's tools for the Wassel map"). The design skill's `reference/flow-in-hq.md` says which tool holds each part of
+a flow and a station. What HQ has no place for yet (the code read, Muhammad's run on TEST, the test cases and their
+results) step 5 keeps in a report «تدفق: <flow title> — الخطوة ٥» (skill C's `reference/step5-report.md`). Flows saved
+as reports «تدفق: <title>» before the flow tools are moved into HQ by the design skill. These skills need HQ's flow
+layer (connector 1.3.0) live: upload them together with that release, not before.
 
 Each skill is self-contained (its own rules and tool list), because each is uploaded and switched on separately.
 The first draft, `wassel-process-map` (it mixed steps 2 and 3), is replaced by `wassel-map-business` and

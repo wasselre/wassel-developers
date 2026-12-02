@@ -43,8 +43,7 @@ paper). For a competitor, what it does for this workspace and what its screens s
 ## Where things stand
 
 Start every session with `list_board_processes` (`workspace`): one row per process with its stage, status,
-confirmation, steps, sources and open tickets (on an HQ without it, `list_processes`). This skill never moves a
-stage or sets a status.
+confirmation, steps, sources and open tickets. This skill never moves a stage or sets a status.
 
 ## The conversation, in order
 
@@ -98,21 +97,27 @@ End every session with a short gap report for the workspace, from `list_sources`
   «مفتوح»: each is a question for the next operator («هل تقوم المكاتب بـ…؟»). The report is read only for these
   questions, never as research. When an operator answers one, record the conversation here first, then wassel-map-app
   marks the job's answer.
-- **Questions from flows:** the open questions in the flows (reports whose title starts with «تدفق:», their section
-  «أسئلة مفتوحة») marked for an operator and still «مفتوح», each with its flow. The flows are read only for these questions, never as research.
-  When an operator answers one, record the conversation here first; then the map is corrected if needed
-  (wassel-map-business) and wassel-design-flow marks the question answered.
+- **Questions from flows:** the open questions of the workspace's flows (`list_flows` for the flows and their open
+  question counts, `get_flow` for the questions) that are for an operator (`askOf: "operator"`) and have no answer
+  yet, each with its flow and number. A report titled «تدفق: …» without «— الخطوة ٥», whose summary does not start
+  with «نُقل إلى خريطة وصل», is a flow from before HQ had flow tools: read its section «أسئلة مفتوحة» the same way
+  until it is moved into HQ. The flows are read only for these questions, never as research. When an operator
+  answers one, record the conversation here first; then the map is corrected if needed (wassel-map-business), and the
+  answer is recorded on the question by wassel-design-flow if it was raised while drafting (its `raisedStage` is
+  `drafting`), or by wassel-improve-process if it was raised at any later stage.
 
-Do not count the reports later steps write as research (`details.author` «Muhammad with Claude»: the step-3 report
-«خريطة التطبيق …», the flows «تدفق: …», the proof reports «إثبات: …»): they describe Wassel's app or a design for
-it, not the business. Sources Muhammad records here never use that author.
+Do not count what later steps write as research: the reports written by Muhammad with Claude (`details.author`
+«Muhammad with Claude»: the step-3 report «خريطة التطبيق …», the step-5 reports and old report flows «تدفق: …», the
+proof reports «إثبات: …») and the flows on HQ's Wassel map. They describe Wassel's app or a design for it, not the
+business. Sources Muhammad records here never use that author.
 
 Say it as facts and counts («مشغّل واحد فقط تمت مقابلته»), and suggest who to meet next only as a question. The
 current app is not gathered here: step 3 (wassel-map-app) reads its code.
 
 ## Tools used (exact names)
 
-`list_workspaces`, `list_sources` (`kind`, `workspace`, `search`), `get_source` (`id`), `save_source` (`id`, `kind`,
+`list_workspaces`, `list_board_processes` (`workspace`), `list_flows` (`workspace`), `get_flow` (`id`; only its
+open questions), `list_sources` (`kind`, `workspace`, `search`), `get_source` (`id`), `save_source` (`id`, `kind`,
 `title`, `summary`, `url`, `details`, `consent`, `links`, `version`), `link_source` (`sourceId`, `kind`, `id`,
 `note`), `unlink_source`, `upload_file` (`ownerKind`, `ownerId`, `role`, `name`, `mime`, `data` base64),
 `get_file_url` (`id`), `transcribe_recording` (`sourceId`, `fileId`, `check`), `save_transcript` (`sourceId`,

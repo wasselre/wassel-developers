@@ -55,8 +55,8 @@ picture are not evidence of what the app does. The code is.
 ## Where things stand
 
 Step 3 is done once for the whole workspace and moves no stage. Start with `list_board_processes` (`workspace`) for
-the processes on the map; on an HQ without it, use `list_processes`. Step 4 (drafting flows) does not wait for step
-3; step 5 (comparing a flow with the app) does: it needs this step's report marked «اكتمل».
+the processes on the map. Step 4 (drafting flows) does not wait for step 3; step 5 (comparing a flow with the app)
+does: it needs this step's report marked «اكتمل».
 
 ## The conversation, in order
 
@@ -145,8 +145,8 @@ paths>`). Say what changed, then sections 2 to 4 again.
 
 ## Tools used (exact names)
 
-HQ, read: `list_workspaces`, `list_board_processes` (`workspace`), `list_processes` (`workspace`), `get_board`
-(`workspace`), `list_sources` (`workspace`, `search`), `get_source` (`id`).
+HQ, read: `list_workspaces`, `list_board_processes` (`workspace`), `get_board` (`workspace`), `list_sources`
+(`workspace`, `search`), `get_source` (`id`).
 HQ, write: `save_source` (the report).
 Code: the repository, as "Reading the code" says.
 Not used here: every screen tool (`list_screens`, `link_step_screens`, `decide_screen`, `save_screen_view`,

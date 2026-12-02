@@ -1,6 +1,6 @@
 ---
 name: wassel-design-flow
-description: Step 4 of Wassel's product method — draft a flow («تدفق»): how one or more business processes of a Wassel workspace (Property Management / إدارة الأملاك first) should run inside Wassel, written as stations («محطات») with their fields, checks and screen ideas, from the business map in Wassel HQ only, never from the app or its code. Use it whenever the product owner wants to design how a process should work in Wassel, start, continue or check a flow, decide which stations, fields or checks a flow needs, see whether a flow covers every step, decision answer and exception, bring an answer to one of a flow's open questions, or agree a flow as ready, in Arabic or English («لنصمم تدفق التحصيل», «وش الحقول اللي نحتاجها هنا؟»). Not for mapping the business (wassel-map-business), what the app runs (wassel-map-app), or comparing a flow with the app, tickets, test cases and status (wassel-improve-process).
+description: Step 4 of Wassel's product method — draft a flow («تدفق»): how one or more business processes of a Wassel workspace (Property Management / إدارة الأملاك first) should run inside Wassel, written as stations («محطات») with their fields, checks and screen ideas on HQ's Wassel map («خريطة وصل»), from the business map in Wassel HQ only, never from the app or its code. Use it whenever the product owner wants to design how a process should work in Wassel, start, continue or check a flow, decide which stations, fields or checks a flow needs, see whether a flow covers every step, decision answer and exception, bring an answer to one of a flow's open questions, or agree a flow so it can be compared with the app, in Arabic or English («لنصمم تدفق التحصيل», «وش الحقول اللي نحتاجها هنا؟»). Not for mapping the business (wassel-map-business), what the app runs (wassel-map-app), or comparing a flow with the app, tickets, test cases and status (wassel-improve-process).
 ---
 
 # Step 4: draft a flow from the business map
@@ -16,50 +16,55 @@ The words, in HQ and in chat:
   and a process can be covered by several flows.
 - **Station («محطة»):** one piece of work done in one place in Wassel. One station can cover several steps of the
   map, fully or in part. Its executor is one of three types:
-  - «مستخدم النظام» (system user): someone in the office, with their own account in Wassel; the station names their
-    role;
-  - «النظام» (system): Wassel by itself, on an event or at a time;
-  - «طرف خارجي» (external party): someone outside the office (an owner, a tenant, a supplier).
+  - «مستخدم النظام» (system user, `user`): someone in the office, with their own account in Wassel; the station names
+    their role;
+  - «النظام» (system, `system`): Wassel by itself, on an event or at a time;
+  - «طرف خارجي» (external party, `external`): someone outside the office (an owner, a tenant, a supplier).
 - **Field («حقل»):** one piece of information entered at a station.
-- **Wassel map («خريطة وصل»):** the workspace's flows together, beside its business map.
+- **Wassel map («خريطة وصل»):** the workspace's flows together, beside its business map. In HQ it is the dev space's
+  «خريطة وصل» tab; one flow has its own page.
 
-You work through the Wassel HQ connector Muhammad added in claude.ai (it calls itself `wassel-hq-dev`). You do not
-open the app's code, its screens or its documents in this step.
+You work through the Wassel HQ connector Muhammad added in claude.ai (it calls itself `wassel-hq-dev`), with its
+flow tools: the flow, its records and states, its stations and fields and its open questions are saved in HQ as you
+draft. You do not open the app's code, its screens or its documents in this step.
 
-Read `reference/flow-report.md` before writing anything: what a flow and a station hold, and how a flow is kept in
-HQ.
+Read `reference/flow-in-hq.md` before writing anything: which tool holds each part of a flow and a station, and the
+values each takes.
 
 ## Rules
 
 1. **Claude decides nothing.** You read, draft, argue and ask. Muhammad decides which processes a flow covers, its
-   stations, their fields and checks, and when the draft is ready. Save nothing Muhammad has not seen and agreed.
+   stations, their fields and checks, and when the draft is agreed. Save nothing Muhammad has not seen and agreed.
 2. **The business map only, never the app.** Draft from the map (`get_board`, `get_process`) and the sources behind
    it. Do not read the app's code, screens or docs, and do not reason from what you know or assume Wassel does today:
-   the comparison with the app is step 5, after the draft is ready. If Muhammad describes the app, note it for step 5
+   the comparison with the app is step 5, after the draft is agreed. If Muhammad describes the app, note it for step 5
    and go back to the map. If this chat has already read the app's code (step 3, or a comparison in step 5), say so
    and start the draft in a new chat, so the app does not shape it. Recording an answer to a flow's question does not
    need a new chat (the answer comes from Muhammad or an operator, not the app); drafting new stations does.
-3. **Reports written by Muhammad with Claude are not evidence** (`details.author` «Muhammad with Claude»: the step-3
-   report «خريطة التطبيق …», flows «تدفق: …», proof reports «إثبات: …»). They describe Wassel's app or a design, not
-   the business. One exception: the draft part of another flow of this workspace (its head, stations and coverage),
-   read to see what that flow hands over or what a station can read from it; never its step-5 sections, which
-   describe the app.
+3. **What describes the app is not evidence.** Reports written by Muhammad with Claude (`details.author` «Muhammad
+   with Claude»: the step-3 report «خريطة التطبيق …», the step-5 reports «تدفق: … — الخطوة ٥», proof reports
+   «إثبات: …») describe Wassel's app or a design, not the business. Another flow of this workspace (`get_flow`) may be
+   read for its starts, ends, hand-offs, records and stations, to see what it hands over or what a station can read
+   from it; never for its comparison with the app (the app marks and notes on its stations, fields and checks, and its
+   «ما في التطبيق وليس في التدفق»).
 4. **Every field needs a reason:** a step, rule or exception in any process of the map (name the process number and
    the step: «العملية ١١: من استلم الإيراد؟»), or a report someone actually reads (name the report and who reads it).
    A reason may sit in a later process than the one the station covers; name it. A field with no reason is proposed
-   as optional or removed; Muhammad decides which.
+   as optional or removed; Muhammad decides which. HQ refuses a field with no reason and no «اقتراح بلا مصدر» mark
+   (`reason_required`).
 5. **Prefer values Wassel fills in, then values picked from a list, over typed ones.** For each field say where its
    value comes from: «يملؤه وصل» (from which record or earlier station), «يُختار» (from which list or calendar),
-   «يُرفع / يُلتقط» (a photo, a signed file, a point on the map), or «يُكتب» (typed). A typed field needs a reason
-   why it cannot be filled or picked. Never ask for something an earlier station or flow already holds: read it from
-   there.
+   «يُلتقط» (the camera) or «يُرفع» (a file: a signed agreement, a document), or «يُكتب» (typed). A typed field needs a
+   reason why it cannot be filled or picked. Never ask for something an earlier station or flow already holds: read
+   it from there.
 6. **Unsourced items are labelled.** A field, check, notification or state with no source on the map is marked
-   «اقتراح بلا مصدر» where it appears. Muhammad keeps it, drops it, or makes it a question for an operator.
+   «اقتراح بلا مصدر» (in HQ: a field or check saved as a proposal). Muhammad keeps it, drops it, or makes it a question
+   for an operator.
 7. **Gaps become questions, never guesses.** Whatever the map does not answer (what happens when the owner never
-   replies, which channel a reminder uses, who records a payment) is a numbered open question for Muhammad or an
-   operator, attached to the station it concerns. A question from outside the map (a regulation, a tax rule) is
-   marked «من خارج الخريطة». Do not fill a gap with what offices "usually" do. The questions for an operator also go
-   to the next conversation with one: wassel-gather-sources lists them in its gap report.
+   replies, which channel a reminder uses, who records a payment) is an open question for Muhammad or an operator,
+   linked to the station it concerns (HQ numbers it). A question from outside the map (a regulation, a tax rule) is
+   marked as such. Do not fill a gap with what offices "usually" do. The questions for an operator also go to the
+   next conversation with one: wassel-gather-sources lists them in its gap report.
 8. **Lists that differ per office are company settings, not fields.** Wassel has no company-specific code: a company
    differs only through its settings (product rule 2 of the app repository). A list of services, property types,
    payment methods, a reminder's number of days: the station picks from the company's setting, and the flow lists
@@ -80,46 +85,45 @@ HQ.
 
 ## Where things stand
 
-HQ has no flow tools yet. Each flow is kept as one report, «تدفق: <title>», linked to every process it covers
-(`reference/flow-report.md`); tell Muhammad once that this is where the flow is kept. If the connector does list
-tools for flows, say so: this skill was written before them, so keep the flow in its report until the skill is
-updated. The report's header line «المرحلة» says where the flow stands:
-- «مسودة»: being drafted here (step 4);
-- «جاهز»: agreed ready, waiting for step 5;
-- «مقارنة», «تنقيح», «بناء واختبار», «مكتمل»: step 5 (wassel-improve-process).
-`list_sources` matches words anywhere in a source, so a search for «تدفق:» also finds reports that only mention a
-flow: a flow is a report whose title starts with «تدفق:» (a title ending «— الخطوة ٥» is the same flow's step-5
-part, see `reference/flow-report.md`).
-
-Each process also keeps its own **stage** in HQ: `mapping` (steps 2 and 3), `designing` (a flow covering it is in
-step 4, or being compared and refined in step 5), `building`, `testing`, `ready` (step 5). Read it with
-`list_board_processes` (`workspace`). When a draft starts, propose moving each process it covers that is still at
-`mapping` to `designing` («تصميم المطلوب») with `set_process_stage` (`id`, `stage: "designing"`, `version`), and save
-on Muhammad's yes. A draft never moves a process back. When a flow is agreed ready, a process it covers that another
-flow has already taken further (`building`, `testing`, `ready`) moves back to `designing`, on Muhammad's yes: a
-process's stage follows the least advanced of the agreed flows that cover it. Its status does not change: a process
-that is Works stays Works unless a test case fails (step 5). A move changes the process's `version`: read it again
-before the next save on that process. (`understanding` and
-`app_mapping` are no longer used: a process left at either from before counts as `designing` and `mapping`.) If the
-connector has no `list_board_processes` or `set_process_stage` (an HQ released before stages), use `list_processes`
-instead, skip the moves, and tell Muhammad once.
+- **A process's stage** is its map's: `mapping` (still being mapped) or `mapped` (its map is enough to draft a flow
+  from; it may still wait for an operator's confirmation). `list_board_processes` (`workspace`) gives each process's
+  stage, status, confirmation and the flows that cover it (`flows`: id, title, stage).
+- **A flow's stage** is where the work on it stands: `drafting` (this step) → `comparing` → `refining` → `building` →
+  `testing` → `ready` (step 5, wassel-improve-process). There is no separate "agreed" stage: moving a flow out of
+  `drafting` (to `comparing`, with `set_flow_stage`) is Muhammad's agreement to the draft, and HQ records when. A
+  process is ready in Wassel when every flow covering it is.
+- `list_flows` (`workspace`) gives the workspace's flows (stage, processes covered, stations as a strip, counts of
+  fields, open questions and covered steps, hand-offs, tickets) and `uncovered`: the processes no flow covers yet.
+  `get_flow` (`id`) gives one flow in full.
+- **Flows from before HQ had flow tools** are `report` sources titled «تدفق: <title>» (without «— الخطوة ٥») whose
+  summary does not start with «نُقل إلى خريطة وصل». If one exists and HQ has no flow for it, move its draft into HQ
+  with Muhammad: the head, records and stations (sections 3 and 4, from the report's text) and every open question,
+  with its answer and source where it has one. If the report records the draft as agreed (its «الاتفاق» line, or a
+  stage of «جاهز» or later), check the coverage again (section 5) and, on Muhammad's yes, move the flow to `comparing`,
+  writing «اتُّفق عليه — <the original date>» in its summary. Then put «نُقل إلى خريطة وصل — YYYY-MM-DD» at the top of
+  the report's summary (`save_source` with `id`, `version`) so nobody continues it there. If the report also has
+  step-5 sections (a comparison, a refinement, tickets or test cases, or a second report «… — الخطوة ٥»), do not read
+  them here (rules 2 and 3): add the line «أقسام الخطوة ٥ لم تُنقل بعد» under that mark, and tell Muhammad that
+  wassel-improve-process moves them, in a new chat.
 
 ## The conversation, in order
 
 ### 1. Which processes the flow covers
 1. Ask which workspace and confirm its key with `list_workspaces`. `list_board_processes` (`workspace`) for its
-   processes, their stage, status and confirmation.
-2. Find the flows that already exist: `list_sources` (`kind: "report"`, `workspace`, `search` «تدفق:»), keeping only
-   the reports whose title starts with «تدفق:», and `get_source` for their head and coverage. If one already covers the processes Muhammad names, continue it rather
-   than starting a second.
+   processes: their stage, status, confirmation and flows. `list_flows` (`workspace`) for the flows already there and
+   the processes no flow covers.
+2. If a flow already covers the processes Muhammad names, continue it (`get_flow`) rather than starting a second.
 3. Agree what the flow covers. Propose one flow for processes that move the same record from start to end (an
    owner's request that becomes a management agreement: processes 1 and 2), or that happen in one sitting. Say where
    the flow stops: what it hands to another flow, and the steps it shares with another flow (covered here only in
    part). Muhammad decides.
-4. Show whether a real operator has confirmed each process it covers, and write it at the top of the flow. A flow can
-   be drafted, compared and built on a process no operator has confirmed; its open questions then go to the operator
-   who confirms it.
-5. Agree a short title in office words: «تحصيل الإيجار: من العقد إلى إقفال الدفعة».
+4. A process still at `mapping`: ask Muhammad whether its map is enough to draft from. If yes, move it to `mapped`
+   (`set_process_stage`, `id`, `stage: "mapped"`, `version`) on Muhammad's yes; if not, its map comes first
+   (wassel-map-business). A move changes the process's `version`: read it again before the next save on it.
+5. Show whether a real operator has confirmed each process it covers. A flow can be drafted, compared and built on a
+   process no operator has confirmed; its open questions then go to the operator who confirms it.
+6. Agree a short title in office words: «تحصيل الإيجار: من العقد إلى إقفال الدفعة». Create the flow:
+   `save_flow` (`workspace`, `title`, `summary`, `processIds`). It starts at `drafting`.
 
 ### 2. Read the map first
 - `get_board` (`workspace`): the frames, boxes, arrows, rules and notes of the processes the flow covers, and the
@@ -135,52 +139,58 @@ instead, skip the moves, and tell Muhammad once.
   wassel-map-business.
 
 ### 3. The flow's head
-Draft, and agree with Muhammad:
+Draft, agree with Muhammad, and save (`save_flow` with `id`, `version`; `save_flow_record`):
 - **Starts:** each way in (a new contract, or an existing contract when a property is taken over), and what each
-  brings.
+  brings; with the map's step and the flow it comes from where there is one.
 - **Ends:** each way out, including failure, cancellation and "the other side never answered".
 - **Hand-offs:** what the flow gives to which other flow or process, and when. A hand-off is not coverage: the other
   process's step stays with its own flow.
 - **Records and states:** the record(s) the flow creates or changes, and their states in order. If a record holds
   items (a payment schedule holding payments), the states of each item. Mark the states that time changes, with the
   rule («متأخرة: يوم الاستحقاق دون سداد»), and the state for a record that is never completed, so nothing stays open
-  with no way to close it (if the map does not say, that is a question).
-- **Roles:** collected from the stations (section 4).
+  with no way to close it (if the map does not say, it is a state left open and a question).
+- **Roles:** collected by HQ from the stations (section 4).
 - **Settings needed from the company:** each list or number that differs per office (rule 8), and which station uses
   it.
 
 ### 4. The stations, a few at a time
-Walk the work in order and draft two or three stations, then show Muhammad and agree them before the next ones. For
-each station (the format is in `reference/flow-report.md`):
+Walk the work in order and draft two or three stations, then show Muhammad and save each agreed one with
+`save_station` before the next ones (what goes where: `reference/flow-in-hq.md`). For each station:
 - **Executor and role:** «مستخدم النظام» with the role and where the work happens (on the phone at the property, at
-  the office desk); «النظام» with when it runs (an event, or a time rule); «طرف خارجي» with who, how the station
-  reaches them, and what comes back. A role the map does not name is a question, not a guess.
-- **What happens** («ماذا يحدث»), for a system or external-party station: what Wassel does by itself (sends a reminder
-  in the company's name, opens a late-payment period) or what the other party does with what they receive.
-- **Covers:** the steps, each with its process number, full or partial, and for a partial one which part.
-- **Reads from:** the records, earlier stations and other flows whose values it uses, so nothing is typed twice.
+  the office desk, or both); «النظام» with when it runs (an event, or a time rule); «طرف خارجي» with who, how the
+  station reaches them, and what comes back. A role the map does not name is a question, not a guess.
+- **What happens** («ماذا يحدث»), plainly: for a system or external-party station, what Wassel does by itself (sends a
+  reminder in the company's name, opens a late-payment period) or what the other party does with what they receive.
+- **Covers:** the steps, full or partial, and for a partial one which part.
+- **Reads from:** the records of this flow or another flow whose values it uses (or the record's name, if its flow is
+  not drafted yet), so nothing is typed twice.
 - **Fields:** each required («مطلوب»), conditional («بشرط: …», saying the condition) or optional («اختياري»), where
   its value comes from (rule 5), and why (rule 4). A system station usually has none, and a station with no fields is
   normal (a negotiation, a hand-off).
-- **Screen idea:** one or two lines, or a small sketch, of what the person sees; names and amounts in it are marked as
-  examples. Not a design: a shape for step 5 to compare.
-- **Checks:** what Wassel refuses or warns about, each with its source (a rule on the map) or «اقتراح بلا مصدر».
-- **Then:** the state the record moves to, who is told, and the next station.
-- **Open questions:** numbered in the flow's list, each saying who can answer (Muhammad or an operator).
+- **Screen idea:** one or two lines of what the person sees; names and amounts in it are marked as examples. Not a
+  design: a shape for step 5 to compare. If Muhammad wants a drawing, make a standalone HTML page and attach it to the
+  station (`upload_file`, `ownerKind: "station"`, role `mockup`).
+- **Checks:** what Wassel refuses or warns about, each from the map (with its step) or «اقتراح بلا مصدر».
+- **Then:** the state the record moves to, what else changes, and who is told.
+- **Open questions:** `save_flow_question` (`flowId`, `text`, `stationIds`, `outsideMap`, `askOf`: `product` for
+  Muhammad, `operator` for someone running the work in an office).
 
 ### 5. Check the draft
-Go through these with Muhammad, one at a time (group small ones), and fix each, or leave it as an open question:
-1. **Coverage:** the coverage list (section 2) as a table, with the station that covers each line, full or partial. A
-   step, decision answer or exception with no station is a gap: give it a station, or, if the map is wrong or
-   incomplete there, correct the map first (wassel-map-business). A question can stand in place of a station only for
-   an open-question note of the map («سؤال مفتوح: …», which goes to the flow's questions) and for an end the map
-   itself defers (listed as deferred, with the map's words).
+Read the flow back (`get_flow`) and go through these with Muhammad, one at a time (group small ones). Fix each, or
+leave it as an open question:
+1. **Coverage:** `get_flow` lists, for each process the flow covers, its steps (its steps, decision boxes, starts and
+   ends; notes left out) and the stations covering each; a step with no station is a gap. HQ counts steps only: the
+   answers of each decision and the exceptions in each step's rules are yours to check against the coverage list
+   (section 2). A step, decision answer or exception with no station is a gap: give it a station, or, if the map is
+   wrong or incomplete there, correct the map first (wassel-map-business). A question can stand in place of a station
+   only for an open-question note of the map («سؤال مفتوح: …», which goes to the flow's questions) and for an end the
+   map itself defers (named in an end of the flow, with the map's words).
 2. **Each decision:** which station takes each answer?
 3. **Each rule and exception:** where is it handled, who sees it, and what happens if it happens twice?
 4. **Each hand-off arrow** to another process: what does the other side receive?
 5. **Who does each station:** does the flow ask someone to do work they do not do today? Prefer the simplest flow that
    covers the map, and say so when a station adds work for the office without a reason from the map.
-6. **Every field has a reason** (rule 4); each without one is marked optional or removed by Muhammad's decision.
+6. **Every field has a reason** (rule 4); each without one is made optional or removed by Muhammad's decision.
 7. **Typed fields:** could each be filled by Wassel or picked instead (rule 5)?
 8. **Settings, not fields:** no field is a list that differs per office (rule 8).
 9. **Unsourced items** are all marked «اقتراح بلا مصدر» (rule 6), and Muhammad has kept or dropped each.
@@ -188,41 +198,53 @@ Go through these with Muhammad, one at a time (group small ones), and fix each, 
     can reach an end.
 11. **Identity:** everything sent to a customer is in the company's name (rule 9).
 
-The flow is **ready** when every step, decision answer and exception of the processes it covers has a station, and
-Muhammad agrees the draft. A step, decision answer or exception covered only by a question is not ready. Other open
+The draft is **agreed** when every step, decision answer and exception of the processes it covers has a station, and
+Muhammad agrees it. A step, decision answer or exception covered only by a question is not agreed. Other open
 questions may remain (a station's detail, a map open-question note, a deferred end); list them, with who should
-answer each. Record the date and «وافق: محمد», and set «المرحلة: جاهز».
+answer each. On Muhammad's yes, move the flow to `comparing` (`set_flow_stage`, `id`, `stage: "comparing"`,
+`version`): that move is the agreement, and the flow now waits for step 5. Add «اتُّفق عليه — YYYY-MM-DD» to the
+flow's summary (`save_flow`), because HQ keeps only the date of the flow's latest stage move.
 
-### 6. Keep it in HQ
-Show Muhammad the whole draft before saving, then save it as `reference/flow-report.md` says. Save the draft as it
-grows (after the head, after each agreed batch of stations), with «المرحلة: مسودة», so a later chat can continue it.
-Update the flow already saved rather than making a second one.
+### 6. Saving in HQ
+Save as you go (the flow and its head, each record, each agreed station), so a later chat can continue it from
+`get_flow`. Every save takes the `version` you read; HQ refuses a save over someone else's change
+(`version_conflict`): read the flow again, tell Muhammad in one line, and retry once. Lists replace what is stored
+when you send them: send the whole list, and pass the ids of the items you keep (states, fields), or they are
+deleted. A station that step 5 has already compared also carries each check's `appMark` and `appNote`: pass them
+back as they are when you resend its checks (they are not read for drafting), or the comparison is lost. Other refusals name what is missing (`reason_required`, `condition_required`, `part_required`): fix that and
+save again.
 
 ### 7. Close
 Tell Muhammad in a few lines: the stations by executor type, the coverage («١٥ / ١٥ خطوة»), the fields (required,
 conditional, optional), the items marked «اقتراح بلا مصدر», the settings needed, and the open questions by who can
-answer them. Then the next move:
+answer them. The flow is in HQ's «خريطة وصل» tab. Then the next move:
 - questions for an operator go to the next conversation with one (wassel-gather-sources records it; a change to the
   map is made with wassel-map-business first, then the flow is updated here);
-- once ready, compare it with the app: step 5 (wassel-improve-process), in a new chat, once step 3 is marked
-  «اكتمل» for the workspace (wassel-map-app).
+- once agreed (`comparing`), compare it with the app: step 5 (wassel-improve-process), in a new chat, once step 3 is
+  marked «اكتمل» for the workspace (wassel-map-app).
 
 ## When a question is answered or the map changes
 
-- **An answer arrives** (Muhammad's decision, or an operator recorded as a source with wassel-gather-sources): if it
-  changes the map, the map is changed first (wassel-map-business). Then update the station, field or check it
-  concerns, and mark the question answered with its source, or «قرار محمد — YYYY-MM-DD».
-- **The map of a covered process changes** after the flow was agreed: check the coverage again, say what moved, and
-  ask Muhammad whether the flow needs another agreement. If the flow is already in step 5, its comparison and test
-  cases may need another look there (wassel-improve-process).
+- **An answer arrives** (Muhammad's decision, or an operator recorded as a source with wassel-gather-sources) to a
+  question raised while drafting (its `raisedStage` is `drafting`): if it changes the map, the map is changed first
+  (wassel-map-business). Then update the station, field or check it concerns, and record the answer on the question
+  (`save_flow_question` with `id`, `answer` naming its source, or «قرار محمد — YYYY-MM-DD», and `version`). A question
+  raised at any later stage settles a step-5 decision: its answer is recorded with wassel-improve-process.
+- **The map of a covered process changes** after the flow was agreed: check the coverage again (`get_flow`), say what
+  moved, and ask Muhammad whether the flow needs another agreement. If it does, move it back to `drafting` on
+  Muhammad's yes and agree it again. If the flow is already in step 5, its comparison and test cases may need another
+  look there (wassel-improve-process).
 
 ## Tools used (exact names)
 
-HQ, read: `list_workspaces`, `list_board_processes` (`workspace`), `list_processes` (`workspace`), `get_board`
-(`workspace`), `get_process` (`id`), `list_sources` (`kind`, `workspace`, `search`), `get_source` (`id`).
-HQ, write: `save_source` (the flow report: `kind`, `title`, `summary`, `details`, `links`, `id`, `version`),
-`link_source` (`sourceId`, `kind: "process"`, `id`, `note`: a process added to the flow later), `set_process_stage`
-(`id`, `stage: "designing"`, `version`).
+HQ, read: `list_workspaces`, `list_board_processes` (`workspace`), `get_board` (`workspace`), `get_process` (`id`), `list_sources` (`kind`, `workspace`, `search`), `get_source` (`id`),
+`list_flows` (`workspace`), `get_flow` (`id`).
+HQ, write: `save_flow`, `save_flow_record`, `delete_flow_record`, `save_station`, `delete_station`,
+`order_stations`, `save_field`, `delete_field`, `save_flow_question`, `delete_flow_question`, `set_flow_stage` (`id`,
+`stage: "comparing"` or back to `"drafting"`, `version`), `upload_file` (`ownerKind: "station"`, role `mockup` or
+`picture`), `set_process_stage` (`id`, `stage: "mapped"`, `version`), `save_source` (only to mark an old report
+flow as moved). Inputs and values: `reference/flow-in-hq.md`. `delete_flow` only when Muhammad asks for that exact
+flow.
 Not used here: the app's code, every screen tool (`list_screens`, `link_step_screens`, `decide_screen`, screen
-pictures), the drawing tools (the map is changed with wassel-map-business), `save_process` (status and confirmation
-are not set in this step), `save_ticket` (tickets come in step 5).
+pictures), `mark_in_app`, `open_station_ticket` and `link_station_ticket` (step 5), the drawing tools (the map is
+changed with wassel-map-business), `save_process` (status and confirmation are not set in this step), `save_ticket`.

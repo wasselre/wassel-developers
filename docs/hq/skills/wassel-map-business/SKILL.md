@@ -17,9 +17,10 @@ Read `reference/board.md` before your first drawing: box kinds, coordinates, the
 1. **Sources only. Never look at the app.** Do not read the app's code or its screens, and do not reason from what
    the app does. Step 3 (wassel-map-app) reads the code for jobs the map lacks. If Muhammad describes the app, say
    that belongs to step 3. Steps 3 to 6 keep their results as `report` sources written by Muhammad with Claude
-   (`details.author` «Muhammad with Claude»): the step-3 report («خريطة التطبيق …»), the flows of the Wassel map
-   («تدفق: …») and the proof reports («إثبات: …»). They describe Wassel's app or a design for it, not the business:
-   never read any report with that author as evidence, and never count it as a box's source. A job the step-3 report
+   (`details.author` «Muhammad with Claude»: the step-3 report «خريطة التطبيق …», the step-5 reports and old report
+   flows «تدفق: …», the proof reports «إثبات: …»), and step 4 keeps flows on HQ's Wassel map («خريطة وصل»). They
+   describe Wassel's app or a design for it, not the business: never read any of them as evidence, and never count
+   one as a box's source. A job the step-3 report
    lists is drawn only once a real operator's source says offices do it. A question a flow raised changes the map
    only through its answer: an operator's source, or Muhammad's decision recorded in the box's note («قرار محمد: …»),
    never the flow itself.
@@ -43,19 +44,20 @@ Read `reference/board.md` before your first drawing: box kinds, coordinates, the
 ## Where things stand
 
 Start every session with `list_board_processes` (`workspace`): one row per process with its stage, status,
-confirmation, steps, sources and open tickets (on an HQ without it, `list_processes`). A new process starts at the
-stage `mapping` by itself; this skill moves no stage forward. When the main processes are agreed (section 5 done),
+confirmation, steps, sources, open tickets and the flows that cover it. A process's stage is its map's: a new process starts at `mapping`; it is `mapped` when Muhammad agrees its map is
+enough to draft a flow from (it may still wait for an operator's confirmation). Propose that move when a process's
+check (section 5) is done, and save it on Muhammad's yes: `set_process_stage` (`id`, `stage: "mapped"`, `version`).
+If a `mapped` process's map is reopened for real work, move it back to `mapping` on Muhammad's word. A move changes
+the process's `version`: read it again before the next save on that process. When the main processes are `mapped`,
 tell Muhammad the workspace is ready for step 3 (wassel-map-app, once for the whole workspace) and step 4 (flows,
 wassel-design-flow).
 
-**Before changing a step of a process that flows already cover** (the flows are reports whose title starts with
-«تدفق:», linked to the processes they cover: `list_sources` with `kind: "report"`, `search` «تدفق:»): read their
-coverage and fields
-(`get_source`) for the stations that cover the step and the fields that cite it as their reason. Read only those
-parts, never as evidence (rule 1). Tell Muhammad which flows are affected: their stations, and in step 5 their
-comparison and test cases, may need another look (wassel-design-flow, wassel-improve-process). Move the process back
-to `mapping` with `set_process_stage` (`id`, `stage: "mapping"`, `version`) only if Muhammad says so; it changes the
-process's `version`: read it again before the next save on that process.
+**Before changing a step of a process that flows already cover** (its `flows` in `list_board_processes`): read those
+flows (`get_flow`) for the stations that cover the step. A field anywhere in the workspace may cite the step as its
+reason, so also look through the workspace's other flows (`list_flows`, then `get_flow`) for fields whose reason is
+this step. Read only that, never as evidence (rule 1). Tell Muhammad which flows and stations are affected: an agreed
+flow may need another agreement (wassel-design-flow), and one in step 5 its comparison and test cases
+(wassel-improve-process).
 
 ## The conversation, in order
 
@@ -127,13 +129,13 @@ A short summary in chat: processes, steps, decisions, open questions, boxes with
 
 ## Tools used (exact names)
 
-Read: `list_workspaces`, `list_board_processes` (`workspace`), `get_board` (`workspace`), `list_processes` (`workspace`), `get_process` (`id`),
-`list_sources` (`kind`, `workspace`, `search`), `get_source` (`id`; for a flow, only which stations and fields a
-step you change touches).
+Read: `list_workspaces`, `list_board_processes` (`workspace`), `get_board` (`workspace`), `get_process` (`id`),
+`list_sources` (`kind`, `workspace`, `search`), `get_source` (`id`), `list_flows` (`workspace`) and `get_flow` (`id`):
+only which stations and fields a step you change touches.
 Draw: `add_board_process`, `add_board_box`, `draw_arrow`, `link_processes`, `unlink_processes`, `save_box_text`,
 `move_on_board`, `save_step` (`id`, `roles`, `rules`, `exceptions`, `version`: a step's roles, rules and exceptions)
 (arguments in `reference/board.md`).
-Stage: `set_process_stage` (`id`, `stage: "mapping"`, `version`), only to move a process back, on Muhammad's word.
+Stage: `set_process_stage` (`id`, `stage: "mapped"` or `"mapping"`, `version`), on Muhammad's yes.
 Evidence: `link_source` (`sourceId`, `kind: process | step`, `id`, `note`), `unlink_source`.
 Confirmation: `save_process` (`id`, `confirmed`, `confirmedSource`, `confirmedNote`, `version`).
 Remove only what Muhammad asks to remove: `delete_step` (`id`), `delete_process` (`id`, which also deletes its steps

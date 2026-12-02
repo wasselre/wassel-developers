@@ -1,5 +1,5 @@
 // Asks a running service's health address (docs/cloud-run.md): 200, {"ok":true}, and the commit
-// it was built from when one is given. Used by the HQ and relay image builds.
+// it was built from when one is given. Used by the HQ image build (and the relay's, once that is merged).
 //   node server/health.mjs <address> [expected commit]
 const [address, commit = ''] = process.argv.slice(2);
 for (let i = 0; i < 30; i++) {

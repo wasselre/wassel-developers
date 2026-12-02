@@ -30,8 +30,8 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   writeFileSync(join(root, 'server/.generated/routes.ts'), routesSource());
   rmSync(join(root, 'server/dist'), { recursive: true, force: true });
   await build({
-    // The app, Wassel HQ (control/app) and the connect relay (infra/connect-relay) share the server.
-    entryPoints: ['index', 'hq', 'relay'].map(name => join(root, `server/${name}.ts`)),
+    // The app and Wassel HQ (control/app) share the server.
+    entryPoints: ['index', 'hq'].map(name => join(root, `server/${name}.ts`)),
     outdir: join(root, 'server/dist'),
     bundle: true,
     splitting: true,

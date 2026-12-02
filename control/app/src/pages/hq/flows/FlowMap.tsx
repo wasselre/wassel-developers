@@ -69,7 +69,7 @@ function FlowCard({ flow, navigate }: { flow: FlowRow; navigate: Navigate }) {
   const facts = [
     countOf(flow.strip.length, language, ...COUNT.stations),
     flow.coverageCounts.total
-      ? T(`مغطّاة: ${n(flow.coverageCounts.covered)} من ${countOf(flow.coverageCounts.total, 'ar', ...COUNT.steps)}${flow.coverageCounts.covered > flow.coverageCounts.full ? ` (${n(flow.coverageCounts.covered - flow.coverageCounts.full)} جزئياً)` : ''}`,
+      ? T(`الخطوات المغطّاة: ${n(flow.coverageCounts.covered)} من ${n(flow.coverageCounts.total)}${flow.coverageCounts.covered > flow.coverageCounts.full ? ` (${n(flow.coverageCounts.covered - flow.coverageCounts.full)} جزئياً)` : ''}`,
         `${n(flow.coverageCounts.covered)} of ${countOf(flow.coverageCounts.total, 'en', ...COUNT.steps)} covered${flow.coverageCounts.covered > flow.coverageCounts.full ? ` (${flow.coverageCounts.covered - flow.coverageCounts.full} in part)` : ''}`)
       : T('لا يغطي عملية بعد', 'Covers no process yet'),
     countOf(flow.fieldCounts.total, language, ...COUNT.fields),

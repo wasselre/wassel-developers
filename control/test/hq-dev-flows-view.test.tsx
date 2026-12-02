@@ -75,7 +75,7 @@ describe('Wassel map screens', () => {
     expect(tabs).not.toContain('العمليات');
     expect(text).toContain('مسودة من الخريطة');
     // Partial coverage is said, not hidden in the count (review BW-1); each station shows its name (UI-6).
-    expect(text).toContain('3 محطات · مغطّاة: 3 من 3 خطوات (1 جزئياً) · 4 حقول · سؤالان مفتوحان');
+    expect(text).toContain('3 محطات · الخطوات المغطّاة: 3 من 3 (1 جزئياً) · 4 حقول · سؤالان مفتوحان');
     expect(text).toContain('تسجيل السداد');
     expect(text).toContain('عمليات لم يغطّها تدفق بعد');
     expect(text).toContain('تجديد عقد الإيجار');

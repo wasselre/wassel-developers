@@ -542,7 +542,11 @@ describe('after review round 1', () => {
     expect(edited.stations).toHaveLength(1);
     const cleared = await dev(PRODUCT, 'ticket.save', { id: t.id, targets: [{ kind: 'station', id: s.id }] });
     expect(cleared.targets).toEqual([]);
+    // A station of another workspace is refused before the ticket is saved, so no ticket number is used up (REL-5).
+    const before = (await db.query(`SELECT max(number)::int AS n FROM public.hq_dev_tickets`)).rows[0].n;
     await fails(dev(PRODUCT, 'ticket.save', { workspace: 'sales', title: 'Wrong place', problem: 'x', targets: [{ kind: 'station', id: s.id }] }), /invalid_targets/);
+    await fails(dev(PRODUCT, 'ticket.save', { id: (await dev(PRODUCT, 'ticket.save', { workspace: 'sales', title: 'Sales ticket', problem: 'x' })).id, targets: [{ kind: 'station', id: s.id }] }), /invalid_targets/);
+    expect((await db.query(`SELECT max(number)::int AS n FROM public.hq_dev_tickets`)).rows[0].n).toBe(before + 1);
     await fails(dev(PRODUCT, 'ticket.save', { id: t.id, targets: [{ kind: 'station', id: 'nope' }] }), /invalid_targets/);
   });
 

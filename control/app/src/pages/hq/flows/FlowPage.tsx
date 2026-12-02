@@ -2,7 +2,7 @@
 // it hands off, its records and their states, its stations, the coverage of the business steps, and its open questions.
 // Everything is edited in place, one editor at a time; Claude writes the same things through the connection.
 import { ArrowLeft, ArrowRight, Clock, Route } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { loadBoard, loadWorkspaces } from '../../../data/dev';
 import {
   FLOW_STAGES, deleteFlow, deleteQuestion, deleteRecord, loadFlow, loadFlows, saveFlow, saveQuestion, saveRecord, setFlowStage,
@@ -16,7 +16,7 @@ import { Busy, Chip, Choices, Empty, Loaded, PageTitle, TextField, card, mainBut
 import { ConfirmAction, PickOne, formatDate, useT } from '../dev/devUi';
 import { FlowPageContext, useFlowPage, type FlowPageState, type StepOption } from './flowContext';
 import {
-  COUNT, EditorProvider, ExecutorChip, FlowStageChip, FormError, MarkChip, NoteChip, RowsEditor, ToggleChips, countOf, executorHint, executorWords,
+  EditorProvider, ExecutorChip, FlowStageChip, FormError, MarkChip, NoteChip, RowsEditor, ToggleChips, executorHint, executorWords,
   flowStageMeaning, flowStageWords, useAutoFocus, useDraft, useEditor, useFlowRefusal,
 } from './flowsUi';
 import StationCard, { Row, StationForm, stepLabel } from './StationCard';
@@ -87,7 +87,7 @@ function FlowView({ source, flow, workspaceName, refresh, navigate, focusStation
         <PageTitle title={flow.title} titleRef={(node) => { if (node) node.id = 'flow-title'; }} actions={!editFlow.isOpen ? <button type="button" className={outlineButton} onClick={editFlow.open}>{T('عدّل التدفق', 'Edit the flow')}</button> : undefined} />
         {editFlow.isOpen ? <FlowForm onDone={editFlow.close} /> : (
           <div className="space-y-3">
-            {flow.summary && <p className="max-w-3xl whitespace-pre-line text-base leading-8" dir="auto">{flow.summary}</p>}
+            {flow.summary && <p className="max-w-3xl whitespace-pre-line text-base leading-8"><bdi>{flow.summary}</bdi></p>}
             <div className="flex flex-wrap items-center gap-2">
               <StageControl />
               {unconfirmed.length > 0 && <NoteChip>{T(`لم يؤكدها مشغّل حقيقي بعد: ${unconfirmed.map((p) => p.title).join('، ')}`, `Not confirmed by an operator yet: ${unconfirmed.map((p) => p.title).join(', ')}`)}</NoteChip>}
@@ -135,7 +135,7 @@ function FlowView({ source, flow, workspaceName, refresh, navigate, focusStation
           <Points label={T('يسلّم إلى', 'Hands off to')} points={flow.handoffs} />
           {flow.handedFrom.length > 0 && (
             <Row label={T('يُسلَّم إليه من', 'Handed from')}>
-              <ul>{flow.handedFrom.map((h, i) => <li key={i} dir="auto"><HqLink to={{ name: 'devFlow', id: h.flowId }} navigate={navigate} className="font-bold underline-offset-4 hover:underline">{h.flowTitle}</HqLink>{h.text && `: ${h.text}`}</li>)}</ul>
+              <ul>{flow.handedFrom.map((h, i) => <li key={i}><HqLink to={{ name: 'devFlow', id: h.flowId }} navigate={navigate} className="font-bold underline-offset-4 hover:underline">{h.flowTitle}</HqLink>{h.text && `: ${h.text}`}</li>)}</ul>
             </Row>
           )}
           {flow.strip.length > 0 && (
@@ -144,7 +144,7 @@ function FlowView({ source, flow, workspaceName, refresh, navigate, focusStation
                 <li key={s.id}>
                   <button type="button" onClick={() => goTo(s.id)} className="flex h-full min-h-11 w-full flex-col items-start gap-1 rounded-xl border border-brand-earth/20 bg-white p-2.5 text-start focus-visible:outline-2 focus-visible:outline-brand-earth hover:bg-brand-cream">
                     <span className="text-sm font-bold text-brand-earth"><bdi>{n(s.number)}</bdi></span>
-                    <span className="font-bold leading-6" dir="auto">{s.title}</span>
+                    <span className="font-bold leading-6"><bdi>{s.title}</bdi></span>
                     <ExecutorChip executor={s.executor} />
                     {s.appMark && <MarkChip mark={s.appMark} />}
                   </button>
@@ -208,8 +208,8 @@ function StageControl() {
   };
   const gaps = flow.coverageCounts.total - flow.coverageCounts.covered - flow.coverageCounts.leftOut;
   const open = flow.questionCounts.open;
-  return (
-    <div className={`${card} w-full space-y-2 p-3`}>
+  return <StageChooser>{(
+    <>
       <Choices label={T('مرحلة التدفق', 'The flow’s stage')} value={flow.stage} disabled={busy} onChange={(stage) => void set(stage)} options={FLOW_STAGES.map((s) => ({ value: s, label: T(...flowStageWords[s]) }))} />
       <ul className="space-y-0.5 text-sm text-brand-earth">
         {FLOW_STAGES.map((s) => <li key={s}><span className="font-bold">{T(...flowStageWords[s])}</span>: {T(...flowStageMeaning[s])}</li>)}
@@ -217,8 +217,15 @@ function StageControl() {
       {(gaps > 0 || open > 0) && <p className="text-sm font-bold text-brand-earth">{T(`قبل «جاهز»: ${n(gaps)} خطوات بلا مكان، و${n(open)} أسئلة مفتوحة.`, `Before “Ready”: ${gaps} steps with no place and ${open} open questions.`)}</p>}
       <FormError message={error} />
       <button type="button" className={quietButton} onClick={() => editor.close()}>{T('إغلاق', 'Close')}</button>
-    </div>
-  );
+    </>
+  )}</StageChooser>;
+}
+
+/** The open stage editor's card; it puts the focus on the chosen stage (design rule A5). */
+function StageChooser({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => { ref.current?.querySelector?.<HTMLElement>('button[aria-pressed="true"]')?.focus?.(); }, []);
+  return <div ref={ref} className={`${card} w-full space-y-2 p-3`}>{children}</div>;
 }
 
 function Points({ label, points }: { label: string; points: FlowPoint[] }) {
@@ -337,10 +344,10 @@ function RecordView({ record }: { record: FlowRecord }) {
           {record.itemName && <span className="text-brand-earth">{T(` · عناصره: ${record.itemName}، ولكلٍّ منها حالاتها`, ` · its items: ${record.itemName}, each with its own states`)}</span>}</p>
         <button type="button" className={quietButton} onClick={edit.open} aria-label={T(`عدّل السجل «${record.name}»`, `Edit the record “${record.name}”`)}>{T('تعديل', 'Edit')}</button>
       </div>
-      {record.note && <p className="text-sm text-brand-earth" dir="auto">{record.note}</p>}
+      {record.note && <p className="text-sm text-brand-earth"><bdi>{record.note}</bdi></p>}
       {lines.map((line) => (
         <div key={line} className="space-y-1">
-          {line && <p className="text-sm font-bold text-brand-earth" dir="auto">{line}</p>}
+          {line && <p className="text-sm font-bold text-brand-earth"><bdi>{line}</bdi></p>}
           <ol className="flex flex-wrap items-center gap-1.5">
             {record.states.filter((s) => s.line === line).map((s, i) => (
               <li key={s.id} className="flex items-center gap-1.5">
@@ -447,7 +454,7 @@ function Settings() {
   return (
     <Row label={T('يحتاج من إعدادات الشركة', 'Needs from company settings')}>
       {flow.settings.length === 0 ? <span className="text-brand-earth">{T('لا شيء مكتوب بعد.', 'Nothing written yet.')}</span>
-        : <ul className="space-y-1">{flow.settings.map((s, i) => <li key={i} dir="auto"><span className="font-bold">{s.name}</span>{s.detail && `: ${s.detail}`}</li>)}</ul>}
+        : <ul className="space-y-1">{flow.settings.map((s, i) => <li key={i}><bdi><span className="font-bold">{s.name}</span>{s.detail && `: ${s.detail}`}</bdi></li>)}</ul>}
     </Row>
   );
 }
@@ -462,13 +469,19 @@ function Coverage() {
   return (
     <section className={`${card} space-y-4 p-4 sm:p-5`} aria-labelledby="flow-coverage">
       <h2 id="flow-coverage" className="text-xl font-bold leading-8">{T('التغطية', 'Coverage')}</h2>
-      <p className="text-base text-brand-earth">{T('كل خطوة من العمليات التي يغطيها التدفق، وأي محطة تغطيها. الخطوة بلا محطة لم يجد لها التدفق مكاناً بعد، إلا إذا ذكرها سؤال مفتوح فهي متروكة له عن قصد.', 'Each step of the processes the flow covers, and which station covers it. A step with no station has no place in the flow yet, unless an open question cites it: then it is left for that question on purpose.')}</p>
+      <p className="text-base text-brand-earth">{T('كل خطوة من العمليات التي يغطيها التدفق، وأي محطة تغطيها. الخطوة بلا محطة لم يجد لها التدفق مكاناً بعد، إلا إذا ذكرها سؤال (مفتوحاً كان أو مُجاباً) فهي متروكة له عن قصد.', 'Each step of the processes the flow covers, and which station covers it. A step with no station has no place in the flow yet, unless a question (open or answered) cites it: then it is left for that question on purpose.')}</p>
       {flow.coverage.length === 0 && <p className="text-base">{T('لا يغطي التدفق عملية بعد. عدّل التدفق لتختار العمليات.', 'The flow covers no process yet. Edit the flow to choose its processes.')}</p>}
       {flow.coverage.map((p) => (
         <div key={p.processId} className="space-y-2">
           <h3 className="text-lg font-bold">
             <HqLink to={{ name: 'devProcess', id: p.processId }} navigate={navigate} className="underline-offset-4 hover:underline">{p.title}</HqLink>
-            <span className="ms-2 text-base font-medium text-brand-earth">{T(`${n(p.full)} كاملة · ${n(p.covered - p.full)} جزئياً · ${n(p.leftOut)} متروكة · من ${countOf(p.total, 'ar', ...COUNT.steps)}`, `${n(p.full)} in full · ${n(p.covered - p.full)} in part · ${n(p.leftOut)} left · of ${countOf(p.total, 'en', ...COUNT.steps)}`)}</span>
+            <span className="ms-2 text-base font-medium text-brand-earth">{[
+              T(`عدد الخطوات ${n(p.total)}`, `${n(p.total)} steps`),
+              p.full ? T(`${n(p.full)} كاملة`, `${n(p.full)} in full`) : null,
+              p.covered - p.full ? T(`${n(p.covered - p.full)} جزئياً`, `${n(p.covered - p.full)} in part`) : null,
+              p.leftOut ? T(`${n(p.leftOut)} متروكة`, `${n(p.leftOut)} left`) : null,
+              p.total - p.covered - p.leftOut ? T(`${n(p.total - p.covered - p.leftOut)} بلا مكان`, `${n(p.total - p.covered - p.leftOut)} with no place`) : null,
+            ].filter(Boolean).join(' · ')}</span>
           </h3>
           {p.steps.length === 0 ? <p className="text-brand-earth">{T('لا خطوات في هذه العملية بعد.', 'This process has no steps yet.')}</p> : (
             <ul className="divide-y divide-brand-earth/10 rounded-xl border border-brand-earth/20">

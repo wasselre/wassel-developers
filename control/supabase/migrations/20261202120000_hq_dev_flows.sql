@@ -1355,7 +1355,7 @@ CREATE TRIGGER hq_dev_steps_flow_refs BEFORE DELETE ON public.hq_dev_steps
 -- the ticket page (which edits steps, processes and screens) never drops them.
 CREATE FUNCTION control_private.hq_flow_ticket_save(p_actor uuid, p_via text, p_args jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, control_private, pg_temp AS $$
-DECLARE a jsonb := coalesce(p_args, '{}'::jsonb); v jsonb; v_stations uuid[]; v_has boolean := false; tk public.hq_dev_tickets;
+DECLARE a jsonb := coalesce(p_args, '{}'::jsonb); v jsonb; v_stations uuid[]; v_has boolean := false; tk public.hq_dev_tickets; v_ws text;
 BEGIN
   IF jsonb_typeof(a -> 'targets') = 'array' AND EXISTS (SELECT 1 FROM jsonb_array_elements(a -> 'targets') e
       WHERE jsonb_typeof(e) = 'object' AND e ->> 'kind' = 'station') THEN
@@ -1368,10 +1368,16 @@ BEGIN
       WHERE jsonb_typeof(e) = 'object' AND e ->> 'kind' = 'station');
     a := jsonb_set(a, '{targets}', (SELECT coalesce(jsonb_agg(e ORDER BY i), '[]'::jsonb) FROM jsonb_array_elements(a -> 'targets') WITH ORDINALITY AS t(e, i)
       WHERE NOT (jsonb_typeof(e) = 'object' AND e ->> 'kind' = 'station')));
+    -- Only stations of flows in the ticket's own workspace, checked before saving so a refusal uses no ticket number.
+    v_ws := CASE WHEN jsonb_typeof(a -> 'id') = 'string' THEN (SELECT t.workspace FROM public.hq_dev_tickets t WHERE t.id::text = lower(a ->> 'id'))
+      ELSE a ->> 'workspace' END;
+    IF v_ws IS NOT NULL AND EXISTS (SELECT 1 FROM unnest(v_stations) x WHERE NOT EXISTS (SELECT 1 FROM public.hq_dev_flow_stations s
+        JOIN public.hq_dev_flows f ON f.id = s.flow_id WHERE s.id = x AND f.workspace = v_ws)) THEN
+      RAISE EXCEPTION 'invalid_targets' USING ERRCODE = '22023';
+    END IF;
   END IF;
   v := control_private.hq_dev_run(p_actor, p_via, 'ticket.save', a);
   IF v_has THEN
-    -- Only stations of flows in the ticket's own workspace.
     IF EXISTS (SELECT 1 FROM unnest(v_stations) x WHERE NOT EXISTS (SELECT 1 FROM public.hq_dev_flow_stations s
         JOIN public.hq_dev_flows f ON f.id = s.flow_id WHERE s.id = x AND f.workspace = v ->> 'workspace')) THEN
       RAISE EXCEPTION 'invalid_targets' USING ERRCODE = '22023';

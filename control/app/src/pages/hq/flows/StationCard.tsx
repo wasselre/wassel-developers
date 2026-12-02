@@ -92,12 +92,12 @@ export default function StationCard({ station, index, count }: { station: Statio
             <Row label={T('يقرأ من', 'Reads from')}>
               <ul className="space-y-1">
                 {station.reads.map((r, i) => (
-                  <li key={i} dir="auto"><span className="font-bold">{r.record}</span>{r.flowTitle && r.flowId !== flow.id && <span className="text-brand-earth"> ({r.flowTitle})</span>}{r.detail && `: ${r.detail}`}</li>
+                  <li key={i}><bdi><span className="font-bold">{r.record}</span>{r.flowTitle && r.flowId !== flow.id && <span className="text-brand-earth"> ({r.flowTitle})</span>}{r.detail && `: ${r.detail}`}</bdi></li>
                 ))}
               </ul>
             </Row>
           )}
-          {station.whatHappens && <Row label={T('ماذا يحدث', 'What happens')}><p className="whitespace-pre-line" dir="auto">{station.whatHappens}</p></Row>}
+          {station.whatHappens && <Row label={T('ماذا يحدث', 'What happens')}><p className="whitespace-pre-line"><bdi>{station.whatHappens}</bdi></p></Row>}
           <Fields station={station} />
           <ScreenIdea station={station} />
           {station.checks.length > 0 && (
@@ -219,7 +219,7 @@ function Fields({ station }: { station: Station }) {
       <ul className="space-y-2 sm:hidden">
         {station.fields.map((f) => (
           <li key={f.id} className="space-y-1 rounded-xl border border-brand-earth/20 p-3">
-            <p className="font-bold" dir="auto">{f.section && <span className="text-sm text-brand-earth">{f.section} · </span>}{f.name}</p>
+            <p className="font-bold"><bdi>{f.section && <span className="text-sm text-brand-earth">{f.section} · </span>}{f.name}</bdi></p>
             <p>{need(f)} · {origin(f)}</p>
             <p className="text-sm">{reason(f)}</p>
             <MarkChip mark={f.appMark} />
@@ -441,7 +441,7 @@ function ScreenIdea({ station }: { station: Station }) {
   return (
     <Row label={T('فكرة الشاشة', 'Screen idea')}>
       <div className="space-y-2">
-        {station.screenIdea ? <p className="whitespace-pre-line" dir="auto">{station.screenIdea}</p> : !file && <p className="text-brand-earth">{T('لا فكرة شاشة بعد.', 'No screen idea yet.')}</p>}
+        {station.screenIdea ? <p className="whitespace-pre-line"><bdi>{station.screenIdea}</bdi></p> : !file && <p className="text-brand-earth">{T('لا فكرة شاشة بعد.', 'No screen idea yet.')}</p>}
         {file?.role === 'picture' && links[file.path] && <img src={links[file.path]} alt={T(`فكرة شاشة «${station.title}»`, `Screen idea for “${station.title}”`)} className="max-h-96 max-w-full rounded-xl border border-brand-earth/20 bg-white object-contain" />}
         {file?.role === 'mockup' && (
           <div className="space-y-2">

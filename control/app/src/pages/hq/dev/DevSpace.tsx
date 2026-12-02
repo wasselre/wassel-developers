@@ -217,7 +217,7 @@ function Week({ source, space, navigate }: { source: HqSource; space: DevWorkspa
         {T('هذا الأسبوع', 'This week')}
         {state.kind === 'ready' && (
           <span className="ms-2 text-base font-medium text-brand-earth">
-            {T(`${n(state.data.ticketsDone.length)} أُنجزت · ${n(state.data.processChanges.length)} عمليات تغيّرت · ${n(state.data.flowChanges?.length ?? 0)} تدفقات تحرّكت · ${n(state.data.newSources.length)} مصادر جديدة`,
+            {T(`${n(state.data.ticketsDone.length)} أُنجزت · ${n(state.data.processChanges.length)} عمليات تغيّرت · ${n(state.data.flowChanges?.length ?? 0)} من التدفقات تحرّكت · ${n(state.data.newSources.length)} مصادر جديدة`,
               `${n(state.data.ticketsDone.length)} done · ${n(state.data.processChanges.length)} processes changed · ${n(state.data.flowChanges?.length ?? 0)} flows moved · ${n(state.data.newSources.length)} new sources`)}
           </span>
         )}

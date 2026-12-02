@@ -69,7 +69,8 @@ export function countOf(n: number, language: 'ar' | 'en', ar: [string, string, s
   if (language === 'en') return `${num} ${n === 1 ? en[0] : en[1]}`;
   if (n === 1) return ar[0];
   if (n === 2) return ar[1];
-  return `${num} ${n >= 3 && n <= 10 ? ar[2] : ar[3]}`;
+  // Zero and 3 to 10 take the plural; 11 and up the singular.
+  return `${num} ${n <= 10 ? ar[2] : ar[3]}`;
 }
 
 export const COUNT = {

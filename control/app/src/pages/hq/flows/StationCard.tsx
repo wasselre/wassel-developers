@@ -110,9 +110,9 @@ export default function StationCard({ station, index, count }: { station: Statio
           {(station.thenStates.length > 0 || station.thenNote || station.notify) && (
             <Row label={T('بعدها', 'Then')}>
               <div className="space-y-1">
-                {station.thenStates.length > 0 && <p>{station.thenStates.map((s) => `${s.record}: «${s.name}»`).join('، ')}</p>}
-                {station.thenNote && <p>{station.thenNote}</p>}
-                {station.notify && <p className="text-brand-earth">{T('يُبلَّغ: ', 'Told: ')}{station.notify}</p>}
+                {station.thenStates.length > 0 && <p>{station.thenStates.map((s, i) => <span key={s.id}>{i > 0 && '، '}<bdi>{s.record}</bdi>: «<bdi>{s.name}</bdi>»</span>)}</p>}
+                {station.thenNote && <p><bdi>{station.thenNote}</bdi></p>}
+                {station.notify && <p className="text-brand-earth">{T('يُبلَّغ: ', 'Told: ')}<bdi>{station.notify}</bdi></p>}
               </div>
             </Row>
           )}
@@ -130,7 +130,7 @@ export default function StationCard({ station, index, count }: { station: Statio
             {mark.isOpen ? <MarkForm kind="station" id={station.id} version={station.version} mark={station.appMark} note={station.appNote} extras={station.appExtras} onDone={mark.close} /> : (
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <MarkChip mark={station.appMark} />{station.appNote && <span>{station.appNote}</span>}
+                  <MarkChip mark={station.appMark} />{station.appNote && <span><bdi>{station.appNote}</bdi></span>}
                   <button type="button" className={quietButton} onClick={mark.open}>{station.appMark ? T('غيّر العلامة', 'Change the mark') : T('قارِن بالتطبيق', 'Compare with the app')}</button>
                 </div>
                 {station.appExtras && <p className="text-sm"><span className="font-bold text-brand-earth">{T('في التطبيق أيضاً: ', 'Also in the app: ')}</span>{station.appExtras}</p>}
@@ -171,8 +171,8 @@ function Fields({ station }: { station: Station }) {
   const T = useT();
   const gone = T('(خطوة حُذفت من الخريطة)', '(step removed from the map)');
   if (station.fields.length === 0) return <Row label={T('الحقول', 'Fields')}><span className="text-brand-earth">{T('لا حقول في هذه المحطة.', 'This station has no fields.')}</span></Row>;
-  const need = (f: FlowField) => <><span className="font-bold">{T(...needWords[f.need])}</span>{f.need === 'conditional' && <span>: {f.condition}</span>}</>;
-  const origin = (f: FlowField) => <>{T(...originWords[f.origin])}{f.originNote && <span className="text-brand-earth">: {f.originNote}</span>}</>;
+  const need = (f: FlowField) => <><span className="font-bold">{T(...needWords[f.need])}</span>{f.need === 'conditional' && <span>: <bdi>{f.condition}</bdi></span>}</>;
+  const origin = (f: FlowField) => <>{T(...originWords[f.origin])}{f.originNote && <span className="text-brand-earth">: <bdi>{f.originNote}</bdi></span>}</>;
   const reason = (f: FlowField) => (
     <>
       {f.reason && <bdi>{f.reason}</bdi>}
@@ -191,9 +191,9 @@ function Fields({ station }: { station: Station }) {
             <tr className="border-b border-brand-earth/10 bg-brand-cream text-sm text-brand-earth">
               <th className="px-3 py-2 text-start">{T('الحقل', 'Field')}</th>
               <th className="px-3 py-2 text-start">{T('مطلوب؟', 'Needed?')}</th>
-              <th className="px-3 py-2 text-start">{T('من أين', 'Where from')}</th>
+              <th className="whitespace-nowrap px-3 py-2 text-start">{T('من أين', 'Where from')}</th>
               <th className="px-3 py-2 text-start">{T('لماذا', 'Why')}</th>
-              <th className="px-3 py-2 text-start">{T('في التطبيق', 'In the app')}</th>
+              <th className="whitespace-nowrap px-3 py-2 text-start">{T('في التطبيق', 'In the app')}</th>
               <th className="px-3 py-2 text-start"><span className="sr-only">{T('إجراءات', 'Actions')}</span></th>
             </tr>
           </thead>
@@ -208,7 +208,7 @@ function Fields({ station }: { station: Station }) {
                   <td className="px-3 py-2">{need(f)}</td>
                   <td className="px-3 py-2">{origin(f)}</td>
                   <td className="px-3 py-2">{reason(f)}</td>
-                  <td className="px-3 py-2"><MarkChip mark={f.appMark} />{f.appNote && <span className="block text-sm text-brand-earth">{f.appNote}</span>}</td>
+                  <td className="px-3 py-2"><MarkChip mark={f.appMark} />{f.appNote && <span className="block text-sm text-brand-earth"><bdi>{f.appNote}</bdi></span>}</td>
                   <td className="px-3 py-1"><FieldActions field={f} /></td>
                 </tr>,
               ];
@@ -220,9 +220,9 @@ function Fields({ station }: { station: Station }) {
         {station.fields.map((f) => (
           <li key={f.id} className="space-y-1 rounded-xl border border-brand-earth/20 p-3">
             <p className="font-bold"><bdi>{f.section && <span className="text-sm text-brand-earth">{f.section} · </span>}{f.name}</bdi></p>
-            <p>{need(f)} · {origin(f)}</p>
+            <p><span>{need(f)}</span> · <span>{origin(f)}</span></p>
             <p className="text-sm">{reason(f)}</p>
-            <MarkChip mark={f.appMark} />
+            <div><MarkChip mark={f.appMark} />{f.appNote && <span className="block text-sm text-brand-earth"><bdi>{f.appNote}</bdi></span>}</div>
             <FieldActions field={f} />
           </li>
         ))}
@@ -244,7 +244,7 @@ function CheckLine({ station, index }: { station: Station; index: number }) {
         <bdi>{c.text}</bdi>
         {c.source === 'proposal' ? <ProposalChip /> : <span className="text-sm text-brand-earth">{T('من الخريطة', 'From the map')}{c.stepTitle ? `: ${stepLabel(c, gone)}` : ''}</span>}
         {c.removedStep && <NoteChip>{T('خطوته حُذفت من الخريطة: ', 'Its step was removed from the map: ')}<bdi>{c.removedStep}</bdi></NoteChip>}
-        <MarkChip mark={c.appMark} />{c.appNote && <span className="text-sm">{c.appNote}</span>}
+        <MarkChip mark={c.appMark} />{c.appNote && <span className="text-sm"><bdi>{c.appNote}</bdi></span>}
         {!mark.isOpen && <button type="button" className={quietButton} aria-label={T(`قارِن التحقق ${index + 1} بالتطبيق`, `Compare check ${index + 1} with the app`)} onClick={mark.open}>{T('قارِن', 'Compare')}</button>}
       </div>
       {mark.isOpen && <MarkForm kind="check" id={station.id} index={index + 1} version={station.version} mark={c.appMark} note={c.appNote} label={c.text} onDone={mark.close} />}

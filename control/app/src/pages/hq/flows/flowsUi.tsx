@@ -80,6 +80,8 @@ export const COUNT = {
   openTickets: [['تذكرة مفتوحة', 'تذكرتان مفتوحتان', 'تذاكر مفتوحة', 'تذكرة مفتوحة'], ['open ticket', 'open tickets']],
   steps: [['خطوة واحدة', 'خطوتان', 'خطوات', 'خطوة'], ['step', 'steps']],
   flows: [['تدفق واحد', 'تدفقان', 'تدفقات', 'تدفقاً'], ['flow', 'flows']],
+  items: [['عنصر واحد', 'عنصران', 'عناصر', 'عنصراً'], ['item', 'items']],
+  processes: [['عملية واحدة', 'عمليتان', 'عمليات', 'عملية'], ['process', 'processes']],
 } as const satisfies Record<string, [[string, string, string, string], [string, string]]>;
 
 const executorIcon: Record<Executor, typeof UserRound> = { user: UserRound, system: Cog, external: Handshake };
@@ -102,8 +104,8 @@ export function FlowStageChip({ stage }: { stage: FlowStage }) {
 
 export function MarkChip({ mark }: { mark: AppMark | null }) {
   const T = useT();
-  if (!mark) return <span className="inline-flex min-h-7 items-center rounded-full border border-dashed border-brand-earth/40 px-3 text-sm font-bold text-brand-earth">{T('لم يُقارَن', 'Not compared')}</span>;
-  return <Chip tone={mark === 'exists' ? 'success' : 'neutral'}>{T(...markWords[mark])}</Chip>;
+  if (!mark) return <span className="inline-flex min-h-7 items-center whitespace-nowrap rounded-full border border-dashed border-brand-earth/40 px-3 text-sm font-bold text-brand-earth">{T('لم يُقارَن', 'Not compared')}</span>;
+  return <span className="inline-flex whitespace-nowrap"><Chip tone={mark === 'exists' ? 'success' : 'neutral'}>{T(...markWords[mark])}</Chip></span>;
 }
 
 export function ProposalChip() {
@@ -140,6 +142,7 @@ const FLOW_REFUSALS: Record<string, [string, string]> = {
   invalid_mime: ['الصورة PNG أو JPEG أو WebP، والنموذج ملف HTML.', 'A picture is PNG, JPEG or WebP; a mockup is an HTML file.'],
   invalid_ticketId: ['هذه التذكرة ليست في مساحة عمل هذا التدفق.', 'That ticket is not in this flow’s workspace.'],
   invalid_stepIds: ['اختر خطوات من الخريطة، أو أزلها.', 'Choose steps of the map, or remove them.'],
+  flow_exists: ['يوجد تدفق بهذا الاسم في هذه المساحة. افتحه من خريطة وصل، أو اختر اسماً آخر.', 'This workspace already has a flow with this name. Open it from the Wassel map, or choose another name.'],
   stage_moved_to_flows: ['مراحل العمل صارت للتدفقات؛ للعملية مرحلتان: تُرسم أو الخريطة جاهزة.', 'The work stages moved to flows; a process is either being mapped or its map is ready.'],
 };
 

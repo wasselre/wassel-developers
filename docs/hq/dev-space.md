@@ -83,7 +83,14 @@ collection) and agreed in https://claude.ai/artifact/HLtaSJZhmkA6DXfztBnpBJ. The
   existing field's name is that field (it keeps its mark).
 - **Coverage**: for each process the flow covers, its steps (notes left out) and the stations covering each, in full or
   in part. A step with no station is a gap, unless an open question cites it (`stepIds`): then it is left for that
-  question on purpose. Counts: `total`, `covered` (any station), `full` (a station covers it in full), `leftOut`.
+  question on purpose. A start or end box of the map (kind `start`) that the flow's own starts, ends or handoffs name is
+  placed by the flow itself («بداية التدفق», «نهاية التدفق», «يسلّم التدفق عندها»; `points` on the step) and counts as
+  covered in full (deployed review DBW-1, migration `20261202130000_hq_dev_flows_review.sql`). Counts: `total`, `covered`
+  (a station, or the flow's own point), `full` (a station covers it in full, or the flow's own point), `leftOut`.
+- **Names**: two flows of one workspace cannot share a name (compared without case and outer spaces); a second one is
+  refused with `flow_exists`.
+- **Ready**: moving a flow to «جاهز» while anything is unfinished (steps with no place, open questions, items not compared,
+  open tickets, covered processes whose map is not ready) lists what is left and asks once; it is a reminder, not a refusal.
 - **A business step deleted from the map** stays visible where the flow used it: a station's coverage keeps its title
   (`removed: true`), a field's reason keeps it (`reasonStepRemoved`, still a valid reason until another is given), and
   starts, ends, handoffs and checks keep it as `removedStep` (send it back to keep it). Later saves of those flows,
@@ -172,7 +179,9 @@ the database):
   clients that take only an address (claude.ai custom connectors). MCP over HTTP (JSON-RPC, no streaming). Tools are
   listed in `core.mjs` (`TOOLS`); each is one operation above, plus `upload_file`, `get_file_url`, `delete_file`,
   `transcribe_recording`. Treat the address-with-token like a password; revoke it in HQ if it leaks.
-- `POST /functions/v1/hq-dev/api` `{op, args}` with the bearer token: the same operations for scripts.
+- `POST /functions/v1/hq-dev/api` `{op, args}` with the bearer token: the same operations for scripts. The Wassel map's
+  operations (`flows.list`, `flow.get`, `station.save`, …) need `area: "flows"`, and the goals' need `area: "goals"`;
+  without `area` the call reaches the development space's own operations, and a flow operation answers `unknown_operation`.
 - `POST /functions/v1/hq-dev/upload` `{ownerKind, ownerId, role, name, mime, data(base64)}` (15 MB).
 - `POST /functions/v1/hq-dev/transcribe` `{sourceId, fileId}` or `{sourceId, check: true}`, from HQ (operator session)
   or the connector.
@@ -211,16 +220,17 @@ on wd-control's functions; until then HQ says so and the transcript can be paste
 
 ## Releasing the database change
 
-wd-control has `20261116300000_whatsapp_caps.sql` in the control folder but not applied (it waits for its own
-approval), and it sorts before this file. Apply only `20261127120000_hq_dev_space.sql`: run the control-chain emitter
-(`scripts/fleet/control-chain.mjs`, from the groundwork branch until it is on main) with an injected chain made of the
-files already in `fleet.applied` plus this one, through the connector's emit steps (`--emit-checks`, `--emit-sql
---state`, `--emit-finish`, docs/fleet/releases.md), exactly as the Jobs release did. Never `supabase db push`.
+Apply a control file with the control-chain emitter (`scripts/fleet/control-chain.mjs`, from the groundwork branch until it
+is on main) with an injected chain made of the files already in `fleet.applied` plus the new one, through the connector's
+emit steps (`--emit-checks`, `--emit-sql --state`, `--emit-finish`, docs/fleet/releases.md). Leave out control files other
+sessions have not released (on 2 Dec 2026: `20261128120000_cloud_signup_company_key.sql`,
+`20261129120000_line_service_timers.sql`, `20261129130000_control_cron_history_trim.sql`). Never `supabase db push`.
 Then deploy the `hq-dev` function with `--no-verify-jwt` and HQ (`scripts/jobs/build-hq.mjs`, Vercel project
 `wassel-hq`).
 
 The same applies to every later control file (whiteboard, stages, goals, and the Wassel map's
-`20261202120000_hq_dev_flows.sql`): the injected chain is the files in `fleet.applied` plus the new ones, in order.
+`20261202120000_hq_dev_flows.sql` and `20261202130000_hq_dev_flows_review.sql`): the injected chain is the files in
+`fleet.applied` plus the new ones, in order.
 
 **The Wassel map's release, in this order** (a wrong order only refuses requests; nothing is corrupted):
 1. The control migration `20261202120000_hq_dev_flows.sql`. Before it, HQ's and Claude's flow calls fail, and the old

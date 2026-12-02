@@ -556,3 +556,39 @@ describe('after review round 1', () => {
     expect(week.ticketsDone).toBeDefined();
   });
 });
+
+describe('after the first deployed review', () => {
+  it('counts a start or end box of the map as placed when the flow itself starts, ends or hands off there (DBW-1)', async () => {
+    const proc = (await dev(OWNER, 'board.process_add', { workspace: 'property', title: 'Handover keys', x: 2000, y: 0 })).id;
+    const begin = (await dev(OWNER, 'board.step_add', { processId: proc, kind: 'start', title: 'Contract signed', x: 20, y: 80 })).id;
+    const work = (await dev(OWNER, 'board.step_add', { processId: proc, kind: 'step', title: 'Hand over the keys', x: 240, y: 80 })).id;
+    const end = (await dev(OWNER, 'board.step_add', { processId: proc, kind: 'start', title: 'Tenant moved in', x: 460, y: 80 })).id;
+    const flow = await flows(PRODUCT, 'flow.save', { workspace: 'property', title: 'Key handover', processIds: [proc],
+      starts: [{ text: 'The contract is signed', stepId: begin }] });
+    let f = await flows(PRODUCT, 'flow.get', { id: flow.id });
+    const steps = f.coverage[0].steps;
+    expect(steps.find((s) => s.id === begin).points).toEqual(['start']);
+    expect(steps.find((s) => s.id === end).points).toEqual([]);
+    expect(f.coverage[0]).toMatchObject({ total: 3, covered: 1, full: 1, leftOut: 0 });
+    // A plain work step named as a start is still work: only a station places it.
+    await flows(PRODUCT, 'flow.save', { id: f.id, version: f.version, ends: [{ text: 'Keys handed over', stepId: work }],
+      handoffs: [{ text: 'To the tenancy', stepId: end }] });
+    f = await flows(PRODUCT, 'flow.get', { id: flow.id });
+    expect(f.coverage[0].steps.find((s) => s.id === work).points).toEqual([]);
+    expect(f.coverage[0].steps.find((s) => s.id === end).points).toEqual(['handoff']);
+    expect(f.coverageCounts).toMatchObject({ total: 3, covered: 2, full: 2 });
+    await flows(PRODUCT, 'station.save', { flowId: f.id, title: 'Hand over', executor: 'user', covers: [{ stepId: work }] });
+    expect((await flows(PRODUCT, 'flow.get', { id: flow.id })).coverageCounts).toMatchObject({ total: 3, covered: 3, full: 3, leftOut: 0 });
+  });
+
+  it('refuses a second flow with the same name in a workspace, on create and on rename (DBW-3)', async () => {
+    const one = await flows(PRODUCT, 'flow.save', { workspace: 'property', title: 'Deposit refund' });
+    await fails(flows(PRODUCT, 'flow.save', { workspace: 'property', title: '  deposit REFUND ' }), /flow_exists/);
+    const token = (await as(PRODUCT, `SELECT public.hq_dev_token_create('Duplicate names', 30) AS r`))[0].r.token;
+    await fails(connector(token, 'flow.save', { workspace: 'property', title: 'Deposit refund' }), /flow_exists/);
+    const two = await flows(PRODUCT, 'flow.save', { workspace: 'property', title: 'Deposit refund, disputes' });
+    await fails(flows(PRODUCT, 'flow.save', { id: two.id, version: two.version, title: 'Deposit Refund' }), /flow_exists/);
+    // Saving a flow under its own name again is fine.
+    expect((await flows(PRODUCT, 'flow.save', { id: one.id, version: one.version, title: 'Deposit refund', summary: 'Same name' })).summary).toBe('Same name');
+  });
+});

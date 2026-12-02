@@ -20,7 +20,7 @@ import Sources from './Sources';
 import TicketPage from './TicketPage';
 import Tickets from './Tickets';
 import Whiteboard, { WORDS, counted } from './Whiteboard';
-import { flowStageWords } from '../flows/flowsUi';
+import { COUNT, countOf, flowStageWords } from '../flows/flowsUi';
 import { StatusChip, formatDate, kindWords, useT } from './devUi';
 
 const TABS: { tab: DevTab; ar: string; en: string }[] = [
@@ -217,7 +217,7 @@ function Week({ source, space, navigate }: { source: HqSource; space: DevWorkspa
         {T('هذا الأسبوع', 'This week')}
         {state.kind === 'ready' && (
           <span className="ms-2 text-base font-medium text-brand-earth">
-            {T(`${n(state.data.ticketsDone.length)} أُنجزت · ${n(state.data.processChanges.length)} عمليات تغيّرت · ${n(state.data.flowChanges?.length ?? 0)} من التدفقات تحرّكت · ${n(state.data.newSources.length)} مصادر جديدة`,
+            {T(`${n(state.data.ticketsDone.length)} أُنجزت · ${weekProcesses(state.data.processChanges.length)} · ${weekFlows(state.data.flowChanges?.length ?? 0)} · ${n(state.data.newSources.length)} مصادر جديدة`,
               `${n(state.data.ticketsDone.length)} done · ${n(state.data.processChanges.length)} processes changed · ${n(state.data.flowChanges?.length ?? 0)} flows moved · ${n(state.data.newSources.length)} new sources`)}
           </span>
         )}
@@ -274,4 +274,14 @@ function Week({ source, space, navigate }: { source: HqSource; space: DevWorkspa
       )}</Loaded>
     </details>
   );
+}
+
+/** The week line's Arabic counts, verb first so the verb never has to agree with a number (review O-2). */
+function weekProcesses(count: number) {
+  return count === 0 ? 'لم تتغيّر عملية' : `تغيّرت ${countOf(count, 'ar', ...COUNT.processes)}`;
+}
+function weekFlows(count: number) {
+  if (count === 0) return 'لم يتحرك تدفق';
+  if (count <= 2) return `تحرّك ${countOf(count, 'ar', ...COUNT.flows)}`;
+  return `تحرّكت ${countOf(count, 'ar', ...COUNT.flows)}`;
 }

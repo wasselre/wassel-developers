@@ -53,7 +53,7 @@ export type FlowQuestion = {
 };
 export type CoverageProcess = {
   processId: string; title: string; workspace: string; stage: string; confirmed: boolean; total: number; covered: number; full: number; leftOut: number;
-  steps: { id: string; title: string; kind: string; questions: number[]; stations: { id: string; number: number; title: string; coverage: 'full' | 'partial'; part: string }[] }[];
+  steps: { id: string; title: string; kind: string; points?: ('start' | 'end' | 'handoff')[]; questions: number[]; stations: { id: string; number: number; title: string; coverage: 'full' | 'partial'; part: string }[] }[];
 };
 export type FlowProcessRef = { id: string; title: string; workspace: string };
 export type FlowRow = {

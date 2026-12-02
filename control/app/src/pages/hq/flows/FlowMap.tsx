@@ -75,7 +75,9 @@ function FlowCard({ flow, navigate }: { flow: FlowRow; navigate: Navigate }) {
     countOf(flow.fieldCounts.total, language, ...COUNT.fields),
     flow.questionCounts.open ? countOf(flow.questionCounts.open, language, ...COUNT.openQuestions) : T('لا أسئلة مفتوحة', 'No open questions'),
     ...(flow.tickets.open ? [countOf(flow.tickets.open, language, ...COUNT.openTickets)] : []),
-    ...(flow.stage !== 'drafting' ? [T(`قورن ${n(flow.markCounts.stations.marked)} من ${countOf(flow.markCounts.stations.total, 'ar', ...COUNT.stations)}`, `${flow.markCounts.stations.marked} of ${countOf(flow.markCounts.stations.total, 'en', ...COUNT.stations)} compared`)] : []),
+    ...(flow.stage !== 'drafting' && flow.markCounts.stations.total > 0 ? [flow.markCounts.stations.marked === 0
+      ? T('لم تُقارن أي محطة بعد', 'No station compared yet')
+      : T(`قورن ${n(flow.markCounts.stations.marked)} من ${countOf(flow.markCounts.stations.total, 'ar', ...COUNT.stations)}`, `${flow.markCounts.stations.marked} of ${countOf(flow.markCounts.stations.total, 'en', ...COUNT.stations)} compared`)] : []),
   ];
   const handoffs = flow.handoffs.filter((h) => h.flowTitle || h.text);
   return (
@@ -87,7 +89,7 @@ function FlowCard({ flow, navigate }: { flow: FlowRow; navigate: Navigate }) {
         <FlowStageChip stage={flow.stage} />
       </div>
       {flow.processes.length > 0 && (
-        <p className="text-base text-brand-earth">{T('يغطي: ', 'Covers: ')}<span className="font-bold text-brand-shade">{flow.processes.map((p) => p.title).join('، ')}</span></p>
+        <p className="text-base text-brand-earth">{T('يغطي: ', 'Covers: ')}<span className="font-bold text-brand-shade">{flow.processes.map((p, i) => <span key={p.id}>{i > 0 && T('، ', ', ')}<bdi>{p.title}</bdi></span>)}</span></p>
       )}
       {flow.strip.length > 0 && (
         <ol className="flex flex-wrap gap-1.5" aria-label={T('المحطات', 'Stations')}>
@@ -102,7 +104,7 @@ function FlowCard({ flow, navigate }: { flow: FlowRow; navigate: Navigate }) {
       )}
       <p className="text-sm leading-6 text-brand-earth">{facts.join(' · ')}</p>
       {handoffs.length > 0 && (
-        <p className="text-sm leading-6 text-brand-earth">{T('يسلّم إلى: ', 'Hands off to: ')}{handoffs.map((h) => h.flowTitle ?? h.text).join('، ')}</p>
+        <p className="text-sm leading-6 text-brand-earth">{T('يسلّم إلى: ', 'Hands off to: ')}{handoffs.map((h, i) => <span key={i}>{i > 0 && T('، ', ', ')}<bdi>{h.flowTitle ?? h.text}</bdi></span>)}</p>
       )}
     </article>
   );
@@ -127,7 +129,7 @@ function NewFlow({ source, workspace, navigate, onCancel }: { source: HqSource; 
   return (
     <form className={`${card} space-y-4 p-4 sm:p-5`} onSubmit={(event) => { event.preventDefault(); void create(); }}>
       <h2 className="text-lg font-bold leading-7">{T('تدفق جديد', 'New flow')}</h2>
-      <TextField id="new-flow-title" label={T('اسم التدفق', 'Flow name')} hint={T('مثال: من طلب المالك إلى بدء الإدارة', 'For example: from the owner’s request to the start of management')} value={title} onChange={setTitle} />
+      <TextField id="new-flow-title" label={T('اسم التدفق', 'Flow name')} hint={T('مثال: من طلب المالك إلى بدء الإدارة', 'For example: from the owner’s request to the start of management')} value={title} onChange={(v) => { setTitle(v); if (error && v.trim().length >= 2) setError(null); }} />
       {processes.kind === 'ready' && processes.data.length > 0 && (
         <ToggleChips label={T('العمليات التي يغطيها', 'Processes it covers')} hint={T('اختر عملية أو أكثر. يمكن تغييرها لاحقاً.', 'Choose one or more. You can change them later.')}
           options={processes.data.map((p) => ({ value: p.id, label: p.title, hint: T(...stageWords[p.stage]) }))} value={chosen} onChange={setChosen} />

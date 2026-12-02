@@ -16,8 +16,8 @@ import { Busy, Chip, Choices, Empty, Loaded, PageTitle, TextField, card, mainBut
 import { ConfirmAction, PickOne, formatDate, useT } from '../dev/devUi';
 import { FlowPageContext, useFlowPage, type FlowPageState, type StepOption } from './flowContext';
 import {
-  EditorProvider, ExecutorChip, FlowStageChip, FormError, MarkChip, NoteChip, RowsEditor, ToggleChips, executorHint, executorWords,
-  flowStageMeaning, flowStageWords, useAutoFocus, useDraft, useEditor, useFlowRefusal,
+  COUNT, EditorProvider, ExecutorChip, FlowStageChip, FormError, MarkChip, NoteChip, RowsEditor, ToggleChips, executorHint, executorWords,
+  byId, countOf, flowStageMeaning, flowStageWords, focusSoon, useAutoFocus, useDraft, useEditor, useFlowRefusal,
 } from './flowsUi';
 import StationCard, { Row, StationForm, stepLabel } from './StationCard';
 
@@ -61,7 +61,7 @@ function FlowView({ source, flow, workspaceName, refresh, navigate, focusStation
   const addStation = useEditor('station-new', 'flow-stations');
   const editFlow = useEditor('flow', 'flow-title');
   useEffect(() => {
-    if (!focusStation) return;
+    if (!focusStation) { document.getElementById('flow-title')?.focus?.({ preventScroll: true }); return; }
     const node = document.getElementById(`station-${focusStation}`);
     node?.scrollIntoView?.({ block: 'start' });
     node?.focus?.({ preventScroll: true });
@@ -90,15 +90,15 @@ function FlowView({ source, flow, workspaceName, refresh, navigate, focusStation
             {flow.summary && <p className="max-w-3xl whitespace-pre-line text-base leading-8"><bdi>{flow.summary}</bdi></p>}
             <div className="flex flex-wrap items-center gap-2">
               <StageControl />
-              {unconfirmed.length > 0 && <NoteChip>{T(`لم يؤكدها مشغّل حقيقي بعد: ${unconfirmed.map((p) => p.title).join('، ')}`, `Not confirmed by an operator yet: ${unconfirmed.map((p) => p.title).join(', ')}`)}</NoteChip>}
+              {unconfirmed.length > 0 && <NoteChip>{T('لم يؤكدها مشغّل حقيقي بعد: ', 'Not confirmed by an operator yet: ')}{unconfirmed.map((p, i) => <span key={p.processId}>{i > 0 && T('، ', ', ')}<bdi>{p.title}</bdi></span>)}</NoteChip>}
             </div>
             <p className="text-base">
               <span className="font-bold text-brand-earth">{T('يغطي: ', 'Covers: ')}</span>
               {flow.processes.length === 0 ? T('لا عمليات بعد. عدّل التدفق لتختارها.', 'No processes yet. Edit the flow to choose them.') : flow.processes.map((p, i) => (
-                <span key={p.id}>{i > 0 && '، '}<HqLink to={{ name: 'devProcess', id: p.id }} navigate={navigate} className="font-bold underline-offset-4 hover:underline">{p.title}</HqLink></span>
+                <span key={p.id}>{i > 0 && '، '}<HqLink to={{ name: 'devProcess', id: p.id }} navigate={navigate} className="font-bold underline-offset-4 hover:underline"><bdi>{p.title}</bdi></HqLink></span>
               ))}
             </p>
-            {flow.touches.length > 0 && <p className="text-sm text-brand-earth">{T('وتلمس محطاته أيضاً: ', 'Its stations also touch: ')}{flow.touches.map((p) => p.title).join('، ')}</p>}
+            {flow.touches.length > 0 && <p className="text-sm text-brand-earth">{T('وتلمس محطاته أيضاً: ', 'Its stations also touch: ')}{flow.touches.map((p, i) => <span key={p.id}>{i > 0 && T('، ', ', ')}<bdi>{p.title}</bdi></span>)}</p>}
           </div>
         )}
 
@@ -186,16 +186,24 @@ function FlowView({ source, flow, workspaceName, refresh, navigate, focusStation
   );
 }
 
+/** How a start or end box of the map is placed by the flow itself (review DBW-1). */
+const pointWords: Record<'start' | 'end' | 'handoff', [string, string]> = {
+  start: ['بداية التدفق', 'The flow’s start'],
+  end: ['نهاية التدفق', 'The flow’s end'],
+  handoff: ['يسلّم التدفق عندها', 'The flow hands off here'],
+};
+
 /** The flow's stage: the work stages after the map (owner decision 2026-12-02). */
 function StageControl() {
   const T = useT();
   const { language } = useHqText();
-  const n = (v: number) => formatNumber(v, language);
   const { source, flow, refresh } = useFlowPage();
   const refusal = useFlowRefusal();
   const editor = useEditor('stage', 'flow-title');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [askReady, setAskReady] = useState(false);
+  useEffect(() => { if (askReady) focusSoon(() => byId('flow-ready-confirm')); }, [askReady]);
   if (!editor.isOpen) return (
     <span className="inline-flex flex-wrap items-center gap-2">
       <FlowStageChip stage={flow.stage} />
@@ -206,15 +214,42 @@ function StageControl() {
     setBusy(true); setError(null);
     try { await setFlowStage(source, flow.id, stage, flow.version); editor.close(); refresh(); } catch (e) { setError(refusal(e)); } finally { setBusy(false); }
   };
+  // What is still unfinished before "Ready" (review DBW-2): steps with no place, open questions, items not compared with
+  // the app, open tickets, and covered processes whose map is not ready.
   const gaps = flow.coverageCounts.total - flow.coverageCounts.covered - flow.coverageCounts.leftOut;
   const open = flow.questionCounts.open;
+  const marks = flow.markCounts;
+  const uncompared = (['stations', 'fields', 'checks'] as const).reduce((sum, k) => sum + marks[k].total - marks[k].marked, 0);
+  const tickets = flow.tickets.open;
+  const unmapped = flow.coverage.filter((p) => p.stage !== 'mapped');
+  const outstanding = [
+    gaps > 0 ? T(`${countOf(gaps, 'ar', ...COUNT.steps)} بلا مكان`, `${countOf(gaps, 'en', ...COUNT.steps)} with no place`) : null,
+    open > 0 ? countOf(open, language, ...COUNT.openQuestions) : null,
+    uncompared > 0 ? T(`${countOf(uncompared, 'ar', ...COUNT.items)} لم تُقارن بالتطبيق`, `${countOf(uncompared, 'en', ...COUNT.items)} not compared with the app`) : null,
+    tickets > 0 ? countOf(tickets, language, ...COUNT.openTickets) : null,
+    unmapped.length > 0 ? T(`${countOf(unmapped.length, 'ar', ...COUNT.processes)} خريطتها لم تجهز بعد`, `${countOf(unmapped.length, 'en', ...COUNT.processes)} whose map is not ready yet`) : null,
+  ].filter((x): x is string => x !== null);
+  const choose = (stage: FlowStage) => {
+    if (stage === 'ready' && flow.stage !== 'ready' && outstanding.length > 0) { setAskReady(true); return; }
+    setAskReady(false);
+    void set(stage);
+  };
   return <StageChooser>{(
     <>
-      <Choices label={T('مرحلة التدفق', 'The flow’s stage')} value={flow.stage} disabled={busy} onChange={(stage) => void set(stage)} options={FLOW_STAGES.map((s) => ({ value: s, label: T(...flowStageWords[s]) }))} />
+      <Choices label={T('مرحلة التدفق', 'The flow’s stage')} value={flow.stage} disabled={busy} onChange={choose} options={FLOW_STAGES.map((s) => ({ value: s, label: T(...flowStageWords[s]) }))} />
       <ul className="space-y-0.5 text-sm text-brand-earth">
         {FLOW_STAGES.map((s) => <li key={s}><span className="font-bold">{T(...flowStageWords[s])}</span>: {T(...flowStageMeaning[s])}</li>)}
       </ul>
-      {(gaps > 0 || open > 0) && <p className="text-sm font-bold text-brand-earth">{T(`قبل «جاهز»: ${n(gaps)} خطوات بلا مكان، و${n(open)} أسئلة مفتوحة.`, `Before “Ready”: ${gaps} steps with no place and ${open} open questions.`)}</p>}
+      {outstanding.length > 0 && !askReady && <p className="text-sm font-bold text-brand-earth">{T('قبل «جاهز»: ', 'Before “Ready”: ')}{outstanding.join(T('، ', ', '))}.</p>}
+      {askReady && (
+        <div role="alert" className="space-y-2 rounded-xl border border-brand-copper bg-brand-cream p-3">
+          <p className="text-base">{T('لم يكتمل التدفق بعد: ', 'The flow is not finished yet: ')}{outstanding.join(T('، ', ', '))}. {T('«جاهز» يعني أن العمليات التي يغطيها تعمل في وصل.', '“Ready” means the processes it covers work in Wassel.')}</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" id="flow-ready-confirm" className={mainButton} disabled={busy} onClick={() => { setAskReady(false); void set('ready'); }}>{T('انقله إلى «جاهز» مع ذلك', 'Move it to “Ready” anyway')}</button>
+            <button type="button" className={quietButton} onClick={() => setAskReady(false)}>{T('ليس الآن', 'Not now')}</button>
+          </div>
+        </div>
+      )}
       <FormError message={error} />
       <button type="button" className={quietButton} onClick={() => editor.close()}>{T('إغلاق', 'Close')}</button>
     </>
@@ -333,7 +368,7 @@ function Records() {
 
 function RecordView({ record }: { record: FlowRecord }) {
   const T = useT();
-  const { navigate } = useFlowPage();
+  const { flow, navigate } = useFlowPage();
   const edit = useEditor(`record:${record.id}`, 'flow-course');
   if (edit.isOpen) return <RecordForm record={record} onDone={edit.close} />;
   const lines = [...new Set(record.states.map((s) => s.line))];
@@ -365,7 +400,7 @@ function RecordView({ record }: { record: FlowRecord }) {
       {record.states.some((s) => s.by === 'time') && <p className="text-sm text-brand-earth">{T('الحالة بعلامة الساعة يغيّرها الوقت لا شخص.', 'A state with the clock is moved by time, not by a person.')}</p>}
       {record.readBy.length > 0 && (
         <p className="text-sm text-brand-earth">{T('تقرأه: ', 'Read by: ')}{record.readBy.map((x, i) => (
-          <span key={x.stationId}>{i > 0 && '، '}<HqLink to={{ name: 'devFlow', id: x.flowId, station: x.stationId }} navigate={navigate} className="font-bold underline-offset-4 hover:underline"><bdi>{`${x.flowTitle} · ${x.number}. ${x.station}`}</bdi></HqLink></span>
+          <span key={x.stationId}>{i > 0 && '، '}<HqLink to={{ name: 'devFlow', id: x.flowId, station: x.stationId }} navigate={navigate} className="font-bold underline-offset-4 hover:underline"><bdi>{x.flowId === flow.id ? `${x.number}. ${x.station}` : `${x.flowTitle} · ${x.number}. ${x.station}`}</bdi></HqLink></span>
         ))}</p>
       )}
     </div>
@@ -474,21 +509,23 @@ function Coverage() {
       {flow.coverage.map((p) => (
         <div key={p.processId} className="space-y-2">
           <h3 className="text-lg font-bold">
-            <HqLink to={{ name: 'devProcess', id: p.processId }} navigate={navigate} className="underline-offset-4 hover:underline">{p.title}</HqLink>
-            <span className="ms-2 text-base font-medium text-brand-earth">{[
+            <HqLink to={{ name: 'devProcess', id: p.processId }} navigate={navigate} className="underline-offset-4 hover:underline"><bdi>{p.title}</bdi></HqLink>
+            {' '}<bdi className="ms-1 text-base font-medium text-brand-earth">{[
               T(`عدد الخطوات ${n(p.total)}`, `${n(p.total)} steps`),
               p.full ? T(`${n(p.full)} كاملة`, `${n(p.full)} in full`) : null,
               p.covered - p.full ? T(`${n(p.covered - p.full)} جزئياً`, `${n(p.covered - p.full)} in part`) : null,
               p.leftOut ? T(`${n(p.leftOut)} متروكة`, `${n(p.leftOut)} left`) : null,
               p.total - p.covered - p.leftOut ? T(`${n(p.total - p.covered - p.leftOut)} بلا مكان`, `${n(p.total - p.covered - p.leftOut)} with no place`) : null,
-            ].filter(Boolean).join(' · ')}</span>
+            ].filter(Boolean).join(' · ')}</bdi>
           </h3>
           {p.steps.length === 0 ? <p className="text-brand-earth">{T('لا خطوات في هذه العملية بعد.', 'This process has no steps yet.')}</p> : (
             <ul className="divide-y divide-brand-earth/10 rounded-xl border border-brand-earth/20">
               {p.steps.map((s) => (
                 <li key={s.id} className="grid gap-1 px-3 py-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] sm:gap-4">
                   <span><span className="text-sm text-brand-earth">{kind(s.kind)} · </span><bdi>{s.title}</bdi></span>
-                  {s.stations.length === 0
+                  {s.stations.length === 0 && (s.points?.length ?? 0) > 0
+                    ? <span className="text-base">{(s.points ?? []).map((pt) => T(...pointWords[pt])).join(T('، ', ', '))}</span>
+                    : s.stations.length === 0
                     ? (s.questions.length > 0
                       ? <NoteChip>{T(`متروكة لسؤال ${s.questions.map(n).join('، ')}`, `Left for question ${s.questions.map(n).join(', ')}`)}</NoteChip>
                       : <NoteChip>{T('لا محطة تغطيها', 'No station covers it')}</NoteChip>)
@@ -601,6 +638,7 @@ function DeleteFlow() {
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  useEffect(() => { if (asking) focusSoon(() => byId('delete-flow-name')); }, [asking]);
   if (!asking) return <button type="button" className={quietButton} onClick={() => setAsking(true)}>{T('احذف التدفق', 'Delete the flow')}</button>;
   const matches = typed.trim() === flow.title.trim();
   return (

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { bundleAll, mainRouter } from './stack-functions.mjs';
+import { bundleAll, keepStackMain, mainRouter } from './stack-functions.mjs';
 
 // A self-run stack runs its functions folder as it is, so the bundle must be the whole folder.
 describe('Edge Functions bundled for a self-run stack', () => {
@@ -28,6 +28,26 @@ describe('Edge Functions bundled for a self-run stack', () => {
     mkdirSync(join(out, 'removed-function'));
     writeFileSync(join(out, 'removed-function', 'index.ts'), 'Deno.serve(() => new Response("old"))');
     try { await expect(bundleAll(out)).rejects.toThrow('not empty'); } finally { rmSync(out, { recursive: true, force: true }); }
+  });
+
+  it("keeps the stack's own event worker beside the router, never the stack's router", () => {
+    const base = mkdtempSync(join(tmpdir(), 'stack-main-'));
+    const stackMain = join(base, 'old', 'main');
+    const outMain = join(base, 'new', 'main');
+    try {
+      mkdirSync(join(stackMain, 'events'), { recursive: true });
+      writeFileSync(join(stackMain, 'events', 'index.ts'), '// the stack\'s event worker');
+      writeFileSync(join(stackMain, 'logging.ts'), '// the stack\'s logging');
+      writeFileSync(join(stackMain, 'index.ts'), '// the stack\'s own router');
+      mkdirSync(outMain, { recursive: true });
+      writeFileSync(join(outMain, 'index.ts'), mainRouter(['invite-user']));
+      expect(keepStackMain(stackMain, outMain).sort()).toEqual(['events', 'logging.ts']);
+      expect(readFileSync(join(outMain, 'events', 'index.ts'), 'utf8')).toBe('// the stack\'s event worker');
+      expect(readFileSync(join(outMain, 'logging.ts'), 'utf8')).toBe('// the stack\'s logging');
+      expect(readFileSync(join(outMain, 'index.ts'), 'utf8')).toContain('new Set(["invite-user"])');
+      expect(() => keepStackMain(outMain, outMain)).toThrow('not the new one');
+      expect(() => keepStackMain(join(base, 'missing'), outMain)).toThrow('does not exist');
+    } finally { rmSync(base, { recursive: true, force: true }); }
   });
 
   it('routes only the names it was given', () => {

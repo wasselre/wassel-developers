@@ -10,14 +10,21 @@
  *
  *   node scripts/fleet/stack-functions.mjs --out <new dir>            the company functions (supabase/functions)
  *   node scripts/fleet/stack-functions.mjs --out <new dir> --control  control's functions (control/supabase/functions)
+ *   ... --stack-main <the stack's current functions/main>             also keep the stack's own event worker
  *
  * The result is a complete functions folder: <dir>/<name>/index.ts for each function and
  * <dir>/main/index.ts, the router that serves exactly those. The whole folder is swapped in for the
  * stack's functions folder (the compose stack's volumes/functions, keeping the old one aside to undo),
  * and the functions container restarts.
+ *
+ * The stack's start command also runs an event worker from main/events (--event-worker), which comes
+ * with the stack software, not with our functions. Without it the container does not start ("event
+ * worker boot error"). So everything in the stack's own main folder except index.ts (main/events/,
+ * main/logging.ts) goes beside our router: --stack-main copies it, or it is copied by hand before
+ * the swap, as the bundler then says.
  */
 import { build } from 'esbuild';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -104,10 +111,31 @@ export async function bundleAll(out, { control = false } = {}) {
   return names;
 }
 
+/**
+ * Copies everything in the stack's own main folder except its router (index.ts), such as the event
+ * worker (events/) and logging.ts, into the bundle's main folder. Returns the names copied.
+ */
+export function keepStackMain(stackMain, outMain) {
+  if (!existsSync(stackMain)) throw new Error(`${stackMain} does not exist: pass the stack's current functions/main folder.`);
+  if (resolve(stackMain) === resolve(outMain)) throw new Error('--stack-main must be the stack\'s current main folder, not the new one.');
+  const kept = readdirSync(stackMain).filter((name) => name !== 'index.ts');
+  for (const name of kept) cpSync(join(stackMain, name), join(outMain, name), { recursive: true });
+  return kept;
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   const out = args[args.indexOf('--out') + 1];
   if (!args.includes('--out') || !out) { console.error('Pass --out <dir> (and --control for control\'s functions).'); process.exit(2); }
+  const stackMain = args.includes('--stack-main') ? args[args.indexOf('--stack-main') + 1] : null;
+  if (args.includes('--stack-main') && !stackMain) { console.error('Pass the stack\'s current functions/main folder after --stack-main.'); process.exit(2); }
+  if (stackMain && !existsSync(stackMain)) { console.error(`${stackMain} does not exist.`); process.exit(2); }
   const names = await bundleAll(resolve(out), { control: args.includes('--control') });
   console.log(`bundled ${names.length} functions into ${out}: ${names.join(', ')}`);
+  if (stackMain) {
+    const kept = keepStackMain(resolve(stackMain), join(resolve(out), 'main'));
+    console.log(`kept the stack's own ${kept.map((name) => `main/${name}`).join(', ') || '(nothing: its main folder held only index.ts)'} beside the router`);
+  } else {
+    console.log(`Before the swap, copy the stack's own main/events/ and main/logging.ts from its current functions folder into ${join(out, 'main')}/ (its start command runs main/events as the event worker), or bundle again with --stack-main <that main folder>.`);
+  }
 }

@@ -14,7 +14,10 @@ describe('switches kept off for the TEST Connect recordings', () => {
       // 30 Nov (TikTok board F1): TikTok organic posting is on in config for TEST's private "Only me" test post. It still
       // needs APP_TIKTOK_ENABLED=true on the deployment, and tiktokAuditPassed stays false, so every post stays private.
       expect(platform.organicEnabled).toBe(name === 'tiktok');
-      expect(platform.adsEnabled).toBe(false);
+      // 2 Dec (Google board E5 stage 1, new adwords demo): Google ads are on in config so TEST can create paused Search
+      // campaigns on a Google test account. They still need APP_GOOGLE_ADS_ENABLED and APP_GOOGLE_ADS_CAMPAIGNS_ENABLED on the
+      // deployment (wd-test only), and turn-on, Wassel billing, fee notice, holds and the spend watcher stay off.
+      expect(platform.adsEnabled).toBe(name === 'google_ads');
     }
     // 28 Nov (Meta App Review clips 7-10, board M4b): publishing is on in the binding with the reviewed 5-minute timer.
     // Each deployment still needs APP_INSTAGRAM_ENABLED and CRON_SECRET, and the timer answers before any database

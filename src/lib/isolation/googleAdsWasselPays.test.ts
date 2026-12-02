@@ -26,8 +26,11 @@ afterEach(() => {
 
 describe('Google Wassel-pays and fee-notice switches', () => {
   it('ships off and composes the existing Google platform switch', () => {
+    // 2 Dec (board E5 stage 1): campaigns (create paused) are on in config for TEST; Wassel billing, customer pays and
+    // the fee notice stay off. The server still needs APP_GOOGLE_ADS_CAMPAIGNS_ENABLED, set on wd-test only.
+    expect(googleAdsWasselPaysCapability).toMatchObject({ campaignsEnabled: true, wasselBillingEnabled: false, clientPaysEnabled: false });
+    expect(googleCampaignsEnabled({}, googleAdsWasselPaysCapability)).toBe(false);
     adPlatformCapability.platforms.google_ads.adsEnabled = false;
-    expect(googleAdsWasselPaysCapability).toMatchObject({ campaignsEnabled: false, wasselBillingEnabled: false });
     expect(googleAdsWasselPaysCapability._comment).toContain('must not go on until');
     expect(adsFeeNoticeCapability).toMatchObject({ enabled: false, version: '2026-11-17' });
     expect(adsFeeNoticeEnabled()).toBe(false);

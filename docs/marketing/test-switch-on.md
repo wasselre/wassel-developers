@@ -146,3 +146,19 @@ Rollback: unset the flags on wd-test and redeploy, or `git revert` this commit.
 **Provider side:** X app 33642943 (Pay Per Use, read and write) had `https://connect.wassel.re/callback/x` saved on 22 Nov. Check the credit balance and the USD 5 cap before the Connect: the profile lookup is charged.
 
 **Rollback:** first disconnect every X row in `/m/connections`: once the switch is off the Disconnect button is gone and the key would stay in the Vault. Disconnect deletes Wassel's key only; it does not end the grant at X, which the account holder removes at x.com → Settings → Connected apps. Then set `platforms.x.enabled` back to `false` and run `node scripts/generate-runtime-bindings.mjs`, or `git revert` this commit.
+
+## Google campaigns on TEST (2 December 2026, board E5 stage 1)
+
+Google asked for a new `adwords` demo showing the scope's full use (email of 2 December), so campaigns go on in TEST before approval. Saad's go (2 December): stage 1 only, TEST only, paused campaigns on the Google **test** advertiser 300-022-3874, no real money.
+
+| Where | Setting | Value |
+| --- | --- | --- |
+| `config/ad-platforms.json` | `platforms.google_ads.adsEnabled` | `true` |
+| `config/google-ads-wassel-pays.json` | `campaignsEnabled` | `true` (`clientPaysEnabled`, `wasselBillingEnabled` stay `false`) |
+| Vercel `wd-test` | `APP_GOOGLE_ADS_ENABLED`, `APP_GOOGLE_ADS_CAMPAIGNS_ENABLED` | `true` (production) |
+
+What this allows on TEST: create a paused Search campaign (Saudi Arabia, Arabic and English, Google Search only), pause, end, "Update numbers" and the monthly statement. Turn-on is refused (no payer mode is on), and the fee notice, wallet holds and spend watcher stay off.
+
+**Rollback:** set both wd-test values to `false` and redeploy (the routes answer 503 again), then set the two config values back to `false` and run `node scripts/generate-runtime-bindings.mjs`. Paused campaigns stay in the test account; they can't spend.
+
+**Customers:** nothing reaches them until `release` moves. On 2 December wd-mena had no Google or Connect setting names. In the browser the Google campaign section follows config only, so before any rollout either set the config back to `false` or accept that a customer would see the section with its actions answering 503.

@@ -2,6 +2,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { standardMarketingFooter } from '../StandardControls';
 import { GoogleRequestError, type GoogleAdsApi, type GoogleCampaignsView, type GoogleFeeNotice } from '@/lib/googleAds/client';
 import type { WalletSummary } from '@/pages/Settings/Plan/planApi';
 import { formatDate } from '@/components/ui/standard/dates';
@@ -420,6 +421,17 @@ describe('Google campaign screen when the customer pays Google', () => {
     await act(async () => { button(renderer, 'Update numbers').props.onClick(); });
     expect(f.api.sync).toHaveBeenCalledWith('42');
     expect(all(renderer)).toContain('Nothing is settled from your wallet; Google bills your own account.');
+  });
+
+  it('keeps the Create paused button tied to its form, which the dialog draws its footer outside of', () => {
+    const footer = standardMarketingFooter(<>
+      <button className="app-btn">Cancel</button>
+      <button type="submit" form="google-search-campaign-form" className="app-btn primary">Create paused</button>
+    </>, false, 'Complete the required fields.');
+    const renderer = create(<>{footer}</>);
+    const submit = renderer.root.findAll(node => node.type === 'button' && node.props.type === 'submit' && textOf(node as unknown as Node).includes('Create paused'));
+    expect(submit).toHaveLength(1);
+    expect(submit[0]!.props.form).toBe('google-search-campaign-form');
   });
 
   it('keeps the Wassel-pays screen unchanged when Wassel pays', async () => {

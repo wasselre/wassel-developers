@@ -508,25 +508,27 @@ describe('the workspace whiteboard', () => {
     await dev(PRODUCT, 'process.delete', { id: lone });
   });
 
-  it('records where the work on each process stands, lists a workspace and counts every workspace', async () => {
+  it('records where the map of each process stands, lists a workspace and counts every workspace', async () => {
+    // Owner decision 2026-12-02: a process keeps the map's two stages; the work stages belong to flows.
     const fresh = (await dev(PRODUCT, 'board.get', { workspace: 'sales' })).processes.find((p) => p.id === p1);
     expect(fresh.stage).toBe('mapping');
-    const moved = await dev(PRODUCT, 'board.stage', { id: p1, stage: 'app_mapping', version: fresh.version });
-    expect(moved.stage).toBe('app_mapping');
+    const moved = await dev(PRODUCT, 'board.stage', { id: p1, stage: 'mapped', version: fresh.version });
+    expect(moved.stage).toBe('mapped');
     expect(moved.stageAt).toBeTruthy();
-    await fails(dev(PRODUCT, 'board.stage', { id: p1, stage: 'testing', version: fresh.version }), /version_conflict/);
+    await fails(dev(PRODUCT, 'board.stage', { id: p1, stage: 'mapping', version: fresh.version }), /version_conflict/);
+    await fails(dev(PRODUCT, 'board.stage', { id: p1, stage: 'testing' }), /invalid_stage/);
     await fails(dev(PRODUCT, 'board.stage', { id: p1, stage: 'done' }), /invalid_stage/);
-    await fails(dev(SUPPORT, 'board.stage', { id: p1, stage: 'testing' }), /permission_required/);
+    await fails(dev(SUPPORT, 'board.stage', { id: p1, stage: 'mapping' }), /permission_required/);
     const rows = await dev(PRODUCT, 'board.list', { workspace: 'sales' });
     const row = rows.find((r) => r.id === p1);
-    expect(row).toEqual(expect.objectContaining({ stage: 'app_mapping', steps: expect.any(Number), stepsWithScreens: expect.any(Number), sources: expect.any(Number), openTickets: expect.any(Number) }));
+    expect(row).toEqual(expect.objectContaining({ stage: 'mapped', steps: expect.any(Number), stepsWithScreens: expect.any(Number), sources: expect.any(Number), openTickets: expect.any(Number), flows: [] }));
     const overview = await dev(PRODUCT, 'board.overview', {});
     const sales = overview.find((w) => w.key === 'sales');
-    expect(sales.stages.app_mapping).toBeGreaterThanOrEqual(1);
-    expect(Object.keys(sales.stages)).toEqual(expect.arrayContaining(['mapping', 'app_mapping', 'understanding', 'designing', 'building', 'testing', 'ready']));
+    expect(sales.stages.mapped).toBeGreaterThanOrEqual(1);
+    expect(Object.keys(sales.stages).sort()).toEqual(['mapped', 'mapping']);
     expect(sales.processes).toBe(rows.length);
     const audit = (await db.query(`SELECT detail FROM public.fleet_audit WHERE action = 'hq_dev_process_stage' ORDER BY id DESC LIMIT 1`)).rows[0];
-    expect(audit.detail).toMatchObject({ stage: 'app_mapping', via: 'app' });
+    expect(audit.detail).toMatchObject({ stage: 'mapped', via: 'app' });
   });
 
   it('deletes a process with its boxes and arrows, keeping the other process\'s boxes', async () => {

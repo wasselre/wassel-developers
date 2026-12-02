@@ -10,11 +10,17 @@ import {
 const read = (files) => files.map((file) => readFileSync(new URL(`../supabase/migrations/${file}`, import.meta.url), 'utf8')).join('\n');
 const migration = read(['20261127120000_hq_dev_space.sql', '20261128120000_hq_dev_whiteboard.sql', '20261128170000_hq_dev_stage.sql']);
 const goalsMigration = read(['20261129150000_hq_dev_goals.sql']);
+const flowsMigration = read(['20261202120000_hq_dev_flows.sql']);
 
 function fakeDeps() {
   const calls = [];
   return {
     calls,
+    runFlows: async (op, args) => {
+      calls.push(['flows', op, args]);
+      if (op === 'station.save' && !args.title && !args.id) throw { message: 'invalid_title' };
+      return { flows: op, args };
+    },
     runGoals: async (op, args) => {
       calls.push(['goals', op, args]);
       if (op === 'update.post' && !args.happened) throw { message: 'invalid_happened' };
@@ -46,6 +52,38 @@ describe('development goals tools', () => {
     expect(TOOLS.find((t) => t.name === 'post_goal_update').description).toMatch(/ALWAYS show the person the draft/);
     expect(TOOLS.filter((t) => t.goals).map((t) => t.name)).toEqual(['list_goals', 'get_goal', 'post_goal_update', 'edit_goal_update',
       'set_goal_status', 'tick_goal_check', 'link_goal', 'capture_ask', 'list_asks', 'goals_week', 'save_goal', 'decide_ask', 'list_team']);
+  });
+});
+
+describe('Wassel map tools', () => {
+  it('run through the flows dispatcher with only the arguments they name', async () => {
+    const deps = fakeDeps();
+    const answer = await handleMcp({ jsonrpc: '2.0', id: 40, method: 'tools/call', params: { name: 'save_station', arguments: {
+      flowId: 'f', title: 'Inspection', executor: 'user', covers: [{ stepId: 's', coverage: 'partial', part: 'Photos only' }], owner: 'dropped' } } }, deps);
+    expect(answer.result.structuredContent.result).toEqual({ flows: 'station.save', args: { flowId: 'f', title: 'Inspection', executor: 'user',
+      covers: [{ stepId: 's', coverage: 'partial', part: 'Photos only' }] } });
+    expect(deps.calls).toEqual([['flows', 'station.save', expect.any(Object)]]);
+    const refused = await handleMcp({ jsonrpc: '2.0', id: 41, method: 'tools/call', params: { name: 'save_station', arguments: { flowId: 'f' } } }, deps);
+    expect(refused.result).toMatchObject({ isError: true, content: [{ text: 'Refused: invalid_title' }] });
+  });
+
+  it('offer the agreed tools, each an operation of the flows migration', () => {
+    expect(TOOLS.filter((t) => t.flows).map((t) => t.name)).toEqual(['list_flows', 'get_flow', 'save_flow', 'set_flow_stage', 'delete_flow',
+      'save_flow_record', 'delete_flow_record', 'save_station', 'delete_station', 'order_stations', 'save_field', 'delete_field',
+      'save_flow_question', 'delete_flow_question', 'mark_in_app', 'open_station_ticket', 'link_station_ticket']);
+    for (const tool of TOOLS.filter((t) => t.flows)) expect(flowsMigration, tool.op).toContain(`WHEN '${tool.op}'`);
+    expect(TOOLS.find((t) => t.name === 'upload_file').inputSchema.properties.ownerKind.enum).toContain('station');
+    expect(TOOLS.find((t) => t.name === 'set_process_stage').inputSchema.properties.stage.enum).toEqual(['mapping', 'mapped']);
+    expect(TOOLS.find((t) => t.name === 'delete_flow').annotations).toBeUndefined();
+  });
+
+  it('tell Claude to draft flows from the map only and never guess an answer', async () => {
+    const init = await handleMcp({ jsonrpc: '2.0', id: 42, method: 'initialize', params: {} }, fakeDeps());
+    expect(init.result.instructions).toMatch(/drafted from the business map only \(never from the app\)/);
+    expect(init.result.instructions).toMatch(/never a guess/);
+    const list = await handleMcp({ jsonrpc: '2.0', id: 43, method: 'tools/list' }, fakeDeps());
+    expect(list.result.tools.find((t) => t.name === 'delete_flow').annotations).toMatchObject({ destructiveHint: true, readOnlyHint: false });
+    expect(list.result.tools.find((t) => t.name === 'get_flow').annotations).toMatchObject({ readOnlyHint: true });
   });
 });
 
@@ -81,7 +119,7 @@ describe('MCP handling', () => {
 
   it('only offers operations the database has, never the token or catalogue-free ones', () => {
     for (const tool of TOOLS.filter((t) => t.op && t.op !== 'whoami')) {
-      expect(tool.goals ? goalsMigration : migration, tool.op).toContain(`'${tool.op}'`);
+      expect(tool.goals ? goalsMigration : tool.flows ? flowsMigration : migration, tool.op).toContain(`'${tool.op}'`);
     }
     expect(TOOLS.some((t) => /token/.test(t.op ?? ''))).toBe(false);
     expect(() => toolArguments(TOOLS[0], [1])).toThrow(HqDevError);

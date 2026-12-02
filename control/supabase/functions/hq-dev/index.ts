@@ -2,7 +2,8 @@
 //
 //   POST /hq-dev/mcp           MCP (JSON-RPC over HTTP), token in "Authorization: Bearer hqd_…"
 //   POST /hq-dev/mcp/<token>   the same, for clients that take only a URL (claude.ai custom connectors)
-//   POST /hq-dev/api           {op, args} → one development-space operation, Bearer token
+//   POST /hq-dev/api           {op, args, area?} → one development-space operation (area "goals": goals, "flows": the
+//                              Wassel map), Bearer token
 //   POST /hq-dev/upload        {ownerKind, ownerId, role, name, mime, data(base64)}, Bearer token
 //   POST /hq-dev/transcribe    {sourceId, fileId?, check?}, Bearer token or an HQ operator's session (from HQ)
 //
@@ -10,8 +11,9 @@
 // second factor, and the function then removes stored objects the database let go (a deleted file, source, ticket or
 // view, a replaced picture), which the browser may not remove itself.
 //
-// Every operation runs in the database as the token's operator through public.hq_dev_connector, or as the
-// signed-in operator through public.hq_dev (second factor and permission checked there). Deploy without JWT
+// Every operation runs in the database as the token's operator through public.hq_dev_connector (goals:
+// hq_dev_goals_connector, flows: hq_dev_flows_connector), or as the signed-in operator through public.hq_dev
+// (hq_dev_goals, hq_dev_flows; second factor and permission checked there). Deploy without JWT
 // verification (`--no-verify-jwt`): the token is checked here and in the database. Secrets: FLEET_CONTROL_REF
 // (must name this project), optional FAL_KEY (transcription stays off without it), optional HQ_DEV_ORIGINS.
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.103.3';
@@ -115,6 +117,7 @@ Deno.serve(async (request) => {
   const token = pathToken ?? (bearer.startsWith('hqd_') ? bearer : '');
   let run: Run;
   let runGoals: Run;
+  let runFlows: Run;
   if (token) {
     run = async (op, args = {}) => {
       const { data, error } = await service.rpc('hq_dev_connector', { p_token: token, p_op: op, p_args: args });
@@ -124,6 +127,12 @@ Deno.serve(async (request) => {
     // Development goals have their own dispatcher (control migration 20261129150000), checked the same way.
     runGoals = async (op, args = {}) => {
       const { data, error } = await service.rpc('hq_dev_goals_connector', { p_token: token, p_op: op, p_args: args });
+      if (error) throw refusalFrom(error, op);
+      return data;
+    };
+    // The Wassel map's flows have their own dispatcher too (control migration 20261202120000).
+    runFlows = async (op, args = {}) => {
+      const { data, error } = await service.rpc('hq_dev_flows_connector', { p_token: token, p_op: op, p_args: args });
       if (error) throw refusalFrom(error, op);
       return data;
     };
@@ -142,33 +151,42 @@ Deno.serve(async (request) => {
       if (error) throw refusalFrom(error, op);
       return data;
     };
+    runFlows = async (op, args = {}) => {
+      const { data, error } = await user.rpc('hq_dev_flows', { p_op: op, p_args: args });
+      if (error) throw refusalFrom(error, op);
+      return data;
+    };
   } else {
     return reply(401, { error: 'unauthorized' }, cors);
   }
 
-  // Deleting a source, ticket, view or file (or replacing a picture) returns the stored paths the database let go;
-  // the objects go with them.
-  const cleaned: Run = async (op, args = {}) => {
-    const result = await run(op, args);
+  // Deleting a source, ticket, view, flow, station or file (or replacing a picture or a station's screen idea) returns the
+  // stored paths the database let go; the objects go with them.
+  const cleaning = (runner: Run): Run => async (op, args = {}) => {
+    const result = await runner(op, args);
     const paths = [...(Array.isArray(result?.paths) ? result.paths : []), ...(Array.isArray(result?.replaced) ? result.replaced : []),
       ...(op === 'file.delete' && typeof result?.path === 'string' ? [result.path] : [])].filter((value) => typeof value === 'string');
     if (paths.length) await service.storage.from(BUCKET).remove(paths);
     return result;
   };
-  const special = specials(service, cleaned);
+  const cleaned = cleaning(run);
+  const cleanedFlows = cleaning(runFlows);
+  const special = specials(service, cleaned, cleanedFlows);
   try {
     if (request.method !== 'POST') return reply(405, { error: 'method_not_allowed' }, { Allow: 'POST', ...cors });
     if (path === '/mcp' || pathToken) {
       if (!token) return reply(401, { error: 'unauthorized' });
       await run('whoami');
-      const answer = await handleMcp(await readJson(request, MAX_UPLOAD_BASE64 + 100_000, 'file_too_large'), { run: cleaned, runGoals, special });
+      const answer = await handleMcp(await readJson(request, MAX_UPLOAD_BASE64 + 100_000, 'file_too_large'), { run: cleaned, runGoals, runFlows: cleanedFlows, special });
       return answer === null ? new Response(null, { status: 202, headers }) : reply(200, answer);
     }
     if (path === '/api') {
       const body = await readJson(request, 2_000_000);
       if (typeof body?.op !== 'string') throw new HqDevError('invalid_op');
-      // area "goals" runs a development-goals operation; anything else is the development space.
-      const result = body.area === 'goals' ? await runGoals(body.op, body.args ?? {}) : await cleaned(body.op, body.args ?? {});
+      // area "goals" runs a development-goals operation, "flows" a Wassel map one; anything else is the development space.
+      const result = body.area === 'goals' ? await runGoals(body.op, body.args ?? {})
+        : body.area === 'flows' ? await cleanedFlows(body.op, body.args ?? {})
+        : await cleaned(body.op, body.args ?? {});
       return reply(200, { result }, cors);
     }
     if (path === '/upload') {
@@ -185,7 +203,7 @@ Deno.serve(async (request) => {
   }
 });
 
-function specials(service: SupabaseClient, run: Run) {
+function specials(service: SupabaseClient, run: Run, runFlows: Run) {
   const storage = () => service.storage.from(BUCKET);
 
   const signed = async (path: string, seconds: number) => {
@@ -204,7 +222,10 @@ function specials(service: SupabaseClient, run: Run) {
     const stored = await storage().upload(path, bytes, { contentType: args.mime.toLowerCase(), upsert: false });
     if (stored.error) throw uploadRefusal(stored.error as any);
     try {
-      const file = await run('files.register', { ownerKind: args.ownerKind, ownerId: args.ownerId, role: args.role, path, name, mime: args.mime, size: bytes.length });
+      // A station's screen idea is registered by the Wassel map, which also replaces the station's earlier one.
+      const file = args.ownerKind === 'station'
+        ? await runFlows('station.file', { stationId: args.ownerId, role: args.role, path, name, mime: args.mime, size: bytes.length })
+        : await run('files.register', { ownerKind: args.ownerKind, ownerId: args.ownerId, role: args.role, path, name, mime: args.mime, size: bytes.length });
       if (args.ownerKind === 'screen' && args.role === 'picture') {
         await run('screen.picture', { key: args.ownerId, fileId: file.id, ...(typeof args.release === 'string' ? { release: args.release.slice(0, 100) } : {}) });
       }

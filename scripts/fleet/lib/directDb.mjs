@@ -148,9 +148,13 @@ const types = {
   },
 };
 
-/** The refs a database is bound to (fleet.identity, written by the first release); [] when it has none yet. */
-export const IDENTITY_SQL = `SELECT CASE WHEN to_regclass('fleet.identity') IS NULL THEN '[]'::json
-  ELSE (SELECT coalesce(json_agg(ref ORDER BY ref), '[]'::json) FROM fleet.identity) END AS refs`;
+/**
+ * The refs a database is bound to (fleet.identity, written by the first release); [] when it has none
+ * yet. Two queries, because Postgres resolves every table a statement names before running it: one
+ * statement that reads fleet.identity fails where the table does not exist, whatever its CASE says.
+ */
+export const IDENTITY_EXISTS_SQL = "SELECT to_regclass('fleet.identity') IS NOT NULL AS bound";
+export const IDENTITY_SQL = "SELECT coalesce(json_agg(ref ORDER BY ref), '[]'::json) AS refs FROM fleet.identity";
 
 /**
  * Throws unless the database is bound to exactly `ref` (fleet.identity). A database not bound yet
@@ -200,7 +204,10 @@ export async function connect(target, { readOnly = true, application = 'wassel-f
     /** Runs exactly one statement (extended protocol: Postgres refuses a second one in the text). */
     async one(sql) { return (await run({ text: sql, queryMode: 'extended' }))[0]; },
     /** The refs fleet.identity binds this database to. */
-    async identity() { return (await run({ text: IDENTITY_SQL, queryMode: 'extended' }))[0].rows[0]?.refs ?? []; },
+    async identity() {
+      if (!(await run({ text: IDENTITY_EXISTS_SQL, queryMode: 'extended' }))[0].rows[0]?.bound) return [];
+      return (await run({ text: IDENTITY_SQL, queryMode: 'extended' }))[0].rows[0]?.refs ?? [];
+    },
     async close() { stream?.ref?.(); try { await client.end(); } finally { stopTunnel(tunnel.child); } },
   };
   if (expectRef) {

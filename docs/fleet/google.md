@@ -10,12 +10,17 @@ The fleet scripts in `scripts/fleet/` were written for Supabase's Management API
 | `rollout.mjs` and the releases' control records | **Ready only when `FLEET_DB_TARGETS` lists both moved databases: the test company and control.** Every company is checked first, and control holds the release records and the registry. Companies not listed stay on the Management API. |
 | Every script that only runs SQL through `runSql`: `addons`, `ai-billing`, `ai-report`, `ai-statements`, `billing`, `billing-close`, `billing-report`, `check-roles`, `defaults-report`, `entitlements`, `geography`, `import-registry`, `whatsapp-ordering` | The same `runSql`, so the same settings and the same identity check on every direct connection. |
 | Reads by Claude sessions (the Supabase connector cannot reach our servers) | `scripts/db.mjs` with `DB_TOOL_TARGET`: read-only by default, each statement sent alone. Writes need a release step, the company's ref (proven by the database) and the project typed again. Every run is logged. |
-
-**On the switch night, for each company that moves:**
-1. Add its target to `FLEET_DB_TARGETS`, and its ref to `FLEET_DB_MOVED`, wherever releases run.
-2. Mark its old hosted project retired: `CREATE TABLE fleet.moved_to (target text, moved_at timestamptz default now())`. After that, a release that reaches the old copy through the Management API is refused, even from a shell that lacks the two settings.
 | Edge Function deploys (`lib/deploy.mjs` uses `supabase functions deploy`) | `scripts/fleet/stack-functions.mjs` bundles each function into one file for the stack's functions folder. Copying that folder to the server and restarting the functions container is a step of the stack's own setup (workstream W2), not yet a script. |
-| The app's deploys (Vercel builds from Git) | `cloudbuild/app.yaml`, `cloudbuild/hq-relay.yaml` and the website's `cloud-run/cloudbuild.yaml`, by hand now. A trigger on push follows once Google's build app can read the repositories (board row W1-6). |
+| The app's deploys (Vercel builds from Git) | `cloudbuild/app.yaml`, `cloudbuild/hq.yaml` and the website's `cloud-run/cloudbuild.yaml`, by hand now. A trigger on push follows once Google's build app can read the repositories (board row W1-6). |
+
+### On the switch night
+
+Switch 1 moves two databases: the test company's and control's (`FLEET_CONTROL_REF`). For **each of the two**:
+
+1. Add its target to `FLEET_DB_TARGETS` and its ref to `FLEET_DB_MOVED`, wherever releases run. For example: `FLEET_DB_TARGETS='{"<test ref>": "<test target>", "<control ref>": "<control target>"}'` and `FLEET_DB_MOVED='<test ref>,<control ref>'`.
+2. Mark its old hosted project retired: `CREATE TABLE fleet.moved_to (target text, moved_at timestamptz default now())`. After that, a release that reaches the old copy through the Management API is refused, even from a shell that lacks the two settings.
+
+Until both are listed, `rollout.mjs` and the release records stop at the first one missing.
 
 ## Later (after the switches; releases are partly by hand until then)
 

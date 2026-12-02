@@ -3,7 +3,8 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { assertReadOnly, main, statements } from './db.mjs';
-import { checkIdentity, connect, parseTarget, settingFrom } from './fleet/lib/directDb.mjs';
+import { checkIdentity, connect, IDENTITY_EXISTS_SQL, IDENTITY_SQL, parseTarget, settingFrom } from './fleet/lib/directDb.mjs';
+import { PGlite } from '@electric-sql/pglite';
 import { directTargets, runSql } from './fleet/lib/supabase.mjs';
 
 const TARGET = 'wassel-wd-test/me-central2-a/wd-test-supabase/wd-test-db-password';
@@ -142,7 +143,8 @@ describe('the connection', () => {
     async connect() {}
     async query(q) {
       const text = typeof q === 'string' ? q : q.text;
-      return text.includes('fleet.identity') ? { command: 'SELECT', rowCount: 1, rows: [{ refs: identity }] } : { command: 'SELECT', rowCount: 0, rows: [] };
+      if (text.includes('to_regclass')) return { command: 'SELECT', rowCount: 1, rows: [{ bound: identity.length > 0 }] };
+      return text.includes('FROM fleet.identity') ? { command: 'SELECT', rowCount: 1, rows: [{ refs: identity }] } : { command: 'SELECT', rowCount: 0, rows: [] };
     }
     async end() {}
   }
@@ -171,6 +173,22 @@ describe('the connection', () => {
     await expect(failure).rejects.toThrow('Could not connect to wassel-wd-test/me-central2-a/wd-test-supabase');
     await expect(failure).rejects.not.toThrow('synthetic-password');
   });
+});
+
+describe('the identity query, on real Postgres (PGlite)', () => {
+  it('reads [] where fleet.identity does not exist, and the refs where it does', async () => {
+    const db = new PGlite();
+    const identity = async () => ((await db.query(IDENTITY_EXISTS_SQL)).rows[0].bound ? (await db.query(IDENTITY_SQL)).rows[0].refs : []);
+    try {
+      expect(await identity()).toEqual([]);
+      await db.exec('CREATE SCHEMA fleet');
+      expect(await identity()).toEqual([]);
+      await db.exec('CREATE TABLE fleet.identity (ref text PRIMARY KEY)');
+      expect(await identity()).toEqual([]);
+      await db.exec("INSERT INTO fleet.identity VALUES ('faketestproject00000')");
+      expect(await identity()).toEqual(['faketestproject00000']);
+    } finally { await db.close(); }
+  }, 30_000);
 });
 
 describe('releases on Google', () => {

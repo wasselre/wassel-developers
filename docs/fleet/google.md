@@ -18,7 +18,7 @@ The fleet scripts in `scripts/fleet/` were written for Supabase's Management API
 Switch 1 moves two databases: the test company's and control's (`FLEET_CONTROL_REF`). For **each of the two**:
 
 1. Add its target to `FLEET_DB_TARGETS` and its ref to `FLEET_DB_MOVED`, wherever releases run. For example: `FLEET_DB_TARGETS='{"<test ref>": "<test target>", "<control ref>": "<control target>"}'` and `FLEET_DB_MOVED='<test ref>,<control ref>'`.
-2. Mark its old hosted project retired: `CREATE TABLE fleet.moved_to (target text, moved_at timestamptz default now())`. After that, a release that reaches the old copy through the Management API is refused, even from a shell that lacks the two settings.
+2. Mark its old hosted project retired: `CREATE TABLE fleet.moved_to (target text, moved_at timestamptz default now())`. After that, every release that reaches the old copy is refused, even from a shell that lacks the two settings: through the Management API, a direct connection or the Supabase connector (`apply-chain.mjs --emit-*`). The check stops, and every write and the first bind raise `fleet-retired` in the database itself, so a plan printed before the mark is refused too. Mark it only after the last copy of the database is taken: a copy that carries the mark refuses releases as well (drop the table on the new copy if that happens).
 
 Until both are listed, `rollout.mjs` and the release records stop at the first one missing.
 

@@ -1,7 +1,7 @@
 import { xAdsPathEnabled } from './xAds.js';
 import { adsMonitorPathEnabled } from './adsBilling.js';
 import { isolation, maqsam } from '../../../config/runtimeBindings.js';
-import { deploymentDataOrigin, deploymentProjectRef, deploymentSupabaseUrl, isFakeProjectRef } from './deployment.js';
+import { deploymentDataOrigin, deploymentProjectRef, deploymentSupabaseUrl, isFakeProjectRef, keyBelongsToDeployment } from './deployment.js';
 import { instagramPathEnabled } from './instagram.js';
 import { whatsappPathEnabled } from './whatsapp.js';
 import { whatsappCloudPathEnabled } from './whatsappCloud.js';
@@ -59,13 +59,13 @@ export function assertProjectUrl(value: string): string {
   return url.origin;
 }
 
-/** False unless this server names its project and its Supabase URL is that project's. */
+/** False unless this server names its project and its Supabase URL is that project's (and, on its own stack, its public key too). */
 export function deploymentBound(): boolean {
   const url = deploymentSupabaseUrl();
   if (!url) return false;
   try {
     assertProjectUrl(url);
-    return true;
+    return keyBelongsToDeployment(process.env?.SUPABASE_ANON_KEY ?? process.env?.VITE_SUPABASE_ANON_KEY);
   } catch { return false; /* Unbound or mismatched: the caller refuses the request. */ }
 }
 

@@ -19,11 +19,18 @@ for (const name of ['SUPABASE_URL', 'VITE_SUPABASE_URL']) {
   if (!refused) throw new Error(`The environment rule no longer refuses another company's project in ${name}.`);
 }
 // On its own stack (APP_DATA_ORIGIN) the same rule holds: only that stack, never a hosted project, its own included.
+// The address no longer names the company there, so its public key does (a `ref` claim).
+const fakeKey = (ref) => `e30.${Buffer.from(JSON.stringify({ ref, role: 'anon' })).toString('base64url')}.fake`;
 const ownStack = { ...env, APP_ENVIRONMENT: 'development', VERCEL_ENV: undefined, APP_PROJECT_REF: 'faketestproject00000', VITE_APP_PROJECT_REF: 'faketestproject00000',
-  APP_DATA_ORIGIN: 'https://own-data.example', VITE_APP_DATA_ORIGIN: 'https://own-data.example', SUPABASE_URL: 'https://own-data.example', VITE_SUPABASE_URL: 'https://own-data.example', VITE_SUPABASE_READ_URL: '' };
+  APP_DATA_ORIGIN: 'https://own-data.example', VITE_APP_DATA_ORIGIN: 'https://own-data.example', SUPABASE_URL: 'https://own-data.example', VITE_SUPABASE_URL: 'https://own-data.example', VITE_SUPABASE_READ_URL: '',
+  VITE_SUPABASE_ANON_KEY: fakeKey('faketestproject00000') };
 validateProjectEnv(ownStack);
+const otherStack = 'https://other-data.example';
 for (const change of [{ SUPABASE_URL: 'https://other-data.example' }, { VITE_SUPABASE_URL: 'https://faketestproject00000.supabase.co' },
-  { VITE_APP_DATA_ORIGIN: 'https://other-data.example' }, { APP_DATA_ORIGIN: `https://${otherRef}.supabase.co`, VITE_APP_DATA_ORIGIN: `https://${otherRef}.supabase.co`, SUPABASE_URL: `https://${otherRef}.supabase.co`, VITE_SUPABASE_URL: `https://${otherRef}.supabase.co` }]) {
+  { VITE_APP_DATA_ORIGIN: 'https://other-data.example' }, { APP_DATA_ORIGIN: `https://${otherRef}.supabase.co`, VITE_APP_DATA_ORIGIN: `https://${otherRef}.supabase.co`, SUPABASE_URL: `https://${otherRef}.supabase.co`, VITE_SUPABASE_URL: `https://${otherRef}.supabase.co` },
+  // Every address naming another company's stack, with that company's key: refused by the key's ref claim.
+  { APP_DATA_ORIGIN: otherStack, VITE_APP_DATA_ORIGIN: otherStack, SUPABASE_URL: otherStack, VITE_SUPABASE_URL: otherStack, VITE_SUPABASE_ANON_KEY: fakeKey(otherRef) },
+  { VITE_SUPABASE_ANON_KEY: 'not-a-key' }, { APP_ENVIRONMENT: 'production', VITE_SUPABASE_ANON_KEY: '' }]) {
   let refused = false;
   try { validateProjectEnv({ ...ownStack, ...change }); } catch { refused = true; }
   if (!refused) throw new Error(`The environment rule no longer refuses ${JSON.stringify(change)} on a company's own stack.`);
@@ -89,6 +96,20 @@ for (const file of files.filter(clientRuntime)) {
   for (const line of readFileSync(file, 'utf8').split('\n')) {
     if (!line.includes('createClient(') || /^\s*(\*|\/\/)/.test(line)) continue;
     if (!/createClient\(\s*(assertProjectUrl\(|projectOrigin\b)/.test(line)) throw new Error(`Unguarded database client in ${file}: use assertProjectUrl.`);
+  }
+}
+
+// ---- Control's functions deploy with --workdir control, which cannot upload a file outside it: its copy
+// of the address rule must stay the company functions' copy, and no Control function may import past control/.
+if (readFileSync('control/supabase/functions/_shared/projectOrigin.ts', 'utf8') !== readFileSync('supabase/functions/_shared/projectOrigin.ts', 'utf8')) {
+  throw new Error('control/supabase/functions/_shared/projectOrigin.ts must equal supabase/functions/_shared/projectOrigin.ts.');
+}
+for (const file of files.filter(file => /^control\/supabase\/functions\//.test(posix(file)) && /\.(ts|mjs|js)$/.test(file))) {
+  for (const [, spec] of readFileSync(file, 'utf8').matchAll(/(?:from|import)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]/g)) {
+    // A file in control/a/b/c/ is three folders below control/, so a fourth '..' leaves it.
+    const below = posix(file).split('/').length - 2;
+    const up = spec.split('/').filter(part => part === '..').length;
+    if (up > below) throw new Error(`${file} imports ${spec}, outside control/: --workdir control cannot deploy it.`);
   }
 }
 

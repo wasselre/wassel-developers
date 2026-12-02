@@ -111,6 +111,7 @@ steps:
       - server/smoke.mjs
       - http://app:8080
       - ${_TAG}
+      - ${_APP_ORIGIN}
 
   - id: stop
     name: gcr.io/cloud-builders/docker

@@ -1,14 +1,28 @@
 ---
 name: wassel-improve-process
-description: Step 4 of Wassel's product method (skill C), and the record of step 5 — improve one business process of a Wassel workspace in the app, through Wassel HQ. Use it whenever the product owner asks which process to improve next, how a process runs in the app today, wants his idea of how it should work challenged against the map, wants tickets for the gap (save_ticket) or tickets to remove screens decided in step 3, wants test cases from real exceptions or to record their results on TEST, or wants to set a process to Not usable, Works or Proven. Not for mapping the business (wassel-map-business), linking screens (wassel-map-app) or recording research (wassel-gather-sources).
+description: Step 4 of Wassel's product method (skill C), and the record of step 5 — improve one business process of a Wassel workspace in the app, through Wassel HQ and the app's code. Use it whenever the product owner asks which process to improve next, how a process works in the app today (explained from the code, step by step), wants his idea of how it should work challenged against the map, wants tickets for the gap (save_ticket), wants test cases from real exceptions or to record their results on TEST, or wants to set a process to Not usable, Works or Proven. Not for mapping the business (wassel-map-business), finding jobs the app has that the map lacks (wassel-map-app) or recording research (wassel-gather-sources).
 ---
 
 # Step 4: improve one process
 
-The map (step 2) says how the business works; step 3 recorded which screens serve which steps. Now Wassel's product
-owner (Muhammad) and you improve **one process** until it Works: he can do the whole job on the TEST company, every
-real exception included, with no workarounds. Saad (developer) builds. You work only through the HQ connection (the Wassel HQ connector Muhammad
-added in claude.ai; it calls itself `wassel-hq-dev`).
+The map (step 2) says how the business works; step 3 read the app's code for jobs the map lacks. Now Wassel's
+product owner (Muhammad) and you improve **one process** until it Works: he can do the whole job on the TEST company,
+every real exception included, with no workarounds. Saad (developer) builds.
+
+You work with two connections:
+- **HQ:** the Wassel HQ connector Muhammad added in claude.ai (it calls itself `wassel-hq-dev`), for the map, the
+  report, the tickets and the status.
+- **The code:** the `wasselre/wassel-developers` repository, branch `main` (the TEST company runs `main`). How the
+  app runs a process is read in the code, never from HQ's screens or their pictures. Without the code, 4a cannot be
+  done: say so and stop.
+  - In Claude Code: `git fetch origin main`, then read `main` itself, never the working files of a feature branch:
+    the commit is `git rev-parse --short origin/main`; a file is `git show origin/main:<path>`; a search is
+    `git grep -n "<term>" origin/main -- <paths>`.
+  - In claude.ai: through the GitHub connection Muhammad added. Give the commit if you can see it; otherwise write
+    «النسخة: غير معروفة». If you cannot open and search the repository yourself (you only see files attached to the
+    chat), list the exact paths for Muhammad to attach and stop until he does: never work from the docs alone.
+  - A database function is often defined again in later migrations: search its name across `supabase/migrations/`
+    and read the newest file that defines it (the latest `CREATE OR REPLACE FUNCTION`); cite that file.
 
 Nobody tests a process before knowing how it should work in the app, so step 4 runs in order: **4a understand
 today → 4b agree the target → 4c build the gap → 4d test against the target**. A failed case goes back to 4c.
@@ -24,8 +38,12 @@ cases and the results are kept.
 2. **The map is the reference.** The agreed flow must give every decision, rule and real exception on the map a
    place. If the map turns out wrong or incomplete, stop: that is a mapping correction (wassel-map-business, with a
    source), not something to fix by designing around it.
-3. **Never claim a source or a screen says something you did not read or see.** Say what you read in `get_source` and
-   what you saw in a screen's picture; mark assumptions.
+3. **Never claim a source or the code says something you did not read.** Say what you read in `get_source`, and for
+   the app, the file (and the function or component) each fact comes from. A page title or a function name is not
+   proof: read what it does. The code is not TEST. Not in it: the workspace's own settings, which roles hold a
+   permission on TEST, the data, the deployment's environment switches (many capabilities also need an
+   `APP_…_ENABLED` variable, see the capability table in `AGENTS.md`), and whether a migration on `main` is applied
+   to TEST yet. Give what the code says and that the value on TEST is checked there. Mark assumptions.
 4. **Stop and ask when sources disagree**, or when the target contradicts a source. Present both sides; Muhammad
    decides.
 5. **Status is honest.** Works only when every test case passed on TEST with no workaround. Proven is not set in
@@ -36,10 +54,11 @@ cases and the results are kept.
 ## Where things stand: the stage of each process
 
 Beside its status, HQ records for each process the step of the method its work has reached, its **stage**:
-`mapping` (step 2), `app_mapping` (3), `understanding` (4a), `designing` (4b), `building` (4c), `testing` (4d),
-`ready`. A new process starts at `mapping`. Start every session with `list_board_processes` (`workspace`): one row
-per process with its stage, status, confirmation, steps, steps with screens, sources and open tickets.
-`workspaces_overview` gives the same in numbers for every workspace.
+`mapping` (steps 2 and 3), `understanding` (4a), `designing` (4b), `building` (4c), `testing` (4d), `ready`. A new
+process starts at `mapping`. (`app_mapping` is no longer used: a process left there from before counts as
+`mapping`.) Start every session with `list_board_processes` (`workspace`): one row per process with its stage,
+status, confirmation, steps, sources and open tickets. `workspaces_overview` gives the same in numbers for every
+workspace.
 
 A stage moves with `set_process_stage` (`id`, `stage`, `version`) only when Muhammad agrees the work has reached it,
 as this skill says below. When a part of step 4 starts, propose the move in one line and save it on Muhammad's
@@ -55,11 +74,10 @@ If the connector has no `list_board_processes` or `set_process_stage` (an HQ rel
 ## Choose the process
 
 Step 4 starts once the workspace's main processes are mapped. Propose the next process; Muhammad chooses.
-- `list_board_processes` (`workspace`): each process's stage, status, confirmation, steps with screens and open
-  tickets.
-- **Mapped against the app.** Step 3 is done for it: the facts report («خريطة التطبيق …» in `list_sources`) marks
-  the process «اكتمل», and its stage is `app_mapping` (or later, for a process already in step 4). Otherwise it goes
-  through wassel-map-app first. Without stages, the facts report alone decides.
+- `list_board_processes` (`workspace`): each process's stage, status, confirmation, steps and open tickets.
+- **Step 3 done for the workspace.** Its step-3 report («خريطة التطبيق — عمليات ليست في الخريطة …» in
+  `list_sources`) is marked «اكتمل». Otherwise run wassel-map-app first: it is done once for the whole workspace. An
+  older report that linked screens («خريطة التطبيق مقابل الأعمال …») does not count.
 - **Confirmed only.** A process no real operator confirmed is not ready: say so, and point to wassel-map-business.
 - **Most important.** HQ does not store importance yet: ask Muhammad which processes money flows through, and which
   buyers ask about. Do not guess it.
@@ -72,14 +90,33 @@ Step 4 starts once the workspace's main processes are mapped. Propose the next p
 ## 4a. Understand today
 
 1. Read the process: `get_board` (its frame, steps, arrows, rules, notes) and `get_process` (`id`: its steps with
-   their linked screens and pictures, sources and open tickets). Read the step-3 facts report («خريطة التطبيق» in
-   `list_sources`) and the process's sources.
-2. Explain to Muhammad, step by step in the map's order, how the app runs it today: which screen each step uses and
-   what the person does there, as far as the screens and their pictures show. Where a step has no screen, say
-   «لا شاشة لهذه الخطوة في التطبيق» plainly. Where you cannot tell what a screen does, say so.
-3. Ask Muhammad to go through the process once himself on TEST, as a real job. Record what he found in the report
-   (section 4a): where he stopped, where he had to leave Wassel.
-4. Do not set a status after 4a. Rating is against the agreed flow, which does not exist yet; the 4a finding stays
+   their roles, rules and exceptions, its sources and open tickets), and the process's sources. The screens HQ lists
+   for its steps are not used.
+2. Read the code that runs this process at `main`, and say which commit (short SHA and date, or «غير معروفة»).
+   Where to look, from the repository root:
+   - the workspace's doc in `docs/` (for example `docs/property-management.md`) to find the pieces; check each claim
+     in the code;
+   - its pages and tabs: `PAGE_GRANTS` in `src/lib/access/pages.ts` (and for finance, HR, legal, procurement and
+     setup their own `src/lib/<workspace>/pageGrants.ts`): the permission that opens each; the routes in
+     `src/App.tsx`; the section list and components in `src/pages/<Workspace>/` (for example
+     `src/pages/PropertyManagement/sections.ts`): the forms (what a person fills in), the buttons (what they do) and
+     the labels the app shows;
+   - the calls behind each button (for example `src/lib/propertyManagement/api.ts`, refusal words in its
+     `labels.ts`) and the database functions they reach in `supabase/migrations/` (for property management
+     `app_pm_*`, each in its newest definition): what each checks, what it refuses, what it writes;
+   - what happens by itself: triggers, scheduled jobs (`cron.schedule`), workers;
+   - whether it runs today: switches in `config/*.json` and `src/lib/isolation/`, and the workspace's own settings
+     (for example `rent_enabled`).
+3. Explain to Muhammad, step by step in the map's order, how the app runs it today: where the person does it (page →
+   tab → button or form, by the label the app shows), what they enter, what the app checks or refuses (in its own
+   words), what then happens by itself, who may do it (the permission), and whether it is switched off. Where the
+   code has nothing for a step, say «لا شيء في التطبيق لهذه الخطوة» plainly. Then name, as facts, what the app does in
+   this process that the map does not (an extra approval, a change it makes by itself). Each fact cites its file;
+   mark what the code cannot tell (rule 3).
+4. Ask Muhammad to go through the process once himself on TEST, as a real job. Record what he found in the report
+   (section 4a): where he stopped, where he had to leave Wassel, and where TEST did something the code reading did
+   not say (TEST wins; say so).
+5. Do not set a status after 4a. Rating is against the agreed flow, which does not exist yet; the 4a finding stays
    in the report. (If the owner later decides that a failed 4a run may set Not usable, follow that.)
 
 ## 4b. Agree the target
@@ -102,9 +139,10 @@ Step 4 starts once the workspace's main processes are mapped. Propose the next p
 1. Compare 4a with 4b. Each difference is one ticket. Keep each small enough to build in a week; split bigger ones.
 2. Draft each ticket and show the drafts together:
    - `title` (3–200 characters), short;
-   - `problem`: what is wrong today, against the agreed flow, with the step and screen;
+   - `problem`: what is wrong today, against the agreed flow, with the step, where in the app (page and tab) and,
+     for Saad, the files 4a found;
    - `checkText`: how Muhammad checks it is fixed on TEST, concrete enough to say yes or no;
-   - `targets`: the step(s) it concerns (`[{kind: "step", id}]`, or `process`, or `screen` with the screen key).
+   - `targets`: the step(s) it concerns (`[{kind: "step", id}]`), or the `process`.
 3. Before saving, `list_tickets` (`workspace`, `status: "all"`) so you do not duplicate an existing ticket. Then
    `save_ticket` (`workspace`, `title`, `problem`, `checkText`, `targets`) for each ticket Muhammad agrees. Leave
    `assignee` empty unless he names someone (`list_operators` gives ids). A mockup is a standalone HTML file:
@@ -147,28 +185,20 @@ When Muhammad reports the month is done:
 - Then `save_process` with `id`, `status: "proven"`, a `statusNote` (office, dates, the report), and `version`,
   with his yes.
 
-## Screens decided for removal
-
-Step 3 records Muhammad's decision to remove a screen (`decide_screen`), but nobody removes it until there is a
-ticket. When he asks: `list_screens` (`workspace`) for the screens decided `remove`, and `list_tickets`
-(`workspace`, `status: "all"`) so you do not duplicate a ticket. Draft one per screen (or one for a group) and show
-them; on his yes, `save_ticket` with `workspace`, `title`, `problem` («لا تخدم أي خطوة في الخريطة؛ قرار محمد
-بالإزالة»), `checkText` (the screen is gone, and nothing that served a step broke) and `targets: [{kind: "screen",
-id: "<screen key>"}]`. Put them in order with `reorder_tickets` only as Muhammad says.
-
 For the Thursday demo, `workspace_week` (`workspace`) gives what moved in the last 7 days: tickets done and how each
 was checked, processes whose status or confirmation changed, new sources.
 
 ## Tools used (exact names)
 
 Read: `list_workspaces`, `list_board_processes` (`workspace`), `workspaces_overview`, `list_processes` (`workspace`), `get_board` (`workspace`), `get_process` (`id`),
-`list_screens` (`workspace`), `get_file_url` (`id`), `list_sources` (`kind`, `workspace`, `search`), `get_source`
-(`id`), `list_tickets` (`workspace`, `status`, `assignee`, `whose`), `get_ticket` (`id` or `number`),
-`list_operators`, `workspace_week` (`workspace`).
+`list_sources` (`kind`, `workspace`, `search`), `get_source` (`id`), `list_tickets` (`workspace`, `status`,
+`assignee`, `whose`), `get_ticket` (`id` or `number`), `list_operators`, `workspace_week` (`workspace`).
+Code: the repository through GitHub (claude.ai) or the local checkout (Claude Code): read files and search them.
 Write: `save_source` (the improvement report; `kind`, `title`, `summary`, `details`, `links`, `id`, `version`),
 `save_ticket` (`workspace`, `title`, `problem`, `checkText`, `targets`, `status`, `assignee`, `mockupFile`, `id`,
 `version`), `comment_ticket` (`ticketId`, `body`), `reorder_tickets` (`workspace`, `ids`), `upload_file`,
 `save_process` (`id`, `status`, `statusNote`, `version`), `set_process_stage` (`id`, `stage`, `version`), `add_board_box` (a `note` box only, for an open question
 found while testing).
 Not used here: changing the map's steps, arrows or rules (that is wassel-map-business), `delete_ticket` unless
-Muhammad asks for that exact ticket.
+Muhammad asks for that exact ticket, and every screen tool (`list_screens`, `link_step_screens`, `decide_screen`,
+screen pictures).

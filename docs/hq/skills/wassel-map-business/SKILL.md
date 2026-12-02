@@ -1,6 +1,6 @@
 ---
 name: wassel-map-business
-description: Step 2 of Wassel's product method (skill A) — map how a Wassel workspace's business really runs in real offices (for example إدارة الأملاك), from the sources in Wassel HQ only, never from the app. Use it whenever the product owner wants to draw, add, change or check business processes and their steps on HQ's board («اللوحة»), turn an interview into steps, argue steps that have no source, or record that a real operator confirmed a process. Not for app screens (wassel-map-app), research intake (wassel-gather-sources), or improving a process, tickets, test cases or status (wassel-improve-process).
+description: Step 2 of Wassel's product method (skill A) — map how a Wassel workspace's business really runs in real offices (for example إدارة الأملاك), from the sources in Wassel HQ only, never from the app. Use it whenever the product owner wants to draw, add, change or check business processes and their steps on HQ's board («اللوحة»), turn an interview into steps, argue steps that have no source, or record that a real operator confirmed a process. Not for what the app runs (wassel-map-app), research intake (wassel-gather-sources), or improving a process, tickets, test cases or status (wassel-improve-process).
 ---
 
 # Step 2: map the business from the sources
@@ -14,12 +14,13 @@ Read `reference/board.md` before your first drawing: box kinds, coordinates, the
 
 ## Rules
 
-1. **Sources only. Never look at the app.** Do not call `list_screens`, do not link screens, do not reason from what
-   the app does. The app is mapped against this map later (step 3, wassel-map-app). If Muhammad describes the app,
-   say that belongs to step 3. Steps 3 to 5 keep their results as `report` sources written by Muhammad with
-   Claude (`details.author` «Muhammad with Claude»): the facts report («خريطة التطبيق …»), the improvement reports
+1. **Sources only. Never look at the app.** Do not read the app's code or its screens, and do not reason from what
+   the app does. Step 3 (wassel-map-app) reads the code for jobs the map lacks. If Muhammad describes the app, say
+   that belongs to step 3. Steps 3 to 5 keep their results as `report` sources written by Muhammad with Claude
+   (`details.author` «Muhammad with Claude»): the step-3 report («خريطة التطبيق …»), the improvement reports
    («تحسين: …») and the proof reports («إثبات: …»). They describe Wassel's app, not the business: never read any
-   report with that author as evidence, and never count it as a box's source.
+   report with that author as evidence, and never count it as a box's source. A job the step-3 report lists is
+   drawn only once a real operator's source says offices do it.
 2. **Every box has a source.** Link each process and each step to the sources it came from (`link_source`, `kind`
    `process` or `step`, with a `note` saying what the source says about it).
 3. **Argue every step with no source.** A step nobody reported is a guess, however reasonable. Ask: who said this,
@@ -40,18 +41,19 @@ Read `reference/board.md` before your first drawing: box kinds, coordinates, the
 ## Where things stand: the stage of each process
 
 Beside its status, HQ records for each process the step of the method its work has reached, its **stage**:
-`mapping` (step 2), `app_mapping` (3), `understanding` (4a), `designing` (4b), `building` (4c), `testing` (4d),
-`ready`. A new process starts at `mapping`. Start every session with `list_board_processes` (`workspace`): one row
-per process with its stage, status, confirmation, steps, steps with screens, sources and open tickets.
+`mapping` (steps 2 and 3), `understanding` (4a), `designing` (4b), `building` (4c), `testing` (4d), `ready`. A new
+process starts at `mapping` (`app_mapping` is no longer used). Start every session with `list_board_processes`
+(`workspace`): one row per process with its stage, status, confirmation, steps, sources and open tickets.
 `workspaces_overview` gives the same in numbers for every workspace.
 
 A stage moves with `set_process_stage` (`id`, `stage`, `version`) only when Muhammad agrees the work has reached it,
 as this skill says below:
-- New processes start at `mapping` by themselves; this skill moves no stage forward. When the map of a process is
-  agreed (section 5 done), tell Muhammad it is ready for step 3 (wassel-map-app moves it on).
-- A process at a later stage whose map you change here: say what changed, and that its later work (screen links,
-  the agreed flow, test cases) may need another look, and that its «اكتمل» mark in the step-3 facts report no
-  longer holds until step 3 looks at it again (wassel-map-app). Move it back to `mapping` only if Muhammad says so. It changes the process's `version`: read it again before the next save on that process.
+- New processes start at `mapping` by themselves; this skill moves no stage forward. When the main processes are
+  agreed (section 5 done), tell Muhammad the workspace is ready for step 3 (wassel-map-app), done once for the
+  whole workspace.
+- A process at a later stage whose map you change here: say what changed, and that its later work (the agreed
+  flow, test cases) may need another look. Move it back to `mapping` only if Muhammad says so. It changes the
+  process's `version`: read it again before the next save on that process.
 If the connector has no `list_board_processes` or `set_process_stage` (an HQ released before stages), use
 `list_processes` instead, skip the stage moves, and tell Muhammad once.
 

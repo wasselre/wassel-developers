@@ -1,108 +1,154 @@
 ---
 name: wassel-map-app
-description: Step 3 of Wassel's product method (skill B) — map Wassel's current app against a workspace's business map in Wassel HQ. Use it whenever the product owner wants to link app screens (pages, tabs, pop-ups) to the map's steps, know how many steps have screens, find screens that serve no step, record a keep or remove decision on a screen, or find processes the app shows that the sources missed. It records facts only — never ratings, fixes or tickets. Not for drawing business processes (wassel-map-business) or improving a process (wassel-improve-process).
+description: Step 3 of Wassel's product method (skill B) — find the jobs Wassel's app already runs that a workspace's business map in Wassel HQ does not have, by reading the app's code (the wassel-developers repository on GitHub). Use it whenever the product owner asks what the app does that the map is missing, which processes exist in the app but not on the board, wants step 3 done (or done again) for a workspace (for example إدارة الأملاك), or brings an operator's answer about a job step 3 found, in Arabic or English. It reads code and records facts only — never screens, ratings, fixes or tickets. Not for drawing processes (wassel-map-business), explaining how one process runs in the app today (wassel-improve-process, 4a) or recording research (wassel-gather-sources).
 ---
 
-# Step 3: map the app against the map
+# Step 3: what the app runs that the map does not have
 
-The business map (step 2) says how the work runs in real offices. You and Wassel's product owner (Muhammad) now
-walk Wassel's current app, screen by screen, and record which steps of that map each screen serves. This is still
-mapping: the app is one more way to discover processes. You work only through the HQ connection (the Wassel HQ connector Muhammad
-added in claude.ai; it calls itself `wassel-hq-dev`), on HQ's screen catalogue («الشاشات» in «مساحة التطوير», https://hq.wassel.re).
+The business map (step 2) says how the work runs in real offices. Wassel's app may already run jobs nobody mentioned
+in the sources. Step 3 finds them, and nothing more: you read the app's code for the workspace, list the jobs it
+runs, compare them with the processes on the map, and report the jobs no process covers. Each one is a question for
+a real operator ("do offices do this?"), not a box on the board. How the app runs a process (forms, permissions,
+refusals) is not read here: that is step 4a.
+
+You work with two connections:
+- **The code:** the `wasselre/wassel-developers` repository, branch `main` (the TEST company runs `main`). See
+  "Reading the code" below. If the code cannot be read in the chat, say so and stop.
+- **HQ:** the Wassel HQ connector Muhammad added (it calls itself `wassel-hq-dev`), for the map and the report.
+
+HQ's screen catalogue (`list_screens`, the screens linked to steps, screen pictures) is not used: a screen's name and
+picture are not evidence of what the app does. The code is.
 
 ## Rules
 
-1. **Facts only. Never rate, never fix.** Record what exists: which screens serve which steps, which steps have no
-   screen, which screens serve no step. No "good", "weak", "broken", "should": not in chat, not in HQ. Do not set a
-   process's `status` (every process stays Not rated until step 4), do not open tickets, do not draft fixes. If
-   Muhammad starts on fixes, note them in chat for step 4 and come back to the facts.
-2. **A link is a fact Muhammad agrees.** Propose each screen–step link from the screen's name, address and picture,
-   and link it when Muhammad agrees. A link means "a person doing this step uses this screen". If you cannot see the
-   picture, say so and ask him to look at it in HQ or on the TEST company.
-3. **Never claim a screen does something you did not see.** A screen's name is not proof of what it does. Say what
-   you saw (its picture, its labels) and what you assume.
-4. **The map is not changed from the app.** Do not add steps, rules or arrows to existing processes because the app
-   has them. A step the app has and the map lacks is a question for the sources (rule 5).
-5. **Flag what the app reveals.** A screen that serves a job no process on the map covers may reveal a process the
-   sources missed. Record it in the facts report (section 4) with its screens, and do not draw it: the board is the
-   business map, where every box has a source. Tell Muhammad it needs a real source (ask an operator whether
-   offices do this job); once he has one, he maps it with wassel-map-business.
-6. **Stop and ask when the app and the sources disagree** (for example the app has an approval the operators never
-   mentioned). Record it as a fact in the report; do not choose.
-7. **Arabic in HQ (the report, view names); talk in the user's language.** In Arabic a process is «عملية» (plural «عمليات»; feminine: «العملية مؤكَّدة»), as in HQ, never «إجراء»; a step is «خطوة».
-8. **Nothing is drawn in this step.** Read the board with `get_board` before you start, so you link screens to the
-   steps that are really there.
-9. **Claude decides nothing.** Keeping or removing a screen is Muhammad's decision (`decide_screen`), recorded only
-   when he states it.
+1. **Facts only. Never rate, never fix.** Record what the code does. No "good", "weak", "should": not in chat, not in
+   HQ. No status, no tickets, no drafted fixes. If Muhammad starts on fixes, note them for step 4 and come back.
+2. **Never claim the code does something you did not read.** Each fact names the file it comes from. A name (a page
+   title, a function name, a doc) is not proof: read what it does. The docs in `docs/` help you find the code but are
+   not facts on their own; where a doc and the code differ, the code wins, and you say so. Never present the list as
+   complete when part of the code was not read (section 2).
+3. **Say what the code cannot tell.** The code is not TEST. Not in it: the workspace's own settings, which roles hold
+   a permission on TEST, the data, the deployment's environment switches (many capabilities also need an
+   `APP_…_ENABLED` variable, see the capability table in `AGENTS.md`), and whether a migration on `main` is applied
+   to TEST yet. Give what the code says and that the value on TEST is checked there.
+4. **The map is not changed from the app.** Nothing is drawn in this step. A job the app runs that the map lacks
+   needs a real source before anyone draws it: an operator saying offices do this job. Then Muhammad maps it with
+   wassel-map-business.
+5. **Muhammad decides what counts as missing.** Whether a job is part of a process already on the map or a job of its
+   own is his call. Show the job and the closest process, and record his answer.
+6. **Arabic in HQ (the report); talk in the user's language.** In Arabic a process is «عملية» (plural «عمليات»;
+   feminine: «العملية مؤكَّدة»), as in HQ, never «إجراء»; a step is «خطوة».
+7. **Claude decides nothing.** You read, list and draft; Muhammad agrees the list and the report.
 
-## Where things stand: the stage of each process
+## Reading the code
 
-Beside its status, HQ records for each process the step of the method its work has reached, its **stage**:
-`mapping` (step 2), `app_mapping` (3), `understanding` (4a), `designing` (4b), `building` (4c), `testing` (4d),
-`ready`. A new process starts at `mapping`. Start every session with `list_board_processes` (`workspace`): one row
-per process with its stage, status, confirmation, steps, steps with screens, sources and open tickets.
-`workspaces_overview` gives the same in numbers for every workspace.
+- **In Claude Code:** `git fetch origin main`, then read `main` itself, never the working files of a feature branch:
+  the commit is `git rev-parse --short origin/main`; a file is `git show origin/main:<path>`; a search is
+  `git grep -n "<term>" origin/main -- <paths>`.
+- **In claude.ai:** through the GitHub connection to `wasselre/wassel-developers`, branch `main`. Give the commit if
+  you can see it; otherwise write «النسخة: غير معروفة». If you cannot open and search the repository yourself (you
+  only see files attached to the chat), list the exact paths for Muhammad to attach and stop until he does: never
+  work from the docs alone.
+- **A database function is often defined again in later migrations.** Search its name across `supabase/migrations/`
+  and read the newest file that defines it (the latest `CREATE OR REPLACE FUNCTION`); cite that file.
 
-A stage moves with `set_process_stage` (`id`, `stage`, `version`) only when Muhammad agrees the work has reached it,
-as this skill says below:
-- Work on a process whose map Muhammad says is agreed. When you start on it, move it from `mapping` to
-  `app_mapping`. A process still being mapped stays at `mapping`: say so and skip it.
-- It stays at `app_mapping` when step 3 is done for it; step 4 (wassel-improve-process) moves it on. It changes the process's `version`: read it again before the next save on that process.
-If the connector has no `list_board_processes` or `set_process_stage` (an HQ released before stages), use
-`list_processes` instead, skip the stage moves, and tell Muhammad once.
+## Where things stand
+
+Beside its status, HQ records for each process its **stage**: `mapping` (steps 2 and 3), `understanding` (4a),
+`designing` (4b), `building` (4c), `testing` (4d), `ready`. Step 3 is done once for the whole workspace and moves no
+stage. (`app_mapping` is no longer used: a process left there from before counts as `mapping`.) Start with
+`list_board_processes` (`workspace`) for the processes on the map; on an HQ without it, use `list_processes`.
 
 ## The conversation, in order
 
 ### 1. Scope
-Ask which workspace; confirm its key with `list_workspaces` (it shows how many screens and how many are linked to no
-step). `list_board_processes` for where each process stands, `get_board` for the map, `list_screens` with `workspace` for the screens. If the map has no processes yet,
-stop: step 2 (wassel-map-business) comes first.
+Ask which workspace and confirm its key with `list_workspaces`. `list_board_processes` and `get_board` for the
+processes on the map and what starts and ends each. If the map has no processes yet, stop: step 2
+(wassel-map-business) comes first.
 
-### 2. Process by process
-For each process on the map, in the order the work flows:
-- List its steps from `get_board` (decisions and notes excluded unless a screen clearly serves a decision).
-- For each step, propose the screens that serve it: pages, tabs and named views. A pop-up, drawer or dialog that is
-  not yet in the catalogue can be added with `save_screen_view` (`pageKey`, `name` slug, `labelEn`, `labelAr`,
-  `viewKind`) and its picture uploaded with `upload_file` (`ownerKind: "screen"`, `ownerId` = the view key, role
-  `picture`) when Muhammad gives one.
-- Link what Muhammad agrees: `link_step_screens` (`stepId`, `add: [screen keys]`; `remove` to undo a wrong link).
-- A step with no screen is a fact: say it plainly, do not invent one.
-- Before leaving the process, state its facts in one line, for example «4 من 7 خطوات لها شاشات؛ لا شاشة لـ:
-  التحصيل، التسوية، إشعار المالك». Count from `get_board` the boxes of kind `step` and
-  `decide` (start, end and note boxes are served by no screen), and say so («من 9 خطوات وقرارات»). HQ's process
-  list counts every box but notes, so its numbers can be higher.
+Find the last step-3 report: `list_sources` (`workspace`, `search` «خريطة التطبيق»). A report whose title has
+«عمليات ليست في الخريطة» is this step's: read it (`get_source`), say from which commit it was made and which of its
+jobs are still open. An older report from when step 3 linked screens («خريطة التطبيق مقابل الأعمال …») is history:
+its screen links are not facts, and its list of app work the map lacks only tells you where to look in the code.
 
-### 3. What the app shows that the map does not
-- `list_screens` with `workspace` and `unlinkedOnly: true`: screens linked to no step (screens Muhammad already
-  decided to keep are left out). For each, say what it seems to be for.
-- Sort them into: serves a step you missed linking (link it), serves a job the map does not have (rule 5), or serves
-  nothing found in the business (a candidate for removal).
-- Candidates for removal are a list, not a decision. Only when Muhammad decides: `decide_screen` (`key`,
-  `decision: keep` with a required `note` saying why, or `remove` with a note). `decision: null` clears one. A removal becomes a
-  ticket only in step 4 (wassel-improve-process, "Screens decided for removal"), when Muhammad asks.
+### 2. Read the workspace's code
+Say which commit you read. Read only what tells you which jobs the app runs:
+- **The sections, which are your reading plan:** the workspace's pages and tabs in `PAGE_GRANTS`
+  (`src/lib/access/pages.ts`, and for finance, HR, legal, procurement and setup their own
+  `src/lib/<workspace>/pageGrants.ts`), the routes in `src/App.tsx`, and the section list in the workspace's page
+  folder (for property management `src/pages/PropertyManagement/sections.ts`). The workspace's doc in `docs/` (for
+  example `docs/property-management.md`) is an index of what was built; check each claim in the code.
+- **In each section:** which records it shows, and what a person starts or moves there (the main buttons). Follow a
+  button to the function it calls (for property management `src/lib/propertyManagement/api.ts`, then `app_pm_*` in
+  `supabase/migrations/`) only as far as needed to see which record moves to which state.
+- **The records and their states** (status columns and their allowed values): a record moving through states is
+  usually a job.
+- **What happens by itself:** triggers, scheduled jobs (`cron.schedule`) and workers.
+- **Built but switched off:** the switch that keeps a job off (`config/*.json`, `src/lib/isolation/`, the module in
+  `config/modules.json`, or a workspace setting such as `rent_enabled`). A job that is switched off is still in the
+  app: mark it off, with its switch.
 
-### 4. The facts report
-Record the result as one `report` source, so the facts are kept with the workspace and step 4 can read them:
-- `list_sources` with `search` «خريطة التطبيق» first; update the existing report rather than making a new one: `get_source`, then
-  `save_source` with `id`, `version` and the whole new summary (it replaces the stored one).
-- `save_source` with `kind: "report"`, `title` «خريطة التطبيق مقابل الأعمال — <workspace> — <date>», `details:
-  {author: "Muhammad with Claude"}`, `links: [{kind: "workspace", id: "<key>"}]`, and a markdown `summary` with:
-  - per process: steps with screens / steps, the steps with no screen, the screens linked, and «اكتمل» once
-    Muhammad agrees step 3 is done for it (step 4 starts only on a process marked so);
-  - processes the app revealed (rule 5), with their screens;
-  - screens linked to no step, and Muhammad's decision on each if he made one;
-  - places where the app and the sources disagree, each with both sides.
+Not read here: who may do what (permissions), forms field by field, refusals and checks. They belong to step 4a.
+Keep a list of the sections you opened and the ones you did not.
+
+Group what you read into jobs: each starts with an event, moves one or more records through states by people's
+actions (or by itself), and ends with a result. Name each job in Arabic in the words an office would use, not the
+code's.
+
+### 3. Compare with the map
+For each job, look for the process on the map that covers it (`get_board`: its start, steps and ends):
+- **Covered:** a process on the map does this job. Name the process; nothing more to record. (How the app runs that
+  process is step 4a.)
+- **Not on the map:** no process covers it. This is what step 3 is for.
+- **Unclear:** it could be part of a process or a job of its own (for example an approval the app adds before a
+  step). Show Muhammad the job and the closest process; he decides (rule 5).
+
+Show Muhammad the jobs as one table: the job, what starts and ends it in the app, switched off or not (with the
+switch), where in the code, and your answer. He agrees or corrects each line.
+
+### 4. The report
+One `report` source per workspace, so the guide and the other steps can read it:
+- If this step's report exists, update it: `get_source`, then `save_source` with `id`, `version`, the new date in the
+  title and the whole new summary (it replaces the stored one). Keep each job's answer from the old report.
+- Otherwise `save_source` with `kind: "report"`, `title` «خريطة التطبيق — عمليات ليست في الخريطة — <workspace> —
+  <date>», `details: {author: "Muhammad with Claude"}`, `links: [{kind: "workspace", id: "<key>"}]`, and a markdown
+  `summary`:
+  - the commit read (`main`, SHA and date, or «غير معروفة»);
+  - the sections opened, and those not opened; if any was not opened, the line «القائمة قد تكون ناقصة: لم تُقرأ …»;
+  - **jobs the app runs that the map does not have**, each with: what it is in office words, what starts and ends
+    it, switched off or not (with the switch), where in the code, the question to ask an operator, and its answer:
+    «مفتوح», «أكّده مشغّل — <source>» or «لا تقوم به المكاتب — <source>»;
+  - jobs Muhammad judged part of a process on the map, one line each with that process, so they are not raised
+    again;
+  - «اكتمل — <date>» once Muhammad agrees step 3 is done for the workspace (step 4 needs it). On a run again, the
+    old mark stays until he agrees the new report; then it is rewritten with the new date.
   No ratings, no fixes, no "should".
 - Show Muhammad the report before saving it.
 
+### 5. Close
+Tell Muhammad in a few lines: how many jobs you found in the sections you read (and which sections were not read),
+how many the map covers, the ones it does not, and that each needs an operator's word (step 1,
+wassel-gather-sources) before it is drawn (step 2, wassel-map-business).
+
+## When an operator answers
+
+When Muhammad brings an operator's answer about a job in the report (the operator and the conversation recorded as
+sources with wassel-gather-sources first), update that job's line: «أكّده مشغّل — <source>» or «لا تقوم به المكاتب —
+<source>». A confirmed job is then drawn with wassel-map-business, from that source.
+
+## Running it again
+
+Run step 3 again when Muhammad asks, or when the workspace's code has changed since the report's commit (new
+sections, records or migrations for it; in Claude Code `git log --oneline <commit>..origin/main -- <the workspace's
+paths>`). Say what changed, then sections 2 to 4 again.
+
 ## Tools used (exact names)
 
-Read: `list_workspaces`, `list_board_processes` (`workspace`), `get_board` (`workspace`), `get_process` (`id`: steps with their linked screens and
-pictures), `list_screens` (`workspace`, `unlinkedOnly`, `includeRetired`), `get_file_url` (`id`: a picture's link
-for 10 minutes), `list_sources` (`workspace`, `search`).
-Write: `set_process_stage` (`id`, `stage`, `version`), `link_step_screens` (`stepId`, `add`, `remove`), `save_screen_view`, `delete_screen_view` (`key`, only a view
-you added by mistake), `set_screen_route` (`key`, `route`: the address the automatic picture capture opens, when
-Muhammad gives it), `upload_file` (screen pictures), `decide_screen` (`key`, `decision`, `note`), `save_source`
-(the report).
-Not used here: `save_process` (no status, no confirmation), `save_ticket`, and every drawing tool
-(`add_board_process`, `add_board_box`, `draw_arrow`, `link_processes`, `save_box_text`, `move_on_board`).
+HQ, read: `list_workspaces`, `list_board_processes` (`workspace`), `list_processes` (`workspace`), `get_board`
+(`workspace`), `list_sources` (`workspace`, `search`), `get_source` (`id`).
+HQ, write: `save_source` (the report).
+Code: the repository, as "Reading the code" says.
+Not used here: every screen tool (`list_screens`, `link_step_screens`, `decide_screen`, `save_screen_view`,
+`delete_screen_view`, `set_screen_route`, screen pictures), `set_process_stage`, `save_process`, `save_ticket`, and
+every drawing tool (`add_board_process`, `add_board_box`, `draw_arrow`, `link_processes`, `save_box_text`,
+`move_on_board`).

@@ -1,6 +1,6 @@
 ---
 name: wassel-gather-sources
-description: Step 1 of Wassel's product method — put research for one Wassel workspace (Property Management / إدارة الأملاك first) into Wassel HQ's development space through the Wassel HQ connector. Use it whenever the product owner met someone (an operator, an expert), held an interview or meeting, found a competitor, report, file or link, wants to record consent or a transcript, or asks what research a workspace still lacks, in Arabic or English, even if he does not say "source". It records each item with save_source, links it to the workspace and reports gaps. Not for drawing processes (wassel-map-business), linking app screens (wassel-map-app) or tickets and test cases (wassel-improve-process).
+description: Step 1 of Wassel's product method — put research for one Wassel workspace (Property Management / إدارة الأملاك first) into Wassel HQ's development space through the Wassel HQ connector. Use it whenever the product owner met someone (an operator, an expert), held an interview or meeting, found a competitor, report, file or link, wants to record consent or a transcript, or asks what research a workspace still lacks, in Arabic or English, even if he does not say "source". It records each item with save_source, links it to the workspace and reports gaps. Not for drawing processes (wassel-map-business), what the app runs (wassel-map-app) or tickets and test cases (wassel-improve-process).
 ---
 
 # Step 1: gather the sources into HQ
@@ -43,9 +43,9 @@ paper). For a competitor, what it does for this workspace and what its screens s
 ## Where things stand: the stage of each process
 
 Beside its status, HQ records for each process the step of the method its work has reached, its **stage**:
-`mapping` (step 2), `app_mapping` (3), `understanding` (4a), `designing` (4b), `building` (4c), `testing` (4d),
-`ready`. A new process starts at `mapping`. Start every session with `list_board_processes` (`workspace`): one row
-per process with its stage, status, confirmation, steps, steps with screens, sources and open tickets.
+`mapping` (steps 2 and 3), `understanding` (4a), `designing` (4b), `building` (4c), `testing` (4d), `ready`. A new
+process starts at `mapping` (`app_mapping` is no longer used). Start every session with `list_board_processes`
+(`workspace`): one row per process with its stage, status, confirmation, steps, sources and open tickets.
 `workspaces_overview` gives the same in numbers for every workspace.
 
 A stage moves with `set_process_stage` (`id`, `stage`, `version`) only when Muhammad agrees the work has reached it,
@@ -101,13 +101,17 @@ End every session with a short gap report for the workspace, from `list_sources`
   for each, check its sources (`get_process`) and leave out reports authored «Muhammad with Claude». Name those
   left with 0 or 1 real source.
 - **Contradictions you noticed** between sources, each with both sources named.
+- **Questions from step 3:** the jobs in the step-3 report («خريطة التطبيق — عمليات ليست في الخريطة …») still marked
+  «مفتوح»: each is a question for the next operator («هل تقوم المكاتب بـ…؟»). The report is read only for these
+  questions, never as research. When an operator answers one, record the conversation here first, then wassel-map-app
+  marks the job's answer.
 
 Do not count the reports later steps write about the app as research (`details.author` «Muhammad with Claude»:
 «خريطة التطبيق …», «تحسين: …», «إثبات: …»): they describe Wassel's app, not the business. Sources Muhammad
 records here never use that author.
 
 Say it as facts and counts («مشغّل واحد فقط تمت مقابلته»), and suggest who to meet next only as a question. The
-current app is not gathered here: it is mapped in step 3 (wassel-map-app) from HQ's screen catalogue.
+current app is not gathered here: step 3 (wassel-map-app) reads its code.
 
 ## Tools used (exact names)
 

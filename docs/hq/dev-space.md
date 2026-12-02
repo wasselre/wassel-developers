@@ -1,7 +1,8 @@
 # Wassel HQ development space
 
 The place where Wassel improves each workspace: what we learned about the business, the business processes and their
-steps, the app screens each step uses, and the tickets that change the app. Plan: the "Simple plan" tab of
+steps (the business map, «خريطة الأعمال»), the flows that say how the work should run inside Wassel (the Wassel map,
+«خريطة وصل»), the app screens each step uses, and the tickets that change the app. Plan: the "Simple plan" tab of
 https://claude.ai/artifact/9sDFt2VxXEB6iFsT6DzeZH (owner, 27 Nov 2026). It lives in Wassel HQ (`control/app`,
 `hq.wassel.re`) on the control project `wd-control`, never in a company project.
 
@@ -20,10 +21,12 @@ only `hq.dev.use`. HQ asks for the authenticator app (second factor) as for ever
 | Part | What it is | Where |
 | --- | --- | --- |
 | Sources | Competitors (sites, pages, screenshots), people met (operators, experts), interviews and meetings (recordings, transcript), our reports, files, links. Each can be linked to any number of workspaces, processes and steps. People and interviews record the person's agreement (given/refused/not asked, how, when); a recording is kept only with agreement given, and agreement cannot be withdrawn while a recording is kept (delete the recording first). | `hq_dev_sources`, `hq_dev_source_links`, files in `hq_dev_files` |
-| Processes | Per workspace: processes, each a frame on the workspace's whiteboard (`frame_x/y/w/h`), joined by arrows of their own (`hq_dev_process_links`; former subprocesses became such arrows), with a note, rules, a status (not rated, Not usable, Works, Proven) and whether a real operator confirmed it (who: a person or interview source, or a note). | `hq_dev_processes`, `hq_dev_process_links` |
+| Processes | Per workspace: processes, each a frame on the workspace's whiteboard (`frame_x/y/w/h`), joined by arrows of their own (`hq_dev_process_links`; former subprocesses became such arrows), with a note, rules, a status (not rated, Not usable, Works, Proven), whether a real operator confirmed it (who: a person or interview source, or a note), and where its map stands: `mapping` or `mapped` (enough to draft a flow from). | `hq_dev_processes`, `hq_dev_process_links` |
 | Steps | Boxes inside their process's frame (x, y from the frame's corner), of kind step, decision, start/end or note, with arrows between them, also across processes of the workspace (dashed or not, with a word such as Yes/No). Each step has a note, rules (and the older roles and real exceptions, kept for tickets), and links to the screens it uses. | `hq_dev_steps`, `hq_dev_edges`, `hq_dev_step_screens` |
 | Screens | Every page and tab key of `src/lib/access/pages.ts` (and the workspaces' `pageGrants` files), plus named views inside them (pop-up, drawer, dialog) added by hand. Each carries its current picture. A screen linked to no step is listed as a candidate for removal. | `hq_dev_screens` |
 | Tickets | Opened from a box's small Ticket button on the board (one line is enough), from a selection, or on their own: what is wrong, how to check it is fixed, a mockup (standalone HTML shown in a sandboxed frame), a video or voice note (uploaded or recorded in the page), files, comments, an assignee and an order per workspace. | `hq_dev_tickets`, `hq_dev_ticket_targets`, `hq_dev_ticket_comments` |
+
+| Flows (the Wassel map) | How a piece of work should run inside Wassel, drafted from the business map only, then compared with the app. Many to many with processes; made of stations with their fields; records and their states; numbered open questions. See "The Wassel map" below. | `hq_dev_flows` and `hq_dev_flow_*`, `hq_dev_ticket_stations` |
 
 HQ's support tickets (`hq_tickets`) belong to a client company, so development tickets are separate tables that reuse
 HQ's patterns (guard, audit, screens).
@@ -45,6 +48,89 @@ screen for steps, ticket, status for processes, delete); the "+" around it adds 
 dragging a "+" onto another box draws an arrow. A box dragged into another frame moves to that process. The
 migration `20261128120000_hq_dev_whiteboard.sql` laid out what existed: frames in two columns per workspace, steps
 kept in their shape.
+
+## The Wassel map (owner decisions 2026-12-02)
+
+The method drafts, for each workspace, flows from the business map before it looks at the app; then compares them with
+the app and refines both. The format was tried by hand on two Property Management flows (owner contracting, rent
+collection) and agreed in https://claude.ai/artifact/HLtaSJZhmkA6DXfztBnpBJ. The business map stays as it is.
+
+- **Flow** (`hq_dev_flows`): workspace, title, summary, stage, the processes it covers (`hq_dev_flow_processes`, many to
+  many; the processes its stations touch beyond those are listed as "touches"), starts (several allowed; each a text with
+  an optional step of the map and an optional flow it comes from), ends, handoffs (text, the flow it hands off to, the step
+  there), the company settings it needs (name, detail). Roles are collected from its stations.
+- **Records and states** (`hq_dev_flow_records`, `hq_dev_flow_states`): what the flow creates or changes, with an optional
+  item name (each Payment of a schedule) and its states in order. A state belongs to the record or to each item, is moved by
+  a station or by time (with its rule: "two weeks before it is due"), may be an open question, and may sit on its own line
+  ("Late").
+- **Station** (`hq_dev_flow_stations`, numbered 1..n): executor `user` (system user), `system` or `external` (external
+  party), role, place (`phone`, `desk`, `both`), when it runs (system), what happens, the business steps it covers
+  (`hq_dev_flow_station_steps`: `full` or `partial` with which part), what it reads (a record of any flow, or a record's
+  name while that flow is not drafted), checks (each from the map, optionally with its step, or a proposal with no
+  source), a screen idea (words, plus one picture or standalone HTML mockup in `hq_dev_files` with owner kind `station`,
+  shown in a sandboxed frame like ticket mockups), then (the new states of this flow's records, what else changes, who is
+  told), the question numbers that concern it, and its tickets.
+- **Field** (`hq_dev_flow_fields`, in order, optionally under a section heading): need `required`, `conditional` (with its
+  condition) or `optional`; where the value comes from (`typed`, `picked`, `wassel` = filled by Wassel, `camera`, `file`)
+  with a detail; its reason: a step in ANY process (not only the ones the station covers) and/or words, or `proposal`
+  (no source in the map). A field with none of them is refused.
+- **Open questions** (`hq_dev_flow_questions`): numbered per flow (numbers never reused), linked to stations, marked when
+  they come from outside the map, for whom (`product` owner or `operator`), the flow's stage when raised, and the answer.
+- **Comparing with the app** (filled at the comparing stage): each station, field and check gets `exists` (already
+  there), `differs` (there but done differently) or `missing`, with a note; a station also says what the app has that the
+  flow does not (`appExtras`).
+- **Coverage**: for each process the flow covers, its steps (notes left out) and the stations covering each; a step with
+  no station is a gap.
+- **Tickets from a station**: one line, in the flow's workspace; the ticket targets the station's steps in that workspace
+  (so it shows on the business map too) and keeps the station (`hq_dev_ticket_stations`) whatever its targets become.
+
+Stages: a process keeps its map's two (`mapping`, `mapped`); the work stages are the flow's: `drafting` (written from the
+map) → `comparing` (marked against the app) → `refining` (flow and map improved together) → `building` (tickets for the
+gap) → `testing` (real exceptions on TEST) → `ready`. A process is ready in Wassel when every flow covering it is. Before
+this change processes had seven stages; the migration moved any process past `mapping` to `mapped` (none was, on
+wd-control) and logged it.
+
+Screens: the «خريطة وصل» tab (`#/dev/<ws>/map`) lists a workspace's flows (stage, processes covered, the stations as a
+strip, counts, handoffs) and the processes no flow covers yet, with «تدفق جديد». A flow's page (`#/dev-flow/<id>`,
+`?station=<id>` opens on a station) reads like the trial pages: header and stage, the flow's course (starts, ends,
+handoffs, stations in order, roles, records and states, settings), the stations, coverage, open questions, and deleting the
+flow (typing its name). Everything is edited in place, one editor at a time; what was typed in an editor left open stays
+as a draft until saved or cancelled. The process list shows the flows covering each process; «كل المساحات» counts flows by
+stage.
+
+Flows have their own dispatcher, `control_private.hq_flows_run(actor, via, op, args)`, reached from HQ through
+`public.hq_dev_flows(op, args)` (`hq.dev.use`, second factor when required) and from Claude through
+`public.hq_dev_flows_connector(token, op, args)` (service role, the same `hqd_` tokens). Operations: `flows.list`,
+`flow.get|save|stage|delete`, `record.save|delete`, `station.save|delete`, `stations.order`, `field.save|delete`,
+`question.save|delete`, `mark.set`, `station.ticket`, `station.link_ticket`, `station.file`. Saves accept `version`.
+Changes go to the HQ change log (`hq_dev_flow_*`).
+
+### Claude's tools for the Wassel map
+
+In the `wassel-hq-dev` connector (version 1.3.0), beside the existing tools. Ids are UUIDs; lists replace when given.
+
+| Tool | Inputs | Does |
+| --- | --- | --- |
+| `list_flows` | `workspace` | `{flows, uncovered}`: each flow's stage, processes, strip, counts, handoffs; processes no flow covers. |
+| `get_flow` | `id` | The whole flow, with coverage and questions. |
+| `save_flow` | `id?`, `workspace`, `title`, `summary`, `processIds`, `starts [{text, stepId?, flowId?}]`, `ends [{text, stepId?}]`, `handoffs [{text, flowId?, stepId?}]`, `settings [{name, detail?}]`, `version` | Create (workspace, title) or change a flow. |
+| `set_flow_stage` | `id`, `stage` (`drafting`, `comparing`, `refining`, `building`, `testing`, `ready`), `version` | Move the flow on, with the person's agreement. |
+| `delete_flow` | `id` | Deletes it with its stations, fields, records, questions and station files. |
+| `save_flow_record` | `id?`, `flowId`, `name`, `action` (`creates`, `changes`), `itemName`, `note`, `states [{id?, name, scope record\|item, by station\|time, timeRule, open, line, note}]`, `version` | A record and its states; pass state ids to keep them. |
+| `delete_flow_record` | `id` | Readers keep its name. |
+| `save_station` | `id?`, `flowId`, `after?`, `title`, `executor` (`user`, `system`, `external`), `role`, `place` (`phone`, `desk`, `both`), `runsWhen`, `whatHappens`, `covers [{stepId, coverage full\|partial, part}]`, `reads [{recordId? \| record, detail}]`, `checks [{text, source map\|proposal, stepId?, appMark?, appNote?}]`, `screenIdea`, `thenStates [stateId]`, `thenNote`, `notify`, `appExtras`, `fields [field…]`, `version` | A whole station in one call; `fields` is its whole field list in order (ids keep fields, the rest are deleted). |
+| `delete_station` | `id` | The others are renumbered. |
+| `order_stations` | `flowId`, `ids` | These first, the rest after. |
+| `save_field` | `id?`, `stationId`, `after?`, `name`, `section`, `need` (`required`, `conditional`, `optional`), `condition`, `origin` (`typed`, `picked`, `wassel`, `camera`, `file`), `originNote`, `reason`, `reasonStepId`, `proposal`, `version` | One field. |
+| `delete_field` | `id` | |
+| `save_flow_question` | `id?`, `flowId`, `text`, `stationIds`, `outsideMap`, `askOf` (`product`, `operator`, null), `answer`, `version` | Numbered per flow. |
+| `delete_flow_question` | `id` | Its number is not reused. |
+| `mark_in_app` | `kind` (`station`, `field`, `check`), `id` (a check's station), `index` (check, 1 = first), `mark` (`exists`, `differs`, `missing`, null), `note`, `version` | The comparison with the app. |
+| `open_station_ticket` | `stationId`, `title`, `problem?`, `checkText?` | A development ticket about the station and its steps. |
+| `link_station_ticket` | `stationId`, `ticketId` or `number`, `remove?` | Link or unlink an existing ticket of the flow's workspace. |
+| `upload_file` (existing) | `ownerKind: "station"`, `ownerId` = station id, `role` `picture` or `mockup` | The station's screen idea; replaces its earlier one. |
+
+`set_process_stage` stays, with stages `mapping` and `mapped`.
 
 ## How it works
 
@@ -126,11 +212,14 @@ Then deploy the `hq-dev` function with `--no-verify-jwt` and HQ (`scripts/jobs/b
 
 Without a control project (`VITE_CONTROL_FAKE=1`, `npm run control:dev`), the development space runs the real control
 chain on PGlite inside the page (`control/app/src/data/devFake.ts`), seeded with a small synthetic Property
-Management map, so every screen and rule behaves as on wd-control. Files stay in memory until reload; transcription
+Management map and one sample flow (`flowsFake.ts`), so every screen and rule behaves as on wd-control. Files stay in memory until reload; transcription
 answers "not set up".
 
 ## Not built (by decision)
 
 - AI features inside HQ: Claude does that work through the connection; HQ stores and shows.
+- Drawing flows on a board with arrows: flows are an ordered list and their handoffs are links (agreed 2026-12-02).
+- Filling the comparison with the app automatically: people or Claude mark stations, fields and checks.
+- Linking sources to flows: a source stays on processes and steps; a flow reaches it through the steps it covers.
 - A new whiteboard engine: the board uses `@xyflow/react` as the app's Workflow and Sales process canvases do.
 - Transcribing a ticket's voice note: Claude can read the file through the connection and write it as a comment.

@@ -23,15 +23,10 @@ export const statusWords: Record<ProcessStatus | 'unrated', [string, string]> = 
   proven: ['مُثبتة', 'Proven'],
 };
 
-/** Where the work on a process stands (the method's steps), separate from how usable it is. */
+/** Where a process's business map stands (owner decision 2026-12-02); the work after the map is its flows' stage. */
 export const stageWords: Record<ProcessStage, [string, string]> = {
-  mapping: ['رسم العملية', 'Mapping the business'],
-  app_mapping: ['مطابقة التطبيق', 'Mapping the app'],
-  understanding: ['فهم الوضع الحالي', 'Understanding today'],
-  designing: ['تصميم المطلوب', 'Designing the target'],
-  building: ['قيد التطوير', 'Building'],
-  testing: ['قيد الاختبار', 'Testing'],
-  ready: ['جاهزة', 'Ready'],
+  mapping: ['تُرسم', 'Being mapped'],
+  mapped: ['الخريطة جاهزة', 'Map ready'],
 };
 
 export const statusMeaning: Record<ProcessStatus, [string, string]> = {

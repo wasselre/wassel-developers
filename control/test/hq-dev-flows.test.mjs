@@ -196,7 +196,7 @@ describe('flows', () => {
     expect(station1.thenStates).toEqual([expect.objectContaining({ id: stateNew, name: 'New', record: 'Management request' })]);
     expect(station1.fields.map((f) => [f.sort, f.name, f.need])).toEqual([[1, 'Owner name', 'required'], [2, 'Representative name', 'conditional'], [3, 'Duplicate warning', 'optional']]);
     expect(station1.fields[0]).toMatchObject({ reasonStepId: a1, reasonStepTitle: 'Owner calls the office', reasonProcessId: pA });
-    expect(station1.checks[0]).toEqual({ text: 'Warn about an open request with the same mobile', source: 'proposal' });
+    expect(station1.checks[0]).toEqual({ text: 'Warn about an open request with the same mobile', source: 'proposal', appMark: null, appNote: '' });
 
     station3 = await flows(PRODUCT, 'station.save', { flowId: contract.id, title: 'Hand over to operations', executor: 'system', runsWhen: 'When the agreement is signed',
       whatHappens: 'Operations and finance get the terms.', reads: [{ recordId: request.id, detail: 'Services and fees' }, { record: 'The lease', detail: 'Start date and rent' }] });
@@ -221,8 +221,8 @@ describe('flows', () => {
     await fails(flows(PRODUCT, 'station.save', { flowId: contract.id, title: 'X station', executor: 'user', place: 'car' }), /invalid_place/);
     await fails(flows(PRODUCT, 'station.save', { id: station1.id, covers: [{ stepId: a2, coverage: 'partial' }] }), /part_required/);
     await fails(flows(PRODUCT, 'station.save', { id: station1.id, covers: [{ stepId: crypto.randomUUID() }] }), /step_not_found/);
-    await fails(flows(PRODUCT, 'station.save', { id: station1.id, checks: [{ text: 'x', source: 'proposal', stepId: a1 }] }), /invalid_checks/);
-    await fails(flows(PRODUCT, 'station.save', { id: station1.id, checks: [{ text: 'x', source: 'maybe' }] }), /invalid_checks/);
+    await fails(flows(PRODUCT, 'station.save', { id: station1.id, checks: [{ text: 'x', source: 'proposal', stepId: a1 }] }), /invalid_check\b/);
+    await fails(flows(PRODUCT, 'station.save', { id: station1.id, checks: [{ text: 'x', source: 'maybe' }] }), /invalid_check\b/);
     await fails(flows(PRODUCT, 'station.save', { id: station1.id, thenStates: [stateDue] }), /state_not_found/);
     await fails(flows(PRODUCT, 'station.save', { id: station1.id, reads: [{ detail: 'no record' }] }), /invalid_reads/);
     await fails(flows(PRODUCT, 'station.save', { id: station1.id, fields: [{ name: 'No reason', need: 'required', origin: 'typed' }] }), /reason_required/);
@@ -281,8 +281,10 @@ describe('flows', () => {
 
   it('numbers questions per flow and links them to stations', async () => {
     const q1 = await flows(PRODUCT, 'question.save', { flowId: contract.id, text: 'Is a request closed when the owner stops?', stationIds: [station2.id, station1.id] });
-    const q2 = await flows(PRODUCT, 'question.save', { flowId: contract.id, text: 'Is the invoice a tax invoice?', outsideMap: true });
+    const q2 = await flows(PRODUCT, 'question.save', { flowId: contract.id, text: 'Is the invoice a tax invoice?', outsideMap: true, askOf: 'product' });
     expect([q1.number, q2.number]).toEqual([1, 2]);
+    expect(q2).toMatchObject({ askOf: 'product', raisedStage: 'drafting', outsideMap: true });
+    await fails(flows(PRODUCT, 'question.save', { id: q2.id, askOf: 'manager' }), /invalid_askOf/);
     expect(q1.stations).toEqual([1, 2]);
     await fails(flows(PRODUCT, 'question.save', { flowId: contract.id, text: 'Wrong station', stationIds: [crypto.randomUUID()] }), /invalid_stationIds/);
     const answered = await flows(PRODUCT, 'question.save', { id: q1.id, answer: 'Yes, closed with a reason.', version: q1.version });
@@ -292,8 +294,11 @@ describe('flows', () => {
     expect(f.questionCounts).toEqual({ total: 2, open: 1 });
     expect(f.stations[0].questions).toEqual([1]);
     await flows(PRODUCT, 'question.delete', { id: q2.id });
-    const q3 = await flows(PRODUCT, 'question.save', { flowId: contract.id, text: 'A later question' });
-    expect(q3.number).toBe(3);
+    // Raised while comparing: the question keeps that stage.
+    await flows(PRODUCT, 'flow.stage', { id: contract.id, stage: 'comparing' });
+    const q3 = await flows(PRODUCT, 'question.save', { flowId: contract.id, text: 'A later question', askOf: 'operator' });
+    expect(q3).toMatchObject({ number: 3, raisedStage: 'comparing', askOf: 'operator' });
+    await flows(PRODUCT, 'flow.stage', { id: contract.id, stage: 'drafting' });
   });
 
   it('marks stations and fields against the app', async () => {
@@ -308,6 +313,22 @@ describe('flows', () => {
     const cleared = await flows(PRODUCT, 'mark.set', { kind: 'station', id: station1.id, mark: null });
     expect(cleared).toMatchObject({ appMark: null, appNote: '' });
     expect(await audit('hq_dev_flow_mark')).toMatchObject({ station: station1.id, mark: null });
+    // A check is marked by its station and its place in the station's checks; extras say what only the app has.
+    const s2 = (await flows(PRODUCT, 'flow.get', { id: contract.id })).stations[1];
+    const checked = await flows(PRODUCT, 'mark.set', { kind: 'check', id: s2.id, index: 1, mark: 'missing', note: 'Nothing counts the units', version: s2.version });
+    expect(checked.checks[0]).toMatchObject({ text: 'Every unit counted before closing', appMark: 'missing', appNote: 'Nothing counts the units' });
+    await fails(flows(PRODUCT, 'mark.set', { kind: 'check', id: s2.id, index: 2, mark: 'exists' }), /invalid_index/);
+    await fails(flows(PRODUCT, 'mark.set', { kind: 'check', id: s2.id, index: 1, mark: 'exists', version: s2.version }), /version_conflict/);
+    const extras = await flows(PRODUCT, 'station.save', { id: s2.id, appExtras: 'The app also asks for a deposit here' });
+    expect(extras.appExtras).toBe('The app also asks for a deposit here');
+    // Saving the checks again keeps a mark passed back, and drops one left out.
+    const kept = await flows(PRODUCT, 'station.save', { id: s2.id, checks: [{ text: 'Every unit counted before closing', source: 'map', stepId: a2, appMark: 'missing', appNote: 'x' }] });
+    expect(kept.checks[0]).toMatchObject({ appMark: 'missing', appNote: 'x' });
+    await fails(flows(PRODUCT, 'station.save', { id: s2.id, checks: [{ text: 'y', source: 'map', appMark: 'maybe' }] }), /invalid_mark/);
+    const unmarked = await flows(PRODUCT, 'mark.set', { kind: 'check', id: s2.id, index: 1, mark: null });
+    expect(unmarked.checks[0].appMark).toBeNull();
+    expect(unmarked.checks[0].appNote).toBe('');
+    expect(await audit('hq_dev_flow_mark')).toMatchObject({ station: s2.id, check: 1, mark: null });
   });
 
   it('opens a development ticket from a station about its steps in the flow’s workspace', async () => {

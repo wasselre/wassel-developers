@@ -113,7 +113,8 @@ CREATE TABLE public.hq_dev_flow_stations (
   what_happens text NOT NULL DEFAULT '' CHECK (char_length(what_happens) <= 20000),
   -- [{recordId?, record, detail}]: records it reads, from an earlier flow or station.
   reads jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(reads) = 'array'),
-  -- [{text, source: map|proposal, stepId?}]: what Wassel refuses or warns about.
+  -- [{text, source: map|proposal, stepId?, appMark?, appNote?}]: what Wassel refuses or warns about, each marked
+  -- against the app when the flow is compared.
   checks jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(checks) = 'array'),
   screen_idea text NOT NULL DEFAULT '' CHECK (char_length(screen_idea) <= 20000),
   screen_file uuid REFERENCES public.hq_dev_files(id) ON DELETE SET NULL,
@@ -124,6 +125,8 @@ CREATE TABLE public.hq_dev_flow_stations (
   -- Compared with the app (filled at the comparing stage): already there, there but different, or missing.
   app_mark text CHECK (app_mark IS NULL OR app_mark IN ('exists', 'differs', 'missing')),
   app_note text NOT NULL DEFAULT '' CHECK (char_length(app_note) <= 4000),
+  -- What the app has here that the flow does not (found when comparing).
+  app_extras text NOT NULL DEFAULT '' CHECK (char_length(app_extras) <= 4000),
   created_by text NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
@@ -180,6 +183,10 @@ CREATE TABLE public.hq_dev_flow_questions (
   station_ids uuid[] NOT NULL DEFAULT '{}' CHECK (cardinality(station_ids) <= 50),
   -- Raised from outside the map (a tax rule, a platform), marked as such.
   outside_map boolean NOT NULL DEFAULT false,
+  -- Whom it is for: the product owner or an operator in the field; NULL when not said.
+  ask_of text CHECK (ask_of IS NULL OR ask_of IN ('product', 'operator')),
+  -- The flow's stage when it was raised (a question from comparing with the app reads differently from a draft's).
+  raised_stage text NOT NULL DEFAULT 'drafting' CHECK (raised_stage IN ('drafting', 'comparing', 'refining', 'building', 'testing', 'ready')),
   answer text NOT NULL DEFAULT '' CHECK (char_length(answer) <= 4000),
   answered_by text,
   answered_at timestamptz,
@@ -344,7 +351,8 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, public, control_private, pg_te
       FROM jsonb_array_elements(s.reads) WITH ORDINALITY AS t(e, i)
       LEFT JOIN public.hq_dev_flow_records r ON r.id::text = e ->> 'recordId'
       LEFT JOIN public.hq_dev_flows f ON f.id = r.flow_id),
-    'checks', (SELECT coalesce(jsonb_agg(jsonb_build_object('text', e ->> 'text', 'source', e ->> 'source')
+    'checks', (SELECT coalesce(jsonb_agg(jsonb_build_object('text', e ->> 'text', 'source', e ->> 'source',
+        'appMark', e ->> 'appMark', 'appNote', coalesce(e ->> 'appNote', ''))
         || CASE WHEN e ? 'stepId' THEN control_private.hq_flow_step_ref((e ->> 'stepId')::uuid) ELSE '{}'::jsonb END ORDER BY i), '[]'::jsonb)
       FROM jsonb_array_elements(s.checks) WITH ORDINALITY AS t(e, i)),
     'fields', (SELECT coalesce(jsonb_agg(control_private.hq_flow_field_json(fd) ORDER BY fd.sort, fd.created_at), '[]'::jsonb)
@@ -354,7 +362,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, public, control_private, pg_te
     'thenStates', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', st.id, 'name', st.name, 'scope', st.scope,
         'recordId', r.id, 'record', r.name, 'itemName', r.item_name) ORDER BY array_position(s.then_states, st.id)), '[]'::jsonb)
       FROM public.hq_dev_flow_states st JOIN public.hq_dev_flow_records r ON r.id = st.record_id WHERE st.id = ANY (s.then_states)),
-    'thenNote', s.then_note, 'notify', s.then_notify, 'appMark', s.app_mark, 'appNote', s.app_note,
+    'thenNote', s.then_note, 'notify', s.then_notify, 'appMark', s.app_mark, 'appNote', s.app_note, 'appExtras', s.app_extras,
     'questions', (SELECT coalesce(jsonb_agg(q.number ORDER BY q.number), '[]'::jsonb) FROM public.hq_dev_flow_questions q
       WHERE q.flow_id = s.flow_id AND s.id = ANY (q.station_ids)),
     'tickets', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', t.id, 'number', t.number, 'title', t.title, 'status', t.status)
@@ -441,7 +449,7 @@ BEGIN
       FROM public.hq_dev_flow_stations s WHERE s.flow_id = f.id),
     'questions', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', q.id, 'number', q.number, 'text', q.text, 'stationIds', to_jsonb(q.station_ids),
         'stations', (SELECT coalesce(jsonb_agg(s.sort ORDER BY s.sort), '[]'::jsonb) FROM public.hq_dev_flow_stations s WHERE s.id = ANY (q.station_ids)),
-        'outsideMap', q.outside_map, 'answer', q.answer, 'answeredAt', q.answered_at,
+        'outsideMap', q.outside_map, 'askOf', q.ask_of, 'raisedStage', q.raised_stage, 'answer', q.answer, 'answeredAt', q.answered_at,
         'answeredByEmail', (SELECT o.email FROM public.fleet_operators o WHERE o.user_id::text = q.answered_by),
         'updatedAt', q.updated_at, 'version', q.version) ORDER BY q.number), '[]'::jsonb)
       FROM public.hq_dev_flow_questions q WHERE q.flow_id = f.id),
@@ -740,7 +748,7 @@ BEGIN
       s.title := control_private.hq_dev_text(a, 'title', 2, 200);
       s.executor := control_private.hq_dev_text(a, 'executor', 1, 20);
       s.role := ''; s.runs_when := ''; s.what_happens := ''; s.reads := '[]'; s.checks := '[]'; s.screen_idea := '';
-      s.then_states := '{}'; s.then_note := ''; s.then_notify := ''; s.app_note := '';
+      s.then_states := '{}'; s.then_note := ''; s.then_notify := ''; s.app_note := ''; s.app_extras := '';
       -- At the end, or right after the station named in after.
       v_id := control_private.hq_dev_uuid(a, 'after', false);
       IF v_id IS NOT NULL THEN
@@ -766,6 +774,7 @@ BEGIN
     IF a ? 'screenIdea' THEN s.screen_idea := coalesce(control_private.hq_dev_text(a, 'screenIdea', 0, 20000), ''); END IF;
     IF a ? 'thenNote' THEN s.then_note := coalesce(control_private.hq_dev_text(a, 'thenNote', 0, 2000), ''); END IF;
     IF a ? 'notify' THEN s.then_notify := coalesce(control_private.hq_dev_text(a, 'notify', 0, 1000), ''); END IF;
+    IF a ? 'appExtras' THEN s.app_extras := coalesce(control_private.hq_dev_text(a, 'appExtras', 0, 4000), ''); END IF;
     v_arr := control_private.hq_flow_array(a, 'reads', 30);
     IF v_arr IS NOT NULL THEN
       s.reads := '[]';
@@ -786,14 +795,17 @@ BEGIN
     IF v_arr IS NOT NULL THEN
       s.checks := '[]';
       FOR e IN SELECT value FROM jsonb_array_elements(v_arr) LOOP
-        v_text := control_private.hq_flow_str(e, 'source', 1, 10, 'checks');
-        IF v_text NOT IN ('map', 'proposal') THEN RAISE EXCEPTION 'invalid_checks' USING ERRCODE = '22023'; END IF;
-        v_step := control_private.hq_flow_id(e, 'stepId', 'checks');
+        v_text := control_private.hq_flow_str(e, 'source', 1, 10, 'check');
+        IF v_text NOT IN ('map', 'proposal') THEN RAISE EXCEPTION 'invalid_check' USING ERRCODE = '22023'; END IF;
+        v_step := control_private.hq_flow_id(e, 'stepId', 'check');
         IF v_step IS NOT NULL AND (v_text = 'proposal' OR NOT EXISTS (SELECT 1 FROM public.hq_dev_steps st WHERE st.id = v_step)) THEN
-          RAISE EXCEPTION '%', CASE WHEN v_text = 'proposal' THEN 'invalid_checks' ELSE 'step_not_found' END USING ERRCODE = '22023';
+          RAISE EXCEPTION '%', CASE WHEN v_text = 'proposal' THEN 'invalid_check' ELSE 'step_not_found' END USING ERRCODE = '22023';
         END IF;
-        s.checks := s.checks || jsonb_build_array(jsonb_strip_nulls(jsonb_build_object('text', control_private.hq_flow_str(e, 'text', 1, 2000, 'checks'),
-          'source', v_text, 'stepId', v_step)));
+        v_cov := nullif(control_private.hq_flow_str(e, 'appMark', 0, 10, 'check'), '');
+        IF v_cov IS NOT NULL AND v_cov NOT IN ('exists', 'differs', 'missing') THEN RAISE EXCEPTION 'invalid_mark' USING ERRCODE = '22023'; END IF;
+        s.checks := s.checks || jsonb_build_array(jsonb_strip_nulls(jsonb_build_object('text', control_private.hq_flow_str(e, 'text', 1, 2000, 'check'),
+          'source', v_text, 'stepId', v_step, 'appMark', v_cov,
+          'appNote', CASE WHEN v_cov IS NULL THEN NULL ELSE nullif(control_private.hq_flow_str(e, 'appNote', 0, 4000, 'check'), '') END)));
       END LOOP;
     END IF;
     IF a ? 'thenStates' THEN
@@ -813,13 +825,14 @@ BEGIN
     END IF;
     IF v_new THEN
       INSERT INTO public.hq_dev_flow_stations(flow_id, sort, title, executor, role, place, runs_when, what_happens, reads, checks,
-        screen_idea, then_states, then_note, then_notify, created_by)
+        screen_idea, then_states, then_note, then_notify, app_extras, created_by)
       VALUES (s.flow_id, s.sort, s.title, s.executor, s.role, s.place, s.runs_when, s.what_happens, s.reads, s.checks,
-        s.screen_idea, s.then_states, s.then_note, s.then_notify, actor) RETURNING * INTO s;
+        s.screen_idea, s.then_states, s.then_note, s.then_notify, s.app_extras, actor) RETURNING * INTO s;
     ELSE
       UPDATE public.hq_dev_flow_stations SET title = s.title, executor = s.executor, role = s.role, place = s.place,
         runs_when = s.runs_when, what_happens = s.what_happens, reads = s.reads, checks = s.checks, screen_idea = s.screen_idea,
-        then_states = s.then_states, then_note = s.then_note, then_notify = s.then_notify, updated_at = now(), version = version + 1
+        then_states = s.then_states, then_note = s.then_note, then_notify = s.then_notify, app_extras = s.app_extras,
+        updated_at = now(), version = version + 1
       WHERE id = s.id RETURNING * INTO s;
     END IF;
     v_arr := control_private.hq_flow_array(a, 'covers', 100);
@@ -920,7 +933,7 @@ BEGIN
 
   -- ---------------------------------------------------------------- questions
   WHEN 'question.save' THEN
-    -- {id?, flowId, text, stationIds, outsideMap, answer, version}
+    -- {id?, flowId, text, stationIds, outsideMap, askOf (product|operator|null), answer, version}
     v_id := control_private.hq_dev_uuid(a, 'id', false);
     v_new := v_id IS NULL;
     IF NOT v_new THEN
@@ -933,9 +946,14 @@ BEGIN
       UPDATE public.hq_dev_flows SET question_seq = question_seq + 1 WHERE id = q.flow_id RETURNING question_seq INTO q.number;
       IF NOT FOUND THEN RAISE EXCEPTION 'flow_not_found' USING ERRCODE = 'P0002'; END IF;
       q.station_ids := '{}'; q.outside_map := false; q.answer := '';
+      q.raised_stage := (SELECT x.stage FROM public.hq_dev_flows x WHERE x.id = q.flow_id);
     END IF;
     IF a ? 'text' THEN q.text := control_private.hq_dev_text(a, 'text', 2, 4000); END IF;
     IF a ? 'outsideMap' THEN q.outside_map := coalesce(control_private.hq_flow_bool(a, 'outsideMap'), false); END IF;
+    IF a ? 'askOf' THEN
+      q.ask_of := nullif(control_private.hq_dev_text(a, 'askOf', 0, 10), '');
+      IF q.ask_of IS NOT NULL AND q.ask_of NOT IN ('product', 'operator') THEN RAISE EXCEPTION 'invalid_askOf' USING ERRCODE = '22023'; END IF;
+    END IF;
     IF a ? 'stationIds' THEN
       v_arr := control_private.hq_flow_array(a, 'stationIds', 50);
       IF v_arr IS NULL OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_arr) x WHERE jsonb_typeof(x) <> 'string'
@@ -953,10 +971,10 @@ BEGIN
       q.answer := v_text;
     END IF;
     IF v_new THEN
-      INSERT INTO public.hq_dev_flow_questions(flow_id, number, text, station_ids, outside_map, answer, answered_by, answered_at, created_by)
-      VALUES (q.flow_id, q.number, q.text, q.station_ids, q.outside_map, q.answer, q.answered_by, q.answered_at, actor) RETURNING * INTO q;
+      INSERT INTO public.hq_dev_flow_questions(flow_id, number, text, station_ids, outside_map, ask_of, raised_stage, answer, answered_by, answered_at, created_by)
+      VALUES (q.flow_id, q.number, q.text, q.station_ids, q.outside_map, q.ask_of, q.raised_stage, q.answer, q.answered_by, q.answered_at, actor) RETURNING * INTO q;
     ELSE
-      UPDATE public.hq_dev_flow_questions SET text = q.text, station_ids = q.station_ids, outside_map = q.outside_map, answer = q.answer,
+      UPDATE public.hq_dev_flow_questions SET text = q.text, station_ids = q.station_ids, outside_map = q.outside_map, ask_of = q.ask_of, answer = q.answer,
         answered_by = q.answered_by, answered_at = q.answered_at, updated_at = now(), version = version + 1
       WHERE id = q.id RETURNING * INTO q;
     END IF;
@@ -964,7 +982,7 @@ BEGIN
       'number', q.number, 'answered', q.answer <> '', 'new', v_new));
     RETURN jsonb_build_object('id', q.id, 'flowId', q.flow_id, 'number', q.number, 'text', q.text, 'stationIds', to_jsonb(q.station_ids),
       'stations', (SELECT coalesce(jsonb_agg(st.sort ORDER BY st.sort), '[]'::jsonb) FROM public.hq_dev_flow_stations st WHERE st.id = ANY (q.station_ids)),
-      'outsideMap', q.outside_map, 'answer', q.answer, 'answeredAt', q.answered_at,
+      'outsideMap', q.outside_map, 'askOf', q.ask_of, 'raisedStage', q.raised_stage, 'answer', q.answer, 'answeredAt', q.answered_at,
       'answeredByEmail', (SELECT o.email FROM public.fleet_operators o WHERE o.user_id::text = q.answered_by),
       'updatedAt', q.updated_at, 'version', q.version);
 
@@ -976,7 +994,7 @@ BEGIN
 
   -- ---------------------------------------------------------------- comparing with the app
   WHEN 'mark.set' THEN
-    -- {kind: station|field, id, mark: exists|differs|missing|null, note, version?}
+    -- {kind: station|field|check, id (a station's for check), index (check: 1..n), mark: exists|differs|missing|null, note, version?}
     v_text := control_private.hq_dev_text(a, 'mark', 0, 10);
     IF v_text = '' THEN v_text := NULL; END IF;
     IF v_text IS NOT NULL AND v_text NOT IN ('exists', 'differs', 'missing') THEN RAISE EXCEPTION 'invalid_mark' USING ERRCODE = '22023'; END IF;
@@ -989,6 +1007,22 @@ BEGIN
       UPDATE public.hq_dev_flow_stations SET app_mark = v_text, app_note = CASE WHEN v_text IS NULL THEN '' ELSE coalesce(v_part, app_note) END,
         updated_at = now(), version = version + 1 WHERE id = s.id RETURNING * INTO s;
       PERFORM control_private.hq_dev_audit(p_actor, p_via, 'hq_dev_flow_mark', jsonb_build_object('flow', s.flow_id, 'station', s.id, 'mark', v_text));
+      RETURN control_private.hq_flow_station_json(s);
+    ELSIF v_cov = 'check' THEN
+      SELECT * INTO s FROM public.hq_dev_flow_stations WHERE id = control_private.hq_dev_uuid(a, 'id', true) FOR UPDATE;
+      IF NOT FOUND THEN RAISE EXCEPTION 'station_not_found' USING ERRCODE = 'P0002'; END IF;
+      PERFORM control_private.hq_dev_version_ok(a, s.version);
+      IF jsonb_typeof(a -> 'index') IS DISTINCT FROM 'number' OR (a ->> 'index')::numeric <> floor((a ->> 'index')::numeric)
+         OR (a ->> 'index')::integer NOT BETWEEN 1 AND jsonb_array_length(s.checks) THEN
+        RAISE EXCEPTION 'invalid_index' USING ERRCODE = '22023';
+      END IF;
+      v_n := (a ->> 'index')::integer - 1;
+      UPDATE public.hq_dev_flow_stations SET checks = jsonb_set(checks, ARRAY[v_n::text],
+          CASE WHEN v_text IS NULL THEN (checks -> v_n) - 'appMark' - 'appNote'
+            ELSE (checks -> v_n) || jsonb_build_object('appMark', v_text) || CASE WHEN coalesce(v_part, '') = '' THEN '{}'::jsonb ELSE jsonb_build_object('appNote', v_part) END END),
+        updated_at = now(), version = version + 1
+      WHERE id = s.id RETURNING * INTO s;
+      PERFORM control_private.hq_dev_audit(p_actor, p_via, 'hq_dev_flow_mark', jsonb_build_object('flow', s.flow_id, 'station', s.id, 'check', v_n + 1, 'mark', v_text));
       RETURN control_private.hq_flow_station_json(s);
     ELSIF v_cov = 'field' THEN
       SELECT * INTO fd FROM public.hq_dev_flow_fields WHERE id = control_private.hq_dev_uuid(a, 'id', true) FOR UPDATE;

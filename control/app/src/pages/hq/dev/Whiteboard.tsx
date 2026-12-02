@@ -1530,7 +1530,7 @@ function StatusPanel({ id, heading }: { id: string; heading: ReactNode }) {
   );
 }
 
-/** Which step of the method the work on a process has reached; separate from how usable it is (its status). */
+/** Where the process's business map stands (owner decision 2026-12-02); the work after it moves on its flows. */
 function StagePanel({ id, heading }: { id: string; heading: ReactNode }) {
   const T = useT();
   const b = useBoard();
@@ -1548,7 +1548,7 @@ function StagePanel({ id, heading }: { id: string; heading: ReactNode }) {
   return (
     <>
       {heading}
-      <p className="text-brand-earth">{T('أين وصل العمل على هذه العملية. الحالة (تعمل، مُثبتة…) شيء آخر: تقول مدى صلاحيتها في وصل.', 'Where the work on this process has got to. The status (Works, Proven…) is separate: it says how well Wassel runs it.')}</p>
+      <p className="text-brand-earth">{T('أين وصلت خريطة هذه العملية. ما بعد الخريطة (المقارنة بالتطبيق، البناء، الاختبار) مرحلةُ التدفقات التي تغطيها في «خريطة وصل». والحالة (تعمل، مُثبتة…) شيء ثالث: تقول مدى صلاحيتها في وصل.', 'Where this process\'s map stands. What comes after the map (comparing with the app, building, testing) is the stage of the flows that cover it, in the Wassel map. The status (Works, Proven…) is a third thing: how well Wassel runs it.')}</p>
       <ol className="space-y-1">
         {PROCESS_STAGES.map((stage, i) => (
           <li key={stage}>
@@ -1559,9 +1559,6 @@ function StagePanel({ id, heading }: { id: string; heading: ReactNode }) {
           </li>
         ))}
       </ol>
-      {p.stage === 'ready' && p.status !== 'works' && p.status !== 'proven' && (
-        <p role="note" className="rounded-lg bg-[#F6DED8] px-3 py-2 text-[#8E2F22]">{T('«جاهزة» عادةً يعني أن الحالة «تعمل» أو «مُثبتة»، وحالة هذه العملية ليست كذلك بعد.', '“Ready” usually means the status is Works or Proven; this process is not there yet.')}</p>
-      )}
     </>
   );
 }

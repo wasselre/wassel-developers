@@ -1,6 +1,7 @@
 // The development space in sample-data mode: the real control chain on an in-browser PGlite, so every screen runs
 // the same database rules as wd-control. Loaded only when HQ has no control project (see fakeHq.ts). Nothing here
 // leaves the page; stored files are kept in memory until reload.
+import { seedFlows } from './flowsFake';
 import { seedGoals } from './goalsFake';
 import type { RpcResult } from './hq';
 
@@ -41,6 +42,8 @@ async function boot(keys: readonly string[]): Promise<Db> {
   await db.query(`INSERT INTO public.fleet_operator_permissions(user_id, key) VALUES ($1, 'hq.dev.use')`, [PRODUCT_OWNER]);
   await seed(db);
   await seedGoals(db, FAKE_OPERATOR, PRODUCT_OWNER, keys);
+  // The sample flow is written by the product owner, who always holds the development space here.
+  await seedFlows(db, PRODUCT_OWNER);
   return db;
 }
 
@@ -125,7 +128,7 @@ export function createDevFake(keys: readonly string[]): DevFake {
   return {
     async rpc(name, args) {
       const params: Record<string, string[]> = {
-        hq_dev: ['p_op', 'p_args'], hq_dev_goals: ['p_op', 'p_args'], hq_dev_tokens_list: [], hq_dev_token_create: ['p_label', 'p_days'], hq_dev_token_revoke: ['p_id'],
+        hq_dev: ['p_op', 'p_args'], hq_dev_goals: ['p_op', 'p_args'], hq_dev_flows: ['p_op', 'p_args'], hq_dev_tokens_list: [], hq_dev_token_create: ['p_label', 'p_days'], hq_dev_token_revoke: ['p_id'],
       };
       const order = params[name];
       if (!order) return { data: null, error: { code: 'P0001', message: 'unknown_request' } };
@@ -175,9 +178,11 @@ export function createDevFake(keys: readonly string[]): DevFake {
       async invoke(name, options) {
         if (name === 'hq-dev/api') {
           // As the hq-dev function does: the operation as the operator, then the stored copies it let go are removed.
-          const body = options.body as { op?: string; args?: Record<string, unknown> };
+          const body = options.body as { op?: string; args?: Record<string, unknown>; area?: string };
+          // As the function does: area "goals" and "flows" have their own entry points.
+          const entry = body.area === 'flows' ? 'hq_dev_flows' : body.area === 'goals' ? 'hq_dev_goals' : 'hq_dev';
           try {
-            const rows = await asOperator((d) => d.query<{ r: any }>(`SELECT public.hq_dev($1, $2::jsonb) AS r`, [body.op, JSON.stringify(body.args ?? {})])); // eslint-disable-line @typescript-eslint/no-explicit-any
+            const rows = await asOperator((d) => d.query<{ r: any }>(`SELECT public.${entry}($1, $2::jsonb) AS r`, [body.op, JSON.stringify(body.args ?? {})])); // eslint-disable-line @typescript-eslint/no-explicit-any
             const result = rows.rows[0]?.r;
             const paths = [...(result?.paths ?? []), ...(result?.replaced ?? []), ...(body.op === 'file.delete' && result?.path ? [result.path] : [])];
             if (paths.length) {

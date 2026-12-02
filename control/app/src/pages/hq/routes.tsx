@@ -2,8 +2,8 @@
 import type { ReactNode } from 'react';
 import type { WebsiteRequestFilter } from '../../data/hq';
 
-export type DevTab = 'board' | 'list' | 'sources' | 'screens' | 'tickets' | 'connect';
-export const DEV_TABS: DevTab[] = ['board', 'list', 'sources', 'screens', 'tickets', 'connect'];
+export type DevTab = 'board' | 'map' | 'list' | 'sources' | 'screens' | 'tickets' | 'connect';
+export const DEV_TABS: DevTab[] = ['board', 'map', 'list', 'sources', 'screens', 'tickets', 'connect'];
 
 export type GoalsTab = 'all' | 'mine' | 'week' | 'asks' | 'finished';
 export const GOALS_TABS: GoalsTab[] = ['all', 'mine', 'week', 'asks', 'finished'];
@@ -13,6 +13,7 @@ export type HqRoute =
   | { name: 'goal'; id: string }
   | { name: 'dev'; ws?: string; tab?: DevTab }
   | { name: 'devProcess'; id: string }
+  | { name: 'devFlow'; id: string; station?: string }
   | { name: 'devOverview' }
   | { name: 'devSource'; id: string }
   | { name: 'devTicket'; id: string; ws?: string; targets?: string }
@@ -48,6 +49,10 @@ export function parseRoute(hash: string): HqRoute {
   if (parts[0] === 'goal' && parts[1]) return { name: 'goal', id: parts[1] };
   if (parts[0] === 'dev-overview') return { name: 'devOverview' };
   if (parts[0] === 'dev-process' && parts[1]) return { name: 'devProcess', id: parts[1] };
+  if (parts[0] === 'dev-flow' && parts[1]) {
+    const station = new URLSearchParams(query).get('station');
+    return station ? { name: 'devFlow', id: parts[1], station } : { name: 'devFlow', id: parts[1] };
+  }
   if (parts[0] === 'dev-source' && parts[1]) return { name: 'devSource', id: parts[1] };
   if (parts[0] === 'dev-ticket' && parts[1]) {
     const params = new URLSearchParams(query);
@@ -81,6 +86,7 @@ export function routeHref(route: HqRoute): string {
   if (route.name === 'goal') return `#/goal/${encodeURIComponent(route.id)}`;
   if (route.name === 'devOverview') return '#/dev-overview';
   if (route.name === 'devProcess') return `#/dev-process/${encodeURIComponent(route.id)}`;
+  if (route.name === 'devFlow') return `#/dev-flow/${encodeURIComponent(route.id)}${route.station ? `?station=${encodeURIComponent(route.station)}` : ''}`;
   if (route.name === 'devSource') return `#/dev-source/${encodeURIComponent(route.id)}`;
   if (route.name === 'devTicket') {
     const params = new URLSearchParams();

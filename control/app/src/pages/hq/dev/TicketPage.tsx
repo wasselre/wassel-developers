@@ -388,6 +388,19 @@ function Concerns({ source, ticket, navigate, onSaved }: { source: HqSource; tic
   return (
     <Section title={T('تخص', 'Concerns')} actions={!adding ? <button type="button" className={quietButton} onClick={() => setAdding(true)}>{T('إضافة خطوة أو عملية', 'Add a step or process')}</button> : undefined}>
       <Targets targets={current} navigate={navigate} onRemove={busy ? undefined : (target) => void save(asTargets.filter((t) => !(t.kind === target.kind && t.id === target.id)))} />
+      {/* Opened from (or linked to) a station of the Wassel map: the station stays linked whatever the steps above. */}
+      {(ticket.stations ?? []).length > 0 && (
+        <ul className="mt-3 space-y-1">
+          {ticket.stations!.map((station) => (
+            <li key={station.id} className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-bold text-brand-earth">{T('محطة في خريطة وصل', 'Station on the Wassel map')}</span>
+              <HqLink to={{ name: 'devFlow', id: station.flowId, station: station.id }} navigate={navigate} className="inline-flex min-h-10 items-center font-bold underline-offset-4 hover:underline">
+                {`${station.flowTitle} · ${formatNumber(station.number, language)}. ${station.title}`}
+              </HqLink>
+            </li>
+          ))}
+        </ul>
+      )}
       {adding && (
         <div className="mt-3 space-y-3 rounded-xl border border-brand-earth/15 p-3">
           <PickOne id="concern-process" label={T('العملية', 'Process')} value={processId} onChange={setProcessId} options={processes.map((p) => ({ value: p.id, label: p.title }))} />

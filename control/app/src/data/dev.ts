@@ -22,7 +22,7 @@ export type DevWorkspace = {
 };
 
 export type DevFile = {
-  id: string; ownerKind: 'source' | 'ticket' | 'screen'; ownerId: string; role: FileRole; path: string; name: string;
+  id: string; ownerKind: 'source' | 'ticket' | 'screen' | 'station'; ownerId: string; role: FileRole; path: string; name: string;
   mime: string; size: number; createdAt: string; createdBy: string; createdByEmail: string | null;
 };
 
@@ -70,6 +70,8 @@ export type DevTicketRow = {
   assigneeEmail: string | null; rank: number; createdBy: string; createdByEmail: string | null; createdAt: string;
   updatedAt: string; closedAt: string | null; version: number; hasMockup: boolean; comments: number;
   targets: DevTicketTarget[]; screens: DevTicketScreen[]; problemStart?: string;
+  /** Stations of the Wassel map it was opened from or linked to. */
+  stations?: { id: string; number: number; title: string; flowId: string; flowTitle: string }[];
 };
 
 export type DevTicket = DevTicketRow & {
@@ -112,15 +114,20 @@ export type BoardStep = {
   version: number; sourceIds: string[]; screenKeys: string[]; tickets: BoardTicket[];
 };
 export type BoardArrow = { id: string; from: string; to: string; label: string; dashed: boolean };
-export type ProcessStage = 'mapping' | 'app_mapping' | 'understanding' | 'designing' | 'building' | 'testing' | 'ready';
-export const PROCESS_STAGES: ProcessStage[] = ['mapping', 'app_mapping', 'understanding', 'designing', 'building', 'testing', 'ready'];
+/** Where a process's business map stands (owner decision 2026-12-02); the work after the map is its flows' stage. */
+export type ProcessStage = 'mapping' | 'mapped';
+export const PROCESS_STAGES: ProcessStage[] = ['mapping', 'mapped'];
+export type FlowStageName = 'drafting' | 'comparing' | 'refining' | 'building' | 'testing' | 'ready';
 export type BoardListRow = {
   id: string; title: string; stage: ProcessStage; stageAt: string | null; status: ProcessStatus | null; confirmed: boolean; updatedAt: string; version: number;
   steps: number; stepsWithScreens: number; sources: number; openTickets: number;
+  /** The flows of the Wassel map that cover it. */
+  flows: { id: string; title: string; stage: FlowStageName }[];
 };
 export type WorkspaceProgress = {
   key: string; nameEn: string; nameAr: string; processes: number; confirmed: number;
   stages: Record<ProcessStage, number>; status: { unrated: number; not_usable: number; works: number; proven: number };
+  flows: number; flowStages: Record<FlowStageName, number>; uncovered: number;
 };
 export const setProcessStage = (s: HqSource, id: string, stage: ProcessStage, version?: number) => dev<BoardProcess>(s, 'board.stage', { id, stage, ...(version !== undefined ? { version } : {}) });
 export const loadBoardList = (s: HqSource, workspace: string) => dev<BoardListRow[]>(s, 'board.list', { workspace });

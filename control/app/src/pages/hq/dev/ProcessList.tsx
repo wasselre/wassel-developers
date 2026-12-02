@@ -1,6 +1,6 @@
-// A workspace's processes as a list (owner decision 2026-11-28): where the work on each stands (its stage), how usable
-// it is (its status), whether a real operator confirmed it, and how far the map and the app have got. The same
-// processes as the board; a row opens the board on that process.
+// A workspace's processes as a list (owner decision 2026-11-28): where its map stands (its stage), the flows of the Wassel
+// map that cover it with their stages (owner decision 2026-12-02), how usable it is (its status), whether a real operator
+// confirmed it, and how far the map and the app have got. The same processes as the board; a row opens the board on it.
 import { useState } from 'react';
 import { PROCESS_STAGES, loadBoardList, type BoardListRow, type DevWorkspace, type ProcessStage } from '../../../data/dev';
 import type { HqSource } from '../../../data/hq';
@@ -9,6 +9,7 @@ import { formatNumber } from '../../../i18n';
 import { HqLink, type Navigate } from '../routes';
 import { Empty, Loaded, useLoad } from '../ui';
 import { StatusChip, formatDate, stageWords, useT } from './devUi';
+import { flowStageWords } from '../flows/flowsUi';
 import { WORDS, counted } from './Whiteboard';
 
 export default function ProcessList({ source, workspace, navigate }: { source: HqSource; workspace: DevWorkspace; navigate: Navigate }) {
@@ -44,7 +45,8 @@ export default function ProcessList({ source, workspace, navigate }: { source: H
               <thead>
                 <tr className="border-b border-brand-sand text-sm text-brand-earth">
                   <th className="px-4 py-3 text-start">{T('العملية', 'Process')}</th>
-                  <th className="px-3 py-3 text-start">{T('المرحلة', 'Stage')}</th>
+                  <th className="px-3 py-3 text-start">{T('الخريطة', 'Map')}</th>
+                  <th className="px-3 py-3 text-start">{T('التدفقات', 'Flows')}</th>
                   <th className="px-3 py-3 text-start">{T('الحالة', 'Status')}</th>
                   <th className="px-3 py-3 text-start">{T('مؤكَّدة', 'Confirmed')}</th>
                   <th className="px-3 py-3 text-start">{T('خطوات لها شاشات', 'Steps with screens')}</th>
@@ -58,6 +60,7 @@ export default function ProcessList({ source, workspace, navigate }: { source: H
                   <tr key={r.id} className="border-b border-brand-sand/60 last:border-0">
                     <td className="px-4 py-1.5"><HqLink to={{ name: 'devProcess', id: r.id }} navigate={navigate} className="inline-flex min-h-10 items-center font-bold text-brand-shade underline-offset-4 hover:underline">{r.title}</HqLink></td>
                     <td className="px-3 py-3"><StageBadge stage={r.stage} /></td>
+                    <td className="px-3 py-2"><FlowsOf row={r} navigate={navigate} /></td>
                     <td className="px-3 py-3"><StatusChip status={r.status} /></td>
                     <td className="px-3 py-3">{r.confirmed ? T('نعم', 'Yes') : T('لا', 'No')}</td>
                     <td className="px-3 py-3 tabular-nums">{r.steps ? `${n(r.stepsWithScreens)} / ${n(r.steps)}` : T('لا خطوات', 'No steps')}</td>
@@ -75,6 +78,7 @@ export default function ProcessList({ source, workspace, navigate }: { source: H
               <li key={r.id} className="space-y-2 rounded-2xl border border-brand-earth/20 bg-white p-4">
                 <HqLink to={{ name: 'devProcess', id: r.id }} navigate={navigate} className="flex min-h-11 items-center text-base font-bold text-brand-shade underline-offset-4 hover:underline">{r.title}</HqLink>
                 <div className="flex flex-wrap items-center gap-2"><StageBadge stage={r.stage} /><StatusChip status={r.status} />{r.confirmed && <span className="text-sm font-bold text-brand-earth">{T('مؤكَّدة', 'Confirmed')}</span>}</div>
+                <FlowsOf row={r} navigate={navigate} />
                 <p className="text-sm text-brand-earth">
                   {r.steps ? T(`خطوات لها شاشات: ${n(r.stepsWithScreens)} من ${n(r.steps)}`, `Steps with screens: ${n(r.stepsWithScreens)} of ${n(r.steps)}`) : T('لا خطوات بعد', 'No steps yet')}
                   {' · '}{r.sources ? counted(r.sources, language, ...WORDS.sources) : T('لا مصادر', 'No sources')}
@@ -86,6 +90,22 @@ export default function ProcessList({ source, workspace, navigate }: { source: H
         </div>
       );
     }}</Loaded>
+  );
+}
+
+/** The flows that cover a process, each with its stage; none yet says so. */
+function FlowsOf({ row, navigate }: { row: BoardListRow; navigate: Navigate }) {
+  const T = useT();
+  if (!row.flows?.length) return <span className="text-sm text-brand-earth">{T('لا تدفق يغطيها بعد', 'No flow covers it yet')}</span>;
+  return (
+    <ul className="space-y-1">
+      {row.flows.map((f) => (
+        <li key={f.id} className="text-sm">
+          <HqLink to={{ name: 'devFlow', id: f.id }} navigate={navigate} className="inline-flex min-h-10 items-center font-bold text-brand-shade underline-offset-4 hover:underline">{f.title}</HqLink>
+          <span className="text-brand-earth"> · {T(...flowStageWords[f.stage])}</span>
+        </li>
+      ))}
+    </ul>
   );
 }
 

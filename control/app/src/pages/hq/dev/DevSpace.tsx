@@ -1,5 +1,6 @@
-// The development space: one workspace at a time, with its process board, sources, screens and tickets, and the
-// Claude connection. Everything is read and written through public.hq_dev (hq.dev.use).
+// The development space: one workspace at a time, with its business map (the process board), the Wassel map (its
+// flows), sources, screens and tickets, and the Claude connection. Everything is read and written through public.hq_dev
+// and public.hq_dev_flows (hq.dev.use).
 import { useEffect, useRef, useState } from 'react';
 import { loadProcess, loadWeek, loadWorkspaces, type DevWorkspace } from '../../../data/dev';
 import type { HqSource } from '../../../data/hq';
@@ -8,6 +9,8 @@ import { formatNumber } from '../../../i18n';
 import { useCan } from '../access';
 import { HqLink, type DevTab, type HqRoute, type Navigate } from '../routes';
 import { Denied, Loaded, PageTitle, quietButton, useLoad } from '../ui';
+import FlowMap from '../flows/FlowMap';
+import FlowPage from '../flows/FlowPage';
 import Connect from './Connect';
 import Overview from './Overview';
 import ProcessList from './ProcessList';
@@ -20,7 +23,9 @@ import Whiteboard, { WORDS, counted } from './Whiteboard';
 import { StatusChip, formatDate, kindWords, useT } from './devUi';
 
 const TABS: { tab: DevTab; ar: string; en: string }[] = [
-  { tab: 'board', ar: 'العمليات', en: 'Processes' },
+  // Owner decision 2026-12-02: the business map and the Wassel map side by side.
+  { tab: 'board', ar: 'خريطة الأعمال', en: 'Business map' },
+  { tab: 'map', ar: 'خريطة وصل', en: 'Wassel map' },
   { tab: 'list', ar: 'قائمة العمليات', en: 'Process list' },
   { tab: 'sources', ar: 'المصادر', en: 'Sources' },
   { tab: 'screens', ar: 'الشاشات', en: 'Screens' },
@@ -32,6 +37,7 @@ export default function DevSpace({ source, route, navigate }: { source: HqSource
   const allowed = useCan('hq.dev.use');
   if (!allowed) return <Denied permission="hq.dev.use" />;
   if (route.name === 'devProcess') return <ProcessOnBoard key={route.id} source={source} id={route.id} navigate={navigate} />;
+  if (route.name === 'devFlow') return <FlowPage key={route.id} source={source} id={route.id} station={route.station} navigate={navigate} />;
   if (route.name === 'devSource') return <SourcePage key={route.id} source={source} id={route.id} navigate={navigate} />;
   if (route.name === 'devTicket') return <TicketPage key={`${route.id}:${route.targets ?? ''}`} source={source} id={route.id} ws={route.ws} targets={route.targets} navigate={navigate} />;
   if (route.name === 'devOverview') return <Home source={source} tab="board" navigate={navigate} overview />;
@@ -53,7 +59,7 @@ function Home({ source, ws, tab, navigate, focus, overview }: { source: HqSource
     <>
       <PageTitle
         title={T('مساحة التطوير', 'Development space')}
-        hint={tab === 'board' && !overview ? undefined : T('لكل مساحة عمل: المصادر، وخريطة العمليات وخطواتها، وشاشات التطبيق التي تخدم كل خطوة، وتذاكر التطوير.', 'For each workspace: the sources, the map of business processes and their steps, the app screens each step uses, and the development tickets.')}
+        hint={tab === 'board' && !overview ? undefined : T('لكل مساحة عمل: المصادر، وخريطة الأعمال (العمليات وخطواتها)، وخريطة وصل (التدفقات ومحطاتها)، وشاشات التطبيق التي تخدم كل خطوة، وتذاكر التطوير.', 'For each workspace: the sources, the business map (processes and their steps), the Wassel map (flows and their stations), the app screens each step uses, and the development tickets.')}
         actions={<button type="button" className={quietButton} onClick={reload}>{T('تحديث', 'Refresh')}</button>}
       />
       <Loaded state={state} onRetry={reload}>{(spaces) => {
@@ -97,6 +103,7 @@ function Home({ source, ws, tab, navigate, focus, overview }: { source: HqSource
               </ul>
             </nav>
             {tab === 'board' && <Whiteboard key={current.key} source={source} workspace={current} navigate={navigate} focus={focus} onChanged={refresh} />}
+            {tab === 'map' && <FlowMap key={current.key} source={source} workspace={current} navigate={navigate} />}
             {tab === 'list' && <ProcessList key={current.key} source={source} workspace={current} navigate={navigate} />}
             {tab === 'sources' && <Sources key={current.key} source={source} workspace={current} navigate={navigate} />}
             {tab === 'screens' && <Screens key={current.key} source={source} workspace={current} navigate={navigate} />}

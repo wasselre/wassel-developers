@@ -1,0 +1,79 @@
+# Builds the connect relay (infra/connect-relay) in Dammam and, when asked, deploys it to Cloud Run
+# (docs/cloud-run.md). Vercel does not use it, and the relay on Vercel is untouched by it.
+#
+# Held until Google's Ads review closes (WORKSTREAM-BRIEFS.md rule 13): nothing may change what the
+# relay at connect.wassel.re serves, or its redirect address, until then.
+#
+# The image is started and asked its /health (server/health.mjs) before it is pushed to Artifact
+# Registry in me-central2.
+#
+#   gcloud builds submit --region=me-central2 --project=<build project> --config=cloudbuild/relay.yaml \
+#     --substitutions=_TAG=<commit>
+#
+# _RELAY_PROJECT set: deployed there as connect-relay, reachable only through the load balancer, with
+# its secrets from Secret Manager (_RELAY_SECRETS, as gcloud run's --update-secrets takes them).
+substitutions:
+  _REGION: me-central2
+  _REPOSITORY: apps
+  _TAG: $SHORT_SHA
+  _RELAY_PROJECT: ''
+  _RELAY_SERVICE_ACCOUNT: ''
+  _RELAY_SECRETS: ''
+  # As in app.yaml: a sandbox test may use _INGRESS=all with _ACCESS=--no-allow-unauthenticated.
+  _INGRESS: internal-and-cloud-load-balancing
+  _ACCESS: --allow-unauthenticated
+options:
+  machineType: E2_HIGHCPU_8
+  logging: CLOUD_LOGGING_ONLY
+  substitutionOption: ALLOW_LOOSE
+  dynamicSubstitutions: true
+timeout: 1200s
+steps:
+  - id: settings
+    name: gcr.io/cloud-builders/docker
+    entrypoint: bash
+    args:
+      - -ceu
+      - |
+        [[ "${_REGION}" == me-central2 ]] || { echo "Images are built and kept in me-central2 only"; exit 1; }
+        [[ "${_TAG}" =~ ^[A-Za-z0-9._-]{7,64}$ ]] || { echo "_TAG must be the commit (a trigger sets it)"; exit 1; }
+
+  - id: build
+    name: gcr.io/cloud-builders/docker
+    args:
+      - build
+      - --file=cloudbuild/relay.Dockerfile
+      - --build-arg=APP_COMMIT_SHA=${_TAG}
+      - --tag=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPOSITORY}/connect-relay:${_TAG}
+      - .
+
+  - id: start
+    name: gcr.io/cloud-builders/docker
+    args: [run, --detach, --name=relay, --network=cloudbuild, --env=APP_BEHIND_LOAD_BALANCER=false, '${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPOSITORY}/connect-relay:${_TAG}']
+
+  - id: health
+    name: gcr.io/cloud-builders/docker
+    entrypoint: bash
+    args:
+      - -ceu
+      - |
+        docker run --rm --network=cloudbuild ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPOSITORY}/connect-relay:${_TAG} node server/health.mjs http://relay:8080/health ${_TAG}
+        docker rm --force relay
+
+  - id: push
+    name: gcr.io/cloud-builders/docker
+    args: [push, '${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPOSITORY}/connect-relay:${_TAG}']
+
+  - id: deploy
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: bash
+    args:
+      - -ceu
+      - |
+        if [ -z "${_RELAY_PROJECT}" ]; then echo "No _RELAY_PROJECT: the image is built and pushed only."; exit 0; fi
+        account=(); [ -z "${_RELAY_SERVICE_ACCOUNT}" ] || account=(--service-account="${_RELAY_SERVICE_ACCOUNT}")
+        secrets=(); [ -z "${_RELAY_SECRETS}" ] || secrets=(--update-secrets="${_RELAY_SECRETS}")
+        gcloud run deploy connect-relay --project="${_RELAY_PROJECT}" --region="${_REGION}" \
+          --image="${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPOSITORY}/connect-relay:${_TAG}" \
+          --ingress="${_INGRESS}" "${_ACCESS}" --cpu=1 --memory=512Mi --min-instances=0 --max-instances=3 --timeout=60 \
+          "$${account[@]}" "$${secrets[@]}"

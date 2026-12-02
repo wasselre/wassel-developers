@@ -40,7 +40,7 @@ type Rows = Record<string, Record<string, unknown>>;
  * A fake service client: connection and chosen-customer rows behind `.single()` / `.maybeSingle()`, and the refresh
  * RPCs of 20261112301600 modelled after their SQL (scripts/connect-google-x-database.test.mjs checks the SQL itself).
  */
-function registry(rows: Rows, stored: Record<string, string>, options: { failStores?: number; busyTimes?: number; tables?: Record<string, Rows> } = {}) {
+function registry(rows: Rows, stored: Record<string, string>, options: { failStores?: number; busyTimes?: number; tables?: Record<string, Rows>; failDisconnect?: boolean } = {}) {
   let failStores = options.failStores ?? 0;
   let busyTimes = options.busyTimes ?? 0;
   const lease: Record<string, string | null> = {};
@@ -72,6 +72,23 @@ function registry(rows: Rows, stored: Record<string, string>, options: { failSto
       lease[id] = null;
       if (args.p_health) { row!.health = args.p_health; row!.health_detail = args.p_detail; }
       return { data: true, error: null };
+    }
+    if (name === 'app_social_connection_disconnect') {
+      // As 20261112302100: drop the Vault secret, mark revoked (the purge clock starts), clear the lease, and take a
+      // Google login's customer rows with it.
+      if (options.failDisconnect) return { data: null, error: { message: 'network' } };
+      if (!row) return { data: null, error: { message: 'Social connection not found' } };
+      delete stored[id];
+      Object.assign(row, { health: 'revoked', health_detail: null, token_expires_at: null, revoked_at: 'now' });
+      lease[id] = null;
+      if (row.platform === 'google_ads' && row.account_kind === 'login') {
+        for (const child of Object.values(rows)) {
+          if (child.platform === 'google_ads' && child.account_kind === 'customer' && child.parent_external_id === row.external_id) {
+            Object.assign(child, { health: 'revoked', revoked_at: 'now' });
+          }
+        }
+      }
+      return { data: null, error: null };
     }
     if (name === 'app_social_connection_token') return { data: stored[id] ?? null, error: null };
     if (name === 'app_social_connection_permits') {
@@ -210,6 +227,33 @@ describe('stored OAuth refresh (B13 round 1)', () => {
     expect(rows[X_ID].health).toBe('needs_reconnect');
   });
 
+  it('deletes the stored Google key and marks the sign-in revoked when Google refuses the grant (E9)', async () => {
+    const reg = registry(googleRows(PAST), { 'login-row': bundle('g-access-1', 'g-refresh-1') });
+    const refused = vi.fn(async () => Response.json({ error: 'invalid_grant', error_description: 'Token has been expired or revoked.' }, { status: 400 }));
+    await expect(refreshPlatformConnection(reg.client, 'login-row', { fetch: refused, env, capability })).rejects.toMatchObject({ code: 'needs_reconnect' });
+    expect(reg.stored['login-row']).toBeUndefined();
+    expect(reg.rows['login-row']).toMatchObject({ health: 'revoked', revoked_at: 'now', token_expires_at: null });
+    expect(reg.rows['customer-row']).toMatchObject({ health: 'revoked', revoked_at: 'now' });
+    expect(reg.rpc).toHaveBeenCalledWith('app_social_connection_disconnect', { p_id: 'login-row' });
+    expect(reg.rpc.mock.calls.map(([name]) => name)).not.toContain('app_social_connection_refresh_release');
+  });
+
+  it('keeps the old needs_reconnect marking when the Google revocation cannot be saved', async () => {
+    const reg = registry(googleRows(PAST), { 'login-row': bundle('g-access-1', 'g-refresh-1') }, { failDisconnect: true });
+    const refused = vi.fn(async () => Response.json({ error: 'invalid_grant' }, { status: 400 }));
+    await expect(refreshPlatformConnection(reg.client, 'login-row', { fetch: refused, env, capability })).rejects.toMatchObject({ code: 'needs_reconnect' });
+    expect(reg.rows['login-row']).toMatchObject({ health: 'needs_reconnect', health_detail: HEALTH_DETAIL_CONSENT_EXPIRED });
+  });
+
+  it('keeps a Google sign-in and its key on a temporary failure (no revocation)', async () => {
+    const reg = registry(googleRows(PAST), { 'login-row': bundle('g-access-1', 'g-refresh-1') });
+    const down = vi.fn(async () => Response.json({ error: 'server_error' }, { status: 503 }));
+    await expect(refreshPlatformConnection(reg.client, 'login-row', { fetch: down, env, capability })).rejects.toMatchObject({ code: 'unavailable' });
+    expect(reg.rows['login-row'].health).toBe('connected');
+    expect(reg.stored['login-row']).toBeDefined();
+    expect(reg.rpc.mock.calls.map(([name]) => name)).not.toContain('app_social_connection_disconnect');
+  });
+
   it("renews a Google customer's token on its login row, once per grant", async () => {
     const reg = registry(googleRows(PAST), { 'login-row': bundle('g-access-1', 'g-refresh-1') }, { tables: {
       app_google_ads_campaign_account: { choice: { id: true, connection_id: 'customer-row' } },
@@ -301,7 +345,9 @@ describe('adapters take the fresh-token step (B13 finding 1)', () => {
       reg.rows['login-row']!.token_expires_at = PAST;
       fetchSpy.mockImplementation(async () => Response.json({ error: 'invalid_grant' }, { status: 400 }));
       await expect(registryGoogleAccount('1234567890', { db: reg.client } as never)).rejects.toThrow(/needs reconnection/);
-      expect(reg.rows['login-row']!.health).toBe('needs_reconnect');
+      // Google refused: the stored key is deleted and the sign-in revoked (E9), so the 30-day purge removes the rest.
+      expect(reg.rows['login-row']!.health).toBe('revoked');
+      expect(reg.stored['login-row']).toBeUndefined();
     });
   });
 

@@ -50,6 +50,22 @@ async function release(client: SupabaseClient, id: string, lease: string, health
 }
 
 /**
+ * Google refused the stored grant (invalid_grant: the person removed Wassel's access in their Google Account, or
+ * Google revoked it). The privacy page promises the stored key is deleted once Wassel detects that, so the key is
+ * dropped from Vault and the connection marked revoked, which starts the 30-day purge clock for the rest
+ * (`app_social_connection_disconnect`: also its Google customer rows, and it clears the refresh lease). If that
+ * cannot be saved, the row is still marked needs_reconnect as before, and the next renewal tries again.
+ * Board E9 (small part), 2 Dec 2026. Other platforms keep the needs_reconnect behaviour.
+ */
+async function revokeRefusedGoogleGrant(client: SupabaseClient, id: string, lease: string): Promise<void> {
+  try {
+    await rpc<null>(client, 'app_social_connection_disconnect', { p_id: id });
+  } catch {
+    await release(client, id, lease, 'needs_reconnect', HEALTH_DETAIL_CONSENT_EXPIRED);
+  }
+}
+
+/**
  * Returns an access token for the connection holding a renewable grant, renewing it first when it has
  * less than five minutes left. Takes only the connection id; everything else is read on the server.
  *
@@ -114,6 +130,10 @@ async function renew(client: SupabaseClient, id: string, started: Begin, options
     if (expectedTikTokId && refreshed.externalId !== expectedTikTokId) throw new ConnectPlatformError('grant_invalid');
   } catch (error) {
     const refused = error instanceof ConnectPlatformError && error.code === 'grant_invalid';
+    if (refused && platform === 'google_ads') {
+      await revokeRefusedGoogleGrant(client, id, lease);
+      throw new RefreshConnectionError('needs_reconnect');
+    }
     await release(client, id, lease, refused ? 'needs_reconnect' : null, refused ? HEALTH_DETAIL_CONSENT_EXPIRED : null);
     throw new RefreshConnectionError(refused ? 'needs_reconnect' : 'unavailable');
   }

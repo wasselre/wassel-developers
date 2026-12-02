@@ -68,14 +68,14 @@ describe('Google Ads v26', () => {
     const search = operations[1]!.campaignOperation!.create;
     expect(budget).toMatchObject({ period: 'CUSTOM_PERIOD', totalAmountMicros: '100250000', explicitlyShared: false });
     expect(budget).not.toHaveProperty('amountMicros');
-    expect(search).toMatchObject({ status: 'PAUSED', advertisingChannelType: 'SEARCH', containsEuPoliticalAdvertising: 'DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING', startDateTime: '2026-11-13 00:00:00', endDateTime: '2026-11-20 00:00:00' });
+    expect(search).toMatchObject({ status: 'PAUSED', advertisingChannelType: 'SEARCH', containsEuPoliticalAdvertising: 'DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING', startDateTime: '2026-11-13 00:00:00', endDateTime: '2026-11-19 23:59:59' });
     // The company website credits a lead to this campaign through utm_id (20261129700100).
     expect(search).toMatchObject({ finalUrlSuffix: 'utm_id={campaignid}' });
     expect(operations.find(operation => operation.adGroupOperation)!.adGroupOperation!.create.status).toBe('ENABLED');
     expect(operations.find(operation => operation.adGroupCriterionOperation)!.adGroupCriterionOperation!.create.status).toBe('ENABLED');
     expect(operations.at(-1)!.adGroupAdOperation!.create.ad).toMatchObject({ finalUrls: ['https://example.com/property'] });
     expect(f.requests[0]?.managerId).toBe('9988776655');
-    expect(f.store.rows.values().next().value).toMatchObject({ status: 'PAUSED', lifetime_budget: 100.25, ends_at: '2026-11-19T21:00:00.000Z' });
+    expect(f.store.rows.values().next().value).toMatchObject({ status: 'PAUSED', lifetime_budget: 100.25, ends_at: '2026-11-19T20:59:59.000Z' });
   });
 
   it('targets people in Saudi Arabia, Arabic and English, on Google Search only, in the same request (E8c)', async () => {
@@ -99,6 +99,31 @@ describe('Google Ads v26', () => {
     expect(search.status).toBe('PAUSED');
   });
 
+  it('sends Google whole days only, inside the chosen times (live refusal 2 Dec 2026)', async () => {
+    // Google refuses a start that is not 00:00:00 and an end that is not 23:59:59 in the customer's time zone.
+    const at = async (start: string, end: string) => {
+      const f = fixture();
+      const input = campaign();
+      input.settings = { ...input.settings, start_date_time: start, end_date_time: end };
+      await f.adapter.createPaused(input, f.ctx);
+      const operations = f.requests[0]?.body.mutateOperations as Array<Record<string, Record<string, Record<string, unknown>>>>;
+      const search = operations[1]!.campaignOperation!.create;
+      return [search.startDateTime, search.endDateTime];
+    };
+    // 12:00 am to 12:00 am, as the form offers: the same moments, the end one second earlier.
+    expect(await at('2026-12-09 00:00:00', '2026-12-16 00:00:00')).toEqual(['2026-12-09 00:00:00', '2026-12-15 23:59:59']);
+    // Times inside a day never widen the window: the start moves to the next day, the end back to the day before.
+    expect(await at('2026-12-09 15:30:00', '2026-12-16 09:15:00')).toEqual(['2026-12-10 00:00:00', '2026-12-15 23:59:59']);
+    // Already whole days stay as they are, across a month end.
+    expect(await at('2026-12-31 00:00:00', '2027-01-01 23:59:59')).toEqual(['2026-12-31 00:00:00', '2027-01-01 23:59:59']);
+    // Less than one whole day: refused before any call.
+    const f = fixture();
+    const short = campaign();
+    short.settings = { ...short.settings, start_date_time: '2026-12-09 10:00:00', end_date_time: '2026-12-10 09:00:00' };
+    await expect(f.adapter.createPaused(short, f.ctx)).rejects.toThrow(/whole days/);
+    expect(f.requests).toHaveLength(0);
+  });
+
   it('never repeats an unclear atomic create and refuses daily budgets before a call', async () => {
     const f = fixture();
     f.setUnclear();
@@ -115,7 +140,7 @@ describe('Google Ads v26', () => {
     const f = fixture();
     await f.adapter.createPaused(f.campaign, f.ctx);
     await expect(f.adapter.activate('42', f.ctx)).resolves.toMatchObject({ state: 'confirmed' });
-    expect(f.beforeActivate).toHaveBeenCalledWith(expect.objectContaining({ lifetimeBudgetSar: 100.25, endsAt: '2026-11-19T21:00:00.000Z' }));
+    expect(f.beforeActivate).toHaveBeenCalledWith(expect.objectContaining({ lifetimeBudgetSar: 100.25, endsAt: '2026-11-19T20:59:59.000Z' }));
     expect(f.requests.at(-1)?.body).toEqual({ operations: [{ update: { resourceName: 'customers/1234567890/campaigns/42', status: 'ENABLED' }, updateMask: 'status' }] });
     await expect(f.adapter.readSpend('42', { from: '2026-11-10', to: '2026-11-11' }, f.ctx)).resolves.toEqual([
       { day: '2026-11-10', spend: 14.68, impressions: 1079, clicks: 42, currency: 'SAR' },

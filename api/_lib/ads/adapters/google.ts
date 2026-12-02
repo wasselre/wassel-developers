@@ -147,11 +147,27 @@ function zonedEnd(value: string, timeZone: string): string {
   return new Date(timestamp).toISOString();
 }
 
+function shiftDay(day: string, days: number): string {
+  return new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+}
+
+/**
+ * Google runs a campaign in whole days of the customer's time zone: the start must be 00:00:00 and the end
+ * 23:59:59 (DATE_RANGE_ERROR_START_TIME_MUST_BE_THE_START_OF_A_DAY and DATE_RANGE_ERROR_END_TIME_MUST_BE_THE_END_OF_A_DAY,
+ * both seen live on 2 Dec 2026). The chosen times are narrowed to the whole days inside them, so a campaign never
+ * runs outside what the person chose: a start after midnight moves to the next day's 00:00:00, and an end that is
+ * not 23:59:59 moves back to 23:59:59 the day before (an end of 00:00:00 is the same moment, one second earlier).
+ */
 function schedule(settings: Record<string, unknown>): { start: string; end: string } {
   const start = wallTime(settings.start_date_time ?? settings.start_time, 'Google campaign start');
   const end = wallTime(settings.end_date_time ?? settings.end_time, 'Google campaign end');
   if (start >= end) throw new Error('Google campaign end must follow its start.');
-  return { start, end };
+  const [startDay, startClock] = start.split(' ') as [string, string];
+  const [endDay, endClock] = end.split(' ') as [string, string];
+  const first = startClock === '00:00:00' ? startDay : shiftDay(startDay, 1);
+  const last = endClock === '23:59:59' ? endDay : shiftDay(endDay, -1);
+  if (first > last) throw new Error('Google runs campaigns in whole days. Choose a start and an end at least one full day apart, from 12:00 am to 12:00 am.');
+  return { start: `${first} 00:00:00`, end: `${last} 23:59:59` };
 }
 
 function budget(settings: Record<string, unknown>): { sar: number; micros: number } {

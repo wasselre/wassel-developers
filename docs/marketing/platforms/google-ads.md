@@ -479,6 +479,23 @@ Google: "Without location targeting, your ads would show in all regions worldwid
 
 The criteria follow the campaign operation they point at (temporary id `-2`) and come before the ad group. The campaign is still created `PAUSED`. There is no country or language picker yet; Saudi Arabia only is the default. Bidding is unchanged (`targetSpend: {}`, no per-click ceiling); a top price per click is a separate decision.
 
+### Whole days only for start and end (live refusal, 2 December 2026)
+
+The first real create on TEST (customer 300-022-3874, 2 Dec 15:09 UTC) was refused. A `validateOnly: true` copy of the same request named the only cause:
+
+- `DATE_RANGE_ERROR_END_TIME_MUST_BE_THE_END_OF_A_DAY`: "The date time string must end with 23:59:59 to indicate the end of the day." The form sent `2026-12-16 00:00:00`.
+- A second check with a start of `15:30:00` gave `DATE_RANGE_ERROR_START_TIME_MUST_BE_THE_START_OF_A_DAY` ("must end with 00:00:00").
+
+With `startDateTime` `2026-12-09 00:00:00` and `endDateTime` `2026-12-15 23:59:59` the whole request (budget, campaign, Saudi Arabia, both languages, ad group, keywords, ad) validated with `200 {}`.
+
+So Google runs a campaign in whole days of the customer's time zone. `schedule()` in `api/_lib/ads/adapters/google.ts` narrows the chosen times to the whole days inside them, so a campaign never runs outside what the person chose:
+
+- A start after 00:00:00 moves to 00:00:00 the next day.
+- An end other than 23:59:59 moves back to 23:59:59 the day before. An end of 12:00 am is the same moment, one second earlier.
+- Less than one whole day is refused before anything is sent.
+
+The durable `ends_at` follows the sent end (for example `2026-12-15T20:59:59Z` for Riyadh). The form's pickers are unchanged: 12:00 am to 12:00 am gives exactly the chosen days.
+
 ### Enable (mutate status to ENABLED)
 The REST examples document update with `updateMask`. Reconstructed from the key tree (that example renames; set `status` the same way):
 

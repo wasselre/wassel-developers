@@ -51,6 +51,16 @@ node server/dist/index.js --check-routes   # every route loads, or the build fai
 PORT=5197 node server/dist/index.js
 ```
 
+## Timers
+
+Vercel runs one timer from `vercel.json`. On Google, Cloud Scheduler runs it: one job per company, in me-central2, written in `wassel-infra` (Terraform).
+
+| Timer | Schedule | Call |
+|---|---|---|
+| `/api/cron/instagram` every 5 minutes | `*/5 * * * *` | `GET https://<company app address>/api/cron/instagram` with `Authorization: Bearer <CRON_SECRET>`, as Vercel sends it. The route refuses any other caller. |
+
+`server/vercelParity.test.ts` fails when `vercel.json` gains a timer this table does not list, when runtime code reads a Vercel value with no neutral fallback, or when it uses a Vercel package the server does not provide. Nothing uses Vercel's storage (Blob, KV, Edge Config).
+
 ## The image (`Dockerfile`): one per company
 
 The browser's settings are fixed when the app is built, so each company gets its own image, built with its own `VITE_` values passed as build arguments: `APP_PROJECT_REF`, `VITE_APP_PROJECT_REF`, `APP_ORIGIN`, `APP_DATA_ORIGIN`, `VITE_APP_DATA_ORIGIN`, `SUPABASE_URL`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (public), and the optional public `VITE_` keys. The build runs `scripts/check-isolation.mjs` first, so an image for mismatched settings is never built. No server key enters the image: Cloud Run reads `SUPABASE_SERVICE_ROLE_KEY` and the provider keys from Secret Manager when the app starts.

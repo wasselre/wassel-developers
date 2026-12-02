@@ -31,7 +31,7 @@ export interface AppOptions {
   spaFallback?: boolean;
   /** Extra headers for every file served, as a vercel.json "headers" entry adds them. */
   fileHeaders?: (path: string) => Record<string, string>;
-  /** A path Cloud Run and the load balancer may ask: it answers 200 with this service's name and commit. */
+  /** A path Cloud Run and the load balancer may ask: 200 with this service's name and commit. Not /healthz: Cloud Run reserves addresses ending in z. */
   health?: { path: string; service: string };
 }
 

@@ -1,7 +1,7 @@
 # Builds Wassel HQ (control/app) and the connect relay (infra/connect-relay) in Dammam and, when
 # asked, deploys them to Cloud Run (docs/cloud-run.md). Vercel does not use it.
 #
-# Each image is started and asked its /healthz (server/health.mjs) before it is pushed to
+# Each image is started and asked its /health (server/health.mjs) before it is pushed to
 # Artifact Registry in me-central2; HQ is also asked for its page and version.json.
 #
 #   gcloud builds submit --region=me-central2 --project=<build project> --config=cloudbuild/hq-relay.yaml \
@@ -79,8 +79,8 @@ steps:
       - -ceu
       - |
         image=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPOSITORY}/wassel-hq:${_TAG}
-        docker run --rm --network=cloudbuild "$$image" node server/health.mjs http://hq:8080/healthz ${_TAG}
-        docker run --rm --network=cloudbuild "$$image" node server/health.mjs http://relay:8080/healthz ${_TAG}
+        docker run --rm --network=cloudbuild "$$image" node server/health.mjs http://hq:8080/health ${_TAG}
+        docker run --rm --network=cloudbuild "$$image" node server/health.mjs http://relay:8080/health ${_TAG}
         docker run --rm --network=cloudbuild "$$image" node --input-type=module -e "
           const page = await fetch('http://hq:8080/'); const html = await page.text();
           const version = await (await fetch('http://hq:8080/version.json')).json();

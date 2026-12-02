@@ -78,6 +78,12 @@ The runtime image holds only `dist/` and the bundled server (`server/dist/`), an
 
 **Deploys keep the service's own settings.** `cloudbuild/app.yaml` merges its few fixed settings (`--update-env-vars`) and secrets (`--update-secrets`) into the service. A switch or address set on the service by hand (such as `WAHA_URL` or `MAQSAM_ENABLED`) survives every later deploy.
 
+**How the services run** (`cloudbuild/app.yaml`, `cloudbuild/hq.yaml`):
+- **CPU always on** (`--no-cpu-throttling`). Work after the answer (`waitUntil`) otherwise gets almost no CPU: about 0.5%, measured on the sandbox.
+- **Only through the load balancer** (`--ingress=internal-and-cloud-load-balancing`). The Dammam folder's org policy allows no other ingress.
+- **No invoker check** (`--no-invoker-iam-check`). The organisation forbids granting `allUsers`, so the public load balancer reaches the service this way.
+- **A 900-second limit for the app**, above the 800 seconds its longest routes may take.
+
 ## What the company's stack needs
 
 - **Gateway address.** GoTrue's `API_EXTERNAL_URL` and Storage's public URL are the stack's public address (`APP_DATA_ORIGIN`), so sign-in links and file links point there.

@@ -234,7 +234,7 @@ export default function GoogleCampaigns({ api = googleAdsApi, wallet = planApi }
                 </button>}
                 {row.status === 'ENABLED' && canPush && <button className="app-btn" disabled={Boolean(busy)} onClick={() => void run('pause', row.external_id)}>{s.text('إيقاف', 'Pause')}</button>}
                 {['PAUSED', 'ENABLED', 'ending'].includes(row.status) && canPush && <button className="app-btn" disabled={Boolean(busy)} onClick={() => setEnding(row)}>{row.status === 'ending' ? s.text('إعادة المحاولة', 'Try again') : row.hold === null ? s.text('إنهاء الحملة', 'End campaign') : s.text('إنهاء وإرجاع المبلغ غير المستخدم', 'End and return unused money')}</button>}
-                {(row.hold?.status === 'open' || (row.hold === null && ['ENABLED', 'PAUSED', 'ending', 'ENDED'].includes(row.status) && (clientPays || row.status !== 'PAUSED'))) && <button className="app-btn" disabled={Boolean(busy)} onClick={() => void run('sync', row.external_id)}>
+                {(row.hold?.status === 'open' || (row.hold === null && ['ENABLED', 'PAUSED', 'ending', 'ENDED'].includes(row.status))) && <button className="app-btn" disabled={Boolean(busy)} onClick={() => void run('sync', row.external_id)}>
                   <RefreshCw size={14} className={busy === `sync:${row.external_id}` ? 'app-spin' : ''} />{s.text('تحديث الأرقام', 'Update numbers')}
                 </button>}
               </div></td>

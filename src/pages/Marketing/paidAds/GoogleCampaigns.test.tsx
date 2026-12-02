@@ -406,6 +406,22 @@ describe('Google campaign screen when the customer pays Google', () => {
     expect(all(renderer)).not.toContain('Unused money returns');
   });
 
+  it('offers Update numbers on a paused campaign with no hold when no payer mode is on (2 Dec, E5 stage 1)', async () => {
+    flags.ar = false;
+    const f = fixture();
+    const data: GoogleCampaignsView = { ...view(), payer: 'none', client_pays_enabled: false, fee_notice_enabled: false, billing: null,
+      fee_notice: { ...fee, accepted: false } };
+    data.campaigns = [{ ...data.campaigns[0]!, status: 'PAUSED', hold: null, google_cost: 0, impressions: 0, clicks: 0 }];
+    f.api.campaigns = vi.fn(async () => data);
+    f.api.sync = vi.fn(async () => ({ hold_id: null, rows: [] }));
+    const renderer = await render(f.api);
+    // Turning on stays unavailable: the reason shows instead of a button.
+    expect(renderer.root.findAll(node => node.type === 'button' && textOf(node as unknown as Node) === 'Turn on')).toHaveLength(0);
+    await act(async () => { button(renderer, 'Update numbers').props.onClick(); });
+    expect(f.api.sync).toHaveBeenCalledWith('42');
+    expect(all(renderer)).toContain('Nothing is settled from your wallet; Google bills your own account.');
+  });
+
   it('keeps the Wassel-pays screen unchanged when Wassel pays', async () => {
     flags.ar = false;
     const f = fixture();

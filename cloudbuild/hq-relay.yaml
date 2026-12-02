@@ -43,14 +43,24 @@ steps:
   - id: build-hq
     name: gcr.io/cloud-builders/docker
     waitFor: [settings]
-    args: [build, -f, cloudbuild/hq.Dockerfile, --build-arg=CONTROL_DATA_ORIGIN=${_CONTROL_DATA_ORIGIN}, --build-arg=CONTROL_ANON_KEY=${_CONTROL_ANON_KEY},
-      --build-arg=APP_COMMIT_SHA=${_TAG}, --tag=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPOSITORY}/wassel-hq:${_TAG}, .]
+    args:
+      - build
+      - --file=cloudbuild/hq.Dockerfile
+      - --build-arg=CONTROL_DATA_ORIGIN=${_CONTROL_DATA_ORIGIN}
+      - --build-arg=CONTROL_ANON_KEY=${_CONTROL_ANON_KEY}
+      - --build-arg=APP_COMMIT_SHA=${_TAG}
+      - --tag=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPOSITORY}/wassel-hq:${_TAG}
+      - .
 
   - id: build-relay
     name: gcr.io/cloud-builders/docker
     waitFor: [settings]
-    args: [build, -f, cloudbuild/relay.Dockerfile, --build-arg=APP_COMMIT_SHA=${_TAG},
-      --tag=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPOSITORY}/connect-relay:${_TAG}, .]
+    args:
+      - build
+      - --file=cloudbuild/relay.Dockerfile
+      - --build-arg=APP_COMMIT_SHA=${_TAG}
+      - --tag=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPOSITORY}/connect-relay:${_TAG}
+      - .
 
   - id: start
     name: gcr.io/cloud-builders/docker

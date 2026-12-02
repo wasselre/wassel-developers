@@ -10,6 +10,8 @@
 
 FROM node:24.10.0-bookworm-slim AS build
 WORKDIR /app
+# The app's build needs more than Node's default heap (about 2 GB here); the build machine has 8 GB.
+ENV NODE_OPTIONS=--max-old-space-size=6144
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY . .

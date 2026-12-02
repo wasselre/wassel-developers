@@ -15,8 +15,8 @@ export type FlowPageState = {
   /** The flow's workspace steps (notes left out), for the step pickers; null while loading. */
   steps: StepOption[] | null;
   processes: { id: string; title: string }[] | null;
-  /** The workspace's other flows, for starts and handoffs. */
-  otherFlows: { id: string; title: string }[] | null;
+  /** The workspace's other flows, for starts and handoffs, with their records for "reads from". */
+  otherFlows: { id: string; title: string; records: { id: string; name: string }[] }[] | null;
 };
 
 export const FlowPageContext = createContext<FlowPageState | null>(null);

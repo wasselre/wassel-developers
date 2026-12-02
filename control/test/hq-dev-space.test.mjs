@@ -516,7 +516,7 @@ describe('the workspace whiteboard', () => {
     expect(moved.stage).toBe('mapped');
     expect(moved.stageAt).toBeTruthy();
     await fails(dev(PRODUCT, 'board.stage', { id: p1, stage: 'mapping', version: fresh.version }), /version_conflict/);
-    await fails(dev(PRODUCT, 'board.stage', { id: p1, stage: 'testing' }), /invalid_stage/);
+    await fails(dev(PRODUCT, 'board.stage', { id: p1, stage: 'testing' }), /stage_moved_to_flows/);
     await fails(dev(PRODUCT, 'board.stage', { id: p1, stage: 'done' }), /invalid_stage/);
     await fails(dev(SUPPORT, 'board.stage', { id: p1, stage: 'mapping' }), /permission_required/);
     const rows = await dev(PRODUCT, 'board.list', { workspace: 'sales' });

@@ -78,11 +78,21 @@ collection) and agreed in https://claude.ai/artifact/HLtaSJZhmkA6DXfztBnpBJ. The
   they come from outside the map, for whom (`product` owner or `operator`), the flow's stage when raised, and the answer.
 - **Comparing with the app** (filled at the comparing stage): each station, field and check gets `exists` (already
   there), `differs` (there but done differently) or `missing`, with a note; a station also says what the app has that the
-  flow does not (`appExtras`).
-- **Coverage**: for each process the flow covers, its steps (notes left out) and the stations covering each; a step with
-  no station is a gap.
+  flow does not (`appExtras`). The flow counts how far this has got (`markCounts`). Saving a station again keeps a check's
+  mark when its words and source are unchanged and no `appMark` is sent, and a field sent without its id but with an
+  existing field's name is that field (it keeps its mark).
+- **Coverage**: for each process the flow covers, its steps (notes left out) and the stations covering each, in full or
+  in part. A step with no station is a gap, unless an open question cites it (`stepIds`): then it is left for that
+  question on purpose. Counts: `total`, `covered` (any station), `full` (a station covers it in full), `leftOut`.
+- **A business step deleted from the map** stays visible where the flow used it: a station's coverage keeps its title
+  (`removed: true`), a field's reason keeps it (`reasonStepRemoved`, still a valid reason until another is given), and
+  starts, ends, handoffs and checks keep it as `removedStep` (send it back to keep it). Later saves of those flows,
+  stations and fields work as before.
+- **The week** (`workspace_week`, the Thursday demo) also lists flows started or moved to another stage (`flowChanges`).
 - **Tickets from a station**: one line, in the flow's workspace; the ticket targets the station's steps in that workspace
   (so it shows on the business map too) and keeps the station (`hq_dev_ticket_stations`) whatever its targets become.
+  `save_ticket` also takes `{kind: "station", id}` in `targets`: targets that include a station replace the ticket's
+  station links, targets without any leave them (the ticket page edits steps, processes and screens only).
 
 Stages: a process keeps its map's two (`mapping`, `mapped`); the work stages are the flow's: `drafting` (written from the
 map) → `comparing` (marked against the app) → `refining` (flow and map improved together) → `building` (tickets for the
@@ -111,26 +121,27 @@ In the `wassel-hq-dev` connector (version 1.3.0), beside the existing tools. Ids
 
 | Tool | Inputs | Does |
 | --- | --- | --- |
-| `list_flows` | `workspace` | `{flows, uncovered}`: each flow's stage, processes, strip, counts, handoffs; processes no flow covers. |
+| `list_flows` | `workspace` | `{flows, uncovered}`: each flow's stage, processes, strip (with app marks), records (`recordList`), counts (`coverageCounts`, `markCounts`, fields, questions, tickets), handoffs; processes no flow covers. |
 | `get_flow` | `id` | The whole flow, with coverage and questions. |
-| `save_flow` | `id?`, `workspace`, `title`, `summary`, `processIds`, `starts [{text, stepId?, flowId?}]`, `ends [{text, stepId?}]`, `handoffs [{text, flowId?, stepId?}]`, `settings [{name, detail?}]`, `version` | Create (workspace, title) or change a flow. |
+| `save_flow` | `id?`, `workspace`, `title`, `summary`, `processIds`, `starts [{text, stepId? \| removedStep?, flowId?}]`, `ends [{text, stepId? \| removedStep?}]`, `handoffs [{text, flowId?, stepId? \| removedStep?}]`, `settings [{name, detail?}]`, `version` | Create (workspace, title) or change a flow. |
 | `set_flow_stage` | `id`, `stage` (`drafting`, `comparing`, `refining`, `building`, `testing`, `ready`), `version` | Move the flow on, with the person's agreement. |
 | `delete_flow` | `id` | Deletes it with its stations, fields, records, questions and station files. |
 | `save_flow_record` | `id?`, `flowId`, `name`, `action` (`creates`, `changes`), `itemName`, `note`, `states [{id?, name, scope record\|item, by station\|time, timeRule, open, line, note}]`, `version` | A record and its states; pass state ids to keep them. |
 | `delete_flow_record` | `id` | Readers keep its name. |
-| `save_station` | `id?`, `flowId`, `after?`, `title`, `executor` (`user`, `system`, `external`), `role`, `place` (`phone`, `desk`, `both`), `runsWhen`, `whatHappens`, `covers [{stepId, coverage full\|partial, part}]`, `reads [{recordId? \| record, detail}]`, `checks [{text, source map\|proposal, stepId?, appMark?, appNote?}]`, `screenIdea`, `thenStates [stateId]`, `thenNote`, `notify`, `appExtras`, `fields [field…]`, `version` | A whole station in one call; `fields` is its whole field list in order (ids keep fields, the rest are deleted). |
+| `save_station` | `id?`, `flowId`, `after?`, `title`, `executor` (`user`, `system`, `external`), `role`, `place` (`phone`, `desk`, `both`), `runsWhen`, `whatHappens`, `covers [{stepId, coverage full\|partial, part}]`, `reads [{recordId? \| record, detail}]`, `checks [{text, source map\|proposal, stepId? \| removedStep?, appMark?, appNote?}]`, `screenIdea`, `thenStates [stateId]`, `thenNote`, `notify`, `appExtras`, `fields [field…]`, `version` | A whole station in one call; `fields` is its whole field list in order (a field is kept by its id, or by its name when sent without one; the rest are deleted). A check with unchanged words and source keeps its mark unless `appMark` is sent. |
 | `delete_station` | `id` | The others are renumbered. |
 | `order_stations` | `flowId`, `ids` | These first, the rest after. |
 | `save_field` | `id?`, `stationId`, `after?`, `name`, `section`, `need` (`required`, `conditional`, `optional`), `condition`, `origin` (`typed`, `picked`, `wassel`, `camera`, `file`), `originNote`, `reason`, `reasonStepId`, `proposal`, `version` | One field. |
 | `delete_field` | `id` | |
-| `save_flow_question` | `id?`, `flowId`, `text`, `stationIds`, `outsideMap`, `askOf` (`product`, `operator`, null), `answer`, `version` | Numbered per flow. |
+| `save_flow_question` | `id?`, `flowId`, `text`, `stationIds`, `stepIds` (business steps it concerns), `outsideMap`, `askOf` (`product`, `operator`, null), `answer`, `version` | Numbered per flow; an uncovered step it cites counts as left out on purpose. |
 | `delete_flow_question` | `id` | Its number is not reused. |
 | `mark_in_app` | `kind` (`station`, `field`, `check`), `id` (a check's station), `index` (check, 1 = first), `mark` (`exists`, `differs`, `missing`, null), `note`, `version` | The comparison with the app. |
 | `open_station_ticket` | `stationId`, `title`, `problem?`, `checkText?` | A development ticket about the station and its steps. |
 | `link_station_ticket` | `stationId`, `ticketId` or `number`, `remove?` | Link or unlink an existing ticket of the flow's workspace. |
 | `upload_file` (existing) | `ownerKind: "station"`, `ownerId` = station id, `role` `picture` or `mockup` | The station's screen idea; replaces its earlier one. |
 
-`set_process_stage` stays, with stages `mapping` and `mapped`.
+`set_process_stage` stays, with stages `mapping` and `mapped` (the former stages are refused with
+`stage_moved_to_flows`). `save_ticket` also takes `{kind: "station", id}` targets.
 
 ## How it works
 
@@ -207,6 +218,19 @@ files already in `fleet.applied` plus this one, through the connector's emit ste
 --state`, `--emit-finish`, docs/fleet/releases.md), exactly as the Jobs release did. Never `supabase db push`.
 Then deploy the `hq-dev` function with `--no-verify-jwt` and HQ (`scripts/jobs/build-hq.mjs`, Vercel project
 `wassel-hq`).
+
+The same applies to every later control file (whiteboard, stages, goals, and the Wassel map's
+`20261202120000_hq_dev_flows.sql`): the injected chain is the files in `fleet.applied` plus the new ones, in order.
+
+**The Wassel map's release, in this order** (a wrong order only refuses requests; nothing is corrupted):
+1. The control migration `20261202120000_hq_dev_flows.sql`. Before it, HQ's and Claude's flow calls fail, and the old
+   process-stage constraint refuses `mapped`.
+2. The `hq-dev` function (`--no-verify-jwt`). Before it, deleting a flow or a station and uploading a station's screen
+   idea from HQ are refused (the old function does not know `area: "flows"`), and the connector has no flow tools.
+3. HQ (`scripts/jobs/build-hq.mjs`, Vercel `wassel-hq`).
+4. Together with them, the method skills (`docs/hq/skills`, another session's branch): after step 1, `set_process_stage`
+   takes only `mapping` and `mapped` and refuses the former stages with `stage_moved_to_flows`, so skills that set
+   `designing`, `building`, `testing` or `ready` on a process must already read and move the flows' stages instead.
 
 ## Sample mode
 

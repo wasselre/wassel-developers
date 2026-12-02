@@ -15,8 +15,8 @@ import { Busy, Choices, Notice, TextField, card, mainButton, outlineButton, quie
 import { ConfirmAction, FileButton, PickOne, useFileLinks, useT, ticketWords } from '../dev/devUi';
 import { useFlowPage } from './flowContext';
 import {
-  ExecutorChip, MarkChip, ProposalChip, RowsEditor, ToggleChips, executorWords, markWords, needWords, originWords, placeWords, useDraft, useEditor,
-  useFlowRefusal,
+  ExecutorChip, FormError, MarkChip, NoteChip, ProposalChip, RowsEditor, ToggleChips, byId, executorWords, focusSoon, markWords, needWords, originWords,
+  placeWords, useAutoFocus, useDraft, useEditor, useFlowRefusal,
 } from './flowsUi';
 
 /** A label beside its content, stacked on a phone (as the trial pages lay a station out). */
@@ -37,34 +37,40 @@ export default function StationCard({ station, index, count }: { station: Statio
   const { language } = useHqText();
   const { source, flow, refresh, navigate } = useFlowPage();
   const refusal = useFlowRefusal();
-  const edit = useEditor(`station:${station.id}`);
-  const newField = useEditor(`field-new:${station.id}`);
-  const mark = useEditor(`mark:station:${station.id}`);
-  const ticket = useEditor(`ticket:${station.id}`);
+  const home = `station-${station.id}`;
+  const edit = useEditor(`station:${station.id}`, home);
+  const newField = useEditor(`field-new:${station.id}`, home);
+  const mark = useEditor(`mark:station:${station.id}`, home);
+  const ticket = useEditor(`ticket:${station.id}`, home);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const n = (v: number) => formatNumber(v, language);
   const gone = T('(خطوة حُذفت من الخريطة)', '(step removed from the map)');
-  const run = async (work: () => Promise<unknown>) => {
+  const run = async (work: () => Promise<unknown>, focusAfter?: string) => {
     setBusy(true); setError(null);
-    try { await work(); refresh(); } catch (e) { setError(refusal(e)); } finally { setBusy(false); }
+    try {
+      await work(); refresh();
+      // The station moved or went: keep the keyboard where the person is (design rule A5).
+      if (focusAfter) setTimeout(() => focusSoon(() => byId(focusAfter)), 150);
+    } catch (e) { setError(refusal(e)); } finally { setBusy(false); }
   };
   const move = (by: -1 | 1) => run(() => {
     const ids = flow.stations.map((s) => s.id);
     const [moved] = ids.splice(index, 1);
     ids.splice(index + by, 0, moved!);
     return orderStations(source, flow.id, ids);
-  });
+  }, home);
+  const questions = flow.questions.filter((q) => station.questions.includes(q.number));
   const who = [station.role, station.executor !== 'system' && station.place ? T(...placeWords[station.place]) : null].filter(Boolean).join(' · ');
   return (
     <article id={`station-${station.id}`} tabIndex={-1} aria-labelledby={`station-${station.id}-title`} className={`${card} space-y-4 p-4 outline-none sm:p-5`}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <h3 id={`station-${station.id}-title`} className="text-lg font-bold leading-7">
-          <span className="me-2 text-brand-earth"><bdi>{n(station.number)}</bdi></span>{station.title}
+          <span className="me-2 text-brand-earth"><bdi>{n(station.number)}</bdi></span><bdi>{station.title}</bdi>
         </h3>
         <div className="flex flex-wrap items-center gap-2"><ExecutorChip executor={station.executor} />{who && <span className="text-sm text-brand-earth">{who}</span>}</div>
       </div>
-      {error && <Notice tone="danger">{error}</Notice>}
+      <FormError message={error} />
 
       {edit.isOpen ? <StationForm station={station} onDone={edit.close} /> : (
         <div className="space-y-3">
@@ -72,9 +78,11 @@ export default function StationCard({ station, index, count }: { station: Statio
           <Row label={T('يغطي', 'Covers')}>
             {station.covers.length === 0 ? <span className="text-brand-earth">{T('لا خطوات بعد.', 'No steps yet.')}</span> : (
               <ul className="flex flex-wrap gap-1.5">
-                {station.covers.map((c) => (
-                  <li key={c.stepId ?? c.stepTitle} className={`rounded-lg border px-2 py-0.5 text-sm ${c.coverage === 'partial' ? 'border-dashed border-brand-earth/50' : 'border-brand-earth/20'} bg-brand-cream`}>
-                    {stepLabel(c, gone)}{c.coverage === 'partial' && <span className="font-bold"> · {T('جزئياً', 'in part')}: {c.part}</span>}
+                {station.covers.map((c, i) => c.removed ? (
+                  <li key={`removed-${i}`}><NoteChip>{T('حُذفت من الخريطة: ', 'Removed from the map: ')}<bdi>{c.stepTitle}</bdi></NoteChip></li>
+                ) : (
+                  <li key={c.stepId ?? i} className={`rounded-lg border px-2 py-0.5 text-sm ${c.coverage === 'partial' ? 'border-dashed border-brand-earth/50' : 'border-brand-earth/20'} bg-brand-cream`}>
+                    <bdi>{stepLabel(c, gone)}</bdi>{c.coverage === 'partial' && <span className="font-bold"> · {T('جزئياً', 'in part')}: <bdi>{c.part}</bdi></span>}
                   </li>
                 ))}
               </ul>
@@ -84,12 +92,12 @@ export default function StationCard({ station, index, count }: { station: Statio
             <Row label={T('يقرأ من', 'Reads from')}>
               <ul className="space-y-1">
                 {station.reads.map((r, i) => (
-                  <li key={i}><span className="font-bold">{r.record}</span>{r.flowTitle && r.flowId !== flow.id && <span className="text-brand-earth"> ({r.flowTitle})</span>}{r.detail && `: ${r.detail}`}</li>
+                  <li key={i} dir="auto"><span className="font-bold">{r.record}</span>{r.flowTitle && r.flowId !== flow.id && <span className="text-brand-earth"> ({r.flowTitle})</span>}{r.detail && `: ${r.detail}`}</li>
                 ))}
               </ul>
             </Row>
           )}
-          {station.whatHappens && <Row label={T('ماذا يحدث', 'What happens')}><p className="whitespace-pre-line">{station.whatHappens}</p></Row>}
+          {station.whatHappens && <Row label={T('ماذا يحدث', 'What happens')}><p className="whitespace-pre-line" dir="auto">{station.whatHappens}</p></Row>}
           <Fields station={station} />
           <ScreenIdea station={station} />
           {station.checks.length > 0 && (
@@ -108,9 +116,14 @@ export default function StationCard({ station, index, count }: { station: Statio
               </div>
             </Row>
           )}
-          {station.questions.length > 0 && (
+          {questions.length > 0 && (
             <Row label={T('أسئلة', 'Questions')}>
-              <p>{station.questions.map((q) => T(`سؤال ${n(q)}`, `Question ${n(q)}`)).join('، ')} <span className="text-sm text-brand-earth">{T('(في قائمة الأسئلة أسفل الصفحة)', '(in the questions at the end of the page)')}</span></p>
+              <ul className="space-y-1">
+                {questions.map((q) => (
+                  <li key={q.id}><span className="font-bold text-brand-earth">{T(`سؤال ${n(q.number)}: `, `Question ${n(q.number)}: `)}</span><bdi>{q.text}</bdi>
+                    {q.answer ? <span className="text-sm text-brand-earth">{T(' · أُجيب', ' · answered')}</span> : <span className="text-sm text-brand-earth">{T(' · لم يُجب بعد', ' · not answered yet')}</span>}</li>
+                ))}
+              </ul>
             </Row>
           )}
           <Row label={T('في التطبيق', 'In the app')}>
@@ -146,7 +159,7 @@ export default function StationCard({ station, index, count }: { station: Statio
           <button type="button" className={quietButton} disabled={busy || index === count - 1} aria-label={T(`انقل المحطة ${n(station.number)} للأسفل`, `Move station ${station.number} down`)} onClick={() => void move(1)}><ArrowDown aria-hidden="true" size={20} /></button>
           <ConfirmAction label={T('احذف المحطة', 'Delete the station')} busy={busy}
             warning={T(`تُحذف المحطة «${station.title}» بحقولها (${n(station.fields.length)}) وفكرة شاشتها، ولا يمكن التراجع. تبقى التذاكر والأسئلة.`, `The station “${station.title}” goes with its ${station.fields.length} fields and screen idea; this cannot be undone. Tickets and questions stay.`)}
-            confirmLabel={T('احذفها نهائياً', 'Delete it for good')} onConfirm={() => run(() => deleteStation(source, station.id))} />
+            confirmLabel={T('احذفها نهائياً', 'Delete it for good')} onConfirm={() => run(() => deleteStation(source, station.id), 'flow-stations')} />
         </div>
       )}
     </article>
@@ -162,8 +175,9 @@ function Fields({ station }: { station: Station }) {
   const origin = (f: FlowField) => <>{T(...originWords[f.origin])}{f.originNote && <span className="text-brand-earth">: {f.originNote}</span>}</>;
   const reason = (f: FlowField) => (
     <>
-      {f.reason && <span>{f.reason}</span>}
-      {f.reasonStepId && <span className="block text-sm text-brand-earth">{T('الخطوة: ', 'Step: ')}{stepLabel({ stepTitle: f.reasonStepTitle, processTitle: f.reasonProcessTitle }, gone)}</span>}
+      {f.reason && <bdi>{f.reason}</bdi>}
+      {f.reasonStepId && <span className="block text-sm text-brand-earth">{T('الخطوة: ', 'Step: ')}<bdi>{stepLabel({ stepTitle: f.reasonStepTitle, processTitle: f.reasonProcessTitle }, gone)}</bdi></span>}
+      {f.reasonStepRemoved && <span className="mt-1 block"><NoteChip>{T('خطوته حُذفت من الخريطة: ', 'Its step was removed from the map: ')}<bdi>{f.reasonStepRemoved}</bdi></NoteChip></span>}
       {f.proposal && <span className="mt-1 block"><ProposalChip /></span>}
     </>
   );
@@ -190,7 +204,7 @@ function Fields({ station }: { station: Station }) {
               return [
                 heading && <tr key={`s-${f.id}`} className="border-b border-brand-earth/10 bg-brand-cream"><td colSpan={6} className="px-3 py-1.5 text-sm font-bold text-brand-earth">{heading}</td></tr>,
                 <tr key={f.id} className="border-b border-brand-earth/10 align-top last:border-0">
-                  <td className="px-3 py-2 font-bold">{f.name}</td>
+                  <td className="px-3 py-2 font-bold"><bdi>{f.name}</bdi></td>
                   <td className="px-3 py-2">{need(f)}</td>
                   <td className="px-3 py-2">{origin(f)}</td>
                   <td className="px-3 py-2">{reason(f)}</td>
@@ -205,7 +219,7 @@ function Fields({ station }: { station: Station }) {
       <ul className="space-y-2 sm:hidden">
         {station.fields.map((f) => (
           <li key={f.id} className="space-y-1 rounded-xl border border-brand-earth/20 p-3">
-            <p className="font-bold">{f.section && <span className="text-sm text-brand-earth">{f.section} · </span>}{f.name}</p>
+            <p className="font-bold" dir="auto">{f.section && <span className="text-sm text-brand-earth">{f.section} · </span>}{f.name}</p>
             <p>{need(f)} · {origin(f)}</p>
             <p className="text-sm">{reason(f)}</p>
             <MarkChip mark={f.appMark} />
@@ -222,13 +236,14 @@ function Fields({ station }: { station: Station }) {
 function CheckLine({ station, index }: { station: Station; index: number }) {
   const T = useT();
   const c = station.checks[index]!;
-  const mark = useEditor(`mark:check:${station.id}:${index}`);
+  const mark = useEditor(`mark:check:${station.id}:${index}`, `station-${station.id}`);
   const gone = T('(خطوة حُذفت من الخريطة)', '(step removed from the map)');
   return (
     <li className="space-y-1">
       <div className="flex flex-wrap items-center gap-2">
-        <span>{c.text}</span>
+        <bdi>{c.text}</bdi>
         {c.source === 'proposal' ? <ProposalChip /> : <span className="text-sm text-brand-earth">{T('من الخريطة', 'From the map')}{c.stepTitle ? `: ${stepLabel(c, gone)}` : ''}</span>}
+        {c.removedStep && <NoteChip>{T('خطوته حُذفت من الخريطة: ', 'Its step was removed from the map: ')}<bdi>{c.removedStep}</bdi></NoteChip>}
         <MarkChip mark={c.appMark} />{c.appNote && <span className="text-sm">{c.appNote}</span>}
         {!mark.isOpen && <button type="button" className={quietButton} aria-label={T(`قارِن التحقق ${index + 1} بالتطبيق`, `Compare check ${index + 1} with the app`)} onClick={mark.open}>{T('قارِن', 'Compare')}</button>}
       </div>
@@ -239,8 +254,8 @@ function CheckLine({ station, index }: { station: Station; index: number }) {
 
 function FieldActions({ field }: { field: FlowField }) {
   const T = useT();
-  const edit = useEditor(`field:${field.id}`);
-  const mark = useEditor(`mark:field:${field.id}`);
+  const edit = useEditor(`field:${field.id}`, `station-${field.stationId}`);
+  const mark = useEditor(`mark:field:${field.id}`, `station-${field.stationId}`);
   return (
     <div className="flex flex-wrap gap-1">
       <button type="button" className={quietButton} aria-label={T(`عدّل الحقل «${field.name}»`, `Edit the field “${field.name}”`)} aria-expanded={edit.isOpen} onClick={edit.open}>{T('تعديل', 'Edit')}</button>
@@ -259,8 +274,8 @@ function FieldEditors({ station }: { station: Station }) {
 }
 
 function OneFieldEditor({ station, field }: { station: Station; field: FlowField }) {
-  const edit = useEditor(`field:${field.id}`);
-  const mark = useEditor(`mark:field:${field.id}`);
+  const edit = useEditor(`field:${field.id}`, `station-${station.id}`);
+  const mark = useEditor(`mark:field:${field.id}`, `station-${station.id}`);
   if (edit.isOpen) return <FieldForm station={station} field={field} onDone={edit.close} />;
   if (mark.isOpen) return <MarkForm kind="field" id={field.id} version={field.version} mark={field.appMark} note={field.appNote} label={field.name} onDone={mark.close} />;
   return null;
@@ -281,10 +296,11 @@ function FieldForm({ station, field, onDone }: { station: Station; field?: FlowF
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const id = field?.id ?? `new-${station.id}`;
+  const form = useAutoFocus<HTMLFormElement>();
   const save = async () => {
     if (!d.name.trim()) { setError(T('اكتب اسم الحقل.', 'Write the field’s name.')); return; }
     if (d.need === 'conditional' && !d.condition.trim()) { setError(T('اكتب متى يكون الحقل مطلوباً.', 'Write when the field is needed.')); return; }
-    if (!d.proposal && !d.reasonStepId && !d.reason.trim()) { setError(T('لكل حقل سبب: اختر الخطوة التي تحتاجه، أو اكتب السبب، أو علّمه «اقتراح بلا مصدر».', 'Every field needs a reason: choose the step, write the reason, or mark it a proposal.')); return; }
+    if (!d.proposal && !d.reasonStepId && !d.reason.trim() && !field?.reasonStepRemoved) { setError(T('لكل حقل سبب: اختر الخطوة التي تحتاجه، أو اكتب السبب، أو علّمه «اقتراح بلا مصدر».', 'Every field needs a reason: choose the step, write the reason, or mark it a proposal.')); return; }
     setBusy(true); setError(null);
     try {
       await saveField(source, {
@@ -297,9 +313,8 @@ function FieldForm({ station, field, onDone }: { station: Station; field?: FlowF
     } catch (e) { setError(refusal(e)); setBusy(false); }
   };
   return (
-    <form className="space-y-4 rounded-xl border-2 border-brand-copper/60 bg-brand-cream/40 p-4" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+    <form ref={form} className="space-y-4 rounded-xl border-2 border-brand-copper/60 bg-brand-cream/40 p-4" onSubmit={(event) => { event.preventDefault(); void save(); }}>
       <h4 className="text-base font-bold">{field ? T(`تعديل الحقل «${field.name}»`, `Edit the field “${field.name}”`) : T(`حقل جديد في «${station.title}»`, `New field in “${station.title}”`)}</h4>
-      {error && <Notice tone="danger">{error}</Notice>}
       <div className="grid gap-3 sm:grid-cols-2">
         <TextField id={`${id}-name`} label={T('اسم الحقل', 'Field name')} value={d.name} onChange={(name) => setD({ ...d, name })} />
         <TextField id={`${id}-section`} label={T('القسم داخل الشاشة (اختياري)', 'Section in the screen (optional)')} value={d.section} onChange={(section) => setD({ ...d, section })} />
@@ -313,7 +328,9 @@ function FieldForm({ station, field, onDone }: { station: Station; field?: FlowF
       {!d.proposal && (steps
         ? <PickOne id={`${id}-reason-step`} label={T('الخطوة التي تحتاجه (من أي عملية)', 'The step that needs it (any process)')} value={d.reasonStepId} options={steps} emptyLabel={T('بلا خطوة', 'No step')} onChange={(reasonStepId) => setD({ ...d, reasonStepId })} />
         : <p className="text-sm text-brand-earth">{T('تُحمَّل خطوات الخريطة…', 'Loading the map’s steps…')}</p>)}
+      {field?.reasonStepRemoved && !d.reasonStepId && !d.proposal && <p className="text-sm text-brand-earth">{T(`خطوته «${field.reasonStepRemoved}» حُذفت من الخريطة. اختر خطوة أخرى أو اكتب السبب.`, `Its step “${field.reasonStepRemoved}” was removed from the map. Choose another step or write the reason.`)}</p>}
       <TextField id={`${id}-reason`} label={T('السبب في كلمات', 'The reason in words')} value={d.reason} onChange={(reason) => setD({ ...d, reason })} multiline />
+      <FormError message={error} />
       <div className="flex flex-wrap items-center gap-2">
         <button type="submit" className={mainButton} disabled={busy}><Busy busy={busy}>{null}</Busy>{T('احفظ الحقل', 'Save the field')}</button>
         <button type="button" className={quietButton} onClick={() => onDone()}>{T('إلغاء', 'Cancel')}</button>
@@ -346,6 +363,7 @@ function MarkForm({ kind, id, index, version, mark, note, extras, label, onDone 
   const [d, setD] = useDraft(`mark:${kind}:${id}${index ? `:${index - 1}` : ''}`, () => ({ mark: (mark ?? 'none') as AppMark | 'none', note, extras: extras ?? '' }));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const form = useAutoFocus<HTMLFormElement>();
   const save = async () => {
     setBusy(true); setError(null);
     try {
@@ -356,13 +374,13 @@ function MarkForm({ kind, id, index, version, mark, note, extras, label, onDone 
     } catch (e) { setError(refusal(e)); setBusy(false); }
   };
   return (
-    <form className="space-y-3 rounded-xl border-2 border-brand-copper/60 bg-brand-cream/40 p-4" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+    <form ref={form} className="space-y-3 rounded-xl border-2 border-brand-copper/60 bg-brand-cream/40 p-4" onSubmit={(event) => { event.preventDefault(); void save(); }}>
       {label && <h4 className="text-base font-bold">{T(`مقارنة «${label}» بالتطبيق`, `Compare “${label}” with the app`)}</h4>}
-      {error && <Notice tone="danger">{error}</Notice>}
       <Choices label={T('في التطبيق اليوم', 'In the app today')} value={d.mark} onChange={(m) => setD({ ...d, mark: m })}
         options={[...APP_MARKS.map((v) => ({ value: v as AppMark | 'none', label: T(...markWords[v]) })), { value: 'none', label: T('بلا علامة', 'No mark') }]} />
       {d.mark !== 'none' && <TextField id={`mark-${kind}-${id}-${index ?? 0}-note`} label={d.mark === 'differs' ? T('كيف يختلف', 'How it differs') : T('أين هو، أو ملاحظة', 'Where it is, or a note')} value={d.note} onChange={(v) => setD({ ...d, note: v })} />}
       {kind === 'station' && <TextField id={`mark-${id}-extras`} label={T('في التطبيق أيضاً (ما ليس في التدفق)', 'Also in the app (not in the flow)')} value={d.extras} onChange={(v) => setD({ ...d, extras: v })} multiline />}
+      <FormError message={error} />
       <div className="flex flex-wrap gap-2">
         <button type="submit" className={mainButton} disabled={busy}><Busy busy={busy}>{null}</Busy>{T('احفظ العلامة', 'Save the mark')}</button>
         <button type="button" className={quietButton} onClick={() => onDone()}>{T('إلغاء', 'Cancel')}</button>
@@ -378,17 +396,18 @@ function TicketForm({ station, onDone }: { station: Station; onDone: () => void 
   const [d, setD] = useDraft(`ticket:${station.id}`, () => ({ title: '', detail: '' }));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const form = useAutoFocus<HTMLFormElement>();
   const create = async () => {
     if (d.title.trim().length < 3) { setError(T('اكتب سطراً عن المشكلة (3 أحرف على الأقل).', 'Write a line about the problem (at least 3 letters).')); return; }
     setBusy(true); setError(null);
     try { await openStationTicket(source, station.id, d.title.trim(), d.detail.trim() || undefined); onDone(); refresh(); } catch (e) { setError(refusal(e)); setBusy(false); }
   };
   return (
-    <form className="space-y-3 rounded-xl border-2 border-brand-copper/60 bg-brand-cream/40 p-4" onSubmit={(event) => { event.preventDefault(); void create(); }}>
-      {error && <Notice tone="danger">{error}</Notice>}
+    <form ref={form} className="space-y-3 rounded-xl border-2 border-brand-copper/60 bg-brand-cream/40 p-4" onSubmit={(event) => { event.preventDefault(); void create(); }}>
       <TextField id={`ticket-${station.id}-title`} label={T('ما المشكلة أو المطلوب؟ سطر واحد يكفي.', 'What is the problem or the need? One line is enough.')} value={d.title} onChange={(title) => setD({ ...d, title })} />
       <TextField id={`ticket-${station.id}-detail`} label={T('تفاصيل (اختياري)', 'Details (optional)')} value={d.detail} onChange={(detail) => setD({ ...d, detail })} multiline />
       <p className="text-sm leading-6 text-brand-earth">{T('تُربط التذكرة بهذه المحطة وبخطوات الخريطة التي تغطيها، فتظهر على خريطة الأعمال أيضاً.', 'The ticket is linked to this station and the map steps it covers, so it also shows on the business map.')}</p>
+      <FormError message={error} />
       <div className="flex flex-wrap gap-2">
         <button type="submit" className={mainButton} disabled={busy}><Busy busy={busy}>{null}</Busy>{T('افتح التذكرة', 'Open the ticket')}</button>
         <button type="button" className={quietButton} onClick={() => onDone()}>{T('إلغاء', 'Cancel')}</button>
@@ -408,6 +427,7 @@ function ScreenIdea({ station }: { station: Station }) {
   const [showMockup, setShowMockup] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [replacing, setReplacing] = useState(false);
   useEffect(() => {
     let current = true;
     setHtml(null);
@@ -416,12 +436,12 @@ function ScreenIdea({ station }: { station: Station }) {
   }, [source, file?.path, file?.role, showMockup]); // eslint-disable-line react-hooks/exhaustive-deps
   const upload = async (picked: File, role: 'picture' | 'mockup') => {
     setBusy(true); setError(null);
-    try { await uploadStationFile(source, station.id, picked, role); refresh(); } catch (e) { setError(refusal(e)); } finally { setBusy(false); }
+    try { await uploadStationFile(source, station.id, picked, role); setReplacing(false); refresh(); } catch (e) { setError(refusal(e)); } finally { setBusy(false); }
   };
   return (
     <Row label={T('فكرة الشاشة', 'Screen idea')}>
       <div className="space-y-2">
-        {station.screenIdea ? <p className="whitespace-pre-line">{station.screenIdea}</p> : !file && <p className="text-brand-earth">{T('لا فكرة شاشة بعد.', 'No screen idea yet.')}</p>}
+        {station.screenIdea ? <p className="whitespace-pre-line" dir="auto">{station.screenIdea}</p> : !file && <p className="text-brand-earth">{T('لا فكرة شاشة بعد.', 'No screen idea yet.')}</p>}
         {file?.role === 'picture' && links[file.path] && <img src={links[file.path]} alt={T(`فكرة شاشة «${station.title}»`, `Screen idea for “${station.title}”`)} className="max-h-96 max-w-full rounded-xl border border-brand-earth/20 bg-white object-contain" />}
         {file?.role === 'mockup' && (
           <div className="space-y-2">
@@ -430,9 +450,21 @@ function ScreenIdea({ station }: { station: Station }) {
           </div>
         )}
         {error && <Notice tone="danger">{error}</Notice>}
+        {/* A station keeps one screen file: replacing it says first what goes (design rule P3.2). */}
+        {file && replacing && (
+          <div role="alert" className="space-y-2 rounded-xl border border-dashed border-brand-earth/60 bg-white p-3">
+            <p>{T(`الملف الحالي «${file.name}» يُحذف حين ترفع الجديد. اختر صورة أو نموذج HTML.`, `The current file “${file.name}” is deleted when you upload the new one. Choose a picture or an HTML mockup.`)}</p>
+            <div className="flex flex-wrap gap-2">
+              <FileButton label={T('اختر صورة', 'Choose a picture')} accept="image/png,image/jpeg,image/webp" busy={busy} onFile={(f) => void upload(f, 'picture')} />
+              <FileButton label={T('اختر نموذج HTML', 'Choose an HTML mockup')} accept=".html,.htm,text/html" busy={busy} onFile={(f) => void upload(f, 'mockup')} />
+              <button type="button" className={quietButton} onClick={() => setReplacing(false)}>{T('إلغاء', 'Cancel')}</button>
+            </div>
+          </div>
+        )}
         <div className="flex flex-wrap gap-2">
-          <FileButton label={file?.role === 'picture' ? T('استبدل الصورة', 'Replace the picture') : T('ارفع صورة', 'Upload a picture')} accept="image/png,image/jpeg,image/webp" busy={busy} onFile={(f) => void upload(f, 'picture')} />
-          <FileButton label={file?.role === 'mockup' ? T('استبدل النموذج', 'Replace the mockup') : T('ارفع نموذج HTML', 'Upload an HTML mockup')} accept=".html,.htm,text/html" busy={busy} onFile={(f) => void upload(f, 'mockup')} />
+          {!file && <FileButton label={T('ارفع صورة', 'Upload a picture')} accept="image/png,image/jpeg,image/webp" busy={busy} onFile={(f) => void upload(f, 'picture')} />}
+          {!file && <FileButton label={T('ارفع نموذج HTML', 'Upload an HTML mockup')} accept=".html,.htm,text/html" busy={busy} onFile={(f) => void upload(f, 'mockup')} />}
+          {file && !replacing && <button type="button" className={outlineButton} onClick={() => setReplacing(true)}>{T('استبدل الملف', 'Replace the file')}</button>}
           {file && <ConfirmAction label={T('أزل الملف', 'Remove the file')} busy={busy} warning={T('يُحذف ملف فكرة الشاشة، ولا يمكن التراجع. يبقى الوصف.', 'The screen idea’s file is deleted; this cannot be undone. The words stay.')}
             confirmLabel={T('احذفه', 'Delete it')} onConfirm={async () => { setBusy(true); try { await deleteFile(source, file.id); refresh(); } catch (e) { setError(refusal(e)); } finally { setBusy(false); } }} />}
         </div>
@@ -446,29 +478,35 @@ type StationDraft = {
   thenStates: string[]; thenNote: string; notify: string;
   covers: { stepId: string; coverage: 'full' | 'partial'; part: string }[];
   reads: { recordId: string; record: string; detail: string; fixed?: string }[];
-  checks: { text: string; source: 'map' | 'proposal'; stepId: string; appMark?: AppMark | null; appNote?: string }[];
+  checks: { text: string; source: 'map' | 'proposal'; stepId: string; appMark?: AppMark | null; appNote?: string; removedStep?: string | null; origText?: string }[];
 };
 
 /** The whole station in one form (a new one when no station is given; after = the station it follows). */
 export function StationForm({ station, after, onDone }: { station?: Station; after?: string; onDone: () => void }) {
   const T = useT();
-  const { source, flow, steps, refresh } = useFlowPage();
+  const { source, flow, steps, otherFlows, refresh } = useFlowPage();
   const refusal = useFlowRefusal();
   const key = station ? `station:${station.id}` : 'station-new';
+  const form = useAutoFocus<HTMLFormElement>();
   const [d, setD] = useDraft<StationDraft>(key, () => ({
     title: station?.title ?? '', executor: station?.executor ?? 'user', role: station?.role ?? '', place: station?.place ?? '',
     runsWhen: station?.runsWhen ?? '', whatHappens: station?.whatHappens ?? '', screenIdea: station?.screenIdea ?? '',
     thenStates: station?.thenStates.map((s) => s.id) ?? [], thenNote: station?.thenNote ?? '', notify: station?.notify ?? '',
     covers: station?.covers.filter((c) => c.stepId).map((c) => ({ stepId: c.stepId!, coverage: c.coverage, part: c.part })) ?? [],
     reads: station?.reads.map((r) => ({ recordId: r.recordId ?? '', record: r.record, detail: r.detail,
-      fixed: r.recordId && !flow.records.some((x) => x.id === r.recordId) ? `${r.record}${r.flowTitle ? ` (${r.flowTitle})` : ''}` : undefined })) ?? [],
-    checks: station?.checks.map((c) => ({ text: c.text, source: c.source, stepId: c.stepId ?? '', appMark: c.appMark, appNote: c.appNote })) ?? [],
+      // A record of a flow that is not in the pickers any more stays as it is.
+      fixed: r.recordId && !flow.records.some((x) => x.id === r.recordId) && !(otherFlows ?? []).some((o) => o.records.some((x) => x.id === r.recordId))
+        ? `${r.record}${r.flowTitle ? ` (${r.flowTitle})` : ''}` : undefined })) ?? [],
+    checks: station?.checks.map((c) => ({ text: c.text, source: c.source, stepId: c.stepId ?? '', appMark: c.appMark, appNote: c.appNote, removedStep: c.removedStep, origText: c.text })) ?? [],
   }));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const id = station?.id ?? 'new-station';
   const stateOptions = flow.records.flatMap((r) => r.states.map((s) => ({ value: s.id, label: `${r.name}: ${s.name}` })));
-  const recordOptions = flow.records.map((r) => ({ value: r.id, label: r.name }));
+  // This flow's records, then those of the workspace's other flows (review BW-3), so "reads from" links the flows.
+  const recordOptions = [...flow.records.map((r) => ({ value: r.id, label: r.name, hint: T('هذا التدفق', 'This flow') })),
+    ...(otherFlows ?? []).flatMap((o) => o.records.map((r) => ({ value: r.id, label: r.name, hint: o.title })))];
+  const removedCovers = (station?.covers ?? []).filter((c) => c.removed);
   const save = async () => {
     if (d.title.trim().length < 2) { setError(T('اكتب اسم المحطة (حرفان على الأقل).', 'Write the station’s name (at least 2 characters).')); return; }
     if (d.covers.some((c) => !c.stepId)) { setError(T('اختر خطوة لكل سطر في «يغطي»، أو احذف السطر.', 'Choose a step on each “Covers” line, or remove it.')); return; }
@@ -485,19 +523,19 @@ export function StationForm({ station, after, onDone }: { station?: Station; aft
         covers: d.covers.map((c) => ({ stepId: c.stepId, coverage: c.coverage, part: c.coverage === 'partial' ? c.part.trim() : '' })),
         reads: d.reads.map((r) => (r.recordId ? { recordId: r.recordId, detail: r.detail.trim() } : { record: r.record.trim(), detail: r.detail.trim() })),
         // A check keeps its comparison with the app unless its words change.
-        checks: d.checks.map((c, i) => {
-          const before = station?.checks[i];
-          const keep = c.appMark && before && before.text === c.text.trim();
-          return { text: c.text.trim(), source: c.source, ...(c.source === 'map' && c.stepId ? { stepId: c.stepId } : {}), ...(keep ? { appMark: c.appMark, appNote: c.appNote ?? '' } : {}) };
+        checks: d.checks.map((c) => {
+          const keep = c.appMark && c.origText === c.text.trim();
+          return { text: c.text.trim(), source: c.source, ...(c.source === 'map' && c.stepId ? { stepId: c.stepId } : {}),
+            ...(c.source === 'map' && !c.stepId && c.removedStep ? { removedStep: c.removedStep } : {}),
+            ...(keep ? { appMark: c.appMark, appNote: c.appNote ?? '' } : { appMark: null }) };
         }),
       });
       onDone(); refresh();
     } catch (e) { setError(refusal(e)); setBusy(false); }
   };
   return (
-    <form className="space-y-4 rounded-xl border-2 border-brand-copper/60 bg-brand-cream/40 p-4" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+    <form ref={form} className="space-y-4 rounded-xl border-2 border-brand-copper/60 bg-brand-cream/40 p-4" onSubmit={(event) => { event.preventDefault(); void save(); }}>
       <h4 className="text-base font-bold">{station ? T(`تعديل المحطة «${station.title}»`, `Edit the station “${station.title}”`) : T('محطة جديدة', 'New station')}</h4>
-      {error && <Notice tone="danger">{error}</Notice>}
       <TextField id={`${id}-title`} label={T('اسم المحطة', 'Station name')} value={d.title} onChange={(title) => setD({ ...d, title })} />
       <Choices label={T('من ينفّذها', 'Who carries it out')} value={d.executor} onChange={(executor) => setD({ ...d, executor })}
         options={EXECUTORS.map((v) => ({ value: v, label: T(...executorWords[v]) }))} />
@@ -509,6 +547,7 @@ export function StationForm({ station, after, onDone }: { station?: Station; aft
               options={[...(['phone', 'desk', 'both'] as Place[]).map((v) => ({ value: v as Place | 'none', label: T(...placeWords[v]) })), { value: 'none', label: T('غير محدد', 'Not set') }]} />}
       </div>
       <TextField id={`${id}-what`} label={T('ماذا يحدث', 'What happens')} value={d.whatHappens} onChange={(whatHappens) => setD({ ...d, whatHappens })} multiline />
+      {removedCovers.length > 0 && <p className="text-sm text-brand-earth">{T(`حُذفت من الخريطة وتُزال من المحطة حين تحفظ: ${removedCovers.map((c) => c.stepTitle).join('، ')}`, `Removed from the map, and dropped from the station when you save: ${removedCovers.map((c) => c.stepTitle).join(', ')}`)}</p>}
       <RowsEditor label={T('خطوات الخريطة التي تغطيها', 'Business steps it covers')} rows={d.covers} onChange={(covers) => setD({ ...d, covers })}
         blank={(): StationDraft['covers'][number] => ({ stepId: '', coverage: 'full', part: '' })} addLabel={T('أضف خطوة', 'Add a step')}
         render={(row, set, i) => (
@@ -521,12 +560,12 @@ export function StationForm({ station, after, onDone }: { station?: Station; aft
           </>
         )} />
       <RowsEditor label={T('يقرأ من', 'Reads from')} rows={d.reads} onChange={(reads) => setD({ ...d, reads })}
-        blank={(): StationDraft['reads'][number] => ({ recordId: '', record: '', detail: '' })} addLabel={T('أضف سجلاً', 'Add a record')}
+        blank={(): StationDraft['reads'][number] => ({ recordId: '', record: '', detail: '' })} addLabel={T('أضف ما يقرأه', 'Add what it reads')}
         render={(row, set, i) => (
           <>
             {row.fixed ? <p className="font-bold">{row.fixed}</p> : (
               <>
-                {recordOptions.length > 0 && <PickOne id={`${id}-read-${i}`} label={T('السجل', 'Record')} value={row.recordId} options={recordOptions} emptyLabel={T('سجل من تدفق آخر', 'A record of another flow')} onChange={(recordId) => set({ ...row, recordId })} />}
+                {recordOptions.length > 0 && <PickOne id={`${id}-read-${i}`} label={T('السجل', 'Record')} value={row.recordId} options={recordOptions} emptyLabel={T('سجل من تدفق لم يُكتب بعد', 'A record of a flow not drafted yet')} onChange={(recordId) => set({ ...row, recordId })} />}
                 {!row.recordId && <TextField id={`${id}-read-${i}-name`} label={T('اسم السجل', 'Record name')} hint={T('مثال: العقد، من تدفق إبرام العقد', 'For example: the lease, from the lease flow')} value={row.record} onChange={(record) => set({ ...row, record })} />}
               </>
             )}
@@ -539,6 +578,7 @@ export function StationForm({ station, after, onDone }: { station?: Station; aft
         render={(row, set, i) => (
           <>
             <TextField id={`${id}-check-${i}`} label={T('التحقق', 'Check')} value={row.text} onChange={(text) => set({ ...row, text })} />
+            {row.removedStep && !row.stepId && <p className="text-sm text-brand-earth">{T(`خطوته «${row.removedStep}» حُذفت من الخريطة.`, `Its step “${row.removedStep}” was removed from the map.`)}</p>}
             <Choices label={T('مصدره', 'Its source')} value={row.source} onChange={(source) => set({ ...row, source, stepId: source === 'proposal' ? '' : row.stepId })}
               options={[{ value: 'map', label: T('من الخريطة', 'From the map') }, { value: 'proposal', label: T('اقتراح بلا مصدر', 'A proposal, no source') }]} />
             {row.source === 'map' && steps && <PickOne id={`${id}-check-${i}-step`} label={T('الخطوة أو القاعدة (اختياري)', 'The step or rule (optional)')} value={row.stepId} options={steps} emptyLabel={T('بلا خطوة', 'No step')} onChange={(stepId) => set({ ...row, stepId })} />}
@@ -551,6 +591,7 @@ export function StationForm({ station, after, onDone }: { station?: Station; aft
         <TextField id={`${id}-then`} label={T('بعدها: ما يتغيّر أيضاً', 'Then: what else changes')} value={d.thenNote} onChange={(thenNote) => setD({ ...d, thenNote })} />
         <TextField id={`${id}-notify`} label={T('من يُبلَّغ', 'Who is told')} value={d.notify} onChange={(notify) => setD({ ...d, notify })} />
       </div>
+      <FormError message={error} />
       <div className="flex flex-wrap gap-2">
         <button type="submit" className={mainButton} disabled={busy}><Busy busy={busy}>{null}</Busy>{station ? T('احفظ المحطة', 'Save the station') : T('أضف المحطة', 'Add the station')}</button>
         <button type="button" className={quietButton} onClick={() => onDone()}>{T('إلغاء', 'Cancel')}</button>

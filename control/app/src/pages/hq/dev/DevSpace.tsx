@@ -20,6 +20,7 @@ import Sources from './Sources';
 import TicketPage from './TicketPage';
 import Tickets from './Tickets';
 import Whiteboard, { WORDS, counted } from './Whiteboard';
+import { flowStageWords } from '../flows/flowsUi';
 import { StatusChip, formatDate, kindWords, useT } from './devUi';
 
 const TABS: { tab: DevTab; ar: string; en: string }[] = [
@@ -216,13 +217,13 @@ function Week({ source, space, navigate }: { source: HqSource; space: DevWorkspa
         {T('هذا الأسبوع', 'This week')}
         {state.kind === 'ready' && (
           <span className="ms-2 text-base font-medium text-brand-earth">
-            {T(`${n(state.data.ticketsDone.length)} أُنجزت · ${n(state.data.processChanges.length)} عمليات تغيّرت · ${n(state.data.newSources.length)} مصادر جديدة`,
-              `${n(state.data.ticketsDone.length)} done · ${n(state.data.processChanges.length)} processes changed · ${n(state.data.newSources.length)} new sources`)}
+            {T(`${n(state.data.ticketsDone.length)} أُنجزت · ${n(state.data.processChanges.length)} عمليات تغيّرت · ${n(state.data.flowChanges?.length ?? 0)} تدفقات تحرّكت · ${n(state.data.newSources.length)} مصادر جديدة`,
+              `${n(state.data.ticketsDone.length)} done · ${n(state.data.processChanges.length)} processes changed · ${n(state.data.flowChanges?.length ?? 0)} flows moved · ${n(state.data.newSources.length)} new sources`)}
           </span>
         )}
       </summary>
       <Loaded state={state} onRetry={reload}>{(week) => (
-        <div className="mt-3 grid gap-4 lg:grid-cols-3">
+        <div className="mt-3 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           <div>
             <h3 className="mb-2 text-base font-bold">{T(`تذاكر أُنجزت (${n(week.ticketsDone.length)})`, `Tickets done (${n(week.ticketsDone.length)})`)}</h3>
             <p className="mb-2 text-sm text-brand-earth">{T(`مفتوحة ${n(week.ticketCounts.open)} · قيد البناء ${n(week.ticketCounts.building)} · قيد التحقق ${n(week.ticketCounts.checking)}`, `Open ${n(week.ticketCounts.open)} · being built ${n(week.ticketCounts.building)} · being checked ${n(week.ticketCounts.checking)}`)}</p>
@@ -243,6 +244,17 @@ function Week({ source, space, navigate }: { source: HqSource; space: DevWorkspa
                   <HqLink to={{ name: 'devProcess', id: change.id }} navigate={navigate} className="font-bold underline-offset-4 hover:underline">{change.title}</HqLink>
                   <StatusChip status={change.status} />
                   <span className="text-sm text-brand-earth">{change.new ? T('جديد · ', 'new · ') : ''}{change.confirmed ? T('مؤكد · ', 'confirmed · ') : ''}{formatDate(change.at, language)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div>
+            <h3 className="mb-2 text-base font-bold">{T(`تدفقات تحرّكت (${n(week.flowChanges?.length ?? 0)})`, `Flows that moved (${n(week.flowChanges?.length ?? 0)})`)}</h3>
+            <ul className="space-y-2">
+              {(week.flowChanges ?? []).map((flow) => (
+                <li key={flow.id} className="flex flex-wrap items-center gap-2">
+                  <HqLink to={{ name: 'devFlow', id: flow.id }} navigate={navigate} className="font-bold underline-offset-4 hover:underline">{flow.title}</HqLink>
+                  <span className="text-sm text-brand-earth">{flow.new ? T('جديد · ', 'new · ') : ''}{T(...flowStageWords[flow.stage])} · {formatDate(flow.at, language)}</span>
                 </li>
               ))}
             </ul>

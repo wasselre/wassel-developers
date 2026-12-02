@@ -74,7 +74,9 @@ describe('Wassel map screens', () => {
     expect(tabs.slice(0, 2)).toEqual(['خريطة الأعمال', 'خريطة وصل']);
     expect(tabs).not.toContain('العمليات');
     expect(text).toContain('مسودة من الخريطة');
-    expect(text).toContain('3 محطات · مغطّاة: 3 من 3 خطوات · 4 حقول · سؤالان مفتوحان');
+    // Partial coverage is said, not hidden in the count (review BW-1); each station shows its name (UI-6).
+    expect(text).toContain('3 محطات · مغطّاة: 3 من 3 خطوات (1 جزئياً) · 4 حقول · سؤالان مفتوحان');
+    expect(text).toContain('تسجيل السداد');
     expect(text).toContain('عمليات لم يغطّها تدفق بعد');
     expect(text).toContain('تجديد عقد الإيجار');
     expect(mainButtons(renderer)).toHaveLength(1);
@@ -94,6 +96,8 @@ describe('Wassel map screens', () => {
     }
     // One main button while nothing is being edited: add a station.
     expect(mainButtons(page).map(textOf)).toEqual(['أضف محطة']);
+    // Coverage tells a step covered only in part from a full one.
+    expect(text).toContain('جزئياً فقط');
   }, 60_000);
 
   it('opens one editor at a time and makes the open editor’s save the only main button', async () => {
@@ -108,6 +112,16 @@ describe('Wassel map screens', () => {
     await act(async () => { buttons(page, 'Edit the flow')[0]!.props.onClick(); });
     await settle(page, 'Save the flow');
     expect(buttons(page, 'Save the field')).toHaveLength(0);
+    // A refused save shows its message right above the editor's buttons (review UI-1).
+    const flowForm = page.root.findAll((node) => node.type === 'form')[0]!;
+    const title = page.root.findAll((node) => node.type === 'input' && node.props.id === 'flow-edit-title')[0]!;
+    await act(async () => { title.props.onChange({ target: { value: '' } }); });
+    await act(async () => { await flowForm.props.onSubmit({ preventDefault() {} }); });
+    const alert = flowForm.findAll((node) => node.type === 'p' && node.props.role === 'alert')[0]!;
+    expect(textOf(alert)).toContain('Write the flow’s name');
+    const kids = flowForm.children.filter((c): c is ReactTestInstance => typeof c !== 'string');
+    const at = kids.findIndex((c) => c.findAll((x) => x === alert).length > 0 || c === alert);
+    expect(kids[at + 1]!.findAll((x) => x.type === 'button' && textOf(x).includes('Save the flow'))).toHaveLength(1);
   }, 60_000);
 
   it('creates a flow from the tab and opens its page', async () => {

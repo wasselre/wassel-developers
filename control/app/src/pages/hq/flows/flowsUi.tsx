@@ -1,10 +1,10 @@
 // Shared pieces of the Wassel map («خريطة وصل»): wording in both languages, chips, refusals, drafts, row editors.
 import { Cog, Handshake, UserRound } from 'lucide-react';
-import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { HqRefusal } from '../../../data/hq';
 import type { AppMark, Executor, FlowStage, Need, Origin, Place } from '../../../data/flows';
 import { formatNumber } from '../../../i18n';
-import { Chip, card, quietButton } from '../ui';
+import { Chip, card, dangerStyle, quietButton } from '../ui';
 import { useRefusal, useT } from '../dev/devUi';
 
 export const flowStageWords: Record<FlowStage, [string, string]> = {
@@ -78,6 +78,7 @@ export const COUNT = {
   openQuestions: [['سؤال مفتوح', 'سؤالان مفتوحان', 'أسئلة مفتوحة', 'سؤالاً مفتوحاً'], ['open question', 'open questions']],
   openTickets: [['تذكرة مفتوحة', 'تذكرتان مفتوحتان', 'تذاكر مفتوحة', 'تذكرة مفتوحة'], ['open ticket', 'open tickets']],
   steps: [['خطوة واحدة', 'خطوتان', 'خطوات', 'خطوة'], ['step', 'steps']],
+  flows: [['تدفق واحد', 'تدفقان', 'تدفقات', 'تدفقاً'], ['flow', 'flows']],
 } as const satisfies Record<string, [[string, string, string, string], [string, string]]>;
 
 const executorIcon: Record<Executor, typeof UserRound> = { user: UserRound, system: Cog, external: Handshake };
@@ -137,6 +138,8 @@ const FLOW_REFUSALS: Record<string, [string, string]> = {
   invalid_settings: ['اكتب اسم كل إعداد، أو احذف السطر.', 'Write each setting’s name, or remove the line.'],
   invalid_mime: ['الصورة PNG أو JPEG أو WebP، والنموذج ملف HTML.', 'A picture is PNG, JPEG or WebP; a mockup is an HTML file.'],
   invalid_ticketId: ['هذه التذكرة ليست في مساحة عمل هذا التدفق.', 'That ticket is not in this flow’s workspace.'],
+  invalid_stepIds: ['اختر خطوات من الخريطة، أو أزلها.', 'Choose steps of the map, or remove them.'],
+  stage_moved_to_flows: ['مراحل العمل صارت للتدفقات؛ للعملية مرحلتان: تُرسم أو الخريطة جاهزة.', 'The work stages moved to flows; a process is either being mapped or its map is ready.'],
 };
 
 export function useFlowRefusal() {
@@ -150,25 +153,74 @@ export function useFlowRefusal() {
 
 /**
  * One editor open at a time on a flow page. What someone typed in an editor they leave stays as a draft and comes back
- * when they open it again (design rule L4.4), until it is saved or cancelled.
+ * when they open it again (design rule L4.4), until it is saved or cancelled. Closing an editor puts the focus back on
+ * the button that opened it, or, when that button is gone, on the element named by returnTo (design rule A5).
  */
-type EditorState = { open: string | null; setOpen: (key: string | null) => void; drafts: Map<string, unknown> };
+type EditorState = { open: string | null; setOpen: (key: string | null) => void; drafts: Map<string, unknown>; opener: { current: HTMLElement | null } };
 const EditorContext = createContext<EditorState | null>(null);
 
 export function EditorProvider({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState<string | null>(null);
   const drafts = useRef(new Map<string, unknown>()).current;
-  return <EditorContext.Provider value={{ open, setOpen, drafts }}>{children}</EditorContext.Provider>;
+  const opener = useRef<HTMLElement | null>(null);
+  return <EditorContext.Provider value={{ open, setOpen, drafts, opener }}>{children}</EditorContext.Provider>;
 }
 
-export function useEditor(key: string) {
+/** Focus an element after the next paint (it may only appear then); harmless where there is no document. */
+export function focusSoon(target: () => HTMLElement | null | undefined) {
+  const run = () => { const node = target(); if (node && typeof node.focus === 'function') node.focus({ preventScroll: false }); };
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => requestAnimationFrame(run));
+}
+
+export const byId = (id: string) => (typeof document !== 'undefined' && typeof document.getElementById === 'function' ? document.getElementById(id) : null);
+
+export function useEditor(key: string, returnTo?: string) {
   const ctx = useContext(EditorContext)!;
   return {
     isOpen: ctx.open === key,
     anyOpen: ctx.open !== null,
-    open: () => ctx.setOpen(key),
-    close: (keepDraft = false) => { if (!keepDraft) ctx.drafts.delete(key); ctx.setOpen(null); },
+    open: () => {
+      const active = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
+      ctx.opener.current = active ?? null;
+      ctx.setOpen(key);
+    },
+    close: (keepDraft = false) => {
+      if (!keepDraft) ctx.drafts.delete(key);
+      ctx.setOpen(null);
+      const opener = ctx.opener.current;
+      focusSoon(() => (opener && opener.isConnected ? opener : returnTo ? byId(returnTo) : null));
+    },
   };
+}
+
+/** An editor puts the focus on its first box or choice when it opens. */
+export function useAutoFocus<E extends HTMLElement>() {
+  const ref = useRef<E>(null);
+  useEffect(() => {
+    const first = ref.current?.querySelector?.<HTMLElement>('input:not([type=hidden]), textarea, button');
+    first?.focus?.();
+  }, []);
+  return ref;
+}
+
+/**
+ * A refused save, right above the editor's buttons, scrolled into view and focused so it is seen where the person
+ * is (design rules P5.3, P5.4, S3).
+ */
+export function FormError({ message }: { message: string | null }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (!message || !ref.current) return;
+    ref.current.scrollIntoView?.({ block: 'center' });
+    ref.current.focus?.({ preventScroll: true });
+  }, [message]);
+  if (!message) return null;
+  return <p ref={ref} tabIndex={-1} role="alert" className="rounded-xl px-4 py-3 text-base leading-7 outline-none focus-visible:outline-2 focus-visible:outline-brand-earth" style={dangerStyle}>{message}</p>;
+}
+
+/** A plain dashed chip for things that need attention but are not late or failed (design rule B1.6). */
+export function NoteChip({ children }: { children: ReactNode }) {
+  return <span className="inline-flex min-h-7 items-center gap-1 rounded-full border border-dashed border-brand-earth/60 bg-white px-3 text-sm font-bold text-brand-earth">{children}</span>;
 }
 
 /** A form's values, kept as a draft under its editor's key while another editor is open. */
@@ -219,7 +271,7 @@ export function RowsEditor<R>({ label, rows, onChange, blank, render, addLabel }
       {rows.map((row, index) => (
         <div key={index} className={`${card} space-y-2 p-3`}>
           {render(row, (next) => onChange(rows.map((r, i) => (i === index ? next : r))), index)}
-          <button type="button" className={quietButton} onClick={() => onChange(rows.filter((_, i) => i !== index))}>
+          <button type="button" className={quietButton} aria-label={T(`احذف السطر ${index + 1} من «${label}»`, `Remove line ${index + 1} of “${label}”`)} onClick={() => onChange(rows.filter((_, i) => i !== index))}>
             {T('احذف السطر', 'Remove the line')}
           </button>
         </div>

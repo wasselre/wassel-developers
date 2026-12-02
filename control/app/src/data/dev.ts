@@ -164,6 +164,8 @@ export type DevWeek = {
   ticketCounts: { open: number; building: number; checking: number };
   processChanges: { id: string; at: string; title: string; status: ProcessStatus | null; confirmed: boolean; new: boolean }[];
   newSources: { id: string; title: string; kind: SourceKind; createdAt: string }[];
+  /** Flows of the Wassel map started or moved to another stage in the week. */
+  flowChanges?: { id: string; title: string; stage: FlowStageName; new: boolean; at: string }[];
 };
 export const loadWeek = (s: HqSource, workspace: string) => dev<DevWeek>(s, 'workspace.week', { workspace });
 export const loadTicket = (s: HqSource, id: string) => dev<DevTicket>(s, 'ticket.get', { id });

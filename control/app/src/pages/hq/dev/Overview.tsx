@@ -8,7 +8,7 @@ import { formatNumber } from '../../../i18n';
 import { HqLink, type Navigate } from '../routes';
 import { Loaded, useLoad } from '../ui';
 import { stageWords, statusWords, useT } from './devUi';
-import { flowStageWords } from '../flows/flowsUi';
+import { COUNT, countOf, flowStageWords } from '../flows/flowsUi';
 import { FLOW_STAGES } from '../../../data/flows';
 import { WORDS, counted } from './Whiteboard';
 
@@ -50,7 +50,7 @@ export default function Overview({ source, navigate }: { source: HqSource; navig
                     <td className="px-3 py-3 font-bold tabular-nums">{n(w.processes)}</td>
                     {PROCESS_STAGES.map((stage) => <td key={stage} className={`px-3 py-3 tabular-nums ${w.stages[stage] ? 'font-bold text-brand-shade' : 'text-brand-earth/60'}`}>{n(w.stages[stage] ?? 0)}</td>)}
                     <td className={`px-3 py-3 tabular-nums ${w.uncovered ? 'font-bold text-brand-shade' : 'text-brand-earth/60'}`}>{n(w.uncovered ?? 0)}</td>
-                    <td className="border-s border-brand-sand px-3 py-3 text-sm text-brand-earth"><span className="font-bold tabular-nums text-brand-shade">{n(w.flows ?? 0)}</span>{w.flows ? <span>{' · '}{flowLine(w)}</span> : null}</td>
+                    <td className="border-s border-brand-sand px-3 py-3 text-sm text-brand-earth">{w.flows ? <><span className="font-bold text-brand-shade">{countOf(w.flows, language, ...COUNT.flows)}</span>{': '}{flowLine(w)}</> : '—'}</td>
                     <td className="border-s border-brand-sand px-3 py-3 text-sm text-brand-earth">
                       {statusKeys.some((k) => w.status[k]) ? statusKeys.filter((k) => w.status[k]).map((k, i) => <span key={k} className="whitespace-nowrap">{i ? ' · ' : ''}{T(...statusWords[k])} <span className="tabular-nums">{n(w.status[k])}</span></span>) : '—'}
                     </td>

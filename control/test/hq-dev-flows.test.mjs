@@ -92,7 +92,9 @@ describe('process stages after the Wassel map', () => {
     expect(logged.detail).toMatchObject({ from: 'designing', stage: 'mapped', via: 'migration' });
     const moved = await dev(PRODUCT, 'board.stage', { id: pA, stage: 'mapped' });
     expect(moved.stage).toBe('mapped');
-    await fails(dev(PRODUCT, 'board.stage', { id: pA, stage: 'building' }), /invalid_stage/);
+    // The old work stages now belong to flows, and the refusal says so; anything else is simply invalid.
+    await fails(dev(PRODUCT, 'board.stage', { id: pA, stage: 'building' }), /stage_moved_to_flows/);
+    await fails(dev(PRODUCT, 'board.stage', { id: pA, stage: 'done' }), /invalid_stage/);
     await fails(db.query(`UPDATE public.hq_dev_processes SET stage = 'ready' WHERE id = $1`, [pA]), /hq_dev_processes_stage_check/);
     await dev(PRODUCT, 'board.stage', { id: pA, stage: 'mapping' });
   });
@@ -196,7 +198,7 @@ describe('flows', () => {
     expect(station1.thenStates).toEqual([expect.objectContaining({ id: stateNew, name: 'New', record: 'Management request' })]);
     expect(station1.fields.map((f) => [f.sort, f.name, f.need])).toEqual([[1, 'Owner name', 'required'], [2, 'Representative name', 'conditional'], [3, 'Duplicate warning', 'optional']]);
     expect(station1.fields[0]).toMatchObject({ reasonStepId: a1, reasonStepTitle: 'Owner calls the office', reasonProcessId: pA });
-    expect(station1.checks[0]).toEqual({ text: 'Warn about an open request with the same mobile', source: 'proposal', appMark: null, appNote: '' });
+    expect(station1.checks[0]).toEqual({ text: 'Warn about an open request with the same mobile', source: 'proposal', appMark: null, appNote: '', removedStep: null });
 
     station3 = await flows(PRODUCT, 'station.save', { flowId: contract.id, title: 'Hand over to operations', executor: 'system', runsWhen: 'When the agreement is signed',
       whatHappens: 'Operations and finance get the terms.', reads: [{ recordId: request.id, detail: 'Services and fees' }, { record: 'The lease', detail: 'Start date and rent' }] });
@@ -268,7 +270,8 @@ describe('flows', () => {
     expect(covA).toMatchObject({ total: 3, covered: 3 });
     expect(covA.steps.find((s) => s.id === a2).stations).toEqual([expect.objectContaining({ number: 1, coverage: 'partial', part: 'Receiving the request only' })]);
     expect(covB).toMatchObject({ processId: pB, total: 2, covered: 0 });
-    expect(f.coverageCounts).toEqual({ total: 5, covered: 3 });
+    // a2 is covered only in part: covered counts it, full does not (review BW-1).
+    expect(f.coverageCounts).toEqual({ total: 5, covered: 3, full: 2, leftOut: 0 });
     // A step of a process the flow does not cover shows as touched.
     await flows(PRODUCT, 'station.save', { id: station3.id, covers: [{ stepId: s1, coverage: 'partial', part: 'Only the lead’s owner' }] });
     const again = await flows(PRODUCT, 'flow.get', { id: contract.id });
@@ -451,5 +454,101 @@ describe('flows', () => {
       await fails(as(PRODUCT, `SELECT * FROM public.${table}`), /permission denied/);
     }
     await fails(as(PRODUCT, `SELECT control_private.hq_flows_run($1, 'app', 'flows.list', '{"workspace":"property"}')`, [PRODUCT]), /permission denied/);
+  });
+});
+
+describe('after review round 1', () => {
+  let flow; let gone; let keep; let st;
+
+  beforeAll(async () => {
+    gone = (await dev(OWNER, 'board.step_add', { processId: pB, kind: 'step', title: 'Step that will be removed', x: 460, y: 80 })).id;
+    keep = (await dev(OWNER, 'board.step_add', { processId: pB, kind: 'decide', title: 'Dispute?', x: 680, y: 80 })).id;
+    flow = await flows(PRODUCT, 'flow.save', { workspace: 'property', title: 'Collection, second draft', processIds: [pB],
+      starts: [{ text: 'From the removed step', stepId: gone }], handoffs: [{ text: 'Nowhere yet', stepId: gone }] });
+    st = await flows(PRODUCT, 'station.save', { flowId: flow.id, title: 'Record a payment', executor: 'user',
+      covers: [{ stepId: gone }, { stepId: b1, coverage: 'partial', part: 'The first payment only' }],
+      checks: [{ text: 'No partial payment', source: 'map', stepId: gone }, { text: 'A receipt', source: 'proposal' }],
+      fields: [{ name: 'Amount', need: 'required', origin: 'wassel', reasonStepId: gone }, { name: 'Method', need: 'required', origin: 'picked', reason: 'Matching' }] });
+  });
+
+  it('keeps a deleted business step visible where the flow used it, and later saves still work (REL-1)', async () => {
+    await dev(OWNER, 'step.delete', { id: gone });
+    const f = await flows(PRODUCT, 'flow.get', { id: flow.id });
+    expect(f.starts[0]).toMatchObject({ text: 'From the removed step', removedStep: 'Step that will be removed' });
+    expect(f.starts[0].stepId).toBeUndefined();
+    const s = f.stations[0];
+    expect(s.covers[0]).toMatchObject({ stepId: null, stepTitle: 'Step that will be removed', removed: true });
+    expect(s.checks[0]).toMatchObject({ text: 'No partial payment', removedStep: 'Step that will be removed' });
+    expect(s.fields[0]).toMatchObject({ name: 'Amount', reasonStepId: null, reasonStepRemoved: 'Step that will be removed' });
+    // Saving again what was read (as HQ does) works; the field keeps its removed step as its reason.
+    const again = await flows(PRODUCT, 'station.save', { id: s.id, version: s.version, title: 'Record the payment',
+      checks: s.checks.map((c) => ({ text: c.text, source: c.source, ...(c.removedStep ? { removedStep: c.removedStep } : {}) })) });
+    expect(again.checks[0].removedStep).toBe('Step that will be removed');
+    const field = await flows(PRODUCT, 'field.save', { id: s.fields[0].id, name: 'Amount received' });
+    expect(field).toMatchObject({ name: 'Amount received', reasonStepRemoved: 'Step that will be removed' });
+    const saved = await flows(PRODUCT, 'flow.save', { id: f.id, version: f.version, summary: 'Changed after the map changed',
+      starts: f.starts.map((x) => ({ text: x.text, ...(x.removedStep ? { removedStep: x.removedStep } : {}) })) });
+    expect(saved.starts[0].removedStep).toBe('Step that will be removed');
+    // Giving the field another step replaces the removed one.
+    expect((await flows(PRODUCT, 'field.save', { id: s.fields[0].id, reasonStepId: b2 })).reasonStepRemoved).toBeNull();
+  });
+
+  it('tells a step left out on purpose from a forgotten one, and partial from full (BW-1, BW-2)', async () => {
+    await fails(flows(PRODUCT, 'question.save', { flowId: flow.id, text: 'Unknown step?', stepIds: [crypto.randomUUID()] }), /step_not_found/);
+    const q = await flows(PRODUCT, 'question.save', { flowId: flow.id, text: 'Who decides on a dispute? Left for later.', stepIds: [keep] });
+    expect(q.steps).toEqual([expect.objectContaining({ stepId: keep, stepTitle: 'Dispute?' })]);
+    const f = await flows(PRODUCT, 'flow.get', { id: flow.id });
+    const cov = f.coverage[0];
+    expect(cov.steps.find((x) => x.id === keep).questions).toEqual([q.number]);
+    expect(f.coverageCounts).toMatchObject({ covered: 1, full: 0, leftOut: 1 });
+    // A question citing a step that is later deleted forgets it.
+    const tmp = (await dev(OWNER, 'board.step_add', { processId: pB, kind: 'step', title: 'Temporary', x: 900, y: 80 })).id;
+    const q2 = await flows(PRODUCT, 'question.save', { flowId: flow.id, text: 'About the temporary step', stepIds: [tmp, keep] });
+    await dev(OWNER, 'step.delete', { id: tmp });
+    expect((await flows(PRODUCT, 'flow.get', { id: flow.id })).questions.find((x) => x.id === q2.id).stepIds).toEqual([keep]);
+  });
+
+  it('keeps comparison marks when a station is saved again without them (BW-5) and counts the comparison (BW-4)', async () => {
+    let s = (await flows(PRODUCT, 'flow.get', { id: flow.id })).stations[0];
+    s = await flows(PRODUCT, 'mark.set', { kind: 'check', id: s.id, index: 2, mark: 'missing', note: 'No receipt today' });
+    const method = s.fields.find((x) => x.name === 'Method');
+    await flows(PRODUCT, 'mark.set', { kind: 'field', id: method.id, mark: 'differs', note: 'A free text box' });
+    // Claude rewrites the station from its own words: checks without marks, fields without ids.
+    const again = await flows(PRODUCT, 'station.save', { id: s.id, whatHappens: 'Rewritten',
+      checks: [{ text: 'A receipt', source: 'proposal' }, { text: 'A new check', source: 'proposal' }],
+      fields: [{ name: 'Method', need: 'required', origin: 'picked', reason: 'Matching' }] });
+    expect(again.checks[0]).toMatchObject({ text: 'A receipt', appMark: 'missing', appNote: 'No receipt today' });
+    expect(again.checks[1].appMark).toBeNull();
+    expect(again.fields).toEqual([expect.objectContaining({ id: method.id, name: 'Method', appMark: 'differs' })]);
+    const f = await flows(PRODUCT, 'flow.get', { id: flow.id });
+    expect(f.markCounts).toEqual({ stations: { total: 1, marked: 0, missing: 0, differs: 0 }, fields: { total: 1, marked: 1, missing: 0, differs: 1 },
+      checks: { total: 2, marked: 1, missing: 1, differs: 0 } });
+    await fails(flows(PRODUCT, 'mark.set', { kind: 'check', id: s.id, index: 1e20, mark: 'exists' }), /invalid_index/);
+    await fails(flows(PRODUCT, 'station.link_ticket', { stationId: s.id, number: 1e20 }), /ticket_not_found/);
+  });
+
+  it('lists each flow’s records for other flows to read from (BW-3)', async () => {
+    await flows(PRODUCT, 'record.save', { flowId: flow.id, name: 'Payment schedule' });
+    const list = await flows(PRODUCT, 'flows.list', { workspace: 'property' });
+    expect(list.flows.find((x) => x.id === flow.id).recordList).toEqual([expect.objectContaining({ name: 'Payment schedule' })]);
+  });
+
+  it('takes stations as ticket targets in save_ticket, and the ticket page keeps them', async () => {
+    const s = (await flows(PRODUCT, 'flow.get', { id: flow.id })).stations[0];
+    const t = await dev(PRODUCT, 'ticket.save', { workspace: 'property', title: 'Receipt missing', problem: 'x', targets: [{ kind: 'step', id: b1 }, { kind: 'station', id: s.id }] });
+    expect(t.targets.map((x) => x.id)).toEqual([b1]);
+    expect(t.stations).toEqual([expect.objectContaining({ id: s.id })]);
+    const edited = await dev(PRODUCT, 'ticket.save', { id: t.id, targets: [{ kind: 'step', id: b2 }] });
+    expect(edited.stations).toHaveLength(1);
+    const cleared = await dev(PRODUCT, 'ticket.save', { id: t.id, targets: [{ kind: 'station', id: s.id }] });
+    expect(cleared.targets).toEqual([]);
+    await fails(dev(PRODUCT, 'ticket.save', { workspace: 'sales', title: 'Wrong place', problem: 'x', targets: [{ kind: 'station', id: s.id }] }), /invalid_targets/);
+    await fails(dev(PRODUCT, 'ticket.save', { id: t.id, targets: [{ kind: 'station', id: 'nope' }] }), /invalid_targets/);
+  });
+
+  it('reports flows that were started or changed stage in the week (the Thursday demo)', async () => {
+    const week = await dev(PRODUCT, 'workspace.week', { workspace: 'property' });
+    expect(week.flowChanges).toEqual(expect.arrayContaining([expect.objectContaining({ id: flow.id, new: true, stage: 'drafting' })]));
+    expect(week.ticketsDone).toBeDefined();
   });
 });

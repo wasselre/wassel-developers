@@ -8,9 +8,10 @@ import type { HqSource } from '../../../data/hq';
 import { useHqText } from '../../../hqI18n';
 import { formatNumber } from '../../../i18n';
 import { HqLink, type Navigate } from '../routes';
-import { Busy, Empty, Loaded, Notice, TextField, card, mainButton, quietButton, useLoad } from '../ui';
+import { Busy, Empty, Loaded, TextField, card, mainButton, quietButton, useLoad } from '../ui';
 import { useT } from '../dev/devUi';
-import { COUNT, ExecutorIcon, FlowStageChip, ToggleChips, countOf, executorWords, useFlowRefusal } from './flowsUi';
+import { COUNT, ExecutorIcon, FlowStageChip, FormError, ToggleChips, countOf, executorWords, markWords, useFlowRefusal } from './flowsUi';
+import { stageWords } from '../dev/devUi';
 
 export default function FlowMap({ source, workspace, navigate }: { source: HqSource; workspace: DevWorkspace; navigate: Navigate }) {
   const T = useT();
@@ -68,18 +69,20 @@ function FlowCard({ flow, navigate }: { flow: FlowRow; navigate: Navigate }) {
   const facts = [
     countOf(flow.strip.length, language, ...COUNT.stations),
     flow.coverageCounts.total
-      ? T(`مغطّاة: ${n(flow.coverageCounts.covered)} من ${countOf(flow.coverageCounts.total, 'ar', ...COUNT.steps)}`, `${n(flow.coverageCounts.covered)} of ${countOf(flow.coverageCounts.total, 'en', ...COUNT.steps)} covered`)
+      ? T(`مغطّاة: ${n(flow.coverageCounts.covered)} من ${countOf(flow.coverageCounts.total, 'ar', ...COUNT.steps)}${flow.coverageCounts.covered > flow.coverageCounts.full ? ` (${n(flow.coverageCounts.covered - flow.coverageCounts.full)} جزئياً)` : ''}`,
+        `${n(flow.coverageCounts.covered)} of ${countOf(flow.coverageCounts.total, 'en', ...COUNT.steps)} covered${flow.coverageCounts.covered > flow.coverageCounts.full ? ` (${flow.coverageCounts.covered - flow.coverageCounts.full} in part)` : ''}`)
       : T('لا يغطي عملية بعد', 'Covers no process yet'),
     countOf(flow.fieldCounts.total, language, ...COUNT.fields),
     flow.questionCounts.open ? countOf(flow.questionCounts.open, language, ...COUNT.openQuestions) : T('لا أسئلة مفتوحة', 'No open questions'),
     ...(flow.tickets.open ? [countOf(flow.tickets.open, language, ...COUNT.openTickets)] : []),
+    ...(flow.stage !== 'drafting' ? [T(`قورن ${n(flow.markCounts.stations.marked)} من ${countOf(flow.markCounts.stations.total, 'ar', ...COUNT.stations)}`, `${flow.markCounts.stations.marked} of ${countOf(flow.markCounts.stations.total, 'en', ...COUNT.stations)} compared`)] : []),
   ];
   const handoffs = flow.handoffs.filter((h) => h.flowTitle || h.text);
   return (
     <article className={`${card} flex h-full flex-col gap-3 p-4`}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <h3 className="text-lg font-bold leading-7">
-          <HqLink to={{ name: 'devFlow', id: flow.id }} navigate={navigate} className="underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-brand-earth">{flow.title}</HqLink>
+          <HqLink to={{ name: 'devFlow', id: flow.id }} navigate={navigate} className="underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-brand-earth"><bdi>{flow.title}</bdi></HqLink>
         </h3>
         <FlowStageChip stage={flow.stage} />
       </div>
@@ -89,8 +92,10 @@ function FlowCard({ flow, navigate }: { flow: FlowRow; navigate: Navigate }) {
       {flow.strip.length > 0 && (
         <ol className="flex flex-wrap gap-1.5" aria-label={T('المحطات', 'Stations')}>
           {flow.strip.map((s) => (
-            <li key={s.id} className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-brand-earth/20 bg-brand-cream px-2 text-sm font-bold text-brand-earth" title={s.title}>
-              <bdi>{n(s.number)}</bdi><ExecutorIcon executor={s.executor} /><span className="sr-only">{`${s.title} · ${T(...executorWords[s.executor])}`}</span>
+            <li key={s.id} className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-brand-earth/20 bg-brand-cream px-2 text-sm font-bold text-brand-earth">
+              <bdi>{n(s.number)}.</bdi><ExecutorIcon executor={s.executor} /><bdi>{s.title}</bdi>
+              <span className="sr-only">{` · ${T(...executorWords[s.executor])}`}</span>
+              {s.appMark && <span className="font-medium">{` · ${T(...markWords[s.appMark])}`}</span>}
             </li>
           ))}
         </ol>
@@ -122,12 +127,15 @@ function NewFlow({ source, workspace, navigate, onCancel }: { source: HqSource; 
   return (
     <form className={`${card} space-y-4 p-4 sm:p-5`} onSubmit={(event) => { event.preventDefault(); void create(); }}>
       <h2 className="text-lg font-bold leading-7">{T('تدفق جديد', 'New flow')}</h2>
-      {error && <Notice tone="danger">{error}</Notice>}
       <TextField id="new-flow-title" label={T('اسم التدفق', 'Flow name')} hint={T('مثال: من طلب المالك إلى بدء الإدارة', 'For example: from the owner’s request to the start of management')} value={title} onChange={setTitle} />
       {processes.kind === 'ready' && processes.data.length > 0 && (
         <ToggleChips label={T('العمليات التي يغطيها', 'Processes it covers')} hint={T('اختر عملية أو أكثر. يمكن تغييرها لاحقاً.', 'Choose one or more. You can change them later.')}
-          options={processes.data.map((p) => ({ value: p.id, label: p.title }))} value={chosen} onChange={setChosen} />
+          options={processes.data.map((p) => ({ value: p.id, label: p.title, hint: T(...stageWords[p.stage]) }))} value={chosen} onChange={setChosen} />
       )}
+      {processes.kind === 'ready' && processes.data.some((p) => chosen.includes(p.id) && p.stage === 'mapping') && (
+        <p className="text-sm text-brand-earth">{T('بعض العمليات المختارة ما زالت تُرسم. التدفق يُكتب من خريطة جاهزة، فقد يتغيّر حين تكتمل.', 'Some chosen processes are still being mapped. A flow is drafted from a ready map, so it may change when they are done.')}</p>
+      )}
+      <FormError message={error} />
       <div className="flex flex-wrap gap-2">
         <button type="submit" className={mainButton} disabled={busy}><Busy busy={busy}>{null}</Busy>{T('أنشئ التدفق', 'Create the flow')}</button>
         <button type="button" className={quietButton} onClick={onCancel}>{T('إلغاء', 'Cancel')}</button>

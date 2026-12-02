@@ -19,7 +19,8 @@ export const APP_MARKS: AppMark[] = ['exists', 'differs', 'missing'];
 export type StepRef = {
   stepId: string | null; stepTitle: string | null; stepKind: string | null; processId: string | null; processTitle: string | null; workspace: string | null;
 };
-export type FlowPoint = Partial<StepRef> & { text: string; flowId: string | null; flowTitle: string | null; flowStage: FlowStage | null };
+/** removedStep: the title of a step since deleted from the map, kept until the line gets another step. */
+export type FlowPoint = Partial<StepRef> & { text: string; flowId: string | null; flowTitle: string | null; flowStage: FlowStage | null; removedStep: string | null };
 export type FlowSetting = { name: string; detail: string };
 export type FlowState = {
   id: string; name: string; scope: 'record' | 'item'; by: 'station' | 'time'; timeRule: string; open: boolean; line: string; note: string; sort: number;
@@ -32,11 +33,11 @@ export type FlowRecord = {
 export type FlowField = {
   id: string; stationId: string; sort: number; name: string; section: string; need: Need; condition: string; origin: Origin;
   originNote: string; reason: string; reasonStepId: string | null; reasonStepTitle?: string | null; reasonProcessId?: string | null;
-  reasonProcessTitle?: string | null; proposal: boolean; appMark: AppMark | null; appNote: string; updatedAt: string; version: number;
+  reasonProcessTitle?: string | null; reasonStepRemoved: string | null; proposal: boolean; appMark: AppMark | null; appNote: string; updatedAt: string; version: number;
 };
-export type StationCover = StepRef & { coverage: 'full' | 'partial'; part: string };
+export type StationCover = StepRef & { coverage: 'full' | 'partial'; part: string; removed: boolean };
 export type StationRead = { recordId: string | null; record: string; detail: string; flowId: string | null; flowTitle: string | null };
-export type StationCheck = Partial<StepRef> & { text: string; source: 'map' | 'proposal'; appMark: AppMark | null; appNote: string };
+export type StationCheck = Partial<StepRef> & { text: string; source: 'map' | 'proposal'; appMark: AppMark | null; appNote: string; removedStep: string | null };
 export type Station = {
   id: string; flowId: string; number: number; title: string; executor: Executor; role: string; place: Place | null;
   runsWhen: string; whatHappens: string; covers: StationCover[]; reads: StationRead[]; checks: StationCheck[]; fields: FlowField[];
@@ -47,12 +48,12 @@ export type Station = {
 };
 export type FlowQuestion = {
   id: string; number: number; text: string; stationIds: string[]; stations: number[]; outsideMap: boolean; answer: string;
-  askOf: 'product' | 'operator' | null; raisedStage: FlowStage;
+  askOf: 'product' | 'operator' | null; raisedStage: FlowStage; stepIds: string[]; steps: StepRef[];
   answeredAt: string | null; answeredByEmail: string | null; updatedAt: string; version: number;
 };
 export type CoverageProcess = {
-  processId: string; title: string; workspace: string; stage: string; confirmed: boolean; total: number; covered: number;
-  steps: { id: string; title: string; kind: string; stations: { id: string; number: number; title: string; coverage: 'full' | 'partial'; part: string }[] }[];
+  processId: string; title: string; workspace: string; stage: string; confirmed: boolean; total: number; covered: number; full: number; leftOut: number;
+  steps: { id: string; title: string; kind: string; questions: number[]; stations: { id: string; number: number; title: string; coverage: 'full' | 'partial'; part: string }[] }[];
 };
 export type FlowProcessRef = { id: string; title: string; workspace: string };
 export type FlowRow = {
@@ -60,7 +61,11 @@ export type FlowRow = {
   version: number; processes: FlowProcessRef[]; touches: FlowProcessRef[];
   strip: { id: string; number: number; title: string; executor: Executor; appMark: AppMark | null }[]; roles: string[];
   fieldCounts: { total: number; required: number; conditional: number; optional: number; proposals: number; marked: number };
-  questionCounts: { total: number; open: number }; coverageCounts: { total: number; covered: number };
+  questionCounts: { total: number; open: number };
+  /** covered: by any station; full: by a station in full; leftOut: not covered, but a question cites it. */
+  coverageCounts: { total: number; covered: number; full: number; leftOut: number };
+  markCounts: Record<'stations' | 'fields' | 'checks', { total: number; marked: number; missing: number; differs: number }>;
+  recordList: { id: string; name: string; itemName: string }[];
   handoffs: FlowPoint[]; tickets: { open: number; total: number }; summaryStart?: string;
 };
 export type FlowDetail = FlowRow & {

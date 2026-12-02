@@ -22,11 +22,16 @@ const ALLOWED: Record<string, string> = {
   'src/lib/isolation/tiktokAdsRelay.ts': 'Off Vercel, TikTok ads calls go direct; whether Dammam addresses are accepted is sandbox question W2-8.',
 };
 
-describe('the runtime off Vercel', () => {
+let sources: Map<string, string> | undefined;
+/** Every runtime file's text, read once for both scans. */
+const source = (file: string) => (sources ??= new Map(runtime.map(name => [name, readFileSync(join(root, name), 'utf8')]))).get(file) as string;
+
+// The scans read every runtime file (about 2.5 s alone); in a full parallel test run that can pass the 5 s default.
+describe('the runtime off Vercel', { timeout: 60_000 }, () => {
   it('reads no Vercel value without a neutral fallback', () => {
     const bare: string[] = [];
     for (const file of runtime) {
-      readFileSync(join(root, file), 'utf8').split('\n').forEach((line, i) => {
+      source(file).split('\n').forEach((line, i) => {
         if (/\benv\.VERCEL[A-Z_]*/.test(line) && !/\?\?\s*process\.env\.APP_[A-Z_]+/.test(line) && !ALLOWED[file]) bare.push(`${file}:${i + 1}`);
       });
     }
@@ -35,11 +40,11 @@ describe('the runtime off Vercel', () => {
 
   it('uses only what the app server provides from @vercel/functions', () => {
     for (const file of runtime) {
-      for (const [, names, pkg] of readFileSync(join(root, file), 'utf8').matchAll(/import\s*\{([^}]*)\}\s*from\s*'(@vercel\/[^']+)'/g)) {
+      for (const [, names, pkg] of source(file).matchAll(/import\s*\{([^}]*)\}\s*from\s*'(@vercel\/[^']+)'/g)) {
         expect(pkg, file).toBe('@vercel/functions');
         for (const name of names.split(',').map(part => part.trim()).filter(Boolean)) expect(['next', 'rewrite', 'waitUntil'], `${file}: ${name}`).toContain(name);
       }
-      expect(readFileSync(join(root, file), 'utf8'), file).not.toMatch(/from\s*'@vercel\/(?!functions')/);
+      expect(source(file), file).not.toMatch(/from\s*'@vercel\/(?!functions')/);
     }
   });
 

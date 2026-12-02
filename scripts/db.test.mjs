@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { assertReadOnly, main, statements } from './db.mjs';
-import { connect, parseTarget } from './fleet/lib/directDb.mjs';
+import { connect, parseTarget, settingFrom } from './fleet/lib/directDb.mjs';
 import { runSql } from './fleet/lib/supabase.mjs';
 
 const TARGET = 'wassel-wd-test/me-central2-a/wd-test-supabase/wd-test-db-password';
@@ -12,6 +12,15 @@ describe('the database target', () => {
   it('names a server in Dammam and its password secret', () => {
     expect(parseTarget(TARGET)).toEqual({ project: 'wassel-wd-test', zone: 'me-central2-a', instance: 'wd-test-supabase', secret: 'wd-test-db-password', user: 'postgres', database: 'postgres', port: 5432 });
     expect(parseTarget(`${TARGET}/postgres.test/postgres/6543`)).toMatchObject({ user: 'postgres.test', port: 6543 });
+  });
+
+  it('reads one setting from a secret that holds the stack\'s settings file', () => {
+    expect(parseTarget('wassel-dammam-test-1130/me-central2-a/sandbox-supabase/sandbox-stack-env#POSTGRES_PASSWORD/postgres.sandbox').secret).toBe('sandbox-stack-env#POSTGRES_PASSWORD');
+    const file = 'JWT_SECRET=x\r\n# POSTGRES_PASSWORD=commented\nPOSTGRES_PASSWORD="synthetic value"\nPOSTGRES_PORT=5432\n';
+    expect(settingFrom(file, 'POSTGRES_PASSWORD')).toBe('synthetic value');
+    expect(settingFrom(file, 'POSTGRES_PORT')).toBe('5432');
+    expect(settingFrom(file, 'MISSING')).toBeNull();
+    expect(() => parseTarget('wassel-wd-test/me-central2-a/vm/s#lower')).toThrow();
   });
 
   it.each(['', 'wassel-wd-test/me-central2-a/wd-test-supabase', 'wassel-wd-test/us-central1-a/wd-test-supabase/s', 'wassel-wd-test/asia-south1-a/vm/s',

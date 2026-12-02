@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { deploymentBinding, validateProjectEnv } from './validate-project-env.mjs';
+import { deploymentBinding, keyRef, validateProjectEnv } from './validate-project-env.mjs';
+
+const key = (claimRef) => `e30.${Buffer.from(JSON.stringify({ ref: claimRef, role: 'anon' })).toString('base64url')}.fake`;
 
 const ref = 'fakelocalproject0000';
 const other = 'fakeothercompany0000';
@@ -81,11 +83,21 @@ describe('a company on its own Supabase stack (APP_DATA_ORIGIN)', () => {
   });
 
   it('keeps a real stack out of preview and development', () => {
-    const real = everywhere('https://company-data.app.wassel.re');
+    const real = { ...everywhere('https://company-data.app.wassel.re'), VITE_SUPABASE_ANON_KEY: key(ref) };
     expect(() => validateProjectEnv(real)).toThrow('real Supabase stack is prohibited');
     expect(() => validateProjectEnv({ ...real, VERCEL_ENV: 'preview', APP_ENVIRONMENT: 'production' })).toThrow('real Supabase stack is prohibited');
     expect(validateProjectEnv({ ...real, APP_ENVIRONMENT: 'production' }).dataOrigin).toBe('https://company-data.app.wassel.re');
     expect(validateProjectEnv(everywhere('http://127.0.0.1:54321')).dataOrigin).toBe('http://127.0.0.1:54321');
+  });
+
+  it('is tied to the company by its public key, since the address no longer names it', () => {
+    expect(keyRef(key(ref))).toBe(ref);
+    expect(validateProjectEnv({ ...own, VITE_SUPABASE_ANON_KEY: key(ref) }).dataOrigin).toBe(stack);
+    // Every address naming another company's stack, with that company's key.
+    expect(() => validateProjectEnv({ ...everywhere('https://other-data.example'), VITE_SUPABASE_ANON_KEY: key(other) })).toThrow('ref claim');
+    expect(() => validateProjectEnv({ ...own, VITE_SUPABASE_ANON_KEY: 'not-a-key' })).toThrow('ref claim');
+    // A production build on its own stack needs the key.
+    expect(() => validateProjectEnv({ ...everywhere('https://company-data.app.wassel.re'), APP_ENVIRONMENT: 'production' })).toThrow('ref claim');
   });
 });
 

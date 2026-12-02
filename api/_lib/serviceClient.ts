@@ -1,4 +1,5 @@
 import { assertProjectUrl, assertServiceAccessAllowed } from '../../src/lib/isolation/policy.js';
+import { keyBelongsToDeployment } from '../../src/lib/isolation/deployment.js';
 /**
  * THE single factory for SERVICE-ROLE Supabase clients in the Vercel API runtime.
  *
@@ -47,6 +48,8 @@ export function makeServiceClient(serviceName: string): SupabaseClient | null {
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) return null;
   assertServiceAccessAllowed();
+  // On its own stack the address no longer names the company, so the key must (docs/cloud-run.md).
+  if (!keyBelongsToDeployment(key)) throw new Error('The service key does not belong to the project of this deployment (its ref claim).');
   return createClient(assertProjectUrl(url), key, {
     auth: { persistSession: false },
     global: { headers: serviceIdentityHeaders(serviceName) },

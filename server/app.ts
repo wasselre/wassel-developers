@@ -31,7 +31,7 @@ export interface AppOptions {
   spaFallback?: boolean;
   /** Extra headers for every file served, as a vercel.json "headers" entry adds them. */
   fileHeaders?: (path: string) => Record<string, string>;
-  /** A path Cloud Run and the load balancer may ask: it answers 200 with this service's name and commit. */
+  /** A path Cloud Run and the load balancer may ask: 200 with this service's name and commit. Not /healthz: Cloud Run reserves addresses ending in z. */
   health?: { path: string; service: string };
 }
 
@@ -161,13 +161,85 @@ async function sendResponse(req: IncomingMessage, res: ServerResponse, response:
   const cookies = response.headers.getSetCookie();
   response.headers.forEach((value, name) => { if (name !== 'set-cookie') res.setHeader(name, value); });
   if (cookies.length) res.setHeader('Set-Cookie', cookies);
-  if (!response.body || req.method === 'HEAD') { res.end(); return; }
-  await new Promise<void>((resolve, reject) => {
-    const body = Readable.fromWeb(response.body as import('node:stream/web').ReadableStream);
-    body.on('error', reject);
-    res.on('close', resolve);
-    body.pipe(res);
-  });
+  if (!response.body) { res.end(); return; }
+  if (req.method === 'HEAD') { await response.body.cancel().catch(() => {}); res.end(); return; }
+  const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+  // When the client leaves, the handler's stream is cancelled (its read then ends). A client that left
+  // before the handler returned has already had its 'close', so the response's own state is checked too.
+  let left = false;
+  const leave = () => { if (!left) { left = true; reader.cancel().catch(() => {}); } };
+  const onClose = () => { if (!res.writableFinished) leave(); };
+  res.once('close', onClose);
+  try {
+    for (;;) {
+      if (res.destroyed) { leave(); break; }
+      const { done, value } = await reader.read();
+      if (done || left) break;
+      if (!res.write(value)) {
+        // Wait for room or for the client to leave; either way both listeners go, so a long body adds none.
+        await new Promise<void>(resolve => {
+          if (res.destroyed) { resolve(); return; }
+          const settle = () => { res.off('drain', settle); res.off('close', settle); resolve(); };
+          res.on('drain', settle);
+          res.on('close', settle);
+        });
+      }
+    }
+    if (!left) res.end();
+  } catch (error) {
+    if (left) return;
+    // The handler's body failed: logged, and answered 500 if nothing was sent yet, else the connection closes.
+    console.error('Response body failed', error);
+    if (!res.headersSent) {
+      for (const name of res.getHeaderNames()) res.removeHeader(name);
+      fail(res, 500, 'Internal error');
+    } else res.destroy();
+  } finally {
+    res.off('close', onClose);
+  }
+}
+
+/** Vercel refuses a request body above 4.5 MB before any function runs; so does this server. */
+export const MAX_BODY_BYTES = 4_500_000;
+
+/**
+ * Answers 413 for a declared body above the limit, and counts the bytes of any other as they
+ * arrive (a chunked body declares nothing): past the limit nothing more reaches the handler,
+ * the client gets 413 and the connection closes. Returns false when the request is refused.
+ */
+function capBody(req: IncomingMessage, res: ServerResponse): boolean {
+  const answer413 = (close: boolean, then?: () => void) => {
+    if (res.headersSent) { then?.(); return; }
+    res.statusCode = 413;
+    res.setHeader('Content-Type', 'application/json');
+    if (close) res.setHeader('Connection', 'close');
+    res.end(JSON.stringify({ error: 'Request body too large' }), then);
+  };
+  const declared = Number(req.headers['content-length']);
+  if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) {
+    // No handler runs. The connection stays open so Node reads and drops the declared body
+    // (never more than declared) and the client, still sending, receives the answer.
+    answer413(false);
+    req.resume();
+    return false;
+  }
+  let total = 0;
+  let refused = false;
+  const push = req.push.bind(req);
+  req.push = (chunk: unknown, encoding?: BufferEncoding) => {
+    if (refused) return true; // dropped: the handler never sees more, nor an end that would look complete
+    if (chunk) {
+      total += (chunk as Buffer).length;
+      if (total > MAX_BODY_BYTES) {
+        refused = true;
+        // The handler's read then fails instead of seeing a cut-off body as whole.
+        answer413(true, () => req.destroy(Object.assign(new Error("Request body too large"), { status: 413 })));
+        return true;
+      }
+    }
+    return push(chunk, encoding);
+  };
+  return true;
 }
 
 function fail(res: ServerResponse, status: number, message: string): void {
@@ -190,11 +262,21 @@ export function createApp(options: AppOptions) {
   };
 
   return async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    // A handler writing after a 413 or a closed client must not take the process down.
+    res.on('error', () => {});
     try {
       platformHeaders(req, options.behindLoadBalancer === true);
       const proto = options.behindLoadBalancer && req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
-      let url = new URL(req.url ?? '/', `${proto}://${req.headers.host ?? 'localhost'}`);
+      // Vercel adds HSTS to every answer; behind Google's load balancer this server does.
+      if (proto === 'https') res.setHeader('Strict-Transport-Security', 'max-age=63072000');
+      // The address never names its own host: "//evil.example/x" is the path "/evil.example/x".
+      req.url = `/${String(req.url ?? '/').replace(/^[/\\]+/, '')}`;
+      let url = new URL(req.url, `${proto}://${req.headers.host ?? 'localhost'}`);
       const method = (req.method ?? 'GET').toUpperCase();
+      if (method !== 'GET' && method !== 'HEAD' && !capBody(req, res)) return;
+      // When the client leaves, a Web handler's request is aborted, as on Vercel.
+      const aborted = new AbortController();
+      res.on('close', () => { if (!res.writableFinished) aborted.abort(); });
       if (options.health && url.pathname === options.health.path) {
         res.setHeader('Cache-Control', 'no-store');
         res.setHeader('Content-Type', 'application/json');
@@ -224,7 +306,7 @@ export function createApp(options: AppOptions) {
         await context.run(store, async () => {
           if (module.config?.runtime === 'edge') {
             const body = method === 'GET' || method === 'HEAD' ? undefined : Readable.toWeb(req) as unknown as BodyInit;
-            const request = new Request(url, { method, headers: webHeaders(req), body, duplex: 'half' } as RequestInit);
+            const request = new Request(url, { method, headers: webHeaders(req), body, duplex: 'half', signal: aborted.signal } as RequestInit);
             const response = await module.default(request, store) as Response;
             await sendResponse(req, res, response);
           } else {

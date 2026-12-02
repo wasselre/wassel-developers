@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -28,6 +28,7 @@ const routes: Route[] = [
   { path: '/api/cookies', load: edge(() => { const headers = new Headers(); headers.append('Set-Cookie', 'a=1'); headers.append('Set-Cookie', 'b=2'); return new Response(null, { status: 204, headers }); }) },
   { path: '/api/node', load: async () => ({ default: (req: IncomingMessage, res: ServerResponse) => { res.setHeader('Content-Type', 'text/plain'); res.end(`node ${req.url}`); } }) },
   { path: '/api/broken', load: async () => { throw new Error('missing module'); } },
+  { path: '/api/body-fails', load: edge(() => new Response(new ReadableStream({ pull() { throw new Error('body failed'); } }), { headers: { 'Content-Length': '99' } })) },
 ];
 function middleware(request: Request): Response {
   const url = new URL(request.url);
@@ -96,6 +97,13 @@ describe('the Cloud Run app server', () => {
     expect((await fetch(`${base}/api/unknown`)).status).toBe(404);
     expect(await (await fetch(`${base}/..%2fsecret.txt`)).text()).not.toContain('outside dist');
     expect((await fetch(`${base}/api/broken`)).status).toBe(500);
+    // A body that fails before any byte is logged and answered 500, never a silent reset.
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const failed = await fetch(`${base}/api/body-fails`);
+    expect(failed.status).toBe(500);
+    expect(await failed.json()).toEqual({ error: 'Internal error' });
+    expect(logged).toHaveBeenCalledWith('Response body failed', expect.any(Error));
+    logged.mockRestore();
   });
 
   it('serves a route at its aliases with the address unchanged, extra file headers, a health address and folder index pages', async () => {

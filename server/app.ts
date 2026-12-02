@@ -12,7 +12,6 @@ import { createReadStream, existsSync, statSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { extname, join, normalize, sep } from 'node:path';
 import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 
 type Handler = (...args: any[]) => unknown;
 export interface RouteModule { default: Handler; config?: { runtime?: string } }
@@ -164,9 +163,29 @@ async function sendResponse(req: IncomingMessage, res: ServerResponse, response:
   if (cookies.length) res.setHeader('Set-Cookie', cookies);
   if (!response.body) { res.end(); return; }
   if (req.method === 'HEAD') { await response.body.cancel().catch(() => {}); res.end(); return; }
-  // pipeline() destroys the body when the client goes away, which cancels the handler's stream.
-  try { await pipeline(Readable.fromWeb(response.body as import('node:stream/web').ReadableStream), res); }
-  catch { /* The client left or the body failed; the socket is already closed. */ }
+  const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+  // When the client leaves, the handler's stream is cancelled (its read then ends).
+  let left = false;
+  const onClose = () => { if (!res.writableFinished) { left = true; reader.cancel().catch(() => {}); } };
+  res.once('close', onClose);
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done || left) break;
+      if (!res.write(value)) await new Promise(resolve => { res.once('drain', resolve); res.once('close', resolve); });
+    }
+    if (!left) res.end();
+  } catch (error) {
+    if (left) return;
+    // The handler's body failed: logged, and answered 500 if nothing was sent yet, else the connection closes.
+    console.error('Response body failed', error);
+    if (!res.headersSent) {
+      for (const name of res.getHeaderNames()) res.removeHeader(name);
+      fail(res, 500, 'Internal error');
+    } else res.destroy();
+  } finally {
+    res.off('close', onClose);
+  }
 }
 
 /** Vercel refuses a request body above 4.5 MB before any function runs; so does this server. */

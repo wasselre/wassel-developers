@@ -1,6 +1,6 @@
 // Entry point of the app image for Google Cloud Run (docs/cloud-run.md). Built by
 // server/build.mjs into server/dist/, next to the app's own dist/. Cloud Run sends PORT
-// and SIGTERM; work handed to waitUntil() gets up to 8 seconds to finish after SIGTERM.
+// and SIGTERM; work handed to waitUntil() gets up to 9 seconds to finish after SIGTERM.
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -40,5 +40,6 @@ server.listen(port, () => console.log(JSON.stringify({ severity: 'INFO', message
 
 process.on('SIGTERM', () => {
   server.close();
-  void settlePending(8_000).finally(() => process.exit(0));
+  // Cloud Run allows 10 s after SIGTERM: waitUntil() work gets up to 9 s of it (docs/cloud-run.md).
+  void settlePending(9_000).finally(() => process.exit(0));
 });

@@ -36,7 +36,15 @@ The browser and the server use the same public address, so the links the server 
 2. `/api/...` goes to its route file. A file with `runtime: 'edge'` gets a Web `Request`; any other gets Node's request and response, as on Vercel's Node runtime (the routes read the body themselves when `req.body` is unset). Each route is loaded on first use.
 3. Everything else is a file of `dist/`, or `index.html` for the single-page app (the `vercel.json` rewrite). Vite's hashed `assets/` are cached for a year; `sw.js` is never cached; text files are sent compressed (`server/precompress.mjs` writes `.br` and `.gz` when the image is built).
 
-`waitUntil()` from `@vercel/functions` works: the server provides the request context it reads and, on `SIGTERM`, waits up to 8 seconds for that work. **Cloud Run must keep the CPU between requests** (instance-based billing, "CPU always allocated"), or the work handed to `waitUntil()` after an answer is starved.
+`waitUntil()` from `@vercel/functions` works: the server provides the request context it reads and, on `SIGTERM`, waits up to 9 seconds for that work. **Cloud Run must keep the CPU between requests** (instance-based billing, "CPU always allocated"), or the work handed to `waitUntil()` after an answer is starved.
+
+**The limit that differs from Vercel:** Vercel keeps a function alive until its `maxDuration` (120 s for the assistant try, 800 s for the writer tick). Cloud Run gives an instance only 10 seconds after `SIGTERM`, which it sends when a new revision rolls out or an idle instance is removed. Work still running then is cut off. So a company with these features on keeps at least one instance warm (`_MIN_INSTANCES=1`), and deploys at quiet times. Moving that work to the worker or Cloud Tasks would remove the limit; it is not done yet.
+
+As on Vercel:
+- **Request bodies above 4.5 MB are refused** with 413 before any route runs. A declared length over the limit is never handed to a route. A chunked body is counted as it arrives, and past the limit the route's read fails rather than seeing a cut-off body as whole.
+- **`Strict-Transport-Security: max-age=63072000`** is on every answer that came over https through the load balancer.
+- **The address never names its own host:** `//evil.example/x` is read as the path `/evil.example/x`.
+- **When the client leaves,** a Web route's request is aborted, and its response stream is cancelled.
 
 Callers cannot set platform headers. The server removes any `x-vercel-*`, `x-middleware-*` and `x-client-region` header a caller sends, then sets:
 - `x-real-ip` and `x-forwarded-for` to the caller's address. Google's load balancer appends `<client>, <load balancer>` to `X-Forwarded-For`, so the client is the second entry from the end; anything before it came from the caller.
@@ -65,7 +73,9 @@ Vercel runs one timer from `vercel.json`. On Google, Cloud Scheduler runs it: on
 
 The browser's settings are fixed when the app is built, so each company gets its own image, built with its own `VITE_` values passed as build arguments: `APP_PROJECT_REF`, `VITE_APP_PROJECT_REF`, `APP_ORIGIN`, `APP_DATA_ORIGIN`, `VITE_APP_DATA_ORIGIN`, `SUPABASE_URL`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (public), and the optional public `VITE_` keys. The build runs `scripts/check-isolation.mjs` first, so an image for mismatched settings is never built. No server key enters the image: Cloud Run reads `SUPABASE_SERVICE_ROLE_KEY` and the provider keys from Secret Manager when the app starts.
 
-The runtime image holds only `dist/` and the bundled server (`server/dist/`), and runs as the `node` user.
+The runtime image holds only `dist/` and the bundled server (`server/dist/`), and runs as the `node` user. It also carries the public key as `SUPABASE_ANON_KEY`, because the server's signed-in routes read it, as Vercel gives them its `VITE_` values. The image build's smoke check sends a made-up token to two signed-in routes and fails unless they refuse it with 401, never 500.
+
+**Deploys keep the service's own settings.** `cloudbuild/app.yaml` merges its few fixed settings (`--update-env-vars`) and secrets (`--update-secrets`) into the service. A switch or address set on the service by hand (such as `WAHA_URL` or `MAQSAM_ENABLED`) survives every later deploy.
 
 ## What the company's stack needs
 

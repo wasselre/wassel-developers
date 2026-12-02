@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { next, rewrite, waitUntil } from '@vercel/functions';
-import { clientAddress, createApp, routePattern, routeTable, settlePending, type Route } from './app';
+import { clientAddress, createApp, MAX_BODY_BYTES, routePattern, routeTable, settlePending, type Route } from './app';
+import { request as httpRequest } from 'node:http';
 import { routeFiles, routePath, routesSource } from './build.mjs';
 
 const dist = mkdtempSync(join(tmpdir(), 'wassel-dist-'));
@@ -113,6 +114,35 @@ describe('the Cloud Run app server', () => {
       expect(index.headers.get('x-frame-options')).toBe('DENY');
       expect((await fetch(`${at}/settings/plan`)).status).toBe(404);
     } finally { other.close(); }
+  });
+
+  it('refuses a body above 4.5 MB, declared or chunked, as Vercel does', async () => {
+    const big = Buffer.alloc(MAX_BODY_BYTES + 10, 97);
+    expect((await fetch(`${base}/api/echo`, { method: 'POST', body: big })).status).toBe(413);
+    const chunked = await new Promise<number>((resolve, reject) => {
+      const req = httpRequest(`${base}/api/echo`, { method: 'POST', headers: { 'transfer-encoding': 'chunked' } }, res => { res.resume(); resolve(res.statusCode ?? 0); });
+      req.on('error', () => resolve(-1)); // the server may close first
+      const piece = Buffer.alloc(512 * 1024, 98);
+      let sent = 0;
+      const write = () => { while (sent < MAX_BODY_BYTES + piece.length) { sent += piece.length; if (!req.write(piece)) { req.once('drain', write); return; } } req.end(); };
+      write();
+      setTimeout(() => reject(new Error('no answer')), 10_000).unref();
+    });
+    expect([413, -1]).toContain(chunked);
+    expect(await (await fetch(`${base}/api/echo`, { method: 'POST', body: 'small' })).json()).toMatchObject({ body: 'small' });
+  });
+
+  it('never lets the address name its own host, and sends HSTS behind the load balancer', async () => {
+    const answer = await new Promise<{ status: number; seen: string; hsts?: string }>((resolve, reject) => {
+      const req = httpRequest(`${base}//evil.example/api/files/x1`, { headers: { 'x-forwarded-proto': 'https' } }, res => {
+        let body = ''; res.on('data', c => { body += c; }); res.on('end', () => resolve({ status: res.statusCode ?? 0, seen: body, hsts: res.headers['strict-transport-security'] as string | undefined }));
+      });
+      req.on('error', reject);
+      req.end();
+    });
+    expect(answer.seen).not.toContain('evil.example/api');
+    expect(answer.hsts).toBe('max-age=63072000');
+    expect((await fetch(`${base}/api/version-none`)).headers.get('strict-transport-security')).toBeNull(); // plain http: none
   });
 
   it('builds one entry per route file, never a helper or a test', () => {

@@ -111,7 +111,7 @@ steps:
             "$${hq_account[@]}" "$${common[@]}"
         fi
         if [ -n "${_RELAY_PROJECT}" ]; then
-          secrets=(); if [ -n "${_RELAY_SECRETS}" ]; then secrets=(--set-secrets="${_RELAY_SECRETS}"); fi
+          secrets=(); if [ -n "${_RELAY_SECRETS}" ]; then secrets=(--update-secrets="${_RELAY_SECRETS}"); fi
           gcloud run deploy connect-relay --project="${_RELAY_PROJECT}" --image="${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPOSITORY}/connect-relay:${_TAG}" \
             "$${relay_account[@]}" "$${common[@]}" "$${secrets[@]}"
         fi

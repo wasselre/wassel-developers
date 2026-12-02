@@ -55,5 +55,14 @@ check(worker.status === 200 && /no-store/.test(worker.headers['cache-control'] ?
 const unknown = await get('/api/no-such-route');
 check([404, 503].includes(unknown.status), `an unknown API path is refused (${unknown.status})`);
 
+// Signed-in routes need the server's public key: a made-up token is refused (401), never a server error.
+let refusedToken = 0;
+for (const path of ['/api/meta', '/api/whatsapp/session']) {
+  const res = await get(path, { authorization: 'Bearer x' });
+  check(res.status !== 500, `${path} with a made-up token is not a server error (${res.status})`);
+  if (res.status === 401) refusedToken++;
+}
+check(refusedToken > 0, 'a signed-in route refuses a made-up token with 401');
+
 console.log(failures.length ? `${failures.length} check(s) failed` : 'all checks passed');
 process.exit(failures.length ? 1 : 0);

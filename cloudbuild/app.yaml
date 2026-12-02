@@ -11,7 +11,8 @@
 #
 # A build trigger fills _TAG from the commit. With _DEPLOY_PROJECT set, the image is also deployed
 # as the Cloud Run service <_COMPANY>-app there, reachable only through the load balancer, with
-# its server keys from Secret Manager (_SECRETS, as gcloud run's --set-secrets takes them).
+# its server keys from Secret Manager (_SECRETS, as gcloud run's --update-secrets takes them). Settings and secrets
+# are merged into the service's own (--update-env-vars, --update-secrets): ones set on the service are kept.
 substitutions:
   _REGION: me-central2
   _REPOSITORY: apps
@@ -51,7 +52,7 @@ steps:
         [[ "${_COMPANY}" =~ ^[a-z][a-z0-9-]{1,30}$ ]] || { echo "_COMPANY must be a short lowercase name"; exit 1; }
         [[ "${_REGION}" == me-central2 ]] || { echo "Images are built and kept in me-central2 only"; exit 1; }
         [[ "${_TAG}" =~ ^[A-Za-z0-9._-]{7,64}$ ]] || { echo "_TAG must be the commit (a trigger sets it)"; exit 1; }
-        [ -n "${_APP_PROJECT_REF}" ] && [ -n "${_APP_ORIGIN}" ] && [ -n "${_DATA_ORIGIN}" ] || { echo "_APP_PROJECT_REF, _APP_ORIGIN and _DATA_ORIGIN are required"; exit 1; }
+        [ -n "${_APP_PROJECT_REF}" ] && [ -n "${_APP_ORIGIN}" ] && [ -n "${_DATA_ORIGIN}" ] && [ -n "${_ANON_KEY}" ] || { echo "_APP_PROJECT_REF, _APP_ORIGIN, _DATA_ORIGIN and _ANON_KEY (the public key, with the company ref claim) are required"; exit 1; }
 
   - id: build
     name: gcr.io/cloud-builders/docker
@@ -133,12 +134,12 @@ steps:
       - |
         if [ -z "${_DEPLOY_PROJECT}" ]; then echo "No _DEPLOY_PROJECT: the image is built and pushed only."; exit 0; fi
         secrets=()
-        if [ -n "${_SECRETS}" ]; then secrets=(--set-secrets="${_SECRETS}"); fi
+        if [ -n "${_SECRETS}" ]; then secrets=(--update-secrets="${_SECRETS}"); fi
         account=(); [ -z "${_SERVICE_ACCOUNT}" ] || account=(--service-account="${_SERVICE_ACCOUNT}")
         gcloud run deploy "${_COMPANY}-app" --project="${_DEPLOY_PROJECT}" --region="${_REGION}" \
           --image="${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPOSITORY}/wassel-developers-${_COMPANY}:${_TAG}" \
           --ingress="${_INGRESS}" "${_ACCESS}" \
           --cpu=1 --memory=1Gi --no-cpu-throttling --min-instances="${_MIN_INSTANCES}" --max-instances=10 --timeout=900 \
           "$${account[@]}" \
-          --set-env-vars="APP_PROJECT_REF=${_APP_PROJECT_REF},APP_ORIGIN=${_APP_ORIGIN},APP_DATA_ORIGIN=${_DATA_ORIGIN},SUPABASE_URL=${_DATA_ORIGIN},APP_ENVIRONMENT=${_ENVIRONMENT},APP_INSTANCE=${_REGION}" \
+          --update-env-vars="APP_PROJECT_REF=${_APP_PROJECT_REF},APP_ORIGIN=${_APP_ORIGIN},APP_DATA_ORIGIN=${_DATA_ORIGIN},SUPABASE_URL=${_DATA_ORIGIN},APP_ENVIRONMENT=${_ENVIRONMENT},APP_INSTANCE=${_REGION}" \
           "$${secrets[@]}"

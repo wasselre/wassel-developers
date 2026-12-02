@@ -36,10 +36,14 @@ RUN npm run build:deploy && node server/build.mjs && node server/precompress.mjs
 FROM node:24.10.0-bookworm-slim
 WORKDIR /app
 ARG APP_COMMIT_SHA
+# The public (anon) key the browser bundle already carries; the server's signed-in routes read it too
+# (SUPABASE_ANON_KEY), as Vercel gives them its VITE_ values. Public by design, never a server key.
+ARG VITE_SUPABASE_ANON_KEY
 ENV NODE_ENV=production \
     PORT=8080 \
     APP_BEHIND_LOAD_BALANCER=true \
-    APP_COMMIT_SHA=${APP_COMMIT_SHA}
+    APP_COMMIT_SHA=${APP_COMMIT_SHA} \
+    SUPABASE_ANON_KEY=${VITE_SUPABASE_ANON_KEY}
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/server/dist ./server/dist
 COPY --from=build /app/server/smoke.mjs ./server/smoke.mjs

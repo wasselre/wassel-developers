@@ -15,7 +15,8 @@ import { Readable } from 'node:stream';
 
 type Handler = (...args: any[]) => unknown;
 export interface RouteModule { default: Handler; config?: { runtime?: string } }
-export interface Route { path: string; load: () => Promise<RouteModule> }
+/** `aliases`: other paths this route serves with the address unchanged, as a vercel.json rewrite does. */
+export interface Route { path: string; load: () => Promise<RouteModule>; aliases?: string[] }
 export interface Middleware { (request: Request): Response | Promise<Response>; }
 export interface AppOptions {
   routes: Route[];
@@ -26,6 +27,12 @@ export interface AppOptions {
   distDir: string;
   /** Behind Google's load balancer, which appends "<client>, <load balancer>" to X-Forwarded-For. */
   behindLoadBalancer?: boolean;
+  /** Serve index.html for an unknown page (the app's vercel.json rewrite). Default true. */
+  spaFallback?: boolean;
+  /** Extra headers for every file served, as a vercel.json "headers" entry adds them. */
+  fileHeaders?: (path: string) => Record<string, string>;
+  /** A path Cloud Run and the load balancer may ask: it answers 200 with this service's name and commit. */
+  health?: { path: string; service: string };
 }
 
 const REQUEST_CONTEXT = Symbol.for('@vercel/request-context');
@@ -54,8 +61,9 @@ export function routePattern(path: string): RegExp {
 
 /** Static routes before dynamic ones, as Vercel matches them. */
 export function routeTable(routes: Route[]): { route: Route; pattern: RegExp }[] {
-  return [...routes].sort((a, b) => Number(a.path.includes('[')) - Number(b.path.includes('[')))
-    .map(route => ({ route, pattern: routePattern(route.path) }));
+  return routes.flatMap(route => [route.path, ...(route.aliases ?? [])].map(path => ({ route, path })))
+    .sort((a, b) => Number(a.path.includes('[')) - Number(b.path.includes('[')))
+    .map(({ route, path }) => ({ route, pattern: routePattern(path) }));
 }
 
 const TYPES: Record<string, string> = {
@@ -87,7 +95,7 @@ function distFile(distDir: string, pathname: string): string | null {
   try { return statSync(file).isFile() ? file : null; } catch { return null; /* Not there. */ }
 }
 
-function sendFile(req: IncomingMessage, res: ServerResponse, file: string, urlPath: string): void {
+function sendFile(req: IncomingMessage, res: ServerResponse, file: string, urlPath: string, extra: Record<string, string> = {}): void {
   const stat = statSync(file);
   const etag = `W/"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`;
   const type = TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream';
@@ -95,6 +103,7 @@ function sendFile(req: IncomingMessage, res: ServerResponse, file: string, urlPa
   res.setHeader('Cache-Control', cacheControl(urlPath));
   res.setHeader('ETag', etag);
   res.setHeader('Vary', 'Accept-Encoding');
+  for (const [name, value] of Object.entries(extra)) res.setHeader(name, value);
   if (req.headers['if-none-match'] === etag) { res.statusCode = 304; res.end(); return; }
   // Text files are compressed once, when the image is built (server/precompress.mjs).
   const accepted = String(req.headers['accept-encoding'] ?? '');
@@ -186,6 +195,12 @@ export function createApp(options: AppOptions) {
       const proto = options.behindLoadBalancer && req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
       let url = new URL(req.url ?? '/', `${proto}://${req.headers.host ?? 'localhost'}`);
       const method = (req.method ?? 'GET').toUpperCase();
+      if (options.health && url.pathname === options.health.path) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ ok: true, service: options.health.service, commit: (process.env.APP_COMMIT_SHA ?? '').slice(0, 12) || 'unknown' }));
+        return;
+      }
 
       if (options.middleware && matchers.some(pattern => pattern.test(url.pathname))) {
         // The middleware reads the address and headers only, never the body.
@@ -201,8 +216,8 @@ export function createApp(options: AppOptions) {
         }
       }
 
-      if (url.pathname.startsWith('/api/')) {
-        const found = table.find(entry => entry.pattern.test(url.pathname));
+      const found = table.find(entry => entry.pattern.test(url.pathname));
+      if (found || url.pathname.startsWith('/api/')) {
         if (!found) return fail(res, 404, 'Not found');
         const module = await load(found.route);
         const store = { waitUntil: track };
@@ -220,9 +235,11 @@ export function createApp(options: AppOptions) {
       }
 
       if (method !== 'GET' && method !== 'HEAD') return fail(res, 405, 'Method not allowed');
-      const file = distFile(distDir, url.pathname);
-      if (file) return sendFile(req, res, file, url.pathname);
-      if (!SPA_EXCLUDED.test(url.pathname)) return sendFile(req, res, join(distDir, 'index.html'), '/index.html');
+      // A folder's address serves its index.html, as on Vercel.
+      const file = distFile(distDir, url.pathname) ?? (url.pathname.endsWith('/') ? distFile(distDir, `${url.pathname}index.html`) : null);
+      const extra = options.fileHeaders ?? (() => ({}));
+      if (file) return sendFile(req, res, file, url.pathname, extra(url.pathname));
+      if (options.spaFallback !== false && !SPA_EXCLUDED.test(url.pathname)) return sendFile(req, res, join(distDir, 'index.html'), '/index.html', extra('/index.html'));
       return fail(res, 404, 'Not found');
     } catch (error) {
       console.error('Request failed', error);

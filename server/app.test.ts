@@ -97,6 +97,24 @@ describe('the Cloud Run app server', () => {
     expect((await fetch(`${base}/api/broken`)).status).toBe(500);
   });
 
+  it('serves a route at its aliases with the address unchanged, extra file headers, a health address and folder index pages', async () => {
+    const relay = createApp({
+      routes: [{ path: '/api/index', aliases: ['/callback/[platform]'], load: edge(req => Response.json({ seen: new URL(req.url).pathname })) }],
+      distDir: dist, spaFallback: false, fileHeaders: () => ({ 'X-Frame-Options': 'DENY' }), health: { path: '/healthz', service: 'relay' },
+    });
+    const other = createServer((req, res) => { void relay(req, res); });
+    await new Promise<void>(resolve => other.listen(0, '127.0.0.1', resolve));
+    const at = `http://127.0.0.1:${(other.address() as { port: number }).port}`;
+    try {
+      expect(await (await fetch(`${at}/callback/meta?state=x`)).json()).toEqual({ seen: '/callback/meta' });
+      expect(await (await fetch(`${at}/healthz`)).json()).toMatchObject({ ok: true, service: 'relay' });
+      const index = await fetch(`${at}/`);
+      expect(index.status).toBe(200);
+      expect(index.headers.get('x-frame-options')).toBe('DENY');
+      expect((await fetch(`${at}/settings/plan`)).status).toBe(404);
+    } finally { other.close(); }
+  });
+
   it('builds one entry per route file, never a helper or a test', () => {
     const files = routeFiles();
     expect(files.length).toBeGreaterThan(70);

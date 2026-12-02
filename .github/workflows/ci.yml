@@ -31,7 +31,8 @@ jobs:
       - run: npm ci
       - run: npm ci
         working-directory: worker
-      - run: npm audit
+      # Every advisory fails except the one scripts/npm-audit.mjs allows, by id, with its reason and revisit date.
+      - run: node scripts/npm-audit.mjs
       - run: npm audit
         working-directory: worker
       - run: npm run check:isolation

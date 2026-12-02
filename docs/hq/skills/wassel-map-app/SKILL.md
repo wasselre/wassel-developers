@@ -1,6 +1,6 @@
 ---
 name: wassel-map-app
-description: Step 3 of Wassel's product method (skill B) — find the jobs Wassel's app already runs that a workspace's business map in Wassel HQ does not have, by reading the app's code (the wassel-developers repository on GitHub). Use it whenever the product owner asks what the app does that the map is missing, which processes exist in the app but not on the board, wants step 3 done (or done again) for a workspace (for example إدارة الأملاك), or brings an operator's answer about a job step 3 found, in Arabic or English. It reads code and records facts only — never screens, ratings, fixes or tickets. Not for drawing processes (wassel-map-business), explaining how one process runs in the app today (wassel-improve-process, 4a) or recording research (wassel-gather-sources).
+description: Step 3 of Wassel's product method (skill B) — find the jobs Wassel's app already runs that a workspace's business map in Wassel HQ does not have, by reading the app's code (the wassel-developers repository on GitHub). Use it whenever the product owner asks what the app does that the map is missing, which processes exist in the app but not on the board, wants step 3 done (or done again) for a workspace (for example إدارة الأملاك), or brings an operator's answer about a job step 3 found, in Arabic or English. It reads code and records facts only — never screens, ratings, fixes or tickets. Not for drawing processes (wassel-map-business), designing how a process should run in Wassel (wassel-design-flow), comparing a flow with the app (wassel-improve-process, step 5) or recording research (wassel-gather-sources).
 ---
 
 # Step 3: what the app runs that the map does not have
@@ -8,8 +8,8 @@ description: Step 3 of Wassel's product method (skill B) — find the jobs Wasse
 The business map (step 2) says how the work runs in real offices. Wassel's app may already run jobs nobody mentioned
 in the sources. Step 3 finds them, and nothing more: you read the app's code for the workspace, list the jobs it
 runs, compare them with the processes on the map, and report the jobs no process covers. Each one is a question for
-a real operator ("do offices do this?"), not a box on the board. How the app runs a process (forms, permissions,
-refusals) is not read here: that is step 4a.
+a real operator ("do offices do this?"), not a box on the board. How the app does a flow's stations (forms,
+permissions, refusals) is not read here: that is the comparison in step 5.
 
 You work with two connections:
 - **The code:** the `wasselre/wassel-developers` repository, branch `main` (the TEST company runs `main`). See
@@ -22,7 +22,7 @@ picture are not evidence of what the app does. The code is.
 ## Rules
 
 1. **Facts only. Never rate, never fix.** Record what the code does. No "good", "weak", "should": not in chat, not in
-   HQ. No status, no tickets, no drafted fixes. If Muhammad starts on fixes, note them for step 4 and come back.
+   HQ. No status, no tickets, no drafted fixes. If Muhammad starts on fixes, note them for step 5 and come back.
 2. **Never claim the code does something you did not read.** Each fact names the file it comes from. A name (a page
    title, a function name, a doc) is not proof: read what it does. The docs in `docs/` help you find the code but are
    not facts on their own; where a doc and the code differ, the code wins, and you say so. Never present the list as
@@ -54,10 +54,9 @@ picture are not evidence of what the app does. The code is.
 
 ## Where things stand
 
-Beside its status, HQ records for each process its **stage**: `mapping` (steps 2 and 3), `understanding` (4a),
-`designing` (4b), `building` (4c), `testing` (4d), `ready`. Step 3 is done once for the whole workspace and moves no
-stage. (`app_mapping` is no longer used: a process left there from before counts as `mapping`.) Start with
-`list_board_processes` (`workspace`) for the processes on the map; on an HQ without it, use `list_processes`.
+Step 3 is done once for the whole workspace and moves no stage. Start with `list_board_processes` (`workspace`) for
+the processes on the map; on an HQ without it, use `list_processes`. Step 4 (drafting flows) does not wait for step
+3; step 5 (comparing a flow with the app) does: it needs this step's report marked «اكتمل».
 
 ## The conversation, in order
 
@@ -88,7 +87,8 @@ Say which commit you read. Read only what tells you which jobs the app runs:
   `config/modules.json`, or a workspace setting such as `rent_enabled`). A job that is switched off is still in the
   app: mark it off, with its switch.
 
-Not read here: who may do what (permissions), forms field by field, refusals and checks. They belong to step 4a.
+Not read here: who may do what (permissions), forms field by field, refusals and checks. They belong to the
+comparison in step 5.
 Keep a list of the sections you opened and the ones you did not.
 
 Group what you read into jobs: each starts with an event, moves one or more records through states by people's
@@ -97,8 +97,8 @@ code's.
 
 ### 3. Compare with the map
 For each job, look for the process on the map that covers it (`get_board`: its start, steps and ends):
-- **Covered:** a process on the map does this job. Name the process; nothing more to record. (How the app runs that
-  process is step 4a.)
+- **Covered:** a process on the map does this job. Name the process; nothing more to record. (How the app does it is
+  compared with that process's flow in step 5.)
 - **Not on the map:** no process covers it. This is what step 3 is for.
 - **Unclear:** it could be part of a process or a job of its own (for example an approval the app adds before a
   step). Show Muhammad the job and the closest process; he decides (rule 5).
@@ -120,8 +120,9 @@ One `report` source per workspace, so the guide and the other steps can read it:
     «مفتوح», «أكّده مشغّل — <source>» or «لا تقوم به المكاتب — <source>»;
   - jobs Muhammad judged part of a process on the map, one line each with that process, so they are not raised
     again;
-  - «اكتمل — <date>» once Muhammad agrees step 3 is done for the workspace (step 4 needs it). On a run again, the
-    old mark stays until he agrees the new report; then it is rewritten with the new date.
+  - «اكتمل — <date>» once Muhammad agrees step 3 is done for the workspace (comparing a flow with the app in step 5
+    needs it; drafting flows in step 4 does not). On a run again, the old mark stays until Muhammad agrees the new
+    report; then it is rewritten with the new date.
   No ratings, no fixes, no "should".
 - Show Muhammad the report before saving it.
 

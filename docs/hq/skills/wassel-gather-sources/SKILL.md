@@ -1,6 +1,6 @@
 ---
 name: wassel-gather-sources
-description: Step 1 of Wassel's product method — put research for one Wassel workspace (Property Management / إدارة الأملاك first) into Wassel HQ's development space through the Wassel HQ connector. Use it whenever the product owner met someone (an operator, an expert), held an interview or meeting, found a competitor, report, file or link, wants to record consent or a transcript, or asks what research a workspace still lacks, in Arabic or English, even if he does not say "source". It records each item with save_source, links it to the workspace and reports gaps. Not for drawing processes (wassel-map-business), what the app runs (wassel-map-app) or tickets and test cases (wassel-improve-process).
+description: Step 1 of Wassel's product method — put research for one Wassel workspace (Property Management / إدارة الأملاك first) into Wassel HQ's development space through the Wassel HQ connector. Use it whenever the product owner met someone (an operator, an expert), held an interview or meeting, found a competitor, report, file or link, wants to record consent or a transcript, or asks what research a workspace still lacks, in Arabic or English, even if he does not say "source". It records each item with save_source, links it to the workspace and reports gaps. Not for drawing processes (wassel-map-business), what the app runs (wassel-map-app), designing flows (wassel-design-flow) or tickets and test cases (wassel-improve-process).
 ---
 
 # Step 1: gather the sources into HQ
@@ -40,18 +40,11 @@ The summary (`summary`, markdown) carries the substance: for an interview, what 
 it matters (who does what, how often, the numbers, the exceptions, the tools they use today: Excel, WhatsApp,
 paper). For a competitor, what it does for this workspace and what its screens show. Keep facts and impressions apart.
 
-## Where things stand: the stage of each process
+## Where things stand
 
-Beside its status, HQ records for each process the step of the method its work has reached, its **stage**:
-`mapping` (steps 2 and 3), `understanding` (4a), `designing` (4b), `building` (4c), `testing` (4d), `ready`. A new
-process starts at `mapping` (`app_mapping` is no longer used). Start every session with `list_board_processes`
-(`workspace`): one row per process with its stage, status, confirmation, steps, sources and open tickets.
-`workspaces_overview` gives the same in numbers for every workspace.
-
-A stage moves with `set_process_stage` (`id`, `stage`, `version`) only when Muhammad agrees the work has reached it,
-by the mapping and improving skills. This skill never moves a stage. It changes the process's `version`: read it again before the next save on that process.
-If the connector has no `list_board_processes` or `set_process_stage` (an HQ released before stages), use
-`list_processes` instead, skip the stage moves, and tell Muhammad once.
+Start every session with `list_board_processes` (`workspace`): one row per process with its stage, status,
+confirmation, steps, sources and open tickets (on an HQ without it, `list_processes`). This skill never moves a
+stage or sets a status.
 
 ## The conversation, in order
 
@@ -105,10 +98,14 @@ End every session with a short gap report for the workspace, from `list_sources`
   «مفتوح»: each is a question for the next operator («هل تقوم المكاتب بـ…؟»). The report is read only for these
   questions, never as research. When an operator answers one, record the conversation here first, then wassel-map-app
   marks the job's answer.
+- **Questions from flows:** the open questions in the flows (reports whose title starts with «تدفق:», their section
+  «أسئلة مفتوحة») marked for an operator and still «مفتوح», each with its flow. The flows are read only for these questions, never as research.
+  When an operator answers one, record the conversation here first; then the map is corrected if needed
+  (wassel-map-business) and wassel-design-flow marks the question answered.
 
-Do not count the reports later steps write about the app as research (`details.author` «Muhammad with Claude»:
-«خريطة التطبيق …», «تحسين: …», «إثبات: …»): they describe Wassel's app, not the business. Sources Muhammad
-records here never use that author.
+Do not count the reports later steps write as research (`details.author` «Muhammad with Claude»: the step-3 report
+«خريطة التطبيق …», the flows «تدفق: …», the proof reports «إثبات: …»): they describe Wassel's app or a design for
+it, not the business. Sources Muhammad records here never use that author.
 
 Say it as facts and counts («مشغّل واحد فقط تمت مقابلته»), and suggest who to meet next only as a question. The
 current app is not gathered here: step 3 (wassel-map-app) reads its code.

@@ -46,12 +46,17 @@ batch of boxes, so you add to what is there and never draw a process or step twi
 - `save_box_text` (`kind: process | step`, `id`, `title`, `note`, `rules`, `boxKind`, `version`): a box's words.
   **`note` and `rules` replace what is there**: read the box first and send the whole new text, keeping what other
   people wrote.
+- `save_step` (`id`, `roles`, `rules`, `exceptions`, `version`): a step's roles (who does it, up to 20 entries),
+  rules (text) and exceptions (one per entry, up to 50). Only the fields you send change, and each replaces what is
+  stored: read the step first (`get_process`) and send the whole list.
 
 ## Where words go
 
 - Title: short. Details go in the note and rules.
-- Note: who does it («من: مدير الأملاك»), how often, numbers the sources give, and which source said it
-  («المصدر: مقابلة أبو فهد 2026-11-20»).
-- Rules: conditions, limits and the real exceptions met in the field, one per line.
+- Roles (`save_step`): who does it («مدير الأملاك»). Flows collect their roles from here.
+- Note: how often, numbers the sources give, and which source said it («المصدر: مقابلة أبو فهد 2026-11-20»).
+- Rules: conditions and limits, one per line.
+- Exceptions (`save_step`): the real exceptions met in the field, one per entry. Flows give each a station, and step 5
+  turns them into test cases.
 
 If a tool refuses (for example a stale `version`), read the board again, tell the owner in one line, and retry once.

@@ -1,6 +1,6 @@
 ---
 name: wassel-map-business
-description: Step 2 of Wassel's product method (skill A) — map how a Wassel workspace's business really runs in real offices (for example إدارة الأملاك), from the sources in Wassel HQ only, never from the app. Use it whenever the product owner wants to draw, add, change or check business processes and their steps on HQ's board («اللوحة»), turn an interview into steps, argue steps that have no source, or record that a real operator confirmed a process. Not for what the app runs (wassel-map-app), research intake (wassel-gather-sources), or improving a process, tickets, test cases or status (wassel-improve-process).
+description: Step 2 of Wassel's product method (skill A) — map how a Wassel workspace's business really runs in real offices (for example إدارة الأملاك), from the sources in Wassel HQ only, never from the app. Use it whenever the product owner wants to draw, add, change or check business processes and their steps on HQ's board («اللوحة»), turn an interview into steps, argue steps that have no source, or record that a real operator confirmed a process. Not for what the app runs (wassel-map-app), research intake (wassel-gather-sources), designing how a process should run in Wassel (wassel-design-flow), or comparing with the app, tickets, test cases or status (wassel-improve-process).
 ---
 
 # Step 2: map the business from the sources
@@ -16,11 +16,13 @@ Read `reference/board.md` before your first drawing: box kinds, coordinates, the
 
 1. **Sources only. Never look at the app.** Do not read the app's code or its screens, and do not reason from what
    the app does. Step 3 (wassel-map-app) reads the code for jobs the map lacks. If Muhammad describes the app, say
-   that belongs to step 3. Steps 3 to 5 keep their results as `report` sources written by Muhammad with Claude
-   (`details.author` «Muhammad with Claude»): the step-3 report («خريطة التطبيق …»), the improvement reports
-   («تحسين: …») and the proof reports («إثبات: …»). They describe Wassel's app, not the business: never read any
-   report with that author as evidence, and never count it as a box's source. A job the step-3 report lists is
-   drawn only once a real operator's source says offices do it.
+   that belongs to step 3. Steps 3 to 6 keep their results as `report` sources written by Muhammad with Claude
+   (`details.author` «Muhammad with Claude»): the step-3 report («خريطة التطبيق …»), the flows of the Wassel map
+   («تدفق: …») and the proof reports («إثبات: …»). They describe Wassel's app or a design for it, not the business:
+   never read any report with that author as evidence, and never count it as a box's source. A job the step-3 report
+   lists is drawn only once a real operator's source says offices do it. A question a flow raised changes the map
+   only through its answer: an operator's source, or Muhammad's decision recorded in the box's note («قرار محمد: …»),
+   never the flow itself.
 2. **Every box has a source.** Link each process and each step to the sources it came from (`link_source`, `kind`
    `process` or `step`, with a `note` saying what the source says about it).
 3. **Argue every step with no source.** A step nobody reported is a guess, however reasonable. Ask: who said this,
@@ -34,28 +36,26 @@ Read `reference/board.md` before your first drawing: box kinds, coordinates, the
 7. **Claude decides nothing.** You propose, argue and draw what Muhammad agrees. Draw a few boxes at a time, then
    ask him to look at the board in HQ.
 8. **No ratings here.** Never set a process's `status` in this step. Every process stays Not rated (لم يُقيَّم)
-   until step 4.
+   until step 5.
 9. **Arabic on the board; talk in the user's language.** In Arabic a process is «عملية» (plural «عمليات»; feminine: «العملية مؤكَّدة»), as in HQ, never «إجراء»; a step is «خطوة».
 10. **`get_board` before every drawing session and every batch**, so nothing is duplicated.
 
-## Where things stand: the stage of each process
+## Where things stand
 
-Beside its status, HQ records for each process the step of the method its work has reached, its **stage**:
-`mapping` (steps 2 and 3), `understanding` (4a), `designing` (4b), `building` (4c), `testing` (4d), `ready`. A new
-process starts at `mapping` (`app_mapping` is no longer used). Start every session with `list_board_processes`
-(`workspace`): one row per process with its stage, status, confirmation, steps, sources and open tickets.
-`workspaces_overview` gives the same in numbers for every workspace.
+Start every session with `list_board_processes` (`workspace`): one row per process with its stage, status,
+confirmation, steps, sources and open tickets (on an HQ without it, `list_processes`). A new process starts at the
+stage `mapping` by itself; this skill moves no stage forward. When the main processes are agreed (section 5 done),
+tell Muhammad the workspace is ready for step 3 (wassel-map-app, once for the whole workspace) and step 4 (flows,
+wassel-design-flow).
 
-A stage moves with `set_process_stage` (`id`, `stage`, `version`) only when Muhammad agrees the work has reached it,
-as this skill says below:
-- New processes start at `mapping` by themselves; this skill moves no stage forward. When the main processes are
-  agreed (section 5 done), tell Muhammad the workspace is ready for step 3 (wassel-map-app), done once for the
-  whole workspace.
-- A process at a later stage whose map you change here: say what changed, and that its later work (the agreed
-  flow, test cases) may need another look. Move it back to `mapping` only if Muhammad says so. It changes the
-  process's `version`: read it again before the next save on that process.
-If the connector has no `list_board_processes` or `set_process_stage` (an HQ released before stages), use
-`list_processes` instead, skip the stage moves, and tell Muhammad once.
+**Before changing a step of a process that flows already cover** (the flows are reports whose title starts with
+«تدفق:», linked to the processes they cover: `list_sources` with `kind: "report"`, `search` «تدفق:»): read their
+coverage and fields
+(`get_source`) for the stations that cover the step and the fields that cite it as their reason. Read only those
+parts, never as evidence (rule 1). Tell Muhammad which flows are affected: their stations, and in step 5 their
+comparison and test cases, may need another look (wassel-design-flow, wassel-improve-process). Move the process back
+to `mapping` with `set_process_stage` (`id`, `stage: "mapping"`, `version`) only if Muhammad says so; it changes the
+process's `version`: read it again before the next save on that process.
 
 ## The conversation, in order
 
@@ -85,11 +85,13 @@ when the hand-off has a condition, so no arrow is drawn twice. Link each process
 ### 4. One process at a time
 For each process, with Muhammad:
 - Walk it from the event that starts it (a `start` box) to every way it ends (`start` boxes too: «نهاية: …»).
-- Each step: a short verb phrase in Arabic. Who does it in the note («من: مدير الأملاك»), with how often and any
-  number the sources give.
+- Each step: a short verb phrase in Arabic. Who does it goes in the step's roles, and how often and any number the
+  sources give in its note.
 - Each place the work splits is a `decide` box with a question, and one arrow per answer, each with its word.
-- Conditions, limits and the real exceptions met in the field go in the step's rules. Exceptions matter most: step
-  4 turns them into test cases.
+- Conditions and limits go in the step's rules; the real exceptions met in the field go in its exceptions, one per
+  entry. Flows read them from there: step 4 collects roles from the steps and gives each exception a station, and
+  step 5 turns the exceptions into test cases. Set them with `save_step` (`id`, `roles`, `rules`, `exceptions`,
+  `version`; see `reference/board.md`).
 - A hand-off to another process is an arrow to that process's step (`draw_arrow` across processes).
 - Link each box to its sources as you draw it.
 
@@ -99,7 +101,10 @@ Read it back from `get_board` as a numbered walk-through, then list:
 - decisions with only one answer;
 - missing ends (what happens when it fails, is cancelled, or the person never answers);
 - steps with no one doing them;
-- rules or exceptions a source mentions that are on no box.
+- rules or exceptions a source mentions that are on no box;
+- roles, rules or exceptions written only in a step's note («من: …», «قاعدة: …»): propose moving them into the
+  step's own fields;
+- a decision the notes or sources describe that has no `decide` box.
 Fix each with Muhammad, or leave it as a note box «سؤال مفتوح: …».
 
 ### 6. Operator confirmation
@@ -123,9 +128,11 @@ A short summary in chat: processes, steps, decisions, open questions, boxes with
 ## Tools used (exact names)
 
 Read: `list_workspaces`, `list_board_processes` (`workspace`), `get_board` (`workspace`), `list_processes` (`workspace`), `get_process` (`id`),
-`list_sources` (`kind`, `workspace`, `search`), `get_source` (`id`).
+`list_sources` (`kind`, `workspace`, `search`), `get_source` (`id`; for a flow, only which stations and fields a
+step you change touches).
 Draw: `add_board_process`, `add_board_box`, `draw_arrow`, `link_processes`, `unlink_processes`, `save_box_text`,
-`move_on_board` (arguments in `reference/board.md`).
+`move_on_board`, `save_step` (`id`, `roles`, `rules`, `exceptions`, `version`: a step's roles, rules and exceptions)
+(arguments in `reference/board.md`).
 Stage: `set_process_stage` (`id`, `stage: "mapping"`, `version`), only to move a process back, on Muhammad's word.
 Evidence: `link_source` (`sourceId`, `kind: process | step`, `id`, `note`), `unlink_source`.
 Confirmation: `save_process` (`id`, `confirmed`, `confirmedSource`, `confirmedNote`, `version`).

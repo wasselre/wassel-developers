@@ -57,6 +57,21 @@ export function dataOrigin(env, name = 'APP_DATA_ORIGIN') {
   return url.origin;
 }
 
+/** The `ref` claim of a Supabase key (a JWT); null when it carries none. */
+export function keyRef(key) {
+  const payload = String(key ?? '').trim().split('.')[1];
+  if (!payload) return null;
+  try { const claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')); return typeof claims?.ref === 'string' ? claims.ref : null; } catch { return null; /* Not a JWT. */ }
+}
+
+/**
+ * On its own stack the address no longer names the company, so the keys do: minted with a `ref`
+ * claim equal to APP_PROJECT_REF (docs/cloud-run.md). Throws for a key that names another company or none.
+ */
+export function requireKeyRef(env, name, ref) {
+  if (keyRef(env[name]) !== ref) throw new Error(`${name} does not belong to this deployment's project: its ref claim must be APP_PROJECT_REF.`);
+}
+
 /** The address every Supabase client of this deployment must use: its own stack's, else https://<ref>.supabase.co. */
 export function projectOriginFor(env, ref) {
   return dataOrigin(env) ?? `https://${ref}.supabase.co`;
@@ -84,6 +99,8 @@ export function validateProjectEnv(env) {
   if (environment !== 'production' && !isFakeProjectRef(ref)) {
     throw new Error('Production database settings are prohibited in preview/development. Use a fake project ref (.env.example).');
   }
+  // On its own stack the public key names the company; a production build needs it.
+  if (data && (env.VITE_SUPABASE_ANON_KEY?.trim() || environment === 'production')) requireKeyRef(env, 'VITE_SUPABASE_ANON_KEY', ref);
   if (environment !== 'production' && data && !TEST_HOST.test(new URL(data).hostname)) {
     throw new Error('A real Supabase stack is prohibited in preview/development. Use a test address such as https://fake-data.example.');
   }

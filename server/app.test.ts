@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -28,6 +28,7 @@ const routes: Route[] = [
   { path: '/api/cookies', load: edge(() => { const headers = new Headers(); headers.append('Set-Cookie', 'a=1'); headers.append('Set-Cookie', 'b=2'); return new Response(null, { status: 204, headers }); }) },
   { path: '/api/node', load: async () => ({ default: (req: IncomingMessage, res: ServerResponse) => { res.setHeader('Content-Type', 'text/plain'); res.end(`node ${req.url}`); } }) },
   { path: '/api/broken', load: async () => { throw new Error('missing module'); } },
+  { path: '/api/body-fails', load: edge(() => new Response(new ReadableStream({ pull() { throw new Error('body failed'); } }), { headers: { 'Content-Length': '99' } })) },
 ];
 function middleware(request: Request): Response {
   const url = new URL(request.url);
@@ -96,6 +97,13 @@ describe('the Cloud Run app server', () => {
     expect((await fetch(`${base}/api/unknown`)).status).toBe(404);
     expect(await (await fetch(`${base}/..%2fsecret.txt`)).text()).not.toContain('outside dist');
     expect((await fetch(`${base}/api/broken`)).status).toBe(500);
+    // A body that fails before any byte is logged and answered 500, never a silent reset.
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const failed = await fetch(`${base}/api/body-fails`);
+    expect(failed.status).toBe(500);
+    expect(await failed.json()).toEqual({ error: 'Internal error' });
+    expect(logged).toHaveBeenCalledWith('Response body failed', expect.any(Error));
+    logged.mockRestore();
   });
 
   it('serves a route at its aliases with the address unchanged, extra file headers, a health address and folder index pages', async () => {
@@ -143,6 +151,69 @@ describe('the Cloud Run app server', () => {
     expect(answer.seen).not.toContain('evil.example/api');
     expect(answer.hsts).toBe('max-age=63072000');
     expect((await fetch(`${base}/api/version-none`)).headers.get('strict-transport-security')).toBeNull(); // plain http: none
+  });
+
+  it('cancels the handler\'s stream when the client leaves, even before the handler returns, and adds no listener per wait', async () => {
+    let cancelled = 0;
+    let started!: () => void;
+    const handlerStarted = new Promise<void>(resolve => { started = resolve; });
+    let release!: () => void;
+    const returned = new Promise<void>(resolve => { release = resolve; });
+    const chunk = new Uint8Array(64 * 1024);
+    const endless = () => new ReadableStream<Uint8Array>({ pull(c) { c.enqueue(chunk); }, cancel() { cancelled++; } });
+    let sent = 0;
+    const long = () => new ReadableStream<Uint8Array>({ pull(c) { if (sent++ < 300) c.enqueue(chunk); else c.close(); } });
+    const app = createApp({
+      distDir: dist,
+      routes: [
+        { path: '/api/late', load: edge(async () => { started(); await returned; return new Response(endless()); }) },
+        { path: '/api/long', load: edge(() => new Response(long())) },
+      ],
+    });
+    let mostCloseListeners = 0;
+    const handled: Promise<void>[] = [];
+    const serverClosed: Promise<void>[] = [];
+    const local = createServer((req, res) => {
+      res.on('newListener', event => { if (event === 'close') mostCloseListeners = Math.max(mostCloseListeners, res.listenerCount('close') + 1); });
+      serverClosed.push(new Promise(resolve => res.once('close', () => resolve())));
+      handled.push(app(req, res));
+    });
+    await new Promise<void>(resolve => local.listen(0, '127.0.0.1', resolve));
+    const port = (local.address() as { port: number }).port;
+    const warnings: string[] = [];
+    const onWarning = (warning: Error) => warnings.push(warning.name);
+    process.on('warning', onWarning);
+    const settled = (promise: Promise<void>) => Promise.race([promise.then(() => true), new Promise(resolve => setTimeout(() => resolve(false), 2000))]);
+    try {
+      // The client leaves while the handler is still working; the handler then returns an endless body.
+      const early = httpRequest({ host: '127.0.0.1', port, path: '/api/late' });
+      early.on('error', () => {});
+      early.end();
+      await handlerStarted;
+      early.destroy();
+      await serverClosed[0];
+      release();
+      expect(await settled(handled[0])).toBe(true);
+      expect(cancelled).toBe(1);
+
+      // A slow reader of a long body: many waits for room, never a pile of listeners or a leak warning.
+      mostCloseListeners = 0;
+      const bytes = await new Promise<number>((resolve, reject) => {
+        httpRequest({ host: '127.0.0.1', port, path: '/api/long' }, async response => {
+          let total = 0;
+          for await (const part of response) { total += (part as Buffer).length; await new Promise(r => setTimeout(r, 1)); }
+          resolve(total);
+        }).on('error', reject).end();
+      });
+      expect(bytes).toBe(300 * chunk.length);
+      expect(await settled(handled[1])).toBe(true);
+      expect(mostCloseListeners).toBeLessThanOrEqual(5);
+      expect(warnings).not.toContain('MaxListenersExceededWarning');
+    } finally {
+      process.off('warning', onWarning);
+      release();
+      local.close();
+    }
   });
 
   it('builds one entry per route file, never a helper or a test', () => {

@@ -12,18 +12,18 @@ const host = appOrigin ? new URL(appOrigin).host : new URL(base).host;
 const failures = [];
 const check = (ok, message) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${message}`); if (!ok) failures.push(message); };
 
-function get(path, headers = {}) {
+function get(path, headers = {}, method = 'GET', body = null) {
   const url = new URL(path, base);
   const send = url.protocol === 'https:' ? httpsRequest : httpRequest;
   return new Promise((resolve, reject) => {
-    const req = send(url, { method: 'GET', headers: { host, ...headers } }, (res) => {
+    const req = send(url, { method, headers: { host, ...headers } }, (res) => {
       const chunks = [];
       res.on('data', (chunk) => chunks.push(chunk));
       res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }));
     });
     req.on('error', reject);
     req.setTimeout(30_000, () => req.destroy(new Error(`timeout on ${path}`)));
-    req.end();
+    req.end(body ?? undefined);
   });
 }
 
@@ -56,9 +56,11 @@ const unknown = await get('/api/no-such-route');
 check([404, 503].includes(unknown.status), `an unknown API path is refused (${unknown.status})`);
 
 // Signed-in routes need the server's public key: a made-up token is refused (401), never a server error.
+// These two are in the always-on core module, so no module gate (which needs the service key) answers
+// first, whatever the company: a made-up token cannot delete anything.
 let refusedToken = 0;
-for (const path of ['/api/meta', '/api/whatsapp/session']) {
-  const res = await get(path, { authorization: 'Bearer x' });
+for (const path of ['/api/files/delete', '/api/files/delete-folder']) {
+  const res = await get(path, { authorization: 'Bearer x', 'content-type': 'application/json' }, 'POST', '{}');
   check(res.status !== 500, `${path} with a made-up token is not a server error (${res.status})`);
   if (res.status === 401) refusedToken++;
 }

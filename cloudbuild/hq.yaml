@@ -16,9 +16,10 @@ substitutions:
   _CONTROL_ANON_KEY: ''
   _HQ_PROJECT: ''
   _HQ_SERVICE_ACCOUNT: ''
-  # As in app.yaml: a sandbox test may use _INGRESS=all with _ACCESS=--no-allow-unauthenticated.
+  # As in app.yaml: only through the load balancer, with no invoker check (the organisation forbids allUsers).
+  # A sandbox project outside the Dammam folder may use _INGRESS=all with _ACCESS=--invoker-iam-check.
   _INGRESS: internal-and-cloud-load-balancing
-  _ACCESS: --allow-unauthenticated
+  _ACCESS: --no-invoker-iam-check
 options:
   machineType: E2_HIGHCPU_8
   logging: CLOUD_LOGGING_ONLY
@@ -80,5 +81,5 @@ steps:
         account=(); [ -z "${_HQ_SERVICE_ACCOUNT}" ] || account=(--service-account="${_HQ_SERVICE_ACCOUNT}")
         gcloud run deploy hq --project="${_HQ_PROJECT}" --region="${_REGION}" \
           --image="${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPOSITORY}/wassel-hq:${_TAG}" \
-          --ingress="${_INGRESS}" "${_ACCESS}" --cpu=1 --memory=512Mi --min-instances=0 --max-instances=3 --timeout=60 \
+          --ingress="${_INGRESS}" "${_ACCESS}" --cpu=1 --memory=512Mi --no-cpu-throttling --min-instances=0 --max-instances=3 --timeout=60 \
           "$${account[@]}"

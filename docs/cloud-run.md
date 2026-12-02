@@ -25,6 +25,7 @@ Wassel is moving every company from Supabase and Vercel in Mumbai to Google Clou
 - **`APP_DATA_ORIGIN` set:** that exact address, plain https. Every hosted project, the company's own included, is refused, so a forgotten Mumbai address cannot write to the old database after the switch. `VITE_SUPABASE_READ_URL` (the hosted read replica) must stay unset and is ignored.
 - **Malformed:** everything is refused. There is no fallback to the hosted address.
 - **Outside production** only test addresses are allowed (`.example`, `.test`, `.invalid`, `localhost`), as only fake refs are.
+- **The keys name the company.** A hosted address carries the ref; a stack's address does not. So on a stack, the keys must carry a `ref` claim equal to `APP_PROJECT_REF`, and every guard checks it: the build (`VITE_SUPABASE_ANON_KEY`, required for a production build), the server (`deploymentBound()` and the service client), the browser, the scripts' service client, and each Edge Function's service client. A deployment whose four addresses and keys all name another company's stack is refused.
 
 The browser and the server use the same public address, so the links the server signs (files, sign-in) are links users can open.
 
@@ -77,9 +78,16 @@ The runtime image holds only `dist/` and the bundled server (`server/dist/`), an
 
 **Deploys keep the service's own settings.** `cloudbuild/app.yaml` merges its few fixed settings (`--update-env-vars`) and secrets (`--update-secrets`) into the service. A switch or address set on the service by hand (such as `WAHA_URL` or `MAQSAM_ENABLED`) survives every later deploy.
 
+**How the services run** (`cloudbuild/app.yaml`, `cloudbuild/hq.yaml`):
+- **CPU always on** (`--no-cpu-throttling`). Work after the answer (`waitUntil`) otherwise gets almost no CPU: about 0.5%, measured on the sandbox.
+- **Only through the load balancer** (`--ingress=internal-and-cloud-load-balancing`). The Dammam folder's org policy allows no other ingress.
+- **No invoker check** (`--no-invoker-iam-check`). The organisation forbids granting `allUsers`, so the public load balancer reaches the service this way.
+- **A 900-second limit for the app**, above the 800 seconds its longest routes may take.
+
 ## What the company's stack needs
 
 - **Gateway address.** GoTrue's `API_EXTERNAL_URL` and Storage's public URL are the stack's public address (`APP_DATA_ORIGIN`), so sign-in links and file links point there.
 - **Edge Functions.** The functions container gets `SUPABASE_URL` set to the public address (a self-run stack gives it `http://kong:8000` by default) and the secret `APP_DATA_ORIGIN`. Each function compares the two (`supabase/functions/_shared/projectOrigin.ts`) and refuses to act otherwise. "Verify JWT" is one setting for every function on a self-run stack: it is off, and each function checks the token itself.
-- **Keys.** Mint the stack's anon and service keys with a `ref` claim equal to the company's `APP_PROJECT_REF`, as hosted keys carry one. The AI worker refuses a service key whose `ref` is not its own.
+- **Keys.** Mint the stack's anon and service keys with a `ref` claim equal to the company's `APP_PROJECT_REF`, as hosted keys carry one. Every guard refuses a key whose `ref` is not the company's (the address rule above), and so does the AI worker.
+- **Control's functions** deploy with `--workdir control`, which cannot upload a file outside `control/`. Control has its own copy of the address rule (`control/supabase/functions/_shared/projectOrigin.ts`); `audit-isolation` keeps it identical to the company functions' copy and fails any Control function that imports past `control/`.
 - **Rate limits.** The app's server calls the stack through the load balancer, from Cloud Run's address. A sign-in rate limit on the load balancer must not count those calls as one noisy client.

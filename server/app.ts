@@ -12,7 +12,6 @@ import { createReadStream, existsSync, statSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { extname, join, normalize, sep } from 'node:path';
 import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 
 type Handler = (...args: any[]) => unknown;
 export interface RouteModule { default: Handler; config?: { runtime?: string } }
@@ -164,9 +163,40 @@ async function sendResponse(req: IncomingMessage, res: ServerResponse, response:
   if (cookies.length) res.setHeader('Set-Cookie', cookies);
   if (!response.body) { res.end(); return; }
   if (req.method === 'HEAD') { await response.body.cancel().catch(() => {}); res.end(); return; }
-  // pipeline() destroys the body when the client goes away, which cancels the handler's stream.
-  try { await pipeline(Readable.fromWeb(response.body as import('node:stream/web').ReadableStream), res); }
-  catch { /* The client left or the body failed; the socket is already closed. */ }
+  const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+  // When the client leaves, the handler's stream is cancelled (its read then ends). A client that left
+  // before the handler returned has already had its 'close', so the response's own state is checked too.
+  let left = false;
+  const leave = () => { if (!left) { left = true; reader.cancel().catch(() => {}); } };
+  const onClose = () => { if (!res.writableFinished) leave(); };
+  res.once('close', onClose);
+  try {
+    for (;;) {
+      if (res.destroyed) { leave(); break; }
+      const { done, value } = await reader.read();
+      if (done || left) break;
+      if (!res.write(value)) {
+        // Wait for room or for the client to leave; either way both listeners go, so a long body adds none.
+        await new Promise<void>(resolve => {
+          if (res.destroyed) { resolve(); return; }
+          const settle = () => { res.off('drain', settle); res.off('close', settle); resolve(); };
+          res.on('drain', settle);
+          res.on('close', settle);
+        });
+      }
+    }
+    if (!left) res.end();
+  } catch (error) {
+    if (left) return;
+    // The handler's body failed: logged, and answered 500 if nothing was sent yet, else the connection closes.
+    console.error('Response body failed', error);
+    if (!res.headersSent) {
+      for (const name of res.getHeaderNames()) res.removeHeader(name);
+      fail(res, 500, 'Internal error');
+    } else res.destroy();
+  } finally {
+    res.off('close', onClose);
+  }
 }
 
 /** Vercel refuses a request body above 4.5 MB before any function runs; so does this server. */

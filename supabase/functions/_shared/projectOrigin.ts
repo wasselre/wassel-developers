@@ -12,3 +12,18 @@ export function projectOriginFor(ref: string, dataOrigin = ''): string | null {
     || url.search || url.hash || url.hostname.endsWith('.supabase.co')) return null;
   return url.origin;
 }
+
+/**
+ * On a self-run stack the address no longer names the company, so its keys do: they carry a `ref`
+ * claim equal to APP_PROJECT_REF (docs/cloud-run.md). True for a hosted project (no data origin),
+ * where the address binds it; on a stack, only for a key whose `ref` claim is the company's.
+ */
+export function keyBelongsTo(ref: string, dataOrigin = '', key = ''): boolean {
+  if (!dataOrigin.trim()) return true;
+  const payload = key.trim().split('.')[1];
+  if (!payload || !ref) return false;
+  try {
+    const claims = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(payload.length / 4) * 4, '=')));
+    return claims?.ref === ref;
+  } catch { return false; /* Not a JWT: names no company. */ }
+}

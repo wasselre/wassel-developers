@@ -1,16 +1,18 @@
 /**
  * The Control copy (control-copy.mjs) on two throwaway PGlite databases standing in for OLD (hosted) and
  * NEW (the Dammam stack), with the same small Control schema, a fake storage and a fake project ref.
- * forward brings only the website's missing rows and files, parents first, never changes a row and moves
- * the number sequences past them; back brings everything newer home in foreign-key order with the
- * sign-ins; both refuse the wrong or the same database before reading anything.
+ * back brings NEW's work home in foreign-key order with the sign-ins: newer and unstamped changes, the
+ * CARRY columns of tables with no stamp, and every unique index checked (rewritten rows replaced, any other
+ * clash blocking --apply before a write); it refuses the wrong or the same database before reading anything.
+ * forward was dropped at Switch 1a and is refused.
  */
 import { PGlite } from '@electric-sql/pglite';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  BACK_SKIP, CONTROL_REF, copyControl, insertMissingSql, isNewer, main, parseArgs, planObjects, planRows, readSystemId,
-  Refusal, s3Storage, sameDatabase, setSequenceSql, tableShape, topoOrder, updateNewerSql,
+  BACK_SKIP, CARRY, CONTROL_REF, carrySql, copyControl, deleteRowsSql, insertMissingSql, isNewer, main, parseArgs, planClashes,
+  planObjects, planRows, readSystemId, REPLACE_ON_CLASH, Refusal, s3Storage, sameDatabase, setSequenceSql, tableShape, topoOrder,
+  tuplesSql, updateRowsSql,
 } from './control-copy.mjs';
 import { sha256, signAwsRequest } from './lib/outsideBackup.mjs';
 
@@ -23,8 +25,8 @@ const SINCE = '2026-02-01T00:00:00Z';
 const AFTER = '2026-02-02T00:00:00Z';
 const LATER = '2026-02-03T00:00:00Z';
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
-const [U1, U2, U3, I1, I3, M3, J1, J2, J3, UP1, UP2, UP3, UP4, R1, R3, R5, G1, G2, G3, F1, S1, UP9] =
-  [1, 2, 3, 11, 13, 23, 31, 32, 33, 41, 42, 43, 44, 51, 53, 55, 61, 62, 63, 71, 72, 49].map(id);
+const [U1, U2, U3, U4, I1, I3, M3, J1, J2, UP1, UP2, UP3, R1, R3, R5, G1, G2, G3, F1, S1, SS1, SS2, ST, T1] =
+  [1, 2, 3, 4, 11, 13, 23, 31, 32, 41, 42, 43, 51, 53, 55, 61, 62, 63, 71, 72, 81, 82, 83, 91].map(id);
 
 const SCHEMA = `
 CREATE SCHEMA fleet; CREATE TABLE fleet.identity (ref text PRIMARY KEY, bound_at timestamptz DEFAULT now());
@@ -125,6 +127,35 @@ async function fixture() {
   return { old, neu };
 }
 
+// The review's cases (reviews/W3-PR31-REVIEW.md): a table HQ rewrites, a partial unique index, a key with no stamp, sign-in emails.
+const CLASH_SCHEMA = `
+CREATE UNIQUE INDEX users_email_key ON auth.users (email);
+CREATE TABLE public.hq_dev_flow_station_steps (id uuid PRIMARY KEY, station_id uuid NOT NULL, step_id uuid NOT NULL, UNIQUE (station_id, step_id));
+CREATE TABLE public.fleet_alerts (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, slug text, rule text NOT NULL, level text NOT NULL DEFAULT 'today',
+  state text NOT NULL DEFAULT 'open', opened_at timestamptz NOT NULL DEFAULT now(), last_sent_at timestamptz, closed_at timestamptz, detail jsonb NOT NULL DEFAULT '{}');
+CREATE UNIQUE INDEX fleet_alerts_one_open ON public.fleet_alerts (COALESCE(slug, '*'), rule) WHERE state = 'open';
+CREATE TABLE public.hq_dev_tokens (id uuid PRIMARY KEY, user_id uuid NOT NULL, label text NOT NULL, token_hash text NOT NULL UNIQUE, hint text,
+  created_at timestamptz NOT NULL DEFAULT now(), expires_at timestamptz NOT NULL, last_used_at timestamptz, revoked_at timestamptz);
+INSERT INTO public.hq_dev_flow_station_steps VALUES ('${SS1}', '${ST}', '${S1}');
+INSERT INTO public.fleet_alerts (id, slug, rule, opened_at) OVERRIDING SYSTEM VALUE VALUES (1, 'test', 'health_down', '${BEFORE}');
+INSERT INTO public.hq_dev_tokens (id, user_id, label, token_hash, hint, created_at, expires_at) VALUES ('${T1}', '${U1}', 'laptop', 'hash-t1', 'ab12', '${BEFORE}', '2026-06-01T00:00:00Z');`;
+
+// On NEW after the cutover: a station saved (its step row deleted and inserted again), an alert closed and raised again, a key revoked.
+const CLASH_NEW_AFTER = `
+DELETE FROM public.hq_dev_flow_station_steps WHERE id = '${SS1}';
+INSERT INTO public.hq_dev_flow_station_steps VALUES ('${SS2}', '${ST}', '${S1}');
+UPDATE public.fleet_alerts SET state = 'closed', closed_at = '${AFTER}' WHERE id = 1;
+INSERT INTO public.fleet_alerts (id, slug, rule, opened_at) OVERRIDING SYSTEM VALUE VALUES (2, 'test', 'health_down', '${LATER}');
+UPDATE public.hq_dev_tokens SET revoked_at = '${AFTER}', last_used_at = '${AFTER}' WHERE id = '${T1}';`;
+
+async function clashFixture({ newExtra = '' } = {}) {
+  const old = new PGlite();
+  const neu = new PGlite();
+  await old.exec(`${SCHEMA}\n${COMMON}\n${OLD_AFTER}\n${CLASH_SCHEMA}`);
+  await neu.exec(`${SCHEMA}\n${COMMON}\n${NEW_AFTER}\n${CLASH_SCHEMA}\n${CLASH_NEW_AFTER}\n${newExtra}`);
+  return { old, neu };
+}
+
 /** A fake storage side: bytes in a map; an upload also lists the object in that database's storage.objects. */
 function fakeStorage(db, files = new Map()) {
   const calls = [];
@@ -184,22 +215,54 @@ describe('the pure parts', () => {
     expect(isNewer('1', null)).toBe(false);
   });
 
-  it('plans inserts for missing rows, updates only for newer ones, and counts the rest', () => {
-    const source = [{ key: 'a', hash: '1', stamp: '1' }, { key: 'b', hash: '2', stamp: '5' }, { key: 'c', hash: '3', stamp: '1' }, { key: 'd', hash: '4', stamp: '1' }];
-    const target = [{ key: 'b', hash: 'x', stamp: '4' }, { key: 'c', hash: 'y', stamp: '2' }, { key: 'd', hash: '4', stamp: '1' }];
-    expect(planRows(source, target, { updates: true })).toEqual({ insert: ['a'], update: ['b'], differ: 1, same: 1 });
-    expect(planRows(source, target)).toEqual({ insert: ['a'], update: [], differ: 2, same: 1 });
+  it('updates newer and unstamped changes, leaves an older NEW copy and unstamped tables alone unless carried, and lists rows only on OLD', () => {
+    const source = [
+      { key: 'a', hash: '1', stamp: '1' }, { key: 'b', hash: '2', stamp: '5' }, { key: 'c', hash: '3', stamp: '1' },
+      { key: 'd', hash: '4', stamp: '1' }, { key: 'e', hash: '5', stamp: '7' },
+    ];
+    const target = [
+      { key: 'b', hash: 'x', stamp: '4' }, { key: 'c', hash: 'y', stamp: '2' }, { key: 'd', hash: '4', stamp: '1' },
+      { key: 'e', hash: 'z', stamp: '7' }, { key: 'z', hash: '9', stamp: '1' },
+    ];
+    expect(planRows(source, target, { rule: 'version' })).toEqual({
+      insert: ['a'], update: ['b', 'e'], carry: [], why: { newer: 1, unstamped: 1 }, oldNewer: 1, stamplessDiffer: 0, same: 1, onlyOnTarget: ['z'],
+    });
+    expect(planRows(source, target)).toMatchObject({ insert: ['a'], update: [], carry: [], stamplessDiffer: 3, oldNewer: 0 });
+    expect(planRows(source, target, { carry: true })).toMatchObject({ update: [], carry: ['b', 'c', 'e'], stamplessDiffer: 0 });
     expect(planObjects([{ name: 'p/1' }, { name: 'p/2' }, { name: 'q/3' }], [{ name: 'p/1' }], (o) => o.name.startsWith('p/'))).toEqual([{ name: 'p/2' }]);
   });
 
-  it('builds an anti-join insert that keeps identity values, a guarded update and a forward-only setval', () => {
+  it('finds unique-index clashes against OLD as it will be, replacing only rows gone on NEW in rewritten tables', () => {
+    const t = (key, tuple, hasNull = false) => ({ key, tuple, has_null: hasNull });
+    const base = { targetTuples: [t('o1', '["a"]'), t('o2', '["b"]'), t('o3', '["n"]', true)], planned: new Set(['n1', 'o2', 'n2']) };
+    // n1 takes o1's values (o1 gone on NEW); o2 is rewritten itself, so its old values free up; NULLs are distinct.
+    const sourceTuples = [t('n1', '["a"]'), t('o2', '["c"]'), t('n2', '["n"]', true)];
+    expect(planClashes({ ...base, sourceTuples, sourceKeys: new Set(['n1', 'o2', 'n2']), replaceable: true })).toEqual({ replace: ['o1'], blocked: 0 });
+    expect(planClashes({ ...base, sourceTuples, sourceKeys: new Set(['n1', 'o2', 'n2']), replaceable: false })).toEqual({ replace: [], blocked: 1 });
+    // o1 still exists on NEW (its NEW copy was not planned): never replaced.
+    expect(planClashes({ ...base, sourceTuples, sourceKeys: new Set(['n1', 'o2', 'n2', 'o1']), replaceable: true })).toEqual({ replace: [], blocked: 1 });
+    expect(planClashes({ ...base, sourceTuples: [t('n2', '["n"]', true)], sourceKeys: new Set(['n2']), nullsNotDistinct: true })).toEqual({ replace: [], blocked: 1 });
+    expect(REPLACE_ON_CLASH).toContain('hq_dev_flow_station_steps');
+  });
+
+  it('builds an anti-join insert that keeps identity values, plain updates, carry rules, deletes by key and index reads', () => {
     const shape = { schema: 'public', table: 'hq_applications', key: ['id'], columns: ['id', 'number', 'name'], updatable: ['name'], rule: 'version' };
     const insert = insertMissingSql(shape);
     expect(insert).toContain('INSERT INTO "public"."hq_applications" ("id", "number", "name") OVERRIDING SYSTEM VALUE');
     expect(insert).toContain('WHERE NOT EXISTS (SELECT 1 FROM "public"."hq_applications" AS copy_have WHERE copy_have."id" = copy_src."id")');
     expect(insert).toContain('ON CONFLICT ("id") DO NOTHING');
-    expect(updateNewerSql(shape)).toContain('AND copy_src."version" > copy_dst."version"');
-    expect(updateNewerSql({ ...shape, rule: null })).toBeNull();
+    expect(updateRowsSql(shape)).toContain('SET "name" = copy_src."name"');
+    expect(updateRowsSql(shape)).not.toMatch(/version/);
+    expect(updateRowsSql({ ...shape, updatable: [] })).toBeNull();
+    expect(carrySql(shape)).toBeNull();
+    const tokens = carrySql({ schema: 'public', table: 'hq_dev_tokens', key: ['id'], updatable: ['label', 'revoked_at', 'expires_at', 'last_used_at'] });
+    expect(tokens).toContain('"revoked_at" = coalesce(copy_dst."revoked_at", copy_src."revoked_at")');
+    expect(tokens).toContain('"expires_at" = least(copy_dst."expires_at", copy_src."expires_at")');
+    expect(tokens).not.toContain('"label"');
+    expect(carrySql({ schema: 'public', table: 'fleet_alerts', key: ['id'], updatable: ['state', 'closed_at', 'last_sent_at'] })).toContain(CARRY.fleet_alerts.where);
+    expect(deleteRowsSql(shape)).toMatch(/^DELETE FROM "public"."hq_applications" AS copy_dst USING jsonb_populate_recordset/);
+    expect(tuplesSql({ schema: 'public', table: 'fleet_alerts', key: ['id'] }, { parts: ["COALESCE(slug, '*'::text)", 'rule'], predicate: "state = 'open'::text" }))
+      .toContain(`jsonb_build_array((COALESCE(slug, '*'::text)), (rule))::text AS tuple`);
     expect(setSequenceSql({ schema: 'public', table: 'hq_applications', column: 'number' })).toMatch(/greatest\(\$2::text::bigint, coalesce\(pg_sequence_last_value/);
   });
 
@@ -212,10 +275,9 @@ describe('the pure parts', () => {
     expect(tableShape({ ...target, key: [] }, target)).toMatchObject({ skip: 'no primary key' });
   });
 
-  it('reads its arguments strictly', () => {
-    expect(parseArgs(['forward', '--since', SINCE, '--apply'], REF)).toMatchObject({ mode: 'forward', apply: true, since: SINCE });
-    expect(() => parseArgs(['forward'], REF)).toThrow(/--since/);
-    expect(() => parseArgs(['forward', '--since', '2026-02-01 00:00'], REF)).toThrow(/--since/);
+  it('reads its arguments strictly, and refuses forward, which was dropped', () => {
+    expect(() => parseArgs(['forward', '--since', SINCE, '--apply'], REF)).toThrow(/forward was dropped at Switch 1a/);
+    expect(() => parseArgs(['back', '--since', SINCE], REF)).toThrow(/Unknown argument/);
     expect(() => parseArgs(['back', '--apply'], REF)).toThrow(/--confirm-old/);
     expect(() => parseArgs(['back', '--apply', '--confirm-old', 'fakeotherproject0000'], REF)).toThrow(/--confirm-old/);
     expect(parseArgs(['back', '--apply', '--confirm-old', REF], REF)).toMatchObject({ mode: 'back', apply: true });
@@ -225,91 +287,6 @@ describe('the pure parts', () => {
   it('expects the Control ref that scripts/jobs/review-binding.json names', () => {
     expect(CONTROL_REF).toBe(JSON.parse(readFileSync(new URL('../jobs/review-binding.json', import.meta.url), 'utf8')).ref);
     expect(Object.keys(BACK_SKIP)).toEqual(['control_settings']);
-  });
-});
-
-describe('forward: OLD to NEW', () => {
-  it('plans without writing anything in a dry run', async () => {
-    const { old, neu } = await fixture();
-    const before = await snapshot(neu);
-    const storage = { old: fakeStorage(old, oldFiles()), new: fakeStorage(neu, newFiles()) };
-    const report = await copyControl({ mode: 'forward', since: SINCE, oldDb: old, newDb: neu, ref: REF });
-    expect(report).toMatchObject({ result: 'dry-run', apply: false, files: [{ bucket: 'hq-applications', copy: 2, bytes: 10 }] });
-    expect(report.tables.map((t) => [t.table, t.insert])).toEqual([['public.hq_job_uploads', 1], ['public.hq_applications', 1], ['public.hq_website_requests', 1]]);
-    expect(await snapshot(neu)).toEqual(before);
-    expect(storage.old.calls).toEqual([]);
-    expect(await all(neu, "SELECT pg_sequence_last_value('public.hq_applications_number_seq')::text AS last")).toEqual([{ last: '1' }]);
-  });
-
-  it('copies only missing website rows and their files, parents first, never updating, and moves the numbers on', async () => {
-    const { old, neu } = await fixture();
-    const log = [];
-    const storage = { old: fakeStorage(old, oldFiles()), new: fakeStorage(neu, newFiles()) };
-    const report = await copyControl({ mode: 'forward', apply: true, since: SINCE, oldDb: old, newDb: recorded(neu, log), storage, ref: REF });
-    expect(report.result).toBe('applied');
-    expect(report.tables).toEqual([
-      { table: 'public.hq_job_uploads', insert: 1, update: 0, differ: 0, notCopied: { noApplication: 1, jobNotOnNew: 0 }, inserted: 1, updated: 0 },
-      { table: 'public.hq_applications', insert: 1, update: 0, differ: 1, inserted: 1, updated: 0 },
-      { table: 'public.hq_website_requests', insert: 1, update: 0, differ: 1, notCopied: { deletedOnNew: 1 }, inserted: 1, updated: 0 },
-    ]);
-    expect(report.files).toEqual([{ bucket: 'hq-applications', copy: 2, bytes: 10, copied: 2 }]);
-    expect(report.sequences).toEqual([{ column: 'public.hq_applications.number', value: '2' }, { column: 'public.hq_website_requests.number', value: '3' }]);
-    expect(report.alarm).toMatchObject({ found: false, fleetAudit: { count: 0 }, hqDev: [] });
-
-    // The upload row went in before its application.
-    const inserts = log.filter((sql) => sql.startsWith('INSERT INTO "public"'));
-    expect(inserts.map((sql) => sql.split(' ')[2])).toEqual(['"public"."hq_job_uploads"', '"public"."hq_applications"', '"public"."hq_website_requests"']);
-    // The files of the copied application only, with their types; none already there, none of an unfinished upload.
-    expect(storage.new.calls.map(([op, bucket, name, type, cache]) => [op, bucket, name, type, cache])).toEqual([
-      ['put', 'hq-applications', `${UP2}/L2/cv.pdf`, 'application/pdf', null], ['put', 'hq-applications', `${UP2}/L2/voice.ogg`, 'audio/ogg', 'max-age=0'],
-    ]);
-    // Rows as on OLD, numbers included; the application HQ changed on NEW kept NEW's state; no job, no audit row, no deleted request came over.
-    expect(await all(neu, 'SELECT id::text, number::text, status, version FROM public.hq_applications ORDER BY number')).toEqual([
-      { id: UP1, number: '1', status: 'reviewing', version: 2 }, { id: UP2, number: '2', status: 'new', version: 1 },
-    ]);
-    expect(await all(neu, 'SELECT id::text FROM public.hq_job_uploads ORDER BY id')).toEqual([{ id: UP1 }, { id: UP2 }]);
-    expect(await all(neu, 'SELECT id::text, number::text, status FROM public.hq_website_requests ORDER BY number')).toEqual([
-      { id: R1, number: '1', status: 'contacted' }, { id: R5, number: '3', status: 'new' },
-    ]);
-    expect(await all(neu, 'SELECT slug FROM public.hq_jobs')).toEqual([{ slug: 'job-one' }]);
-    expect(await all(neu, 'SELECT count(*)::int AS n FROM public.fleet_audit')).toEqual([{ n: 4 }]);
-    // A plain insert on NEW afterwards takes the next number, not a copied one.
-    await neu.exec(`INSERT INTO public.hq_job_uploads (id, job_id, fingerprint) VALUES ('${UP9}', '${J1}', 'f9');
-      INSERT INTO public.hq_applications (id, job_id, name) VALUES ('${UP9}', '${J1}', 'Applicant Nine');
-      INSERT INTO public.hq_website_requests (name) VALUES ('Visitor Next');`);
-    expect(await all(neu, `SELECT number::text FROM public.hq_applications WHERE id = '${UP9}'`)).toEqual([{ number: '3' }]);
-    expect(await all(neu, "SELECT number::text FROM public.hq_website_requests WHERE name = 'Visitor Next'")).toEqual([{ number: '4' }]);
-
-    // A second run finds nothing left to copy.
-    const again = await copyControl({ mode: 'forward', apply: true, since: SINCE, oldDb: old, newDb: neu, storage, ref: REF });
-    expect(again.tables.map((t) => t.inserted)).toEqual([0, 0, 0]);
-    expect(again.files).toEqual([{ bucket: 'hq-applications', copy: 0, bytes: 0, copied: 0 }]);
-  });
-
-  it('sounds the alarm for an audit row not written by the website, and for new hq_dev work on OLD', async () => {
-    const { old, neu } = await fixture();
-    await old.exec(`INSERT INTO public.fleet_audit (at, actor, action) VALUES ('${AFTER}', '${U1}', 'hq_job_saved'), ('${BEFORE}', '${U2}', 'hq_job_saved');`);
-    let report = await copyControl({ mode: 'forward', since: SINCE, oldDb: old, newDb: neu, ref: REF });
-    expect(report.alarm).toMatchObject({ found: true, fleetAudit: { count: 1, rows: [{ actor: U1, action: 'hq_job_saved', at: '2026-02-02 00:00:00+00' }] }, hqDev: [] });
-
-    const fresh = await fixture();
-    await fresh.old.exec(`INSERT INTO public.hq_dev_goals (id, title, created_at, updated_at) VALUES ('${G3}', 'Made on OLD', '${AFTER}', '${AFTER}');`);
-    report = await copyControl({ mode: 'forward', since: SINCE, oldDb: fresh.old, newDb: fresh.neu, ref: REF });
-    expect(report.alarm).toMatchObject({ found: true, fleetAudit: { count: 0 }, hqDev: [{ table: 'public.hq_dev_goals', count: 1 }] });
-  });
-
-  it('holds back an application whose job is not on NEW, and says so', async () => {
-    const { old, neu } = await fixture();
-    await old.exec(`INSERT INTO public.hq_jobs (id, slug) VALUES ('${J3}', 'job-three');
-      INSERT INTO public.hq_job_uploads (id, job_id, fingerprint, created_at) VALUES ('${UP4}', '${J3}', 'f4', '${AFTER}');
-      INSERT INTO public.hq_applications (id, job_id, name, updated_at) VALUES ('${UP4}', '${J3}', 'Applicant Four', '${AFTER}');
-      INSERT INTO storage.objects (bucket_id, name, metadata) VALUES ('hq-applications', '${UP4}/L4/cv.pdf', '{"mimetype": "application/pdf", "size": 1}');`);
-    const storage = { old: fakeStorage(old, new Map([...oldFiles(), [`hq-applications/${UP4}/L4/cv.pdf`, Buffer.from('4')]])), new: fakeStorage(neu, newFiles()) };
-    const report = await copyControl({ mode: 'forward', apply: true, since: SINCE, oldDb: old, newDb: neu, storage, ref: REF });
-    expect(report.alarm.waiting).toEqual({ applications: 1, why: 'their job is not on NEW' });
-    expect(report.tables[1]).toMatchObject({ insert: 1, notCopied: { jobNotOnNew: 1 } });
-    expect(await all(neu, `SELECT count(*)::int AS n FROM public.hq_applications WHERE id = '${UP4}'`)).toEqual([{ n: 0 }]);
-    expect(storage.new.calls.some(([, , name]) => name.startsWith(UP4))).toBe(false);
   });
 });
 
@@ -336,11 +313,13 @@ describe('back: NEW to OLD', () => {
     expect(await snapshot(old)).toEqual(before);
   });
 
-  it('inserts what OLD lacks in foreign-key order, updates only newer rows, copies the sign-ins and files, and deletes nothing', async () => {
+  it('inserts what OLD lacks in foreign-key order, updates newer rows, copies the sign-ins and files, and reports what it leaves', async () => {
     const { old, neu } = await fixture();
     const storage = { old: fakeStorage(old, oldFiles()), new: fakeStorage(neu, newFiles()) };
     const dry = await copyControl({ mode: 'back', oldDb: old, newDb: neu, ref: REF });
     expect(dry.result).toBe('dry-run');
+    // OLD's own newer copies (a user, a goal) and the colliding audit row (no stamp) are left, and need a look.
+    expect(dry.attention).toEqual({ oldNewer: 2, stamplessDiffer: 1, blockedClashes: 0 });
     const report = await copyControl({ mode: 'back', apply: true, confirmOld: REF, oldDb: old, newDb: neu, storage, ref: REF });
     expect(report.result).toBe('applied');
     expect(report.tables.map((t) => t.table)).toEqual([
@@ -348,12 +327,13 @@ describe('back: NEW to OLD', () => {
       'public.fleet_audit', 'public.fleet_operators', 'public.hq_dev_flows', 'public.hq_dev_steps', 'public.hq_dev_goals',
       'public.hq_dev_goal_updates', 'public.hq_jobs', 'public.hq_job_uploads', 'public.hq_applications', 'public.hq_website_requests',
     ]);
-    const counts = Object.fromEntries(report.tables.map((t) => [t.table, [t.inserted, t.updated, t.differ]]));
+    const counts = Object.fromEntries(report.tables.map((t) => [t.table, [t.inserted, t.updated, t.oldNewer ?? 0, t.stamplessDiffer ?? 0, t.onlyOnOld ?? 0]]));
     expect(counts).toEqual({
-      'auth.users': [1, 1, 1], 'auth.identities': [1, 0, 0], 'auth.mfa_factors': [1, 0, 0],
-      'public.fleet_audit': [1, 0, 1], 'public.fleet_operators': [1, 0, 0], 'public.hq_dev_flows': [1, 0, 0], 'public.hq_dev_steps': [1, 0, 0],
-      'public.hq_dev_goals': [1, 1, 1], 'public.hq_dev_goal_updates': [1, 0, 0], 'public.hq_jobs': [0, 0, 0], 'public.hq_job_uploads': [0, 0, 0],
-      'public.hq_applications': [0, 1, 0], 'public.hq_website_requests': [0, 1, 0],
+      'auth.users': [1, 1, 1, 0, 0], 'auth.identities': [1, 0, 0, 0, 0], 'auth.mfa_factors': [1, 0, 0, 0, 0],
+      'public.fleet_audit': [1, 0, 0, 1, 0], 'public.fleet_operators': [1, 0, 0, 0, 0], 'public.hq_dev_flows': [1, 0, 0, 0, 0],
+      'public.hq_dev_steps': [1, 0, 0, 0, 0], 'public.hq_dev_goals': [1, 1, 1, 0, 0], 'public.hq_dev_goal_updates': [1, 0, 0, 0, 0],
+      'public.hq_jobs': [0, 0, 0, 0, 1], 'public.hq_job_uploads': [0, 0, 0, 0, 2], 'public.hq_applications': [0, 1, 0, 0, 1],
+      'public.hq_website_requests': [0, 1, 0, 0, 2],
     });
     expect(report.cycles).toEqual([{ table: 'hq_dev_flows', before: 'hq_dev_steps', constraint: 'hq_dev_flows_start' }]);
     expect(report.skipped).toEqual([
@@ -382,7 +362,7 @@ describe('back: NEW to OLD', () => {
     expect(await all(old, 'SELECT start_step::text FROM public.hq_dev_flows')).toEqual([{ start_step: S1 }]);
     expect(await all(old, 'SELECT key FROM public.control_settings')).toEqual([{ key: 'monitor_schedule' }]);
     expect(await all(old, 'SELECT count(*)::int AS n FROM public.hq_dev_notes')).toEqual([{ n: 0 }]);
-    // NEW's audit row 3 collides with the website's row 3 on OLD: kept as OLD's and counted under differ.
+    // NEW's audit row 3 collides with the website's row 3 on OLD: no stamp, so kept as OLD's and counted (stamplessDiffer).
     expect(await all(old, 'SELECT id::int, action FROM public.fleet_audit ORDER BY id')).toEqual([
       { id: 1, action: 'hq_job_saved' }, { id: 2, action: 'website_request_received' }, { id: 3, action: 'website_request_received' }, { id: 4, action: 'hq_application_updated' },
     ]);
@@ -397,6 +377,49 @@ describe('back: NEW to OLD', () => {
     const printed = JSON.stringify(report);
     for (const secret of ['hash-u1-new', 'hash-u3-secret', 'totp-secret-u3', 'three@example.invalid']) expect(printed).not.toContain(secret);
   });
+
+  it('replaces a rewritten row on its natural key, carries a closed alert and a revoked key, and clashes with nothing', async () => {
+    const { old, neu } = await clashFixture();
+    const dry = await copyControl({ mode: 'back', oldDb: old, newDb: neu, ref: REF });
+    const table = (report, name) => report.tables.find((t) => t.table === name);
+    expect(table(dry, 'public.hq_dev_flow_station_steps')).toMatchObject({
+      insert: 1, replace: 1, clashes: [{ index: 'hq_dev_flow_station_steps_station_id_step_id_key', replace: 1, blocked: 0 }],
+    });
+    expect(table(dry, 'public.hq_dev_flow_station_steps').onlyOnOld).toBeUndefined();
+    // The alert closed on NEW frees fleet_alerts_one_open for the new open one: carried, not a clash.
+    expect(table(dry, 'public.fleet_alerts')).toMatchObject({ insert: 1, carry: 1 });
+    expect(table(dry, 'public.fleet_alerts').clashes).toBeUndefined();
+    expect(table(dry, 'public.hq_dev_tokens')).toMatchObject({ insert: 0, carry: 1 });
+    expect(dry.attention.blockedClashes).toBe(0);
+
+    const storage = { old: fakeStorage(old, oldFiles()), new: fakeStorage(neu, newFiles()) };
+    const report = await copyControl({ mode: 'back', apply: true, confirmOld: REF, oldDb: old, newDb: neu, storage, ref: REF });
+    expect(report.result).toBe('applied');
+    expect(table(report, 'public.hq_dev_flow_station_steps')).toMatchObject({ replaced: 1, inserted: 1 });
+    expect(await all(old, 'SELECT id::text, station_id::text, step_id::text FROM public.hq_dev_flow_station_steps')).toEqual([{ id: SS2, station_id: ST, step_id: S1 }]);
+    expect(await all(old, 'SELECT id::int, state, closed_at IS NOT NULL AS closed FROM public.fleet_alerts ORDER BY id')).toEqual([
+      { id: 1, state: 'closed', closed: true }, { id: 2, state: 'open', closed: false },
+    ]);
+    // The key revoked on NEW is revoked on OLD; its expiry is never extended.
+    expect(await all(old, `SELECT revoked_at IS NOT NULL AS revoked, last_used_at IS NOT NULL AS used, expires_at::text FROM public.hq_dev_tokens WHERE id = '${T1}'`))
+      .toEqual([{ revoked: true, used: true, expires_at: '2026-06-01 00:00:00+00' }]);
+  });
+
+  it('blocks --apply on a clash it may not resolve, before writing anything, and shows it in the dry run', async () => {
+    // A new sign-in on NEW with the email that OLD's user two still has there (OLD's copy of that user is newer).
+    const { old, neu } = await clashFixture({ newExtra: `INSERT INTO auth.users (id, email, encrypted_password, created_at, updated_at)
+      VALUES ('${U4}', 'two-old@example.invalid', 'hash-u4', '${AFTER}', '${AFTER}');` });
+    const dry = await copyControl({ mode: 'back', oldDb: old, newDb: neu, ref: REF });
+    expect(dry.tables.find((t) => t.table === 'auth.users').clashes).toEqual([{ index: 'users_email_key', replace: 0, blocked: 1 }]);
+    expect(dry.attention.blockedClashes).toBe(1);
+    const before = await snapshot(old);
+    const storage = { old: fakeStorage(old, oldFiles()), new: fakeStorage(neu, newFiles()) };
+    await expect(copyControl({ mode: 'back', apply: true, confirmOld: REF, oldDb: old, newDb: neu, storage, ref: REF }))
+      .rejects.toThrow(/Unique-index clashes block the way back \(nothing written\): auth\.users users_email_key/);
+    expect(await snapshot(old)).toEqual(before);
+    expect(storage.new.calls).toEqual([]);
+    expect(await all(old, 'SELECT count(*)::int AS n FROM public.hq_dev_flow_station_steps')).toEqual([{ n: 1 }]);
+  });
 });
 
 describe('refusals before any read', () => {
@@ -406,20 +429,20 @@ describe('refusals before any read', () => {
     const { old, neu } = await fixture();
     await neu.exec("UPDATE fleet.identity SET ref = 'fakeotherproject0000'");
     const log = [];
-    await expect(copyControl({ mode: 'forward', since: SINCE, oldDb: recorded(old, log), newDb: recorded(neu, log), ref: REF }))
+    await expect(copyControl({ mode: 'back', oldDb: recorded(old, log), newDb: recorded(neu, log), ref: REF }))
       .rejects.toThrow(`NEW: This database is bound to fakeotherproject0000, not ${REF}`);
     expect(touchedData(log)).toEqual([]);
   });
 
   it('refuses a database with no identity, and the same database twice', async () => {
     const bare = new PGlite();
-    await expect(copyControl({ mode: 'forward', since: SINCE, oldDb: bare, newDb: bare, ref: REF })).rejects.toThrow(/OLD: This database is bound to no company/);
+    await expect(copyControl({ mode: 'back', oldDb: bare, newDb: bare, ref: REF })).rejects.toThrow(/OLD: This database is bound to no company/);
     const { old, neu } = await fixture();
     const log = [];
     await expect(copyControl({ mode: 'back', oldDb: recorded(old, log), newDb: recorded(old, log), ref: REF })).rejects.toThrow(/same database/);
     expect(touchedData(log)).toEqual([]);
     // Two connections that report one system identifier are one database too.
-    await expect(copyControl({ mode: 'forward', since: SINCE, oldDb: old, newDb: neu, ref: REF, systemIdOf: async () => ({ system: '7', started: null }) }))
+    await expect(copyControl({ mode: 'back', oldDb: old, newDb: neu, ref: REF, systemIdOf: async () => ({ system: '7', started: null }) }))
       .rejects.toBeInstanceOf(Refusal);
     expect(sameDatabase(await readSystemId(old), await readSystemId(neu))).toBe(false);
     expect(sameDatabase({ system: null, started: '1 postgres' }, { system: '5', started: '1 postgres' })).toBe(true);
@@ -474,17 +497,22 @@ describe('the command', () => {
   };
   const io = () => { const lines = { out: [], error: [] }; return { lines, out: (t) => lines.out.push(t), error: (t) => lines.error.push(t) }; };
 
-  it('runs forward from the environment, prints JSON and exits 3 on an alarm', async () => {
+  it('refuses forward before connecting, and runs the way back from the environment, exiting 3 when something needs a look', async () => {
+    const connectFn = vi.fn();
+    let run = io();
+    expect(await main(['forward', '--since', SINCE], { env: ENV, ref: REF, connectFn, out: run.out, error: run.error })).toBe(2);
+    expect(run.lines.error.join('\n')).toContain('forward was dropped at Switch 1a');
+    expect(connectFn).not.toHaveBeenCalled();
+
     const { old, neu } = await fixture();
-    await old.exec(`INSERT INTO public.fleet_audit (at, actor, action) VALUES ('${AFTER}', '${U1}', 'hq_dev_saved')`);
-    const { lines, out, error } = io();
+    run = io();
     const storageFor = vi.fn(({ endpoint }) => (endpoint.includes('old') ? fakeStorage(old, oldFiles()) : fakeStorage(neu, newFiles())));
-    const code = await main(['forward', '--since', SINCE, '--apply'], {
-      env: ENV, ref: REF, out, error, storageFor, disconnect: async () => {},
+    const code = await main(['back', '--apply', '--confirm-old', REF], {
+      env: ENV, ref: REF, out: run.out, error: run.error, storageFor, disconnect: async () => {},
       connectFn: async (url) => (url === ENV.CONTROL_OLD_DB_URL ? old : neu),
     });
     expect(code).toBe(3);
-    expect(JSON.parse(lines.out[0])).toMatchObject({ mode: 'forward', result: 'applied', alarm: { found: true } });
+    expect(JSON.parse(run.lines.out[0])).toMatchObject({ mode: 'back', result: 'applied', attention: { oldNewer: 2, stamplessDiffer: 1, blockedClashes: 0 } });
     expect(storageFor.mock.calls.map(([o]) => [o.endpoint, o.region])).toEqual([[ENV.CONTROL_OLD_S3_ENDPOINT, 'ap-south-1'], [ENV.CONTROL_NEW_S3_ENDPOINT, 'me-central2']]);
   });
 

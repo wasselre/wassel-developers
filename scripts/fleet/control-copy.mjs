@@ -3,26 +3,32 @@
  * Copies Control's data between its two homes while Control moves from hosted Supabase (OLD) to its own
  * Supabase stack in Dammam (NEW). Both are the same project: fleet.identity holds CONTROL_REF on each.
  *
- *   node scripts/fleet/control-copy.mjs forward --since <ISO time> [--apply]
  *   node scripts/fleet/control-copy.mjs back [--apply --confirm-old <Control's ref>]
  *
- * forward (OLD → NEW, hourly from a timer): what the public website still writes into OLD. Job applications
- * with their upload rows and their files (bucket hq-applications), and website meeting requests. A row
- * missing on NEW is inserted; a row already on NEW is never changed, and a request HQ deleted on NEW (its
- * audit row says so) is not brought back. Then the alarm: any audit row on OLD after --since (the cutover)
- * not written by the website, or any hq_dev_* row created or changed on OLD after it, is printed and the
- * exit code is 3; so is an application held back because its job is not on NEW.
+ * back (NEW → OLD), the way back after Switch 1a: every public table but BACK_SKIP, in foreign-key order, the
+ * sign-ins (auth.users, auth.identities, auth.mfa_factors) and the files in hq-dev and hq-applications. OLD has
+ * been locked since the switch (no operators, no timers, no callers), so a difference is work done on NEW:
+ *  - a row missing on OLD is inserted;
+ *  - a row on both with other contents is updated when NEW's copy is newer by version or updated_at
+ *    (newerRule), and also when both stamps are equal (a write on NEW that bumped neither: board positions,
+ *    ticket order); an OLD copy that is newer is left and reported (oldNewer: exit 3);
+ *  - tables with no stamp: the CARRY rules bring what must not be lost one way (a key revoked on NEW stays
+ *    revoked, an alert closed on NEW is closed); any other difference in a table with no stamp is left and
+ *    reported (stamplessDiffer: exit 3), never written over blindly;
+ *  - every unique index besides the primary key is checked against OLD as it will be after the copy. A NEW
+ *    row whose values an OLD row holds under another key clashes. When that OLD row is gone on NEW (deleted
+ *    there) and its table is rewritten in full by HQ (REPLACE_ON_CLASH), it is replaced: deleted on OLD before
+ *    the NEW row goes in. Any other clash blocks --apply before anything is written; the dry run lists it;
+ *  - rows only on OLD (deleted on NEW) are otherwise kept and counted (onlyOnOld).
+ * Writing needs --apply --confirm-old with Control's ref typed again.
  *
- * back (NEW → OLD), the way back: every public table but BACK_SKIP, in foreign-key order, the sign-ins
- * (auth.users, auth.identities, auth.mfa_factors) and the files in hq-dev and hq-applications. A row
- * missing on OLD is inserted; a row on both is updated only when NEW's copy is newer (newerRule); nothing
- * is deleted. Writing needs --apply --confirm-old with Control's ref typed again.
+ * forward (OLD → NEW, hourly) was dropped at Switch 1a: the callers were repointed and catch-up.sh ran once.
  *
- * Both modes print their plan as JSON and change nothing without --apply. Before any data is read, both
- * databases must prove they are Control (fleet.identity) and two different databases. The rows go in one
- * transaction on the database being written; a failure rolls it back. Files go first (S3 protocol), so a
- * row never arrives before its file; a file copied by a run that then fails stays, and is not copied
- * again. The summary holds counts only: never row contents, keys or connection strings.
+ * It prints its plan as JSON and changes nothing without --apply. Before any data is read, both databases must
+ * prove they are Control (fleet.identity) and two different databases. The rows go in one transaction on OLD; a
+ * failure rolls it back. Files go first (S3 protocol), so a row never arrives before its file; a file copied by a
+ * run that then fails stays, and is not copied again. The summary holds counts only: never row contents, keys or
+ * connection strings.
  *
  * Environment (filled from Secret Manager by the caller; values are never printed):
  *   CONTROL_OLD_DB_URL, CONTROL_NEW_DB_URL          Postgres connection strings (direct or session pooler)
@@ -31,7 +37,8 @@
  *                                                   the stacks' S3 storage addresses (…/storage/v1/s3) and
  *                                                   keys; needed with --apply only
  *
- * Exit codes: 0 done, 1 failed (database writes rolled back), 2 refused (usage, identity, schema), 3 alarm.
+ * Exit codes: 0 done, 1 failed (database writes rolled back), 2 refused (usage, identity, schema, a blocked clash),
+ * 3 attention (oldNewer, stamplessDiffer or a blocked clash in a dry run: read the summary).
  */
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -41,9 +48,6 @@ import { sha256, signAwsRequest } from './lib/outsideBackup.mjs';
 
 /** Control's project ref (wd-control). scripts/jobs/review-binding.json names the same one; a test keeps them equal. */
 export const CONTROL_REF = 'kaosxpbflwxggptcfwyr';
-
-/** What the website writes into OLD, parents first: an application's upload row before the application. */
-export const FORWARD_TABLES = ['hq_job_uploads', 'hq_applications', 'hq_website_requests'];
 
 /**
  * Public tables the way back leaves alone, and why. Everything else in public is copied.
@@ -55,17 +59,42 @@ export const BACK_SKIP = Object.freeze({
   control_settings: "each stack's own switches and timers; OLD keeps its own",
 });
 
+/**
+ * Public tables with no version or updated_at whose changes on NEW must reach OLD anyway, column by column and one
+ * way only. `set` maps a column to its new value (copy_dst: OLD's row, copy_src: NEW's); `where` limits the rows.
+ */
+export const CARRY = Object.freeze({
+  hq_dev_tokens: {
+    why: 'a key revoked or shortened on NEW stays so on OLD',
+    set: {
+      revoked_at: 'coalesce(copy_dst."revoked_at", copy_src."revoked_at")',
+      expires_at: 'least(copy_dst."expires_at", copy_src."expires_at")',
+      last_used_at: 'greatest(copy_dst."last_used_at", copy_src."last_used_at")',
+    },
+  },
+  fleet_alerts: {
+    why: 'an alert closed on NEW is closed on OLD',
+    set: { state: 'copy_src."state"', closed_at: 'copy_src."closed_at"', last_sent_at: 'greatest(copy_dst."last_sent_at", copy_src."last_sent_at")' },
+    where: `copy_dst."state" = 'open' AND copy_src."state" <> 'open'`,
+  },
+});
+
+/**
+ * Public tables HQ rewrites in full on a save (it deletes a parent's rows and inserts them again with new ids), so a
+ * row deleted on NEW whose natural key a new row now holds is replaced on OLD. No other table refers to them.
+ */
+export const REPLACE_ON_CLASH = Object.freeze(['hq_dev_edges', 'hq_dev_flow_questions', 'hq_dev_flow_station_steps', 'hq_dev_goal_links', 'hq_dev_process_links']);
+
 /** Sign-ins copied back, users first (the other two point at auth.users). */
 export const AUTH_TABLES = ['users', 'identities', 'mfa_factors'];
 export const BACK_BUCKETS = ['hq-dev', 'hq-applications'];
-export const FORWARD_BUCKET = 'hq-applications';
 
 export const DB_ENV = ['CONTROL_OLD_DB_URL', 'CONTROL_NEW_DB_URL'];
 export const S3_ENV = ['OLD', 'NEW'].flatMap((side) => ['ENDPOINT', 'REGION', 'KEY_ID', 'SECRET'].map((part) => `CONTROL_${side}_S3_${part}`));
 
 const USAGE = `Usage:
-  node scripts/fleet/control-copy.mjs forward --since <ISO time with zone> [--apply]
   node scripts/fleet/control-copy.mjs back [--apply --confirm-old <Control's ref>]`;
+const FORWARD_DROPPED = 'forward was dropped at Switch 1a: the callers were repointed to the new Control and catch-up.sh ran once. Only back is supported.';
 
 /** A refusal: nothing was written, and the caller must change something first (exit 2). */
 export class Refusal extends Error {}
@@ -100,22 +129,53 @@ export function isNewer(sourceStamp, targetStamp) {
 }
 
 /**
- * Compares one table's rows ({ key, hash, stamp }) on both sides. Missing on the target: insert. On both
- * with other contents: update when `updates` and the source is newer, else counted as `differ` and left.
+ * Compares one table's rows ({ key, hash, stamp }) on both sides (source NEW, target OLD). Missing on the target:
+ * insert. On both with other contents:
+ *  - with a stamp rule: update when the source is newer or both stamps are equal (a write that bumped neither);
+ *    the target newer is `oldNewer`, left alone;
+ *  - without one: `carry` when the table has CARRY rules (`carry: true`), else `stamplessDiffer`, left alone.
+ * `onlyOnTarget`: keys the source no longer has (deleted on NEW).
  */
-export function planRows(sourceRows, targetRows, { updates = false } = {}) {
+export function planRows(sourceRows, targetRows, { rule = null, carry = false } = {}) {
   const target = new Map(targetRows.map((row) => [row.key, row]));
-  const plan = { insert: [], update: [], differ: 0, same: 0 };
+  const plan = { insert: [], update: [], carry: [], why: { newer: 0, unstamped: 0 }, oldNewer: 0, stamplessDiffer: 0, same: 0, onlyOnTarget: [] };
+  const sourceKeys = new Set();
   for (const row of sourceRows) {
+    sourceKeys.add(row.key);
     const there = target.get(row.key);
     if (!there) plan.insert.push(row.key);
     else if (row.hash === there.hash) plan.same += 1;
-    else if (updates && isNewer(row.stamp, there.stamp)) plan.update.push(row.key);
-    else plan.differ += 1;
+    else if (!rule) { if (carry) plan.carry.push(row.key); else plan.stamplessDiffer += 1; }
+    else if (isNewer(row.stamp, there.stamp)) { plan.update.push(row.key); plan.why.newer += 1; }
+    else if (isNewer(there.stamp, row.stamp)) plan.oldNewer += 1;
+    else { plan.update.push(row.key); plan.why.unstamped += 1; }
   }
-  plan.insert.sort();
-  plan.update.sort();
+  plan.onlyOnTarget = targetRows.filter((row) => !sourceKeys.has(row.key)).map((row) => row.key).sort();
+  for (const list of [plan.insert, plan.update, plan.carry]) list.sort();
   return plan;
+}
+
+/**
+ * Which planned rows would break one unique index of the target (other than its primary key), with the target as it
+ * will be after the plan: its own rows except the ones the plan rewrites (`planned`), plus the source's planned rows.
+ * Rows are { key, tuple, has_null } (tuplesSql); a tuple with a NULL clashes only under NULLS NOT DISTINCT. A planned
+ * row whose tuple another target row holds clashes: that row is replaced when it is gone from the source
+ * (`sourceKeys`) and the table is `replaceable`; otherwise the clash is `blocked`.
+ */
+export function planClashes({ targetTuples, sourceTuples, planned, sourceKeys, replaceable = false, nullsNotDistinct = false }) {
+  const counts = (row) => nullsNotDistinct || !row.has_null;
+  const holders = new Map();
+  for (const row of targetTuples) if (!planned.has(row.key) && counts(row)) holders.set(row.tuple, row.key);
+  const replace = new Set();
+  let blocked = 0;
+  for (const row of sourceTuples) {
+    if (!planned.has(row.key) || !counts(row)) continue;
+    const holder = holders.get(row.tuple);
+    if (holder === undefined || holder === row.key) continue;
+    if (replaceable && !sourceKeys.has(holder)) replace.add(holder);
+    else blocked += 1;
+  }
+  return { replace: [...replace].sort(), blocked };
 }
 
 /** Storage objects ({ name, … }) on the source, kept by `keep`, that the target does not have. */
@@ -243,15 +303,55 @@ ON CONFLICT (${key.map(ident).join(', ')}) DO NOTHING
 RETURNING 1`;
 }
 
-/** Updates the target's rows from $1 only where the source's copy is newer by the rule; null when nothing may change. */
-export function updateNewerSql({ schema, table, updatable, key, rule }) {
-  if (!rule || !updatable.length) return null;
+const keyMatch = (key) => key.map((column) => `copy_dst.${ident(column)} = copy_src.${ident(column)}`).join(' AND ');
+
+/** Overwrites the target's rows in $1 (the planned updates) with the source's columns; null when none may change. */
+export function updateRowsSql({ schema, table, updatable, key }) {
+  if (!updatable.length) return null;
   const name = qualified(schema, table);
   return `UPDATE ${name} AS copy_dst SET ${updatable.map((column) => `${ident(column)} = copy_src.${ident(column)}`).join(', ')}
 FROM jsonb_populate_recordset(NULL::${name}, $1::text::jsonb) AS copy_src
-WHERE ${key.map((column) => `copy_dst.${ident(column)} = copy_src.${ident(column)}`).join(' AND ')}
-  AND copy_src.${ident(rule)} > copy_dst.${ident(rule)}
+WHERE ${keyMatch(key)}
 RETURNING 1`;
+}
+
+/** A table's CARRY rule as an update of the target's rows in $1; null without a rule or a column to set. */
+export function carrySql({ schema, table, key, updatable }) {
+  const rule = schema === 'public' ? CARRY[table] : undefined;
+  const set = rule ? Object.entries(rule.set).filter(([column]) => updatable.includes(column)) : [];
+  if (!set.length) return null;
+  const name = qualified(schema, table);
+  return `UPDATE ${name} AS copy_dst SET ${set.map(([column, value]) => `${ident(column)} = ${value}`).join(', ')}
+FROM jsonb_populate_recordset(NULL::${name}, $1::text::jsonb) AS copy_src
+WHERE ${keyMatch(key)}${rule.where ? ` AND ${rule.where}` : ''}
+RETURNING 1`;
+}
+
+/** Deletes the target's rows whose keys are in $1 (a JSON array of key objects): only rows replaced on a clash. */
+export function deleteRowsSql({ schema, table, key }) {
+  const name = qualified(schema, table);
+  return `DELETE FROM ${name} AS copy_dst USING jsonb_populate_recordset(NULL::${name}, $1::text::jsonb) AS copy_src
+WHERE ${keyMatch(key)}
+RETURNING 1`;
+}
+
+/** Every unique index of a schema but the primary keys: its parts (columns or expressions, as SQL), predicate and NULLs rule. */
+export const UNIQUE_INDEXES_SQL = `SELECT c.relname AS table, ic.relname AS name,
+  (SELECT json_agg(pg_get_indexdef(i.indexrelid, k, true) ORDER BY k) FROM generate_series(1, i.indnkeyatts) AS k) AS parts,
+  pg_get_expr(i.indpred, i.indrelid) AS predicate, i.indnullsnotdistinct AS nulls_not_distinct
+FROM pg_index i JOIN pg_class c ON c.oid = i.indrelid JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_class ic ON ic.oid = i.indexrelid
+WHERE n.nspname = $1::text AND i.indisunique AND NOT i.indisprimary AND i.indisvalid
+ORDER BY 1, 2`;
+
+/**
+ * One unique index's values per row of a table ({ key, tuple, has_null }), read on either side with the target's
+ * index definition: only rows its predicate covers. No alias, so the index's own SQL resolves its column names.
+ */
+export function tuplesSql({ schema, table, key }, { parts, predicate }) {
+  const keyJson = `jsonb_build_object(${key.map((name) => `${literal(name)}, ${ident(name)}`).join(', ')})::text`;
+  return `SELECT ${keyJson} AS key, jsonb_build_array(${parts.map((part) => `(${part})`).join(', ')})::text AS tuple,
+  (${parts.map((part) => `(${part}) IS NULL`).join(' OR ')}) AS has_null
+FROM ${qualified(schema, table)}${predicate ? ` WHERE (${predicate})` : ''}`;
 }
 
 /** A sequence's last value ($1: its name), or null when it was never used. */
@@ -302,14 +402,6 @@ FROM storage.objects WHERE bucket_id = $1::text ORDER BY name`;
 
 const OBJECT_THERE_SQL = 'SELECT 1 AS there FROM storage.objects WHERE bucket_id = $1::text AND name = $2::text';
 
-/** Requests HQ deleted on NEW (hq_website_request_delete audits the number): never brought back from OLD. */
-export const DELETED_REQUESTS_SQL = `SELECT DISTINCT detail->>'number' AS number FROM public.fleet_audit
-WHERE action = 'website_request_deleted' AND detail ? 'number'`;
-
-/** Audit rows on OLD after the cutover that the website did not write (hq_website_request_submit writes actor 'website'). */
-export const AUDIT_ALARM_SQL = `SELECT id::text AS id, at::text AS at, actor, action FROM public.fleet_audit
-WHERE at > $1::text::timestamptz AND actor IS DISTINCT FROM 'website' ORDER BY id`;
-
 export async function readTables(db, schema) {
   const rows = await rowsOf(db, TABLES_SQL, [schema]);
   return new Map(rows.map((row) => [row.name, { schema, name: row.name, columns: parsed(row.columns), key: parsed(row.key) }]));
@@ -351,68 +443,56 @@ async function proveControl({ oldDb, newDb, ref, systemIdOf }) {
 
 // ---- Plans.
 
-async function tablePlan({ source, target, shape, updates, extra = [] }) {
-  const sourceRows = await rowsOf(source, keysSql({ ...shape, extra }));
+async function tablePlan({ source, target, shape }) {
+  const sourceRows = await rowsOf(source, keysSql(shape));
   const targetRows = await rowsOf(target, keysSql(shape));
-  return { sourceRows, ...planRows(sourceRows, targetRows, { updates: updates && Boolean(shape.rule) }) };
+  const carry = shape.schema === 'public' && Object.hasOwn(CARRY, shape.table) && Boolean(carrySql(shape));
+  return { sourceKeys: new Set(sourceRows.map((row) => row.key)), ...planRows(sourceRows, targetRows, { rule: shape.rule, carry }) };
 }
 
-async function readAlarm(oldDb, since, oldTables) {
-  const audit = await rowsOf(oldDb, AUDIT_ALARM_SQL, [since]);
-  const hqDev = [];
-  for (const table of [...oldTables.values()].filter((t) => t.name.startsWith('hq_dev_'))) {
-    const stamps = ['created_at', 'updated_at'].filter((name) => table.columns.some((column) => column.name === name && TIME.has(column.type)));
-    if (!stamps.length) continue;
-    const [{ n }] = await rowsOf(oldDb, `SELECT count(*)::text AS n FROM ${qualified('public', table.name)} AS copy_row
-WHERE ${stamps.map((name) => `copy_row.${ident(name)} > $1::text::timestamptz`).join(' OR ')}`, [since]);
-    if (Number(n) > 0) hqDev.push({ table: `public.${table.name}`, count: Number(n) });
+/** Runs a read that may fail (an index part the other side cannot compute) inside a savepoint; null on failure. */
+async function tryRows(db, text, params) {
+  await db.query('SAVEPOINT copy_try');
+  try {
+    const rows = await rowsOf(db, text, params);
+    await db.query('RELEASE SAVEPOINT copy_try');
+    return rows;
+  } catch {
+    await db.query('ROLLBACK TO SAVEPOINT copy_try');
+    return null;
   }
-  return {
-    since, found: audit.length > 0 || hqDev.length > 0,
-    fleetAudit: { count: audit.length, rows: audit.slice(0, 20) }, hqDev,
-  };
 }
 
-/** forward: OLD → NEW, the website's rows and files only, inserts only. */
-export async function planForward({ oldDb, newDb, since }) {
-  const oldTables = await readTables(oldDb, 'public');
-  const newTables = await readTables(newDb, 'public');
-  const drift = [];
-  const shapes = {};
-  for (const name of FORWARD_TABLES) {
-    const shape = oldTables.has(name) ? tableShape(oldTables.get(name), newTables.get(name)) : { drift: `public.${name} is missing on OLD` };
-    if (shape.drift || shape.skip) drift.push(shape.drift ?? `public.${name}: ${shape.skip}`);
-    shapes[name] = { ...shape, rule: null };
+/**
+ * The unique-index clashes of one table's plan (planClashes, per index of the target). An index that cannot be read
+ * on the source (`unchecked`) blocks every planned row of the table.
+ */
+async function readClashes({ source, target, shape, plan, indexes }) {
+  const planned = new Set([...plan.insert, ...plan.update, ...plan.carry]);
+  const replaceable = shape.schema === 'public' && REPLACE_ON_CLASH.includes(shape.table);
+  const clashes = [];
+  const replace = new Set();
+  if (!planned.size) return { clashes, replace: [] };
+  for (const index of indexes) {
+    const sql = tuplesSql(shape, index);
+    const targetTuples = await tryRows(target, sql);
+    const sourceTuples = await tryRows(source, sql);
+    if (!targetTuples || !sourceTuples) { clashes.push({ index: index.name, replace: 0, blocked: planned.size, unchecked: true }); continue; }
+    const found = planClashes({ targetTuples, sourceTuples, planned, sourceKeys: plan.sourceKeys, replaceable, nullsNotDistinct: index.nulls_not_distinct === true });
+    for (const key of found.replace) replace.add(key);
+    if (found.replace.length || found.blocked) clashes.push({ index: index.name, replace: found.replace.length, blocked: found.blocked });
   }
-  const alarm = await readAlarm(oldDb, since, oldTables);
-  if (drift.length) return { drift, steps: [], files: [], sequences: [], skipped: [], cycles: [], alarm };
+  return { clashes, replace: [...replace].sort() };
+}
 
-  // An application whose job is not on NEW waits (its job_id would not hold there); hq_jobs is not copied.
-  const jobsOnNew = new Set((await rowsOf(newDb, 'SELECT id::text AS id FROM public.hq_jobs')).map((row) => row.id));
-  const deletedOnNew = new Set((await rowsOf(newDb, DELETED_REQUESTS_SQL)).map((row) => row.number));
-  const uploads = await tablePlan({ source: oldDb, target: newDb, shape: shapes.hq_job_uploads, updates: false, extra: ['job_id'] });
-  const applications = await tablePlan({ source: oldDb, target: newDb, shape: shapes.hq_applications, updates: false, extra: ['job_id'] });
-  const requests = await tablePlan({ source: oldDb, target: newDb, shape: shapes.hq_website_requests, updates: false, extra: ['number'] });
-
-  const jobOf = new Map(applications.sourceRows.map((row) => [row.key, row.job_id]));
-  const waiting = new Set([...jobOf].filter(([, job]) => !jobsOnNew.has(job)).map(([key]) => key));
-  const ready = (key) => jobOf.has(key) && !waiting.has(key);
-  const numberOf = new Map(requests.sourceRows.map((row) => [row.key, row.number]));
-  const steps = [
-    // Only uploads that became applications; an unfinished one is copied with its application, later.
-    { ...shapes.hq_job_uploads, insert: uploads.insert.filter(ready), update: [], differ: uploads.differ,
-      notCopied: { noApplication: uploads.insert.filter((key) => !jobOf.has(key)).length, jobNotOnNew: uploads.insert.filter((key) => waiting.has(key)).length } },
-    { ...shapes.hq_applications, insert: applications.insert.filter(ready), update: [], differ: applications.differ,
-      notCopied: { jobNotOnNew: applications.insert.filter((key) => waiting.has(key)).length } },
-    { ...shapes.hq_website_requests, insert: requests.insert.filter((key) => !deletedOnNew.has(numberOf.get(key))), update: [], differ: requests.differ,
-      notCopied: { deletedOnNew: requests.insert.filter((key) => deletedOnNew.has(numberOf.get(key))).length } },
-  ];
-  // Files of applications on OLD (not waiting): every object under "<application id>/" that NEW lacks.
-  const folders = new Set([...jobOf.keys()].filter((key) => !waiting.has(key)).map((key) => `${JSON.parse(key).id}/`));
-  const objects = planObjects(await readObjects(oldDb, FORWARD_BUCKET), await readObjects(newDb, FORWARD_BUCKET),
-    (object) => folders.has(object.name.slice(0, object.name.indexOf('/') + 1)));
-  if (waiting.size) alarm.waiting = { applications: waiting.size, why: 'their job is not on NEW' };
-  return { drift, steps, files: [{ bucket: FORWARD_BUCKET, objects }], sequences: steps.flatMap((step) => step.sequences), skipped: [], cycles: [], alarm };
+async function readUniqueIndexes(db, schema) {
+  const byTable = new Map();
+  for (const row of await rowsOf(db, UNIQUE_INDEXES_SQL, [schema])) {
+    const list = byTable.get(row.table) ?? [];
+    list.push({ name: row.name, parts: parsed(row.parts), predicate: row.predicate, nulls_not_distinct: row.nulls_not_distinct });
+    byTable.set(row.table, list);
+  }
+  return byTable;
 }
 
 /** back: NEW → OLD, every public table but BACK_SKIP, the sign-ins and the HQ files; newer rows update. */
@@ -443,10 +523,16 @@ export async function planBack({ oldDb, newDb }) {
   shapes.push(...order.map((name) => publicShapes.get(name)));
   if (drift.length) return { drift, steps: [], files: [], sequences: [], skipped, cycles };
 
+  const indexes = { public: await readUniqueIndexes(oldDb, 'public'), auth: await readUniqueIndexes(oldDb, 'auth') };
   const steps = [];
   for (const shape of shapes) {
-    const plan = await tablePlan({ source: newDb, target: oldDb, shape, updates: true });
-    steps.push({ ...shape, insert: plan.insert, update: plan.update, differ: plan.differ });
+    const plan = await tablePlan({ source: newDb, target: oldDb, shape });
+    const { clashes, replace } = await readClashes({ source: newDb, target: oldDb, shape, plan, indexes: indexes[shape.schema].get(shape.table) ?? [] });
+    const replaced = new Set(replace);
+    steps.push({
+      ...shape, insert: plan.insert, update: plan.update, carry: plan.carry, replace, clashes, why: plan.why,
+      oldNewer: plan.oldNewer, stamplessDiffer: plan.stamplessDiffer, onlyOnOld: plan.onlyOnTarget.filter((key) => !replaced.has(key)).length,
+    });
   }
   const files = [];
   for (const bucket of BACK_BUCKETS) files.push({ bucket, objects: planObjects(await readObjects(newDb, bucket), await readObjects(oldDb, bucket)) });
@@ -505,65 +591,88 @@ async function copyFiles({ files, from, to, targetDb }) {
   }
 }
 
+/** What needs a person's eyes: rows OLD has newer, unstamped differences left alone, and clashes that block --apply. */
+function attentionOf(steps) {
+  const sum = (pick) => steps.reduce((total, step) => total + pick(step), 0);
+  const attention = {
+    oldNewer: sum((step) => step.oldNewer), stamplessDiffer: sum((step) => step.stamplessDiffer),
+    blockedClashes: sum((step) => step.clashes.reduce((total, clash) => total + clash.blocked, 0)),
+  };
+  return Object.values(attention).some(Boolean) ? attention : null;
+}
+
 /** The plan as it may be printed: counts only. */
 function summary(mode, apply, plan) {
+  const attention = attentionOf(plan.steps);
   return {
     mode, apply, result: 'dry-run',
     tables: plan.steps.map((step) => ({
-      table: step.label, insert: step.insert.length, update: step.update.length, differ: step.differ,
+      table: step.label, insert: step.insert.length, update: step.update.length,
+      ...(step.update.length ? { updateWhy: step.why } : {}),
       ...(step.rule ? { newerBy: step.rule } : {}),
-      ...(step.notCopied && Object.values(step.notCopied).some(Boolean) ? { notCopied: step.notCopied } : {}),
-      ...(step.inserted !== undefined ? { inserted: step.inserted, updated: step.updated } : {}),
+      ...(step.carry.length ? { carry: step.carry.length } : {}),
+      ...(step.replace.length ? { replace: step.replace.length } : {}),
+      ...(step.clashes.length ? { clashes: step.clashes } : {}),
+      ...(step.oldNewer ? { oldNewer: step.oldNewer } : {}),
+      ...(step.stamplessDiffer ? { stamplessDiffer: step.stamplessDiffer } : {}),
+      ...(step.onlyOnOld ? { onlyOnOld: step.onlyOnOld } : {}),
+      ...(step.inserted !== undefined ? { inserted: step.inserted, updated: step.updated, carried: step.carried, replaced: step.replaced } : {}),
     })),
+    ...(attention ? { attention } : {}),
     files: plan.files.map((entry) => ({ bucket: entry.bucket, copy: entry.objects.length,
       bytes: entry.objects.reduce((sum, object) => sum + (Number(object.size) || 0), 0), ...(entry.copied !== undefined ? { copied: entry.copied } : {}) })),
     sequences: plan.sequences.map((seq) => ({ column: `${seq.schema}.${seq.table}.${seq.column}`, ...(seq.value !== undefined ? { value: seq.value } : {}) })),
     ...(plan.skipped.length ? { skipped: plan.skipped } : {}),
     ...(plan.cycles.length ? { cycles: plan.cycles } : {}),
     ...(plan.drift.length ? { drift: plan.drift } : {}),
-    ...(plan.alarm ? { alarm: plan.alarm } : {}),
     ...(plan.capabilities ? { capabilities: plan.capabilities } : {}),
   };
 }
 
 /**
- * Runs one mode. oldDb and newDb answer query(text, params) with { rows } (pg.Client and PGlite both do);
+ * Runs the way back. oldDb and newDb answer query(text, params) with { rows } (pg.Client and PGlite both do);
  * storage is { old, new } with download(bucket, name) and upload(bucket, name, bytes, { contentType }),
  * needed with apply. Returns the printable summary; throws Refusal before writing, or Error after a rollback.
  */
-export async function copyControl({ mode, apply = false, since = null, confirmOld = null, oldDb, newDb, storage = null,
+export async function copyControl({ mode, apply = false, confirmOld = null, oldDb, newDb, storage = null,
   ref = CONTROL_REF, systemIdOf = readSystemId, chunk = 200 }) {
-  if (mode !== 'forward' && mode !== 'back') throw new Refusal('The mode is forward or back.');
-  if (mode === 'forward' && (!since || Number.isNaN(Date.parse(since)))) throw new Refusal('forward needs --since <ISO time>: the cutover.');
-  if (mode === 'back' && apply && confirmOld !== ref) throw new Refusal(`Writing to OLD needs --apply --confirm-old ${ref}.`);
+  if (mode === 'forward') throw new Refusal(FORWARD_DROPPED);
+  if (mode !== 'back') throw new Refusal('The mode is back.');
+  if (apply && confirmOld !== ref) throw new Refusal(`Writing to OLD needs --apply --confirm-old ${ref}.`);
   if (apply && (!storage?.old || !storage?.new)) throw new Refusal('Writing needs both storage clients.');
   await proveControl({ oldDb, newDb, ref, systemIdOf });
 
-  const [source, target] = mode === 'forward' ? [oldDb, newDb] : [newDb, oldDb];
+  const [source, target] = [newDb, oldDb];
   await begin(source, { write: false });
   let open = false;
   try {
     await begin(target, { write: apply });
     open = true;
-    const plan = mode === 'forward' ? await planForward({ oldDb, newDb, since }) : await planBack({ oldDb, newDb });
-    if (mode === 'back') {
-      plan.capabilities = await backCapabilities(target);
-      if (apply && !plan.capabilities.ok) throw new Refusal(`OLD does not let this role do the way back: ${JSON.stringify(plan.capabilities)}`);
-      // The way back copies rows as they are: no trigger may rewrite them (updated_at, audit or trace rows), which
-      // also skips foreign-key checks, so tables in a cycle copy in any order. Switched only after the check above.
-      if (apply) await target.query("SET LOCAL session_replication_role = 'replica'");
+    const plan = await planBack({ oldDb, newDb });
+    plan.capabilities = await backCapabilities(target);
+    if (apply && !plan.capabilities.ok) throw new Refusal(`OLD does not let this role do the way back: ${JSON.stringify(plan.capabilities)}`);
+    const blocked = plan.steps.filter((step) => step.clashes.some((clash) => clash.blocked));
+    if (apply && blocked.length) {
+      throw new Refusal(`Unique-index clashes block the way back (nothing written): ${blocked.map((step) => `${step.label} ${step.clashes.filter((c) => c.blocked).map((c) => c.index).join('/')}`).join(', ')}. Run the dry run and resolve them first.`);
     }
+    // The way back copies rows as they are: no trigger may rewrite them (updated_at, audit or trace rows), which
+    // also skips foreign-key checks, so tables in a cycle copy in any order. Switched only after the checks above.
+    if (apply) await target.query("SET LOCAL session_replication_role = 'replica'");
     if (plan.drift.length || !apply) {
       await target.query('ROLLBACK');
       open = false;
       return { ...summary(mode, apply, plan), result: plan.drift.length ? 'refused' : 'dry-run' };
     }
-    const [from, to] = mode === 'forward' ? [storage.old, storage.new] : [storage.new, storage.old];
-    await copyFiles({ files: plan.files, from, to, targetDb: target });
+    await copyFiles({ files: plan.files, from: storage.new, to: storage.old, targetDb: target });
+    // Per table: replaced rows out first, then updates and carried columns (they may free unique values), then inserts.
     for (const step of plan.steps) {
-      step.inserted = await copyRows({ source, target, step, keys: step.insert, sql: insertMissingSql(step), chunk });
-      const update = updateNewerSql(step);
+      step.replaced = 0;
+      for (const part of chunked(step.replace, chunk)) step.replaced += (await rowsOf(target, deleteRowsSql(step), [`[${part.join(',')}]`])).length;
+      const update = updateRowsSql(step);
       step.updated = update ? await copyRows({ source, target, step, keys: step.update, sql: update, chunk }) : 0;
+      const carry = carrySql(step);
+      step.carried = carry ? await copyRows({ source, target, step, keys: step.carry, sql: carry, chunk }) : 0;
+      step.inserted = await copyRows({ source, target, step, keys: step.insert, sql: insertMissingSql(step), chunk });
     }
     for (const seq of plan.sequences) {
       const sourceLast = seq.sourceSequence ? (await rowsOf(source, LAST_VALUE_SQL, [seq.sourceSequence]))[0]?.last ?? null : null;
@@ -647,19 +756,16 @@ export function redactor(env) {
 
 export function parseArgs(args, ref = CONTROL_REF) {
   const [mode, ...rest] = args;
-  if (mode !== 'forward' && mode !== 'back') throw new Error('Say forward or back first.');
-  const opts = { mode, apply: false, since: null, confirmOld: null };
+  if (mode === 'forward') throw new Error(FORWARD_DROPPED);
+  if (mode !== 'back') throw new Error('Say back first.');
+  const opts = { mode, apply: false, confirmOld: null };
   for (let i = 0; i < rest.length; i += 1) {
     const arg = rest[i];
     if (arg === '--apply') opts.apply = true;
-    else if (arg === '--since' && mode === 'forward') opts.since = rest[++i] ?? '';
-    else if (arg === '--confirm-old' && mode === 'back') opts.confirmOld = rest[++i] ?? '';
+    else if (arg === '--confirm-old') opts.confirmOld = rest[++i] ?? '';
     else throw new Error(`Unknown argument for ${mode}: ${arg}`);
   }
-  if (mode === 'forward' && (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(opts.since ?? '') || Number.isNaN(Date.parse(opts.since)))) {
-    throw new Error('forward needs --since <ISO time with its zone>, such as 2026-12-05T18:00:00Z: the cutover.');
-  }
-  if (mode === 'back' && opts.apply && opts.confirmOld !== ref) throw new Error(`Writing to OLD needs --apply --confirm-old ${ref}.`);
+  if (opts.apply && opts.confirmOld !== ref) throw new Error(`Writing to OLD needs --apply --confirm-old ${ref}.`);
   return opts;
 }
 
@@ -691,7 +797,7 @@ export async function main(args = process.argv.slice(2), { env = process.env, co
     const report = await copyControl({ ...opts, oldDb: dbs.OLD, newDb: dbs.NEW, storage, ref, systemIdOf });
     out(redact(JSON.stringify(report, null, 2)));
     if (report.result === 'refused') { error('Refused: the schemas differ (see drift). Bring the target to the same migrations first.'); return 2; }
-    return report.alarm?.found || report.alarm?.waiting ? 3 : 0;
+    return report.attention ? 3 : 0;
   } catch (cause) {
     // Only the message: a database error's detail can quote a row.
     const refused = cause instanceof Refusal;

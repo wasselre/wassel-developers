@@ -37,8 +37,12 @@ steps:
       - -ceu
       - |
         umask 077
-        secret=$$(python3 -c 'import json; b = json.load(open("scripts/jobs/control-binding.json")); print(b["anonKeySecret"] if b.get("moved") is True else "")')
-        [ -n "$$secret" ] || { echo "control-binding.json must say moved: true: the Cloud Run HQ is built only for Control's Dammam stack"; exit 1; }
+        # The image has gcloud but no python3 or jq; the file is checked in full inside the image (build-hq.mjs).
+        binding=scripts/jobs/control-binding.json
+        moved=$$(sed -n 's/^ *"moved": *\(true\|false\) *,\{0,1\} *$$/\1/p' "$$binding")
+        secret=$$(sed -n 's/^ *"anonKeySecret": *"\([^"]*\)" *,\{0,1\} *$$/\1/p' "$$binding")
+        [ "$$moved" = true ] || { echo "control-binding.json must say moved: true: the Cloud Run HQ is built only for Control's Dammam stack"; exit 1; }
+        [[ "$$secret" =~ ^projects/[a-z0-9-]+/secrets/[A-Za-z0-9_-]+/versions/(latest|[0-9]+)$$ ]] || { echo "control-binding.json has no valid anonKeySecret"; exit 1; }
         gcloud secrets versions access "$$secret" > /keys/anon || { echo "The public key can't be read from $$secret"; exit 1; }
         [ -s /keys/anon ] || { echo "The public key in $$secret is empty"; exit 1; }
         echo "public key read from $$secret: $$(wc -c < /keys/anon) bytes"

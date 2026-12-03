@@ -14,6 +14,7 @@ import { api } from './supabase.mjs';
 import { readCompanySecretsAsync, writeCompanySecretsAsync } from './secrets.mjs';
 import { fetchStorageServiceKey } from './outsideBackup.mjs';
 import { runSql } from './supabase.mjs';
+import { functionDeployRefusal } from './controlBinding.mjs';
 import {
   DEFAULT_WORKER_TEMPLATE, WORKER_DOCKERFILE, WORKER_IGNOREFILE, assertBuildIgnore, assertFlyTomlShape, assertWorkerTemplate, pinBuildPaths, checkWorkerHealth, clearWorkerVaultSql, enableFileTaggingSql,
   expectedLanes, featuresInPlanSql, lanesSwitchedOn, missingLaneKeys, newWorkerSecret, parseFeaturesInPlan, planDeploy, planDestroy, renderFlyToml,
@@ -130,9 +131,14 @@ export async function deployCode(company, sha, {
   return { id: body.id, url: body.url ?? null, previousDeploymentId };
 }
 
-/** Deploys each named Edge Function without a shell; CLI v3 uses the documented remote flag. */
-export async function deployFunctions(company, names, { exec = command, env = process.env } = {}) {
+/**
+ * Deploys each named Edge Function without a shell; CLI v3 uses the documented remote flag. Refused for a company
+ * that has moved to its own stack (lib/controlBinding.mjs): its functions are bundled and loaded on the stack.
+ */
+export async function deployFunctions(company, names, { exec = command, env = process.env, control } = {}) {
   allowWrites(env);
+  const refusal = functionDeployRefusal(company.ref, control ? { env, control } : { env });
+  if (refusal) throw new Error(refusal);
   for (const name of names) await exec('supabase', ['functions', 'deploy', name, `${SUPABASE_REMOTE_FLAG}=${company.ref}`], { env });
   return names;
 }

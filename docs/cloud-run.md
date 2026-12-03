@@ -50,7 +50,7 @@ As on Vercel:
 Callers cannot set platform headers. The server removes any `x-vercel-*`, `x-middleware-*` and `x-client-region` header a caller sends, then sets:
 - `x-real-ip` and `x-forwarded-for` to the caller's address. Google's load balancer appends `<client>, <load balancer>` to `X-Forwarded-For`, so the client is the second entry from the end; anything before it came from the caller.
 - `x-forwarded-host` to the `Host` the load balancer received.
-- `x-vercel-ip-country` from the load balancer's custom request header `X-Client-Region: {client_region}` (set on the backend service), for the company website's visit counts.
+- `x-vercel-ip-country` from a custom request header `X-Client-Region: {client_region}`, for the company website's visit counts, where the load balancer can add one. **The regional external load balancer that Version A uses can't**: Google refuses custom request headers on a regional `EXTERNAL_MANAGED` backend service (found on the sandbox). There, visits are counted with no country until the app gets another source, such as a lookup of the caller's address.
 
 Build and run it locally against a built `dist/` (fake settings from `.env.example`):
 
@@ -74,7 +74,7 @@ Vercel runs one timer from `vercel.json`. On Google, Cloud Scheduler runs it: on
 
 The browser's settings are fixed when the app is built, so each company gets its own image, built with its own `VITE_` values passed as build arguments: `APP_PROJECT_REF`, `VITE_APP_PROJECT_REF`, `APP_ORIGIN`, `APP_DATA_ORIGIN`, `VITE_APP_DATA_ORIGIN`, `SUPABASE_URL`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (public), and the optional public `VITE_` keys. The build runs `scripts/check-isolation.mjs` first, so an image for mismatched settings is never built. No server key enters the image: Cloud Run reads `SUPABASE_SERVICE_ROLE_KEY` and the provider keys from Secret Manager when the app starts.
 
-The runtime image holds only `dist/` and the bundled server (`server/dist/`), and runs as the `node` user. It also carries the public key as `SUPABASE_ANON_KEY`, because the server's signed-in routes read it, as Vercel gives them its `VITE_` values. The image build's smoke check sends a made-up token to two signed-in routes and fails unless they refuse it with 401, never 500.
+The runtime image holds only `dist/` and the bundled server (`server/dist/`), and runs as the `node` user. The build reads the public key from Secret Manager itself (`_ANON_KEY_SECRET` in `cloudbuild/app.yaml`), so nobody types it. It also carries the public key as `SUPABASE_ANON_KEY`, because the server's signed-in routes read it, as Vercel gives them its `VITE_` values. The image build's smoke check sends a made-up token to two signed-in routes and fails unless they refuse it with 401, never 500.
 
 **Deploys keep the service's own settings.** `cloudbuild/app.yaml` merges its few fixed settings (`--update-env-vars`) and secrets (`--update-secrets`) into the service. A switch or address set on the service by hand (such as `WAHA_URL` or `MAQSAM_ENABLED`) survives every later deploy.
 

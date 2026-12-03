@@ -15,6 +15,13 @@
 # secret. It goes to a build volume, never into the Docker build context. _ANON_KEY (the value itself)
 # still works for a test build with a made-up key.
 #
+# The optional public browser keys work the same way. Each has a value substitution (_GOOGLE_MAPS_API_KEY,
+# _VAPID_PUBLIC_KEY, _WA_CLOUD_APP_ID, _WA_CLOUD_CONFIG_ID) and a <name>_SECRET one naming a Secret Manager
+# version, e.g. _GOOGLE_MAPS_API_KEY_SECRET=projects/<project>/secrets/<name>/versions/latest. Give one or
+# the other, not both; a key given neither way is built empty, as before. A named secret that can't be read
+# fails the build: Secret Manager answers "denied" for a secret that doesn't exist, so "missing" can't be
+# told apart from "not allowed", and an image must not ship with a key silently empty.
+#
 # A build trigger fills _TAG from the commit. With _DEPLOY_PROJECT set, the image is also deployed
 # as the Cloud Run service <_COMPANY>-app there, reachable only through the load balancer, with
 # its server keys from Secret Manager (_SECRETS, as gcloud run's --update-secrets takes them). Settings and secrets
@@ -34,6 +41,10 @@ substitutions:
   _VAPID_PUBLIC_KEY: ''
   _WA_CLOUD_APP_ID: ''
   _WA_CLOUD_CONFIG_ID: ''
+  _GOOGLE_MAPS_API_KEY_SECRET: ''
+  _VAPID_PUBLIC_KEY_SECRET: ''
+  _WA_CLOUD_APP_ID_SECRET: ''
+  _WA_CLOUD_CONFIG_ID_SECRET: ''
   _DEPLOY_PROJECT: ''
   _SERVICE_ACCOUNT: ''
   _SECRETS: ''
@@ -51,7 +62,7 @@ options:
   dynamicSubstitutions: true
 timeout: 1800s
 steps:
-  - id: anon-key
+  - id: public-keys
     name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
     entrypoint: bash
     volumes: [{ name: keys, path: /keys }]
@@ -59,9 +70,24 @@ steps:
       - -ceu
       - |
         umask 077
-        if [ -n "${_ANON_KEY_SECRET}" ]; then gcloud secrets versions access "${_ANON_KEY_SECRET}" > /keys/anon; else printf "%s" "${_ANON_KEY}" > /keys/anon; fi
+        # key <file> <label> <secret version or ''> <value or ''>: the secret when named, else the value (may be empty).
+        key() {
+          if [ -n "$$3" ] && [ -n "$$4" ]; then echo "$$2: give the value or its secret, not both"; exit 1; fi
+          if [ -n "$$3" ]; then
+            gcloud secrets versions access "$$3" > "/keys/$$1" || { echo "$$2: the secret $$3 can't be read"; exit 1; }
+            [ -s "/keys/$$1" ] || { echo "$$2: the secret $$3 is empty"; exit 1; }
+            echo "$$2 read from Secret Manager: $$(wc -c < "/keys/$$1") bytes"
+          else
+            printf "%s" "$$4" > "/keys/$$1"
+            if [ -s "/keys/$$1" ]; then echo "$$2 given as a value"; else echo "$$2 not set"; fi
+          fi
+        }
+        key anon _ANON_KEY "${_ANON_KEY_SECRET}" "${_ANON_KEY}"
         [ -s /keys/anon ] || { echo "The public key is required: _ANON_KEY_SECRET (or _ANON_KEY for a made-up test key)"; exit 1; }
-        echo "public key read: $$(wc -c < /keys/anon) bytes"
+        key maps _GOOGLE_MAPS_API_KEY "${_GOOGLE_MAPS_API_KEY_SECRET}" "${_GOOGLE_MAPS_API_KEY}"
+        key vapid _VAPID_PUBLIC_KEY "${_VAPID_PUBLIC_KEY_SECRET}" "${_VAPID_PUBLIC_KEY}"
+        key wa-app _WA_CLOUD_APP_ID "${_WA_CLOUD_APP_ID_SECRET}" "${_WA_CLOUD_APP_ID}"
+        key wa-config _WA_CLOUD_CONFIG_ID "${_WA_CLOUD_CONFIG_ID_SECRET}" "${_WA_CLOUD_CONFIG_ID}"
 
   - id: settings
     name: gcr.io/cloud-builders/docker
@@ -81,8 +107,14 @@ steps:
     volumes: [{ name: keys, path: /keys }]
     args:
       - -ceu
-      - docker build --build-arg=VITE_SUPABASE_ANON_KEY="$$(cat /keys/anon)" "$$@"
-      - build-with-key
+      - >-
+        docker build --build-arg=VITE_SUPABASE_ANON_KEY="$$(cat /keys/anon)"
+        --build-arg=VITE_GOOGLE_MAPS_API_KEY="$$(cat /keys/maps)"
+        --build-arg=VITE_VAPID_PUBLIC_KEY="$$(cat /keys/vapid)"
+        --build-arg=VITE_WA_CLOUD_APP_ID="$$(cat /keys/wa-app)"
+        --build-arg=VITE_WA_CLOUD_CONFIG_ID="$$(cat /keys/wa-config)"
+        "$$@"
+      - build-with-keys
       - --build-arg=APP_PROJECT_REF=${_APP_PROJECT_REF}
       - --build-arg=VITE_APP_PROJECT_REF=${_APP_PROJECT_REF}
       - --build-arg=APP_ORIGIN=${_APP_ORIGIN}
@@ -90,10 +122,6 @@ steps:
       - --build-arg=VITE_APP_DATA_ORIGIN=${_DATA_ORIGIN}
       - --build-arg=SUPABASE_URL=${_DATA_ORIGIN}
       - --build-arg=VITE_SUPABASE_URL=${_DATA_ORIGIN}
-      - --build-arg=VITE_GOOGLE_MAPS_API_KEY=${_GOOGLE_MAPS_API_KEY}
-      - --build-arg=VITE_VAPID_PUBLIC_KEY=${_VAPID_PUBLIC_KEY}
-      - --build-arg=VITE_WA_CLOUD_APP_ID=${_WA_CLOUD_APP_ID}
-      - --build-arg=VITE_WA_CLOUD_CONFIG_ID=${_WA_CLOUD_CONFIG_ID}
       - --build-arg=APP_ENVIRONMENT=${_ENVIRONMENT}
       - --build-arg=APP_COMMIT_SHA=${_TAG}
       - --tag=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPOSITORY}/wassel-developers-${_COMPANY}:${_TAG}

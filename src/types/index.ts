@@ -1531,7 +1531,8 @@ export type ActivityLogCategory =
   | 'api'       // every server-side API hit
   | 'webhook'   // incoming webhook receipt
   | 'system'    // initialize, migrations, fatal errors
-  | 'file';     // file uploads, views, downloads, share-link events
+  | 'file'      // file uploads, views, downloads, share-link events
+  | 'whatsapp'; // WhatsApp send attempts (api/_lib/whatsappSendAuth.ts)
 
 export type {
   FilePreviewKind,

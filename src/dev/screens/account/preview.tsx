@@ -23,11 +23,13 @@ const uid = '00000000-0000-4000-8000-000000000019';
 const user = { id: uid, auth_uid: uid, name_en: 'TEST account', name_ar: 'حساب تجريبي', email: 'account@example.invalid',
   profile_id: 'profile-test', is_active: true, role_assignments: [], phone: '', created_at: '', updated_at: '' };
 let storedUser = JSON.parse(localStorage.getItem('account-preview-user') ?? 'null') || user;
-let storedLogs = JSON.parse(localStorage.getItem('account-preview-logs') ?? 'null') || Array.from({ length: 4 }, (_, index) => ({
-  id: `00000000-0000-4000-8000-${String(index + 20).padStart(12, '0')}`, category: index === 1 ? 'auth' : 'record', event_type: index === 1 ? 'sign_in' : 'update',
+// Rows 5 and 6: a WhatsApp send attempt, and a category and status this screen doesn't know (they show as "Other").
+const LOG_KINDS = [['record', 'update'], ['auth', 'sign_in'], ['record', 'update'], ['record', 'update'], ['whatsapp', 'send_attempt'], ['TEST_unknown_kind', 'test']];
+let storedLogs = JSON.parse(localStorage.getItem('account-preview-logs') ?? 'null') || LOG_KINDS.map(([category, eventType], index) => ({
+  id: `00000000-0000-4000-8000-${String(index + 20).padStart(12, '0')}`, category, event_type: eventType,
   summary_en: `TEST activity ${index + 1}`, summary_ar: `نشاط تجريبي ${index + 1}`, actor_user_id: uid, actor_email: user.email,
   target_model_id: 'model-test', target_label: 'TEST record', details: { changed_fields: { name: { before: 'TEST before', after: 'TEST after' } } },
-  status: index === 2 ? 'error' : 'success', created_at: '2026-11-19T10:00:00Z',
+  status: index === 2 ? 'error' : index === 5 ? 'TEST_unknown_status' : 'success', created_at: '2026-11-19T10:00:00Z',
 }));
 let refused = false;
 let holdNextLogRead = false, releaseLogRead: (() => void) | null = null;

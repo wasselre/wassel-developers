@@ -28,6 +28,7 @@ import {
   Webhook,
   Settings as SettingsIcon,
   FolderOpen,
+  MessageCircle,
 } from 'lucide-react';
 import type { ActivityLogEntry, ActivityLogCategory, ActivityLogStatus } from '@/types';
 import { Button, IconButton } from '@/components/ui/standard/Button';
@@ -58,12 +59,20 @@ const CATEGORY_META: Record<ActivityLogCategory, { ar: string; en: string; bg: s
   webhook:  { ar: 'Webhooks',         en: 'Webhooks',     bg: 'bg-(--standard-sand)',    fg: 'text-(--standard-earth)',    Icon: Webhook },
   system:   { ar: 'النظام',           en: 'System',       bg: 'bg-(--standard-sand)', fg: 'text-(--standard-earth)', Icon: SettingsIcon },
   file:     { ar: 'الملفات',          en: 'Files',        bg: 'bg-(--standard-sand)',  fg: 'text-(--standard-earth)',      Icon: FolderOpen },
+  whatsapp: { ar: 'واتساب',           en: 'WhatsApp',     bg: 'bg-(--standard-sand)',  fg: 'text-(--standard-earth)',  Icon: MessageCircle },
 };
+// A category or status this screen doesn't know yet (a newer server, an older cached copy) shows as "Other" and
+// never breaks the page.
+const OTHER_CATEGORY = { ar: 'أخرى', en: 'Other', bg: 'bg-(--standard-sand)', fg: 'text-(--standard-earth)', Icon: ScrollText };
+const isKnownCategory = (category: string): category is ActivityLogCategory => Object.prototype.hasOwnProperty.call(CATEGORY_META, category);
+const categoryMeta = (category: string) => isKnownCategory(category) ? CATEGORY_META[category] : OTHER_CATEGORY;
 
 const STATUS_META: Record<ActivityLogStatus, { ar: string; en: string }> = {
   success: { ar: 'نجح', en: 'Success' }, error: { ar: 'خطأ', en: 'Error' },
   warning: { ar: 'تحذير', en: 'Warning' }, info: { ar: 'معلومة', en: 'Info' },
 };
+const OTHER_STATUS = { ar: 'أخرى', en: 'Other' };
+const statusMeta = (status: string) => Object.prototype.hasOwnProperty.call(STATUS_META, status) ? STATUS_META[status as ActivityLogStatus] : OTHER_STATUS;
 
 function eventIcon(entry: ActivityLogEntry) {
   if (entry.category === 'auth') return entry.event_type === 'sign_in' ? LogIn : LogOut;
@@ -73,7 +82,7 @@ function eventIcon(entry: ActivityLogEntry) {
     if (entry.event_type === 'delete') return Trash2;
     if (entry.event_type === 'open') return Eye;
   }
-  return CATEGORY_META[entry.category].Icon;
+  return categoryMeta(entry.category).Icon;
 }
 
 export default function LogsPage() {
@@ -142,8 +151,8 @@ export default function LogsPage() {
   }, [activityLog, categoryFilter, statusFilter, userFilter, modelFilter, search]);
 
   const stats = useMemo(() => {
-    const out = { total: activityLog.length, auth: 0, record: 0, workflow: 0, ai_agent: 0, api: 0, webhook: 0, system: 0, file: 0 };
-    for (const e of activityLog) out[e.category]++;
+    const out = { total: activityLog.length, auth: 0, record: 0, workflow: 0, ai_agent: 0, api: 0, webhook: 0, system: 0, file: 0, whatsapp: 0 };
+    for (const e of activityLog) if (isKnownCategory(e.category)) out[e.category]++;
     return out;
   }, [activityLog]);
 
@@ -230,10 +239,10 @@ export default function LogsPage() {
               empty={{ text: isAr ? 'ستظهر سجلات النشاط هنا تلقائياً عند حدوثها.' : 'Activity entries will appear here as they happen.' }} filtered={list.filtered || categoryFilter !== 'all'}
               columns={[
                 { key: 'summary', label: isAr ? 'النشاط' : 'Activity', kind: 'text', primary: true, phone: 'title', value: (entry) => isAr ? entry.summary_ar : entry.summary_en },
-                { key: 'category', label: isAr ? 'النوع' : 'Category', kind: 'text', phone: 'fact', render: (entry) => isAr ? CATEGORY_META[entry.category].ar : CATEGORY_META[entry.category].en },
+                { key: 'category', label: isAr ? 'النوع' : 'Category', kind: 'text', phone: 'fact', render: (entry) => isAr ? categoryMeta(entry.category).ar : categoryMeta(entry.category).en },
                 { key: 'actor_user_id', label: isAr ? 'المستخدم' : 'User', kind: 'text', phone: 'fact', render: (entry) => userLabel(entry.actor_user_id, entry.actor_email) },
                 { key: 'created_at', label: isAr ? 'متى' : 'When', kind: 'date', phone: 'fact', render: (entry) => formatFull(new Date(entry.created_at), new Date(), isAr ? 'ar' : 'en') },
-                { key: 'status', label: isAr ? 'الحالة' : 'Status', kind: 'status', phone: 'chip', value: (entry) => entry.status ? { label: isAr ? STATUS_META[entry.status].ar : STATUS_META[entry.status].en, tone: entry.status === 'success' ? 'success' : entry.status === 'error' ? 'danger' : 'quiet' } : null },
+                { key: 'status', label: isAr ? 'الحالة' : 'Status', kind: 'status', phone: 'chip', value: (entry) => entry.status ? { label: isAr ? statusMeta(entry.status).ar : statusMeta(entry.status).en, tone: entry.status === 'success' ? 'success' : entry.status === 'error' ? 'danger' : 'quiet' } : null },
               ]} />
           </div>
           {!narrow && selected && <aside className="min-w-0 rounded-2xl border border-(--standard-border-14) bg-white p-4">{details}</aside>}
@@ -261,9 +270,9 @@ function LogDetail({
   onDelete: () => void;
   onWorkflowRunOpen: (runId: string) => void;
 }) {
-  const meta = CATEGORY_META[entry.category];
+  const meta = categoryMeta(entry.category);
   const Icon = eventIcon(entry);
-  const statusMeta = entry.status ? STATUS_META[entry.status] : null;
+  const entryStatus = entry.status ? statusMeta(entry.status) : null;
   const when = new Date(entry.created_at);
 
   return (
@@ -280,8 +289,8 @@ function LogDetail({
                 {isAr ? meta.ar : meta.en}
               </span>
               <span className="text-sm text-(--standard-earth) font-bold uppercase tracking-wide">{entry.event_type}</span>
-              {statusMeta && (
-                <StatusChip tone={entry.status === 'success' ? 'success' : entry.status === 'error' ? 'danger' : 'quiet'}>{isAr ? statusMeta.ar : statusMeta.en}</StatusChip>
+              {entryStatus && (
+                <StatusChip tone={entry.status === 'success' ? 'success' : entry.status === 'error' ? 'danger' : 'quiet'}>{isAr ? entryStatus.ar : entryStatus.en}</StatusChip>
               )}
             </div>
             <h2 className="text-base font-bold text-charcoal mt-1">

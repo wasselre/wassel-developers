@@ -73,7 +73,7 @@ The first draft, `wassel-process-map` (it mixed steps 2 and 3), is replaced by `
 3. Muhammad switches all six skills on in Muhammad's own claude.ai (Settings → Capabilities → Skills), connects GitHub
    with access to `wasselre/wassel-developers` (steps 3 and 5 read the code), and connects HQ: in
    HQ, «اتصال Claude» makes a personal key. In claude.ai, Settings → Connectors → Add custom connector: name
-   `wassel-hq`, URL `https://kaosxpbflwxggptcfwyr.supabase.co/functions/v1/hq-dev/mcp`, Authentication **No
+   `wassel-hq`, URL `https://control-data.app.wassel.re/functions/v1/hq-dev/mcp`, Authentication **No
    sign-in**, and a request header `Authorization` = `Bearer hqd_…` (HQ has no OAuth sign-in). If headers are not
    accepted, use No sign-in with the address from «نسخ عنوان الموصل بالمفتاح» instead (it ends `/mcp/hqd_…`).
    The `claude mcp add …` command HQ shows is for Claude Code in a terminal only.

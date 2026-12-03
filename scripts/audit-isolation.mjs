@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { loadEnv } from 'vite';
 import { instagramConfigSource, moduleBindingsSource, runtimeBindingsSource } from './generate-runtime-bindings.mjs';
 import { isFakeProjectRef, validateProjectEnv } from './validate-project-env.mjs';
+import { controlDeployFindings, readControlBinding } from './fleet/lib/controlBinding.mjs';
 
 // Rules, not one company's values. Every company is a deployment of this one
 // repository, so this fails when a deployment could reach another company's project:
@@ -177,5 +178,11 @@ const reviewedCrons = binding.automaticPublishingEnabled ? [instagram.activation
 if (JSON.stringify(instagram.crons) !== JSON.stringify(reviewedCrons)
   || JSON.stringify(JSON.parse(readFileSync('vercel.json', 'utf8')).crons) !== JSON.stringify(reviewedCrons)) {
   throw new Error('Instagram cron must match explicit activation; inactive releases schedule no cron');
+}
+// While Control runs on its own stack, nothing in control/ or docs/ may tell people to deploy its functions to the
+// hosted project: they go through stack-functions.mjs --control and the stack's own install step.
+const controlDeploys = controlDeployFindings(readControlBinding());
+if (controlDeploys.length) {
+  throw new Error(`Control has moved (scripts/jobs/control-binding.json): these lines still deploy its functions to the hosted project; use scripts/fleet/stack-functions.mjs --control and the stack's install step instead:\n  ${controlDeploys.join('\n  ')}`);
 }
 console.log(`Source isolation audit passed: ${files.length} files, ${actual.length} guarded API entries, ${reviewedCrons.length} reviewed crons, project ${ref}.`);

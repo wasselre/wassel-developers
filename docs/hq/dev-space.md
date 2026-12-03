@@ -172,8 +172,9 @@ Saves accept `version` to refuse writing over someone else's change.
 
 ## The Claude connection (MCP and API)
 
-`control/supabase/functions/hq-dev` (deploy with `--no-verify-jwt`; the token is checked in the function and again in
-the database):
+`control/supabase/functions/hq-dev` (on Control's stack, where every function checks its own token: the token is checked in
+the function and again in the database). Its address is `https://control-data.app.wassel.re/functions/v1/hq-dev`; the
+old hosted address no longer accepts sign-ins or tokens since Switch 1a:
 
 - `POST /functions/v1/hq-dev/mcp` with `Authorization: Bearer hqd_…`, or `POST /functions/v1/hq-dev/mcp/<token>` for
   clients that take only an address (claude.ai custom connectors). MCP over HTTP (JSON-RPC, no streaming). Tools are
@@ -188,8 +189,8 @@ the database):
 
 Add to Claude Code: `claude mcp add --transport http wassel-hq <address> --header "Authorization: Bearer hqd_…"`.
 
-Function secrets: `FLEET_CONTROL_REF` (must name wd-control, or the function answers 503), optional `FAL_KEY`,
-optional `HQ_DEV_ORIGINS` (default `https://hq.wassel.re`).
+Function secrets on the stack: `FLEET_CONTROL_REF` (must name wd-control, or the function answers 503), optional
+`FAL_KEY`, optional `HQ_DEV_ORIGINS` (default `https://hq.wassel.re`).
 
 ## Transcription
 
@@ -220,24 +221,39 @@ on wd-control's functions; until then HQ says so and the transcript can be paste
 
 ## Releasing the database change
 
-Apply a control file with the control-chain emitter (`scripts/fleet/control-chain.mjs`, from the groundwork branch until it
-is on main) with an injected chain made of the files already in `fleet.applied` plus the new one, through the connector's
-emit steps (`--emit-checks`, `--emit-sql --state`, `--emit-finish`, docs/fleet/releases.md). Leave out control files other
-sessions have not released (on 2 Dec 2026: `20261128120000_cloud_signup_company_key.sql`,
-`20261129120000_line_service_timers.sql`, `20261129130000_control_cron_history_trim.sql`). Never `supabase db push`.
-Then deploy the `hq-dev` function with `--no-verify-jwt` and HQ (`scripts/jobs/build-hq.mjs`, Vercel project
-`wassel-hq`).
+**Control runs on its own Supabase stack in Dammam since Switch 1a** (`scripts/jobs/control-binding.json`,
+docs/cloud-run.md). The hosted project `kaosxpbflwxggptcfwyr` is the old copy: it is kept only for callers that cannot
+change yet, so nothing is built, deployed or released to it. `build-hq.mjs` and `control-chain.mjs` refuse it, and
+`audit-isolation` (CI) fails any file in control/ or docs/ that still tells people to deploy Control's functions there.
 
-The same applies to every later control file (whiteboard, stages, goals, and the Wassel map's
-`20261202120000_hq_dev_flows.sql`, `20261202130000_hq_dev_flows_review.sql`, `20261202140000_hq_dev_flows_names.sql`): the injected chain is the files in
-`fleet.applied` plus the new ones, in order.
+1. **Control files:** `node scripts/fleet/control-chain.mjs --check`, then `--release <id>`, in a shell with
+   `FLEET_DB_TARGETS` (Control's direct target) and `FLEET_DB_MOVED` set (docs/cloud-run.md). Without the direct target
+   it refuses to run. The Supabase connector cannot reach the stack. Three files applied by hand on 28–29 Nov are left
+   out by name (`HAND_APPLIED` in that script; they are listed on stderr). `--expect-none-pending` makes any pending file a
+   failure (the switch's N4). The `--emit-*` connector modes are refused while Control is moved. Never `supabase db push`.
+2. **The `hq-dev` function (and every other Control function):**
+   `node scripts/fleet/stack-functions.mjs --control --out <new folder> --stack-main <the stack's current functions/main>`,
+   then the stack's own install step loads the folder. Never `supabase functions deploy` for Control: it would change
+   what the old copy runs for its remaining callers. Nothing in the CLI can refuse a hand-typed deploy, so this rule is
+   the guard (and CI keeps the repo's instructions to it).
+3. **HQ:** `FLEET_CONTROL_REF=kaosxpbflwxggptcfwyr node scripts/jobs/build-hq.mjs`, run where `gcloud` can read the
+   public key named in `control-binding.json`. It builds for the stack's data address, refuses a hosted build, and checks
+   the bundle names only the stack. Then deploy `control/app/dist` to the Vercel project `wassel-hq`, and check that
+   `https://hq.wassel.re/version.json` shows `dataOrigin` = `https://control-data.app.wassel.re`.
+
+**The way back** (only if Control returns to the hosted project): a PR that sets `moved` to `false` in
+`scripts/jobs/control-binding.json`, **merged before any HQ or hq-dev release**, and `FLEET_DB_MOVED` unset where releases
+run. Until that PR is on main, every HQ build still targets the stack.
+
+The same applies to every later control file: `control-chain.mjs` reads every control file in order, so a new file
+simply shows as pending.
 
 **The Wassel map's release, in this order** (a wrong order only refuses requests; nothing is corrupted):
 1. The control migration `20261202120000_hq_dev_flows.sql`. Before it, HQ's and Claude's flow calls fail, and the old
    process-stage constraint refuses `mapped`.
-2. The `hq-dev` function (`--no-verify-jwt`). Before it, deleting a flow or a station and uploading a station's screen
+2. The `hq-dev` function (bundled for the stack, step 2 above). Before it, deleting a flow or a station and uploading a station's screen
    idea from HQ are refused (the old function does not know `area: "flows"`), and the connector has no flow tools.
-3. HQ (`scripts/jobs/build-hq.mjs`, Vercel `wassel-hq`).
+3. HQ (`scripts/jobs/build-hq.mjs`, Vercel `wassel-hq`, step 3 above).
 4. Together with them, the method skills (`docs/hq/skills`, another session's branch): after step 1, `set_process_stage`
    takes only `mapping` and `mapped` and refuses the former stages with `stage_moved_to_flows`, so skills that set
    `designing`, `building`, `testing` or `ready` on a process must already read and move the flows' stages instead.

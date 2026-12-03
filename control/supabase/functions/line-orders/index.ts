@@ -1,9 +1,11 @@
 /**
  * wd-control Edge Function `line-orders`: the HTTPS home of the WhatsApp line service and its timers
  * (handler.mjs, control/whatsapp/lineService). Built to the published specs, not observed live. First deployed to
- * wd-control on 2026-11-29 with every switch off (control/whatsapp/README.md); redeploy it after changing this folder
- * or any file it imports: `supabase functions deploy line-orders --project-ref <wd-control ref> --no-verify-jwt
- * --use-api --workdir control` from the repository root.
+ * wd-control on 2026-11-29 with every switch off (control/whatsapp/README.md). Since Switch 1a it runs on Control's
+ * own stack (scripts/jobs/control-binding.json): after changing this folder or any file it imports, bundle Control's
+ * functions with `node scripts/fleet/stack-functions.mjs --control --out <new folder> --stack-main <the stack's current
+ * functions/main>` and load the folder with the stack's install step (docs/hq/dev-space.md).
+ * Never use the Supabase CLI's functions deploy for Control while that file says moved: it would change the old copy.
  *
  * Its name is the address: a company posts to `<APP_WHATSAPP_LINE_SERVICE_URL>/v1/line-orders/<uuid>/<action>`,
  * and with that URL set to `https://<wd-control ref>.supabase.co/functions` the request reaches this function,

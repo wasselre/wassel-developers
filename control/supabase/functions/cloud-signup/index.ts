@@ -1,9 +1,13 @@
 /**
  * wd-control Edge Function `cloud-signup`: the official WhatsApp sign-up exchange (exchange.mjs).
  * Built to Meta's published spec, not observed live. First deployed to wd-control on 2026-11-28
- * (docs/whatsapp/official-platform.md, "Approval day"); redeploy it after changing this folder.
+ * (docs/whatsapp/official-platform.md, "Approval day"). Since Switch 1a it runs on Control's own stack
+ * (scripts/jobs/control-binding.json): after changing this folder or any file it imports, bundle Control's functions
+ * with `node scripts/fleet/stack-functions.mjs --control --out <new folder> --stack-main <the stack's current
+ * functions/main>` and load the folder with the stack's install step (docs/hq/dev-space.md).
+ * Never use the Supabase CLI's functions deploy for Control while that file says moved: it would change the old copy.
  *
- * Deploy with JWT checking off (`--no-verify-jwt`): companies hold no wd-control session, and each
+ * JWT checking is off for it (on the stack, for every function): companies hold no wd-control session, and each
  * request carries its company's HMAC instead. Function secrets: CLOUD_SIGNUP_EXCHANGE_ENABLED,
  * META_APP_ID, META_APP_SECRET. Each company's signing key lives in wd-control's Vault as
  * `line_service/<slug>`. Supabase's API serves only `public`, so the key is read through

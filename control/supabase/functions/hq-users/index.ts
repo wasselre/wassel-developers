@@ -12,6 +12,7 @@
 // Listing users and changing what they may open stay in the database functions hq_users and hq_user_access.
 // Secrets: FLEET_CONTROL_REF (must name this project), optional HQ_DEV_ORIGINS (the HQ addresses allowed to call).
 import { createClient } from 'npm:@supabase/supabase-js@2.103.3';
+import { keyBelongsTo, projectOriginFor } from '../_shared/projectOrigin.ts';
 
 const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -36,7 +37,7 @@ Deno.serve(async (request) => {
   const reply = (status: number, body: unknown) => Response.json(body, { status, headers: { ...headers, ...cors } });
   const url = Deno.env.get('SUPABASE_URL') || '';
   const ref = Deno.env.get('FLEET_CONTROL_REF') || '';
-  if (!/^[a-z0-9]{20}$/.test(ref) || url !== `https://${ref}.supabase.co`) return reply(503, { error: 'unavailable' });
+  if (!/^[a-z0-9]{20}$/.test(ref) || url !== projectOriginFor(ref, Deno.env.get('APP_DATA_ORIGIN') || '') || !keyBelongsTo(ref, Deno.env.get('APP_DATA_ORIGIN') || '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '')) return reply(503, { error: 'unavailable' });
   if (request.method === 'OPTIONS') return new Response(null, { status: cors['Access-Control-Allow-Origin'] ? 204 : 403, headers: cors });
   if (request.method !== 'POST') return reply(405, { error: 'method_not_allowed' });
 

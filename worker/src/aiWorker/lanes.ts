@@ -24,6 +24,7 @@ import { runTranscriptionOne, sweepTranscription } from '../transcription/lane.j
 import { brochuresAllows, validateBrochuresEnvironment } from '../brochures/capability.js';
 import { runOne as runBrochureOne, sweep as sweepBrochures } from '../brochures/runner.js';
 import { runOne as runWriterOne, sweep as sweepWriter } from '../studioWriter/runner.js';
+import { projectOriginFor } from '../lib/isolationPolicy.js';
 
 export type LaneKey = 'fileAi' | 'transcription' | 'studioDesigner' | 'brochures' | 'writerBackup';
 
@@ -115,7 +116,7 @@ export function switchedOnLanes(lanes: readonly AiLane[] = LANES, read: ConfigRe
 export function assertWorkerBinding(env: NodeJS.ProcessEnv): { ref: string; origin: string } {
   const ref = env.APP_PROJECT_REF?.trim();
   if (!ref || !/^[a-z0-9]{20}$/.test(ref)) throw new Error('The AI worker has no valid APP_PROJECT_REF');
-  const origin = `https://${ref}.supabase.co`;
+  const origin = projectOriginFor(env, ref);
   if (env.SUPABASE_URL !== origin) throw new Error('The AI worker\'s database URL must match this deployment\'s project exactly');
   const key = env.SUPABASE_SERVICE_ROLE_KEY?.trim();
   if (!key) throw new Error('The AI worker requires SUPABASE_SERVICE_ROLE_KEY');
@@ -161,7 +162,7 @@ export function chooseLanes(env: NodeJS.ProcessEnv, on: readonly AiLane[], offer
 
 /** One egress allowlist: a destination passes when any started lane's own list allows it. */
 export function aiWorkerFetch(base: typeof fetch, lanes: readonly AiLane[] | (() => readonly AiLane[]),
-  projectOrigin = `https://${process.env.APP_PROJECT_REF?.trim()}.supabase.co`): typeof fetch {
+  projectOrigin = projectOriginFor(process.env, process.env.APP_PROJECT_REF?.trim())): typeof fetch {
   const current = typeof lanes === 'function' ? lanes : () => lanes;
   return (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));

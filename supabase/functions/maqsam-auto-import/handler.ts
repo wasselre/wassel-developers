@@ -1,8 +1,9 @@
+import { projectOriginFor } from '../_shared/projectOrigin.ts';
 import { callData, type ProviderCall } from './provider.ts';
 export type Claim = {lease:string;start:number;end:number;page:number};
 export type Retry = {provider_id:string;call_id:string;file_id:string;audio_ready:boolean};
 export type ImportDependencies = {
-  projectUrl:string;projectRef:string;secret:string;enabled:boolean;
+  projectUrl:string;projectRef:string;dataOrigin?:string;secret:string;enabled:boolean;
   claim():Promise<Claim|null>; stage(lease:string,rows:Record<string,unknown>[]):Promise<void>;
   checkpoint(lease:string,page:number,complete:boolean,error:string|null,release:boolean):Promise<void>;
   retries(lease:string):Promise<Retry[]>; retryDone(lease:string,id:string,error:string|null):Promise<void>;
@@ -16,7 +17,7 @@ export function createImportHandler(deps:ImportDependencies) {
     if(req.method!=='POST')return reply(405,{error:'POST required'});
     // No browser sessions, caller-selected URLs, account, filters, or target identifiers.
     if(deps.secret.length<32 || req.headers.get('authorization')!==`Bearer ${deps.secret}`)return reply(401,{error:'Scheduler authentication required'});
-    if(!deps.projectRef||deps.projectUrl!==`https://${deps.projectRef}.supabase.co`)return reply(503,{error:'Project binding mismatch'});
+    if(!deps.projectRef||deps.projectUrl!==projectOriginFor(deps.projectRef,deps.dataOrigin))return reply(503,{error:'Project binding mismatch'});
     if(!deps.enabled)return reply(503,{error:'Automatic import is disabled'});
     let claim:Claim|null=null, ingested=0,archived=0,retryErrors=0, step='claim';
     const now=deps.now??Date.now,deadline=now()+45_000;

@@ -29,7 +29,7 @@ async function provider() {
 // Deploy this endpoint with custom Bearer authentication (verify_jwt=false).
 // The random scheduler token is stored in Vault and Edge secrets, never in a URL.
 Deno.serve(createImportHandler({
-  projectUrl: Deno.env.get('SUPABASE_URL') ?? '', projectRef: deploymentBinding().supabaseProjectRef,
+  projectUrl: Deno.env.get('SUPABASE_URL') ?? '', projectRef: deploymentBinding().supabaseProjectRef, dataOrigin: deploymentBinding().dataOrigin,
   secret: Deno.env.get('MAQSAM_AUTO_IMPORT_SYNC_SECRET') ?? '',
   enabled: config.enabled && telephony.enabled && telephony.providers.maqsam.enabled
     && Deno.env.get('TELEPHONY_ENABLED') === 'true' && Deno.env.get('MAQSAM_AUTO_IMPORT_ENABLED') === 'true',

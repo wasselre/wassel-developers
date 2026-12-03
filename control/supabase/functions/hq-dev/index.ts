@@ -17,6 +17,7 @@
 // verification (`--no-verify-jwt`): the token is checked here and in the database. Secrets: FLEET_CONTROL_REF
 // (must name this project), optional FAL_KEY (transcription stays off without it), optional HQ_DEV_ORIGINS.
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.103.3';
+import { keyBelongsTo, projectOriginFor } from '../_shared/projectOrigin.ts';
 import {
   HqDevError, MAX_UPLOAD_BASE64, MAX_UPLOAD_BYTES, WIZPER, decodeUpload, handleMcp, jobKey, parseJobKey, refusalCode, storedName,
   wizperRequest, wizperText,
@@ -101,7 +102,7 @@ function uploadRefusal(error: { message?: string; statusCode?: string | number }
 Deno.serve(async (request) => {
   const url = Deno.env.get('SUPABASE_URL') || '';
   const ref = Deno.env.get('FLEET_CONTROL_REF') || '';
-  if (!/^[a-z0-9]{20}$/.test(ref) || url !== `https://${ref}.supabase.co`) return reply(503, { error: 'unavailable' });
+  if (!/^[a-z0-9]{20}$/.test(ref) || url !== projectOriginFor(ref, Deno.env.get('APP_DATA_ORIGIN') || '') || !keyBelongsTo(ref, Deno.env.get('APP_DATA_ORIGIN') || '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '')) return reply(503, { error: 'unavailable' });
   const cors = corsFor(request);
   if (request.method === 'OPTIONS') return new Response(null, { status: cors['Access-Control-Allow-Origin'] ? 204 : 403, headers: cors });
 

@@ -1,3 +1,4 @@
+import { projectOriginFor } from '../lib/isolationPolicy.js';
 /**
  * The brochure designer's capability (plan AI-24, config/studio-brochures.json): it runs only when its own
  * switch is on, against this deployment's own project, with the AI provider as its one destination. The
@@ -12,7 +13,7 @@ export function validateBrochuresEnvironment(env: NodeJS.ProcessEnv, profile: Br
       || profile.activation.enabled !== true || profile.activation.scope !== 'brochures-only') {
     throw new Error('The brochure designer capability is not approved for this application');
   }
-  const origin = `https://${ref}.supabase.co`;
+  const origin = projectOriginFor(env, ref);
   if (env.SUPABASE_URL !== origin) throw new Error('The brochure designer database URL must match this deployment\'s project exactly');
   if (!env.SUPABASE_SERVICE_ROLE_KEY?.trim()) throw new Error('The brochure designer requires SUPABASE_SERVICE_ROLE_KEY');
   if (!(env.APP_ANTHROPIC_API_KEY?.trim() || env.ANTHROPIC_API_KEY?.trim())) throw new Error(`The brochure designer requires APP_ANTHROPIC_API_KEY or legacy ${profile.credentials.providerKey}`);

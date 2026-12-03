@@ -18,6 +18,23 @@ for (const name of ['SUPABASE_URL', 'VITE_SUPABASE_URL']) {
   try { validateProjectEnv({ ...env, [name]: `https://${otherRef}.supabase.co` }); } catch { refused = true; }
   if (!refused) throw new Error(`The environment rule no longer refuses another company's project in ${name}.`);
 }
+// On its own stack (APP_DATA_ORIGIN) the same rule holds: only that stack, never a hosted project, its own included.
+// The address no longer names the company there, so its public key does (a `ref` claim).
+const fakeKey = (ref) => `e30.${Buffer.from(JSON.stringify({ ref, role: 'anon' })).toString('base64url')}.fake`;
+const ownStack = { ...env, APP_ENVIRONMENT: 'development', VERCEL_ENV: undefined, APP_PROJECT_REF: 'faketestproject00000', VITE_APP_PROJECT_REF: 'faketestproject00000',
+  APP_DATA_ORIGIN: 'https://own-data.example', VITE_APP_DATA_ORIGIN: 'https://own-data.example', SUPABASE_URL: 'https://own-data.example', VITE_SUPABASE_URL: 'https://own-data.example', VITE_SUPABASE_READ_URL: '',
+  VITE_SUPABASE_ANON_KEY: fakeKey('faketestproject00000') };
+validateProjectEnv(ownStack);
+const otherStack = 'https://other-data.example';
+for (const change of [{ SUPABASE_URL: 'https://other-data.example' }, { VITE_SUPABASE_URL: 'https://faketestproject00000.supabase.co' },
+  { VITE_APP_DATA_ORIGIN: 'https://other-data.example' }, { APP_DATA_ORIGIN: `https://${otherRef}.supabase.co`, VITE_APP_DATA_ORIGIN: `https://${otherRef}.supabase.co`, SUPABASE_URL: `https://${otherRef}.supabase.co`, VITE_SUPABASE_URL: `https://${otherRef}.supabase.co` },
+  // Every address naming another company's stack, with that company's key: refused by the key's ref claim.
+  { APP_DATA_ORIGIN: otherStack, VITE_APP_DATA_ORIGIN: otherStack, SUPABASE_URL: otherStack, VITE_SUPABASE_URL: otherStack, VITE_SUPABASE_ANON_KEY: fakeKey(otherRef) },
+  { VITE_SUPABASE_ANON_KEY: 'not-a-key' }, { APP_ENVIRONMENT: 'production', VITE_SUPABASE_ANON_KEY: '' }]) {
+  let refused = false;
+  try { validateProjectEnv({ ...ownStack, ...change }); } catch { refused = true; }
+  if (!refused) throw new Error(`The environment rule no longer refuses ${JSON.stringify(change)} on a company's own stack.`);
+}
 if (existsSync('.vercel/project.json')) {
   const linked = JSON.parse(readFileSync('.vercel/project.json', 'utf8'));
   if (!env.APP_VERCEL_PROJECT_ID || linked.projectId !== env.APP_VERCEL_PROJECT_ID) throw new Error('Vercel is linked to a different project (APP_VERCEL_PROJECT_ID).');
@@ -82,24 +99,41 @@ for (const file of files.filter(clientRuntime)) {
   }
 }
 
+// ---- Control's functions deploy with --workdir control, which cannot upload a file outside it: its copy
+// of the address rule must stay the company functions' copy, and no Control function may import past control/.
+if (readFileSync('control/supabase/functions/_shared/projectOrigin.ts', 'utf8') !== readFileSync('supabase/functions/_shared/projectOrigin.ts', 'utf8')) {
+  throw new Error('control/supabase/functions/_shared/projectOrigin.ts must equal supabase/functions/_shared/projectOrigin.ts.');
+}
+for (const file of files.filter(file => /^control\/supabase\/functions\//.test(posix(file)) && /\.(ts|mjs|js)$/.test(file))) {
+  for (const [, spec] of readFileSync(file, 'utf8').matchAll(/(?:from|import)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]/g)) {
+    // A file in control/a/b/c/ is three folders below control/, so a fourth '..' leaves it.
+    const below = posix(file).split('/').length - 2;
+    const up = spec.split('/').filter(part => part === '..').length;
+    if (up > below) throw new Error(`${file} imports ${spec}, outside control/: --workdir control cannot deploy it.`);
+  }
+}
+
 // ---- The guards compare the deployment's identity, and stay in the request path.
 const guards = {
-  'src/lib/isolation/deployment.ts': ['process.env?.APP_PROJECT_REF', 'import.meta.env?.VITE_APP_PROJECT_REF', 'process.env?.APP_ORIGIN'],
-  'src/lib/isolation/policy.ts': ['deploymentProjectRef()', 'url.hostname !== `${ref}.supabase.co`', 'CACHE_NAMESPACE = `wassel-developers:${PROJECT_REF'],
+  'src/lib/isolation/deployment.ts': ['process.env?.APP_PROJECT_REF', 'import.meta.env?.VITE_APP_PROJECT_REF', 'process.env?.APP_ORIGIN', 'process.env?.APP_DATA_ORIGIN', "endsWith('.supabase.co')"],
+  'src/lib/isolation/policy.ts': ['deploymentProjectRef()', 'deploymentDataOrigin()', 'url.origin !== data', 'url.hostname !== `${ref}.supabase.co`', 'CACHE_NAMESPACE = `wassel-developers:${PROJECT_REF'],
   'src/lib/isolation/network.ts': ['assertProjectUrl(url.origin)', "redirect: 'manual'"],
   'src/lib/supabase.ts': ['assertProjectUrl(supabaseUrl)'],
   'middleware.ts': ['apiPathEnabled(path)', 'deploymentBound()'],
   'api/_lib/isolation.ts': ["import './networkIsolation.js';", 'apiPathEnabled(pathname)', 'deploymentBound()'],
   'api/_lib/networkIsolation.ts': ['guardedFetch(', 'lineApproved'],
   'api/_lib/serviceClient.ts': ['assertServiceAccessAllowed()', 'assertProjectUrl(url)'],
-  'worker/src/lib/isolationPolicy.ts': ['process.env.APP_PROJECT_REF', '`https://${ref}.supabase.co`'],
+  'worker/src/lib/isolationPolicy.ts': ['process.env.APP_PROJECT_REF', '`https://${ref}.supabase.co`', 'env.APP_DATA_ORIGIN', "endsWith('.supabase.co')"],
+  'supabase/functions/_shared/projectOrigin.ts': ['`https://${ref}.supabase.co`', "endsWith('.supabase.co')"],
   'worker/src/fileAi/capability.ts': ['env.APP_PROJECT_REF', 'claims.ref !== ref'],
   'worker/src/studioWriter/capability.ts': ['env.APP_PROJECT_REF', 'claims.ref !== ref'],
   'scripts/_lib/serviceClient.mjs': ['deploymentBinding()'],
-  'supabase/functions/invite-user/handler.ts': ['deps.projectUrl !== `https://${deps.config.supabaseProjectRef}.supabase.co`'],
-  'supabase/functions/delete-user/handler.ts': ['deps.projectUrl !== `https://${deps.config.supabaseProjectRef}.supabase.co`'],
-  'supabase/functions/maqsam-auto-import/handler.ts': ['deps.projectUrl!==`https://${deps.projectRef}.supabase.co`'],
-  'supabase/functions/maqsam-incoming-alerts/handler.ts': ['d.projectUrl!==`https://${d.projectRef}.supabase.co`'],
+  'supabase/functions/invite-user/handler.ts': ['deps.projectUrl !== projectOriginFor(deps.config.supabaseProjectRef, deps.config.dataOrigin)'],
+  'supabase/functions/delete-user/handler.ts': ['deps.projectUrl !== projectOriginFor(deps.config.supabaseProjectRef, deps.config.dataOrigin)'],
+  'supabase/functions/maqsam-auto-import/handler.ts': ['deps.projectUrl!==projectOriginFor(deps.projectRef,deps.dataOrigin)'],
+  'supabase/functions/maqsam-incoming-alerts/handler.ts': ['d.projectUrl!==projectOriginFor(d.projectRef,d.dataOrigin)'],
+  'supabase/functions/hatif-call/handler.ts': ['deps.projectUrl !== projectOriginFor(deps.projectRef, deps.dataOrigin)'],
+  'supabase/functions/hatif-contact-sync/handler.ts': ['deps.projectUrl !== projectOriginFor(deps.projectRef, deps.dataOrigin)'],
 };
 for (const [file, required] of Object.entries(guards)) {
   const source = readFileSync(file, 'utf8');

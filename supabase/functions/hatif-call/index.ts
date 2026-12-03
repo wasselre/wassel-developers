@@ -14,7 +14,7 @@ async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
 // authenticates the raw body with the channel HMAC key or its URL-secret fallback.
 Deno.serve(createHatifWebhookHandler({
   enabled: telephony.enabled && telephony.providers.hatif.enabled && Deno.env.get('TELEPHONY_ENABLED') === 'true',
-  projectUrl: Deno.env.get('SUPABASE_URL') ?? '', projectRef: deploymentBinding().supabaseProjectRef,
+  projectUrl: Deno.env.get('SUPABASE_URL') ?? '', projectRef: deploymentBinding().supabaseProjectRef, dataOrigin: deploymentBinding().dataOrigin,
   async loadAuth(connectionId) {
     const value = await rpc<unknown>('app_hatif_webhook_auth', { p_connection: connectionId });
     if (value === null) return null;

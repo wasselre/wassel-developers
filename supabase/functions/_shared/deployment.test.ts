@@ -8,12 +8,12 @@ afterEach(() => vi.unstubAllGlobals());
 describe('an Edge Function\'s deployment', () => {
   it('comes from this company\'s own secrets', () => {
     secrets({ APP_PROJECT_REF: ' faketestproject00000 ', APP_ORIGIN: 'https://app.invalid/' });
-    expect(deploymentBinding()).toEqual({ supabaseProjectRef: 'faketestproject00000', appOrigin: 'https://app.invalid', allowedOrigins: ['https://app.invalid'] });
+    expect(deploymentBinding()).toEqual({ supabaseProjectRef: 'faketestproject00000', dataOrigin: '', appOrigin: 'https://app.invalid', allowedOrigins: ['https://app.invalid'] });
   });
 
   it('allows no caller when the secrets are missing', () => {
     secrets({});
-    expect(deploymentBinding()).toEqual({ supabaseProjectRef: '', appOrigin: '', allowedOrigins: [] });
+    expect(deploymentBinding()).toEqual({ supabaseProjectRef: '', dataOrigin: '', appOrigin: '', allowedOrigins: [] });
   });
 
   it.each([[{}, 'https://faketestproject00000.supabase.co'], [{ APP_PROJECT_REF: 'fakeothercompany0000', APP_ORIGIN: 'https://app.invalid' }, 'https://faketestproject00000.supabase.co']])(

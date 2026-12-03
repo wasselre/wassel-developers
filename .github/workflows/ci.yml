@@ -55,7 +55,10 @@ jobs:
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost
           df -h / /tmp /dev/shm
       - run: node scripts/product/check-design-rendered.mjs
+      # 56 screen checks, one after another: about 2.5 hours on GitHub's runner (2 Dec). Each check stops at 45 minutes
+      # (the script's own limit); this stops the step well before GitHub's 6-hour job limit.
       - run: node scripts/product/check-design-screens.mjs
+        timeout-minutes: 240
       # No feature without a permission (AGENTS.md, Product rule 1).
       - run: node scripts/product/check-access.mjs
       # One screen per view: no unused screen files in the watched folders.

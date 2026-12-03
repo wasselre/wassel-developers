@@ -245,6 +245,8 @@ async function main() {
       // This case has its own successful DELETE, separate from the earlier one-shot refusal URL.
       await open('view=logs');
       await page.getByText(laterActivity, { exact: true }).first().waitFor();
+      // A WhatsApp row and a row of a category the screen doesn't know draw as labels; neither breaks the page.
+      for (const label of lang === 'ar' ? ['واتساب', 'أخرى'] : ['WhatsApp', 'Other']) await page.getByText(label, { exact: true }).first().waitFor();
       await page.evaluate(() => window.accountHoldNextLogRead());
       await page.getByRole('button', { name: lang === 'ar' ? 'تحديث' : 'Refresh', exact: true }).click();
       await page.waitForFunction(() => window.accountHeldRead.pending);

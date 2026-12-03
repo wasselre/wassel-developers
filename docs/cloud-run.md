@@ -90,6 +90,16 @@ HQ is a fixed set of built files, built for Control's Dammam stack only. The bui
 
 It runs as the Cloud Run service `hq` in Control's project, under its own runtime account (`_HQ_SERVICE_ACCOUNT`, which needs no roles), behind Control's front door, which routes the host `hq.wassel.re` to it. The build's service account needs secretAccessor on the key's secret, and may act only as HQ's runtime account. Building HQ another way (with a typed address or key) is not possible on purpose.
 
+## Automatic deploys (Cloud Build triggers)
+
+Pushes deploy themselves, as Vercel's Git deploys did. Cloud Build triggers in `wassel-ksa-shared` (me-central2; `wassel-infra` `ksa-base/triggers.tf`) run as `deployer@` with the repository's own build file. The build checks its image (routes and smoke for the app; `/health`, the page and headers for the others), pushes it, and only then deploys a new Cloud Run revision. A failed check stops the build before the deploy step, so the running revision stays.
+- **`test-app-main`:** every push to `main` → `cloudbuild/app.yaml` → `test-app` (test.app.wassel.re).
+- **`connect-relay-main`:** every push to `main` → `cloudbuild/relay.yaml` → `connect-relay` (connect.wassel.re), keeping 1 warm instance (`_MIN_INSTANCES`).
+- **`hq-main`:** a push to `main` that changes `control/app/**` or HQ's build files → `cloudbuild/hq.yaml` → `hq` (hq.wassel.re). HQ also bundles shared files from `src/`, `config/` and `api/_lib`. After a change only there, start the trigger by hand ("Run").
+- **`website-live`:** the website repository's live branch → its `cloud-run/cloudbuild.yaml` → `website` (wassel.re). It waits for a person's approval before it builds.
+
+Each image is tagged with the short commit, which `/api/version` and `/health` report. Settings and secrets set on a service stay (see "Deploys keep the service's own settings").
+
 ## What the company's stack needs
 
 - **Gateway address.** GoTrue's `API_EXTERNAL_URL` and Storage's public URL are the stack's public address (`APP_DATA_ORIGIN`), so sign-in links and file links point there.

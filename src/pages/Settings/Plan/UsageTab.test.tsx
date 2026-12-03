@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 
 vi.mock('@/stores/appStore', async () => (await import('./planTestUtils')).appStoreModule);
@@ -10,7 +10,16 @@ vi.mock('@/components/ui/Modal', async () => (await import('./planTestUtils')).m
 import UsageTab from './UsageTab';
 import { button, click, deferred, flush, instanceText, makeApi, renderPlan, resetPlanTestEnvironment, showLoading, testEnvironment, text, usage } from './planTestUtils';
 
-beforeEach(resetPlanTestEnvironment);
+beforeEach(() => {
+  resetPlanTestEnvironment();
+  // The tab opens on the current month and the fixtures are November 2026's, so the clock is pinned there (issue #23).
+  // Only Date is faked: timers stay real, so loading and retries run as before.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-11-20T09:00:00Z'));
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('Plan usage', () => {
   it('covers loading, error and retry, and an empty month', async () => {

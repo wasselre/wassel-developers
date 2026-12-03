@@ -37,12 +37,14 @@ END $$;
 REVOKE ALL ON FUNCTION public.app_task_late_after() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.app_task_late_after() TO authenticated, service_role;
 
--- Replace one piece of a function's text; the old text must be there exactly once.
+-- Replace one piece of a function's text; the old text must be there exactly once. If the new text is already there
+-- (this file ran before), say so and leave the function as it is.
 CREATE FUNCTION pg_temp.late_pair_patch(p_sig text, p_old text, p_new text) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE def text; n int;
 BEGIN
   IF to_regprocedure(p_sig) IS NULL THEN RETURN; END IF;
   def := pg_get_functiondef(p_sig::regprocedure);
+  IF position(p_new IN def) > 0 THEN RAISE NOTICE '%: already patched, left as it is', p_sig; RETURN; END IF;
   n := (length(def) - length(replace(def, p_old, ''))) / length(p_old);
   IF n <> 1 THEN RAISE EXCEPTION '%: expected the old text once, found % times: %', p_sig, n, left(p_old, 140); END IF;
   EXECUTE replace(def, p_old, p_new);

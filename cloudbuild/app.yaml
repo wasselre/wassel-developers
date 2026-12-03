@@ -1,0 +1,147 @@
+# Builds one company's app image in Dammam and, when asked, deploys it to Cloud Run
+# (docs/cloud-run.md). Vercel does not use it.
+#
+# The image is built with that company's own public settings (the substitutions below), then
+# tested inside itself: every route loads, the server starts, and server/smoke.mjs checks it
+# answers /api/version with this commit, serves the app, and caches nothing it must not. Only
+# then is it pushed to Artifact Registry in me-central2.
+#
+#   gcloud builds submit --region=me-central2 --project=<build project> --config=cloudbuild/app.yaml \
+#     --substitutions=_COMPANY=test,_TAG=<commit>,_APP_PROJECT_REF=...,_APP_ORIGIN=...,_DATA_ORIGIN=...,_ANON_KEY=...
+#
+# A build trigger fills _TAG from the commit. With _DEPLOY_PROJECT set, the image is also deployed
+# as the Cloud Run service <_COMPANY>-app there, reachable only through the load balancer, with
+# its server keys from Secret Manager (_SECRETS, as gcloud run's --update-secrets takes them). Settings and secrets
+# are merged into the service's own (--update-env-vars, --update-secrets): ones set on the service are kept.
+substitutions:
+  _REGION: me-central2
+  _REPOSITORY: apps
+  _COMPANY: ''
+  _TAG: $SHORT_SHA
+  _APP_PROJECT_REF: ''
+  _APP_ORIGIN: ''
+  _DATA_ORIGIN: ''
+  _ANON_KEY: ''
+  _ENVIRONMENT: production
+  _GOOGLE_MAPS_API_KEY: ''
+  _VAPID_PUBLIC_KEY: ''
+  _WA_CLOUD_APP_ID: ''
+  _WA_CLOUD_CONFIG_ID: ''
+  _DEPLOY_PROJECT: ''
+  _SERVICE_ACCOUNT: ''
+  _SECRETS: ''
+  _MIN_INSTANCES: '0'
+  # Production: reachable only through the load balancer, which is public. The Dammam folder allows no other
+  # ingress (org policy run.allowedIngress), and the organisation forbids allUsers, so the service skips the
+  # invoker check instead (--no-invoker-iam-check). A sandbox project outside the folder may use _INGRESS=all
+  # with _ACCESS=--invoker-iam-check, so only signed-in Google identities reach it.
+  _INGRESS: internal-and-cloud-load-balancing
+  _ACCESS: --no-invoker-iam-check
+options:
+  machineType: E2_HIGHCPU_8
+  logging: CLOUD_LOGGING_ONLY
+  substitutionOption: ALLOW_LOOSE
+  dynamicSubstitutions: true
+timeout: 1800s
+steps:
+  - id: settings
+    name: gcr.io/cloud-builders/docker
+    entrypoint: bash
+    args:
+      - -ceu
+      - |
+        # One company per image, built and kept in Dammam only.
+        [[ "${_COMPANY}" =~ ^[a-z][a-z0-9-]{1,30}$ ]] || { echo "_COMPANY must be a short lowercase name"; exit 1; }
+        [[ "${_REGION}" == me-central2 ]] || { echo "Images are built and kept in me-central2 only"; exit 1; }
+        [[ "${_TAG}" =~ ^[A-Za-z0-9._-]{7,64}$ ]] || { echo "_TAG must be the commit (a trigger sets it)"; exit 1; }
+        [ -n "${_APP_PROJECT_REF}" ] && [ -n "${_APP_ORIGIN}" ] && [ -n "${_DATA_ORIGIN}" ] && [ -n "${_ANON_KEY}" ] || { echo "_APP_PROJECT_REF, _APP_ORIGIN, _DATA_ORIGIN and _ANON_KEY (the public key, with the company ref claim) are required"; exit 1; }
+
+  - id: build
+    name: gcr.io/cloud-builders/docker
+    args:
+      - build
+      - --build-arg=APP_PROJECT_REF=${_APP_PROJECT_REF}
+      - --build-arg=VITE_APP_PROJECT_REF=${_APP_PROJECT_REF}
+      - --build-arg=APP_ORIGIN=${_APP_ORIGIN}
+      - --build-arg=APP_DATA_ORIGIN=${_DATA_ORIGIN}
+      - --build-arg=VITE_APP_DATA_ORIGIN=${_DATA_ORIGIN}
+      - --build-arg=SUPABASE_URL=${_DATA_ORIGIN}
+      - --build-arg=VITE_SUPABASE_URL=${_DATA_ORIGIN}
+      - --build-arg=VITE_SUPABASE_ANON_KEY=${_ANON_KEY}
+      - --build-arg=VITE_GOOGLE_MAPS_API_KEY=${_GOOGLE_MAPS_API_KEY}
+      - --build-arg=VITE_VAPID_PUBLIC_KEY=${_VAPID_PUBLIC_KEY}
+      - --build-arg=VITE_WA_CLOUD_APP_ID=${_WA_CLOUD_APP_ID}
+      - --build-arg=VITE_WA_CLOUD_CONFIG_ID=${_WA_CLOUD_CONFIG_ID}
+      - --build-arg=APP_ENVIRONMENT=${_ENVIRONMENT}
+      - --build-arg=APP_COMMIT_SHA=${_TAG}
+      - --tag=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPOSITORY}/wassel-developers-${_COMPANY}:${_TAG}
+      - .
+
+  - id: routes
+    name: gcr.io/cloud-builders/docker
+    args:
+      - run
+      - --rm
+      - --env=APP_PROJECT_REF=${_APP_PROJECT_REF}
+      - --env=APP_ORIGIN=${_APP_ORIGIN}
+      - --env=APP_DATA_ORIGIN=${_DATA_ORIGIN}
+      - --env=SUPABASE_URL=${_DATA_ORIGIN}
+      - --env=APP_ENVIRONMENT=${_ENVIRONMENT}
+      - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPOSITORY}/wassel-developers-${_COMPANY}:${_TAG}
+      - node
+      - server/dist/index.js
+      - --check-routes
+
+  - id: start
+    name: gcr.io/cloud-builders/docker
+    args:
+      - run
+      - --detach
+      - --name=app
+      - --network=cloudbuild
+      - --env=APP_PROJECT_REF=${_APP_PROJECT_REF}
+      - --env=APP_ORIGIN=${_APP_ORIGIN}
+      - --env=APP_DATA_ORIGIN=${_DATA_ORIGIN}
+      - --env=SUPABASE_URL=${_DATA_ORIGIN}
+      - --env=APP_ENVIRONMENT=${_ENVIRONMENT}
+      - --env=APP_BEHIND_LOAD_BALANCER=false
+      - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPOSITORY}/wassel-developers-${_COMPANY}:${_TAG}
+
+  - id: smoke
+    name: gcr.io/cloud-builders/docker
+    args:
+      - run
+      - --rm
+      - --network=cloudbuild
+      - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPOSITORY}/wassel-developers-${_COMPANY}:${_TAG}
+      - node
+      - server/smoke.mjs
+      - http://app:8080
+      - ${_TAG}
+      - ${_APP_ORIGIN}
+
+  - id: stop
+    name: gcr.io/cloud-builders/docker
+    args: [rm, --force, app]
+
+  - id: push
+    name: gcr.io/cloud-builders/docker
+    args: [push, '${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPOSITORY}/wassel-developers-${_COMPANY}:${_TAG}']
+
+  - id: deploy
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: bash
+    args:
+      - -ceu
+      - |
+        if [ -z "${_DEPLOY_PROJECT}" ]; then echo "No _DEPLOY_PROJECT: the image is built and pushed only."; exit 0; fi
+        secrets=()
+        if [ -n "${_SECRETS}" ]; then secrets=(--update-secrets="${_SECRETS}"); fi
+        account=(); [ -z "${_SERVICE_ACCOUNT}" ] || account=(--service-account="${_SERVICE_ACCOUNT}")
+        gcloud run deploy "${_COMPANY}-app" --project="${_DEPLOY_PROJECT}" --region="${_REGION}" \
+          --image="${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPOSITORY}/wassel-developers-${_COMPANY}:${_TAG}" \
+          --ingress="${_INGRESS}" "${_ACCESS}" \
+          --cpu=1 --memory=1Gi --no-cpu-throttling --min-instances="${_MIN_INSTANCES}" --max-instances=10 --timeout=900 \
+          "$${account[@]}" \
+          --update-env-vars="APP_PROJECT_REF=${_APP_PROJECT_REF},APP_ORIGIN=${_APP_ORIGIN},APP_DATA_ORIGIN=${_DATA_ORIGIN},SUPABASE_URL=${_DATA_ORIGIN},APP_ENVIRONMENT=${_ENVIRONMENT},APP_INSTANCE=${_REGION}" \
+          "$${secrets[@]}"

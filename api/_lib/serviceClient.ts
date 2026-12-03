@@ -13,8 +13,8 @@ import { keyBelongsToDeployment } from '../../src/lib/isolation/deployment.js';
  * can name the caller:
  *
  *   x-wassel-service   logical caller, e.g. 'api:migrate', 'api:generate-deck'
- *   x-wassel-build     deployed git SHA (VERCEL_GIT_COMMIT_SHA), or 'unknown'
- *   x-wassel-instance  serving region (VERCEL_REGION), or 'unknown'
+ *   x-wassel-build     deployed git SHA (VERCEL_GIT_COMMIT_SHA, or APP_COMMIT_SHA off Vercel), or 'unknown'
+ *   x-wassel-instance  serving region (VERCEL_REGION, or APP_INSTANCE off Vercel), or 'unknown'
  *
  * HARD RULE: never call `createClient(url, SUPABASE_SERVICE_ROLE_KEY, ...)`
  * directly anywhere else. Go through `makeServiceClient` so identity is
@@ -31,8 +31,8 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 export function serviceIdentityHeaders(serviceName: string): Record<string, string> {
   return {
     'x-wassel-service': serviceName,
-    'x-wassel-build': process.env.VERCEL_GIT_COMMIT_SHA ?? 'unknown',
-    'x-wassel-instance': process.env.VERCEL_REGION ?? 'unknown',
+    'x-wassel-build': process.env.VERCEL_GIT_COMMIT_SHA ?? process.env.APP_COMMIT_SHA ?? 'unknown',
+    'x-wassel-instance': process.env.VERCEL_REGION ?? process.env.APP_INSTANCE ?? 'unknown',
   };
 }
 

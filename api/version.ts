@@ -24,10 +24,11 @@ export const config = {
 function handler(_req: IncomingMessage, res: ServerResponse): void {
   // VERCEL_GIT_COMMIT_SHA is injected per Git deploy. CLI deploys (no git
   // context) sometimes set it to a string of zeros — treat that as missing.
-  const raw = (process.env.VERCEL_GIT_COMMIT_SHA ?? '').trim();
+  // Off Vercel the image carries APP_COMMIT_SHA and APP_DEPLOYED_AT instead (docs/cloud-run.md).
+  const raw = (process.env.VERCEL_GIT_COMMIT_SHA ?? process.env.APP_COMMIT_SHA ?? '').trim();
   const isZeroes = /^0+$/.test(raw);
   const sha = raw && !isZeroes ? raw.slice(0, 12) : 'unknown';
-  const deployedAt = process.env.VERCEL_DEPLOYMENT_CREATED_AT ?? null;
+  const deployedAt = process.env.VERCEL_DEPLOYMENT_CREATED_AT ?? process.env.APP_DEPLOYED_AT ?? null;
   const body = JSON.stringify({ sha, deployedAt });
   res.statusCode = 200;
   res.setHeader('Content-Type', 'application/json');

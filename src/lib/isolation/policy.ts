@@ -72,9 +72,13 @@ export function deploymentBound(): boolean {
 /** What an API route answers while its deployment is not bound to its own project. */
 export const UNBOUND_RESPONSE = { error: 'This deployment is not bound to its Supabase project.', code: 'DEPLOYMENT_NOT_BOUND' } as const;
 
-/** Previews and other non-production deployments never reach a real database with the service role. */
+/**
+ * Previews and other non-production deployments never reach a real database with the service role.
+ * Vercel names the environment in VERCEL_ENV; elsewhere (Cloud Run) the deployment sets APP_ENVIRONMENT.
+ */
 export function assertServiceAccessAllowed(): void {
-  if (process.env.VERCEL_ENV && process.env.VERCEL_ENV !== 'production' && !isFakeProjectRef(deploymentProjectRef())) {
+  const environment = process.env.VERCEL_ENV ?? process.env.APP_ENVIRONMENT;
+  if (environment && environment !== 'production' && !isFakeProjectRef(deploymentProjectRef())) {
     throw new Error('Production database access is prohibited outside production deployments.');
   }
 }

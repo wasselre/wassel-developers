@@ -44,10 +44,10 @@ export default function middleware(request: Request) {
   }
   if (path.startsWith(`${TIKTOK_MEDIA_ROUTE}/`)) return tiktokMedia(url);
   if (path !== '/api/version') return next();
-  const raw = (process.env.VERCEL_GIT_COMMIT_SHA ?? '').trim();
+  const raw = (process.env.VERCEL_GIT_COMMIT_SHA ?? process.env.APP_COMMIT_SHA ?? '').trim();
   return Response.json({
     sha: raw && !/^0+$/.test(raw) ? raw.slice(0, 12) : 'unknown',
-    deployedAt: process.env.VERCEL_DEPLOYMENT_CREATED_AT ?? null,
+    deployedAt: process.env.VERCEL_DEPLOYMENT_CREATED_AT ?? process.env.APP_DEPLOYED_AT ?? null,
   }, { headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0', 'CDN-Cache-Control': 'no-store' } });
 }
 

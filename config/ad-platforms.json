@@ -14,7 +14,7 @@
     },
     "google_ads": {
       "organicEnabled": false,
-      "adsEnabled": false
+      "adsEnabled": true
     },
     "linkedin": {
       "organicEnabled": false,

@@ -33,10 +33,12 @@ describe('non-Meta platform switches', () => {
     for (const platform of ['tiktok', 'snapchat', 'google_ads', 'linkedin', 'x'] as const) {
       // 30 Nov (TikTok board F1): TikTok organic is on in config for TEST's private test post; the env flag still decides.
       expect(adPlatformCapability.platforms[platform].organicEnabled).toBe(platform === 'tiktok');
-      expect(adPlatformCapability.platforms[platform].adsEnabled).toBe(false);
+      // 2 Dec (Google board E5 stage 1): Google ads are on in config for TEST's paused campaigns; the env flag still decides.
+      expect(adPlatformCapability.platforms[platform].adsEnabled).toBe(platform === 'google_ads');
       for (const operation of ['organic', 'ads'] as const) {
         expect(adPlatformEnabled(platform, operation)).toBe(false);
-        expect(adPlatformEnabled(platform, operation, { [adPlatformEnvironmentVariable(platform)]: 'true' })).toBe(platform === 'tiktok' && operation === 'organic');
+        expect(adPlatformEnabled(platform, operation, { [adPlatformEnvironmentVariable(platform)]: 'true' }))
+          .toBe((platform === 'tiktok' && operation === 'organic') || (platform === 'google_ads' && operation === 'ads'));
         expect(adPlatformEnabled(platform, operation, { [adPlatformEnvironmentVariable(platform)]: '1' }, configuration(platform, operation))).toBe(false);
         expect(adPlatformEnabled(platform, operation, {}, configuration(platform, operation))).toBe(false);
       }

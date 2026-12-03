@@ -469,6 +469,33 @@ with headers `Content-Type: application/json`, `login-customer-id: {MANAGER_CUST
 - Temporary negative IDs (`-1`, `-2`, `-3`) link new resources within one request.
 - A keyword criterion example is **NOT IN DOCS** on the REST examples page. Following the documented fields and the mutate pattern, add an `adGroupCriterionOperation.create` with `adGroup`, `status`, and `keyword: {text, matchType}`.
 
+### Default targeting in Wassel's create (board E8c, 2 December 2026)
+
+Google: "Without location targeting, your ads would show in all regions worldwide" ([location targeting](https://developers.google.com/google-ads/api/docs/targeting/location-targeting), read 2026-12-02). The customer pays for those clicks under the customer-pays decision, so every Search campaign Wassel creates carries a default, in the same atomic `googleAds:mutate` as the paused campaign (`GOOGLE_DEFAULT_TARGETING` in `api/_lib/ads/adapters/google.ts`):
+
+- **Location:** Saudi Arabia, `campaignCriterionOperation.create` `{campaign: "customers/{ID}/campaigns/-2", location: {geoTargetConstant: "geoTargetConstants/2682"}}`, with the campaign's `geoTargetTypeSetting` `{positiveGeoTargetType: "PRESENCE", negativeGeoTargetType: "PRESENCE"}`: people in Saudi Arabia, not people only searching about it.
+- **Languages:** none. Until 3 December 2026 the create also sent Arabic (`languageConstants/1019`) and English (`…/1000`). Google removed campaign-level language targeting from Search campaigns in late September 2026 ([Google Ads developer blog, 13 August 2026](https://developers.google.com/ads/blog/posts/2026/08/google-ads-language-targeting-changes); also [Search Engine Land](https://searchengineland.com/google-ads-is-removing-language-targeting-from-search-campaigns-484831)). Search ads now match on the language of the ad and landing page and the searcher's language preferences. Existing language criteria are still returned but do nothing, and Google asks API callers to stop sending them for new Search campaigns (it documents `ContextError.OPERATION_NOT_PERMITTED_FOR_CONTEXT` for adding one). The 2 Dec dry-run campaign 24582402405 still carries the two inert criteria; Google Ads shows its language as "—".
+- **Networks:** Google Search only, the campaign's `networkSettings` `{targetGoogleSearch: true, targetSearchNetwork: false, targetContentNetwork: false, targetPartnerSearchNetwork: false}` (no search partners, no Display Network).
+
+The location criterion follows the campaign operation it points at (temporary id `-2`) and comes before the ad group. The campaign is still created `PAUSED`. There is no country or language picker yet; Saudi Arabia only is the default. Bidding is unchanged (`targetSpend: {}`, no per-click ceiling); a top price per click is a separate decision.
+
+### Whole days only for start and end (live refusal, 2 December 2026)
+
+The first real create on TEST (customer 300-022-3874, 2 Dec 15:09 UTC) was refused. A `validateOnly: true` copy of the same request named the only cause:
+
+- `DATE_RANGE_ERROR_END_TIME_MUST_BE_THE_END_OF_A_DAY`: "The date time string must end with 23:59:59 to indicate the end of the day." The form sent `2026-12-16 00:00:00`.
+- A second check with a start of `15:30:00` gave `DATE_RANGE_ERROR_START_TIME_MUST_BE_THE_START_OF_A_DAY` ("must end with 00:00:00").
+
+With `startDateTime` `2026-12-09 00:00:00` and `endDateTime` `2026-12-15 23:59:59` the whole request (budget, campaign, Saudi Arabia, the two language criteria then still sent, ad group, keywords, ad) validated with `200 {}`.
+
+So Google runs a campaign in whole days of the customer's time zone. `schedule()` in `api/_lib/ads/adapters/google.ts` narrows the chosen times to the whole days inside them, so a campaign never runs outside what the person chose:
+
+- A start after 00:00:00 moves to 00:00:00 the next day.
+- An end other than 23:59:59 moves back to 23:59:59 the day before. An end of 12:00 am is the same moment, one second earlier.
+- Less than one whole day is refused before anything is sent.
+
+The durable `ends_at` follows the sent end (for example `2026-12-15T20:59:59Z` for Riyadh). The form's pickers are unchanged: 12:00 am to 12:00 am gives exactly the chosen days.
+
 ### Enable (mutate status to ENABLED)
 The REST examples document update with `updateMask`. Reconstructed from the key tree (that example renames; set `status` the same way):
 

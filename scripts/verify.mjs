@@ -75,7 +75,7 @@ if (touches('worker/')) {
   const install = existsSync('worker/node_modules') ? '' : 'npm ci --prefix worker --no-audit --no-fund && ';
   tasks.push(['worker typecheck', `${install}npm run typecheck --prefix worker`]);
 }
-if (touches('package.json', 'package-lock.json')) tasks.push(['npm audit', 'npm audit']);
+if (touches('package.json', 'package-lock.json', 'scripts/npm-audit.mjs')) tasks.push(['npm audit', 'node scripts/npm-audit.mjs']);
 if (touches('worker/package.json', 'worker/package-lock.json')) tasks.push(['npm audit (worker)', 'npm audit --prefix worker']);
 if (full) tasks.push(['vite build', 'npx vite build']);
 

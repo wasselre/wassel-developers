@@ -93,12 +93,13 @@ export function MarketingButton({ children, tone: suppliedTone, className = '', 
 /** These legacy modal actions are zero-argument commands; navigation links stay links. */
 export function standardMarketingFooter(node: ReactNode, busy: boolean, disabledReason: string): ReactNode {
   return Children.map(node, (child) => {
-    if (!isValidElement<{ children?: ReactNode; className?: string; disabled?: boolean; type?: 'button' | 'submit'; title?: string; 'aria-describedby'?: string; onClick?: () => void | Promise<void> }>(child)) return child;
+    if (!isValidElement<{ children?: ReactNode; className?: string; disabled?: boolean; type?: 'button' | 'submit'; form?: string; title?: string; 'aria-describedby'?: string; onClick?: () => void | Promise<void> }>(child)) return child;
     const props = child.props;
     if (child.type === 'button') {
       const main = /(?:^|\s)primary(?:\s|$)/.test(props.className ?? '');
       const tone = main ? 'main' : /(?:^|\s)danger(?:\s|$)/.test(props.className ?? '') ? 'danger' : 'secondary';
-      return <MarketingButton key={child.key} tone={tone} type={props.type ?? 'submit'} busy={busy && main} disabled={busy || props.disabled}
+      // The footer is drawn outside the dialog's <form>, so a submit button reaches its form only through `form`.
+      return <MarketingButton key={child.key} tone={tone} type={props.type ?? 'submit'} form={props.form} busy={busy && main} disabled={busy || props.disabled}
         aria-describedby={props['aria-describedby']} disabledReason={props.disabled && !busy && !props['aria-describedby'] ? props.title || disabledReason : undefined} onClick={props.onClick}>{props.children}</MarketingButton>;
     }
     return cloneElement(child, { children: standardMarketingFooter(props.children, busy, disabledReason) });

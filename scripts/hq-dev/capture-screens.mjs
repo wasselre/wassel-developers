@@ -13,7 +13,8 @@
  *    and uploads the picture to HQ through the hq-dev connector, marked as captured with the release's commit.
  *
  * Environment (never printed):
- *   HQ_DEV_URL            https://<wd-control ref>.supabase.co/functions/v1/hq-dev
+ *   HQ_DEV_URL            https://<wd-control ref>.supabase.co/functions/v1/hq-dev, or after the move to Google
+ *                         https://control-data.app.wassel.re/functions/v1/hq-dev
  *   HQ_DEV_TOKEN          a development-space connection made in HQ (hqd_…) by the capture operator
  *   TEST_ORIGIN           https://test.app.wassel.re
  *   TEST_SUPABASE_URL     the TEST company's project URL; APP_PROJECT_REF must name the same project
@@ -47,6 +48,14 @@ const env = (name, required = true) => {
 };
 
 /** One development-space call through the connector. */
+/** Control's own stack in Dammam (docs/cloud-run.md): its hq-dev function once Control has moved there. */
+const CONTROL_STACK_HQ_DEV = 'https://control-data.app.wassel.re/functions/v1/hq-dev';
+
+/** HQ_DEV_URL must be Control's hq-dev function: its hosted address, or its own stack's in Dammam. */
+export function hqDevAddressAllowed(base) {
+  return /^https:\/\/[a-z0-9]{20}\.supabase\.co\/functions\/v1\/hq-dev$/.test(base) || base === CONTROL_STACK_HQ_DEV;
+}
+
 export async function hqCall(base, token, path, body) {
   const response = await fetch(`${base.replace(/\/$/, '')}${path}`, {
     method: 'POST',
@@ -95,7 +104,7 @@ async function main() {
   }
   const base = env('HQ_DEV_URL');
   const token = env('HQ_DEV_TOKEN');
-  if (!/^https:\/\/[a-z0-9]{20}\.supabase\.co\/functions\/v1\/hq-dev$/.test(base)) throw new Error('HQ_DEV_URL must be the control project’s hq-dev function address');
+  if (!hqDevAddressAllowed(base)) throw new Error('HQ_DEV_URL must be the control project’s hq-dev function address');
   const synced = await hqCall(base, token, '/api', { op: 'screens.sync', args: { items: catalogue, release } });
   console.log(`HQ catalogue: ${synced.synced} kept, ${synced.retired} marked removed.`);
 

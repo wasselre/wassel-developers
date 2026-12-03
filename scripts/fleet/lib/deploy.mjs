@@ -132,12 +132,12 @@ export async function deployCode(company, sha, {
 }
 
 /**
- * Deploys each named Edge Function without a shell; CLI v3 uses the documented remote flag. Refused for a company
- * that has moved to its own stack (lib/controlBinding.mjs): its functions are bundled and loaded on the stack.
+ * Deploys each named Edge Function without a shell; CLI v3 uses the documented remote flag. Refused for a company in
+ * FLEET_DB_MOVED (lib/controlBinding.mjs): its functions are bundled and loaded on its own stack.
  */
-export async function deployFunctions(company, names, { exec = command, env = process.env, control } = {}) {
+export async function deployFunctions(company, names, { exec = command, env = process.env } = {}) {
   allowWrites(env);
-  const refusal = functionDeployRefusal(company.ref, control ? { env, control } : { env });
+  const refusal = functionDeployRefusal(company.ref, { env });
   if (refusal) throw new Error(refusal);
   for (const name of names) await exec('supabase', ['functions', 'deploy', name, `${SUPABASE_REMOTE_FLAG}=${company.ref}`], { env });
   return names;

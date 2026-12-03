@@ -13,8 +13,10 @@
 //
 // Every operation runs in the database as the token's operator through public.hq_dev_connector (goals:
 // hq_dev_goals_connector, flows: hq_dev_flows_connector), or as the signed-in operator through public.hq_dev
-// (hq_dev_goals, hq_dev_flows; second factor and permission checked there). Deploy without JWT
-// verification (`--no-verify-jwt`): the token is checked here and in the database. Secrets: FLEET_CONTROL_REF
+// (hq_dev_goals, hq_dev_flows; second factor and permission checked there). JWT verification is off for every
+// function on Control's stack: the token is checked here and in the database. Release it as docs/hq/dev-space.md says
+// (stack-functions.mjs --control and the stack's install step; never the Supabase CLI's functions deploy while Control
+// is moved). Secrets: FLEET_CONTROL_REF
 // (must name this project), optional FAL_KEY (transcription stays off without it), optional HQ_DEV_ORIGINS.
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.103.3';
 import { keyBelongsTo, projectOriginFor } from '../_shared/projectOrigin.ts';

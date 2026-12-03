@@ -223,20 +223,27 @@ on wd-control's functions; until then HQ says so and the transcript can be paste
 
 **Control runs on its own Supabase stack in Dammam since Switch 1a** (`scripts/jobs/control-binding.json`,
 docs/cloud-run.md). The hosted project `kaosxpbflwxggptcfwyr` is the old copy: it is kept only for callers that cannot
-change yet, so nothing is built, deployed or released to it. The tools refuse it.
+change yet, so nothing is built, deployed or released to it. `build-hq.mjs` and `control-chain.mjs` refuse it, and
+`audit-isolation` (CI) fails any file in control/ or docs/ that still tells people to deploy Control's functions there.
 
 1. **Control files:** `node scripts/fleet/control-chain.mjs --check`, then `--release <id>`, in a shell with
    `FLEET_DB_TARGETS` (Control's direct target) and `FLEET_DB_MOVED` set (docs/cloud-run.md). Without the direct target
    it refuses to run. The Supabase connector cannot reach the stack. Three files applied by hand on 28–29 Nov are left
-   out by name (`HAND_APPLIED` in that script). Never `supabase db push`.
+   out by name (`HAND_APPLIED` in that script; they are listed on stderr). `--expect-none-pending` makes any pending file a
+   failure (the switch's N4). The `--emit-*` connector modes are refused while Control is moved. Never `supabase db push`.
 2. **The `hq-dev` function (and every other Control function):**
    `node scripts/fleet/stack-functions.mjs --control --out <new folder> --stack-main <the stack's current functions/main>`,
    then the stack's own install step loads the folder. Never `supabase functions deploy` for Control: it would change
-   what the old copy runs for its remaining callers, and `scripts/fleet/lib/deploy.mjs` refuses it.
+   what the old copy runs for its remaining callers. Nothing in the CLI can refuse a hand-typed deploy, so this rule is
+   the guard (and CI keeps the repo's instructions to it).
 3. **HQ:** `FLEET_CONTROL_REF=kaosxpbflwxggptcfwyr node scripts/jobs/build-hq.mjs`, run where `gcloud` can read the
    public key named in `control-binding.json`. It builds for the stack's data address, refuses a hosted build, and checks
    the bundle names only the stack. Then deploy `control/app/dist` to the Vercel project `wassel-hq`, and check that
    `https://hq.wassel.re/version.json` shows `dataOrigin` = `https://control-data.app.wassel.re`.
+
+**The way back** (only if Control returns to the hosted project): a PR that sets `moved` to `false` in
+`scripts/jobs/control-binding.json`, **merged before any HQ or hq-dev release**, and `FLEET_DB_MOVED` unset where releases
+run. Until that PR is on main, every HQ build still targets the stack.
 
 The same applies to every later control file: `control-chain.mjs` reads every control file in order, so a new file
 simply shows as pending.

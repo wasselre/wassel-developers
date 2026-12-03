@@ -157,7 +157,7 @@ Google asked for a new `adwords` demo showing the scope's full use (email of 2 D
 | `config/google-ads-wassel-pays.json` | `campaignsEnabled` | `true` (`clientPaysEnabled`, `wasselBillingEnabled` stay `false`) |
 | Vercel `wd-test` | `APP_GOOGLE_ADS_ENABLED`, `APP_GOOGLE_ADS_CAMPAIGNS_ENABLED` | `true` (production) |
 
-What this allows on TEST: create a paused Search campaign (Saudi Arabia, Arabic and English, Google Search only), pause, end, "Update numbers" and the monthly statement. Turn-on is refused (no payer mode is on), and the fee notice, wallet holds and spend watcher stay off.
+What this allows on TEST: create a paused Search campaign (Saudi Arabia, Google Search only), pause, end, "Update numbers" and the monthly statement. Turn-on is refused (no payer mode is on), and the fee notice, wallet holds and spend watcher stay off.
 
 **Rollback:** set both wd-test values to `false` and redeploy (the routes answer 503 again), then set the two config values back to `false` and run `node scripts/generate-runtime-bindings.mjs`. Paused campaigns stay in the test account; they can't spend.
 

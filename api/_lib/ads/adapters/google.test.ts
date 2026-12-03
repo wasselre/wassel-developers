@@ -78,7 +78,7 @@ describe('Google Ads v26', () => {
     expect(f.store.rows.values().next().value).toMatchObject({ status: 'PAUSED', lifetime_budget: 100.25, ends_at: '2026-11-19T20:59:59.000Z' });
   });
 
-  it('targets people in Saudi Arabia, Arabic and English, on Google Search only, in the same request (E8c)', async () => {
+  it('targets people in Saudi Arabia on Google Search only, with no language criteria, in the same request (E8c)', async () => {
     const f = fixture();
     await expect(f.adapter.createPaused(f.campaign, f.ctx)).resolves.toEqual({ state: 'confirmed', externalCampaignId: '42' });
     const operations = f.requests[0]?.body.mutateOperations as Array<Record<string, Record<string, Record<string, unknown>>>>;
@@ -89,12 +89,13 @@ describe('Google Ads v26', () => {
     const criteria = operations.filter(operation => operation.campaignCriterionOperation).map(operation => operation.campaignCriterionOperation!.create);
     expect(criteria).toEqual([
       { campaign: 'customers/1234567890/campaigns/-2', location: { geoTargetConstant: 'geoTargetConstants/2682' } },
-      { campaign: 'customers/1234567890/campaigns/-2', language: { languageConstant: 'languageConstants/1019' } },
-      { campaign: 'customers/1234567890/campaigns/-2', language: { languageConstant: 'languageConstants/1000' } },
     ]);
-    // The criteria follow the campaign they point at (temporary id -2) and come before the ad group.
+    // Google removed campaign-level language targeting from Search campaigns (Sept 2026) and refuses new language
+    // criteria there; it picks the language from the ad text. None is sent.
+    expect(JSON.stringify(f.requests[0]?.body)).not.toMatch(/language/i);
+    // The location follows the campaign it points at (temporary id -2) and comes before the ad group.
     const kinds = operations.map(operation => Object.keys(operation)[0]);
-    expect(kinds.slice(0, 6)).toEqual(['campaignBudgetOperation', 'campaignOperation', 'campaignCriterionOperation', 'campaignCriterionOperation', 'campaignCriterionOperation', 'adGroupOperation']);
+    expect(kinds.slice(0, 4)).toEqual(['campaignBudgetOperation', 'campaignOperation', 'campaignCriterionOperation', 'adGroupOperation']);
     // Still created paused, and nothing else in the request enables serving.
     expect(search.status).toBe('PAUSED');
   });

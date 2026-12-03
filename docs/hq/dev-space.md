@@ -240,6 +240,9 @@ change yet, so nothing is built, deployed or released to it. `build-hq.mjs` and 
    public key named in `control-binding.json`. It builds for the stack's data address, refuses a hosted build, and checks
    the bundle names only the stack. Then deploy `control/app/dist` to the Vercel project `wassel-hq`, and check that
    `https://hq.wassel.re/version.json` shows `dataOrigin` = `https://control-data.app.wassel.re`.
+   Once hq.wassel.re is served from Cloud Run (docs/cloud-run.md, "Wassel HQ"), the release is instead
+   `gcloud builds submit --config=cloudbuild/hq.yaml` with `_HQ_PROJECT` and `_HQ_SERVICE_ACCOUNT`. The image runs the
+   same `build-hq.mjs`, with the same checks.
 
 **The way back** (only if Control returns to the hosted project): a PR that sets `moved` to `false` in
 `scripts/jobs/control-binding.json`, **merged before any HQ or hq-dev release**, and `FLEET_DB_MOVED` unset where releases

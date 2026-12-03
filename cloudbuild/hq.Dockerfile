@@ -1,20 +1,22 @@
 # Wassel HQ (control/app) on Google Cloud Run (docs/cloud-run.md). Vercel does not use it.
-# Built with control's own stack address and public key (build arguments, not secrets), as
-# scripts/jobs/build-hq.mjs builds it for Vercel; served by server/hq.ts with the same headers.
+# HQ is built by scripts/jobs/build-hq.mjs, the same script as for Vercel: Control's data address from
+# scripts/jobs/control-binding.json (which must say moved: true), the public key's ref and role checked, the bundle
+# checked to name only the stack, and version.json with commit, controlProjectRef and dataOrigin. The key comes as a
+# build argument, read from the binding's Secret Manager secret by cloudbuild/hq.yaml (it is public: it ships in the
+# bundle). Served by server/hq.ts with the same headers as on Vercel.
 FROM node:24.10.0-bookworm-slim AS build
 WORKDIR /app
 ENV NODE_OPTIONS=--max-old-space-size=6144
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY . .
-ARG CONTROL_DATA_ORIGIN
 ARG CONTROL_ANON_KEY
 ARG APP_COMMIT_SHA
-RUN test -n "$CONTROL_DATA_ORIGIN" && test -n "$CONTROL_ANON_KEY" && test -n "$APP_COMMIT_SHA" \
- && VITE_CONTROL_FAKE=0 VITE_CONTROL_SUPABASE_URL="$CONTROL_DATA_ORIGIN" VITE_CONTROL_SUPABASE_ANON_KEY="$CONTROL_ANON_KEY" \
-    node node_modules/vite/bin/vite.js build --config control/app/vite.config.ts --outDir /app/hq-dist \
- && printf '{"commit":"%s","application":"wassel-hq"}\n' "$APP_COMMIT_SHA" > /app/hq-dist/version.json \
- && sed -i "s#</head>#<meta name=\"source-commit\" content=\"$APP_COMMIT_SHA\" /></head>#" /app/hq-dist/index.html \
+RUN test -n "$CONTROL_ANON_KEY" && test -n "$APP_COMMIT_SHA" \
+ && FLEET_CONTROL_REF="$(node -p "require('./scripts/jobs/control-binding.json').ref")" \
+    HQ_BUILD_COMMIT="$APP_COMMIT_SHA" HQ_BUILD_ANON_KEY="$CONTROL_ANON_KEY" HQ_BUILD_OUT=/app/hq-dist \
+    node scripts/jobs/build-hq.mjs \
+ && rm /app/hq-dist/vercel.json \
  && node server/build.mjs && node server/precompress.mjs /app/hq-dist
 
 FROM node:24.10.0-bookworm-slim

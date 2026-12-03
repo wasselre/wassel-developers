@@ -84,6 +84,12 @@ The runtime image holds only `dist/` and the bundled server (`server/dist/`), an
 - **No invoker check** (`--no-invoker-iam-check`). The organisation forbids granting `allUsers`, so the public load balancer reaches the service this way.
 - **A 900-second limit for the app**, above the 800 seconds its longest routes may take.
 
+## Wassel HQ (`cloudbuild/hq.yaml`, `cloudbuild/hq.Dockerfile`)
+
+HQ is a fixed set of built files, built for Control's Dammam stack only. The build reads `scripts/jobs/control-binding.json`, which must say `moved: true`. It takes the data address from it, and reads the public key from the Secret Manager secret it names (`anonKeySecret`). Inside the image, `scripts/jobs/build-hq.mjs` builds HQ: the same script as for Vercel, given the commit and the key (`HQ_BUILD_COMMIT`, `HQ_BUILD_ANON_KEY`, `HQ_BUILD_OUT`). It refuses a key whose `ref` isn't Control's or whose role isn't `anon`, and a bundle that lacks the data address or names the hosted one. `version.json` carries `commit`, `controlProjectRef` and `dataOrigin`. `server/hq.ts` serves the files with the same headers as on Vercel (`X-Frame-Options: DENY`, `nosniff`, `no-referrer`, `noindex`), and `/health` answers the load balancer. The image's own check asks for the page, the headers and `version.json` before it is pushed.
+
+It runs as the Cloud Run service `hq` in Control's project, under its own runtime account (`_HQ_SERVICE_ACCOUNT`, which needs no roles), behind Control's front door, which routes the host `hq.wassel.re` to it. The build's service account needs secretAccessor on the key's secret, and may act only as HQ's runtime account. Building HQ another way (with a typed address or key) is not possible on purpose.
+
 ## What the company's stack needs
 
 - **Gateway address.** GoTrue's `API_EXTERNAL_URL` and Storage's public URL are the stack's public address (`APP_DATA_ORIGIN`), so sign-in links and file links point there.

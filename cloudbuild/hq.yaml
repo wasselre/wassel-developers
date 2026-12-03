@@ -1,19 +1,21 @@
 # Builds Wassel HQ (control/app) in Dammam and, when asked, deploys it to Cloud Run
 # (docs/cloud-run.md). Vercel does not use it.
 #
-# The image is started and asked its /health (server/health.mjs), its page, headers and
-# version.json before it is pushed to Artifact Registry in me-central2.
+# HQ is built for Control's Dammam stack only, from scripts/jobs/control-binding.json (moved: true): its data
+# address, and its public key, which this build reads from the binding's Secret Manager secret (anonKeySecret), so
+# nobody types it. The build's service account needs secretAccessor on that secret. Inside the image,
+# scripts/jobs/build-hq.mjs (the same script as for Vercel) checks the key's ref and role and that the bundle names
+# only the stack. The image is started and asked its /health (server/health.mjs), its page, headers and
+# version.json (commit and dataOrigin) before it is pushed to Artifact Registry in me-central2.
 #
 #   gcloud builds submit --region=me-central2 --project=<build project> --config=cloudbuild/hq.yaml \
-#     --substitutions=_TAG=<commit>,_CONTROL_DATA_ORIGIN=https://control-data.app.wassel.re,_CONTROL_ANON_KEY=<public key>
+#     --substitutions=_TAG=<commit>,_HQ_PROJECT=<Control's project>,_HQ_SERVICE_ACCOUNT=<HQ's runtime account>
 #
 # _HQ_PROJECT set: deployed there as hq, reachable only through the load balancer.
 substitutions:
   _REGION: me-central2
   _REPOSITORY: apps
   _TAG: $SHORT_SHA
-  _CONTROL_DATA_ORIGIN: ''
-  _CONTROL_ANON_KEY: ''
   _HQ_PROJECT: ''
   _HQ_SERVICE_ACCOUNT: ''
   # As in app.yaml: only through the load balancer, with no invoker check (the organisation forbids allUsers).
@@ -27,6 +29,20 @@ options:
   dynamicSubstitutions: true
 timeout: 1800s
 steps:
+  - id: public-key
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: bash
+    volumes: [{ name: keys, path: /keys }]
+    args:
+      - -ceu
+      - |
+        umask 077
+        secret=$$(python3 -c 'import json; b = json.load(open("scripts/jobs/control-binding.json")); print(b["anonKeySecret"] if b.get("moved") is True else "")')
+        [ -n "$$secret" ] || { echo "control-binding.json must say moved: true: the Cloud Run HQ is built only for Control's Dammam stack"; exit 1; }
+        gcloud secrets versions access "$$secret" > /keys/anon || { echo "The public key can't be read from $$secret"; exit 1; }
+        [ -s /keys/anon ] || { echo "The public key in $$secret is empty"; exit 1; }
+        echo "public key read from $$secret: $$(wc -c < /keys/anon) bytes"
+
   - id: settings
     name: gcr.io/cloud-builders/docker
     entrypoint: bash
@@ -34,16 +50,17 @@ steps:
       - -ceu
       - |
         [[ "${_REGION}" == me-central2 ]] || { echo "Images are built and kept in me-central2 only"; exit 1; }
-        [[ "${_TAG}" =~ ^[A-Za-z0-9._-]{7,64}$ ]] || { echo "_TAG must be the commit (a trigger sets it)"; exit 1; }
-        [ -n "${_CONTROL_DATA_ORIGIN}" ] && [ -n "${_CONTROL_ANON_KEY}" ] || { echo "_CONTROL_DATA_ORIGIN and _CONTROL_ANON_KEY are required"; exit 1; }
+        [[ "${_TAG}" =~ ^[0-9a-f]{7,40}$ ]] || { echo "_TAG must be the commit (a trigger sets it)"; exit 1; }
 
   - id: build
     name: gcr.io/cloud-builders/docker
+    entrypoint: bash
+    volumes: [{ name: keys, path: /keys }]
     args:
-      - build
+      - -ceu
+      - docker build --build-arg=CONTROL_ANON_KEY="$$(cat /keys/anon)" "$$@"
+      - build-with-key
       - --file=cloudbuild/hq.Dockerfile
-      - --build-arg=CONTROL_DATA_ORIGIN=${_CONTROL_DATA_ORIGIN}
-      - --build-arg=CONTROL_ANON_KEY=${_CONTROL_ANON_KEY}
       - --build-arg=APP_COMMIT_SHA=${_TAG}
       - --tag=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPOSITORY}/wassel-hq:${_TAG}
       - .
@@ -59,12 +76,15 @@ steps:
       - -ceu
       - |
         image=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPOSITORY}/wassel-hq:${_TAG}
+        origin=$$(sed -n 's/.*"dataOrigin": *"\([^"]*\)".*/\1/p' scripts/jobs/control-binding.json)
         docker run --rm --network=cloudbuild "$$image" node server/health.mjs http://hq:8080/health ${_TAG}
-        docker run --rm --network=cloudbuild "$$image" node --input-type=module -e "
+        docker run --rm --network=cloudbuild --env=ORIGIN="$$origin" "$$image" node --input-type=module -e "
           const page = await fetch('http://hq:8080/'); const html = await page.text();
           const version = await (await fetch('http://hq:8080/version.json')).json();
-          const ok = page.status === 200 && html.includes('source-commit') && page.headers.get('x-frame-options') === 'DENY' && version.commit === '${_TAG}';
-          console.log(ok ? 'ok   HQ page, headers and version.json' : 'FAIL HQ page, headers or version.json'); process.exit(ok ? 0 : 1);"
+          const ok = page.status === 200 && html.includes('source-commit') && page.headers.get('x-frame-options') === 'DENY'
+            && page.headers.get('x-content-type-options') === 'nosniff' && page.headers.get('referrer-policy') === 'no-referrer'
+            && version.commit === '${_TAG}' && version.application === 'wassel-hq' && !!process.env.ORIGIN && version.dataOrigin === process.env.ORIGIN;
+          console.log(ok ? 'ok   HQ page, headers and version.json (' + version.dataOrigin + ')' : 'FAIL HQ page, headers or version.json'); process.exit(ok ? 0 : 1);"
         docker rm --force hq
 
   - id: push
@@ -78,8 +98,8 @@ steps:
       - -ceu
       - |
         if [ -z "${_HQ_PROJECT}" ]; then echo "No _HQ_PROJECT: the image is built and pushed only."; exit 0; fi
-        account=(); [ -z "${_HQ_SERVICE_ACCOUNT}" ] || account=(--service-account="${_HQ_SERVICE_ACCOUNT}")
+        [ -n "${_HQ_SERVICE_ACCOUNT}" ] || { echo "_HQ_SERVICE_ACCOUNT is required: HQ runs as its own account"; exit 1; }
         gcloud run deploy hq --project="${_HQ_PROJECT}" --region="${_REGION}" \
           --image="${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPOSITORY}/wassel-hq:${_TAG}" \
           --ingress="${_INGRESS}" "${_ACCESS}" --cpu=1 --memory=512Mi --no-cpu-throttling --min-instances=0 --max-instances=3 --timeout=60 \
-          "$${account[@]}"
+          --service-account="${_HQ_SERVICE_ACCOUNT}"

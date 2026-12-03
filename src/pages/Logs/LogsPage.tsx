@@ -201,7 +201,7 @@ export default function LogsPage() {
     onDelete={() => setPendingDelete({ ids: [selected.id], entry: selected })}
     onWorkflowRunOpen={(runId) => navigate(`/workflow/logs/${runId}`)} />;
   const extraFilters = [
-    ...(statusFilter !== 'all' ? [{ key: 'status', label: isAr ? STATUS_META[statusFilter].ar : STATUS_META[statusFilter].en, onRemove: () => list.setExtra('status', '') }] : []),
+    ...(statusFilter !== 'all' ? [{ key: 'status', label: isAr ? statusMeta(statusFilter).ar : statusMeta(statusFilter).en, onRemove: () => list.setExtra('status', '') }] : []),
     ...(userFilter !== 'all' ? [{ key: 'user', label: userLabel(userFilter === '__system__' ? null : userFilter), onRemove: () => list.setExtra('user', '') }] : []),
     ...(modelFilter !== 'all' ? [{ key: 'model', label: (isAr ? models.find((model) => model.id === modelFilter)?.label_ar : models.find((model) => model.id === modelFilter)?.label_en) || (isAr ? 'النموذج المختار' : 'Selected model'), onRemove: () => list.setExtra('model', '') }] : []),
   ];

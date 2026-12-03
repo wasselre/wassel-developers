@@ -35,10 +35,10 @@ const LOG = [
   entry(3, { category: 'record', event_type: 'update' }),
 ];
 
-function setUp(language: 'ar' | 'en') {
+function setUp(language: 'ar' | 'en', search = '') {
   useAppStore.setState({ activityLog: LOG, users: [], models: [], language, loadActivityLog: vi.fn(async () => true) });
   vi.stubGlobal('window', {
-    location: new URL('http://localhost/logs'),
+    location: new URL(`http://localhost/logs${search}`),
     history: { state: null, replaceState: vi.fn() },
     matchMedia: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }),
     localStorage: { getItem: () => null, setItem: vi.fn() },
@@ -57,6 +57,26 @@ describe('activity log with categories the screen does not know', () => {
     expect(html).toContain(language === 'en' ? 'TEST activity 1' : 'نشاط تجريبي 1');
     expect(html).toContain(whatsapp);
     expect(html).toContain(other);
+  });
+
+  // The filters come from the address (?logs-x-status=…&logs-x-category=…): an old or made-up link is ignored, never fatal.
+  it.each([
+    '?logs-x-status=TEST_bogus&logs-x-category=TEST_bogus',
+    '?logs-x-status=constructor&logs-x-category=__proto__',
+  ])('ignores unknown filters in the address and shows every row (%s)', (search) => {
+    setUp('en', search);
+    const html = renderToStaticMarkup(<MemoryRouter initialEntries={[`/logs${search}`]}><LogsPage /></MemoryRouter>);
+    for (const id of [1, 2, 3]) expect(html).toContain(`TEST activity ${id}`);
+  });
+
+  it('applies known filters from the address and names the status chip', () => {
+    const search = '?logs-x-status=error&logs-x-category=whatsapp';
+    setUp('en', search);
+    const html = renderToStaticMarkup(<MemoryRouter initialEntries={[`/logs${search}`]}><LogsPage /></MemoryRouter>);
+    expect(html).toContain('TEST activity 2');
+    expect(html).not.toContain('TEST activity 1');
+    expect(html).not.toContain('TEST activity 3');
+    expect(html).toContain('Error');
   });
 
   it('opens the detail panel on an unknown category and status', async () => {

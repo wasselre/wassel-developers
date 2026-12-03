@@ -10,9 +10,9 @@ import { PGlite } from '@electric-sql/pglite';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  BACK_SKIP, CARRY, CONTROL_REF, carrySql, copyControl, deleteRowsSql, insertMissingSql, isNewer, main, parseArgs, planClashes,
-  planObjects, planRows, readSystemId, REPLACE_ON_CLASH, Refusal, s3Storage, sameDatabase, setSequenceSql, tableShape, topoOrder,
-  tuplesSql, updateRowsSql,
+  BACK_SKIP, CONTROL_REF, carrySql, copyControl, deleteRowsSql, insertMissingSql, isNewer, main, MIRROR_DELETES, orderMoves, parseArgs,
+  planClashes, planObjects, planRows, readSystemId, REPLACE_ON_CLASH, Refusal, s3Storage, sameDatabase, setSequenceSql, tableShape,
+  topoOrder, tuplesSql, updateRowsSql,
 } from './control-copy.mjs';
 import { sha256, signAwsRequest } from './lib/outsideBackup.mjs';
 
@@ -25,8 +25,8 @@ const SINCE = '2026-02-01T00:00:00Z';
 const AFTER = '2026-02-02T00:00:00Z';
 const LATER = '2026-02-03T00:00:00Z';
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
-const [U1, U2, U3, U4, I1, I3, M3, J1, J2, UP1, UP2, UP3, R1, R3, R5, G1, G2, G3, F1, S1, SS1, SS2, ST, T1] =
-  [1, 2, 3, 4, 11, 13, 23, 31, 32, 41, 42, 43, 51, 53, 55, 61, 62, 63, 71, 72, 81, 82, 83, 91].map(id);
+const [U1, U2, U3, U4, I1, I3, M3, J1, J2, UP1, UP2, UP3, R1, R3, R5, G1, G2, G3, F1, S1, SS1, SS2, ST, T1, SS3, SS4, ST2, SX, K1, K2] =
+  [1, 2, 3, 4, 11, 13, 23, 31, 32, 41, 42, 43, 51, 53, 55, 61, 62, 63, 71, 72, 81, 82, 83, 91, 84, 85, 86, 87, 92, 93].map(id);
 
 const SCHEMA = `
 CREATE SCHEMA fleet; CREATE TABLE fleet.identity (ref text PRIMARY KEY, bound_at timestamptz DEFAULT now());
@@ -136,7 +136,13 @@ CREATE TABLE public.fleet_alerts (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY
 CREATE UNIQUE INDEX fleet_alerts_one_open ON public.fleet_alerts (COALESCE(slug, '*'), rule) WHERE state = 'open';
 CREATE TABLE public.hq_dev_tokens (id uuid PRIMARY KEY, user_id uuid NOT NULL, label text NOT NULL, token_hash text NOT NULL UNIQUE, hint text,
   created_at timestamptz NOT NULL DEFAULT now(), expires_at timestamptz NOT NULL, last_used_at timestamptz, revoked_at timestamptz);
-INSERT INTO public.hq_dev_flow_station_steps VALUES ('${SS1}', '${ST}', '${S1}');
+CREATE TABLE public.hq_dev_flow_stations (id uuid PRIMARY KEY);
+CREATE TABLE public.fleet_operator_permissions (user_id uuid NOT NULL REFERENCES public.fleet_operators(user_id), key text NOT NULL, PRIMARY KEY (user_id, key));
+CREATE TABLE public.hq_dev_tickets (id uuid PRIMARY KEY, number integer NOT NULL UNIQUE, version integer NOT NULL DEFAULT 1);
+INSERT INTO public.hq_dev_flow_stations VALUES ('${ST}'), ('${ST2}');
+INSERT INTO public.hq_dev_flow_station_steps VALUES ('${SS1}', '${ST}', '${S1}'), ('${SS3}', '${ST}', '${SX}'), ('${SS4}', '${ST2}', '${SX}');
+INSERT INTO public.fleet_operator_permissions VALUES ('${U1}', 'fleet.release'), ('${U2}', 'fleet.release'), ('${U2}', 'hq.dev.use');
+INSERT INTO public.hq_dev_tickets (id, number) VALUES ('${K1}', 1), ('${K2}', 2);
 INSERT INTO public.fleet_alerts (id, slug, rule, opened_at) OVERRIDING SYSTEM VALUE VALUES (1, 'test', 'health_down', '${BEFORE}');
 INSERT INTO public.hq_dev_tokens (id, user_id, label, token_hash, hint, created_at, expires_at) VALUES ('${T1}', '${U1}', 'laptop', 'hash-t1', 'ab12', '${BEFORE}', '2026-06-01T00:00:00Z');`;
 
@@ -146,12 +152,20 @@ DELETE FROM public.hq_dev_flow_station_steps WHERE id = '${SS1}';
 INSERT INTO public.hq_dev_flow_station_steps VALUES ('${SS2}', '${ST}', '${S1}');
 UPDATE public.fleet_alerts SET state = 'closed', closed_at = '${AFTER}' WHERE id = 1;
 INSERT INTO public.fleet_alerts (id, slug, rule, opened_at) OVERRIDING SYSTEM VALUE VALUES (2, 'test', 'health_down', '${LATER}');
-UPDATE public.hq_dev_tokens SET revoked_at = '${AFTER}', last_used_at = '${AFTER}' WHERE id = '${T1}';`;
+UPDATE public.hq_dev_tokens SET revoked_at = '${AFTER}', last_used_at = '${AFTER}' WHERE id = '${T1}';
+-- The re-review's cases: a station step dropped, a whole station deleted, a permission removed, an operator switched off.
+DELETE FROM public.hq_dev_flow_station_steps WHERE id IN ('${SS3}', '${SS4}');
+DELETE FROM public.hq_dev_flow_stations WHERE id = '${ST2}';
+DELETE FROM public.fleet_operator_permissions WHERE user_id = '${U2}' AND key = 'fleet.release';
+UPDATE public.fleet_operators SET active = false WHERE user_id = '${U2}';`;
+
+// The lockout on OLD (N1a): every operator switched off there.
+const CLASH_OLD_AFTER = 'UPDATE public.fleet_operators SET active = false;';
 
 async function clashFixture({ newExtra = '' } = {}) {
   const old = new PGlite();
   const neu = new PGlite();
-  await old.exec(`${SCHEMA}\n${COMMON}\n${OLD_AFTER}\n${CLASH_SCHEMA}`);
+  await old.exec(`${SCHEMA}\n${COMMON}\n${OLD_AFTER}\n${CLASH_SCHEMA}\n${CLASH_OLD_AFTER}`);
   await neu.exec(`${SCHEMA}\n${COMMON}\n${NEW_AFTER}\n${CLASH_SCHEMA}\n${CLASH_NEW_AFTER}\n${newExtra}`);
   return { old, neu };
 }
@@ -228,7 +242,10 @@ describe('the pure parts', () => {
       insert: ['a'], update: ['b', 'e'], carry: [], why: { newer: 1, unstamped: 1 }, oldNewer: 1, stamplessDiffer: 0, same: 1, onlyOnTarget: ['z'],
     });
     expect(planRows(source, target)).toMatchObject({ insert: ['a'], update: [], carry: [], stamplessDiffer: 3, oldNewer: 0 });
-    expect(planRows(source, target, { carry: true })).toMatchObject({ update: [], carry: ['b', 'c', 'e'], stamplessDiffer: 0 });
+    // A CARRY table: b differs in carried columns only, c outside them only, e in both. Only b and e are carried; c and e need a look.
+    const hashes = { b: ['k1', 'r'], c: ['k', 'r1'], d: ['k', 'r'], e: ['k1', 'r1'] };
+    const carrying = (rows, side) => rows.map((row) => ({ ...row, carried_hash: side && hashes[row.key] ? hashes[row.key][0] : 'k', rest_hash: side && hashes[row.key] ? hashes[row.key][1] : 'r' }));
+    expect(planRows(carrying(source, true), carrying(target, false), { carry: true })).toMatchObject({ update: [], carry: ['b', 'e'], stamplessDiffer: 2 });
     expect(planObjects([{ name: 'p/1' }, { name: 'p/2' }, { name: 'q/3' }], [{ name: 'p/1' }], (o) => o.name.startsWith('p/'))).toEqual([{ name: 'p/2' }]);
   });
 
@@ -237,12 +254,25 @@ describe('the pure parts', () => {
     const base = { targetTuples: [t('o1', '["a"]'), t('o2', '["b"]'), t('o3', '["n"]', true)], planned: new Set(['n1', 'o2', 'n2']) };
     // n1 takes o1's values (o1 gone on NEW); o2 is rewritten itself, so its old values free up; NULLs are distinct.
     const sourceTuples = [t('n1', '["a"]'), t('o2', '["c"]'), t('n2', '["n"]', true)];
-    expect(planClashes({ ...base, sourceTuples, sourceKeys: new Set(['n1', 'o2', 'n2']), replaceable: true })).toEqual({ replace: ['o1'], blocked: 0 });
-    expect(planClashes({ ...base, sourceTuples, sourceKeys: new Set(['n1', 'o2', 'n2']), replaceable: false })).toEqual({ replace: [], blocked: 1 });
-    // o1 still exists on NEW (its NEW copy was not planned): never replaced.
-    expect(planClashes({ ...base, sourceTuples, sourceKeys: new Set(['n1', 'o2', 'n2', 'o1']), replaceable: true })).toEqual({ replace: [], blocked: 1 });
-    expect(planClashes({ ...base, sourceTuples: [t('n2', '["n"]', true)], sourceKeys: new Set(['n2']), nullsNotDistinct: true })).toEqual({ replace: [], blocked: 1 });
+    expect(planClashes({ ...base, sourceTuples, sourceKeys: new Set(['n1', 'o2', 'n2']), replaceable: true })).toEqual({ replace: ['o1'], blocked: 0, moves: [] });
+    expect(planClashes({ ...base, sourceTuples, sourceKeys: new Set(['n1', 'o2', 'n2']), replaceable: false })).toEqual({ replace: [], blocked: 1, moves: [] });
+    // o1 still exists on NEW (its NEW copy was not planned): never replaced. Deleted by the plan itself: no clash.
+    expect(planClashes({ ...base, sourceTuples, sourceKeys: new Set(['n1', 'o2', 'n2', 'o1']), replaceable: true })).toEqual({ replace: [], blocked: 1, moves: [] });
+    expect(planClashes({ ...base, sourceTuples, sourceKeys: new Set(['n1', 'o2', 'n2']), removed: new Set(['o1']) })).toEqual({ replace: [], blocked: 0, moves: [] });
+    expect(planClashes({ ...base, sourceTuples: [t('n2', '["n"]', true)], sourceKeys: new Set(['n2']), nullsNotDistinct: true })).toEqual({ replace: [], blocked: 1, moves: [] });
     expect(REPLACE_ON_CLASH).toContain('hq_dev_flow_station_steps');
+  });
+
+  it('orders a value moving between two OLD rows (a rename chain) and finds a swap it cannot order', () => {
+    const t = (key, tuple) => ({ key, tuple, has_null: false });
+    // OLD: A=1, B=2. Chain on NEW: A becomes 3, B takes 1, so A must be written first.
+    const chain = planClashes({ targetTuples: [t('A', '[1]'), t('B', '[2]')], sourceTuples: [t('A', '[3]'), t('B', '[1]')], planned: new Set(['A', 'B']), sourceKeys: new Set(['A', 'B']) });
+    expect(chain).toEqual({ replace: [], blocked: 0, moves: [{ first: 'A', then: 'B' }] });
+    expect(orderMoves(['B', 'A'], chain.moves)).toEqual({ order: ['A', 'B'], cycle: [] });
+    // Swap on NEW: A=2, B=1. Each waits for the other.
+    const swap = planClashes({ targetTuples: [t('A', '[1]'), t('B', '[2]')], sourceTuples: [t('A', '[2]'), t('B', '[1]')], planned: new Set(['A', 'B']), sourceKeys: new Set(['A', 'B']) });
+    expect(orderMoves(['A', 'B'], swap.moves)).toEqual({ order: [], cycle: ['A', 'B'] });
+    expect(orderMoves(['A', 'B'], [])).toEqual({ order: null, cycle: [] });
   });
 
   it('builds an anti-join insert that keeps identity values, plain updates, carry rules, deletes by key and index reads', () => {
@@ -259,7 +289,9 @@ describe('the pure parts', () => {
     expect(tokens).toContain('"revoked_at" = coalesce(copy_dst."revoked_at", copy_src."revoked_at")');
     expect(tokens).toContain('"expires_at" = least(copy_dst."expires_at", copy_src."expires_at")');
     expect(tokens).not.toContain('"label"');
-    expect(carrySql({ schema: 'public', table: 'fleet_alerts', key: ['id'], updatable: ['state', 'closed_at', 'last_sent_at'] })).toContain(CARRY.fleet_alerts.where);
+    expect(carrySql({ schema: 'public', table: 'fleet_alerts', key: ['id'], updatable: ['state', 'closed_at', 'last_sent_at'] }))
+      .toContain(`"state" = CASE WHEN copy_dst."state" = 'open' AND copy_src."state" <> 'open' THEN copy_src."state" ELSE copy_dst."state" END`);
+    expect(carrySql({ schema: 'public', table: 'fleet_operators', key: ['user_id'], updatable: ['active', 'email'] })).toContain('SET "active" = copy_src."active", "email" = copy_src."email"');
     expect(deleteRowsSql(shape)).toMatch(/^DELETE FROM "public"."hq_applications" AS copy_dst USING jsonb_populate_recordset/);
     expect(tuplesSql({ schema: 'public', table: 'fleet_alerts', key: ['id'] }, { parts: ["COALESCE(slug, '*'::text)", 'rule'], predicate: "state = 'open'::text" }))
       .toContain(`jsonb_build_array((COALESCE(slug, '*'::text)), (rule))::text AS tuple`);
@@ -319,7 +351,7 @@ describe('back: NEW to OLD', () => {
     const dry = await copyControl({ mode: 'back', oldDb: old, newDb: neu, ref: REF });
     expect(dry.result).toBe('dry-run');
     // OLD's own newer copies (a user, a goal) and the colliding audit row (no stamp) are left, and need a look.
-    expect(dry.attention).toEqual({ oldNewer: 2, stamplessDiffer: 1, blockedClashes: 0 });
+    expect(dry.attention).toEqual({ oldNewer: 2, stamplessDiffer: 1, blockedClashes: 0, deletedOnNewKept: 0 });
     const report = await copyControl({ mode: 'back', apply: true, confirmOld: REF, oldDb: old, newDb: neu, storage, ref: REF });
     expect(report.result).toBe('applied');
     expect(report.tables.map((t) => t.table)).toEqual([
@@ -378,31 +410,62 @@ describe('back: NEW to OLD', () => {
     for (const secret of ['hash-u1-new', 'hash-u3-secret', 'totp-secret-u3', 'three@example.invalid']) expect(printed).not.toContain(secret);
   });
 
-  it('replaces a rewritten row on its natural key, carries a closed alert and a revoked key, and clashes with nothing', async () => {
+  it('mirrors rows deleted on NEW under a parent NEW still has, carries operators, a closed alert and a revoked key, and clashes with nothing', async () => {
     const { old, neu } = await clashFixture();
     const dry = await copyControl({ mode: 'back', oldDb: old, newDb: neu, ref: REF });
     const table = (report, name) => report.tables.find((t) => t.table === name);
-    expect(table(dry, 'public.hq_dev_flow_station_steps')).toMatchObject({
-      insert: 1, replace: 1, clashes: [{ index: 'hq_dev_flow_station_steps_station_id_step_id_key', replace: 1, blocked: 0 }],
-    });
-    expect(table(dry, 'public.hq_dev_flow_station_steps').onlyOnOld).toBeUndefined();
+    // Station ST rewritten (SS1 out, SS2 in) and SS3 dropped: both gone on OLD too. Station ST2 deleted on NEW with its
+    // step SS4: that row's parent is gone, so it is kept and counted in attention.
+    expect(table(dry, 'public.hq_dev_flow_station_steps')).toMatchObject({ insert: 1, deleteGoneOnNew: 2, deletedOnNewKept: 1, onlyOnOld: 1 });
+    expect(table(dry, 'public.hq_dev_flow_station_steps').clashes).toBeUndefined();
+    // A permission removed on NEW goes on OLD too.
+    expect(table(dry, 'public.fleet_operator_permissions')).toMatchObject({ deleteGoneOnNew: 1 });
+    // OLD's operators were locked: NEW's state is carried (operator one on, operator two stays off).
+    expect(table(dry, 'public.fleet_operators')).toMatchObject({ insert: 1, carry: 1 });
+    expect(table(dry, 'public.fleet_operators').stamplessDiffer).toBeUndefined();
     // The alert closed on NEW frees fleet_alerts_one_open for the new open one: carried, not a clash.
     expect(table(dry, 'public.fleet_alerts')).toMatchObject({ insert: 1, carry: 1 });
     expect(table(dry, 'public.fleet_alerts').clashes).toBeUndefined();
     expect(table(dry, 'public.hq_dev_tokens')).toMatchObject({ insert: 0, carry: 1 });
-    expect(dry.attention.blockedClashes).toBe(0);
+    expect(dry.attention).toMatchObject({ blockedClashes: 0, deletedOnNewKept: 1 });
 
     const storage = { old: fakeStorage(old, oldFiles()), new: fakeStorage(neu, newFiles()) };
     const report = await copyControl({ mode: 'back', apply: true, confirmOld: REF, oldDb: old, newDb: neu, storage, ref: REF });
     expect(report.result).toBe('applied');
-    expect(table(report, 'public.hq_dev_flow_station_steps')).toMatchObject({ replaced: 1, inserted: 1 });
-    expect(await all(old, 'SELECT id::text, station_id::text, step_id::text FROM public.hq_dev_flow_station_steps')).toEqual([{ id: SS2, station_id: ST, step_id: S1 }]);
+    expect(table(report, 'public.hq_dev_flow_station_steps')).toMatchObject({ deleted: 2, inserted: 1 });
+    expect(await all(old, 'SELECT id::text, station_id::text, step_id::text FROM public.hq_dev_flow_station_steps ORDER BY id')).toEqual([
+      { id: SS2, station_id: ST, step_id: S1 }, { id: SS4, station_id: ST2, step_id: SX },
+    ]);
+    expect(await all(old, 'SELECT user_id::text, key FROM public.fleet_operator_permissions ORDER BY user_id, key')).toEqual([
+      { user_id: U1, key: 'fleet.release' }, { user_id: U2, key: 'hq.dev.use' },
+    ]);
+    expect(await all(old, 'SELECT user_id::text, active FROM public.fleet_operators ORDER BY user_id')).toEqual([
+      { user_id: U1, active: true }, { user_id: U2, active: false }, { user_id: U3, active: true },
+    ]);
     expect(await all(old, 'SELECT id::int, state, closed_at IS NOT NULL AS closed FROM public.fleet_alerts ORDER BY id')).toEqual([
       { id: 1, state: 'closed', closed: true }, { id: 2, state: 'open', closed: false },
     ]);
     // The key revoked on NEW is revoked on OLD; its expiry is never extended.
     expect(await all(old, `SELECT revoked_at IS NOT NULL AS revoked, last_used_at IS NOT NULL AS used, expires_at::text FROM public.hq_dev_tokens WHERE id = '${T1}'`))
       .toEqual([{ revoked: true, used: true, expires_at: '2026-06-01 00:00:00+00' }]);
+  });
+
+  it('writes a value moving between two OLD rows in order (a rename chain), and blocks a swap it cannot order', async () => {
+    const chain = await clashFixture({ newExtra: `UPDATE public.hq_dev_tickets SET number = 3, version = 2 WHERE id = '${K1}';
+      UPDATE public.hq_dev_tickets SET number = 1, version = 2 WHERE id = '${K2}';` });
+    const dryChain = await copyControl({ mode: 'back', oldDb: chain.old, newDb: chain.neu, ref: REF });
+    expect(dryChain.tables.find((t) => t.table === 'public.hq_dev_tickets')).toMatchObject({ update: 2, orderedForMovingValues: true });
+    const storage = { old: fakeStorage(chain.old, oldFiles()), new: fakeStorage(chain.neu, newFiles()) };
+    await copyControl({ mode: 'back', apply: true, confirmOld: REF, oldDb: chain.old, newDb: chain.neu, storage, ref: REF });
+    expect(await all(chain.old, 'SELECT id::text, number FROM public.hq_dev_tickets ORDER BY number')).toEqual([{ id: K2, number: 1 }, { id: K1, number: 3 }]);
+
+    const swap = await clashFixture({ newExtra: `UPDATE public.hq_dev_tickets SET number = 99 WHERE id = '${K1}';
+      UPDATE public.hq_dev_tickets SET number = 1, version = 2 WHERE id = '${K2}'; UPDATE public.hq_dev_tickets SET number = 2, version = 2 WHERE id = '${K1}';` });
+    const drySwap = await copyControl({ mode: 'back', oldDb: swap.old, newDb: swap.neu, ref: REF });
+    expect(drySwap.tables.find((t) => t.table === 'public.hq_dev_tickets').clashes).toEqual([{ index: '(values moving between rows)', replace: 0, blocked: 2 }]);
+    await expect(copyControl({ mode: 'back', apply: true, confirmOld: REF, oldDb: swap.old, newDb: swap.neu,
+      storage: { old: fakeStorage(swap.old, oldFiles()), new: fakeStorage(swap.neu, newFiles()) }, ref: REF })).rejects.toThrow(/hq_dev_tickets \(values moving between rows\)/);
+    expect(Object.keys(MIRROR_DELETES)).toContain('fleet_operator_permissions');
   });
 
   it('blocks --apply on a clash it may not resolve, before writing anything, and shows it in the dry run', async () => {
@@ -418,7 +481,7 @@ describe('back: NEW to OLD', () => {
       .rejects.toThrow(/Unique-index clashes block the way back \(nothing written\): auth\.users users_email_key/);
     expect(await snapshot(old)).toEqual(before);
     expect(storage.new.calls).toEqual([]);
-    expect(await all(old, 'SELECT count(*)::int AS n FROM public.hq_dev_flow_station_steps')).toEqual([{ n: 1 }]);
+    expect(await all(old, 'SELECT count(*)::int AS n FROM public.hq_dev_flow_station_steps')).toEqual([{ n: 3 }]);
   });
 });
 
@@ -512,7 +575,7 @@ describe('the command', () => {
       connectFn: async (url) => (url === ENV.CONTROL_OLD_DB_URL ? old : neu),
     });
     expect(code).toBe(3);
-    expect(JSON.parse(run.lines.out[0])).toMatchObject({ mode: 'back', result: 'applied', attention: { oldNewer: 2, stamplessDiffer: 1, blockedClashes: 0 } });
+    expect(JSON.parse(run.lines.out[0])).toMatchObject({ mode: 'back', result: 'applied', attention: { oldNewer: 2, stamplessDiffer: 1, blockedClashes: 0, deletedOnNewKept: 0 } });
     expect(storageFor.mock.calls.map(([o]) => [o.endpoint, o.region])).toEqual([[ENV.CONTROL_OLD_S3_ENDPOINT, 'ap-south-1'], [ENV.CONTROL_NEW_S3_ENDPOINT, 'me-central2']]);
   });
 

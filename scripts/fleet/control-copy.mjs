@@ -13,13 +13,18 @@
  *    (newerRule), and also when both stamps are equal (a write on NEW that bumped neither: board positions,
  *    ticket order); an OLD copy that is newer is left and reported (oldNewer: exit 3);
  *  - tables with no stamp: the CARRY rules bring what must not be lost one way (a key revoked on NEW stays
- *    revoked, an alert closed on NEW is closed); any other difference in a table with no stamp is left and
- *    reported (stamplessDiffer: exit 3), never written over blindly;
+ *    revoked, an alert closed on NEW is closed, an operator's state on NEW replaces OLD's locked one); any other
+ *    difference in a table with no stamp, or outside a CARRY table's carried columns, is left and reported
+ *    (stamplessDiffer: exit 3), never written over blindly;
+ *  - rows deleted on NEW: in the MIRROR_DELETES tables (permissions, and the rows HQ rewrites per station,
+ *    process, goal or flow) an OLD row gone on NEW is deleted when its parent is still on NEW, so removed access
+ *    does not come back; when the parent is gone too it is kept and reported (deletedOnNewKept: exit 3). Rows
+ *    only on OLD in other tables are kept and counted (onlyOnOld);
  *  - every unique index besides the primary key is checked against OLD as it will be after the copy. A NEW
  *    row whose values an OLD row holds under another key clashes. When that OLD row is gone on NEW (deleted
  *    there) and its table is rewritten in full by HQ (REPLACE_ON_CLASH), it is replaced: deleted on OLD before
- *    the NEW row goes in. Any other clash blocks --apply before anything is written; the dry run lists it;
- *  - rows only on OLD (deleted on NEW) are otherwise kept and counted (onlyOnOld).
+ *    the NEW row goes in. A value moving between rows OLD has is written in order (a rename chain); a swap, and
+ *    any other clash, blocks --apply before anything is written; the dry run lists it.
  * Writing needs --apply --confirm-old with Control's ref typed again.
  *
  * forward (OLD → NEW, hourly) was dropped at Switch 1a: the callers were repointed and catch-up.sh ran once.
@@ -73,10 +78,32 @@ export const CARRY = Object.freeze({
     },
   },
   fleet_alerts: {
-    why: 'an alert closed on NEW is closed on OLD',
-    set: { state: 'copy_src."state"', closed_at: 'copy_src."closed_at"', last_sent_at: 'greatest(copy_dst."last_sent_at", copy_src."last_sent_at")' },
-    where: `copy_dst."state" = 'open' AND copy_src."state" <> 'open'`,
+    why: 'an alert closed on NEW is closed on OLD; its last notice is the later one',
+    set: {
+      state: `CASE WHEN copy_dst."state" = 'open' AND copy_src."state" <> 'open' THEN copy_src."state" ELSE copy_dst."state" END`,
+      closed_at: `CASE WHEN copy_dst."state" = 'open' AND copy_src."state" <> 'open' THEN copy_src."closed_at" ELSE copy_dst."closed_at" END`,
+      last_sent_at: 'greatest(copy_dst."last_sent_at", copy_src."last_sent_at")',
+    },
   },
+  fleet_operators: {
+    // OLD's operators were switched off at the lockout (N1a); NEW holds the real state, including anyone switched off since.
+    why: "an operator's state on NEW (switched on or off, email, name, phone) replaces OLD's locked one",
+    set: { active: 'copy_src."active"', email: 'copy_src."email"', full_name: 'copy_src."full_name"', phone: 'copy_src."phone"' },
+  },
+});
+
+/**
+ * Public tables where a row deleted on NEW must also go on OLD: a removed permission must not come back, and a station's,
+ * process's, goal's or flow's rows are rewritten in full by HQ. An OLD row gone on NEW is deleted when its parent (the
+ * column named) still exists on NEW in `parentTable`; when the parent is gone too, the row is kept and counted in attention.
+ */
+export const MIRROR_DELETES = Object.freeze({
+  fleet_operator_permissions: { parent: 'user_id', parentTable: 'fleet_operators', parentKey: 'user_id' },
+  hq_dev_edges: { parent: 'process_id', parentTable: 'hq_dev_processes', parentKey: 'id' },
+  hq_dev_flow_questions: { parent: 'flow_id', parentTable: 'hq_dev_flows', parentKey: 'id' },
+  hq_dev_flow_station_steps: { parent: 'station_id', parentTable: 'hq_dev_flow_stations', parentKey: 'id' },
+  hq_dev_goal_links: { parent: 'goal_id', parentTable: 'hq_dev_goals', parentKey: 'id' },
+  hq_dev_process_links: { parent: 'from_process', parentTable: 'hq_dev_processes', parentKey: 'id' },
 });
 
 /**
@@ -129,11 +156,12 @@ export function isNewer(sourceStamp, targetStamp) {
 }
 
 /**
- * Compares one table's rows ({ key, hash, stamp }) on both sides (source NEW, target OLD). Missing on the target:
- * insert. On both with other contents:
+ * Compares one table's rows ({ key, hash, stamp, carried_hash?, rest_hash? }) on both sides (source NEW, target OLD).
+ * Missing on the target: insert. On both with other contents:
  *  - with a stamp rule: update when the source is newer or both stamps are equal (a write that bumped neither);
  *    the target newer is `oldNewer`, left alone;
- *  - without one: `carry` when the table has CARRY rules (`carry: true`), else `stamplessDiffer`, left alone.
+ *  - without one, in a CARRY table (`carry: true`): `carry` when the carried columns differ, and `stamplessDiffer`
+ *    when other columns differ; in any other table: `stamplessDiffer`, left alone.
  * `onlyOnTarget`: keys the source no longer has (deleted on NEW).
  */
 export function planRows(sourceRows, targetRows, { rule = null, carry = false } = {}) {
@@ -145,7 +173,13 @@ export function planRows(sourceRows, targetRows, { rule = null, carry = false } 
     const there = target.get(row.key);
     if (!there) plan.insert.push(row.key);
     else if (row.hash === there.hash) plan.same += 1;
-    else if (!rule) { if (carry) plan.carry.push(row.key); else plan.stamplessDiffer += 1; }
+    else if (!rule) {
+      // A CARRY table: carried when the carried columns differ; any other column that differs still needs a look.
+      if (carry) {
+        if (row.carried_hash !== there.carried_hash) plan.carry.push(row.key);
+        if (row.rest_hash !== there.rest_hash) plan.stamplessDiffer += 1;
+      } else plan.stamplessDiffer += 1;
+    }
     else if (isNewer(row.stamp, there.stamp)) { plan.update.push(row.key); plan.why.newer += 1; }
     else if (isNewer(there.stamp, row.stamp)) plan.oldNewer += 1;
     else { plan.update.push(row.key); plan.why.unstamped += 1; }
@@ -157,25 +191,58 @@ export function planRows(sourceRows, targetRows, { rule = null, carry = false } 
 
 /**
  * Which planned rows would break one unique index of the target (other than its primary key), with the target as it
- * will be after the plan: its own rows except the ones the plan rewrites (`planned`), plus the source's planned rows.
- * Rows are { key, tuple, has_null } (tuplesSql); a tuple with a NULL clashes only under NULLS NOT DISTINCT. A planned
- * row whose tuple another target row holds clashes: that row is replaced when it is gone from the source
- * (`sourceKeys`) and the table is `replaceable`; otherwise the clash is `blocked`.
+ * will be after the plan: its own rows except the ones the plan rewrites (`planned`) or deletes (`removed`), plus the
+ * source's planned rows. Rows are { key, tuple, has_null } (tuplesSql); a tuple with a NULL clashes only under NULLS
+ * NOT DISTINCT.
+ *  - A planned row whose tuple a target row that stays holds clashes: that row is replaced when it is gone from the
+ *    source (`sourceKeys`) and the table is `replaceable`; otherwise the clash is `blocked`.
+ *  - A planned row whose tuple a planned target row holds now, and gives up, must wait for it: `moves` lists
+ *    { first, then } so the writes can be ordered (a rename chain), or blocked when they form a cycle (a swap).
  */
-export function planClashes({ targetTuples, sourceTuples, planned, sourceKeys, replaceable = false, nullsNotDistinct = false }) {
+export function planClashes({ targetTuples, sourceTuples, planned, sourceKeys, removed = new Set(), replaceable = false, nullsNotDistinct = false }) {
   const counts = (row) => nullsNotDistinct || !row.has_null;
   const holders = new Map();
-  for (const row of targetTuples) if (!planned.has(row.key) && counts(row)) holders.set(row.tuple, row.key);
-  const replace = new Set();
-  let blocked = 0;
-  for (const row of sourceTuples) {
-    if (!planned.has(row.key) || !counts(row)) continue;
-    const holder = holders.get(row.tuple);
-    if (holder === undefined || holder === row.key) continue;
-    if (replaceable && !sourceKeys.has(holder)) replace.add(holder);
-    else blocked += 1;
+  const movingFrom = new Map();
+  for (const row of targetTuples) {
+    if (removed.has(row.key) || !counts(row)) continue;
+    (planned.has(row.key) ? movingFrom : holders).set(row.tuple, row.key);
   }
-  return { replace: [...replace].sort(), blocked };
+  const newTupleOf = new Map(sourceTuples.filter((row) => planned.has(row.key) && counts(row)).map((row) => [row.key, row.tuple]));
+  const replace = new Set();
+  const moves = [];
+  let blocked = 0;
+  for (const [key, tuple] of newTupleOf) {
+    const holder = holders.get(tuple);
+    if (holder !== undefined && holder !== key) {
+      if (replaceable && !sourceKeys.has(holder)) replace.add(holder);
+      else blocked += 1;
+      continue;
+    }
+    const mover = movingFrom.get(tuple);
+    if (mover !== undefined && mover !== key && newTupleOf.get(mover) !== tuple) moves.push({ first: mover, then: key });
+  }
+  return { replace: [...replace].sort(), blocked, moves };
+}
+
+/**
+ * Orders one phase's keys (updates, or carries) so every { first, then } move runs first-before-then; keys without a
+ * move keep their order. Keys left in a cycle (a swap) cannot be ordered: they are returned as `cycle`.
+ */
+export function orderMoves(keys, moves) {
+  const inPhase = new Set(keys);
+  const edges = moves.filter((move) => inPhase.has(move.first) && inPhase.has(move.then));
+  if (!edges.length) return { order: null, cycle: [] };
+  const waits = new Map(keys.map((key) => [key, 0]));
+  const after = new Map(keys.map((key) => [key, []]));
+  for (const { first, then } of edges) { waits.set(then, waits.get(then) + 1); after.get(first).push(then); }
+  const ready = keys.filter((key) => waits.get(key) === 0);
+  const order = [];
+  while (ready.length) {
+    const key = ready.shift();
+    order.push(key);
+    for (const next of after.get(key)) { waits.set(next, waits.get(next) - 1); if (waits.get(next) === 0) ready.push(next); }
+  }
+  return { order, cycle: keys.filter((key) => !order.includes(key)) };
 }
 
 /** Storage objects ({ name, … }) on the source, kept by `keep`, that the target does not have. */
@@ -272,12 +339,26 @@ export function tableShape(source, target) {
 const stampSql = (rule) => (rule === 'version' ? 'copy_row."version"::text'
   : rule === 'updated_at' ? '(extract(epoch FROM copy_row."updated_at") * 1000000)::bigint::text' : 'NULL::text');
 
-/** One table's key, content hash and newer stamp per row (plus `extra` columns as text). Read on both sides. */
-export function keysSql({ schema, table, key, rule = null, extra = [] }) {
+/**
+ * One table's key, content hash and newer stamp per row (plus `extra` columns as text). Read on both sides. With
+ * `carried` columns (a CARRY table) also a hash of those columns and one of all the others, so a change outside the
+ * carried columns is not hidden behind a carry.
+ */
+export function keysSql({ schema, table, key, rule = null, extra = [], carried = [] }) {
   const keyJson = `jsonb_build_object(${key.map((name) => `${literal(name)}, copy_row.${ident(name)}`).join(', ')})::text`;
-  return `SELECT ${keyJson} AS key, md5(to_jsonb(copy_row.*)::text) AS hash, ${stampSql(rule)} AS stamp${
+  const carriedSql = carried.length
+    ? `, md5(jsonb_build_object(${carried.map((name) => `${literal(name)}, copy_row.${ident(name)}`).join(', ')})::text) AS carried_hash`
+      + `, md5((to_jsonb(copy_row.*) - ARRAY[${carried.map(literal).join(', ')}]::text[])::text) AS rest_hash`
+    : '';
+  return `SELECT ${keyJson} AS key, md5(to_jsonb(copy_row.*)::text) AS hash, ${stampSql(rule)} AS stamp${carriedSql}${
     extra.map((name) => `, copy_row.${ident(name)}::text AS ${ident(name)}`).join('')}
 FROM ${qualified(schema, table)} AS copy_row`;
+}
+
+/** The columns a table's CARRY rule sets that the copy may write (both sides have them, not a key). */
+export function carriedColumns({ schema, table, updatable = [] }) {
+  const rule = schema === 'public' ? CARRY[table] : undefined;
+  return rule ? Object.keys(rule.set).filter((column) => updatable.includes(column)) : [];
 }
 
 /** Whole rows, as JSON text, for a list of keys ($1: a JSON array of key objects). Read on the source. */
@@ -444,10 +525,21 @@ async function proveControl({ oldDb, newDb, ref, systemIdOf }) {
 // ---- Plans.
 
 async function tablePlan({ source, target, shape }) {
-  const sourceRows = await rowsOf(source, keysSql(shape));
-  const targetRows = await rowsOf(target, keysSql(shape));
-  const carry = shape.schema === 'public' && Object.hasOwn(CARRY, shape.table) && Boolean(carrySql(shape));
-  return { sourceKeys: new Set(sourceRows.map((row) => row.key)), ...planRows(sourceRows, targetRows, { rule: shape.rule, carry }) };
+  const carried = shape.rule ? [] : carriedColumns(shape);
+  const mirror = shape.schema === 'public' ? MIRROR_DELETES[shape.table] : undefined;
+  const sourceRows = await rowsOf(source, keysSql({ ...shape, carried }));
+  const targetRows = await rowsOf(target, keysSql({ ...shape, carried, extra: mirror ? [mirror.parent] : [] }));
+  const plan = planRows(sourceRows, targetRows, { rule: shape.rule, carry: carried.length > 0 });
+  // Rows deleted on NEW whose parent NEW still has: deleted on OLD too. The rest stay, and count in attention.
+  let mirrorDelete = [];
+  let mirrorKept = 0;
+  if (mirror && plan.onlyOnTarget.length) {
+    const parents = new Set((await rowsOf(source, `SELECT ${ident(mirror.parentKey)}::text AS id FROM ${qualified('public', mirror.parentTable)}`)).map((row) => row.id));
+    const parentOf = new Map(targetRows.map((row) => [row.key, row[mirror.parent]]));
+    mirrorDelete = plan.onlyOnTarget.filter((key) => parents.has(parentOf.get(key)));
+    mirrorKept = plan.onlyOnTarget.length - mirrorDelete.length;
+  }
+  return { sourceKeys: new Set(sourceRows.map((row) => row.key)), ...plan, mirrorDelete, mirrorKept };
 }
 
 /** Runs a read that may fail (an index part the other side cannot compute) inside a savepoint; null on failure. */
@@ -469,20 +561,33 @@ async function tryRows(db, text, params) {
  */
 async function readClashes({ source, target, shape, plan, indexes }) {
   const planned = new Set([...plan.insert, ...plan.update, ...plan.carry]);
+  const removed = new Set(plan.mirrorDelete);
   const replaceable = shape.schema === 'public' && REPLACE_ON_CLASH.includes(shape.table);
   const clashes = [];
   const replace = new Set();
-  if (!planned.size) return { clashes, replace: [] };
+  const moves = [];
+  if (!planned.size) return { clashes, replace: [], updateOrder: null, carryOrder: null };
   for (const index of indexes) {
     const sql = tuplesSql(shape, index);
     const targetTuples = await tryRows(target, sql);
     const sourceTuples = await tryRows(source, sql);
     if (!targetTuples || !sourceTuples) { clashes.push({ index: index.name, replace: 0, blocked: planned.size, unchecked: true }); continue; }
-    const found = planClashes({ targetTuples, sourceTuples, planned, sourceKeys: plan.sourceKeys, replaceable, nullsNotDistinct: index.nulls_not_distinct === true });
+    const found = planClashes({ targetTuples, sourceTuples, planned, sourceKeys: plan.sourceKeys, removed, replaceable, nullsNotDistinct: index.nulls_not_distinct === true });
     for (const key of found.replace) replace.add(key);
+    moves.push(...found.moves);
     if (found.replace.length || found.blocked) clashes.push({ index: index.name, replace: found.replace.length, blocked: found.blocked });
   }
-  return { clashes, replace: [...replace].sort() };
+  // Writes run deletes, updates, carries, inserts. A row that must wait for a later phase, or a cycle, cannot be ordered.
+  const phase = new Map([...plan.update.map((key) => [key, 1]), ...plan.carry.map((key) => [key, 2]), ...plan.insert.map((key) => [key, 3])]);
+  const backwards = moves.filter((move) => phase.get(move.first) > phase.get(move.then)).length;
+  const updates = orderMoves(plan.update, moves);
+  const carries = orderMoves(plan.carry, moves);
+  const stuck = backwards + updates.cycle.length + carries.cycle.length;
+  if (stuck) clashes.push({ index: '(values moving between rows)', replace: 0, blocked: stuck });
+  return {
+    clashes, replace: [...replace].sort(),
+    updateOrder: updates.cycle.length ? null : updates.order, carryOrder: carries.cycle.length ? null : carries.order,
+  };
 }
 
 async function readUniqueIndexes(db, schema) {
@@ -527,11 +632,13 @@ export async function planBack({ oldDb, newDb }) {
   const steps = [];
   for (const shape of shapes) {
     const plan = await tablePlan({ source: newDb, target: oldDb, shape });
-    const { clashes, replace } = await readClashes({ source: newDb, target: oldDb, shape, plan, indexes: indexes[shape.schema].get(shape.table) ?? [] });
-    const replaced = new Set(replace);
+    const { clashes, replace, updateOrder, carryOrder } = await readClashes({ source: newDb, target: oldDb, shape, plan, indexes: indexes[shape.schema].get(shape.table) ?? [] });
+    const deleted = new Set([...plan.mirrorDelete, ...replace]);
     steps.push({
-      ...shape, insert: plan.insert, update: plan.update, carry: plan.carry, replace, clashes, why: plan.why,
-      oldNewer: plan.oldNewer, stamplessDiffer: plan.stamplessDiffer, onlyOnOld: plan.onlyOnTarget.filter((key) => !replaced.has(key)).length,
+      ...shape, insert: plan.insert, update: updateOrder ?? plan.update, carry: carryOrder ?? plan.carry, ordered: Boolean(updateOrder || carryOrder),
+      remove: [...deleted].sort(), mirrorDelete: plan.mirrorDelete.length, replace, clashes, why: plan.why,
+      oldNewer: plan.oldNewer, stamplessDiffer: plan.stamplessDiffer, mirrorKept: plan.mirrorKept,
+      onlyOnOld: plan.onlyOnTarget.filter((key) => !deleted.has(key)).length,
     });
   }
   const files = [];
@@ -597,6 +704,8 @@ function attentionOf(steps) {
   const attention = {
     oldNewer: sum((step) => step.oldNewer), stamplessDiffer: sum((step) => step.stamplessDiffer),
     blockedClashes: sum((step) => step.clashes.reduce((total, clash) => total + clash.blocked, 0)),
+    // Rows deleted on NEW in a MIRROR_DELETES table whose parent is gone on NEW too: kept on OLD, so look at them.
+    deletedOnNewKept: sum((step) => step.mirrorKept),
   };
   return Object.values(attention).some(Boolean) ? attention : null;
 }
@@ -611,12 +720,15 @@ function summary(mode, apply, plan) {
       ...(step.update.length ? { updateWhy: step.why } : {}),
       ...(step.rule ? { newerBy: step.rule } : {}),
       ...(step.carry.length ? { carry: step.carry.length } : {}),
+      ...(step.mirrorDelete ? { deleteGoneOnNew: step.mirrorDelete } : {}),
       ...(step.replace.length ? { replace: step.replace.length } : {}),
+      ...(step.ordered ? { orderedForMovingValues: true } : {}),
       ...(step.clashes.length ? { clashes: step.clashes } : {}),
       ...(step.oldNewer ? { oldNewer: step.oldNewer } : {}),
       ...(step.stamplessDiffer ? { stamplessDiffer: step.stamplessDiffer } : {}),
+      ...(step.mirrorKept ? { deletedOnNewKept: step.mirrorKept } : {}),
       ...(step.onlyOnOld ? { onlyOnOld: step.onlyOnOld } : {}),
-      ...(step.inserted !== undefined ? { inserted: step.inserted, updated: step.updated, carried: step.carried, replaced: step.replaced } : {}),
+      ...(step.inserted !== undefined ? { inserted: step.inserted, updated: step.updated, carried: step.carried, deleted: step.deleted } : {}),
     })),
     ...(attention ? { attention } : {}),
     files: plan.files.map((entry) => ({ bucket: entry.bucket, copy: entry.objects.length,
@@ -664,14 +776,16 @@ export async function copyControl({ mode, apply = false, confirmOld = null, oldD
       return { ...summary(mode, apply, plan), result: plan.drift.length ? 'refused' : 'dry-run' };
     }
     await copyFiles({ files: plan.files, from: storage.new, to: storage.old, targetDb: target });
-    // Per table: replaced rows out first, then updates and carried columns (they may free unique values), then inserts.
+    // Per table: rows gone on NEW (and replaced ones) out first, then updates and carried columns (they may free unique
+    // values; one row at a time, in order, when values move between rows), then inserts.
     for (const step of plan.steps) {
-      step.replaced = 0;
-      for (const part of chunked(step.replace, chunk)) step.replaced += (await rowsOf(target, deleteRowsSql(step), [`[${part.join(',')}]`])).length;
+      step.deleted = 0;
+      for (const part of chunked(step.remove, chunk)) step.deleted += (await rowsOf(target, deleteRowsSql(step), [`[${part.join(',')}]`])).length;
+      const rowsAtATime = step.ordered ? 1 : chunk;
       const update = updateRowsSql(step);
-      step.updated = update ? await copyRows({ source, target, step, keys: step.update, sql: update, chunk }) : 0;
+      step.updated = update ? await copyRows({ source, target, step, keys: step.update, sql: update, chunk: rowsAtATime }) : 0;
       const carry = carrySql(step);
-      step.carried = carry ? await copyRows({ source, target, step, keys: step.carry, sql: carry, chunk }) : 0;
+      step.carried = carry ? await copyRows({ source, target, step, keys: step.carry, sql: carry, chunk: rowsAtATime }) : 0;
       step.inserted = await copyRows({ source, target, step, keys: step.insert, sql: insertMissingSql(step), chunk });
     }
     for (const seq of plan.sequences) {

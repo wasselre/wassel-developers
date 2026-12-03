@@ -47,7 +47,8 @@ export const STATE_SQL = `SELECT to_regclass('fleet.applied') IS NOT NULL AS led
   (SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
     WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
       AND NOT EXISTS (SELECT 1 FROM pg_depend e WHERE e.deptype = 'e' AND e.classid = 'pg_class'::regclass AND e.objid = c.oid)) AS tables,
-  to_regclass('fleet.identity') IS NOT NULL AS identity`;
+  to_regclass('fleet.identity') IS NOT NULL AS identity,
+  to_regclass('fleet.moved_to') IS NOT NULL AS moved`;
 export const APPLIED_SQL = 'SELECT file, sha256, applied_at FROM fleet.applied ORDER BY file';
 export const IDENTITY_SQL = 'SELECT ref, bound_at FROM fleet.identity ORDER BY ref';
 
@@ -70,11 +71,19 @@ export function ledgerSnapshot(rows) {
   };
 }
 
+// A hosted copy left behind by a move carries fleet.moved_to (docs/fleet/google.md). Every way of releasing
+// refuses it: the check stops, and every write's guard and the first bind raise fleet-retired.
+const MOVED_STOP = 'this database is marked moved (fleet.moved_to): the company runs on its own stack now; release there';
+const REFUSE_MOVED = `  IF to_regclass('fleet.moved_to') IS NOT NULL THEN
+    RAISE EXCEPTION 'fleet-retired: this copy has moved (fleet.moved_to)';
+  END IF;`;
+
 /** Compares connector or database rows with the code, without needing a SQL runner. */
 export function checkCompanyRows({ stateRows, appliedRows, chain, accepted = [], ref }) {
   const stops = checkFiles(chain);
   const [state] = stateRows;
   if (!state) throw new Error('The state query returned no row.');
+  if (state.moved) stops.push(MOVED_STOP);
   if (!appliedRows.length && state.tables > 0) {
     stops.push(`the database has ${state.tables} tables but no record of its migrations: it was not built by this chain, or its record is lost`);
   }
@@ -118,6 +127,7 @@ DECLARE
   already_recorded boolean := false;
 BEGIN
   PERFORM pg_advisory_xact_lock(7302, 1);
+${REFUSE_MOVED}
 ${recordedFile ? `  IF to_regclass('fleet.applied') IS NOT NULL THEN
     EXECUTE $fleetrecorded$SELECT EXISTS (SELECT 1 FROM fleet.applied WHERE file = ${quote(recordedFile)})$fleetrecorded$
       INTO already_recorded;
@@ -159,6 +169,7 @@ function planWrite({ sql, ...guard }) {
 export function identityBind({ ref }) {
   return `DO $fleetbind$
 BEGIN
+${REFUSE_MOVED}
   CREATE SCHEMA IF NOT EXISTS fleet;
   REVOKE ALL ON SCHEMA fleet FROM PUBLIC, anon, authenticated;
   CREATE TABLE IF NOT EXISTS fleet.identity (

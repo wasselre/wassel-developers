@@ -331,6 +331,39 @@ describe('the SQL connector emitter', () => {
     ]);
   });
 
+  it('refuses a copy marked moved: at the check, at the bind and at every write, live or emitted', async () => {
+    const db = await company();
+    const first = { '20260101000000_tables.sql': 'CREATE TABLE public.t(x int);\n' };
+    const chain = chainOf({ ...first, '20260101000100_more.sql': 'CREATE TABLE public.u(y int);\n' });
+    await applyChain({ run: db.run, chain: chainOf(first), ref: TEST_REF, release: 'connector-moved-setup' });
+    const plan = await planFor(db, chain, 'connector-moved');
+    await db.run('CREATE TABLE fleet.moved_to (target text, moved_at timestamptz DEFAULT now())');
+
+    const checks = await cli(['--ref', TEST_REF, '--emit-checks'], { chain });
+    const state = await checkAnswers(db, checks.json.steps);
+    const stopped = await cli(['--ref', TEST_REF, '--emit-sql', '--state', answersFile(state), '--release', 'connector-moved-late'], { chain });
+    expect(stopped.code).toBe(1);
+    expect(stopped.json.steps).toEqual([]);
+    expect(stopped.json.stops.join()).toContain('marked moved (fleet.moved_to)');
+    expect((await checkCompany({ run: db.run, chain, ref: TEST_REF })).stops.join()).toContain('marked moved');
+
+    // A plan printed before the mark, and a bind, are refused by the database itself.
+    for (const step of plan.steps.filter((item) => item.id !== 'fingerprint')) {
+      await expect(db.run(step.sql), step.id).rejects.toThrow(/fleet-retired/);
+    }
+    const binding = await cli(['--ref', TEST_REF, '--emit-bind']);
+    await expect(db.run(binding.json.steps[0].sql)).rejects.toThrow(/fleet-retired/);
+    const live = await applyChain({ run: db.run, chain, ref: TEST_REF, release: 'connector-moved-live' });
+    expect(live.result).toBe('stopped');
+    expect(live.stops.join()).toContain('marked moved');
+    expect(await db.rows(`SELECT
+      to_regclass('public.u') IS NULL AS migration_missing,
+      (SELECT count(*)::int FROM fleet.applied) AS recorded,
+      (SELECT count(*)::int FROM fleet.releases WHERE id LIKE 'connector-moved-%' AND id <> 'connector-moved-setup') AS releases`)).toEqual([
+      { migration_missing: true, recorded: 1, releases: 0 },
+    ]);
+  });
+
   it('stops on drift with the check message and no SQL', async () => {
     const db = await company();
     const chain = chainOf(FILES);

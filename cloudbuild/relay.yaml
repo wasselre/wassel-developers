@@ -19,6 +19,9 @@ substitutions:
   _RELAY_PROJECT: ''
   _RELAY_SERVICE_ACCOUNT: ''
   _RELAY_SECRETS: ''
+  # Instances kept warm. 0 by default; the build trigger (wassel-infra ksa-base/triggers.tf) passes the service's own
+  # setting (1 today), so a deploy keeps it.
+  _MIN_INSTANCES: '0'
   # As in app.yaml: only through the load balancer, with no invoker check (the organisation forbids allUsers).
   # A sandbox project outside the Dammam folder may use _INGRESS=all with _ACCESS=--invoker-iam-check.
   _INGRESS: internal-and-cloud-load-balancing
@@ -76,5 +79,5 @@ steps:
         secrets=(); [ -z "${_RELAY_SECRETS}" ] || secrets=(--update-secrets="${_RELAY_SECRETS}")
         gcloud run deploy connect-relay --project="${_RELAY_PROJECT}" --region="${_REGION}" \
           --image="${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPOSITORY}/connect-relay:${_TAG}" \
-          --ingress="${_INGRESS}" "${_ACCESS}" --cpu=1 --memory=512Mi --min-instances=0 --max-instances=3 --timeout=60 \
+          --ingress="${_INGRESS}" "${_ACCESS}" --cpu=1 --memory=512Mi --min-instances="${_MIN_INSTANCES}" --max-instances=3 --timeout=60 \
           "$${account[@]}" "$${secrets[@]}"

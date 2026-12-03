@@ -93,7 +93,9 @@ INSERT INTO storage.objects (bucket_id, name, metadata) VALUES
   ('hq-applications', '${UP2}/L2/cv.pdf', '{"mimetype": "application/pdf", "size": 4}'),
   ('hq-applications', '${UP2}/L2/voice.ogg', '{"mimetype": "audio/ogg", "size": 6, "cacheControl": "max-age=0"}'),
   ('hq-applications', '${UP3}/L3/cv.pdf', '{"mimetype": "application/pdf", "size": 5}'),
-  ('hq-dev', 'up/${U1}/old.txt', '{"mimetype": "text/plain", "size": 2}');`;
+  ('hq-dev', 'up/${U1}/old.txt', '{"mimetype": "text/plain", "size": 2}');
+-- The switch lockout (N1a): every operator switched off on OLD.
+UPDATE public.fleet_operators SET active = false;`;
 
 // What HQ did on NEW after the cutover.
 const NEW_AFTER = `
@@ -351,7 +353,7 @@ describe('back: NEW to OLD', () => {
     const dry = await copyControl({ mode: 'back', oldDb: old, newDb: neu, ref: REF });
     expect(dry.result).toBe('dry-run');
     // OLD's own newer copies (a user, a goal) and the colliding audit row (no stamp) are left, and need a look.
-    expect(dry.attention).toEqual({ oldNewer: 2, stamplessDiffer: 1, blockedClashes: 0, deletedOnNewKept: 0 });
+    expect(dry.attention).toEqual({ notLocked: 0, oldNewer: 2, stamplessDiffer: 1, blockedClashes: 0, deletedOnNewKept: 0 });
     const report = await copyControl({ mode: 'back', apply: true, confirmOld: REF, oldDb: old, newDb: neu, storage, ref: REF });
     expect(report.result).toBe('applied');
     expect(report.tables.map((t) => t.table)).toEqual([
@@ -483,6 +485,37 @@ describe('back: NEW to OLD', () => {
     expect(storage.new.calls).toEqual([]);
     expect(await all(old, 'SELECT count(*)::int AS n FROM public.hq_dev_flow_station_steps')).toEqual([{ n: 3 }]);
   });
+
+  it('runs once: a second run, after OLD took changes of its own, is refused and undoes nothing', async () => {
+    const { old, neu } = await clashFixture();
+    const storage = () => ({ old: fakeStorage(old, oldFiles()), new: fakeStorage(neu, newFiles()) });
+    const first = await copyControl({ mode: 'back', apply: true, confirmOld: REF, oldDb: old, newDb: neu, storage: storage(), ref: REF });
+    expect(first).toMatchObject({ result: 'applied', lockout: { activeOperators: 0, copiedBackBefore: false, ok: true } });
+    expect(await all(old, 'SELECT tool FROM fleet.copied_back')).toEqual([{ tool: 'scripts/fleet/control-copy.mjs back' }]);
+    // OLD is live again: HQ switches operator one off there and grants operator two a permission.
+    await old.exec(`UPDATE public.fleet_operators SET active = false WHERE user_id = '${U1}';
+      INSERT INTO public.fleet_operator_permissions VALUES ('${U2}', 'fleet.view');`);
+    const before = await all(old, `SELECT (SELECT jsonb_agg(to_jsonb(o) ORDER BY user_id) FROM public.fleet_operators o) AS operators,
+      (SELECT jsonb_agg(to_jsonb(p) ORDER BY user_id, key) FROM public.fleet_operator_permissions p) AS permissions`);
+    const dry = await copyControl({ mode: 'back', oldDb: old, newDb: neu, ref: REF });
+    expect(dry.lockout).toEqual({ activeOperators: 1, copiedBackBefore: true, ok: false });
+    expect(dry.attention.notLocked).toBe(1);
+    await expect(copyControl({ mode: 'back', apply: true, confirmOld: REF, oldDb: old, newDb: neu, storage: storage(), ref: REF }))
+      .rejects.toThrow(/OLD is not in the switch lockout \(1 active operator\(s\), fleet\.copied_back exists: copied back before\)\. The copy-back runs once/);
+    expect(await all(old, `SELECT (SELECT jsonb_agg(to_jsonb(o) ORDER BY user_id) FROM public.fleet_operators o) AS operators,
+      (SELECT jsonb_agg(to_jsonb(p) ORDER BY user_id, key) FROM public.fleet_operator_permissions p) AS permissions`)).toEqual(before);
+  });
+
+  it('refuses --apply while OLD has an active operator, even without a marker (OLD live again by hand)', async () => {
+    const { old, neu } = await clashFixture();
+    await old.exec(`UPDATE public.fleet_operators SET active = true WHERE user_id = '${U2}'`);
+    const before = await snapshot(old);
+    await expect(copyControl({ mode: 'back', apply: true, confirmOld: REF, oldDb: old, newDb: neu,
+      storage: { old: fakeStorage(old, oldFiles()), new: fakeStorage(neu, newFiles()) }, ref: REF })).rejects.toThrow(/1 active operator\(s\)\)\. The copy-back runs once/);
+    expect(await snapshot(old)).toEqual(before);
+    expect(Object.keys(MIRROR_DELETES)).toEqual(expect.arrayContaining(['hq_dev_goal_people', 'hq_dev_flow_processes', 'hq_dev_ticket_stations',
+      'hq_dev_flow_fields', 'hq_dev_flow_states', 'hq_dev_step_screens']));
+  });
 });
 
 describe('refusals before any read', () => {
@@ -575,7 +608,7 @@ describe('the command', () => {
       connectFn: async (url) => (url === ENV.CONTROL_OLD_DB_URL ? old : neu),
     });
     expect(code).toBe(3);
-    expect(JSON.parse(run.lines.out[0])).toMatchObject({ mode: 'back', result: 'applied', attention: { oldNewer: 2, stamplessDiffer: 1, blockedClashes: 0, deletedOnNewKept: 0 } });
+    expect(JSON.parse(run.lines.out[0])).toMatchObject({ mode: 'back', result: 'applied', attention: { notLocked: 0, oldNewer: 2, stamplessDiffer: 1, blockedClashes: 0, deletedOnNewKept: 0 } });
     expect(storageFor.mock.calls.map(([o]) => [o.endpoint, o.region])).toEqual([[ENV.CONTROL_OLD_S3_ENDPOINT, 'ap-south-1'], [ENV.CONTROL_NEW_S3_ENDPOINT, 'me-central2']]);
   });
 

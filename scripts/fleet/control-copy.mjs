@@ -42,8 +42,13 @@
  *                                                   the stacks' S3 storage addresses (…/storage/v1/s3) and
  *                                                   keys; needed with --apply only
  *
- * Exit codes: 0 done, 1 failed (database writes rolled back), 2 refused (usage, identity, schema, a blocked clash),
- * 3 attention (oldNewer, stamplessDiffer or a blocked clash in a dry run: read the summary).
+ * It runs ONCE, while OLD is still in the switch lockout (no active operator, no fleet.copied_back): its deletes and the
+ * operator carry treat every difference as work done on NEW. A successful --apply creates fleet.copied_back on OLD, so
+ * a second or late run (after OLD is live again) is refused.
+ *
+ * Exit codes: 0 done, 1 failed (database writes rolled back), 2 refused (usage, identity, schema, a blocked clash, OLD
+ * not in the lockout), 3 attention (read the summary): notLocked, oldNewer, stamplessDiffer, blockedClashes (dry run)
+ * or deletedOnNewKept.
  */
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -104,7 +109,22 @@ export const MIRROR_DELETES = Object.freeze({
   hq_dev_flow_station_steps: { parent: 'station_id', parentTable: 'hq_dev_flow_stations', parentKey: 'id' },
   hq_dev_goal_links: { parent: 'goal_id', parentTable: 'hq_dev_goals', parentKey: 'id' },
   hq_dev_process_links: { parent: 'from_process', parentTable: 'hq_dev_processes', parentKey: 'id' },
+  hq_dev_goal_people: { parent: 'goal_id', parentTable: 'hq_dev_goals', parentKey: 'id' },
+  hq_dev_flow_processes: { parent: 'flow_id', parentTable: 'hq_dev_flows', parentKey: 'id' },
+  hq_dev_ticket_stations: { parent: 'ticket_id', parentTable: 'hq_dev_tickets', parentKey: 'id' },
+  hq_dev_flow_fields: { parent: 'station_id', parentTable: 'hq_dev_flow_stations', parentKey: 'id' },
+  hq_dev_flow_states: { parent: 'record_id', parentTable: 'hq_dev_flow_records', parentKey: 'id' },
+  hq_dev_step_screens: { parent: 'step_id', parentTable: 'hq_dev_steps', parentKey: 'id' },
 });
+
+/**
+ * The copy-back runs once, while OLD is still in the switch lockout (N1a): no operator active there, and no earlier
+ * copy-back. Its deletes and the operator carry treat every difference as work done on NEW, which is true only then.
+ * A successful --apply leaves this marker table on OLD, so a second or late run is refused.
+ */
+export const COPIED_BACK_MARKER = 'fleet.copied_back';
+export const LOCKOUT_SQL = `SELECT (SELECT count(*) FROM public.fleet_operators WHERE active)::int AS active_operators,
+  to_regclass('${COPIED_BACK_MARKER}') IS NOT NULL AS copied_back`;
 
 /**
  * Public tables HQ rewrites in full on a save (it deletes a parent's rows and inserts them again with new ids), so a
@@ -534,12 +554,13 @@ async function tablePlan({ source, target, shape }) {
   let mirrorDelete = [];
   let mirrorKept = 0;
   if (mirror && plan.onlyOnTarget.length) {
-    const parents = new Set((await rowsOf(source, `SELECT ${ident(mirror.parentKey)}::text AS id FROM ${qualified('public', mirror.parentTable)}`)).map((row) => row.id));
+    // A parent table NEW cannot read counts as empty: nothing is deleted, and the rows are kept (attention).
+    const parentRows = await tryRows(source, `SELECT ${ident(mirror.parentKey)}::text AS id FROM ${qualified('public', mirror.parentTable)}`);
+    const parents = new Set((parentRows ?? []).map((row) => row.id));
     const parentOf = new Map(targetRows.map((row) => [row.key, row[mirror.parent]]));
     mirrorDelete = plan.onlyOnTarget.filter((key) => parents.has(parentOf.get(key)));
-    mirrorKept = plan.onlyOnTarget.length - mirrorDelete.length;
   }
-  return { sourceKeys: new Set(sourceRows.map((row) => row.key)), ...plan, mirrorDelete, mirrorKept };
+  return { sourceKeys: new Set(sourceRows.map((row) => row.key)), ...plan, mirrorDelete, mirrors: Boolean(mirror) };
 }
 
 /** Runs a read that may fail (an index part the other side cannot compute) inside a savepoint; null on failure. */
@@ -634,11 +655,12 @@ export async function planBack({ oldDb, newDb }) {
     const plan = await tablePlan({ source: newDb, target: oldDb, shape });
     const { clashes, replace, updateOrder, carryOrder } = await readClashes({ source: newDb, target: oldDb, shape, plan, indexes: indexes[shape.schema].get(shape.table) ?? [] });
     const deleted = new Set([...plan.mirrorDelete, ...replace]);
+    // Counted after the clashes: a row this run replaces is not kept.
+    const kept = plan.onlyOnTarget.filter((key) => !deleted.has(key)).length;
     steps.push({
       ...shape, insert: plan.insert, update: updateOrder ?? plan.update, carry: carryOrder ?? plan.carry, ordered: Boolean(updateOrder || carryOrder),
       remove: [...deleted].sort(), mirrorDelete: plan.mirrorDelete.length, replace, clashes, why: plan.why,
-      oldNewer: plan.oldNewer, stamplessDiffer: plan.stamplessDiffer, mirrorKept: plan.mirrorKept,
-      onlyOnOld: plan.onlyOnTarget.filter((key) => !deleted.has(key)).length,
+      oldNewer: plan.oldNewer, stamplessDiffer: plan.stamplessDiffer, mirrorKept: plan.mirrors ? kept : 0, onlyOnOld: kept,
     });
   }
   const files = [];
@@ -698,10 +720,14 @@ async function copyFiles({ files, from, to, targetDb }) {
   }
 }
 
-/** What needs a person's eyes: rows OLD has newer, unstamped differences left alone, and clashes that block --apply. */
-function attentionOf(steps) {
+/**
+ * What needs a person's eyes: rows OLD has newer, unstamped differences left alone, clashes that block --apply, rows
+ * deleted on NEW kept on OLD, and OLD no longer in the switch lockout (--apply refuses then).
+ */
+function attentionOf(steps, lockout) {
   const sum = (pick) => steps.reduce((total, step) => total + pick(step), 0);
   const attention = {
+    notLocked: lockout && !lockout.ok ? 1 : 0,
     oldNewer: sum((step) => step.oldNewer), stamplessDiffer: sum((step) => step.stamplessDiffer),
     blockedClashes: sum((step) => step.clashes.reduce((total, clash) => total + clash.blocked, 0)),
     // Rows deleted on NEW in a MIRROR_DELETES table whose parent is gone on NEW too: kept on OLD, so look at them.
@@ -712,7 +738,7 @@ function attentionOf(steps) {
 
 /** The plan as it may be printed: counts only. */
 function summary(mode, apply, plan) {
-  const attention = attentionOf(plan.steps);
+  const attention = attentionOf(plan.steps, plan.lockout);
   return {
     mode, apply, result: 'dry-run',
     tables: plan.steps.map((step) => ({
@@ -738,6 +764,7 @@ function summary(mode, apply, plan) {
     ...(plan.cycles.length ? { cycles: plan.cycles } : {}),
     ...(plan.drift.length ? { drift: plan.drift } : {}),
     ...(plan.capabilities ? { capabilities: plan.capabilities } : {}),
+    ...(plan.lockout ? { lockout: plan.lockout } : {}),
   };
 }
 
@@ -763,6 +790,12 @@ export async function copyControl({ mode, apply = false, confirmOld = null, oldD
     const plan = await planBack({ oldDb, newDb });
     plan.capabilities = await backCapabilities(target);
     if (apply && !plan.capabilities.ok) throw new Refusal(`OLD does not let this role do the way back: ${JSON.stringify(plan.capabilities)}`);
+    const [lockout] = await rowsOf(target, LOCKOUT_SQL);
+    plan.lockout = { activeOperators: lockout.active_operators, copiedBackBefore: lockout.copied_back, ok: lockout.active_operators === 0 && !lockout.copied_back };
+    if (apply && !plan.lockout.ok) {
+      throw new Refusal(`OLD is not in the switch lockout (${lockout.active_operators} active operator(s)${lockout.copied_back ? `, ${COPIED_BACK_MARKER} exists: copied back before` : ''}). `
+        + 'The copy-back runs once, while OLD is still locked; after that, changes made on OLD would be undone. Nothing was written.');
+    }
     const blocked = plan.steps.filter((step) => step.clashes.some((clash) => clash.blocked));
     if (apply && blocked.length) {
       throw new Refusal(`Unique-index clashes block the way back (nothing written): ${blocked.map((step) => `${step.label} ${step.clashes.filter((c) => c.blocked).map((c) => c.index).join('/')}`).join(', ')}. Run the dry run and resolve them first.`);
@@ -792,6 +825,9 @@ export async function copyControl({ mode, apply = false, confirmOld = null, oldD
       const sourceLast = seq.sourceSequence ? (await rowsOf(source, LAST_VALUE_SQL, [seq.sourceSequence]))[0]?.last ?? null : null;
       seq.value = (await rowsOf(target, setSequenceSql(seq), [seq.sequence, sourceLast]))[0]?.value ?? null;
     }
+    // The marker that refuses any later run (in the same transaction: it exists only if the copy committed).
+    await target.query(`CREATE TABLE ${COPIED_BACK_MARKER} (copied_at timestamptz NOT NULL DEFAULT now(), tool text NOT NULL)`);
+    await target.query(`INSERT INTO ${COPIED_BACK_MARKER} (tool) VALUES ('scripts/fleet/control-copy.mjs back')`);
     await target.query('COMMIT');
     open = false;
     return { ...summary(mode, apply, plan), result: 'applied' };

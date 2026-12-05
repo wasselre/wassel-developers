@@ -3,7 +3,6 @@ import {useEffect,useRef,useState} from 'react';
 import {useNavigate} from 'react-router-dom';
 import type {Row} from '@/lib/propertyManagement/api';
 import {LEASE_STATUS,word} from '@/lib/propertyManagement/labels';
-import {PageTop} from '@/components/ui/standard/PageTop';
 import {Button} from '@/components/ui/standard/Button';
 import {ChoiceButtons} from '@/components/ui/standard/ChoiceButtons';
 import {ListControls} from '@/components/ui/standard/ListControls';
@@ -14,7 +13,7 @@ import {ScreenState} from '@/components/ui/standard/States';
 import {RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';
 import {captureTaskPageReturn,restoreTaskPageReturn,type TaskPageReturn} from '@/components/ui/standard/TaskPage';
 import {usePmLoad} from './parts';
-import {PmCard,pmMoment,usePmText} from './standardPm';
+import {PmCard,pmMoment,PmTop,usePmText} from './standardPm';
 import {rentReadLost} from './rentDesign';
 import {RentRecord} from './RentRecord';
 import {DepositWorkspace} from './DepositWorkspace';
@@ -26,7 +25,7 @@ export default function RentPage(){
  if(selected&&!retired&&!off)return <RentRecord key={selected} lease={selected} selectedReceiptId={receipt} onReceiptChange={id=>state.setExtra('receipt',id)} onClose={()=>{state.setExtra('receipt','');state.setExtra('lease','');}} onChanged={changed} onUnavailable={retire}/>;
  if(state.view==='deposits'&&data)return <DepositWorkspace canRecord={canRecord} onRecordCan={setRecordOverride} selectedId={settlement} proposalId={proposal} onSelect={id=>state.setExtra('settlement',id)} onProposal={id=>state.setExtra('proposal',id)} onBack={()=>state.setView('leases')} onUnavailable={retire}/>;
  const rows=((data?.leases??[]) as Row[]).filter(row=>!state.search.trim()||[row.number,row.unit,row.tenant].join(' ').toLocaleLowerCase().includes(state.search.trim().toLocaleLowerCase())).map(row=>({...row,id:String(row.id)}));
- return <section className="pm-standard"><PageTop phone={phone} title={t('التحصيل','Rent')} subtitle={t('المقبوض دليل حتى يُتحقق منه؛ لا يحرّك النظام أموالاً.','A receipt is evidence until verified; the system moves no money.')}/><div className="pm-standard__actions"><Button tone="quiet" busy={read.loading||reminders.loading} onClick={()=>{void retry().catch(()=>undefined);void reminders.retry().catch(()=>undefined);}}>{t('تحديث','Refresh')}</Button></div>
+ return <section className="pm-standard"><PmTop phone={phone} title={t('التحصيل','Rent')} subtitle={t('المقبوض دليل حتى يُتحقق منه؛ لا يحرّك النظام أموالاً.','A receipt is evidence until verified; the system moves no money.')} refresh={{busy:read.loading||reminders.loading,onClick:()=>{void retry().catch(()=>undefined);void reminders.retry().catch(()=>undefined);}}}/>
  <ChoiceButtons label={t('العرض','View')} value={state.view} onChange={state.setView} options={[{value:'leases',label:t('العقود والتحصيل','Leases and collections')},{value:'deposits',label:t('تأمينات الخروج','Deposits at move-out')}]}/>{off&&<PmCard title={t('الإيجارات وأموال الملاك متوقفة','Rent and owner money are off')}><p>{read.error}</p><p className="pm-standard__note">{t('تُشغل بعد اعتماد المحاسب قواعد القيد وتسجيل من اعتمدها ومتى.','Enable it after the accountant approves the posting rules and the approver and date are recorded.')}</p><Button tone="secondary" onClick={()=>navigate('/property-management/settings')}>{t('الإعدادات','Settings')}</Button></PmCard>}
  {read.error&&data&&<RevealedFailureBanner placement="in-place" message={read.error+t(' آخر قراءة ظاهرة.',' The last read is shown.')} attempt={1} onRetry={retry}/>}
  <ScreenState status={!data?off||read.error||retired?'failed':'loading':'ready'} loading={{variant:'list'}} failed={{message:off?t('الإيجارات وأموال الملاك متوقفة.','Rent and owner money are off.'):retired?t('لم تعد قراءة التحصيل متاحة.','Collections are no longer available.'):read.error,onRetry:retry}}>

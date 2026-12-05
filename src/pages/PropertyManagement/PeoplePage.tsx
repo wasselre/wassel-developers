@@ -7,7 +7,6 @@ import {ROLES,HISTORY_ACTIONS,word} from '@/lib/propertyManagement/labels';
 import {partyName} from '@/lib/parties/api';
 import {useHas} from '@/lib/access/useAccess';
 import {Button} from '@/components/ui/standard/Button';
-import {PageTop} from '@/components/ui/standard/PageTop';
 import {DataList,type DataSort} from '@/components/ui/standard/DataList';
 import {ListControls} from '@/components/ui/standard/ListControls';
 import {ChoiceButtons} from '@/components/ui/standard/ChoiceButtons';
@@ -18,7 +17,7 @@ import {RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';
 import {TaskPage,captureTaskPageReturn,restoreTaskPageReturn,type TaskPageReturn} from '@/components/ui/standard/TaskPage';
 import {usePmLoad,useAct} from './parts';
 import {pmAuthoritySnapshot,pmFailure,pmPendingDraftKeys} from './designScope';
-import {PmCard,pmDay,pmMoment,usePmText} from './standardPm';
+import {PmCard,pmDay,pmMoment,PmTop,usePmText} from './standardPm';
 import {PartyEditor} from './PartyEditor';
 import {PartyCommand,type PartyCommandKind} from './PartyCommand';
 import {EJAR_DETAILS_INTRO,EjarDetailsTask} from './EjarDetailsTask';
@@ -33,7 +32,7 @@ export default function PeoplePage(){
  const next=()=>load.act(async()=>{const source=read.data,start=key;let value:Awaited<ReturnType<typeof api.parties>>;try{value=await api.parties({q:state.search,role},rows.length);}catch(reason){if(load.isCurrent()&&latest.current.key===start&&latest.current.source===source&&partyReadLost(reason))retire();throw new UserFacingError(pmFailure(reason,isAr,true));}if(load.isCurrent()&&latest.current.key===start&&latest.current.source===source)setPages(old=>({source,rows:[...(old.source===source?old.rows:[]),...value.parties],ended:!value.parties.length}));});
  if(adding)return <PartyEditor onUnavailable={retire} allowed={()=>!!read.data?.can.manage||pending} onClose={()=>setAdding(false)} onSaved={id=>{setAdding(false);state.setExtra('record',id);void read.reload();}}/>;
  if(state.extras.record)return <PersonRecord key={state.extras.record} id={state.extras.record} onUnavailable={retire} onClose={()=>state.setExtra('record','')} onChanged={()=>{void read.reload();}}/>;
- return <section className="pm-standard"><PageTop phone={phone} title={t('الأشخاص','People')} subtitle={t('سجل واحد لكل شخص، بأدواره في الأملاك والمبيعات.','One record per person, with their Property and Sales roles.')} action={canManage?add:undefined}/><div className="pm-standard__actions"><Button tone="quiet" busy={read.loading} onClick={()=>{void readView.retry().catch(()=>undefined);}}>{t('تحديث','Refresh')}</Button></div>
+ return <section className="pm-standard"><PmTop phone={phone} title={t('الأشخاص','People')} subtitle={t('سجل واحد لكل شخص، بأدواره في الأملاك والمبيعات.','One record per person, with their Property and Sales roles.')} action={canManage?add:undefined} refresh={{busy:read.loading,onClick:()=>{void readView.retry().catch(()=>undefined);}}}/>
  <ChoiceButtons label={t('الدور','Role')} value={state.view} onChange={state.setView} options={[{value:'all',label:t('كل الأدوار','All roles')},...Object.keys(ROLES).map(value=>({value,label:word(ROLES,value,isAr)}))]}/>
  <ListControls views={[]} activeView={state.view} onViewChange={state.setView} search={state.search} onSearchChange={state.setSearch} quickFilters={[]} activeFilters={[]} onActiveFiltersChange={()=>undefined} resultCount={retired?0:read.data?.total??0} onClearFilters={()=>state.setSearch('')} searchLabel={t('بحث بالاسم أو الجوال','Search by name or phone')}/>
  <ReadState read={readView}>{pending&&<Button tone="secondary" onClick={()=>{capture();setAdding(true);}}>{t('التحقق من حفظ الشخص السابق','Check the earlier person save')}</Button>}

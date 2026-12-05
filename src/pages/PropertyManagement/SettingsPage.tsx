@@ -2,7 +2,6 @@
 import {useContext,useEffect,useRef,useState} from 'react';
 import {PmApiContext,type Row} from '@/lib/propertyManagement/api';
 import {Button} from '@/components/ui/standard/Button';
-import {PageTop} from '@/components/ui/standard/PageTop';
 import {ScreenState} from '@/components/ui/standard/States';
 import {RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';
 import {useNarrowScreen} from '@/components/ui/standard/responsive';
@@ -10,7 +9,7 @@ import {TextField} from '@/components/ui/standard/Field';
 import {UserFacingError} from '@/components/ui/standard/UserFacingError';
 import {captureTaskPageReturn,restoreTaskPageReturn,type TaskPageReturn} from '@/components/ui/standard/TaskPage';
 import {createPmQueue,usePmAuthorityKey,usePmMemoryDraft} from './designScope';
-import {PmCard,usePmText} from './standardPm';
+import {PmCard,PmTop,usePmText} from './standardPm';
 import {usePmReceipt,PmReceiptFailure,pmRetry} from './receiptDesign';
 import {useAct,usePmLoad} from './parts';
 import {RiskSetting} from './RiskSetting';
@@ -48,7 +47,7 @@ function SettingsForAuthority(){
  const data=read.data,onSaved=(value:Row)=>read.setData({...value,can_change:typeof value.can_change==="boolean"?value.can_change:read.data?.can_change});
  if(editing)return <TemplateEditor template={editing} allowed={()=>!!latest.current?.can_change} onClose={()=>setEditing(null)} onSaved={value=>{setTemplateAck({source:templates.data,value});setEditing(null);void templates.reload();}}/>;
  const shown=templateAck&&templateAck.source===templates.data?[templateAck.value,...(templates.data??[]).filter(row=>row.kind!==templateAck.value.kind)]:templates.data??[];
- return <section className="pm-standard"><PageTop phone={phone} title={t('الإعدادات','Settings')}/><div className="pm-standard__actions"><Button tone="quiet" busy={read.loading||templates.loading} onClick={()=>{void read.reload();void templates.reload();}}>{t('تحديث','Refresh')}</Button></div>
+ return <section className="pm-standard"><PmTop phone={phone} title={t('الإعدادات','Settings')} refresh={{busy:read.loading||templates.loading,onClick:()=>{void read.reload();void templates.reload();}}}/>
  {data&&read.error&&<RevealedFailureBanner message={read.error+t(' آخر قراءة ظاهرة؛ أعد المحاولة.',' The last read is shown; try again.')} attempt={1} placement="in-place" onRetry={read.retry}/>}
  <ScreenState status={!data?read.error?/permission|صلاحية/i.test(read.error)?'no-access':'failed':'loading':'ready'} loading={{variant:'record-body'}} noAccess={{message:t('تحتاج صلاحية إعدادات الأملاك.','Property settings permission is required.')}} failed={{message:read.error,onRetry:read.retry}}>
  {data&&<><PmCard title={t('التنبيهات','Notices')}><div className="pm-standard__grid">{(['lease_notice_days','agreement_notice_days'] as const).map(setting=><TimingSetting key={setting} setting={setting} s={data} serialize={queue.current!} onSaved={onSaved}/>)}</div></PmCard>

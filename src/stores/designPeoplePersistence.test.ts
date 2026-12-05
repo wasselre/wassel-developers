@@ -14,7 +14,8 @@ beforeEach(() => {
   fake.deletion.mockImplementation(async (_table: string, id: string) => ({ data: [{ id }], error: null }));
   useAppStore.setState({ currentUserId: 'owner', authUid: 'owner-auth', authEmail: 'owner@example.invalid', users: [person('owner', 'admin'), person('target')], profiles: [{ id: 'staff', is_admin: false }, { id: 'admin', is_admin: true }] as Profile[] });
 });
-it('keeps the person until the matching permanent-delete receipt and audits only the acknowledged result', async () => {
+// The audit row for a deletion is written by the database (migration 20261205100000), never by the browser.
+it('keeps the person until the matching permanent-delete receipt, and writes no audit row itself', async () => {
   let finish!: (value: unknown) => void;
   fake.deletion.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
   const result = useAppStore.getState().deleteUser('target');
@@ -24,7 +25,7 @@ it('keeps the person until the matching permanent-delete receipt and audits only
   await expect(result.persisted).resolves.toBe(true);
   expect(useAppStore.getState().users.map((row) => row.id)).toEqual(['owner']);
   expect(fake.deletion).toHaveBeenCalledWith('users', 'target');
-  expect(fake.audit).toHaveBeenCalledWith(expect.objectContaining({ entity_id: 'target', action: 'deleted', actor_auth_uid: 'owner-auth' }));
+  expect(fake.audit).not.toHaveBeenCalled();
 });
 it.each(['refused', 'zero rows', 'wrong row', 'exception'])('keeps the person and refuses a %s receipt', async (kind) => {
   if (kind === 'exception') fake.deletion.mockRejectedValueOnce(new Error('offline'));

@@ -131,9 +131,12 @@ function AuditStreams() {
       const user = id ? users.find((candidate) => candidate.id === id) : undefined;
       return user ? (isAr ? user.name_ar || user.name_en : user.name_en || user.name_ar) || user.email : someone;
     };
+    // The database writes these rows; a change made with no one signed in (a script, a job) has the actor "system".
+    const system = isAr ? 'النظام' : 'System';
     const fromAccounts: Entry[] = accounts.map((row) => ({
       key: `a${row.id}`, source: 'accounts', at: row.at, tone: row.action, verb: actionWord(row.action, isAr),
-      kind: entityWord(row.entity_type, isAr), subject: row.entity_label || row.entity_id, actor: row.actor_email ?? '—',
+      kind: entityWord(row.entity_type, isAr), subject: row.entity_label || row.entity_id,
+      actor: row.actor_auth_uid === null && row.actor_email === 'system' ? system : row.actor_email ?? '—',
       details: [[isAr ? 'قبل' : 'Before', row.before], [isAr ? 'بعد' : 'After', row.after]],
     }));
     const fromWorkspaces: Entry[] = workspaces.map((row) => {

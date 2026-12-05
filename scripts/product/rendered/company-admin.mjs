@@ -119,6 +119,9 @@ async function main() {
       await page.getByText('TEST account change 1', { exact: true }).waitFor();
       await retry().click(); await page.getByRole('alert').waitFor({ state: 'hidden' });
       await page.getByRole('button', { name: lang === 'ar' ? /^الكل/ : /^All/ }).click();
+      // A change the database recorded with no one signed in names the system, in the page's language.
+      const systemRow = page.locator('.standard-data-list__card,.standard-data-list__table tbody tr').filter({ hasText: 'TEST account change 2' }).first();
+      assert((await systemRow.innerText()).includes(lang === 'ar' ? 'النظام' : 'System') && !(await systemRow.innerText()).includes('system'), 'A system change did not name the system in the page language.');
       const search = page.getByLabel(lang === 'ar' ? 'بحث في سجل المراجعة' : 'Search audit log', { exact: true });
       await search.fill('TEST account change 1'); await page.waitForTimeout(400); const filteredUrl = page.url();
       await page.evaluate(() => { const url = new URL(location.href); url.searchParams.delete('fail'); history.replaceState(null, '', url); });

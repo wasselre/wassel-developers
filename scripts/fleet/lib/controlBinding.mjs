@@ -58,7 +58,7 @@ export function keyClaims(key) {
  * are kept off the hosted project by controlDeployFindings below.
  */
 export function functionDeployRefusal(ref, { env = process.env } = {}) {
-  const deleted = hostedRefusal(ref);
+  const deleted = hostedRefusal(ref, 'deploy');
   if (deleted) return deleted;
   if (movedRefs(env).includes(ref)) return `${ref} has moved to its own stack (FLEET_DB_MOVED): bundle its functions with scripts/fleet/stack-functions.mjs and load them on the stack instead of supabase functions deploy.`;
   return null;

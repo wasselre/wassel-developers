@@ -69,7 +69,7 @@ That is missing Wassel operator setup, not a code defect. It needs real details 
 ### MENA is untouched
 
 - App: https://wd-mena-wassel1.vercel.app
-- Supabase ref: `dcxgqapdrcxsgflyucdh`. Its hosted project is deleted: MENA has left the fleet. It is no longer in fleet/companies.json and is marked removed in Control's registry.
+- Supabase ref: `dcxgqapdrcxsgflyucdh`. Its hosted project is retired and never used (it may be deleted): MENA has left the fleet. It is no longer in fleet/companies.json and is marked removed in Control's registry.
 - Deployed revision: `8f97a5d625a9`, from the `release` branch.
 - It has no AI billing.
 

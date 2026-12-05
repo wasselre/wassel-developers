@@ -24,7 +24,7 @@ Until both are listed, `rollout.mjs` and the release records stop at the first o
 
 ## Later (after the switches; releases are partly by hand until then)
 
-The hosted wd-test, wd-control and wd-mena projects are deleted. Until a tool below is rebuilt for Google, it refuses
+The hosted wd-test, wd-control and wd-mena projects are retired (deleted, or left alone and never used). Until a tool below is rebuilt for Google, it refuses
 those refs (`DELETED_HOSTED` in `lib/supabase.mjs`) instead of calling the Management API or a hosted address.
 
 | Script | Today | On Google |

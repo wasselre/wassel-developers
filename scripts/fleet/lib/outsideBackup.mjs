@@ -427,9 +427,13 @@ function utcDate(now) {
   return new Date(now).toISOString().slice(0, 10);
 }
 
-export function nightlyPlan(registry, { now = new Date() } = {}) {
+export function nightlyPlan(registry, { now = new Date(), log = () => {} } = {}) {
   const date = utcDate(now);
-  return activeCompanies(registry).map((company) => ({
+  return activeCompanies(registry).filter((company) => {
+    const retired = hostedRefusal(company.ref);
+    if (retired) log(`${company.slug}: skipped, no outside backup: ${retired}`);
+    return !retired;
+  }).map((company) => ({
     slug: company.slug, ref: company.ref, region: company.region ?? 'ap-south-1', date,
     buckets: company.buckets ?? [],
     databaseKey: backupObjectKey(company.slug, date, 'db.dump.enc'),
@@ -527,7 +531,7 @@ const backupLocation = (database) => database.location.slice(0, -'db.dump.enc'.l
  */
 export async function runNightly(deps) {
   const now = typeof deps.now === 'function' ? deps.now : () => deps.now ?? new Date();
-  const plan = deps.plan ?? nightlyPlan(deps.registry, { now: now() });
+  const plan = deps.plan ?? nightlyPlan(deps.registry, { now: now(), log: deps.log });
   const results = [];
   const failures = [];
   const record = deps.record ?? (async () => {});

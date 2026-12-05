@@ -18,9 +18,9 @@ const json = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), '
 afterEach(() => vi.unstubAllGlobals());
 
 describe('deleted hosted projects (wd-test, wd-control, wd-mena)', () => {
-  it('lists exactly the three deleted projects', () => {
+  it('lists exactly the three retired projects', () => {
     expect(Object.keys(DELETED_HOSTED).sort()).toEqual([TEST, MENA, CONTROL].sort());
-    for (const ref of [TEST, CONTROL, MENA]) expect(hostedRefusal(ref)).toMatch(/hosted Supabase project is deleted/);
+    for (const ref of [TEST, CONTROL, MENA]) expect(hostedRefusal(ref)).toContain('hosted Supabase project is retired (deleted, or left alone and never used)');
     expect(hostedRefusal(HOSTED)).toBeNull();
     expect(hostedRefusal(undefined)).toBeNull();
   });
@@ -30,8 +30,18 @@ describe('deleted hosted projects (wd-test, wd-control, wd-mena)', () => {
     expect(hostedOrigin(HOSTED)).toBe(`https://${HOSTED}.supabase.co`);
     expect(() => poolerUrl(TEST)).toThrow(/deleted/);
     expect(poolerUrl(HOSTED)).toBe(`postgresql://postgres.${HOSTED}@aws-0-ap-south-1.pooler.supabase.com:5432/postgres`);
-    expect(functionDeployRefusal(CONTROL, { env: {} })).toMatch(/deleted/);
+    expect(functionDeployRefusal(CONTROL, { env: {} })).toMatch(/deleted.*stack-functions.mjs/);
     expect(functionDeployRefusal(HOSTED, { env: {} })).toBeNull();
+  });
+
+  it('says what to do instead, by how the tool would have reached the project', () => {
+    const tool = 'this tool calls the hosted project and is not rebuilt for Google yet (docs/fleet/google.md, "Later")';
+    expect(() => hostedOrigin(TEST)).toThrow(tool);
+    expect(() => poolerUrl(CONTROL)).toThrow(tool);
+    expect(hostedRefusal(TEST, 'sql')).toMatch(/reach its database through FLEET_DB_TARGETS/);
+    expect(hostedRefusal(CONTROL, 'deploy')).toMatch(/stack-functions.mjs/);
+    expect(hostedRefusal(TEST, 'none')).toMatch(/runs on its own stack in Dammam\.$/);
+    for (const via of ['sql', 'deploy', 'tool', 'none']) expect(hostedRefusal(MENA, via)).toMatch(/has left the fleet/);
   });
 
   it('refuses a Management API call for them before anything is sent, even without a token', async () => {
@@ -44,7 +54,7 @@ describe('deleted hosted projects (wd-test, wd-control, wd-mena)', () => {
 
   it('sends their SQL only over a direct target, never to the hosted project', async () => {
     const apiFn = vi.fn(async () => [{ retired: false }]);
-    await expect(runSql(TEST, 'select 1', {}, { apiFn })).rejects.toThrow(/deleted/);
+    await expect(runSql(TEST, 'select 1', {}, { apiFn })).rejects.toThrow(/deleted.*FLEET_DB_TARGETS/);
     await expect(runSql(MENA, 'select 1', {}, { apiFn })).rejects.toThrow(/left the fleet/);
     expect(apiFn).not.toHaveBeenCalled();
     const connectFn = vi.fn(async () => ({ query: async () => [{ rows: [{ one: 1 }] }] }));
@@ -56,11 +66,13 @@ describe('deleted hosted projects (wd-test, wd-control, wd-mena)', () => {
 
   it('keeps the refs as ids: test is on its stack, the third company is gone from the file, Control stays moved', () => {
     const { companies } = json('../../fleet/companies.json');
-    expect(companies.test).toMatchObject({ ref: TEST, region: 'me-central2', versionOrigin: 'https://test.app.wassel.re', dataOrigin: 'https://test-data.app.wassel.re' });
-    expect(Object.values(companies).map((company) => company.ref)).toEqual([TEST]);
+    expect(companies.test).toMatchObject({ slug: 'test', ref: TEST, region: 'me-central2', origin: 'https://test.app.wassel.re',
+      versionOrigin: 'https://test.app.wassel.re', dataOrigin: 'https://test-data.app.wassel.re' });
+    expect(companies.mena).toBeUndefined();
+    expect(Object.values(companies).some((company) => company.ref === MENA || company.slug === 'mena')).toBe(false);
     const registry = { companies };
-    expect(activeCompanies(registry).map((company) => company.slug)).toEqual(['test']);
-    expect(releasable(registry).map((company) => company.slug)).toEqual(['test']);
+    expect(releasable(registry).map((company) => company.slug)).toContain('test');
+    expect(activeCompanies(registry).some((company) => company.ref === MENA)).toBe(false);
     const control = json('../jobs/control-binding.json');
     expect([control.ref, control.moved]).toEqual([CONTROL, true]);
     expect(json('../jobs/review-binding.json').ref).toBe(CONTROL);

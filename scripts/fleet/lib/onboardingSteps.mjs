@@ -184,7 +184,7 @@ export async function deployFunctions(ref, origin, {
   const withoutJwt = present.filter((name) => name === 'maqsam-auto-import' && !configured.includes(name));
   const deploy = (names, noVerifyJwt = false) => {
     if (!names.length) return;
-    const refusal = hostedRefusal(ref);
+    const refusal = hostedRefusal(ref, 'deploy');
     if (refusal) throw new Error(refusal);
     const args = ['supabase', 'functions', 'deploy', ...names, '--project-ref', ref, '--use-api'];
     if (noVerifyJwt) args.push('--no-verify-jwt');

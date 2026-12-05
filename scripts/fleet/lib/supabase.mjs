@@ -6,25 +6,40 @@
 const API = 'https://api.supabase.com/v1';
 
 /**
- * Hosted Supabase projects that are deleted. wd-test and wd-control run on their own stacks in Dammam, where the same
- * ref is still their id (fleet.identity, apply-chain, control-chain, the keys' ref claim); wd-mena left the fleet. The
- * Management API and the hosted addresses would answer 404 for them, so no tool may call them: it refuses instead.
+ * Retired hosted Supabase projects: deleted, or left alone and never used. wd-test and wd-control run on their own
+ * stacks in Dammam, where the same ref is still their id (fleet.identity, apply-chain, control-chain, the keys' ref
+ * claim); wd-mena left the fleet. No tool may call the Management API or a hosted address for them (a deleted one
+ * answers 404): it refuses instead.
  */
 export const DELETED_HOSTED = Object.freeze({
-  rcuynkyurmclemfbccvj: { name: 'wd-test', now: 'runs on its own stack in Dammam: reach it through FLEET_DB_TARGETS (docs/cloud-run.md)' },
-  kaosxpbflwxggptcfwyr: { name: 'wd-control', now: 'runs on its own stack in Dammam: reach it through FLEET_DB_TARGETS (docs/cloud-run.md)' },
-  dcxgqapdrcxsgflyucdh: { name: 'wd-mena', now: 'has left the fleet (removed from fleet/companies.json, marked removed in the Control registry)' },
+  rcuynkyurmclemfbccvj: { name: 'wd-test', onStack: true },
+  kaosxpbflwxggptcfwyr: { name: 'wd-control', onStack: true },
+  dcxgqapdrcxsgflyucdh: { name: 'wd-mena', onStack: false },
 });
 
-/** Why no hosted call (Management API, *.supabase.co, the pooler) may be made for this ref, or null when it may. */
-export function hostedRefusal(ref) {
-  const deleted = Object.hasOwn(DELETED_HOSTED, ref) ? DELETED_HOSTED[ref] : null;
-  return deleted ? `${ref} (${deleted.name}): its hosted Supabase project is deleted; the company ${deleted.now}.` : null;
+/** What to do instead, by how the refused call would have reached the hosted project. */
+const INSTEAD = {
+  sql: 'reach its database through FLEET_DB_TARGETS (docs/cloud-run.md)',
+  deploy: 'bundle its functions with scripts/fleet/stack-functions.mjs and load them on the stack',
+  tool: 'this tool calls the hosted project and is not rebuilt for Google yet (docs/fleet/google.md, "Later")',
+};
+
+/**
+ * Why no hosted call (Management API, *.supabase.co, the pooler) may be made for this ref, or null when it may.
+ * `via` says what the caller was about to do: 'sql' (a database statement), 'deploy' (functions), 'tool' (a web
+ * address or the Management API; the default) or 'none' (no advice).
+ */
+export function hostedRefusal(ref, via = 'tool') {
+  const retired = Object.hasOwn(DELETED_HOSTED, ref) ? DELETED_HOSTED[ref] : null;
+  if (!retired) return null;
+  const now = !retired.onStack ? 'has left the fleet (removed from fleet/companies.json, marked removed in the Control registry)'
+    : via === 'none' ? 'runs on its own stack in Dammam' : `runs on its own stack in Dammam: ${INSTEAD[via] ?? INSTEAD.tool}`;
+  return `${ref} (${retired.name}): its hosted Supabase project is retired (deleted, or left alone and never used); the company ${now}.`;
 }
 
-/** A company's hosted data address; refuses a deleted project instead of calling an address that no longer exists. */
+/** A company's hosted data address; refuses a retired project instead of calling an address that is not used. */
 export function hostedOrigin(ref) {
-  const refusal = hostedRefusal(ref);
+  const refusal = hostedRefusal(ref, 'tool');
   if (refusal) throw new Error(refusal);
   return `https://${ref}.supabase.co`;
 }
@@ -157,7 +172,7 @@ export async function runSql(ref, query, env = process.env, { connectFn, apiFn =
     return results[results.length - 1]?.rows ?? [];
   }
   if (movedRefs(env).has(ref)) throw new Error(`${ref} runs on its own stack (FLEET_DB_MOVED): give it a target in FLEET_DB_TARGETS. Its old hosted project is never used.`);
-  const refusal = hostedRefusal(ref);
+  const refusal = hostedRefusal(ref, 'sql');
   if (refusal) throw new Error(refusal);
   const hosted = (sql) => retrying(() => apiFn(`/projects/${ref}/database/query`, { method: 'POST', body: { query: sql } }));
   if (!hostedChecked.has(ref)) hostedChecked.set(ref, hosted(RETIRED_SQL).then((rows) => rows?.[0]?.retired === true));

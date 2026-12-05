@@ -54,7 +54,7 @@ if (moved) {
   if (claims.ref !== ref || claims.role !== 'anon') throw Error("The public key from Secret Manager is not Control's anon key (ref and role claims)");
 } else if (control.moved === false) {
   // There is no hosted Control to build for: its project is deleted.
-  throw Error(`HQ is built only for Control's Dammam stack: control-binding.json must say moved: true. ${hostedRefusal(ref) ?? ''}`.trim());
+  throw Error(`HQ is built only for Control's Dammam stack: control-binding.json must say moved: true. ${hostedRefusal(ref, 'none') ?? ''}`.trim());
 } else {
   throw Error('Unreachable: the binding was checked');
 }

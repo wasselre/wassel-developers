@@ -251,7 +251,7 @@ export async function main(args = process.argv.slice(2), deps = {}) {
     source: env.FLEET_REGISTRY === 'control' ? 'control' : 'file',
     allowFileFallback: !apply,
   });
-  const plan = nightlyPlan(registry, { now });
+  const plan = nightlyPlan(registry, { now, log: console.log });
   if (!apply) {
     console.log('DRY-RUN: outside backups are built and OFF; no provider calls, bucket creation or uploads.');
     for (const company of plan) {

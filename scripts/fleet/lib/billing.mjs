@@ -224,6 +224,14 @@ export async function runAddons({ companies, apply = false, runSqlFor, token, fe
     let work;
     try {
       work = await readAddonWork(run, today);
+      const retired = hostedRefusal(company.ref);
+      if (retired) {
+        if (work.requests.length || work.cancellations.length) {
+          trouble += 1;
+          log(`${company.slug}: SKIPPED ${work.requests.length} PITR request(s) and ${work.cancellations.length} removal(s), left as they are: ${retired}`);
+        }
+        continue;
+      }
       for (const request of work.requests) log(`${company.slug}: ${apply ? 'activate' : 'would activate'} PITR pitr_7, quantity ${request.quantity}, request ${request.id}`);
       for (const subscription of work.cancellations) log(`${company.slug}: ${apply ? 'remove' : 'would remove'} PITR pitr_7 for ${subscription.ref}`);
     } catch (error) {

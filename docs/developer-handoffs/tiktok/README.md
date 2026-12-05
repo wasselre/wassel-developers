@@ -36,7 +36,7 @@ The source branch contains the TikTok audience/consent controls and strict grant
 | Repository main and served TEST version | `9b28d859bce2cf321fffae508598a9eaa367c3a3` and matching prefix from the public version endpoint. |
 | App | Vercel `wassel1/wd-test`, project `prj_pYDUGd3nDa8hEw2qgHe5CAqwEZA0`, deployment `dpl_GoSnBJ1TtmLQYALbcy2eRbi7Xu24`. [TEST app](https://test.app.wassel.re) |
 | Relay | Vercel `wassel1/wassel-connect`, project `prj_IpsOnwCNpTKS2mQnhsaH4PbIq0G7`, deployment `dpl_53KXsEscxKgBSqgeUdeFHy3b9gTh`. Both TikTok callbacks answered HTTP 400 without a valid callback. [Connect relay](https://connect.wassel.re) |
-| TEST database | The served TEST browser bundle identifies Supabase project `rcuynkyurmclemfbccvj`, matching the previous verified TEST binding. Confirm the backend tenant/database/storage binding before authorized TEST writes. |
+| TEST database | The served TEST browser bundle identifies Supabase project `rcuynkyurmclemfbccvj`, matching the previous verified TEST binding (the hosted project is now deleted; TEST runs on its own stack in Dammam with the same ref as its id). Confirm the backend tenant/database/storage binding before authorized TEST writes. |
 | Capabilities | TEST TikTok Ads and publishing probes both returned HTTP 503. TEST environment metadata showed the Login Kit settings and none of the separate advertiser settings. Keep public posting, paid activation and wallet-funded advertising off until authorized and verified. |
 
 ### Checks and review

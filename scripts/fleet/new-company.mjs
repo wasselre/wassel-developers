@@ -13,7 +13,7 @@ import { randomBytes } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { api, runSql } from './lib/supabase.mjs';
+import { api, hostedOrigin, runSql } from './lib/supabase.mjs';
 import { ensureProject } from './lib/project.mjs';
 import { readCompanySecretsAsync, writeCompanySecretsAsync } from './lib/secrets.mjs';
 import { deployHosting, deployProduction, TEAM } from './lib/hosting.mjs';
@@ -60,7 +60,7 @@ function resumeCommand(options) {
 async function databaseStep(ctx) {
   const project = await ctx.ensureProject({ slug: ctx.slug, organizationSlug: ORGANIZATION_SLUG, region: REGION });
   ctx.ref = project.ref ?? project.id;
-  ctx.url = `https://${ctx.ref}.supabase.co`;
+  ctx.url = hostedOrigin(ctx.ref);
   return `project ${ctx.ref} ${project.region ?? REGION}`;
 }
 

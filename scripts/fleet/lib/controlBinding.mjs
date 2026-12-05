@@ -6,9 +6,10 @@
 //   - scripts/audit-isolation.mjs (CI) fails while any file in control/ or docs/ still tells people to run
 //     `supabase functions deploy` for Control: its functions go through stack-functions.mjs --control and the stack's
 //     own install step.
-// The way back is a PR that sets `moved` to false, merged before any HQ or hq-dev release.
+// There is no way back: Control's hosted project is deleted (lib/supabase.mjs, DELETED_HOSTED), so `moved` stays true.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { hostedRefusal } from './supabase.mjs';
 
 export const ANON_KEY_SECRET = /^projects\/[a-z0-9-]+\/secrets\/[A-Za-z0-9_-]+\/versions\/(latest|[0-9]+)$/;
 
@@ -57,6 +58,8 @@ export function keyClaims(key) {
  * are kept off the hosted project by controlDeployFindings below.
  */
 export function functionDeployRefusal(ref, { env = process.env } = {}) {
+  const deleted = hostedRefusal(ref, 'deploy');
+  if (deleted) return deleted;
   if (movedRefs(env).includes(ref)) return `${ref} has moved to its own stack (FLEET_DB_MOVED): bundle its functions with scripts/fleet/stack-functions.mjs and load them on the stack instead of supabase functions deploy.`;
   return null;
 }

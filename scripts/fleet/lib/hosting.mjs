@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { hostedOrigin } from './supabase.mjs';
 import { branchFor } from './testCompanies.mjs';
 
 export const TEAM = process.env.FLEET_VERCEL_TEAM ?? 'team_3UCVfsGz7gmIizM7AsVfczzW';
@@ -60,7 +61,7 @@ export async function vercel(path, { method = 'GET', body, token = process.env.V
 export function hostingEnvironment({ slug, ref, origin, anonKey, serviceRoleKey, registry = {} }) {
   // Test-ring companies follow main; everyone else takes staged releases (scripts/fleet/rollout.mjs).
   const releaseBranch = branchFor(slug, registry);
-  const supabaseUrl = `https://${ref}.supabase.co`;
+  const supabaseUrl = hostedOrigin(ref);
   const plain = (key, value) => ({ key, value, type: 'plain', target: ['production', 'preview'] });
   const secret = (key, value) => ({ key, value, type: 'encrypted', target: ['production', 'preview'] });
   return {

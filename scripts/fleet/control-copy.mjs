@@ -1,5 +1,8 @@
 #!/usr/bin/env node
 /**
+ * RETIRED: OLD, Control's hosted project, is deleted, so there is nothing to copy back to. Run from the shell it refuses
+ * (exit 2) and connects to nothing; the code and its tests stay as the record of how the way back worked.
+ *
  * Copies Control's data between its two homes while Control moves from hosted Supabase (OLD) to its own
  * Supabase stack in Dammam (NEW). Both are the same project: fleet.identity holds CONTROL_REF on each.
  *
@@ -958,6 +961,9 @@ export async function main(args = process.argv.slice(2), { env = process.env, co
   }
 }
 
+export const RETIRED = `control-copy is retired: Control's hosted project (${CONTROL_REF}) is deleted, so there is no OLD to copy back to. Control runs only on its Dammam stack.`;
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  process.exitCode = await main();
+  console.error(RETIRED);
+  process.exitCode = 2;
 }

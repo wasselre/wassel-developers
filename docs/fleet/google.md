@@ -24,6 +24,9 @@ Until both are listed, `rollout.mjs` and the release records stop at the first o
 
 ## Later (after the switches; releases are partly by hand until then)
 
+The hosted wd-test, wd-control and wd-mena projects are retired (deleted, or left alone and never used). Until a tool below is rebuilt for Google, it refuses
+those refs (`DELETED_HOSTED` in `lib/supabase.mjs`) instead of calling the Management API or a hosted address.
+
 | Script | Today | On Google |
 |---|---|---|
 | `new-company.mjs`, `lib/onboardingSteps.mjs` | Creates a Supabase project, sets Auth (`/config/auth`), reads keys (`/api-keys`), sets function secrets (`/secrets`), deploys functions, creates a Vercel project | The `wassel-infra` stack module (Terraform) plus a new onboarding script: keys minted with the company's `ref`, kept in Secret Manager; Auth settings as the stack's GoTrue settings |

@@ -20,7 +20,7 @@ The [app-review package](../../app-review/google-ads.md) holds the provider form
 | Resource | Binding observed on 22 November |
 | --- | --- |
 | TEST app | [test.app.wassel.re](https://test.app.wassel.re/) and [wd-test-wassel1.vercel.app](https://wd-test-wassel1.vercel.app/). Both served `9b28d859bce2`. |
-| TEST deployment | Vercel scope `wassel1`, project `wd-test` (`prj_pYDUGd3nDa8hEw2qgHe5CAqwEZA0`), Supabase `wd-test` (`rcuynkyurmclemfbccvj`). |
+| TEST deployment | Vercel scope `wassel1`, project `wd-test` (`prj_pYDUGd3nDa8hEw2qgHe5CAqwEZA0`), Supabase `wd-test` (`rcuynkyurmclemfbccvj`; the hosted project is deleted, TEST runs on its own stack in Dammam with the same ref as its id). |
 | OAuth relay | Vercel project `wassel-connect` (`prj_IpsOnwCNpTKS2mQnhsaH4PbIq0G7`) at [connect.wassel.re](https://connect.wassel.re/). A callback without OAuth state returned 400. |
 | Existing TEST behavior | Anonymous Google Ads account selection returned 401. The authorized Marketing manager's native Connect start returned 200. The response was checked for Google authorization, the expected project and redirect, both scopes, signed state, PKCE S256 and offline consent. Actual Google consent, callback token exchange and saved advertiser selection still need live evidence. |
 | Campaign and billing boundaries | The campaign route returned 503. Campaign and payer flags remain off in [ad-platforms.json](../../../config/ad-platforms.json) and [google-ads-wassel-pays.json](../../../config/google-ads-wassel-pays.json). Keep customer rollout, live campaigns, Ads spend and payer changes outside this handoff. |

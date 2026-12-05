@@ -15,6 +15,7 @@ import { execFileSync, execSync } from 'node:child_process';
 import { readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { controlMoved, keyClaims, readControlBinding, stackOrigin } from '../fleet/lib/controlBinding.mjs';
+import { hostedRefusal } from '../fleet/lib/supabase.mjs';
 
 const ref = process.env.FLEET_CONTROL_REF;
 const binding = JSON.parse(readFileSync(new URL('./review-binding.json', import.meta.url)));
@@ -52,11 +53,8 @@ if (moved) {
   const claims = keyClaims(anon);
   if (claims.ref !== ref || claims.role !== 'anon') throw Error("The public key from Secret Manager is not Control's anon key (ref and role claims)");
 } else if (control.moved === false) {
-  if (imageCommit !== undefined || givenKey !== undefined) throw Error('The Cloud Run HQ image is built only for the Dammam stack: control-binding.json must say moved: true');
-  console.warn('control-binding.json says Control is NOT moved: building HQ against the hosted project.');
-  const keys = JSON.parse(execFileSync('supabase', ['projects', 'api-keys', '--remote=' + ref, '--output', 'json'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }));
-  anon = keys.find((k) => k.name === 'anon')?.api_key;
-  origin = `https://${ref}.supabase.co`;
+  // There is no hosted Control to build for: its project is deleted.
+  throw Error(`HQ is built only for Control's Dammam stack: control-binding.json must say moved: true. ${hostedRefusal(ref, 'none') ?? ''}`.trim());
 } else {
   throw Error('Unreachable: the binding was checked');
 }

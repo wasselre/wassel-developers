@@ -7,8 +7,9 @@
  *   (--dry-run is the same as --check; --json prints the result as one JSON line; --release <id> names the run)
  *
  * The --emit-checks, --emit-bind, --emit-sql, --emit-finish and --emit-failed modes print the same
- * statements for a test-company SQL connector. They read local files or connector answers and never
- * need a token. Binding is a separate first statement; every emitted plan write requires that identity
+ * statements for a test-company SQL connector on a hosted project. They read local files or connector
+ * answers and never need a token. They refuse a company whose hosted project is retired (DELETED_HOSTED in
+ * lib/supabase.mjs): such a company takes the chain with --check and --release over its direct connection. Binding is a separate first statement; every emitted plan write requires that identity
  * and the exact ledger position, so a changed database or a skipped, reordered or repeated migration
  * is refused before its migration body runs.
  *
@@ -82,6 +83,11 @@ export async function main(args = process.argv.slice(2), {
   if (emit.length && !await emitRefAllowed(ref, registry)) {
     error('emit-sql only targets a test company');
     return 2;
+  }
+  if (emit.length) {
+    // The emitted statements are for a SQL connector on the hosted project, which no longer exists for a deleted one.
+    const deleted = (await import('./lib/supabase.mjs')).hostedRefusal(ref, 'sql');
+    if (deleted) { error(`${deleted} The --emit-* modes reach only a hosted project: use --check or --release over the direct connection.`); return 2; }
   }
 
   if (args.includes('--emit-checks')) {

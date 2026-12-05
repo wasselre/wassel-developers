@@ -222,8 +222,8 @@ on wd-control's functions; until then HQ says so and the transcript can be paste
 ## Releasing the database change
 
 **Control runs on its own Supabase stack in Dammam since Switch 1a** (`scripts/jobs/control-binding.json`,
-docs/cloud-run.md). The hosted project `kaosxpbflwxggptcfwyr` is the old copy: it is kept only for callers that cannot
-change yet, so nothing is built, deployed or released to it. `build-hq.mjs` and `control-chain.mjs` refuse it, and
+docs/cloud-run.md). The hosted project `kaosxpbflwxggptcfwyr` is deleted; the ref stays as Control's id on the stack. Nothing
+is built, deployed or released to a hosted address: `build-hq.mjs`, `control-chain.mjs` and the fleet tools refuse it, and
 `audit-isolation` (CI) fails any file in control/ or docs/ that still tells people to deploy Control's functions there.
 
 1. **Control files:** `node scripts/fleet/control-chain.mjs --check`, then `--release <id>`, in a shell with

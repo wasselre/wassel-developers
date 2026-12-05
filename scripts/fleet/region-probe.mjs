@@ -5,6 +5,7 @@
  */
 import { performance } from 'node:perf_hooks';
 import { pathToFileURL } from 'node:url';
+import { hostedOrigin } from './lib/supabase.mjs';
 
 const HELP = `Usage: node scripts/fleet/region-probe.mjs --origin <https://...> [options]
 
@@ -57,8 +58,8 @@ function targetsFor({ origin, supabaseRef, functionName }) {
   const edgeFunction = normalizeFunctionName(functionName);
   if (edgeFunction && !ref) throw new Error('--function also needs --supabase-ref.');
   const targets = [{ label: 'App version', url: `${base}/api/version` }];
-  if (ref) targets.push({ label: 'Supabase auth health', url: `https://${ref}.supabase.co/auth/v1/health` });
-  if (edgeFunction) targets.push({ label: `Edge Function ${edgeFunction}`, url: `https://${ref}.supabase.co/functions/v1/${encodeURIComponent(edgeFunction)}` });
+  if (ref) targets.push({ label: 'Supabase auth health', url: `${hostedOrigin(ref)}/auth/v1/health` });
+  if (edgeFunction) targets.push({ label: `Edge Function ${edgeFunction}`, url: `${hostedOrigin(ref)}/functions/v1/${encodeURIComponent(edgeFunction)}` });
   return targets;
 }
 

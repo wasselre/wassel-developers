@@ -294,4 +294,51 @@ describe('control database', () => {
     await db.exec(ENSURE_RLS());
     expect(await triggers()).toEqual([{ enabled: 'O', calls: 'control_private.rls_auto_enable()' }]);
   });
+
+  it('after the hosted projects retired: marks mena removed and moves test to Dammam, once, with HQ-readable audit rows', async () => {
+    const FILE = '20261205120000_fleet_companies_after_hosted_deletion.sql';
+    const migration = readFileSync(`${MIGRATIONS}${FILE}`, 'utf8');
+    const seeded = [
+      { slug: 'test', ref: 'rcuynkyurmclemfbccvj', region: 'ap-south-1', origin: 'https://test.app.wassel.re', versionOrigin: 'https://wd-test-wassel1.vercel.app', hosting: 'wd-test', ring: 'test' },
+      { slug: 'mena', ref: 'dcxgqapdrcxsgflyucdh', region: 'ap-south-1', origin: 'https://mena.app.wassel.re', versionOrigin: 'https://wd-mena-wassel1.vercel.app', hosting: 'wd-mena', ring: 'rest' },
+    ];
+    const audit = async () => (await db.query(`SELECT action, slug, detail FROM fleet_audit WHERE slug IN ('test', 'mena') ORDER BY id`)).rows;
+    try {
+      for (const company of seeded) await queryAs('service_role', null, 'SELECT control_private.company_upsert($1::jsonb)', [JSON.stringify(company)]);
+      await db.query(`UPDATE fleet_companies SET updated_at = '2026-11-13T15:42:17Z' WHERE slug IN ('test', 'mena')`);
+      const auditBefore = (await audit()).length;
+
+      await db.exec(migration);
+      const rows = Object.fromEntries((await db.query(`SELECT slug, ref, region, origin, version_origin, hosting, ring, status, removed_at
+        FROM fleet_companies WHERE slug IN ('test', 'mena')`)).rows.map((row) => [row.slug, row]));
+      expect(rows.mena).toMatchObject({ ref: 'dcxgqapdrcxsgflyucdh', status: 'removed', region: 'ap-south-1', hosting: 'wd-mena' });
+      expect(rows.mena.removed_at).not.toBeNull();
+      expect(rows.test).toMatchObject({ ref: 'rcuynkyurmclemfbccvj', region: 'me-central2', version_origin: 'https://test.app.wassel.re',
+        origin: 'https://test.app.wassel.re', hosting: 'wd-test', ring: 'test', status: 'active', removed_at: null });
+      const added = (await audit()).slice(auditBefore);
+      expect(added).toEqual([
+        { action: 'company_set_status', slug: 'mena', detail: { status: 'removed' } },
+        { action: 'company_upsert', slug: 'test', detail: {
+          slug: 'test',
+          before: { region: 'ap-south-1', versionOrigin: 'https://wd-test-wassel1.vercel.app' },
+          after: { region: 'me-central2', versionOrigin: 'https://test.app.wassel.re' },
+        } },
+      ]);
+      const registry = (await queryAs('service_role', null, 'SELECT control_private.registry() AS r'))[0].r;
+      expect(registry.companies.mena).toBeUndefined();
+      expect(registry.companies.test).toMatchObject({ region: 'me-central2', versionOrigin: 'https://test.app.wassel.re' });
+
+      await db.exec(migration);
+      expect((await audit()).length).toBe(auditBefore + 2);
+      const again = (await db.query(`SELECT slug, region, version_origin, status, removed_at FROM fleet_companies WHERE slug IN ('test', 'mena') ORDER BY slug`)).rows;
+      expect(again.map((row) => [row.slug, row.region, row.version_origin, row.status])).toEqual([
+        ['mena', 'ap-south-1', 'https://wd-mena-wassel1.vercel.app', 'removed'],
+        ['test', 'me-central2', 'https://test.app.wassel.re', 'active'],
+      ]);
+      expect(again[0].removed_at).toEqual(rows.mena.removed_at);
+    } finally {
+      // fleet_audit is append-only, so its rows stay; the seeded companies go.
+      await db.query(`DELETE FROM fleet_companies WHERE slug IN ('test', 'mena')`);
+    }
+  });
 });

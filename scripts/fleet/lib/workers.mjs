@@ -6,6 +6,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { literal } from './registry.mjs';
+import { hostedOrigin } from './supabase.mjs';
 
 export const SHARED_KEY_NAMES = ['APP_ANTHROPIC_API_KEY', 'ANTHROPIC_API_KEY', 'FAL_KEY'];
 export const DEFAULT_WORKER_TEMPLATE = 'infra/ai-worker/fly.toml';
@@ -165,7 +166,7 @@ export function workerSecrets(options, registryEntry) {
   const secrets = {
     APP_PROJECT_REF: ref,
     APP_ORIGIN: parsedOrigin.origin,
-    SUPABASE_URL: `https://${ref}.supabase.co`,
+    SUPABASE_URL: hostedOrigin(ref),
     SUPABASE_SERVICE_ROLE_KEY: serviceRoleKey,
     AI_WORKER_SECRET: workerSecret,
   };

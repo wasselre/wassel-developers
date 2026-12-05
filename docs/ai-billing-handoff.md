@@ -43,7 +43,7 @@ Codex must take its own release lock for a migration release. Follow the claim a
 
 - App: https://wd-test-wassel1.vercel.app
 - Deployed revision: `a3c3a87ee371`
-- Supabase ref: `rcuynkyurmclemfbccvj`
+- Supabase ref: `rcuynkyurmclemfbccvj`. Its hosted project is deleted: TEST runs on its own stack in Dammam, at https://test.app.wassel.re, and the ref is still its id.
 - Live smoke and role checks passed after the last migration below.
 
 Applied migrations, each recorded in `fleet.applied` with its release id:
@@ -69,7 +69,7 @@ That is missing Wassel operator setup, not a code defect. It needs real details 
 ### MENA is untouched
 
 - App: https://wd-mena-wassel1.vercel.app
-- Supabase ref: `dcxgqapdrcxsgflyucdh`
+- Supabase ref: `dcxgqapdrcxsgflyucdh`. Its hosted project is retired and never used (it may be deleted): MENA has left the fleet. It is no longer in fleet/companies.json and is marked removed in Control's registry.
 - Deployed revision: `8f97a5d625a9`, from the `release` branch.
 - It has no AI billing.
 

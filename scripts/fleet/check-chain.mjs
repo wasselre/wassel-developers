@@ -8,7 +8,10 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { checkFiles, readChain } from './lib/chain.mjs';
+import { checkFiles, checkNewTablesRls, outsideFunctionBodies, readChain } from './lib/chain.mjs';
+
+export { checkNewTablesRls, outsideFunctionBodies, RLS_RULE_AFTER } from './lib/chain.mjs';
+export const CONTROL_MIGRATIONS_DIR = 'control/supabase/migrations';
 
 export const NEW_MIGRATION_CUTOFF = '20261111171000';
 export const DATA_EXCEPTIONS_PATH = 'scripts/fleet/migration-data-exceptions.json';
@@ -25,61 +28,6 @@ export function readMigrationDataExceptions(path = DATA_EXCEPTIONS_PATH) {
   const document = JSON.parse(readFileSync(path, 'utf8'));
   if (!Array.isArray(document.exceptions)) throw new Error(`${path} must have an exceptions array`);
   return document.exceptions;
-}
-
-/** Blank comments, strings and dollar-quoted bodies without moving any subsequent line. */
-export function outsideFunctionBodies(sql) {
-  let out = '';
-  let i = 0;
-  const blank = () => { out += sql[i] === '\n' ? '\n' : ' '; i += 1; };
-  while (i < sql.length) {
-    const c = sql[i];
-    const next = sql[i + 1];
-    if (c === '-' && next === '-') {
-      while (i < sql.length && sql[i] !== '\n') blank();
-    } else if (c === '/' && next === '*') {
-      let depth = 1;
-      blank(); blank();
-      while (i < sql.length && depth) {
-        if (sql.startsWith('/*', i)) { depth += 1; blank(); blank(); }
-        else if (sql.startsWith('*/', i)) { depth -= 1; blank(); blank(); }
-        else blank();
-      }
-    } else if (c === "'") {
-      const backslashes = /[eE]/.test(sql[i - 1] ?? '') && !/\w/.test(sql[i - 2] ?? '');
-      blank();
-      while (i < sql.length) {
-        if (backslashes && sql[i] === '\\') { blank(); if (i < sql.length) blank(); continue; }
-        if (sql[i] === "'") {
-          blank();
-          if (sql[i] === "'") { blank(); continue; }
-          break;
-        }
-        blank();
-      }
-    } else if (c === '"') {
-      out += c;
-      i += 1;
-      while (i < sql.length) {
-        out += sql[i];
-        if (sql[i] === '"') {
-          i += 1;
-          if (sql[i] === '"') { out += sql[i]; i += 1; continue; }
-          break;
-        }
-        i += 1;
-      }
-    } else if (c === '$' && !/[\w$]/.test(sql[i - 1] ?? '') && /^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/.test(sql.slice(i, i + 64))) {
-      const tag = /^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/.exec(sql.slice(i, i + 64))[0];
-      const end = sql.indexOf(tag, i + tag.length);
-      const stop = end === -1 ? sql.length : end + tag.length;
-      while (i < stop) blank();
-    } else {
-      out += c;
-      i += 1;
-    }
-  }
-  return out;
 }
 
 const DATA_WRITE = /\b(INSERT\s+INTO|UPDATE(?!\s+(?:OR|OF|SET|ON)\b)|DELETE\s+FROM)\s+(?:ONLY\s+)?(?:(?:"?([A-Za-z_][A-Za-z0-9_$]*)"?\s*)\.\s*)?"?([A-Za-z_][A-Za-z0-9_$]*)"?/gi;
@@ -107,10 +55,11 @@ export function checkMigrationData(chain, exceptions = readMigrationDataExceptio
 
 function main() {
   const chain = readChain();
-  const problems = [...checkFiles(chain), ...checkMigrationData(chain)];
+  const control = readChain(CONTROL_MIGRATIONS_DIR);
+  const problems = [...checkFiles(chain), ...checkMigrationData(chain), ...checkNewTablesRls(chain), ...checkNewTablesRls(control)];
   for (const problem of problems) console.error(`migration chain: ${problem}`);
   if (problems.length) process.exit(1);
-  console.log(`migration chain: ${chain.length} files, names, versions and new-file data rules in order`);
+  console.log(`migration chain: ${chain.length} files, names, versions, new-file data and row security rules in order; Control's ${control.length} files, row security rule`);
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) main();

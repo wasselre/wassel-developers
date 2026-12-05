@@ -320,6 +320,12 @@ await check('nobody signed in sees nothing: the read is refused or empty', async
 // people and rows, with Supabase's own reading of the signed-in person, and must catch planted leaks.
 await db.exec(`CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
   SELECT coalesce(nullif(current_setting('test.auth_uid', true), ''), nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub')::uuid $$`);
+// The company chain's ensure_rls: the function from foundation_06 and the trigger from 20261205130000 (PGlite runs
+// event triggers), so the live checks find it present and enabled.
+const foundation = file('_foundation_06.sql');
+const fnStart = foundation.indexOf('CREATE OR REPLACE FUNCTION public.rls_auto_enable()');
+await db.exec(foundation.slice(fnStart, foundation.indexOf('$function$;', fnStart) + '$function$;'.length));
+await db.exec(file('_ensure_rls_event_trigger.sql'));
 const live = readOnly(async (sql) => (await db.exec(sql)).at(-1)?.rows ?? []);
 await check('live checks: pass on a database that keeps every scope', async () => {
   const result = await checkRoles(live);
@@ -327,10 +333,15 @@ await check('live checks: pass on a database that keeps every scope', async () =
   assert.deepEqual(result.notes, ['1 people who left checked', '3 own-scope sales members checked']);
 });
 await check('live checks: catch a policy that lets agents see every client, and a table open without row security', async () => {
-  await db.exec('CREATE POLICY zz_planted_leak ON public.records FOR SELECT TO authenticated USING (true); CREATE TABLE public.zz_open(x int); GRANT SELECT ON public.zz_open TO authenticated;');
+  // ensure_rls (set up above) turns row security on for the new public table, so the planted table has it switched off
+  // by hand, and is open for a read and for a write.
+  await db.exec('CREATE POLICY zz_planted_leak ON public.records FOR SELECT TO authenticated USING (true); CREATE TABLE public.zz_open(x int);');
+  assert.equal((await db.query("SELECT relrowsecurity FROM pg_class WHERE oid = 'public.zz_open'::regclass")).rows[0].relrowsecurity, true,
+    'ensure_rls turned row security on for the new public table');
+  await db.exec('ALTER TABLE public.zz_open DISABLE ROW LEVEL SECURITY; GRANT SELECT ON public.zz_open TO authenticated; GRANT INSERT ON public.zz_open TO anon;');
   try {
     const failures = (await checkRoles(live)).failed.join('\n');
-    assert.match(failures, /tables readable without row security: zz_open/);
+    assert.match(failures, /^open without row security: public\.zz_open \(anon:INSERT authenticated:SELECT\)/);
     for (const agent of ['yusuf', 'nora', 'carl']) assert.match(failures, new RegExp(`${P[agent]} \\(own scope\\) sees \\d+ clients with no link to them`));
   } finally { await db.exec('DROP POLICY zz_planted_leak ON public.records; DROP TABLE public.zz_open;'); }
 });

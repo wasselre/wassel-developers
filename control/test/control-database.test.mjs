@@ -249,4 +249,49 @@ describe('control database', () => {
       }
     }
   });
+  // 20261205130000: ensure_rls on Control (PGlite runs event triggers).
+  const ENSURE_RLS = () => readFileSync(`${MIGRATIONS}20261205130000_ensure_rls_event_trigger.sql`, 'utf8');
+  const triggers = async () => (await db.query(`SELECT evtenabled::text AS enabled, evtfoid::regprocedure::text AS calls
+    FROM pg_event_trigger WHERE evtname = 'ensure_rls'`)).rows;
+
+  it('ensure_rls turns row security on for every new public table, and nowhere else', async () => {
+    await db.exec(`CREATE TABLE public.zz_plain(x int);
+      CREATE TABLE public.zz_ctas AS SELECT 1 AS x;
+      SELECT 1 AS x INTO public.zz_into;
+      CREATE TABLE public.zz_parted(x int) PARTITION BY RANGE (x);
+      CREATE TABLE public.zz_part PARTITION OF public.zz_parted FOR VALUES FROM (0) TO (10);
+      CREATE TABLE control_private.zz_private(x int);
+      CREATE TEMP TABLE zz_temp(x int);`);
+    try {
+      const rls = Object.fromEntries((await db.query(`SELECT n.nspname || '.' || c.relname AS name, c.relrowsecurity AS on
+        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relname LIKE 'zz\\_%'`)).rows
+        .map((r) => [r.name.replace(/^pg_temp_\d+/, 'pg_temp'), r.on]));
+      expect(rls).toEqual({
+        'public.zz_plain': true, 'public.zz_ctas': true, 'public.zz_into': true, 'public.zz_parted': true, 'public.zz_part': true,
+        'control_private.zz_private': false, 'pg_temp.zz_temp': false,
+      });
+    } finally {
+      await db.exec(`DROP TABLE public.zz_plain, public.zz_ctas, public.zz_into, public.zz_parted, control_private.zz_private, zz_temp;`);
+    }
+  });
+
+  it('ensure_rls: a second run leaves one trigger; a disabled or rewired one stops the file', async () => {
+    expect(await triggers()).toEqual([{ enabled: 'O', calls: 'control_private.rls_auto_enable()' }]);
+    await db.exec(ENSURE_RLS());
+    expect(await triggers()).toEqual([{ enabled: 'O', calls: 'control_private.rls_auto_enable()' }]);
+
+    await db.exec('ALTER EVENT TRIGGER ensure_rls DISABLE');
+    await expect(db.exec(ENSURE_RLS())).rejects.toThrow(/ensure_rls exists but is disabled \(evtenabled D\)/);
+    await db.exec('ALTER EVENT TRIGGER ensure_rls ENABLE ALWAYS');
+    await db.exec(ENSURE_RLS());
+
+    await db.exec(`CREATE FUNCTION control_private.zz_other() RETURNS event_trigger LANGUAGE plpgsql AS $$ BEGIN END $$;
+      DROP EVENT TRIGGER ensure_rls;
+      CREATE EVENT TRIGGER ensure_rls ON ddl_command_end EXECUTE FUNCTION control_private.zz_other();`);
+    await expect(db.exec(ENSURE_RLS())).rejects.toThrow(/ensure_rls exists but calls control_private\.zz_other\(\) instead of control_private\.rls_auto_enable\(\)/);
+
+    await db.exec('DROP EVENT TRIGGER ensure_rls; DROP FUNCTION control_private.zz_other();');
+    await db.exec(ENSURE_RLS());
+    expect(await triggers()).toEqual([{ enabled: 'O', calls: 'control_private.rls_auto_enable()' }]);
+  });
 });

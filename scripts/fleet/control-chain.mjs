@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url';
 import { main as applyChainMain } from './apply-chain.mjs';
 import { readChain } from './lib/chain.mjs';
 import { controlMoved, readControlBinding } from './lib/controlBinding.mjs';
+import { checkControlRoles } from './lib/roles.mjs';
 import { directTargets } from './lib/supabase.mjs';
 
 export const CONTROL_MIGRATIONS = 'control/supabase/migrations';
@@ -64,7 +65,7 @@ export async function main(args = process.argv.slice(2), {
   const registry = { companies: { 'wd-control': { slug: 'wd-control', ref, ring: 'test' } } };
   let last = null;
   const capture = (line) => { last = line; if (!strict || json) out(line); };
-  const code = await run(['--ref', ref, ...rest], { chain: controlChain(all), accepted: [], registry, out: capture, error });
+  const code = await run(['--ref', ref, ...rest], { chain: controlChain(all), accepted: [], registry, out: capture, error, rolesCheck: checkControlRoles });
   if (!strict) return code;
   let result;
   try { result = JSON.parse(last); } catch { error('--expect-none-pending: no result to read'); return 1; }

@@ -61,7 +61,7 @@ function metaOperations(parentEnv) {
 function providerOperation(platform, parentEnv) {
   if (platform === 'meta') throw new Error('Meta has a multi-step plan.');
   if (platform === 'tiktok') {
-    return [operation('tiktok.ad_account', 'business_center_advertiser', 'POST', '/open_api/v1.3/bc/advertiser/create/', ['bc_id', 'advertiser_info.name', 'advertiser_info.currency', 'advertiser_info.timezone', 'customer_info.company', 'customer_info.industry', 'customer_info.registered_area', 'qualification_info (AGENCY / SELF_SERVICE_AGENCY only)'], SPECIFICATIONS.tiktok)];
+    return [operation('tiktok.ad_account', 'business_center_advertiser', 'POST', '/open_api/v1.3/bc/advertiser/create/', ['bc_id', 'advertiser_info.name', 'advertiser_info.currency', 'advertiser_info.timezone', 'customer_info.company', 'customer_info.industry_id (from /bc/industry/get/, is_selectable)', 'customer_info.registered_area', 'qualification_info (AGENCY / SELF_SERVICE_AGENCY only)'], SPECIFICATIONS.tiktok)];
   }
   if (platform === 'snapchat') {
     return [operation('snapchat.ad_account', 'organization_ad_account', 'POST', `/v1/organizations/{${parentEnv}}/adaccounts`, ['adaccounts[].name', 'adaccounts[].type', 'adaccounts[].organization_id', 'adaccounts[].funding_source_ids (existing IDs)', 'adaccounts[].currency', 'adaccounts[].billing_type', 'adaccounts[].timezone', 'adaccounts[].advertiser', 'adaccounts[].regulations.restricted_delivery_signals'], SPECIFICATIONS.snapchat)];
@@ -161,7 +161,7 @@ export function planAdsAccount({ slug, platform, rows, env = {} }) {
       ? ['A documented production ad-account creation endpoint and owner-approved OAuth 1.0a credentials']
       : [parentEnv, TOKEN_ENV[platform]];
     if (platform === 'snapchat') plan.requirements.push('SNAPCHAT_FUNDING_SOURCE_IDS', 'SNAPCHAT_ADS_CURRENCY (SAR is not a documented account currency)', 'SNAPCHAT_ADS_TIMEZONE');
-    if (platform === 'tiktok') plan.requirements.push('TIKTOK_BUSINESS_CENTER_TYPE', 'TIKTOK_ADS_CURRENCY', 'TIKTOK_ADS_TIMEZONE', 'TIKTOK_CUSTOMER_INDUSTRY', 'TIKTOK_REGISTERED_AREA', 'TIKTOK_COMPANY_WEBSITE for agency qualification');
+    if (platform === 'tiktok') plan.requirements.push('TIKTOK_BUSINESS_CENTER_TYPE', 'TIKTOK_ADS_CURRENCY', 'TIKTOK_ADS_TIMEZONE', 'TIKTOK_CUSTOMER_INDUSTRY_ID (a selectable ID from /bc/industry/get/)', 'TIKTOK_REGISTERED_AREA', 'TIKTOK_COMPANY_WEBSITE for agency qualification');
     if (platform === 'google_ads') plan.requirements.push('GOOGLE_ADS_CURRENCY', 'GOOGLE_ADS_TIMEZONE');
     if (platform === 'linkedin') plan.requirements.push('LINKEDIN_ADS_CURRENCY', 'LINKEDIN_API_VERSION');
     plan.registryWrites = [registryWrite(platform, kind, platform === 'google_ads' ? 'provider result: customers/<id>' : 'provider result: ad_account_id', `environment: ${parentEnv}`, TOKEN_ENV[platform])];
@@ -348,8 +348,9 @@ async function executeApprovedSingleAccount(plan, client, env, fetchImpl) {
   if (platform === 'tiktok') {
     const type = requiredEnvironment(env, 'TIKTOK_BUSINESS_CENTER_TYPE');
     if (!['AGENCY', 'SELF_SERVICE_AGENCY', 'DIRECT'].includes(type)) throw new Error('TIKTOK_BUSINESS_CENTER_TYPE is invalid.');
-    const industry = Number(requiredEnvironment(env, 'TIKTOK_CUSTOMER_INDUSTRY'));
-    if (!Number.isInteger(industry) || industry <= 0) throw new Error('TIKTOK_CUSTOMER_INDUSTRY must be a documented numeric industry.');
+    // TikTok retires the numeric customer_info.industry on 1 Feb 2027; industry_id (a string from /bc/industry/get/) replaces it.
+    const industryId = requiredEnvironment(env, 'TIKTOK_CUSTOMER_INDUSTRY_ID');
+    if (!/^d{1,32}$/.test(industryId)) throw new Error('TIKTOK_CUSTOMER_INDUSTRY_ID must be a selectable industry ID from /bc/industry/get/.');
     const body = {
       bc_id: parent,
       advertiser_info: {
@@ -357,7 +358,7 @@ async function executeApprovedSingleAccount(plan, client, env, fetchImpl) {
         timezone: requiredEnvironment(env, 'TIKTOK_ADS_TIMEZONE'),
       },
       customer_info: {
-        company: plan.company, industry,
+        company: plan.company, industry_id: industryId,
         registered_area: requiredEnvironment(env, 'TIKTOK_REGISTERED_AREA'),
       },
     };

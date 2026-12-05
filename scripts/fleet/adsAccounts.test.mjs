@@ -85,6 +85,15 @@ describe('fleet ads account plans', () => {
     expect(result.registryWrites[0].kind).toBe(kind);
   });
 
+  it('plans TikTok ad accounts with industry_id, not the industry field TikTok retires on 1 Feb 2027', () => {
+    const result = planAdsAccount({ slug: 'example', platform: 'tiktok', rows: [] });
+    const fields = result.providerOperations[0].fields;
+    expect(fields.some(field => field.startsWith('customer_info.industry_id'))).toBe(true);
+    expect(fields).not.toContain('customer_info.industry');
+    expect(result.requirements.some(item => item.startsWith('TIKTOK_CUSTOMER_INDUSTRY_ID'))).toBe(true);
+    expect(result.requirements).not.toContain('TIKTOK_CUSTOMER_INDUSTRY');
+  });
+
   it('keeps the X production creation spec gap closed', () => {
     const result = planAdsAccount({ slug: 'example', platform: 'x', rows: [] });
     expect(result.providerOperations[0]).toMatchObject({ method: 'UNAVAILABLE', path: null });

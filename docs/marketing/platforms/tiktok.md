@@ -403,7 +403,8 @@ Source: https://business-api.tiktok.com/portal/docs/create-an-ad-account/v1.3 (i
 - **Yes, ad accounts can be created by API**, as an **Admin of the Business Center**, in an Agency or Direct BC.
 - One account per request. A user can create up to 10,000 accounts across all BCs, and each BC has daily and total quotas by BC type.
 - **Saudi Arabia is on the list** of countries where the function is open.
-- Required: `bc_id`, `advertiser_info.name` (≤ 100 characters), `.currency` (must match the BC), `.timezone`, `customer_info.company` (≤ 255), `.industry` (number), `.registered_area`.
+- Required: `bc_id`, `advertiser_info.name` (≤ 100 characters), `.currency` (must match the BC), `.timezone`, `customer_info.company` (≤ 255), `.industry_id` (string; a selectable ID from `/bc/industry/get/`), `.registered_area`.
+- **Industry field change (TikTok weekly update, 4 Dec 2026; doc re-read 5 Dec 2026):** the legacy numeric `customer_info.industry` is deprecated on **1 February 2027**. Wassel sends `customer_info.industry_id` (env `TIKTOK_CUSTOMER_INDUSTRY_ID`), taken from `/bc/industry/get/` where `is_selectable` is true. For AGENCY / SELF_SERVICE_AGENCY BCs that reuse a `qualification_id`, the qualification's industry overrides it.
 - `qualification_info` is required for AGENCY / SELF_SERVICE_AGENCY BCs (with `promotion_link` = company website) and **must be omitted for DIRECT**.
 - `billing_info.tax_field_dict.tax_id` is listed for Saudi Arabia, but marked required only for Brazil and Mexico.
 - Optional `budget_info.budget_mode`: `UNLIMITED`, `MONTHLY_BUDGET` (default), `DAILY_BUDGET`, `CUSTOM_BUDGET`.
@@ -422,7 +423,7 @@ curl --location --request POST 'https://business-api.tiktok.com/open_api/v1.3/bc
     },
     "customer_info": {
         "company": "{{company}}",
-        "industry": 290501,
+        "industry_id": "{{industry_id}}",
         "registered_area": "US"
     }
 }'

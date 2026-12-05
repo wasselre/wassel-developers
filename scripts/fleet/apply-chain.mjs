@@ -20,6 +20,10 @@
  * Each file runs in one transaction with its own record, behind a lock and a guard that it is not
  * recorded yet, so an interrupted run (a dropped connection, a lost answer, a closed laptop) is
  * rerun with the same command and resumes at the next file without applying any file twice.
+ *
+ * After a run that applies, the read-only role checks run on the same connection (lib/roles.mjs; Control passes its own
+ * through control-chain.mjs): a table open to clients without row security, or the other role failures, end the run
+ * with exit 4. The release stays applied; the failure is for a person to look at before anything else ships.
  */
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -61,7 +65,7 @@ async function emitRefAllowed(ref, suppliedRegistry) {
 export async function main(args = process.argv.slice(2), {
   chain: suppliedChain, accepted: suppliedAccepted, registry, now = () => new Date(),
   sha: suppliedSha, maxRequestBytes = MAX_REQUEST_BYTES, partChars = PART_CHARS,
-  out = console.log, error = console.error,
+  out = console.log, error = console.error, rolesCheck,
 } = {}) {
   const flag = (name) => { const i = args.indexOf(`--${name}`); return i === -1 ? undefined : args[i + 1]; };
   const ref = flag('ref');
@@ -157,7 +161,15 @@ export async function main(args = process.argv.slice(2), {
   if (result.result === 'failed') say(`FAILED ${result.failed.file} (${result.failed.position}/${result.pending.length})\n${result.failed.error}`);
   if (result.result === 'applied') say(`chain complete; schema ${result.fingerprint.digest.slice(0, 16)}`);
   if (json) out(JSON.stringify({ ref, ...result, fingerprint: result.fingerprint && { digest: result.fingerprint.digest, counts: result.fingerprint.counts } }));
-  return result.result === 'applied' ? 0 : 1;
+  if (result.result !== 'applied') return 1;
+  const { readOnly } = await import('./lib/apply.mjs');
+  const check = rolesCheck ?? (await import('./lib/roles.mjs')).checkRoles;
+  const roles = await check(readOnly(run));
+  say(`${roles.passed} role checks passed, ${roles.failed.length} failed (${roles.notes.join('; ')})`);
+  if (!roles.failed.length) return 0;
+  for (const failure of roles.failed) error(`ROLE CHECK FAILED: ${failure}`);
+  error('The release is applied, but the role checks failed: look before anything else ships.');
+  return 4;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

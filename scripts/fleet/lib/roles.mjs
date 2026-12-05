@@ -42,17 +42,44 @@ async function seen(read, identity) {
 const nothing = (counts) => Object.values(counts).every((n) => n === 0);
 const shown = (counts) => Object.entries(counts).filter(([, n]) => n).map(([table, n]) => `${n} in ${table}`).join(', ');
 
+/** The schemas the data API (PostgREST) serves on every stack: PGRST_DB_SCHEMAS on the Dammam stacks, as on hosted. */
+export const EXPOSED_SCHEMAS = ['public', 'graphql_public'];
+
+/**
+ * Tables in the exposed schemas that someone not signed in, or any signed-in user, may read or change while row
+ * security is off: each with the client grants that make it open. Tables an extension owns are left out.
+ */
+export async function openTables(read, schemas = EXPOSED_SCHEMAS) {
+  const list = schemas.map((schema) => {
+    if (!/^[a-z_][a-z0-9_]*$/.test(schema)) throw new Error(`not a schema name: ${schema}`);
+    return `'${schema}'`;
+  }).join(', ');
+  return read(`SELECT n.nspname || '.' || c.relname AS name,
+      array_to_string(ARRAY(SELECT r || ':' || p FROM unnest(ARRAY['anon', 'authenticated']) r, unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE']) p
+        WHERE has_table_privilege(r, c.oid, p) ORDER BY 1), ' ') AS grants
+    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname IN (${list}) AND c.relkind IN ('r', 'p') AND NOT c.relrowsecurity
+      AND (has_table_privilege('anon', c.oid, 'SELECT, INSERT, UPDATE, DELETE') OR has_table_privilege('authenticated', c.oid, 'SELECT, INSERT, UPDATE, DELETE'))
+      AND NOT EXISTS (SELECT 1 FROM pg_depend e WHERE e.deptype = 'e' AND e.classid = 'pg_class'::regclass AND e.objid = c.oid)
+    ORDER BY 1`);
+}
+
+const openFailure = (open) => `tables open without row security: ${open.map((r) => `${r.name} (${r.grants})`).join(', ')}`;
+
+/** Control's version: Control has no company data to look at as someone, so only the open-tables check. */
+export async function checkControlRoles(read) {
+  const open = await openTables(read);
+  return { passed: open.length ? 0 : 1, failed: open.length ? [openFailure(open)] : [], notes: ['Control: open tables only'] };
+}
+
 export async function checkRoles(read) {
   const failed = [];
   const notes = [];
   let passed = 0;
   const result = (ok, failure) => { if (ok) passed += 1; else failed.push(failure); };
 
-  const open = await read(`SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND NOT c.relrowsecurity
-      AND (has_table_privilege('anon', c.oid, 'SELECT') OR has_table_privilege('authenticated', c.oid, 'SELECT'))
-      AND NOT EXISTS (SELECT 1 FROM pg_depend e WHERE e.deptype = 'e' AND e.classid = 'pg_class'::regclass AND e.objid = c.oid)`);
-  result(!open.length, `tables readable without row security: ${open.map((r) => r.relname).join(', ')}`);
+  const open = await openTables(read);
+  result(!open.length, openFailure(open));
 
   const [{ present }] = await read(`SELECT to_regclass('storage.buckets') IS NOT NULL AS present`);
   if (present) {

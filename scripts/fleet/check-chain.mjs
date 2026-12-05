@@ -105,12 +105,45 @@ export function checkMigrationData(chain, exceptions = readMigrationDataExceptio
   return problems;
 }
 
+/** Files after this version, in the company chain and in Control's, must turn row security on for every public table they create. */
+export const RLS_RULE_AFTER = '20261205100000';
+export const CONTROL_MIGRATIONS_DIR = 'control/supabase/migrations';
+
+const CREATE_TABLE = /\bCREATE\s+(?:UNLOGGED\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:"?([A-Za-z_][A-Za-z0-9_$]*)"?\s*\.\s*)?"?([A-Za-z_][A-Za-z0-9_$]*)"?/gi;
+const enablesRls = (topLevel, table) => new RegExp(
+  `\\bALTER\\s+TABLE\\s+(?:IF\\s+EXISTS\\s+)?(?:ONLY\\s+)?(?:"?public"?\\s*\\.\\s*)?"?${table.replaceAll('$', '\\$')}"?\\s+ENABLE\\s+ROW\\s+LEVEL\\s+SECURITY\\b`, 'i',
+).test(topLevel);
+
+/**
+ * New files only: every table a file creates in public (named public.x, or unqualified, which lands in public) must have
+ * `ALTER TABLE … ENABLE ROW LEVEL SECURITY` in the same file. The ensure_rls event trigger does it on the stack as
+ * well; this catches it before release, and check-roles after it. Tables created inside function or DO bodies are not
+ * seen here; the trigger and check-roles cover them.
+ */
+export function checkNewTablesRls(chain, after = RLS_RULE_AFTER) {
+  const problems = [];
+  for (const { file, version, sql } of chain) {
+    if (!version || version <= after || typeof sql !== 'string') continue;
+    const topLevel = outsideFunctionBodies(sql);
+    for (const match of topLevel.matchAll(CREATE_TABLE)) {
+      const [, schema, rawTable] = match;
+      if (schema && schema.toLowerCase() !== 'public') continue;
+      const table = rawTable.toLowerCase();
+      if (enablesRls(topLevel, table)) continue;
+      const line = topLevel.slice(0, match.index).split('\n').length;
+      problems.push(`${file}:${line} creates public.${table} without ALTER TABLE public.${table} ENABLE ROW LEVEL SECURITY in the same file`);
+    }
+  }
+  return problems;
+}
+
 function main() {
   const chain = readChain();
-  const problems = [...checkFiles(chain), ...checkMigrationData(chain)];
+  const control = readChain(CONTROL_MIGRATIONS_DIR);
+  const problems = [...checkFiles(chain), ...checkMigrationData(chain), ...checkNewTablesRls(chain), ...checkNewTablesRls(control)];
   for (const problem of problems) console.error(`migration chain: ${problem}`);
   if (problems.length) process.exit(1);
-  console.log(`migration chain: ${chain.length} files, names, versions and new-file data rules in order`);
+  console.log(`migration chain: ${chain.length} files, names, versions, new-file data and row security rules in order; Control's ${control.length} files, row security rule`);
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) main();

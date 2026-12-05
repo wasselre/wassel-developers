@@ -327,10 +327,13 @@ await check('live checks: pass on a database that keeps every scope', async () =
   assert.deepEqual(result.notes, ['1 people who left checked', '3 own-scope sales members checked']);
 });
 await check('live checks: catch a policy that lets agents see every client, and a table open without row security', async () => {
-  await db.exec('CREATE POLICY zz_planted_leak ON public.records FOR SELECT TO authenticated USING (true); CREATE TABLE public.zz_open(x int); GRANT SELECT ON public.zz_open TO authenticated;');
+  // On a real stack ensure_rls turns row security on for a new public table (PGlite does not run event triggers), so
+  // the planted table has it switched off by hand, and is open for a read and for a write.
+  await db.exec(`CREATE POLICY zz_planted_leak ON public.records FOR SELECT TO authenticated USING (true); CREATE TABLE public.zz_open(x int);
+    ALTER TABLE public.zz_open DISABLE ROW LEVEL SECURITY; GRANT SELECT ON public.zz_open TO authenticated; GRANT INSERT ON public.zz_open TO anon;`);
   try {
     const failures = (await checkRoles(live)).failed.join('\n');
-    assert.match(failures, /tables readable without row security: zz_open/);
+    assert.match(failures, /tables open without row security: public\.zz_open \(anon:INSERT authenticated:SELECT\)/);
     for (const agent of ['yusuf', 'nora', 'carl']) assert.match(failures, new RegExp(`${P[agent]} \\(own scope\\) sees \\d+ clients with no link to them`));
   } finally { await db.exec('DROP POLICY zz_planted_leak ON public.records; DROP TABLE public.zz_open;'); }
 });

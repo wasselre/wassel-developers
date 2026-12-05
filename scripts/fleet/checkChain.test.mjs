@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkMigrationData, NEW_MIGRATION_CUTOFF, outsideFunctionBodies } from './check-chain.mjs';
+import { CONTROL_MIGRATIONS_DIR, checkMigrationData, checkNewTablesRls, NEW_MIGRATION_CUTOFF, outsideFunctionBodies, RLS_RULE_AFTER } from './check-chain.mjs';
 import { readChain } from './lib/chain.mjs';
 
 const migration = (sql, version = '20261112050000') => ({ file: `${version}_fixture.sql`, version, sql });
@@ -85,5 +85,36 @@ describe('business data in new migrations', () => {
 
   it('passes the current migration chain', () => {
     expect(checkMigrationData(readChain())).toEqual([]);
+  });
+});
+
+describe('row security on new tables', () => {
+  const after = '20261205130000';
+  it('flags a public table created without row security in the same file, named or unqualified', () => {
+    const sql = 'CREATE TABLE public.open_one (id int);\nCREATE TABLE IF NOT EXISTS "open_two" (id int);\nCREATE UNLOGGED TABLE public.open_three AS SELECT 1;';
+    expect(checkNewTablesRls([migration(sql, after)])).toEqual([
+      `${after}_fixture.sql:1 creates public.open_one without ALTER TABLE public.open_one ENABLE ROW LEVEL SECURITY in the same file`,
+      `${after}_fixture.sql:2 creates public.open_two without ALTER TABLE public.open_two ENABLE ROW LEVEL SECURITY in the same file`,
+      `${after}_fixture.sql:3 creates public.open_three without ALTER TABLE public.open_three ENABLE ROW LEVEL SECURITY in the same file`,
+    ]);
+  });
+
+  it('accepts a table that turns it on, any spelling, and ignores other schemas, temporary tables and older files', () => {
+    const sql = ['CREATE TABLE public.closed_one (id int);', 'ALTER TABLE ONLY "public"."closed_one" enable row level security;',
+      'CREATE TABLE closed_two (id int);', 'ALTER TABLE IF EXISTS closed_two ENABLE ROW LEVEL SECURITY;',
+      'CREATE TABLE app_private.inside (id int);', 'CREATE TEMP TABLE scratch (id int);',
+      "-- CREATE TABLE public.in_a_comment (id int);", "DO $$ BEGIN EXECUTE 'CREATE TABLE public.in_a_body (id int)'; END $$;"].join('\n');
+    expect(checkNewTablesRls([migration(sql, after)])).toEqual([]);
+    expect(checkNewTablesRls([migration('CREATE TABLE public.old (id int);', RLS_RULE_AFTER)])).toEqual([]);
+  });
+
+  it('does not count row security turned on for another table', () => {
+    const sql = 'CREATE TABLE public.alpha (id int);\nALTER TABLE public.alpha_log ENABLE ROW LEVEL SECURITY;';
+    expect(checkNewTablesRls([migration(sql, after)])).toHaveLength(1);
+  });
+
+  it('passes both current chains', () => {
+    expect(checkNewTablesRls(readChain())).toEqual([]);
+    expect(checkNewTablesRls(readChain(CONTROL_MIGRATIONS_DIR))).toEqual([]);
   });
 });

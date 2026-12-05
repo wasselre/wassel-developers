@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CONTROL_MIGRATIONS, HAND_APPLIED, controlChain, main } from './control-chain.mjs';
 import { readChain } from './lib/chain.mjs';
+import { checkControlRoles } from './lib/roles.mjs';
 import { checkControlBinding, controlDeployFindings, controlMoved, functionDeployRefusal, keyClaims, readControlBinding, stackOrigin } from './lib/controlBinding.mjs';
 
 const REF = 'fakelocalproject0000';
@@ -28,6 +29,7 @@ describe("Control's chain", () => {
     const [args, options] = run.mock.calls[0];
     expect(args).toEqual(['--ref', REF, '--check', '--json']);
     expect(options.chain.map((entry) => entry.file)).toEqual(['20261101000000_a.sql', '20261201000000_b.sql']);
+    expect(options.rolesCheck).toBe(checkControlRoles);
     expect(options.registry).toEqual({ companies: { 'wd-control': { slug: 'wd-control', ref: REF, ring: 'test' } } });
     expect(io.error.mock.calls[0][0]).toContain(HAND_APPLIED.join(', '));
     // stdout holds only apply-chain's JSON line, so --json stays valid JSON.

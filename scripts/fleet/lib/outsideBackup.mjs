@@ -8,6 +8,7 @@ import {
 } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { activeCompanies } from './registry.mjs';
+import { hostedRefusal } from './supabase.mjs';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const ENCRYPTION_MAGIC = Buffer.from('WASSEL01');
@@ -44,6 +45,8 @@ const POOLER_HOST = /^aws-\d+-[a-z0-9-]+\.pooler\.supabase\.com$/;
 
 export function poolerUrl(ref, region = 'ap-south-1', poolerHost = null) {
   validPart(ref, 'Project ref');
+  const refusal = hostedRefusal(ref);
+  if (refusal) throw new Error(refusal);
   validPart(region, 'Project region');
   const host = poolerHost ?? `aws-0-${region}.pooler.supabase.com`;
   if (!POOLER_HOST.test(host)) throw new Error('Pooler host must look like aws-<index>-<region>.pooler.supabase.com.');

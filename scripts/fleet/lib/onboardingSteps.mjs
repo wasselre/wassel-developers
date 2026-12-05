@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { api, runSql } from './supabase.mjs';
+import { api, hostedRefusal, runSql } from './supabase.mjs';
 import { writeCompanySecretsAsync } from './secrets.mjs';
 import { controlRunner, literal, readRegistry, registrySource, upsertCompany } from './registry.mjs';
 import { AUTH_SETTINGS, buildAuthPatch } from '../auth-settings.mjs';
@@ -184,6 +184,8 @@ export async function deployFunctions(ref, origin, {
   const withoutJwt = present.filter((name) => name === 'maqsam-auto-import' && !configured.includes(name));
   const deploy = (names, noVerifyJwt = false) => {
     if (!names.length) return;
+    const refusal = hostedRefusal(ref);
+    if (refusal) throw new Error(refusal);
     const args = ['supabase', 'functions', 'deploy', ...names, '--project-ref', ref, '--use-api'];
     if (noVerifyJwt) args.push('--no-verify-jwt');
     const run = spawn('npx', args, { stdio: 'inherit', shell: process.platform === 'win32' });

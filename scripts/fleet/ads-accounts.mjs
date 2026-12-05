@@ -14,6 +14,7 @@
 import { pathToFileURL } from 'node:url';
 import { createClient } from '@supabase/supabase-js';
 import { companiesFrom } from './lib/aiBilling.mjs';
+import { hostedOrigin } from './lib/supabase.mjs';
 import { readCompanySecrets } from './lib/project.mjs';
 import {
   ADS_ACCOUNT_PLATFORMS, createAdsAccountPlan, executeAdsAccountPlan,
@@ -42,7 +43,7 @@ export function parseAdsAccountArgs(args) {
 function ownCompanyClient(company, secrets, makeClient) {
   const key = secrets.supabaseServiceRoleKey ?? secrets.serviceRoleKey;
   if (!company.ref || !key) throw new Error(`Company ${company.slug} has no complete Supabase service configuration.`);
-  return makeClient(`https://${company.ref}.supabase.co`, key, { auth: { persistSession: false } });
+  return makeClient(hostedOrigin(company.ref), key, { auth: { persistSession: false } });
 }
 
 export async function runAdsAccounts({

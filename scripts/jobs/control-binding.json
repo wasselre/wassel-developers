@@ -3,5 +3,5 @@
   "moved": true,
   "dataOrigin": "https://control-data.app.wassel.re",
   "anonKeySecret": "projects/wassel-wd-control/secrets/wd-control-anon-key/versions/latest",
-  "purpose": "Where Control lives since Switch 1a (its own Supabase stack in Dammam). HQ builds and Control function deploys read this file; while moved is true, nothing may build or deploy against the hosted project."
+  "purpose": "Where Control lives since Switch 1a (its own Supabase stack in Dammam). HQ builds and Control function deploys read this file. The hosted project is deleted, so moved stays true; the ref stays as Control's id (fleet.identity, the keys' ref claim)."
 }

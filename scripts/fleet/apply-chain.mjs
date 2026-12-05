@@ -83,6 +83,11 @@ export async function main(args = process.argv.slice(2), {
     error('emit-sql only targets a test company');
     return 2;
   }
+  if (emit.length) {
+    // The emitted statements are for a SQL connector on the hosted project, which no longer exists for a deleted one.
+    const deleted = (await import('./lib/supabase.mjs')).hostedRefusal(ref);
+    if (deleted) { error(`${deleted} The --emit-* modes reach only a hosted project: use --check or --release over the direct connection.`); return 2; }
+  }
 
   if (args.includes('--emit-checks')) {
     out(JSON.stringify({ ref, steps: checkStatements() }));

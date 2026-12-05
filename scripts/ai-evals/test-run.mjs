@@ -58,9 +58,9 @@ function fakeRun(set, model, {
 }
 
 function offlineLiveEnvironment() {
-  const ref = readJson(join(REPO_ROOT, 'fleet', 'companies.json')).companies.test.ref;
+  const { ref, dataOrigin } = readJson(join(REPO_ROOT, 'fleet', 'companies.json')).companies.test;
   return {
-    AI_EVALS_LIVE: '1', APP_PROJECT_REF: ref, SUPABASE_URL: `https://${ref}.supabase.co`,
+    AI_EVALS_LIVE: '1', APP_PROJECT_REF: ref, SUPABASE_URL: dataOrigin,
     SUPABASE_SERVICE_ROLE_KEY: 'offline-fake-not-a-credential',
   };
 }

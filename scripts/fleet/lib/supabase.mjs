@@ -5,6 +5,30 @@
  */
 const API = 'https://api.supabase.com/v1';
 
+/**
+ * Hosted Supabase projects that are deleted. wd-test and wd-control run on their own stacks in Dammam, where the same
+ * ref is still their id (fleet.identity, apply-chain, control-chain, the keys' ref claim); wd-mena left the fleet. The
+ * Management API and the hosted addresses would answer 404 for them, so no tool may call them: it refuses instead.
+ */
+export const DELETED_HOSTED = Object.freeze({
+  rcuynkyurmclemfbccvj: { name: 'wd-test', now: 'runs on its own stack in Dammam: reach it through FLEET_DB_TARGETS (docs/cloud-run.md)' },
+  kaosxpbflwxggptcfwyr: { name: 'wd-control', now: 'runs on its own stack in Dammam: reach it through FLEET_DB_TARGETS (docs/cloud-run.md)' },
+  dcxgqapdrcxsgflyucdh: { name: 'wd-mena', now: 'has left the fleet (removed from fleet/companies.json, marked removed in the Control registry)' },
+});
+
+/** Why no hosted call (Management API, *.supabase.co, the pooler) may be made for this ref, or null when it may. */
+export function hostedRefusal(ref) {
+  const deleted = Object.hasOwn(DELETED_HOSTED, ref) ? DELETED_HOSTED[ref] : null;
+  return deleted ? `${ref} (${deleted.name}): its hosted Supabase project is deleted; the company ${deleted.now}.` : null;
+}
+
+/** A company's hosted data address; refuses a deleted project instead of calling an address that no longer exists. */
+export function hostedOrigin(ref) {
+  const refusal = hostedRefusal(ref);
+  if (refusal) throw new Error(refusal);
+  return `https://${ref}.supabase.co`;
+}
+
 function token() {
   const value = process.env.SUPABASE_ACCESS_TOKEN;
   if (!value) throw new Error('SUPABASE_ACCESS_TOKEN is not set.');
@@ -24,6 +48,8 @@ async function send(url, init) {
 }
 
 export async function api(path, { method = 'GET', body } = {}) {
+  const refusal = hostedRefusal(/^\/projects\/([^/?]+)/.exec(path)?.[1]);
+  if (refusal) throw new Error(`${method} ${path}: refused. ${refusal}`);
   const response = await send(`${API}${path}`, {
     method,
     headers: { Authorization: `Bearer ${token()}`, 'Content-Type': 'application/json' },
@@ -121,7 +147,8 @@ async function directConnection(ref, target, env, connectFn) {
  * it has a target (directTargets) the text goes over its own direct connection through Google's IAP
  * tunnel, opened only after the database proves it is that company (fleet.identity holds exactly its
  * ref), and opened again if it drops. Every other company stays on the Management API, unless it is
- * listed as moved (FLEET_DB_MOVED) or its hosted project is marked retired (fleet.moved_to).
+ * listed as moved (FLEET_DB_MOVED), its hosted project is deleted (DELETED_HOSTED) or marked retired
+ * (fleet.moved_to).
  */
 export async function runSql(ref, query, env = process.env, { connectFn, apiFn = api } = {}) {
   const target = directTargets(env)[ref];
@@ -130,6 +157,8 @@ export async function runSql(ref, query, env = process.env, { connectFn, apiFn =
     return results[results.length - 1]?.rows ?? [];
   }
   if (movedRefs(env).has(ref)) throw new Error(`${ref} runs on its own stack (FLEET_DB_MOVED): give it a target in FLEET_DB_TARGETS. Its old hosted project is never used.`);
+  const refusal = hostedRefusal(ref);
+  if (refusal) throw new Error(refusal);
   const hosted = (sql) => retrying(() => apiFn(`/projects/${ref}/database/query`, { method: 'POST', body: { query: sql } }));
   if (!hostedChecked.has(ref)) hostedChecked.set(ref, hosted(RETIRED_SQL).then((rows) => rows?.[0]?.retired === true));
   if (await hostedChecked.get(ref).catch((error) => { hostedChecked.delete(ref); throw error; })) {

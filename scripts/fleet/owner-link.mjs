@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { fileURLToPath } from 'node:url';
-import { api, runSql } from './lib/supabase.mjs';
+import { api, hostedOrigin, runSql } from './lib/supabase.mjs';
 import { vercel, waitForDomain } from './lib/hosting.mjs';
 import {
   activeRegistryCompanies, quote, readFleetRegistry, safeStepDetail, sendOwnerSignInEmail, SYSTEM_ADMINISTRATOR_PROFILE,
@@ -70,7 +70,7 @@ export async function sendOwnerLink({
   }
   const key = await serviceRoleKey(company.ref, call);
   const result = await sendOwnerSignInEmail({
-    url: `https://${company.ref}.supabase.co`,
+    url: hostedOrigin(company.ref),
     apiKey: key,
     email: person.email,
     name: person.name_en ?? person.email,

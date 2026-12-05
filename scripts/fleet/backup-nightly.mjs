@@ -22,7 +22,7 @@ import {
 } from './lib/outsideBackup.mjs';
 import { controlRunner, literal, readRegistry, REGISTRY_FILE } from './lib/registry.mjs';
 import { readCompanySecretsAsync } from './lib/secrets.mjs';
-import { api, runSql } from './lib/supabase.mjs';
+import { api, hostedOrigin, runSql } from './lib/supabase.mjs';
 
 const option = (args, name) => { const index = args.indexOf(`--${name}`); return index === -1 ? undefined : args[index + 1]; };
 
@@ -123,7 +123,7 @@ export async function openCompanyDumpSnapshot({ company, password, spawnImpl = s
 }
 
 function storageClient(company, serviceKey, createClientImpl) {
-  return createClientImpl(`https://${company.ref}.supabase.co`, serviceKey, {
+  return createClientImpl(hostedOrigin(company.ref), serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
     global: {
       headers: { 'x-wassel-service': 'scripts:fleet-backup-nightly', 'x-wassel-build': 'fleet-outside-backup', 'x-wassel-instance': 'owner-run' },

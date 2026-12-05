@@ -2,6 +2,7 @@
 import { fileURLToPath } from 'node:url';
 import { activeRegistryCompanies, readFleetRegistry, safeStepDetail } from './lib/onboardingSteps.mjs';
 import { controlRunner, literal, registrySource } from './lib/registry.mjs';
+import { hostedOrigin, hostedRefusal } from './lib/supabase.mjs';
 
 const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
 
@@ -10,6 +11,8 @@ async function responseJson(response) {
 }
 
 export async function readServiceKey({ ref, accessToken = process.env.SUPABASE_ACCESS_TOKEN, fetchImpl = fetch }) {
+  const refusal = hostedRefusal(ref);
+  if (refusal) throw new Error(refusal);
   if (!accessToken) throw new Error('SUPABASE_ACCESS_TOKEN is not set.');
   const response = await fetchImpl(`https://api.supabase.com/v1/projects/${ref}/api-keys?reveal=true`, {
     headers: { Authorization: `Bearer ${accessToken}` },
@@ -22,7 +25,7 @@ export async function readServiceKey({ ref, accessToken = process.env.SUPABASE_A
 }
 
 export async function readSetupItems({ ref, serviceKey, fetchImpl = fetch }) {
-  const response = await fetchImpl(`https://${ref}.supabase.co/rest/v1/rpc/app_setup_progress`, {
+  const response = await fetchImpl(`${hostedOrigin(ref)}/rest/v1/rpc/app_setup_progress`, {
     method: 'POST',
     headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, 'Content-Type': 'application/json' },
     body: '{}',

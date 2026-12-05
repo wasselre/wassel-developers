@@ -4,6 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
 import {createHmac} from 'node:crypto';
 import {createClient} from '@supabase/supabase-js';
+import {hostedOrigin} from '../fleet/lib/supabase.mjs';
 import {chromium} from '/Users/rayyanabanumay/Coding/Projects/Wassel/wassel-developers/node_modules/playwright-core/index.mjs';
 const [role,inputFile,outputFile,shotDir]=process.argv.slice(2);
 const roles=['ui','workflow','release'];if(!roles.includes(role))throw Error('Use a dedicated Jobs reviewer role');
@@ -11,11 +12,14 @@ const ref=process.env.FLEET_CONTROL_REF,origin=process.env.HQ_REVIEW_ORIGIN;
 // The checked-in deployment identity is in docs, separate from client-company defaults.
 const binding=JSON.parse(readFileSync(new URL('./review-binding.json',import.meta.url),'utf8'));
 if(!ref||ref!==binding.ref||origin!==binding.origin)throw Error('Explicit control-review binding required');
+// Control's hosted project is deleted: this reviewer read its keys and signed in there, so it refuses here (hostedOrigin)
+// until it is bound to the Dammam stack.
+const hosted=hostedOrigin(ref);
 const clean=value=>String(value).replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g,'[reviewer email]');
 const keys=JSON.parse(execFileSync('supabase',['projects','api-keys','--remote='+ref,'--output','json'],{encoding:'utf8',stdio:['ignore','pipe','pipe']}));
 const secret=keys.find(k=>k.name==='service_role')?.api_key;const anon=keys.find(k=>k.name==='anon')?.api_key;
 if(!secret||!anon)throw Error('Control review credentials unavailable');
-const admin=createClient(`https://${ref}.supabase.co`,secret,{auth:{persistSession:false,autoRefreshToken:false}});
+const admin=createClient(hosted,secret,{auth:{persistSession:false,autoRefreshToken:false}});
 const email=`wassel-jobs-${role}@example.invalid`;
 async function user(){const result=await admin.auth.admin.listUsers({page:1,perPage:1000});if(result.error)throw Error('Cannot read reviewer roster');let u=result.data.users.find(u=>u.email===email);if(!u){const created=await admin.auth.admin.createUser({email,email_confirm:true,user_metadata:{purpose:'wassel-jobs-review'}});if(created.error)throw Error('Cannot create dedicated reviewer');u=created.data.user;}return u;}
 const u=await user();if(inputFile==='--ensure'){console.log(JSON.stringify({role,id:u.id,email}));process.exit(0);}
@@ -26,7 +30,7 @@ try{
 const live=process.argv.includes('--live');let session;
 if(live){
  const old=await admin.auth.admin.mfa.listFactors({userId:u.id});if(old.error)throw Error('Cannot read reviewer factors');for(const f of old.data.factors)await admin.auth.admin.mfa.deleteFactor({userId:u.id,id:f.id});
- const generated=await admin.auth.admin.generateLink({type:'magiclink',email});if(generated.error)throw Error('Cannot mint reviewer session');client=createClient(`https://${ref}.supabase.co`,anon,{auth:{persistSession:false,autoRefreshToken:false}});
+ const generated=await admin.auth.admin.generateLink({type:'magiclink',email});if(generated.error)throw Error('Cannot mint reviewer session');client=createClient(hosted,anon,{auth:{persistSession:false,autoRefreshToken:false}});
  const verified=await client.auth.verifyOtp({token_hash:generated.data.properties.hashed_token,type:'magiclink'});if(verified.error)throw Error('Cannot verify reviewer session');token=verified.data.session.access_token;
  const enrolled=await client.auth.mfa.enroll({factorType:'totp',friendlyName:'Jobs reviewer temporary'});if(enrolled.error)throw Error('Cannot enroll reviewer second factor');factor=enrolled.data.id;
  const challenged=await client.auth.mfa.challenge({factorId:factor});if(challenged.error)throw Error('Cannot challenge reviewer second factor');

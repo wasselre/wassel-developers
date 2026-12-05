@@ -231,6 +231,9 @@ For a code rollback, run `node scripts/fleet/rollback.mjs --slug <slug> [--to <d
 
 ## Applying through a SQL runner (no token)
 
+The hosted wd-test project is deleted, so `apply-chain.mjs` refuses these modes for its ref (`DELETED_HOSTED` in
+`lib/supabase.mjs`): TEST takes the chain with `--check` and `--release` over its direct connection (docs/cloud-run.md).
+
 When there is no Management API token, the TEST company can receive the chain through a connector that offers one `execute_sql` call per SQL text and returns rows as JSON. The emitter only reads the local chain, the file registry, Git HEAD and the connector's saved answers. It does not connect to Supabase or need `SUPABASE_ACCESS_TOKEN`. It refuses every ref that is not in the registry's test ring with exit status 2 and `emit-sql only targets a test company`.
 
 Run these commands from the release worktree, in this order. Replace `<test-ref>` with the test company's ref from `fleet/companies.json`; do not substitute a customer or unknown project.

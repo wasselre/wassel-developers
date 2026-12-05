@@ -3,22 +3,13 @@
     "test": {
       "slug": "test",
       "ref": "rcuynkyurmclemfbccvj",
-      "region": "ap-south-1",
+      "region": "me-central2",
       "origin": "https://test.app.wassel.re",
       "nameEn": "Test Developer",
       "createdAt": "2026-11-01T09:19:05.531Z",
       "hosting": "wd-test",
-      "versionOrigin": "https://wd-test-wassel1.vercel.app"
-    },
-    "mena": {
-      "slug": "mena",
-      "ref": "dcxgqapdrcxsgflyucdh",
-      "region": "ap-south-1",
-      "origin": "https://mena.app.wassel.re",
-      "versionOrigin": "https://wd-mena-wassel1.vercel.app",
-      "nameEn": "Mena",
-      "createdAt": "2026-11-01T12:40:45.427Z",
-      "hosting": "wd-mena"
+      "versionOrigin": "https://test.app.wassel.re",
+      "dataOrigin": "https://test-data.app.wassel.re"
     }
   }
 }

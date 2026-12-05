@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { hostedOrigin } from '../fleet/lib/supabase.mjs';
 
 export const AI_EVALS_DIR = dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = resolve(AI_EVALS_DIR, '..', '..');
@@ -55,7 +56,8 @@ export function assertLiveTestCompany(env, root = REPO_ROOT) {
   const test = registry.companies?.test;
   if (!test?.ref) throw new Error('Live evaluation refused: the test company is not registered');
   if (env.APP_PROJECT_REF !== test.ref) throw new Error('Live evaluation refused: APP_PROJECT_REF is not the registered test company');
-  const expectedUrl = `https://${test.ref}.supabase.co`;
+  // The test company runs on its own stack: its data address is in the registry, never the deleted hosted one.
+  const expectedUrl = test.dataOrigin ?? hostedOrigin(test.ref);
   if ((env.SUPABASE_URL ?? '').replace(/\/$/, '') !== expectedUrl) throw new Error('Live evaluation refused: SUPABASE_URL is not the registered test company');
   if (!env.SUPABASE_SERVICE_ROLE_KEY?.trim()) throw new Error('Live evaluation refused: test-company service credentials are required for metering');
   return { slug: 'test', ref: test.ref };

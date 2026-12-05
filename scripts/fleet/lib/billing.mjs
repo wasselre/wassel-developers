@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { companiesFrom, monthBounds, optionValue } from './aiBilling.mjs';
+import { hostedRefusal } from './supabase.mjs';
 
 export { companiesFrom, monthBounds, optionValue };
 
@@ -202,6 +203,8 @@ export async function runAddons({ companies, apply = false, runSqlFor, token, fe
   let lastRequest = 0;
   let trouble = 0;
   const provider = async (ref, path, method = 'GET', body) => {
+    const refusal = hostedRefusal(ref);
+    if (refusal) throw new Error(refusal);
     if (!token) throw new Error('SUPABASE_ACCESS_TOKEN is not set.');
     const wait = Math.max(0, 1000 - (Date.now() - lastRequest));
     if (wait) await sleep(wait);

@@ -24,20 +24,19 @@ const TONE = { known: 'success', partial: 'attention', unknown: 'danger' } as co
 const reportKeyOf = (from: string, to: string, model: AttributionModel) => `${from}\u0001${to}\u0001${model}`;
 
 /**
- * A report the page has already read for this section's period and model. /m/results reads the «last» model for its
- * own table first; given here, it is shown as it is instead of being read a second time. It counts only for this
- * section's first read: another model, «Try again» or a correction reads afresh, as before.
+ * alreadyRead: a report the page has already read. /m/results reads the «last» model for its own table first; given
+ * here, it is shown as it is instead of being read a second time, when its own from, to and model are this section's
+ * first read. Used at mount only: a new one given later is ignored, so remount the section to pass a new one. Another
+ * model, «Try again» or a correction reads afresh, as before.
  */
-export interface ReadReport { from: string; to: string; model: AttributionModel; report: CostReport }
-
-export function CostPerReservation({ days, campaignIds, projectLabel, alreadyRead }: { days: number; campaignIds?: readonly string[]; projectLabel?: string; alreadyRead?: ReadReport }) {
+export function CostPerReservation({ days, campaignIds, projectLabel, alreadyRead }: { days: number; campaignIds?: readonly string[]; projectLabel?: string; alreadyRead?: CostReport }) {
   const isAr = useAppStore((s) => s.language) === 'ar';
   const t = (ar: string, en: string) => (isAr ? ar : en);
   const api = useContext(CostReportApiContext);
   const [model, setModel] = useState<AttributionModel>('last');
   const [requests] = useState(() => createRequestOwner<string>());
   const [reportState, setReportState] = useState<{ key: string; report: CostReport } | null>(() => alreadyRead
-    ? { key: reportKeyOf(alreadyRead.from, alreadyRead.to, alreadyRead.model), report: alreadyRead.report } : null);
+    ? { key: reportKeyOf(alreadyRead.from, alreadyRead.to, alreadyRead.model), report: alreadyRead } : null);
   // The key of the report the page gave, until this section reads one itself.
   const given = useRef(reportState?.key ?? null);
   const [errorState, setErrorState] = useState<{ key: string; body: string } | null>(null);

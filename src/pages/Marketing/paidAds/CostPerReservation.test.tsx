@@ -1,11 +1,10 @@
-import { StrictMode } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useAppStore } from '@/stores/appStore';
 import { riyadhDay } from '@/lib/deals/deals';
 import { MODEL_LABEL, periodEndingToday } from '@/lib/campaignResults/format';
 import { CostReportApiContext, type AttributionModel, type CostReport, type CostReportApi } from '@/lib/campaignResults/client';
-import { CostPerReservation, type ReadReport } from './CostPerReservation';
+import { CostPerReservation } from './CostPerReservation';
 
 const originalApp = useAppStore.getState();
 afterEach(() => useAppStore.setState(originalApp, true));
@@ -23,10 +22,11 @@ const fixture = () => {
 };
 const period = periodEndingToday(90, riyadhDay(new Date()));
 let ui: ReactTestRenderer;
-// StrictMode runs every effect twice on mount, as the app does in development: a given report must still not be read.
-const render = async (api: CostReportApi, alreadyRead?: ReadReport) => {
+// No StrictMode wrapper: react-test-renderer 18.3.1 runs effects once under it (legacy or concurrent root), so it would
+// prove nothing. These tests cover one mount; StrictMode's second effect run happens only in local development.
+const render = async (api: CostReportApi, alreadyRead?: CostReport) => {
   useAppStore.setState({ language: 'en' });
-  await act(async () => { ui = create(<StrictMode><CostReportApiContext.Provider value={api}><CostPerReservation days={90} alreadyRead={alreadyRead} /></CostReportApiContext.Provider></StrictMode>); });
+  await act(async () => { ui = create(<CostReportApiContext.Provider value={api}><CostPerReservation days={90} alreadyRead={alreadyRead} /></CostReportApiContext.Provider>); });
 };
 const shown = () => JSON.stringify(ui.toJSON());
 const choose = async (model: AttributionModel) => {
@@ -37,7 +37,7 @@ const choose = async (model: AttributionModel) => {
 describe('cost per reservation: the report the page already read', () => {
   it('shows the report /m/results gave it and reads nothing on a fresh load', async () => {
     const api = fixture();
-    await render(api, { from: period.from, to: period.to, model: 'last', report: report(period.from, period.to, 'last', 'TEST given by the page') });
+    await render(api, report(period.from, period.to, 'last', 'TEST given by the page'));
     expect(api.report).not.toHaveBeenCalled();
     expect(shown()).toContain('TEST given by the page');
     await act(async () => ui.unmount());
@@ -45,7 +45,7 @@ describe('cost per reservation: the report the page already read', () => {
 
   it('reads afresh for the other model, and again when going back, as before', async () => {
     const api = fixture();
-    await render(api, { from: period.from, to: period.to, model: 'last', report: report(period.from, period.to, 'last', 'TEST given by the page') });
+    await render(api, report(period.from, period.to, 'last', 'TEST given by the page'));
     await choose('first');
     expect(api.report.mock.calls).toEqual([[period.from, period.to, 'first']]);
     expect(shown()).toContain('TEST read first');
@@ -56,13 +56,15 @@ describe('cost per reservation: the report the page already read', () => {
     await act(async () => ui.unmount());
   });
 
-  it('reads for itself when the given report is for another period', async () => {
-    const api = fixture();
-    await render(api, { from: '2000-01-01', to: '2000-03-30', model: 'last', report: report('2000-01-01', '2000-03-30', 'last', 'TEST another period') });
-    expect(api.report.mock.calls.at(-1)).toEqual([period.from, period.to, 'last']);
-    expect(shown()).toContain('TEST read last');
-    expect(shown()).not.toContain('TEST another period');
-    await act(async () => ui.unmount());
+  it('reads for itself when the given report is for another period or model', async () => {
+    for (const given of [report('2000-01-01', '2000-03-30', 'last', 'TEST another period'), report(period.from, period.to, 'first', 'TEST another model')]) {
+      const api = fixture();
+      await render(api, given);
+      expect(api.report.mock.calls.at(-1)).toEqual([period.from, period.to, 'last']);
+      expect(shown()).toContain('TEST read last');
+      expect(shown()).not.toContain('TEST another');
+      await act(async () => ui.unmount());
+    }
   });
 
   it('reads for itself when nothing is given (Paid ads)', async () => {

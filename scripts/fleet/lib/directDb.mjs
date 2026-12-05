@@ -108,14 +108,21 @@ function accepts(port) {
  * plan §4.3) forwarding a local port to the database port on the server itself. With
  * FLEET_DB_TUNNEL=port, IAP's TCP tunnel straight to the database port (that port must be open to IAP).
  */
+export function tunnelArgs(target, port, direct = false) {
+  if (direct) {
+    return ['compute', 'start-iap-tunnel', target.instance, String(target.port), `--local-host-port=127.0.0.1:${port}`, `--zone=${target.zone}`, `--project=${target.project}`];
+  }
+  // --command: with no command, gcloud on Windows starts putty.exe, which opens a window on the screen for the whole
+  // tunnel; with one, it starts plink.exe (and ssh -T elsewhere), which has none. -N still runs nothing on the server
+  // (plink and ssh both skip the command), so `true` is never run; the port forward is the same either way.
+  return ['compute', 'ssh', target.instance, `--zone=${target.zone}`, `--project=${target.project}`, '--tunnel-through-iap', '--quiet',
+    '--strict-host-key-checking=no', '--command=true', '--', '-N', '-L', `127.0.0.1:${port}:127.0.0.1:${target.port}`];
+}
+
 async function openTunnel(target, gcloud, env = process.env) {
   const port = await freePort();
   const direct = env.FLEET_DB_TUNNEL === 'port';
-  const args = direct
-    ? ['compute', 'start-iap-tunnel', target.instance, String(target.port), `--local-host-port=127.0.0.1:${port}`, `--zone=${target.zone}`, `--project=${target.project}`]
-    : ['compute', 'ssh', target.instance, `--zone=${target.zone}`, `--project=${target.project}`, '--tunnel-through-iap', '--quiet',
-      '--strict-host-key-checking=no', '--', '-N', '-L', `127.0.0.1:${port}:127.0.0.1:${target.port}`];
-  const call = gcloudCall(gcloud, args);
+  const call = gcloudCall(gcloud, tunnelArgs(target, port, direct));
   const child = spawn(call.file, call.args, { shell: call.shell, detached: process.platform !== 'win32', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   process.once('exit', () => stopTunnel(child));
   let said = '';

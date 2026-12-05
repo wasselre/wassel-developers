@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { assertReadOnly, main, statements } from './db.mjs';
-import { checkIdentity, connect, IDENTITY_EXISTS_SQL, IDENTITY_SQL, parseTarget, settingFrom } from './fleet/lib/directDb.mjs';
+import { checkIdentity, connect, IDENTITY_EXISTS_SQL, IDENTITY_SQL, parseTarget, settingFrom, tunnelArgs } from './fleet/lib/directDb.mjs';
 import { PGlite } from '@electric-sql/pglite';
 import { directTargets, runSql } from './fleet/lib/supabase.mjs';
 
@@ -27,6 +27,27 @@ describe('the database target', () => {
   it.each(['', 'wassel-wd-test/me-central2-a/wd-test-supabase', 'wassel-wd-test/us-central1-a/wd-test-supabase/s', 'wassel-wd-test/asia-south1-a/vm/s',
     'wassel-wd-test/me-central2-a/vm&calc/s', 'wassel-wd-test/me-central2-a/vm/s x', 'Wassel/me-central2-a/vm/s', 'wassel-wd-test/me-central2-a/vm/s/user;drop'])(
     'refuses %j', (text) => { expect(() => parseTarget(text)).toThrow(); });
+});
+
+describe('the tunnel command', () => {
+  const target = parseTarget(`${TARGET}/postgres.test/postgres/5432`);
+
+  it('gives gcloud a command, so Windows runs plink (no window) instead of putty, and forwards one local port', () => {
+    expect(tunnelArgs(target, 61234)).toEqual([
+      'compute', 'ssh', 'wd-test-supabase', '--zone=me-central2-a', '--project=wassel-wd-test', '--tunnel-through-iap', '--quiet',
+      '--strict-host-key-checking=no', '--command=true', '--', '-N', '-L', '127.0.0.1:61234:127.0.0.1:5432',
+    ]);
+  });
+
+  it('keeps every argument free of what the Windows shell would read', () => {
+    for (const arg of [...tunnelArgs(target, 61234), ...tunnelArgs(target, 61234, true)]) expect(arg).not.toMatch(/["&|<>^%!\s]/);
+  });
+
+  it('with FLEET_DB_TUNNEL=port, uses IAP straight to the database port', () => {
+    expect(tunnelArgs(target, 61234, true)).toEqual([
+      'compute', 'start-iap-tunnel', 'wd-test-supabase', '5432', '--local-host-port=127.0.0.1:61234', '--zone=me-central2-a', '--project=wassel-wd-test',
+    ]);
+  });
 });
 
 describe('reading only', () => {

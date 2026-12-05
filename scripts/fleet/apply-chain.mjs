@@ -32,8 +32,10 @@ import { fileURLToPath } from 'node:url';
 import { readAcceptedDrift, readChain } from './lib/chain.mjs';
 import {
   MAX_REQUEST_BYTES, PART_CHARS, applyChain, checkCompany, checkStatements,
-  emittedSql, fingerprintFromRows, identityBind, releaseFailure, releaseFinish,
+  emittedSql, fingerprintFromRows, identityBind, readOnly, releaseFailure, releaseFinish,
 } from './lib/apply.mjs';
+import { readControlBinding } from './lib/controlBinding.mjs';
+import { checkControlRoles, checkRoles } from './lib/roles.mjs';
 
 const head = () => { try { return execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(); } catch { return null; } };
 
@@ -160,12 +162,22 @@ export async function main(args = process.argv.slice(2), {
   report(result, say);
   if (result.result === 'failed') say(`FAILED ${result.failed.file} (${result.failed.position}/${result.pending.length})\n${result.failed.error}`);
   if (result.result === 'applied') say(`chain complete; schema ${result.fingerprint.digest.slice(0, 16)}`);
-  if (json) out(JSON.stringify({ ref, ...result, fingerprint: result.fingerprint && { digest: result.fingerprint.digest, counts: result.fingerprint.counts } }));
-  if (result.result !== 'applied') return 1;
-  const { readOnly } = await import('./lib/apply.mjs');
-  const check = rolesCheck ?? (await import('./lib/roles.mjs')).checkRoles;
-  const roles = await check(readOnly(run));
+  const fingerprint = result.fingerprint && { digest: result.fingerprint.digest, counts: result.fingerprint.counts };
+  if (result.result !== 'applied') {
+    if (json) out(JSON.stringify({ ref, ...result, fingerprint }));
+    return 1;
+  }
+  // The role checks Control needs differ from a company's: chosen by ref, as check-roles.mjs does, unless the caller
+  // passes its own. A check that throws is a failed check too: the release is applied either way.
+  let roles;
+  try {
+    const check = rolesCheck ?? (ref === readControlBinding().ref ? checkControlRoles : checkRoles);
+    roles = await check(readOnly(run));
+  } catch (cause) {
+    roles = { passed: 0, failed: [`the role checks could not run: ${cause.message}`], notes: ['not run'] };
+  }
   say(`${roles.passed} role checks passed, ${roles.failed.length} failed (${roles.notes.join('; ')})`);
+  if (json) out(JSON.stringify({ ref, ...result, fingerprint, roles }));
   if (!roles.failed.length) return 0;
   for (const failure of roles.failed) error(`ROLE CHECK FAILED: ${failure}`);
   error('The release is applied, but the role checks failed: look before anything else ships.');

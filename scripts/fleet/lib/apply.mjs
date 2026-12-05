@@ -11,7 +11,7 @@
  * after a lost answer never applies it twice.
  */
 import { createHash } from 'node:crypto';
-import { checkFiles, compareLedger, stripOuterTransaction } from './chain.mjs';
+import { checkFiles, checkNewTablesRls, compareLedger, stripOuterTransaction } from './chain.mjs';
 import {
   BUCKETS_SQL, CATALOGUE_SQL, CRON_SQL, PROBE_SQL, readFingerprint, summarize,
 } from './fingerprint.mjs';
@@ -80,7 +80,8 @@ const REFUSE_MOVED = `  IF to_regclass('fleet.moved_to') IS NOT NULL THEN
 
 /** Compares connector or database rows with the code, without needing a SQL runner. */
 export function checkCompanyRows({ stateRows, appliedRows, chain, accepted = [], ref }) {
-  const stops = checkFiles(chain);
+  // A new file that leaves a public table without row security stops every chain this runs (company and Control).
+  const stops = [...checkFiles(chain), ...checkNewTablesRls(chain)];
   const [state] = stateRows;
   if (!state) throw new Error('The state query returned no row.');
   if (state.moved) stops.push(MOVED_STOP);

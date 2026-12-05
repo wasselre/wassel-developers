@@ -66,6 +66,9 @@ async function databaseStep(ctx) {
 
 async function migrationsStep(ctx) {
   const chain = ctx.spawn(process.execPath, ['scripts/fleet/apply-chain.mjs', '--ref', ctx.ref], { stdio: 'inherit' });
+  // apply-chain's exit 4: every file is applied, but the role checks after it failed. Not a stopped chain: the
+  // company is not finished until a person has looked, so this step still stops the run, saying which it was.
+  if (chain.status === 4) throw new Error('The migration chain is applied, but its role checks failed: look at them (scripts/fleet/check-roles.mjs) before resuming.');
   if (chain.status !== 0) throw new Error('The migration chain stopped.');
   return 'migration chain applied';
 }

@@ -65,9 +65,21 @@ The new hash check found 36 files on the test company recorded in an earlier for
 ## Role checks (acceptance test X01)
 
 - **On synthetic data:** `node scripts/test-role-scopes-database.mjs` (also run by `npm test` through `scripts/role-scopes-database.test.mjs`) runs the real migrations in PGlite with an owner, a manager, a team lead, three agents in two teams, a person who leaves, a member removed from Sales and an outsider. It checks own, team and all on clients, follow-up tasks and conversations, exports (which are the rows a person's own reads return), the device cache (`record_cache_delta` and `record_cache_digest`) and files, and that the live checks below catch planted leaks. Widening one role on purpose makes it fail.
-- **On a live company, read-only:** `node scripts/fleet/check-roles.mjs --ref <ref>`, which the rollout runs after migrating each company and `apply-chain.mjs` runs after every run that applies (exit 4 if they fail: the release stays applied, and a person looks before anything else ships). In read-only transactions it checks that no table in the exposed schemas (`public`, `graphql_public`) is open to `anon` or `authenticated` without row security, for reading or writing, that no bucket is public except the two a company publishes on purpose (`company-public` for its profile, `company-site` for its website), that nobody signed in and a signed-in stranger see nothing, that every person who left sees nothing, and that every own-scope sales member sees only clients linked to them.
+- **On a live company, read-only:** `node scripts/fleet/check-roles.mjs --ref <ref>`, which the rollout runs after migrating each company and `apply-chain.mjs` runs after every run that applies (exit 4 if they fail: the release stays applied, and a person looks before anything else ships). In read-only transactions it checks that nothing in the exposed schemas (`public`, `graphql_public`) is open to `anon` or `authenticated` without row security, for reading or writing (a table with row security off, by a table or column grant; a view that runs as its owner; a materialized view), that `ensure_rls` is present and enabled, that no bucket is public except the two a company publishes on purpose (`company-public` for its profile, `company-site` for its website), that nobody signed in and a signed-in stranger see nothing, that every person who left sees nothing, and that every own-scope sales member sees only clients linked to them.
 
-Every stack also turns row security on by itself for a table created in `public`: the event trigger `ensure_rls` (company chain since the foundation, put back where a restore left it out by `20261205130000_ensure_rls_event_trigger.sql`; Control's chain from its own `20261205130000_ensure_rls_event_trigger.sql`). For Control, `check-roles.mjs --ref <Control's ref>` and `control-chain.mjs` after a release run Control's own check: no open table only.
+Every stack also has the event trigger `ensure_rls`, which turns row security on for a table created in `public` by `CREATE TABLE`, `CREATE TABLE … AS` or `SELECT … INTO` (company chain since the foundation, put back where a restore left it out by `20261205130000_ensure_rls_event_trigger.sql`; Control's chain from its own `20261205130000_ensure_rls_event_trigger.sql`). Both files stop the release if an `ensure_rls` is there but disabled or calling another function. The role checks fail if it is missing, disabled, or calls another function.
+
+It is a safety net, not the rule. It does not run, or does not cover:
+- DDL run as `supabase_admin` or another role supautils reserves: supautils skips event triggers for them. The restore script (`restore-company.sh`) runs as `supabase_admin`.
+- Tables created while `CREATE EXTENSION` runs.
+- `ALTER TABLE … SET SCHEMA public`, which moves a table into `public` without creating it.
+- `ALTER TABLE … DISABLE ROW LEVEL SECURITY` afterwards.
+
+So the rules stay:
+- Every file that creates a table in `public` turns row security on in the same file. `check-chain` and both chains (`apply-chain`, `control-chain`) refuse a newer file that doesn't, or that turns row security off or moves a table into `public` with `SET SCHEMA`.
+- Never run DDL in `public` as `supabase_admin`. After a restore, the role checks (`check-roles.mjs`) show anything left open.
+
+For Control, `check-roles.mjs --ref <Control's ref>` and `control-chain.mjs` after a release run Control's own check: no open table, and `ensure_rls` present and enabled.
 
 ## Export and restore (acceptance test X02)
 

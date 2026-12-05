@@ -113,6 +113,42 @@ describe('row security on new tables', () => {
     expect(checkNewTablesRls([migration(sql, after)])).toHaveLength(1);
   });
 
+  it('reads names exactly: quoted Arabic or dashed names, and "Foo" is not foo', () => {
+    const fine = ['CREATE TABLE public."عملاء" (id int);', 'ALTER TABLE public."عملاء" ENABLE ROW LEVEL SECURITY;',
+      'CREATE TABLE "my-table" (id int);', 'ALTER TABLE ONLY public."my-table" ENABLE ROW LEVEL SECURITY;',
+      'CREATE TABLE عقود (id int);', 'ALTER TABLE عقود ENABLE ROW LEVEL SECURITY;'].join('\n');
+    expect(checkNewTablesRls([migration(fine, after)])).toEqual([]);
+    expect(checkNewTablesRls([migration('CREATE TABLE "Foo" (id int);\nALTER TABLE foo ENABLE ROW LEVEL SECURITY;', after)])).toEqual([
+      `${after}_fixture.sql:1 creates public."Foo" without ALTER TABLE public."Foo" ENABLE ROW LEVEL SECURITY in the same file`,
+    ]);
+  });
+
+  it('accepts row security turned on among other actions of one ALTER, and follows a rename', () => {
+    const sql = ['CREATE TABLE public.many (id int);', 'ALTER TABLE public.many ADD COLUMN note text, ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;',
+      'CREATE TABLE public.draft (id int);', 'ALTER TABLE public.draft RENAME TO final;', 'ALTER TABLE public.final ENABLE ROW LEVEL SECURITY;'].join('\n');
+    expect(checkNewTablesRls([migration(sql, after)])).toEqual([]);
+  });
+
+  it('counts SELECT … INTO, and refuses row security turned off or a table moved into public', () => {
+    const sql = ['SELECT 1 AS x INTO public.made_by_select;', 'SELECT 1 AS x INTO TEMP scratch;',
+      'CREATE TABLE public.flip (id int);', 'ALTER TABLE public.flip ENABLE ROW LEVEL SECURITY;', 'ALTER TABLE public.flip DISABLE ROW LEVEL SECURITY;',
+      'ALTER TABLE app_private.hidden SET SCHEMA public;', 'ALTER TABLE public.older DISABLE ROW LEVEL SECURITY;'].join('\n');
+    expect(checkNewTablesRls([migration(sql, after)])).toEqual([
+      `${after}_fixture.sql:5 turns row security off on public.flip; a new file may not (DISABLE ROW LEVEL SECURITY)`,
+      `${after}_fixture.sql:6 moves app_private.hidden into public with SET SCHEMA; create it there with row security on instead`,
+      `${after}_fixture.sql:7 turns row security off on public.older; a new file may not (DISABLE ROW LEVEL SECURITY)`,
+      `${after}_fixture.sql:1 creates public.made_by_select without ALTER TABLE public.made_by_select ENABLE ROW LEVEL SECURITY in the same file`,
+      `${after}_fixture.sql:3 creates public.flip without ALTER TABLE public.flip ENABLE ROW LEVEL SECURITY in the same file`,
+    ]);
+  });
+
+  it('stops apply-chain (both chains) before anything is applied', async () => {
+    const { checkCompanyRows } = await import('./lib/apply.mjs');
+    const file = { ...migration('CREATE TABLE public.open_one (id int);', after), sha256: 'fixture' };
+    const check = checkCompanyRows({ stateRows: [{ tables: 0, ledger: false, moved: false }], appliedRows: [], chain: [file], ref: 'fakelocalproject0000' });
+    expect(check.stops).toContain(`${after}_fixture.sql:1 creates public.open_one without ALTER TABLE public.open_one ENABLE ROW LEVEL SECURITY in the same file`);
+  });
+
   it('passes both current chains', () => {
     expect(checkNewTablesRls(readChain())).toEqual([]);
     expect(checkNewTablesRls(readChain(CONTROL_MIGRATIONS_DIR))).toEqual([]);

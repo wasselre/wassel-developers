@@ -20,12 +20,15 @@
  *     one main button, never a chosen period or chip; the open period is the standard choice button, sand with an earth
  *     border, «آخر 90 يومًا» in Latin digits, and so is «طريقة النسبة» under the details, 44 px on a phone; no
  *     Arabic-Indic digit anywhere on the page (B1.2, B1.3, B6.1, P1.2, B3.2);
+ *   - Results reads the cost report once on a fresh load: «تفاصيل كل حملة…» starts from the page's report, and only
+ *     the other attribution model reads again (counted with the preview's read-order panel);
  *   - Paid ads with its campaign rows has one earth fill, the section header's main button «حملة جديدة», and no row
  *     action is earth: a row's «تشغيل» is secondary (MC-UI-1, MC-RV-2);
  *   - Social › Post results refreshes synthetic automatic-publishing and Meta numbers through one action and shows
  *     their combined note, source and Riyadh as-of time in Latin digits; the workspace preview opens that same real
  *     screen with only performance.view.
  * Requests to any other origin are refused, so nothing leaves the machine. Exits 1 on failure.
+ * `--results-only` runs only the Results page's checks.
  */
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -553,6 +556,44 @@ async function checkResultsPeriods(page, origin, width, lang) {
 }
 
 /**
+ * Results reads the cost report once on a fresh load: the page reads it, and «تفاصيل كل حملة…» starts from that same
+ * report instead of asking for it again. Counted with the preview's own read-order panel, which holds each report read
+ * until it is settled. Choosing the other attribution model still reads (once).
+ */
+async function checkResultsReadsOnce(page, origin) {
+  const label = 'marketing-results-reads-once-1366-en';
+  await openWorkspace(page, origin, 1366, 'en', '/m');
+  await page.getByRole('button', { name: 'Read-order checks', exact: true }).click();
+  const panel = page.getByTestId('async-identity-controls');
+  await panel.getByLabel('Hold report reads').check();
+  const held = panel.locator('li');
+  const heldNow = async (count, why) => {
+    await page.waitForTimeout(600); // time for a second read to start, if one were coming
+    const reads = await held.allInnerTexts();
+    if (reads.length !== count) throw new Error(`${label}: ${why}: ${reads.length} report read(s) held, not ${count}: ${JSON.stringify(reads)}`);
+    return reads;
+  };
+  await panel.getByRole('button', { name: 'Results and reservation cost', exact: true }).click();
+  await held.first().waitFor({ state: 'visible', timeout: 10000 });
+  const [first] = await heldNow(1, 'opening /m/results');
+  if (!first.includes('Last touch')) throw new Error(`${label}: the page's read is «${first}», not the last-touch report`);
+  await held.first().getByRole('button', { name: 'Resolve', exact: true }).click();
+  await page.locator('.mw-page table').first().waitFor({ state: 'visible', timeout: 10000 });
+  await heldNow(0, 'after the page\'s own read was settled');
+  await page.locator('.mw-history > summary').click();
+  await page.locator('.mw-history table').first().waitFor({ state: 'visible', timeout: 10000 });
+  await heldNow(0, 'opening «Each campaign, its reservations and corrections»');
+  await page.getByRole('radiogroup', { name: 'How reservations are credited', exact: true }).getByRole('radio', { name: 'The client’s first touch', exact: true }).click();
+  await held.first().waitFor({ state: 'visible', timeout: 10000 });
+  const [other] = await heldNow(1, 'choosing the first-touch model');
+  if (!other.includes('First touch')) throw new Error(`${label}: choosing first touch read «${other}»`);
+  await held.first().getByRole('button', { name: 'Resolve', exact: true }).click();
+  await heldNow(0, 'after the first-touch read was settled');
+  await page.getByRole('button', { name: 'Read-order checks', exact: true }).click(); // closing the panel releases any held read
+  console.log(`ok ${label}: one report read on a fresh load (last touch), none when the details open, one for first touch`);
+}
+
+/**
  * MC-UI-1, MC-RV-2: Paid ads (/m/campaigns, with Meta's campaigns and their row actions) has exactly one earth fill,
  * and it is the page's main button: a primary-styled button or link in the section header, outside every row, whose
  * text is exactly «حملة جديدة» / "New campaign". A row's «تشغيل» is a secondary button (P1.2).
@@ -629,6 +670,18 @@ async function main() {
     await page.route((url) => url.origin !== server.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/rest/'), (route) => route.abort());
     // Every top-bar case is checked before failing, so one run lists all of them.
     const failures = [];
+    // --results-only: only the Results page's checks (its periods and attribution choice, and its one report read).
+    if (process.argv.includes('--results-only')) {
+      for (const lang of ['ar', 'en']) {
+        for (const width of [...new Set([PHONE_WIDTH, 1366])]) {
+          try { await checkResultsPeriods(page, server.origin, width, lang); } catch (error) { failures.push(error.message); console.log(`FAIL ${error.message}`); }
+        }
+      }
+      try { await checkResultsReadsOnce(page, server.origin); } catch (error) { failures.push(error.message); console.log(`FAIL ${error.message}`); }
+      if (failures.length) throw new Error(`${failures.length} Results checks failed:\n  ${failures.join('\n  ')}`);
+      console.log('Marketing Results rendered checks passed.');
+      return;
+    }
     for (const lang of ['ar', 'en']) {
       for (const width of TOP_WIDTHS) {
         for (const spec of TOP_PAGES) {
@@ -645,6 +698,7 @@ async function main() {
         }
       }
     }
+    try { await checkResultsReadsOnce(page, server.origin); } catch (error) { failures.push(error.message); console.log(`FAIL ${error.message}`); }
     if (failures.length) throw new Error(`${failures.length} top-bar, Results or sweep checks failed:\n  ${failures.join('\n  ')}`);
     for (const lang of ['ar', 'en']) {
       for (const width of [390, 350, 1366]) await checkPaidAds(page, server.origin, width, lang);

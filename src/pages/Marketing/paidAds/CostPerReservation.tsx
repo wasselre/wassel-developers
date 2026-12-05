@@ -6,7 +6,7 @@
  * reservations behind it, read by the same rules; a person holding attribution.override can
  * correct which campaign one is credited to, and the original stays beside the correction.
  */
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, Info, Loader2, PencilLine } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
@@ -21,24 +21,36 @@ import { costReportLines } from '../workspace/results';
 import { createRequestOwner } from '../workspace/requestIdentity';
 
 const TONE = { known: 'success', partial: 'attention', unknown: 'danger' } as const;
+const reportKeyOf = (from: string, to: string, model: AttributionModel) => `${from}\u0001${to}\u0001${model}`;
 
-export function CostPerReservation({ days, campaignIds, projectLabel }: { days: number; campaignIds?: readonly string[]; projectLabel?: string }) {
+/**
+ * A report the page has already read for this section's period and model. /m/results reads the «last» model for its
+ * own table first; given here, it is shown as it is instead of being read a second time. It counts only for this
+ * section's first read: another model, «Try again» or a correction reads afresh, as before.
+ */
+export interface ReadReport { from: string; to: string; model: AttributionModel; report: CostReport }
+
+export function CostPerReservation({ days, campaignIds, projectLabel, alreadyRead }: { days: number; campaignIds?: readonly string[]; projectLabel?: string; alreadyRead?: ReadReport }) {
   const isAr = useAppStore((s) => s.language) === 'ar';
   const t = (ar: string, en: string) => (isAr ? ar : en);
   const api = useContext(CostReportApiContext);
   const [model, setModel] = useState<AttributionModel>('last');
   const [requests] = useState(() => createRequestOwner<string>());
-  const [reportState, setReportState] = useState<{ key: string; report: CostReport } | null>(null);
+  const [reportState, setReportState] = useState<{ key: string; report: CostReport } | null>(() => alreadyRead
+    ? { key: reportKeyOf(alreadyRead.from, alreadyRead.to, alreadyRead.model), report: alreadyRead.report } : null);
+  // The key of the report the page gave, until this section reads one itself.
+  const given = useRef(reportState?.key ?? null);
   const [errorState, setErrorState] = useState<{ key: string; body: string } | null>(null);
   const [open, setOpen] = useState<{ campaign?: string; meta?: string } | null>(null);
   const period = useMemo(() => periodEndingToday(days, riyadhDay(new Date())), [days]);
-  const reportKey = `${period.from}\u0001${period.to}\u0001${model}`;
+  const reportKey = reportKeyOf(period.from, period.to, model);
   const report = reportState?.key === reportKey ? reportState.report : null;
   const error = errorState?.key === reportKey ? errorState.body : '';
 
   const load = useCallback(async () => {
     const ticket = requests.begin(reportKey);
     if (!ticket) return;
+    given.current = null;
     setReportState(null); setErrorState(null);
     const outcome = await requests.run(ticket, () => api.report(period.from, period.to, model));
     if (outcome.status === 'stale') return;
@@ -49,7 +61,7 @@ export function CostPerReservation({ days, campaignIds, projectLabel }: { days: 
     requests.activate(reportKey);
     return () => requests.invalidate();
   }, [requests, reportKey]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { if (given.current !== reportKey) void load(); }, [load, reportKey]);
   const scopeKey = campaignIds?.join('\u0001');
   useEffect(() => { setOpen(null); }, [scopeKey]);
 

@@ -26,7 +26,7 @@ interface AccountRow {
   entity_type: 'user' | 'profile' | 'role';
   entity_id: string;
   entity_label: string | null;
-  action: 'created' | 'updated' | 'deleted' | 'deactivated' | 'activated';
+  action: 'created' | 'updated' | 'deleted' | 'deactivated' | 'activated' | 'redacted';
   before: unknown;
   after: unknown;
   at: string;
@@ -91,7 +91,7 @@ function AuditStreams() {
     const results = await Promise.allSettled(tasks.map(async (task) => {
       if (!supabase) throw new Error('Audit source unavailable');
       const { data, error } = task.source === 'accounts'
-        ? await supabase.from('audit_log').select('*').order('at', { ascending: false }).range(task.from, task.from + PAGE_SIZE - 1)
+        ? await supabase.from('audit_log').select('*').order('at', { ascending: false }).order('id', { ascending: false }).range(task.from, task.from + PAGE_SIZE - 1)
         : await supabase.from('app_access_audit').select('id, at, actor_user_id, action, payload, workspace:app_workspaces(name_en, name_ar)')
           .order('at', { ascending: false }).range(task.from, task.from + PAGE_SIZE - 1);
       if (error) throw error;
@@ -206,6 +206,7 @@ function actionWord(action: AccountRow['action'], isAr: boolean): string {
     case 'deleted': return 'حذف';
     case 'deactivated': return 'تعطيل';
     case 'activated': return 'تفعيل';
+    case 'redacted': return 'حجب البيانات';
   }
 }
 

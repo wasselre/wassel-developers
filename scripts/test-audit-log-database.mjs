@@ -1,5 +1,6 @@
 // Local PGlite checks for migration 20261205100000_audit_log_in_database: the database writes the audit log for
-// users, profiles and roles, whoever makes the change and however, and nobody can change or remove a row. The
+// users, profiles and roles, whoever makes the change and however, keeping as little personal data as it can; nobody
+// can change or remove a row, and only the owner-run redaction can blank a person's data. The
 // tables, rules, grants and guards below are copied in shape from the company stacks (all of them match), then the
 // migration runs as it would there. Synthetic data only.
 import { PGlite } from '@electric-sql/pglite';
@@ -134,6 +135,7 @@ const refused = async (authUid, role, sql, pattern, message) => {
 };
 const rows = async () => (await db.query('SELECT * FROM public.audit_log ORDER BY id')).rows;
 const newest = async () => (await rows()).at(-1);
+const same = (actual, expected) => JSON.stringify(actual) === JSON.stringify(expected);
 let count = (await rows()).length;
 const expectNew = async (n, message) => { const now = (await rows()).length; check(now === count + n, `${message}: ${now - count} new rows, not ${n}`); count = now; };
 
@@ -143,7 +145,7 @@ await expectNew(1, 'deactivating by a users.manage holder');
 let row = await newest();
 check(row.actor_auth_uid === MANAGER_AUTH && row.actor_email === 'manager@example.invalid', 'the actor is the signed-in manager');
 check(row.entity_type === 'user' && row.entity_id === TARGET && row.entity_label === 'target@example.invalid' && row.action === 'deactivated', 'deactivated, with the user and its email');
-check(row.before.is_active === true && row.after.is_active === false && row.after.name_en === 'TEST target', 'before and after are the database rows');
+check(same(row.before, { id: TARGET, is_active: true }) && same(row.after, { id: TARGET, is_active: false }), `before and after keep only the id and what changed: ${JSON.stringify([row.before, row.after])}`);
 
 await as(MANAGER_AUTH, 'authenticated', `UPDATE public.users SET is_active = true WHERE id = '${TARGET}'`);
 await expectNew(1, 'activating');
@@ -152,7 +154,7 @@ check((await newest()).action === 'activated', 'activated is its own action');
 await as(MANAGER_AUTH, 'authenticated', `UPDATE public.users SET name_en = 'TEST target renamed' WHERE id = '${TARGET}'`);
 await expectNew(1, 'renaming');
 row = await newest();
-check(row.action === 'updated' && row.before.name_en === 'TEST target' && row.after.name_en === 'TEST target renamed', 'a rename is updated, with both names');
+check(row.action === 'updated' && same(row.before, { id: TARGET, name_en: 'TEST target' }) && same(row.after, { id: TARGET, name_en: 'TEST target renamed' }), 'a rename is updated, with only the two names');
 
 // 2. An update that changes nothing but updated_at writes nothing (the store's upserts do this on every save).
 const stampBefore = (await db.query(`SELECT updated_at FROM public.users WHERE id = '${TARGET}'`)).rows[0].updated_at;
@@ -173,20 +175,23 @@ await expectNew(0, 'refused changes');
 await as(MANAGER_AUTH, 'authenticated', `INSERT INTO public.users(id, email, name_en, profile_id) VALUES ('${NEWCOMER}', 'new@example.invalid', 'TEST newcomer', '${STAFF}')`);
 await expectNew(1, 'creating');
 row = await newest();
-check(row.action === 'created' && row.before === null && row.after.email === 'new@example.invalid', 'created: no before, the new row after');
+check(row.action === 'created' && row.before === null && same(row.after, { id: NEWCOMER, is_active: true, profile_id: STAFF }) && row.entity_label === 'new@example.invalid',
+  `created: no before; after keeps only id, profile and active, the label says who: ${JSON.stringify(row.after)}`);
 await as(MANAGER_AUTH, 'authenticated', `DELETE FROM public.users WHERE id = '${NEWCOMER}'`);
 await expectNew(1, 'deleting');
 row = await newest();
-check(row.action === 'deleted' && row.before.email === 'new@example.invalid' && row.after === null && row.entity_label === 'new@example.invalid', 'deleted: the old row before, nothing after');
+check(row.action === 'deleted' && same(row.before, { id: NEWCOMER, is_active: true, profile_id: STAFF }) && row.after === null && row.entity_label === 'new@example.invalid',
+  `deleted: before keeps only id, profile and active, nothing after: ${JSON.stringify(row.before)}`);
 
 // 5. No one signed in (a script, a job, the service role): recorded, with the actor "system".
 await as(null, 'service_role', `UPDATE public.users SET invited_at = now() WHERE id = '${TARGET}'`);
 await expectNew(1, 'a service-role change');
 row = await newest();
-check(row.actor_auth_uid === null && row.actor_email === 'system' && row.action === 'updated', 'a change with no one signed in is by "system"');
+check(row.actor_auth_uid === null && row.actor_email === 'system' && row.action === 'updated' && same(Object.keys(row.after), ['id', 'invited_at']), 'a change with no one signed in is by "system"');
 await db.exec(`UPDATE public.users SET phone = '0500000000' WHERE id = '${TARGET}'`);
 await expectNew(1, 'a change made directly in the database');
-check((await newest()).actor_email === 'system', 'a direct database change is by "system" too');
+row = await newest();
+check(row.actor_email === 'system' && same(row.before, { id: TARGET, phone: null }) && same(row.after, { id: TARGET, phone: '0500000000' }), 'a direct database change is by "system" too, with only the phone');
 
 // 6. Profiles and roles (only owners may change them), with their labels.
 await as(OWNER_AUTH, 'authenticated', `INSERT INTO public.roles(id, label_ar, label_en, key) VALUES ('${ROLE}', 'دور تجريبي', 'TEST role', 'test')`);
@@ -223,10 +228,94 @@ check((await as(OWNER_AUTH, 'authenticated', 'SELECT count(*)::int n FROM public
 check((await as(VIEWER_AUTH, 'authenticated', 'SELECT count(*)::int n FROM public.audit_log')).rows[0].n === total, 'an audit.view holder reads every row');
 check((await as(MANAGER_AUTH, 'authenticated', 'SELECT count(*)::int n FROM public.audit_log')).rows[0].n === 0, 'users.manage alone does not read the log');
 
-// 9. The rows from before are untouched, and are still the first rows.
+// 9. Privileges: signed-in people only read (row security decides what); nothing else for anyone, table or sequence.
+const tablePrivileges = (await db.query(`SELECT r AS role, p AS privilege FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) r,
+  unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER']) p WHERE has_table_privilege(r, 'public.audit_log', p)`)).rows;
+check(same(tablePrivileges, [{ role: 'authenticated', privilege: 'SELECT' }]), `only SELECT, only for signed-in people: ${JSON.stringify(tablePrivileges)}`);
+const sequencePrivileges = (await db.query(`SELECT r FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) r, unnest(ARRAY['USAGE', 'SELECT', 'UPDATE']) p
+  WHERE has_sequence_privilege(r, 'public.audit_log_id_seq', p)`)).rows;
+check(sequencePrivileges.length === 0, `no client privilege on the sequence: ${JSON.stringify(sequencePrivileges)}`);
+const policies = (await db.query(`SELECT policyname AS name, cmd FROM pg_policies WHERE schemaname = 'public' AND tablename = 'audit_log' ORDER BY 1`)).rows;
+check(same(policies, [{ name: 'app_account_boundary', cmd: 'ALL' }, { name: 'app_foundation_administrator', cmd: 'SELECT' }, { name: 'app_permission_read', cmd: 'SELECT' },
+  { name: 'audit_log_admin_read', cmd: 'SELECT' }]), `no insert policy left, the owners' policy only reads: ${JSON.stringify(policies)}`);
+const executable = (await db.query(`SELECT r, f FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) r,
+  unnest(ARRAY['app_private.audit_write()', 'app_private.audit_log_append_only()', 'app_private.audit_redact(text, text)']) f WHERE has_function_privilege(r, f, 'EXECUTE')`)).rows;
+check(executable.length === 0, `no client role can run the audit functions: ${JSON.stringify(executable)}`);
+await refused(null, 'anon', 'SELECT count(*) FROM public.audit_log', /permission denied/, 'anon cannot read the log');
+
+// 10. The rows from before are untouched, and are still the first rows.
 check(JSON.stringify((await rows()).slice(0, 2)) === legacyBefore, 'the rows written before the migration are unchanged');
 
-// 10. The migration again refuses to run twice (it creates, never replaces), so a re-run cannot double the triggers.
+// 11. Redaction (PDPL): only the table owner (or a fleet script as it) can blank a person's data; it can do nothing else.
+await as(OWNER_AUTH, 'authenticated', `UPDATE public.users SET name_en = 'TEST manager renamed' WHERE id = '${MANAGER}'`);
+await expectNew(1, 'an owner renaming the manager');
+for (const [who, role] of [[OWNER_AUTH, 'authenticated'], [MANAGER_AUTH, 'authenticated'], [null, 'service_role'], [null, 'anon']]) {
+  await refused(who, role, `SELECT app_private.audit_redact('user', '${MANAGER}')`, /permission denied/, `${role} ${who ?? ''} cannot redact`);
+}
+await expectNew(0, 'refused redactions');
+const snapshot = await rows();
+const managerActed = snapshot.filter((r) => r.actor_auth_uid === MANAGER_AUTH).length;
+check(managerActed >= 5, `the manager acted on several rows (${managerActed})`);
+const redacted = (await db.query(`SELECT app_private.audit_redact('user', '${MANAGER}') AS n`)).rows[0].n;
+await expectNew(1, 'one redacted row');
+let after = await rows();
+check(redacted === 1 + managerActed, `rows changed: ${redacted}, expected ${1 + managerActed}`);
+const aboutManager = after.filter((r) => r.entity_id === MANAGER && r.action !== 'redacted');
+check(aboutManager.length === 1 && aboutManager[0].entity_label === null && same(aboutManager[0].before, { id: MANAGER, name_en: null })
+  && same(aboutManager[0].after, { id: MANAGER, name_en: null }) && aboutManager[0].actor_email === 'owner@example.invalid',
+  `the manager's own row: label and values blanked, the owner who acted kept: ${JSON.stringify(aboutManager)}`);
+check(after.filter((r) => r.actor_auth_uid === MANAGER_AUTH).every((r) => r.actor_email === null), 'the manager\'s email is gone from the rows they made');
+check(snapshot.every((was) => { const now = after.find((r) => r.id === was.id);
+  return was.entity_id === MANAGER || was.actor_auth_uid === MANAGER_AUTH ? same({ ...now, actor_email: null, entity_label: null, before: null, after: null }, { ...was, actor_email: null, entity_label: null, before: null, after: null })
+    : same(now, was); }), 'every other row, and every other column, is unchanged');
+check(after.filter((r) => r.actor_auth_uid === MANAGER_AUTH).every((r) => { const was = snapshot.find((s) => s.id === r.id);
+  return r.entity_id === MANAGER || (same(r.before, was.before) && same(r.after, was.after) && r.entity_label === was.entity_label); }),
+  'other people\'s data in the rows the manager made stays');
+row = await newest();
+check(row.action === 'redacted' && row.entity_type === 'user' && row.entity_id === MANAGER && row.actor_email === 'system' && row.entity_label === null
+  && same(row.after, { rows: 1, actor_rows: managerActed }), `the redacted row: ${JSON.stringify(row)}`);
+
+// The older browser rows about the target are redacted too (their own shape: {"name": ...}).
+await db.query(`SELECT app_private.audit_redact('user', '${TARGET}')`);
+await expectNew(1, 'redacting the target');
+after = await rows();
+check(after.slice(0, 2).every((r) => r.entity_label === null && same(r.before ?? { name: null }, { name: null }) && same(r.after, { name: null }) && r.actor_email === 'owner@example.invalid'),
+  `the older rows lose the target's name and email, not the owner who acted: ${JSON.stringify(after.slice(0, 2))}`);
+check(after.filter((r) => r.entity_id === TARGET && r.action !== 'redacted').every((r) => r.entity_label === null
+  && [r.before, r.after].every((j) => j === null || Object.entries(j).every(([k, v]) => v === null || ['id', 'profile_id', 'is_active'].includes(k)))),
+  'every row about the target keeps only id, profile and active');
+
+// The redaction flag is gone once the function returns, and even with it on, nothing but blanking that entity passes.
+const asOwnerWithFlag = async (flag, sql) => {
+  await db.exec('BEGIN');
+  try { await db.query("SELECT set_config('app.audit_redact', $1, true)", [flag]); await db.exec(sql); return null; }
+  catch (error) { return error; } finally { await db.exec('ROLLBACK'); }
+};
+let error = null; try { await db.exec(`UPDATE public.audit_log SET entity_label = NULL WHERE entity_id = '${NEWCOMER}'`); } catch (caught) { error = caught; }
+check(error && /audit_log_append_only/.test(error.message), 'after redact() returns, the table owner is refused again');
+const flag = `user:${NEWCOMER}`;
+check(await asOwnerWithFlag(flag, `UPDATE public.audit_log SET entity_label = NULL, before = NULL WHERE entity_id = '${NEWCOMER}'`) === null, 'with the flag, blanking that entity passes (rolled back)');
+for (const [sql, what] of [
+  [`UPDATE public.audit_log SET action = 'x' WHERE entity_id = '${NEWCOMER}'`, 'change the action'],
+  [`UPDATE public.audit_log SET at = now() WHERE entity_id = '${NEWCOMER}'`, 'change the time'],
+  [`UPDATE public.audit_log SET actor_auth_uid = NULL WHERE entity_id = '${NEWCOMER}'`, 'change the actor id'],
+  [`UPDATE public.audit_log SET entity_id = 'x' WHERE entity_id = '${NEWCOMER}'`, 'move a row to another entity'],
+  [`UPDATE public.audit_log SET entity_label = 'TEST someone else' WHERE entity_id = '${NEWCOMER}'`, 'write a new label'],
+  [`UPDATE public.audit_log SET actor_email = 'x@example.invalid' WHERE entity_id = '${NEWCOMER}'`, 'write a new actor email'],
+  [`UPDATE public.audit_log SET after = after || '{"note": "x"}' WHERE entity_id = '${NEWCOMER}' AND after IS NOT NULL`, 'add a key'],
+  [`UPDATE public.audit_log SET before = jsonb_set(before, '{is_active}', 'false') WHERE entity_id = '${NEWCOMER}' AND before IS NOT NULL`, 'change a value'],
+  [`UPDATE public.audit_log SET entity_label = NULL WHERE entity_type = 'role'`, 'blank another entity'],
+  [`DELETE FROM public.audit_log WHERE entity_id = '${NEWCOMER}'`, 'delete'],
+  [`TRUNCATE public.audit_log`, 'truncate'],
+]) {
+  const caught = await asOwnerWithFlag(flag, sql);
+  check(caught && /audit_log_append_only/.test(caught.message), `even with the flag, the table owner cannot ${what} (got: ${caught ? caught.message : 'no error'})`);
+}
+error = null; try { await db.query(`SELECT app_private.audit_redact('nobody', 'x')`); } catch (caught) { error = caught; }
+check(error && /give an entity type/.test(error.message), 'redact refuses an unknown entity type');
+await expectNew(0, 'refused or rolled-back changes');
+
+// 12. The migration again refuses to run twice (it creates, never replaces), so a re-run cannot double the triggers.
 let rerun = null;
 try { await db.exec(readFileSync('supabase/migrations/20261205100000_audit_log_in_database.sql', 'utf8')); } catch (caught) { rerun = caught; }
 await db.exec('ROLLBACK').catch(() => {});

@@ -42,8 +42,10 @@ const api: CompanyProfileApi = {
   stampUrl: async () => { calls.push({ action: 'stamp-read' }); await delay(); refuse('stamp-read'); return svg; },
   logoUrl: (profile) => profile.logo_path,
 };
+// The second row is a change with no one signed in: the database records its actor as "system".
 const accounts = Array.from({ length: scenario === 'paging' ? 103 : 3 }, (_, i) => ({
-  id: i + 1, at: new Date(Date.UTC(2026, 10, 19, 12, -i * 2)).toISOString(), actor_auth_uid: 'synthetic-owner', actor_email: 'audit@example.invalid',
+  id: i + 1, at: new Date(Date.UTC(2026, 10, 19, 12, -i * 2)).toISOString(),
+  actor_auth_uid: i === 1 ? null : 'synthetic-owner', actor_email: i === 1 ? 'system' : 'audit@example.invalid',
   entity_type: 'user', entity_id: 'synthetic-person', entity_label: `TEST account change ${i + 1}`, action: 'updated', before: { name: 'TEST before' }, after: { name: 'TEST after' },
 }));
 const workspaces = Array.from({ length: scenario === 'paging' ? 103 : 3 }, (_, i) => ({

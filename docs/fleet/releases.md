@@ -97,6 +97,29 @@ pg_cron keeps a row for every run of every job and never deletes them: the test 
 
 **Proof (2026-11-03, before any release):** `src/lib/health/cronHistory.database.test.ts` checks the rules on a stand-in run table (7 tests, and two deliberately broken versions of the rule each fail 3 of them). Tried on the test company in a transaction that rolled back: the job was scheduled to run as `postgres`, like every other job there; the 7-day window found nothing, as the company is two days old; a one-day window removed 9,270 of the 18,257 runs, exactly the finished ones older than a day, while every job kept its newest 10 and every run from the last day; `plpgsql_check` found nothing. A read-only check afterwards found no job, no function and all 18,257 runs. It runs on a company only once a release applies the migration.
 
+## Maintenance on audit_log
+
+Since `20261205100000_audit_log_in_database.sql`, the database writes `public.audit_log` itself (triggers `zz_app_audit` on `users`, `profiles` and `roles`), and the trigger `audit_log_append_only` refuses every UPDATE, DELETE and TRUNCATE on it. Signed-in people can only read it, as row security allows.
+
+- **Removing a person's data (PDPL):** don't edit rows. Redaction runs **last**, as a named step (for example `node scripts/db.mjs --write --step audit-redact:<ticket>`):
+  1. Delete the person: their `public.users` row (the delete writes one last `deleted` row, which keeps their `auth_uid` so step 3 can find what they did). Anonymising the row is not enough: it keeps the id, and any later change would write the data again, so redaction refuses while the row exists.
+  2. Remove their login (`auth.users`).
+  3. `SELECT app_private.audit_redact('user', '<users.id>');` It sets that person's label and every value in before and after to null, except the opaque ids and flags (`id`, `profile_id`, `is_active`, `auth_uid`); sets their actor email to null on the rows they made (found by those auth ids and their emails, without case); and records one `redacted` row with the counts. It refuses an id that isn't a uuid, an id whose `users` row still exists, and an id the log knows nothing about, and writes nothing when it refuses. Only the table owner can run it; the app and every key can't. Profiles and roles work the same way, with `'profile'` or `'role'`, after their row is deleted.
+  4. Check, read-only, that nothing of theirs is left (both counts must be 0):
+     ```sql
+     SELECT count(*) FILTER (WHERE entity_label IS NOT NULL) AS labels_left,
+            count(*) FILTER (WHERE strpos(lower(coalesce(actor_email, '') || ' ' || coalesce(before::text, '') || ' ' || coalesce(after::text, '')), lower('<their email>')) > 0
+                             OR strpos(coalesce(before::text, '') || coalesce(after::text, ''), '<their name or phone>') > 0) AS mentions_left
+     FROM public.audit_log
+     WHERE (entity_type = 'user' AND entity_id = '<users.id>' AND action <> 'redacted')
+        OR strpos(lower(coalesce(actor_email, '')), lower('<their email>')) > 0;
+     ```
+- **The trigger doesn't stop the database's own administrators.** The table owner (`postgres`) or a superuser can switch it off with `ALTER TABLE ... DISABLE TRIGGER`, or skip it with `session_replication_role = replica` (the restore and catch-up scripts do this while inserting). Anything else that changes or removes audit rows is maintenance:
+  1. Get the head's yes first, naming the rows and the reason.
+  2. Do it in one transaction: `BEGIN; ALTER TABLE public.audit_log DISABLE TRIGGER audit_log_append_only; <the change>; ALTER TABLE public.audit_log ENABLE TRIGGER audit_log_append_only; COMMIT;` ALTER TABLE ... DISABLE TRIGGER takes a SHARE ROW EXCLUSIVE lock on `audit_log`: reads go on, but every write to `audit_log`, and with it every change to `users`, `profiles` and `roles` (their triggers write there), waits until COMMIT. Keep the transaction short. If anything fails, the whole transaction rolls back and the trigger stays on.
+  3. Check afterwards that `tgenabled = 'O'` for `audit_log_append_only`, `audit_log_append_only_truncate` and the three `zz_app_audit` triggers.
+- **Undoing the change** (only with the head's yes) ships as a new forward migration through apply-chain, never by hand. It drops the five triggers (`zz_app_audit` on `users`, `profiles` and `roles`; `audit_log_append_only` and `audit_log_append_only_truncate` on `audit_log`) and the functions `app_private.audit_write()`, `app_private.audit_log_append_only()` and `app_private.audit_redact(text, text)`. The rows stay, and the grants and policies stay as this migration left them (signed-in people read; no client writes). The browser no longer writes rows, so nothing is recorded until a new migration says how.
+
 ## Known limits
 
 - The schema comparison covers the company's own schemas (`public`, `app_private`), storage policies and buckets, and scheduled jobs. Supabase's own schemas and server environment variables are not compared.

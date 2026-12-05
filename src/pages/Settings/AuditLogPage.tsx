@@ -26,7 +26,7 @@ interface AccountRow {
   entity_type: 'user' | 'profile' | 'role';
   entity_id: string;
   entity_label: string | null;
-  action: 'created' | 'updated' | 'deleted' | 'deactivated' | 'activated';
+  action: 'created' | 'updated' | 'deleted' | 'deactivated' | 'activated' | 'redacted';
   before: unknown;
   after: unknown;
   at: string;
@@ -91,9 +91,9 @@ function AuditStreams() {
     const results = await Promise.allSettled(tasks.map(async (task) => {
       if (!supabase) throw new Error('Audit source unavailable');
       const { data, error } = task.source === 'accounts'
-        ? await supabase.from('audit_log').select('*').order('at', { ascending: false }).range(task.from, task.from + PAGE_SIZE - 1)
+        ? await supabase.from('audit_log').select('*').order('at', { ascending: false }).order('id', { ascending: false }).range(task.from, task.from + PAGE_SIZE - 1)
         : await supabase.from('app_access_audit').select('id, at, actor_user_id, action, payload, workspace:app_workspaces(name_en, name_ar)')
-          .order('at', { ascending: false }).range(task.from, task.from + PAGE_SIZE - 1);
+          .order('at', { ascending: false }).order('id', { ascending: false }).range(task.from, task.from + PAGE_SIZE - 1);
       if (error) throw error;
       if (data === null) throw new Error('Audit source unavailable');
       return data;
@@ -131,9 +131,12 @@ function AuditStreams() {
       const user = id ? users.find((candidate) => candidate.id === id) : undefined;
       return user ? (isAr ? user.name_ar || user.name_en : user.name_en || user.name_ar) || user.email : someone;
     };
+    // The database writes these rows; a change made with no one signed in (a script, a job) has the actor "system".
+    const system = isAr ? 'النظام' : 'System';
     const fromAccounts: Entry[] = accounts.map((row) => ({
       key: `a${row.id}`, source: 'accounts', at: row.at, tone: row.action, verb: actionWord(row.action, isAr),
-      kind: entityWord(row.entity_type, isAr), subject: row.entity_label || row.entity_id, actor: row.actor_email ?? '—',
+      kind: entityWord(row.entity_type, isAr), subject: row.entity_label || row.entity_id,
+      actor: row.actor_auth_uid === null && row.actor_email === 'system' ? system : row.actor_email ?? '—',
       details: [[isAr ? 'قبل' : 'Before', row.before], [isAr ? 'بعد' : 'After', row.after]],
     }));
     const fromWorkspaces: Entry[] = workspaces.map((row) => {
@@ -203,6 +206,7 @@ function actionWord(action: AccountRow['action'], isAr: boolean): string {
     case 'deleted': return 'حذف';
     case 'deactivated': return 'تعطيل';
     case 'activated': return 'تفعيل';
+    case 'redacted': return 'حجب البيانات';
   }
 }
 

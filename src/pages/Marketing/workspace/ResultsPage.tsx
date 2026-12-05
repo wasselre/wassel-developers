@@ -125,9 +125,10 @@ export function ResultsPage() {
             {!s.project && report.unattributed.signed > 0 && <p className="app-muted">{text(`حجوزات موقّعة في الفترة لا ترتبط بأي حملة: ${n(true, report.unattributed.signed)}`, `Signed reservations in the period not linked to any campaign: ${report.unattributed.signed}`)}</p>}
             <details className="mw-history">
               <summary>{text('تفاصيل كل حملة، والحجوزات، والتصحيحات', 'Each campaign, its reservations and corrections')}</summary>
-              {/* The section starts from the report this page just read (same period, «last» model), so a fresh load reads it once. */}
+              {/* The section starts from the report this page just read (same period, «last» model), so a fresh load reads it once.
+                  The section is drawn only once that report is here, and a new period draws it afresh, so each mount gets the right one. */}
               <CostPerReservation days={days} campaignIds={scopedCampaignIds} projectLabel={s.project ? s.projectName(s.project) : undefined}
-                alreadyRead={{ from: period.from, to: period.to, model: 'last', report }} />
+                alreadyRead={report} />
             </details>
           </>
         )}

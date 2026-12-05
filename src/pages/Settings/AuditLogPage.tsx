@@ -93,7 +93,7 @@ function AuditStreams() {
       const { data, error } = task.source === 'accounts'
         ? await supabase.from('audit_log').select('*').order('at', { ascending: false }).order('id', { ascending: false }).range(task.from, task.from + PAGE_SIZE - 1)
         : await supabase.from('app_access_audit').select('id, at, actor_user_id, action, payload, workspace:app_workspaces(name_en, name_ar)')
-          .order('at', { ascending: false }).range(task.from, task.from + PAGE_SIZE - 1);
+          .order('at', { ascending: false }).order('id', { ascending: false }).range(task.from, task.from + PAGE_SIZE - 1);
       if (error) throw error;
       if (data === null) throw new Error('Audit source unavailable');
       return data;

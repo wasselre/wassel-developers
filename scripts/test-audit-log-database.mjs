@@ -105,10 +105,11 @@ INSERT INTO public.users(id, email, name_en, profile_id, auth_uid) VALUES
   ('${ids(6)}', 'viewer@example.invalid', 'TEST viewer', '${STAFF}', '${VIEWER_AUTH}');
 INSERT INTO public.app_system_owners VALUES ('${OWNER}'), ('${OTHER_OWNER}');
 INSERT INTO app_private.test_permissions VALUES ('${MANAGER_AUTH}', 'technical', 'users.manage'), ('${VIEWER_AUTH}', 'technical', 'audit.view');
--- Two rows the browser wrote before: they must come through untouched.
+-- Three rows the browser wrote before: they must come through untouched.
 INSERT INTO public.audit_log(actor_auth_uid, actor_email, entity_type, entity_id, entity_label, action, before, after, at) VALUES
   ('${OWNER_AUTH}', 'owner@example.invalid', 'user', '${TARGET}', 'target@example.invalid', 'created', NULL, '{"name":"TEST old"}', '2026-11-19T10:48:23Z'),
-  ('${OWNER_AUTH}', 'owner@example.invalid', 'user', '${TARGET}', 'target@example.invalid', 'updated', '{"name":"TEST old"}', '{"name":"TEST older"}', '2026-11-29T08:14:32Z');
+  ('${OWNER_AUTH}', 'owner@example.invalid', 'user', '${TARGET}', 'target@example.invalid', 'updated', '{"name":"TEST old"}', '{"name":"TEST older"}', '2026-11-29T08:14:32Z'),
+  (NULL, 'Target@EXAMPLE.invalid', 'role', '${ids(399)}', 'TEST old role', 'updated', '{"label_en":"TEST a"}', '{"label_en":"TEST b"}', '2026-11-29T09:00:00Z');
 `);
 const legacy = async () => JSON.stringify((await db.query('SELECT * FROM public.audit_log ORDER BY id')).rows);
 const legacyBefore = await legacy();
@@ -175,13 +176,13 @@ await expectNew(0, 'refused changes');
 await as(MANAGER_AUTH, 'authenticated', `INSERT INTO public.users(id, email, name_en, profile_id) VALUES ('${NEWCOMER}', 'new@example.invalid', 'TEST newcomer', '${STAFF}')`);
 await expectNew(1, 'creating');
 row = await newest();
-check(row.action === 'created' && row.before === null && same(row.after, { id: NEWCOMER, is_active: true, profile_id: STAFF }) && row.entity_label === 'new@example.invalid',
-  `created: no before; after keeps only id, profile and active, the label says who: ${JSON.stringify(row.after)}`);
+check(row.action === 'created' && row.before === null && same(row.after, { id: NEWCOMER, auth_uid: null, is_active: true, profile_id: STAFF }) && row.entity_label === 'new@example.invalid',
+  `created: no before; after keeps only id, auth id, profile and active, the label says who: ${JSON.stringify(row.after)}`);
 await as(MANAGER_AUTH, 'authenticated', `DELETE FROM public.users WHERE id = '${NEWCOMER}'`);
 await expectNew(1, 'deleting');
 row = await newest();
-check(row.action === 'deleted' && same(row.before, { id: NEWCOMER, is_active: true, profile_id: STAFF }) && row.after === null && row.entity_label === 'new@example.invalid',
-  `deleted: before keeps only id, profile and active, nothing after: ${JSON.stringify(row.before)}`);
+check(row.action === 'deleted' && same(row.before, { id: NEWCOMER, auth_uid: null, is_active: true, profile_id: STAFF }) && row.after === null && row.entity_label === 'new@example.invalid',
+  `deleted: before keeps only id, auth id, profile and active, nothing after: ${JSON.stringify(row.before)}`);
 
 // 5. No one signed in (a script, a job, the service role): recorded, with the actor "system".
 await as(null, 'service_role', `UPDATE public.users SET invited_at = now() WHERE id = '${TARGET}'`);
@@ -244,46 +245,70 @@ check(executable.length === 0, `no client role can run the audit functions: ${JS
 await refused(null, 'anon', 'SELECT count(*) FROM public.audit_log', /permission denied/, 'anon cannot read the log');
 
 // 10. The rows from before are untouched, and are still the first rows.
-check(JSON.stringify((await rows()).slice(0, 2)) === legacyBefore, 'the rows written before the migration are unchanged');
+check(JSON.stringify((await rows()).slice(0, 3)) === legacyBefore, 'the rows written before the migration are unchanged');
 
-// 11. Redaction (PDPL): only the table owner (or a fleet script as it) can blank a person's data; it can do nothing else.
+// 11. Redaction (PDPL): only the table owner (or a fleet script as it) can blank a person's data, only after the person
+// is deleted, and it can do nothing else.
+const redactError = async (sql) => { try { await db.query(sql); return null; } catch (caught) { return caught; } };
 await as(OWNER_AUTH, 'authenticated', `UPDATE public.users SET name_en = 'TEST manager renamed' WHERE id = '${MANAGER}'`);
 await expectNew(1, 'an owner renaming the manager');
 for (const [who, role] of [[OWNER_AUTH, 'authenticated'], [MANAGER_AUTH, 'authenticated'], [null, 'service_role'], [null, 'anon']]) {
   await refused(who, role, `SELECT app_private.audit_redact('user', '${MANAGER}')`, /permission denied/, `${role} ${who ?? ''} cannot redact`);
 }
-await expectNew(0, 'refused redactions');
+let error = await redactError(`SELECT app_private.audit_redact('user', '${MANAGER}')`);
+check(error && /still exists/.test(error.message) && error.code === '55000', `redact refuses while the person is still in users (got: ${error?.message})`);
+error = await redactError(`SELECT app_private.audit_redact('user', 'manager@example.invalid')`);
+check(error && /a uuid/.test(error.message) && error.code === '22023', `redact refuses an id that is not a uuid, such as an email (got: ${error?.message})`);
+error = await redactError(`SELECT app_private.audit_redact('user', '${ids(999)}')`);
+check(error && /nothing for this/.test(error.message) && error.code === 'P0002', `redact refuses an id the log knows nothing about (got: ${error?.message})`);
+error = await redactError(`SELECT app_private.audit_redact('profile', '${STAFF}')`);
+check(error && /still exists/.test(error.message), 'redact refuses a profile that still exists');
+await expectNew(0, 'refused redactions write nothing');
+
+// Delete the manager and their login first; the deleted row keeps their auth id, which redaction needs afterwards.
+await as(OWNER_AUTH, 'authenticated', `DELETE FROM public.users WHERE id = '${MANAGER}'`);
+await expectNew(1, 'deleting the manager');
+row = await newest();
+check(row.action === 'deleted' && same(row.before, { id: MANAGER, auth_uid: MANAGER_AUTH, is_active: true, profile_id: STAFF }), `the deleted row keeps the auth id: ${JSON.stringify(row.before)}`);
+await db.exec(`DELETE FROM auth.users WHERE id = '${MANAGER_AUTH}'`);
 const snapshot = await rows();
 const managerActed = snapshot.filter((r) => r.actor_auth_uid === MANAGER_AUTH).length;
 check(managerActed >= 5, `the manager acted on several rows (${managerActed})`);
 const redacted = (await db.query(`SELECT app_private.audit_redact('user', '${MANAGER}') AS n`)).rows[0].n;
 await expectNew(1, 'one redacted row');
 let after = await rows();
-check(redacted === 1 + managerActed, `rows changed: ${redacted}, expected ${1 + managerActed}`);
+check(redacted === 2 + managerActed, `rows changed: ${redacted}, expected ${2 + managerActed}`);
 const aboutManager = after.filter((r) => r.entity_id === MANAGER && r.action !== 'redacted');
-check(aboutManager.length === 1 && aboutManager[0].entity_label === null && same(aboutManager[0].before, { id: MANAGER, name_en: null })
-  && same(aboutManager[0].after, { id: MANAGER, name_en: null }) && aboutManager[0].actor_email === 'owner@example.invalid',
-  `the manager's own row: label and values blanked, the owner who acted kept: ${JSON.stringify(aboutManager)}`);
-check(after.filter((r) => r.actor_auth_uid === MANAGER_AUTH).every((r) => r.actor_email === null), 'the manager\'s email is gone from the rows they made');
+check(aboutManager.length === 2 && aboutManager.every((r) => r.entity_label === null && r.actor_email === 'owner@example.invalid')
+  && same(aboutManager[0].before, { id: MANAGER, name_en: null }) && same(aboutManager[0].after, { id: MANAGER, name_en: null })
+  && same(aboutManager[1].before, { id: MANAGER, auth_uid: MANAGER_AUTH, is_active: true, profile_id: STAFF }),
+  `the manager's own rows: label and personal values blanked, ids kept, the owner who acted kept: ${JSON.stringify(aboutManager)}`);
+check(after.filter((r) => r.actor_auth_uid === MANAGER_AUTH).every((r) => r.actor_email === null), 'the manager\'s email is gone from the rows they made, found after their login was removed');
 check(snapshot.every((was) => { const now = after.find((r) => r.id === was.id);
   return was.entity_id === MANAGER || was.actor_auth_uid === MANAGER_AUTH ? same({ ...now, actor_email: null, entity_label: null, before: null, after: null }, { ...was, actor_email: null, entity_label: null, before: null, after: null })
     : same(now, was); }), 'every other row, and every other column, is unchanged');
-check(after.filter((r) => r.actor_auth_uid === MANAGER_AUTH).every((r) => { const was = snapshot.find((s) => s.id === r.id);
+check(after.filter((r) => r.actor_auth_uid === MANAGER_AUTH).every((r) => { const was = snapshot.find((x) => x.id === r.id);
   return r.entity_id === MANAGER || (same(r.before, was.before) && same(r.after, was.after) && r.entity_label === was.entity_label); }),
   'other people\'s data in the rows the manager made stays');
 row = await newest();
 check(row.action === 'redacted' && row.entity_type === 'user' && row.entity_id === MANAGER && row.actor_email === 'system' && row.entity_label === null
-  && same(row.after, { rows: 1, actor_rows: managerActed }), `the redacted row: ${JSON.stringify(row)}`);
+  && same(row.after, { rows: 2, actor_rows: managerActed }), `the redacted row: ${JSON.stringify(row)}`);
 
-// The older browser rows about the target are redacted too (their own shape: {"name": ...}).
-await db.query(`SELECT app_private.audit_redact('user', '${TARGET}')`);
+// The target: deleted first, then redacted by an id in capitals. The older browser rows (their own shape) are blanked
+// too, and the older row the target made under another spelling of their email loses that email.
+await as(OWNER_AUTH, 'authenticated', `DELETE FROM public.users WHERE id = '${TARGET}'`);
+await expectNew(1, 'deleting the target');
+await db.query(`SELECT app_private.audit_redact('user', '${TARGET.toUpperCase()}')`);
 await expectNew(1, 'redacting the target');
 after = await rows();
 check(after.slice(0, 2).every((r) => r.entity_label === null && same(r.before ?? { name: null }, { name: null }) && same(r.after, { name: null }) && r.actor_email === 'owner@example.invalid'),
   `the older rows lose the target's name and email, not the owner who acted: ${JSON.stringify(after.slice(0, 2))}`);
+check(after[2].actor_email === null && after[2].entity_label === 'TEST old role' && same(after[2].after, { label_en: 'TEST b' }),
+  `the target's own older row loses their email (compared without case) and nothing else: ${JSON.stringify(after[2])}`);
 check(after.filter((r) => r.entity_id === TARGET && r.action !== 'redacted').every((r) => r.entity_label === null
-  && [r.before, r.after].every((j) => j === null || Object.entries(j).every(([k, v]) => v === null || ['id', 'profile_id', 'is_active'].includes(k)))),
-  'every row about the target keeps only id, profile and active');
+  && [r.before, r.after].every((j) => j === null || Object.entries(j).every(([k, v]) => v === null || ['id', 'profile_id', 'is_active', 'auth_uid'].includes(k)))),
+  'every row about the target keeps only ids and flags');
+check(after.at(-1).entity_id === TARGET, 'the redacted row names the id in its stored form');
 
 // The redaction flag is gone once the function returns, and even with it on, nothing but blanking that entity passes.
 const asOwnerWithFlag = async (flag, sql) => {
@@ -291,8 +316,18 @@ const asOwnerWithFlag = async (flag, sql) => {
   try { await db.query("SELECT set_config('app.audit_redact', $1, true)", [flag]); await db.exec(sql); return null; }
   catch (error) { return error; } finally { await db.exec('ROLLBACK'); }
 };
-let error = null; try { await db.exec(`UPDATE public.audit_log SET entity_label = NULL WHERE entity_id = '${NEWCOMER}'`); } catch (caught) { error = caught; }
+error = null; try { await db.exec(`UPDATE public.audit_log SET entity_label = NULL WHERE entity_id = '${NEWCOMER}'`); } catch (caught) { error = caught; }
 check(error && /audit_log_append_only/.test(error.message), 'after redact() returns, the table owner is refused again');
+error = null; try { await db.exec(`UPDATE public.audit_log SET actor_email = NULL WHERE id = (SELECT min(id) FROM public.audit_log)`); } catch (caught) { error = caught; }
+check(error && /audit_log_append_only/.test(error.message), 'with no flag, the table owner cannot blank an actor email');
+// In one transaction: a redaction, then any other change, is still refused (the flag does not outlive the call).
+await db.exec('BEGIN');
+let inside = null; let redactedRole = null;
+try {
+  redactedRole = (await db.query(`SELECT app_private.audit_redact('role', '${ROLE}') AS n`)).rows[0].n;
+  await db.exec('UPDATE public.audit_log SET actor_email = NULL WHERE id = (SELECT min(id) FROM public.audit_log)');
+} catch (caught) { inside = caught; } finally { await db.exec('ROLLBACK'); }
+check(redactedRole === 3 && inside && /audit_log_append_only/.test(inside.message), `a deleted role's 3 rows redact, and the next change in the same transaction is refused (${redactedRole}, ${inside?.message})`);
 const flag = `user:${NEWCOMER}`;
 check(await asOwnerWithFlag(flag, `UPDATE public.audit_log SET entity_label = NULL, before = NULL WHERE entity_id = '${NEWCOMER}'`) === null, 'with the flag, blanking that entity passes (rolled back)');
 for (const [sql, what] of [
@@ -304,6 +339,8 @@ for (const [sql, what] of [
   [`UPDATE public.audit_log SET actor_email = 'x@example.invalid' WHERE entity_id = '${NEWCOMER}'`, 'write a new actor email'],
   [`UPDATE public.audit_log SET after = after || '{"note": "x"}' WHERE entity_id = '${NEWCOMER}' AND after IS NOT NULL`, 'add a key'],
   [`UPDATE public.audit_log SET before = jsonb_set(before, '{is_active}', 'false') WHERE entity_id = '${NEWCOMER}' AND before IS NOT NULL`, 'change a value'],
+  [`UPDATE public.audit_log SET before = before - 'is_active' WHERE entity_id = '${NEWCOMER}' AND before IS NOT NULL`, 'drop a key'],
+  [`UPDATE public.audit_log SET after = '{}' WHERE entity_id = '${NEWCOMER}' AND after IS NOT NULL`, 'empty an object'],
   [`UPDATE public.audit_log SET entity_label = NULL WHERE entity_type = 'role'`, 'blank another entity'],
   [`DELETE FROM public.audit_log WHERE entity_id = '${NEWCOMER}'`, 'delete'],
   [`TRUNCATE public.audit_log`, 'truncate'],
@@ -311,7 +348,7 @@ for (const [sql, what] of [
   const caught = await asOwnerWithFlag(flag, sql);
   check(caught && /audit_log_append_only/.test(caught.message), `even with the flag, the table owner cannot ${what} (got: ${caught ? caught.message : 'no error'})`);
 }
-error = null; try { await db.query(`SELECT app_private.audit_redact('nobody', 'x')`); } catch (caught) { error = caught; }
+error = await redactError(`SELECT app_private.audit_redact('nobody', '${ids(999)}')`);
 check(error && /give an entity type/.test(error.message), 'redact refuses an unknown entity type');
 await expectNew(0, 'refused or rolled-back changes');
 

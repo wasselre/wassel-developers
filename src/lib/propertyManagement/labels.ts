@@ -324,6 +324,7 @@ const ERRORS: Words = {
   inventory_unit_not_found: ['اختر وحدة من وحدات المطور.', 'Choose one of the developer\'s units.'],
   unit_facts: ['راجع المساحة وعدد الغرف.', 'Check the area and the number of bedrooms.'],
   unit_in_use: ['على هذه الوحدة عقد.', 'This unit has a lease.'],
+  unit_not_vacant: ['الوحدة ليست شاغرة؛ اختر وحدة شاغرة.', 'The unit is not vacant; choose a vacant unit.'],
   state_value: ['حالة غير معروفة.', 'Unknown state.'],
   marketing_state: ['لا يمكن هذا التغيير في حالة التسويق الحالية.', 'This change is not possible in the unit\'s current marketing state.'],
   ownership_share: ['الحصة أكبر من صفر وحتى 100%.', 'The share is more than 0 and at most 100 percent.'],

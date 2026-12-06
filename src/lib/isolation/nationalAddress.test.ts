@@ -2,15 +2,24 @@ import { describe, expect, it } from 'vitest';
 import { nationalAddressCapability, nationalAddressPathEnabled, nationalAddressServerOn, permitsNationalAddress } from './nationalAddress';
 
 const on = { ...nationalAddressCapability, enabled: true };
+const off = { ...nationalAddressCapability, enabled: false };
 const env = { APP_NATIONAL_ADDRESS_ENABLED: 'true' };
 const lookup = (query = 'buildingnumber=8228&zipcode=12643&additionalnumber=2121&language=A&format=json&encode=utf8&page=1') =>
   new URL(`https://apina.address.gov.sa/NationalAddress/v3.1/Address/address-fixed-params?${query}`);
 
 describe('National Address capability', () => {
-  it('ships off: no route and no egress', () => {
-    expect(nationalAddressCapability.enabled).toBe(false);
-    expect(nationalAddressPathEnabled('/api/national-address')).toBe(false);
-    expect(permitsNationalAddress(lookup(), 'GET', env)).toBe(false);
+  it('ships on in code, with no egress until the deployment switch is set', () => {
+    expect(nationalAddressCapability.enabled).toBe(true);
+    expect(nationalAddressPathEnabled('/api/national-address')).toBe(true);
+    expect(nationalAddressServerOn({})).toBe(false);
+    expect(permitsNationalAddress(lookup(), 'GET', {})).toBe(false);
+    expect(permitsNationalAddress(lookup(), 'GET', env)).toBe(true);
+  });
+
+  it('switched off in code: no route and no egress, whatever the deployment sets', () => {
+    expect(nationalAddressPathEnabled('/api/national-address', off)).toBe(false);
+    expect(nationalAddressServerOn(env, off)).toBe(false);
+    expect(permitsNationalAddress(lookup(), 'GET', env, off)).toBe(false);
   });
 
   it('serves only its own path when switched on', () => {

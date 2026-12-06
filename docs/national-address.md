@@ -46,8 +46,8 @@ separate: the owner can keep checks to the people who hold the buyers' certifica
 
 ## Switches
 
-1. **Product switch:** `src/lib/isolation/nationalAddress.ts` `enabled` (off). While it is off, the route answers
-   503 and both screens are hidden.
+1. **Product switch:** `src/lib/isolation/nationalAddress.ts` `enabled` (on in code since the owner approved the
+   release to the test company, 6 Dec 2026). Set to false, the route answers 503 and both screens are hidden.
 2. **Deployment switches:** `APP_NATIONAL_ADDRESS_ENABLED=true` and `APP_SPL_ADDRESS_API_KEY` on the server. Until
    both are set, the route answers «الربط مع سبل غير مهيأ في هذا الخادم بعد» and makes no outbound request.
 3. **Egress:** `permitsNationalAddress` (in `api/_lib/networkIsolation.ts`) allows only:
@@ -131,6 +131,7 @@ the feature is turned on for a customer, read the terms shown at subscription.
 2. Put the primary key in Secret Manager for the test company's Cloud Run service as `APP_SPL_ADDRESS_API_KEY`, and
    set `APP_NATIONAL_ADDRESS_ENABLED=true`.
 3. Apply `20261206191544_national_address.sql` to the test company, through the release process.
-4. In a reviewed commit, set `enabled: true` in `src/lib/isolation/nationalAddress.ts`.
+4. In a reviewed commit, set `enabled: true` in `src/lib/isolation/nationalAddress.ts` (done in the release commit).
+   A company on that code without step 2 sees the section, and a check says checking with Saudi Post is stopped.
 5. Check one real address on a test deal and on a test building, and record what Saudi Post actually answered for
    a match and for a no-match. Then correct the ASSUMED points above.

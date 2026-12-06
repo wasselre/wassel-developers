@@ -11,3 +11,6 @@
 .pm-birth__choice:disabled { opacity:.45; cursor:default; }
 .pm-birth__choice:focus-visible { outline:2px solid var(--standard-copper); outline-offset:1px; }
 @media(max-width:767px){ .pm-birth__choice { min-height:44px; } }
+.pm-birth__crumbs { display:flex; align-items:center; justify-content:space-between; gap:var(--standard-space-8); }
+.pm-birth__picked { font-weight:var(--standard-weight-bold); }
+.pm-birth__years { max-height:232px; }

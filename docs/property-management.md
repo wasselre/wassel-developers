@@ -294,8 +294,9 @@ form (`ContractRequestEditor.tsx`) without changing what approval writes:
   Inventory `geo.view` (docs/geography.md).
 - **Adding a person from a form**: «New agreement» adds an owner who is not in People in a pop-up on
   the same page (`PmNewPerson`); a unit's ownership share adds one by name from inside its list.
-- **Agreements tab**: «New contract request» is the main button; «New agreement» stays, as a quiet
-  button for units already on file (a renewal), until a request can pick existing units.
+- **Agreements tab**: «New contract request» is the one way to start (Saad, 6 Dec 2026); «New agreement» is
+  shown only to a role without the request key. A renewal for units already on file has no button until a
+  request can pick existing units.
 
 **Owner's design exceptions, scoped to the New contract request form** (6 Dec 2026, through the CEO
 meeting brief; recorded per AGENTS.md): choices of two to seven are dropdown lists instead of choice

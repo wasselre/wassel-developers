@@ -44,13 +44,14 @@ export default function AgreementsPage(){
  if(request)return <ContractRequestRecord key={request} id={request} onClose={()=>state.setExtra('request','')} onChanged={()=>{void requests.reload();void read.reload();}} onOpenAgreement={agreement=>{state.setExtra('request','');state.setExtra('record',agreement);}}/>;
  const canAdd=!retired&&!!read.data?.can.manage,start=()=>{capture();setAdding(true);},none=!!read.data&&!retired&&total===0;
  const canRequest=!!requests.data?.can.manage,startRequest=()=>{capture();state.setExtra('requesting','new');},noRequests=!!requests.data&&allRequests.length===0;
- // Owner decision 6 Dec 2026: «طلب تعاقد جديد» is the one way in (P1.2: the one main button). «اتفاقية جديدة» stays for units
- // already on file (a renewal), as a quiet button, until a request can pick existing units. Without the request key it stays the main button.
+ // Owner decision 6 Dec 2026: «طلب تعاقد جديد» is the one way in (P1.2: the one main button).
  // S1: an empty list's own first action is the one main button, so the title row then shows none.
  const viaRequest=canRequest,emptyNow=requestsView?noRequests:none;
  const addButton=viaRequest?(!emptyNow?<Button tone="main" icon={<icons.plus/>} fullWidth={phone} onClick={startRequest}>{t('طلب تعاقد جديد','New contract request')}</Button>:undefined)
   :!requestsView&&canAdd&&!none?<Button tone="main" icon={<icons.plus/>} fullWidth={phone} onClick={start}>{t('اتفاقية جديدة','New agreement')}</Button>:undefined;
- const otherAdd=viaRequest&&canAdd?<Button tone="quiet" icon={<icons.plus/>} onClick={start}>{t('اتفاقية جديدة لوحدات مسجّلة','New agreement for units on file')}</Button>:undefined;
+ // «New agreement» is removed where «New contract request» is offered (Saad, 6 Dec 2026); it stays only for a role
+ // without the request key, so it is not left with no way to start an agreement.
+ const otherAdd=undefined;
  const tools=read.data||retired?<div className="pm-standard__top-tools"><Button tone="quiet" icon={<RefreshCw aria-hidden="true"/>} busy={read.loading&&!!read.data||requests.loading&&!!requests.data} onClick={()=>{void readView.retry().catch(()=>undefined);if(canRequests)void requests.reload();}}>{t('تحديث','Refresh')}</Button>{otherAdd}{!phone&&addButton}</div>:undefined;
  const agreementsEmpty=<EmptyState message={viaRequest?t('ستظهر هنا اتفاقيات الإدارة مع الملاك. ابدأ بطلب تعاقد جديد.','Management agreements with owners will appear here. Start with a new contract request.'):canAdd?t('ستظهر هنا اتفاقيات الإدارة مع الملاك. ابدأ باتفاقية جديدة.','Management agreements with owners will appear here. Start with a new agreement.'):t('ستظهر هنا اتفاقيات الإدارة مع الملاك.','Management agreements with owners will appear here.')} action={viaRequest?{label:t('طلب تعاقد جديد','New contract request'),icon:<icons.plus/>,onClick:startRequest}:canAdd?{label:t('اتفاقية جديدة','New agreement'),icon:<icons.plus/>,onClick:start}:undefined}/>;
  return <section className="pm-standard"><PageTop phone={phone} title={t('اتفاقيات الإدارة','Management agreements')} count={read.data&&!retired?total:undefined} subtitle={t('ما يتفق عليه المكتب مع كل مالك: الوحدات، والأتعاب، وما يحق للمكتب فعله. لكل وحدة اتفاقية سارية واحدة.','What the office agrees with each owner: the units, the fee and what the office may do. Each unit has one active agreement at a time.')} action={tools}/>{phone&&tools}

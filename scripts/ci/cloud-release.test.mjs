@@ -354,6 +354,8 @@ describe('cloud build helpers', () => {
     expect(jobOf('legal.mjs (computer)')).toEqual({ file: 'legal.mjs', env: { LEGAL_WIDTHS: 'computer' } });
     expect(jobOf('a.mjs')).toEqual({ file: 'a.mjs', env: {} });
     expect(() => jobOf('legal.mjs (tablet)')).toThrow(/Unknown part/);
+    expect(jobsFor(['property.mjs'])).toEqual(['property.mjs (phone_ar)', 'property.mjs (phone_en)', 'property.mjs (computer_ar)', 'property.mjs (computer_en)']);
+    expect(jobOf('property.mjs (computer_en)')).toEqual({ file: 'property.mjs', env: { PROPERTY_WIDTHS: 'computer', PROPERTY_LANGS: 'en' } });
     // Every split part has a measured time, so the parts land on different machines.
     for (const [file, parts] of Object.entries(SPLIT)) for (const part of Object.keys(parts)) expect(SLOW[`${file} (${part})`]).toBeGreaterThan(0);
     const names = jobsFor(['legal.mjs', 'marketing-controls.mjs', 'shell.mjs']);

@@ -38,7 +38,9 @@ const runner = join(root, 'scripts', 'product', 'check-design-screens.mjs');
 export const SLOW = {
   'legal.mjs (phone)': 820, 'legal.mjs (computer)': 820, 'marketing-controls.mjs': 710, 'shell.mjs': 336,
   'dashboards.mjs': 323, 'inventory-nested.mjs': 303, 'chats.mjs': 300, 'records.mjs': 300 /* est. */, 'setup.mjs': 276,
-  'public-pages.mjs': 251, 'property.mjs': 250, 'people-plan.mjs': 220, 'procurement-depth.mjs': 194,
+  'property.mjs (phone_ar)': 1300 /* est. */, 'property.mjs (phone_en)': 1200 /* est. */,
+  'property.mjs (computer_ar)': 1300 /* est. */, 'property.mjs (computer_en)': 1200 /* est. */,
+  'public-pages.mjs': 251, 'people-plan.mjs': 220, 'procurement-depth.mjs': 194,
   'marketing.mjs': 193, 'finance-payees.mjs': 170, 'website.mjs': 156, 'hr-jobs.mjs': 150 /* est. */,
   'hr-settings.mjs': 143, 'account.mjs': 142, 'workspace-settings.mjs': 142, 'finance-costs.mjs': 138,
   'hr-availability.mjs': 133, 'hr-pay.mjs': 132, 'finance.mjs': 129, 'clientpage.mjs': 128, 'finance-exports.mjs': 126,
@@ -56,9 +58,16 @@ export const SLOW = {
  * Checks that run as several jobs at once. Each job runs one part of the same file, chosen by an environment variable
  * the check itself reads, and the parts together are the whole check: every assertion runs, once. legal.mjs took 27
  * minutes on the cloud machine (build 7124142f); its phone and computer widths are independent (LEGAL_WIDTHS).
+ * A part's name is a word (letters, digits, _), as jobOf reads it.
  */
 export const SPLIT = {
   'legal.mjs': { phone: { LEGAL_WIDTHS: 'phone' }, computer: { LEGAL_WIDTHS: 'computer' } },
+  // property.mjs ran past one check's 45 minutes whole (build 56a22563, 7 Dec 2026: stopped in its 1366 part after
+  // about 41 minutes of 390): its widths and languages are independent (PROPERTY_WIDTHS, PROPERTY_LANGS).
+  'property.mjs': {
+    phone_ar: { PROPERTY_WIDTHS: 'phone', PROPERTY_LANGS: 'ar' }, phone_en: { PROPERTY_WIDTHS: 'phone', PROPERTY_LANGS: 'en' },
+    computer_ar: { PROPERTY_WIDTHS: 'computer', PROPERTY_LANGS: 'ar' }, computer_en: { PROPERTY_WIDTHS: 'computer', PROPERTY_LANGS: 'en' },
+  },
 };
 
 /** The jobs for these check files: a split check becomes one job per part, named like "legal.mjs (phone)". */

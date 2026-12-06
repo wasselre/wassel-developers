@@ -345,7 +345,7 @@ export async function startLineAutomation({ db, order, automation, advanceOrder,
   const withPhone = { ...order, phone: phone.id, duoplus_id: phone.duoplus_id };
   return withDevice({ db, order: withPhone, automation, advanceOrder }, 'enter_number', async (context) => {
     // A phone that was just switched on takes about 90 s to start (seen 6 Dec 2026); nothing is tapped before it answers.
-    if (starting && !await phoneAnswers(context.device, power)) {
+    if (starting && !await phoneAnswers(context.device, power, { duoplus, imageId: phone.duoplus_id })) {
       return handOver({ ...context, step: 'power_on', result: { reason: 'phone_not_ready' } });
     }
     await advanceOrder(withPhone, 'phone_ready', {});
@@ -399,24 +399,44 @@ export async function powerPhoneOn({ duoplus, phone, power = {} }) {
   return { ok: false, reason: 'power_on_failed' };
 }
 
+/** DuoPlus's power status of one phone (1 on, 2 off, 10 starting …), or null when it cannot be read. */
+async function phoneStatus(duoplus, imageId) {
+  if (typeof duoplus?.status !== 'function') return null;
+  try {
+    const data = await duoplus.status([imageId]);
+    const row = (Array.isArray(data?.list) ? data.list : []).find((item) => item?.id === imageId);
+    const status = Number(row?.status);
+    return Number.isFinite(status) ? status : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Poll the phone's agent until it answers (5 s apart, at most 150 s). A device without `ready` answers at once. Only
- * "not ready" (ready() false, or the agent's not_ready answer) means wait; the run's time budget ends the wait as not
- * ready; any other agent answer means the agent is up, so the step goes on and handles it as before.
+ * Wait until a phone that was just switched on can take actions: DuoPlus says it is on (status 1) and its screen
+ * can be read with elements on it. Recorded 6 Dec 2026: the agent's ready() answered true one second after power-on
+ * while the phone was still starting (status 10), and the first action failed; a start took 20 to 90 s that day.
+ * Polls 5 s apart, at most 150 s. Waits while the status is readable and not 1, while the screen has no elements, or
+ * while the agent says it is not ready. The run's time budget ends the wait as not ready. An unreadable status, or
+ * any other agent answer, means the agent is up: the step goes on and handles it as before.
  */
-export async function phoneAnswers(device, power = {}) {
-  if (typeof device?.ready !== 'function') return true;
+export async function phoneAnswers(device, power = {}, { duoplus = null, imageId = null } = {}) {
+  if (typeof device?.readScreen !== 'function') return true;
   const wait = typeof power.sleep === 'function' ? power.sleep : pause;
   const poll = Number.isFinite(power.readyPollMs) ? Math.max(0, power.readyPollMs) : READY_POLL_MS;
   const tries = Number.isSafeInteger(power.readyTries) && power.readyTries > 0
     ? power.readyTries
     : Math.floor(READY_TIMEOUT_MS / Math.max(poll, 1)) + 1;
   for (let attempt = 1; attempt <= Math.min(tries, 1_000); attempt += 1) {
-    try {
-      if (await device.ready()) return true;
-    } catch (error) {
-      if (error?.reason === 'time_budget' || /time budget|used its time/i.test(String(error?.message ?? ''))) return false;
-      if (error?.reason !== 'not_ready' && !/not ready/i.test(String(error?.message ?? ''))) return true;
+    const status = imageId ? await phoneStatus(duoplus, imageId) : null;
+    if (status === null || status === 1) {
+      try {
+        const screen = await device.readScreen();
+        if (Array.isArray(screen?.nodes) && screen.nodes.length > 0) return true;
+      } catch (error) {
+        if (error?.reason === 'time_budget' || /time budget|used its time/i.test(String(error?.message ?? ''))) return false;
+        if (error?.reason !== 'not_ready' && !/not ready/i.test(String(error?.message ?? ''))) return true;
+      }
     }
     if (attempt < tries) await wait(poll);
   }

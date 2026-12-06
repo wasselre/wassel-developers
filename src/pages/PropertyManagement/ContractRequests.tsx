@@ -43,6 +43,7 @@ import {UserFacingError} from '@/components/ui/standard/UserFacingError';
 import {usePmMemoryDraft} from './designScope';
 import {personText,riyadhToday,text,useAct,usePmLoad} from './parts';
 import {PmCard,pmDay,pmMoment,usePmText} from './standardPm';
+import {usePmRequestOwnerQuickAdd} from './pmQuickAdd';
 import {PmFileBox,type PmUpload} from './PmFileBox';
 import {AgreementTermsFields} from './AgreementTermsFields';
 import {blankAgreementTerms,pmNumberText,pmScaled,pmValidNumber,type AgreementTerms} from './agreementDesign';
@@ -174,6 +175,14 @@ export function ContractRequestEditor({request,allowed,onClose,onSaved}:{request
  const busy=act.busy,uploading=Object.values(uploads).some(Boolean),frozen=busy||!!f.receipt;
  const change=(patch:Partial<EditorDraft>)=>{if(!frozen)set(old=>({...old,...patch}));};
  const owner=(patch:Partial<OwnerDraft>)=>{if(!frozen)set(old=>({...old,owner:{...old.owner,...patch}}));};
+ // Rule A: an owner missing from People is written into this request («مالك جديد») with what was typed; nothing is
+ // added to People before the contract is approved.
+ const ownerNameId=useId();
+ const ownerQuickAdd=usePmRequestOwnerQuickAdd(typed=>{
+  if(frozen)return;
+  set(old=>({...old,ownerMode:'new',owner:{...old.owner,...Object.fromEntries(Object.entries(typed).filter(([,value])=>value))}}));
+  requestAnimationFrame(()=>document.getElementById(ownerNameId)?.focus());
+ });
  const building=(index:number,patch:Partial<BuildingDraft>)=>{if(!frozen)set(old=>({...old,buildings:old.buildings.map((b,i)=>i===index?{...b,...patch}:b)}));};
  const unit=(index:number,patch:Partial<UnitDraft>)=>{if(!frozen)set(old=>({...old,units:old.units.map((u,i)=>i===index?{...u,...patch}:u)}));};
  const pending=(name:string)=>(value:boolean)=>setUploads(old=>old[name]===value?old:{...old,[name]:value});
@@ -223,10 +232,10 @@ export function ContractRequestEditor({request,allowed,onClose,onSaved}:{request
  {request&&<TextField label={t('ما الذي تغيّر','What changed')} value={f.changeNote} onChange={changeNote=>change({changeNote})} required textarea rows={3} maxLength={1000}/>}
  <PmCard title={t('المالك','Owner')}>
   <Choice label={t('من المالك؟','Who is the owner?')} value={f.ownerMode} onChange={mode=>change({ownerMode:mode==='file'?'file':'new'})} options={[{value:'new',label:t('مالك جديد','New owner')},{value:'file',label:t('مالك مسجل','Owner on file')}]}/>
-  {f.ownerMode==='file'?<><SearchPicker noRecent label={t('المالك المسجل في الأشخاص','The owner in People')} value={f.ownerParty} valueLabel={f.ownerLabel} onSearch={setQuery} onChange={(ownerParty,option)=>change({ownerParty,ownerLabel:option.label})} options={(owners.data?.parties??[]).map(row=>({value:String(row.id),label:text(row.name)||'—'}))} placeholder={t('ابحث بحرفين على الأقل','Search with at least two characters')}/>
+  {f.ownerMode==='file'?<><SearchPicker noRecent label={t('المالك المسجل في الأشخاص','The owner in People')} value={f.ownerParty} valueLabel={f.ownerLabel} onSearch={setQuery} onChange={(ownerParty,option)=>change({ownerParty,ownerLabel:option.label})} quickAdd={ownerQuickAdd} options={(owners.data?.parties??[]).map(row=>({value:String(row.id),label:text(row.name)||'—'}))} placeholder={t('ابحث بحرفين على الأقل','Search with at least two characters')}/>
    {owners.error&&<RevealedFailureBanner placement="in-place" message={owners.error} attempt={1} onRetry={owners.retry}/>}</>:<>
    <Choice label={t('النوع','Kind')} value={f.owner.kind} onChange={kind=>owner({kind})} options={[{value:'person',label:t('شخص','Person')},{value:'organisation',label:t('جهة','Organisation')}]}/>
-   <FormRow><TextField label={t('الاسم بالعربية','Name in Arabic')} value={f.owner.name_ar} onChange={name_ar=>owner({name_ar})} dir="rtl" maxLength={160} validate={value=>value.trim()||f.owner.name_en.trim()?undefined:t('اكتب اسم المالك بالعربية أو الإنجليزية.','Write the owner’s name in Arabic or English.')}/>
+   <FormRow><TextField id={ownerNameId} label={t('الاسم بالعربية','Name in Arabic')} value={f.owner.name_ar} onChange={name_ar=>owner({name_ar})} dir="rtl" maxLength={160} validate={value=>value.trim()||f.owner.name_en.trim()?undefined:t('اكتب اسم المالك بالعربية أو الإنجليزية.','Write the owner’s name in Arabic or English.')}/>
    <TextField label={t('الاسم بالإنجليزية','Name in English')} value={f.owner.name_en} onChange={name_en=>owner({name_en})} dir="ltr" maxLength={160}/></FormRow>
    <FormRow><TextField label={t('الجوال','Mobile')} value={f.owner.phone} onChange={phone=>owner({phone})} type="tel" inputMode="tel" dir="ltr" maxLength={30}/>
    <TextField label={t('البريد','Email')} value={f.owner.email} onChange={email=>owner({email})} inputMode="email" dir="ltr" maxLength={200}/></FormRow>

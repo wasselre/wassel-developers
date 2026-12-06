@@ -165,6 +165,9 @@ export function requestKey(): string {
   return `pm-${crypto.randomUUID()}`;
 }
 
+/** What can be done to a contract request (app_pm_contract_request_action). */
+export type ContractRequestAction = 'create' | 'edit' | 'send' | 'withdraw' | 'sign' | 'decline' | 'approve' | 'start' | 'start_step';
+
 export interface PmApi {
   today: () => Promise<Row>;
   settings: () => Promise<Row>;
@@ -234,6 +237,10 @@ export interface PmApi {
   sharedParties: (search: string) => Promise<Party[]>;
   agreementReview: (agreementId: string) => Promise<AgreementReview>;
   agreementReviewAction: (action: 'send' | 'withdraw', payload: Row) => Promise<Row>;
+  /** Contract requests for an owner not yet in the system (20261205140000); `ready: 'me'` lists the approved ones whose management the person starts. */
+  contractRequests: (filters: Row) => Promise<{ requests: Row[]; can: Record<string, boolean> }>;
+  contractRequest: (id: string) => Promise<Row>;
+  contractRequestAction: (action: ContractRequestAction, payload: Row) => Promise<Row>;
   /** The handoff itself and its history, for a reader who may see it. */
   handoff: (id: string) => Promise<Handoff & { events: HandoffEvent[] }>;
   /** Dated evidence while the receiving workspace is off, by a colleague of the sender. */
@@ -303,6 +310,9 @@ export const supabasePmApi: PmApi = {
   sharedParties: async (search) => (await partiesApi.list(search || null, false, 50)).parties,
   agreementReview: (agreementId) => call('app_pm_agreement_review', { p_id: agreementId }),
   agreementReviewAction: (action, payload) => call('app_pm_agreement_review_action', { p_action: action, p_payload: payload }),
+  contractRequests: (filters) => call('app_pm_contract_requests', { p_filters: filters }),
+  contractRequest: (id) => call('app_pm_contract_request', { p_id: id }),
+  contractRequestAction: (action, payload) => call('app_pm_contract_request_action', { p_action: action, p_payload: payload }),
   handoff: (id) => handoffsApi.get(id),
   recordEvidence: async (id, date, note, fileId) => handoffsApi.recordEvidence(id, date, note, fileId) as unknown as Row,
   // A property paper (lease, deed, ID, proxy) is marked at upload, so File AI never queues it

@@ -208,6 +208,53 @@ Every refusal these screens can reach (the fixes' migration, the portfolio and m
 
 A repair's photos and its quotes' files now open for the person the repair is assigned to (`pm_entity_visible` follows `pm_request_visible`), as well as for those who see the repair under `pm.maintenance.view`.
 
+## Contract requests (طلبات التعاقد), 2026-12-05
+
+Processes 1 and 2 of the owner's prototype: starting a management agreement with an owner who is not
+in the system yet. Migration `20261205140000_pm_contract_requests.sql`; database checks
+`scripts/test-pm-contract-requests-database.mjs`.
+
+- **The request** (`app_pm_contract_requests`) holds the would-be owner (or an owner already in
+  People, `owner_party_id`), up to 20 buildings with their shared facilities (`common_areas`), up to
+  200 units each marked leased, vacant and ready, or needs preparation, the terms (the agreement's
+  own fields, `pm_terms_check`, plus start and end), the responsible employee and an assessment
+  note. Nothing reaches People or Properties until approval. Typing an owner whose phone or identity
+  is already on file is refused (`request_owner_on_file`): choose them instead.
+- **Versions** (`app_pm_contract_request_versions`): every save is the next version with what
+  changed, its data and, optionally, its contract file. The app also writes each version's contract
+  itself ("Download the contract", printed through the browser so Arabic shapes correctly): the
+  parties, the property and units, the term, the fee, the office's authority and limits, then the
+  office's own legal wording from the Property setting `contract_clauses` (Settings → standard
+  clauses), then the signatures. Each version goes to Legal by itself through the
+  `pm_contract_request_review` handoff; Legal takes it on as a management agreement
+  (`app_legal_intake`) and answers in the Legal workspace. Until the contract text arrives, the
+  contracts officer uploads each version's contract file (owner decision, 5 Dec 2026).
+- **Status**: `open` (shown as "under legal review" until Legal clears the current version, then
+  "awaiting the owner"), `approved`, or `owner_declined` (reason required; open reviews withdrawn;
+  nothing moves).
+- **Signed copy**: uploaded on the current, cleared version with the responsibility start date
+  (`sign`). A later version makes it stale.
+- **Approve contract**: `pm.agreements.approve` (the Manager), only with Legal's clearance and the
+  signed copy on the current version and at least one unit. It creates or links the owner, creates
+  the buildings and units (owned 100% by the owner, the responsible employee in charge, occupancy
+  occupied or vacant; "vacant and ready" becomes ready only when the keys allow it), and an active
+  agreement numbered as the request with approved terms; the contract files and signed copy move to
+  the agreement. What could not be set (a leased unit's lease, keys, the owner's phone or identity)
+  is listed on the request to enter later, by hand or by import.
+- **Start**: the responsible employee sees the approved request on Today ("ready to start
+  management") and ticks a start checklist (keys received, units inspected, current leases entered,
+  rent collection set up; `start_step`), then marks the management started. The prototype's
+  process 3 may refine these steps.
+- **Keys and roles**, as the prototype names them: `pm.requests.view` (scoped: own = started it or
+  responsible for it); `pm.requests.manage` (open a request and send it to Legal; the Property
+  manager, and the sending key of the handoff); `pm.requests.negotiate` (new versions, the signed
+  copy, the owner's decline, withdrawing a review). A new working role, the Contracts officer
+  («مسؤول التعاقد»), holds all three plus agreement, people and history views; the Manager holds every
+  key and alone approves.
+- **Files**: each version's contract, the signed copy and inspection papers are `app_pm_files` rows
+  with entity `contract_request`; `pm_entity_visible` decides who opens them, as for every other
+  property row.
+
 ## Screens
 
 `/property-management/:section` (`src/pages/PropertyManagement/`), one sidebar row. Sections: Today, Properties, People, Management agreements, Leasing and leases, Rent, Property finance («مالية الأملاك», Property Management's own ledger, named apart from the Finance workspace), Maintenance, Ejar, Import, Settings. Each opens by its own key (`pm_*` in `PAGE_GRANTS`) and shows only the actions the role holds. `/property-portal` is the portal. Rent and Finance say they are off until the switch is on.

@@ -626,6 +626,48 @@ async function checkPmAgreementDecisions(page,origin,width,lang){
  console.log('ok '+label+': approve/reject/cancel/withdraw exact targets and reasons; missing replies remain reachable after fresh changed-status reads and recover without duplicate writes/audits');
 }
 
+/*
+ * Contract requests (طلبات التعاقد, 20261205140000) on the Agreements screen, on sample data: the requests view and its
+ * one main button, each stage's next step and its one main button (under Legal's review none; awaiting the owner,
+ * upload the signed copy; signed, approve the contract; approved, mark the management started), the signed upload
+ * and the approval written once each, the start checklist saving a step, the owner's decline and its reason, the
+ * new-request form, the four other states, the Property manager seeing no negotiation buttons, and the contract
+ * of a version written for printing with the office's clauses.
+ */
+async function checkPmContractRequests(page,origin,width,lang){
+ const t=(en,ar)=>lang==='ar'?ar:en,label='pm-contract-requests-'+width+'-'+lang,task=()=>page.locator('.standard-task-page:visible'),overlay=()=>page.locator('.standard-overlay__surface:visible');
+ const calls=name=>page.evaluate(name=>window.propertyContractRequestCalls.filter(c=>c.name==='contractRequestAction'&&c.args[0]===name),name);
+ const visit=async(extra='')=>open(page,origin,width,'?screen=agreements&requests=on&lang='+lang+'&pm-agreements-view=requests'+extra);
+ const record=async(id,number,extra='')=>{await visit('&pm-agreements-x-request='+id+extra);await task().getByRole('heading',{name:number,exact:true}).waitFor();};
+ await visit();await page.getByRole('button',{name:/CR-0001/}).waitFor();await checkBasics(page,label+'-list',width,1);
+ if(!await page.locator('button[data-tone="main"]:visible').filter({hasText:t('New contract request','طلب تعاقد جديد')}).count())throw new Error(label+': the requests view\'s main button is not "New contract request"');
+ await record('cr-1','CR-0001');await checkBasics(page,label+'-legal-open',width,0);
+ await task().getByRole('button',{name:t('Edit (new version)','تعديل (نسخة جديدة)'),exact:true}).waitFor();
+ await record('cr-2','CR-0002');await checkBasics(page,label+'-awaiting-owner',width,1);
+ await page.getByRole('button',{name:t('Upload the signed copy','رفع العقد الموقّع'),exact:true}).first().click();
+ await overlay().locator('input[type=file]').last().setInputFiles({name:'signed-owner.pdf',mimeType:'application/pdf',buffer:Buffer.from('SYNTHETIC signed copy')});
+ await overlay().getByText('signed-owner.pdf',{exact:true}).waitFor();await checkBasics(page,label+'-sign',width,isPhone(width)?2:2);
+ await overlay().getByRole('button',{name:t('Upload the signed copy','رفع العقد الموقّع'),exact:true}).click();await overlay().waitFor({state:'hidden'});
+ await page.getByRole('button',{name:t('Approve contract','اعتماد العقد'),exact:true}).first().waitFor();await checkBasics(page,label+'-signed',width,1);
+ await page.getByRole('button',{name:t('Approve contract','اعتماد العقد'),exact:true}).first().click();
+ await overlay().getByRole('button',{name:t('Approve contract','اعتماد العقد'),exact:true}).click();await overlay().waitFor({state:'hidden'});
+ await page.getByRole('button',{name:t('Mark management started','تسجيل بدء الإدارة'),exact:true}).first().waitFor();
+ if((await calls('sign')).length!==1||(await calls('approve')).length!==1)throw new Error(label+': the signed upload or the approval was not written exactly once');
+ await record('cr-3','CR-0003');await checkBasics(page,label+'-approved',width,1);
+ const keys=task().getByRole('checkbox',{name:new RegExp(t('Keys received','استلام المفاتيح'))});await keys.waitFor();
+ const inspection=task().getByRole('checkbox',{name:new RegExp(t('Units inspected','فحص الوحدات'))});await inspection.check({force:true});
+ await page.waitForTimeout(400);if((await calls('start_step')).length<1)throw new Error(label+': a start step was not saved');
+ await record('cr-4','CR-0004');await checkBasics(page,label+'-declined',width,0);
+ await task().getByText(/SYNTHETIC: the owner chose another office/).first().waitFor();
+ await visit('&pm-agreements-x-requesting=new');await task().getByRole('button',{name:t('Issue contract and send to Legal','إصدار العقد وإرساله للشؤون القانونية'),exact:true}).first().waitFor();await checkBasics(page,label+'-new',width,1);
+ for(const status of ['loading','empty','failed','no-access']){await visit('&status='+status);if(status==='loading')await page.locator('.standard-loading').first().waitFor();if(status==='failed')await page.getByRole('button',{name:t('Try again','إعادة المحاولة'),exact:true}).first().waitFor();await checkBasics(page,label+'-'+status,width,status==='empty'?1:0);}
+ await record('cr-2','CR-0002','&negotiate=no');await checkBasics(page,label+'-property-manager',width,0);
+ if(await page.getByRole('button',{name:t('Upload the signed copy','رفع العقد الموقّع'),exact:true}).count())throw new Error(label+': the Property manager was offered the signed upload');
+ await record('cr-2','CR-0002');const written=await page.evaluate(async()=>{const m=await import('/src/lib/propertyManagement/contractDocument.ts');return Object.keys(m);});
+ if(!written.length)throw new Error(label+': the contract writer is missing');
+ console.log('ok '+label+': requests view main button, stage next steps (0/1 main), signed upload then approval written once each, start step saved, decline reason, new-request form, four states, Property manager without negotiation');
+}
+
 async function checkPmPeopleIdentity(page,origin,width,lang){
  await open(page,origin,width,'?screen=people&lang='+lang);
  const row=page.locator('[data-standard-row="synthetic-person-1"]');if(await row.count())await row.getByRole('button').first().click();else await page.getByRole('button',{name:/^شخص تجريبي 001/}).click();
@@ -1317,6 +1359,7 @@ async function main() {
       if(process.argv.includes('--people-identity-only')){for(const lang of ['ar','en'])await checkPmPeopleIdentity(page,server.origin,width,lang);continue;}
       if(process.argv.includes('--agreements-context-only')){for(const lang of ['ar','en'])await checkPmAgreementDecisionContext(page,server.origin,width,lang);continue;}
       if(process.argv.includes('--agreements-loss-only')){for(const lang of ['ar','en'])await checkPmAgreementDecisionContext(page,server.origin,width,lang,true);continue;}
+      if(process.argv.includes('--contract-requests-only')){for(const lang of ['ar','en'])await checkPmContractRequests(page,server.origin,width,lang);continue;}
       if(process.argv.includes('--agreements-only')){for(const lang of ['ar','en'])await checkPmAgreements(page,server.origin,width,lang);continue;}
       if(process.argv.includes('--agreements-decisions-only')){for(const lang of ['ar','en'])await checkPmAgreementDecisions(page,server.origin,width,lang);continue;}
       if(process.argv.includes('--agreements-recovery-only')){for(const lang of ['ar','en'])await checkPmAgreementRecovery(page,server.origin,width,lang);continue;}

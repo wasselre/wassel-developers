@@ -1,17 +1,40 @@
-.pm-standard { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--standard-space-24); min-width:0; color:var(--standard-shade); font-size:var(--standard-text-16); line-height:var(--standard-line-paragraph); }
-.pm-standard__card { display:grid; gap:var(--standard-space-16); min-width:0; padding:var(--standard-space-24); border:1px solid var(--standard-sand); border-radius:var(--standard-radius-16); background:var(--standard-white); }
+.pm-standard { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--standard-space-16); min-width:0; color:var(--standard-shade); font-size:var(--standard-text-16); line-height:var(--standard-line-paragraph); }
+.pm-standard__card { display:grid; align-content:start; gap:var(--standard-space-12); min-width:0; padding:var(--standard-space-16); border:1px solid var(--standard-sand); border-radius:var(--standard-radius-16); background:var(--standard-white); }
 .pm-standard__head { display:flex; flex-wrap:wrap; align-items:center; gap:var(--standard-space-12); justify-content:space-between; min-width:0; }
-.pm-standard__head h2 { font-size:var(--standard-text-20); color:var(--standard-earth); font-weight:600; margin:0; }
+.pm-standard__head h2 { font-size:var(--standard-text-18); color:var(--standard-earth); font-weight:600; margin:0; }
 .pm-standard__form { display:grid; gap:var(--standard-space-16); min-width:0; border:0; margin:0; padding:0; }
 .pm-standard__actions { display:flex; align-items:center; flex-wrap:wrap; gap:var(--standard-space-12); }
 .pm-standard__note { margin:0; color:var(--standard-shade); font-size:var(--standard-text-14); overflow-wrap:anywhere; }
 .pm-standard__text { white-space:pre-wrap; overflow-wrap:anywhere; }
-.pm-standard__grid { display:grid; gap:var(--standard-space-24); grid-template-columns:repeat(2,minmax(0,1fr)); }
+.pm-standard__grid { display:grid; gap:var(--standard-space-12) var(--standard-space-16); grid-template-columns:repeat(auto-fill,minmax(min(100%,13rem),1fr)); }
 .pm-standard__bottom-space { height:calc(72px + var(--standard-phone-action-extra,0px)); }
-@media(max-width:767px){ .pm-standard__card { padding:var(--standard-space-16); }.pm-standard__grid { grid-template-columns:minmax(0,1fr); } }
+@media(max-width:767px){ .pm-standard__grid { grid-template-columns:minmax(0,1fr); } }
 /* The agreement list's title-row tools and the agreement record's next-step card (L1.2, L2.2), as on Properties. */
 .pm-standard__top-tools { display:flex; flex-wrap:wrap; align-items:center; gap:var(--standard-space-8); }
 .pm-standard__card--next { border:2px solid var(--standard-earth); }
 .pm-standard__next-title { margin:0; font-size:var(--standard-text-18); font-weight:var(--standard-weight-extra-bold); color:var(--standard-shade); overflow-wrap:anywhere; }
 .pm-standard__next-why { margin:0; font-size:var(--standard-text-16); overflow-wrap:anywhere; }
 .pm-standard__identity { display:flex; flex-wrap:wrap; align-items:center; gap:var(--standard-space-8) var(--standard-space-16); margin:0; }
+
+/* Compact cards (owner request 6 Dec 2026): facts in a card fill as many 13 rem columns as fit, so a wide card shows three
+   or four per row and a side card one or two. A record board lays its cards on twelve columns so cards of different
+   sizes share a row (PmCardSize in standardPm.tsx). Reading order stays the order on the page; nothing is reordered. */
+.pm-standard__grid > div { min-width:0; }
+.pm-standard__grid dt { color:var(--standard-earth); font-size:var(--standard-text-14); }
+.pm-standard__grid dd { margin:0; overflow-wrap:anywhere; }
+/* The board's cards sit inside the read's screen state (ScreenState wraps them in its content box), so that box is the grid. */
+.pm-standard--board > .standard-screen-state > .standard-screen-state__content:where(:not([hidden])) { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--standard-space-16); min-width:0; }
+@media(min-width:768px){
+  .pm-standard--board > .standard-screen-state > .standard-screen-state__content { grid-template-columns:repeat(6,minmax(0,1fr)); align-items:start; }
+  .pm-standard--board > .standard-screen-state > .standard-screen-state__content > * { grid-column:1 / -1; }
+  .pm-standard--board > .standard-screen-state > .standard-screen-state__content > [data-pm-size="small"],
+  .pm-standard--board > .standard-screen-state > .standard-screen-state__content > [data-pm-size="medium"] { grid-column:span 3; }
+}
+@media(min-width:1024px){
+  .pm-standard--board > .standard-screen-state > .standard-screen-state__content { grid-template-columns:repeat(12,minmax(0,1fr)); }
+  .pm-standard--board > .standard-screen-state > .standard-screen-state__content > [data-pm-size="small"] { grid-column:span 4; }
+  .pm-standard--board > .standard-screen-state > .standard-screen-state__content > [data-pm-size="medium"] { grid-column:span 6; }
+  .pm-standard--board > .standard-screen-state > .standard-screen-state__content > [data-pm-size="wide"] { grid-column:span 8; }
+}
+/* On a phone, a card's facts (a description list, not form boxes) sit two to a row instead of one per line. */
+@media(max-width:767px){ dl.pm-standard__grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }

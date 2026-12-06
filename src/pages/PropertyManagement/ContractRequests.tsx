@@ -10,7 +10,7 @@
  * after a dropped reply changes nothing twice; a failed reply is checked against a fresh read before it is reported.
  */
 import {useContext,useEffect,useId,useRef,useState,type ReactNode} from 'react';
-import {Link,useNavigate} from 'react-router-dom';
+import {Link} from 'react-router-dom';
 import {ArrowLeft,ArrowRight,RefreshCw} from 'lucide-react';
 import {printContractVersion} from '@/lib/propertyManagement/contractDocument';
 import {companyLogoUrl,useCompanyProfile,useCompanyStore} from '@/lib/companyProfile/client';
@@ -49,6 +49,7 @@ import {AgreementTermsFields} from './AgreementTermsFields';
 import {blankAgreementTerms,pmNumberText,pmScaled,pmValidNumber,type AgreementTerms} from './agreementDesign';
 import {HandoffEvidenceTask} from './HandoffEvidenceTask';
 import {PmPapersContext} from './papersDesign';
+import {usePlaceOpen} from './placeLinks';
 import {buildingName as pieceBuildingName} from './properties/pieces';
 
 type Say=(ar:string,en:string)=>string;
@@ -372,7 +373,7 @@ const START_STEPS:Array<{key:StartStepKey;label:W;section:string;link:W}>=[
  {key:'keys',label:['استلام المفاتيح','Keys received'],section:'properties',link:['افتح الأملاك','Open Properties']},
  {key:'inspection',label:['فحص الوحدات','Units inspected'],section:'properties',link:['افتح الأملاك','Open Properties']},
  {key:'leases',label:['إدخال عقود الإيجار الحالية','Current leases entered'],section:'leasing',link:['افتح التأجير','Open Leasing']},
- {key:'rent',label:['تجهيز التحصيل','Rent collection set up'],section:'rent',link:['افتح التحصيل','Open Rent']}];
+ {key:'rent',label:['تجهيز التحصيل','Rent collection set up'],section:'rent',link:['افتح التحصيل','Open Collections']}];
 export function startStepsDone(steps:unknown){const done=(steps&&typeof steps==='object'?steps:{}) as Record<string,unknown>;return START_STEPS.filter(step=>done[step.key]===true).length;}
 function StartStepsText({done}:{done:number}){const {t}=usePmText();return <>{t('تمت','Done:')} <Num>{done}</Num> {t('من','of')} <Num>{START_STEPS.length}</Num></>;}
 
@@ -549,10 +550,11 @@ export function ContractRequestRecord({id,onClose,onChanged,onOpenAgreement}:{id
 
 /**
  * Today's «Ready to start management» card: approved requests whose management the person starts (no view key
- * needed). It draws nothing while there is nothing to start; a failed read stays inside the card.
+ * needed). It draws nothing while there is nothing to start; a failed read stays inside the card. A row opens the
+ * request over Today for holders of either key that opens it (`pm.requests.view` or `pm.agreements.view`).
  */
 export function ContractRequestsReady({reloadKey=0}:{reloadKey?:number}){
- const {t,language}=usePmText(),read=usePmLoad(client=>client.contractRequests({ready:'me'}),[]),[starting,setStarting]=useState<Row|null>(null),state=useRecordLists()('ready'),navigate=useNavigate(),canOpen=useHas('property','pm.agreements.view');
+ const {t,language}=usePmText(),read=usePmLoad(client=>client.contractRequests({ready:'me'}),[]),[starting,setStarting]=useState<Row|null>(null),state=useRecordLists()('ready'),open=usePlaceOpen(),canAgreements=useHas('property','pm.agreements.view'),canRequests=useHas('property','pm.requests.view'),canOpen=canAgreements||canRequests;
  // Today's Refresh reads this card again too, keeping the rows on screen while it reads.
  useEffect(()=>{if(reloadKey)void read.reload();},[reloadKey]);
  const rows=(read.data?.requests??[]).map(row=>({...row,id:String(row.id)}));
@@ -561,7 +563,7 @@ export function ContractRequestsReady({reloadKey=0}:{reloadKey?:number}){
   {read.error&&<RevealedFailureBanner placement="in-place" message={read.error+(read.data?t(' آخر قراءة ظاهرة.',' The last read is shown.'):'')} attempt={1} onRetry={read.retry}/>}
   {rows.length>0&&<><p className="pm-standard__note">{t('اعتُمدت هذه العقود وأنت الموظف المسؤول عنها. خطوات البدء (المفاتيح، والفحص، وعقود الإيجار، والتحصيل) في صفحة كل طلب؛ سجّل بدء الإدارة حين يبدأ المكتب العمل فعلاً.','These contracts are approved and you are their responsible employee. The start steps (keys, inspection, leases, rent) are on each request’s page; mark the management started when the office actually starts.')}</p>
   {/* L6.1: compact rows; the row opens the request, whose record holds the start steps. */}
-  <DataList<ListRow> {...state} rows={rows} onOpen={canOpen?row=>navigate('/property-management/agreements?pm-agreements-x-request='+encodeURIComponent(row.id)):undefined} columns={[
+  <DataList<ListRow> {...state} rows={rows} onOpen={canOpen?row=>open('pm-agreements-x-request',row.id):undefined} columns={[
    {key:'number',label:t('الطلب','Request'),kind:'text',primary:true,phone:'title'},
    {key:'owner',label:t('المالك','Owner'),kind:'text',phone:'fact',value:row=>text(row.owner)||'—'},
    {key:'units',label:t('الوحدات','Units'),kind:'number',phone:'fact'},

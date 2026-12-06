@@ -212,6 +212,16 @@ export interface PmApi {
   rent: (filters: Row) => Promise<Row>;
   reminders: () => Promise<Row>;
   rentAction: (action: string, payload: Row) => Promise<Row>;
+  /** Daily money (docs/pm-daily-money.md): Today's money figures and cards, read only. */
+  todayMoney: () => Promise<Row>;
+  /** Each visible lease's account: late since, this month, next due, last payment, open promise. */
+  rentAccounts: () => Promise<Row>;
+  /** A lease's promises and logged contacts, newest first. */
+  rentFollowups: (lease: string) => Promise<Row>;
+  /** Logs one contact with a tenant (no message is sent). */
+  rentContactLog: (payload: Row) => Promise<Row>;
+  /** A verified receipt's facts for the tenant receipt document. */
+  rentReceiptDocument: (receipt: string) => Promise<Row>;
   finance: (filters: Row) => Promise<Row>;
   financeAction: (action: string, payload: Row) => Promise<Row>;
   ownerStatement: (owner: string, from: string, to: string) => Promise<Row>;
@@ -289,6 +299,11 @@ export const supabasePmApi: PmApi = {
   rent: (filters) => call('app_pm_rent', { p_filters: filters }),
   reminders: () => call('app_pm_reminders'),
   rentAction: (action, payload) => call('app_pm_rent_action', { p_action: action, p_payload: payload }),
+  todayMoney: () => call('app_pm_today_money'),
+  rentAccounts: () => call('app_pm_rent_accounts'),
+  rentFollowups: (lease) => call('app_pm_rent_followups', { p_lease: lease }),
+  rentContactLog: (payload) => call('app_pm_rent_contact_log', { p_payload: payload }),
+  rentReceiptDocument: (receipt) => call('app_pm_rent_receipt_document', { p_receipt: receipt }),
   finance: (filters) => call('app_pm_finance', { p_filters: filters }),
   financeAction: (action, payload) => call('app_pm_finance_action', { p_action: action, p_payload: payload }),
   ownerStatement: (owner, from, to) => call('app_pm_owner_statement', { p_owner: owner, p_from: from, p_to: to }),

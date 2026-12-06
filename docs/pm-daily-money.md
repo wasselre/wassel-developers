@@ -1,0 +1,140 @@
+# Property management: daily money
+
+Prototype 4 of the Osool UI study, changes 8, 9, 10 and 11. Only the layout and the steps change. The data, the
+calculations and the controls stay as they were:
+
+- a payment is recorded, then the accountant verifies it;
+- an owner payout is proposed, approved, then recorded;
+- lease approval and the Ejar number are unchanged;
+- the office limit on repairs is unchanged.
+
+Nothing here sends a message. Reminders on the company's line and receipts on WhatsApp are separate capabilities that
+need their own reviewed change.
+
+Migration: `supabase/migrations/20261206084853_pm_daily_money.sql`. It is additive and backward compatible: new keys,
+new functions, and one write that adds log rows only. No table and no existing function body changes.
+Database checks: `scripts/test-pm-daily-money-database.mjs` (PGlite, through `scripts/pm-daily-money-database.test.mjs`).
+Rendered check: `scripts/product/rendered/pm-money.mjs`.
+
+## Permissions
+
+Every new card, tab, section and button has its own key. The migration seeds each key to the property roles that
+already held the access it depends on, so a release changes nobody's access.
+
+| Key | What it opens | Seeded to roles holding |
+| --- | --- | --- |
+| `pm.today.money` | The four money figures on Today | `pm.today.view` and `pm.rent.view` |
+| `pm.today.late_rent` | The late rent card on Today | `pm.today.view` and `pm.rent.view` |
+| `pm.today.receipts` | The payments-awaiting-verification card | `pm.today.view` and `pm.rent.view` |
+| `pm.today.payouts` | The owner payouts card | `pm.today.view` and `pm.finance.view` |
+| `pm.rent.views` | Collections status tabs with counts | `pm.rent.view` |
+| `pm.rent.by_building` | Collections "By building" | `pm.rent.view` |
+| `pm.rent.follow_up_log` | The lease's follow-up log | `pm.rent.view` |
+| `pm.rent.contact_log` | Log contact | `pm.rent.record` |
+| `pm.rent.reminder_text` | Reminder text (copy only) | `pm.rent.view` |
+| `pm.rent.payment_preview` | Where a payment goes, before saving or verifying | `pm.rent.record` or `pm.rent.verify` |
+| `pm.rent.tenant_receipt` | The tenant's receipt for a verified payment | `pm.rent.view` |
+| `pm.finance.bill_views` | Supplier bill status tabs | `pm.finance.view` |
+| `pm.leasing.request_views` | Enquiry and application status tabs | `pm.leasing.view` |
+
+The database enforces each key in its function (`pm_require`). The browser only hides what the person cannot use
+(`useHas`). The Today repairs card is the existing feed in a new place, so it stays under `pm.today.view`.
+
+## Today starts with money (change 9)
+
+`app_pm_today_money()` is read only (STABLE) and needs `pm.today.view`. It returns `money`, `late_rent`, `receipts`
+and `payouts`. Each part is null unless rent is on and the person holds that part's key. The figures are sums of the
+existing data:
+
+- late total and late leases: from the lease balance;
+- due and collected this month: this month's dues and what was allocated to them;
+- payable to owners: the owners' available position, shown only to people with `pm.finance.view`.
+
+The order on screen is: the figures, late rent, payments awaiting verification, repairs, then owner payouts. Each card
+has one button. Every name opens its record: the tenant's page, the unit, the lease's collection page, the payout. An
+empty card stays on screen with "Nothing right now". If this read fails, the rest of Today still works.
+Code: `src/pages/PropertyManagement/money/MoneyToday.tsx`.
+
+## Status tabs with counts (change 8)
+
+Collections, supplier bills, enquiries and applications use the shared `ListControls` views. Every status always
+shows, even at zero (a zero count is drawn faded). The counts are taken from the rows the person's own read returned,
+so they follow own, team or all exactly as the list does.
+
+On a phone the list shows three tabs and "More" (P6.1). More opens the rest in a sheet, and the chosen tab always
+stays in the row. This is built into `ListControls` for every list that passes four or more views.
+`phoneViewSplit` holds the rule.
+
+Collections tabs are: late, due this week, partly paid, promise to pay, awaiting verification, paid to date, and
+all. A lease can be in more than one tab. "Partly paid" stays because the app accepts partial payments today; ticket
+#20 is separate. Bills use the existing bill statuses, and enquiries and applications use their own.
+Code: `money/rentViews.ts` and `money/statusViews.ts`. Maintenance tabs belong to the repairs work (pm-repairs).
+
+## Collections as an account (change 10)
+
+`app_pm_rent_accounts()` (STABLE, `pm.rent.view`) gives each visible lease:
+
+- since when it is late, and whether it is partly paid;
+- this month's due and paid;
+- what is due within 7 days;
+- the next due date and its amount;
+- the last verified payment;
+- payments waiting for verification;
+- the open promise;
+- the building.
+
+Each row reads as an account. "By building" sums these per building, most late first, and a building opens its units
+(`/property-management/properties?pm-units-x-building=<id>`). Opening a row opens the lease's collection page.
+
+### The lease collection page
+
+- **Who:** the tenant, unit, building and lease, each a link, plus how late the lease is.
+- **The fixed button row:** record payment, promise to pay, log contact, reminder text, use credit balance. They never
+  move or hide. A button that cannot be used now stays grey and says why (P1.5, W7): no permission, nothing late, no
+  credit, or an open step to finish first. The existing schedule and dispute actions sit beside them in the same way.
+- **Reminder text:** ready-to-copy text with the amount and the date it became late, signed with the company's name from
+  its profile. It sends nothing.
+- **Log contact:** `app_pm_rent_contact_log(payload)` is the only new write. It needs `pm.rent.contact_log` and adds
+  one `app_pm_log` row (entity `lease`, action `contact_logged`, the channel and the note). It is idempotent per
+  request id and person, so a retry never logs the contact twice.
+- **Follow-up log:** `app_pm_rent_followups(lease)` (STABLE) lists promises (added, kept, broken, cancelled) and
+  logged contacts, newest first, with who recorded each one. A broken promise is marked.
+
+## Payment preview and tenant receipt (change 11)
+
+**Payment preview.** `money/paymentPreview.ts` is display only. It mirrors `app_private.pm_allocate`'s automatic order:
+
+- open dues by due date, then opening balance, deposit, rent, VAT and other, then id;
+- each due takes what is left of it;
+- the rest becomes tenant credit.
+
+The preview shows on the record-payment form as the amount is typed, and on the accountant's verify step for the same
+receipt. Verification is unchanged and still makes the real split. When other payments are waiting for verification,
+the preview says that verifying one of them first changes the split.
+
+**Tenant receipt.** `app_pm_rent_receipt_document(receipt)` (STABLE, `pm.rent.tenant_receipt`) refuses a receipt that
+is not verified (`receipt_not_verified`). It returns:
+
+- the receipt;
+- the tenant, unit and lease;
+- what the receipt paid, from its own allocations made at verification;
+- any credit it added;
+- the lease balance now.
+
+`money/receiptDocument.ts` builds the page with the company's identity from its profile: logo or name, legal name,
+address, phone, email and website. It never shows Wassel's identity (product rule 4). The browser prints it, as the
+management contract is printed. "Print or save as PDF" is the one action. Sending it on WhatsApp is not part of this
+change. The record has no separate receipt number, so the receipt's reference is the start of its id.
+
+## Read replica
+
+The new reads only call STABLE helpers and write nothing. They are not in `READ_ONLY_RPCS` yet, like the existing
+property management reads (`app_pm_today`, `app_pm_rent`). Add them together with those, once the replica is used for
+property management.
+
+## Follow-ups after the sibling sessions land
+
+- Building links: point "By building" and the lease's building link to the building page once pm-buildings lands.
+- Person links: these add `pm-people-x-role=tenant`, which pm-lease's role tabs read. Until that lands, the link opens
+  the person page.
+- Maintenance status tabs belong to pm-repairs, which can now pass `views` to `ListControls` and get P6.1.

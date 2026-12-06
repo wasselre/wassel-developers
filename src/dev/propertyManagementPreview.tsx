@@ -32,6 +32,8 @@ const assigneeOnly = params.get('assignee') === '1';
 const today = new Date().toISOString().slice(0, 10);
 const day = (n: number) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
 const log: string[] = [];
+// The rendered checks read what the fake API was asked to do (scripts/product/rendered/pm-money.mjs).
+(window as unknown as { __pmQaLog?: string[] }).__pmQaLog = log;
 
 const unit = (id: string, label: string, s: Partial<Unit>): Unit => ({
   id, label, unit_number: id.slice(-2), floor: '2', area: 120, bedrooms: 3, unit_type: 'Apartment',
@@ -164,6 +166,25 @@ const api: PmApi = {
       { id: 'rc2', amount: 2000, received_on: today, method: 'cash', status: 'pending' }], promises: [], disputes: [] }),
   reminders: async () => off({ as_of: new Date().toISOString(), reminders: [{ lease_id: 'l2', number: 'L-003', unit: 'NT-101', tenant: { name: 'مستأجر ت', phone: '966561112222' }, balance: { overdue: 15000 }, oldest_due: day(-10) }] }),
   rentAction: ok.bind(null, 'rentAction') as PmApi['rentAction'],
+  // Daily money (docs/pm-daily-money.md). &money=fail makes Today's money read fail; &money=0 takes the new keys away.
+  todayMoney: async () => {
+    if (params.get('money') === 'fail') throw new Error('qa');
+    return { as_of: new Date().toISOString(), today, rent_enabled: rentOn,
+      money: rentOn ? { late_total: 18000, late_leases: 1, due_month: 30000, collected_month: 12000, payable_owners: 13150 } : null,
+      late_rent: rentOn ? { count: 1, total: 18000, rows: [{ lease_id: 'l2', number: 'L-003', overdue: 18000, since: day(-70), partial: true, unit: { id: 'u2', label: 'NT-101', building: { id: 'b1', name: 'برج النرجس', name_en: 'Narjis Tower', number: 'B1' } }, tenant: { id: 'pt', name: 'مستأجر ت' } }] } : null,
+      receipts: rentOn ? { count: 1, total: 2000, oldest_recorded_at: new Date(Date.now() - 2 * 86400000).toISOString() } : null,
+      payouts: rentOn ? { count: 1, rows: [{ id: 's1', amount: 12000, status: 'proposed', proposed_at: new Date().toISOString(), owner: { id: 'pa', name: 'مالك أ' } }] } : null };
+  },
+  rentAccounts: async () => off({ today, accounts: [{ id: 'l2', tenant_id: 'pt', unit_id: 'u2', building: { id: 'b1', name: 'برج النرجس', name_en: 'Narjis Tower', number: 'B1' },
+    late_since: day(-70), partial: true, month_due: 15000, month_paid: 0, week_left: 0, next_due_on: day(20), next_due_left: 15000, last_paid_on: day(-69), pending_count: 1,
+    promise: null }] }),
+  rentFollowups: async () => off({ entries: [
+    { id: 'f2', at: new Date().toISOString(), action: 'contact_logged', details: { channel: 'call' }, reason: 'وعد بالتحويل نهاية الأسبوع', actor: { id: ME, name: 'مدير الأملاك' } },
+    { id: 'f1', at: new Date(Date.now() - 5 * 86400000).toISOString(), action: 'promise_added', details: { amount: 15000, promised_on: day(-1) }, reason: null, actor: { id: ME, name: 'مدير الأملاك' } }] }),
+  rentContactLog: async (payload) => { log.push(`rentContactLog ${JSON.stringify(payload)}`); return off({ ok: true, id: 'f3', duplicate: false }); },
+  rentReceiptDocument: async (id) => off({ receipt: { id, amount: 15000, received_on: day(-69), method: 'bank_transfer', reference: 'TRX-1', decided_at: new Date().toISOString(), decided_by: { id: ME, name: 'المحاسب' } },
+    lease: { id: 'l2', number: 'L-003' }, unit: { id: 'u2', label: 'NT-101', building: { id: 'b1', name: 'برج النرجس', name_en: 'Narjis Tower', number: 'B1' } }, tenant: { id: 'pt', name: 'مستأجر ت' },
+    allocations: [{ due_id: 'd1', kind: 'rent', period_from: day(-70), period_to: day(20), due_on: day(-70), amount: 15000 }], credit_added: 0, balance_now: { due_now: 18000, overdue: 18000, credit: 0, disputed: 0, promised: 0, pending_receipts: 2000 } }),
   finance: async () => off({ can: { manage: true, settle: true },
     balances: [{ account: 'office_cash', code: '1110', name_ar: 'أموال العملاء في البنك', name_en: 'Client money at the bank', debit: 17000, credit: 300 },
       { account: 'owner_payable', code: '2100', name_ar: 'مستحق للملاك', name_en: 'Owed to owners', debit: 1350, credit: 15000 }],
@@ -244,7 +265,10 @@ const KEYS = ['pm.today.view', 'pm.properties.view', 'pm.properties.manage', 'pm
   'pm.rent.view', 'pm.rent.record', 'pm.rent.verify', 'pm.finance.view', 'pm.finance.manage', 'pm.finance.settle', 'pm.maintenance.view', 'pm.maintenance.manage',
   'pm.maintenance.approve', 'pm.import', 'pm.history.view', 'pm.settings', 'pm.repairs.route', 'pm.warranty.manage', 'pm.ejar.office', 'pm.ejar.send',
   // Papers, and the identity facts the Ejar details show in full (&identity=0 takes it away).
-  'pm.papers.view', ...(params.get('identity') === '0' ? [] : ['pm.parties.identity'])];
+  'pm.papers.view', ...(params.get('identity') === '0' ? [] : ['pm.parties.identity']),
+  // Daily money keys (migration 20261206084853); &money=0 takes them away.
+  ...(params.get('money') === '0' ? [] : ['pm.today.money', 'pm.today.late_rent', 'pm.today.receipts', 'pm.today.payouts', 'pm.rent.views', 'pm.rent.by_building',
+    'pm.rent.follow_up_log', 'pm.rent.contact_log', 'pm.rent.reminder_text', 'pm.rent.payment_preview', 'pm.rent.tenant_receipt', 'pm.finance.bill_views', 'pm.leasing.request_views'])];
 const access: MyAccess = { user_id: ME, is_owner: false, kinds: [], model_grants: [], workspaces: [{ id: 'pmw', kind: 'property', name_en: 'Property management', name_ar: 'إدارة الأملاك',
   member: true, can_configure: true, permissions: Object.fromEntries(KEYS.map((k) => [k, 'all' as GrantScope])) }] } as MyAccess;
 useAccessStore.setState({ me: access, status: 'ready', error: '' });

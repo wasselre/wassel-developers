@@ -42,6 +42,21 @@
   outline-offset: 2px;
 }
 
+.standard-list-controls__view--zero {
+  color: var(--standard-earth);
+  font-weight: var(--standard-weight-medium);
+}
+
+.standard-list-controls__view--more svg {
+  width: var(--standard-text-20);
+  height: var(--standard-text-20);
+}
+
+.standard-list-controls__views--sheet {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .standard-list-controls__view-count {
   color: var(--standard-earth);
   font-size: var(--standard-text-14);

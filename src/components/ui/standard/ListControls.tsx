@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Search, SlidersHorizontal, X } from 'lucide-react';
+import { ChevronDown, Search, SlidersHorizontal, X } from 'lucide-react';
 import { Button, IconButton } from './Button';
 import { FilterChip } from './Chips';
 import { TextField } from './Field';
@@ -46,6 +46,36 @@ export interface ListControlsProps {
   onClearFilters: () => void;
   searchLabel?: string;
   searchPlaceholder?: string;
+  /** P6.1: how many views a phone shows before "المزيد" opens the rest in a sheet (default 3). */
+  phoneViews?: number;
+}
+
+/**
+ * P6.1: the views a phone shows in the row and the ones "المزيد" holds. The chosen view is always in the row: when it
+ * is one of the rest, it takes the row's last place, so the person always sees which view is on.
+ */
+export function phoneViewSplit(views: ListView[], activeView: string, shown = 3): { row: ListView[]; more: ListView[] } {
+  if (views.length <= shown + 1) return { row: views, more: [] };
+  const row = views.slice(0, shown);
+  const active = views.find((view) => view.key === activeView);
+  if (active && !row.includes(active)) row[shown - 1] = active;
+  return { row, more: views.filter((view) => !row.includes(view)) };
+}
+
+const NARROW = '(max-width: 767px)';
+/** useNarrowScreen, tolerant of a page or test with no matchMedia (the list must render anywhere it did before P6.1). */
+function usePhoneWidth() {
+  const supported = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function';
+  const [narrow, setNarrow] = useState(() => supported() && window.matchMedia(NARROW).matches);
+  useEffect(() => {
+    if (!supported()) return;
+    const query = window.matchMedia(NARROW);
+    const update = () => setNarrow(query.matches);
+    update();
+    query.addEventListener?.('change', update);
+    return () => query.removeEventListener?.('change', update);
+  }, []);
+  return narrow;
 }
 
 /** True when the chip row is wider than its box, so the fade shows only when something is hidden (UI-B3-11). */
@@ -81,10 +111,27 @@ export function ListControls({
   onClearFilters,
   searchLabel,
   searchPlaceholder,
+  phoneViews = 3,
 }: ListControlsProps) {
   const language = useStandardLanguage();
   const direction = standardDirection(language);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [viewsOpen, setViewsOpen] = useState(false);
+  const phone = usePhoneWidth();
+  const split = phone ? phoneViewSplit(views, activeView, phoneViews) : { row: views, more: [] };
+  const moreViewsLabel = language === 'ar' ? 'المزيد' : 'More';
+  const viewButton = (view: ListView, onPick: () => void) => (
+    <button
+      key={view.key}
+      type="button"
+      className={`standard-list-controls__view${view.count === 0 ? ' standard-list-controls__view--zero' : ''}`}
+      aria-pressed={activeView === view.key}
+      onClick={onPick}
+    >
+      <span>{view.label}</span>
+      <Num className="standard-list-controls__view-count">{view.count}</Num>
+    </button>
+  );
   const [quickRef, overflowing] = useOverflow();
   const chips: ActiveFilter[] = [
     ...quickFilters.filter((filter) => activeFilters.includes(filter.key)).map((filter) => ({
@@ -102,18 +149,13 @@ export function ListControls({
     <div className="standard-list-controls" dir={direction}>
       {views.length > 0 && (
         <div className="standard-list-controls__views" role="group" aria-label={language === 'ar' ? 'العروض المحفوظة' : 'Saved views'}>
-          {views.map((view) => (
-            <button
-              key={view.key}
-              type="button"
-              className="standard-list-controls__view"
-              aria-pressed={activeView === view.key}
-              onClick={() => onViewChange(view.key)}
-            >
-              <span>{view.label}</span>
-              <Num className="standard-list-controls__view-count">{view.count}</Num>
+          {split.row.map((view) => viewButton(view, () => onViewChange(view.key)))}
+          {split.more.length > 0 && (
+            <button type="button" className="standard-list-controls__view standard-list-controls__view--more" aria-haspopup="dialog" onClick={() => setViewsOpen(true)}>
+              <span>{moreViewsLabel}</span>
+              <ChevronDown aria-hidden="true" />
             </button>
-          ))}
+          )}
         </div>
       )}
       <div className={`standard-list-controls__search${searching ? ' standard-list-controls__search--filled' : ''}`}>
@@ -184,6 +226,13 @@ export function ListControls({
             : `No results${searching ? ` for “${search.trim()}”` : ''}. Clear the filters or try another search.`}</p>
           <Button tone="secondary" onClick={onClearFilters}>{language === 'ar' ? 'مسح عوامل التصفية' : 'Clear filters'}</Button>
         </div>
+      )}
+      {split.more.length > 0 && (
+        <Overlay open={viewsOpen} onClose={() => setViewsOpen(false)} title={language === 'ar' ? 'العروض الأخرى' : 'Other views'}>
+          <div className="standard-list-controls__views standard-list-controls__views--sheet" role="group" aria-label={language === 'ar' ? 'العروض الأخرى' : 'Other views'}>
+            {split.more.map((view) => viewButton(view, () => { onViewChange(view.key); setViewsOpen(false); }))}
+          </div>
+        </Overlay>
       )}
       {moreFilters && (
         <Overlay

@@ -13,7 +13,6 @@ import {Button} from '@/components/ui/standard/Button';
 import {StandardForm,TextField,Tick,useStandardForm} from '@/components/ui/standard/Field';
 import {SearchPicker} from '@/components/ui/standard/SearchPicker';
 import {ChoiceButtons} from '@/components/ui/standard/ChoiceButtons';
-import {ScreenState} from '@/components/ui/standard/States';
 import {RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';
 import {pmRecordReadLost,usePmMemoryDraft} from './designScope';
 import {useAct,usePmLoad} from './parts';
@@ -78,8 +77,9 @@ export function PmRepairRequestTask({draftId,data,onCurrent,onClose,onSaved,reti
  const finish=()=>{if(!f.receipt?.id||finished.current||!command.isCurrent())return;finished.current=true;const id=String(f.receipt.id);clear();onSaved(id);};
  const retry=async()=>{await units.retry();setObserved(null);setChoiceLost(false);};
  const ownerNeeded=f.receipt?.approval==='owner_needed';
+ const unitsFailed=!available&&(!!units.error||choiceLost);
  const label=repeated||ownerNeeded?t('تم','Done'):command.uncertain?t('التحقق من الطلب السابق','Check the earlier request'):quoted&&mayApprove&&f.approve?t('إرسال الطلب واعتماد العرض','Send the request and approve the quote'):t('إرسال طلب الصيانة','Send the repair request');
- const disabledReason=!command.uncertain&&!f.receipt?!can?t('تحتاج صلاحية إدارة الصيانة.','Maintenance management permission is required.'):!available?t('أعد قراءة الوحدات أولاً.','Read the units again first.'):uploading?t('انتظر رفع الصورة.','Wait for the photo upload.'):undefined:undefined;
+ const disabledReason=!command.uncertain&&!f.receipt?!can?t('تحتاج صلاحية إدارة الصيانة.','Maintenance management permission is required.'):!available?unitsFailed?t('أعد قراءة الوحدات بزر «إعادة المحاولة» أعلاه.','Read the units again with “Try again” above.'):t('انتظر قراءة الوحدات.','Wait for the units to be read.'):uploading?t('انتظر رفع الصورة.','Wait for the photo upload.'):undefined:undefined;
  const contractorLabel=String(contractors.find(c=>String(c.id)===f.contractor)?.name??f.contractorLabel??'');
  const staffName=(s:Staff[number]|undefined)=>s?String((isAr?s.name:s.name_en??s.name)??'—'):'';
  return <TaskPage title={t('طلب صيانة','Repair request')} closeBlocked={busy}
@@ -92,10 +92,11 @@ export function PmRepairRequestTask({draftId,data,onCurrent,onClose,onSaved,reti
    {repeated&&<p role="status">{t('الطلب موجود مسبقاً. لم يُنشأ طلب آخر.','The request is already on file. Another request was not created.')}</p>}
    {ownerNeeded&&<p role="status">{t('سُجّل الطلب والعرض. العرض يتجاوز حد المكتب فينتظر رد المالك.','The request and quote are saved. The quote is above the office’s limit, so it waits for the owner’s reply.')}</p>}
    {review&&<PmCard title={t('الوحدة الحالية','Current unit')}><p>{review.units.find(unit=>unit.id===f.unit)?.label??'—'}</p><Button tone="secondary" disabled={frozen} onClick={()=>{set(old=>({...old,source:snapshot(review)}));setReview(null);setMessage('');}}>{t('راجعت الوحدة الحالية','I reviewed the current unit')}</Button></PmCard>}
-   <ScreenState status={!available?units.error||choiceLost?'failed':'loading':'ready'} loading={{variant:'record-body'}} failed={{message:units.error||t('لم تعد الوحدات متاحة.','Units are no longer available.'),onRetry:retry}}>
-    <fieldset className="pm-standard__form" disabled={frozen||!available}>
+   {unitsFailed&&<RevealedFailureBanner placement="in-place" message={t('تعذرت قراءة الوحدات، فلا يمكن اختيار الوحدة الآن. ما كتبته محفوظ؛ أعد المحاولة.','The units could not be read, so the unit cannot be chosen yet. What you typed is kept; try again.')} attempt={1} onRetry={retry}/>}
+   <div className="pm-standard__form">
+    <fieldset className="pm-standard__form" disabled={frozen}>
      <PmCard title={t('المشكلة','The problem')}>
-      <SearchPicker noRecent label={t('الوحدة','Unit')} value={f.unit} valueLabel={available?.find(unit=>unit.id===f.unit)?.label??''} options={(available??[]).map(unit=>({value:unit.id,label:unit.label}))} onChange={unit=>change({unit})}/>
+      <SearchPicker noRecent disabled={!available} placeholder={!available?unitsFailed?t('لم تُقرأ الوحدات','Units not read'):t('جارٍ قراءة الوحدات…','Reading the units…'):undefined} label={t('الوحدة','Unit')} value={f.unit} valueLabel={available?.find(unit=>unit.id===f.unit)?.label??''} options={(available??[]).map(unit=>({value:unit.id,label:unit.label}))} onChange={unit=>change({unit})}/>
       <TextField label={t('ما المطلوب إصلاحه','What needs fixing')} value={f.title} onChange={title=>change({title})} required maxLength={160} validate={value=>value.trim().length>=2?undefined:t('اكتب حرفين على الأقل.','Write at least two characters.')}/>
       <SearchPicker noRecent label={t('النوع','Kind')} value={f.category} valueLabel={word(CATEGORY,f.category,isAr)} options={Object.keys(CATEGORY).map(value=>({value,label:word(CATEGORY,value,isAr)}))} onChange={category=>change({category})}/>
       <ChoiceButtons label={t('الأولوية','Urgency')} value={f.urgency} onChange={urgency=>change({urgency})} options={Object.keys(URGENCY).map(value=>({value,label:word(URGENCY,value,isAr)}))}/>
@@ -114,7 +115,7 @@ export function PmRepairRequestTask({draftId,data,onCurrent,onClose,onSaved,reti
       {quoted&&mayApprove&&<Tick label={t('اعتماد العرض ضمن حد المكتب','Approve the quote within the office’s limit')} description={t('إن تجاوز حد المكتب في اتفاقية الوحدة يبقى العرض بانتظار رد المالك.','If it is above the office’s limit in the unit’s agreement, the quote waits for the owner’s reply.')} checked={f.approve} onChange={approve=>change({approve})}/>}
      </PmCard>}
     </fieldset>
-   </ScreenState>
+   </div>
   </StandardForm>
  </TaskPage>;
 }

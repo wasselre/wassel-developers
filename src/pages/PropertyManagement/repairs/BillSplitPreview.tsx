@@ -14,17 +14,33 @@ import { repairsApi } from './repairsApi';
 export interface SplitInput { amount: string; bill_date: string; basis: string; units: string[]; borne_by: 'owner' | 'office' }
 type Part = { id: string; label: string; area: unknown; amount: unknown; share: number | null; owners: Row[] } & Record<string, unknown>;
 
-export function BillSplitPreview({ input, ready }: { input: SplitInput; ready: boolean }) {
+const noOwner = (reason: unknown) => String(reason instanceof Error ? reason.message : reason).startsWith('no_owner_on_date');
+
+export function BillSplitPreview({ input, ready, unitLabel }: { input: SplitInput; ready: boolean; unitLabel?: (id: string) => string }) {
   const { t, isAr } = usePmText(), wanted = ready ? JSON.stringify(input) : '', [key, setKey] = useState(wanted);
   // Waits a moment after typing so each keystroke is not a read.
   useEffect(() => { const timer = setTimeout(() => setKey(wanted), 400); return () => clearTimeout(timer); }, [wanted]);
-  const read = usePmLoad((api) => key ? repairsApi(api).billSplitPreview(JSON.parse(key) as Row) : Promise.resolve(null), [key]);
-  const parts: Part[] = ((read.data?.parts ?? []) as Row[]).map((p, i) => ({ id: String(p.pm_unit_id ?? i), label: String(p.label ?? '—'), area: p.area, amount: p.amount, share: Number(p.denominator) ? Math.round(Number(p.weight) / Number(p.denominator) * 1000) / 10 : null, owners: (p.owners ?? []) as Row[] }));
+  // A unit with no owner on the bill date is a refusal, not a failure: find which units (one quiet read each) and say
+  // what to do, with no retry that could not succeed.
+  const read = usePmLoad(async (api) => {
+    if (!key) return null;
+    const asked = JSON.parse(key) as SplitInput, preview = repairsApi(api).billSplitPreview;
+    try { return await preview(asked as unknown as Row); }
+    catch (reason) {
+      if (!noOwner(reason)) throw reason;
+      const missing: string[] = [];
+      for (const unit of asked.units) { try { await preview({ ...asked, basis: 'unit', units: [unit] } as unknown as Row); } catch (each) { if (noOwner(each)) missing.push(unit); else throw each; } }
+      return { refused: missing } as Row;
+    }
+  }, [key]);
+  const refused = ((read.data as Row | null)?.refused ?? null) as string[] | null;
+  const parts: Part[] = ((read.data?.parts ?? []) as Row[]).map((p, i) => ({ id: String(p.pm_unit_id ?? i), label: (p.pm_unit_id && unitLabel ? unitLabel(String(p.pm_unit_id)) : '') || String(p.label ?? '—'), area: p.area, amount: p.amount, share: Number(p.denominator) ? Math.round(Number(p.weight) / Number(p.denominator) * 1000) / 10 : null, owners: (p.owners ?? []) as Row[] }));
   // Sums in halalas so a split that matches the amount is never shown as off by a rounding error.
   const total = parts.reduce((sum, p) => sum + Math.round(Number(p.amount ?? 0) * 100), 0) / 100, entered = Number(input.amount ?? 0), matches = Math.round(total * 100) === Math.round(entered * 100);
   const stale = key !== wanted;
   return <PmCard title={t('التوزيع قبل الحفظ', 'The split before saving')}>
     {!ready ? <p className="pm-standard__note">{t('اكتب المبلغ والتاريخ واختر الوحدات ليظهر التوزيع وحصة كل مالك.', 'Write the amount and date and choose the units to see the split and each owner’s share.')}</p>
+      : refused && !stale ? <p className="pm-standard__note" role="status">{t('لا مالك مسجّل في تاريخ الفاتورة لـ', 'No owner is recorded on the bill date for')} <bdi>{(refused.length ? refused : input.units).map((id) => unitLabel?.(id) || '—').join('، ')}</bdi>. {t('سجّل المالك في «العقارات»، أو غيّر تاريخ الفاتورة، أو اجعلها على المكتب.', 'Record the owner in Properties, change the bill date, or put the bill on the office.')}</p>
       : <ScreenState status={read.error ? 'failed' : !read.data || stale ? 'loading' : 'ready'} loading={{ variant: 'list' }} failed={{ message: read.error, onRetry: read.retry }}>
         <DataList<Part> rows={parts} empty={{ text: t('لا وحدات في التوزيع.', 'No units in the split.') }} columns={[
           { key: 'label', label: t('الوحدة', 'Unit'), kind: 'text', primary: true, phone: 'title' },

@@ -17,6 +17,8 @@ import { repairsApi } from './repairsApi';
 import { repairStage, REPAIR_STAGE_WORDS } from './repairStage';
 import { PmLink, pmLinks } from './links';
 import { Crumbs } from './Crumbs';
+import { useReturnHref } from '../lease/returnTo';
+import { useCanAccessPage } from '@/hooks/usePermission';
 import './repairs.css';
 
 type R = Row & { id: string };
@@ -43,7 +45,7 @@ export function PmContractorPage({ partyId, name, onClose, onList = onClose }: {
 
 function ContractorWork({ partyId }: { partyId: string }) {
   const { t, isAr, language } = usePmText(), read = usePmLoad((api) => repairsApi(api).contractorWork(partyId), [partyId]), data = read.data,
-    bills = data?.bills as Row | null | undefined, can = (data?.can ?? {}) as Row;
+    bills = data?.bills as Row | null | undefined, can = (data?.can ?? {}) as Row, returnHref = useReturnHref(), canFinance = useCanAccessPage('pm_finance');
   return <PmCard title={t('أعمال المقاول', 'Contractor’s work')}>
     {read.error && data && <RevealedFailureBanner placement="in-place" message={read.error + t(' آخر قراءة ظاهرة.', ' The last read is shown.')} attempt={1} onRetry={read.retry} />}
     <ScreenState status={!data ? read.error ? 'failed' : 'loading' : 'ready'} loading={{ variant: 'record-body' }} failed={{ message: read.error, onRetry: read.retry }}>
@@ -55,7 +57,7 @@ function ContractorWork({ partyId }: { partyId: string }) {
           <div><dt>{t('متوسط مدة الإنجاز', 'Average time to finish')}</dt><dd>{data.average_days === null || data.average_days === undefined ? '—' : <><bdi>{String(data.average_days)}</bdi> {t('يوم', 'days')}</>}</dd></div>
         </dl>
         <h3>{t('أعماله', 'Their jobs')}</h3>
-        <DataList<R> rows={rows(data.jobs)} getHref={(job) => pmLinks.repair(job.id)} empty={{ text: t('لا أعمال لهذا المقاول في قراءتك.', 'No jobs for this contractor in your read.') }} columns={[
+        <DataList<R> rows={rows(data.jobs)} getHref={(job) => returnHref(pmLinks.repair(job.id))} empty={{ text: t('لا أعمال لهذا المقاول في قراءتك.', 'No jobs for this contractor in your read.') }} columns={[
           { key: 'title', label: t('الطلب', 'Repair'), kind: 'text', primary: true, phone: 'title' },
           { key: 'unit', label: t('المكان', 'Place'), kind: 'text', phone: 'fact', value: (job) => job.unit ?? job.building ?? '—' },
           { key: 'status', label: t('المرحلة', 'Stage'), kind: 'status', phone: 'chip', value: (job) => { const stage = repairStage(job); return { label: stage === 'done' || stage === 'cancelled' ? word(REQUEST_STATUS, String(job.status), isAr) : t(...REPAIR_STAGE_WORDS[stage]), tone: stage === 'done' ? 'success' : stage === 'cancelled' ? 'quiet' : 'sand' }; } },
@@ -65,7 +67,7 @@ function ContractorWork({ partyId }: { partyId: string }) {
         {bills ? <>
           <h3>{t('فواتيره', 'Their bills')}</h3>
           <p className="pm-standard__note">{t('غير مدفوع من المرحّل', 'Unpaid on posted bills')}: {sar(bills.unpaid, isAr)}</p>
-          <DataList<R> rows={rows(bills.rows)} empty={{ text: t('لا فواتير لهذا المقاول.', 'No bills for this contractor.') }} columns={[
+          <DataList<R> rows={rows(bills.rows)} getHref={canFinance ? (bill) => returnHref(pmLinks.bill(bill.id)) : undefined} empty={{ text: t('لا فواتير لهذا المقاول.', 'No bills for this contractor.') }} columns={[
             { key: 'description', label: t('الفاتورة', 'Bill'), kind: 'text', primary: true, phone: 'title' },
             { key: 'bill_date', label: t('التاريخ', 'Date'), kind: 'date', phone: 'fact', render: (b) => pmDay(b.bill_date, language) },
             { key: 'amount', label: t('المبلغ', 'Amount'), kind: 'money', phone: 'number' },

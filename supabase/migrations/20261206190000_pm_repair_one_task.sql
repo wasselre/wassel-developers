@@ -3,7 +3,14 @@
 -- step keeps its own permission check and a failure part way leaves nothing half done:
 --   app_pm_repair_report  report → assign/contractor/who pays → quote → office approval within the limit
 --   app_pm_repair_finish  after photos → complete → close → supplier bill → post → pay → tenant charge
+--   app_private.pm_inspection_repair  (internal) a move-out inspection outcome «صيانة» becomes a repair, called only
+--                                    from the move-out function, which checks its own permission
 -- Adds no table, column, permission or data. Backward compatible: the existing actions are unchanged.
+-- No new permission keys, by decision (coordinator, 6 Dec 2026): these tasks run the same actions, each still checked
+-- under its own key at every layer (request_save and close: pm.maintenance.manage; approval: pm.maintenance.approve;
+-- completion: that key or the assignee; bill, post, pay, tenant charge: pm.finance.manage). The access really is the
+-- same, so AGENTS.md's rule "share a key only when the access really is the same" applies; a second key for the same
+-- action would let the two disagree.
 
 -- ---------------------------------------------------------------- report a repair
 -- p_payload: the request fields of request_save (pm_unit_id, title, description, category, urgency,
@@ -122,3 +129,38 @@ END $$;
 
 REVOKE ALL ON FUNCTION public.app_pm_repair_report(jsonb), public.app_pm_repair_finish(jsonb) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.app_pm_repair_report(jsonb), public.app_pm_repair_finish(jsonb) TO authenticated;
+
+-- ---------------------------------------------------------------- a move-out inspection's repair (internal)
+-- Agreed with the lease work (pm-lease, 6 Dec 2026): its move-out function, SECURITY DEFINER and checked under its own
+-- permission, calls this for each item whose outcome is «صيانة», so the person ending a tenancy does not need
+-- pm.maintenance.manage. The repair is source 'inspection', blocks re-letting, and carries the lease and the inspection,
+-- so a deposit deduction can cite it. One repair per inspection item, whoever records it again: the key is
+-- 'inspection:<inspection>:<item>' (an over-long item key is shortened to its hash). Returns the repair id.
+CREATE FUNCTION app_private.pm_inspection_repair(p_unit uuid, p_lease uuid, p_inspection uuid, p_item_key text, p_title text,
+  p_description text, p_category text) RETURNS uuid
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE ws uuid := app_private.pm_ws(); i public.app_pm_inspections; r public.app_pm_requests; rk text;
+BEGIN
+  IF app_private.pm_actor() IS NULL THEN RAISE EXCEPTION 'sign_in_required: Sign in first' USING ERRCODE = 'WS403'; END IF;
+  SELECT * INTO i FROM public.app_pm_inspections WHERE id = p_inspection AND workspace_id = ws;
+  IF i.id IS NULL OR i.pm_unit_id IS DISTINCT FROM p_unit OR (p_lease IS NOT NULL AND i.lease_id IS DISTINCT FROM p_lease) THEN
+    RAISE EXCEPTION 'inspection_not_found: This inspection is not available for that unit and lease' USING ERRCODE = 'WS404';
+  END IF;
+  IF nullif(btrim(coalesce(p_item_key, '')), '') IS NULL THEN RAISE EXCEPTION 'request_fields: Say which inspection item needs the repair' USING ERRCODE = 'WS422'; END IF;
+  rk := 'inspection:' || p_inspection || ':' || btrim(p_item_key);
+  IF char_length(rk) > 80 THEN rk := 'inspection:' || p_inspection || ':' || left(md5(btrim(p_item_key)), 16); END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('app-pm-request-key:' || rk, 0));
+  SELECT * INTO r FROM public.app_pm_requests WHERE workspace_id = ws AND request_key = rk;
+  IF r.id IS NOT NULL THEN RETURN r.id; END IF;
+  r := app_private.pm_request_create(jsonb_build_object('pm_unit_id', p_unit, 'inspection_id', p_inspection, 'title', p_title,
+    'description', p_description, 'urgency', 'normal', 'blocks_letting', true, 'request_key', rk,
+    'category', CASE WHEN p_category IN ('plumbing', 'electrical', 'ac', 'carpentry', 'painting', 'cleaning', 'appliance', 'structural', 'pest', 'other') THEN p_category ELSE 'other' END),
+    'inspection', NULL);
+  -- The lease is the one inspected, which at move-out may no longer be the unit's active lease.
+  IF r.lease_id IS DISTINCT FROM coalesce(p_lease, i.lease_id) THEN
+    UPDATE public.app_pm_requests SET lease_id = coalesce(p_lease, i.lease_id) WHERE id = r.id;
+  END IF;
+  RETURN r.id;
+END $$;
+
+REVOKE ALL ON FUNCTION app_private.pm_inspection_repair(uuid, uuid, uuid, text, text, text, text) FROM PUBLIC, anon, authenticated;

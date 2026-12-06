@@ -11,6 +11,8 @@ import { sar } from '@/lib/commerce/format';
 import { TaskPage } from '@/components/ui/standard/TaskPage';
 import { StandardForm, TextField, Tick, useStandardForm } from '@/components/ui/standard/Field';
 import { RevealedFailureBanner } from '@/components/ui/standard/FailureBanner';
+import { DatePicker } from '@/components/ui/standard/DatePicker';
+import { riyadhToday } from '../parts';
 import { pmRecordReadLost, usePmMemoryDraft } from '../designScope';
 import { PmCard, usePmText } from '../standardPm';
 import { PmFileBox, type PmUpload } from '../PmFileBox';
@@ -22,7 +24,7 @@ import { repairsApi } from './repairsApi';
 
 interface Draft {
   key: string; photo: PmUpload | null; note: string; close: boolean;
-  bill: boolean; post: boolean; pay: boolean; payAmount: string; reference: string; charge: boolean; receipt: Row | null;
+  bill: boolean; post: boolean; pay: boolean; payAmount: string; paidOn: string; reference: string; charge: boolean; receipt: Row | null;
 }
 
 export function RepairFinishTask({ draftId, row, routing, onClose, onSaved, retire }: {
@@ -33,7 +35,7 @@ export function RepairFinishTask({ draftId, row, routing, onClose, onSaved, reti
   const draftKey = 'pm-repair-finish:' + id + ':' + draftId;
   const [f, set, clear] = usePmMemoryDraft<Draft>(draftKey, () => ({
     key: requestKey(), photo: null, note: '', close: steps.close, bill: steps.bill, post: steps.bill, pay: false,
-    payAmount: steps.left > 0 ? String(steps.left) : '', reference: '', charge: false, receipt: null,
+    payAmount: steps.left > 0 ? String(steps.left) : '', paidOn: riyadhToday(), reference: '', charge: false, receipt: null,
   }));
   const [uploading, setUploading] = useState(false), [message, setMessage] = useState(''), once = useRef(false), finished = useRef(false);
   const lost = (reason: unknown) => { if (pmRecordReadLost(reason)) retire(); };
@@ -45,7 +47,7 @@ export function RepairFinishTask({ draftId, row, routing, onClose, onSaved, reti
     ...(f.photo ? { photos: [f.photo.id] } : {}),
     ...(steps.complete ? { note: f.note.trim() } : {}),
     ...(steps.close && f.close ? { close: true } : {}),
-    ...(steps.bill && f.bill ? { bill: { post: f.post, ...(f.post && f.pay ? { pay: { amount: f.payAmount, reference: f.reference.trim() || undefined } } : {}) } } : {}),
+    ...(steps.bill && f.bill ? { bill: { post: f.post, ...(f.post && f.pay ? { pay: { amount: f.payAmount, paid_on: f.paidOn, reference: f.reference.trim() || undefined } } : {}) } } : {}),
     ...(steps.charge && f.charge && (f.bill || !steps.bill) ? { charge_tenant: {} } : {}),
   });
   const submit = async () => {
@@ -87,8 +89,10 @@ export function RepairFinishTask({ draftId, row, routing, onClose, onSaved, reti
           {f.bill && <Tick label={t('ترحيل الفاتورة', 'Post the bill')} description={t('تُسجَّل على حساب الملاك. بدونه تبقى مسودة في مالية الأملاك.', 'It is recorded against the owners’ account. Without it, it stays a draft in Property finance.')} checked={f.post} onChange={(post) => change({ post, ...(post ? {} : { pay: false }) })} />}
           {f.bill && f.post && <Tick label={t('تسجيل سداد المورد', 'Record paying the supplier')} checked={f.pay} onChange={(pay) => change({ pay })} />}
           {f.bill && f.post && f.pay && <>
+            <p className="pm-standard__note">{t('مبلغ الفاتورة', 'The bill’s amount')}: <bdi>{approvedAmount}</bdi></p>
             <PmMoneyField label={t('المبلغ المدفوع', 'Amount paid')} value={f.payAmount} onChange={(payAmount: string) => change({ payAmount })} required />
-            <TextField label={t('مرجع الدفع (اختياري)', 'Payment reference (optional)')} value={f.reference} onChange={(reference) => change({ reference })} maxLength={120} />
+            <DatePicker label={t('تاريخ الدفع', 'Payment date')} value={f.paidOn} onChange={(paidOn) => change({ paidOn })} allowPast />
+            <TextField label={t('طريقة الدفع ومرجعه (اختياري)', 'Payment method and reference (optional)')} hint={t('مثل: تحويل بنكي TRX-1042', 'For example: bank transfer TRX-1042')} value={f.reference} onChange={(reference) => change({ reference })} maxLength={120} />
           </>}
         </PmCard>}
         {!steps.bill && !!steps.approved && ['owner', 'tenant'].includes(String(row.cost_bearer)) && !((row.can ?? {}) as Row).bill &&

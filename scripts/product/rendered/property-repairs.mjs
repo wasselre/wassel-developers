@@ -232,6 +232,9 @@ async function checkRepair(page, origin, width, lang) {
   const building = task(page).locator('a.pm-repairs__link', { hasText: 'SYNTHETIC building 001' });
   if (await building.count() !== 1 || !(await building.getAttribute('href'))?.startsWith('/property-management/properties?building=b1')) throw new Error(`${label}: PM-REPAIRS-LINK-1 building is not a link to its page`);
   if (await task(page).locator('a.pm-repairs__link', { hasText: 'SYNTHETIC unit 001' }).count() !== 1) throw new Error(`${label}: PM-REPAIRS-LINK-2 unit is not a link`);
+  // Owner rule 7: links carry no underline; earth and bold, a light background on hover and focus.
+  const look = await building.evaluate((a) => { const c = getComputedStyle(a); return [c.textDecorationLine, c.color, c.fontWeight]; });
+  if (look[0].includes('underline') || look[1] !== 'rgb(107, 66, 38)' || Number(look[2]) < 700) throw new Error(`${label}: PM-REPAIRS-LINK-4 link look ${JSON.stringify(look)}`);
   console.log(`ok ${label}: unit and building links`);
   await owner.click();
   await page.locator('.standard-overlay__surface:visible').waitFor();
@@ -273,6 +276,17 @@ async function checkRequest(page, origin, width, lang) {
     if (reports.length !== 1 || body?.approve !== 'office' || body?.quote?.amount !== amount || !String(body?.contractor_party_id).startsWith('maintenance-contractor-')) throw new Error(`${label}: PM-REPAIRS-ONE-1 one save with the contractor, quote and approval expected, got ${JSON.stringify(reports)}`);
   }
   console.log(`ok ${label}: request, contractor, quote and approval in one save; above the limit waits for the owner`);
+  // S3: a failed units read keeps the form and what was typed, with a plain banner whose retry reads the units again.
+  await open(page, origin, width, `?screen=maintenance&lang=${lang}&fail=units`);
+  await page.getByRole('button', { name: w('Repair request', 'طلب صيانة'), exact: true }).first().click();
+  await task(page).getByText(w('The units could not be read', 'تعذرت قراءة الوحدات'), { exact: false }).first().waitFor();
+  const what = task(page).getByRole('textbox', { name: new RegExp('^' + w('What needs fixing', 'ما المطلوب إصلاحه')) });
+  await what.fill('SYNTHETIC typed before retry');
+  await page.evaluate(() => window.propertyMaintenanceControls.healUnits());
+  await task(page).getByRole('button', { name: w('Try again', 'إعادة المحاولة'), exact: true }).first().click();
+  await choose(w('Unit', 'الوحدة'));
+  if (await what.inputValue() !== 'SYNTHETIC typed before retry') throw new Error(`${label}: PM-REPAIRS-UNITS-1 typed text lost after the units retry`);
+  console.log(`ok ${label}: units read failure keeps the form; retry reads them again`);
 }
 
 async function checkNotes(page, origin, width, lang) {

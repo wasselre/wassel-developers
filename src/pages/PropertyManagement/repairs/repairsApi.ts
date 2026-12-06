@@ -6,7 +6,7 @@ import { supabase } from '@/lib/supabase';
 import type { PmApi, Row } from '@/lib/propertyManagement/api';
 
 export type NoteAudience = 'internal' | 'tenant' | 'owner';
-export interface RepairNote { id: string; audience: NoteAudience; body: string; at: string; author: { id: string; name: string | null } | null }
+export interface RepairNote { id: string; audience: NoteAudience; body: string; at: string; author: { id: string; name: string | null; name_en?: string | null } | null }
 export interface RepairsApi {
   requestNotes: (id: string) => Promise<{ notes: RepairNote[]; can: { note: boolean } }>;
   noteAdd: (id: string, audience: NoteAudience, body: string, key: string) => Promise<{ ok: boolean; id: string; repeated?: boolean }>;

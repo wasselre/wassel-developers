@@ -30,7 +30,7 @@ const AUDIENCE_HINT: Record<NoteAudience, [string, string]> = {
 };
 interface Draft { audience: NoteAudience; body: string; key: string }
 
-export function RepairLog({ id, row, history, historyError, historyRetry }: { id: string; row: Row; history: Row[] | null; historyError: string; historyRetry: () => Promise<void> }) {
+export function RepairLog({ id, row, historyAllowed = true, history, historyError, historyRetry }: { id: string; row: Row; historyAllowed?: boolean; history: Row[] | null; historyError: string; historyRetry: () => Promise<void> }) {
   const { t, isAr, language } = usePmText(), api = useContext(PmApiContext), notes = usePmLoad((client) => repairsApi(client).requestNotes(id), [id]),
     [draft, setDraft, clearDraft] = usePmMemoryDraft<Draft>('pm-repair-note:' + id, () => ({ audience: 'internal', body: '', key: requestKey() })),
     add = useAct(), [problem, setProblem] = useState(''), canNote = !!notes.data?.can.note;
@@ -38,7 +38,7 @@ export function RepairLog({ id, row, history, historyError, historyRetry }: { id
   const lines: Line[] = [
     ...(history ?? []).map((e): Line => ({ id: 'h' + String(e.id), at: String(e.at ?? ''), kind: 'change', text: word(HISTORY_ACTIONS, String(e.action), isAr) + (e.reason ? ' · ' + String(e.reason) : ''), by: actor(e.actor) })),
     ...((row.photos ?? []) as Row[]).map((p): Line => ({ id: 'p' + String(p.id), at: String(p.added_at ?? ''), kind: 'photo', text: String(p.name ?? '') + ' · ' + (p.item_key === 'after' ? t('بعد العمل', 'After work') : p.item_key === 'before' ? t('قبل العمل', 'Before work') : t('إثبات', 'Evidence')), by: '—' })),
-    ...(notes.data?.notes ?? []).map((n: RepairNote): Line => ({ id: 'n' + n.id, at: n.at, kind: n.audience, text: n.body, by: n.author?.name ?? '—' })),
+    ...(notes.data?.notes ?? []).map((n: RepairNote): Line => ({ id: 'n' + n.id, at: n.at, kind: n.audience, text: n.body, by: actor(n.author) })),
   ].sort((a, b) => b.at.localeCompare(a.at));
   const submit = async () => {
     const body = draft.body.trim();
@@ -53,10 +53,11 @@ export function RepairLog({ id, row, history, historyError, historyRetry }: { id
       <ChoiceButtons label={t('لمن الملاحظة', 'Who the note is for')} value={draft.audience} onChange={(audience) => setDraft((old) => ({ ...old, audience: audience as NoteAudience, key: requestKey() }))}
         options={(['internal', 'tenant', 'owner'] as NoteAudience[]).map((value) => ({ value, label: t(...KIND_WORDS[value]), disabled: add.busy }))} />
       <p className="pm-standard__note">{t(...AUDIENCE_HINT[draft.audience])}</p>
-      <TextField label={t('الملاحظة', 'Note')} value={draft.body} onChange={(body) => setDraft((old) => ({ ...old, body, key: requestKey() }))} textarea maxLength={2000} disabled={add.busy} error={problem || undefined} />
+      <TextField label={t('الملاحظة', 'Note')} value={draft.body} onChange={(body) => { setProblem(''); setDraft((old) => ({ ...old, body, key: requestKey() })); }} textarea maxLength={2000} disabled={add.busy} error={problem || undefined} />
       {add.error && <RevealedFailureBanner placement="in-place" message={add.error} attempt={add.attempt} onRetry={submit} />}
       <div className="pm-standard__actions"><Button tone="secondary" busy={add.busy} result={add.saved ? 'saved' : undefined} onClick={() => { void submit(); }}>{t('إضافة إلى السجل', 'Add to log')}</Button></div>
     </section>}
+    {!historyAllowed && <p className="pm-standard__note">{t('تغييرات الحالة لا تظهر هنا إلا لمن يملك صلاحية «عرض السجل».', 'Status changes show here only to whoever may view the history.')}</p>}
     {!notes.data && notes.error && <p className="pm-standard__note" role="status">{t('تعذرت قراءة الملاحظات؛ أعد المحاولة لتكتب ملاحظة.', 'The notes could not be read; try again to write a note.')}</p>}
     {failure && (history || notes.data) && <RevealedFailureBanner placement="in-place" message={failure + t(' ما قُرئ ظاهر.', ' What was read is shown.')} attempt={1} onRetry={retryReads} />}
     <ScreenState status={!history && !notes.data ? notes.loading || !historyError ? 'loading' : 'failed' : 'ready'} loading={{ variant: 'list' }} failed={{ message: failure, onRetry: retryReads }}>

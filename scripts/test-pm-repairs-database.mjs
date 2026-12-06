@@ -294,4 +294,23 @@ await check('R12 finish and bill in one save: after photo, complete, close, bill
   const mine = await call(U.leasing, 'app_pm_repair_finish', { id: job.id, request_key: 'r12-own', photos: [pic], note: 'Done' });
   assert.equal(mine.status, 'completed');
 });
+await check('R13 a move-out inspection item becomes one repair: source inspection, blocks re-letting, carries the inspection; internal only', async () => {
+  await reset();
+  const template = await scalar(`insert into app_pm_inspection_templates(workspace_id, kind, version_no, name_ar, name_en, items, status)
+    values ($1, 'move_out', 900, 'فحص', 'Check', '[{"key":"kitchen_sink","label_ar":"المغسلة","label_en":"Sink"}]', 'retired') returning id`, [PM]);
+  const inspection = await scalar(`insert into app_pm_inspections(workspace_id, pm_unit_id, kind, template_id, template_version, items)
+    values ($1, $2, 'move_out', $3, 900, '[]') returning id`, [PM, S.n3, template]);
+  const make = async (user) => { await db.exec(`SELECT set_config('test.auth_uid','${user}',false);`);
+    return scalar(`select app_private.pm_inspection_repair($1, null, $2, 'kitchen_sink', 'Sink cabinet damaged', 'Found at move-out', 'carpentry')`, [S.n3, inspection]); };
+  const first = await make(U.leasing), again = await make(U.boss);
+  assert.equal(again, first, 'one repair per inspection item, whoever records it');
+  const row = (await q(`select source, blocks_letting, inspection_id, category from app_pm_requests where id = $1`, [first]))[0];
+  assert.deepEqual([row.source, row.blocks_letting, row.inspection_id, row.category], ['inspection', true, inspection, 'carpentry']);
+  await reset();
+  await as(U.boss);
+  let refused = false;
+  try { await db.query(`select app_private.pm_inspection_repair($1, null, $2, 'other_item', 'X repair', '', 'other')`, [S.n3, inspection]); } catch { refused = true; }
+  await reset();
+  assert.ok(refused, 'not callable from the browser');
+});
 console.log(`${passed} pm repairs checks passed`);

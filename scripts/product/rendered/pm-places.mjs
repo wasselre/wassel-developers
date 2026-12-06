@@ -7,7 +7,8 @@
  * - the bar is the eight places in the map's order, and nothing links to the four sections that left it;
  * - Today's «اتفاقيات بانتظار الاعتماد» (drafts first) and «طلبات التعاقد» (open requests only) cards, and the
  *   agreement ending soon, open their record over Today; Close returns to Today with the record gone from the address;
- * - «اتفاقية جديدة» opens the editor over Today; the agreement record shows its papers card;
+ * - «اتفاقية جديدة» opens the editor over Today (blank), over a unit waiting for one (its owner and unit) and over the
+ *   owner page (that owner); the agreement record shows its papers card;
  * - old addresses (agreements, a record, a contract request, ejar, what Ejar supports, imports, papers) land on the new
  *   homes, keeping the open record;
  * - Settings carries the moved cards; Leasing's «إيجار» view lists the steps and opens a step;
@@ -101,6 +102,13 @@ async function expectAddress(page, label, test, description) {
 }
 const card = (page, title) => page.locator('section.pm-standard__card:visible', { has: page.getByRole('heading', { name: title, exact: true }) });
 const task = (page) => page.locator('.standard-task-page:visible');
+/** The value a picker in the open task page shows ('' when it shows its placeholder). */
+async function pickerValue(page, label) {
+  const trigger = task(page).locator('[data-picker-trigger]', { has: page.locator('.standard-picker-trigger__label', { hasText: label }) }).first();
+  await trigger.waitFor();
+  const value = trigger.locator('.standard-picker-trigger__value');
+  return (await value.evaluate((el) => el.classList.contains('standard-picker-trigger__value--empty'))) ? '' : (await value.innerText()).trim();
+}
 const rowKeys = (scope) => scope.locator('[data-row-key]').evaluateAll((elements) => [...new Set(elements.map((element) => element.getAttribute('data-row-key')))]);
 
 /** At most one main button, tap sizes, no sideways scroll, contrast, text size, native controls and digits. */
@@ -246,6 +254,7 @@ async function checkToday(page, origin, width, lang) {
   await waiting.getByRole('button', { name: t('New agreement', 'اتفاقية جديدة'), exact: true }).click();
   await expectAddress(page, label, /pm-agreements-x-adding=new/, 'the new agreement open');
   await task(page).getByRole('heading', { name: t('New management agreement', 'اتفاقية إدارة جديدة'), exact: true }).first().waitFor();
+  if (await pickerValue(page, t('The owner who signs', 'المالك الذي يوقّع'))) throw new Error(`${label}: the editor from Today does not start blank`);
   await checkBasics(page, `${label}-new`, width);
   await closeTask(page);
   await expectAddress(page, label, /^\/property-management\/today(?!.*pm-agreements-x-adding)/, 'Today without the editor');
@@ -276,9 +285,13 @@ async function checkRedirects(page, origin, width, lang) {
   // Settings' all-papers list with the paper.
   await open(page, origin, width, lang, PM + 'papers?pm-papers-x-paper=unit:u1:f1&returnTo=%2Fproperty-management%2Ftoday', 'places=1');
   await expectAddress(page, `${label} paper`, /^\/property-management\/properties\?unit=u1&returnTo=%2Fproperty-management%2Ftoday$/, 'the unit page with the return address');
-  await open(page, origin, width, lang, PM + 'papers?pm-papers-x-paper=unit:u1:f1', 'only=pm.papers.view');
-  await expectAddress(page, `${label} paper-no-place`, /^\/property-management\/settings\?pm-papers-x-paper=unit%3Au1%3Af1#pm-papers$/, 'Settings with the paper (no Properties)');
+  // The owner's picture (&places=1); without People it opens over Settings' list, which keeps it open.
+  await open(page, origin, width, lang, PM + 'papers?pm-papers-x-paper=party:pa:qa-file-owner-id.svg', 'places=1&only=pm.papers.view');
+  const paperInSettings = /^\/property-management\/settings\?pm-papers-x-paper=party%3Apa%3Aqa-file-owner-id\.svg#pm-papers$/;
+  await expectAddress(page, `${label} paper-no-place`, paperInSettings, 'Settings with the paper (no People)');
   await page.locator('#pm-papers').waitFor({ timeout: 5000 });
+  await ready(page);
+  await expectAddress(page, `${label} paper-no-place`, paperInSettings, 'Settings still with the paper open');
   console.log(`ok PM-PLACES-REDIRECTS ${label}`);
 }
 
@@ -310,6 +323,42 @@ async function checkHomes(page, origin, width, lang) {
   if (await task(page).locator('[data-standard-row="create_contract"]').getByRole('button', { name: t('Update', 'تحديث'), exact: true }).count()) throw new Error(`${label}: what Ejar supports is not read-only from Leasing`);
   await closeTask(page);
   console.log(`ok PM-PLACES-HOMES ${label}`);
+}
+
+/** «اتفاقية جديدة» from a unit waiting for one, or from an owner's page, starts with that owner (and that unit); Close returns there. */
+async function checkAgreementStart(page, origin, width, lang) {
+  const t = (en, ar) => (lang === 'ar' ? ar : en), label = `pm-places-agreement-start-${width}-${lang}`;
+  const owner = () => pickerValue(page, t('The owner who signs', 'المالك الذي يوقّع'));
+  const unitsCovered = () => task(page).locator('section.pm-standard__card', { has: page.getByRole('heading', { name: t('Units covered', 'الوحدات المشمولة'), exact: true }) });
+  await open(page, origin, width, lang, PM + 'properties?unit=u4', 'places=1');
+  const next = page.locator('section[aria-labelledby="pm-unit-next"]');
+  await next.getByRole('button', { name: t('New agreement', 'اتفاقية جديدة'), exact: true }).click();
+  await expectAddress(page, label, /^\/property-management\/properties\?unit=u4&pm-agreements-x-adding=new$/, 'the new agreement over the unit');
+  await task(page).getByRole('heading', { name: t('New management agreement', 'اتفاقية إدارة جديدة'), exact: true }).first().waitFor();
+  if (await owner() !== 'مالك أ') throw new Error(`${label}: the editor from the unit does not start with its owner`);
+  const court = unitsCovered().getByRole('checkbox', { name: 'Court 5', exact: true });
+  await court.waitFor();
+  if (!(await court.isChecked())) throw new Error(`${label}: the editor from the unit does not start with that unit`);
+  if (await unitsCovered().getByRole('checkbox', { checked: true }).count() !== 1) throw new Error(`${label}: the editor from the unit ticks other units too`);
+  await checkBasics(page, `${label}-unit`, width);
+  await closeTask(page);
+  await expectAddress(page, label, /^\/property-management\/properties\?unit=u4$/, 'the unit again');
+
+  await open(page, origin, width, lang, PM + 'people?pm-people-x-record=pa&pm-people-x-role=owner', 'places=1');
+  const agreements = card(page, t('Management agreements', 'اتفاقيات الإدارة'));
+  await agreements.waitFor();
+  await agreements.getByRole('button', { name: t('New agreement', 'اتفاقية جديدة'), exact: true }).click();
+  await expectAddress(page, label, /pm-people-x-record=pa.*pm-agreements-x-adding=new/, 'the new agreement over the owner page');
+  await task(page).getByRole('heading', { name: t('New management agreement', 'اتفاقية إدارة جديدة'), exact: true }).first().waitFor();
+  if (await owner() !== 'مالك أ') throw new Error(`${label}: the editor from the owner page does not start with that owner`);
+  await unitsCovered().getByRole('checkbox').first().waitFor();
+  if (await unitsCovered().getByRole('checkbox', { checked: true }).count()) throw new Error(`${label}: the editor from the owner page ticks units`);
+  // The person record is a task page too; the editor stacks over it, and its own Close returns to the owner page.
+  const editor = page.getByRole('region', { name: t('New management agreement', 'اتفاقية إدارة جديدة'), exact: true });
+  await editor.locator('[data-task-back]').first().click();
+  await editor.waitFor({ state: 'hidden', timeout: 5000 });
+  await expectAddress(page, label, /^\/property-management\/people\?pm-people-x-record=pa&pm-people-x-role=owner$/, 'the owner page again');
+  console.log(`ok PM-PLACES-AGREEMENT-START ${label}`);
 }
 
 /** Each moved view keeps its own permission; Today and Settings open for any of their cards' keys. */
@@ -408,6 +457,7 @@ async function main() {
         await checkToday(page, server.origin, width, lang);
         await checkRedirects(page, server.origin, width, lang);
         await checkHomes(page, server.origin, width, lang);
+        await checkAgreementStart(page, server.origin, width, lang);
         await checkAccess(page, server.origin, width, lang);
       }
     }

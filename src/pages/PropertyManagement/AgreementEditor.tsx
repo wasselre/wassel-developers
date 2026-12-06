@@ -1,6 +1,6 @@
 import {AgreementSnapshot} from './AgreementSnapshot';
 /** Original non-idempotent creation/dated-term actions, with read-only recovery after a missing reply. */
-import {useContext,useRef,useState} from 'react';
+import {useContext,useEffect,useRef,useState} from 'react';
 import {PmApiContext,type Row,type Unit} from '@/lib/propertyManagement/api';
 import {useAppStore} from '@/stores/appStore';
 import {FormRow,StandardForm,TextField,Tick,useStandardForm} from '@/components/ui/standard/Field';
@@ -23,12 +23,17 @@ interface Draft{number:string;starts_on:string;ends_on:string;notes:string;owner
 /** Two units may share a name in different buildings: the building follows the name. */
 function unitTickLabel(unit:Unit,isAr:boolean){const option=pmUnitOption(unit,isAr);return option.description?`${option.label} · ${option.description}`:option.label;}
 
-export function AgreementEditor({agreement,allowed,onClose,onSaved,onUnavailable,onReadCurrent}:{agreement?:Row;onUnavailable?:()=>void;onReadCurrent?:(row:Row)=>void;allowed:()=>boolean;onClose:()=>void;onSaved:(id:string)=>void}){
- const {t,isAr}=usePmText(),api=useContext(PmApiContext),form=useStandardForm(),key=agreement?'terms:'+agreement.id:'create',initial=():Draft=>({number:'',starts_on:riyadhToday(),ends_on:'',notes:'',owner:'',ownerLabel:'',units:[],terms:blankAgreementTerms(),effective_from:riyadhToday(),source:agreement?agreementSource(agreement):'',receipt:null}),[f,set,clear]=usePmMemoryDraft<Draft>('agreement-editor:'+key,initial),[query,setQuery]=useState(''),[message,setMessage]=useState(''),[observed,setObserved]=useState<Row|null>(null),inspect=useAct(),once=useRef(false),completed=useRef(false);
+/** Where a new agreement starts from: the building's owner row, the unit or the owner's page (BW-PL-02). */
+export interface AgreementStart{owner?:string;ownerLabel?:string;units?:string[]}
+export function AgreementEditor({agreement,start,allowed,onClose,onSaved,onUnavailable,onReadCurrent}:{agreement?:Row;start?:AgreementStart;onUnavailable?:()=>void;onReadCurrent?:(row:Row)=>void;allowed:()=>boolean;onClose:()=>void;onSaved:(id:string)=>void}){
+ const {t,isAr}=usePmText(),api=useContext(PmApiContext),form=useStandardForm(),key=agreement?'terms:'+agreement.id:'create',seed=(draft:Draft):Draft=>!agreement&&start?{...draft,...(start.owner?{owner:start.owner,ownerLabel:start.ownerLabel??''}:{}),...(start.units?{units:[...start.units]}:{})}:draft,initial=():Draft=>seed({number:'',starts_on:riyadhToday(),ends_on:'',notes:'',owner:'',ownerLabel:'',units:[],terms:blankAgreementTerms(),effective_from:riyadhToday(),source:agreement?agreementSource(agreement):'',receipt:null}),[f,set,clear]=usePmMemoryDraft<Draft>('agreement-editor:'+key,initial),[query,setQuery]=useState(''),[message,setMessage]=useState(''),[observed,setObserved]=useState<Row|null>(null),inspect=useAct(),once=useRef(false),completed=useRef(false);
  const ownerQuickAdd=usePmPartyQuickAdd('owner');
  const owners=usePmLoad(client=>!agreement&&query.length>=2?client.parties({q:query}):Promise.resolve({total:0,parties:[],can:{}}),[query]),units=usePmUnitChoices({enabled:!agreement}),[unitQuery,setUnitQuery]=useState('');
  const command=usePmReceipt<Row>('agreement-editor:'+key,allowed,row=>set(old=>({...old,receipt:row})),reason=>{if(pmRecordReadLost(reason))onUnavailable?.();},value=>onReadCurrent?.(value as Row)),busy=command.busy||inspect.busy,frozen=command.uncertain||!!f.receipt;
  const change=(patch:Partial<Draft>)=>{if(!busy&&!frozen)set(old=>({...old,...patch}));};
+ // A new agreement started from a building, unit or owner begins with that owner and those units. A draft kept from an
+ // earlier «اتفاقية جديدة» takes this start's owner and units; its other typed values stay.
+ useEffect(()=>{if(!agreement&&start&&!busy&&!frozen&&(start.owner&&start.owner!==f.owner||start.units&&[...start.units].sort().join()!==[...f.units].sort().join()))set(seed);},[]);
  const submit=async()=>{
   if(once.current||f.receipt||!allowed()||!command.isCurrent()||!command.uncertain&&!form.check())return false;
   once.current=true;setMessage('');

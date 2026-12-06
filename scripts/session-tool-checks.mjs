@@ -140,6 +140,18 @@ test('release lock rejects competing acquisition and wrong owner/token', t => {
   assert.equal(f.cli(first.worktree, 'unlock', '--token', token).code, 0);
   assert.equal(existsSync(join(f.base, 'app-sessions/.release.lock')), false);
   assert.equal(readLock(f.main, 'test'), null);
+
+  // A shared lock that is gone (or someone else's) leaves no stuck copy on this computer.
+  const again = f.cli(first.worktree, 'lock');
+  assert.equal(again.code, 0, again.output);
+  const second = again.output.match(/Token: ([a-f0-9-]+)/)[1];
+  f.git(f.main, 'push', '-q', 'origin', '--delete', 'refs/heads/db-release/test');
+  takeLock(f.main, { company: 'test', note: 'Someone else, later', holder: { branch: 'codex/elsewhere' } });
+  const unlocked = f.cli(first.worktree, 'unlock', '--token', second);
+  assert.equal(unlocked.code, 0, unlocked.output);
+  assert.match(unlocked.output, /no longer this session's .*only this computer's copy is removed/);
+  assert.equal(existsSync(join(f.base, 'app-sessions/.release.lock')), false);
+  assert.equal(readLock(f.main, 'test').holder.branch, 'codex/elsewhere');
 });
 
 test('a release lock held on another computer refuses lock and ship here', t => {

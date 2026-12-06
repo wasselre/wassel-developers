@@ -1,15 +1,19 @@
 // One-command release for code-only changes. Run it only when the user
-// explicitly asked to push or deploy.
+// explicitly asked to push or deploy. It takes about 15 minutes or more: run it in
+// the background and wait for it; never interrupt it (docs/deployment.md).
 //
-//   node scripts/ship.mjs            rebase, light local checks, full checks in Google Cloud on this exact commit,
-//                                    push main, wait for production
+//   node scripts/ship.mjs            rebase, start the full checks in Google Cloud on this exact commit, run the
+//                                    light local checks meanwhile, push that commit to main, wait for production
 //   node scripts/ship.mjs --no-wait  same, without waiting for production
+//   node scripts/ship.mjs --recheck  run the cloud checks again on a commit whose earlier result failed (a result
+//                                    that depends on the date or on timing)
 //   node scripts/ship.mjs --local    the fallback: the local fast checks only (every one, none left to the cloud),
 //                                    no cloud checks; for when Google Cloud's checks cannot run
 //
 // The full checks (scripts/verify.mjs --full, screen checks included) run in Google Cloud
 // (cloudbuild/checks.yaml, docs/deployment.md): ship pushes HEAD to a branch of its own and waits for the result on
-// exactly that commit. Locally it runs the fast checks without the two rendered ones, which the cloud runs.
+// exactly that commit, and pushes exactly that commit to main. Locally it runs the fast checks without the two
+// rendered ones, which the cloud runs.
 //
 // No release lock: Git's fast-forward rule serializes pushes, and a rejected
 // push is fetched, rebased, rechecked and retried (a rebased commit is a new
@@ -20,7 +24,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkInCloud } from './ci/cloudCheck.mjs';
+import { startCloudCheck } from './ci/cloudCheck.mjs';
 import { describeLock, readLock } from './fleet/lib/releaseLock.mjs';
 import { context, run as session, samePath } from './session.mjs';
 
@@ -47,7 +51,7 @@ function note(cwd, text) {
   }
 }
 
-function syncAndCheck(root, { local }) {
+function sync(root) {
   git(root, 'fetch', 'origin', 'main');
   if (!ok(root, 'merge-base', '--is-ancestor', 'origin/main', 'HEAD')) {
     if (!ok(root, 'rebase', 'origin/main')) {
@@ -60,17 +64,26 @@ function syncAndCheck(root, { local }) {
     throw new Stop('This change adds or edits supabase/migrations. Use the locked migration release in docs/session-process.md.');
   }
   if (ok(root, 'merge-base', '--is-ancestor', 'HEAD', 'origin/main')) throw new Stop('Nothing to ship: origin/main already contains HEAD.');
-  const head = git(root, 'rev-parse', 'HEAD');
+  return git(root, 'rev-parse', 'HEAD');
+}
+
+function localChecks(root, head, { local }) {
   const stampPath = join(root, 'node_modules/.cache/verify-pass.json');
   const stamp = existsSync(stampPath) ? JSON.parse(readFileSync(stampPath, 'utf8')) : null;
   if (localPassed(stamp, head, { local })) {
     console.log(`Local checks already passed on ${head.slice(0, 12)}; skipping them.`);
-  } else {
-    const verify = fileURLToPath(new URL('./verify.mjs', import.meta.url));
-    const args = local ? [verify] : [verify, '--skip', LEFT_TO_CLOUD.join(',')];
-    if (spawnSync(process.execPath, args, { cwd: root, stdio: 'inherit' }).status !== 0) throw new Stop('Checks failed. Nothing was pushed.');
+    return true;
   }
-  return head;
+  const verify = fileURLToPath(new URL('./verify.mjs', import.meta.url));
+  const args = local ? [verify] : [verify, '--skip', LEFT_TO_CLOUD.join(',')];
+  return spawnSync(process.execPath, args, { cwd: root, stdio: 'inherit' }).status === 0;
+}
+
+/** The test company's shared release lock, or a plain stop when GitHub cannot be asked. */
+export function sharedLock(root, read = readLock) {
+  try { return read(root, 'test'); } catch (error) {
+    throw new Stop(`Can't reach GitHub to check the shared release lock (${String(error.message).split('\n')[0]}). Nothing was pushed; try again when GitHub answers.`);
+  }
 }
 
 /** Whether verify.mjs's stamp covers this commit: in --local mode only a run that skipped nothing counts. */
@@ -112,28 +125,39 @@ async function main(args) {
   const root = ctx.root;
   if (samePath(root, ctx.main) || !/^(codex|claude)\//.test(ctx.branch)) throw new Stop('Run ship from your own codex/ or claude/ worktree.');
   if (git(root, 'status', '--porcelain', '--untracked-files=no')) throw new Stop('Commit or discard tracked changes first; ship releases committed work only.');
+  const known = new Set(['--local', '--no-wait', '--recheck']);
+  const unknown = args.find((arg) => !known.has(arg));
+  if (unknown) throw new Stop(`Unknown option ${unknown}. Options: ${[...known].join(', ')}.`);
   const local = args.includes('--local');
   const lock = join(ctx.state, '.release.lock/owner.json');
   if (existsSync(lock)) throw new Stop(`A locked (migration) release is in progress on this computer; wait for it:\n${readFileSync(lock, 'utf8')}`);
-  const shared = readLock(root, 'test');
+  const shared = sharedLock(root);
   if (shared) throw new Stop(`A locked (migration) release is in progress: the test company's release lock is ${describeLock(shared)}. Wait for it.`);
 
   let head;
   let checked = 'local fast checks only (--local)';
   for (let attempt = 1; ; attempt++) {
-    head = syncAndCheck(root, { local });
-    if (!local) {
-      const { ok: passed, run } = await checkInCloud({ root, head, prefix: ctx.branch.split('/')[0], label: 'ship' });
+    head = sync(root);
+    if (local) {
+      if (!localChecks(root, head, { local })) throw new Stop('Checks failed. Nothing was pushed.');
+    } else {
+      // The cloud checks start first; the light local checks run while they do.
+      const cloud = await startCloudCheck({ root, head, prefix: ctx.branch.split('/')[0], label: 'ship', recheck: args.includes('--recheck') && attempt === 1 });
+      if (!localChecks(root, head, { local })) { cloud.cleanup(); throw new Stop('Local checks failed. Nothing was pushed.'); }
+      const { ok: passed, run } = await cloud.wait();
       if (!passed) throw new Stop(`The full checks failed in Google Cloud on ${head.slice(0, 12)} (${run.details_url}). Nothing was pushed to main.`);
       checked = `light local checks; full checks passed in Google Cloud on ${head.slice(0, 12)}: ${run.details_url}`;
-      const holder = readLock(root, 'test');
-      if (holder) throw new Stop(`A locked (migration) release started while the checks ran: ${describeLock(holder)}. Nothing was pushed; ship again after it.`);
     }
-    const push = spawnSync('git', ['push', 'origin', 'HEAD:main'], { cwd: root, encoding: 'utf8' });
+    // Only the commit that was checked goes to main, whatever happened in this worktree meanwhile.
+    if (git(root, 'rev-parse', 'HEAD') !== head) throw new Stop(`HEAD moved while the checks ran (they passed on ${head.slice(0, 12)}). Nothing was pushed; run ship again for the new commit.`);
+    const holder = sharedLock(root);
+    if (holder) throw new Stop(`A locked (migration) release started while the checks ran: ${describeLock(holder)}. Nothing was pushed; ship again after it.`);
+    const push = spawnSync('git', ['push', 'origin', `${head}:refs/heads/main`], { cwd: root, encoding: 'utf8' });
     if (push.status === 0) break;
     git(root, 'fetch', 'origin', 'main');
     const moved = !ok(root, 'merge-base', '--is-ancestor', 'origin/main', 'HEAD');
-    if (!moved || attempt === PUSH_ATTEMPTS) throw new Stop(`Push failed:\n${push.stderr.trim()}`);
+    if (!moved) throw new Stop(`Push failed:\n${push.stderr.trim()}`);
+    if (attempt === PUSH_ATTEMPTS) throw new Stop(`main moved ${attempt} times while this commit was being checked, so it was never the next commit on main. Nothing was pushed; run ship again${local ? '' : ' (each try waits for its own cloud checks, about 15 min)'}.`);
     console.log(`main moved while shipping; rebasing and retrying${local ? '' : ' (the rebased commit is checked again in Google Cloud)'}.`);
   }
   console.log(`Pushed ${head} to main.`);

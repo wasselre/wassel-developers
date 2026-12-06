@@ -1,14 +1,20 @@
 #!/usr/bin/env node
 /**
  * The test company's locked migration release, in one command, with the heavy work in Google Cloud
- * (docs/deployment.md, docs/session-process.md). Run it only when the user explicitly asked to release.
+ * (docs/deployment.md, docs/session-process.md). Run it only when the user explicitly asked to release. It takes about
+ * 20 to 30 minutes: run it in the background and wait for it; never interrupt it. If it stops, run the same command
+ * again from the same worktree: it finds the lock this session holds and carries on.
  *
- *   node scripts/fleet/release-test.mjs [--token <t>] [--note <text>] [--check-only] [--keep-lock] [--no-wait]
+ *   node scripts/fleet/release-test.mjs [--note <text>] [--token <t>] [--check-only] [--keep-lock] [--no-wait]
+ *                                       [--recheck] [--local]
+ *   node scripts/fleet/release-test.mjs --clear-abandoned <lock commit>
  *
- *   1. holds the shared release lock (db-release/test; taken here, or by `node scripts/session.mjs lock`, whose token
- *      --token passes), so nobody ships or releases meanwhile, on any computer;
- *   2. rebases onto main, runs the light local checks, and waits for the full checks in Google Cloud on that exact
- *      commit (scripts/ci/cloudCheck.mjs);
+ *   1. rebases onto main, starts the full checks in Google Cloud on that exact commit (scripts/ci/cloudCheck.mjs) and
+ *      runs the light local checks meanwhile; with --local, the full checks run on this computer instead;
+ *   2. holds the shared release lock (db-release/test; taken here once the checks passed, or already held by this
+ *      session: by an earlier run of this command, or by `node scripts/session.mjs lock`, whose token --token passes),
+ *      so nobody ships or releases meanwhile, on any computer; a commit main gained meanwhile is rebased and checked
+ *      again under the lock;
  *   3. moves the lock to apply that commit: Google Cloud checks the chain and applies its pending migrations to the test
  *      company's database (trigger test-chain-apply, scripts/fleet/cloud-chain.mjs), and this waits for the result on
  *      the lock commit (about a minute);
@@ -17,18 +23,22 @@
  *   5. records the result on the session board and releases the lock (--keep-lock keeps it).
  *
  * --check-only stops after Google Cloud has run apply-chain's check on the commit (nothing written, nothing pushed).
+ * --recheck runs the cloud checks again on a commit whose earlier result failed.
  * When anything fails after the apply started, the lock stays held, so nothing else ships until the holder has looked.
+ * --clear-abandoned removes a lock whose holder is gone (their computer is off), naming its lock commit as
+ * `node scripts/session.mjs list` shows it; only after asking the holder, and never while Google Cloud is working on it.
  * Customer companies are never touched: they follow `release` through scripts/fleet/rollout.mjs.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkInCloud } from '../ci/cloudCheck.mjs';
-import { CHAIN_TEST, reportTail, waitForCheck } from '../ci/github.mjs';
+import { startCloudCheck } from '../ci/cloudCheck.mjs';
+import { CHAIN_TEST, CheckTimeout, githubToken, latestRun, repoSlug, reportTail, waitForCheck } from '../ci/github.mjs';
+import { onInterrupt } from '../ci/onInterrupt.mjs';
 import { LEFT_TO_CLOUD, localPassed } from '../ship.mjs';
 import { context, run as session, samePath } from '../session.mjs';
-import { assertHeld, describeLock, moveLock, readLock } from './lib/releaseLock.mjs';
+import { assertHeld, describeLock, lockBranch, moveLock, readLock, tokenHash } from './lib/releaseLock.mjs';
 
 const COMPANY = 'test';
 const PRODUCTION = (process.env.APP_ORIGIN ?? 'https://test.app.wassel.re').trim().replace(/\/+$/, '');
@@ -40,16 +50,18 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 class Stop extends Error {}
 
 export function parseArgs(args) {
-  const known = new Set(['--token', '--note', '--check-only', '--keep-lock', '--no-wait']);
-  const result = { checkOnly: false, keepLock: false, noWait: false };
+  const valued = { '--token': 'token', '--note': 'note', '--clear-abandoned': 'clearAbandoned' };
+  const flags = { '--check-only': 'checkOnly', '--keep-lock': 'keepLock', '--no-wait': 'noWait', '--local': 'local', '--recheck': 'recheck' };
+  const result = { checkOnly: false, keepLock: false, noWait: false, local: false, recheck: false };
   for (let i = 0; i < args.length; i += 1) {
-    if (!known.has(args[i])) throw new Stop(`Unknown option ${args[i]}. Options: ${[...known].join(', ')}.`);
-    if (args[i] === '--token' || args[i] === '--note') {
+    if (valued[args[i]]) {
       if (!args[i + 1] || args[i + 1].startsWith('--')) throw new Stop(`${args[i]} takes a value.`);
-      result[args[i].slice(2)] = args[i + 1];
+      result[valued[args[i]]] = args[i + 1];
       i += 1;
-    } else result[{ '--check-only': 'checkOnly', '--keep-lock': 'keepLock', '--no-wait': 'noWait' }[args[i]]] = true;
+    } else if (flags[args[i]]) result[flags[args[i]]] = true;
+    else throw new Stop(`Unknown option ${args[i]}. Options: ${[...Object.keys(valued), ...Object.keys(flags)].join(', ')}.`);
   }
+  if (result.local && result.recheck) throw new Stop('--recheck reruns the cloud checks; --local runs none.');
   return result;
 }
 
@@ -62,11 +74,26 @@ function note(cwd, text) {
   }
 }
 
-/** Takes the lock through session.mjs (the board's copy included), or checks the one --token holds. */
+const localCopyPath = (ctx) => join(ctx.state, '.release.lock/owner.json');
+function localCopy(ctx) {
+  const path = localCopyPath(ctx);
+  return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : null;
+}
+
+/** The token of the lock this session already holds on this computer (session.mjs lock or an earlier run), or null. */
+export function ownToken(ctx, copy = localCopy(ctx)) {
+  return copy && copy.branch === ctx.branch && samePath(copy.worktree, ctx.root) ? copy.token : null;
+}
+
+/** Holds the lock: the one this session already holds, the one --token names, or a new one taken through session.mjs. */
 function holdLock(ctx, opts) {
-  if (opts.token) {
-    assertHeld(ctx.root, COMPANY, opts.token);
-    return { token: opts.token, taken: false };
+  const held = opts.token ?? ownToken(ctx);
+  if (held) {
+    try { assertHeld(ctx.root, COMPANY, held); } catch (error) {
+      throw new Stop(`${error.message}\nThis session's lock on this computer (${localCopyPath(ctx)}) no longer matches GitHub. Release it with node scripts/session.mjs unlock --token <the token in that file>, then run this again.`);
+    }
+    console.log(opts.token ? 'Using the release lock --token holds.' : 'This session already holds the release lock; carrying on with it.');
+    return { token: held, taken: false };
   }
   const printed = [];
   const log = console.log;
@@ -79,30 +106,57 @@ function holdLock(ctx, opts) {
 }
 
 function release(ctx, token) {
-  const local = join(ctx.state, '.release.lock/owner.json');
-  if (existsSync(local) && JSON.parse(readFileSync(local, 'utf8')).token === token) session(['unlock', '--token', token], ctx.root);
+  if (localCopy(ctx)?.token === token) session(['unlock', '--token', token], ctx.root);
   else if (readLock(ctx.root, COMPANY)) throw new Stop('The shared lock is held but this computer has no copy of it: release it with node scripts/session.mjs unlock --token <token> from the session that took it.');
 }
 
-function rebaseAndCheck(root) {
+function rebase(root) {
   git(root, 'fetch', 'origin', 'main');
   if (!ok(root, 'merge-base', '--is-ancestor', 'origin/main', 'HEAD')) {
     if (!ok(root, 'rebase', 'origin/main')) {
       ok(root, 'rebase', '--abort');
-      throw new Stop('Rebase onto origin/main has conflicts. Nothing was applied or pushed. Resolve with `git rebase origin/main` (keep main\'s behaviour), then run this again with --token.');
+      throw new Stop('Rebase onto origin/main has conflicts. Nothing was applied or pushed. Resolve with `git rebase origin/main` (keep main\'s behaviour), then run this again.');
     }
     console.log(`Rebased onto origin/main ${git(root, 'rev-parse', '--short=12', 'origin/main')}.`);
   }
   if (ok(root, 'merge-base', '--is-ancestor', 'HEAD', 'origin/main')) throw new Stop('Nothing to release: origin/main already contains HEAD.');
-  const head = git(root, 'rev-parse', 'HEAD');
+  return git(root, 'rev-parse', 'HEAD');
+}
+
+/** verify.mjs on this computer: the light checks (the rendered ones left to the cloud), or every full check. */
+function localChecks(root, head, { full }) {
   const stampPath = join(root, 'node_modules/.cache/verify-pass.json');
   const stamp = existsSync(stampPath) ? JSON.parse(readFileSync(stampPath, 'utf8')) : null;
-  if (localPassed(stamp, head, { local: false })) console.log(`Local checks already passed on ${head.slice(0, 12)}; skipping them.`);
-  else {
-    const verify = fileURLToPath(new URL('../verify.mjs', import.meta.url));
-    if (spawnSync(process.execPath, [verify, '--skip', LEFT_TO_CLOUD.join(',')], { cwd: root, stdio: 'inherit' }).status !== 0) throw new Stop('Local checks failed. Nothing was applied or pushed.');
+  if (full ? stamp?.head === head && stamp.clean && stamp.full && !stamp.skipped?.length : localPassed(stamp, head, { local: false })) {
+    console.log(`Local ${full ? 'full ' : ''}checks already passed on ${head.slice(0, 12)}; skipping them.`);
+    return true;
   }
-  return head;
+  const verify = fileURLToPath(new URL('../verify.mjs', import.meta.url));
+  const args = full ? [verify, '--full'] : [verify, '--skip', LEFT_TO_CLOUD.join(',')];
+  return spawnSync(process.execPath, args, { cwd: root, stdio: 'inherit' }).status === 0;
+}
+
+/** Rebases and checks until a commit passed with nothing new on main meanwhile: { head, checked }. */
+async function checkedHead(ctx, opts) {
+  const root = ctx.root;
+  for (;;) {
+    const head = rebase(root);
+    let checked;
+    if (opts.local) {
+      if (!localChecks(root, head, { full: true })) throw new Stop('The full checks failed on this computer. Nothing was applied or pushed.');
+      checked = `full checks on this computer (--local) on ${head.slice(0, 12)}`;
+    } else {
+      const cloud = await startCloudCheck({ root, head, prefix: ctx.branch.split('/')[0], label: 'release', recheck: opts.recheck });
+      if (!localChecks(root, head, { full: false })) { cloud.cleanup(); throw new Stop('Local checks failed. Nothing was applied or pushed.'); }
+      const { ok: passed, run } = await cloud.wait();
+      if (!passed) throw new Stop(`The full checks failed in Google Cloud on ${head.slice(0, 12)} (${run.details_url}). Nothing was applied or pushed.`);
+      checked = `full checks passed in Google Cloud on ${head.slice(0, 12)}: ${run.details_url}`;
+    }
+    if (git(root, 'rev-parse', 'HEAD') !== head) throw new Stop(`HEAD moved while the checks ran (they passed on ${head.slice(0, 12)}). Nothing was applied or pushed; run this again.`);
+    git(root, 'fetch', 'origin', 'main');
+    if (ok(root, 'merge-base', '--is-ancestor', 'origin/main', head)) return { head, checked };
+    console.log('main moved while the checks ran; rebasing (the new commit is checked again).');
+  }
 }
 
 async function waitForProduction(root, head) {
@@ -123,26 +177,52 @@ async function waitForProduction(root, head) {
   return null;
 }
 
+/** Removes a lock whose holder is gone, after checking Google Cloud is not working on it. */
+async function clearAbandoned(ctx, named) {
+  const root = ctx.root;
+  const lock = readLock(root, COMPANY);
+  if (!lock) throw new Stop('Nobody holds the release lock; nothing to clear.');
+  if (!/^[0-9a-f]{12,40}$/.test(named) || !lock.sha.startsWith(named)) throw new Stop(`Name the lock commit as node scripts/session.mjs list shows it (12 characters). The lock is now ${describeLock(lock)}.`);
+  const copy = localCopy(ctx);
+  if (copy && tokenHash(copy.token) === lock.tokenHash) throw new Stop('This computer holds this lock: release it with node scripts/session.mjs unlock --token <token> from the session that took it.');
+  const run = await latestRun({ slug: repoSlug(root), sha: lock.sha, name: CHAIN_TEST, token: githubToken(root) });
+  if (run && run.status !== 'completed') throw new Stop(`Google Cloud is still working on this lock (${run.details_url}); wait for it to finish.`);
+  if (lock.mode === 'apply' && !ok(root, 'merge-base', '--is-ancestor', lock.release, 'origin/main')) {
+    console.log(`Note: this lock was applying ${String(lock.release).slice(0, 12)}, which main does not contain${run ? ` (last run: ${run.conclusion}, ${run.details_url})` : ''}. Any migrations it applied stay recorded on the test company; the next release applies only what is still pending.`);
+  }
+  const removed = spawnSync('git', ['push', '--no-progress', 'origin', '--delete', `refs/heads/${lockBranch(COMPANY)}`], { cwd: root, encoding: 'utf8' });
+  if (removed.status !== 0) throw new Stop(`Could not remove the lock:\n${(removed.stderr || removed.stdout).trim()}`);
+  note(root, `Cleared an abandoned release lock: ${describeLock(lock)}; last Google Cloud run on it: ${run ? `${run.conclusion} ${run.details_url}` : 'none'}.`);
+  console.log(`Cleared the release lock (${describeLock(lock)}). Its holder's computer still has its own copy, which their next unlock removes.`);
+}
+
 async function main(args) {
   const opts = parseArgs(args);
   const ctx = context(process.cwd());
   const root = ctx.root;
   if (samePath(root, ctx.main) || !/^(codex|claude)\//.test(ctx.branch)) throw new Stop('Run this from your own codex/ or claude/ worktree.');
+  if (opts.clearAbandoned) return clearAbandoned(ctx, opts.clearAbandoned);
   if (git(root, 'status', '--porcelain', '--untracked-files=no')) throw new Stop('Commit or discard tracked changes first; a release takes committed work only.');
 
+  // The checks run before the lock is taken, so the lock is held only for the apply and the deploy; a session that
+  // already holds it checks under it.
+  let checkedBefore = null;
+  if (!opts.token && !ownToken(ctx)) {
+    const shared = readLock(root, COMPANY);
+    if (shared) throw new Stop(`The test company's release lock is ${describeLock(shared)}. Wait for it.`);
+    checkedBefore = await checkedHead(ctx, opts);
+  }
   const { token, taken } = holdLock(ctx, opts);
   let applyStarted = false;
+  const forget = onInterrupt(() => {
+    if (taken && !applyStarted && !opts.keepLock) { release(ctx, token); console.error('Nothing was applied; the lock this run took is released.'); }
+    else console.error('The release lock stays held. Run the same command again from this worktree to carry on.');
+  });
   try {
-    let head;
-    for (;;) {
-      head = rebaseAndCheck(root);
-      const { ok: passed, run } = await checkInCloud({ root, head, prefix: ctx.branch.split('/')[0], label: 'release' });
-      if (!passed) throw new Stop(`The full checks failed in Google Cloud on ${head.slice(0, 12)} (${run.details_url}). Nothing was applied or pushed.`);
-      // The lock keeps our tools from moving main; anything else that did means a new commit, checked again.
-      git(root, 'fetch', 'origin', 'main');
-      if (ok(root, 'merge-base', '--is-ancestor', 'origin/main', 'HEAD')) break;
-      console.log('main moved while the checks ran; rebasing (the new commit is checked again).');
-    }
+    git(root, 'fetch', 'origin', 'main');
+    const stillGood = checkedBefore && git(root, 'rev-parse', 'HEAD') === checkedBefore.head && ok(root, 'merge-base', '--is-ancestor', 'origin/main', checkedBefore.head);
+    if (checkedBefore && !stillGood) console.log('main moved before the lock was taken; rebasing and checking again under the lock.');
+    const { head, checked } = stillGood ? checkedBefore : await checkedHead(ctx, opts);
     const migrations = git(root, 'diff', '--name-only', 'origin/main...HEAD', '--', 'supabase/migrations').split('\n').filter(Boolean);
     console.log(migrations.length ? `Migrations in this release:\n  ${migrations.join('\n  ')}` : 'No migration files change in this release; the apply records an empty release.');
 
@@ -150,27 +230,41 @@ async function main(args) {
     applyStarted = mode === 'apply';
     const lockCommit = moveLock(root, { company: COMPANY, token, mode, release: head });
     console.log(`Lock moved to ${mode} ${head.slice(0, 12)} (lock commit ${lockCommit.slice(0, 12)}); Google Cloud is on it.`);
-    const { ok: done, run } = await waitForCheck({ cwd: root, sha: lockCommit, name: CHAIN_TEST, minutes: 15, appearMinutes: 4, pollSeconds: 5 });
+    let result;
+    try {
+      result = await waitForCheck({ cwd: root, sha: lockCommit, name: CHAIN_TEST, minutes: 15, appearMinutes: 4, pollSeconds: 5 });
+    } catch (error) {
+      if (!(error instanceof CheckTimeout)) throw error;
+      const where = error.run?.details_url ?? `the test-chain-apply build of lock commit ${lockCommit.slice(0, 12)} (gcloud builds list --region=me-central2 --project=wassel-ksa-shared)`;
+      note(root, `Test company ${mode} of ${head.slice(0, 12)}: no result from Google Cloud in time (${where}).${applyStarted ? ' Lock kept.' : ''}`);
+      throw new Stop(`${error.message}\nThe ${mode} may still be running, or done: open ${where} before running this again.${applyStarted ? ' Nothing was pushed to main.' : ''}`);
+    }
+    const { ok: done, run } = result;
     const tail = reportTail(run, 40);
     if (!done) {
-      note(root, `Test company ${mode} of ${head.slice(0, 12)} FAILED in Google Cloud: ${run.details_url}. Lock kept.`);
-      throw new Stop(`The ${mode} failed in Google Cloud (${run.details_url}); the lock stays held:\n${tail}\nFix it, then run this again with --token, or release with node scripts/session.mjs unlock --token <token> once the database is understood.`);
+      if (!applyStarted) {
+        note(root, `Test company chain check of ${head.slice(0, 12)} FAILED in Google Cloud (nothing written): ${run.details_url}.`);
+        throw new Stop(`The chain check failed in Google Cloud (${run.details_url}); nothing was written or pushed.${tail ? `\n${tail}` : ''}`);
+      }
+      note(root, `Test company apply of ${head.slice(0, 12)} FAILED in Google Cloud: ${run.details_url}. Lock kept.`);
+      throw new Stop(`The apply failed in Google Cloud (${run.details_url}); nothing was pushed to main and the lock stays held.${tail ? `\n${tail}` : ''}\nThe build log says what was written: apply-chain checks the chain first and writes nothing when that fails; a failure while applying leaves the files it applied recorded in the ledger. Fix it, then run this again (it carries on with this lock).`);
     }
     console.log(`${mode === 'apply' ? 'Applied' : 'Checked'} in Google Cloud: ${run.details_url}${tail ? `\n${tail}` : ''}`);
     if (opts.checkOnly) {
-      note(root, `Test company chain check of ${head.slice(0, 12)} passed in Google Cloud (nothing written): ${run.details_url}.`);
+      note(root, `Test company chain check of ${head.slice(0, 12)} passed in Google Cloud (nothing written): ${run.details_url}. ${checked}.`);
       if (taken && !opts.keepLock) { release(ctx, token); console.log('Release lock released.'); }
+      forget();
       return;
     }
 
     // Right after the apply: main gets exactly the commit whose migrations were applied.
     const push = spawnSync('git', ['push', 'origin', `${head}:refs/heads/main`], { cwd: root, encoding: 'utf8' });
     if (push.status !== 0) {
-      note(root, `Applied ${head.slice(0, 12)}'s migrations to the test company but the push to main was refused. Lock kept.`);
-      throw new Stop(`The migrations are applied but main refused the push (someone pushed main despite the lock):\n${push.stderr.trim()}\nThe lock stays held. Rebase, check and run this again with --token; the applied files are recorded, so nothing applies twice.`);
+      note(root, `Applied ${head.slice(0, 12)}'s migrations to the test company but the push to main was refused (main moved during the apply). Lock kept.`);
+      throw new Stop(`The migrations are applied but main refused the push: main moved during the apply (a ship that checked the lock just before it was taken can land then).\n${push.stderr.trim()}\nThe lock stays held. Run this again: it rebases, checks the new commit and applies it (the applied files are recorded, so nothing applies twice). Until then test.app may hold the other commit's deploy.`);
     }
     console.log(`Pushed ${head} to main.`);
-    note(root, `Locked release: applied ${migrations.length} migration file(s) of ${head.slice(0, 12)} to the test company from Google Cloud (${run.details_url}); pushed to main.`);
+    note(root, `Locked release: applied ${migrations.length} migration file(s) of ${head.slice(0, 12)} to the test company from Google Cloud (${run.details_url}); pushed to main. ${checked}.`);
     if (!opts.noWait) {
       const served = await waitForProduction(root, head);
       if (!served) {
@@ -180,15 +274,17 @@ async function main(args) {
       note(root, `${PRODUCTION} serves ${served}, which contains ${head.slice(0, 12)}.`);
       console.log(`Live: ${PRODUCTION} serves ${served}. Smoke-test the changed feature.`);
     }
+    forget();
     if (opts.keepLock) console.log('Lock kept (--keep-lock). Release it with node scripts/session.mjs unlock --token <token>.');
     else { release(ctx, token); console.log('Release lock released.'); }
   } catch (error) {
+    forget();
     // Nothing reached the database or main: give the lock back if this run took it.
     if (taken && !applyStarted && !opts.keepLock) {
       try { release(ctx, token); console.error('Nothing was applied; the lock this run took is released.'); }
       catch (releaseError) { console.error(`Could not release the lock: ${releaseError.message}`); }
-    } else if (applyStarted || !taken) {
-      console.error(`The release lock is still held (${describeLock(readLock(root, COMPANY))}).`);
+    } else {
+      console.error(`The release lock is still held (${describeLock(readLock(root, COMPANY))}). Run the same command again from this worktree to carry on (it finds the lock's token in ${localCopyPath(ctx)}), or release it with node scripts/session.mjs unlock --token <that token> once the database is understood.`);
     }
     throw error;
   }

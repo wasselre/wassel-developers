@@ -82,26 +82,40 @@ Every push to a `claude/` or `codex/` branch runs the full checks in Google Clou
 - **Identity:** the service account `checks`, which can write its build logs and nothing else: no secret, no deploy, no
   database.
 - **Time and cost:** see "Measured" below.
+- **The trigger's branches:** `^(claude|codex)/.+$`. A branch made from a main older than `cloudbuild/checks.yaml` fails
+  at once ("could not find the build file"): rebase it onto main. When the trigger and the file change together, widen
+  the trigger first, then land the file: ship and release-test push branches named `<agent>/ship-…` and
+  `<agent>/release-…`, which only the wide trigger runs.
+- **Running a commit's checks again:** a result on a commit is reused. For a result that depended on the date or on
+  timing, fix the cause; to run the same checks again on the same commit, retry the build in Cloud Build or pass
+  `--recheck` to ship or release-test. The newest run on the commit counts.
 - **Reading a failure:** the GitHub check links to the build; `gcloud builds list --region=me-central2
   --project=wassel-ksa-shared` and `gcloud logging read 'resource.type="build" AND resource.labels.build_id="<id>"'
   --project=wassel-ksa-shared --order=asc --format='value(textPayload)'` show its log.
 
-`scripts/ship.mjs` and `scripts/fleet/release-test.mjs` use this result: they push the exact commit to a branch of their
-own, wait for the check on that commit, and push main only after it passed. A result on another commit never counts.
-Locally they run only the light checks (verify.mjs without `design rendered` and `design screens`).
+`scripts/ship.mjs` and `scripts/fleet/release-test.mjs` use this result: they push the exact commit to a temporary branch
+of their own, wait for the check Cloud Build reports on that commit (a check of the same name from anything else never
+counts), and push exactly that commit to main only after it passed. A result on another commit never counts. Locally
+they run only the light checks (verify.mjs without `design rendered` and `design screens`), while the cloud runs.
+
+**Run both commands in the background and wait for them; never interrupt them.** They take 15 to 30 minutes, and an
+agent's foreground command is cut off at 10. A stopped run deletes its temporary branch, gives back a lock it took
+before anything was applied, and is resumed by running the same command again from the same worktree.
 
 ### Shipping code (no migrations)
 
-`node scripts/ship.mjs` rebases, runs the light local checks, waits for the full checks in Cloud Build on that exact
-commit (about 15 minutes), pushes `HEAD:main` and waits for production to serve the commit. Give it the test company's
-address:
+`node scripts/ship.mjs` rebases, starts the full checks in Cloud Build on that exact commit (about 15 minutes), runs the
+light local checks meanwhile, pushes that commit to main and waits for production to serve it. Before 6 Dec it ran
+only the local fast checks, so a ship is now about 15 minutes slower and runs every check. When main moves during the
+checks, the rebased commit is checked again, so main takes about four checked ships an hour while ships collide. Give it
+the test company's address:
 
 ```sh
 APP_ORIGIN=https://test.app.wassel.re node scripts/ship.mjs
 ```
 
-`--local` is the fallback when Cloud Build's checks can't run: today's behaviour, the local fast checks only. Say so in
-the board note.
+`--local` is the fallback when Cloud Build's checks can't run: the earlier behaviour, the local fast checks only. The board
+note says so; say it in the pull request too.
 
 If production doesn't show your commit within 15 minutes, look at the build (not Vercel):
 
@@ -122,9 +136,14 @@ A push to `main` never touches a database. Migrations are applied **before** the
 node scripts/fleet/release-test.mjs --note "<what>"
 ```
 
-One command does the whole locked release (`docs/session-process.md`): shared lock, rebase, light local checks, full
-checks in Cloud Build on the exact commit, the apply, the push to `main` right after, the wait for test.app, board
-notes, unlock. The apply happens in Google Cloud, so no Google sign-in is needed on the computer:
+One command does the whole locked release (`docs/session-process.md`): rebase, full checks in Cloud Build on the exact
+commit with the light local checks meanwhile, the shared lock, the apply, the push to `main` right after, the wait for
+test.app, board notes, unlock. The checks run before the lock is taken (a commit main gained meanwhile is checked again
+under the lock), so the lock is held about 5 to 15 minutes: the apply and the deploy. The apply happens in Google Cloud,
+so no Google sign-in is needed on the computer. `--local` runs the full checks on the computer instead when Cloud
+Build's checks can't run; the apply still runs in Google Cloud. If it stops, run it again from the same worktree: it
+carries on with the lock it holds. `--clear-abandoned <lock commit>` removes a lock whose holder is gone, after asking
+them (`docs/session-process.md`).
 
 - **The shared lock** is a branch on GitHub, `db-release/test` (`scripts/fleet/lib/releaseLock.mjs`). Taking it pushes
   a new branch; while it exists Git refuses anyone else's (not a fast-forward), so one holder at a time across every
@@ -142,6 +161,10 @@ notes, unlock. The apply happens in Google Cloud, so no Google sign-in is needed
   (IAM condition), and read the instance's description for the tunnel; nothing else. It cannot deploy: the code still
   reaches test.app only through `test-app-main` and its chain-check gate (below). Customer companies are never touched;
   they follow `release` through `scripts/fleet/rollout.mjs`.
+- **Who can apply:** anyone who can push to wassel-developers can push a lock commit, and its build runs that commit's
+  `cloudbuild/chain-test.yaml` with the test company's database password. GitHub write access is the boundary, as it
+  already is for main, which deploys TEST; cloud-chain's checks catch mistakes, not intent. The account reaches
+  wd-test only, never a customer.
 - **Why a Git branch:** every computer and Cloud Build already reach GitHub with their own access, and a refused push
   is atomic, so no new service or credential is needed; and the move to apply is the very push that starts the cloud
   apply, on exactly that commit's files.

@@ -1,6 +1,6 @@
 /** Every name on the repair, contractor and statement pages is a link to its own page (change 12–14, P1.5). */
 import type { ReactNode } from 'react';
-import { useInRouterContext, useNavigate } from 'react-router-dom';
+import { useInRouterContext, useLocation, useNavigate } from 'react-router-dom';
 import { navigateOnClick } from '@/components/ui/standard/frameLinks';
 import './repairs.css';
 
@@ -20,7 +20,24 @@ export const pmLinks = {
 
 function RouterLink({ href, children }: { href: string; children: ReactNode }) {
   const navigate = useNavigate();
-  return <a className="pm-repairs__link" href={href} onClick={navigateOnClick(href, (to) => navigate(to))}>{children}</a>;
+  const location = useLocation();
+  const from = location.pathname + location.search;
+  return <a className="pm-repairs__link" href={href} onClick={navigateOnClick(href, (to) => navigate(to, { state: { from } }))}>{children}</a>;
+}
+
+/**
+ * Back-navigation contract: a record opened from a link on another record returns there on Close.
+ * Returns null when the page was not opened that way, so the caller keeps its own Close.
+ */
+export function useReturnFrom(): (() => void) | null {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const from = (location.state as { from?: unknown } | null)?.from;
+  if (typeof from !== 'string' || !from) return null;
+  return () => {
+    if (location.key !== 'default') navigate(-1);
+    else navigate(from);
+  };
 }
 
 /** A name as a link; with no id it stays plain text (the reader cannot open it). */

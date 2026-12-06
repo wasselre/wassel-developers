@@ -23,6 +23,7 @@ import {
 } from '@/lib/nationalAddress/numbers';
 import { useNationalAddress } from '@/lib/nationalAddress/useNationalAddress';
 import { Facts, FailureInView, Note, Section, momentLabel, useWords } from '@/pages/Sales/Brokers/brokersStandard';
+import '@/lib/nationalAddress/nationalAddress.css';
 
 const EMPTY: NationalAddressNumbers = { building_number: '', postal_code: '', additional_number: '' };
 
@@ -98,7 +99,7 @@ function BuyerAddressSection({ clientId, canCheck }: { clientId: string; canChec
       noAccess={{ message: address.loadFailure?.message }}
     ><div className="brokers-sheet">
       {failure && <FailureInView failure={failure} onClose={address.clearFailure} onRetry={failure.retryable ? check : undefined} />}
-      <div ref={answerRef} tabIndex={-1} className="brokers-sheet">
+      <div ref={answerRef} tabIndex={-1} className="brokers-sheet" data-national-address-answer>
         {outcome?.status === 'verified' && <Note tone="success"><span role="status">
           {t('وجد سبل هذا العنوان، وحُفظ للمشتري.', 'Saudi Post found this address, and it was kept for the buyer.')}</span></Note>}
         {outcome?.status === 'not_found' && <Note tone="warn"><span role="status">

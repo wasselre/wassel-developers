@@ -95,11 +95,12 @@ describe('/api/national-address verify', () => {
   it('records not found, and records a failure with a plain message and no address', async () => {
     const nf = context({ answer: { status: 'not_found' } });
     expect((await runVerify(body(), nf.ctx)).body).toMatchObject({ result: { status: 'not_found' } });
-    const busy = context({ answer: { status: 'failed', reason: 'busy' } });
+    const busy = context({ answer: { status: 'failed', reason: 'busy' }, begin: { limited: false, call: 'call-1' } });
     const out = await runVerify(body(), busy.ctx);
     expect(out.status).toBe(429);
     expect((out.body as { error: string }).error).toContain('لم يتغير شيء');
-    expect(busy.records).toMatchObject([{ outcome: 'failed', reason: 'busy', address: null }]);
+    // The reserved call goes with the record, so the database can give it back.
+    expect(busy.records).toMatchObject([{ outcome: 'failed', reason: 'busy', address: null, call: 'call-1' }]);
     expect(out.body).toMatchObject({ retryable: true });
     const answers = async (reason: 'limit_reached' | 'key_refused' | 'unreadable' | 'unavailable') => {
       const r = await runVerify(body(), context({ answer: { status: 'failed', reason } }).ctx);

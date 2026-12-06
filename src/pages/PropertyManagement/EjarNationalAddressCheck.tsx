@@ -20,6 +20,7 @@ import { NATIONAL_ADDRESS_PATH } from '@/lib/nationalAddress/api';
 import { addressLines, cleanNumbers, numbersComplete, sameNumbers, type NationalAddressNumbers, type VerifiedAddress } from '@/lib/nationalAddress/numbers';
 import { useNationalAddress } from '@/lib/nationalAddress/useNationalAddress';
 import { useIsAr, useT } from './parts';
+import '@/lib/nationalAddress/nationalAddress.css';
 
 export interface EjarNationalAddressCheckProps {
   buildingId: string;
@@ -79,7 +80,7 @@ function AddressCheck({ buildingId, numbers: typed, street, unsaved, canFill, on
       onRetry={() => check.reload()} />}
     {check.failure && <FailureBanner message={check.failure.message} attempt={check.failure.attempt} onClose={check.clearFailure}
       onRetry={check.failure.retryable ? () => void run() : undefined} />}
-    <div ref={answerRef} tabIndex={-1} className="pm-standard">
+    <div ref={answerRef} tabIndex={-1} className="pm-standard" data-national-address-answer>
       {answer?.status === 'verified' && <p className="pm-standard__note" role="status">{t('وجد سبل هذا العنوان.', 'Saudi Post found this address.')}
         {offerStreet ? ` ${t('يمكنك أخذ اسم الشارع منه، ثم احفظ بيانات إيجار.', 'You can take the street name from it, then save the Ejar details.')}` : ''}</p>}
       {confirmed && check.saved && <>

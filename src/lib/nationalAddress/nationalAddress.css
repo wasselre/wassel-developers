@@ -1,0 +1,16 @@
+/*
+ * National Address (docs/national-address.md): the region that shows Saudi Post's answer takes focus after a check
+ * (A5), with the standard copper ring for keyboard focus only; while it has nothing to show it takes no space.
+ */
+[data-national-address-answer]:focus {
+  outline: none;
+}
+
+[data-national-address-answer]:focus-visible {
+  outline: 2px solid var(--standard-copper);
+  outline-offset: 2px;
+}
+
+[data-national-address-answer]:empty {
+  display: none;
+}

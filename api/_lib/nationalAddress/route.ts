@@ -36,6 +36,8 @@ export interface BeginAnswer {
   company_limited?: boolean;
   /** The person made their hourly calls to Saudi Post. */
   limited?: boolean;
+  /** The call reserved for this check (given back when Saudi Post answers "busy"). */
+  call?: string | null;
 }
 
 export interface NationalAddressRouteDb {
@@ -43,7 +45,7 @@ export interface NationalAddressRouteDb {
   mayVerify(target: NationalAddressTarget, id: string): Promise<void>;
   begin(numbers: NationalAddressNumbers): Promise<BeginAnswer>;
   record(args: { target: NationalAddressTarget; id: string; numbers: NationalAddressNumbers; outcome: 'verified' | 'not_found' | 'failed';
-    reason: SplFailure | null; address: VerifiedAddress | null; reused: boolean }): Promise<{ checked_at: string }>;
+    reason: SplFailure | null; address: VerifiedAddress | null; reused: boolean; call?: string | null }): Promise<{ checked_at: string }>;
 }
 
 export interface RouteContext {
@@ -93,7 +95,8 @@ export async function runVerify(body: Record<string, unknown>, ctx: RouteContext
   const answer = await ctx.lookup(numbers);
   if (answer.status === 'failed') {
     // Recorded so that a refused allowance or key holds the next calls; the call itself is already counted.
-    await ctx.db.record({ target, id, numbers, outcome: 'failed', reason: answer.reason, address: null, reused: false }).catch(() => undefined);
+    await ctx.db.record({ target, id, numbers, outcome: 'failed', reason: answer.reason, address: null, reused: false, call: begun.call ?? null })
+      .catch(() => undefined);
     return refused(failureWords(answer.reason, isAr));
   }
   let checkedAt: string;

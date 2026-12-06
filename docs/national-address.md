@@ -83,8 +83,10 @@ Wassel's single key, so `app_national_address_begin` decides before each call, i
    refused the key), no call is made. Reused answers are still given.
 3. **The company's monthly share:** the company may make `monthly_calls` calls in a Riyadh calendar month.
 4. **Each person's hourly calls:** `hourly_calls_per_person` calls in the last hour.
-5. Otherwise the call is reserved in `app_national_address_calls` and counted, whatever Saudi Post answers. One
-   company step runs at a time (an advisory lock), so parallel requests cannot pass a limit together.
+5. Otherwise the call is reserved in `app_national_address_calls` and counted. One company step runs at a time (an
+   advisory lock), so parallel requests cannot pass a limit together. When Saudi Post answers "busy" (429, ASSUMED to
+   cost nothing), the call is given back, so «إعادة المحاولة» does not spend the person's or the company's calls.
+   Every other answer stays counted. The month is Riyadh's calendar month, whatever the database session's time zone.
 
 The shares live in the company's one row of `app_national_address_settings`, which only the service role changes
 (Wassel's fleet, by SQL). Defaults: 15 calls a month and 5 an hour, so about six companies fit in Saudi Post's free

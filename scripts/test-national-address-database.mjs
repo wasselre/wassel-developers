@@ -86,8 +86,10 @@ await db.exec(MIGRATION);
 const as = async (uid, keys, sees = []) => {
   await db.query(`SELECT set_config('test.uid', $1, false), set_config('test.keys', $2, false), set_config('test.sees', $3, false)`, [uid ?? '', keys.join(','), sees.join(',')]);
 };
-const record = (auth, target, id, outcome, address = null, reason = null, reused = false, numbers = N) =>
-  q(`SELECT app_national_address_record($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) AS r`, [auth, target, id, ...numbers, outcome, reason, address && JSON.stringify(address), reused]);
+const record = (auth, target, id, outcome, address = null, reason = null, reused = false, numbers = N, call = null) =>
+  q(`SELECT app_national_address_record($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) AS r`, [auth, target, id, ...numbers, outcome, reason, address && JSON.stringify(address), reused, call]);
+/** begin's answer without the reserved call's id, which differs every run. */
+const plain = (answer) => { const { call, ...rest } = answer; if (answer.limited === false) assert.match(call, /^[0-9a-f-]{36}$/); return rest; };
 
 await check('the migration replays, adds the keys and seeds them to the roles that had the access', async () => {
   assert.deepEqual((await q(`SELECT key, workspace_kind, scoped FROM app_permission_catalog ORDER BY key`)).map((r) => [r.key, r.workspace_kind, r.scoped]),
@@ -182,10 +184,10 @@ await check('a definitive answer for the same numbers is reused for a day; failu
   const reuse = await begin(BOB_AUTH);
   assert.equal(reuse.reuse.outcome, 'not_found');
   await db.exec(`UPDATE app_national_address_checks SET checked_at = now() - interval '25 hours'`);
-  assert.deepEqual(await begin(BOB_AUTH), { limited: false });
+  assert.deepEqual(plain(await begin(BOB_AUTH)), { limited: false });
   await record(BOB_AUTH, 'client', CLIENT, 'failed', null, 'busy');
   await record(BOB_AUTH, 'client', CLIENT, 'verified', ADDRESS, null, true);
-  assert.deepEqual(await begin(BOB_AUTH), { limited: false });
+  assert.deepEqual(plain(await begin(BOB_AUTH)), { limited: false });
   await record(BOB_AUTH, 'building', BUILDING, 'verified', ADDRESS);
   const fresh = await begin(ALICE_AUTH);
   assert.equal(fresh.reuse.outcome, 'verified');
@@ -196,32 +198,36 @@ await check("each call is reserved; a person's hourly calls hold them, and reuse
   const other = ['5555', '66666', '7777'];
   const begin = (auth, n = other) => scalar(`SELECT app_national_address_begin($1, $2, $3, $4)`, [auth, ...n]);
   await db.exec(`DELETE FROM app_national_address_checks; DELETE FROM app_national_address_calls`);
-  for (let i = 0; i < 5; i += 1) assert.deepEqual(await begin(ALICE_AUTH), { limited: false });
+  for (let i = 0; i < 5; i += 1) assert.deepEqual(plain(await begin(ALICE_AUTH)), { limited: false });
   assert.equal(Number(await scalar(`SELECT count(*) FROM app_national_address_calls WHERE called_by = $1`, [ALICE])), 5);
-  assert.deepEqual(await begin(ALICE_AUTH), { limited: true });
-  assert.deepEqual(await begin(BOB_AUTH), { limited: false });
+  assert.deepEqual(plain(await begin(ALICE_AUTH)), { limited: true });
+  assert.deepEqual(plain(await begin(BOB_AUTH)), { limited: false });
   // A definitive answer for the same numbers is still given, without a call.
   await record(BOB_AUTH, 'client', CLIENT, 'not_found', null, null, false, other);
   assert.equal((await begin(ALICE_AUTH)).reuse.outcome, 'not_found');
   assert.equal(Number(await scalar(`SELECT count(*) FROM app_national_address_calls`)), 6);
   await db.exec(`UPDATE app_national_address_calls SET called_at = now() - interval '61 minutes'`);
-  assert.deepEqual(await begin(ALICE_AUTH, ['5556', '66666', '7777']), { limited: false });
+  assert.deepEqual(plain(await begin(ALICE_AUTH, ['5556', '66666', '7777'])), { limited: false });
 });
 
 await check("the company's monthly share of Wassel's calls holds everyone until the next Riyadh month", async () => {
   const begin = (auth, n) => scalar(`SELECT app_national_address_begin($1, $2, $3, $4)`, [auth, ...n]);
   await db.exec(`DELETE FROM app_national_address_checks; DELETE FROM app_national_address_calls; UPDATE app_national_address_settings SET monthly_calls = 3`);
-  assert.deepEqual(await begin(ALICE_AUTH, ['1001', '11111', '1111']), { limited: false });
-  assert.deepEqual(await begin(ALICE_AUTH, ['1002', '11111', '1111']), { limited: false });
-  assert.deepEqual(await begin(BOB_AUTH, ['1003', '11111', '1111']), { limited: false });
+  assert.deepEqual(plain(await begin(ALICE_AUTH, ['1001', '11111', '1111'])), { limited: false });
+  assert.deepEqual(plain(await begin(ALICE_AUTH, ['1002', '11111', '1111'])), { limited: false });
+  assert.deepEqual(plain(await begin(BOB_AUTH, ['1003', '11111', '1111'])), { limited: false });
   assert.deepEqual(await begin(BOB_AUTH, ['1004', '11111', '1111']), { company_limited: true });
-  // A call one minute after the Riyadh month began still counts; one minute before it does not.
-  const start = `date_trunc('month', now() + interval '3 hours') - interval '3 hours'`;
-  await db.exec(`UPDATE app_national_address_calls SET called_at = ${start} + interval '1 minute'`);
-  assert.deepEqual(await begin(BOB_AUTH, ['1004', '11111', '1111']), { company_limited: true });
-  await db.exec(`UPDATE app_national_address_calls SET called_at = ${start} - interval '1 minute'`);
-  assert.deepEqual(await begin(BOB_AUTH, ['1004', '11111', '1111']), { limited: false });
-  await db.exec(`UPDATE app_national_address_settings SET monthly_calls = 15`);
+  // A call one minute after the Riyadh month began still counts; one minute before it does not, whatever the
+  // session's time zone.
+  const start = `date_trunc('month', now() AT TIME ZONE 'Asia/Riyadh') AT TIME ZONE 'Asia/Riyadh'`;
+  for (const zone of ['UTC', 'Asia/Riyadh', 'America/Los_Angeles']) {
+    await db.exec(`SET TIME ZONE '${zone}'; DELETE FROM app_national_address_calls`);
+    await db.exec(`INSERT INTO app_national_address_calls(called_by, called_at) SELECT '${ALICE}', ${start} + interval '1 minute' FROM generate_series(1, 3)`);
+    assert.deepEqual(await begin(BOB_AUTH, ['1004', '11111', '1111']), { company_limited: true }, zone);
+    await db.exec(`UPDATE app_national_address_calls SET called_at = ${start} - interval '1 minute'`);
+    assert.deepEqual(plain(await begin(BOB_AUTH, ['1004', '11111', '1111'])), { limited: false }, zone);
+  }
+  await db.exec(`RESET TIME ZONE; UPDATE app_national_address_settings SET monthly_calls = 15`);
 });
 
 await check("after Saudi Post says the allowance is used up or refuses the key, nobody calls for a while", async () => {
@@ -233,13 +239,28 @@ await check("after Saudi Post says the allowance is used up or refuses the key, 
   await record(ALICE_AUTH, 'client', CLIENT, 'verified', ADDRESS, null, false, ['2003', '22222', '2222']);
   assert.equal((await begin(['2003', '22222', '2222'])).reuse.outcome, 'verified');
   await db.exec(`UPDATE app_national_address_checks SET checked_at = now() - interval '25 hours'`);
-  assert.deepEqual(await begin(['2002', '22222', '2222']), { limited: false });
+  assert.deepEqual(plain(await begin(['2002', '22222', '2222'])), { limited: false });
   await record(ALICE_AUTH, 'client', CLIENT, 'failed', null, 'key_refused', false, ['2001', '22222', '2222']);
   assert.deepEqual(await begin(['2004', '22222', '2222']), { paused: 'key_refused' });
   await db.exec(`UPDATE app_national_address_checks SET checked_at = now() - interval '61 minutes' WHERE reason = 'key_refused'`);
-  assert.deepEqual(await begin(['2004', '22222', '2222']), { limited: false });
+  assert.deepEqual(plain(await begin(['2004', '22222', '2222'])), { limited: false });
   await record(ALICE_AUTH, 'client', CLIENT, 'failed', null, 'busy', false, ['2001', '22222', '2222']);
-  assert.deepEqual(await begin(['2005', '22222', '2222']), { limited: false });
+  assert.deepEqual(plain(await begin(['2005', '22222', '2222'])), { limited: false });
+});
+
+await check('a call Saudi Post turned away as busy is given back; other failures stay counted', async () => {
+  await db.exec(`DELETE FROM app_national_address_checks; DELETE FROM app_national_address_calls`);
+  const calls = async () => Number(await scalar(`SELECT count(*) FROM app_national_address_calls`));
+  const first = await scalar(`SELECT app_national_address_begin($1, '3001', '33333', '3333')`, [BOB_AUTH]);
+  await record(BOB_AUTH, 'client', CLIENT, 'failed', null, 'busy', false, ['3001', '33333', '3333'], first.call);
+  assert.equal(await calls(), 0);
+  const second = await scalar(`SELECT app_national_address_begin($1, '3001', '33333', '3333')`, [BOB_AUTH]);
+  await record(BOB_AUTH, 'client', CLIENT, 'failed', null, 'unavailable', false, ['3001', '33333', '3333'], second.call);
+  assert.equal(await calls(), 1);
+  // Only the caller's own reserved call can be given back.
+  const third = await scalar(`SELECT app_national_address_begin($1, '3002', '33333', '3333')`, [BOB_AUTH]);
+  await record(ALICE_AUTH, 'client', CLIENT, 'failed', null, 'busy', false, ['3002', '33333', '3333'], third.call);
+  assert.equal(await calls(), 2);
 });
 
 await check("a buyer's or building's checks go with it", async () => {

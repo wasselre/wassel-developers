@@ -173,8 +173,9 @@ GRANT EXECUTE ON FUNCTION app_private.national_address_actor(uuid) TO service_ro
 --   paused           Saudi Post said Wassel's allowance is used up (within a day) or refused the key (within an hour);
 --   company_limited  this company made its monthly share of calls (Riyadh calendar month);
 --   limited          the person made their hourly calls.
--- Otherwise the call is reserved and counted, whatever Saudi Post then answers ({"limited": false}). One step at a
--- time per company, so parallel requests cannot pass the limits together.
+-- Otherwise the call is reserved and counted ({"limited": false, "call": id}); only Saudi Post's "busy" answer gives
+-- it back (app_national_address_record). One step at a time per company, so parallel requests cannot pass the limits
+-- together.
 CREATE OR REPLACE FUNCTION public.app_national_address_begin(p_auth_uid uuid, p_building text, p_postal text, p_additional text) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE
@@ -184,8 +185,9 @@ DECLARE
   v_monthly integer;
   v_hourly integer;
   v_calls integer;
-  -- Riyadh has no daylight saving: its month starts at 21:00 UTC on the last day of the month before.
-  v_month_start timestamptz := date_trunc('month', now() + interval '3 hours') - interval '3 hours';
+  v_call uuid;
+  -- The Riyadh calendar month, whatever the session's time zone.
+  v_month_start timestamptz := date_trunc('month', now() AT TIME ZONE 'Asia/Riyadh') AT TIME ZONE 'Asia/Riyadh';
 BEGIN
   SELECT k.outcome, k.address, k.checked_at INTO r FROM public.app_national_address_checks k
    WHERE k.building_number = p_building AND k.postal_code = p_postal AND k.additional_number = p_additional
@@ -211,14 +213,15 @@ BEGIN
    WHERE c.called_by = v_actor AND c.called_at > now() - interval '1 hour';
   IF v_calls >= v_hourly THEN RETURN jsonb_build_object('limited', true); END IF;
 
-  INSERT INTO public.app_national_address_calls(called_by) VALUES (v_actor);
-  RETURN jsonb_build_object('limited', false);
+  INSERT INTO public.app_national_address_calls(called_by) VALUES (v_actor) RETURNING id INTO v_call;
+  RETURN jsonb_build_object('limited', false, 'call', v_call);
 END $$;
 
 -- Records a check after Saudi Post answered (or a reused answer). The address keeps only the reviewed keys, and its
--- three numbers are always the ones checked.
+-- three numbers are always the ones checked. When Saudi Post answered "busy" (it turned the call away), the call
+-- reserved by app_national_address_begin is given back, so retrying does not spend the person's or company's calls.
 CREATE OR REPLACE FUNCTION public.app_national_address_record(p_auth_uid uuid, p_target text, p_id uuid, p_building text, p_postal text,
-  p_additional text, p_outcome text, p_reason text, p_address jsonb, p_reused boolean) RETURNS jsonb
+  p_additional text, p_outcome text, p_reason text, p_address jsonb, p_reused boolean, p_call uuid DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE v_actor uuid := app_private.national_address_actor(p_auth_uid); v_address jsonb; v_at timestamptz;
 BEGIN
@@ -237,10 +240,13 @@ BEGIN
   VALUES (CASE WHEN p_target = 'client' THEN p_id END, CASE WHEN p_target = 'building' THEN p_id END, p_building, p_postal, p_additional,
     p_outcome, CASE WHEN p_outcome = 'failed' THEN p_reason END, v_address, coalesce(p_reused, false), v_actor)
   RETURNING checked_at INTO v_at;
+  IF p_outcome = 'failed' AND p_reason = 'busy' AND p_call IS NOT NULL THEN
+    DELETE FROM public.app_national_address_calls c WHERE c.id = p_call AND c.called_by = v_actor;
+  END IF;
   RETURN jsonb_build_object('checked_at', v_at);
 END $$;
 
 REVOKE ALL ON FUNCTION public.app_national_address_begin(uuid, text, text, text),
-  public.app_national_address_record(uuid, text, uuid, text, text, text, text, text, jsonb, boolean) FROM PUBLIC, anon, authenticated;
+  public.app_national_address_record(uuid, text, uuid, text, text, text, text, text, jsonb, boolean, uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.app_national_address_begin(uuid, text, text, text),
-  public.app_national_address_record(uuid, text, uuid, text, text, text, text, text, jsonb, boolean) TO service_role;
+  public.app_national_address_record(uuid, text, uuid, text, text, text, text, text, jsonb, boolean, uuid) TO service_role;

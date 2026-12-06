@@ -53,6 +53,7 @@ async function handler(req: Request): Promise<Response> {
       record: async (r) => (await serviceRpc('app_national_address_record', {
         p_auth_uid: user.userId, p_target: r.target, p_id: r.id, p_building: r.numbers.building_number, p_postal: r.numbers.postal_code,
         p_additional: r.numbers.additional_number, p_outcome: r.outcome, p_reason: r.reason, p_address: r.address, p_reused: r.reused,
+        p_call: r.call ?? null,
       })) as { checked_at: string },
     };
     try {

@@ -230,11 +230,11 @@ export default function WahaConnectionCard({
                   : `Connected as ${state.me.pushName ?? ''} (${state.me.id.replace('@c.us', '')})`)
               : phone
                 ? (isAr
-                    ? `${phone} — إذا فشل الإرسال برسالة 422، الجلسة منقطعة، أعد الإقران من هنا.`
-                    : `${phone} — if sends fail with a 422, the session dropped; re-pair from here.`)
+                    ? `${phone} — إن توقفت الرسائل عن الإرسال فقد انفصل الهاتف: اربطه من جديد من هنا.`
+                    : `${phone} — if messages stop sending, the phone came unlinked: link it again here.`)
                 : isAr
-                  ? 'إذا فشل الإرسال برسالة 422، الجلسة منقطعة — أعد الإقران من هنا.'
-                  : 'If sends fail with a 422, the session dropped — re-pair from here.'}
+                  ? 'إن توقفت الرسائل عن الإرسال فقد انفصل الهاتف: اربطه من جديد من هنا.'
+                  : 'If messages stop sending, the phone came unlinked: link it again here.'}
           </p>
           {error && <p className="text-xs text-red-600 mt-1">{error}</p>}
         </div>

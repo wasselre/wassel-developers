@@ -39,7 +39,12 @@ export const WATCHED = [
  * src/lib/access/pages.ts, config/modules.json (regenerate config/moduleBindings.ts) and the
  * AGENTS.md example. Both are hidden from the sidebar and redirect to the first allowed section.
  */
-export const SCREEN_EXCEPTIONS = {};
+export const SCREEN_EXCEPTIONS = {
+  // WhatsApp settings redesign (Task 1, 6 Dec 2026): taken off Settings → WhatsApp at the owner's request; one short line
+  // next to Connect replaces them (OfficialConnect.tsx). Kept, not deleted, until the owner confirms nothing else needs them.
+  'src/pages/Chats/components/WhatsAppReadiness.tsx': 'off the WhatsApp settings page since Task 1; delete once the owner confirms',
+  'src/pages/WhatsAppCloud/OfficialReadinessCard.tsx': 'off the WhatsApp settings page since Task 1; delete once the owner confirms (the S2 preview still draws it)',
+};
 
 const toPosix = (p) => p.split(sep).join('/');
 

@@ -1,3 +1,4 @@
+import type React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -15,7 +16,11 @@ vi.mock('@/lib/whatsappCloud/client', () => ({
 vi.mock('@/lib/whatsappSetup/client', () => ({ setWhatsAppPairing: f.pairing }));
 vi.mock('@/lib/whatsappSetup/config', () => ({ normalizeWhatsAppPhone: (value: string) => value, validOwnSession: () => true }));
 vi.mock('./OfficialSignupButton', () => ({ default: () => <div data-testid="official-signup-slot">Official sign-up control</div> }));
-vi.mock('./OfficialReadinessCard', () => ({ default: () => <div data-testid="official-readiness-slot">Readiness</div> }));
+vi.mock('./OfficialConnect', () => ({ default: () => <div data-testid="official-signup-slot">Official sign-up control</div> }));
+// The editor is the shared pop-up, which needs a browser; here it is its content and main button while open.
+vi.mock('@/components/ui/standard/Overlay', () => ({ Overlay: ({ open, title, children, primary }: { open: boolean; title: string; children: React.ReactNode;
+  primary?: { label: string; onClick: () => void; busy?: boolean; disabledReason?: string } }) => open ? <section aria-label={title}>{children}
+  {primary && <button type="button" disabled={primary.busy || Boolean(primary.disabledReason)} onClick={primary.onClick}>{primary.label}</button>}</section> : null }));
 // The owner picker saves through its own RPC (tested with the gateway lines); here it is the card's side of its callbacks.
 vi.mock('@/pages/Settings/components/WhatsAppLineOwner', () => ({ LineOwnerPicker: () => <div data-testid="owner-picker-slot" /> }));
 
@@ -37,20 +42,31 @@ const text = (node: import('react-test-renderer').ReactTestInstance): string => 
 const buttons = (view: ReactTestRenderer) => view.root.findAllByType('button').map((node) => node.props['aria-label'] ?? text(node));
 const button = (view: ReactTestRenderer, label: string) => view.root.find((node) => node.type === 'button' && text(node).includes(label));
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+/** The text box whose label reads this. */
+const field = (view: ReactTestRenderer, label: string) => {
+  const caption = view.root.find((node) => node.type === 'label' && text(node) === label);
+  return view.root.find((node) => node.type === 'input' && node.props.id === caption.props.htmlFor);
+};
+const click = (view: ReactTestRenderer, label: string) => act(() => { button(view, label).props.onClick({ preventDefault() {} }); });
+// The loading shapes and buttons time themselves with the browser's clock; a small stand-in browser here.
+const screen = { matches: false, addEventListener() {}, removeEventListener() {} };
 
 beforeEach(() => {
   f.language = 'en'; f.manage = true; f.assign = false; f.lines = [{ ...line }];
   f.load.mockReset().mockImplementation(async () => f.lines);
   f.save.mockReset(); f.check.mockReset(); f.pairing.mockReset();
+  vi.stubGlobal('window', { setTimeout: globalThis.setTimeout.bind(globalThis), clearTimeout: globalThis.clearTimeout.bind(globalThis), matchMedia: () => screen });
 });
 afterEach(async () => {
   if (renderer) await act(async () => { renderer?.unmount(); });
   renderer = null;
+  vi.unstubAllGlobals();
 });
 
 describe('official line settings', () => {
-  it.each([{ language: 'en', width: 360, text: "Official lines on Meta's platform" }, { language: 'ar', width: 390, text: 'الخطوط الرسمية على منصة ميتا' }])('renders $language at $width px without forbidden controls', ({ language, width, text }) => {
+  it.each([{ language: 'en', width: 360, text: 'Official lines (Meta)' }, { language: 'ar', width: 390, text: 'الخطوط الرسمية (ميتا)' }])('renders $language at $width px without forbidden controls', ({ language, width, text }) => {
     f.language = language;
+    vi.unstubAllGlobals();
     const out = renderToStaticMarkup(<div style={{ width: `${width}px` }}><OfficialLinesPanel /></div>);
     expect(out).toContain(text.replace("'", '&#x27;'));
     expect(out).toContain(`width:${width}px`);
@@ -62,24 +78,33 @@ describe('official line settings', () => {
   it('shows a signup error in words and limits manual controls to connections.manage', async () => {
     const view = await mount();
     expect(JSON.stringify(view.toJSON())).toContain('Meta paused registration. The line is still paused.');
-    expect(JSON.stringify(view.toJSON())).toContain('grid grid-cols-1 gap-3 md:grid-cols-2');
+    expect(JSON.stringify(view.toJSON())).toContain('wa-grid-2');
     expect(buttons(view).join(' ')).toContain('Check with Meta and activate');
     f.manage = false;
     await act(async () => { view.update(<OfficialLinesPanel />); });
     expect(JSON.stringify(view.toJSON())).toContain('official-signup-slot');
-    expect(view.root.findAllByType('input')).toEqual([]);
+    // Only Meta's read-only values are left: nothing can be typed without connections.manage.
+    expect(view.root.findAllByType('input').filter((input) => !input.props.readOnly)).toEqual([]);
+    expect(buttons(view).join(' ')).not.toMatch(/Edit details|Open the line|Pause the line/);
     expect(buttons(view).join(' ')).not.toContain('Check with Meta and activate');
     expect(f.load).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps the two Meta ids numeric and provides 44px radio targets', async () => {
+  it('shows Meta\'s ids read-only on a saved line, keeps them numeric when typed by hand, and uses 44px radio targets', async () => {
     f.lines = [{ ...line, pairing_enabled: false }];
     const view = await mount();
-    const idInput = view.root.find((node) => node.type === 'input' && node.props['aria-label'] === 'Meta phone number id');
+    const saved = field(view, 'Meta phone number ID');
+    expect(saved.props.readOnly).toBe(true);
+    expect(saved.props.value).toBe('1417581324770534');
+    click(view, 'Edit details');
+    expect(view.root.findAll((node) => node.type === 'input' && !node.props.readOnly && node.props.value === '1417581324770534')).toEqual([]);
+    click(view, 'Add an official line by hand');
+    const idInput = view.root.findAll((node) => node.type === 'input' && !node.props.readOnly && node.props.inputMode === 'numeric')[0]!;
     act(() => { idInput.props.onChange({ target: { value: '14a17581324770534' } }); });
     expect(idInput.props.value).toBe('1417581324770534');
     const radio = view.root.findAll((node) => node.type === 'button' && node.props.role === 'radio')[0]!;
-    expect(radio.props.className).toContain('min-h-11');
+    // The shared choice buttons are 44px tall on a phone (ChoiceButtons.css, --standard-tap-phone).
+    expect(radio.props.className).toContain('standard-choice-buttons__choice');
     expect(JSON.stringify(view.toJSON())).not.toMatch(/[٠-٩]/);
   });
 
@@ -89,6 +114,7 @@ describe('official line settings', () => {
     f.save.mockImplementation(async (draft: CloudLineDraft) => ({ ...draft, version: 2 }));
     const view = await mount();
     expect(view.root.findAllByType(LineOwnerPicker)).toHaveLength(0);
+    click(view, 'Edit details');
     const sales = view.root.find((node) => node.type === 'button' && node.props.role === 'radio' && text(node) === 'Sales and customers');
     act(() => { sales.props.onClick(); });
     expect(view.root.findAllByType(LineOwnerPicker)).toHaveLength(0);
@@ -105,9 +131,14 @@ describe('official line settings', () => {
     const view = await mount();
     const picker = () => view.root.findByType(LineOwnerPicker);
     act(() => { picker().props.onBusyChange(true); });
-    expect(button(view, 'Save the line').props.disabled).toBe(true);
+    expect(button(view, 'Edit details').props.disabled).toBe(true);
     expect(button(view, 'Open the line').props.disabled).toBe(true);
-    const label = view.root.find((node) => node.type === 'input' && node.props['aria-label'] === 'English label');
+    // A pop-up opened before the owner save started waits for it too.
+    act(() => { picker().props.onBusyChange(false); });
+    click(view, 'Edit details');
+    act(() => { picker().props.onBusyChange(true); });
+    expect(button(view, 'Save the line').props.disabled).toBe(true);
+    const label = field(view, 'Name in English');
     act(() => { label.props.onChange({ target: { value: 'Official east' } }); });
     act(() => { picker().props.onSaved({ owner_user_id: 'user_b', version: 2 }); picker().props.onBusyChange(false); });
     expect(button(view, 'Save the line').props.disabled).toBe(false);

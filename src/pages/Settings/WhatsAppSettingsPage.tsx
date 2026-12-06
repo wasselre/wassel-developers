@@ -16,7 +16,7 @@ import { serviceOn } from '@/lib/services';
 import OfficialLinesPanel from '@/pages/WhatsAppCloud/OfficialLinesPanel';
 import TemplatesPanel from '@/pages/WhatsAppCloud/TemplatesPanel';
 import TagsPanel from '@/pages/WhatsAppCloud/TagsPanel';
-import OfficialSignupButton from '@/pages/WhatsAppCloud/OfficialSignupButton';
+import OfficialConnect from '@/pages/WhatsAppCloud/OfficialConnect';
 
 const FlowsPage = lazy(() => import('@/pages/WhatsAppCloud/flows/FlowsPage'));
 const BroadcastsPage = lazy(() => import('@/pages/WhatsAppCloud/BroadcastsPage'));
@@ -49,8 +49,8 @@ export function whatsappTabs(can: WhatsAppAccess, panel: (id: WhatsAppPanel, add
   const addLine = can.official || (can.lineOrderService && (can.orderLines || can.cancelLines || can.viewUsage));
   const tabs: SettingsTab[] = [
     { id: 'lines', page: 'settings_whatsapp', ar: 'الخطوط', en: 'Lines', sections: [
-      { id: 'numbers', page: 'settings_whatsapp', allowed: can.connect || can.assignLines, ar: 'الأرقام', en: 'Numbers', render: () => panel('numbers') },
-      { id: 'add-line', page: 'settings_whatsapp_add_line', allowed: addLine, ar: 'إضافة خط', en: 'Add a line', render: () => panel('add-line') },
+      { id: 'numbers', page: 'settings_whatsapp', allowed: can.connect || can.assignLines, ar: 'خطوطك', en: 'Your lines', render: () => panel('numbers', addLine) },
+      { id: 'add-line', page: 'settings_whatsapp_add_line', allowed: addLine, ar: 'ربط خط', en: 'Connect a line', render: () => panel('add-line') },
       { id: 'official', page: 'settings_whatsapp', allowed: can.connect || can.official, ar: 'الخطوط الرسمية', en: 'Official lines', render: () => panel('official', addLine) },
       { id: 'alerts', page: 'settings_whatsapp', allowed: can.alerts, ar: 'تنبيهات الخطوط', en: 'Line alerts', render: () => panel('alerts') },
     ] },
@@ -67,14 +67,15 @@ export function whatsappTabs(can: WhatsAppAccess, panel: (id: WhatsAppPanel, add
 
 export const WHATSAPP_TITLE = {
   ar: 'واتساب', en: 'WhatsApp',
-  descAr: 'خطوط الشركة وقوالبها ورسائلها الجماعية ومساراتها ومساعدها. من يرى المحادثات يُضبط في «الفريق والصلاحيات».',
-  descEn: 'The company lines, templates, broadcasts, flows and assistant. Who sees conversations is set in Team & access.',
+  descAr: 'أرقام واتساب لشركتك، وقوالب الرسائل، والرسائل الجماعية، والردود الآلية.',
+  descEn: "Your company's WhatsApp numbers, message templates, broadcasts and automatic replies.",
 };
 
 function realPanel(id: WhatsAppPanel, addLineShown = false): ReactNode {
   switch (id) {
-    case 'numbers': return <WhatsAppSetupPanel />;
-    case 'add-line': return <WhatsAppAddLinePanel officialSignup={<OfficialSignupButton />} />;
+    // «ربط خط» is where a new line is connected; the lines list points to it when this person may open it.
+    case 'numbers': return <WhatsAppSetupPanel connectSection={addLineShown ? 'add-line' : null} />;
+    case 'add-line': return <WhatsAppAddLinePanel officialSignup={<OfficialConnect />} />;
     // One way to start an official line: «إضافة خط» holds the Facebook sign-up when it is shown.
     case 'official': return <OfficialLinesPanel signup={!addLineShown} />;
     case 'alerts': return <WhatsAppLineAlertsPanel />;

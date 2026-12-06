@@ -1,5 +1,6 @@
+import type React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const f = vi.hoisted(() => ({ canConnect: false, canAssign: false, status: 'ready' as string, rpc: vi.fn() }));
 vi.mock('@/stores/appStore', () => ({ useAppStore: Object.assign((selector: (state: { language: string }) => unknown) => selector({ language: 'en' }), { getState: () => ({ loadWhatsAppNumbers: async () => undefined }) }) }));
@@ -14,6 +15,8 @@ vi.mock('./WahaConnectionCard', () => ({ default: () => null }));
 // The standard picker draws in the browser; here it is its label and value.
 vi.mock('@/components/ui/standard/SearchPicker', () => ({ SearchPicker: ({ label, value }: { label: string; value: string }) => <div data-part="picker">{label}{value}</div> }));
 vi.mock('@/pages/Chats/components/WhatsAppReadiness', () => ({ default: () => null }));
+// A line's steps open in the shared pop-up, which needs a browser; here it is its title and content while open.
+vi.mock('@/components/ui/standard/Overlay', () => ({ Overlay: ({ open, title, children }: { open: boolean; title: string; children: React.ReactNode }) => open ? <section aria-label={title}>{children}</section> : null }));
 
 import WhatsAppSetupPanel, { setupLoadMessage, type SetupServices } from './WhatsAppSetupPanel';
 import { WhatsAppSetupLoadError } from '@/lib/whatsappSetup/client';
@@ -29,7 +32,13 @@ const text = async (s: SetupServices) => {
   return JSON.stringify(r!.toJSON());
 };
 
-beforeEach(() => { f.canConnect = false; f.canAssign = false; f.status = 'ready'; f.rpc.mockReset(); });
+// The loading shapes and buttons time themselves with the browser's clock; a small stand-in browser here.
+const screen = { matches: false, addEventListener() {}, removeEventListener() {} };
+beforeEach(() => {
+  f.canConnect = false; f.canAssign = false; f.status = 'ready'; f.rpc.mockReset();
+  vi.stubGlobal('window', { setTimeout: globalThis.setTimeout.bind(globalThis), clearTimeout: globalThis.clearTimeout.bind(globalThis), matchMedia: () => screen });
+});
+afterEach(() => { vi.unstubAllGlobals(); });
 
 describe('WhatsApp line setup', () => {
   it('never asks for the setup without connections.manage, and says why it is read-only', async () => {
@@ -46,12 +55,18 @@ describe('WhatsApp line setup', () => {
     expect(out).toContain('Checking your permissions');
     expect(s.load).not.toHaveBeenCalled();
   });
-  it('loads it for holders of connections.manage', async () => {
+  it('loads it for holders of connections.manage, and a new line opens its setup', async () => {
     f.canConnect = true;
     const s = services();
     const out = await text(s);
     expect(s.load).toHaveBeenCalledTimes(1);
-    expect(out).toContain('Save line draft');
+    expect(out).toContain('No lines yet');
+    expect(out).not.toContain('Save line draft');
+    let r!: ReactTestRenderer;
+    await act(async () => { r = create(<WhatsAppSetupPanel services={s} />); });
+    const add = r.root.find((node) => node.type === 'button' && node.findAll((part) => part.children.includes('Add another line')).length > 0);
+    act(() => { add.props.onClick({ preventDefault() {} }); });
+    expect(JSON.stringify(r.toJSON())).toContain('Save line draft');
   });
   it('tells "not set up" apart from "not allowed"', async () => {
     f.canConnect = true;
@@ -109,6 +124,13 @@ describe('owner saves on a gateway line (RV-R1-01, RV-R1-02)', () => {
     return r;
   };
   const button = (r: ReactTestRenderer, label: string) => r.root.find((node) => node.type === 'button' && nodeText(node).includes(label));
+  /** The text box whose label reads this. */
+  const field = (r: ReactTestRenderer, label: string) => {
+    const caption = r.root.find((node) => node.type === 'label' && nodeText(node) === label);
+    return r.root.find((node) => node.type === 'input' && node.props.id === caption.props.htmlFor);
+  };
+  /** The line's steps live in the pop-up its row's Manage button opens. */
+  const manage = (r: ReactTestRenderer) => act(() => { button(r, 'Manage').props.onClick({ preventDefault() {} }); });
   const manager = (patch: object) => {
     f.canConnect = true; f.canAssign = true;
     const s = services();
@@ -122,6 +144,7 @@ describe('owner saves on a gateway line (RV-R1-01, RV-R1-02)', () => {
     const s = manager({});
     f.rpc.mockResolvedValue({ data: { ...line({ pairing_enabled: false }), owner_user_id: 'user_b', version: 3 }, error: null });
     const r = await mount(s);
+    manage(r);
     await act(async () => { r.root.findByType(SearchPicker).props.onChange('user_b'); await settle(); });
     expect(f.rpc).toHaveBeenCalledWith('app_whatsapp_line_owner_save', { p_session: 'app_mine_sales', p_user: 'user_b' });
     expect(r.root.findByType(SearchPicker).props.value).toBe('user_b');
@@ -137,10 +160,11 @@ describe('owner saves on a gateway line (RV-R1-01, RV-R1-02)', () => {
     let finish!: (value: unknown) => void;
     f.rpc.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
     const r = await mount(s);
+    manage(r);
     await act(async () => { r.root.findByType(SearchPicker).props.onChange('user_b'); await settle(); });
     expect(button(r, 'Save line draft').props.disabled).toBe(true);
     expect(button(r, 'Open line for pairing').props.disabled).toBe(true);
-    const label = r.root.find((node) => node.type === 'input' && node.props['aria-label'] === 'English label');
+    const label = field(r, 'Name in English');
     act(() => { label.props.onChange({ target: { value: 'Sales east' } }); });
     await act(async () => { finish({ data: null, error: { code: 'P0001', message: 'This member already has a WhatsApp line' } }); await settle(); });
     expect(button(r, 'Save line draft').props.disabled).toBe(false);
@@ -154,9 +178,11 @@ describe('owner saves on a gateway line (RV-R1-01, RV-R1-02)', () => {
   it('offers the owner only once the line is saved as Sales', async () => {
     const s = manager({ purpose: 'operations' });
     const r = await mount(s);
+    manage(r);
     expect(r.root.findAllByType(SearchPicker)).toHaveLength(0);
-    const purpose = r.root.find((node) => node.type === 'select' && node.props['aria-label'] === 'Line purpose');
-    act(() => { purpose.props.onChange({ target: { value: 'sales' } }); });
+    const purpose = r.root.find((node) => node.props.role === 'radiogroup' && node.props['aria-label'] === 'Line purpose');
+    const sales = purpose.find((node) => node.type === 'button' && nodeText(node) === 'Sales and customers');
+    act(() => { sales.props.onClick(); });
     expect(r.root.findAllByType(SearchPicker)).toHaveLength(0);
     await act(async () => { button(r, 'Save line draft').props.onClick(); await settle(); });
     expect(s.save).toHaveBeenCalledWith(expect.objectContaining({ purpose: 'sales' }));

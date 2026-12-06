@@ -60,6 +60,10 @@ test('a missing or wrong key is refused before the body is read; a known key is 
   const wrong = await call({ key: 'not-the-key-'.repeat(4), declaredLength: 20 * 1024 * 1024 });
   assert.equal(wrong.status, 401);
 
+  // Even with a known key, a body over 1 MB is cut off (files go as URLs, never in the body).
+  const big = await call({ key: KEY, declaredLength: 2 * 1024 * 1024, sent: 1024 * 1024 + 4096 });
+  assert.equal(big.status, 413);
+
   // A known key gets past the early check (the gateway isn't running here, so the relay then answers 5xx).
   const known = await call({ method: 'GET', path: '/waha/api/sessions', key: KEY });
   assert.notEqual(known.status, 401);

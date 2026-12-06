@@ -4,7 +4,8 @@ import { Readable } from 'node:stream';
 import { proxyWaha } from './proxy.mjs';
 import { createTenantLogger, createTokenBucket, legacyTenant, tenantForKey, validateTenantTable } from './tenancy.mjs';
 
-const limit = 25 * 1024 * 1024;
+// The app sends files as URLs (WAHA fetches them), never in the body: 1 MB covers any text or session call.
+const limit = 1024 * 1024;
 const apiKey = process.env.APP_WAHA_API_KEY;
 
 function tenantConfiguration() {
@@ -37,7 +38,7 @@ const server = createServer(async (incoming, outgoing) => {
       outgoing.writeHead(404); outgoing.end(); return;
     }
     // No known tenant key, no body read: the relay may share a server with a database, so an unauthenticated
-    // request is refused before up to 25 MB of it is buffered (proxyWaha checks the key again).
+    // request is refused before any of it is buffered (proxyWaha checks the key again).
     if (!tenantForKey(tenants, incoming.headers['x-app-proxy-secret'])) {
       outgoing.writeHead(401, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', Connection: 'close' });
       outgoing.end(JSON.stringify({ error: 'Unauthorized' }));

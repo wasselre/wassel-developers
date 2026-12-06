@@ -8,7 +8,7 @@ export default defineConfig(async (env) => {
   const base = await (typeof appConfig === 'function' ? appConfig(env) : appConfig);
   const previous = base.resolve?.alias ?? {};
   const aliases = Array.isArray(previous) ? previous : Object.entries(previous).map(([find, replacement]) => ({ find, replacement }));
-  return { ...base, cacheDir: fileURLToPath(new URL('../../../../dist/.vite-account', import.meta.url)), resolve: { ...base.resolve, alias: [
+  return { ...base, cacheDir: base.cacheDir ?? fileURLToPath(new URL('../../../../dist/.vite-account', import.meta.url)), resolve: { ...base.resolve, alias: [
     { find: /^@\/lib\/auth$/, replacement: fileURLToPath(new URL('./auth.ts', import.meta.url)) },
     { find: /^@\/lib\/health\/report$/, replacement: fileURLToPath(new URL('./health.ts', import.meta.url)) },
     ...aliases,

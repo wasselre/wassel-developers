@@ -1,0 +1,59 @@
+# The WhatsApp gateway on a company stack's own server (Dammam, wassel-infra company-stack `waha_port`).
+# Same WAHA and relay as compose.yml, but no Caddy and no ports 80/443: the stack's front door ends TLS and
+# sends https://<data host>/waha/api/* to the relay on APP_RELAY_PORT. WAHA's own port stays inside Docker.
+# Kept out of the Supabase stack's COMPOSE_FILE on purpose (its restart and backup scripts check only that project).
+# Installed by stack-install.sh; never edited by hand on the server.
+name: app-whatsapp
+services:
+  gateway:
+    profiles: [manual-whatsapp]
+    image: ${APP_WAHA_IMAGE:?Set a reviewed pinned WAHA image}
+    restart: unless-stopped
+    environment:
+      WHATSAPP_DEFAULT_ENGINE: GOWS
+      WAHA_API_KEY: ${APP_WAHA_API_KEY_HASH:?Set the SHA512 hash of the gateway key}
+      WAHA_DASHBOARD_ENABLED: 'false'
+      WHATSAPP_SWAGGER_ENABLED: 'false'
+      WAHA_WORKER_RESTART_SESSIONS: 'false'
+      WAHA_BASE_URL: https://${APP_WHATSAPP_HOST:?Set the stack's data host}/waha
+      TZ: Asia/Riyadh
+      WAHA_PRINT_QR: 'false'
+      WAHA_DEBUG_MODE: 'false'
+      WHATSAPP_FILES_FOLDER: /app/.media
+      WHATSAPP_FILES_LIFETIME: '0'
+    volumes:
+      - gateway-sessions:/app/.sessions
+      - gateway-media:/app/.media
+    expose: ['3000']
+    networks: [gateway]
+    mem_limit: 1g
+    logging:
+      driver: json-file
+      options: {max-size: '10m', max-file: '3'}
+  relay:
+    profiles: [manual-whatsapp]
+    build:
+      context: .
+      dockerfile: Dockerfile.relay
+      args:
+        APP_NODE_IMAGE: ${APP_NODE_IMAGE:?Set the pinned Node image}
+    restart: unless-stopped
+    environment:
+      APP_WAHA_API_KEY: ${APP_WAHA_API_KEY:?Set the independent gateway API key}
+      GATEWAY_TENANTS: ${GATEWAY_TENANTS:?Set the relay tenant table}
+    # The front door's proxies and health checks reach this port (firewall <stack>-allow-lb); nothing else does.
+    ports: ['${APP_RELAY_PORT:?Set the relay port}:8080']
+    networks: [gateway]
+    depends_on: [gateway]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options: {max-size: '10m', max-file: '3'}
+networks:
+  gateway:
+volumes:
+  gateway-sessions:
+  gateway-media:

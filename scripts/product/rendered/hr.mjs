@@ -398,7 +398,17 @@ async function checkPeople(page, origin, width, lang) {
   const order = await page.evaluate(() => ['h1', '.standard-list-controls__views', '.standard-list-controls__search', '.standard-data-list']
     .map((selector) => document.querySelector(selector)?.getBoundingClientRect().top ?? -1));
   if (order.some((top) => top < 0) || order.some((top, i) => i > 0 && top < order[i - 1])) throw new Error(`${label}: L1 order is wrong: ${order.join(', ')}`);
-  if (await page.locator('.standard-list-controls__view').count() !== 5) throw new Error(`${label}: expected five saved views`);
+  // Five saved views with counts. On a phone P6.1 shows three in the row and the other two behind «المزيد» / More.
+  if (phone) {
+    const row = page.locator('.standard-list-controls__views:not(.standard-list-controls__views--sheet) .standard-list-controls__view');
+    if (await row.locator(':scope:not(.standard-list-controls__view--more)').count() !== 3) throw new Error(`${label}: expected three saved views in the phone row`);
+    await row.locator(':scope.standard-list-controls__view--more').click();
+    const sheet = page.locator('.standard-list-controls__views--sheet .standard-list-controls__view');
+    await sheet.first().waitFor({ state: 'visible' });
+    if (await sheet.count() !== 2) throw new Error(`${label}: expected the other two saved views in the More sheet`);
+    await page.keyboard.press('Escape');
+    await sheet.first().waitFor({ state: 'detached' });
+  } else if (await page.locator('.standard-list-controls__view').count() !== 5) throw new Error(`${label}: expected five saved views`);
   await noIndic(page, label);
   const basics = await checkBasics(page, label, width, 1);
   if (!ar) {
@@ -409,6 +419,8 @@ async function checkPeople(page, origin, width, lang) {
     return;
   }
   // A view and a search are kept in the URL; opening a record and coming back keeps them (F5).
+  const working = page.locator('.standard-list-controls__view').filter({ hasText: 'على رأس العمل' });
+  if (!await working.count()) await page.locator('.standard-list-controls__view--more').click();
   await page.locator('.standard-list-controls__view').filter({ hasText: 'على رأس العمل' }).click();
   await page.getByRole('searchbox', { name: 'بحث في الموظفين', exact: true }).fill('فهد');
   await page.waitForFunction(() => new URLSearchParams(window.location.search).get('people-q') === 'فهد');

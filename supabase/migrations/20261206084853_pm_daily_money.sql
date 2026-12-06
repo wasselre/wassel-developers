@@ -133,7 +133,7 @@ BEGIN
             'since', app_private.pm_rent_late_since(late.id),
             'partial', EXISTS (SELECT 1 FROM public.app_pm_dues d WHERE d.lease_id = late.id AND d.cancelled_at IS NULL
               AND d.allocated > 0 AND d.allocated < d.amount AND d.due_on < t),
-            'unit', (SELECT app_private.pm_unit_facts(u)->>'label' FROM public.app_pm_units u WHERE u.id = late.pm_unit_id),
+            'unit', (SELECT jsonb_build_object('id', u.id, 'label', app_private.pm_unit_facts(u)->>'label') FROM public.app_pm_units u WHERE u.id = late.pm_unit_id),
             'tenant', (SELECT jsonb_build_object('id', p.id, 'name', app_private.pm_party_name(p)) FROM public.app_pm_parties p
               WHERE p.id = app_private.pm_tenant_of(late.id))) AS row
           FROM late ORDER BY late.overdue DESC, late.number LIMIT 5) x), '[]'::jsonb))));

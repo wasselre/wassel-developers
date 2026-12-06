@@ -132,6 +132,7 @@ export const HISTORY_ACTIONS: Words = {
   no_manager_confirmed: ['حُفظ بلا مسؤول بعد التأكيد', 'Saved with nobody in charge, confirmed'],
   buyer_owner_added: ['أُضيف المشتري مالكاً', 'Buyer added as owner'],
   unit_assigned: ['تغيّر المسؤول أو المبنى', 'Manager or building changed'],
+  contact_logged: ['سُجّل تواصل مع المستأجر', 'Contact with the tenant logged'],
   unit_created: ['أُضيفت الوحدة', 'Unit added'], unit_updated: ['عُدّلت الوحدة', 'Unit changed'], unit_archived: ['أُرشفت الوحدة', 'Unit archived'],
   building_created: ['أُضيف المبنى', 'Building added'], building_updated: ['عُدّل المبنى', 'Building changed'], building_archived: ['أُرشف المبنى', 'Building archived'],
   ownership_added: ['أُضيفت حصة ملكية', 'Ownership share added'], ownership_ended: ['انتهت حصة ملكية', 'Ownership share ended'],
@@ -380,6 +381,11 @@ const ERRORS: Words = {
   rules_notice_days: ['أيام الإشعار من 0 إلى 365.', 'Notice days are 0 to 365.'],
   // Deposits.
   lease_not_found: ['هذا العقد غير متاح.', 'This lease is not available.'],
+  // Daily money (docs/pm-daily-money.md).
+  contact_channel: ['اختر طريقة التواصل مع المستأجر.', 'Choose how you contacted the tenant.'],
+  contact_note: ['اكتب ما قيل في التواصل.', 'Write what was said.'],
+  request_required: ['أعد المحاولة من الشاشة.', 'Try again from the screen.'],
+  receipt_not_verified: ['يصدر سند القبض بعد التحقق من الدفعة.', 'A receipt is issued only after the payment is verified.'],
   move_out_open: ['يُسوّى التأمين بعد تسجيل خروج المستأجر.', 'The deposit is settled after the move-out.'],
   no_deposit: ['لا يوجد تأمين محتجز لهذا العقد.', 'No deposit is held for this lease.'],
   deposit_deductions: ['خصومات غير مفهومة.', 'The deductions could not be read.'],

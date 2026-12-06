@@ -221,6 +221,8 @@ await check('M06 Today: figures and cards follow the reader\'s rent scope; payou
   assert.equal(n(boss.receipts.count), 1);
   assert.equal(n(boss.receipts.total), 500);
   for (const row of boss.late_rent.rows) assert.ok(row.tenant?.name && row.since, 'each late line names the tenant and since when');
+  // RV-R1-02: the card links the unit, so each line carries the unit's id and label (the shape the screen reads).
+  for (const row of boss.late_rent.rows) assert.ok(row.unit?.id && row.unit?.label, 'each late line carries the unit id and label');
   const mgr1 = await call(U.mgr1, 'app_pm_today_money');
   assert.equal(n(mgr1.receipts.count), 0, 'the pending receipt is on a lease mgr1 does not run');
   assert.equal(mgr1.payouts, null, 'no finance access, no payouts card');

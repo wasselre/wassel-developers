@@ -9,7 +9,9 @@
  * - 'full' (locked release): fullcheck/<agent>-<sha12>-<random>, triggers wassel-developers-checks and -screens: the
  *   same checks as verify.mjs --full.
  * It pushes the commit to that temporary branch, waits for both results on exactly that commit, then deletes the
- * branch (the results stay on the commit). Results that already exist for the commit are reused: a pass counts, a
+ * branch (the results stay on the commit). Stopped before both results are in (local checks failed, Ctrl-C, a time
+ * limit), it also cancels the branch's own builds still queued or running, so a dropped run does not hold the region's
+ * build CPUs ahead of everyone else's (cancelBuilds; best effort). Results that already exist for the commit are reused: a pass counts, a
  * failure stops, unless `recheck` asks for new runs of failed ones (a result that depends on the date or on timing); a
  * run still going is waited for. Both must pass. A failure is reported with the end of its build's log.
  */
@@ -19,6 +21,41 @@ import { DIFF_CHECKS, FULL_CHECKS, githubToken, latestRun, repoSlug, reportTail,
 import { onInterrupt } from './onInterrupt.mjs';
 
 const failedRun = (run) => run?.status === 'completed' && run.conclusion !== 'success';
+
+const BUILD_PLACE = ['--region=me-central2', '--project=wassel-ksa-shared'];
+const ONGOING = new Set(['PENDING', 'QUEUED', 'WORKING']);
+const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/**
+ * Cancels the Cloud Build builds of `branch` (one temporary check branch) that are still queued or running. Only that
+ * branch's builds, never another's. Synchronous, so a stopped process can run it. A branch pushed a moment ago may not
+ * have its builds yet, so it looks again (5 s apart, `attempts` times) until it has seen `expected` builds. Best effort:
+ * { cancelled: ids, error } and never throws.
+ */
+export function cancelBuilds(branch, { expected = 2, attempts = 1, run = (cmd, args) => spawnSync(cmd, args, { encoding: 'utf8' }), wait = pause } = {}) {
+  if (!/^(ship|fullcheck)\/(claude|codex)-[0-9a-f]{12}-[0-9a-z]+$/.test(branch)) return { cancelled: [], error: `not a check branch: ${branch}` };
+  const seen = new Set();
+  const cancelled = [];
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    const list = run('gcloud', ['builds', 'list', ...BUILD_PLACE, `--filter=substitutions.BRANCH_NAME="${branch}"`, '--limit=10', '--format=value(id,status)']);
+    if (list.error || list.status !== 0) return { cancelled, error: String(list.error?.message || list.stderr || list.stdout || 'gcloud failed').trim() };
+    const ongoing = [];
+    for (const line of String(list.stdout ?? '').split('\n')) {
+      const [id, status] = line.trim().split(/\s+/);
+      if (!id) continue;
+      seen.add(id);
+      if (ONGOING.has(status) && !cancelled.includes(id)) ongoing.push(id);
+    }
+    if (ongoing.length) {
+      const cancel = run('gcloud', ['builds', 'cancel', ...ongoing, ...BUILD_PLACE]);
+      if (cancel.error || cancel.status !== 0) return { cancelled, error: String(cancel.error?.message || cancel.stderr || 'gcloud builds cancel failed').trim() };
+      cancelled.push(...ongoing);
+    }
+    if (seen.size >= expected || attempt === attempts) break;
+    wait(5000);
+  }
+  return { cancelled, error: null };
+}
 
 /** Each scope's branch prefix, GitHub checks and how long it takes. */
 export const SCOPES = {
@@ -41,6 +78,8 @@ export async function startCloudCheck({ root, head, agent, scope, recheck = fals
   const fetchFn = deps.fetchFn ?? fetch;
   const git = deps.git ?? ((...args) => spawnSync('git', args, { cwd: root, encoding: 'utf8' }));
   const suffix = deps.suffix ?? randomBytes(3).toString('hex');
+  const cancel = deps.cancel ?? cancelBuilds;
+  const now = deps.now ?? Date.now;
 
   const existing = {};
   for (const name of names) existing[name] = await latestRun({ slug, sha: head, name, token, fetchFn });
@@ -60,17 +99,32 @@ export async function startCloudCheck({ root, head, agent, scope, recheck = fals
   for (const name of names) if (existing[name]?.status && existing[name].status !== 'completed') log(`${name} already running on ${head.slice(0, 12)}: ${existing[name].details_url}`);
 
   let pushed = null;
+  let pushedAt = 0;
+  let settled = false;
   let forget = () => {};
+  // Before both results are in, the branch's builds are cancelled first: nobody will read them.
+  const dropBranch = () => {
+    if (!pushed) return;
+    const branch = pushed;
+    pushed = null;
+    if (!settled) {
+      const { cancelled, error } = cancel(branch, { expected: names.length, attempts: now() - pushedAt < 60_000 ? 4 : 1 });
+      if (cancelled.length) log(`Cancelled ${cancelled.length} cloud build${cancelled.length === 1 ? '' : 's'} of ${branch} (stopped before its results): ${cancelled.join(', ')}`);
+      if (error) log(`(Could not cancel the cloud builds of ${branch}: ${error}. Cancel them with gcloud builds cancel; their results are not used.)`);
+    }
+    git('push', '--no-progress', 'origin', '--delete', `refs/heads/${branch}`);
+  };
   const cleanup = () => {
     forget();
-    if (pushed) { git('push', '--no-progress', 'origin', '--delete', `refs/heads/${pushed}`); pushed = null; }
+    dropBranch();
   };
   if (needRun) {
     const branch = `${prefix}/${agent}-${head.slice(0, 12)}-${suffix}`;
-    forget = onInterrupt(() => { if (pushed) git('push', '--no-progress', 'origin', '--delete', `refs/heads/${pushed}`); });
+    forget = onInterrupt(dropBranch);
     const push = git('push', '--no-progress', 'origin', `${head}:refs/heads/${branch}`);
     if (push.status !== 0) { forget(); throw new Error(`Could not push ${branch} for the cloud checks:\n${(push.stderr || push.stdout).trim()}`); }
     pushed = branch;
+    pushedAt = now();
     log(`Pushed ${branch}; ${what}.`);
   }
 
@@ -98,6 +152,7 @@ export async function startCloudCheck({ root, head, agent, scope, recheck = fals
           });
           runs.push(run);
         }
+        settled = true;
         return report(runs);
       } finally { cleanup(); }
     },

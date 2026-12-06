@@ -12,7 +12,7 @@ import {
 } from '../fleet/lib/releaseLock.mjs';
 import { localPassed, LEFT_TO_CLOUD, sharedLock } from '../ship.mjs';
 import { ownToken, parseArgs } from '../fleet/release-test.mjs';
-import { checkInCloud, SCOPES, startCloudCheck } from './cloudCheck.mjs';
+import { cancelBuilds, checkInCloud, SCOPES, startCloudCheck } from './cloudCheck.mjs';
 import { checksInCloud, CLOUD_CHECKS_BY_DEFAULT, SHARED_LOCK } from './switches.mjs';
 import { onInterrupt, runInterruptTasks } from './onInterrupt.mjs';
 import { answers, parseRequest, readToken } from './git-credential.mjs';
@@ -177,7 +177,7 @@ describe('GitHub check results', () => {
     // startCloudCheck then pushes the branch and waits as usual.
     const pushes = [];
     const git = (...args) => { pushes.push(args.join(' ')); return { status: 0, stdout: '', stderr: '' }; };
-    const started = await startCloudCheck({ root: '.', head: SHA, agent: 'claude', scope: 'diff', log: () => {}, deps: { token: 't', slug: 'o/r', git, suffix: 'ccc333', fetchFn: unknown } });
+    const started = await startCloudCheck({ root: '.', head: SHA, agent: 'claude', scope: 'diff', log: () => {}, deps: { token: 't', slug: 'o/r', git, suffix: 'ccc333', cancel: () => ({ cancelled: [], error: null }), fetchFn: unknown } });
     expect(pushes).toEqual([`push --no-progress origin ${SHA}:refs/heads/ship/claude-${SHA.slice(0, 12)}-ccc333`]);
     started.cleanup();
   });
@@ -232,14 +232,60 @@ describe('GitHub check results', () => {
     expect(pushes).toHaveLength(2);
   });
 
-  it('lets the caller run local checks while the cloud runs, and cleans up when they fail', async () => {
+  it('lets the caller run local checks while the cloud runs, and cleans up when they fail: its builds cancelled, then its branch', async () => {
     const pushes = [];
     const git = (...args) => { pushes.push(args.join(' ')); return { status: 0, stdout: '', stderr: '' }; };
-    const started = await startCloudCheck({ root: '.', head: SHA, agent: 'claude', scope: 'diff', log: () => {}, deps: { token: 't', slug: 'o/r', git, suffix: 'aaa111', fetchFn: async () => response(200, { check_runs: [] }) } });
+    const cancels = [];
+    const cancel = (branch, opts) => { cancels.push([branch, opts]); return { cancelled: ['b1', 'b2'], error: null }; };
+    const logs = [];
+    const branch = `ship/claude-${SHA.slice(0, 12)}-aaa111`;
+    const started = await startCloudCheck({ root: '.', head: SHA, agent: 'claude', scope: 'diff', log: (line) => logs.push(line), deps: { token: 't', slug: 'o/r', git, suffix: 'aaa111', cancel, now: () => 1000, fetchFn: async () => response(200, { check_runs: [] }) } });
     expect(pushes).toHaveLength(1);
     started.cleanup();
     started.cleanup();
-    expect(pushes).toEqual([`push --no-progress origin ${SHA}:refs/heads/ship/claude-${SHA.slice(0, 12)}-aaa111`, `push --no-progress origin --delete refs/heads/ship/claude-${SHA.slice(0, 12)}-aaa111`]);
+    expect(pushes).toEqual([`push --no-progress origin ${SHA}:refs/heads/${branch}`, `push --no-progress origin --delete refs/heads/${branch}`]);
+    // Pushed a moment ago: it looks again until both builds exist.
+    expect(cancels).toEqual([[branch, { expected: 2, attempts: 4 }]]);
+    expect(logs.some((line) => line.startsWith(`Cancelled 2 cloud builds of ${branch}`))).toBe(true);
+  });
+
+  it('cancels nothing once both results are in, and says so when it cannot cancel', async () => {
+    const git = () => ({ status: 0, stdout: '', stderr: '' });
+    const cancels = [];
+    const done = both();
+    const answers = [{ check_runs: [] }, { check_runs: [] }, { check_runs: done }, { check_runs: done }];
+    let clock = 0;
+    const deps = { token: 't', slug: 'o/r', git, suffix: 'eee555', cancel: (b) => { cancels.push(b); return { cancelled: [], error: null }; }, fetchFn: async () => response(200, answers.shift()), now: () => clock, wait: async (ms) => { clock += ms; } };
+    const result = await checkInCloud({ root: '.', head: SHA, agent: 'claude', scope: 'full', log: () => {}, deps });
+    expect(result.ok).toBe(true);
+    expect(cancels).toEqual([]);
+
+    const logs = [];
+    const started = await startCloudCheck({ root: '.', head: SHA, agent: 'codex', scope: 'full', log: (line) => logs.push(line), deps: { ...deps, suffix: 'fff666', now: () => 0, fetchFn: async () => response(200, { check_runs: [] }), cancel: () => ({ cancelled: [], error: 'gcloud: not found' }) } });
+    started.cleanup();
+    expect(logs.some((line) => line.includes('Could not cancel the cloud builds') && line.includes('gcloud: not found'))).toBe(true);
+  });
+
+  it('cancelBuilds cancels only that branch\'s queued or running builds, looks again for builds not made yet, never throws', () => {
+    const branch = `ship/claude-${SHA.slice(0, 12)}-abc123`;
+    const calls = [];
+    const lists = ['', 'id1\tQUEUED\n', 'id1\tCANCELLED\nid2\tWORKING\n'];
+    const run = (cmd, args) => { calls.push([cmd, ...args].join(' ')); return args[1] === 'list' ? { status: 0, stdout: lists.shift() } : { status: 0, stdout: '' }; };
+    const waits = [];
+    expect(cancelBuilds(branch, { attempts: 4, run, wait: (ms) => waits.push(ms) })).toEqual({ cancelled: ['id1', 'id2'], error: null });
+    expect(calls.filter((c) => c.includes(' list ')).every((c) => c.includes(`--filter=substitutions.BRANCH_NAME="${branch}"`))).toBe(true);
+    expect(calls.filter((c) => c.includes(' cancel '))).toEqual([
+      'gcloud builds cancel id1 --region=me-central2 --project=wassel-ksa-shared',
+      'gcloud builds cancel id2 --region=me-central2 --project=wassel-ksa-shared',
+    ]);
+    expect(waits).toEqual([5000, 5000]);
+    // Finished builds are left alone; one look when asked for one.
+    const quiet = [];
+    expect(cancelBuilds(branch, { run: (cmd, args) => { quiet.push(args[1]); return { status: 0, stdout: 'a\tSUCCESS\nb\tFAILURE\n' }; } })).toEqual({ cancelled: [], error: null });
+    expect(quiet).toEqual(['list']);
+    // Not a check branch, or no gcloud: nothing cancelled, an error to report, no throw.
+    expect(cancelBuilds('main', { run: () => { throw new Error('must not run'); } }).error).toMatch(/not a check branch/);
+    expect(cancelBuilds(branch, { run: () => ({ error: new Error('spawn gcloud ENOENT') }) })).toEqual({ cancelled: [], error: 'spawn gcloud ENOENT' });
   });
 
   it('keeps a ship\'s diff checks apart from the full checks: own branches, own names, never reused for each other', async () => {
@@ -250,7 +296,7 @@ describe('GitHub check results', () => {
     const pushes = [];
     const git = (...args) => { pushes.push(args.join(' ')); return { status: 0, stdout: '', stderr: '' }; };
     const diffPassed = [run({ name: SHIP_CHECKS }), run({ id: 2, name: SHIP_SCREENS })];
-    const started = await startCloudCheck({ root: '.', head: SHA, agent: 'claude', scope: 'full', log: () => {}, deps: { token: 't', slug: 'o/r', git, suffix: 'bbb222', fetchFn: async () => response(200, { check_runs: diffPassed }) } });
+    const started = await startCloudCheck({ root: '.', head: SHA, agent: 'claude', scope: 'full', log: () => {}, deps: { token: 't', slug: 'o/r', git, suffix: 'bbb222', cancel: () => ({ cancelled: [], error: null }), fetchFn: async () => response(200, { check_runs: diffPassed }) } });
     expect(pushes).toEqual([`push --no-progress origin ${SHA}:refs/heads/fullcheck/claude-${SHA.slice(0, 12)}-bbb222`]);
     started.cleanup();
   });

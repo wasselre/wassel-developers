@@ -52,7 +52,11 @@ export interface ListControlsProps {
   searchPlaceholder?: string;
   /** P6.1: how many views a phone shows before "المزيد" opens the rest in a sheet (default 3). */
   phoneViews?: number;
-  /** The view the list opens on, which "مسح الكل" returns to. Default: the first view. */
+  /**
+   * The view the list starts on, which "مسح الكل" returns to. Default: the view the list opened with (see
+   * `openedView`), so a list that starts on its last view («الكل») needs nothing. Name it only when the start is
+   * neither.
+   */
   defaultView?: string;
 }
 
@@ -69,8 +73,28 @@ export function phoneViewSplit(views: ListView[], activeView: string, shown = 3)
 }
 
 /**
+ * The view a list opened with, read when its views first include the chosen one; `null` until then. When the page
+ * was opened from a link that chose that view (a query value equal to it), the list did not start there, so the first
+ * view stands in.
+ */
+export function openedView(views: ListView[], activeView: string, query: string): string | null {
+  if (!views.some((view) => view.key === activeView)) return null;
+  const fromLink = Array.from(new URLSearchParams(query).values()).includes(activeView);
+  return fromLink ? views[0]!.key : activeView;
+}
+
+function useOpenedView(views: ListView[], activeView: string): string | null {
+  const [opened, setOpened] = useState<string | null>(null);
+  if (opened !== null) return opened;
+  const now = openedView(views, activeView, typeof window !== 'undefined' && window.location ? window.location.search : '');
+  // Kept from the first render that has it (React's "information from previous renders" pattern).
+  if (now !== null) setOpened(now);
+  return now;
+}
+
+/**
  * How many filters are on, for "مسح الكل" (P8.4: shown from two): every pressed quick chip, every filter chosen in the
- * sheet, and a view other than the default one.
+ * sheet, and a view other than the starting one (`defaultView` here; the component passes its starting view).
  */
 export function filtersOn({ views, activeView, defaultView, activeFilters, quickFilters, extraFilters = [] }: Pick<ListControlsProps,
   'views' | 'activeView' | 'defaultView' | 'activeFilters' | 'quickFilters' | 'extraFilters'>): number {
@@ -177,9 +201,10 @@ export function ListControls({
   const quickOn = quickFilters.filter((filter) => activeFilters.includes(filter.key));
   // The no-results message belongs to a search or filter, not to a view that is empty on its own (DataList says that).
   const filtered = searching || quickOn.length > 0 || extraFilters.length > 0;
-  const showClearAll = filtersOn({ views, activeView, defaultView, activeFilters, quickFilters, extraFilters }) >= 2;
+  const opened = useOpenedView(views, activeView);
+  const home = defaultView ?? opened ?? views[0]?.key;
+  const showClearAll = filtersOn({ views, activeView, defaultView: home, activeFilters, quickFilters, extraFilters }) >= 2;
   const moreLabel = moreFiltersLabel ?? (ar ? 'المزيد من التصفية' : 'More filters');
-  const home = defaultView ?? views[0]?.key;
   const [rowRef, scrolling, overflowing] = usePhoneRowLayout(phone, [
     split.row.map((view) => `${view.key}:${view.count ?? ''}`).join(','),
     quickFilters.map((filter) => filter.label).join(','),

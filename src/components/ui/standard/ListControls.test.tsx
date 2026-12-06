@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ListControls, filtersOn, phoneViewSplit, type ListControlsProps } from './ListControls';
+import { ListControls, filtersOn, openedView, phoneViewSplit, type ListControlsProps } from './ListControls';
 
 vi.mock('@/stores/appStore', () => ({
   useAppStore: (selector: (state: { language: string }) => unknown) => selector({ language: 'ar' }),
@@ -174,7 +174,7 @@ describe('ListControls', () => {
 
   it('keeps «مسح الكل» and the count on their own line under the row on a phone, so neither scrolls away', () => {
     vi.stubGlobal('window', { matchMedia: () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
-    act(() => { renderer = create(<ListControls {...props} activeView="late" activeFilters={['visit']} />); });
+    act(() => { renderer = create(<ListControls {...props} activeFilters={['late', 'visit']} />); });
     const row = renderer!.root.findByProps({ className: 'standard-list-controls__filters' });
     const summary = renderer!.root.findByProps({ className: 'standard-list-controls__summary' });
     const inside = (node: typeof row, className: string) => node.findAll((child) => String(child.props.className ?? '').includes(className)).length;
@@ -184,7 +184,7 @@ describe('ListControls', () => {
     expect(inside(summary, 'standard-list-controls__clear-all')).toBeGreaterThan(0);
     // On a computer they close the row itself.
     vi.stubGlobal('window', { matchMedia: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
-    const computer = renderToStaticMarkup(<ListControls {...props} activeView="late" activeFilters={['visit']} />);
+    const computer = renderToStaticMarkup(<ListControls {...props} activeFilters={['late', 'visit']} />);
     expect(computer).not.toContain('standard-list-controls__summary');
     expect(computer.indexOf('standard-list-controls__count')).toBeGreaterThan(computer.indexOf('standard-list-controls__filters'));
   });
@@ -192,7 +192,8 @@ describe('ListControls', () => {
   it('«مسح الكل» counts a view other than the default and returns to it (owner decision 2026-12-06)', () => {
     const onClearFilters = vi.fn();
     const onViewChange = vi.fn();
-    act(() => { renderer = create(<ListControls {...props} activeView="late" activeFilters={['visit']} onClearFilters={onClearFilters} onViewChange={onViewChange} />); });
+    act(() => { renderer = create(<ListControls {...props} onClearFilters={onClearFilters} onViewChange={onViewChange} />); });
+    act(() => renderer!.update(<ListControls {...props} activeView="late" activeFilters={['visit']} onClearFilters={onClearFilters} onViewChange={onViewChange} />));
     const clearAll = renderer!.root.find((node) => node.type === 'button' && String(node.props.className).includes('standard-list-controls__clear-all'));
     act(() => clearAll.props.onClick({ preventDefault() {} }));
     expect(onClearFilters).toHaveBeenCalledTimes(1);
@@ -212,6 +213,38 @@ describe('ListControls', () => {
     const clearAll = renderer!.root.find((node) => node.type === 'button' && String(node.props.className).includes('standard-list-controls__clear-all'));
     act(() => clearAll.props.onClick({ preventDefault() {} }));
     expect(onViewChange).toHaveBeenCalledWith('late');
+  });
+
+  it('without a named default, returns to the view the list opened with, even when it is the last one', () => {
+    const views = [{ key: 'late', label: 'متأخرة', count: 2 }, { key: 'due', label: 'مستحقة', count: 3 }, { key: 'all', label: 'الكل', count: 9 }];
+    const onViewChange = vi.fn();
+    const at = (activeView: string, activeFilters: string[]) => <ListControls {...props} views={views} activeView={activeView} activeFilters={activeFilters} onViewChange={onViewChange} />;
+    const clearAllButton = () => renderer!.root.findAll((node) => node.type === 'button' && String(node.props.className).includes('standard-list-controls__clear-all'));
+    act(() => { renderer = create(at('all', [])); });
+    // Opened on «الكل»: one chip there is one filter, so no «مسح الكل»; it does not count «الكل» as a view filter.
+    act(() => renderer!.update(at('all', ['visit'])));
+    expect(clearAllButton()).toHaveLength(0);
+    // On «متأخرة» with a chip, two filters: «مسح الكل» goes back to «الكل», not to the first view.
+    act(() => renderer!.update(at('late', ['visit'])));
+    act(() => clearAllButton()[0]!.props.onClick({ preventDefault() {} }));
+    expect(onViewChange).toHaveBeenCalledWith('all');
+  });
+
+  it('openedView: the chosen view once the views have it; the first view when a link chose it', () => {
+    const views = props.views;
+    expect(openedView([], 'late', '')).toBeNull();
+    expect(openedView(views, '', '')).toBeNull();
+    expect(openedView(views, 'late', '')).toBe('late');
+    expect(openedView(views, 'late', '?clients-view=late')).toBe('today');
+    expect(openedView(views, 'late', '?other=1')).toBe('late');
+  });
+
+  it('a named default view wins over the view the list opened with', () => {
+    const onViewChange = vi.fn();
+    act(() => { renderer = create(<ListControls {...props} defaultView="today" activeView="late" activeFilters={['visit']} onViewChange={onViewChange} />); });
+    const clearAll = renderer!.root.find((node) => node.type === 'button' && String(node.props.className).includes('standard-list-controls__clear-all'));
+    act(() => clearAll.props.onClick({ preventDefault() {} }));
+    expect(onViewChange).toHaveBeenCalledWith('today');
   });
 
   it('filtersOn counts pressed chips, sheet filters and a non-default view only', () => {

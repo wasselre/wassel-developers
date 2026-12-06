@@ -31,7 +31,8 @@ export function usePlaceChange(reload:()=>void){
  * Opens a record over the current place: the address gains `name`, and the page it came from is the return address,
  * so Close and Back return to it (owner rule 14).
  */
-export function usePlaceOpen():(name:string,value:string)=>void{
+export function usePlaceOpen():(name:string,value:string,state?:Record<string,unknown>)=>void{
  const navigate=useNavigate();
- return (name,value)=>{const from=window.location.pathname+window.location.search;navigate(withExtras([],{[name]:value}),{state:{from}});};
+ // `state` rides along with the return address, e.g. `agreementStart` for «اتفاقية جديدة» opened from a building or unit.
+ return (name,value,state)=>{const from=window.location.pathname+window.location.search;navigate(withExtras([],{[name]:value}),{state:{...state,from}});};
 }

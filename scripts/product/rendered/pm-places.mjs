@@ -326,13 +326,16 @@ async function checkAccess(page, origin, width, lang) {
   }
   await open(page, origin, width, lang, PM + 'agreements?pm-agreements-x-record=a1', TODAY_ONLY);
   await expectAddress(page, label, /^\/property-management\/properties\?pm-agreements-x-record=a1$/, 'the record address over Properties');
-  await page.getByText(t('See management agreements', 'عرض اتفاقيات الإدارة'), { exact: false }).first().waitFor();
-  if (await task(page).count()) throw new Error(`${label}: the agreement opened without pm.agreements.view`);
-  // The refusal's own layout, over Today (the Properties list under it is pm-buildings' page with its own check).
+  // The refusal is the standard no-access state on its own task page (S4, UI-PL-05), and the record is not shown.
+  await task(page).locator('.standard-state--no-access').getByText(t('See management agreements', 'عرض اتفاقيات الإدارة'), { exact: false }).first().waitFor();
+  if (await page.getByRole('heading', { name: 'MA-001', exact: true }).count()) throw new Error(`${label}: the agreement opened without pm.agreements.view`);
+  // The refusal's own layout over Today, and its Close returns to Today.
   await open(page, origin, width, lang, PM + 'today?pm-agreements-x-record=a1', TODAY_ONLY);
-  await page.getByText(t('See management agreements', 'عرض اتفاقيات الإدارة'), { exact: false }).first().waitFor();
-  if (await task(page).count()) throw new Error(`${label}: the agreement opened over Today without pm.agreements.view`);
+  await task(page).locator('.standard-state--no-access').getByText(t('See management agreements', 'عرض اتفاقيات الإدارة'), { exact: false }).first().waitFor();
+  if (await page.getByRole('heading', { name: 'MA-001', exact: true }).count()) throw new Error(`${label}: the agreement opened over Today without pm.agreements.view`);
   await checkBasics(page, `${label}-refused`, width);
+  await closeTask(page);
+  await expectAddress(page, label, /^\/property-management\/today(?!.*pm-agreements-x-record)/, 'Today after the refusal');
 
   // The responsible person with pm.agreements.view but not pm.requests.view still opens their ready request from Today,
   // as inside the old Agreements section (RV-PL-01).

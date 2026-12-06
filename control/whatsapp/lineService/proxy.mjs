@@ -223,13 +223,40 @@ export async function phoneIdentity(duoplus, imageId) {
   return { brand, model };
 }
 
+/** DuoPlus's answer to initProxy on a phone that was already set up: code 405, "The cloud phone is initialized". */
+export function alreadyInitialized(error) {
+  return error?.code === 405 || /\(405\) for \/api\/v1\/cloudPhone\/initProxy$/.test(String(error?.message ?? ''));
+}
+
+/**
+ * For a phone DuoPlus already set up: add the checked endpoint as a DuoPlus proxy (`proxy/add` answers its id) and
+ * point the phone at it (`cloudPhone/update`). Brand, model and locale stay as they are. Answers the proxy id, or null
+ * when either call fails, answers no id, or the client cannot make the calls.
+ */
+async function addAndAssignProxy(duoplus, { phone, order, endpoint, port, ipScanChannel }) {
+  if (typeof duoplus.addProxies !== 'function' || typeof duoplus.updatePhones !== 'function') return null;
+  try {
+    const added = await duoplus.addProxies({
+      proxy_list: [{ ...endpoint, name: `wassel-line-${String(order.id).slice(0, 8)}-${port}` }],
+      ip_scan_channel: ipScanChannel,
+    }, { apply: true });
+    const id = Array.isArray(added?.success) ? added.success.find((item) => item?.index === 0)?.id ?? added.success[0]?.id : null;
+    if (typeof id !== 'string' || !id) return null;
+    await duoplus.updatePhones({ images: [{ image_id: phone.duoplus_id, proxy: { id, dns: 1 } }] }, { apply: true });
+    return id;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Make sure the reserved phone's internet goes through a Saudi mobile proxy. Answers `{ ok: true, port, mode,
  * country }` or `{ ok: false, reason }`; the caller hands a failure to a person at step `set_proxy`.
  *
  * `proxy` is the line service's wiring: `{ settings, readSecret(name), reseller, withinBudget() }`. `reseller` is a
  * DataImpulse reseller client, present only while its switch is on; `withinBudget()` says whether the run still has
- * time for provider calls. `duoplus` needs `info`, `checkProxy` and `initProxy`.
+ * time for provider calls. `duoplus` needs `info`, `checkProxy` and `initProxy`; for a phone that was already set up
+ * (initProxy answers 405) also `addProxies` and `updatePhones`.
  */
 export async function setPhoneProxy({ db, order, phone, duoplus, proxy }) {
   if (!proxy || typeof proxy !== 'object') return fail('proxy_not_configured');
@@ -272,6 +299,8 @@ export async function setPhoneProxy({ db, order, phone, duoplus, proxy }) {
   const country = typeof check.country === 'string' ? check.country.trim().toLowerCase() : '';
   if (country !== SAUDI) return fail('proxy_not_saudi');
 
+  let setBy = 'init';
+  let proxyId = null;
   try {
     await duoplus.initProxy({
       images: [{
@@ -279,14 +308,19 @@ export async function setPhoneProxy({ db, order, phone, duoplus, proxy }) {
         brand: identity.brand, model: identity.model,
       }],
     }, { apply: true });
-  } catch {
-    return fail('proxy_setup_failed');
+  } catch (error) {
+    if (!alreadyInitialized(error)) return fail('proxy_setup_failed');
+    // A phone that was set up before (reused from stock, or set up by hand) keeps its identity and locale: DuoPlus
+    // refuses initProxy for it, so the checked endpoint is added as a proxy and the phone is pointed at its id.
+    proxyId = await addAndAssignProxy(duoplus, { phone, order, endpoint, port, ipScanChannel: settings.ipScanChannel });
+    if (!proxyId) return fail('proxy_setup_failed');
+    setBy = 'update';
   }
   // Proof the identity held: a changed or unreadable brand or model stops here, before WhatsApp is ever opened.
   const after = await phoneIdentity(duoplus, phone.duoplus_id);
   if (!after || after.brand !== identity.brand || after.model !== identity.model) return fail('phone_identity_changed');
   const note = {
-    port, mode: login.mode, country: SAUDI,
+    port, mode: login.mode, country: SAUDI, set_by: setBy, ...(proxyId ? { proxy_id: proxyId } : {}),
     exit_ip: typeof check.ip === 'string' && check.ip.length <= 64 ? check.ip : null,
     checked_at: new Date().toISOString(),
   };

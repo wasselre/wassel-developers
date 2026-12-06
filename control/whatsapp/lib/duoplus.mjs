@@ -100,7 +100,8 @@ export function createDuoPlusClient({
         const envelope = await response.json();
         if (!envelope || envelope.code !== 200) {
           const code = Number.isInteger(envelope?.code) ? envelope.code : 'invalid';
-          throw new Error(`DuoPlus request failed (${code}) for ${path}`);
+          // The code is kept on the error so a caller can tell a known refusal (e.g. 405 on initProxy) from a failure.
+          throw Object.assign(new Error(`DuoPlus request failed (${code}) for ${path}`), { code });
         }
         const failures = batchFailureCount(envelope.data);
         if (failures > 0) throw new Error(`DuoPlus reported ${failures} failed item(s) for ${path}`);
@@ -224,6 +225,24 @@ export function createDuoPlusClient({
         if (typeof image.image_id !== 'string' || !image.ip_scan_channel || !image.proxy) throw new Error('Each proxy initialization needs image_id, ip_scan_channel and proxy');
       }
       return mutate('/api/v1/cloudPhone/initProxy', request, control);
+    },
+    /**
+     * Change settings of phones that are already set up (`cloudPhone/update`, "Batch Modify Parameters"). initProxy
+     * refuses those with 405 "The cloud phone is initialized" (seen live 6 Dec 2026), so a phone reused from stock gets
+     * its proxy here, by the id `proxy/add` returned. Only the image id and the proxy are passed through.
+     */
+    updatePhones(body = {}, control = {}) {
+      const images = Array.isArray(body.images) ? body.images : [];
+      if (images.length < 1 || images.length > 20) throw new Error('images must contain between 1 and 20 phones');
+      const request = {
+        images: images.map((image) => {
+          if (typeof image?.image_id !== 'string' || !image.image_id) throw new Error('Each phone update needs image_id');
+          const proxyId = image.proxy?.id;
+          if (typeof proxyId !== 'string' || !proxyId) throw new Error('Each phone update needs a proxy id');
+          return { image_id: image.image_id, proxy: { id: proxyId, dns: image.proxy.dns === 2 ? 2 : 1 } };
+        }),
+      };
+      return mutate('/api/v1/cloudPhone/update', request, control);
     },
     addProxies(body = {}, control = {}) {
       const request = allow(body, ['proxy_list', 'ip_scan_channel']);

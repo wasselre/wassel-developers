@@ -4,7 +4,8 @@
  * scripts/test-pm-lease-pages-database.mjs; scripts/product/rendered/pm-lease.mjs drives this page.
  *
  * ?view=lease&id=la|ld|lp (active, draft, approved)   ?view=person&id=pt|po|pb   ?view=vacant&unit=u2|u3|zz (zz: unknown unit, empty: no unit)
- * &lang=en  &fail=lease|schedule|tenant|owner|prefill|send  &slow=schedule|tenant|owner|prefill  &deny=<key>,<key>
+ * ?view=create[&unit=u2|u3] (one-task lease creation; &refuse=no_lease_authority makes approval refused; &lost=1 drops the first reply)
+ * &lang=en  &fail=lease|schedule|tenant|owner|prefill|send|options|create  &slow=schedule|tenant|owner|prefill  &deny=<key>,<key>
  * &empty=1 (a tenant with no leases, an owner with no units)  &rent=0 (rent switched off)
  */
 import {createRoot} from 'react-dom/client';
@@ -19,6 +20,7 @@ import {TaskPageBoundary} from '@/components/ui/standard/TaskPageHost';
 import {LeaseRecord} from '@/pages/PropertyManagement/LeaseRecord';
 import PeoplePage from '@/pages/PropertyManagement/PeoplePage';
 import {VacantLeaseTask} from '@/pages/PropertyManagement/lease/VacantLeaseTask';
+import {CreateLeaseTask} from '@/pages/PropertyManagement/lease/CreateLeaseTask';
 import {LeasePagesApiContext, type LeasePagesApi} from '@/pages/PropertyManagement/lease/leasePagesApi';
 import '@/index.css';
 import '@/lib/i18n';
@@ -46,7 +48,7 @@ const wait = <T,>(name: string, value: () => T): Promise<T> => {
 
 const KEYS = ['pm.today.view', 'pm.properties.view', 'pm.parties.view', 'pm.parties.manage', 'pm.agreements.view', 'pm.leasing.view', 'pm.leasing.manage',
   'pm.leases.approve', 'pm.ejar.record', 'pm.inspections.manage', 'pm.rent.view', 'pm.rent.record', 'pm.rent.verify', 'pm.finance.view', 'pm.finance.settle',
-  'pm.history.view', 'pm.papers.view', 'pm.leases.schedule_view', 'pm.parties.tenant_page', 'pm.parties.owner_page', 'pm.leasing.request_from_unit'].filter((k) => !deny.has(k));
+  'pm.history.view', 'pm.papers.view', 'pm.leases.schedule_view', 'pm.parties.tenant_page', 'pm.parties.owner_page', 'pm.leasing.request_from_unit', 'pm.leasing.create_lease'].filter((k) => !deny.has(k));
 useAccessStore.setState({ me: { user_id: ME, is_owner: false, kinds: [], model_grants: [], workspaces: [{ id: 'pmw', kind: 'property', name_en: 'Property management',
   name_ar: 'إدارة الأملاك', member: true, can_configure: true, permissions: Object.fromEntries(KEYS.map((k) => [k, 'all' as GrantScope])) }] } as MyAccess, status: 'ready', error: '' });
 useAppStore.setState({ initialized: true, currentUserId: ME, language: params.get('lang') === 'en' ? 'en' : 'ar',
@@ -95,6 +97,7 @@ const pmApi = new Proxy({} as PmApi, { get: (_target, name: string) => {
     parties: (filters: Row) => wait('parties', () => { const q = String(filters?.q ?? '').toLowerCase(); const list = (Object.values(PEOPLE) as Row[]).filter((p) => !q || String(p.name).toLowerCase().includes(q) || String(p.name_en).toLowerCase().includes(q)); return { total: list.length, parties: structuredClone(list), can: { manage: true } }; }),
     portfolio: (filters: Row) => wait('portfolio', () => { const q = String(filters?.q ?? '').toLowerCase(); const units = [{ id: 'u2', label: 'برج تجريبي · 102', building, occupancy: 'vacant' }].filter((u) => !q || u.label.toLowerCase().includes(q) || '102'.includes(q) || 'synthetic'.includes(q)); return { total: units.length, units, counts: { total: units.length }, buildings: [building], can: {} }; }),
     rent: () => wait('rent', register),
+    partyAction: (action: string, payload: Row) => { calls.push({ name: 'partyAction', args: [action, payload] }); return wait('partyAction', () => { const id = 'p-new-' + Object.keys(PEOPLE).length; (PEOPLE as Record<string, Row>)[id] = { id, name: payload.name_ar ?? payload.name_en, name_en: payload.name_en ?? '', roles: [], phone: null }; return { id }; }); },
     rentAction: (kind: string, payload: Row) => { calls.push({ name: 'rentAction', args: [kind, payload] }); return wait('rentAction', () => { const id = 'r' + (receipts.length + 1); receipts.unshift({ id, amount: Number(payload.amount), received_on: payload.received_on, method: payload.method, status: 'pending', reference: payload.reference ?? null }); return { id }; }); },
   };
   return known[name] ?? (() => Promise.reject(new Error('SYNTHETIC: not in this preview (' + name + ')')));
@@ -102,6 +105,36 @@ const pmApi = new Proxy({} as PmApi, { get: (_target, name: string) => {
 const ejarApi = new Proxy({} as EjarApi, { get: (_t, name: string) => name === 'papers' ? async () => ({ papers: [], can: { attach: false } }) : () => Promise.reject(new Error('SYNTHETIC: not in this preview')) });
 const papersApi: PmPapersApi = { read: async () => [], view: async () => ({ url: '', original_name: '', mime_type: 'text/plain' }), download: async () => ({ url: '' }) };
 const sentRequests: { id: string; party_id: string }[] = [];
+const created: Row[] = [];
+const refuse = params.get('refuse') ?? '';
+let lostOnce = params.get('lost') === '1';
+const UNITS: Row[] = [
+  { id: 'u2', label: 'برج تجريبي · 102', building_id: 'b1', available: true, last_rent: 90000, last_cycle: 'quarterly' },
+  { id: 'u4', label: 'برج تجريبي · 104', building_id: 'b1', available: true, last_rent: null, last_cycle: null },
+  { id: 'u3', label: 'برج تجريبي · 103', building_id: 'b1', available: false, last_rent: null, last_cycle: null },
+  { id: 'u9', label: 'فيلا تجريبية 9', building_id: null, available: true, last_rent: 120000, last_cycle: 'semiannual' },
+];
+const freeUnit = (u: Row) => u.available && !created.some((l) => l.pm_unit_id === u.id);
+const createOptions: LeasePagesApi['createOptions'] = ({ building: inBuilding, unit, unbuilt }) => wait('options', () => {
+  const pick = unit ? UNITS.find((u) => u.id === unit) : undefined;
+  if (unit && !pick) throw new Error('unit_not_found: This unit is not available');
+  const inB = UNITS.filter((u) => u.building_id === 'b1');
+  return { buildings: [{ ...building, district: 'SYNTHETIC', units: inB.length, available: inB.filter(freeUnit).length }, { id: 'b2', name: 'مبنى ممتلئ', name_en: 'SYNTHETIC Full block', district: null, units: 2, available: 0 }],
+    unbuilt: UNITS.filter((u) => !u.building_id && freeUnit(u)).length,
+    units: inBuilding ? UNITS.filter((u) => u.building_id === inBuilding && freeUnit(u)).map((u) => ({ id: u.id, label: u.label, building_id: u.building_id })) : unbuilt || (unit && !pick?.building_id) ? UNITS.filter((u) => !u.building_id && freeUnit(u)).map((u) => ({ id: u.id, label: u.label, building_id: null })) : [],
+    unit: pick ? { ...pick, available: freeUnit(pick), occupancy: pick.available ? 'vacant' : 'occupied', lease_state: 'none', building: pick.building_id ? building.name : null, building_en: pick.building_id ? building.name_en : null,
+      my_latest_lease: [...created].reverse().find((l) => l.pm_unit_id === pick.id) ?? null } : null,
+    can: { approve: KEYS.includes('pm.leases.approve'), ejar: KEYS.includes('pm.ejar.record'), add_person: KEYS.includes('pm.parties.manage') } };
+});
+const createLease: LeasePagesApi['createLease'] = (payload) => { calls.push({ name: 'createLease', args: [payload] }); return wait('create', () => {
+  const u = UNITS.find((x) => x.id === payload.pm_unit_id);
+  if (!u || !freeUnit(u)) throw new Error('unit_in_use: This unit has a lease');
+  const approved = KEYS.includes('pm.leases.approve') && !refuse;
+  const lease = { id: 'new-' + (created.length + 1), number: payload.number || 'L-2026-' + String(created.length + 1).padStart(4, '0'), status: approved ? 'approved' : 'draft', pm_unit_id: u.id };
+  created.push(lease);
+  if (lostOnce) { lostOnce = false; throw new Error('SYNTHETIC reply lost'); }
+  return { ok: true, id: lease.id, number: lease.number, status: approved ? 'approved' : 'submitted', not_approved: approved || !KEYS.includes('pm.leases.approve') ? null : refuse, ejar_recorded: approved && !!payload.ejar_number };
+}); };
 const pages: LeasePagesApi = {
   schedule: (lease) => wait('schedule', () => ({ ...register(), paid: 11000, today: TODAY, lease })),
   tenantPage: (party) => wait('tenant', () => ({ id: party, name: (PEOPLE as Record<string, Row | undefined>)[party]?.name, roles: (PEOPLE as Record<string, Row | undefined>)[party]?.roles,
@@ -119,6 +152,7 @@ const pages: LeasePagesApi = {
   requestPrefill: (unit) => wait('prefill', () => { if (!['u2', 'u3'].includes(unit)) throw new Error('unit_not_found: This unit is not available'); return { pm_unit_id: unit, unit: unit === 'u3' ? 'برج تجريبي · 103' : 'برج تجريبي · 102', occupancy: unit === 'u3' ? 'occupied' : 'vacant',
     lease_state: 'none', building, owners: [{ ownership_id: 'o2', party_id: 'po', name: PEOPLE.po.name, share: 100 }], can_sign_leases: true,
     last_rent: unit === 'u3' ? null : 90000, last_cycle: unit === 'u3' ? null : 'quarterly', open_request: null, my_open_request: sentRequests[sentRequests.length - 1] ?? null }; }),
+  createOptions, createLease,
   requestFromUnit: (payload) => { calls.push({ name: 'requestFromUnit', args: [payload] }); return wait('send', () => { const sent = { id: 'app-syn-' + (sentRequests.length + 1), party_id: String(payload.party_id) }; sentRequests.push(sent); return { ok: true, ...sent }; }); },
 };
 
@@ -131,6 +165,7 @@ function Screen() {
     }
     return <PeoplePage />;
   }
+  if (view === 'create') return <CreateLeaseTask unit={params.get('unit') ?? ''} onClose={() => calls.push({ name: 'close', args: [] })} onOpenLease={(id) => calls.push({ name: 'openLease', args: [id] })} />;
   if (view === 'vacant') return <VacantLeaseTask unit={params.get('unit') ?? 'u2'} onClose={() => calls.push({ name: 'close', args: [] })} />;
   return <LeaseRecord id={params.get('id') ?? 'la'} onClose={() => calls.push({ name: 'close', args: [] })} onChanged={() => undefined} onUnavailable={() => calls.push({ name: 'unavailable', args: [] })} />;
 }

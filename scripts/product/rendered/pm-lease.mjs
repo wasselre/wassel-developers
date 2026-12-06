@@ -282,6 +282,67 @@ async function checkVacant(page, origin, width, lang) {
 }
 
 /** The states: failed, loading, empty, no access and rent switched off. */
+/** One-task lease creation (owner, 6 Dec 2026): tenant, building, unit, details, review; created once, approved in the same save. */
+async function checkCreate(page, origin, width, lang) {
+  const t = words(lang), label = `pm-lease-create-${width}-${lang}`;
+  const main = () => page.locator('button[data-tone="main"]:visible');
+  await open(page, origin, width, `view=create&lang=${lang}`);
+  await ready(page);
+  await checkBasics(page, `${label}-tenant`, width, 1);
+  if (await main().getAttribute('aria-disabled') !== 'true') throw new Error(`${label}: Next does not wait for the tenant`);
+  await page.locator('[data-picker-trigger]:visible').first().click();
+  await page.getByRole('combobox').fill('SY');
+  await page.getByRole('option', { name: /مستأجر تجريبي SYNTHETIC/ }).waitFor();
+  if (!(await page.getByRole('button', { name: new RegExp(t('Add', 'إضافة') + '.*SY') }).count())) throw new Error(`${label}: no way to add a tenant in place`);
+  await page.getByRole('option', { name: /مستأجر تجريبي SYNTHETIC/ }).click();
+  await main().click();
+  await checkBasics(page, `${label}-building`, width, 1);
+  await page.locator('[data-picker-trigger]:visible').first().click();
+  const full = page.getByRole('option', { name: new RegExp(t('Full block', 'مبنى ممتلئ')) });
+  if (await full.count() && await full.first().isEnabled()) throw new Error(`${label}: a building with no available unit can be chosen`);
+  await page.getByRole('option', { name: new RegExp(t('SYNTHETIC Tower', 'برج تجريبي')) }).first().click();
+  await main().click();
+  await page.locator('[data-picker-trigger]:visible').first().waitFor();
+  await page.locator('[data-picker-trigger]:visible').first().click();
+  if (await page.getByRole('option', { name: /103/ }).count()) throw new Error(`${label}: a unit that is not available is offered`);
+  await page.getByRole('option', { name: /102/ }).first().click();
+  await checkBasics(page, `${label}-unit`, width, 1);
+  await main().click();
+  await page.getByText(new RegExp(t('Each payment', 'كل دفعة'))).first().waitFor();
+  const endText = await page.getByText(new RegExp(t('Ends', 'ينتهي') + ':')).first().textContent();
+  if (!/2027/.test(endText)) throw new Error(`${label}: the end day is not shown: ${endText}`);
+  await checkBasics(page, `${label}-details`, width, 1);
+  await main().click();
+  await checkBasics(page, `${label}-review`, width, 1);
+  await main().click();
+  await page.getByRole('heading', { name: t('The lease is created and approved', 'أُنشئ العقد واعتُمد'), exact: true }).waitFor({ state: 'visible', timeout: 5000 });
+  const sent = await calls(page, 'createLease');
+  if (sent.length !== 1) throw new Error(`${label}: expected one create, sent ${sent.length}`);
+  const p = sent[0].args[0];
+  if (p.pm_unit_id !== 'u2' || p.party_id !== 'pt' || p.annual_rent !== '90000' || p.payment_cycle !== 'quarterly' || !/^2027-/.test(p.ends_on)) throw new Error(`${label}: wrong lease ${JSON.stringify(p)}`);
+  if ((await calls(page, 'leasingAction')).length || (await calls(page, 'requestFromUnit')).length) throw new Error(`${label}: an enquiry or application was made`);
+  await checkBasics(page, `${label}-sent`, width, 1);
+  await main().click(); // Open the lease: the finished draft is cleared
+  if (!(await calls(page, 'openLease')).length) throw new Error(`${label}: Open the lease goes nowhere`);
+  // From a vacant unit, with the reply lost and no approval key: three steps, saved once, waiting for approval.
+  await open(page, origin, width, `view=create&unit=u2&lost=1&deny=pm.leases.approve&lang=${lang}`);
+  await ready(page);
+  await page.locator('[data-picker-trigger]:visible').first().click();
+  await page.getByRole('combobox').fill('SY');
+  await page.getByRole('option', { name: /مستأجر تجريبي SYNTHETIC/ }).click();
+  for (let i = 0; i < 3; i++) await main().click();
+  await page.getByRole('heading', { name: t('The lease is created and waits for approval', 'أُنشئ العقد وينتظر الاعتماد'), exact: true }).waitFor({ state: 'visible', timeout: 5000 });
+  if ((await calls(page, 'createLease')).length !== 1) throw new Error(`${label}: a lost reply sent the lease twice`);
+  if (!(await page.getByText(t('we confirmed the lease was saved once', 'تأكدنا أن العقد حُفظ مرة واحدة')).count())) throw new Error(`${label}: the lost reply is not explained`);
+  await checkBasics(page, `${label}-lost`, width, 1);
+  await main().click();
+  // Without the key the task says so.
+  await open(page, origin, width, `view=create&deny=pm.leasing.create_lease&fail=options&lang=${lang}`);
+  await page.waitForTimeout(300);
+  await checkBasics(page, `${label}-failed`, width, 0);
+  console.log(`ok PM-LEASE-CREATE-1 ${width}-${lang}: tenant (add in place), building with counts, available units only, details with end day and payment, created once and approved; from a unit, lost reply saved once and waiting for approval`);
+}
+
 async function checkStates(page, origin, width, lang) {
   const t = words(lang), base = `pm-lease-state-${width}-${lang}`;
   const status = (s) => page.locator(`.standard-screen-state[data-status="${s}"]`).first();
@@ -343,6 +404,7 @@ async function main() {
         await checkDraftLease(page, server.origin, width, lang);
         await checkPerson(page, server.origin, width, lang);
         await checkVacant(page, server.origin, width, lang);
+        await checkCreate(page, server.origin, width, lang);
         await checkStates(page, server.origin, width, lang);
       }
     }

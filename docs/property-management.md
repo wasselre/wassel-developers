@@ -295,6 +295,38 @@ rendered check `scripts/product/rendered/pm-lease.mjs` on `design-standard-pm-le
 The unit page's button that opens the request (`leaseFromUnitHref`, behind `pm.leasing.request_from_unit`) belongs to the
 buildings work and is not on the unit page yet.
 
+## Create a lease in one task, 2026-12-06
+
+Owner, 6 Dec 2026: a lease no longer needs an enquiry first. «إنشاء عقد» on Leasing and contracts (always shown to
+holders of `pm.leasing.create_lease`, whatever the list's filter) opens one task: tenant, building, unit, details,
+review. From a vacant unit (`?pm-leasing-x-from_unit=<unit>`) the building and unit are already chosen, so it is
+tenant, details, review; people without the key still get the leasing-request form from prototype 3.
+
+- **Database** (`20261206200000_pm_lease_create_direct.sql`): key `pm.leasing.create_lease` (property, not scoped),
+  seeded to every property role that holds `pm.leasing.manage`, so no one's access changes.
+  `app_pm_lease_create_options(p_building, p_unit, p_unbuilt)` lists buildings with unit and available counts, the
+  available units of one building (or of none), and one unit's facts, last rent and the caller's own latest lease
+  there. `app_pm_lease_create(payload)` refuses `unit_not_found`, `unit_not_vacant`, `unit_has_draft`, `unit_in_use`,
+  `party_not_found`, `lease_number_taken` and the usual term checks; makes the lease with the existing
+  `pm_lease_create`, submits version 1, and, when the caller holds `pm.leases.approve`, approves it in the same save
+  through the existing `pm_version_approve`. If that approval is refused (no agreement lets the office sign, or an
+  overlapping lease) the lease stays waiting for approval and the reply names why. An Ejar number is optional,
+  needs `pm.ejar.record`, is checked like `ejar_record` and is written only on an approved lease. With no number
+  typed, the lease is numbered `L-<year>-<n>`.
+- **Unchanged**: approval, the Ejar number, recording payments, payouts and the repair limit work as before. No
+  message is sent. The enquiry, viewing and application pipeline stays for leads.
+- **A lost reply**: before saving, the task notes the person's own latest lease on the unit; if the reply is lost it
+  reads that again, and a new lease there is taken as the saved one, so nothing is created twice.
+- **Leasing list**: enquiries, viewings, applications and leases are one list with a Stage column. The four stages
+  are filter chips with counts (All first); status chips appear for enquiries and applications to holders of
+  `pm.leasing.request_views`. «إنشاء عقد» and «استفسار» do not change with the filter. A record address with a plain
+  id still opens a lease, or the record of the stage the address names (`pm-leasing-view=viewings`).
+- **Add in place**: the tenant picker offers «إضافة» to holders of `pm.parties.manage`; it adds the person by name
+  to People.
+- **Checks**: `scripts/test-pm-lease-create-database.mjs` (10 checks on the real migrations),
+  `src/pages/PropertyManagement/lease/createLease.test.ts`, and `PM-LEASE-CREATE-1` in
+  `scripts/product/rendered/pm-lease.mjs` (`?view=create`); the leasing subsets of `property.mjs` follow the chips.
+
 ## Screens
 
 `/property-management/:section` (`src/pages/PropertyManagement/`), one sidebar row. Sections: Today, Properties, People, Management agreements, Leasing and leases, Rent, Property finance («مالية الأملاك», Property Management's own ledger, named apart from the Finance workspace), Maintenance, Ejar, Import, Settings. Each opens by its own key (`pm_*` in `PAGE_GRANTS`) and shows only the actions the role holds. `/property-portal` is the portal. Rent and Finance say they are off until the switch is on.

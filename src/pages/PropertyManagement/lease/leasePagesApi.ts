@@ -1,6 +1,6 @@
 /**
- * The reads and the one request behind the lease, tenant and owner pages (migration
- * 20261206160000_pm_lease_tenant_owner_pages.sql). Kept beside the screens, with its own context so the dev preview can
+ * The reads and requests behind the lease, tenant and owner pages (migration 20261206160000_pm_lease_tenant_owner_pages.sql)
+ * and the one-task lease creation (20261206200000_pm_lease_create_direct.sql). Kept beside the screens, with its own context so the dev preview can
  * give fixed answers; every other property call stays on PmApiContext.
  */
 import { createContext } from 'react';
@@ -18,6 +18,14 @@ export interface LeasePagesApi {
   requestPrefill: (unit: string) => Promise<Row>;
   /** Submits the prefilled leasing application (application_save); approval and the draft follow as today. */
   requestFromUnit: (payload: Row) => Promise<Row>;
+  /**
+   * What the one-task lease creation chooses from (migration 20261206200000_pm_lease_create_direct.sql): buildings with
+   * unit and available counts, the available units of one building (or of no building), one unit's facts, and `can`.
+   * pm.leasing.create_lease.
+   */
+  createOptions: (filter: { building?: string; unit?: string; unbuilt?: boolean }) => Promise<Row>;
+  /** Creates the lease directly; approved in the same save when the person holds pm.leases.approve. pm.leasing.create_lease. */
+  createLease: (payload: Row) => Promise<Row>;
 }
 
 async function call<T>(fn: string, args: Record<string, unknown>): Promise<T> {
@@ -33,6 +41,8 @@ export const supabaseLeasePagesApi: LeasePagesApi = {
   ownerPage: (party) => call('app_pm_owner_page', { p_party: party }),
   requestPrefill: (unit) => call('app_pm_lease_request_prefill', { p_unit: unit }),
   requestFromUnit: (payload) => call('app_pm_lease_request_from_unit', { p_payload: payload }),
+  createOptions: ({ building, unit, unbuilt }) => call('app_pm_lease_create_options', { p_building: building || null, p_unit: unit || null, p_unbuilt: !!unbuilt }),
+  createLease: (payload) => call('app_pm_lease_create', { p_payload: payload }),
 };
 
 export const LeasePagesApiContext = createContext<LeasePagesApi>(supabaseLeasePagesApi);

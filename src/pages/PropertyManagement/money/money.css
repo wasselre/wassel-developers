@@ -19,3 +19,9 @@
 .pm-money__preview h3 { margin:0; font-size:var(--standard-text-16); font-weight:var(--standard-weight-bold); }
 .pm-money__preview-row { display:flex; justify-content:space-between; gap:var(--standard-space-12); flex-wrap:wrap; }
 @media(max-width:767px){ .pm-money__figures { grid-template-columns:repeat(2,minmax(0,1fr)); } .pm-money__button-cell { max-width:none; } }
+/* The constant page action row (PageActions.tsx). */
+.pm-money__page-actions { display:flex; flex-wrap:wrap; align-items:center; gap:var(--standard-space-8); }
+.pm-money__phone-actions { display:flex; align-items:center; gap:var(--standard-space-8); }
+.pm-money__phone-actions > :first-child { flex:1 1 auto; min-width:0; }
+.pm-money__sheet-actions { display:grid; gap:var(--standard-space-12); }
+.pm-money__sheet-actions > * { width:100%; }

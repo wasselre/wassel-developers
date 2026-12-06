@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ListControls, filtersOn, openedView, phoneViewSplit, type ListControlsProps } from './ListControls';
+import { ListControls, filtersOn, forgetOpenedViews, openedView, phoneViewSplit, type ListControlsProps } from './ListControls';
 
 vi.mock('@/stores/appStore', () => ({
   useAppStore: (selector: (state: { language: string }) => unknown) => selector({ language: 'ar' }),
@@ -25,6 +25,7 @@ afterEach(() => {
   if (renderer) act(() => renderer!.unmount());
   renderer = null;
   vi.unstubAllGlobals();
+  forgetOpenedViews();
 });
 
 describe('ListControls', () => {
@@ -228,6 +229,30 @@ describe('ListControls', () => {
     act(() => renderer!.update(at('late', ['visit'])));
     act(() => clearAllButton()[0]!.props.onClick({ preventDefault() {} }));
     expect(onViewChange).toHaveBeenCalledWith('all');
+  });
+
+  it('keeps the start it opened with when the list is drawn again with the chosen view in the address (BW-1)', () => {
+    const views = [{ key: 'late', label: 'متأخرة', count: 2 }, { key: 'due', label: 'مستحقة', count: 3 }, { key: 'all', label: 'الكل', count: 9 }];
+    const onViewChange = vi.fn();
+    const at = (activeView: string, activeFilters: string[]) => <ListControls {...props} views={views} activeView={activeView} activeFilters={activeFilters} onViewChange={onViewChange} />;
+    const page = (search: string) => vi.stubGlobal('window', { location: { pathname: '/pm/rent', search }, matchMedia: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
+    page('');
+    act(() => { renderer = create(at('all', [])); });
+    act(() => renderer!.unmount());
+    // A record opened over the list and closed: the list comes back on «متأخرة», which the address now holds.
+    page('?pm-rent-x-status=late');
+    act(() => { renderer = create(at('late', ['visit'])); });
+    const clearAll = renderer!.root.find((node) => node.type === 'button' && String(node.props.className).includes('standard-list-controls__clear-all'));
+    act(() => clearAll.props.onClick({ preventDefault() {} }));
+    expect(onViewChange).toHaveBeenCalledWith('all');
+    // Another page with the same views does not share that start: opened from a link, its first view stands in.
+    act(() => renderer!.unmount());
+    vi.stubGlobal('window', { location: { pathname: '/other', search: '?x-view=due' }, matchMedia: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
+    onViewChange.mockClear();
+    act(() => { renderer = create(at('due', ['visit'])); });
+    const second = renderer!.root.find((node) => node.type === 'button' && String(node.props.className).includes('standard-list-controls__clear-all'));
+    act(() => second.props.onClick({ preventDefault() {} }));
+    expect(onViewChange).toHaveBeenCalledWith('late');
   });
 
   it('openedView: the chosen view once the views have it; the first view when a link chose it', () => {

@@ -53,9 +53,10 @@ export interface ListControlsProps {
   /** P6.1: how many views a phone shows before "المزيد" opens the rest in a sheet (default 3). */
   phoneViews?: number;
   /**
-   * The view the list starts on, which "مسح الكل" returns to. Default: the view the list opened with (see
-   * `openedView`), so a list that starts on its last view («الكل») needs nothing. Name it only when the start is
-   * neither.
+   * The view the list starts on, which "مسح الكل" returns to. Default: the view the list first opened with on this
+   * page in this visit (see `openedView`), else the first view. That fits a list that starts on its last view («الكل»)
+   * when it is first opened from the menu; a list that may first be opened from a link to another view, and starts
+   * on neither its first view nor that one, should name it.
    */
   defaultView?: string;
 }
@@ -83,12 +84,26 @@ export function openedView(views: ListView[], activeView: string, query: string)
   return fromLink ? views[0]!.key : activeView;
 }
 
+/**
+ * The view each list first opened with in this visit, by page and view set, so a list drawn again (after a record
+ * opened over it and closed, or after a reload of its section) keeps its real start although the address now holds
+ * the view the person chose (BW-1).
+ */
+const openedViews = new Map<string, string>();
+/** Forgets every remembered starting view (tests). */
+export function forgetOpenedViews() { openedViews.clear(); }
+
 function useOpenedView(views: ListView[], activeView: string): string | null {
   const [opened, setOpened] = useState<string | null>(null);
   if (opened !== null) return opened;
-  const now = openedView(views, activeView, typeof window !== 'undefined' && window.location ? window.location.search : '');
-  // Kept from the first render that has it (React's "information from previous renders" pattern).
-  if (now !== null) setOpened(now);
+  const location = typeof window !== 'undefined' ? window.location : undefined;
+  const key = `${location?.pathname ?? ''}|${views.map((view) => view.key).join(',')}`;
+  const now = views.length ? openedViews.get(key) ?? openedView(views, activeView, location?.search ?? '') : null;
+  if (now !== null) {
+    openedViews.set(key, now);
+    // Kept from the first render that has it (React's "information from previous renders" pattern).
+    setOpened(now);
+  }
   return now;
 }
 

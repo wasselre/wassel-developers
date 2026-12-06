@@ -7,12 +7,13 @@ import {useNavigate} from 'react-router-dom';
 
 /**
  * The current address (as the page shows it, including list state written without the router) with `drop` removed and
- * `set` applied.
+ * `set` applied. A new record opened over the place starts its own return (`returnTo` dropped); a record that replaces
+ * the one showing (a saved draft becoming its record) keeps the return address it had (`keepReturn`).
  */
-export function withExtras(drop:readonly string[],set:Record<string,string>):string{
+export function withExtras(drop:readonly string[],set:Record<string,string>,keepReturn=false):string{
  const params=new URLSearchParams(window.location.search);
  for(const name of drop)params.delete(name);
- params.delete('returnTo');
+ if(!keepReturn)params.delete('returnTo');
  for(const [name,value] of Object.entries(set))params.set(name,value);
  const query=params.toString();
  return window.location.pathname+(query?'?'+query:'')+window.location.hash;

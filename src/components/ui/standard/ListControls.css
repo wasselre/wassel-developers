@@ -81,6 +81,14 @@
   padding-inline-end: 40px;
 }
 
+/* Owner finding (6 Dec, search focus): clicking into search drew a second copper ring outside the box. The search box
+   now shows focus on its own border only: still clearly visible (2px copper, P-focus), nothing around the page. */
+.standard-list-controls__search .standard-field__box:focus-within {
+  outline: 0;
+  border-color: var(--standard-copper);
+  box-shadow: inset 0 0 0 1px var(--standard-copper);
+}
+
 /* The browser's own (blue) clear button is replaced by an earth IconButton (UI-B3-17). */
 .standard-list-controls__search input[type='search']::-webkit-search-cancel-button,
 .standard-list-controls__search input[type='search']::-webkit-search-decoration {

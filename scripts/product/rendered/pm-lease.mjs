@@ -398,7 +398,7 @@ async function checkNextTenant(page, origin, width, lang) {
   await page.locator('[data-picker-trigger]:visible').first().click();
   const next = page.getByRole('option', { name: /105/ }).first();
   await next.waitFor();
-  if (!new RegExp(t('Free on', 'يفرغ في')).test(await next.textContent())) throw new Error(`${label}: the freeing unit does not say when it is free: ${await next.textContent()}`);
+  if (!new RegExp(t('Free on', 'تفرغ في')).test(await next.textContent())) throw new Error(`${label}: the freeing unit does not say when it is free: ${await next.textContent()}`);
   await next.click();
   await checkBasics(page, `${label}-unit`, width, 1);
   await main().click();
@@ -420,6 +420,30 @@ async function checkNextTenant(page, origin, width, lang) {
   await page.waitForFunction(() => window.pmLeaseCalls.some((c) => c.name === 'openLease'), null, { timeout: 5000 });
   const fromUnit = await calls(page, 'createLease');
   if (fromUnit.length !== 1 || fromUnit[0].args[0].starts_on !== '2027-01-16') throw new Error(`${label}: from the unit the start is not the free day ${JSON.stringify(fromUnit.map((c) => c.args[0]))}`);
+  // Choosing the freeing unit, then going back to a vacant one: its start and rent are not the old unit's (UI-NT-01).
+  await open(page, origin, width, `view=create&lang=${lang}`);
+  await ready(page);
+  await tenant();
+  await page.locator('[data-picker-trigger]:visible').first().click();
+  await page.getByRole('option', { name: new RegExp(t('SYNTHETIC Tower', 'برج تجريبي')) }).first().click();
+  await main().click();
+  await page.locator('[data-picker-trigger]:visible').first().waitFor();
+  await page.locator('[data-picker-trigger]:visible').first().click();
+  await page.getByRole('option', { name: /105/ }).first().click();
+  await main().click();
+  await page.getByText(new RegExp(t('Next tenant: the unit is free on', 'عقد المستأجر التالي: الوحدة تفرغ في'))).first().waitFor();
+  await page.getByRole('button', { name: new RegExp(t('Back to: Unit', 'رجوع إلى: الوحدة')) }).click();
+  await page.locator('[data-picker-trigger]:visible').first().waitFor();
+  await page.locator('[data-picker-trigger]:visible').first().click();
+  await page.getByRole('option', { name: /102/ }).first().click();
+  await main().click();
+  await page.getByText(new RegExp(t('Each payment', 'كل دفعة'))).first().waitFor();
+  if (await page.getByText(new RegExp(t('Next tenant: the unit is free on', 'عقد المستأجر التالي'))).count()) throw new Error(`${label}: the next-tenant note stayed for a vacant unit`);
+  await main().click();
+  await main().click();
+  await page.waitForFunction(() => window.pmLeaseCalls.some((c) => c.name === 'openLease'), null, { timeout: 5000 });
+  const switched = (await calls(page, 'createLease'))[0]?.args[0] ?? {};
+  if (switched.pm_unit_id !== 'u2' || switched.starts_on === '2027-01-16' || switched.annual_rent !== '90000') throw new Error(`${label}: the old unit's start or rent stayed after switching units ${JSON.stringify(switched)}`);
   console.log(`ok PM-LEASE-NEXT-1 ${width}-${lang}: a unit freeing within the window is counted, offered with its free day, starts that day, and is sent once; from the unit too`);
 }
 

@@ -35,7 +35,7 @@ export const NO_BUILDING='none';
 const PERIODS=['6','12','24','other'] as const;
 const PER_YEAR:Record<string,number>={monthly:12,quarterly:4,semiannual:2,annual:1};
 
-interface Draft{step:number;party:string;partyLabel:string;building:string;buildingLabel:string;unit:string;unitLabel:string;starts_on:string;period:string;ends_on:string;annual_rent:string;payment_cycle:string;deposit:string;more:boolean;number:string;service_charge:string;vat_percent:string;terms_note:string;ejar_number:string;prefilledFor:string;/** '' until the first send; then the person's own latest lease on the unit seen just before it ('none' if none). */before:string;sent:Row|null}
+interface Draft{step:number;party:string;partyLabel:string;building:string;buildingLabel:string;unit:string;unitLabel:string;starts_on:string;period:string;ends_on:string;annual_rent:string;payment_cycle:string;deposit:string;more:boolean;number:string;service_charge:string;vat_percent:string;terms_note:string;ejar_number:string;prefilledFor:string;/** '' until the first send; then the person's own latest lease on the unit seen just before it ('none' if none). */before:string;sent:Row|null;/** The unit whose free day set the start, and the unit and value of a rent taken from its last lease (UI-NT-01). */startFrom?:string;rentFrom?:string;rentValue?:string}
 
 /** One payment for a yearly rent and cycle, in halalas rounded down as the schedule's first rows are; '' when either is unknown. */
 export function perPayment(annual:string,cycle:string){const n=PER_YEAR[cycle];if(!n||!leaseMoneyValid(annual,true))return '';return (Math.floor(Math.round(Number(annual)*100)/n)/100).toFixed(2);}
@@ -45,13 +45,23 @@ export function CreateLeaseTask({unit:presetUnit='',onClose,onOpenLease}:{/** A 
  const [f,set,clear]=usePmMemoryDraft<Draft>('lease-create:'+(presetUnit||'new'),()=>({step:0,party:'',partyLabel:'',building:'',buildingLabel:'',unit:presetUnit,unitLabel:'',starts_on:riyadhToday(),period:'12',ends_on:'',annual_rent:'',payment_cycle:'quarterly',deposit:'',more:false,number:'',service_charge:'',vat_percent:'',terms_note:'',ejar_number:'',prefilledFor:'',before:'',sent:null}));
  // The lost-reply marker belongs to one unit and tenant: choosing another clears it.
  const change=(patch:Partial<Draft>)=>set(old=>({...old,...patch,...('unit' in patch&&patch.unit!==old.unit||'party' in patch&&patch.party!==old.party||'building' in patch&&patch.building!==old.building?{before:''}:{})}));
+ // Another unit: a start set from the old unit's free day, and a rent taken from its last lease and left unchanged, go
+ // back to their defaults, so nothing of the old unit stays without its reason (UI-NT-01). A freeing unit sets its day.
+ const chooseUnit=(unit:string,unitLabel:string,row?:Row)=>set(old=>{
+  if(unit===old.unit)return {...old,unitLabel};
+  const next:Draft={...old,unit,unitLabel,prefilledFor:'',before:''};
+  if(old.startFrom&&old.startFrom!==unit){next.starts_on=riyadhToday();next.startFrom='';}
+  if(old.rentFrom&&old.rentFrom!==unit&&old.annual_rent===old.rentValue){next.annual_rent='';next.rentFrom='';next.rentValue='';}
+  if(row?.free_from){next.starts_on=String(row.free_from);next.startFrom=unit;}
+  return next;
+ });
  // Buildings with counts and `can`; the units of the chosen building; the chosen unit's facts and last rent.
  const base=usePmLoad(()=>pages.createOptions({}),[]),units=usePmLoad(()=>f.building&&!presetUnit?pages.createOptions(f.building===NO_BUILDING?{unbuilt:true}:{building:f.building}):Promise.resolve(null),[f.building,presetUnit]),chosen=usePmLoad(()=>f.unit?pages.createOptions({unit:f.unit}):Promise.resolve(null),[f.unit]);
  const [query,setQuery]=useState(''),people=usePmLoad(client=>query.trim().length>=2?client.parties({q:query.trim()}):Promise.resolve({total:0,parties:[] as Row[],can:{}}),[query]);
  const can=(base.data?.can??{}) as Row,unitRow=chosen.data?.unit as Row|null|undefined,unitName=String(unitRow?.label??f.unitLabel),buildingName=unitRow?String((isAr?unitRow.building:unitRow.building_en)??''):f.buildingLabel;
  // The unit's last rent and cycle are a starting value the person can change, taken once per unit; a unit still let
  // (the next tenant) also moves the start to the day it is free.
- useEffect(()=>{if(unitRow&&f.prefilledFor!==f.unit&&String(unitRow.id)===f.unit)set(old=>old.prefilledFor===old.unit?old:({...old,prefilledFor:old.unit,annual_rent:old.annual_rent||(unitRow.last_rent!=null?String(unitRow.last_rent):''),payment_cycle:unitRow.last_cycle?String(unitRow.last_cycle):old.payment_cycle,...(unitRow.free_from&&old.starts_on<String(unitRow.free_from)?{starts_on:String(unitRow.free_from)}:{})}));},[unitRow,f.prefilledFor,f.unit,set]);
+ useEffect(()=>{if(unitRow&&f.prefilledFor!==f.unit&&String(unitRow.id)===f.unit)set(old=>{if(old.prefilledFor===old.unit)return old;const rent=old.annual_rent?null:unitRow.last_rent!=null?String(unitRow.last_rent):null;return {...old,prefilledFor:old.unit,annual_rent:rent??old.annual_rent,...(rent!=null?{rentFrom:old.unit,rentValue:rent}:{}),payment_cycle:unitRow.last_cycle?String(unitRow.last_cycle):old.payment_cycle,...(unitRow.free_from&&old.starts_on<String(unitRow.free_from)?{starts_on:String(unitRow.free_from),startFrom:old.unit}:{})};});},[unitRow,f.prefilledFor,f.unit,set]);
  const steps:readonly (readonly [string,string,string])[]=presetUnit?[['tenant','المستأجر','Tenant'],['details','التفاصيل','Details'],['review','المراجعة','Review']]:[['tenant','المستأجر','Tenant'],['building','المبنى','Building'],['unit','الوحدة','Unit'],['details','التفاصيل','Details'],['review','المراجعة','Review']];
  const at=steps[Math.min(f.step,steps.length-1)]?.[0]??'tenant',ends=f.period==='other'?f.ends_on:leaseEndDay(f.starts_on,f.period),each=perPayment(f.annual_rent,f.payment_cycle),showEjar=!!can.approve&&!!can.ejar;
  const windowDays=Number(base.data?.next_tenant_days??90),freeFrom=unitRow?.free_from&&String(unitRow.id)===f.unit?String(unitRow.free_from):'';
@@ -115,17 +125,17 @@ export function CreateLeaseTask({unit:presetUnit='',onClose,onOpenLease}:{/** A 
    <p className="pm-standard__note">{can.add_person?t('لم تجده؟ اكتب اسمه واختر «إضافة» ليُضاف إلى سجل الأشخاص، وأكمل بياناته لاحقاً.','Not listed? Type the name and choose Add: they join People, and you complete their details later.'):t('المستأجر شخص في سجل الأشخاص.','The tenant is a person in People.')}</p>
   </PmCard>}
   {at==='building'&&<PmCard title={t('المبنى','Building')}>
-   <SearchPicker noRecent label={t('المبنى','Building')} value={f.building} valueLabel={f.buildingLabel} onChange={(building,option)=>change({building,buildingLabel:option.label,unit:'',unitLabel:''})}
+   <SearchPicker noRecent label={t('المبنى','Building')} value={f.building} valueLabel={f.buildingLabel} onChange={(building,option)=>{if(building===f.building)return;chooseUnit('','');change({building,buildingLabel:option.label});}}
     options={[...((base.data?.buildings??[]) as Row[]).map(b=>({value:String(b.id),label:String((isAr?b.name:b.name_en)??''),keywords:[b.name,b.name_en,b.district].filter(Boolean).join(' '),description:buildingCounts(b),disabled:!Number(b.available)&&!Number(b.soon)})),...(Number(base.data?.unbuilt)>0?[{value:NO_BUILDING,label:t('وحدات بلا مبنى','Units without a building'),description:t(`${base.data?.unbuilt} متاحة أو تفرغ قريباً`,`${base.data?.unbuilt} available or freeing soon`)}]:[])]}
     placeholder={t('اختر المبنى','Choose the building')}/>
-   <p className="pm-standard__note">{t(`المتاحة: وحدات شاغرة ليس عليها عقد. «تفرغ قريباً»: وحدات ينتهي عقدها خلال ${windowDays} يوماً، لعقد المستأجر التالي. مبنى بلا وحدة منها يظهر ولا يُختار.`,`Available: vacant units with no lease. Freeing soon: units whose lease ends within ${windowDays} days, for the next tenant. A building with neither is listed but cannot be chosen.`)}</p>
+   <p className="pm-standard__note">{t(`المتاحة: وحدات شاغرة ليس عليها عقد. «تفرغ قريباً»: وحدات ينتهي عقدها خلال ${windowDays} يوماً، لعقد المستأجر التالي. مبنى ليس فيه وحدة متاحة ولا تفرغ قريباً يظهر ولا يُختار.`,`Available: vacant units with no lease. Freeing soon: units whose lease ends within ${windowDays} days, for the next tenant. A building with neither is listed but cannot be chosen.`)}</p>
   </PmCard>}
   {at==='unit'&&<PmCard title={t('الوحدة','Unit')}>
    <p><bdi>{f.buildingLabel}</bdi></p>
    {units.error?<RevealedFailureBanner placement="in-place" message={units.error} attempt={1} onRetry={units.retry}/>:!units.data?<p role="status">{t('جارٍ قراءة الوحدات…','Reading the units…')}</p>:
-    ((units.data.units??[]) as Row[]).length?<SearchPicker noRecent label={t('الوحدة','Unit')} value={f.unit} valueLabel={f.unitLabel} onChange={(unit,option)=>{const row=((units.data?.units??[]) as Row[]).find(u=>String(u.id)===unit);change({unit,unitLabel:option.label,prefilledFor:'',...(row?.free_from?{starts_on:String(row.free_from)}:{})});}} options={((units.data.units??[]) as Row[]).map(u=>({value:String(u.id),label:String(u.label??''),description:u.free_from?t(`يفرغ في ${pmDay(String(u.free_from),language)}`,`Free on ${pmDay(String(u.free_from),language)}`):undefined}))} placeholder={t('اختر الوحدة','Choose the unit')}/>
+    ((units.data.units??[]) as Row[]).length?<SearchPicker noRecent label={t('الوحدة','Unit')} value={f.unit} valueLabel={f.unitLabel} onChange={(unit,option)=>chooseUnit(unit,option.label,((units.data?.units??[]) as Row[]).find(u=>String(u.id)===unit))} options={((units.data.units??[]) as Row[]).map(u=>({value:String(u.id),label:String(u.label??''),description:u.free_from?t(`تفرغ في ${pmDay(String(u.free_from),language)}`,`Free on ${pmDay(String(u.free_from),language)}`):undefined}))} placeholder={t('اختر الوحدة','Choose the unit')}/>
     :<p className="pm-standard__note" role="status">{t('لا توجد وحدة متاحة في هذا المبنى الآن. اختر مبنى آخر.','No unit in this building is available now. Choose another building.')}</p>}
-   <p className="pm-standard__note">{t(`تظهر الوحدات الشاغرة التي ليس عليها عقد، والوحدات التي ينتهي عقدها خلال ${windowDays} يوماً (يبدأ العقد الجديد يوم تفرغ).`,`Listed: vacant units with no lease, and units whose lease ends within ${windowDays} days (the new lease starts the day it is free).`)}</p>
+   <p className="pm-standard__note">{t(`تظهر الوحدات الشاغرة التي ليس عليها عقد، والوحدات التي ينتهي عقدها خلال ${windowDays} يوماً (يبدأ العقد الجديد يوم تفرغ الوحدة أو بعده).`,`Listed: vacant units with no lease, and units whose lease ends within ${windowDays} days (the new lease starts the day it is free or later).`)}</p>
   </PmCard>}
   {at==='details'&&<PmCard title={t('التفاصيل','Details')}>
    {chosen.error&&<RevealedFailureBanner placement="in-place" message={chosen.error} attempt={1} onRetry={chosen.retry}/>}

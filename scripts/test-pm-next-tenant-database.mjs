@@ -134,8 +134,8 @@ await check('fixture: a building of four units under an agreement that lets the 
   S.owner = (await call(U.boss, 'app_pm_party_action', 'save', { name_en: 'Owner Next', phone: '0544300001' })).id;
   for (const n of [1, 2, 3, 4]) S['t' + n] = (await call(U.boss, 'app_pm_party_action', 'save', { name_en: 'Tenant Next ' + n, phone: '054430001' + n })).id;
   S.b = (await call(U.boss, 'app_pm_property_action', 'building_save', { name_en: 'Next Court', manager_user_id: U.mgr1 })).id;
-  for (const n of [1, 2, 3, 4]) S['n' + n] = (await call(U.boss, 'app_pm_property_action', 'unit_save', { label: 'Next ' + n, building_id: S.b, manager_user_id: U.mgr1 })).id;
-  const units = [S.n1, S.n2, S.n3, S.n4];
+  for (const n of [1, 2, 3, 4, 5]) S['n' + n] = (await call(U.boss, 'app_pm_property_action', 'unit_save', { label: 'Next ' + n, building_id: S.b, manager_user_id: U.mgr1 })).id;
+  const units = [S.n1, S.n2, S.n3, S.n4, S.n5];
   for (const unit of units) await call(U.boss, 'app_pm_property_action', 'ownership_add', { pm_unit_id: unit, party_id: S.owner, share: '100', effective_from: '2025-01-01' });
   S.a = (await call(U.boss, 'app_pm_agreement_action', 'save', { number: 'MA-NX1', owner_party_id: S.owner, starts_on: '2025-01-01', units,
     terms: { fee_basis: 'percent_of_collected', fee_percent: '8', vat_percent: '0', can_collect_rent: true, can_sign_leases: true } })).id;
@@ -146,6 +146,7 @@ await check('fixture: a building of four units under an agreement that lets the 
   S.l1 = await running(S.n1, S.t1, 'L-NX-1', day(60));
   S.l2 = await running(S.n2, S.t2, 'L-NX-2', day(91));
   S.l3 = await running(S.n3, S.t3, 'L-NX-3', day(60));
+  S.l5 = await running(S.n5, S.t1, 'L-NX-5', day(300));
 });
 
 await check('the window is a property setting, 90 days by default', async () => {
@@ -225,6 +226,46 @@ await check('the setting: saved under pm.settings, 0 to 365 whole days, and it m
   await call(U.boss, 'app_pm_settings_save', { next_tenant_days: 90 });
 });
 
+await check('a lease terminated early still holds the unit until move-out: the next lease is lined up from its end day (BW-1)', async () => {
+  assert.ok(!(await call(U.boss, 'app_pm_lease_create_options', S.b, null)).units.some((u) => u.id === S.n5), 'a lease ending in 300 days: not offered');
+  // Notice given: terminated with an end day in 30 days; the keys are not back yet.
+  await db.query(`update app_pm_leases set status = 'terminated', ended_on = $2 where id = $1`, [S.l5, day(30)]);
+  await db.query('select app_private.pm_refresh_lease_state($1)', [S.n5]);
+  assert.equal(await scalar('select occupancy from app_pm_units where id = $1', [S.n5]), 'occupied');
+  const o = await call(U.boss, 'app_pm_lease_create_options', S.b, null);
+  assert.equal(o.units.find((u) => u.id === S.n5)?.free_from, day(31), 'offered, free the day after the early end');
+  assert.equal(await refusal(U.boss, 'app_pm_lease_create', terms({ pm_unit_id: S.n5, party_id: S.t4, starts_on: day(20), ends_on: day(400) })), 'starts_before_free');
+  // Approval counts it too: a lease drafted to start before that end day is refused when approved.
+  await db.query(`update app_pm_leases set ended_on = $2 where id = $1`, [S.l5, day(10)]);
+  let made;
+  await asAgent(async () => { made = await call(U.leasing, 'app_pm_lease_create', terms({ pm_unit_id: S.n5, party_id: S.t4, starts_on: day(11), ends_on: day(400) })); });
+  assert.equal(made.status, 'submitted');
+  await db.query(`update app_pm_leases set ended_on = $2 where id = $1`, [S.l5, day(30)]);
+  assert.equal(await refusal(U.boss, 'app_pm_leasing_action', 'version_approve', { lease_id: made.id }), 'lease_overlap');
+  // Once the tenant has moved out, the old lease no longer holds the unit.
+  await db.query(`update app_pm_leases set moved_out_at = now() where id = $1`, [S.l5]);
+  await call(U.boss, 'app_pm_leasing_action', 'version_approve', { lease_id: made.id });
+  assert.equal(await scalar('select status from app_pm_leases where id = $1', [made.id]), 'approved');
+});
+
+await check('a tenant who stayed past the lease end is not lined up behind (RV-01); an old ended lease on a vacant unit blocks nothing', async () => {
+  await db.query('update app_pm_leases set ends_on = $2 where id = $1', [S.l2, day(-5)]);
+  assert.ok(!(await call(U.boss, 'app_pm_lease_create_options', S.b, null)).units.some((u) => u.id === S.n2), 'its free day has passed: not offered');
+  assert.equal(await refusal(U.boss, 'app_pm_lease_create', terms({ pm_unit_id: S.n2, party_id: S.t4, starts_on: day(-4), ends_on: day(360) })), 'unit_in_use');
+  assert.equal(await refusal(U.boss, 'app_pm_lease_create', terms({ pm_unit_id: S.n2, party_id: S.t4, starts_on: day(5), ends_on: day(360) })), 'unit_in_use');
+  // The unit checks still come before the terms, as before this release.
+  assert.equal(await refusal(U.boss, 'app_pm_lease_create', terms({ pm_unit_id: S.n2, party_id: S.t4, starts_on: day(5), ends_on: day(1) })), 'unit_in_use');
+  // A vacant unit whose old lease ended long ago with no move-out recorded (as imports often are) is offered as before.
+  await db.query(`insert into app_pm_leases(workspace_id, pm_unit_id, number, starts_on, ends_on, status, ended_on, created_by, updated_by)
+    values ($1, $2, 'L-OLD-4', $3, $4, 'ended', $4, $5, $5)`, [await ws('property'), S.n4, day(-500), day(-100), U.boss]);
+  await db.query('select app_private.pm_refresh_lease_state($1)', [S.n4]);
+  const o = await call(U.boss, 'app_pm_lease_create_options', S.b, null);
+  const n4 = o.units.find((u) => u.id === S.n4);
+  assert.ok(n4 && n4.free_from === null, 'still offered as vacant');
+  const made = await call(U.boss, 'app_pm_lease_create', terms({ pm_unit_id: S.n4, party_id: S.t4, starts_on: day(1), ends_on: day(365) }));
+  assert.equal(made.status, 'approved');
+});
+
 await check('People at own and team scope: a contractor on a repair of a managed unit or building; others stay hidden; all unchanged', async () => {
   const W = await ws('property');
   const contractor = async (name) => scalar(`insert into app_pm_parties(workspace_id, kind, name_en, is_contractor, created_by) values ($1, 'organisation', $2, true, $3) returning id`, [W, name, U.boss]);
@@ -237,7 +278,9 @@ await check('People at own and team scope: a contractor on a repair of a managed
   await repair(S.far, S.b2, S.c2, 'Leak in Far 1');           // a unit another manager manages
   await repair(null, S.b, S.c3, 'Lift in Next Court');        // a building mgr1 manages, as a whole
   await repair(null, S.b2, S.c4, 'Lift in Far Court');        // a building another manager manages
-  // c5 is on no repair.
+  // c5 is on no repair; c6 only on a cancelled one.
+  S.c6 = await contractor('Contractor c6');
+  await db.query(`insert into app_pm_requests(workspace_id, pm_unit_id, building_id, source, title, contractor_party_id, status) values ($1, $2, $3, 'staff', 'Cancelled leak', $4, 'cancelled')`, [W, S.n1, S.b, S.c6]);
   const setScope = async (scope) => db.query(`update app_workspace_role_permissions set scope = $2 where role_id = $1 and permission_key = 'pm.parties.view'`, [await roleId('property_manager'), scope]);
   const ids = async (user) => new Set((await call(user, 'app_pm_parties', {}, 500, 0)).parties.map((r) => r.id));
   const visible = async (user, id) => (await sqlAs(user, `select app_private.pm_party_visible(p) v from app_pm_parties p where p.id = $1`, [id]))[0].v;
@@ -249,16 +292,16 @@ await check('People at own and team scope: a contractor on a repair of a managed
     }
   };
   await setScope('own');
-  await expect('own', { c1: true, c2: false, c3: true, c4: false, c5: false });
+  await expect('own', { c1: true, c2: false, c3: true, c4: false, c5: false, c6: false });
   // A team led by the property manager, with the other manager in it.
   const team = await scalar(`insert into app_workspace_teams(workspace_id, name_en, name_ar, leader_user_id) values ($1, 'Next team', 'فريق', $2) returning id`, [W, U.mgr1]);
   await member('property', U.acct);
   await db.query('update app_workspace_members set team_id = $3 where workspace_id = $1 and user_id = $2', [W, U.acct, team]);
   await db.query('update app_workspace_members set team_id = $3 where workspace_id = $1 and user_id = $2', [W, U.mgr1, team]);
   await setScope('team');
-  await expect('team', { c1: true, c2: true, c3: true, c4: true, c5: false });
+  await expect('team', { c1: true, c2: true, c3: true, c4: true, c5: false, c6: false });
   await setScope('all');
-  await expect('all', { c1: true, c2: true, c3: true, c4: true, c5: true });
+  await expect('all', { c1: true, c2: true, c3: true, c4: true, c5: true, c6: true });
   await setScope('own');
   assert.equal(await refusal(U.none, 'app_pm_parties', {}, 500, 0), 'permission_required', 'no role, no list');
   assert.equal(await visible(U.none, S.c1), false, 'no role, no single read');
@@ -287,7 +330,7 @@ await check('the People list still shows exactly what pm_party_visible and pm_pa
 });
 
 await check('the helpers are closed to callers; the public functions keep their grants', async () => {
-  for (const fn of ['app_private.pm_unit_free_from(public.app_pm_units)', 'app_private.pm_next_tenant_days()', 'app_private.pm_unit_freeing(public.app_pm_units, integer)']) {
+  for (const fn of ['app_private.pm_lease_holds_unit(public.app_pm_leases)', 'app_private.pm_unit_free_from(public.app_pm_units)', 'app_private.pm_next_tenant_days()', 'app_private.pm_unit_freeing(public.app_pm_units, date, integer)']) {
     assert.equal(await scalar(`select has_function_privilege('authenticated', '${fn}', 'execute')`), false, fn);
   }
   for (const fn of ['app_pm_lease_create_options(uuid, uuid, boolean)', 'app_pm_lease_create(jsonb)', 'app_pm_settings_save(jsonb)', 'app_pm_parties(jsonb, integer, integer)']) {

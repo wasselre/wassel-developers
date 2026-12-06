@@ -6,12 +6,16 @@
 --    The new lease must start after the day the unit becomes free; the database refuses an earlier start
 --    (starts_before_free), and the overlap check at approval stays as a second wall. A unit with a lease being prepared
 --    (a draft, also one for the next tenant) is refused as before (unit_has_draft). Same key pm.leasing.create_lease.
+--    A lease ended or terminated early still holds the unit until its tenant moves out, so the next lease can be lined up
+--    from its end day, and approval's overlap check counts it too.
 -- 2. Contractors in People (BW-D-03, option B). At own or team scope, pm_party_visible and the set-based
 --    app_pm_parties also show a contractor on a repair of a unit, or of a building for a building-level repair, that
---    the person (or, for team, their team) manages: the unit's manager, else its building's. No new key.
+--    the person (or, for team, their team) manages: the unit's manager, else its building's. A cancelled repair does not
+--    count. No new key.
 --
 -- Additive and backward compatible: no table change, no company data; functions keep their signatures.
 BEGIN;
+SET LOCAL lock_timeout = '5s';
 
 -- ---------------------------------------------------------------- the window setting
 -- The same defaults as 20261103100000_property_management_foundations.sql, plus next_tenant_days.
@@ -72,31 +76,48 @@ BEGIN
 END $$;
 
 -- ---------------------------------------------------------------- next tenant
--- The day a unit with approved or running leases becomes free: the day after the last of them ends (or ended early).
--- NULL when it has none, when one has no end, or when a lease is being prepared on it.
+-- The leases that still hold a unit: approved or running, and one already ended or terminated (often early, on notice)
+-- whose tenant has not moved out yet (BW-1).
+CREATE OR REPLACE FUNCTION app_private.pm_lease_holds_unit(l public.app_pm_leases) RETURNS boolean
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT l.status IN ('approved', 'active') OR (l.status IN ('ended', 'terminated') AND l.moved_out_at IS NULL) $$;
+
+-- The day a unit held by a lease becomes free: the day after the last such lease ends (its ended_on when ended early).
+-- An ended lease with no move-out recorded holds it only while the unit is not recorded vacant (older leases and imports
+-- often have no move-out). NULL when none holds it, when one has no end, or when a lease is being prepared on it.
 CREATE OR REPLACE FUNCTION app_private.pm_unit_free_from(u public.app_pm_units) RETURNS date
-LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
+LANGUAGE sql STABLE SET search_path = pg_catalog, public, app_private, pg_temp AS $$
   SELECT CASE WHEN u.status <> 'active' OR EXISTS (SELECT 1 FROM public.app_pm_leases l WHERE l.pm_unit_id = u.id AND l.status = 'draft') THEN NULL
     ELSE (SELECT max(coalesce(l.ended_on, l.ends_on)) + 1 FROM public.app_pm_leases l
-           WHERE l.pm_unit_id = u.id AND l.status IN ('approved', 'active')
+           WHERE l.pm_unit_id = u.id AND (l.status IN ('approved', 'active') OR (app_private.pm_lease_holds_unit(l) AND u.occupancy <> 'vacant'))
           HAVING count(*) > 0 AND bool_and(coalesce(l.ended_on, l.ends_on) IS NOT NULL)) END
 $$;
+
+-- The same overlap as 20261103100200_property_management_leasing.sql, plus a lease ended or terminated whose tenant has
+-- not moved out: until the keys are back it holds the unit up to its end day (BW-1).
+CREATE OR REPLACE FUNCTION app_private.pm_lease_overlap(p_unit uuid, p_lease uuid, p_from date, p_to date) RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+  SELECT l.number FROM public.app_pm_leases l
+   WHERE l.pm_unit_id = p_unit AND l.id <> p_lease AND app_private.pm_lease_holds_unit(l)
+     AND l.starts_on <= p_to AND coalesce(l.ended_on, l.ends_on) >= p_from
+   ORDER BY l.starts_on LIMIT 1 $$;
 
 -- The window, in days, before a unit becomes free in which the next lease can be made.
 CREATE OR REPLACE FUNCTION app_private.pm_next_tenant_days() RETURNS integer
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
   SELECT least(greatest(coalesce(app_private.pm_num(app_private.pm_settings()->>'next_tenant_days'), 90), 0), 365)::integer $$;
 
--- A unit freeing within the window: its free day, else NULL.
-CREATE OR REPLACE FUNCTION app_private.pm_unit_freeing(u public.app_pm_units, p_days integer) RETURNS date
+-- A unit freeing within the window: its free day, else NULL. Only while its lease still runs to today or later: a tenant
+-- who stayed past the end is not lined up behind (RV-01); that lease is ended first. Today is read once by the caller.
+CREATE OR REPLACE FUNCTION app_private.pm_unit_freeing(u public.app_pm_units, p_today date, p_days integer) RETURNS date
 LANGUAGE sql STABLE SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-  SELECT f FROM (SELECT app_private.pm_unit_free_from(u) AS f) x WHERE f IS NOT NULL AND f - 1 <= app_private.pm_today() + p_days $$;
+  SELECT f FROM (SELECT app_private.pm_unit_free_from(u) AS f) x WHERE f IS NOT NULL AND f > p_today AND f - 1 <= p_today + p_days $$;
 
 -- The same options as 20261206200000_pm_lease_create_direct.sql. Each building also counts its units freeing within
 -- the window (`soon`), the unit list adds them with `free_from`, and the chosen unit says when it is free.
 CREATE OR REPLACE FUNCTION public.app_pm_lease_create_options(p_building uuid DEFAULT NULL, p_unit uuid DEFAULT NULL, p_unbuilt boolean DEFAULT false) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-DECLARE ws uuid := app_private.pm_ws(); u public.app_pm_units; last_ public.app_pm_lease_versions; days integer;
+DECLARE ws uuid := app_private.pm_ws(); u public.app_pm_units; last_ public.app_pm_lease_versions; days integer; today date := app_private.pm_today();
 BEGIN
   PERFORM app_private.pm_require('pm.leasing.create_lease');
   -- The person must be able to open the lease they create (as lease_draft and version_approve require).
@@ -113,26 +134,26 @@ BEGIN
     'buildings', (SELECT coalesce(jsonb_agg(x ORDER BY x->>'name'), '[]'::jsonb) FROM (
       SELECT jsonb_build_object('id', b.id, 'name', coalesce(nullif(b.name_ar, ''), b.name_en), 'name_en', coalesce(nullif(b.name_en, ''), b.name_ar),
         'district', b.district, 'units', count(s.id), 'available', count(s.id) FILTER (WHERE app_private.pm_unit_available(s)),
-        'soon', count(s.id) FILTER (WHERE NOT app_private.pm_unit_available(s) AND app_private.pm_unit_freeing(s, days) IS NOT NULL)) x
+        'soon', count(s.id) FILTER (WHERE NOT app_private.pm_unit_available(s) AND app_private.pm_unit_freeing(s, today, days) IS NOT NULL)) x
         FROM public.app_pm_buildings b JOIN public.app_pm_units s ON s.building_id = b.id AND s.status = 'active' AND s.workspace_id = ws
        WHERE b.workspace_id = ws AND app_private.pm_sees('pm.properties.view', NULL, s.id)
        GROUP BY b.id) y),
     -- Units with no building are offered on their own.
-    'unbuilt', (SELECT count(*) FILTER (WHERE app_private.pm_unit_available(s) OR app_private.pm_unit_freeing(s, days) IS NOT NULL) FROM public.app_pm_units s
+    'unbuilt', (SELECT count(*) FILTER (WHERE app_private.pm_unit_available(s) OR app_private.pm_unit_freeing(s, today, days) IS NOT NULL) FROM public.app_pm_units s
        WHERE s.workspace_id = ws AND s.status = 'active' AND s.building_id IS NULL AND app_private.pm_sees('pm.properties.view', NULL, s.id)),
     -- The available and freeing units of one building, or (p_unbuilt, or a unit with no building chosen) of no building.
     'units', CASE WHEN p_building IS NULL AND p_unit IS NULL AND NOT coalesce(p_unbuilt, false) THEN '[]'::jsonb ELSE (SELECT coalesce(jsonb_agg(jsonb_build_object('id', s.id,
         'label', app_private.pm_unit_facts(s)->>'label', 'building_id', s.building_id, 'facts', app_private.pm_unit_facts(s),
         'free_from', CASE WHEN app_private.pm_unit_available(s) THEN NULL ELSE ff END)
         ORDER BY app_private.pm_unit_facts(s)->>'label'), '[]'::jsonb)
-      FROM public.app_pm_units s CROSS JOIN LATERAL (SELECT app_private.pm_unit_freeing(s, days) AS ff) z
+      FROM public.app_pm_units s CROSS JOIN LATERAL (SELECT app_private.pm_unit_freeing(s, today, days) AS ff) z
        WHERE s.workspace_id = ws AND (app_private.pm_unit_available(s) OR z.ff IS NOT NULL) AND app_private.pm_sees('pm.properties.view', NULL, s.id)
        AND (CASE WHEN p_building IS NULL THEN s.building_id IS NULL ELSE s.building_id = p_building END)) END,
     'unit', CASE WHEN u.id IS NULL THEN NULL ELSE jsonb_build_object('id', u.id, 'label', app_private.pm_unit_facts(u)->>'label', 'building_id', u.building_id,
       'building', (SELECT coalesce(nullif(b.name_ar, ''), b.name_en) FROM public.app_pm_buildings b WHERE b.id = u.building_id),
       'building_en', (SELECT coalesce(nullif(b.name_en, ''), b.name_ar) FROM public.app_pm_buildings b WHERE b.id = u.building_id),
-      'available', app_private.pm_unit_available(u) OR app_private.pm_unit_freeing(u, days) IS NOT NULL,
-      'free_from', CASE WHEN app_private.pm_unit_available(u) THEN NULL ELSE app_private.pm_unit_freeing(u, days) END,
+      'available', app_private.pm_unit_available(u) OR app_private.pm_unit_freeing(u, today, days) IS NOT NULL,
+      'free_from', CASE WHEN app_private.pm_unit_available(u) THEN NULL ELSE app_private.pm_unit_freeing(u, today, days) END,
       'occupancy', u.occupancy, 'lease_state', u.lease_state,
       'last_rent', last_.annual_rent, 'last_cycle', last_.payment_cycle,
       'my_latest_lease', (SELECT jsonb_build_object('id', l.id, 'number', l.number, 'status', l.status, 'created_at', l.created_at,
@@ -161,12 +182,13 @@ BEGIN
   IF u.lease_state = 'draft' OR EXISTS (SELECT 1 FROM public.app_pm_leases z WHERE z.pm_unit_id = u.id AND z.status = 'draft') THEN
     RAISE EXCEPTION 'unit_has_draft: This unit already has a lease being prepared' USING ERRCODE = 'WS409';
   END IF;
-  terms := app_private.pm_version_check(p);
-  IF EXISTS (SELECT 1 FROM public.app_pm_leases z WHERE z.pm_unit_id = u.id AND z.status IN ('approved', 'active')) THEN
+  -- Held by a lease: approved or running, or ended with the tenant still recorded in the unit (BW-1).
+  IF EXISTS (SELECT 1 FROM public.app_pm_leases z WHERE z.pm_unit_id = u.id
+              AND (z.status IN ('approved', 'active') OR (app_private.pm_lease_holds_unit(z) AND u.occupancy <> 'vacant'))) THEN
     -- The next tenant: only within the window, and starting after the unit is free.
-    free_from := app_private.pm_unit_freeing(u, app_private.pm_next_tenant_days());
+    free_from := app_private.pm_unit_freeing(u, app_private.pm_today(), app_private.pm_next_tenant_days());
     IF free_from IS NULL THEN RAISE EXCEPTION 'unit_in_use: This unit has a lease' USING ERRCODE = 'WS409'; END IF;
-    IF (terms->>'starts_on')::date < free_from THEN
+    IF app_private.pm_date(p->>'starts_on') < free_from THEN
       RAISE EXCEPTION 'starts_before_free: The new lease must start on or after %, the day the unit is free', to_char(free_from, 'YYYY-MM-DD') USING ERRCODE = 'WS409';
     END IF;
   ELSE
@@ -176,6 +198,7 @@ BEGIN
   IF party IS NULL OR NOT EXISTS (SELECT 1 FROM public.app_pm_parties z WHERE z.id = party AND z.workspace_id = ws AND z.status = 'active') THEN
     RAISE EXCEPTION 'party_not_found: Choose the tenant' USING ERRCODE = 'WS404';
   END IF;
+  terms := app_private.pm_version_check(p);
   ejar := upper(btrim(coalesce(p->>'ejar_number', '')));
   IF ejar <> '' THEN
     PERFORM app_private.pm_require('pm.ejar.record');
@@ -222,6 +245,8 @@ BEGIN
 END $$;
 
 -- ---------------------------------------------------------------- contractors in People (BW-D-03, option B)
+CREATE INDEX IF NOT EXISTS app_pm_requests_contractor ON public.app_pm_requests(contractor_party_id) WHERE contractor_party_id IS NOT NULL;
+
 -- The same rules as 20261103100200_property_management_leasing.sql, plus a contractor on a repair the person (or their
 -- team) manages. app_pm_parties below applies the same rules to the list; a change to one must be made to both.
 CREATE OR REPLACE FUNCTION app_private.pm_party_visible(p_party public.app_pm_parties) RETURNS boolean
@@ -239,7 +264,7 @@ BEGIN
       -- A contractor on a repair of a unit they manage, or of a building they manage for a building-level repair.
       OR (p_party.is_contractor AND me IS NOT NULL AND EXISTS (SELECT 1 FROM public.app_pm_requests r
             LEFT JOIN public.app_pm_buildings b ON r.pm_unit_id IS NULL AND b.id = r.building_id
-           WHERE r.contractor_party_id = p_party.id AND r.workspace_id = p_party.workspace_id
+           WHERE r.contractor_party_id = p_party.id AND r.workspace_id = p_party.workspace_id AND r.status <> 'cancelled'
              AND CASE WHEN r.pm_unit_id IS NOT NULL THEN app_private.pm_sees('pm.parties.view', NULL, r.pm_unit_id)
                       ELSE b.manager_user_id = me OR (sc = 'team' AND b.manager_user_id = ANY(ARRAY(SELECT app_private.team_user_ids(p_party.workspace_id)))) END));
 END $$;
@@ -274,7 +299,7 @@ BEGIN
                      WHERE lp.party_id = p.id AND l.pm_unit_id = ANY(mine))
          OR EXISTS (SELECT 1 FROM public.app_pm_enquiries e WHERE e.party_id = p.id
                      AND (e.assigned_to = me OR (sc = 'team' AND e.assigned_to = ANY(team)) OR e.pm_unit_id = ANY(mine)))
-         OR (p.is_contractor AND EXISTS (SELECT 1 FROM public.app_pm_requests r WHERE r.contractor_party_id = p.id AND r.workspace_id = ws
+         OR (p.is_contractor AND EXISTS (SELECT 1 FROM public.app_pm_requests r WHERE r.contractor_party_id = p.id AND r.workspace_id = ws AND r.status <> 'cancelled'
                      AND (r.pm_unit_id = ANY(mine) OR (r.pm_unit_id IS NULL AND r.building_id = ANY(my_buildings))))))))
        AND (needle = '' OR position(needle IN lower(coalesce(p.name_ar, '') || ' ' || coalesce(p.name_en, '') || ' ' || coalesce(p.email, ''))) > 0
          OR (char_length(digits) >= 4 AND coalesce(p.phone, '') LIKE '%' || digits || '%'))),
@@ -289,8 +314,8 @@ BEGIN
   RETURN jsonb_build_object('total', coalesce(total, 0), 'parties', rows, 'can', jsonb_build_object('manage', manage, 'identity', ident));
 END $$;
 
-REVOKE ALL ON FUNCTION app_private.pm_unit_free_from(public.app_pm_units), app_private.pm_next_tenant_days(),
-  app_private.pm_unit_freeing(public.app_pm_units, integer) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION app_private.pm_lease_holds_unit(public.app_pm_leases), app_private.pm_unit_free_from(public.app_pm_units), app_private.pm_next_tenant_days(),
+  app_private.pm_unit_freeing(public.app_pm_units, date, integer) FROM PUBLIC, anon, authenticated;
 
 NOTIFY pgrst, 'reload schema';
 COMMIT;

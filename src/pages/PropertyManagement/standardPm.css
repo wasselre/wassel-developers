@@ -1,12 +1,14 @@
 .pm-standard { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--standard-space-16); min-width:0; color:var(--standard-shade); font-size:var(--standard-text-16); line-height:var(--standard-line-paragraph); }
 .pm-standard__card { display:grid; align-content:start; gap:var(--standard-space-12); min-width:0; padding:var(--standard-space-16); border:1px solid var(--standard-sand); border-radius:var(--standard-radius-16); background:var(--standard-white); }
 .pm-standard__head { display:flex; flex-wrap:wrap; align-items:center; gap:var(--standard-space-12); justify-content:space-between; min-width:0; }
-.pm-standard__head h2 { font-size:var(--standard-text-18); color:var(--standard-earth); font-weight:600; margin:0; }
+.pm-standard__head h2 { font-size:var(--standard-text-20); color:var(--standard-earth); font-weight:600; margin:0; }
 .pm-standard__form { display:grid; gap:var(--standard-space-16); min-width:0; border:0; margin:0; padding:0; }
 .pm-standard__actions { display:flex; align-items:center; flex-wrap:wrap; gap:var(--standard-space-12); }
 .pm-standard__note { margin:0; color:var(--standard-shade); font-size:var(--standard-text-14); overflow-wrap:anywhere; }
 .pm-standard__text { white-space:pre-wrap; overflow-wrap:anywhere; }
-.pm-standard__grid { display:grid; gap:var(--standard-space-12) var(--standard-space-16); grid-template-columns:repeat(auto-fill,minmax(min(100%,13rem),1fr)); }
+.pm-standard__grid { display:grid; gap:var(--standard-space-16); grid-template-columns:repeat(2,minmax(0,1fr)); }
+/* A card's facts (a description list) fill as many columns as fit; form boxes keep two columns. */
+dl.pm-standard__grid { gap:var(--standard-space-12) var(--standard-space-16); grid-template-columns:repeat(auto-fill,minmax(min(100%,8rem),1fr)); }
 .pm-standard__bottom-space { height:calc(72px + var(--standard-phone-action-extra,0px)); }
 @media(max-width:767px){ .pm-standard__grid { grid-template-columns:minmax(0,1fr); } }
 /* The agreement list's title-row tools and the agreement record's next-step card (L1.2, L2.2), as on Properties. */
@@ -25,16 +27,22 @@
 /* A page's cards often sit inside the read's screen state (ScreenState wraps them in its content box), so that box keeps
    the page's gap between cards, and on a board it is the board's grid. */
 .pm-standard > .standard-screen-state > .standard-screen-state__content:where(:not([hidden])) { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--standard-space-16); min-width:0; }
-@media(min-width:768px){
+/* The board decides its columns from its own width, not the window's, so the app's side menu or a narrow page never
+   squeezes a side card (UI-1): twelve columns from 900 px of board (a small card is then at least 288 px), six from
+   700 px where only medium cards share a row, and one below. A tall card spans two rows, so small side cards stack
+   beside it. */
+.pm-standard--board { container:pm-board / inline-size; }
+@container pm-board (min-width: 700px) {
   .pm-standard--board > .standard-screen-state > .standard-screen-state__content { grid-template-columns:repeat(6,minmax(0,1fr)); align-items:start; }
   .pm-standard--board > .standard-screen-state > .standard-screen-state__content > * { grid-column:1 / -1; }
   .pm-standard--board > .standard-screen-state > .standard-screen-state__content > [data-pm-size="medium"] { grid-column:span 3; }
 }
-@media(min-width:1024px){
+@container pm-board (min-width: 900px) {
   .pm-standard--board > .standard-screen-state > .standard-screen-state__content { grid-template-columns:repeat(12,minmax(0,1fr)); }
   .pm-standard--board > .standard-screen-state > .standard-screen-state__content > [data-pm-size="small"] { grid-column:span 4; }
   .pm-standard--board > .standard-screen-state > .standard-screen-state__content > [data-pm-size="medium"] { grid-column:span 6; }
   .pm-standard--board > .standard-screen-state > .standard-screen-state__content > [data-pm-size="wide"] { grid-column:span 8; }
+  .pm-standard--board > .standard-screen-state > .standard-screen-state__content > [data-pm-tall] { grid-row:span 2; align-self:stretch; }
 }
 /* On a phone, a card's facts (a description list, not form boxes) sit two to a row instead of one per line. */
 @media(max-width:767px){ dl.pm-standard__grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }

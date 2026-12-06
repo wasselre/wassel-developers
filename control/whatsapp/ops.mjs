@@ -55,11 +55,11 @@ async function pendingOrders({ slug, importRows, db, companySql, output, company
       const query = row.action === 'create'
         ? `INSERT INTO public.wa_line_service_orders(
              company, company_order_id, kind, phone_e164, state, queue, checklist, callback_origin, callback_key_secret_name
-           ) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9)
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7::text::jsonb,$8,$9)
            ON CONFLICT (company, company_order_id) DO NOTHING RETURNING id, state, queue`
         : `INSERT INTO public.wa_line_service_orders(
              company, company_order_id, kind, phone_e164, state, queue, checklist, callback_origin, callback_key_secret_name
-           ) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9)
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7::text::jsonb,$8,$9)
            ON CONFLICT (company, company_order_id) DO UPDATE SET state='cancelled', queue='closed', updated_at=now()
            RETURNING id, state, queue`;
       const result = await client.query(query, params);

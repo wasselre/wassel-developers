@@ -91,7 +91,7 @@ export async function collectUsage({ db, client, phones = [], settings = {} }) {
     for (const alert of alerts) {
       await db.query(
         `INSERT INTO public.wa_ops_alerts(kind, company, phone, detail)
-         SELECT $1, $2, $3, $4::jsonb
+         SELECT $1, $2, $3, $4::text::jsonb
          WHERE NOT EXISTS (
            SELECT 1 FROM public.wa_ops_alerts
             WHERE kind = $1 AND phone = $3 AND detail ->> 'day' = $5 AND resolved_at IS NULL

@@ -136,7 +136,7 @@ export async function receive({
     await db.query(
       `INSERT INTO public.wa_line_service_orders(
          company, company_order_id, kind, phone_e164, queue, checklist, callback_origin, callback_key_secret_name, requester_name
-       ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9)
+       ) VALUES ($1, $2, $3, $4, $5, $6::text::jsonb, $7, $8, $9)
        ON CONFLICT (company, company_order_id) DO NOTHING`,
       [companySlug(company), orderId, input.kind, input.phone_e164, automation ? 'automation' : 'assisted', JSON.stringify(checklist), company.callback_origin ?? null, keyReference(company), requester],
     );
@@ -188,10 +188,10 @@ export async function receive({
     }
   }
   const checklist = markSecretArrival(order, action, at);
-  await db.query('UPDATE public.wa_line_service_orders SET checklist = $2::jsonb, updated_at = now() WHERE id = $1', [order.id, JSON.stringify(checklist)]);
+  await db.query('UPDATE public.wa_line_service_orders SET checklist = $2::text::jsonb, updated_at = now() WHERE id = $1', [order.id, JSON.stringify(checklist)]);
   await db.query(
     `INSERT INTO public.wa_line_service_events(order_id, event_id, direction, kind, state, detail)
-     VALUES ($1, $2, 'inbound', $3, $4, $5::jsonb)`,
+     VALUES ($1, $2, 'inbound', $3, $4, $5::text::jsonb)`,
     [order.id, `inbound:${action}:${randomUUID()}`, `${action}_received`, order.state, JSON.stringify({ received_at: at })],
   );
   const updated = { ...order, checklist };
@@ -219,14 +219,14 @@ export function saveHelpIn(db) {
     await db.query(
       `UPDATE public.wa_line_service_orders
           SET queue = CASE WHEN queue = 'closed' THEN queue ELSE 'assisted' END,
-              automation = coalesce(automation, '{}'::jsonb) || jsonb_build_object('help', $2::jsonb),
+              automation = coalesce(automation, '{}'::jsonb) || jsonb_build_object('help', $2::text::jsonb),
               updated_at = now()
         WHERE id = $1`,
       [order.id, JSON.stringify(redact(help))],
     );
     await db.query(
       `INSERT INTO public.wa_line_service_events(order_id, event_id, direction, kind, state, detail)
-       VALUES ($1, $2, 'internal', 'automation_hand_over', $3, $4::jsonb)`,
+       VALUES ($1, $2, 'internal', 'automation_hand_over', $3, $4::text::jsonb)`,
       [order.id, `automation:help:${randomUUID()}`, order.state ?? null, JSON.stringify(redact(help))],
     );
   };
@@ -386,7 +386,7 @@ export async function advance(order, state, detail = {}, options = {}) {
   const save = async db => {
     await db.query(
       `INSERT INTO public.wa_line_service_events(order_id, event_id, direction, kind, state, detail)
-       VALUES ($1, $2, 'outbound', 'advance', $3, $4::jsonb)`,
+       VALUES ($1, $2, 'outbound', 'advance', $3, $4::text::jsonb)`,
       [order.id, eventId, state, JSON.stringify(body.detail)],
     );
     await db.query(

@@ -11,7 +11,7 @@ export async function writeProviderAudit({ db, provider, action, request, result
   };
   await db.query(
     `INSERT INTO public.wa_provider_audit(provider, action, request_summary, result, actor, at)
-     VALUES ($1, $2, $3::jsonb, $4::jsonb, $5, coalesce($6::timestamptz, now()))`,
+     VALUES ($1, $2, $3::text::jsonb, $4::text::jsonb, $5, coalesce($6::timestamptz, now()))`,
     [provider, action, JSON.stringify(entry.request_summary), JSON.stringify(entry.result), entry.actor, at ?? null],
   );
   return entry;

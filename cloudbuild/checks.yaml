@@ -1,0 +1,17 @@
+# PROBE (temporary): what a trigger checkout holds.
+options:
+  machineType: E2_HIGHCPU_32
+  logging: CLOUD_LOGGING_ONLY
+timeout: 600s
+steps:
+  - id: probe
+    name: mcr.microsoft.com/playwright:v1.63.0-noble
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        set -x
+        node --version; npm --version; which git || echo "no git"; nproc; free -m; df -h /workspace /tmp
+        ls -la /workspace | head; ls /ms-playwright || true
+        git rev-parse --is-shallow-repository; git log --oneline -3; git remote -v; git branch -a; git config --list | grep -v token | head -20
+        echo "COMMIT_SHA=$COMMIT_SHA BRANCH_NAME=$BRANCH_NAME REF_NAME=$REF_NAME"

@@ -139,14 +139,14 @@ function NewAgreement(){
  if(!allowed)return <Refused>{t('إنشاء اتفاقية يحتاج صلاحية «عرض اتفاقيات الإدارة»، ويمنحها مسؤول مساحة العمل من إعدادات الأدوار.','Creating an agreement needs the “See management agreements” permission, which a workspace administrator grants in Roles settings.')}</Refused>;
  // The database decides each save; `manage` mirrors app_pm_agreements' can.manage (pm.agreements.manage).
  return <AgreementEditor allowed={()=>manage||pmPendingDraftKeys('receipt:agreement-editor:create').length>0} onClose={close} onUnavailable={close}
-  onSaved={id=>{notifyPlaceChange();navigate(withExtras(['pm-agreements-x-adding'],{'pm-agreements-x-record':id}),{replace:true,state:location.state});}}/>;
+  onSaved={id=>{notifyPlaceChange();navigate(withExtras(['pm-agreements-x-adding'],{'pm-agreements-x-record':id},true),{replace:true,state:location.state});}}/>;
 }
 
 function ContractRequestTask({id}:{id:string}){
  const {t}=usePmText(),navigate=useNavigate(),location=useLocation(),allowed=useCanAccessPage('pm_agreements'),requests=useHas('property','pm.requests.view'),close=useCloseExtras(['pm-agreements-x-request']);
  if(!allowed||!requests)return <Refused>{t('فتح طلب التعاقد يحتاج صلاحيتي «عرض اتفاقيات الإدارة» و«عرض طلبات التعاقد»، ويمنحهما مسؤول مساحة العمل من إعدادات الأدوار.','Opening the contract request needs the “See management agreements” and “See contract requests” permissions, which a workspace administrator grants in Roles settings.')}</Refused>;
  return <ContractRequestRecord id={id} onClose={close} onChanged={notifyPlaceChange}
-  onOpenAgreement={agreement=>navigate(withExtras(['pm-agreements-x-request'],{'pm-agreements-x-record':agreement}),{replace:true,state:location.state})}/>;
+  onOpenAgreement={agreement=>navigate(withExtras(['pm-agreements-x-request'],{'pm-agreements-x-record':agreement},true),{replace:true,state:location.state})}/>;
 }
 
 function NewContractRequest(){
@@ -154,7 +154,7 @@ function NewContractRequest(){
  if(!allowed||!requests)return <Refused>{t('طلب تعاقد جديد يحتاج صلاحيتي «عرض اتفاقيات الإدارة» و«عرض طلبات التعاقد»، ويمنحهما مسؤول مساحة العمل من إعدادات الأدوار.','A new contract request needs the “See management agreements” and “See contract requests” permissions, which a workspace administrator grants in Roles settings.')}</Refused>;
  // `manage` mirrors app_pm_contract_requests' can.manage (pm.requests.manage); the database decides the save.
  return <ContractRequestEditor allowed={()=>manage} onClose={close}
-  onSaved={id=>{notifyPlaceChange();navigate(withExtras(['pm-agreements-x-requesting'],{'pm-agreements-x-request':id}),{replace:true,state:location.state});}}/>;
+  onSaved={id=>{notifyPlaceChange();navigate(withExtras(['pm-agreements-x-requesting'],{'pm-agreements-x-request':id},true),{replace:true,state:location.state});}}/>;
 }
 
 function ImportTask(){

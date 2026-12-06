@@ -296,6 +296,10 @@ async function checkAccess(page, origin, width, lang) {
   await expectAddress(page, label, /^\/property-management\/properties\?pm-agreements-x-record=a1$/, 'the record address over Properties');
   await page.getByText(t('See management agreements', 'عرض اتفاقيات الإدارة'), { exact: false }).first().waitFor();
   if (await task(page).count()) throw new Error(`${label}: the agreement opened without pm.agreements.view`);
+  // The refusal's own layout, over Today (the Properties list under it is pm-buildings' page with its own check).
+  await open(page, origin, width, lang, PM + 'today?pm-agreements-x-record=a1', 'places=1&deny=pm.agreements.view');
+  await page.getByText(t('See management agreements', 'عرض اتفاقيات الإدارة'), { exact: false }).first().waitFor();
+  if (await task(page).count()) throw new Error(`${label}: the agreement opened over Today without pm.agreements.view`);
   await checkBasics(page, `${label}-refused`, width);
 
   // An import-only person: Settings alone, earlier imports and a new import.

@@ -18,6 +18,10 @@ import ChatsSplitPage from '@/pages/Chats/ChatsSplitPage';
 import FlowsPage, { FlowBuilder } from '@/pages/WhatsAppCloud/flows/FlowsPage';
 import BroadcastsPage from '@/pages/WhatsAppCloud/BroadcastsPage';
 import WhatsAppSettingsPage from '@/pages/Settings/WhatsAppSettingsPage';
+import { WhatsAppSetupServicesContext, type SetupServices } from '@/pages/Settings/components/WhatsAppSetupPanel';
+import { LineAlertsApiContext } from '@/pages/Settings/components/WhatsAppLineAlertsPanel';
+import type { LineAlertsApi, LineAlertSettings } from '@/lib/whatsappLine/client';
+import type { WhatsAppDraft } from '@/lib/whatsappSetup/config';
 import type { AppRecord, ChatMessage, Profile, User } from '@/types';
 import '@/index.css';
 import i18n from '@/lib/i18n';
@@ -160,6 +164,7 @@ addRecipients(id(802), [['pending', 186]]);
 
 const drafts: Row[] = [
   { session_name: 'sales_gateway', expected_phone: '+966500000001', purpose: 'sales', label_ar: 'المبيعات', label_en: 'Sales', pairing_enabled: true, inbound_enabled: true, version: 4, provider: 'waha' },
+  { session_name: 'app_operations', expected_phone: '+966500000002', purpose: 'operations', label_ar: 'العمليات', label_en: 'Operations', pairing_enabled: false, inbound_enabled: false, version: 2, provider: 'waha' },
   { session_name: LINE, expected_phone: '+966500000010', purpose: 'sales', label_ar: 'الخط الرسمي للمبيعات', label_en: 'Official sales line', pairing_enabled: true, inbound_enabled: true, version: 3, provider: 'meta_cloud' },
   { session_name: 'official_care', expected_phone: '+966500000011', purpose: 'sales', label_ar: 'خدمة العملاء', label_en: 'Customer care', pairing_enabled: false, inbound_enabled: false, version: 1, provider: 'meta_cloud' },
 ];
@@ -319,6 +324,43 @@ const database = {
   auth: { getSession: async () => ({ data: { session: { access_token: 'preview' } }, error: null }) },
 } as unknown as SupabaseClient;
 
+// The Wassel lines (gateway) and the line-drop alerts are read through the database client the preview does not
+// have; their panels take these sample calls instead.
+const setupServices: SetupServices = {
+  load: async () => structuredClone(drafts) as unknown as WhatsAppDraft[],
+  loadLines: async () => structuredClone(drafts) as unknown as WhatsAppDraft[],
+  save: async (draft) => {
+    const existing = drafts.find((d) => d.session_name === draft.session_name);
+    const saved = { ...draft, version: draft.version + 1 };
+    if (existing) Object.assign(existing, saved); else drafts.push(saved as unknown as Row);
+    return saved;
+  },
+  setPairing: async (draft, enabled) => {
+    const existing = drafts.find((d) => d.session_name === draft.session_name);
+    const saved = { ...draft, pairing_enabled: enabled, inbound_enabled: enabled ? draft.inbound_enabled : false, version: draft.version + 1 };
+    if (existing) Object.assign(existing, saved);
+    return saved;
+  },
+  activate: async (session) => {
+    const existing = drafts.find((d) => d.session_name === session)!;
+    Object.assign(existing, { inbound_enabled: true, version: Number(existing.version) + 1 });
+    return structuredClone(existing) as unknown as WhatsAppDraft;
+  },
+};
+const alertPeople = [
+  ['مدير المبيعات · نموذج', 'Sales manager · sample'], ['مشرف المبيعات · نموذج', 'Sales supervisor · sample'], ['المسؤول التقني · نموذج', 'Technical admin · sample'],
+  ['موظف مبيعات 1 · نموذج', 'Salesperson 1 · sample'], ['موظف مبيعات 2 · نموذج', 'Salesperson 2 · sample'], ['خدمة العملاء · نموذج', 'Customer care · sample'],
+  ['مدير المشاريع · نموذج', 'Projects manager · sample'], ['المالية · نموذج', 'Finance · sample'],
+].map(([ar, en], i) => ({ id: id(40 + i), name_ar: ar!, name_en: en! }));
+let alertSettings: LineAlertSettings = { recipient_user_ids: [id(40), id(42)], grace_minutes: 10, version: 1, people: alertPeople };
+const alertsApi: LineAlertsApi = {
+  load: async () => structuredClone(alertSettings),
+  save: async (recipients: string[], graceMinutes: number) => {
+    alertSettings = { ...alertSettings, recipient_user_ids: recipients, grace_minutes: graceMinutes, version: alertSettings.version + 1 };
+    return structuredClone(alertSettings);
+  },
+} as LineAlertsApi;
+
 // ---------------------------------------------------------------- the routes
 
 const PLAN = `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="360" viewBox="0 0 480 360"><rect width="480" height="360" fill="#fbf7f0"/><g fill="none" stroke="#3b2f2a" stroke-width="6"><rect x="20" y="20" width="440" height="320"/><path d="M220 20v150M20 170h300M320 170v170M220 250h100"/></g><g font-family="sans-serif" font-size="18" fill="#3b2f2a"><text x="70" y="100">Bedroom 1</text><text x="300" y="100">Living</text><text x="60" y="260">Bedroom 2</text><text x="240" y="215">Bath</text><text x="360" y="260">Kitchen</text></g></svg>`;
@@ -471,7 +513,9 @@ function Shell() {
           <Route path="/flows" element={<FlowsPage />} />
           <Route path="/builder" element={<Builder />} />
           <Route path="/broadcasts" element={<BroadcastsPage />} />
-          <Route path="/settings/whatsapp" element={<WhatsAppSettingsPage />} />
+          <Route path="/settings/whatsapp" element={<WhatsAppSetupServicesContext.Provider value={setupServices}>
+            <LineAlertsApiContext.Provider value={alertsApi}><WhatsAppSettingsPage /></LineAlertsApiContext.Provider>
+          </WhatsAppSetupServicesContext.Provider>} />
           <Route path="*" element={<Navigate to={SCREENS[0]!.path} replace />} />
         </Routes>
       </main>

@@ -1,5 +1,5 @@
 // The builder's words, in both languages.
-import type { FlowNode, FlowNodeType, FlowTriggerType } from '@/lib/whatsappFlows/types';
+import type { FlowCondition, FlowNode, FlowNodeType, FlowTrigger, FlowTriggerType } from '@/lib/whatsappFlows/types';
 import type { FlowProblemCode } from '@/lib/whatsappFlows/validate';
 import type { Slot } from '@/lib/whatsappFlows/edit';
 
@@ -65,7 +65,40 @@ const PROBLEM: Record<FlowProblemCode, Pair> = {
   bad_trigger: ['A trigger is incomplete.', 'محفّز غير مكتمل.'],
 };
 
+/** One line under each kind in «Add a step», saying what the step does. */
+const NODE_HINT: Record<FlowNodeType, Pair> = {
+  text: ['Sends a message and goes on.', 'ترسل رسالة ثم تكمل.'],
+  buttons: ['Up to 3 reply buttons, each leading somewhere.', 'حتى 3 أزرار رد، لكل زر طريقه.'],
+  list: ['A menu of up to 10 choices.', 'قائمة حتى 10 خيارات.'],
+  question: ['Asks and keeps the answer.', 'تسأل وتحفظ الإجابة.'],
+  media: ['Sends a picture, video or file.', 'ترسل صورة أو فيديو أو ملفاً.'],
+  condition: ['Takes a different path by tag, answer or time.', 'تختار طريقاً حسب الوسم أو الإجابة أو الوقت.'],
+  tag: ['Adds or removes a tag on the conversation.', 'تضيف وسماً للمحادثة أو تزيله.'],
+  assign: ['Gives the conversation to a person.', 'تسند المحادثة لموظف.'],
+  handoff: ['Stops the flow and tells a person to reply.', 'توقف المسار وتنبه موظفاً للرد.'],
+  wait: ['Pauses before the next step.', 'تنتظر قبل الخطوة التالية.'],
+  template: ['Sends an approved template, even after 24 hours.', 'ترسل قالباً معتمداً ولو بعد 24 ساعة.'],
+  set: ['Keeps a value for later steps.', 'تحفظ قيمة للخطوات التالية.'],
+  end: ['Ends the flow here.', 'ينتهي المسار هنا.'],
+};
+
 export const nodeLabel = (type: FlowNodeType, ar: boolean) => pick(NODE[type], ar);
+export const nodeHint = (type: FlowNodeType, ar: boolean) => pick(NODE_HINT[type], ar);
+
+/** A trigger in plain words, with its details: «Keyword: price, السعر». */
+export function triggerSummary(trigger: FlowTrigger, ar: boolean): string {
+  const name = triggerLabel(trigger.type, ar);
+  const list = (values: string[]) => values.join(ar ? '، ' : ', ');
+  switch (trigger.type) {
+    case 'keyword': return trigger.keywords.length ? `${name}: ${list(trigger.keywords)}` : name;
+    case 'button': return trigger.payloads.length ? `${name}: ${list(trigger.payloads)}` : name;
+    case 'ad': return trigger.adIds.length
+      ? (ar ? `${name}: ${trigger.adIds.length === 1 ? 'إعلان واحد' : `${trigger.adIds.length} إعلانات`}` : `${name}: ${trigger.adIds.length} ${trigger.adIds.length === 1 ? 'ad' : 'ads'}`)
+      : (ar ? `${name}: أي إعلان` : `${name}: any ad`);
+    case 'any_message': return ar ? `${name}، مرة كل ${trigger.cooldownHours} ساعة` : `${name}, once every ${trigger.cooldownHours} h`;
+    default: return name;
+  }
+}
 export const triggerLabel = (type: FlowTriggerType, ar: boolean) => pick(TRIGGER[type], ar);
 export const problemLabel = (code: FlowProblemCode, ar: boolean) => pick(PROBLEM[code], ar);
 
@@ -74,10 +107,30 @@ export function slotLabel(node: FlowNode, slot: Slot, ar: boolean): string {
   if (slot === 'next') return ar ? 'التالي' : 'Next';
   if (slot === 'otherwise') return node.type === 'condition' ? (ar ? 'غير ذلك' : 'Otherwise') : (ar ? 'إجابة أخرى' : 'Other answer');
   if (slot === 'timeout') return ar ? 'بلا رد' : 'No reply';
-  if (slot.startsWith('rule:')) return `${ar ? 'قاعدة' : 'Rule'} ${Number(slot.slice(5)) + 1}`;
+  if (slot.startsWith('rule:')) {
+    const index = Number(slot.slice(5));
+    const rule = node.type === 'condition' ? node.rules[index] : undefined;
+    return rule ? ruleSummary(rule.when, ar) : `${ar ? 'قاعدة' : 'Rule'} ${index + 1}`;
+  }
   const id = slot.slice('choice:'.length);
   const choices = node.type === 'buttons' ? node.buttons : node.type === 'list' ? node.rows : [];
   return choices.find((c) => c.id === id)?.title || (ar ? 'خيار' : 'Choice');
+}
+
+export const WEEKDAYS: Pair[] = [['Sun', 'الأحد'], ['Mon', 'الاثنين'], ['Tue', 'الثلاثاء'], ['Wed', 'الأربعاء'], ['Thu', 'الخميس'], ['Fri', 'الجمعة'], ['Sat', 'السبت']];
+
+/** A condition's rule in plain words: «Has the tag very_interested», «09:00 to 21:00». */
+export function ruleSummary(when: FlowCondition, ar: boolean): string {
+  switch (when.subject) {
+    case 'tag': return when.op === 'has' ? (ar ? `لديه وسم ${when.tag}` : `Has the tag ${when.tag}`) : (ar ? `ليس لديه وسم ${when.tag}` : `Lacks the tag ${when.tag}`);
+    case 'var': {
+      const ops: Record<typeof when.op, Pair> = { equals: ['is', 'يساوي'], contains: ['contains', 'يحتوي'], filled: ['is filled', 'غير فارغة'], empty: ['is empty', 'فارغة'] };
+      const value = when.op === 'equals' || when.op === 'contains' ? ` ${when.value ?? ''}` : '';
+      return `${when.name} ${pick(ops[when.op], ar)}${value}`;
+    }
+    case 'hours': return ar ? `من ${when.from} إلى ${when.to}` : `${when.from} to ${when.to}`;
+    case 'weekday': return when.days.map((day) => pick(WEEKDAYS[day] ?? ['?', '?'], ar)).join(ar ? '، ' : ', ');
+  }
 }
 
 /** A step's first words, for the canvas card and the link pickers. */

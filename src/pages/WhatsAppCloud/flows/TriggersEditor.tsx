@@ -2,9 +2,11 @@
 // button, or a person in the inbox.
 import { useEffect, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
+import { Button, IconButton } from '@/components/ui/standard/Button';
+import { TextField } from '@/components/ui/standard/Field';
+import { MultiSelectField, SelectField } from '@/components/ui/standard/SelectField';
 import { cloudDatabase } from '@/lib/whatsappCloud/client';
 import type { FlowTrigger, FlowTriggerType } from '@/lib/whatsappFlows/types';
-import { Button, Field, inputClass } from '@/pages/Settings/Workspaces/ui';
 import { triggerLabel } from './labels';
 
 const TYPES: FlowTriggerType[] = ['keyword', 'first_message', 'any_message', 'ad', 'button', 'manual'];
@@ -38,60 +40,63 @@ function useKnownAds(): Array<{ id: string; name: string }> {
   return ads;
 }
 
-export default function TriggersEditor({ triggers, ar, onChange }: { triggers: FlowTrigger[]; ar: boolean; onChange: (next: FlowTrigger[]) => void }) {
+/** A list typed with commas: kept as typed while the box has focus, saved as a list when it leaves. */
+function ListField({ label, values, joiner, ltr = false, readOnly, hint, onCommit }: {
+  label: string; values: string[]; joiner: string; ltr?: boolean; readOnly: boolean; hint?: string; onCommit: (values: string[]) => void;
+}) {
+  const [draft, setDraft] = useState(values.join(joiner));
+  useEffect(() => { setDraft(values.join(joiner)); }, [values, joiner]);
+  return <TextField label={label} value={draft} dir={ltr ? 'ltr' : 'auto'} readOnly={readOnly} hint={hint}
+    onChange={(value) => setDraft(value)} onBlur={() => onCommit(split(draft))} />;
+}
+
+export default function TriggersEditor({ triggers, ar, readOnly = false, onChange }: { triggers: FlowTrigger[]; ar: boolean; readOnly?: boolean; onChange: (next: FlowTrigger[]) => void }) {
   const t = (enText: string, arText: string) => (ar ? arText : enText);
   const ads = useKnownAds();
-  const write = (i: number, trigger: FlowTrigger) => onChange(triggers.map((x, j) => (j === i ? trigger : x)));
+  const write = (i: number, trigger: FlowTrigger) => { if (!readOnly) onChange(triggers.map((x, j) => (j === i ? trigger : x))); };
   return (
-    <div className="space-y-3">
+    <div className="flow-side__section">
+      {triggers.length === 0 && <p className="flow-side__hint">{t('Nothing starts this flow yet. Add what starts it.', 'لا شيء يبدأ هذا المسار بعد. أضف ما يبدأه.')}</p>}
       {triggers.map((trigger, i) => (
-        <div key={i} className="space-y-2 rounded-xl border border-sand/60 p-3">
-          <div className="flex items-center gap-2">
-            <select className={inputClass} value={trigger.type} onChange={(e) => write(i, blank(e.target.value as FlowTriggerType))}>
-              {TYPES.map((type) => <option key={type} value={type}>{triggerLabel(type, ar)}</option>)}
-            </select>
-            <Button tone="danger" label={t('Remove', 'حذف')} onClick={() => onChange(triggers.filter((_, j) => j !== i))}><Trash2 size={14} /></Button>
+        <div key={i} className="flow-rule">
+          <div className="flow-bar__row">
+            <p className="flow-group__title flow-grow">{t(`Trigger ${i + 1}`, `المحفّز ${i + 1}`)}</p>
+            {!readOnly && <IconButton label={t(`Remove trigger ${i + 1}`, `حذف المحفّز ${i + 1}`)} icon={<Trash2 />} onClick={() => onChange(triggers.filter((_, j) => j !== i))} />}
           </div>
+          <SelectField label={t('Starts on', 'يبدأ عند')} value={trigger.type} disabled={readOnly}
+            options={TYPES.map((type) => ({ value: type, label: triggerLabel(type, ar) }))}
+            onChange={(type) => write(i, blank(type as FlowTriggerType))} />
           {trigger.type === 'keyword' && (
             <>
-              <Field label={t('Words, separated by commas', 'الكلمات، مفصولة بفواصل')}>
-                <input className={inputClass} defaultValue={trigger.keywords.join('، ')} onBlur={(e) => write(i, { ...trigger, keywords: split(e.target.value) })} />
-              </Field>
-              <Field label={t('Matches when the message', 'يطابق عندما تكون الرسالة')}>
-                <select className={inputClass} value={trigger.match} onChange={(e) => write(i, { ...trigger, match: e.target.value as typeof trigger.match })}>
-                  <option value="exact">{t('is exactly the word (also takes over a running flow)', 'هي الكلمة تماماً (وتوقف مساراً جارياً)')}</option>
-                  <option value="starts">{t('starts with it', 'تبدأ بها')}</option>
-                  <option value="contains">{t('contains it', 'تحتويها')}</option>
-                </select>
-              </Field>
+              <ListField label={t('Words', 'الكلمات')} hint={t('Separate them with commas.', 'افصل بينها بفواصل.')} values={trigger.keywords} joiner={ar ? '، ' : ', '} readOnly={readOnly}
+                onCommit={(keywords) => write(i, { ...trigger, keywords })} />
+              <SelectField label={t('Matches when the message', 'يطابق عندما تكون الرسالة')} value={trigger.match} disabled={readOnly}
+                options={[
+                  { value: 'exact', label: t('is exactly the word (also takes over a running flow)', 'هي الكلمة تماماً (وتوقف مساراً جارياً)') },
+                  { value: 'starts', label: t('starts with it', 'تبدأ بها') },
+                  { value: 'contains', label: t('contains it', 'تحتويها') },
+                ]}
+                onChange={(match) => write(i, { ...trigger, match: match as typeof trigger.match })} />
             </>
           )}
           {trigger.type === 'any_message' && (
-            <Field label={t('At most once per customer every (hours)', 'مرة واحدة لكل عميل كل (ساعة)')}>
-              <input type="number" min={1} max={720} className={inputClass} value={trigger.cooldownHours} onChange={(e) => write(i, { ...trigger, cooldownHours: Math.max(1, Math.round(Number(e.target.value) || 1)) })} />
-            </Field>
+            <TextField label={t('Once per customer every (hours)', 'مرة لكل عميل كل (ساعة)')} value={String(trigger.cooldownHours)} inputMode="numeric" dir="ltr" readOnly={readOnly}
+              onChange={(value) => write(i, { ...trigger, cooldownHours: Math.min(720, Math.max(1, Math.round(Number(value.replace(/\D/g, '')) || 1))) })} />
           )}
-          {trigger.type === 'ad' && (
-            <Field label={t('Ads (none chosen means any Click-to-WhatsApp ad)', 'الإعلانات (بدون اختيار = أي إعلان يفتح واتساب)')}>
-              {ads.length > 0 ? (
-                <select multiple className={`${inputClass} min-h-24`} value={trigger.adIds} onChange={(e) => write(i, { ...trigger, adIds: [...e.target.selectedOptions].map((o) => o.value) })}>
-                  {ads.map((ad) => <option key={ad.id} value={ad.id}>{ad.name}</option>)}
-                </select>
-              ) : (
-                <input dir="ltr" className={inputClass} placeholder="120200000000000" defaultValue={trigger.adIds.join(', ')} onBlur={(e) => write(i, { ...trigger, adIds: split(e.target.value) })} />
-              )}
-            </Field>
-          )}
+          {trigger.type === 'ad' && (ads.length > 0
+            ? <MultiSelectField label={t('Ads (none chosen: any ad that opens WhatsApp)', 'الإعلانات (دون اختيار: أي إعلان يفتح واتساب)')} value={trigger.adIds} disabled={readOnly}
+              options={ads.map((ad) => ({ value: ad.id, label: ad.name }))} onChange={(adIds) => write(i, { ...trigger, adIds })} />
+            : <ListField label={t('Ad numbers', 'أرقام الإعلانات')} hint={t('Separate them with commas. Empty means any ad.', 'افصل بينها بفواصل. الفارغ يعني أي إعلان.')} values={trigger.adIds} joiner=", " ltr readOnly={readOnly}
+              onCommit={(adIds) => write(i, { ...trigger, adIds })} />)}
           {trigger.type === 'button' && (
-            <Field label={t('Button texts on your templates, separated by commas', 'نصوص الأزرار في قوالبك، مفصولة بفواصل')}>
-              <input className={inputClass} defaultValue={trigger.payloads.join('، ')} onBlur={(e) => write(i, { ...trigger, payloads: split(e.target.value) })} />
-            </Field>
+            <ListField label={t('Button texts', 'نصوص الأزرار')} hint={t('The reply buttons on your templates, separated by commas.', 'أزرار الرد في قوالبك، مفصولة بفواصل.')} values={trigger.payloads} joiner={ar ? '، ' : ', '} readOnly={readOnly}
+              onCommit={(payloads) => write(i, { ...trigger, payloads })} />
           )}
-          {trigger.type === 'first_message' && <p className="text-xs text-charcoal/60">{t('Starts when a customer writes to this line for the first time.', 'يبدأ عندما يكتب العميل لهذا الخط أول مرة.')}</p>}
-          {trigger.type === 'manual' && <p className="text-xs text-charcoal/60">{t('A person starts it from the conversation.', 'يبدأه موظف من المحادثة.')}</p>}
+          {trigger.type === 'first_message' && <p className="flow-side__hint">{t('Starts when a customer writes to this line for the first time.', 'يبدأ عندما يكتب العميل لهذا الخط أول مرة.')}</p>}
+          {trigger.type === 'manual' && <p className="flow-side__hint">{t('A person starts it from the conversation.', 'يبدأه موظف من المحادثة.')}</p>}
         </div>
       ))}
-      <Button tone="secondary" onClick={() => onChange([...triggers, blank('keyword')])}><Plus size={14} />{t('Add a trigger', 'إضافة محفّز')}</Button>
+      {!readOnly && <Button tone="secondary" icon={<Plus />} onClick={() => onChange([...triggers, blank('keyword')])}>{t('Add a trigger', 'إضافة محفّز')}</Button>}
     </div>
   );
 }

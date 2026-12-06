@@ -38,7 +38,8 @@ const template = {
 let renderer: ReactTestRenderer | null = null;
 const text = (node: ReactTestInstance): string => node.children.map((child) => typeof child === 'string' ? child : text(child)).join('');
 const button = (view: ReactTestRenderer, label: string) => view.root.find((node) => node.type === 'button' && text(node).includes(label));
-const click = async (view: ReactTestRenderer, label: string) => { await act(async () => { button(view, label).props.onClick(); }); };
+// A real click carries an event: a blocked shared button cancels it instead of running.
+const click = async (view: ReactTestRenderer, label: string) => { await act(async () => { button(view, label).props.onClick({ preventDefault() {} }); }); };
 const mount = async () => {
   await act(async () => { renderer = create(<BroadcastsPage />); await Promise.resolve(); });
   return renderer!;
@@ -127,7 +128,8 @@ describe('broadcast cost review and scheduling', () => {
     const out = renderToStaticMarkup(<div style={{ width: `${width}px` }}><BroadcastsPage /></div>);
     expect(out).toContain(expected);
     expect(out).toContain(`width:${width}px`);
-    expect(out).toContain('min-h-11');
+    // The shared buttons (44px phone taps, standard tones) rather than hand-made ones.
+    expect(out).toContain('standard-button standard-button--main');
     expect(out).not.toMatch(/<select|datetime-local|fixed inset-0|window\.(?:confirm|alert|prompt)|[٠-٩]/);
   });
 });
@@ -139,8 +141,9 @@ describe('review round 1 corrections', () => {
     await open(view);
     expect(text(view.root)).not.toContain('New broadcast');
     await click(view, 'Review cost');
-    expect(button(view, 'Review cost').props.style.background).toBe('#FFFFFF');
-    expect(button(view, 'Confirm schedule').props.style.background).toBe('#6B4226');
+    expect(button(view, 'Review cost').props['data-tone']).toBe('secondary');
+    expect(button(view, 'Confirm schedule').props['data-tone']).toBe('main');
+    expect(view.root.findAll((node) => node.type === 'button' && node.props['data-tone'] === 'main')).toHaveLength(1);
   });
 
   it('writes money the Arabic way, with Latin digits', async () => {
@@ -159,15 +162,22 @@ describe('review round 1 corrections', () => {
     f.loadTags.mockResolvedValue([{ id: 'tag-1', label_en: 'Hot lead', label_ar: 'عميل مهتم' }, { id: 'tag-2', label_en: 'Visited', label_ar: 'زار المشروع' }]);
     const view = await mount();
     await open(view);
+    // The tags are chosen on the Audience step.
+    await click(view, 'Audience');
     const tags = view.root.findAll((node) => node.type === 'button' && (text(node) === 'Hot lead' || text(node) === 'Visited'));
     expect(tags.length).toBeGreaterThan(0);
     for (const tag of tags) { expect(tag.props.role).toBeUndefined(); expect(typeof tag.props['aria-pressed']).toBe('boolean'); }
   });
 
-  it('shows placeholders while broadcasts load, not "No broadcasts yet"', () => {
+  it('shows placeholders while broadcasts load, not "No broadcasts yet"', async () => {
     f.loadBroadcasts.mockReturnValue(new Promise(() => undefined));
     const out = renderToStaticMarkup(<BroadcastsPage />);
-    expect(out).toContain('Loading broadcasts');
+    expect(out).toContain('standard-loading');
     expect(out).not.toContain('No broadcasts yet.');
+    // The shared placeholder names itself once a short wait has passed (no flash on a fast load).
+    const view = await mount();
+    await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+    expect(text(view.root)).toContain('Loading broadcasts');
+    expect(text(view.root)).not.toContain('No broadcasts yet.');
   });
 });

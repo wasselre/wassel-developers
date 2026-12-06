@@ -55,7 +55,7 @@ export function paperRecordAddress(key:string):string|null{
  * The new address of an old section's address, or null when `section` is not a moved one. Record extras travel with it;
  * list state of a list that no longer exists does not. Pure, exported for tests.
  */
-export function movedAddress(section:string,search:string):string|null{
+export function movedAddress(section:string,search:string,canOpen:(place:string)=>boolean=()=>true):string|null{
  const from=new URLSearchParams(search),keep=carry(from,new URLSearchParams(),['returnTo']);
  switch(section){
   case 'agreements':{
@@ -67,13 +67,17 @@ export function movedAddress(section:string,search:string):string|null{
    if(from.get('pm-ejar-view')==='capabilities')return at('settings',keep,'#pm-ejar-supports');
    keep.set('pm-leasing-view','ejar');
    carry(from,keep,['pm-ejar-x-record']);
-   const q=from.get('pm-ejar-q');if(q)keep.set('pm-leasing-ejar-q',q);
+   // The old list kept its search as pm-ejar-operations-q (useListState('pm-ejar-operations')); pm-ejar-q is accepted too.
+   const q=from.get('pm-ejar-operations-q')||from.get('pm-ejar-q');if(q)keep.set('pm-leasing-ejar-q',q);
    return at('leasing',keep);
   }
   case 'imports':return at('settings',carry(from,keep,['pm-import-x-record']),'#pm-imports');
   case 'papers':{
    const paper=from.get('pm-papers-x-paper');
-   if(paper){const record=paperRecordAddress(paper);if(record)return record;}
+   // The paper's record page when the person may open its place (the return address travels with it); otherwise, and
+   // for kinds no record page shows yet, the all-papers list in Settings.
+   const record=paper?paperRecordAddress(paper):null,place=record?.slice(BASE.length+1).split('?')[0];
+   if(record&&place&&canOpen(place)){const back=keep.toString();return back?`${record}&${back}`:record;}
    // Until every record kind shows its papers, the all-papers list stays in Settings (coordinator, 2026-12-06).
    return at('settings',carry(from,keep,['pm-papers-x-paper','pm-papers-x-entity','pm-papers-q']),'#pm-papers');
   }
@@ -88,18 +92,21 @@ export function placeTaskSearch(search:string):string{
 }
 
 /**
- * Settings shows to anyone holding one of its cards' keys; each card shows by its own key (coordinator, 2026-12-06, Q4).
- * That grants nothing: these people had a section for this work before.
- */
-/**
  * Today opens for the key of any of its cards (coordinator, 2026-12-06, the Q4 rule): its feed and money (pm.today.view),
  * «اتفاقيات بانتظار الاعتماد» (pm.agreements.view) or «طلبات التعاقد» (pm.requests.view). Each card checks its own key.
+ * Property management itself still opens only for its route guard's keys (`property_management`, src/lib/access/pages.ts),
+ * which do not include pm.requests.view: such a role reaches Today with another Property management key.
  */
 export function useTodayPlace():boolean{
  const today=useCanAccessPage('pm_today'),agreements=useCanAccessPage('pm_agreements'),requests=useHas('property','pm.requests.view');
  return today||agreements||requests;
 }
 
+/**
+ * Settings shows to anyone holding one of its cards' keys; each card shows by its own key (coordinator, 2026-12-06, Q4).
+ * That grants nothing: these people had a section for this work before. As with Today, the workspace's route guard does
+ * not include pm.ejar.office or pm.ejar.send, so those reach Settings with another Property management key.
+ */
 export function useSettingsPlace():boolean{
  const settings=useCanAccessPage('pm_settings'),imports=useCanAccessPage('pm_imports'),papers=useCanAccessPage('pm_papers');
  const office=useHas('property','pm.ejar.office'),send=useHas('property','pm.ejar.send');
@@ -147,8 +154,11 @@ function NewAgreement(){
 
 // Contract requests follow their own key, as their database reads do (pm.requests.view; coordinator, 2026-12-06).
 function ContractRequestTask({id}:{id:string}){
- const {t}=usePmText(),navigate=useNavigate(),location=useLocation(),requests=useHas('property','pm.requests.view'),close=useCloseExtras(['pm-agreements-x-request']);
- if(!requests)return <Refused>{t('فتح طلب التعاقد يحتاج صلاحية «عرض طلبات التعاقد»، ويمنحها مسؤول مساحة العمل من إعدادات الأدوار.','Opening the contract request needs the “See contract requests” permission, which a workspace administrator grants in Roles settings.')}</Refused>;
+ // A request opens for pm.requests.view (Today's «طلبات التعاقد», coordinator 2026-12-06) or for whoever could open it
+ // inside the old Agreements section (pm_agreements, e.g. the responsible person from «جاهزية بدء الإدارة»); the
+ // database's own read (pm_contract_request_visible) decides what is shown.
+ const {t}=usePmText(),navigate=useNavigate(),location=useLocation(),requests=useHas('property','pm.requests.view'),agreements=useCanAccessPage('pm_agreements'),close=useCloseExtras(['pm-agreements-x-request']);
+ if(!requests&&!agreements)return <Refused>{t('فتح طلب التعاقد يحتاج صلاحية «عرض طلبات التعاقد» أو «عرض اتفاقيات الإدارة»، ويمنحها مسؤول مساحة العمل من إعدادات الأدوار.','Opening the contract request needs the “See contract requests” or the “See management agreements” permission, which a workspace administrator grants in Roles settings.')}</Refused>;
  return <ContractRequestRecord id={id} onClose={close} onChanged={notifyPlaceChange}
   onOpenAgreement={agreement=>navigate(withExtras(['pm-agreements-x-request'],{'pm-agreements-x-record':agreement},true),{replace:true,state:location.state})}/>;
 }

@@ -259,7 +259,9 @@ const api: PmApi = {
       : [handoff('h9', { status: 'answered', answered_mode: 'manual', outcome: 'manual_evidence', source_version: 3, agreement_version: 2, evidence_by: QA_PERSON, evidence_date: day(-1) }),
         handoff('h7', { status: 'refused', reason: 'Send it with the signed copy', source_version: 2, agreement_version: 2, opened_at: new Date(Date.now() - 86400000 * 2).toISOString() })] }),
   agreementReviewAction: ok.bind(null, 'agreementReviewAction') as PmApi['agreementReviewAction'],
-  contractRequests: async () => ({ requests: places ? [
+  // «جاهزية بدء الإدارة» asks for the approved requests whose responsible person is the reader ({ready:'me'}).
+  contractRequests: async (filters) => ({ requests: places && filters?.ready === 'me' ? [
+    { id: 'cr3', number: 'CR-0003', status: 'closed', stage: 'approved', owner: 'مالك أ', buildings: 1, units: 4, starts_on: day(20), responsible: QA_PERSON, version: 1, created_at: new Date(Date.now() - 86400000 * 9).toISOString() }] : places ? [
     { id: 'cr1', number: 'CR-0001', status: 'open', stage: 'under_legal_review', owner: 'مالك أ', buildings: 1, units: 4, starts_on: day(20), responsible: QA_PERSON, version: 1, created_at: new Date(Date.now() - 86400000).toISOString() },
     { id: 'cr2', number: 'CR-0002', status: 'open', stage: 'awaiting_owner', owner: 'مالك أ', buildings: 1, units: 4, starts_on: day(20), responsible: QA_PERSON, version: 1, created_at: new Date(Date.now() - 86400000 * 3).toISOString() },
     { id: 'cr3', number: 'CR-0003', status: 'closed', stage: 'approved', owner: 'مالك أ', buildings: 1, units: 4, starts_on: day(20), responsible: QA_PERSON, version: 1, created_at: new Date(Date.now() - 86400000 * 9).toISOString() }] : [],

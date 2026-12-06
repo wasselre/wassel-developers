@@ -36,6 +36,8 @@ describe('old addresses', () => {
  it('Ejar: the steps go to Leasing’s Ejar view with their record and search; what Ejar supports goes to Settings', () => {
   expect(movedAddress('ejar','')).toBe('/property-management/leasing?pm-leasing-view=ejar');
   expect(movedAddress('ejar','?pm-ejar-x-record=s1&pm-ejar-q=ab')).toBe('/property-management/leasing?pm-leasing-view=ejar&pm-ejar-x-record=s1&pm-leasing-ejar-q=ab');
+  // The old list's own search key (useListState('pm-ejar-operations')).
+  expect(movedAddress('ejar','?pm-ejar-operations-q=L-004')).toBe('/property-management/leasing?pm-leasing-view=ejar&pm-leasing-ejar-q=L-004');
   expect(movedAddress('ejar','?pm-ejar-view=capabilities')).toBe('/property-management/settings#pm-ejar-supports');
  });
 
@@ -48,6 +50,9 @@ describe('old addresses', () => {
   expect(movedAddress('papers','')).toBe('/property-management/settings#pm-papers');
   expect(movedAddress('papers','?pm-papers-x-paper=unit%3Au1%3Af1')).toBe('/property-management/properties?unit=u1');
   expect(movedAddress('papers','?pm-papers-x-paper=receipt%3Ar1%3Af1')).toBe('/property-management/settings?pm-papers-x-paper=receipt%3Ar1%3Af1#pm-papers');
+  // The return address travels to the record; without the record's place the paper opens in Settings' list.
+  expect(movedAddress('papers','?pm-papers-x-paper=building%3Ab1%3Af1&returnTo=%2Fproperty-management%2Ftoday')).toBe('/property-management/properties?building=b1&returnTo=%2Fproperty-management%2Ftoday');
+  expect(movedAddress('papers','?pm-papers-x-paper=building%3Ab1%3Af1',place=>place!=='properties')).toBe('/property-management/settings?pm-papers-x-paper=building%3Ab1%3Af1#pm-papers');
   expect(paperRecordAddress('lease:l 1:f')).toBe('/property-management/leasing?pm-leasing-view=leases&pm-leasing-x-record=l%201');
   expect(paperRecordAddress('party:p1:f')).toBe('/property-management/people?pm-people-x-record=p1');
   expect(paperRecordAddress('agreement:a1:f')).toBe('/property-management/properties?pm-agreements-x-record=a1');

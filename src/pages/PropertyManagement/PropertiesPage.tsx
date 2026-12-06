@@ -4,12 +4,15 @@
  * chips and the other states in «المزيد من التصفية», then the list — cards on a phone, a table on a computer — with
  * units that need attention first. The view, search and filters live in the URL, so back keeps them (F5).
  *
- * In the same section, `?unit=<id>` opens a unit as its record page (properties/UnitRecord.tsx, L2) and
- * `?add=building|unit` opens the add forms (properties/AddForms.tsx, L4). A state changes by a recorded step; a
- * correction by hand needs a reason, and the database names what blocks it. Every permission is the database's
- * (`can` in its answers); this screen adds none.
+ * Buildings first (prototype 2): whoever may see the buildings (pm_building) opens on them (properties/BuildingsList.tsx)
+ * and «كل الوحدات» is the second view, kept in the URL (pm-props-view). In the same section, `?building=<id>` opens a
+ * building as its page (properties/BuildingRecord.tsx; `none` for the units with no building), `?unit=<id>` a unit as its
+ * record page (properties/UnitRecord.tsx, L2), `?edit=building|unit` the same form as «جديد», filled in, and
+ * `?add=building|unit` the add forms (properties/AddForms.tsx, L4). A state changes by a recorded step; a correction by
+ * hand needs a reason, and the database names what blocks it. Every permission is the database's (`can` in its
+ * answers); this screen adds none.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Building2, FileText, History, RefreshCw, X } from 'lucide-react';
 import { Button, IconButton } from '@/components/ui/standard/Button';
@@ -28,7 +31,10 @@ import { useListState } from '@/components/ui/standard/useListState';
 import type { Portfolio, Row, Unit } from '@/lib/propertyManagement/api';
 import { ALERTS, word } from '@/lib/propertyManagement/labels';
 import { useIsAr, useT } from './parts';
-import { BuildingForm, UnitForm } from './properties/AddForms';
+import { BuildingEditForm, BuildingForm, UnitEditForm, UnitForm } from './properties/AddForms';
+import BuildingRecord from './properties/BuildingRecord';
+import { BuildingsList, VIEW_LIST_KEY, ViewTabs, type PropertiesView } from './properties/BuildingsList';
+import { useCanAccessPage } from '@/hooks/usePermission';
 import { EjarDetailsTask } from './EjarDetailsTask';
 import { DIMENSIONS, Pick, StateChip, buildingName, personName, useLatestLoad, HistoryList, type Dimension } from './properties/pieces';
 import UnitRecord from './properties/UnitRecord';
@@ -47,6 +53,8 @@ const QUICK: Array<{ key: string; dimension: Exclude<Extra, 'building'>; value: 
   { key: 'approved', dimension: 'marketing', value: 'approved' },
 ];
 const VIEWS = ['all', 'vacant', 'occupied', 'unknown'] as const;
+/** The URL parameters of a record or form opened in this section; the list's own parameters stay as they are. */
+const RECORD_PARAMS = ['unit', 'building', 'edit', 'add', 'in'] as const;
 const ALL = 'all';
 
 interface UnitRow extends DataRow { id: string; name: string; unit: Unit }
@@ -57,8 +65,18 @@ export default function PropertiesPage() {
   const location = useLocation();
   const params = new URLSearchParams(location.search);
   const openUnit = params.get('unit');
+  const openBuilding = params.get('building');
+  const editing = params.get('edit');
   const adding = params.get('add');
+  const addIn = params.get('in');
   const list = useListState(URL_KEY, { view: ALL, extras: [...EXTRAS], pageSize: 50 });
+  // Buildings first for whoever may see them; «كل الوحدات» stays the second view (prototype 2, change 1).
+  const canBuildings = useCanAccessPage('pm_building');
+  const views = useListState(VIEW_LIST_KEY, { view: '' });
+  const shown: PropertiesView = canBuildings && views.view !== 'units' ? 'buildings' : 'units';
+  // The building or unit whose edit form has just saved: its page's edit button says «حُفظ» (P5.1).
+  const [saved, setSaved] = useState<string | null>(null);
+  const portfolioNeeded = shown === 'units' || Boolean(openUnit) || Boolean(adding);
   const [search, setSearch] = useState(list.search);
   // The search waits for a pause in typing before asking the database again.
   useEffect(() => {
@@ -70,7 +88,7 @@ export default function PropertiesPage() {
     q: search, occupancy: view === ALL ? '' : view, readiness: list.extras.readiness ?? '', marketing: list.extras.marketing ?? '',
     lease_state: list.extras.lease_state ?? '', building: list.extras.building ?? '',
   }), [search, view, list.extras.readiness, list.extras.marketing, list.extras.lease_state, list.extras.building]);
-  const portfolio = useLatestLoad<Portfolio>((api) => api.portfolio(filters), JSON.stringify(filters));
+  const portfolio = useLatestLoad<Portfolio>((api) => api.portfolio(filters), JSON.stringify(filters), portfolioNeeded);
   const staff = useLatestLoad((api) => api.staff(), 'staff');
   const [notice, setNotice] = useState<{ text: string; warn: boolean } | null>(null);
   // C2: the unit last opened from the list, whose open button takes focus again on the way back.
@@ -79,19 +97,23 @@ export default function PropertiesPage() {
   const listHref = useCallback(() => {
     // The list's own filters are written with replaceState, so the address bar is the latest word on them.
     const next = new URLSearchParams(typeof window === 'undefined' ? location.search : window.location.search);
-    next.delete('unit');
-    next.delete('add');
+    for (const k of RECORD_PARAMS) next.delete(k);
     const query = next.toString();
     return `${location.pathname}${query ? `?${query}` : ''}`;
   }, [location.pathname, location.search]);
-  const open = (name: 'unit' | 'add', value: string) => {
+  /** Opens a record, a form or the units view on top of where the person is; back returns with the place kept (F5). */
+  const open = (set: Partial<Record<(typeof RECORD_PARAMS)[number], string>>) => {
     setNotice(null);
-    if (name === 'unit') setLastOpened(value);
+    if (set.unit && !set.edit) setLastOpened(set.unit);
     const next = new URLSearchParams(window.location.search);
-    next.delete('unit');
-    next.delete('add');
-    next.set(name, value);
+    for (const k of RECORD_PARAMS) next.delete(k);
+    for (const [k, v] of Object.entries(set)) if (v) next.set(k, v);
     openKeepingPlace(`${location.pathname}?${next.toString()}`, navigate);
+  };
+  const recordHref = (set: Partial<Record<(typeof RECORD_PARAMS)[number], string>>) => {
+    const next = new URLSearchParams(listHref().split('?')[1] ?? '');
+    for (const [k, v] of Object.entries(set)) if (v) next.set(k, v);
+    return `${location.pathname}?${next.toString()}`;
   };
   const fallbackHref = listHref();
   const backLabel = t('رجوع إلى الأملاك', 'Back to properties');
@@ -101,9 +123,25 @@ export default function PropertiesPage() {
       : portfolio.error ? 'failed' : 'loading';
   const failed = { message: portfolio.error, onRetry: async () => { if (!await portfolio.reload()) throw new Error(portfolio.error); } };
 
+  const crumbsHome = { label: t('الأملاك', 'Properties'), href: fallbackHref };
+  if (editing === 'building' && openBuilding) {
+    return <BuildingEditForm key={openBuilding} id={openBuilding} staff={staff.data ?? []} fallbackHref={recordHref({ building: openBuilding })}
+      backLabel={t('رجوع إلى المبنى', 'Back to the building')} crumbs={[crumbsHome]} onSaved={() => setSaved(`building:${openBuilding}`)} />;
+  }
+  if (editing === 'unit' && openUnit) {
+    return <UnitEditForm key={openUnit} id={openUnit} fallbackHref={recordHref({ unit: openUnit })}
+      backLabel={t('رجوع إلى الوحدة', 'Back to the unit')} crumbs={[crumbsHome]} onSaved={() => setSaved(`unit:${openUnit}`)} />;
+  }
   if (openUnit) {
     return <UnitRecord key={openUnit} id={openUnit} buildings={data?.buildings ?? []} staff={staff.data ?? []} fallbackHref={fallbackHref} backLabel={backLabel}
-      onChanged={() => void portfolio.reload()} notice={notice && <NoticeLine notice={notice} onClose={() => setNotice(null)} />} />;
+      onChanged={() => void portfolio.reload()} notice={notice && <NoticeLine notice={notice} onClose={() => setNotice(null)} />}
+      saved={saved === `unit:${openUnit}`} onEdit={() => open({ unit: openUnit, edit: 'unit' })} />;
+  }
+  if (openBuilding && !adding) {
+    return <BuildingRecord key={openBuilding} id={openBuilding} fallbackHref={fallbackHref} backLabel={backLabel} saved={saved === `building:${openBuilding}`}
+      onEdit={() => open({ building: openBuilding, edit: 'building' })}
+      onAddUnit={() => open({ add: 'unit', ...(openBuilding !== 'none' ? { in: openBuilding } : {}) })}
+      onOpenUnit={(id) => open({ unit: id })} />;
   }
   if (adding === 'building' || adding === 'unit') {
     const frame = {
@@ -119,12 +157,18 @@ export default function PropertiesPage() {
         navigate(`${location.pathname}?${next.toString()}`, { replace: true });
       },
     };
-    return adding === 'building' ? <BuildingForm {...frame} /> : <UnitForm {...frame} canOwnership={Boolean(data?.can.ownership)} />;
+    return adding === 'building' ? <BuildingForm {...frame} /> : <UnitForm {...frame} canOwnership={Boolean(data?.can.ownership)} initialBuilding={addIn ?? undefined} />;
   }
-  return <UnitList list={list} view={view} data={data} status={status} failed={failed} loading={portfolio.loading} fallbackHref={fallbackHref}
+  const switchView = (v: PropertiesView) => { setNotice(null); views.setView(v === 'units' ? 'units' : 'buildings'); };
+  if (shown === 'buildings') {
+    return <BuildingsList fallbackHref={fallbackHref} notice={notice && <NoticeLine notice={notice} onClose={() => setNotice(null)} />}
+      onAdd={(kind) => open({ add: kind })} onOpenBuilding={(id) => open({ building: id })} switchView={switchView}
+      onOpenUnits={(occupancy) => { list.setView(occupancy ?? ALL); switchView('units'); window.scrollTo({ top: 0 }); }} />;
+  }
+  return <UnitList tabs={canBuildings ? (body) => <ViewTabs view="units" onChange={switchView} counts={{ units: data?.counts.total }}>{body}</ViewTabs> : undefined} list={list} view={view} data={data} status={status} failed={failed} loading={portfolio.loading} fallbackHref={fallbackHref}
     refreshFailure={data && portfolio.error ? { message: portfolio.error, attempt: portfolio.attempt } : null}
     onReload={() => portfolio.reload()} notice={notice} onNotice={() => setNotice(null)} focusUnit={lastOpened}
-    onOpen={(id) => open('unit', id)} onAdd={(kind) => open('add', kind)} />;
+    onOpen={(id) => open({ unit: id })} onAdd={(kind) => open({ add: kind })} />;
 }
 
 function NoticeLine({ notice, onClose }: { notice: { text: string; warn: boolean }; onClose: () => void }) {
@@ -135,8 +179,10 @@ function NoticeLine({ notice, onClose }: { notice: { text: string; warn: boolean
   </div>;
 }
 
-function UnitList({ list, view, data, status, failed, loading, fallbackHref, refreshFailure, onReload, notice, onNotice, onOpen, onAdd, focusUnit }: {
+function UnitList({ list, view, data, status, failed, loading, fallbackHref, refreshFailure, onReload, notice, onNotice, onOpen, onAdd, focusUnit, tabs }: {
   focusUnit: string | null;
+  /** The «المباني | كل الوحدات» tabs around the list, for whoever may see the buildings. */
+  tabs?: (body: ReactNode) => ReactNode;
   list: ReturnType<typeof useListState>; view: string; data: Portfolio | null; status: ScreenStatus; fallbackHref: string;
   failed: { message: string; onRetry: () => Promise<void> }; loading: boolean; refreshFailure: { message: string; attempt: number } | null;
   onReload: () => Promise<boolean>; notice: { text: string; warn: boolean } | null; onNotice: () => void;
@@ -241,7 +287,7 @@ function UnitList({ list, view, data, status, failed, loading, fallbackHref, ref
       action={status === 'ready' ? tools : undefined} />
     {narrow && status === 'ready' && tools}
     {notice && <NoticeLine notice={notice} onClose={onNotice} />}
-    <ScreenState
+    {(tabs ?? ((body: ReactNode) => body))(<ScreenState
       status={screen}
       loading={{ variant: 'list', label: t('جارٍ التحميل…', 'Loading…') }}
       empty={{
@@ -291,7 +337,7 @@ function UnitList({ list, view, data, status, failed, loading, fallbackHref, ref
         />
         {data && data.total > data.units.length && <p className="pm-props__more-line">{t(`يظهر ${data.units.length} من ${data.total}؛ ضيّق البحث.`, `Showing ${data.units.length} of ${data.total}; narrow the search.`)}</p>}
       </div>
-    </ScreenState>
+    </ScreenState>)}
     {narrow && addUnit && <>
       {/* Keeps the end of the list clear of the bottom main button (L1.2, P1.7). */}
       <div aria-hidden="true" className="pm-props__bottom-space" />

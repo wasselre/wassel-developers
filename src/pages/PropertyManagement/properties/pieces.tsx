@@ -4,6 +4,7 @@
  * picker above, the duplicate and nobody-in-charge notices, the sold unit's buyer, and the change history.
  */
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
 import { DatePicker } from '@/components/ui/standard/DatePicker';
@@ -12,6 +13,8 @@ import { SearchPicker, type SearchOption } from '@/components/ui/standard/Search
 import { formatDate, formatFull } from '@/components/ui/standard/dates';
 import { latinDigits, phone as formatPhone } from '@/components/ui/standard/format';
 import { Num } from '@/components/ui/standard/Num';
+import { openKeepingPlace } from '@/components/ui/standard/useBackWithState';
+import { useCanAccessPage } from '@/hooks/usePermission';
 import { STATUS_OPTIONS } from '@/lib/inventory/commercial';
 import { PmApiContext, type PmApi, type Person, type PropertyMatch, type Row, type SoldBuyer, type Unit, type UnitViewers } from '@/lib/propertyManagement/api';
 import { LEASE_STATE, MARKETING, MATCH_WHY, OCCUPANCY, READINESS, historyWord, pmError, storedText, word } from '@/lib/propertyManagement/labels';
@@ -108,7 +111,11 @@ export interface Loaded<T> {
  * never replaces a newer one. `key` names what the call depends on.
  */
 export function useLatestLoad<T>(fn: (api: PmApi) => Promise<T>, key: string, enabled = true): Loaded<T> {
-  const api = useContext(PmApiContext);
+  return useLoadWith(useContext(PmApiContext), fn, key, enabled);
+}
+
+/** useLatestLoad over another typed door (the buildings pages' BuildingsApiContext). */
+export function useLoadWith<A, T>(api: A, fn: (api: A) => Promise<T>, key: string, enabled = true): Loaded<T> {
   const isAr = useIsAr();
   const call = useRef(fn);
   call.current = fn;
@@ -131,6 +138,36 @@ export function useLatestLoad<T>(fn: (api: PmApi) => Promise<T>, key: string, en
     if (enabled) void reload();
   }, [enabled, reload]);
   return { ...state, reload };
+}
+
+/**
+ * Change 4: which record pages this person may open, by the pages' own grants (PAGE_GRANTS). A name whose page the
+ * person cannot open is shown as text with no link.
+ */
+export function useRecordAccess() {
+  return {
+    building: useCanAccessPage('pm_building'),
+    unit: useCanAccessPage('pm_properties'),
+    lease: useCanAccessPage('pm_leasing'),
+    person: useCanAccessPage('pm_people'),
+    repair: useCanAccessPage('pm_maintenance'),
+    rent: useCanAccessPage('pm_rent'),
+  };
+}
+
+/**
+ * A record's name as a link to its page, or as plain text when the person cannot open it or there is no record. The
+ * list the person leaves keeps its place (F5): openKeepingPlace stores it on the way out.
+ */
+export function RecordLink({ href, allowed, children, className }: { href: string | null | undefined; allowed: boolean; children: ReactNode; className?: string }) {
+  const navigate = useNavigate();
+  if (!href || !allowed) return <bdi className={className}>{children}</bdi>;
+  return <a className={`pm-props__link${className ? ` ${className}` : ''}`} href={href}
+    onClick={(event) => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      openKeepingPlace(href, navigate);
+    }}><bdi>{children}</bdi></a>;
 }
 
 export interface PickOption { value: string; label: string; description?: string; disabled?: boolean }
@@ -290,6 +327,18 @@ export function BuyerFields({ buyer, value, onChange, showMissing }: { buyer: So
   </div>;
 }
 
+/** The fields an edit changed (details.fields of building_updated / unit_updated), for the history. */
+function changedFields(details: unknown): string[] {
+  const fields = (details as Row | null)?.fields;
+  return Array.isArray(fields) ? fields.map(String) : [];
+}
+const FIELD_WORDS: Record<string, [string, string]> = {
+  name_ar: ['الاسم بالعربية', 'Name in Arabic'], name_en: ['الاسم بالإنجليزية', 'Name in English'], building_number: ['رقم المبنى', 'Building number'],
+  city: ['المدينة', 'City'], district: ['الحي', 'District'], address: ['العنوان', 'Address'], manager: ['المسؤول', 'Manager'],
+  common_areas: ['المناطق المشتركة', 'Shared areas'], label: ['اسم الوحدة', 'Unit name'], unit_number: ['رقم الوحدة', 'Unit number'],
+  floor: ['الدور', 'Floor'], area: ['المساحة', 'Area'], bedrooms: ['الغرف', 'Bedrooms'], unit_type: ['النوع', 'Type'],
+};
+
 /** A building's or a unit's change history, newest first (app_pm_history). Also used by «الأشخاص». */
 export function HistoryList({ entity, id }: { entity: string; id: string }) {
   const isAr = useIsAr();
@@ -302,7 +351,8 @@ export function HistoryList({ entity, id }: { entity: string; id: string }) {
     {data.map((h) => <li key={String(h.id)}>
       <Num className="pm-props__history-when">{momentWords(h.at, isAr)}</Num>
       <span><strong>{historyWord(String(h.action), isAr)}</strong> · {personName(h.actor as Person | null, isAr) || text(h.source)}
-        {h.reason ? <> · <bdi>{storedText(text(h.reason), isAr)}</bdi></> : null}</span>
+        {h.reason ? <> · <bdi>{storedText(text(h.reason), isAr)}</bdi></> : null}
+        {changedFields(h.details).length > 0 && <span className="pm-props__history-fields">{t('ما تغيّر', 'What changed')}: {changedFields(h.details).map((f) => word(FIELD_WORDS, f, isAr)).join(isAr ? '، ' : ', ')}</span>}</span>
     </li>)}
   </ol>;
 }

@@ -3,10 +3,15 @@
  * is with its four states, the next step with its one main button, then its details, who is in charge, its states,
  * its owners and its change history. Every change is the same database call the old panel made (app_pm_unit,
  * app_pm_property); the database names what blocks a change, and its refusal is shown in the person's words.
+ *
+ * Buildings first (prototype 2, changes 2 and 4): a breadcrumb (الأملاك › the building › the unit), «تعديل الوحدة» (the
+ * same form as a new unit, filled in), the current lease with its tenant and payments, open maintenance, and every name
+ * a link to its page for whoever may open it (app_pm_unit_page). A vacant unit with no lease offers «إنشاء عقد لهذه
+ * الوحدة», Leasing's own request form behind its own permission.
  */
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { History, UserCheck, Users } from 'lucide-react';
+import { Check, FileSignature, History, Pencil, UserCheck, Users } from 'lucide-react';
 import { Button } from '@/components/ui/standard/Button';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { useCanAccessPage } from '@/hooks/usePermission';
@@ -22,7 +27,9 @@ import { PageTop } from '@/components/ui/standard/PageTop';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { ScreenState, type ScreenStatus } from '@/components/ui/standard/States';
-import { useBackWithState } from '@/components/ui/standard/useBackWithState';
+import { openKeepingPlace, useBackWithState } from '@/components/ui/standard/useBackWithState';
+import { money, number } from '@/components/ui/standard/format';
+import { useHas } from '@/lib/access/useAccess';
 import { PmApiContext, requestKey, type Person, type PropertyMatch, type Row, type SoldBuyer, type UnitDetail, type UnitViewers } from '@/lib/propertyManagement/api';
 import { ALERTS, BLOCKERS, KEYS, READINESS, pmError, storedText, word } from '@/lib/propertyManagement/labels';
 import { riyadhToday, text, useIsAr, useT } from '../parts';
@@ -30,8 +37,12 @@ import { EJAR_DETAILS_INTRO, EjarDetailsTask } from '../EjarDetailsTask';
 import { RecordPapers } from '../EjarDetailsPapers';
 import {
   BuyerFields, BuyerLine, Card, HistoryList, MatchList, NoManagerNotice, Pick, StatePills, Warn, buildingName, buyerChoice, buyerMissing, buyerPayload,
-  cleanShare, dayWords, isDuplicateRefusal, roundShare, shareIsValid, personName, salesStatus, useLatestLoad, type BuyerChoice, type PickOption,
+  RecordLink, cleanShare, dayWords, isDuplicateRefusal, roundShare, shareIsValid, personName, salesStatus, useLatestLoad, useLoadWith, useRecordAccess,
+  type BuyerChoice, type PickOption,
 } from './pieces';
+import { BuildingsApiContext, pmLinks, type UnitPage } from './buildingsApi';
+import { useSavedFlag } from './BuildingRecord';
+import { moneyHiddenText } from './BuildingsList';
 
 const NONE = '-';
 
@@ -134,10 +145,14 @@ const GO_PAGES: Record<GoSection, { page: string; ar: string; en: string }> = {
   agreements: { page: 'pm_agreements', ar: 'اتفاقيات الإدارة', en: 'Agreements' },
 };
 
-export default function UnitRecord({ id, buildings, staff, fallbackHref, backLabel, onChanged, notice }: {
+export default function UnitRecord({ id, buildings, staff, fallbackHref, backLabel, onChanged, notice, saved = false, onEdit }: {
   id: string; buildings: Row[]; staff: Person[]; fallbackHref: string; backLabel: string; onChanged: () => void;
   /** A message left by the add form that opened this unit (a unit saved without its owner). */
   notice?: ReactNode;
+  /** The edit form has just saved this unit: «تعديل الوحدة» says «حُفظ» for a moment (P5.1). */
+  saved?: boolean;
+  /** Opens «تعديل الوحدة». */
+  onEdit?: () => void;
 }) {
   const isAr = useIsAr();
   const t = useT();
@@ -159,6 +174,14 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
     leasing: useCanAccessPage('pm_leasing'), maintenance: useCanAccessPage('pm_maintenance'), agreements: useCanAccessPage('pm_agreements'),
   };
   const loaded = unit.data as UnitDetail | null;
+  // What the buildings-first page adds (lease, payments, repairs, edit), read again whenever the unit changes.
+  const pageApi = useContext(BuildingsApiContext);
+  const page = useLoadWith(pageApi, (a) => a.unitPage(id), `${id}|${loaded?.version ?? ''}`, Boolean(loaded));
+  const extra: UnitPage | null = page.data;
+  const access = useRecordAccess();
+  // Leasing's own key for its request form from a vacant unit (pm-lease); until it exists the button stays hidden.
+  const canLeaseFromUnit = useHas('property', 'pm.leasing.request_from_unit');
+  const savedShown = useSavedFlag(saved);
   // The Sales buyer of a sold developer's unit, loaded once: the next step when they are not its owner yet.
   const sold = loaded?.inventory?.sales_status === 'sold' && Boolean(loaded.can.ownership);
   const buyer = useLatestLoad((a) => (sold && loaded?.inventory ? a.soldBuyer(loaded.inventory.id) : Promise.resolve(null)),
@@ -203,6 +226,7 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
   let body = null;
   let identity = null;
   let mainOnPhone = null;
+  let leaseButton: ReactNode = null;
   if (d) {
     const can = d.can;
     const plan = unitPlan(d, isAr, Boolean(offer?.visible && offer.can?.add));
@@ -219,6 +243,11 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
     const otherSteps = plan.steps.filter((s) => s.key !== next?.key && !(next?.kind === 'occupancy' && s.field === 'occupancy'));
     const alerts = d.alerts.filter((a) => a !== 'no_manager');
     const mainButton = next?.run && <Button fullWidth={narrow} busy={busy === next.key} onClick={next.run} aria-haspopup={next.step && !next.step.reason ? undefined : 'dialog'}>{next.label}</Button>;
+    // A vacant unit with no lease: Leasing's request form (pm-lease, option A). The main button only when the next
+    // step has none, so the page keeps one main button (P1.2).
+    const leaseHref = extra?.can.lease_free && canLeaseFromUnit ? pmLinks.leaseFromUnit(d.id) : null;
+    leaseButton = leaseHref ? <Button tone={mainButton ? 'secondary' : 'main'} fullWidth={narrow && !mainButton} icon={<FileSignature aria-hidden="true" />}
+      onClick={() => openKeepingPlace(leaseHref, navigate)}>{t('إنشاء عقد لهذه الوحدة', 'Create a lease for this unit')}</Button> : null;
     mainOnPhone = narrow ? mainButton : null;
     // P5.3: an at-once step that failed says why beside where it was pressed, with «إعادة المحاولة».
     const failureBanner = failure && <FailureBanner message={failure.message} attempt={failure.attempt}
@@ -251,10 +280,20 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
         <dl className="pm-props__facts">{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
       </Card>
 
+      {extra?.can.tenancy && <LeaseCard page={extra} access={access} leaseButton={leaseButton} />}
+
+      {extra?.can.repairs && extra.repairs && <Card title={t('الصيانة', 'Maintenance')} id="pm-unit-repairs">
+        {extra.repairs.open.length === 0 ? <p className="pm-props__quiet">{t('لا طلبات صيانة مفتوحة.', 'No open maintenance requests.')}{extra.repairs.last
+          ? <> {t('آخر طلب:', 'Last request:')} <RecordLink href={pmLinks.repair(extra.repairs.last.id)} allowed={access.repair}>{extra.repairs.last.title}</RecordLink> · <Num>{dayWords(extra.repairs.last.at, isAr)}</Num></> : null}</p>
+          : <ul className="pm-props__lines">{extra.repairs.open.map((r) => <li key={r.id}>
+            <RecordLink href={pmLinks.repair(r.id)} allowed={access.repair}>{r.title}</RecordLink> · <span className={r.urgency === 'emergency' || r.urgency === 'high' ? 'pm-props__danger-text' : undefined}>{word(URGENCY_WORDS, r.urgency, isAr)}</span>
+          </li>)}</ul>}
+      </Card>}
+
       <Card title={t('المسؤول عن الوحدة', 'Who is in charge')} id="pm-unit-charge"
         actions={can.manage && next?.key !== 'assign' && <Button tone="secondary" icon={<Users aria-hidden="true" />} aria-haspopup="dialog" onClick={() => setSheet({ kind: 'assign' })}>{t('تغيير المسؤول أو المبنى', 'Change the manager or building')}</Button>}>
         <p>{d.manager ? personName(d.manager, isAr) : <strong>{t('لا أحد مسؤول عن هذه الوحدة.', 'Nobody is in charge of this unit.')}</strong>}
-          {d.building ? ` · ${t('المبنى', 'Building')}: ${buildingName(d.building as Row, isAr)}` : ''}</p>
+          {d.building ? <> · {t('المبنى', 'Building')}: <RecordLink href={pmLinks.building(d.building.id)} allowed={access.building}>{buildingName(d.building as Row, isAr)}</RecordLink></> : ''}</p>
       </Card>
 
       <Card title={t('الحالة', 'State')} id="pm-unit-state">
@@ -292,11 +331,21 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
     </div>;
   }
 
+  const currentLease = extra?.lease && access.lease ? extra.lease : null;
+  const headerActions = d && (extra?.can.edit || currentLease) ? <div className="pm-props__top-tools">
+    {currentLease && <Button tone="quiet" icon={<FileSignature aria-hidden="true" />} onClick={() => openKeepingPlace(pmLinks.lease(currentLease.id), navigate)}>{t('فتح العقد الحالي', 'Open current lease')}</Button>}
+    {extra?.can.edit && onEdit && <Button tone="secondary" icon={savedShown ? <Check aria-hidden="true" /> : <Pencil aria-hidden="true" />} onClick={onEdit}>{savedShown ? t('حُفظ', 'Saved') : t('تعديل الوحدة', 'Edit unit')}</Button>}
+  </div> : undefined;
   return <div className="pm-props pm-props--record" dir={standardDirection(language)}>
     <div><Button tone="quiet" icon={<Back />} onClick={onBack}>{backLabel}</Button></div>
     {notice}
     <div ref={heading}><PageTop title={d ? d.label : t('الوحدة', 'Unit')} phone={narrow}
-      subtitle={d ? [d.building ? buildingName(d.building as Row, isAr) : '', d.project?.name, d.owners.map((o) => o.name).join(isAr ? '، ' : ', ')].filter(Boolean).join(' · ') || undefined : undefined} /></div>
+      breadcrumb={[{ label: t('الأملاك', 'Properties'), href: fallbackHref, onClick: onBack },
+        ...(d?.building ? [access.building ? { label: buildingName(d.building as Row, isAr), href: pmLinks.building(d.building.id), onClick: () => openKeepingPlace(pmLinks.building(d.building!.id), navigate) } : { label: buildingName(d.building as Row, isAr) }] : []),
+        { label: d ? d.label : t('الوحدة', 'Unit') }]}
+      subtitle={d ? [d.building ? buildingName(d.building as Row, isAr) : '', d.project?.name, d.owners.map((o) => o.name).join(isAr ? '، ' : ', ')].filter(Boolean).join(' · ') || undefined : undefined}
+      action={headerActions} /></div>
+    {narrow && headerActions}
     {identity}
     <ScreenState
       status={status}
@@ -328,6 +377,7 @@ function OwnersCard({ unit: d, offer, onOwner, onBuyer, onEnd, hideAdd }: {
 }) {
   const isAr = useIsAr();
   const t = useT();
+  const personAccess = useRecordAccess().person;
   return <Card title={t('الملاك', 'Owners')} id="pm-unit-owners"
     actions={d.can.ownership && !hideAdd && <Button tone="secondary" icon={<icons.plus />} aria-haspopup="dialog" onClick={onOwner}>{t('حصة ملكية', 'Ownership share')}</Button>}>
     {d.owners.length === 0 && <p className="pm-props__strong">{t('لم يُسجّل مالك لهذه الوحدة.', 'No owner is recorded for this unit.')}</p>}
@@ -341,7 +391,7 @@ function OwnersCard({ unit: d, offer, onOwner, onBuyer, onEnd, hideAdd }: {
       </Warn>)}
     {(d.ownership_history as Row[]).length > 0 && <ul className="pm-props__owners">{(d.ownership_history as Row[]).map((o) => <li key={String(o.id)}>
       <span className="pm-props__owner-line">
-        <strong><bdi>{text(o.name)}</bdi></strong> <Num>{`${String(o.share)}%`}</Num> · <Num>{dayWords(o.since, isAr)}</Num>{o.until ? <> → <Num>{dayWords(o.until, isAr)}</Num></> : null}
+        <strong><RecordLink href={o.party_id ? pmLinks.person(String(o.party_id), 'owner') : null} allowed={personAccess}>{text(o.name)}</RecordLink></strong> <Num>{`${String(o.share)}%`}</Num> · <Num>{dayWords(o.since, isAr)}</Num>{o.until ? <> → <Num>{dayWords(o.until, isAr)}</Num></> : null}
         {o.end_reason ? <span className="pm-props__quiet"> ({storedText(text(o.end_reason), isAr)})</span> : null}
       </span>
       {d.can.ownership && !o.until && <Button tone="quiet" aria-haspopup="dialog" onClick={() => onEnd(o)}>{t('إنهاء', 'End')}</Button>}
@@ -597,4 +647,35 @@ function EndOwnershipSheet({ unit, ownership, onClose, onDone }: { unit: string;
         validate={(v) => (v.trim() ? undefined : t('اكتب السبب.', 'Write the reason.'))} />
     </StandardForm>
   </Overlay>;
+}
+
+const URGENCY_WORDS: Record<string, [string, string]> = { emergency: ['طارئ', 'Emergency'], high: ['عاجل', 'Urgent'], normal: ['عادي', 'Normal'], low: ['منخفض', 'Low'] };
+const CYCLE_WORDS: Record<string, [string, string]> = { monthly: ['شهرياً', 'monthly'], quarterly: ['كل ثلاثة أشهر', 'quarterly'], semiannual: ['كل ستة أشهر', 'every six months'], annual: ['سنوياً', 'yearly'] };
+
+/** The unit's current lease: its number, tenant, term, rent and Ejar number, and what is late on it (S1: «لا عقد» when none). */
+function LeaseCard({ page, access, leaseButton }: { page: UnitPage; access: ReturnType<typeof useRecordAccess>; leaseButton: ReactNode }) {
+  const t = useT();
+  const isAr = useIsAr();
+  const l = page.lease;
+  const p = page.payments;
+  if (!l) {
+    return <Card title={t('العقد الحالي', 'Current lease')} id="pm-unit-lease" actions={leaseButton}>
+      <p className="pm-props__quiet">{t('لا عقد على هذه الوحدة.', 'No lease on this unit.')}</p>
+    </Card>;
+  }
+  const facts: Array<[string, ReactNode]> = [
+    [t('العقد', 'Lease'), <RecordLink href={pmLinks.lease(l.id)} allowed={access.lease}>{l.number ?? '—'}</RecordLink>],
+    [t('المستأجر', 'Tenant'), l.tenant ? <RecordLink href={pmLinks.person(l.tenant.id, 'tenant')} allowed={access.person}>{l.tenant.name ?? '—'}</RecordLink> : '—'],
+    [t('المدة', 'Term'), <Num>{`${dayWords(l.starts_on, isAr)} → ${dayWords(l.ends_on, isAr)}`}</Num>],
+    ...(page.can.money && l.annual_rent != null ? [[t('الإيجار', 'Rent'), <Num>{`${money(Number(l.annual_rent), isAr ? 'ar' : 'en')} ${t('سنوياً', 'a year')}${l.payment_cycle ? ` · ${word(CYCLE_WORDS, l.payment_cycle, isAr)}` : ''}`}</Num>] as [string, ReactNode]] : []),
+    [t('رقم إيجار', 'Ejar number'), <Num>{l.ejar_number ?? t('لم يُسجّل', 'Not recorded')}</Num>],
+    [t('الدفعات', 'Payments'), !page.can.money ? <span className="pm-props__quiet">{moneyHiddenText(page.can.money_hidden_reason, isAr)}</span>
+      : !p ? '—'
+        : Number(p.amount) > 0
+          ? <RecordLink href={pmLinks.rent(p.lease_id)} allowed={access.rent}><span className="pm-props__danger-text">{t(`متأخرة ${number(p.days)} يوماً · ${money(Number(p.amount), 'ar')}`, `${number(p.days)} days late · ${money(Number(p.amount), 'en')}`)}</span></RecordLink>
+          : <RecordLink href={pmLinks.rent(p.lease_id)} allowed={access.rent}>{p.next_due ? t(`لا متأخرات · الدفعة القادمة ${dayWords(p.next_due.due_on, true)}`, `Nothing late · next due ${dayWords(p.next_due.due_on, false)}`) : t('لا متأخرات', 'Nothing late')}</RecordLink>],
+  ];
+  return <Card title={t('العقد الحالي', 'Current lease')} id="pm-unit-lease">
+    <dl className="pm-props__facts">{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+  </Card>;
 }

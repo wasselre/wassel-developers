@@ -6,7 +6,7 @@
 --   building, and the portfolio's four numbers. Counts are over the units the person sees.
 -- * app_pm_building: one building as a page: its facts, its units with their current lease and tenant,
 --   this month's collection, open repairs, owners summed up from the units' shares, its papers and the
---   Ejar numbers of its leases.
+--   Ejar numbers of its leases. With no id, the same page for the units with no building.
 -- * app_pm_unit_page: what the unit page adds to app_pm_unit: the unit's own facts (for its edit form),
 --   its current lease and tenant, its payments and its repairs.
 -- * app_pm_building_edit and app_pm_unit_edit: editing a building or a unit's details after it was
@@ -21,13 +21,14 @@
 --   pm.properties.buildings_view   the buildings view and the building page      <- pm.properties.view
 --   pm.properties.building_edit    edit a building                               <- pm.properties.manage
 --   pm.properties.unit_edit        edit a unit's details                         <- pm.properties.manage
---   pm.properties.unit_lease_start "Create a lease for this unit" (vacant unit)  <- pm.leasing.manage
 --   pm.properties.tenancy_view     current lease, tenant and Ejar on these pages  <- pm.leasing.view
 --   pm.properties.collection_view  rent due, collected and late on these pages   <- pm.rent.view
 --   pm.properties.repairs_view     open repairs on these pages                   <- pm.maintenance.view
 --   pm.properties.files_view       a building's papers on its page               <- pm.papers.view
+-- "Create a lease for this unit" on a vacant unit opens Leasing's own request form, behind that
+-- workspace's key (pm.leasing.request_from_unit); this file only says whether the unit is free for it.
 --
--- Additive and backward compatible: new functions and eight catalogue keys; nothing replaced, no
+-- Additive and backward compatible: new functions and seven catalogue keys; nothing replaced, no
 -- table changed, no company data. building_save and unit_save keep their behaviour.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -38,7 +39,6 @@ INSERT INTO public.app_permission_catalog(key, workspace_kind, scoped, external,
  ('pm.properties.buildings_view', 'property', false, false, 'See the buildings view and each building''s page', 'عرض المباني وصفحة كل مبنى', 4),
  ('pm.properties.building_edit', 'property', false, false, 'Edit a building''s details', 'تعديل بيانات المبنى', 5),
  ('pm.properties.unit_edit', 'property', false, false, 'Edit a unit''s details', 'تعديل بيانات الوحدة', 6),
- ('pm.properties.unit_lease_start', 'property', false, false, 'Start a lease from a vacant unit''s page', 'بدء عقد إيجار من صفحة الوحدة الشاغرة', 7),
  ('pm.properties.tenancy_view', 'property', false, false, 'See the current lease, tenant and Ejar number on building and unit pages', 'عرض العقد الحالي والمستأجر ورقم إيجار في صفحتي المبنى والوحدة', 8),
  ('pm.properties.collection_view', 'property', false, false, 'See rent due, collected and late on the buildings view and building and unit pages', 'عرض الإيجار المستحق والمحصّل والمتأخر في المباني وصفحتي المبنى والوحدة', 9),
  ('pm.properties.repairs_view', 'property', false, false, 'See open repairs on building and unit pages', 'عرض طلبات الصيانة المفتوحة في صفحتي المبنى والوحدة', 10),
@@ -49,7 +49,7 @@ ON CONFLICT (key) DO NOTHING;
 INSERT INTO public.app_workspace_role_permissions(role_id, permission_key, scope)
 SELECT DISTINCT rp.role_id, k.new_key, 'all'
   FROM (VALUES ('pm.properties.buildings_view', 'pm.properties.view'), ('pm.properties.building_edit', 'pm.properties.manage'),
-               ('pm.properties.unit_edit', 'pm.properties.manage'), ('pm.properties.unit_lease_start', 'pm.leasing.manage'),
+               ('pm.properties.unit_edit', 'pm.properties.manage'),
                ('pm.properties.tenancy_view', 'pm.leasing.view'), ('pm.properties.collection_view', 'pm.rent.view'),
                ('pm.properties.repairs_view', 'pm.maintenance.view'), ('pm.properties.files_view', 'pm.papers.view')) k(new_key, from_key)
   JOIN public.app_workspace_role_permissions rp ON rp.permission_key = k.from_key AND rp.scope <> 'none'
@@ -163,14 +163,17 @@ DECLARE b public.app_pm_buildings; ws uuid := app_private.pm_ws(); money boolean
 BEGIN
   PERFORM app_private.pm_require('pm.properties.view');
   PERFORM app_private.pm_require('pm.properties.buildings_view');
-  SELECT * INTO b FROM public.app_pm_buildings WHERE id = p_id AND workspace_id = ws AND status = 'active';
-  IF b.id IS NULL OR NOT app_private.pm_entity_visible('building', b.id) THEN
-    RAISE EXCEPTION 'building_not_found: This building is not available' USING ERRCODE = 'WS404';
+  -- No id: the units with no building, as one page (the buildings view's last row), so none goes missing.
+  IF p_id IS NOT NULL THEN
+    SELECT * INTO b FROM public.app_pm_buildings WHERE id = p_id AND workspace_id = ws AND status = 'active';
+    IF b.id IS NULL OR NOT app_private.pm_entity_visible('building', b.id) THEN
+      RAISE EXCEPTION 'building_not_found: This building is not available' USING ERRCODE = 'WS404';
+    END IF;
   END IF;
   money := app_private.pm_bf_money(); tenancy := app_private.pm_bf_tenancy(); repairs := app_private.pm_bf_repairs();
   files := app_private.pm_holds('pm.properties.files_view') AND app_private.pm_holds('pm.papers.view');
-  unit_ids := ARRAY(SELECT u.id FROM public.app_pm_units u WHERE u.building_id = b.id AND u.status = 'active'
-    AND app_private.pm_sees('pm.properties.view', NULL, u.id));
+  unit_ids := ARRAY(SELECT u.id FROM public.app_pm_units u WHERE u.workspace_id = ws AND u.building_id IS NOT DISTINCT FROM b.id
+    AND u.status = 'active' AND app_private.pm_sees('pm.properties.view', NULL, u.id));
   month_from := date_trunc('month', app_private.pm_today())::date;
   month_to := (month_from + interval '1 month')::date;
   RETURN jsonb_build_object(
@@ -195,7 +198,7 @@ BEGIN
         ORDER BY CASE r.urgency WHEN 'emergency' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, r.created_at), '[]'::jsonb)
       FROM public.app_pm_requests r
      WHERE r.workspace_id = ws AND r.status NOT IN ('completed', 'closed', 'cancelled')
-       AND (r.pm_unit_id = ANY(unit_ids) OR (r.pm_unit_id IS NULL AND r.building_id = b.id)) AND app_private.pm_request_visible(r)) END,
+       AND (r.pm_unit_id = ANY(unit_ids) OR (b.id IS NOT NULL AND r.pm_unit_id IS NULL AND r.building_id = b.id)) AND app_private.pm_request_visible(r)) END,
     'owners', (SELECT coalesce(jsonb_agg(jsonb_build_object('party_id', x.party_id, 'name', x.name, 'units', x.units, 'labels', x.labels)
         ORDER BY x.units DESC, x.name), '[]'::jsonb)
       FROM (SELECT (o->>'party_id')::uuid AS party_id, o->>'name' AS name, count(*) AS units,
@@ -203,14 +206,14 @@ BEGIN
                 ORDER BY app_private.pm_unit_facts(u)->>'label') AS labels
               FROM public.app_pm_units u CROSS JOIN LATERAL jsonb_array_elements(app_private.pm_unit_owners(u.id)) o
              WHERE u.id = ANY(unit_ids) GROUP BY 1, 2) x),
-    'files', CASE WHEN files THEN (SELECT coalesce(jsonb_agg(jsonb_build_object('id', f.id, 'file_id', f.file_id, 'kind', f.kind,
+    'files', CASE WHEN files AND b.id IS NOT NULL THEN (SELECT coalesce(jsonb_agg(jsonb_build_object('id', f.id, 'file_id', f.file_id, 'kind', f.kind,
         'name', fi.original_name, 'added_at', f.added_at) ORDER BY f.added_at DESC), '[]'::jsonb)
       FROM public.app_pm_files f JOIN public.files fi ON fi.id = f.file_id
      WHERE f.entity = 'building' AND f.entity_id = b.id AND f.removed_at IS NULL) END,
     'ejar', CASE WHEN tenancy THEN (SELECT jsonb_build_object('leases', count(*), 'with_number', count(*) FILTER (WHERE l.ejar_number IS NOT NULL))
       FROM public.app_pm_leases l WHERE l.pm_unit_id = ANY(unit_ids) AND l.status IN ('approved', 'active') AND app_private.pm_lease_visible(l)) END,
-    'can', jsonb_build_object('edit', app_private.pm_holds('pm.properties.building_edit'), 'add_unit', app_private.pm_holds('pm.properties.manage'),
-      'history', app_private.pm_holds('pm.history.view'), 'money', money, 'tenancy', tenancy, 'repairs', repairs, 'files', files,
+    'can', jsonb_build_object('edit', b.id IS NOT NULL AND app_private.pm_holds('pm.properties.building_edit'), 'add_unit', app_private.pm_holds('pm.properties.manage'),
+      'history', b.id IS NOT NULL AND app_private.pm_holds('pm.history.view'), 'money', money, 'tenancy', tenancy, 'repairs', repairs, 'files', files,
       'money_hidden_reason', app_private.pm_bf_money_reason()));
 END $$;
 
@@ -249,10 +252,9 @@ BEGIN
       'building_page', app_private.pm_holds('pm.properties.buildings_view'),
       'tenancy', app_private.pm_bf_tenancy(), 'money', money, 'repairs', repairs,
       'money_hidden_reason', app_private.pm_bf_money_reason(),
-      -- A vacant unit with no lease being made or running offers the lease; the lease itself is made
-      -- in Leasing, with its own permission.
-      'lease_start', app_private.pm_holds('pm.properties.unit_lease_start') AND app_private.pm_holds('pm.leasing.manage')
-        AND u.status = 'active' AND u.occupancy = 'vacant' AND NOT open_lease));
+      -- A vacant unit with no lease being made or running is free for a lease; the button and the lease
+      -- itself are Leasing's, behind its own permission.
+      'lease_free', u.status = 'active' AND u.occupancy = 'vacant' AND NOT open_lease));
 END $$;
 
 -- ---------------------------------------------------------------- editing a building

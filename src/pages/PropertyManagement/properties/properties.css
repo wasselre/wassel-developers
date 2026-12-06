@@ -332,3 +332,102 @@
 .pm-props h1[tabindex="-1"]:focus {
   outline: none;
 }
+
+/* Buildings first (prototype 2): the four numbers, record links, the lines inside a building's cards. */
+.pm-props__tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--standard-space-12);
+}
+
+@media (max-width: 767px) {
+  .pm-props__tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.pm-props__tile {
+  display: flex;
+  min-width: 0;
+  min-height: 44px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--standard-space-4);
+  padding: var(--standard-space-12) var(--standard-space-16);
+  border: 1px solid var(--standard-border-20);
+  border-radius: var(--standard-radius-16);
+  background: var(--standard-white);
+  color: var(--standard-shade);
+  font: inherit;
+  text-align: start;
+  text-decoration: none;
+}
+
+.pm-props__tile--open {
+  cursor: pointer;
+}
+
+.pm-props__tile--open:hover {
+  border-color: var(--standard-earth);
+}
+
+.pm-props__tile--open:focus-visible,
+.pm-props__link:focus-visible {
+  outline: 2px solid var(--standard-copper);
+  outline-offset: 2px;
+}
+
+.pm-props__tile-label {
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-medium);
+}
+
+.pm-props__tile-value {
+  font-size: var(--standard-text-24);
+  font-weight: var(--standard-weight-extra-bold);
+  overflow-wrap: anywhere;
+}
+
+.pm-props__tile-value--danger,
+.pm-props__danger-text {
+  color: var(--standard-danger);
+}
+
+.pm-props__tile-line {
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  overflow-wrap: anywhere;
+}
+
+.pm-props__link {
+  color: var(--standard-shade);
+  font-weight: var(--standard-weight-bold);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+
+.pm-props__link:hover {
+  color: var(--standard-earth);
+}
+
+.pm-props__lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pm-props__lines > li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.pm-props__history-fields {
+  display: block;
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+}

@@ -138,6 +138,8 @@ export const PAGE_GRANTS: Record<string, PageGrant> = {
   property_management: { kind: 'property', key: 'pm.today.view', or: [['property', 'pm.properties.view'], ['property', 'pm.parties.view'], ['property', 'pm.agreements.view'], ['property', 'pm.leasing.view'], ['property', 'pm.rent.view'], ['property', 'pm.finance.view'], ['property', 'pm.maintenance.view'], ['property', 'pm.import'], ['property', 'pm.settings'], ['property', 'pm.papers.view']] },
   pm_today: { kind: 'property', key: 'pm.today.view' },
   pm_properties: { kind: 'property', key: 'pm.properties.view' },
+  // «الأملاك» buildings first: the buildings view and a building's page (?building=<id>) inside the same section.
+  pm_building: { kind: 'property', key: 'pm.properties.buildings_view' },
   pm_people: { kind: 'property', key: 'pm.parties.view' },
   pm_agreements: { kind: 'property', key: 'pm.agreements.view' },
   pm_leasing: { kind: 'property', key: 'pm.leasing.view' },

@@ -108,7 +108,7 @@ await check('B01 the new keys go to the roles that held the source keys, and to 
     join app_workspace_roles r on r.id = rp.role_id where r.workspace_id = $1 and r.key = $2 and rp.permission_key like 'pm.properties.%'
     and rp.permission_key not in ('pm.properties.view', 'pm.properties.manage')`, [PM, role])).map((r) => [r.k, r.scope]));
   const mgr = await held('manager');
-  for (const k of ['buildings_view', 'building_edit', 'unit_edit', 'unit_lease_start', 'tenancy_view', 'collection_view', 'repairs_view'])
+  for (const k of ['buildings_view', 'building_edit', 'unit_edit', 'tenancy_view', 'collection_view', 'repairs_view'])
     assert.equal(mgr[`pm.properties.${k}`], 'all', `manager holds ${k}`);
   // Papers come from the library migration, which this test does not load: files_view follows pm.papers.view.
   const papers = Number(await scalar(`select count(*) from app_workspace_role_permissions rp join app_workspace_roles r on r.id = rp.role_id
@@ -117,12 +117,12 @@ await check('B01 the new keys go to the roles that held the source keys, and to 
   const pmgr = await held('property_manager');
   assert.equal(pmgr['pm.properties.buildings_view'], 'all');
   assert.equal(pmgr['pm.properties.building_edit'], undefined, 'no edit without properties.manage');
-  assert.equal(pmgr['pm.properties.unit_lease_start'], 'all', 'leasing.manage carries the lease start');
+  assert.equal(pmgr['pm.properties.tenancy_view'], 'all', 'leasing.view carries the tenancy');
   const agent = await held('leasing_agent');
   assert.equal(agent['pm.properties.unit_edit'], undefined);
   assert.equal(agent['pm.properties.collection_view'], undefined, 'no rent view, no collection');
   const keys = await q(`select key, label_ar, label_en, scoped from app_permission_catalog where key like 'pm.properties.%' and key not in ('pm.properties.view','pm.properties.manage')`);
-  assert.equal(keys.length, 8);
+  assert.equal(keys.length, 7);
   for (const k of keys) { assert.ok(k.label_ar && k.label_en, k.key); assert.equal(k.scoped, false); }
 });
 
@@ -192,6 +192,9 @@ await check('B05 building page: units with their lease and tenant, collection, o
   assert.equal(await refusal(U.mgr2, 'app_pm_building', S.cedar), 'building_not_found', 'a building with none of her units stays hidden');
   const palm = await call(U.boss, 'app_pm_building', S.palm);
   assert.equal(palm.repairs.length, 1);
+  const none = await call(U.boss, 'app_pm_building', null);
+  assert.deepEqual([none.id, none.units.map((u) => u.id), none.can.edit], [null, [S.loose], false], 'no id: the units with no building');
+  assert.deepEqual((await call(U.mgr2, 'app_pm_building', null)).units, [], 'only the units the person sees');
   const agent = await call(U.leasing, 'app_pm_building', S.cedar);
   assert.equal(agent.can.edit, false);
   assert.equal(agent.can.money, false);
@@ -224,15 +227,16 @@ await check('B06 building edit: stale version refused, fields logged, areas keep
   await db.query(`update app_pm_units set manager_user_id = $2 where id = $1`, [S.c2, U.mgr1]);
 });
 
-await check('B07 unit edit and unit page: lease, payments, repairs, and lease start only on a vacant free unit', async () => {
+await check('B07 unit edit and unit page: lease, payments, repairs, and free for a lease only when vacant with no lease', async () => {
   const page = await call(U.boss, 'app_pm_unit_page', S.c1);
   assert.equal(page.lease.id, S.lease);
   assert.equal(Number(page.payments.amount), 5000);
-  assert.equal(page.can.lease_start, false, 'an occupied unit with an active lease');
+  assert.equal(page.can.lease_free, false, 'an occupied unit with an active lease');
   const vacant = await call(U.boss, 'app_pm_unit_page', S.c2);
-  assert.equal(vacant.can.lease_start, true);
-  assert.equal((await call(U.mgr1, 'app_pm_unit_page', S.c2)).can.lease_start, true, 'leasing.manage holder');
-  assert.equal((await call(U.acct, 'app_pm_unit_page', S.c2).catch(() => ({ can: {} }))).can.lease_start ?? false, false);
+  assert.equal(vacant.can.lease_free, true);
+  const draft = await scalar(`insert into app_pm_leases(workspace_id, pm_unit_id, number, status, starts_on, ends_on) values ($1, $2, 'L-D', 'draft', $3, $4) returning id`, [PM, S.c2, day(5), day(370)]);
+  assert.equal((await call(U.boss, 'app_pm_unit_page', S.c2)).can.lease_free, false, 'a lease being made');
+  await db.query(`delete from app_pm_leases where id = $1`, [draft]);
   const palm = await call(U.boss, 'app_pm_unit_page', S.p1);
   assert.equal(palm.repairs.open.length, 1);
   assert.equal(await refusal(U.boss, 'app_pm_unit_edit', { id: S.c2, label: 'Cedar 2B', expected_version: vacant.version - 1, request_key: key(40) }), 'stale');

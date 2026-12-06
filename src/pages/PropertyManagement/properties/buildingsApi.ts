@@ -84,7 +84,17 @@ export interface BuildingPage {
   owners: Array<{ party_id: string; name: string | null; units: number; labels: Array<{ id: string; label: string; share: number }> }>;
   files: Array<{ id: string; file_id: string; kind: string; name: string | null; added_at: string }> | null;
   ejar: { leases: number; with_number: number } | null;
-  can: { edit: boolean; add_unit: boolean; history: boolean; money: boolean; tenancy: boolean; repairs: boolean; files: boolean; money_hidden_reason: MoneyHidden };
+  /** Places (2026-12-06): draft and active management agreements on these units, for pm.agreements.view; null without it. */
+  agreements?: BuildingAgreement[] | null;
+  can: { edit: boolean; add_unit: boolean; history: boolean; money: boolean; tenancy: boolean; repairs: boolean; files: boolean; money_hidden_reason: MoneyHidden;
+    /** pm.agreements.view, pm.agreements.manage, and attaching papers here (pm.properties.manage with the papers keys). */
+    agreements?: boolean; agreements_manage?: boolean; attach?: boolean };
+}
+
+export interface BuildingAgreement {
+  id: string; number: string; status: 'draft' | 'active'; starts_on: string | null; ends_on: string | null;
+  owner: { id: string; name: string | null }; units: number;
+  fee: { basis: string; percent: number | null; fixed: number | null } | null; pending_terms: number;
 }
 
 export interface UnitOwn { label: string | null; unit_number: string | null; floor: string | null; area: number | null; bedrooms: number | null; unit_type: string | null; inventory: boolean; building_id: string | null }

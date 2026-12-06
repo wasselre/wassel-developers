@@ -34,6 +34,8 @@ import { ALERTS, BLOCKERS, KEYS, READINESS, pmError, storedText, word } from '@/
 import { riyadhToday, text, useIsAr, useT } from '../parts';
 import { EJAR_DETAILS_INTRO, EjarDetailsTask } from '../EjarDetailsTask';
 import { RecordPapers } from '../EjarDetailsPapers';
+import { usePlaceOpen } from '../placeLinks';
+import { useHas } from '@/lib/access/useAccess';
 import {
   BuyerFields, BuyerLine, Card, HistoryList, MatchList, NoManagerNotice, Pick, StatePills, Warn, buildingName, buyerChoice, buyerMissing, buyerPayload,
   RecordLink, cleanShare, dayWords, isDuplicateRefusal, roundShare, shareIsValid, personName, salesStatus, useBackWords, useCameFrom, useReturnCrumb, useLatestLoad, useLoadWith, useOpenRecord, useRecordAccess, useRecordBack,
@@ -141,8 +143,15 @@ export function unitPlan(d: UnitDetail, isAr: boolean, buyerOffer = false): { st
 const GO_PAGES: Record<GoSection, { page: string; ar: string; en: string }> = {
   leasing: { page: 'pm_leasing', ar: 'التأجير والعقود', en: 'Leasing' },
   maintenance: { page: 'pm_maintenance', ar: 'الصيانة', en: 'Maintenance' },
-  agreements: { page: 'pm_agreements', ar: 'اتفاقيات الإدارة', en: 'Agreements' },
+  // Agreements left the section bar (places, 2026-12-06): a unit with no agreement opens «اتفاقية جديدة» over this page.
+  agreements: { page: 'pm_agreements', ar: 'اتفاقية جديدة', en: 'New agreement' },
 };
+
+/** «اتفاقية جديدة» from a unit starts with this unit, and with its owner when it has exactly one. */
+function agreementStart(d: UnitDetail): { owner?: string; ownerLabel?: string; units: { id: string; label: string }[] } {
+  const only = d.owners.length === 1 ? d.owners[0] : null, units = [{ id: d.id, label: d.label }];
+  return only ? { owner: only.party_id, ownerLabel: only.name ?? '', units } : { units };
+}
 
 export default function UnitRecord({ id, buildings, staff, fallbackHref, backLabel, onChanged, notice, saved = false, onEdit }: {
   id: string; buildings: Row[]; staff: Person[]; fallbackHref: string; backLabel: string; onChanged: () => void;
@@ -175,9 +184,12 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
   const openRecord = useOpenRecord();
   const backText = useBackWords(backLabel);
   const returnCrumb = useReturnCrumb(onBack);
+  // Only someone who may create one is sent to make the agreement (pm.agreements.manage; the database decides the save).
+  const agreementsPage = useCanAccessPage('pm_agreements'), agreementsManage = useHas('property', 'pm.agreements.manage');
   const canGo: Record<GoSection, boolean> = {
-    leasing: useCanAccessPage('pm_leasing'), maintenance: useCanAccessPage('pm_maintenance'), agreements: useCanAccessPage('pm_agreements'),
+    leasing: useCanAccessPage('pm_leasing'), maintenance: useCanAccessPage('pm_maintenance'), agreements: agreementsPage && agreementsManage,
   };
+  const placeOpen = usePlaceOpen();
   const loaded = unit.data as UnitDetail | null;
   // What the buildings-first page adds (lease, payments, repairs, edit), read again whenever the unit changes.
   const pageApi = useContext(BuildingsApiContext);
@@ -268,7 +280,8 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
         {next ? <>
           <p className="pm-props__next-why">{next.why}</p>
           {!narrow && mainButton && <div>{mainButton}</div>}
-          {go && <div><Button tone="secondary" onClick={() => navigate(`/property-management/${next.go}`)}>{t(`افتح «${go.ar}»`, `Open ${go.en}`)}</Button></div>}
+          {go && <div><Button tone="secondary" onClick={() => (next.go === 'agreements' ? placeOpen('pm-agreements-x-adding', 'new', { agreementStart: agreementStart(d) }) : navigate(`/property-management/${next.go}`))}>
+            {next.go === 'agreements' ? t(go.ar, go.en) : t(`افتح «${go.ar}»`, `Open ${go.en}`)}</Button></div>}
         </> : <p>{t('لا ينقص هذه الوحدة شيء تستطيع فعله الآن.', 'Nothing this unit needs is yours to do now.')}</p>}
         {failure && failure.step.key === next?.key && failureBanner}
       </Card>

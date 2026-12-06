@@ -7,7 +7,7 @@
  */
 import { useContext, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Building2, List, RefreshCw } from 'lucide-react';
+import { Building2, List, RefreshCw, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/standard/Button';
 import { DataList, type DataColumn, type DataRow } from '@/components/ui/standard/DataList';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
@@ -21,6 +21,8 @@ import { ScreenState, type ScreenStatus } from '@/components/ui/standard/States'
 import { Tabs } from '@/components/ui/standard/Tabs';
 import { openKeepingPlace, useBackWithState } from '@/components/ui/standard/useBackWithState';
 import { useIsAr, useT } from '../parts';
+import { useCanAccessPage } from '@/hooks/usePermission';
+import { usePlaceChange, usePlaceOpen } from '../placeLinks';
 import { BuildingsApiContext, type BuildingRow, type BuildingsOverview, type Late, type MoneyHidden } from './buildingsApi';
 import { useLoadWith, useRecordAccess } from './pieces';
 import { UnitPeek } from './UnitPeek';
@@ -106,6 +108,11 @@ export function BuildingsList({ fallbackHref, notice, onAdd, onOpenUnits, onOpen
   const status: ScreenStatus = data ? (data.totals.units === 0 && data.buildings.length === 0 ? 'empty' : 'ready')
     : load.code === 'permission_required' ? 'no-access' : load.error ? 'failed' : 'loading';
   const canManage = Boolean(data?.can.manage);
+  // Import left the section bar (places, 2026-12-06): «استيراد» opens the portfolio import over this list (pm.import).
+  const mayImport = useCanAccessPage('pm_imports');
+  const placeOpen = usePlaceOpen();
+  // An import applied over this list (or any change made over a place) reads the buildings again.
+  usePlaceChange(() => { void load.reload(); });
   const realBuildings = (data?.buildings ?? []).filter((b) => b.id !== null).length;
 
   const name = (b: BuildingRow) => (b.id === null ? t('وحدات بلا مبنى', 'Units with no building') : (isAr ? b.name : b.name_en ?? b.name) ?? '—');
@@ -151,6 +158,7 @@ export function BuildingsList({ fallbackHref, notice, onAdd, onOpenUnits, onOpen
   const tools = <div className="pm-props__top-tools">
     <Button tone="quiet" icon={<RefreshCw aria-hidden="true" />} busy={load.loading && Boolean(data)} onClick={() => { void load.reload(); }}>{t('تحديث', 'Refresh')}</Button>
     {canManage && <Button tone="secondary" icon={<Building2 aria-hidden="true" />} onClick={() => onAdd('building')}>{t('إضافة مبنى', 'Add a building')}</Button>}
+    {mayImport && <Button tone="secondary" icon={<Upload aria-hidden="true" />} onClick={() => placeOpen('pm-import-x-new', '1')}>{t('استيراد', 'Import')}</Button>}
     {!narrow && addUnit}
   </div>;
   const subtitle = data ? t(`${arCount(realBuildings, AR_BUILDINGS)} · ${arCount(data.totals.units, AR_UNITS)}`, `${number(realBuildings)} ${realBuildings === 1 ? 'building' : 'buildings'} · ${number(data.totals.units)} units`) : undefined;

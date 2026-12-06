@@ -5,8 +5,11 @@
  * a link), the owners summed up from the units' shares, open maintenance, and its papers and Ejar details. An empty
  * section stays in its place with a «لا…» line (S1). Every figure and every permission is the database's
  * (app_pm_building and its `can`); a name whose page the person cannot open is shown as text.
+ * Places (owner decision 2026-12-06, docs/property-management.md): the owners list says which management agreement
+ * covers each owner here and opens it over this page (pm.agreements.view); an owner without one gets «اتفاقية جديدة»
+ * on its row for pm.agreements.manage, starting with that owner and their units here; the building's papers are found and attached here (RecordPapers, the keys that list them).
  */
-import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Check, FileText, History, Pencil } from 'lucide-react';
 import { Button } from '@/components/ui/standard/Button';
@@ -22,9 +25,11 @@ import { PageTop } from '@/components/ui/standard/PageTop';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { ScreenState, type ScreenStatus } from '@/components/ui/standard/States';
 import { openKeepingPlace, useBackWithState } from '@/components/ui/standard/useBackWithState';
-import { REQUEST_STATUS, word } from '@/lib/propertyManagement/labels';
+import { AGREEMENT_STATUS, REQUEST_STATUS, word } from '@/lib/propertyManagement/labels';
 import { useIsAr, useT } from '../parts';
 import { EjarDetailsTask } from '../EjarDetailsTask';
+import { RecordPapers } from '../EjarDetailsPapers';
+import { usePlaceOpen, withExtras } from '../placeLinks';
 import { BuildingsApiContext, pmLinks, type BuildingPage, type BuildingUnit } from './buildingsApi';
 import { AR_UNITS, Tile, arCount, lateWords, moneyHiddenText } from './BuildingsList';
 import { filterUnits, type UnitView } from './UnitPeek';
@@ -77,6 +82,7 @@ export default function BuildingRecord({ id, fallbackHref, backLabel, saved, onE
   const cameFrom = useCameFrom();
   const recordBack = useRecordBack(back);
   const openRecord = useOpenRecord();
+  const placeOpen = usePlaceOpen();
   const backText = useBackWords(backLabel);
   const returnCrumb = useReturnCrumb(recordBack);
   const [search, setSearch] = useState('');
@@ -123,6 +129,7 @@ export default function BuildingRecord({ id, fallbackHref, backLabel, saved, onE
 
   // Owners as a list (owner finding 4): name as a link, how many units, and the share.
   const ownerRows: OwnerRow[] = (b?.owners ?? []).map((o) => ({ id: o.party_id, name: o.name ?? '—', o }));
+  const agreementsOf = (o: Owner) => (b?.agreements ?? []).filter((a) => a.owner.id === o.party_id);
   const shareOf = (o: Owner) => (new Set(o.labels.map((x) => Number(x.share))).size === 1 ? `${number(Number(o.labels[0]?.share ?? 0))}%` : t('حصص مختلفة', 'Mixed shares'));
   const ownerColumns: DataColumn<OwnerRow>[] = [
     { key: 'name', label: t('المالك', 'Owner'), kind: 'text', primary: true, phone: 'title', value: (r) => r.name,
@@ -130,6 +137,15 @@ export default function BuildingRecord({ id, fallbackHref, backLabel, saved, onE
     { key: 'units', label: t('الوحدات', 'Units'), kind: 'text', phone: 'fact', value: (r) => r.o.units,
       render: (r) => <Num>{r.o.units === 1 ? (r.o.labels[0]?.label ?? t('وحدة واحدة', 'One unit')) : t(arCount(r.o.units, AR_UNITS), `${number(r.o.units)} units`)}</Num> },
     { key: 'share', label: t('الحصة', 'Share'), kind: 'text', phone: 'fact', value: (r) => shareOf(r.o), render: (r) => <Num>{shareOf(r.o)}</Num> },
+    // The agreements on this building's units, for a holder of pm.agreements.view (null otherwise): each opens over this page.
+    ...(b?.agreements ? [{ key: 'agreement', label: t('اتفاقية الإدارة', 'Management agreement'), kind: 'text' as const, phone: 'fact' as const,
+      value: (r: OwnerRow) => agreementsOf(r.o).map((a) => a.number).join(' '),
+      render: (r: OwnerRow) => {
+        const mine = agreementsOf(r.o);
+        if (!mine.length) return <span className="pm-props__quiet">{t('بلا اتفاقية', 'No agreement')}</span>;
+        return <span>{mine.map((a, i) => <Fragment key={a.id}>{i > 0 && (isAr ? '، ' : ', ')}<RecordLink allowed href={withExtras([], { 'pm-agreements-x-record': a.id })}>
+          <Num>{a.number}</Num>{a.status === 'draft' ? ` · ${word(AGREEMENT_STATUS, 'draft', isAr)}` : a.pending_terms > 0 ? t(' · شروط بانتظار الاعتماد', ' · Terms waiting for approval') : ''}</RecordLink></Fragment>)}</span>;
+      } }] : []),
   ];
   // Maintenance as counts and rows (owner finding 4): status, urgency and unit, each opening its repair.
   const repairRows: RepairRow[] = (b?.repairs ?? []).map((r) => ({ id: r.id, name: r.title, r }));
@@ -186,7 +202,11 @@ export default function BuildingRecord({ id, fallbackHref, backLabel, saved, onE
             empty={{ text: none ? t('كل الوحدات مرتبطة بمبانٍ.', 'Every unit belongs to a building.') : t('لا وحدات في هذا المبنى بعد.', 'No units in this building yet.') }} />
         </Card>
         <Card title={none ? t('ملاك هذه الوحدات', 'Owners of these units') : t('ملاك المبنى', 'Owners in the building')} id="pm-building-owners">
+          {/* An owner here with no agreement gets «اتفاقية جديدة» on its own row, the editor starting with that owner and
+              their units here (pm.agreements.manage; the database decides the save). */}
           <DataList rows={ownerRows} columns={ownerColumns} total={ownerRows.length}
+            rowActions={b.agreements && b.can.agreements_manage ? (r) => agreementsOf(r.o).length ? [] : [{ key: 'new-agreement', label: `${t('اتفاقية جديدة', 'New agreement')} · ${r.name}`, text: t('اتفاقية جديدة', 'New agreement'), next: true,
+              onClick: () => placeOpen('pm-agreements-x-adding', 'new', { agreementStart: { owner: r.o.party_id, ownerLabel: r.name, units: r.o.labels.map((x) => ({ id: x.id, label: x.label })) } }) }] : undefined}
             empty={{ text: t('لا ملاك مسجلين لوحداته.', 'No owners recorded for its units.') }} />
         </Card>
         <Card title={t('الصيانة', 'Maintenance')} id="pm-building-repairs">
@@ -217,12 +237,10 @@ export default function BuildingRecord({ id, fallbackHref, backLabel, saved, onE
 
 function PapersLines({ b }: { b: BuildingPage }): ReactNode {
   const t = useT();
-  const isAr = useIsAr();
-  const files = b.files;
+  // Found, opened and attached here (places, 2026-12-06): the record papers list, for the keys that list them (`files`).
   return <div className="pm-props__stack">
-    <p>{files === null ? t('أوراق المبنى تظهر لمن يملك صلاحية عرض الأوراق.', 'The building\'s papers show to people who may see papers.')
-      : files.length === 0 ? t('لا أوراق للمبنى بعد.', 'No papers for the building yet.')
-        : <>{files.length === 1 ? t('ملف واحد', 'One file') : t(`${number(files.length)} ملفات`, `${number(files.length)} files`)}: {files.slice(0, 5).map((f) => f.name ?? '—').join(isAr ? '، ' : ', ')}</>}</p>
+    {b.files === null ? <p>{t('أوراق المبنى تظهر لمن يملك صلاحية عرض الأوراق.', 'The building\'s papers show to people who may see papers.')}</p>
+      : <RecordPapers entity="building" id={b.id} />}
     {b.ejar && <p>{b.ejar.leases === 0 ? t('لا عقود جارية في المبنى.', 'No running leases in the building.')
       : t(`${number(b.ejar.with_number)} من ${number(b.ejar.leases)} عقود لها رقم إيجار.`, `${number(b.ejar.with_number)} of ${number(b.ejar.leases)} leases have an Ejar number.`)}</p>}
   </div>;

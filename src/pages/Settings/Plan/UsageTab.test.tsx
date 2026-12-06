@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Mock } from 'vitest';
 
 vi.mock('@/stores/appStore', async () => (await import('./planTestUtils')).appStoreModule);
@@ -28,6 +28,9 @@ describe('Plan usage', () => {
   });
 
   it('retains service usage after a failed refresh and recovers', async () => {
+    // The month picker opens on the current month; the fixture is November's, so the clock is pinned there (only Date).
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-15T09:00:00Z') });
+    onTestFinished(() => { vi.useRealTimers(); });
     const api = makeApi({ usage: vi.fn().mockResolvedValueOnce(usage).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(usage) });
     const renderer = await renderPlan(<UsageTab api={api} />);
     expect(text(renderer)).toContain('138.65 SAR');

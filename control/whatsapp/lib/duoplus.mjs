@@ -211,10 +211,6 @@ export function createDuoPlusClient({
       if (request.image_id !== undefined && (typeof request.image_id !== 'string' || !request.image_id)) throw new Error('image_id must be a phone id');
       return mutate('/api/v1/cloudPhone/command', request, { ...control, timeout: 10_000 });
     },
-    /** Batch Enable ADB (OpenAPI). The line service opens it only for the phone reserved for an order. */
-    openAdb(imageIds, control = {}) {
-      return mutate('/api/v1/cloudPhone/openAdb', { image_ids: ids(imageIds, 20) }, control);
-    },
     installApp(body = {}, control = {}) {
       const request = allow(body, ['image_ids', 'app_id', 'app_version_id']);
       request.image_ids = ids(request.image_ids, 20);

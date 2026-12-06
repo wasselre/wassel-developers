@@ -440,10 +440,7 @@ test('through the real DuoPlus client: the documented request shapes, and dry-ru
   });
   const run = harness({ duoplus });
   assert.deepEqual(await startLineAutomation({ db, order: await newOrder(), ...run }), { status: 'waiting_for_code' });
-  // After the proxy (and power), ADB is opened for this phone only: read, open, read again (device.tapAt needs it).
-  assert.deepEqual(sent.map((call) => call.path), ['/api/v1/cloudPhone/info', '/api/v1/proxy/check', '/api/v1/cloudPhone/initProxy', '/api/v1/cloudPhone/info',
-    '/api/v1/cloudPhone/info', '/api/v1/cloudPhone/openAdb', '/api/v1/cloudPhone/info']);
-  assert.deepEqual(sent[5].body, { image_ids: ['SYN-REAL'] });
+  assert.deepEqual(sent.map((call) => call.path), ['/api/v1/cloudPhone/info', '/api/v1/proxy/check', '/api/v1/cloudPhone/initProxy', '/api/v1/cloudPhone/info']);
   const init = sent[2].body.images[0];
   assert.deepEqual(init.locale, { country: 'SA', timezone: 'Asia/Riyadh', language: 'en-GB' });
   assert.deepEqual([init.brand, init.model], [IDENTITY.brand, IDENTITY.model], 'the client passes brand and model through');
@@ -467,34 +464,4 @@ test('through the real DuoPlus client: the documented request shapes, and dry-ru
   const dry = harness({ duoplus: createDuoPlusClient({ apiKey: 'synthetic-duoplus-key' }) });
   await startLineAutomation({ db, order: await newOrder(), ...dry });
   assert.deepEqual(dry.callbacks, [{ state: 'needs_help', reason: 'automation:set_proxy:phone_identity_unknown' }]);
-});
-
-test('ADB: opened after the proxy and power for the reserved phone only, left alone when on, and never a blocker', async () => {
-  const withAdb = (adbStatus, openError = null) => {
-    const fake = fakeDuoPlus();
-    const adb = [];
-    const info = fake.info.bind(fake);
-    return Object.assign(fake, {
-      adb,
-      async info(id) { const answer = await info(id); return { ...answer, adb_status: adb.length ? 1 : adbStatus }; },
-      async openAdb(ids, control) { adb.push({ ids, control }); if (openError) throw openError; return { success: ids, fail: [] }; },
-    });
-  };
-
-  await stockPhone('SYN-ADB-OFF');
-  const off = harness({ duoplus: withAdb(0) });
-  assert.deepEqual(await startLineAutomation({ db, order: await newOrder(), ...off }), { status: 'waiting_for_code' });
-  assert.deepEqual(off.duoplus.calls.map((call) => call.call), ['check', 'init'], 'the proxy is set before ADB is touched');
-  assert.deepEqual(off.duoplus.adb, [{ ids: ['SYN-ADB-OFF'], control: { apply: true } }]);
-
-  await stockPhone('SYN-ADB-ON');
-  const on = harness({ duoplus: withAdb(1) });
-  assert.deepEqual(await startLineAutomation({ db, order: await newOrder(), ...on }), { status: 'waiting_for_code' });
-  assert.deepEqual(on.duoplus.adb, [], 'a phone with ADB on is not asked again');
-
-  await stockPhone('SYN-ADB-FAIL');
-  const refused = harness({ duoplus: withAdb(0, new Error('DuoPlus request failed (500) for /api/v1/cloudPhone/openAdb')) });
-  assert.deepEqual(await startLineAutomation({ db, order: await newOrder(), ...refused }), { status: 'waiting_for_code' },
-    'a refused openAdb does not stop setup: the menu step hands over later, as before');
-  assert.deepEqual(refused.callbacks.map((call) => call.state), ['phone_ready', 'number_sent', 'waiting_for_code']);
 });

@@ -20,6 +20,7 @@ options:
   env:
     - CI=true
     - FORCE_COLOR=0
+    - GIT_READ_REPOSITORY=projects/wassel-ksa-shared/locations/me-central2/connections/github-wasselre-owner2/repositories/wassel-developers
 timeout: 3600s
 steps:
   # The image matches the repo's playwright-core (package-lock.json), so its Chromium is the one the checks expect.
@@ -32,7 +33,10 @@ steps:
         started=$$(date +%s)
         cp .env.example .env.local
         # verify.mjs compares the branch with main (merge base: whitespace, changed files). The trigger's checkout has
-        # one commit; fetch main and enough history, with the build's own read access to this repository.
+        # one commit; fetch main and enough history with a read-only token for this repository, asked for as the build's
+        # own identity (scripts/ci/git-credential.mjs; the token never reaches a command line or this log).
+        git config --local credential.helper ''
+        git config --local --add credential.helper '!node /workspace/scripts/ci/git-credential.mjs'
         git fetch -q --no-tags --depth=400 origin +refs/heads/main:refs/remotes/origin/main
         git fetch -q --no-tags --deepen=400 origin "$COMMIT_SHA"
         if ! git merge-base origin/main HEAD > /dev/null; then git fetch -q --no-tags --unshallow origin; fi

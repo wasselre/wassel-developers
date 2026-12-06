@@ -254,6 +254,7 @@ async function checkRedirects(page, origin, width, lang) {
     [PM + 'ejar?pm-ejar-view=capabilities', /^\/property-management\/settings#pm-ejar-supports$/, () => card(page, t('What Ejar supports', 'ما يدعمه إيجار'))],
     [PM + 'ejar', /^\/property-management\/leasing\?pm-leasing-view=ejar$/, () => card(page, t('Ejar steps', 'خطوات إيجار'))],
     [PM + 'ejar?pm-ejar-x-record=op1', /^\/property-management\/leasing\?pm-leasing-view=ejar&pm-ejar-x-record=op1$/, () => task(page).first()],
+    [PM + 'ejar?pm-ejar-q=L-004', /^\/property-management\/leasing\?pm-leasing-view=ejar&pm-leasing-ejar-q=L-004$/, () => card(page, t('Ejar steps', 'خطوات إيجار')).locator('[data-row-key="op1"]')],
   ];
   for (const [at, expected, shown] of cases) {
     await open(page, origin, width, lang, at, 'places=1');
@@ -275,7 +276,16 @@ async function checkHomes(page, origin, width, lang) {
   await open(page, origin, width, lang, PM + 'leasing?pm-leasing-view=ejar', 'places=1');
   const steps = card(page, t('Ejar steps', 'خطوات إيجار'));
   await steps.waitFor();
+  await steps.locator('[data-row-key="op1"]').waitFor();
+  // «إيجار» is one of Leasing's views: chosen in the view row (or its More sheet on a phone), with Leasing's search box.
+  if (!(await page.locator('.standard-list-controls [aria-pressed="true"]').filter({ hasText: t('Ejar', 'إيجار') }).count())) throw new Error(`${label}: Leasing's «إيجار» view is not the chosen view`);
   await checkBasics(page, `${label}-ejar`, width);
+  const search = page.getByRole('searchbox', { name: t('Search the Ejar steps', 'ابحث في خطوات إيجار') }).or(page.getByLabel(t('Search the Ejar steps', 'ابحث في خطوات إيجار'), { exact: true })).first();
+  await search.fill('zzz-none');
+  await page.locator('.standard-list-controls__count').filter({ hasText: /\b0\b|٠/ }).first().waitFor();
+  if (await steps.locator('[data-row-key="op1"]').count()) throw new Error(`${label}: the Ejar search did not narrow the steps`);
+  await search.fill('');
+  await steps.locator('[data-row-key="op1"]').waitFor();
   await steps.getByRole('button', { name: t('What Ejar supports', 'ما يدعمه إيجار'), exact: true }).click();
   await task(page).getByRole('heading', { name: t('What Ejar supports', 'ما يدعمه إيجار'), exact: true }).first().waitFor();
   await task(page).locator('[data-standard-row="create_contract"]').first().waitFor();

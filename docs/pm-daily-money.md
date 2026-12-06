@@ -11,7 +11,7 @@ calculations and the controls stay as they were:
 Nothing here sends a message. Reminders on the company's line and receipts on WhatsApp are separate capabilities that
 need their own reviewed change.
 
-Migration: `supabase/migrations/20261206084853_pm_daily_money.sql`. It is additive and backward compatible: new keys,
+Migration: `supabase/migrations/20261206170500_pm_daily_money.sql`. It is additive and backward compatible: new keys,
 new functions, and one write that adds log rows only. No table and no existing function body changes.
 Database checks: `scripts/test-pm-daily-money-database.mjs` (PGlite, through `scripts/pm-daily-money-database.test.mjs`).
 Rendered check: `scripts/product/rendered/pm-money.mjs`.

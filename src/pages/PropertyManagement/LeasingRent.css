@@ -99,3 +99,4 @@
 .lr-deductions > li { display:grid; gap:2px; padding:var(--standard-space-12) var(--standard-space-16); border-radius:var(--standard-radius-12); background:var(--standard-cream); }
 .lr-deductions p { margin:0; overflow-wrap:anywhere; }
 .lr-form--full { max-width:none; }
+.lr-main > .pm-standard__actions:empty, .lr-head + .pm-standard__actions:empty { display:none; }

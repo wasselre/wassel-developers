@@ -339,7 +339,10 @@ async function openMonthClose(page, origin, width, lang, query = '', via = proce
   } else {
     await open(page, origin, width, `?screen=finance&lang=${lang}${query}`);
     await ready(page);
-    await page.getByRole('button', { name: w('Close a month', 'إقفال شهر'), exact: true }).first().click();
+    // On a phone the page's other actions sit behind «إجراءات أخرى» / More actions.
+    const action = page.getByRole('button', { name: w('Close a month', 'إقفال شهر'), exact: true });
+    if (!await action.first().isVisible()) await page.getByRole('button', { name: w('More actions', 'إجراءات أخرى'), exact: true }).click();
+    await action.last().click();
     await task(page).getByRole('heading', { name: w('Close a month', 'إقفال شهر'), exact: true }).waitFor();
   }
   await task(page).getByRole('list', { name: w('Month close stages', 'مراحل إقفال الشهر'), exact: true }).waitFor();

@@ -26,17 +26,22 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+const focused = vi.fn();
+
 async function show(props: Partial<Parameters<typeof TaskPage>[0]> & { onClose: () => void }) {
-  await act(async () => { renderer = create(<TaskPage title="Task" {...props}><p>Body</p></TaskPage>, { createNodeMock: () => ({ focus: () => undefined, scrollIntoView: () => undefined, closest: () => null }) }); });
+  await act(async () => { renderer = create(<TaskPage title="Task" {...props}><p>Body</p></TaskPage>, { createNodeMock: () => ({ focus: focused, scrollIntoView: () => undefined, closest: () => null }) }); });
 }
 
 describe('TaskPage header button', () => {
   it('runs the caller’s own Back (a step back) and keeps the task open', async () => {
     const onClose = vi.fn(), stepBack = vi.fn();
     await show({ onClose, secondary: { label: 'Back', onClick: stepBack } });
+    focused.mockClear();
     await press();
     expect(stepBack).toHaveBeenCalledTimes(1);
     expect(onClose).not.toHaveBeenCalled();
+    // Focus leaves the button, so pressing again cannot close the task once the button reads Close (UI-1).
+    expect(focused).toHaveBeenCalled();
   });
 
   it('closes the task when no Back is given, labelled Close', async () => {

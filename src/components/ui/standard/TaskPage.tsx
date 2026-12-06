@@ -87,10 +87,11 @@ export function TaskPage({ open = true, title, children, onClose, primary, secon
   const save = primary && <Button tone={primary.tone ?? 'main'} busy={primary.busy} result={primary.result} onResultEnd={primary.onResultEnd}
     disabledReason={primary.disabledReason} fullWidth={phone} onClick={primary.onClick}>{primary.label}</Button>;
   const content = <section className="standard-task-page" role="region" aria-label={title} data-task-page data-task-save={primary ? 'true' : undefined}>
-    {/* The header button is the caller's own Back when it gives one (a step back keeps the task and its draft), else Close. */}
+    {/* The header button is the caller's own Back when it gives one (a step back keeps the task and its draft), else Close.
+        After a step back focus goes to the heading, so a second press cannot land on the Close the button may become. */}
     <header className="standard-task-page__header"><Button data-task-back tone="quiet" disabled={backBlocked}
       disabledReason={closeBlocked ? language === 'ar' ? 'انتظر اكتمال الحفظ.' : 'Wait for saving to finish.' : secondary?.disabledReason}
-      onClick={() => { if (!backBlocked) void (secondary ? secondary.onClick() : onClose()); }}>{secondary?.label ?? standardText[language].close}</Button><h1 ref={heading} tabIndex={-1}>{title}</h1>{!phone && save}</header>
+      onClick={() => { if (backBlocked) return; if (!secondary) { onClose(); return; } void secondary.onClick(); heading.current?.focus({ preventScroll: true }); }}>{secondary?.label ?? standardText[language].close}</Button><h1 ref={heading} tabIndex={-1}>{title}</h1>{!phone && save}</header>
     <div className="standard-task-page__body"><InsideTaskPage.Provider value>{children}</InsideTaskPage.Provider></div>
     {phone && save && <><div aria-hidden style={{ height: 'calc(72px + var(--standard-phone-action-extra, 0px))' }} />
       <div className="standard-frame__bottom"><div className="standard-frame__phone-action">{save}</div></div></>}

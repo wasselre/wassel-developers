@@ -14,7 +14,7 @@
  * legal.mjs, took 26-28 minutes there (runs 46893928647 and 46893937928); most take 1-4. Past the limit the check is
  * stopped together with everything it started (its Vite and browser), reported as failed by name, and the next
  * check runs. Without a limit, nothing but GitHub's 6-hour job limit stops a check that never ends.
- * DESIGN_SCREEN_CHECKS=a.mjs,b.mjs runs only those checks.
+ * `--checks a.mjs,b.mjs` (or DESIGN_SCREEN_CHECKS=a.mjs,b.mjs) runs only those checks; a name that is not a check fails.
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statfsSync } from 'node:fs';
@@ -77,8 +77,15 @@ function viteLines(file) {
 }
 
 async function main() {
-  const only = (process.env.DESIGN_SCREEN_CHECKS ?? '').split(',').map((name) => name.trim()).filter(Boolean);
-  const checks = readdirSync(folder).filter((name) => name.endsWith('.mjs') && (!only.length || only.includes(name))).sort();
+  const at = process.argv.indexOf('--checks');
+  const only = (at === -1 ? process.env.DESIGN_SCREEN_CHECKS ?? '' : process.argv[at + 1] ?? '').split(',').map((name) => name.trim()).filter(Boolean);
+  const files = readdirSync(folder).filter((name) => name.endsWith('.mjs'));
+  const unknown = only.filter((name) => !files.includes(name));
+  if (unknown.length) {
+    console.error(`FAIL design screen checks: not a check in scripts/product/rendered: ${unknown.join(', ')}`);
+    process.exit(1);
+  }
+  const checks = files.filter((name) => !only.length || only.includes(name)).sort();
 
   if (!checks.length) {
     console.error('FAIL design screen checks: no checks found in scripts/product/rendered');

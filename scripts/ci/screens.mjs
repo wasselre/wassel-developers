@@ -6,10 +6,12 @@
  * so each keeps its time limit, its Vite log and its failure report. Only the order and the number at once differ, and
  * a check too long for one machine (SPLIT below) runs as parts at once, which together run all of it.
  *
- *   node scripts/ci/screens.mjs [--jobs N] [--shard I/N]
+ *   node scripts/ci/screens.mjs [--jobs N] [--shard I/N] [--checks a.mjs,b.mjs]
  *     --jobs N     N at once (default: a quarter of the cores, at least 2)
  *     --shard I/N  only part I of N (the cloud runs the parts on separate machines: cloudbuild/checks.yaml runs part
  *                  1 beside verify.mjs, cloudbuild/screens.yaml part 2); the parts together are every check, once
+ *     --checks     only these checks (a ship's diff: the ones `node scripts/verify.mjs --screens` names); the parts
+ *                  together are each of them once. A name that is not a check fails; an empty list runs none.
  *
  * Every file in the folder runs exactly once (across the parts; a split check's parts once each) and any failure fails
  * the run; nothing is retried or skipped, and no check's own time limits change. Each check's Vite keeps its prebundled
@@ -93,6 +95,17 @@ export function order(names, slow = SLOW) {
   return [...names].sort((a, b) => seconds(b) - seconds(a) || a.localeCompare(b));
 }
 
+/** --checks a,b: those check files (each must exist), [] for an empty list, or null when not given. */
+export function checksFrom(args, files) {
+  const i = args.indexOf('--checks');
+  if (i === -1) return null;
+  if (i + 1 >= args.length) throw new Error('--checks takes a comma-separated list of check files (empty for none).');
+  const names = String(args[i + 1]).split(',').map((name) => name.trim()).filter(Boolean);
+  const unknown = names.filter((name) => !files.includes(name));
+  if (unknown.length) throw new Error(`--checks names no check in scripts/product/rendered: ${unknown.join(', ')}`);
+  return [...new Set(names)];
+}
+
 /** --shard I/N: { index, count }, or null for every check. */
 export function shardFrom(args) {
   const i = args.indexOf('--shard');
@@ -170,9 +183,16 @@ function runOne(name) {
 async function main(args) {
   const jobs = jobsFrom(args);
   const shard = shardFrom(args);
-  const every = order(jobsFor(readdirSync(folder).filter((name) => name.endsWith('.mjs'))));
-  if (!every.length) throw new Error('No checks found in scripts/product/rendered.');
+  const files = readdirSync(folder).filter((name) => name.endsWith('.mjs'));
+  if (!files.length) throw new Error('No checks found in scripts/product/rendered.');
+  const chosen = checksFrom(args, files);
+  const every = order(jobsFor(chosen ?? files));
   const names = shard ? shardOf(every, shard.index, shard.count) : every;
+  if (!names.length) {
+    console.log(`No screen check jobs${shard ? ` in part ${shard.index} of ${shard.count}` : ''} (${chosen ? `${chosen.length} chosen` : 'none found'}).`);
+    console.log('Design screen checks passed (none here).');
+    return;
+  }
   console.log(`${names.length} screen check jobs${shard ? ` (part ${shard.index} of ${shard.count}; ${every.length} in all)` : ''}, ${jobs} at a time on ${cpus().length} cores.`);
   console.log(`Shared Vite dependency cache built in ${warmCache().toFixed(1)} s.`);
   const started = Date.now();

@@ -1,8 +1,8 @@
 # Part 2 of the screen checks, on a machine of its own (docs/deployment.md, "Checks in Cloud Build"), as the service
 # account `checks`, which can write its build logs and nothing else. Two triggers run this file beside
 # cloudbuild/checks.yaml, each with its own GitHub check: wassel-developers-screens on fullcheck/ branches
-# (_SCOPE=full) and wassel-developers-ship-screens on ship/ branches (_SCOPE=diff, where it runs only when the commit's
-# diff reaches the screen checks, by verify.mjs's own rule).
+# (_SCOPE=full) and wassel-developers-ship-screens on ship/ branches (_SCOPE=diff, where it runs only the screen checks
+# the commit's diff reaches: verify.mjs --screens, scripts/product/screen-map.mjs).
 #
 # scripts/ci/screens.mjs --shard 2/2 runs its part of scripts/product/rendered/*.mjs through the same runner as
 # `node scripts/product/check-design-screens.mjs`, on the repo's made-up project (.env.example). Parts 1 and 2 together
@@ -35,7 +35,8 @@ steps:
           git fetch -q --no-tags --depth=400 origin +refs/heads/main:refs/remotes/origin/main
           git fetch -q --no-tags --deepen=400 origin "$COMMIT_SHA"
           if ! git merge-base origin/main HEAD > /dev/null; then git fetch -q --no-tags --unshallow origin; fi
-          # set -e: a failed --list fails the build; it never counts as "no screen checks".
+          # set -e: a failed --list fails the build; it never counts as "no screen checks". Before npm ci, --list needs
+          # no package unless a changed file could reach a screen (then it says so, and --screens below decides which).
           list=$$(node scripts/verify.mjs --list)
           if ! printf '%s\n' "$$list" | grep -qx 'design screens'; then
             echo "This commit's diff does not reach the screen checks (verify.mjs --list), so none run."
@@ -45,6 +46,11 @@ steps:
         fi
         cp .env.example .env.local
         npm ci --no-audit --no-fund > /tmp/npm-root.log 2>&1 || { tail -40 /tmp/npm-root.log; exit 1; }
+        if [ "$_SCOPE" = diff ]; then
+          checks=$$(node scripts/verify.mjs --screens)
+          if [ -z "$$checks" ]; then echo "This commit's diff reaches no screen check (verify.mjs --screens), so none run."; touch /workspace/.no-screens; fi
+          printf '%s' "$$checks" > /workspace/.screen-checks
+        fi
         echo "setup done in $$(( $$(date +%s) - started )) s"
 
   # The step keeps its exit code in a file and always ends, so `result` can print every failure's report in full.
@@ -56,7 +62,9 @@ steps:
       - -cu
       - |
         if [ -e /workspace/.no-screens ]; then echo 0 > /workspace/.screens-exit; exit 0; fi
-        node scripts/ci/screens.mjs --shard 2/2 --jobs 7 > /workspace/screens.log 2>&1 &
+        only=""
+        if [ -e /workspace/.screen-checks ]; then only="--checks $$(cat /workspace/.screen-checks)"; fi
+        node scripts/ci/screens.mjs --shard 2/2 --jobs 7 $$only > /workspace/screens.log 2>&1 &
         pid=$$!
         tail -n +1 -F --pid=$$pid /workspace/screens.log 2>/dev/null | grep --line-buffered -E '^(ok   |FAIL |[0-9]+ screen checks|Shared Vite|Seconds per check|Design screen checks passed)' || true
         wait $$pid

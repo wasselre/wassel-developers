@@ -3,8 +3,14 @@
 //   --skip "a,b"   leaves out the named checks (exact names as printed). scripts/ship.mjs leaves the rendered ones to
 //                  the cloud checks, which run every check on the exact commit; cloudbuild/checks.yaml runs the screen
 //                  checks in a step of their own (scripts/ci/screens.mjs). A skipped check is printed and recorded.
-//   --list         prints the names of the checks this run would run, one a line, and runs nothing (the cloud checks
-//                  of a ship ask whether its diff reaches the screen checks).
+//   --list         prints the names of the checks this run would run, one a line, and runs nothing.
+//   --screens      prints the screen checks this run would run, comma-separated on one line (empty: none), and why on
+//                  stderr, and runs nothing (the cloud checks of a ship run exactly those).
+//
+// The screen checks (scripts/product/rendered/*.mjs) run when the diff reaches them, and only those it reaches:
+// scripts/product/screen-map.mjs follows each check's preview pages through their imports. Shared code (the standard
+// components, src/index.css, the layout, the router, access, the runners, Vite and package settings), a file under
+// src/, public/ or scripts/product/ that no check loads, or a map that cannot be built runs them all; --full runs all.
 //   VERIFY_TEST_WORKERS=n  test workers (default below); the cloud checks' larger machine sets it.
 //
 // Fast mode runs in parallel and only what the diff against origin/main can
@@ -16,7 +22,7 @@
 // failed build never replaces the live production deployment. scripts/ship.mjs --cloud runs these same checks for the
 // diff in Google Cloud, and a locked release's --cloud runs --full there (cloudbuild/checks.yaml, docs/deployment.md).
 import { spawn, execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { cpus } from 'node:os';
 
@@ -55,32 +61,17 @@ const tasks = [
 if (touches('src/components/ui/standard/', 'design-standard-preview.html', 'src/dev/designStandardPreview', 'scripts/product/check-design-rendered.mjs')) {
   tasks.push(['design rendered', 'node scripts/product/check-design-rendered.mjs']);
 }
-if (touches('src/components/ui/standard/', 'src/dev/screens/', 'scripts/product/rendered/', 'scripts/product/check-design-screens.mjs',
-  'design-standard-mywork-preview.html', 'design-standard-managerboard-preview.html', 'design-standard-clientboard-preview.html',
-  'design-standard-clientpage-preview.html', 'design-standard-forms-preview.html',
-  'src/pages/Sales/AppMyWork.tsx', 'src/pages/Sales/ManualClientPage.tsx', 'src/pages/Sales/board/', 'src/pages/Sales/components/',
-  'src/pages/Sales/lib/clientBoard.ts', 'src/pages/Clients/ClientDetailPage.', 'src/pages/Clients/components/tabs/OverviewTab.tsx',
-  'src/pages/Followups/components/QuickVisitModal.tsx',
-  // ST-RV-1: Marketing and Studio screens and their preview (studio.mjs, marketing.mjs).
-  'src/pages/Marketing/', 'src/dev/marketingPreview', 'marketing-preview.html',
-  // Website and workspace administration keep their rendered journeys on later UI edits too.
-  'src/pages/Website/', 'src/pages/Settings/WebsitePage.tsx', 'src/pages/Settings/Workspaces/',
-  // Account/company operational journeys stay mandatory when their actual screens or receipts change.
-  'src/pages/Login.tsx', 'src/pages/auth/', 'src/pages/ProfilePage.tsx', 'src/pages/Setup/',
-  'src/pages/Logs/', 'src/pages/Health/', 'src/components/NotificationSettings',
-  'src/stores/appStore.ts', 'src/types/index.ts', 'src/pages/Settings/CompanyProfilePage.tsx',
-  'src/pages/Settings/AuditLogPage.tsx', 'src/pages/Settings/components/BackToSettings.tsx',
-  'design-standard-account-preview.html', 'design-standard-company-admin-preview.html',
-  // People and billing settings retain their real component failure/receipt/layout checks.
-  'src/pages/Settings/UsersPage.tsx', 'src/pages/Settings/components/InvitationLinkModal.tsx',
-  'src/pages/Settings/Plan/', 'src/pages/Settings/AiUsagePage.tsx', 'src/pages/Settings/AiInvoicePage.tsx',
-  'design-standard-people-plan-preview.html',
-  'src/lib/setup/invitations', 'design-standard-setup-preview.html',
-  // Files and Documents screens, the document client and their previews (files.mjs, documents.mjs).
-  'src/pages/Files/', 'src/pages/Documents/', 'src/pages/DocumentTemplates/', 'src/lib/documents/',
-  'design-standard-files-preview.html', 'design-standard-documents-preview.html')) {
-  tasks.push(['design screens', 'node scripts/product/check-design-screens.mjs']);
+// The screen checks the diff reaches (scripts/product/screen-map.mjs); every one with --full or no merge base.
+let screenChoice = null;
+if (full || changed === null) {
+  screenChoice = { all: true, checks: null, reason: full ? '--full' : 'there is no diff to read' };
+} else {
+  const { buildScreenMap, chooseScreenChecks, mayReachScreens } = await import('./product/screen-map.mjs');
+  screenChoice = mayReachScreens(changed) ? chooseScreenChecks(changed, await buildScreenMap(root))
+    : { all: false, checks: [], reason: 'no changed file can reach a screen' };
 }
+if (screenChoice.all) tasks.push(['design screens', 'node scripts/product/check-design-screens.mjs']);
+else if (screenChoice.checks.length) tasks.push(['design screens', `node scripts/product/check-design-screens.mjs --checks ${screenChoice.checks.join(',')}`]);
 // The evaluation harness runs these production modules, so a change to them reruns it.
 const aiEvalInputs = ['scripts/ai-evals/', 'api/_lib/appAgent/brain.ts', 'api/_lib/salesAgent/guard.ts', 'api/_lib/clientSummaryAi.ts', 'worker/src/fileAi/enrichmentRequest.ts'];
 if (touches(...aiEvalInputs)) tasks.push(['AI evals', 'npm run test:ai-evals']);
@@ -102,8 +93,16 @@ if (process.argv.includes('--list')) {
   for (const [name] of tasks) console.log(name);
   process.exit(0);
 }
+if (process.argv.includes('--screens')) {
+  const runs = tasks.some(t => t[0] === 'design screens');
+  const names = !runs ? [] : screenChoice.all ? readdirSync('scripts/product/rendered').filter(name => name.endsWith('.mjs')).sort() : screenChoice.checks;
+  console.error(`screen checks: ${!runs ? (skipped.includes('design screens') ? 'skipped (--skip)' : `none (${screenChoice.reason})`) : `${screenChoice.all ? 'all ' : ''}${names.length} (${screenChoice.reason})`}`);
+  console.log(names.join(','));
+  process.exit(0);
+}
 
 console.log(`${full ? 'Full' : 'Fast'} checks against ${base ? base.slice(0, 12) : 'no merge base (running everything)'}: ${tasks.map(t => t[0]).join(', ')}${skipped.length ? ` (skipped here: ${skipped.join(', ')})` : ''}`);
+if (!full && screenChoice) console.log(`Screen checks: ${screenChoice.all ? `all (${screenChoice.reason})` : screenChoice.checks.length ? `${screenChoice.checks.join(', ')} (${screenChoice.reason})` : `none (${screenChoice.reason})`}${skipped.includes('design screens') ? ', skipped here' : ''}.`);
 const started = Date.now();
 const results = await Promise.all(tasks.map(([name, command]) => new Promise(done => {
   const t0 = Date.now();

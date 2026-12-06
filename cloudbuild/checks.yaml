@@ -5,8 +5,8 @@
 #     the same checks as `node scripts/verify.mjs --full`, with cloudbuild/screens.yaml (trigger
 #     wassel-developers-screens) on a second machine;
 #   - wassel-developers-ship-checks on ship/ branches (_SCOPE=diff; scripts/ship.mjs --cloud): what verify.mjs runs for
-#     the commit's diff against main, the screen checks only when that diff reaches them (`verify.mjs --list`), with
-#     cloudbuild/screens.yaml (trigger wassel-developers-ship-screens).
+#     the commit's diff against main, and only the screen checks that diff reaches (`verify.mjs --screens`,
+#     scripts/product/screen-map.mjs), with cloudbuild/screens.yaml (trigger wassel-developers-ship-screens).
 # Here verify.mjs runs every check of its scope but the screen checks, and scripts/ci/screens.mjs runs part 1 of the
 # screen checks (scripts/product/rendered/*.mjs) through the same runner, several at a time; screens.yaml runs part 2.
 # All on the repo's made-up project (.env.example, as every session's .env.local). Nothing is skipped or loosened;
@@ -83,18 +83,20 @@ steps:
     args:
       - -cu
       - |
-        # Part 1 of the screen checks, fewer at once than part 2: verify.mjs shares this machine. A ship's diff runs them
-        # only when verify.mjs would (its own rule for which files reach the screens).
+        # Part 1 of the screen checks, fewer at once than part 2: verify.mjs shares this machine. A ship's diff runs only
+        # the checks it reaches (verify.mjs --screens: scripts/product/screen-map.mjs; shared code runs them all).
+        only=""
         if [ "$_SCOPE" = diff ]; then
-          # A failed --list fails this step: it never counts as "no screen checks".
-          if ! list=$$(node scripts/verify.mjs --list); then echo "verify.mjs --list failed"; echo 1 > /workspace/.screens-exit; exit 0; fi
-          if ! printf '%s\n' "$$list" | grep -qx 'design screens'; then
-            echo "This commit's diff does not reach the screen checks (verify.mjs --list), so none run."
+          # A failed --screens fails this step: it never counts as "no screen checks".
+          if ! checks=$$(node scripts/verify.mjs --screens); then echo "verify.mjs --screens failed"; echo 1 > /workspace/.screens-exit; exit 0; fi
+          if [ -z "$$checks" ]; then
+            echo "This commit's diff reaches no screen check (verify.mjs --screens), so none run."
             echo 0 > /workspace/.screens-exit
             exit 0
           fi
+          only="--checks $$checks"
         fi
-        node scripts/ci/screens.mjs --shard 1/2 --jobs 5 > /workspace/screens.log 2>&1 &
+        node scripts/ci/screens.mjs --shard 1/2 --jobs 5 $$only > /workspace/screens.log 2>&1 &
         pid=$$!
         tail -n +1 -F --pid=$$pid /workspace/screens.log 2>/dev/null | grep --line-buffered -E '^(ok   |FAIL |[0-9]+ screen checks|Shared Vite|Seconds per check|Design screen checks passed)' || true
         wait $$pid

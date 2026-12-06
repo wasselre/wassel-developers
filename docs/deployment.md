@@ -83,15 +83,18 @@ me-central2, as the service account `checks` (writes its build logs, nothing els
 | `node scripts/fleet/release-test.mjs --cloud` | `fullcheck/<agent>-<sha>-<random>` | `wassel-developers-checks`, `wassel-developers-screens` | full |
 | Nightly, 02:00 Riyadh | `main` | the same two full triggers, started by Cloud Scheduler | full |
 
-- **The diff's checks** (`_SCOPE=diff`) are what `node scripts/verify.mjs` runs for the commit's diff against main, the
-  screen checks only when that diff reaches them (verify.mjs's own rule, asked with `verify.mjs --list`; about 40% of
-  last week's commits did). **The full checks** (`_SCOPE=full`) are `node scripts/verify.mjs --full`. Both run on the
-  repo's made-up project (`.env.example`, never a real company's values). A diff's pass has its own check names and
-  never counts for a release.
+- **The diff's checks** (`_SCOPE=diff`) are what `node scripts/verify.mjs` runs for the commit's diff against main,
+  with only the screen checks that diff reaches (`verify.mjs --screens`, `scripts/product/screen-map.mjs`: each
+  check's preview pages followed through their imports). Shared code (the standard components, `src/index.css`, the
+  layout, the router, access, the screen runners, Vite and package settings), a file under `src/`, `public/` or
+  `scripts/product/` that no check loads, or a map that cannot be built runs them all; nothing is dropped to save money.
+  Over the week to 6 Dec 2026, 110 of 180 main commits reached no screen check, 37 some and 33 all. **The full checks**
+  (`_SCOPE=full`) are `node scripts/verify.mjs --full`. Both run on the repo's made-up project (`.env.example`, never
+  a real company's values). A diff's pass has its own check names and never counts for a release.
 - **Two machines:** `cloudbuild/checks.yaml` runs verify.mjs with every check but the screen checks, and part 1 of the
   screen checks five at a time; `cloudbuild/screens.yaml` runs part 2 seven at a time (`scripts/ci/screens.mjs
   --shard`: every file in `scripts/product/rendered/` once, split by measured time; legal.mjs as its phone and computer
-  widths at once). Nothing is skipped, retried or loosened; each build's `result` step fails it and prints why. Both
+  widths at once, property.mjs as its four width and language parts). Nothing is skipped, retried or loosened; each build's `result` step fails it and prints why. Both
   checks must pass. Machines: `E2_HIGHCPU_32` in Dammam, image `mcr.microsoft.com/playwright:v1.63.0-noble` (matches the
   repo's playwright-core). History beyond the one-commit checkout comes with a read-only token Cloud Build gives its own
   identity (`scripts/ci/git-credential.mjs`).

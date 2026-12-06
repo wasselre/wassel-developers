@@ -42,7 +42,7 @@ dl.pm-standard__grid { gap:var(--standard-space-12) var(--standard-space-16); gr
   .pm-standard--board > .standard-screen-state > .standard-screen-state__content > [data-pm-size="small"] { grid-column:span 4; }
   .pm-standard--board > .standard-screen-state > .standard-screen-state__content > [data-pm-size="medium"] { grid-column:span 6; }
   .pm-standard--board > .standard-screen-state > .standard-screen-state__content > [data-pm-size="wide"] { grid-column:span 8; }
-  .pm-standard--board > .standard-screen-state > .standard-screen-state__content > [data-pm-tall] { grid-row:span 2; align-self:stretch; }
+  .pm-standard--board > .standard-screen-state > .standard-screen-state__content > [data-pm-tall] { grid-row:span 2; }
 }
 /* On a phone, a card's facts (a description list, not form boxes) sit two to a row instead of one per line. */
 @media(max-width:767px){ dl.pm-standard__grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }

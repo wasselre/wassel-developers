@@ -128,8 +128,8 @@ export function BuildingsList({ fallbackHref, notice, onAdd, onOpenUnits, onOpen
   const subtitle = data ? t(`${number(realBuildings)} ${realBuildings === 1 ? 'مبنى' : 'مبانٍ'} · ${number(data.totals.units)} وحدة`, `${number(realBuildings)} ${realBuildings === 1 ? 'building' : 'buildings'} · ${number(data.totals.units)} units`) : undefined;
 
   return <div className="pm-props" dir={standardDirection(language)}>
-    <PageTop title={t('الأملاك', 'Properties')} phone={narrow} subtitle={subtitle} action={status === 'ready' ? tools : undefined} />
-    {narrow && status === 'ready' && tools}
+    <PageTop title={t('الأملاك', 'Properties')} phone={narrow} subtitle={subtitle} action={status === 'ready' || status === 'empty' ? tools : undefined} />
+    {narrow && (status === 'ready' || status === 'empty') && tools}
     {notice}
     <ViewTabs view="buildings" onChange={switchView} counts={{ buildings: data ? realBuildings : undefined, units: data?.totals.units }}>
       <ScreenState
@@ -161,7 +161,8 @@ export function BuildingsList({ fallbackHref, notice, onAdd, onOpenUnits, onOpen
             rows={rows}
             columns={columns}
             onOpen={(r) => onOpenBuilding(r.id)}
-            lateReason={(r) => { const p = problems(r.b); return p.length ? p.join(' · ') : undefined; }}
+            // The units with no building stay the last row (so none goes missing), never moved up as a problem.
+            lateReason={(r) => { if (r.b.id === null) return undefined; const p = problems(r.b); return p.length ? p.join(' · ') : undefined; }}
             total={rows.length}
             empty={{ text: t('لا توجد مبانٍ بعد.', 'No buildings yet.') }}
           />

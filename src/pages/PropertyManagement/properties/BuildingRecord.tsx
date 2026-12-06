@@ -127,11 +127,11 @@ export default function BuildingRecord({ id, fallbackHref, backLabel, saved, onE
               line={Number(c.late.amount) > 0 ? lateWords({ ...c.late, amount: Number(c.late.amount) }, isAr).split(' · ').slice(1).join(' · ') : t('لا متأخرات', 'Nothing late')} />
           </> : <Tile label={t('التحصيل', 'Collection')} value="—" line={moneyHiddenText(b.can.money_hidden_reason, isAr)} />}
         </div>
-        <Card title={t('وحدات المبنى', 'Units in the building')} id="pm-building-units">
+        <Card title={none ? t('الوحدات', 'Units') : t('وحدات المبنى', 'Units in the building')} id="pm-building-units">
           <DataList rows={rows} columns={columns} onOpen={(r) => onOpenUnit(r.id)} lateReason={lateOf} total={rows.length}
-            empty={{ text: t('لا وحدات في هذا المبنى بعد.', 'No units in this building yet.') }} />
+            empty={{ text: none ? t('كل الوحدات مرتبطة بمبانٍ.', 'Every unit belongs to a building.') : t('لا وحدات في هذا المبنى بعد.', 'No units in this building yet.') }} />
         </Card>
-        <Card title={t('ملاك المبنى', 'Owners in the building')} id="pm-building-owners">
+        <Card title={none ? t('ملاك هذه الوحدات', 'Owners of these units') : t('ملاك المبنى', 'Owners in the building')} id="pm-building-owners">
           {b.owners.length === 0 ? none_(t('لا ملاك مسجلين لوحداته.', 'No owners recorded for its units.'))
             : <ul className="pm-props__lines">{b.owners.map((o) => <li key={o.party_id}>
               <RecordLink href={pmLinks.person(o.party_id, 'owner')} allowed={access.person}>{o.name ?? '—'}</RecordLink>
@@ -168,7 +168,7 @@ function PapersLines({ b }: { b: BuildingPage }): ReactNode {
   return <div className="pm-props__stack">
     <p>{files === null ? t('أوراق المبنى تظهر لمن يملك صلاحية عرض الأوراق.', 'The building\'s papers show to people who may see papers.')
       : files.length === 0 ? t('لا أوراق للمبنى بعد.', 'No papers for the building yet.')
-        : <>{t(`${number(files.length)} ملفات`, `${number(files.length)} files`)}: {files.slice(0, 5).map((f) => f.name ?? '—').join(isAr ? '، ' : ', ')}</>}</p>
+        : <>{files.length === 1 ? t('ملف واحد', 'One file') : t(`${number(files.length)} ملفات`, `${number(files.length)} files`)}: {files.slice(0, 5).map((f) => f.name ?? '—').join(isAr ? '، ' : ', ')}</>}</p>
     {b.ejar && <p>{b.ejar.leases === 0 ? t('لا عقود جارية في المبنى.', 'No running leases in the building.')
       : t(`${number(b.ejar.with_number)} من ${number(b.ejar.leases)} عقود لها رقم إيجار.`, `${number(b.ejar.with_number)} of ${number(b.ejar.leases)} leases have an Ejar number.`)}</p>}
   </div>;

@@ -59,13 +59,15 @@ export interface Asked { property: Array<{ action: string; payload: Row }>; port
 
 export function buildPropertyApi({ status = 'ready', access = 'manage', saveFails = false, manyBuildings = false }: {
   status?: PropertyStatus; access?: PropertyAccess; saveFails?: boolean; manyBuildings?: boolean;
-} = {}): { api: PmApi; asked: Asked } {
+} = {}): { api: PmApi; asked: Asked; units: Unit[]; buildings: Row[]; edits: Row[] } {
   const units = status === 'empty' ? [] : seedUnits();
   const buildings = manyBuildings
     ? [...BUILDINGS, ...Array.from({ length: 8 }, (_, i) => ({ id: `bx${i}`, name: `مبنى تجريبي ${i + 3}`, name_en: `Sample building ${i + 3}`, number: `B${i + 3}`, manager: null, units: 0 }))]
     : BUILDINGS;
   const can = access === 'view' ? NO_CAN : ALL_CAN;
   const asked: Asked = { property: [], portfolio: [] };
+  // History entries the buildings-first stand-in adds after an edit (building_updated / unit_updated).
+  const edits: Row[] = [];
   const ownership: Record<string, Row[]> = Object.fromEntries(units.map((u) => [u.id, u.owners.map((o) => ({ id: o.ownership_id, name: o.name, share: o.share, since: o.since, until: null }))]));
   const never = new Promise<never>(() => undefined);
   const refuse = (message: string) => Promise.reject(new Error(message));
@@ -170,9 +172,11 @@ export function buildPropertyApi({ status = 'ready', access = 'manage', saveFail
       { id: 'inv2', code: 'NT-101', number: '101', project: 'مشروع تجريبي', sales_status: 'sold', managed: true }],
     propertyMatches: matches, unitViewers: viewers, soldBuyer,
     parties: async () => ({ total: 2, can: {}, parties: [{ id: 'pa', name: 'مالك تجريبي', phone: '0550000103' }, { id: 'pb', name: 'مالكة تجريبية', phone: '0550000104' }] }),
-    history: async (entity: string) => [
+    history: async (entity: string, id: string) => [
+      ...edits.filter((e) => e.entity === entity && e.entity_id === id),
       { id: 'h1', at: '2026-11-10T09:12:00+03:00', action: 'occupancy_changed', actor: ME, reason: entity === 'building' ? 'تحديث تجريبي للمبنى' : 'فحص تجريبي في الموقع', source: 'app' },
       { id: 'h2', at: '2026-10-02T16:30:00Z', action: 'unit_created', actor: null, reason: null, source: 'import' }],
   } as Partial<PmApi>, { get: (target, name) => (typeof name !== 'string' || name in target ? target[name as keyof PmApi] : unused(name)) }) as PmApi;
-  return { api, asked };
+  // The live units and buildings, for the buildings-first stand-in (buildingsFixture.ts) to read and edit the same rows.
+  return { api, asked, units, buildings, edits };
 }

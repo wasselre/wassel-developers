@@ -45,6 +45,8 @@ import { PmApiContext } from '@/lib/propertyManagement/api';
 import PropertiesPage from '@/pages/PropertyManagement/PropertiesPage';
 import { useAppStore } from '@/stores/appStore';
 import { ME, buildPropertyApi, type PropertyStatus } from './fixture';
+import { buildingsFixture } from './buildingsFixture';
+import { BuildingsApiContext } from '@/pages/PropertyManagement/properties/buildingsApi';
 import '@/index.css';
 import '@/lib/i18n';
 import '@/components/ui/standard/tokens.css';
@@ -60,6 +62,9 @@ if (!import.meta.env.DEV) throw new Error('The properties preview is development
  *   ?buildings=many                          ten buildings, so the building is a search picker
  *   ?unit=u1 / ?add=unit|building            the screen's own record and add views (it opens them itself)
  *   ?lang=en                                 English
+ *   ?first=units                             without the buildings-first keys (the units list only, as before)
+ *   ?building=b1|none / ?edit=building|unit   a building's page and the edit forms
+ *   ?money=permission|rent_off / ?stale=1    amounts hidden with that reason; an edit that meets someone else's change
  * Nothing here reaches Supabase or any network: every request outside this page's own files is refused.
  */
 const BASE = '/design-standard-property-preview.html';
@@ -84,9 +89,18 @@ window.WebSocket = class {
   }
 } as unknown as typeof WebSocket;
 
-const { api:baseApi, asked } = buildPropertyApi({
+const { api:baseApi, asked, units:liveUnits, buildings:liveBuildings, edits:liveEdits } = buildPropertyApi({
   status, access: params.get('access') === 'view' ? 'view' : 'manage', saveFails: params.get('save') === 'fail', manyBuildings: params.get('buildings') === 'many',
 });
+// Buildings first (prototype 2): ?first=units shows the screen as someone without the buildings keys sees it;
+// ?money=permission|rent_off hides amounts with that reason; ?stale=1 makes each edit meet someone else's change once.
+// Buildings first (pm-buildings) is opt-in here so the older units-list checks in property.mjs keep their screen.
+const buildingsFirst = params.get('first') === 'buildings';
+const buildingsDepth = buildingsFixture({ status, units: liveUnits, buildings: liveBuildings, edits: liveEdits, access: params.get('access') === 'view' ? 'view' : 'manage',
+  money: params.get('money') === 'permission' ? 'permission' : params.get('money') === 'rent_off' ? 'rent_off' : 'all', stale: params.get('stale') === '1', saveFails: params.get('save') === 'fail' });
+Object.assign(window, { propertyBuildingsCalls: buildingsDepth.calls });
+const BUILDINGS_KEYS = buildingsFirst ? ['pm.properties.buildings_view', 'pm.properties.tenancy_view', 'pm.properties.collection_view', 'pm.properties.repairs_view', 'pm.properties.files_view', 'pm.rent.view',
+  ...(params.get('access') === 'view' ? [] : ['pm.properties.building_edit', 'pm.properties.unit_edit', 'pm.properties.manage', 'pm.leasing.request_from_unit'])] : [];
 const paperDepth=papersFixture({status,fail:params.get('fail')??''});
 Object.assign(window,{propertyPapersCalls:paperDepth.calls,propertyPapersControls:paperDepth.controls});
 const maintenanceDepth=maintenanceFixture(baseApi,{status:params.get('status')??'ready',access:params.get('access')??'manage',fail:params.get('fail')??'',history:params.get('history')!=='denied',scenario:params.get('case')??'new'});Object.assign(window,{propertyMaintenanceCalls:maintenanceDepth.calls,propertyMaintenanceControls:maintenanceDepth.controls});
@@ -111,7 +125,7 @@ Object.assign(window,{propertyPeopleCalls:peopleDepth.calls,propertyPeopleContro
 const DEFAULT_SECTION_KEYS = [...(params.get('access')==='view'?[]:['pm.rent.record','pm.rent.verify','pm.finance.manage','pm.finance.settle']),'pm.rent.view','pm.papers.view','pm.finance.view','pm.parties.view','pm.parties.manage','pm.history.view','workspace.members.manage','pm.properties.view', 'pm.leasing.view', 'pm.maintenance.view', 'pm.agreements.view',...(params.get('requests')==='on'&&params.get('access')!=='view'?['pm.requests.view','pm.requests.manage','pm.agreements.approve']:params.get('requests')==='on'?['pm.requests.view']:[])];
 const maintenanceAccess=params.get('access')??'manage';
 const MAINTENANCE_KEYS=[...(maintenanceAccess==='assignee'?['pm.today.view']:maintenanceAccess==='finance-assignee'?['pm.today.view','pm.finance.manage']:maintenanceAccess==='view'?['pm.maintenance.view']:maintenanceAccess==='money-view'?['pm.maintenance.view','pm.finance.view']:['pm.today.view','pm.maintenance.view','pm.maintenance.manage','pm.maintenance.approve','pm.repairs.route','pm.warranty.manage','pm.finance.view','pm.finance.manage','pm.properties.view']),...(params.get('history')==='denied'?[]:['pm.history.view'])];
-const SECTION_KEYS=params.get('screen')==='portal'?(portalRole==='all'?['owner','tenant','contractor']:[portalRole]).map(role=>'pm.portal.'+role):params.get('screen')==='imports'?['pm.import']:params.get('screen')==='ejar'?['pm.leasing.view',...(params.get('access')==='view'||params.get('access')==='settings-only'?[]:['pm.ejar.record']),...(params.get('access')==='view'||params.get('access')==='record-only'?[]:['pm.settings'])]:params.get('screen')==='today'?[...MAINTENANCE_KEYS.filter(key=>!['pm.finance.view','pm.rent.view'].includes(key)),...(['all','finance'].includes(todayMoney)?['pm.finance.view']:[]),...(['all','rent'].includes(todayMoney)?['pm.rent.view']:[])]:params.get('screen')==='maintenance'?MAINTENANCE_KEYS:DEFAULT_SECTION_KEYS;
+const SECTION_KEYS=params.get('screen')==='portal'?(portalRole==='all'?['owner','tenant','contractor']:[portalRole]).map(role=>'pm.portal.'+role):params.get('screen')==='imports'?['pm.import']:params.get('screen')==='ejar'?['pm.leasing.view',...(params.get('access')==='view'||params.get('access')==='settings-only'?[]:['pm.ejar.record']),...(params.get('access')==='view'||params.get('access')==='record-only'?[]:['pm.settings'])]:params.get('screen')==='today'?[...MAINTENANCE_KEYS.filter(key=>!['pm.finance.view','pm.rent.view'].includes(key)),...(['all','finance'].includes(todayMoney)?['pm.finance.view']:[]),...(['all','rent'].includes(todayMoney)?['pm.rent.view']:[])]:params.get('screen')==='maintenance'?MAINTENANCE_KEYS:params.get('screen')?DEFAULT_SECTION_KEYS:[...new Set([...DEFAULT_SECTION_KEYS,...BUILDINGS_KEYS])];
 const access = {
   user_id: ME.id, is_owner: false, kinds: [], model_grants: [],
   workspaces: [{ id: 'sample-pm', kind: 'property', name_en: 'Property management', name_ar: 'إدارة الأملاك', member: true, can_configure: false,
@@ -157,11 +171,11 @@ function Preview() {
           <a href={otherLanguageHref(lang)} lang={lang === 'ar' ? 'en' : 'ar'} onClick={(event) => { event.currentTarget.href = otherLanguageHref(lang); }}>{lang === 'ar' ? 'English' : 'العربية'}</a>
         </p>
         <main className="property-preview__main">
-          <PmPapersContext.Provider value={paperDepth.api}><PmApiContext.Provider value={api}><PropertyAuthority><PreviewTaskBoundary>
+          <PmPapersContext.Provider value={paperDepth.api}><BuildingsApiContext.Provider value={buildingsDepth.api}><PmApiContext.Provider value={api}><PropertyAuthority><PreviewTaskBoundary>
             <Routes>
               <Route path="*" element={params.get('screen')==='portal'?<PmPortalFilesContext.Provider value={portalDepth.signer}><PortalPage/></PmPortalFilesContext.Provider>:params.get('screen')==='imports'?<PmImportContext.Provider value={importDepth.reader}><ImportPage/></PmImportContext.Provider>:params.get('screen')==='ejar'?<EjarPage/>:params.get('screen')==='today'?<TodayPage/>:params.get('screen')==='maintenance'?<MaintenancePage/>:params.get('screen')==='finance'?<FinancePage/>:params.get('screen')==='papers'?<PapersPage/>:params.get('screen')==='rent'?<RentPage/>:params.get('screen')==='leasing'?<LeasingPage/>:params.get('screen')==='lease'?<LeaseRecord id="lease-1" onClose={()=>undefined} onChanged={()=>undefined} onUnavailable={()=>undefined}/>:params.get('screen')==='inspection'?<InspectionPreview/>:params.get('screen')==='settings'?<SettingsPage/>:params.get('screen')==='agreements'?<AgreementsPage/>:params.get('screen')==='people'?<PeoplePage/>:<PropertiesPage/>} />
             </Routes>
-          </PreviewTaskBoundary></PropertyAuthority></PmApiContext.Provider></PmPapersContext.Provider>
+          </PreviewTaskBoundary></PropertyAuthority></PmApiContext.Provider></BuildingsApiContext.Provider></PmPapersContext.Provider>
         </main>
       </div>
     </BrowserRouter>

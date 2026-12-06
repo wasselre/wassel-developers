@@ -545,7 +545,7 @@ export function UnitEditForm({ id, fallbackHref, backLabel, crumbs, onSaved }: O
   return <FormPage title={name ? t(`تعديل الوحدة: ${name}`, `Edit unit: ${name}`) : t('تعديل الوحدة', 'Edit unit')}
     frame={{ status, backLabel, failed: { message: load.error, onRetry: async () => { if (!await load.reload()) throw new Error(load.error); } } }}
     onBack={back} save={saveButton}
-    breadcrumb={[...crumbs, ...(name ? [{ label: name, href: fallbackHref, onClick: back }] : []), { label: t('تعديل الوحدة', 'Edit unit') }]}
+    breadcrumb={[...crumbs, { label: name || base?.unit.own.unit_number || t('الوحدة', 'The unit'), href: fallbackHref, onClick: back }, { label: t('تعديل الوحدة', 'Edit unit') }]}
     noAccessText={t('تعديل الوحدة يحتاج صلاحية تعديل بيانات الوحدة.', 'Editing a unit needs the permission to edit unit details.')}>
     <StandardForm form={form} className="pm-props__form" onSubmit={() => { void save(); }}>
       {failure && <FailureInView attempt={failure.attempt}><FailureBanner message={failure.message} attempt={failure.attempt} onRetry={async () => { if (!await save()) throw new Error(failure.message); }} onClose={() => setFailure(null)} /></FailureInView>}

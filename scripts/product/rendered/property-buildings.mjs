@@ -1,0 +1,308 @@
+#!/usr/bin/env node
+/*
+ * Rendered check for «الأملاك» buildings first (prototype 2, changes 1, 2 and 4), on sample data only.
+ * Starts its own Vite on a free 127.0.0.1 port, opens design-standard-property-preview.html?first=buildings at 390×844
+ * and 1366×900 in Arabic and English, and checks: one main button at most, tap sizes (44 on a phone, 40 on a computer),
+ * no sideways scroll, no browser dropdown or date box, no Arabic-Indic digits, no request to another origin, /api or
+ * /rest; the buildings view (four numbers, problems first with their reason, the units-with-no-building row last,
+ * a number opening the units view, back keeping the view (F5)); the building page (breadcrumb, units with tenant and
+ * lease links, owners, maintenance, papers); editing a building with the New-building form, returning with «حُفظ», and
+ * a stale save that keeps the person's change and takes the other one; the unit page (current lease, late payments as
+ * a link, «إنشاء عقد لهذه الوحدة» on a vacant unit, editing the unit); money hidden by permission or by rent being off;
+ * view-only access; the units-with-no-building page; the loading, empty, failed and no-access states. Exits 1 on failure.
+ */
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { chromium } from 'playwright-core';
+import { openSteadyPage, settle } from '../check-design-rendered.mjs';
+
+const root = fileURLToPath(new URL('../../..', import.meta.url));
+const PREVIEW = '/design-standard-property-preview.html';
+const SOURCE = '/src/dev/screens/property/preview.tsx';
+const PHONE = Number(process.env.PROPERTY_PHONE_WIDTH || process.env.DESIGN_PHONE_WIDTH || 390);
+const isPhone = (width) => width < 768;
+
+function browserExecutable() {
+  const configured = process.env.DESIGN_BROWSER_EXE || process.env.REVIEW_BROWSER_EXE;
+  if (configured) return configured;
+  return [
+    chromium.executablePath(),
+    '/Applications/Chromium.app/Contents/MacOS/Chromium',
+    '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/microsoft-edge', '/usr/bin/google-chrome',
+  ].find((candidate) => candidate && existsSync(candidate)) || null;
+}
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.unref();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      if (!address || typeof address === 'string') { server.close(); reject(new Error('Could not allocate a port')); return; }
+      server.close((error) => (error ? reject(error) : resolve(address.port)));
+    });
+  });
+}
+
+async function servesPreview(url) {
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(1500) });
+    return response.ok && (await response.text()).includes(SOURCE);
+  } catch {
+    return false;
+  }
+}
+
+async function startServer() {
+  const port = await freePort();
+  const origin = `http://127.0.0.1:${port}`;
+  const child = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--config', 'src/dev/screens/property/vite.config.mjs', '--host', '127.0.0.1', '--port', String(port), '--strictPort'],
+    { cwd: root, stdio: 'ignore', env: { ...process.env, FORCE_COLOR: '0' } });
+  let spawnError = null;
+  child.once('error', (error) => { spawnError = error; });
+  const deadline = Date.now() + 30000;
+  while (Date.now() < deadline) {
+    if (spawnError) { child.kill('SIGTERM'); throw spawnError; }
+    if (child.exitCode !== null) throw new Error(`Vite exited with code ${child.exitCode}`);
+    if (await servesPreview(`${origin}${PREVIEW}`)) return { child, origin };
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  child.kill('SIGTERM');
+  throw new Error('Vite did not serve the properties preview within 30 seconds');
+}
+
+async function open(page, origin, width, query = '') {
+  await page.setViewportSize({ width, height: isPhone(width) ? 844 : 900 });
+  await page.goto(`${origin}${PREVIEW}?first=buildings${query ? `&${query}` : ''}`, { waitUntil: 'networkidle' });
+  await page.evaluate(() => document.fonts.ready);
+}
+
+async function ready(page) {
+  await page.waitForFunction(() => {
+    const states = [...document.querySelectorAll('.standard-screen-state')];
+    return states.length > 0 && states.every((s) => s.getAttribute('data-status') !== 'loading');
+  }, null, { timeout: 10000 });
+}
+
+/** At most one main button, tap sizes, no sideways scroll, no browser controls, Western digits. */
+async function basics(page, label, width, mainAtMost = 1) {
+  await settle(page, label);
+  const phone = isPhone(width);
+  const main = await page.locator('button[data-tone="main"]:visible').count();
+  if (main > mainAtMost) throw new Error(`${label}: one-main-button found ${main}`);
+  const small = await page.locator('button, a[href]').evaluateAll((elements, isPhoneWidth) => elements.flatMap((element) => {
+    const style = getComputedStyle(element);
+    const rect = element.getBoundingClientRect();
+    if (style.display === 'none' || style.visibility === 'hidden' || rect.width === 0 || rect.height === 0) return [];
+    if (element.closest('.property-preview__note')) return [];
+    // A link inside running text or a table cell is read as text; its row or card is the tap target.
+    if (element.matches('a') && element.closest('p, td, .standard-data-list__card, .pm-props__lines, .pm-props__facts, nav')) return [];
+    const tooSmall = rect.height < (isPhoneWidth ? 44 : 40) || (isPhoneWidth && rect.width < 44);
+    return tooSmall ? [`${element.textContent?.trim().slice(0, 30)} ${Math.round(rect.width)}x${Math.round(rect.height)}`] : [];
+  }), phone);
+  if (small.length) throw new Error(`${label}: tap-size ${small.slice(0, 5).join(', ')}`);
+  const overflow = await page.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - window.innerWidth);
+  if (overflow > 0) throw new Error(`${label}: no-sideways-scroll overflow ${overflow}px`);
+  if (await page.locator('select, input[type="date"], input[type="datetime-local"], input[type="time"]').count()) throw new Error(`${label}: a browser dropdown or date box is on the screen`);
+  if (/[٠-٩۰-۹]/.test(await page.locator('main').textContent())) throw new Error(`${label}: Arabic-Indic digits on screen`);
+}
+
+const calls = (page) => page.evaluate(() => window.propertyBuildingsCalls.map((c) => ({ ...c })));
+const text = (page) => page.locator('main').textContent();
+const expectText = async (page, label, words) => {
+  const body = await text(page);
+  for (const w of words) if (!body.includes(w)) throw new Error(`${label}: «${w}» is not on the screen`);
+};
+const W = (ar, en, lang) => (lang === 'ar' ? ar : en);
+
+async function checkBuildingsView(page, origin, width, lang) {
+  const label = `buildings-${width}-${lang}`;
+  await open(page, origin, width, lang === 'en' ? 'lang=en' : '');
+  await ready(page);
+  if (await page.locator('.pm-props').first().getAttribute('dir') !== (lang === 'ar' ? 'rtl' : 'ltr')) throw new Error(`${label}: wrong direction`);
+  if (await page.locator('.pm-props__tiles .pm-props__tile').count() !== 4) throw new Error(`${label}: expected four portfolio numbers`);
+  const tab = page.getByRole('tab', { name: W('المباني', 'Buildings', lang) });
+  if (await tab.getAttribute('aria-selected') !== 'true') throw new Error(`${label}: Buildings is not the opening view`);
+  const names = await page.locator('.standard-data-list [data-standard-row], .standard-data-list__card').evaluateAll((rows) => rows.map((r) => r.textContent));
+  if (!names.length) throw new Error(`${label}: no building rows`);
+  if (!names[0].includes(W('برج تجريبي', 'Sample Tower', lang))) throw new Error(`${label}: the building with late rent is not first`);
+  if (!names.at(-1).includes(W('وحدات بلا مبنى', 'Units with no building', lang))) throw new Error(`${label}: the units-with-no-building row is not last`);
+  const reason = await page.locator('.standard-data-list__late-reason').first().textContent();
+  if (!reason.includes(W('إيجار متأخر', 'Rent', lang))) throw new Error(`${label}: the first problem is not late rent (${reason})`);
+  await basics(page, label, width);
+  // A number opens its list; the Buildings tab comes back. Opening a building and going back returns here (F5).
+  await page.locator('.pm-props__tile--open').first().click();
+  await page.waitForFunction(() => new URL(location.href).searchParams.get('pm-props-view') === 'units');
+  await page.locator('.standard-data-list').first().waitFor({ state: 'visible' });
+  await page.getByRole('tab', { name: W('المباني', 'Buildings', lang) }).click();
+  await page.locator('.pm-props__tiles').waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: W('فتح برج تجريبي', 'Open Sample Tower', lang) }).first().click();
+  await page.waitForFunction(() => new URL(location.href).searchParams.get('building') === 'b1');
+  await page.goBack();
+  await page.waitForFunction(() => !new URL(location.href).searchParams.get('building'));
+  await page.locator('.pm-props__tiles').waitFor({ state: 'visible' });
+  console.log(`ok ${label}: four numbers, problems first, no-building row last, number opens units, back from a building returns to the buildings`);
+}
+
+async function checkBuildingPage(page, origin, width, lang) {
+  const label = `building-${width}-${lang}`;
+  await open(page, origin, width, lang === 'en' ? 'lang=en' : '');
+  await ready(page);
+  await page.getByRole('button', { name: W('فتح برج تجريبي', 'Open Sample Tower', lang) }).first().click();
+  await page.waitForFunction(() => new URL(location.href).searchParams.get('building') === 'b1');
+  await page.locator('#pm-building-units').waitFor({ state: 'visible' });
+  await expectText(page, label, [W('وحدات المبنى', 'Units in the building', lang), W('ملاك المبنى', 'Owners in the building', lang),
+    W('الصيانة', 'Maintenance', lang), W('المستحق هذا الشهر', 'Due this month', lang)]);
+  if (!isPhone(width) && !await page.locator('nav .standard-page-top__crumbs, nav[aria-label]').count()) throw new Error(`${label}: no breadcrumb`);
+  const tenantHref = await page.locator('a[href*="pm-people-x-record"]').first().getAttribute('href');
+  if (!tenantHref?.includes('pm-people-x-role=tenant')) throw new Error(`${label}: the tenant is not a link to People`);
+  if (!await page.locator('a[href*="pm-leasing-x-record"]').count()) throw new Error(`${label}: the lease end is not a link to the lease`);
+  await basics(page, label, width);
+  // Edit building: the same form, prefilled; it returns to the page with «حُفظ».
+  await page.getByRole('button', { name: W('تعديل المبنى', 'Edit building', lang) }).click();
+  await page.waitForFunction(() => new URL(location.href).searchParams.get('edit') === 'building');
+  await ready(page);
+  const district = page.getByLabel(W('الحي', 'District', lang), { exact: true });
+  if (!(await district.inputValue())) throw new Error(`${label}: the edit form is not prefilled`);
+  await district.fill(W('حي معدّل', 'Edited district', lang));
+  await basics(page, `${label}-edit`, width);
+  await page.getByRole('button', { name: W('حفظ التغييرات', 'Save changes', lang) }).click();
+  await page.waitForFunction(() => !new URL(location.href).searchParams.get('edit'));
+  await page.getByRole('button', { name: W('حُفظ', 'Saved', lang) }).waitFor({ state: 'visible' });
+  const edit = (await calls(page)).filter((c) => c.name === 'buildingEdit').at(-1);
+  if (!edit || edit.payload.expected_version === undefined || !edit.payload.request_key) throw new Error(`${label}: the save did not send expected_version and request_key`);
+  await expectText(page, label, [W('حي معدّل', 'Edited district', lang)]);
+  console.log(`ok ${label}: page sections, links, breadcrumb, edit with the same form returns with Saved`);
+}
+
+async function checkStale(page, origin, width, lang) {
+  const label = `building-stale-${width}-${lang}`;
+  await open(page, origin, width, `building=b1&edit=building&stale=1${lang === 'en' ? '&lang=en' : ''}`);
+  await ready(page);
+  const address = page.getByLabel(W('العنوان', 'Address', lang), { exact: true });
+  await address.fill('Mine 12');
+  await page.getByRole('button', { name: W('حفظ التغييرات', 'Save changes', lang) }).click();
+  await page.locator('.pm-props__stale, [role="alert"]').first().waitFor({ state: 'visible' });
+  if (await address.inputValue() !== 'Mine 12') throw new Error(`${label}: the person's change was lost after the stale refusal`);
+  await basics(page, label, width);
+  await page.getByRole('button', { name: W('حفظ التغييرات', 'Save changes', lang) }).click();
+  await page.getByRole('button', { name: W('حُفظ', 'Saved', lang) }).waitFor({ state: 'visible' });
+  console.log(`ok ${label}: a stale save keeps the person's change, shows what changed, saves on the second try`);
+}
+
+async function checkUnitPage(page, origin, width, lang) {
+  const label = `unit-${width}-${lang}`;
+  const en = lang === 'en' ? '&lang=en' : '';
+  await open(page, origin, width, `unit=u2${en}`);
+  await page.locator('a[href*="pm-rent-x-lease"]').first().waitFor({ state: 'visible' });
+  await expectText(page, label, [W('العقد الحالي', 'Current lease', lang), 'L-2026-0142', W('متأخرة 12 يوماً', '12 days late', lang)]);
+  if (!await page.locator('a[href*="pm-rent-x-lease=lease-2"]').count()) throw new Error(`${label}: late payments are not a link to Rent`);
+  if (!await page.locator('a[href*="pm-people-x-record=pa-t2"]').count()) throw new Error(`${label}: the tenant is not a link`);
+  await basics(page, label, width);
+  await open(page, origin, width, `unit=u4${en}`);
+  const create = page.getByRole('button', { name: W('إنشاء عقد لهذه الوحدة', 'Create a lease for this unit', lang) });
+  await create.waitFor({ state: 'visible' });
+  await expectText(page, label, [W('لا عقد على هذه الوحدة.', 'No lease on this unit.', lang)]);
+  await basics(page, `${label}-vacant`, width);
+  // Edit unit returns with «حُفظ».
+  await open(page, origin, width, `unit=u2${en}`);
+  await ready(page);
+  await page.getByRole('button', { name: W('تعديل الوحدة', 'Edit unit', lang) }).click();
+  await page.waitForFunction(() => new URL(location.href).searchParams.get('edit') === 'unit');
+  await ready(page);
+  await page.getByLabel(W('الدور', 'Floor', lang), { exact: true }).fill('3');
+  await basics(page, `${label}-edit`, width);
+  await page.getByRole('button', { name: W('حفظ التغييرات', 'Save changes', lang) }).click();
+  await page.getByRole('button', { name: W('حُفظ', 'Saved', lang) }).waitFor({ state: 'visible' });
+  console.log(`ok ${label}: current lease, late payments link, create-a-lease on a vacant unit, edit returns with Saved`);
+}
+
+async function checkHiddenAndViewOnly(page, origin, width) {
+  const label = `hidden-${width}`;
+  await open(page, origin, width, 'building=b1&money=permission&access=view&lang=en');
+  await page.locator('#pm-building-units').waitFor({ state: 'visible' });
+  await expectText(page, label, ['Amounts show to people who may see rent.']);
+  if (await page.getByRole('button', { name: 'Edit building' }).count()) throw new Error(`${label}: view-only access still offers Edit building`);
+  if (await page.locator('main').textContent().then((t) => /SAR \d/.test(t))) throw new Error(`${label}: an amount shows without the rent permission`);
+  await basics(page, label, width, 1);
+  await open(page, origin, width, 'unit=u2&money=rent_off&lang=en');
+  await page.getByText('Rent is not switched on yet.').first().waitFor({ state: 'visible' });
+  await expectText(page, `${label}-rent-off`, ['Rent is not switched on yet.']);
+  await open(page, origin, width, 'building=none&lang=en');
+  await page.locator('#pm-building-units').waitFor({ state: 'visible' });
+  await expectText(page, `${label}-none`, ['Units with no building']);
+  if (await page.getByRole('button', { name: 'Edit building' }).count()) throw new Error(`${label}: the no-building page offers Edit building`);
+  await basics(page, `${label}-none`, width);
+  console.log(`ok ${label}: money hidden by permission and by rent off, view-only, units with no building`);
+}
+
+async function checkStates(page, origin, width) {
+  for (const status of ['loading', 'empty', 'failed', 'no-access']) {
+    const label = `buildings-${width}-${status}`;
+    await open(page, origin, width, `status=${status}`);
+    if (status === 'loading') {
+      await page.locator('.standard-loading[data-shown]').first().waitFor({ state: 'attached' });
+    } else if (status === 'empty') {
+      await page.locator('.standard-state--empty').waitFor({ state: 'visible' });
+      if (!await page.getByRole('button', { name: 'إضافة مبنى' }).count()) throw new Error(`${label}: the empty view does not offer «إضافة مبنى»`);
+      await basics(page, label, width);
+    } else if (status === 'failed') {
+      await page.getByRole('button', { name: 'إعادة المحاولة', exact: true }).first().waitFor({ state: 'visible' });
+    } else {
+      await page.locator('[data-status="no-access"]').first().waitFor({ state: 'visible' });
+    }
+    console.log(`ok ${label}`);
+  }
+}
+
+async function main() {
+  const executablePath = browserExecutable();
+  if (!executablePath) {
+    const message = 'SKIPPED Properties buildings rendered checks: no installed Chromium or Edge browser found';
+    if (process.env.CI) throw new Error(message);
+    console.log(message);
+    return;
+  }
+  let child = null;
+  let browser = null;
+  try {
+    const server = await startServer();
+    child = server.child;
+    browser = await chromium.launch({ executablePath, headless: true });
+    const { page } = await openSteadyPage(browser);
+    const outside = [];
+    page.on('request', (request) => {
+      const target = new URL(request.url());
+      if (!['http:', 'https:'].includes(target.protocol)) return;
+      if (target.origin !== server.origin || target.pathname.startsWith('/api/') || target.pathname.startsWith('/rest/')) outside.push(request.url());
+    });
+    for (const width of [PHONE, 1366]) {
+      for (const lang of ['ar', 'en']) {
+        await checkBuildingsView(page, server.origin, width, lang);
+        await checkBuildingPage(page, server.origin, width, lang);
+        await checkStale(page, server.origin, width, lang);
+        await checkUnitPage(page, server.origin, width, lang);
+      }
+      await checkHiddenAndViewOnly(page, server.origin, width);
+      await checkStates(page, server.origin, width);
+    }
+    if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);
+    console.log('ok buildings preview: no request to another origin, /api or /rest');
+    console.log('Properties buildings rendered checks passed.');
+  } finally {
+    if (browser) await browser.close();
+    if (child) child.kill('SIGTERM');
+  }
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  main().catch((error) => {
+    console.error(`FAIL Properties buildings rendered checks: ${error.stack || error.message}`);
+    process.exitCode = 1;
+  });
+}

@@ -28,7 +28,8 @@
 -- "Create a lease for this unit" on a vacant unit opens Leasing's own request form, behind that
 -- workspace's key (pm.leasing.request_from_unit); this file only says whether the unit is free for it.
 --
--- Additive and backward compatible: new functions and seven catalogue keys; nothing replaced, no
+-- Additive and backward compatible: new functions and seven catalogue keys (plus pm-lease's
+-- pm.leasing.request_from_unit, idempotently); nothing replaced, no
 -- table changed, no company data. building_save and unit_save keep their behaviour.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -55,6 +56,20 @@ SELECT DISTINCT rp.role_id, k.new_key, 'all'
   JOIN public.app_workspace_role_permissions rp ON rp.permission_key = k.from_key AND rp.scope <> 'none'
   JOIN public.app_workspace_roles r ON r.id = rp.role_id
   JOIN public.app_workspaces w ON w.id = r.workspace_id AND w.kind = 'property'
+ON CONFLICT (role_id, permission_key) DO NOTHING;
+
+-- The unit page's «إنشاء عقد لهذه الوحدة» opens pm-lease's request form (change 7) and reads that form's own key.
+-- Its migration 20261206084854 adds the same row and seed; both use ON CONFLICT DO NOTHING, so either order
+-- leaves one key held by the roles that hold pm.leasing.manage.
+INSERT INTO public.app_permission_catalog(key, workspace_kind, scoped, external, label_en, label_ar, sort) VALUES
+ ('pm.leasing.request_from_unit', 'property', false, false, 'Start a leasing request from a vacant unit', 'بدء طلب تأجير من وحدة شاغرة', 42)
+ON CONFLICT (key) DO NOTHING;
+INSERT INTO public.app_workspace_role_permissions(role_id, permission_key, scope)
+SELECT m.role_id, 'pm.leasing.request_from_unit', 'all'
+  FROM public.app_workspace_role_permissions m
+  JOIN public.app_workspace_roles r ON r.id = m.role_id
+  JOIN public.app_workspaces w ON w.id = r.workspace_id AND w.kind = 'property'
+ WHERE m.permission_key = 'pm.leasing.manage'
 ON CONFLICT (role_id, permission_key) DO NOTHING;
 
 -- ---------------------------------------------------------------- helpers

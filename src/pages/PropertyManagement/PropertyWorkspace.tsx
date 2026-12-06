@@ -26,7 +26,6 @@ const RentPage = lazy(() => import('./RentPage'));
 const FinancePage = lazy(() => import('./FinancePage'));
 const MaintenancePage = lazy(() => import('./MaintenancePage'));
 const EjarPage = lazy(() => import('./EjarPage'));
-const ImportPage = lazy(() => import('./ImportPage'));
 const SettingsPage = lazy(() => import('./SettingsPage'));
 const PapersPage = lazy(() => import('./PapersPage'));
 
@@ -51,6 +50,8 @@ function PropertyForAuthority() {
   const tabsMode = usePmTabsMode();
   const waiting = !me && (status === 'idle' || status === 'loading');
   const active = section && access[section] ? section : visible[0]?.key;
+  // The old Import tab's address opens Import inside Properties.
+  if (section === 'imports' && access.properties) return <Navigate to="/property-management/properties?add=import" replace />;
   if (!waiting && active && section !== active) return <Navigate to={`/property-management/${active}`} replace />;
 
   return <div className="app-sales app-sales-workspace" dir={isAr ? 'rtl' : 'ltr'}>
@@ -74,7 +75,6 @@ function PropertyForAuthority() {
         {active === 'maintenance' && <MaintenancePage />}
         {active === 'ejar' && <EjarPage />}
         {active === 'papers' && <PapersPage />}
-        {active === 'imports' && <ImportPage />}
         {active === 'settings' && <SettingsPage />}
       </Suspense>
       {!active && !waiting && <p>{isAr ? 'لا توجد أقسام متاحة لهذا الحساب.' : 'No property management sections are available for this account.'}</p>}

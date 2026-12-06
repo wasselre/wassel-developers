@@ -9,6 +9,9 @@
  * correction by hand needs a reason, and the database names what blocks it. Every permission is the database's
  * (`can` in its answers); this screen adds none.
  */
+import { useCanAccessPage } from '@/hooks/usePermission';
+import { PmImportWorkspace } from './PmImportWorkspace';
+import { ArrowLeft, ArrowRight, FileSpreadsheet, FileUp, Sparkles } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Building2, FileText, History, RefreshCw, X } from 'lucide-react';
@@ -121,10 +124,29 @@ export default function PropertiesPage() {
     };
     return adding === 'building' ? <BuildingForm {...frame} /> : <UnitForm {...frame} canOwnership={Boolean(data?.can.ownership)} />;
   }
+  // Import lives in Properties now (owner brief 6 Dec 2026), not in its own tab; its screens are unchanged.
+  if (adding === 'import') return <ImportInProperties backHref={fallbackHref} backLabel={backLabel} />;
   return <UnitList list={list} view={view} data={data} status={status} failed={failed} loading={portfolio.loading} fallbackHref={fallbackHref}
     refreshFailure={data && portfolio.error ? { message: portfolio.error, attempt: portfolio.attempt } : null}
     onReload={() => portfolio.reload()} notice={notice} onNotice={() => setNotice(null)} focusUnit={lastOpened}
     onOpen={(id) => open('unit', id)} onAdd={(kind) => open('add', kind)} />;
+}
+
+/** The CSV import, opened from Properties: Back returns to the list where the person was. */
+function ImportInProperties({ backHref, backLabel }: { backHref: string; backLabel: string }) {
+  const navigate = useNavigate(), ArrowBack = useStandardLanguage() === 'ar' ? ArrowRight : ArrowLeft;
+  return <div className="pm-props"><div className="pm-props__back"><Button tone="quiet" icon={<ArrowBack aria-hidden="true" />} onClick={() => navigate(backHref)}>{backLabel}</Button></div><PmImportWorkspace /></div>;
+}
+
+/** «Import»: two ways in, as a short pop-up (P3.5). The AI Reader reads files into Projects & Inventory, so it comes with the buildings change. */
+function ImportChoice({ onClose, onCsv }: { onClose: () => void; onCsv: () => void }) {
+  const t = useT();
+  return <Overlay open title={t('استيراد', 'Import')} onClose={onClose}>
+    <div className="pm-props__import-choices">
+      <button type="button" className="pm-props__import-choice" onClick={onCsv}><FileSpreadsheet aria-hidden="true" /><span><strong>{t('رفع ملف CSV', 'Upload a CSV')}</strong><small>{t('المباني والوحدات والملاك والعقود من جدول؛ تُعاين أولاً ثم تُطبَّق.', 'Buildings, units, owners and leases from a sheet; previewed first, then applied.')}</small></span></button>
+      <button type="button" className="pm-props__import-choice" disabled aria-describedby="pm-props-ai-why"><Sparkles aria-hidden="true" /><span><strong>{t('قراءة الملفات بالذكاء الاصطناعي', 'Read files with AI')}</strong><small id="pm-props-ai-why">{t('يقرأ أي ملف CSV أو Excel ويطابق أعمدته مع صفوف الاستيراد لتراجعها قبل التطبيق. قريباً.', 'Reads any CSV or Excel file and matches its columns to the import rows for you to check before applying. Coming soon.')}</small></span></button>
+    </div>
+  </Overlay>;
 }
 
 function NoticeLine({ notice, onClose }: { notice: { text: string; warn: boolean }; onClose: () => void }) {
@@ -140,8 +162,10 @@ function UnitList({ list, view, data, status, failed, loading, fallbackHref, ref
   list: ReturnType<typeof useListState>; view: string; data: Portfolio | null; status: ScreenStatus; fallbackHref: string;
   failed: { message: string; onRetry: () => Promise<void> }; loading: boolean; refreshFailure: { message: string; attempt: number } | null;
   onReload: () => Promise<boolean>; notice: { text: string; warn: boolean } | null; onNotice: () => void;
-  onOpen: (id: string) => void; onAdd: (kind: 'building' | 'unit') => void;
+  onOpen: (id: string) => void; onAdd: (kind: 'building' | 'unit' | 'import') => void;
 }) {
+  const canImport = useCanAccessPage('pm_imports');
+  const [choosing, setChoosing] = useState(false);
   const isAr = useIsAr();
   const t = useT();
   const language = useStandardLanguage();
@@ -230,12 +254,14 @@ function UnitList({ list, view, data, status, failed, loading, fallbackHref, ref
   const addUnit = canManage && screen === 'ready' ? <Button icon={<icons.plus />} fullWidth={narrow} onClick={() => onAdd('unit')}>{t('إضافة وحدة', 'Add a unit')}</Button> : undefined;
   const tools = <div className="pm-props__top-tools">
     <Button tone="quiet" icon={<RefreshCw aria-hidden="true" />} busy={loading && Boolean(data)} onClick={() => { void onReload(); }}>{t('تحديث', 'Refresh')}</Button>
+    {canImport && <Button tone="quiet" icon={<FileUp aria-hidden="true" />} aria-haspopup="dialog" onClick={() => setChoosing(true)}>{t('استيراد', 'Import')}</Button>}
     {canManage && <Button tone="secondary" icon={<Building2 aria-hidden="true" />} onClick={() => onAdd('building')}>{t('إضافة مبنى', 'Add a building')}</Button>}
     {!narrow && addUnit}
   </div>;
   const viewLabel: Record<string, string> = { all: t('كل الوحدات', 'All units'), vacant: word(DIMENSIONS.occupancy, 'vacant', isAr), occupied: word(DIMENSIONS.occupancy, 'occupied', isAr), unknown: t('الإشغال غير معروف', 'Occupancy unknown') };
 
   return <div className="pm-props" dir={standardDirection(language)}>
+    {choosing && <ImportChoice onClose={() => setChoosing(false)} onCsv={() => { setChoosing(false); onAdd('import'); }} />}
     <PageTop title={t('الأملاك', 'Properties')} count={data ? data.counts.total : undefined} phone={narrow}
       subtitle={t('الوحدات التي تديرها الشركة، بحالاتها الأربع: الإشغال والعقد والجاهزية والتسويق.', 'The units the company manages, with their four states: occupancy, lease, readiness and marketing.')}
       action={status === 'ready' ? tools : undefined} />

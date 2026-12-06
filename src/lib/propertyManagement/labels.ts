@@ -327,6 +327,7 @@ const ERRORS: Words = {
   unit_in_use: ['على هذه الوحدة عقد.', 'This unit has a lease.'],
   unit_has_draft: ['هذه الوحدة عليها عقد قيد الإعداد؛ افتحه من صفحة الوحدة.', 'This unit already has a lease being prepared; open it from the unit.'],
   unit_not_vacant: ['الوحدة ليست شاغرة؛ اختر وحدة شاغرة.', 'The unit is not vacant; choose a vacant unit.'],
+  starts_before_free: ['الوحدة ما زالت مؤجرة في هذا التاريخ؛ اجعل بداية العقد يوم تفرغ الوحدة أو بعده.', 'The unit is still let on that day; start the lease on the day it is free or later.'],
   state_value: ['حالة غير معروفة.', 'Unknown state.'],
   marketing_state: ['لا يمكن هذا التغيير في حالة التسويق الحالية.', 'This change is not possible in the unit\'s current marketing state.'],
   ownership_share: ['الحصة أكبر من صفر وحتى 100%.', 'The share is more than 0 and at most 100 percent.'],
@@ -383,6 +384,7 @@ const ERRORS: Words = {
   rules_switch: ['اختر نعم أو لا.', 'Choose yes or no.'],
   rules_reminder_days: ['أيام التذكير حتى ستة أرقام صحيحة من 0 إلى 60.', 'Reminder days are up to six whole numbers from 0 to 60.'],
   rules_notice_days: ['أيام الإشعار من 0 إلى 365.', 'Notice days are 0 to 365.'],
+  rules_next_tenant_days: ['أيام عرض الوحدة قبل أن تفرغ من 0 إلى 365.', 'The days before a unit is free are 0 to 365.'],
   // Deposits.
   lease_not_found: ['هذا العقد غير متاح.', 'This lease is not available.'],
   // Daily money (docs/pm-daily-money.md).

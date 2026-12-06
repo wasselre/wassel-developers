@@ -109,11 +109,20 @@ export function QuickAddForm({
   const [matches, setMatches] = useState<QuickAddMatch[] | null>(null);
   const attempts = useRef(0);
   const once = useRef(false);
+  const section = useRef<HTMLElement>(null);
   const ar = language === 'ar';
 
   const save = async (confirmed = false) => {
     if (once.current) return;
-    if (!form.check()) return;
+    if (!form.check()) {
+      // Focus lands on the first wrong box before its error line is drawn; once it is, bring the whole field (box and
+      // error) into view so the sticky action row does not cover the error (P5.4).
+      requestAnimationFrame(() => {
+        const wrong = section.current?.querySelector('[aria-invalid="true"]');
+        wrong?.closest('.standard-field, .standard-select-field')?.scrollIntoView({ block: 'nearest' });
+      });
+      return;
+    }
     once.current = true;
     setSaving(true);
     setFailure(null);
@@ -149,7 +158,7 @@ export function QuickAddForm({
 
   const BackIcon = standardDirection(language) === 'rtl' ? ArrowRight : ArrowLeft;
   return (
-    <section className="standard-quick-add" aria-labelledby={titleId} dir={standardDirection(language)} onKeyDown={keydown}>
+    <section ref={section} className="standard-quick-add" aria-labelledby={titleId} dir={standardDirection(language)} onKeyDown={keydown}>
       <Button tone="quiet" icon={<BackIcon />} className="standard-quick-add__back" onClick={onBack} disabled={saving}>
         {backLabel ?? (ar ? 'رجوع إلى نتائج البحث' : 'Back to the search results')}
       </Button>

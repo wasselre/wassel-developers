@@ -14,7 +14,8 @@
  * &at=/property-management/agreements?pm-agreements-x-record=a1 opens that real address with the browser's own history,
  * so old addresses, redirects, Close and Back behave as in the app (do not reload: open the page again instead).
  * &deny=pm.settings,pm.import takes keys away; &only=pm.import,pm.today.view keeps just those keys.
- * &places=1 adds an agreement ending soon to Today and two open contract requests.
+ * &places=1 adds an agreement ending soon to Today and two open contract requests; unit u4 waits for an agreement (its next
+ * step starts «اتفاقية جديدة»), and the owner page of «مالك أ» answers.
  */
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -27,6 +28,7 @@ import PropertyWorkspace from '@/pages/PropertyManagement/PropertyWorkspace';
 import PortalPage from '@/pages/PropertyManagement/PortalPage';
 import { EjarApiContext, ejarApi, type EjarApi, type EjarBuildingRead, type EjarOffice, type EjarPartyRead, type EjarUnitRead, type LeaseReadiness, type PaperEntity, type RecordPaper } from '@/lib/propertyManagement/ejar';
 import { PmPapersContext, type PmPapersApi } from '@/pages/PropertyManagement/papersDesign';
+import { LeasePagesApiContext, type LeasePagesApi } from '@/pages/PropertyManagement/lease/leasePagesApi';
 import type { PmPaper } from '@/lib/files/reach';
 import '@/index.css';
 
@@ -97,8 +99,8 @@ const api: PmApi = {
   portfolio: async () => ({ total: UNITS.length, units: UNITS, buildings: [{ id: 'b1', name: 'برج النرجس', name_en: 'Narjis Tower', number: 'B1', units: 3 }],
     counts: { total: 4, occupancy: { vacant: 1, occupied: 2, unknown: 1 }, readiness: { ready: 1, inspection_required: 3 }, marketing: { published: 1, withdrawn: 2, not_authorised: 1 }, lease_state: { none: 2, active: 1, ended: 1 } },
     can: { manage: true, states: true, marketing: true, ownership: true, history: true } }),
-  unit: async (id) => ({ ...(UNITS.find((u) => u.id === id) ?? UNITS[0]!), ownership_history: [{ id: 'o1', name: 'مالك أ', share: 100, since: '2026-01-01', until: null }],
-    agreements: [], files: [], blockers: { ready: id === 'u1' ? ['not_vacant', 'keys_not_returned', 'move_out_open', 'move_out_inspection_missing'] : [], approve: [], publish: id === 'u1' ? ['not_vacant', 'not_ready'] : [] },
+  unit: async (id) => ({ ...(UNITS.find((u) => u.id === id) ?? UNITS[0]!), ...(places && id === 'u4' ? { agreement: null, marketing: 'not_authorised' } : {}), ownership_history: [{ id: 'o1', name: 'مالك أ', share: 100, since: '2026-01-01', until: null }],
+    agreements: [], files: [], blockers: { ready: id === 'u1' ? ['not_vacant', 'keys_not_returned', 'move_out_open', 'move_out_inspection_missing'] : [], approve: places && id === 'u4' ? ['no_agreement'] : [], publish: id === 'u1' ? ['not_vacant', 'not_ready'] : [] },
     can: { manage: true, states: true, marketing: true, ownership: true, history: true } } as UnitDetail),
   property: ok.bind(null, 'property') as PmApi['property'],
   staff: async () => [{ id: ME, name: 'مدير الأملاك', name_en: 'Property manager' }],
@@ -302,8 +304,8 @@ const KEYS = ['pm.today.view', 'pm.properties.view', 'pm.properties.manage', 'pm
   // Daily money keys (migration 20261206170500); &money=0 takes them away.
   ...(params.get('money') === '0' ? [] : ['pm.today.money', 'pm.today.late_rent', 'pm.today.receipts', 'pm.today.payouts', 'pm.rent.views', 'pm.rent.by_building',
     'pm.rent.follow_up_log', 'pm.rent.contact_log', 'pm.rent.reminder_text', 'pm.rent.payment_preview', 'pm.rent.tenant_receipt', 'pm.finance.bill_views', 'pm.leasing.request_views']),
-  // Contract requests (the Today card «طلبات التعاقد» with &places=1).
-  ...(places ? ['pm.requests.view', 'pm.requests.manage'] : [])].filter((k) => !deny.has(k) && (!only || only.has(k)));
+  // Contract requests (the Today card «طلبات التعاقد» with &places=1) and the owner page.
+  ...(places ? ['pm.requests.view', 'pm.requests.manage', 'pm.parties.owner_page'] : [])].filter((k) => !deny.has(k) && (!only || only.has(k)));
 const access: MyAccess = { user_id: ME, is_owner: false, kinds: [], model_grants: [], workspaces: [{ id: 'pmw', kind: 'property', name_en: 'Property management', name_ar: 'إدارة الأملاك',
   member: true, can_configure: true, permissions: Object.fromEntries(KEYS.map((k) => [k, 'all' as GrantScope])) }] } as MyAccess;
 useAccessStore.setState({ me: access, status: 'ready', error: '' });
@@ -405,6 +407,9 @@ const qaParties: Record<string, EjarPartyRead> = {
 const qaPapers: Record<string, RecordPaper[]> = {
   'lease:l2': [{ id: 'link-l2', file_id: 'qa-file-signed-lease-L-003.pdf', name: 'signed-lease-L-003.pdf', mime_type: 'application/pdf', role: null,
     added_at: new Date(Date.now() - 86400000 * 3).toISOString(), added_by: { id: ME, name: 'مدير الأملاك' } }],
+  // &places=1: a picture on the owner, so an old paper link opens over Settings without pdf.js (the sample file is an SVG).
+  ...(places ? { 'party:pa': [{ id: 'link-pa', file_id: 'qa-file-owner-id.svg', name: 'owner-id.svg', mime_type: 'image/svg+xml', role: null,
+    added_at: new Date(Date.now() - 86400000 * 2).toISOString(), added_by: { id: ME, name: 'مدير الأملاك' } }] } : {}),
 };
 const ROW_LABEL: Record<PaperEntity, (id: string) => string | null> = {
   unit: (id) => UNITS.find((u) => u.id === id)?.label ?? null, building: (id) => (id ? 'برج النخيل' : null), lease: (id) => String(LEASES.find((l) => l.id === id)?.number ?? '') || null,
@@ -422,6 +427,16 @@ const papersQa: PmPapersApi = {
   download: async () => ({ url: SAMPLE_IMAGE }),
 };
 
+
+// The owner page (lease/OwnerPage) of «مالك أ»: one unit and its agreement. The other lease-page reads are not in this preview.
+const notHere = async (): Promise<Row> => { throw new Error('Not in this preview'); };
+const leasePagesQa: LeasePagesApi = {
+  ownerPage: async (party) => ({ id: party, name: 'مالك أ', roles: ['owner'],
+    units: [{ ownership_id: 'o1', pm_unit_id: 'u1', unit: 'Apartment 12', building: { id: 'b1', name: 'برج النرجس', name_en: 'Narjis Tower', number: 'B1' }, share: 100, since: '2026-01-01', until: null, occupancy: 'occupied', lease_state: 'ended' }],
+    agreements: [{ id: 'a1', number: 'MA-001', status: 'active', starts_on: '2026-01-01', ends_on: null, terms: { fee_basis: 'percent_of_collected', fee_percent: 7, fee_fixed: null, repair_limit: 1500, reserve_amount: 0, effective_from: '2026-01-01' } }],
+    position: null, payouts: null, can: { properties: true, agreements: true, money: false, settle: false } }),
+  schedule: notHere, tenantPage: notHere, requestPrefill: notHere, requestFromUnit: notHere, createOptions: notHere, createLease: notHere,
+};
 
 const routes = <Routes>
   <Route path="/property-management/:section" element={<PropertyWorkspace />} />
@@ -441,9 +456,9 @@ function Preview() {
       <button className="app-secondary" onClick={() => useAppStore.setState({ language: isAr ? 'en' : 'ar' } as never)}>{isAr ? 'English' : 'العربية'}</button>
       <label className="flex items-center gap-1"><input type="checkbox" checked={rent} onChange={(e) => { rentOn = e.target.checked; setRent(e.target.checked); setK((x) => x + 1); }} />rent on</label>
     </div>}
-    <PmApiContext.Provider value={api}><EjarApiContext.Provider value={ejarQa}><PmPapersContext.Provider value={papersQa}>
+    <PmApiContext.Provider value={api}><EjarApiContext.Provider value={ejarQa}><PmPapersContext.Provider value={papersQa}><LeasePagesApiContext.Provider value={leasePagesQa}>
       {at ? <BrowserRouter><div key={k}>{routes}</div></BrowserRouter> : <MemoryRouter initialEntries={[start]}><div key={k}>{routes}</div></MemoryRouter>}
-    </PmPapersContext.Provider></EjarApiContext.Provider></PmApiContext.Provider>
+    </LeasePagesApiContext.Provider></PmPapersContext.Provider></EjarApiContext.Provider></PmApiContext.Provider>
   </div>;
 }
 createRoot(document.getElementById('root')!).render(<Preview />);

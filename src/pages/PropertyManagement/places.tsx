@@ -16,7 +16,7 @@
 import {useLocation,useNavigate} from 'react-router-dom';
 import {useCanAccessPage} from '@/hooks/usePermission';
 import {useHas} from '@/lib/access/useAccess';
-import {AgreementEditor} from './AgreementEditor';
+import {AgreementEditor,type AgreementStart} from './AgreementEditor';
 import {AgreementRecord} from './AgreementsPage';
 import {ContractRequestEditor,ContractRequestRecord} from './ContractRequests';
 import {PmImportNew} from './PmImportWorkspace';
@@ -150,7 +150,8 @@ function NewAgreement(){
  const {t}=usePmText(),navigate=useNavigate(),location=useLocation(),allowed=useCanAccessPage('pm_agreements'),manage=useHas('property','pm.agreements.manage'),close=useCloseExtras(['pm-agreements-x-adding']);
  if(!allowed)return <Refused title={t('اتفاقية إدارة جديدة','New management agreement')} onClose={close}>{t('إنشاء اتفاقية يحتاج صلاحية «عرض اتفاقيات الإدارة».','Creating an agreement needs the “See management agreements” permission.')}</Refused>;
  // The database decides each save; `manage` mirrors app_pm_agreements' can.manage (pm.agreements.manage).
- return <AgreementEditor allowed={()=>manage||pmPendingDraftKeys('receipt:agreement-editor:create').length>0} onClose={close} onUnavailable={close}
+ // Started from a building's owner row, a unit or an owner's page, the editor begins with that owner and those units.
+ return <AgreementEditor start={(location.state as {agreementStart?:AgreementStart}|null)?.agreementStart} allowed={()=>manage||pmPendingDraftKeys('receipt:agreement-editor:create').length>0} onClose={close} onUnavailable={close}
   onSaved={id=>{notifyPlaceChange();navigate(withExtras(['pm-agreements-x-adding'],{'pm-agreements-x-record':id},true),{replace:true,state:location.state});}}/>;
 }
 

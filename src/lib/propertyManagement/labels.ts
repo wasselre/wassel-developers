@@ -355,6 +355,9 @@ const ERRORS: Words = {
   bill_parts: ['اكتب حصة كل وحدة.', 'Write each unit\'s part.'],
   bill_parts_area: ['يحتاج التوزيع حسب المساحة إلى مساحة كل وحدة.', 'Every unit needs its area for a split by area.'],
   bill_parts_total: ['مجموع الحصص لا يساوي مبلغ الفاتورة.', 'The parts do not add up to the bill.'],
+  bill_bearer: ['اختر من يتحمل الفاتورة: الملاك أو المكتب. فاتورة الصيانة تبقى على الملاك وطريقها.', 'Choose who bears the bill: the owners or the office. A repair\'s bill stays with the owners and its own route.'],
+  note_audience: ['اختر لمن الملاحظة.', 'Choose who the note is for.'],
+  note_body: ['اكتب الملاحظة.', 'Write the note.'],
   bill_not_found: ['هذه الفاتورة غير متاحة.', 'This bill is not available.'],
   bill_state: ['لا تسمح حالة الفاتورة بذلك.', 'The bill\'s state does not allow this.'],
   // Agreements and their terms.

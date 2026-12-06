@@ -31,7 +31,7 @@ Google **Cloud Build** watches this repository through its GitHub app. A push to
 | `test-app-main` | any file | `cloudbuild/app.yaml` | `test-app` (test.app) |
 | `hq-main` | `control/app/**`, `server/**` (hq, app, build, health), `cloudbuild/hq.*`, the HQ build scripts and bindings, `package*.json` | `cloudbuild/hq.yaml` | `hq` (HQ) |
 | `connect-relay-main` | `infra/connect-relay/**`, `server/relay.ts` and the shared server files, `cloudbuild/relay.*`, `package*.json` | `cloudbuild/relay.yaml` | `connect-relay` |
-| `website-live` (repo `wassel-website`) | branch `codex/jobs-public-20261117` | `cloud-run/cloudbuild.yaml` | `website` |
+| `website-live` (repo `wassel-website`) | branch `codex/jobs-public-20261117`, **then waits for an approval** in Cloud Build | `cloud-run/cloudbuild.yaml` | `website` |
 
 What one build does (`cloudbuild/app.yaml`):
 

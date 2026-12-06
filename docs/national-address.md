@@ -59,7 +59,7 @@ The key travels in the `api_key` header, so it can never appear in a URL or log 
 
 ## Data
 
-Every check is one row of `app_national_address_checks` (migration `20261206091544_national_address.sql`).
+Every check is one row of `app_national_address_checks` (migration `20261206191544_national_address.sql`).
 
 - **Contents:** the target (a client record or a building), the three numbers, and the outcome (`verified`,
   `not_found` or `failed` with its reason). For a verified check it also holds the address Saudi Post returned:
@@ -130,7 +130,7 @@ the feature is turned on for a customer, read the terms shown at subscription.
    Platform». The owner accepts the terms and creates the key.
 2. Put the primary key in Secret Manager for the test company's Cloud Run service as `APP_SPL_ADDRESS_API_KEY`, and
    set `APP_NATIONAL_ADDRESS_ENABLED=true`.
-3. Apply `20261206091544_national_address.sql` to the test company, through the release process.
+3. Apply `20261206191544_national_address.sql` to the test company, through the release process.
 4. In a reviewed commit, set `enabled: true` in `src/lib/isolation/nationalAddress.ts`.
 5. Check one real address on a test deal and on a test building, and record what Saudi Post actually answered for
    a match and for a no-match. Then correct the ASSUMED points above.

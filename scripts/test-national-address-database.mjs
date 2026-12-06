@@ -1,4 +1,4 @@
-// National Address checks (20261206091544_national_address.sql) on real PostgreSQL (PGlite): the migration twice,
+// National Address checks (20261206191544_national_address.sql) on real PostgreSQL (PGlite): the migration twice,
 // then who may check and see a buyer's or building's address, the reuse window, the pauses after Saudi Post's
 // refusals, the company's monthly share, the hourly limit and what a check may record. Stand-ins only for what its functions read elsewhere (access helpers, users, records, buildings).
 // Synthetic data only: no environment files, remote database or provider calls.
@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 
-const MIGRATION = readFileSync(new URL('../supabase/migrations/20261206091544_national_address.sql', import.meta.url), 'utf8');
+const MIGRATION = readFileSync(new URL('../supabase/migrations/20261206191544_national_address.sql', import.meta.url), 'utf8');
 const db = new PGlite();
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];

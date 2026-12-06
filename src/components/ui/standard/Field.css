@@ -473,3 +473,9 @@
     font-size: 16px !important;
   }
 }
+
+/* A box reached with Tab is scrolled into view with its label above it and a little room below, never flush against
+   a bottom bar or the screen edge (P5.4, keyboard focus). The browser scrolls the focused control itself. */
+.standard-field__input {
+  scroll-margin-block: calc(var(--standard-space-24) + var(--standard-space-12)) var(--standard-space-12);
+}

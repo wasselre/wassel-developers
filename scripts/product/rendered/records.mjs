@@ -907,7 +907,9 @@ async function checkPhoneValue(page, origin, width, lang) {
     const code = field.querySelector('.standard-phone-field__code');
     const codeRect = code?.getBoundingClientRect();
     const input = el.getBoundingClientRect();
-    const country = field.querySelector('.standard-phone-field__country').getBoundingClientRect();
+    // The country picker's bordered box, not its wrapper: with the label above the box (rule B, P7.1) the wrapper starts
+    // at its label, while the number's box starts under its own label at the same height.
+    const country = field.querySelector('.standard-phone-field__country .standard-picker-trigger__value').getBoundingClientRect();
     return {
       value: el.value,
       code: code?.textContent?.trim() ?? '',

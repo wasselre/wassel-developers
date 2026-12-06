@@ -171,8 +171,8 @@ function matchOptions(rows:PropertyMatch[],isAr:boolean,t:T):QuickAddMatch[]{
 }
 
 function BuildingQuickForm({context,onCreated}:{context:QuickAddContext;onCreated?:Created}){
- const {t,isAr}=usePmText(),api=useContext(PmApiContext),key=useRef(requestKey());
- const [f,setF]=useDraftState(context,()=>({name:context.query,city:'',district:'',reason:''}));
+ const {t,isAr}=usePmText(),api=useContext(PmApiContext);
+ const [f,setF]=useDraftState(context,()=>({key:requestKey(),name:context.query,city:'',district:'',reason:''}));
  const change=(patch:Partial<typeof f>)=>setF(old=>({...old,...patch}));
  return <QuickAddForm
   title={t('مبنى جديد','New building')}
@@ -184,7 +184,7 @@ function BuildingQuickForm({context,onCreated}:{context:QuickAddContext;onCreate
   onBack={context.back}
   onDone={option=>context.done(option)}
   onSave={async confirmed=>{
-   const name=f.name.trim(),payload:Row={name_ar:hasArabic(name)?name:'',name_en:hasArabic(name)?'':name,city:f.city.trim(),district:f.district.trim(),request_key:key.current};
+   const name=f.name.trim(),payload:Row={name_ar:hasArabic(name)?name:'',name_en:hasArabic(name)?'':name,city:f.city.trim(),district:f.district.trim(),request_key:f.key};
    if(!confirmed){let seen;try{seen=await api.propertyMatches('building',payload);}catch(reason){throw refusal(reason,t,isAr);}if(seen.length)return {matches:matchOptions(seen,isAr,t)};}
    let saved:Row;
    try{saved=await api.property('building_save',confirmed?{...payload,duplicate_reason:f.reason.trim()}:payload);}catch(reason){
@@ -225,8 +225,8 @@ function managerName(row:Row,ar:boolean){
 }
 
 function UnitQuickForm({context,buildings,onCreated}:{context:QuickAddContext;buildings:Row[];onCreated?:Created}){
- const {t,isAr}=usePmText(),api=useContext(PmApiContext),key=useRef(requestKey());
- const [f,setF]=useDraftState(context,()=>({label:context.query,building_id:'',unit_type:'',reason:'',noManager:false}));
+ const {t,isAr}=usePmText(),api=useContext(PmApiContext);
+ const [f,setF]=useDraftState(context,()=>({key:requestKey(),label:context.query,building_id:'',unit_type:'',reason:'',noManager:false}));
  const [tried,setTried]=useState(false);
  const change=(patch:Partial<typeof f>)=>setF(old=>({...old,...patch}));
  // Each building says who is in charge before anything is typed (the unit follows its building's manager).
@@ -245,7 +245,7 @@ function UnitQuickForm({context,buildings,onCreated}:{context:QuickAddContext;bu
    setTried(true);
    if(!f.building_id)throw new UserFacingError(t('اختر المبنى.','Choose the building.'));
    if(unmanaged&&!f.noManager)throw new UserFacingError(t('أكّد أن الوحدة تبقى بلا مسؤول، أو اختر مبنى له مسؤول.','Confirm the unit stays with nobody in charge, or choose a building that has someone.'));
-   const label=f.label.trim(),payload:Row={building_id:f.building_id,manager_user_id:null,label,unit_number:label,unit_type:f.unit_type.trim(),request_key:key.current,...(unmanaged&&f.noManager?{confirm_no_manager:true}:{})};
+   const label=f.label.trim(),payload:Row={building_id:f.building_id,manager_user_id:null,label,unit_number:label,unit_type:f.unit_type.trim(),request_key:f.key,...(unmanaged&&f.noManager?{confirm_no_manager:true}:{})};
    if(!confirmed){let seen;try{seen=await api.propertyMatches('unit',payload);}catch(reason){throw refusal(reason,t,isAr);}if(seen.length)return {matches:matchOptions(seen,isAr,t)};}
    let saved:Row;
    try{saved=await api.property('unit_save',confirmed?{...payload,duplicate_reason:f.reason.trim()}:payload);}catch(reason){

@@ -32,7 +32,6 @@ import {downloadFile,type StandardFile} from '@/components/ui/standard/files';
 import {phone as phoneText} from '@/components/ui/standard/format';
 import {Num} from '@/components/ui/standard/Num';
 import {Overlay} from '@/components/ui/standard/Overlay';
-import {StepBar} from '@/components/ui/standard/StageBar';
 import {ScreenState} from '@/components/ui/standard/States';
 import {TaskPage} from '@/components/ui/standard/TaskPage';
 import {usePmMemoryDraft} from './designScope';
@@ -44,6 +43,8 @@ import {ContractRequestEditor} from './ContractRequestEditor';
 import {ID_TYPE,UNIT_STATE as UNIT_STATE_WORDS} from './contractRequestWords';
 import {placeOf,placeText} from './PmPlaceField';
 import {PmPapersContext} from './papersDesign';
+import {icons} from '@/components/ui/standard/icons';
+import './ContractRequestRecord.css';
 
 type Say=(ar:string,en:string)=>string;
 type W=[string,string];
@@ -51,7 +52,6 @@ type Can=Record<string,boolean>;
 type ListRow=Row&{id:string};
 
 const STAGE:Record<string,W>={under_legal_review:['تحت مراجعة الشؤون القانونية','Under legal review'],awaiting_owner:['بانتظار اعتماد المالك','Awaiting owner approval'],approved:['معتمد','Approved'],owner_declined:['رفض المالك','Owner declined']};
-const STEPS:W[]=[['تحت مراجعة الشؤون القانونية','Under legal review'],['بانتظار اعتماد المالك','Awaiting owner approval'],['معتمد','Approved']];
 export const UNIT_STATE:Record<string,W>=UNIT_STATE_WORDS;
 const PAPER_KIND:Record<string,W>={contract:['عقد','Contract'],photo:['صورة','Photo'],document:['مستند','Document']};
 const MISSING:Record<string,W>={owner_phone:['جوال المالك','The owner’s mobile number'],owner_identity:['هوية المالك','The owner’s identity'],unit_details:['تفاصيل الوحدات المنشأة من الأعداد (الاسم والمساحة والحالة)','The details of the units made from the counts (name, area, state)'],unit_lease:['عقد الإيجار الحالي (الوحدة مؤجرة)','The current lease (the unit is leased)'],unit_ready:['تسجيلها جاهزة بعد استلام المفاتيح','Marking it ready once the keys are with the office']};
@@ -207,12 +207,6 @@ export function requestPlan(row:Row,t:Say,isAr:boolean,language:'ar'|'en',eviden
  const why=legal==='refused'?t('رفضت الشؤون القانونية استلام المراجعة؛ أرسلها من جديد.','Legal refused to take the review on; send it again.'):legal==='stale'?t('آخر رد للشؤون القانونية كان على نسخة أقدم؛ أرسل النسخة الحالية.','Legal’s last answer was on an older version; send the current version.'):t('هذه النسخة ليست لدى الشؤون القانونية: سُحبت أو لم تصلها.','This version is not with Legal: it was withdrawn or never reached it.');
  return {title:t('أرسل النسخة','Send version')+' '+v+' '+t('إلى الشؤون القانونية','to Legal'),why,notes:legal==='refused'&&latest?.reason?storedText(latest.reason,isAr):undefined,main:c.send?'send':undefined,others:allow('edit','decline')};
 }
-function stepOf(row:Row,t:Say):{current:number;caption?:string}{
- const stage=text(row.stage),legal=text(row.legal);
- if(stage==='approved')return {current:2,caption:row.started_at?t('بدأت الإدارة','Management started'):t('لم تبدأ الإدارة بعد','Management not started yet')};
- if(stage==='awaiting_owner')return {current:1,caption:row.signed?t('رُفعت النسخة الموقّعة','Signed copy uploaded'):t('بانتظار النسخة الموقّعة','Waiting for the signed copy')};
- return {current:0,caption:legal==='open'?t('بانتظار الرد','Waiting for the answer'):legal==='changes_required'?t('طُلبت تعديلات','Changes asked for'):t('تحتاج إرسالاً','Needs sending')};
-}
 function useRecordLists(){const [state,setState]=useState<Record<string,{limit:number;sort?:DataSort}>>({});return (key:string)=>({limit:state[key]?.limit??50,sort:state[key]?.sort,onLimitChange:(limit:number)=>setState(old=>({...old,[key]:{...old[key],limit}})),onSortChange:(sort:DataSort)=>setState(old=>({...old,[key]:{limit:old[key]?.limit??50,sort}}))});}
 
 function SectionLink({section,label}:{section:string;label:string}){const {isAr}=usePmText(),Arrow=isAr?ArrowLeft:ArrowRight;return <Link className="standard-button standard-button--quiet" to={'/property-management/'+section}><span className="standard-button__content"><span>{label}</span><Arrow size={20} aria-hidden="true"/></span></Link>;}
@@ -244,6 +238,31 @@ function StartProgress({row}:{row:Row}){
  const listed=row.start_steps&&typeof row.start_steps==='object',read=usePmLoad(client=>listed?Promise.resolve(null):client.contractRequest(String(row.id)),[row.id,listed]);
  if(listed)return <StartStepsText done={startStepsDone(row.start_steps)}/>;
  return read.data?<StartStepsText done={startStepsDone(read.data.start_steps)}/>:<>—</>;
+}
+
+/**
+ * Where the request stands, step by step, with who did each step and when (owner feedback 6 Dec 2026; after 21st.dev
+ * «Steps», vertical with descriptions). Done steps are ticked, the current one is ringed, later ones are quiet.
+ */
+function RequestProgress({row}:{row:Row}){
+ const {t,isAr,language}=usePmText(),stage=text(row.stage),legal=text(row.legal),versions=list(row.versions),first=versions[versions.length-1];
+ const latest=reviewsOf(row,Number(row.version))[0],who=(p:unknown)=>personText(p as Person|null,isAr);
+ const cleared=stage==='awaiting_owner'||stage==='approved',signed=!!row.signed||stage==='approved',declined=stage==='owner_declined',started=!!row.started_at;
+ type Step={key:string;title:string;line:string;state:'done'|'current'|'todo'|'stopped'};
+ const steps:Step[]=[
+  {key:'issued',title:t('صدر الطلب وأُرسل للشؤون القانونية','Request issued and sent to Legal'),line:first?pmMoment(first.created_at,language)+(first.created_by?' · '+who(first.created_by):''):'—',state:'done'},
+  {key:'legal',title:t('مراجعة الشؤون القانونية','Legal review'),line:cleared?t('أجازت النسخة','Cleared version')+' '+text(row.version):legal==='changes_required'?t('طلبت تعديلات','Asked for changes'):latest?legalWords(latest,t,isAr):t('لم تُرسل بعد','Not sent yet'),state:cleared?'done':declined?'stopped':'current'},
+  {key:'signed',title:t('توقيع المالك','Owner signs'),line:signed&&row.signed_at?pmMoment(row.signed_at,language)+(row.signed_by?' · '+who(row.signed_by):'')+(row.responsibility_starts_on?' · '+t('المسؤولية من','responsibility from')+' '+pmDay(row.responsibility_starts_on,language):''):t('بانتظار النسخة الموقّعة','Waiting for the signed copy'),state:signed?'done':declined?'stopped':cleared?'current':'todo'},
+  declined?{key:'declined',title:t('رفض المالك','Owner declined'),line:(row.declined_at?pmMoment(row.declined_at,language):'')+(text(row.decline_reason)?' · '+text(row.decline_reason):''),state:'stopped'}
+   :{key:'approved',title:t('اعتماد المدير','Manager approves'),line:stage==='approved'&&row.approved_at?pmMoment(row.approved_at,language)+(row.approved_by?' · '+who(row.approved_by):''):t('بعد رفع النسخة الموقّعة','After the signed copy'),state:stage==='approved'?'done':signed?'current':'todo'},
+  ...(declined?[]:[{key:'started',title:t('بدء الإدارة','Management starts'),line:started?pmMoment(row.started_at,language):stage==='approved'?t('خطوات البدء: تمت','Start steps: done')+' '+startStepsDone(row.start_steps)+' '+t('من','of')+' 4':t('بعد الاعتماد','After approval'),state:(started?'done':stage==='approved'?'current':'todo') as Step['state']}]),
+ ];
+ return <section className="pm-standard__card" aria-labelledby={'crr-progress-'+text(row.id)}>
+  <div className="pm-standard__head"><h2 id={'crr-progress-'+text(row.id)}>{t('مراحل الطلب','Progress')}</h2></div>
+  <ol className="crr-steps">{steps.map((step,index)=><li key={step.key} className={'crr-step crr-step--'+step.state} aria-current={step.state==='current'?'step':undefined}>
+   <span className="crr-step__mark" aria-hidden="true">{step.state==='done'?<icons.check/>:step.state==='stopped'?<icons.close/>:index+1}</span>
+   <div className="crr-step__words"><p className="crr-step__title">{step.title}</p><p className="crr-step__line">{step.line}</p></div></li>)}</ol>
+ </section>;
 }
 
 /** The request's record (L2): who and what it is, the next step, then the owner, property, terms, versions and papers. */
@@ -285,11 +304,18 @@ export function ContractRequestRecord({id,onClose,onChanged,onOpenAgreement}:{id
  return <TaskPage title={row?text(row.number):t('طلب التعاقد','Contract request')} onClose={onClose} primary={primary}>
  <div className="pm-standard"><RequestRead read={read} noAccess={t('لا تتوفر صلاحية قراءة هذا الطلب.','Permission to read this request is unavailable.')}>{row&&plan&&<>
  {send.error&&<RevealedFailureBanner message={send.error} attempt={send.attempt} onClose={send.clear} onRetry={sendNow}/>}
- <PmCard title={t('تفاصيل طلب التعاقد','Contract request details')} actions={<Button tone="quiet" icon={<RefreshCw aria-hidden="true"/>} busy={read.loading} onClick={refresh}>{t('تحديث','Refresh')}</Button>}>
-  <p className="pm-standard__identity"><StatusChip tone={requestStageTone(row.stage)}>{requestStageWord(row,isAr)}</StatusChip><span>{ownerName(row,isAr)}</span><span>{t('النسخة','Version')} <bdi>{text(row.version)}</bdi></span></p>
-  {row.stage!=='owner_declined'&&<StepBar label={t('مراحل طلب التعاقد','Contract request stages')} steps={STEPS.map(step=>t(...step))} {...stepOf(row,t)}/>}
-  {facts([[t('المالك','Owner'),ownerName(row,isAr)],[t('المباني','Buildings'),<Num>{text(row.buildings)||String(buildings.length)}</Num>],[t('الوحدات','Units'),<Num>{text(row.units)||String(list(d.units).length)}</Num>],[t('تبدأ','Starts'),pmDay(terms.starts_on??row.starts_on,language)],[t('الموظف المسؤول','Responsible employee'),personText(row.responsible as Person|null,isAr)||t('لم يُحدد','Not chosen')],...(row.responsibility_starts_on?[[t('بدء المسؤولية','Responsibility starts'),pmDay(row.responsibility_starts_on,language)] as [string,ReactNode]]:[])])}
- </PmCard>
+ {/* The request at a glance (owner feedback 6 Dec 2026, after PandaDoc's document summary): who, where it stands, the numbers. */}
+ <header className="crr-head">
+  <div className="crr-head__who"><p className="crr-head__owner">{ownerName(row,isAr)}</p>
+   <div className="pm-standard__identity"><StatusChip tone={requestStageTone(row.stage)}>{requestStageWord(row,isAr)}</StatusChip><span>{t('النسخة','Version')} <bdi>{text(row.version)}</bdi></span><Button tone="quiet" icon={<RefreshCw aria-hidden="true"/>} busy={read.loading} onClick={refresh}>{t('تحديث','Refresh')}</Button></div></div>
+  <dl className="crr-stats">
+   <div><dt>{t('المباني','Buildings')}</dt><dd><Num>{text(row.buildings)||String(buildings.length)}</Num></dd></div>
+   <div><dt>{t('الوحدات','Units')}</dt><dd><Num>{text(row.units)||String(list(d.units).length)}</Num></dd></div>
+   <div><dt>{t('تبدأ','Starts')}</dt><dd>{pmDay(terms.starts_on??row.starts_on,language)}</dd></div>
+   <div><dt>{t('الموظف المسؤول','Responsible employee')}</dt><dd>{personText(row.responsible as Person|null,isAr)||t('لم يُحدد','Not chosen')}</dd></div>
+  </dl>
+ </header>
+ <div className="crr-body"><div className="crr-main">
  <section className="pm-standard__card pm-standard__card--next" aria-labelledby={'pm-request-next-'+id}><div className="pm-standard__head"><h2 id={'pm-request-next-'+id}>{t('الخطوة التالية','Next step')}</h2></div>
   <p className="pm-standard__next-title">{plan.title}</p><p className="pm-standard__next-why">{plan.why}</p>
   {!!plan.notes&&<p className="pm-standard__text">{text(row.legal)==='refused'?t('السبب','Reason'):t('ما طلبته الشؤون القانونية','What Legal asked for')}: {plan.notes}</p>}
@@ -299,6 +325,7 @@ export function ContractRequestRecord({id,onClose,onChanged,onOpenAgreement}:{id
   {printBanner('next')}
   {plan.others.length>0&&<div className="pm-standard__actions">{plan.others.map(action=><Button key={action} tone="secondary" busy={action==='send'&&send.busy||action==='download'&&preparing} onClick={()=>run(action)}>{label(action)}</Button>)}</div>}
  </section>
+ <RequestProgress row={row}/>
  <PmCard title={t('المالك','Owner')}>{row.owner_party_id&&!text(o.name_ar)&&!text(o.name_en)?<p>{t('مالك مسجل في الأشخاص','Owner on file in People')}: {text(row.owner)||'—'}</p>:facts([
   [t('الاسم','Name'),[text(o.name_ar),text(o.name_en)].filter(Boolean).join(' / ')||'—'],[t('النوع','Kind'),o.kind==='organisation'?t('جهة','Organisation'):t('شخص','Person')],
   [t('الجوال','Mobile'),o.phone?<bdi>{phoneText(text(o.phone))}</bdi>:'—'],[t('البريد','Email'),o.email?<bdi>{text(o.email)}</bdi>:'—'],
@@ -350,16 +377,14 @@ export function ContractRequestRecord({id,onClose,onChanged,onOpenAgreement}:{id
    {key:'legal',label:t('رد الشؤون القانونية','Legal’s answer'),kind:'text',phone:'fact',value:version=>legalWords(reviewsOf(row,Number(version.version))[0],t,isAr)}]}
    rowActions={version=>{const download=t('تنزيل العقد · النسخة','Download contract · version')+' '+text(version.version);return [{key:'download',label:download,text:t('تنزيل العقد','Download contract'),onClick:()=>printVersion(version,'versions')}];}}/>
  </PmCard>
- <PmCard title={t('الأوراق','Papers')}>
-  <DataList<ListRow> {...lists('papers')} rows={list(row.papers).map(paper=>({...paper,id:text(paper.id)}))} empty={{text:t('ستظهر هنا العقود والنسخة الموقّعة وأوراق المعاينة.','The contracts, the signed copy and the inspection papers will appear here.')}} columns={[
-   {key:'name',label:t('الملف','File'),kind:'text',primary:true,phone:'title',value:paper=>text(paper.name)||'—'},
-   {key:'kind',label:t('النوع','Kind'),kind:'text',phone:'fact',value:paper=>say(PAPER_KIND,paper.kind,isAr)},
-   {key:'role',label:t('ما هو','What it is'),kind:'text',phone:'fact',value:paper=>{const role=text(paper.role),signed=/^signed_v(\d+)$/.exec(role),version=/^v(\d+)$/.exec(role);return signed?t('النسخة الموقّعة · النسخة','Signed copy · version')+' '+signed[1]:version?t('العقد · النسخة','Contract · version')+' '+version[1]:role==='inspection'?t('المعاينة','Inspection'):'—';}},
-   {key:'added_at',label:t('أُضيف','Added'),kind:'date',phone:'fact',render:paper=>pmMoment(paper.added_at,language)+(paper.added_by?' · '+personText(paper.added_by as Person,isAr):'')}]}
-   rowActions={paper=>text(paper.file_id)?[{key:'open',label:t('فتح','Open')+' '+text(paper.name),text:t('فتح','Open'),opensDialog:true,onClick:()=>open({id:text(paper.file_id),name:text(paper.name)})}]:[]}/>
- </PmCard>
  <PmCard title={t('سجل التغييرات','Change history')}>{!canHistory?<p className="pm-standard__note">{t('سجل التغييرات يحتاج صلاحية قراءة السجل.','Change history needs the permission to read history.')}</p>:<RequestRead read={history} noAccess={t('لا تتوفر صلاحية قراءة سجل التغييرات.','Permission to read change history is unavailable.')}>
-  <DataList<ListRow> {...lists('history')} rows={(history.data??[]).map((event,index)=>({...event,id:text(event.id)||String(index)}))} empty={{text:t('لا تغييرات مسجلة بعد.','No recorded changes yet.')}} columns={[{key:'at',label:t('الوقت','Time'),kind:'date',primary:true,phone:'title',render:event=>pmMoment(event.at,language)},{key:'action',label:t('التغيير','Change'),kind:'text',phone:'fact',value:event=>word(HISTORY_ACTIONS,text(event.action),isAr)},{key:'actor',label:t('بواسطة','By'),kind:'text',phone:'fact',value:event=>personText(event.actor as Person|null,isAr)||'—'},{key:'reason',label:t('السبب','Reason'),kind:'text',phone:'fact',value:event=>text(event.reason)||'—'}]}/></RequestRead>}</PmCard>
+  {(history.data??[]).length?<ol className="crr-timeline">{(history.data??[]).map((event,index)=><li key={text(event.id)||index}><span className="crr-timeline__dot" aria-hidden="true"/><div><p className="crr-timeline__what">{word(HISTORY_ACTIONS,text(event.action),isAr)}</p><p className="crr-timeline__meta">{pmMoment(event.at,language)}{event.actor?' · '+personText(event.actor as Person|null,isAr):''}</p>{!!text(event.reason)&&<p className="pm-standard__text">{text(event.reason)}</p>}</div></li>)}</ol>:<p className="pm-standard__note">{t('لا تغييرات مسجلة بعد.','No recorded changes yet.')}</p>}</RequestRead>}</PmCard>
+ </div>
+ <aside className="crr-side">
+ <PmCard title={t('الأوراق','Papers')}>
+  {list(row.papers).length?<ul className="crr-papers">{list(row.papers).map(paper=>{const role=text(paper.role),signedV=/^signed_v(d+)$/.exec(role),versionV=/^v(d+)$/.exec(role),what=signedV?t('النسخة الموقّعة · النسخة','Signed copy · version')+' '+signedV[1]:versionV?t('العقد · النسخة','Contract · version')+' '+versionV[1]:role==='inspection'?t('المعاينة','Inspection'):say(PAPER_KIND,paper.kind,isAr);return <li key={text(paper.id)}><span className="crr-papers__icon" aria-hidden="true"><icons.file/></span><div className="crr-papers__words">{text(paper.file_id)?<Button tone="quiet" aria-haspopup="dialog" onClick={()=>open({id:text(paper.file_id),name:text(paper.name)})}><bdi>{text(paper.name)||'—'}</bdi></Button>:<bdi>{text(paper.name)||'—'}</bdi>}<small>{what} · {pmMoment(paper.added_at,language)}</small></div></li>;})}</ul>:<p className="pm-standard__note">{t('ستظهر هنا العقود والنسخة الموقّعة وأوراق المعاينة.','The contracts, the signed copy and the inspection papers will appear here.')}</p>}
+ </PmCard>
+ </aside></div>
  {task&&<RequestDecision row={row} kind={task.kind} handoff={task.handoff} onClose={()=>setTask(null)} onDone={changed} onStale={refresh}/>}
  <FilePreview file={preview} onClose={()=>setPreview(null)} resolveUrl={async file=>(await files.view(file.id)).url} download={async file=>{downloadFile((await files.download(file.id)).url,file.name);}}/>
  </>}</RequestRead></div></TaskPage>;

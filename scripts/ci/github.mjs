@@ -49,8 +49,10 @@ export function githubToken(cwd, env = process.env, spawn = spawnSync) {
 }
 
 /**
- * The newest run of check `name` that Cloud Build reported on exactly commit `sha`, or null when there is none yet.
- * `newerThan` (a run id) ignores that run and older ones: a check started again on the same commit.
+ * The newest run of check `name` that Cloud Build reported on exactly commit `sha`, or null when there is none yet,
+ * including when GitHub does not have the commit yet (a ship's freshly rebased commit, before its check branch is
+ * pushed: GitHub answers 422 "No commit found"). `newerThan` (a run id) ignores that run and older ones: a check started
+ * again on the same commit.
  */
 export async function latestRun({ slug, sha, name, token, fetchFn = fetch, newerThan = null }) {
   if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error(`A full commit SHA is needed, not "${sha}".`);
@@ -58,6 +60,10 @@ export async function latestRun({ slug, sha, name, token, fetchFn = fetch, newer
   const response = await fetchFn(url, {
     headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`, 'X-GitHub-Api-Version': '2022-11-28' },
   });
+  if (response.status === 422) {
+    const { message = '' } = await response.json().catch(() => ({}));
+    if (/no commit found/i.test(message)) return null;
+  }
   if (!response.ok) throw new Error(`GitHub answered ${response.status} for the checks of ${sha.slice(0, 12)}.`);
   const { check_runs: runs = [] } = await response.json();
   const own = runs.filter((run) => run.name === name && run.head_sha === sha && run.app?.slug === CLOUD_BUILD_APP

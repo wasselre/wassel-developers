@@ -169,6 +169,19 @@ describe('GitHub check results', () => {
     expect(await latestRun({ slug: 'o/r', sha: SHA, name: CHECKS, token: 't', fetchFn: async () => response(200, { check_runs: [run({ head_sha: OTHER })] }) })).toBeNull();
   });
 
+  it('a commit GitHub does not have yet has no results (a fresh ship commit before its branch is pushed); other refusals stop', async () => {
+    const unknown = async () => response(422, { message: `No commit found for SHA: ${SHA}` });
+    expect(await latestRun({ slug: 'o/r', sha: SHA, name: CHECKS, token: 't', fetchFn: unknown })).toBeNull();
+    await expect(latestRun({ slug: 'o/r', sha: SHA, name: CHECKS, token: 't', fetchFn: async () => response(422, { message: 'Validation Failed' }) })).rejects.toThrow(/422/);
+    await expect(latestRun({ slug: 'o/r', sha: SHA, name: CHECKS, token: 't', fetchFn: async () => response(404, { message: 'Not Found' }) })).rejects.toThrow(/404/);
+    // startCloudCheck then pushes the branch and waits as usual.
+    const pushes = [];
+    const git = (...args) => { pushes.push(args.join(' ')); return { status: 0, stdout: '', stderr: '' }; };
+    const started = await startCloudCheck({ root: '.', head: SHA, agent: 'claude', scope: 'diff', log: () => {}, deps: { token: 't', slug: 'o/r', git, suffix: 'ccc333', fetchFn: unknown } });
+    expect(pushes).toEqual([`push --no-progress origin ${SHA}:refs/heads/ship/claude-${SHA.slice(0, 12)}-ccc333`]);
+    started.cleanup();
+  });
+
   it('waits for the run to finish and gives up when no run starts', async () => {
     let clock = 0;
     const answers = [{ check_runs: [] }, { check_runs: [run({ status: 'in_progress', conclusion: null })] }, { check_runs: [run({ conclusion: 'failure' })] }];

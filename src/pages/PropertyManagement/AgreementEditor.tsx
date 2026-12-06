@@ -3,7 +3,8 @@ import {AgreementSnapshot} from './AgreementSnapshot';
 import {useContext,useRef,useState} from 'react';
 import {PmApiContext,type Row} from '@/lib/propertyManagement/api';
 import {useAppStore} from '@/stores/appStore';
-import {StandardForm,TextField,Tick,useStandardForm} from '@/components/ui/standard/Field';
+import {FormRow,StandardForm,TextField,Tick,useStandardForm} from '@/components/ui/standard/Field';
+import {StepBar} from '@/components/ui/standard/StageBar';
 import {DatePicker} from '@/components/ui/standard/DatePicker';
 import {SearchPicker} from '@/components/ui/standard/SearchPicker';
 import {TaskPage} from '@/components/ui/standard/TaskPage';
@@ -47,15 +48,28 @@ export function AgreementEditor({agreement,allowed,onClose,onSaved,onUnavailable
  <StandardForm form={form} className="pm-standard__form" onSubmit={()=>{void submit();}}><PmReceiptFailure command={command} retry={()=>pmRetry(submit)}/>
  {inspect.error&&<RevealedFailureBanner message={inspect.error} attempt={inspect.attempt} onClose={inspect.clear} onRetry={()=>pmRetry(submit)}/>} {message&&<RevealedFailureBanner placement="in-place" message={message} attempt={1}/>}
  {observed&&<PmCard title={t('القراءة الحالية','Current read')}><AgreementSnapshot row={observed}/><Button tone="secondary" disabled={busy||frozen} onClick={()=>{change({source:agreementSource(observed)});setObserved(null);setMessage('');}}>{t('متابعة إدخالي على القراءة الحالية','Continue my entries on the current read')}</Button></PmCard>}
- {f.receipt?<p>{t('تأكد حفظ','Confirmed saved')}: <bdi>{String(f.receipt.id)}</bdi></p>:<fieldset disabled={busy||frozen} className="pm-standard__form">
- {agreement?<><p>{String(agreement.number)}</p><p className="pm-standard__note">{t('تُضاف شروط مؤرخة جديدة؛ تبقى الأتعاب التي سُجّلت سابقاً على شروطها الأصلية.','Adds new dated terms. Fees already recorded keep their original terms.')}</p><DatePicker label={t('تبدأ من','Starting')} value={f.effective_from} onChange={effective_from=>change({effective_from})} allowPast min={String(agreement.starts_on)} max={agreement.ends_on?String(agreement.ends_on):undefined}/></>:<>
- <TextField label={t('رقم الاتفاقية','Agreement number')} value={f.number} onChange={number=>change({number})} required maxLength={40}/>
- <DatePicker label={t('تبدأ','Starts')} value={f.starts_on} onChange={starts_on=>change({starts_on})} allowPast/>
- <DatePicker label={t('تنتهي (اختياري)','Ends (optional)')} value={f.ends_on} onChange={ends_on=>change({ends_on})} min={f.starts_on} allowPast optional/>
+ {f.receipt?<p role="status">{t('تأكد حفظ','Confirmed saved')}: <bdi>{String(f.receipt.id)}</bdi></p>:<fieldset disabled={busy||frozen} className="pm-standard__form">
+ {/* Laid out like a new contract request (owner acceptance, 6 Dec): the agreement's stages, then grouped sections. Fields, permissions and saving unchanged. */}
+ <StepBar label={t('مراحل الاتفاقية','Agreement stages')} steps={[t('مسودة','Draft'),t('مراجعة قانونية','Legal review'),t('سارية','Active'),t('منتهية','Ended')]} current={agreement&&String(agreement.status)==='active'?2:0} caption={agreement?undefined:t('المراجعة القانونية اختيارية','Legal review is optional')}/>
+ {agreement?<>
+ <p className="pm-standard__note">{t('تُضاف شروط مؤرخة جديدة؛ تبقى الأتعاب التي سُجّلت سابقاً على شروطها الأصلية.','Adds new dated terms. Fees already recorded keep their original terms.')}</p>
+ <PmCard title={t('الاتفاقية','Agreement')}><p className="pm-standard__text"><bdi>{String(agreement.number)}</bdi></p>
+  <DatePicker label={t('تبدأ من','Starting')} value={f.effective_from} onChange={effective_from=>change({effective_from})} allowPast min={String(agreement.starts_on)} max={agreement.ends_on?String(agreement.ends_on):undefined}/></PmCard>
+ </>:<>
+ <p className="pm-standard__note">{t('تُحفظ الاتفاقية مسودة. تصبح سارية بعد اعتماد شروط تبدأ مع الاتفاقية.','The agreement is saved as a draft. It becomes active once terms that start with it are approved.')}</p>
+ <PmCard title={t('الاتفاقية','Agreement')}>
+  <TextField label={t('رقم الاتفاقية','Agreement number')} value={f.number} onChange={number=>change({number})} required maxLength={40}/>
+  <FormRow keepTogether><DatePicker label={t('تبدأ','Starts')} value={f.starts_on} onChange={starts_on=>change({starts_on})} allowPast/>
+  <DatePicker label={t('تنتهي (اختياري)','Ends (optional)')} value={f.ends_on} onChange={ends_on=>change({ends_on})} min={f.starts_on} allowPast optional/></FormRow>
+ </PmCard>
+ <PmCard title={t('المالك','Owner')}>
  <SearchPicker noRecent label={t('المالك الذي يوقّع','The owner who signs')} value={f.owner} valueLabel={f.ownerLabel} onSearch={setQuery} onChange={(owner,option)=>change({owner,ownerLabel:option.label})} options={(owners.data?.parties??[]).map(row=>({value:String(row.id),label:String(row.name??'')}))} placeholder={t('ابحث بحرفين على الأقل','Search with at least two characters')}/>
  {owners.error&&<RevealedFailureBanner placement="in-place" message={owners.error} attempt={1} onRetry={owners.retry}/>}
+ </PmCard>
  <PmCard title={t('الوحدات المشمولة','Units covered')}>{units.error&&<RevealedFailureBanner placement="in-place" message={units.error} attempt={1} onRetry={units.retry}/>}{units.data&&<p className="pm-standard__note">{t('الوحدات المحمّلة','Loaded units')}: <bdi>{units.data.units.length}</bdi> {t('من','of')} <bdi>{units.data.total}</bdi>. {t('تُظهر هذه القراءة حتى 200 وحدة.','This read shows up to 200 units.')}</p>}{units.data?.units.map(unit=><Tick key={unit.id} label={unit.label} checked={f.units.includes(unit.id)} onChange={checked=>change({units:checked?[...f.units,unit.id]:f.units.filter(id=>id!==unit.id)})}/>)}</PmCard>
- <TextField label={t('ملاحظات','Notes')} value={f.notes} onChange={notes=>change({notes})} textarea maxLength={2000}/></>}
- <AgreementTermsFields value={f.terms} onChange={patch=>change({terms:{...f.terms,...patch}})}/></fieldset>}
+ </>}
+ <PmCard title={t('شروط الاتفاقية','Agreement terms')}><AgreementTermsFields value={f.terms} onChange={patch=>change({terms:{...f.terms,...patch}})}/></PmCard>
+ {!agreement&&<PmCard title={t('ملاحظات','Notes')}><TextField label={t('ملاحظات','Notes')} value={f.notes} onChange={notes=>change({notes})} textarea rows={4} maxLength={2000}/></PmCard>}
+ </fieldset>}
  </StandardForm></TaskPage>;
 }

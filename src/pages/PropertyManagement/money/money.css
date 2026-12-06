@@ -1,5 +1,6 @@
 /* Daily money (docs/pm-daily-money.md): Today's figures, the money cards, the Collections account and the lease button row. */
 .pm-money__link { color:var(--standard-earth); font-weight:var(--standard-weight-bold); text-decoration:underline; text-underline-offset:3px; overflow-wrap:anywhere; display:inline-flex; align-items:center; min-height:44px; }
+.pm-money__link:hover { color:var(--standard-shade); text-decoration-thickness:2px; }
 .pm-money__link:focus-visible { outline:2px solid var(--standard-earth); outline-offset:2px; border-radius:4px; }
 .pm-money__figures { display:grid; gap:var(--standard-space-16); grid-template-columns:repeat(4,minmax(0,1fr)); margin:0 0 var(--standard-space-16); }
 .pm-money__figure { display:grid; gap:var(--standard-space-4); min-width:0; padding:var(--standard-space-16); border:1px solid var(--standard-sand); border-radius:var(--standard-radius-16); background:var(--standard-white); }
@@ -25,3 +26,4 @@
 .pm-money__phone-actions > :first-child { flex:1 1 auto; min-width:0; }
 .pm-money__sheet-actions { display:grid; gap:var(--standard-space-12); }
 .pm-money__sheet-actions > * { width:100%; }
+.pm-money__stack { display:flex; flex-direction:column; align-items:flex-start; min-width:0; }

@@ -9,7 +9,8 @@ export const rentStatusHref=(status:string)=>`/property-management/rent?pm-rent-
 export const tenantHref=(party:string)=>`/property-management/people?pm-people-x-record=${q(party)}&pm-people-x-role=tenant`;
 export const ownerHref=(party:string)=>`/property-management/people?pm-people-x-record=${q(party)}&pm-people-x-role=owner`;
 export const unitHref=(unit:string)=>`/property-management/properties?unit=${q(unit)}`;
-export const buildingHref=(building:string)=>`/property-management/properties?pm-units-x-building=${q(building)}`;
+/** The building's own page (pm-buildings). */
+export const buildingHref=(building:string)=>`/property-management/properties?building=${q(building)}`;
 export const settlementHref=(settlement:string)=>`/property-management/finance?pm-finance-view=settlements&pm-finance-x-record=${q(settlement)}`;
 export const settlementsHref='/property-management/finance?pm-finance-view=settlements';
 /**

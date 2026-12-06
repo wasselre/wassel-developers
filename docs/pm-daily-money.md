@@ -106,8 +106,8 @@ share paid), payments awaiting verification, and promises due by today. Late is 
 or finished lease with overdue rent, not an approved lease that has not started. Recording a payment starts from a
 lease, so the list has no separate "Record payment" button; the lease page has it in its button row.
 
-Each row reads as an account. "By building" sums these per building, most late first, and a building opens its units
-(`/property-management/properties?pm-units-x-building=<id>`). Opening a row opens the lease's collection page.
+Each row reads as an account. "By building" sums these per building, most late first, and a building opens its page
+(`/property-management/properties?building=<id>`, the building page). Opening a row opens the lease's collection page. On a computer the unit and building in each row are links of their own; on a phone the row card opens the lease.
 
 ### The lease collection page
 

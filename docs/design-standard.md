@@ -32,9 +32,11 @@ automatic checks.
 | Rule | |
 |---|---|
 | B2.1 | The only typeface is Tajawal at weights 500, 700 and 800; Amiri appears only in expressive titles on public pages (sign-in, reservation link, PDFs). |
-| B2.2 | Sizes are 14 meta, 16 labels and values, 18 body, 20 section titles, 24 phone page titles, 28 computer page titles (30 at most); no text below 13 px, and 13 px only in the phone bottom menu and stage labels. |
+| B2.2 | Sizes are 14 meta and labels, 16 values, 18 body, 20 section titles, 24 phone page titles, 28 computer page titles (30 at most); no text below 13 px, and 13 px only in the phone bottom menu and stage labels. |
 | B2.3 | Line height is 1.5 for interface text and 1.7 to 1.8 for Arabic paragraphs. |
 | B2.4 | A screen has one page title (`h1`); section titles are `h2`, card titles `h3`. |
+
+Recorded owner decision, 6 December 2026 (Property Management study of Osool, owner UI rule 2): B2.2 changed from "Sizes are 14 meta, 16 labels and values, 18 body, 20 section titles, 24 phone page titles, 28 computer page titles (30 at most); no text below 13 px, and 13 px only in the phone bottom menu and stage labels." to the text above. A field or filter label is 14 px, as P7.1 puts it above its box; values stay 16 px.
 
 ### B3 Spacing, size and corners
 | Rule | |
@@ -88,13 +90,15 @@ automatic checks.
 ### P1 Buttons (version 1 family, version 3 rule)
 | Rule | |
 |---|---|
-| P1.1 | The family is: main (earth fill, cream text), secondary (white, earth border and text), quiet (earth text only), danger (`#8E2F22` fill, white text), icon button (44 × 44, `aria-label`). |
+| P1.1 | The family is: main (earth fill, cream text), secondary (white, earth border and text), quiet (earth text with a visible shape, a border or a fill, even at rest; never plain clickable text), danger (`#8E2F22` fill, white text), icon button (44 × 44, `aria-label`). |
 | P1.2 | Each screen state shows exactly one main button; a sheet or pop-up may have its own one. |
 | P1.3 | Use a danger button only for an action that cannot be undone, and only inside the confirmation that asks for it. |
 | P1.4 | A busy button keeps its size, shows a spinner and cannot be tapped twice. |
-| P1.5 | A disabled button stays visible with its reason under it (W7); never hide the only way forward. |
+| P1.5 | A disabled button stays visible with its reason under it (W7); never hide the only way forward; in an actions menu an action that cannot be used yet stays listed, greyed, with its reason, and only a missing permission removes it. |
 | P1.6 | Do not use a link-styled text for an action that changes data; use a quiet button. |
 | P1.7 | On a phone the main button of a task screen is full width and 48 to 52 px tall, within thumb reach. |
+
+Recorded owner decision, 6 December 2026 (Property Management study of Osool, owner UI rules 3, 8 and 11): P1.1 changed from "The family is: main (earth fill, cream text), secondary (white, earth border and text), quiet (earth text only), danger (`#8E2F22` fill, white text), icon button (44 × 44, `aria-label`)." to the text above, so a quiet button reads as a button and not as a link. P1.5 changed from "A disabled button stays visible with its reason under it (W7); never hide the only way forward." to the text above: several secondary buttons side by side become one actions menu, the shared `ActionsMenu` (`src/components/ui/standard/ActionsMenu.tsx`), and the menu never hides an action only because it cannot be used yet.
 
 ### P2 Date and time (version 2 quick picks, version 3 free times)
 | Rule | |
@@ -115,9 +119,11 @@ automatic checks.
 | P3.4 | Never use the browser's grey boxes (`confirm`, `alert`, `prompt`). |
 | P3.5 | On a phone a question or short task opens as a bottom sheet; on a computer as a centred card over a dimmed page. |
 | P3.6 | A pop-up has a title, at most one main button, a way to close (button and tapping outside), and does not open a second pop-up on top. |
-| P3.7 | A task that needs more than 6 boxes or its own history is a page, not a pop-up. |
+| P3.7 | A task that needs more than 6 boxes or its own history is a page, not a pop-up; creating a record is one task screen (`TaskPage`) with sections and a progress bar, and editing an existing record opens its section in place on the record's own page, never a separate edit page. |
 
 Use the shared `TaskPage` for a long editor in the current routed screen. Keep its record/access guard, return address and list state in the owning page; use `Overlay` for short tasks. The page surface supplies the shared save action and phone bottom bar.
+
+Recorded owner decision, 6 December 2026 (Property Management study of Osool, owner UI rules 6 and 10): P3.7 changed from "A task that needs more than 6 boxes or its own history is a page, not a pop-up." to the text above. Where the paragraph above says a long editor, read it as creating a record or a task of its own; an existing record's details are edited in place on its page.
 
 ### P4 Choosing from a list (version 3)
 | Rule | |
@@ -153,22 +159,26 @@ Use the shared `TaskPage` for a long editor in the current routed screen. Keep i
 | P7.2 | Phone numbers have a fixed "+966" part; money boxes add thousands separators as you type and show the amount in words under them. |
 | P7.3 | Two or three exclusive choices are large choice cards (P4.1), not a dropdown. |
 | P7.4 | An error is shown under its box in red, says what is wrong and how to fix it, and appears after leaving the box, not while typing. |
-| P7.5 | On a computer boxes sit two per row; related boxes (من / إلى) share a row on a phone too. |
-| P7.6 | The guided one-question-per-step form is used only the first time someone does a task (first client, first project setup), never for daily work. |
+| P7.5 | On a computer boxes sit two or three per row, chosen by their width; on a phone they sit in one column, except related boxes (من / إلى), which share a row. |
+| P7.6 | Creating a record is one task screen with sections and a progress bar, its picks and details together; the one-question-per-step form is not used, not even the first time. |
 | P7.7 | Every box has a real `<label>`; placeholders never replace labels. |
 
 Recorded owner decision, 6 December 2026 (Property Management study of Osool, Prototype 1 «rule B»): P7.1 changed from "The label sits inside the box and moves to its top when filled; the box is at least 56 px tall." to the text above, for shorter forms that read at a glance. It is built once in the shared field and picker (`src/components/ui/standard/Field.css`, `Pickers.css`); no screen sets its own field box size, and `scripts/product/check-design.mjs` (`no-field-size-copies`) refuses a stylesheet that does. Errors stay under the box (P7.4).
+
+Recorded owner decision, 6 December 2026 (Property Management study of Osool, owner UI rules 6 and 10): P7.5 changed from "On a computer boxes sit two per row; related boxes (من / إلى) share a row on a phone too." and P7.6 from "The guided one-question-per-step form is used only the first time someone does a task (first client, first project setup), never for daily work." to the text above. A form uses several columns, chosen by each box's width, not one full-width box per row. Section 8's «import steps: guided, P7.6» predates this decision.
 
 Implementation requirement for P7.2: use the shared `MoneyField` for fields defined as whole riyals. Where the existing business field permits cents, use `DecimalMoneyField`; keep its canonical numeric text when submitting. Do not round or truncate a valid financial amount to fit a whole-riyal control. Both controls use the standard field, separators and amount explanation. Preserve each field's original limits and server validation.
 
 ### P8 Search and filters (version 2 quick chips, version 3 saved views on top)
 | Rule | |
 |---|---|
-| P8.1 | Saved views sit at the top of a list as large buttons ("عملائي اليوم"، "المتأخرون"، "مواعيد هذا الأسبوع"). |
-| P8.2 | Under them: one search box and a row of quick toggle chips that filter at once, with the result count. |
+| P8.1 | A list has one filter row, «تصفية», under its search box: the saved views (drawn as chips), a thin line, the quick chips, «المزيد من التصفية» with its chosen filters, «مسح الكل» and the one result count; the same filter is never offered in two ways. |
+| P8.2 | Chips filter at once and do nothing else (they never show or hide page buttons), and a pressed chip is itself the way to take its filter off. |
 | P8.3 | On a phone the chip row may swipe sideways; on a computer it wraps. |
 | P8.4 | Active filters are visible as chips that can be removed one by one, and "مسح الكل" appears when two or more are on. |
 | P8.5 | A search with no results says so and offers to clear the filters (S1). |
+
+Recorded owner decision, 6 December 2026 (Property Management study of Osool, owner UI rules 5 and 12): P8.1 changed from "Saved views sit at the top of a list as large buttons ("عملائي اليوم"، "المتأخرون"، "مواعيد هذا الأسبوع")." and P8.2 from "Under them: one search box and a row of quick toggle chips that filter at once, with the result count." to the text above, so a list never shows two filter mechanisms. The shared `ListControls` (`src/components/ui/standard/ListControls.tsx`) draws the row: «مسح الكل» appears from two filters (a view other than the starting one counts) and returns to the starting view; on a phone the row wraps up to three lines, then becomes one sideways line, with «مسح الكل» and the count on a line of their own under it. P8.3 to P8.5 stand.
 
 ### P9 Files (version 3 for reservations, version 2 elsewhere)
 | Rule | |
@@ -205,9 +215,11 @@ Implementation requirement for P7.2: use the shared `MoneyField` for fields defi
 ### L1 List (clients, units, payments, requests, files)
 | Rule | |
 |---|---|
-| L1.1 | Order from the top: page title with count, saved views (P8.1), search and chips (P8.2), the list (P10). |
+| L1.1 | Order from the top: page title with count, search, the one filter row (P8.1), the list (P10). |
 | L1.2 | The one main button (for example "إضافة عميل") sits in the title row on a computer and as a bottom button on a phone. |
 | L1.3 | Late or blocked items come first, marked with a red edge and the reason. |
+
+Recorded owner decision, 6 December 2026 (owner UI rule 12): L1.1 changed from "Order from the top: page title with count, saved views (P8.1), search and chips (P8.2), the list (P10)." to the text above, following P8.1.
 
 ### L2 Record page (client, unit, project, request)
 | Rule | |
@@ -261,10 +273,12 @@ Implementation requirement for P7.2: use the shared `MoneyField` for fields defi
 | F1 | On a computer the side menu is on the right, white, 240 px wide, with the logo, the workspaces with icons, and the current one marked in sand. |
 | F2 | On a computer the top of each page shows a breadcrumb (14 px) and the page title (28 px); there is no second top bar. |
 | F3 | On a phone the top bar is 56 px: back on the right (→ with the previous page's name), up to two icon actions on the left. |
-| F4 | On a phone the workspace menu is a bottom bar of at most 5 items, the current one marked; a record page replaces it with its own contact bar (L2.4). |
+| F4 | Withdrawn for now: a phone workspace bottom bar is not required, and the rule is revisited after the sections-in-sidebar navigation work lands. |
 | F5 | Back always returns to where the person came from, with their filters and scroll kept. |
 | F6 | Sheets slide up, pop-ups fade in, both in 200 ms; nothing else moves. |
 | F7 | The page never scrolls sideways at 390 px or 1366 px wide. |
+
+Recorded owner decision, 6 December 2026 (Property Management study of Osool, phone measurements): F4 changed from "On a phone the workspace menu is a bottom bar of at most 5 items, the current one marked; a record page replaces it with its own contact bar (L2.4)." to the text above. A record page's own contact bar (L2.4) stands. While F4 is withdrawn, checklist row 16 does not apply its phone-menu check.
 
 ## 6. States (S): every screen draws all five
 

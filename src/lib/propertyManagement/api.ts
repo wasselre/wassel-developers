@@ -241,6 +241,10 @@ export interface PmApi {
   contractRequests: (filters: Row) => Promise<{ requests: Row[]; can: Record<string, boolean> }>;
   contractRequest: (id: string) => Promise<Row>;
   contractRequestAction: (action: ContractRequestAction, payload: Row) => Promise<Row>;
+  /** Reference places for a building's location (20261206120000): one level under a parent, or a search of districts, cities, roads and landmarks. */
+  places: (filters: { level?: string; parent?: string; search?: string }) => Promise<{ rows: Row[] }>;
+  /** The country, region, city and district under a map pin, and the nearest named road or landmark. */
+  placeAt: (lat: number, lng: number) => Promise<Row>;
   /** The handoff itself and its history, for a reader who may see it. */
   handoff: (id: string) => Promise<Handoff & { events: HandoffEvent[] }>;
   /** Dated evidence while the receiving workspace is off, by a colleague of the sender. */
@@ -313,6 +317,8 @@ export const supabasePmApi: PmApi = {
   contractRequests: (filters) => call('app_pm_contract_requests', { p_filters: filters }),
   contractRequest: (id) => call('app_pm_contract_request', { p_id: id }),
   contractRequestAction: (action, payload) => call('app_pm_contract_request_action', { p_action: action, p_payload: payload }),
+  places: (filters) => call('app_pm_places', { p_filters: filters }),
+  placeAt: (lat, lng) => call('app_pm_place_at', { p_lat: lat, p_lng: lng }),
   handoff: (id) => handoffsApi.get(id),
   recordEvidence: async (id, date, note, fileId) => handoffsApi.recordEvidence(id, date, note, fileId) as unknown as Row,
   // A property paper (lease, deed, ID, proxy) is marked at upload, so File AI never queues it

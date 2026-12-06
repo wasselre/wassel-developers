@@ -4,6 +4,7 @@
  * its owners and its change history. Every change is the same database call the old panel made (app_pm_unit,
  * app_pm_property); the database names what blocks a change, and its refusal is shown in the person's words.
  */
+import { quickPerson } from '../PmNewPerson';
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { History, UserCheck, Users } from 'lucide-react';
@@ -509,7 +510,9 @@ function OwnershipSheet({ unit, free, onClose, onDone }: { unit: string; free: n
         <SearchPicker label={t('المالك', 'Owner')} searchPlaceholder={t('ابحث عن الشخص', 'Find the person')} recentKey="pm-owner-party" value={party}
           options={people.map((p) => ({ value: String(p.id), label: text(p.name), description: p.phone ? formatPhone(latinDigits(text(p.phone))) : undefined }))}
           onChange={(v) => { setParty(v); setPartyError(''); }}
-          onSearch={async (q) => { if (q.trim().length >= 2) setPeople((await api.parties({ q })).parties); }} />
+          onSearch={async (q) => { if (q.trim().length >= 2) setPeople((await api.parties({ q })).parties); }}
+          // Someone not in People yet is added from inside this list by name (owner brief 6 Dec 2026): no jump to People, no second pop-up.
+          onCreate={async (name) => { const made = await quickPerson(api, name); setPeople((old) => [...old, { id: made.value, name: made.label }]); return made; }} />
         {partyError && <p className="standard-field__error" role="alert">{partyError}</p>}
       </div>
       <TextField label={t('الحصة %', 'Share %')} value={share} inputMode="decimal" dir="ltr" required onChange={setShare}

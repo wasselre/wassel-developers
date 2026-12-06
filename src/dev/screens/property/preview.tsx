@@ -75,7 +75,9 @@ const originalFetch = window.fetch.bind(window);
 window.fetch = (input, init) => {
   const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, window.location.origin);
   // Only this dev server's own module files load; the app's API and every other origin are refused.
-  if (url.origin !== window.location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/rest/')) return blocked();
+  // ?map=live lets Esri's basemap servers through, to look at the real map by hand; the checks never pass it.
+  const esri = params.get('map') === 'live' && /(^|\.)arcgis\.com$/.test(url.hostname);
+  if (!esri && (url.origin !== window.location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/rest/'))) return blocked();
   return originalFetch(input, init);
 };
 window.WebSocket = class {

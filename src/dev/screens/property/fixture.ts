@@ -168,7 +168,7 @@ export function buildPropertyApi({ status = 'ready', access = 'manage', saveFail
     inventorySearch: async () => [
       { id: 'inv9', code: 'NT-109', number: '109', project: 'مشروع تجريبي', sales_status: 'sold', managed: false },
       { id: 'inv2', code: 'NT-101', number: '101', project: 'مشروع تجريبي', sales_status: 'sold', managed: true }],
-    propertyMatches: matches, unitViewers: viewers, soldBuyer,
+    propertyMatches: matches, unitViewers: viewers, soldBuyer, places: previewPlaces, placeAt: previewPlaceAt,
     parties: async () => ({ total: 2, can: {}, parties: [{ id: 'pa', name: 'مالك تجريبي', phone: '0550000103' }, { id: 'pb', name: 'مالكة تجريبية', phone: '0550000104' }] }),
     history: async (entity: string) => [
       { id: 'h1', at: '2026-11-10T09:12:00+03:00', action: 'occupancy_changed', actor: ME, reason: entity === 'building' ? 'تحديث تجريبي للمبنى' : 'فحص تجريبي في الموقع', source: 'app' },
@@ -176,3 +176,4 @@ export function buildPropertyApi({ status = 'ready', access = 'manage', saveFail
   } as Partial<PmApi>, { get: (target, name) => (typeof name !== 'string' || name in target ? target[name as keyof PmApi] : unused(name)) }) as PmApi;
   return { api, asked };
 }
+import { previewPlaceAt, previewPlaces } from './placesFixture';

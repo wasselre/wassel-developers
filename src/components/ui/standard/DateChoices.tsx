@@ -178,7 +178,7 @@ export function DateChoices({ value, onSelect, now, allowPast = false, min, max,
               onClick={() => choose(date)}
             >
               <span className="standard-date-choices__weekday">{weekdays[weekday]}</span>
-              <span className="standard-date-choices__number">{index === 0 ? (language === 'ar' ? 'اليوم' : 'Today') : day}</span>
+              <span className="standard-date-choices__number" data-word={index === 0 || undefined}>{index === 0 ? (language === 'ar' ? 'اليوم' : 'Today') : day}</span>
             </button>
           );
         })}

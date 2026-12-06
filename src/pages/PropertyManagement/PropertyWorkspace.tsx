@@ -11,6 +11,7 @@ import { useAccessStore } from '@/lib/access/useAccess';
 import { useIsAr } from './parts';
 import { WorkspaceFrame } from '@/components/layout/WorkspaceFrame';
 import { PM_SECTIONS } from './sections';
+import { PmTabsToggle, usePmTabsMode } from './pmTabsMode';
 // The workspace look (headings, buttons, colours) is the Sales workspace's, loaded here so a
 // person who opens property management first gets it too.
 import '../Sales/sales.css';
@@ -46,6 +47,8 @@ function PropertyForAuthority() {
   const me = useAccessStore((s) => s.me);
   const status = useAccessStore((s) => s.status);
   const visible = PM_SECTIONS.filter((s) => access[s.key]);
+  // Show tabs / Hide tabs (owner brief 6 Dec 2026): hidden, the side menu lists the sections and no tab bar is drawn.
+  const tabsMode = usePmTabsMode();
   const waiting = !me && (status === 'idle' || status === 'loading');
   const active = section && access[section] ? section : visible[0]?.key;
   if (!waiting && active && section !== active) return <Navigate to={`/property-management/${active}`} replace />;
@@ -56,6 +59,8 @@ function PropertyForAuthority() {
       tabs={visible.map((s) => ({ key: s.key, label: isAr ? s.ar : s.en, href: `/property-management/${s.key}`, icon: s.icon }))}
       active={active}
       title={active && OWN_TITLE.has(active) ? 'own' : 'shown'}
+      bar={tabsMode === 'tabs'}
+      tools={<PmTabsToggle isAr={isAr} mode={tabsMode} />}
     >
     <div>
       <Suspense fallback={null}>

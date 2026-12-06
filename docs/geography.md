@@ -154,6 +154,15 @@ without it none was (countries 0 of 1); without `geo.manage` a `geo_elements` in
 security, with it the insert went through. The Agent's clients stayed visible. The shapes function gave
 the Agent 1 shape with `geo.view` and `[]` without it; `anon` cannot call it.
 
+## Property management's own reads (6 Dec 2026)
+
+Property management reads the same rows without `geo.view`, through two functions of its own
+(migration `20261206120000_pm_contract_request_places.sql`): `app_pm_places` (a level's places
+under their parent, or a search of districts, cities, roads and landmarks with a point each) and
+`app_pm_place_at` (country, region, city and district under a map pin, by `district_for_point`, and
+the nearest named road or landmark within 500 m). Both answer whoever holds `pm.requests.manage` or
+`pm.properties.manage`; they read only, and write nothing to the geography.
+
 ## The picker when a level is empty (`LocationCascadeField`)
 
 - No `geo.view`: «لا تملك صلاحية «عرض المدن والأحياء»» and «يمنحها مدير مساحة المشاريع والمخزون من إعدادات

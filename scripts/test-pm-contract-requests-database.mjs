@@ -50,6 +50,29 @@ const later = migrations.filter((n) => /^\d{14}_legal_[a-z0-9_]+\.sql$/.test(n)
   || ['_pm_fixes_intake.sql', '_pm_fixes_r9.sql', '_pm_routing.sql', '_pm_fixes_r21.sql', '_pm_fixes_r24.sql', '_pm_fixes_r27.sql'].some((s) => n.endsWith(s))).sort();
 for (const name of later) await loadName(name);
 await load('_pm_contract_requests.sql');
+// The reference geography the place functions read (docs/geography.md), in the columns they use; the chain's real
+// tables need PostGIS, which this test database does not have, so the point lookup is a nearest-centre stand-in.
+await db.exec(`
+  CREATE TABLE IF NOT EXISTS public.records(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), model_id uuid NOT NULL, data jsonb NOT NULL DEFAULT '{}');
+  CREATE TABLE IF NOT EXISTS public.regions(id uuid PRIMARY KEY, name_ar text, name_en text, is_active boolean DEFAULT true, country_lookup uuid);
+  CREATE TABLE IF NOT EXISTS public.cities(id uuid PRIMARY KEY, name_ar text, name_en text, is_active boolean DEFAULT true, region_lookup uuid, region_name_ar text, region_name_en text);
+  CREATE TABLE IF NOT EXISTS public.districts(id uuid PRIMARY KEY, name_ar text, name_en text, display_name text, is_active boolean DEFAULT true, city_lookup uuid, region_lookup uuid,
+    city_name_ar text, city_name_en text, region_name_ar text, region_name_en text, centroid_lat numeric, centroid_lng numeric, center_lat numeric, center_lng numeric);
+  CREATE TABLE IF NOT EXISTS public.geo_elements(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name_ar text, name_en text, display_name text, category text, city text,
+    is_active boolean DEFAULT true, is_searchable boolean DEFAULT true, latitude double precision, longitude double precision);
+  CREATE OR REPLACE FUNCTION public.district_for_point(p_lat double precision, p_lng double precision)
+    RETURNS TABLE(district_record_id uuid, spl_district_id text, city_id text, region_id text) LANGUAGE sql STABLE AS
+    $$ SELECT d.id, NULL::text, NULL::text, NULL::text FROM public.districts d WHERE abs(d.centroid_lat - p_lat) < 0.05 AND abs(d.centroid_lng - p_lng) < 0.05
+         ORDER BY (d.centroid_lat - p_lat) ^ 2 + (d.centroid_lng - p_lng) ^ 2 LIMIT 1 $$;
+  INSERT INTO public.models(id, name) VALUES ('d15a0001-0000-4000-8000-000000000003', 'countries') ON CONFLICT DO NOTHING;
+  INSERT INTO public.records(id, model_id, data) VALUES ('d15a0003-0000-4000-8000-000000000001', 'd15a0001-0000-4000-8000-000000000003', '{"name_ar":"السعودية","name_en":"Saudi Arabia"}');
+  INSERT INTO public.regions VALUES ('00000000-0000-4000-8000-0000000000a1', 'منطقة الرياض', 'Riyadh Region', true, 'd15a0003-0000-4000-8000-000000000001');
+  INSERT INTO public.cities VALUES ('00000000-0000-4000-8000-0000000000c1', 'الرياض', 'Riyadh', true, '00000000-0000-4000-8000-0000000000a1', 'منطقة الرياض', 'Riyadh Region');
+  INSERT INTO public.districts VALUES ('00000000-0000-4000-8000-0000000000d1', 'حي الملقا', 'Al Malqa', 'الملقا', true, '00000000-0000-4000-8000-0000000000c1', '00000000-0000-4000-8000-0000000000a1',
+    'الرياض', 'Riyadh', 'منطقة الرياض', 'Riyadh Region', 24.8125, 46.6105, 24.8125, 46.6105);
+  INSERT INTO public.geo_elements(name_ar, name_en, display_name, category, city, latitude, longitude) VALUES ('طريق الملك فهد', 'King Fahd Road', 'طريق الملك فهد', 'roads_major', 'Riyadh', 24.7116, 46.6744);
+`);
+await load('_pm_contract_request_places.sql');
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];
@@ -369,6 +392,91 @@ await check('C14 a request may add its units to a building already registered; a
   assert.equal(after.buildings, before.buildings, 'no second building');
   assert.equal(after.units, before.units + 1);
   assert.equal(await scalar(`select u.building_id from app_pm_units u join app_pm_agreement_units au on au.pm_unit_id = u.id where au.agreement_id = $1`, [done.agreement_id]), known);
+});
+
+await check('C15 the place lists: a level under its parent and a search, for whoever manages requests or properties only', async () => {
+  const countries = await call(U.officer, 'app_pm_places', {});
+  assert.deepEqual(countries.rows.map((r) => r.name_en), ['Saudi Arabia']);
+  const regions = await call(U.officer, 'app_pm_places', { level: 'region', parent: countries.rows[0].id });
+  assert.equal(regions.rows[0].name_ar, 'منطقة الرياض');
+  const districts = await call(U.officer, 'app_pm_places', { level: 'district', parent: '00000000-0000-4000-8000-0000000000c1' });
+  assert.equal(districts.rows[0].name_en, 'Al Malqa');
+  const found = await call(U.boss, 'app_pm_places', { search: 'الملقا' });
+  assert.equal(found.rows[0].kind, 'district');
+  assert.equal(Number(found.rows[0].lat), 24.8125, 'a search result carries its point for the map');
+  assert.equal((await call(U.boss, 'app_pm_places', { search: 'فهد' })).rows[0].kind, 'road');
+  assert.equal(await refusal(U.officer, 'app_pm_places', { level: 'planet' }), 'place_level');
+  assert.equal(await refusal(U.acct, 'app_pm_places', {}), 'permission_required');
+});
+
+await check('C16 the place under a pin: district, city, region and country from the outlines; outside them, nothing is guessed', async () => {
+  const at = await call(U.officer, 'app_pm_place_at', 24.8126, 46.6106);
+  assert.deepEqual([at.district.name_en, at.city.name_en, at.region.name_en, at.country.name_en], ['Al Malqa', 'Riyadh', 'Riyadh Region', 'Saudi Arabia']);
+  const sea = await call(U.officer, 'app_pm_place_at', 20, 40);
+  assert.equal(sea.district, null);
+  assert.equal(await refusal(U.officer, 'app_pm_place_at', 120, 46), 'building_location');
+  assert.equal(await refusal(U.acct, 'app_pm_place_at', 24.8, 46.6), 'permission_required');
+});
+
+await check('C17 a new building keeps its pin and picked place; approval puts the pin on the building', async () => {
+  const place = { country_id: 'd15a0003-0000-4000-8000-000000000001', city_id: '00000000-0000-4000-8000-0000000000c1', district_id: 'not-a-uuid', city_ar: 'الرياض', district_en: 'Al Malqa' };
+  const building = { key: 'p', name_ar: 'عمارة الدبوس', city: 'الرياض', district: 'حي الملقا', latitude: '24.81251234', longitude: '46.6105', place };
+  const owner = { kind: 'person', name_en: 'Pin Owner', phone: '0557770000', id_type: 'national_id', id_number: '1000000077' };
+  assert.equal(await refusal(U.officer, 'app_pm_contract_request_action', 'create', { data: data({ owner, buildings: [{ ...building, longitude: null }], units: [] }) }), 'building_location');
+  const made = await call(U.officer, 'app_pm_contract_request_action', 'create', { data: data({ owner, buildings: [building], units: [{ key: 'p1', building_key: 'p', label: 'شقة 1', state: 'needs_preparation' }] }) });
+  const r = await call(U.officer, 'app_pm_contract_request', made.id);
+  assert.equal(Number(r.data.buildings[0].latitude), 24.812512, 'kept to 6 decimals');
+  assert.equal(r.data.buildings[0].place.city_id, '00000000-0000-4000-8000-0000000000c1');
+  assert.equal(r.data.buildings[0].place.district_id, undefined, 'a wrong id is dropped');
+  assert.equal(r.data.buildings[0].place.district_en, 'Al Malqa');
+  await legalAnswers(made.id, 'cleared');
+  const signed = await upload(U.officer, 'signed-pin.pdf');
+  await call(U.officer, 'app_pm_contract_request_action', 'sign', { id: made.id, expected_version: 1, file_id: signed, responsibility_starts_on: '2027-04-01' });
+  const done = await call(U.boss, 'app_pm_contract_request_action', 'approve', { id: made.id, expected_version: 1 });
+  const pin = (await q(`select b.latitude, b.longitude, b.city, b.district from app_pm_buildings b where b.id = ($1::jsonb->>'p')::uuid`, [JSON.stringify(done.result.buildings)]))[0];
+  assert.deepEqual([Number(pin.latitude), Number(pin.longitude), pin.city, pin.district], [24.812512, 46.6105, 'الرياض', 'حي الملقا']);
+});
+
+await check('C18 unit counts: rows of type and number pass Legal; approval makes that many units, needing preparation, to complete later', async () => {
+  const owner = { kind: 'person', name_ar: 'مالك الأعداد', phone: '0558880000', id_type: 'national_id', id_number: '1000000088' };
+  const counted = (unit_counts) => data({ owner, buildings: [{ key: 'n', name_ar: 'عمارة الأعداد', common_areas: [] }], units: [], unit_counts });
+  assert.equal(await refusal(U.officer, 'app_pm_contract_request_action', 'create', { data: counted([{ key: 'x', unit_type: 'شقة', count: 0 }]) }), 'request_unit_counts');
+  assert.equal(await refusal(U.officer, 'app_pm_contract_request_action', 'create', { data: counted([{ key: 'x', unit_type: 'شقة', count: 2, area_from: '120', area_to: '90' }]) }), 'request_unit_counts');
+  assert.equal(await refusal(U.officer, 'app_pm_contract_request_action', 'create', { data: counted([{ key: 'x', unit_type: 'شقة', count: 150 }, { key: 'y', unit_type: 'محل', count: 60 }]) }), 'request_size');
+  const made = await call(U.officer, 'app_pm_contract_request_action', 'create', { data: counted([
+    { key: 'a', building_key: 'n', unit_type: 'شقة', count: 3, area_from: '100', area_to: '100' },
+    { key: 'b', building_key: 'n', unit_type: 'شقة', count: 2, area_from: '90', area_to: '120', notes: 'SYNTHETIC upper floors' }]) });
+  const listed = (await call(U.officer, 'app_pm_contract_requests', {})).requests.find((x) => x.id === made.id);
+  assert.equal(listed.units, 5, 'the list counts the units the rows stand for');
+  await legalAnswers(made.id, 'cleared');
+  const signed = await upload(U.officer, 'signed-counts.pdf');
+  await call(U.officer, 'app_pm_contract_request_action', 'sign', { id: made.id, expected_version: 1, file_id: signed, responsibility_starts_on: '2027-05-01' });
+  const before = await counts();
+  const done = await call(U.boss, 'app_pm_contract_request_action', 'approve', { id: made.id, expected_version: 1 });
+  assert.equal((await counts()).units, before.units + 5);
+  const made5 = await q(`select u.label, u.area, u.unit_type, u.readiness from app_pm_units u join app_pm_agreement_units au on au.pm_unit_id = u.id where au.agreement_id = $1 order by u.label`, [done.agreement_id]);
+  assert.deepEqual(made5.map((u) => u.label), ['شقة 1', 'شقة 2', 'شقة 3', 'شقة 4', 'شقة 5'], 'numbered on across rows of one type');
+  assert.deepEqual(made5.map((u) => u.area === null ? null : Number(u.area)), [100, 100, 100, null, null], 'an area only where the row gave one size');
+  assert.ok(made5.every((u) => u.readiness !== 'ready'), 'none is ready before someone prepares it');
+  assert.deepEqual(done.result.missing.filter((m) => m.item === 'unit_details').map((m) => m.label), ['شقة × 3', 'شقة × 2']);
+});
+
+await check('C19 a renewal: units already on file of the owner on file are linked on approval, not made again; a managed unit is refused', async () => {
+  const done14 = (await q(`select agreement_id from app_pm_contract_requests where agreement_id is not null order by approved_at desc limit 1`))[0].agreement_id;
+  const unitId = (await q(`select pm_unit_id from app_pm_agreement_units where agreement_id = $1 limit 1`, [done14]))[0].pm_unit_id;
+  const owner = await scalar(`select owner_party_id from app_pm_agreements where id = $1`, [done14]);
+  const renewal = (extra = {}) => data({ owner: {}, buildings: [], units: [], existing_units: [{ pm_unit_id: unitId }], ...extra });
+  assert.equal(await refusal(U.officer, 'app_pm_contract_request_action', 'create', { owner_party_id: owner, data: renewal() }), 'request_unit_managed');
+  await q(`update app_pm_agreements set status = 'ended' where id = $1`, [done14]);
+  assert.equal(await refusal(U.officer, 'app_pm_contract_request_action', 'create', { data: renewal({ owner: { kind: 'person', name_ar: 'مالك آخر', phone: '0551112299', id_type: 'national_id', id_number: '1000001299' } }) }), 'request_units_owner');
+  const made = await call(U.officer, 'app_pm_contract_request_action', 'create', { owner_party_id: owner, data: renewal() });
+  await legalAnswers(made.id, 'cleared');
+  const signed = await upload(U.officer, 'signed-renewal.pdf');
+  await call(U.officer, 'app_pm_contract_request_action', 'sign', { id: made.id, expected_version: 1, file_id: signed, responsibility_starts_on: '2027-06-01' });
+  const before = await counts();
+  const done = await call(U.boss, 'app_pm_contract_request_action', 'approve', { id: made.id, expected_version: 1 });
+  assert.equal((await counts()).units, before.units, 'no unit is made again');
+  assert.equal(await scalar(`select pm_unit_id from app_pm_agreement_units where agreement_id = $1`, [done.agreement_id]), unitId);
 });
 
 console.log(`${passed} pm contract request checks passed`);

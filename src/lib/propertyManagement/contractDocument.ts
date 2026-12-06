@@ -51,7 +51,7 @@ export function contractVersionTitle(request:Row,version:Row){return `عقد إ�
 
 /** The whole document, ready to print; every value is escaped. */
 export function contractVersionHtml({request,version,clauses,profile,logoUrl=null,origin='',now=new Date()}:ContractVersionInput):string{
- const data=versionData(request,version),owner=(data.owner??{}) as Row,terms=(data.terms??{}) as Row,buildings=list(data.buildings),units=list(data.units);
+ const data=versionData(request,version),owner=(data.owner??{}) as Row,terms=(data.terms??{}) as Row,buildings=list(data.buildings),units=[...list(data.units),...list(data.existing_units).map((u):Row=>({label:[text(u.label),text(u.unit_number)].filter(Boolean).join(" ")}))],counts=list(data.unit_counts);
  const onFile=!!(version.owner_party_id??(Number(version.version)===Number(request.version)?request.owner_party_id:null));
  const ownerName=onFile?text(request.owner):text(owner.name_ar)||text(owner.name_en)||text(request.owner);
  const office=companyLegalName(profile,'ar'),accent=companyPrimaryColor(profile),number_=text(request.number),v=text(version.version);
@@ -60,7 +60,7 @@ export function contractVersionHtml({request,version,clauses,profile,logoUrl=nul
   ...(onFile?[]:[fact('الهوية',owner.id_type&&text(owner.id_number)?`${esc(ID_TYPE[text(owner.id_type)]??'هوية')} ${iso(text(owner.id_number))}`:blank),fact('الجوال',text(owner.phone)?iso(phoneText(text(owner.phone))):blank)])].join('');
  const buildingName=(b:Row)=>text(b.name_ar)||text(b.name_en)||'—';
  const buildingBlocks=buildings.length?buildings.map((b,index)=>{
-  const place=[text(b.city),text(b.district),text(b.address)].filter(Boolean).join('، ');
+  const picked=(b.place??{}) as Row,place=[text(picked.district_ar)||text(b.district),text(picked.city_ar)||text(b.city),text(picked.region_ar),text(b.address)].filter(Boolean).join('، ');
   const areas=list(b.common_areas).map(c=>text(c.label_ar)||text(c.label_en)).filter(Boolean).join('، ');
   return `<div class="building"><h3>${esc(buildings.length>1?`المبنى ${index+1}: `:'المبنى: ')}${esc(buildingName(b))}${text(b.building_number)?` · رقم ${iso(text(b.building_number))}`:''}</h3>
    <p>العنوان: ${place?esc(place):'—'}</p><p>المرافق المشتركة: ${areas?esc(areas):'لا توجد'}</p></div>`;
@@ -68,7 +68,10 @@ export function contractVersionHtml({request,version,clauses,profile,logoUrl=nul
  const byKey=new Map(buildings.map(b=>[text(b.key),b]));
  const showBuilding=buildings.length>1;
  const unitRows=units.map(u=>`<tr><td>${esc(text(u.label)||'—')}</td>${showBuilding?`<td>${esc(byKey.has(text(u.building_key))?buildingName(byKey.get(text(u.building_key)) as Row):'—')}</td>`:''}<td>${text(u.floor)?iso(text(u.floor)):'—'}</td><td>${text(u.area)&&Number.isFinite(Number(u.area))?iso(number(Number(u.area),2)):text(u.area)?iso(text(u.area)):'—'}</td><td>${text(u.bedrooms)?iso(text(u.bedrooms)):'—'}</td><td>${esc(UNIT_STATE[text(u.state)]??'—')}</td></tr>`).join('');
- const unitTable=units.length?`<table class="units"><thead><tr><th>الوحدة</th>${showBuilding?'<th>المبنى</th>':''}<th>الدور</th><th>المساحة م²</th><th>غرف النوم</th><th>الحالة</th></tr></thead><tbody>${unitRows}</tbody></table>`:'<p>لا وحدات محددة في هذه النسخة.</p>';
+ const countRows=counts.map(c=>`<tr><td>${esc(text(c.unit_type)||'—')}</td>${showBuilding?`<td>${esc(byKey.has(text(c.building_key))?buildingName(byKey.get(text(c.building_key)) as Row):'—')}</td>`:''}<td>${iso(text(c.count)||'—')}</td><td>${text(c.area_from)&&text(c.area_to)&&text(c.area_from)!==text(c.area_to)?iso(text(c.area_from))+' – '+iso(text(c.area_to)):text(c.area_from)||text(c.area_to)?iso(text(c.area_from)||text(c.area_to)):'—'}</td><td>${esc(text(c.notes)||'—')}</td></tr>`).join('');
+ // Unit counts (owner decision 6 Dec 2026): the contract names the types and how many; the units are listed after approval.
+ const countTable=counts.length?`<table class="units"><thead><tr><th>نوع الوحدات</th>${showBuilding?'<th>المبنى</th>':''}<th>العدد</th><th>المساحة م² (تقريبية)</th><th>ملاحظات</th></tr></thead><tbody>${countRows}</tbody></table>`:'';
+ const unitTable=counts.length&&!units.length?countTable:units.length?`<table class="units"><thead><tr><th>الوحدة</th>${showBuilding?'<th>المبنى</th>':''}<th>الدور</th><th>المساحة م²</th><th>غرف النوم</th><th>الحالة</th></tr></thead><tbody>${unitRows}</tbody></table>`:'<p>لا وحدات محددة في هذه النسخة.</p>';
  const basis=text(terms.fee_basis),feeWords=FEE_BASIS[basis]?.[0]??'—';
  const fee=basis==='percent_of_collected'?`${esc(feeWords)}: ${percent(terms.fee_percent)||'—'}`:basis==='fixed_monthly'?`${esc(feeWords)}: ${amount(terms.fee_fixed)} شهرياً`:esc(feeWords);
  const vat=percent(terms.vat_percent);

@@ -280,12 +280,25 @@ export function WorkspaceSectionBar({ label, tabs, active, tools }: {
  * A workspace's section bar, then the open section's title when the section does not draw its own, then the section.
  * The workspace's breadcrumb is the shell's (Header.tsx), so there is one `h1` and no second top bar (F2, B2.4).
  */
-export function WorkspaceFrame({ label, tabs, active, tools, title = 'shown', children }: {
+/** Names the sections for the breadcrumb and the phone back control when no tab bar is drawn. */
+function SectionNames({ tabs }: { tabs: readonly WorkspaceTab[] }) {
+  const language = useStandardLanguage();
+  const names = tabs.map((tab) => `${tab.href}\u0000${tab.label}`).join('\u0001');
+  useLayoutEffect(() => {
+    registerSectionNames(language, Object.fromEntries(tabs.map((tab) => [tab.href, tab.label])));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [language, names]);
+  return null;
+}
+
+export function WorkspaceFrame({ label, tabs, active, tools, title = 'shown', bar = true, children }: {
   label: string;
   tabs: readonly WorkspaceTab[];
   active: string | undefined;
   tools?: ReactNode;
   title?: SectionTitle;
+  /** False: the sections are reached from the side menu, so no tab bar is drawn (it still names the sections for the breadcrumb). */
+  bar?: boolean;
   children: ReactNode;
 }) {
   const narrow = useNarrowScreen();
@@ -293,7 +306,7 @@ export function WorkspaceFrame({ label, tabs, active, tools, title = 'shown', ch
   // `shell-frame` scopes the standard title size to the workspaces on this frame (SH-1).
   return (
     <div className="shell-frame">
-      <WorkspaceSectionBar label={label} tabs={tabs} active={active} tools={tools} />
+      {bar ? <WorkspaceSectionBar label={label} tabs={tabs} active={active} tools={tools} /> : <SectionNames tabs={tabs} />}
       {open && title === 'shown' && <PageTop title={open.label} phone={narrow} />}
       {open && title === 'hidden' && <h1 className="standard-visually-hidden">{open.label}</h1>}
       <FrameTitle.Provider value={Boolean(open) && title === 'shown'}>{children}</FrameTitle.Provider>

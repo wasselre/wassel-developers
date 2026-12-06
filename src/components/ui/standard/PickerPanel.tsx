@@ -34,6 +34,8 @@ export interface PickerTriggerProps {
    * said twice; the heading and the value name the button (aria-labelledby), and the label stays for screen readers.
    */
   labelledBy?: string;
+  /** Drawn in place of the value text (chosen values as chips); `value` still names the button for screen readers. */
+  valueNode?: ReactNode;
 }
 
 export function PickerTrigger({
@@ -50,6 +52,7 @@ export function PickerTrigger({
   onClear,
   clearLabel,
   labelledBy,
+  valueNode,
 }: PickerTriggerProps) {
   const language = useStandardLanguage();
   const valueId = useId();
@@ -72,7 +75,7 @@ export function PickerTrigger({
       >
         <span className={`standard-picker-trigger__label${labelledBy ? ' standard-picker-trigger__label--hidden' : ''}`}>{label}</span>
         <span id={valueId} className={`standard-picker-trigger__value${value ? '' : ' standard-picker-trigger__value--empty'}`}>
-          <bdi>{value || placeholder || (language === 'ar' ? 'اختر' : 'Choose')}</bdi>
+          {valueNode && value ? valueNode : <bdi>{value || placeholder || (language === 'ar' ? 'اختر' : 'Choose')}</bdi>}
         </span>
         <span className="standard-picker-trigger__icon" aria-hidden="true">{icon}</span>
       </button>
@@ -161,7 +164,12 @@ export function PickerPanel({
       // follow the panel direction, while getBoundingClientRect reports physical left/right coordinates.
       panel.style.insetInlineStart = '0px';
       const rect = panel.getBoundingClientRect();
-      const shift = Math.max(margin - rect.left, Math.min(0, window.innerWidth - margin - rect.right));
+      // A panel wider than its box, under a box in the far half of the screen, lines up with the box's far edge so it
+      // opens toward the page instead of hanging past the card (owner feedback 6 Dec 2026).
+      const rtlPanel = getComputedStyle(panel).direction === 'rtl';
+      const farHalf = rtlPanel ? triggerRect.right < window.innerWidth / 2 : triggerRect.left > window.innerWidth / 2;
+      const toEnd = rect.width > triggerRect.width + 1 && farHalf ? (rtlPanel ? triggerRect.left - rect.left : triggerRect.right - rect.right) : 0;
+      const shift = Math.max(margin - (rect.left + toEnd), Math.min(0, window.innerWidth - margin - (rect.right + toEnd))) + toEnd;
       panel.style.insetInlineStart = `${getComputedStyle(panel).direction === 'rtl' ? -shift : shift}px`;
       if (rect.bottom > window.innerHeight - margin || rect.top < margin) {
         panel.scrollIntoView({ block: 'nearest' });

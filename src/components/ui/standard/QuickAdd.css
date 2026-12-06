@@ -90,9 +90,13 @@
   background: var(--standard-white);
 }
 
-/* A box scrolled to after a refused save keeps its label clear of the panel's header (L4.3). */
+/* A box scrolled to after a refused save keeps its label clear of the panel's header and its error clear of the sticky
+   action row (L4.3, P5.4). The browser scrolls the focused control itself, so the margin is on the controls too. */
 .standard-quick-add .standard-field,
-.standard-quick-add .standard-select-field {
+.standard-quick-add .standard-select-field,
+.standard-quick-add .standard-field input,
+.standard-quick-add .standard-field textarea,
+.standard-quick-add .standard-select-field button {
   scroll-margin-block: calc(var(--standard-space-32) + var(--standard-space-24)) calc(var(--standard-space-32) * 3);
 }
 

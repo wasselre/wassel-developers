@@ -48,6 +48,7 @@ import { useAppStore } from '@/stores/appStore';
 import { ME, buildPropertyApi, type PropertyStatus } from './fixture';
 import { buildingsFixture } from './buildingsFixture';
 import { BuildingsApiContext } from '@/pages/PropertyManagement/properties/buildingsApi';
+import { EjarApiContext, ejarApi, type EjarApi, type RecordPaper } from '@/lib/propertyManagement/ejar';
 import '@/index.css';
 import '@/lib/i18n';
 import '@/components/ui/standard/tokens.css';
@@ -98,8 +99,14 @@ const { api:baseApi, asked, units:liveUnits, buildings:liveBuildings, edits:live
 // Buildings first (pm-buildings) is opt-in here so the older units-list checks in property.mjs keep their screen.
 const buildingsFirst = params.get('first') === 'buildings';
 const buildingsDepth = buildingsFixture({ status, units: liveUnits, buildings: liveBuildings, edits: liveEdits, access: params.get('access') === 'view' ? 'view' : 'manage',
-  money: params.get('money') === 'permission' ? 'permission' : params.get('money') === 'rent_off' ? 'rent_off' : 'all', stale: params.get('stale') === '1', saveFails: params.get('save') === 'fail' });
+  money: params.get('money') === 'permission' ? 'permission' : params.get('money') === 'rent_off' ? 'rent_off' : 'all', stale: params.get('stale') === '1', saveFails: params.get('save') === 'fail',
+  agreements: params.get('agreements') === 'missing' ? 'missing' : params.get('agreements') !== 'off' });
 Object.assign(window, { propertyBuildingsCalls: buildingsDepth.calls });
+// The papers on a building or unit (RecordPapers, app_pm_record_papers), in memory so the page makes no database call.
+const recordPapers: Record<string, RecordPaper[]> = {
+  'building:b1': [{ id: 'link-b1', file_id: 'file-plan', name: 'مخطط المبنى.pdf', mime_type: 'application/pdf', role: null, added_at: '2026-11-20T09:00:00+03:00', added_by: { id: 'me', name: 'مدير الأملاك' } }],
+};
+const recordPapersApi: EjarApi = { ...ejarApi, papers: async (entity, id) => ({ papers: [...(recordPapers[`${entity}:${id}`] ?? [])], can: { attach: params.get('access') !== 'view' } }) };
 const BUILDINGS_KEYS = buildingsFirst ? ['pm.properties.buildings_view', 'pm.properties.tenancy_view', 'pm.properties.collection_view', 'pm.properties.repairs_view', 'pm.properties.files_view', 'pm.rent.view',
   ...(params.get('access') === 'view' ? [] : ['pm.properties.building_edit', 'pm.properties.unit_edit', 'pm.properties.manage'])] : [];
 const paperDepth=papersFixture({status,fail:params.get('fail')??''});
@@ -127,7 +134,7 @@ Object.assign(window,{propertyPeopleCalls:peopleDepth.calls,propertyPeopleContro
 const DEFAULT_SECTION_KEYS = [...(params.get('access')==='view'?[]:['pm.rent.record','pm.rent.verify','pm.finance.manage','pm.finance.settle']),'pm.rent.view','pm.papers.view','pm.finance.view','pm.parties.view','pm.parties.manage','pm.history.view','workspace.members.manage','pm.properties.view', 'pm.leasing.view', 'pm.maintenance.view', 'pm.agreements.view',...(params.get('requests')==='on'&&params.get('access')!=='view'?['pm.requests.view','pm.requests.manage','pm.agreements.approve']:params.get('requests')==='on'?['pm.requests.view']:[])];
 const maintenanceAccess=params.get('access')??'manage';
 const MAINTENANCE_KEYS=[...(maintenanceAccess==='assignee'?['pm.today.view']:maintenanceAccess==='finance-assignee'?['pm.today.view','pm.finance.manage']:maintenanceAccess==='view'?['pm.maintenance.view']:maintenanceAccess==='money-view'?['pm.maintenance.view','pm.finance.view']:maintenanceAccess==='finance-only'?['pm.maintenance.view','pm.finance.manage']:['pm.today.view','pm.maintenance.view','pm.maintenance.manage','pm.maintenance.approve','pm.repairs.route','pm.warranty.manage','pm.finance.view','pm.finance.manage','pm.properties.view','pm.properties.buildings_view']),...(params.get('history')==='denied'?[]:['pm.history.view'])];
-const SECTION_KEYS=params.get('screen')==='portal'?(portalRole==='all'?['owner','tenant','contractor']:[portalRole]).map(role=>'pm.portal.'+role):params.get('screen')==='imports'?['pm.import']:params.get('screen')==='ejar'?['pm.leasing.view',...(params.get('access')==='view'||params.get('access')==='settings-only'?[]:['pm.ejar.record']),...(params.get('access')==='view'||params.get('access')==='record-only'?[]:['pm.settings'])]:params.get('screen')==='today'?[...MAINTENANCE_KEYS.filter(key=>!['pm.finance.view','pm.rent.view'].includes(key)),...(['all','finance'].includes(todayMoney)?['pm.finance.view']:[]),...(['all','rent'].includes(todayMoney)?['pm.rent.view']:[])]:params.get('screen')==='maintenance'?MAINTENANCE_KEYS:params.get('screen')?DEFAULT_SECTION_KEYS:[...new Set([...DEFAULT_SECTION_KEYS,...BUILDINGS_KEYS])];
+const SECTION_KEYS=params.get('screen')==='portal'?(portalRole==='all'?['owner','tenant','contractor']:[portalRole]).map(role=>'pm.portal.'+role):params.get('screen')==='imports'?['pm.import']:params.get('screen')==='ejar'?['pm.leasing.view',...(params.get('access')==='view'||params.get('access')==='settings-only'?[]:['pm.ejar.record']),...(params.get('access')==='view'||params.get('access')==='record-only'?[]:['pm.settings'])]:params.get('screen')==='today'?[...MAINTENANCE_KEYS.filter(key=>!['pm.finance.view','pm.rent.view'].includes(key)),...(['all','finance'].includes(todayMoney)?['pm.finance.view']:[]),...(['all','rent'].includes(todayMoney)?['pm.rent.view']:[])]:params.get('screen')==='maintenance'?MAINTENANCE_KEYS:params.get('screen')==='settings'?[...DEFAULT_SECTION_KEYS,'pm.settings']:params.get('screen')?DEFAULT_SECTION_KEYS:[...new Set([...DEFAULT_SECTION_KEYS,...BUILDINGS_KEYS])];
 const access = {
   user_id: ME.id, is_owner: false, kinds: [], model_grants: [],
   workspaces: [{ id: 'sample-pm', kind: 'property', name_en: 'Property management', name_ar: 'إدارة الأملاك', member: true, can_configure: false,
@@ -173,11 +180,11 @@ function Preview() {
           <a href={otherLanguageHref(lang)} lang={lang === 'ar' ? 'en' : 'ar'} onClick={(event) => { event.currentTarget.href = otherLanguageHref(lang); }}>{lang === 'ar' ? 'English' : 'العربية'}</a>
         </p>
         <main className="property-preview__main">
-          <PmPapersContext.Provider value={paperDepth.api}><BuildingsApiContext.Provider value={buildingsDepth.api}><PmApiContext.Provider value={api}><PropertyAuthority><PreviewTaskBoundary>
+          <PmPapersContext.Provider value={paperDepth.api}><EjarApiContext.Provider value={recordPapersApi}><BuildingsApiContext.Provider value={buildingsDepth.api}><PmApiContext.Provider value={api}><PropertyAuthority><PreviewTaskBoundary>
             <Routes>
               <Route path="*" element={params.get('screen')==='portal'?<PmPortalFilesContext.Provider value={portalDepth.signer}><PortalPage/></PmPortalFilesContext.Provider>:params.get('screen')==='imports'?<PmImportContext.Provider value={importDepth.reader}><ImportPage/></PmImportContext.Provider>:params.get('screen')==='ejar'?<EjarPage/>:params.get('screen')==='today'?<TodayPage/>:params.get('screen')==='maintenance'?<MaintenancePage/>:params.get('screen')==='finance'?<FinancePage/>:params.get('screen')==='papers'?<PapersPage/>:params.get('screen')==='rent'?<RentPage/>:params.get('screen')==='leasing'?<LeasingPage/>:params.get('screen')==='lease'?<LeaseRecord id="lease-1" onClose={()=>undefined} onChanged={()=>undefined} onUnavailable={()=>undefined}/>:params.get('screen')==='inspection'?<InspectionPreview/>:params.get('screen')==='settings'?<SettingsPage/>:params.get('screen')==='agreements'?<AgreementsPage/>:params.get('screen')==='people'?<PeoplePage/>:<PropertiesPage/>} />
             </Routes>
-          </PreviewTaskBoundary></PropertyAuthority></PmApiContext.Provider></BuildingsApiContext.Provider></PmPapersContext.Provider>
+          </PreviewTaskBoundary></PropertyAuthority></PmApiContext.Provider></BuildingsApiContext.Provider></EjarApiContext.Provider></PmPapersContext.Provider>
         </main>
       </div>
     </BrowserRouter>

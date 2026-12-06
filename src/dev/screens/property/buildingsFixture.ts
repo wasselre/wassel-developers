@@ -12,8 +12,11 @@ import type { BuildingPage, BuildingRow, BuildingsApi, BuildingsOverview, Late, 
  */
 export interface BuildingsCall { name: string; payload?: unknown }
 
-export function buildingsFixture({ status, units, buildings, edits, access, money, stale, saveFails }: {
+export function buildingsFixture({ status, units, buildings, edits, access, money, stale, saveFails, agreements = true }: {
   status: string; units: Unit[]; buildings: Row[]; edits: Row[]; access: 'manage' | 'view'; money: 'all' | MoneyHidden; stale: boolean; saveFails: boolean;
+  /** Places (2026-12-06): the reader holds pm.agreements.view, so app_pm_building lists the agreements on its units;
+   *  'missing': the key is held but no owner here has an agreement yet. */
+  agreements?: boolean | 'missing';
 }): { api: BuildingsApi; calls: BuildingsCall[] } {
   const calls: BuildingsCall[] = [];
   const never = new Promise<never>(() => undefined);
@@ -86,7 +89,11 @@ export function buildingsFixture({ status, units, buildings, edits, access, mone
       repairs: list.flatMap((u) => (repairs[u.id] ?? []).map((r) => ({ ...r, pm_unit_id: u.id, unit: u.label }))),
       owners: [...owners.values()], files: b ? [{ id: 'f1', file_id: 'file-1', kind: 'deed', name: 'صك تجريبي.pdf', added_at: '2026-10-01T09:00:00+03:00' }] : null,
       ejar: { leases: list.filter((u) => leases[u.id]).length, with_number: list.filter((u) => leases[u.id]?.ejar_number).length },
-      can: { edit: manage && b !== null, add_unit: manage, history: b !== null, money: moneyOn, tenancy: true, repairs: true, files: b !== null, money_hidden_reason: hidden },
+      // One active agreement per owner here (app_pm_building's `agreements`, null without pm.agreements.view).
+      agreements: agreements === 'missing' && b ? [] : agreements && b ? [...owners.values()].map((o, i) => ({ id: `agr-${o.party_id}`, number: `MA-2026-00${i + 1}`, status: 'active', starts_on: '2026-01-01', ends_on: '2026-12-31',
+        owner: { id: o.party_id, name: o.name }, units: o.units, fee: { basis: 'percent_collected', percent: 5, fixed: null }, pending_terms: 0 })) : null,
+      can: { edit: manage && b !== null, add_unit: manage, history: b !== null, money: moneyOn, tenancy: true, repairs: true, files: b !== null, money_hidden_reason: hidden,
+        agreements: agreements && b !== null, agreements_manage: agreements && manage && b !== null, attach: manage && b !== null },
     } as BuildingPage);
   };
 

@@ -172,7 +172,37 @@ async function checkBuildingPage(page, origin, width, lang) {
     if (!await page.locator('a[href*="pm-leasing-x-record"]').count()) throw new Error(`${label}: the lease end is not a link to the lease`);
   }
   if (!await page.locator('a[href*="pm-people-x-role=owner"]').count()) throw new Error(`${label}: the owner is not a link`);
+  // Places (2026-12-06): each owner's management agreement opens over this page.
+  const owners = page.locator('section[aria-labelledby="pm-building-owners"]');
+  if (!isPhone(width)) await owners.getByRole('columnheader', { name: W('اتفاقية الإدارة', 'Management agreement', lang), exact: true }).first().waitFor({ state: 'visible' });
+  const agreement = owners.locator('a[href*="pm-agreements-x-record=agr-pa"]').first();
+  if (!isPhone(width)) {
+    await agreement.waitFor({ state: 'visible' });
+    if ((await agreement.innerText()).trim() !== 'MA-2026-001') throw new Error(`${label}: the owner's agreement link reads ${await agreement.innerText()}`);
+  } else if (!(await owners.textContent())?.includes('MA-2026-001')) throw new Error(`${label}: the owner's agreement is not on the phone card`);
+  // An owner who has an agreement here gets no «اتفاقية جديدة» on their row.
+  if (await owners.getByRole('button', { name: new RegExp(`^${W('اتفاقية جديدة', 'New agreement', lang)}`) }).count()) throw new Error(`${label}: «اتفاقية جديدة» shows for an owner who has an agreement`);
+  // The building's papers are listed here from the record papers read, with no failed state.
+  const papers = page.locator('section[aria-labelledby="pm-building-papers"]');
+  await papers.getByText('مخطط المبنى.pdf', { exact: false }).first().waitFor({ state: 'visible' });
+  if (await papers.locator('.standard-screen-state[data-status="failed"]').count()) throw new Error(`${label}: the building's papers failed to load`);
   await basics(page, label, width);
+  // Without pm.agreements.view (app_pm_building returns no agreements): no agreement column and no «اتفاقية جديدة».
+  await open(page, origin, width, `building=b1&agreements=off${lang === 'en' ? '&lang=en' : ''}`);
+  await page.locator('#pm-building-units').waitFor({ state: 'visible' });
+  const ownersOff = page.locator('section[aria-labelledby="pm-building-owners"]');
+  if (await ownersOff.locator('a[href*="pm-agreements-x-record"]').count()) throw new Error(`${label}: an agreement shows without pm.agreements.view`);
+  if (await ownersOff.getByRole('button', { name: W('اتفاقية جديدة', 'New agreement', lang), exact: true }).count()) throw new Error(`${label}: «اتفاقية جديدة» shows without pm.agreements.view`);
+  // An owner with no agreement here: «اتفاقية جديدة» on that owner's row, a bordered next-step button (owner rule 8).
+  await open(page, origin, width, `building=b1&agreements=missing${lang === 'en' ? '&lang=en' : ''}`);
+  await page.locator('#pm-building-units').waitFor({ state: 'visible' });
+  const ownersMissing = page.locator('section[aria-labelledby="pm-building-owners"]');
+  if (!isPhone(width) && !(await ownersMissing.textContent())?.includes(W('بلا اتفاقية', 'No agreement', lang))) throw new Error(`${label}: the owner without an agreement does not say so`);
+  const rowAgreement = ownersMissing.getByRole('button', { name: `${W('اتفاقية جديدة', 'New agreement', lang)} · مالك تجريبي`, exact: true });
+  await rowAgreement.waitFor({ state: 'visible' });
+  if (!(await rowAgreement.evaluate((el) => el.classList.contains('standard-data-list__action--next')))) throw new Error(`${label}: the owner's «اتفاقية جديدة» is not a bordered next-step button`);
+  await open(page, origin, width, `building=b1${lang === 'en' ? '&lang=en' : ''}`);
+  await page.locator('#pm-building-units').waitFor({ state: 'visible' });
   // Edit building: the same form, prefilled; it returns to the page with «حُفظ».
   await page.getByRole('button', { name: W('تعديل المبنى', 'Edit building', lang) }).click();
   await page.waitForFunction(() => new URL(location.href).searchParams.get('edit') === 'building');
@@ -342,11 +372,11 @@ async function checkOwnerFindings(page, origin, width, lang) {
     window.history.pushState({ usr: { from: '/property-management/rent' }, key: 'from-rent', idx: (window.history.state?.idx ?? 0) + 1 }, '', next.pathname + next.search);
     window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
   });
-  await page.getByRole('button', { name: W('رجوع إلى التحصيل', 'Back to Rent', lang), exact: true }).first().waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: W('رجوع إلى التحصيل', 'Back to Collections', lang), exact: true }).first().waitFor({ state: 'visible' });
   // While a return address is set, the trail's first crumb names that page instead of claiming Properties.
   if (!isPhone(width)) {
     const first = page.locator('.standard-page-top__breadcrumb a').first();
-    if ((await first.innerText()).trim() !== W('التحصيل', 'Rent', lang)) throw new Error(`${label}: the first crumb does not name the return page (${await first.innerText()})`);
+    if ((await first.innerText()).trim() !== W('التحصيل', 'Collections', lang)) throw new Error(`${label}: the first crumb does not name the return page (${await first.innerText()})`);
   }
   // Collections → unit → its building → Back → Back: history keeps each page's own return address (UI-PB-BK-05).
   await page.evaluate(() => {
@@ -356,7 +386,7 @@ async function checkOwnerFindings(page, origin, width, lang) {
     window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
   });
   await page.getByRole('button', { name: W('رجوع إلى الوحدة', 'Back to the unit', lang), exact: true }).first().click();
-  await page.getByRole('button', { name: W('رجوع إلى التحصيل', 'Back to Rent', lang), exact: true }).first().waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: W('رجوع إلى التحصيل', 'Back to Collections', lang), exact: true }).first().waitFor({ state: 'visible' });
   // A ?returnTo= address belongs to the record it came with: a step inside the page drops it (UI-PB-BK-01).
   const back = encodeURIComponent('/property-management/maintenance?pm-maintenance-x-record=r1');
   await open(page, origin, width, `building=b1&returnTo=${back}${en ? `&${en}` : ''}`);

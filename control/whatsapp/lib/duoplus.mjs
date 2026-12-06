@@ -39,6 +39,16 @@ function batchFailureCount(data) {
   return count;
 }
 
+/** `fail_reason` as "id: reason; …", at most 200 characters, or '' when DuoPlus gave none. */
+function failReasonText(data) {
+  const reasons = data?.fail_reason;
+  if (!reasons || typeof reasons !== 'object' || Array.isArray(reasons)) return '';
+  return Object.entries(reasons)
+    .map(([id, reason]) => `${String(id).slice(0, 40)}: ${String(reason ?? '').replace(/\s+/g, ' ').slice(0, 80)}`)
+    .join('; ')
+    .slice(0, 200);
+}
+
 function publicRequest(path, body) {
   return {
     url: `${DUOPLUS_BASE_URL}${path}`,
@@ -104,7 +114,12 @@ export function createDuoPlusClient({
           throw Object.assign(new Error(`DuoPlus request failed (${code}) for ${path}`), { code });
         }
         const failures = batchFailureCount(envelope.data);
-        if (failures > 0) throw new Error(`DuoPlus reported ${failures} failed item(s) for ${path}`);
+        if (failures > 0) {
+          // DuoPlus's own reason (fail_reason per phone id) goes into the message, so the audit row shows why. Never
+          // for proxy calls: their answers can echo a proxy login.
+          const reasons = path.includes('/proxy/') ? '' : failReasonText(envelope.data);
+          throw Object.assign(new Error(`DuoPlus reported ${failures} failed item(s) for ${path}${reasons ? `: ${reasons}` : ''}`), { failReasons: reasons || null });
+        }
         return envelope.data;
       } catch (error) {
         lastError = error;

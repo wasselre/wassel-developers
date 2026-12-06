@@ -336,19 +336,91 @@ export async function startLineAutomation({ db, order, automation, advanceOrder,
     internet = { ok: false, reason: 'proxy_setup_failed' };
   }
   if (!internet.ok) return handOver({ ...base, step: PROXY_STEP, result: { reason: internet.reason } });
+  let starting = false;
   if (phone.power_status !== 'on') {
-    try {
-      if (!duoplus?.powerOn) throw new Error('no DuoPlus client');
-      await duoplus.powerOn([phone.duoplus_id], { apply: true, priceCeilingUsd: power.priceCeilingUsd, estimatedPriceUsd: power.estimatedPriceUsd });
-    } catch {
-      return handOver({ ...base, step: 'power_on', result: { reason: 'power_on_not_allowed' } });
-    }
+    const powered = await powerPhoneOn({ duoplus, phone, power });
+    if (!powered.ok) return handOver({ ...base, step: 'power_on', result: { reason: powered.reason } });
+    starting = powered.starting === true;
   }
   const withPhone = { ...order, phone: phone.id, duoplus_id: phone.duoplus_id };
   return withDevice({ db, order: withPhone, automation, advanceOrder }, 'enter_number', async (context) => {
+    // A phone that was just switched on takes about 90 s to start (seen 6 Dec 2026); nothing is tapped before it answers.
+    if (starting && !await phoneAnswers(context.device, power)) {
+      return handOver({ ...context, step: 'power_on', result: { reason: 'phone_not_ready' } });
+    }
     await advanceOrder(withPhone, 'phone_ready', {});
     return automateNumber(context);
   });
+}
+
+const POWER_TRIES = 3;
+const POWER_RETRY_MS = 10_000;
+const READY_POLL_MS = 5_000;
+const READY_TIMEOUT_MS = 150_000;
+/** A refusal by our own price guard or wiring: trying again cannot help. */
+const POWER_NOT_ALLOWED = /price ceiling|ceiling must be configured|estimated price|audit database client|injected fetch|no DuoPlus client/i;
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** DuoPlus status 1 is on and 10 is starting: either way the phone needs no second power-on. Answers that status, or null. */
+async function phoneOnOrStarting(duoplus, imageId) {
+  if (typeof duoplus?.status !== 'function') return null;
+  try {
+    const data = await duoplus.status([imageId]);
+    const row = (Array.isArray(data?.list) ? data.list : []).find((item) => item?.id === imageId);
+    const status = Number(row?.status);
+    return status === 1 || status === 10 ? status : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Switch the reserved phone on within the configured price ceiling. DuoPlus can refuse a power-on for a moment, e.g.
+ * right after the phone's proxy was changed (seen 6 Dec 2026: "1 failed item", then the same call worked a minute
+ * later), so a provider refusal is tried again (3 tries, 10 s apart). A phone already on or starting is not powered
+ * on again. Our own price guard's refusal is final: `power_on_not_allowed`; three provider refusals: `power_on_failed`.
+ * `starting` says whether the phone is still starting (just powered on, or DuoPlus status 10), so the robot waits.
+ */
+export async function powerPhoneOn({ duoplus, phone, power = {} }) {
+  if (typeof duoplus?.powerOn !== 'function') return { ok: false, reason: 'power_on_not_allowed' };
+  const tries = Math.max(1, Number.isSafeInteger(power.tries) ? power.tries : POWER_TRIES);
+  const wait = typeof power.sleep === 'function' ? power.sleep : pause;
+  for (let attempt = 1; attempt <= tries; attempt += 1) {
+    const status = await phoneOnOrStarting(duoplus, phone.duoplus_id);
+    if (status !== null) return { ok: true, starting: status === 10 };
+    try {
+      await duoplus.powerOn([phone.duoplus_id], { apply: true, priceCeilingUsd: power.priceCeilingUsd, estimatedPriceUsd: power.estimatedPriceUsd });
+      return { ok: true, starting: true };
+    } catch (error) {
+      if (POWER_NOT_ALLOWED.test(String(error?.message ?? ''))) return { ok: false, reason: 'power_on_not_allowed' };
+      if (attempt < tries) await wait(Number.isFinite(power.retryDelayMs) ? power.retryDelayMs : POWER_RETRY_MS);
+    }
+  }
+  return { ok: false, reason: 'power_on_failed' };
+}
+
+/**
+ * Poll the phone's agent until it answers (5 s apart, at most 150 s). A device without `ready` answers at once. Only
+ * "not ready" (ready() false, or the agent's not_ready answer) means wait; the run's time budget ends the wait as not
+ * ready; any other agent answer means the agent is up, so the step goes on and handles it as before.
+ */
+export async function phoneAnswers(device, power = {}) {
+  if (typeof device?.ready !== 'function') return true;
+  const wait = typeof power.sleep === 'function' ? power.sleep : pause;
+  const poll = Number.isFinite(power.readyPollMs) ? Math.max(0, power.readyPollMs) : READY_POLL_MS;
+  const tries = Number.isSafeInteger(power.readyTries) && power.readyTries > 0
+    ? power.readyTries
+    : Math.floor(READY_TIMEOUT_MS / Math.max(poll, 1)) + 1;
+  for (let attempt = 1; attempt <= Math.min(tries, 1_000); attempt += 1) {
+    try {
+      if (await device.ready()) return true;
+    } catch (error) {
+      if (error?.reason === 'time_budget' || /time budget|used its time/i.test(String(error?.message ?? ''))) return false;
+      if (error?.reason !== 'not_ready' && !/not ready/i.test(String(error?.message ?? ''))) return true;
+    }
+    if (attempt < tries) await wait(poll);
+  }
+  return false;
 }
 
 export async function advance(order, state, detail = {}, options = {}) {

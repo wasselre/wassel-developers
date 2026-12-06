@@ -51,10 +51,12 @@ function simpleModel(name: string, label: string, stamp: string, n: number): App
   } as unknown as AppModel;
 }
 
-export function buildInventoryFixture({ role = 'manager', status = 'ready', now = Date.now() }: {
+export function buildInventoryFixture({ role = 'manager', status = 'ready', now = Date.now(), pmBuilding = false }: {
   role?: InventoryRole;
   status?: InventoryFixtureStatus;
   now?: number;
+  /** Adds a private owner's building added from Property management: its own project, its units managed, not for sale. */
+  pmBuilding?: boolean;
 } = {}) {
   const stamp = new Date(now - 120 * 86_400_000).toISOString();
   const models = structuredClone(SEED_MODELS) as AppModel[];
@@ -132,6 +134,15 @@ export function buildInventoryFixture({ role = 'manager', status = 'ready', now 
     row('offer_prices', 3_002, { unit_id: id(1_018), offer_status: 'sent', valid_until: iso(now + 2 * 86_400_000) });
     row('offer_prices', 3_003, { unit_id: id(1_001), offer_status: 'accepted', valid_until: iso(now + 4 * 86_400_000) });
     row('offer_prices', 3_004, { unit_id: id(1_008), offer_status: 'sent', valid_until: iso(now + 4 * 86_400_000) });
+  }
+  if (pmBuilding && status !== 'empty' && status !== 'failed') {
+    // As app_private.pm_building_save and pm_unit_save write them (migration *_pm_buildings_in_inventory.sql).
+    row('all_projects', 110, { project_name: 'عمارة تجريبية من إدارة الأملاك', project_id: 'م ش120', is_public: false, pm_managed: true, pm_building_id: id(4_000),
+      location: { city: id(700) } });
+    [['شقة 1', 1, '1', 140], ['شقة 2', 2, '1', 120], ['شقة 3', 3, '2', 150]].forEach(([name, number, floor, area], i) => row('units', 1_100 + i, {
+      unit_name: name, unit_number: number, unit_code: `U-${String(43 + i).padStart(4, '0')}`, project_id: id(110), building_number: 'Y1', floor, unit_area: area,
+      unit_status: 'managed', pm_managed: true, pm_unit_id: id(4_100 + i),
+    }));
   }
 
   const users = [{ id: INVENTORY_USER_ID, name_ar: 'مستخدم تجريبي', name_en: 'Sample user' }]

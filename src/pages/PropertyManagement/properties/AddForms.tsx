@@ -141,6 +141,9 @@ export function BuildingForm(frame: FormFrameProps) {
       <FormRow>{box('district', t('الحي', 'District'))}{box('address', t('العنوان', 'Address'))}</FormRow>
       <Pick label={t('المسؤول', 'Manager')} options={staffOptions} value={f.manager_user_id || NONE} onChange={(v) => set('manager_user_id', v === NONE ? '' : v)} recentKey="pm-building-manager" />
       <TextField textarea rows={3} label={t('المناطق المشتركة (سطر لكل منطقة)', 'Shared areas (one per line)')} value={f.areas} onChange={(v) => set('areas', v)} />
+      {/* Owner rule, 6 Dec 2026: buildings and units live in Projects & Inventory; this one becomes its own project there. */}
+      <p className="standard-field__hint">{t('يُحفظ المبنى أيضاً في المشاريع والمخزون مشروعاً خاصاً به، ووحداته «مُدارة، ليست للبيع».',
+        'The building is also saved in Projects & Inventory as its own project, and its units as “Managed, not for sale”.')}</p>
       {matches && matches.length > 0 && <MatchList matches={matches} reason={reason} setReason={setReason} />}
     </StandardForm>
   </FormPage>;
@@ -283,6 +286,8 @@ export function UnitForm({ canOwnership, ...frame }: FormFrameProps & { canOwner
         <FormRow>{box('label', t('اسم الوحدة', 'Unit name'), true)}{box('unit_number', t('رقم الوحدة', 'Unit number'))}</FormRow>
         <FormRow>{box('floor', t('الدور', 'Floor'))}{box('area', t('المساحة م²', 'Area m²'))}</FormRow>
         <FormRow>{box('bedrooms', t('الغرف', 'Bedrooms'))}{box('unit_type', t('النوع', 'Type'))}</FormRow>
+        <p className="standard-field__hint">{t('تُحفظ الوحدة أيضاً في المشاريع والمخزون بحالة «مُدارة، ليست للبيع»، فلا تعرضها المبيعات.',
+          'The unit is also saved in Projects & Inventory as “Managed, not for sale”, so Sales never offers it.')}</p>
       </>}
       <Pick label={t('المبنى', 'Building')} options={buildingOptions} value={f.building_id || NONE} onChange={(v) => set('building_id', v === NONE ? '' : v)} recentKey="pm-unit-building" />
       <Pick label={t('المسؤول', 'Manager')} options={managerOptions} value={f.manager_user_id || NONE} onChange={(v) => set('manager_user_id', v === NONE ? '' : v)} recentKey="pm-unit-manager" />

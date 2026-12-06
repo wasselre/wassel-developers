@@ -8,6 +8,8 @@ export const COMMERCIAL_STATUSES = [
   "reserved",
   "sold",
   "blocked",
+  // A unit property management looks after for its owner: never offered for sale (6 Dec 2026).
+  "managed",
 ] as const;
 export type CommercialStatus = (typeof COMMERCIAL_STATUSES)[number];
 export const STATUS_OPTIONS: OptionView[] = [
@@ -42,6 +44,12 @@ export const STATUS_OPTIONS: OptionView[] = [
     label_en: "Blocked",
     color: "#6B7280",
   },
+  {
+    value: "managed",
+    label_ar: "مُدارة، ليست للبيع",
+    label_en: "Managed, not for sale",
+    color: "#8A7A6C",
+  },
 ];
 export function linkedId(value: unknown): string | null {
   return typeof value === "string"
@@ -69,6 +77,7 @@ export function inventoryTotals(units: AppRecord[]) {
     reserved: 0,
     sold: 0,
     blocked: 0,
+    managed: 0,
     unknown: 0,
   };
   let value = 0;

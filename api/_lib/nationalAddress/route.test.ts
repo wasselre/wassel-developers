@@ -47,7 +47,9 @@ describe('/api/national-address verify', () => {
     const { ctx, lookup } = context({ configured: false, mayVerify });
     const out = await runVerify(body({ language: 'en' }), ctx);
     expect(out.status).toBe(503);
-    expect((out.body as { error: string }).error).toMatch(/not set up/);
+    expect(out.body).toMatchObject({ retryable: false });
+    expect((out.body as { error: string }).error).toMatch(/stopped for now.*carry on/);
+    expect((out.body as { error: string }).error).not.toMatch(/server|key/i);
     expect(mayVerify).not.toHaveBeenCalled();
     expect(lookup).not.toHaveBeenCalled();
   });
@@ -66,10 +68,28 @@ describe('/api/national-address verify', () => {
     expect(lookup).not.toHaveBeenCalled();
   });
 
-  it('holds a person past the hourly limit', async () => {
-    const { ctx, lookup } = context({ begin: { limited: true } });
-    expect((await runVerify(body(), ctx)).status).toBe(429);
-    expect(lookup).not.toHaveBeenCalled();
+  it('holds a person past their hourly calls and a company past its monthly share, with no retry and no record', async () => {
+    for (const begin of [{ limited: true }, { company_limited: true }]) {
+      const { ctx, lookup, records } = context({ begin });
+      const out = await runVerify(body({ language: 'en' }), ctx);
+      expect(out.status).toBe(429);
+      expect(out.body).toMatchObject({ retryable: false });
+      expect(lookup).not.toHaveBeenCalled();
+      expect(records).toEqual([]);
+    }
+    const month = await runVerify(body({ language: 'en' }), context({ begin: { company_limited: true } }).ctx);
+    expect((month.body as { error: string }).error).toMatch(/this month.*carry on.*start of next month/);
+  });
+
+  it('makes no call while Saudi Post recently refused the allowance or the key', async () => {
+    for (const paused of ['limit_reached', 'key_refused'] as const) {
+      const { ctx, lookup, records } = context({ begin: { paused } });
+      const out = await runVerify(body(), ctx);
+      expect(out.status).toBe(503);
+      expect(out.body).toMatchObject({ retryable: false });
+      expect(lookup).not.toHaveBeenCalled();
+      expect(records).toEqual([]);
+    }
   });
 
   it('records not found, and records a failure with a plain message and no address', async () => {
@@ -80,19 +100,32 @@ describe('/api/national-address verify', () => {
     expect(out.status).toBe(429);
     expect((out.body as { error: string }).error).toContain('لم يتغير شيء');
     expect(busy.records).toMatchObject([{ outcome: 'failed', reason: 'busy', address: null }]);
-    expect((await runVerify(body(), context({ answer: { status: 'failed', reason: 'limit_reached' } }).ctx)).status).toBe(503);
-    expect((await runVerify(body(), context({ answer: { status: 'failed', reason: 'unavailable' } }).ctx)).status).toBe(502);
+    expect(out.body).toMatchObject({ retryable: true });
+    const answers = async (reason: 'limit_reached' | 'key_refused' | 'unreadable' | 'unavailable') => {
+      const r = await runVerify(body(), context({ answer: { status: 'failed', reason } }).ctx);
+      return [r.status, (r.body as { retryable: boolean }).retryable];
+    };
+    expect(await answers('limit_reached')).toEqual([503, false]);
+    expect(await answers('key_refused')).toEqual([503, false]);
+    expect(await answers('unreadable')).toEqual([502, false]);
+    expect(await answers('unavailable')).toEqual([502, true]);
+    const words = (await runVerify(body(), context({ answer: { status: 'failed', reason: 'key_refused' } }).ctx)).body as { error: string };
+    expect(words.error).not.toMatch(/مفتاح|الخادم/);
   });
 
   it('says so when Saudi Post answered but the record failed', async () => {
     const { ctx } = context({ record: async () => { throw new Error('db down'); } });
-    expect((await runVerify(body(), ctx)).status).toBe(500);
+    const out = await runVerify(body(), ctx);
+    expect(out.status).toBe(500);
+    expect(out.body).toMatchObject({ retryable: true });
   });
 
-  it('maps database refusals to statuses', () => {
-    expect(databaseRefusal({ code: 'WS403' }, true).status).toBe(403);
-    expect(databaseRefusal({ code: '42501' }, false).status).toBe(403);
-    expect(databaseRefusal({ code: 'WS404' }, true).status).toBe(404);
-    expect(databaseRefusal({ code: 'XX000' }, true).status).toBe(500);
+  it('maps database refusals to statuses, naming the buyer or the building, and retries only an unreachable database', () => {
+    expect(databaseRefusal({ code: 'WS403' }, true, 'client')).toMatchObject({ status: 403, retryable: false });
+    expect(databaseRefusal({ code: '42501' }, false, 'building')).toMatchObject({ status: 403, retryable: false });
+    expect(databaseRefusal({ code: 'WS404' }, true, 'client').message).toContain('هذا المشتري');
+    expect(databaseRefusal({ code: 'WS404' }, true, 'client').message).not.toContain('المبنى');
+    expect(databaseRefusal({ code: 'WS404' }, false, 'building').message).toContain('this building');
+    expect(databaseRefusal({ code: 'XX000' }, true)).toMatchObject({ status: 500, retryable: true });
   });
 });

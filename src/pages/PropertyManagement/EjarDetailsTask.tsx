@@ -12,7 +12,7 @@
  * version read, so someone else's change is never overwritten. `EjarDetailsTask` takes only the record kind and id,
  * so Ejar's readiness list can open it for the item it names.
  */
-import { useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { Button } from '@/components/ui/standard/Button';
 import { StatusChip } from '@/components/ui/standard/Chips';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
@@ -163,12 +163,13 @@ export function EjarDetailsForm({ entity, read, title, onClose, reread, onSaved,
 }
 
 /** A box whose blur check is the form's own rule for that field (P7.4). */
-function Box({ field, label, values, problems, onChange, disabled, hint, digits, maxLength, required }: {
+function Box({ field, label, values, problems, onChange, disabled, hint, digits, maxLength, required, inputRef }: {
   field: string; label: string; values: Record<string, string>; problems: (v: Record<string, string>) => Problems;
   onChange: (value: string) => void; disabled: boolean; hint?: ReactNode; digits?: boolean; maxLength?: number; required?: boolean;
+  inputRef?: Ref<HTMLInputElement | HTMLTextAreaElement>;
 }) {
   return <TextField label={label} value={values[field] ?? ''} onChange={onChange} disabled={disabled} hint={hint} maxLength={maxLength} required={required}
-    dir={digits ? 'ltr' : undefined} inputMode={digits ? 'numeric' : undefined} validate={(v) => problems({ ...values, [field]: v })[field]} />;
+    dir={digits ? 'ltr' : undefined} inputMode={digits ? 'numeric' : undefined} validate={(v) => problems({ ...values, [field]: v })[field]} inputRef={inputRef} />;
 }
 
 function BuildingFields({ values, onChange, disabled, read }: { values: BuildingValues; onChange: (v: BuildingValues) => void; disabled: boolean; read: EjarBuildingRead }) {
@@ -179,9 +180,12 @@ function BuildingFields({ values, onChange, disabled, read }: { values: Building
   const box = (k: BuildingField, label: string, extra: Partial<Parameters<typeof Box>[0]> = {}) =>
     <Box field={k} label={label} values={values} problems={problems} onChange={set(k)} disabled={disabled} {...extra} />;
   const facilities = Object.keys(read.ejar_facilities ?? {}).length;
+  const streetBox = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
+  const naUnsaved = (['na_building_number', 'na_postal_code', 'na_additional_number', 'na_street'] as const)
+    .some((k) => (values[k] ?? '').trim() !== (read[k] ?? '').trim());
   return <>
     <PmCard title={t('العنوان الوطني', 'National Address')}>
-      <p className="pm-standard__note">{t('كما في شهادة العنوان الوطني من سبل. يُرسل كاملاً أو لا يُرسل.', 'As on the National Address certificate from SPL. It is sent whole or not at all.')}</p>
+      <p className="pm-standard__note">{t('كما في شهادة العنوان الوطني من سبل. يُرسل كاملاً أو لا يُرسل.', 'As on the National Address certificate from Saudi Post (SPL). It is sent whole or not at all.')}</p>
       <FormRow>
         {box('na_building_number', t('رقم المبنى (4 أرقام)', 'Building number (4 digits)'), { digits: true, maxLength: 4 })}
         {box('na_postal_code', t('الرمز البريدي (5 أرقام)', 'Postal code (5 digits)'), { digits: true, maxLength: 5 })}
@@ -190,10 +194,10 @@ function BuildingFields({ values, onChange, disabled, read }: { values: Building
         {box('na_additional_number', t('الرقم الإضافي (4 أرقام)', 'Additional number (4 digits)'), { digits: true, maxLength: 4 })}
         {box('ejar_property_number', t('رقم العقار (4 أرقام)', 'Property number (4 digits)'), { digits: true, maxLength: 4 })}
       </FormRow>
-      {box('na_street', t('الشارع', 'Street'), { maxLength: 160 })}
-      <EjarNationalAddressCheck buildingId={read.id} street={values.na_street ?? ''} canFill={!disabled}
+      {box('na_street', t('الشارع', 'Street'), { maxLength: 160, inputRef: streetBox })}
+      <EjarNationalAddressCheck buildingId={read.id} street={values.na_street ?? ''} canFill={!disabled} unsaved={naUnsaved}
         numbers={{ building_number: values.na_building_number ?? '', postal_code: values.na_postal_code ?? '', additional_number: values.na_additional_number ?? '' }}
-        onUseStreet={(street) => onChange({ ...values, na_street: street })} />
+        onUseStreet={(street) => { onChange({ ...values, na_street: street }); streetBox.current?.focus(); }} />
     </PmCard>
     <PmCard title={t('الموقع في إيجار', 'Location on Ejar')}>
       <p className="pm-standard__note">{t('أرقام المنطقة والمدينة والحي كما يعرضها إيجار. لم ينشر إيجار قائمتها بعد، فتُكتب يدوياً.', 'Ejar\'s numbers for the region, city and district. Ejar has not published their list yet, so they are typed.')}</p>

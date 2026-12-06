@@ -1,6 +1,6 @@
 // National Address checks (20261206091544_national_address.sql) on real PostgreSQL (PGlite): the migration twice,
-// then who may check and see a buyer's or building's address, the reuse window, the hourly limit and what a check
-// may record. Stand-ins only for what its functions read elsewhere (access helpers, users, records, buildings).
+// then who may check and see a buyer's or building's address, the reuse window, the pauses after Saudi Post's
+// refusals, the company's monthly share, the hourly limit and what a check may record. Stand-ins only for what its functions read elsewhere (access helpers, users, records, buildings).
 // Synthetic data only: no environment files, remote database or provider calls.
 // Run with: node scripts/test-national-address-database.mjs
 import assert from 'node:assert/strict';
@@ -89,25 +89,30 @@ const as = async (uid, keys, sees = []) => {
 const record = (auth, target, id, outcome, address = null, reason = null, reused = false, numbers = N) =>
   q(`SELECT app_national_address_record($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) AS r`, [auth, target, id, ...numbers, outcome, reason, address && JSON.stringify(address), reused]);
 
-await check('the migration replays, adds both keys and seeds them to the roles that had the access', async () => {
+await check('the migration replays, adds the keys and seeds them to the roles that had the access', async () => {
   assert.deepEqual((await q(`SELECT key, workspace_kind, scoped FROM app_permission_catalog ORDER BY key`)).map((r) => [r.key, r.workspace_kind, r.scoped]),
-    [['national_address.verify', 'sales', true], ['pm.ejar.address_verify', 'property', false]]);
+    [['national_address.verify', 'sales', true], ['national_address.view', 'sales', true], ['pm.ejar.address_verify', 'property', false]]);
   assert.deepEqual((await q(`SELECT r.key, p.permission_key, p.scope FROM app_workspace_role_permissions p JOIN app_workspace_roles r ON r.id = p.role_id
-      WHERE p.permission_key IN ('national_address.verify', 'pm.ejar.address_verify') ORDER BY 1`)).map((r) => [r.key, r.permission_key, r.scope]),
-    [['agent', 'national_address.verify', 'own'], ['manager', 'pm.ejar.address_verify', 'all']]);
-  assert.equal(await scalar(`SELECT relrowsecurity FROM pg_class WHERE relname = 'app_national_address_checks'`), true);
+      WHERE p.permission_key IN ('national_address.view', 'national_address.verify', 'pm.ejar.address_verify') ORDER BY 1, 2`)).map((r) => [r.key, r.permission_key, r.scope]),
+    [['agent', 'national_address.verify', 'own'], ['agent', 'national_address.view', 'own'], ['manager', 'pm.ejar.address_verify', 'all']]);
+  for (const table of ['app_national_address_checks', 'app_national_address_calls', 'app_national_address_settings']) {
+    assert.equal(await scalar(`SELECT relrowsecurity FROM pg_class WHERE relname = $1`, [table]), true, table);
+  }
+  assert.deepEqual(await q(`SELECT monthly_calls, hourly_calls_per_person FROM app_national_address_settings`), [{ monthly_calls: 15, hourly_calls_per_person: 5 }]);
 });
 
 await check('signed-in people cannot read or write the checks table, nor call the server steps', async () => {
-  for (const sql of ['SELECT * FROM app_national_address_checks', `SELECT app_national_address_begin('${ALICE_AUTH}', '8228', '12643', '2121')`]) {
+  for (const sql of ['SELECT * FROM app_national_address_checks', 'SELECT * FROM app_national_address_calls', 'UPDATE app_national_address_settings SET monthly_calls = 99',
+    `SELECT app_national_address_begin('${ALICE_AUTH}', '8228', '12643', '2121')`]) {
     await db.exec('SET ROLE authenticated');
     try { await refusal(sql, [], '42501'); } finally { await db.exec('RESET ROLE'); }
   }
   const grants = await q(`SELECT p.proname, has_function_privilege('authenticated', p.oid, 'EXECUTE') AS auth, has_function_privilege('service_role', p.oid, 'EXECUTE') AS svc
-      FROM pg_proc p WHERE p.proname LIKE 'app_national_address_%' OR p.proname = 'national_address_actor' ORDER BY 1`);
+      FROM pg_proc p WHERE p.proname LIKE 'app_national_address_%' OR p.proname LIKE 'national_address_%' ORDER BY 1`);
   assert.deepEqual(grants.map((g) => [g.proname, g.auth, g.svc]), [
     ['app_national_address_begin', false, true], ['app_national_address_may_verify', true, true],
-    ['app_national_address_record', false, true], ['app_national_address_saved', true, true], ['national_address_actor', false, true]]);
+    ['app_national_address_record', false, true], ['app_national_address_saved', true, true], ['national_address_actor', false, true],
+    ['national_address_reach', false, true]]);
 });
 
 await check('a buyer: the key and the scope decide, and only a client record counts', async () => {
@@ -122,6 +127,13 @@ await check('a buyer: the key and the scope decide, and only a client record cou
   await as(ALICE_AUTH, ['sales:national_address.verify'], [NOT_CLIENT]);
   await refusal(`SELECT app_national_address_may_verify('client', $1)`, [NOT_CLIENT], 'WS404');
   await refusal(`SELECT app_national_address_may_verify('unit', $1)`, [CLIENT], 'WS400');
+  // Seeing a buyer's address is its own key: it reads the saved address but may not check.
+  await as(ALICE_AUTH, ['sales:national_address.view'], [CLIENT]);
+  assert.equal(await scalar(`SELECT app_national_address_saved('client', $1)`, [CLIENT]), null);
+  await refusal(`SELECT app_national_address_may_verify('client', $1)`, [CLIENT], 'WS403');
+  await refusal(`SELECT app_national_address_saved('client', $1)`, [OTHER_CLIENT], 'WS404');
+  await as(ALICE_AUTH, ['sales:deals.view'], [CLIENT]);
+  await refusal(`SELECT app_national_address_saved('client', $1)`, [CLIENT], 'WS403');
 });
 
 await check('a building: its own key, and only a building the person sees', async () => {
@@ -180,15 +192,54 @@ await check('a definitive answer for the same numbers is reused for a day; failu
   assert.equal(fresh.reuse.address.city, 'الرياض');
 });
 
-await check('twenty calls to Saudi Post in an hour hold the person; reused answers do not count', async () => {
+await check("each call is reserved; a person's hourly calls hold them, and reused answers do not count", async () => {
   const other = ['5555', '66666', '7777'];
-  await db.exec(`DELETE FROM app_national_address_checks`);
-  for (let i = 0; i < 19; i += 1) await record(ALICE_AUTH, 'client', CLIENT, 'failed', null, 'unavailable');
-  for (let i = 0; i < 5; i += 1) await record(ALICE_AUTH, 'client', CLIENT, 'not_found', null, null, true);
-  assert.deepEqual(await scalar(`SELECT app_national_address_begin($1, $2, $3, $4)`, [ALICE_AUTH, ...other]), { limited: false });
-  await record(ALICE_AUTH, 'client', CLIENT, 'failed', null, 'unavailable');
-  assert.deepEqual(await scalar(`SELECT app_national_address_begin($1, $2, $3, $4)`, [ALICE_AUTH, ...other]), { limited: true });
-  assert.deepEqual(await scalar(`SELECT app_national_address_begin($1, $2, $3, $4)`, [BOB_AUTH, ...other]), { limited: false });
+  const begin = (auth, n = other) => scalar(`SELECT app_national_address_begin($1, $2, $3, $4)`, [auth, ...n]);
+  await db.exec(`DELETE FROM app_national_address_checks; DELETE FROM app_national_address_calls`);
+  for (let i = 0; i < 5; i += 1) assert.deepEqual(await begin(ALICE_AUTH), { limited: false });
+  assert.equal(Number(await scalar(`SELECT count(*) FROM app_national_address_calls WHERE called_by = $1`, [ALICE])), 5);
+  assert.deepEqual(await begin(ALICE_AUTH), { limited: true });
+  assert.deepEqual(await begin(BOB_AUTH), { limited: false });
+  // A definitive answer for the same numbers is still given, without a call.
+  await record(BOB_AUTH, 'client', CLIENT, 'not_found', null, null, false, other);
+  assert.equal((await begin(ALICE_AUTH)).reuse.outcome, 'not_found');
+  assert.equal(Number(await scalar(`SELECT count(*) FROM app_national_address_calls`)), 6);
+  await db.exec(`UPDATE app_national_address_calls SET called_at = now() - interval '61 minutes'`);
+  assert.deepEqual(await begin(ALICE_AUTH, ['5556', '66666', '7777']), { limited: false });
+});
+
+await check("the company's monthly share of Wassel's calls holds everyone until the next Riyadh month", async () => {
+  const begin = (auth, n) => scalar(`SELECT app_national_address_begin($1, $2, $3, $4)`, [auth, ...n]);
+  await db.exec(`DELETE FROM app_national_address_checks; DELETE FROM app_national_address_calls; UPDATE app_national_address_settings SET monthly_calls = 3`);
+  assert.deepEqual(await begin(ALICE_AUTH, ['1001', '11111', '1111']), { limited: false });
+  assert.deepEqual(await begin(ALICE_AUTH, ['1002', '11111', '1111']), { limited: false });
+  assert.deepEqual(await begin(BOB_AUTH, ['1003', '11111', '1111']), { limited: false });
+  assert.deepEqual(await begin(BOB_AUTH, ['1004', '11111', '1111']), { company_limited: true });
+  // A call one minute after the Riyadh month began still counts; one minute before it does not.
+  const start = `date_trunc('month', now() + interval '3 hours') - interval '3 hours'`;
+  await db.exec(`UPDATE app_national_address_calls SET called_at = ${start} + interval '1 minute'`);
+  assert.deepEqual(await begin(BOB_AUTH, ['1004', '11111', '1111']), { company_limited: true });
+  await db.exec(`UPDATE app_national_address_calls SET called_at = ${start} - interval '1 minute'`);
+  assert.deepEqual(await begin(BOB_AUTH, ['1004', '11111', '1111']), { limited: false });
+  await db.exec(`UPDATE app_national_address_settings SET monthly_calls = 15`);
+});
+
+await check("after Saudi Post says the allowance is used up or refuses the key, nobody calls for a while", async () => {
+  const begin = (n) => scalar(`SELECT app_national_address_begin($1, $2, $3, $4)`, [BOB_AUTH, ...n]);
+  await db.exec(`DELETE FROM app_national_address_checks; DELETE FROM app_national_address_calls`);
+  await record(ALICE_AUTH, 'client', CLIENT, 'failed', null, 'limit_reached', false, ['2001', '22222', '2222']);
+  assert.deepEqual(await begin(['2002', '22222', '2222']), { paused: 'limit_reached' });
+  assert.equal(Number(await scalar(`SELECT count(*) FROM app_national_address_calls`)), 0);
+  await record(ALICE_AUTH, 'client', CLIENT, 'verified', ADDRESS, null, false, ['2003', '22222', '2222']);
+  assert.equal((await begin(['2003', '22222', '2222'])).reuse.outcome, 'verified');
+  await db.exec(`UPDATE app_national_address_checks SET checked_at = now() - interval '25 hours'`);
+  assert.deepEqual(await begin(['2002', '22222', '2222']), { limited: false });
+  await record(ALICE_AUTH, 'client', CLIENT, 'failed', null, 'key_refused', false, ['2001', '22222', '2222']);
+  assert.deepEqual(await begin(['2004', '22222', '2222']), { paused: 'key_refused' });
+  await db.exec(`UPDATE app_national_address_checks SET checked_at = now() - interval '61 minutes' WHERE reason = 'key_refused'`);
+  assert.deepEqual(await begin(['2004', '22222', '2222']), { limited: false });
+  await record(ALICE_AUTH, 'client', CLIENT, 'failed', null, 'busy', false, ['2001', '22222', '2222']);
+  assert.deepEqual(await begin(['2005', '22222', '2222']), { limited: false });
 });
 
 await check("a buyer's or building's checks go with it", async () => {

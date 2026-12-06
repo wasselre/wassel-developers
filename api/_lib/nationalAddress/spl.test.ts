@@ -46,6 +46,16 @@ describe("Saudi Post's Fixed Search", () => {
     expect(readSplAnswer(null, numbers)).toEqual({ status: 'failed', reason: 'unreadable' });
   });
 
+  it('reads addresses whose numbers cannot be read as unreadable, and readable ones that differ as not found', () => {
+    // Another shape (renamed fields): never "not found", which would be reused for a day.
+    expect(readSplAnswer({ success: true, Addresses: [{ BuildingNo: '8228', ZipCode: '12643', AddNum: '2121' }] }, numbers))
+      .toEqual({ status: 'failed', reason: 'unreadable' });
+    expect(readSplAnswer({ success: true, Addresses: [{ BuildingNumber: '82', PostCode: '12643', AdditionalNumber: '2121' }] }, numbers))
+      .toEqual({ status: 'failed', reason: 'unreadable' });
+    expect(readSplAnswer({ success: true, Addresses: [{ BuildingNumber: '1111', PostCode: '22222', AdditionalNumber: '3333' }] }, numbers))
+      .toEqual({ status: 'not_found' });
+  });
+
   it('words its refusals', () => {
     expect([401, 403, 429, 500, 404].map(failureForStatus)).toEqual(['key_refused', 'limit_reached', 'busy', 'unavailable', 'unavailable']);
   });

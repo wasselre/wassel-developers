@@ -7,8 +7,9 @@
  */
 import { nationalAddressCapability, type NationalAddressCapability } from '../../../src/lib/isolation/nationalAddress.js';
 import type { NationalAddressNumbers, VerifiedAddress } from '../../../src/lib/nationalAddress/numbers.js';
+import type { NationalAddressFailure } from '../../../src/lib/nationalAddress/refusals.js';
 
-export type SplFailure = 'key_refused' | 'limit_reached' | 'busy' | 'unavailable' | 'unreadable';
+export type SplFailure = NationalAddressFailure;
 export type SplOutcome =
   | { status: 'verified'; address: VerifiedAddress }
   | { status: 'not_found' }
@@ -74,8 +75,13 @@ export function readSplAnswer(body: unknown, n: NationalAddressNumbers): SplOutc
   }
   if (addresses !== undefined && addresses !== null && !Array.isArray(addresses)) return { status: 'failed', reason: 'unreadable' };
   const list = Array.isArray(addresses) ? addresses : [];
+  // An address counts only when its three numbers can be read. A list of addresses none of which can be read means
+  // the answer's shape is not the documented one: that is unreadable, never "not found" (which would be reused).
+  const readable = list.filter((item) => digits(field(item, 'BuildingNumber')).length === 4
+    && digits(field(item, 'PostCode')).length === 5 && digits(field(item, 'AdditionalNumber')).length === 4);
+  if (list.length && !readable.length) return { status: 'failed', reason: 'unreadable' };
   // ASSUMED: no match is zero results or an empty or missing list.
-  const match = list.find((item) => digits(field(item, 'BuildingNumber')) === n.building_number
+  const match = readable.find((item) => digits(field(item, 'BuildingNumber')) === n.building_number
     && digits(field(item, 'PostCode')) === n.postal_code
     && digits(field(item, 'AdditionalNumber')) === n.additional_number);
   if (!match) {

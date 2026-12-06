@@ -6,12 +6,13 @@ import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { NationalAddressApiContext, NationalAddressError, savedRefusal, type NationalAddressTarget } from './api';
 import type { NationalAddressNumbers, NationalAddressResult, SavedNationalAddress } from './numbers';
 
-export interface ShownFailure { message: string; attempt: number }
+/** A refusal on screen; `retryable` is whether a retry button can help. */
+export interface ShownFailure { message: string; attempt: number; retryable: boolean }
 export type AddressLoadStatus = 'loading' | 'ready' | 'failed' | 'no-access';
 
 const generic = (isAr: boolean) => new NationalAddressError(isAr
   ? 'لم نتحقق: حدث خطأ غير متوقع. لم يتغير شيء. أعد المحاولة.'
-  : 'Not checked: something unexpected went wrong. Nothing changed. Try again.');
+  : 'Not checked: something unexpected went wrong. Nothing changed. Try again.', {}, false, true);
 
 export function useNationalAddress(target: NationalAddressTarget, id: string, isAr: boolean) {
   const api = useContext(NationalAddressApiContext);
@@ -36,8 +37,8 @@ export function useNationalAddress(target: NationalAddressTarget, id: string, is
       setLoadFailure(null);
     } catch (e) {
       if (n !== request.current) return;
-      const error = e instanceof NationalAddressError ? e : savedRefusal({}, isAr);
-      setLoadFailure((old) => ({ message: error.message, attempt: (old?.attempt ?? 0) + 1 }));
+      const error = e instanceof NationalAddressError ? e : savedRefusal({}, isAr, target);
+      setLoadFailure((old) => ({ message: error.message, attempt: (old?.attempt ?? 0) + 1, retryable: error.retryable }));
       setStatus((old) => (error.noAccess ? 'no-access' : old === 'ready' ? 'ready' : 'failed'));
       throw error;
     }
@@ -70,7 +71,7 @@ export function useNationalAddress(target: NationalAddressTarget, id: string, is
     } catch (e) {
       const error = e instanceof NationalAddressError ? e : generic(isAr);
       setProblems(error.problems);
-      setFailure((old) => ({ message: error.message, attempt: (old?.attempt ?? 0) + 1 }));
+      setFailure((old) => ({ message: error.message, attempt: (old?.attempt ?? 0) + 1, retryable: error.retryable }));
       return null;
     } finally {
       running.current = false;

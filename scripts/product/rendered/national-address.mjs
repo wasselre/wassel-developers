@@ -5,9 +5,12 @@
  * English, and checks the buyer's section on a deal and the check in a building's Ejar details: the check is never the
  * main button, tap sizes, no sideways scroll, contrast and text size, no cut-off text, no browser dropdown or date box,
  * Latin digits, one h1; and the flows: a wrong number is named on its box, Arabic-Indic digits become Latin, a verified
- * address shows «موثّق من سبل», not found and a refused check say so plainly, the confirmed address stays while another
- * is checked, the read's loading, failed and no-access states, nothing shows without the permission or the service,
- * and in Ejar the street from Saudi Post fills the street box and the button explains when numbers are missing.
+ * address shows «موثّق من سبل», not found and a refused check say so plainly, a retry is offered only where it can
+ * help, the confirmed address stays on screen while another is checked, focus moves to the answer, the first box or
+ * back to «تحقق من عنوان آخر» (never to the page), the read's loading, failed and no-access states, a person who may
+ * only see the address gets no check, nothing shows without the permission or the service, and in Ejar the check
+ * waits for the last check to be read, the street from Saudi Post fills the street box (focus moves there, with a
+ * reminder to save) and the button explains when numbers are missing.
  * No request may leave for another origin, /api or /rest. Exits 1 on failure.
  */
 import { spawn } from 'node:child_process';
@@ -113,16 +116,20 @@ const W = {
     section: 'العنوان الوطني للمشتري', none: 'لا عنوان وطني موثّق لهذا المشتري بعد', building: 'رقم المبنى (4 أرقام)', postal: 'الرمز البريدي (5 أرقام)',
     additional: 'الرقم الإضافي (4 أرقام)', check: 'تحقق لدى سبل', postalWrong: 'الرمز البريدي 5 أرقام', chip: 'موثّق من سبل', found: 'وجد سبل هذا العنوان',
     street: 'شارع الأمير محمد بن عبدالعزيز', another: 'تحقق من عنوان آخر', stays: 'العنوان الموثّق أعلاه يبقى', cancel: 'إلغاء', notFound: 'لا يجد سبل عنواناً',
-    busy: 'سبل مشغول', limit: 'انتهى رصيد وصل', by: 'سارة (تجربة)', failed: 'لم يُقرأ العنوان الوطني', noAccess: 'خارج ما تراه',
+    busy: 'سبل مشغول', limit: 'انتهت طلبات التحقق المتاحة لدى سبل', stopped: 'التحقق لدى سبل متوقف الآن', company: 'المتاحة لشركتك هذا الشهر',
+    hourly: 'بلغت حد التحقق لهذه الساعة', by: 'سارة (تجربة)', failed: 'لم يُقرأ العنوان الوطني', noAccess: 'هذا المشتري خارج ما تراه', otherNoun: 'المبنى',
     ejarCheck: 'تحقق من الأرقام لدى سبل', useStreet: 'استخدم اسم الشارع', streetBox: 'الشارع', missing: 'اكتب الأرقام الثلاثة كاملة أولاً', changed: 'الأرقام تغيّرت',
+    retry: 'إعادة المحاولة', reading: 'جارٍ قراءة آخر تحقق لدى سبل', saveReminder: 'احفظ بيانات إيجار لتبقى',
   },
   en: {
     section: "Buyer's National Address", none: 'This buyer has no confirmed National Address yet', building: 'Building number (4 digits)', postal: 'Postal code (5 digits)',
     additional: 'Additional number (4 digits)', check: 'Check with Saudi Post', postalWrong: 'The postal code is 5 digits', chip: 'Confirmed by Saudi Post',
-    found: 'Saudi Post found this address', street: 'شارع الأمير محمد بن عبدالعزيز', another: 'Check another address', stays: 'The confirmed address stays',
-    cancel: 'Cancel', notFound: 'Saudi Post has no address with these numbers', busy: 'Saudi Post is busy', limit: 'allowance for this period is used up',
-    by: 'Sarah (QA)', failed: 'could not be read', noAccess: 'outside what you see',
+    found: 'Saudi Post found this address', street: 'شارع الأمير محمد بن عبدالعزيز', another: 'Check another address', stays: 'The confirmed address above stays',
+    cancel: 'Cancel', notFound: 'Saudi Post has no address with these numbers', busy: 'Saudi Post is busy', limit: 'checks available for this period are used up',
+    stopped: 'checking with Saudi Post is stopped for now', company: "company's Saudi Post checks for this month", hourly: "reached this hour's limit",
+    by: 'Sarah (QA)', failed: 'could not be read', noAccess: 'This buyer is outside what you see', otherNoun: 'building',
     ejarCheck: 'Check the numbers with Saudi Post', useStreet: 'Use the street name', streetBox: 'Street', missing: 'Type all three numbers first', changed: 'The numbers changed',
+    retry: 'Try again', reading: 'Reading the last check with Saudi Post', saveReminder: 'Save the Ejar details to keep',
   },
 };
 
@@ -131,6 +138,21 @@ const fill = async (page, w, numbers) => {
   await page.getByLabel(w.postal).fill(numbers[1]);
   await page.getByLabel(w.additional).fill(numbers[2]);
 };
+
+/** Where focus is: the focused element's tag, its label or text, and whether it sits inside the given selector. */
+const focused = (page, inside) => page.evaluate((selector) => {
+  const el = document.activeElement;
+  if (!el || el === document.body) return { body: true, inside: false, label: '' };
+  const id = el.getAttribute('id');
+  const label = (id && document.querySelector(`label[for="${id}"]`)?.textContent) || el.getAttribute('aria-label') || el.textContent || '';
+  return { body: false, inside: Boolean(selector && el.closest(selector)), tag: el.tagName, label: label.trim().slice(0, 80) };
+}, inside);
+
+/** A refusal offers «إعادة المحاولة» only where trying again now can help (W4, P5.3). */
+async function retryOffered(page) {
+  return page.locator('[role="alert"], .brokers-failure, .standard-failure').getByRole('button', { name: W.ar.retry }).or(
+    page.locator('[role="alert"], .brokers-failure, .standard-failure').getByRole('button', { name: W.en.retry })).count();
+}
 
 async function oneH1(page, label) {
   await page.locator('h1').first().waitFor();
@@ -160,14 +182,22 @@ async function deal(page, origin, width, lang) {
   await page.getByText(w.chip).waitFor();
   await page.getByText(w.found).waitFor();
   await page.getByText(w.street).first().waitFor();
+  let at = await focused(page, '#deal-national-address');
+  if (at.body || !at.inside) throw new Error(`${label}: focus left the section after a verified check (${JSON.stringify(at)})`);
   done.push(`verified: ${await checkBasics(page, `${label}-verified`, width)}`);
-  // Checking another address keeps the confirmed one until Saudi Post finds the new one; cancel closes the form.
+  // Checking another address keeps the confirmed one on screen until Saudi Post finds the new one; focus goes to the
+  // first box, and cancel closes the form and returns focus to «تحقق من عنوان آخر».
   await page.getByRole('button', { name: w.another }).click();
   await page.getByText(w.stays).waitFor();
+  if (!await page.getByText(w.chip).isVisible() || !await page.getByText(w.street).first().isVisible()) throw new Error(`${label}: the confirmed address was hidden while checking another`);
+  at = await focused(page);
+  if (!at.label.includes(w.building)) throw new Error(`${label}: focus did not move to the building number (${JSON.stringify(at)})`);
   await page.getByRole('button', { name: w.cancel, exact: true }).click();
   await page.getByRole('button', { name: w.another }).waitFor();
   if (await page.getByLabel(w.building).count()) throw new Error(`${label}: cancel left the form open`);
-  done.push('another address + cancel');
+  at = await focused(page);
+  if (!at.label.includes(w.another)) throw new Error(`${label}: focus did not return to «${w.another}» (${JSON.stringify(at)})`);
+  done.push('another address keeps the confirmed one + cancel, with focus');
   // Not found and refusals say so in plain words (W4).
   await open(page, origin, width, lang, 'answer=not_found');
   await fill(page, w, ['8228', '12643', '2121']);
@@ -175,13 +205,16 @@ async function deal(page, origin, width, lang) {
   await page.getByText(w.notFound).waitFor();
   if (await page.getByText(w.chip).count()) throw new Error(`${label}: not found shows a chip`);
   done.push(`not found: ${await checkBasics(page, `${label}-not-found`, width)}`);
-  for (const [answer, words] of [['busy', w.busy], ['limit', w.limit]]) {
+  for (const [answer, words, retry] of [['busy', w.busy, true], ['offline', null, true], ['limit', w.limit, false], ['stopped', w.stopped, false],
+    ['company', w.company, false], ['hourly', w.hourly, false]]) {
     await open(page, origin, width, lang, `answer=${answer}`);
     await fill(page, w, ['8228', '12643', '2121']);
     await page.getByRole('button', { name: w.check }).click();
-    await page.getByText(words).waitFor();
+    if (words) await page.getByText(words).waitFor();
+    else await page.locator('.brokers-failure').waitFor();
+    if (Boolean(await retryOffered(page)) !== retry) throw new Error(`${label}: ${answer} ${retry ? 'offers no' : 'offers a'} retry`);
   }
-  done.push(`refused: ${await checkBasics(page, `${label}-refused`, width)}`);
+  done.push(`refused, retry only for busy and offline: ${await checkBasics(page, `${label}-refused`, width)}`);
   // Already confirmed: who checked it and when.
   await open(page, origin, width, lang, 'saved=1');
   await page.getByText(w.chip).waitFor();
@@ -193,9 +226,18 @@ async function deal(page, origin, width, lang) {
   done.push(`failed: ${await checkBasics(page, `${label}-failed`, width)}`);
   await open(page, origin, width, lang, 'state=no-access');
   await page.getByText(w.noAccess).waitFor();
+  if ((await page.locator('#deal-national-address').textContent()).includes(w.otherNoun)) throw new Error(`${label}: no-access names a building on a deal`);
   await open(page, origin, width, lang, 'state=loading');
   await page.locator('#deal-national-address [class*="standard-loading"]').first().waitFor({ timeout: 5000 });
   done.push('loading, no-access');
+  // Seeing the address is its own permission: the address shows, with no check (Sales national_address.view only).
+  await open(page, origin, width, lang, 'access=view&saved=1');
+  await page.getByText(w.chip).waitFor();
+  if (await page.getByRole('button', { name: w.another }).count() || await page.getByLabel(w.building).count()) throw new Error(`${label}: view only offers a check`);
+  done.push(`view only: ${await checkBasics(page, `${label}-view`, width)}`);
+  await open(page, origin, width, lang, 'access=view');
+  await page.getByText(w.none).waitFor();
+  if (await page.getByLabel(w.building).count()) throw new Error(`${label}: view only offers the numbers form`);
   // Without the permission or the service, nothing shows (rules 1 and 10).
   for (const q of ['access=none', 'service=off']) {
     await open(page, origin, width, lang, q);
@@ -219,9 +261,14 @@ async function ejar(page, origin, width, lang) {
   await check.click();
   await page.getByText(w.chip).waitFor();
   await page.getByText(w.found).waitFor();
+  let at = await focused(page, '[data-national-address-check]');
+  if (at.body || !at.inside) throw new Error(`${label}: focus left the check after a verified answer (${JSON.stringify(at)})`);
   await page.getByRole('button', { name: new RegExp(w.useStreet) }).click();
   if (await page.getByLabel(w.streetBox, { exact: true }).inputValue() !== w.street) throw new Error(`${label}: the street box was not filled`);
   if (await page.getByRole('button', { name: new RegExp(w.useStreet) }).count()) throw new Error(`${label}: the street offer stayed after use`);
+  at = await focused(page);
+  if (at.label !== w.streetBox) throw new Error(`${label}: focus did not move to the street box (${JSON.stringify(at)})`);
+  await page.getByText(w.saveReminder).waitFor();
   done.push(`verified + street: ${await checkBasics(page, `${label}-verified`, width, 1)}`);
   // Changing a number sets the confirmation aside; a missing number explains the disabled button (W7).
   await page.getByLabel(w.postal).fill('');
@@ -233,6 +280,19 @@ async function ejar(page, origin, width, lang) {
   await page.getByRole('button', { name: w.ejarCheck }).click();
   await page.getByText(w.notFound).waitFor();
   done.push(`not found: ${await checkBasics(page, `${label}-not-found`, width, 1)}`);
+  for (const [answer, words, retry] of [['busy', w.busy, true], ['limit', w.limit, false], ['hourly', w.hourly, false]]) {
+    await open(page, origin, width, lang, `screen=ejar&answer=${answer}`);
+    await page.getByRole('button', { name: w.ejarCheck }).click();
+    await page.getByText(words).waitFor();
+    if (Boolean(await retryOffered(page)) !== retry) throw new Error(`${label}: ${answer} ${retry ? 'offers no' : 'offers a'} retry`);
+  }
+  done.push('refused, retry only when busy');
+  // While the last check is read, the check waits and says why (no call spent on numbers already confirmed).
+  await open(page, origin, width, lang, 'screen=ejar&state=loading&saved=1');
+  await page.getByText(w.reading).first().waitFor();
+  const waiting = page.getByRole('button', { name: w.ejarCheck });
+  if (!await waiting.isDisabled().catch(() => false) && await waiting.getAttribute('aria-disabled') !== 'true') throw new Error(`${label}: the check is clickable while the last check is read`);
+  done.push('waits for the last check');
   await open(page, origin, width, lang, 'screen=ejar&saved=1');
   await page.getByText(w.chip).waitFor();
   await page.getByLabel(w.building).fill('8229');

@@ -7,7 +7,7 @@
  * Shown only while /api/national-address is served (serviceOn) and the person holds Property
  * `pm.ejar.address_verify`; the database checks the building is one the person sees.
  */
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/standard/Button';
 import { StatusChip } from '@/components/ui/standard/Chips';
 import { formatFull } from '@/components/ui/standard/dates';
@@ -26,8 +26,11 @@ export interface EjarNationalAddressCheckProps {
   /** The numbers as typed in the card, saved or not. */
   numbers: NationalAddressNumbers;
   street: string;
+  /** The card's National Address boxes differ from what the building has saved. */
+  unsaved: boolean;
   /** The person may change the street box (Property `pm.properties.manage`). */
   canFill: boolean;
+  /** Puts Saudi Post's street name in the street box (and moves focus there). */
   onUseStreet: (street: string) => void;
 }
 
@@ -43,7 +46,7 @@ function when(value: string, isAr: boolean): string {
   try { return formatFull(date, new Date(), isAr ? 'ar' : 'en'); } catch { return '—'; }
 }
 
-function AddressCheck({ buildingId, numbers: typed, street, canFill, onUseStreet }: EjarNationalAddressCheckProps) {
+function AddressCheck({ buildingId, numbers: typed, street, unsaved, canFill, onUseStreet }: EjarNationalAddressCheckProps) {
   const t = useT();
   const isAr = useIsAr();
   const check = useNationalAddress('building', buildingId, isAr);
@@ -54,30 +57,48 @@ function AddressCheck({ buildingId, numbers: typed, street, canFill, onUseStreet
   // An answer speaks for the numbers it was given; typing others sets it aside.
   const [checked, setChecked] = useState<NationalAddressNumbers | null>(null);
   const answer = check.outcome && checked && sameNumbers(checked, numbers) ? check.outcome : null;
-  const run = () => { setChecked(numbers); void check.verify(numbers); };
+  // A11y: once Saudi Post confirms, the check button goes; focus moves to what it found, not to the page.
+  const answerRef = useRef<HTMLDivElement>(null);
+  const [focusAnswer, setFocusAnswer] = useState(false);
+  useEffect(() => {
+    if (!focusAnswer) return;
+    answerRef.current?.focus();
+    setFocusAnswer(false);
+  }, [focusAnswer]);
+  const run = async () => {
+    setChecked(numbers);
+    const result = await check.verify(numbers);
+    if (result?.status === 'verified') setFocusAnswer(true);
+  };
   const offerStreet = confirmed?.street && canFill && confirmed.street !== street.trim() ? confirmed.street : null;
+  const loading = check.status === 'loading';
 
   if (check.status === 'no-access') return null;
   return <div className="pm-standard" data-national-address-check>
     {check.status === 'failed' && check.loadFailure && <FailureBanner placement="in-place" message={check.loadFailure.message} attempt={check.loadFailure.attempt}
       onRetry={() => check.reload()} />}
     {check.failure && <FailureBanner message={check.failure.message} attempt={check.failure.attempt} onClose={check.clearFailure}
-      onRetry={run} />}
-    {answer?.status === 'verified' && <p className="pm-standard__note" role="status">{t('وجد سبل هذا العنوان.', 'Saudi Post found this address.')}
-      {offerStreet ? ` ${t('يمكنك أخذ اسم الشارع منه، ثم احفظ بيانات إيجار.', 'You can take the street name from it, then save the Ejar details.')}` : ''}</p>}
-    {confirmed && check.saved && <>
-      <p className="pm-standard__actions"><StatusChip tone="success">{t('موثّق من سبل', 'Confirmed by Saudi Post')}</StatusChip></p>
-      <p className="pm-standard__note"><Num>{addressLines(confirmed)[0]}<br />{addressLines(confirmed)[1]}</Num></p>
-      <p className="pm-standard__note"><Num>{t(`تحقق منه لدى سبل · ${when(check.saved.checked_at, isAr)}`, `Checked with Saudi Post · ${when(check.saved.checked_at, isAr)}`)}</Num></p>
-    </>}
+      onRetry={check.failure.retryable ? () => void run() : undefined} />}
+    <div ref={answerRef} tabIndex={-1} className="pm-standard">
+      {answer?.status === 'verified' && <p className="pm-standard__note" role="status">{t('وجد سبل هذا العنوان.', 'Saudi Post found this address.')}
+        {offerStreet ? ` ${t('يمكنك أخذ اسم الشارع منه، ثم احفظ بيانات إيجار.', 'You can take the street name from it, then save the Ejar details.')}` : ''}</p>}
+      {confirmed && check.saved && <>
+        <p className="pm-standard__actions"><StatusChip tone="success">{t('موثّق من سبل', 'Confirmed by Saudi Post')}</StatusChip></p>
+        <p className="pm-standard__note" dir="auto"><Num>{addressLines(confirmed)[0]}<br />{addressLines(confirmed)[1]}</Num></p>
+        <p className="pm-standard__note"><Num>{t(`تم التحقق لدى سبل · ${when(check.saved.checked_at, isAr)}`, `Checked with Saudi Post · ${when(check.saved.checked_at, isAr)}`)}</Num></p>
+      </>}
+      {confirmed && unsaved && !offerStreet && canFill && <p className="pm-standard__note">
+        {t('احفظ بيانات إيجار لتبقى هذه الأرقام واسم الشارع.', 'Save the Ejar details to keep these numbers and the street name.')}</p>}
+    </div>
     {answer?.status === 'not_found' && <p className="pm-standard__note" role="status">
       {t('لا يجد سبل عنواناً بهذه الأرقام. راجعها في شهادة العنوان الوطني ثم أعد التحقق.', 'Saudi Post has no address with these numbers. Check them on the National Address certificate and try again.')}</p>}
     {!confirmed && check.saved && complete && !answer && <p className="pm-standard__note">
       {t('الأرقام تغيّرت منذ آخر تحقق لدى سبل.', 'The numbers changed since the last check with Saudi Post.')}</p>}
     {(!confirmed || offerStreet) && <div className="pm-standard__actions">
       {!confirmed && <Button tone="secondary" icon={<icons.check />} busy={check.busy}
-        disabledReason={complete ? undefined : t('اكتب الأرقام الثلاثة كاملة أولاً.', 'Type all three numbers first.')}
-        onClick={run}>{t('تحقق من الأرقام لدى سبل', 'Check the numbers with Saudi Post')}</Button>}
+        disabledReason={loading ? t('جارٍ قراءة آخر تحقق لدى سبل…', 'Reading the last check with Saudi Post…')
+          : complete ? undefined : t('اكتب الأرقام الثلاثة كاملة أولاً.', 'Type all three numbers first.')}
+        onClick={() => void run()}>{t('تحقق من الأرقام لدى سبل', 'Check the numbers with Saudi Post')}</Button>}
       {offerStreet && <Button tone="secondary" onClick={() => onUseStreet(offerStreet)}>
         {t(`استخدم اسم الشارع: ${offerStreet}`, `Use the street name: ${offerStreet}`)}</Button>}
     </div>}

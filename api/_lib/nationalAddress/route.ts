@@ -6,11 +6,15 @@
  *   target 'building'  a building's Ejar details: Property `pm.ejar.address_verify`, on a building the person sees
  *
  * Order: the permission (by the HTTP wrapper), the formats, the deployment's switch and key, the caller's access to that buyer or building (database,
- * under the caller's own access), then the service-role step that reuses a recent answer for the same numbers or
- * refuses a person past the hourly limit, then Saudi Post, then the service-role record. Only the server writes
+ * under the caller's own access), then the service-role step that reuses a recent answer for the same numbers, holds
+ * calls after Saudi Post refused the allowance or the key, or past the company's monthly share or the person's hourly
+ * calls, and otherwise reserves the call; then Saudi Post, then the service-role record. Only the server writes
  * checks, so nobody can save an address Saudi Post did not confirm.
+ *
+ * Every refusal says whether trying again now can help (`retryable`), so the screen offers a retry only then.
  */
 import { cleanNumbers, numbersProblems, type NationalAddressNumbers, type NationalAddressResult, type VerifiedAddress } from '../../../src/lib/nationalAddress/numbers.js';
+import { companyLimitWords, failureWords, hourlyLimitWords, stoppedWords, type RefusalWords } from '../../../src/lib/nationalAddress/refusals.js';
 import type { SplFailure, SplOutcome } from './spl.js';
 
 export type NationalAddressTarget = 'client' | 'building';
@@ -20,13 +24,17 @@ export const TARGET_PERMISSION: Record<NationalAddressTarget, readonly [string, 
 };
 
 export class NationalAddressRefusal extends Error {
-  constructor(readonly status: number, message: string) { super(message); this.name = 'NationalAddressRefusal'; }
+  constructor(readonly status: number, message: string, readonly retryable = false) { super(message); this.name = 'NationalAddressRefusal'; }
 }
 
 export interface BeginAnswer {
   /** A definitive answer for the same numbers within the reuse window: no call to Saudi Post. */
   reuse?: { outcome: 'verified' | 'not_found'; address: VerifiedAddress | null; checked_at: string } | null;
-  /** The person reached the hourly limit of calls to Saudi Post. */
+  /** Saudi Post recently said Wassel's allowance is used up, or refused the key: no call for now. */
+  paused?: 'limit_reached' | 'key_refused' | null;
+  /** This company made its monthly share of Wassel's calls. */
+  company_limited?: boolean;
+  /** The person made their hourly calls to Saudi Post. */
   limited?: boolean;
 }
 
@@ -53,30 +61,21 @@ export function requestTarget(body: Record<string, unknown>): NationalAddressTar
 
 function say(isAr: boolean, ar: string, en: string) { return isAr ? ar : en; }
 
-/** W4: what went wrong, what is safe, what to do. */
-export function failureWords(reason: SplFailure, isAr: boolean): { status: number; message: string } {
-  switch (reason) {
-    case 'busy': return { status: 429, message: say(isAr, 'لم نتحقق: سبل مشغول الآن. لم يتغير شيء. أعد المحاولة بعد دقيقة.', 'Not checked: Saudi Post is busy right now. Nothing changed. Try again in a minute.') };
-    case 'limit_reached': return { status: 503, message: say(isAr, 'لم نتحقق: انتهى رصيد وصل من طلبات سبل لهذه الفترة. لم يتغير شيء. أبلغ مسؤول النظام.', 'Not checked: Wassel\'s Saudi Post allowance for this period is used up. Nothing changed. Tell your system administrator.') };
-    case 'key_refused': return { status: 503, message: say(isAr, 'لم نتحقق: رفض سبل مفتاح وصل. لم يتغير شيء. أبلغ مسؤول النظام ليراجع المفتاح.', 'Not checked: Saudi Post refused Wassel\'s key. Nothing changed. Ask your system administrator to check the key.') };
-    case 'unreadable': return { status: 502, message: say(isAr, 'لم نتحقق: لم نفهم رد سبل. لم يتغير شيء. أعد المحاولة لاحقاً.', 'Not checked: Saudi Post\'s answer could not be read. Nothing changed. Try again later.') };
-    default: return { status: 502, message: say(isAr, 'لم نتحقق: لم يرد سبل. لم يتغير شيء. أعد المحاولة.', 'Not checked: Saudi Post did not answer. Nothing changed. Try again.') };
-  }
-}
+const refused = (w: RefusalWords) => ({ status: w.status, body: { error: w.message, retryable: w.retryable } });
+
+export { companyLimitWords, failureWords, hourlyLimitWords, stoppedWords, type RefusalWords };
 
 export async function runVerify(body: Record<string, unknown>, ctx: RouteContext): Promise<{ status: number; body: unknown }> {
   const isAr = body.language !== 'en';
   const target = requestTarget(body);
   const id = typeof body.id === 'string' ? body.id : '';
-  if (!target || !UUID.test(id)) return { status: 400, body: { error: say(isAr, 'لم نتحقق: لم يُحدد المشتري أو المبنى.', 'Not checked: no buyer or building was given.') } };
+  if (!target || !UUID.test(id)) return { status: 400, body: { error: say(isAr, 'لم نتحقق: لم يُحدد المشتري أو المبنى.', 'Not checked: no buyer or building was given.'), retryable: false } };
   const numbers = cleanNumbers(body);
   const problems = numbersProblems(numbers, isAr);
   if (Object.keys(problems).length) {
-    return { status: 400, body: { error: say(isAr, 'صحّح أرقام العنوان الوطني ثم أعد التحقق.', 'Correct the National Address numbers, then check again.'), problems } };
+    return { status: 400, body: { error: say(isAr, 'صحّح أرقام العنوان الوطني ثم أعد التحقق.', 'Correct the National Address numbers, then check again.'), problems, retryable: false } };
   }
-  if (!ctx.configured) {
-    return { status: 503, body: { error: say(isAr, 'لم نتحقق: الربط مع سبل غير مهيأ في هذا الخادم بعد. لم يتغير شيء. أبلغ مسؤول النظام.', 'Not checked: the Saudi Post connection is not set up on this server yet. Nothing changed. Tell your system administrator.') } };
-  }
+  if (!ctx.configured) return refused(stoppedWords(isAr));
   await ctx.db.mayVerify(target, id);
   const begun = await ctx.db.begin(numbers);
   if (begun.reuse) {
@@ -87,21 +86,22 @@ export async function runVerify(body: Record<string, unknown>, ctx: RouteContext
       : { status: 'not_found', checked_at, reused: true };
     return { status: 200, body: { result } };
   }
-  if (begun.limited) {
-    return { status: 429, body: { error: say(isAr, 'لم نتحقق: بلغت حد التحقق لهذه الساعة. لم يتغير شيء. أعد المحاولة بعد ساعة.', 'Not checked: you reached this hour\'s limit of checks. Nothing changed. Try again in an hour.') } };
-  }
+  // No call was made for these: nothing is recorded.
+  if (begun.paused) return refused(failureWords(begun.paused, isAr));
+  if (begun.company_limited) return refused(companyLimitWords(isAr));
+  if (begun.limited) return refused(hourlyLimitWords(isAr));
   const answer = await ctx.lookup(numbers);
   if (answer.status === 'failed') {
+    // Recorded so that a refused allowance or key holds the next calls; the call itself is already counted.
     await ctx.db.record({ target, id, numbers, outcome: 'failed', reason: answer.reason, address: null, reused: false }).catch(() => undefined);
-    const { status, message } = failureWords(answer.reason, isAr);
-    return { status, body: { error: message } };
+    return refused(failureWords(answer.reason, isAr));
   }
   let checkedAt: string;
   try {
     ({ checked_at: checkedAt } = await ctx.db.record({ target, id, numbers, outcome: answer.status, reason: null,
       address: answer.status === 'verified' ? answer.address : null, reused: false }));
   } catch {
-    return { status: 500, body: { error: say(isAr, 'ردّ سبل لكن لم نحفظ النتيجة. لم يتغير شيء. أعد المحاولة.', 'Saudi Post answered but the result was not saved. Nothing changed. Try again.') } };
+    return { status: 500, body: { error: say(isAr, 'ردّ سبل لكن لم نحفظ النتيجة. لم يتغير شيء. أعد المحاولة.', 'Saudi Post answered but the result was not saved. Nothing changed. Try again.'), retryable: true } };
   }
   const result: NationalAddressResult = answer.status === 'verified'
     ? { status: 'verified', address: answer.address, checked_at: checkedAt, reused: false }
@@ -109,12 +109,16 @@ export async function runVerify(body: Record<string, unknown>, ctx: RouteContext
   return { status: 200, body: { result } };
 }
 
-/** A database refusal (`code: text` with SQLSTATE WS4xx or 42501) as a status and plain words. */
-export function databaseRefusal(error: { message?: string; code?: string }, isAr: boolean): NationalAddressRefusal {
+/** A database refusal (`code: text` with SQLSTATE WS4xx or 42501) as a status and plain words, naming the buyer or building. */
+export function databaseRefusal(error: { message?: string; code?: string }, isAr: boolean, target: NationalAddressTarget | null = null): NationalAddressRefusal {
   const code = error.code ?? '';
+  const noun = target === 'client' ? say(isAr, 'هذا المشتري', 'this buyer') : target === 'building' ? say(isAr, 'هذا المبنى', 'this building') : say(isAr, 'هذا المشتري أو المبنى', 'this buyer or building');
   if (code === '42501' || code === 'WS403') {
-    return new NationalAddressRefusal(403, say(isAr, 'لا تملك التحقق من عنوان هذا المشتري أو المبنى.', 'You cannot check the address of this buyer or building.'));
+    return new NationalAddressRefusal(403, say(isAr, `لا تملك التحقق من عنوان ${noun}. يمنحها مدير مساحة العمل من إعدادات الأدوار.`,
+      `You cannot check the address of ${noun}. The workspace manager grants it in the roles settings.`));
   }
-  if (code === 'WS404') return new NationalAddressRefusal(404, say(isAr, 'لم نجد هذا المشتري أو المبنى.', 'This buyer or building was not found.'));
-  return new NationalAddressRefusal(500, say(isAr, 'لم نتحقق: تعذر الوصول إلى قاعدة البيانات. لم يتغير شيء. أعد المحاولة.', 'Not checked: the database could not be reached. Nothing changed. Try again.'));
+  if (code === 'WS404') {
+    return new NationalAddressRefusal(404, say(isAr, `لم نتحقق: ${noun} خارج ما تراه.`, `Not checked: ${noun} is outside what you see.`));
+  }
+  return new NationalAddressRefusal(500, say(isAr, 'لم نتحقق: تعذر الوصول إلى قاعدة البيانات. لم يتغير شيء. أعد المحاولة.', 'Not checked: the database could not be reached. Nothing changed. Try again.'), true);
 }

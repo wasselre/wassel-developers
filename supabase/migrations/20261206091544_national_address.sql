@@ -8,20 +8,28 @@
 -- Post answered, so nobody can record an address Saudi Post did not confirm. The buyer's or building's address is
 -- the latest verified check. People read it through app_national_address_saved, under their own access.
 --
+-- Every company shares Wassel's one Saudi Post key (the free plan allows 100 calls a month for all of them), so
+-- each call is reserved in app_national_address_calls before it is made, within this company's monthly share and
+-- each person's hourly limit (app_national_address_settings, set by Wassel's fleet).
+--
 -- Backward compatible and replayable: new keys, a new table and new functions only; no company data.
 
 -- ---------------------------------------------------------------- permissions
 INSERT INTO public.app_permission_catalog(key, workspace_kind, scoped, external, label_en, label_ar, sort) VALUES
- ('national_address.verify', 'sales', true, false, 'See a buyer''s National Address and check it with Saudi Post (SPL)',
-  'عرض العنوان الوطني للمشتري والتحقق منه لدى سبل', 50),
+ ('national_address.view', 'sales', true, false, 'See a buyer''s National Address confirmed by Saudi Post (SPL)',
+  'عرض العنوان الوطني الموثّق للمشتري', 49),
+ ('national_address.verify', 'sales', true, false, 'Check a buyer''s National Address with Saudi Post (SPL)',
+  'التحقق من العنوان الوطني للمشتري لدى سبل', 50),
  ('pm.ejar.address_verify', 'property', false, false, 'Check a building''s National Address with Saudi Post (SPL)',
   'التحقق من العنوان الوطني للمبنى لدى سبل', 35)
 ON CONFLICT (key) DO NOTHING;
 
--- Whoever sees deals sees and checks their buyers' addresses, in the same scope (own, team or all).
+-- Whoever sees deals sees and checks their buyers' addresses, in the same scope (own, team or all). The owner can
+-- then keep checks, which spend Wassel's shared calls, to fewer roles.
 INSERT INTO public.app_workspace_role_permissions(role_id, permission_key, scope)
-SELECT rp.role_id, 'national_address.verify', rp.scope
+SELECT rp.role_id, k.key, rp.scope
   FROM public.app_workspace_role_permissions rp
+  CROSS JOIN (VALUES ('national_address.view'), ('national_address.verify')) AS k(key)
  WHERE rp.permission_key = 'deals.view'
 ON CONFLICT (role_id, permission_key) DO NOTHING;
 
@@ -58,26 +66,52 @@ CREATE INDEX IF NOT EXISTS app_national_address_checks_client ON public.app_nati
 CREATE INDEX IF NOT EXISTS app_national_address_checks_building ON public.app_national_address_checks(building_id, checked_at DESC) WHERE building_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS app_national_address_checks_numbers ON public.app_national_address_checks(building_number, postal_code, additional_number, checked_at DESC)
   WHERE NOT reused AND outcome <> 'failed';
-CREATE INDEX IF NOT EXISTS app_national_address_checks_person ON public.app_national_address_checks(checked_by, checked_at DESC) WHERE NOT reused;
+CREATE INDEX IF NOT EXISTS app_national_address_checks_refusals ON public.app_national_address_checks(checked_at DESC) WHERE outcome = 'failed';
 
 ALTER TABLE public.app_national_address_checks ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.app_national_address_checks FROM PUBLIC, anon, authenticated;
 GRANT ALL ON public.app_national_address_checks TO service_role;
 
+-- ---------------------------------------------------------------- Wassel's shared calls
+-- Every call made to Saudi Post, reserved before it is made, so the limits count calls whatever their outcome.
+CREATE TABLE IF NOT EXISTS public.app_national_address_calls (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  called_by uuid REFERENCES public.users(id) ON DELETE SET NULL,
+  called_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS app_national_address_calls_at ON public.app_national_address_calls(called_at DESC);
+CREATE INDEX IF NOT EXISTS app_national_address_calls_person ON public.app_national_address_calls(called_by, called_at DESC);
+
+-- This company's share of Wassel's calls. One row; Wassel's fleet changes it with the service role. The defaults
+-- suit Saudi Post's free Development plan, which allows 100 calls a month for every company together.
+CREATE TABLE IF NOT EXISTS public.app_national_address_settings (
+  id boolean PRIMARY KEY DEFAULT true CHECK (id),
+  monthly_calls integer NOT NULL DEFAULT 15 CHECK (monthly_calls >= 0),
+  hourly_calls_per_person integer NOT NULL DEFAULT 5 CHECK (hourly_calls_per_person > 0),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+INSERT INTO public.app_national_address_settings(id) VALUES (true) ON CONFLICT (id) DO NOTHING;
+
+ALTER TABLE public.app_national_address_calls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.app_national_address_settings ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.app_national_address_calls, public.app_national_address_settings FROM PUBLIC, anon, authenticated;
+GRANT ALL ON public.app_national_address_calls, public.app_national_address_settings TO service_role;
+
 -- ---------------------------------------------------------------- access
--- May the signed-in person check (and see) this buyer's or building's address? Refuses with WS403 without the
--- feature's permission and WS404 for a buyer or building outside the person's scope.
-CREATE OR REPLACE FUNCTION public.app_national_address_may_verify(p_target text, p_id uuid) RETURNS void
+-- May the signed-in person reach this buyer (with one of the given Sales keys, in that key's scope) or this
+-- building (Property pm.ejar.address_verify, on a building they see)? Refuses with WS403 without the permission
+-- and WS404 for a buyer or building outside the person's scope.
+CREATE OR REPLACE FUNCTION app_private.national_address_reach(p_target text, p_id uuid, p_client_keys text[]) RETURNS void
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE v_manager uuid; v_found boolean;
 BEGIN
   IF app_private.app_user_id() IS NULL THEN RAISE EXCEPTION 'sign_in_required: Sign in first' USING ERRCODE = 'WS403'; END IF;
   IF p_target = 'client' THEN
-    IF NOT app_private.has('sales', 'national_address.verify') AND NOT app_private.is_foundation_administrator() THEN
-      RAISE EXCEPTION 'permission_required: national_address.verify' USING ERRCODE = 'WS403';
+    IF NOT app_private.is_foundation_administrator() AND NOT EXISTS (SELECT 1 FROM unnest(p_client_keys) k(key) WHERE app_private.has('sales', k.key)) THEN
+      RAISE EXCEPTION 'permission_required: %', array_to_string(p_client_keys, ' / ') USING ERRCODE = 'WS403';
     END IF;
     SELECT true INTO v_found FROM public.records c JOIN public.models m ON m.id = c.model_id WHERE c.id = p_id AND m.name = 'clients';
-    IF v_found IS NULL OR NOT app_private.sales_client_scope(p_id, 'national_address.verify') THEN
+    IF v_found IS NULL OR NOT EXISTS (SELECT 1 FROM unnest(p_client_keys) k(key) WHERE app_private.sales_client_scope(p_id, k.key)) THEN
       RAISE EXCEPTION 'client_not_found: This buyer is not available' USING ERRCODE = 'WS404';
     END IF;
   ELSIF p_target = 'building' THEN
@@ -90,13 +124,23 @@ BEGIN
     RAISE EXCEPTION 'unknown_target: %', p_target USING ERRCODE = 'WS400';
   END IF;
 END $$;
+REVOKE ALL ON FUNCTION app_private.national_address_reach(text, uuid, text[]) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION app_private.national_address_reach(text, uuid, text[]) TO service_role;
 
--- The latest verified address of this buyer or building, with when and by whom it was checked; NULL when none.
+-- May the signed-in person check this buyer's (Sales national_address.verify) or building's address?
+CREATE OR REPLACE FUNCTION public.app_national_address_may_verify(p_target text, p_id uuid) RETURNS void
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+BEGIN
+  PERFORM app_private.national_address_reach(p_target, p_id, ARRAY['national_address.verify']);
+END $$;
+
+-- The latest verified address of this buyer (Sales national_address.view or .verify, in its scope) or building,
+-- with when and by whom it was checked; NULL when none.
 CREATE OR REPLACE FUNCTION public.app_national_address_saved(p_target text, p_id uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE r record;
 BEGIN
-  PERFORM public.app_national_address_may_verify(p_target, p_id);
+  PERFORM app_private.national_address_reach(p_target, p_id, ARRAY['national_address.view', 'national_address.verify']);
   SELECT k.address, k.checked_at, u.name_ar, u.name_en INTO r
     FROM public.app_national_address_checks k LEFT JOIN public.users u ON u.id = k.checked_by
    WHERE k.outcome = 'verified'
@@ -124,12 +168,24 @@ END $$;
 REVOKE ALL ON FUNCTION app_private.national_address_actor(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION app_private.national_address_actor(uuid) TO service_role;
 
--- Before asking Saudi Post: a definitive answer for the same numbers within a day is reused (Saudi Post's free
--- plan allows 100 calls a month for every company on Wassel's key), and a person past 20 calls in the last hour
--- waits. Failed calls count toward that hour.
+-- Before asking Saudi Post, in this order:
+--   reuse            a definitive answer for the same numbers within a day: no call;
+--   paused           Saudi Post said Wassel's allowance is used up (within a day) or refused the key (within an hour);
+--   company_limited  this company made its monthly share of calls (Riyadh calendar month);
+--   limited          the person made their hourly calls.
+-- Otherwise the call is reserved and counted, whatever Saudi Post then answers ({"limited": false}). One step at a
+-- time per company, so parallel requests cannot pass the limits together.
 CREATE OR REPLACE FUNCTION public.app_national_address_begin(p_auth_uid uuid, p_building text, p_postal text, p_additional text) RETURNS jsonb
-LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-DECLARE v_actor uuid := app_private.national_address_actor(p_auth_uid); r record; v_calls integer;
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE
+  v_actor uuid := app_private.national_address_actor(p_auth_uid);
+  r record;
+  v_paused text;
+  v_monthly integer;
+  v_hourly integer;
+  v_calls integer;
+  -- Riyadh has no daylight saving: its month starts at 21:00 UTC on the last day of the month before.
+  v_month_start timestamptz := date_trunc('month', now() + interval '3 hours') - interval '3 hours';
 BEGIN
   SELECT k.outcome, k.address, k.checked_at INTO r FROM public.app_national_address_checks k
    WHERE k.building_number = p_building AND k.postal_code = p_postal AND k.additional_number = p_additional
@@ -138,9 +194,25 @@ BEGIN
   IF r.outcome IS NOT NULL THEN
     RETURN jsonb_build_object('reuse', jsonb_build_object('outcome', r.outcome, 'address', r.address, 'checked_at', r.checked_at));
   END IF;
-  SELECT count(*) INTO v_calls FROM public.app_national_address_checks k
-   WHERE k.checked_by = v_actor AND NOT k.reused AND k.checked_at > now() - interval '1 hour';
-  RETURN jsonb_build_object('limited', v_calls >= 20);
+
+  PERFORM pg_advisory_xact_lock(hashtext('app_national_address_calls'));
+  SELECT k.reason INTO v_paused FROM public.app_national_address_checks k
+   WHERE k.outcome = 'failed'
+     AND ((k.reason = 'limit_reached' AND k.checked_at > now() - interval '24 hours')
+       OR (k.reason = 'key_refused' AND k.checked_at > now() - interval '1 hour'))
+   ORDER BY k.checked_at DESC LIMIT 1;
+  IF v_paused IS NOT NULL THEN RETURN jsonb_build_object('paused', v_paused); END IF;
+
+  SELECT coalesce(max(s.monthly_calls), 15), coalesce(max(s.hourly_calls_per_person), 5) INTO v_monthly, v_hourly
+    FROM public.app_national_address_settings s;
+  SELECT count(*) INTO v_calls FROM public.app_national_address_calls c WHERE c.called_at >= v_month_start;
+  IF v_calls >= v_monthly THEN RETURN jsonb_build_object('company_limited', true); END IF;
+  SELECT count(*) INTO v_calls FROM public.app_national_address_calls c
+   WHERE c.called_by = v_actor AND c.called_at > now() - interval '1 hour';
+  IF v_calls >= v_hourly THEN RETURN jsonb_build_object('limited', true); END IF;
+
+  INSERT INTO public.app_national_address_calls(called_by) VALUES (v_actor);
+  RETURN jsonb_build_object('limited', false);
 END $$;
 
 -- Records a check after Saudi Post answered (or a reused answer). The address keeps only the reviewed keys, and its

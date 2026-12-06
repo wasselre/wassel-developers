@@ -37,15 +37,15 @@ async function handler(req: Request): Promise<Response> {
     const service = makeServiceClient('api:national-address');
     const caller = callerSupabase(req);
     const serviceRpc = async (fn: string, args: Record<string, unknown>) => {
-      if (!service) throw new NationalAddressRefusal(503, isAr ? 'لم نتحقق: الخادم غير مهيأ. لم يتغير شيء. أبلغ مسؤول النظام.' : 'Not checked: the server is not set up. Nothing changed. Tell your system administrator.');
+      if (!service) throw new NationalAddressRefusal(503, isAr ? 'لم نتحقق: التحقق لدى سبل متوقف الآن. لم يتغير شيء، ويمكنك متابعة عملك.' : 'Not checked: checking with Saudi Post is stopped for now. Nothing changed, and you can carry on.');
       const { data, error } = await service.rpc(fn, args);
-      if (error) throw databaseRefusal(error, isAr);
+      if (error) throw databaseRefusal(error, isAr, target);
       return data;
     };
     const db: NationalAddressRouteDb = {
       mayVerify: async (t, id) => {
         const { error } = await caller.rpc('app_national_address_may_verify', { p_target: t, p_id: id });
-        if (error) throw databaseRefusal(error, isAr);
+        if (error) throw databaseRefusal(error, isAr, t);
       },
       begin: async (n) => (await serviceRpc('app_national_address_begin', {
         p_auth_uid: user.userId, p_building: n.building_number, p_postal: n.postal_code, p_additional: n.additional_number,
@@ -64,7 +64,7 @@ async function handler(req: Request): Promise<Response> {
       });
       return jsonOk(result.body, result.status);
     } catch (e) {
-      if (e instanceof NationalAddressRefusal) return jsonError(e.status, e.message);
+      if (e instanceof NationalAddressRefusal) return jsonOk({ error: e.message, retryable: e.retryable }, e.status);
       throw e;
     }
   });

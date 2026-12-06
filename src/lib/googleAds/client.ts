@@ -91,6 +91,55 @@ export interface CreateGoogleCampaignInput {
   final_url: string;
 }
 
+/** Google's limits for a Wassel Search campaign, the same for create and edits (api/_lib/ads/adapters/google.ts). */
+export const GOOGLE_SEARCH_LIMITS = Object.freeze({
+  keywords: 20, keywordLength: 80,
+  headlinesMin: 3, headlinesMax: 15, headlineLength: 30,
+  descriptionsMin: 2, descriptionsMax: 4, descriptionLength: 90,
+});
+
+export type GoogleMatchType = 'EXACT' | 'PHRASE' | 'BROAD';
+
+export interface GoogleKeywordRow {
+  criterion_id: string;
+  text: string;
+  match_type: GoogleMatchType;
+  status: 'ENABLED' | 'PAUSED';
+  approval_status: string | null;
+}
+
+export interface GoogleCampaignChange {
+  id: string;
+  action: 'budget' | 'keyword_add' | 'keyword_pause' | 'keyword_enable' | 'keyword_remove' | 'ad_edit';
+  status: 'attempted' | 'confirmed' | 'rejected' | 'uncertain';
+  reason: string | null;
+  created_at: string;
+  finished_at: string | null;
+  before: Record<string, unknown>;
+  requested: Record<string, unknown>;
+}
+
+/** One Google campaign as the edit screen shows it: read live from Google. */
+export interface GoogleCampaignEditView {
+  external_id: string;
+  customer_id: string;
+  status: string;
+  ends_at: string;
+  lifetime_budget: number;
+  budget: { budget_id: string; amount_sar: number };
+  ad_group_id: string;
+  keywords: GoogleKeywordRow[];
+  ad: {
+    ad_id: string;
+    headlines: string[];
+    descriptions: string[];
+    final_url: string | null;
+    review_status: string | null;
+    approval_status: string | null;
+  };
+  changes: GoogleCampaignChange[];
+}
+
 export interface GoogleActionResult {
   state?: 'confirmed' | 'unknown' | 'failed';
   external_id?: string;
@@ -170,6 +219,12 @@ export interface GoogleAdsApi {
   end(externalId: string): Promise<GoogleActionResult>;
   recheck(externalId: string): Promise<GoogleActionResult>;
   sync(externalId: string): Promise<GoogleActionResult>;
+  editView(externalId: string): Promise<GoogleCampaignEditView>;
+  changeBudget(externalId: string, lifetimeBudget: number): Promise<GoogleActionResult>;
+  addKeywords(externalId: string, keywords: { text: string; match_type: GoogleMatchType }[]): Promise<GoogleActionResult>;
+  keywordStatus(externalId: string, criterionId: string, status: 'ENABLED' | 'PAUSED'): Promise<GoogleActionResult>;
+  removeKeyword(externalId: string, criterionId: string): Promise<GoogleActionResult>;
+  editAd(externalId: string, adId: string, copy: { headlines: string[]; descriptions: string[] }): Promise<GoogleActionResult>;
   billingLink(): Promise<{ billing: GoogleBillingState }>;
   billingSetup(): Promise<{ billing: GoogleBillingState }>;
   billingStop(): Promise<{ billing: GoogleBillingState }>;
@@ -187,6 +242,12 @@ export const googleAdsApi: GoogleAdsApi = {
   end: externalId => post({ action: 'end_campaign', external_id: externalId }),
   recheck: externalId => post({ action: 'recheck', external_id: externalId }),
   sync: externalId => post({ action: 'sync', external_id: externalId }),
+  editView: externalId => post({ action: 'edit_view', external_id: externalId }),
+  changeBudget: (externalId, lifetimeBudget) => post({ action: 'budget_change', external_id: externalId, lifetime_budget: lifetimeBudget }),
+  addKeywords: (externalId, keywords) => post({ action: 'keywords_add', external_id: externalId, keywords }),
+  keywordStatus: (externalId, criterionId, status) => post({ action: 'keyword_status', external_id: externalId, criterion_id: criterionId, status }),
+  removeKeyword: (externalId, criterionId) => post({ action: 'keyword_remove', external_id: externalId, criterion_id: criterionId }),
+  editAd: (externalId, adId, copy) => post({ action: 'ad_edit', external_id: externalId, ad_id: adId, headlines: copy.headlines, descriptions: copy.descriptions }),
   billingLink: () => post({ action: 'billing_link' }),
   billingSetup: () => post({ action: 'billing_setup' }),
   billingStop: () => post({ action: 'billing_stop' }),

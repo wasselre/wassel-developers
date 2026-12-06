@@ -66,6 +66,15 @@
 .pa-location-results, .pa-location-chosen { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; padding: 0; list-style: none; }
 .pa-location-chosen li { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 999px; background: var(--sand); }
 .pa-location-results .app-btn, .pa-location-chosen .app-btn { min-height: 44px; }
+/* Google campaign edits (GoogleCampaignEdit.tsx): rows wrap instead of scrolling sideways; 44px taps. */
+.google-edit-part { display: grid; gap: 12px; min-width: 0; }
+.google-edit-list { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.google-edit-list > li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding-block: 8px; border-bottom: 1px solid var(--sand); min-width: 0; }
+.google-edit-keyword { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
+.google-edit-list .pa-actions .app-btn { min-height: 44px; white-space: normal; }
+.google-edit-changes { display: grid; gap: 8px; margin-top: 16px; min-width: 0; }
+.google-edit-changes h3 { margin: 0; font-size: 16px; }
+.google-edit-reason { display: block; flex-basis: 100%; overflow-wrap: anywhere; font-size: 13px; }
 /* LinkedIn campaigns (B14): errors read as errors, hints as hints (B1.6), 44px taps on phones. */
 .linkedin-campaign-form .app-field small { font-size: 14px; color: var(--chocolate); }
 .linkedin-campaign-form .app-field small[role="alert"] { font-size: 14px; font-weight: 700; color: #8E2F22; }

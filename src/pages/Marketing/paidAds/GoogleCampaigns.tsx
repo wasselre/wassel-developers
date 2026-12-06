@@ -20,6 +20,7 @@ import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import FeeNotice from './FeeNotice';
 import { exactHoldAmount } from '@/lib/ads/holdAmount';
 import { CampaignStatusChip, type CampaignState } from './CampaignStatusChip';
+import { GoogleCampaignEdit } from './GoogleCampaignEdit';
 
 /** Kept for existing callers; the platform-neutral helper is src/lib/ads/holdAmount.ts. */
 export const exactGoogleHoldAmount = exactHoldAmount;
@@ -53,6 +54,7 @@ export default function GoogleCampaigns({ api = googleAdsApi, wallet = planApi }
   const enabled = serviceOn('/api/google-ads');
   const canPush = useHas('marketing', 'campaigns.push');
   const canActivate = useHas('marketing', 'campaigns.activate');
+  const canBudget = useHas('marketing', 'campaigns.budget');
   const [data, setData] = useState<GoogleCampaignsView | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [notice, setNotice] = useState<string>('');
@@ -60,6 +62,7 @@ export default function GoogleCampaigns({ api = googleAdsApi, wallet = planApi }
   const [creating, setCreating] = useState(false);
   const [turnOn, setTurnOn] = useState<GoogleCampaign | null>(null);
   const [ending, setEnding] = useState<GoogleCampaign | null>(null);
+  const [editing, setEditing] = useState<GoogleCampaign | null>(null);
   const [balance, setBalance] = useState<WalletSummary | null>(null);
   const [balanceError, setBalanceError] = useState(false);
   const [balanceRetry, setBalanceRetry] = useState(0);
@@ -232,6 +235,7 @@ export default function GoogleCampaigns({ api = googleAdsApi, wallet = planApi }
                 {['enabling', 'enable_unclear'].includes(row.status) && canPush && <button className="app-btn" disabled={Boolean(busy)} onClick={() => void run('recheck', row.external_id)}>
                   <RefreshCw size={14} className={busy === `recheck:${row.external_id}` ? 'app-spin' : ''} />{s.text('تحقق في Google', 'Check at Google')}
                 </button>}
+                {['PAUSED', 'ENABLED'].includes(row.status) && !status.ended && (canPush || canBudget) && <button className="app-btn" disabled={Boolean(busy)} onClick={() => setEditing(row)}>{s.text('تعديل', 'Edit')}</button>}
                 {row.status === 'ENABLED' && canPush && <button className="app-btn" disabled={Boolean(busy)} onClick={() => void run('pause', row.external_id)}>{s.text('إيقاف', 'Pause')}</button>}
                 {['PAUSED', 'ENABLED', 'ending'].includes(row.status) && canPush && <button className="app-btn" disabled={Boolean(busy)} onClick={() => setEnding(row)}>{row.status === 'ending' ? s.text('إعادة المحاولة', 'Try again') : row.hold === null ? s.text('إنهاء الحملة', 'End campaign') : s.text('إنهاء وإرجاع المبلغ غير المستخدم', 'End and return unused money')}</button>}
                 {(row.hold?.status === 'open' || (row.hold === null && ['ENABLED', 'PAUSED', 'ending', 'ENDED'].includes(row.status))) && <button className="app-btn" disabled={Boolean(busy)} onClick={() => void run('sync', row.external_id)}>
@@ -277,6 +281,7 @@ export default function GoogleCampaigns({ api = googleAdsApi, wallet = planApi }
       {balanceError && <div className="app-notice danger" role="alert">{s.text('تعذر قراءة الرصيد المتاح. ', 'The available balance could not be read. ')}<button className="app-btn" onClick={() => setBalanceRetry(value => value + 1)}>{s.text('إعادة المحاولة', 'Retry')}</button></div>}
       {insufficient && <div className="app-notice danger" role="alert">{s.text('الرصيد المتاح لا يكفي لهذا الحجز. ', 'The available balance is insufficient for this hold. ')}<Link to={s.href('/settings/plan')}>{s.text('اشحن المحفظة من إعدادات الباقة', 'Top up in Plan settings')}</Link></div>}
     </Modal>}
+    {editing && <GoogleCampaignEdit api={api} campaign={editing} canBudget={canBudget} canPush={canPush} onClose={() => setEditing(null)} onChanged={load} />}
     {ending && <Modal title={s.text('إنهاء حملة Google', 'End Google campaign')} onClose={() => setEnding(null)} footer={<>
       <button className="app-btn" onClick={() => setEnding(null)}>{s.text('إلغاء', 'Cancel')}</button>
       <button className="app-btn primary" disabled={Boolean(busy)} onClick={() => { const row = ending; setEnding(null); void run('end', row.external_id); }}>{ending.hold === null ? s.text('أوقف وأنهِ', 'Pause and end') : s.text('أوقف وابدأ الإنهاء', 'Pause and start ending')}</button>

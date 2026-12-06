@@ -15,6 +15,8 @@ export interface AdPlatformObject {
   lifetime_budget: number | string | null;
   creative_external_id: string | null;
   ends_at?: string | null;
+  /** Google: the campaign's own budget id (customers/<customer>/campaignBudgets/<id>); null until known. */
+  budget_external_id?: string | null;
   created_at: string;
 }
 

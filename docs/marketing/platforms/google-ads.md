@@ -1031,3 +1031,39 @@ active account budget is allowed per customer."
 
 BillingSetup is excluded by Explorer access (§2); Basic access suitable for billing is an owner prerequisite. No
 request or response in this section was observed against a live Google account.
+
+## 13. Campaign edits: budget, keywords, ad text (6 December 2026)
+
+Built for TEST on 6 December 2026 (Saad's go). All three edits work only on a Search campaign Wassel created
+(one CUSTOM_PERIOD budget of its own, one ad group, one responsive search ad), while it is paused or on and before its
+last whole day ends. They use the customer's own Google sign-in, never Wassel's manager login, and none of them turns
+a campaign on or off. Code: `api/_lib/ads/adapters/google.ts` (Google calls), `api/_lib/googleAds/campaigns.ts`
+(rules and change log), `/api/google-ads` actions `edit_view`, `budget_change`, `keywords_add`, `keyword_status`,
+`keyword_remove`, `ad_edit`; screen `src/pages/Marketing/paidAds/GoogleCampaignEdit.tsx` ("Edit" on each row of
+"Your Google campaigns").
+
+| Edit | Request | Permission | Read back |
+|---|---|---|---|
+| Change budget | `POST campaignBudgets:mutate`, `update { resourceName: customers/<c>/campaignBudgets/<b>, totalAmountMicros }`, `updateMask: totalAmountMicros` | `campaigns.budget` | `campaign_budget.total_amount_micros` |
+| Add keywords | `POST adGroupCriteria:mutate`, `create { adGroup, status: ENABLED, keyword { text, matchType } }` | `campaigns.push` | keyword present and ENABLED |
+| Pause / turn on a keyword | same service, `update { resourceName: customers/<c>/adGroupCriteria/<g>~<k>, status }`, `updateMask: status` | `campaigns.push` | keyword status |
+| Remove a keyword | same service, `remove: customers/<c>/adGroupCriteria/<g>~<k>` | `campaigns.push` | keyword gone |
+| Edit the ad text | `POST ads:mutate`, `update { resourceName: customers/<c>/ads/<a>, responsiveSearchAd { headlines, descriptions } }`, `updateMask: responsiveSearchAd.headlines,responsiveSearchAd.descriptions` | `campaigns.push` | same ad id with the new texts |
+
+- **Budget id.** The paused create now reads `campaign.campaign_budget` (falling back to the atomic create's first
+  answer, `campaignBudgetResult`) and keeps the budget id in `app_ad_platform_objects.budget_external_id`
+  (migration `20261206180000`). A campaign made earlier has it looked up once, on its first edit, and saved. Every
+  edit still reads `campaign.campaign_budget` first: if the campaign now spends from another budget, a shared budget
+  or a daily one, Wassel refuses (`budget_changed_outside`, `budget_not_campaign_total`) and sends nothing.
+- **Limits, same as create.** Budget: positive SAR, at most two decimals. Keywords: up to 80 characters, match type
+  EXACT, PHRASE or BROAD, 1–20 per campaign, never the same text and match type twice, and the last keyword can't be
+  removed (pause it instead). Ad: 3–15 distinct headlines of up to 30 characters, 2–4 distinct descriptions of up to 90.
+- **Money.** A budget can't change while a Wassel wallet hold for that campaign is open (`budget_hold_open`); turn-on
+  is off everywhere today, so no campaign has one.
+- **Change log.** Each edit writes a row in `app_ad_platform_changes` before anything is sent (one open change per
+  campaign), then finishes it as confirmed, rejected or uncertain with what Google showed before. A row Google never
+  answered stops blocking after five minutes and stays as uncertain. The edit screen lists the last ten.
+- **Ad review.** AdService updates the ad in place (same ad id); Google reviews the new text again before the ad can
+  show, and the screen says so. A refusal shows Google's own error code and message (`google_reason`).
+- **Egress.** `permitsAdPlatform` now also allows `adGroupCriteria:mutate` and `ads:mutate` for the registered
+  customer (`campaignBudgets:mutate` was already reviewed).

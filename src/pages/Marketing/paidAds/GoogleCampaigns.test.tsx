@@ -59,6 +59,7 @@ function fixture() {
     end: vi.fn(async () => ({ state: 'confirmed' as const, status: 'ending' })),
     recheck: vi.fn(async () => ({ state: 'confirmed' as const, status: 'ENABLED' })), sync: vi.fn(async () => ({ rows: [] })),
     billingLink: vi.fn(), billingSetup: vi.fn(), billingStop: vi.fn(), billingRecheck: vi.fn(), feeNotice: vi.fn(async () => fee), acceptFeeNotice: vi.fn(async () => fee),
+    editView: vi.fn(async () => { throw new GoogleRequestError(503, 'google_unavailable'); }), changeBudget: vi.fn(), addKeywords: vi.fn(), keywordStatus: vi.fn(), removeKeyword: vi.fn(), editAd: vi.fn(),
   };
   return { api };
 }
@@ -443,5 +444,25 @@ describe('Google campaign screen when the customer pays Google', () => {
     expect(renderer.root.findAllByProps({ 'data-testid': 'google-client-pays' })).toHaveLength(0);
     await act(async () => { button(renderer, 'Turn on').props.onClick(); });
     expect(button(renderer, 'Hold and turn on')).toBeTruthy();
+  });
+});
+
+describe('Google campaign edits from the list', () => {
+  it('offers Edit on a live campaign and opens the edit dialog, which reads Google', async () => {
+    const f = fixture();
+    const renderer = await render(f.api);
+    await act(async () => { button(renderer, 'تعديل').props.onClick(); });
+    expect(all(renderer)).toContain('تعديل حملة Google');
+    expect(f.api.editView).toHaveBeenCalledWith('42');
+  });
+
+  it('offers no Edit on an ended campaign, nor without permission', async () => {
+    const f = fixture();
+    vi.mocked(f.api.campaigns).mockResolvedValue({ ...view(), campaigns: [{ ...view().campaigns[0]!, status: 'ENDED', hold: null }] });
+    const ended = await render(f.api);
+    expect(ended.root.findAll(node => node.type === 'button' && textOf(node as unknown as Node) === 'تعديل')).toHaveLength(0);
+    flags.can = false;
+    const none = await render(fixture().api);
+    expect(none.root.findAll(node => node.type === 'button' && textOf(node as unknown as Node) === 'تعديل')).toHaveLength(0);
   });
 });

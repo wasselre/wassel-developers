@@ -1,6 +1,9 @@
 import { requireFreshProtection } from '../ads/protection.js';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { createGoogleAdsAdapter, googleAdsTransport, type GoogleAdsAdapter, type GoogleTransport } from '../ads/adapters/google.js';
+import {
+  createGoogleAdsAdapter, googleAdsTransport, GoogleEditRefusal, GoogleProviderError,
+  type GoogleAdsAdapter, type GoogleEditResult, type GoogleTransport,
+} from '../ads/adapters/google.js';
 import { record, type AdPlatformPermit } from '../ads/adapters/direct.js';
 import { beforeActivate, cancelHold, requestEarlyClose, type BillingHold } from '../ads/billing.js';
 import { googleCampaignsEnabled, googleClientPaysEnabled, googleWasselBillingEnabled } from '../../../src/lib/isolation/googleAdsWasselPays.js';
@@ -343,4 +346,164 @@ export async function googleCampaignsView(db: SupabaseClient, actorId: string, o
       };
     }),
   };
+}
+
+// ---- Campaign edits (6 Dec 2026): budget, keywords and the responsive search ad ------------------------------------
+
+/** Changes a person may ask for on a Google campaign Wassel created; each is a row of app_ad_platform_changes. */
+export type GoogleEditAction = 'budget' | 'keyword_add' | 'keyword_pause' | 'keyword_enable' | 'keyword_remove' | 'ad_edit';
+
+/** A change row left 'attempted' (the function stopped before Google's answer was saved) blocks edits this long. */
+const STALE_CHANGE_MS = 5 * 60_000;
+
+function editContextOf(db: SupabaseClient, actorId: string) {
+  return { db, actorId, level: 'campaign' as const };
+}
+
+/**
+ * Only a live campaign is edited: paused or on, and not past its last whole day. An ended or ending campaign, and
+ * one whose turn-on is unclear, keeps what Google has.
+ */
+function requireEditable(object: Record<string, unknown>, now: number): void {
+  if (!['PAUSED', 'ENABLED'].includes(String(object.status)) || !(Date.parse(String(object.ends_at)) > now)) {
+    throw new GoogleCampaignError(409, 'campaign_not_editable');
+  }
+}
+
+async function editTarget(db: SupabaseClient, externalId: string, options: CampaignOptions) {
+  const deps = runtime(options);
+  if (!deps.enabled()) throw new GoogleCampaignError(503, 'google_campaigns_disabled');
+  const object = await campaignObject(db, externalId);
+  requireEditable(object, deps.now());
+  await chosenForObject(db, object);
+  return { deps, object };
+}
+
+/** What the adapter threw before sending, as the route's answer. */
+function editFailure(error: unknown): never {
+  if (error instanceof GoogleCampaignError) throw error;
+  if (error instanceof GoogleEditRefusal) throw new GoogleCampaignError(409, error.code);
+  if (error instanceof GoogleProviderError) {
+    throw error.unclear ? new GoogleCampaignError(503, 'google_unavailable')
+      : new GoogleCampaignError(502, 'edit_refused', error.reason ? { google_reason: error.reason } : {});
+  }
+  throw error;
+}
+
+const UUID_ANY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function openChange(db: SupabaseClient, now: number, row: { external_campaign_id: string; action: GoogleEditAction; requested: Record<string, unknown>; requested_by: string }): Promise<string> {
+  // A change that never finished stops blocking after five minutes; it stays in the log as uncertain.
+  await db.from('app_ad_platform_changes').update({ status: 'uncertain', reason: 'no_answer_recorded', finished_at: new Date(now).toISOString() })
+    .eq('platform', 'google_ads').eq('external_campaign_id', row.external_campaign_id).eq('status', 'attempted')
+    .lt('created_at', new Date(now - STALE_CHANGE_MS).toISOString());
+  const { data, error } = await db.from('app_ad_platform_changes').insert({
+    platform: 'google_ads', external_campaign_id: row.external_campaign_id, action: row.action, requested: row.requested,
+    requested_by: UUID_ANY.test(row.requested_by) ? row.requested_by : null,
+  }).select('id').single();
+  if (error || typeof data?.id !== 'string') {
+    // One open change per campaign: someone else's edit is still waiting for Google.
+    if ((error as { code?: string } | null)?.code === '23505') throw new GoogleCampaignError(409, 'change_in_progress');
+    throw new GoogleCampaignError(503, 'change_not_recorded');
+  }
+  return data.id;
+}
+
+async function finishChange(db: SupabaseClient, now: number, id: string, status: 'confirmed' | 'rejected' | 'uncertain', reason: string | null, before?: Record<string, unknown>): Promise<void> {
+  const { error } = await db.from('app_ad_platform_changes').update({
+    status, reason: reason ? Array.from(reason).slice(0, 300).join('') : null, finished_at: new Date(now).toISOString(), ...(before ? { before } : {}),
+  }).eq('id', id);
+  // Google's answer stands; the row turns uncertain by itself after five minutes and shows in the log.
+  if (error) console.error(`[google-edit] change ${id} could not be finished: ${error.message}`);
+}
+
+/**
+ * The change row is written before anything leaves for Google and finished after the read-back, so the log shows
+ * who asked for what, what Google showed before, and whether Google confirmed it.
+ */
+async function runEdit(db: SupabaseClient, actorId: string, externalId: string, action: GoogleEditAction, requested: Record<string, unknown>,
+  send: () => Promise<GoogleEditResult>, options: CampaignOptions) {
+  const deps = runtime(options);
+  const changeId = await openChange(db, deps.now(), { external_campaign_id: externalId, action, requested, requested_by: actorId });
+  let result: GoogleEditResult;
+  try { result = await send(); }
+  catch (error) {
+    await finishChange(db, deps.now(), changeId, 'rejected', `not_sent: ${error instanceof Error ? error.message : 'refused before sending'}`);
+    editFailure(error);
+  }
+  const status = result.state === 'confirmed' ? 'confirmed' : result.state === 'failed' ? 'rejected' : 'uncertain';
+  await finishChange(db, deps.now(), changeId, status, result.state === 'confirmed' ? null : result.reason ?? result.detail ?? null, result.before);
+  if (result.state === 'failed') throw new GoogleCampaignError(502, 'edit_refused', result.reason ? { google_reason: result.reason } : {});
+  if (result.state === 'unknown') throw new GoogleCampaignError(409, 'change_unconfirmed');
+  return { state: 'confirmed' as const, external_id: externalId, change_id: changeId };
+}
+
+/** The edit screen: budget, keywords and ad read live from Google, plus the last ten changes asked for here. */
+export async function googleCampaignEditView(db: SupabaseClient, actorId: string, externalId: string, options: CampaignOptions = {}) {
+  const { deps, object } = await editTarget(db, externalId, options);
+  let live;
+  try { live = await deps.adapter.readEditView(externalId, editContextOf(db, actorId)); } catch (error) { editFailure(error); }
+  const changes = await db.from('app_ad_platform_changes').select('id,action,before,requested,status,reason,created_at,finished_at')
+    .eq('platform', 'google_ads').eq('external_campaign_id', externalId).order('created_at', { ascending: false }).limit(10);
+  if (changes.error) throw new GoogleCampaignError(503, 'campaign_unavailable');
+  return {
+    external_id: externalId,
+    customer_id: live.customerId,
+    status: String(object.status),
+    ends_at: String(object.ends_at),
+    lifetime_budget: Number(object.lifetime_budget),
+    budget: { budget_id: live.budget.budgetId, amount_sar: live.budget.amountSar },
+    ad_group_id: live.adGroupId,
+    keywords: live.keywords.map(keyword => ({
+      criterion_id: keyword.criterionId, text: keyword.text, match_type: keyword.matchType, status: keyword.status, approval_status: keyword.approvalStatus,
+    })),
+    ad: {
+      ad_id: live.ad.adId, headlines: live.ad.headlines, descriptions: live.ad.descriptions, final_url: live.ad.finalUrl,
+      review_status: live.ad.reviewStatus, approval_status: live.ad.approvalStatus,
+    },
+    changes: (changes.data ?? []).map(change => ({
+      id: change.id, action: change.action, status: change.status, reason: change.reason, created_at: change.created_at,
+      finished_at: change.finished_at, before: change.before, requested: change.requested,
+    })),
+  };
+}
+
+/**
+ * Change budget: the campaign's own total (CUSTOM_PERIOD) budget at Google, validated like create (positive SAR,
+ * at most two decimals). A Wassel-paid campaign holds its budget from the wallet, so its budget can't move while
+ * that hold is open (turn-on is off on every company today; this keeps the wallet and Google in step later).
+ */
+export async function changeGoogleBudget(db: SupabaseClient, actorId: string, externalId: string, amountSar: number, options: CampaignOptions = {}) {
+  const { deps, object } = await editTarget(db, externalId, options);
+  const holds = await db.from('app_ad_holds').select('id').eq('platform', 'google_ads').eq('campaign_ref', String(object.campaign_ref)).eq('status', 'open').limit(1);
+  if (holds.error) throw new GoogleCampaignError(503, 'hold_unavailable');
+  if ((holds.data ?? []).length) throw new GoogleCampaignError(409, 'budget_hold_open');
+  const result = await runEdit(db, actorId, externalId, 'budget', { lifetime_budget: amountSar },
+    () => deps.adapter.setLifetimeBudget(externalId, amountSar, editContextOf(db, actorId)), options);
+  return { ...result, lifetime_budget: amountSar };
+}
+
+export async function addGoogleKeywords(db: SupabaseClient, actorId: string, externalId: string, keywords: { text: string; match_type: 'EXACT' | 'PHRASE' | 'BROAD' }[], options: CampaignOptions = {}) {
+  const { deps } = await editTarget(db, externalId, options);
+  return runEdit(db, actorId, externalId, 'keyword_add', { keywords },
+    () => deps.adapter.addKeywords(externalId, keywords.map(keyword => ({ text: keyword.text, matchType: keyword.match_type })), editContextOf(db, actorId)), options);
+}
+
+export async function setGoogleKeywordStatus(db: SupabaseClient, actorId: string, externalId: string, criterionId: string, status: 'ENABLED' | 'PAUSED', options: CampaignOptions = {}) {
+  const { deps } = await editTarget(db, externalId, options);
+  return runEdit(db, actorId, externalId, status === 'PAUSED' ? 'keyword_pause' : 'keyword_enable', { criterion_id: criterionId, status },
+    () => deps.adapter.setKeywordStatus(externalId, criterionId, status, editContextOf(db, actorId)), options);
+}
+
+export async function removeGoogleKeyword(db: SupabaseClient, actorId: string, externalId: string, criterionId: string, options: CampaignOptions = {}) {
+  const { deps } = await editTarget(db, externalId, options);
+  return runEdit(db, actorId, externalId, 'keyword_remove', { criterion_id: criterionId },
+    () => deps.adapter.removeKeyword(externalId, criterionId, editContextOf(db, actorId)), options);
+}
+
+/** Ad text edit. Google reviews an edited ad again before it can show; the screen says so. */
+export async function editGoogleAd(db: SupabaseClient, actorId: string, externalId: string, adId: string, copy: { headlines: string[]; descriptions: string[] }, options: CampaignOptions = {}) {
+  const { deps } = await editTarget(db, externalId, options);
+  return runEdit(db, actorId, externalId, 'ad_edit', { ad_id: adId, headlines: copy.headlines, descriptions: copy.descriptions },
+    () => deps.adapter.updateAd(externalId, adId, copy, editContextOf(db, actorId)), options);
 }

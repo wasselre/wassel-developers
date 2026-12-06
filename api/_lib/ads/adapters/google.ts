@@ -1,5 +1,5 @@
 // Platform contract: docs/marketing/platforms/google-ads.md §§2–8. Published-spec fakes only.
-import { microUnitsToSar, sarToMicroUnits } from '../currency.js';
+import { microUnitsToSar, sarToMicroUnits, sarToMinorUnits } from '../currency.js';
 import { beforeActivate as billBeforeActivate, type ActivationBillingInput, type BillingHold } from '../billing.js';
 import { connectionToken, createSocialConnectionRequest, permitsSocialAccount } from '../../socialConnections/index.js';
 import { freshConnectionToken, RefreshConnectionError } from '../../connect/freshToken.js';
@@ -21,9 +21,76 @@ export type GoogleCampaignStatusResult =
   | { state: 'confirmed'; status: 'PAUSED' | 'ENABLED'; detail?: string }
   | { state: 'failed' | 'unknown'; detail?: string };
 
+export const GOOGLE_MATCH_TYPES = ['EXACT', 'PHRASE', 'BROAD'] as const;
+export type GoogleMatchType = (typeof GOOGLE_MATCH_TYPES)[number];
+
+/**
+ * The limits a Wassel Search campaign keeps, the same for create and for edits: Google's responsive search ad
+ * takes 3–15 headlines of up to 30 characters and 2–4 descriptions of up to 90; a keyword is up to 80 characters.
+ * Wassel's create takes 1–20 keywords, so an edited ad group keeps between 1 and 20 too.
+ */
+export const GOOGLE_SEARCH_LIMITS = Object.freeze({
+  keywords: 20, keywordLength: 80,
+  headlinesMin: 3, headlinesMax: 15, headlineLength: 30,
+  descriptionsMin: 2, descriptionsMax: 4, descriptionLength: 90,
+});
+
+export interface GoogleKeywordInput { text: string; matchType: GoogleMatchType }
+export interface GoogleKeyword extends GoogleKeywordInput {
+  criterionId: string;
+  status: 'ENABLED' | 'PAUSED';
+  approvalStatus: string | null;
+}
+export interface GoogleSearchAd {
+  adId: string;
+  headlines: string[];
+  descriptions: string[];
+  finalUrl: string | null;
+  reviewStatus: string | null;
+  approvalStatus: string | null;
+}
+/** What the edit screen shows, read live from Google. */
+export interface GoogleCampaignEditView {
+  externalCampaignId: string;
+  customerId: string;
+  budget: { budgetId: string; amountSar: number };
+  adGroupId: string;
+  keywords: GoogleKeyword[];
+  ad: GoogleSearchAd;
+}
+/**
+ * confirmed: Google answered and the read-back shows the change. failed: Google refused it, nothing changed.
+ * unknown: it may have reached Google, but the read-back doesn't show it. `before` is what Google showed just before
+ * the request was sent (for the change log); `reason` is Google's own words for a refusal.
+ */
+export interface GoogleEditResult {
+  state: 'confirmed' | 'failed' | 'unknown';
+  detail?: string;
+  reason?: string;
+  before?: Record<string, unknown>;
+}
+
+/**
+ * An edit refused before anything was sent to Google, because the campaign at Google is not the shape Wassel made
+ * (a shared or daily budget, more or fewer than one ad group or ad, a budget swapped outside Wassel) or the request
+ * does not fit it (an unknown keyword or ad, a duplicate keyword, the keyword limit, the last keyword).
+ */
+export class GoogleEditRefusal extends Error {
+  constructor(readonly code: string, message = code) {
+    super(message);
+    this.name = 'GoogleEditRefusal';
+  }
+}
+
 export interface GoogleAdsAdapter extends AdsAdapter {
   changeStatus(id: string, ctx: AdsAdapterContext, status: 'PAUSED' | 'ENABLED'): Promise<GoogleCampaignStatusResult>;
   readStatus(id: string, ctx: AdsAdapterContext): Promise<GoogleCampaignStatusResult>;
+  setLifetimeBudget(id: string, amountSar: number, ctx: AdsAdapterContext): Promise<GoogleEditResult>;
+  readEditView(id: string, ctx: AdsAdapterContext): Promise<GoogleCampaignEditView>;
+  addKeywords(id: string, keywords: GoogleKeywordInput[], ctx: AdsAdapterContext): Promise<GoogleEditResult>;
+  setKeywordStatus(id: string, criterionId: string, status: 'ENABLED' | 'PAUSED', ctx: AdsAdapterContext): Promise<GoogleEditResult>;
+  removeKeyword(id: string, criterionId: string, ctx: AdsAdapterContext): Promise<GoogleEditResult>;
+  updateAd(id: string, adId: string, copy: { headlines: string[]; descriptions: string[] }, ctx: AdsAdapterContext): Promise<GoogleEditResult>;
 }
 
 export const googleCampaignStatusQuery = (id: string) => `SELECT campaign.id, campaign.status FROM campaign WHERE campaign.id = ${id}`;
@@ -57,11 +124,29 @@ export interface GoogleAdsAdapterOptions {
   now?: () => number;
 }
 
-class GoogleProviderError extends Error {
-  constructor(readonly unclear: boolean, message: string) {
+export class GoogleProviderError extends Error {
+  constructor(readonly unclear: boolean, message: string, readonly reason?: string) {
     super(message);
     this.name = 'GoogleProviderError';
   }
+}
+
+/** Google's own words for a refusal (its error code and message), short and on one line, for the person to act on. */
+export function googleRefusalReason(body: unknown): string | undefined {
+  // Google wraps the failure in "error"; the documented key tree shows its inside (code, message, details).
+  const error = Object.keys(record(record(body).error)).length ? record(record(body).error) : record(body);
+  const parts: string[] = [];
+  for (const detail of Array.isArray(error.details) ? error.details : []) {
+    for (const item of Array.isArray(record(detail).errors) ? record(detail).errors as unknown[] : []) {
+      const code = Object.values(record(record(item).errorCode)).find(value => typeof value === 'string');
+      const message = record(item).message;
+      const text = [code, typeof message === 'string' ? message : ''].filter(Boolean).join(': ');
+      if (text) parts.push(text);
+    }
+  }
+  if (!parts.length && typeof error.message === 'string') parts.push(error.message);
+  const reason = parts.join(' · ').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return reason ? reason.slice(0, 240) : undefined;
 }
 
 export async function googleAdsTransport(request: GoogleTransportRequest): Promise<GoogleTransportResponse> {
@@ -257,6 +342,103 @@ function results(body: unknown): Record<string, unknown>[] {
   return Array.isArray(record(body).results) ? record(body).results as Record<string, unknown>[] : [];
 }
 
+/** The budget id in customers/<customer>/campaignBudgets/<id>, only when it belongs to that customer. */
+function budgetIdOf(resourceName: unknown, customer: string): string | null {
+  const match = typeof resourceName === 'string' ? resourceName.match(/^customers\/(\d+)\/campaignBudgets\/(\d{1,20})$/) : null;
+  return match && match[1] === customer ? match[2]! : null;
+}
+
+/** The atomic create answers in operation order, and the first operation is the campaign budget. */
+function createdBudgetId(body: unknown, customer: string): string | null {
+  const responses = record(body).mutateOperationResponses;
+  return Array.isArray(responses) ? budgetIdOf(record(record(responses[0]).campaignBudgetResult).resourceName, customer) : null;
+}
+
+function matchType(value: unknown): GoogleMatchType {
+  if (typeof value !== 'string' || !(GOOGLE_MATCH_TYPES as readonly string[]).includes(value)) throw new Error('Google keyword match type is invalid.');
+  return value as GoogleMatchType;
+}
+
+/** Keywords to add: 1–20 per request, each up to 80 characters, no two the same. */
+export function googleKeywordInputs(value: unknown): GoogleKeywordInput[] {
+  if (!Array.isArray(value) || value.length < 1 || value.length > GOOGLE_SEARCH_LIMITS.keywords) throw new Error(`Add 1–${GOOGLE_SEARCH_LIMITS.keywords} Google keywords at a time.`);
+  const keywords = value.map(item => {
+    const keyword = record(item);
+    return { text: requiredText(keyword.text, 'Google keyword', GOOGLE_SEARCH_LIMITS.keywordLength), matchType: matchType(keyword.matchType ?? keyword.match_type) };
+  });
+  if (new Set(keywords.map(keywordKey)).size !== keywords.length) throw new Error('The same Google keyword appears twice.');
+  return keywords;
+}
+
+/** Google treats keywords without regard to letter case or repeated spaces. */
+function keywordKey(keyword: GoogleKeywordInput): string {
+  return `${keyword.matchType}:${keyword.text.toLocaleLowerCase('en').replace(/\s+/g, ' ')}`;
+}
+
+/** The ad copy, with the same counts and lengths as create. */
+export function googleAdCopy(copy: { headlines: unknown; descriptions: unknown }): { headlines: string[]; descriptions: string[] } {
+  const limits = GOOGLE_SEARCH_LIMITS;
+  return {
+    headlines: texts(copy.headlines, 'Google responsive Search headlines', limits.headlinesMin, limits.headlinesMax, limits.headlineLength),
+    descriptions: texts(copy.descriptions, 'Google responsive Search descriptions', limits.descriptionsMin, limits.descriptionsMax, limits.descriptionLength),
+  };
+}
+
+function sameTexts(a: string[], b: string[]): boolean {
+  return a.length === b.length && [...a].sort().join('\n') === [...b].sort().join('\n');
+}
+
+const keywordQuery = (id: string) => 'SELECT ad_group.id, ad_group_criterion.criterion_id, ad_group_criterion.status, ad_group_criterion.keyword.text, '
+  + 'ad_group_criterion.keyword.match_type, ad_group_criterion.approval_status FROM ad_group_criterion '
+  + `WHERE campaign.id = ${id} AND ad_group_criterion.type = 'KEYWORD' AND ad_group_criterion.negative = FALSE AND ad_group_criterion.status IN ('ENABLED', 'PAUSED')`;
+const adGroupQuery = (id: string) => `SELECT ad_group.id, ad_group.status FROM ad_group WHERE campaign.id = ${id} AND ad_group.status IN ('ENABLED', 'PAUSED')`;
+const adQuery = (id: string) => 'SELECT ad_group.id, ad_group_ad.status, ad_group_ad.ad.id, ad_group_ad.ad.type, ad_group_ad.ad.final_urls, '
+  + 'ad_group_ad.ad.responsive_search_ad.headlines, ad_group_ad.ad.responsive_search_ad.descriptions, '
+  + 'ad_group_ad.policy_summary.review_status, ad_group_ad.policy_summary.approval_status FROM ad_group_ad '
+  + `WHERE campaign.id = ${id} AND ad_group_ad.status IN ('ENABLED', 'PAUSED') AND ad_group_ad.ad.type = 'RESPONSIVE_SEARCH_AD'`;
+export const googleCampaignBudgetQuery = (id: string) => 'SELECT campaign.id, campaign.campaign_budget, campaign_budget.id, campaign_budget.period, '
+  + `campaign_budget.total_amount_micros, campaign_budget.explicitly_shared FROM campaign WHERE campaign.id = ${id}`;
+const budgetReadBackQuery = (budgetId: string) => `SELECT campaign_budget.id, campaign_budget.total_amount_micros FROM campaign_budget WHERE campaign_budget.id = ${budgetId}`;
+
+function optionalString(value: unknown): string | null {
+  return typeof value === 'string' && value ? value : null;
+}
+
+function parseKeywords(rows: Record<string, unknown>[]): (GoogleKeyword & { adGroupId: string })[] {
+  return rows.map(row => {
+    const criterion = record(row.adGroupCriterion);
+    const keyword = record(criterion.keyword);
+    const criterionId = String(criterion.criterionId ?? '');
+    const adGroupId = String(record(row.adGroup).id ?? '');
+    const status = criterion.status;
+    if (!/^\d{1,20}$/.test(criterionId) || !/^\d{1,20}$/.test(adGroupId) || (status !== 'ENABLED' && status !== 'PAUSED') || typeof keyword.text !== 'string'
+      || !(GOOGLE_MATCH_TYPES as readonly unknown[]).includes(keyword.matchType)) {
+      throw new GoogleProviderError(true, 'Google returned a keyword Wassel could not read.');
+    }
+    return {
+      criterionId, adGroupId, text: keyword.text, matchType: keyword.matchType as GoogleMatchType, status,
+      approvalStatus: optionalString(criterion.approvalStatus),
+    };
+  });
+}
+
+function parseAds(rows: Record<string, unknown>[]): GoogleSearchAd[] {
+  return rows.map(row => {
+    const groupAd = record(row.adGroupAd);
+    const ad = record(groupAd.ad);
+    const search = record(ad.responsiveSearchAd);
+    const assetTexts = (value: unknown) => (Array.isArray(value) ? value : []).map(asset => record(asset).text).filter((text): text is string => typeof text === 'string');
+    const adId = String(ad.id ?? '');
+    if (!/^\d{1,20}$/.test(adId)) throw new GoogleProviderError(true, 'Google returned an ad Wassel could not read.');
+    const policy = record(groupAd.policySummary);
+    const finalUrls = Array.isArray(ad.finalUrls) ? ad.finalUrls : [];
+    return {
+      adId, headlines: assetTexts(search.headlines), descriptions: assetTexts(search.descriptions),
+      finalUrl: optionalString(finalUrls[0]), reviewStatus: optionalString(policy.reviewStatus), approvalStatus: optionalString(policy.approvalStatus),
+    };
+  });
+}
+
 export function createGoogleAdsAdapter(options: GoogleAdsAdapterOptions = {}): GoogleAdsAdapter {
   const enabled = options.enabled ?? (() => adPlatformEnabled('google_ads', 'ads'));
   const transport = options.transport ?? googleAdsTransport;
@@ -296,7 +478,7 @@ export function createGoogleAdsAdapter(options: GoogleAdsAdapterOptions = {}): G
     try { response = await transport({ url: url.href, token: account.token, ...(account.managerId ? { managerId: account.managerId } : {}), body }); }
     catch { throw new GoogleProviderError(true, 'Google Ads did not give a clear answer. Reconcile the existing request before any retry.'); }
     if (response.status >= 500 || response.status === 429 || response.body === null) throw new GoogleProviderError(true, 'Google Ads did not confirm the outcome. No second create will be sent.');
-    if (response.status < 200 || response.status >= 300 || record(response.body).error) throw new GoogleProviderError(false, 'Google Ads refused this request. Review access, budget, schedule and ad content.');
+    if (response.status < 200 || response.status >= 300 || record(response.body).error) throw new GoogleProviderError(false, 'Google Ads refused this request. Review access, budget, schedule and ad content.', googleRefusalReason(response.body));
     return response;
   }
 
@@ -392,6 +574,212 @@ export function createGoogleAdsAdapter(options: GoogleAdsAdapterOptions = {}): G
     return rows.sort((a, b) => a.day.localeCompare(b.day));
   }
 
+  async function searchAll(account: GoogleAccount, ctx: AdsAdapterContext, query: string): Promise<Record<string, unknown>[]> {
+    const rows: Record<string, unknown>[] = [];
+    let pageToken = '';
+    let pages = 0;
+    do {
+      const response = await call(account, ctx, `/customers/${account.externalId}/googleAds:search`, { query, ...(pageToken ? { pageToken } : {}) });
+      rows.push(...results(response.body));
+      pageToken = typeof record(response.body).nextPageToken === 'string' ? record(response.body).nextPageToken as string : '';
+      if (++pages > 20) throw new GoogleProviderError(true, 'Google returned too many pages.');
+    } while (pageToken);
+    return rows;
+  }
+
+  /** Edits use the customer's own Google sign-in (never the manager fallback) on a campaign Wassel created. */
+  async function editTarget(id: string, ctx: AdsAdapterContext): Promise<{ object: AdPlatformObject; account: GoogleAccount }> {
+    const object = await campaignObject(id, ctx);
+    return { object, account: await resolve(object.parent!, ctx) };
+  }
+
+  /**
+   * The campaign's own total budget at Google. It must be the CUSTOM_PERIOD budget Wassel created, not shared, and
+   * the same one Wassel kept. A campaign made before budgets were kept has it looked up here once and saved.
+   */
+  async function liveBudget(object: AdPlatformObject, account: GoogleAccount, ctx: AdsAdapterContext): Promise<{ budgetId: string; resourceName: string; micros: number }> {
+    const id = object.external_id!;
+    const rows = (await searchAll(account, ctx, googleCampaignBudgetQuery(id))).filter(row => String(record(row.campaign).id ?? '') === id);
+    if (rows.length !== 1) throw new GoogleProviderError(true, 'Google did not return exactly one campaign budget.');
+    const budgetId = budgetIdOf(record(rows[0]!.campaign).campaignBudget, account.externalId);
+    const budget = record(rows[0]!.campaignBudget);
+    if (!budgetId || String(budget.id ?? budgetId) !== budgetId) throw new GoogleProviderError(true, 'Google returned no budget for this campaign.');
+    if (budget.period !== 'CUSTOM_PERIOD' || budget.explicitlyShared === true) {
+      throw new GoogleEditRefusal('budget_not_campaign_total', 'The campaign no longer spends from its own total budget at Google.');
+    }
+    if (object.budget_external_id && object.budget_external_id !== budgetId) {
+      throw new GoogleEditRefusal('budget_changed_outside', 'The campaign spends from a different budget than the one Wassel created.');
+    }
+    let micros: number;
+    try { micros = nonNegativeInteger(budget.totalAmountMicros, 'Google total budget'); }
+    catch { throw new GoogleProviderError(true, 'Google returned a budget amount Wassel could not read.'); }
+    if (!object.budget_external_id) {
+      try { await objects(ctx).update(object.request_key, { budget_external_id: budgetId }); }
+      catch { /* Looked up from Google again on the next edit. */ }
+    }
+    return { budgetId, resourceName: `customers/${account.externalId}/campaignBudgets/${budgetId}`, micros };
+  }
+
+  function onlyAdGroup(rows: Record<string, unknown>[]): string {
+    const ids = [...new Set(rows.map(row => String(record(row.adGroup).id ?? '')))];
+    if (ids.length !== 1 || !/^\d{1,20}$/.test(ids[0]!)) {
+      throw new GoogleEditRefusal('campaign_shape_changed', 'The campaign no longer has exactly one ad group at Google.');
+    }
+    return ids[0]!;
+  }
+
+  async function liveKeywords(id: string, account: GoogleAccount, ctx: AdsAdapterContext) {
+    return parseKeywords(await searchAll(account, ctx, keywordQuery(id)));
+  }
+
+  async function liveAd(id: string, account: GoogleAccount, ctx: AdsAdapterContext): Promise<GoogleSearchAd> {
+    const ads = parseAds(await searchAll(account, ctx, adQuery(id)));
+    if (ads.length !== 1) throw new GoogleEditRefusal('campaign_shape_changed', 'The campaign no longer has exactly one responsive search ad at Google.');
+    return ads[0]!;
+  }
+
+  /** A failure while sending: a clear refusal changed nothing; anything else may have reached Google. */
+  function sendFailure(error: unknown): GoogleEditResult {
+    if (error instanceof GoogleProviderError && !error.unclear) return { state: 'failed', detail: error.message, ...(error.reason ? { reason: error.reason } : {}) };
+    return { state: 'unknown', detail: error instanceof Error ? error.message : 'Google did not confirm the change.' };
+  }
+
+  /** Every edit is read back from Google before Wassel calls it done. */
+  async function readBack(check: () => Promise<string | null>): Promise<GoogleEditResult> {
+    let problem: string | null;
+    try { problem = await check(); }
+    catch { return { state: 'unknown', detail: 'Google answered, but the change could not be read back. Open the campaign again to check it.' }; }
+    return problem ? { state: 'unknown', detail: problem } : { state: 'confirmed' };
+  }
+
+  async function setLifetimeBudget(id: string, amountSar: number, ctx: AdsAdapterContext): Promise<GoogleEditResult> {
+    assertEnabled('setLifetimeBudget');
+    const sar = sarNumber(amountSar);
+    const micros = sarToMinorUnits(String(sar)) * 10_000;
+    const { object, account } = await editTarget(id, ctx);
+    const budget = await liveBudget(object, account, ctx);
+    const keep = async () => {
+      if (Number(object.lifetime_budget) === microUnitsToSar(micros)) return null;
+      try { await objects(ctx).update(object.request_key, { lifetime_budget: microUnitsToSar(micros) }); return null; }
+      catch { return 'Google shows the new budget, but Wassel could not save it. Open the campaign again.'; }
+    };
+    const before = { budget_id: budget.budgetId, amount_sar: microUnitsToSar(budget.micros) };
+    if (budget.micros === micros) return { ...await readBack(keep), before };
+    try {
+      await call(account, ctx, `/customers/${account.externalId}/campaignBudgets:mutate`, {
+        operations: [{ update: { resourceName: budget.resourceName, totalAmountMicros: String(micros) }, updateMask: 'totalAmountMicros' }],
+      });
+    } catch (error) { return { ...sendFailure(error), before }; }
+    return { ...await readBack(async () => {
+      const live = (await searchAll(account, ctx, budgetReadBackQuery(budget.budgetId))).map(row => record(row.campaignBudget))
+        .filter(item => String(item.id ?? '') === budget.budgetId);
+      if (live.length !== 1 || String(live[0]!.totalAmountMicros ?? '') !== String(micros)) return 'Google answered, but its budget does not show the new amount yet.';
+      return keep();
+    }), before };
+  }
+
+  async function readEditView(id: string, ctx: AdsAdapterContext): Promise<GoogleCampaignEditView> {
+    assertEnabled('readEditView');
+    const { object, account } = await editTarget(id, ctx);
+    const [budget, groups, current, ad] = await Promise.all([
+      liveBudget(object, account, ctx), searchAll(account, ctx, adGroupQuery(id)), liveKeywords(id, account, ctx), liveAd(id, account, ctx),
+    ]);
+    const adGroupId = onlyAdGroup(groups);
+    if (current.some(keyword => keyword.adGroupId !== adGroupId)) throw new GoogleEditRefusal('campaign_shape_changed', 'Google shows keywords outside the campaign’s ad group.');
+    return {
+      externalCampaignId: id, customerId: account.externalId,
+      budget: { budgetId: budget.budgetId, amountSar: microUnitsToSar(budget.micros) }, adGroupId,
+      keywords: current.map(({ adGroupId: _group, ...keyword }) => keyword), ad,
+    };
+  }
+
+  async function addKeywords(id: string, input: GoogleKeywordInput[], ctx: AdsAdapterContext): Promise<GoogleEditResult> {
+    assertEnabled('addKeywords');
+    const keywords = googleKeywordInputs(input);
+    const { account } = await editTarget(id, ctx);
+    const [groups, current] = await Promise.all([searchAll(account, ctx, adGroupQuery(id)), liveKeywords(id, account, ctx)]);
+    const adGroupId = onlyAdGroup(groups);
+    const existing = new Set(current.map(keywordKey));
+    if (keywords.some(keyword => existing.has(keywordKey(keyword)))) throw new GoogleEditRefusal('keyword_exists', 'That keyword is already in the campaign with the same match type.');
+    if (current.length + keywords.length > GOOGLE_SEARCH_LIMITS.keywords) throw new GoogleEditRefusal('keyword_limit', `A Wassel Search campaign keeps at most ${GOOGLE_SEARCH_LIMITS.keywords} keywords.`);
+    const adGroup = `customers/${account.externalId}/adGroups/${adGroupId}`;
+    const before = { keyword_count: current.length };
+    try {
+      await call(account, ctx, `/customers/${account.externalId}/adGroupCriteria:mutate`, {
+        operations: keywords.map(keyword => ({ create: { adGroup, status: 'ENABLED', keyword: { text: keyword.text, matchType: keyword.matchType } } })),
+      });
+    } catch (error) { return { ...sendFailure(error), before }; }
+    return { ...await readBack(async () => {
+      const after = new Set((await liveKeywords(id, account, ctx)).filter(keyword => keyword.status === 'ENABLED').map(keywordKey));
+      return keywords.every(keyword => after.has(keywordKey(keyword))) ? null : 'Google answered, but not every new keyword shows yet.';
+    }), before };
+  }
+
+  async function keywordTarget(id: string, criterionId: string, ctx: AdsAdapterContext) {
+    if (!/^\d{1,20}$/.test(criterionId)) throw new Error('Google keyword ids are numeric.');
+    const { account } = await editTarget(id, ctx);
+    const current = await liveKeywords(id, account, ctx);
+    const keyword = current.find(item => item.criterionId === criterionId);
+    if (!keyword) throw new GoogleEditRefusal('keyword_not_found', 'That keyword is no longer in the campaign at Google.');
+    const before = { criterion_id: criterionId, text: keyword.text, match_type: keyword.matchType, status: keyword.status };
+    return { account, current, keyword, before, resourceName: `customers/${account.externalId}/adGroupCriteria/${keyword.adGroupId}~${criterionId}` };
+  }
+
+  async function setKeywordStatus(id: string, criterionId: string, status: 'ENABLED' | 'PAUSED', ctx: AdsAdapterContext): Promise<GoogleEditResult> {
+    assertEnabled('setKeywordStatus');
+    if (status !== 'ENABLED' && status !== 'PAUSED') throw new Error('A Google keyword is either turned on or paused.');
+    const { account, keyword, before, resourceName } = await keywordTarget(id, criterionId, ctx);
+    if (keyword.status === status) return { state: 'confirmed', before };
+    try {
+      await call(account, ctx, `/customers/${account.externalId}/adGroupCriteria:mutate`, {
+        operations: [{ update: { resourceName, status }, updateMask: 'status' }],
+      });
+    } catch (error) { return { ...sendFailure(error), before }; }
+    return { ...await readBack(async () => {
+      const after = (await liveKeywords(id, account, ctx)).find(item => item.criterionId === criterionId);
+      return after?.status === status ? null : 'Google answered, but the keyword does not show the new state yet.';
+    }), before };
+  }
+
+  async function removeKeyword(id: string, criterionId: string, ctx: AdsAdapterContext): Promise<GoogleEditResult> {
+    assertEnabled('removeKeyword');
+    const { account, current, before, resourceName } = await keywordTarget(id, criterionId, ctx);
+    if (current.length <= 1) throw new GoogleEditRefusal('last_keyword', 'A Search campaign keeps at least one keyword.');
+    try {
+      await call(account, ctx, `/customers/${account.externalId}/adGroupCriteria:mutate`, { operations: [{ remove: resourceName }] });
+    } catch (error) { return { ...sendFailure(error), before }; }
+    return { ...await readBack(async () => (await liveKeywords(id, account, ctx)).some(item => item.criterionId === criterionId)
+      ? 'Google answered, but the keyword still shows.' : null), before };
+  }
+
+  async function updateAd(id: string, adId: string, copy: { headlines: string[]; descriptions: string[] }, ctx: AdsAdapterContext): Promise<GoogleEditResult> {
+    assertEnabled('updateAd');
+    const next = googleAdCopy(copy);
+    if (!/^\d{1,20}$/.test(adId)) throw new Error('Google ad ids are numeric.');
+    const { account } = await editTarget(id, ctx);
+    const current = await liveAd(id, account, ctx);
+    if (current.adId !== adId) throw new GoogleEditRefusal('ad_not_found', 'That ad is no longer the campaign’s ad at Google.');
+    const before = { ad_id: adId, headlines: current.headlines, descriptions: current.descriptions };
+    if (sameTexts(current.headlines, next.headlines) && sameTexts(current.descriptions, next.descriptions)) return { state: 'confirmed', before };
+    try {
+      // AdService updates the responsive search ad in place: same ad id, and Google reviews the new text again.
+      await call(account, ctx, `/customers/${account.externalId}/ads:mutate`, {
+        operations: [{
+          update: {
+            resourceName: `customers/${account.externalId}/ads/${adId}`,
+            responsiveSearchAd: { headlines: next.headlines.map(text => ({ text })), descriptions: next.descriptions.map(text => ({ text })) },
+          },
+          updateMask: 'responsiveSearchAd.headlines,responsiveSearchAd.descriptions',
+        }],
+      });
+    } catch (error) { return { ...sendFailure(error), before }; }
+    return { ...await readBack(async () => {
+      const after = await liveAd(id, account, ctx);
+      return after.adId === adId && sameTexts(after.headlines, next.headlines) && sameTexts(after.descriptions, next.descriptions)
+        ? null : 'Google answered, but the ad does not show the new text yet.';
+    }), before };
+  }
+
   return {
     platform: 'google_ads',
     changeStatus,
@@ -418,13 +806,20 @@ export function createGoogleAdsAdapter(options: GoogleAdsAdapterOptions = {}): G
         return { state: claimed.object.status === 'refused' ? 'failed' : 'unknown', ...(claimed.object.external_id ? { externalCampaignId: claimed.object.external_id } : {}), detail: 'The atomic Google campaign request already has a durable checkpoint. It will not be created again.' };
       }
       try {
-        await call(account, ctx, `/customers/${id}/googleAds:mutate`, body);
-        const response = await call(account, ctx, `/customers/${id}/googleAds:search`, { query: `SELECT campaign.id, campaign.name, campaign.status FROM campaign WHERE campaign.name = '${name.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'` });
+        const created = await call(account, ctx, `/customers/${id}/googleAds:mutate`, body);
+        const response = await call(account, ctx, `/customers/${id}/googleAds:search`, { query: `SELECT campaign.id, campaign.name, campaign.status, campaign.campaign_budget FROM campaign WHERE campaign.name = '${name.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'` });
         const matches = results(response.body).filter(result => record(record(result).campaign).name === name && record(record(result).campaign).status === 'PAUSED');
         if (matches.length !== 1) throw new GoogleProviderError(true, 'Google did not identify exactly one created campaign. Reconcile it before any retry.');
         const externalId = String(record(matches[0]!.campaign).id ?? '');
         if (!/^\d+$/.test(externalId)) throw new GoogleProviderError(true, 'Google returned no valid campaign id. Reconcile the atomic request before any retry.');
         await objects(ctx).update(key, { external_id: externalId, status: 'PAUSED' });
+        // Keep the campaign's own budget so "Change budget" can find it. The campaign read names it; the atomic
+        // create's first answer is the same budget. A miss here is looked up again on the first edit.
+        const budgetId = budgetIdOf(record(matches[0]!.campaign).campaignBudget, id) ?? createdBudgetId(created.body, id);
+        if (budgetId) {
+          try { await objects(ctx).update(key, { budget_external_id: budgetId }); }
+          catch { /* The campaign is confirmed; the budget is looked up from Google on its first edit. */ }
+        }
         return { state: 'confirmed', externalCampaignId: externalId };
       } catch (error) {
         const unclear = !(error instanceof GoogleProviderError) || error.unclear;
@@ -445,11 +840,12 @@ export function createGoogleAdsAdapter(options: GoogleAdsAdapterOptions = {}): G
       assertEnabled('pause');
       return changeStatus(id, ctx, 'PAUSED');
     },
-    async setLifetimeBudget() {
-      assertEnabled('setLifetimeBudget');
-      // SPEC GAP: the campaign's concrete budget resource is not retained by the reviewed atomic create response.
-      throw new AdapterNotEnabled('google_ads', 'setLifetimeBudget');
-    },
+    setLifetimeBudget,
+    readEditView,
+    addKeywords,
+    setKeywordStatus,
+    removeKeyword,
+    updateAd,
     async readSpend(id, range, ctx) {
       assertEnabled('readSpend');
       return spend(id, range, ctx);

@@ -134,7 +134,8 @@ function snapchatAdsRoute(url: URL, method: string): string | null | false {
 function googleAdsRoute(url: URL, method: string): string | null | false {
   if (url.origin !== 'https://googleads.googleapis.com' || method !== 'POST' || url.search) return false;
   if (/^\/v26\/customers\/\d+:createCustomerClient$/.test(url.pathname)) return null;
-  const customer = url.pathname.match(/^\/v26\/customers\/(\d+)\/(googleAds:(?:mutate|search)|campaigns:mutate|campaignBudgets:mutate)$/);
+  // adGroupCriteria and ads: keyword and responsive search ad edits on a campaign Wassel created (6 Dec 2026).
+  const customer = url.pathname.match(/^\/v26\/customers\/(\d+)\/(googleAds:(?:mutate|search)|campaigns:mutate|campaignBudgets:mutate|adGroupCriteria:mutate|ads:mutate)$/);
   return customer?.[1] ?? false;
 }
 

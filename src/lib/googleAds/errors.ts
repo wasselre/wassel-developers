@@ -62,6 +62,20 @@ const REFUSALS: Record<string, Pair> = {
   invalid_daily_spend: ['أرقام الإنفاق اليومية غير صالحة. لم تُسجّل تسوية جديدة.', 'The daily spend figures are invalid. No new settlement was recorded.'],
   insights_unavailable: ['تعذر حفظ أرقام Google اليومية. أعد التحديث.', 'Google’s daily figures could not be saved. Update again.'],
   preflight_blocked: ['لم تجتز الحملة فحص الإعلان. راجع النص والرابط قبل تشغيلها.', 'The campaign did not pass the advertising check. Review its copy and landing page before turning it on.'],
+  campaign_not_editable: ['لا يمكن تعديل هذه الحملة الآن: تُعدَّل الحملة المتوقفة أو العاملة فقط قبل يومها الأخير. لم يتغير شيء.', 'This campaign can’t be edited now: only a paused or running campaign can be edited, before its last day ends. Nothing changed.'],
+  budget_hold_open: ['هذه الحملة تحجز ميزانيتها من محفظتك، فلا تتغير الميزانية ما دام الحجز مفتوحاً. لم يتغير شيء.', 'This campaign holds its budget from your wallet, so the budget can’t change while that hold is open. Nothing changed.'],
+  change_in_progress: ['تعديل آخر على هذه الحملة ما زال ينتظر رد Google. انتظر قليلاً ثم أعد فتح الحملة.', 'Another change to this campaign is still waiting for Google’s answer. Wait a moment, then open the campaign again.'],
+  change_not_recorded: ['تعذر تسجيل التعديل، فلم يُرسل إلى Google. أعد المحاولة.', 'The change could not be recorded, so it was not sent to Google. Try again.'],
+  change_unconfirmed: ['أُرسل التعديل لكن لم تتأكد نتيجته في Google بعد. أعد فتح الحملة لترى ما لدى Google قبل أي تعديل آخر.', 'The change was sent, but Google hasn’t confirmed it yet. Open the campaign again to see what Google has before changing anything else.'],
+  edit_refused: ['رفضت Google هذا التعديل، ولم يتغير شيء.', 'Google refused this change, and nothing changed.'],
+  budget_not_campaign_total: ['لم تعد هذه الحملة تصرف من ميزانيتها الكلية الخاصة في Google، فلا تغيّرها وصل. عدّلها من Google Ads.', 'This campaign no longer spends from its own total budget at Google, so Wassel won’t change it. Change it in Google Ads.'],
+  budget_changed_outside: ['رُبطت هذه الحملة بميزانية أخرى خارج وصل، فلا تغيّرها وصل. راجعها في Google Ads.', 'This campaign was moved to a different budget outside Wassel, so Wassel won’t change it. Check it in Google Ads.'],
+  campaign_shape_changed: ['تغيّرت هذه الحملة في Google Ads (لم تعد فيها مجموعة إعلانية واحدة وإعلان واحد)، فلا تعدّلها وصل. عدّلها من Google Ads.', 'This campaign was changed in Google Ads (it no longer has one ad group and one ad), so Wassel won’t edit it. Edit it in Google Ads.'],
+  keyword_exists: ['هذه الكلمة المفتاحية موجودة في الحملة بنوع المطابقة نفسه.', 'That keyword is already in the campaign with the same match type.'],
+  keyword_limit: ['تحتفظ حملة وصل بـ 20 كلمة مفتاحية كحد أقصى. احذف كلمة قبل إضافة أخرى.', 'A Wassel campaign keeps at most 20 keywords. Remove one before adding more.'],
+  keyword_not_found: ['لم تعد هذه الكلمة المفتاحية في الحملة لدى Google. أعد فتح الحملة.', 'That keyword is no longer in the campaign at Google. Open the campaign again.'],
+  last_keyword: ['تحتاج حملة البحث كلمة مفتاحية واحدة على الأقل، فلا يمكن حذف آخر كلمة. يمكنك إيقافها بدلاً من ذلك.', 'A Search campaign needs at least one keyword, so the last one can’t be removed. You can pause it instead.'],
+  ad_not_found: ['لم يعد هذا الإعلان هو إعلان الحملة لدى Google. أعد فتح الحملة.', 'That ad is no longer the campaign’s ad at Google. Open the campaign again.'],
   invalid_request: ['بعض الحقول غير مكتملة أو غير صالحة. راجعها ثم أعد المحاولة.', 'Some fields are incomplete or invalid. Review them and try again.'],
   invalid_json: ['تعذر قراءة الطلب. أعد تحميل الصفحة ثم حاول مرة أخرى.', 'The request could not be read. Reload the page and try again.'],
   body_too_large: ['الطلب أكبر من الحد المسموح. اختصر النصوص ثم أعد المحاولة.', 'The request is too large. Shorten the text and try again.'],
@@ -99,6 +113,10 @@ export function googleAdsErrorText(error: unknown, ar: boolean): string {
   if (error instanceof GoogleRequestError && error.code === 'enable_refused' && error.holdKept) return ar
     ? 'رفضت Google تشغيل الحملة، لكن لم تتأكد وصل من إلغاء الحجز. الحجز باقٍ؛ راجع المحفظة قبل إعادة المحاولة.'
     : 'Google refused to turn on the campaign, but Wassel could not confirm releasing the hold. The hold remains; review the wallet before retrying.';
+  if (error instanceof GoogleRequestError && error.code === 'edit_refused' && typeof error.details.google_reason === 'string' && error.details.google_reason) {
+    // Google's own words, as it sent them (English), so the person knows what to fix.
+    return `${ar ? REFUSALS.edit_refused![0] : REFUSALS.edit_refused![1]} ${ar ? 'سبب Google:' : 'Google’s reason:'} ${error.details.google_reason}`;
+  }
   const pair = error instanceof GoogleRequestError && error.status === 403 ? REFUSALS.permission_required!
     : error instanceof GoogleRequestError && error.status === 401 ? REFUSALS.sign_in_required!
       : error instanceof GoogleRequestError ? REFUSALS[error.code] : undefined;

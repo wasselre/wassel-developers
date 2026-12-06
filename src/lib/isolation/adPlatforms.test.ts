@@ -152,6 +152,21 @@ describe('Google, LinkedIn and X reviewed routes', () => {
     await expect(permitsAdPlatform(new URL('https://googleads.googleapis.com/v26/customers/9988776655:createCustomerClient'), 'POST', { ...gate, accountExternalId: undefined })).resolves.toBe(true);
   });
 
+  it('allows the campaign edit services (budget, keywords, ad) only for the registered customer', async () => {
+    // The registry knows only customer 1234567890; the path's customer is what it is asked about.
+    const gate = { ...options('google_ads', 'ads'), accountExternalId: undefined, permitAccount: vi.fn(async (_platform: string, id: string) => id === '1234567890') };
+    for (const service of ['campaignBudgets:mutate', 'adGroupCriteria:mutate', 'ads:mutate']) {
+      await expect(permitsAdPlatform(new URL(`https://googleads.googleapis.com/v26/customers/1234567890/${service}`), 'POST', gate)).resolves.toBe(true);
+      await expect(permitsAdPlatform(new URL(`https://googleads.googleapis.com/v26/customers/5555555555/${service}`), 'POST', gate)).resolves.toBe(false);
+      await expect(permitsAdPlatform(new URL(`https://googleads.googleapis.com/v26/customers/1234567890/${service}`), 'GET', gate)).resolves.toBe(false);
+      await expect(permitsAdPlatform(new URL(`https://googleads.googleapis.com/v26/customers/1234567890/${service}?validateOnly=true`), 'POST', gate)).resolves.toBe(false);
+    }
+    // Other services stay closed: ad group ads, assets and the ad group itself are not edited by Wassel.
+    for (const service of ['adGroupAds:mutate', 'assets:mutate', 'adGroups:mutate', 'ads:get']) {
+      await expect(permitsAdPlatform(new URL(`https://googleads.googleapis.com/v26/customers/1234567890/${service}`), 'POST', gate)).resolves.toBe(false);
+    }
+  });
+
   it('binds LinkedIn routes and rejects unexpected upload or analytics parameters', async () => {
     const gate = options('linkedin', 'organic');
     await expect(permitsAdPlatform(new URL('https://api.linkedin.com/rest/images?action=initializeUpload'), 'POST', gate)).resolves.toBe(true);

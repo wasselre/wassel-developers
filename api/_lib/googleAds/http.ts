@@ -9,7 +9,10 @@ import { AdsBillingError } from '../ads/billing.js';
 import { AdsProtectionError } from '../ads/protection.js';
 import { PreflightBlocked } from '../marketingCompliance/assertPreflight.js';
 import { httpsUrl } from '../ads/adapters/direct.js';
-import { activateGoogleCampaign, createPausedGoogleCampaign, endGoogleCampaign, GoogleCampaignError, googleCampaignsView, pauseGoogleCampaign, recheckGoogleCampaign } from './campaigns.js';
+import {
+  activateGoogleCampaign, addGoogleKeywords, changeGoogleBudget, createPausedGoogleCampaign, editGoogleAd, endGoogleCampaign, GoogleCampaignError,
+  googleCampaignEditView, googleCampaignsView, pauseGoogleCampaign, recheckGoogleCampaign, removeGoogleKeyword, setGoogleKeywordStatus,
+} from './campaigns.js';
 import { googleBillingService, GoogleBillingError } from './billingLink.js';
 import { GoogleCustomerError } from './account.js';
 import { ManagerTokenError } from './managerToken.js';
@@ -23,9 +26,13 @@ const VIEW: Need[] = [['marketing', 'campaigns.view']];
 const PUSH: Need[] = [['marketing', 'campaigns.push']];
 const ACTIVATE: Need[] = [['marketing', 'campaigns.activate']];
 const BILLING: Need[] = [['marketing', 'ads.wassel_billing_setup']];
+// Changing a budget changes what can be spent, so it has its own permission (as on Meta); keyword and ad edits
+// change what is at Google without spending, like create and pause.
+const BUDGET: Need[] = [['marketing', 'campaigns.budget']];
 const NEEDS: Record<string, Need[]> = { protection_stop:BILLING,protection_check:BILLING,
   create_paused: PUSH, pause: PUSH, end_campaign: PUSH, recheck: PUSH, activate: ACTIVATE, sync: VIEW,
   billing_link: BILLING, billing_setup: BILLING, billing_recheck: BILLING, billing_stop: BILLING,
+  edit_view: VIEW, budget_change: BUDGET, keywords_add: PUSH, keyword_status: PUSH, keyword_remove: PUSH, ad_edit: PUSH,
 };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ID = /^\d{1,20}$/;
@@ -44,6 +51,12 @@ export function googleRouteActions(db: SupabaseClient, caller: SupabaseClient, a
     end: (id: string) => endGoogleCampaign(db, actorId, id),
     recheck: (id: string) => recheckGoogleCampaign(db, actorId, id),
     sync: (id: string) => syncGoogleCampaign(db, actorId, id),
+    editView: (id: string) => googleCampaignEditView(db, actorId, id),
+    changeBudget: (id: string, amount: number) => changeGoogleBudget(db, actorId, id, amount),
+    addKeywords: (id: string, keywords: Parameters<typeof addGoogleKeywords>[3]) => addGoogleKeywords(db, actorId, id, keywords),
+    keywordStatus: (id: string, criterionId: string, status: 'ENABLED' | 'PAUSED') => setGoogleKeywordStatus(db, actorId, id, criterionId, status),
+    removeKeyword: (id: string, criterionId: string) => removeGoogleKeyword(db, actorId, id, criterionId),
+    editAd: (id: string, adId: string, copy: { headlines: string[]; descriptions: string[] }) => editGoogleAd(db, actorId, id, adId, copy),
     billingLink: () => billing.link(),
     billingSetup: () => billing.setup(),
     billingStop: () => billing.stop(),
@@ -86,28 +99,70 @@ function texts(value: unknown, minimum: number, maximum: number, length: number)
   return result;
 }
 
+/** A lifetime budget in SAR: positive, at most two decimals (create and Change budget alike). */
+function budgetAmount(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value > 1_000_000_000
+    || Math.abs(Math.round(value * 100) - value * 100) > 0.000001) invalid();
+  return value as number;
+}
+
+/** 1–20 keywords of up to 80 characters, each with its match type (create and adding keywords alike). */
+function keywordList(value: unknown): { text: string; match_type: 'EXACT' | 'PHRASE' | 'BROAD' }[] {
+  if (!Array.isArray(value) || value.length < 1 || value.length > 20) invalid();
+  return (value as unknown[]).map(item => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) invalid();
+    const keyword = item as Record<string, unknown>;
+    exact(keyword, ['text', 'match_type']);
+    if (typeof keyword.text !== 'string' || !keyword.text.trim() || keyword.text.length > 80 || !['EXACT', 'PHRASE', 'BROAD'].includes(String(keyword.match_type))) invalid();
+    return { text: (keyword.text as string).trim(), match_type: keyword.match_type as 'EXACT' | 'PHRASE' | 'BROAD' };
+  });
+}
+
 function createInput(body: Record<string, unknown>): Parameters<typeof createPausedGoogleCampaign>[3] {
   exact(body, ['action', 'campaign_id', 'lifetime_budget', 'start_date_time', 'end_date_time', 'keywords', 'headlines', 'descriptions', 'final_url']);
   if (typeof body.campaign_id !== 'string' || !UUID.test(body.campaign_id)) invalid();
-  if (typeof body.lifetime_budget !== 'number' || !Number.isFinite(body.lifetime_budget) || body.lifetime_budget <= 0
-    || Math.abs(Math.round(body.lifetime_budget * 100) - body.lifetime_budget * 100) > 0.000001) invalid();
+  budgetAmount(body.lifetime_budget);
   const start = wallTime(body.start_date_time);
   const end = wallTime(body.end_date_time);
   if (start >= end) invalid();
-  if (!Array.isArray(body.keywords) || body.keywords.length < 1 || body.keywords.length > 20) invalid();
-  const keywords = body.keywords.map(value => {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) invalid();
-    const keyword = value as Record<string, unknown>;
-    exact(keyword, ['text', 'match_type']);
-    if (typeof keyword.text !== 'string' || !keyword.text.trim() || keyword.text.length > 80 || !['EXACT', 'PHRASE', 'BROAD'].includes(String(keyword.match_type))) invalid();
-    return { text: keyword.text.trim(), match_type: keyword.match_type as 'EXACT' | 'PHRASE' | 'BROAD' };
-  });
+  const keywords = keywordList(body.keywords);
   let finalUrl: string;
   try { finalUrl = httpsUrl(body.final_url, 'Landing page'); } catch { invalid(); }
   return {
-    campaign_id: body.campaign_id, lifetime_budget: body.lifetime_budget, start_date_time: start, end_date_time: end,
+    campaign_id: body.campaign_id as string, lifetime_budget: body.lifetime_budget as number, start_date_time: start, end_date_time: end,
     keywords, headlines: texts(body.headlines, 3, 15, 30), descriptions: texts(body.descriptions, 2, 4, 90), final_url: finalUrl!,
   };
+}
+
+function externalId(value: unknown): string {
+  if (typeof value !== 'string' || !ID.test(value)) invalid();
+  return value as string;
+}
+
+/** The four edits: each body carries exactly its own fields, checked before anything is read or sent. */
+function editAction(actions: ReturnType<typeof googleRouteActions>, action: string, body: Record<string, unknown>) {
+  if (action === 'budget_change') {
+    exact(body, ['action', 'external_id', 'lifetime_budget']);
+    return actions.changeBudget(externalId(body.external_id), budgetAmount(body.lifetime_budget));
+  }
+  if (action === 'keywords_add') {
+    exact(body, ['action', 'external_id', 'keywords']);
+    const keywords = keywordList(body.keywords);
+    const keys = keywords.map(keyword => `${keyword.match_type}:${keyword.text.toLowerCase().replace(/\s+/g, ' ')}`);
+    if (new Set(keys).size !== keys.length) invalid();
+    return actions.addKeywords(externalId(body.external_id), keywords);
+  }
+  if (action === 'keyword_status') {
+    exact(body, ['action', 'external_id', 'criterion_id', 'status']);
+    if (body.status !== 'ENABLED' && body.status !== 'PAUSED') invalid();
+    return actions.keywordStatus(externalId(body.external_id), externalId(body.criterion_id), body.status as 'ENABLED' | 'PAUSED');
+  }
+  if (action === 'keyword_remove') {
+    exact(body, ['action', 'external_id', 'criterion_id']);
+    return actions.removeKeyword(externalId(body.external_id), externalId(body.criterion_id));
+  }
+  exact(body, ['action', 'external_id', 'ad_id', 'headlines', 'descriptions']);
+  return actions.editAd(externalId(body.external_id), externalId(body.ad_id), { headlines: texts(body.headlines, 3, 15, 30), descriptions: texts(body.descriptions, 2, 4, 90) });
 }
 
 async function body(req: Request): Promise<Record<string, unknown>> {
@@ -151,12 +206,16 @@ export async function googleAdsHttp(req: Request, dependencies: Partial<typeof d
           : action === 'billing_stop' ? await actions.billingStop() : await actions.billingRecheck() });
     }
     if (action === 'create_paused') return reply(await actions.create(createInput(parsed!)));
+    if (action === 'budget_change' || action === 'keywords_add' || action === 'keyword_status' || action === 'keyword_remove' || action === 'ad_edit') {
+      return reply(await editAction(actions, action, parsed!));
+    }
     exact(parsed!, ['action', 'external_id']);
     if (typeof parsed!.external_id !== 'string' || !ID.test(parsed!.external_id)) invalid();
     if (action === 'activate') return reply(await actions.activate(parsed!.external_id));
     if (action === 'pause') return reply(await actions.pause(parsed!.external_id));
     if (action === 'end_campaign') return reply(await actions.end(parsed!.external_id));
     if (action === 'recheck') return reply(await actions.recheck(parsed!.external_id));
+    if (action === 'edit_view') return reply(await actions.editView(parsed!.external_id));
     return reply(await actions.sync(parsed!.external_id));
   } catch (error) {
     if (error instanceof GoogleCampaignError || error instanceof GoogleBillingError || error instanceof GoogleOutsideSpendError) {

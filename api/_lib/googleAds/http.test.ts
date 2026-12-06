@@ -154,3 +154,81 @@ describe('Google Ads HTTP validation and access', () => {
     for (const action of Object.values(f.functions)) expect(action).not.toHaveBeenCalled();
   });
 });
+
+describe('Google Ads campaign edit routes', () => {
+  const PUSH = [['marketing', 'campaigns.push']];
+  const edits: Record<string, { body: Record<string, unknown>; need: unknown; fn: string; args: unknown[] }> = {
+    edit_view: { body: { action: 'edit_view', external_id: '42' }, need: [['marketing', 'campaigns.view']], fn: 'editView', args: ['42'] },
+    // Changing a budget changes what can be spent: its own permission, as on Meta.
+    budget_change: { body: { action: 'budget_change', external_id: '42', lifetime_budget: 150.5 }, need: [['marketing', 'campaigns.budget']], fn: 'changeBudget', args: ['42', 150.5] },
+    keywords_add: { body: { action: 'keywords_add', external_id: '42', keywords: [{ text: ' synthetic flats ', match_type: 'BROAD' }] }, need: PUSH, fn: 'addKeywords', args: ['42', [{ text: 'synthetic flats', match_type: 'BROAD' }]] },
+    keyword_status: { body: { action: 'keyword_status', external_id: '42', criterion_id: '1001', status: 'PAUSED' }, need: PUSH, fn: 'keywordStatus', args: ['42', '1001', 'PAUSED'] },
+    keyword_remove: { body: { action: 'keyword_remove', external_id: '42', criterion_id: '1001' }, need: PUSH, fn: 'removeKeyword', args: ['42', '1001'] },
+    ad_edit: {
+      body: { action: 'ad_edit', external_id: '42', ad_id: '555', headlines: [' First ', 'Second', 'Third'], descriptions: ['One description', 'Two description'] },
+      need: PUSH, fn: 'editAd', args: ['42', '555', { headlines: ['First', 'Second', 'Third'], descriptions: ['One description', 'Two description'] }],
+    },
+  };
+  function editFixture() {
+    const f = fixture();
+    const functions = Object.assign(f.functions, {
+      editView: vi.fn(async () => ({ external_id: '42' })), changeBudget: vi.fn(async () => ({ state: 'confirmed' })),
+      addKeywords: vi.fn(async () => ({ state: 'confirmed' })), keywordStatus: vi.fn(async () => ({ state: 'confirmed' })),
+      removeKeyword: vi.fn(async () => ({ state: 'confirmed' })), editAd: vi.fn(async () => ({ state: 'confirmed' })),
+    });
+    return { ...f, functions: functions as typeof functions & Record<string, ReturnType<typeof vi.fn>> };
+  }
+
+  it.each(Object.keys(edits))('dispatches %s with its own permission and checked input', async action => {
+    const f = editFixture();
+    const edit = edits[action]!;
+    const response = await googleAdsHttp(post(edit.body), f.dependencies);
+    expect(response.status).toBe(200);
+    expect(f.authorize).toHaveBeenCalledWith(expect.any(Request), edit.need);
+    expect(f.functions[edit.fn]).toHaveBeenCalledWith(...edit.args);
+  });
+
+  it.each(Object.keys(edits))('refuses %s without its permission before any action', async action => {
+    const f = editFixture();
+    const authorize = vi.fn(async () => { throw new AuthError(403, 'Workspace permission required.'); });
+    expect((await googleAdsHttp(post(edits[action]!.body), { ...f.dependencies, authorize })).status).toBe(403);
+    expect(f.actions).not.toHaveBeenCalled();
+  });
+
+  it('refuses malformed edits with 400 before anything is read or sent', async () => {
+    const f = editFixture();
+    const bad: Record<string, unknown>[] = [
+      { action: 'edit_view', external_id: '42', customer_id: '9999999999' },
+      { action: 'budget_change', external_id: '42', lifetime_budget: 0 },
+      { action: 'budget_change', external_id: '42', lifetime_budget: 10.005 },
+      { action: 'budget_change', external_id: '42', lifetime_budget: '150' },
+      { action: 'budget_change', external_id: 'abc', lifetime_budget: 150 },
+      { action: 'keywords_add', external_id: '42', keywords: [] },
+      { action: 'keywords_add', external_id: '42', keywords: [{ text: 'x'.repeat(81), match_type: 'EXACT' }] },
+      { action: 'keywords_add', external_id: '42', keywords: [{ text: 'synthetic', match_type: 'EXPANDED' }] },
+      { action: 'keywords_add', external_id: '42', keywords: [{ text: 'Synthetic', match_type: 'EXACT' }, { text: 'synthetic', match_type: 'EXACT' }] },
+      { action: 'keywords_add', external_id: '42', keywords: Array.from({ length: 21 }, (_, index) => ({ text: `k${index}`, match_type: 'EXACT' })) },
+      { action: 'keyword_status', external_id: '42', criterion_id: '1001', status: 'REMOVED' },
+      { action: 'keyword_status', external_id: '42', criterion_id: '1001~9', status: 'PAUSED' },
+      { action: 'keyword_remove', external_id: '42', criterion_id: '1001', ad_group_id: '9' },
+      { action: 'ad_edit', external_id: '42', ad_id: '555', headlines: ['One', 'Two'], descriptions: ['A', 'B'] },
+      { action: 'ad_edit', external_id: '42', ad_id: '555', headlines: ['x'.repeat(31), 'Two', 'Three'], descriptions: ['A', 'B'] },
+      { action: 'ad_edit', external_id: '42', ad_id: '555', headlines: ['One', 'Two', 'Three'], descriptions: ['y'.repeat(91), 'B'] },
+      { action: 'ad_edit', external_id: '42', ad_id: '555', headlines: ['One', 'One', 'Three'], descriptions: ['A', 'B'] },
+      { action: 'ad_edit', external_id: '42', headlines: ['One', 'Two', 'Three'], descriptions: ['A', 'B'] },
+    ];
+    for (const body of bad) {
+      const response = await googleAdsHttp(post(body), f.dependencies);
+      expect(response.status, JSON.stringify(body).slice(0, 80)).toBe(400);
+    }
+    for (const fn of Object.values(f.functions)) expect(fn).not.toHaveBeenCalled();
+  });
+
+  it('passes Google’s reason back with a refused edit', async () => {
+    const f = editFixture();
+    f.functions.editAd.mockRejectedValueOnce(new GoogleCampaignError(502, 'edit_refused', { google_reason: 'POLICY_FINDING: Policy finding.' }));
+    const response = await googleAdsHttp(post(edits.ad_edit!.body), f.dependencies);
+    expect(response.status).toBe(502);
+    expect(await response.json()).toEqual({ error: 'edit_refused', code: 'edit_refused', google_reason: 'POLICY_FINDING: Policy finding.' });
+  });
+});

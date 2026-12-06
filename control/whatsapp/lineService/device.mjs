@@ -186,6 +186,10 @@ export function createDuoPlusDevice({ agent, phoneId, duoplus = null, os = null,
       const state = await agent.uiState();
       return { nodes: uiNodes(state), app: state.currentApp ?? null };
     },
+    /** Whether the phone's control agent answers yet (false while the phone is still starting). */
+    async ready() {
+      return typeof agent.ready === 'function' ? agent.ready() : true;
+    },
     async tap(selector) {
       await agent.act('CLICK_ELEMENT', { ...agentSelectorOf(selector), wait_after: 800 });
     },

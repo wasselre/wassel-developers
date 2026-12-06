@@ -197,6 +197,8 @@ export function withTimeBudget(device, { deadline, now, minActionMs = MIN_ACTION
     async wait(ms) { guard(minActionMs + Number(ms ?? 0)); return device.wait(ms); },
     // Tapping by position (the ⋮ menu's rows) only where the phone can do it; the runner hands over otherwise.
     ...(typeof device.tapAt === 'function' ? { async tapAt(selector) { guard(minActionMs); return device.tapAt(selector); } } : {}),
+    // Whether a phone that was just switched on can take actions yet.
+    ...(typeof device.ready === 'function' ? { async ready() { guard(minActionMs); return device.ready(); } } : {}),
   };
 }
 

@@ -210,6 +210,23 @@ test('a phone DuoPlus already set up (initProxy 405) gets the checked proxy thro
   assert.deepEqual(await startLineAutomation({ db, order: await newOrder(), ...byMessage }), { status: 'waiting_for_code' });
 });
 
+test('a power-on DuoPlus refuses once (right after the proxy change) is tried again and the order goes on', async () => {
+  await stockPhone('SYN-PWR-RETRY');
+  await q(`UPDATE public.wa_phones SET power_status = 'off' WHERE duoplus_id = 'SYN-PWR-RETRY'`);
+  const duoplus = fakeDuoPlus();
+  let refusals = 1;
+  const powerOn = duoplus.powerOn;
+  duoplus.powerOn = async (ids, control) => {
+    if (refusals > 0) { refusals -= 1; duoplus.calls.push({ call: 'powerOnRefused', ids, control }); throw new Error('DuoPlus reported 1 failed item(s) for /api/v1/cloudPhone/powerOn'); }
+    return powerOn(ids, control);
+  };
+  const run = harness({ duoplus });
+  const result = await startLineAutomation({ db, order: await newOrder(), ...run, power: { sleep: async () => {}, retryDelayMs: 0 } });
+  assert.deepEqual(result, { status: 'waiting_for_code' });
+  assert.deepEqual(duoplus.calls.map((call) => call.call), ['check', 'init', 'powerOnRefused', 'powerOn']);
+  assert.deepEqual(run.callbacks.map((call) => call.state), ['phone_ready', 'number_sent', 'waiting_for_code']);
+});
+
 test('the 405 path stops with a person when adding or assigning the proxy fails, and nothing else falls back', async () => {
   const initialized = () => Object.assign(new Error('DuoPlus request failed (405) for /api/v1/cloudPhone/initProxy'), { code: 405 });
   const cases = [

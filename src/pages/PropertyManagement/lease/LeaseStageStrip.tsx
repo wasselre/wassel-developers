@@ -8,8 +8,11 @@ import {StatusChip} from '@/components/ui/standard/Chips';
 import {LEASE_STATUS,word} from '@/lib/propertyManagement/labels';
 import {LEASE_ACTION_WORDS,type LeaseAction} from '../LeaseDecision';
 import {pmDay,usePmText} from '../standardPm';
-import {leaseMainAction,leaseStageIndex,leaseStages,type LeaseStageKey} from './leaseStages';
+import {leaseMainAction,leaseStageAction,leaseStageIndex,leaseStages,type LeaseStageKey} from './leaseStages';
 import {rentLeaseHref} from './links';
+
+/** Every command a stage can hold, so a command whose reply was lost keeps its check on its stage after it took effect. */
+const STAGE_COMMANDS:Record<LeaseStageKey,LeaseAction[]>={draft:['version_submit','version_approve','version_reject'],approved:['ejar_record','activate'],active:['inspection_in','move_in','end'],moveout:['move_out'],settlement:['inspection_out']};
 
 /** What is true at each stage now; facts only, from the lease read. */
 function useStageStatus(row:Row){
@@ -31,7 +34,10 @@ export function LeaseStageStrip({row,frozen,busy=false,pending,onAction}:{row:Ro
  const steps:StageStripStep[]=stages.map((stage,at)=>{
   // Later stages show their first command, grey, with what it waits for; the current stage shows all of its own.
   // After a confirmed action no command shows until the lease is read again (no stale write entry point).
-  const shown=frozen||at<index?[]:at===index?stage.actions:stage.actions.slice(0,1);
+  // An action whose reply was lost keeps its «Check the earlier action» entry wherever its stage now is: the lost
+  // write may have moved the lease past that stage, and the check must stay reachable (property.mjs lost-* cases).
+  const base=frozen||at<index?[]:at===index?stage.actions:stage.actions.slice(0,1),lostHere=STAGE_COMMANDS[stage.key].filter(kind=>pending(kind)&&!base.some(action=>action.kind===kind));
+  const shown=[...base,...lostHere.map(kind=>leaseStageAction(row,kind))];
   const buttons=shown.map(action=>{const check=pending(action.kind),usable=action.available||check;return <Button key={action.kind} tone={action.kind===main&&!check?'main':action.kind==='version_reject'?'quiet':'secondary'} disabledReason={usable?undefined:t(...action.waiting!)} onClick={()=>onAction(action.kind)}>{check?t('التحقق من الإجراء السابق','Check the earlier action')+': ':''}{t(...LEASE_ACTION_WORDS[action.kind])}</Button>;});
   return {key:stage.key,name:t(...stage.name),status:status[stage.key],action:buttons.length?<>{buttons}</>:undefined};
  });

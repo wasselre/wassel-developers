@@ -387,7 +387,7 @@ const qaPapers: Record<string, RecordPaper[]> = {
     added_at: new Date(Date.now() - 86400000 * 3).toISOString(), added_by: { id: ME, name: 'مدير الأملاك' } }],
 };
 const ROW_LABEL: Record<PaperEntity, (id: string) => string | null> = {
-  unit: (id) => UNITS.find((u) => u.id === id)?.label ?? null, lease: (id) => String(LEASES.find((l) => l.id === id)?.number ?? '') || null,
+  unit: (id) => UNITS.find((u) => u.id === id)?.label ?? null, building: (id) => (id ? 'برج النخيل' : null), lease: (id) => String(LEASES.find((l) => l.id === id)?.number ?? '') || null,
   party: (id) => (id === 'pc' ? 'Cool Air Co' : id === 'pt' ? 'مستأجر ت' : 'مالك أ'),
 };
 // Papers lists every attachment above, as app_pm_papers would for a reader who sees every row.

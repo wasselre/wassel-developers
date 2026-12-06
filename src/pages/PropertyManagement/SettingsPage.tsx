@@ -1,7 +1,14 @@
 /** Ordinary notice timing autosaves; financial/portal access changes keep their explicit consequences. */
-import {useContext,useEffect,useRef,useState} from 'react';
+import {useContext,useEffect,useRef,useState,type ReactNode} from 'react';
+import {useCanAccessPage} from '@/hooks/usePermission';
+import {useHas} from '@/lib/access/useAccess';
+import {EjarOfficeSection,EjarReadinessSection} from './EjarConnector';
+import {PmEjarSupports} from './PmEjarWorkspace';
+import {PmImportHistory} from './PmImportWorkspace';
+import {PmPapersList} from './PmPapersList';
 import {PmApiContext,type Row} from '@/lib/propertyManagement/api';
 import {Button} from '@/components/ui/standard/Button';
+import {PageTop} from '@/components/ui/standard/PageTop';
 import {ScreenState} from '@/components/ui/standard/States';
 import {RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';
 import {useNarrowScreen} from '@/components/ui/standard/responsive';
@@ -70,7 +77,27 @@ function ClausesSetting({s,serialize,onSaved}:{s:Row;serialize:<T>(work:()=>Prom
 }
 
 export default function SettingsPage(){const scope=usePmAuthorityKey();return <SettingsForAuthority key={scope}/>;}
+/**
+ * Settings is one of the eight places (owner decision 2026-12-06, docs/property-management.md «Places»). It shows to
+ * anyone holding one of its cards' keys, and each card shows by its own key, as it did in its former section:
+ * the office settings (pm.settings), «ربط المكتب بإيجار» (pm.ejar.office or pm.ejar.send), «جاهزية العقود لإيجار»
+ * (pm.ejar.send), «ما يدعمه إيجار» (read with pm.leasing.view, changed with pm.settings), «الاستيرادات السابقة»
+ * (pm.import) and, until every record shows its papers, «الأوراق» (pm.papers.view).
+ */
 function SettingsForAuthority(){
+ const {t}=usePmText(),phone=useNarrowScreen(),canSettings=useCanAccessPage('pm_settings'),canEjar=useCanAccessPage('pm_ejar'),canImports=useCanAccessPage('pm_imports'),canPapers=useCanAccessPage('pm_papers'),office=useHas('property','pm.ejar.office'),send=useHas('property','pm.ejar.send');
+ const moved=<>
+  {(office||send)&&<EjarOfficeSection/>}
+  {send&&<EjarReadinessSection/>}
+  {canSettings&&canEjar&&<section id="pm-ejar-supports" aria-label={t('ما يدعمه إيجار','What Ejar supports')}><PmEjarSupports/></section>}
+  {canImports&&<section id="pm-imports" aria-label={t('الاستيرادات السابقة','Earlier imports')}><PmImportHistory/></section>}
+  {canPapers&&<PmPapersList embedded/>}
+ </>;
+ if(canSettings)return <OfficeSettings moved={moved}/>;
+ // Each moved card brings its own refresh; the page title needs none.
+ return <section className="pm-standard"><PageTop phone={phone} title={t('الإعدادات','Settings')}/>{moved}</section>;
+}
+function OfficeSettings({moved}:{moved:ReactNode}){
  const {t,isAr}=usePmText(),phone=useNarrowScreen(),read=usePmLoad(api=>api.settings(),[]),templates=usePmLoad(api=>api.templates(),[]),[editing,setEditing]=useState<Row|null>(null),[templateAck,setTemplateAck]=useState<{source:Row[]|null;value:Row}|null>(null),position=useRef<TaskPageReturn|null>(null),mounted=useRef(true),latest=useRef(read.data),queue=useRef<ReturnType<typeof createPmQueue>|null>(null);
  latest.current=read.data;
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
@@ -89,5 +116,5 @@ function SettingsForAuthority(){
  </ScreenState>
  <PmCard title={t('قوائم الفحص','Inspection checklists')}>{templates.error&&<RevealedFailureBanner placement="in-place" message={templates.error} attempt={1} onRetry={templates.retry}/>}<ScreenState status={!templates.data?templates.error?/permission|صلاحية/i.test(templates.error)?'no-access':'failed':'loading':shown.length?'ready':'empty'} loading={{variant:'list'}} noAccess={{message:t('عرض قوائم الفحص يتطلب صلاحية عرض الأملاك.','Viewing checklists requires property access.')}} failed={{message:templates.error,onRetry:templates.retry}} empty={{message:t('لا توجد قوائم فحص في هذه القراءة.','There are no checklists in this read.')}}>
  {shown.map(template=><section key={String(template.kind)} data-standard-row={String(template.kind)} className="pm-standard__form"><div className="pm-standard__head"><h3>{String((isAr?template.name_ar:template.name_en)??template.kind)} · {t('النسخة','Version')} <bdi>{String(template.version_no)}</bdi></h3>{!!data?.can_change&&<Button tone="secondary" onClick={()=>{position.current=captureTaskPageReturn();setEditing(template);}}>{t('تعديل في نسخة جديدة','Edit in a new version')}</Button>}</div><p className="pm-standard__note">{((template.items??[]) as Row[]).map(item=>String((isAr?item.label_ar:item.label_en)??'')).join(isAr?'، ':', ')}</p></section>)}
- </ScreenState></PmCard></section>;
+ </ScreenState></PmCard>{moved}</section>;
 }

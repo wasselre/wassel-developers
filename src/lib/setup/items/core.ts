@@ -68,7 +68,8 @@ const coreItems: SetupItem[] = [
     key: 'property_imported', kind: 'property', order: 430, required: false,
     labelAr: 'استيراد المحفظة', labelEn: 'Portfolio import',
     hintAr: 'استيراد مكتمل لوحدات المحفظة وبياناتها.', hintEn: 'A completed import of the portfolio units and their data.',
-    link: '/property-management/imports', module: 'property',
+    // Places (2026-12-06): «استيراد» sits on the buildings list and opens the new import there.
+    link: '/property-management/properties?pm-import-x-new=1', module: 'property',
   },
   {
     key: 'procurement_approvers_set', kind: 'procurement', order: 510, required: true,

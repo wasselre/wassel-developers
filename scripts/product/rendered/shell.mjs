@@ -593,7 +593,8 @@ async function checkToday(page, phone, lang, label) {
   if (tallest.length) throw new Error(`${label}: section buttons taller than one line: ${tallest.map((b) => `${b.text} ${Math.round(b.height)}px`).join(', ')} (D1-UI-3)`);
   if (facts.repeated.length) throw new Error(`${label}: section buttons that repeat their card's title or have no arrow: ${facts.repeated.join(', ')} (D1-UI-2)`);
   if (facts.oldPills) throw new Error(`${label}: ${facts.oldPills} old pills instead of the standard chips (DB-UI-6)`);
-  for (const href of ['/property-management/leasing', '/property-management/ejar', '/property-management/maintenance']) {
+  // Places (owner decision 2026-12-06): Ejar is a view of Leasing, so Today's Ejar card links there.
+  for (const href of ['/property-management/leasing', '/property-management/leasing?pm-leasing-view=ejar', '/property-management/maintenance']) {
     if (!facts.links.includes(href)) throw new Error(`${label}: no section button to ${href} (DB-UI-6)`);
   }
   await tapSizes(page, 'main .shell-frame', phone, `${label} (section buttons)`);

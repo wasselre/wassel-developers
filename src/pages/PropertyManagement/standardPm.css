@@ -22,12 +22,12 @@
 .pm-standard__grid > div { min-width:0; }
 .pm-standard__grid dt { color:var(--standard-earth); font-size:var(--standard-text-14); }
 .pm-standard__grid dd { margin:0; overflow-wrap:anywhere; }
-/* The board's cards sit inside the read's screen state (ScreenState wraps them in its content box), so that box is the grid. */
-.pm-standard--board > .standard-screen-state > .standard-screen-state__content:where(:not([hidden])) { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--standard-space-16); min-width:0; }
+/* A page's cards often sit inside the read's screen state (ScreenState wraps them in its content box), so that box keeps
+   the page's gap between cards, and on a board it is the board's grid. */
+.pm-standard > .standard-screen-state > .standard-screen-state__content:where(:not([hidden])) { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--standard-space-16); min-width:0; }
 @media(min-width:768px){
   .pm-standard--board > .standard-screen-state > .standard-screen-state__content { grid-template-columns:repeat(6,minmax(0,1fr)); align-items:start; }
   .pm-standard--board > .standard-screen-state > .standard-screen-state__content > * { grid-column:1 / -1; }
-  .pm-standard--board > .standard-screen-state > .standard-screen-state__content > [data-pm-size="small"],
   .pm-standard--board > .standard-screen-state > .standard-screen-state__content > [data-pm-size="medium"] { grid-column:span 3; }
 }
 @media(min-width:1024px){

@@ -18,7 +18,7 @@ export function PmTop({phone,title,count,subtitle,action,refresh}:{phone:boolean
 /**
  * A card's width on a record board (`pm-standard pm-standard--board`, owner request 6 Dec 2026: compact cards, several in
  * one row, side cards beside the main ones). Twelve columns on a computer: small 4, medium 6, wide 8, full 12; on a
- * tablet small and medium take half a row; on a phone every card takes the whole row. Without a size, or outside a
+ * tablet medium takes half a row and the others the whole row, so a small side card is not left alone in half a row; on a phone every card takes the whole row. Without a size, or outside a
  * board, a card takes the whole row as before.
  */
 export type PmCardSize='small'|'medium'|'wide'|'full';

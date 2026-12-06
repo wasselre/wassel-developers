@@ -35,7 +35,7 @@ export const NO_BUILDING='none';
 const PERIODS=['6','12','24','other'] as const;
 const PER_YEAR:Record<string,number>={monthly:12,quarterly:4,semiannual:2,annual:1};
 
-interface Draft{step:number;party:string;partyLabel:string;building:string;buildingLabel:string;unit:string;unitLabel:string;starts_on:string;period:string;ends_on:string;annual_rent:string;payment_cycle:string;deposit:string;more:boolean;number:string;service_charge:string;vat_percent:string;terms_note:string;ejar_number:string;prefilledFor:string;/** '' until the first send; then the person's own latest lease on the unit seen just before it ('none' if none). */before:string;sent:Row|null;/** The unit whose free day set the start, and the unit and value of a rent taken from its last lease (UI-NT-01). */startFrom?:string;rentFrom?:string;rentValue?:string}
+interface Draft{step:number;party:string;partyLabel:string;building:string;buildingLabel:string;unit:string;unitLabel:string;starts_on:string;period:string;ends_on:string;annual_rent:string;payment_cycle:string;deposit:string;more:boolean;number:string;service_charge:string;vat_percent:string;terms_note:string;ejar_number:string;prefilledFor:string;/** '' until the first send; then the person's own latest lease on the unit seen just before it ('none' if none). */before:string;sent:Row|null;/** The unit whose free day set the start, and the unit and value of a rent taken from its last lease (UI-NT-01). */startFrom?:string;startValue?:string;rentFrom?:string;rentValue?:string}
 
 /** One payment for a yearly rent and cycle, in halalas rounded down as the schedule's first rows are; '' when either is unknown. */
 export function perPayment(annual:string,cycle:string){const n=PER_YEAR[cycle];if(!n||!leaseMoneyValid(annual,true))return '';return (Math.floor(Math.round(Number(annual)*100)/n)/100).toFixed(2);}
@@ -50,9 +50,9 @@ export function CreateLeaseTask({unit:presetUnit='',onClose,onOpenLease}:{/** A 
  const chooseUnit=(unit:string,unitLabel:string,row?:Row)=>set(old=>{
   if(unit===old.unit)return {...old,unitLabel};
   const next:Draft={...old,unit,unitLabel,prefilledFor:'',before:''};
-  if(old.startFrom&&old.startFrom!==unit){next.starts_on=riyadhToday();next.startFrom='';}
+  if(old.startFrom&&old.startFrom!==unit){if(old.starts_on===old.startValue)next.starts_on=riyadhToday();next.startFrom='';next.startValue='';}
   if(old.rentFrom&&old.rentFrom!==unit&&old.annual_rent===old.rentValue){next.annual_rent='';next.rentFrom='';next.rentValue='';}
-  if(row?.free_from){next.starts_on=String(row.free_from);next.startFrom=unit;}
+  if(row?.free_from&&next.starts_on<String(row.free_from)){next.starts_on=String(row.free_from);next.startFrom=unit;next.startValue=String(row.free_from);}
   return next;
  });
  // Buildings with counts and `can`; the units of the chosen building; the chosen unit's facts and last rent.
@@ -61,7 +61,7 @@ export function CreateLeaseTask({unit:presetUnit='',onClose,onOpenLease}:{/** A 
  const can=(base.data?.can??{}) as Row,unitRow=chosen.data?.unit as Row|null|undefined,unitName=String(unitRow?.label??f.unitLabel),buildingName=unitRow?String((isAr?unitRow.building:unitRow.building_en)??''):f.buildingLabel;
  // The unit's last rent and cycle are a starting value the person can change, taken once per unit; a unit still let
  // (the next tenant) also moves the start to the day it is free.
- useEffect(()=>{if(unitRow&&f.prefilledFor!==f.unit&&String(unitRow.id)===f.unit)set(old=>{if(old.prefilledFor===old.unit)return old;const rent=old.annual_rent?null:unitRow.last_rent!=null?String(unitRow.last_rent):null;return {...old,prefilledFor:old.unit,annual_rent:rent??old.annual_rent,...(rent!=null?{rentFrom:old.unit,rentValue:rent}:{}),payment_cycle:unitRow.last_cycle?String(unitRow.last_cycle):old.payment_cycle,...(unitRow.free_from&&old.starts_on<String(unitRow.free_from)?{starts_on:String(unitRow.free_from),startFrom:old.unit}:{})};});},[unitRow,f.prefilledFor,f.unit,set]);
+ useEffect(()=>{if(unitRow&&f.prefilledFor!==f.unit&&String(unitRow.id)===f.unit)set(old=>{if(old.prefilledFor===old.unit)return old;const rent=old.annual_rent?null:unitRow.last_rent!=null?String(unitRow.last_rent):null;return {...old,prefilledFor:old.unit,annual_rent:rent??old.annual_rent,...(rent!=null?{rentFrom:old.unit,rentValue:rent}:{}),payment_cycle:unitRow.last_cycle?String(unitRow.last_cycle):old.payment_cycle,...(unitRow.free_from&&old.starts_on<String(unitRow.free_from)?{starts_on:String(unitRow.free_from),startFrom:old.unit,startValue:String(unitRow.free_from)}:{})};});},[unitRow,f.prefilledFor,f.unit,set]);
  const steps:readonly (readonly [string,string,string])[]=presetUnit?[['tenant','المستأجر','Tenant'],['details','التفاصيل','Details'],['review','المراجعة','Review']]:[['tenant','المستأجر','Tenant'],['building','المبنى','Building'],['unit','الوحدة','Unit'],['details','التفاصيل','Details'],['review','المراجعة','Review']];
  const at=steps[Math.min(f.step,steps.length-1)]?.[0]??'tenant',ends=f.period==='other'?f.ends_on:leaseEndDay(f.starts_on,f.period),each=perPayment(f.annual_rent,f.payment_cycle),showEjar=!!can.approve&&!!can.ejar;
  const windowDays=Number(base.data?.next_tenant_days??90),freeFrom=unitRow?.free_from&&String(unitRow.id)===f.unit?String(unitRow.free_from):'';

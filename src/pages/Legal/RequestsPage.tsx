@@ -37,7 +37,7 @@ import { refusalCode } from '@/lib/parties/errors';
 import HrTermsPanel from './HrTermsPanel';
 import { useLegalLoad } from './parts';
 import {
-  Code, LegalCard, REQUESTS_LIMIT, SavedViews, countLabel, readReturnState, useSettledValue, LegalFileRows, OPEN_REQUEST, ReviewerChoice, TextSheet, agreementTone, dayText, daysLate, lateText, momentText,
+  Code, LegalCard, REQUESTS_LIMIT, countLabel, readReturnState, useSettledValue, LegalFileRows, OPEN_REQUEST, ReviewerChoice, TextSheet, agreementTone, dayText, daysLate, lateText, momentText,
   requestTone, useLegalAction, useLegalText,
 } from './legalStandard';
 
@@ -239,9 +239,8 @@ export default function RequestsPage() {
         } }}
       >
         <div className="legal-screen">
-          <SavedViews views={views.map((key) => ({ key, label: viewLabel[key], count: viewCount(key) }))} active={view} onChange={list.setView} />
           <ListControls
-            views={[]}
+            views={views.map((key) => ({ key, label: viewLabel[key], count: viewCount(key) ?? undefined }))}
             activeView={view}
             onViewChange={list.setView}
             search={list.search}

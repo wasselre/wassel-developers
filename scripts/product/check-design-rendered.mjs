@@ -1518,10 +1518,14 @@ async function checkClientsReady(page, origin, width, height, role) {
   await page.locator('.standard-data-list').waitFor({ state: 'visible' });
   if (await page.locator('h1').count() !== 1) throw new Error(`${label}: expected one h1`);
   if (await page.locator('select, input[type="date"], input[type="datetime-local"]').count()) throw new Error(`${label}: a browser dropdown or date box is on the screen`);
-  // L1.1 order: the title with its count, saved views, search and chips, then the list.
-  const order = await page.evaluate(() => ['.standard-page-top h1', '.standard-list-controls__views', '.standard-list-controls__search', '.standard-list-controls__quick', '.standard-data-list']
+  // L1.1 order (owner decision 2026-12-06, one filter row): the title with its count, search, the one «تصفية» row
+  // holding the saved views and the chips, then the list.
+  const order = await page.evaluate(() => ['.standard-page-top h1', '.standard-list-controls__search', '.standard-list-controls__filters', '.standard-data-list']
     .map((selector) => document.querySelector(selector)?.getBoundingClientRect().top ?? -1));
   if (order.some((top) => top < 0) || order.some((top, index) => index > 0 && top < order[index - 1])) throw new Error(`${label}: L1 order is wrong: ${order.join(', ')}`);
+  const outsideRow = await page.evaluate(() => ['.standard-list-controls__views', '.standard-list-controls__quick']
+    .filter((selector) => { const node = document.querySelector(selector); return !node || !node.closest('.standard-list-controls__filters'); }));
+  if (outsideRow.length) throw new Error(`${label}: P8 the views and chips are not in the one filter row: ${outsideRow.join(', ')}`);
   if (!/\d/.test(await page.locator('.standard-page-top__count').textContent())) throw new Error(`${label}: the title has no count`);
 
   if (phone) {

@@ -18,7 +18,7 @@ import {useListState} from '@/components/ui/standard/useListState';
 import {useNarrowScreen} from '@/components/ui/standard/responsive';
 import {searchMatches} from '@/components/ui/standard/search';
 import {legalMay,useLegalAuthorityKey,useLegalMemoryDraft} from './designScope';
-import {LegalCard,SavedViews,momentText,useLegalText} from './legalStandard';
+import {LegalCard,momentText,useLegalText} from './legalStandard';
 import {LegalFileButton} from './FilePreview';
 import {LegalFileBox,type LegalUpload} from './FileBox';
 import {LegalTask} from './LegalTask';
@@ -57,8 +57,7 @@ function TermsForAuthority(){
  {read.data&&<p className="legal-note" role="status">{needsCurrent?t('سُجّل الإجراء. حدّث القائمة لتأكيد النسخة السارية الآن؛ تفاصيل النسخ الأخرى لم تُحدّث بعد.','The action was recorded. Refresh the list to confirm the current version now; other version details have not been refreshed yet.'):read.data.current?t('السارية: النسخة ','Current: version ')+read.data.current.version:t('لا توجد نسخة سارية: يصل كل أمر للشؤون القانونية.','No current version: every order comes to Legal.')}</p>}
  {last&&!mode&&read.data&&<Button tone="secondary" onClick={()=>setMode(last)}>{t('متابعة المهمة السابقة','Resume the previous task')}</Button>}
  <ScreenState status={!read.data?read.error?/permission|صلاحية/i.test(read.error)?'no-access':'failed':'loading':all.length?'ready':'empty'} loading={{variant:'list'}} failed={{message:read.error,onRetry:read.retry}} noAccess={{message:t('تحتاج صلاحية عرض الشروط القياسية.','Standard terms viewing permission is required.')}} empty={{message:t('ستظهر هنا كل نسخ شروط الشراء وملفاتها وتاريخ اعتمادها.','All purchase terms versions, their files and approval history will appear here.'),action:create}}>
- <SavedViews active={list.view} onChange={list.setView} views={[{key:'all',label:t('كل النسخ','All versions'),count:String(all.length)},{key:'draft',label:t('بانتظار الاعتماد','Awaiting approval'),count:String(all.filter(row=>row.status==='draft').length)},{key:'retired',label:t('متوقفة','Retired'),count:needsCurrent?null:String(all.filter(row=>row.status==='retired').length)}]}/>
- <ListControls views={[]} activeView={list.view} onViewChange={list.setView} search={list.search} onSearchChange={list.setSearch} searchLabel={t('بحث في الشروط','Search terms')} quickFilters={[]} activeFilters={list.filters} onActiveFiltersChange={list.setFilters} resultCount={rows.length} onClearFilters={list.clear}/>
+ <ListControls views={[{key:'all',label:t('كل النسخ','All versions'),count:all.length},{key:'draft',label:t('بانتظار الاعتماد','Awaiting approval'),count:all.filter(row=>row.status==='draft').length},{key:'retired',label:t('متوقفة','Retired'),count:needsCurrent?undefined:all.filter(row=>row.status==='retired').length}]} activeView={list.view} onViewChange={list.setView} search={list.search} onSearchChange={list.setSearch} searchLabel={t('بحث في الشروط','Search terms')} quickFilters={[]} activeFilters={list.filters} onActiveFiltersChange={list.setFilters} resultCount={rows.length} onClearFilters={list.clear}/>
  <DataList rows={rows} columns={columns} onOpen={row=>show(row.id)} quietRow={row=>row.terms.status==='retired'} filtered={list.filtered} resetKey={list.resetKey} limit={list.limit} onLimitChange={list.setLimit} sort={list.sort} onSortChange={list.setSort}/>
  </ScreenState>
  {phone&&create&&all.length>0&&<><div className="legal-bottom-space"/><div className="standard-frame__bottom"><div className="standard-frame__phone-action"><Button fullWidth icon={<Plus/>} disabledReason={!allowNew?t('حدّث الشروط لتأكيد النسخة السارية أولاً.','Refresh the terms to confirm the current version first.'):undefined} onClick={create.onClick}>{create.label}</Button></div></div></>}

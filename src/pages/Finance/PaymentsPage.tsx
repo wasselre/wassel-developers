@@ -232,6 +232,7 @@ function PaymentsForAuthority() {
         <ListControls
           views={views.map((key) => ({ key, label: viewLabel[key], count: viewCount[key] }))}
           activeView={view}
+          defaultView={fallbackView}
           onViewChange={list.setView}
           search={list.search}
           onSearchChange={list.setSearch}

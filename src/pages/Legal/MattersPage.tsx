@@ -22,7 +22,7 @@ import {useListState} from '@/components/ui/standard/useListState';
 import {useNarrowScreen} from '@/components/ui/standard/responsive';
 import {searchMatches} from '@/components/ui/standard/search';
 import {legalMay,useLegalAuthorityKey,useLegalMemoryDraft} from './designScope';
-import {LegalCard,LegalFileRows,SavedViews,Code,momentText,readReturnState,useLegalText} from './legalStandard';
+import {LegalCard,LegalFileRows,Code,momentText,readReturnState,useLegalText} from './legalStandard';
 import {HoldForm,HoldList,HoldTask,type HoldTaskSpec} from './HoldsPanel';
 import {ObligationForm,DutyDetail} from './ObligationsPage';
 import {LegalTask} from './LegalTask';
@@ -55,8 +55,7 @@ function MattersForAuthority(){
  <Button tone="quiet" busy={read.loading} onClick={read.reload}>{t('تحديث','Refresh')}</Button>{read.data?.system_owner&&<p className="legal-note">{t('أنت مالك للنظام: ترى كل القضايا، حتى التي لم تُسمَّ فيها.','You are a system owner: you see every matter, including those you are not named on.')}</p>}
  {read.data&&read.error&&dismissed!==read.error&&<RevealedFailureBanner message={read.error} attempt={1} onClose={()=>setDismissed(read.error)} onRetry={read.retry}/>}
  <ScreenState status={!read.data?read.error?/permission|صلاحية/i.test(read.error)?'no-access':'failed':'loading':all.length?'ready':'empty'} loading={{variant:'list'}} failed={{message:read.error,onRetry:read.retry}} noAccess={{message:t('تحتاج صلاحية القضايا وأن تكون مسمّى في القضية، أو تكون مالكاً للنظام.','Matter permission and named access, or system ownership, are required.')}} empty={{message:t('ستظهر هنا القضايا التي تستطيع فتحها وأشخاصها وحالتها.','Matters you can open, their people and status will appear here.'),action}}>
- <SavedViews active={list.view} onChange={list.setView} views={[{key:'open',label:t('المفتوحة','Open'),count:String(all.filter(m=>m.status==='open').length)},{key:'all',label:t('كل القضايا','All matters'),count:String(all.length)},{key:'closed',label:t('المغلقة','Closed'),count:String(all.filter(m=>m.status==='closed').length)}]}/>
- <ListControls views={[]} activeView={list.view} onViewChange={list.setView} search={list.search} onSearchChange={list.setSearch} searchLabel={t('بحث في القضايا المتاحة لك','Search matters available to you')} quickFilters={[]} activeFilters={list.filters} onActiveFiltersChange={list.setFilters} resultCount={rows.length} onClearFilters={list.clear}/>
+ <ListControls views={[{key:'open',label:t('المفتوحة','Open'),count:all.filter(m=>m.status==='open').length},{key:'all',label:t('كل القضايا','All matters'),count:all.length},{key:'closed',label:t('المغلقة','Closed'),count:all.filter(m=>m.status==='closed').length}]} activeView={list.view} onViewChange={list.setView} search={list.search} onSearchChange={list.setSearch} searchLabel={t('بحث في القضايا المتاحة لك','Search matters available to you')} quickFilters={[]} activeFilters={list.filters} onActiveFiltersChange={list.setFilters} resultCount={rows.length} onClearFilters={list.clear}/>
  <DataList rows={rows} columns={columns} onOpen={row=>open(row.id)} quietRow={row=>row.matter.status==='closed'} filtered={list.filtered} resetKey={list.resetKey} limit={list.limit} onLimitChange={list.setLimit} sort={list.sort} onSortChange={list.setSort}/>
  </ScreenState>{phone&&action&&all.length>0&&<><div className="legal-bottom-space"/><div className="standard-frame__bottom"><div className="standard-frame__phone-action"><Button fullWidth icon={<Plus/>} onClick={action.onClick}>{action.label}</Button></div></div></>}
  {adding&&read.data&&<MatterForm canWrite={()=>!!read.data?.can.create} onClose={()=>setAdding(false)} onDone={matter=>{setAdding(false);changed(matter);list.setView('open');list.setSearch('');open(matter.id,matter.title);}}/>}

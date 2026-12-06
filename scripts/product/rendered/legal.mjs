@@ -225,7 +225,8 @@ async function checkReview(page, origin, width, lang) {
   await page.locator('.standard-list-controls__quick').getByRole('button', { name: 'المتأخرة فقط', exact: true }).click();
   if (param(page, 'review-f') !== 'late') throw new Error(`${label}: the late chip is not in the URL`);
   if ((await page.locator('.standard-list-controls__count').textContent()).match(/\d+/)?.[0] !== '1') throw new Error(`${label}: the late chip did not narrow the view`);
-  await page.getByRole('button', { name: 'إزالة تصفية المتأخرة فقط', exact: true }).click();
+  // Owner rule 12: the pressed chip itself takes the filter off; it is not offered again as a removable chip.
+  await page.locator('.standard-list-controls__quick').getByRole('button', { name: 'المتأخرة فقط', exact: true }).click();
 
   // UI-LEGAL-1: a request opened from the queue says «قائمة المراجعة» on its back button and returns to the same view
   // with its chip.
@@ -236,7 +237,8 @@ async function checkReview(page, origin, width, lang) {
   await page.getByRole('button', { name: 'قائمة المراجعة', exact: true }).click();
   await page.locator('#legal-lane-title', { hasText: 'طلبات دون مراجع' }).waitFor({ state: 'visible' });
   if (param(page, 'review-view') !== 'unassigned' || param(page, 'review-f') !== 'late') throw new Error(`${label}: back from the request lost the queue's view or chip (${page.url()})`);
-  await page.getByRole('button', { name: 'إزالة تصفية المتأخرة فقط', exact: true }).click();
+  // Owner rule 12: the pressed chip itself takes the filter off; it is not offered again as a removable chip.
+  await page.locator('.standard-list-controls__quick').getByRole('button', { name: 'المتأخرة فقط', exact: true }).click();
 
   // Clearance: a row opens its agreement; back returns to the same view.
   await page.locator('.standard-list-controls__view', { hasText: 'بانتظار الإجازة' }).click();
@@ -380,7 +382,7 @@ async function checkRequests(page, origin, width, lang) {
   await page.locator('.standard-list-controls').waitFor({ state: 'visible' });
   if (param(page, 'requests-f') !== 'in_review' || param(page, 'open')) throw new Error(`${label}: back lost the list's chip (${page.url()})`);
   if (await page.locator('.standard-list-controls__quick [aria-pressed="true"]').count() !== 1) throw new Error(`${label}: back lost the pressed chip`);
-  await page.getByRole('button', { name: 'إزالة تصفية قيد المراجعة', exact: true }).click();
+  await page.locator('.standard-list-controls__quick').getByRole('button', { name: 'قيد المراجعة', exact: true }).click();
 
   // The new request: a sheet with the standard pieces; an empty send says what is missing; a sent request opens.
   await page.locator('button[data-tone="main"]:visible', { hasText: 'طلب جديد' }).click();
@@ -784,7 +786,7 @@ async function checkLegalNewReturn(page,origin,width,lang){
  const delayCleanup=async()=>{if(process.argv.includes('--delay-return-cleanup'))await page.evaluate(()=>{const original=window.setTimeout.bind(window);window.setTimeout=(work,delay,...args)=>original(work,delay===0&&String(work).includes('[data-task-page]')?250:delay,...args);});};
  const delaySurface=async()=>{if(process.argv.includes('--delay-return-surface'))await page.evaluate(()=>{const surface=document.querySelector('.standard-task-boundary__content');surface.style.visibility='hidden';setTimeout(()=>surface.style.removeProperty('visibility'),250);});};
  for(const screen of ['agreements','matters']){const title='SYNTHETIC new return '+screen;await open(page,origin,width,'?screen='+screen+'&lang='+lang);await delayCleanup();await page.getByRole('button',{name:screen==='agreements'?t('Agreement','اتفاقية'):t('Matter','قضية'),exact:true}).click();await task().getByRole('textbox',{name:t('Title','العنوان'),exact:true}).fill(title);await task().locator('button[data-tone=main]:visible').click();await task().getByRole('heading',{name:title,exact:true}).waitFor();await delaySurface();await task().locator('[data-task-back]').click();const row=page.getByRole('button',{name:t('Open '+title,'فتح '+title),exact:true});await row.waitFor();await page.waitForTimeout(process.argv.includes('--delay-return-cleanup')||process.argv.includes('--delay-return-surface')?350:100);if(!await row.evaluate(n=>n===document.activeElement))failures.push('LEGAL-NEW-RECORD-RETURN-1 '+screen+' did not focus its new list row '+JSON.stringify(await page.evaluate(()=>({tag:document.activeElement?.tagName,label:document.activeElement?.getAttribute('aria-label'),text:document.activeElement?.textContent?.slice(0,120)}))));}
- await open(page,origin,width,'?screen=agreements&lang='+lang+'&legal-agreements-q=SYNTHETIC+review+agreement');await delayCleanup();await page.getByRole('button',{name:t('Open SYNTHETIC review agreement','فتح SYNTHETIC review agreement'),exact:true}).click();await task().getByRole('button',{name:t('Edit details','تعديل البيانات'),exact:true}).click();await task().getByRole('textbox',{name:t('Title','العنوان'),exact:true}).fill('SYNTHETIC renamed beyond filter');await task().locator('button[data-tone=main]:visible').click();await task().getByRole('heading',{name:'SYNTHETIC renamed beyond filter',exact:true}).waitFor();await task().locator('[data-task-back]').click();await page.locator('.standard-state--empty').waitFor();if(!await page.locator('.standard-page-top h1').evaluate(n=>n===document.activeElement))failures.push('LEGAL-RETURN-MISSING-OPENER-1 renamed filtered row has no reachable heading fallback');
+ await open(page,origin,width,'?screen=agreements&lang='+lang+'&legal-agreements-q=SYNTHETIC+review+agreement');await delayCleanup();await page.getByRole('button',{name:t('Open SYNTHETIC review agreement','فتح SYNTHETIC review agreement'),exact:true}).click();await task().getByRole('button',{name:t('Edit details','تعديل البيانات'),exact:true}).click();await task().getByRole('textbox',{name:t('Title','العنوان'),exact:true}).fill('SYNTHETIC renamed beyond filter');await task().locator('button[data-tone=main]:visible').click();await task().getByRole('heading',{name:'SYNTHETIC renamed beyond filter',exact:true}).waitFor();await task().locator('[data-task-back]').click();await page.locator('.standard-list-controls__empty').waitFor();if(!await page.locator('.standard-page-top h1').evaluate(n=>n===document.activeElement))failures.push('LEGAL-RETURN-MISSING-OPENER-1 renamed filtered row has no reachable heading fallback');
  if(failures.length)throw new Error(failures.join('; '));await checkBasics(page,'legal-new-return-'+width+'-'+lang,width,1);console.log('ok legal-new-return-'+width+'-'+lang+': both new record rows receive focus; filtered-away opener falls back to the visible page heading');
 }
 

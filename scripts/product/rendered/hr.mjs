@@ -394,8 +394,8 @@ async function checkPeople(page, origin, width, lang) {
   await page.locator('.standard-data-list').waitFor({ state: 'visible' });
   if (await page.locator('h1').count() !== 1) throw new Error(`${label}: expected one h1`);
   if (phone ? !await page.locator('.standard-data-list__card').count() : !await page.locator('.standard-data-list__table').count()) throw new Error(`${label}: the list is not ${phone ? 'cards' : 'a table'}`);
-  // L1.1: title with count, saved views with counts, search and chips, then the list.
-  const order = await page.evaluate(() => ['h1', '.standard-list-controls__views', '.standard-list-controls__search', '.standard-data-list']
+  // L1.1 (owner decision 2026-12-06): title with count, search, the one filter row (views with counts, chips), the list.
+  const order = await page.evaluate(() => ['h1', '.standard-list-controls__search', '.standard-list-controls__filters', '.standard-data-list']
     .map((selector) => document.querySelector(selector)?.getBoundingClientRect().top ?? -1));
   if (order.some((top) => top < 0) || order.some((top, i) => i > 0 && top < order[i - 1])) throw new Error(`${label}: L1 order is wrong: ${order.join(', ')}`);
   // Five saved views with counts. On a phone P6.1 shows three in the row and the other two behind «المزيد» / More.

@@ -79,6 +79,11 @@
   padding-inline-start: var(--standard-space-12);
 }
 
+/* A page's larger body text or the global 16 px floor for inputs must not resize the box (rule B, P7.1). */
+.standard-field__box .standard-field__input {
+  font-size: var(--standard-text-16);
+}
+
 .standard-field__affix--prefix + .standard-field__input {
   padding-inline-start: var(--standard-space-4);
 }
@@ -146,7 +151,7 @@
   display: block;
   margin-bottom: var(--standard-space-8);
   color: var(--standard-shade);
-  font-size: var(--standard-text-16);
+  font-size: var(--standard-text-14);
   font-weight: var(--standard-weight-bold);
 }
 

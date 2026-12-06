@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearAllStandardDrafts, recentStorageKey, resetLegacyRecentPurgeForTests } from './drafts';
-import { PickerTrigger } from './PickerPanel';
+import { PickerPanel, PickerTrigger } from './PickerPanel';
 import { SearchPicker, type SearchOption } from './SearchPicker';
 
 const user = vi.hoisted(() => ({ id: 'user-1' as string | null }));
@@ -348,5 +348,23 @@ describe('SearchPicker quick add (rule A)', () => {
     await act(async () => { context!.back(); });
     expect(renderer!.root.findAllByProps({ className: 'short-form' })).toHaveLength(0);
     expect(renderer!.root.findByProps({ role: 'combobox' }).props.value).toBe('مشروع 1');
+  });
+  it('keeps the short form on a click outside, goes back on Escape, and closes from its own button', async () => {
+    const form = vi.fn(() => <p className="short-form">form</p>);
+    await act(async () => { renderer = create(<SearchPicker label="المالك" options={[]} value="" noRecent onChange={vi.fn()} quickAdd={quickAdd(true, form as never)} />); });
+    await openPanel();
+    await type('سالم');
+    await act(async () => { quickButton()[0]!.props.onClick(); });
+    const panel = () => renderer!.root.findByType(PickerPanel);
+    let kept: unknown;
+    await act(async () => { kept = panel().props.onClose('outside'); });
+    expect(kept).toBe(false);
+    expect(renderer!.root.findAllByProps({ className: 'short-form' })).toHaveLength(1);
+    await act(async () => { kept = panel().props.onClose('escape'); });
+    expect(kept).toBe(false);
+    expect(renderer!.root.findAllByProps({ className: 'short-form' })).toHaveLength(0);
+    expect(renderer!.root.findByProps({ role: 'combobox' }).props.value).toBe('سالم');
+    await act(async () => { panel().props.onClose('button'); });
+    expect(renderer!.root.findAllByProps({ role: 'combobox' })).toHaveLength(0);
   });
 });

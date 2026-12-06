@@ -80,13 +80,27 @@
 }
 
 .standard-quick-add__actions {
+  position: sticky;
+  z-index: 1;
+  bottom: 0;
   display: flex;
   flex-wrap: wrap;
   gap: var(--standard-space-8);
+  padding-block: var(--standard-space-8);
+  background: var(--standard-white);
+}
+
+/* A box scrolled to after a refused save keeps its label clear of the panel's header (L4.3). */
+.standard-quick-add .standard-field,
+.standard-quick-add .standard-select-field {
+  scroll-margin-block: calc(var(--standard-space-32) + var(--standard-space-24)) calc(var(--standard-space-32) * 2);
 }
 
 /* The add line under the results, and the reason it is missing for someone who may not add (W7). */
 .standard-search-picker__quick-add.standard-button {
+  position: sticky;
+  bottom: 0;
+  background: var(--standard-white);
   flex: 0 0 auto;
   align-self: stretch;
   justify-content: flex-start;
@@ -94,6 +108,8 @@
 }
 
 .standard-search-picker__quick-add-denied {
+  position: sticky;
+  bottom: 0;
   margin: var(--standard-space-8) 0 0;
   padding: var(--standard-space-8) var(--standard-space-12);
   border-radius: var(--standard-radius-12);

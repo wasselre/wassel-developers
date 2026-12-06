@@ -45,6 +45,8 @@ export interface SearchPickerProps {
    * is selected. The button follows the record type's create permission (`allowed`); without it the panel says who can
    * add (`deniedReason`). The server refuses the save on its own.
    */
+  /** Shows the required asterisk after the label. */
+  required?: boolean;
   quickAdd?: QuickAddConfig;
   /**
    * Opens the list, with focus in its search box, as soon as the picker appears: for a pop-up whose only job is to
@@ -82,6 +84,7 @@ export function SearchPicker({
   onSearch,
   onCreate,
   quickAdd,
+  required = false,
   autoOpen = false,
   labelledBy,
 }: SearchPickerProps) {
@@ -350,7 +353,9 @@ export function SearchPicker({
         )}
       </div>
       {!filtered.length && !searching && (
-        <p className="standard-search-picker__empty">{language === 'ar' ? `لا نتائج لـ «${query.trim()}». جرّب كلمة أخرى.` : `No results for “${query.trim()}”. Try another search.`}</p>
+        <p className="standard-search-picker__empty">{quickAddOffered && quickAdd?.allowed
+          ? (language === 'ar' ? `لا نتائج لـ «${query.trim()}».` : `No results for “${query.trim()}”.`)
+          : (language === 'ar' ? `لا نتائج لـ «${query.trim()}». جرّب كلمة أخرى.` : `No results for “${query.trim()}”. Try another search.`)}</p>
       )}
       {canCreate && (
         <Button
@@ -378,7 +383,7 @@ export function SearchPicker({
           disabled={disabled}
           onClick={() => setAdding(true)}
         >
-          {`${quickAdd.addLabel} «${query.trim()}»`}
+          {language === 'ar' ? `${quickAdd.addLabel} «${query.trim()}»` : `${quickAdd.addLabel} “${query.trim()}”`}
         </Button>
       ) : quickAdd.deniedReason ? (
         <p className="standard-search-picker__quick-add-denied">{quickAdd.deniedReason}</p>
@@ -395,6 +400,7 @@ export function SearchPicker({
     <div ref={containerRef} className="standard-picker standard-search-picker" dir={standardDirection(language)}>
       <PickerTrigger
         label={label}
+        required={required}
         value={selected?.label ?? (value ? valueLabel?.trim() || (language === 'ar' ? 'الاختيار غير متاح' : 'Selection unavailable') : '')}
         placeholder={placeholder ?? (language === 'ar' ? 'اختر من القائمة' : 'Choose from the list')}
         open={open}
@@ -410,7 +416,13 @@ export function SearchPicker({
       />
       <PickerPanel
         open={open}
-        onClose={() => setOpen(false)}
+        onClose={(reason) => {
+          // While the short form is open, Escape goes back to the results, and a click outside or focus leaving the
+          // panel does not throw away what was typed in it (L4.4); its close button and Cancel still close it.
+          if (adding && reason === 'escape') { backFromQuickAdd(); return false; }
+          if (adding && (reason === 'outside' || reason === 'focus')) return false;
+          setOpen(false);
+        }}
         title={label}
         containerRef={containerRef}
         phonePresentation="full-screen"

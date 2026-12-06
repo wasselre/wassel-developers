@@ -29,6 +29,8 @@ export interface PickerTriggerProps {
   onKeyDown?: KeyboardEventHandler<HTMLButtonElement>;
   onClear?: () => void;
   clearLabel?: string;
+  /** Shows the required asterisk after the label, hidden from screen readers as on text fields. */
+  required?: boolean;
   /**
    * The id of a visible heading that already names this field. The box then shows only its value, so the name is not
    * said twice; the heading and the value name the button (aria-labelledby), and the label stays for screen readers.
@@ -50,6 +52,7 @@ export function PickerTrigger({
   onClear,
   clearLabel,
   labelledBy,
+  required = false,
 }: PickerTriggerProps) {
   const language = useStandardLanguage();
   const valueId = useId();
@@ -69,7 +72,7 @@ export function PickerTrigger({
         role={role}
         disabled={disabled}
       >
-        <span className={`standard-picker-trigger__label${labelledBy ? ' standard-picker-trigger__label--hidden' : ''}`}>{label}</span>
+        <span className={`standard-picker-trigger__label${labelledBy ? ' standard-picker-trigger__label--hidden' : ''}`}>{label}{required && <span aria-hidden="true"> *</span>}</span>
         <span id={valueId} className={`standard-picker-trigger__value${value ? '' : ' standard-picker-trigger__value--empty'}`} style={{ paddingInlineEnd: clearable ? '84px' : undefined }}>
           <bdi>{value || placeholder || (language === 'ar' ? 'اختر' : 'Choose')}</bdi>
         </span>
@@ -87,9 +90,13 @@ export function PickerTrigger({
   );
 }
 
+/** Why the panel is asked to close: a click outside, Escape, focus leaving it, or its own close button. */
+export type PickerCloseReason = 'outside' | 'escape' | 'focus' | 'button';
+
 export interface PickerPanelProps {
   open: boolean;
-  onClose: () => void;
+  /** Return false to keep the panel open (a short form inside it goes back a step instead). */
+  onClose: (reason?: PickerCloseReason) => void | boolean;
   title: string;
   children: ReactNode;
   containerRef: RefObject<HTMLDivElement | null>;
@@ -196,13 +203,17 @@ export function PickerPanel({
     observer.observe(panel, { childList: true, subtree: true });
     const pointerdown = (event: PointerEvent) => {
       const target = event.target;
-      if (target instanceof Node && !containerRef.current?.contains(target)) closeRef.current();
+      if (target instanceof Node && !containerRef.current?.contains(target)) closeRef.current('outside');
     };
     const keydown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
+      // A picker opened inside this panel (the building picker in a short form) answers Escape first.
+      const target = event.target instanceof Element ? event.target : null;
+      const innermost = target?.closest('.standard-picker-panel');
+      if (innermost && innermost !== panel && panel.contains(innermost)) return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      closeRef.current();
+      if (closeRef.current('escape') === false) return;
       const opener = openerRef.current;
       window.setTimeout(() => opener?.isConnected && opener.focus({ preventScroll: true }), 0);
     };
@@ -210,12 +221,12 @@ export function PickerPanel({
       const next = event.relatedTarget;
       if (next instanceof Node && containerRef.current?.contains(next)) return;
       if (next) {
-        closeRef.current();
+        closeRef.current('focus');
         return;
       }
       window.setTimeout(() => {
         const active = document.activeElement;
-        if (active && active !== document.body && !containerRef.current?.contains(active)) closeRef.current();
+        if (active && active !== document.body && !containerRef.current?.contains(active)) closeRef.current('focus');
       }, 0);
     };
     document.addEventListener('pointerdown', pointerdown);
@@ -244,7 +255,7 @@ export function PickerPanel({
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      closeRef.current();
+      closeRef.current('escape');
     };
     document.addEventListener('keydown', keydown, true);
     return () => document.removeEventListener('keydown', keydown, true);
@@ -278,7 +289,7 @@ export function PickerPanel({
     return (
       <Overlay
         open={open}
-        onClose={onClose}
+        onClose={() => onClose('button')}
         title={title}
         primary={primary}
         phonePresentation={phonePresentation}
@@ -297,7 +308,7 @@ export function PickerPanel({
     >
       <div className="standard-picker-panel__header">
         <h2 id={titleId}>{title}</h2>
-        <IconButton label={text.close} icon={<X />} onClick={onClose} />
+        <IconButton label={text.close} icon={<X />} onClick={() => onClose('button')} />
       </div>
       <div className="standard-picker-panel__body">{children}</div>
       {primary && (

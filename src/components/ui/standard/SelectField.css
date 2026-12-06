@@ -6,9 +6,10 @@
 }
 .standard-select-field__label {
   display: block;
-  color: var(--standard-earth);
-  font-size: var(--standard-text-16);
-  font-weight: var(--standard-weight-medium);
+  /* Rule B (P7.1): every field label has the text field's label style. */
+  color: var(--standard-shade);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-bold);
   line-height: var(--standard-line-interface);
   overflow-wrap: anywhere;
 }

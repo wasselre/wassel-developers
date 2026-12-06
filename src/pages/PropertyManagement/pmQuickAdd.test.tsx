@@ -73,7 +73,7 @@ describe('person quick add', () => {
 
   it('a typed mobile fills the mobile box; a person with that mobile is offered instead of a copy', async () => {
     const partyAction = vi.fn();
-    const parties = vi.fn(async () => ({ total: 1, parties: [{ id: 'p-9', name: 'سالم العتيبي', phone: '966551234567' }], can: { manage: true } }));
+    const parties = vi.fn(async () => ({ total: 1, parties: [{ id: 'p-9', name: 'سالم العتيبي', phone: '966551234567', is_contractor: true }], can: { manage: true } }));
     const { context } = draw(() => usePmPartyQuickAdd('supplier'), fakeApi({ partyAction, parties }), '0551234567');
     expect(inputs()[0]!.props.value).toBe('');
     expect(inputs()[1]!.props.value).toBe('0551234567');
@@ -84,6 +84,28 @@ describe('person quick add', () => {
     expect(textOf()).toContain('نفس رقم الجوال');
     await press('اختيار سالم العتيبي');
     expect(context.done).toHaveBeenCalledWith(expect.objectContaining({ value: 'p-9' }));
+  });
+
+  it('a contractor field does not offer a same-mobile person who is not a contractor', async () => {
+    const parties = vi.fn(async () => ({ total: 1, parties: [{ id: 'p-7', name: 'مالك', phone: '966551234567', is_contractor: false }], can: { manage: true } }));
+    const partyAction = vi.fn();
+    draw(() => usePmPartyQuickAdd('contractor'), fakeApi({ parties, partyAction }), '0551234567');
+    await typeInto(0, 'مؤسسة');
+    await typeInto(2, 'كهرباء');
+    await press('إضافة المقاول واختياره');
+    expect(partyAction).not.toHaveBeenCalled();
+    expect(textOf()).toContain('غير معلَّم مقاولاً');
+    expect(textOf()).not.toContain('اختيار مالك');
+  });
+
+  it('a commercial registration owner is saved as an organisation', async () => {
+    const partyAction = vi.fn(async () => ({ ok: true, id: 'p-3', version: 1 }));
+    draw(() => usePmPartyQuickAdd('owner'), fakeApi({ partyAction }), 'شركة الأفق');
+    await typeInto(1, '0551234567');
+    await typeInto(2, '7001234567');
+    await press('سجل تجاري');
+    await press('إضافة المالك واختياره');
+    expect(partyAction).toHaveBeenCalledWith('save', expect.objectContaining({ kind: 'organisation', id_type: 'commercial_registration' }));
   });
 
   it('an owner needs the identity type, and a same-identity refusal is said in plain words', async () => {
@@ -99,7 +121,7 @@ describe('person quick add', () => {
     await press('هوية وطنية');
     await press('إضافة المالك واختياره');
     expect(partyAction).toHaveBeenCalledWith('save', expect.objectContaining({ name_en: 'Salem', id_type: 'national_id', id_number: '1012345678' }));
-    expect(textOf()).toContain('بنفس رقم الهوية');
+    expect(textOf()).toContain('بنفس رقم الجوال أو الهوية لا يمكنك رؤيته');
     expect(textOf()).not.toContain('party_duplicate');
   });
 });
@@ -118,19 +140,36 @@ describe('building and unit quick add', () => {
     expect(context.done).toHaveBeenCalledWith(expect.objectContaining({ value: 'b-2' }));
   });
 
-  it('a unit in a building with nobody in charge is refused with where to add it instead', async () => {
-    const property = vi.fn(async () => { throw new Error('unit_no_manager: Choose a manager or a building with one, or confirm who will see this unit'); });
+  it('a building with nobody in charge says so before typing and needs an in-place confirmation', async () => {
+    const property = vi.fn(async () => ({ ok: true, id: 'u-1', version: 1 }));
     const propertyMatches = vi.fn(async () => []);
-    draw(() => usePmUnitQuickAdd({ buildings: [{ id: 'b-1', name_ar: 'برج', name_en: 'Tower' }] }), fakeApi({ property, propertyMatches }), 'A-12');
+    const unit = vi.fn(async () => ({ id: 'u-1' }));
+    const { context } = draw(() => usePmUnitQuickAdd({ buildings: [{ id: 'b-1', name: 'برج', name_en: 'Tower', manager_id: null }, { id: 'b-2', name: 'مجمع', manager_id: 'm-1', manager: 'سارة' }] }), fakeApi({ property, propertyMatches, unit } as never), 'A-12');
     await press('إضافة الوحدة واختيارها');
     expect(textOf()).toContain('اختر المبنى.');
-    expect(property).not.toHaveBeenCalled();
-    const picker = renderer!.root.findAll((node) => typeof node.props.onChange === 'function' && Array.isArray(node.props.options) && node.props.label === 'المبنى *')[0]!;
-    await act(async () => { picker.props.onChange('b-1', { value: 'b-1', label: 'برج' }); });
+    const picker = () => renderer!.root.findAll((node) => typeof node.props.onChange === 'function' && Array.isArray(node.props.options) && node.props.label === 'المبنى')[0]!;
+    expect(picker().props.options.map((o: { description: string }) => o.description)).toEqual(['لا أحد مسؤول عن هذا المبنى', 'المسؤول: سارة']);
+    await act(async () => { picker().props.onChange('b-1', { value: 'b-1', label: 'برج' }); });
     await press('إضافة الوحدة واختيارها');
-    expect(property).toHaveBeenCalledWith('unit_save', expect.objectContaining({ building_id: 'b-1', label: 'A-12', unit_number: 'A-12' }));
+    expect(property).not.toHaveBeenCalled();
+    expect(textOf()).toContain('أكّد، أو اختر مبنى له مسؤول.');
+    const tick = renderer!.root.findAll((node) => node.type === 'input' && node.props.type === 'checkbox')[0]!;
+    await act(async () => { tick.props.onChange({ target: { checked: true }, currentTarget: { checked: true } }); });
+    await press('إضافة الوحدة واختيارها');
+    expect(property).toHaveBeenCalledWith('unit_save', expect.objectContaining({ building_id: 'b-1', label: 'A-12', confirm_no_manager: true }));
+    expect(context.done).toHaveBeenCalledWith(expect.objectContaining({ value: 'u-1', label: 'A-12', description: 'برج' }));
+  });
+
+  it('a unit the role cannot see after saving is not offered as an empty choice', async () => {
+    const property = vi.fn(async () => ({ ok: true, id: 'u-2', version: 1 }));
+    const unit = vi.fn(async () => { throw new Error('unit_not_found: This unit is not available'); });
+    const { context } = draw(() => usePmUnitQuickAdd({ buildings: [{ id: 'b-2', name: 'مجمع', manager_id: 'm-1', manager: 'سارة' }] }), fakeApi({ property, propertyMatches: vi.fn(async () => []), unit } as never), 'B-3');
+    const picker = renderer!.root.findAll((node) => typeof node.props.onChange === 'function' && Array.isArray(node.props.options) && node.props.label === 'المبنى')[0]!;
+    await act(async () => { picker.props.onChange('b-2', { value: 'b-2', label: 'مجمع' }); });
+    await press('إضافة الوحدة واختيارها');
     expect(property.mock.calls[0]![1]).not.toHaveProperty('confirm_no_manager');
-    expect(textOf()).toContain('أضفها من «العقارات»');
+    expect(context.done).not.toHaveBeenCalled();
+    expect(textOf()).toContain('فلا يمكنك اختيارها هنا');
   });
 
   it('follows pm.properties.manage', () => {

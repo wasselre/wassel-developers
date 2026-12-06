@@ -17,7 +17,7 @@ import {ArrowLeft,ArrowRight} from 'lucide-react';
 import {Button} from '@/components/ui/standard/Button';
 import {useHas} from '@/lib/access/useAccess';
 import {PmApiContext,requestKey,type PmApi,type PropertyMatch,type Row} from '@/lib/propertyManagement/api';
-import {TextField,FormRow} from '@/components/ui/standard/Field';
+import {TextField,FormRow,Tick} from '@/components/ui/standard/Field';
 import {ChoiceButtons} from '@/components/ui/standard/ChoiceButtons';
 import {SearchPicker,type SearchOption} from '@/components/ui/standard/SearchPicker';
 import {QuickAddForm,typedKind,type QuickAddConfig,type QuickAddContext,type QuickAddMatch} from '@/components/ui/standard/QuickAdd';
@@ -49,7 +49,7 @@ function refusal(reason:unknown,t:T,isAr:boolean):Error{
   building_duplicate:['في هذا المشروع مبنى بالرقم نفسه.','This project already has a building with this number.'],
   unit_identity:['اكتب رقم الوحدة.','Write the unit number.'],
   building_not_found:['المبنى المختار لم يعد متاحاً. اختر مبنى آخر.','The chosen building is no longer available. Choose another.'],
-  unit_no_manager:['لا يوجد مسؤول لهذا المبنى، فلا يُعرف من يتابع الوحدة. أضفها من «العقارات» لتختار مسؤولها، أو اختر مبنى له مسؤول.','This building has no manager, so nobody would follow the unit. Add it from Properties to choose its manager, or choose a building that has one.'],
+  unit_no_manager:['لم يعد لهذا المبنى مسؤول. ارجع إلى نتائج البحث وأعد اختيار المبنى لتؤكد إضافتها بلا مسؤول، أو اختر مبنى له مسؤول.','This building no longer has anyone in charge. Go back to the results and choose the building again to confirm adding it with nobody in charge, or choose a building that has someone.'],
   sign_in_required:['انتهت الجلسة. سجّل الدخول ثم أعد المحاولة؛ ما كتبته ما زال هنا.','Your session ended. Sign in and try again; what you typed is still here.'],
  };
  const pair=words[code];
@@ -73,11 +73,15 @@ function personOption(row:Row):SearchOption{
 
 /** People with the same mobile (its last 9 digits), as the server's own people search finds them. The search does not match
  *  identity numbers (they may be hidden from the role), so a same-identity person is caught by the server's refusal. */
-async function samePeople(api:PmApi,phone:string,t:T):Promise<QuickAddMatch[]>{
+async function samePeople(api:PmApi,phone:string,t:T,role:PmPartyRole):Promise<QuickAddMatch[]>{
  const tail=digitsOf(phone).slice(-9);
  if(tail.length<8)return [];
  const rows=await api.parties({q:tail});
- return rows.parties.filter(row=>digitsOf(String(row.phone??'')).endsWith(tail)).map(row=>({option:personOption(row),reason:t('نفس رقم الجوال','Same mobile number')}));
+ const contractorField=role==='contractor'||role==='supplier';
+ return rows.parties.filter(row=>digitsOf(String(row.phone??'')).endsWith(tail)).map(row=>({option:personOption(row),reason:t('نفس رقم الجوال','Same mobile number'),
+  // A contractor or supplier field only takes someone marked as a contractor; the server refuses anyone else, and the phone
+  // cannot be added twice. Say what to do instead of offering a choice that fails on save.
+  unavailable:contractorField&&!row.is_contractor?t('مسجّل في «الأشخاص» لكنه غير معلَّم مقاولاً أو مورداً. افتح صفحته في «الأشخاص» وعلّمه مقاولاً، ثم اختره هنا.','In People but not marked as a contractor or supplier. Open their page in People and mark them as a contractor, then choose them here.'):undefined}));
 }
 
 function PartyQuickForm({role,context,onCreated}:{role:PmPartyRole;context:QuickAddContext;onCreated?:Created}){
@@ -97,9 +101,9 @@ function PartyQuickForm({role,context,onCreated}:{role:PmPartyRole;context:Quick
    setTried(true);
    if(person&&!f.id_type)throw new UserFacingError(t('اختر نوع الهوية.','Choose the identity type.'));
    let matches:QuickAddMatch[];
-   try{matches=await samePeople(api,f.phone,t);}catch(reason){throw refusal(reason,t,isAr);}
+   try{matches=await samePeople(api,f.phone,t,role);}catch(reason){throw refusal(reason,t,isAr);}
    if(matches.length)return {matches};
-   const body:Row={kind:'person',name_ar:hasArabic(name)?name:'',name_en:hasArabic(name)?'':name,phone:latin(f.phone).trim(),
+   const body:Row={kind:person&&f.id_type==='commercial_registration'?'organisation':'person',name_ar:hasArabic(name)?name:'',name_en:hasArabic(name)?'':name,phone:latin(f.phone).trim(),
     ...(person?{id_type:f.id_type,id_number:latin(f.id_number).trim()}:{}),
     ...(role==='contractor'||role==='supplier'?{is_contractor:true}:{}),
     ...(role==='contractor'?{trade:f.trade.trim()}:{})};
@@ -107,9 +111,9 @@ function PartyQuickForm({role,context,onCreated}:{role:PmPartyRole;context:Quick
    try{saved=await api.partyAction('save',body);}catch(reason){
     // A second person with this phone or identity: show who it is (a lost reply to our own save lands here too).
     if(codeOf(reason)==='party_duplicate'){
-     const again=await samePeople(api,f.phone,t).catch(()=>[]);
+     const again=await samePeople(api,f.phone,t,role).catch(()=>[]);
      if(again.length)return {matches:again};
-     throw new UserFacingError(t('يوجد في «الأشخاص» شخص بنفس رقم الهوية. ابحث عنه باسمه واختره، أو صحّح الرقم.','A person with this identity number is already in People. Search for them by name and choose them, or correct the number.'));
+     throw new UserFacingError(t('يوجد في «الأشخاص» شخص بنفس رقم الجوال أو الهوية لا يمكنك رؤيته. راجع الرقم، أو اطلب ممن يرى كل الأشخاص أن يختاره.','Someone in People already has this mobile or identity number, but you cannot see them. Check the number, or ask someone who sees all people to choose them.'));
     }
     throw refusal(reason,t,isAr);
    }
@@ -140,12 +144,13 @@ export function usePmPartyQuickAdd(role:PmPartyRole,options:{onCreated?:Created}
  return {
   addLabel:t(...ROLE_WORDS[role].add),
   allowed,
-  deniedReason:t('لا يوجد في القائمة. يضيف الأشخاص من لديه صلاحية «إضافة الأشخاص وتعديلهم» في إدارة الأملاك؛ اطلبها من مدير الأدوار.','Not in the list. People are added by anyone with the “Add and edit people” permission in Property management; ask whoever manages roles.'),
+  deniedReason:t('لم تجده؟ يضيف الأشخاص من لديه صلاحية «إضافة الأشخاص وتعديلهم» في إدارة الأملاك؛ اطلبها من مدير الأدوار.','Can’t find them? People are added by anyone with the “Add and edit people” permission in Property management; ask whoever manages roles.'),
   form:context=><PartyQuickForm role={role} context={context} onCreated={id=>onCreated.current?.(id)}/>,
  };
 }
 
-function buildingLabel(row:Row,isAr:boolean){return String((isAr?row.name_ar||row.name_en:row.name_en||row.name_ar)??row.name??row.label??'');}
+/** The portfolio gives `name` (Arabic first) and `name_en` (English first). */
+function buildingLabel(row:Row,isAr:boolean){return String((isAr?row.name||row.name_ar||row.name_en:row.name_en||row.name||row.name_ar)??row.label??'');}
 /** The likely matches the server found, as the full Properties form lists them; one the role cannot open is counted, not named. */
 function matchOptions(rows:PropertyMatch[],isAr:boolean,t:T):QuickAddMatch[]{
  return rows.map((m,i)=>{
@@ -198,17 +203,19 @@ export function usePmBuildingQuickAdd(options:{onCreated?:Created}={}):QuickAddC
  return {
   addLabel:t('إضافة مبنى جديد','Add new building'),
   allowed,
-  deniedReason:t('لا يوجد في القائمة. يضيف المباني من لديه صلاحية «إضافة المباني والوحدات وتعديلها» في إدارة الأملاك؛ اطلبها من مدير الأدوار.','Not in the list. Buildings are added by anyone with the “Add and edit buildings and units” permission in Property management; ask whoever manages roles.'),
+  deniedReason:t('لم تجده؟ يضيف المباني من لديه صلاحية «إضافة المباني والوحدات وتعديلها» في إدارة الأملاك؛ اطلبها من مدير الأدوار.','Can’t find it? Buildings are added by anyone with the “Add and edit buildings and units” permission in Property management; ask whoever manages roles.'),
   form:context=><BuildingQuickForm context={context} onCreated={id=>onCreated.current?.(id)}/>,
  };
 }
 
 function UnitQuickForm({context,buildings,onCreated}:{context:QuickAddContext;buildings:Row[];onCreated?:Created}){
  const {t,isAr}=usePmText(),api=useContext(PmApiContext),key=useRef(requestKey());
- const [f,setF]=useState(()=>({label:context.query,building_id:'',unit_type:'',reason:''}));
+ const [f,setF]=useState(()=>({label:context.query,building_id:'',unit_type:'',reason:'',noManager:false}));
  const [tried,setTried]=useState(false);
  const change=(patch:Partial<typeof f>)=>setF(old=>({...old,...patch}));
- const buildingOptions=buildings.map(row=>({value:String(row.id),label:buildingLabel(row,isAr)}));
+ // Each building says who is in charge before anything is typed (the unit follows its building's manager).
+ const buildingOptions=buildings.map(row=>({value:String(row.id),label:buildingLabel(row,isAr),description:row.manager_id?t(`المسؤول: ${String(row.manager??'')}`,`In charge: ${String(row.manager??'')}`):t('لا أحد مسؤول عن هذا المبنى','No one is in charge of this building')}));
+ const chosen=buildings.find(row=>String(row.id)===f.building_id),unmanaged=Boolean(chosen&&!chosen.manager_id);
  return <QuickAddForm
   title={t('وحدة جديدة','New unit')}
   description={t('تُضاف إلى «العقارات» وتُختار في هذا الحقل. تُكمل بقية بياناتها لاحقاً من صفحتها.','Added to Properties and chosen in this field. Complete the rest later from its page.')}
@@ -221,7 +228,8 @@ function UnitQuickForm({context,buildings,onCreated}:{context:QuickAddContext;bu
   onSave={async confirmed=>{
    setTried(true);
    if(!f.building_id)throw new UserFacingError(t('اختر المبنى.','Choose the building.'));
-   const label=f.label.trim(),payload:Row={building_id:f.building_id,manager_user_id:null,label,unit_number:label,unit_type:f.unit_type.trim(),request_key:key.current};
+   if(unmanaged&&!f.noManager)throw new UserFacingError(t('أكّد أن الوحدة تبقى بلا مسؤول، أو اختر مبنى له مسؤول.','Confirm the unit stays with nobody in charge, or choose a building that has someone.'));
+   const label=f.label.trim(),payload:Row={building_id:f.building_id,manager_user_id:null,label,unit_number:label,unit_type:f.unit_type.trim(),request_key:key.current,...(unmanaged&&f.noManager?{confirm_no_manager:true}:{})};
    if(!confirmed){let seen;try{seen=await api.propertyMatches('unit',payload);}catch(reason){throw refusal(reason,t,isAr);}if(seen.length)return {matches:matchOptions(seen,isAr,t)};}
    let saved:Row;
    try{saved=await api.property('unit_save',confirmed?{...payload,duplicate_reason:f.reason.trim()}:payload);}catch(reason){
@@ -231,12 +239,18 @@ function UnitQuickForm({context,buildings,onCreated}:{context:QuickAddContext;bu
    if(!saved?.id)throw refusal(new Error('unconfirmed'),t,isAr);
    // The caller refreshes its own list first, so its re-check on submit finds the new record; a failed refresh does not undo the save.
    await Promise.resolve(onCreated?.(String(saved.id))).catch(()=>undefined);
+   // A role that sees only its own or its team's units may add a unit it then cannot see: say so instead of an empty choice.
+   const seen=await api.unit(String(saved.id)).then(()=>true,reason=>!/not_found|permission|not_allowed|42501/.test(String(reason instanceof Error?reason.message:reason)));
+   if(!seen)throw new UserFacingError(t('أُضيفت الوحدة إلى «العقارات»، لكنها تتبع مسؤولاً آخر فلا يمكنك اختيارها هنا. اطلب من مسؤول المبنى المتابعة.','The unit was added to Properties, but it belongs to someone else in charge, so you cannot choose it here. Ask the building’s person in charge to continue.'));
    const building=buildingOptions.find(option=>option.value===f.building_id)?.label;
    return {value:String(saved.id),label,description:building};
   }}>
   <TextField label={t('رقم الوحدة','Unit number')} value={f.label} onChange={value=>change({label:value})} required maxLength={80} autoFocus validate={value=>value.trim()?undefined:t('اكتب رقم الوحدة.','Write the unit number.')}/>
-  <SearchPicker noRecent label={t('المبنى *','Building *')} value={f.building_id} options={buildingOptions} onChange={building_id=>change({building_id})} placeholder={buildingOptions.length?t('اختر المبنى','Choose the building'):t('لا توجد مبانٍ بعد','No buildings yet')} disabled={!buildingOptions.length}/>
+  <SearchPicker noRecent label={t('المبنى','Building')} required value={f.building_id} options={buildingOptions} onChange={building_id=>change({building_id,noManager:false})} placeholder={buildingOptions.length?t('اختر المبنى','Choose the building'):t('لا توجد مبانٍ بعد','No buildings yet')} disabled={!buildingOptions.length}/>
   {tried&&!f.building_id&&<p className="standard-field__error" role="alert">{t('اختر المبنى.','Choose the building.')}</p>}
+  {unmanaged&&<><p className="standard-quick-add__description">{t('لا أحد مسؤول عن هذا المبنى، فلن يرى الوحدة إلا من يرى كل الوحدات. يمكنك تعيين مسؤولها لاحقاً من «العقارات».','No one is in charge of this building, so only people who see every unit will see this one. You can set who is in charge later in Properties.')}</p>
+   <Tick label={t('أؤكد إضافتها بلا مسؤول','I confirm adding it with nobody in charge')} checked={f.noManager} onChange={noManager=>change({noManager})}/>
+   {tried&&!f.noManager&&<p className="standard-field__error" role="alert">{t('أكّد، أو اختر مبنى له مسؤول.','Confirm, or choose a building that has someone in charge.')}</p>}</>}
   <TextField label={t('النوع','Type')} value={f.unit_type} onChange={unit_type=>change({unit_type})} maxLength={40} optional placeholder={t('شقة، فيلا، مكتب…','Flat, villa, office…')}/>
  </QuickAddForm>;
 }
@@ -249,7 +263,7 @@ export function usePmUnitQuickAdd(options:{buildings:Row[];onCreated?:Created}):
  return {
   addLabel:t('إضافة وحدة جديدة','Add new unit'),
   allowed,
-  deniedReason:t('لا توجد في القائمة. يضيف الوحدات من لديه صلاحية «إضافة المباني والوحدات وتعديلها» في إدارة الأملاك؛ اطلبها من مدير الأدوار.','Not in the list. Units are added by anyone with the “Add and edit buildings and units” permission in Property management; ask whoever manages roles.'),
+  deniedReason:t('لم تجدها؟ يضيف الوحدات من لديه صلاحية «إضافة المباني والوحدات وتعديلها» في إدارة الأملاك؛ اطلبها من مدير الأدوار.','Can’t find it? Units are added by anyone with the “Add and edit buildings and units” permission in Property management; ask whoever manages roles.'),
   form:context=><UnitQuickForm context={context} buildings={buildings} onCreated={id=>onCreated.current?.(id)}/>,
  };
 }
@@ -283,5 +297,5 @@ function NewOwnerInRequest({context,onUse}:{context:QuickAddContext;onUse:(typed
 export function usePmRequestOwnerQuickAdd(onUse:(typed:TypedOwner)=>void):QuickAddConfig{
  const {t}=usePmText();
  const use=useRef(onUse);use.current=onUse;
- return {addLabel:t('مالك جديد','New owner'),allowed:true,form:context=><NewOwnerInRequest context={context} onUse={typed=>use.current(typed)}/>};
+ return {addLabel:t('كتابة مالك جديد','Write a new owner'),allowed:true,form:context=><NewOwnerInRequest context={context} onUse={typed=>use.current(typed)}/>};
 }

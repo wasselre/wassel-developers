@@ -177,11 +177,12 @@ export function ContractRequestEditor({request,allowed,onClose,onSaved}:{request
  const owner=(patch:Partial<OwnerDraft>)=>{if(!frozen)set(old=>({...old,owner:{...old.owner,...patch}}));};
  // Rule A: an owner missing from People is written into this request («مالك جديد») with what was typed; nothing is
  // added to People before the contract is approved.
- const ownerNameId=useId();
+ const ownerNameId=useId(),ownerNameEnId=useId();
  const ownerQuickAdd=usePmRequestOwnerQuickAdd(typed=>{
   if(frozen)return;
   set(old=>({...old,ownerMode:'new',owner:{...old.owner,...Object.fromEntries(Object.entries(typed).filter(([,value])=>value))}}));
-  requestAnimationFrame(()=>document.getElementById(ownerNameId)?.focus());
+  // Focus the box the typed text went to (the English name when a Latin name was typed).
+  requestAnimationFrame(()=>document.getElementById(typed.name_en&&!typed.name_ar?ownerNameEnId:ownerNameId)?.focus());
  });
  const building=(index:number,patch:Partial<BuildingDraft>)=>{if(!frozen)set(old=>({...old,buildings:old.buildings.map((b,i)=>i===index?{...b,...patch}:b)}));};
  const unit=(index:number,patch:Partial<UnitDraft>)=>{if(!frozen)set(old=>({...old,units:old.units.map((u,i)=>i===index?{...u,...patch}:u)}));};
@@ -236,7 +237,7 @@ export function ContractRequestEditor({request,allowed,onClose,onSaved}:{request
    {owners.error&&<RevealedFailureBanner placement="in-place" message={owners.error} attempt={1} onRetry={owners.retry}/>}</>:<>
    <Choice label={t('النوع','Kind')} value={f.owner.kind} onChange={kind=>owner({kind})} options={[{value:'person',label:t('شخص','Person')},{value:'organisation',label:t('جهة','Organisation')}]}/>
    <FormRow><TextField id={ownerNameId} label={t('الاسم بالعربية','Name in Arabic')} value={f.owner.name_ar} onChange={name_ar=>owner({name_ar})} dir="rtl" maxLength={160} validate={value=>value.trim()||f.owner.name_en.trim()?undefined:t('اكتب اسم المالك بالعربية أو الإنجليزية.','Write the owner’s name in Arabic or English.')}/>
-   <TextField label={t('الاسم بالإنجليزية','Name in English')} value={f.owner.name_en} onChange={name_en=>owner({name_en})} dir="ltr" maxLength={160}/></FormRow>
+   <TextField id={ownerNameEnId} label={t('الاسم بالإنجليزية','Name in English')} value={f.owner.name_en} onChange={name_en=>owner({name_en})} dir="ltr" maxLength={160}/></FormRow>
    <FormRow><TextField label={t('الجوال','Mobile')} value={f.owner.phone} onChange={phone=>owner({phone})} type="tel" inputMode="tel" dir="ltr" maxLength={30}/>
    <TextField label={t('البريد','Email')} value={f.owner.email} onChange={email=>owner({email})} inputMode="email" dir="ltr" maxLength={200}/></FormRow>
    <Choice label={t('نوع الهوية','Identity type')} required value={f.owner.id_type} onChange={id_type=>owner({id_type})} options={Object.keys(ID_TYPE).map(value=>({value,label:say(ID_TYPE,value,isAr)}))} error={tried&&!ID_TYPE[f.owner.id_type]?t('اختر نوع هوية المالك.','Choose the owner’s identity type.'):undefined}/>

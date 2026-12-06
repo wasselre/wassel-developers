@@ -198,7 +198,9 @@ async function checkTabs(page, origin, width, lang) {
   const views = page.locator('.standard-list-controls__view');
   const names = await views.evaluateAll((els) => els.map((el) => el.textContent.trim()));
   const wanted = [w('Open', 'المفتوحة'), w('Awaiting owner', 'بانتظار المالك'), w('In progress', 'قيد التنفيذ'), w('New', 'جديد'), w('Quoted', 'عرض سعر'), w('Done', 'منجز'), w('Cancelled', 'ملغى'), w('All', 'الكل')];
-  if (names.length !== wanted.length || wanted.some((name, i) => !names[i].startsWith(name))) throw new Error(`${label}: PM-REPAIRS-TABS-1 status tabs ${JSON.stringify(names)}`);
+  // P6.1: a phone shows the first three views and «المزيد» holds the rest.
+  const expected = width <= PHONE ? [...wanted.slice(0, 3), w('More', 'المزيد')] : wanted;
+  if (names.length !== expected.length || expected.some((name, i) => !names[i].startsWith(name))) throw new Error(`${label}: PM-REPAIRS-TABS-1 status tabs ${JSON.stringify(names)}`);
   const counts = await page.locator('.standard-list-controls__view-count').evaluateAll((els) => els.map((el) => el.textContent.trim()));
   const zero = counts.filter((count) => count === '0');
   if (!zero.length) throw new Error(`${label}: PM-REPAIRS-TABS-2 no tab shows a zero count`);

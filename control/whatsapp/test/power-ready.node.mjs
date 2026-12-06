@@ -63,26 +63,37 @@ test('a phone already on (1) or starting (10) is not powered on again; off (2) i
   }
 });
 
-test('the robot waits until the phone answers, and stops after the limit', async () => {
-  let answers = [false, false, true];
-  const device = { async ready() { return answers.shift(); } };
+test("the robot waits for DuoPlus status 1 and a real screen, not for the agent's ready()", async () => {
+  // Recorded 6 Dec 2026: ready() answered true one second after power-on while the status was still 10 (starting).
+  const screens = { launcher: { nodes: [{ text: 'Chrome', resourceId: '', contentDesc: '', className: 'TextView', clickable: true }], app: 'com.android.launcher3' } };
+  const statuses = [10, 10, 1];
+  const duoplus = { async status(ids) { return { list: [{ id: ids[0], status: statuses.length > 1 ? statuses.shift() : statuses[0] }] }; } };
+  let reads = 0;
+  const device = { async ready() { return true; }, async readScreen() { reads += 1; return screens.launcher; } };
   const waits = [];
-  assert.equal(await phoneAnswers(device, { sleep: async (ms) => { waits.push(ms); } }), true);
-  assert.deepEqual(waits, [5_000, 5_000]);
+  assert.equal(await phoneAnswers(device, { sleep: async (ms) => { waits.push(ms); } }, { duoplus, imageId: 'SYN-PWR' }), true);
+  assert.deepEqual(waits, [5_000, 5_000], 'two polls at status 10, then on');
+  assert.equal(reads, 1, 'the screen is read only once the phone is on');
 
-  answers = [];
-  const never = { async ready() { return false; } };
-  assert.equal(await phoneAnswers(never, { sleep: async () => {}, readyPollMs: 0, readyTries: 4 }), false);
+  // On, but the screen has no elements yet: wait; never there: not ready after the limit.
+  const empty = { async readScreen() { return { nodes: [], app: null }; } };
+  const on = { async status(ids) { return { list: [{ id: ids[0], status: 1 }] }; } };
+  assert.equal(await phoneAnswers(empty, { sleep: async () => {}, readyPollMs: 0, readyTries: 4 }, { duoplus: on, imageId: 'SYN-PWR' }), false);
+  const starting = { async status(ids) { return { list: [{ id: ids[0], status: 10 }] }; } };
+  assert.equal(await phoneAnswers(device, { sleep: async () => {}, readyPollMs: 0, readyTries: 4 }, { duoplus: starting, imageId: 'SYN-PWR' }), false);
 
-  // An agent error while the phone starts counts as "not yet"; the run's time budget ends the wait at once.
+  // "Not ready" from the agent waits; the time budget ends the wait; any other agent answer goes on to the step.
   let polls = 0;
-  const flaky = { async ready() { polls += 1; if (polls < 3) throw new Error('The DuoPlus agent is not ready'); return true; } };
-  assert.equal(await phoneAnswers(flaky, { sleep: async () => {}, readyPollMs: 0, readyTries: 5 }), true);
-  const broken = { async ready() { throw Object.assign(new Error('DuoPlus agent request failed (500)'), { reason: 'action_failed' }); } };
-  assert.equal(await phoneAnswers(broken, { sleep: async () => { throw new Error('must not wait'); } }), true, 'another agent answer: go on, the step handles it');
-  const late = { async ready() { throw Object.assign(new Error('The phone run used its time'), { reason: 'time_budget' }); } };
-  assert.equal(await phoneAnswers(late, { sleep: async () => {}, readyPollMs: 0, readyTries: 5 }), false);
-  assert.equal(await phoneAnswers({}, {}), true, 'a device without ready() is taken as ready');
+  const flaky = { async readScreen() { polls += 1; if (polls < 3) throw Object.assign(new Error('The DuoPlus agent is not ready'), { reason: 'not_ready' }); return screens.launcher; } };
+  assert.equal(await phoneAnswers(flaky, { sleep: async () => {}, readyPollMs: 0, readyTries: 5 }, { duoplus: on, imageId: 'SYN-PWR' }), true);
+  const broken = { async readScreen() { throw Object.assign(new Error('The phone screen could not be read'), { reason: 'screen_unreadable' }); } };
+  assert.equal(await phoneAnswers(broken, { sleep: async () => { throw new Error('must not wait'); } }, { duoplus: on, imageId: 'SYN-PWR' }), true);
+  const late = { async readScreen() { throw Object.assign(new Error('The phone run used its time'), { reason: 'time_budget' }); } };
+  assert.equal(await phoneAnswers(late, { sleep: async () => {}, readyPollMs: 0, readyTries: 5 }, { duoplus: on, imageId: 'SYN-PWR' }), false);
+
+  // No readable status (an older client): the screen alone decides; a device that cannot read is taken as up.
+  assert.equal(await phoneAnswers(device, { sleep: async () => {} }), true);
+  assert.equal(await phoneAnswers({}, {}), true);
 });
 
 test('the real device and the time-budget wrapper pass ready() through to the agent', async () => {

@@ -43,7 +43,9 @@ export const SCREENS = [
   { name: 'code_expired', when: [[{ text: 'code has expired' }], [{ text: 'code expired' }]] },
   { name: 'pin_wrong', when: [[{ text: 'Wrong PIN' }], [{ text: 'PIN is incorrect' }]] },
   { name: 'confirm_number', when: [[{ text: 'Is this OK' }, { resourceId: 'android:id/button1' }], [{ text: 'correct number' }, { resourceId: 'android:id/button1' }]] },
-  { name: 'permission_prompt', when: [[{ resourceId: 'com.android.permissioncontroller:id/permission_deny_button' }], [{ text: 'Not now' }, { text: 'contacts' }]] },
+  // Recorded 6 Dec 2026 on a fresh install, right after Agree: Android 15 asks "Allow WhatsApp Business to send you
+  // notifications?" (ALLOW / DON'T ALLOW). The robot denies it; the line runs through the gateway, not notifications.
+  { name: 'permission_prompt', recorded: true, when: [[{ resourceId: 'com.android.permissioncontroller:id/permission_deny_button' }], [{ text: 'Not now' }, { text: 'contacts' }]] },
   // After sign-up WhatsApp offers Google storage backup; the phone has no Google account for it, so: NOT NOW.
   { name: 'backup_setup', recorded: true, when: [[{ resourceId: id('gdrive_new_user_setup_not_now_btn') }], [{ text: 'Back up your messages and media' }]] },
   // Recorded through "Add account" (title "Add an account"); a fresh install shows the same button.
@@ -77,7 +79,7 @@ export const CONTROLS = {
   next: { resourceId: id('registration_submit') }, // RECORDED: the clickable frame around the Next button
   nextText: { text: 'Next' }, // RECORDED: the button itself (id button_view)
   dialogOk: { resourceId: 'android:id/button1' }, // RECORDED on WhatsApp's own dialogs (Update); ASSUMED on the number check
-  permissionDeny: { resourceId: 'com.android.permissioncontroller:id/permission_deny_button' },
+  permissionDeny: { resourceId: 'com.android.permissioncontroller:id/permission_deny_button' }, // RECORDED (DON'T ALLOW)
   notNow: { text: 'Not now' },
   backupNotNow: { resourceId: id('gdrive_new_user_setup_not_now_btn') }, // RECORDED
   codeInput: { resourceId: id('verify_sms_code_input') },

@@ -117,6 +117,24 @@ test('entering the number runs on the recorded welcome and number screens', asyn
   assert.ok(device.actions.includes(`tap:${W}registration_submit`));
 });
 
+test('a fresh install, as recorded on 6 Dec 2026: welcome, Android notification prompt (denied), number screen', async () => {
+  const PC = 'com.android.permissioncontroller:id/';
+  const device = recordedPhone({
+    launcher: { app: 'com.android.launcher3', nodes: [{ text: 'WA Business', className: 'TextView' }], on: { 'open:com.whatsapp.w4b': 'welcome' } },
+    welcome: { nodes: nodesOf('welcome.fresh'), on: { [`tap:${W}eula_accept`]: 'permission' } },
+    permission: { nodes: nodesOf('permission.notifications'), on: { [`tap:${PC}permission_deny_button`]: 'phone_entry' } },
+    phone_entry: { nodes: nodesOf('phone-entry.fresh'), on: { [`tap:${W}registration_submit`]: 'confirm' } },
+  }, 'launcher');
+  const result = await runStep(device, 'enter_number', { phoneE164: '+966551234567' }, fast);
+  assert.deepEqual([result.status, result.outcome], ['done', 'code_requested']);
+  assert.deepEqual(result.trace.slice(0, 3), ['welcome', 'permission_prompt', 'phone_entry']);
+  // The prompt is denied ("DON'T ALLOW"), never allowed; then the code and number go into their own fields.
+  assert.ok(device.actions.includes(`tap:${PC}permission_deny_button`));
+  assert.equal(device.actions.includes(`tap:${PC}permission_allow_button`), false);
+  assert.deepEqual(device.typed, ['966', '551234567']);
+  assert.ok(device.actions.includes(`tap:${W}registration_submit`));
+});
+
 test('from home the robot opens Linked devices from the recorded ⋮ menu by position, then links', async () => {
   for (const menu of ['menu', 'menu.old']) {
     const scannerWithoutHint = nodesOf('link-scanner').filter((node) => node.resourceId !== `${W}ok`);

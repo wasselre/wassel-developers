@@ -1,0 +1,16 @@
+{
+  "label": "recorded from a real DuoPlus cloud phone; personal data removed; the element listing is rebuilt from the robot's own parse of the get_ui_state answer (rec.mjs, 6 Dec 2026)",
+  "screen": "phone_entry",
+  "device": "DuoPlus cloud phone sCNkG, Android 15, English (en-GB), Saudi proxy",
+  "whatsappBusiness": "2.26.46.83",
+  "recordedOn": "2026-12-06",
+  "removed": "nothing",
+  "reachedBy": "DON'T ALLOW on the notification prompt after Agree on a fresh install (nothing typed, Next never tapped)",
+  "answer": {
+    "success": true,
+    "lang": "en",
+    "current_app": "com.whatsapp.w4b",
+    "result_text": "",
+    "message": "Current screen interactive elements:\n\n  - \"Next\" (Button) id:com.whatsapp.w4b:id/button_view [clickable]\n  - \"Country code for Saudi Arabia, plus 966\" (EditText) id:com.whatsapp.w4b:id/registration_cc [clickable]\n  - \"Phone number\" (EditText) id:com.whatsapp.w4b:id/registration_phone [clickable]\n  - \"Saudi Arabia\" (TextView) id:com.whatsapp.w4b:id/registration_country [clickable]\n  - [More options] (ImageView) id:com.whatsapp.w4b:id/menuitem_overflow [clickable]\n  - [What's my number?] (View) [clickable]\n  - (no text) (FrameLayout) id:com.whatsapp.w4b:id/registration_submit [clickable]\n  - \"Enter your phone number\" (TextView) id:com.whatsapp.w4b:id/register_phone_toolbar_title\n  - \"WhatsApp will need to verify your phone number. Ca...\" (TextView) id:com.whatsapp.w4b:id/description\n  - \"+\" (TextView)\n"
+  }
+}

@@ -166,7 +166,7 @@ function MapPicker({value,onClose,onUse}:{value:PlaceDraft;onClose:()=>void;onUs
     {query.length>=2&&<div className="pm-map__results" role="listbox" aria-label={t('نتائج البحث','Search results')}>
      {search.loading&&!search.data&&<p className="pm-map__note">{t('جارٍ البحث…','Searching…')}</p>}
      {search.error&&<RevealedFailureBanner placement="in-place" message={search.error} attempt={1} onRetry={search.retry}/>}
-     {results.slice(0,8).map(row=><button key={text(row.kind)+text(row.id)} type="button" role="option" aria-selected={false} className="pm-map__result" onClick={()=>goTo(row)}>
+     {results.slice(0,15).map(row=><button key={text(row.kind)+text(row.id)} type="button" role="option" aria-selected={false} className="pm-map__result" onClick={()=>goTo(row)}>
       {kindIcon(text(row.kind))}<span><strong>{isAr?text(row.name_ar)||text(row.name_en):text(row.name_en)||text(row.name_ar)}</strong><small>{isAr?text(row.note_ar):text(row.note_en)}</small></span></button>)}
      {search.data&&!results.length&&<p className="pm-map__note">{t('لا نتائج. جرّب اسماً آخر أو ضع الدبوس على الخريطة.','No results. Try another name or drop the pin on the map.')}</p>}
     </div>}

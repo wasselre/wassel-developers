@@ -2,7 +2,7 @@
  * The contract request form (owner brief 6 Dec 2026): short boxes a few to a row on a 12-column grid, compact titled
  * sections, rows for units, two paper slots side by side. Colours and corners follow the standard tokens (B1, B3).
  */
-.cr-form { display:grid; gap:var(--standard-space-16); min-width:0; }
+.cr-form { display:grid; gap:var(--standard-space-16); min-width:0; width:100%; max-width:1120px; margin-inline:auto; }
 .cr-form__body { display:grid; gap:var(--standard-space-16); min-width:0; margin:0; padding:0; border:0; }
 .cr-lead { margin:0; font-size:var(--standard-text-14); color:var(--standard-earth); overflow-wrap:anywhere; }
 .cr-section { display:grid; gap:var(--standard-space-16); min-width:0; padding:var(--standard-space-16) var(--standard-space-24) var(--standard-space-24); border:1px solid var(--standard-border-14, rgba(107,66,38,0.14)); border-radius:var(--standard-radius-16); background:var(--standard-white); scroll-margin-top:var(--standard-space-24); }

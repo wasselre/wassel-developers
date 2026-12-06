@@ -1,0 +1,13 @@
+/* The date of birth: year, month and day as small choice grids in one panel. */
+.pm-birth__panel { width:min(360px, calc(100vw - 32px)); }
+.pm-birth__body { display:grid; gap:var(--standard-space-8); }
+.pm-birth__step { margin:0; font-size:var(--standard-text-14); font-weight:var(--standard-weight-bold); color:var(--standard-earth); }
+.pm-birth__years { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:var(--standard-space-4); max-height:176px; overflow:auto; padding:2px; }
+.pm-birth__months { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--standard-space-4); }
+.pm-birth__days { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:var(--standard-space-4); }
+.pm-birth__choice { min-height:40px; padding:0 4px; border:1px solid var(--standard-border-30); border-radius:var(--standard-radius-12); background:var(--standard-white); color:var(--standard-shade); font:inherit; font-size:var(--standard-text-14); cursor:pointer; }
+.pm-birth__choice:hover { background:var(--standard-cream); }
+.pm-birth__choice[aria-selected='true'] { border-color:var(--standard-earth); background:var(--standard-sand); font-weight:var(--standard-weight-bold); }
+.pm-birth__choice:disabled { opacity:.45; cursor:default; }
+.pm-birth__choice:focus-visible { outline:2px solid var(--standard-copper); outline-offset:1px; }
+@media(max-width:767px){ .pm-birth__choice { min-height:44px; } }

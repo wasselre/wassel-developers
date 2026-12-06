@@ -35,6 +35,7 @@ import {AgreementTermsFields} from './AgreementTermsFields';
 import {blankAgreementTerms,pmNumberText,pmScaled,pmValidNumber,type AgreementTerms} from './agreementDesign';
 import {buildingName as pieceBuildingName} from './properties/pieces';
 import {DURATIONS,FACILITIES,ID_TYPE,OWNER_KIND,UNIT_STATE,UNIT_TYPES,durationOf,endAfter,hasArabic,type Duration,type W} from './contractRequestWords';
+import {PmBirthDate} from './PmBirthDate';
 import {PmPlaceField,blankPlace,placeOf,placeBody,type PlaceDraft} from './PmPlaceField';
 import './ContractRequestEditor.css';
 
@@ -210,7 +211,7 @@ export function ContractRequestEditor({request,allowed,onClose,onSaved}:{request
  const draftKey='contract-request:'+key;
  const areaCheck=(value:string)=>!pmNumberText(value)||(pmValidNumber(value,2,9999999900n)&&(pmScaled(value,2)??0n)>0n)?undefined:t('اكتب مساحة أكبر من صفر بالأمتار المربعة.','Write an area above zero in square metres.');
 
- const ownerSection=<Section id="cr-owner" icon={<UserRound/>} title={t('المالك','Owner')} hint={f.picked?undefined:t('ابدأ بالجوال أو الاسم: إن كان المالك في الأشخاص ستراه هنا فاختره.','Start with the mobile or the name: if the owner is already in People you will see them here to pick.')}>
+ const ownerSection=<Section id="cr-owner" icon={<UserRound/>} title={t('المالك','Owner')} hint={f.picked?undefined:t('ابدأ بالاسم أو الجوال: إن كان المالك في الأشخاص ستراه هنا فاختره.','Start with the name or the mobile: if the owner is already in People you will see them here to pick.')}>
   {f.picked?<div className="cr-linked" role="group" aria-label={t('المالك المسجّل','Owner on file')}>
     <span className="cr-linked__icon" aria-hidden="true"><UserRound/></span>
     <div className="cr-linked__words"><strong>{f.picked.name||'—'}</strong><span>{[f.picked.phone?phoneText(f.picked.phone):'',f.picked.email].filter(Boolean).map((value,i)=><bdi key={i}>{value}</bdi>).reduce<ReactNode[]>((acc,node,i)=>i?[...acc,' · ',node]:[node],[])}</span></div>
@@ -218,13 +219,13 @@ export function ContractRequestEditor({request,allowed,onClose,onSaved}:{request
     <Button tone="quiet" disabled={frozen} onClick={()=>change({picked:null})}>{t('مالك آخر','A different owner')}</Button>
    </div>
   :<div className="cr-grid">
-    <Cell span={4} id="cr-owner-phone-cell"><SuggestField id="cr-owner-phone" label={t('الجوال','Mobile')} value={f.owner.phone} onChange={phone=>{owner({phone});setTyped(phone);}} type="tel" inputMode="tel" dir="ltr" maxLength={30} suggestions={ownerSuggestions} searching={owners.loading} onPick={pickOwner} minLength={4}/></Cell>
     <Cell span={4} id="cr-owner-name-cell"><SuggestField id="cr-owner-name" label={t('الاسم','Name')} hint={t('بالعربية أو الإنجليزية','In Arabic or English')} value={f.owner.name} onChange={name=>{owner({name});setTyped(name);}} dir="auto" maxLength={160} suggestions={ownerSuggestions} searching={owners.loading} onPick={pickOwner} error={tried&&!f.owner.name.trim()?t('اكتب اسم المالك.','Write the owner’s name.'):undefined}/></Cell>
+    <Cell span={4} id="cr-owner-phone-cell"><SuggestField id="cr-owner-phone" label={t('الجوال','Mobile')} value={f.owner.phone} onChange={phone=>{owner({phone});setTyped(phone);}} type="tel" inputMode="tel" dir="ltr" maxLength={30} suggestions={ownerSuggestions} searching={owners.loading} onPick={pickOwner} minLength={4}/></Cell>
     <Cell span={4}><SuggestField id="cr-owner-email" label={t('البريد','Email')} value={f.owner.email} onChange={email=>{owner({email});setTyped(email);}} inputMode="email" dir="ltr" maxLength={200} suggestions={ownerSuggestions} searching={owners.loading} onPick={pickOwner} minLength={3}/></Cell>
     <Cell span={3}><SearchPicker noRecent label={t('النوع','Kind')} value={f.owner.kind} options={Object.keys(OWNER_KIND).map(value=>({value,label:say(OWNER_KIND,value,isAr)}))} onChange={kind=>owner({kind})}/></Cell>
-    <Cell span={3} id="cr-owner-idtype"><SearchPicker noRecent label={t('نوع الهوية','Identity type')} value={f.owner.id_type} options={Object.keys(ID_TYPE).map(value=>({value,label:say(ID_TYPE,value,isAr)}))} onChange={id_type=>owner({id_type})} placeholder={t('يُطلب عند الإرسال إن بقي فارغاً','Asked at Send if left empty')}/></Cell>
+    <Cell span={3} id="cr-owner-idtype"><SearchPicker noRecent label={t('نوع الهوية','Identity type')} value={f.owner.id_type} options={Object.keys(ID_TYPE).map(value=>({value,label:say(ID_TYPE,value,isAr)}))} onChange={id_type=>owner({id_type})} placeholder={t('اختياري الآن','Optional for now')}/></Cell>
     <Cell span={3}><TextField id="cr-owner-idnumber" label={t('رقم الهوية','Identity number')} value={f.owner.id_number} onChange={id_number=>owner({id_number})} dir="ltr" maxLength={40} validate={value=>!value.trim()||value.trim().length>=4?undefined:t('اكتب رقم الهوية، أربعة أحرف على الأقل.','Write the identity number, at least four characters.')}/></Cell>
-    <Cell span={3}><DatePicker label={t('تاريخ الميلاد','Date of birth')} value={f.owner.birth_date} onChange={birth_date=>owner({birth_date})} allowPast max={riyadhToday()} optional clearable/></Cell>
+    <Cell span={3}><PmBirthDate label={t('تاريخ الميلاد','Date of birth')} value={f.owner.birth_date} onChange={birth_date=>owner({birth_date})} max={riyadhToday()}/></Cell>
    </div>}
   {owners.error&&!f.picked&&<RevealedFailureBanner placement="in-place" message={owners.error+' '+t('ما زال بإمكانك كتابة مالك جديد.','You can still write a new owner.')} attempt={1} onRetry={owners.retry}/>}
  </Section>;
@@ -351,7 +352,7 @@ function OwnerDetails({draft,onClose,onDone}:{draft:EditorDraft;onClose:()=>void
     <Cell span={6}><SearchPicker noRecent label={t('نوع الهوية','Identity type')} value={v.id_type} options={Object.keys(ID_TYPE).map(value=>({value,label:ID_TYPE[value]![isAr?0:1]}))} onChange={id_type=>setV(old=>({...old,id_type}))}/>{tried&&!ID_TYPE[v.id_type]&&<p className="standard-field__error" role="alert">{t('اختر نوع الهوية.','Choose the identity type.')}</p>}</Cell>
     <Cell span={6}><TextField label={t('رقم الهوية','Identity number')} value={v.id_number} onChange={id_number=>setV(old=>({...old,id_number}))} dir="ltr" maxLength={40} error={tried&&v.id_number.trim().length<4?t('اكتب رقم الهوية، أربعة أحرف على الأقل.','Write the identity number, at least four characters.'):undefined}/></Cell>
     {!draft.owner.phone.trim()&&<Cell span={6}><TextField label={t('الجوال (اختياري)','Mobile (optional)')} value={v.phone} onChange={phone=>setV(old=>({...old,phone}))} type="tel" inputMode="tel" dir="ltr" maxLength={30}/></Cell>}
-    <Cell span={6}><DatePicker label={t('تاريخ الميلاد (اختياري)','Date of birth (optional)')} value={v.birth_date} onChange={birth_date=>setV(old=>({...old,birth_date}))} allowPast max={riyadhToday()} optional clearable/></Cell>
+    <Cell span={6}><PmBirthDate label={t('تاريخ الميلاد (اختياري)','Date of birth (optional)')} value={v.birth_date} onChange={birth_date=>setV(old=>({...old,birth_date}))} max={riyadhToday()}/></Cell>
    </div>
   </StandardForm>
  </Overlay>;

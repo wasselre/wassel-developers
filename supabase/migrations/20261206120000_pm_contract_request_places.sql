@@ -441,7 +441,7 @@ BEGIN
         FROM public.districts d
        WHERE coalesce(d.is_active, true) AND coalesce(d.centroid_lat, d.center_lat) IS NOT NULL
          AND (d.name_ar ILIKE needle OR d.name_en ILIKE needle OR d.display_name ILIKE needle)
-       ORDER BY d.name_ar LIMIT 10)
+       ORDER BY (d.name_ar = q OR d.display_name = q OR d.name_en ILIKE q) DESC, d.name_ar LIMIT 6)
       UNION ALL
       (SELECT 2, c.name_ar, jsonb_build_object('kind', 'city', 'id', c.id, 'name_ar', c.name_ar, 'name_en', c.name_en,
           'lat', (SELECT avg(coalesce(d.centroid_lat, d.center_lat)) FROM public.districts d WHERE d.city_lookup = c.id),
@@ -449,14 +449,14 @@ BEGIN
           'note_ar', c.region_name_ar, 'note_en', c.region_name_en)
         FROM public.cities c
        WHERE coalesce(c.is_active, true) AND (c.name_ar ILIKE needle OR c.name_en ILIKE needle)
-       ORDER BY c.name_ar LIMIT 5)
+       ORDER BY c.name_ar LIMIT 3)
       UNION ALL
       (SELECT 3, g.name_ar, jsonb_build_object('kind', CASE WHEN g.category IN ('roads_major', 'ring_roads') THEN 'road' ELSE 'landmark' END,
           'id', g.id, 'name_ar', g.name_ar, 'name_en', g.name_en, 'lat', g.latitude, 'lng', g.longitude, 'note_ar', g.city, 'note_en', g.city)
         FROM public.geo_elements g
        WHERE coalesce(g.is_active, true) AND coalesce(g.is_searchable, true) AND g.latitude IS NOT NULL AND g.longitude IS NOT NULL
          AND (g.name_ar ILIKE needle OR g.name_en ILIKE needle OR g.display_name ILIKE needle)
-       ORDER BY g.name_ar LIMIT 10)) x;
+       ORDER BY g.name_ar LIMIT 6)) x;
     RETURN jsonb_build_object('rows', out);
   END IF;
   IF lvl = 'country' THEN

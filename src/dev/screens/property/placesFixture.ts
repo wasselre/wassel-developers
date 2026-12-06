@@ -2,6 +2,7 @@
  * A few reference places for the local preview of a building's location (app_pm_places / app_pm_place_at). Public
  * geography only, in the shape the functions answer; the real list is the company's geography (docs/geography.md).
  */
+import { realPlaceAt, realPlaces } from './realGeography';
 type Row = Record<string, unknown>;
 const SA = { id: 'd15a0003-0000-4000-8000-000000000001', name_ar: 'السعودية', name_en: 'Saudi Arabia' };
 const AE = { id: 'd15a0003-0000-4000-8000-000000000002', name_ar: 'الإمارات', name_en: 'United Arab Emirates' };
@@ -33,7 +34,10 @@ function chain(districtId: string): Row {
   return { country: short(country), region: short(region), city: short(city), district: short(district) };
 }
 const words = (value: string) => value.toLowerCase().replace(/^ال|\s+ال/g, ' ').trim();
+/** ?map=live or ?geo=real: the real bundle; otherwise the small sample the rendered checks use. */
+const real = () => typeof window !== 'undefined' && /[?&](map=live|geo=real)(&|$)/.test(window.location.search);
 export async function previewPlaces(filters: { level?: string; parent?: string; search?: string }): Promise<{ rows: Row[] }> {
+  if (real()) return realPlaces(filters);
   if (filters.search) {
     const q = words(filters.search);
     const hit = (row: Row) => words(String(row.name_ar)).includes(q) || words(String(row.name_en)).includes(q);
@@ -45,6 +49,7 @@ export async function previewPlaces(filters: { level?: string; parent?: string; 
   return { rows: rows.map((row) => ({ id: row.id, name_ar: row.name_ar, name_en: row.name_en })) };
 }
 export async function previewPlaceAt(lat: number, lng: number): Promise<Row> {
+  if (real()) return realPlaceAt(lat, lng);
   const nearest = [...DISTRICTS].sort((a, b) => Math.hypot(a.lat - lat, a.lng - lng) - Math.hypot(b.lat - lat, b.lng - lng))[0]!;
   const near = [...LANDMARKS].sort((a, b) => Math.hypot(a.lat - lat, a.lng - lng) - Math.hypot(b.lat - lat, b.lng - lng))[0]!;
   return { ...chain(nearest.id), near: Math.hypot(near.lat - lat, near.lng - lng) < 0.02 ? { name_ar: near.name_ar, name_en: near.name_en } : null };

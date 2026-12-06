@@ -161,7 +161,12 @@ export function PickerPanel({
       // follow the panel direction, while getBoundingClientRect reports physical left/right coordinates.
       panel.style.insetInlineStart = '0px';
       const rect = panel.getBoundingClientRect();
-      const shift = Math.max(margin - rect.left, Math.min(0, window.innerWidth - margin - rect.right));
+      // A panel wider than its box, under a box in the far half of the screen, lines up with the box's far edge so it
+      // opens toward the page instead of hanging past the card (owner feedback 6 Dec 2026).
+      const rtlPanel = getComputedStyle(panel).direction === 'rtl';
+      const farHalf = rtlPanel ? triggerRect.right < window.innerWidth / 2 : triggerRect.left > window.innerWidth / 2;
+      const toEnd = rect.width > triggerRect.width + 1 && farHalf ? (rtlPanel ? triggerRect.left - rect.left : triggerRect.right - rect.right) : 0;
+      const shift = Math.max(margin - (rect.left + toEnd), Math.min(0, window.innerWidth - margin - (rect.right + toEnd))) + toEnd;
       panel.style.insetInlineStart = `${getComputedStyle(panel).direction === 'rtl' ? -shift : shift}px`;
       if (rect.bottom > window.innerHeight - margin || rect.top < margin) {
         panel.scrollIntoView({ block: 'nearest' });

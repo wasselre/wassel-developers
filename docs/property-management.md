@@ -259,7 +259,7 @@ in the system yet. Migration `20261205140000_pm_contract_requests.sql`; database
 
 Layout and steps only: lease statuses, approval and the Ejar number, recording a payment then the accountant's
 verification, owner payouts and the office repair limit work exactly as before. Nothing is sent automatically.
-Migration `20261206084854_pm_lease_tenant_owner_pages.sql`; database checks `scripts/test-pm-lease-pages-database.mjs`;
+Migration `20261206130000_pm_lease_tenant_owner_pages.sql`; database checks `scripts/test-pm-lease-pages-database.mjs`;
 rendered check `scripts/product/rendered/pm-lease.mjs` on `design-standard-pm-lease-preview.html`.
 
 - **Lease stages** (`lease/LeaseStageStrip.tsx`, `StageStrip` in the standard `StageBar`): Draft → Approved (Ejar number)

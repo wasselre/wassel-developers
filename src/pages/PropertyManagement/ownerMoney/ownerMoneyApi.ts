@@ -1,5 +1,5 @@
 /**
- * Owner statement → owner payment, and closing a month (migration 20261206205000_pm_owner_money.sql). Kept beside the
+ * Owner statement → owner payment, and closing a month (migration 20261206220000_pm_owner_money.sql). Kept beside the
  * screens so the shared PM api module stays unchanged; a local QA stand-in injects the same methods on its
  * PmApiContext value under `ownerMoney`. Booking dues and closing or reopening a month stay app_pm_finance_action.
  */

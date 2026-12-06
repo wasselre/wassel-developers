@@ -13,7 +13,7 @@ decision, 6 Dec 2026). Source: `pm-osool-ui-study`, "fragmented operations", row
 Nothing here moves money. A proposal transfers nothing. Recording writes down a bank transfer that was already made,
 and posts its journal entry: debit owner payable, credit office cash.
 
-Migration: `supabase/migrations/20261206205000_pm_owner_money.sql`. It is additive and backward compatible: one
+Migration: `supabase/migrations/20261206220000_pm_owner_money.sql`. It is additive and backward compatible: one
 nullable column, one partial unique index, one trigger, one key and nine new functions. `app_pm_finance_action` and
 `app_pm_finance` are unchanged. `app_pm_reconcile` is redefined with the same keys (`ok`, `checks`, and each check's
 `check`, `ok`, `processed`, `expected`); only its `exceptions` change, from raw ids to named records (below).

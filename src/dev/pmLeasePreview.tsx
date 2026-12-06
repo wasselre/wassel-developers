@@ -36,6 +36,8 @@ const empty = params.get('empty') === '1';
 const rentOn = params.get('rent') !== '0';
 const ME = 'qa-user';
 const TODAY = '2026-12-06';
+/** The day the let unit 105 is free (its lease ends the day before, within the 90-day window). */
+const FREE_FROM = '2027-01-16';
 const day = (n: number) => new Date(Date.parse(TODAY + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
 const calls: { name: string; args: unknown[] }[] = [];
 (window as unknown as { pmLeaseCalls: typeof calls }).pmLeaseCalls = calls;
@@ -116,22 +118,29 @@ const UNITS: Row[] = [
   { id: 'u4', label: 'برج تجريبي · 104', building_id: 'b1', available: true, last_rent: null, last_cycle: null },
   { id: 'u3', label: 'برج تجريبي · 103', building_id: 'b1', available: false, last_rent: null, last_cycle: null },
   { id: 'u9', label: 'فيلا تجريبية 9', building_id: null, available: true, last_rent: 120000, last_cycle: 'semiannual' },
+  // Let now; its lease ends within the next-tenant window, so the next lease may start the day it is free.
+  { id: 'u5', label: 'برج تجريبي · 105', building_id: 'b1', available: false, free_from: FREE_FROM, last_rent: 84000, last_cycle: 'monthly' },
 ];
 const freeUnit = (u: Row) => u.available && !created.some((l) => l.pm_unit_id === u.id);
+const freeing = (u: Row) => !u.available && !!u.free_from && !created.some((l) => l.pm_unit_id === u.id);
+const offered = (u: Row) => freeUnit(u) || freeing(u);
+const unitOption = (u: Row) => ({ id: u.id, label: u.label, building_id: u.building_id ?? null, free_from: freeing(u) ? u.free_from : null });
 const createOptions: LeasePagesApi['createOptions'] = ({ building: inBuilding, unit, unbuilt }) => wait('options', () => {
   const pick = unit ? UNITS.find((u) => u.id === unit) : undefined;
   if (unit && !pick) throw new Error('unit_not_found: This unit is not available');
   const inB = UNITS.filter((u) => u.building_id === 'b1');
-  return { buildings: [{ ...building, district: 'SYNTHETIC', units: inB.length, available: inB.filter(freeUnit).length }, { id: 'b2', name: 'مبنى ممتلئ', name_en: 'SYNTHETIC Full block', district: null, units: 2, available: 0 }],
+  return { buildings: [{ ...building, district: 'SYNTHETIC', units: inB.length, available: inB.filter(freeUnit).length, soon: inB.filter(freeing).length }, { id: 'b2', name: 'مبنى ممتلئ', name_en: 'SYNTHETIC Full block', district: null, units: 2, available: 0, soon: 0 }],
+    next_tenant_days: 90,
     unbuilt: UNITS.filter((u) => !u.building_id && freeUnit(u)).length,
-    units: inBuilding ? UNITS.filter((u) => u.building_id === inBuilding && freeUnit(u)).map((u) => ({ id: u.id, label: u.label, building_id: u.building_id })) : unbuilt || (unit && !pick?.building_id) ? UNITS.filter((u) => !u.building_id && freeUnit(u)).map((u) => ({ id: u.id, label: u.label, building_id: null })) : [],
-    unit: pick ? { ...pick, available: freeUnit(pick), occupancy: pick.available ? 'vacant' : 'occupied', lease_state: 'none', building: pick.building_id ? building.name : null, building_en: pick.building_id ? building.name_en : null,
+    units: inBuilding ? UNITS.filter((u) => u.building_id === inBuilding && offered(u)).map(unitOption) : unbuilt || (unit && !pick?.building_id) ? UNITS.filter((u) => !u.building_id && offered(u)).map(unitOption) : [],
+    unit: pick ? { ...pick, available: offered(pick), free_from: freeing(pick) ? pick.free_from : null, occupancy: pick.available ? 'vacant' : 'occupied', lease_state: pick.free_from ? 'active' : 'none', building: pick.building_id ? building.name : null, building_en: pick.building_id ? building.name_en : null,
       my_latest_lease: [...created].reverse().find((l) => l.pm_unit_id === pick.id) ?? null } : null,
     can: { approve: KEYS.includes('pm.leases.approve'), ejar: KEYS.includes('pm.ejar.record'), add_person: KEYS.includes('pm.parties.manage') } };
 });
 const createLease: LeasePagesApi['createLease'] = (payload) => { calls.push({ name: 'createLease', args: [payload] }); return wait('create', () => {
   const u = UNITS.find((x) => x.id === payload.pm_unit_id);
-  if (!u || !freeUnit(u)) throw new Error('unit_in_use: This unit has a lease');
+  if (!u || !offered(u)) throw new Error(u && created.some((l) => l.pm_unit_id === u.id) ? 'unit_has_draft: This unit already has a lease being prepared' : 'unit_in_use: This unit has a lease');
+  if (freeing(u) && String(payload.starts_on) < String(u.free_from)) throw new Error(`starts_before_free: The new lease must start on or after ${u.free_from}, the day the unit is free`);
   const approved = KEYS.includes('pm.leases.approve') && !refuse;
   const lease = { id: 'new-' + (created.length + 1), number: payload.number || 'L-2026-' + String(created.length + 1).padStart(4, '0'), status: approved ? 'approved' : 'draft', pm_unit_id: u.id, party_id: String(payload.party_id) };
   created.push(lease);

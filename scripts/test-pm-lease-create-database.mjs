@@ -51,6 +51,8 @@ await load('_pm_contract_requests.sql');
 await load('_pm_lease_tenant_owner_pages.sql');
 for (const name of migrations.filter((n) => /_pm_buildings_first\.sql$|_pm_daily_money\.sql$|_pm_repairs_contractors_bills\.sql$/.test(n)).sort()) await loadName(name);
 await load('_pm_lease_create_direct.sql');
+// The next-tenant release redefines create, options and People; every check here still holds with it.
+await load('_pm_next_tenant_contractors.sql');
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];

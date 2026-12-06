@@ -375,6 +375,54 @@ async function checkCreate(page, origin, width, lang) {
   console.log(`ok PM-LEASE-CREATE-1 ${width}-${lang}: tenant (add in place), building with counts, available units only, details with end day and payment, created once and its record opened; from a unit, a lost reply saved once and the same lease opened`);
 }
 
+// The next tenant (owner decision #4): a unit still let, whose lease ends within the window, is offered with the day it
+// is free; choosing it sets the start to that day, and the lease is sent with that start.
+async function checkNextTenant(page, origin, width, lang) {
+  const t = words(lang), label = `pm-lease-next-${width}-${lang}`;
+  const main = () => page.locator('button[data-tone="main"]:visible');
+  const tenant = async () => {
+    await page.locator('[data-picker-trigger]:visible').first().click();
+    await page.getByRole('combobox').fill('SY');
+    await page.getByRole('option', { name: /مستأجر تجريبي SYNTHETIC/ }).click();
+    await main().click();
+  };
+  await open(page, origin, width, `view=create&lang=${lang}`);
+  await ready(page);
+  await tenant();
+  await page.locator('[data-picker-trigger]:visible').first().click();
+  const tower = page.getByRole('option', { name: new RegExp(t('SYNTHETIC Tower', 'برج تجريبي')) }).first();
+  if (!new RegExp(t('1 freeing soon', '1 تفرغ قريباً')).test(await tower.textContent())) throw new Error(`${label}: the building does not count its unit freeing soon: ${await tower.textContent()}`);
+  await tower.click();
+  await main().click();
+  await page.locator('[data-picker-trigger]:visible').first().waitFor();
+  await page.locator('[data-picker-trigger]:visible').first().click();
+  const next = page.getByRole('option', { name: /105/ }).first();
+  await next.waitFor();
+  if (!new RegExp(t('Free on', 'يفرغ في')).test(await next.textContent())) throw new Error(`${label}: the freeing unit does not say when it is free: ${await next.textContent()}`);
+  await next.click();
+  await checkBasics(page, `${label}-unit`, width, 1);
+  await main().click();
+  await page.getByText(new RegExp(t('Next tenant: the unit is free on', 'عقد المستأجر التالي: الوحدة تفرغ في'))).first().waitFor();
+  await checkBasics(page, `${label}-details`, width, 1);
+  await main().click();
+  await main().click();
+  await page.waitForFunction(() => window.pmLeaseCalls.some((c) => c.name === 'openLease'), null, { timeout: 5000 });
+  const sent = await calls(page, 'createLease');
+  if (sent.length !== 1 || sent[0].args[0].pm_unit_id !== 'u5' || sent[0].args[0].starts_on !== '2027-01-16') throw new Error(`${label}: wrong next lease ${JSON.stringify(sent.map((c) => c.args[0]))}`);
+  if (sent[0].args[0].annual_rent !== '84000') throw new Error(`${label}: the last rent was not the starting value`);
+  // From the let unit's page: the start is the day it is free, with no unit step.
+  await open(page, origin, width, `view=create&unit=u5&lang=${lang}`);
+  await ready(page);
+  await tenant();
+  await page.getByText(new RegExp(t('Next tenant: the unit is free on', 'عقد المستأجر التالي: الوحدة تفرغ في'))).first().waitFor();
+  await main().click();
+  await main().click();
+  await page.waitForFunction(() => window.pmLeaseCalls.some((c) => c.name === 'openLease'), null, { timeout: 5000 });
+  const fromUnit = await calls(page, 'createLease');
+  if (fromUnit.length !== 1 || fromUnit[0].args[0].starts_on !== '2027-01-16') throw new Error(`${label}: from the unit the start is not the free day ${JSON.stringify(fromUnit.map((c) => c.args[0]))}`);
+  console.log(`ok PM-LEASE-NEXT-1 ${width}-${lang}: a unit freeing within the window is counted, offered with its free day, starts that day, and is sent once; from the unit too`);
+}
+
 async function checkStates(page, origin, width, lang) {
   const t = words(lang), base = `pm-lease-state-${width}-${lang}`;
   const status = (s) => page.locator(`.standard-screen-state[data-status="${s}"]`).first();
@@ -437,6 +485,7 @@ async function main() {
         await checkPerson(page, server.origin, width, lang);
         await checkVacant(page, server.origin, width, lang);
         await checkCreate(page, server.origin, width, lang);
+        await checkNextTenant(page, server.origin, width, lang);
         await checkStates(page, server.origin, width, lang);
       }
     }

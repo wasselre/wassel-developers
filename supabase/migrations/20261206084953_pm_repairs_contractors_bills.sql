@@ -18,7 +18,7 @@
 -- pm.parties.view with pm.maintenance.view), pm.finance.bill_preview and pm.finance.bill_office
 -- (from pm.finance.manage), pm.finance.statement_pdf (from pm.finance.view).
 --
--- Additive and backward compatible: one column with a default, one table, one account, three new
+-- Additive and backward compatible: one column with a default, one table, two accounts, four new
 -- functions, and app_pm_finance_action / app_pm_finance replaced with their earlier behaviour kept
 -- for owner bills (bill_save and bill_post learn borne_by; app_pm_finance returns it). No company data.
 BEGIN;
@@ -63,6 +63,10 @@ END $$;
 -- The office's own expenses (an office bill is posted here, never to an owner).
 INSERT INTO public.app_pm_accounts(workspace_id, key, code, name_ar, name_en, kind)
 SELECT w.id, 'office_expense', '5100', 'مصروفات المكتب', 'Office expenses', 'expense' FROM public.app_workspaces w WHERE w.kind = 'property'
+ON CONFLICT DO NOTHING;
+-- The office's own bank: an office bill is paid from here, never from client money (office_cash).
+INSERT INTO public.app_pm_accounts(workspace_id, key, code, name_ar, name_en, kind)
+SELECT w.id, 'office_bank', '1120', 'حساب المكتب في البنك', 'Office''s own bank', 'asset' FROM public.app_workspaces w WHERE w.kind = 'property'
 ON CONFLICT DO NOTHING;
 
 -- ---------------------------------------------------------------- repair notes
@@ -148,7 +152,7 @@ BEGIN
           ORDER BY (j.status IN ('completed', 'closed', 'cancelled')), coalesce(j.completed_at, j.created_at) DESC), '[]'::jsonb) FROM jobs j),
       'bills', CASE WHEN money THEN (SELECT jsonb_build_object(
           'this_year', coalesce((SELECT sum(b.amount) FROM public.app_pm_bills b WHERE b.workspace_id = ws AND b.supplier_party_id = c.id
-              AND b.status <> 'cancelled' AND b.bill_date >= year_start::date), 0),
+              AND b.status <> 'cancelled' AND b.bill_date >= date_trunc('year', app_private.pm_today()::timestamp)::date), 0),
           'unpaid', coalesce((SELECT sum(b.amount - b.paid) FROM public.app_pm_bills b WHERE b.workspace_id = ws AND b.supplier_party_id = c.id
               AND b.status = 'posted'), 0),
           'rows', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', b.id, 'description', b.description, 'amount', b.amount, 'paid', b.paid,
@@ -265,9 +269,14 @@ BEGIN
       IF b.status <> 'posted' THEN RAISE EXCEPTION 'bill_state: Post the bill before paying it' USING ERRCODE = 'WS409'; END IF;
       amt := app_private.pm_money(p->>'amount'); on_ := coalesce(app_private.pm_date(p->>'paid_on'), app_private.pm_today());
       IF amt IS NULL OR amt <= 0 OR amt > b.amount - b.paid THEN RAISE EXCEPTION 'payment_over: The payment is more than what is left on this bill (%)', b.amount - b.paid USING ERRCODE = 'WS409'; END IF;
+      -- An office bill is the company's own money: paid from the office's bank, never from client money.
+      IF b.borne_by = 'office' THEN
+        INSERT INTO public.app_pm_accounts(workspace_id, key, code, name_ar, name_en, kind)
+        VALUES (ws, 'office_bank', '1120', 'حساب المكتب في البنك', 'Office''s own bank', 'asset') ON CONFLICT DO NOTHING;
+      END IF;
       j := app_private.pm_post('bill_payment', gen_random_uuid(), on_, 'Bill payment', jsonb_build_array(
         jsonb_build_object('account', 'supplier_payable', 'party_id', b.supplier_party_id, 'debit', amt),
-        jsonb_build_object('account', 'office_cash', 'credit', amt)), NULL, app_private.pm_text(p->>'request_id', 80));
+        jsonb_build_object('account', CASE WHEN b.borne_by = 'office' THEN 'office_bank' ELSE 'office_cash' END, 'credit', amt)), NULL, app_private.pm_text(p->>'request_id', 80));
       INSERT INTO public.app_pm_bill_payments(bill_id, amount, paid_on, reference, journal_id, created_by) VALUES (b.id, amt, on_, app_private.pm_text(p->>'reference', 120), j, actor);
       UPDATE public.app_pm_bills SET paid = paid + amt, status = CASE WHEN paid + amt = amount THEN 'paid' ELSE status END WHERE id = b.id;
       PERFORM app_private.pm_log('bill', b.id, 'bill_paid', NULL, jsonb_build_object('amount', amt, 'paid_on', on_));
@@ -461,11 +470,21 @@ BEGIN
       'statement_pdf', app_private.pm_holds('pm.finance.statement_pdf')));
 END $$;
 
+-- ---------------------------------------------------------------- the statement's PDF
+-- The PDF is drawn from this read, so its own key is checked here, not only in the browser. The same statement
+-- the screen shows (app_pm_owner_statement keeps its pm.finance.view check), stamped with when it was read.
+CREATE OR REPLACE FUNCTION public.app_pm_owner_statement_pdf(p_owner uuid, p_from date, p_to date) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+BEGIN
+  PERFORM app_private.pm_require('pm.finance.statement_pdf');
+  RETURN public.app_pm_owner_statement(p_owner, p_from, p_to);
+END $$;
+
 -- ---------------------------------------------------------------- grants
 REVOKE ALL ON FUNCTION public.app_pm_request_notes(uuid), public.app_pm_request_note_add(uuid, text, text, text),
-  public.app_pm_contractor_work(uuid), public.app_pm_bill_split_preview(jsonb) FROM PUBLIC, anon;
+  public.app_pm_contractor_work(uuid), public.app_pm_bill_split_preview(jsonb), public.app_pm_owner_statement_pdf(uuid, date, date) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.app_pm_request_notes(uuid), public.app_pm_request_note_add(uuid, text, text, text),
-  public.app_pm_contractor_work(uuid), public.app_pm_bill_split_preview(jsonb) TO authenticated;
+  public.app_pm_contractor_work(uuid), public.app_pm_bill_split_preview(jsonb), public.app_pm_owner_statement_pdf(uuid, date, date) TO authenticated;
 
 NOTIFY pgrst, 'reload schema';
 COMMIT;

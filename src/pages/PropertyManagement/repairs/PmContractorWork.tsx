@@ -9,12 +9,14 @@ import { sar } from '@/lib/commerce/format';
 import { useHas } from '@/lib/access/useAccess';
 import { DataList } from '@/components/ui/standard/DataList';
 import { ScreenState } from '@/components/ui/standard/States';
+import { TaskPage } from '@/components/ui/standard/TaskPage';
 import { RevealedFailureBanner } from '@/components/ui/standard/FailureBanner';
 import { usePmLoad } from '../parts';
 import { PmCard, pmDay, usePmText } from '../standardPm';
 import { repairsApi } from './repairsApi';
 import { repairStage, REPAIR_STAGE_WORDS } from './repairStage';
-import { pmLinks } from './links';
+import { PmLink, pmLinks } from './links';
+import { Crumbs } from './Crumbs';
 import './repairs.css';
 
 type R = Row & { id: string };
@@ -24,6 +26,18 @@ const rows = (value: unknown): R[] => ((value ?? []) as Row[]).map((row) => ({ .
 export function PmContractorWork({ partyId }: { partyId: string }) {
   const allowed = useHas('property', 'pm.contractors.view');
   return allowed ? <ContractorWork partyId={partyId} /> : null;
+}
+
+/** The contractor's own page: breadcrumb back to Maintenance, their person record as a link, then their work. */
+export function PmContractorPage({ partyId, name, onClose }: { partyId: string; name?: string; onClose: () => void }) {
+  const { t } = usePmText(), allowed = useHas('property', 'pm.contractors.view'), label = name || t('المقاول', 'Contractor');
+  return <TaskPage title={label} onClose={onClose}>
+    <div className="pm-standard">
+      <Crumbs items={[{ label: t('الصيانة', 'Maintenance'), href: pmLinks.maintenance(), onClick: onClose }, { label }]} />
+      <p className="pm-standard__text"><PmLink href={pmLinks.person(partyId)}>{t('بطاقته في الأشخاص', 'Their record in People')}</PmLink></p>
+      {allowed ? <ContractorWork partyId={partyId} /> : <p className="pm-standard__note">{t('أعمال المقاولين تظهر لمن يملك صلاحية «عرض أعمال المقاولين».', 'Contractors’ work shows to whoever may view contractors’ work.')}</p>}
+    </div>
+  </TaskPage>;
 }
 
 function ContractorWork({ partyId }: { partyId: string }) {

@@ -131,7 +131,9 @@ await check('R03 the preview shows the split and each owner\'s share the save th
   const parts = Object.fromEntries(preview.parts.map((p) => [p.pm_unit_id, p]));
   assert.equal(Number(parts[S.n1].amount) + Number(parts[S.n2].amount) + Number(parts[S.n3].amount), 2400);
   assert.equal(Number(parts[S.n2].amount), 626.09);
-  assert.deepEqual(parts[S.n2].owners.map((o) => [o.name, Number(o.amount)]).sort(), [['Khalid Owner', 313.04], ['Sara Owner', 313.05]].sort());
+  // Which owner takes the odd halala follows their record order (random ids here); the save below must match it.
+  assert.deepEqual(parts[S.n2].owners.map((o) => o.name).sort(), ['Khalid Owner', 'Sara Owner']);
+  assert.deepEqual(parts[S.n2].owners.map((o) => Number(o.amount)).sort(), [313.04, 313.05]);
   assert.equal(parts[S.n2].label, 'N-n2');
   const saved = await call(U.acct, 'app_pm_finance_action', 'bill_save', bill());
   const rows = await q(`select pm_unit_id, amount::text, owners from app_pm_bill_parts where bill_id = $1`, [saved.id]);
@@ -154,7 +156,12 @@ await check('R04 an office bill is a company expense: never on an owner\'s state
   assert.deepEqual(lines.map((l) => [l.account, Number(l.d), Number(l.c)]), [['office_expense', 900, 0], ['supplier_payable', 0, 900]]);
   assert.equal(Number((await statement(S.khalid)).closing), Number(k.closing));
   assert.equal(Number((await statement(S.sara)).closing), Number(s.closing));
+  const cash = await scalar(`select coalesce(sum(debit - credit), 0)::text from app_pm_journal_lines where account = 'office_cash'`);
   await call(U.acct, 'app_pm_finance_action', 'bill_pay', { id: office.id, amount: '900' });
+  const paid = await q(`select jl.account, sum(jl.debit)::text d, sum(jl.credit)::text c from app_pm_journal_lines jl join app_pm_bill_payments bp on bp.journal_id = jl.journal_id
+    where bp.bill_id = $1 group by jl.account order by jl.account`, [office.id]);
+  assert.deepEqual(paid.map((l) => [l.account, Number(l.d), Number(l.c)]), [['office_bank', 0, 900], ['supplier_payable', 900, 0]], 'paid from the office\'s own bank');
+  assert.equal(await scalar(`select coalesce(sum(debit - credit), 0)::text from app_pm_journal_lines where account = 'office_cash'`), cash, 'client money untouched');
   assert.equal((await call(U.acct, 'app_pm_reconcile')).ok, true);
   const preview = await call(U.acct, 'app_pm_bill_split_preview', bill({ borne_by: 'office' }));
   assert.ok(preview.parts.every((p) => p.owners.length === 0));
@@ -201,6 +208,14 @@ await check('R07 a contractor\'s work: jobs in the reader\'s scope, money only f
   assert.equal(maint.can.money, false);
   assert.equal(await refusal(U.leasing, 'app_pm_contractor_work', S.supplier), 'permission_required');
   assert.equal(await refusal(U.boss, 'app_pm_contractor_work', S.khalid), 'party_not_found');
+});
+
+await check('R08 the statement PDF\'s read needs its own key on the server, and is the same statement', async () => {
+  const pdf = await call(U.acct, 'app_pm_owner_statement_pdf', S.khalid, '2026-01-01', today), screen = await statement(S.khalid);
+  assert.deepEqual({ ...pdf, as_of: null }, { ...screen, as_of: null });
+  await db.query(`delete from app_workspace_role_permissions where role_id = $1 and permission_key = 'pm.finance.statement_pdf'`, [clerkRole]);
+  assert.ok(await call(U.clerk, 'app_pm_owner_statement', S.khalid, '2026-01-01', today), 'the screen read still works');
+  assert.equal(await refusal(U.clerk, 'app_pm_owner_statement_pdf', S.khalid, '2026-01-01', today), 'permission_required');
 });
 
 console.log(`${passed} pm repairs checks passed`);

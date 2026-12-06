@@ -197,17 +197,17 @@ async function checkTabs(page, origin, width, lang) {
   await ready(page);
   const views = page.locator('.standard-list-controls__view');
   const names = await views.evaluateAll((els) => els.map((el) => el.textContent.trim()));
-  const wanted = [w('Open', 'المفتوحة'), w('New', 'جديد'), w('Quoted', 'عرض سعر'), w('Awaiting owner', 'بانتظار المالك'), w('In progress', 'قيد التنفيذ'), w('Done', 'منجز'), w('Cancelled', 'ملغى'), w('All', 'الكل')];
+  const wanted = [w('Open', 'المفتوحة'), w('Awaiting owner', 'بانتظار المالك'), w('In progress', 'قيد التنفيذ'), w('New', 'جديد'), w('Quoted', 'عرض سعر'), w('Done', 'منجز'), w('Cancelled', 'ملغى'), w('All', 'الكل')];
   if (names.length !== wanted.length || wanted.some((name, i) => !names[i].startsWith(name))) throw new Error(`${label}: PM-REPAIRS-TABS-1 status tabs ${JSON.stringify(names)}`);
   const counts = await page.locator('.standard-list-controls__view-count').evaluateAll((els) => els.map((el) => el.textContent.trim()));
   const zero = counts.filter((count) => count === '0');
   if (!zero.length) throw new Error(`${label}: PM-REPAIRS-TABS-2 no tab shows a zero count`);
   console.log(`ok ${label}: ${await checkBasics(page, label, width, 1)}`);
-  await views.nth(3).click();
+  await views.nth(1).click();
   if (new URL(page.url()).searchParams.get('pm-maintenance-view') !== 'owner') throw new Error(`${label}: PM-REPAIRS-TABS-3 tab not kept in the URL`);
   await page.getByText(w('No repairs at this stage.', 'لا طلبات في هذه المرحلة.'), { exact: true }).waitFor();
   await page.reload({ waitUntil: 'networkidle' }); await ready(page);
-  if ((await views.nth(3).getAttribute('aria-pressed')) !== 'true') throw new Error(`${label}: PM-REPAIRS-TABS-4 tab lost on reopening`);
+  if ((await views.nth(1).getAttribute('aria-pressed')) !== 'true') throw new Error(`${label}: PM-REPAIRS-TABS-4 tab lost on reopening`);
 }
 
 async function checkRepair(page, origin, width, lang) {
@@ -246,7 +246,7 @@ async function checkNotes(page, origin, width, lang) {
   await open(page, origin, width, `?screen=maintenance&lang=${lang}&case=quote-owner&fail=notes-uncertain&pm-maintenance-x-record=maintenance-request-1`);
   await task(page).getByRole('heading', { name: w('Repair log', 'سجل الطلب'), exact: true }).waitFor();
   await task(page).getByRole('radio', { name: w('For tenant', 'للمستأجر'), exact: true }).or(task(page).getByRole('button', { name: w('For tenant', 'للمستأجر'), exact: true })).first().click();
-  await task(page).getByText(w('No message is sent.', 'لا تُرسل له رسالة.'), { exact: false }).waitFor();
+  await task(page).getByText(w('no message is sent', 'لا تُرسل له رسالة'), { exact: false }).waitFor();
   await task(page).getByRole('textbox', { name: w('Note', 'الملاحظة'), exact: true }).fill('SYNTHETIC technician visit 4-6 pm');
   await task(page).getByRole('button', { name: w('Add to log', 'إضافة إلى السجل'), exact: true }).click();
   await task(page).locator('[role=alert]').first().waitFor();
@@ -297,7 +297,60 @@ async function checkStatement(page, origin, width, lang) {
   await task(page).getByRole('columnheader', { name: new RegExp(w('Balance after', 'الرصيد بعدها')) }).or(task(page).getByText(w('Balance after', 'الرصيد بعدها'), { exact: true })).first().waitFor();
   await task(page).getByRole('button', { name: w('Download PDF', 'تنزيل PDF'), exact: true }).waitFor();
   if (await task(page).locator('.pm-repairs__crumbs a').count() !== 1) throw new Error(`${label}: PM-REPAIRS-CRUMB-3 statement breadcrumb missing`);
+  // Sources in words, the opening and closing rows on screen, as on the PDF.
+  await task(page).getByText(w('Rent due', 'إيجار مستحق'), { exact: true }).first().waitFor();
+  if (await task(page).getByRole('cell', { name: 'due', exact: true }).count()) throw new Error(`${label}: PM-REPAIRS-STATEMENT-2 raw source code shown`);
+  const activity = await task(page).getByRole('region', { name: w('Account activity', 'حركة الحساب'), exact: true }).textContent();
+  if (!activity?.includes(w('Opening', 'الافتتاحي'))) throw new Error(`${label}: PM-REPAIRS-STATEMENT-3 opening row missing from the activity (the closing row follows the last page): ${activity?.slice(0, 400)}`);
   console.log(`ok ${label}: ${await checkBasics(page, label, width, 1)}`);
+  if (width === 1366) {
+    const download = page.waitForEvent('download', { timeout: 60_000 });
+    await task(page).getByRole('button', { name: w('Download PDF', 'تنزيل PDF'), exact: true }).click();
+    const file = await download;
+    if (!file.suggestedFilename().endsWith('.pdf')) throw new Error(`${label}: PM-REPAIRS-PDF-1 file ${file.suggestedFilename()}`);
+    if ((await calls(page, 'propertyFinanceCalls', 'statementPdf')).length !== 1) throw new Error(`${label}: PM-REPAIRS-PDF-2 the PDF did not use its own permission-checked read`);
+    console.log(`ok ${label}: PDF from the permission-checked read`);
+  }
+}
+
+async function checkContractor(page, origin, width, lang) {
+  const w = t(lang), label = `pm-repairs-contractor-${width}-${lang}`;
+  const query = `?screen=maintenance&lang=${lang}&pm-maintenance-x-contractor=maintenance-contractor-1`;
+  await open(page, origin, width, query);
+  await asOwner(page);
+  await task(page).getByRole('heading', { name: w('Contractor’s work', 'أعمال المقاول'), exact: true }).waitFor();
+  await task(page).getByText(w('Their jobs', 'أعماله'), { exact: true }).waitFor();
+  await task(page).getByText('SYNTHETIC plumbing bill', { exact: true }).first().waitFor();
+  await task(page).getByText('SYNTHETIC trade licence.pdf', { exact: true }).first().waitFor();
+  if (await task(page).locator('.pm-repairs__crumbs a').count() !== 1) throw new Error(`${label}: PM-REPAIRS-CRUMB-4 contractor breadcrumb missing`);
+  console.log(`ok ${label}: jobs, bills and documents; ${await checkBasics(page, label, width, 0)}`);
+  await page.reload({ waitUntil: 'networkidle' });
+  await asOwner(page);
+  await task(page).getByRole('heading', { name: w('Contractor’s work', 'أعمال المقاول'), exact: true }).waitFor();
+  // Without money permission: jobs, no bills.
+  await open(page, origin, width, query + '&access=money-view');
+  await asOwner(page);
+  await task(page).getByRole('heading', { name: w('Contractor’s work', 'أعمال المقاول'), exact: true }).waitFor();
+  await open(page, origin, width, query + '&access=view');
+  await asOwner(page);
+  await task(page).getByRole('heading', { name: w('Contractor’s work', 'أعمال المقاول'), exact: true }).waitFor();
+  if (await task(page).getByText('SYNTHETIC plumbing bill', { exact: true }).count()) throw new Error(`${label}: PM-REPAIRS-CONTRACTOR-1 bills shown without money permission`);
+  // A failed read is a failure, not an empty page.
+  await open(page, origin, width, query + '&fail=contractor-read');
+  await asOwner(page);
+  await task(page).getByRole('button', { name: w('Try again', 'إعادة المحاولة'), exact: true }).first().waitFor();
+  await task(page).locator('.pm-repairs__crumbs a').click();
+  await page.locator('.standard-list-controls__view').first().waitFor();
+  if (new URL(page.url()).searchParams.get('pm-maintenance-x-contractor')) throw new Error(`${label}: PM-REPAIRS-CRUMB-5 breadcrumb kept the contractor open`);
+}
+
+async function checkNotesRead(page, origin, width, lang) {
+  const w = t(lang), label = `pm-repairs-notes-read-${width}-${lang}`;
+  await open(page, origin, width, `?screen=maintenance&lang=${lang}&case=quote-owner&fail=notes-read&pm-maintenance-x-record=maintenance-request-1`);
+  await task(page).getByRole('heading', { name: w('Repair log', 'سجل الطلب'), exact: true }).waitFor();
+  await task(page).getByText(w('The notes could not be read', 'تعذرت قراءة الملاحظات'), { exact: false }).waitFor();
+  if (await task(page).getByText(w('Nothing in the log yet.', 'لا شيء في السجل بعد.'), { exact: true }).count()) throw new Error(`${label}: PM-REPAIRS-NOTE-4 a failed read shown as an empty log`);
+  console.log(`ok ${label}: failure shown, not empty`);
 }
 
 async function main() {
@@ -324,6 +377,8 @@ async function main() {
       await checkTabs(page, server.origin, width, lang);
       await checkRepair(page, server.origin, width, lang);
       await checkNotes(page, server.origin, width, lang);
+      await checkNotesRead(page, server.origin, width, lang);
+      await checkContractor(page, server.origin, width, lang);
       await checkBill(page, server.origin, width, lang);
       await checkStatement(page, server.origin, width, lang);
     }

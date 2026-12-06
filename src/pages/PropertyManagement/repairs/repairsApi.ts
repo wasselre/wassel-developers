@@ -12,6 +12,8 @@ export interface RepairsApi {
   noteAdd: (id: string, audience: NoteAudience, body: string, key: string) => Promise<{ ok: boolean; id: string; repeated?: boolean }>;
   contractorWork: (party: string) => Promise<Row>;
   billSplitPreview: (payload: Row) => Promise<{ parts: Row[] }>;
+  /** The statement the PDF is drawn from; the server checks pm.finance.statement_pdf. */
+  statementPdf: (owner: string, from: string, to: string) => Promise<Row>;
 }
 
 async function call<T>(fn: string, args: Record<string, unknown>): Promise<T> {
@@ -26,6 +28,7 @@ export const supabaseRepairsApi: RepairsApi = {
   noteAdd: (id, audience, body, key) => call('app_pm_request_note_add', { p_id: id, p_audience: audience, p_body: body, p_key: key }),
   contractorWork: (party) => call('app_pm_contractor_work', { p_party: party }),
   billSplitPreview: (payload) => call('app_pm_bill_split_preview', { p_payload: payload }),
+  statementPdf: (owner, from, to) => call('app_pm_owner_statement_pdf', { p_owner: owner, p_from: from, p_to: to }),
 };
 
 /** The context's stand-in when it carries one (local QA), otherwise the database. */

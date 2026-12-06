@@ -22,11 +22,11 @@ type Line = { id: string; at: string; kind: Kind; text: string; by: string } & R
 const KIND_WORDS: Record<Kind, [string, string]> = {
   change: ['تغيير', 'Change'], photo: ['صورة', 'Photo'], internal: ['داخلي', 'Internal'], tenant: ['للمستأجر', 'For tenant'], owner: ['للمالك', 'For owner'],
 };
-const KIND_TONE: Record<Kind, StatusTone> = { change: 'quiet', photo: 'quiet', internal: 'quiet', tenant: 'sand', owner: 'success' };
+const KIND_TONE: Record<Kind, StatusTone> = { change: 'quiet', photo: 'quiet', internal: 'quiet', tenant: 'sand', owner: 'sand' };
 const AUDIENCE_HINT: Record<NoteAudience, [string, string]> = {
   internal: ['يراها فريق المكتب فقط.', 'Visible to the team only.'],
-  tenant: ['تُحفظ في الطلب للمستأجر كما اليوم. لا تُرسل له رسالة.', 'Kept on the repair for the tenant, as today. No message is sent.'],
-  owner: ['تُحفظ في الطلب للمالك كما اليوم. لا تُرسل له رسالة.', 'Kept on the repair for the owner, as today. No message is sent.'],
+  tenant: ['تُحفظ في الطلب موجّهة للمستأجر. لا يراها المستأجر في التطبيق بعد ولا تُرسل له رسالة؛ أبلغه بنفسك.', 'Kept on the repair, addressed to the tenant. The tenant does not see it in the app yet and no message is sent; tell them yourself.'],
+  owner: ['تُحفظ في الطلب موجّهة للمالك. لا يراها المالك في التطبيق بعد ولا تُرسل له رسالة؛ أبلغه بنفسك.', 'Kept on the repair, addressed to the owner. The owner does not see it in the app yet and no message is sent; tell them yourself.'],
 };
 interface Draft { audience: NoteAudience; body: string; key: string }
 
@@ -57,9 +57,10 @@ export function RepairLog({ id, row, history, historyError, historyRetry }: { id
       {add.error && <RevealedFailureBanner placement="in-place" message={add.error} attempt={add.attempt} onRetry={submit} />}
       <div className="pm-standard__actions"><Button tone="secondary" busy={add.busy} result={add.saved ? 'saved' : undefined} onClick={() => { void submit(); }}>{t('إضافة إلى السجل', 'Add to log')}</Button></div>
     </section>}
-    {failure && <RevealedFailureBanner placement="in-place" message={failure + (history || notes.data ? t(' ما قُرئ ظاهر.', ' What was read is shown.') : '')} attempt={1} onRetry={retryReads} />}
-    <ScreenState status={!history && !notes.data && (notes.loading || !historyError) ? 'loading' : 'ready'} loading={{ variant: 'list' }} failed={{ message: failure, onRetry: retryReads }}>
-      <DataList<Line> rows={lines} empty={{ text: t('لا شيء في السجل بعد.', 'Nothing in the log yet.') }} columns={[
+    {!notes.data && notes.error && <p className="pm-standard__note" role="status">{t('تعذرت قراءة الملاحظات؛ أعد المحاولة لتكتب ملاحظة.', 'The notes could not be read; try again to write a note.')}</p>}
+    {failure && (history || notes.data) && <RevealedFailureBanner placement="in-place" message={failure + t(' ما قُرئ ظاهر.', ' What was read is shown.')} attempt={1} onRetry={retryReads} />}
+    <ScreenState status={!history && !notes.data ? notes.loading || !historyError ? 'loading' : 'failed' : 'ready'} loading={{ variant: 'list' }} failed={{ message: failure, onRetry: retryReads }}>
+      <DataList<Line> rows={lines} empty={{ text: failure ? t('لم يُقرأ جزء من السجل؛ أعد المحاولة أعلاه.', 'Part of the log could not be read; try again above.') : t('لا شيء في السجل بعد.', 'Nothing in the log yet.') }} columns={[
         { key: 'at', label: t('الوقت', 'Time'), kind: 'date', primary: true, phone: 'title', render: (l) => pmMoment(l.at, language) },
         { key: 'kind', label: t('النوع', 'Kind'), kind: 'status', phone: 'chip', value: (l) => ({ label: t(...KIND_WORDS[l.kind]), tone: KIND_TONE[l.kind] }) },
         { key: 'text', label: t('ما حدث', 'What happened'), kind: 'text', phone: 'fact', render: (l) => <span className="pm-standard__text">{l.text}</span> },

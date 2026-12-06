@@ -13,7 +13,12 @@ const money = (v: unknown) => Number(v ?? 0).toLocaleString('en-US', { minimumFr
 const SOURCE: Record<string, [string, string]> = {
   due: ['إيجار مستحق', 'Rent due'], receipt: ['استلمه المالك', 'Received by the owner'], fee: ['أتعاب', 'Fee'], bill: ['مصروف', 'Expense'],
   deposit_settlement: ['خصم تأمين', 'Deposit deduction'], settlement: ['دفعة للمالك', 'Paid to the owner'],
+  bill_payment: ['سداد فاتورة', 'Bill payment'], opening: ['رصيد افتتاحي', 'Opening balance'], credit: ['رصيد دائن', 'Credit'], reversal: ['عكس قيد', 'Reversal'],
+  adjustment: ['تسوية', 'Adjustment'], fixed_fee: ['أتعاب ثابتة', 'Fixed fee'],
 };
+// Riyadh time, so a dispute can match the PDF to what the books said at that moment.
+const readAt = (at: unknown) => { const d = new Date(String(at ?? '')); return Number.isNaN(d.getTime()) ? String(at ?? '') : d.toLocaleString('en-GB', { timeZone: 'Asia/Riyadh', dateStyle: 'medium', timeStyle: 'short' }); };
+export const statementSource = (key: unknown, ar: boolean) => { const pair = SOURCE[String(key)]; return pair ? pair[ar ? 0 : 1] : String(key ?? ''); };
 const source = (key: unknown) => { const pair = SOURCE[String(key)]; return pair ? `${pair[0]} · ${pair[1]}` : esc(key); };
 
 export function statementSheetHtml(value: Row, company: PublicCompanyProfile, logoUrl: string | null = null): string {
@@ -29,6 +34,7 @@ export function statementSheetHtml(value: Row, company: PublicCompanyProfile, lo
   </div>
   <h1 style="font-size:20px;margin:16px 0 4px">كشف حساب المالك · Owner statement</h1>
   <div>${esc(owner?.name)} · من · From <span dir="ltr">${esc(value.from)}</span> إلى · To <span dir="ltr">${esc(value.to)}</span></div>
+  <div>حسب قراءة · Read at <span dir="ltr">${esc(readAt(value.as_of))}</span> · ليست نسخة مُصدرة؛ النسخ المُصدرة محفوظة لدى المكتب · Not an issued version; the office keeps its issued versions</div>
   <p style="margin:12px 0;padding:8px;border:1px solid ${color};line-height:1.8">${summary} (SAR)</p>
   <table style="width:100%;margin-top:12px;border-collapse:collapse" border="1" cellpadding="4">
     <thead style="background:#f8f5e9;border-bottom:2px solid ${color}"><tr><th>التاريخ · Date</th><th>المصدر · Source</th><th>البيان · Memo</th><th>المبلغ · Amount</th><th>الرصيد · Balance</th></tr></thead>

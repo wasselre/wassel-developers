@@ -9,10 +9,12 @@ export const pmLinks = {
   maintenance: () => `${PM}/maintenance`,
   repair: (id: string) => `${PM}/maintenance?pm-maintenance-x-record=${encodeURIComponent(id)}`,
   unit: (id: string) => `${PM}/properties?unit=${encodeURIComponent(id)}`,
-  building: (id: string) => `${PM}/properties?building=${encodeURIComponent(id)}`,
+  building: (id: string) => `${PM}/properties?pm-units-x-building=${encodeURIComponent(id)}`,
   people: () => `${PM}/people`,
   person: (id: string) => `${PM}/people?pm-people-x-record=${encodeURIComponent(id)}`,
   contractors: () => `${PM}/people?pm-people-view=contractor`,
+  /** The contractor's page (jobs, amounts, documents), opened inside Maintenance until People has its Contractors view. */
+  contractor: (id: string) => `${PM}/maintenance?pm-maintenance-x-contractor=${encodeURIComponent(id)}`,
   finance: () => `${PM}/finance`,
 };
 

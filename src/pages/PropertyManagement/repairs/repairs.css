@@ -17,3 +17,4 @@
 .pm-repairs__crumbs ol { display:flex; flex-wrap:wrap; align-items:center; gap:var(--standard-space-4) var(--standard-space-8); margin:0; padding:0; list-style:none; font-size:var(--standard-text-14); color:var(--standard-shade); }
 .pm-repairs__crumbs [aria-current="page"] { color:var(--standard-shade); overflow-wrap:anywhere; }
 @media(max-width:767px){ .pm-repairs__link { min-height:var(--standard-tap-phone); min-width:var(--standard-tap-phone); } }
+.pm-repairs__question { margin:0; font-size:var(--standard-text-14); font-weight:var(--standard-weight-medium); color:var(--standard-shade); }

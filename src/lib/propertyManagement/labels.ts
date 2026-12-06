@@ -390,6 +390,7 @@ const ERRORS: Words = {
   // Daily money (docs/pm-daily-money.md).
   contact_channel: ['اختر طريقة التواصل مع المستأجر.', 'Choose how you contacted the tenant.'],
   contact_note: ['اكتب ما قيل في التواصل.', 'Write what was said.'],
+  contact_follow_up: ['اختر يوم متابعة من اليوم حتى 90 يوماً قادمة.', 'Choose a follow-up day from today to 90 days ahead.'],
   request_required: ['أعد المحاولة من الشاشة.', 'Try again from the screen.'],
   receipt_not_verified: ['يصدر سند القبض بعد التحقق من الدفعة.', 'A receipt is issued only after the payment is verified.'],
   move_out_open: ['يُسوّى التأمين بعد تسجيل خروج المستأجر.', 'The deposit is settled after the move-out.'],

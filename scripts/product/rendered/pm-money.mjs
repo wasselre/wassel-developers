@@ -4,7 +4,8 @@
  * Vite on a free port bound to 127.0.0.1, opens property-management-preview.html at 390×844 and 1366×900 in Arabic and
  * English, and checks: Today starts with the four money figures and the money cards, each with one button and names that
  * open their records; Collections shows every status tab with its count, zero included (three tabs and «المزيد» on a
- * phone, P6.1), the account columns and "By building"; the lease page keeps its five fixed buttons, a grey one says why
+ * phone, P6.1), the account columns; in order of urgency with the late history, the four work chips, the building and
+ * owner filters as removable chips, and none of it without its keys (item 1); the lease page keeps its five fixed buttons, a grey one says why
  * (P1.5/W7); recording a payment shows where it goes before saving; a verified receipt offers the tenant's receipt; the
  * contact log saves once; no sideways scroll; 44 px taps on a phone; no request to another origin. Exits 1 on failure.
  */
@@ -56,7 +57,7 @@ async function startServer() {
 async function noSidewaysScroll(page, label) {
   const wide = await page.evaluate(() => {
     const limit = document.documentElement.clientWidth;
-    return [...document.querySelectorAll('.pm-standard *')].filter((node) => !node.closest('.standard-list-controls__quick-mask'))
+    return [...document.querySelectorAll('.pm-standard *')].filter((node) => !node.closest('.standard-list-controls__quick-mask, .standard-list-controls__filters-mask'))
       .map((node) => node.getBoundingClientRect()).filter((box) => box.width > 0).reduce((most, box) => Math.max(most, box.right - limit, -box.left), 0);
   });
   check(wide <= 1, `${label}: content is wider than the screen by ${Math.round(wide)}px`);
@@ -105,6 +106,11 @@ async function run(browser, origin, width, height, lang) {
     check(new URL(page.url()).searchParams.get('pm-rent-x-status') === 'paid', `${label}: choosing a tab from More did not select it (${page.url()})`);
     const row = await views.locator('.standard-list-controls__view').allTextContents();
     check(row[2]?.includes(ar ? 'مسدد حتى اليوم' : 'Paid to date'), `${label}: the tab chosen from More is not shown in the row: ${JSON.stringify(row)}`);
+    // Back to All for the checks below.
+    await views.locator('.standard-list-controls__view--more').click();
+    await settle(page, label);
+    await page.locator('.standard-list-controls__views--sheet .standard-list-controls__view').filter({ hasText: ar ? 'الكل' : 'All' }).click();
+    await settle(page, label);
   } else {
     for (const status of statuses) check(shown.some((value) => value.includes(status)), `${label}: Collections has no "${status}" tab`);
     check(shown.some((value) => /(^|\D)0$/.test(value.trim())), `${label}: no zero-count tab is shown`);
@@ -112,9 +118,49 @@ async function run(browser, origin, width, height, lang) {
   check(await page.locator('.standard-list-controls__view--zero').count() > 0, `${label}: a zero tab is not marked`);
   check(await text(ar ? 'آخر دفعة' : 'Last payment').isVisible() || phone, `${label}: Collections has no last payment column`);
   await noSidewaysScroll(page, `${label} Collections`);
-  await page.getByRole('radio', { name: ar ? 'حسب المبنى' : 'By building' }).click();
+  // Item 1: Collections in order of urgency. The promise that is due comes first, the late history shows under the late
+  // amount, the four work chips are the only filter, and the building and owner pickers replace the By building view.
+  check(await page.getByRole('radio', { name: ar ? 'حسب المبنى' : 'By building' }).count() === 0, `${label}: the By building view is still offered`);
+  const firstRow = (await page.locator('[data-standard-row]').first().innerText()).replace(/\s+/g, ' ');
+  check(firstRow.includes('مستأجر ج'), `${label}: the lease with a promise due should come first, first row is "${firstRow.slice(0, 120)}"`);
+  check(await page.locator('.pm-money__history').first().isVisible(), `${label}: no "late on N of M" line`);
+  const chips = ar ? ['وعد مستحق', 'بلا متابعة', 'متأخر أكثر من 30 يوماً', 'متكرر التأخر'] : ['Promise due', 'No follow-up', 'Late over 30 days', 'Often late'];
+  for (const chip of chips) check(await page.getByRole('button', { name: chip, exact: true }).count() === 1, `${label}: no "${chip}" chip`);
+  const results = async () => Number(((await page.locator('.standard-list-controls__count').first().innerText()).match(/\d+/) ?? ['-1'])[0]);
+  const before = await results();
+  await page.getByRole('button', { name: chips[0], exact: true }).click();
   await settle(page, label);
-  check(await text(ar ? 'برج النرجس' : 'Narjis Tower').isVisible(), `${label}: By building does not list the building`);
+  check(await results() === 1, `${label}: the promise-due chip should leave one lease, leaves ${await results()} of ${before}`);
+  await page.getByRole('button', { name: chips[0], exact: true }).click();
+  await settle(page, label);
+  check(await results() === before, `${label}: turning the chip off did not bring the list back`);
+  await page.getByRole('button', { name: ar ? 'المبنى والمالك' : 'Building and owner' }).click();
+  await settle(page, label);
+  check(await page.getByRole('radio', { name: new RegExp(ar ? '^مالك ب' : '^مالك ب') }).count() === 1, `${label}: the owner picker does not list the owners`);
+  await page.getByRole('radio', { name: new RegExp(ar ? '^برج النرجس' : '^Narjis Tower') }).click();
+  await settle(page, label);
+  await page.getByRole('button', { name: ar ? /عرض النتائج/ : /Show results/ }).click();
+  await settle(page, label);
+  const buildingChip = page.locator('.standard-list-controls__active-chip').filter({ hasText: ar ? 'برج النرجس' : 'Narjis Tower' });
+  check(await buildingChip.count() === 1, `${label}: the chosen building is not shown as a removable chip`);
+  check(await results() === 2, `${label}: the building filter should leave the two Narjis Tower leases, leaves ${await results()}`);
+  check(new URL(page.url()).searchParams.get('pm-rent-x-building') === 'b1', `${label}: the building filter is not kept in the address`);
+  await buildingChip.getByRole('button').click();
+  await settle(page, label);
+  check(await results() === before, `${label}: removing the building chip did not bring the list back`);
+  await noSidewaysScroll(page, `${label} Collections filters`);
+  // Without pm.rent.urgency and pm.rent.by_owner the list is as before: no chips, no history line, no owner picker.
+  await open('section=rent&urgency=0');
+  check(await page.getByRole('button', { name: chips[0], exact: true }).count() === 0, `${label}: chips shown without pm.rent.urgency`);
+  check(await page.locator('.pm-money__history').count() === 0, `${label}: the history line shown without pm.rent.urgency`);
+  await page.getByRole('button', { name: ar ? 'المبنى والمالك' : 'Building and owner' }).click();
+  await settle(page, label);
+  check(await page.getByRole('radio', { name: /^مالك ب/ }).count() === 0, `${label}: the owner picker shown without pm.rent.by_owner`);
+  await page.keyboard.press('Escape');
+  await settle(page, label);
+  // An old By building address lands on the accounts list.
+  await open('section=rent&pm-rent-view=buildings');
+  check(await page.locator('[data-standard-row]').count() >= 3, `${label}: an old By building link does not open the accounts list`);
 
   // The lease page: five fixed buttons; a grey one says why.
   await open('section=rent&pm-rent-x-lease=l2');
@@ -141,6 +187,7 @@ async function run(browser, origin, width, height, lang) {
   await page.locator('.pm-money__buttons button').nth(2).click();
   await settle(page, label);
   await page.getByRole('textbox', { name: ar ? 'ما الذي قيل' : 'What was said' }).fill('QA');
+  check(await text(ar ? 'موعد المتابعة التالية' : 'Next follow-up on').first().isVisible(), `${label}: Log contact has no next follow-up day`);
   await page.getByRole('button', { name: ar ? 'حفظ التواصل' : 'Save the contact' }).click();
   await settle(page, label);
   const logged = await page.evaluate(() => (window.__pmQaLog ?? []).filter((line) => String(line).startsWith('rentContactLog')).length);

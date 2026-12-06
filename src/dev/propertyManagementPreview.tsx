@@ -160,7 +160,10 @@ const api: PmApi = {
   importApply: async () => ok('importApply'), importRevert: async () => ok('importRevert'),
   imports: async () => [{ id: 'imp0', source_name: 'portfolio.csv', status: 'applied', row_count: 12, result: { units: 10, parties: 14, ownership: 10, leases: 8 }, created_at: new Date().toISOString() }],
   rent: async () => off({ can: { record: true, verify: true },
-    leases: [{ id: 'l2', number: 'L-003', status: 'active', unit: 'NT-101', tenant: 'مستأجر ت', has_schedule: true, balance: { due_now: 18000, overdue: 18000, credit: 0, disputed: 0, promised: 0, pending_receipts: 2000 } }],
+    leases: [{ id: 'l2', number: 'L-003', status: 'active', unit: 'NT-101', tenant: 'مستأجر ت', has_schedule: true, balance: { due_now: 18000, overdue: 18000, credit: 0, disputed: 0, promised: 0, pending_receipts: 2000 } },
+      // Collections in order of urgency (item 1): a lease paid to date and a late one whose promise is due today.
+      { id: 'l5', number: 'L-005', status: 'active', unit: 'NT-102', tenant: 'مستأجر د', has_schedule: true, balance: { due_now: 0, overdue: 0, credit: 0, disputed: 0, promised: 0, pending_receipts: 0 } },
+      { id: 'l6', number: 'L-006', status: 'active', unit: 'YS-201', tenant: 'مستأجر ج', has_schedule: true, balance: { due_now: 5000, overdue: 5000, credit: 0, disputed: 0, promised: 5000, pending_receipts: 0 } }],
     dues: [{ id: 'd1', kind: 'rent', due_on: day(-70), amount: 15000, allocated: 15000, left: 0 }, { id: 'd2', kind: 'rent', due_on: day(-10), amount: 15000, allocated: 0, left: 15000 }],
     receipts: [{ id: 'rc1', amount: 15000, received_on: day(-69), method: 'bank_transfer', reference: 'TRX-1', status: 'verified', fee: { percent: 7, fee: 1050, vat: 157.5 } },
       { id: 'rc2', amount: 2000, received_on: today, method: 'cash', status: 'pending' }], promises: [], disputes: [] }),
@@ -177,7 +180,17 @@ const api: PmApi = {
   },
   rentAccounts: async (lease?: string) => off({ today, accounts: [{ id: 'l2', tenant_id: 'pt', unit_id: 'u2', building: { id: 'b1', name: 'برج النرجس', name_en: 'Narjis Tower', number: 'B1' },
     late_since: day(-70), partial: true, month_due: 15000, month_paid: 0, week_left: 0, next_due_on: day(20), next_due_left: 15000, last_paid_on: day(-69), pending_count: 1,
-    promise: null }].filter((row) => !lease || row.id === lease) }),
+    promise: null, days_late: 70, promise_state: null, follow_up_on: null, history: { late: 2, of: 3 }, owners: [{ id: 'pa', name: 'مالك أ', share: 100 }] },
+    { id: 'l5', tenant_id: 'pd', unit_id: 'u5', building: { id: 'b1', name: 'برج النرجس', name_en: 'Narjis Tower', number: 'B1' }, late_since: null, partial: false,
+      month_due: 15000, month_paid: 15000, week_left: 0, next_due_on: day(10), next_due_left: 15000, last_paid_on: day(-5), pending_count: 0, promise: null,
+      days_late: null, promise_state: null, follow_up_on: null, history: { late: 0, of: 3 }, owners: [{ id: 'pa', name: 'مالك أ', share: 100 }] },
+    { id: 'l6', tenant_id: 'pj', unit_id: 'u6', building: { id: 'b6', name: 'مبنى الياسمين', name_en: 'Yasmin Building', number: 'B6' }, late_since: day(-10), partial: false,
+      month_due: 5000, month_paid: 0, week_left: 0, next_due_on: day(20), next_due_left: 5000, last_paid_on: day(-40), pending_count: 0,
+      promise: { id: 'pr6', amount: 5000, promised_on: today }, days_late: 10, promise_state: 'due', follow_up_on: today, history: { late: 1, of: 3 },
+      owners: [{ id: 'pb', name: 'مالك ب', share: 50 }, { id: 'pa', name: 'مالك أ', share: 50 }] }]
+    .map((row) => (params.get('urgency') === '0' ? Object.fromEntries(Object.entries(row).filter(([key]) => !['days_late', 'promise_state', 'follow_up_on', 'history', 'owners'].includes(key))) : row))
+    .filter((row) => !lease || row.id === lease),
+    ...(params.get('urgency') === '0' ? {} : { rules: { late_days: 30, repeat_late: 3, history_months: 12, follow_up_max_days: 90 } }) }),
   rentFollowups: async () => off({ entries: [
     { id: 'f2', at: new Date().toISOString(), action: 'contact_logged', details: { channel: 'call' }, reason: 'وعد بالتحويل نهاية الأسبوع', actor: { id: ME, name: 'مدير الأملاك' } },
     { id: 'f1', at: new Date(Date.now() - 5 * 86400000).toISOString(), action: 'promise_added', details: { amount: 15000, promised_on: day(-1) }, reason: null, actor: { id: ME, name: 'مدير الأملاك' } }] }),
@@ -266,6 +279,8 @@ const KEYS = ['pm.today.view', 'pm.properties.view', 'pm.properties.manage', 'pm
   'pm.maintenance.approve', 'pm.import', 'pm.history.view', 'pm.settings', 'pm.repairs.route', 'pm.warranty.manage', 'pm.ejar.office', 'pm.ejar.send',
   // Papers, and the identity facts the Ejar details show in full (&identity=0 takes it away).
   'pm.papers.view', ...(params.get('identity') === '0' ? [] : ['pm.parties.identity']),
+  // Collections in order of urgency (migration 20261207100000); &urgency=0 takes them away.
+  ...(params.get('urgency') === '0' ? [] : ['pm.rent.urgency', 'pm.rent.by_owner']),
   // Daily money keys (migration 20261206170500); &money=0 takes them away.
   ...(params.get('money') === '0' ? [] : ['pm.today.money', 'pm.today.late_rent', 'pm.today.receipts', 'pm.today.payouts', 'pm.rent.views', 'pm.rent.by_building',
     'pm.rent.follow_up_log', 'pm.rent.contact_log', 'pm.rent.reminder_text', 'pm.rent.payment_preview', 'pm.rent.tenant_receipt', 'pm.finance.bill_views', 'pm.leasing.request_views'])];

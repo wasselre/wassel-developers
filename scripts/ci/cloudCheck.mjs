@@ -1,21 +1,30 @@
 /**
- * The full checks of one commit, in Google Cloud (cloudbuild/checks.yaml and cloudbuild/screens.yaml,
- * docs/deployment.md). scripts/ship.mjs and scripts/fleet/release-test.mjs call this instead of running the full or
- * screen checks on the computer.
+ * The checks of one commit, in Google Cloud (cloudbuild/checks.yaml and cloudbuild/screens.yaml, docs/deployment.md),
+ * when scripts/ship.mjs or scripts/fleet/release-test.mjs is asked for them (--cloud, or by default once
+ * CLOUD_CHECKS_BY_DEFAULT is on, scripts/ci/switches.mjs).
  *
- * It pushes the commit to a temporary branch of its own (<claude|codex>/<label>-<sha12>-<random>; triggers
- * wassel-developers-checks and wassel-developers-screens run on every claude/ and codex/ branch), waits for both
- * results on exactly that commit, then deletes the branch (the results stay on the commit). Results that already exist
- * for the commit are reused: a pass counts, a failure stops, unless `recheck` asks for new runs of failed ones (a result
- * that depends on the date or on timing); a run still going is waited for. Both must pass. A failure is reported with
- * the end of its build's log.
+ * Two scopes, each with its own triggers, branch prefix and GitHub check names, so one never counts for the other:
+ * - 'diff' (ship): ship/<agent>-<sha12>-<random>, triggers wassel-developers-ship-checks and -ship-screens: what
+ *   verify.mjs runs for the commit's diff against main, the screen checks only when the diff reaches them;
+ * - 'full' (locked release): fullcheck/<agent>-<sha12>-<random>, triggers wassel-developers-checks and -screens: the
+ *   same checks as verify.mjs --full.
+ * It pushes the commit to that temporary branch, waits for both results on exactly that commit, then deletes the
+ * branch (the results stay on the commit). Results that already exist for the commit are reused: a pass counts, a
+ * failure stops, unless `recheck` asks for new runs of failed ones (a result that depends on the date or on timing); a
+ * run still going is waited for. Both must pass. A failure is reported with the end of its build's log.
  */
 import { randomBytes } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { FULL_CHECKS, githubToken, latestRun, repoSlug, reportTail, waitForCheck } from './github.mjs';
+import { DIFF_CHECKS, FULL_CHECKS, githubToken, latestRun, repoSlug, reportTail, waitForCheck } from './github.mjs';
 import { onInterrupt } from './onInterrupt.mjs';
 
 const failedRun = (run) => run?.status === 'completed' && run.conclusion !== 'success';
+
+/** Each scope's branch prefix, GitHub checks and how long it takes. */
+export const SCOPES = {
+  diff: { prefix: 'ship', names: DIFF_CHECKS, what: "the checks of this commit's diff run in Google Cloud (a few minutes; about 15 when the diff reaches the screen checks)" },
+  full: { prefix: 'fullcheck', names: FULL_CHECKS, what: 'the full checks run in Google Cloud on two machines (about 15 min)' },
+};
 
 /**
  * Starts the cloud checks of `head` (or finds their results) without waiting: the caller runs its light local checks
@@ -23,8 +32,10 @@ const failedRun = (run) => run?.status === 'completed' && run.conclusion !== 'su
  * last); `cleanup()` deletes the temporary branch and must run once the results are in (wait does it; it also runs if
  * the process is stopped).
  */
-export async function startCloudCheck({ root, head, prefix, label, recheck = false, names = FULL_CHECKS, log = console.log, deps = {} }) {
-  if (!/^(claude|codex)$/.test(prefix)) throw new Error('The check branch must start with claude/ or codex/.');
+export async function startCloudCheck({ root, head, agent, scope, recheck = false, log = console.log, deps = {} }) {
+  if (!/^(claude|codex)$/.test(agent)) throw new Error('The check branch names a claude or codex session.');
+  if (!SCOPES[scope]) throw new Error(`Unknown cloud check scope: ${scope}`);
+  const { prefix, names, what } = SCOPES[scope];
   const slug = deps.slug ?? repoSlug(root);
   const token = deps.token ?? githubToken(root);
   const fetchFn = deps.fetchFn ?? fetch;
@@ -55,12 +66,12 @@ export async function startCloudCheck({ root, head, prefix, label, recheck = fal
     if (pushed) { git('push', '--no-progress', 'origin', '--delete', `refs/heads/${pushed}`); pushed = null; }
   };
   if (needRun) {
-    const branch = `${prefix}/${label}-${head.slice(0, 12)}-${suffix}`;
+    const branch = `${prefix}/${agent}-${head.slice(0, 12)}-${suffix}`;
     forget = onInterrupt(() => { if (pushed) git('push', '--no-progress', 'origin', '--delete', `refs/heads/${pushed}`); });
     const push = git('push', '--no-progress', 'origin', `${head}:refs/heads/${branch}`);
     if (push.status !== 0) { forget(); throw new Error(`Could not push ${branch} for the cloud checks:\n${(push.stderr || push.stdout).trim()}`); }
     pushed = branch;
-    log(`Pushed ${branch}; the full checks run in Google Cloud on two machines (about 15 min).`);
+    log(`Pushed ${branch}; ${what}.`);
   }
 
   function report(runs) {

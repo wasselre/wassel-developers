@@ -1,8 +1,8 @@
-# Part 2 of the screen checks of a feature branch, on a machine of its own (docs/deployment.md, "Checks in Cloud
-# Build"). Trigger wassel-developers-screens (wassel-ksa-shared, me-central2) runs this on every push to a claude/ or
-# codex/ branch, beside cloudbuild/checks.yaml (verify.mjs and part 1), as the same service account `checks`, which can
-# write its build logs and nothing else. The result shows on the GitHub commit as "wassel-developers-screens
-# (wassel-ksa-shared)"; scripts/ship.mjs and the locked release wait for both results on the exact commit.
+# Part 2 of the screen checks, on a machine of its own (docs/deployment.md, "Checks in Cloud Build"), as the service
+# account `checks`, which can write its build logs and nothing else. Two triggers run this file beside
+# cloudbuild/checks.yaml, each with its own GitHub check: wassel-developers-screens on fullcheck/ branches
+# (_SCOPE=full) and wassel-developers-ship-screens on ship/ branches (_SCOPE=diff, where it runs only when the commit's
+# diff reaches the screen checks, by verify.mjs's own rule).
 #
 # scripts/ci/screens.mjs --shard 2/2 runs its part of scripts/product/rendered/*.mjs through the same runner as
 # `node scripts/product/check-design-screens.mjs`, on the repo's made-up project (.env.example). Parts 1 and 2 together
@@ -13,10 +13,14 @@ options:
   env:
     - CI=true
     - FORCE_COLOR=0
+    - GIT_READ_REPOSITORY=projects/wassel-ksa-shared/locations/me-central2/connections/github-wasselre-owner2/repositories/wassel-developers
 timeout: 3600s
+substitutions:
+  _SCOPE: full
 steps:
   # The image matches the repo's playwright-core (package-lock.json), so its Chromium is the one the checks expect.
-  # The screen checks need no history and no worker packages.
+  # The screen checks need no worker packages. A ship's diff first asks verify.mjs whether they run at all, which
+  # needs main's history (fetched as in checks.yaml, with the build identity's read-only token).
   - id: setup
     name: mcr.microsoft.com/playwright:v1.63.0-noble
     entrypoint: bash
@@ -24,6 +28,19 @@ steps:
       - -ceu
       - |
         started=$$(date +%s)
+        case "$_SCOPE" in full|diff) echo "scope: $_SCOPE";; *) echo "_SCOPE must be full or diff, not $_SCOPE"; exit 1;; esac
+        if [ "$_SCOPE" = diff ]; then
+          git config --local credential.helper ''
+          git config --local --add credential.helper '!node /workspace/scripts/ci/git-credential.mjs'
+          git fetch -q --no-tags --depth=400 origin +refs/heads/main:refs/remotes/origin/main
+          git fetch -q --no-tags --deepen=400 origin "$COMMIT_SHA"
+          if ! git merge-base origin/main HEAD > /dev/null; then git fetch -q --no-tags --unshallow origin; fi
+          if ! node scripts/verify.mjs --list | grep -qx 'design screens'; then
+            echo "This commit's diff does not reach the screen checks (verify.mjs --list), so none run."
+            touch /workspace/.no-screens
+            exit 0
+          fi
+        fi
         cp .env.example .env.local
         npm ci --no-audit --no-fund > /tmp/npm-root.log 2>&1 || { tail -40 /tmp/npm-root.log; exit 1; }
         echo "setup done in $$(( $$(date +%s) - started )) s"
@@ -36,6 +53,7 @@ steps:
     args:
       - -cu
       - |
+        if [ -e /workspace/.no-screens ]; then echo 0 > /workspace/.screens-exit; exit 0; fi
         node scripts/ci/screens.mjs --shard 2/2 --jobs 7 > /workspace/screens.log 2>&1 &
         pid=$$!
         tail -n +1 -F --pid=$$pid /workspace/screens.log 2>/dev/null | grep --line-buffered -E '^(ok   |FAIL |[0-9]+ screen checks|Shared Vite|Seconds per check|Design screen checks passed)' || true

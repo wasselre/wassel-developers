@@ -3,6 +3,8 @@
 //   --skip "a,b"   leaves out the named checks (exact names as printed). scripts/ship.mjs leaves the rendered ones to
 //                  the cloud checks, which run every check on the exact commit; cloudbuild/checks.yaml runs the screen
 //                  checks in a step of their own (scripts/ci/screens.mjs). A skipped check is printed and recorded.
+//   --list         prints the names of the checks this run would run, one a line, and runs nothing (the cloud checks
+//                  of a ship ask whether its diff reaches the screen checks).
 //   VERIFY_TEST_WORKERS=n  test workers (default below); the cloud checks' larger machine sets it.
 //
 // Fast mode runs in parallel and only what the diff against origin/main can
@@ -11,8 +13,8 @@
 // facts in runtime files and whitespace. Worker
 // types, session-tool tests and dependency audits run only when their files
 // changed. There is no local `vite build`: Cloud Build builds every push to main, and a
-// failed build never replaces the live production deployment. The full checks run in Google Cloud on every claude/
-// and codex/ branch (cloudbuild/checks.yaml); scripts/ship.mjs waits for them on the exact commit it pushes.
+// failed build never replaces the live production deployment. scripts/ship.mjs --cloud runs these same checks for the
+// diff in Google Cloud, and a locked release's --cloud runs --full there (cloudbuild/checks.yaml, docs/deployment.md).
 import { spawn, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -95,6 +97,11 @@ const unknown = skip.filter(name => !tasks.some(t => t[0] === name) && !KNOWN.in
 if (unknown.length) throw new Error(`--skip names no check: ${unknown.join(', ')}. Checks: ${KNOWN.join(', ')}.`);
 const skipped = tasks.filter(t => skip.includes(t[0])).map(t => t[0]);
 for (let i = tasks.length - 1; i >= 0; i--) if (skip.includes(tasks[i][0])) tasks.splice(i, 1);
+
+if (process.argv.includes('--list')) {
+  for (const [name] of tasks) console.log(name);
+  process.exit(0);
+}
 
 console.log(`${full ? 'Full' : 'Fast'} checks against ${base ? base.slice(0, 12) : 'no merge base (running everything)'}: ${tasks.map(t => t[0]).join(', ')}${skipped.length ? ` (skipped here: ${skipped.join(', ')})` : ''}`);
 const started = Date.now();

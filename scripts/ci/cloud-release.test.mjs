@@ -12,10 +12,11 @@ import {
 } from '../fleet/lib/releaseLock.mjs';
 import { localPassed, LEFT_TO_CLOUD, sharedLock } from '../ship.mjs';
 import { ownToken, parseArgs } from '../fleet/release-test.mjs';
-import { checkInCloud, startCloudCheck } from './cloudCheck.mjs';
+import { checkInCloud, SCOPES, startCloudCheck } from './cloudCheck.mjs';
+import { checksInCloud, CLOUD_CHECKS_BY_DEFAULT, SHARED_LOCK } from './switches.mjs';
 import { onInterrupt, runInterruptTasks } from './onInterrupt.mjs';
 import { answers, parseRequest, readToken } from './git-credential.mjs';
-import { CHAIN_TEST, CHECKS, latestRun, repoSlug, reportTail, SCREENS, waitForCheck } from './github.mjs';
+import { CHAIN_TEST, CHECKS, DIFF_CHECKS, FULL_CHECKS, latestRun, repoSlug, reportTail, SCREENS, SHIP_CHECKS, SHIP_SCREENS, waitForCheck } from './github.mjs';
 import { cacheFor, jobOf, jobsFor, jobsFrom, order, shardFrom, shardOf, SLOW, SPLIT } from './screens.mjs';
 import { excerpt, screenFailures, sections } from './verify-report.mjs';
 
@@ -186,21 +187,22 @@ describe('GitHub check results', () => {
     const seq = [{ check_runs: [] }, { check_runs: [] }, { check_runs: both({ status: 'queued', conclusion: null }) }, { check_runs: both() }, { check_runs: both() }];
     let clock = 0;
     const deps = { token: 't', slug: 'o/r', git, suffix: 'abc123', fetchFn: async () => response(200, seq.shift()), now: () => clock, wait: async (ms) => { clock += ms; } };
-    const branch = `claude/ship-${SHA.slice(0, 12)}-abc123`;
-    const passed = await checkInCloud({ root: '.', head: SHA, prefix: 'claude', label: 'ship', log: () => {}, deps });
+    const branch = `fullcheck/claude-${SHA.slice(0, 12)}-abc123`;
+    const passed = await checkInCloud({ root: '.', head: SHA, agent: 'claude', scope: 'full', log: () => {}, deps });
     expect(passed.ok).toBe(true);
     expect(passed.runs.map((r) => r.name)).toEqual([CHECKS, SCREENS]);
     expect(pushes).toEqual([`push --no-progress origin ${SHA}:refs/heads/${branch}`, `push --no-progress origin --delete refs/heads/${branch}`]);
 
     pushes.length = 0;
-    const failed = await checkInCloud({ root: '.', head: SHA, prefix: 'codex', label: 'ship', log: () => {}, deps: { ...deps, fetchFn: async () => response(200, { check_runs: both({}, { conclusion: 'failure' }) }) } });
+    const failed = await checkInCloud({ root: '.', head: SHA, agent: 'codex', scope: 'full', log: () => {}, deps: { ...deps, fetchFn: async () => response(200, { check_runs: both({}, { conclusion: 'failure' }) }) } });
     expect(failed.ok).toBe(false);
     expect(failed.run.name).toBe(SCREENS);
     expect(pushes).toEqual([]);
-    const reused = await checkInCloud({ root: '.', head: SHA, prefix: 'codex', label: 'ship', log: () => {}, deps: { ...deps, fetchFn: async () => response(200, { check_runs: both() }) } });
+    const reused = await checkInCloud({ root: '.', head: SHA, agent: 'codex', scope: 'full', log: () => {}, deps: { ...deps, fetchFn: async () => response(200, { check_runs: both() }) } });
     expect(reused.ok).toBe(true);
     expect(pushes).toEqual([]);
-    await expect(checkInCloud({ root: '.', head: SHA, prefix: 'feature', label: 'ship', deps })).rejects.toThrow(/claude\/ or codex\//);
+    await expect(checkInCloud({ root: '.', head: SHA, agent: 'feature', scope: 'full', deps })).rejects.toThrow(/claude or codex/);
+    await expect(checkInCloud({ root: '.', head: SHA, agent: 'claude', scope: 'most', deps })).rejects.toThrow(/Unknown cloud check scope/);
   });
 
   it('runs a failed commit again on --recheck and ignores the old result', async () => {
@@ -211,7 +213,7 @@ describe('GitHub check results', () => {
     const answers = [{ check_runs: old }, { check_runs: old }, { check_runs: [...old, { ...fresh, status: 'in_progress', conclusion: null }] }, { check_runs: [...old, fresh] }];
     let clock = 0;
     const deps = { token: 't', slug: 'o/r', git, suffix: 'def456', fetchFn: async () => response(200, answers.shift()), now: () => clock, wait: async (ms) => { clock += ms; } };
-    const result = await checkInCloud({ root: '.', head: SHA, prefix: 'claude', label: 'ship', recheck: true, log: () => {}, deps });
+    const result = await checkInCloud({ root: '.', head: SHA, agent: 'claude', scope: 'full', recheck: true, log: () => {}, deps });
     expect(result.ok).toBe(true);
     expect(result.runs.map((r) => r.id)).toEqual([7, 300]);
     expect(pushes).toHaveLength(2);
@@ -220,11 +222,24 @@ describe('GitHub check results', () => {
   it('lets the caller run local checks while the cloud runs, and cleans up when they fail', async () => {
     const pushes = [];
     const git = (...args) => { pushes.push(args.join(' ')); return { status: 0, stdout: '', stderr: '' }; };
-    const started = await startCloudCheck({ root: '.', head: SHA, prefix: 'claude', label: 'ship', log: () => {}, deps: { token: 't', slug: 'o/r', git, suffix: 'aaa111', fetchFn: async () => response(200, { check_runs: [] }) } });
+    const started = await startCloudCheck({ root: '.', head: SHA, agent: 'claude', scope: 'diff', log: () => {}, deps: { token: 't', slug: 'o/r', git, suffix: 'aaa111', fetchFn: async () => response(200, { check_runs: [] }) } });
     expect(pushes).toHaveLength(1);
     started.cleanup();
     started.cleanup();
-    expect(pushes).toEqual([`push --no-progress origin ${SHA}:refs/heads/claude/ship-${SHA.slice(0, 12)}-aaa111`, `push --no-progress origin --delete refs/heads/claude/ship-${SHA.slice(0, 12)}-aaa111`]);
+    expect(pushes).toEqual([`push --no-progress origin ${SHA}:refs/heads/ship/claude-${SHA.slice(0, 12)}-aaa111`, `push --no-progress origin --delete refs/heads/ship/claude-${SHA.slice(0, 12)}-aaa111`]);
+  });
+
+  it('keeps a ship\'s diff checks apart from the full checks: own branches, own names, never reused for each other', async () => {
+    expect(SCOPES.diff).toMatchObject({ prefix: 'ship', names: [SHIP_CHECKS, SHIP_SCREENS] });
+    expect(SCOPES.full).toMatchObject({ prefix: 'fullcheck', names: [CHECKS, SCREENS] });
+    expect(DIFF_CHECKS.some((name) => FULL_CHECKS.includes(name))).toBe(false);
+    // A passed diff check on the commit does not count for a locked release: its full checks still run.
+    const pushes = [];
+    const git = (...args) => { pushes.push(args.join(' ')); return { status: 0, stdout: '', stderr: '' }; };
+    const diffPassed = [run({ name: SHIP_CHECKS }), run({ id: 2, name: SHIP_SCREENS })];
+    const started = await startCloudCheck({ root: '.', head: SHA, agent: 'claude', scope: 'full', log: () => {}, deps: { token: 't', slug: 'o/r', git, suffix: 'bbb222', fetchFn: async () => response(200, { check_runs: diffPassed }) } });
+    expect(pushes).toEqual([`push --no-progress origin ${SHA}:refs/heads/fullcheck/claude-${SHA.slice(0, 12)}-bbb222`]);
+    started.cleanup();
   });
 
   it('runs the clean-up of a stopped command once, newest first', () => {
@@ -248,6 +263,17 @@ describe('GitHub check results', () => {
 });
 
 describe('ship and the local checks', () => {
+  it('switches: this computer\'s checks and lock until each is switched on, --cloud and --local choose per run', () => {
+    // Both stay off until the coordinator flips them (docs/deployment.md); a flip changes this test on purpose.
+    expect(CLOUD_CHECKS_BY_DEFAULT).toBe(false);
+    expect(SHARED_LOCK).toBe(false);
+    expect(checksInCloud({}, false)).toBe(false);
+    expect(checksInCloud({ cloud: true }, false)).toBe(true);
+    expect(checksInCloud({}, true)).toBe(true);
+    expect(checksInCloud({ local: true }, true)).toBe(false);
+    expect(() => checksInCloud({ cloud: true, local: true })).toThrow(/give one/);
+  });
+
   it('counts a stamp only for the same commit, and in --local mode only when nothing was left out', () => {
     expect(LEFT_TO_CLOUD).toEqual(['design rendered', 'design screens']);
     expect(localPassed({ head: SHA, clean: true, skipped: [] }, SHA, { local: true })).toBe(true);
@@ -260,14 +286,19 @@ describe('ship and the local checks', () => {
   });
 
   it('stops plainly when GitHub cannot be asked about the shared lock', () => {
-    expect(sharedLock('.', () => null)).toBeNull();
-    expect(() => sharedLock('.', () => { throw new Error('Command failed: git ls-remote origin\nfatal: unable to access'); })).toThrow(/Can't reach GitHub to check the shared release lock \(Command failed: git ls-remote origin\)\. Nothing was pushed/);
+    expect(sharedLock('.', () => null, true)).toBeNull();
+    // While SHARED_LOCK is off, ship looks only at this computer's lock, as before 6 Dec, and never asks GitHub.
+    expect(sharedLock('.', () => { throw new Error('asked GitHub'); }, false)).toBeNull();
+    expect(() => sharedLock('.', () => { throw new Error('Command failed: git ls-remote origin\nfatal: unable to access'); }, true)).toThrow(/Can't reach GitHub to check the shared release lock \(Command failed: git ls-remote origin\)\. Nothing was pushed/);
   });
 
   it('release-test: reads its options, and resumes with the lock this session holds here', () => {
-    expect(parseArgs(['--note', 'x', '--local', '--keep-lock'])).toMatchObject({ note: 'x', local: true, keepLock: true, recheck: false });
+    expect(parseArgs(['--note', 'x', '--local', '--keep-lock'])).toMatchObject({ note: 'x', local: true, cloud: false, keepLock: true, recheck: false });
+    expect(parseArgs(['--cloud', '--recheck'])).toMatchObject({ cloud: true, local: false, recheck: true });
+    expect(parseArgs([])).toMatchObject({ cloud: CLOUD_CHECKS_BY_DEFAULT, local: !CLOUD_CHECKS_BY_DEFAULT });
     expect(parseArgs(['--clear-abandoned', 'abcdef123456']).clearAbandoned).toBe('abcdef123456');
     expect(() => parseArgs(['--local', '--recheck'])).toThrow(/--recheck/);
+    expect(() => parseArgs(['--cloud', '--local'])).toThrow(/give one/);
     expect(() => parseArgs(['--token'])).toThrow(/takes a value/);
     expect(() => parseArgs(['--force'])).toThrow(/Unknown option/);
     const ctx = { branch: 'claude/x-1', root: process.cwd() };

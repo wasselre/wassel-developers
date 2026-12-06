@@ -1,20 +1,21 @@
 #!/usr/bin/env node
 /**
- * The test company's locked migration release, in one command, with the heavy work in Google Cloud
- * (docs/deployment.md, docs/session-process.md). Run it only when the user explicitly asked to release. It takes about
- * 20 to 30 minutes: run it in the background and wait for it; never interrupt it. If it stops, run the same command
- * again from the same worktree: it finds the lock this session holds and carries on.
+ * The test company's locked migration release, in one command, with the apply in Google Cloud (docs/deployment.md,
+ * docs/session-process.md). Run it only when the user explicitly asked to release. Run it in the background and wait
+ * for it; never interrupt it. If it stops, run the same command again from the same worktree: it finds the lock this
+ * session holds and carries on.
  *
  *   node scripts/fleet/release-test.mjs [--note <text>] [--token <t>] [--check-only] [--keep-lock] [--no-wait]
- *                                       [--recheck] [--local]
+ *                                       [--cloud | --local] [--recheck]
  *   node scripts/fleet/release-test.mjs --clear-abandoned <lock commit>
  *
- *   1. rebases onto main, starts the full checks in Google Cloud on that exact commit (scripts/ci/cloudCheck.mjs) and
- *      runs the light local checks meanwhile; with --local, the full checks run on this computer instead;
- *   2. holds the shared release lock (db-release/test; taken here once the checks passed, or already held by this
- *      session: by an earlier run of this command, or by `node scripts/session.mjs lock`, whose token --token passes),
- *      so nobody ships or releases meanwhile, on any computer; a commit main gained meanwhile is rebased and checked
- *      again under the lock;
+ *   1. rebases onto main and runs the full checks: on this computer (verify.mjs --full), or with --cloud in Google
+ *      Cloud on that exact commit (scripts/ci/cloudCheck.mjs, a fullcheck/ branch) with the light local checks
+ *      meanwhile; the default is CLOUD_CHECKS_BY_DEFAULT (scripts/ci/switches.mjs), off for now;
+ *   2. holds the release lock: this computer's and the shared one on GitHub (db-release/test), taken here once the
+ *      checks passed, or already held by this session: by an earlier run of this command, or by
+ *      `node scripts/session.mjs lock --shared yes`, whose token --token passes; a commit main gained meanwhile is
+ *      rebased and checked again under the lock;
  *   3. moves the lock to apply that commit: Google Cloud checks the chain and applies its pending migrations to the test
  *      company's database (trigger test-chain-apply, scripts/fleet/cloud-chain.mjs), and this waits for the result on
  *      the lock commit (about a minute);
@@ -23,7 +24,7 @@
  *   5. records the result on the session board and releases the lock (--keep-lock keeps it).
  *
  * --check-only stops after Google Cloud has run apply-chain's check on the commit (nothing written, nothing pushed).
- * --recheck runs the cloud checks again on a commit whose earlier result failed.
+ * --recheck (with --cloud) runs the cloud checks again on a commit whose earlier result failed.
  * When anything fails after the apply started, the lock stays held, so nothing else ships until the holder has looked.
  * --clear-abandoned removes a lock whose holder is gone (their computer is off), naming its lock commit as
  * `node scripts/session.mjs list` shows it; only after asking the holder, and never while Google Cloud is working on it.
@@ -36,6 +37,7 @@ import { fileURLToPath } from 'node:url';
 import { startCloudCheck } from '../ci/cloudCheck.mjs';
 import { CHAIN_TEST, CheckTimeout, githubToken, latestRun, repoSlug, reportTail, waitForCheck } from '../ci/github.mjs';
 import { onInterrupt } from '../ci/onInterrupt.mjs';
+import { checksInCloud } from '../ci/switches.mjs';
 import { LEFT_TO_CLOUD, localPassed } from '../ship.mjs';
 import { context, run as session, samePath } from '../session.mjs';
 import { assertHeld, describeLock, lockBranch, moveLock, readLock, tokenHash } from './lib/releaseLock.mjs';
@@ -51,8 +53,8 @@ class Stop extends Error {}
 
 export function parseArgs(args) {
   const valued = { '--token': 'token', '--note': 'note', '--clear-abandoned': 'clearAbandoned' };
-  const flags = { '--check-only': 'checkOnly', '--keep-lock': 'keepLock', '--no-wait': 'noWait', '--local': 'local', '--recheck': 'recheck' };
-  const result = { checkOnly: false, keepLock: false, noWait: false, local: false, recheck: false };
+  const flags = { '--check-only': 'checkOnly', '--keep-lock': 'keepLock', '--no-wait': 'noWait', '--cloud': 'cloud', '--local': 'local', '--recheck': 'recheck' };
+  const result = { checkOnly: false, keepLock: false, noWait: false, cloud: false, local: false, recheck: false };
   for (let i = 0; i < args.length; i += 1) {
     if (valued[args[i]]) {
       if (!args[i + 1] || args[i + 1].startsWith('--')) throw new Stop(`${args[i]} takes a value.`);
@@ -61,7 +63,9 @@ export function parseArgs(args) {
     } else if (flags[args[i]]) result[flags[args[i]]] = true;
     else throw new Stop(`Unknown option ${args[i]}. Options: ${[...Object.keys(valued), ...Object.keys(flags)].join(', ')}.`);
   }
-  if (result.local && result.recheck) throw new Stop('--recheck reruns the cloud checks; --local runs none.');
+  try { result.cloud = checksInCloud({ cloud: result.cloud, local: result.local }); } catch (error) { throw new Stop(error.message); }
+  result.local = !result.cloud;
+  if (result.local && result.recheck) throw new Stop('--recheck reruns the cloud checks; give --cloud with it.');
   return result;
 }
 
@@ -85,7 +89,10 @@ export function ownToken(ctx, copy = localCopy(ctx)) {
   return copy && copy.branch === ctx.branch && samePath(copy.worktree, ctx.root) ? copy.token : null;
 }
 
-/** Holds the lock: the one this session already holds, the one --token names, or a new one taken through session.mjs. */
+/**
+ * Holds the lock: the one this session already holds, the one --token names, or a new one taken through session.mjs,
+ * always with its shared part (the apply in Google Cloud starts from it).
+ */
 function holdLock(ctx, opts) {
   const held = opts.token ?? ownToken(ctx);
   if (held) {
@@ -98,7 +105,7 @@ function holdLock(ctx, opts) {
   const printed = [];
   const log = console.log;
   console.log = (...line) => { printed.push(line.join(' ')); log(...line); };
-  try { session(['lock', '--note', opts.note ?? 'test company migration release (scripts/fleet/release-test.mjs)'], ctx.root); }
+  try { session(['lock', '--shared', 'yes', '--note', opts.note ?? 'test company migration release (scripts/fleet/release-test.mjs)'], ctx.root); }
   finally { console.log = log; }
   const token = printed.join('\n').match(/Token: ([0-9a-f-]{36})/)?.[1];
   if (!token) throw new Stop('Took the lock but could not read its token: run node scripts/session.mjs list.');
@@ -144,11 +151,11 @@ async function checkedHead(ctx, opts) {
     let checked;
     if (opts.local) {
       if (!localChecks(root, head, { full: true })) throw new Stop('The full checks failed on this computer. Nothing was applied or pushed.');
-      checked = `full checks on this computer (--local) on ${head.slice(0, 12)}`;
+      checked = `full checks on this computer on ${head.slice(0, 12)}`;
     } else {
-      const cloud = await startCloudCheck({ root, head, prefix: ctx.branch.split('/')[0], label: 'release', recheck: opts.recheck });
-      if (!localChecks(root, head, { full: false })) { cloud.cleanup(); throw new Stop('Local checks failed. Nothing was applied or pushed.'); }
-      const { ok: passed, run } = await cloud.wait();
+      const started = await startCloudCheck({ root, head, agent: ctx.branch.split('/')[0], scope: 'full', recheck: opts.recheck });
+      if (!localChecks(root, head, { full: false })) { started.cleanup(); throw new Stop('Local checks failed. Nothing was applied or pushed.'); }
+      const { ok: passed, run } = await started.wait();
       if (!passed) throw new Stop(`The full checks failed in Google Cloud on ${head.slice(0, 12)} (${run.details_url}). Nothing was applied or pushed.`);
       checked = `full checks passed in Google Cloud on ${head.slice(0, 12)}: ${run.details_url}`;
     }
@@ -208,6 +215,8 @@ async function main(args) {
   // already holds it checks under it.
   let checkedBefore = null;
   if (!opts.token && !ownToken(ctx)) {
+    const here = localCopy(ctx);
+    if (here) throw new Stop(`A release is in progress on this computer (${localCopyPath(ctx)}: ${here.branch}, ${here.note || 'no note'}). Wait for it.`);
     const shared = readLock(root, COMPANY);
     if (shared) throw new Stop(`The test company's release lock is ${describeLock(shared)}. Wait for it.`);
     checkedBefore = await checkedHead(ctx, opts);

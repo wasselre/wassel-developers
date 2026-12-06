@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { normalizeClaim, overlaps, withDirectoryLock } from './session.mjs';
 import { readLock, releaseLock, takeLock } from './fleet/lib/releaseLock.mjs';
+import { SHARED_LOCK } from './ci/switches.mjs';
 
 const tool = fileURLToPath(new URL('./session.mjs', import.meta.url));
 const shipTool = fileURLToPath(new URL('./ship.mjs', import.meta.url));
@@ -126,7 +127,7 @@ test('release lock rejects competing acquisition and wrong owner/token', t => {
   const f = fixture(t);
   const first = f.start('filter', 'src/filter.ts');
   const other = f.start('api', 'api/example.ts', 5185);
-  const result = f.cli(first.worktree, 'lock', '--note', 'Temporary fixture release');
+  const result = f.cli(first.worktree, 'lock', '--shared', 'yes', '--note', 'Temporary fixture release');
   assert.equal(result.code, 0, result.output);
   const token = result.output.match(/Token: ([a-f0-9-]+)/)[1];
   assert.equal(f.cli(other.worktree, 'lock').code, 1);
@@ -142,7 +143,7 @@ test('release lock rejects competing acquisition and wrong owner/token', t => {
   assert.equal(readLock(f.main, 'test'), null);
 
   // A shared lock that is gone (or someone else's) leaves no stuck copy on this computer.
-  const again = f.cli(first.worktree, 'lock');
+  const again = f.cli(first.worktree, 'lock', '--shared', 'yes');
   assert.equal(again.code, 0, again.output);
   const second = again.output.match(/Token: ([a-f0-9-]+)/)[1];
   f.git(f.main, 'push', '-q', 'origin', '--delete', 'refs/heads/db-release/test');
@@ -154,23 +155,45 @@ test('release lock rejects competing acquisition and wrong owner/token', t => {
   assert.equal(readLock(f.main, 'test').holder.branch, 'codex/elsewhere');
 });
 
-test('a release lock held on another computer refuses lock and ship here', t => {
+test('the default release lock is this computer\'s alone while SHARED_LOCK is off', t => {
+  if (SHARED_LOCK) { t.skip('SHARED_LOCK is on: every lock is shared (the test above).'); return; }
+  const f = fixture(t);
+  const first = f.start('filter', 'src/filter.ts');
+  const other = f.start('api', 'api/example.ts', 5185);
+  const result = f.cli(first.worktree, 'lock', '--note', 'Local fixture release');
+  assert.equal(result.code, 0, result.output);
+  assert.match(result.output, /^Release lock acquired\. Token: /m);
+  const token = result.output.match(/Token: ([a-f0-9-]+)/)[1];
+  // Nothing on GitHub: no shared branch, and the owner file names none.
+  assert.equal(readLock(f.main, 'test'), null);
+  assert.equal(JSON.parse(readFileSync(join(f.base, 'app-sessions/.release.lock/owner.json'), 'utf8')).shared, undefined);
+  assert.equal(f.cli(other.worktree, 'lock').code, 1);
+  assert.equal(f.cli(other.worktree, 'lock', '--shared', 'yes').code, 1);
+  assert.equal(f.cli(first.worktree, 'lock', '--shared', 'no').code, 1);
+  assert.equal(f.cli(first.worktree, 'unlock', '--token', token).code, 0);
+  assert.equal(existsSync(join(f.base, 'app-sessions/.release.lock')), false);
+});
+
+test('a release lock held on another computer refuses the shared lock here (and ship, once SHARED_LOCK is on)', t => {
   const f = fixture(t);
   const entry = f.start('filter', 'src/filter.ts');
   // "Another computer": the shared branch exists, this computer has no lock folder.
   const elsewhere = takeLock(f.main, { company: 'test', note: 'Release from the other computer', holder: { branch: 'codex/elsewhere' } });
-  const result = f.cli(entry.worktree, 'lock');
+  const result = f.cli(entry.worktree, 'lock', '--shared', 'yes');
   assert.equal(result.code, 1);
   assert.match(result.output, /held by codex\/elsewhere/);
   assert.equal(existsSync(join(f.base, 'app-sessions/.release.lock')), false);
-  writeFileSync(join(entry.worktree, 'src.txt'), 'change\n');
-  f.git(entry.worktree, 'add', 'src.txt');
-  f.git(entry.worktree, 'commit', '-m', 'Fixture change');
-  const shipped = spawnSync(process.execPath, [shipTool, '--no-wait', '--local'], { cwd: entry.worktree, encoding: 'utf8' });
-  assert.equal(shipped.status, 1);
-  assert.match(shipped.stdout + shipped.stderr, /release lock is held by codex\/elsewhere/);
+  if (SHARED_LOCK) {
+    writeFileSync(join(entry.worktree, 'src.txt'), 'change\n');
+    f.git(entry.worktree, 'add', 'src.txt');
+    f.git(entry.worktree, 'commit', '-m', 'Fixture change');
+    const shipped = spawnSync(process.execPath, [shipTool, '--no-wait', '--local'], { cwd: entry.worktree, encoding: 'utf8' });
+    assert.equal(shipped.status, 1);
+    assert.match(shipped.stdout + shipped.stderr, /release lock is held by codex\/elsewhere/);
+  }
   releaseLock(f.main, { company: 'test', token: elsewhere.token });
-  assert.equal(f.cli(entry.worktree, 'lock').code, 0);
+  const taken = f.cli(entry.worktree, 'lock', '--shared', 'yes');
+  assert.equal(taken.code, 0, taken.output);
 });
 
 test('successor branch registration transfers claims without rewriting an existing branch', t => {
@@ -242,9 +265,9 @@ test('ship refuses migrations and a held release lock, and pushes checked work',
   assert.equal(remoteMain(), before);
   rmSync(lock, { recursive: true });
 
-  // By default ship waits for the full checks in Google Cloud on this exact commit; without a result (here: no
-  // GitHub at all) nothing reaches main.
-  result = ship('--no-wait');
+  // With --cloud ship waits for the checks in Google Cloud on this exact commit; without a result (here: no GitHub at
+  // all) nothing reaches main.
+  result = ship('--no-wait', '--cloud');
   assert.equal(result.code, 1);
   assert.match(result.output, /not a GitHub repository/);
   assert.equal(remoteMain(), before);
@@ -253,7 +276,7 @@ test('ship refuses migrations and a held release lock, and pushes checked work',
   assert.equal(result.code, 0, result.output);
   assert.match(result.output, /skipping/);
   assert.equal(remoteMain(), f.git(entry.worktree, 'rev-parse', 'HEAD'));
-  assert.match(f.entries()[0].note, /Pushed .* via scripts\/ship\.mjs \(local fast checks only/);
+  assert.match(f.entries()[0].note, /Pushed .* via scripts\/ship\.mjs \(checks on this computer \(verify\.mjs\); no migrations\)/);
   result = ship('--no-wait', '--local');
   assert.equal(result.code, 1);
   assert.match(result.output, /Nothing to ship/);

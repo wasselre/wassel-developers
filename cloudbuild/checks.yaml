@@ -1,19 +1,20 @@
-# The full checks of a feature branch, in Google Cloud instead of on a person's computer (docs/deployment.md,
-# "Checks in Cloud Build"). Trigger wassel-developers-checks (wassel-ksa-shared, me-central2) runs this on every push to
-# a claude/ or codex/ branch, as the service account `checks`, which can write its build logs and nothing else: no
-# secret, no deploy, no database. The result shows on the GitHub commit as "wassel-developers-checks
-# (wassel-ksa-shared)"; scripts/ship.mjs and the locked release wait for it on the exact commit before pushing main.
-# A feature branch never deploys.
-#
-# With cloudbuild/screens.yaml (trigger wassel-developers-screens, its own machine, its own GitHub check) it runs the
-# same checks as `node scripts/verify.mjs --full`, on the repo's made-up project (.env.example, as every session's
-# .env.local): here verify.mjs runs every check but the screen checks, and scripts/ci/screens.mjs runs part 1 of the
+# The checks of a commit, in Google Cloud instead of on a person's computer (docs/deployment.md, "Checks in Cloud
+# Build"), as the service account `checks`, which can write its build logs and nothing else: no secret, no deploy, no
+# database. A branch pushed for checks never deploys. Two triggers run this file, each with its own GitHub check:
+#   - wassel-developers-checks on fullcheck/ branches (_SCOPE=full; a locked release, the nightly run on main):
+#     the same checks as `node scripts/verify.mjs --full`, with cloudbuild/screens.yaml (trigger
+#     wassel-developers-screens) on a second machine;
+#   - wassel-developers-ship-checks on ship/ branches (_SCOPE=diff; scripts/ship.mjs --cloud): what verify.mjs runs for
+#     the commit's diff against main, the screen checks only when that diff reaches them (`verify.mjs --list`), with
+#     cloudbuild/screens.yaml (trigger wassel-developers-ship-screens).
+# Here verify.mjs runs every check of its scope but the screen checks, and scripts/ci/screens.mjs runs part 1 of the
 # screen checks (scripts/product/rendered/*.mjs) through the same runner, several at a time; screens.yaml runs part 2.
-# Nothing is skipped or loosened; both steps here and both builds must pass.
+# All on the repo's made-up project (.env.example, as every session's .env.local). Nothing is skipped or loosened;
+# both steps here and both builds must pass.
 #
 #   gcloud builds submit --region=me-central2 --project=wassel-ksa-shared --config=cloudbuild/checks.yaml \
 #     --service-account=projects/wassel-ksa-shared/serviceAccounts/checks@wassel-ksa-shared.iam.gserviceaccount.com
-#   (a hand run of the working folder; the trigger is the normal way)
+#   (a hand run of the working folder, full scope; the triggers are the normal way)
 options:
   # 32 cores: the tests, the typecheck, the build and several screen checks run side by side.
   machineType: E2_HIGHCPU_32
@@ -23,6 +24,8 @@ options:
     - FORCE_COLOR=0
     - GIT_READ_REPOSITORY=projects/wassel-ksa-shared/locations/me-central2/connections/github-wasselre-owner2/repositories/wassel-developers
 timeout: 3600s
+substitutions:
+  _SCOPE: full
 steps:
   # The image matches the repo's playwright-core (package-lock.json), so its Chromium is the one the checks expect.
   - id: setup
@@ -32,6 +35,7 @@ steps:
       - -ceu
       - |
         started=$$(date +%s)
+        case "$_SCOPE" in full|diff) echo "scope: $_SCOPE";; *) echo "_SCOPE must be full or diff, not $_SCOPE"; exit 1;; esac
         cp .env.example .env.local
         # verify.mjs compares the branch with main (merge base: whitespace, changed files). The trigger's checkout has
         # one commit; fetch main and enough history with a read-only token for this repository, asked for as the build's
@@ -64,9 +68,11 @@ steps:
       - |
         # The whole output goes straight to a file (a pipe can lose the end of a long report); the log shows each
         # check's result as it ends, and the reasons come in `result`.
-        node scripts/verify.mjs --full --skip "design screens" > /workspace/verify.log 2>&1 &
+        full=''
+        if [ "$_SCOPE" = full ]; then full=--full; fi
+        node scripts/verify.mjs $$full --skip "design screens" > /workspace/verify.log 2>&1 &
         pid=$$!
-        tail -n +1 -F --pid=$$pid /workspace/verify.log 2>/dev/null | grep --line-buffered -E '^(ok  |FAIL |Full checks|All full checks|[0-9]+ check\(s\) failed)' || true
+        tail -n +1 -F --pid=$$pid /workspace/verify.log 2>/dev/null | grep --line-buffered -E '^(ok  |FAIL |Full checks|Fast checks|All full checks|All fast checks|[0-9]+ check\(s\) failed)' || true
         wait $$pid
         echo $$? > /workspace/.verify-exit
 
@@ -77,7 +83,13 @@ steps:
     args:
       - -cu
       - |
-        # Part 1 of the screen checks, fewer at once than part 2: verify.mjs shares this machine.
+        # Part 1 of the screen checks, fewer at once than part 2: verify.mjs shares this machine. A ship's diff runs them
+        # only when verify.mjs would (its own rule for which files reach the screens).
+        if [ "$_SCOPE" = diff ] && ! node scripts/verify.mjs --list | grep -qx 'design screens'; then
+          echo "This commit's diff does not reach the screen checks (verify.mjs --list), so none run."
+          echo 0 > /workspace/.screens-exit
+          exit 0
+        fi
         node scripts/ci/screens.mjs --shard 1/2 --jobs 5 > /workspace/screens.log 2>&1 &
         pid=$$!
         tail -n +1 -F --pid=$$pid /workspace/screens.log 2>/dev/null | grep --line-buffered -E '^(ok   |FAIL |[0-9]+ screen checks|Shared Vite|Seconds per check|Design screen checks passed)' || true

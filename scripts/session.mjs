@@ -4,10 +4,12 @@ import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { describeLock, readLock, releaseLock, takeLock, tokenHash } from './fleet/lib/releaseLock.mjs';
+import { SHARED_LOCK } from './ci/switches.mjs';
 
-// The migration release lock is shared by every computer and the apply in Google Cloud: a branch on GitHub
-// (db-release/test, scripts/fleet/lib/releaseLock.mjs). The folder .release.lock beside the main checkout is this
-// computer's copy, which the board and older tools read.
+// The migration release lock is the folder .release.lock beside the main checkout (this computer's). With SHARED_LOCK
+// on (scripts/ci/switches.mjs), or `lock --shared yes` (scripts/fleet/release-test.mjs, whose apply runs in Google
+// Cloud), it is also a branch on GitHub that every computer and Google Cloud see (db-release/test,
+// scripts/fleet/lib/releaseLock.mjs); the folder is then this computer's copy.
 const RELEASE_COMPANY = 'test';
 
 function git(cwd, ...args) {
@@ -48,7 +50,7 @@ function options(args) {
   for (let i = 0; i < args.length; i += 2) {
     if (!args[i].startsWith('--') || args[i + 1] === undefined || args[i + 1].startsWith('--')) throw new Error('Use --option value pairs.');
     const key = args[i].slice(2);
-    if (!['claim', 'agent', 'topic', 'port', 'status', 'note', 'token'].includes(key)) throw new Error(`Unknown option: ${key}`);
+    if (!['claim', 'agent', 'topic', 'port', 'status', 'note', 'token', 'shared'].includes(key)) throw new Error(`Unknown option: ${key}`);
     if (key === 'claim') result.claim.push(normalizeClaim(args[i + 1]));
     else result[key] = args[i + 1];
   }
@@ -184,6 +186,8 @@ export function run(args, cwd = process.cwd()) {
     return;
   }
   if (command === 'lock') {
+    if (opts.shared !== undefined && opts.shared !== 'yes') throw new Error('--shared takes yes (the shared lock on GitHub as well).');
+    const withShared = SHARED_LOCK || opts.shared === 'yes';
     board(ctx, entries => {
       const entry = session(ctx, entries);
       if (entry.status !== 'active') throw new Error('Only an active session can take the release lock.');
@@ -192,6 +196,13 @@ export function run(args, cwd = process.cwd()) {
     try { mkdirSync(path); } catch (error) {
       if (error.code === 'EEXIST') throw new Error(`Someone is shipping. Inspect ${path}; wait, do not delete it.`);
       throw error;
+    }
+    if (!withShared) {
+      const token = randomUUID();
+      try { atomicJson(join(path, 'owner.json'), { token, branch: ctx.branch, worktree: ctx.root, sha: git(ctx.root, 'rev-parse', 'HEAD'), startedAt: new Date().toISOString(), note: opts.note ?? '' }); }
+      catch (error) { rmSync(path, { recursive: true }); throw error; }
+      console.log(`Release lock acquired. Token: ${token}\nKeep this token until production and migrations are verified.`);
+      return;
     }
     let shared;
     try {
@@ -203,7 +214,7 @@ export function run(args, cwd = process.cwd()) {
       rmSync(path, { recursive: true });
       throw error;
     }
-    console.log(`Release lock acquired (shared: db-release/${RELEASE_COMPANY} on GitHub, seen by every computer and by Google Cloud). Token: ${shared.token}\nKeep this token until production and migrations are verified. Release the test company's migrations with node scripts/fleet/release-test.mjs --token <token>.`);
+    console.log(`Release lock acquired (this computer's, and db-release/${RELEASE_COMPANY} on GitHub, seen by every computer and by Google Cloud). Token: ${shared.token}\nKeep this token until production and migrations are verified.`);
     return;
   }
   if (command === 'unlock') {

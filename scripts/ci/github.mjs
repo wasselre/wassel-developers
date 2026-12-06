@@ -1,7 +1,8 @@
 /**
- * Reads the results Google Cloud reports on GitHub commits (docs/deployment.md): the full checks of a feature commit
- * (triggers wassel-developers-checks and wassel-developers-screens) and a migration check or apply on a release lock commit (trigger
- * test-chain-apply). scripts/ship.mjs and scripts/fleet/release-test.mjs wait here for the result on one exact commit
+ * Reads the results Google Cloud reports on GitHub commits (docs/deployment.md): the full checks of a commit (triggers
+ * wassel-developers-checks and wassel-developers-screens, on fullcheck/ branches), the checks of a ship's diff
+ * (wassel-developers-ship-checks and wassel-developers-ship-screens, on ship/ branches) and a migration check or apply
+ * on a release lock commit (trigger test-chain-apply). scripts/ship.mjs and scripts/fleet/release-test.mjs wait here for the result on one exact commit
  * and accept nothing else: a result on another commit, even one with the same files, never counts.
  *
  * GitHub access, first found: GH_TOKEN or GITHUB_TOKEN, `gh auth token`, then git's own credential for github.com
@@ -11,8 +12,13 @@ import { execFileSync, spawnSync } from 'node:child_process';
 
 export const CHECKS = 'wassel-developers-checks (wassel-ksa-shared)';
 export const SCREENS = 'wassel-developers-screens (wassel-ksa-shared)';
-// The full checks of a feature commit: verify.mjs with screen checks part 1, and screen checks part 2, on two machines.
+// The full checks of a commit: verify.mjs --full with screen checks part 1, and screen checks part 2, on two machines.
 export const FULL_CHECKS = [CHECKS, SCREENS];
+export const SHIP_CHECKS = 'wassel-developers-ship-checks (wassel-ksa-shared)';
+export const SHIP_SCREENS = 'wassel-developers-ship-screens (wassel-ksa-shared)';
+// The checks of a ship: what verify.mjs runs for the diff against main, the screen checks only when the diff reaches
+// them. Their own names, so a ship's result never counts as a full one.
+export const DIFF_CHECKS = [SHIP_CHECKS, SHIP_SCREENS];
 export const CHAIN_TEST = 'test-chain-apply (wassel-ksa-shared)';
 // The GitHub app Cloud Build reports through. A run with the right name from anything else (a GitHub Actions job
 // named the same) never counts.

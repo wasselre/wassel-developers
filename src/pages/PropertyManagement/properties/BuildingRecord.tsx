@@ -25,7 +25,7 @@ import { word } from '@/lib/propertyManagement/labels';
 import { useIsAr, useT } from '../parts';
 import { EjarDetailsTask } from '../EjarDetailsTask';
 import { BuildingsApiContext, pmLinks, type BuildingPage, type BuildingUnit } from './buildingsApi';
-import { Tile, lateWords, moneyHiddenText } from './BuildingsList';
+import { AR_UNITS, Tile, arCount, lateWords, moneyHiddenText } from './BuildingsList';
 import { Card, DIMENSIONS, HistoryList, RecordLink, StateChip, dayWords, personName, useLoadWith, useRecordAccess } from './pieces';
 
 const URGENCY: Record<string, [string, string]> = { emergency: ['طارئ', 'Emergency'], high: ['عاجل', 'Urgent'], normal: ['عادي', 'Normal'], low: ['منخفض', 'Low'] };
@@ -92,9 +92,10 @@ export default function BuildingRecord({ id, fallbackHref, backLabel, saved, onE
       render: (r) => <StateChip dimension="occupancy" code={r.u.occupancy} /> },
     ...(b?.can.tenancy ? [
       { key: 'tenant', label: t('المستأجر', 'Tenant'), kind: 'text' as const, phone: 'fact' as const, value: (r: UnitRow) => r.u.lease?.tenant?.name ?? '—',
-        render: (r: UnitRow) => (r.u.lease?.tenant ? <RecordLink href={pmLinks.person(r.u.lease.tenant.id, 'tenant')} allowed={access.person}>{r.u.lease.tenant.name ?? '—'}</RecordLink> : <span>—</span>) },
+        // A phone card is one open control: a link inside it could not be reached, so there the name is text (UI-R1-01).
+        render: (r: UnitRow) => (r.u.lease?.tenant ? <RecordLink href={pmLinks.person(r.u.lease.tenant.id, 'tenant')} allowed={access.person && !narrow}>{r.u.lease.tenant.name ?? '—'}</RecordLink> : <span>—</span>) },
       { key: 'ends', label: t('ينتهي العقد', 'Lease ends'), kind: 'date' as const, phone: 'fact' as const, value: (r: UnitRow) => r.u.lease?.ends_on ?? '',
-        render: (r: UnitRow) => (r.u.lease ? <RecordLink href={pmLinks.lease(r.u.lease.id)} allowed={access.lease}><Num>{dayWords(r.u.lease.ends_on, isAr)}</Num></RecordLink> : <span>—</span>) },
+        render: (r: UnitRow) => (r.u.lease ? <RecordLink href={pmLinks.lease(r.u.lease.id)} allowed={access.lease && !narrow}><Num>{dayWords(r.u.lease.ends_on, isAr)}</Num></RecordLink> : <span>—</span>) },
     ] : []),
     ...(b?.can.tenancy && b?.can.money ? [{ key: 'rent', label: t('الإيجار السنوي', 'Annual rent'), kind: 'money' as const, phone: 'fact' as const,
       value: (r: UnitRow) => Number(r.u.lease?.annual_rent ?? 0),
@@ -136,7 +137,8 @@ export default function BuildingRecord({ id, fallbackHref, backLabel, saved, onE
             : <ul className="pm-props__lines">{b.owners.map((o) => <li key={o.party_id}>
               <RecordLink href={pmLinks.person(o.party_id, 'owner')} allowed={access.person}>{o.name ?? '—'}</RecordLink>
               {' · '}<Num>{o.units === 1 ? `${o.labels[0]?.label ?? ''} · ${number(Number(o.labels[0]?.share ?? 0))}%`
-                : t(`${number(o.units)} وحدات`, `${number(o.units)} units`)}</Num>
+                : `${t(arCount(o.units, AR_UNITS), `${number(o.units)} units`)} · ${new Set(o.labels.map((x) => Number(x.share))).size === 1
+                  ? `${number(Number(o.labels[0]?.share ?? 0))}%` : t('حصص مختلفة', 'mixed shares')}`}</Num>
             </li>)}</ul>}
         </Card>
         <Card title={t('الصيانة', 'Maintenance')} id="pm-building-repairs">

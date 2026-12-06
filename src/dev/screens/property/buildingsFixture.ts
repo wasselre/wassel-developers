@@ -97,8 +97,10 @@ export function buildingsFixture({ status, units, buildings, edits, access, mone
     if (!u) return refuse('unit_not_found: This unit is not available');
     const l = leases[u.id] ?? null;
     return structuredClone({
-      id: u.id, version: u.version, own: { label: u.inventory ? null : u.label, unit_number: u.unit_number, floor: u.floor, area: u.area, bedrooms: u.bedrooms, unit_type: u.unit_type, inventory: Boolean(u.inventory) },
-      lease: l, payments: moneyOn && l ? { ...(late[u.id] ?? noLate), lease_id: l.id, next_due: { due_on: '2027-01-01', amount: 4500 } } : null,
+      id: u.id, version: u.version, label: u.label,
+      building: (() => { const b = buildings.find((x) => x.id === u.building_id); return b ? { id: String(b.id), name: (b.name_ar ?? b.name ?? null) as string | null, name_en: (b.name_en ?? null) as string | null } : null; })(),
+      own: { label: u.inventory ? null : u.label, unit_number: u.unit_number, floor: u.floor, area: u.area, bedrooms: u.bedrooms, unit_type: u.unit_type, inventory: Boolean(u.inventory), building_id: u.building_id ?? null },
+      lease: l, pending_lease: null, payments: moneyOn && l ? { ...(late[u.id] ?? noLate), lease_id: l.id, next_due: { due_on: '2027-01-01', amount: 4500 } } : null,
       repairs: { open: repairs[u.id] ?? [], last: repairs[u.id]?.length ? null : { id: 'maintenance-request-60', title: 'تسرب في الحمام (تجريبي)', status: 'completed', at: '2026-11-03T12:00:00+03:00' } },
       can: { edit: manage, building_page: true, tenancy: true, money: moneyOn, repairs: true, money_hidden_reason: hidden, lease_free: u.occupancy === 'vacant' && !l },
     } as UnitPage);

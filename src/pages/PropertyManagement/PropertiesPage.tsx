@@ -54,7 +54,7 @@ const QUICK: Array<{ key: string; dimension: Exclude<Extra, 'building'>; value: 
 ];
 const VIEWS = ['all', 'vacant', 'occupied', 'unknown'] as const;
 /** The URL parameters of a record or form opened in this section; the list's own parameters stay as they are. */
-const RECORD_PARAMS = ['unit', 'building', 'edit', 'add', 'in'] as const;
+const RECORD_PARAMS = ['unit', 'building', 'edit', 'add', 'in', 'from'] as const;
 const ALL = 'all';
 
 interface UnitRow extends DataRow { id: string; name: string; unit: Unit }
@@ -133,7 +133,11 @@ export default function PropertiesPage() {
       backLabel={t('رجوع إلى الوحدة', 'Back to the unit')} crumbs={[crumbsHome]} onSaved={() => setSaved(`unit:${openUnit}`)} />;
   }
   if (openUnit) {
-    return <UnitRecord key={openUnit} id={openUnit} buildings={data?.buildings ?? []} staff={staff.data ?? []} fallbackHref={fallbackHref} backLabel={backLabel}
+    // Opened from a building's page: back names that page and returns there without history (UI-R1-05).
+    const fromBuilding = params.get('from');
+    return <UnitRecord key={openUnit} id={openUnit} buildings={data?.buildings ?? []} staff={staff.data ?? []}
+      fallbackHref={fromBuilding ? recordHref({ building: fromBuilding }) : fallbackHref}
+      backLabel={fromBuilding ? t('رجوع إلى المبنى', 'Back to the building') : backLabel}
       onChanged={() => void portfolio.reload()} notice={notice && <NoticeLine notice={notice} onClose={() => setNotice(null)} />}
       saved={saved === `unit:${openUnit}`} onEdit={() => open({ unit: openUnit, edit: 'unit' })} />;
   }
@@ -141,7 +145,7 @@ export default function PropertiesPage() {
     return <BuildingRecord key={openBuilding} id={openBuilding} fallbackHref={fallbackHref} backLabel={backLabel} saved={saved === `building:${openBuilding}`}
       onEdit={() => open({ building: openBuilding, edit: 'building' })}
       onAddUnit={() => open({ add: 'unit', ...(openBuilding !== 'none' ? { in: openBuilding } : {}) })}
-      onOpenUnit={(id) => open({ unit: id })} />;
+      onOpenUnit={(id) => open({ unit: id, from: openBuilding })} />;
   }
   if (adding === 'building' || adding === 'unit') {
     const frame = {
@@ -163,7 +167,11 @@ export default function PropertiesPage() {
   if (shown === 'buildings') {
     return <BuildingsList fallbackHref={fallbackHref} notice={notice && <NoticeLine notice={notice} onClose={() => setNotice(null)} />}
       onAdd={(kind) => open({ add: kind })} onOpenBuilding={(id) => open({ building: id })} switchView={switchView}
-      onOpenUnits={(occupancy) => { list.setView(occupancy ?? ALL); switchView('units'); window.scrollTo({ top: 0 }); }} />;
+      onOpenUnits={(occupancy) => {
+        // A portfolio number opens a list: it gets its own history entry, so Back returns to the buildings (F5).
+        navigate({ pathname: location.pathname, search: window.location.search });
+        list.setView(occupancy ?? ALL); switchView('units'); window.scrollTo({ top: 0 });
+      }} />;
   }
   return <UnitList tabs={canBuildings ? (body) => <ViewTabs view="units" onChange={switchView} counts={{ units: data?.counts.total }}>{body}</ViewTabs> : undefined} list={list} view={view} data={data} status={status} failed={failed} loading={portfolio.loading} fallbackHref={fallbackHref}
     refreshFailure={data && portfolio.error ? { message: portfolio.error, attempt: portfolio.attempt } : null}

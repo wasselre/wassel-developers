@@ -25,7 +25,7 @@ import {
   BuyerFields, BuyerLine, MatchList, NoManagerNotice, Pick, Warn, buildingName, buyerChoice, buyerMissing, buyerPayload, isDuplicateRefusal,
   personName, refusalCode, salesStatus, useLatestLoad, useLoadWith, type BuyerChoice, type PickOption,
 } from './pieces';
-import { BuildingsApiContext, type BuildingPage, type CommonArea, type UnitPage } from './buildingsApi';
+import { BuildingsApiContext, pmLinks, type BuildingPage, type CommonArea, type UnitPage } from './buildingsApi';
 
 const NONE = '-';
 interface Failure { message: string; attempt: number }
@@ -187,9 +187,9 @@ export function UnitForm({ canOwnership, initialBuilding, ...frame }: FormFrameP
   const form = useStandardForm();
   const { back } = useBackWithState({ fallbackHref: frame.fallbackHref, navigate: useNavigate(), ready: frame.status !== 'loading' });
   const [f, setF, clearDraft] = useDraft<UnitDraft>('pm-unit-new', EMPTY_UNIT);
-  // «إضافة وحدة» from a building's page starts in that building, unless a kept draft already chose one.
   useEffect(() => {
-    if (initialBuilding && !f.building_id) setF((x) => ({ ...x, building_id: initialBuilding }));
+    // Opened from a building's page: that building, even over a kept draft's choice.
+    if (initialBuilding && f.building_id !== initialBuilding) setF((x) => ({ ...x, building_id: initialBuilding }));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialBuilding]);
   const mode = f.mode;
@@ -338,15 +338,29 @@ export interface EditFrameProps {
 }
 
 /** The shared areas as typed, one per line, keeping each existing area's key (repairs point to it); a new line gets a new key. */
-export function areasFromLines(lines: string, existing: CommonArea[] | null | undefined): CommonArea[] {
+/**
+ * The shared areas typed one per line, keeping each area's key so repairs filed against it keep their place (RV-R1-05):
+ * a line matching a name keeps that area; with the same number of lines a renamed line keeps the key at its position
+ * and changes only the name in the language shown; a new line gets a new key with its name in that language.
+ */
+export function areasFromLines(lines: string, existing: CommonArea[] | null | undefined, isAr = true): CommonArea[] {
   const known = existing ?? [];
+  const names = lines.split('\n').map((s) => s.trim()).filter(Boolean);
   let next = known.reduce((max, a) => Math.max(max, Number(/^area_(\d+)$/.exec(a.key)?.[1] ?? 0)), 0);
   const used = new Set<string>();
-  return lines.split('\n').map((s) => s.trim()).filter(Boolean).map((name) => {
+  const matched = names.map((name) => {
     const same = known.find((a) => !used.has(a.key) && (a.label_ar === name || a.label_en === name));
-    if (same) { used.add(same.key); return same; }
+    if (same) used.add(same.key);
+    return same ?? null;
+  });
+  const samePositions = names.length === known.length;
+  return names.map((name, i) => {
+    if (matched[i]) return matched[i]!;
+    const place = known[i];
+    const atPlace = samePositions && place && !used.has(place.key) ? place : null;
+    if (atPlace) { used.add(atPlace.key); return isAr ? { ...atPlace, label_ar: name } : { ...atPlace, label_en: name }; }
     next += 1;
-    return { key: `area_${next}`, label_ar: name, label_en: name };
+    return isAr ? { key: `area_${next}`, label_ar: name } : { key: `area_${next}`, label_ar: name, label_en: name };
   });
 }
 const areaLines = (areas: CommonArea[] | null | undefined, isAr: boolean) => (areas ?? []).map((a) => (isAr ? a.label_ar || a.label_en : a.label_en || a.label_ar) ?? '').join('\n');
@@ -368,21 +382,32 @@ const UNIT_FIELD_WORDS: Record<keyof OwnUnitDraft, [string, string]> = {
  * Someone else saved while this form was open: the fields they changed take their new values (the person checks them),
  * the person's own other changes are kept, and the form now carries the new version. Nothing is written over unseen.
  */
-function mergeStale<D extends object>(base: D, mine: D, theirs: D): { merged: D; changed: Array<keyof D> } {
+/** Their changes win field by field; a text field both people changed keeps what the person wrote to restore it. */
+function mergeStale<D extends object>(base: D, mine: D, theirs: D): { merged: D; changed: Array<keyof D>; lost: Lost[] } {
   const changed = (Object.keys(theirs) as Array<keyof D>).filter((k) => theirs[k] !== base[k]);
   const merged = { ...mine };
   for (const k of changed) merged[k] = theirs[k];
-  return { merged, changed };
+  const lost = changed.filter((k) => typeof mine[k] === 'string' && mine[k] !== base[k] && mine[k] !== theirs[k])
+    .map((k) => ({ key: String(k), value: mine[k] as unknown as string }));
+  return { merged, changed, lost };
 }
 
-function StaleNotice({ fields, words }: { fields: string[]; words: Record<string, [string, string]> }) {
+interface Lost { key: string; value: string }
+interface Stale { fields: string[]; lost: Lost[] }
+
+function StaleNotice({ stale: { fields, lost }, words, onRestore }: { stale: Stale; words: Record<string, [string, string]>; onRestore: (l: Lost) => void }) {
   const t = useT();
+  const isAr = useIsAr();
   return <Warn role="alert">
     <strong className="pm-props__warn-title">{t('عدّل شخص آخر هذه البيانات قبل قليل.', 'Someone else edited this a moment ago.')}</strong>
     <p>{fields.length
       ? t(`أخذت هذه الحقول قيمها الجديدة: ${fields.map((f) => words[f]?.[0] ?? f).join('، ')}. راجعها، ثم احفظ مرة أخرى.`,
         `These fields now show the new values: ${fields.map((f) => words[f]?.[1] ?? f).join(', ')}. Check them, then save again.`)
       : t('راجع القيم الجديدة، ثم احفظ مرة أخرى.', 'Check the new values, then save again.')}</p>
+    {lost.length > 0 && <ul className="pm-props__lines">{lost.map((l) => <li key={l.key}>
+      <span>{t(`ما كتبته في «${words[l.key]?.[0] ?? l.key}»: `, `You wrote in "${words[l.key]?.[1] ?? l.key}": `)}<bdi>{l.value || '—'}</bdi></span>{' '}
+      <Button tone="quiet" onClick={() => onRestore(l)}>{isAr ? 'استعادة ما كتبته' : 'Use what I wrote'}</Button>
+    </li>)}</ul>}
   </Warn>;
 }
 
@@ -402,7 +427,7 @@ export function BuildingEditForm({ id, staff, fallbackHref, backLabel, crumbs, o
   const [reason, setReason] = useState('');
   const [needsConfirm, setNeedsConfirm] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
-  const [stale, setStale] = useState<string[] | null>(null);
+  const [stale, setStale] = useState<Stale | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
   // The form is filled once, with the values the page showed; a later reload never wipes what the person typed.
@@ -424,7 +449,7 @@ export function BuildingEditForm({ id, staff, fallbackHref, backLabel, crumbs, o
     const payload: Row = {
       id, expected_version: base.building.version, request_key: key, name_ar: f.name_ar, name_en: f.name_en, building_number: f.building_number,
       city: f.city, district: f.district, address: f.address, manager_user_id: f.manager_user_id || null,
-      common_areas: areasFromLines(f.areas, base.building.common_areas),
+      common_areas: areasFromLines(f.areas, base.building.common_areas, isAr),
       ...(matches ? { duplicate_reason: reason } : {}), ...(confirmed ? { confirm_no_manager: true } : {}),
     };
     try {
@@ -435,15 +460,16 @@ export function BuildingEditForm({ id, staff, fallbackHref, backLabel, crumbs, o
     } catch (e) {
       const code = refusalCode(e);
       // A refused save may be sent again with a new key once the person has seen why.
-      setKey(requestKey());
+      // A refusal from the database gets a new key; a lost connection keeps it, so a retry is recognised (RV-R1-04).
+      if (/^[a-z_]+$/.test(code)) setKey(requestKey());
       if (code === 'stale') {
         const fresh = await api.building(id).catch(() => null);
         if (fresh) {
           const theirs = buildingDraft(fresh, isAr);
-          const { merged, changed } = mergeStale(base.draft, f, theirs);
+          const { merged, changed, lost } = mergeStale(base.draft, f, theirs);
           setBase({ draft: theirs, building: fresh });
           setF(merged);
-          setStale(changed.map(String));
+          setStale({ fields: changed.map(String), lost });
           return false;
         }
       }
@@ -469,7 +495,8 @@ export function BuildingEditForm({ id, staff, fallbackHref, backLabel, crumbs, o
     noAccessText={t('تعديل المبنى يحتاج صلاحية تعديل بيانات المبنى.', 'Editing a building needs the permission to edit building details.')}>
     <StandardForm form={form} className="pm-props__form" onSubmit={() => { void save(); }}>
       {failure && <FailureInView attempt={failure.attempt}><FailureBanner message={failure.message} attempt={failure.attempt} onRetry={async () => { if (!await save()) throw new Error(failure.message); }} onClose={() => setFailure(null)} /></FailureInView>}
-      {stale && <FailureInView attempt={stale.length + 1}><StaleNotice fields={stale} words={BUILDING_FIELD_WORDS} /></FailureInView>}
+      {stale && <FailureInView attempt={stale.fields.length + 1}><StaleNotice stale={stale} words={BUILDING_FIELD_WORDS}
+        onRestore={(l) => { setF((x) => ({ ...x, [l.key]: l.value })); setStale((x) => (x ? { ...x, lost: x.lost.filter((y) => y.key !== l.key) } : x)); }} /></FailureInView>}
       <BuildingFields f={f} set={set} staff={staff} />
       {matches && <MatchList matches={matches} reason={reason} setReason={setReason} />}
       {needsConfirm && <Warn role="status">
@@ -500,7 +527,7 @@ export function UnitEditForm({ id, fallbackHref, backLabel, crumbs, onSaved }: O
   const [key, setKey] = useState(requestKey);
   const [matches, setMatches] = useState<PropertyMatch[] | null>(null);
   const [reason, setReason] = useState('');
-  const [stale, setStale] = useState<string[] | null>(null);
+  const [stale, setStale] = useState<Stale | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
   useEffect(() => {
@@ -521,35 +548,38 @@ export function UnitEditForm({ id, fallbackHref, backLabel, crumbs, onSaved }: O
       return true;
     } catch (e) {
       const code = refusalCode(e);
-      setKey(requestKey());
+      // A refusal from the database gets a new key; a lost connection keeps it, so a retry is recognised (RV-R1-04).
+      if (/^[a-z_]+$/.test(code)) setKey(requestKey());
       if (code === 'stale') {
         const fresh = await api.unitPage(id).catch(() => null);
         if (fresh) {
           const theirs = unitDraft(fresh);
-          const { merged, changed } = mergeStale(base.draft, f, theirs);
+          const { merged, changed, lost } = mergeStale(base.draft, f, theirs);
           setBase({ draft: theirs, unit: fresh });
           setF(merged);
-          setStale(changed.map(String));
+          setStale({ fields: changed.map(String), lost });
           return false;
         }
       }
-      if (code === 'possible_duplicate') { setMatches(await pm.propertyMatches('unit', payload).catch(() => [])); return false; }
+      if (code === 'possible_duplicate') { setMatches(await pm.propertyMatches('unit', { ...payload, building_id: base.unit.own.building_id }).catch(() => [])); return false; }
       setFailure((x) => ({ message: pmError(e, isAr), attempt: (x?.attempt ?? 0) + 1 }));
       return false;
     } finally {
       setBusy(false);
     }
   };
-  const name = base?.draft.label || '';
+  const name = base?.unit.label || base?.draft.label || base?.unit.own.unit_number || '';
+  const building = base?.unit.building;
   const saveButton = <Button fullWidth={narrow} busy={busy} onClick={() => { void save(); }}>{t('حفظ التغييرات', 'Save changes')}</Button>;
   return <FormPage title={name ? t(`تعديل الوحدة: ${name}`, `Edit unit: ${name}`) : t('تعديل الوحدة', 'Edit unit')}
     frame={{ status, backLabel, failed: { message: load.error, onRetry: async () => { if (!await load.reload()) throw new Error(load.error); } } }}
     onBack={back} save={saveButton}
-    breadcrumb={[...crumbs, { label: name || base?.unit.own.unit_number || t('الوحدة', 'The unit'), href: fallbackHref, onClick: back }, { label: t('تعديل الوحدة', 'Edit unit') }]}
+    breadcrumb={[...crumbs, ...(building ? [{ label: (isAr ? building.name : building.name_en || building.name) ?? '—', href: pmLinks.building(building.id) }] : []), { label: name || t('الوحدة', 'The unit'), href: fallbackHref, onClick: back }, { label: t('تعديل الوحدة', 'Edit unit') }]}
     noAccessText={t('تعديل الوحدة يحتاج صلاحية تعديل بيانات الوحدة.', 'Editing a unit needs the permission to edit unit details.')}>
     <StandardForm form={form} className="pm-props__form" onSubmit={() => { void save(); }}>
       {failure && <FailureInView attempt={failure.attempt}><FailureBanner message={failure.message} attempt={failure.attempt} onRetry={async () => { if (!await save()) throw new Error(failure.message); }} onClose={() => setFailure(null)} /></FailureInView>}
-      {stale && <FailureInView attempt={stale.length + 1}><StaleNotice fields={stale} words={UNIT_FIELD_WORDS} /></FailureInView>}
+      {stale && <FailureInView attempt={stale.fields.length + 1}><StaleNotice stale={stale} words={UNIT_FIELD_WORDS}
+        onRestore={(l) => { setF((x) => ({ ...x, [l.key]: l.value })); setStale((x) => (x ? { ...x, lost: x.lost.filter((y) => y.key !== l.key) } : x)); }} /></FailureInView>}
       {linked && <p className="pm-props__quiet">{t('هذه الوحدة من مخزون المطور: الحقل الفارغ يعرض قيمة المطور.', 'This unit comes from the developer\'s inventory: an empty field shows the developer\'s value.')}</p>}
       <OwnUnitFields f={f} set={set} labelRequired={!linked} />
       {matches && <MatchList matches={matches} reason={reason} setReason={setReason} />}

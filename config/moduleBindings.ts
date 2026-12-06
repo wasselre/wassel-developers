@@ -622,6 +622,7 @@ export const modulesConfig = {
       "alwaysOn": false,
       "pages": [
         "pm_agreements",
+        "pm_building",
         "pm_ejar",
         "pm_finance",
         "pm_imports",

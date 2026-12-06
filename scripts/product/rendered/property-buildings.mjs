@@ -8,7 +8,7 @@
  * a number opening the units view, back keeping the view (F5)); the building page (breadcrumb, units with tenant and
  * lease links, owners, maintenance, papers); editing a building with the New-building form, returning with «حُفظ», and
  * a stale save that keeps the person's change and takes the other one; the unit page (current lease, late payments as
- * a link, «إنشاء عقد لهذه الوحدة» on a vacant unit, editing the unit); money hidden by permission or by rent being off;
+ * a link, «لا عقد» on a vacant unit, editing the unit); money hidden by permission or by rent being off;
  * view-only access; the units-with-no-building page; the loading, empty, failed and no-access states. Exits 1 on failure.
  */
 import { spawn } from 'node:child_process';
@@ -100,8 +100,11 @@ async function basics(page, label, width, mainAtMost = 1) {
     const rect = element.getBoundingClientRect();
     if (style.display === 'none' || style.visibility === 'hidden' || rect.width === 0 || rect.height === 0) return [];
     if (element.closest('.property-preview__note')) return [];
-    // A link inside running text or a table cell is read as text; its row or card is the tap target.
-    if (element.matches('a') && element.closest('p, td, .standard-data-list__card, .pm-props__lines, .pm-props__facts, nav')) return [];
+    // A record link is a tap target on a phone (44 px); on a computer a link inside a table cell or running text is read
+    // as text. Breadcrumb links are the shared PageTop's.
+    if (element.matches('a') && element.closest('nav')) return [];
+    if (element.matches('a') && !isPhoneWidth && element.closest('p, td, .pm-props__lines, .pm-props__facts')) return [];
+    if (element.matches('a:not(.pm-props__link)') && element.closest('p, td, .standard-data-list__card')) return [];
     const tooSmall = rect.height < (isPhoneWidth ? 44 : 40) || (isPhoneWidth && rect.width < 44);
     return tooSmall ? [`${element.textContent?.trim().slice(0, 30)} ${Math.round(rect.width)}x${Math.round(rect.height)}`] : [];
   }), phone);
@@ -139,14 +142,15 @@ async function checkBuildingsView(page, origin, width, lang) {
   await page.locator('.pm-props__tile--open').first().click();
   await page.waitForFunction(() => new URL(location.href).searchParams.get('pm-props-view') === 'units');
   await page.locator('.standard-data-list').first().waitFor({ state: 'visible' });
-  await page.getByRole('tab', { name: W('المباني', 'Buildings', lang) }).click();
+  await page.goBack();
+  await page.waitForFunction(() => new URL(location.href).searchParams.get('pm-props-view') !== 'units');
   await page.locator('.pm-props__tiles').waitFor({ state: 'visible' });
   await page.getByRole('button', { name: W('فتح برج تجريبي', 'Open Sample Tower', lang) }).first().click();
   await page.waitForFunction(() => new URL(location.href).searchParams.get('building') === 'b1');
   await page.goBack();
   await page.waitForFunction(() => !new URL(location.href).searchParams.get('building'));
   await page.locator('.pm-props__tiles').waitFor({ state: 'visible' });
-  console.log(`ok ${label}: four numbers, problems first, no-building row last, number opens units, back from a building returns to the buildings`);
+  console.log(`ok ${label}: four numbers, problems first, no-building row last, number opens units and Back returns, back from a building returns to the buildings`);
 }
 
 async function checkBuildingPage(page, origin, width, lang) {
@@ -159,9 +163,14 @@ async function checkBuildingPage(page, origin, width, lang) {
   await expectText(page, label, [W('وحدات المبنى', 'Units in the building', lang), W('ملاك المبنى', 'Owners in the building', lang),
     W('الصيانة', 'Maintenance', lang), W('المستحق هذا الشهر', 'Due this month', lang)]);
   if (!isPhone(width) && !await page.locator('nav .standard-page-top__crumbs, nav[aria-label]').count()) throw new Error(`${label}: no breadcrumb`);
-  const tenantHref = await page.locator('a[href*="pm-people-x-record"]').first().getAttribute('href');
-  if (!tenantHref?.includes('pm-people-x-role=tenant')) throw new Error(`${label}: the tenant is not a link to People`);
-  if (!await page.locator('a[href*="pm-leasing-x-record"]').count()) throw new Error(`${label}: the lease end is not a link to the lease`);
+  // No link inside an open control (a phone card is one button); on a computer the tenant and lease end are links.
+  if (await page.locator('button a').count()) throw new Error(`${label}: a link sits inside a button`);
+  if (!isPhone(width)) {
+    const tenantHref = await page.locator('a[href*="pm-people-x-role=tenant"]').first().getAttribute('href');
+    if (!tenantHref?.includes('pm-people-x-role=tenant')) throw new Error(`${label}: the tenant is not a link to People`);
+    if (!await page.locator('a[href*="pm-leasing-x-record"]').count()) throw new Error(`${label}: the lease end is not a link to the lease`);
+  }
+  if (!await page.locator('a[href*="pm-people-x-role=owner"]').count()) throw new Error(`${label}: the owner is not a link`);
   await basics(page, label, width);
   // Edit building: the same form, prefilled; it returns to the page with «حُفظ».
   await page.getByRole('button', { name: W('تعديل المبنى', 'Edit building', lang) }).click();
@@ -205,8 +214,7 @@ async function checkUnitPage(page, origin, width, lang) {
   if (!await page.locator('a[href*="pm-people-x-record=pa-t2"]').count()) throw new Error(`${label}: the tenant is not a link`);
   await basics(page, label, width);
   await open(page, origin, width, `unit=u4${en}`);
-  const create = page.getByRole('button', { name: W('إنشاء عقد لهذه الوحدة', 'Create a lease for this unit', lang) });
-  await create.waitFor({ state: 'visible' });
+  await page.locator('#pm-unit-lease').waitFor({ state: 'visible' });
   await expectText(page, label, [W('لا عقد على هذه الوحدة.', 'No lease on this unit.', lang)]);
   await basics(page, `${label}-vacant`, width);
   // Edit unit returns with «حُفظ».
@@ -219,14 +227,14 @@ async function checkUnitPage(page, origin, width, lang) {
   await basics(page, `${label}-edit`, width);
   await page.getByRole('button', { name: W('حفظ التغييرات', 'Save changes', lang) }).click();
   await page.getByRole('button', { name: W('حُفظ', 'Saved', lang) }).waitFor({ state: 'visible' });
-  console.log(`ok ${label}: current lease, late payments link, create-a-lease on a vacant unit, edit returns with Saved`);
+  console.log(`ok ${label}: current lease, late payments link, no lease on a vacant unit, edit returns with Saved`);
 }
 
 async function checkHiddenAndViewOnly(page, origin, width) {
   const label = `hidden-${width}`;
   await open(page, origin, width, 'building=b1&money=permission&access=view&lang=en');
   await page.locator('#pm-building-units').waitFor({ state: 'visible' });
-  await expectText(page, label, ['Amounts show to people who may see rent.']);
+  await expectText(page, label, ['Amounts show to roles with both']);
   if (await page.getByRole('button', { name: 'Edit building' }).count()) throw new Error(`${label}: view-only access still offers Edit building`);
   if (await page.locator('main').textContent().then((t) => /SAR \d/.test(t))) throw new Error(`${label}: an amount shows without the rent permission`);
   await basics(page, label, width, 1);

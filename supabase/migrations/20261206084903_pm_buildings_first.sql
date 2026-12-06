@@ -25,11 +25,10 @@
 --   pm.properties.collection_view  rent due, collected and late on these pages   <- pm.rent.view
 --   pm.properties.repairs_view     open repairs on these pages                   <- pm.maintenance.view
 --   pm.properties.files_view       a building's papers on its page               <- pm.papers.view
--- "Create a lease for this unit" on a vacant unit opens Leasing's own request form, behind that
--- workspace's key (pm.leasing.request_from_unit); this file only says whether the unit is free for it.
+-- can.lease_free on the unit page says whether a vacant unit is free for a new lease; the button that uses it
+-- (Leasing's request form, pm-lease's key pm.leasing.request_from_unit) comes in a follow-up after pm-lease.
 --
--- Additive and backward compatible: new functions and seven catalogue keys (plus pm-lease's
--- pm.leasing.request_from_unit, idempotently); nothing replaced, no
+-- Additive and backward compatible: new functions and seven catalogue keys; nothing replaced, no
 -- table changed, no company data. building_save and unit_save keep their behaviour.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -56,20 +55,6 @@ SELECT DISTINCT rp.role_id, k.new_key, 'all'
   JOIN public.app_workspace_role_permissions rp ON rp.permission_key = k.from_key AND rp.scope <> 'none'
   JOIN public.app_workspace_roles r ON r.id = rp.role_id
   JOIN public.app_workspaces w ON w.id = r.workspace_id AND w.kind = 'property'
-ON CONFLICT (role_id, permission_key) DO NOTHING;
-
--- The unit page's «إنشاء عقد لهذه الوحدة» opens pm-lease's request form (change 7) and reads that form's own key.
--- Its migration 20261206084854 adds the same row and seed; both use ON CONFLICT DO NOTHING, so either order
--- leaves one key held by the roles that hold pm.leasing.manage.
-INSERT INTO public.app_permission_catalog(key, workspace_kind, scoped, external, label_en, label_ar, sort) VALUES
- ('pm.leasing.request_from_unit', 'property', false, false, 'Start a leasing request from a vacant unit', 'بدء طلب تأجير من وحدة شاغرة', 42)
-ON CONFLICT (key) DO NOTHING;
-INSERT INTO public.app_workspace_role_permissions(role_id, permission_key, scope)
-SELECT m.role_id, 'pm.leasing.request_from_unit', 'all'
-  FROM public.app_workspace_role_permissions m
-  JOIN public.app_workspace_roles r ON r.id = m.role_id
-  JOIN public.app_workspaces w ON w.id = r.workspace_id AND w.kind = 'property'
- WHERE m.permission_key = 'pm.leasing.manage'
 ON CONFLICT (role_id, permission_key) DO NOTHING;
 
 -- ---------------------------------------------------------------- helpers
@@ -106,8 +91,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_p
   SELECT CASE WHEN l.id IS NULL OR NOT app_private.pm_bf_tenancy() OR NOT app_private.pm_lease_visible(l) THEN NULL
     ELSE jsonb_build_object('id', l.id, 'number', l.number, 'status', l.status, 'starts_on', l.starts_on, 'ends_on', l.ends_on,
       'ejar_number', l.ejar_number,
-      'annual_rent', (SELECT v.annual_rent FROM public.app_pm_lease_versions v WHERE v.id = l.current_version_id),
-      'payment_cycle', (SELECT v.payment_cycle FROM public.app_pm_lease_versions v WHERE v.id = l.current_version_id),
+      -- The rent leaves the database only for people who may see amounts here (RV-R1-02).
+      'annual_rent', CASE WHEN app_private.pm_bf_money() THEN (SELECT v.annual_rent FROM public.app_pm_lease_versions v WHERE v.id = l.current_version_id) END,
+      'payment_cycle', CASE WHEN app_private.pm_bf_money() THEN (SELECT v.payment_cycle FROM public.app_pm_lease_versions v WHERE v.id = l.current_version_id) END,
       'tenant', (SELECT jsonb_build_object('id', p.id, 'name', app_private.pm_party_name(p)) FROM public.app_pm_parties p
                   WHERE p.id = app_private.pm_tenant_of(l.id))) END $$;
 
@@ -224,7 +210,7 @@ BEGIN
     'files', CASE WHEN files AND b.id IS NOT NULL THEN (SELECT coalesce(jsonb_agg(jsonb_build_object('id', f.id, 'file_id', f.file_id, 'kind', f.kind,
         'name', fi.original_name, 'added_at', f.added_at) ORDER BY f.added_at DESC), '[]'::jsonb)
       FROM public.app_pm_files f JOIN public.files fi ON fi.id = f.file_id
-     WHERE f.entity = 'building' AND f.entity_id = b.id AND f.removed_at IS NULL) END,
+     WHERE f.entity = 'building' AND f.entity_id = b.id AND f.removed_at IS NULL AND fi.status = 'active') END,
     'ejar', CASE WHEN tenancy THEN (SELECT jsonb_build_object('leases', count(*), 'with_number', count(*) FILTER (WHERE l.ejar_number IS NOT NULL))
       FROM public.app_pm_leases l WHERE l.pm_unit_id = ANY(unit_ids) AND l.status IN ('approved', 'active') AND app_private.pm_lease_visible(l)) END,
     'can', jsonb_build_object('edit', b.id IS NOT NULL AND app_private.pm_holds('pm.properties.building_edit'), 'add_unit', app_private.pm_holds('pm.properties.manage'),
@@ -247,10 +233,18 @@ BEGIN
   open_lease := EXISTS (SELECT 1 FROM public.app_pm_leases x WHERE x.pm_unit_id = u.id AND x.status IN ('draft', 'approved', 'active'));
   RETURN jsonb_build_object(
     'id', u.id, 'version', u.version,
+    -- The name the unit page shows, and its building, for the edit form's title and breadcrumb.
+    'label', app_private.pm_unit_facts(u)->>'label',
+    'building', (SELECT jsonb_build_object('id', b.id, 'name', coalesce(nullif(b.name_ar, ''), b.name_en), 'name_en', coalesce(nullif(b.name_en, ''), b.name_ar))
+                   FROM public.app_pm_buildings b WHERE b.id = u.building_id),
     -- The unit's own facts, for its edit form (the developer's facts show where these are empty).
     'own', jsonb_build_object('label', u.label, 'unit_number', u.unit_number, 'floor', u.floor, 'area', u.area,
-      'bedrooms', u.bedrooms, 'unit_type', u.unit_type, 'inventory', u.inventory_unit_id IS NOT NULL),
+      'bedrooms', u.bedrooms, 'unit_type', u.unit_type, 'inventory', u.inventory_unit_id IS NOT NULL, 'building_id', u.building_id),
     'lease', app_private.pm_bf_lease_json(l),
+    -- A lease still being drafted, so the page can say why the unit is not free for another (BW-R1-08).
+    'pending_lease', CASE WHEN l.id IS NULL AND app_private.pm_bf_tenancy() THEN
+      (SELECT jsonb_build_object('id', x.id, 'number', x.number, 'status', x.status) FROM public.app_pm_leases x
+        WHERE x.pm_unit_id = u.id AND x.status = 'draft' AND app_private.pm_lease_visible(x) ORDER BY x.created_at DESC LIMIT 1) END,
     'payments', CASE WHEN money AND l.id IS NOT NULL AND app_private.pm_sees('pm.rent.view', l.created_by, l.pm_unit_id) THEN
       app_private.pm_bf_late(ARRAY[u.id]) || jsonb_build_object('lease_id', l.id,
         'next_due', (SELECT jsonb_build_object('due_on', d.due_on, 'amount', d.amount - d.allocated) FROM public.app_pm_dues d

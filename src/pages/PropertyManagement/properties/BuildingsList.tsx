@@ -41,8 +41,20 @@ export function ViewTabs({ view, onChange, counts, children }: { view: Propertie
 /** Why an amount is not shown, in the person's words. */
 export function moneyHiddenText(reason: MoneyHidden, isAr: boolean): string {
   if (reason === 'rent_off') return isAr ? 'لم يُفعَّل تسجيل الإيجار بعد.' : 'Rent is not switched on yet.';
-  return isAr ? 'المبالغ تظهر لمن يملك صلاحية عرض الإيجار.' : 'Amounts show to people who may see rent.';
+  // Two role settings open amounts here; naming both lets a manager fix the right one (BW-R1-05).
+  return isAr ? 'تظهر المبالغ لمن يملك في دوره «عرض الإيجار» و«عرض الإيجار المستحق والمحصّل والمتأخر».'
+    : 'Amounts show to roles with both "See rent" and "See rent due, collected and late".';
 }
+
+/** An Arabic count with its noun: «مبنى واحد»، «مبنيان»، «3 مبانٍ»، «11 مبنى» (and «لا …» for none). */
+export function arCount(n: number, [one, two, few, many, none]: [string, string, string, string, string]): string {
+  if (n === 0) return none;
+  if (n === 1) return one;
+  if (n === 2) return two;
+  return `${number(n)} ${n % 100 >= 3 && n % 100 <= 10 ? few : many}`;
+}
+export const AR_UNITS: [string, string, string, string, string] = ['وحدة واحدة', 'وحدتان', 'وحدات', 'وحدة', 'لا وحدات'];
+export const AR_BUILDINGS: [string, string, string, string, string] = ['مبنى واحد', 'مبنيان', 'مبانٍ', 'مبنى', 'لا مبانٍ بعد'];
 
 /** Late rent as one line: «17,325 ريال · عقدان · متأخر 35 يوماً». */
 export function lateWords(late: Late, isAr: boolean): string {
@@ -100,7 +112,15 @@ export function BuildingsList({ fallbackHref, notice, onAdd, onOpenUnits, onOpen
     b.ejar_missing ? (isAr ? (b.ejar_missing === 1 ? 'عقد بلا رقم إيجار' : `${number(b.ejar_missing)} عقود بلا رقم إيجار`) : `${number(b.ejar_missing)} ${b.ejar_missing === 1 ? 'lease' : 'leases'} with no Ejar number`) : '',
     b.preparing ? (isAr ? (b.preparing === 1 ? 'وحدة قيد التجهيز' : `${number(b.preparing)} وحدات قيد التجهيز`) : `${number(b.preparing)} ${b.preparing === 1 ? 'unit' : 'units'} being prepared`) : '',
   ].filter(Boolean);
-  const rows: Row[] = (data?.buildings ?? []).map((b) => ({ id: b.id ?? 'none', name: name(b), b }));
+  // Worst problem first: late rent (most days, then largest amount), urgent repairs, missing Ejar numbers, units being
+  // prepared; then the database's order. The units with no building stay last. Order only; no figure changes.
+  const rank = (b: BuildingRow): number[] => [
+    b.id === null ? 1 : 0,
+    b.late && Number(b.late.amount) > 0 ? 0 : b.urgent ? 1 : b.ejar_missing ? 2 : b.preparing ? 3 : 4,
+    -(b.late && Number(b.late.amount) > 0 ? b.late.days : 0), -Number(b.late?.amount ?? 0), -(b.urgent ?? 0), -(b.ejar_missing ?? 0), -b.preparing,
+  ];
+  const byRank = (x: BuildingRow, y: BuildingRow) => { const a = rank(x); const c = rank(y); for (let i = 0; i < a.length; i += 1) { const d = (a[i] ?? 0) - (c[i] ?? 0); if (d !== 0) return d; } return 0; };
+  const rows: Row[] = [...(data?.buildings ?? [])].sort(byRank).map((b) => ({ id: b.id ?? 'none', name: name(b), b }));
   const columns: DataColumn<Row>[] = [
     { key: 'name', label: t('المبنى', 'Building'), kind: 'text', primary: true, phone: 'title', value: (r) => r.name,
       render: (r) => <span className="pm-props__unit-cell">
@@ -110,7 +130,8 @@ export function BuildingsList({ fallbackHref, notice, onAdd, onOpenUnits, onOpen
     { key: 'units', label: t('الوحدات', 'Units'), kind: 'number', phone: 'fact', value: (r) => r.b.units },
     { key: 'occupied', label: t('المشغولة', 'Occupied'), kind: 'number', phone: 'fact', value: (r) => r.b.occupied },
     { key: 'vacant', label: t('الشاغرة', 'Vacant'), kind: 'number', phone: 'fact', value: (r) => r.b.vacant },
-    ...(data?.can.money ? [{ key: 'late', label: t('الإيجار المتأخر', 'Late rent'), kind: 'money' as const, phone: 'fact' as const,
+    // On a phone card late rent is the card's number: the amount that put the building first (UI-R1-10).
+    ...(data?.can.money ? [{ key: 'late', label: t('الإيجار المتأخر', 'Late rent'), kind: 'money' as const, phone: 'number' as const,
       value: (r: Row) => Number(r.b.late?.amount ?? 0),
       render: (r: Row) => (r.b.late && Number(r.b.late.amount) > 0
         ? <span className="pm-props__danger-text"><Num>{lateWords(r.b.late, isAr)}</Num></span> : <span>—</span>) }] : []),
@@ -125,7 +146,7 @@ export function BuildingsList({ fallbackHref, notice, onAdd, onOpenUnits, onOpen
     {canManage && <Button tone="secondary" icon={<Building2 aria-hidden="true" />} onClick={() => onAdd('building')}>{t('إضافة مبنى', 'Add a building')}</Button>}
     {!narrow && addUnit}
   </div>;
-  const subtitle = data ? t(`${number(realBuildings)} ${realBuildings === 1 ? 'مبنى' : 'مبانٍ'} · ${number(data.totals.units)} وحدة`, `${number(realBuildings)} ${realBuildings === 1 ? 'building' : 'buildings'} · ${number(data.totals.units)} units`) : undefined;
+  const subtitle = data ? t(`${arCount(realBuildings, AR_BUILDINGS)} · ${arCount(data.totals.units, AR_UNITS)}`, `${number(realBuildings)} ${realBuildings === 1 ? 'building' : 'buildings'} · ${number(data.totals.units)} units`) : undefined;
 
   return <div className="pm-props" dir={standardDirection(language)}>
     <PageTop title={t('الأملاك', 'Properties')} phone={narrow} subtitle={subtitle} action={status === 'ready' || status === 'empty' ? tools : undefined} />
@@ -163,7 +184,7 @@ export function BuildingsList({ fallbackHref, notice, onAdd, onOpenUnits, onOpen
             onOpen={(r) => onOpenBuilding(r.id)}
             // The units with no building stay the last row (so none goes missing), never moved up as a problem.
             lateReason={(r) => { if (r.b.id === null) return undefined; const p = problems(r.b); return p.length ? p.join(' · ') : undefined; }}
-            total={rows.length}
+            total={realBuildings}
             empty={{ text: t('لا توجد مبانٍ بعد.', 'No buildings yet.') }}
           />
         </div>}

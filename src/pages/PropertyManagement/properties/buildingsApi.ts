@@ -87,13 +87,18 @@ export interface BuildingPage {
   can: { edit: boolean; add_unit: boolean; history: boolean; money: boolean; tenancy: boolean; repairs: boolean; files: boolean; money_hidden_reason: MoneyHidden };
 }
 
-export interface UnitOwn { label: string | null; unit_number: string | null; floor: string | null; area: number | null; bedrooms: number | null; unit_type: string | null; inventory: boolean }
+export interface UnitOwn { label: string | null; unit_number: string | null; floor: string | null; area: number | null; bedrooms: number | null; unit_type: string | null; inventory: boolean; building_id: string | null }
 
 export interface UnitPage {
   id: string;
   version: number;
+  /** The name the unit page shows (the developer's when the unit's own is empty). */
+  label: string | null;
+  building: { id: string; name: string | null; name_en: string | null } | null;
   own: UnitOwn;
   lease: LeaseBrief | null;
+  /** A lease still being drafted on the unit, when there is no current one. */
+  pending_lease: { id: string; number: string | null; status: string } | null;
   payments: (Late & { lease_id: string; next_due: { due_on: string; amount: number } | null }) | null;
   repairs: { open: Array<{ id: string; title: string; urgency: string; status: string; created_at: string }>; last: { id: string; title: string; status: string; at: string } | null } | null;
   can: { edit: boolean; building_page: boolean; tenancy: boolean; money: boolean; repairs: boolean; money_hidden_reason: MoneyHidden; lease_free: boolean };

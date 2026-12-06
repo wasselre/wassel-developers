@@ -29,7 +29,6 @@ import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { ScreenState, type ScreenStatus } from '@/components/ui/standard/States';
 import { openKeepingPlace, useBackWithState } from '@/components/ui/standard/useBackWithState';
 import { money, number } from '@/components/ui/standard/format';
-import { useHas } from '@/lib/access/useAccess';
 import { PmApiContext, requestKey, type Person, type PropertyMatch, type Row, type SoldBuyer, type UnitDetail, type UnitViewers } from '@/lib/propertyManagement/api';
 import { ALERTS, BLOCKERS, KEYS, READINESS, pmError, storedText, word } from '@/lib/propertyManagement/labels';
 import { riyadhToday, text, useIsAr, useT } from '../parts';
@@ -179,8 +178,6 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
   const page = useLoadWith(pageApi, (a) => a.unitPage(id), `${id}|${loaded?.version ?? ''}`, Boolean(loaded));
   const extra: UnitPage | null = page.data;
   const access = useRecordAccess();
-  // Leasing's own key for its request form from a vacant unit (pm-lease); until it exists the button stays hidden.
-  const canLeaseFromUnit = useHas('property', 'pm.leasing.request_from_unit');
   const savedShown = useSavedFlag(saved);
   // The Sales buyer of a sold developer's unit, loaded once: the next step when they are not its owner yet.
   const sold = loaded?.inventory?.sales_status === 'sold' && Boolean(loaded.can.ownership);
@@ -226,7 +223,6 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
   let body = null;
   let identity = null;
   let mainOnPhone = null;
-  let leaseButton: ReactNode = null;
   if (d) {
     const can = d.can;
     const plan = unitPlan(d, isAr, Boolean(offer?.visible && offer.can?.add));
@@ -243,11 +239,6 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
     const otherSteps = plan.steps.filter((s) => s.key !== next?.key && !(next?.kind === 'occupancy' && s.field === 'occupancy'));
     const alerts = d.alerts.filter((a) => a !== 'no_manager');
     const mainButton = next?.run && <Button fullWidth={narrow} busy={busy === next.key} onClick={next.run} aria-haspopup={next.step && !next.step.reason ? undefined : 'dialog'}>{next.label}</Button>;
-    // A vacant unit with no lease: Leasing's request form (pm-lease, option A). The main button only when the next
-    // step has none, so the page keeps one main button (P1.2).
-    const leaseHref = extra?.can.lease_free && canLeaseFromUnit ? pmLinks.leaseFromUnit(d.id) : null;
-    leaseButton = leaseHref ? <Button tone={mainButton ? 'secondary' : 'main'} fullWidth={narrow && !mainButton} icon={<FileSignature aria-hidden="true" />}
-      onClick={() => openKeepingPlace(leaseHref, navigate)}>{t('إنشاء عقد لهذه الوحدة', 'Create a lease for this unit')}</Button> : null;
     mainOnPhone = narrow ? mainButton : null;
     // P5.3: an at-once step that failed says why beside where it was pressed, with «إعادة المحاولة».
     const failureBanner = failure && <FailureBanner message={failure.message} attempt={failure.attempt}
@@ -280,7 +271,7 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
         <dl className="pm-props__facts">{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
       </Card>
 
-      {extra?.can.tenancy && <LeaseCard page={extra} access={access} leaseButton={leaseButton} />}
+      {extra?.can.tenancy && <LeaseCard page={extra} access={access} />}
 
       {extra?.can.repairs && extra.repairs && <Card title={t('الصيانة', 'Maintenance')} id="pm-unit-repairs">
         {extra.repairs.open.length === 0 ? <p className="pm-props__quiet">{t('لا طلبات صيانة مفتوحة.', 'No open maintenance requests.')}{extra.repairs.last
@@ -650,17 +641,19 @@ function EndOwnershipSheet({ unit, ownership, onClose, onDone }: { unit: string;
 }
 
 const URGENCY_WORDS: Record<string, [string, string]> = { emergency: ['طارئ', 'Emergency'], high: ['عاجل', 'Urgent'], normal: ['عادي', 'Normal'], low: ['منخفض', 'Low'] };
-const CYCLE_WORDS: Record<string, [string, string]> = { monthly: ['شهرياً', 'monthly'], quarterly: ['كل ثلاثة أشهر', 'quarterly'], semiannual: ['كل ستة أشهر', 'every six months'], annual: ['سنوياً', 'yearly'] };
+const CYCLE_WORDS: Record<string, [string, string]> = { monthly: ['تُدفع شهرياً', 'paid monthly'], quarterly: ['تُدفع كل ثلاثة أشهر', 'paid quarterly'], semiannual: ['تُدفع كل ستة أشهر', 'paid every six months'], annual: ['تُدفع سنوياً', 'paid yearly'] };
 
 /** The unit's current lease: its number, tenant, term, rent and Ejar number, and what is late on it (S1: «لا عقد» when none). */
-function LeaseCard({ page, access, leaseButton }: { page: UnitPage; access: ReturnType<typeof useRecordAccess>; leaseButton: ReactNode }) {
+function LeaseCard({ page, access }: { page: UnitPage; access: ReturnType<typeof useRecordAccess> }) {
   const t = useT();
   const isAr = useIsAr();
   const l = page.lease;
   const p = page.payments;
   if (!l) {
-    return <Card title={t('العقد الحالي', 'Current lease')} id="pm-unit-lease" actions={leaseButton}>
+    return <Card title={t('العقد الحالي', 'Current lease')} id="pm-unit-lease">
       <p className="pm-props__quiet">{t('لا عقد على هذه الوحدة.', 'No lease on this unit.')}</p>
+      {page.pending_lease && <p>{t('عقد قيد الإعداد: ', 'A lease is being prepared: ')}
+        <RecordLink href={pmLinks.lease(page.pending_lease.id)} allowed={access.lease}><Num>{page.pending_lease.number ?? t('مسودة', 'draft')}</Num></RecordLink></p>}
     </Card>;
   }
   const facts: Array<[string, ReactNode]> = [

@@ -100,7 +100,7 @@ const buildingsDepth = buildingsFixture({ status, units: liveUnits, buildings: l
   money: params.get('money') === 'permission' ? 'permission' : params.get('money') === 'rent_off' ? 'rent_off' : 'all', stale: params.get('stale') === '1', saveFails: params.get('save') === 'fail' });
 Object.assign(window, { propertyBuildingsCalls: buildingsDepth.calls });
 const BUILDINGS_KEYS = buildingsFirst ? ['pm.properties.buildings_view', 'pm.properties.tenancy_view', 'pm.properties.collection_view', 'pm.properties.repairs_view', 'pm.properties.files_view', 'pm.rent.view',
-  ...(params.get('access') === 'view' ? [] : ['pm.properties.building_edit', 'pm.properties.unit_edit', 'pm.properties.manage', 'pm.leasing.request_from_unit'])] : [];
+  ...(params.get('access') === 'view' ? [] : ['pm.properties.building_edit', 'pm.properties.unit_edit', 'pm.properties.manage'])] : [];
 const paperDepth=papersFixture({status,fail:params.get('fail')??''});
 Object.assign(window,{propertyPapersCalls:paperDepth.calls,propertyPapersControls:paperDepth.controls});
 const maintenanceDepth=maintenanceFixture(baseApi,{status:params.get('status')??'ready',access:params.get('access')??'manage',fail:params.get('fail')??'',history:params.get('history')!=='denied',scenario:params.get('case')??'new'});Object.assign(window,{propertyMaintenanceCalls:maintenanceDepth.calls,propertyMaintenanceControls:maintenanceDepth.controls});

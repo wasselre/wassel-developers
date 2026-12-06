@@ -431,3 +431,12 @@
   color: var(--standard-earth);
   font-size: var(--standard-text-14);
 }
+
+/* B3.2: on a phone a record link is a 44 px tap target, not a line of text (UI-R1-02). */
+@media (max-width: 767px) {
+  .pm-props__link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}

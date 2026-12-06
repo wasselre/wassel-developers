@@ -12,7 +12,7 @@ import './ListControls.css';
 export interface ListView {
   key: string;
   label: string;
-  /** Leave out when the count is not known yet (the read does not hold those rows); the tab then shows a dash. */
+  /** Leave out when the count is not known (the read does not hold those rows): the tab then shows no number, never a false zero. */
   count?: number;
 }
 
@@ -131,9 +131,7 @@ export function ListControls({
       onClick={onPick}
     >
       <span>{view.label}</span>
-      {view.count === undefined
-        ? <span className="standard-list-controls__view-count" aria-label={language === 'ar' ? 'العدد غير مقروء' : 'Count not read'}>—</span>
-        : <Num className="standard-list-controls__view-count">{view.count}</Num>}
+      {view.count !== undefined && <Num className="standard-list-controls__view-count">{view.count}</Num>}
     </button>
   );
   const [quickRef, overflowing] = useOverflow();

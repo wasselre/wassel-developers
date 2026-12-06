@@ -1,5 +1,5 @@
 /**
- * Owner statement → owner payment, and closing a month (migration 20261206210000_pm_owner_money.sql). Kept beside the
+ * Owner statement → owner payment, and closing a month (migration 20261206205000_pm_owner_money.sql). Kept beside the
  * screens so the shared PM api module stays unchanged; a local QA stand-in injects the same methods on its
  * PmApiContext value under `ownerMoney`. Booking dues and closing or reopening a month stay app_pm_finance_action.
  */
@@ -15,6 +15,8 @@ export interface OwnerMoneyApi {
   ownerPaymentAction: (action: OwnerPaymentAction, payload: Row) => Promise<Row>;
   /** A month's close state: ended, due rent still out of the books, reconciliation, closed or reopened. */
   monthClose: (period: string) => Promise<Row>;
+  /** A saved bill's units, each named with its building, for anyone who reads finance. */
+  billUnits: (bill: string) => Promise<{ units: Row[] }>;
 }
 
 async function call<T>(fn: string, args: Record<string, unknown>): Promise<T> {
@@ -29,6 +31,7 @@ export const supabaseOwnerMoneyApi: OwnerMoneyApi = {
   ownerPayment: (by) => call('app_pm_owner_payment', { p_payload: by }),
   ownerPaymentAction: (action, payload) => call('app_pm_owner_payment_action', { p_action: action, p_payload: payload }),
   monthClose: (period) => call('app_pm_month_close', { p_period: period }),
+  billUnits: (bill) => call('app_pm_bill_units', { p_bill: bill }),
 };
 
 /** The context's stand-in when it carries one (local QA), otherwise the database. */

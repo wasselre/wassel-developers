@@ -47,17 +47,41 @@ export function proposalAmountProblem(flow:Row,raw:string):Pair|undefined{
  return undefined;
 }
 
+/**
+ * What can be paid to the owner now for this waiting payment, as approve_record checks it: the position's parts with
+ * this payment taken out of the waiting total (the position's own "available" stops at 0). Null when nothing waits.
+ */
+export function payableForThis(flow:Row):string|null{
+ const live=liveSettlement(flow),position=(flow.position??{}) as Row;
+ if(!live||!['proposed','approved'].includes(String(live.status)))return null;
+ const parts=[position.payable,position.uncollected,position.reserve,position.settlements_pending,live.amount].map(halalas);
+ if(parts.some(value=>value===null))return null;
+ const [payable,uncollected,reserve,pending,amount]=parts as [bigint,bigint,bigint,bigint,bigint];
+ return text(payable-uncollected-reserve-(pending-amount));
+}
+
 /** Why this person cannot approve and record now; undefined when they can. */
 export function approveBlocked(flow:Row,actor:string|null):Pair|undefined{
  const can=(flow.can??{}) as Row,live=liveSettlement(flow);
  if(!live||!['proposed','approved'].includes(String(live.status)))return ['ينتظر اقتراح الدفعة.','Waits for the payment to be proposed.'];
  if(!can.settle_approve)return ['يعتمدها ويسجل تحويلها من لديه صلاحية اعتماد دفعات الملاك.','Someone with the permission to approve owner payments approves it and records the transfer.'];
- if(live.status==='proposed'&&live.proposed_by===actor&&!can.system_owner)return ['يعتمد شخص آخر الدفعة التي اقترحتها.','Someone else approves the payment you proposed.'];
+ if(live.proposed_by===actor&&!can.system_owner)return ['يعتمد شخص آخر الدفعة التي اقترحتها ويسجل تحويلها.','Someone else approves the payment you proposed and records its transfer.'];
+ const payable=halalas(payableForThis(flow)),amount=halalas(live.amount);
+ if(payable!==null&&amount!==null&&amount>payable)return ['المبلغ أكبر مما يمكن دفعه للمالك الآن. ألغِ الاقتراح واقترح مبلغاً أقل.','The amount is more than can be paid to the owner now. Cancel the proposal and propose a lower amount.'];
  return undefined;
 }
 
 /** Who may cancel a payment not yet recorded: the proposer's or the approver's permission. */
-export function cancelAllowed(flow:Row){const can=(flow.can??{}) as Row,live=liveSettlement(flow);return !!live&&['proposed','approved'].includes(String(live.status))&&!!(can.settle||can.settle_approve);}
+export function cancelAllowed(flow:Row){return !cancelBlocked(flow);}
+
+/** Why the proposal cannot be cancelled now; undefined when it can. The button stays in view (owner rule 3). */
+export function cancelBlocked(flow:Row):Pair|undefined{
+ const can=(flow.can??{}) as Row,live=liveSettlement(flow);
+ if(!live)return ['لا اقتراح قائم لإلغائه.','There is no proposal to cancel.'];
+ if(!['proposed','approved'].includes(String(live.status)))return ['سُجّل التحويل؛ لا تُلغى دفعة مسجلة.','The transfer is recorded; a recorded payment is not cancelled.'];
+ if(!can.settle&&!can.settle_approve)return ['يلغي الاقتراح من لديه صلاحية اقتراح دفعات الملاك أو اعتمادها.','Someone with the permission to propose or approve owner payments cancels it.'];
+ return undefined;
+}
 
 /** 0 book due rent, 1 reconciliation, 2 close, 3 closed. */
 export function monthCloseStage(month:Row):number{
@@ -71,7 +95,7 @@ export function monthCloseStage(month:Row):number{
 export function bookBlocked(month:Row):Pair|undefined{
  if(month.status==='closed')return ['الشهر مقفل. أعد فتحه بسبب محفوظ قبل أي قيد.','The month is closed. Reopen it with a recorded reason before any posting.'];
  if(!(month.can as Row|null)?.manage)return ['يقيد الإيجار المستحق من لديه صلاحية إدارة المالية.','Someone with the permission to manage finance books the due rent.'];
- if(Number((month.unbooked as Row|null)?.count??0)===0)return ['لا إيجار مستحق خارج الدفاتر حتى آخر الشهر.','No due rent is out of the books up to the month’s end.'];
+ if(Number((month.unbooked as Row|null)?.count??0)===0)return ['كل ما حلّ من الإيجار مقيد؛ لا شيء ينتظر القيد.','All rent that has fallen due is booked; nothing waits to be booked.'];
  return undefined;
 }
 
@@ -82,6 +106,13 @@ export function closeBlocked(month:Row):Pair|undefined{
  if(!month.over)return ['يُقفل الشهر بعد انتهائه.','A month closes after it ends.'];
  if(Number((month.unbooked as Row|null)?.count??0)>0)return ['قيّد الإيجار المستحق أولاً (القسم 1).','Book the due rent first (section 1).'];
  if(!(month.reconcile as Row|null)?.ok)return ['المطابقة بها فروقات. عالجها أولاً (القسم 2).','The reconciliation has differences. Resolve them first (section 2).'];
+ return undefined;
+}
+
+/** Why the month cannot be reopened now; undefined when it can. The button stays in view (owner rule 3). */
+export function reopenBlocked(month:Row):Pair|undefined{
+ if(month.status!=='closed')return ['الشهر مفتوح.','The month is open.'];
+ if(!(month.can as Row|null)?.manage)return ['يعيد فتح الشهر من لديه صلاحية إدارة المالية.','Someone with the permission to manage finance reopens the month.'];
  return undefined;
 }
 

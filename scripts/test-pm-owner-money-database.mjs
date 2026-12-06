@@ -258,6 +258,7 @@ await check('O06 the month close read shows due rent out of the books, the recon
   assert.ok(closed.closed_at);
   const current = await call(U.viewer, 'app_pm_month_close', today.slice(0, 7));
   assert.equal(current.over, false, 'the current month has not ended');
+  assert.ok(!current.unbooked.last_due || current.unbooked.last_due <= today, 'a running month counts only what booking can reach today');
   assert.equal(await refusal(U.viewer, 'app_pm_month_close', '2026-13'), 'period_value');
   await call(U.acct, 'app_pm_finance_action', 'period_reopen', { period: prevMonth, reason: 'Late bank statement' });
   const reopened = await call(U.viewer, 'app_pm_month_close', prevMonth);
@@ -280,6 +281,70 @@ await check('O07 grants, reads stay read-only, and a job without a signed-in per
   await call(U.approver, 'app_pm_owner_payment_action', 'approve_record', { id: S.pay2, reference: 'TRX-4' });
   assert.equal(await scalar(`select status from app_pm_settlements where id = $1`, [S.pay2]), 'recorded');
   assert.equal(await refusal(U.acct, 'app_pm_owner_payment_action', 'nothing', {}), 'unknown_action');
+});
+
+await check('O08 a saved bill names its units with their building for a finance reader without the portfolio permission', async () => {
+  const bill = (await q(`insert into app_pm_bills (workspace_id, supplier_party_id, description, amount, bill_date, basis)
+    values ($1, $2, 'Lift repair (fixture)', 100, $3, 'unit') returning id`, [PM, S.tenant, today]))[0].id;
+  await db.query(`insert into app_pm_bill_parts (bill_id, pm_unit_id, amount, weight, denominator, owners) values ($1, $2, 100, 1, 1, '[]')`, [bill, S.u]);
+  const read = await call(U.viewer, 'app_pm_bill_units', bill);
+  assert.deepEqual(read.units.map((u) => [u.id, u.label, u.building_en]), [[S.u, 'O-1', 'Owner Court']]);
+  assert.equal(await scalar(`select provolatile from pg_proc where oid = 'public.app_pm_bill_units(uuid)'::regprocedure`), 's');
+  assert.equal(await scalar(`select has_function_privilege('anon', 'public.app_pm_bill_units(uuid)', 'execute')`), false);
+  assert.equal(await refusal(U.viewer, 'app_pm_bill_units', uuid(998)), 'bill_not_found');
+  const stranger = uuid(706);
+  await db.query('insert into users(id,name_ar,name_en,email,auth_uid,is_active,profile_id) values($1,$2,$2,$3,$1,true,$4)', [stranger, 'stranger', 'stranger@example.test', uuid(100)]);
+  await member(stranger);
+  assert.equal(await refusal(stranger, 'app_pm_bill_units', bill), 'permission_required', 'a member without the finance key reads no names');
+});
+
+await check('O09 approving checks again what can be paid now: a charge posted after the proposal stops an approval above it', async () => {
+  const opening = (await call(U.acct, 'app_pm_finance_action', 'opening_add', { kind: 'owner_balance', party_id: S.owner, amount: '3000', as_of: day(-1) })).id;
+  await call(U.boss, 'app_pm_finance_action', 'opening_signoff', { id: opening });
+  S.st3 = (await call(U.acct, 'app_pm_finance_action', 'statement_issue', { owner_party_id: S.owner, from: day(-90), to: today })).id;
+  const flow = await call(U.viewer, 'app_pm_owner_payment', { statement_id: S.st3 });
+  const amount = Math.min(n(flow.statement.values.closing), n(flow.position.available));
+  assert.ok(amount >= 2500, 'the new balance can be paid');
+  const pay = (await call(U.proposer, 'app_pm_owner_payment_action', 'propose', { statement_id: S.st3, amount: String(amount) })).id;
+  // A supplier charge against the owner lands after the proposal and before the approval.
+  await db.query(`select app_private.pm_post('bill', $1::uuid, $2::date, 'Charge after the proposal (fixture)', $3::jsonb)`, [uuid(997), today,
+    JSON.stringify([{ account: 'owner_payable', party_id: S.owner, debit: 2000 }, { account: 'office_cash', credit: 2000 }])]);
+  assert.equal(await refusal(U.approver, 'app_pm_owner_payment_action', 'approve_record', { id: pay, reference: 'TRX-5' }), 'settlement_over');
+  assert.equal(await scalar(`select status from app_pm_settlements where id = $1`, [pay]), 'proposed', 'nothing recorded');
+  await call(U.approver, 'app_pm_owner_payment_action', 'cancel', { id: pay, reason: 'Balance fell after a supplier charge' });
+});
+
+await check('O10 a reconciliation difference is named (lease number and unit), on month close and on the Reconcile read', async () => {
+  // A tenant ledger entry with no due behind it: the ledger no longer equals the dues.
+  await db.query(`select app_private.pm_post('adjustment', NULL, $1::date, 'Ledger entry without a due (fixture)', $2::jsonb)`, [today,
+    JSON.stringify([{ account: 'tenant_receivable', lease_id: S.lease, debit: 12.34 }, { account: 'office_cash', credit: 12.34 }])]);
+  for (const read of [(await call(U.viewer, 'app_pm_month_close', prevMonth)).reconcile, await call(U.viewer, 'app_pm_reconcile')]) {
+    assert.equal(read.ok, false);
+    const ledger = read.checks.find((c) => c.check === 'tenant_ledger');
+    assert.equal(ledger.ok, false);
+    assert.deepEqual(ledger.exceptions.map((e) => [e.kind, e.id, e.number, e.unit]), [['lease', S.lease, 'L-910', 'O-1']]);
+    assert.ok('ledger' in ledger.exceptions[0] && 'dues' in ledger.exceptions[0]);
+    assert.deepEqual(read.checks.map((c) => c.check), ['journals_balance', 'tenant_ledger', 'receipts_posted', 'supplier_bills', 'deposits'], 'the same checks, in order');
+  }
+  assert.equal(await scalar(`select has_function_privilege('authenticated', 'app_private.pm_reconcile_named()', 'execute')`), false);
+});
+
+await check('O11 the old record action follows the same duties: the approver key, and never the proposer, even after another approval', async () => {
+  const oldPath = async (user) => (await call(user, 'app_pm_finance_action', 'settlement_propose', { owner_party_id: S.owner, amount: '100' })).id;
+  // Proposed by the clerk (propose key only), approved by the manager on the old path.
+  const a = await oldPath(U.proposer);
+  await call(U.boss, 'app_pm_finance_action', 'settlement_approve', { id: a });
+  assert.equal(await refusal(U.proposer, 'app_pm_finance_action', 'settlement_record', { id: a, reference: 'TRX-6' }), 'permission_required');
+  // Proposed by the accountant (both keys), approved by the manager: the accountant still does not record it.
+  const b = await oldPath(U.acct);
+  await call(U.boss, 'app_pm_finance_action', 'settlement_approve', { id: b });
+  assert.equal(await refusal(U.acct, 'app_pm_finance_action', 'settlement_record', { id: b, reference: 'TRX-7' }), 'four_eyes');
+  assert.equal(await refusal(U.acct, 'app_pm_owner_payment_action', 'approve_record', { id: b, reference: 'TRX-7' }), 'four_eyes');
+  assert.equal(await scalar(`select status from app_pm_settlements where id = $1`, [b]), 'approved', 'nothing recorded');
+  // Someone else holding the key records both.
+  await call(U.approver, 'app_pm_owner_payment_action', 'approve_record', { id: a, reference: 'TRX-6' });
+  await call(U.approver, 'app_pm_owner_payment_action', 'approve_record', { id: b, reference: 'TRX-7' });
+  assert.deepEqual((await q(`select status from app_pm_settlements where id in ($1, $2)`, [a, b])).map((r) => r.status), ['recorded', 'recorded']);
 });
 
 console.log(`${passed} pm owner money checks passed`);

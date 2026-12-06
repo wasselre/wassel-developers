@@ -56,7 +56,8 @@ BEGIN
     IF NOT app_private.pm_holds('pm.finance.settle_approve') THEN
       RAISE EXCEPTION 'permission_required: pm.finance.settle_approve' USING ERRCODE = 'WS403';
     END IF;
-    IF OLD.status = 'proposed' AND OLD.proposed_by = actor AND NOT app_private.is_system_owner() THEN
+    -- Whoever proposed it neither approves it nor records its transfer, even after someone else approved it.
+    IF OLD.proposed_by = actor AND NOT app_private.is_system_owner() THEN
       RAISE EXCEPTION 'four_eyes: Someone else approves what you proposed' USING ERRCODE = 'WS403';
     END IF;
   END IF;
@@ -125,8 +126,45 @@ BEGIN
       'system_owner', app_private.is_system_owner()));
 END $$;
 
--- A month's close, read in one place: whether it has ended, the due rent up to its last day still out of the
--- books (period_close refuses while any is), the reconciliation (period_close refuses while it fails), and its state.
+-- The reconciliation with each difference named, so the person can open the record and correct it (findings
+-- UI-R1-03, BW-R1-04): a journal by its date and memo, a lease by its number and unit, a receipt by its date, amount
+-- and lease, a bill by its number or description and supplier. The checks and their results are pm_reconcile's own.
+CREATE OR REPLACE FUNCTION app_private.pm_reconcile_named() RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE r jsonb := app_private.pm_reconcile(); ws uuid := app_private.pm_ws();
+BEGIN
+  RETURN r || jsonb_build_object('checks', (SELECT coalesce(jsonb_agg(c || jsonb_build_object('exceptions', (
+    SELECT coalesce(jsonb_agg(CASE
+      WHEN c->>'check' = 'journals_balance' THEN (SELECT jsonb_build_object('kind', 'journal', 'id', j.id, 'on', j.posted_on, 'memo', j.memo)
+        FROM public.app_pm_journals j WHERE j.id = app_private.lz_uuid(e #>> '{}') AND j.workspace_id = ws)
+      WHEN c->>'check' = 'receipts_posted' THEN (SELECT jsonb_build_object('kind', 'receipt', 'id', rc.id, 'lease_id', rc.lease_id, 'on', rc.received_on,
+          'amount', rc.amount, 'number', l.number, 'unit', app_private.pm_unit_facts(u)->>'label')
+        FROM public.app_pm_receipts rc JOIN public.app_pm_leases l ON l.id = rc.lease_id JOIN public.app_pm_units u ON u.id = l.pm_unit_id
+        WHERE rc.id = app_private.lz_uuid(e #>> '{}') AND rc.workspace_id = ws)
+      WHEN c->>'check' = 'supplier_bills' THEN (SELECT jsonb_build_object('kind', 'bill', 'id', b.id, 'number', b.number, 'memo', b.description,
+          'on', b.bill_date, 'amount', b.amount, 'supplier', (SELECT app_private.pm_party_name(s) FROM public.app_pm_parties s WHERE s.id = b.supplier_party_id))
+        FROM public.app_pm_bills b WHERE b.id = app_private.lz_uuid(e #>> '{}') AND b.workspace_id = ws)
+      ELSE (SELECT jsonb_build_object('kind', 'lease', 'id', l.id, 'number', l.number, 'unit', app_private.pm_unit_facts(u)->>'label',
+          'ledger', e->'ledger', 'dues', e->'dues')
+        FROM public.app_pm_leases l JOIN public.app_pm_units u ON u.id = l.pm_unit_id
+        WHERE l.id = app_private.lz_uuid(CASE WHEN jsonb_typeof(e) = 'object' THEN e->>'lease_id' ELSE e #>> '{}' END) AND l.workspace_id = ws)
+    END) FILTER (WHERE e IS NOT NULL), '[]'::jsonb)
+    FROM jsonb_array_elements(CASE WHEN jsonb_typeof(c->'exceptions') = 'array' THEN c->'exceptions' ELSE '[]'::jsonb END) e)) ORDER BY ord), '[]'::jsonb)
+    FROM jsonb_array_elements(r->'checks') WITH ORDINALITY AS z(c, ord)));
+END $$;
+
+-- The Reconcile page reads the same named differences; its checks and refusals are unchanged.
+CREATE OR REPLACE FUNCTION public.app_pm_reconcile() RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+BEGIN
+  PERFORM app_private.pm_require('pm.finance.view');
+  PERFORM app_private.pm_money_on();
+  RETURN app_private.pm_reconcile_named();
+END $$;
+
+-- A month's close, read in one place: whether it has ended, the due rent still out of the books up to the day booking
+-- can reach (its last day, or today while it runs; period_close refuses while any is up to its last day), the
+-- reconciliation with its differences named (period_close refuses while it fails), and its state.
 CREATE OR REPLACE FUNCTION public.app_pm_month_close(p_period text) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE ws uuid := app_private.pm_ws(); first_ date; last_ date; x public.app_pm_periods;
@@ -142,10 +180,11 @@ BEGIN
     'status', coalesce(x.status, 'open'), 'closed_at', x.closed_at, 'closer', app_private.pm_user_name(x.closed_by),
     'reopened_at', x.reopened_at, 'reopener', app_private.pm_user_name(x.reopened_by), 'reopen_reason', x.reopen_reason,
     'unbooked', (SELECT jsonb_build_object('count', count(*), 'amount', coalesce(sum(du.amount), 0), 'first_due', min(du.due_on), 'last_due', max(du.due_on))
-      FROM public.app_pm_dues du WHERE du.workspace_id = ws AND du.cancelled_at IS NULL AND du.posted_journal_id IS NULL AND du.due_on <= last_),
+      FROM public.app_pm_dues du WHERE du.workspace_id = ws AND du.cancelled_at IS NULL AND du.posted_journal_id IS NULL
+        AND du.due_on <= least(last_, app_private.pm_today())),
     'booked', (SELECT jsonb_build_object('count', count(*), 'amount', coalesce(sum(du.amount), 0))
       FROM public.app_pm_dues du WHERE du.workspace_id = ws AND du.cancelled_at IS NULL AND du.posted_journal_id IS NOT NULL AND du.due_on BETWEEN first_ AND last_),
-    'reconcile', app_private.pm_reconcile(),
+    'reconcile', app_private.pm_reconcile_named(),
     'can', jsonb_build_object('manage', app_private.pm_holds('pm.finance.manage')));
 END $$;
 
@@ -198,12 +237,19 @@ BEGIN
     IF p_action = 'approve_record' THEN
       -- Four eyes: whoever proposed it does not approve it. Approving and recording the company's bank transfer
       -- are one step; it records a payment the company made, it sends nothing.
-      IF s.status = 'proposed' AND s.proposed_by = actor AND NOT app_private.is_system_owner() THEN
+      IF s.proposed_by = actor AND NOT app_private.is_system_owner() THEN
         RAISE EXCEPTION 'four_eyes: Someone else approves what you proposed' USING ERRCODE = 'WS403';
       END IF;
       IF ref IS NULL THEN RAISE EXCEPTION 'payment_reference: Write the bank transfer''s reference' USING ERRCODE = 'WS422'; END IF;
       on_ := coalesce(app_private.pm_date(p->>'paid_on'), app_private.pm_today());
       IF on_ > app_private.pm_today() THEN RAISE EXCEPTION 'date_future: The date cannot be in the future' USING ERRCODE = 'WS422'; END IF;
+      -- What can be paid now is checked again when the money goes out: a bill posted or a receipt reversed since the
+      -- proposal may have lowered it. The position's pending total already holds this payment back, so it is taken
+      -- out of that total, and the parts are used unclamped (its "available" never goes below 0).
+      PERFORM 1 FROM public.app_pm_parties WHERE id = s.owner_party_id FOR UPDATE;
+      SELECT (x->>'payable')::numeric - (x->>'uncollected')::numeric - (x->>'reserve')::numeric - ((x->>'settlements_pending')::numeric - s.amount)
+        INTO avail FROM app_private.pm_owner_position(s.owner_party_id) x;
+      IF s.amount > avail THEN RAISE EXCEPTION 'settlement_over: The owner can be paid % at most now', greatest(avail, 0) USING ERRCODE = 'WS409'; END IF;
       j := app_private.pm_post('settlement', s.id, on_, 'Owner settlement', jsonb_build_array(
         jsonb_build_object('account', 'owner_payable', 'party_id', s.owner_party_id, 'debit', s.amount),
         jsonb_build_object('account', 'office_cash', 'credit', s.amount)));
@@ -228,12 +274,29 @@ BEGIN
   RAISE EXCEPTION 'unknown_action: Unknown action' USING ERRCODE = 'WS422';
 END $$;
 
+-- A saved bill names each of its units with its building (finding BW-D-04): the units of that bill only, for anyone who
+-- reads finance, so a finance reader without the portfolio permission sees names, never ids. Read only.
+CREATE OR REPLACE FUNCTION public.app_pm_bill_units(p_bill uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE ws uuid := app_private.pm_ws();
+BEGIN
+  PERFORM app_private.pm_require('pm.finance.view');
+  PERFORM app_private.pm_money_on();
+  IF NOT EXISTS (SELECT 1 FROM public.app_pm_bills WHERE id = p_bill AND workspace_id = ws) THEN
+    RAISE EXCEPTION 'bill_not_found: This bill is not available' USING ERRCODE = 'WS404';
+  END IF;
+  RETURN jsonb_build_object('units', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', u.id, 'label', x.facts->>'label',
+      'building', x.facts#>>'{building,name}', 'building_en', x.facts#>>'{building,name_en}') ORDER BY x.facts->>'label', u.id), '[]'::jsonb)
+    FROM public.app_pm_units u CROSS JOIN LATERAL (SELECT app_private.pm_unit_facts(u) AS facts) x
+    WHERE u.workspace_id = ws AND u.id IN (SELECT bp.pm_unit_id FROM public.app_pm_bill_parts bp WHERE bp.bill_id = p_bill)));
+END $$;
+
 REVOKE ALL ON FUNCTION app_private.pm_settlement_duties(), app_private.pm_settlement_row(public.app_pm_settlements),
-  app_private.pm_statement_row(public.app_pm_statements) FROM PUBLIC, anon, authenticated;
+  app_private.pm_statement_row(public.app_pm_statements), app_private.pm_reconcile_named() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.app_pm_owner_statements(uuid), public.app_pm_owner_payment(jsonb),
-  public.app_pm_month_close(text), public.app_pm_owner_payment_action(text, jsonb) FROM PUBLIC, anon;
+  public.app_pm_month_close(text), public.app_pm_owner_payment_action(text, jsonb), public.app_pm_bill_units(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.app_pm_owner_statements(uuid), public.app_pm_owner_payment(jsonb),
-  public.app_pm_month_close(text), public.app_pm_owner_payment_action(text, jsonb) TO authenticated;
+  public.app_pm_month_close(text), public.app_pm_owner_payment_action(text, jsonb), public.app_pm_bill_units(uuid) TO authenticated;
 
 NOTIFY pgrst, 'reload schema';
 COMMIT;

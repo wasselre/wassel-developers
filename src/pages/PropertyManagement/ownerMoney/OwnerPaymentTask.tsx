@@ -30,7 +30,7 @@ import {PM_STATEMENT_FIELDS,pmFinanceReadLost} from '../pmFinanceDesign';
 import {Crumbs} from '../repairs/Crumbs';
 import {PmLink,pmLinks} from '../repairs/links';
 import {ownerMoneyApi,type OwnerPaymentAction} from './ownerMoneyApi';
-import {approveBlocked,cancelAllowed,liveSettlement,ownerPaymentStage,proposalAmountProblem,proposalStart,proposeBlocked} from './ownerMoneyStages';
+import {approveBlocked,cancelBlocked,liveSettlement,ownerPaymentStage,payableForThis,proposalAmountProblem,proposalStart,proposeBlocked} from './ownerMoneyStages';
 import './ownerMoney.css';
 
 export type OwnerPaymentBy={statement_id:string}|{settlement_id:string};
@@ -38,7 +38,7 @@ interface Draft{amount:string;touched:boolean;reference:string;paidOn:string;rea
 type Outcome={ok:true;id?:string}|{ok:false;absent:true};
 const sameMoney=(a:unknown,b:string)=>{const x=pmScaled(String(a??''),2),y=pmScaled(b,2);return x!==null&&x===y;};
 
-export function OwnerPaymentTask({by,onClose,onChanged,retire,resume}:{by:OwnerPaymentBy;onClose:()=>void;/** A payment was proposed, recorded or cancelled: the list behind is stale. */onChanged?:()=>void;/** The finance read is gone (rent off, access removed). */retire?:()=>void;resume?:TaskPageReturn|null}){
+export function OwnerPaymentTask({by,onClose,onChanged,retire,resume,via}:{by:OwnerPaymentBy;onClose:()=>void;/** Opened from the owner's record (UI-R1-04): the path reads Property finance › owner › payment; the owner returns to the record (onClose) and Property finance to the list. */via?:{label:string;onFinance:()=>void};/** A payment was proposed, recorded or cancelled: the list behind is stale. */onChanged?:()=>void;/** The finance read is gone (rent off, access removed). */retire?:()=>void;resume?:TaskPageReturn|null}){
  const {t,isAr,language}=usePmText(),api=useContext(PmApiContext),money=ownerMoneyApi(api),actor=useAppStore(s=>s.currentUserId),form=useStandardForm(),today=riyadhToday();
  const key='statement_id' in by?'statement:'+by.statement_id:'settlement:'+by.settlement_id;
  const failure=useRef<unknown>(null),read=usePmLoad(async()=>{try{return await money.ownerPayment(by);}catch(reason){failure.current=reason;throw reason;}},[key]);
@@ -100,9 +100,13 @@ export function OwnerPaymentTask({by,onClose,onChanged,retire,resume}:{by:OwnerP
   });
  };
 
- const proposeReason=flow?proposeBlocked(flow):undefined,approveReason=flow?approveBlocked(flow,actor):undefined;
- const proposeButton=<Button tone={stage===1?'main':'secondary'} busy={propose.busy} disabledReason={propose.uncertain?undefined:stage!==1?t('اقتُرحت الدفعة.','The payment is proposed.'):proposeReason?t(...proposeReason):read.loading?t('انتظر تحديث القراءة.','Wait for the read to refresh.'):undefined} onClick={()=>{void submitPropose();}}>{propose.uncertain?t('التحقق من الاقتراح السابق','Check the earlier proposal'):t('اقتراح الدفعة','Propose the payment')}</Button>;
- const approveButton=<Button tone={stage===2?'main':'secondary'} busy={approve.busy} disabledReason={approve.uncertain?undefined:stage===3?t('سُجّل التحويل.','The transfer is recorded.'):approveReason?t(...approveReason):cancelling?t('أغلق نافذة الإلغاء أولاً.','Close the cancellation window first.'):read.loading?t('انتظر تحديث القراءة.','Wait for the read to refresh.'):undefined} onClick={()=>{void submitApprove();}}>{approve.uncertain?t('التحقق من الاعتماد السابق','Check the earlier approval'):t('اعتماد وتسجيل التحويل','Approve and record the transfer')}</Button>;
+ const proposeReason=flow?proposeBlocked(flow):undefined,approveReason=flow?approveBlocked(flow,actor):undefined,cancelReason=flow?cancelBlocked(flow):undefined,payable=flow?payableForThis(flow):null;
+ // Every stage's action stays in its section (owner rule 3); the current one is also the page's main button, which a
+ // phone keeps at the bottom within reach (design rules P1.7, L4.3).
+ const proposeAction={label:propose.uncertain?t('التحقق من الاقتراح السابق','Check the earlier proposal'):t('اقتراح الدفعة','Propose the payment'),busy:propose.busy,disabledReason:propose.uncertain?undefined:stage!==1?t('اقتُرحت الدفعة.','The payment is proposed.'):proposeReason?t(...proposeReason):read.loading?t('انتظر تحديث القراءة.','Wait for the read to refresh.'):undefined,onClick:()=>{void submitPropose();}};
+ const proposeButton=<Button tone="secondary" busy={proposeAction.busy} disabledReason={proposeAction.disabledReason} onClick={proposeAction.onClick}>{proposeAction.label}</Button>;
+ const approveAction={label:approve.uncertain?t('التحقق من الاعتماد السابق','Check the earlier approval'):t('اعتماد وتسجيل التحويل','Approve and record the transfer'),busy:approve.busy,disabledReason:approve.uncertain?undefined:stage===3?t('سُجّل التحويل.','The transfer is recorded.'):approveReason?t(...approveReason):cancelling?t('أغلق نافذة الإلغاء أولاً.','Close the cancellation window first.'):read.loading?t('انتظر تحديث القراءة.','Wait for the read to refresh.'):undefined,onClick:()=>{void submitApprove();}};
+ const approveButton=<Button tone="secondary" busy={approveAction.busy} disabledReason={approveAction.disabledReason} onClick={approveAction.onClick}>{approveAction.label}</Button>;
  const who=(value:unknown)=>String((value as Row|null)?.name??t('شخص من الفريق','A team member'));
  const steps:StageStripStep[]=[
   {key:'statement',name:t('كشف الحساب','Statement'),status:statement?<span>{t('النسخة','Version')} <bdi>{String(statement.version_no)}</bdi> · {pmDay(statement.issued_at,language)} · {t('الرصيد الختامي','Closing')} <bdi>{sar(statement.closing,isAr)}</bdi></span>:<span>{t('اقتُرحت دون كشف','Proposed without a statement')}</span>},
@@ -113,9 +117,9 @@ export function OwnerPaymentTask({by,onClose,onChanged,retire,resume}:{by:OwnerP
  const ownerId=String((flow?.owner as Row|null)?.id??''),ownerName=String((flow?.owner as Row|null)?.name??'');
  const events=(history.data??[]).map(event=>({...event,id:String(event.id)}));
 
- return <TaskPage title={t('دفعة المالك','Owner payment')} onClose={close} closeBlocked={busy} resume={resume}>
+ return <TaskPage title={t('دفعة المالك','Owner payment')} onClose={close} closeBlocked={busy} resume={resume} primary={!flow||cancelling?undefined:stage===1?proposeAction:stage===2?approveAction:undefined}>
   <StandardForm form={form} className="pm-standard pm-owner-money" onSubmit={()=>{void (stage===1?submitPropose():stage===2?submitApprove():Promise.resolve());}}>
-   <Crumbs items={[{label:t('مالية الأملاك','Property finance'),href:pmLinks.finance(),onClick:close},{label:ownerName?t('دفعة','Payment')+' · '+ownerName:t('دفعة المالك','Owner payment')}]}/>
+   <Crumbs items={[{label:t('مالية الأملاك','Property finance'),href:pmLinks.finance(),onClick:via?()=>{if(busy)return;clear();via.onFinance();}:close},...(via?[{label:via.label,onClick:close}]:[]),{label:ownerName?t('دفعة','Payment')+' · '+ownerName:t('دفعة المالك','Owner payment')}]}/>
    <div className="pm-owner-money__tools"><Button tone="quiet" busy={read.loading} onClick={()=>{void read.retry().catch(()=>undefined);}}>{t('تحديث','Refresh')}</Button></div>
    <PmReceiptFailure command={propose} retry={()=>pmRetry(async()=>{await submitPropose();return true;})}/>
    <PmReceiptFailure command={approve} retry={()=>pmRetry(async()=>{await submitApprove();return true;})}/>
@@ -126,15 +130,15 @@ export function OwnerPaymentTask({by,onClose,onChanged,retire,resume}:{by:OwnerP
     <StageStrip label={t('مراحل دفعة المالك','Owner payment stages')} current={stage} steps={steps}/>
     {flow.settlement&&(flow.settlement as Row).status==='cancelled'&&!statement&&<p role="status">{t('أُلغيت هذه الدفعة','This payment was cancelled')}: {storedText(String((flow.settlement as Row).cancel_reason??''),isAr)}</p>}
 
-    <PmCard title={t('1. كشف الحساب الصادر','1. The issued statement')}>
+    <PmCard title={t('1. كشف الحساب','1. Statement')}>
      {statement?<>
-      <p>{ownerId?<PmLink href={pmLinks.person(ownerId)}>{ownerName}</PmLink>:ownerName} · {pmDay(statement.from,language)} – {pmDay(statement.to,language)} · {t('النسخة','Version')} <bdi>{String(statement.version_no)}</bdi>, {t('أصدرها','issued by')} {who(statement.issuer)} {pmMoment(statement.issued_at,language)}</p>
+      <p>{ownerId?<PmLink href={pmLinks.person(ownerId)}>{ownerName}</PmLink>:ownerName} · {pmDay(statement.from,language)} – {pmDay(statement.to,language)} · {t('النسخة','Version')} <bdi>{String(statement.version_no)}</bdi>{t('، أصدرها',', issued by')} {who(statement.issuer)} {pmMoment(statement.issued_at,language)}</p>
       <dl className="pm-owner-money__values">{PM_STATEMENT_FIELDS.map(([field,ar,en])=><div key={field} className={field==='closing'?'pm-owner-money__closing':undefined}><dt>{t(ar,en)}</dt><dd><bdi>{sar(values[field],isAr)}</bdi></dd></div>)}</dl>
       <p className="pm-standard__note">{t('هذه أرقام النسخة الصادرة كما حُفظت؛ لا تتغير بعد إصدارها.','These are the issued version’s saved values; they do not change after issue.')}</p>
      </>:<p>{t('اقتُرحت هذه الدفعة مباشرة دون كشف حساب.','This payment was proposed directly, without a statement.')}</p>}
     </PmCard>
 
-    <PmCard title={t('2. الدفعة للمالك','2. The payment to the owner')} actions={statement?proposeButton:undefined}>
+    <PmCard title={t('2. اقتراح الدفعة','2. Payment proposal')} actions={proposeButton}>
      {stage===1?<>
       <fieldset className="pm-standard__form" disabled={frozen||!!proposeReason}>
        <PmMoneyField label={t('المبلغ','Amount')} value={amount} onChange={value=>change({amount:value,touched:true})} required inputMode="decimal" hint={leaseMoneyWords(amount,language)} validate={value=>{const problem=proposalAmountProblem(flow,value);return problem?t(...problem):undefined;}}/>
@@ -149,19 +153,20 @@ export function OwnerPaymentTask({by,onClose,onChanged,retire,resume}:{by:OwnerP
      </dl>:null}
     </PmCard>
 
-    <PmCard title={t('3. الاعتماد والتحويل البنكي','3. Approval and bank transfer')} actions={approveButton}>
+    <PmCard title={t('3. الاعتماد والتحويل','3. Approval and transfer')} actions={approveButton}>
      {stage===2?<>
       {cancelling?<p role="status">{t('اكتب سبب إلغاء الاقتراح في النافذة المفتوحة.','Write why the proposal is cancelled in the open window.')}</p>:<fieldset className="pm-standard__form pm-owner-money__pair" disabled={frozen||!!approveReason}>
        <TextField label={t('مرجع التحويل البنكي','Bank transfer reference')} value={f.reference} onChange={reference=>change({reference})} required maxLength={120}/>
        <DatePicker label={t('تاريخ الدفع','Paid on')} value={f.paidOn||today} onChange={paidOn=>change({paidOn})} allowPast max={today}/>
       </fieldset>}
       <p className="pm-standard__note">{t('يسجل تحويلاً تم بالفعل من حساب المكتب إلى المالك، ويرحّل قيده. لا يرسل أموالاً.','Records a transfer already made from the office account to the owner and posts its entry. It sends no money.')}</p>
-      {cancelAllowed(flow)&&!cancelling&&<Button tone="quiet" disabledReason={frozen?t('انتظر تأكيد الإجراء السابق.','Wait for the earlier action to be confirmed.'):undefined} onClick={()=>{setMessage('');setCancelling(true);}}>{t('إلغاء الاقتراح','Cancel the proposal')}</Button>}
+      {payable!==null&&<p className="pm-standard__note">{t('يمكن دفعه للمالك الآن لهذه الدفعة','Can be paid to the owner now for this payment')}: <bdi>{sar(payable,isAr)}</bdi> · {t('مستحق في الدفاتر','Owed in the books')} <bdi>{sar(position.payable,isAr)}</bdi> · {t('غير محصّل','Not collected yet')} <bdi>{sar(position.uncollected,isAr)}</bdi> · {t('احتياطي','Reserve')} <bdi>{sar(position.reserve,isAr)}</bdi></p>}
      </>:live?.status==='recorded'?<dl className="pm-owner-money__values">
       <div><dt>{t('اعتمدها','Approved by')}</dt><dd>{who(live.approver)} · {pmMoment(live.approved_at,language)}</dd></div>
       <div><dt>{t('مرجع التحويل','Transfer reference')}</dt><dd><bdi>{String(live.reference??'')}</bdi></dd></div>
       <div><dt>{t('تاريخ الدفع','Paid on')}</dt><dd>{pmDay(live.paid_on,language)}</dd></div>
-     </dl>:<p className="pm-owner-money__waiting">{t('ينتظر اقتراح الدفعة.','Waits for the payment to be proposed.')}</p>}
+     </dl>:null}
+     <Button tone="quiet" disabledReason={cancelReason?t(...cancelReason):cancelling?t('نافذة الإلغاء مفتوحة.','The cancellation window is open.'):frozen?t('انتظر تأكيد الإجراء السابق.','Wait for the earlier action to be confirmed.'):undefined} onClick={()=>{setMessage('');setCancelling(true);}}>{t('إلغاء الاقتراح','Cancel the proposal')}</Button>
     </PmCard>
 
     {earlier.length>0&&<PmCard title={t('اقتراحات أُلغيت على هذا الكشف','Cancelled proposals on this statement')}><DataList<Row&{id:string}> rows={earlier} empty={{text:''}} columns={[{key:'amount',label:t('المبلغ','Amount'),kind:'money',primary:true,phone:'title'},{key:'cancel_reason',label:t('سبب الإلغاء','Why cancelled'),kind:'text',phone:'fact',render:row=>storedText(String(row.cancel_reason??''),isAr)},{key:'proposed_at',label:t('اقتُرحت','Proposed'),kind:'date',phone:'fact',render:row=>pmMoment(row.proposed_at,language)}]}/></PmCard>}

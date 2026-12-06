@@ -189,6 +189,10 @@ async function checkBasics(page, label, width, expectedMain) {
 
 const t = (lang) => (en, ar) => (lang === 'ar' ? ar : en);
 const task = (page) => page.locator('.standard-task-page:visible');
+/** A section's own button: every action stays in view in its section, greyed with its reason (owner rule 3). */
+const inSection = (page, name) => task(page).locator('.standard-task-page__body').getByRole('button', { name, exact: true }).first();
+/** The page's main button, the current stage's action: in the title row on a computer, at the bottom on a phone. */
+const mainAction = (page, name) => task(page).locator('.standard-task-page__header, .standard-frame__phone-action').getByRole('button', { name, exact: true });
 const calls = (page, name) => page.evaluate((n) => window.propertyOwnerMoneyCalls.filter((c) => c.name === n), name);
 const financeCalls = (page, action) => page.evaluate((a) => window.propertyFinanceCalls.filter((c) => c.name === 'financeAction' && c.args[0] === a), action);
 /** A greyed button's reason, read the way a screen reader reads it (aria-describedby). */
@@ -225,11 +229,11 @@ async function checkApprove(page, origin, width, lang) {
   await task(page).getByRole('heading', { name: w('Owner payment', 'دفعة المالك'), exact: true }).waitFor();
   await task(page).locator('.pm-owner-money__closing').waitFor();
   await expectStage(page, label, 'PM-OWNER-STAGE-1', 2);
-  await expectReason(task(page).getByRole('button', { name: w('Propose the payment', 'اقتراح الدفعة'), exact: true }), label, 'PM-OWNER-GREY-1', w('The payment is proposed.', 'اقتُرحت الدفعة.'));
+  await expectReason(inSection(page, w('Propose the payment', 'اقتراح الدفعة')), label, 'PM-OWNER-GREY-1', w('The payment is proposed.', 'اقتُرحت الدفعة.'));
   if (await task(page).locator('.pm-owner-money__closing dd').innerText().then((text) => !text.includes('760'))) throw new Error(`${label}: PM-OWNER-VALUES-1 issued closing balance not shown`);
   console.log(`ok ${label}: ${await checkBasics(page, label, width, 1)}`);
   await task(page).getByRole('textbox', { name: w('Bank transfer reference', 'مرجع التحويل البنكي'), exact: true }).fill('SYNTHETIC-TRANSFER-001');
-  await task(page).getByRole('button', { name: w('Approve and record the transfer', 'اعتماد وتسجيل التحويل'), exact: true }).click();
+  await mainAction(page, w('Approve and record the transfer', 'اعتماد وتسجيل التحويل')).click();
   await task(page).getByText(w('The payment is approved and the transfer recorded.', 'اعتُمدت الدفعة وسُجّل التحويل.'), { exact: true }).waitFor();
   await expectStage(page, label, 'PM-OWNER-DONE-1', -1);
   const writes = await calls(page, 'ownerPaymentAction');
@@ -256,16 +260,16 @@ async function checkProposeOwn(page, origin, width, lang, fail = '') {
   await expectStage(page, label, 'PM-OWNER-STAGE-2', 1);
   const amount = await task(page).getByRole('textbox', { name: w('Amount', 'المبلغ'), exact: true }).inputValue();
   if (!/^760(\.00)?$/.test(amount)) throw new Error(`${label}: PM-OWNER-PREFILL-1 amount "${amount}" is not the statement's closing balance`);
-  await expectReason(task(page).getByRole('button', { name: w('Approve and record the transfer', 'اعتماد وتسجيل التحويل'), exact: true }), label, 'PM-OWNER-GREY-2', w('Waits for the payment to be proposed.', 'ينتظر اقتراح الدفعة.'));
+  await expectReason(inSection(page, w('Approve and record the transfer', 'اعتماد وتسجيل التحويل')), label, 'PM-OWNER-GREY-2', w('Waits for the payment to be proposed.', 'ينتظر اقتراح الدفعة.'));
   console.log(`ok ${label}: ${await checkBasics(page, label, width, 1)}`);
-  await task(page).getByRole('button', { name: w('Propose the payment', 'اقتراح الدفعة'), exact: true }).click();
+  await mainAction(page, w('Propose the payment', 'اقتراح الدفعة')).click();
   if (fail) {
     // The reply is lost after the proposal landed: checking finds it and sends nothing again.
-    await task(page).getByRole('button', { name: w('Check the earlier proposal', 'التحقق من الاقتراح السابق'), exact: true }).click();
+    await mainAction(page, w('Check the earlier proposal', 'التحقق من الاقتراح السابق')).click();
   }
   await task(page).getByText(w('The payment is proposed. Someone else approves it and records the transfer.', 'اقتُرحت الدفعة. يعتمدها شخص آخر ويسجل التحويل.'), { exact: true }).waitFor();
   await expectStage(page, label, 'PM-OWNER-STAGE-3', 2);
-  await expectReason(task(page).getByRole('button', { name: w('Approve and record the transfer', 'اعتماد وتسجيل التحويل'), exact: true }), label, 'PM-OWNER-FOUR-EYES-1', w('Someone else approves the payment you proposed.', 'يعتمد شخص آخر الدفعة التي اقترحتها.'));
+  await expectReason(inSection(page, w('Approve and record the transfer', 'اعتماد وتسجيل التحويل')), label, 'PM-OWNER-FOUR-EYES-1', w('Someone else approves the payment you proposed and records its transfer.', 'يعتمد شخص آخر الدفعة التي اقترحتها ويسجل تحويلها.'));
   const writes = await calls(page, 'ownerPaymentAction');
   const issued = await financeCalls(page, 'statement_issue');
   if (issued.length !== 1 || writes.length !== 1 || writes[0].args[0] !== 'propose' || !/^760(\.00)?$/.test(String(writes[0].args[1].amount)) || !String(writes[0].args[1].statement_id).startsWith('finance-statement-')) {
@@ -276,11 +280,37 @@ async function checkProposeOwn(page, origin, width, lang, fail = '') {
   // A system owner may approve their own proposal, as before; the flag comes from the server's read.
   await page.evaluate(() => window.propertyOwnerMoneyControls.setCan({ system_owner: true }));
   await task(page).getByRole('button', { name: w('Refresh', 'تحديث'), exact: true }).first().click();
-  const approve = task(page).getByRole('button', { name: w('Approve and record the transfer', 'اعتماد وتسجيل التحويل'), exact: true });
+  const approve = inSection(page, w('Approve and record the transfer', 'اعتماد وتسجيل التحويل'));
   for (let n = 0; await reasonOf(approve); n += 1) {
     if (n > 50) throw new Error(`${label}: PM-OWNER-SYSTEM-OWNER-1 approval still greyed for a system owner: ${await reasonOf(approve)}`);
     await page.waitForTimeout(100);
   }
+}
+
+/** Dropped replies on approve-and-record and on cancel: checking confirms by a read and sends nothing again (S5). */
+async function checkPaymentLost(page, origin, width, lang) {
+  const w = t(lang), label = `pm-owner-payment-lost-${width}-${lang}`;
+  await openOwner(page, origin, width, lang, '&fail=lost-approve_record');
+  await task(page).locator('[data-standard-row="owner-statement-1"]').getByRole('button').first().click();
+  await task(page).getByRole('heading', { name: w('Owner payment', 'دفعة المالك'), exact: true }).waitFor();
+  await task(page).getByRole('textbox', { name: w('Bank transfer reference', 'مرجع التحويل البنكي'), exact: true }).fill('SYNTHETIC-TRANSFER-LOST');
+  await mainAction(page, w('Approve and record the transfer', 'اعتماد وتسجيل التحويل')).click();
+  await mainAction(page, w('Check the earlier approval', 'التحقق من الاعتماد السابق')).click();
+  await task(page).getByText(w('The payment is approved and the transfer recorded.', 'اعتُمدت الدفعة وسُجّل التحويل.'), { exact: true }).waitFor();
+  const approvals = (await calls(page, 'ownerPaymentAction')).filter((c) => c.args[0] === 'approve_record');
+  if (approvals.length !== 1) throw new Error(`${label}: PM-OWNER-LOST-2 approve-and-record sent ${approvals.length} times`);
+  await openOwner(page, origin, width, lang, '&fail=lost-cancel');
+  await task(page).locator('[data-standard-row="owner-statement-1"]').getByRole('button').first().click();
+  await task(page).getByRole('heading', { name: w('Owner payment', 'دفعة المالك'), exact: true }).waitFor();
+  await inSection(page, w('Cancel the proposal', 'إلغاء الاقتراح')).click();
+  const sheet = page.locator('.standard-overlay__surface');
+  await sheet.getByLabel(w('Why it is cancelled', 'سبب الإلغاء')).fill('SYNTHETIC wrong amount');
+  await sheet.getByRole('button', { name: w('Cancel the proposal', 'إلغاء الاقتراح'), exact: true }).click();
+  await sheet.getByRole('button', { name: w('Check the earlier cancellation', 'التحقق من الإلغاء السابق'), exact: true }).click();
+  await task(page).getByText(w('The proposal is cancelled. A new payment can be proposed from the statement.', 'أُلغي الاقتراح. يمكن اقتراح دفعة جديدة من الكشف.'), { exact: true }).waitFor();
+  const cancels = (await calls(page, 'ownerPaymentAction')).filter((c) => c.args[0] === 'cancel');
+  if (cancels.length !== 1 || cancels[0].args[1].reason !== 'SYNTHETIC wrong amount') throw new Error(`${label}: PM-OWNER-LOST-3 cancel sent ${cancels.length} times`);
+  console.log(`ok ${label}: approve-and-record and cancel confirmed once each after a dropped reply`);
 }
 
 /** View-only: every section shows, each action greyed with its reason; nothing is written. */
@@ -290,8 +320,8 @@ async function checkViewOnly(page, origin, width, lang) {
   await task(page).locator('[data-standard-row="owner-statement-1"]').getByRole('button').first().click();
   await task(page).getByRole('heading', { name: w('Owner payment', 'دفعة المالك'), exact: true }).waitFor();
   await expectStage(page, label, 'PM-OWNER-STAGE-4', 2);
-  await expectReason(task(page).getByRole('button', { name: w('Approve and record the transfer', 'اعتماد وتسجيل التحويل'), exact: true }), label, 'PM-OWNER-NO-ACCESS-1', w('permission to approve owner payments', 'صلاحية اعتماد دفعات الملاك'));
-  if (await task(page).getByRole('button', { name: w('Cancel the proposal', 'إلغاء الاقتراح'), exact: true }).count()) throw new Error(`${label}: PM-OWNER-NO-ACCESS-2 cancel offered without either permission`);
+  await expectReason(inSection(page, w('Approve and record the transfer', 'اعتماد وتسجيل التحويل')), label, 'PM-OWNER-NO-ACCESS-1', w('permission to approve owner payments', 'صلاحية اعتماد دفعات الملاك'));
+  await expectReason(inSection(page, w('Cancel the proposal', 'إلغاء الاقتراح')), label, 'PM-OWNER-NO-ACCESS-2', w('permission to propose or approve owner payments', 'صلاحية اقتراح دفعات الملاك أو اعتمادها'));
   console.log(`ok ${label}: ${await checkBasics(page, label, width, 1)}`);
   if ((await calls(page, 'ownerPaymentAction')).length) throw new Error(`${label}: PM-OWNER-NO-ACCESS-3 a write was sent`);
 }
@@ -315,6 +345,16 @@ async function checkStatementsStates(page, origin, width, lang) {
   await banner.waitFor({ state: 'detached' });
 }
 
+/** A saved bill names each unit with its building, never its id (BW-D-04). */
+async function checkBillUnits(page, origin, width, lang) {
+  const w = t(lang), label = `pm-bill-units-${width}-${lang}`;
+  await open(page, origin, width, `?screen=finance&lang=${lang}&pm-finance-view=bills&pm-finance-x-record=finance-bill-posted`);
+  await task(page).getByRole('heading', { name: w('Bill details', 'تفاصيل الفاتورة'), exact: true }).waitFor();
+  await task(page).getByText(w('شقة تجريبية 12 · Sample Tower', 'شقة تجريبية 12 · برج تجريبي'), { exact: true }).first().waitFor();
+  if (await task(page).getByText('u1', { exact: true }).count()) throw new Error(`${label}: PM-BILL-UNIT-1 a unit id is shown`);
+  console.log(`ok ${label}: ${await checkBasics(page, label, width, 1)}`);
+}
+
 /** Last month, as the task defaults to it: its year and the picker's month name. */
 function lastMonth(lang) {
   const now = new Date(Date.now() + 3 * 3600 * 1000), year = now.getUTCMonth() === 0 ? now.getUTCFullYear() - 1 : now.getUTCFullYear(), month = now.getUTCMonth() === 0 ? 12 : now.getUTCMonth();
@@ -331,7 +371,7 @@ async function openMonthClose(page, origin, width, lang, query = '', via = proce
     await open(page, origin, width, `?screen=finance&lang=${lang}&pm-finance-view=periods&pm-finance-x-record=2026-09${query}`);
     await task(page).getByRole('heading', { name: w('Close a month', 'إقفال شهر'), exact: true }).waitFor();
     await expectStage(page, `pm-month-close-record-${width}-${lang}`, 'PM-MONTH-RECORD-1', -1);
-    if (!query) await task(page).getByRole('button', { name: w('Reopen the month', 'إعادة فتح الشهر'), exact: true }).waitFor();
+    if (!query) await inSection(page, w('Reopen the month', 'إعادة فتح الشهر')).waitFor();
     const target = lastMonth(lang);
     await task(page).getByRole('button', { name: new RegExp(`^${w('Month', 'الشهر')}`) }).first().click();
     await page.getByRole('textbox', { name: w('Year', 'السنة'), exact: true }).fill(target.year);
@@ -353,31 +393,31 @@ async function openMonthClose(page, origin, width, lang, query = '', via = proce
 async function checkMonthClose(page, origin, width, lang) {
   const w = t(lang), label = `pm-month-close-${width}-${lang}`;
   await openMonthClose(page, origin, width, lang);
-  const closeButton = () => task(page).getByRole('button', { name: w('Close the month', 'إقفال الشهر'), exact: true });
+  const closeButton = () => inSection(page, w('Close the month', 'إقفال الشهر'));
   await expectStage(page, label, 'PM-MONTH-STAGE-1', 0);
   await expectReason(closeButton(), label, 'PM-MONTH-GREY-1', w('Book the due rent first (section 1).', 'قيّد الإيجار المستحق أولاً (القسم 1).'));
   console.log(`ok ${label}-book: ${await checkBasics(page, `${label}-book`, width, 1)}`);
   await page.evaluate(() => window.propertyOwnerMoneyControls.badReconcile());
-  await task(page).getByRole('button', { name: w('Book due rent', 'قيد الإيجار المستحق'), exact: true }).click();
+  await mainAction(page, w('Book due rent', 'قيد الإيجار المستحق')).click();
   await task(page).getByText(w('The due rent is booked.', 'قُيّد الإيجار المستحق.'), { exact: true }).waitFor();
   await expectStage(page, label, 'PM-MONTH-STAGE-2', 1);
   await expectReason(closeButton(), label, 'PM-MONTH-GREY-2', w('The reconciliation has differences. Resolve them first (section 2).', 'المطابقة بها فروقات. عالجها أولاً (القسم 2).'));
-  await task(page).getByText('SYNTHETIC lease L-910').first().waitFor();
+  await task(page).getByRole('link', { name: w('Lease L-910 · SYNTHETIC unit 12', 'عقد L-910 · SYNTHETIC unit 12'), exact: true }).waitFor();
   console.log(`ok ${label}-differences: ${await checkBasics(page, `${label}-differences`, width, 1)}`);
   await page.evaluate(() => window.propertyOwnerMoneyControls.badReconcile(false));
-  await task(page).getByRole('button', { name: w('Check again', 'إعادة الفحص'), exact: true }).click();
+  await mainAction(page, w('Check again', 'إعادة الفحص')).click();
   await task(page).getByText(w('The month is ready to close.', 'الشهر جاهز للإقفال.'), { exact: true }).waitFor();
   await expectStage(page, label, 'PM-MONTH-STAGE-3', 2);
   if (await reasonOf(closeButton())) throw new Error(`${label}: PM-MONTH-READY-1 close still greyed`);
   console.log(`ok ${label}-ready: ${await checkBasics(page, `${label}-ready`, width, 1)}`);
-  await closeButton().click();
+  await mainAction(page, w('Close the month', 'إقفال الشهر')).click();
   await task(page).getByText(w('The month is closed. Nothing posts to it until it is reopened with a recorded reason.', 'أُقفل الشهر. لا قيد عليه حتى يُعاد فتحه بسبب محفوظ.'), { exact: true }).waitFor();
   await expectStage(page, label, 'PM-MONTH-DONE-1', -1);
   const booked = await calls(page, 'financeAction');
   const actions = booked.map((c) => c.args[0]);
   if (actions.join(',') !== 'accrue_dues,period_close' || !/^\d{4}-\d{2}$/.test(booked[1].args[1].period) || !/^\d{4}-\d{2}-\d{2}$/.test(booked[0].args[1].until)) throw new Error(`${label}: PM-MONTH-WRITE-1 ${JSON.stringify(booked)}`);
   console.log(`ok ${label}-closed: ${await checkBasics(page, `${label}-closed`, width, 0)}`);
-  await task(page).getByRole('button', { name: w('Reopen the month', 'إعادة فتح الشهر'), exact: true }).click();
+  await inSection(page, w('Reopen the month', 'إعادة فتح الشهر')).click();
   const sheet = page.locator('.standard-overlay__surface');
   await sheet.getByLabel(w('Why the month reopens', 'سبب إعادة الفتح')).fill('SYNTHETIC correction after close');
   await sheet.getByRole('button', { name: w('Reopen the month', 'إعادة فتح الشهر'), exact: true }).click();
@@ -390,17 +430,31 @@ async function checkMonthClose(page, origin, width, lang) {
 async function checkMonthCloseEdges(page, origin, width, lang) {
   const w = t(lang), label = `pm-month-close-edges-${width}-${lang}`;
   await openMonthClose(page, origin, width, lang, '&fail=lost-period_close');
-  await task(page).getByRole('button', { name: w('Book due rent', 'قيد الإيجار المستحق'), exact: true }).click();
+  await mainAction(page, w('Book due rent', 'قيد الإيجار المستحق')).click();
   await task(page).getByText(w('The month is ready to close.', 'الشهر جاهز للإقفال.'), { exact: true }).waitFor();
-  await task(page).getByRole('button', { name: w('Close the month', 'إقفال الشهر'), exact: true }).click();
-  await task(page).getByRole('button', { name: w('Check the earlier close', 'التحقق من الإقفال السابق'), exact: true }).click();
+  await mainAction(page, w('Close the month', 'إقفال الشهر')).click();
+  await mainAction(page, w('Check the earlier close', 'التحقق من الإقفال السابق')).click();
   await task(page).getByText(w('The month is closed. Nothing posts to it until it is reopened with a recorded reason.', 'أُقفل الشهر. لا قيد عليه حتى يُعاد فتحه بسبب محفوظ.'), { exact: true }).waitFor();
   const closes = (await calls(page, 'financeAction')).filter((c) => c.args[0] === 'period_close');
   if (closes.length !== 1) throw new Error(`${label}: PM-MONTH-LOST-1 close sent ${closes.length} times`);
   await openMonthClose(page, origin, width, lang, '&access=view', 'record');
-  await expectReason(task(page).getByRole('button', { name: w('Book due rent', 'قيد الإيجار المستحق'), exact: true }), label, 'PM-MONTH-NO-ACCESS-1', w('permission to manage finance', 'صلاحية إدارة المالية'));
-  await expectReason(task(page).getByRole('button', { name: w('Close the month', 'إقفال الشهر'), exact: true }), label, 'PM-MONTH-NO-ACCESS-2', w('permission to manage finance', 'صلاحية إدارة المالية'));
+  await expectReason(inSection(page, w('Book due rent', 'قيد الإيجار المستحق')), label, 'PM-MONTH-NO-ACCESS-1', w('permission to manage finance', 'صلاحية إدارة المالية'));
+  await expectReason(inSection(page, w('Close the month', 'إقفال الشهر')), label, 'PM-MONTH-NO-ACCESS-2', w('permission to manage finance', 'صلاحية إدارة المالية'));
+  // The current step stays the main button, greyed with its reason (owner rule 3), as on the payment page.
+  if (!(await mainAction(page, w('Book due rent', 'قيد الإيجار المستحق')).isDisabled())) throw new Error(`${label}: PM-MONTH-NO-ACCESS-3 main button not greyed for view-only`);
   console.log(`ok ${label}-view: ${await checkBasics(page, `${label}-view`, width, 1)}`);
+}
+
+/** A dropped booking reply: checking finds the due rent booked and books nothing again (S5). */
+async function checkBookLost(page, origin, width, lang) {
+  const w = t(lang), label = `pm-month-book-lost-${width}-${lang}`;
+  await openMonthClose(page, origin, width, lang, '&fail=lost-accrue_dues');
+  await mainAction(page, w('Book due rent', 'قيد الإيجار المستحق')).click();
+  await mainAction(page, w('Check the earlier booking', 'التحقق من القيد السابق')).click();
+  await task(page).getByText(w('The due rent is booked.', 'قُيّد الإيجار المستحق.'), { exact: true }).waitFor();
+  const books = (await calls(page, 'financeAction')).filter((c) => c.args[0] === 'accrue_dues');
+  if (books.length !== 1) throw new Error(`${label}: PM-MONTH-LOST-2 booking sent ${books.length} times`);
+  console.log(`ok ${label}: booking confirmed once after a dropped reply`);
 }
 
 async function main() {
@@ -426,7 +480,7 @@ async function main() {
       if (target.origin !== server.origin || target.pathname.startsWith('/api/') || target.pathname.startsWith('/rest/')) outside.push(request.url());
     });
     const only = (process.env.PM_OWNER_MONEY_ONLY || '').split(',').filter(Boolean);
-    const checks = { checkApprove, checkProposeOwn, checkProposeLost: (p, o, w, l) => checkProposeOwn(p, o, w, l, 'lost-propose'), checkViewOnly, checkStatementsStates, checkMonthClose, checkMonthCloseEdges };
+    const checks = { checkApprove, checkProposeOwn, checkProposeLost: (p, o, w, l) => checkProposeOwn(p, o, w, l, 'lost-propose'), checkPaymentLost, checkViewOnly, checkStatementsStates, checkBillUnits, checkMonthClose, checkMonthCloseEdges, checkBookLost };
     for (const width of [PHONE, 1366]) for (const lang of ['ar', 'en']) {
       for (const [name, check] of Object.entries(checks)) if (!only.length || only.includes(name)) await check(page, server.origin, width, lang);
     }

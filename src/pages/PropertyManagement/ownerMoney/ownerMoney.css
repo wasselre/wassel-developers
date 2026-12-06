@@ -1,6 +1,6 @@
 /* Owner payment and month close task pages: compact facts in columns, fields side by side when there is room (rule A). */
 .pm-owner-money__tools { display:flex; flex-wrap:wrap; align-items:end; justify-content:space-between; gap:var(--standard-space-12); min-width:0; }
-.pm-owner-money__values { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr)); gap:var(--standard-space-12) var(--standard-space-24); margin:0; min-width:0; }
+.pm-owner-money__values { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr)); gap:var(--standard-space-12) var(--standard-space-24); margin:0; min-width:0; }
 .pm-owner-money__values > div { display:grid; gap:var(--standard-space-4); min-width:0; }
 .pm-owner-money__values dt { margin:0; font-size:var(--standard-text-14); color:var(--standard-shade); }
 .pm-owner-money__values dd { margin:0; overflow-wrap:anywhere; }

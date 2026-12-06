@@ -27,7 +27,8 @@ import {CHECK_NAMES} from '../PmReconcileTask';
 import {Crumbs} from '../repairs/Crumbs';
 import {pmLinks} from '../repairs/links';
 import {ownerMoneyApi} from './ownerMoneyApi';
-import {bookBlocked,bookUntil,closeBlocked,monthCloseStage} from './ownerMoneyStages';
+import {bookBlocked,bookUntil,closeBlocked,monthCloseStage,reopenBlocked} from './ownerMoneyStages';
+import {ReconcileIssues} from './ReconcileIssues';
 import './ownerMoney.css';
 
 type Outcome={ok:true}|{ok:false;absent:true};
@@ -83,16 +84,21 @@ export function MonthCloseTask({period:initial,onClose,onChanged,retire,resume}:
   });
  };
 
- const bookReason=month?bookBlocked(month):undefined,closeReason=month?closeBlocked(month):undefined,until=month?bookUntil(month):'';
+ const bookReason=month?bookBlocked(month):undefined,closeReason=month?closeBlocked(month):undefined,reopenReason=month?reopenBlocked(month):undefined,until=month?bookUntil(month):'';
+ // Every stage's action stays in its section (owner rule 3); the current one is also the page's main button, which a
+ // phone keeps at the bottom within reach (design rules P1.7, L4.3).
+ const bookAction={label:book.uncertain?t('التحقق من القيد السابق','Check the earlier booking'):t('قيد الإيجار المستحق','Book due rent'),busy:book.busy,disabledReason:book.uncertain?undefined:bookReason?t(...bookReason):undefined,onClick:()=>{void runBook();}};
+ const checkAction={label:t('إعادة الفحص','Check again'),busy:read.loading,disabledReason:stage<1?t('بعد قيد الإيجار المستحق.','After the due rent is booked.'):undefined,onClick:()=>{void read.retry().catch(()=>undefined);}};
+ const closeAction={label:close.uncertain?t('التحقق من الإقفال السابق','Check the earlier close'):t('إقفال الشهر','Close the month'),busy:close.busy,disabledReason:close.uncertain?undefined:closeReason?t(...closeReason):undefined,onClick:()=>{void runClose();}};
  const checks=((reconcile.checks??[]) as Row[]).map((row,index):Row&{id:string;label:string;count:number}=>({...row,id:String(row.check)+':'+index,label:CHECK_NAMES[String(row.check)]?.[isAr?0:1]??String(row.check),count:Array.isArray(row.exceptions)?row.exceptions.length:row.exceptions?1:0}));
  const failed=checks.filter(row=>!row.ok);
  const steps:StageStripStep[]=[
-  {key:'book',name:t('قيد الإيجار المستحق','Book due rent'),status:month?Number(unbooked.count)>0?<span><bdi>{String(unbooked.count)}</bdi> {t('استحقاق خارج الدفاتر','dues out of the books')} · <bdi>{sar(unbooked.amount,isAr)}</bdi></span>:<span>{t('كل المستحق حتى آخر الشهر في الدفاتر','All rent due by the month’s end is booked')}</span>:undefined},
+  {key:'book',name:t('قيد الإيجار المستحق','Book due rent'),status:month?Number(unbooked.count)>0?<span><bdi>{String(unbooked.count)}</bdi> {t('استحقاق خارج الدفاتر','dues out of the books')} · <bdi>{sar(unbooked.amount,isAr)}</bdi></span>:<span>{t('كل ما حلّ من الإيجار مقيد','All rent that has fallen due is booked')}</span>:undefined},
   {key:'reconcile',name:t('المطابقة','Reconciliation'),status:month?<span>{reconcile.ok?t('متطابقة','All clear'):t('بها فروقات','Differences found')}</span>:undefined,waiting:stage<1?t('بعد قيد الإيجار المستحق.','After the due rent is booked.'):undefined},
   {key:'close',name:t('إقفال الشهر','Close the month'),status:month?.status==='closed'?<span>{t('أُقفل','Closed')} {pmMoment(month.closed_at,language)}</span>:undefined,waiting:stage<3&&closeReason?t(...closeReason):undefined},
  ];
 
- return <TaskPage title={t('إقفال شهر','Close a month')} onClose={leave} closeBlocked={busy} resume={resume}>
+ return <TaskPage title={t('إقفال شهر','Close a month')} onClose={leave} closeBlocked={busy} resume={resume} primary={!month||reopening?undefined:stage===0?bookAction:stage===1?checkAction:stage===2?closeAction:undefined}>
   <div className="pm-standard pm-owner-money">
    <Crumbs items={[{label:t('مالية الأملاك','Property finance'),href:pmLinks.finance(),onClick:leave},{label:t('إقفال شهر','Close a month')}]}/>
    <div className="pm-owner-money__tools pm-owner-money__pair">
@@ -108,26 +114,25 @@ export function MonthCloseTask({period:initial,onClose,onChanged,retire,resume}:
     <StageStrip label={t('مراحل إقفال الشهر','Month close stages')} current={stage} steps={steps}/>
     {month.status==='reopened'&&<p role="status">{t('أُعيد فتح هذا الشهر','This month was reopened')} {pmMoment(month.reopened_at,language)}: {storedText(String(month.reopen_reason??''),isAr)}</p>}
 
-    <PmCard title={t('1. قيد الإيجار المستحق','1. Book the rent that fell due')} actions={<Button tone={stage===0?'main':'secondary'} busy={book.busy} disabledReason={book.uncertain?undefined:bookReason?t(...bookReason):undefined} onClick={()=>{void runBook();}}>{book.uncertain?t('التحقق من القيد السابق','Check the earlier booking'):t('قيد الإيجار المستحق','Book due rent')}</Button>}>
-     {Number(unbooked.count)>0?<p><bdi>{String(unbooked.count)}</bdi> {t('استحقاق إيجار حتى','rent dues up to')} {pmDay(month.to,language)} {t('لم تُقيد بعد','are not booked yet')}: <bdi>{sar(unbooked.amount,isAr)}</bdi> ({pmDay(unbooked.first_due,language)} – {pmDay(unbooked.last_due,language)})</p>
-      :<p>{t('لا إيجار مستحق خارج الدفاتر حتى آخر الشهر.','No due rent is out of the books up to the month’s end.')}</p>}
+    <PmCard title={t('1. قيد الإيجار المستحق','1. Book due rent')} actions={<Button tone="secondary" busy={bookAction.busy} disabledReason={bookAction.disabledReason} onClick={bookAction.onClick}>{bookAction.label}</Button>}>
+     {Number(unbooked.count)>0?<p><bdi>{String(unbooked.count)}</bdi> {t('استحقاق إيجار حتى','rent dues up to')} {pmDay(until,language)} {t('لم تُقيد بعد','are not booked yet')}: <bdi>{sar(unbooked.amount,isAr)}</bdi> ({pmDay(unbooked.first_due,language)} – {pmDay(unbooked.last_due,language)})</p>
+      :<p>{t('كل ما حلّ من الإيجار مقيد؛ لا شيء ينتظر القيد.','All rent that has fallen due is booked; nothing waits to be booked.')}</p>}
      <p className="pm-standard__note">{t('مقيد في هذا الشهر','Booked in this month')}: <bdi>{String(booked.count??0)}</bdi> · <bdi>{sar(booked.amount??0,isAr)}</bdi>. {t('يرحّل كل استحقاق مرة واحدة وفق شروط العقد؛ لا يحصّل ولا يحوّل أموالاً.','Each due posts once under the lease terms; it collects and transfers no money.')}</p>
      <p className="pm-standard__note">{t('يُقيد ما حلّ حتى','Books what fell due by')} {pmDay(until,language)}.{!month.over&&<> {t('الشهر لم ينته؛ يُقيد ما حلّ حتى اليوم فقط.','The month has not ended; only what fell due by today is booked.')}</>}</p>
     </PmCard>
 
-    <PmCard title={t('2. المطابقة','2. Reconciliation')} actions={<Button tone={stage===1?'main':'secondary'} busy={read.loading} disabledReason={stage<1?t('بعد قيد الإيجار المستحق.','After the due rent is booked.'):undefined} onClick={()=>{void read.retry().catch(()=>undefined);}}>{t('إعادة الفحص','Check again')}</Button>}>
+    <PmCard title={t('2. المطابقة','2. Reconciliation')} actions={<Button tone="secondary" busy={checkAction.busy} disabledReason={checkAction.disabledReason} onClick={checkAction.onClick}>{checkAction.label}</Button>}>
      <StatusChip tone={reconcile.ok?'success':'danger'}>{reconcile.ok?t('متطابقة','All clear'):t('بها فروقات','Differences found')}</StatusChip>
-     <DataList<Row&{id:string}> rows={checks} empty={{text:t('لا توجد فحوص في هذه القراءة.','There are no checks in this read.')}} columns={[{key:'label',label:t('الفحص','Check'),kind:'text',primary:true,phone:'title'},{key:'processed',label:t('فُحص','Processed'),kind:'number',phone:'fact'},{key:'count',label:t('الفروقات','Differences'),kind:'number',phone:'number'},{key:'ok',label:t('الحالة','Status'),kind:'status',phone:'chip',value:row=>({label:row.ok?t('متطابقة','All clear'):t('بها فروقات','Differences found'),tone:row.ok?'success':'danger'})}]}/>
-     {failed.map(row=><div key={row.id} className="pm-owner-money__exceptions"><h3>{String(row.label)}</h3><DataList<Row&{id:string}> rows={((Array.isArray(row.exceptions)?row.exceptions:row.exceptions?[row.exceptions]:[]) as unknown[]).map((value,index)=>typeof value==='string'?{id:String(index),record:value}:{...(value as Row),id:String(index),record:String((value as Row)?.lease_id??JSON.stringify(value))})} empty={{text:t('لا استثناءات في هذه القراءة.','There are no exceptions in this read.')}} columns={[{key:'record',label:t('السجل الذي يخصه الفرق','Affected record'),kind:'text',primary:true,phone:'title'},...(row.check==='tenant_ledger'?[{key:'ledger',label:t('رصيد الدفتر','Ledger balance'),kind:'money' as const,phone:'number' as const},{key:'dues',label:t('رصيد الاستحقاقات','Dues balance'),kind:'money' as const,phone:'fact' as const}]:[])]}/></div>)}
+     <DataList<Row&{id:string}> rows={checks} empty={{text:t('لا توجد فحوص في هذه القراءة.','There are no checks in this read.')}} columns={[{key:'label',label:t('الفحص','Check'),kind:'text',primary:true,phone:'title'},{key:'processed',label:t('فُحص','Processed'),kind:'number',phone:'fact'},{key:'count',label:t('الفروقات','Differences'),kind:'number',phone:'fact'},{key:'ok',label:t('الحالة','Status'),kind:'status',phone:'chip',value:row=>({label:row.ok?t('متطابقة','All clear'):t('بها فروقات','Differences found'),tone:row.ok?'success':'danger'})}]}/>
+     {failed.map(row=><div key={row.id} className="pm-owner-money__exceptions"><h3>{String(row.label)}</h3><ReconcileIssues check={String(row.check)} exceptions={row.exceptions}/></div>)}
      <p className="pm-standard__note">{t('تفحص المطابقة الدفاتر كلها لا هذا الشهر وحده؛ أي فرق يمنع الإقفال حتى يُعالج.','Reconciliation checks the whole ledger, not this month alone; any difference blocks closing until it is resolved.')}</p>
     </PmCard>
 
-    <PmCard title={t('3. إقفال الشهر','3. Close the month')} actions={month.status==='closed'
-     ?<Button tone="secondary" disabledReason={(month.can as Row|null)?.manage?undefined:t('يعيد فتح الشهر من لديه صلاحية إدارة المالية.','Someone with the permission to manage finance reopens the month.')} onClick={()=>{setMessage('');setReopening(true);}}>{t('إعادة فتح الشهر','Reopen the month')}</Button>
-     :<Button tone={stage===2?'main':'secondary'} busy={close.busy} disabledReason={close.uncertain?undefined:closeReason?t(...closeReason):undefined} onClick={()=>{void runClose();}}>{close.uncertain?t('التحقق من الإقفال السابق','Check the earlier close'):t('إقفال الشهر','Close the month')}</Button>}>
+    <PmCard title={t('3. إقفال الشهر','3. Close the month')} actions={<Button tone="secondary" busy={closeAction.busy} disabledReason={closeAction.disabledReason} onClick={closeAction.onClick}>{closeAction.label}</Button>}>
      {month.status==='closed'?<p>{t('أقفله','Closed by')} {String((month.closer as Row|null)?.name??'—')} · {pmMoment(month.closed_at,language)}</p>
-      :<p>{closeReason?t(...closeReason):t('الشهر جاهز للإقفال.','The month is ready to close.')}</p>}
+      :!closeReason&&<p>{t('الشهر جاهز للإقفال.','The month is ready to close.')}</p>}
      <p className="pm-standard__note">{t('يمنع الإقفال أي قيد على الشهر حتى يُعاد فتحه بسبب محفوظ.','Closing blocks any posting to the month until it is reopened with a recorded reason.')}</p>
+     <Button tone="quiet" disabledReason={reopenReason?t(...reopenReason):busy?t('انتظر اكتمال الإجراء.','Wait for the action to finish.'):undefined} onClick={()=>{setMessage('');setReopening(true);}}>{t('إعادة فتح الشهر','Reopen the month')}</Button>
     </PmCard>
    </>}</ScreenState>
   </div>

@@ -154,10 +154,21 @@ async function formatKept(page, label) {
 // only scrolls, so the caret stayed wherever the click landed in the first list item and Enter split "TEST بند أول"
 // (a harness fault, not lost data). Focus by a real click, place the caret at the end of the last block, and check
 // that both the browser and the editor's own selection are collapsed there before any key is pressed.
+// The caret is placed through the editor's own selection. ProseMirror answers a new focus 20 ms later by writing its
+// selection back to the page whenever the page's selection differs from the last one it read (prosemirror-view's focus
+// handler), so a range set through the page inside that window went back to the click's spot on a busy machine: the
+// editor focused, the caret at offset 7 of "TEST بند أول" (cloud builds 72d70d9f and ccbf20d1, 7 Dec 2026). The
+// editor's selection is what that write-back puts on the page, so it stays; the page range is only for an editor
+// without its handle.
 async function caretAtEnd(page, label) {
   await page.locator('.ProseMirror ul li').first().click();
+  await page.waitForFunction(() => {
+    const root = document.querySelector('[data-preview="document"] .ProseMirror');
+    return document.activeElement === root && (!root.editor || root.editor.view.hasFocus());
+  }, null, { timeout: 5000 }).catch(() => fail(label, 'the click did not focus the document before typing'));
   await page.evaluate(() => {
     const root = document.querySelector('[data-preview="document"] .ProseMirror');
+    if (root.editor) { root.editor.commands.focus('end'); return; }
     const range = document.createRange();
     range.selectNodeContents(root.lastElementChild ?? root);
     range.collapse(false);

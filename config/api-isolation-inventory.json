@@ -13,6 +13,7 @@
     "api/client-summary.ts",
     "api/projects-reader.ts",
     "api/ejar.ts",
+    "api/national-address.ts",
     "api/client-summary-worker.ts",
     "api/files/delete.ts",
     "api/files/delete-folder.ts",

@@ -29,6 +29,7 @@ import {
 } from '@/lib/propertyManagement/ejar';
 import { riyadhToday, useIsAr, useT } from './parts';
 import { PmCard, usePmText } from './standardPm';
+import { EjarNationalAddressCheck } from './EjarNationalAddressCheck';
 import {
   addIban, buildingProblems, buildingValues, isRealGregorian, latinDigitsOnly, partyProblems, partyValues, saveEjarDetails, unitProblems, unitValues,
   ibanProblems, type BuildingField, type BuildingValues, type IbanValues, type PartyValues, type Problems, type UnitValues,
@@ -190,6 +191,9 @@ function BuildingFields({ values, onChange, disabled, read }: { values: Building
         {box('ejar_property_number', t('رقم العقار (4 أرقام)', 'Property number (4 digits)'), { digits: true, maxLength: 4 })}
       </FormRow>
       {box('na_street', t('الشارع', 'Street'), { maxLength: 160 })}
+      <EjarNationalAddressCheck buildingId={read.id} street={values.na_street ?? ''} canFill={!disabled}
+        numbers={{ building_number: values.na_building_number ?? '', postal_code: values.na_postal_code ?? '', additional_number: values.na_additional_number ?? '' }}
+        onUseStreet={(street) => onChange({ ...values, na_street: street })} />
     </PmCard>
     <PmCard title={t('الموقع في إيجار', 'Location on Ejar')}>
       <p className="pm-standard__note">{t('أرقام المنطقة والمدينة والحي كما يعرضها إيجار. لم ينشر إيجار قائمتها بعد، فتُكتب يدوياً.', 'Ejar\'s numbers for the region, city and district. Ejar has not published their list yet, so they are typed.')}</p>

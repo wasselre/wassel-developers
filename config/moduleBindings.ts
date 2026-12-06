@@ -34,7 +34,8 @@ export const modulesConfig = {
         "/api/files/",
         "/api/version",
         "/api/fleet/monitor",
-        "/api/platform-data/"
+        "/api/platform-data/",
+        "/api/national-address"
       ],
       "permissionPrefixes": [
         {
@@ -380,6 +381,10 @@ export const modulesConfig = {
         {
           "kind": "sales",
           "prefix": "reservations."
+        },
+        {
+          "kind": "sales",
+          "prefix": "national_address."
         }
       ],
       "configs": [],

@@ -26,6 +26,7 @@ import {
 } from '@/lib/deals/deals';
 import { dealError } from '@/lib/deals/errors';
 import DealSchedule from '@/pages/Sales/Collections/DealSchedule';
+import BuyerNationalAddress from './BuyerNationalAddress';
 import { Button } from '@/components/ui/standard/Button';
 import { StatusChip } from '@/components/ui/standard/Chips';
 import { DatePicker } from '@/components/ui/standard/DatePicker';
@@ -272,6 +273,8 @@ export default function DealPanel({ row, files, onClose, onChanged }: {
             <Handover dealId={row.id} version={row.updated_at} r={r} disabled={busy || !canWrite} main={stage === 'handover'} onSave={(p, ok) => run('handover', p, ok, 'deal-handover')} upload={upload} open={openFile} />
             {doneHere('deal-handover')}
           </Section>}
+
+          <BuyerNationalAddress clientId={row.client.id} />
 
           <Section id="deal-notes" title={t('ملاحظات فريق المبيعات', 'Sales team notes')} count={notes.length}>
             <NoteBox dealId={row.id} version={row.updated_at} disabled={busy || !canWrite} onAdd={(note) => run('note', { note }, t('أُضيفت الملاحظة.', 'Note added.'), 'deal-notes')} />

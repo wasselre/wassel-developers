@@ -33,7 +33,8 @@
         "/api/files/",
         "/api/version",
         "/api/fleet/monitor",
-        "/api/platform-data/"
+        "/api/platform-data/",
+        "/api/national-address"
       ],
       "permissionPrefixes": [
         { "kind": "any", "prefix": "records." },
@@ -209,7 +210,8 @@
         { "kind": "sales", "prefix": "deal_papers." },
         { "kind": "sales", "prefix": "deals." },
         { "kind": "sales", "prefix": "reservation_requests." },
-        { "kind": "sales", "prefix": "reservations." }
+        { "kind": "sales", "prefix": "reservations." },
+        { "kind": "sales", "prefix": "national_address." }
       ],
       "configs": [],
       "workerLanes": [],

@@ -1,0 +1,73 @@
+/**
+ * POST /api/national-address: check a Saudi National Address with Saudi Post (docs/national-address.md).
+ *
+ *   { action: 'verify', target: 'client' | 'building', id, building_number, postal_code, additional_number, language? }
+ *
+ * Served only while src/lib/isolation/nationalAddress.ts `enabled` is true (nationalAddressPathEnabled). It reaches
+ * Saudi Post only while the deployment also sets APP_NATIONAL_ADDRESS_ENABLED=true and APP_SPL_ADDRESS_API_KEY, and
+ * only through the egress guard's `permitsNationalAddress`. The permission is checked here and again by the
+ * database under the caller's own access; the check is recorded by service-role functions only.
+ */
+import { withAuth, jsonError, jsonOk } from './_lib/auth.js';
+import { callerSupabase, requirePermission } from './_lib/workspaceAccess.js';
+import { makeServiceClient } from './_lib/serviceClient.js';
+import { isolatedHandler } from './_lib/isolation.js';
+import { nodeRoute } from './_lib/whatsappCloud/nodeRoute.js';
+import { NATIONAL_ADDRESS_ENV, nationalAddressServerOn } from '../src/lib/isolation/nationalAddress.js';
+import { splLookup } from './_lib/nationalAddress/spl.js';
+import { databaseRefusal, NationalAddressRefusal, requestTarget, runVerify, TARGET_PERMISSION, type BeginAnswer, type NationalAddressRouteDb } from './_lib/nationalAddress/route.js';
+
+export const config = { runtime: 'nodejs', maxDuration: 30, regions: ['bom1'] };
+
+async function handler(req: Request): Promise<Response> {
+  if (req.method !== 'POST') return jsonError(405, `Method ${req.method} not allowed`);
+  return withAuth(req, async (user) => {
+    let body: Record<string, unknown>;
+    try {
+      body = (await req.json()) as Record<string, unknown>;
+    } catch {
+      return jsonError(400, 'invalid JSON body');
+    }
+    if (body.action !== 'verify') return jsonError(400, 'unknown action');
+    const target = requestTarget(body);
+    if (!target) return jsonError(400, 'unknown target');
+    await requirePermission(req, [TARGET_PERMISSION[target]]);
+    const isAr = body.language !== 'en';
+    const apiKey = process.env[NATIONAL_ADDRESS_ENV.apiKey]?.trim() ?? '';
+    const service = makeServiceClient('api:national-address');
+    const caller = callerSupabase(req);
+    const serviceRpc = async (fn: string, args: Record<string, unknown>) => {
+      if (!service) throw new NationalAddressRefusal(503, isAr ? 'لم نتحقق: الخادم غير مهيأ. لم يتغير شيء. أبلغ مسؤول النظام.' : 'Not checked: the server is not set up. Nothing changed. Tell your system administrator.');
+      const { data, error } = await service.rpc(fn, args);
+      if (error) throw databaseRefusal(error, isAr);
+      return data;
+    };
+    const db: NationalAddressRouteDb = {
+      mayVerify: async (t, id) => {
+        const { error } = await caller.rpc('app_national_address_may_verify', { p_target: t, p_id: id });
+        if (error) throw databaseRefusal(error, isAr);
+      },
+      begin: async (n) => (await serviceRpc('app_national_address_begin', {
+        p_auth_uid: user.userId, p_building: n.building_number, p_postal: n.postal_code, p_additional: n.additional_number,
+      })) as BeginAnswer,
+      record: async (r) => (await serviceRpc('app_national_address_record', {
+        p_auth_uid: user.userId, p_target: r.target, p_id: r.id, p_building: r.numbers.building_number, p_postal: r.numbers.postal_code,
+        p_additional: r.numbers.additional_number, p_outcome: r.outcome, p_reason: r.reason, p_address: r.address, p_reused: r.reused,
+      })) as { checked_at: string },
+    };
+    try {
+      const result = await runVerify(body, {
+        db,
+        configured: nationalAddressServerOn() && apiKey !== '' && service !== null,
+        // Always in Arabic: the address's official form, and the same answer whoever asks.
+        lookup: (n) => splLookup(n, { apiKey }),
+      });
+      return jsonOk(result.body, result.status);
+    } catch (e) {
+      if (e instanceof NationalAddressRefusal) return jsonError(e.status, e.message);
+      throw e;
+    }
+  });
+}
+
+export default isolatedHandler(nodeRoute(handler));

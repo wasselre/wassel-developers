@@ -1,0 +1,202 @@
+// National Address checks (20261206091544_national_address.sql) on real PostgreSQL (PGlite): the migration twice,
+// then who may check and see a buyer's or building's address, the reuse window, the hourly limit and what a check
+// may record. Stand-ins only for what its functions read elsewhere (access helpers, users, records, buildings).
+// Synthetic data only: no environment files, remote database or provider calls.
+// Run with: node scripts/test-national-address-database.mjs
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { PGlite } from '@electric-sql/pglite';
+
+const MIGRATION = readFileSync(new URL('../supabase/migrations/20261206091544_national_address.sql', import.meta.url), 'utf8');
+const db = new PGlite();
+const q = async (sql, args = []) => (await db.query(sql, args)).rows;
+const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];
+const refusal = async (sql, args, code) => {
+  try { await q(sql, args); } catch (e) { assert.equal(e.code, code, `expected ${code}, got ${e.code}: ${e.message}`); return; }
+  assert.fail(`expected ${code}`);
+};
+let passed = 0;
+const check = async (name, fn) => {
+  try { await fn(); passed += 1; console.log('ok', name); }
+  catch (e) { console.error('FAIL', name, '\n ', e.message); process.exitCode = 1; }
+};
+
+const ALICE = '10000000-0000-4000-8000-000000000001';  // users.id
+const ALICE_AUTH = '20000000-0000-4000-8000-000000000001';
+const BOB = '10000000-0000-4000-8000-000000000002';
+const BOB_AUTH = '20000000-0000-4000-8000-000000000002';
+const CLIENT = '30000000-0000-4000-8000-000000000001';
+const OTHER_CLIENT = '30000000-0000-4000-8000-000000000002';
+const NOT_CLIENT = '30000000-0000-4000-8000-000000000003';
+const BUILDING = '40000000-0000-4000-8000-000000000001';
+const HIDDEN_BUILDING = '40000000-0000-4000-8000-000000000002';
+const N = ['8228', '12643', '2121'];
+const ADDRESS = { street: ' شارع تجريبي ', district: 'حي تجريبي', city: 'الرياض', region: null, latitude: 24.7, longitude: 46.6, building_number: '0000', extra: 'dropped' };
+
+try {
+await db.exec(`
+ CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
+ CREATE SCHEMA auth; CREATE SCHEMA app_private;
+ -- The signed-in person and their permissions come from settings a test sets.
+ CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS $$ SELECT nullif(current_setting('test.uid', true), '')::uuid $$;
+ CREATE TABLE public.users(id uuid PRIMARY KEY, auth_uid uuid, is_active boolean DEFAULT true, name_ar text, name_en text, email text);
+ CREATE FUNCTION app_private.app_user_id() RETURNS uuid LANGUAGE sql AS $$ SELECT id FROM public.users WHERE auth_uid = auth.uid() AND is_active LIMIT 1 $$;
+ CREATE FUNCTION app_private.is_foundation_administrator() RETURNS boolean LANGUAGE sql AS $$ SELECT false $$;
+ CREATE FUNCTION app_private.has(p_kind text, p_key text) RETURNS boolean LANGUAGE sql AS $$
+   SELECT p_kind || ':' || p_key = ANY(string_to_array(coalesce(current_setting('test.keys', true), ''), ',')) $$;
+ -- Scope stand-ins: the client or building ids the person sees.
+ CREATE FUNCTION app_private.sales_client_scope(p_client uuid, p_key text) RETURNS boolean LANGUAGE sql AS $$
+   SELECT app_private.has('sales', p_key) AND p_client::text = ANY(string_to_array(coalesce(current_setting('test.sees', true), ''), ',')) $$;
+ CREATE FUNCTION app_private.pm_require(p_key text) RETURNS void LANGUAGE plpgsql AS $$
+ BEGIN
+   IF app_private.app_user_id() IS NULL THEN RAISE EXCEPTION 'sign_in_required: Sign in first' USING ERRCODE = 'WS403'; END IF;
+   IF NOT app_private.has('property', p_key) THEN RAISE EXCEPTION 'permission_required: %', p_key USING ERRCODE = 'WS403'; END IF;
+ END $$;
+ CREATE FUNCTION app_private.pm_sees(p_key text, p_assignee uuid, p_unit uuid) RETURNS boolean LANGUAGE sql AS $$
+   SELECT coalesce(p_assignee::text = ANY(string_to_array(coalesce(current_setting('test.sees', true), ''), ',')), false) $$;
+ CREATE TABLE app_permission_catalog(key text PRIMARY KEY,workspace_kind text,scoped boolean,external boolean,label_en text,label_ar text,sort int);
+ CREATE TABLE app_workspaces(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),kind text);
+ CREATE TABLE app_workspace_roles(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),workspace_id uuid REFERENCES app_workspaces,key text);
+ CREATE TABLE app_workspace_role_permissions(role_id uuid REFERENCES app_workspace_roles,permission_key text,scope text,PRIMARY KEY(role_id,permission_key));
+ CREATE TABLE models(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text UNIQUE);
+ CREATE TABLE records(id uuid PRIMARY KEY, model_id uuid REFERENCES models, data jsonb DEFAULT '{}');
+ CREATE TABLE app_pm_buildings(id uuid PRIMARY KEY, manager_user_id uuid);
+`);
+await db.exec(`
+ INSERT INTO users(id, auth_uid, name_ar, name_en) VALUES ('${ALICE}', '${ALICE_AUTH}', 'أليس', 'Alice'), ('${BOB}', '${BOB_AUTH}', NULL, 'Bob');
+ INSERT INTO models(name) VALUES ('clients'), ('projects');
+ INSERT INTO records(id, model_id) SELECT '${CLIENT}', id FROM models WHERE name = 'clients';
+ INSERT INTO records(id, model_id) SELECT '${OTHER_CLIENT}', id FROM models WHERE name = 'clients';
+ INSERT INTO records(id, model_id) SELECT '${NOT_CLIENT}', id FROM models WHERE name = 'projects';
+ INSERT INTO app_pm_buildings VALUES ('${BUILDING}', '${ALICE}'), ('${HIDDEN_BUILDING}', '${BOB}');
+ INSERT INTO app_workspaces(id, kind) VALUES ('50000000-0000-4000-8000-000000000001', 'sales'), ('50000000-0000-4000-8000-000000000002', 'property');
+ INSERT INTO app_workspace_roles(id, workspace_id, key) VALUES
+  ('60000000-0000-4000-8000-000000000001', '50000000-0000-4000-8000-000000000001', 'agent'),
+  ('60000000-0000-4000-8000-000000000002', '50000000-0000-4000-8000-000000000001', 'reception'),
+  ('60000000-0000-4000-8000-000000000003', '50000000-0000-4000-8000-000000000002', 'manager'),
+  ('60000000-0000-4000-8000-000000000004', '50000000-0000-4000-8000-000000000002', 'viewer');
+ INSERT INTO app_workspace_role_permissions VALUES
+  ('60000000-0000-4000-8000-000000000001', 'deals.view', 'own'),
+  ('60000000-0000-4000-8000-000000000003', 'pm.properties.manage', 'all'),
+  ('60000000-0000-4000-8000-000000000004', 'pm.properties.view', 'all');
+`);
+await db.exec(MIGRATION);
+await db.exec(MIGRATION);
+
+const as = async (uid, keys, sees = []) => {
+  await db.query(`SELECT set_config('test.uid', $1, false), set_config('test.keys', $2, false), set_config('test.sees', $3, false)`, [uid ?? '', keys.join(','), sees.join(',')]);
+};
+const record = (auth, target, id, outcome, address = null, reason = null, reused = false, numbers = N) =>
+  q(`SELECT app_national_address_record($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) AS r`, [auth, target, id, ...numbers, outcome, reason, address && JSON.stringify(address), reused]);
+
+await check('the migration replays, adds both keys and seeds them to the roles that had the access', async () => {
+  assert.deepEqual((await q(`SELECT key, workspace_kind, scoped FROM app_permission_catalog ORDER BY key`)).map((r) => [r.key, r.workspace_kind, r.scoped]),
+    [['national_address.verify', 'sales', true], ['pm.ejar.address_verify', 'property', false]]);
+  assert.deepEqual((await q(`SELECT r.key, p.permission_key, p.scope FROM app_workspace_role_permissions p JOIN app_workspace_roles r ON r.id = p.role_id
+      WHERE p.permission_key IN ('national_address.verify', 'pm.ejar.address_verify') ORDER BY 1`)).map((r) => [r.key, r.permission_key, r.scope]),
+    [['agent', 'national_address.verify', 'own'], ['manager', 'pm.ejar.address_verify', 'all']]);
+  assert.equal(await scalar(`SELECT relrowsecurity FROM pg_class WHERE relname = 'app_national_address_checks'`), true);
+});
+
+await check('signed-in people cannot read or write the checks table, nor call the server steps', async () => {
+  for (const sql of ['SELECT * FROM app_national_address_checks', `SELECT app_national_address_begin('${ALICE_AUTH}', '8228', '12643', '2121')`]) {
+    await db.exec('SET ROLE authenticated');
+    try { await refusal(sql, [], '42501'); } finally { await db.exec('RESET ROLE'); }
+  }
+  const grants = await q(`SELECT p.proname, has_function_privilege('authenticated', p.oid, 'EXECUTE') AS auth, has_function_privilege('service_role', p.oid, 'EXECUTE') AS svc
+      FROM pg_proc p WHERE p.proname LIKE 'app_national_address_%' OR p.proname = 'national_address_actor' ORDER BY 1`);
+  assert.deepEqual(grants.map((g) => [g.proname, g.auth, g.svc]), [
+    ['app_national_address_begin', false, true], ['app_national_address_may_verify', true, true],
+    ['app_national_address_record', false, true], ['app_national_address_saved', true, true], ['national_address_actor', false, true]]);
+});
+
+await check('a buyer: the key and the scope decide, and only a client record counts', async () => {
+  const may = (id) => q(`SELECT app_national_address_may_verify('client', $1)`, [id]);
+  await as(null, []);
+  await refusal(`SELECT app_national_address_may_verify('client', $1)`, [CLIENT], 'WS403');
+  await as(ALICE_AUTH, []);
+  await refusal(`SELECT app_national_address_may_verify('client', $1)`, [CLIENT], 'WS403');
+  await as(ALICE_AUTH, ['sales:national_address.verify'], [CLIENT]);
+  await may(CLIENT);
+  await refusal(`SELECT app_national_address_may_verify('client', $1)`, [OTHER_CLIENT], 'WS404');
+  await as(ALICE_AUTH, ['sales:national_address.verify'], [NOT_CLIENT]);
+  await refusal(`SELECT app_national_address_may_verify('client', $1)`, [NOT_CLIENT], 'WS404');
+  await refusal(`SELECT app_national_address_may_verify('unit', $1)`, [CLIENT], 'WS400');
+});
+
+await check('a building: its own key, and only a building the person sees', async () => {
+  await as(ALICE_AUTH, ['property:pm.properties.view'], [ALICE]);
+  await refusal(`SELECT app_national_address_may_verify('building', $1)`, [BUILDING], 'WS403');
+  await as(ALICE_AUTH, ['property:pm.ejar.address_verify'], [ALICE]);
+  await q(`SELECT app_national_address_may_verify('building', $1)`, [BUILDING]);
+  await refusal(`SELECT app_national_address_may_verify('building', $1)`, [HIDDEN_BUILDING], 'WS404');
+  await refusal(`SELECT app_national_address_may_verify('building', $1)`, ['40000000-0000-4000-8000-000000000009'], 'WS404');
+});
+
+await check('a verified check keeps only the reviewed keys, with the numbers checked', async () => {
+  const [{ r }] = await record(ALICE_AUTH, 'client', CLIENT, 'verified', ADDRESS);
+  assert.ok(r.checked_at);
+  const saved = await scalar(`SELECT address FROM app_national_address_checks WHERE client_id = $1`, [CLIENT]);
+  assert.deepEqual(saved, { building_number: '8228', postal_code: '12643', additional_number: '2121', street: 'شارع تجريبي',
+    district: 'حي تجريبي', city: 'الرياض', region: null, latitude: 24.7, longitude: 46.6 });
+});
+
+await check('the saved address is the latest verified one, with who checked it, under the reader’s own access', async () => {
+  await record(BOB_AUTH, 'client', CLIENT, 'not_found');
+  await as(ALICE_AUTH, ['sales:national_address.verify'], [CLIENT]);
+  const saved = await scalar(`SELECT app_national_address_saved('client', $1)`, [CLIENT]);
+  assert.equal(saved.address.street, 'شارع تجريبي');
+  assert.equal(saved.checked_by_ar, 'أليس');
+  assert.equal(saved.checked_by_en, 'Alice');
+  assert.equal(await scalar(`SELECT app_national_address_saved('client', $1)`, [OTHER_CLIENT]).catch((e) => e.code), 'WS404');
+  await as(ALICE_AUTH, ['sales:national_address.verify'], [OTHER_CLIENT]);
+  assert.equal(await scalar(`SELECT app_national_address_saved('client', $1)`, [OTHER_CLIENT]), null);
+  await record(BOB_AUTH, 'client', OTHER_CLIENT, 'verified', { street: 'ب' }, null, false, ['1111', '22222', '3333']);
+  const bob = await scalar(`SELECT app_national_address_saved('client', $1)`, [OTHER_CLIENT]);
+  assert.deepEqual([bob.checked_by_ar, bob.checked_by_en], ['Bob', 'Bob']);
+});
+
+await check('the table refuses inconsistent checks', async () => {
+  await refusal(`SELECT app_national_address_record($1, 'client', $2, '8228', '12643', '2121', 'failed', NULL, NULL, false)`, [ALICE_AUTH, CLIENT], '23514');
+  await refusal(`SELECT app_national_address_record($1, 'client', $2, '8228', '12643', '2121', 'verified', NULL, NULL, false)`, [ALICE_AUTH, CLIENT], 'WS400');
+  await refusal(`SELECT app_national_address_record($1, 'client', $2, '822', '12643', '2121', 'not_found', NULL, NULL, false)`, [ALICE_AUTH, CLIENT], '23514');
+  await refusal(`SELECT app_national_address_record($1, 'client', $2, '8228', '12643', '2121', 'not_found', NULL, NULL, false)`, [ALICE_AUTH, '30000000-0000-4000-8000-000000000009'], '23503');
+  await refusal(`SELECT app_national_address_record($1, 'client', $2, '8228', '12643', '2121', 'not_found', NULL, NULL, false)`, ['20000000-0000-4000-8000-000000000009', CLIENT], 'WS403');
+  await refusal(`SELECT app_national_address_record($1, 'unit', $2, '8228', '12643', '2121', 'not_found', NULL, NULL, false)`, [ALICE_AUTH, CLIENT], 'WS400');
+});
+
+await check('a definitive answer for the same numbers is reused for a day; failures and reused answers are not', async () => {
+  const begin = (auth, n = N) => scalar(`SELECT app_national_address_begin($1, $2, $3, $4)`, [auth, ...n]);
+  const reuse = await begin(BOB_AUTH);
+  assert.equal(reuse.reuse.outcome, 'not_found');
+  await db.exec(`UPDATE app_national_address_checks SET checked_at = now() - interval '25 hours'`);
+  assert.deepEqual(await begin(BOB_AUTH), { limited: false });
+  await record(BOB_AUTH, 'client', CLIENT, 'failed', null, 'busy');
+  await record(BOB_AUTH, 'client', CLIENT, 'verified', ADDRESS, null, true);
+  assert.deepEqual(await begin(BOB_AUTH), { limited: false });
+  await record(BOB_AUTH, 'building', BUILDING, 'verified', ADDRESS);
+  const fresh = await begin(ALICE_AUTH);
+  assert.equal(fresh.reuse.outcome, 'verified');
+  assert.equal(fresh.reuse.address.city, 'الرياض');
+});
+
+await check('twenty calls to Saudi Post in an hour hold the person; reused answers do not count', async () => {
+  const other = ['5555', '66666', '7777'];
+  await db.exec(`DELETE FROM app_national_address_checks`);
+  for (let i = 0; i < 19; i += 1) await record(ALICE_AUTH, 'client', CLIENT, 'failed', null, 'unavailable');
+  for (let i = 0; i < 5; i += 1) await record(ALICE_AUTH, 'client', CLIENT, 'not_found', null, null, true);
+  assert.deepEqual(await scalar(`SELECT app_national_address_begin($1, $2, $3, $4)`, [ALICE_AUTH, ...other]), { limited: false });
+  await record(ALICE_AUTH, 'client', CLIENT, 'failed', null, 'unavailable');
+  assert.deepEqual(await scalar(`SELECT app_national_address_begin($1, $2, $3, $4)`, [ALICE_AUTH, ...other]), { limited: true });
+  assert.deepEqual(await scalar(`SELECT app_national_address_begin($1, $2, $3, $4)`, [BOB_AUTH, ...other]), { limited: false });
+});
+
+await check("a buyer's or building's checks go with it", async () => {
+  await record(ALICE_AUTH, 'building', BUILDING, 'not_found');
+  await db.exec(`DELETE FROM records WHERE id = '${CLIENT}'; DELETE FROM app_pm_buildings WHERE id = '${BUILDING}'`);
+  assert.equal(Number(await scalar(`SELECT count(*) FROM app_national_address_checks`)), 0);
+});
+} finally {
+  await db.close();
+}
+console.log(`${passed} National Address database checks passed`);

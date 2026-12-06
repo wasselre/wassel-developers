@@ -528,7 +528,7 @@
   display: inline-flex;
   align-items: center;
   min-height: var(--standard-tap-computer);
-  color: var(--standard-shade);
+  color: var(--standard-earth);
   font-weight: var(--standard-weight-bold);
   text-decoration: none;
   border-radius: 8px;

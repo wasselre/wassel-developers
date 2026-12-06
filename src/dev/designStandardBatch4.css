@@ -123,7 +123,7 @@
   display: inline-flex;
   align-items: center;
   min-height: 44px;
-  color: var(--standard-shade);
+  color: var(--standard-earth);
   font-size: var(--standard-text-18);
   font-weight: var(--standard-weight-extra-bold);
   text-decoration: none;

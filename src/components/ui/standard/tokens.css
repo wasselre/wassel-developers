@@ -1,3 +1,6 @@
+/* The one link look (owner UI rule 7) comes with the standard, on every entry that loads it. */
+@import './Link.css';
+
 :root {
   --standard-cream: #F8F5E9;
   --standard-white: #FFFFFF;

@@ -52,6 +52,11 @@ await load('_pm_lease_tenant_owner_pages.sql');
 for (const name of migrations.filter((n) => /_pm_buildings_first\.sql$|_pm_daily_money\.sql$|_pm_repairs_contractors_bills\.sql$/.test(n)).sort()) await loadName(name);
 await load('_pm_lease_create_direct.sql');
 // The next-tenant release redefines create, options and People; every check here still holds with it.
+// pm-access-speed's helpers (can, pm_scope, team_user_ids, pm_unit_manager), which these functions call.
+// The Brokers workspace's permission_moves table, which access speed's can() reads (as its own test sets it up).
+await db.exec(`CREATE TABLE IF NOT EXISTS app_private.permission_moves (from_kind text NOT NULL, from_key text NOT NULL, to_kind text NOT NULL,
+  to_key text NOT NULL, moved_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (from_kind, from_key))`);
+await load('_access_speed.sql');
 await load('_pm_next_tenant_contractors.sql');
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;

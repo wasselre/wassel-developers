@@ -19,21 +19,22 @@ import {AgreementTermsFields} from './AgreementTermsFields';
 import {usePmPartyQuickAdd} from './pmQuickAdd';
 import {pmUnitOption,usePmUnitChoices} from './pmUnitChoices';
 import {agreementSource,blankAgreementTerms,termsMatch,type AgreementTerms} from './agreementDesign';
-interface Draft{number:string;starts_on:string;ends_on:string;notes:string;owner:string;ownerLabel:string;units:string[];terms:AgreementTerms;effective_from:string;source:string;receipt:Row|null}
+interface Draft{number:string;starts_on:string;ends_on:string;notes:string;owner:string;ownerLabel:string;units:string[];unitLabels:Record<string,string>;terms:AgreementTerms;effective_from:string;source:string;receipt:Row|null}
 /** Two units may share a name in different buildings: the building follows the name. */
 function unitTickLabel(unit:Unit,isAr:boolean){const option=pmUnitOption(unit,isAr);return option.description?`${option.label} · ${option.description}`:option.label;}
 
-/** Where a new agreement starts from: the building's owner row, the unit or the owner's page (BW-PL-02). */
-export interface AgreementStart{owner?:string;ownerLabel?:string;units?:string[]}
+/** Where a new agreement starts from: the building's owner row, the unit or the owner's page (BW-PL-02), with each unit's name. */
+export interface AgreementStart{owner?:string;ownerLabel?:string;units?:{id:string;label:string}[]}
 export function AgreementEditor({agreement,start,allowed,onClose,onSaved,onUnavailable,onReadCurrent}:{agreement?:Row;start?:AgreementStart;onUnavailable?:()=>void;onReadCurrent?:(row:Row)=>void;allowed:()=>boolean;onClose:()=>void;onSaved:(id:string)=>void}){
- const {t,isAr}=usePmText(),api=useContext(PmApiContext),form=useStandardForm(),key=agreement?'terms:'+agreement.id:'create',seed=(draft:Draft):Draft=>!agreement&&start?{...draft,...(start.owner?{owner:start.owner,ownerLabel:start.ownerLabel??''}:{}),...(start.units?{units:[...start.units]}:{})}:draft,initial=():Draft=>seed({number:'',starts_on:riyadhToday(),ends_on:'',notes:'',owner:'',ownerLabel:'',units:[],terms:blankAgreementTerms(),effective_from:riyadhToday(),source:agreement?agreementSource(agreement):'',receipt:null}),[f,set,clear]=usePmMemoryDraft<Draft>('agreement-editor:'+key,initial),[query,setQuery]=useState(''),[message,setMessage]=useState(''),[observed,setObserved]=useState<Row|null>(null),inspect=useAct(),once=useRef(false),completed=useRef(false);
+ const {t,isAr}=usePmText(),api=useContext(PmApiContext),form=useStandardForm(),key=agreement?'terms:'+agreement.id:'create',seed=(draft:Draft):Draft=>!agreement&&start?{...draft,owner:start.owner??'',ownerLabel:start.owner?start.ownerLabel??'':'',units:(start.units??[]).map(unit=>unit.id),unitLabels:Object.fromEntries((start.units??[]).map(unit=>[unit.id,unit.label]))}:draft,initial=():Draft=>seed({number:'',starts_on:riyadhToday(),ends_on:'',notes:'',owner:'',ownerLabel:'',units:[],unitLabels:{},terms:blankAgreementTerms(),effective_from:riyadhToday(),source:agreement?agreementSource(agreement):'',receipt:null}),[f,set,clear]=usePmMemoryDraft<Draft>('agreement-editor:'+key,initial),[query,setQuery]=useState(''),[message,setMessage]=useState(''),[observed,setObserved]=useState<Row|null>(null),inspect=useAct(),once=useRef(false),completed=useRef(false);
  const ownerQuickAdd=usePmPartyQuickAdd('owner');
  const owners=usePmLoad(client=>!agreement&&query.length>=2?client.parties({q:query}):Promise.resolve({total:0,parties:[],can:{}}),[query]),units=usePmUnitChoices({enabled:!agreement}),[unitQuery,setUnitQuery]=useState('');
  const command=usePmReceipt<Row>('agreement-editor:'+key,allowed,row=>set(old=>({...old,receipt:row})),reason=>{if(pmRecordReadLost(reason))onUnavailable?.();},value=>onReadCurrent?.(value as Row)),busy=command.busy||inspect.busy,frozen=command.uncertain||!!f.receipt;
  const change=(patch:Partial<Draft>)=>{if(!busy&&!frozen)set(old=>({...old,...patch}));};
- // A new agreement started from a building, unit or owner begins with that owner and those units. A draft kept from an
- // earlier «اتفاقية جديدة» takes this start's owner and units; its other typed values stay.
- useEffect(()=>{if(!agreement&&start&&!busy&&!frozen&&(start.owner&&start.owner!==f.owner||start.units&&[...start.units].sort().join()!==[...f.units].sort().join()))set(seed);},[]);
+ // A new agreement started from a building, unit or owner begins with exactly that owner and those units. A draft kept
+ // from an earlier «اتفاقية جديدة» is reused only when it has the same owner and units; otherwise this start begins a
+ // fresh draft, so nothing typed for another owner (number, fee, notes, units) carries over (BW-PL-10).
+ useEffect(()=>{if(agreement||!start||busy||frozen)return;const same=(f.owner===(start.owner??''))&&[...f.units].sort().join()===(start.units??[]).map(unit=>unit.id).sort().join();if(!same)set(initial());},[]);
  const submit=async()=>{
   if(once.current||f.receipt||!allowed()||!command.isCurrent()||!command.uncertain&&!form.check())return false;
   once.current=true;setMessage('');
@@ -82,7 +83,7 @@ export function AgreementEditor({agreement,start,allowed,onClose,onSaved,onUnava
    <TextField label={t('ابحث عن وحدة','Search for a unit')} value={unitQuery} onChange={value=>{setUnitQuery(value);units.onSearch(value).catch(()=>undefined);}} maxLength={80} hint={units.ready&&!unitQuery.trim()&&units.total>units.units.length?t(`تظهر ${units.units.length} من ${units.total}. اكتب للبحث في البقية.`,`Showing ${units.units.length} of ${units.total}. Type to search the rest.`):undefined}/>
    {units.searching&&<p className="pm-standard__note" role="status">{t('جارٍ البحث…','Searching…')}</p>}
    {units.searchFailed&&!units.searching&&<RevealedFailureBanner placement="in-place" message={t('تعذر البحث. ما اخترته ما زال هنا.','Search failed. What you chose is still here.')} attempt={1} onRetry={()=>units.onSearch(unitQuery)}/>}
-   {f.units.filter(id=>!units.units.some(unit=>unit.id===id)).map(id=>{const unit=units.unitOf(id);return <Tick key={id} label={unit?unitTickLabel(unit,isAr):t('وحدة مختارة','A chosen unit')} checked onChange={()=>change({units:f.units.filter(other=>other!==id)})}/>;})}
+   {f.units.filter(id=>!units.units.some(unit=>unit.id===id)).map(id=>{const unit=units.unitOf(id);return <Tick key={id} label={unit?unitTickLabel(unit,isAr):f.unitLabels?.[id]||t('وحدة مختارة','A chosen unit')} checked onChange={()=>change({units:f.units.filter(other=>other!==id)})}/>;})}
    {units.units.map(unit=><Tick key={unit.id} label={unitTickLabel(unit,isAr)} checked={f.units.includes(unit.id)} onChange={checked=>change({units:checked?[...f.units,unit.id]:f.units.filter(id=>id!==unit.id)})}/>)}
    {units.ready&&!units.searching&&!units.units.length&&<p className="pm-standard__note">{unitQuery.trim()?t('لا توجد وحدة بهذا البحث.','No unit matches this search.'):t('لا توجد وحدات بعد.','There are no units yet.')}</p>}</PmCard>
  </>}

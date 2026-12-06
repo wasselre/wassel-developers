@@ -85,10 +85,14 @@ steps:
       - |
         # Part 1 of the screen checks, fewer at once than part 2: verify.mjs shares this machine. A ship's diff runs them
         # only when verify.mjs would (its own rule for which files reach the screens).
-        if [ "$_SCOPE" = diff ] && ! node scripts/verify.mjs --list | grep -qx 'design screens'; then
-          echo "This commit's diff does not reach the screen checks (verify.mjs --list), so none run."
-          echo 0 > /workspace/.screens-exit
-          exit 0
+        if [ "$_SCOPE" = diff ]; then
+          # A failed --list fails this step: it never counts as "no screen checks".
+          if ! list=$$(node scripts/verify.mjs --list); then echo "verify.mjs --list failed"; echo 1 > /workspace/.screens-exit; exit 0; fi
+          if ! printf '%s\n' "$$list" | grep -qx 'design screens'; then
+            echo "This commit's diff does not reach the screen checks (verify.mjs --list), so none run."
+            echo 0 > /workspace/.screens-exit
+            exit 0
+          fi
         fi
         node scripts/ci/screens.mjs --shard 1/2 --jobs 5 > /workspace/screens.log 2>&1 &
         pid=$$!

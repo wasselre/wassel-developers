@@ -35,7 +35,9 @@ steps:
           git fetch -q --no-tags --depth=400 origin +refs/heads/main:refs/remotes/origin/main
           git fetch -q --no-tags --deepen=400 origin "$COMMIT_SHA"
           if ! git merge-base origin/main HEAD > /dev/null; then git fetch -q --no-tags --unshallow origin; fi
-          if ! node scripts/verify.mjs --list | grep -qx 'design screens'; then
+          # set -e: a failed --list fails the build; it never counts as "no screen checks".
+          list=$$(node scripts/verify.mjs --list)
+          if ! printf '%s\n' "$$list" | grep -qx 'design screens'; then
             echo "This commit's diff does not reach the screen checks (verify.mjs --list), so none run."
             touch /workspace/.no-screens
             exit 0

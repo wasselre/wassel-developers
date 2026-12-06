@@ -44,6 +44,15 @@ What one build does (`cloudbuild/app.yaml`):
 **A failed build changes nothing:** the previous version stays live. A build takes about 3–5 minutes and costs about $0.12.
 Dammam has no free build minutes.
 
+**What you see on a GitHub commit:**
+
+- `test-app-main`, `hq-main`, `connect-relay-main (wassel-ksa-shared)`: these are Google's builds.
+  - Green: built and live.
+  - Red: the build failed, so nothing changed.
+  - Grey "neutral" ("Changed files did not match file filter"): that app wasn't touched, so it wasn't rebuilt. This is normal.
+- `Vercel – …` statuses: leftovers from the cancelled Vercel setup, safe to ignore. They stop once the Vercel GitHub app is removed from the `wasselre` account.
+- GitHub Actions (`checks`, `rendered`): switched off on 6 Dec 2026, because the account's Actions billing is blocked. Run the same checks locally instead.
+
 Other branches and pull requests do not deploy. GitHub Actions doesn't run for now (the account's billing). So before a
 merge, run the checks locally (`node scripts/verify.mjs`, `--full` for big changes) and list them in the pull request.
 

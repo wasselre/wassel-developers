@@ -99,9 +99,10 @@ async function open(page, origin, width, query = '') {
  * Presses a list's «عرض المزيد». A phone list also loads its next rows by itself once that button scrolls into view
  * (DataList's sentinel), so on a slow machine the click's own scroll can load every row and the button leaves while
  * the click still waits for it. A button that is gone has done its work; one still there that cannot be pressed fails
- * after the usual 30 s. What the caller waits for next (the row or note it needs) stays exact.
+ * after the usual 30 s, and so does one that never appears. What the caller waits for next stays exact.
  */
 async function showMore(button) {
+  await button.waitFor({ state: 'attached', timeout: 30000 });
   const deadline = Date.now() + 30000;
   for (;;) {
     try { await button.click({ timeout: 5000 }); return; } catch (error) {

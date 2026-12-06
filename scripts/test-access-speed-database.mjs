@@ -376,6 +376,26 @@ await check('A01 the old functions are kept aside, and the new ones are PL/pgSQL
   }
 });
 
+await check('A07 can()\'s memo stays correct: nothing it calls reads a setting, the clock or the session user', async () => {
+  // can() remembers an answer per (auth.uid(), snapshot). That is the same answer only while every function
+  // it reaches reads nothing but table rows and auth.uid(). A helper that starts reading something else
+  // (a setting, the time, the session user) must add it to can()'s stamp first; this check names it.
+  const rows = await q(`select p.proname, p.prosrc from pg_proc p where p.pronamespace = 'app_private'::regnamespace`);
+  const byName = new Map(rows.map((r) => [r.proname, r.prosrc]));
+  const reach = new Set(); const todo = ['can'];
+  while (todo.length) {
+    const name = todo.pop();
+    for (const [, callee] of (byName.get(name) ?? '').matchAll(/(?:app_private\.)?\b([a-z_][a-z0-9_]*)\s*\(/g)) {
+      if (byName.has(callee) && !reach.has(callee) && callee !== 'can') { reach.add(callee); todo.push(callee); }
+    }
+  }
+  assert.ok(reach.has('user_scope') && reach.has('app_user_id'), [...reach].join(','));
+  const outside = /\b(current_setting|set_config|clock_timestamp|statement_timestamp|transaction_timestamp|now|current_date|current_timestamp|localtimestamp|random|current_user|session_user|current_role|pg_backend_pid|inet_client_addr)\b/i;
+  for (const name of reach) assert.ok(!outside.test(byName.get(name)), `app_private.${name} reads something besides rows and auth.uid()`);
+  const own = byName.get('can').replace(/current_setting\('app\.access_memo', true\)|set_config\('app\.access_memo',/g, '');
+  assert.ok(!outside.test(own), 'can() itself reads only its memo');
+});
+
 for (const [who, id] of Object.entries(PEOPLE_ASKED)) {
   await check(`A02 ${who}: every key, workspace, scope and app_access_me answer is the same`, async () => {
     await as(id);

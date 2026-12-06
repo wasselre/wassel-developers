@@ -8,6 +8,6 @@ it('access speed: the new access helpers answer exactly as the old ones', () => 
   const output = run.stdout + run.stderr;
   expect(output).not.toMatch(/^FAIL /m);
   const passed = Number(/(\d+) access speed checks passed/.exec(output)?.[1] ?? 0);
-  expect(passed).toBeGreaterThanOrEqual(47);
+  expect(passed).toBeGreaterThanOrEqual(48);
   expect(run.status).toBe(0);
 }, 600_000);

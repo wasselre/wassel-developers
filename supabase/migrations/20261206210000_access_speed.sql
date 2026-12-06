@@ -14,8 +14,8 @@
 --    plan for the session, so nothing is planned again per call.
 -- 2. app_access_me reads each workspace's roles once and takes the widest scope per key in one pass,
 --    instead of calling user_scope() twice for each of the catalogue's keys in every workspace.
--- 3. can() remembers its answers for the statement (the property helpers ask the same key for every
---    row), under four conditions that together make a remembered answer the same answer by
+-- 3. can() remembers its answers while the snapshot stays the same, so a statement asks each key once
+--    (the property helpers ask the same key for every row), under four conditions that together make a remembered answer the same answer by
 --    construction:
 --      * the database is the primary, not a read replica (pg_is_in_recovery()). On a replica a
 --        snapshot's text leaves out the transactions still running, so two snapshots that see
@@ -31,9 +31,13 @@
 --    The memo lives in the transaction-local setting app.access_memo (set_config(..., true)), gone at
 --    the end of the transaction. Whoever could write that setting could already write
 --    request.jwt.claims, which auth.uid() trusts, so it opens nothing new.
+--    The functions can() reaches (can_in, user_scope, is_system_owner, app_user_id, workspace_of_kind)
+--    must read nothing but table rows and auth.uid(): a setting, the clock or the session user would
+--    have to join the memo's stamp first. scripts/test-access-speed-database.mjs (A07) fails otherwise.
 BEGIN;
 
 -- ---------------------------------------------------------------- who is asking
+-- can() remembers answers per (auth.uid(), snapshot): these helpers read only table rows and auth.uid().
 CREATE OR REPLACE FUNCTION app_private.app_user_id() RETURNS uuid
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
@@ -60,6 +64,7 @@ BEGIN
 END $$;
 
 -- ---------------------------------------------------------------- roles and scopes
+-- can() remembers answers per (auth.uid(), snapshot): these helpers read only table rows and auth.uid().
 -- Roles a user holds in a workspace: explicit roles of an active membership, plus the workspace's
 -- default role for every active person who has not been removed from it.
 CREATE OR REPLACE FUNCTION app_private.user_role_ids(p_workspace uuid, p_user uuid) RETURNS SETOF uuid

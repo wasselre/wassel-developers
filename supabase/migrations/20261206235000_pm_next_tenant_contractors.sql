@@ -94,11 +94,14 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, public, app_private, pg_temp A
 $$;
 
 -- The same overlap as 20261103100200_property_management_leasing.sql, plus a lease ended or terminated whose tenant has
--- not moved out: until the keys are back it holds the unit up to its end day (BW-1).
+-- not moved out while the unit is not recorded vacant: until the keys are back it holds the unit up to its end day (BW-1),
+-- by the same rule as pm_unit_free_from, so an old import on a vacant unit blocks nothing (BW-R2).
 CREATE OR REPLACE FUNCTION app_private.pm_lease_overlap(p_unit uuid, p_lease uuid, p_from date, p_to date) RETURNS text
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
   SELECT l.number FROM public.app_pm_leases l
-   WHERE l.pm_unit_id = p_unit AND l.id <> p_lease AND app_private.pm_lease_holds_unit(l)
+   WHERE l.pm_unit_id = p_unit AND l.id <> p_lease
+     AND (l.status IN ('approved', 'active') OR (app_private.pm_lease_holds_unit(l)
+          AND EXISTS (SELECT 1 FROM public.app_pm_units u WHERE u.id = p_unit AND u.occupancy <> 'vacant')))
      AND l.starts_on <= p_to AND coalesce(l.ended_on, l.ends_on) >= p_from
    ORDER BY l.starts_on LIMIT 1 $$;
 

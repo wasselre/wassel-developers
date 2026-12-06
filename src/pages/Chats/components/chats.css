@@ -593,6 +593,8 @@ button.chats-template:focus-visible { outline: 2px solid var(--standard-copper);
 @media (min-width: 768px) {
   .chats-task--compact .chats-task__row { flex-wrap: wrap; }
   .chats-task--compact .chats-task__toggle { flex: 1 0 auto; max-width: 100%; }
+  /* The type is never cut on a computer: symbols Tajawal lacks fall back to wider system fonts (Linux, Windows). */
+  .chats-task--compact .chats-task__title { flex: none; min-width: 6em; overflow: visible; text-overflow: clip; }
 }
 .chats-task__badge {
   flex: none; padding: 0 var(--standard-space-8); border-radius: var(--standard-radius-chip);

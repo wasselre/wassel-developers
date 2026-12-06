@@ -99,6 +99,10 @@ export function SearchPicker({
   const [query, setQuery] = useState('');
   const [recent, setRecent] = useState<string[]>([]);
   const [activeId, setActiveId] = useState('');
+  // Where the pointer last really moved. Home/End and the arrows scroll the list under a resting pointer, and the
+  // browser then reports the row now under it as entered: only a pointer that moved may take the highlight, so Enter
+  // always chooses the row the keys highlighted.
+  const lastPointer = useRef<{ x: number; y: number } | null>(null);
   const [creating, setCreating] = useState(false);
   const [adding, setAdding] = useState(false);
   const quickAddButton = useRef<HTMLButtonElement>(null);
@@ -284,7 +288,12 @@ export function SearchPicker({
       data-active={activeRow?.id === row.id || undefined}
       tabIndex={-1}
       className="standard-search-picker__option"
-      onMouseEnter={() => { if (!row.option.disabled) setActiveId(row.id); }}
+      onPointerMove={(event) => {
+        const last = lastPointer.current;
+        if (last && last.x === event.clientX && last.y === event.clientY) return;
+        lastPointer.current = { x: event.clientX, y: event.clientY };
+        if (!row.option.disabled && activeRow?.id !== row.id) setActiveId(row.id);
+      }}
       onClick={() => choose(row.option)}
     >
       {row.recent && <Clock3 aria-hidden="true" />}

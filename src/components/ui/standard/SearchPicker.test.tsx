@@ -60,6 +60,27 @@ describe('SearchPicker', () => {
     expect(changed).toHaveBeenCalledWith('allowed', restricted[1]);
   });
 
+  it('End then Enter chooses the last row even when the scroll puts another row under a resting pointer', async () => {
+    const changed = vi.fn(), owners = options.slice(0, 8);
+    await act(async () => { renderer = create(<SearchPicker label="Owner" options={owners} value="" noRecent onChange={changed} />); });
+    await openPanel();
+    const row = (index: number) => renderer!.root.findAllByProps({ role: 'option' })[index]!;
+    const key = (k: string) => act(async () => { renderer!.root.findByProps({ role: 'combobox' }).props.onKeyDown({ key: k, preventDefault: vi.fn() }); });
+    // The pointer rests over the second row.
+    await act(async () => { row(1).props.onPointerMove({ clientX: 40, clientY: 90 }); });
+    expect(row(1).props['data-active']).toBe(true);
+    await key('End');
+    // The list scrolled; the browser reports the row now under the unmoved pointer.
+    await act(async () => { row(3).props.onPointerMove({ clientX: 40, clientY: 90 }); });
+    expect(row(7).props['data-active']).toBe(true);
+    await key('Enter');
+    expect(changed).toHaveBeenCalledWith('7', owners[7]);
+    // A pointer that really moves still takes the highlight.
+    await openPanel();
+    await act(async () => { row(2).props.onPointerMove({ clientX: 40, clientY: 130 }); });
+    expect(row(2).props['data-active']).toBe(true);
+  });
+
   it('never displays an unresolved raw value and accepts valueLabel', () => {
     const id = '9b1c2d3e-0000-4000-8000-00000000abcd';
     const fallback = renderToStaticMarkup(<SearchPicker label="العميل" options={[]} value={id} onChange={() => undefined} recentKey="missing" />);

@@ -27,7 +27,7 @@ export function RepairStageStrip({ row }: { row: Row }) {
     current={REPAIR_STEPS.indexOf(stage)} caption={caption ?? (quote && stage !== 'new' ? sar(quote.amount, isAr) : undefined)} />;
 }
 
-export function RepairApproval({ row, routing, blocked, onCommand }: { row: Row; routing: RepairRouting | null; blocked?: string; onCommand: (kind: 'quote_owner' | 'quote_office') => void }) {
+export function RepairApproval({ row, routing, blocked, covered = false, onCommand }: { row: Row; routing: RepairRouting | null; blocked?: string; /** A decision sheet is open over the page: its button is the one main button (B3). */ covered?: boolean; onCommand: (kind: 'quote_owner' | 'quote_office') => void }) {
   const { t, isAr } = usePmText(), can = (row.can ?? {}) as Row, quotes = (row.quotes ?? []) as Row[], pending = submittedQuote(row),
     approved = quotes.find((q) => q.status === 'approved'), shown = pending ?? approved, owners = (row.owners ?? []) as Row[],
     limitKnown = row.office_limit !== undefined && row.office_limit !== null, over = overOfficeLimit(row, pending), closed = ['closed', 'cancelled'].includes(String(row.status));
@@ -51,8 +51,8 @@ export function RepairApproval({ row, routing, blocked, onCommand }: { row: Row;
       </dl>
       {mayApprove
         ? <div className="pm-standard__actions">
-            <Button tone={pending && over ? 'main' : 'secondary'} disabledReason={reason('quote_owner')} onClick={() => onCommand('quote_owner')}>{t('تسجيل رد المالك', 'Record the owner’s reply')}</Button>
-            <Button tone={pending && !over ? 'main' : 'secondary'} disabledReason={reason('quote_office')} onClick={() => onCommand('quote_office')}>{t(...PM_REPAIR_WORDS.quote_office)}</Button>
+            <Button tone={pending && over && !covered ? 'main' : 'secondary'} disabledReason={reason('quote_owner')} onClick={() => onCommand('quote_owner')}>{t(...PM_REPAIR_WORDS.quote_owner)}</Button>
+            <Button tone={pending && !over && !covered ? 'main' : 'secondary'} disabledReason={reason('quote_office')} onClick={() => onCommand('quote_office')}>{t(...PM_REPAIR_WORDS.quote_office)}</Button>
           </div>
         : <p className="pm-standard__note">{t('يعتمد العروض من يملك صلاحية اعتماد عروض الصيانة في أدوار مساحة العمل.', 'Quotes are approved by whoever holds the maintenance approval permission in the workspace roles.')}</p>}
     </PmCard>

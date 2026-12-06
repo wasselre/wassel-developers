@@ -44,19 +44,19 @@ describe('the six repair stages', () => {
 describe('the owner-approval block', () => {
   it('always shows both buttons; above the limit the office button is grey and says why', () => {
     const html = renderToStaticMarkup(<RepairApproval row={request({ quotes: [quote(1450)] })} routing={null} onCommand={() => undefined} />);
-    expect(html).toContain('Record the owner’s reply');
+    expect(html).toContain('Record the owner’s approval');
     expect(html).toContain('Approve within the office’s limit');
     expect(html).toContain('is above the office limit of');
     expect(html).toContain('Owner One');
   });
   it('keeps both buttons, grey with a reason, when there is no quote yet', () => {
     const html = renderToStaticMarkup(<RepairApproval row={request()} routing={null} onCommand={() => undefined} />);
-    expect(html).toContain('Record the owner’s reply');
+    expect(html).toContain('Record the owner’s approval');
     expect(html).toContain('No quote is waiting for approval');
   });
   it('shows the facts but no buttons to someone who may not approve', () => {
     const html = renderToStaticMarkup(<RepairApproval row={request({ quotes: [quote(1450)], can: { manage: true, approve: false } })} routing={null} onCommand={() => undefined} />);
-    expect(html).not.toContain('Record the owner’s reply');
+    expect(html).not.toContain('Record the owner’s approval');
     expect(html).toContain('maintenance approval permission');
   });
 });

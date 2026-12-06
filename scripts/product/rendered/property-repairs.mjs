@@ -220,7 +220,7 @@ async function checkRepair(page, origin, width, lang) {
   const current = await task(page).locator('.standard-stage-bar__step[aria-current="step"] .standard-stage-bar__label').textContent();
   if (current?.trim() !== w('Owner approval', 'موافقة المالك')) throw new Error(`${label}: PM-REPAIRS-STRIP-2 current step ${current}`);
   const office = task(page).getByRole('button', { name: w('Approve within the office’s limit', 'اعتماد ضمن حد المكتب'), exact: true });
-  const owner = task(page).getByRole('button', { name: w('Record the owner’s reply', 'تسجيل رد المالك'), exact: true });
+  const owner = task(page).getByRole('button', { name: w('Record the owner’s approval', 'تسجيل موافقة المالك'), exact: true });
   if (!(await office.isDisabled()) || await owner.isDisabled()) throw new Error(`${label}: PM-REPAIRS-APPROVAL-1 office button must be grey and owner button usable above the limit`);
   await task(page).getByText(w('is above the office limit of', 'أعلى من حد المكتب'), { exact: false }).first().waitFor();
   if (await task(page).locator('.pm-repairs__crumbs a').count() !== 1) throw new Error(`${label}: PM-REPAIRS-CRUMB-1 breadcrumb link missing`);

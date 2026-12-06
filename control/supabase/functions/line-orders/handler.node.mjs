@@ -124,6 +124,7 @@ beforeEach(async () => {
   routes = {};
   tasks = [];
   logs = [];
+  adbOpened.clear();
   await pg.exec(`
     DELETE FROM public.wa_line_probe_state;
     DELETE FROM public.wa_caps_outbox;
@@ -271,9 +272,15 @@ function duoplusRoutes({ agentAnswer = { state: 'FAILED', success: false, result
   routes['https://openapi.duoplus.net/api/v1/cloudPhone/initProxy'] = () => Response.json({ code: 200, data: { message: 'Success' }, message: 'Success' });
   // The phone's own brand and model, which initProxy is told to keep.
   routes['https://openapi.duoplus.net/api/v1/cloudPhone/info'] = (_url, init) => Response.json({
-    code: 200, message: 'Success', data: { id: JSON.parse(init.body).image_id, device: { brand: 'samsung', model: 'SM-S9180' } },
+    code: 200, message: 'Success', data: { id: JSON.parse(init.body).image_id, device: { brand: 'samsung', model: 'SM-S9180' }, adb_status: adbOpened.size ? 1 : 0 },
   });
+  // ADB for the ⋮ menu's position tap: off until the robot opens it for the reserved phone.
+  routes['https://openapi.duoplus.net/api/v1/cloudPhone/openAdb'] = (_url, init) => {
+    for (const id of JSON.parse(init.body).image_ids) adbOpened.add(id);
+    return Response.json({ code: 200, message: 'Success', data: { success: JSON.parse(init.body).image_ids, fail: [] } });
+  };
 }
+const adbOpened = new Set();
 
 // A phone with a plan login on its row and the plan's password in Vault, as a person sets up the test line.
 const PROXY_PASSWORD = 'synthetic-plan-password';
@@ -323,7 +330,10 @@ test('automatic company: the create starts the robot once, in the background, an
   assert.equal(init.images[0].image_id, reserved[0].duoplus_id);
   // The phone keeps its brand and model: read from cloudPhone/info before and after initProxy.
   assert.deepEqual([init.images[0].brand, init.images[0].model], ['samsung', 'SM-S9180']);
-  assert.equal(calls.filter((call) => call.url.endsWith('/cloudPhone/info')).length, 2);
+  // Then ADB is opened for that phone only (read, open, read again): two reads for the identity, two for ADB.
+  assert.equal(calls.filter((call) => call.url.endsWith('/cloudPhone/info')).length, 4);
+  const opened = calls.filter((call) => call.url.endsWith('/cloudPhone/openAdb'));
+  assert.deepEqual(opened.map((call) => JSON.parse(call.init.body)), [{ image_ids: [reserved[0].duoplus_id] }]);
   assert.equal(order.automation.proxy.port, 11000);
   assert.equal(JSON.stringify([order, await q('SELECT * FROM public.wa_line_service_events'), logs]).includes(PROXY_PASSWORD), false);
 });

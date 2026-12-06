@@ -309,6 +309,26 @@ async function phoneForOrder(db, order) {
   return reservePhone(db, order.id, order.company ?? null);
 }
 
+/**
+ * ADB on for one phone: read its state (`adb_status` 1 = on), open it when off, read again. Returns
+ * 'on' | 'opened' | 'unavailable'; never throws, because the menu step already hands over without it.
+ */
+export async function openPhoneAdb(duoplus, phoneId) {
+  if (typeof duoplus?.openAdb !== 'function') return 'unavailable';
+  const isOn = async () => {
+    if (typeof duoplus.info !== 'function') return false;
+    const info = await duoplus.info(phoneId);
+    return Number(info?.adb_status) === 1;
+  };
+  try {
+    if (await isOn()) return 'on';
+    await duoplus.openAdb([phoneId], { apply: true });
+    return typeof duoplus.info !== 'function' || await isOn() ? 'opened' : 'unavailable';
+  } catch {
+    return 'unavailable';
+  }
+}
+
 /** Steps a retry resumes by starting the order again from the phone. */
 const START_STEPS = new Set(['reserve_phone', PROXY_STEP, 'power_on']);
 
@@ -344,6 +364,10 @@ export async function startLineAutomation({ db, order, automation, advanceOrder,
       return handOver({ ...base, step: 'power_on', result: { reason: 'power_on_not_allowed' } });
     }
   }
+  // WhatsApp's ⋮ menu rows are tapped by position, which needs ADB on this phone (device.tapAt). Open it here,
+  // for this order's own phone only, so no person has to. A failure is not fatal: setup goes on and the link
+  // step hands over at screen `menu`, as before.
+  await openPhoneAdb(duoplus, phone.duoplus_id);
   const withPhone = { ...order, phone: phone.id, duoplus_id: phone.duoplus_id };
   return withDevice({ db, order: withPhone, automation, advanceOrder }, 'enter_number', async (context) => {
     await advanceOrder(withPhone, 'phone_ready', {});

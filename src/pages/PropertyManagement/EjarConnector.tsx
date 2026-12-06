@@ -27,7 +27,8 @@ import {
   type EjarActivationStatus, type EjarOffice, type LeaseReadiness, type ReadinessArea, type ReadinessItem,
 } from '@/lib/propertyManagement/ejar';
 import { pmError } from '@/lib/propertyManagement/labels';
-import { Section, useIsAr, useT } from './parts';
+import { useIsAr, useT } from './parts';
+import { PmCard } from './standardPm';
 import { EjarDetailsTask } from './EjarDetailsTask';
 
 /** The service that sends the activation request. Off until switched on, so its buttons stay hidden (rule 10). */
@@ -75,13 +76,13 @@ export function EjarOfficeSection() {
   const isAr = useIsAr();
   const api = useContext(EjarApiContext);
   const { data, setData, error, attempt, status, reload } = useEjarLoad(() => api.office());
-  return <Section title={t('ربط المكتب بإيجار', 'Office link to Ejar')}>
+  return <PmCard title={t('ربط المكتب بإيجار', 'Office link to Ejar')}>
     <ScreenState status={status}
       loading={{ variant: 'form', label: t('جارٍ تحميل ربط المكتب', 'Loading the office link') }}
       failed={{ message: error || t('تعذّر تحميل ربط المكتب. لم يتغير شيء. حاول مرة أخرى.', 'Could not load the office link. Nothing changed. Try again.'), onRetry: reload, attempt }}>
       {data && <OfficeLink office={data} isAr={isAr} onSaved={setData} />}
     </ScreenState>
-  </Section>;
+  </PmCard>;
 }
 
 export function OfficeLink({ office, isAr, onSaved }: { office: EjarOffice; isAr: boolean; onSaved: (o: EjarOffice) => void }) {
@@ -210,7 +211,7 @@ export function EjarReadinessSection() {
     { key: 'warnings', label: t('تنبيهات', 'Warnings'), kind: 'number', phone: 'fact' },
     { key: 'start', label: t('يبدأ', 'Starts'), kind: 'date', phone: 'fact', value: (r) => r.derived.contract_start_date, render: (r) => <bdi>{dayText(r.derived.contract_start_date, isAr)}</bdi> },
   ];
-  return <Section title={t('جاهزية العقود لإيجار', 'Leases ready for Ejar')}>
+  return <PmCard title={t('جاهزية العقود لإيجار', 'Leases ready for Ejar')}>
     <ScreenState status={status === 'ready' && data?.length === 0 ? 'empty' : status}
       loading={{ variant: 'list', label: t('جارٍ فحص العقود', 'Checking leases') }}
       empty={{ message: t('لا توجد عقود مفتوحة لم تُرسل إلى إيجار. ستظهر هنا العقود الجديدة وما ينقصها.', 'No open leases waiting for Ejar. New leases and what they lack will appear here.') }}
@@ -223,7 +224,7 @@ export function EjarReadinessSection() {
         {open && <LeaseReadinessPanel key={open} leaseId={open} number={data.find((r) => r.id === open)?.number ?? ''} />}
       </div>}
     </ScreenState>
-  </Section>;
+  </PmCard>;
 }
 
 const AREA_ORDER: ReadinessArea[] = ['office', 'lease', 'property', 'unit', 'owner', 'tenant'];

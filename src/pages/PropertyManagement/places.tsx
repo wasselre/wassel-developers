@@ -13,7 +13,6 @@
  * is what it was. Close and Back follow the return address (lease/returnTo.ts, owner rule 14); without one they remove
  * the record's own extras and leave the place as it was. Old addresses redirect through `movedAddress`.
  */
-import {type ReactNode} from 'react';
 import {useLocation,useNavigate} from 'react-router-dom';
 import {useCanAccessPage} from '@/hooks/usePermission';
 import {useHas} from '@/lib/access/useAccess';
@@ -25,6 +24,8 @@ import {useReturnClose} from './lease/returnTo';
 import {usePmText} from './standardPm';
 import {pmPendingDraftKeys} from './designScope';
 import {notifyPlaceChange,withExtras} from './placeLinks';
+import {TaskPage} from '@/components/ui/standard/TaskPage';
+import {NoAccessState} from '@/components/ui/standard/States';
 
 const BASE='/property-management';
 /** The sections that left the bar on 6 Dec 2026. Their addresses redirect; their keys still decide what they held. */
@@ -120,7 +121,8 @@ function useCloseExtras(names:readonly string[]):()=>void{
 }
 
 
-function Refused({children}:{children:ReactNode}){return <p className="pm-standard__note" role="status">{children}</p>;}
+/** A moved record the person may not open: the standard no-access state on its own task page, closing back (S4, rule 14). */
+function Refused({title,onClose,children}:{title:string;onClose:()=>void;children:string}){return <TaskPage title={title} onClose={onClose}><NoAccessState message={children}/></TaskPage>;}
 
 /**
  * The moved records over the current place. It draws nothing until access is known, and a link the person may not
@@ -140,32 +142,31 @@ export function PlaceTasks({waiting}:{waiting:boolean}){
 
 function AgreementTask({id}:{id:string}){
  const {t}=usePmText(),allowed=useCanAccessPage('pm_agreements'),close=useCloseExtras(['pm-agreements-x-record']);
- if(!allowed)return <Refused>{t('فتح الاتفاقية يحتاج صلاحية «عرض اتفاقيات الإدارة»، ويمنحها مسؤول مساحة العمل من إعدادات الأدوار.','Opening the agreement needs the “See management agreements” permission, which a workspace administrator grants in Roles settings.')}</Refused>;
+ if(!allowed)return <Refused title={t('اتفاقية الإدارة','Management agreement')} onClose={close}>{t('فتح الاتفاقية يحتاج صلاحية «عرض اتفاقيات الإدارة».','Opening the agreement needs the “See management agreements” permission.')}</Refused>;
  return <AgreementRecord id={id} onClose={close} onChanged={notifyPlaceChange} onUnavailable={notifyPlaceChange}/>;
 }
 
 function NewAgreement(){
  const {t}=usePmText(),navigate=useNavigate(),location=useLocation(),allowed=useCanAccessPage('pm_agreements'),manage=useHas('property','pm.agreements.manage'),close=useCloseExtras(['pm-agreements-x-adding']);
- if(!allowed)return <Refused>{t('إنشاء اتفاقية يحتاج صلاحية «عرض اتفاقيات الإدارة»، ويمنحها مسؤول مساحة العمل من إعدادات الأدوار.','Creating an agreement needs the “See management agreements” permission, which a workspace administrator grants in Roles settings.')}</Refused>;
+ if(!allowed)return <Refused title={t('اتفاقية إدارة جديدة','New management agreement')} onClose={close}>{t('إنشاء اتفاقية يحتاج صلاحية «عرض اتفاقيات الإدارة».','Creating an agreement needs the “See management agreements” permission.')}</Refused>;
  // The database decides each save; `manage` mirrors app_pm_agreements' can.manage (pm.agreements.manage).
  return <AgreementEditor allowed={()=>manage||pmPendingDraftKeys('receipt:agreement-editor:create').length>0} onClose={close} onUnavailable={close}
   onSaved={id=>{notifyPlaceChange();navigate(withExtras(['pm-agreements-x-adding'],{'pm-agreements-x-record':id},true),{replace:true,state:location.state});}}/>;
 }
 
-// Contract requests follow their own key, as their database reads do (pm.requests.view; coordinator, 2026-12-06).
 function ContractRequestTask({id}:{id:string}){
  // A request opens for pm.requests.view (Today's «طلبات التعاقد», coordinator 2026-12-06) or for whoever could open it
  // inside the old Agreements section (pm_agreements, e.g. the responsible person from «جاهزية بدء الإدارة»); the
  // database's own read (pm_contract_request_visible) decides what is shown.
  const {t}=usePmText(),navigate=useNavigate(),location=useLocation(),requests=useHas('property','pm.requests.view'),agreements=useCanAccessPage('pm_agreements'),close=useCloseExtras(['pm-agreements-x-request']);
- if(!requests&&!agreements)return <Refused>{t('فتح طلب التعاقد يحتاج صلاحية «عرض طلبات التعاقد» أو «عرض اتفاقيات الإدارة»، ويمنحها مسؤول مساحة العمل من إعدادات الأدوار.','Opening the contract request needs the “See contract requests” or the “See management agreements” permission, which a workspace administrator grants in Roles settings.')}</Refused>;
+ if(!requests&&!agreements)return <Refused title={t('طلب التعاقد','Contract request')} onClose={close}>{t('فتح طلب التعاقد يحتاج صلاحية «عرض طلبات التعاقد» أو «عرض اتفاقيات الإدارة».','Opening the contract request needs the “See contract requests” or the “See management agreements” permission.')}</Refused>;
  return <ContractRequestRecord id={id} onClose={close} onChanged={notifyPlaceChange}
   onOpenAgreement={agreement=>navigate(withExtras(['pm-agreements-x-request'],{'pm-agreements-x-record':agreement},true),{replace:true,state:location.state})}/>;
 }
 
 function NewContractRequest(){
  const {t}=usePmText(),navigate=useNavigate(),location=useLocation(),requests=useHas('property','pm.requests.view'),manage=useHas('property','pm.requests.manage'),close=useCloseExtras(['pm-agreements-x-requesting']);
- if(!requests)return <Refused>{t('طلب تعاقد جديد يحتاج صلاحية «عرض طلبات التعاقد»، ويمنحها مسؤول مساحة العمل من إعدادات الأدوار.','A new contract request needs the “See contract requests” permission, which a workspace administrator grants in Roles settings.')}</Refused>;
+ if(!requests)return <Refused title={t('طلب تعاقد جديد','New contract request')} onClose={close}>{t('طلب تعاقد جديد يحتاج صلاحية «عرض طلبات التعاقد».','A new contract request needs the “See contract requests” permission.')}</Refused>;
  // `manage` mirrors app_pm_contract_requests' can.manage (pm.requests.manage); the database decides the save.
  return <ContractRequestEditor allowed={()=>manage} onClose={close}
   onSaved={id=>{notifyPlaceChange();navigate(withExtras(['pm-agreements-x-requesting'],{'pm-agreements-x-request':id},true),{replace:true,state:location.state});}}/>;
@@ -174,6 +175,6 @@ function NewContractRequest(){
 function ImportTask(){
  // Closing the new import, or the import page it opens after its preview is saved, returns to where «استيراد» was.
  const {t}=usePmText(),allowed=useCanAccessPage('pm_imports'),close=useCloseExtras(['pm-import-x-new','pm-import-x-record']);
- if(!allowed)return <Refused>{t('استيراد محفظة يحتاج صلاحية «استيراد محفظة»، ويمنحها مسؤول مساحة العمل من إعدادات الأدوار.','Importing a portfolio needs the “Import a portfolio” permission, which a workspace administrator grants in Roles settings.')}</Refused>;
+ if(!allowed)return <Refused title={t('استيراد محفظة','Import a portfolio')} onClose={close}>{t('استيراد محفظة يحتاج صلاحية «استيراد محفظة».','Importing a portfolio needs the “Import a portfolio” permission.')}</Refused>;
  return <PmImportNew onDone={close}/>;
 }

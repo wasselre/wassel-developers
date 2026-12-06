@@ -1,11 +1,13 @@
 import {TaskPageBoundary} from '@/components/ui/standard/TaskPageHost';
 import {usePmAuthorityKey} from './designScope';
 /**
- * The Property management workspace (docs/property-management.md): one section bar, each
- * section opened by its own permission (PAGE_GRANTS pm_*), the database deciding the rest.
+ * The Property management workspace (docs/property-management.md): one bar of eight places (owner decision 2026-12-06,
+ * «Places»), each opened by its own permission (PAGE_GRANTS pm_*), the database deciding the rest. The four sections that
+ * left the bar (agreements, ejar, papers, imports) keep their page grants: their old addresses move to the new homes
+ * (places.tsx), and their records open over whichever place is showing, each by its own grant.
  */
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { VacantLeaseTask } from './lease/VacantLeaseTask';
 import { CreateLeaseTask } from './lease/CreateLeaseTask';
 import { leaseHref } from './lease/links';
@@ -14,6 +16,7 @@ import { useAccessStore, useHas } from '@/lib/access/useAccess';
 import { useIsAr } from './parts';
 import { WorkspaceFrame } from '@/components/layout/WorkspaceFrame';
 import { PM_SECTIONS } from './sections';
+import { MOVED_SECTIONS, PlaceTasks, movedAddress, placeTaskSearch, useSettingsPlace, useTodayPlace } from './places';
 // The workspace look (headings, buttons, colours) is the Sales workspace's, loaded here so a
 // person who opens property management first gets it too.
 import '../Sales/sales.css';
@@ -22,29 +25,26 @@ import '../Sales/salesNav.css';
 const TodayPage = lazy(() => import('./TodayPage'));
 const PropertiesPage = lazy(() => import('./PropertiesPage'));
 const PeoplePage = lazy(() => import('./PeoplePage'));
-const AgreementsPage = lazy(() => import('./AgreementsPage'));
 const LeasingPage = lazy(() => import('./LeasingPage'));
 const RentPage = lazy(() => import('./RentPage'));
 const FinancePage = lazy(() => import('./FinancePage'));
 const MaintenancePage = lazy(() => import('./MaintenancePage'));
-const EjarPage = lazy(() => import('./EjarPage'));
-const ImportPage = lazy(() => import('./ImportPage'));
 const SettingsPage = lazy(() => import('./SettingsPage'));
-const PapersPage = lazy(() => import('./PapersPage'));
 
 
 /** Sections that draw their own standard page title (PageTop); the shared bar draws the others' (B2.4). */
-const OWN_TITLE = new Set(['properties','settings','agreements','people','leasing','rent','papers','finance','maintenance','today','ejar','imports']);
+const OWN_TITLE = new Set(['properties','settings','people','leasing','rent','finance','maintenance','today']);
 
 export default function PropertyWorkspace(){const scope=usePmAuthorityKey();return <TaskPageBoundary key={scope}><PropertyForAuthority/></TaskPageBoundary>;}
 function PropertyForAuthority() {
   const { section } = useParams();
+  const location = useLocation();
   const isAr = useIsAr();
+  // Today and Settings open for anyone holding one of their cards' keys (coordinator, 6 Dec 2026); each card checks its own.
   const access: Record<string, boolean> = {
-    today: useCanAccessPage('pm_today'), properties: useCanAccessPage('pm_properties'), people: useCanAccessPage('pm_people'),
-    agreements: useCanAccessPage('pm_agreements'), leasing: useCanAccessPage('pm_leasing'), rent: useCanAccessPage('pm_rent'),
-    finance: useCanAccessPage('pm_finance'), maintenance: useCanAccessPage('pm_maintenance'), ejar: useCanAccessPage('pm_ejar'),
-    imports: useCanAccessPage('pm_imports'), settings: useCanAccessPage('pm_settings'), papers: useCanAccessPage('pm_papers'),
+    today: useTodayPlace(), properties: useCanAccessPage('pm_properties'), people: useCanAccessPage('pm_people'),
+    leasing: useCanAccessPage('pm_leasing'), rent: useCanAccessPage('pm_rent'), finance: useCanAccessPage('pm_finance'),
+    maintenance: useCanAccessPage('pm_maintenance'), settings: useSettingsPlace(),
   };
   // Change 7: the unit page's "lease this unit" link opens the short leasing-request form over the leasing section.
   // The address is read once and the parameter removed (replace), so Back returns to the unit page and a reload does
@@ -70,10 +70,13 @@ function PropertyForAuthority() {
     next.delete('pm-leasing-x-from_unit');
     setParams(next, { replace: true });
   }, [fromUnitParam, me, canFromUnit, params, setParams]);
+  // An old address of a section that left the bar goes to its new home, keeping the open record and the return address.
+  const moved = section && MOVED_SECTIONS.includes(section) ? movedAddress(section, location.search) : null;
   const visible = PM_SECTIONS.filter((s) => access[s.key]);
   const waiting = !me && (status === 'idle' || status === 'loading');
   const active = section && access[section] ? section : visible[0]?.key;
-  if (!waiting && active && section !== active) return <Navigate to={`/property-management/${active}`} replace />;
+  if (moved) return <Navigate to={moved} replace state={location.state} />;
+  if (!waiting && active && section !== active) return <Navigate to={`/property-management/${active}${placeTaskSearch(location.search)}`} replace state={location.state} />;
 
   return <div className="app-sales app-sales-workspace" dir={isAr ? 'rtl' : 'ltr'}>
     <WorkspaceFrame
@@ -87,16 +90,13 @@ function PropertyForAuthority() {
         {active === 'today' && <TodayPage />}
         {active === 'properties' && <PropertiesPage />}
         {active === 'people' && <PeoplePage />}
-        {active === 'agreements' && <AgreementsPage />}
         {active === 'leasing' && (fromUnit !== null && canFromUnit ? (canCreateLease ? <CreateLeaseTask key={fromUnit} unit={fromUnit} onClose={() => setFromUnit(null)} onOpenLease={(id) => { setFromUnit(null); navigate(leaseHref(id)); }} /> : <VacantLeaseTask key={fromUnit} unit={fromUnit} onClose={() => setFromUnit(null)} />) : <>{fromUnitDenied && <p className="pm-standard__note" role="status">{isAr ? 'إنشاء عقد من وحدة شاغرة يحتاج صلاحية «إنشاء عقد مباشرة» أو «بدء طلب تأجير من وحدة شاغرة»، ويمنحها مسؤول مساحة العمل من إعدادات الأدوار.' : 'Creating a lease from a vacant unit needs the “Create a lease directly” or the “Start a leasing request from a vacant unit” permission, which a workspace administrator grants in Roles settings.'}</p>}<LeasingPage /></>)}
         {active === 'rent' && <RentPage />}
         {active === 'finance' && <FinancePage />}
         {active === 'maintenance' && <MaintenancePage />}
-        {active === 'ejar' && <EjarPage />}
-        {active === 'papers' && <PapersPage />}
-        {active === 'imports' && <ImportPage />}
         {active === 'settings' && <SettingsPage />}
       </Suspense>
+      <PlaceTasks waiting={waiting} />
       {!active && !waiting && <p>{isAr ? 'لا توجد أقسام متاحة لهذا الحساب.' : 'No property management sections are available for this account.'}</p>}
     </div>
     </WorkspaceFrame>

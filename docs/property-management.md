@@ -343,9 +343,52 @@ tenant, details, review; people without the key still get the leasing-request fo
   `src/pages/PropertyManagement/lease/createLease.test.ts`, and `PM-LEASE-CREATE-1` in
   `scripts/product/rendered/pm-lease.mjs` (`?view=create`); the leasing subsets of `property.mjs` follow the chips.
 
+## Places (owner decision 2026-12-06)
+
+The owner approved the map on 6 Dec 2026 (OWNER-UI-RULES rule 15): Property management has **eight places**, in this order.
+
+| Place | Address | Opened by | What lives in it |
+|---|---|---|---|
+| اليوم · Today | `today` | `pm.today.view`, `pm.agreements.view` or `pm.requests.view` (below) | The day's feed and money cards (`pm.today.view`), plus «اتفاقيات بانتظار الاعتماد» (`pm.agreements.view`: drafts and agreements whose terms wait for approval, with «اتفاقية جديدة»), «طلبات التعاقد» (`pm.requests.view`: requests still with Legal or the owner, with «طلب تعاقد جديد») and «اتفاقيات تنتهي قريباً». The Ejar feed links to Leasing's «إيجار» view, and its rows open the lease. |
+| الأملاك · Properties | `properties` | `pm.properties.view` | Buildings and units. «استيراد» on the buildings list (`pm.import`). On the building page, the owners card lists each owner's agreements and offers «اتفاقية جديدة», and the building's papers can be attached. A unit whose next step waits for an agreement offers «اتفاقية جديدة» to holders of `pm.agreements.manage`. |
+| الأشخاص · People | `people` | `pm.parties.view` | People. As owner: «اتفاقيات الإدارة», where each agreement opens its record, with «اتفاقية جديدة» for `pm.agreements.manage`. |
+| التأجير والعقود · Leasing | `leasing` | `pm.leasing.view` | Enquiries, viewings, applications and leases. The «إيجار» view (`?pm-leasing-view=ejar`) holds every Ejar step, the waiting ones first, with its own search (`pm-leasing-ejar-q`), «خطوة جديدة» and a read-only «ما يدعمه إيجار». Each lease shows its own Ejar steps. |
+| التحصيل · Collections | `rent` | `pm.rent.view` | Rent, receipts, deposits. |
+| مالية الأملاك · Property finance | `finance` | `pm.finance.view` | Property management's own ledger. |
+| الصيانة · Maintenance | `maintenance` | `pm.maintenance.view` | Repairs, contractors, bills. |
+| الإعدادات · Settings | `settings` | any of its cards' keys (below) | Office settings (`pm.settings`). «ربط المكتب بإيجار» (`pm.ejar.office` or `pm.ejar.send`). «جاهزية العقود لإيجار» (`pm.ejar.send`). «ما يدعمه إيجار» (read with `pm.leasing.view`, updated with `pm.settings`). «الاستيرادات السابقة» with «استيراد جديد» (`pm.import`). «الأوراق», the all-papers list (`pm.papers.view`), for now. |
+
+**The rule.** A new place, tab or section in Property management needs the owner's yes first. A new screen goes into one of these eight places, or opens over one as a task page.
+
+**A place opens for anyone holding one of its cards' keys** (coordinator, 6 Dec 2026). Settings opens for `pm.settings`, `pm.import`, `pm.papers.view`, `pm.ejar.office` or `pm.ejar.send`. Today opens for `pm.today.view`, `pm.agreements.view` or `pm.requests.view` (coordinator, 6 Dec 2026): «اتفاقيات بانتظار الاعتماد» needs `pm.agreements.view`, «طلبات التعاقد» needs `pm.requests.view` (the key its read checks, as the old requests list did), and the feed and money keep `pm.today.view`. Without `pm.today.view` Today shows only the cards the person holds a key for, with no empty feed or money boxes, and makes none of Today's other reads. This keeps the seeded contracts officer (مسؤول التعاقد, which has no `pm.today.view`) at its lists, and its first open of Property management lands on Today. None of the three keys means no Today. Each card still checks its own key, and the database decides every read and save. No key was granted or seeded for the move.
+
+**What left the bar.** Four sections retired as places. Their page grants and keys are unchanged and still open their records.
+- **Agreements** (`pm_agreements`, `pm.agreements.view`). No portfolio list (coordinator, Q1). Agreements are found from the building, the owner and Today. The record, «اتفاقية جديدة», terms approval and Legal review open over whichever place is showing: `?pm-agreements-x-record=<id>`, `?pm-agreements-x-adding=new`, `?pm-agreements-x-request=<id>`, `?pm-agreements-x-requesting=new` (`places.tsx`). Contract requests live on Today until «مبنى جديد» takes them.
+- **Ejar** (`pm_ejar`, `pm.leasing.view`). Steps go to Leasing's «إيجار» view. The office link, readiness and «ما يدعمه إيجار» go to Settings.
+- **Papers** (`pm_papers`, `pm.papers.view`). Papers are attached and found on their records (`RecordPapers` attaches; `RecordPaperCard` is the shared read-only card). The building and agreement pages show theirs. The all-papers list stays as a Settings card until every record kind shows its papers (application, inspection, repair, quote, receipt, deposit, bill, statement, settlement), then retires.
+- **Import** (`pm_imports`, `pm.import`). «استيراد» is on the buildings list (`?pm-import-x-new=1`). Earlier imports and each import's page are in Settings.
+
+**Old addresses** redirect (replace), keeping the open record and the return address (`movedAddress`, `places.tsx`):
+
+| Old | New |
+|---|---|
+| `/agreements` (any view or search) | `/today` |
+| `/agreements?pm-agreements-x-record=<id>` (also `-request`, `-requesting`) | `/properties?…` with the same record |
+| `/ejar` (`?pm-ejar-x-record`, `?pm-ejar-q`) | `/leasing?pm-leasing-view=ejar` with the step and the search |
+| `/ejar?pm-ejar-view=capabilities` | `/settings#pm-ejar-supports` |
+| `/imports` (`?pm-import-x-record`) | `/settings#pm-imports` with the import |
+| `/papers?pm-papers-x-paper=<entity>:<id>:<file>` | that record's page (unit, building, lease, person, agreement); any other kind goes to `/settings#pm-papers` |
+
+**Data.** Migration `20261206230000_pm_places_building.sql` adds, without changing anything already returned:
+- `agreements` to `app_pm_building`: draft or active agreements on the building's units, with owner, units here, fee summary and pending terms. It is null without `pm.agreements.view`, and only the agreements that key lets the person see are included.
+- `can.agreements`, `can.agreements_manage` and `can.attach` (`pm.properties.manage`).
+- `'building'` in `app_pm_record_paper_link` (attach, `pm.properties.manage`) and `app_pm_record_papers`. A building's papers list only to holders of `pm.properties.files_view` and `pm.papers.view`, the keys that already list them on the building page.
+
+`scripts/test-pm-places-database.mjs` checks it on PGlite (7 checks). `scripts/product/rendered/pm-places.mjs` drives the preview at real addresses (`&at=`, `&deny=`, `&only=`, `&places=1`) at 390 and 1366 in Arabic and English.
+
 ## Screens
 
-`/property-management/:section` (`src/pages/PropertyManagement/`), one sidebar row. Sections: Today, Properties, People, Management agreements, Leasing and leases, Rent, Property finance («مالية الأملاك», Property Management's own ledger, named apart from the Finance workspace), Maintenance, Ejar, Import, Settings. Each opens by its own key (`pm_*` in `PAGE_GRANTS`) and shows only the actions the role holds. `/property-portal` is the portal. Rent and Finance say they are off until the switch is on.
+`/property-management/:section` (`src/pages/PropertyManagement/`), one sidebar row. The eight places of «Places» above: Today, Properties, People, Leasing and leases, Collections, Property finance («مالية الأملاك», Property Management's own ledger, named apart from the Finance workspace), Maintenance, Settings. Each opens by its own key (`pm_*` in `PAGE_GRANTS`) and shows only the actions the role holds; the old Agreements, Ejar, Papers and Import addresses redirect to their new homes. `/property-portal` is the portal. Rent and Finance say they are off until the switch is on.
 
 Every screen reads and writes through `PmApi` (`src/lib/propertyManagement/api.ts`), one RPC per method, provided by `PmApiContext`. The preview, `property-management-preview.html` (`src/dev/propertyManagementPreview.tsx`), injects an in-memory API with synthetic data; `?section=`, `?lang=ar|en` and `?rent=0|1` switch what it shows, and `?assignee=1` shows a repair's assignee with no maintenance keys. Part 2's repairs: "Broken window" is the company's (with Procurement), "Cracked tile" is on the warranty, "Broken blind" is the tenant's (charge it with `?rent=1`); agreements MA-002 and MA-003 wait for Legal and show the D-2 refusal; the contractor in People links to the shared list. In the preview a building named "Narjis" or numbered B1, and a unit named or numbered 12, look like ones on file.
 

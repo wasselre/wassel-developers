@@ -3,8 +3,12 @@
  * the office's repair limit, and the existing owner balances from Property Finance. Payouts stay propose, approve,
  * record in Property Finance; this page only links there. app_pm_owner_page (pm.parties.owner_page).
  */
-import {useReturnHref} from './returnTo';
+import {useFromState,useReturnHref} from './returnTo';
 import {useContext} from 'react';
+import {useNavigate} from 'react-router-dom';
+import {Plus} from 'lucide-react';
+import {Button} from '@/components/ui/standard/Button';
+import {useHas} from '@/lib/access/useAccess';
 import {RecordLink} from './RecordLink';
 import type {Row} from '@/lib/propertyManagement/api';
 import {money} from '@/components/ui/standard/format';
@@ -15,13 +19,15 @@ import {RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';
 import {usePmLoad} from '../parts';
 import {PmCard,pmDay,usePmText} from '../standardPm';
 import {LeasePagesApiContext} from './leasePagesApi';
-import {agreementHref,ownerBalancesHref,settlementHref,unitHref} from './links';
+import {agreementHref,newAgreementHref,ownerBalancesHref,settlementHref,unitHref} from './links';
 import {pmNoAccess} from './TenantPage';
 
 const PAYOUT:Record<string,[string,string]>={proposed:['مقترحة','Proposed'],approved:['معتمدة','Approved'],recorded:['مدفوعة','Paid'],cancelled:['ملغاة','Cancelled']};
 
 export function OwnerPage({party}:{party:string}){
  const back=useReturnHref(),{t,isAr,language}=usePmText(),pages=useContext(LeasePagesApiContext),read=usePmLoad(()=>pages.ownerPage(party),[party]),data=read.data,can=(data?.can??{}) as Record<string,boolean>,position=(data?.position??{}) as Row;
+ // Places (2026-12-06): agreements have no section of their own; a new one starts here (pm.agreements.manage) and Close returns here.
+ const navigate=useNavigate(),from=useFromState(),manageAgreements=useHas('property','pm.agreements.manage');
  const units=((data?.units??[]) as Row[]).map(u=>({...u,id:String(u.ownership_id)})),agreements=((data?.agreements??[]) as Row[]).map(a=>({...a,id:String(a.id)})),payouts=((data?.payouts??[]) as Row[]).map(s=>({...s,id:String(s.id)}));
  const fee=(terms:Row|null)=>!terms?'—':terms.fee_basis==='percent_of_collected'?`${word(FEE_BASIS,'percent_of_collected',isAr)} ${String(terms.fee_percent??'')}${isAr?'٪':'%'}`:terms.fee_basis==='fixed_monthly'?`${word(FEE_BASIS,'fixed_monthly',isAr)} ${money(Number(terms.fee_fixed),language)}`:word(FEE_BASIS,String(terms.fee_basis),isAr);
  return <>{read.error&&data&&<RevealedFailureBanner placement="in-place" message={read.error+t(' آخر قراءة ظاهرة.',' The last read is shown.')} attempt={1} onRetry={read.retry}/>}
@@ -34,7 +40,7 @@ export function OwnerPage({party}:{party:string}){
    {key:'occupancy',label:t('الإشغال','Occupancy'),kind:'text',phone:'fact',value:u=>word(OCCUPANCY,String(u.occupancy),isAr)},
    {key:'lease_state',label:t('التأجير','Leasing'),kind:'text',phone:'fact',value:u=>word(LEASE_STATE,String(u.lease_state),isAr)},
   ]}/>:<p className="pm-standard__note">{t('رؤية الوحدات تحتاج صلاحية عرض العقارات.','Seeing units needs the properties view permission.')}</p>}</PmCard>
-  <PmCard title={t('اتفاقيات الإدارة','Management agreements')}>{can.agreements?<DataList<Row & {id:string}> rows={agreements} limit={Math.max(agreements.length,1)} getHref={a=>back(agreementHref(a.id))} empty={{text:t('لا توجد اتفاقيات إدارة لهذا المالك.','This owner has no management agreements.')}} columns={[
+  <PmCard title={t('اتفاقيات الإدارة','Management agreements')} actions={can.agreements&&manageAgreements?<Button tone="secondary" icon={<Plus aria-hidden="true"/>} onClick={()=>navigate(back(newAgreementHref()),{state:from})}>{t('اتفاقية جديدة','New agreement')}</Button>:undefined}>{can.agreements?<DataList<Row & {id:string}> rows={agreements} limit={Math.max(agreements.length,1)} getHref={a=>back(agreementHref(a.id))} empty={{text:t('لا توجد اتفاقيات إدارة لهذا المالك.','This owner has no management agreements.')}} columns={[
    {key:'number',label:t('الاتفاقية','Agreement'),kind:'text',primary:true,phone:'title',render:a=><bdi>{String(a.number??'')}</bdi>},
    {key:'fee',label:t('الأتعاب','Fee'),kind:'text',phone:'fact',value:a=>fee(a.terms as Row|null)},
    {key:'repair_limit',label:t('حد المكتب للإصلاحات','Office repair limit'),kind:'money',phone:'fact',value:a=>(a.terms as Row|null)?.repair_limit??null},

@@ -36,7 +36,7 @@ import { EJAR_DETAILS_INTRO, EjarDetailsTask } from '../EjarDetailsTask';
 import { RecordPapers } from '../EjarDetailsPapers';
 import {
   BuyerFields, BuyerLine, Card, HistoryList, MatchList, NoManagerNotice, Pick, StatePills, Warn, buildingName, buyerChoice, buyerMissing, buyerPayload,
-  RecordLink, cleanShare, dayWords, isDuplicateRefusal, roundShare, shareIsValid, personName, salesStatus, useBackWords, useCameFrom, useLatestLoad, useLoadWith, useOpenRecord, useRecordAccess, useRecordBack,
+  RecordLink, cleanShare, dayWords, isDuplicateRefusal, roundShare, shareIsValid, personName, salesStatus, useBackWords, useCameFrom, useReturnCrumb, useLatestLoad, useLoadWith, useOpenRecord, useRecordAccess, useRecordBack,
   type BuyerChoice, type PickOption,
 } from './pieces';
 import { BuildingsApiContext, pmLinks, type UnitPage } from './buildingsApi';
@@ -174,6 +174,7 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
   const onBack = useRecordBack(listBack);
   const openRecord = useOpenRecord();
   const backText = useBackWords(backLabel);
+  const returnCrumb = useReturnCrumb(onBack);
   const canGo: Record<GoSection, boolean> = {
     leasing: useCanAccessPage('pm_leasing'), maintenance: useCanAccessPage('pm_maintenance'), agreements: useCanAccessPage('pm_agreements'),
   };
@@ -336,7 +337,7 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
     <div><Button tone="quiet" icon={<Back />} onClick={onBack}>{backText}</Button></div>
     {notice}
     <div ref={heading}><PageTop title={d ? d.label : t('الوحدة', 'Unit')} phone={narrow}
-      breadcrumb={[{ label: t('الأملاك', 'Properties'), href: fallbackHref, onClick: cameFrom ? () => openKeepingPlace(fallbackHref, navigate) : listBack },
+      breadcrumb={[returnCrumb ?? { label: t('الأملاك', 'Properties'), href: fallbackHref, onClick: cameFrom ? () => openKeepingPlace(fallbackHref, navigate) : listBack },
         ...(d?.building ? [access.building ? { label: buildingName(d.building as Row, isAr), href: pmLinks.building(d.building.id), onClick: () => openKeepingPlace(pmLinks.building(d.building!.id), navigate) } : { label: buildingName(d.building as Row, isAr) }] : []),
         { label: d ? d.label : t('الوحدة', 'Unit') }]}
       subtitle={d ? [d.building ? buildingName(d.building as Row, isAr) : '', d.project?.name, d.owners.map((o) => o.name).join(isAr ? '، ' : ', ')].filter(Boolean).join(' · ') || undefined : undefined}

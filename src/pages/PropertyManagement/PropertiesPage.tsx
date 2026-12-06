@@ -54,7 +54,8 @@ const QUICK: Array<{ key: string; dimension: Exclude<Extra, 'building'>; value: 
 ];
 const VIEWS = ['all', 'vacant', 'occupied', 'unknown'] as const;
 /** The URL parameters of a record or form opened in this section; the list's own parameters stay as they are. */
-const RECORD_PARAMS = ['unit', 'building', 'edit', 'add', 'in', 'from'] as const;
+// returnTo belongs to the record it was opened with; a step inside this page drops it (UI-PB-BK-01).
+const RECORD_PARAMS = ['unit', 'building', 'edit', 'add', 'in', 'from', 'returnTo'] as const;
 const ALL = 'all';
 
 interface UnitRow extends DataRow { id: string; name: string; unit: Unit }

@@ -13,14 +13,14 @@ import { SearchPicker, type SearchOption } from '@/components/ui/standard/Search
 import { formatDate, formatFull } from '@/components/ui/standard/dates';
 import { latinDigits, phone as formatPhone } from '@/components/ui/standard/format';
 import { Num } from '@/components/ui/standard/Num';
-import { canReturn, openKeepingPlace } from '@/components/ui/standard/useBackWithState';
+import { openKeepingPlace } from '@/components/ui/standard/useBackWithState';
 import { useCanAccessPage } from '@/hooks/usePermission';
 import { STATUS_OPTIONS } from '@/lib/inventory/commercial';
 import { PmApiContext, type PmApi, type Person, type PropertyMatch, type Row, type SoldBuyer, type Unit, type UnitViewers } from '@/lib/propertyManagement/api';
 import { LEASE_STATE, MARKETING, MATCH_WHY, OCCUPANCY, READINESS, historyWord, pmError, storedText, word } from '@/lib/propertyManagement/labels';
 import { riyadhToday, text, useIsAr, useT } from '../parts';
 import { PM_SECTIONS } from '../sections';
-import { isSafeReturnPath, readReturnAddress } from '@/lib/navigation/returnOrigin';
+import { isSafeReturnPath, previousPageFor, readReturnAddress } from '@/lib/navigation/returnOrigin';
 import './properties.css';
 
 /** The state words' tones, on the standard's pairs only (B1.6): red for what blocks, green for what is done. */
@@ -191,25 +191,43 @@ export function useCameFrom(): string | null {
   return isSafeReturnPath(from) ? from : readReturnAddress(location.search, location.state);
 }
 
-/** Words for a Back button that name the page it returns to (owner, 6 Dec): «رجوع إلى التحصيل», «رجوع إلى المبنى»… */
-export function backToWords(from: string, isAr: boolean, here = ''): string {
-  const t = (ar: string, en: string) => (isAr ? ar : en);
+/** Where a return address leads, as a noun pair, or null when it is not recognised. `inside` is true for another
+ * building or unit on this Properties page, whose normal trail is already truthful. */
+export function returnTarget(from: string, here = ''): { ar: string; en: string; inside: boolean } | null {
   let url: URL;
-  try { url = new URL(from, 'https://app.invalid'); } catch { return t('رجوع', 'Back'); }
+  try { url = new URL(from, 'https://app.invalid'); } catch { return null; }
   const q = url.searchParams;
   const [root, key] = url.pathname.split('/').filter(Boolean);
-  // Another record on this same Properties page: a building or a unit.
-  if (key === 'properties' || url.pathname === here || root !== 'property-management') {
-    if (q.get('building')) return t('رجوع إلى المبنى', 'Back to the building');
-    if (q.get('unit')) return t('رجوع إلى الوحدة', 'Back to the unit');
+  // This Properties page (`root` is undefined only on the dev preview, whose router path is "/").
+  if (key === 'properties' || url.pathname === here || root === undefined) {
+    if (q.get('building')) return { ar: 'المبنى', en: 'the building', inside: true };
+    if (q.get('unit')) return { ar: 'الوحدة', en: 'the unit', inside: true };
+    if (key === 'properties') return { ar: 'الأملاك', en: 'properties', inside: false };
   }
-  if (root !== 'property-management' || !key) return t('رجوع', 'Back');
-  const record = [...q.keys()].some((k) => k.endsWith('-x-record'));
-  if (record && key === 'people') return t('رجوع إلى الشخص', 'Back to the person');
-  if (record && key === 'leasing') return t('رجوع إلى العقد', 'Back to the lease');
-  if (record && key === 'maintenance') return t('رجوع إلى طلب الصيانة', 'Back to the repair');
+  if (root !== 'property-management' || !key) return null;
+  const has = (suffix: string) => [...q.keys()].some((k) => k.endsWith(suffix));
+  if (has('-x-record')) {
+    if (key === 'people') {
+      const role = q.get('pm-people-x-role');
+      if (role === 'tenant') return { ar: 'المستأجر', en: 'the tenant', inside: false };
+      if (role === 'owner') return { ar: 'المالك', en: 'the owner', inside: false };
+      return { ar: 'الملف', en: 'the profile', inside: false };
+    }
+    if (key === 'leasing') return { ar: 'العقد', en: 'the lease', inside: false };
+    if (key === 'maintenance') return { ar: 'طلب الصيانة', en: 'the maintenance request', inside: false };
+    if (key === 'agreements') return { ar: 'الاتفاقية', en: 'the agreement', inside: false };
+    if (key === 'finance') return { ar: 'السجل المالي', en: 'the finance record', inside: false };
+  }
+  if (key === 'rent' && has('-x-lease')) return { ar: 'العقد', en: 'the lease', inside: false };
   const section = PM_SECTIONS.find((x) => x.key === key);
-  return section ? t(`رجوع إلى ${section.ar}`, `Back to ${section.en}`) : t('رجوع', 'Back');
+  return section ? { ar: section.ar, en: section.en, inside: false } : null;
+}
+
+/** Words for a Back button that name the page it returns to (owner, 6 Dec): «رجوع إلى التحصيل»; plain «رجوع» when unknown. */
+export function backToWords(from: string, isAr: boolean, here = ''): string {
+  const target = returnTarget(from, here);
+  if (!target) return isAr ? 'رجوع' : 'Back';
+  return isAr ? `رجوع إلى ${target.ar}` : `Back to ${target.en}`;
 }
 
 /** The Back button's words: the page the record was opened from, or `fallback` (today's words) when there is none. */
@@ -221,17 +239,36 @@ export function useBackWords(fallback: string): string {
 }
 
 /**
+ * The trail's first crumb while a return address from outside this page is set: it names that page and goes back there,
+ * so the trail never claims a path Back will not take (pm-repairs' finding, 6 Dec). Null without one, or for another
+ * building or unit here (the Properties trail is then truthful).
+ */
+export function useReturnCrumb(onBack: () => void): { label: string; href: string; onClick: () => void } | null {
+  const isAr = useIsAr();
+  const from = useCameFrom();
+  const { pathname } = useLocation();
+  if (!from) return null;
+  const target = returnTarget(from, pathname);
+  if (target?.inside) return null;
+  const label = target ? (isAr ? target.ar : target.en.replace(/^the /, '').replace(/^./, (c) => c.toUpperCase())) : (isAr ? 'الصفحة السابقة' : 'Previous page');
+  return { label, href: from, onClick: onBack };
+}
+
+/**
  * A record page's Close or Back by the shared return contract: opened from another record, it returns there (history
  * back when that page is the entry behind this one, else straight to it); otherwise `fallback`, today's behaviour.
  */
 export function useRecordBack(fallback: () => void): () => void {
   const navigate = useNavigate();
   const from = useCameFrom();
+  const { pathname, search } = useLocation();
+  // As lease/returnTo.ts useReturnClose: history back only when the entry behind is that address, so where Back goes
+  // always matches its words (UI-PB-BK-01).
   return useCallback(() => {
-    if (!from) { fallback(); return; }
-    if (canReturn()) navigate(-1);
+    if (!from || from === pathname + search) { fallback(); return; }
+    if (previousPageFor(pathname, search) === from) navigate(-1);
     else navigate(from);
-  }, [fallback, from, navigate]);
+  }, [fallback, from, navigate, pathname, search]);
 }
 
 export interface PickOption { value: string; label: string; description?: string; disabled?: boolean }

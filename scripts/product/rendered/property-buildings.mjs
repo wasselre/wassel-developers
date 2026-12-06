@@ -327,7 +327,7 @@ async function checkOwnerFindings(page, origin, width, lang) {
   await open(page, origin, width, `unit=u2${en ? `&${en}` : ''}`);
   await page.locator('#pm-unit-lease').waitFor({ state: 'visible' });
   await page.evaluate(() => {
-    const from = location.pathname + location.search;
+    const from = `/${location.search}`; // the router's own path: the preview's basename is not part of it
     const next = new URL(location.href); next.searchParams.delete('unit'); next.searchParams.set('building', 'b1');
     window.history.pushState({ usr: { from }, key: 'from-test', idx: (window.history.state?.idx ?? 0) + 1 }, '', next.pathname + next.search);
     window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
@@ -343,6 +343,21 @@ async function checkOwnerFindings(page, origin, width, lang) {
     window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
   });
   await page.getByRole('button', { name: W('رجوع إلى التحصيل', 'Back to Rent', lang), exact: true }).first().waitFor({ state: 'visible' });
+  // While a return address is set, the trail's first crumb names that page instead of claiming Properties.
+  if (!isPhone(width)) {
+    const first = page.locator('.standard-page-top__breadcrumb a').first();
+    if ((await first.innerText()).trim() !== W('التحصيل', 'Rent', lang)) throw new Error(`${label}: the first crumb does not name the return page (${await first.innerText()})`);
+  }
+  // A ?returnTo= address belongs to the record it came with: a step inside the page drops it (UI-PB-BK-01).
+  const back = encodeURIComponent('/property-management/maintenance?pm-maintenance-x-record=r1');
+  await open(page, origin, width, `building=b1&returnTo=${back}${en ? `&${en}` : ''}`);
+  await page.getByRole('button', { name: W('رجوع إلى طلب الصيانة', 'Back to the maintenance request', lang), exact: true }).first().waitFor({ state: 'visible' });
+  const buildingUnits = page.locator('section[aria-labelledby="pm-building-units"]');
+  await buildingUnits.getByRole('button', { name: lang === 'ar' ? /^فتح / : /^Open / }).first().click();
+  await page.waitForFunction(() => new URL(location.href).searchParams.get('unit'));
+  await page.locator('section[aria-labelledby="pm-unit-lease"]').waitFor({ state: 'visible' });
+  if (await page.evaluate(() => new URL(location.href).searchParams.has('returnTo'))) throw new Error(`${label}: returnTo followed a step inside Properties`);
+  if (await page.getByRole('button', { name: W('رجوع إلى طلب الصيانة', 'Back to the maintenance request', lang) }).count()) throw new Error(`${label}: a unit opened inside Properties still names the repair (${await page.evaluate(() => location.search)} ${JSON.stringify(await page.evaluate(() => history.state))})`);
   // D3: no lease button yet (it waits for pm-lease's one-step task); the vacant unit's lease card offers none.
   await open(page, origin, width, `unit=u4${en ? `&${en}` : ''}`);
   await page.locator('section[aria-labelledby="pm-unit-lease"]').waitFor({ state: 'visible' });

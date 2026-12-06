@@ -28,7 +28,7 @@ import { EjarDetailsTask } from '../EjarDetailsTask';
 import { BuildingsApiContext, pmLinks, type BuildingPage, type BuildingUnit } from './buildingsApi';
 import { AR_UNITS, Tile, arCount, lateWords, moneyHiddenText } from './BuildingsList';
 import { filterUnits, type UnitView } from './UnitPeek';
-import { Card, DIMENSIONS, HistoryList, RecordLink, StateChip, dayWords, personName, useBackWords, useCameFrom, useLoadWith, useOpenRecord, useRecordAccess, useRecordBack } from './pieces';
+import { Card, DIMENSIONS, HistoryList, RecordLink, StateChip, dayWords, personName, useBackWords, useCameFrom, useReturnCrumb, useLoadWith, useOpenRecord, useRecordAccess, useRecordBack } from './pieces';
 
 const URGENCY: Record<string, [string, string]> = { emergency: ['طارئ', 'Emergency'], high: ['عاجل', 'Urgent'], normal: ['عادي', 'Normal'], low: ['منخفض', 'Low'] };
 
@@ -78,6 +78,7 @@ export default function BuildingRecord({ id, fallbackHref, backLabel, saved, onE
   const recordBack = useRecordBack(back);
   const openRecord = useOpenRecord();
   const backText = useBackWords(backLabel);
+  const returnCrumb = useReturnCrumb(recordBack);
   const [search, setSearch] = useState('');
   const [view, setView] = useState<UnitView>('all');
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -149,7 +150,7 @@ export default function BuildingRecord({ id, fallbackHref, backLabel, saved, onE
   return <div className="pm-props pm-props--record" dir={standardDirection(language)}>
     {(narrow || cameFrom) && <div><Button tone="quiet" icon={<Back />} onClick={recordBack}>{backText}</Button></div>}
     <PageTop title={title} phone={narrow} subtitle={subtitle}
-      breadcrumb={[{ label: t('الأملاك', 'Properties'), href: fallbackHref, onClick: cameFrom ? () => openKeepingPlace(fallbackHref, navigate) : back }, { label: title }]}
+      breadcrumb={[returnCrumb ?? { label: t('الأملاك', 'Properties'), href: fallbackHref, onClick: cameFrom ? () => openKeepingPlace(fallbackHref, navigate) : back }, { label: title }]}
       action={!narrow ? actions : undefined} />
     {narrow && actions}
     <ScreenState status={status} loading={{ variant: 'record', label: t('جارٍ التحميل…', 'Loading…') }}

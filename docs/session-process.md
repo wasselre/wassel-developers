@@ -1,5 +1,7 @@
 # Multi-session workflow for Wassel for Developers
 
+> **Deployment changed on 3 Dec 2026.** Google Cloud Build deploys `main` to TEST (`https://test.app.wassel.re`), not Vercel, and Vercel was cancelled on 6 Dec 2026. Where this page names Vercel, follow `docs/deployment.md` instead: it wins.
+
 Claude and Codex follow the same process. Changes progress through **reserved → active → checked → explicitly authorized release → verified → complete**. Unfinished work uses `handoff` and retains its reservations. Administrative commands may run from the main checkout; source changes always happen in the session's own worktree.
 
 ## Project boundaries
@@ -12,8 +14,8 @@ Claude and Codex follow the same process. Changes progress through **reserved �
 | Session state and board | `app-sessions/` beside the main checkout; currently `/Users/rayyanabanumay/Coding/Projects/Wassel/app-sessions/sessions.json` and `/Users/rayyanabanumay/Coding/Projects/Wassel/app-sessions/SESSIONS.md` on the Mac |
 | Release lock | `app-sessions/.release.lock/owner.json` beside the main checkout; currently `/Users/rayyanabanumay/Coding/Projects/Wassel/app-sessions/.release.lock/owner.json` on the Mac |
 | Supabase project | `bcarvwvdwybriatohjoz` (verify against `config/isolation.json`) |
-| Vercel project | `prj_3JCxT3zGMQ1nKh955sobce5A2HAx` (verify against `config/isolation.json`) |
-| Production app | `https://wassel-developers.vercel.app` (repository-recorded URL; reverify during release) |
+| Deployment | Cloud Build trigger `test-app-main` (`wassel-ksa-shared`, `me-central2`) → Cloud Run `test-app` (`wassel-wd-test`); see `docs/deployment.md` |
+| Production app (TEST) | `https://test.app.wassel.re` (`/api/version` shows the live commit) |
 
 These remote bindings are recorded locally, not asserted as a live deployment check. Worktrees share Git refs, hooks/config, and all remote services. They do not isolate the database, storage, credentials, or production. Dependencies, build outputs, local environment files, and ports are separate. Never edit shared Git config/hooks as a session convenience. No source-project secrets, business data, production actions, or deployment machinery belong here.
 
@@ -129,7 +131,7 @@ It takes no release lock; Git's fast-forward rule serializes pushes. In order, i
 5. Pushes `HEAD:main`. If main moved, it fetches, rebases, rechecks and retries (three attempts), never forcing.
 6. Records the push on the board, then polls production `/api/version` for up to 15 minutes until it serves this commit or a later one that contains it, and records that too. `--no-wait` skips the wait.
 
-Afterwards, open the changed feature in production once, then mark the session complete. If production does not update, inspect the Vercel deployment for that SHA; a failed build leaves the previous version live, so fix forward with another commit.
+Afterwards, open the changed feature in production once, then mark the session complete. If production does not update, inspect the Cloud Build build for that SHA (`gcloud builds list --region=me-central2 --project=wassel-ksa-shared`); a failed build leaves the previous version live, so fix forward with another commit.
 
 ## Migration release (locked) — only when asked to push/deploy
 
@@ -153,12 +155,12 @@ Use this for any change under `supabase/migrations` or any other live database c
    git push origin HEAD:main
    ```
 
-   A non-fast-forward rejection is a coordination event: fetch/rebase/review/recheck while holding the lock, then retry normally. Never force it. Push authorization covers this Vercel-connected main push; it does not enable disabled workers or external integrations.
+   A non-fast-forward rejection is a coordination event: fetch/rebase/review/recheck while holding the lock, then retry normally. Never force it. Push authorization covers this main push, which Cloud Build deploys to TEST; it does not enable disabled workers or external integrations.
 
-5. Verify through the bound Vercel project's deployment UI/API/CLI that a production deployment is READY, its Git metadata matches the full intended SHA, and the production alias points to it. Use supported inspection tools, not a local build as proof ([Vercel deployment guidance](https://vercel.com/docs/deployments/managing-deployments)). Then read the public endpoint and inspect the feature:
+5. Verify in Cloud Build that the `test-app-main` build for the full intended SHA succeeded, including its `chain-check` step (the deploy gate, `docs/deployment.md`), and that Cloud Run `test-app` serves it. A local build is not proof. Then read the public endpoint and inspect the feature:
 
    ```powershell
-   Invoke-RestMethod 'https://wassel-developers.vercel.app/api/version'
+   Invoke-RestMethod 'https://test.app.wassel.re/api/version'
    ```
 
    Its 12-character SHA must match the verified production commit prefix. `unknown` is not evidence. If a later deployment has superseded yours, fetch its commit and prove your release is its ancestor; also verify its behavior. Production smoke checks include load/sign-in, the changed flow, errors, and relevant authorization boundaries. Use disposable fixtures only when needed and remove them.
@@ -192,7 +194,7 @@ On failed or uncertain production/schema verification, retain the release lock, 
 
 For an abandoned lock, inspect `owner.json`, the owning session, processes, remote main, production deployment, and migration history. Confirm no release is still running and obtain ownership coordination before manually clearing it. Age/PID alone is insufficient, and a restarted process may invalidate a PID inference.
 
-Rollback normally means a new committed revert of the identified release commits, rebase, checks, authorized main push, and production verification under the same lock process. Avoid reverting later sessions' changes. An urgent Vercel rollback also requires verifying that the older app is compatible with the current database and recording production's divergence from main. No reset/force-push of main.
+Rollback normally means a new committed revert of the identified release commits, rebase, checks, authorized main push, and production verification under the same lock process. Avoid reverting later sessions' changes. An urgent Cloud Run rollback (`gcloud run services update-traffic`, `docs/deployment.md`) also requires verifying that the older app is compatible with the current database and recording production's divergence from main. No reset/force-push of main.
 
 ## Handoff and cleanup
 

@@ -51,7 +51,8 @@ export function LeaseRentSchedule({row,main=false}:{row:Row;main?:boolean}){
  const recordWaits=!data?t('ينتظر قراءة الجدول.','Waits for the schedule to load.'):!can.record?t('يحتاج صلاحية تسجيل المقبوضات.','Needs the permission to record payments.'):!inRegister?t('العقد ليس في سجل الإيجارات بعد.','The lease is not in the rent register yet.'):undefined;
  const record=()=>{if(recordWaits)return;captureTaskPageReturn();setNotice('');setRecording(true);};
  const saved=(result:RentReceiptResult)=>{setRecording(false);setNotice(result.kind==='duplicate'?t('المقبوض موجود مسبقاً؛ لم يُضف مقبوض جديد.','This receipt is already on file; no new receipt was added.'):t('سُجل المقبوض، وينتظر تحقق المحاسب.','The payment is recorded and waits for the accountant to verify it.'));void read.reload();};
- return <PmCard title={t('جدول الدفعات','Rent schedule')} actions={data?<Button tone={main&&!recordWaits&&!recording?'main':'secondary'} disabledReason={recordWaits} onClick={record}>{t('تسجيل دفعة','Record payment')}</Button>:undefined}>
+ // The wrapper keeps a wide table inside the card, scrolling in its own box (P10.3, F7).
+ return <div className="pm-lease__schedule"><PmCard title={t('جدول الدفعات','Rent schedule')} actions={data?<Button tone={main&&!recordWaits&&!recording?'main':'secondary'} disabledReason={recordWaits} onClick={record}>{t('تسجيل دفعة','Record payment')}</Button>:undefined}>
   {notice&&<p role="status" className="pm-standard__note">{notice}</p>}
   {read.error&&data&&<RevealedFailureBanner placement="in-place" message={read.error+t(' آخر قراءة ظاهرة.',' The last read is shown.')} attempt={1} onRetry={read.retry}/>}
   {off&&!data?<p className="pm-standard__note">{t('الإيجارات غير مفعلة لهذه المساحة، فلا يظهر جدول.','Rent is not switched on for this workspace, so there is no schedule.')}</p>:
@@ -64,7 +65,7 @@ export function LeaseRentSchedule({row,main=false}:{row:Row;main?:boolean}){
     {Number(balance.pending_receipts??0)>0&&<div><dt>{t('بانتظار تحقق المحاسب','Waiting for the accountant')}</dt><dd>{money(Number(balance.pending_receipts),language)}</dd></div>}
    </dl>
    <DataList<Row & {id:string}> rows={dues} limit={Math.max(dues.length,1)} quietRow={due=>!!due.cancelled||Number(due.left)<=0}
-    empty={{text:t('لا يوجد جدول بعد؛ يُنشأ عند بدء العقد.','No schedule yet; it is made when the lease starts.')}}
+    empty={{text:t('لا يوجد جدول بعد. يُنشأ عند اعتماد العقد إذا كان الإيجار مفعّلاً؛ لعقد اعتُمد قبل ذلك أنشئه من قسم الإيجار.','No schedule yet. It is made when the lease is approved, if rent is switched on; for a lease approved before that, make it from Rent.')}}
     rowActionsLabel={t('إجراءات الدفعة','Payment actions')} rowActions={due=>!due.cancelled&&Number(due.left)>0?[{key:'record',label:t('تسجيل دفعة','Record payment'),opensDialog:true,disabledReason:recordWaits,onClick:record}]:[]}
     columns={[
      {key:'due_on',label:t('الاستحقاق','Due'),kind:'date',primary:true,phone:'title'},
@@ -86,5 +87,5 @@ export function LeaseRentSchedule({row,main=false}:{row:Row;main?:boolean}){
    <p><RecordLink to={rentLeaseHref(lease)}>{t('فتح العقد في الإيجارات','Open the lease in Rent')}</RecordLink></p>
   </ScreenState>}
   {recording&&data&&<RentReceiptTask lease={lease} draftId="lease-page" data={data} current={value=>read.setData({...data,...value})} retire={()=>{setRecording(false);void read.reload();}} onClose={()=>setRecording(false)} onSaved={saved}/>}
- </PmCard>;
+ </PmCard></div>;
 }

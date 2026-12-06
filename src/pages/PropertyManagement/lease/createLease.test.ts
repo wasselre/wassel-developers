@@ -19,6 +19,8 @@ describe('Leasing as one list', () => {
   expect(leasingRecord('v1','viewings')).toEqual({stage:'viewings',id:'v1'});
   expect(leasingRecord('enquiries:e1')).toEqual({stage:'enquiries',id:'e1'});
   expect(leasingRecord('enquiries:e1','leases')).toEqual({stage:'enquiries',id:'e1'});
+  // A lease just created from another stage's filter opens as a lease (BW-R1-01).
+  expect(leasingRecord('leases:l9','viewings')).toEqual({stage:'leases',id:'l9'});
   expect(leasingRecordValue('leases','l1')).toBe('l1');
   expect(leasingRecordValue('applications','a1','applications')).toBe('a1');
   expect(leasingRecordValue('applications','a1','')).toBe('applications:a1');

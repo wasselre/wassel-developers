@@ -130,7 +130,7 @@ const createLease: LeasePagesApi['createLease'] = (payload) => { calls.push({ na
   const u = UNITS.find((x) => x.id === payload.pm_unit_id);
   if (!u || !freeUnit(u)) throw new Error('unit_in_use: This unit has a lease');
   const approved = KEYS.includes('pm.leases.approve') && !refuse;
-  const lease = { id: 'new-' + (created.length + 1), number: payload.number || 'L-2026-' + String(created.length + 1).padStart(4, '0'), status: approved ? 'approved' : 'draft', pm_unit_id: u.id };
+  const lease = { id: 'new-' + (created.length + 1), number: payload.number || 'L-2026-' + String(created.length + 1).padStart(4, '0'), status: approved ? 'approved' : 'draft', pm_unit_id: u.id, party_id: String(payload.party_id) };
   created.push(lease);
   if (lostOnce) { lostOnce = false; throw new Error('SYNTHETIC reply lost'); }
   return { ok: true, id: lease.id, number: lease.number, status: approved ? 'approved' : 'submitted', not_approved: approved || !KEYS.includes('pm.leases.approve') ? null : refuse, ejar_recorded: approved && !!payload.ejar_number };

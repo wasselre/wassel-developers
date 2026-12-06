@@ -61,7 +61,7 @@ function waitingFor(row: Row, kind: LeaseAction): Words {
   const started = status === 'active' || ENDED.includes(status);
   switch (kind) {
     case 'version_submit':
-      if (versions(row).some((v) => v.status === 'submitted')) return ['أُرسلت النسخة وتنتظر الاعتماد.', 'The version is sent and waits for approval.'];
+      if (versions(row).some((v) => v.status === 'submitted')) return ['أُرسلت النسخة وتنتظر الاعتماد من شخص يملك صلاحية «اعتماد نسخ العقود وبدء العقود وإنهاؤها».', 'The version is sent and waits for approval by someone who holds the “Approve lease versions, start and end leases” permission.'];
       if (!versions(row).some((v) => v.status === 'draft')) return ['لا توجد نسخة مسودة للإرسال.', 'There is no draft version to send.'];
       return PERMISSION.manage;
     case 'version_approve':

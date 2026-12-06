@@ -2,7 +2,8 @@
  * Create a lease in one task (owner, 6 Dec 2026): tenant, building, unit, details, review, then the lease exists. No
  * enquiry, viewing or application is needed (app_pm_lease_create, pm.leasing.create_lease). A person who also holds
  * pm.leases.approve gets the lease approved in the same save; anyone else sees it created and waiting for approval.
- * Opened from Leasing's «إنشاء عقد», or from a vacant unit with the building and unit already chosen.
+ * Opened from Leasing's «إنشاء عقد», or from a vacant unit with the building and unit already chosen. Once saved, the new
+ * lease record opens: it shows whether the lease waits for approval and, when approved, its rent schedule.
  */
 import {useContext,useEffect,useRef,useState} from 'react';
 import type {Row} from '@/lib/propertyManagement/api';
@@ -15,7 +16,7 @@ import {StepBar} from '@/components/ui/standard/StageBar';
 import {ChoiceButtons} from '@/components/ui/standard/ChoiceButtons';
 import {DatePicker} from '@/components/ui/standard/DatePicker';
 import {SearchPicker,type SearchOption} from '@/components/ui/standard/SearchPicker';
-import {StandardForm,TextField,useStandardForm} from '@/components/ui/standard/Field';
+import {FormRow,StandardForm,TextField,useStandardForm} from '@/components/ui/standard/Field';
 import {ScreenState} from '@/components/ui/standard/States';
 import {RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';
 import {pmFailure,usePmMemoryDraft} from '../designScope';
@@ -42,7 +43,8 @@ export function perPayment(annual:string,cycle:string){const n=PER_YEAR[cycle];i
 export function CreateLeaseTask({unit:presetUnit='',onClose,onOpenLease}:{/** A vacant unit already chosen (from the unit page). */unit?:string;onClose:()=>void;/** Opens the created lease (Leasing's own record). */onOpenLease?:(id:string)=>void}){
  const {t,isAr,language}=usePmText(),pages=useContext(LeasePagesApiContext),api=useContext(PmApiContext),form=useStandardForm(),send=useAct(),once=useRef(false);
  const [f,set,clear]=usePmMemoryDraft<Draft>('lease-create:'+(presetUnit||'new'),()=>({step:0,party:'',partyLabel:'',building:'',buildingLabel:'',unit:presetUnit,unitLabel:'',starts_on:riyadhToday(),period:'12',ends_on:'',annual_rent:'',payment_cycle:'quarterly',deposit:'',more:false,number:'',service_charge:'',vat_percent:'',terms_note:'',ejar_number:'',prefilledFor:'',before:'',sent:null}));
- const change=(patch:Partial<Draft>)=>set(old=>({...old,...patch}));
+ // The lost-reply marker belongs to one unit and tenant: choosing another clears it.
+ const change=(patch:Partial<Draft>)=>set(old=>({...old,...patch,...('unit' in patch&&patch.unit!==old.unit||'party' in patch&&patch.party!==old.party||'building' in patch&&patch.building!==old.building?{before:''}:{})}));
  // Buildings with counts and `can`; the units of the chosen building; the chosen unit's facts and last rent.
  const base=usePmLoad(()=>pages.createOptions({}),[]),units=usePmLoad(()=>f.building&&!presetUnit?pages.createOptions(f.building===NO_BUILDING?{unbuilt:true}:{building:f.building}):Promise.resolve(null),[f.building,presetUnit]),chosen=usePmLoad(()=>f.unit?pages.createOptions({unit:f.unit}):Promise.resolve(null),[f.unit]);
  const [query,setQuery]=useState(''),people=usePmLoad(client=>query.trim().length>=2?client.parties({q:query.trim()}):Promise.resolve({total:0,parties:[] as Row[],can:{}}),[query]);
@@ -51,12 +53,13 @@ export function CreateLeaseTask({unit:presetUnit='',onClose,onOpenLease}:{/** A 
  useEffect(()=>{if(unitRow&&f.prefilledFor!==f.unit&&String(unitRow.id)===f.unit)set(old=>old.prefilledFor===old.unit?old:({...old,prefilledFor:old.unit,annual_rent:old.annual_rent||(unitRow.last_rent!=null?String(unitRow.last_rent):''),payment_cycle:unitRow.last_cycle?String(unitRow.last_cycle):old.payment_cycle}));},[unitRow,f.prefilledFor,f.unit,set]);
  const steps:readonly (readonly [string,string,string])[]=presetUnit?[['tenant','المستأجر','Tenant'],['details','التفاصيل','Details'],['review','المراجعة','Review']]:[['tenant','المستأجر','Tenant'],['building','المبنى','Building'],['unit','الوحدة','Unit'],['details','التفاصيل','Details'],['review','المراجعة','Review']];
  const at=steps[Math.min(f.step,steps.length-1)]?.[0]??'tenant',ends=f.period==='other'?f.ends_on:leaseEndDay(f.starts_on,f.period),each=perPayment(f.annual_rent,f.payment_cycle),showEjar=!!can.approve&&!!can.ejar;
+ const unitBlocked=presetUnit&&unitRow&&!unitRow.available?t('هذه الوحدة لا تقبل عقداً جديداً الآن: ليست شاغرة أو عليها عقد.','This unit cannot take a new lease now: it is not vacant or already has a lease.'):undefined;
  const waits=(name:string):string|undefined=>{
+  if(unitBlocked)return unitBlocked;
   if(name==='tenant'&&!f.party)return t('اختر المستأجر.','Choose the tenant.');
   if(name==='building'&&!f.building)return t('اختر المبنى.','Choose the building.');
   if(name==='unit'){if(!f.unit)return t('اختر الوحدة.','Choose the unit.');}
   if(name==='details'){
-   if(presetUnit&&unitRow&&!unitRow.available)return t('هذه الوحدة لا تقبل عقداً جديداً الآن: ليست شاغرة أو عليها عقد.','This unit cannot take a new lease now: it is not vacant or already has a lease.');
    if(!/^\d{4}-\d{2}-\d{2}$/.test(f.starts_on))return t('اختر تاريخ البداية.','Choose the start date.');
    if(!/^\d{4}-\d{2}-\d{2}$/.test(ends))return t('اختر تاريخ النهاية.','Choose the end date.');
    if(ends<=f.starts_on)return t('تاريخ النهاية قبل البداية.','The end comes before the start.');
@@ -71,12 +74,12 @@ export function CreateLeaseTask({unit:presetUnit='',onClose,onOpenLease}:{/** A 
  // A dropped reply is checked against the person's own latest lease on the unit before anything is sent again: the
  // earlier save landed when that lease is now a different one, for this tenant's unit.
  const latestMine=async()=>{const fresh=await pages.createOptions({unit:f.unit});chosen.setData(fresh);return (fresh.unit as Row|null)?.my_latest_lease as Row|null;};
- const landed=async(before:string)=>{const mine=await latestMine().catch(()=>null);return mine&&String(mine.id)!==before?{ok:true,id:mine.id,number:mine.number,status:mine.status==='approved'?'approved':'submitted',confirmed:true}:null;};
+ const landed=async(before:string)=>{const mine=await latestMine().catch(()=>null);return mine&&String(mine.id)!==before&&String(mine.party_id??'')===f.party?{ok:true,id:mine.id,number:mine.number,status:mine.status==='approved'?'approved':'submitted',confirmed:true}:null;};
  const submit=async()=>{if(once.current||f.sent||reviewWaits)return;once.current=true;try{
   let before=f.before;
-  if(before){const earlier=await landed(before);if(earlier){change({sent:earlier});return;}}
+  if(before){const earlier=await landed(before);if(earlier){if(onOpenLease){clear();onOpenLease(String(earlier.id));}else change({sent:earlier});return;}}
   else{const mine=await latestMine().catch(()=>(unitRow?.my_latest_lease as Row|null)??null);before=String(mine?.id??'none');set(old=>({...old,before}));}
-  await send.act(async()=>{try{return await pages.createLease(body());}catch(reason){const earlier=await landed(before);if(earlier)return earlier;throw reason;}},value=>set(old=>({...old,sent:value as Row})));
+  await send.act(async()=>{try{return await pages.createLease(body());}catch(reason){const earlier=await landed(before);if(earlier)return earlier;throw reason;}},value=>{const row=value as Row,ejarDropped=!!body().ejar_number&&row?.ejar_recorded===false;if(onOpenLease&&row?.id&&!row.not_approved&&!ejarDropped){clear();onOpenLease(String(row.id));return;}set(old=>({...old,sent:{...row,ejar_dropped:ejarDropped}}));});
  }finally{once.current=false;}};
  const addPerson=async(name:string):Promise<SearchOption>=>{const clean=name.trim(),arabic=/[؀-ۿ]/.test(clean),row=await api.partyAction('save',{kind:'person',[arabic?'name_ar':'name_en']:clean});return {value:String(row.id),label:clean};};
  const title=t('إنشاء عقد','Create a lease'),finish=()=>{clear();onClose();};
@@ -86,6 +89,7 @@ export function CreateLeaseTask({unit:presetUnit='',onClose,onOpenLease}:{/** A 
    <p role="status"><bdi>{String(f.sent.number??'')}</bdi> · <bdi>{unitName}</bdi> · <bdi>{f.partyLabel}</bdi></p>
    {ok?<p>{f.sent.ejar_recorded?t('سُجّل رقم إيجار. الخطوة التالية من صفحة العقد: التسليم وفحص الدخول.','The Ejar number is recorded. Next, from the lease page: handover and the move-in inspection.'):t('الخطوة التالية من صفحة العقد: رقم إيجار ثم التسليم.','Next, from the lease page: the Ejar number, then handover.')}</p>
     :<p>{reason?t('لم يُعتمد في نفس الحفظ: ','It was not approved in the same save: ')+reason:t('يعتمده من يملك صلاحية اعتماد العقود من صفحة العقد.','Someone who can approve leases approves it from the lease page.')}</p>}
+   {!!f.sent.ejar_dropped&&<p className="pm-standard__note" role="status">{t('لم يُسجَّل رقم إيجار لأن العقد لم يُعتمد بعد؛ اكتبه من صفحة العقد بعد اعتماده.','The Ejar number was not recorded because the lease is not approved yet; type it on the lease page after approval.')}</p>}
    {!!f.sent.confirmed&&<p className="pm-standard__note">{t('انقطع الرد، وتأكدنا أن العقد حُفظ مرة واحدة.','The reply was lost; we confirmed the lease was saved once.')}</p>}
    <p><RecordLink to={leaseHref(id)}>{t('صفحة العقد','The lease page')}</RecordLink> · <RecordLink to={unitHref(f.unit)}>{t('الوحدة','The unit')}</RecordLink></p>
   </PmCard></div></TaskPage>;}
@@ -93,10 +97,11 @@ export function CreateLeaseTask({unit:presetUnit='',onClose,onOpenLease}:{/** A 
  const last=at==='review',stepWait=last?reviewWaits:waits(at),loading=!base.data;
  return <TaskPage title={title} onClose={onClose} closeBlocked={send.busy}
   primary={loading?undefined:{label:last?(can.approve?t('إنشاء العقد واعتماده','Create and approve the lease'):t('إنشاء العقد','Create the lease')):t('التالي','Next'),busy:send.busy,disabledReason:stepWait,onClick:async()=>{if(!form.check())return;if(last)await submit();else change({step:f.step+1});}}}
-  secondary={!loading&&f.step>0?{label:t('السابق','Back'),onClick:()=>change({step:f.step-1})}:undefined}>
- <div className="pm-standard"><ScreenState status={base.data?'ready':base.error?pmNoAccess(base.error)?'no-access':'failed':'loading'} loading={{variant:'record-body'}} noAccess={{message:t('تحتاج صلاحية «إنشاء عقد مباشرة».','You need the “Create a lease directly” permission.')}} failed={{message:base.error,onRetry:base.retry}}>
+>
+ <div className="pm-standard"><ScreenState status={base.data?'ready':base.error?pmNoAccess(base.error)?'no-access':'failed':'loading'} loading={{variant:'record-body'}} noAccess={{message:t('تحتاج صلاحية «إنشاء عقد مباشرة»، ويمنحها مسؤول مساحة العمل من إعدادات الأدوار.','You need the “Create a lease directly” permission; a workspace administrator grants it in Roles settings.')}} failed={{message:base.error,onRetry:base.retry}}>
   <StepBar label={t('خطوات العقد','Lease steps')} steps={steps.map(([,ar,en])=>t(ar,en))} current={f.step}/>
   {send.error&&<RevealedFailureBanner message={send.error} attempt={send.attempt} onClose={send.clear} onRetry={submit}/>}
+  {unitBlocked&&<p className="pm-standard__note" role="alert">{unitBlocked} <RecordLink to={unitHref(presetUnit)}>{t('العودة إلى الوحدة','Back to the unit')}</RecordLink></p>}
   {presetUnit&&<p className="pm-standard__note"><bdi>{buildingName||t('بلا مبنى','No building')}</bdi> · <RecordLink to={unitHref(presetUnit)}>{unitName||'…'}</RecordLink></p>}
   <StandardForm form={form} className="pm-standard__form" onSubmit={()=>undefined}><fieldset className="pm-standard__form" disabled={send.busy}>
   {at==='tenant'&&<PmCard title={t('المستأجر','Tenant')}>
@@ -107,7 +112,7 @@ export function CreateLeaseTask({unit:presetUnit='',onClose,onOpenLease}:{/** A 
   </PmCard>}
   {at==='building'&&<PmCard title={t('المبنى','Building')}>
    <SearchPicker noRecent label={t('المبنى','Building')} value={f.building} valueLabel={f.buildingLabel} onChange={(building,option)=>change({building,buildingLabel:option.label,unit:'',unitLabel:''})}
-    options={[...((base.data?.buildings??[]) as Row[]).map(b=>({value:String(b.id),label:String((isAr?b.name:b.name_en)??''),keywords:[b.name,b.name_en,b.district].filter(Boolean).join(' '),description:t(`${b.units} وحدة · ${b.available} متاحة`,`${b.units} units · ${b.available} available`),disabled:!Number(b.available)})),...(Number(base.data?.unbuilt)>0?[{value:NO_BUILDING,label:t('وحدات بلا مبنى','Units without a building'),description:t(`${base.data?.unbuilt} متاحة`,`${base.data?.unbuilt} available`)}]:[])]}
+    options={[...((base.data?.buildings??[]) as Row[]).map(b=>({value:String(b.id),label:String((isAr?b.name:b.name_en)??''),keywords:[b.name,b.name_en,b.district].filter(Boolean).join(' '),description:Number(b.available)?t(`${b.units} وحدة · ${b.available} متاحة`,`${b.units} units · ${b.available} available`):t(`${b.units} وحدة · لا وحدة متاحة`,`${b.units} units · none available`),disabled:!Number(b.available)})),...(Number(base.data?.unbuilt)>0?[{value:NO_BUILDING,label:t('وحدات بلا مبنى','Units without a building'),description:t(`${base.data?.unbuilt} متاحة`,`${base.data?.unbuilt} available`)}]:[])]}
     placeholder={t('اختر المبنى','Choose the building')}/>
    <p className="pm-standard__note">{t('المتاحة: وحدات شاغرة ليس عليها عقد. مبنى بلا وحدة متاحة يظهر ولا يُختار.','Available: vacant units with no lease. A building with none is listed but cannot be chosen.')}</p>
   </PmCard>}
@@ -120,30 +125,32 @@ export function CreateLeaseTask({unit:presetUnit='',onClose,onOpenLease}:{/** A 
   </PmCard>}
   {at==='details'&&<PmCard title={t('التفاصيل','Details')}>
    {chosen.error&&<RevealedFailureBanner placement="in-place" message={chosen.error} attempt={1} onRetry={chosen.retry}/>}
-   {presetUnit&&unitRow&&!unitRow.available&&<p className="pm-standard__note" role="alert">{waits('details')}</p>}
-   <DatePicker label={t('يبدأ','Starts')} value={f.starts_on} onChange={starts_on=>change({starts_on})} allowPast/>
+   <FormRow><DatePicker label={t('يبدأ','Starts')} value={f.starts_on} onChange={starts_on=>change({starts_on})} allowPast/>
+   {f.period==='other'?<DatePicker label={t('ينتهي','Ends')} value={f.ends_on} onChange={ends_on=>change({ends_on})} allowPast min={f.starts_on}/>:<p>{t('ينتهي','Ends')}: <bdi>{ends?pmDay(ends,language):'—'}</bdi></p>}</FormRow>
+   <p className="pm-standard__text" aria-hidden="true"><strong>{t('المدة','Period')}</strong></p>
    <ChoiceButtons label={t('المدة','Period')} value={f.period} onChange={period=>change({period,ends_on:period==='other'?(f.ends_on||ends):f.ends_on})} options={PERIODS.map(value=>({value,label:value==='6'?t('6 أشهر','6 months'):value==='12'?t('سنة','1 year'):value==='24'?t('سنتان','2 years'):t('تاريخ آخر','Other date')}))}/>
-   {f.period==='other'?<DatePicker label={t('ينتهي','Ends')} value={f.ends_on} onChange={ends_on=>change({ends_on})} allowPast min={f.starts_on}/>:<p>{t('ينتهي','Ends')}: <bdi>{ends?pmDay(ends,language):'—'}</bdi></p>}
-   <PmMoneyField label={t('الإيجار السنوي','Yearly rent')} value={f.annual_rent} onChange={annual_rent=>change({annual_rent})} required hint={unitRow?.last_rent!=null&&f.annual_rent===String(unitRow.last_rent)?t('من آخر عقد للوحدة؛ يمكنك تغييره.','From the unit’s latest lease; you can change it.'):leaseMoneyWords(f.annual_rent,language)} validate={value=>leaseMoneyValid(value,true)?undefined:t('اكتب إيجاراً سنوياً موجباً بدقة هللة.','Write a positive yearly rent with halala precision.')}/>
-   <ChoiceButtons label={t('الدفع','Paid')} value={f.payment_cycle} onChange={payment_cycle=>change({payment_cycle})} options={Object.keys(CYCLES).map(value=>({value,label:word(CYCLES,value,isAr)}))}/>
+   <FormRow><PmMoneyField label={t('الإيجار السنوي','Yearly rent')} value={f.annual_rent} onChange={annual_rent=>change({annual_rent})} required hint={unitRow?.last_rent!=null&&f.annual_rent===String(unitRow.last_rent)?t('من آخر عقد للوحدة؛ يمكنك تغييره.','From the unit’s latest lease; you can change it.'):leaseMoneyWords(f.annual_rent,language)} validate={value=>leaseMoneyValid(value,true)?undefined:t('اكتب إيجاراً سنوياً موجباً بدقة هللة.','Write a positive yearly rent with halala precision.')}/>
+   <PmMoneyField label={t('التأمين (اختياري)','Deposit (optional)')} value={f.deposit} onChange={deposit=>change({deposit})} validate={value=>leaseMoneyValid(value)?undefined:t('اكتب المبلغ بدقة هللة.','Write the amount with halala precision.')}/></FormRow>
+   <p className="pm-standard__text" aria-hidden="true"><strong>{t('يُدفع الإيجار','Rent is paid')}</strong></p>
+   <ChoiceButtons label={t('يُدفع الإيجار','Rent is paid')} value={f.payment_cycle} onChange={payment_cycle=>change({payment_cycle})} options={Object.keys(CYCLES).map(value=>({value,label:word(CYCLES,value,isAr)}))}/>
    {each&&<p role="status">{t('كل دفعة','Each payment')}: <bdi>{money(Number(each),language)}</bdi> · {t(`${PER_YEAR[f.payment_cycle]} دفعات في السنة`,`${PER_YEAR[f.payment_cycle]} payments a year`)}</p>}
-   <PmMoneyField label={t('التأمين (اختياري)','Deposit (optional)')} value={f.deposit} onChange={deposit=>change({deposit})} validate={value=>leaseMoneyValid(value)?undefined:t('اكتب المبلغ بدقة هللة.','Write the amount with halala precision.')}/>
    <Button tone="secondary" onClick={()=>change({more:!f.more})} aria-expanded={f.more}>{f.more?t('إخفاء التفاصيل الإضافية','Hide more details'):t('تفاصيل إضافية (اختياري)','More details (optional)')}</Button>
    {f.more&&<>
-    <TextField label={t('رقم العقد (اختياري)','Lease number (optional)')} value={f.number} onChange={number=>change({number})} maxLength={40} hint={t('يُرقَّم تلقائياً إن تركته فارغاً.','Numbered automatically if left empty.')}/>
-    <PmMoneyField label={t('رسوم الخدمات السنوية (اختياري)','Yearly service charge (optional)')} value={f.service_charge} onChange={service_charge=>change({service_charge})} validate={value=>leaseMoneyValid(value)?undefined:t('اكتب المبلغ بدقة هللة.','Write the amount with halala precision.')}/>
-    <TextField label={t('الضريبة % (اختياري)','VAT % (optional)')} value={f.vat_percent} onChange={vat_percent=>change({vat_percent})} inputMode="decimal"/>
+    <FormRow><TextField label={t('رقم العقد (اختياري)','Lease number (optional)')} value={f.number} onChange={number=>change({number})} maxLength={40} hint={t('يُرقَّم تلقائياً إن تركته فارغاً.','Numbered automatically if left empty.')}/>
+    {showEjar?<TextField label={t('رقم إيجار (اختياري)','Ejar number (optional)')} value={f.ejar_number} onChange={ejar_number=>change({ejar_number})} maxLength={30} hint={t('يُسجّل عند اعتماد العقد في نفس الحفظ.','Recorded when the lease is approved in the same save.')}/>:<span/>}</FormRow>
+    <FormRow><PmMoneyField label={t('رسوم الخدمات السنوية (اختياري)','Yearly service charge (optional)')} value={f.service_charge} onChange={service_charge=>change({service_charge})} validate={value=>leaseMoneyValid(value)?undefined:t('اكتب المبلغ بدقة هللة.','Write the amount with halala precision.')}/>
+    <TextField label={t('الضريبة % (اختياري)','VAT % (optional)')} value={f.vat_percent} onChange={vat_percent=>change({vat_percent})} inputMode="decimal"/></FormRow>
     <TextField label={t('ملاحظة على الشروط (اختياري)','Note on the terms (optional)')} value={f.terms_note} onChange={terms_note=>change({terms_note})} textarea maxLength={2000}/>
-    {showEjar&&<TextField label={t('رقم إيجار (اختياري)','Ejar number (optional)')} value={f.ejar_number} onChange={ejar_number=>change({ejar_number})} maxLength={30} hint={t('يُسجّل عند اعتماد العقد في نفس الحفظ.','Recorded when the lease is approved in the same save.')}/>}
    </>}
   </PmCard>}
   {at==='review'&&<PmCard title={t('المراجعة','Review')}>
-   <dl className="pm-standard__grid">{([[t('المستأجر','Tenant'),f.partyLabel||'—'],[t('المبنى','Building'),buildingName||t('بلا مبنى','No building')],[t('الوحدة','Unit'),unitName||'—'],[t('يبدأ','Starts'),pmDay(f.starts_on,language)],[t('ينتهي','Ends'),ends?pmDay(ends,language):'—'],[t('الإيجار السنوي','Yearly rent'),f.annual_rent?money(Number(f.annual_rent),language):'—'],[t('الدفع','Paid'),word(CYCLES,f.payment_cycle,isAr)+(each?' · '+money(Number(each),language):'')],[t('التأمين','Deposit'),f.deposit?money(Number(f.deposit),language):'—'],
-    ...(f.number.trim()?[[t('رقم العقد','Lease number'),f.number.trim()]]:[]),...(f.service_charge.trim()?[[t('رسوم الخدمات','Service charge'),money(Number(f.service_charge),language)]]:[]),...(f.vat_percent.trim()?[[t('الضريبة','VAT'),f.vat_percent.trim()+'%']]:[]),...(showEjar&&f.ejar_number.trim()?[[t('رقم إيجار','Ejar number'),f.ejar_number.trim().toUpperCase()]]:[])] as [string,string][]).map(([label,value])=><div key={label}><dt>{label}</dt><dd><bdi>{value}</bdi></dd></div>)}</dl>
+   <dl className="pm-standard__grid">{([[t('المستأجر','Tenant'),f.partyLabel||'—'],[t('المبنى','Building'),buildingName||t('بلا مبنى','No building')],[t('الوحدة','Unit'),unitName||'—'],[t('يبدأ','Starts'),pmDay(f.starts_on,language)],[t('ينتهي','Ends'),ends?pmDay(ends,language):'—'],[t('الإيجار السنوي','Yearly rent'),f.annual_rent?money(Number(f.annual_rent),language):'—'],[t('يُدفع الإيجار','Rent is paid'),word(CYCLES,f.payment_cycle,isAr)+(each?' · '+money(Number(each),language):'')],[t('التأمين','Deposit'),f.deposit?money(Number(f.deposit),language):'—'],
+    ...(f.number.trim()?[[t('رقم العقد','Lease number'),f.number.trim()]]:[]),...(f.service_charge.trim()?[[t('رسوم الخدمات','Service charge'),money(Number(f.service_charge),language)]]:[]),...(f.vat_percent.trim()?[[t('الضريبة','VAT'),f.vat_percent.trim()+'%']]:[]),...(showEjar&&f.ejar_number.trim()?[[t('رقم إيجار','Ejar number'),f.ejar_number.trim().toUpperCase()]]:[])] as [string,string][]).map(([label,value],i)=>{const goto=steps.findIndex(([name])=>name===(i===0?'tenant':i===1?'building':i===2?'unit':'details'));const target=goto<0?steps.findIndex(([name])=>name==='details'):goto;return <div key={label}><dt>{label}</dt><dd><bdi>{value}</bdi> <Button tone="quiet" aria-label={t('تغيير: ','Change: ')+label} onClick={()=>change({step:target})}>{t('تغيير','Change')}</Button></dd></div>;})}</dl>
    {!!f.terms_note.trim()&&<p className="pm-standard__text">{f.terms_note}</p>}
    {reviewWaits&&<p className="pm-standard__note" role="alert">{reviewWaits}</p>}
    <p className="pm-standard__note">{can.approve?t('يُنشأ العقد ويُعتمد في نفس الحفظ. إن لم تسمح اتفاقية الإدارة بالتوقيع لهذه الوحدة، يُنشأ وينتظر الاعتماد.','The lease is created and approved in the same save. If the management agreement does not let the office sign for this unit, it is created and waits for approval.'):t('يُنشأ العقد وينتظر اعتماد من يملك صلاحية اعتماد العقود.','The lease is created and waits for someone who can approve leases.')}</p>
   </PmCard>}
+  {f.step>0&&<div className="pm-standard__actions"><Button tone="secondary" onClick={()=>change({step:f.step-1})}>{t('رجوع إلى: ','Back to: ')+t(steps[f.step-1]![1],steps[f.step-1]![2])}</Button></div>}
   </fieldset></StandardForm>
  </ScreenState></div></TaskPage>;
 }

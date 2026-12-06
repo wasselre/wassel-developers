@@ -178,6 +178,7 @@ await check('create with the approval key: no enquiry or application, approved i
   assert.deepEqual(parties.map((p) => [p.party_id, p.role]), [[S.t1, 'tenant']]);
   const o = await call(U.boss, 'app_pm_lease_create_options', null, S.u1);
   assert.equal(o.unit.my_latest_lease.id, res.id, 'the caller\'s own latest lease on the unit, for a lost reply');
+  assert.equal(o.unit.my_latest_lease.party_id, S.t1, 'with its tenant, so a lost reply is matched to the same tenant');
   assert.equal(o.unit.available, false);
   assert.equal(Number(o.buildings.find((x) => x.id === S.b).available), 2);
 });
@@ -198,6 +199,7 @@ await check('the unit checks refuse in plain codes: taken, being prepared, not v
   assert.equal(await refusal(U.boss, 'app_pm_lease_create', { ...base, pm_unit_id: S.u3, number: 'l-draft-2' }), 'lease_number_taken');
   assert.equal(await scalar('select count(*) from app_pm_leases where pm_unit_id = $1', [S.u3]), 0, 'a refusal saves nothing');
   assert.equal(await refusal(U.none, 'app_pm_lease_create', { ...base, pm_unit_id: S.u3 }), 'permission_required');
+  await without('leasing_agent', 'pm.leasing.view', async () => assert.equal(await refusal(U.leasing, 'app_pm_lease_create', { ...base, pm_unit_id: S.u3 }), 'permission_required'));
 });
 
 await check('where approval is refused for the unit (no signing authority), the lease is created and waits for approval', async () => {
@@ -239,6 +241,88 @@ await check('two creates in a row on one unit: the second is refused, so a lost 
   const o = await call(U.leasing, 'app_pm_lease_create_options', null, unit);
   assert.equal(o.unit.my_latest_lease.id, first.id);
   assert.equal(await scalar('select count(*) from app_pm_leases where pm_unit_id = $1', [unit]), 1);
+});
+
+await check('the rent schedule is made on approval when rent is on: same save, a waiting lease approved later, never twice; off, none', async () => {
+  const dues = async (lease) => Number(await scalar("select count(*) from app_pm_dues where lease_id = $1 and kind = 'rent' and cancelled_at is null", [lease]));
+  const newUnit = async (label) => { const id = (await call(U.boss, 'app_pm_property_action', 'unit_save', { label, building_id: S.b, manager_user_id: U.mgr1 })).id;
+    await db.query(`update app_pm_units set occupancy = 'vacant' where id = $1`, [id]);
+    await call(U.boss, 'app_pm_property_action', 'ownership_add', { pm_unit_id: id, party_id: S.owner, share: '100', effective_from: '2026-01-01' });
+    await db.query('insert into app_pm_agreement_units(agreement_id, pm_unit_id) values ($1, $2)', [S.a, id]);
+    return id; };
+  const body = (unit) => ({ pm_unit_id: unit, party_id: S.t1, starts_on: day(5), ends_on: day(369), annual_rent: '48000', payment_cycle: 'quarterly' });
+  // Rent off (the default): approved, no schedule.
+  const offUnit = await newUnit('Sched off');
+  const off = await call(U.boss, 'app_pm_lease_create', body(offUnit));
+  assert.equal(off.status, 'approved', 'fixture: the new unit is under the signing agreement'); assert.equal(await dues(off.id), 0);
+  await call(U.boss, 'app_pm_settings_save', { rent_enabled: true, rent_rules_note: 'Posting rules approved by the accountant (fixture)' });
+  const onUnit = await newUnit('Sched on');
+  const on = await call(U.boss, 'app_pm_lease_create', body(onUnit));
+  assert.equal(on.status, 'approved'); assert.equal(await dues(on.id), 4, 'four quarterly rent dues in the same save');
+  await call(U.boss, 'app_pm_rent_action', 'schedule', { lease_id: on.id });
+  assert.equal(await dues(on.id), 4, 'making it again repeats nothing');
+  // A waiting lease (no approval key) gets its schedule when someone approves it.
+  const waitUnit = await newUnit('Sched wait');
+  const run = async () => {
+    const w = await call(U.leasing, 'app_pm_lease_create', body(waitUnit));
+    assert.equal(w.status, 'submitted'); assert.equal(await dues(w.id), 0);
+    await call(U.boss, 'app_pm_leasing_action', 'version_approve', { lease_id: w.id });
+    assert.equal(await dues(w.id), 4, 'the schedule follows the later approval');
+  };
+  if (await holds('leasing_agent', 'pm.leases.approve')) await without('leasing_agent', 'pm.leases.approve', run); else await run();
+});
+
+await check('an approved amendment replaces only dues with nothing on them in an open month; money and closed months stay', async () => {
+  const lease = await scalar(`select id from app_pm_leases where pm_unit_id = (select id from app_pm_units where label = 'Sched on')`);
+  const rent = async () => q(`select id, period_from::text pf, amount::text amount, cancelled_at is not null gone from app_pm_dues
+    where lease_id = $1 and kind = 'rent' order by period_from, created_at`, [lease]);
+  const before = (await rent()).filter((d) => !d.gone);
+  assert.equal(before.length, 4, 'fixture: four quarterly dues');
+  const [d1, d2, d3, d4] = before;
+  // d2 has money on it (a credit allocated; the due's own counter is left at 0 so only the allocation guards it);
+  // d3 falls in a closed month.
+  await db.query('insert into app_pm_allocations(due_id, amount) values ($1, 100)', [d2.id]);
+  const ws_ = await scalar('select workspace_id from app_pm_leases where id = $1', [lease]);
+  await db.query(`insert into app_pm_periods(workspace_id, period, status) values ($1, to_char($2::date, 'YYYY-MM'), 'closed')`, [ws_, d3.pf]);
+  const terms = await q('select starts_on::text s, ends_on::text e from app_pm_lease_versions where lease_id = $1 order by version_no desc limit 1', [lease]);
+  await call(U.boss, 'app_pm_leasing_action', 'version_save', { lease_id: lease, starts_on: terms[0].s, ends_on: terms[0].e, annual_rent: '60000', payment_cycle: 'quarterly', reason: 'Rent changes (fixture)' });
+  await call(U.boss, 'app_pm_leasing_action', 'version_submit', { lease_id: lease });
+  await call(U.boss, 'app_pm_leasing_action', 'version_approve', { lease_id: lease });
+  const after = await rent(), live = after.filter((d) => !d.gone), byId = Object.fromEntries(after.map((d) => [d.id, d]));
+  assert.equal(byId[d2.id].gone, false, 'the due with money on it stays'); assert.equal(byId[d2.id].amount, d2.amount, 'and keeps its amount');
+  assert.equal(byId[d3.id].gone, false, 'the due in a closed month stays'); assert.equal(byId[d3.id].amount, d3.amount);
+  assert.equal(byId[d1.id].gone, true, 'an untouched due in an open month is replaced'); assert.equal(byId[d4.id].gone, true);
+  assert.equal(live.length, 4, 'one live due per period');
+  assert.deepEqual(live.filter((d) => d.pf === d1.pf || d.pf === d4.pf).map((d) => d.amount), ['15000.00', '15000.00'], 'replaced at the new rent');
+  await db.query(`delete from app_pm_periods where workspace_id = $1`, [ws_]);
+});
+
+await check('the People list is faster but shows exactly what pm_party_visible and pm_party_row give, for every scope', async () => {
+  // A unit managed by the property manager, a person added by the leasing agent, an enquiry assigned to the accountant.
+  await db.query('update app_pm_units set manager_user_id = $1 where id = $2', [U.mgr1, S.u1]);
+  await db.query(`insert into app_pm_parties(workspace_id, kind, name_ar, created_by) values ($1, 'person', 'أضافه الوكيل', $2)`, [await ws('property'), U.leasing]);
+  const setScope = async (roleKey, scope) => db.query(`update app_workspace_role_permissions set scope = $3 where role_id = $1 and permission_key = $2`, [await roleId(roleKey), 'pm.parties.view', scope]);
+  const compare = async (user, label) => {
+    if (await refusal(user, 'app_pm_parties', {}, 500, 0)) return;
+    const got = await call(user, 'app_pm_parties', {}, 500, 0);
+    const want = await sqlAs(user, `select coalesce(jsonb_agg(app_private.pm_party_row(p) order by app_private.pm_party_name(p), p.id), '[]') v,
+      count(*)::int n from public.app_pm_parties p where p.workspace_id = app_private.pm_ws() and p.status = 'active' and app_private.pm_party_visible(p)`);
+    assert.equal(got.total, want[0].n, `${label}: total`);
+    assert.deepEqual(got.parties, want[0].v, `${label}: rows`);
+    for (const role of ['owner', 'tenant']) {
+      const byRole = await call(user, 'app_pm_parties', { role }, 500, 0);
+      assert.deepEqual(byRole.parties.map((r) => r.id), want[0].v.filter((r) => r.roles.includes(role)).map((r) => r.id), `${label}: ${role} filter`);
+    }
+  };
+  for (const scope of ['all', 'team', 'own']) {
+    for (const roleKey of ['property_manager', 'leasing_agent', 'accountant']) await setScope(roleKey, scope);
+    for (const [name, user] of Object.entries(U)) await compare(user, `${name} ${scope}`);
+    if (scope === 'own') {
+      const all = (await call(U.boss, 'app_pm_parties', {}, 500, 0)).total, mine = await call(U.leasing, 'app_pm_parties', {}, 500, 0);
+      assert.ok(mine.total < all && mine.parties.some((r) => r.name_ar === 'أضافه الوكيل'), 'own scope narrows the list and keeps people the agent added');
+    }
+  }
+  for (const roleKey of ['property_manager', 'leasing_agent', 'accountant']) await setScope(roleKey, 'all');
 });
 
 await check('the new functions are not open to anonymous callers', async () => {

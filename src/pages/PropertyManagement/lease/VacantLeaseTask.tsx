@@ -96,7 +96,7 @@ function VacantLeaseForm({unit,onClose,onMissing,onChooseOther}:{unit:string;onC
  const step=f.step,last=step===3,waits=last?reviewWaits:stepWaits(step);
  return <TaskPage title={t('طلب تأجير من وحدة شاغرة','Leasing request from a vacant unit')} onClose={onClose} closeBlocked={send.busy}
   primary={data?{label:last?t('إرسال طلب التأجير للاعتماد','Send the leasing request for approval'):t('التالي','Next'),busy:send.busy,disabledReason:waits,onClick:async()=>{if(!form.check())return;if(last)await submit();else change({step:step+1});}}:undefined}
-  secondary={data&&step>0?{label:t('السابق','Back'),onClick:()=>change({step:step-1})}:undefined}>
+>
  <div className="pm-standard"><ScreenState status={data?'ready':prefill.error?pmNoAccess(prefill.error)?'no-access':'failed':'loading'} loading={{variant:'record-body'}} noAccess={{message:t('تحتاج صلاحية بدء طلب تأجير من وحدة شاغرة.','You need the permission to start a leasing request from a vacant unit.')}} failed={{message:prefill.error,onRetry:prefill.retry}}>
   <StepBar label={t('خطوات الطلب','Request steps')} steps={STEPS.map(([ar,en])=>t(ar,en))} current={step}/>
   {send.error&&<RevealedFailureBanner message={send.error} attempt={send.attempt} onClose={send.clear} onRetry={submit}/>}
@@ -130,6 +130,7 @@ function VacantLeaseForm({unit,onClose,onMissing,onChooseOther}:{unit:string;onC
    {reviewWaits&&<p className="pm-standard__note" role="alert">{reviewWaits}</p>}
    <p className="pm-standard__note">{t('يُرسل طلب تأجير للاعتماد. بعد اعتماده تُنشأ مسودة العقد كالمعتاد، ثم الاعتماد ورقم إيجار.','This sends a leasing request for approval. Once approved, the lease draft is created as usual, then its approval and Ejar number.')}</p>
   </PmCard>}
+  {data&&step>0&&<div className="pm-standard__actions"><Button tone="secondary" onClick={()=>change({step:step-1})}>{t('رجوع إلى: ','Back to: ')+t(STEPS[step-1]![0],STEPS[step-1]![1])}</Button></div>}
   </fieldset></StandardForm>
  </ScreenState></div></TaskPage>;
 }

@@ -180,6 +180,14 @@ async function checkActiveLease(page, origin, width, lang) {
   const lateText = (await lateChip.textContent()) || '';
   if (!(lang === 'ar' ? /متأخرة \d+ (أيام|يوماً)|متأخرة يوم/ : /\d+ days? late/).test(lateText)) throw new Error(`${label}: the late due does not say its days late: «${lateText}»`);
   await checkBasics(page, label, width, 1);
+  // The schedule's table scrolls inside its card: no row button and no main button leaves the screen (P10.3, F7).
+  const outside = await page.evaluate(() => [...document.querySelectorAll('.pm-lease__schedule button, button[data-tone="main"]')]
+    .filter((el) => el.getClientRects().length).map((el) => el.getBoundingClientRect())
+    .filter((r) => r.left < -1 || r.right > window.innerWidth + 1).length);
+  if (outside) throw new Error(`${label}: ${outside} schedule or main buttons are off the screen`);
+  // Record links are never underlined (B1.2, owner 6 Dec).
+  const underlined = await page.evaluate(() => [...document.querySelectorAll('.pm-record-link')].filter((el) => getComputedStyle(el).textDecorationLine.includes('underline')).length);
+  if (underlined) throw new Error(`${label}: ${underlined} record links are underlined`);
   // On a running lease the one main button is recording a payment, never ending the lease.
   const mainText = (await page.locator('button[data-tone="main"]:visible').first().textContent()) || '';
   if (!mainText.includes(t('Record payment', 'تسجيل دفعة'))) throw new Error(`${label}: the main button is «${mainText}», expected Record payment`);
@@ -312,18 +320,23 @@ async function checkCreate(page, origin, width, lang) {
   const endText = await page.getByText(new RegExp(t('Ends', 'ينتهي') + ':')).first().textContent();
   if (!/2027/.test(endText)) throw new Error(`${label}: the end day is not shown: ${endText}`);
   await checkBasics(page, `${label}-details`, width, 1);
+  // Back is a step back that keeps what was chosen, not a close (UI-R1-01); the header still closes.
+  await page.getByRole('button', { name: new RegExp(t('Back to: Unit', 'رجوع إلى: الوحدة')) }).click();
+  await page.locator('[data-picker-trigger]:visible').first().waitFor();
+  if (!/102/.test(await page.locator('[data-picker-trigger]:visible').first().textContent())) throw new Error(`${label}: Back lost the chosen unit`);
+  if ((await calls(page, 'close')).length) throw new Error(`${label}: Back closed the task`);
+  await main().click();
+  await page.getByText(new RegExp(t('Each payment', 'كل دفعة'))).first().waitFor();
   await main().click();
   await checkBasics(page, `${label}-review`, width, 1);
   await main().click();
-  await page.getByRole('heading', { name: t('The lease is created and approved', 'أُنشئ العقد واعتُمد'), exact: true }).waitFor({ state: 'visible', timeout: 5000 });
+  await page.waitForFunction(() => window.pmLeaseCalls.some((c) => c.name === 'openLease'), null, { timeout: 5000 });
   const sent = await calls(page, 'createLease');
   if (sent.length !== 1) throw new Error(`${label}: expected one create, sent ${sent.length}`);
   const p = sent[0].args[0];
   if (p.pm_unit_id !== 'u2' || p.party_id !== 'pt' || p.annual_rent !== '90000' || p.payment_cycle !== 'quarterly' || !/^2027-/.test(p.ends_on)) throw new Error(`${label}: wrong lease ${JSON.stringify(p)}`);
   if ((await calls(page, 'leasingAction')).length || (await calls(page, 'requestFromUnit')).length) throw new Error(`${label}: an enquiry or application was made`);
-  await checkBasics(page, `${label}-sent`, width, 1);
-  await main().click(); // Open the lease: the finished draft is cleared
-  if (!(await calls(page, 'openLease')).length) throw new Error(`${label}: Open the lease goes nowhere`);
+  if ((await calls(page, 'openLease'))[0]?.args[0] !== 'new-1') throw new Error(`${label}: the new lease record does not open`);
   // From a vacant unit, with the reply lost and no approval key: three steps, saved once, waiting for approval.
   await open(page, origin, width, `view=create&unit=u2&lost=1&deny=pm.leases.approve&lang=${lang}`);
   await ready(page);
@@ -331,16 +344,14 @@ async function checkCreate(page, origin, width, lang) {
   await page.getByRole('combobox').fill('SY');
   await page.getByRole('option', { name: /مستأجر تجريبي SYNTHETIC/ }).click();
   for (let i = 0; i < 3; i++) await main().click();
-  await page.getByRole('heading', { name: t('The lease is created and waits for approval', 'أُنشئ العقد وينتظر الاعتماد'), exact: true }).waitFor({ state: 'visible', timeout: 5000 });
+  await page.waitForFunction(() => window.pmLeaseCalls.some((c) => c.name === 'openLease'), null, { timeout: 5000 });
   if ((await calls(page, 'createLease')).length !== 1) throw new Error(`${label}: a lost reply sent the lease twice`);
-  if (!(await page.getByText(t('we confirmed the lease was saved once', 'تأكدنا أن العقد حُفظ مرة واحدة')).count())) throw new Error(`${label}: the lost reply is not explained`);
-  await checkBasics(page, `${label}-lost`, width, 1);
-  await main().click();
+  if ((await calls(page, 'openLease'))[0]?.args[0] !== 'new-1') throw new Error(`${label}: the lease saved before the lost reply does not open`);
   // Without the key the task says so.
   await open(page, origin, width, `view=create&deny=pm.leasing.create_lease&fail=options&lang=${lang}`);
   await page.waitForTimeout(300);
   await checkBasics(page, `${label}-failed`, width, 0);
-  console.log(`ok PM-LEASE-CREATE-1 ${width}-${lang}: tenant (add in place), building with counts, available units only, details with end day and payment, created once and approved; from a unit, lost reply saved once and waiting for approval`);
+  console.log(`ok PM-LEASE-CREATE-1 ${width}-${lang}: tenant (add in place), building with counts, available units only, details with end day and payment, created once and its record opened; from a unit, a lost reply saved once and the same lease opened`);
 }
 
 async function checkStates(page, origin, width, lang) {

@@ -315,15 +315,31 @@ tenant, details, review; people without the key still get the leasing-request fo
   typed, the lease is numbered `L-<year>-<n>`.
 - **Unchanged**: approval, the Ejar number, recording payments, payouts and the repair limit work as before. No
   message is sent. The enquiry, viewing and application pipeline stays for leads.
+- **Rent schedule on approval**: `pm_version_approve` now makes the rent schedule (`pm_dues_generate`, which skips
+  periods that exist and replaces unpaid dues of older versions) whenever a version is approved in the app and rent
+  is switched on, so a lease approved in the task, a waiting lease approved later and an approved amendment all have
+  their dues at once. Imported versions are left out: historic leases arrive with their opening balances.
+- **Amendments keep money and closed months**: replacing an older version's dues skips any due with an allocation
+  (receipt or credit) not reversed, an open dispute, or a due or posting month that is closed; a kept due keeps its
+  period, so no second due is made for it.
+- **Numbering**: the automatic `L-<year>-<n>` is chosen under a per-workspace advisory lock, so two creates on different
+  units never pick the same number.
+- **People list speed** (deployed check, 6 Dec): `app_pm_parties` reads the scope, the person, their team and the units
+  they manage once per call instead of per person (2.6-3.6 s for 182 people had reached the 8 s limit under load).
+  `pm_party_visible` stays for single reads; a change to one must be made to both. Rows are built by
+  `pm_party_json`, which `pm_party_row` also uses.
+- **After the save**: a lease approved cleanly opens its record at once. A lease left waiting (or whose Ejar number
+  was not recorded) shows a result card that says why and who can approve. Both functions also need
+  `pm.leasing.view`.
 - **A lost reply**: before saving, the task notes the person's own latest lease on the unit; if the reply is lost it
-  reads that again, and a new lease there is taken as the saved one, so nothing is created twice.
+  reads that again, and a new lease there for the same tenant is taken as the saved one, so nothing is created twice.
 - **Leasing list**: enquiries, viewings, applications and leases are one list with a Stage column. The four stages
   are filter chips with counts (All first); status chips appear for enquiries and applications to holders of
   `pm.leasing.request_views`. «إنشاء عقد» and «استفسار» do not change with the filter. A record address with a plain
   id still opens a lease, or the record of the stage the address names (`pm-leasing-view=viewings`).
 - **Add in place**: the tenant picker offers «إضافة» to holders of `pm.parties.manage`; it adds the person by name
   to People.
-- **Checks**: `scripts/test-pm-lease-create-database.mjs` (10 checks on the real migrations),
+- **Checks**: `scripts/test-pm-lease-create-database.mjs` (11 checks on the real migrations),
   `src/pages/PropertyManagement/lease/createLease.test.ts`, and `PM-LEASE-CREATE-1` in
   `scripts/product/rendered/pm-lease.mjs` (`?view=create`); the leasing subsets of `property.mjs` follow the chips.
 

@@ -212,6 +212,12 @@ await check('M06 Today: figures and cards follow the reader\'s rent scope; payou
   assert.equal(n(boss.late_rent.count), n(boss.money.late_leases));
   assert.ok(n(boss.money.due_month) >= n(boss.money.collected_month));
   assert.ok(boss.money.payable_owners !== null, 'the Manager sees finance');
+  // BW-R1-01: what can be paid now, as Finance shows it (after uncollected rent, reserve and the proposed payout), never the book balance.
+  const owners = (await call(U.acct, 'app_pm_finance', {})).owners;
+  const canPay = owners.reduce((s, o) => s + n(o.position?.available), 0);
+  const books = owners.reduce((s, o) => s + n(o.position?.payable), 0);
+  assert.equal(n(boss.money.payable_owners), canPay, 'Today shows the owners\' available position');
+  assert.ok(n(boss.money.payable_owners) < books, 'the proposed payout and uncollected rent are not counted as payable');
   assert.equal(n(boss.receipts.count), 1);
   assert.equal(n(boss.receipts.total), 500);
   for (const row of boss.late_rent.rows) assert.ok(row.tenant?.name && row.since, 'each late line names the tenant and since when');
@@ -263,7 +269,7 @@ await check('M08 the reads write nothing', async () => {
   const after = await q(`select (select count(*) from app_pm_log) a, (select count(*) from app_pm_allocations) b, (select count(*) from app_pm_journals) c,
     (select coalesce(sum(allocated),0) from app_pm_dues) d`);
   assert.deepEqual(after, before);
-  for (const fn of ['app_pm_today_money()', 'app_pm_rent_accounts()', 'app_pm_rent_followups(uuid)', 'app_pm_rent_receipt_document(uuid)']) {
+  for (const fn of ['app_pm_today_money()', 'app_pm_rent_accounts(uuid)', 'app_pm_rent_followups(uuid)', 'app_pm_rent_receipt_document(uuid)']) {
     assert.equal(await scalar(`select provolatile from pg_proc where oid = 'public.${fn}'::regprocedure`), 's', fn + ' is STABLE');
   }
   assert.equal(await scalar(`select has_function_privilege('anon', 'public.app_pm_rent_contact_log(jsonb)', 'execute')`), false);

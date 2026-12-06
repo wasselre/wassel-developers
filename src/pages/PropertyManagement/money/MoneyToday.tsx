@@ -14,6 +14,7 @@ import {ScreenState} from '@/components/ui/standard/States';
 import {money} from '@/components/ui/standard/format';
 import {usePmLoad} from '../parts';
 import {PmCard,pmDay,pmMoment,usePmText} from '../standardPm';
+import {leaseOverdue as leaseOverdueAmount} from './rentViews';
 import {PmLink,leaseRentHref,rentStatusHref,settlementHref,settlementsHref,tenantHref,unitHref} from './links';
 import './money.css';
 
@@ -33,8 +34,9 @@ export function MoneyFigures({money:m}:{money:Row}){
 }
 
 export function LateRentCard({part}:{part:Row}){
- const {t,language}=usePmText(),rows=(part.rows??[]) as Row[],count=amount(part.count);
- return <PmCard title={t('إيجار متأخر','Late rent')} actions={<span className="pm-standard__top-tools"><Count value={count}/><CardButton to={rentStatusHref('late')} label={t('حصّل الآن','Collect now')}/></span>}>
+ const {t,language}=usePmText(),rows=(part.rows??[]) as Row[],count=amount(part.count),canRecord=useHas('property','pm.rent.record');
+ // The button names the step only for someone who can take it; anyone else opens the same list (BW-R1-03).
+ return <PmCard title={t('إيجار متأخر','Late rent')} actions={<span className="pm-standard__top-tools"><Count value={count}/><CardButton to={rentStatusHref('late')} label={canRecord?t('حصّل الآن','Collect now'):t('افتح التحصيل','Open Collections')}/></span>}>
   {count?<ul className="pm-money__lines">{rows.map(row=>{const tenant=row.tenant as Row|null,unit=row.unit as Row|null;return <li key={String(row.lease_id)} className="pm-money__line">
    <PmLink to={tenant?.id?tenantHref(String(tenant.id)):null}>{String(tenant?.name??'—')}</PmLink><span aria-hidden="true">·</span>
    <PmLink to={unit?.id?unitHref(String(unit.id)):null}>{String(unit?.label??'—')}</PmLink><span aria-hidden="true">·</span>
@@ -45,9 +47,9 @@ export function LateRentCard({part}:{part:Row}){
 }
 
 export function ReceiptsCard({part}:{part:Row}){
- const {t,language}=usePmText(),count=amount(part.count);
- return <PmCard title={t('مقبوضات بانتظار التحقق','Payments awaiting verification')} actions={<span className="pm-standard__top-tools"><Count value={count}/><CardButton to={rentStatusHref('pending')} label={t('تحقّق الآن','Verify now')}/></span>}>
-  {count?<p className="pm-money__line"><Num>{money(amount(part.total),language)}</Num><span aria-hidden="true">·</span><span>{t('أقدمها سُجّل','Oldest recorded')} {pmMoment(part.oldest_recorded_at,language)}</span></p>:<Nothing/>}
+ const {t,language}=usePmText(),count=amount(part.count),canVerify=useHas('property','pm.rent.verify');
+ return <PmCard title={t('مقبوضات بانتظار التحقق','Payments awaiting verification')} actions={<span className="pm-standard__top-tools"><Count value={count}/><CardButton to={rentStatusHref('pending')} label={canVerify?t('تحقّق الآن','Verify now'):t('افتح التحصيل','Open Collections')}/></span>}>
+  {count?<p className="pm-money__line"><span>{t('دفعات','Payments')}: <Num>{count}</Num></span><span aria-hidden="true">·</span><Num>{money(amount(part.total),language)}</Num><span aria-hidden="true">·</span><span>{t('أقدمها سُجّل','Oldest recorded')} {pmMoment(part.oldest_recorded_at,language)}</span></p>:<Nothing/>}
  </PmCard>;
 }
 
@@ -69,7 +71,7 @@ export function MoneyToday({repairs,reloadKey}:{repairs:ReactNode;reloadKey:numb
  const {t}=usePmText(),seesMoney=useHas('property','pm.today.money'),seesLate=useHas('property','pm.today.late_rent'),seesReceipts=useHas('property','pm.today.receipts'),seesPayouts=useHas('property','pm.today.payouts'),any=seesMoney||seesLate||seesReceipts||seesPayouts;
  const read=usePmLoad(api=>any?api.todayMoney():Promise.resolve(null),[any,reloadKey]),d=read.data;
  if(!any)return <>{repairs}</>;
- if(!d)return <><ScreenState status={read.error?'failed':'loading'} loading={{variant:'list'}} failed={{message:read.error,onRetry:read.retry}}>{null}</ScreenState>{repairs}</>;
+ if(!d)return <><ScreenState status={read.error?'failed':'loading'} loading={{variant:'list'}} failed={{message:t('تعذّرت قراءة أرقام المال. بقية اليوم تعمل.','The money figures could not be read. The rest of Today still works.')+(read.error?' '+read.error:''),onRetry:read.retry}}>{null}</ScreenState>{repairs}</>;
  if(!d.rent_enabled)return <>{repairs}</>;
  const part=(key:string)=>(d[key]??null) as Row|null,m=part('money'),late=part('late_rent'),receipts=part('receipts'),payouts=part('payouts');
  return <>
@@ -80,4 +82,25 @@ export function MoneyToday({repairs,reloadKey}:{repairs:ReactNode;reloadKey:numb
   {repairs}
   {seesPayouts&&payouts&&<PayoutsCard part={payouts}/>}
  </>;
+}
+
+/**
+ * The figures at the top of Collections (BW-R1-07, the prototype's header): late, due this month with what was
+ * collected, payments awaiting verification and promises due by today. Sums of the visible leases' server values only.
+ */
+export function CollectionsFigures({leases,accounts,today}:{leases:Row[];accounts:Map<string,Row>;today:string}){
+ const {t,language}=usePmText();let late=0,lateLeases=0,due=0,paid=0,pending=0,promises=0;
+ for(const lease of leases){
+  const account=accounts.get(String(lease.id))??null,overdue=leaseOverdueAmount(lease);
+  if(overdue>0){late+=overdue;lateLeases++;}
+  due+=amount(account?.month_due);paid+=amount(account?.month_paid);pending+=amount(account?.pending_count);
+  const promise=(account?.promise??null) as Row|null;if(promise&&today&&String(promise.promised_on??'').slice(0,10)<=today)promises++;
+ }
+ const percent=due>0?Math.round(paid/due*100):null;
+ return <dl className="pm-money__figures" aria-label={t('أرقام التحصيل','Collections figures')}>
+  <div className="pm-money__figure"><dt>{t('متأخر','Late')}</dt><dd className={late?'pm-money__late':undefined}><Num>{money(late,language)}</Num></dd><p className="pm-money__figure-note">{t('عقود متأخرة','Leases late')}: <Num>{lateLeases}</Num></p></div>
+  <div className="pm-money__figure"><dt>{t('مستحق هذا الشهر','Due this month')}</dt><dd><Num>{money(due,language)}</Num></dd>{percent!==null&&<p className="pm-money__figure-note">{t('سُدّد منه','Paid of it')}: <Num>{percent+'%'}</Num></p>}</div>
+  <div className="pm-money__figure"><dt>{t('بانتظار التحقق','Awaiting verification')}</dt><dd><Num>{pending}</Num></dd><p className="pm-money__figure-note">{t('دفعات','payments')}</p></div>
+  <div className="pm-money__figure"><dt>{t('وعود حلّ موعدها','Promises due')}</dt><dd><Num>{promises}</Num></dd><p className="pm-money__figure-note">{t('حتى اليوم','by today')}</p></div>
+ </dl>;
 }

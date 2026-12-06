@@ -114,9 +114,11 @@ BEGIN
         'late_total', coalesce((SELECT sum((v.balance->>'overdue')::numeric) FROM v WHERE v.status IN ('active', 'ended', 'terminated')), 0),
         'late_leases', (SELECT count(*) FROM v WHERE v.status IN ('active', 'ended', 'terminated') AND (v.balance->>'overdue')::numeric > 0),
         'due_month', month.due, 'collected_month', month.paid,
-        'payable_owners', CASE WHEN app_private.pm_holds('pm.finance.view') THEN coalesce((SELECT sum(jl.credit - jl.debit)
-          FROM public.app_pm_journal_lines jl JOIN public.app_pm_journals j ON j.id = jl.journal_id
-          WHERE j.workspace_id = ws AND jl.account = 'owner_payable'), 0) END)
+        -- What can be paid to owners now, as Finance shows it ("Can be paid now"): each owner's position after uncollected
+        -- rent, the reserve and payouts already proposed (app_private.pm_owner_position). A book balance is not cash.
+        'payable_owners', CASE WHEN app_private.pm_holds('pm.finance.view') THEN coalesce((SELECT sum((app_private.pm_owner_position(o.party_id)->>'available')::numeric)
+          FROM (SELECT DISTINCT jl.party_id FROM public.app_pm_journal_lines jl JOIN public.app_pm_journals j ON j.id = jl.journal_id
+                 WHERE j.workspace_id = ws AND jl.account = 'owner_payable' AND jl.party_id IS NOT NULL) o), 0) END)
       FROM month));
   END IF;
 
@@ -157,7 +159,7 @@ BEGIN
 END $$;
 
 -- ---------------------------------------------------------------- Collections as an account
-CREATE FUNCTION public.app_pm_rent_accounts() RETURNS jsonb
+CREATE FUNCTION public.app_pm_rent_accounts(p_lease uuid DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE t date := app_private.pm_today(); m date := date_trunc('month', app_private.pm_today())::date; m2 date;
 BEGIN
@@ -183,7 +185,7 @@ BEGIN
       'pending_count', (SELECT count(*) FROM public.app_pm_receipts r WHERE r.lease_id = v.id AND r.status = 'pending'),
       'promise', (SELECT jsonb_build_object('id', x.id, 'amount', x.amount, 'promised_on', x.promised_on) FROM public.app_pm_promises x
         WHERE x.lease_id = v.id AND x.status = 'open' ORDER BY x.promised_on, x.id LIMIT 1)) ORDER BY v.number), '[]'::jsonb)
-    FROM app_private.pm_rent_visible() v));
+    FROM app_private.pm_rent_visible() v WHERE p_lease IS NULL OR v.id = p_lease));
 END $$;
 
 -- ---------------------------------------------------------------- the lease's follow-up log
@@ -268,14 +270,15 @@ BEGIN
     'tenant', (SELECT jsonb_build_object('id', p.id, 'name', app_private.pm_party_name(p)) FROM public.app_pm_parties p WHERE p.id = app_private.pm_tenant_of(l.id)),
     'allocations', allocs,
     'credit_added', r.amount - used,
-    'balance_now', app_private.pm_lease_balance(l.id));
+    'balance_now', app_private.pm_lease_balance(l.id),
+    'balance_on', app_private.pm_today());
 END $$;
 
 -- ---------------------------------------------------------------- grants
 REVOKE ALL ON FUNCTION app_private.pm_rent_visible(), app_private.pm_rent_late_since(uuid) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.app_pm_today_money(), public.app_pm_rent_accounts(), public.app_pm_rent_followups(uuid),
+REVOKE ALL ON FUNCTION public.app_pm_today_money(), public.app_pm_rent_accounts(uuid), public.app_pm_rent_followups(uuid),
   public.app_pm_rent_contact_log(jsonb), public.app_pm_rent_receipt_document(uuid) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.app_pm_today_money(), public.app_pm_rent_accounts(), public.app_pm_rent_followups(uuid),
+GRANT EXECUTE ON FUNCTION public.app_pm_today_money(), public.app_pm_rent_accounts(uuid), public.app_pm_rent_followups(uuid),
   public.app_pm_rent_contact_log(jsonb), public.app_pm_rent_receipt_document(uuid) TO authenticated;
 
 NOTIFY pgrst, 'reload schema';

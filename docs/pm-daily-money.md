@@ -37,8 +37,15 @@ already held the access it depends on, so a release changes nobody's access.
 | `pm.finance.bill_views` | Supplier bill status tabs | `pm.finance.view` |
 | `pm.leasing.request_views` | Enquiry and application status tabs | `pm.leasing.view` |
 
-The database enforces each key in its function (`pm_require`). The browser only hides what the person cannot use
-(`useHas`). The Today repairs card is the existing feed in a new place, so it stays under `pm.today.view`.
+The database enforces seven of these keys in their own functions (`pm_require` or `pm_holds`): the four `pm.today.*`
+keys, `pm.rent.follow_up_log`, `pm.rent.contact_log` and `pm.rent.tenant_receipt`. The other six are layout keys over
+data the person already reads under an existing key: `pm.rent.views`, `pm.rent.by_building`, `pm.rent.reminder_text`,
+`pm.rent.payment_preview`, `pm.finance.bill_views` and `pm.leasing.request_views`. They decide whether a tab, a view, a
+copy sheet or a preview is drawn from rows that `pm.rent.view`, `pm.finance.view` or `pm.leasing.view` already returned,
+so no server function has anything more to refuse. This is a recorded exception to "no check only in the browser"
+(review job pm-build-money, BW-R1-05), and it needs the owner's decision at shipping. A role without one of these keys
+reads the same data as before, without that presentation. The Today repairs card is the existing feed in a new place,
+so it stays under `pm.today.view`.
 
 ## Today starts with money (change 9)
 
@@ -48,10 +55,14 @@ existing data:
 
 - late total and late leases: from the lease balance;
 - due and collected this month: this month's dues and what was allocated to them;
-- payable to owners: the owners' available position, shown only to people with `pm.finance.view`.
+- payable to owners: what can be paid now, as Finance shows it under "Can be paid now". That is each owner's
+  `pm_owner_position` available amount: the book balance less rent not yet collected, the reserve and payouts already
+  proposed. It is shown only to people with `pm.finance.view`.
 
 The order on screen is: the figures, late rent, payments awaiting verification, repairs, then owner payouts. Each card
-has one button. Every name opens its record: the tenant's page, the unit, the lease's collection page, the payout. An
+has one button. The button names the step ("Collect now", "Verify now") only for someone holding `pm.rent.record` or
+`pm.rent.verify`; anyone else gets "Open Collections". The old "Rent and finance" card on Today leaves out the counts a
+money card already shows. Every name opens its record: the tenant's page, the unit, the lease's collection page, the payout. An
 empty card stays on screen with "Nothing right now". If this read fails, the rest of Today still works.
 Code: `src/pages/PropertyManagement/money/MoneyToday.tsx`.
 
@@ -65,14 +76,21 @@ On a phone the list shows three tabs and "More" (P6.1). More opens the rest in a
 stays in the row. This is built into `ListControls` for every list that passes four or more views.
 `phoneViewSplit` holds the rule.
 
-Collections tabs are: late, due this week, partly paid, promise to pay, awaiting verification, paid to date, and
+When a read holds only part of a status, the tab says so instead of showing a false zero:
+
+- closed enquiries (won, lost) carry no count until "Show closed" is on, and choosing one of those tabs turns it on;
+- paid and cancelled bills are labelled "last 90 days";
+- decided applications are labelled "last 60 days".
+
+Collections tabs are: late, this week, partly paid, promise to pay, awaiting verification, paid to date, and
 all. A lease can be in more than one tab. "Partly paid" stays because the app accepts partial payments today; ticket
 #20 is separate. Bills use the existing bill statuses, and enquiries and applications use their own.
 Code: `money/rentViews.ts` and `money/statusViews.ts`. Maintenance tabs belong to the repairs work (pm-repairs).
 
 ## Collections as an account (change 10)
 
-`app_pm_rent_accounts()` (STABLE, `pm.rent.view`) gives each visible lease:
+`app_pm_rent_accounts(lease default null)` (STABLE, `pm.rent.view`) gives each visible lease, or only the one asked
+for (the lease page reads only its own):
 
 - since when it is late, and whether it is partly paid;
 - this month's due and paid;
@@ -82,6 +100,11 @@ Code: `money/rentViews.ts` and `money/statusViews.ts`. Maintenance tabs belong t
 - payments waiting for verification;
 - the open promise;
 - the building.
+
+Above the tabs, four figures sum the visible accounts: late (with the number of leases late), due this month (with the
+share paid), payments awaiting verification, and promises due by today. Late is counted as Today counts it: a running
+or finished lease with overdue rent, not an approved lease that has not started. Recording a payment starts from a
+lease, so the list has no separate "Record payment" button; the lease page has it in its button row.
 
 Each row reads as an account. "By building" sums these per building, most late first, and a building opens its units
 (`/property-management/properties?pm-units-x-building=<id>`). Opening a row opens the lease's collection page.
@@ -119,10 +142,12 @@ is not verified (`receipt_not_verified`). It returns:
 - the tenant, unit and lease;
 - what the receipt paid, from its own allocations made at verification;
 - any credit it added;
-- the lease balance now.
+- the lease balance on the day it is printed, with that date.
 
 `money/receiptDocument.ts` builds the page with the company's identity from its profile: logo or name, legal name,
-address, phone, email and website. It never shows Wassel's identity (product rule 4). The browser prints it, as the
+address, phone, email and website. It never shows Wassel's identity (product rule 4). If the profile has no company name, "Print or save as PDF" stays
+grey and says to add it first. Before verification, the receipt view shows one line saying the receipt comes after
+verification. The browser prints it, as the
 management contract is printed. "Print or save as PDF" is the one action. Sending it on WhatsApp is not part of this
 change. The record has no separate receipt number, so the receipt's reference is the start of its id.
 

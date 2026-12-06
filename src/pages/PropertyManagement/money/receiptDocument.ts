@@ -77,7 +77,7 @@ ${fact(w('تحقق منه','Verified on'),day(receipt.decided_at,lang))}
 </table>
 <h2>${esc(w('ما الذي سُدّد','What was paid'))}</h2>
 <table><thead><tr><th>${esc(w('الاستحقاق','Due'))}</th><th>${esc(w('المبلغ','Amount'))}</th></tr></thead><tbody>${lines}${credit}</tbody>
-<tfoot><tr><td>${esc(w('المستحق على العقد حتى اليوم','Still due on the lease to date'))}</td><td class="num">${amount(((doc.balance_now??{}) as Row).due_now,lang)}</td></tr></tfoot></table>
+<tfoot><tr><td>${esc(w('المستحق على العقد في','Still due on the lease on'))} ${day(doc.balance_on??new Date().toISOString(),lang)}</td><td class="num">${amount(((doc.balance_now??{}) as Row).due_now,lang)}</td></tr></tfoot></table>
 <footer>${contact||esc(office)}</footer>
 </main>
 <script>(function(){var images=Array.prototype.slice.call(document.images).map(function(image){return image.complete?Promise.resolve():new Promise(function(done){image.onload=done;image.onerror=done;});});Promise.all([document.fonts.ready].concat(images)).then(function(){setTimeout(function(){window.print();},150);});})();</script>

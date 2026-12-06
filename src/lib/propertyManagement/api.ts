@@ -215,7 +215,7 @@ export interface PmApi {
   /** Daily money (docs/pm-daily-money.md): Today's money figures and cards, read only. */
   todayMoney: () => Promise<Row>;
   /** Each visible lease's account: late since, this month, next due, last payment, open promise. */
-  rentAccounts: () => Promise<Row>;
+  rentAccounts: (lease?: string) => Promise<Row>;
   /** A lease's promises and logged contacts, newest first. */
   rentFollowups: (lease: string) => Promise<Row>;
   /** Logs one contact with a tenant (no message is sent). */
@@ -300,7 +300,7 @@ export const supabasePmApi: PmApi = {
   reminders: () => call('app_pm_reminders'),
   rentAction: (action, payload) => call('app_pm_rent_action', { p_action: action, p_payload: payload }),
   todayMoney: () => call('app_pm_today_money'),
-  rentAccounts: () => call('app_pm_rent_accounts'),
+  rentAccounts: (lease) => call('app_pm_rent_accounts', lease ? { p_lease: lease } : {}),
   rentFollowups: (lease) => call('app_pm_rent_followups', { p_lease: lease }),
   rentContactLog: (payload) => call('app_pm_rent_contact_log', { p_payload: payload }),
   rentReceiptDocument: (receipt) => call('app_pm_rent_receipt_document', { p_receipt: receipt }),

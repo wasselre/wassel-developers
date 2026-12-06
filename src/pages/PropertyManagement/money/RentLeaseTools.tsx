@@ -8,7 +8,7 @@ import {useContext,useState} from 'react';
 import {PmApiContext,requestKey,type Row} from '@/lib/propertyManagement/api';
 import {useHas} from '@/lib/access/useAccess';
 import {companyLogoUrl,useCompanyProfile,useCompanyStore} from '@/lib/companyProfile/client';
-import {companyNameForText} from '@/lib/companyProfile/format';
+import {companyDisplayName,companyLegalName,companyNameForText} from '@/lib/companyProfile/format';
 import {Button} from '@/components/ui/standard/Button';
 import {ChoiceButtons} from '@/components/ui/standard/ChoiceButtons';
 import {StatusChip} from '@/components/ui/standard/Chips';
@@ -113,8 +113,11 @@ export function FollowUpLogCard({lease,reloadKey}:{lease:string;reloadKey:number
 export function TenantReceiptCard({receipt}:{receipt:Row}){
  const {t,isAr}=usePmText(),allowed=useHas('property','pm.rent.tenant_receipt'),verified=receipt.status==='verified',profile=useCompanyProfile(),company=useCompanyStore(state=>state.status),read=usePmLoad(api=>allowed&&verified?api.rentReceiptDocument(String(receipt.id)):Promise.resolve(null),[allowed,verified,String(receipt.id)]),[failure,setFailure]=useState<{message:string;attempt:number}|null>(null);
  if(!allowed)return null;
- if(!verified)return <PmCard title={t('سند قبض المستأجر','Tenant receipt')}><Button tone="secondary" disabledReason={t('يصدر السند بعد التحقق من الدفعة.','The receipt is issued after the payment is verified.')}>{t('طباعة أو حفظ PDF','Print or save as PDF')}</Button></PmCard>;
+ // Before verification there is no receipt and nothing to press: one quiet line, so the accountant's own actions lead (UI-R1-07).
+ if(!verified)return <p className="pm-standard__note">{receipt.status==='pending'?t('يصدر سند قبض المستأجر بعد التحقق من الدفعة.','The tenant receipt is issued after the payment is verified.'):t('رُفضت هذه الدفعة أو أُلغيت، فلا سند لها.','This payment was rejected or reversed, so it has no receipt.')}</p>;
  const preparing=!read.data&&!read.error||company==='idle'||company==='loading';
+ // A receipt always names its issuer (product rule 4): with no company name in the profile there is nothing to print yet.
+ const noIssuer=company==='ready'&&!companyLegalName(profile,isAr?'ar':'en')&&!companyDisplayName(profile,isAr?'ar':'en');
  // The print window opens inside the click itself (a pop-up blocker allows nothing later), so the receipt and the company are read beforehand.
  const print=()=>{
   const fail=(message:string)=>setFailure(old=>({message,attempt:(old?.attempt??0)+1}));
@@ -127,7 +130,7 @@ export function TenantReceiptCard({receipt}:{receipt:Row}){
  return <PmCard title={t('سند قبض المستأجر','Tenant receipt')}>
   <p className="pm-standard__note">{t('المرجع','Reference')} <bdi>{receiptReference(receipt.id)}</bdi> · {t('تحقق منه','Verified by')} {String((receipt.decided_by as Row|null)?.name??'—')}</p>
   {failure&&<RevealedFailureBanner message={failure.message} attempt={failure.attempt} onClose={()=>setFailure(null)}/>}
-  <div className="pm-standard__actions"><Button tone="secondary" busy={preparing} onClick={print}>{t('طباعة أو حفظ PDF','Print or save as PDF')}</Button></div>
+  <div className="pm-standard__actions"><Button tone="secondary" busy={preparing} disabledReason={noIssuer?t('أضف اسم الشركة في ملفها أولاً؛ السند يحمل اسم الشركة.','Add the company name to its profile first; the receipt carries the company name.'):undefined} onClick={print}>{t('طباعة أو حفظ PDF','Print or save as PDF')}</Button></div>
   <p className="pm-standard__note">{t('يحمل السند هوية الشركة من ملفها، ويُبيّن ما سُدّد كما وُزّع عند التحقق. إرساله للمستأجر عبر واتساب غير متاح هنا.','The receipt carries the company’s identity from its profile and shows what was paid as split on verification. Sending it to the tenant on WhatsApp is not available here.')}</p>
  </PmCard>;
 }

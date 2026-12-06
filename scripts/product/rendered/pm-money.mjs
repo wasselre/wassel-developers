@@ -91,7 +91,7 @@ async function run(browser, origin, width, height, lang) {
 
   // Collections: every status tab with its count, zero included.
   await open('section=rent');
-  const statuses = ar ? ['متأخر', 'يستحق هذا الأسبوع', 'مدفوع جزئياً', 'وعد بالسداد', 'بانتظار التحقق', 'مسدد حتى اليوم', 'الكل'] : ['Late', 'Due this week', 'Partly paid', 'Promise to pay', 'Awaiting verification', 'Paid to date', 'All'];
+  const statuses = ar ? ['متأخر', 'هذا الأسبوع', 'مدفوع جزئياً', 'وعد بالسداد', 'بانتظار التحقق', 'مسدد حتى اليوم', 'الكل'] : ['Late', 'This week', 'Partly paid', 'Promise to pay', 'Awaiting verification', 'Paid to date', 'All'];
   const views = page.locator('.standard-list-controls__views').first();
   const shown = await views.locator('.standard-list-controls__view').allTextContents();
   if (phone) {

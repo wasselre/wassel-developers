@@ -400,23 +400,22 @@
   overflow-wrap: anywhere;
 }
 
-/* B1.2: a link to another record is earth, underlined, and changes on hover, so it never reads as plain text. */
+/* B1.2: a link to another record is earth and bold, never underlined (owner, 6 Dec: underlines look like a web page);
+   a light background on hover and focus shows it can be opened. */
 .pm-props__link {
   color: var(--standard-earth);
   font-weight: var(--standard-weight-bold);
-  text-decoration: underline;
-  text-decoration-thickness: 2px;
-  text-decoration-color: color-mix(in srgb, var(--standard-earth) 45%, transparent);
-  text-underline-offset: 4px;
-  border-radius: 4px;
+  text-decoration: none;
+  padding-inline: 4px;
+  margin-inline: -4px;
+  border-radius: 6px;
   cursor: pointer;
   overflow-wrap: anywhere;
 }
 
-.pm-props__link:hover {
-  color: var(--standard-shade);
-  text-decoration-color: currentColor;
-  background: color-mix(in srgb, var(--standard-earth) 8%, transparent);
+.pm-props__link:hover,
+.pm-props__link:focus-visible {
+  background: var(--standard-divider-10);
 }
 
 .pm-props__lines {

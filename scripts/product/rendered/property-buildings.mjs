@@ -291,7 +291,7 @@ async function checkOwnerFindings(page, origin, width, lang) {
   await dialog.getByRole('button', { name: W('فتح المبنى', 'Open the building', lang) }).click();
   await page.waitForFunction(() => new URL(location.href).searchParams.get('building') === 'b1');
   await page.locator('#pm-building-units').waitFor({ state: 'visible' });
-  // 1 (crumbs, shared PageTop): a link crumb is earth and underlined; the current crumb is shade at 500 and no link.
+  // 1 (crumbs, shared PageTop): a link crumb is earth with no underline; the current crumb is shade at 500 and no link.
   const crumbs = await page.evaluate(() => {
     const nav = document.querySelector('.standard-page-top__breadcrumb');
     if (!nav) return null;
@@ -300,7 +300,7 @@ async function checkOwnerFindings(page, origin, width, lang) {
     return { link: sa ? [sa.color, sa.textDecorationLine] : null, current: sc ? [sc.color, sc.fontWeight] : null, height: a?.getBoundingClientRect().height ?? 0 };
   });
   if (crumbs) {
-    if (!crumbs.link || crumbs.link[0] !== 'rgb(107, 66, 38)' || !crumbs.link[1].includes('underline')) throw new Error(`${label}: a link crumb is not earth and underlined (${JSON.stringify(crumbs.link)})`);
+    if (!crumbs.link || crumbs.link[0] !== 'rgb(107, 66, 38)' || crumbs.link[1].includes('underline')) throw new Error(`${label}: a link crumb is not earth without an underline (${JSON.stringify(crumbs.link)})`);
     if (!crumbs.current || crumbs.current[1] !== '500') throw new Error(`${label}: the current crumb is not weight 500 (${JSON.stringify(crumbs.current)})`);
   } else if (!isPhone(width)) throw new Error(`${label}: no breadcrumb on the building page`);
   // 5: the building's units have the standard list search.
@@ -314,9 +314,9 @@ async function checkOwnerFindings(page, origin, width, lang) {
   const repairs = page.locator('section[aria-labelledby="pm-building-repairs"]');
   await expectText(page, label, [W('طارئة أو عاجلة', 'Emergency or urgent', lang), W('جديد', 'New', lang)]);
   if (!await repairs.locator('.pm-props__tile').count()) throw new Error(`${label}: maintenance has no counts`);
-  // 1: a record link is earth (B1.2) and underlined, not plain text.
+  // 1: a record link is earth (B1.2) and bold, with no underline at rest (owner, 6 Dec).
   const style = await owners.locator('a.pm-props__link').first().evaluate((a) => { const s = getComputedStyle(a); return { color: s.color, line: s.textDecorationLine }; });
-  if (style.color !== 'rgb(107, 66, 38)' || !style.line.includes('underline')) throw new Error(`${label}: a record link is not earth and underlined (${style.color}, ${style.line})`);
+  if (style.color !== 'rgb(107, 66, 38)' || style.line.includes('underline')) throw new Error(`${label}: a record link is not earth without an underline (${style.color}, ${style.line})`);
   // 2: a link to another record carries where it came from (the shared return contract).
   const ownerLink = owners.locator('a.pm-props__link').first();
   await ownerLink.click();

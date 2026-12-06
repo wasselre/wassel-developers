@@ -10,20 +10,22 @@
 }
 
 /*
- * Crumbs read as links (owner, 6 Dec; B1.2): a link crumb is earth and underlined, the current crumb is shade at 500
- * and is not a link. 14 px stays (F2). These rules sit here, on the crumb's own component, and outrank Frame.css's.
+ * Crumbs (owner, 6 Dec): no underline. A link crumb is earth, the current crumb is shade at 500 and not a link; 14 px
+ * stays (F2). The link shows itself by a light background on hover and focus. These rules sit on the crumb's own
+ * component and outrank Frame.css's.
  */
 .standard-page-top .standard-page-top__breadcrumb a {
   color:var(--standard-earth);
   font-weight:var(--standard-weight-bold);
-  text-decoration:underline;
-  text-decoration-thickness:1px;
-  text-underline-offset:3px;
-  border-radius:4px;
+  text-decoration:none;
+  padding-inline:var(--standard-space-4);
+  margin-inline:calc(-1 * var(--standard-space-4));
+  border-radius:6px;
 }
-.standard-page-top .standard-page-top__breadcrumb a:hover {
-  color:var(--standard-shade);
-  text-decoration-thickness:2px;
+.standard-page-top .standard-page-top__breadcrumb a:hover,
+.standard-page-top .standard-page-top__breadcrumb a:focus-visible {
+  background:var(--standard-divider-10);
+  text-decoration:none;
 }
 .standard-page-top .standard-page-top__breadcrumb a:focus-visible {
   outline:2px solid var(--standard-copper);

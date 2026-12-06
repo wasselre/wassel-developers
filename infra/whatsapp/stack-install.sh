@@ -78,11 +78,12 @@ mv "$DIR/.env.gateway.new" "$DIR/.env.gateway"
 umask 022
 
 cd "$DIR"
-docker compose -f compose.stack.yml --env-file .env.gateway --profile manual-whatsapp up -d --build 2>&1 | tail -3
+docker compose -p app-whatsapp -f compose.stack.yml --env-file .env.gateway --profile manual-whatsapp up -d --build 2>&1 | tail -3
 for i in $(seq 1 40); do
   code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/healthz" || true)
   [ "$code" = 200 ] && break
   sleep 3
 done
 echo "relay /healthz on $PORT: ${code:-none} (200 = WAHA answers through the relay)"
-docker compose -f compose.stack.yml --env-file .env.gateway --profile manual-whatsapp ps --format '{{.Service}} {{.State}}'
+docker compose -p app-whatsapp -f compose.stack.yml --env-file .env.gateway --profile manual-whatsapp ps --format '{{.Service}} {{.State}}'
+[ "${code:-}" = 200 ] || { echo "WAHA did not answer through the relay within 2 minutes" >&2; exit 4; }

@@ -37,6 +37,16 @@ test('sessions live on the boot disk and every WhatsApp connection must go throu
   assert.doesNotMatch(install, /rm -rf|docker volume rm/);
 });
 
+test('the boot disk and a core stay safe for the database: media expires, WAHA gets one CPU, the project is named', () => {
+  const lifetime = Number(compose.match(/WHATSAPP_FILES_LIFETIME: '(\d+)'/)[1]);
+  assert.ok(lifetime > 0 && lifetime <= 86400, 'media is deleted within a day, never kept forever');
+  assert.match(compose, /gateway:[\s\S]*?cpus: '1'/);
+  const composeCalls = install.split('\n').filter((line) => /docker compose /.test(line));
+  assert.ok(composeCalls.length >= 2);
+  for (const line of composeCalls) assert.match(line, /docker compose -p app-whatsapp /);
+  assert.match(install, /\[ "\$\{code:-\}" = 200 \] \|\| \{ echo [^}]*exit 4; \}/, 'a relay that never answers fails the install');
+});
+
 test('the install script reads both keys from Secret Manager, checks them, and never prints them', () => {
   assert.match(install, /gcloud secrets versions access latest --secret="\$STACK-\$1"/);
   for (const name of ['waha-api-key', 'waha-tenant-key']) assert.match(install, new RegExp(`secret ${name}\\)`));

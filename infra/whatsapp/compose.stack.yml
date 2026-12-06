@@ -24,7 +24,10 @@ services:
       WAHA_PRINT_QR: 'false'
       WAHA_DEBUG_MODE: 'false'
       WHATSAPP_FILES_FOLDER: /app/.media
-      WHATSAPP_FILES_LIFETIME: '0'
+      # Media is kept 1 hour, then WAHA deletes it: the boot disk also holds Docker's and Supabase's layers and logs.
+      # The app mirrors each incoming file to its own storage at once (webhook), or when the chat opens; an hour
+      # covers a slow voice note (head's review, 6 Dec 2026).
+      WHATSAPP_FILES_LIFETIME: '3600'
       WHATSAPP_PROXY_SERVER: ${APP_WAHA_PROXY_SERVER:?Set the gateway's outbound mobile proxy (host:port)}
       WHATSAPP_PROXY_SERVER_SCHEME: http
       WHATSAPP_PROXY_SERVER_USERNAME: ${APP_WAHA_PROXY_USERNAME:?Set the proxy login}
@@ -35,6 +38,7 @@ services:
     expose: ['3000']
     networks: [gateway]
     mem_limit: 1g
+    cpus: '1' # one of the server's two cores stays free for Postgres
     logging:
       driver: json-file
       options: {max-size: '10m', max-file: '3'}

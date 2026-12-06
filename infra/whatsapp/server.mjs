@@ -45,6 +45,14 @@ const server = createServer(async (incoming, outgoing) => {
       incoming.resume();
       return;
     }
+    // A declared body over the cap gets its 413 at once, instead of a reset part-way through.
+    const declared = Number(incoming.headers['content-length'] ?? 0);
+    if (!Number.isFinite(declared) || declared > limit) {
+      outgoing.writeHead(413, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', Connection: 'close' });
+      outgoing.end(JSON.stringify({ error: 'Body too large' }));
+      incoming.resume();
+      return;
+    }
     const parts = []; let size = 0;
     for await (const part of incoming) {
       size += part.length;

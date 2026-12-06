@@ -295,3 +295,58 @@ describe('SearchPicker', () => {
     });
   });
 });
+
+describe('SearchPicker quick add (rule A)', () => {
+  const quickAdd = (allowed: boolean, form = vi.fn(() => null as unknown as JSX.Element)) => ({
+    addLabel: 'إضافة مالك جديد', allowed, deniedReason: 'يضيف الأشخاص من لديه الصلاحية.', form,
+  });
+  const quickButton = () => renderer!.root.findAll((node) => node.type === 'button' && String(node.props.className).includes('standard-search-picker__quick-add'));
+  const type = (value: string) => act(async () => { renderer!.root.findByProps({ role: 'combobox' }).props.onChange({ target: { value } }); });
+
+  it('offers «add new» with what was typed, also beside close results, and nothing before typing', async () => {
+    await act(async () => { renderer = create(<SearchPicker label="المالك" options={options.slice(0, 3)} value="" noRecent onChange={vi.fn()} quickAdd={quickAdd(true)} />); });
+    await openPanel();
+    expect(quickButton()).toHaveLength(0);
+    await type('مشروع');
+    expect(quickButton()).toHaveLength(1);
+    expect(renderer!.root.findAllByProps({ role: 'option' }).length).toBeGreaterThan(0);
+    expect(quickButton()[0]!.findAll((node) => typeof node.children?.[0] === 'string' && String(node.children[0]).includes('إضافة مالك جديد «مشروع»')).length).toBeGreaterThan(0);
+  });
+
+  it('says who may add instead of the button when the role may not create the record', async () => {
+    await act(async () => { renderer = create(<SearchPicker label="المالك" options={[]} value="" noRecent onChange={vi.fn()} quickAdd={quickAdd(false)} />); });
+    await openPanel();
+    await type('سالم');
+    expect(quickButton()).toHaveLength(0);
+    expect(renderer!.root.findAll((node) => node.type === 'p' && String(node.props.className).includes('quick-add-denied'))).toHaveLength(1);
+  });
+
+  it('opens the short form in its own panel with the typed text, selects the saved record and closes', async () => {
+    const onChange = vi.fn();
+    let context: { query: string; done: (option: SearchOption) => void; back: () => void } | null = null;
+    const form = vi.fn((given: typeof context) => { context = given; return <p className="short-form">form</p>; });
+    await act(async () => { renderer = create(<SearchPicker label="المالك" options={[]} value="" noRecent onChange={onChange} quickAdd={quickAdd(true, form as never)} />); });
+    await openPanel();
+    await type('  سالم ');
+    await act(async () => { quickButton()[0]!.props.onClick(); });
+    expect(context!.query).toBe('سالم');
+    expect(renderer!.root.findAllByProps({ className: 'short-form' })).toHaveLength(1);
+    expect(renderer!.root.findAllByProps({ role: 'option' })).toHaveLength(0);
+    const created = { value: 'p-1', label: 'سالم' };
+    await act(async () => { context!.done(created); });
+    expect(onChange).toHaveBeenCalledWith('p-1', created);
+    expect(renderer!.root.findAllByProps({ className: 'short-form' })).toHaveLength(0);
+  });
+
+  it('goes back to the results with the search text kept', async () => {
+    let context: { back: () => void } | null = null;
+    const form = vi.fn((given: typeof context) => { context = given; return <p className="short-form">form</p>; });
+    await act(async () => { renderer = create(<SearchPicker label="المالك" options={options.slice(0, 3)} value="" noRecent onChange={vi.fn()} quickAdd={quickAdd(true, form as never)} />); });
+    await openPanel();
+    await type('مشروع 1');
+    await act(async () => { quickButton()[0]!.props.onClick(); });
+    await act(async () => { context!.back(); });
+    expect(renderer!.root.findAllByProps({ className: 'short-form' })).toHaveLength(0);
+    expect(renderer!.root.findByProps({ role: 'combobox' }).props.value).toBe('مشروع 1');
+  });
+});

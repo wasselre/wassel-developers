@@ -1,0 +1,110 @@
+.standard-quick-add {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--standard-space-12);
+  font-family: var(--standard-font-family);
+  color: var(--standard-shade);
+}
+
+.standard-quick-add__back.standard-button {
+  align-self: flex-start;
+}
+
+.standard-quick-add__title {
+  margin: 0;
+  font-size: var(--standard-text-18);
+  font-weight: var(--standard-weight-bold);
+  line-height: var(--standard-line-interface);
+}
+
+.standard-quick-add__description {
+  margin: 0;
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  line-height: var(--standard-line-interface);
+}
+
+.standard-quick-add__fields {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--standard-space-12);
+}
+
+.standard-quick-add__matches {
+  padding: var(--standard-space-12);
+  border: 1px solid var(--standard-border-30);
+  border-radius: var(--standard-radius-12);
+  background: var(--standard-cream);
+}
+
+.standard-quick-add__matches-title {
+  margin: 0 0 var(--standard-space-8);
+  font-size: var(--standard-text-16);
+  font-weight: var(--standard-weight-bold);
+  line-height: var(--standard-line-interface);
+}
+
+.standard-quick-add__matches ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.standard-quick-add__matches li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--standard-space-8);
+}
+
+.standard-quick-add__match-text {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 12rem;
+  flex-direction: column;
+  font-size: var(--standard-text-16);
+  font-weight: var(--standard-weight-medium);
+  line-height: var(--standard-line-interface);
+  overflow-wrap: anywhere;
+}
+
+.standard-quick-add__match-text small {
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+}
+
+.standard-quick-add__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--standard-space-8);
+}
+
+/* The add line under the results, and the reason it is missing for someone who may not add (W7). */
+.standard-search-picker__quick-add.standard-button {
+  flex: 0 0 auto;
+  align-self: stretch;
+  justify-content: flex-start;
+  margin-top: var(--standard-space-8);
+}
+
+.standard-search-picker__quick-add-denied {
+  margin: var(--standard-space-8) 0 0;
+  padding: var(--standard-space-8) var(--standard-space-12);
+  border-radius: var(--standard-radius-12);
+  background: var(--standard-cream);
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  line-height: var(--standard-line-interface);
+}
+
+@media (max-width: 767px) {
+  .standard-quick-add__actions .standard-button {
+    flex: 1 1 100%;
+  }
+}

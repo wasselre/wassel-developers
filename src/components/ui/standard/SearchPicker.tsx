@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
-import { Check, ChevronDown, Clock3, Search, X } from 'lucide-react';
+import { Check, ChevronDown, Clock3, Plus, Search, X } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { Button, IconButton } from './Button';
 import { purgeLegacyRecentChoices, readRecentChoices, recentStorageKey, rememberRecentChoice } from './drafts';
@@ -7,6 +7,8 @@ import { FailureBanner } from './FailureBanner';
 import { standardDirection, useStandardLanguage } from './language';
 import { PickerPanel, PickerTrigger } from './PickerPanel';
 import { normalizeArabicSearch, searchMatches } from './search';
+import type { QuickAddConfig } from './QuickAdd';
+import './QuickAdd.css';
 import { userFacingMessage } from './UserFacingError';
 import './tokens.css';
 import './SearchPicker.css';
@@ -38,6 +40,12 @@ export interface SearchPickerProps {
   disabled?: boolean;
   onSearch?: (query: string) => void | Promise<void>;
   onCreate?: (query: string) => SearchOption | Promise<SearchOption>;
+  /**
+   * Rule A: when the record is not in the list, «إضافة … جديد «النص»» opens a short form in this panel; the saved record
+   * is selected. The button follows the record type's create permission (`allowed`); without it the panel says who can
+   * add (`deniedReason`). The server refuses the save on its own.
+   */
+  quickAdd?: QuickAddConfig;
   /**
    * Opens the list, with focus in its search box, as soon as the picker appears: for a pop-up whose only job is to
    * find one record. It opens once; closing it leaves the picker closed until the person opens it again.
@@ -73,6 +81,7 @@ export function SearchPicker({
   disabled = false,
   onSearch,
   onCreate,
+  quickAdd,
   autoOpen = false,
   labelledBy,
 }: SearchPickerProps) {
@@ -88,6 +97,9 @@ export function SearchPicker({
   const [recent, setRecent] = useState<string[]>([]);
   const [activeId, setActiveId] = useState('');
   const [creating, setCreating] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const quickAddButton = useRef<HTMLButtonElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
   const [createdOptions, setCreatedOptions] = useState<SearchOption[]>([]);
   const [createFailure, setCreateFailure] = useState<SearchFailure | null>(null);
   const [searchFailure, setSearchFailure] = useState<SearchFailure | null>(null);
@@ -123,6 +135,8 @@ export function SearchPicker({
   const canCreate = Boolean(onCreate && typed)
     && !availableOptions.some((option) => normalizeArabicSearch(option.label) === typed);
   const createButton = useRef<HTMLButtonElement>(null);
+  // Rule A: offered for any typed text, also under close results, because similar is not the same record.
+  const quickAddOffered = Boolean(quickAdd && query.trim() && !searching);
 
   useEffect(() => {
     if (!open || !serverSearch) {
@@ -167,6 +181,7 @@ export function SearchPicker({
   }, [activeRow?.id]);
 
   const openPicker = () => {
+    setAdding(false);
     setQuery('');
     setRecent(readRecentChoices(recentStorage));
     setActiveId('');
@@ -208,8 +223,26 @@ export function SearchPicker({
       setCreating(false);
     }
   };
+  const finishQuickAdd = (created: SearchOption) => {
+    if (!created?.value || !created.label?.trim()) return;
+    setCreatedOptions((current) => [...current.filter((option) => option.value !== created.value), created]);
+    onChange(created.value, created);
+    remember(created.value);
+    setAdding(false);
+    setOpen(false);
+  };
+  const backFromQuickAdd = () => {
+    setAdding(false);
+    window.setTimeout(() => searchInput.current?.focus(), 0);
+  };
   const searchKeydown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (!selectableRows.length) {
+      // Nothing to choose: Enter moves to the add line (the person still presses it) and never sends the form around.
+      if (event.key === 'Enter' && quickAddOffered) {
+        event.preventDefault();
+        quickAddButton.current?.focus();
+        return;
+      }
       // Adding an option changes the field for everyone in the company, so Enter only moves to the add button:
       // the person still taps it (Records BW-2).
       if (event.key === 'Enter' && canCreate) {
@@ -290,6 +323,7 @@ export function SearchPicker({
           aria-activedescendant={activeRow?.id}
           placeholder={searchPlaceholder ?? (language === 'ar' ? 'ابحث في القائمة' : 'Search the list')}
           autoComplete="off"
+          ref={searchInput}
           data-overlay-initial-focus
           data-picker-initial-focus
           onChange={(event) => {
@@ -335,8 +369,27 @@ export function SearchPicker({
           {language === 'ar' ? `إضافة «${query.trim()}»` : `Add “${query.trim()}”`}
         </Button>
       )}
+      {quickAddOffered && quickAdd && (quickAdd.allowed ? (
+        <Button
+          ref={quickAddButton}
+          tone="quiet"
+          icon={<Plus />}
+          className="standard-search-picker__quick-add"
+          disabled={disabled}
+          onClick={() => setAdding(true)}
+        >
+          {`${quickAdd.addLabel} «${query.trim()}»`}
+        </Button>
+      ) : quickAdd.deniedReason ? (
+        <p className="standard-search-picker__quick-add-denied">{quickAdd.deniedReason}</p>
+      ) : null)}
     </div>
   );
+  const quickAddContent = adding && quickAdd?.allowed ? (
+    <div className="standard-search-picker__content">
+      {quickAdd.form({ query: query.trim(), done: finishQuickAdd, back: backFromQuickAdd })}
+    </div>
+  ) : null;
 
   return (
     <div ref={containerRef} className="standard-picker standard-search-picker" dir={standardDirection(language)}>
@@ -363,7 +416,7 @@ export function SearchPicker({
         phonePresentation="full-screen"
         className="standard-search-picker__panel"
       >
-        {content}
+        {quickAddContent ?? content}
       </PickerPanel>
     </div>
   );

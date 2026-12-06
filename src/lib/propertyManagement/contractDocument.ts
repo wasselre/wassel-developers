@@ -51,7 +51,7 @@ export function contractVersionTitle(request:Row,version:Row){return `عقد إ�
 
 /** The whole document, ready to print; every value is escaped. */
 export function contractVersionHtml({request,version,clauses,profile,logoUrl=null,origin='',now=new Date()}:ContractVersionInput):string{
- const data=versionData(request,version),owner=(data.owner??{}) as Row,terms=(data.terms??{}) as Row,buildings=list(data.buildings),units=list(data.units),counts=list(data.unit_counts);
+ const data=versionData(request,version),owner=(data.owner??{}) as Row,terms=(data.terms??{}) as Row,buildings=list(data.buildings),units=[...list(data.units),...list(data.existing_units).map((u):Row=>({label:[text(u.label),text(u.unit_number)].filter(Boolean).join(" ")}))],counts=list(data.unit_counts);
  const onFile=!!(version.owner_party_id??(Number(version.version)===Number(request.version)?request.owner_party_id:null));
  const ownerName=onFile?text(request.owner):text(owner.name_ar)||text(owner.name_en)||text(request.owner);
  const office=companyLegalName(profile,'ar'),accent=companyPrimaryColor(profile),number_=text(request.number),v=text(version.version);

@@ -461,4 +461,22 @@ await check('C18 unit counts: rows of type and number pass Legal; approval makes
   assert.deepEqual(done.result.missing.filter((m) => m.item === 'unit_details').map((m) => m.label), ['شقة × 3', 'شقة × 2']);
 });
 
+await check('C19 a renewal: units already on file of the owner on file are linked on approval, not made again; a managed unit is refused', async () => {
+  const done14 = (await q(`select agreement_id from app_pm_contract_requests where agreement_id is not null order by approved_at desc limit 1`))[0].agreement_id;
+  const unitId = (await q(`select pm_unit_id from app_pm_agreement_units where agreement_id = $1 limit 1`, [done14]))[0].pm_unit_id;
+  const owner = await scalar(`select owner_party_id from app_pm_agreements where id = $1`, [done14]);
+  const renewal = (extra = {}) => data({ owner: {}, buildings: [], units: [], existing_units: [{ pm_unit_id: unitId }], ...extra });
+  assert.equal(await refusal(U.officer, 'app_pm_contract_request_action', 'create', { owner_party_id: owner, data: renewal() }), 'request_unit_managed');
+  await q(`update app_pm_agreements set status = 'ended' where id = $1`, [done14]);
+  assert.equal(await refusal(U.officer, 'app_pm_contract_request_action', 'create', { data: renewal({ owner: { kind: 'person', name_ar: 'مالك آخر', phone: '0551112299', id_type: 'national_id', id_number: '1000001299' } }) }), 'request_units_owner');
+  const made = await call(U.officer, 'app_pm_contract_request_action', 'create', { owner_party_id: owner, data: renewal() });
+  await legalAnswers(made.id, 'cleared');
+  const signed = await upload(U.officer, 'signed-renewal.pdf');
+  await call(U.officer, 'app_pm_contract_request_action', 'sign', { id: made.id, expected_version: 1, file_id: signed, responsibility_starts_on: '2027-06-01' });
+  const before = await counts();
+  const done = await call(U.boss, 'app_pm_contract_request_action', 'approve', { id: made.id, expected_version: 1 });
+  assert.equal((await counts()).units, before.units, 'no unit is made again');
+  assert.equal(await scalar(`select pm_unit_id from app_pm_agreement_units where agreement_id = $1`, [done.agreement_id]), unitId);
+});
+
 console.log(`${passed} pm contract request checks passed`);

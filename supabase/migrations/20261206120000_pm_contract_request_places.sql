@@ -31,6 +31,7 @@ DECLARE o jsonb := coalesce(p->'owner', '{}'::jsonb); t jsonb := coalesce(p->'te
   starts date := app_private.pm_date(t->>'starts_on'); ends date := app_private.pm_date(t->>'ends_on');
   phone_ text; idt text := nullif(o->>'id_type', ''); idn text := app_private.pm_text(o->>'id_number', 40); k text; area_ numeric; beds numeric;
   lat numeric; lng numeric; pl jsonb; crow jsonb; ckeys text[] := '{}'; cs jsonb := '[]'::jsonb; total integer; cnt numeric; af numeric; at_ numeric;
+  eu jsonb := '[]'::jsonb; ex public.app_pm_units; exs uuid[] := '{}';
 BEGIN
   IF jsonb_typeof(coalesce(p->'buildings', '[]'::jsonb)) <> 'array' OR jsonb_typeof(coalesce(p->'units', '[]'::jsonb)) <> 'array' THEN
     RAISE EXCEPTION 'request_shape: Send the buildings and units as lists' USING ERRCODE = 'WS422';
@@ -153,11 +154,32 @@ BEGIN
     cs := cs || jsonb_build_array(jsonb_strip_nulls(jsonb_build_object('key', k, 'building_key', nullif(crow->>'building_key', ''),
       'unit_type', app_private.pm_text(crow->>'unit_type', 60), 'count', cnt::integer, 'area_from', af, 'area_to', at_, 'notes', app_private.pm_text(crow->>'notes', 300))));
   END LOOP;
+  -- Units already on file (a renewal, owner decision 6 Dec 2026): the owner on file's own units with no active agreement;
+  -- approval links them to the new agreement instead of creating them again.
+  IF jsonb_typeof(coalesce(p->'existing_units', '[]'::jsonb)) <> 'array' THEN
+    RAISE EXCEPTION 'request_shape: Send the units on file as a list' USING ERRCODE = 'WS422';
+  END IF;
+  FOR crow IN SELECT value FROM jsonb_array_elements(coalesce(p->'existing_units', '[]'::jsonb)) LOOP
+    SELECT * INTO ex FROM public.app_pm_units x WHERE x.id = app_private.lz_uuid(crow->>'pm_unit_id') AND x.workspace_id = app_private.pm_ws() AND x.status = 'active';
+    IF ex.id IS NULL OR NOT app_private.pm_entity_visible('unit', ex.id) THEN RAISE EXCEPTION 'unit_not_found: This unit is not available' USING ERRCODE = 'WS404'; END IF;
+    IF ex.id = ANY(exs) THEN RAISE EXCEPTION 'request_shape: Each unit is listed once' USING ERRCODE = 'WS422'; END IF;
+    IF p_owner IS NULL OR NOT EXISTS (SELECT 1 FROM public.app_pm_ownership o WHERE o.pm_unit_id = ex.id AND o.party_id = p_owner
+         AND (o.effective_to IS NULL OR o.effective_to >= current_date)) THEN
+      RAISE EXCEPTION 'request_units_owner: Units on file must belong to the owner on file chosen for this request' USING ERRCODE = 'WS422';
+    END IF;
+    IF EXISTS (SELECT 1 FROM public.app_pm_agreement_units au JOIN public.app_pm_agreements a ON a.id = au.agreement_id
+                WHERE au.pm_unit_id = ex.id AND a.status = 'active') THEN
+      RAISE EXCEPTION 'request_unit_managed: This unit already has an active management agreement' USING ERRCODE = 'WS409';
+    END IF;
+    exs := exs || ex.id; total := total + 1;
+    eu := eu || jsonb_build_array(jsonb_strip_nulls(jsonb_build_object('pm_unit_id', ex.id, 'label', ex.label, 'unit_number', ex.unit_number,
+      'building', (SELECT coalesce(nullif(b.name_ar, ''), b.name_en) FROM public.app_pm_buildings b WHERE b.id = ex.building_id))));
+  END LOOP;
   IF total > 200 THEN RAISE EXCEPTION 'request_size: A request holds up to 20 buildings and 200 units' USING ERRCODE = 'WS422'; END IF;
   IF starts IS NULL THEN RAISE EXCEPTION 'agreement_dates: Choose the start date' USING ERRCODE = 'WS422'; END IF;
   IF ends IS NOT NULL AND ends < starts THEN RAISE EXCEPTION 'date_order: The end date is before the start date' USING ERRCODE = 'WS422'; END IF;
   terms := app_private.pm_terms_check(t) || jsonb_build_object('starts_on', starts, 'ends_on', ends);
-  RETURN jsonb_build_object('owner', o, 'buildings', bs, 'units', us, 'unit_counts', cs, 'terms', terms, 'note', app_private.pm_text(p->>'note', 2000));
+  RETURN jsonb_build_object('owner', o, 'buildings', bs, 'units', us, 'unit_counts', cs, 'existing_units', eu, 'terms', terms, 'note', app_private.pm_text(p->>'note', 2000));
 END $$;
 
 CREATE OR REPLACE FUNCTION app_private.pm_contract_request_row(r public.app_pm_contract_requests) RETURNS jsonb
@@ -165,7 +187,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_p
   SELECT jsonb_build_object('id', r.id, 'number', r.number, 'status', r.status, 'stage', app_private.pm_contract_request_stage(r),
     'version', r.version, 'owner', app_private.pm_contract_request_owner(r), 'owner_party_id', r.owner_party_id,
     'units', jsonb_array_length(coalesce(r.data->'units', '[]'::jsonb))
-      + coalesce((SELECT sum((c->>'count')::integer) FROM jsonb_array_elements(coalesce(r.data->'unit_counts', '[]'::jsonb)) c), 0), 'buildings', jsonb_array_length(coalesce(r.data->'buildings', '[]'::jsonb)),
+      + coalesce((SELECT sum((c->>'count')::integer) FROM jsonb_array_elements(coalesce(r.data->'unit_counts', '[]'::jsonb)) c), 0)
+      + jsonb_array_length(coalesce(r.data->'existing_units', '[]'::jsonb)), 'buildings', jsonb_array_length(coalesce(r.data->'buildings', '[]'::jsonb)),
     'starts_on', r.data#>>'{terms,starts_on}', 'responsible', app_private.pm_user_name(r.responsible_user_id),
     'signed', coalesce(r.signed_version = r.version, false), 'agreement', (SELECT jsonb_build_object('id', a.id, 'number', a.number) FROM public.app_pm_agreements a WHERE a.id = r.agreement_id),
     'started_at', r.started_at, 'start_steps', r.start_steps, 'created_by', app_private.pm_user_name(r.created_by), 'created_at', r.created_at, 'updated_at', r.updated_at) $$;
@@ -319,7 +342,8 @@ BEGIN
     IF r.signed_version IS DISTINCT FROM r.version OR r.responsibility_starts_on IS NULL THEN
       RAISE EXCEPTION 'request_not_signed: Upload the signed copy of this version first' USING ERRCODE = 'WS409';
     END IF;
-    IF jsonb_array_length(coalesce(r.data->'units', '[]'::jsonb)) = 0 AND jsonb_array_length(coalesce(r.data->'unit_counts', '[]'::jsonb)) = 0 THEN
+    IF jsonb_array_length(coalesce(r.data->'units', '[]'::jsonb)) = 0 AND jsonb_array_length(coalesce(r.data->'unit_counts', '[]'::jsonb)) = 0
+       AND jsonb_array_length(coalesce(r.data->'existing_units', '[]'::jsonb)) = 0 THEN
       RAISE EXCEPTION 'agreement_units: Choose at least one unit' USING ERRCODE = 'WS422';
     END IF;
     t := r.data->'terms';
@@ -393,6 +417,15 @@ BEGIN
       END LOOP;
       numbering := numbering || jsonb_build_object(crow->>'unit_type', n);
       missing := missing || jsonb_build_array(jsonb_build_object('item', 'unit_details', 'label', (crow->>'unit_type') || ' × ' || (crow->>'count')));
+    END LOOP;
+    -- Units on file are linked, not created; one that gained an active agreement since the request was saved is refused.
+    FOR crow IN SELECT value FROM jsonb_array_elements(coalesce(r.data->'existing_units', '[]'::jsonb)) LOOP
+      IF EXISTS (SELECT 1 FROM public.app_pm_agreement_units au JOIN public.app_pm_agreements x ON x.id = au.agreement_id
+                  WHERE au.pm_unit_id = (crow->>'pm_unit_id')::uuid AND x.status = 'active' AND x.id <> a.id) THEN
+        RAISE EXCEPTION 'request_unit_managed: This unit already has an active management agreement' USING ERRCODE = 'WS409';
+      END IF;
+      INSERT INTO public.app_pm_agreement_units(agreement_id, pm_unit_id) VALUES (a.id, (crow->>'pm_unit_id')::uuid);
+      units := units || jsonb_build_array(jsonb_build_object('key', 'on_file', 'unit_id', crow->>'pm_unit_id', 'label', crow->>'label', 'on_file', true));
     END LOOP;
     PERFORM app_private.pm_terms_insert(a.id, a.starts_on, t, 'approved');
     UPDATE public.app_pm_agreements SET status = 'active', approved_by = me, approved_at = now(), version = version + 1, updated_by = me, updated_at = now()

@@ -52,7 +52,7 @@ interface BuildingDraft{key:string;mode:'new'|'registered';building_id:string;re
 interface UnitDraft{key:string;building_key:string;label:string;unit_number:string;floor:string;area:string;bedrooms:string;unit_type:string;state:string}
 interface CountDraft{key:string;building_key:string;unit_type:string;count:string;area_from:string;area_to:string;notes:string}
 interface OwnerPick{id:string;name:string;phone:string;email:string}
-export interface EditorDraft{base:number;owner:OwnerDraft;picked:OwnerPick|null;buildings:BuildingDraft[];unitsMode:'counts'|'details';units:UnitDraft[];counts:CountDraft[];starts_on:string;duration:Duration;ends_on:string;terms:AgreementTerms;responsible:string;note:string;changeNote:string;contract:PmUpload|null;paper:PmUpload|null;requestKey:string;receipt:Row|null}
+export interface EditorDraft{base:number;owner:OwnerDraft;picked:OwnerPick|null;buildings:BuildingDraft[];unitsMode:'counts'|'details'|'on_file';units:UnitDraft[];counts:CountDraft[];onFile:string[];starts_on:string;duration:Duration;ends_on:string;terms:AgreementTerms;responsible:string;note:string;changeNote:string;contract:PmUpload|null;paper:PmUpload|null;requestKey:string;receipt:Row|null}
 
 /** The name to show in the one name box, and both saved spellings kept so an unchanged name keeps its other language. */
 function oneName(ar:string,en:string,isAr:boolean){return {name:(isAr?ar||en:en||ar),keptAr:ar,keptEn:en};}
@@ -67,14 +67,14 @@ function facilitiesOf(value:unknown):Facility[]{return list(value).map(c=>({key:
 export function editorDraft(request:Row|undefined,isAr:boolean):EditorDraft{
  const d:Row=request?dataOf(request):{},o=(d.owner??{}) as Row,terms=(d.terms??{}) as Row,blank=blankAgreementTerms();
  const starts=day(terms.starts_on)||(request?'':riyadhToday()),ends=day(terms.ends_on);
- const counts=list(d.unit_counts);
+ const counts=list(d.unit_counts),onFile=list(d.existing_units).map(u=>text(u.pm_unit_id)).filter(Boolean);
  return {base:Number(request?.version??0),
   owner:{kind:text(o.kind)||'person',...oneName(text(o.name_ar),text(o.name_en),isAr),phone:text(o.phone),email:text(o.email),id_type:text(o.id_type),id_number:text(o.id_number),birth_date:day(o.birth_date)},
   picked:request?.owner_party_id?{id:text(request.owner_party_id),name:text(request.owner),phone:'',email:''}:null,
   buildings:list(d.buildings).map(b=>text(b.building_id)
    ?{key:text(b.key),mode:'registered' as const,building_id:text(b.building_id),registered:{name_ar:text(b.name_ar),name_en:text(b.name_en),building_number:text(b.building_number),city:text(b.city),district:text(b.district)},name:'',keptAr:'',keptEn:'',building_number:'',place:blankPlace(),address:'',facilities:[]}
    :{key:text(b.key),mode:'new' as const,building_id:'',registered:null,...oneName(text(b.name_ar),text(b.name_en),isAr),building_number:text(b.building_number),place:placeOf(b),address:text(b.address),facilities:facilitiesOf(b.common_areas)}),
-  unitsMode:counts.length&&!list(d.units).length?'counts':list(d.units).length?'details':'counts',
+  unitsMode:onFile.length?'on_file':counts.length&&!list(d.units).length?'counts':list(d.units).length?'details':'counts',onFile,
   units:list(d.units).map(u=>({key:text(u.key),building_key:text(u.building_key),label:text(u.label),unit_number:text(u.unit_number),floor:text(u.floor),area:text(u.area),bedrooms:text(u.bedrooms),unit_type:text(u.unit_type),state:text(u.state)})),
   counts:counts.map(c=>({key:text(c.key),building_key:text(c.building_key),unit_type:text(c.unit_type),count:text(c.count),area_from:text(c.area_from),area_to:text(c.area_to),notes:text(c.notes)})),
   starts_on:starts,duration:request?durationOf(starts,ends):'12m',ends_on:ends,
@@ -93,6 +93,7 @@ function requestBody(f:EditorDraft,isAr:boolean):Row{
   // A registered building travels as its id; the database stores its registered name and address back (20261205140000).
   buildings:f.buildings.map(b=>b.mode==='registered'?{key:b.key,building_id:b.building_id}:({key:b.key,...twoNames(b.name,b.keptAr,b.keptEn,isAr),building_number:clean(b.building_number),...placeBody(b.place),address:clean(b.address),common_areas:b.facilities})),
   units:f.unitsMode==='details'?f.units.map(u=>({key:u.key,building_key:u.building_key||undefined,label:u.label.trim(),unit_number:clean(u.unit_number),floor:clean(u.floor),area:clean(pmNumberText(u.area)),bedrooms:clean(pmNumberText(u.bedrooms)),unit_type:clean(u.unit_type),state:u.state})):[],
+  existing_units:f.unitsMode==='on_file'?f.onFile.map(pm_unit_id=>({pm_unit_id})):[],
   unit_counts:f.unitsMode==='counts'?f.counts.map(c=>({key:c.key,building_key:c.building_key||undefined,unit_type:c.unit_type.trim(),count:Number(pmNumberText(c.count)),area_from:clean(pmNumberText(c.area_from)),area_to:clean(pmNumberText(c.area_to)),notes:clean(c.notes)})):[],
   terms:{...structuredClone(f.terms),starts_on:f.starts_on,ends_on:endsOn(f)||null},note:f.note.trim()};
  return {data,owner_party_id:f.picked?.id??null,responsible_user_id:f.responsible||null,...(f.contract?{contract_file_id:f.contract.id}:{}),papers:f.paper?[{file_id:f.paper.id,kind:isPhoto(f.paper.name)?'photo':'document'}]:[]};
@@ -109,6 +110,7 @@ function missingOf(f:EditorDraft,t:Say,editing:boolean,isAr:boolean):MissingFiel
  if(f.unitsMode==='details')f.units.forEach((u,i)=>{const where=t('الوحدة','Unit')+' '+(i+1);
   if(!u.label.trim())out.push({id:`cr-unit-${u.key}-label`,label:t('اسم الوحدة','The unit’s name'),where});
   if(!UNIT_STATE[u.state])out.push({id:`cr-unit-${u.key}-state`,label:t('حالة الوحدة','The unit’s state'),where});});
+ else if(f.unitsMode==='on_file'){if(!f.picked)out.push({id:'cr-owner-name',label:t('المالك المسجّل','The owner on file'),where:t('الوحدات المسجّلة تتبع مالكاً مسجّلاً','Units on file need an owner on file')});else if(!f.onFile.length)out.push({id:'cr-onfile',label:t('الوحدات المسجّلة','The units on file'),where:t('الوحدات','Units')});}
  else f.counts.forEach((c,i)=>{const where=t('صف الوحدات','Unit row')+' '+(i+1);
   if(!c.unit_type.trim())out.push({id:`cr-count-${c.key}-type`,label:t('نوع الوحدات','The unit type'),where});
   if(!pmNumberText(c.count))out.push({id:`cr-count-${c.key}-count`,label:t('عدد الوحدات','How many units'),where});});
@@ -253,11 +255,18 @@ export function ContractRequestEditor({request,allowed,onClose,onSaved}:{request
   </div>)}
  </Section>;
 
- const unitsTotal=f.unitsMode==='details'?f.units.length:f.counts.reduce((sum,c)=>sum+(Number(pmNumberText(c.count))||0),0);
+ const unitsTotal=f.unitsMode==='on_file'?f.onFile.length:f.unitsMode==='details'?f.units.length:f.counts.reduce((sum,c)=>sum+(Number(pmNumberText(c.count))||0),0);
  const unitsSection=<Section id="cr-units" icon={<DoorOpen/>} title={t('الوحدات','Units')} hint={f.unitsMode==='counts'?t('عند التعاقد تكفي الأعداد التقريبية: النوع والعدد والمساحة. تُنشأ الوحدات منها عند الاعتماد وتُكمل تفاصيلها لاحقاً.','At contract stage approximate counts are enough: type, count and area. The units are created from them on approval and completed later.'):t('وحدة في كل صف، مع مبناها وحالتها.','One unit per row, with its building and state.')}
   actions={unitsTotal?<StatusChip tone="sand">{t('الإجمالي','Total')} <bdi>{unitsTotal}</bdi></StatusChip>:undefined}>
-  <ChoiceButtons label={t('كيف تُدخل الوحدات؟','How are the units entered?')} value={f.unitsMode} onChange={mode=>change({unitsMode:mode==='details'?'details':'counts'})} options={[{value:'counts',label:t('أعداد الوحدات','Unit counts')},{value:'details',label:t('تفاصيل الوحدات','Unit details')}]}/>
-  {f.unitsMode==='counts'?<>
+  <ChoiceButtons label={t('كيف تُدخل الوحدات؟','How are the units entered?')} value={f.unitsMode} onChange={mode=>change({unitsMode:mode==='details'?'details':mode==='on_file'?'on_file':'counts'})} options={[{value:'counts',label:t('أعداد الوحدات','Unit counts')},{value:'details',label:t('تفاصيل الوحدات','Unit details')},{value:'on_file',label:t('وحدات مسجّلة (تجديد)','Units on file (renewal)')}]}/>
+  {f.unitsMode==='on_file'?<>
+   {/* A renewal (owner decision 6 Dec 2026): the owner on file's units with no active agreement, linked on approval, not made again. */}
+   {!f.picked?<p className="cr-empty">{t('اختر المالك من الأشخاص أولاً (اكتب اسمه أو جواله في المالك): تظهر هنا وحداته التي لا اتفاقية سارية عليها.','First pick the owner from People (type their name or mobile under Owner): their units with no active agreement show here.')}</p>
+   :<div className="cr-grid"><Cell span={8} id="cr-onfile"><MultiPicker label={t('الوحدات المسجّلة للمالك','The owner’s units on file')} value={f.onFile} placeholder={portfolio.data?t('اختر الوحدات','Choose the units'):t('جارٍ قراءة الوحدات…','Reading the units…')} disabled={!portfolio.data}
+     options={(portfolio.data?.units??[]).filter(u=>!u.agreement&&(u.owners??[]).some(o=>o.party_id===f.picked?.id&&!o.until)).map(u=>({value:u.id,label:[u.label,u.unit_number?'#'+u.unit_number:''].filter(Boolean).join(' '),description:u.building?(isAr?u.building.name||u.building.name_en:u.building.name_en||u.building.name)??undefined:undefined}))}
+     onChange={onFile=>change({onFile})}/></Cell>
+    <Cell span={4}><p className="cr-note">{t('تُربط بالاتفاقية الجديدة عند الاعتماد ولا تُنشأ من جديد. تظهر فقط الوحدات التي لا اتفاقية سارية عليها.','They are linked to the new agreement on approval, not made again. Only units with no active agreement show.')}</p></Cell></div>}
+  </>:f.unitsMode==='counts'?<>
    {!f.counts.length&&<p className="cr-empty">{t('أضف نوعاً من الوحدات وعدده، مثل «شقة × 12».','Add a unit type and how many, such as “Apartment × 12”.')}</p>}
    {f.counts.map((c,index)=><div key={c.key} className="cr-row" role="group" aria-label={t('صف الوحدات','Unit row')+' '+(index+1)}>
     <div className="cr-grid">

@@ -295,8 +295,9 @@ form (`ContractRequestEditor.tsx`) without changing what approval writes:
 - **Adding a person from a form**: «New agreement» adds an owner who is not in People in a pop-up on
   the same page (`PmNewPerson`); a unit's ownership share adds one by name from inside its list.
 - **Agreements tab**: «New contract request» is the one way to start (Saad, 6 Dec 2026); «New agreement» is
-  shown only to a role without the request key. A renewal for units already on file has no button until a
-  request can pick existing units.
+  shown only to a role without the request key. A renewal uses «Units on file (renewal)» in the request: the
+  owner on file's units with no active agreement, linked to the new agreement on approval, not made again
+  (refused if another agreement became active meanwhile: request_unit_managed; not the owner's: request_units_owner).
 
 **Owner's design exceptions, scoped to the New contract request form** (6 Dec 2026, through the CEO
 meeting brief; recorded per AGENTS.md): choices of two to seven are dropdown lists instead of choice

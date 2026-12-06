@@ -313,4 +313,9 @@ await check('R13 a move-out inspection item becomes one repair: source inspectio
   await reset();
   assert.ok(refused, 'not callable from the browser');
 });
+await check('R14 the office limit is read before saving, only by someone who may approve, only for a unit they may see', async () => {
+  assert.equal(Number(await call(U.boss, 'app_pm_repair_limit', S.n3)), 1000);
+  assert.equal(await refusal(U.leasing, 'app_pm_repair_limit', S.n3), 'permission_required');
+  assert.equal(await refusal(U.boss, 'app_pm_repair_limit', uuid(999)), 'unit_not_found');
+});
 console.log(`${passed} pm repairs checks passed`);

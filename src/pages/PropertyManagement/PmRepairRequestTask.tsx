@@ -10,7 +10,8 @@ import {PmApiContext,requestKey,type PmApi,type Row,type Unit} from '@/lib/prope
 import {CATEGORY,COST_BEARER,URGENCY,word} from '@/lib/propertyManagement/labels';
 import {TaskPage} from '@/components/ui/standard/TaskPage';
 import {Button} from '@/components/ui/standard/Button';
-import {StandardForm,TextField,Tick,useStandardForm} from '@/components/ui/standard/Field';
+import {FormRow,StandardForm,TextField,Tick,useStandardForm} from '@/components/ui/standard/Field';
+import {sar} from '@/lib/commerce/format';
 import {SearchPicker} from '@/components/ui/standard/SearchPicker';
 import {ChoiceButtons} from '@/components/ui/standard/ChoiceButtons';
 import {RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';
@@ -45,6 +46,10 @@ export function PmRepairRequestTask({draftId,data,onCurrent,onClose,onSaved,reti
  const change=(patch:Partial<Draft>)=>{if(!frozen){set(old=>({...old,...patch,source:''}));setReview(null);setMessage('');}};
  const snapshot=(value:Context)=>JSON.stringify([(value.data.can as Row)?.manage,value.units.find(unit=>unit.id===f.unit)]);
  const quoted=f.amount.trim()!=='';
+ // The office's limit is read before saving, so the tick says what it can approve and is greyed above it (owner rule 3).
+ const limit=usePmLoad(client=>mayApprove&&f.unit?repairsApi(client).repairLimit(f.unit):Promise.resolve(null),[mayApprove,f.unit]);
+ const limitKnown=mayApprove&&!!f.unit&&typeof limit.data==='number',limitText=limitKnown?sar(Number(limit.data),isAr):'',above=quoted&&limitKnown&&Number(f.amount.replace(/,/g,''))>Number(limit.data);
+ const approveOn=quoted&&mayApprove&&f.approve&&limitKnown&&!above;
  const payload=():Row=>({
   pm_unit_id:f.unit,title:f.title,description:f.description,category:f.category,urgency:f.urgency,source:'staff',blocks_letting:f.blocks,request_key:f.requestKey,
   ...(f.assigned?{assigned_to:f.assigned}:{}),
@@ -52,7 +57,7 @@ export function PmRepairRequestTask({draftId,data,onCurrent,onClose,onSaved,reti
   ...(f.contractor?{contractor_party_id:f.contractor}:{}),
   ...(f.bearer?{cost_bearer:f.bearer}:{}),
   ...(quoted?{quote:{amount:f.amount.trim(),scope:f.scope.trim()}}:{}),
-  ...(quoted&&mayApprove&&f.approve?{approve:'office'}:{}),
+  ...(approveOn?{approve:'office'}:{}),
  });
  const submit=async()=>{
   if(once.current||f.receipt||!command.isCurrent()||!command.uncertain&&!form.check())return false;
@@ -78,7 +83,7 @@ export function PmRepairRequestTask({draftId,data,onCurrent,onClose,onSaved,reti
  const retry=async()=>{await units.retry();setObserved(null);setChoiceLost(false);};
  const ownerNeeded=f.receipt?.approval==='owner_needed';
  const unitsFailed=!available&&(!!units.error||choiceLost);
- const label=repeated||ownerNeeded?t('تم','Done'):command.uncertain?t('التحقق من الطلب السابق','Check the earlier request'):quoted&&mayApprove&&f.approve?t('إرسال الطلب واعتماد العرض','Send the request and approve the quote'):t('إرسال طلب الصيانة','Send the repair request');
+ const label=repeated||ownerNeeded?t('تم','Done'):command.uncertain?t('التحقق من الطلب السابق','Check the earlier request'):approveOn?t('إرسال الطلب واعتماد العرض','Send the request and approve the quote'):t('إرسال طلب الصيانة','Send the repair request');
  const disabledReason=!command.uncertain&&!f.receipt?!can?t('تحتاج صلاحية إدارة الصيانة.','Maintenance management permission is required.'):!available?unitsFailed?t('أعد قراءة الوحدات بزر «إعادة المحاولة» أعلاه.','Read the units again with “Try again” above.'):t('انتظر قراءة الوحدات.','Wait for the units to be read.'):uploading?t('انتظر رفع الصورة.','Wait for the photo upload.'):undefined:undefined;
  const contractorLabel=String(contractors.find(c=>String(c.id)===f.contractor)?.name??f.contractorLabel??'');
  const staffName=(s:Staff[number]|undefined)=>s?String((isAr?s.name:s.name_en??s.name)??'—'):'';
@@ -90,29 +95,31 @@ export function PmRepairRequestTask({draftId,data,onCurrent,onClose,onSaved,reti
    {pre.error&&<RevealedFailureBanner message={pre.error} attempt={pre.attempt} onClose={pre.clear} onRetry={()=>pmRetry(submit)}/>}
    {message&&<RevealedFailureBanner placement="in-place" message={message} attempt={1}/>}
    {repeated&&<p role="status">{t('الطلب موجود مسبقاً. لم يُنشأ طلب آخر.','The request is already on file. Another request was not created.')}</p>}
-   {ownerNeeded&&<p role="status">{t('سُجّل الطلب والعرض. العرض يتجاوز حد المكتب فينتظر رد المالك.','The request and quote are saved. The quote is above the office’s limit, so it waits for the owner’s reply.')}</p>}
+   {ownerNeeded&&<p role="status">{t('سُجّل الطلب والعرض. العرض يتجاوز حد المكتب','The request and quote are saved. The quote is above the office’s limit')} (<bdi>{sar(Number(f.receipt?.office_limit??0),isAr)}</bdi>){t('، فينتظر رد المالك.',', so it waits for the owner’s reply.')}</p>}
    {review&&<PmCard title={t('الوحدة الحالية','Current unit')}><p>{review.units.find(unit=>unit.id===f.unit)?.label??'—'}</p><Button tone="secondary" disabled={frozen} onClick={()=>{set(old=>({...old,source:snapshot(review)}));setReview(null);setMessage('');}}>{t('راجعت الوحدة الحالية','I reviewed the current unit')}</Button></PmCard>}
    {unitsFailed&&<RevealedFailureBanner placement="in-place" message={t('تعذرت قراءة الوحدات، فلا يمكن اختيار الوحدة الآن. ما كتبته محفوظ؛ أعد المحاولة.','The units could not be read, so the unit cannot be chosen yet. What you typed is kept; try again.')} attempt={1} onRetry={retry}/>}
    <div className="pm-standard__form">
     <fieldset className="pm-standard__form" disabled={frozen}>
      <PmCard title={t('المشكلة','The problem')}>
-      <SearchPicker noRecent disabled={!available} placeholder={!available?unitsFailed?t('لم تُقرأ الوحدات','Units not read'):t('جارٍ قراءة الوحدات…','Reading the units…'):undefined} label={t('الوحدة','Unit')} value={f.unit} valueLabel={available?.find(unit=>unit.id===f.unit)?.label??''} options={(available??[]).map(unit=>({value:unit.id,label:unit.label}))} onChange={unit=>change({unit})}/>
+      <FormRow><SearchPicker noRecent disabled={!available} placeholder={!available?unitsFailed?t('لم تُقرأ الوحدات','Units not read'):t('جارٍ قراءة الوحدات…','Reading the units…'):undefined} label={t('الوحدة','Unit')} value={f.unit} valueLabel={available?.find(unit=>unit.id===f.unit)?.label??''} options={(available??[]).map(unit=>({value:unit.id,label:unit.label}))} onChange={unit=>change({unit})}/>
+      <SearchPicker noRecent label={t('النوع','Kind')} value={f.category} valueLabel={word(CATEGORY,f.category,isAr)} options={Object.keys(CATEGORY).map(value=>({value,label:word(CATEGORY,value,isAr)}))} onChange={category=>change({category})}/></FormRow>
       <TextField label={t('ما المطلوب إصلاحه','What needs fixing')} value={f.title} onChange={title=>change({title})} required maxLength={160} validate={value=>value.trim().length>=2?undefined:t('اكتب حرفين على الأقل.','Write at least two characters.')}/>
-      <SearchPicker noRecent label={t('النوع','Kind')} value={f.category} valueLabel={word(CATEGORY,f.category,isAr)} options={Object.keys(CATEGORY).map(value=>({value,label:word(CATEGORY,value,isAr)}))} onChange={category=>change({category})}/>
       <ChoiceButtons label={t('الأولوية','Urgency')} value={f.urgency} onChange={urgency=>change({urgency})} options={Object.keys(URGENCY).map(value=>({value,label:word(URGENCY,value,isAr)}))}/>
       <Tick label={t('يمنع إعادة التأجير','Blocks re-letting')} checked={f.blocks} onChange={blocks=>change({blocks})}/>
       <TextField label={t('التفاصيل','Details')} value={f.description} onChange={description=>change({description})} textarea maxLength={4000}/>
       <PmFileBox draftKey={key} label={t('صورة قبل العمل (اختياري)','Before photo (optional)')} accept="image/*" value={f.photo} onChange={photo=>change({photo})} onPending={setUploading} disabledReason={frozen?t('انتظر انتهاء الإجراء الحالي.','Wait for the current action to finish.'):undefined}/>
      </PmCard>
      {can&&<PmCard title={t('من ينفذ ومن يدفع (اختياري)','Who does it and who pays (optional)')}>
-      <SearchPicker noRecent label={t('يُسند إلى','Assign to')} value={f.assigned} valueLabel={staffName(people.find(p=>p.id===f.assigned))} options={people.map(s=>({value:s.id,label:staffName(s)}))} onChange={assigned=>change({assigned})}/>
-      <SearchPicker noRecent label={t('المقاول','Contractor')} value={f.contractor} valueLabel={contractorLabel} options={contractors.map(c=>({value:String(c.id),label:String(c.name)}))} onChange={contractor=>change({contractor,contractorLabel:''})}/>
+      <FormRow><SearchPicker noRecent label={t('يُسند إلى','Assign to')} value={f.assigned} valueLabel={staffName(people.find(p=>p.id===f.assigned))} options={people.map(s=>({value:s.id,label:staffName(s)}))} onChange={assigned=>change({assigned})}/>
+      <SearchPicker noRecent label={t('المقاول','Contractor')} value={f.contractor} valueLabel={contractorLabel} options={contractors.map(c=>({value:String(c.id),label:String(c.name)}))} onChange={contractor=>change({contractor,contractorLabel:''})}/></FormRow>
       <SearchPicker noRecent label={t('يتحمل التكلفة','Cost borne by')} value={f.bearer} valueLabel={f.bearer?word(COST_BEARER,f.bearer,isAr):''} options={Object.keys(COST_BEARER).map(value=>({value,label:word(COST_BEARER,value,isAr)}))} onChange={bearer=>change({bearer})}/>
      </PmCard>}
      {can&&<PmCard title={t('العرض (اختياري)','Quote (optional)')}>
       <PmMoneyField label={t('السعر الكامل للعمل','The work’s whole price')} value={f.amount} onChange={amount=>change({amount,...(amount.trim()?{}:{approve:false})})} inputMode="decimal" hint={leaseMoneyWords(f.amount,language)} validate={value=>!value.trim()||pmValidNumber(value,2,99999999999999n)?undefined:t('اكتب مبلغاً غير سالب بالريال بدقة هللة.','Write a nonnegative SAR amount with halala precision.')}/>
       {quoted&&<TextField label={t('ما يشمله العمل','What the work covers')} value={f.scope} onChange={scope=>change({scope})} textarea maxLength={2000} hint={t('يُستخدم «ما المطلوب إصلاحه» إن تركته فارغاً.','“What needs fixing” is used if you leave it empty.')}/>}
-      {quoted&&mayApprove&&<Tick label={t('اعتماد العرض ضمن حد المكتب','Approve the quote within the office’s limit')} description={t('إن تجاوز حد المكتب في اتفاقية الوحدة يبقى العرض بانتظار رد المالك.','If it is above the office’s limit in the unit’s agreement, the quote waits for the owner’s reply.')} checked={f.approve} onChange={approve=>change({approve})}/>}
+      {quoted&&mayApprove&&<Tick label={<>{t('اعتماد العرض ضمن حد المكتب','Approve the quote within the office’s limit')}{limitKnown&&<> (<bdi>{limitText}</bdi>)</>}</>}
+       description={!f.unit?t('اختر الوحدة لقراءة حد المكتب في اتفاقيتها.','Choose the unit to read the office’s limit in its agreement.'):limit.error?t('تعذرت قراءة حد المكتب؛ يُرسل العرض بانتظار الاعتماد.','The office’s limit could not be read; the quote is sent waiting for approval.'):!limitKnown?t('جارٍ قراءة حد المكتب…','Reading the office’s limit…'):above?t('العرض يتجاوز حد المكتب؛ يُرسل بانتظار رد المالك من صفحة الطلب.','The quote is above the office’s limit; send it to the owner from the repair page.'):t('ضمن حد المكتب في اتفاقية الوحدة.','Within the office’s limit in the unit’s agreement.')}
+       checked={approveOn} disabled={!limitKnown||above} onChange={approve=>change({approve})}/>}
      </PmCard>}
     </fieldset>
    </div>

@@ -18,6 +18,8 @@ export interface RepairsApi {
   report: (payload: Row) => Promise<Row>;
   /** One save from after photo to paid bill; the same request_key never repeats a step. */
   finish: (payload: Row) => Promise<Row>;
+  /** The office's repair limit for a unit, read before approving; the server checks pm.maintenance.approve. */
+  repairLimit: (unit: string) => Promise<number | null>;
 }
 
 async function call<T>(fn: string, args: Record<string, unknown>): Promise<T> {
@@ -35,6 +37,7 @@ export const supabaseRepairsApi: RepairsApi = {
   statementPdf: (owner, from, to) => call('app_pm_owner_statement_pdf', { p_owner: owner, p_from: from, p_to: to }),
   report: (payload) => call('app_pm_repair_report', { p_payload: payload }),
   finish: (payload) => call('app_pm_repair_finish', { p_payload: payload }),
+  repairLimit: (unit) => call('app_pm_repair_limit', { p_unit: unit }),
 };
 
 /** The context's stand-in when it carries one (local QA), otherwise the database. */

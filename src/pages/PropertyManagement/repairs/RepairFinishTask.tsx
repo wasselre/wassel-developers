@@ -9,7 +9,7 @@ import { useContext, useRef, useState } from 'react';
 import { PmApiContext, requestKey, type RepairRouting, type Row } from '@/lib/propertyManagement/api';
 import { sar } from '@/lib/commerce/format';
 import { TaskPage } from '@/components/ui/standard/TaskPage';
-import { StandardForm, TextField, Tick, useStandardForm } from '@/components/ui/standard/Field';
+import { FormRow, StandardForm, TextField, Tick, useStandardForm } from '@/components/ui/standard/Field';
 import { RevealedFailureBanner } from '@/components/ui/standard/FailureBanner';
 import { DatePicker } from '@/components/ui/standard/DatePicker';
 import { riyadhToday } from '../parts';
@@ -35,11 +35,13 @@ export function RepairFinishTask({ draftId, row, routing, onClose, onSaved, reti
   const draftKey = 'pm-repair-finish:' + id + ':' + draftId;
   const [f, set, clear] = usePmMemoryDraft<Draft>(draftKey, () => ({
     key: requestKey(), photo: null, note: '', close: steps.close, bill: steps.bill, post: steps.bill, pay: false,
-    payAmount: steps.left > 0 ? String(steps.left) : '', paidOn: riyadhToday(), reference: '', charge: false, receipt: null,
+    payAmount: steps.left > 0 ? String(steps.left) : '', paidOn: riyadhToday(), reference: '', charge: steps.charge, receipt: null,
   }));
   const [uploading, setUploading] = useState(false), [message, setMessage] = useState(''), once = useRef(false), finished = useRef(false);
   const lost = (reason: unknown) => { if (pmRecordReadLost(reason)) retire(); };
   const command = usePmReceipt<Row>(draftKey, () => true, (receipt) => set((old) => ({ ...old, receipt })), lost);
+  // The tenant is charged the billed amount, so a charge needs a bill: one made in this save or one already made.
+  const chargeReady = steps.charge && (f.bill && steps.bill || steps.billed > 0);
   const busy = command.busy, frozen = busy || command.uncertain || !!f.receipt;
   const change = (patch: Partial<Draft>) => { if (!frozen) { set((old) => ({ ...old, ...patch })); setMessage(''); } };
   const payload = (): Row => ({
@@ -48,7 +50,7 @@ export function RepairFinishTask({ draftId, row, routing, onClose, onSaved, reti
     ...(steps.complete ? { note: f.note.trim() } : {}),
     ...(steps.close && f.close ? { close: true } : {}),
     ...(steps.bill && f.bill ? { bill: { post: f.post, ...(f.post && f.pay ? { pay: { amount: f.payAmount, paid_on: f.paidOn, reference: f.reference.trim() || undefined } } : {}) } } : {}),
-    ...(steps.charge && f.charge && (f.bill || !steps.bill) ? { charge_tenant: {} } : {}),
+    ...(chargeReady && f.charge ? { charge_tenant: {} } : {}),
   });
   const submit = async () => {
     if (once.current || f.receipt || !command.isCurrent()) return false;
@@ -84,20 +86,24 @@ export function RepairFinishTask({ draftId, row, routing, onClose, onSaved, reti
         </PmCard>}
         {steps.close && <Tick label={t('إغلاق الطلب بعد الإنجاز', 'Close the repair once done')} checked={f.close} onChange={(close) => change({ close })} />}
         {steps.bill && <PmCard title={t('فاتورة المورد', 'Supplier bill')}>
-          <p className="pm-standard__note">{t('من العرض المعتمد', 'From the approved quote')}: <bdi>{approvedAmount}</bdi></p>
+          <p className="pm-standard__note">{t('المتبقي للفوترة من العرض المعتمد', 'Left to bill from the approved quote')}: <bdi>{sar(steps.left, isAr)}</bdi> · {t('العرض المعتمد', 'Approved quote')}: <bdi>{approvedAmount}</bdi></p>
           <Tick label={t('إصدار فاتورة المورد الآن', 'Make the supplier bill now')} checked={f.bill} onChange={(bill) => change({ bill, ...(bill ? {} : { post: false, pay: false }) })} />
           {f.bill && <Tick label={t('ترحيل الفاتورة', 'Post the bill')} description={t('تُسجَّل على حساب الملاك. بدونه تبقى مسودة في مالية الأملاك.', 'It is recorded against the owners’ account. Without it, it stays a draft in Property finance.')} checked={f.post} onChange={(post) => change({ post, ...(post ? {} : { pay: false }) })} />}
           {f.bill && f.post && <Tick label={t('تسجيل سداد المورد', 'Record paying the supplier')} checked={f.pay} onChange={(pay) => change({ pay })} />}
           {f.bill && f.post && f.pay && <>
-            <p className="pm-standard__note">{t('مبلغ الفاتورة', 'The bill’s amount')}: <bdi>{approvedAmount}</bdi></p>
-            <PmMoneyField label={t('المبلغ المدفوع', 'Amount paid')} value={f.payAmount} onChange={(payAmount: string) => change({ payAmount })} required />
-            <DatePicker label={t('تاريخ الدفع', 'Payment date')} value={f.paidOn} onChange={(paidOn) => change({ paidOn })} allowPast />
+            <p className="pm-standard__note">{t('مبلغ الفاتورة', 'The bill’s amount')}: <bdi>{sar(steps.left, isAr)}</bdi></p>
+            <FormRow>
+              <PmMoneyField label={t('المبلغ المدفوع', 'Amount paid')} value={f.payAmount} onChange={(payAmount: string) => change({ payAmount })} required />
+              <DatePicker label={t('تاريخ الدفع', 'Payment date')} value={f.paidOn} onChange={(paidOn) => change({ paidOn })} allowPast />
+            </FormRow>
             <TextField label={t('طريقة الدفع ومرجعه (اختياري)', 'Payment method and reference (optional)')} hint={t('مثل: تحويل بنكي TRX-1042', 'For example: bank transfer TRX-1042')} value={f.reference} onChange={(reference) => change({ reference })} maxLength={120} />
           </>}
         </PmCard>}
         {!steps.bill && !!steps.approved && ['owner', 'tenant'].includes(String(row.cost_bearer)) && !((row.can ?? {}) as Row).bill &&
           <p className="pm-standard__note">{t('تُصدر مالية الأملاك فاتورة المورد بعد الإنجاز.', 'Property finance makes the supplier bill after completion.')}</p>}
-        {steps.charge && <Tick label={t('تحميل المستأجر التكلفة', 'Charge the tenant')} description={t('يُضاف المبلغ المفوتر على عقد المستأجر.', 'The billed amount is added to the tenant’s lease.')} checked={f.charge} onChange={(charge) => change({ charge })} />}
+        {steps.charge && <Tick label={t('تحميل المستأجر التكلفة', 'Charge the tenant')}
+          description={chargeReady ? t('يُضاف المبلغ المفوتر على عقد المستأجر.', 'The billed amount is added to the tenant’s lease.') : t('أصدر فاتورة المورد أولًا؛ يُحمَّل المستأجر المبلغ المفوتر.', 'Make the supplier bill first; the tenant is charged the billed amount.')}
+          checked={chargeReady && f.charge} disabled={!chargeReady} onChange={(charge) => change({ charge })} />}
       </fieldset>
     </StandardForm>
   </TaskPage>;

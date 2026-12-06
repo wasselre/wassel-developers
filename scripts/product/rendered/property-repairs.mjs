@@ -267,15 +267,25 @@ async function checkRequest(page, origin, width, lang) {
     await choose(w('Contractor', 'المقاول'));
     if (amount === '150') console.log(`ok ${label}: ${await checkBasics(page, label, width, 1)}`);
     await task(page).getByRole('textbox', { name: new RegExp('^' + w('The work’s whole price', 'السعر الكامل للعمل')) }).fill(amount);
-    await task(page).getByRole('checkbox', { name: w('Approve the quote within the office’s limit', 'اعتماد العرض ضمن حد المكتب'), exact: false }).check({ force: true });
-    await task(page).getByRole('button', { name: w('Send the request and approve the quote', 'إرسال الطلب واعتماد العرض'), exact: true }).click();
-    if (within) await task(page).getByRole('heading', { name: w('Repair details', 'تفاصيل طلب الصيانة'), exact: true }).or(page.locator('.standard-list-controls__view').first()).first().waitFor();
-    else await task(page).getByText(w('so it waits for the owner’s reply', 'فينتظر رد المالك'), { exact: false }).first().waitFor();
+    const tick = task(page).getByRole('checkbox', { name: w('Approve the quote within the office’s limit', 'اعتماد العرض ضمن حد المكتب'), exact: false });
+    // PM-REPAIRS-LIMIT-1: the office's limit is read before saving and named beside the tick (owner rule 3).
+    await task(page).locator('.standard-tick, label').filter({ hasText: /200/ }).first().waitFor();
+    if (within) {
+      await tick.check({ force: true });
+      await task(page).getByRole('button', { name: w('Send the request and approve the quote', 'إرسال الطلب واعتماد العرض'), exact: true }).click();
+      await task(page).getByRole('heading', { name: w('Repair details', 'تفاصيل طلب الصيانة'), exact: true }).or(page.locator('.standard-list-controls__view').first()).first().waitFor();
+    } else {
+      // Above the limit the tick is greyed with the reason; the request and quote are sent without an approval.
+      if (!(await tick.isDisabled())) throw new Error(`${label}: PM-REPAIRS-LIMIT-2 the approval tick must be greyed above the office's limit`);
+      await task(page).getByText(w('The quote is above the office’s limit', 'العرض يتجاوز حد المكتب'), { exact: false }).first().waitFor();
+      await task(page).getByRole('button', { name: w('Send the repair request', 'إرسال طلب الصيانة'), exact: true }).click();
+      await task(page).getByRole('heading', { name: w('Repair details', 'تفاصيل طلب الصيانة'), exact: true }).or(page.locator('.standard-list-controls__view').first()).first().waitFor();
+    }
     const reports = await calls(page, 'propertyMaintenanceCalls', 'report');
     const body = reports.at(-1)?.args[0];
-    if (reports.length !== 1 || body?.approve !== 'office' || body?.quote?.amount !== amount || !String(body?.contractor_party_id).startsWith('maintenance-contractor-')) throw new Error(`${label}: PM-REPAIRS-ONE-1 one save with the contractor, quote and approval expected, got ${JSON.stringify(reports)}`);
+    if (reports.length !== 1 || (within ? body?.approve !== 'office' : body?.approve !== undefined) || body?.quote?.amount !== amount || !String(body?.contractor_party_id).startsWith('maintenance-contractor-')) throw new Error(`${label}: PM-REPAIRS-ONE-1 one save with the contractor and quote, approved only within the limit, got ${JSON.stringify(reports)}`);
   }
-  console.log(`ok ${label}: request, contractor, quote and approval in one save; above the limit waits for the owner`);
+  console.log(`ok ${label}: request, contractor, quote and approval in one save; the limit is shown and the tick greyed above it`);
   // S3: a failed units read keeps the form and what was typed, with a plain banner whose retry reads the units again.
   await open(page, origin, width, `?screen=maintenance&lang=${lang}&fail=units`);
   await page.getByRole('button', { name: w('Repair request', 'طلب صيانة'), exact: true }).first().click();

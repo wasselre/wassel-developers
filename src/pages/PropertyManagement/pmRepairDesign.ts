@@ -32,6 +32,6 @@ export function pmRepairFinishSteps(row:Row,routing:RepairRouting|null){
  const close=!!can.manage&&(complete||status==='completed');
  const bill=!!can.bill&&!!approved&&['owner','tenant'].includes(bearer)&&!claimLive&&!open&&left>0&&status!=='cancelled'&&(complete||['completed','closed'].includes(status));
  const charge=!!routing?.can.charge&&bearer==='tenant'&&!routing.tenant_charge&&status!=='cancelled'&&(bill||billed>0)&&(complete||['completed','closed'].includes(status));
- return {complete,close,bill,charge,left,approved};
+ return {complete,close,bill,charge,left,approved,billed};
 }
 

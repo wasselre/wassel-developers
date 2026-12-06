@@ -2,6 +2,7 @@
 -- Two browser functions, each one transaction that runs the existing repair and finance actions in order, so every
 -- step keeps its own permission check and a failure part way leaves nothing half done:
 --   app_pm_repair_report  report → assign/contractor/who pays → quote → office approval within the limit
+--   app_pm_repair_limit   (read) the office's repair limit for a unit, shown before approving
 --   app_pm_repair_finish  after photos → complete → close → supplier bill → post → pay → tenant charge
 --   app_private.pm_inspection_repair  (internal) a move-out inspection outcome «صيانة» becomes a repair, called only
 --                                    from the move-out function, which checks its own permission
@@ -67,6 +68,23 @@ BEGIN
   RETURN jsonb_build_object('ok', true, 'id', id_, 'repeated', false, 'quote_id', quote_->>'id', 'approval', approval, 'office_limit', lim);
 END $$;
 
+-- ---------------------------------------------------------------- the office's repair limit for a unit
+-- Read before saving, so «طلب صيانة» shows the limit beside the approval tick and greys the tick above it. Same
+-- reader as the approval itself (pm.maintenance.approve) and only for a unit the person may see; changes nothing.
+CREATE FUNCTION public.app_pm_repair_limit(p_unit uuid) RETURNS numeric
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE r public.app_pm_requests;
+BEGIN
+  IF app_private.pm_actor() IS NULL THEN RAISE EXCEPTION 'sign_in_required: Sign in first' USING ERRCODE = 'WS403'; END IF;
+  PERFORM app_private.pm_require('pm.maintenance.approve');
+  IF p_unit IS NULL OR NOT EXISTS (SELECT 1 FROM public.app_pm_units u WHERE u.id = p_unit AND u.workspace_id = app_private.pm_ws())
+     OR NOT app_private.pm_sees('pm.properties.view', NULL, p_unit) THEN
+    RAISE EXCEPTION 'unit_not_found: This unit is not available' USING ERRCODE = 'WS404';
+  END IF;
+  r.pm_unit_id := p_unit;
+  RETURN app_private.pm_request_limit(r);
+END $$;
+
 -- ---------------------------------------------------------------- finish and bill
 -- p_payload: id, request_key (required), photos [file ids, after], note, close (boolean), bill {amount, bill_date,
 -- number, post (boolean), pay {amount, paid_on, reference}}, charge_tenant {amount, due_on}.
@@ -127,8 +145,8 @@ BEGIN
   RETURN out_ || jsonb_build_object('repeated', false);
 END $$;
 
-REVOKE ALL ON FUNCTION public.app_pm_repair_report(jsonb), public.app_pm_repair_finish(jsonb) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.app_pm_repair_report(jsonb), public.app_pm_repair_finish(jsonb) TO authenticated;
+REVOKE ALL ON FUNCTION public.app_pm_repair_report(jsonb), public.app_pm_repair_finish(jsonb), public.app_pm_repair_limit(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.app_pm_repair_report(jsonb), public.app_pm_repair_finish(jsonb), public.app_pm_repair_limit(uuid) TO authenticated;
 
 -- ---------------------------------------------------------------- a move-out inspection's repair (internal)
 -- Agreed with the lease work (pm-lease, 6 Dec 2026): its move-out function, SECURITY DEFINER and checked under its own

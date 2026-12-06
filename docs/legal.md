@@ -135,11 +135,12 @@ Rules that are not role settings:
 | --- | --- | --- | --- |
 | `proc_legal` | Procurement → Legal | `{order_id \| agreement_id, version, supplier_party_id, total, terms_file_id, standard_terms_version?}` | `cleared {clearance_id, version, legal_version_no, agreement_id}`, `cleared_with_conditions {…, conditions}` or `changes_required {…, notes}`; `version` is the sending record's version |
 | `pm_agreement_review` | Property management → Legal | The agreement's id and version (Property management decides; `number`, `title` and `terms_file_id` are read when present) | As above; once the signed copy is verified the answer is updated with `signed_copy {id, file_id, sha256, verified_at}` |
+| `pm_contract_request_review` | Property management → Legal | `{request_id, version, number, title, note, terms_file_id?}`: a contract request's version for an owner not yet in the system, taken on as a management agreement (`20261205140000_pm_contract_requests.sql`) | As above |
 | `hr_terms_review` | HR → Legal | `{case_id, terms_id, terms_version}` only (no terms text) | As above |
 | `legal_hold` | Legal → Finance | `{party_id, agreement_id?, reason, state: 'on'}`; lifting sends version 2 with `state: 'lifted'` and the lift reason | Finance answers `hold_applied` / `hold_lifted` |
 
 - **Who sees them** (owner decision D-6): a role sees a Legal handoff by the scope at which it holds
-  `legal.agreements.view`: 'all' every one of the three types, 'own' only those the person worked
+  `legal.agreements.view`: 'all' every one of the four types, 'own' only those the person worked
   on. Taking a new one on therefore needs `legal.agreements.view` at 'all' (the Legal lead and the
   Manager); a reviewer at 'own' works from the Legal request and agreement given to them.
 - **Intake** (`app_legal_intake`, `legal.triage`): taking a handoff on makes a request (its

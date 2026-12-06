@@ -100,6 +100,7 @@ export const HANDOFF_TYPE: Words = {
   pm_repair_buying: ['الشراء عبر المشتريات', 'Buying through Procurement'],
   pm_repair_cost: ['التكلفة المعتمدة إلى المالية', 'Approved cost to Finance'],
   pm_agreement_review: ['مراجعة الشؤون القانونية', 'Legal review'],
+  pm_contract_request_review: ['مراجعة الشؤون القانونية لطلب التعاقد', 'Legal review of the contract request'],
 };
 /** Legal's answer to an agreement review. */
 export const LEGAL_OUTCOME: Words = {
@@ -144,7 +145,11 @@ export const HISTORY_ACTIONS: Words = {
   warranty_refused: ['رفض الضامن المطالبة', 'Warranty refused the claim'], warranty_closed: ['أُغلقت مطالبة الضمان', 'Warranty claim closed'],
   shared_party_linked: ['رُبط بقائمة الموردين المشتركة', 'Linked to the shared supplier list'], shared_party_unlinked: ['فُك ربطه بالقائمة المشتركة', 'Unlinked from the shared list'],
   bill_corrected: ['صُحّحت الفاتورة وعُكس قيدها', 'Bill corrected, its entry reversed'],
-  sent_to_legal: ['أُرسلت إلى الشؤون القانونية', 'Sent to Legal'], legal_review_withdrawn: ['سُحبت المراجعة القانونية', 'Legal review withdrawn'],
+  sent_to_legal: ['أُرسلت إلى الشؤون القانونية', 'Sent to Legal'],
+  contract_request_created: ['بدأ طلب التعاقد', 'Contract request started'], contract_request_changed: ['نسخة جديدة من طلب التعاقد', 'New version of the contract request'],
+  contract_request_signed: ['رُفعت النسخة الموقعة', 'Signed copy uploaded'], contract_request_declined: ['رفض المالك', 'Owner declined'],
+  contract_request_approved: ['اعتُمد العقد ونُقلت البيانات', 'Contract approved and data moved'], contract_request_started: ['بدأت الإدارة', 'Management started'], contract_request_step: ['حُدّثت قائمة بدء الإدارة', 'Start checklist updated'],
+  agreement_activated_from_request: ['فُعّلت من طلب التعاقد', 'Activated from the contract request'], legal_review_withdrawn: ['سُحبت المراجعة القانونية', 'Legal review withdrawn'],
   party_created: ['أُضيف الشخص', 'Person added'], party_added: ['أُضيف الشخص', 'Person added'], party_updated: ['عُدّل الشخص', 'Person changed'],
   party_archived: ['أُرشف الشخص', 'Person archived'], party_client_unlinked: ['فُك ربطه بعميل المبيعات', 'Unlinked from the Sales client'],
   portal_linked: ['رُبط بالبوابة', 'Portal sign-in linked'], portal_unlinked: ['فُك ربط البوابة', 'Portal sign-in unlinked'],
@@ -546,6 +551,23 @@ const MORE_ERRORS: Words = {
   portal_linked: ['هذا الدخول مرتبط بشخص آخر.', 'This sign-in is linked to another person.'],
   portal_not_linked: ['لا يملك هذا الشخص دخولاً للبوابة.', 'This person has no portal sign-in.'],
   quote_fields: ['اكتب المبلغ وما يشمله العمل.', 'Write the amount and what the work covers.'],
+  // Contract requests (20261205140000).
+  request_shape: ['تحقق من المباني والوحدات في الطلب: لكل منها مفتاح خاص، ولكل وحدة مبنى من مباني الطلب.', 'Check the request’s buildings and units: each has its own key, and each unit’s building is one of the request’s.'],
+  request_owner: ['اختر مالكاً مسجلاً أو اكتب اسم المالك الجديد.', 'Choose an owner on file or write the new owner’s name.'],
+  request_owner_on_file: ['هذا المالك مسجل في الأشخاص؛ اختره بدلاً من كتابته من جديد.', 'This owner is already in People; choose them instead of typing them again.'],
+  request_size: ['يتسع الطلب لعشرين مبنى ومئتي وحدة على الأكثر.', 'A request holds up to 20 buildings and 200 units.'],
+  request_unit_state: ['اختر لكل وحدة: مؤجرة، أو شاغرة جاهزة، أو تحتاج تجهيزاً.', 'Choose for each unit: leased, vacant and ready, or needs preparation.'],
+  contract_request_not_found: ['طلب التعاقد هذا غير متاح.', 'This contract request is not available.'],
+  contract_request_state: ['هذا الطلب مغلق: اعتُمد أو رفضه المالك.', 'This request is closed: it was approved or the owner declined.'],
+  request_change_note: ['اكتب ما الذي تغيّر في هذه النسخة.', 'Write what changed in this version.'],
+  request_not_cleared: ['لم تعتمد الشؤون القانونية هذه النسخة بعد.', 'Legal has not cleared this version yet.'],
+  request_responsibility_date: ['اختر تاريخ بدء مسؤولية المكتب.', 'Choose the date the office takes responsibility.'],
+  request_not_signed: ['ارفع النسخة الموقعة من هذه النسخة أولاً.', 'Upload the signed copy of this version first.'],
+  handoff_not_for_legal: ['هذه الإحالة ليست للشؤون القانونية.', 'This handoff is not for Legal.'],
+  workspace_off: ['مساحة الشؤون القانونية غير مفعّلة بعد.', 'The Legal workspace is not switched on yet.'],
+  file_required: ['أرفق الملف.', 'Attach the file.'],
+  request_start_step: ['اختر خطوة البدء وهل تمت.', 'Choose a start step and whether it is done.'],
+  rules_contract_clauses: ['البنود القياسية نص لا يتجاوز 20,000 حرف.', 'The standard clauses are text of up to 20,000 characters.'],
 };
 
 /** What any refusal without its own words says: what went wrong, what is safe, what to do. */

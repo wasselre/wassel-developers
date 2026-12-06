@@ -81,6 +81,7 @@ change and cannot be edited.
 | `pm_repair_buying` | Property management → Procurement | `pm.repairs.route` | `procurement.requests.view` | `pm.repairs.route` |
 | `pm_repair_cost` | Property management → Finance | `pm.repairs.route` | `finance.bills.view` | `pm.repairs.route` |
 | `pm_agreement_review` | Property management → Legal | `pm.agreements.manage` | `legal.agreements.view` | `pm.agreements.approve` |
+| `pm_contract_request_review` | Property management → Legal | `pm.requests.manage` | `legal.agreements.view` | `pm.agreements.approve` |
 | `proc_funding` | Procurement → Finance | `procurement.orders.view` | `finance.reservations.decide` | `procurement.orders.issue` |
 | `proc_order_issued` | Procurement → Finance | `procurement.orders.view` | `finance.reservations.decide` | `procurement.orders.issue` |
 | `proc_receipt` | Procurement → Finance | `procurement.orders.view` today; `procurement.receiving.inspect` from Procurement's release (decision D-3: inspectors send it and see no prices) | `finance.bills.view` | `procurement.receiving.inspect` |
@@ -93,7 +94,7 @@ The keys are the workspaces' own and arrive with their releases. Until the recei
 the receiving workspace counts as not set up: nobody can answer in the app, so the handoff goes the
 evidence path (below) instead of waiting. Several types share a receiving key
 (`finance.bills.view`: `pm_repair_cost`, `proc_receipt`, `legal_hold`; `legal.agreements.view`:
-`pm_agreement_review`, `proc_legal`, `hr_terms_review`; `finance.reservations.decide`:
+`pm_agreement_review`, `pm_contract_request_review`, `proc_legal`, `hr_terms_review`; `finance.reservations.decide`:
 `proc_funding`, `proc_order_issued`), and adding the key turns on answering for all of them at
 once, so a workspace adds it only in the release whose checked functions answer every one. A
 workspace may add types in its own migration.

@@ -3,9 +3,18 @@ import {useId,type ReactNode} from 'react';
 import {useStandardLanguage} from '@/components/ui/standard/language';
 import {formatDate,formatFull} from '@/components/ui/standard/dates';
 import {useT} from './parts';
+import {PageTop} from '@/components/ui/standard/PageTop';
+import {Button} from '@/components/ui/standard/Button';
+import {RefreshCw} from 'lucide-react';
 import '@/components/ui/standard/tokens.css';
 import './standardPm.css';
 export function usePmText(){const language=useStandardLanguage(),t=useT();return {language,isAr:language==='ar',t};}
+/**
+ * A Property management page's title row (L1.1, L1.2): the title and its line, with Refresh beside the page's one main
+ * button instead of alone on a line under the title. On a phone the title row shows only the title (F2), so Refresh sits
+ * under it and the main button stays where the page puts it.
+ */
+export function PmTop({phone,title,count,subtitle,action,refresh}:{phone:boolean;title:ReactNode;count?:number;subtitle?:ReactNode;action?:ReactNode;refresh:{busy?:boolean;onClick:()=>void}}){const {t}=usePmText(),button=<Button tone="quiet" icon={<RefreshCw aria-hidden="true"/>} busy={refresh.busy} onClick={refresh.onClick}>{t('تحديث','Refresh')}</Button>;return <><PageTop phone={phone} title={title} count={count} subtitle={subtitle} action={<div className="pm-standard__top-tools">{button}{!phone&&action}</div>}/>{phone&&<div className="pm-standard__top-tools">{button}</div>}</>;}
 export function PmCard({title,actions,children}:{title:string;actions?:ReactNode;children:ReactNode}){const id=useId();return <section className="pm-standard__card" aria-labelledby={id}><div className="pm-standard__head"><h2 id={id}>{title}</h2>{actions}</div>{children}</section>;}
 export function pmDay(day:unknown,language:'ar'|'en'){if(!day)return '—';const value=String(day).slice(0,10);try{return formatDate(value,new Date(),language);}catch{return value;}}
 export function pmMoment(value:unknown,language:'ar'|'en'){if(!value)return '—';const date=new Date(String(value));return Number.isNaN(date.getTime())?'—':formatFull(date,new Date(),language);}

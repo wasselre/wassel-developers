@@ -92,3 +92,25 @@ export function StageBar({ stage, className = '' }: { stage: StageKey | ClientSt
     </>
   );
 }
+
+/**
+ * P12 for a record with its own fixed steps (a management agreement: draft → Legal review → active → ended): the same
+ * bar and look as the client stage, with the record's words. `current` is the step's index; `caption` says more about it.
+ */
+export function StepBar({ steps, current, caption, label, className = '' }: { steps: readonly string[]; current: number; caption?: string; label: string; className?: string }) {
+  const language = useStandardLanguage();
+  return (
+    <>
+    <ol className={`standard-stage-bar ${className}`.trim()} aria-label={label} dir={standardDirection(language)} style={{ ['--standard-stage-steps' as string]: steps.length }}>
+      {steps.map((name, index) => (
+        <li key={name} className={`standard-stage-bar__step${index < current ? ' standard-stage-bar__step--done' : ''}${index === current ? ' standard-stage-bar__step--current' : ''}`} aria-current={index === current ? 'step' : undefined}>
+          <span className="standard-stage-bar__marker" aria-hidden="true"><Num>{index + 1}</Num></span>
+          <span className="standard-stage-bar__label">{name}</span>
+          {index === current && caption && <span className="standard-stage-bar__caption">{caption}</span>}
+        </li>
+      ))}
+    </ol>
+    {caption && <p className="standard-stage-caption-line" dir={standardDirection(language)}>{caption}</p>}
+    </>
+  );
+}

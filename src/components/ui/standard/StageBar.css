@@ -1,7 +1,7 @@
 .standard-stage-bar {
   display: grid;
   /* Each step is at least as wide as its word, so long English labels («Appointment») never run together (F3). */
-  grid-template-columns: repeat(5, minmax(min-content, 1fr));
+  grid-template-columns: repeat(var(--standard-stage-steps, 5), minmax(min-content, 1fr));
   column-gap: var(--standard-space-4);
   width: 100%;
   margin: 0;

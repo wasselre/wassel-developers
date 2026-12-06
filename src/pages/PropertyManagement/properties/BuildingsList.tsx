@@ -7,7 +7,7 @@
  */
 import { useContext, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Building2, RefreshCw } from 'lucide-react';
+import { Building2, List, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/standard/Button';
 import { DataList, type DataColumn, type DataRow } from '@/components/ui/standard/DataList';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
@@ -23,6 +23,7 @@ import { openKeepingPlace, useBackWithState } from '@/components/ui/standard/use
 import { useIsAr, useT } from '../parts';
 import { BuildingsApiContext, type BuildingRow, type BuildingsOverview, type Late, type MoneyHidden } from './buildingsApi';
 import { useLoadWith, useRecordAccess } from './pieces';
+import { UnitPeek } from './UnitPeek';
 
 export type PropertiesView = 'buildings' | 'units';
 /** The list state that keeps the chosen view in the URL as pm-props-view (F5). */
@@ -77,13 +78,15 @@ export function Tile({ label, value, line, danger, onOpen, href }: { label: stri
 
 interface Row extends DataRow { id: string; name: string; b: BuildingRow }
 
-export function BuildingsList({ fallbackHref, notice, onAdd, onOpenUnits, onOpenBuilding, switchView }: {
+export function BuildingsList({ fallbackHref, notice, onAdd, onOpenUnits, onOpenBuilding, onOpenUnit, switchView }: {
   fallbackHref: string;
   notice: ReactNode;
   onAdd: (kind: 'building' | 'unit') => void;
   /** Opens «كل الوحدات», on one occupancy view when given. */
   onOpenUnits: (occupancy?: 'occupied' | 'vacant') => void;
   onOpenBuilding: (id: string) => void;
+  /** A unit opened from the units peek. */
+  onOpenUnit: (id: string) => void;
   switchView: (v: PropertiesView) => void;
 }) {
   const t = useT();
@@ -96,6 +99,8 @@ export function BuildingsList({ fallbackHref, notice, onAdd, onOpenUnits, onOpen
   const load = useLoadWith(api, (a) => a.overview(), 'overview');
   const data: BuildingsOverview | null = load.data;
   const [dismissed, setDismissed] = useState(0);
+  // The building whose units are open in the peek panel (owner finding 3), or null.
+  const [peek, setPeek] = useState<{ id: string; name: string } | null>(null);
   // F5: the list's scroll comes back with its history entry once the buildings have loaded.
   useBackWithState({ fallbackHref, navigate, ready: Boolean(data) });
   const status: ScreenStatus = data ? (data.totals.units === 0 && data.buildings.length === 0 ? 'empty' : 'ready')
@@ -184,6 +189,9 @@ export function BuildingsList({ fallbackHref, notice, onAdd, onOpenUnits, onOpen
             rows={rows}
             columns={columns}
             onOpen={(r) => onOpenBuilding(r.id)}
+            rowActions={(r) => (r.b.units > 0 ? [{ key: 'peek', label: r.b.id === null ? t('عرض الوحدات بلا مبنى', 'Show the units with no building') : t(`عرض وحدات ${r.name}`, `Show the units in ${r.name}`), text: t('عرض الوحدات', 'Show units'),
+              icon: <List aria-hidden="true" />, opensDialog: true, onClick: () => setPeek({ id: r.id, name: r.name }) }] : [])}
+            rowActionsLabel={t('الوحدات', 'Units')}
             // The units with no building stay the last row (so none goes missing), never moved up as a problem.
             lateReason={(r) => { if (r.b.id === null) return undefined; const p = problems(r.b); return p.length ? p.join(' · ') : undefined; }}
             total={realBuildings}
@@ -192,6 +200,9 @@ export function BuildingsList({ fallbackHref, notice, onAdd, onOpenUnits, onOpen
         </div>}
       </ScreenState>
     </ViewTabs>
+    {peek && <UnitPeek id={peek.id} name={peek.name} onClose={() => setPeek(null)}
+      onOpenUnit={(unitId) => { setPeek(null); onOpenUnit(unitId); }}
+      onOpenBuilding={() => { const target = peek.id; setPeek(null); onOpenBuilding(target); }} />}
     {narrow && addUnit && <>
       <div aria-hidden="true" className="pm-props__bottom-space" />
       <div className="standard-frame__bottom"><div className="standard-frame__phone-action">{addUnit}</div></div>

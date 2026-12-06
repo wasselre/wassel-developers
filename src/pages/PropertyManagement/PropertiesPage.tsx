@@ -166,7 +166,7 @@ export default function PropertiesPage() {
   const switchView = (v: PropertiesView) => { setNotice(null); views.setView(v === 'units' ? 'units' : 'buildings'); };
   if (shown === 'buildings') {
     return <BuildingsList fallbackHref={fallbackHref} notice={notice && <NoticeLine notice={notice} onClose={() => setNotice(null)} />}
-      onAdd={(kind) => open({ add: kind })} onOpenBuilding={(id) => open({ building: id })} switchView={switchView}
+      onAdd={(kind) => open({ add: kind })} onOpenBuilding={(id) => open({ building: id })} onOpenUnit={(id) => open({ unit: id })} switchView={switchView}
       onOpenUnits={(occupancy) => {
         // A portfolio number opens a list: it gets its own history entry, so Back returns to the buildings (F5).
         navigate({ pathname: location.pathname, search: window.location.search });

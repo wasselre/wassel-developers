@@ -90,10 +90,11 @@ async function ready(page) {
 }
 
 /** At most one main button, tap sizes, no sideways scroll, no browser controls, Western digits. */
-async function basics(page, label, width, mainAtMost = 1) {
+async function basics(page, label, width, mainAtMost = 1, surface = 'body') {
   await settle(page, label);
   const phone = isPhone(width);
-  const main = await page.locator('button[data-tone="main"]:visible').count();
+  // One main button on the surface in front of the person: the page, or the open dialog when one is on top.
+  const main = await page.locator(`${surface} button[data-tone="main"]:visible`).count();
   if (main > mainAtMost) throw new Error(`${label}: one-main-button found ${main}`);
   const small = await page.locator('button, a[href]').evaluateAll((elements, isPhoneWidth) => elements.flatMap((element) => {
     const style = getComputedStyle(element);
@@ -268,6 +269,79 @@ async function checkStates(page, origin, width) {
   }
 }
 
+/** The owner's test findings of 6 Dec: clear links, back to the record, units peek, structured owners and repairs, unit search. */
+async function checkOwnerFindings(page, origin, width, lang) {
+  const label = `owner-findings-${width}-${lang}`;
+  const en = lang === 'en' ? 'lang=en' : '';
+  // 3: peek at a building's units from the list, search them, open the building from the panel.
+  await open(page, origin, width, en);
+  await ready(page);
+  await page.getByRole('button', { name: W('عرض وحدات برج تجريبي', 'Show the units in Sample Tower', lang) }).first().click();
+  const dialog = page.getByRole('dialog');
+  await dialog.waitFor({ state: 'visible' });
+  await ready(page);
+  const before = await dialog.locator('.standard-data-list__row, .standard-data-list__card, tbody tr').count();
+  if (before < 2) throw new Error(`${label}: the units peek lists ${before} units`);
+  await dialog.getByRole('searchbox').fill('12');
+  await page.waitForFunction(() => document.querySelectorAll('[role="dialog"] .standard-data-list__row, [role="dialog"] .standard-data-list__card, [role="dialog"] tbody tr').length >= 1);
+  const after = await dialog.locator('.standard-data-list__row, .standard-data-list__card, tbody tr').count();
+  if (after >= before) throw new Error(`${label}: the peek search did not narrow the units (${before} -> ${after})`);
+  await basics(page, `${label}-peek`, width, 1, '[role="dialog"]');
+  if (new URL(page.url()).searchParams.get('building')) throw new Error(`${label}: the peek left the list`);
+  await dialog.getByRole('button', { name: W('فتح المبنى', 'Open the building', lang) }).click();
+  await page.waitForFunction(() => new URL(location.href).searchParams.get('building') === 'b1');
+  await page.locator('#pm-building-units').waitFor({ state: 'visible' });
+  // 1 (crumbs, shared PageTop): a link crumb is earth and underlined; the current crumb is shade at 500 and no link.
+  const crumbs = await page.evaluate(() => {
+    const nav = document.querySelector('.standard-page-top__breadcrumb');
+    if (!nav) return null;
+    const a = nav.querySelector('a'); const cur = nav.querySelector('[aria-current="page"]');
+    const sa = a && getComputedStyle(a); const sc = cur && getComputedStyle(cur);
+    return { link: sa ? [sa.color, sa.textDecorationLine] : null, current: sc ? [sc.color, sc.fontWeight] : null, height: a?.getBoundingClientRect().height ?? 0 };
+  });
+  if (crumbs) {
+    if (!crumbs.link || crumbs.link[0] !== 'rgb(107, 66, 38)' || !crumbs.link[1].includes('underline')) throw new Error(`${label}: a link crumb is not earth and underlined (${JSON.stringify(crumbs.link)})`);
+    if (!crumbs.current || crumbs.current[1] !== '500') throw new Error(`${label}: the current crumb is not weight 500 (${JSON.stringify(crumbs.current)})`);
+  } else if (!isPhone(width)) throw new Error(`${label}: no breadcrumb on the building page`);
+  // 5: the building's units have the standard list search.
+  const units = page.locator('section[aria-labelledby="pm-building-units"]');
+  await units.getByRole('searchbox').fill('12');
+  await page.waitForFunction(() => document.querySelector('section[aria-labelledby="pm-building-units"]')?.textContent?.includes('12'));
+  // 4: owners as a list with a share; maintenance as counts and rows with a status, linked to the repair.
+  const owners = page.locator('section[aria-labelledby="pm-building-owners"]');
+  if (!await owners.locator('a[href*="pm-people-x-role=owner"]').count()) throw new Error(`${label}: an owner is not a link`);
+  if (!(await owners.textContent())?.includes('%')) throw new Error(`${label}: the owners list shows no share`);
+  const repairs = page.locator('section[aria-labelledby="pm-building-repairs"]');
+  await expectText(page, label, [W('طارئة أو عاجلة', 'Emergency or urgent', lang), W('جديد', 'New', lang)]);
+  if (!await repairs.locator('.pm-props__tile').count()) throw new Error(`${label}: maintenance has no counts`);
+  // 1: a record link is earth (B1.2) and underlined, not plain text.
+  const style = await owners.locator('a.pm-props__link').first().evaluate((a) => { const s = getComputedStyle(a); return { color: s.color, line: s.textDecorationLine }; });
+  if (style.color !== 'rgb(107, 66, 38)' || !style.line.includes('underline')) throw new Error(`${label}: a record link is not earth and underlined (${style.color}, ${style.line})`);
+  // 2: a link to another record carries where it came from (the shared return contract).
+  const ownerLink = owners.locator('a.pm-props__link').first();
+  await ownerLink.click();
+  await page.waitForFunction(() => new URL(location.href).search.includes('pm-people'));
+  const from = await page.evaluate(() => window.history.state?.usr?.from);
+  if (!String(from).includes('building=b1')) throw new Error(`${label}: the owner link carried no state.from (${from})`);
+  // The receiving side on my own pages: a building opened from a record shows Back, and Back returns to that record.
+  await open(page, origin, width, `unit=u2${en ? `&${en}` : ''}`);
+  await page.locator('#pm-unit-lease').waitFor({ state: 'visible' });
+  await page.evaluate(() => {
+    const from = location.pathname + location.search;
+    const next = new URL(location.href); next.searchParams.delete('unit'); next.searchParams.set('building', 'b1');
+    window.history.pushState({ usr: { from }, key: 'from-test', idx: (window.history.state?.idx ?? 0) + 1 }, '', next.pathname + next.search);
+    window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
+  });
+  await page.locator('#pm-building-units').waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: W('رجوع', 'Back', lang), exact: true }).first().click();
+  await page.waitForFunction(() => new URL(location.href).searchParams.get('unit') === 'u2');
+  // D3: no lease button yet (it waits for pm-lease's one-step task); the vacant unit's lease card offers none.
+  await open(page, origin, width, `unit=u4${en ? `&${en}` : ''}`);
+  await page.locator('section[aria-labelledby="pm-unit-lease"]').waitFor({ state: 'visible' });
+  if (await page.getByRole('button', { name: W('إنشاء عقد لهذه الوحدة', 'Create a lease for this unit', lang) }).count()) throw new Error(`${label}: a lease button appeared before pm-lease's task`);
+  console.log(`ok ${label}: units peek with search, unit search, structured owners and repairs, earth links, state.from out and back`);
+}
+
 async function main() {
   const executablePath = browserExecutable();
   if (!executablePath) {
@@ -295,6 +369,7 @@ async function main() {
         await checkBuildingPage(page, server.origin, width, lang);
         await checkStale(page, server.origin, width, lang);
         await checkUnitPage(page, server.origin, width, lang);
+        await checkOwnerFindings(page, server.origin, width, lang);
       }
       await checkHiddenAndViewOnly(page, server.origin, width);
       await checkStates(page, server.origin, width);

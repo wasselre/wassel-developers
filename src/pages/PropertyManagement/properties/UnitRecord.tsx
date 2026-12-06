@@ -36,7 +36,7 @@ import { EJAR_DETAILS_INTRO, EjarDetailsTask } from '../EjarDetailsTask';
 import { RecordPapers } from '../EjarDetailsPapers';
 import {
   BuyerFields, BuyerLine, Card, HistoryList, MatchList, NoManagerNotice, Pick, StatePills, Warn, buildingName, buyerChoice, buyerMissing, buyerPayload,
-  RecordLink, cleanShare, dayWords, isDuplicateRefusal, roundShare, shareIsValid, personName, salesStatus, useLatestLoad, useLoadWith, useRecordAccess,
+  RecordLink, cleanShare, dayWords, isDuplicateRefusal, roundShare, shareIsValid, personName, salesStatus, useCameFrom, useLatestLoad, useLoadWith, useOpenRecord, useRecordAccess, useRecordBack,
   type BuyerChoice, type PickOption,
 } from './pieces';
 import { BuildingsApiContext, pmLinks, type UnitPage } from './buildingsApi';
@@ -168,7 +168,12 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
   const Back = backIcon(standardDirection(language));
   const navigate = useNavigate();
   // F5: back returns to the list as it was left, its filters and scroll kept; a shared link goes to the list.
-  const { back: onBack } = useBackWithState({ fallbackHref, navigate, ready: Boolean(unit.data) || Boolean(unit.error) });
+  const { back: listBack } = useBackWithState({ fallbackHref, navigate, ready: Boolean(unit.data) || Boolean(unit.error) });
+  // Opened from another record (a tenant, an owner, a lease…): Back returns there, by the shared return contract.
+  const cameFrom = useCameFrom();
+  const onBack = useRecordBack(listBack);
+  const openRecord = useOpenRecord();
+  const backText = cameFrom ? t('رجوع', 'Back') : backLabel;
   const canGo: Record<GoSection, boolean> = {
     leasing: useCanAccessPage('pm_leasing'), maintenance: useCanAccessPage('pm_maintenance'), agreements: useCanAccessPage('pm_agreements'),
   };
@@ -324,14 +329,14 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
 
   const currentLease = extra?.lease && access.lease ? extra.lease : null;
   const headerActions = d && (extra?.can.edit || currentLease) ? <div className="pm-props__top-tools">
-    {currentLease && <Button tone="quiet" icon={<FileSignature aria-hidden="true" />} onClick={() => openKeepingPlace(pmLinks.lease(currentLease.id), navigate)}>{t('فتح العقد الحالي', 'Open current lease')}</Button>}
+    {currentLease && <Button tone="quiet" icon={<FileSignature aria-hidden="true" />} onClick={() => openRecord(pmLinks.lease(currentLease.id))}>{t('فتح العقد الحالي', 'Open current lease')}</Button>}
     {extra?.can.edit && onEdit && <Button tone="secondary" icon={savedShown ? <Check aria-hidden="true" /> : <Pencil aria-hidden="true" />} onClick={onEdit}>{savedShown ? t('حُفظ', 'Saved') : t('تعديل الوحدة', 'Edit unit')}</Button>}
   </div> : undefined;
   return <div className="pm-props pm-props--record" dir={standardDirection(language)}>
-    <div><Button tone="quiet" icon={<Back />} onClick={onBack}>{backLabel}</Button></div>
+    <div><Button tone="quiet" icon={<Back />} onClick={onBack}>{backText}</Button></div>
     {notice}
     <div ref={heading}><PageTop title={d ? d.label : t('الوحدة', 'Unit')} phone={narrow}
-      breadcrumb={[{ label: t('الأملاك', 'Properties'), href: fallbackHref, onClick: onBack },
+      breadcrumb={[{ label: t('الأملاك', 'Properties'), href: fallbackHref, onClick: cameFrom ? () => openKeepingPlace(fallbackHref, navigate) : listBack },
         ...(d?.building ? [access.building ? { label: buildingName(d.building as Row, isAr), href: pmLinks.building(d.building.id), onClick: () => openKeepingPlace(pmLinks.building(d.building!.id), navigate) } : { label: buildingName(d.building as Row, isAr) }] : []),
         { label: d ? d.label : t('الوحدة', 'Unit') }]}
       subtitle={d ? [d.building ? buildingName(d.building as Row, isAr) : '', d.project?.name, d.owners.map((o) => o.name).join(isAr ? '، ' : ', ')].filter(Boolean).join(' · ') || undefined : undefined}
@@ -341,7 +346,7 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
     <ScreenState
       status={status}
       loading={{ variant: 'record-body', label: t('جارٍ التحميل…', 'Loading…') }}
-      empty={{ message: unit.error || t('هذه الوحدة غير متاحة.', 'This unit is not available.'), action: { label: backLabel, icon: <Back />, onClick: onBack } }}
+      empty={{ message: unit.error || t('هذه الوحدة غير متاحة.', 'This unit is not available.'), action: { label: backText, icon: <Back />, onClick: onBack } }}
       failed={{ message: unit.error, onRetry: async () => { if (!await unit.reload()) throw new Error(unit.error); } }}
       noAccess={{ message: t('لا تملك صلاحية عرض هذه الوحدة.', 'You do not have access to this unit.') }}
     >
@@ -649,6 +654,7 @@ function LeaseCard({ page, access }: { page: UnitPage; access: ReturnType<typeof
   const isAr = useIsAr();
   const l = page.lease;
   const p = page.payments;
+  // The «إنشاء عقد لهذه الوحدة» button waits for pm-lease's one-step create-lease task (owner, 6 Dec); can.lease_free is ready for it.
   if (!l) {
     return <Card title={t('العقد الحالي', 'Current lease')} id="pm-unit-lease">
       <p className="pm-props__quiet">{t('لا عقد على هذه الوحدة.', 'No lease on this unit.')}</p>

@@ -4,7 +4,7 @@
  * picker above, the duplicate and nobody-in-charge notices, the sold unit's buyer, and the change history.
  */
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
 import { DatePicker } from '@/components/ui/standard/DatePicker';
@@ -13,7 +13,7 @@ import { SearchPicker, type SearchOption } from '@/components/ui/standard/Search
 import { formatDate, formatFull } from '@/components/ui/standard/dates';
 import { latinDigits, phone as formatPhone } from '@/components/ui/standard/format';
 import { Num } from '@/components/ui/standard/Num';
-import { openKeepingPlace } from '@/components/ui/standard/useBackWithState';
+import { canReturn, openKeepingPlace } from '@/components/ui/standard/useBackWithState';
 import { useCanAccessPage } from '@/hooks/usePermission';
 import { STATUS_OPTIONS } from '@/lib/inventory/commercial';
 import { PmApiContext, type PmApi, type Person, type PropertyMatch, type Row, type SoldBuyer, type Unit, type UnitViewers } from '@/lib/propertyManagement/api';
@@ -157,17 +157,49 @@ export function useRecordAccess() {
 
 /**
  * A record's name as a link to its page, or as plain text when the person cannot open it or there is no record. The
- * list the person leaves keeps its place (F5): openKeepingPlace stores it on the way out.
+ * list the person leaves keeps its place (F5): openKeepingPlace stores it on the way out. The link carries where it
+ * came from (`state.from`, the PM sessions' shared return contract), so the record's Close or Back comes back here.
  */
 export function RecordLink({ href, allowed, children, className }: { href: string | null | undefined; allowed: boolean; children: ReactNode; className?: string }) {
   const navigate = useNavigate();
+  const location = useLocation();
   if (!href || !allowed) return <bdi className={className}>{children}</bdi>;
+  const from = location.pathname + location.search;
   return <a className={`pm-props__link${className ? ` ${className}` : ''}`} href={href}
     onClick={(event) => {
       if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
-      openKeepingPlace(href, navigate);
+      openKeepingPlace(href, (to) => navigate(to, { state: { from } }));
     }}><bdi>{children}</bdi></a>;
+}
+
+/** Opens another record from a button, keeping this list's place and carrying `state.from` (the shared return contract). */
+export function useOpenRecord(): (href: string) => void {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const from = location.pathname + location.search;
+  return useCallback((href: string) => openKeepingPlace(href, (to) => navigate(to, { state: { from } })), [from, navigate]);
+}
+
+/** Where a record was opened from, by the shared return contract (`state.from`, an address inside the app), or null. */
+export function useCameFrom(): string | null {
+  const location = useLocation();
+  const from = (location.state as { from?: unknown } | null)?.from;
+  return typeof from === 'string' && from.startsWith('/') && !from.startsWith('//') ? from : null;
+}
+
+/**
+ * A record page's Close or Back by the shared return contract: opened from another record, it returns there (history
+ * back when that page is the entry behind this one, else straight to it); otherwise `fallback`, today's behaviour.
+ */
+export function useRecordBack(fallback: () => void): () => void {
+  const navigate = useNavigate();
+  const from = useCameFrom();
+  return useCallback(() => {
+    if (!from) { fallback(); return; }
+    if (canReturn()) navigate(-1);
+    else navigate(from);
+  }, [fallback, from, navigate]);
 }
 
 export interface PickOption { value: string; label: string; description?: string; disabled?: boolean }

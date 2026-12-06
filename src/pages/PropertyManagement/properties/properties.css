@@ -400,16 +400,23 @@
   overflow-wrap: anywhere;
 }
 
+/* B1.2: a link to another record is earth, underlined, and changes on hover, so it never reads as plain text. */
 .pm-props__link {
-  color: var(--standard-shade);
+  color: var(--standard-earth);
   font-weight: var(--standard-weight-bold);
   text-decoration: underline;
-  text-underline-offset: 3px;
+  text-decoration-thickness: 2px;
+  text-decoration-color: color-mix(in srgb, var(--standard-earth) 45%, transparent);
+  text-underline-offset: 4px;
+  border-radius: 4px;
+  cursor: pointer;
   overflow-wrap: anywhere;
 }
 
 .pm-props__link:hover {
-  color: var(--standard-earth);
+  color: var(--standard-shade);
+  text-decoration-color: currentColor;
+  background: color-mix(in srgb, var(--standard-earth) 8%, transparent);
 }
 
 .pm-props__lines {

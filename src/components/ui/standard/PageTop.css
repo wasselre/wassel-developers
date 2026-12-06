@@ -8,3 +8,32 @@
 .standard-page-top--phone .standard-page-top__row .standard-page-top__heading h1 {
   font-size:var(--standard-text-24);
 }
+
+/*
+ * Crumbs read as links (owner, 6 Dec; B1.2): a link crumb is earth and underlined, the current crumb is shade at 500
+ * and is not a link. 14 px stays (F2). These rules sit here, on the crumb's own component, and outrank Frame.css's.
+ */
+.standard-page-top .standard-page-top__breadcrumb a {
+  color:var(--standard-earth);
+  font-weight:var(--standard-weight-bold);
+  text-decoration:underline;
+  text-decoration-thickness:1px;
+  text-underline-offset:3px;
+  border-radius:4px;
+}
+.standard-page-top .standard-page-top__breadcrumb a:hover {
+  color:var(--standard-shade);
+  text-decoration-thickness:2px;
+}
+.standard-page-top .standard-page-top__breadcrumb a:focus-visible {
+  outline:2px solid var(--standard-copper);
+  outline-offset:2px;
+}
+.standard-page-top .standard-page-top__breadcrumb [aria-current="page"] {
+  color:var(--standard-shade);
+  font-weight:var(--standard-weight-medium);
+}
+/* B3.2: a 44 px tap area on a phone. */
+@media (max-width: 767px) {
+  .standard-page-top .standard-page-top__breadcrumb a { min-height:44px; }
+}

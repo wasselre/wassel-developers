@@ -6,12 +6,13 @@
  * section stays in its place with a «لا…» line (S1). Every figure and every permission is the database's
  * (app_pm_building and its `can`); a name whose page the person cannot open is shown as text.
  */
-import { useContext, useEffect, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Check, FileText, History, Pencil } from 'lucide-react';
 import { Button } from '@/components/ui/standard/Button';
 import { DataList, type DataColumn, type DataRow } from '@/components/ui/standard/DataList';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { ListControls } from '@/components/ui/standard/ListControls';
 import { money, number } from '@/components/ui/standard/format';
 import { backIcon, icons } from '@/components/ui/standard/icons';
 import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
@@ -20,13 +21,14 @@ import { Overlay } from '@/components/ui/standard/Overlay';
 import { PageTop } from '@/components/ui/standard/PageTop';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { ScreenState, type ScreenStatus } from '@/components/ui/standard/States';
-import { useBackWithState } from '@/components/ui/standard/useBackWithState';
-import { word } from '@/lib/propertyManagement/labels';
+import { openKeepingPlace, useBackWithState } from '@/components/ui/standard/useBackWithState';
+import { REQUEST_STATUS, word } from '@/lib/propertyManagement/labels';
 import { useIsAr, useT } from '../parts';
 import { EjarDetailsTask } from '../EjarDetailsTask';
 import { BuildingsApiContext, pmLinks, type BuildingPage, type BuildingUnit } from './buildingsApi';
 import { AR_UNITS, Tile, arCount, lateWords, moneyHiddenText } from './BuildingsList';
-import { Card, DIMENSIONS, HistoryList, RecordLink, StateChip, dayWords, personName, useLoadWith, useRecordAccess } from './pieces';
+import { filterUnits, type UnitView } from './UnitPeek';
+import { Card, DIMENSIONS, HistoryList, RecordLink, StateChip, dayWords, personName, useCameFrom, useLoadWith, useOpenRecord, useRecordAccess, useRecordBack } from './pieces';
 
 const URGENCY: Record<string, [string, string]> = { emergency: ['طارئ', 'Emergency'], high: ['عاجل', 'Urgent'], normal: ['عادي', 'Normal'], low: ['منخفض', 'Low'] };
 
@@ -43,6 +45,11 @@ export function useSavedFlag(saved: boolean): boolean {
 }
 
 interface UnitRow extends DataRow { id: string; name: string; u: BuildingUnit }
+type Owner = BuildingPage['owners'][number];
+interface OwnerRow extends DataRow { id: string; name: string; o: Owner }
+type Repair = NonNullable<BuildingPage['repairs']>[number];
+interface RepairRow extends DataRow { id: string; name: string; r: Repair }
+
 
 export default function BuildingRecord({ id, fallbackHref, backLabel, saved, onEdit, onAddUnit, onOpenUnit }: {
   /** A building's id, or 'none' for the units with no building. */
@@ -66,6 +73,12 @@ export default function BuildingRecord({ id, fallbackHref, backLabel, saved, onE
   const load = useLoadWith(api, (a) => a.building(none ? (null as unknown as string) : id), `building|${id}`);
   const b: BuildingPage | null = load.data;
   const { back } = useBackWithState({ fallbackHref, navigate, ready: Boolean(b) || Boolean(load.error) });
+  // Opened from another record (a tenant, a lease…): Back returns there, by the shared return contract (owner finding 2).
+  const cameFrom = useCameFrom();
+  const recordBack = useRecordBack(back);
+  const openRecord = useOpenRecord();
+  const [search, setSearch] = useState('');
+  const [view, setView] = useState<UnitView>('all');
   const [historyOpen, setHistoryOpen] = useState(false);
   const [ejarOpen, setEjarOpen] = useState(false);
   const [dismissed, setDismissed] = useState(0);
@@ -85,7 +98,10 @@ export default function BuildingRecord({ id, fallbackHref, backLabel, saved, onE
   </div> : undefined;
 
   const occupied = (b?.units ?? []).filter((u) => u.occupancy === 'occupied').length;
-  const rows: UnitRow[] = (b?.units ?? []).map((u) => ({ id: u.id, name: u.label, u }));
+  const allUnits = b?.units ?? [];
+  const shown = useMemo(() => filterUnits(allUnits, search, view), [allUnits, search, view]);
+  const rows: UnitRow[] = shown.map((u) => ({ id: u.id, name: u.label, u }));
+  const filtered = Boolean(search.trim()) || view !== 'all';
   const columns: DataColumn<UnitRow>[] = [
     { key: 'name', label: t('الوحدة', 'Unit'), kind: 'text', primary: true, phone: 'title', value: (r) => r.name },
     { key: 'occupancy', label: t('الإشغال', 'Occupancy'), kind: 'status', phone: 'chip', value: (r) => word(DIMENSIONS.occupancy, r.u.occupancy, isAr),
@@ -103,14 +119,36 @@ export default function BuildingRecord({ id, fallbackHref, backLabel, saved, onE
   ];
   const lateOf = (r: UnitRow) => (r.u.late && Number(r.u.late.amount) > 0 ? t(`إيجار متأخر ${number(r.u.late.days)} يوماً`, `Rent ${number(r.u.late.days)} days late`) : undefined);
 
+  // Owners as a list (owner finding 4): name as a link, how many units, and the share.
+  const ownerRows: OwnerRow[] = (b?.owners ?? []).map((o) => ({ id: o.party_id, name: o.name ?? '—', o }));
+  const shareOf = (o: Owner) => (new Set(o.labels.map((x) => Number(x.share))).size === 1 ? `${number(Number(o.labels[0]?.share ?? 0))}%` : t('حصص مختلفة', 'Mixed shares'));
+  const ownerColumns: DataColumn<OwnerRow>[] = [
+    { key: 'name', label: t('المالك', 'Owner'), kind: 'text', primary: true, phone: 'title', value: (r) => r.name,
+      render: (r) => <RecordLink href={pmLinks.person(r.o.party_id, 'owner')} allowed={access.person}>{r.name}</RecordLink> },
+    { key: 'units', label: t('الوحدات', 'Units'), kind: 'text', phone: 'fact', value: (r) => r.o.units,
+      render: (r) => <Num>{r.o.units === 1 ? (r.o.labels[0]?.label ?? t('وحدة واحدة', 'One unit')) : t(arCount(r.o.units, AR_UNITS), `${number(r.o.units)} units`)}</Num> },
+    { key: 'share', label: t('الحصة', 'Share'), kind: 'text', phone: 'fact', value: (r) => shareOf(r.o), render: (r) => <Num>{shareOf(r.o)}</Num> },
+  ];
+  // Maintenance as counts and rows (owner finding 4): status, urgency and unit, each opening its repair.
+  const repairRows: RepairRow[] = (b?.repairs ?? []).map((r) => ({ id: r.id, name: r.title, r }));
+  const urgentRepairs = (b?.repairs ?? []).filter((r) => r.urgency === 'emergency' || r.urgency === 'high').length;
+  const repairColumns: DataColumn<RepairRow>[] = [
+    { key: 'title', label: t('الطلب', 'Request'), kind: 'text', primary: true, phone: 'title', value: (r) => r.name },
+    { key: 'status', label: t('الحالة', 'Status'), kind: 'status', phone: 'chip', value: (r) => word(REQUEST_STATUS, r.r.status, isAr) },
+    { key: 'urgency', label: t('الأولوية', 'Urgency'), kind: 'text', phone: 'fact', value: (r) => word(URGENCY, r.r.urgency, isAr),
+      render: (r) => <span className={r.r.urgency === 'emergency' || r.r.urgency === 'high' ? 'pm-props__danger-text' : undefined}>{word(URGENCY, r.r.urgency, isAr)}</span> },
+    { key: 'unit', label: t('الوحدة', 'Unit'), kind: 'text', phone: 'fact', value: (r) => r.r.unit ?? '—' },
+    { key: 'opened', label: t('فُتح', 'Opened'), kind: 'date', phone: 'fact', value: (r) => r.r.created_at, render: (r) => <Num>{dayWords(r.r.created_at, isAr)}</Num> },
+  ];
+
   const c = b?.collection;
   const share = c && Number(c.due) > 0 ? Math.round((Number(c.collected) / Number(c.due)) * 100) : null;
   const none_ = (text: string) => <p className="pm-props__quiet">{text}</p>;
 
   return <div className="pm-props pm-props--record" dir={standardDirection(language)}>
-    {narrow && <div><Button tone="quiet" icon={<Back />} onClick={back}>{backLabel}</Button></div>}
+    {(narrow || cameFrom) && <div><Button tone="quiet" icon={<Back />} onClick={recordBack}>{cameFrom ? t('رجوع', 'Back') : backLabel}</Button></div>}
     <PageTop title={title} phone={narrow} subtitle={subtitle}
-      breadcrumb={[{ label: t('الأملاك', 'Properties'), href: fallbackHref, onClick: back }, { label: title }]}
+      breadcrumb={[{ label: t('الأملاك', 'Properties'), href: fallbackHref, onClick: cameFrom ? () => openKeepingPlace(fallbackHref, navigate) : back }, { label: title }]}
       action={!narrow ? actions : undefined} />
     {narrow && actions}
     <ScreenState status={status} loading={{ variant: 'record', label: t('جارٍ التحميل…', 'Loading…') }}
@@ -129,26 +167,38 @@ export default function BuildingRecord({ id, fallbackHref, backLabel, saved, onE
           </> : <Tile label={t('التحصيل', 'Collection')} value="—" line={moneyHiddenText(b.can.money_hidden_reason, isAr)} />}
         </div>
         <Card title={none ? t('الوحدات', 'Units') : t('وحدات المبنى', 'Units in the building')} id="pm-building-units">
-          <DataList rows={rows} columns={columns} onOpen={(r) => onOpenUnit(r.id)} lateReason={lateOf} total={rows.length}
+          {allUnits.length > 0 && <ListControls
+            views={[
+              { key: 'all', label: t('الكل', 'All'), count: allUnits.length },
+              { key: 'occupied', label: t('المشغولة', 'Occupied'), count: occupied },
+              { key: 'vacant', label: t('الشاغرة', 'Vacant'), count: allUnits.filter((u) => u.occupancy === 'vacant').length },
+            ]}
+            activeView={view} onViewChange={(key) => setView(key as UnitView)}
+            search={search} onSearchChange={setSearch}
+            searchLabel={t('بحث في وحدات المبنى', 'Search the building\'s units')}
+            searchPlaceholder={t('بحث بالوحدة أو المستأجر', 'Search unit or tenant')}
+            quickFilters={[]} activeFilters={[]} onActiveFiltersChange={() => undefined}
+            resultCount={rows.length} onClearFilters={() => { setSearch(''); setView('all'); }} />}
+          <DataList rows={rows} columns={columns} onOpen={(r) => onOpenUnit(r.id)} lateReason={lateOf} total={rows.length} filtered={filtered}
+            resetKey={`${search}|${view}`}
             empty={{ text: none ? t('كل الوحدات مرتبطة بمبانٍ.', 'Every unit belongs to a building.') : t('لا وحدات في هذا المبنى بعد.', 'No units in this building yet.') }} />
         </Card>
         <Card title={none ? t('ملاك هذه الوحدات', 'Owners of these units') : t('ملاك المبنى', 'Owners in the building')} id="pm-building-owners">
-          {b.owners.length === 0 ? none_(t('لا ملاك مسجلين لوحداته.', 'No owners recorded for its units.'))
-            : <ul className="pm-props__lines">{b.owners.map((o) => <li key={o.party_id}>
-              <RecordLink href={pmLinks.person(o.party_id, 'owner')} allowed={access.person}>{o.name ?? '—'}</RecordLink>
-              {' · '}<Num>{o.units === 1 ? `${o.labels[0]?.label ?? ''} · ${number(Number(o.labels[0]?.share ?? 0))}%`
-                : `${t(arCount(o.units, AR_UNITS), `${number(o.units)} units`)} · ${new Set(o.labels.map((x) => Number(x.share))).size === 1
-                  ? `${number(Number(o.labels[0]?.share ?? 0))}%` : t('حصص مختلفة', 'mixed shares')}`}</Num>
-            </li>)}</ul>}
+          <DataList rows={ownerRows} columns={ownerColumns} total={ownerRows.length}
+            empty={{ text: t('لا ملاك مسجلين لوحداته.', 'No owners recorded for its units.') }} />
         </Card>
         <Card title={t('الصيانة', 'Maintenance')} id="pm-building-repairs">
           {!b.repairs ? none_(t('طلبات الصيانة تظهر لمن يملك صلاحية عرضها.', 'Repairs show to people who may see maintenance.'))
-            : b.repairs.length === 0 ? none_(t('لا طلبات صيانة مفتوحة.', 'No open maintenance requests.'))
-              : <ul className="pm-props__lines">{b.repairs.map((r) => <li key={r.id}>
-                <RecordLink href={pmLinks.repair(r.id)} allowed={access.repair}>{r.title}</RecordLink>
-                {r.unit ? <> · {r.pm_unit_id ? <RecordLink href={pmLinks.unit(r.pm_unit_id)} allowed={access.unit}>{r.unit}</RecordLink> : r.unit}</> : null}
-                {' · '}<span className={r.urgency === 'emergency' || r.urgency === 'high' ? 'pm-props__danger-text' : undefined}>{word(URGENCY, r.urgency, isAr)}</span>
-              </li>)}</ul>}
+            : <>
+              {b.repairs.length > 0 && <div className="pm-props__tiles pm-props__tiles--small" role="group" aria-label={t('طلبات الصيانة المفتوحة', 'Open maintenance requests')}>
+                <Tile label={t('مفتوحة', 'Open')} value={number(b.repairs.length)} />
+                <Tile label={t('طارئة أو عاجلة', 'Emergency or urgent')} value={number(urgentRepairs)} danger={urgentRepairs > 0} />
+                <Tile label={t('قيد التنفيذ', 'In progress')} value={number(b.repairs.filter((r) => r.status === 'in_progress' || r.status === 'scheduled').length)} />
+              </div>}
+              <DataList rows={repairRows} columns={repairColumns} total={repairRows.length}
+                onOpen={access.repair ? (r) => openRecord(pmLinks.repair(r.id)) : undefined}
+                empty={{ text: t('لا طلبات صيانة مفتوحة.', 'No open maintenance requests.') }} />
+            </>}
         </Card>
         {!none && <Card title={t('الأوراق وبيانات إيجار', 'Papers and Ejar details')} id="pm-building-papers"
           actions={<Button tone="quiet" icon={<FileText aria-hidden="true" />} onClick={() => setEjarOpen(true)}>{t('بيانات إيجار للمبنى', 'The building\'s Ejar details')}</Button>}>

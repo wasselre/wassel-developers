@@ -1,0 +1,343 @@
+#!/usr/bin/env node
+/*
+ * Rendered check for Prototype 5 (repairs, contractors, expenses) on sample data only: the Maintenance status tabs with
+ * their counts (zero included), the repair page's six-step strip, the always-visible owner-approval block with the
+ * office button grey and its reason above the limit, the breadcrumb back to the list, one log with a note box whose
+ * dropped reply is retried without a second note, the supplier bill's split before saving (owners and office), and the
+ * owner statement's summary line, running balance and PDF button. 390×844 and 1366×900, Arabic and English. The
+ * helpers are the property check's (scripts/product/rendered/property.mjs). Exits 1 on failure.
+ */
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { chromium } from 'playwright-core';
+import { openSteadyPage, settle } from '../check-design-rendered.mjs';
+
+const root = fileURLToPath(new URL('../../..', import.meta.url));
+const PREVIEW = '/design-standard-property-preview.html';
+const SOURCE = '/src/dev/screens/property/preview.tsx';
+const DANGER = 'rgb(142, 47, 34)';
+const PHONE = Number(process.env.PROPERTY_PHONE_WIDTH || process.env.DESIGN_PHONE_WIDTH || 390);
+const isPhone = (width) => width < 768;
+
+function browserExecutable() {
+  const configured = process.env.DESIGN_BROWSER_EXE || process.env.REVIEW_BROWSER_EXE;
+  if (configured) return configured;
+  return [
+    chromium.executablePath(),
+    '/Applications/Chromium.app/Contents/MacOS/Chromium',
+    '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+    '/usr/bin/microsoft-edge',
+    '/usr/bin/google-chrome',
+  ].find((candidate) => candidate && existsSync(candidate)) || null;
+}
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.unref();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      if (!address || typeof address === 'string') { server.close(); reject(new Error('Could not allocate a port')); return; }
+      server.close((error) => (error ? reject(error) : resolve(address.port)));
+    });
+  });
+}
+
+async function servesPreview(url) {
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(1500) });
+    return response.ok && (await response.text()).includes(SOURCE);
+  } catch {
+    return false;
+  }
+}
+
+async function startServer() {
+  const port = await freePort();
+  const origin = `http://127.0.0.1:${port}`;
+  const child = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--config','src/dev/screens/property/vite.config.mjs', '--host', '127.0.0.1', '--port', String(port), '--strictPort'],
+    { cwd: root, stdio: 'ignore', env: { ...process.env, FORCE_COLOR: '0' } });
+  let spawnError = null;
+  child.once('error', (error) => { spawnError = error; });
+  const deadline = Date.now() + 30000;
+  while (Date.now() < deadline) {
+    if (spawnError) { child.kill('SIGTERM'); throw spawnError; }
+    if (child.exitCode !== null) throw new Error(`Vite exited with code ${child.exitCode}`);
+    if (await servesPreview(`${origin}${PREVIEW}`)) return { child, origin };
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  child.kill('SIGTERM');
+  throw new Error('Vite did not serve the property preview within 30 seconds');
+}
+
+async function open(page, origin, width, query = '') {
+  await page.setViewportSize({ width, height: isPhone(width) ? 844 : 900 });
+  await page.goto(`${origin}${PREVIEW}${query}`, { waitUntil: 'networkidle' });
+  await page.evaluate(() => document.fonts.ready);
+}
+
+/** Waits for the sample data to answer: the screen leaves its loading shapes. */
+async function ready(page) {
+  await page.waitForFunction(() => {
+    const state = document.querySelector('.standard-screen-state');
+    return state && state.getAttribute('data-status') !== 'loading';
+  }, null, { timeout: 10000 });
+}
+
+/** One main button, tap sizes, no sideways scroll, contrast and no cut-off text. */
+async function checkBasics(page, label, width, expectedMain) {
+  await settle(page, label);
+  const phone = isPhone(width);
+  const mainCount = await page.locator('button[data-tone="main"]:visible').count();
+  if (mainCount !== expectedMain) throw new Error(`${label}: one-main-button found ${mainCount}, expected ${expectedMain}`);
+  const controls = await page.locator('button, a[href], [role="radio"], input[type="checkbox"] + span').evaluateAll((elements) => elements.flatMap((element) => {
+    const style = getComputedStyle(element);
+    const rect = element.getBoundingClientRect();
+    if (style.display === 'none' || style.visibility === 'hidden' || rect.width === 0 || rect.height === 0) return [];
+    if (element.closest('.property-preview__note')) return [];
+    // A tick's box is drawn inside its whole label, which is the tap target.
+    if (element.matches('input[type="checkbox"] + span')) return [];
+    return [{ label: element.getAttribute('aria-label') || element.textContent?.trim().slice(0, 40) || element.tagName, width: rect.width, height: rect.height }];
+  }));
+  const small = controls.filter((c) => c.width < (phone ? 44 : 0) || c.height < (phone ? 44 : 40));
+  if (small.length) throw new Error(`${label}: tap-size ${small.slice(0, 6).map((c) => `${c.label} ${Math.round(c.width)}x${Math.round(c.height)}`).join(', ')}`);
+  const overflow = await page.evaluate(() => ({ page: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth), viewport: window.innerWidth }));
+  if (overflow.page > overflow.viewport) {console.log('PM-OVERFLOW-DIAGNOSTIC '+JSON.stringify(await page.evaluate(()=>[...document.querySelectorAll('body *')].flatMap(el=>{const r=el.getBoundingClientRect();if(!r.width||r.left>=-0.5&&r.right<=innerWidth+0.5)return [];return [{tag:el.tagName,class:el.className,text:el.textContent?.trim().slice(0,80),left:r.left,right:r.right,width:r.width,parent:el.parentElement?.className,parentWidth:el.parentElement?.clientWidth}];}).slice(0,18))));if(process.env.PM_GALLERY){mkdirSync(process.env.PM_GALLERY,{recursive:true});await page.screenshot({path:process.env.PM_GALLERY+'/overflow-'+label.replace(/[^a-z0-9-]/gi,'-')+'.png',fullPage:false});}throw new Error(`${label}: no-sideways-scroll ${overflow.page} > ${overflow.viewport}`);}
+  const contrast = await page.evaluate(() => {
+    const parse = (value) => {
+      const n = value.match(/[\d.]+/g)?.map(Number) || [];
+      return { r: n[0] || 0, g: n[1] || 0, b: n[2] || 0, a: n.length > 3 ? n[3] : 1 };
+    };
+    const over = (f, b) => ({ r: f.r * f.a + b.r * (1 - f.a), g: f.g * f.a + b.g * (1 - f.a), b: f.b * f.a + b.b * (1 - f.a), a: 1 });
+    const lum = ({ r, g, b }) => {
+      const c = (v) => { const x = v / 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; };
+      return 0.2126 * c(r) + 0.7152 * c(g) + 0.0722 * c(b);
+    };
+    const visible = (element) => {
+      for (let e = element; e; e = e.parentElement) {
+        const s = getComputedStyle(e);
+        if (s.display === 'none' || s.visibility === 'hidden' || Number(s.opacity) === 0) return false;
+      }
+      return true;
+    };
+    const backgroundFor = (element) => {
+      const layers = [];
+      for (let e = element; e; e = e.parentElement) layers.push(parse(getComputedStyle(e).backgroundColor));
+      let background = { r: 255, g: 255, b: 255, a: 1 };
+      for (const layer of layers.reverse()) if (layer.a > 0) background = over(layer, background);
+      return background;
+    };
+    // While a sheet is open, only the sheet is measured: the page behind it is dimmed on purpose.
+    const scope = document.querySelector('.standard-overlay__surface') || document.body;
+    const failures = [];
+    let checked = 0;
+    const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.nodeValue?.trim();
+      const element = node.parentElement;
+      if (!text || !element || !visible(element) || element.closest('script, style, noscript')) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const rect = range.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) continue;
+      const style = getComputedStyle(element);
+      let opacity = 1;
+      for (let e = element; e; e = e.parentElement) opacity *= Number(getComputedStyle(e).opacity);
+      const background = backgroundFor(element);
+      const fg = parse(style.color);
+      fg.a *= opacity;
+      const a = lum(over(fg, background));
+      const b = lum(background);
+      const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      const size = parseFloat(style.fontSize);
+      const weight = Number(style.fontWeight) || 400;
+      const required = size >= 24 || (size >= 18.66 && weight >= 700) ? 3 : 4.5;
+      checked += 1;
+      if (size < 13) failures.push({ text: text.slice(0, 40), size });
+      if (ratio + 0.001 < required) failures.push({ text: text.slice(0, 40), ratio: ratio.toFixed(2), required });
+    }
+    return { checked, failures };
+  });
+  if (contrast.failures.length) throw new Error(`${label}: contrast or size ${JSON.stringify(contrast.failures.slice(0, 5))}`);
+  // C6: each chip, button or name is measured against its own cell (a table cell, a card fact, a card), not the card.
+  const cut = await page.locator('.standard-status-chip, .standard-button, .pm-props__unit-name, .pm-props__next-why, .pm-props__card h2').evaluateAll((elements) => elements
+    .filter((element) => {
+      const rect = element.getBoundingClientRect();
+      if (rect.width === 0) return false;
+      const cell = element.parentElement?.closest('td, th, .standard-data-list__card-fact, .standard-data-list__card-chip, .standard-data-list__card, .pm-props__card, .standard-overlay__surface');
+      const outer = cell?.getBoundingClientRect();
+      return element.scrollWidth > element.clientWidth + 1 || (outer && (rect.left < outer.left - 1 || rect.right > outer.right + 1));
+    })
+    .map((element) => element.textContent.trim().slice(0, 40)));
+  if (cut.length) throw new Error(`${label}: cut-off text ${[...new Set(cut)].slice(0, 5).join(' | ')}`);
+  if (await page.locator('select, input[type="date"], input[type="datetime-local"], input[type="time"]').count()) {
+    throw new Error(`${label}: a browser dropdown or date box is on the screen`);
+  }
+  if (/[٠-٩۰-۹]/.test(await page.locator('body').textContent())) throw new Error(`${label}: Arabic-Indic digits on screen`);
+  return `one-main-button (${expectedMain}), tap-size (${controls.length}), no-sideways-scroll (${overflow.page}/${overflow.viewport}), contrast (${contrast.checked})`;
+}
+
+
+const t = (lang) => (en, ar) => (lang === 'ar' ? ar : en);
+const task = (page) => page.locator('.standard-task-page:visible');
+const calls = (page, kind, name) => page.evaluate(([k, n]) => window[k].filter((c) => c.name === n), [kind, name]);
+async function asOwner(page) {
+  await page.evaluate(async () => { const { useAccessStore } = await import('/src/lib/access/useAccess.ts'); const me = useAccessStore.getState().me; useAccessStore.setState({ me: { ...me, is_owner: true } }); });
+}
+
+async function checkTabs(page, origin, width, lang) {
+  const w = t(lang), label = `pm-repairs-tabs-${width}-${lang}`;
+  await open(page, origin, width, `?screen=maintenance&lang=${lang}`);
+  await ready(page);
+  const views = page.locator('.standard-list-controls__view');
+  const names = await views.evaluateAll((els) => els.map((el) => el.textContent.trim()));
+  const wanted = [w('Open', 'المفتوحة'), w('New', 'جديد'), w('Quoted', 'عرض سعر'), w('Awaiting owner', 'بانتظار المالك'), w('In progress', 'قيد التنفيذ'), w('Done', 'منجز'), w('Cancelled', 'ملغى'), w('All', 'الكل')];
+  if (names.length !== wanted.length || wanted.some((name, i) => !names[i].startsWith(name))) throw new Error(`${label}: PM-REPAIRS-TABS-1 status tabs ${JSON.stringify(names)}`);
+  const counts = await page.locator('.standard-list-controls__view-count').evaluateAll((els) => els.map((el) => el.textContent.trim()));
+  const zero = counts.filter((count) => count === '0');
+  if (!zero.length) throw new Error(`${label}: PM-REPAIRS-TABS-2 no tab shows a zero count`);
+  console.log(`ok ${label}: ${await checkBasics(page, label, width, 1)}`);
+  await views.nth(3).click();
+  if (new URL(page.url()).searchParams.get('pm-maintenance-view') !== 'owner') throw new Error(`${label}: PM-REPAIRS-TABS-3 tab not kept in the URL`);
+  await page.getByText(w('No repairs at this stage.', 'لا طلبات في هذه المرحلة.'), { exact: true }).waitFor();
+  await page.reload({ waitUntil: 'networkidle' }); await ready(page);
+  if ((await views.nth(3).getAttribute('aria-pressed')) !== 'true') throw new Error(`${label}: PM-REPAIRS-TABS-4 tab lost on reopening`);
+}
+
+async function checkRepair(page, origin, width, lang) {
+  const w = t(lang), label = `pm-repairs-record-${width}-${lang}`;
+  await open(page, origin, width, `?screen=maintenance&lang=${lang}&case=quote-owner&pm-maintenance-x-record=maintenance-request-1`);
+  await task(page).getByRole('heading', { name: w('Repair details', 'تفاصيل طلب الصيانة'), exact: true }).waitFor();
+  await task(page).getByRole('heading', { name: w('Owner approval', 'موافقة المالك'), exact: true }).waitFor();
+  const steps = task(page).locator('.standard-stage-bar__step');
+  if (await steps.count() !== 6) throw new Error(`${label}: PM-REPAIRS-STRIP-1 expected six steps`);
+  const current = await task(page).locator('.standard-stage-bar__step[aria-current="step"] .standard-stage-bar__label').textContent();
+  if (current?.trim() !== w('Owner approval', 'موافقة المالك')) throw new Error(`${label}: PM-REPAIRS-STRIP-2 current step ${current}`);
+  const office = task(page).getByRole('button', { name: w('Approve within the office’s limit', 'اعتماد ضمن حد المكتب'), exact: true });
+  const owner = task(page).getByRole('button', { name: w('Record the owner’s reply', 'تسجيل رد المالك'), exact: true });
+  if (!(await office.isDisabled()) || await owner.isDisabled()) throw new Error(`${label}: PM-REPAIRS-APPROVAL-1 office button must be grey and owner button usable above the limit`);
+  await task(page).getByText(w('is above the office limit of', 'أعلى من حد المكتب'), { exact: false }).first().waitFor();
+  if (await task(page).locator('.pm-repairs__crumbs a').count() !== 1) throw new Error(`${label}: PM-REPAIRS-CRUMB-1 breadcrumb link missing`);
+  console.log(`ok ${label}: ${await checkBasics(page, label, width, 1)}`);
+  await owner.click();
+  await page.locator('.standard-overlay__surface:visible').waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('.standard-overlay__surface:visible').waitFor({ state: 'detached' }).catch(() => undefined);
+  // The within-limit case: the office button is the usable one.
+  await open(page, origin, width, `?screen=maintenance&lang=${lang}&case=quote-office&pm-maintenance-x-record=maintenance-request-1`);
+  await task(page).getByRole('heading', { name: w('Owner approval', 'موافقة المالك'), exact: true }).waitFor();
+  if (await office.isDisabled()) throw new Error(`${label}: PM-REPAIRS-APPROVAL-2 office button grey within the limit`);
+  const within = await task(page).locator('.standard-stage-bar__step[aria-current="step"] .standard-stage-bar__label').textContent();
+  if (within?.trim() !== w('Quoted', 'عرض سعر')) throw new Error(`${label}: PM-REPAIRS-STRIP-3 within-limit step ${within}`);
+  // Breadcrumb returns to the list with its view kept.
+  await task(page).locator('.pm-repairs__crumbs a').click();
+  await page.locator('.standard-list-controls__view').first().waitFor();
+  if (new URL(page.url()).searchParams.get('pm-maintenance-x-record')) throw new Error(`${label}: PM-REPAIRS-CRUMB-2 breadcrumb kept the record open`);
+}
+
+async function checkNotes(page, origin, width, lang) {
+  const w = t(lang), label = `pm-repairs-notes-${width}-${lang}`;
+  await open(page, origin, width, `?screen=maintenance&lang=${lang}&case=quote-owner&fail=notes-uncertain&pm-maintenance-x-record=maintenance-request-1`);
+  await task(page).getByRole('heading', { name: w('Repair log', 'سجل الطلب'), exact: true }).waitFor();
+  await task(page).getByRole('radio', { name: w('For tenant', 'للمستأجر'), exact: true }).or(task(page).getByRole('button', { name: w('For tenant', 'للمستأجر'), exact: true })).first().click();
+  await task(page).getByText(w('No message is sent.', 'لا تُرسل له رسالة.'), { exact: false }).waitFor();
+  await task(page).getByRole('textbox', { name: w('Note', 'الملاحظة'), exact: true }).fill('SYNTHETIC technician visit 4-6 pm');
+  await task(page).getByRole('button', { name: w('Add to log', 'إضافة إلى السجل'), exact: true }).click();
+  await task(page).locator('[role=alert]').first().waitFor();
+  await task(page).getByRole('button', { name: w('Try again', 'إعادة المحاولة'), exact: true }).first().click();
+  await task(page).getByText('SYNTHETIC technician visit 4-6 pm', { exact: true }).waitFor();
+  const adds = await calls(page, 'propertyMaintenanceCalls', 'noteAdd');
+  const keys = new Set(adds.map((c) => c.args[3]));
+  if (adds.length !== 2 || keys.size !== 1 || await task(page).getByText('SYNTHETIC technician visit 4-6 pm', { exact: true }).count() !== 1) throw new Error(`${label}: PM-REPAIRS-NOTE-1 retry added a second note or changed the key`);
+  if (adds[0].args[1] !== 'tenant') throw new Error(`${label}: PM-REPAIRS-NOTE-2 audience not sent`);
+  console.log(`ok ${label}: one note after a dropped reply; ${await checkBasics(page, label, width, 1)}`);
+  // A viewer sees the log but no note box.
+  await open(page, origin, width, `?screen=maintenance&lang=${lang}&access=view&case=quote-owner&pm-maintenance-x-record=maintenance-request-1`);
+  await task(page).getByRole('heading', { name: w('Repair log', 'سجل الطلب'), exact: true }).waitFor();
+  await page.waitForTimeout(150);
+  if (await task(page).getByRole('button', { name: w('Add to log', 'إضافة إلى السجل'), exact: true }).count()) throw new Error(`${label}: PM-REPAIRS-NOTE-3 viewer offered the note box`);
+}
+
+async function checkBill(page, origin, width, lang) {
+  const w = t(lang), label = `pm-repairs-bill-${width}-${lang}`;
+  await open(page, origin, width, `?screen=finance&lang=${lang}&pm-finance-view=bills`);
+  await page.getByRole('button', { name: w('Bill', 'فاتورة'), exact: true }).click();
+  await task(page).getByRole('heading', { name: w('New supplier bill', 'فاتورة مورد جديدة'), exact: true }).waitFor();
+  await task(page).getByText(w('Write the amount and date and choose the units', 'اكتب المبلغ والتاريخ واختر الوحدات'), { exact: false }).waitFor();
+  await task(page).getByRole('textbox', { name: new RegExp('^' + w('Amount', 'المبلغ')) }).fill('1450');
+  await task(page).getByRole('radio', { name: w('Equally', 'بالتساوي'), exact: true }).or(task(page).getByRole('button', { name: w('Equally', 'بالتساوي'), exact: true })).first().click();
+  const ticks = task(page).locator('.standard-data-list').first().getByRole('checkbox');
+  await ticks.nth(0).check({ force: true }); await ticks.nth(1).check({ force: true });
+  const preview = task(page).locator('section').filter({ has: page.getByRole('heading', { name: w('The split before saving', 'التوزيع قبل الحفظ'), exact: true }) });
+  await preview.getByText('725', { exact: false }).first().waitFor();
+  if (await preview.locator('[data-standard-row]').count() !== 2) throw new Error(`${label}: PM-REPAIRS-SPLIT-1 two units expected in the split`);
+  await preview.getByText('SYNTHETIC owner', { exact: false }).first().waitFor();
+  await task(page).getByRole('radio', { name: w('The office', 'المكتب'), exact: true }).or(task(page).getByRole('button', { name: w('The office', 'المكتب'), exact: true })).first().click();
+  await preview.getByText(w('An office expense', 'مصروف على المكتب'), { exact: false }).waitFor();
+  const previews = await calls(page, 'propertyFinanceCalls', 'billSplitPreview').catch(() => []);
+  console.log(`ok ${label}: split before saving (${previews.length} preview reads); ${await checkBasics(page, label, width, 1)}`);
+}
+
+async function checkStatement(page, origin, width, lang) {
+  const w = t(lang), label = `pm-repairs-statement-${width}-${lang}`;
+  await open(page, origin, width, `?screen=finance&lang=${lang}&pm-finance-view=owners&pm-finance-x-record=pa`);
+  await asOwner(page);
+  await task(page).getByRole('button', { name: w('Statement', 'كشف حساب'), exact: true }).click();
+  await task(page).getByRole('heading', { name: w('Owner statement', 'كشف حساب المالك'), exact: true }).waitFor();
+  const summary = task(page).locator('.pm-repairs__summary');
+  await summary.waitFor();
+  const text = (await summary.textContent()) ?? '';
+  if (!text.includes('=') || !text.includes(w('Opening', 'الرصيد الافتتاحي')) || !text.includes(w('Closing', 'الرصيد الختامي'))) throw new Error(`${label}: PM-REPAIRS-STATEMENT-1 summary line ${text}`);
+  await task(page).getByRole('columnheader', { name: new RegExp(w('Balance after', 'الرصيد بعدها')) }).or(task(page).getByText(w('Balance after', 'الرصيد بعدها'), { exact: true })).first().waitFor();
+  await task(page).getByRole('button', { name: w('Download PDF', 'تنزيل PDF'), exact: true }).waitFor();
+  if (await task(page).locator('.pm-repairs__crumbs a').count() !== 1) throw new Error(`${label}: PM-REPAIRS-CRUMB-3 statement breadcrumb missing`);
+  console.log(`ok ${label}: ${await checkBasics(page, label, width, 1)}`);
+}
+
+async function main() {
+  const executablePath = browserExecutable();
+  if (!executablePath) {
+    const message = 'SKIPPED Prototype 5 rendered checks: no installed Chromium or Edge browser found';
+    if (process.env.CI) throw new Error(message);
+    console.log(message);
+    return;
+  }
+  let child = null, browser = null;
+  try {
+    const server = await startServer();
+    child = server.child;
+    browser = await chromium.launch({ executablePath, headless: true });
+    const { page } = await openSteadyPage(browser);
+    const outside = [];
+    page.on('request', (request) => {
+      const target = new URL(request.url());
+      if (!['http:', 'https:'].includes(target.protocol)) return;
+      if (target.origin !== server.origin || target.pathname.startsWith('/api/') || target.pathname.startsWith('/rest/')) outside.push(request.url());
+    });
+    for (const width of [PHONE, 1366]) for (const lang of ['ar', 'en']) {
+      await checkTabs(page, server.origin, width, lang);
+      await checkRepair(page, server.origin, width, lang);
+      await checkNotes(page, server.origin, width, lang);
+      await checkBill(page, server.origin, width, lang);
+      await checkStatement(page, server.origin, width, lang);
+    }
+    if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);
+    console.log('Prototype 5 rendered checks passed.');
+  } finally {
+    if (browser) await browser.close();
+    if (child) child.kill('SIGTERM');
+  }
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  main().catch((error) => {
+    console.error(`FAIL Prototype 5 rendered checks: ${error.stack || error.message}`);
+    process.exitCode = 1;
+  });
+}

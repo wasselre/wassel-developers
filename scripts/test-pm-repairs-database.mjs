@@ -1,0 +1,206 @@
+// Local PGlite checks for prototype 5 (migration *_pm_repairs_contractors_bills.sql): who bears a
+// supplier bill (owner as before, or the office as a company expense), the bill's split before
+// saving, repair notes with an audience, a contractor's work, and the new keys seeded to the roles
+// that already had the access. A bill made before the migration keeps today's behaviour.
+// Synthetic data only: no environment files, remote database or provider calls.
+// Run with: node scripts/test-pm-repairs-database.mjs
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { bootAssistantDatabase, uuid } from './lib/assistant-database.mjs';
+
+const db = await bootAssistantDatabase();
+const migrations = readdirSync('supabase/migrations');
+const loadName = async (name) => {
+  const sql = readFileSync('supabase/migrations/' + name, 'utf8');
+  try { await db.exec(sql); }
+  catch (e) { console.error('MIGRATION FAILED:', name, e.message, e.where ?? '', e.position ? sql.slice(Math.max(0, e.position - 300), +e.position + 100) : ''); process.exit(1); }
+};
+const load = async (suffix) => {
+  const name = migrations.find((n) => n.endsWith(suffix));
+  if (!name) throw new Error(`No migration ${suffix}`);
+  await loadName(name);
+};
+await db.exec(`
+  CREATE FUNCTION public.file_link_candidate_types() RETURNS text[] LANGUAGE sql IMMUTABLE AS
+    $$ SELECT ARRAY['image','multi_image','file','multi_file','video','multi_video','attachment','image_icon']::text[] $$;
+  CREATE TABLE public.document_links(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), file_id uuid, model_id uuid, record_id uuid, role text);
+  ALTER TABLE public.files ADD COLUMN confidentiality text DEFAULT 'internal', ADD COLUMN document_type text,
+    ADD COLUMN IF NOT EXISTS folder_id uuid, ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now(), ADD COLUMN IF NOT EXISTS title text;
+  ALTER TABLE public.files ENABLE ROW LEVEL SECURITY;
+  CREATE POLICY test_own ON public.files FOR SELECT TO authenticated USING (uploaded_by_user_id = (SELECT app_private.app_user_id()));
+  GRANT SELECT ON public.files TO authenticated;
+  GRANT EXECUTE ON FUNCTION app_private.app_user_id() TO authenticated;
+`);
+await load('_workspace_kinds.sql');
+for (const suffix of ['_property_management_foundations.sql', '_property_management_portfolio.sql', '_property_management_leasing.sql',
+  '_property_management_money.sql', '_property_management_maintenance.sql', '_property_management_ejar_portals.sql']) await load(suffix);
+for (const name of migrations.filter((n) => n.includes('_shared_groundwork')).sort()) await loadName(name);
+for (const suffix of ['_pm_fixes_intake.sql', '_pm_fixes_r9.sql', '_pm_routing.sql', '_pm_fixes_r21.sql', '_pm_fixes_r24.sql', '_pm_fixes_r27.sql']) await load(suffix);
+
+const q = async (sql, args = []) => (await db.query(sql, args)).rows;
+const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];
+let passed = 0;
+const check = async (name, fn) => {
+  try { await fn(); passed += 1; console.log('ok', name); }
+  catch (e) { console.error('FAIL', name, '\n ', e.message, e.where ? `\n  where: ${e.where}` : ''); process.exitCode = 1; }
+};
+const as = async (user) => db.exec(`SET ROLE authenticated; SELECT set_config('test.auth_uid','${user ?? ''}',false);`);
+const reset = async () => db.exec(`RESET ROLE; SELECT set_config('test.auth_uid','',false);`);
+const value = (a) => (a !== null && typeof a === 'object' ? JSON.stringify(a) : a);
+const call = async (user, fn, ...args) => {
+  await as(user);
+  try { return (await db.query(`select public.${fn}(${args.map((_, i) => `$${i + 1}`).join(',')}) as v`, args.map(value))).rows[0]?.v; }
+  finally { await reset(); }
+};
+const refusal = async (user, fn, ...args) => { try { await call(user, fn, ...args); return null; } catch (e) { return String(e.message).split(':')[0]; } };
+
+// ---------------------------------------------------------------- people and places (before this migration)
+const U = { boss: uuid(601), maint: uuid(602), acct: uuid(603), leasing: uuid(604), clerk: uuid(605) };
+for (const [name, id] of Object.entries(U)) {
+  await db.query('insert into users(id,name_ar,name_en,email,auth_uid,is_active,profile_id) values($1,$2,$2,$3,$1,true,$4)', [id, name, `${name}@example.test`, uuid(100)]);
+}
+const PM = await scalar(`select id from app_workspaces where kind = 'property'`);
+const role = async (key) => scalar('select id from app_workspace_roles where workspace_id = $1 and key = $2', [PM, key]);
+const member = async (user, roleId) => {
+  const m = await scalar(`insert into app_workspace_members(workspace_id, user_id, status) values ($1, $2, 'active')
+    on conflict (workspace_id, user_id) do update set status = 'active' returning id`, [PM, user]);
+  await db.query('insert into app_workspace_member_roles(member_id, role_id) values ($1, $2) on conflict do nothing', [m, roleId]);
+};
+for (const [user, key] of [[U.boss, 'manager'], [U.maint, 'maintenance_coordinator'], [U.acct, 'accountant'], [U.leasing, 'leasing_agent']]) await member(user, await role(key));
+// A finance clerk the office made before: saves bills, nothing else.
+const clerkRole = await scalar(`insert into app_workspace_roles(workspace_id, key, name_en, name_ar, description, sort)
+  values ($1, 'test_bills', 'Bills clerk', 'Bills clerk', 'test', 60) returning id`, [PM]);
+for (const k of ['pm.finance.view', 'pm.finance.manage']) await db.query(`insert into app_workspace_role_permissions(role_id, permission_key, scope) values ($1, $2, 'all')`, [clerkRole, k]);
+await member(U.clerk, clerkRole);
+
+const today = await scalar(`select app_private.pm_today()::text`);
+await call(U.boss, 'app_pm_settings_save', { rent_enabled: true, rent_rules_note: 'Posting rules approved (fixture)' });
+const S = {};
+S.building = (await call(U.boss, 'app_pm_property_action', 'building_save', { name_en: 'Palm Compound', district: 'Al Nakheel', manager_user_id: U.boss })).id;
+for (const [k, area] of [['n1', '140'], ['n2', '120'], ['n3', '200']]) {
+  S[k] = (await call(U.boss, 'app_pm_property_action', 'unit_save', { label: 'N-' + k, unit_number: k, building_id: S.building, area })).id;
+}
+S.khalid = (await call(U.boss, 'app_pm_party_action', 'save', { name_en: 'Khalid Owner', phone: '0501110001' })).id;
+S.sara = (await call(U.boss, 'app_pm_party_action', 'save', { name_en: 'Sara Owner', phone: '0501110002' })).id;
+await call(U.boss, 'app_pm_property_action', 'ownership_add', { pm_unit_id: S.n1, party_id: S.khalid, share: '100', effective_from: '2026-01-01' });
+await call(U.boss, 'app_pm_property_action', 'ownership_add', { pm_unit_id: S.n2, party_id: S.khalid, share: '50', effective_from: '2026-01-01' });
+await call(U.boss, 'app_pm_property_action', 'ownership_add', { pm_unit_id: S.n2, party_id: S.sara, share: '50', effective_from: '2026-01-01' });
+await call(U.boss, 'app_pm_property_action', 'ownership_add', { pm_unit_id: S.n3, party_id: S.sara, share: '100', effective_from: '2026-01-01' });
+S.supplier = (await call(U.boss, 'app_pm_party_action', 'save', { name_en: 'Clean Tanks Co', phone: '0503330001', is_contractor: true })).id;
+const bill = (extra = {}) => ({ supplier_party_id: S.supplier, description: 'Water tank cleaning', amount: '2400', bill_date: today, basis: 'shares', units: [S.n1, S.n2, S.n3], ...extra });
+// A bill saved and posted before this migration.
+S.old = (await call(U.acct, 'app_pm_finance_action', 'bill_save', bill({ amount: '300', basis: 'equal' }))).id;
+await call(U.acct, 'app_pm_finance_action', 'bill_post', { id: S.old });
+const statement = async (owner) => call(U.acct, 'app_pm_owner_statement', owner, '2026-01-01', today);
+const before = { khalid: await statement(S.khalid), sara: await statement(S.sara) };
+
+await load('_pm_repairs_contractors_bills.sql');
+
+// ---------------------------------------------------------------- checks
+await check('R01 new keys go to the roles that already had the access; no one else', async () => {
+  const held = async (key) => (await q(`select r.key from app_workspace_role_permissions rp join app_workspace_roles r on r.id = rp.role_id
+    where r.workspace_id = $1 and rp.permission_key = $2 order by r.key`, [PM, key])).map((r) => r.key);
+  const withKey = async (key) => (await q(`select r.key from app_workspace_role_permissions rp join app_workspace_roles r on r.id = rp.role_id
+    where r.workspace_id = $1 and rp.permission_key = $2 order by r.key`, [PM, key])).map((r) => r.key);
+  assert.deepEqual(await held('pm.maintenance.notes'), await withKey('pm.maintenance.manage'));
+  assert.deepEqual(await held('pm.finance.bill_preview'), await withKey('pm.finance.manage'));
+  assert.deepEqual(await held('pm.finance.bill_office'), await withKey('pm.finance.manage'));
+  assert.deepEqual(await held('pm.finance.statement_pdf'), await withKey('pm.finance.view'));
+  const both = (await q(`select r.key from app_workspace_roles r where r.workspace_id = $1
+    and exists (select 1 from app_workspace_role_permissions a where a.role_id = r.id and a.permission_key = 'pm.parties.view')
+    and exists (select 1 from app_workspace_role_permissions b where b.role_id = r.id and b.permission_key = 'pm.maintenance.view') order by r.key`, [PM])).map((r) => r.key);
+  assert.deepEqual(await held('pm.contractors.view'), both);
+  assert.ok((await held('pm.finance.bill_office')).includes('test_bills'), 'a custom role with the old key gets the new one');
+  assert.ok(!(await held('pm.maintenance.notes')).includes('leasing_agent'));
+});
+
+await check('R02 a bill from before is the owner\'s; statements are unchanged by the migration', async () => {
+  assert.equal(await scalar(`select borne_by from app_pm_bills where id = $1`, [S.old]), 'owner');
+  assert.deepEqual(await statement(S.khalid).then((s) => ({ ...s, as_of: null })), { ...before.khalid, as_of: null, position: (await statement(S.khalid)).position });
+  assert.equal(Number((await statement(S.sara)).expenses), Number(before.sara.expenses));
+  const finance = await call(U.acct, 'app_pm_finance', {});
+  assert.equal(finance.bills.find((b) => b.id === S.old).borne_by, 'owner');
+  assert.equal(finance.balances.find((b) => b.account === 'office_expense').kind, 'expense');
+  assert.equal(finance.can.bill_office, true);
+});
+
+await check('R03 the preview shows the split and each owner\'s share the save then writes, and writes nothing', async () => {
+  const count = Number(await scalar('select count(*) from app_pm_bills'));
+  const preview = await call(U.acct, 'app_pm_bill_split_preview', bill());
+  assert.equal(Number(await scalar('select count(*) from app_pm_bills')), count, 'nothing written');
+  const parts = Object.fromEntries(preview.parts.map((p) => [p.pm_unit_id, p]));
+  assert.equal(Number(parts[S.n1].amount) + Number(parts[S.n2].amount) + Number(parts[S.n3].amount), 2400);
+  assert.equal(Number(parts[S.n2].amount), 626.09);
+  assert.deepEqual(parts[S.n2].owners.map((o) => [o.name, Number(o.amount)]).sort(), [['Khalid Owner', 313.04], ['Sara Owner', 313.05]].sort());
+  assert.equal(parts[S.n2].label, 'N-n2');
+  const saved = await call(U.acct, 'app_pm_finance_action', 'bill_save', bill());
+  const rows = await q(`select pm_unit_id, amount::text, owners from app_pm_bill_parts where bill_id = $1`, [saved.id]);
+  for (const r of rows) {
+    assert.equal(Number(r.amount), Number(parts[r.pm_unit_id].amount));
+    assert.deepEqual(r.owners.map((o) => Number(o.amount)).sort(), parts[r.pm_unit_id].owners.map((o) => Number(o.amount)).sort());
+  }
+  assert.equal(await scalar(`select borne_by from app_pm_bills where id = $1`, [saved.id]), 'owner', 'no choice means the owner, as before');
+  assert.equal(await refusal(U.maint, 'app_pm_bill_split_preview', bill()), 'permission_required');
+  assert.equal(await refusal(U.acct, 'app_pm_bill_split_preview', bill({ basis: 'unit' })), 'bill_parts');
+});
+
+await check('R04 an office bill is a company expense: never on an owner\'s statement, and the books still reconcile', async () => {
+  const k = await statement(S.khalid), s = await statement(S.sara);
+  const office = await call(U.acct, 'app_pm_finance_action', 'bill_save', bill({ borne_by: 'office', amount: '900' }));
+  assert.deepEqual(await q(`select owners from app_pm_bill_parts where bill_id = $1 and owners <> '[]'::jsonb`, [office.id]), []);
+  await call(U.acct, 'app_pm_finance_action', 'bill_post', { id: office.id });
+  const lines = await q(`select account, sum(debit)::text d, sum(credit)::text c from app_pm_journal_lines jl join app_pm_bills b on b.journal_id = jl.journal_id
+    where b.id = $1 group by account order by account`, [office.id]);
+  assert.deepEqual(lines.map((l) => [l.account, Number(l.d), Number(l.c)]), [['office_expense', 900, 0], ['supplier_payable', 0, 900]]);
+  assert.equal(Number((await statement(S.khalid)).closing), Number(k.closing));
+  assert.equal(Number((await statement(S.sara)).closing), Number(s.closing));
+  await call(U.acct, 'app_pm_finance_action', 'bill_pay', { id: office.id, amount: '900' });
+  assert.equal((await call(U.acct, 'app_pm_reconcile')).ok, true);
+  const preview = await call(U.acct, 'app_pm_bill_split_preview', bill({ borne_by: 'office' }));
+  assert.ok(preview.parts.every((p) => p.owners.length === 0));
+});
+
+await check('R05 charging the office needs its key, and a repair\'s bill keeps the repair\'s route', async () => {
+  await db.query(`delete from app_workspace_role_permissions where role_id = $1 and permission_key = 'pm.finance.bill_office'`, [clerkRole]);
+  assert.equal(await refusal(U.clerk, 'app_pm_finance_action', 'bill_save', bill({ borne_by: 'office' })), 'permission_required');
+  assert.ok((await call(U.clerk, 'app_pm_finance_action', 'bill_save', bill())).id, 'the owner bill still saves');
+  assert.equal(await refusal(U.acct, 'app_pm_finance_action', 'bill_save', bill({ borne_by: 'nobody' })), 'bill_bearer');
+  assert.equal(await refusal(U.acct, 'app_pm_finance_action', 'bill_save', bill({ borne_by: 'office', request_id: uuid(999) })), 'bill_bearer');
+  await assert.rejects(db.query(`update app_pm_bills set borne_by = 'office', request_id = $2 where id = $1`, [S.old, uuid(998)]));
+});
+
+await check('R06 notes: one per key, an audience is required, the key is needed, and a note is kept as written', async () => {
+  S.repair = (await call(U.maint, 'app_pm_maintenance_action', 'request_save', { pm_unit_id: S.n1, title: 'AC not cooling', category: 'ac' })).id;
+  await call(U.maint, 'app_pm_maintenance_action', 'triage', { id: S.repair, contractor_party_id: S.supplier, cost_bearer: 'owner' });
+  const first = await call(U.maint, 'app_pm_request_note_add', S.repair, 'owner', 'Called the owner; he replies this afternoon', 'pm-note-key-0001');
+  const again = await call(U.maint, 'app_pm_request_note_add', S.repair, 'owner', 'Called the owner; he replies this afternoon', 'pm-note-key-0001');
+  assert.deepEqual([again.id, again.repeated, first.repeated], [first.id, true, false]);
+  assert.equal(await refusal(U.boss, 'app_pm_request_note_add', S.repair, 'owner', 'x', 'pm-note-key-0001'), 'request_key_used');
+  assert.equal(await refusal(U.maint, 'app_pm_request_note_add', S.repair, 'everyone', 'Hello', 'pm-note-key-0002'), 'note_audience');
+  assert.equal(await refusal(U.maint, 'app_pm_request_note_add', S.repair, 'internal', '   ', 'pm-note-key-0003'), 'note_body');
+  assert.equal(await refusal(U.leasing, 'app_pm_request_note_add', S.repair, 'internal', 'Hi', 'pm-note-key-0004'), 'permission_required');
+  await call(U.maint, 'app_pm_request_note_add', S.repair, 'tenant', 'The technician visits today 4 to 6 pm', 'pm-note-key-0005');
+  const read = await call(U.boss, 'app_pm_request_notes', S.repair);
+  assert.deepEqual(read.notes.map((n) => n.audience).sort(), ['owner', 'tenant']);
+  assert.equal(read.notes[0].author.name, 'maint');
+  assert.equal(read.can.note, true);
+  await assert.rejects(db.query(`update app_pm_request_notes set body = 'changed' where id = $1`, [first.id]));
+  await assert.rejects(db.query(`delete from app_pm_request_notes where id = $1`, [first.id]));
+  assert.equal(await refusal(U.leasing, 'app_pm_request_notes', S.repair), 'permission_required');
+});
+
+await check('R07 a contractor\'s work: jobs in the reader\'s scope, money only for property finance', async () => {
+  await call(U.maint, 'app_pm_maintenance_action', 'quote_add', { id: S.repair, amount: '1450', scope: 'Replace the compressor' });
+  const boss = await call(U.boss, 'app_pm_contractor_work', S.supplier);
+  assert.equal(boss.jobs.length, 1);
+  assert.equal(Number(boss.jobs[0].amount), 1450);
+  assert.equal(Number(boss.open), 1);
+  assert.ok(Number(boss.bills.this_year) >= 2400);
+  const maint = await call(U.maint, 'app_pm_contractor_work', S.supplier);
+  assert.equal(maint.bills, null, 'the maintenance coordinator does not see bill amounts');
+  assert.equal(maint.can.money, false);
+  assert.equal(await refusal(U.leasing, 'app_pm_contractor_work', S.supplier), 'permission_required');
+  assert.equal(await refusal(U.boss, 'app_pm_contractor_work', S.khalid), 'party_not_found');
+});
+
+console.log(`${passed} pm repairs checks passed`);

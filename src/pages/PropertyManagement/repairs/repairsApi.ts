@@ -1,0 +1,34 @@
+/**
+ * Prototype 5 reads and the note write (migration 20261206084953). Kept beside the screens so the shared PM api module
+ * stays unchanged; a local QA stand-in injects the same methods on its PmApiContext value under `repairs`.
+ */
+import { supabase } from '@/lib/supabase';
+import type { PmApi, Row } from '@/lib/propertyManagement/api';
+
+export type NoteAudience = 'internal' | 'tenant' | 'owner';
+export interface RepairNote { id: string; audience: NoteAudience; body: string; at: string; author: { id: string; name: string | null } | null }
+export interface RepairsApi {
+  requestNotes: (id: string) => Promise<{ notes: RepairNote[]; can: { note: boolean } }>;
+  noteAdd: (id: string, audience: NoteAudience, body: string, key: string) => Promise<{ ok: boolean; id: string; repeated?: boolean }>;
+  contractorWork: (party: string) => Promise<Row>;
+  billSplitPreview: (payload: Row) => Promise<{ parts: Row[] }>;
+}
+
+async function call<T>(fn: string, args: Record<string, unknown>): Promise<T> {
+  if (!supabase) throw new Error('Supabase is not configured');
+  const { data, error } = await supabase.rpc(fn, args);
+  if (error) throw new Error(error.message);
+  return data as T;
+}
+
+export const supabaseRepairsApi: RepairsApi = {
+  requestNotes: (id) => call('app_pm_request_notes', { p_id: id }),
+  noteAdd: (id, audience, body, key) => call('app_pm_request_note_add', { p_id: id, p_audience: audience, p_body: body, p_key: key }),
+  contractorWork: (party) => call('app_pm_contractor_work', { p_party: party }),
+  billSplitPreview: (payload) => call('app_pm_bill_split_preview', { p_payload: payload }),
+};
+
+/** The context's stand-in when it carries one (local QA), otherwise the database. */
+export function repairsApi(api: PmApi): RepairsApi {
+  return (api as PmApi & { repairs?: RepairsApi }).repairs ?? supabaseRepairsApi;
+}

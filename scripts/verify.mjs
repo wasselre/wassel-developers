@@ -116,10 +116,12 @@ for (const r of failed) console.log(`\n----- ${r.name} -----\n${r.output.trim()}
 const total = ((Date.now() - started) / 1000).toFixed(1);
 if (failed.length) {
   console.log(`${failed.length} check(s) failed in ${total}s.`);
-  process.exit(1);
+  // exitCode, not exit(): exit() can drop the end of a long report still on its way into a pipe.
+  process.exitCode = 1;
+} else {
+  // Lets scripts/ship.mjs skip rechecking an unchanged, already-checked HEAD.
+  const clean = git('status', '--porcelain', '--untracked-files=no') === '';
+  mkdirSync('node_modules/.cache', { recursive: true });
+  writeFileSync(join('node_modules/.cache', 'verify-pass.json'), JSON.stringify({ head: git('rev-parse', 'HEAD'), clean, full, skipped, at: new Date().toISOString() }) + '\n');
+  console.log(`All ${full ? 'full' : 'fast'} checks passed in ${total}s${skipped.length ? ` (skipped here: ${skipped.join(', ')})` : ''}. This command does not push or deploy.`);
 }
-// Lets scripts/ship.mjs skip rechecking an unchanged, already-checked HEAD.
-const clean = git('status', '--porcelain', '--untracked-files=no') === '';
-mkdirSync('node_modules/.cache', { recursive: true });
-writeFileSync(join('node_modules/.cache', 'verify-pass.json'), JSON.stringify({ head: git('rev-parse', 'HEAD'), clean, full, skipped, at: new Date().toISOString() }) + '\n');
-console.log(`All ${full ? 'full' : 'fast'} checks passed in ${total}s${skipped.length ? ` (skipped here: ${skipped.join(', ')})` : ''}. This command does not push or deploy.`);

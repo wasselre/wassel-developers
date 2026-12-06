@@ -1,6 +1,6 @@
 /**
  * Reads the results Google Cloud reports on GitHub commits (docs/deployment.md): the full checks of a feature commit
- * (trigger wassel-developers-checks) and a migration check or apply on a release lock commit (trigger
+ * (triggers wassel-developers-checks and wassel-developers-screens) and a migration check or apply on a release lock commit (trigger
  * test-chain-apply). scripts/ship.mjs and scripts/fleet/release-test.mjs wait here for the result on one exact commit
  * and accept nothing else: a result on another commit, even one with the same files, never counts.
  *
@@ -10,6 +10,9 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 
 export const CHECKS = 'wassel-developers-checks (wassel-ksa-shared)';
+export const SCREENS = 'wassel-developers-screens (wassel-ksa-shared)';
+// The full checks of a feature commit: verify.mjs with screen checks part 1, and screen checks part 2, on two machines.
+export const FULL_CHECKS = [CHECKS, SCREENS];
 export const CHAIN_TEST = 'test-chain-apply (wassel-ksa-shared)';
 // The GitHub app Cloud Build reports through. A run with the right name from anything else (a GitHub Actions job
 // named the same) never counts.

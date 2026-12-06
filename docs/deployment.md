@@ -67,25 +67,29 @@ checks run in Cloud Build instead (next section).
 
 ### Checks in Cloud Build (6 Dec 2026)
 
-Every push to a `claude/` or `codex/` branch runs the full checks in Google Cloud: trigger `wassel-developers-checks`
-(wassel-ksa-shared, me-central2) runs `cloudbuild/checks.yaml`, and the result shows on the GitHub commit as the check
-**`wassel-developers-checks (wassel-ksa-shared)`**. A feature branch never deploys.
+Every push to a `claude/` or `codex/` branch runs the full checks in Google Cloud, on two machines at once: trigger
+`wassel-developers-checks` (wassel-ksa-shared, me-central2) runs `cloudbuild/checks.yaml` and trigger
+`wassel-developers-screens` runs `cloudbuild/screens.yaml`. The results show on the GitHub commit as the checks
+**`wassel-developers-checks (wassel-ksa-shared)`** and **`wassel-developers-screens (wassel-ksa-shared)`**; both must
+pass. A feature branch never deploys.
 
-- **What runs:** the same checks as `node scripts/verify.mjs --full`, on the repo's made-up project (`.env.example`,
-  never a real company's values): one step runs verify.mjs with every check but the screen checks; a second step runs
-  all screen checks (`scripts/product/rendered/*.mjs`) through the same runner, nine at a time (`scripts/ci/screens.mjs`).
-  Nothing is skipped or loosened; a `result` step fails the build if either failed and prints why (the tests' own
-  failure report, each failed screen check's report).
-- **Where:** an `E2_HIGHCPU_32` machine (32 cores) in Dammam, image `mcr.microsoft.com/playwright:v1.63.0-noble`, which
-  matches the repo's playwright-core. It reads more history than the trigger's one-commit checkout with a read-only token
+- **What runs:** together, the same checks as `node scripts/verify.mjs --full`, on the repo's made-up project
+  (`.env.example`, never a real company's values). `checks.yaml` runs verify.mjs with every check but the screen checks,
+  and part 1 of the screen checks five at a time; `screens.yaml` runs part 2 seven at a time. The parts
+  (`scripts/ci/screens.mjs --shard`) are every file in `scripts/product/rendered/` once, through the same runner, split
+  by measured time. Nothing is skipped, retried or loosened; each build's `result` step fails it and prints why (the
+  tests' own failure report, each failed screen check's report).
+- **Where:** two `E2_HIGHCPU_32` machines (32 cores each) in Dammam, image `mcr.microsoft.com/playwright:v1.63.0-noble`,
+  which matches the repo's playwright-core. Nine checks at once on one machine overloaded it (30-second time limits ran
+  out), so the screen checks are split. It reads more history than the trigger's one-commit checkout with a read-only token
   Cloud Build gives its own identity (`scripts/ci/git-credential.mjs`); no secret is involved.
 - **Identity:** the service account `checks`, which can write its build logs and nothing else: no secret, no deploy, no
   database.
 - **Time and cost:** see "Measured" below.
-- **The trigger's branches:** `^(claude|codex)/.+$`. A branch made from a main older than `cloudbuild/checks.yaml` fails
-  at once ("could not find the build file"): rebase it onto main. When the trigger and the file change together, widen
-  the trigger first, then land the file: ship and release-test push branches named `<agent>/ship-…` and
-  `<agent>/release-…`, which only the wide trigger runs.
+- **The triggers' branches:** `^(claude|codex)/.+$`. A branch made from a main older than these build files fails at
+  once ("could not find the build file"): rebase it onto main. When the triggers and the files change together, widen
+  the triggers first, then land the files: ship and release-test push branches named `<agent>/ship-…` and
+  `<agent>/release-…`, which only the wide triggers run.
 - **Running a commit's checks again:** a result on a commit is reused. For a result that depended on the date or on
   timing, fix the cause; to run the same checks again on the same commit, retry the build in Cloud Build or pass
   `--recheck` to ship or release-test. The newest run on the commit counts.

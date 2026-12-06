@@ -103,6 +103,8 @@ export function SearchPicker({
   const [adding, setAdding] = useState(false);
   const quickAddButton = useRef<HTMLButtonElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
+  // What was typed in the short form, kept while the panel is closed (L4.4); cleared on save, back or cancel.
+  const quickDraft = useRef<unknown>(undefined);
   const [createdOptions, setCreatedOptions] = useState<SearchOption[]>([]);
   const [createFailure, setCreateFailure] = useState<SearchFailure | null>(null);
   const [searchFailure, setSearchFailure] = useState<SearchFailure | null>(null);
@@ -184,8 +186,8 @@ export function SearchPicker({
   }, [activeRow?.id]);
 
   const openPicker = () => {
-    setAdding(false);
-    setQuery('');
+    // An unfinished short form comes back as it was left (its draft is kept in quickDraft).
+    if (!adding) setQuery('');
     setRecent(readRecentChoices(recentStorage));
     setActiveId('');
     setCreateFailure(null);
@@ -231,10 +233,12 @@ export function SearchPicker({
     setCreatedOptions((current) => [...current.filter((option) => option.value !== created.value), created]);
     onChange(created.value, created);
     remember(created.value);
+    quickDraft.current = undefined;
     setAdding(false);
     setOpen(false);
   };
   const backFromQuickAdd = () => {
+    quickDraft.current = undefined;
     setAdding(false);
     window.setTimeout(() => searchInput.current?.focus(), 0);
   };
@@ -392,7 +396,7 @@ export function SearchPicker({
   );
   const quickAddContent = adding && quickAdd?.allowed ? (
     <div className="standard-search-picker__content">
-      {quickAdd.form({ query: query.trim(), done: finishQuickAdd, back: backFromQuickAdd })}
+      {quickAdd.form({ query: query.trim(), done: finishQuickAdd, back: backFromQuickAdd, draft: quickDraft })}
     </div>
   ) : null;
 
@@ -417,10 +421,9 @@ export function SearchPicker({
       <PickerPanel
         open={open}
         onClose={(reason) => {
-          // While the short form is open, Escape goes back to the results, and a click outside or focus leaving the
-          // panel does not throw away what was typed in it (L4.4); its close button and Cancel still close it.
+          // While the short form is open, Escape on a computer goes back to the results. Any other close keeps the short
+          // form and its draft for when the field is opened again (L4.4), so only one panel is ever open.
           if (adding && reason === 'escape') { backFromQuickAdd(); return false; }
-          if (adding && (reason === 'outside' || reason === 'focus')) return false;
           setOpen(false);
         }}
         title={label}
@@ -430,6 +433,11 @@ export function SearchPicker({
       >
         {quickAddContent ?? content}
       </PickerPanel>
+      {adding && !open && quickAdd?.allowed && (
+        <p className="standard-search-picker__pending" role="status">
+          {language === 'ar' ? 'إضافة لم تكتمل بعد: افتح الحقل لإكمالها أو إلغائها.' : 'An addition is not finished yet: open the field to complete or cancel it.'}
+        </p>
+      )}
     </div>
   );
 }

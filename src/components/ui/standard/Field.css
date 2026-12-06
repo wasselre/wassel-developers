@@ -80,7 +80,8 @@
 }
 
 /* A page's larger body text or the global 16 px floor for inputs must not resize the box (rule B, P7.1). */
-.standard-field__box .standard-field__input {
+.standard-field .standard-field__box input.standard-field__input:not([type="checkbox"]),
+.standard-field .standard-field__box textarea.standard-field__input {
   font-size: var(--standard-text-16);
 }
 
@@ -462,4 +463,13 @@
 .standard-phone-field__code {
   direction: ltr;
   unicode-bidi: isolate;
+}
+
+/* On touch screens index.css raises every input to max(16px, 1em) with !important (iOS zoom floor). In a standard
+   field the box text is exactly 16 px, which already meets that floor, so the 18 px page text does not grow it (P7.1). */
+@media (pointer: coarse) {
+  .standard-field .standard-field__box input.standard-field__input:not([type="checkbox"]):not([type="radio"]),
+  .standard-field .standard-field__box textarea.standard-field__input {
+    font-size: 16px !important;
+  }
 }

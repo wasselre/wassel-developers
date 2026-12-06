@@ -144,7 +144,7 @@ describe('building and unit quick add', () => {
     const property = vi.fn(async () => ({ ok: true, id: 'u-1', version: 1 }));
     const propertyMatches = vi.fn(async () => []);
     const unit = vi.fn(async () => ({ id: 'u-1' }));
-    const { context } = draw(() => usePmUnitQuickAdd({ buildings: [{ id: 'b-1', name: 'برج', name_en: 'Tower', manager_id: null }, { id: 'b-2', name: 'مجمع', manager_id: 'm-1', manager: 'سارة' }] }), fakeApi({ property, propertyMatches, unit } as never), 'A-12');
+    const { context } = draw(() => usePmUnitQuickAdd({ buildings: [{ id: 'b-1', name: 'برج', name_en: 'Tower', manager_id: null }, { id: 'b-2', name: 'مجمع', manager_id: 'm-1', manager: { id: 'm-1', name: 'سارة', name_en: 'Sara' } }] }), fakeApi({ property, propertyMatches, unit } as never), 'A-12');
     await press('إضافة الوحدة واختيارها');
     expect(textOf()).toContain('اختر المبنى.');
     const picker = () => renderer!.root.findAll((node) => typeof node.props.onChange === 'function' && Array.isArray(node.props.options) && node.props.label === 'المبنى')[0]!;
@@ -163,7 +163,7 @@ describe('building and unit quick add', () => {
   it('a unit the role cannot see after saving is not offered as an empty choice', async () => {
     const property = vi.fn(async () => ({ ok: true, id: 'u-2', version: 1 }));
     const unit = vi.fn(async () => { throw new Error('unit_not_found: This unit is not available'); });
-    const { context } = draw(() => usePmUnitQuickAdd({ buildings: [{ id: 'b-2', name: 'مجمع', manager_id: 'm-1', manager: 'سارة' }] }), fakeApi({ property, propertyMatches: vi.fn(async () => []), unit } as never), 'B-3');
+    const { context } = draw(() => usePmUnitQuickAdd({ buildings: [{ id: 'b-2', name: 'مجمع', manager_id: 'm-1', manager: { id: 'm-1', name: 'سارة', name_en: 'Sara' } }] }), fakeApi({ property, propertyMatches: vi.fn(async () => []), unit } as never), 'B-3');
     const picker = renderer!.root.findAll((node) => typeof node.props.onChange === 'function' && Array.isArray(node.props.options) && node.props.label === 'المبنى')[0]!;
     await act(async () => { picker.props.onChange('b-2', { value: 'b-2', label: 'مجمع' }); });
     await press('إضافة الوحدة واختيارها');

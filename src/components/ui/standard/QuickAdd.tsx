@@ -26,6 +26,8 @@ export interface QuickAddContext {
   done: (option: SearchOption) => void;
   /** Back to the search results, keeping what was typed in the search box. */
   back: () => void;
+  /** The short form's own draft, kept by the picker while its panel is closed; read it on mount, write it on change. */
+  draft?: { current: unknown };
 }
 
 export interface QuickAddConfig {

@@ -349,22 +349,29 @@ describe('SearchPicker quick add (rule A)', () => {
     expect(renderer!.root.findAllByProps({ className: 'short-form' })).toHaveLength(0);
     expect(renderer!.root.findByProps({ role: 'combobox' }).props.value).toBe('مشروع 1');
   });
-  it('keeps the short form on a click outside, goes back on Escape, and closes from its own button', async () => {
-    const form = vi.fn(() => <p className="short-form">form</p>);
+  it('closes on a click outside but keeps the short form and its draft for reopening; Escape goes back', async () => {
+    let context: { draft?: { current: unknown } } | null = null;
+    const form = vi.fn((given: typeof context) => { context = given; return <p className="short-form">form</p>; });
     await act(async () => { renderer = create(<SearchPicker label="المالك" options={[]} value="" noRecent onChange={vi.fn()} quickAdd={quickAdd(true, form as never)} />); });
     await openPanel();
     await type('سالم');
     await act(async () => { quickButton()[0]!.props.onClick(); });
     const panel = () => renderer!.root.findByType(PickerPanel);
-    let kept: unknown;
-    await act(async () => { kept = panel().props.onClose('outside'); });
-    expect(kept).toBe(false);
+    context!.draft!.current = { name: 'سالم العتيبي' };
+    await act(async () => { panel().props.onClose('outside'); });
+    expect(renderer!.root.findAllByProps({ className: 'short-form' })).toHaveLength(0);
+    expect(renderer!.root.findAllByProps({ className: 'standard-search-picker__pending' })).toHaveLength(1);
+    await openPanel();
     expect(renderer!.root.findAllByProps({ className: 'short-form' })).toHaveLength(1);
+    expect(context!.draft!.current).toEqual({ name: 'سالم العتيبي' });
+    let kept: unknown;
     await act(async () => { kept = panel().props.onClose('escape'); });
     expect(kept).toBe(false);
     expect(renderer!.root.findAllByProps({ className: 'short-form' })).toHaveLength(0);
+    expect(context!.draft!.current).toBeUndefined();
     expect(renderer!.root.findByProps({ role: 'combobox' }).props.value).toBe('سالم');
     await act(async () => { panel().props.onClose('button'); });
     expect(renderer!.root.findAllByProps({ role: 'combobox' })).toHaveLength(0);
+    expect(renderer!.root.findAllByProps({ className: 'standard-search-picker__pending' })).toHaveLength(0);
   });
 });

@@ -12,7 +12,7 @@
  *     keeps its request key (a lost reply is not saved twice) and its rule that a likely duplicate needs a reason.
  * The add line follows that same permission, so a role's access does not change; the browser only hides it.
  */
-import {useContext,useRef,useState} from 'react';
+import {useContext,useEffect,useRef,useState} from 'react';
 import {ArrowLeft,ArrowRight} from 'lucide-react';
 import {Button} from '@/components/ui/standard/Button';
 import {useHas} from '@/lib/access/useAccess';
@@ -84,9 +84,17 @@ async function samePeople(api:PmApi,phone:string,t:T,role:PmPartyRole):Promise<Q
   unavailable:contractorField&&!row.is_contractor?t('مسجّل في «الأشخاص» لكنه غير معلَّم مقاولاً أو مورداً. افتح صفحته في «الأشخاص» وعلّمه مقاولاً، ثم اختره هنا.','In People but not marked as a contractor or supplier. Open their page in People and mark them as a contractor, then choose them here.'):undefined}));
 }
 
+/** The short form's boxes, kept by the picker while its panel is closed, so reopening the field returns what was typed (L4.4). */
+function useDraftState<T>(context:QuickAddContext,init:()=>T){
+ const [f,setF]=useState<T>(()=>(context.draft?.current as T|undefined)??init());
+ const draft=context.draft;
+ useEffect(()=>{if(draft)draft.current=f;},[draft,f]);
+ return [f,setF] as const;
+}
+
 function PartyQuickForm({role,context,onCreated}:{role:PmPartyRole;context:QuickAddContext;onCreated?:Created}){
  const {t,isAr}=usePmText(),api=useContext(PmApiContext),kind=typedKind(context.query),words=ROLE_WORDS[role],person=role==='owner'||role==='tenant';
- const [f,setF]=useState(()=>({name:kind==='text'?context.query:'',phone:kind==='phone'?context.query:'',id_type:'',id_number:kind==='number'&&person?context.query:'',trade:''}));
+ const [f,setF]=useDraftState(context,()=>({name:kind==='text'?context.query:'',phone:kind==='phone'?context.query:'',id_type:'',id_number:kind==='number'&&person?context.query:'',trade:''}));
  const [tried,setTried]=useState(false);
  const change=(patch:Partial<typeof f>)=>setF(old=>({...old,...patch}));
  const name=f.name.trim();
@@ -164,7 +172,7 @@ function matchOptions(rows:PropertyMatch[],isAr:boolean,t:T):QuickAddMatch[]{
 
 function BuildingQuickForm({context,onCreated}:{context:QuickAddContext;onCreated?:Created}){
  const {t,isAr}=usePmText(),api=useContext(PmApiContext),key=useRef(requestKey());
- const [f,setF]=useState(()=>({name:context.query,city:'',district:'',reason:''}));
+ const [f,setF]=useDraftState(context,()=>({name:context.query,city:'',district:'',reason:''}));
  const change=(patch:Partial<typeof f>)=>setF(old=>({...old,...patch}));
  return <QuickAddForm
   title={t('مبنى جديد','New building')}
@@ -208,13 +216,21 @@ export function usePmBuildingQuickAdd(options:{onCreated?:Created}={}):QuickAddC
  };
 }
 
+/** The portfolio's `manager` is {id, name, name_en} (pm_user_name). */
+function managerName(row:Row,ar:boolean){
+ const m=row.manager as Row|string|null|undefined;
+ if(!m)return '';
+ if(typeof m==='string')return m;
+ return String((ar?m.name:m.name_en)||m.name||m.name_en||'');
+}
+
 function UnitQuickForm({context,buildings,onCreated}:{context:QuickAddContext;buildings:Row[];onCreated?:Created}){
  const {t,isAr}=usePmText(),api=useContext(PmApiContext),key=useRef(requestKey());
- const [f,setF]=useState(()=>({label:context.query,building_id:'',unit_type:'',reason:'',noManager:false}));
+ const [f,setF]=useDraftState(context,()=>({label:context.query,building_id:'',unit_type:'',reason:'',noManager:false}));
  const [tried,setTried]=useState(false);
  const change=(patch:Partial<typeof f>)=>setF(old=>({...old,...patch}));
  // Each building says who is in charge before anything is typed (the unit follows its building's manager).
- const buildingOptions=buildings.map(row=>({value:String(row.id),label:buildingLabel(row,isAr),description:row.manager_id?t(`المسؤول: ${String(row.manager??'')}`,`In charge: ${String(row.manager??'')}`):t('لا أحد مسؤول عن هذا المبنى','No one is in charge of this building')}));
+ const buildingOptions=buildings.map(row=>({value:String(row.id),label:buildingLabel(row,isAr),description:row.manager_id?t(`المسؤول: ${managerName(row,true)}`,`In charge: ${managerName(row,false)}`):t('لا أحد مسؤول عن هذا المبنى','No one is in charge of this building')}));
  const chosen=buildings.find(row=>String(row.id)===f.building_id),unmanaged=Boolean(chosen&&!chosen.manager_id);
  return <QuickAddForm
   title={t('وحدة جديدة','New unit')}

@@ -93,7 +93,7 @@
 /* A box scrolled to after a refused save keeps its label clear of the panel's header (L4.3). */
 .standard-quick-add .standard-field,
 .standard-quick-add .standard-select-field {
-  scroll-margin-block: calc(var(--standard-space-32) + var(--standard-space-24)) calc(var(--standard-space-32) * 2);
+  scroll-margin-block: calc(var(--standard-space-32) + var(--standard-space-24)) calc(var(--standard-space-32) * 3);
 }
 
 /* The add line under the results, and the reason it is missing for someone who may not add (W7). */
@@ -123,4 +123,12 @@
   .standard-quick-add__actions .standard-button {
     flex: 1 1 100%;
   }
+}
+
+/* Under a closed field whose short form is not finished. */
+.standard-search-picker__pending {
+  margin: var(--standard-space-4) 0 0;
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  line-height: var(--standard-line-interface);
 }

@@ -11,9 +11,11 @@
  * - old addresses (agreements, a record, a contract request, ejar, what Ejar supports, imports, papers) land on the new
  *   homes, keeping the open record;
  * - Settings carries the moved cards; Leasing's «إيجار» view lists the steps and opens a step;
- * - access: without pm.agreements.view the cards are gone and an old record link says which permission it needs; an
- *   import-only person gets Settings with earlier imports and «استيراد جديد»; the seeded contracts officer (no
- *   pm.today.view) gets Today with only the two agreement cards;
+ * - access (Today opens for pm.today.view, pm.agreements.view or pm.requests.view; each card for its own key): a Today-only
+ *   role gets Today's feed with no agreement cards, and an old record link says which permission it needs; a
+ *   requests-only role gets Today with «طلبات التعاقد» alone; an import-only person (none of Today's keys) gets no Today,
+ *   only Settings with earlier imports and «استيراد جديد»; the seeded contracts officer (no pm.today.view) first lands on
+ *   Today and sees only the two cards;
  * - one main button at most, 44 px taps on a phone (40 on a computer), no sideways scroll, contrast and text size, no
  *   browser dropdown or date box, Latin digits, no console error, no request to another origin, /api or /rest.
  * PM_PLACES_PHONE_WIDTH changes the phone width; PM_PLACES_ONLY=390-ar runs one size and language. Exits 1 on failure.
@@ -297,22 +299,35 @@ async function checkHomes(page, origin, width, lang) {
 /** Each moved view keeps its own permission; Today and Settings open for any of their cards' keys. */
 async function checkAccess(page, origin, width, lang) {
   const t = (en, ar) => (lang === 'ar' ? ar : en), label = `pm-places-access-${width}-${lang}`;
-  // Without pm.agreements.view: no agreement cards, and an old record link says which permission it needs.
-  await open(page, origin, width, lang, PM + 'today', 'places=1&deny=pm.agreements.view');
+  // A Today-only role (pm.today.view, neither pm.agreements.view nor pm.requests.view): Today with its feed, no agreement
+  // or contract-request card, and an old record link says which permission it needs.
+  const TODAY_ONLY = 'places=1&deny=pm.agreements.view,pm.requests.view';
+  await open(page, origin, width, lang, PM + 'today', TODAY_ONLY);
+  await expectAddress(page, label, /^\/property-management\/today/, 'Today for a Today-only role');
+  await page.getByText(t('As of', 'كما في'), { exact: false }).first().waitFor();
   for (const title of [t('Agreements waiting for approval', 'اتفاقيات بانتظار الاعتماد'), t('Contract requests', 'طلبات التعاقد')]) {
-    if (await page.getByRole('heading', { name: title, exact: true }).count()) throw new Error(`${label}: «${title}» shows without pm.agreements.view`);
+    if (await page.getByRole('heading', { name: title, exact: true }).count()) throw new Error(`${label}: «${title}» shows for a Today-only role`);
   }
-  await open(page, origin, width, lang, PM + 'agreements?pm-agreements-x-record=a1', 'places=1&deny=pm.agreements.view');
+  await open(page, origin, width, lang, PM + 'agreements?pm-agreements-x-record=a1', TODAY_ONLY);
   await expectAddress(page, label, /^\/property-management\/properties\?pm-agreements-x-record=a1$/, 'the record address over Properties');
   await page.getByText(t('See management agreements', 'عرض اتفاقيات الإدارة'), { exact: false }).first().waitFor();
   if (await task(page).count()) throw new Error(`${label}: the agreement opened without pm.agreements.view`);
   // The refusal's own layout, over Today (the Properties list under it is pm-buildings' page with its own check).
-  await open(page, origin, width, lang, PM + 'today?pm-agreements-x-record=a1', 'places=1&deny=pm.agreements.view');
+  await open(page, origin, width, lang, PM + 'today?pm-agreements-x-record=a1', TODAY_ONLY);
   await page.getByText(t('See management agreements', 'عرض اتفاقيات الإدارة'), { exact: false }).first().waitFor();
   if (await task(page).count()) throw new Error(`${label}: the agreement opened over Today without pm.agreements.view`);
   await checkBasics(page, `${label}-refused`, width);
 
-  // An import-only person: Settings alone, earlier imports and a new import.
+  // A requests-only role: Today opens with «طلبات التعاقد» alone, its own key; no feed, money or agreements card.
+  await open(page, origin, width, lang, PM + 'today', 'places=1&only=pm.requests.view');
+  await expectAddress(page, label, /^\/property-management\/today/, 'Today for a requests-only role');
+  await card(page, t('Contract requests', 'طلبات التعاقد')).waitFor();
+  if (await page.getByRole('heading', { name: t('Agreements waiting for approval', 'اتفاقيات بانتظار الاعتماد'), exact: true }).count()) throw new Error(`${label}: the agreements card shows for a requests-only role`);
+  if (await page.getByText(t('As of', 'كما في'), { exact: false }).count()) throw new Error(`${label}: Today's feed shows without pm.today.view`);
+  if (JSON.stringify((await barPlaces(page)).map(([href]) => href)) !== JSON.stringify([PM + 'today'])) throw new Error(`${label}: a requests-only role sees more than Today`);
+  await checkBasics(page, `${label}-requests`, width);
+
+  // An import-only person (none of Today's keys): no Today in the bar; Settings alone, earlier imports and a new import.
   await open(page, origin, width, lang, PM + 'today', 'only=pm.import');
   await expectAddress(page, label, /^\/property-management\/settings/, 'Settings (the only place an import-only person has)');
   const places = await barPlaces(page);
@@ -324,9 +339,11 @@ async function checkAccess(page, origin, width, lang) {
   await imports.getByRole('button', { name: t('New import', 'استيراد جديد'), exact: true }).click();
   await task(page).getByRole('heading', { name: t('Import a portfolio', 'استيراد محفظة'), exact: true }).first().waitFor();
 
-  // The seeded contracts officer (no pm.today.view): Today with only the two agreement cards.
-  await open(page, origin, width, lang, PM + 'today', `places=1&only=${CONTRACTS_OFFICER.join(',')}`);
+  // The seeded contracts officer (no pm.today.view): the first open of Property management lands on Today, which shows
+  // only the two cards.
+  await open(page, origin, width, lang, '/property-management', `places=1&only=${CONTRACTS_OFFICER.join(',')}`);
   await expectAddress(page, label, /^\/property-management\/today/, 'Today for the contracts officer');
+  await card(page, t('Agreements waiting for approval', 'اتفاقيات بانتظار الاعتماد')).waitFor();
   await card(page, t('Contract requests', 'طلبات التعاقد')).waitFor();
   if (await page.getByText(t('As of', 'كما في'), { exact: false }).count()) throw new Error(`${label}: Today's feed shows without pm.today.view`);
   if (await page.locator('.standard-screen-state[data-status="failed"]').count()) throw new Error(`${label}: Today shows a failed read for the contracts officer`);

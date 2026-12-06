@@ -66,11 +66,11 @@ export function PmTodayWorkspace({everyUnit}:{everyUnit:boolean}){
 }
 
 function TodayAgreementsOnly(){
- const {t}=usePmText(),phone=useNarrowScreen(),[key,setKey]=useState(0);
+ const {t}=usePmText(),phone=useNarrowScreen(),[key,setKey]=useState(0),agreements=useCanAccessPage('pm_agreements');
  const refresh=<div className="pm-standard__top-tools"><Button tone="quiet" icon={<RefreshCw aria-hidden="true"/>} onClick={()=>setKey(value=>value+1)}>{t('تحديث','Refresh')}</Button></div>;
  return <section className="pm-standard"><PageTop phone={phone} title={t('اليوم','Today')} subtitle={t('الاتفاقيات وطلبات التعاقد التي تنتظر.','Agreements and contract requests that are waiting.')} action={refresh}/>{phone&&refresh}
-  <TodayAgreementsWaiting reloadKey={key}/><TodayContractRequests reloadKey={key}/>
-  <p className="pm-standard__note">{t('تفتح كل اتفاقية أيضاً من صفحة المبنى أو صفحة المالك.','Every agreement also opens from its building’s page or its owner’s page.')}</p>
+  <TodayAgreementsWaiting reloadKey={key} always/><TodayContractRequests reloadKey={key} always/>
+  {agreements&&<p className="pm-standard__note">{t('تفتح كل اتفاقية أيضاً من صفحة المبنى أو صفحة المالك.','Every agreement also opens from its building’s page or its owner’s page.')}</p>}
  </section>;
 }
 

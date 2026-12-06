@@ -18,7 +18,10 @@ All of it is in Google Cloud, region `me-central2` (Dammam), on the billing acco
 | Connect relay (Google Ads and other sign-ins) | https://connect.wassel.re | `wassel-web` | Cloud Run service `connect-relay` |
 | Builds, app images, DNS, archive | none | `wassel-ksa-shared` | Cloud Build, Artifact Registry `apps`, Cloud DNS, bucket `wassel-ksa-archive` |
 
-There are no customer companies on Google yet. The test company is the only company. The server files live in the
+There are no customer companies on Google yet. The test company is the only company. **Before the first customer:** the
+release path for customers (the `release` branch, `scripts/fleet/rollout.mjs`, `docs/fleet/releases.md`) still uses the
+old hosted Supabase, Vercel and Fly tokens and GitHub Actions. It has to be rebuilt for Google first: one build per
+customer that follows `release`, with the same deploy gate, and `rollout.mjs` applying migrations over the IAP tunnel. The server files live in the
 `wassel-re/wassel-infra` repository (Terraform), not here.
 
 ## Code: a push to `main` deploys by itself (Cloud Build)
@@ -52,6 +55,11 @@ Dammam has no free build minutes.
   - Grey "neutral" ("Changed files did not match file filter"): that app wasn't touched, so it wasn't rebuilt. This is normal.
 - `Vercel – …` statuses: leftovers from the cancelled Vercel setup, safe to ignore. They stop once the Vercel GitHub app is removed from the `wasselre` account.
 - GitHub Actions (`checks`, `rendered`): switched off on 6 Dec 2026, because the account's Actions billing is blocked. Run the same checks locally instead.
+
+**HQ redeploys on shared files.** `hq-main` also starts when `package.json`, `package-lock.json` or the shared
+`server/` files change. So a dependency update for the app restarts and rebuilds hq.wassel.re too, even with no HQ
+code change. Ask before changing `package*.json`, `server/**` or `control/app/**`, and check https://hq.wassel.re after
+such a push.
 
 Other branches and pull requests do not deploy. GitHub Actions doesn't run for now (the account's billing). So before a
 merge, run the checks locally (`node scripts/verify.mjs`, `--full` for big changes) and list them in the pull request.
@@ -88,6 +96,24 @@ A push never touches a database. Migrations are applied by hand, **before** the 
 3. Check the result: the chain's ledger, plus a real call on test.app.
 4. Merge or push to `main`, so Cloud Build deploys the code.
 5. Release the lock.
+
+**The deploy gate (6 Dec 2026).** The build checks the order for you. Its `chain-check` step runs after the image is
+built and tested, and before the deploy. It sends every file name in `supabase/migrations` to the company's database
+(`public.app_chain_missing`, through the public data address with the public key). If any is missing from the chain
+ledger (`fleet.applied`), the build stops with the list and nothing is deployed. The same happens if the database
+can't be asked. Then apply the listed migrations with `apply-chain.mjs` and rerun the build:
+
+```sh
+gcloud builds triggers run test-app-main --branch=main --region=me-central2 --project=wassel-ksa-shared
+```
+
+The reverse slip is still yours to avoid: a migration applied to TEST whose code never reaches `main` makes the next
+`apply-chain` stop. Apply right before the push, never long before.
+
+**One release at a time (until there is a shared lock).** `node scripts/session.mjs lock` only stops releases on the
+same computer. Two people now release to TEST: Rayyan's Mac and Saad's PC. Until a shared lock exists, say in the
+team chat before a migration release ("releasing <what> to TEST") and wait for the other side's OK. Say again when it's
+done. Code-only pushes don't need this.
 
 The old hosted refs (`rcuyn…`, `kaosx…`, `dcxgq…`) are deleted. The fleet tools refuse them (`DELETED_HOSTED` in
 `scripts/fleet/lib/supabase.mjs`). Never point a tool at `*.supabase.co`.

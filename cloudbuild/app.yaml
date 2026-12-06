@@ -178,6 +178,50 @@ steps:
     name: gcr.io/cloud-builders/docker
     args: [push, '${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPOSITORY}/wassel-developers-${_COMPANY}:${_TAG}']
 
+  # The deploy gate (docs/deployment.md): every migration file in this commit must already be in the company's chain
+  # ledger (fleet.applied, written by scripts/fleet/apply-chain.mjs), or nothing is deployed and the old revision stays
+  # live. Asked through the company's public data address with the public key (public.app_chain_missing). No answer,
+  # a refusal or an answer that can't be read counts as "not applied": it fails closed.
+  - id: chain-check
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: bash
+    volumes: [{ name: keys, path: /keys }]
+    args:
+      - -ceu
+      - |
+        if [ -z "${_DEPLOY_PROJECT}" ]; then echo "No _DEPLOY_PROJECT: nothing is deployed, so no chain check."; exit 0; fi
+        python3 - "${_DATA_ORIGIN}" <<'PY'
+        import json, os, sys, time, urllib.request
+        origin = sys.argv[1].rstrip('/')
+        files = sorted(f for f in os.listdir('supabase/migrations') if f.endswith('.sql'))
+        if not files:
+            sys.exit('chain-check: this commit has no migration files; refusing to deploy')
+        key = open('/keys/anon').read().strip()
+        body = json.dumps({'files': files}).encode()
+        last = ''
+        for attempt in range(1, 4):
+            try:
+                req = urllib.request.Request(origin + '/rest/v1/rpc/app_chain_missing', data=body, method='POST',
+                    headers={'apikey': key, 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json'})
+                with urllib.request.urlopen(req, timeout=20) as res:
+                    missing = json.loads(res.read())
+                if not isinstance(missing, list):
+                    raise ValueError('unexpected answer')
+                break
+            except Exception as error:
+                last = str(error)[:300]
+                print(f'chain-check: attempt {attempt} failed: {last}')
+                time.sleep(5 * attempt)
+        else:
+            sys.exit('chain-check: the ledger could not be read, so the old revision stays live (' + last + ')')
+        if missing:
+            print('chain-check: NOT DEPLOYED. These migrations are in the code but not applied to the database:')
+            for f in missing:
+                print('  ' + str(f))
+            sys.exit('Apply them with scripts/fleet/apply-chain.mjs (docs/deployment.md), then rerun this build.')
+        print(f'chain-check: all {len(files)} migration files are applied')
+        PY
+
   - id: deploy
     name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
     entrypoint: bash

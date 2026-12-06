@@ -1,5 +1,7 @@
 # Safe releases
 
+> **Not working on Google Cloud yet (6 Dec 2026).** This page describes the hosted Supabase, Vercel and Fly path, with GitHub Actions buttons. All of those are gone. TEST releases follow `docs/deployment.md`. The customer path described here has to be rebuilt for Google before the first customer company (see "Before the first customer" in `docs/deployment.md`).
+
 How a change reaches every company, what stops it, and how each company's database, roles and backup are checked. Wave 1 of the build plan (2026-11-02). The scripts are in `scripts/fleet`; the acceptance tests are F02, F03, X01 and X02 of the Nuzul audit.
 
 ## A release, step by step

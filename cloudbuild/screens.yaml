@@ -1,0 +1,55 @@
+# Part 2 of the screen checks of a feature branch, on a machine of its own (docs/deployment.md, "Checks in Cloud
+# Build"). Trigger wassel-developers-screens (wassel-ksa-shared, me-central2) runs this on every push to a claude/ or
+# codex/ branch, beside cloudbuild/checks.yaml (verify.mjs and part 1), as the same service account `checks`, which can
+# write its build logs and nothing else. The result shows on the GitHub commit as "wassel-developers-screens
+# (wassel-ksa-shared)"; scripts/ship.mjs and the locked release wait for both results on the exact commit.
+#
+# scripts/ci/screens.mjs --shard 2/2 runs its part of scripts/product/rendered/*.mjs through the same runner as
+# `node scripts/product/check-design-screens.mjs`, on the repo's made-up project (.env.example). Parts 1 and 2 together
+# are every screen check, once; nothing is skipped, retried or loosened.
+options:
+  machineType: E2_HIGHCPU_32
+  logging: CLOUD_LOGGING_ONLY
+  env:
+    - CI=true
+    - FORCE_COLOR=0
+timeout: 3600s
+steps:
+  # The image matches the repo's playwright-core (package-lock.json), so its Chromium is the one the checks expect.
+  # The screen checks need no history and no worker packages.
+  - id: setup
+    name: mcr.microsoft.com/playwright:v1.63.0-noble
+    entrypoint: bash
+    args:
+      - -ceu
+      - |
+        started=$$(date +%s)
+        cp .env.example .env.local
+        npm ci --no-audit --no-fund > /tmp/npm-root.log 2>&1 || { tail -40 /tmp/npm-root.log; exit 1; }
+        echo "setup done in $$(( $$(date +%s) - started )) s"
+
+  # The step keeps its exit code in a file and always ends, so `result` can print every failure's report in full.
+  - id: screens
+    name: mcr.microsoft.com/playwright:v1.63.0-noble
+    waitFor: [setup]
+    entrypoint: bash
+    args:
+      - -cu
+      - |
+        node scripts/ci/screens.mjs --shard 2/2 --jobs 7 > /workspace/screens.log 2>&1 &
+        pid=$$!
+        tail -n +1 -F --pid=$$pid /workspace/screens.log 2>/dev/null | grep --line-buffered -E '^(ok   |FAIL |[0-9]+ screen checks|Shared Vite|Seconds per check|Design screen checks passed)' || true
+        wait $$pid
+        echo $$? > /workspace/.screens-exit
+
+  - id: result
+    name: mcr.microsoft.com/playwright:v1.63.0-noble
+    waitFor: [screens]
+    entrypoint: bash
+    args:
+      - -cu
+      - |
+        screens=$$(cat /workspace/.screens-exit 2>/dev/null || echo 1)
+        if [ "$$screens" != 0 ]; then node scripts/ci/verify-report.mjs --screens /workspace/screens.log; fi
+        echo "screen checks (part 2): exit $$screens"
+        [ "$$screens" = 0 ]

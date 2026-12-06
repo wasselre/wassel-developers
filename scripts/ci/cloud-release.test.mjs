@@ -15,8 +15,8 @@ import { ownToken, parseArgs } from '../fleet/release-test.mjs';
 import { checkInCloud, startCloudCheck } from './cloudCheck.mjs';
 import { onInterrupt, runInterruptTasks } from './onInterrupt.mjs';
 import { answers, parseRequest, readToken } from './git-credential.mjs';
-import { CHAIN_TEST, CHECKS, latestRun, repoSlug, reportTail, waitForCheck } from './github.mjs';
-import { cacheFor, jobsFrom, order } from './screens.mjs';
+import { CHAIN_TEST, CHECKS, latestRun, repoSlug, reportTail, SCREENS, waitForCheck } from './github.mjs';
+import { cacheFor, jobsFrom, order, shardFrom, shardOf, SLOW } from './screens.mjs';
 import { excerpt, screenFailures, sections } from './verify-report.mjs';
 
 const SHA = 'a'.repeat(40);
@@ -177,20 +177,28 @@ describe('GitHub check results', () => {
     await expect(waitForCheck({ cwd: '.', sha: SHA, name: CHECKS, token: 't', slug: 'o/r', log: () => {}, appearMinutes: 1, fetchFn: async () => response(200, { check_runs: [] }), now: () => clock, wait: async (ms) => { clock += ms; } })).rejects.toThrow(/did not start the Google Cloud build/);
   });
 
-  it('pushes a check branch, waits, deletes the branch, and reuses an earlier result', async () => {
+  // Both full checks (verify + screens part 1, and screens part 2) report on the commit.
+  const both = (fields = {}, more = {}) => [run({ ...fields }), run({ id: (fields.id ?? 1) + 100, name: SCREENS, ...fields, ...more })];
+
+  it('pushes a check branch, waits for both results, deletes the branch, and reuses earlier results', async () => {
     const pushes = [];
     const git = (...args) => { pushes.push(args.join(' ')); return { status: 0, stdout: '', stderr: '' }; };
-    const seq = [{ check_runs: [] }, { check_runs: [run({ status: 'queued', conclusion: null })] }, { check_runs: [run({})] }];
+    const seq = [{ check_runs: [] }, { check_runs: [] }, { check_runs: both({ status: 'queued', conclusion: null }) }, { check_runs: both() }, { check_runs: both() }];
     let clock = 0;
     const deps = { token: 't', slug: 'o/r', git, suffix: 'abc123', fetchFn: async () => response(200, seq.shift()), now: () => clock, wait: async (ms) => { clock += ms; } };
     const branch = `claude/ship-${SHA.slice(0, 12)}-abc123`;
     const passed = await checkInCloud({ root: '.', head: SHA, prefix: 'claude', label: 'ship', log: () => {}, deps });
     expect(passed.ok).toBe(true);
+    expect(passed.runs.map((r) => r.name)).toEqual([CHECKS, SCREENS]);
     expect(pushes).toEqual([`push --no-progress origin ${SHA}:refs/heads/${branch}`, `push --no-progress origin --delete refs/heads/${branch}`]);
 
     pushes.length = 0;
-    const failed = await checkInCloud({ root: '.', head: SHA, prefix: 'codex', label: 'ship', log: () => {}, deps: { ...deps, fetchFn: async () => response(200, { check_runs: [run({ conclusion: 'failure' })] }) } });
+    const failed = await checkInCloud({ root: '.', head: SHA, prefix: 'codex', label: 'ship', log: () => {}, deps: { ...deps, fetchFn: async () => response(200, { check_runs: both({}, { conclusion: 'failure' }) }) } });
     expect(failed.ok).toBe(false);
+    expect(failed.run.name).toBe(SCREENS);
+    expect(pushes).toEqual([]);
+    const reused = await checkInCloud({ root: '.', head: SHA, prefix: 'codex', label: 'ship', log: () => {}, deps: { ...deps, fetchFn: async () => response(200, { check_runs: both() }) } });
+    expect(reused.ok).toBe(true);
     expect(pushes).toEqual([]);
     await expect(checkInCloud({ root: '.', head: SHA, prefix: 'feature', label: 'ship', deps })).rejects.toThrow(/claude\/ or codex\//);
   });
@@ -198,12 +206,14 @@ describe('GitHub check results', () => {
   it('runs a failed commit again on --recheck and ignores the old result', async () => {
     const pushes = [];
     const git = (...args) => { pushes.push(args.join(' ')); return { status: 0, stdout: '', stderr: '' }; };
-    const old = run({ id: 7, conclusion: 'failure' });
-    const seq = [{ check_runs: [old] }, { check_runs: [old] }, { check_runs: [old, run({ id: 8, status: 'in_progress', conclusion: null, started_at: '2026-12-06T11:00:00Z' })] }, { check_runs: [old, run({ id: 8, started_at: '2026-12-06T11:00:00Z' })] }];
+    const old = both({ id: 7 }, { conclusion: 'failure' });
+    const fresh = run({ id: 300, name: SCREENS, started_at: '2026-12-06T11:00:00Z' });
+    const answers = [{ check_runs: old }, { check_runs: old }, { check_runs: [...old, { ...fresh, status: 'in_progress', conclusion: null }] }, { check_runs: [...old, fresh] }];
     let clock = 0;
-    const deps = { token: 't', slug: 'o/r', git, suffix: 'def456', fetchFn: async () => response(200, seq.shift()), now: () => clock, wait: async (ms) => { clock += ms; } };
+    const deps = { token: 't', slug: 'o/r', git, suffix: 'def456', fetchFn: async () => response(200, answers.shift()), now: () => clock, wait: async (ms) => { clock += ms; } };
     const result = await checkInCloud({ root: '.', head: SHA, prefix: 'claude', label: 'ship', recheck: true, log: () => {}, deps });
-    expect(result).toMatchObject({ ok: true, run: { id: 8 } });
+    expect(result.ok).toBe(true);
+    expect(result.runs.map((r) => r.id)).toEqual([7, 300]);
     expect(pushes).toHaveLength(2);
   });
 
@@ -290,6 +300,22 @@ describe('cloud build helpers', () => {
     expect(jobsFrom(['--jobs', '9'])).toBe(9);
     expect(() => jobsFrom(['--jobs', '0'])).toThrow(/whole number/);
     expect(cacheFor('hr-jobs.mjs')).toMatch(/node_modules[\\/]\.vite-screen-hr-jobs$/);
+  });
+
+  it('screens: two parts that are every check once, part 1 lighter', () => {
+    const names = [...Object.keys(SLOW), 'new-one.mjs', 'another.mjs'];
+    const one = shardOf(names, 1, 2);
+    const two = shardOf(names, 2, 2);
+    expect([...one, ...two].sort()).toEqual([...names].sort());
+    expect(new Set([...one, ...two]).size).toBe(names.length);
+    const work = (part) => part.reduce((sum, name) => sum + (SLOW[name] ?? 120), 0);
+    expect(work(one)).toBeLessThan(work(two));
+    expect(shardOf([...names].reverse(), 1, 2)).toEqual(one);
+    expect(shardOf(names, 1, 1)).toEqual(order(names));
+    expect(shardFrom([])).toBeNull();
+    expect(shardFrom(['--shard', '2/2'])).toEqual({ index: 2, count: 2 });
+    expect(() => shardFrom(['--shard', '3/2'])).toThrow(/I\/N/);
+    expect(() => shardFrom(['--shard', '1/5'])).toThrow(/I\/N/);
   });
 
   it('verify report: vitest\'s failure report for the tests, the end of anything else', () => {

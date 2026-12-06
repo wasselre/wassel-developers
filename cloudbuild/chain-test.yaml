@@ -63,7 +63,7 @@ steps:
           git config --local --add credential.helper '!node /workspace/scripts/ci/git-credential.mjs'
           # The apply needs only the database driver, at the version package-lock.json pins.
           pg=$$(node -p "require('./package-lock.json').packages['node_modules/pg'].version")
-          npm install --silent --no-save --no-audit --no-fund --prefix /tmp/deps "pg@$$pg" || return 1
+          npm install --silent --ignore-scripts --no-save --no-audit --no-fund --prefix /tmp/deps "pg@$$pg" || return 1
           ln -sfn /tmp/deps/node_modules /workspace/node_modules
           for i in $$(seq 1 60); do (exec 3<>/dev/tcp/dbtunnel/5432) 2>/dev/null && break; sleep 1; done
           echo "ready in $$(( $$(date +%s) - started )) s"

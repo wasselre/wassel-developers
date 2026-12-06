@@ -3,7 +3,7 @@ import { dirname, resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { describeLock, readLock, releaseLock, takeLock } from './fleet/lib/releaseLock.mjs';
+import { describeLock, readLock, releaseLock, takeLock, tokenHash } from './fleet/lib/releaseLock.mjs';
 
 // The migration release lock is shared by every computer and the apply in Google Cloud: a branch on GitHub
 // (db-release/test, scripts/fleet/lib/releaseLock.mjs). The folder .release.lock beside the main checkout is this
@@ -212,8 +212,13 @@ export function run(args, cwd = process.cwd()) {
     if (owner.branch !== ctx.branch || !samePath(owner.worktree, ctx.root) || owner.token !== opts.token) throw new Error('Only the owning session with its token may release this lock.');
     // A lock taken before the shared lock existed has no shared part.
     if (owner.shared) {
-      const held = readLock(ctx.root, owner.shared.company);
-      if (held) releaseLock(ctx.root, { company: owner.shared.company, token: opts.token });
+      let held;
+      try { held = readLock(ctx.root, owner.shared.company); } catch (error) {
+        throw new Error(`Can't reach GitHub to release the shared lock ${owner.shared.branch} (${String(error.message).split('\n')[0]}). Nothing changed; run unlock again when GitHub answers.`);
+      }
+      if (held && held.tokenHash === tokenHash(opts.token)) releaseLock(ctx.root, { company: owner.shared.company, token: opts.token });
+      else if (held) console.log(`The shared lock ${owner.shared.branch} is no longer this session's (${describeLock(held)}); only this computer's copy is removed.`);
+      else console.log(`The shared lock ${owner.shared.branch} was already released; removing this computer's copy.`);
     }
     rmSync(path, { recursive: true });
     console.log('Release lock released.');

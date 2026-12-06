@@ -10,8 +10,10 @@ import { openedTunnel } from '../fleet/lib/directDb.mjs';
 import {
   describeLock, lockMessage, moveLock, parseLockMessage, readLock, releaseLock, takeLock, tokenHash,
 } from '../fleet/lib/releaseLock.mjs';
-import { localPassed, LEFT_TO_CLOUD } from '../ship.mjs';
-import { checkInCloud } from './cloudCheck.mjs';
+import { localPassed, LEFT_TO_CLOUD, sharedLock } from '../ship.mjs';
+import { ownToken, parseArgs } from '../fleet/release-test.mjs';
+import { checkInCloud, startCloudCheck } from './cloudCheck.mjs';
+import { onInterrupt, runInterruptTasks } from './onInterrupt.mjs';
 import { answers, parseRequest, readToken } from './git-credential.mjs';
 import { CHAIN_TEST, CHECKS, latestRun, repoSlug, reportTail, waitForCheck } from './github.mjs';
 import { cacheFor, jobsFrom, order } from './screens.mjs';
@@ -147,7 +149,14 @@ describe('cloud-chain (the apply in Google Cloud)', () => {
 });
 
 describe('GitHub check results', () => {
-  const run = (fields) => ({ id: 1, name: CHECKS, head_sha: SHA, status: 'completed', conclusion: 'success', started_at: '2026-12-06T10:00:00Z', details_url: 'https://example.invalid/run', ...fields });
+  const run = (fields) => ({ id: 1, name: CHECKS, head_sha: SHA, app: { slug: 'google-cloud-build' }, status: 'completed', conclusion: 'success', started_at: '2026-12-06T10:00:00Z', details_url: 'https://example.invalid/run', ...fields });
+
+  it('counts only Cloud Build runs, and only runs newer than a given one when asked', async () => {
+    const answer = { check_runs: [run({ id: 5, app: { slug: 'github-actions' }, started_at: '2026-12-06T14:00:00Z' }), run({ id: 2, conclusion: 'failure' })] };
+    const latest = await latestRun({ slug: 'o/r', sha: SHA, name: CHECKS, token: 't', fetchFn: async () => response(200, answer) });
+    expect(latest.id).toBe(2);
+    expect(await latestRun({ slug: 'o/r', sha: SHA, name: CHECKS, token: 't', newerThan: 2, fetchFn: async () => response(200, answer) })).toBeNull();
+  });
 
   it('takes the newest run on exactly the commit asked for', async () => {
     const answer = { check_runs: [run({ id: 1, conclusion: 'failure' }), run({ id: 2, started_at: '2026-12-06T11:00:00Z' }), run({ id: 3, head_sha: OTHER, started_at: '2026-12-06T12:00:00Z' }), run({ id: 4, name: CHAIN_TEST, started_at: '2026-12-06T13:00:00Z' })] };
@@ -173,16 +182,52 @@ describe('GitHub check results', () => {
     const git = (...args) => { pushes.push(args.join(' ')); return { status: 0, stdout: '', stderr: '' }; };
     const seq = [{ check_runs: [] }, { check_runs: [run({ status: 'queued', conclusion: null })] }, { check_runs: [run({})] }];
     let clock = 0;
-    const deps = { token: 't', slug: 'o/r', git, fetchFn: async () => response(200, seq.shift()), now: () => clock, wait: async (ms) => { clock += ms; } };
+    const deps = { token: 't', slug: 'o/r', git, suffix: 'abc123', fetchFn: async () => response(200, seq.shift()), now: () => clock, wait: async (ms) => { clock += ms; } };
+    const branch = `claude/ship-${SHA.slice(0, 12)}-abc123`;
     const passed = await checkInCloud({ root: '.', head: SHA, prefix: 'claude', label: 'ship', log: () => {}, deps });
     expect(passed.ok).toBe(true);
-    expect(pushes).toEqual([`push --no-progress origin ${SHA}:refs/heads/claude/ship-${SHA.slice(0, 12)}`, `push --no-progress origin --delete refs/heads/claude/ship-${SHA.slice(0, 12)}`]);
+    expect(pushes).toEqual([`push --no-progress origin ${SHA}:refs/heads/${branch}`, `push --no-progress origin --delete refs/heads/${branch}`]);
 
     pushes.length = 0;
     const failed = await checkInCloud({ root: '.', head: SHA, prefix: 'codex', label: 'ship', log: () => {}, deps: { ...deps, fetchFn: async () => response(200, { check_runs: [run({ conclusion: 'failure' })] }) } });
     expect(failed.ok).toBe(false);
     expect(pushes).toEqual([]);
     await expect(checkInCloud({ root: '.', head: SHA, prefix: 'feature', label: 'ship', deps })).rejects.toThrow(/claude\/ or codex\//);
+  });
+
+  it('runs a failed commit again on --recheck and ignores the old result', async () => {
+    const pushes = [];
+    const git = (...args) => { pushes.push(args.join(' ')); return { status: 0, stdout: '', stderr: '' }; };
+    const old = run({ id: 7, conclusion: 'failure' });
+    const seq = [{ check_runs: [old] }, { check_runs: [old] }, { check_runs: [old, run({ id: 8, status: 'in_progress', conclusion: null, started_at: '2026-12-06T11:00:00Z' })] }, { check_runs: [old, run({ id: 8, started_at: '2026-12-06T11:00:00Z' })] }];
+    let clock = 0;
+    const deps = { token: 't', slug: 'o/r', git, suffix: 'def456', fetchFn: async () => response(200, seq.shift()), now: () => clock, wait: async (ms) => { clock += ms; } };
+    const result = await checkInCloud({ root: '.', head: SHA, prefix: 'claude', label: 'ship', recheck: true, log: () => {}, deps });
+    expect(result).toMatchObject({ ok: true, run: { id: 8 } });
+    expect(pushes).toHaveLength(2);
+  });
+
+  it('lets the caller run local checks while the cloud runs, and cleans up when they fail', async () => {
+    const pushes = [];
+    const git = (...args) => { pushes.push(args.join(' ')); return { status: 0, stdout: '', stderr: '' }; };
+    const started = await startCloudCheck({ root: '.', head: SHA, prefix: 'claude', label: 'ship', log: () => {}, deps: { token: 't', slug: 'o/r', git, suffix: 'aaa111', fetchFn: async () => response(200, { check_runs: [] }) } });
+    expect(pushes).toHaveLength(1);
+    started.cleanup();
+    started.cleanup();
+    expect(pushes).toEqual([`push --no-progress origin ${SHA}:refs/heads/claude/ship-${SHA.slice(0, 12)}-aaa111`, `push --no-progress origin --delete refs/heads/claude/ship-${SHA.slice(0, 12)}-aaa111`]);
+  });
+
+  it('runs the clean-up of a stopped command once, newest first', () => {
+    const order = [];
+    const first = onInterrupt(() => order.push('first'));
+    onInterrupt(() => order.push('second'));
+    onInterrupt(() => { throw new Error('boom'); });
+    first();
+    const logged = [];
+    runInterruptTasks((line) => logged.push(line));
+    runInterruptTasks(() => {});
+    expect(order).toEqual(['second']);
+    expect(logged).toEqual(['(clean-up after the stop failed: boom)']);
   });
 
   it('names the repository and shows the end of a report', () => {
@@ -202,6 +247,24 @@ describe('ship and the local checks', () => {
     expect(localPassed({ head: SHA, clean: true, skipped: ['tests'] }, SHA, { local: false })).toBe(false);
     expect(localPassed({ head: OTHER, clean: true, skipped: [] }, SHA, { local: false })).toBe(false);
     expect(localPassed({ head: SHA, clean: false, skipped: [] }, SHA, { local: false })).toBe(false);
+  });
+
+  it('stops plainly when GitHub cannot be asked about the shared lock', () => {
+    expect(sharedLock('.', () => null)).toBeNull();
+    expect(() => sharedLock('.', () => { throw new Error('Command failed: git ls-remote origin\nfatal: unable to access'); })).toThrow(/Can't reach GitHub to check the shared release lock \(Command failed: git ls-remote origin\)\. Nothing was pushed/);
+  });
+
+  it('release-test: reads its options, and resumes with the lock this session holds here', () => {
+    expect(parseArgs(['--note', 'x', '--local', '--keep-lock'])).toMatchObject({ note: 'x', local: true, keepLock: true, recheck: false });
+    expect(parseArgs(['--clear-abandoned', 'abcdef123456']).clearAbandoned).toBe('abcdef123456');
+    expect(() => parseArgs(['--local', '--recheck'])).toThrow(/--recheck/);
+    expect(() => parseArgs(['--token'])).toThrow(/takes a value/);
+    expect(() => parseArgs(['--force'])).toThrow(/Unknown option/);
+    const ctx = { branch: 'claude/x-1', root: process.cwd() };
+    expect(ownToken(ctx, { token: 'tok', branch: 'claude/x-1', worktree: process.cwd() })).toBe('tok');
+    expect(ownToken(ctx, { token: 'tok', branch: 'claude/other', worktree: process.cwd() })).toBeNull();
+    expect(ownToken(ctx, { token: 'tok', branch: 'claude/x-1', worktree: tmpdir() })).toBeNull();
+    expect(ownToken(ctx, null)).toBeNull();
   });
 });
 

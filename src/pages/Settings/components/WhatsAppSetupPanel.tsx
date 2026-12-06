@@ -7,7 +7,7 @@ import { useAccessStore, useHas } from '@/lib/access/useAccess';
 import { useAppStore } from '@/stores/appStore';
 import { loadWhatsAppDrafts, loadWhatsAppLines, saveWhatsAppDraft, setWhatsAppPairing, WhatsAppSetupLoadError } from '@/lib/whatsappSetup/client';
 import { activateWahaLine } from '@/lib/waha/client';
-import { emptySalesDraft, normalizeWhatsAppPhone, validOwnSession, whatsappStructure, type WhatsAppDraft } from '@/lib/whatsappSetup/config';
+import { emptySalesDraft, normalizeWhatsAppPhone, proposedWhatsAppSession, validOwnSession, whatsappStructure, type WhatsAppDraft } from '@/lib/whatsappSetup/config';
 import { Button } from '@/components/ui/standard/Button';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { StatusChip } from '@/components/ui/standard/Chips';
@@ -54,6 +54,24 @@ export function setupLoadMessage(err: unknown, ar: boolean): string {
     ? 'تعذّر قراءة إعدادات خطوط واتساب الآن. أعد تحميل الصفحة، وإن تكرر ذلك فأبلغ دعم وصل.'
     : 'The WhatsApp line settings could not be read right now. Reload the page; if it happens again, tell Wassel support.';
 }
+
+/**
+ * An internal name for a new line that no other line has, counting the company prefix the save adds
+ * (`app_operations` is saved as `app_<tenant>_operations`): `first`, then `first_2`, `first_3`… Nobody types this
+ * name any more, so a second line of the same kind must never be given the first one's.
+ */
+export function freeLineSession(lines: Array<Pick<WhatsAppDraft, 'session_name'>>, first: string, tenant?: string | null): string {
+  const taken = new Set(lines.map((line) => line.session_name));
+  const saved = (name: string) => { try { return proposedWhatsAppSession(name, tenant); } catch { return null; } };
+  for (let n = 1; n < 100; n += 1) {
+    const candidate = n === 1 ? first : `${first}_${n}`;
+    const final = saved(candidate);
+    if (final && validOwnSession(final) && !taken.has(candidate) && !taken.has(final)) return final;
+  }
+  throw new Error('No free WhatsApp line name is left.');
+}
+const SALES_FIRST = () => emptySalesDraft().session_name;
+const OPERATIONS_FIRST = 'app_operations';
 
 /** Scrolls to another section of the same settings page (the side list does the same). */
 function jumpTo(section: string) {
@@ -118,7 +136,18 @@ export default function WhatsAppSetupPanel({ services: given, connectSection = n
   }).catch((err: unknown) => { if (alive) { setDrafts([]); setLoadError(setupLoadMessage(err, ar)); } });
     return () => { alive = false; };
   }, [services, ar, canConnect]);
-  const change = (index: number, patch: Partial<WhatsAppDraft>) => { setNotice(null); setDrafts(rows => rows.map((row, i) => i === index ? { ...row, ...patch } : row)); };
+  const change = (index: number, patch: Partial<WhatsAppDraft>) => {
+    setNotice(null);
+    setDrafts(rows => rows.map((row, i) => {
+      if (i !== index) return row;
+      const next = { ...row, ...patch };
+      // An unsaved line's internal name follows its use (a second sales number becomes …_sales_2), never another line's.
+      if (row.version === 0 && patch.purpose && patch.purpose !== row.purpose) {
+        next.session_name = freeLineSession([...rows.filter((_, n) => n !== index), ...official], patch.purpose === 'sales' ? SALES_FIRST() : OPERATIONS_FIRST);
+      }
+      return next;
+    }));
+  };
   const save = async (index: number) => {
     const draft = drafts[index]; if (!draft) return; setNotice(null); setError(null);
     if (!validOwnSession(draft.session_name)) { setError(ar ? 'تعذّر حفظ الخط: معرّفه الداخلي غير صالح. أغلق النافذة وأعد المحاولة، وإن تكرر فأبلغ دعم وصل.' : 'The line could not be saved: its internal name is not valid. Close this and try again; if it happens again, tell Wassel support.'); return; }
@@ -149,7 +178,9 @@ export default function WhatsAppSetupPanel({ services: given, connectSection = n
   const open = (index: number) => { setNotice(null); setError(null); setEditing(index); };
   const addLine = () => {
     const rows = drafts;
-    const next = rows.length === 0 ? emptySalesDraft() : { ...emptySalesDraft(), expected_phone: null, session_name: rows.some(d => d.session_name === 'app_operations') ? `app_operations_${rows.length + 1}` : 'app_operations', purpose: 'operations' as const, label_ar: 'العمليات', label_en: 'Operations' };
+    const taken = [...rows, ...official];
+    const next = rows.length === 0 ? { ...emptySalesDraft(), session_name: freeLineSession(taken, SALES_FIRST()) }
+      : { ...emptySalesDraft(), expected_phone: null, session_name: freeLineSession(taken, OPERATIONS_FIRST), purpose: 'operations' as const, label_ar: 'العمليات', label_en: 'Operations' };
     setDrafts([...rows, next]);
     open(rows.length);
   };

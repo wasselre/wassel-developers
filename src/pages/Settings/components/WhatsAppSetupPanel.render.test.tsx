@@ -18,7 +18,8 @@ vi.mock('@/pages/Chats/components/WhatsAppReadiness', () => ({ default: () => nu
 // A line's steps open in the shared pop-up, which needs a browser; here it is its title and content while open.
 vi.mock('@/components/ui/standard/Overlay', () => ({ Overlay: ({ open, title, children }: { open: boolean; title: string; children: React.ReactNode }) => open ? <section aria-label={title}>{children}</section> : null }));
 
-import WhatsAppSetupPanel, { setupLoadMessage, type SetupServices } from './WhatsAppSetupPanel';
+import WhatsAppSetupPanel, { freeLineSession, setupLoadMessage, type SetupServices } from './WhatsAppSetupPanel';
+import { setWhatsAppTenant } from '@/lib/whatsappSetup/config';
 import { WhatsAppSetupLoadError } from '@/lib/whatsappSetup/client';
 import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import type { WhatsAppDraft } from '@/lib/whatsappSetup/config';
@@ -187,5 +188,40 @@ describe('owner saves on a gateway line (RV-R1-01, RV-R1-02)', () => {
     await act(async () => { button(r, 'Save line draft').props.onClick(); await settle(); });
     expect(s.save).toHaveBeenCalledWith(expect.objectContaining({ purpose: 'sales' }));
     expect(r.root.findAllByType(SearchPicker)).toHaveLength(1);
+  });
+});
+
+describe('a new line never reuses another line’s internal name (nobody types it any more)', () => {
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const nodeText = (node: import('react-test-renderer').ReactTestInstance): string => node.children.map((child) => typeof child === 'string' ? child : nodeText(child)).join('');
+  const button = (r: ReactTestRenderer, label: string) => r.root.find((node) => node.type === 'button' && nodeText(node).includes(label));
+  const press = (r: ReactTestRenderer, label: string) => act(() => { button(r, label).props.onClick({ preventDefault() {} }); });
+  afterEach(() => { setWhatsAppTenant(null); });
+
+  it('counts the company prefix the save adds, and fills gaps', () => {
+    expect(freeLineSession([], 'app_operations', 'mine')).toBe('app_mine_operations');
+    expect(freeLineSession([{ session_name: 'app_mine_operations' }], 'app_operations', 'mine')).toBe('app_mine_operations_2');
+    expect(freeLineSession([{ session_name: 'app_mine_sales' }, { session_name: 'app_mine_sales_2' }], 'app_mine_sales', 'mine')).toBe('app_mine_sales_3');
+    expect(freeLineSession([{ session_name: 'app_operations' }, { session_name: 'app_operations_3' }], 'app_operations', null)).toBe('app_operations_2');
+  });
+
+  it('a second operations number and a second sales number each save under their own name', async () => {
+    setWhatsAppTenant('mine');
+    f.canConnect = true;
+    const s = services();
+    s.load = vi.fn(async () => [line({ pairing_enabled: false }), line({ session_name: 'app_mine_operations', purpose: 'operations', label_en: 'Ops', pairing_enabled: false })] as never);
+    s.save = vi.fn(async (d: WhatsAppDraft) => ({ ...d, version: 1 }));
+    let r!: ReactTestRenderer;
+    await act(async () => { r = create(<WhatsAppSetupPanel services={s} />); await settle(); });
+    press(r, 'Add another line');
+    await act(async () => { button(r, 'Save line draft').props.onClick({ preventDefault() {} }); await settle(); });
+    expect(s.save).toHaveBeenLastCalledWith(expect.objectContaining({ session_name: 'app_mine_operations_2', purpose: 'operations', version: 0 }));
+    press(r, 'Add another line');
+    const sales = r.root.find((node) => node.type === 'button' && node.props.role === 'radio' && nodeText(node) === 'Sales and customers');
+    act(() => { sales.props.onClick(); });
+    await act(async () => { button(r, 'Save line draft').props.onClick({ preventDefault() {} }); await settle(); });
+    expect(s.save).toHaveBeenLastCalledWith(expect.objectContaining({ session_name: 'app_mine_sales_2', purpose: 'sales', version: 0 }));
+    const names = (s.save as ReturnType<typeof vi.fn>).mock.calls.map(([draft]) => (draft as WhatsAppDraft).session_name);
+    expect(new Set([...names, 'app_mine_sales', 'app_mine_operations']).size).toBe(names.length + 2);
   });
 });

@@ -93,7 +93,7 @@ async function stockPhone(duoplusId, { login = PLAN_LOGIN, secret = 'wa_proxy/pl
 const IDENTITY = { brand: 'samsung', model: 'SM-S9180' };
 
 /** Fake OpenAPI client. Provider changes and checks go to `calls`; identity reads go to `infos`. */
-function fakeDuoPlus({ check = SAUDI_CHECK, checkError = null, initError = null, identity = IDENTITY, identityAfter, infoError = null } = {}) {
+function fakeDuoPlus({ check = SAUDI_CHECK, checkError = null, initError = null, identity = IDENTITY, identityAfter, infoError = null, added = { success: [{ index: 0, id: 'PX-SYN-1' }], fail: [] }, addError = null, updateError = null } = {}) {
   const calls = [];
   const infos = [];
   return {
@@ -108,6 +108,8 @@ function fakeDuoPlus({ check = SAUDI_CHECK, checkError = null, initError = null,
     },
     async checkProxy(body) { calls.push({ call: 'check', body }); if (checkError) throw checkError; return check; },
     async initProxy(body, control) { calls.push({ call: 'init', body, control }); if (initError) throw initError; return { message: 'Success' }; },
+    async addProxies(body, control) { calls.push({ call: 'addProxy', body, control }); if (addError) throw addError; return added; },
+    async updatePhones(body, control) { calls.push({ call: 'update', body, control }); if (updateError) throw updateError; return { success: [body.images[0].image_id], fail: [], fail_reason: {} }; },
     async powerOn(ids, control) { calls.push({ call: 'powerOn', ids, control }); return {}; },
   };
 }
@@ -176,10 +178,54 @@ test('a phone with a plan login: checked from Saudi Arabia, then set on the phon
 
   const saved = await orderRow(order.id);
   assert.deepEqual({ ...saved.automation.proxy, checked_at: typeof saved.automation.proxy.checked_at }, {
-    port: 11000, mode: 'plan', country: 'sa', exit_ip: '203.0.113.50', checked_at: 'string',
+    port: 11000, mode: 'plan', country: 'sa', set_by: 'init', exit_ip: '203.0.113.50', checked_at: 'string',
   });
   // The password lives only in the call: never on the order, its events or the phone row.
   assert.equal((await everything()).includes(PLAN_PASSWORD), false);
+});
+
+test('a phone DuoPlus already set up (initProxy 405) gets the checked proxy through proxy/add and cloudPhone/update', async () => {
+  await stockPhone('SYN-REUSED');
+  const order = await newOrder();
+  const initialized = Object.assign(new Error('DuoPlus request failed (405) for /api/v1/cloudPhone/initProxy'), { code: 405 });
+  const run = harness({ duoplus: fakeDuoPlus({ initError: initialized }) });
+  assert.deepEqual(await startLineAutomation({ db, order, ...run }), { status: 'waiting_for_code' });
+  assert.deepEqual(run.duoplus.calls.map((call) => call.call), ['check', 'init', 'addProxy', 'update']);
+  const expected = { host: PROXY_HOST, port: 11000, protocol: 'socks5', user: `${PLAN_LOGIN}__cr.sa;sessttl.120`, password: PLAN_PASSWORD };
+  // The same checked endpoint is added, under a name that leads back to the order and its port.
+  assert.deepEqual(run.duoplus.calls[2].body, { proxy_list: [{ ...expected, name: `wassel-line-${order.id.slice(0, 8)}-11000` }], ip_scan_channel: 'ip2location' });
+  // The phone is pointed at the new proxy id only: no brand, model or locale is sent, so its identity stays.
+  assert.deepEqual(run.duoplus.calls[3].body, { images: [{ image_id: 'SYN-REUSED', proxy: { id: 'PX-SYN-1', dns: 1 } }] });
+  assert.equal(run.duoplus.calls[2].control.apply, true);
+  assert.equal(run.duoplus.calls[3].control.apply, true);
+  assert.deepEqual(run.duoplus.infos, ['SYN-REUSED', 'SYN-REUSED'], 'identity read before and after, as with initProxy');
+  const saved = await orderRow(order.id);
+  assert.equal(saved.automation.proxy.set_by, 'update');
+  assert.equal(saved.automation.proxy.proxy_id, 'PX-SYN-1');
+  assert.equal((await everything()).includes(PLAN_PASSWORD), false);
+
+  // The message form alone (an older client) is recognised too.
+  const byMessage = harness({ duoplus: fakeDuoPlus({ initError: new Error('DuoPlus request failed (405) for /api/v1/cloudPhone/initProxy') }) });
+  await stockPhone('SYN-REUSED-2');
+  assert.deepEqual(await startLineAutomation({ db, order: await newOrder(), ...byMessage }), { status: 'waiting_for_code' });
+});
+
+test('the 405 path stops with a person when adding or assigning the proxy fails, and nothing else falls back', async () => {
+  const initialized = () => Object.assign(new Error('DuoPlus request failed (405) for /api/v1/cloudPhone/initProxy'), { code: 405 });
+  const cases = [
+    [{ initError: initialized(), addError: new Error('DuoPlus reported 1 failed item(s) for /api/v1/proxy/add') }, ['check', 'init', 'addProxy']],
+    [{ initError: initialized(), added: { success: [], fail: [] } }, ['check', 'init', 'addProxy']],
+    [{ initError: initialized(), updateError: new Error('DuoPlus reported 1 failed item(s) for /api/v1/cloudPhone/update') }, ['check', 'init', 'addProxy', 'update']],
+    [{ initError: Object.assign(new Error('DuoPlus request failed (500) for /api/v1/cloudPhone/initProxy'), { code: 500 }) }, ['check', 'init']],
+  ];
+  for (const [index, [answers, calls]] of cases.entries()) {
+    await stockPhone(`SYN-405-${index}`);
+    const run = harness({ duoplus: fakeDuoPlus(answers) });
+    const result = await startLineAutomation({ db, order: await newOrder(), ...run });
+    assert.equal(result.status, 'needs_help', `case ${index}`);
+    assert.deepEqual(run.callbacks, [{ state: 'needs_help', reason: 'automation:set_proxy:proxy_setup_failed' }], `case ${index}`);
+    assert.deepEqual(run.duoplus.calls.map((call) => call.call), calls, `case ${index}: no power-on`);
+  }
 });
 
 test('two open phones never share a sticky port; a freed port is used again', async () => {
@@ -458,6 +504,29 @@ test('through the real DuoPlus client: the documented request shapes, and dry-ru
   const failed = harness({ duoplus: failing });
   await startLineAutomation({ db, order: await newOrder(), ...failed });
   assert.deepEqual(failed.callbacks, [{ state: 'needs_help', reason: 'automation:set_proxy:proxy_check_failed' }]);
+
+  // DuoPlus answers initProxy with 405 for a phone it already set up (seen live 6 Dec 2026): the real client keeps the
+  // code on its error, and the step adds the proxy and points the phone at it.
+  await stockPhone('SYN-REAL-405');
+  const reused = [];
+  const reusedClient = createDuoPlusClient({
+    apiKey: 'synthetic-duoplus-key', sleep: async () => {},
+    fetchImpl: async (url, init) => {
+      const body = JSON.parse(init.body);
+      const path = url.slice(DUOPLUS_BASE_URL.length);
+      reused.push({ path, body });
+      if (path === '/api/v1/cloudPhone/info') return Response.json({ code: 200, data: { id: body.image_id, device: IDENTITY }, message: 'Success' });
+      if (path === '/api/v1/proxy/check') return Response.json({ code: 200, data: SAUDI_CHECK, message: 'Success' });
+      if (path === '/api/v1/cloudPhone/initProxy') return Response.json({ code: 405, message: 'The cloud phone is initialized' });
+      if (path === '/api/v1/proxy/add') return Response.json({ code: 200, data: { success: [{ index: 0, id: 'foW91' }], fail: [] }, message: 'Success' });
+      if (path === '/api/v1/cloudPhone/update') return Response.json({ code: 200, data: { success: [body.images[0].image_id], fail: [], fail_reason: {} }, message: 'Success' });
+      return Response.json({ code: 200, data: { message: 'Success' }, message: 'Success' });
+    },
+  });
+  const reusedRun = harness({ duoplus: reusedClient });
+  assert.deepEqual(await startLineAutomation({ db, order: await newOrder(), ...reusedRun }), { status: 'waiting_for_code' });
+  assert.deepEqual(reused.map((call) => call.path), ['/api/v1/cloudPhone/info', '/api/v1/proxy/check', '/api/v1/cloudPhone/initProxy', '/api/v1/proxy/add', '/api/v1/cloudPhone/update', '/api/v1/cloudPhone/info']);
+  assert.deepEqual(reused[4].body, { images: [{ image_id: 'SYN-REAL-405', proxy: { id: 'foW91', dns: 1 } }] });
 
   // No fetch: the client stays dry-run, so nothing is confirmed and the phone is not touched.
   await stockPhone('SYN-DRY');

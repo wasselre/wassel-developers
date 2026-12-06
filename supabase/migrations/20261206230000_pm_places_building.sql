@@ -6,8 +6,10 @@
 --   pm.agreements.view, and only the agreements that key lets them see (app_private.pm_agreement_visible, the rule of
 --   app_pm_agreements); null otherwise. `can` gains `agreements`, `agreements_manage` and `attach`.
 -- * app_pm_record_paper_link / app_pm_record_papers accept a building, under the key that already edits a building's
---   units (pm.properties.manage), for a building the person sees. The attach guard (pm_file_attach_guard) still refuses a
---   file the person did not upload, and who may open a paper is unchanged (app_private.pm_entity_visible).
+--   units (pm.properties.manage), for a building the person sees. A building's papers are listed only to the holders of
+--   the two keys that already list them on the building page (pm.properties.files_view and pm.papers.view, its `files`),
+--   so nobody sees more than before. The attach guard (pm_file_attach_guard) still refuses a file the person did not
+--   upload, and who may open a paper is unchanged (app_private.pm_entity_visible).
 --
 -- No new permission, no table change, nobody's access changes. Backward compatible: the functions keep their
 -- signatures and every key they returned.
@@ -89,7 +91,7 @@ BEGIN
     'can', jsonb_build_object('edit', b.id IS NOT NULL AND app_private.pm_holds('pm.properties.building_edit'), 'add_unit', app_private.pm_holds('pm.properties.manage'),
       'history', b.id IS NOT NULL AND app_private.pm_holds('pm.history.view'), 'money', money, 'tenancy', tenancy, 'repairs', repairs, 'files', files,
       'agreements', agreements, 'agreements_manage', app_private.pm_holds('pm.agreements.manage'),
-      'attach', b.id IS NOT NULL AND app_private.pm_holds('pm.properties.manage'),
+      'attach', b.id IS NOT NULL AND files AND app_private.pm_holds('pm.properties.manage'),
       'money_hidden_reason', app_private.pm_bf_money_reason()));
 END $$;
 
@@ -157,6 +159,9 @@ BEGIN
   IF p_entity = 'unit' AND (NOT app_private.pm_entity_visible('unit', p_id)
      OR NOT EXISTS (SELECT 1 FROM public.app_pm_units u WHERE u.id = p_id AND u.workspace_id = app_private.pm_ws())) THEN
     RAISE EXCEPTION 'unit_not_found: This unit is not available' USING ERRCODE = 'WS404';
+  ELSIF p_entity = 'building' AND NOT (app_private.pm_holds('pm.properties.files_view') AND app_private.pm_holds('pm.papers.view')) THEN
+    -- The building page's own rule for listing its papers (app_pm_building `files`), unchanged.
+    RAISE EXCEPTION 'permission_required: Seeing a building''s papers needs the papers permissions' USING ERRCODE = 'WS403';
   ELSIF p_entity = 'building' AND (NOT app_private.pm_entity_visible('building', p_id)
      OR NOT EXISTS (SELECT 1 FROM public.app_pm_buildings b WHERE b.id = p_id AND b.workspace_id = app_private.pm_ws() AND b.status = 'active')) THEN
     RAISE EXCEPTION 'building_not_found: This building is not available' USING ERRCODE = 'WS404';

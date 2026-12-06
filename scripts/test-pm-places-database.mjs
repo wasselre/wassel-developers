@@ -93,6 +93,13 @@ const joinRole = async (roleKey, users) => {
 await joinRole('manager', [U.boss]);
 await joinRole('property_manager', [U.mgr1, U.mgr2]);
 await joinRole('leasing_agent', [U.leasing]);
+// The managers list a building's papers (pm.properties.files_view with pm.papers.view, as the release copied them onto
+// the roles that held pm.papers.view). pm.papers.view comes from library_reach, which this test database does not load.
+await db.exec(`INSERT INTO app_permission_catalog(key, workspace_kind, scoped, external, label_en, label_ar, sort) VALUES
+  ('pm.papers.view', 'property', false, false, 'Property papers', 'أوراق الأملاك', 90) ON CONFLICT (key) DO NOTHING`);
+await db.query(`insert into app_workspace_role_permissions(role_id, permission_key) select r.id, k from app_workspace_roles r,
+  unnest(array['pm.properties.files_view','pm.papers.view']) k where r.workspace_id = $1 and r.key in ('manager','property_manager')
+  on conflict do nothing`, [PM]);
 // The leasing agent is the person without pm.agreements.view here, whatever the seed gave the role.
 await db.query(`delete from app_workspace_role_permissions rp using app_workspace_roles r where r.id = rp.role_id and r.workspace_id = $1
   and r.key = 'leasing_agent' and rp.permission_key = 'pm.agreements.view'`, [PM]);
@@ -179,6 +186,18 @@ await check('P06 attaching to a building is refused without the key, for a build
   assert.equal(await refusal(U.boss, 'app_pm_record_paper_link', { entity: 'building', entity_id: S.cedar, file_id: mine }), 'file_not_yours');
   assert.equal(await refusal(U.boss, 'app_pm_record_papers', 'building', uuid(77777)), 'building_not_found');
   assert.equal(await refusal(U.boss, 'app_pm_record_paper_link', { entity: 'agreement', entity_id: S.active, file_id: await upload(U.boss) }), 'ejar_entity');
+});
+
+await check('P07 a building\'s papers list only to holders of the keys that list them on its page (files_view and papers.view)', async () => {
+  const before = await call(U.mgr1, 'app_pm_building', S.cedar);
+  assert.notEqual(before.files, null, 'the property manager lists the building\'s papers today');
+  assert.deepEqual((await call(U.mgr1, 'app_pm_record_papers', 'building', S.cedar)).papers.map((p) => p.file_id), [S.plan]);
+  await db.query(`delete from app_workspace_role_permissions rp using app_workspace_roles r where r.id = rp.role_id and r.workspace_id = $1
+    and r.key = 'property_manager' and rp.permission_key = 'pm.papers.view'`, [PM]);
+  const after = await call(U.mgr1, 'app_pm_building', S.cedar);
+  assert.equal(after.files, null, 'without pm.papers.view the building page lists no papers');
+  assert.equal(after.can.attach, false, 'nor offers to attach one');
+  assert.equal(await refusal(U.mgr1, 'app_pm_record_papers', 'building', S.cedar), 'permission_required');
 });
 
 console.log(`${passed} pm places checks passed`);

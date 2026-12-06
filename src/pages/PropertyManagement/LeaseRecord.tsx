@@ -3,6 +3,7 @@
  * with their commands (LeaseStageStrip); a fixed header holds change history, editing as a new version and the ending
  * command; change 5: the rent schedule sits on the page. The commands, statuses and permissions are the original ones.
  */
+import {useReturnClose} from './lease/returnTo';
 import {useEffect,useRef,useState} from 'react';
 import {RecordLink} from './lease/RecordLink';
 import type {Row} from '@/lib/propertyManagement/api';
@@ -28,7 +29,9 @@ import {PmTrail} from './lease/PmTrail';
 import {leaseEndingAction,leaseRunning} from './lease/leaseStages';
 import {leasingHref,personHref,unitHref} from './lease/links';
 import './lease/lease.css';
-export function LeaseRecord({id,onClose,onChanged,onUnavailable}:{id:string;onClose:()=>void;onChanged:()=>void;onUnavailable:()=>void}){
+export function LeaseRecord({id,onClose:closeHere,onChanged,onUnavailable}:{id:string;onClose:()=>void;onChanged:()=>void;onUnavailable:()=>void}){
+ // Close returns to the record the person came from (state.from or ?returnTo=), else the Leasing list as before.
+ const onClose=useReturnClose(closeHere);
  const {t,isAr,language}=usePmText(),failure=useRef<unknown>(null),position=useRef<TaskPageReturn|null>(null),read=usePmLoad(async api=>{try{const value=await api.lease(id);failure.current=null;return value;}catch(reason){failure.current=reason;throw reason;}},[id]),history=usePmLoad(api=>api.history('lease',id),[id]),[retired,setRetired]=useState(false),[needsRead,setNeedsRead]=useState(false),[task,setTask]=useState<LeaseAction|'version'|null>(null),[inspection,setInspection]=useState<string|null>(null),[versionId,setVersionId]=useState<string|null>(null),[lists,setLists]=useState<Record<string,{limit:number;sort?:DataSort}>>({});
  const list=(key:string)=>({limit:lists[key]?.limit??50,sort:lists[key]?.sort,onLimitChange:(limit:number)=>setLists(old=>({...old,[key]:{...old[key],limit}})),onSortChange:(sort:DataSort)=>setLists(old=>({...old,[key]:{limit:old[key]?.limit??50,sort}}))}),retry=async()=>{await read.retry();setRetired(false);setNeedsRead(false);},retire=()=>{setTask(null);setVersionId(null);setInspection(null);setRetired(true);onUnavailable();},row=retired?null:read.data,changed=()=>{setNeedsRead(true);void retry().catch(()=>undefined);onChanged();};
  // The schedule needs its own key and, as the database does, the rent view.

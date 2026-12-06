@@ -3,6 +3,7 @@
  * section's own RentReceiptTask unchanged, so a payment is recorded and then verified by the accountant exactly as
  * before. The figures are the server's (app_pm_lease_schedule → app_pm_rent); this file computes no balance.
  */
+import {useReturnHref} from './returnTo';
 import {useContext,useState} from 'react';
 import {RecordLink} from './RecordLink';
 import type {Row} from '@/lib/propertyManagement/api';
@@ -43,7 +44,7 @@ export function dueState(due:Row,today:string):{label:[string,string];tone:'succ
 
 /** `main`: on a running lease, recording a payment is the page's one main button (P1.2). */
 export function LeaseRentSchedule({row,main=false}:{row:Row;main?:boolean}){
- const {t,isAr,language}=usePmText(),pages=useContext(LeasePagesApiContext),lease=String(row.id),registered=REGISTERED.includes(String(row.status)),read=usePmLoad(()=>registered?pages.schedule(lease):Promise.resolve(null),[lease,registered]),[recording,setRecording]=useState(false),[notice,setNotice]=useState(''),[receiptLimit,setReceiptLimit]=useState(20);
+ const back=useReturnHref(),{t,isAr,language}=usePmText(),pages=useContext(LeasePagesApiContext),lease=String(row.id),registered=REGISTERED.includes(String(row.status)),read=usePmLoad(()=>registered?pages.schedule(lease):Promise.resolve(null),[lease,registered]),[recording,setRecording]=useState(false),[notice,setNotice]=useState(''),[receiptLimit,setReceiptLimit]=useState(20);
  if(!registered)return <PmCard title={t('جدول الدفعات','Rent schedule')}><p className="pm-standard__note">{t('يظهر الجدول بعد اعتماد العقد.','The schedule appears once the lease is approved.')}</p></PmCard>;
  const data=read.data,today=String(data?.today??''),inRegister=((data?.leases??[]) as Row[]).find(l=>l.id===lease),balance=(inRegister?.balance??{}) as Row,dues=((data?.dues??[]) as Row[]).map(due=>({...due,id:String(due.id)})),receipts=((data?.receipts??[]) as Row[]).map(r=>({...r,id:String(r.id)})),can=(data?.can??{}) as Record<string,boolean>,current=(row.current??{}) as Row,off=/rent_off/.test(read.error)||/المحاسب|accountant/.test(read.error);
  const oldestLate=Math.max(0,...dues.map(due=>dueState(due,today).late??0));
@@ -75,7 +76,7 @@ export function LeaseRentSchedule({row,main=false}:{row:Row;main?:boolean}){
      {key:'state',label:t('الحالة','Status'),kind:'status',phone:'chip',value:due=>{const s=dueState(due,today);return {label:t(...s.label),tone:s.tone,late:s.late?s.late*86400000:undefined};}},
     ]}/>
    <h3 className="pm-lease__subhead">{t('الدفعات المسجلة','Recorded payments')}</h3>
-   <DataList<Row & {id:string}> rows={receipts} limit={receiptLimit} onLimitChange={setReceiptLimit} getHref={r=>rentLeaseHref(lease,r.id)} empty={{text:t('لم تُسجل دفعات بعد.','No payments recorded yet.')}}
+   <DataList<Row & {id:string}> rows={receipts} limit={receiptLimit} onLimitChange={setReceiptLimit} getHref={r=>back(rentLeaseHref(lease,r.id))} empty={{text:t('لم تُسجل دفعات بعد.','No payments recorded yet.')}}
     columns={[
      {key:'received_on',label:t('الاستلام','Received'),kind:'date',primary:true,phone:'title'},
      {key:'amount',label:t('المبلغ','Amount'),kind:'money',phone:'number'},

@@ -433,11 +433,12 @@ function Preview() {
   const [k, setK] = useState(0);
   const start = params.get('section') === 'portal' ? '/property-portal' : `/property-management/${params.get('section') ?? 'today'}`;
   return <div dir={isAr ? 'rtl' : 'ltr'} className="p-3">
-    <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-charcoal/60">
+    {/* At a real address (&at=) the page is the app alone: the language comes from &lang, the switches from the address. */}
+    {!at && <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-charcoal/60">
       <span>Disposable local QA · synthetic data · no backend</span>
       <button className="app-secondary" onClick={() => useAppStore.setState({ language: isAr ? 'en' : 'ar' } as never)}>{isAr ? 'English' : 'العربية'}</button>
       <label className="flex items-center gap-1"><input type="checkbox" checked={rent} onChange={(e) => { rentOn = e.target.checked; setRent(e.target.checked); setK((x) => x + 1); }} />rent on</label>
-    </div>
+    </div>}
     <PmApiContext.Provider value={api}><EjarApiContext.Provider value={ejarQa}><PmPapersContext.Provider value={papersQa}>
       {at ? <BrowserRouter><div key={k}>{routes}</div></BrowserRouter> : <MemoryRouter initialEntries={[start]}><div key={k}>{routes}</div></MemoryRouter>}
     </PmPapersContext.Provider></EjarApiContext.Provider></PmApiContext.Provider>

@@ -310,12 +310,17 @@
   display: inline-flex;
   align-items: center;
   min-height: var(--standard-tap-computer);
+  padding-inline: var(--standard-space-4);
+  margin-inline: calc(var(--standard-space-4) * -1);
+  border-radius: 8px;
   color: var(--standard-earth);
   text-decoration: none;
 }
 
-.shell-bar__breadcrumb a:hover {
-  text-decoration: underline;
+/* The one link look (owner UI rule 7): no underline; a light earth background on hover and keyboard focus. */
+.shell-bar__breadcrumb a:hover,
+.shell-bar__breadcrumb a:focus-visible {
+  background: rgba(107, 66, 38, 0.10);
 }
 
 .shell-bar__breadcrumb [aria-current='page'] {

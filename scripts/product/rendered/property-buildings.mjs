@@ -348,6 +348,15 @@ async function checkOwnerFindings(page, origin, width, lang) {
     const first = page.locator('.standard-page-top__breadcrumb a').first();
     if ((await first.innerText()).trim() !== W('التحصيل', 'Rent', lang)) throw new Error(`${label}: the first crumb does not name the return page (${await first.innerText()})`);
   }
+  // Collections → unit → its building → Back → Back: history keeps each page's own return address (UI-PB-BK-05).
+  await page.evaluate(() => {
+    const from = `/${location.search}`;
+    const next = new URL(location.href); next.searchParams.delete('unit'); next.searchParams.set('building', 'b1');
+    window.history.pushState({ usr: { from }, key: 'from-unit', idx: (window.history.state?.idx ?? 0) + 1 }, '', next.pathname + next.search);
+    window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
+  });
+  await page.getByRole('button', { name: W('رجوع إلى الوحدة', 'Back to the unit', lang), exact: true }).first().click();
+  await page.getByRole('button', { name: W('رجوع إلى التحصيل', 'Back to Rent', lang), exact: true }).first().waitFor({ state: 'visible' });
   // A ?returnTo= address belongs to the record it came with: a step inside the page drops it (UI-PB-BK-01).
   const back = encodeURIComponent('/property-management/maintenance?pm-maintenance-x-record=r1');
   await open(page, origin, width, `building=b1&returnTo=${back}${en ? `&${en}` : ''}`);

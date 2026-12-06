@@ -62,7 +62,6 @@ interface Props {
   open?: boolean; title: string; children: ReactNode; onClose: () => void;
   primary?: OverlayAction; secondary?: OverlayAction; closeBlocked?: boolean; resume?: TaskPageReturn | null;
 }
-/** P3.7: a long task occupies the current page; the caller owns its route and return state. */
 const InsideTaskPage = createContext(false);
 
 /** True inside a TaskPage's body: its header already says where the person is, so a page trail there repeats it. */
@@ -70,6 +69,7 @@ export function useInsideTaskPage(): boolean {
   return useContext(InsideTaskPage);
 }
 
+/** P3.7: a long task occupies the current page; the caller owns its route and return state. */
 export function TaskPage({ open = true, title, children, onClose, primary, secondary, closeBlocked = false, resume }: Props) {
   const phone = useNarrowScreen(), language = useStandardLanguage();
   const heading = useRef<HTMLHeadingElement>(null), opener = useRef<HTMLElement | null>(null);

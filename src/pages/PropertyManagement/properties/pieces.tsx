@@ -13,7 +13,7 @@ import { SearchPicker, type SearchOption } from '@/components/ui/standard/Search
 import { formatDate, formatFull } from '@/components/ui/standard/dates';
 import { latinDigits, phone as formatPhone } from '@/components/ui/standard/format';
 import { Num } from '@/components/ui/standard/Num';
-import { openKeepingPlace } from '@/components/ui/standard/useBackWithState';
+import { canReturn, openKeepingPlace } from '@/components/ui/standard/useBackWithState';
 import { useCanAccessPage } from '@/hooks/usePermission';
 import { STATUS_OPTIONS } from '@/lib/inventory/commercial';
 import { PmApiContext, type PmApi, type Person, type PropertyMatch, type Row, type SoldBuyer, type Unit, type UnitViewers } from '@/lib/propertyManagement/api';
@@ -211,7 +211,7 @@ export function returnTarget(from: string, here = ''): { ar: string; en: string;
       const role = q.get('pm-people-x-role');
       if (role === 'tenant') return { ar: 'المستأجر', en: 'the tenant', inside: false };
       if (role === 'owner') return { ar: 'المالك', en: 'the owner', inside: false };
-      return { ar: 'الملف', en: 'the profile', inside: false };
+      return { ar: 'الشخص', en: 'the person', inside: false }; // «الملف» reads as «the file» beside Papers (UI-PB-BK-06)
     }
     if (key === 'leasing') return { ar: 'العقد', en: 'the lease', inside: false };
     if (key === 'maintenance') return { ar: 'طلب الصيانة', en: 'the maintenance request', inside: false };
@@ -261,14 +261,17 @@ export function useReturnCrumb(onBack: () => void): { label: string; href: strin
 export function useRecordBack(fallback: () => void): () => void {
   const navigate = useNavigate();
   const from = useCameFrom();
-  const { pathname, search } = useLocation();
-  // As lease/returnTo.ts useReturnClose: history back only when the entry behind is that address, so where Back goes
-  // always matches its words (UI-PB-BK-01).
+  const location = useLocation();
+  const { pathname, search } = location;
+  // Router state.from lives only on the entry its opener pushed, so the entry behind is the opener: history back keeps
+  // that page's own return address, filters and scroll (UI-PB-BK-05). A ?returnTo= address stays in the URL, so it
+  // goes back only when the trail says the entry behind is that address (lease/returnTo.ts; UI-PB-BK-01).
+  const fromState = isSafeReturnPath((location.state as { from?: unknown } | null)?.from);
   return useCallback(() => {
     if (!from || from === pathname + search) { fallback(); return; }
-    if (previousPageFor(pathname, search) === from) navigate(-1);
+    if (fromState ? canReturn() : previousPageFor(pathname, search) === from) navigate(-1);
     else navigate(from);
-  }, [fallback, from, navigate, pathname, search]);
+  }, [fallback, from, fromState, navigate, pathname, search]);
 }
 
 export interface PickOption { value: string; label: string; description?: string; disabled?: boolean }

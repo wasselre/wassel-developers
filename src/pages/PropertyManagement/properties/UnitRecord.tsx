@@ -338,7 +338,8 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
     {notice}
     <div ref={heading}><PageTop title={d ? d.label : t('الوحدة', 'Unit')} phone={narrow}
       breadcrumb={[returnCrumb ?? { label: t('الأملاك', 'Properties'), href: fallbackHref, onClick: cameFrom ? () => openKeepingPlace(fallbackHref, navigate) : listBack },
-        ...(d?.building ? [access.building ? { label: buildingName(d.building as Row, isAr), href: pmLinks.building(d.building.id), onClick: () => openKeepingPlace(pmLinks.building(d.building!.id), navigate) } : { label: buildingName(d.building as Row, isAr) }] : []),
+        // Opened from another page, the trail is «that page › unit»: the building does not sit under it (UI-R recheck note).
+        ...(d?.building && !returnCrumb ? [access.building ? { label: buildingName(d.building as Row, isAr), href: pmLinks.building(d.building.id), onClick: () => openKeepingPlace(pmLinks.building(d.building!.id), navigate) } : { label: buildingName(d.building as Row, isAr) }] : []),
         { label: d ? d.label : t('الوحدة', 'Unit') }]}
       subtitle={d ? [d.building ? buildingName(d.building as Row, isAr) : '', d.project?.name, d.owners.map((o) => o.name).join(isAr ? '، ' : ', ')].filter(Boolean).join(' · ') || undefined : undefined}
       action={headerActions} /></div>

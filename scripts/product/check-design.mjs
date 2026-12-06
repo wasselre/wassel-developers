@@ -21,6 +21,7 @@ export const CHECK_IDS = [
   'no-emoji',
   'latin-digits',
   'labels',
+  'no-field-size-copies',
 ];
 
 export const CHECK_HINTS = {
@@ -33,6 +34,7 @@ export const CHECK_HINTS = {
   'no-emoji': 'Use a lucide icon with aria-hidden instead of an emoji (B5).',
   'latin-digits': 'Display Latin digits 0-9; use escaped digits only in conversion code (B6.1).',
   labels: 'Associate the control with a label, aria-label or aria-labelledby (P7.7/A2).',
+  'no-field-size-copies': 'Field and picker box sizes come from the shared standard field only (rule B, P7.1).',
 };
 
 const NAMED_RGB = new Set([
@@ -480,6 +482,21 @@ function cssCopperFindings(source) {
   return findings;
 }
 
+// Rule B (P7.1, 6 Dec 2026): the box height, padding and text size of a field or picker live in the shared field; a
+// screen's stylesheet that sets them on the shared classes makes that form drift from every other form.
+const FIELD_BOX_SELECTOR = /\.standard-(?:field__(?:box|input|textarea)|picker-trigger(?:__value)?)(?![\w-])/;
+const FIELD_SIZE_PROPERTY = /(?<![-\w])(?:height|min-height|padding(?:-block|-inline|-top|-bottom)?(?:-start|-end)?|font-size)\s*:/gi;
+function cssFieldSizeFindings(source) {
+  const findings = [];
+  for (const match of source.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (!FIELD_BOX_SELECTOR.test(match[1])) continue;
+    for (const declaration of match[2].matchAll(FIELD_SIZE_PROPERTY)) {
+      findings.push({ offset: match.index + match[0].indexOf(match[2]) + declaration.index });
+    }
+  }
+  return findings;
+}
+
 function characterFindings(entries, regex) {
   const findings = [];
   for (const entry of entries) {
@@ -551,6 +568,7 @@ function rawFindings(source, fileName) {
     findings['no-hand-made-popups'] = popupFindings(text);
     findings['named-colours-only'] = cssColourFindings(text);
     findings['no-copper-text'] = cssCopperFindings(text);
+    if (!fileName.replaceAll('\\', '/').includes(STANDARD_PREFIX)) findings['no-field-size-copies'] = cssFieldSizeFindings(text);
     if (!testFile) {
       findings['no-emoji'] = characterFindings([{ raw: text, offset: 0 }], EMOJI_RE);
       findings['latin-digits'] = characterFindings([{ raw: text, offset: 0 }], /[\u0660-\u0669\u06F0-\u06F9]/g);

@@ -149,13 +149,15 @@ Use the shared `TaskPage` for a long editor in the current routed screen. Keep i
 ### P7 Form boxes (version 2; version 3 for first-time guided steps)
 | Rule | |
 |---|---|
-| P7.1 | The label sits inside the box and moves to its top when filled; the box is at least 56 px tall. |
+| P7.1 | The label sits above the box in 14 px; the box is 40 px tall on a computer and 44 px on a phone; a required box has an asterisk in its label, and an optional box may say «اختياري» inside it. |
 | P7.2 | Phone numbers have a fixed "+966" part; money boxes add thousands separators as you type and show the amount in words under them. |
 | P7.3 | Two or three exclusive choices are large choice cards (P4.1), not a dropdown. |
 | P7.4 | An error is shown under its box in red, says what is wrong and how to fix it, and appears after leaving the box, not while typing. |
 | P7.5 | On a computer boxes sit two per row; related boxes (من / إلى) share a row on a phone too. |
 | P7.6 | The guided one-question-per-step form is used only the first time someone does a task (first client, first project setup), never for daily work. |
 | P7.7 | Every box has a real `<label>`; placeholders never replace labels. |
+
+Recorded owner decision, 6 December 2026 (Property Management study of Osool, Prototype 1 «rule B»): P7.1 changed from "The label sits inside the box and moves to its top when filled; the box is at least 56 px tall." to the text above, for shorter forms that read at a glance. It is built once in the shared field and picker (`src/components/ui/standard/Field.css`, `Pickers.css`); no screen sets its own field box size, and `scripts/product/check-design.mjs` (`no-field-size-copies`) refuses a stylesheet that does. Errors stay under the box (P7.4).
 
 Implementation requirement for P7.2: use the shared `MoneyField` for fields defined as whole riyals. Where the existing business field permits cents, use `DecimalMoneyField`; keep its canonical numeric text when submitting. Do not round or truncate a valid financial amount to fit a whole-riyal control. Both controls use the standard field, separators and amount explanation. Preserve each field's original limits and server validation.
 

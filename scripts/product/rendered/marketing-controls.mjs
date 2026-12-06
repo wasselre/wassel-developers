@@ -185,7 +185,7 @@ async function main() {
           await fresh('/m/studio/brand');
           const rule = page.getByRole('textbox', { name: t('Rule in Arabic', 'القاعدة بالعربية'), exact: true }).first(); await rule.waitFor();
           await rule.fill('قاعدة عربية طويلة للاختبار'); await rule.focus(); await page.waitForTimeout(180);
-          const labels = await page.locator('.sec-pair .standard-field__box > label').evaluateAll((nodes) => nodes.map((node) => ({ text: node.textContent, height: node.getBoundingClientRect().height, line: parseFloat(getComputedStyle(node).lineHeight) })));
+          const labels = await page.locator('.sec-pair .standard-field__label').evaluateAll((nodes) => nodes.map((node) => ({ text: node.textContent, height: node.getBoundingClientRect().height, line: parseFloat(getComputedStyle(node).lineHeight) })));
           assert(labels.every((label) => label.height <= label.line + 1), `Brand paired label still wraps over its value: ${JSON.stringify(labels)}`); await layout('brand-readable-paired-labels');
           await fresh('/m/studio/brand'); await rule.waitFor();
           await page.getByRole('textbox', { name: t('Heading font', 'خط العناوين'), exact: true }).focus();

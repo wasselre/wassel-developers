@@ -786,7 +786,14 @@ async function checkListPage(page, state) {
 
 async function checkFormPage(page, state) {
   const name = page.getByRole('textbox', { name: 'اسم العميل', exact: true });
-  if (await page.locator('.standard-phone-field__code').isVisible()) throw new Error(`${state}: +966 shows over the empty phone label`);
+  // Rule B (P7.1 as changed 6 Dec 2026): every label sits wholly above its box, and the phone's fixed code shows (P7.2).
+  const overlaps = await page.locator('.standard-field').evaluateAll((fields) => fields.flatMap((field) => {
+    const label = field.querySelector(':scope > .standard-field__label')?.getBoundingClientRect();
+    const box = field.querySelector(':scope > .standard-field__box')?.getBoundingClientRect();
+    return !label || !box || label.bottom <= box.top + 0.5 ? [] : [field.querySelector('.standard-field__label')?.textContent ?? '?'];
+  }));
+  if (overlaps.length) throw new Error(`${state}: labels not above their boxes: ${overlaps.join(', ')}`);
+  if (!(await page.locator('.standard-phone-field__code').first().isVisible())) throw new Error(`${state}: the phone box hides its +966 code`);
   if (!(await page.locator('.standard-field__hint bdi[dir="ltr"]').first().textContent()).includes('050 000 1234')) throw new Error(`${state}: the phone hint number is not isolated`);
   await page.getByRole('button', { name: 'حفظ العميل', exact: true }).click();
   await page.getByRole('alert').filter({ hasText: 'أدخل الاسم كي نحفظ العميل' }).waitFor({ state: 'visible' });

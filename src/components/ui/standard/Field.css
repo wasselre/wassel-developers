@@ -4,12 +4,24 @@
   font-family: var(--standard-font-family);
 }
 
+/* Rule B (P7.1, owner decision 6 Dec 2026): the label sits above the box at 14 px; the box is 44 px tall on a phone
+   (the touch minimum, B3.2) and 40 px on a computer. Every form takes this from here; no form copies the sizes. */
+.standard-field__label {
+  display: block;
+  margin-bottom: var(--standard-space-4);
+  color: var(--standard-shade);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-bold);
+  line-height: var(--standard-line-interface);
+  overflow-wrap: anywhere;
+}
+
 .standard-field__box {
   position: relative;
   box-sizing: border-box;
   display: flex;
   min-width: 0;
-  min-height: 56px;
+  min-height: var(--standard-tap-phone);
   align-items: stretch;
   border: 1px solid var(--standard-border-30);
   border-radius: var(--standard-radius-12);
@@ -25,35 +37,12 @@
   border-color: var(--standard-danger);
 }
 
-.standard-field__box > label {
-  position: absolute;
-  z-index: 1;
-  inset-block-start: 50%;
-  inset-inline-start: var(--standard-space-12);
-  max-width: calc(100% - 24px);
-  transform: translateY(-50%);
-  color: var(--standard-earth);
-  font-size: var(--standard-text-16);
-  font-weight: var(--standard-weight-medium);
-  line-height: var(--standard-line-interface);
-  pointer-events: none;
-  transition: inset-block-start 120ms ease, transform 120ms ease, font-size 120ms ease;
-}
-
-.standard-field__box--filled > label,
-.standard-field__box:focus-within > label {
-  inset-block-start: var(--standard-space-4);
-  transform: none;
-  font-size: var(--standard-text-14);
-  font-weight: var(--standard-weight-bold);
-}
-
 .standard-field__input {
   box-sizing: border-box;
   flex: 1;
   min-width: 0;
-  min-height: 54px;
-  padding: 22px var(--standard-space-12) var(--standard-space-4);
+  min-height: calc(var(--standard-tap-phone) - 2px);
+  padding: var(--standard-space-8) var(--standard-space-12);
   border: 0;
   outline: 0;
   background: transparent;
@@ -64,14 +53,11 @@
   line-height: var(--standard-line-interface);
 }
 
+/* With the label above, a hint written inside the box («اختياري», an example) can always show. */
 .standard-field__input::placeholder {
-  color: transparent;
-  opacity: 1;
-}
-
-.standard-field__box--filled .standard-field__input::placeholder,
-.standard-field__box:focus-within .standard-field__input::placeholder {
   color: var(--standard-earth);
+  font-weight: var(--standard-weight-medium);
+  opacity: 1;
 }
 
 .standard-field__input:disabled {
@@ -82,8 +68,7 @@
 .standard-field__affix {
   display: flex;
   flex: 0 0 auto;
-  align-items: flex-end;
-  padding-block: 22px var(--standard-space-8);
+  align-items: center;
   color: var(--standard-earth);
   font-size: var(--standard-text-16);
   font-weight: var(--standard-weight-bold);
@@ -107,23 +92,32 @@
 }
 
 .standard-field__box--textarea {
-  min-height: 112px;
-}
-
-.standard-field__box--textarea > label {
-  inset-block-start: var(--standard-space-16);
-  transform: none;
-}
-
-.standard-field__box--textarea.standard-field__box--filled > label,
-.standard-field__box--textarea:focus-within > label {
-  inset-block-start: var(--standard-space-4);
+  min-height: 96px;
 }
 
 .standard-field__textarea {
-  min-height: 110px;
-  padding-block-start: 30px;
+  min-height: 94px;
   resize: vertical;
+}
+
+@media (min-width: 768px) {
+  .standard-field__box {
+    min-height: var(--standard-tap-computer);
+  }
+
+  .standard-field__input {
+    min-height: calc(var(--standard-tap-computer) - 2px);
+    padding-block: var(--standard-space-4);
+  }
+
+  .standard-field__box--textarea {
+    min-height: 96px;
+  }
+
+  .standard-field__textarea {
+    min-height: 94px;
+    padding-block: var(--standard-space-8);
+  }
 }
 
 .standard-field__hint,
@@ -409,7 +403,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .standard-field__box > label,
   .standard-switch__thumb {
     transition: none;
   }
@@ -464,9 +457,4 @@
 .standard-phone-field__code {
   direction: ltr;
   unicode-bidi: isolate;
-}
-
-/* G2: the code shows only once the box is focused or filled, so it never covers the resting label. */
-.standard-phone-field__number .standard-field__box:not(.standard-field__box--filled):not(:focus-within) .standard-field__affix--prefix {
-  display: none;
 }

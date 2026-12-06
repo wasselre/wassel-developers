@@ -36,6 +36,12 @@ for (const [id, failing, passing, expected] of fixtures) {
   });
 }
 
+test('no-field-size-copies: a screen stylesheet may not resize the shared field or picker box', () => {
+  assert.equal(countFindings('.x .standard-field__input { padding-block: 12px; } .y .standard-picker-trigger { min-height: 60px; font-size: 18px; }', 'src/pages/X/x.css')['no-field-size-copies'], 3);
+  assert.equal(countFindings('.x .standard-field__label { position: absolute; } .y .standard-picker-trigger__label { white-space: nowrap; }', 'src/pages/X/x.css')['no-field-size-copies'], 0);
+  assert.equal(countFindings('.standard-field__box { min-height: 44px; }', 'src/components/ui/standard/Field.css')['no-field-size-copies'], 0);
+});
+
 test('checks css files for colours, overlays, emoji and digits', () => {
   const failing = '.cover { position: fixed; inset: 0; color: #123456; } .x::after { content: "✅١"; }';
   const passing = '.bar { position: fixed; bottom: 0; color: #6B4226; border-color: rgba(107, 66, 38, 0.14); }';

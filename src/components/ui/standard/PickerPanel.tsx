@@ -60,7 +60,6 @@ export function PickerTrigger({
         type="button"
         className={`standard-picker-trigger${open ? ' standard-picker-trigger--open' : ''}${labelledBy ? ' standard-picker-trigger--named' : ''}`}
         data-picker-trigger
-        style={{ paddingInlineEnd: clearable ? '76px' : undefined }}
         onClick={onClick}
         onKeyDown={onKeyDown}
         aria-haspopup={role === 'combobox' ? 'listbox' : 'dialog'}
@@ -71,7 +70,7 @@ export function PickerTrigger({
         disabled={disabled}
       >
         <span className={`standard-picker-trigger__label${labelledBy ? ' standard-picker-trigger__label--hidden' : ''}`}>{label}</span>
-        <span id={valueId} className={`standard-picker-trigger__value${value ? '' : ' standard-picker-trigger__value--empty'}`}>
+        <span id={valueId} className={`standard-picker-trigger__value${value ? '' : ' standard-picker-trigger__value--empty'}`} style={{ paddingInlineEnd: clearable ? '84px' : undefined }}>
           <bdi>{value || placeholder || (language === 'ar' ? 'اختر' : 'Choose')}</bdi>
         </span>
         <span className="standard-picker-trigger__icon" aria-hidden="true">{icon}</span>

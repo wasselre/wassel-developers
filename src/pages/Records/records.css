@@ -103,17 +103,13 @@
 }
 
 /* Compact (a table cell or a caller that shows its own label): the box keeps its name for screen readers only. */
-.records-field--compact .standard-field__box > label {
+.records-field--compact .standard-field__label {
   position: absolute;
   width: 1px;
   height: 1px;
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
-}
-
-.records-field--compact .standard-field__input {
-  padding-block: var(--standard-space-12);
 }
 
 .records-field__support {
@@ -1066,7 +1062,7 @@ span.records-lookup-chip {
 }
 
 /* UI-REC-1: a range box's short label stays on one line, and on a phone the two boxes stack. */
-.records-range .standard-field__box > label,
+.records-range .standard-field__label,
 .records-range .standard-picker-trigger__label,
 .records-range .standard-picker-trigger__value {
   overflow: hidden;

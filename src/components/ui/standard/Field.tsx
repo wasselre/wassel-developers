@@ -74,6 +74,22 @@ export function StandardForm({ form, onSubmit, children, className = '' }: {
   );
 }
 
+/**
+ * The boxes of a short form that lives inside another form (a quick add inside a picker): the same "show every error on
+ * save" check as StandardForm, without a nested <form> element, which HTML does not allow.
+ */
+export function StandardFieldGroup({ form, children, className = '' }: {
+  form: StandardFormHandle;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <FormContext.Provider value={form.context}>
+      <div role="group" className={className || undefined}>{children}</div>
+    </FormContext.Provider>
+  );
+}
+
 export interface TextFieldProps {
   id?: string;
   name?: string;
@@ -110,6 +126,8 @@ export interface TextFieldProps {
   inputRef?: Ref<HTMLInputElement | HTMLTextAreaElement>;
   /** Draws the prefix, the input and the suffix as one group in this direction ("+966 050 000 1234"). */
   groupDir?: 'ltr' | 'rtl';
+  /** Writes «اختياري» / "Optional" inside the empty box (rule B), unless a placeholder is given. */
+  optional?: boolean;
 }
 
 export function TextField({
@@ -146,6 +164,7 @@ export function TextField({
   'aria-describedby': describedBy,
   inputRef,
   groupDir,
+  optional = false,
 }: TextFieldProps) {
   const generatedId = useId();
   const id = suppliedId ?? generatedId;
@@ -190,7 +209,7 @@ export function TextField({
     id,
     name,
     value,
-    placeholder,
+    placeholder: placeholder ?? (optional && !required ? (language === 'ar' ? 'اختياري' : 'Optional') : undefined),
     disabled,
     required,
     readOnly,
@@ -220,8 +239,8 @@ export function TextField({
 
   return (
     <div className={`standard-field ${className}`.trim()} dir={standardDirection(language)}>
+      <label htmlFor={id} className="standard-field__label">{label}{required && <span aria-hidden="true"> *</span>}</label>
       <div className={`standard-field__box${value ? ' standard-field__box--filled' : ''}${visibleError ? ' standard-field__box--error' : ''}${textarea ? ' standard-field__box--textarea' : ''}`}>
-        <label htmlFor={id}>{label}{required && <span aria-hidden="true"> *</span>}</label>
         {(() => {
           const content = (
             <>

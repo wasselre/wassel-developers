@@ -18,6 +18,7 @@ import {RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';
 import {pmRecordReadLost,usePmMemoryDraft} from './designScope';
 import {useAct,usePmLoad} from './parts';
 import {PmCard,usePmText} from './standardPm';
+import {usePmUnitQuickAdd} from './pmQuickAdd';
 import {PmFileBox,type PmUpload} from './PmFileBox';
 import {PmMoneyField} from './PmMoneyField';
 import {pmValidNumber} from './agreementDesign';
@@ -38,6 +39,9 @@ export function PmRepairRequestTask({draftId,data,onCurrent,onClose,onSaved,reti
  const can=!!(data.can as Row)?.manage,mayApprove=can&&!!(data.can as Row)?.approve;
  const units=usePmLoad(client=>client.portfolio({}),[]),staff=usePmLoad(client=>can?client.assignees():Promise.resolve([] as Staff),[can]);
  const [observed,setObserved]=useState<Unit[]|null>(null),[choiceLost,setChoiceLost]=useState(false),[review,setReview]=useState<Context|null>(null),[message,setMessage]=useState(''),[uploading,setUploading]=useState(false);
+ // Rule A: a unit missing from the list is added to Properties from the field; the list is read again first, so the
+ // check on save finds it.
+ const unitQuickAdd=usePmUnitQuickAdd({buildings:units.data?.buildings??[],onCreated:async()=>{setObserved((await api.portfolio({})).units);}});
  const pre=useAct(),once=useRef(false),finished=useRef(false);
  const lost=(reason:unknown)=>{if(pmRecordReadLost(reason))retire();};
  const command=usePmReceipt<Row>(key,()=>true,receipt=>set(old=>({...old,receipt})),lost,value=>onCurrent(value as Row));
@@ -101,7 +105,7 @@ export function PmRepairRequestTask({draftId,data,onCurrent,onClose,onSaved,reti
    <div className="pm-standard__form">
     <fieldset className="pm-standard__form" disabled={frozen}>
      <PmCard title={t('المشكلة','The problem')}>
-      <FormRow><SearchPicker noRecent disabled={!available} placeholder={!available?unitsFailed?t('لم تُقرأ الوحدات','Units not read'):t('جارٍ قراءة الوحدات…','Reading the units…'):undefined} label={t('الوحدة','Unit')} value={f.unit} valueLabel={available?.find(unit=>unit.id===f.unit)?.label??''} options={(available??[]).map(unit=>({value:unit.id,label:unit.label}))} onChange={unit=>change({unit})}/>
+      <FormRow><SearchPicker noRecent disabled={!available} placeholder={!available?unitsFailed?t('لم تُقرأ الوحدات','Units not read'):t('جارٍ قراءة الوحدات…','Reading the units…'):undefined} label={t('الوحدة','Unit')} quickAdd={unitQuickAdd} value={f.unit} valueLabel={available?.find(unit=>unit.id===f.unit)?.label??''} options={(available??[]).map(unit=>({value:unit.id,label:unit.label}))} onChange={unit=>change({unit})}/>
       <SearchPicker noRecent label={t('النوع','Kind')} value={f.category} valueLabel={word(CATEGORY,f.category,isAr)} options={Object.keys(CATEGORY).map(value=>({value,label:word(CATEGORY,value,isAr)}))} onChange={category=>change({category})}/></FormRow>
       <TextField label={t('ما المطلوب إصلاحه','What needs fixing')} value={f.title} onChange={title=>change({title})} required maxLength={160} validate={value=>value.trim().length>=2?undefined:t('اكتب حرفين على الأقل.','Write at least two characters.')}/>
       <ChoiceButtons label={t('الأولوية','Urgency')} value={f.urgency} onChange={urgency=>change({urgency})} options={Object.keys(URGENCY).map(value=>({value,label:word(URGENCY,value,isAr)}))}/>

@@ -34,6 +34,21 @@ function RouterLink({ href, children }: { href: string; children: ReactNode }) {
   return <a className="pm-repairs__link" href={target} onClick={navigateOnClick(target, (to) => openKeepingPlace(to, (next) => navigate(next, { state: { from } })))}><bdi>{children}</bdi></a>;
 }
 
+/**
+ * Back-navigation contract: a record opened from a link on another record returns there on Close.
+ * Returns null when the page was not opened that way, so the caller keeps its own Close.
+ */
+export function useReturnFrom(): (() => void) | null {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const from = (location.state as { from?: unknown } | null)?.from;
+  if (typeof from !== 'string' || !from) return null;
+  return () => {
+    if (location.key !== 'default') navigate(-1);
+    else navigate(from);
+  };
+}
+
 /** A name as a link; with no id, or when the reader cannot open that page, it stays plain text. */
 export function PmLink({ href, allowed = true, children }: { href?: string | null; allowed?: boolean; children: ReactNode }) {
   const routed = useInRouterContext();

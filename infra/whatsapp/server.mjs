@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { Readable } from 'node:stream';
 import { proxyWaha } from './proxy.mjs';
-import { createTenantLogger, createTokenBucket, legacyTenant, validateTenantTable } from './tenancy.mjs';
+import { createTenantLogger, createTokenBucket, legacyTenant, tenantForKey, validateTenantTable } from './tenancy.mjs';
 
 const limit = 25 * 1024 * 1024;
 const apiKey = process.env.APP_WAHA_API_KEY;
@@ -36,6 +36,14 @@ const server = createServer(async (incoming, outgoing) => {
     if (!incoming.url?.startsWith('/waha/api/') || !['GET', 'POST', 'PUT', 'DELETE'].includes(incoming.method ?? '')) {
       outgoing.writeHead(404); outgoing.end(); return;
     }
+    // No known tenant key, no body read: the relay may share a server with a database, so an unauthenticated
+    // request is refused before up to 25 MB of it is buffered (proxyWaha checks the key again).
+    if (!tenantForKey(tenants, incoming.headers['x-app-proxy-secret'])) {
+      outgoing.writeHead(401, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', Connection: 'close' });
+      outgoing.end(JSON.stringify({ error: 'Unauthorized' }));
+      incoming.resume();
+      return;
+    }
     const parts = []; let size = 0;
     for await (const part of incoming) {
       size += part.length;
@@ -58,5 +66,5 @@ const server = createServer(async (incoming, outgoing) => {
 });
 server.requestTimeout = 30_000;
 server.headersTimeout = 10_000;
-server.listen(8080, '0.0.0.0');
+server.listen(Number(process.env.RELAY_PORT ?? 8080), '0.0.0.0');
 process.on('SIGTERM', () => server.close());

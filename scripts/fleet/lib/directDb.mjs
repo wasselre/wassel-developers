@@ -8,6 +8,11 @@
  *   project/zone/instance/secret[/user[/database[/port]]]
  * The password is read from Secret Manager (secret <secret> in <project>) into memory only: never
  * printed, logged or written. Only zones in me-central2 are accepted.
+ *
+ * Inside Google Cloud (the migration apply build, cloudbuild/chain-test.yaml) the tunnel is already open in a
+ * container beside it and the build has read the secret itself: FLEET_DB_TUNNEL=none connects to FLEET_DB_HOST
+ * (host:port, that container) with the password in FLEET_DB_PASSWORD, which Cloud Build fills from the same secret.
+ * The identity check (expectRef) and everything after it are the same.
  */
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -144,6 +149,22 @@ async function openTunnel(target, gcloud, env = process.env) {
   return { child, port };
 }
 
+/**
+ * FLEET_DB_TUNNEL=none: a tunnel someone else opened (host:port in FLEET_DB_HOST) and the password Cloud Build read
+ * (FLEET_DB_PASSWORD). The password is taken out of the environment, so nothing this process starts inherits it.
+ */
+let openedPassword = null;
+export function openedTunnel(env = process.env) {
+  const match = /^([a-z0-9][a-z0-9.-]{0,252}):([0-9]{2,5})$/i.exec(String(env.FLEET_DB_HOST ?? '').trim());
+  if (!match) throw new Error('FLEET_DB_TUNNEL=none needs FLEET_DB_HOST=host:port, the tunnel that is already open.');
+  if (env.FLEET_DB_PASSWORD) {
+    openedPassword = String(env.FLEET_DB_PASSWORD).replace(/\r?\n$/, '');
+    delete env.FLEET_DB_PASSWORD; // kept here for a reconnect, never in what a child process inherits
+  }
+  if (!openedPassword) throw new Error('FLEET_DB_TUNNEL=none needs the password in FLEET_DB_PASSWORD (Cloud Build reads it from Secret Manager).');
+  return { child: null, host: match[1], port: Number(match[2]), password: openedPassword };
+}
+
 // What the Management API's database/query answers, so release code reads the same values both ways:
 // bigints as numbers when exact, dates and times as Postgres writes them.
 const RAW = new Set([1082, 1083, 1114, 1184, 1266]);
@@ -183,10 +204,11 @@ export function checkIdentity(refs, ref, { allowUnbound = false } = {}) {
 export async function connect(target, { readOnly = true, application = 'wassel-fleet', env = process.env, statementTimeoutMs = 0,
   expectRef = null, allowUnbound = false, openTunnelFn = openTunnel, readSecretFn = readSecret, Client = pg.Client } = {}) {
   const gcloud = gcloudCommand(env);
-  const password = await readSecretFn(target, gcloud);
-  const tunnel = await openTunnelFn(target, gcloud, env);
+  const opened = env.FLEET_DB_TUNNEL === 'none' ? openedTunnel(env) : null;
+  const password = opened ? opened.password : await readSecretFn(target, gcloud);
+  const tunnel = opened ?? await openTunnelFn(target, gcloud, env);
   const options = [readOnly ? '-c default_transaction_read_only=on' : '', statementTimeoutMs ? `-c statement_timeout=${statementTimeoutMs}` : ''].filter(Boolean).join(' ');
-  const client = new Client({ host: '127.0.0.1', port: tunnel.port, user: target.user, database: target.database, password,
+  const client = new Client({ host: tunnel.host ?? '127.0.0.1', port: tunnel.port, user: target.user, database: target.database, password,
     application_name: application, connectionTimeoutMillis: 20_000, types, ...(options ? { options } : {}) });
   try { await client.connect(); } catch (error) { stopTunnel(tunnel.child); throw new Error(`Could not connect to ${describeTarget(target)}: ${error.message}`); }
   const stream = client.connection?.stream;

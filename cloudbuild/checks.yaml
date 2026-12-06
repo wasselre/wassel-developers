@@ -55,10 +55,17 @@ steps:
     waitFor: [setup]
     entrypoint: bash
     env:
-      - VERIFY_TEST_WORKERS=10
+      - VERIFY_TEST_WORKERS=8
     args:
-      - -ceu
-      - node scripts/verify.mjs --full --skip "design screens"
+      - -cu
+      - |
+        set -o pipefail
+        # The whole output goes to a file; the log shows each check's result as it ends, then why any failed
+        # (scripts/ci/verify-report.mjs). The exit code is verify.mjs's own.
+        node scripts/verify.mjs --full --skip "design screens" 2>&1 | tee /workspace/verify.log | grep --line-buffered -E '^(ok  |FAIL |Full checks|All full checks|[0-9]+ check\(s\) failed)'
+        code=$$?
+        if [ "$$code" != 0 ]; then node scripts/ci/verify-report.mjs /workspace/verify.log; fi
+        exit "$$code"
 
   - id: screens
     name: mcr.microsoft.com/playwright:v1.63.0-noble
@@ -66,4 +73,4 @@ steps:
     entrypoint: bash
     args:
       - -ceu
-      - node scripts/ci/screens.mjs --jobs 10
+      - node scripts/ci/screens.mjs --jobs 9

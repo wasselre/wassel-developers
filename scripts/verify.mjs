@@ -10,9 +10,9 @@
 // to changed files, the isolation/service-client guards, the check for company
 // facts in runtime files and whitespace. Worker
 // types, session-tool tests and dependency audits run only when their files
-// changed. There is no local `vite build`: Vercel builds every push to main, and a
-// failed build never replaces the live production deployment. CI on main
-// still runs the full suite after every push.
+// changed. There is no local `vite build`: Cloud Build builds every push to main, and a
+// failed build never replaces the live production deployment. The full checks run in Google Cloud on every claude/
+// and codex/ branch (cloudbuild/checks.yaml); scripts/ship.mjs waits for them on the exact commit it pushes.
 import { spawn, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -82,7 +82,7 @@ if (touches('src/components/ui/standard/', 'src/dev/screens/', 'scripts/product/
 // The evaluation harness runs these production modules, so a change to them reruns it.
 const aiEvalInputs = ['scripts/ai-evals/', 'api/_lib/appAgent/brain.ts', 'api/_lib/salesAgent/guard.ts', 'api/_lib/clientSummaryAi.ts', 'worker/src/fileAi/enrichmentRequest.ts'];
 if (touches(...aiEvalInputs)) tasks.push(['AI evals', 'npm run test:ai-evals']);
-if (touches('scripts/session', 'scripts/ship.mjs', 'scripts/verify.mjs')) tasks.push(['session tools', 'node --test scripts/session-tool-checks.mjs']);
+if (touches('scripts/session', 'scripts/ship.mjs', 'scripts/verify.mjs', 'scripts/fleet/lib/releaseLock.mjs', 'scripts/ci/')) tasks.push(['session tools', 'node --test scripts/session-tool-checks.mjs']);
 if (touches('worker/')) {
   const install = existsSync('worker/node_modules') ? '' : 'npm ci --prefix worker --no-audit --no-fund && ';
   tasks.push(['worker typecheck', `${install}npm run typecheck --prefix worker`]);

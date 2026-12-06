@@ -7,34 +7,66 @@
   font-family: var(--standard-font-family);
 }
 
+/* Owner rule 12 (2026-12-06): one filter row. The «تصفية» label, the saved views, a thin line, the quick chips, «المزيد من
+   التصفية», the sheet's filters, «مسح الكل» and the count, all in one row that wraps (P8.3 on a computer). */
+.standard-list-controls__filters {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--standard-space-8);
+}
+
+.standard-list-controls__filters-label {
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-bold);
+  white-space: nowrap;
+}
+
+/* Inside the row the groups only name their chips for screen readers; the chips themselves flow in the one row. */
+.standard-list-controls__filters > .standard-list-controls__views,
+.standard-list-controls__filters > .standard-list-controls__quick,
+.standard-list-controls__filters > .standard-list-controls__active {
+  display: contents;
+}
+
+/* Saved views drawn on their own (the More views sheet, and screens that still draw their views themselves). */
 .standard-list-controls__views {
   display: flex;
   flex-wrap: wrap;
   gap: var(--standard-space-8);
 }
 
+/* A saved view looks like a filter chip (one kind of filter, P11.3): a pill, filled shade with cream text when on. */
 .standard-list-controls__view {
   box-sizing: border-box;
   display: inline-flex;
-  min-height: 48px;
+  height: var(--standard-tap-phone);
+  min-height: var(--standard-tap-phone);
   align-items: center;
-  justify-content: space-between;
-  gap: var(--standard-space-16);
+  gap: var(--standard-space-8);
   padding: var(--standard-space-8) var(--standard-space-16);
   border: 1px solid var(--standard-border-30);
-  border-radius: var(--standard-radius-12);
+  border-radius: var(--standard-radius-chip);
   background: var(--standard-white);
   color: var(--standard-shade);
   font-family: var(--standard-font-family);
   font-size: var(--standard-text-16);
   font-weight: var(--standard-weight-bold);
+  line-height: var(--standard-line-interface);
+  white-space: nowrap;
   cursor: pointer;
 }
 
+.standard-list-controls__view:hover {
+  border-color: var(--standard-earth);
+}
+
 .standard-list-controls__view[aria-pressed='true'] {
-  border: 2px solid var(--standard-copper);
-  background: var(--standard-sand);
-  padding: 7px 15px;
+  border-color: var(--standard-shade);
+  background: var(--standard-shade);
+  color: var(--standard-cream);
 }
 
 .standard-list-controls__view:focus-visible {
@@ -42,7 +74,8 @@
   outline-offset: 2px;
 }
 
-.standard-list-controls__view--zero {
+/* A zero stays in the row, quieter, so the row never changes shape (P6.1). */
+.standard-list-controls__view--zero:not([aria-pressed='true']) {
   color: var(--standard-earth);
   font-weight: var(--standard-weight-medium);
 }
@@ -52,14 +85,33 @@
   height: var(--standard-text-20);
 }
 
-.standard-list-controls__views--sheet {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-}
-
 .standard-list-controls__view-count {
   color: var(--standard-earth);
   font-size: var(--standard-text-14);
+}
+
+.standard-list-controls__view[aria-pressed='true'] .standard-list-controls__view-count {
+  color: var(--standard-cream);
+}
+
+/* Between the views (pick one) and the quick chips (any number). */
+.standard-list-controls__separator {
+  flex: 0 0 auto;
+  width: 1px;
+  height: var(--standard-space-24);
+  background: var(--standard-border-30);
+}
+
+/* The More views sheet lists the other views full width. */
+.standard-list-controls__views.standard-list-controls__views--sheet {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--standard-space-8);
+}
+
+.standard-list-controls__views--sheet .standard-list-controls__view {
+  width: 100%;
+  justify-content: space-between;
 }
 
 .standard-list-controls__search {
@@ -140,34 +192,30 @@
   outline-offset: 2px;
 }
 
-.standard-list-controls__quick-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--standard-space-8);
+/* One count, at the row's end. */
+.standard-list-controls__count {
+  margin-inline-start: auto;
   color: var(--standard-earth);
   font-size: var(--standard-text-14);
   font-weight: var(--standard-weight-bold);
-}
-
-.standard-list-controls__count {
   white-space: nowrap;
 }
 
-.standard-list-controls__quick-mask {
-  min-width: 0;
+.standard-list-controls__count-line {
+  display: flex;
+  justify-content: flex-end;
 }
 
-.standard-list-controls__quick {
+/* Phone: «مسح الكل» at the start and the count at the end, on the line under the filter row. */
+.standard-list-controls__summary {
   display: flex;
-  gap: var(--standard-space-8);
-}
-
-.standard-list-controls__active {
-  display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--standard-space-8);
+  margin-block-start: calc(-1 * var(--standard-space-4));
+}
+
+.standard-list-controls__filters-mask {
+  min-width: 0;
 }
 
 .standard-list-controls__active-chip {
@@ -181,6 +229,7 @@
   color: var(--standard-shade);
   font-size: var(--standard-text-14);
   font-weight: var(--standard-weight-bold);
+  white-space: nowrap;
 }
 
 .standard-list-controls__active-chip .standard-button {
@@ -206,30 +255,8 @@
 }
 
 @media (max-width: 767px) {
-  .standard-list-controls__views {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .standard-list-controls__view {
-    width: 100%;
-  }
-
-  .standard-list-controls__quick-mask {
-    margin-inline-end: calc(-1 * var(--standard-space-16));
-    padding-inline-end: var(--standard-space-16);
-  }
-
-  /* The fade sits at the row's end, which is the left in Arabic and the right in English, and only on overflow. */
-  [dir='rtl'] > .standard-list-controls__quick-mask--overflow {
-    mask-image: linear-gradient(to right, transparent, var(--standard-shade) 24px, var(--standard-shade) 100%);
-  }
-
-  [dir='ltr'] > .standard-list-controls__quick-mask--overflow {
-    mask-image: linear-gradient(to left, transparent, var(--standard-shade) 24px, var(--standard-shade) 100%);
-  }
-
-  .standard-list-controls__quick {
+  /* Phone fallback: past three lines the row is one line that swipes sideways, with no scrollbar (P6.3, P8.3). */
+  .standard-list-controls__filters--scroll {
     overflow-x: auto;
     flex-wrap: nowrap;
     padding: 2px 2px var(--standard-space-4);
@@ -237,25 +264,39 @@
     scrollbar-width: none;
   }
 
-  .standard-list-controls__quick::-webkit-scrollbar {
+  .standard-list-controls__filters--scroll::-webkit-scrollbar {
     display: none;
+  }
+
+  .standard-list-controls__filters-mask:has(> .standard-list-controls__filters--scroll) {
+    margin-inline-end: calc(-1 * var(--standard-space-16));
+  }
+
+  /* The fade sits at the row's end, which is the left in Arabic and the right in English, and only on overflow. */
+  [dir='rtl'] > .standard-list-controls__filters-mask--overflow {
+    mask-image: linear-gradient(to right, transparent, var(--standard-shade) 24px, var(--standard-shade) 100%);
+  }
+
+  [dir='ltr'] > .standard-list-controls__filters-mask--overflow {
+    mask-image: linear-gradient(to left, transparent, var(--standard-shade) 24px, var(--standard-shade) 100%);
   }
 }
 
 @media (min-width: 768px) {
-  .standard-list-controls__quick {
-    flex-wrap: wrap;
-  }
-
+  .standard-list-controls__view,
   .standard-list-controls__active-chip,
   .standard-list-controls__active-chip .standard-button,
   .standard-list-controls__more {
+    height: var(--standard-tap-computer);
     min-height: var(--standard-tap-computer);
+  }
+
+  .standard-list-controls__view {
+    padding-block: 6px;
   }
 
   .standard-list-controls__active-chip .standard-button {
     width: var(--standard-tap-computer);
     min-width: var(--standard-tap-computer);
-    height: var(--standard-tap-computer);
   }
 }

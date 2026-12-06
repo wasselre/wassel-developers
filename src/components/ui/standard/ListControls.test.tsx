@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ListControls, phoneViewSplit, type ListControlsProps } from './ListControls';
+import { ListControls, filtersOn, phoneViewSplit, type ListControlsProps } from './ListControls';
 
 vi.mock('@/stores/appStore', () => ({
   useAppStore: (selector: (state: { language: string }) => unknown) => selector({ language: 'ar' }),
@@ -28,34 +28,54 @@ afterEach(() => {
 });
 
 describe('ListControls', () => {
-  it('renders saved views, a labelled search and result count', () => {
+  it('renders a labelled search, then one «تصفية» row with the views, the quick chips and one count (owner rule 12)', () => {
     const html = renderToStaticMarkup(<ListControls {...props} />);
-    expect(html).toContain('عملائي اليوم');
-    expect(html).toContain('aria-pressed="true"');
     expect(html).toContain('type="search"');
     expect(html).toContain('بحث في القائمة');
-    expect(html).toContain('النتائج:');
+    expect(html.indexOf('type="search"')).toBeLessThan(html.indexOf('standard-list-controls__filters'));
+    const row = html.slice(html.indexOf('standard-list-controls__filters"'));
+    expect(row).toContain('>تصفية<');
+    expect(row).toContain('عملائي اليوم');
+    expect(row).toContain('aria-pressed="true"');
+    expect(row).toContain('standard-list-controls__separator');
+    expect(row).toContain('لديه زيارة');
+    expect(row).toContain('النتائج:');
+    expect(html.match(/standard-list-controls__count"/g)).toHaveLength(1);
+    expect(html.match(/standard-list-controls__filters"/g)).toHaveLength(1);
   });
 
-  it('shows no Quick filters heading or chip row when the list has no filters, but keeps the count (W6, P8.2)', () => {
-    const bare = renderToStaticMarkup(<ListControls {...props} quickFilters={[]} />);
-    expect(bare).not.toContain('تصفية سريعة');
-    expect(bare).not.toContain('standard-list-controls__quick-mask');
+  it('has no row and no separator for a list without views or filters, and keeps the count (W6, P8.2)', () => {
+    const bare = renderToStaticMarkup(<ListControls {...props} views={[]} quickFilters={[]} />);
+    expect(bare).not.toContain('standard-list-controls__filters"');
+    expect(bare).not.toContain('تصفية');
+    expect(bare).toContain('standard-list-controls__count-line');
     expect(bare).toContain('النتائج:');
-    expect(renderToStaticMarkup(<ListControls {...props} />)).toContain('تصفية سريعة');
+    const viewsOnly = renderToStaticMarkup(<ListControls {...props} quickFilters={[]} />);
+    expect(viewsOnly).toContain('standard-list-controls__filters"');
+    expect(viewsOnly).not.toContain('standard-list-controls__separator');
   });
 
-  it('toggles quick filters and removes active filters individually', () => {
+  it('toggles quick chips, and a pressed chip is not repeated as a second removable chip (owner rule 12)', () => {
     const onActiveFiltersChange = vi.fn();
     act(() => { renderer = create(<ListControls {...props} activeFilters={['late']} onActiveFiltersChange={onActiveFiltersChange} />); });
     const root = renderer!.root;
     const quick = root.findAllByProps({ className: 'standard-filter-chip' });
     expect(quick).toHaveLength(2);
+    expect(quick[0]!.props['aria-pressed']).toBe(true);
     act(() => quick[1]!.props.onClick());
     expect(onActiveFiltersChange).toHaveBeenCalledWith(['late', 'visit']);
-    const remove = root.findByProps({ 'aria-label': 'إزالة تصفية متأخر' });
-    act(() => remove.props.onClick());
+    act(() => quick[0]!.props.onClick());
     expect(onActiveFiltersChange).toHaveBeenCalledWith([]);
+    expect(root.findAllByProps({ 'aria-label': 'إزالة تصفية متأخر' })).toHaveLength(0);
+    expect(root.findAllByProps({ className: 'standard-list-controls__active' })).toHaveLength(0);
+  });
+
+  it('views look like chips and show a text count as it is', () => {
+    const html = renderToStaticMarkup(<ListControls {...props} views={[{ key: 'mine', label: 'أُسندت إليّ', count: '+50' }, { key: 'all', label: 'الكل' }]} activeView="mine" />);
+    expect(html).toContain('+50');
+    expect(html).toContain('standard-list-controls__view-count');
+    // A view with no known count shows no number, never a false zero.
+    expect(html.match(/standard-list-controls__view-count/g)).toHaveLength(1);
   });
 
   it('offers clear all with two filters and a no-results clear action through one callback', () => {
@@ -67,7 +87,8 @@ describe('ListControls', () => {
     expect(html).toContain('لا نتائج');
     expect(html).toContain('مسح عوامل التصفية');
     act(() => { renderer = create(<ListControls {...props} activeFilters={['late', 'visit']} resultCount={0} onClearFilters={onClearFilters} onSearchChange={onSearchChange} onActiveFiltersChange={onActiveFiltersChange} />); });
-    const clearAll = renderer!.root.findAll((node) => node.type === 'button' && node.props['data-tone'] === 'quiet' && !node.props['aria-label'])[0]!;
+    const clearAll = renderer!.root.find((node) => node.type === 'button' && String(node.props.className).includes('standard-list-controls__clear-all'));
+    expect(clearAll.props['data-tone']).toBe('secondary');
     act(() => clearAll.props.onClick({ preventDefault() {} }));
     expect(onClearFilters).toHaveBeenCalledTimes(1);
     expect(onSearchChange).not.toHaveBeenCalled();
@@ -89,7 +110,8 @@ describe('ListControls', () => {
     const remove = renderer!.root.findByProps({ 'aria-label': 'إزالة تصفية عبدالله' });
     act(() => remove.props.onClick());
     expect(onRemove).toHaveBeenCalledTimes(1);
-    expect(renderer!.root.findAll((node) => node.type === 'button' && node.props['data-tone'] === 'quiet' && !node.props['aria-label'])).toHaveLength(1);
+    // A pressed quick chip and a filter from the sheet are two filters: «مسح الكل» is offered once.
+    expect(renderer!.root.findAll((node) => node.type === 'button' && String(node.props.className).includes('standard-list-controls__clear-all'))).toHaveLength(1);
     const more = renderer!.root.findByProps({ className: 'standard-list-controls__more' });
     expect(more.props['aria-haspopup']).toBe('dialog');
     expect(JSON.stringify(renderer!.toJSON())).toContain('المزيد من التصفية');
@@ -148,5 +170,57 @@ describe('ListControls', () => {
     act(() => inSheet[1]!.props.onClick());
     expect(onViewChange).toHaveBeenCalledWith('e');
     expect(renderer!.root.findByType(Overlay).props.open).toBe(false);
+  });
+
+  it('keeps «مسح الكل» and the count on their own line under the row on a phone, so neither scrolls away', () => {
+    vi.stubGlobal('window', { matchMedia: () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
+    act(() => { renderer = create(<ListControls {...props} activeView="late" activeFilters={['visit']} />); });
+    const row = renderer!.root.findByProps({ className: 'standard-list-controls__filters' });
+    const summary = renderer!.root.findByProps({ className: 'standard-list-controls__summary' });
+    const inside = (node: typeof row, className: string) => node.findAll((child) => String(child.props.className ?? '').includes(className)).length;
+    expect(inside(row, 'standard-list-controls__count')).toBe(0);
+    expect(inside(row, 'standard-list-controls__clear-all')).toBe(0);
+    expect(inside(summary, 'standard-list-controls__count')).toBeGreaterThan(0);
+    expect(inside(summary, 'standard-list-controls__clear-all')).toBeGreaterThan(0);
+    // On a computer they close the row itself.
+    vi.stubGlobal('window', { matchMedia: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
+    const computer = renderToStaticMarkup(<ListControls {...props} activeView="late" activeFilters={['visit']} />);
+    expect(computer).not.toContain('standard-list-controls__summary');
+    expect(computer.indexOf('standard-list-controls__count')).toBeGreaterThan(computer.indexOf('standard-list-controls__filters'));
+  });
+
+  it('«مسح الكل» counts a view other than the default and returns to it (owner decision 2026-12-06)', () => {
+    const onClearFilters = vi.fn();
+    const onViewChange = vi.fn();
+    act(() => { renderer = create(<ListControls {...props} activeView="late" activeFilters={['visit']} onClearFilters={onClearFilters} onViewChange={onViewChange} />); });
+    const clearAll = renderer!.root.find((node) => node.type === 'button' && String(node.props.className).includes('standard-list-controls__clear-all'));
+    act(() => clearAll.props.onClick({ preventDefault() {} }));
+    expect(onClearFilters).toHaveBeenCalledTimes(1);
+    expect(onViewChange).toHaveBeenCalledWith('today');
+    // On the default view one chip is one filter: no «مسح الكل».
+    expect(renderToStaticMarkup(<ListControls {...props} activeFilters={['visit']} />)).not.toContain('مسح الكل');
+  });
+
+  it('returns to a named default view, and the no-results action keeps the view', () => {
+    const onViewChange = vi.fn();
+    const onClearFilters = vi.fn();
+    act(() => { renderer = create(<ListControls {...props} defaultView="late" activeView="today" activeFilters={['visit']} search="x" resultCount={0} onViewChange={onViewChange} onClearFilters={onClearFilters} />); });
+    const empty = renderer!.root.findByProps({ className: 'standard-list-controls__empty' });
+    act(() => empty.findByType('button').props.onClick({ preventDefault() {} }));
+    expect(onClearFilters).toHaveBeenCalledTimes(1);
+    expect(onViewChange).not.toHaveBeenCalled();
+    const clearAll = renderer!.root.find((node) => node.type === 'button' && String(node.props.className).includes('standard-list-controls__clear-all'));
+    act(() => clearAll.props.onClick({ preventDefault() {} }));
+    expect(onViewChange).toHaveBeenCalledWith('late');
+  });
+
+  it('filtersOn counts pressed chips, sheet filters and a non-default view only', () => {
+    const base = { views: props.views, activeView: 'today', activeFilters: [] as string[], quickFilters: props.quickFilters };
+    expect(filtersOn(base)).toBe(0);
+    expect(filtersOn({ ...base, activeFilters: ['late', 'gone'] })).toBe(1);
+    expect(filtersOn({ ...base, activeView: 'late' })).toBe(1);
+    expect(filtersOn({ ...base, activeView: 'unknown' })).toBe(0);
+    expect(filtersOn({ ...base, extraFilters: [{ key: 'p', label: 'p', onRemove: () => undefined }] })).toBe(1);
+    expect(filtersOn({ ...base, views: [], activeView: 'late' })).toBe(0);
   });
 });

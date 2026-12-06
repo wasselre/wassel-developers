@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, Search, SlidersHorizontal, X } from 'lucide-react';
 import { Button, IconButton } from './Button';
 import { FilterChip } from './Chips';
@@ -12,8 +12,11 @@ import './ListControls.css';
 export interface ListView {
   key: string;
   label: string;
-  /** Leave out when the count is not known (the read does not hold those rows): the tab then shows no number, never a false zero. */
-  count?: number;
+  /**
+   * Leave out when the count is not known (the read does not hold those rows): the chip then shows no number, never a
+   * false zero. A text count says a capped or partial number as it is ("+50").
+   */
+  count?: number | string;
 }
 
 export interface QuickFilter {
@@ -43,12 +46,14 @@ export interface ListControlsProps {
   moreFilters?: ReactNode;
   moreFiltersLabel?: string;
   resultCount: number;
-  /** The one clear callback: the caller empties the search and every filter. */
+  /** The one clear callback: the caller empties the search and every filter. "مسح الكل" also returns to the default view. */
   onClearFilters: () => void;
   searchLabel?: string;
   searchPlaceholder?: string;
   /** P6.1: how many views a phone shows before "المزيد" opens the rest in a sheet (default 3). */
   phoneViews?: number;
+  /** The view the list opens on, which "مسح الكل" returns to. Default: the first view. */
+  defaultView?: string;
 }
 
 /**
@@ -61,6 +66,18 @@ export function phoneViewSplit(views: ListView[], activeView: string, shown = 3)
   const active = views.find((view) => view.key === activeView);
   if (active && !row.includes(active)) row[shown - 1] = active;
   return { row, more: views.filter((view) => !row.includes(view)) };
+}
+
+/**
+ * How many filters are on, for "مسح الكل" (P8.4: shown from two): every pressed quick chip, every filter chosen in the
+ * sheet, and a view other than the default one.
+ */
+export function filtersOn({ views, activeView, defaultView, activeFilters, quickFilters, extraFilters = [] }: Pick<ListControlsProps,
+  'views' | 'activeView' | 'defaultView' | 'activeFilters' | 'quickFilters' | 'extraFilters'>): number {
+  const home = defaultView ?? views[0]?.key;
+  const viewOn = views.length > 0 && home !== undefined && activeView !== home && views.some((view) => view.key === activeView);
+  const quickOn = quickFilters.filter((filter) => activeFilters.includes(filter.key)).length;
+  return quickOn + extraFilters.length + (viewOn ? 1 : 0);
 }
 
 const NARROW = '(max-width: 767px)';
@@ -79,21 +96,52 @@ function usePhoneWidth() {
   return narrow;
 }
 
-/** True when the chip row is wider than its box, so the fade shows only when something is hidden (UI-B3-11). */
-function useOverflow() {
+/** The filter row may wrap to this many lines on a phone; past that it becomes one line that swipes sideways (P8.3). */
+const PHONE_LINES = 3;
+
+/**
+ * Phone: the row wraps (owner decision 2026-12-06, one filter row), unless it would take more than three lines, when it
+ * falls back to one sideways line with a fade at its end, shown only while something is hidden (UI-B3-11).
+ */
+function usePhoneRowLayout(phone: boolean, content: string) {
   const ref = useRef<HTMLDivElement>(null);
+  const [scroll, setScroll] = useState(false);
   const [overflowing, setOverflowing] = useState(false);
-  useEffect(() => {
-    const element = ref.current;
-    if (!element) return;
-    const measure = () => setOverflowing(element.scrollWidth > element.clientWidth + 1);
+  const width = useRef(0);
+
+  useLayoutEffect(() => {
+    const row = ref.current;
+    if (!row) return;
+    if (!phone) {
+      setScroll(false);
+      setOverflowing(false);
+      return;
+    }
+    const measure = () => {
+      const chip = row.querySelector<HTMLElement>('.standard-filter-chip, .standard-list-controls__view');
+      const line = chip ? chip.offsetHeight : 44;
+      const gap = 8;
+      // Measure the wrapped height with the row wrapping, whatever it shows now.
+      row.classList.remove('standard-list-controls__filters--scroll');
+      const tooTall = row.scrollHeight > PHONE_LINES * line + (PHONE_LINES - 1) * gap + 2;
+      row.classList.toggle('standard-list-controls__filters--scroll', tooTall);
+      setScroll(tooTall);
+      setOverflowing(tooTall && row.scrollWidth > row.clientWidth + 1);
+    };
     measure();
     if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
+    const observer = new ResizeObserver(() => {
+      // Only a new width can change how many lines the row takes; its own height changes when the measure toggles.
+      if (Math.abs(row.clientWidth - width.current) < 1) return;
+      width.current = row.clientWidth;
+      measure();
+    });
+    width.current = row.clientWidth;
+    observer.observe(row);
     return () => observer.disconnect();
-  });
-  return [ref, overflowing] as const;
+  }, [phone, content]);
+
+  return [ref, scroll, overflowing] as const;
 }
 
 export function ListControls({
@@ -113,15 +161,37 @@ export function ListControls({
   searchLabel,
   searchPlaceholder,
   phoneViews = 3,
+  defaultView,
 }: ListControlsProps) {
   const language = useStandardLanguage();
+  const ar = language === 'ar';
   const direction = standardDirection(language);
+  const rowLabelId = useId();
   const [moreOpen, setMoreOpen] = useState(false);
   const [viewsOpen, setViewsOpen] = useState(false);
   const phone = usePhoneWidth();
   const split = phone ? phoneViewSplit(views, activeView, phoneViews) : { row: views, more: [] };
-  const moreViewsLabel = language === 'ar' ? 'المزيد' : 'More';
   const hasQuick = quickFilters.length > 0 || !!moreFilters;
+  const hasRow = views.length > 0 || hasQuick || extraFilters.length > 0;
+  const searching = search.trim().length > 0;
+  const quickOn = quickFilters.filter((filter) => activeFilters.includes(filter.key));
+  // The no-results message belongs to a search or filter, not to a view that is empty on its own (DataList says that).
+  const filtered = searching || quickOn.length > 0 || extraFilters.length > 0;
+  const showClearAll = filtersOn({ views, activeView, defaultView, activeFilters, quickFilters, extraFilters }) >= 2;
+  const moreLabel = moreFiltersLabel ?? (ar ? 'المزيد من التصفية' : 'More filters');
+  const home = defaultView ?? views[0]?.key;
+  const [rowRef, scrolling, overflowing] = usePhoneRowLayout(phone, [
+    split.row.map((view) => `${view.key}:${view.count ?? ''}`).join(','),
+    quickFilters.map((filter) => filter.label).join(','),
+    extraFilters.map((filter) => filter.label).join(','),
+    phone ? '' : `${showClearAll}:${resultCount}`, language,
+  ].join('|'));
+
+  const clearAll = () => {
+    onClearFilters();
+    if (home !== undefined && activeView !== home && views.some((view) => view.key === home)) onViewChange(home);
+  };
+
   const viewButton = (view: ListView, onPick: () => void) => (
     <button
       key={view.key}
@@ -134,44 +204,37 @@ export function ListControls({
       {view.count !== undefined && <Num className="standard-list-controls__view-count">{view.count}</Num>}
     </button>
   );
-  const [quickRef, overflowing] = useOverflow();
-  const chips: ActiveFilter[] = [
-    ...quickFilters.filter((filter) => activeFilters.includes(filter.key)).map((filter) => ({
-      key: filter.key,
-      label: filter.label,
-      onRemove: () => onActiveFiltersChange(activeFilters.filter((key) => key !== filter.key)),
-    })),
-    ...extraFilters,
-  ];
-  const searching = search.trim().length > 0;
-  const filtered = searching || chips.length > 0;
-  const moreLabel = moreFiltersLabel ?? (language === 'ar' ? 'المزيد من التصفية' : 'More filters');
+
+  const count = (
+    <span className="standard-list-controls__count" role="status" aria-live="polite">
+      {ar ? 'النتائج:' : 'Results:'} <Num>{resultCount}</Num>
+    </span>
+  );
+  // «مسح الكل» and the count close the row on a computer. On a phone they keep a line of their own under it, so neither
+  // scrolls out of sight when a long row becomes one sideways line.
+  const summary = (
+    <>
+      {showClearAll && (
+        <Button tone="secondary" className="standard-list-controls__clear-all" onClick={clearAll}>{ar ? 'مسح الكل' : 'Clear all'}</Button>
+      )}
+      {count}
+    </>
+  );
 
   return (
     <div className="standard-list-controls" dir={direction}>
-      {views.length > 0 && (
-        <div className="standard-list-controls__views" role="group" aria-label={language === 'ar' ? 'العروض المحفوظة' : 'Saved views'}>
-          {split.row.map((view) => viewButton(view, () => onViewChange(view.key)))}
-          {split.more.length > 0 && (
-            <button type="button" className="standard-list-controls__view standard-list-controls__view--more" aria-haspopup="dialog" onClick={() => setViewsOpen(true)}>
-              <span>{moreViewsLabel}</span>
-              <ChevronDown aria-hidden="true" />
-            </button>
-          )}
-        </div>
-      )}
       <div className={`standard-list-controls__search${searching ? ' standard-list-controls__search--filled' : ''}`}>
         <Search aria-hidden="true" />
         <TextField
-          label={searchLabel ?? (language === 'ar' ? 'بحث في القائمة' : 'Search the list')}
+          label={searchLabel ?? (ar ? 'بحث في القائمة' : 'Search the list')}
           value={search}
           onChange={(value) => onSearchChange(value)}
           type="search"
-          placeholder={searchPlaceholder ?? (language === 'ar' ? 'الاسم أو الرقم' : 'Name or number')}
+          placeholder={searchPlaceholder ?? (ar ? 'الاسم أو الرقم' : 'Name or number')}
           autoComplete="off"
           suffix={searching ? (
             <IconButton
-              label={language === 'ar' ? 'مسح البحث' : 'Clear search'}
+              label={ar ? 'مسح البحث' : 'Clear search'}
               icon={<X />}
               className="standard-list-controls__clear-search"
               onClick={() => onSearchChange('')}
@@ -179,60 +242,83 @@ export function ListControls({
           ) : undefined}
         />
       </div>
-      {/* W6/P8.2: no "Quick filters" heading (and no empty chip row) when the list has no filters; the count stays. */}
-      <div className="standard-list-controls__quick-heading">
-        {hasQuick && <span>{language === 'ar' ? 'تصفية سريعة' : 'Quick filters'}</span>}
-        <span className="standard-list-controls__count" role="status" aria-live="polite">
-          {language === 'ar' ? 'النتائج:' : 'Results:'} <Num>{resultCount}</Num>
-        </span>
-      </div>
-      {hasQuick && <div className={`standard-list-controls__quick-mask${overflowing ? ' standard-list-controls__quick-mask--overflow' : ''}`} data-overflow={overflowing || undefined}>
-        <div ref={quickRef} className="standard-list-controls__quick">
-          {quickFilters.map((filter) => (
-            <FilterChip
-              key={filter.key}
-              pressed={activeFilters.includes(filter.key)}
-              onChange={(pressed) => onActiveFiltersChange(pressed
-                ? [...activeFilters, filter.key]
-                : activeFilters.filter((key) => key !== filter.key))}
-            >
-              {filter.label}
-            </FilterChip>
-          ))}
-          {moreFilters && (
-            <button type="button" className="standard-list-controls__more" aria-haspopup="dialog" onClick={() => setMoreOpen(true)}>
-              <SlidersHorizontal aria-hidden="true" />
-              <span>{moreLabel}</span>
-            </button>
-          )}
+      {/* Owner rule 12 (2026-12-06): one filter row. Views, quick chips, the sheet's filters, «مسح الكل» and the count share
+          it, so no filter is offered twice (a pressed chip is itself the way to remove it). */}
+      {hasRow ? (
+        <div className={`standard-list-controls__filters-mask${overflowing ? ' standard-list-controls__filters-mask--overflow' : ''}`}>
+          <div
+            ref={rowRef}
+            className={`standard-list-controls__filters${scrolling ? ' standard-list-controls__filters--scroll' : ''}`}
+            role="group"
+            aria-labelledby={rowLabelId}
+          >
+            <span id={rowLabelId} className="standard-list-controls__filters-label">{ar ? 'تصفية' : 'Filter'}</span>
+            {views.length > 0 && (
+              <div className="standard-list-controls__views" role="group" aria-label={ar ? 'العروض المحفوظة' : 'Saved views'}>
+                {split.row.map((view) => viewButton(view, () => onViewChange(view.key)))}
+                {split.more.length > 0 && (
+                  <button type="button" className="standard-list-controls__view standard-list-controls__view--more" aria-haspopup="dialog" onClick={() => setViewsOpen(true)}>
+                    <span>{ar ? 'المزيد' : 'More'}</span>
+                    <ChevronDown aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            )}
+            {views.length > 0 && hasQuick && <span className="standard-list-controls__separator" aria-hidden="true" />}
+            {hasQuick && (
+              <div className="standard-list-controls__quick" role="group" aria-label={ar ? 'تصفية سريعة' : 'Quick filters'}>
+                {quickFilters.map((filter) => (
+                  <FilterChip
+                    key={filter.key}
+                    pressed={activeFilters.includes(filter.key)}
+                    onChange={(pressed) => onActiveFiltersChange(pressed
+                      ? [...activeFilters, filter.key]
+                      : activeFilters.filter((key) => key !== filter.key))}
+                  >
+                    {filter.label}
+                  </FilterChip>
+                ))}
+                {moreFilters && (
+                  <button type="button" className="standard-list-controls__more" aria-haspopup="dialog" onClick={() => setMoreOpen(true)}>
+                    <SlidersHorizontal aria-hidden="true" />
+                    <span>{moreLabel}</span>
+                  </button>
+                )}
+              </div>
+            )}
+            {extraFilters.length > 0 && (
+              <div className="standard-list-controls__active" role="group" aria-label={ar ? 'عوامل التصفية النشطة' : 'Active filters'}>
+                {extraFilters.map((filter) => (
+                  <span key={filter.key} className="standard-list-controls__active-chip">
+                    <span>{filter.label}</span>
+                    <IconButton
+                      label={ar ? `إزالة تصفية ${filter.label}` : `Remove ${filter.label} filter`}
+                      icon={<X />}
+                      onClick={filter.onRemove}
+                    />
+                  </span>
+                ))}
+              </div>
+            )}
+            {!phone && summary}
+          </div>
         </div>
-      </div>}
-      {chips.length > 0 && (
-        <div className="standard-list-controls__active" role="group" aria-label={language === 'ar' ? 'عوامل التصفية النشطة' : 'Active filters'}>
-          {chips.map((filter) => (
-            <span key={filter.key} className="standard-list-controls__active-chip">
-              <span>{filter.label}</span>
-              <IconButton
-                label={language === 'ar' ? `إزالة تصفية ${filter.label}` : `Remove ${filter.label} filter`}
-                icon={<X />}
-                onClick={filter.onRemove}
-              />
-            </span>
-          ))}
-          {chips.length >= 2 && <Button tone="quiet" onClick={onClearFilters}>{language === 'ar' ? 'مسح الكل' : 'Clear all'}</Button>}
-        </div>
+      ) : null}
+      {hasRow && phone && <div className="standard-list-controls__summary">{summary}</div>}
+      {!hasRow && (
+        <div className="standard-list-controls__count-line">{count}</div>
       )}
       {resultCount === 0 && filtered && (
         <div className="standard-list-controls__empty" role="status">
-          <p>{language === 'ar'
+          <p>{ar
             ? `لا نتائج${searching ? ` لـ «${search.trim()}»` : ''}. امسح عوامل التصفية أو جرّب بحثاً آخر.`
             : `No results${searching ? ` for “${search.trim()}”` : ''}. Clear the filters or try another search.`}</p>
-          <Button tone="secondary" onClick={onClearFilters}>{language === 'ar' ? 'مسح عوامل التصفية' : 'Clear filters'}</Button>
+          <Button tone="secondary" onClick={onClearFilters}>{ar ? 'مسح عوامل التصفية' : 'Clear filters'}</Button>
         </div>
       )}
       {split.more.length > 0 && (
-        <Overlay open={viewsOpen} onClose={() => setViewsOpen(false)} title={language === 'ar' ? 'العروض الأخرى' : 'Other views'}>
-          <div className="standard-list-controls__views standard-list-controls__views--sheet" role="group" aria-label={language === 'ar' ? 'العروض الأخرى' : 'Other views'}>
+        <Overlay open={viewsOpen} onClose={() => setViewsOpen(false)} title={ar ? 'العروض الأخرى' : 'Other views'}>
+          <div className="standard-list-controls__views standard-list-controls__views--sheet" role="group" aria-label={ar ? 'العروض الأخرى' : 'Other views'}>
             {split.more.map((view) => viewButton(view, () => { onViewChange(view.key); setViewsOpen(false); }))}
           </div>
         </Overlay>
@@ -243,7 +329,7 @@ export function ListControls({
           onClose={() => setMoreOpen(false)}
           title={moreLabel}
           // UI-5 / P8.2: the sheet covers the list, so its closing button carries the live result count.
-          primary={{ label: language === 'ar' ? `عرض النتائج (${resultCount})` : `Show results (${resultCount})`, onClick: () => setMoreOpen(false) }}
+          primary={{ label: ar ? `عرض النتائج (${resultCount})` : `Show results (${resultCount})`, onClick: () => setMoreOpen(false) }}
         >
           {moreFilters}
         </Overlay>

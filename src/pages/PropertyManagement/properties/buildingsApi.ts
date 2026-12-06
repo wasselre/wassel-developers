@@ -1,5 +1,5 @@
 /**
- * «الأملاك» buildings first (migration 20261206084903_pm_buildings_first.sql): the buildings view, a building's page,
+ * «الأملاك» buildings first (migration 20261206150000_pm_buildings_first.sql): the buildings view, a building's page,
  * what the unit page adds, and editing a building or a unit. The database counts, adds up and decides who sees what
  * (`can` in each answer); this module only carries its answers. Local QA injects a stand-in through BuildingsApiContext.
  */

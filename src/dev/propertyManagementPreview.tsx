@@ -22,6 +22,7 @@ import PortalPage from '@/pages/PropertyManagement/PortalPage';
 import { EjarApiContext, ejarApi, type EjarApi, type EjarBuildingRead, type EjarOffice, type EjarPartyRead, type EjarUnitRead, type LeaseReadiness, type PaperEntity, type RecordPaper } from '@/lib/propertyManagement/ejar';
 import { PmPapersContext, type PmPapersApi } from '@/pages/PropertyManagement/papersDesign';
 import type { PmPaper } from '@/lib/files/reach';
+import { previewPlaceAt, previewPlaces } from './screens/property/placesFixture';
 import '@/index.css';
 
 const params = new URLSearchParams(window.location.search);
@@ -216,6 +217,8 @@ const api: PmApi = {
   contractRequests: async () => ({ requests: [], can: { manage: true, approve: true } }),
   contractRequest: async (id) => ({ id, number: 'CR-0001', status: 'open', stage: 'under_legal_review', version: 1, data: {}, versions: [], papers: [], handoffs: [], legal: 'open', can: {} }),
   contractRequestAction: ok.bind(null, 'contractRequestAction') as PmApi['contractRequestAction'],
+  places: previewPlaces,
+  placeAt: previewPlaceAt,
   handoff: async (id) => ({ id, can: { record_evidence: id !== 'h9', answer: false },
     events: [{ at: new Date(Date.now() - 3600000).toISOString(), action: 'opened', from: null, to: 'open', details: {}, by: COLLEAGUE }] }) as never,
   recordEvidence: async (id, date, note, fileId) => ok('recordEvidence', { id, date, note, fileId }),

@@ -9,12 +9,12 @@
  * Every write names the version the person read (expected_version) and a create carries a request key, so a repeat
  * after a dropped reply changes nothing twice; a failed reply is checked against a fresh read before it is reported.
  */
-import {useContext,useEffect,useId,useRef,useState,type ReactNode} from 'react';
+import {useContext,useEffect,useRef,useState,type ReactNode} from 'react';
 import {Link,useNavigate} from 'react-router-dom';
 import {ArrowLeft,ArrowRight,RefreshCw} from 'lucide-react';
 import {printContractVersion} from '@/lib/propertyManagement/contractDocument';
 import {companyLogoUrl,useCompanyProfile,useCompanyStore} from '@/lib/companyProfile/client';
-import {PmApiContext,requestKey,type Person,type PmHandoff,type Row} from '@/lib/propertyManagement/api';
+import {PmApiContext,type Person,type PmHandoff,type Row} from '@/lib/propertyManagement/api';
 import {HANDOFF_STATUS_WORDS,RECEIVER_OFF_WORDS,type Handoff} from '@/lib/handoffs/api';
 import {FEE_BASIS,HISTORY_ACTIONS,LEGAL_OUTCOME,storedText,word} from '@/lib/propertyManagement/labels';
 import {refusalCode} from '@/lib/parties/errors';
@@ -22,33 +22,28 @@ import {sar,percent} from '@/lib/commerce/format';
 import {useHas} from '@/lib/access/useAccess';
 import {useAppStore} from '@/stores/appStore';
 import {Button} from '@/components/ui/standard/Button';
-import {ChoiceButtons} from '@/components/ui/standard/ChoiceButtons';
 import {StatusChip,type StatusTone} from '@/components/ui/standard/Chips';
 import {DataList,type DataSort} from '@/components/ui/standard/DataList';
 import {DatePicker} from '@/components/ui/standard/DatePicker';
 import {RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';
-import {FormRow,StandardForm,TextField,Tick,useStandardForm} from '@/components/ui/standard/Field';
+import {StandardForm,TextField,Tick,useStandardForm} from '@/components/ui/standard/Field';
 import {FilePreview} from '@/components/ui/standard/FilePreview';
 import {downloadFile,type StandardFile} from '@/components/ui/standard/files';
 import {phone as phoneText} from '@/components/ui/standard/format';
-import {icons} from '@/components/ui/standard/icons';
 import {Num} from '@/components/ui/standard/Num';
 import {Overlay} from '@/components/ui/standard/Overlay';
-import {SearchPicker} from '@/components/ui/standard/SearchPicker';
-import {SelectField} from '@/components/ui/standard/SelectField';
 import {StepBar} from '@/components/ui/standard/StageBar';
 import {ScreenState} from '@/components/ui/standard/States';
 import {TaskPage} from '@/components/ui/standard/TaskPage';
-import {UserFacingError} from '@/components/ui/standard/UserFacingError';
 import {usePmMemoryDraft} from './designScope';
-import {personText,riyadhToday,text,useAct,usePmLoad} from './parts';
+import {personText,text,useAct,usePmLoad} from './parts';
 import {PmCard,pmDay,pmMoment,usePmText} from './standardPm';
 import {PmFileBox,type PmUpload} from './PmFileBox';
-import {AgreementTermsFields} from './AgreementTermsFields';
-import {blankAgreementTerms,pmNumberText,pmScaled,pmValidNumber,type AgreementTerms} from './agreementDesign';
 import {HandoffEvidenceTask} from './HandoffEvidenceTask';
+import {ContractRequestEditor} from './ContractRequestEditor';
+import {ID_TYPE,UNIT_STATE as UNIT_STATE_WORDS} from './contractRequestWords';
+import {placeOf,placeText} from './PmPlaceField';
 import {PmPapersContext} from './papersDesign';
-import {buildingName as pieceBuildingName} from './properties/pieces';
 
 type Say=(ar:string,en:string)=>string;
 type W=[string,string];
@@ -57,10 +52,9 @@ type ListRow=Row&{id:string};
 
 const STAGE:Record<string,W>={under_legal_review:['تحت مراجعة الشؤون القانونية','Under legal review'],awaiting_owner:['بانتظار اعتماد المالك','Awaiting owner approval'],approved:['معتمد','Approved'],owner_declined:['رفض المالك','Owner declined']};
 const STEPS:W[]=[['تحت مراجعة الشؤون القانونية','Under legal review'],['بانتظار اعتماد المالك','Awaiting owner approval'],['معتمد','Approved']];
-export const UNIT_STATE:Record<string,W>={leased:['مؤجرة','Leased'],vacant_ready:['شاغرة جاهزة','Vacant and ready'],needs_preparation:['تحتاج تجهيز','Needs preparation']};
-const ID_TYPE:Record<string,W>={national_id:['هوية وطنية','National ID'],iqama:['إقامة','Iqama'],passport:['جواز سفر','Passport'],commercial_registration:['سجل تجاري','Commercial registration'],other:['أخرى','Other']};
+export const UNIT_STATE:Record<string,W>=UNIT_STATE_WORDS;
 const PAPER_KIND:Record<string,W>={contract:['عقد','Contract'],photo:['صورة','Photo'],document:['مستند','Document']};
-const MISSING:Record<string,W>={owner_phone:['جوال المالك','The owner’s mobile number'],owner_identity:['هوية المالك','The owner’s identity'],unit_lease:['عقد الإيجار الحالي (الوحدة مؤجرة)','The current lease (the unit is leased)'],unit_ready:['تسجيلها جاهزة بعد استلام المفاتيح','Marking it ready once the keys are with the office']};
+const MISSING:Record<string,W>={owner_phone:['جوال المالك','The owner’s mobile number'],owner_identity:['هوية المالك','The owner’s identity'],unit_details:['تفاصيل الوحدات المنشأة من الأعداد (الاسم والمساحة والحالة)','The details of the units made from the counts (name, area, state)'],unit_lease:['عقد الإيجار الحالي (الوحدة مؤجرة)','The current lease (the unit is leased)'],unit_ready:['تسجيلها جاهزة بعد استلام المفاتيح','Marking it ready once the keys are with the office']};
 
 const say=(words:Record<string,W>,key:unknown,isAr:boolean)=>words[String(key)]?.[isAr?0:1]??'—';
 const can=(row:Row|null|undefined):Can=>(row?.can??{}) as Can;
@@ -68,7 +62,6 @@ const list=(value:unknown)=>(Array.isArray(value)?value:[]) as Row[];
 const dataOf=(row:Row)=>(row.data??{}) as Row;
 const termsOf=(row:Row)=>(dataOf(row).terms??{}) as Row;
 const day=(value:unknown)=>text(value).slice(0,10);
-const isPhoto=(name:string)=>/\.(png|jpe?g|gif|webp|heic|heif|avif)$/i.test(name);
 export function requestStageTone(stage:unknown):StatusTone{return stage==='approved'?'success':stage==='owner_declined'?'quiet':'sand';}
 export function requestStageWord(row:Row,isAr:boolean){return say(STAGE,row.stage,isAr);}
 function buildingName(b:Row,isAr:boolean){return (isAr?text(b.name_ar)||text(b.name_en):text(b.name_en)||text(b.name_ar))||'—';}
@@ -107,183 +100,8 @@ export function ContractRequestList({rows,filtered,onOpen,limit,onLimitChange,so
 
 // ---------------------------------------------------------------- the editor
 
-interface OwnerDraft{kind:string;name_ar:string;name_en:string;phone:string;email:string;id_type:string;id_number:string;birth_date:string}
-interface BuildingDraft{key:string;mode:'new'|'registered';building_id:string;registered:Row|null;name_ar:string;name_en:string;building_number:string;city:string;district:string;address:string;areas:string;kept:Row[]}
-interface UnitDraft{key:string;building_key:string;label:string;unit_number:string;floor:string;area:string;bedrooms:string;unit_type:string;state:string}
-interface EditorDraft{base:number;ownerMode:'new'|'file';ownerParty:string;ownerLabel:string;owner:OwnerDraft;buildings:BuildingDraft[];units:UnitDraft[];starts_on:string;ends_on:string;terms:AgreementTerms;responsible:string;note:string;changeNote:string;contract:PmUpload|null;paper:PmUpload|null;requestKey:string;receipt:Row|null}
-
-function editorDraft(request:Row|undefined,isAr:boolean):EditorDraft{
- const d:Row=request?dataOf(request):{},o=(d.owner??{}) as Row,terms=(d.terms??{}) as Row,blank=blankAgreementTerms();
- return {base:Number(request?.version??0),ownerMode:request?.owner_party_id?'file':'new',ownerParty:text(request?.owner_party_id),ownerLabel:text(request?.owner),
-  owner:{kind:text(o.kind)||'person',name_ar:text(o.name_ar),name_en:text(o.name_en),phone:text(o.phone),email:text(o.email),id_type:text(o.id_type),id_number:text(o.id_number),birth_date:day(o.birth_date)},
-  buildings:list(d.buildings).map(b=>text(b.building_id)?{key:text(b.key),mode:'registered' as const,building_id:text(b.building_id),registered:{name_ar:text(b.name_ar),name_en:text(b.name_en),building_number:text(b.building_number),city:text(b.city),district:text(b.district)},name_ar:'',name_en:'',building_number:'',city:'',district:'',address:'',areas:'',kept:[]}:{key:text(b.key),mode:'new' as const,building_id:'',registered:null,name_ar:text(b.name_ar),name_en:text(b.name_en),building_number:text(b.building_number),city:text(b.city),district:text(b.district),address:text(b.address),areas:list(b.common_areas).map(c=>areaLabel(c,isAr)).filter(Boolean).join('\n'),kept:list(b.common_areas)}),
-  units:list(d.units).map(u=>({key:text(u.key),building_key:text(u.building_key),label:text(u.label),unit_number:text(u.unit_number),floor:text(u.floor),area:text(u.area),bedrooms:text(u.bedrooms),unit_type:text(u.unit_type),state:text(u.state)})),
-  starts_on:day(terms.starts_on)||(request?'':riyadhToday()),ends_on:day(terms.ends_on),
-  terms:request?{fee_basis:text(terms.fee_basis)||blank.fee_basis,fee_percent:text(terms.fee_percent),fee_fixed:text(terms.fee_fixed),vat_percent:text(terms.vat_percent),repair_limit:text(terms.repair_limit)||'0',reserve_amount:text(terms.reserve_amount)||'0',can_collect_rent:terms.can_collect_rent!==false,can_sign_leases:terms.can_sign_leases!==false,can_market:terms.can_market!==false}:blank,
-  responsible:text(request?.responsible_user_id),note:text(d.note),changeNote:'',contract:null,paper:null,requestKey:requestKey(),receipt:null};
-}
-const nextKey=(prefix:string,taken:string[])=>{let n=taken.length+1;while(taken.includes(prefix+n))n++;return prefix+n;};
-/** Shared facilities, one per line or separated by commas; a line that names a saved facility keeps it as it was. */
-function commonAreas(b:BuildingDraft):Row[]{
- const used=new Set<string>(),out:Row[]=[];
- for(const line of b.areas.split(/[\n,،]+/).map(value=>value.trim()).filter(Boolean)){
-  const kept=b.kept.find(c=>!used.has(text(c.key))&&(text(c.label_ar)===line||text(c.label_en)===line));
-  if(kept){used.add(text(kept.key));out.push(kept);}else out.push({label_ar:line,label_en:line});
- }
- const keys=new Set(out.map(c=>text(c.key)).filter(Boolean));let n=0;
- return out.map(c=>{if(text(c.key))return c;let key='';do key='area_'+(++n);while(keys.has(key));keys.add(key);return {key,...c};});
-}
-function requestBody(f:EditorDraft):Row{
- const o=f.owner,clean=(value:string)=>value.trim()||undefined;
- const data:Row={
-  ...(f.ownerMode==='new'?{owner:{kind:o.kind,name_ar:clean(o.name_ar),name_en:clean(o.name_en),phone:clean(o.phone),email:clean(o.email),id_type:o.id_type||undefined,id_number:clean(o.id_number),birth_date:o.birth_date||undefined}}:{}),
-  // A registered building travels as its id; the database stores its registered name and address back (20261205140000).
-  buildings:f.buildings.map(b=>b.mode==='registered'?{key:b.key,building_id:b.building_id}:({key:b.key,name_ar:clean(b.name_ar),name_en:clean(b.name_en),building_number:clean(b.building_number),city:clean(b.city),district:clean(b.district),address:clean(b.address),common_areas:commonAreas(b)})),
-  units:f.units.map(u=>({key:u.key,building_key:u.building_key||undefined,label:u.label.trim(),unit_number:clean(u.unit_number),floor:clean(u.floor),area:clean(pmNumberText(u.area)),bedrooms:clean(pmNumberText(u.bedrooms)),unit_type:clean(u.unit_type),state:u.state})),
-  terms:{...structuredClone(f.terms),starts_on:f.starts_on,ends_on:f.ends_on||null},note:f.note.trim()};
- return {data,owner_party_id:f.ownerMode==='file'?f.ownerParty:null,responsible_user_id:f.responsible||null,...(f.contract?{contract_file_id:f.contract.id}:{}),papers:f.paper?[{file_id:f.paper.id,kind:isPhoto(f.paper.name)?'photo':'document'}]:[]};
-}
-function draftProblem(f:EditorDraft,t:Say){
- if(f.ownerMode==='file'&&!f.ownerParty)return t('اختر المالك المسجل، أو اختر «مالك جديد» واكتب اسمه.','Choose the owner on file, or choose “New owner” and write their name.');
- if(!f.starts_on)return t('اختر تاريخ بدء الاتفاقية.','Choose the agreement’s start date.');
- if(f.ends_on&&f.ends_on<f.starts_on)return t('تاريخ الانتهاء قبل تاريخ البدء.','The end date is before the start date.');
- return '';
-}
-
-/** Choices the form asks for but a text box cannot hold: a new owner's identity type, each unit's state, each registered building. */
-function choicesMissing(f:EditorDraft){return (f.ownerMode==='new'&&!ID_TYPE[f.owner.id_type])||f.units.some(u=>!UNIT_STATE[u.state])||f.buildings.some(b=>b.mode==='registered'&&!b.building_id);}
-function draftBuildingName(b:BuildingDraft,isAr:boolean){const r=b.mode==='registered'?b.registered??{}:{name_ar:b.name_ar,name_en:b.name_en};return (isAr?text(r.name_ar)||text(r.name_en):text(r.name_en)||text(r.name_ar)).trim();}
-/** A visible label over the choice buttons (P7.7), marked when required, with its error under it after a save (P7.4). */
-function Choice({label,value,options,onChange,required=false,error}:{label:string;value:string;options:{value:string;label:string;disabled?:boolean}[];onChange:(value:string)=>void;required?:boolean;error?:string}){
- return <div className="standard-select-field" data-select-kind="choices"><span className="standard-select-field__label" aria-hidden="true">{label}{required&&<span aria-hidden="true"> *</span>}</span><ChoiceButtons label={label} value={value} options={options} onChange={onChange}/>{error&&<p className="standard-field__error" role="alert">{error}</p>}</div>;
-}
-function Part({title,remove,children}:{title:string;remove:ReactNode;children:ReactNode}){const id=useId();return <div className="pm-standard__card" role="group" aria-labelledby={id}><div className="pm-standard__head"><h3 id={id}>{title}</h3>{remove}</div><div className="pm-standard__form">{children}</div></div>;}
-
-/**
- * Creates a request (its first version) or saves a new version of one (P3.7: a long task is a page). Both send the
- * version to Legal by themselves. Typing is kept as a private draft when the person goes back (L4.4).
- */
-export function ContractRequestEditor({request,allowed,onClose,onSaved}:{request?:Row;allowed:()=>boolean;onClose:()=>void;onSaved:(id:string)=>void}){
- const {t,isAr}=usePmText(),api=useContext(PmApiContext),form=useStandardForm(),id=text(request?.id),key=request?'edit:'+id:'create';
- const [f,set,clear]=usePmMemoryDraft<EditorDraft>('contract-request-editor:'+key,()=>editorDraft(request,isAr));
- const [query,setQuery]=useState(''),[message,setMessage]=useState(''),[observed,setObserved]=useState<Row|null>(null),[uploads,setUploads]=useState<Record<string,boolean>>({}),act=useAct(),once=useRef(false),completed=useRef(false);
- const owners=usePmLoad(client=>f.ownerMode==='file'&&query.length>=2?client.parties({q:query}):Promise.resolve({total:0,parties:[] as Row[],can:{}}),[query,f.ownerMode]);
- const staff=usePmLoad(client=>client.staff(),[]),[tried,setTried]=useState(false);
- // The company's registered buildings, read once the form first needs them (a «Registered building» choice).
- const [wantBuildings,setWantBuildings]=useState(()=>f.buildings.some(b=>b.mode==='registered')),registered=usePmLoad(client=>wantBuildings?client.portfolio({}):Promise.resolve(null),[wantBuildings]);
- const busy=act.busy,uploading=Object.values(uploads).some(Boolean),frozen=busy||!!f.receipt;
- const change=(patch:Partial<EditorDraft>)=>{if(!frozen)set(old=>({...old,...patch}));};
- const owner=(patch:Partial<OwnerDraft>)=>{if(!frozen)set(old=>({...old,owner:{...old.owner,...patch}}));};
- const building=(index:number,patch:Partial<BuildingDraft>)=>{if(!frozen)set(old=>({...old,buildings:old.buildings.map((b,i)=>i===index?{...b,...patch}:b)}));};
- const unit=(index:number,patch:Partial<UnitDraft>)=>{if(!frozen)set(old=>({...old,units:old.units.map((u,i)=>i===index?{...u,...patch}:u)}));};
- const pending=(name:string)=>(value:boolean)=>setUploads(old=>old[name]===value?old:{...old,[name]:value});
- // A new version whose save has no reply is checked against the request: it is ours when it is the next version, by us, with our note.
- const mine=(current:Row)=>{const latest=list(current.versions)[0],actor=useAppStore.getState().currentUserId;return Number(current.version)===f.base+1&&!!latest&&Number(latest.version)===Number(current.version)&&text(latest.change_note).trim()===f.changeNote.trim()&&(latest.created_by as Person|null)?.id===actor;};
- const submit=async()=>{
-  if(once.current||f.receipt||!allowed())return false;
-  const fieldsReady=form.check();
-  if(!fieldsReady||choicesMissing(f)){setTried(true);if(fieldsReady)setMessage(t('بقيت اختيارات مطلوبة؛ تجدها معلَّمة تحت مربعاتها.','Some required choices are missing; they are marked under their boxes.'));return false;}
-  const problem=draftProblem(f,t);if(problem){setMessage(problem);return false;}
-  once.current=true;setMessage('');
-  try{
-   const body=requestBody(f);let saved:Row|null=null;
-   const ok=await act.act(async()=>{
-    if(!request)return api.contractRequestAction('create',{request_key:f.requestKey,...body});
-    try{return await api.contractRequestAction('edit',{id,expected_version:f.base,change_note:f.changeNote.trim(),...body});}
-    catch(reason){
-     if(refusalCode(reason)!=='stale')throw reason;
-     const current=await api.contractRequest(id);
-     if(mine(current))return {ok:true,id,version:current.version};
-     setObserved(current);
-     throw new UserFacingError(t('حفظ شخص آخر نسخة أحدث من هذا الطلب. راجعها أدناه؛ إدخالك ما زال هنا.','Someone saved a newer version of this request. Review it below; your entries are still here.'));
-    }
-   },value=>{saved=value as Row;});
-   if(!ok||!saved)return false;
-   const receipt:Row=saved;set(old=>({...old,receipt}));return true;
-  }finally{once.current=false;}
- };
- const finish=()=>{if(!f.receipt||completed.current)return;completed.current=true;const saved=request?id:text(f.receipt.id);clear();onSaved(saved);};
- const staffOptions=[{value:'',label:t('يُحدد لاحقاً','Choose later')},...(staff.data??[]).map(p=>({value:p.id,label:personText(p,isAr)||'—'}))];
- const current=request?.responsible as Person|null|undefined;
- if(current?.id&&!staffOptions.some(o=>o.value===current.id))staffOptions.push({value:current.id,label:personText(current,isAr)||'—'});
- const buildingOptions=[{value:'',label:t('بلا مبنى','No building')},...f.buildings.map((b,i)=>({value:b.key,label:draftBuildingName(b,isAr)||t('مبنى','Building')+' '+(i+1)}))];
- const registeredRows=((registered.data?.buildings??[]) as Row[]);
- const registeredOptions=(own:BuildingDraft)=>registeredRows.filter(row=>String(row.id)===own.building_id||!f.buildings.some(b=>b.key!==own.key&&b.mode==='registered'&&b.building_id===String(row.id))).map(row=>({value:String(row.id),label:pieceBuildingName(row,isAr)||'—',description:[text(row.number),text(row.city),text(row.district)].filter(Boolean).join(' · ')||undefined}));
- const draftKey='contract-request:'+key;
- return <TaskPage title={request?t('نسخة جديدة من','New version of')+' '+text(request.number):t('طلب تعاقد جديد','New contract request')} onClose={()=>{if(!busy){if(f.receipt)finish();else onClose();}}} closeBlocked={busy}
-  primary={{label:request?t('حفظ النسخة الجديدة','Save the new version'):t('إصدار العقد وإرساله للشؤون القانونية','Issue contract and send to Legal'),busy,result:f.receipt?'saved':undefined,onResultEnd:finish,
-   disabledReason:f.receipt?undefined:!allowed()?t('تحتاج صلاحية إدارة طلبات التعاقد.','Contract request management permission is required.'):uploading?t('انتظر اكتمال رفع الملفات.','Wait for the files to finish uploading.'):undefined,onClick:async()=>{await submit();}}}>
- <StandardForm form={form} className="pm-standard__form" onSubmit={()=>{void submit();}}>
- {act.error&&<RevealedFailureBanner message={act.error} attempt={act.attempt} onClose={act.clear} onRetry={async()=>{if(!await submit())throw new UserFacingError('');}}/>}
- {message&&<RevealedFailureBanner placement="in-place" message={message} attempt={1}/>}
- {observed&&<PmCard title={t('القراءة الحالية','Current read')}><p>{text(observed.number)} · {t('النسخة','Version')} <bdi>{text(observed.version)}</bdi></p>{!!text(list(observed.versions)[0]?.change_note)&&<p className="pm-standard__text">{t('ما الذي تغيّر','What changed')}: {text(list(observed.versions)[0]?.change_note)}</p>}
-  <Button tone="secondary" disabled={frozen} onClick={()=>{change({base:Number(observed.version)});setObserved(null);setMessage('');act.clear();}}>{t('متابعة إدخالي على النسخة','Continue my entries on version')} <bdi>{text(observed.version)}</bdi></Button></PmCard>}
- {f.receipt?<p role="status">{request?t('حُفظت النسخة الجديدة وأُرسلت إلى الشؤون القانونية.','The new version is saved and sent to Legal.'):t('صدر الطلب','The request is issued')+' '}{!request&&<bdi>{text(f.receipt.number)}</bdi>}{!request&&t(' وأُرسل إلى الشؤون القانونية.',' and sent to Legal.')}</p>:<fieldset disabled={frozen} className="pm-standard__form">
- <p className="pm-standard__note">{request?t('يُحفظ ما تغيّر نسخةً جديدة برقمها، وتُرسل إلى الشؤون القانونية تلقائياً. لا يُضاف شيء إلى الأشخاص أو الأملاك قبل اعتماد العقد.','Your changes are saved as a new numbered version and sent to Legal by themselves. Nothing is added to People or Properties before the contract is approved.'):t('يُحفظ الطلب نسخةً أولى ويُرسل إلى الشؤون القانونية تلقائياً. لا يُضاف شيء إلى الأشخاص أو الأملاك قبل اعتماد العقد؛ ما لا تعرفه الآن يمكن إكماله لاحقاً.','The request is saved as version 1 and sent to Legal by itself. Nothing is added to People or Properties before the contract is approved; what you do not know yet can be completed later.')}</p>
- {request&&<TextField label={t('ما الذي تغيّر','What changed')} value={f.changeNote} onChange={changeNote=>change({changeNote})} required textarea rows={3} maxLength={1000}/>}
- <PmCard title={t('المالك','Owner')}>
-  <Choice label={t('من المالك؟','Who is the owner?')} value={f.ownerMode} onChange={mode=>change({ownerMode:mode==='file'?'file':'new'})} options={[{value:'new',label:t('مالك جديد','New owner')},{value:'file',label:t('مالك مسجل','Owner on file')}]}/>
-  {f.ownerMode==='file'?<><SearchPicker noRecent label={t('المالك المسجل في الأشخاص','The owner in People')} value={f.ownerParty} valueLabel={f.ownerLabel} onSearch={setQuery} onChange={(ownerParty,option)=>change({ownerParty,ownerLabel:option.label})} options={(owners.data?.parties??[]).map(row=>({value:String(row.id),label:text(row.name)||'—'}))} placeholder={t('ابحث بحرفين على الأقل','Search with at least two characters')}/>
-   {owners.error&&<RevealedFailureBanner placement="in-place" message={owners.error} attempt={1} onRetry={owners.retry}/>}</>:<>
-   <Choice label={t('النوع','Kind')} value={f.owner.kind} onChange={kind=>owner({kind})} options={[{value:'person',label:t('شخص','Person')},{value:'organisation',label:t('جهة','Organisation')}]}/>
-   <FormRow><TextField label={t('الاسم بالعربية','Name in Arabic')} value={f.owner.name_ar} onChange={name_ar=>owner({name_ar})} dir="rtl" maxLength={160} validate={value=>value.trim()||f.owner.name_en.trim()?undefined:t('اكتب اسم المالك بالعربية أو الإنجليزية.','Write the owner’s name in Arabic or English.')}/>
-   <TextField label={t('الاسم بالإنجليزية','Name in English')} value={f.owner.name_en} onChange={name_en=>owner({name_en})} dir="ltr" maxLength={160}/></FormRow>
-   <FormRow><TextField label={t('الجوال','Mobile')} value={f.owner.phone} onChange={phone=>owner({phone})} type="tel" inputMode="tel" dir="ltr" maxLength={30}/>
-   <TextField label={t('البريد','Email')} value={f.owner.email} onChange={email=>owner({email})} inputMode="email" dir="ltr" maxLength={200}/></FormRow>
-   <Choice label={t('نوع الهوية','Identity type')} required value={f.owner.id_type} onChange={id_type=>owner({id_type})} options={Object.keys(ID_TYPE).map(value=>({value,label:say(ID_TYPE,value,isAr)}))} error={tried&&!ID_TYPE[f.owner.id_type]?t('اختر نوع هوية المالك.','Choose the owner’s identity type.'):undefined}/>
-   <FormRow><TextField label={t('رقم الهوية','Identity number')} value={f.owner.id_number} onChange={id_number=>owner({id_number})} dir="ltr" maxLength={40} required validate={value=>value.trim().length>=4?undefined:t('اكتب رقم الهوية، أربعة أحرف على الأقل.','Write the identity number, at least four characters.')}/>
-   <DatePicker label={t('تاريخ الميلاد (اختياري)','Date of birth (optional)')} value={f.owner.birth_date} onChange={birth_date=>owner({birth_date})} allowPast max={riyadhToday()} optional clearable/></FormRow></>}
- </PmCard>
- <PmCard title={t('المباني','Buildings')}>
-  {!f.buildings.length&&<p className="pm-standard__note">{t('لا مباني بعد. أضف المبنى الذي يضم الوحدات، أو اترك الوحدات بلا مبنى.','No buildings yet. Add the building the units are in, or leave the units without one.')}</p>}
-  {f.buildings.map((b,index)=><Part key={b.key} title={t('المبنى','Building')+' '+(index+1)} remove={<Button tone="quiet" icon={<icons.close/>} onClick={()=>{if(!frozen)set(old=>({...old,buildings:old.buildings.filter((_,i)=>i!==index),units:old.units.map(u=>u.building_key===b.key?{...u,building_key:''}:u)}));}}>{t('إزالة المبنى','Remove building')}</Button>}>
-   <Choice label={t('نوع المبنى','Building kind')} value={b.mode} onChange={mode=>{building(index,{mode:mode==='registered'?'registered':'new'});if(mode==='registered')setWantBuildings(true);}} options={[{value:'new',label:t('مبنى جديد','New building')},{value:'registered',label:t('مبنى مسجّل','Registered building')}]}/>
-   {b.mode==='registered'?<>
-    {registered.error&&<RevealedFailureBanner placement="in-place" message={registered.error+' '+t('ما زال «مبنى جديد» متاحاً.','“New building” is still available.')} attempt={1} onRetry={registered.retry}/>}
-    <SearchPicker noRecent label={t('المبنى المسجّل','Registered building')} value={b.building_id} valueLabel={draftBuildingName(b,isAr)||undefined} disabled={!registered.data} options={registeredOptions(b)} placeholder={registered.data?t('ابحث باسم المبنى أو رقمه','Search by building name or number'):registered.error?t('تعذرت قراءة المباني المسجّلة','The registered buildings could not be read'):t('جارٍ قراءة المباني المسجّلة…','Reading the registered buildings…')}
-     onChange={building_id=>{const row=registeredRows.find(x=>String(x.id)===building_id);building(index,{building_id,registered:row?{name_ar:text(row.name),name_en:text(row.name_en),building_number:text(row.number),city:text(row.city),district:text(row.district)}:null});}}/>
-    {tried&&!b.building_id&&<p className="standard-field__error" role="alert">{t('اختر المبنى المسجّل، أو اختر «مبنى جديد».','Choose the registered building, or choose “New building”.')}</p>}
-    {b.building_id&&b.registered&&<p className="pm-standard__text">{draftBuildingName(b,isAr)||'—'}{text(b.registered.building_number)?<> · {t('رقم المبنى','Building number')} <bdi>{text(b.registered.building_number)}</bdi></>:null}{[text(b.registered.city),text(b.registered.district)].filter(Boolean).length?' · '+[text(b.registered.city),text(b.registered.district)].filter(Boolean).join(isAr?'، ':', '):''}</p>}
-    <p className="pm-standard__note">{t('تُضاف وحدات هذا الطلب إلى المبنى المسجّل عند الاعتماد؛ لا يُنشأ مبنى جديد.','On approval this request’s units are added to the registered building; no new building is created.')}</p>
-   </>:<>
-   <FormRow><TextField label={t('اسم المبنى بالعربية','Building name in Arabic')} value={b.name_ar} onChange={name_ar=>building(index,{name_ar})} dir="rtl" maxLength={160} validate={value=>value.trim()||b.name_en.trim()?undefined:t('اكتب اسم المبنى بالعربية أو الإنجليزية.','Write the building’s name in Arabic or English.')}/>
-   <TextField label={t('اسم المبنى بالإنجليزية','Building name in English')} value={b.name_en} onChange={name_en=>building(index,{name_en})} dir="ltr" maxLength={160}/></FormRow>
-   <FormRow><TextField label={t('رقم المبنى','Building number')} value={b.building_number} onChange={building_number=>building(index,{building_number})} dir="ltr" maxLength={40}/><TextField label={t('المدينة','City')} value={b.city} onChange={city=>building(index,{city})} maxLength={80}/></FormRow>
-   <FormRow><TextField label={t('الحي','District')} value={b.district} onChange={district=>building(index,{district})} maxLength={80}/><TextField label={t('العنوان','Address')} value={b.address} onChange={address=>building(index,{address})} maxLength={300}/></FormRow>
-   <TextField textarea rows={3} label={t('المرافق المشتركة','Shared facilities')} hint={t('مرفق في كل سطر، أو افصل بينها بفواصل.','One per line, or separated by commas.')} value={b.areas} onChange={areas=>building(index,{areas})} maxLength={2000}/></>}
-  </Part>)}
-  <div className="pm-standard__actions"><Button tone="secondary" icon={<icons.plus/>} disabledReason={f.buildings.length>=20?t('يتسع الطلب لعشرين مبنى على الأكثر.','A request holds up to 20 buildings.'):undefined} onClick={()=>{if(!frozen)set(old=>({...old,buildings:[...old.buildings,{key:nextKey('b',old.buildings.map(b=>b.key)),mode:'new',building_id:'',registered:null,name_ar:'',name_en:'',building_number:'',city:'',district:'',address:'',areas:'',kept:[]}]}));}}>{t('إضافة مبنى','Add a building')}</Button></div>
- </PmCard>
- <PmCard title={t('الوحدات','Units')}>
-  {!f.units.length&&<p className="pm-standard__note">{t('لا وحدات بعد. يمكن حفظ الطلب دونها، لكن اعتماد العقد يحتاج وحدة واحدة على الأقل.','No units yet. The request can be saved without them, but approving the contract needs at least one unit.')}</p>}
-  {f.units.map((u,index)=><Part key={u.key} title={t('الوحدة','Unit')+' '+(index+1)+(u.label.trim()?' · '+u.label.trim():'')} remove={<Button tone="quiet" icon={<icons.close/>} onClick={()=>{if(!frozen)set(old=>({...old,units:old.units.filter((_,i)=>i!==index)}));}}>{t('إزالة الوحدة','Remove unit')}</Button>}>
-   <FormRow><TextField label={t('اسم الوحدة','Unit name')} value={u.label} onChange={label=>unit(index,{label})} maxLength={80} required validate={value=>value.trim()?undefined:t('اكتب اسم الوحدة، مثل «شقة 1».','Write the unit’s name, such as “Flat 1”.')}/>
-   <TextField label={t('رقم الوحدة','Unit number')} value={u.unit_number} onChange={unit_number=>unit(index,{unit_number})} dir="ltr" maxLength={40}/></FormRow>
-   <SelectField label={t('المبنى','Building')} value={u.building_key} options={buildingOptions} onChange={building_key=>unit(index,{building_key})}/>
-   <FormRow><TextField label={t('الدور','Floor')} value={u.floor} onChange={floor=>unit(index,{floor})} maxLength={20}/><TextField label={t('النوع','Type')} value={u.unit_type} onChange={unit_type=>unit(index,{unit_type})} maxLength={60}/></FormRow>
-   <FormRow><TextField label={t('المساحة م²','Area m²')} value={u.area} onChange={area=>unit(index,{area})} inputMode="decimal" dir="ltr" validate={value=>!pmNumberText(value)||(pmValidNumber(value,2,9999999900n)&&(pmScaled(value,2)??0n)>0n)?undefined:t('اكتب مساحة أكبر من صفر بالأمتار المربعة.','Write an area above zero in square metres.')}/>
-   <TextField label={t('غرف النوم','Bedrooms')} value={u.bedrooms} onChange={bedrooms=>unit(index,{bedrooms})} inputMode="numeric" dir="ltr" validate={value=>pmValidNumber(value,0,50n,true)?undefined:t('اكتب عدداً صحيحاً من 0 إلى 50.','Write a whole number from 0 to 50.')}/></FormRow>
-   <Choice label={t('حالة الوحدة','Unit state')} required value={u.state} onChange={state=>unit(index,{state})} options={Object.keys(UNIT_STATE).map(value=>({value,label:say(UNIT_STATE,value,isAr)}))} error={tried&&!UNIT_STATE[u.state]?t('اختر حالة الوحدة: مؤجرة، أو شاغرة جاهزة، أو تحتاج تجهيز.','Choose the unit’s state: leased, vacant and ready, or needs preparation.'):undefined}/>
-  </Part>)}
-  <div className="pm-standard__actions"><Button tone="secondary" icon={<icons.plus/>} disabledReason={f.units.length>=200?t('يتسع الطلب لمئتي وحدة على الأكثر.','A request holds up to 200 units.'):undefined} onClick={()=>{if(!frozen)set(old=>({...old,units:[...old.units,{key:nextKey('u',old.units.map(u=>u.key)),building_key:old.buildings.length===1?old.buildings[0]?.key??'':'',label:'',unit_number:'',floor:'',area:'',bedrooms:'',unit_type:'',state:''}]}));}}>{t('إضافة وحدة','Add a unit')}</Button></div>
- </PmCard>
- <PmCard title={t('شروط الاتفاقية','Agreement terms')}>
-  <FormRow keepTogether><DatePicker label={t('تبدأ','Starts')} value={f.starts_on} onChange={starts_on=>change({starts_on})} allowPast/><DatePicker label={t('تنتهي (اختياري)','Ends (optional)')} value={f.ends_on} onChange={ends_on=>change({ends_on})} min={f.starts_on||undefined} allowPast optional clearable/></FormRow>
-  <AgreementTermsFields value={f.terms} onChange={patch=>change({terms:{...f.terms,...patch}})}/>
- </PmCard>
- <PmCard title={t('المسؤولية والتقييم','Responsibility and assessment')}>
-  {staff.error&&<RevealedFailureBanner placement="in-place" message={staff.error} attempt={1} onRetry={staff.retry}/>}
-  <SelectField label={t('الموظف المسؤول','Responsible employee')} value={f.responsible} options={staffOptions} onChange={responsible=>change({responsible})}/>
-  <p className="pm-standard__note">{t('يدير الوحدات بعد الاعتماد، ويرى «جاهزية بدء الإدارة» في اليوم.','They manage the units after approval and see “Ready to start management” on Today.')}</p>
-  <TextField label={t('ملاحظة التقييم','Assessment note')} value={f.note} onChange={note=>change({note})} textarea rows={4} maxLength={2000}/>
- </PmCard>
- <PmCard title={t('الأوراق','Papers')}>
-  <PmFileBox draftKey={draftKey+':contract'} label={t('ملف العقد لهذه النسخة','Contract file for this version')} hint={t('ملف واحد اختياري؛ النسخة بلا ملف تظهر دون عقد مرفق.','One optional file; a version without one shows no attached contract.')} value={f.contract} onChange={contract=>change({contract})} onPending={pending('contract')} disabledReason={frozen?t('انتظر اكتمال الحفظ.','Wait for the save to finish.'):undefined}/>
-  <PmFileBox draftKey={draftKey+':paper'} label={t('صورة أو مستند المعاينة','Inspection photo or document')} hint={t('ملف واحد اختياري من المعاينة.','One optional file from the inspection.')} value={f.paper} onChange={paper=>change({paper})} onPending={pending('paper')} disabledReason={frozen?t('انتظر اكتمال الحفظ.','Wait for the save to finish.'):undefined}/>
- </PmCard>
- </fieldset>}
- </StandardForm></TaskPage>;
-}
+// The form lives in ContractRequestEditor.tsx (redesigned 6 Dec 2026); the record opens it for a new version.
+export {ContractRequestEditor} from './ContractRequestEditor';
 
 // ---------------------------------------------------------------- short tasks
 
@@ -412,11 +230,13 @@ function StartStep({id,step,done,allowed,description,onSaved}:{id:string;step:(t
 function StartChecklist({row,onSaved}:{row:Row;onSaved:(steps:Row)=>void}){
  const {t,isAr}=usePmText(),allowed=!!can(row).start,steps=(row.start_steps&&typeof row.start_steps==='object'?row.start_steps:{}) as Record<string,unknown>;
  const leased=list((row.result as Row|null)?.missing).filter(item=>item.item==='unit_lease').map(item=>text(item.label)).filter(Boolean);
+ // Units made from counts (owner decision 6 Dec 2026) get their real names, areas and states at inspection.
+ const counted=list((row.result as Row|null)?.missing).filter(item=>item.item==='unit_details').map(item=>text(item.label)).filter(Boolean);
  return <div className="pm-standard__form" role="group" aria-label={t('خطوات بدء الإدارة','Start steps')}>
   <p>{t('خطوات بدء الإدارة','Start steps')} · <StartStepsText done={startStepsDone(steps)}/></p>
   {!allowed&&<p className="pm-standard__note">{t('يضع هذه العلامات الموظف المسؤول أو مسؤول التعاقد.','The responsible employee or a contracts officer ticks these steps.')}</p>}
   {START_STEPS.map(step=><StartStep key={step.key} id={String(row.id)} step={step} done={steps[step.key]===true} allowed={allowed} onSaved={onSaved}
-   description={step.key==='leases'?leased.length?t('الوحدات المؤجرة','Leased units')+': '+leased.join(isAr?'، ':', '):t('لا وحدات مؤجرة في هذا الطلب.','No leased units in this request.'):undefined}/>)}
+   description={step.key==='inspection'&&counted.length?t('أكمل تفاصيل الوحدات المنشأة من الأعداد (الاسم والمساحة والحالة)','Complete the units made from the counts (name, area, state)')+': '+counted.join(isAr?'، ':', '):step.key==='leases'?leased.length?t('الوحدات المؤجرة','Leased units')+': '+leased.join(isAr?'، ':', '):t('لا وحدات مؤجرة في هذا الطلب.','No leased units in this request.'):undefined}/>)}
  </div>;
 }
 /** Today's «2 من 4»: from the row when the list carries the steps, otherwise from the request itself. */
@@ -480,7 +300,7 @@ export function ContractRequestRecord({id,onClose,onChanged,onOpenAgreement}:{id
   {plan.others.length>0&&<div className="pm-standard__actions">{plan.others.map(action=><Button key={action} tone="secondary" busy={action==='send'&&send.busy||action==='download'&&preparing} onClick={()=>run(action)}>{label(action)}</Button>)}</div>}
  </section>
  <PmCard title={t('المالك','Owner')}>{row.owner_party_id&&!text(o.name_ar)&&!text(o.name_en)?<p>{t('مالك مسجل في الأشخاص','Owner on file in People')}: {text(row.owner)||'—'}</p>:facts([
-  [t('الاسم بالعربية','Name in Arabic'),text(o.name_ar)||'—'],[t('الاسم بالإنجليزية','Name in English'),text(o.name_en)||'—'],[t('النوع','Kind'),o.kind==='organisation'?t('جهة','Organisation'):t('شخص','Person')],
+  [t('الاسم','Name'),[text(o.name_ar),text(o.name_en)].filter(Boolean).join(' / ')||'—'],[t('النوع','Kind'),o.kind==='organisation'?t('جهة','Organisation'):t('شخص','Person')],
   [t('الجوال','Mobile'),o.phone?<bdi>{phoneText(text(o.phone))}</bdi>:'—'],[t('البريد','Email'),o.email?<bdi>{text(o.email)}</bdi>:'—'],
   [t('الهوية','Identity'),o.id_type?<>{say(ID_TYPE,o.id_type,isAr)} <bdi>{text(o.id_number)}</bdi></>:'—'],[t('تاريخ الميلاد','Date of birth'),o.birth_date?pmDay(o.birth_date,language):'—']])}
   {!!text(d.note)&&<p className="pm-standard__text">{t('ملاحظة التقييم','Assessment note')}: {text(d.note)}</p>}</PmCard>
@@ -489,9 +309,16 @@ export function ContractRequestRecord({id,onClose,onChanged,onOpenAgreement}:{id
    {key:'name',label:t('المبنى','Building'),kind:'text',primary:true,phone:'title',value:b=>buildingName(b,isAr)},
    {key:'building_number',label:t('رقم المبنى','Building number'),kind:'text',phone:'fact',value:b=>text(b.building_number)||'—'},
    {key:'kind',label:t('النوع','Kind'),kind:'text',phone:'fact',value:b=>text(b.building_id)?t('مبنى مسجّل','Registered building'):t('مبنى جديد','New building')},
-   {key:'place',label:t('المكان','Place'),kind:'text',phone:'fact',value:b=>[text(b.city),text(b.district),text(b.address)].filter(Boolean).join(isAr?'، ':', ')||'—'},
+   {key:'place',label:t('المكان','Place'),kind:'text',phone:'fact',value:b=>[placeText(placeOf(b),isAr),text(b.address)].filter(Boolean).join(isAr?' · ':' · ')||'—'},
+   {key:'pin',label:t('على الخريطة','On the map'),kind:'text',phone:false,value:b=>text(b.latitude)&&text(b.longitude)?t('نعم','Yes'):'—'},
    {key:'areas',label:t('المرافق المشتركة','Shared facilities'),kind:'text',phone:'fact',value:b=>list(b.common_areas).map(c=>areaLabel(c,isAr)).filter(Boolean).join(isAr?'، ':', ')||'—'}]}/>
-  <DataList<ListRow> {...lists('units')} rows={list(d.units).map((u,index)=>({...u,id:text(u.key)||String(index)}))} empty={{text:t('لا وحدات في هذه النسخة؛ يحتاج الاعتماد وحدة واحدة على الأقل.','No units in this version; approval needs at least one.')}} columns={[
+  {list(d.unit_counts).length>0&&<DataList<ListRow> {...lists('counts')} rows={list(d.unit_counts).map((c,index)=>({...c,id:text(c.key)||String(index)}))} empty={{text:''}} columns={[
+   {key:'unit_type',label:t('أعداد الوحدات','Unit counts'),kind:'text',primary:true,phone:'title',value:c=>text(c.unit_type)||'—'},
+   {key:'count',label:t('العدد','Count'),kind:'number',phone:'fact'},
+   {key:'area',label:t('المساحة م²','Area m²'),kind:'text',phone:'fact',value:c=>text(c.area_from)&&text(c.area_to)&&text(c.area_from)!==text(c.area_to)?text(c.area_from)+' – '+text(c.area_to):text(c.area_from)||text(c.area_to)||'—'},
+   {key:'building',label:t('المبنى','Building'),kind:'text',phone:'fact',value:c=>{const b=buildings.find(x=>x.key===c.building_key);return b?buildingName(b,isAr):'—';}},
+   {key:'notes',label:t('ملاحظات','Notes'),kind:'text',phone:false,value:c=>text(c.notes)||'—'}]}/>}
+  {(!list(d.unit_counts).length||list(d.units).length>0)&&<DataList<ListRow> {...lists('units')} rows={list(d.units).map((u,index)=>({...u,id:text(u.key)||String(index)}))} empty={{text:t('لا وحدات في هذه النسخة؛ يحتاج الاعتماد وحدة واحدة على الأقل.','No units in this version; approval needs at least one.')}} columns={[
    {key:'label',label:t('الوحدة','Unit'),kind:'text',primary:true,phone:'title',value:u=>text(u.label)||'—'},
    {key:'building',label:t('المبنى','Building'),kind:'text',phone:'fact',value:u=>{const b=buildings.find(x=>x.key===u.building_key);return b?buildingName(b,isAr):t('بلا مبنى','No building');}},
    {key:'unit_number',label:t('رقم الوحدة','Unit number'),kind:'text',phone:false,value:u=>text(u.unit_number)||'—'},
@@ -499,7 +326,7 @@ export function ContractRequestRecord({id,onClose,onChanged,onOpenAgreement}:{id
    {key:'area',label:t('المساحة م²','Area m²'),kind:'number',phone:'fact'},
    {key:'bedrooms',label:t('غرف النوم','Bedrooms'),kind:'number',phone:false},
    {key:'unit_type',label:t('النوع','Type'),kind:'text',phone:false,value:u=>text(u.unit_type)||'—'},
-   {key:'state',label:t('الحالة','State'),kind:'status',phone:'chip',value:u=>({label:say(UNIT_STATE,u.state,isAr),tone:u.state==='vacant_ready'?'success':'sand'})}]}/>
+   {key:'state',label:t('الحالة','State'),kind:'status',phone:'chip',value:u=>({label:say(UNIT_STATE,u.state,isAr),tone:u.state==='vacant_ready'?'success':'sand'})}]}/>}
  </PmCard>
  <PmCard title={t('شروط الاتفاقية','Agreement terms')}>{facts([
   [t('تبدأ','Starts'),pmDay(terms.starts_on,language)],[t('تنتهي','Ends'),terms.ends_on?pmDay(terms.ends_on,language):t('مفتوحة','Open-ended')],

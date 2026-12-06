@@ -6,6 +6,8 @@ import {useAppStore} from '@/stores/appStore';
 import {StandardForm,TextField,Tick,useStandardForm} from '@/components/ui/standard/Field';
 import {DatePicker} from '@/components/ui/standard/DatePicker';
 import {SearchPicker} from '@/components/ui/standard/SearchPicker';
+import {icons} from '@/components/ui/standard/icons';
+import {PmNewPerson} from './PmNewPerson';
 import {TaskPage} from '@/components/ui/standard/TaskPage';
 import {Button} from '@/components/ui/standard/Button';
 import {RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';
@@ -20,6 +22,8 @@ interface Draft{number:string;starts_on:string;ends_on:string;notes:string;owner
 export function AgreementEditor({agreement,allowed,onClose,onSaved,onUnavailable,onReadCurrent}:{agreement?:Row;onUnavailable?:()=>void;onReadCurrent?:(row:Row)=>void;allowed:()=>boolean;onClose:()=>void;onSaved:(id:string)=>void}){
  const {t}=usePmText(),api=useContext(PmApiContext),form=useStandardForm(),key=agreement?'terms:'+agreement.id:'create',initial=():Draft=>({number:'',starts_on:riyadhToday(),ends_on:'',notes:'',owner:'',ownerLabel:'',units:[],terms:blankAgreementTerms(),effective_from:riyadhToday(),source:agreement?agreementSource(agreement):'',receipt:null}),[f,set,clear]=usePmMemoryDraft<Draft>('agreement-editor:'+key,initial),[query,setQuery]=useState(''),[message,setMessage]=useState(''),[observed,setObserved]=useState<Row|null>(null),inspect=useAct(),once=useRef(false),completed=useRef(false);
  const owners=usePmLoad(client=>!agreement&&query.length>=2?client.parties({q:query}):Promise.resolve({total:0,parties:[],can:{}}),[query]),units=usePmLoad(client=>!agreement?client.portfolio({}):Promise.resolve(null),[!!agreement]);
+ // A new owner is added in a pop-up on this page and picked at once (owner brief 6 Dec 2026), not by leaving for People.
+ const [newPerson,setNewPerson]=useState(false);
  const command=usePmReceipt<Row>('agreement-editor:'+key,allowed,row=>set(old=>({...old,receipt:row})),reason=>{if(pmRecordReadLost(reason))onUnavailable?.();},value=>onReadCurrent?.(value as Row)),busy=command.busy||inspect.busy,frozen=command.uncertain||!!f.receipt;
  const change=(patch:Partial<Draft>)=>{if(!busy&&!frozen)set(old=>({...old,...patch}));};
  const submit=async()=>{
@@ -54,6 +58,8 @@ export function AgreementEditor({agreement,allowed,onClose,onSaved,onUnavailable
  <DatePicker label={t('تنتهي (اختياري)','Ends (optional)')} value={f.ends_on} onChange={ends_on=>change({ends_on})} min={f.starts_on} allowPast optional/>
  <SearchPicker noRecent label={t('المالك الذي يوقّع','The owner who signs')} value={f.owner} valueLabel={f.ownerLabel} onSearch={setQuery} onChange={(owner,option)=>change({owner,ownerLabel:option.label})} options={(owners.data?.parties??[]).map(row=>({value:String(row.id),label:String(row.name??'')}))} placeholder={t('ابحث بحرفين على الأقل','Search with at least two characters')}/>
  {owners.error&&<RevealedFailureBanner placement="in-place" message={owners.error} attempt={1} onRetry={owners.retry}/>}
+ {!agreement&&<div className="pm-standard__actions"><Button tone="quiet" icon={<icons.plus/>} aria-haspopup="dialog" onClick={()=>setNewPerson(true)}>{t('المالك ليس في الأشخاص؟ أضفه هنا','Owner not in People? Add them here')}</Button></div>}
+ {newPerson&&<PmNewPerson onClose={()=>setNewPerson(false)} onSaved={person=>{setNewPerson(false);change({owner:person.id,ownerLabel:person.label});}}/>}
  <PmCard title={t('الوحدات المشمولة','Units covered')}>{units.error&&<RevealedFailureBanner placement="in-place" message={units.error} attempt={1} onRetry={units.retry}/>}{units.data&&<p className="pm-standard__note">{t('الوحدات المحمّلة','Loaded units')}: <bdi>{units.data.units.length}</bdi> {t('من','of')} <bdi>{units.data.total}</bdi>. {t('تُظهر هذه القراءة حتى 200 وحدة.','This read shows up to 200 units.')}</p>}{units.data?.units.map(unit=><Tick key={unit.id} label={unit.label} checked={f.units.includes(unit.id)} onChange={checked=>change({units:checked?[...f.units,unit.id]:f.units.filter(id=>id!==unit.id)})}/>)}</PmCard>
  <TextField label={t('ملاحظات','Notes')} value={f.notes} onChange={notes=>change({notes})} textarea maxLength={2000}/></>}
  <AgreementTermsFields value={f.terms} onChange={patch=>change({terms:{...f.terms,...patch}})}/></fieldset>}

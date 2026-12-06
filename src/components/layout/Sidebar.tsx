@@ -56,6 +56,7 @@ import type { LucideProps } from 'lucide-react';
 import { useAccessStore } from '@/lib/access/useAccess';
 import { useSettingsGroups } from '@/pages/Settings/useSettingsGroups';
 import { isPortalAccount } from '@/lib/propertyManagement/portalAccount';
+import { PmSidebarSections, usePmTabsMode } from '@/pages/PropertyManagement/pmTabsMode';
 
 const ICON_MAP: Record<string, ComponentType<LucideProps>> = {
   users: Users,
@@ -161,6 +162,7 @@ export default function Sidebar({ mobileOpen = false, onMobileClose }: SidebarPr
   const sidebarHidden = (modelId: string) => isModelSidebarHidden(currentUserId, users, profiles, modelId, previewProfileId);
   // Per-profile gate for the custom Sales Operations pages (not models).
   const canPage = (pageId: string) => canAccessPage(currentUserId, users, profiles, pageId, previewProfileId);
+  const pmTabsMode = usePmTabsMode();
 
   // Helpers to sort by the optional `order` field, with a stable fallback
   // to the array position for records that haven't been assigned an order yet.
@@ -319,8 +321,8 @@ export default function Sidebar({ mobileOpen = false, onMobileClose }: SidebarPr
             const Icon = pg.icon;
             const label = isAr ? pg.label_ar : pg.label_en;
             return (
+              <div key={pg.id}>
               <NavLink
-                key={pg.id}
                 to={pg.route}
                 className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
                 title={railCollapsed ? label : undefined}
@@ -328,6 +330,9 @@ export default function Sidebar({ mobileOpen = false, onMobileClose }: SidebarPr
                 <Icon size={20} />
                 {!railCollapsed && <span>{label}</span>}
               </NavLink>
+              {/* Hide tabs (Property management): its sections are listed here instead of across the page. */}
+              {pg.id === 'property_management' && pmTabsMode === 'sidebar' && !railCollapsed && <PmSidebarSections isAr={isAr} onNavigate={onMobileClose} />}
+              </div>
             );
           })}
 

@@ -660,12 +660,30 @@ async function checkPmContractRequests(page,origin,width,lang){
  await record('cr-4','CR-0004');await checkBasics(page,label+'-declined',width,0);
  await task().getByText(/SYNTHETIC: the owner chose another office/).first().waitFor();
  await visit('&pm-agreements-x-requesting=new');await task().getByRole('button',{name:t('Issue contract and send to Legal','إصدار العقد وإرساله للشؤون القانونية'),exact:true}).first().waitFor();await checkBasics(page,label+'-new',width,1);
+ // The redesigned form (owner brief 6 Dec 2026): Send lists what is missing in a pop-up and jumps to the box; no asterisks.
+ if(await task().locator('.standard-field__label :text-is("*"), label:has-text("*")').count())throw new Error(label+': the new-request form still marks required boxes with an asterisk');
+ await task().getByRole('button',{name:t('Issue contract and send to Legal','إصدار العقد وإرساله للشؤون القانونية'),exact:true}).first().click();
+ await overlay().getByRole('heading',{name:t('Some details are still needed','بقيت تفاصيل مطلوبة'),exact:true}).waitFor();await checkBasics(page,label+'-missing',width,2);
+ if((await calls('create')).length)throw new Error(label+': an incomplete request was sent');
+ await overlay().getByRole('button',{name:t('Go to the first one','الذهاب إلى أولها'),exact:true}).click();await overlay().waitFor({state:'hidden'});
+ await page.locator('[data-flagged="true"]').first().waitFor();
+ // Owners already in People are offered while the name is typed; picking one links them.
+ await task().getByRole('combobox',{name:t('Name','الاسم'),exact:true}).fill('SYNTHETIC');await task().getByRole('option',{name:/SYNTHETIC owner/}).click();
+ await task().getByText(t('In People','مسجّل في الأشخاص'),{exact:true}).waitFor();
+ // A building's place: one cascading box, and the map pop-up whose search places the pin.
+ await task().getByRole('button',{name:t('Add a building','إضافة مبنى'),exact:true}).first().click();
+ await task().getByRole('button',{name:t('Pick on map','اختيار على الخريطة'),exact:true}).click();
+ await overlay().getByRole('textbox',{name:t('Search a district, road or landmark','ابحث عن حي أو شارع أو معلم'),exact:true}).fill(t('Malqa','الملقا'));
+ await overlay().getByRole('option',{name:new RegExp(t('Al Malqa','حي الملقا'))}).click();await overlay().getByText(/24\.81\d+, 46\.61\d+/).first().waitFor();await checkBasics(page,label+'-map',width,2);
+ await overlay().getByRole('button',{name:t('Use this location','استخدام هذا الموقع'),exact:true}).click();await overlay().waitFor({state:'hidden'});
+ await task().getByRole('button',{name:t('Move the pin','تغيير الدبوس'),exact:true}).waitFor();
+ await task().getByRole('radio',{name:t('Unit details','تفاصيل الوحدات'),exact:true}).waitFor();
  for(const status of ['loading','empty','failed','no-access']){await visit('&status='+status);if(status==='loading')await page.locator('.standard-loading').first().waitFor();if(status==='failed')await page.getByRole('button',{name:t('Try again','إعادة المحاولة'),exact:true}).first().waitFor();await checkBasics(page,label+'-'+status,width,status==='empty'?1:0);}
  await record('cr-2','CR-0002','&negotiate=no');await checkBasics(page,label+'-property-manager',width,0);
  if(await page.getByRole('button',{name:t('Upload the signed copy','رفع العقد الموقّع'),exact:true}).count())throw new Error(label+': the Property manager was offered the signed upload');
  await record('cr-2','CR-0002');const written=await page.evaluate(async()=>{const m=await import('/src/lib/propertyManagement/contractDocument.ts');return Object.keys(m);});
  if(!written.length)throw new Error(label+': the contract writer is missing');
- console.log('ok '+label+': requests view main button, stage next steps (0/1 main), signed upload then approval written once each, start step saved, decline reason, new-request form, four states, Property manager without negotiation');
+ console.log('ok '+label+': requests view main button, stage next steps (0/1 main), signed upload then approval written once each, start step saved, decline reason, new-request form (no asterisks, missing-fields pop-up and jump, owner suggestion, map pick by search, unit modes), four states, Property manager without negotiation');
 }
 
 async function checkPmPeopleIdentity(page,origin,width,lang){

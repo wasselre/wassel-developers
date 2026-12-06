@@ -1,0 +1,12 @@
+/* The pop-up that lists what a save still needs, and the mark on the box it jumps to. */
+.standard-missing-fields__lead { margin:0 0 var(--standard-space-12); }
+.standard-missing-fields__list { display:grid; gap:var(--standard-space-8); margin:0; padding:0; list-style:none; }
+.standard-missing-fields__item { display:flex; align-items:center; gap:var(--standard-space-12); width:100%; min-height:52px; padding:var(--standard-space-8) var(--standard-space-12); border:1px solid var(--standard-border-30); border-radius:var(--standard-radius-12); background:var(--standard-white); color:var(--standard-shade); font:inherit; font-size:var(--standard-text-16); text-align:start; cursor:pointer; }
+.standard-missing-fields__item:hover { background:var(--standard-cream); }
+.standard-missing-fields__item:focus-visible { outline:2px solid var(--standard-copper); outline-offset:2px; }
+.standard-missing-fields__item > svg { flex:0 0 20px; width:20px; height:20px; color:var(--standard-danger); }
+.standard-missing-fields__item > svg:last-child { color:var(--standard-copper); }
+.standard-missing-fields__text { display:grid; flex:1; min-width:0; }
+.standard-missing-fields__text > span { font-weight:var(--standard-weight-bold); overflow-wrap:anywhere; }
+.standard-missing-fields__text > small { font-size:var(--standard-text-14); color:var(--standard-earth); }
+[data-flagged='true'] { border-radius:var(--standard-radius-12); outline:2px solid var(--standard-danger); outline-offset:4px; background:var(--standard-danger-surface); }

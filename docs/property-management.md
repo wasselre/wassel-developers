@@ -255,9 +255,57 @@ in the system yet. Migration `20261205140000_pm_contract_requests.sql`; database
   with entity `contract_request`; `pm_entity_visible` decides who opens them, as for every other
   property row.
 
+### The redesigned form, places and unit counts (2026-12-06)
+
+The owner's brief of 6 Dec 2026 (the CEO found the form stretched, tall and dated) reshaped the
+form (`ContractRequestEditor.tsx`) without changing what approval writes:
+
+- **Owner**: one name box (Arabic letters go to `name_ar`, anything else to `name_en`; an untouched
+  name keeps both saved spellings). Typing the mobile, the name or the email offers people already in
+  People (`app_pm_parties` search); picking one sends `owner_party_id`. A new owner's identity is not
+  asked up front: if it is missing at Send, a pop-up asks for it (the database still requires it).
+- **Missing details**: no asterisks. Send lists what is missing in a pop-up (`MissingFields`), and
+  each line scrolls to its box, focuses it and marks it until it changes.
+- **Buildings**: one name box; the place is one cascading box (country → region → city → district)
+  read from the company's reference geography through `app_pm_places`, and «Pick on map» opens a
+  MapLibre map over Esri's basemap in Wassel's colours (`src/lib/map/esriBasemap.ts`, as in Wassel's
+  CRM; key `VITE_ARCGIS_API_KEY`, Cloud Build `_ARCGIS_API_KEY_SECRET`; without a key Esri's public
+  World Street Map serves previews). A tap, a dragged pin or a search result saves the latitude and
+  longitude (6 decimals) and fills the place from the district outline under the pin
+  (`app_pm_place_at`, over `district_for_point`), with the nearest named road or landmark within
+  500 m for the address; no paid address lookup is used. Shared facilities are one multi-choice list
+  (the usual ones, the company's own and any added from inside the list).
+- **Units**: «Unit counts» (rows of type, count 1-200, area from-to, notes; up to 30 rows, 200 units)
+  or «Unit details» (one compact row per unit with its building). On approval each count row becomes
+  that many units named by type and number («شقة 1»…), vacant and needing preparation, with the area
+  only when the row gave one size; "unit details" is listed to complete, and the start step «Units
+  inspected» names them (owner decision 6 Dec 2026: details matter later, not at contract stage).
+- **Terms**: the start date, then a length (6 months, 1 year, 2 years, another end date, or none)
+  instead of an end-date picker; a year from 6 December ends on 5 December. The fee basis is a list
+  and the office's three duties (collect rent, sign leases, market the units) are one multi-choice
+  box, saved as the same three switches.
+- **Papers**: the contract for this version and the inspection photo or document side by side, each
+  titled.
+- **Approval**: the pin goes to the new building (`app_pm_buildings.latitude/longitude`); the request
+  keeps the picked place's ids and both spellings under `place` (migration
+  `20261206120000_pm_contract_request_places.sql`).
+- **Places for Property management**: `app_pm_places` and `app_pm_place_at` answer whoever holds
+  `pm.requests.manage` or `pm.properties.manage`, so a property employee needs no Projects &
+  Inventory `geo.view` (docs/geography.md).
+- **Adding a person from a form**: «New agreement» adds an owner who is not in People in a pop-up on
+  the same page (`PmNewPerson`); a unit's ownership share adds one by name from inside its list.
+- **Agreements tab**: «New contract request» is the main button; «New agreement» stays, as a quiet
+  button for units already on file (a renewal), until a request can pick existing units.
+
+**Owner's design exceptions, scoped to the New contract request form** (6 Dec 2026, through the CEO
+meeting brief; recorded per AGENTS.md): choices of two to seven are dropdown lists instead of choice
+buttons (P4.1, P7.3) — except the building kind and the units mode, which switch what the form shows;
+boxes sit three or four to a row on a wide computer (P7.5 says two); required boxes carry no asterisk,
+and Send lists what is missing in a pop-up instead.
+
 ## Screens
 
-`/property-management/:section` (`src/pages/PropertyManagement/`), one sidebar row. Sections: Today, Properties, People, Management agreements, Leasing and leases, Rent, Property finance («مالية الأملاك», Property Management's own ledger, named apart from the Finance workspace), Maintenance, Ejar, Import, Settings. Each opens by its own key (`pm_*` in `PAGE_GRANTS`) and shows only the actions the role holds. `/property-portal` is the portal. Rent and Finance say they are off until the switch is on.
+`/property-management/:section` (`src/pages/PropertyManagement/`), one sidebar row. «Show tabs / Hide tabs» (top of the section bar; `pmTabsMode.tsx`, kept per person on the device): hidden, the sections are listed under «Property management» in the side menu and no tab bar is drawn, so each page starts at the top. Sections: Today, Properties, People, Management agreements, Leasing and leases, Rent, Property finance («مالية الأملاك», Property Management's own ledger, named apart from the Finance workspace), Maintenance, Ejar, Import, Settings. Each opens by its own key (`pm_*` in `PAGE_GRANTS`) and shows only the actions the role holds. `/property-portal` is the portal. Rent and Finance say they are off until the switch is on.
 
 Every screen reads and writes through `PmApi` (`src/lib/propertyManagement/api.ts`), one RPC per method, provided by `PmApiContext`. The preview, `property-management-preview.html` (`src/dev/propertyManagementPreview.tsx`), injects an in-memory API with synthetic data; `?section=`, `?lang=ar|en` and `?rent=0|1` switch what it shows, and `?assignee=1` shows a repair's assignee with no maintenance keys. Part 2's repairs: "Broken window" is the company's (with Procurement), "Cracked tile" is on the warranty, "Broken blind" is the tenant's (charge it with `?rent=1`); agreements MA-002 and MA-003 wait for Legal and show the D-2 refusal; the contractor in People links to the shared list. In the preview a building named "Narjis" or numbered B1, and a unit named or numbered 12, look like ones on file.
 

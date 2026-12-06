@@ -8,6 +8,7 @@ import { PageTop } from '@/components/ui/standard/PageTop';
 import { UndoProvider } from '@/components/ui/standard/UndoProvider';
 import { useShellPage } from '@/components/layout/shellTrail';
 import { PmApiContext, type PmApi } from '@/lib/propertyManagement/api';
+import { PmTabsToggle, usePmTabsMode } from '@/pages/PropertyManagement/pmTabsMode';
 import { setPreviewService } from '@/lib/services';
 import RecordFormPage from '@/pages/Records/RecordFormPage';
 import RecordListPage from '@/pages/Records/RecordListPage';
@@ -226,6 +227,7 @@ function Body() {
   const ar = lang === 'ar';
   const narrow = useNarrowScreen();
   const workspace = tabsFor(pathname, ar);
+  const pmMode = usePmTabsMode(), pmWorkspace = pathname.startsWith('/property-management');
   const sample = <p className="design-shell__sample">{ar ? 'محتوى القسم التجريبي' : 'Sample section content'}</p>;
   if (screen === 'whatsapp') {
     // A full-height screen: the WhatsApp inbox fills what is left of the viewport under the bars. The stand-in carries
@@ -260,7 +262,8 @@ function Body() {
     // data-tabs: the section names in order, so the rendered check can tell whether one more would have fit.
     return (
       <div data-tabs={JSON.stringify(workspace.tabs.map((tab) => tab.label))}>
-        <WorkspaceFrame label={workspace.label} tabs={workspace.tabs} active={active} tools={workspace.tools}>{sample}</WorkspaceFrame>
+        {/* Property management carries its Show tabs / Hide tabs switch, as PropertyWorkspace does. */}
+        <WorkspaceFrame label={workspace.label} tabs={workspace.tabs} active={active} tools={pmWorkspace ? <PmTabsToggle isAr={ar} mode={pmMode} /> : workspace.tools} bar={!pmWorkspace || pmMode === 'tabs'}>{sample}</WorkspaceFrame>
       </div>
     );
   }

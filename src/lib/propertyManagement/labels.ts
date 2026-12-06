@@ -568,6 +568,8 @@ const MORE_ERRORS: Words = {
   file_required: ['أرفق الملف.', 'Attach the file.'],
   request_start_step: ['اختر خطوة البدء وهل تمت.', 'Choose a start step and whether it is done.'],
   rules_contract_clauses: ['البنود القياسية نص لا يتجاوز 20,000 حرف.', 'The standard clauses are text of up to 20,000 characters.'],
+  request_unit_counts: ['لكل صف نوع وحدة، وعدد من 1 إلى 200، ومساحة من وإلى إن عُرفت.', 'Give each row a unit type, a count from 1 to 200 and, if known, an area from and to.'],
+  place_level: ['اختر دولة أو منطقة أو مدينة أو حياً.', 'Choose a country, region, city or district.'],
 };
 
 /** What any refusal without its own words says: what went wrong, what is safe, what to do. */

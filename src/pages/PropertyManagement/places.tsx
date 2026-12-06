@@ -91,10 +91,13 @@ export function placeTaskSearch(search:string):string{
  * Settings shows to anyone holding one of its cards' keys; each card shows by its own key (coordinator, 2026-12-06, Q4).
  * That grants nothing: these people had a section for this work before.
  */
-/** Today opens for its own key or the agreement key: the agreement cards are on it (PmTodayWorkspace). */
+/**
+ * Today opens for the key of any of its cards (coordinator, 2026-12-06, the Q4 rule): its feed and money (pm.today.view),
+ * «اتفاقيات بانتظار الاعتماد» (pm.agreements.view) or «طلبات التعاقد» (pm.requests.view). Each card checks its own key.
+ */
 export function useTodayPlace():boolean{
- const today=useCanAccessPage('pm_today'),agreements=useCanAccessPage('pm_agreements');
- return today||agreements;
+ const today=useCanAccessPage('pm_today'),agreements=useCanAccessPage('pm_agreements'),requests=useHas('property','pm.requests.view');
+ return today||agreements||requests;
 }
 
 export function useSettingsPlace():boolean{
@@ -142,16 +145,17 @@ function NewAgreement(){
   onSaved={id=>{notifyPlaceChange();navigate(withExtras(['pm-agreements-x-adding'],{'pm-agreements-x-record':id},true),{replace:true,state:location.state});}}/>;
 }
 
+// Contract requests follow their own key, as their database reads do (pm.requests.view; coordinator, 2026-12-06).
 function ContractRequestTask({id}:{id:string}){
- const {t}=usePmText(),navigate=useNavigate(),location=useLocation(),allowed=useCanAccessPage('pm_agreements'),requests=useHas('property','pm.requests.view'),close=useCloseExtras(['pm-agreements-x-request']);
- if(!allowed||!requests)return <Refused>{t('فتح طلب التعاقد يحتاج صلاحيتي «عرض اتفاقيات الإدارة» و«عرض طلبات التعاقد»، ويمنحهما مسؤول مساحة العمل من إعدادات الأدوار.','Opening the contract request needs the “See management agreements” and “See contract requests” permissions, which a workspace administrator grants in Roles settings.')}</Refused>;
+ const {t}=usePmText(),navigate=useNavigate(),location=useLocation(),requests=useHas('property','pm.requests.view'),close=useCloseExtras(['pm-agreements-x-request']);
+ if(!requests)return <Refused>{t('فتح طلب التعاقد يحتاج صلاحية «عرض طلبات التعاقد»، ويمنحها مسؤول مساحة العمل من إعدادات الأدوار.','Opening the contract request needs the “See contract requests” permission, which a workspace administrator grants in Roles settings.')}</Refused>;
  return <ContractRequestRecord id={id} onClose={close} onChanged={notifyPlaceChange}
   onOpenAgreement={agreement=>navigate(withExtras(['pm-agreements-x-request'],{'pm-agreements-x-record':agreement},true),{replace:true,state:location.state})}/>;
 }
 
 function NewContractRequest(){
- const {t}=usePmText(),navigate=useNavigate(),location=useLocation(),allowed=useCanAccessPage('pm_agreements'),requests=useHas('property','pm.requests.view'),manage=useHas('property','pm.requests.manage'),close=useCloseExtras(['pm-agreements-x-requesting']);
- if(!allowed||!requests)return <Refused>{t('طلب تعاقد جديد يحتاج صلاحيتي «عرض اتفاقيات الإدارة» و«عرض طلبات التعاقد»، ويمنحهما مسؤول مساحة العمل من إعدادات الأدوار.','A new contract request needs the “See management agreements” and “See contract requests” permissions, which a workspace administrator grants in Roles settings.')}</Refused>;
+ const {t}=usePmText(),navigate=useNavigate(),location=useLocation(),requests=useHas('property','pm.requests.view'),manage=useHas('property','pm.requests.manage'),close=useCloseExtras(['pm-agreements-x-requesting']);
+ if(!requests)return <Refused>{t('طلب تعاقد جديد يحتاج صلاحية «عرض طلبات التعاقد»، ويمنحها مسؤول مساحة العمل من إعدادات الأدوار.','A new contract request needs the “See contract requests” permission, which a workspace administrator grants in Roles settings.')}</Refused>;
  // `manage` mirrors app_pm_contract_requests' can.manage (pm.requests.manage); the database decides the save.
  return <ContractRequestEditor allowed={()=>manage} onClose={close}
   onSaved={id=>{notifyPlaceChange();navigate(withExtras(['pm-agreements-x-requesting'],{'pm-agreements-x-request':id},true),{replace:true,state:location.state});}}/>;

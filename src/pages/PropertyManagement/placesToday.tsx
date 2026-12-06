@@ -4,9 +4,9 @@
  * - «اتفاقيات بانتظار الاعتماد»: drafts and agreements with terms waiting for approval (the old list's "terms waiting"
  *   filter and Draft view), with «اتفاقية جديدة» in its header. Opened by `pm.agreements.view` (page grant pm_agreements).
  * - «طلبات التعاقد»: contract requests still with Legal or the owner, with «طلب تعاقد جديد» in its header. Opened by
- *   pm_agreements and `pm.requests.view`, as the old «طلبات التعاقد» view was. Interim until «مبنى جديد» takes requests.
+ *   `pm.requests.view`, the key its database read checks (coordinator, 2026-12-06). Interim until «مبنى جديد» takes requests.
  * Same reads as the old section (app_pm_agreements, app_pm_contract_requests). Rows open the record over Today; a card
- * draws nothing for someone who may neither act on nor see one.
+ * draws nothing for someone who may neither act on nor see one, except where it is all Today holds (`always`).
  */
 import {Plus} from 'lucide-react';
 import type {Row} from '@/lib/propertyManagement/api';
@@ -41,18 +41,18 @@ export function requestsOpen(rows:readonly Row[]|null|undefined):Row[]{
  return (rows??[]).filter(row=>OPEN_REQUEST_STAGES.includes(String(row.stage)));
 }
 
-export function TodayAgreementsWaiting({reloadKey=0}:{reloadKey?:number}){
+export function TodayAgreementsWaiting({reloadKey=0,always=false}:{reloadKey?:number;always?:boolean}){
  const allowed=useCanAccessPage('pm_agreements');
- return allowed?<AgreementsWaitingCard reloadKey={reloadKey}/>:null;
+ return allowed?<AgreementsWaitingCard reloadKey={reloadKey} always={always}/>:null;
 }
 
-function AgreementsWaitingCard({reloadKey}:{reloadKey:number}){
+function AgreementsWaitingCard({reloadKey,always}:{reloadKey:number;always:boolean}){
  const {t,isAr,language}=usePmText(),open=usePlaceOpen(),manage=useHas('property','pm.agreements.manage'),state=useListState('pm-today-agreements',{});
  const read=usePmLoad(api=>api.agreements({}),[reloadKey]);
  usePlaceChange(()=>{void read.reload();});
  const rows=agreementsWaiting(read.data?.agreements),pendingCreate=pmPendingDraftKeys('receipt:agreement-editor:create').length>0;
  const canAdd=manage||!!read.data?.can?.manage;
- if(!rows.length&&!canAdd&&!pendingCreate&&!read.error)return null;
+ if(!always&&!rows.length&&!canAdd&&!pendingCreate&&!read.error)return null;
  const add=canAdd&&<Button tone="secondary" icon={<Plus aria-hidden="true"/>} onClick={()=>open('pm-agreements-x-adding','new')}>{t('اتفاقية جديدة','New agreement')}</Button>;
  return <PmCard title={t('اتفاقيات بانتظار الاعتماد','Agreements waiting for approval')} actions={<span className="pm-standard__top-tools">{rows.length>0&&<StatusChip tone="sand"><Num>{rows.length}</Num></StatusChip>}{add}</span>}>
   {read.error&&read.data&&<RevealedFailureBanner placement="in-place" message={read.error+t(' آخر قراءة ظاهرة.',' The last read is shown.')} attempt={1} onRetry={read.retry}/>}
@@ -68,17 +68,17 @@ function AgreementsWaitingCard({reloadKey}:{reloadKey:number}){
  </PmCard>;
 }
 
-export function TodayContractRequests({reloadKey=0}:{reloadKey?:number}){
- const allowed=useCanAccessPage('pm_agreements'),requests=useHas('property','pm.requests.view');
- return allowed&&requests?<ContractRequestsCard reloadKey={reloadKey}/>:null;
+export function TodayContractRequests({reloadKey=0,always=false}:{reloadKey?:number;always?:boolean}){
+ const requests=useHas('property','pm.requests.view');
+ return requests?<ContractRequestsCard reloadKey={reloadKey} always={always}/>:null;
 }
 
-function ContractRequestsCard({reloadKey}:{reloadKey:number}){
+function ContractRequestsCard({reloadKey,always}:{reloadKey:number;always:boolean}){
  const {t}=usePmText(),open=usePlaceOpen(),manage=useHas('property','pm.requests.manage'),state=useListState('pm-today-requests',{});
  const read=usePmLoad(api=>api.contractRequests({}),[reloadKey]);
  usePlaceChange(()=>{void read.reload();});
  const rows=requestsOpen(read.data?.requests),canAdd=manage||!!read.data?.can?.manage;
- if(!rows.length&&!canAdd&&!read.error)return null;
+ if(!always&&!rows.length&&!canAdd&&!read.error)return null;
  const add=canAdd&&<Button tone="secondary" icon={<Plus aria-hidden="true"/>} onClick={()=>open('pm-agreements-x-requesting','new')}>{t('طلب تعاقد جديد','New contract request')}</Button>;
  return <PmCard title={t('طلبات التعاقد','Contract requests')} actions={<span className="pm-standard__top-tools">{rows.length>0&&<StatusChip tone="sand"><Num>{rows.length}</Num></StatusChip>}{add}</span>}>
   {read.error&&read.data&&<RevealedFailureBanner placement="in-place" message={read.error+t(' آخر قراءة ظاهرة.',' The last read is shown.')} attempt={1} onRetry={read.retry}/>}

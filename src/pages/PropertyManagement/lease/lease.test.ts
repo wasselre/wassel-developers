@@ -1,0 +1,80 @@
+import { describe, expect, it } from 'vitest';
+import type { Row } from '@/lib/propertyManagement/api';
+
+const { leaseEndingAction, leaseMainAction, leaseStageIndex, leaseStages } = await import('./leaseStages');
+const { dueState } = await import('./LeaseRentSchedule');
+const { leaseEndDay } = await import('./VacantLeaseTask');
+const { leaseFromUnitHref, personHref, rentLeaseHref } = await import('./links');
+
+const all = { manage: true, approve: true, ejar: true, inspect: true };
+const lease = (over: Row): Row => ({ id: 'l1', status: 'draft', versions: [], inspections: [], can: all, ...over });
+
+describe('lease stages (change 3)', () => {
+  it('places each status on its stage and a cancelled lease on none', () => {
+    expect(leaseStageIndex(lease({ status: 'draft' }))).toBe(0);
+    expect(leaseStageIndex(lease({ status: 'approved' }))).toBe(1);
+    expect(leaseStageIndex(lease({ status: 'active' }))).toBe(2);
+    expect(leaseStageIndex(lease({ status: 'ended' }))).toBe(3);
+    expect(leaseStageIndex(lease({ status: 'terminated', moved_out_at: '2026-12-01' }))).toBe(4);
+    expect(leaseStageIndex(lease({ status: 'cancelled' }))).toBeNull();
+  });
+
+  it('always lays out all five stages', () => {
+    for (const status of ['draft', 'approved', 'active', 'ended']) expect(leaseStages(lease({ status })).map((s) => s.key)).toEqual(['draft', 'approved', 'active', 'moveout', 'settlement']);
+  });
+
+  it('makes the first usable command of the current stage the one main command', () => {
+    expect(leaseMainAction(lease({ versions: [{ id: 'v', status: 'draft' }] }))).toBe('version_submit');
+    expect(leaseMainAction(lease({ versions: [{ id: 'v', status: 'submitted' }] }))).toBe('version_approve');
+    expect(leaseMainAction(lease({ status: 'approved' }))).toBe('ejar_record');
+    expect(leaseMainAction(lease({ status: 'approved', ejar: { number: 'EJ-1' } }))).toBe('activate');
+    expect(leaseMainAction(lease({ status: 'active' }))).toBe('inspection_in');
+    expect(leaseMainAction(lease({ status: 'ended' }))).toBe('move_out');
+    expect(leaseMainAction(lease({ status: 'ended', moved_out_at: '2026-12-01' }))).toBe('inspection_out');
+  });
+
+  it('says what a command waits for instead of hiding it (W7)', () => {
+    const approved = leaseStages(lease({ status: 'approved' }))[1];
+    expect(approved.actions.find((a) => a.kind === 'activate')).toMatchObject({ available: false, waiting: ['ينتظر رقم إيجار.', 'Waits for the Ejar number.'] });
+    const later = leaseStages(lease({ status: 'draft' }))[3];
+    expect(later.actions[0]).toMatchObject({ kind: 'move_out', available: false });
+    const moveIn = leaseStages(lease({ status: 'active', inspections: [{ kind: 'move_in', status: 'started' }] }))[2].actions.find((a) => a.kind === 'move_in');
+    expect(moveIn?.waiting?.[1]).toBe('Waits for the move-in inspection to be completed.');
+  });
+
+  it('keeps the same permissions: without approval rights nothing approves', () => {
+    const row = lease({ status: 'approved', ejar: { number: 'EJ-1' }, can: { manage: true, approve: false, ejar: false, inspect: false } });
+    expect(leaseMainAction(row)).toBeNull();
+    expect(leaseStages(row)[1].actions.find((a) => a.kind === 'activate')?.waiting?.[1]).toBe('Needs the lease approval permission.');
+  });
+
+  it('ends with cancel before the start and terminate once running', () => {
+    expect(leaseEndingAction(lease({ status: 'draft' })).kind).toBe('cancel');
+    expect(leaseEndingAction(lease({ status: 'active' }))).toMatchObject({ kind: 'terminate', available: true });
+    expect(leaseEndingAction(lease({ status: 'ended' }))).toMatchObject({ kind: 'terminate', available: false });
+  });
+});
+
+describe('rent schedule rows (change 5)', () => {
+  it('reads paid, part paid, late with days and upcoming from the server figures', () => {
+    expect(dueState({ amount: 100, left: 0, due_on: '2026-11-01' }, '2026-12-06').label[1]).toBe('Paid');
+    expect(dueState({ amount: 100, left: 40, due_on: '2026-12-20' }, '2026-12-06').label[1]).toBe('Part paid');
+    expect(dueState({ amount: 100, left: 100, due_on: '2026-12-01' }, '2026-12-06')).toMatchObject({ tone: 'danger', late: 5 });
+    expect(dueState({ amount: 100, left: 100, due_on: '2027-01-01' }, '2026-12-06').label[1]).toBe('Upcoming');
+    expect(dueState({ amount: 100, left: 100, cancelled: true }, '2026-12-06').label[1]).toBe('Cancelled');
+  });
+});
+
+describe('lease from a vacant unit (change 7) and links', () => {
+  it('shows the end date as start plus months', () => {
+    expect(leaseEndDay('2026-12-10', '12')).toBe('2027-12-10');
+    expect(leaseEndDay('2026-12-10', '0')).toBe('');
+    expect(leaseEndDay('', '12')).toBe('');
+  });
+  it('builds real addresses', () => {
+    expect(leaseFromUnitHref('u 1')).toBe('/property-management/leasing?pm-leasing-x-from_unit=u%201');
+    expect(personHref('p1', 'tenant')).toBe('/property-management/people?pm-people-x-record=p1&pm-people-x-role=tenant');
+    expect(personHref('p1')).toBe('/property-management/people?pm-people-x-record=p1');
+    expect(rentLeaseHref('l1', 'r1')).toBe('/property-management/rent?pm-rent-x-lease=l1&pm-rent-x-receipt=r1');
+  });
+});

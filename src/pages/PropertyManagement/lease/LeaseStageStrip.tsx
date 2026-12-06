@@ -1,0 +1,38 @@
+/** Change 3: the lease's stages, always all shown, each holding its original commands (P12, W7, P1.2). */
+import type {ReactNode} from 'react';
+import {Link} from 'react-router-dom';
+import type {Row} from '@/lib/propertyManagement/api';
+import {StageStrip,type StageStripStep} from '@/components/ui/standard/StageBar';
+import {Button} from '@/components/ui/standard/Button';
+import {StatusChip} from '@/components/ui/standard/Chips';
+import {LEASE_STATUS,word} from '@/lib/propertyManagement/labels';
+import {LEASE_ACTION_WORDS,type LeaseAction} from '../LeaseDecision';
+import {pmDay,usePmText} from '../standardPm';
+import {leaseMainAction,leaseStageIndex,leaseStages,type LeaseStageKey} from './leaseStages';
+import {rentLeaseHref} from './links';
+
+/** What is true at each stage now; facts only, from the lease read. */
+function useStageStatus(row:Row){
+ const {t,language}=usePmText(),current=row.current as Row|null,ejar=row.ejar as Row|null,inspections=(row.inspections??[]) as Row[],outInspection=inspections.find(i=>i.kind==='move_out'&&i.status!=='cancelled'),inInspection=inspections.find(i=>i.kind==='move_in'&&i.status!=='cancelled'),versions=(row.versions??[]) as Row[],waitingVersion=versions.find(v=>v.status==='submitted'),draftVersion=versions.find(v=>v.status==='draft');
+ const inspection=(i:Row|undefined)=>i?(i.status==='completed'?t('مكتمل','completed'):t('مفتوح','open')):'';
+ return {
+  draft:<>{waitingVersion?<span>{t('النسخة','Version')} <bdi>{String(waitingVersion.version_no)}</bdi> {t('بانتظار الاعتماد','waits for approval')}</span>:draftVersion?<span>{t('النسخة','Version')} <bdi>{String(draftVersion.version_no)}</bdi> {t('مسودة','is a draft')}</span>:current&&current.status==='approved'?<span>{t('النسخة المعتمدة','Approved version')} <bdi>{String(current.version_no)}</bdi></span>:null}</>,
+  approved:ejar?<span>{t('رقم إيجار','Ejar number')} <bdi>{String(ejar.number)}</bdi></span>:null,
+  active:<>{!!row.starts_on&&<span>{t('يبدأ','Starts')} {pmDay(row.starts_on,language)}</span>}{inInspection&&!row.moved_in_at&&<span>{t('فحص الاستلام','Move-in inspection')}: {inspection(inInspection)}</span>}{!!row.moved_in_at&&<span>{t('سكن في','Moved in')} {pmDay(row.moved_in_at,language)}</span>}</>,
+  moveout:<>{!!row.ended_on&&<span>{word(LEASE_STATUS,String(row.status),language==='ar')} {pmDay(row.ended_on,language)}</span>}{!!row.moved_out_at&&<span>{t('خرج في','Moved out')} {pmDay(row.moved_out_at,language)}</span>}</>,
+  settlement:<>{outInspection&&<span>{t('فحص التسليم','Move-out inspection')}: {inspection(outInspection)}</span>}{!!row.moved_out_at&&<Link to={rentLeaseHref(String(row.id))}>{t('التأمين والتسوية في الإيجارات','Deposit and settlement in Rent')}</Link>}</>,
+ } satisfies Record<LeaseStageKey,ReactNode>;
+}
+
+export function LeaseStageStrip({row,frozen,pending,onAction}:{row:Row;frozen:boolean;pending:(kind:LeaseAction)=>boolean;onAction:(kind:LeaseAction)=>void}){
+ const {t,isAr}=usePmText(),index=leaseStageIndex(row),status=useStageStatus(row);
+ if(index===null)return <StatusChip tone="quiet">{word(LEASE_STATUS,String(row.status),isAr)}</StatusChip>;
+ const main=frozen?null:leaseMainAction(row),stages=leaseStages(row);
+ const steps:StageStripStep[]=stages.map((stage,at)=>{
+  // Later stages show their first command, grey, with what it waits for; the current stage shows all of its own.
+  const shown=at<index?[]:at===index?stage.actions:stage.actions.slice(0,1);
+  const buttons=shown.map(action=>{const check=pending(action.kind),usable=!frozen&&(action.available||check);return <Button key={action.kind} tone={action.kind===main&&!check?'main':action.kind==='version_reject'?'quiet':'secondary'} disabledReason={usable?undefined:frozen?t('أعد قراءة العقد أولاً.','Read the lease again first.'):t(...action.waiting!)} onClick={()=>onAction(action.kind)}>{check?t('التحقق من الإجراء السابق','Check the earlier action')+': ':''}{t(...LEASE_ACTION_WORDS[action.kind])}</Button>;});
+  return {key:stage.key,name:t(...stage.name),status:status[stage.key],action:buttons.length?<>{buttons}</>:undefined};
+ });
+ return <StageStrip label={t('مراحل العقد','Lease stages')} current={index} steps={steps}/>;
+}

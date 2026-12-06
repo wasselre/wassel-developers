@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { CLIENT_STAGE_VALUES, type ClientStageValue } from '@/lib/salesProcess/arabicEnums.generated';
 import { StatusChip, type StatusTone } from './Chips';
 import { Num } from './Num';
@@ -112,5 +113,44 @@ export function StepBar({ steps, current, caption, label, className = '' }: { st
     </ol>
     {caption && <p className="standard-stage-caption-line" dir={standardDirection(language)}>{caption}</p>}
     </>
+  );
+}
+
+export interface StageStripStep {
+  key: string;
+  name: string;
+  /** What is true at this step now ("Ejar 12345", "Moved in 3 May"), shown under its name. */
+  status?: ReactNode;
+  /** The step's own control. Pass the one main button on the current step; buttons of other steps disabled with their reason (W7). */
+  action?: ReactNode;
+  /** What a step that cannot act yet waits for, in grey (P1.5): "Waits for the Ejar number". */
+  waiting?: string;
+}
+
+/**
+ * P12 with the work in it, for a record whose fixed stages each carry a control (a lease: draft → approved → active →
+ * move-out → settlement; a repair). Every stage is always shown: done stages ticked, the current one framed with its
+ * action, later ones grey with what they wait for. Statuses and permissions stay the caller's; this only lays them out.
+ * On a phone the stages stack, one row each.
+ */
+export function StageStrip({ steps, current, label, className = '' }: { steps: readonly StageStripStep[]; current: number; label: string; className?: string }) {
+  const language = useStandardLanguage();
+  return (
+    <ol className={`standard-stage-strip ${className}`.trim()} aria-label={label} dir={standardDirection(language)} style={{ ['--standard-stage-steps' as string]: steps.length }}>
+      {steps.map((step, index) => {
+        const state = index < current ? 'done' : index === current ? 'current' : 'later';
+        return (
+          <li key={step.key} className={`standard-stage-strip__step standard-stage-strip__step--${state}`} aria-current={state === 'current' ? 'step' : undefined}>
+            <div className="standard-stage-strip__head">
+              <span className="standard-stage-strip__marker" aria-hidden="true">{state === 'done' ? '✓' : <Num>{index + 1}</Num>}</span>
+              <span className="standard-stage-strip__name">{step.name}</span>
+            </div>
+            {step.status && <div className="standard-stage-strip__status">{step.status}</div>}
+            {step.action && <div className="standard-stage-strip__action">{step.action}</div>}
+            {step.waiting && <p className="standard-stage-strip__waiting">{step.waiting}</p>}
+          </li>
+        );
+      })}
+    </ol>
   );
 }

@@ -5,7 +5,8 @@ import {usePmAuthorityKey} from './designScope';
  * section opened by its own permission (PAGE_GRANTS pm_*), the database deciding the rest.
  */
 import { lazy, Suspense } from 'react';
-import { Navigate, useParams } from 'react-router-dom';
+import { Navigate, useParams, useSearchParams } from 'react-router-dom';
+import { VacantLeaseTask } from './lease/VacantLeaseTask';
 import { useCanAccessPage } from '@/hooks/usePermission';
 import { useAccessStore } from '@/lib/access/useAccess';
 import { useIsAr } from './parts';
@@ -43,6 +44,11 @@ function PropertyForAuthority() {
     finance: useCanAccessPage('pm_finance'), maintenance: useCanAccessPage('pm_maintenance'), ejar: useCanAccessPage('pm_ejar'),
     imports: useCanAccessPage('pm_imports'), settings: useCanAccessPage('pm_settings'), papers: useCanAccessPage('pm_papers'),
   };
+  // Change 7: the unit page's "lease this unit" link opens the short leasing-request form over the leasing section.
+  const [params, setParams] = useSearchParams();
+  const fromUnit = params.get('pm-leasing-x-from_unit') ?? '';
+  const canFromUnit = useCanAccessPage('pm_lease_from_unit');
+  const closeFromUnit = () => { const next = new URLSearchParams(params); next.delete('pm-leasing-x-from_unit'); setParams(next, { replace: true }); };
   const me = useAccessStore((s) => s.me);
   const status = useAccessStore((s) => s.status);
   const visible = PM_SECTIONS.filter((s) => access[s.key]);
@@ -63,7 +69,7 @@ function PropertyForAuthority() {
         {active === 'properties' && <PropertiesPage />}
         {active === 'people' && <PeoplePage />}
         {active === 'agreements' && <AgreementsPage />}
-        {active === 'leasing' && <LeasingPage />}
+        {active === 'leasing' && (fromUnit && canFromUnit ? <VacantLeaseTask key={fromUnit} unit={fromUnit} onClose={closeFromUnit} /> : <LeasingPage />)}
         {active === 'rent' && <RentPage />}
         {active === 'finance' && <FinancePage />}
         {active === 'maintenance' && <MaintenancePage />}

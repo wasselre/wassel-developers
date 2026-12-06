@@ -150,6 +150,10 @@ export const PAGE_GRANTS: Record<string, PageGrant> = {
   pm_imports: { kind: 'property', key: 'pm.import' },
   pm_settings: { kind: 'property', key: 'pm.settings' },
   pm_papers: { kind: 'property', key: 'pm.papers.view' },
+  // A person's tenant and owner pages (tabs of the person record) and the lease-from-a-vacant-unit form (docs/property-management.md).
+  pm_tenant_page: { kind: 'property', key: 'pm.parties.tenant_page' },
+  pm_owner_page: { kind: 'property', key: 'pm.parties.owner_page' },
+  pm_lease_from_unit: { kind: 'property', key: 'pm.leasing.request_from_unit' },
   property_portal: { kind: 'property', key: 'pm.portal.owner', or: [['property', 'pm.portal.tenant'], ['property', 'pm.portal.contractor']] },
   // Procurement, Finance, Legal and HR (docs/shared-groundwork.md): one file per workspace.
   ...PROCUREMENT_PAGE_GRANTS,

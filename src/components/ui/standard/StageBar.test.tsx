@@ -64,3 +64,21 @@ describe('stageFromClientStage', () => {
     expect(html.match(/<li/g)).toHaveLength(5);
   });
 });
+
+describe('StageStrip', () => {
+  it('shows every stage, ticks the done ones, frames the current one and keeps the waiting reason', async () => {
+    const { StageStrip } = await import('./StageBar');
+    const html = renderToStaticMarkup(<StageStrip label="Lease stages" current={1} steps={[
+      { key: 'a', name: 'Draft', status: 'Version 1 approved' },
+      { key: 'b', name: 'Approved', action: <button type="button">Start the lease</button> },
+      { key: 'c', name: 'Active', waiting: 'Waits for the lease to start.' },
+    ]} />);
+    expect(html.match(/standard-stage-strip__step /g)).toHaveLength(3);
+    expect(html).toContain('standard-stage-strip__step--done');
+    expect(html).toMatch(/standard-stage-strip__step--current" aria-current="step"/);
+    expect(html).toContain('✓');
+    expect(html).toContain('Waits for the lease to start.');
+    expect(html).toContain('Start the lease');
+    expect(html).toContain('aria-label="Lease stages"');
+  });
+});

@@ -107,3 +107,109 @@
     display: block;
   }
 }
+
+/* StageStrip: P12 stages that each carry their status and control (a lease, a repair). */
+.standard-stage-strip {
+  display: grid;
+  grid-template-columns: repeat(var(--standard-stage-steps, 5), minmax(0, 1fr));
+  gap: var(--standard-space-12);
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  color: var(--standard-earth);
+  font-family: var(--standard-font-family);
+  list-style: none;
+}
+
+.standard-stage-strip__step {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--standard-space-8);
+  padding: var(--standard-space-12);
+  border: 1px solid var(--standard-border-20);
+  border-radius: var(--standard-radius-16);
+  background: var(--standard-white);
+  font-size: var(--standard-text-14);
+  line-height: var(--standard-line-interface);
+}
+
+.standard-stage-strip__step--current {
+  border: 2px solid var(--standard-copper);
+  color: var(--standard-shade);
+}
+
+.standard-stage-strip__step--later {
+  color: var(--standard-earth);
+  background: var(--standard-white);
+}
+
+.standard-stage-strip__head {
+  display: flex;
+  align-items: center;
+  gap: var(--standard-space-8);
+  min-width: 0;
+}
+
+.standard-stage-strip__marker {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--standard-border-30);
+  border-radius: var(--standard-radius-chip);
+  background: var(--standard-white);
+  font-size: var(--standard-text-13);
+}
+
+.standard-stage-strip__step--done .standard-stage-strip__marker {
+  background: var(--standard-sand);
+}
+
+.standard-stage-strip__step--current .standard-stage-strip__marker {
+  border: 2px solid var(--standard-copper);
+  background: var(--standard-sand);
+  color: var(--standard-shade);
+  font-weight: var(--standard-weight-extra-bold);
+}
+
+.standard-stage-strip__name {
+  min-width: 0;
+  font-weight: var(--standard-weight-medium);
+  overflow-wrap: normal;
+  hyphens: none;
+}
+
+.standard-stage-strip__step--current .standard-stage-strip__name {
+  font-weight: var(--standard-weight-extra-bold);
+}
+
+.standard-stage-strip__status {
+  display: grid;
+  gap: var(--standard-space-4);
+  min-width: 0;
+  font-size: var(--standard-text-13);
+  overflow-wrap: anywhere;
+}
+
+.standard-stage-strip__action {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--standard-space-8);
+  margin-top: auto;
+}
+
+.standard-stage-strip__waiting {
+  margin: 0;
+  color: var(--standard-earth);
+  font-size: var(--standard-text-13);
+}
+
+@media (max-width: 1023px) {
+  .standard-stage-strip {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

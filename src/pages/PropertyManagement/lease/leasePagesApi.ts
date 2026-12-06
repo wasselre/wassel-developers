@@ -1,0 +1,38 @@
+/**
+ * The reads and the one request behind the lease, tenant and owner pages (migration
+ * 20261206084854_pm_lease_tenant_owner_pages.sql). Kept beside the screens, with its own context so the dev preview can
+ * give fixed answers; every other property call stays on PmApiContext.
+ */
+import { createContext } from 'react';
+import { supabase } from '@/lib/supabase';
+import type { Row } from '@/lib/propertyManagement/api';
+
+export interface LeasePagesApi {
+  /** The lease's rent register (app_pm_rent for one lease) with `paid` and `today`. pm.leases.schedule_view + pm.rent.view. */
+  schedule: (lease: string) => Promise<Row>;
+  /** A person as tenant: leases, balances, latest payments. pm.parties.tenant_page + pm.parties.view. */
+  tenantPage: (party: string) => Promise<Row>;
+  /** A person as owner: units, agreements and terms, owner position and payouts. pm.parties.owner_page + pm.parties.view. */
+  ownerPage: (party: string) => Promise<Row>;
+  /** What the short lease form starts from for a unit. pm.leasing.request_from_unit + pm.leasing.manage. */
+  requestPrefill: (unit: string) => Promise<Row>;
+  /** Submits the prefilled leasing application (application_save); approval and the draft follow as today. */
+  requestFromUnit: (payload: Row) => Promise<Row>;
+}
+
+async function call<T>(fn: string, args: Record<string, unknown>): Promise<T> {
+  if (!supabase) throw new Error('Supabase is not configured');
+  const { data, error } = await supabase.rpc(fn, args);
+  if (error) throw new Error(error.message);
+  return data as T;
+}
+
+export const supabaseLeasePagesApi: LeasePagesApi = {
+  schedule: (lease) => call('app_pm_lease_schedule', { p_lease: lease }),
+  tenantPage: (party) => call('app_pm_tenant_page', { p_party: party }),
+  ownerPage: (party) => call('app_pm_owner_page', { p_party: party }),
+  requestPrefill: (unit) => call('app_pm_lease_request_prefill', { p_unit: unit }),
+  requestFromUnit: (payload) => call('app_pm_lease_request_from_unit', { p_payload: payload }),
+};
+
+export const LeasePagesApiContext = createContext<LeasePagesApi>(supabaseLeasePagesApi);

@@ -1,0 +1,58 @@
+/* Lease, tenant and owner pages (changes 3, 5, 6). Layout only; the look comes from the standard components. */
+.pm-lease__header {
+  position: sticky;
+  z-index: 2;
+  inset-block-start: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--standard-space-12);
+  padding: var(--standard-space-12) 0;
+  border-bottom: 1px solid var(--standard-border-20);
+  background: var(--standard-white);
+}
+
+.pm-lease__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--standard-space-12);
+  min-width: 0;
+}
+
+.pm-lease__title p {
+  margin: 0;
+}
+
+.pm-lease__anchor {
+  scroll-margin-block-start: 96px;
+}
+
+.pm-lease__anchor:focus {
+  outline: none;
+}
+
+.pm-lease__anchor:focus-visible {
+  outline: 2px solid var(--standard-copper);
+  outline-offset: 2px;
+}
+
+.pm-lease__steps {
+  display: grid;
+  gap: var(--standard-space-16);
+  min-width: 0;
+}
+
+@media (max-width: 767px) {
+  .pm-lease__header {
+    position: static;
+  }
+}
+
+.pm-lease__subhead {
+  margin: var(--standard-space-8) 0 0;
+  color: var(--standard-earth);
+  font-size: var(--standard-text-16);
+  font-weight: var(--standard-weight-medium);
+}

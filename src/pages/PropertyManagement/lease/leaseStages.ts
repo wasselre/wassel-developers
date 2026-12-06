@@ -1,0 +1,145 @@
+/**
+ * Change 3: the lease's five fixed stages and, for each, the original commands it holds. Pure: it only lays out what
+ * `leaseActionAvailable` (LeaseDecision.tsx) already decides, and says in words why a command waits (W7/P1.5).
+ * Statuses, permissions and commands are unchanged.
+ */
+import type { Row } from '@/lib/propertyManagement/api';
+import { leaseActionAvailable, type LeaseAction } from '../LeaseDecision';
+
+export type Words = readonly [ar: string, en: string];
+export type LeaseStageKey = 'draft' | 'approved' | 'active' | 'moveout' | 'settlement';
+
+export interface LeaseStageAction {
+  kind: LeaseAction;
+  available: boolean;
+  /** Why it cannot be used now; set exactly when `available` is false. */
+  waiting?: Words;
+}
+
+export interface LeaseStage {
+  key: LeaseStageKey;
+  name: Words;
+  actions: LeaseStageAction[];
+}
+
+export const LEASE_STAGE_NAMES: Record<LeaseStageKey, Words> = {
+  draft: ['مسودة', 'Draft'],
+  approved: ['معتمد (رقم إيجار)', 'Approved (Ejar number)'],
+  active: ['ساري', 'Active'],
+  moveout: ['الخروج', 'Move-out'],
+  settlement: ['التسوية', 'Settlement'],
+};
+
+const ORDER: LeaseStageKey[] = ['draft', 'approved', 'active', 'moveout', 'settlement'];
+const AFTER_APPROVAL = ['approved', 'active', 'ended', 'terminated'];
+const ENDED = ['ended', 'terminated'];
+
+/** The current stage's index, or null for a cancelled lease (shown as a chip, P12.2). */
+export function leaseStageIndex(row: Row): number | null {
+  const status = String(row.status ?? '');
+  if (status === 'cancelled') return null;
+  if (status === 'approved') return 1;
+  if (status === 'active') return 2;
+  if (ENDED.includes(status)) return row.moved_out_at ? 4 : 3;
+  return 0;
+}
+
+const versions = (row: Row) => (row.versions ?? []) as Row[];
+const inspections = (row: Row) => (row.inspections ?? []) as Row[];
+const openInspection = (row: Row, kind: string) => inspections(row).find((i) => i.kind === kind && i.status !== 'cancelled');
+
+const PERMISSION = {
+  manage: ['يحتاج صلاحية إدارة التأجير.', 'Needs the leasing management permission.'],
+  approve: ['يحتاج صلاحية اعتماد العقود.', 'Needs the lease approval permission.'],
+  ejar: ['يحتاج صلاحية تسجيل رقم إيجار.', 'Needs the Ejar number permission.'],
+  inspect: ['يحتاج صلاحية الفحوصات.', 'Needs the inspections permission.'],
+} as const satisfies Record<string, Words>;
+
+/** Why a command waits, in the order a person would fix it: the stage first, then the facts, then the permission. */
+function waitingFor(row: Row, kind: LeaseAction): Words {
+  const status = String(row.status ?? '');
+  const started = status === 'active' || ENDED.includes(status);
+  switch (kind) {
+    case 'version_submit':
+      if (versions(row).some((v) => v.status === 'submitted')) return ['أُرسلت النسخة وتنتظر الاعتماد.', 'The version is sent and waits for approval.'];
+      if (!versions(row).some((v) => v.status === 'draft')) return ['لا توجد نسخة مسودة للإرسال.', 'There is no draft version to send.'];
+      return PERMISSION.manage;
+    case 'version_approve':
+    case 'version_reject':
+      if (!versions(row).some((v) => v.status === 'submitted')) return ['ينتظر إرسال المسودة للاعتماد.', 'Waits for the draft to be sent for approval.'];
+      return PERMISSION.approve;
+    case 'ejar_record':
+      if (!AFTER_APPROVAL.slice(0, 2).includes(status)) return ['ينتظر اعتماد العقد.', 'Waits for the lease to be approved.'];
+      return PERMISSION.ejar;
+    case 'activate':
+      if (status === 'draft') return ['ينتظر اعتماد العقد.', 'Waits for the lease to be approved.'];
+      if (!row.ejar) return ['ينتظر رقم إيجار.', 'Waits for the Ejar number.'];
+      return PERMISSION.approve;
+    case 'inspection_in':
+      if (!started) return ['ينتظر بدء العقد.', 'Waits for the lease to start.'];
+      if (openInspection(row, 'move_in')) return ['فحص الاستلام مسجل في الفحوصات.', 'The move-in inspection is in Inspections.'];
+      return PERMISSION.inspect;
+    case 'move_in':
+      if (!started) return ['ينتظر بدء العقد.', 'Waits for the lease to start.'];
+      return PERMISSION.manage;
+    case 'end':
+      if (!started) return ['ينتظر بدء العقد.', 'Waits for the lease to start.'];
+      return PERMISSION.approve;
+    case 'move_out':
+      if (!ENDED.includes(status)) return ['ينتظر انتهاء العقد أو فسخه.', 'Waits for the lease to end or be terminated.'];
+      return PERMISSION.manage;
+    case 'inspection_out':
+      if (!row.moved_out_at) return ['ينتظر تسجيل الخروج واستلام المفاتيح.', 'Waits for the move-out with keys back.'];
+      if (openInspection(row, 'move_out')) return ['فحص التسليم مسجل في الفحوصات.', 'The move-out inspection is in Inspections.'];
+      return PERMISSION.inspect;
+    case 'terminate':
+      if (!started || ENDED.includes(status)) return ['يُفسخ العقد الساري فقط.', 'Only an active lease can be terminated.'];
+      return PERMISSION.approve;
+    case 'cancel':
+      if (!['draft', 'approved'].includes(status) || row.moved_in_at) return ['يُلغى العقد الذي لم يبدأ فقط.', 'Only a lease that has not started can be cancelled.'];
+      return PERMISSION.approve;
+  }
+  return ['غير متاح الآن.', 'Not available now.'];
+}
+
+export function leaseStageAction(row: Row, kind: LeaseAction): LeaseStageAction {
+  const available = leaseActionAvailable(row, kind);
+  if (!available) return { kind, available, waiting: waitingFor(row, kind) };
+  if (kind === 'activate' && !row.ejar) {
+    // LeaseDecision refuses this too ("Record the Ejar number first").
+    return { kind, available: false, waiting: ['ينتظر رقم إيجار.', 'Waits for the Ejar number.'] };
+  }
+  if (kind === 'move_in' && !inspections(row).some((i) => i.kind === 'move_in' && i.status === 'completed')) {
+    // LeaseDecision refuses this too ("Complete the move-in inspection first"); say it on the stage instead of in a dialog.
+    return { kind, available: false, waiting: ['ينتظر إكمال فحص الاستلام.', 'Waits for the move-in inspection to be completed.'] };
+  }
+  return { kind, available };
+}
+
+/** The commands each stage holds now. A command already done for this lease leaves its stage (its result is the stage's status). */
+export function leaseStages(row: Row): LeaseStage[] {
+  const status = String(row.status ?? '');
+  const act = (kind: LeaseAction) => leaseStageAction(row, kind);
+  const draftVersion = versions(row).some((v) => v.status === 'draft' || v.status === 'submitted');
+  const draft: LeaseAction[] = status === 'draft' || draftVersion ? ['version_submit', 'version_approve', 'version_reject'] : [];
+  // With the number typed, starting the lease is next; typing it again stays beside it as a correction.
+  const approved: LeaseAction[] = status === 'approved' && row.ejar ? ['activate', 'ejar_record'] : status === 'draft' || status === 'approved' ? ['ejar_record', 'activate'] : [];
+  const active: LeaseAction[] = row.moved_in_at ? (status === 'active' ? ['end'] : []) : ['inspection_in', 'move_in', 'end'];
+  const moveout: LeaseAction[] = row.moved_out_at ? [] : ['move_out'];
+  const settlement: LeaseAction[] = row.moved_out_at && openInspection(row, 'move_out') ? [] : ['inspection_out'];
+  const lists: Record<LeaseStageKey, LeaseAction[]> = { draft, approved, active: status === 'draft' || status === 'approved' || status === 'active' ? active : [], moveout, settlement };
+  return ORDER.map((key) => ({ key, name: LEASE_STAGE_NAMES[key], actions: lists[key].map(act) }));
+}
+
+/** The one main command: the first usable command of the current stage (P1.2). */
+export function leaseMainAction(row: Row): LeaseAction | null {
+  const index = leaseStageIndex(row);
+  if (index === null) return null;
+  return leaseStages(row)[index]?.actions.find((a) => a.available)?.kind ?? null;
+}
+
+/** The fixed header's ending command: cancel before the lease starts, terminate once it runs. */
+export function leaseEndingAction(row: Row): LeaseStageAction {
+  const status = String(row.status ?? '');
+  return leaseStageAction(row, status === 'draft' || status === 'approved' ? 'cancel' : 'terminate');
+}

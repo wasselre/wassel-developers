@@ -3,17 +3,18 @@
  * Runs every rendered screen check (scripts/product/rendered/*.mjs) several at a time, for the cloud checks
  * (cloudbuild/checks.yaml, docs/deployment.md). Locally, `node scripts/product/check-design-screens.mjs` runs them one
  * after another; this runs exactly the same checks, each through that same runner with DESIGN_SCREEN_CHECKS=<one file>,
- * so each keeps its time limit, its Vite log and its failure report. Only the order and the number at once differ.
+ * so each keeps its time limit, its Vite log and its failure report. Only the order and the number at once differ, and
+ * a check too long for one machine (SPLIT below) runs as parts at once, which together run all of it.
  *
  *   node scripts/ci/screens.mjs [--jobs N] [--shard I/N]
  *     --jobs N     N at once (default: a quarter of the cores, at least 2)
  *     --shard I/N  only part I of N (the cloud runs the parts on separate machines: cloudbuild/checks.yaml runs part
  *                  1 beside verify.mjs, cloudbuild/screens.yaml part 2); the parts together are every check, once
  *
- * Every file in the folder runs exactly once (across the parts) and any failure fails the run; nothing is retried or
- * skipped, and no check's own time limits change. Each check's Vite keeps its prebundled dependencies in a folder of its own
- * (DESIGN_VITE_CACHE_DIR, read by vite.config.ts), so one server optimising again never changes another's files. Those
- * folders start as copies of one cache built once before the checks (`vite optimize`), so sixty servers do not each
+ * Every file in the folder runs exactly once (across the parts; a split check's parts once each) and any failure fails
+ * the run; nothing is retried or skipped, and no check's own time limits change. Each check's Vite keeps its prebundled
+ * dependencies in a folder of its own (DESIGN_VITE_CACHE_DIR, read by vite.config.ts), so one server optimising again
+ * never changes another's files. Those folders start as copies of one cache built once before the checks (`vite optimize`), so sixty servers do not each
  * bundle the same dependencies at the same moment. Vite records each dependency's source relative to the cache, so
  * every cache folder sits directly in node_modules, as Vite's own does (node_modules/.vite-screen-<check>).
  * The slowest checks start first (SLOW below: seconds measured on the cloud machine), a few seconds apart, so the run
@@ -30,24 +31,49 @@ const folder = join(root, 'scripts', 'product', 'rendered');
 const runner = join(root, 'scripts', 'product', 'check-design-screens.mjs');
 
 /**
- * Seconds on the cloud machine (E2_HIGHCPU_32, several at once; build c5a1bc9e, 6 Dec 2026); unknown checks count as
- * 120. They decide only the order and which part a check runs in, never whether it runs.
+ * Seconds on the cloud machines (E2_HIGHCPU_32, several at once; builds 654d9a5a and 7124142f, 6 Dec 2026). A check that
+ * failed early there counts its passing time from build c5a1bc9e or, failing that, from a Mac run (marked est.); unknown
+ * checks count as 120. They decide only the order and which part a check runs in, never whether it runs.
  */
 export const SLOW = {
-  'marketing-controls.mjs': 684, 'legal.mjs': 700, 'shell.mjs': 344, 'dashboards.mjs': 341,
-  'inventory-nested.mjs': 311, 'chats.mjs': 300, 'setup.mjs': 271, 'public-pages.mjs': 257, 'property.mjs': 250,
-  'people-plan.mjs': 208, 'procurement-depth.mjs': 194, 'marketing.mjs': 179, 'account.mjs': 175,
-  'finance-payees.mjs': 173, 'clientpage.mjs': 169, 'website.mjs': 168, 'company-admin.mjs': 154,
-  'calling-onboarding.mjs': 153, 'hr-settings.mjs': 149, 'workspace-settings.mjs': 147, 'finance-costs.mjs': 143,
-  'home.mjs': 142, 'files.mjs': 134, 'hr-pay.mjs': 133, 'finance.mjs': 132, 'hr-availability.mjs': 132,
-  'finance-exports.mjs': 126, 'forms.mjs': 120, 'followups.mjs': 113, 'finance-controls.mjs': 113,
-  'settings.mjs': 110, 'hr-time-leave.mjs': 109, 'brokers.mjs': 102, 'hr-home-access.mjs': 96,
-  'procurementframe.mjs': 85, 'pm-lease.mjs': 73, 'clientboard.mjs': 69, 'salesreports.mjs': 68, 'financing.mjs': 67,
-  'finance-home.mjs': 65, 'assistant.mjs': 63, 'documents.mjs': 62, 'whatsapp-line-order.mjs': 61, 'hr.mjs': 56,
-  'file-ai-settings.mjs': 54, 'shared.mjs': 51, 'property-buildings.mjs': 49, 'procurement.mjs': 48,
-  'inventory.mjs': 46, 'studio.mjs': 40, 'pm-money.mjs': 38, 'whatsapp-official-s2.mjs': 36, 'managerboard.mjs': 34,
-  'mywork.mjs': 33, 'inventory-fullscreen.mjs': 29, 'linkedin-comments.mjs': 12,
+  'legal.mjs (phone)': 820, 'legal.mjs (computer)': 820, 'marketing-controls.mjs': 710, 'shell.mjs': 336,
+  'dashboards.mjs': 323, 'inventory-nested.mjs': 303, 'chats.mjs': 300, 'records.mjs': 300 /* est. */, 'setup.mjs': 276,
+  'public-pages.mjs': 251, 'property.mjs': 250, 'people-plan.mjs': 220, 'procurement-depth.mjs': 194,
+  'marketing.mjs': 193, 'finance-payees.mjs': 170, 'website.mjs': 156, 'hr-jobs.mjs': 150 /* est. */,
+  'hr-settings.mjs': 143, 'account.mjs': 142, 'workspace-settings.mjs': 142, 'finance-costs.mjs': 138,
+  'hr-availability.mjs': 133, 'hr-pay.mjs': 132, 'finance.mjs': 129, 'clientpage.mjs': 128, 'finance-exports.mjs': 126,
+  'home.mjs': 124, 'company-admin.mjs': 121, 'forms.mjs': 121, 'files.mjs': 120, 'calling-onboarding.mjs': 118,
+  'followups.mjs': 117, 'settings.mjs': 117, 'finance-controls.mjs': 108, 'hr-time-leave.mjs': 108,
+  'hr-home-access.mjs': 97, 'salesreports.mjs': 86, 'procurementframe.mjs': 85, 'brokers.mjs': 84, 'pm-lease.mjs': 83,
+  'financing.mjs': 67, 'finance-home.mjs': 64, 'clienttabs.mjs': 60 /* est. */, 'hr.mjs': 57,
+  'whatsapp-line-order.mjs': 56, 'shared.mjs': 55, 'assistant.mjs': 54, 'procurement.mjs': 51,
+  'property-buildings.mjs': 50, 'clientboard.mjs': 48, 'documents.mjs': 46, 'inventory.mjs': 45,
+  'file-ai-settings.mjs': 43, 'pm-money.mjs': 40, 'studio.mjs': 32, 'managerboard.mjs': 32, 'mywork.mjs': 30,
+  'whatsapp-official-s2.mjs': 29, 'inventory-fullscreen.mjs': 25, 'linkedin-comments.mjs': 12,
 };
+
+/**
+ * Checks that run as several jobs at once. Each job runs one part of the same file, chosen by an environment variable
+ * the check itself reads, and the parts together are the whole check: every assertion runs, once. legal.mjs took 27
+ * minutes on the cloud machine (build 7124142f); its phone and computer widths are independent (LEGAL_WIDTHS).
+ */
+export const SPLIT = {
+  'legal.mjs': { phone: { LEGAL_WIDTHS: 'phone' }, computer: { LEGAL_WIDTHS: 'computer' } },
+};
+
+/** The jobs for these check files: a split check becomes one job per part, named like "legal.mjs (phone)". */
+export function jobsFor(files, split = SPLIT) {
+  return files.flatMap((file) => (split[file] ? Object.keys(split[file]).map((part) => `${file} (${part})`) : [file]));
+}
+
+/** A job's check file and the environment its part needs. */
+export function jobOf(name, split = SPLIT) {
+  const match = name.match(/^(\S+\.mjs) \((\w+)\)$/);
+  if (!match) return { file: name, env: {} };
+  const env = split[match[1]]?.[match[2]];
+  if (!env) throw new Error(`Unknown part of a screen check: ${name}`);
+  return { file: match[1], env };
+}
 
 /** Each part's share of the work: part 1 runs beside verify.mjs, so it takes less. */
 export const SHARES = { 1: [1], 2: [0.4, 0.6] };
@@ -91,7 +117,7 @@ export function shardOf(names, index, count, slow = SLOW) {
 }
 
 /** Each check's own Vite cache folder: directly in node_modules, beside Vite's own. */
-export const cacheFor = (name) => join(root, 'node_modules', `.vite-screen-${name.replace(/\.mjs$/, '')}`);
+export const cacheFor = (name) => join(root, 'node_modules', `.vite-screen-${name.replace(/\.mjs\b/, '').replace(/[^a-z0-9-]+/gi, '-').replace(/-+$/, '')}`);
 const WARM = join(root, 'node_modules', '.vite-screen-warm');
 const STAGGER_MS = 3000;
 
@@ -116,11 +142,12 @@ export function jobsFrom(args, cores = cpus().length) {
 
 function runOne(name) {
   const cacheDir = cacheFor(name);
+  const { file, env: part } = jobOf(name);
   rmSync(cacheDir, { recursive: true, force: true });
   cpSync(WARM, cacheDir, { recursive: true });
   return new Promise((resolve) => {
     const started = Date.now();
-    const env = { ...process.env, DESIGN_SCREEN_CHECKS: name, DESIGN_VITE_CACHE_DIR: cacheDir };
+    const env = { ...process.env, ...part, DESIGN_SCREEN_CHECKS: file, DESIGN_VITE_CACHE_DIR: cacheDir };
     const child = spawn(process.execPath, [runner], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
     let output = '';
     child.stdout.on('data', (chunk) => { output += chunk; });
@@ -134,10 +161,10 @@ function runOne(name) {
 async function main(args) {
   const jobs = jobsFrom(args);
   const shard = shardFrom(args);
-  const every = order(readdirSync(folder).filter((name) => name.endsWith('.mjs')));
+  const every = order(jobsFor(readdirSync(folder).filter((name) => name.endsWith('.mjs'))));
   if (!every.length) throw new Error('No checks found in scripts/product/rendered.');
   const names = shard ? shardOf(every, shard.index, shard.count) : every;
-  console.log(`${names.length} screen checks${shard ? ` (part ${shard.index} of ${shard.count}; ${every.length} in all)` : ''}, ${jobs} at a time on ${cpus().length} cores.`);
+  console.log(`${names.length} screen check jobs${shard ? ` (part ${shard.index} of ${shard.count}; ${every.length} in all)` : ''}, ${jobs} at a time on ${cpus().length} cores.`);
   console.log(`Shared Vite dependency cache built in ${warmCache().toFixed(1)} s.`);
   const started = Date.now();
   const queue = [...names];
@@ -161,7 +188,7 @@ async function main(args) {
   }
   const ran = results.map((r) => r.name).sort();
   if (ran.length !== names.length || ran.some((name, i) => name !== [...names].sort()[i])) {
-    throw new Error('Not every screen check ran exactly once.');
+    throw new Error('Not every screen check job ran exactly once.');
   }
   console.log(`Seconds per check: ${JSON.stringify(Object.fromEntries(results.map((r) => [r.name, Math.round(r.seconds)]).sort((a, b) => b[1] - a[1])))}`);
   const failed = results.filter((r) => !r.ok).map((r) => r.name);

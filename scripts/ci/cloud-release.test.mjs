@@ -16,7 +16,7 @@ import { checkInCloud, startCloudCheck } from './cloudCheck.mjs';
 import { onInterrupt, runInterruptTasks } from './onInterrupt.mjs';
 import { answers, parseRequest, readToken } from './git-credential.mjs';
 import { CHAIN_TEST, CHECKS, latestRun, repoSlug, reportTail, SCREENS, waitForCheck } from './github.mjs';
-import { cacheFor, jobsFrom, order, shardFrom, shardOf, SLOW } from './screens.mjs';
+import { cacheFor, jobOf, jobsFor, jobsFrom, order, shardFrom, shardOf, SLOW, SPLIT } from './screens.mjs';
 import { excerpt, screenFailures, sections } from './verify-report.mjs';
 
 const SHA = 'a'.repeat(40);
@@ -294,12 +294,26 @@ describe('cloud build helpers', () => {
   });
 
   it('screens: slowest first, a sane number at once, caches beside Vite\'s own', () => {
-    expect(order(['b.mjs', 'legal.mjs', 'a.mjs'])).toEqual(['legal.mjs', 'a.mjs', 'b.mjs']);
+    expect(order(['b.mjs', 'marketing-controls.mjs', 'a.mjs'])).toEqual(['marketing-controls.mjs', 'a.mjs', 'b.mjs']);
     expect(jobsFrom([], 32)).toBe(8);
     expect(jobsFrom([], 4)).toBe(2);
     expect(jobsFrom(['--jobs', '9'])).toBe(9);
     expect(() => jobsFrom(['--jobs', '0'])).toThrow(/whole number/);
     expect(cacheFor('hr-jobs.mjs')).toMatch(/node_modules[\\/]\.vite-screen-hr-jobs$/);
+    expect(cacheFor('legal.mjs (phone)')).toMatch(/node_modules[\\/]\.vite-screen-legal-phone$/);
+  });
+
+  it('screens: a split check runs as parts that are all of it, each with its own setting', () => {
+    expect(jobsFor(['a.mjs', 'legal.mjs', 'b.mjs'])).toEqual(['a.mjs', 'legal.mjs (phone)', 'legal.mjs (computer)', 'b.mjs']);
+    expect(jobOf('legal.mjs (phone)')).toEqual({ file: 'legal.mjs', env: { LEGAL_WIDTHS: 'phone' } });
+    expect(jobOf('legal.mjs (computer)')).toEqual({ file: 'legal.mjs', env: { LEGAL_WIDTHS: 'computer' } });
+    expect(jobOf('a.mjs')).toEqual({ file: 'a.mjs', env: {} });
+    expect(() => jobOf('legal.mjs (tablet)')).toThrow(/Unknown part/);
+    // Every split part has a measured time, so the parts land on different machines.
+    for (const [file, parts] of Object.entries(SPLIT)) for (const part of Object.keys(parts)) expect(SLOW[`${file} (${part})`]).toBeGreaterThan(0);
+    const names = jobsFor(['legal.mjs', 'marketing-controls.mjs', 'shell.mjs']);
+    const legal = (part) => part.filter((name) => name.startsWith('legal.mjs')).length;
+    expect([legal(shardOf(names, 1, 2)), legal(shardOf(names, 2, 2))]).toEqual([1, 1]);
   });
 
   it('screens: two parts that are every check once, part 1 lighter', () => {
@@ -329,6 +343,7 @@ describe('cloud build helpers', () => {
     const screens = screenFailures(['ok   a.mjs (1 s)', 'FAIL b.mjs (2 s)', '----- b.mjs -----', 'tap-size A 43x44', 'exit 1', '----- end b.mjs -----', 'FAIL design screen checks: 1 of 2 failed in 1 min: b.mjs'].join('\n'));
     expect(screens.failures).toEqual([{ name: 'b.mjs', lines: ['tap-size A 43x44', 'exit 1'] }]);
     expect(screens.summary).toHaveLength(1);
+    expect(screenFailures('FAIL legal.mjs (phone) (2 s)\n----- legal.mjs (phone) -----\nwhy\n----- end legal.mjs (phone) -----').failures).toEqual([{ name: 'legal.mjs (phone)', lines: ['why'] }]);
     expect(sections('----- tests -----\n Failed Suites 1 \n FAIL x\n Test Files  1 failed\n----- end x -----').map((s) => s.name)).toEqual(['tests']);
   });
 });

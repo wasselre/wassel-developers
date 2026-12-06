@@ -106,6 +106,21 @@ they run only the light checks (verify.mjs without `design rendered` and `design
 agent's foreground command is cut off at 10. A stopped run deletes its temporary branch, gives back a lock it took
 before anything was applied, and is resumed by running the same command again from the same worktree.
 
+#### Measured (6 Dec 2026)
+
+- **Time:** run 4 (commit `5c9c1987`, builds `654d9a5a` and `7124142f`): about a minute queued, 27 s setup, verify.mjs
+  without the screen checks about 4 minutes, screen checks part 1 11.8 minutes beside it (machine 1: 13.3 minutes in
+  all). Part 2 took 26.7 minutes because `legal.mjs` alone took 26.7 (1603 s; it passed); every other check took under
+  6. legal.mjs now runs as two jobs at once, its phone and its computer width (`SPLIT` in `scripts/ci/screens.mjs`,
+  `LEGAL_WIDTHS`), which puts each machine's longest job at about 14 minutes.
+- **Linux is not the Mac:** some screen checks pass on a Mac and fail on the cloud's Linux, where system symbols such
+  as ⇅ fall back to other fonts with other widths (a 41 px tap target where the Mac draws 44) and keyboard keys such as
+  End behave as they do on Windows and Android. These are real failures for those users; fix the screen, never the
+  check.
+- **Cost:** an `E2_HIGHCPU_32` build minute costs about $0.10 in me-central2, so one full run (two machines, about 14
+  minutes each) costs about $2.8: about $2,500 a month at 30 runs a day and $5,000 at 60. The test company's apply or
+  lock build runs on the default machine for about a minute: about $0.01.
+
 ### Shipping code (no migrations)
 
 `node scripts/ship.mjs` rebases, starts the full checks in Cloud Build on that exact commit (about 15 minutes), runs the

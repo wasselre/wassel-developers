@@ -48,7 +48,7 @@ export function screenFailures(log) {
   const result = [];
   let current = null;
   for (const line of lines) {
-    const start = line.match(/^----- (\S+\.mjs) -----$/);
+    const start = line.match(/^----- (\S+\.mjs(?: \(\w+\))?) -----$/);
     if (start) { current = { name: start[1], lines: [] }; result.push(current); continue; }
     if (current && line === `----- end ${current.name} -----`) { current = null; continue; }
     if (current) current.lines.push(line);

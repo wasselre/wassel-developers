@@ -8,6 +8,8 @@
  * URL, taking on and refusing a handoff, opening a request and back with the list kept, closing with its consequence,
  * the new-request form, a requester's reply, refused actions, the five states). Exits 1 on failure.
  * LEGAL_PHONE_WIDTH tries a narrower phone (e.g. 360); DESIGN_CPU_THROTTLE=6 slows the CPU as a slow CI machine would.
+ * LEGAL_WIDTHS=phone or LEGAL_WIDTHS=computer runs only that width's checks (unset: both). The cloud checks run the two at
+ * once (SPLIT in scripts/ci/screens.mjs), so together they are this whole check.
  */
 import { spawn } from 'node:child_process';
 import { existsSync,mkdirSync } from 'node:fs';
@@ -22,6 +24,15 @@ const SOURCE = '/src/dev/screens/legal/preview.tsx';
 const DANGER = 'rgb(142, 47, 34)';
 const PHONE_WIDTH = Number(process.env.LEGAL_PHONE_WIDTH || process.env.DESIGN_PHONE_WIDTH || 390);
 const isPhone = (width) => width < 768;
+
+/** The widths to check: both, or the one LEGAL_WIDTHS names. */
+function widths() {
+  const named = { phone: PHONE_WIDTH, computer: 1366 };
+  const only = process.env.LEGAL_WIDTHS;
+  if (!only) return [named.phone, named.computer];
+  if (!named[only]) throw new Error(`LEGAL_WIDTHS takes phone or computer, not ${only}`);
+  return [named[only]];
+}
 
 function browserExecutable() {
   const configured = process.env.DESIGN_BROWSER_EXE || process.env.REVIEW_BROWSER_EXE;
@@ -971,7 +982,7 @@ async function main() {
       if (!['http:', 'https:'].includes(target.protocol)) return;
       if (target.origin !== server.origin || target.pathname.startsWith('/api/') || target.pathname.startsWith('/rest/')) outside.push(request.url());
     });
-    for (const width of [PHONE_WIDTH, 1366]) {
+    for (const width of widths()) {
       if(process.argv.includes('--legal-request-files-only')){for(const lang of ['ar','en']){await checkLegalRequestFiles(page,server.origin,width,lang);await checkLegalTodayRequestForm(page,server.origin,width,lang);}continue;}
       if(process.argv.includes('--legal-request-create-only')){for(const lang of ['ar','en'])await checkLegalRequestCreateRecovery(page,server.origin,width,lang);continue;}
       if(process.argv.includes('--legal-request-note-only')){for(const lang of ['ar','en'])await checkLegalRequestNoteRecovery(page,server.origin,width,lang);continue;}

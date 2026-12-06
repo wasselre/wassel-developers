@@ -233,6 +233,15 @@ async function checkToday(page, origin, width, lang) {
   await task(page).getByRole('heading', { name: 'CR-0001', exact: true }).first().waitFor();
   await closeTask(page);
 
+  // «جاهزية بدء الإدارة»: an approved request opens over Today, and Close returns to Today (RV-PL-01).
+  const readyRequests = card(page, t('Ready to start management', 'جاهزية بدء الإدارة'));
+  await readyRequests.locator('[data-row-key="cr3"]').click();
+  await expectAddress(page, label, /^\/property-management\/today\?.*pm-agreements-x-request=cr3/, 'Today with the ready request open');
+  await task(page).getByRole('heading', { name: 'CR-0001', exact: true }).first().waitFor();
+  await closeTask(page);
+  await expectAddress(page, label, /^\/property-management\/today(?!.*pm-agreements-x-request)/, 'Today without the ready request');
+  await readyRequests.waitFor();
+
   // «اتفاقية جديدة» opens the editor over Today and closes back to it.
   await waiting.getByRole('button', { name: t('New agreement', 'اتفاقية جديدة'), exact: true }).click();
   await expectAddress(page, label, /pm-agreements-x-adding=new/, 'the new agreement open');
@@ -256,13 +265,20 @@ async function checkRedirects(page, origin, width, lang) {
     [PM + 'ejar?pm-ejar-view=capabilities', /^\/property-management\/settings#pm-ejar-supports$/, () => card(page, t('What Ejar supports', 'ما يدعمه إيجار'))],
     [PM + 'ejar', /^\/property-management\/leasing\?pm-leasing-view=ejar$/, () => card(page, t('Ejar steps', 'خطوات إيجار'))],
     [PM + 'ejar?pm-ejar-x-record=op1', /^\/property-management\/leasing\?pm-leasing-view=ejar&pm-ejar-x-record=op1$/, () => task(page).first()],
-    [PM + 'ejar?pm-ejar-q=L-004', /^\/property-management\/leasing\?pm-leasing-view=ejar&pm-leasing-ejar-q=L-004$/, () => card(page, t('Ejar steps', 'خطوات إيجار')).locator('[data-row-key="op1"]')],
+    [PM + 'ejar?pm-ejar-operations-q=L-004', /^\/property-management\/leasing\?pm-leasing-view=ejar&pm-leasing-ejar-q=L-004$/, () => card(page, t('Ejar steps', 'خطوات إيجار')).locator('[data-row-key="op1"]')],
   ];
   for (const [at, expected, shown] of cases) {
     await open(page, origin, width, lang, at, 'places=1');
     await expectAddress(page, `${label} ${at}`, expected, expected.source);
     if (shown) await shown().waitFor({ timeout: 5000 }).catch(() => { throw new Error(`${label}: ${at} landed but its content did not show`); });
   }
+  // An old paper link goes to its record with the return address (RV-PL-03); without the record's place it opens in
+  // Settings' all-papers list with the paper.
+  await open(page, origin, width, lang, PM + 'papers?pm-papers-x-paper=unit:u1:f1&returnTo=%2Fproperty-management%2Ftoday', 'places=1');
+  await expectAddress(page, `${label} paper`, /^\/property-management\/properties\?unit=u1&returnTo=%2Fproperty-management%2Ftoday$/, 'the unit page with the return address');
+  await open(page, origin, width, lang, PM + 'papers?pm-papers-x-paper=unit:u1:f1', 'only=pm.papers.view');
+  await expectAddress(page, `${label} paper-no-place`, /^\/property-management\/settings\?pm-papers-x-paper=unit%3Au1%3Af1#pm-papers$/, 'Settings with the paper (no Properties)');
+  await page.locator('#pm-papers').waitFor({ timeout: 5000 });
   console.log(`ok PM-PLACES-REDIRECTS ${label}`);
 }
 
@@ -317,6 +333,14 @@ async function checkAccess(page, origin, width, lang) {
   await page.getByText(t('See management agreements', 'عرض اتفاقيات الإدارة'), { exact: false }).first().waitFor();
   if (await task(page).count()) throw new Error(`${label}: the agreement opened over Today without pm.agreements.view`);
   await checkBasics(page, `${label}-refused`, width);
+
+  // The responsible person with pm.agreements.view but not pm.requests.view still opens their ready request from Today,
+  // as inside the old Agreements section (RV-PL-01).
+  await open(page, origin, width, lang, PM + 'today', 'places=1&deny=pm.requests.view');
+  await card(page, t('Ready to start management', 'جاهزية بدء الإدارة')).locator('[data-row-key="cr3"]').click();
+  await task(page).getByRole('heading', { name: 'CR-0001', exact: true }).first().waitFor();
+  await closeTask(page);
+  await expectAddress(page, label, /^\/property-management\/today(?!.*pm-agreements-x-request)/, 'Today after the ready request');
 
   // A requests-only role: Today opens with «طلبات التعاقد» alone, its own key; no feed, money or agreements card.
   await open(page, origin, width, lang, PM + 'today', 'places=1&only=pm.requests.view');

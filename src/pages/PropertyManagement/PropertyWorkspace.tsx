@@ -71,9 +71,10 @@ function PropertyForAuthority() {
     setParams(next, { replace: true });
   }, [fromUnitParam, me, canFromUnit, params, setParams]);
   // An old address of a section that left the bar goes to its new home, keeping the open record and the return address.
-  const moved = section && MOVED_SECTIONS.includes(section) ? movedAddress(section, location.search) : null;
   const visible = PM_SECTIONS.filter((s) => access[s.key]);
   const waiting = !me && (status === 'idle' || status === 'loading');
+  // An old paper link goes to its record only when the person may open that record's place, so it waits for access.
+  const moved = section && MOVED_SECTIONS.includes(section) && !(section === 'papers' && waiting) ? movedAddress(section, location.search, (place) => !!access[place]) : null;
   const active = section && access[section] ? section : visible[0]?.key;
   if (moved) return <Navigate to={moved} replace state={location.state} />;
   if (!waiting && active && section !== active) return <Navigate to={`/property-management/${active}${placeTaskSearch(location.search)}`} replace state={location.state} />;

@@ -62,17 +62,46 @@ Dammam has no free build minutes.
 code change. Ask before changing `package*.json`, `server/**` or `control/app/**`, and check https://hq.wassel.re after
 such a push.
 
-Other branches and pull requests do not deploy. GitHub Actions doesn't run for now (the account's billing). So before a
-merge, run the checks locally (`node scripts/verify.mjs`, `--full` for big changes) and list them in the pull request.
+Other branches and pull requests do not deploy. GitHub Actions doesn't run for now (the account's billing); the full
+checks run in Cloud Build instead (next section).
+
+### Checks in Cloud Build (6 Dec 2026)
+
+Every push to a `claude/` or `codex/` branch runs the full checks in Google Cloud: trigger `wassel-developers-checks`
+(wassel-ksa-shared, me-central2) runs `cloudbuild/checks.yaml`, and the result shows on the GitHub commit as the check
+**`wassel-developers-checks (wassel-ksa-shared)`**. A feature branch never deploys.
+
+- **What runs:** the same checks as `node scripts/verify.mjs --full`, on the repo's made-up project (`.env.example`,
+  never a real company's values): one step runs verify.mjs with every check but the screen checks; a second step runs
+  all screen checks (`scripts/product/rendered/*.mjs`) through the same runner, nine at a time (`scripts/ci/screens.mjs`).
+  Nothing is skipped or loosened; a `result` step fails the build if either failed and prints why (the tests' own
+  failure report, each failed screen check's report).
+- **Where:** an `E2_HIGHCPU_32` machine (32 cores) in Dammam, image `mcr.microsoft.com/playwright:v1.63.0-noble`, which
+  matches the repo's playwright-core. It reads more history than the trigger's one-commit checkout with a read-only token
+  Cloud Build gives its own identity (`scripts/ci/git-credential.mjs`); no secret is involved.
+- **Identity:** the service account `checks`, which can write its build logs and nothing else: no secret, no deploy, no
+  database.
+- **Time and cost:** see "Measured" below.
+- **Reading a failure:** the GitHub check links to the build; `gcloud builds list --region=me-central2
+  --project=wassel-ksa-shared` and `gcloud logging read 'resource.type="build" AND resource.labels.build_id="<id>"'
+  --project=wassel-ksa-shared --order=asc --format='value(textPayload)'` show its log.
+
+`scripts/ship.mjs` and `scripts/fleet/release-test.mjs` use this result: they push the exact commit to a branch of their
+own, wait for the check on that commit, and push main only after it passed. A result on another commit never counts.
+Locally they run only the light checks (verify.mjs without `design rendered` and `design screens`).
 
 ### Shipping code (no migrations)
 
-`node scripts/ship.mjs` still works the same way: it rebases, checks, pushes `HEAD:main` and waits for production to
-serve the commit. Give it the test company's address:
+`node scripts/ship.mjs` rebases, runs the light local checks, waits for the full checks in Cloud Build on that exact
+commit (about 15 minutes), pushes `HEAD:main` and waits for production to serve the commit. Give it the test company's
+address:
 
 ```sh
 APP_ORIGIN=https://test.app.wassel.re node scripts/ship.mjs
 ```
+
+`--local` is the fallback when Cloud Build's checks can't run: today's behaviour, the local fast checks only. Say so in
+the board note.
 
 If production doesn't show your commit within 15 minutes, look at the build (not Vercel):
 
@@ -85,7 +114,41 @@ gcloud builds log <BUILD_ID> --region=me-central2 --project=wassel-ksa-shared
 
 ## Database changes (migrations): never automatic. Apply first, then push
 
-A push never touches a database. Migrations are applied by hand, **before** the code that needs them reaches `main`:
+A push to `main` never touches a database. Migrations are applied **before** the code that needs them reaches `main`.
+
+### The test company: from Google Cloud, in about a minute (6 Dec 2026)
+
+```sh
+node scripts/fleet/release-test.mjs --note "<what>"
+```
+
+One command does the whole locked release (`docs/session-process.md`): shared lock, rebase, light local checks, full
+checks in Cloud Build on the exact commit, the apply, the push to `main` right after, the wait for test.app, board
+notes, unlock. The apply happens in Google Cloud, so no Google sign-in is needed on the computer:
+
+- **The shared lock** is a branch on GitHub, `db-release/test` (`scripts/fleet/lib/releaseLock.mjs`). Taking it pushes
+  a new branch; while it exists Git refuses anyone else's (not a fast-forward), so one holder at a time across every
+  computer and the cloud. Its commit message carries the holder, note, time and the SHA-256 of the token, nothing secret.
+  `node scripts/session.mjs lock` and `unlock` take and release it; `list` shows the holder.
+- **The apply:** moving the lock to apply pushes a commit whose files are exactly the release commit's. That push starts
+  trigger `test-chain-apply`, which runs `cloudbuild/chain-test.yaml` as the service account `chain-test`: it opens
+  Google's tunnel (IAP) to port 5432 of `wd-test-supabase` beside the build, gets the database password from Secret
+  Manager (`wd-test-postgres-password`) as an environment variable, and runs `scripts/fleet/cloud-chain.mjs`. That checks
+  the lock commit's files against the release commit, runs `apply-chain.mjs --check`, then applies the pending files,
+  each in its own transaction, recorded in the ledger under the release commit, exactly as from a computer. The result
+  shows on the lock commit as the GitHub check `test-chain-apply (wassel-ksa-shared)`. A lock commit that only holds
+  the lock applies nothing; `--check-only` runs the check and writes nothing.
+- **Least privilege:** `chain-test` can read that one secret, open the tunnel to that one instance on port 5432 only
+  (IAM condition), and read the instance's description for the tunnel; nothing else. It cannot deploy: the code still
+  reaches test.app only through `test-app-main` and its chain-check gate (below). Customer companies are never touched;
+  they follow `release` through `scripts/fleet/rollout.mjs`.
+- **Why a Git branch:** every computer and Cloud Build already reach GitHub with their own access, and a refused push
+  is atomic, so no new service or credential is needed; and the move to apply is the very push that starts the cloud
+  apply, on exactly that commit's files.
+
+The infrastructure is in wassel-re/wassel-infra (`ksa-base/release-builds.tf`, `stacks/wd-test/release-chain.tf`).
+
+### By hand (Control, or when Google Cloud can't apply)
 
 1. Take the release lock (`node scripts/session.mjs lock --note <what>`), as AGENTS.md says.
 2. From a clean checkout of the exact commit, apply the chain to the stack:
@@ -112,10 +175,9 @@ gcloud builds triggers run test-app-main --branch=main --region=me-central2 --pr
 The reverse slip is still yours to avoid: a migration applied to TEST whose code never reaches `main` makes the next
 `apply-chain` stop. Apply right before the push, never long before.
 
-**One release at a time (until there is a shared lock).** `node scripts/session.mjs lock` only stops releases on the
-same computer. Two people now release to TEST: Rayyan's Mac and Saad's PC. Until a shared lock exists, say in the
-team chat before a migration release ("releasing <what> to TEST") and wait for the other side's OK. Say again when it's
-done. Code-only pushes don't need this.
+**One release at a time.** The release lock is shared (6 Dec 2026): Rayyan's Mac, Saad's PC and the cloud apply all
+see `db-release/test`, and `ship.mjs` refuses while it is held. A lock taken by an older copy of `session.mjs` exists
+only on that computer, so pull main before releasing.
 
 The old hosted refs (`rcuyn…`, `kaosx…`, `dcxgq…`) are deleted. The fleet tools refuse them (`DELETED_HOSTED` in
 `scripts/fleet/lib/supabase.mjs`). Never point a tool at `*.supabase.co`.

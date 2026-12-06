@@ -124,12 +124,15 @@ node scripts/ship.mjs
 
 It takes no release lock; Git's fast-forward rule serializes pushes. In order, it:
 
-1. Requires committed work, a registered `claude/` or `codex/` worktree and no held release lock (a migration release in progress).
+1. Requires committed work, a registered `claude/` or `codex/` worktree and no held release lock (a migration release in progress), on this computer or the shared one on GitHub (`db-release/test`).
 2. Fetches `origin/main` and rebases onto it. On conflicts it aborts the rebase, leaving the branch as it was; resolve with `git rebase origin/main` as described above and rerun.
 3. Refuses changes under `supabase/migrations`, and exits if `origin/main` already contains HEAD.
-4. Runs `scripts/verify.mjs`, unless it already passed on that exact clean HEAD.
-5. Pushes `HEAD:main`. If main moved, it fetches, rebases, rechecks and retries (three attempts), never forcing.
-6. Records the push on the board, then polls production `/api/version` for up to 15 minutes until it serves this commit or a later one that contains it, and records that too. `--no-wait` skips the wait.
+4. Runs the light local checks: `scripts/verify.mjs` without its two rendered checks (`design rendered`, `design screens`), unless they already passed on that exact clean HEAD.
+5. Has the full checks run in Google Cloud on that exact commit: it pushes HEAD to a branch of its own (`<claude|codex>/ship-<sha12>`), waits for the GitHub check `wassel-developers-checks (wassel-ksa-shared)` on that commit (about 15 minutes; `docs/deployment.md`, "Checks in Cloud Build"), then deletes the branch. A failure stops the ship with the build's link; nothing reaches main. A result on any other commit never counts.
+6. Pushes `HEAD:main`. If main moved, it fetches, rebases and retries (three attempts), never forcing; the rebased commit is a new commit, so steps 4 and 5 run again for it.
+7. Records the push on the board, then polls production `/api/version` for up to 15 minutes until it serves this commit or a later one that contains it, and records that too. `--no-wait` skips the wait.
+
+`node scripts/ship.mjs --local` is the fallback when Google Cloud's checks cannot run: it skips step 5 and runs every local fast check instead (a stamp that left any check out does not count). Say in the board note and the pull request that the full checks did not run.
 
 Afterwards, open the changed feature in production once, then mark the session complete. If production does not update, inspect the Cloud Build build for that SHA (`gcloud builds list --region=me-central2 --project=wassel-ksa-shared`); a failed build leaves the previous version live, so fix forward with another commit.
 
@@ -137,15 +140,25 @@ Afterwards, open the changed feature in production once, then mark the session c
 
 Use this for any change under `supabase/migrations` or any other live database change. One session is the release owner. A release request applies to that task's committed diff; it is not permission to bundle other sessions' WIP. Do not push main for a feature-branch handoff request. If branch protection requires a PR, use the required review/check path rather than bypassing protection; ensure its integration method preserves the linear history policy.
 
+**The test company: one command, with the heavy work in Google Cloud (since 6 Dec 2026).**
+
+```bash
+node scripts/fleet/release-test.mjs --note "Release <what>; migrations <files>"
+```
+
+It takes the shared release lock (or uses the one `session.mjs lock` gave you: `--token <token>`), rebases, runs the light local checks, waits for the full checks in Google Cloud on that exact commit, then moves the lock to apply that commit. Google Cloud applies its pending migrations to the test company's database in about a minute (trigger `test-chain-apply`: the chain check first, then each pending file in its own transaction, recorded in the ledger under that commit), and the command waits for the result on GitHub. Right after, it pushes the commit to main, waits for test.app to serve it, records each step on the board and releases the lock. No Google sign-in is needed on the computer. `--check-only` stops after Google Cloud has checked the chain (nothing written, nothing pushed); `--keep-lock` keeps the lock for more work. If anything fails after the apply started, the lock stays held and the command says what happened; fix forward and run it again with `--token` (applied files are never applied twice). Smoke-test the changed feature on test.app afterwards, as step 5 below says.
+
+The manual steps below remain the way for Control (`control-chain.mjs`) and for when Google Cloud cannot apply. The lock is the same shared lock either way.
+
 1. Commit only your intended changes, ensure `git status --short` is empty, then acquire the lock:
 
    ```bash
    node scripts/session.mjs lock --note "Release records filter; no migrations."
    ```
 
-   Save the returned token. The lock records owner, worktree, starting SHA, and time. Another shipping session must wait.
+   Save the returned token. The lock is a branch on GitHub, `db-release/test`, which every computer (Rayyan's Mac, Saad's PC) and Google Cloud see; a copy stays in `.release.lock` beside the main checkout. It records the owner, worktree, note and time, and only the SHA-256 of the token. Another shipping session, on any computer, must wait: `ship.mjs`, `session.mjs lock` and `release-test.mjs` refuse while it is held, and `session.mjs list` shows who holds it.
 
-2. Under the lock, fetch/show recent main, rebase as a separate command, review the final diff, and run `node scripts/verify.mjs --full`. Record the resulting full SHA with `git rev-parse HEAD`. If the SHA changes, earlier check/deployment evidence does not cover the new revision.
+2. Under the lock, fetch/show recent main, rebase as a separate command, review the final diff, and run the full checks: in Google Cloud by pushing the commit to a `claude/` or `codex/` branch and waiting for `wassel-developers-checks (wassel-ksa-shared)` on it, or locally with `node scripts/verify.mjs --full` when the cloud cannot run them. Record the resulting full SHA with `git rev-parse HEAD`. If the SHA changes, earlier check/deployment evidence does not cover the new revision.
 
 3. Follow the migration section if needed. Apply additive changes while the old app still works. Never release code requiring a schema that has not been verified. If main moves after schema application, reconcile before repeating; already-applied migrations are not reapplied.
 
@@ -171,7 +184,7 @@ Use this for any change under `supabase/migrations` or any other live database c
    node scripts/session.mjs unlock --token <returned-owner-token>
    ```
 
-The lock is cooperative and local to this computer. It does not block Git, Vercel, Supabase, another computer, or an agent that skips the tool. Remote collaborators must route releases through this owner or adopt a shared remote lock before concurrent shipping.
+The lock is cooperative: it blocks every computer and the cloud apply that use these tools, but not a person or agent who pushes main or applies migrations without them. Never delete `db-release/test` (or the `.release.lock` folder) without its holder. A lock taken before 6 Dec 2026 exists only in the folder; `unlock` still releases it.
 
 ## Database migrations
 
@@ -192,7 +205,7 @@ Prefer additive columns/tables/indexes and compatible function changes. Split de
 
 On failed or uncertain production/schema verification, retain the release lock, record the state and full SHA, and complete the investigation or hand it off. If no remote action happened, note the failure and release the lock normally. Once a remote action happened, record actual state and a recovery plan before passing ownership to another releaser; do not leave an unexplained stale lock.
 
-For an abandoned lock, inspect `owner.json`, the owning session, processes, remote main, production deployment, and migration history. Confirm no release is still running and obtain ownership coordination before manually clearing it. Age/PID alone is insufficient, and a restarted process may invalidate a PID inference.
+For an abandoned lock, inspect `node scripts/session.mjs list` (the shared lock's holder and note), `owner.json`, the owning session, processes, remote main, production deployment, migration history and the last `test-chain-apply` build. Confirm no release is still running and obtain ownership coordination before manually clearing it. Age/PID alone is insufficient, and a restarted process may invalidate a PID inference.
 
 Rollback normally means a new committed revert of the identified release commits, rebase, checks, authorized main push, and production verification under the same lock process. Avoid reverting later sessions' changes. An urgent Cloud Run rollback (`gcloud run services update-traffic`, `docs/deployment.md`) also requires verifying that the older app is compatible with the current database and recording production's divergence from main. No reset/force-push of main.
 

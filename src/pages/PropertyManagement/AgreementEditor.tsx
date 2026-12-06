@@ -19,22 +19,25 @@ import {AgreementTermsFields} from './AgreementTermsFields';
 import {usePmPartyQuickAdd} from './pmQuickAdd';
 import {pmUnitOption,usePmUnitChoices} from './pmUnitChoices';
 import {agreementSource,blankAgreementTerms,termsMatch,type AgreementTerms} from './agreementDesign';
-interface Draft{number:string;starts_on:string;ends_on:string;notes:string;owner:string;ownerLabel:string;units:string[];unitLabels:Record<string,string>;terms:AgreementTerms;effective_from:string;source:string;receipt:Row|null}
+interface Draft{number:string;starts_on:string;ends_on:string;notes:string;owner:string;ownerLabel:string;units:string[];unitLabels:Record<string,string>;startKey:string;terms:AgreementTerms;effective_from:string;source:string;receipt:Row|null}
 /** Two units may share a name in different buildings: the building follows the name. */
 function unitTickLabel(unit:Unit,isAr:boolean){const option=pmUnitOption(unit,isAr);return option.description?`${option.label} · ${option.description}`:option.label;}
 
 /** Where a new agreement starts from: the building's owner row, the unit or the owner's page (BW-PL-02), with each unit's name. */
 export interface AgreementStart{owner?:string;ownerLabel?:string;units?:{id:string;label:string}[]}
+/** Which start a draft came from: its owner and its units, so a kept draft is matched to its start, not to later edits. */
+const startKeyOf=(start?:AgreementStart)=>start?[start.owner??'',...(start.units??[]).map(unit=>unit.id).sort()].join('|'):'';
 export function AgreementEditor({agreement,start,allowed,onClose,onSaved,onUnavailable,onReadCurrent}:{agreement?:Row;start?:AgreementStart;onUnavailable?:()=>void;onReadCurrent?:(row:Row)=>void;allowed:()=>boolean;onClose:()=>void;onSaved:(id:string)=>void}){
- const {t,isAr}=usePmText(),api=useContext(PmApiContext),form=useStandardForm(),key=agreement?'terms:'+agreement.id:'create',seed=(draft:Draft):Draft=>!agreement&&start?{...draft,owner:start.owner??'',ownerLabel:start.owner?start.ownerLabel??'':'',units:(start.units??[]).map(unit=>unit.id),unitLabels:Object.fromEntries((start.units??[]).map(unit=>[unit.id,unit.label]))}:draft,initial=():Draft=>seed({number:'',starts_on:riyadhToday(),ends_on:'',notes:'',owner:'',ownerLabel:'',units:[],unitLabels:{},terms:blankAgreementTerms(),effective_from:riyadhToday(),source:agreement?agreementSource(agreement):'',receipt:null}),[f,set,clear]=usePmMemoryDraft<Draft>('agreement-editor:'+key,initial),[query,setQuery]=useState(''),[message,setMessage]=useState(''),[observed,setObserved]=useState<Row|null>(null),inspect=useAct(),once=useRef(false),completed=useRef(false);
+ const {t,isAr}=usePmText(),api=useContext(PmApiContext),form=useStandardForm(),key=agreement?'terms:'+agreement.id:'create',seed=(draft:Draft):Draft=>!agreement&&start?{...draft,owner:start.owner??'',ownerLabel:start.owner?start.ownerLabel??'':'',units:(start.units??[]).map(unit=>unit.id),unitLabels:Object.fromEntries((start.units??[]).map(unit=>[unit.id,unit.label])),startKey:startKeyOf(start)}:draft,initial=():Draft=>seed({number:'',starts_on:riyadhToday(),ends_on:'',notes:'',owner:'',ownerLabel:'',units:[],unitLabels:{},startKey:'',terms:blankAgreementTerms(),effective_from:riyadhToday(),source:agreement?agreementSource(agreement):'',receipt:null}),[f,set,clear]=usePmMemoryDraft<Draft>('agreement-editor:'+key,initial),[query,setQuery]=useState(''),[message,setMessage]=useState(''),[observed,setObserved]=useState<Row|null>(null),inspect=useAct(),once=useRef(false),completed=useRef(false);
  const ownerQuickAdd=usePmPartyQuickAdd('owner');
  const owners=usePmLoad(client=>!agreement&&query.length>=2?client.parties({q:query}):Promise.resolve({total:0,parties:[],can:{}}),[query]),units=usePmUnitChoices({enabled:!agreement}),[unitQuery,setUnitQuery]=useState('');
  const command=usePmReceipt<Row>('agreement-editor:'+key,allowed,row=>set(old=>({...old,receipt:row})),reason=>{if(pmRecordReadLost(reason))onUnavailable?.();},value=>onReadCurrent?.(value as Row)),busy=command.busy||inspect.busy,frozen=command.uncertain||!!f.receipt;
  const change=(patch:Partial<Draft>)=>{if(!busy&&!frozen)set(old=>({...old,...patch}));};
  // A new agreement started from a building, unit or owner begins with exactly that owner and those units. A draft kept
- // from an earlier «اتفاقية جديدة» is reused only when it has the same owner and units; otherwise this start begins a
- // fresh draft, so nothing typed for another owner (number, fee, notes, units) carries over (BW-PL-10).
- useEffect(()=>{if(agreement||!start||busy||frozen)return;const same=(f.owner===(start.owner??''))&&[...f.units].sort().join()===(start.units??[]).map(unit=>unit.id).sort().join();if(!same)set(initial());},[]);
+ // from an earlier «اتفاقية جديدة» is reused only when it came from this same start (edits made in it stay); otherwise
+ // this start begins a fresh draft, so nothing typed for another owner (number, fee, notes, units) carries over
+ // (BW-PL-10, BW-PL-10a).
+ useEffect(()=>{if(agreement||!start||busy||frozen)return;if((f.startKey??'')!==startKeyOf(start))set(initial());},[]);
  const submit=async()=>{
   if(once.current||f.receipt||!allowed()||!command.isCurrent()||!command.uncertain&&!form.check())return false;
   once.current=true;setMessage('');

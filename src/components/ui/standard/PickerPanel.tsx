@@ -34,6 +34,8 @@ export interface PickerTriggerProps {
    * said twice; the heading and the value name the button (aria-labelledby), and the label stays for screen readers.
    */
   labelledBy?: string;
+  /** Drawn in place of the value text (chosen values as chips); `value` still names the button for screen readers. */
+  valueNode?: ReactNode;
 }
 
 export function PickerTrigger({
@@ -50,6 +52,7 @@ export function PickerTrigger({
   onClear,
   clearLabel,
   labelledBy,
+  valueNode,
 }: PickerTriggerProps) {
   const language = useStandardLanguage();
   const valueId = useId();
@@ -72,7 +75,7 @@ export function PickerTrigger({
       >
         <span className={`standard-picker-trigger__label${labelledBy ? ' standard-picker-trigger__label--hidden' : ''}`}>{label}</span>
         <span id={valueId} className={`standard-picker-trigger__value${value ? '' : ' standard-picker-trigger__value--empty'}`}>
-          <bdi>{value || placeholder || (language === 'ar' ? 'اختر' : 'Choose')}</bdi>
+          {valueNode && value ? valueNode : <bdi>{value || placeholder || (language === 'ar' ? 'اختر' : 'Choose')}</bdi>}
         </span>
         <span className="standard-picker-trigger__icon" aria-hidden="true">{icon}</span>
       </button>

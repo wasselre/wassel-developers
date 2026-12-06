@@ -73,6 +73,7 @@ export function MultiPicker({ id: suppliedId, label, value, options, onChange, o
         disabled={disabled}
         onClear={value.length && !disabled ? () => onChange([]) : undefined}
         clearLabel={ar ? `مسح ${label}` : `Clear ${label}`}
+        valueNode={<span className="standard-multi-picker__chips">{chosen.slice(0, 2).map((name, index) => <span key={index} className="standard-multi-picker__chip"><bdi>{name}</bdi></span>)}{chosen.length > 2 && <span className="standard-multi-picker__chip standard-multi-picker__chip--more">+{chosen.length - 2}</span>}</span>}
       />
       {error && <p className="standard-field__error" role="alert">{error}</p>}
       <PickerPanel open={open} onClose={() => setOpen(false)} title={label} containerRef={containerRef} className="standard-search-picker__panel"
@@ -95,8 +96,8 @@ export function MultiPicker({ id: suppliedId, label, value, options, onChange, o
               return (
                 <button key={option.value} type="button" role="option" aria-selected={on} disabled={disabled || option.disabled}
                   className="standard-search-picker__option standard-multi-picker__option" onClick={() => toggle(option.value)}>
-                  <span className={`standard-multi-picker__box${on ? ' standard-multi-picker__box--on' : ''}`} aria-hidden="true">{on && <Check />}</span>
                   <span className="standard-search-picker__option-text"><span>{option.label}</span>{option.description && <small>{option.description}</small>}</span>
+                  <span className={`standard-multi-picker__box${on ? ' standard-multi-picker__box--on' : ''}`} aria-hidden="true">{on && <Check />}</span>
                 </button>
               );
             })}

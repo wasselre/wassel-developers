@@ -12,8 +12,10 @@ describe('MultiPicker', () => {
     const html = renderToStaticMarkup(<MultiPicker label="Office duties" value={['rent', 'market']} onChange={() => undefined}
       options={[{ value: 'rent', label: 'Collects rent' }, { value: 'leases', label: 'Signs leases' }, { value: 'market', label: 'Markets the units' }]} />);
     expect(html).toContain('Office duties');
-    expect(html).toContain('Collects rent, Markets the units');
-    expect(html).not.toContain('Signs leases,');
+    expect(html).toContain('standard-multi-picker__chip');
+    expect(html).toContain('Collects rent');
+    expect(html).toContain('Markets the units');
+    expect(html).not.toContain('Signs leases');
     expect(html).toContain('Clear Office duties');
   });
 

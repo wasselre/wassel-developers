@@ -32,10 +32,10 @@ const OTHER = 'other';
 
 /** Who opens a paper once it is attached, said before attaching (files-access: a paper opens to whoever sees its row). */
 const REACH: Record<PaperEntity, [string, string]> = {
-  unit: ['يفتح الورقة كل من يرى هذه الوحدة، وتظهر لهم في «الأوراق».', 'Everyone who can see this unit can open the paper, and it shows in Papers for them.'],
-  building: ['يفتح الورقة كل من يرى هذا المبنى، وتظهر لهم في «الأوراق».', 'Everyone who can see this building can open the paper, and it shows in Papers for them.'],
-  lease: ['يفتح الورقة كل من يرى هذا العقد، وتظهر لهم في «الأوراق».', 'Everyone who can see this lease can open the paper, and it shows in Papers for them.'],
-  party: ['يفتح الورقة كل من يرى هذا الشخص، وتظهر لهم في «الأوراق».', 'Everyone who can see this person can open the paper, and it shows in Papers for them.'],
+  unit: ['يفتح الورقة كل من يرى هذه الوحدة، وتظهر في أوراقها.', 'Everyone who can see this unit can open the paper, and it shows among the unit’s papers.'],
+  building: ['يفتح الورقة كل من يرى هذا المبنى، وتظهر في أوراقه.', 'Everyone who can see this building can open the paper, and it shows among the building’s papers.'],
+  lease: ['يفتح الورقة كل من يرى هذا العقد، وتظهر في أوراقه.', 'Everyone who can see this lease can open the paper, and it shows among the lease’s papers.'],
+  party: ['يفتح الورقة كل من يرى هذا الشخص، وتظهر في أوراقه.', 'Everyone who can see this person can open the paper, and it shows among the person’s papers.'],
 };
 
 const EMPTY: Record<PaperEntity, [string, string]> = {

@@ -22,7 +22,7 @@ import {usePmLoad} from './parts';
 import {PmCard,pmMoment,PmTop,usePmText} from './standardPm';
 import {PmImportEntryTask} from './PmImportEntryTask';
 import {PmImportRecord} from './PmImportRecord';
-import {usePlaceOpen} from './placeLinks';
+import {notifyPlaceChange,usePlaceChange,usePlaceOpen} from './placeLinks';
 import {useHas} from '@/lib/access/useAccess';
 type DisplayRow=Row&{id:string};
 /** «استيراد» from the buildings list: the new-import task, then the import's own page to apply it; `onDone` returns. */
@@ -38,8 +38,11 @@ export function PmImportWorkspace({part='all',onDone}:{part?:'all'|'task'|'histo
  useEffect(()=>{if(part!=='task'||started.current||!data||active||selected)return;started.current=true;create();},[part,!!data,active,selected]);
  useEffect(()=>{if(active||selected||!data||read.loading||!position.current)return;let frame=0;const restore=()=>{if(position.current&&restoreTaskPageReturn(position.current))position.current=null;else frame=requestAnimationFrame(restore);};frame=requestAnimationFrame(restore);return()=>cancelAnimationFrame(frame);},[active,selected,!!data,read.loading]);
  const done=()=>{if(part==='task')onDone?.();};
+ // An import applied or undone over a place tells the place to read again (the buildings list, Settings' earlier imports).
+ const own=useRef(false);
+ usePlaceChange(()=>{if(part==='history'&&!own.current)void retry().catch(()=>undefined);});
  if(data&&active)return <PmImportEntryTask key={active} draftId={active} onClose={()=>{setActive(null);done();}} onSaved={saved} retire={retire} current={read.setData}/>;
- if(data&&selected)return <PmImportRecord key={selected} id={selected} onClose={()=>{setRetired(true);state.setExtra('record','');void retry().catch(()=>undefined);done();}} onChanged={retry} onUnavailable={retire} blocked={blocked}/>;
+ if(data&&selected)return <PmImportRecord key={selected} id={selected} onClose={()=>{setRetired(true);state.setExtra('record','');void retry().catch(()=>undefined);done();}} onChanged={async()=>{await retry();own.current=true;notifyPlaceChange();own.current=false;}} onUnavailable={retire} blocked={blocked}/>;
  const main=data&&!needsRead&&!read.loading&&pmMay('pm.import')?<Button tone="main" onClick={create}>{t('ملف CSV','CSV file')}</Button>:undefined;
  const status=!data?read.error||retired?'failed':'loading':'ready',failed={message:read.error||t('لم تعد قراءة الاستيرادات متاحة.','Imports are no longer available.'),onRetry:retry},banner=read.error&&data&&<RevealedFailureBanner placement="in-place" message={read.error+t(' آخر قراءة ظاهرة.',' The last read is shown.')} attempt={1} onRetry={retry}/>;
  if(part==='task')return <TaskPage title={t('استيراد محفظة','Import a portfolio')} onClose={()=>done()}><div className="pm-standard">{banner}<ScreenState status={status} loading={{variant:'record'}} failed={failed}>{data&&<p>{t('تُسجّل المعاينة أولاً؛ تطبيقها هو ما يغيّر المحفظة.','Record a preview first; applying it changes the portfolio.')}</p>}</ScreenState></div></TaskPage>;

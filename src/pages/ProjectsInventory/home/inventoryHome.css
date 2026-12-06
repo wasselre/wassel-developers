@@ -279,10 +279,9 @@
   cursor: pointer;
 }
 
-/* Owner UI rule 7: no underline; a light background shows it can be pressed. */
-/* A count in the comparison table opens its units (computer). */
+/* A count in the comparison table opens its units (computer). Owner UI rule 7: no underline; a light background
+   shows it can be pressed. */
 .inventory-count-button:hover,
-/* A count in the comparison table opens its units (computer). */
 .inventory-count-button:focus-visible {
   background: rgba(107, 66, 38, 0.10);
 }

@@ -50,13 +50,13 @@
 }
 
 .standard-button--secondary:hover:not(:disabled, [aria-disabled='true']),
+.standard-button--quiet:hover:not(:disabled, [aria-disabled='true']) {
+  background: var(--standard-cream);
+}
+
 .standard-button--quiet {
   background: transparent;
   color: var(--standard-earth);
-}
-
-.standard-button--quiet:hover:not(:disabled, [aria-disabled='true']) {
-  background: var(--standard-cream);
 }
 
 /* A quiet button with words still looks like a button (owner UI rule 8, which the owner made the standard on

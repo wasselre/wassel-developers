@@ -43,6 +43,14 @@ test('no-field-size-copies: a screen stylesheet may not resize the shared field 
   assert.equal(countFindings('.standard-field__box { min-height: 44px; }', 'src/components/ui/standard/Field.css')['no-field-size-copies'], 0);
 });
 
+test('no-underlines: bracketed variants, conditional inline styles and @apply fail', () => {
+  assert.equal(countFindings('const a = <><p className="[&_a]:underline">A</p><p className="data-[open]:underline">B</p><p className="aria-[current=page]:underline">C</p></>;', 'fixture.tsx')['no-underlines'], 3);
+  assert.equal(countFindings('const a = <a style={{ textDecoration: on ? "underline" : "none" }}>A</a>;', 'fixture.tsx')['no-underlines'], 1);
+  assert.equal(countFindings('const a = <a style={{ textDecoration: "none", color: "underline-ish" }}>A</a>;', 'fixture.tsx')['no-underlines'], 0);
+  assert.equal(countFindings('.a { @apply font-bold hover:underline; }', 'fixture.css')['no-underlines'], 1);
+  assert.equal(countFindings('.a { @apply font-bold no-underline; }', 'fixture.css')['no-underlines'], 0);
+});
+
 test('no-underlines: css underline at rest or on hover fails; none passes', () => {
   assert.equal(countFindings('.a { text-decoration: underline; } .b:hover{text-decoration:underline}', 'fixture.css')['no-underlines'], 2);
   assert.equal(countFindings('.a { text-decoration: none; } .a:hover { background: rgba(107, 66, 38, 0.08); }', 'fixture.css')['no-underlines'], 0);

@@ -501,11 +501,18 @@ function cssFieldSizeFindings(source) {
 
 // Owner UI rule 7: no underline on links, breadcrumbs or link-like buttons, at rest or on hover.
 const CSS_UNDERLINE_RE = /text-decoration(?:-line)?\s*:[^;}\n]*\bunderline\b/gi;
-const CLASS_UNDERLINE_RE = /(?<![\w:.-])(?:[\w-]+:)*underline(?![\w.-])/g;
-const STYLE_UNDERLINE_RE = /textDecoration(?:Line)?\s*:\s*['"`][^'"`]*\bunderline\b/g;
+// Variants may be plain (hover:) or bracketed ([&_a]:, data-[open]:, aria-[current=page]:).
+const CLASS_UNDERLINE_RE = /(?<![\w:.\]-])(?:(?:[\w-]*\[[^\]\s]*\]|[\w-]+):)*underline(?![\w.-])/g;
+// Any value of textDecoration that holds an 'underline' string, conditional ones included.
+const STYLE_UNDERLINE_RE = /textDecoration(?:Line)?\s*:[^,}\n]*?['"`][^'"`]*\bunderline\b/g;
+const CSS_APPLY_RE = /@apply\b[^;}\n]*/g;
 
 function cssUnderlineFindings(source) {
-  return [...source.matchAll(CSS_UNDERLINE_RE)].map((match) => ({ offset: match.index }));
+  const findings = [...source.matchAll(CSS_UNDERLINE_RE)].map((match) => ({ offset: match.index }));
+  for (const apply of source.matchAll(CSS_APPLY_RE)) {
+    for (const match of apply[0].matchAll(CLASS_UNDERLINE_RE)) findings.push({ offset: apply.index + match.index });
+  }
+  return findings;
 }
 
 function codeUnderlineFindings(sourceFile, literals) {

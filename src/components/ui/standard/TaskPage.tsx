@@ -1,4 +1,4 @@
-import { useContext, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { Button } from './Button';
 import { createPortal } from 'react-dom';
 import type { OverlayAction } from './Overlay';
@@ -63,6 +63,13 @@ interface Props {
   primary?: OverlayAction; secondary?: OverlayAction; closeBlocked?: boolean; resume?: TaskPageReturn | null;
 }
 /** P3.7: a long task occupies the current page; the caller owns its route and return state. */
+const InsideTaskPage = createContext(false);
+
+/** True inside a TaskPage's body: its header already says where the person is, so a page trail there repeats it. */
+export function useInsideTaskPage(): boolean {
+  return useContext(InsideTaskPage);
+}
+
 export function TaskPage({ open = true, title, children, onClose, primary, secondary, closeBlocked = false, resume }: Props) {
   const phone = useNarrowScreen(), language = useStandardLanguage();
   const heading = useRef<HTMLHeadingElement>(null), opener = useRef<HTMLElement | null>(null);
@@ -82,7 +89,7 @@ export function TaskPage({ open = true, title, children, onClose, primary, secon
     <header className="standard-task-page__header"><Button data-task-back tone="quiet" disabled={closeBlocked}
       disabledReason={closeBlocked ? language === 'ar' ? 'انتظر اكتمال الحفظ.' : 'Wait for saving to finish.' : undefined}
       onClick={() => { if (!closeBlocked) onClose(); }}>{secondary?.label ?? standardText[language].close}</Button><h1 ref={heading} tabIndex={-1}>{title}</h1>{!phone && save}</header>
-    <div className="standard-task-page__body">{children}</div>
+    <div className="standard-task-page__body"><InsideTaskPage.Provider value>{children}</InsideTaskPage.Provider></div>
     {phone && save && <><div aria-hidden style={{ height: 'calc(72px + var(--standard-phone-action-extra, 0px))' }} />
       <div className="standard-frame__bottom"><div className="standard-frame__phone-action">{save}</div></div></>}
   </section>;

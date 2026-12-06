@@ -266,6 +266,20 @@ describe('GitHub check results', () => {
     expect(logs.some((line) => line.includes('Could not cancel the cloud builds') && line.includes('gcloud: not found'))).toBe(true);
   });
 
+  it('treats a cancelled run as no result: the checks run again and only a newer run counts', async () => {
+    const pushes = [];
+    const git = (...args) => { pushes.push(args.join(' ')); return { status: 0, stdout: '', stderr: '' }; };
+    const cancelled = both({ id: 9 }, { conclusion: 'cancelled' }).map((r) => ({ ...r, conclusion: 'cancelled' }));
+    const fresh = both({ id: 400, started_at: '2026-12-07T01:00:00Z' });
+    const answers = [{ check_runs: cancelled }, { check_runs: cancelled }, { check_runs: cancelled }, { check_runs: [...cancelled, ...fresh] }, { check_runs: [...cancelled, ...fresh] }];
+    let clock = 0;
+    const deps = { token: 't', slug: 'o/r', git, suffix: 'ddd444', cancel: () => ({ cancelled: [], error: null }), fetchFn: async () => response(200, answers.shift() ?? { check_runs: [...cancelled, ...fresh] }), now: () => clock, wait: async (ms) => { clock += ms; } };
+    const result = await checkInCloud({ root: '.', head: SHA, agent: 'claude', scope: 'full', log: () => {}, deps });
+    expect(result.ok).toBe(true);
+    expect(result.runs.map((r) => [r.name, r.id, r.conclusion])).toEqual([[CHECKS, 400, 'success'], [SCREENS, 400, 'success']]);
+    expect(pushes[0]).toBe(`push --no-progress origin ${SHA}:refs/heads/fullcheck/claude-${SHA.slice(0, 12)}-ddd444`);
+  });
+
   it('cancelBuilds cancels only that branch\'s queued or running builds, looks again for builds not made yet, never throws', () => {
     const branch = `ship/claude-${SHA.slice(0, 12)}-abc123`;
     const calls = [];

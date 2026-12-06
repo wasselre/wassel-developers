@@ -82,7 +82,13 @@ export async function startCloudCheck({ root, head, agent, scope, recheck = fals
   const now = deps.now ?? Date.now;
 
   const existing = {};
-  for (const name of names) existing[name] = await latestRun({ slug, sha: head, name, token, fetchFn });
+  // A cancelled run (a stopped run's builds, cancelled so they free the region's CPUs) is no result: the checks run
+  // again, and only a run newer than it counts.
+  const cancelledRun = {};
+  for (const name of names) {
+    const run = await latestRun({ slug, sha: head, name, token, fetchFn });
+    if (run?.status === 'completed' && run.conclusion === 'cancelled') { cancelledRun[name] = run.id; existing[name] = null; } else existing[name] = run;
+  }
   const finished = names.every((name) => existing[name]?.status === 'completed');
   const anyFailed = names.some((name) => failedRun(existing[name]));
   // Without --recheck an earlier failure decides at once; with it, every failed or missing check runs again.
@@ -148,7 +154,7 @@ export async function startCloudCheck({ root, head, agent, scope, recheck = fals
           if (reuse && existing[name].status === 'completed') { runs.push(existing[name]); continue; }
           const { run } = await waitForCheck({
             cwd: root, sha: head, name, token, slug, fetchFn, log,
-            newerThan: !reuse && existing[name] ? existing[name].id : null,
+            newerThan: !reuse && existing[name] ? existing[name].id : (cancelledRun[name] ?? null),
             ...(deps.wait ? { wait: deps.wait, now: deps.now } : {}),
           });
           runs.push(run);

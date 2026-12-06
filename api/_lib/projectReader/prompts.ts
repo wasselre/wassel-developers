@@ -129,3 +129,28 @@ Rules:
 - maps_url: a Google Maps or similar link only when printed in full.
 - Arabic-Indic digits become Western digits.
 - evidence: one entry per fact you recorded: the field name, the file name, the page number (null for a spreadsheet), and the printed words you read it from (short).`;
+
+/**
+ * Property management's portfolio import (owner brief, 6 Dec 2026): any CSV or Excel file an office keeps,
+ * mapped to the import's own columns (src/lib/propertyManagement/csv.ts, IMPORT_COLUMNS). Code reads every
+ * row and shapes every value; the AI only says which column is which. A column of -1 means "not in the file"
+ * (the API allows few nullable fields per schema, so no nulls here).
+ */
+export const IMPORT_FIELDS = ['key', 'building', 'building_number', 'unit_ref', 'unit_label', 'floor', 'area', 'bedrooms', 'owner_name', 'owner_phone',
+  'owner_id_type', 'owner_id_number', 'owner_share', 'owner_since', 'tenant_name', 'tenant_phone', 'tenant_id_type', 'tenant_id_number', 'lease_number',
+  'lease_start', 'lease_end', 'annual_rent', 'payment_cycle', 'deposit', 'ejar_number'] as const;
+export const ImportMapSchema = z.object({
+  sheet: z.string(),
+  header_row: z.number().int(),
+  columns: z.array(z.object({ field: z.enum(IMPORT_FIELDS), column: z.number().int(), confidence: z.enum(['high', 'medium', 'low']) })),
+  payment_cycle_values: z.array(z.object({ printed: z.string(), meaning: z.enum(['monthly', 'quarterly', 'semiannual', 'annual', 'unknown']) })),
+  id_type_values: z.array(z.object({ printed: z.string(), meaning: z.enum(['national_id', 'iqama', 'passport', 'commercial_registration', 'other', 'unknown']) })),
+  date_order: z.enum(['dmy', 'mdy', 'ymd']),
+  notes: z.string(),
+});
+export type ImportMap = z.infer<typeof ImportMapSchema>;
+
+export const IMPORT_SYSTEM = `You map the columns of a Saudi property management office's spreadsheet (units, owners, tenants and leases; Arabic or English, often messy) to an import's fields. You see the first and last rows of every sheet with 0-based row and column indexes, and for short columns every distinct value the column holds.
+Find the sheet and header row that list one unit per row, then give one entry per field you can place: its 0-based column and your confidence. Use column -1 for a field the file does not have. Map a column only when its header or its values clearly mean that field; extra columns (notes, colours, internal codes) map to nothing.
+Fields: key (the office's own unique row id, rarely present), building (building or tower name), building_number, unit_ref (a code from the developer's inventory, rarely present), unit_label (the unit's name or number as the office writes it), floor, area (square metres), bedrooms, owner_name, owner_phone, owner_id_type, owner_id_number, owner_share (percent), owner_since (date), tenant_name, tenant_phone, tenant_id_type, tenant_id_number, lease_number (the office's contract number), lease_start, lease_end, annual_rent (the yearly rent; if only a monthly rent column exists, leave annual_rent as -1 and say so in notes), payment_cycle, deposit, ejar_number (the Ejar platform contract number).
+Map every distinct value of the payment-cycle column to monthly, quarterly, semiannual or annual ("12 دفعة" is monthly, "دفعتين" semiannual), and of ID-type columns to national_id, iqama, passport, commercial_registration or other; a value you cannot place is "unknown". Say whether dates are day-first (dmy), month-first (mdy) or year-first (ymd), judging from the values. Title, blank and totals rows are not units. Notes: one or two short sentences on anything the person should check, in the language of the request.`;

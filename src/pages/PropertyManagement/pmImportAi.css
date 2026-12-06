@@ -1,0 +1,8 @@
+/* «Read files with AI»: each import field with its file column, the AI's confidence and the first values. */
+.pm-ai-map__fields { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:var(--standard-space-16); margin:0; padding:0; list-style:none; }
+.pm-ai-map__field { display:grid; gap:var(--standard-space-8); min-width:0; }
+.pm-ai-map__meta { display:flex; flex-wrap:wrap; align-items:center; gap:var(--standard-space-8); margin:0; color:var(--standard-earth); font-size:var(--standard-text-14); }
+.pm-ai-map__samples { min-width:0; overflow-wrap:anywhere; }
+.pm-ai-map__status { display:flex; flex-wrap:wrap; align-items:center; gap:var(--standard-space-8); margin:0; }
+.pm-ai-map__missing { color:var(--standard-earth); font-weight:600; }
+@media (max-width:767px) { .pm-ai-map__fields { grid-template-columns:minmax(0, 1fr); } }

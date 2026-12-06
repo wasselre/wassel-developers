@@ -11,6 +11,8 @@
  */
 import { useCanAccessPage } from '@/hooks/usePermission';
 import { PmImportWorkspace } from './PmImportWorkspace';
+import { useHas } from '@/lib/access/useAccess';
+import { serviceOn } from '@/lib/services';
 import { ArrowLeft, ArrowRight, FileSpreadsheet, FileUp, Sparkles } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -125,7 +127,7 @@ export default function PropertiesPage() {
     return adding === 'building' ? <BuildingForm {...frame} /> : <UnitForm {...frame} canOwnership={Boolean(data?.can.ownership)} />;
   }
   // Import lives in Properties now (owner brief 6 Dec 2026), not in its own tab; its screens are unchanged.
-  if (adding === 'import') return <ImportInProperties backHref={fallbackHref} backLabel={backLabel} />;
+  if (adding === 'import' || adding === 'import-ai') return <ImportInProperties key={adding} ai={adding === 'import-ai'} backHref={fallbackHref} backLabel={backLabel} />;
   return <UnitList list={list} view={view} data={data} status={status} failed={failed} loading={portfolio.loading} fallbackHref={fallbackHref}
     refreshFailure={data && portfolio.error ? { message: portfolio.error, attempt: portfolio.attempt } : null}
     onReload={() => portfolio.reload()} notice={notice} onNotice={() => setNotice(null)} focusUnit={lastOpened}
@@ -133,18 +135,19 @@ export default function PropertiesPage() {
 }
 
 /** The CSV import, opened from Properties: Back returns to the list where the person was. */
-function ImportInProperties({ backHref, backLabel }: { backHref: string; backLabel: string }) {
+function ImportInProperties({ ai, backHref, backLabel }: { ai: boolean; backHref: string; backLabel: string }) {
   const navigate = useNavigate(), ArrowBack = useStandardLanguage() === 'ar' ? ArrowRight : ArrowLeft;
-  return <div className="pm-props"><div className="pm-props__back"><Button tone="quiet" icon={<ArrowBack aria-hidden="true" />} onClick={() => navigate(backHref)}>{backLabel}</Button></div><PmImportWorkspace /></div>;
+  return <div className="pm-props"><div className="pm-props__back"><Button tone="quiet" icon={<ArrowBack aria-hidden="true" />} onClick={() => navigate(backHref)}>{backLabel}</Button></div><PmImportWorkspace startWith={ai ? 'ai' : undefined} /></div>;
 }
 
-/** «Import»: two ways in, as a short pop-up (P3.5). The AI Reader reads files into Projects & Inventory, so it comes with the buildings change. */
-function ImportChoice({ onClose, onCsv }: { onClose: () => void; onCsv: () => void }) {
-  const t = useT();
+/** «Import»: two ways in, as a short pop-up (P3.5). «Read files with AI» needs pm.import.ai and the reader route; without them it says why. */
+function ImportChoice({ onClose, onCsv, onAi }: { onClose: () => void; onCsv: () => void; onAi: () => void }) {
+  const t = useT(), mayAi = useHas('property', 'pm.import.ai') && serviceOn('/api/projects-reader');
   return <Overlay open title={t('استيراد', 'Import')} onClose={onClose}>
     <div className="pm-props__import-choices">
       <button type="button" className="pm-props__import-choice" onClick={onCsv}><FileSpreadsheet aria-hidden="true" /><span><strong>{t('رفع ملف CSV', 'Upload a CSV')}</strong><small>{t('المباني والوحدات والملاك والعقود من جدول؛ تُعاين أولاً ثم تُطبَّق.', 'Buildings, units, owners and leases from a sheet; previewed first, then applied.')}</small></span></button>
-      <button type="button" className="pm-props__import-choice" disabled aria-describedby="pm-props-ai-why"><Sparkles aria-hidden="true" /><span><strong>{t('قراءة الملفات بالذكاء الاصطناعي', 'Read files with AI')}</strong><small id="pm-props-ai-why">{t('يقرأ أي ملف CSV أو Excel ويطابق أعمدته مع صفوف الاستيراد لتراجعها قبل التطبيق. قريباً.', 'Reads any CSV or Excel file and matches its columns to the import rows for you to check before applying. Coming soon.')}</small></span></button>
+      <button type="button" className="pm-props__import-choice" disabled={!mayAi} aria-describedby="pm-props-ai-why" onClick={onAi}><Sparkles aria-hidden="true" /><span><strong>{t('قراءة الملفات بالذكاء الاصطناعي', 'Read files with AI')}</strong><small id="pm-props-ai-why">{mayAi ? t('يقرأ أي ملف CSV أو Excel ويطابق أعمدته مع صفوف الاستيراد لتراجعها قبل المعاينة والتطبيق.', 'Reads any CSV or Excel file and matches its columns to the import rows for you to check before the preview and apply.')
+          : t('يحتاج صلاحية «قراءة ملفات الاستيراد بالذكاء الاصطناعي». اطلبها من مسؤول الأدوار.', 'Needs the “Read import files with AI” permission. Ask the person who manages roles.')}</small></span></button>
     </div>
   </Overlay>;
 }
@@ -162,7 +165,7 @@ function UnitList({ list, view, data, status, failed, loading, fallbackHref, ref
   list: ReturnType<typeof useListState>; view: string; data: Portfolio | null; status: ScreenStatus; fallbackHref: string;
   failed: { message: string; onRetry: () => Promise<void> }; loading: boolean; refreshFailure: { message: string; attempt: number } | null;
   onReload: () => Promise<boolean>; notice: { text: string; warn: boolean } | null; onNotice: () => void;
-  onOpen: (id: string) => void; onAdd: (kind: 'building' | 'unit' | 'import') => void;
+  onOpen: (id: string) => void; onAdd: (kind: 'building' | 'unit' | 'import' | 'import-ai') => void;
 }) {
   const canImport = useCanAccessPage('pm_imports');
   const [choosing, setChoosing] = useState(false);
@@ -261,7 +264,7 @@ function UnitList({ list, view, data, status, failed, loading, fallbackHref, ref
   const viewLabel: Record<string, string> = { all: t('كل الوحدات', 'All units'), vacant: word(DIMENSIONS.occupancy, 'vacant', isAr), occupied: word(DIMENSIONS.occupancy, 'occupied', isAr), unknown: t('الإشغال غير معروف', 'Occupancy unknown') };
 
   return <div className="pm-props" dir={standardDirection(language)}>
-    {choosing && <ImportChoice onClose={() => setChoosing(false)} onCsv={() => { setChoosing(false); onAdd('import'); }} />}
+    {choosing && <ImportChoice onClose={() => setChoosing(false)} onCsv={() => { setChoosing(false); onAdd('import'); }} onAi={() => { setChoosing(false); onAdd('import-ai'); }} />}
     <PageTop title={t('الأملاك', 'Properties')} count={data ? data.counts.total : undefined} phone={narrow}
       subtitle={t('الوحدات التي تديرها الشركة، بحالاتها الأربع: الإشغال والعقد والجاهزية والتسويق.', 'The units the company manages, with their four states: occupancy, lease, readiness and marketing.')}
       action={status === 'ready' ? tools : undefined} />

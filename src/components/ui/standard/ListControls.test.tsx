@@ -37,6 +37,14 @@ describe('ListControls', () => {
     expect(html).toContain('النتائج:');
   });
 
+  it('shows no Quick filters heading or chip row when the list has no filters, but keeps the count (W6, P8.2)', () => {
+    const bare = renderToStaticMarkup(<ListControls {...props} quickFilters={[]} />);
+    expect(bare).not.toContain('تصفية سريعة');
+    expect(bare).not.toContain('standard-list-controls__quick-mask');
+    expect(bare).toContain('النتائج:');
+    expect(renderToStaticMarkup(<ListControls {...props} />)).toContain('تصفية سريعة');
+  });
+
   it('toggles quick filters and removes active filters individually', () => {
     const onActiveFiltersChange = vi.fn();
     act(() => { renderer = create(<ListControls {...props} activeFilters={['late']} onActiveFiltersChange={onActiveFiltersChange} />); });

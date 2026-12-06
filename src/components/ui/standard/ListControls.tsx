@@ -121,6 +121,7 @@ export function ListControls({
   const phone = usePhoneWidth();
   const split = phone ? phoneViewSplit(views, activeView, phoneViews) : { row: views, more: [] };
   const moreViewsLabel = language === 'ar' ? 'المزيد' : 'More';
+  const hasQuick = quickFilters.length > 0 || !!moreFilters;
   const viewButton = (view: ListView, onPick: () => void) => (
     <button
       key={view.key}
@@ -180,13 +181,14 @@ export function ListControls({
           ) : undefined}
         />
       </div>
+      {/* W6/P8.2: no "Quick filters" heading (and no empty chip row) when the list has no filters; the count stays. */}
       <div className="standard-list-controls__quick-heading">
-        <span>{language === 'ar' ? 'تصفية سريعة' : 'Quick filters'}</span>
+        {hasQuick && <span>{language === 'ar' ? 'تصفية سريعة' : 'Quick filters'}</span>}
         <span className="standard-list-controls__count" role="status" aria-live="polite">
           {language === 'ar' ? 'النتائج:' : 'Results:'} <Num>{resultCount}</Num>
         </span>
       </div>
-      <div className={`standard-list-controls__quick-mask${overflowing ? ' standard-list-controls__quick-mask--overflow' : ''}`} data-overflow={overflowing || undefined}>
+      {hasQuick && <div className={`standard-list-controls__quick-mask${overflowing ? ' standard-list-controls__quick-mask--overflow' : ''}`} data-overflow={overflowing || undefined}>
         <div ref={quickRef} className="standard-list-controls__quick">
           {quickFilters.map((filter) => (
             <FilterChip
@@ -206,7 +208,7 @@ export function ListControls({
             </button>
           )}
         </div>
-      </div>
+      </div>}
       {chips.length > 0 && (
         <div className="standard-list-controls__active" role="group" aria-label={language === 'ar' ? 'عوامل التصفية النشطة' : 'Active filters'}>
           {chips.map((filter) => (

@@ -7,7 +7,7 @@
 import { quickPerson } from '../PmNewPerson';
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { History, UserCheck, Users } from 'lucide-react';
+import { Activity, CircleAlert, FileText, Flag, History, House, Paperclip, UserCheck, UserCog, Users } from 'lucide-react';
 import { Button } from '@/components/ui/standard/Button';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { useCanAccessPage } from '@/hooks/usePermission';
@@ -19,7 +19,6 @@ import { backIcon, icons } from '@/components/ui/standard/icons';
 import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
 import { Num } from '@/components/ui/standard/Num';
 import { Overlay } from '@/components/ui/standard/Overlay';
-import { PageTop } from '@/components/ui/standard/PageTop';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { ScreenState, type ScreenStatus } from '@/components/ui/standard/States';
@@ -30,7 +29,7 @@ import { riyadhToday, text, useIsAr, useT } from '../parts';
 import { EJAR_DETAILS_INTRO, EjarDetailsTask } from '../EjarDetailsTask';
 import { RecordPapers } from '../EjarDetailsPapers';
 import {
-  BuyerFields, BuyerLine, Card, HistoryList, MatchList, NoManagerNotice, Pick, StatePills, Warn, buildingName, buyerChoice, buyerMissing, buyerPayload,
+  BuyerFields, BuyerLine, Card, HistoryList, Initials, MatchList, NoManagerNotice, Pick, StateChip, StatePills, Warn, buildingName, buyerChoice, buyerMissing, buyerPayload,
   cleanShare, dayWords, isDuplicateRefusal, roundShare, shareIsValid, personName, salesStatus, useLatestLoad, type BuyerChoice, type PickOption,
 } from './pieces';
 
@@ -166,7 +165,7 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
     `${loaded?.inventory?.id ?? ''}|${sold}|${loaded?.version ?? ''}|${(loaded?.ownership_history as Row[] | undefined)?.length ?? 0}`);
   const offer = buyer.data?.found && !buyer.data.owner ? buyer.data : null;
   // C2: the record's title takes focus when it opens, so a screen reader starts at what was opened.
-  const heading = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLElement>(null);
   const focused = useRef(false);
   useEffect(() => {
     if (!loaded || focused.current) return;
@@ -203,6 +202,7 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
 
   let body = null;
   let identity = null;
+  let stats = null;
   let mainOnPhone = null;
   if (d) {
     const can = d.can;
@@ -238,8 +238,19 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
       <StatePills u={d} />
       {alerts.length > 0 && <p className="pm-props__alerts">{alerts.map((a) => word(ALERTS, a, isAr)).join(' · ')}</p>}
     </div>;
-    body = <div className="pm-props__record-body">
-      <Card title={t('الخطوة التالية', 'Next step')} id="pm-unit-next" tone="next">
+    // The unit at a glance (as the contract request's record head): where it is, who runs it, who owns it, its agreement.
+    const held = d.owners.reduce((sum, o) => sum + Number(o.share || 0), 0);
+    stats = <dl className="pm-props__head-stats">
+      <div><dt>{t('المبنى', 'Building')}</dt><dd>{d.building ? <bdi>{buildingName(d.building as Row, isAr)}</bdi> : t('بلا مبنى', 'No building')}</dd></div>
+      <div><dt>{t('المسؤول', 'Manager')}</dt><dd>{d.manager ? <bdi>{personName(d.manager, isAr)}</bdi> : t('لا أحد', 'Nobody')}</dd></div>
+      <div><dt>{t('الملاك', 'Owners')}</dt><dd>{d.owners.length ? <Num>{`${d.owners.length} · ${roundShare(held)}%`}</Num> : t('غير مسجلين', 'Not recorded')}</dd></div>
+      <div><dt>{t('الاتفاقية', 'Agreement')}</dt><dd>{d.agreement?.number ? <Num>{d.agreement.number}</Num> : t('لا توجد', 'None')}</dd></div>
+    </dl>;
+    const stateLabels: Array<['occupancy' | 'lease_state' | 'readiness' | 'marketing', string]> = [
+      ['occupancy', t('الإشغال', 'Occupancy')], ['lease_state', t('العقد', 'Lease')], ['readiness', t('الجاهزية', 'Readiness')], ['marketing', t('التسويق', 'Marketing')],
+    ];
+    body = <div className="pm-props__columns"><div className="pm-props__main">
+      <Card title={t('الخطوة التالية', 'Next step')} id="pm-unit-next" tone="next" icon={<Flag />}>
         {next ? <>
           <p className="pm-props__next-why">{next.why}</p>
           {!narrow && mainButton && <div>{mainButton}</div>}
@@ -248,18 +259,23 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
         {failure && failure.step.key === next?.key && failureBanner}
       </Card>
 
-      <Card title={t('تفاصيل الوحدة', 'Unit details')} id="pm-unit-details">
+      <Card title={t('تفاصيل الوحدة', 'Unit details')} id="pm-unit-details" icon={<House />}>
         <dl className="pm-props__facts">{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
       </Card>
 
-      <Card title={t('المسؤول عن الوحدة', 'Who is in charge')} id="pm-unit-charge"
+      <Card title={t('المسؤول عن الوحدة', 'Who is in charge')} id="pm-unit-charge" icon={<UserCog />}
         actions={can.manage && next?.key !== 'assign' && <Button tone="secondary" icon={<Users aria-hidden="true" />} aria-haspopup="dialog" onClick={() => setSheet({ kind: 'assign' })}>{t('تغيير المسؤول أو المبنى', 'Change the manager or building')}</Button>}>
-        <p>{d.manager ? personName(d.manager, isAr) : <strong>{t('لا أحد مسؤول عن هذه الوحدة.', 'Nobody is in charge of this unit.')}</strong>}
-          {d.building ? ` · ${t('المبنى', 'Building')}: ${buildingName(d.building as Row, isAr)}` : ''}</p>
+        <div className="pm-props__owner">
+          {d.manager ? <Initials name={personName(d.manager, isAr)} /> : null}
+          <span className="pm-props__owner-words">
+            {d.manager ? <strong><bdi>{personName(d.manager, isAr)}</bdi></strong> : <strong>{t('لا أحد مسؤول عن هذه الوحدة.', 'Nobody is in charge of this unit.')}</strong>}
+            <span className="pm-props__owner-dates">{d.building ? `${t('المبنى', 'Building')}: ${buildingName(d.building as Row, isAr)}` : t('الوحدة ليست في مبنى.', 'The unit is in no building.')}</span>
+          </span>
+        </div>
       </Card>
 
-      <Card title={t('الحالة', 'State')} id="pm-unit-state">
-        <StatePills u={d} />
+      <Card title={t('الحالة', 'State')} id="pm-unit-state" icon={<Activity />}>
+        <dl className="pm-props__states">{stateLabels.map(([dimension, label]) => <div key={dimension}><dt>{label}</dt><dd><StateChip dimension={dimension} code={d[dimension]} /></dd></div>)}</dl>
         {otherSteps.length > 0 && <div className="pm-props__stack">
           <span className="pm-props__pick-label">{t('تغيير الحالة', 'Change the state')}</span>
           <div className="pm-props__buttons">
@@ -268,12 +284,15 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
         </div>}
         {failure && failure.step.key !== next?.key && failureBanner}
         {([['ready', t('ما يمنع الجاهزية', 'What stops "ready"')], ['publish', t('ما يمنع النشر', 'What stops publishing')]] as const).map(([k, label]) =>
-          d.blockers[k].length > 0 && <p key={k} className="pm-props__blocker">{label}: {blockerWords(k)}</p>)}
+          d.blockers[k].length > 0 && <p key={k} className="pm-props__blocker"><CircleAlert aria-hidden="true" /><span>{label}: {blockerWords(k)}</span></p>)}
       </Card>
 
       <OwnersCard unit={d} offer={next?.kind === 'buyer' ? null : offer} onOwner={() => setSheet({ kind: 'owner' })} onBuyer={() => setSheet({ kind: 'buyer' })} onEnd={(o) => setSheet({ kind: 'end', ownership: o })} hideAdd={next?.key === 'owner'} />
+    </div>
 
-      <Card title={t('بيانات إيجار', 'Ejar details')} id="pm-unit-ejar">
+    {/* From 1440 px a side column: Ejar, papers and the history (below that, after the owners). */}
+    <aside className="pm-props__side">
+      <Card title={t('بيانات إيجار', 'Ejar details')} id="pm-unit-ejar" icon={<FileText />}>
         <p>{t(...EJAR_DETAILS_INTRO.unit)}</p>
         <div className="pm-props__buttons">
           <Button tone="secondary" onClick={() => setEjar('unit')}>{t('بيانات إيجار للوحدة', 'The unit\'s Ejar details')}</Button>
@@ -282,23 +301,30 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
         {!d.building && <p className="pm-props__quiet">{t('الوحدة ليست في مبنى، وإيجار يحتاج عقاراً لكل وحدة: اختر مبناها من «تغيير المسؤول أو المبنى».', 'The unit is in no building, and Ejar needs a property for every unit: choose its building from "Change the manager or building".')}</p>}
       </Card>
 
-      <Card title={t('الأوراق', 'Papers')} id="pm-unit-papers">
+      <Card title={t('الأوراق', 'Papers')} id="pm-unit-papers" icon={<Paperclip />}>
         <RecordPapers entity="unit" id={d.id} />
       </Card>
 
-      {can.history && <Card title={t('سجل التغييرات', 'Change history')} id="pm-unit-history"
+      {can.history && <Card title={t('سجل التغييرات', 'Change history')} id="pm-unit-history" icon={<History />}
         actions={<Button tone="quiet" icon={<History aria-hidden="true" />} aria-expanded={showHistory} onClick={() => setShowHistory(!showHistory)}>{showHistory ? t('إخفاء', 'Hide') : t('عرض', 'Show')}</Button>}>
         {showHistory && <HistoryList entity="unit" id={d.id} />}
       </Card>}
-    </div>;
+    </aside></div>;
   }
+  const subtitle = d ? [d.building ? buildingName(d.building as Row, isAr) : '', d.project?.name, d.owners.map((o) => o.name).join(isAr ? '، ' : ', ')].filter(Boolean).join(' · ') : '';
 
   return <div className="pm-props pm-props--record" dir={standardDirection(language)}>
     <div><Button tone="quiet" icon={<Back />} onClick={onBack}>{backLabel}</Button></div>
     {notice}
-    <div ref={heading}><PageTop title={d ? d.label : t('الوحدة', 'Unit')} phone={narrow}
-      subtitle={d ? [d.building ? buildingName(d.building as Row, isAr) : '', d.project?.name, d.owners.map((o) => o.name).join(isAr ? '، ' : ', ')].filter(Boolean).join(' · ') || undefined : undefined} /></div>
-    {identity}
+    {/* The record's head (as the contract request's): the unit, where it is, its four states, then its figures. */}
+    <header ref={heading} className="pm-props__head">
+      <div className="pm-props__head-who">
+        <h1>{d ? d.label : t('الوحدة', 'Unit')}</h1>
+        {subtitle && <p className="pm-props__head-sub"><bdi>{subtitle}</bdi></p>}
+        {identity}
+      </div>
+      {stats}
+    </header>
     <ScreenState
       status={status}
       loading={{ variant: 'record-body', label: t('جارٍ التحميل…', 'Loading…') }}
@@ -329,7 +355,7 @@ function OwnersCard({ unit: d, offer, onOwner, onBuyer, onEnd, hideAdd }: {
 }) {
   const isAr = useIsAr();
   const t = useT();
-  return <Card title={t('الملاك', 'Owners')} id="pm-unit-owners"
+  return <Card title={t('الملاك', 'Owners')} id="pm-unit-owners" icon={<UserCheck />}
     actions={d.can.ownership && !hideAdd && <Button tone="secondary" icon={<icons.plus />} aria-haspopup="dialog" onClick={onOwner}>{t('حصة ملكية', 'Ownership share')}</Button>}>
     {d.owners.length === 0 && <p className="pm-props__strong">{t('لم يُسجّل مالك لهذه الوحدة.', 'No owner is recorded for this unit.')}</p>}
     {offer && (!offer.visible
@@ -340,10 +366,19 @@ function OwnersCard({ unit: d, offer, onOwner, onBuyer, onEnd, hideAdd }: {
           ? <div><Button tone="secondary" icon={<UserCheck aria-hidden="true" />} aria-haspopup="dialog" onClick={onBuyer}>{t('إضافة المشتري مالكاً', 'Add the buyer as owner')}</Button></div>
           : <p>{t('إضافة شخص جديد تحتاج صلاحية إضافة الأشخاص.', 'Adding a new person needs the permission to add people.')}</p>}
       </Warn>)}
-    {(d.ownership_history as Row[]).length > 0 && <ul className="pm-props__owners">{(d.ownership_history as Row[]).map((o) => <li key={String(o.id)}>
-      <span className="pm-props__owner-line">
-        <strong><bdi>{text(o.name)}</bdi></strong> <Num>{`${String(o.share)}%`}</Num> · <Num>{dayWords(o.since, isAr)}</Num>{o.until ? <> → <Num>{dayWords(o.until, isAr)}</Num></> : null}
-        {o.end_reason ? <span className="pm-props__quiet"> ({storedText(text(o.end_reason), isAr)})</span> : null}
+    {(d.ownership_history as Row[]).length > 0 && <ul className="pm-props__owners">{(d.ownership_history as Row[]).map((o) => <li key={String(o.id)} className={o.until ? 'pm-props__owner--ended' : undefined}>
+      {/* Initials, the name, the share as a bar of 100%, and from when to when (after 21st.dev «Avatar Stack» and «Traffic Bars»). */}
+      <span className="pm-props__owner pm-props__owner-line">
+        <Initials name={text(o.name)} />
+        <span className="pm-props__owner-words">
+          <strong><bdi>{text(o.name)}</bdi></strong>
+          <span className="pm-props__share">
+            <span className="pm-props__share-bar" aria-hidden="true"><span style={{ inlineSize: `${Math.min(100, Math.max(0, Number(o.share) || 0))}%` }} /></span>
+            <Num className="pm-props__share-value">{`${String(o.share)}%`}</Num>
+          </span>
+          <span className="pm-props__owner-dates"><Num>{dayWords(o.since, isAr)}</Num>{o.until ? <> → <Num>{dayWords(o.until, isAr)}</Num></> : ` → ${t('حتى الآن', 'now')}`}
+            {o.end_reason ? <> ({storedText(text(o.end_reason), isAr)})</> : null}</span>
+        </span>
       </span>
       {d.can.ownership && !o.until && <Button tone="quiet" aria-haspopup="dialog" onClick={() => onEnd(o)}>{t('إنهاء', 'End')}</Button>}
     </li>)}</ul>}
@@ -386,7 +421,7 @@ function ReasonSheet({ unit, choices, onClose, onDone }: { unit: UnitDetail; cho
   };
   return <Overlay open onClose={onClose} title={many ? t('تسجيل الإشغال', 'Record the occupancy') : marketing ? action : `${t('تغيير الحالة', 'Change the state')}: ${step.label}`}
     primary={{ label: many && !picked ? t('تسجيل الإشغال', 'Record the occupancy') : action, busy, onClick: () => { void submit(); } }} secondary={{ label: t('إلغاء', 'Close'), onClick: onClose }}>
-    <StandardForm form={form} className="pm-props__stack" onSubmit={() => { void submit(); }}>
+    <StandardForm form={form} className="pm-props__stack pm-props__sheet" onSubmit={() => { void submit(); }}>
       {failure && <FailureBanner message={failure.message} attempt={failure.attempt} onRetry={async () => { if (!await submit()) throw new Error(failure.message); }} onClose={() => setFailure(null)} />}
       {many && <div className="pm-props__pick">
         <span className="pm-props__pick-label">{t('الإشغال', 'Occupancy')}</span>
@@ -461,7 +496,7 @@ function AssignSheet({ unit, staff, buildings, onClose, onDone }: { unit: UnitDe
   return <Overlay open onClose={onClose} title={t('تغيير المسؤول أو المبنى', 'Change the manager or building')}
     primary={{ label: t('حفظ المسؤول', 'Save who is in charge'), busy, disabledReason: waiting ? t('اختر مسؤولاً، أو ضع علامة على «أحفظها بلا مسؤول».', 'Choose a manager, or tick “Save it with nobody in charge”.') : undefined, onClick: () => { void save(); } }}
     secondary={{ label: t('إلغاء', 'Close'), onClick: onClose }}>
-    <StandardForm form={form} className="pm-props__stack" onSubmit={() => { void save(); }}>
+    <StandardForm form={form} className="pm-props__stack pm-props__sheet" onSubmit={() => { void save(); }}>
       {failure && <FailureBanner message={failure.message} attempt={failure.attempt} onRetry={async () => { if (!await save()) throw new Error(failure.message); }} onClose={() => setFailure(null)} />}
       <Pick label={t('المبنى', 'Building')} options={buildingOptions} value={building || NONE} onChange={pick(setBuilding)} recentKey="pm-unit-building" />
       <Pick label={t('المسؤول', 'Manager')} options={managerOptions} value={manager || NONE} onChange={pick((v) => setPicked(v))} recentKey="pm-unit-manager" />
@@ -504,7 +539,7 @@ function OwnershipSheet({ unit, free, onClose, onDone }: { unit: string; free: n
   };
   return <Overlay open onClose={onClose} title={t('حصة ملكية', 'Ownership share')}
     primary={{ label: t('حفظ', 'Save'), busy, onClick: () => { void save(); } }} secondary={{ label: t('إلغاء', 'Close'), onClick: onClose }}>
-    <StandardForm form={form} className="pm-props__stack" onSubmit={() => { void save(); }}>
+    <StandardForm form={form} className="pm-props__stack pm-props__sheet" onSubmit={() => { void save(); }}>
       {failure && <FailureBanner message={failure.message} attempt={failure.attempt} onRetry={async () => { if (!await save()) throw new Error(failure.message); }} onClose={() => setFailure(null)} />}
       <div className="pm-props__stack">
         <SearchPicker label={t('المالك', 'Owner')} searchPlaceholder={t('ابحث عن الشخص', 'Find the person')} recentKey="pm-owner-party" value={party}
@@ -556,7 +591,7 @@ function BuyerSheet({ unit, inventory, onClose, onDone }: { unit: string; invent
   return <Overlay open onClose={onClose} title={t('إضافة المشتري مالكاً', 'Add the buyer as owner')}
     primary={data?.can?.add ? { label: t('إضافة المشتري مالكاً', 'Add the buyer as owner'), busy, onClick: () => { void save(); } } : undefined}
     secondary={{ label: t('إلغاء', 'Close'), onClick: onClose }}>
-    <StandardForm form={form} className="pm-props__stack" onSubmit={() => { void save(); }}>
+    <StandardForm form={form} className="pm-props__stack pm-props__sheet" onSubmit={() => { void save(); }}>
       {failure && <FailureBanner message={failure.message} attempt={failure.attempt} onRetry={async () => { if (!await save()) throw new Error(failure.message); }} onClose={() => setFailure(null)} />}
       {buyer.error && <p className="pm-props__error" role="alert">{buyer.error}</p>}
       {!data && !buyer.error && <p className="pm-props__quiet" aria-busy="true">{t('جارٍ التحميل…', 'Loading…')}</p>}
@@ -593,7 +628,7 @@ function EndOwnershipSheet({ unit, ownership, onClose, onDone }: { unit: string;
   };
   return <Overlay open onClose={onClose} title={t('إنهاء الملكية', 'End the ownership')}
     primary={{ label: t('إنهاء اليوم', 'End today'), busy, onClick: () => { void submit(); } }} secondary={{ label: t('إلغاء', 'Close'), onClick: onClose }}>
-    <StandardForm form={form} className="pm-props__stack" onSubmit={() => { void submit(); }}>
+    <StandardForm form={form} className="pm-props__stack pm-props__sheet" onSubmit={() => { void submit(); }}>
       {failure && <FailureBanner message={failure.message} attempt={failure.attempt} onRetry={async () => { if (!await submit()) throw new Error(failure.message); }} onClose={() => setFailure(null)} />}
       <p>{t(`تنتهي حصة ${text(ownership.name)} اليوم، وتبقى في سجل الملكية. لا يُلغى الإنهاء من هنا.`, `${text(ownership.name)}'s share ends today and stays in the ownership history. Ending cannot be taken back here.`)}</p>
       <TextField label={t('سبب إنهاء الملكية', 'Why does this ownership end?')} value={reason} maxLength={500} required onChange={setReason}

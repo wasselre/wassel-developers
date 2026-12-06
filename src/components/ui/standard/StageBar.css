@@ -129,7 +129,8 @@
 
 .standard-stage-strip__step {
   display: grid;
-  grid-template-columns: minmax(160px, 220px) minmax(0, 1fr) auto;
+  /* The actions take at most 40% so a long waiting reason wraps instead of squeezing the stage's facts (RV-QC-01). */
+  grid-template-columns: minmax(160px, 220px) minmax(12rem, 1fr) fit-content(40%);
   grid-template-areas: "head status action" "head waiting action";
   align-items: center;
   column-gap: var(--standard-space-16);
@@ -206,6 +207,7 @@
 
 .standard-stage-strip__action {
   grid-area: action;
+  min-width: 0;
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;

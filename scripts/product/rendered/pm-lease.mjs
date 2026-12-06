@@ -185,6 +185,19 @@ async function checkActiveLease(page, origin, width, lang) {
     .filter((el) => el.getClientRects().length).map((el) => el.getBoundingClientRect())
     .filter((r) => r.left < -1 || r.right > window.innerWidth + 1).length);
   if (outside) throw new Error(`${label}: ${outside} schedule or main buttons are off the screen`);
+  // A row button must also be inside its table's own scrolling box, not hidden past its edge (RV-QC-02). The preview has
+  // no app sidebar, so the check narrows the schedule to the width it has on TEST at 1366 (about 970 px of table).
+  const clipped = await page.evaluate(() => {
+    const card = document.querySelector('.pm-lease__schedule');
+    if (window.innerWidth >= 1200 && card) card.style.maxWidth = '1022px';
+    const n = [...document.querySelectorAll('.pm-lease__schedule .standard-data-list__table-scroll button')].filter((el) => {
+      const box = el.closest('.standard-data-list__table-scroll').getBoundingClientRect(), r = el.getBoundingClientRect();
+      return r.left < box.left - 1 || r.right > box.right + 1;
+    }).length;
+    if (card) card.style.maxWidth = '';
+    return n;
+  });
+  if (clipped) throw new Error(`${label}: ${clipped} payment buttons are hidden past the schedule table's edge`);
   // Record links are never underlined (B1.2, owner 6 Dec).
   const underlined = await page.evaluate(() => [...document.querySelectorAll('.pm-record-link')].filter((el) => getComputedStyle(el).textDecorationLine.includes('underline')).length);
   if (underlined) throw new Error(`${label}: ${underlined} record links are underlined`);
@@ -209,6 +222,14 @@ async function checkDraftLease(page, origin, width, lang) {
   if (!(await page.getByText(t('The schedule appears once the lease is approved.', 'يظهر الجدول بعد اعتماد العقد.')).count())) throw new Error(`${label}: schedule note missing`);
   await checkBasics(page, label, width, 1);
   console.log(`ok PM-LEASE-DRAFT ${label}`);
+  // A lease waiting for approval, seen without the approval key: the long reason wraps; the stage's facts stay readable (RV-QC-01).
+  await open(page, origin, width, `view=lease&id=lw&deny=pm.leases.approve&lang=${lang}`);
+  await ready(page);
+  const facts = await page.locator('.standard-stage-strip__step--current .standard-stage-strip__status').boundingBox();
+  if (!facts || facts.width < 150 || facts.height > 80) throw new Error(`${label}: the waiting stage's facts are squeezed (${JSON.stringify(facts)})`);
+  const step = await page.locator('.standard-stage-strip__step--current').boundingBox();
+  if (!step || (width >= 1200 && step.height > 220)) throw new Error(`${label}: the waiting stage is too tall (${step && step.height}px)`);
+  await checkBasics(page, `${label}-waiting`, width, 0);
 }
 
 /** Change 6: the role tabs follow the person's roles and permissions and survive a reload. */

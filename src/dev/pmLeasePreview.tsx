@@ -65,6 +65,9 @@ const LEASES = {
     moved_in_at: day(-34), inspections: [{ id: 'i1', kind: 'move_in', status: 'completed', started_at: day(-35) }], unit_states: { occupancy: 'occupied', keys_with: 'tenant', readiness: 'inspection_required', marketing: 'withdrawn' }, can },
   ld: { id: 'ld', number: 'L-SYN-2', status: 'draft', pm_unit_id: 'u2', unit: 'برج تجريبي · 102', tenants, current: null, versions: [version('draft')], inspections: [],
     unit_states: { occupancy: 'vacant', keys_with: 'office', readiness: 'ready', marketing: 'published' }, can },
+  // A lease sent for approval: the waiting reason is a full sentence (RV-QC-01).
+  lw: { id: 'lw', number: 'L-SYN-4', status: 'draft', pm_unit_id: 'u2', unit: 'برج تجريبي · 102', tenants, current: null, versions: [version('submitted')], inspections: [],
+    unit_states: { occupancy: 'vacant', keys_with: 'office', readiness: 'ready', marketing: 'published' }, can },
   lp: { id: 'lp', number: 'L-SYN-3', status: 'approved', pm_unit_id: 'u2', unit: 'برج تجريبي · 102', tenants, current: version('approved'), versions: [version('approved')], inspections: [],
     unit_states: { occupancy: 'vacant', keys_with: 'office', readiness: 'ready', marketing: 'published' }, can },
 } satisfies Record<string, Row>;

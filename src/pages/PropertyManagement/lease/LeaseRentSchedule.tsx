@@ -69,10 +69,9 @@ export function LeaseRentSchedule({row,main=false}:{row:Row;main?:boolean}){
     rowActionsLabel={t('إجراءات الدفعة','Payment actions')} rowActions={due=>!due.cancelled&&Number(due.left)>0?[{key:'record',label:t('تسجيل دفعة','Record payment'),opensDialog:true,disabledReason:recordWaits,onClick:record}]:[]}
     columns={[
      {key:'due_on',label:t('الاستحقاق','Due'),kind:'date',primary:true,phone:'title'},
-     {key:'period_from',label:t('الفترة','Period'),kind:'text',phone:'fact',render:due=>due.period_from?shortPeriod(due.period_from,due.period_to,language):'—'},
-     {key:'kind',label:t('النوع','Kind'),kind:'text',phone:'fact',render:due=>word(DUE_KIND,String(due.kind),isAr)},
+     // Kind and period share a cell, and Paid is Amount less Left, so the row's payment button fits at 1366 (RV-QC-02).
+     {key:'period_from',label:t('النوع والفترة','Kind and period'),kind:'text',phone:'fact',value:due=>due.period_from,render:due=>word(DUE_KIND,String(due.kind),isAr)+(due.period_from?' · '+shortPeriod(due.period_from,due.period_to,language):'')},
      {key:'amount',label:t('المبلغ','Amount'),kind:'money',phone:'number'},
-     {key:'allocated',label:t('المدفوع','Paid'),kind:'money',phone:'fact'},
      {key:'left',label:t('المتبقي','Left'),kind:'money',phone:'fact'},
      {key:'state',label:t('الحالة','Status'),kind:'status',phone:'chip',value:due=>{const s=dueState(due,today);return {label:t(...s.label),tone:s.tone,late:s.late?s.late*86400000:undefined};}},
     ]}/>

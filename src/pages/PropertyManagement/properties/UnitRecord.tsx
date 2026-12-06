@@ -36,7 +36,7 @@ import { EJAR_DETAILS_INTRO, EjarDetailsTask } from '../EjarDetailsTask';
 import { RecordPapers } from '../EjarDetailsPapers';
 import {
   BuyerFields, BuyerLine, Card, HistoryList, MatchList, NoManagerNotice, Pick, StatePills, Warn, buildingName, buyerChoice, buyerMissing, buyerPayload,
-  RecordLink, cleanShare, dayWords, isDuplicateRefusal, roundShare, shareIsValid, personName, salesStatus, useCameFrom, useLatestLoad, useLoadWith, useOpenRecord, useRecordAccess, useRecordBack,
+  RecordLink, cleanShare, dayWords, isDuplicateRefusal, roundShare, shareIsValid, personName, salesStatus, useBackWords, useCameFrom, useLatestLoad, useLoadWith, useOpenRecord, useRecordAccess, useRecordBack,
   type BuyerChoice, type PickOption,
 } from './pieces';
 import { BuildingsApiContext, pmLinks, type UnitPage } from './buildingsApi';
@@ -173,7 +173,7 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
   const cameFrom = useCameFrom();
   const onBack = useRecordBack(listBack);
   const openRecord = useOpenRecord();
-  const backText = cameFrom ? t('رجوع', 'Back') : backLabel;
+  const backText = useBackWords(backLabel);
   const canGo: Record<GoSection, boolean> = {
     leasing: useCanAccessPage('pm_leasing'), maintenance: useCanAccessPage('pm_maintenance'), agreements: useCanAccessPage('pm_agreements'),
   };

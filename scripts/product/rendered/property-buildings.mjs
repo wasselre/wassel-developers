@@ -333,8 +333,16 @@ async function checkOwnerFindings(page, origin, width, lang) {
     window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
   });
   await page.locator('#pm-building-units').waitFor({ state: 'visible' });
-  await page.getByRole('button', { name: W('رجوع', 'Back', lang), exact: true }).first().click();
+  // The Back button names the page it returns to (pm-money's finding, 6 Dec), and returns there.
+  await page.getByRole('button', { name: W('رجوع إلى الوحدة', 'Back to the unit', lang), exact: true }).first().click();
   await page.waitForFunction(() => new URL(location.href).searchParams.get('unit') === 'u2');
+  // Opened from another section (Collections → a unit), Back names that section, not Properties.
+  await page.evaluate(() => {
+    const next = new URL(location.href);
+    window.history.pushState({ usr: { from: '/property-management/rent' }, key: 'from-rent', idx: (window.history.state?.idx ?? 0) + 1 }, '', next.pathname + next.search);
+    window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
+  });
+  await page.getByRole('button', { name: W('رجوع إلى التحصيل', 'Back to Rent', lang), exact: true }).first().waitFor({ state: 'visible' });
   // D3: no lease button yet (it waits for pm-lease's one-step task); the vacant unit's lease card offers none.
   await open(page, origin, width, `unit=u4${en ? `&${en}` : ''}`);
   await page.locator('section[aria-labelledby="pm-unit-lease"]').waitFor({ state: 'visible' });

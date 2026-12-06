@@ -19,6 +19,8 @@ import { STATUS_OPTIONS } from '@/lib/inventory/commercial';
 import { PmApiContext, type PmApi, type Person, type PropertyMatch, type Row, type SoldBuyer, type Unit, type UnitViewers } from '@/lib/propertyManagement/api';
 import { LEASE_STATE, MARKETING, MATCH_WHY, OCCUPANCY, READINESS, historyWord, pmError, storedText, word } from '@/lib/propertyManagement/labels';
 import { riyadhToday, text, useIsAr, useT } from '../parts';
+import { PM_SECTIONS } from '../sections';
+import { isSafeReturnPath, readReturnAddress } from '@/lib/navigation/returnOrigin';
 import './properties.css';
 
 /** The state words' tones, on the standard's pairs only (B1.6): red for what blocks, green for what is done. */
@@ -185,7 +187,37 @@ export function useOpenRecord(): (href: string) => void {
 export function useCameFrom(): string | null {
   const location = useLocation();
   const from = (location.state as { from?: unknown } | null)?.from;
-  return typeof from === 'string' && from.startsWith('/') && !from.startsWith('//') ? from : null;
+  // state.from from router links, or ?returnTo= from plain list links (pm-lease's lease/returnTo.ts shapes).
+  return isSafeReturnPath(from) ? from : readReturnAddress(location.search, location.state);
+}
+
+/** Words for a Back button that name the page it returns to (owner, 6 Dec): «رجوع إلى التحصيل», «رجوع إلى المبنى»… */
+export function backToWords(from: string, isAr: boolean, here = ''): string {
+  const t = (ar: string, en: string) => (isAr ? ar : en);
+  let url: URL;
+  try { url = new URL(from, 'https://app.invalid'); } catch { return t('رجوع', 'Back'); }
+  const q = url.searchParams;
+  const [root, key] = url.pathname.split('/').filter(Boolean);
+  // Another record on this same Properties page: a building or a unit.
+  if (key === 'properties' || url.pathname === here || root !== 'property-management') {
+    if (q.get('building')) return t('رجوع إلى المبنى', 'Back to the building');
+    if (q.get('unit')) return t('رجوع إلى الوحدة', 'Back to the unit');
+  }
+  if (root !== 'property-management' || !key) return t('رجوع', 'Back');
+  const record = [...q.keys()].some((k) => k.endsWith('-x-record'));
+  if (record && key === 'people') return t('رجوع إلى الشخص', 'Back to the person');
+  if (record && key === 'leasing') return t('رجوع إلى العقد', 'Back to the lease');
+  if (record && key === 'maintenance') return t('رجوع إلى طلب الصيانة', 'Back to the repair');
+  const section = PM_SECTIONS.find((x) => x.key === key);
+  return section ? t(`رجوع إلى ${section.ar}`, `Back to ${section.en}`) : t('رجوع', 'Back');
+}
+
+/** The Back button's words: the page the record was opened from, or `fallback` (today's words) when there is none. */
+export function useBackWords(fallback: string): string {
+  const isAr = useIsAr();
+  const from = useCameFrom();
+  const { pathname } = useLocation();
+  return from ? backToWords(from, isAr, pathname) : fallback;
 }
 
 /**

@@ -7,7 +7,7 @@
  *
  * Who may open a paper does not change here: it opens to whoever sees its row, and Papers lists it by the same rule.
  */
-import { useCallback, useContext, useEffect, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/standard/Button';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { DataList } from '@/components/ui/standard/DataList';
@@ -21,6 +21,7 @@ import { PmApiContext, type PmApi, type Row } from '@/lib/propertyManagement/api
 import { EjarApiContext, type EjarApi, type PaperEntity, type PaperRole, type RecordPaper, type RecordPapers as Papers } from '@/lib/propertyManagement/ejar';
 import { PmFileBox, type PmUpload } from './PmFileBox';
 import { PmPapersContext } from './papersDesign';
+import { pmUnitOption } from './pmUnitChoices';
 import { pmMoment, usePmText } from './standardPm';
 import { PAPER_ROLES, formsError, word } from './EjarDetailsWords';
 
@@ -152,16 +153,29 @@ const KIND_WORDS: Record<PaperEntity, [string, string]> = { unit: ['وحدة', '
 
 type Choices = Partial<Record<PaperEntity, SearchOption[]>>;
 
+const partyChoice = (x: Row, isAr: boolean): SearchOption => ({ value: String(x.id), label: String((isAr ? x.name : x.name_en) || x.name || x.name_en || '—'), description: x.phone ? String(x.phone) : undefined });
+
 /** The rows of each kind this person may attach to: the lists they already read, kept only where they hold the edit key. */
 export async function attachableRows(api: Pick<PmApi, 'portfolio' | 'leasing' | 'parties'>, isAr: boolean): Promise<Choices> {
   const out: Choices = {};
-  const name = (r: Row) => String((isAr ? r.name : r.name_en) || r.name || r.name_en || '—');
   await Promise.all([
-    api.portfolio({}).then((p) => { if (p.can.manage) out.unit = p.units.map((u) => ({ value: u.id, label: u.label, description: u.building ? String((isAr ? u.building.name : u.building.name_en) ?? u.building.name ?? '') : undefined })); }, () => undefined),
+    api.portfolio({}).then((p) => { if (p.can.manage) out.unit = p.units.map((u) => pmUnitOption(u, isAr)); }, () => undefined),
     api.leasing({}).then((l) => { if (l.can.manage) out.lease = l.leases.map((x) => ({ value: String(x.id), label: String(x.number), description: x.unit ? String(x.unit) : undefined })); }, () => undefined),
-    api.parties({}).then((p) => { if (p.can.manage) out.party = p.parties.map((x) => ({ value: String(x.id), label: name(x), description: x.phone ? String(x.phone) : undefined })); }, () => undefined),
+    api.parties({}).then((p) => { if (p.can.manage) out.party = p.parties.map((x) => partyChoice(x, isAr)); }, () => undefined),
   ]);
   return out;
+}
+
+/**
+ * Those first reads hold at most 200 units or people (RV6-1): what is typed is searched on the server, so the 201st and
+ * every one after it can be chosen too. Leases are not searched here; their read is not limited that way.
+ */
+export async function searchAttachable(api: Pick<PmApi, 'portfolio' | 'parties'>, kind: PaperEntity, query: string, isAr: boolean): Promise<SearchOption[] | null> {
+  const q = query.trim();
+  if (!q) return null;
+  if (kind === 'unit') return (await api.portfolio({ q })).units.map((u) => pmUnitOption(u, isAr));
+  if (kind === 'party') return (await api.parties({ q })).parties.map((x) => partyChoice(x, isAr));
+  return null;
 }
 
 /** Papers' «Attach a paper»: choose the kind of row and the row, then the paper. */
@@ -172,6 +186,9 @@ export function AttachAnywhereSheet({ onClose, onAttached }: { onClose: () => vo
   const [choices, setChoices] = useState<Choices | null>(null);
   const [kind, setKind] = useState<PaperEntity | ''>('');
   const [row, setRow] = useState('');
+  const [rowLabel, setRowLabel] = useState('');
+  const [found, setFound] = useState<SearchOption[] | null>(null);
+  const searched = useRef(0);
   const [role, setRole] = useState<string>(OTHER);
   const [upload, setUpload] = useState<PmUpload | null>(null);
   const [pending, setPending] = useState(false);
@@ -188,7 +205,14 @@ export function AttachAnywhereSheet({ onClose, onAttached }: { onClose: () => vo
     return () => { live = false; };
   }, [pm, isAr]);
   const kinds = (['unit', 'lease', 'party'] as const).filter((k) => choices?.[k]);
-  const rows = kind ? choices?.[kind] ?? [] : [];
+  const rows = kind ? found ?? choices?.[kind] ?? [] : [];
+  // The latest search answers; an earlier one that arrives late is dropped. A failed search keeps the first read's list.
+  const search = async (query: string) => {
+    const ticket = ++searched.current;
+    if (!kind) return;
+    const answer = await searchAttachable(pm, kind, query, isAr).catch(() => null);
+    if (ticket === searched.current) setFound(answer);
+  };
   const attach = async () => {
     if (busy || !kind) return;
     setBusy(true);
@@ -209,9 +233,9 @@ export function AttachAnywhereSheet({ onClose, onAttached }: { onClose: () => vo
           <span className="pm-standard__note">{t('تُرفق الورقة بـ', 'Attach the paper to')}</span>
           <ChoiceButtons label={t('تُرفق الورقة بـ', 'Attach the paper to')} value={kind}
             options={kinds.map((k) => ({ value: k, label: t(...KIND_WORDS[k]) }))}
-            onChange={(v) => { const k = v as PaperEntity; setKind(k); setRow(''); setRole(ROLES_FOR[k][0] ?? OTHER); }} />
-          {kind && <SearchPicker key={kind} label={t('السجل', 'The record')} options={rows} value={row} noRecent
-            valueLabel={rows.find((r) => r.value === row)?.label} onChange={(v) => setRow(v)} />}
+            onChange={(v) => { const k = v as PaperEntity; setKind(k); setRow(''); setRowLabel(''); setFound(null); searched.current++; setRole(ROLES_FOR[k][0] ?? OTHER); }} />
+          {kind && <SearchPicker key={kind} label={t('السجل', 'The record')} options={rows} value={row} noRecent onSearch={search}
+            valueLabel={rowLabel} onChange={(v, option) => { setRow(v); setRowLabel(option.label); }} />}
           {kind && <RoleChoice entity={kind} value={role} onChange={setRole} />}
           {kind && row && <PmFileBox draftKey={`paper:${kind}:${row}`} label={t('الملف', 'The file')} value={upload} onChange={setUpload} onPending={setPending}
             accept="application/pdf,image/*" hint={t('ملف PDF أو صورة واضحة.', 'A PDF or a clear photo.')} />}

@@ -62,79 +62,91 @@ Dammam has no free build minutes.
 code change. Ask before changing `package*.json`, `server/**` or `control/app/**`, and check https://hq.wassel.re after
 such a push.
 
-Other branches and pull requests do not deploy. GitHub Actions doesn't run for now (the account's billing); the full
-checks run in Cloud Build instead (next section).
+Other branches and pull requests do not deploy. GitHub Actions doesn't run for now (the account's billing); the checks
+run on the computer, or in Cloud Build when asked (next section).
 
-### Checks in Cloud Build (6 Dec 2026)
+### Checks in Cloud Build (6 Dec 2026): opt-in for now
 
-Every push to a `claude/` or `codex/` branch runs the full checks in Google Cloud, on two machines at once: trigger
-`wassel-developers-checks` (wassel-ksa-shared, me-central2) runs `cloudbuild/checks.yaml` and trigger
-`wassel-developers-screens` runs `cloudbuild/screens.yaml`. The results show on the GitHub commit as the checks
-**`wassel-developers-checks (wassel-ksa-shared)`** and **`wassel-developers-screens (wassel-ksa-shared)`**; both must
-pass. A feature branch never deploys.
+The checks can run in Google Cloud instead of on the computer. **For now that is an option, `--cloud`; the default is
+still the checks on the computer and this computer's release lock, as before 6 Dec.** The two switches are in
+`scripts/ci/switches.mjs`: `CLOUD_CHECKS_BY_DEFAULT` (ship and release-test check in the cloud unless given `--local`)
+and `SHARED_LOCK` (every `session.mjs lock` is also the shared lock on GitHub, and ship refuses while it is held). Both
+are `false`. Each is switched on by a commit to main once the full checks pass on main in the cloud, and only after the
+coordinating session has been told; the shared lock only while no release is running.
 
-- **What runs:** together, the same checks as `node scripts/verify.mjs --full`, on the repo's made-up project
-  (`.env.example`, never a real company's values). `checks.yaml` runs verify.mjs with every check but the screen checks,
-  and part 1 of the screen checks five at a time; `screens.yaml` runs part 2 seven at a time. The parts
-  (`scripts/ci/screens.mjs --shard`) are every file in `scripts/product/rendered/` once, through the same runner, split
-  by measured time. Nothing is skipped, retried or loosened; each build's `result` step fails it and prints why (the
-  tests' own failure report, each failed screen check's report).
-- **Where:** two `E2_HIGHCPU_32` machines (32 cores each) in Dammam, image `mcr.microsoft.com/playwright:v1.63.0-noble`,
-  which matches the repo's playwright-core. Nine checks at once on one machine overloaded it (30-second time limits ran
-  out), so the screen checks are split. It reads more history than the trigger's one-commit checkout with a read-only token
-  Cloud Build gives its own identity (`scripts/ci/git-credential.mjs`); no secret is involved.
-- **Identity:** the service account `checks`, which can write its build logs and nothing else: no secret, no deploy, no
-  database.
-- **Time and cost:** see "Measured" below.
-- **The triggers' branches:** `^(claude|codex)/.+$`. A branch made from a main older than these build files fails at
-  once ("could not find the build file"): rebase it onto main. When the triggers and the files change together, widen
-  the triggers first, then land the files: ship and release-test push branches named `<agent>/ship-…` and
-  `<agent>/release-…`, which only the wide triggers run.
-- **Running a commit's checks again:** a result on a commit is reused. For a result that depended on the date or on
-  timing, fix the cause; to run the same checks again on the same commit, retry the build in Cloud Build or pass
-  `--recheck` to ship or release-test. The newest run on the commit counts.
+Plain pushes to `claude/` and `codex/` branches run nothing in the cloud (cost). Three things do, all in wassel-ksa-shared,
+me-central2, as the service account `checks` (writes its build logs, nothing else: no secret, no deploy, no database):
+
+| What | Branch | Triggers (GitHub check names end in `(wassel-ksa-shared)`) | Scope |
+| --- | --- | --- | --- |
+| `node scripts/ship.mjs --cloud` | `ship/<agent>-<sha>-<random>` | `wassel-developers-ship-checks`, `wassel-developers-ship-screens` | the diff's checks |
+| `node scripts/fleet/release-test.mjs --cloud` | `fullcheck/<agent>-<sha>-<random>` | `wassel-developers-checks`, `wassel-developers-screens` | full |
+| Nightly, 02:00 Riyadh | `main` | the same two full triggers, started by Cloud Scheduler | full |
+
+- **The diff's checks** (`_SCOPE=diff`) are what `node scripts/verify.mjs` runs for the commit's diff against main, the
+  screen checks only when that diff reaches them (verify.mjs's own rule, asked with `verify.mjs --list`; about 40% of
+  last week's commits did). **The full checks** (`_SCOPE=full`) are `node scripts/verify.mjs --full`. Both run on the
+  repo's made-up project (`.env.example`, never a real company's values). A diff's pass has its own check names and
+  never counts for a release.
+- **Two machines:** `cloudbuild/checks.yaml` runs verify.mjs with every check but the screen checks, and part 1 of the
+  screen checks five at a time; `cloudbuild/screens.yaml` runs part 2 seven at a time (`scripts/ci/screens.mjs
+  --shard`: every file in `scripts/product/rendered/` once, split by measured time; legal.mjs as its phone and computer
+  widths at once). Nothing is skipped, retried or loosened; each build's `result` step fails it and prints why. Both
+  checks must pass. Machines: `E2_HIGHCPU_32` in Dammam, image `mcr.microsoft.com/playwright:v1.63.0-noble` (matches the
+  repo's playwright-core). History beyond the one-commit checkout comes with a read-only token Cloud Build gives its own
+  identity (`scripts/ci/git-credential.mjs`).
+- **The nightly run** shows whether main passes in the cloud (the condition for switching `CLOUD_CHECKS_BY_DEFAULT`
+  on). Cloud Scheduler jobs `nightly-wassel-developers-checks` and `-screens` start the two full triggers on main as
+  `nightly-checks`, which may only start builds and act as `checks`. They stay paused until these build files are on
+  main. See the results with `gcloud builds list --region=me-central2 --project=wassel-ksa-shared
+  --filter='substitutions.BRANCH_NAME=main AND substitutions._SCOPE=full'`.
+- **One exact commit:** ship and release-test push the commit to a branch of their own, wait for the checks Cloud Build
+  reports on that commit (a check of the same name from anything else never counts), and push exactly that commit to
+  main only after both passed. A result on another commit never counts. Meanwhile they run the light local checks
+  (verify.mjs without `design rendered` and `design screens`). A result on a commit is reused; for one that depended on
+  the date or on timing, fix the cause, or pass `--recheck` (with `--cloud`) to run it again. The newest run counts.
 - **Reading a failure:** the GitHub check links to the build; `gcloud builds list --region=me-central2
   --project=wassel-ksa-shared` and `gcloud logging read 'resource.type="build" AND resource.labels.build_id="<id>"'
   --project=wassel-ksa-shared --order=asc --format='value(textPayload)'` show its log.
-
-`scripts/ship.mjs` and `scripts/fleet/release-test.mjs` use this result: they push the exact commit to a temporary branch
-of their own, wait for the check Cloud Build reports on that commit (a check of the same name from anything else never
-counts), and push exactly that commit to main only after it passed. A result on another commit never counts. Locally
-they run only the light checks (verify.mjs without `design rendered` and `design screens`), while the cloud runs.
-
-**Run both commands in the background and wait for them; never interrupt them.** They take 15 to 30 minutes, and an
-agent's foreground command is cut off at 10. A stopped run deletes its temporary branch, gives back a lock it took
-before anything was applied, and is resumed by running the same command again from the same worktree.
-
-#### Measured (6 Dec 2026)
-
-- **Time:** run 4 (commit `5c9c1987`, builds `654d9a5a` and `7124142f`): about a minute queued, 27 s setup, verify.mjs
-  without the screen checks about 4 minutes, screen checks part 1 11.8 minutes beside it (machine 1: 13.3 minutes in
-  all). Part 2 took 26.7 minutes because `legal.mjs` alone took 26.7 (1603 s; it passed); every other check took under
-  6. legal.mjs now runs as two jobs at once, its phone and its computer width (`SPLIT` in `scripts/ci/screens.mjs`,
-  `LEGAL_WIDTHS`), which puts each machine's longest job at about 14 minutes.
 - **Linux is not the Mac:** some screen checks pass on a Mac and fail on the cloud's Linux, where system symbols such
   as ⇅ fall back to other fonts with other widths (a 41 px tap target where the Mac draws 44) and keyboard keys such as
   End behave as they do on Windows and Android. These are real failures for those users; fix the screen, never the
   check.
-- **Cost:** an `E2_HIGHCPU_32` build minute costs about $0.10 in me-central2, so one full run (two machines, about 14
-  minutes each) costs about $2.8: about $2,500 a month at 30 runs a day and $5,000 at 60. The test company's apply or
-  lock build runs on the default machine for about a minute: about $0.01.
+
+**Run ship and release-test in the background and wait for them; never interrupt them.** With `--cloud` they take 5 to
+30 minutes, and an agent's foreground command is cut off at 10. A stopped run deletes its temporary branch, gives back
+a lock it took before anything was applied, and is resumed by running the same command again from the same worktree.
+
+The infrastructure is in wassel-re/wassel-infra (`ksa-base/release-builds.tf`).
+
+#### Measured (6 Dec 2026)
+
+- **Time:** run 4 (commit `5c9c1987`, builds `654d9a5a` and `7124142f`), full scope: about a minute queued, 27 s setup,
+  verify.mjs without the screen checks about 4 minutes, screen checks part 1 11.8 minutes beside it (machine 1: 13.3
+  minutes in all). Part 2 took 26.7 minutes because `legal.mjs` alone took 26.7 (1603 s; it passed); every other check
+  took under 6. legal.mjs now runs as two jobs, which puts each machine's longest job at about 14 minutes. A diff that
+  doesn't reach the screen checks takes about 6 minutes.
+- **Cost:** an `E2_HIGHCPU_32` build minute costs about $0.10 in me-central2. A full run (two machines, about 14 minutes
+  each) costs about $2.8; a ship's diff about $0.7 without the screen checks and about $2.8 with them; the nightly run
+  about $85 a month; the test company's apply or lock build (default machine, about a minute) about $0.01. While the
+  cloud checks are opt-in the cost is what people ask for plus the nightly run. With them on by default, at last
+  week's pace (about 30 ships a day, 40% reaching the screen checks, a few releases a day, some ships checked twice
+  after a collision), about $1,500 to $2,300 a month. Running only the screen checks a diff reaches, instead of all of
+  them, would cut most of the rest.
 
 ### Shipping code (no migrations)
 
-`node scripts/ship.mjs` rebases, starts the full checks in Cloud Build on that exact commit (about 15 minutes), runs the
-light local checks meanwhile, pushes that commit to main and waits for production to serve it. Before 6 Dec it ran
-only the local fast checks, so a ship is now about 15 minutes slower and runs every check. When main moves during the
-checks, the rebased commit is checked again, so main takes about four checked ships an hour while ships collide. Give it
-the test company's address:
+`node scripts/ship.mjs` rebases, runs the checks, pushes that commit to main and waits for production to serve it. By
+default the checks run on the computer (verify.mjs), as before 6 Dec. With `--cloud` it starts the diff's checks in
+Cloud Build on that exact commit instead and runs the light local checks meanwhile (above). When main moves during the
+checks, the rebased commit is checked again. Give it the test company's address:
 
 ```sh
 APP_ORIGIN=https://test.app.wassel.re node scripts/ship.mjs
 ```
 
-`--local` is the fallback when Cloud Build's checks can't run: the earlier behaviour, the local fast checks only. The board
-note says so; say it in the pull request too.
+The board note says which checks ran; say it in the pull request too. `--local` chooses the computer's checks once the
+cloud is the default.
 
 If production doesn't show your commit within 15 minutes, look at the build (not Vercel):
 
@@ -151,23 +163,28 @@ A push to `main` never touches a database. Migrations are applied **before** the
 
 ### The test company: from Google Cloud, in about a minute (6 Dec 2026)
 
+**Not yet open to every session.** The owner has not yet said who may apply to the test company from Google Cloud.
+Until then, sessions release by hand (below); `release-test.mjs` is used only by the work that built it, for its own
+test, and its apply is proven in check mode.
+
 ```sh
-node scripts/fleet/release-test.mjs --note "<what>"
+node scripts/fleet/release-test.mjs --note "<what>" [--cloud]
 ```
 
-One command does the whole locked release (`docs/session-process.md`): rebase, full checks in Cloud Build on the exact
-commit with the light local checks meanwhile, the shared lock, the apply, the push to `main` right after, the wait for
-test.app, board notes, unlock. The checks run before the lock is taken (a commit main gained meanwhile is checked again
-under the lock), so the lock is held about 5 to 15 minutes: the apply and the deploy. The apply happens in Google Cloud,
-so no Google sign-in is needed on the computer. `--local` runs the full checks on the computer instead when Cloud
-Build's checks can't run; the apply still runs in Google Cloud. If it stops, run it again from the same worktree: it
-carries on with the lock it holds. `--clear-abandoned <lock commit>` removes a lock whose holder is gone, after asking
-them (`docs/session-process.md`).
+One command does the whole locked release (`docs/session-process.md`): rebase, the full checks (on the computer, or with
+`--cloud` in Cloud Build on the exact commit with the light local checks meanwhile), the shared lock, the apply, the push
+to `main` right after, the wait for test.app, board notes, unlock. The checks run before the lock is taken (a commit
+main gained meanwhile is checked again under the lock), so the lock is held about 5 to 15 minutes: the apply and the
+deploy. The apply happens in Google Cloud, so no Google sign-in is needed on the computer. It always takes the shared
+lock, and stops while this computer's lock is held by another session. If it stops, run it again from the same
+worktree: it carries on with the lock it holds. `--clear-abandoned <lock commit>` removes a lock whose holder is gone,
+after asking them (`docs/session-process.md`).
 
 - **The shared lock** is a branch on GitHub, `db-release/test` (`scripts/fleet/lib/releaseLock.mjs`). Taking it pushes
   a new branch; while it exists Git refuses anyone else's (not a fast-forward), so one holder at a time across every
   computer and the cloud. Its commit message carries the holder, note, time and the SHA-256 of the token, nothing secret.
-  `node scripts/session.mjs lock` and `unlock` take and release it; `list` shows the holder.
+  `node scripts/session.mjs lock --shared yes` (what release-test uses) and `unlock` take and release it; `list` shows
+  the holder. While `SHARED_LOCK` is off, a plain `lock` takes only this computer's.
 - **The apply:** moving the lock to apply pushes a commit whose files are exactly the release commit's. That push starts
   trigger `test-chain-apply`, which runs `cloudbuild/chain-test.yaml` as the service account `chain-test`: it opens
   Google's tunnel (IAP) to port 5432 of `wd-test-supabase` beside the build, gets the database password from Secret
@@ -217,9 +234,10 @@ gcloud builds triggers run test-app-main --branch=main --region=me-central2 --pr
 The reverse slip is still yours to avoid: a migration applied to TEST whose code never reaches `main` makes the next
 `apply-chain` stop. Apply right before the push, never long before.
 
-**One release at a time.** The release lock is shared (6 Dec 2026): Rayyan's Mac, Saad's PC and the cloud apply all
-see `db-release/test`, and `ship.mjs` refuses while it is held. A lock taken by an older copy of `session.mjs` exists
-only on that computer, so pull main before releasing.
+**One release at a time.** For now the release lock is this computer's (`node scripts/session.mjs lock`), as before 6
+Dec. Once `SHARED_LOCK` is on (`scripts/ci/switches.mjs`), every lock is also `db-release/test` on GitHub, which every
+computer and the cloud apply see, and `ship.mjs` refuses while it is held anywhere. A lock taken by an older copy of
+`session.mjs` exists only on that computer, so pull main before releasing.
 
 The old hosted refs (`rcuyn…`, `kaosx…`, `dcxgq…`) are deleted. The fleet tools refuse them (`DELETED_HOSTED` in
 `scripts/fleet/lib/supabase.mjs`). Never point a tool at `*.supabase.co`.

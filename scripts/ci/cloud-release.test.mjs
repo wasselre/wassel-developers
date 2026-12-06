@@ -277,9 +277,10 @@ describe('GitHub check results', () => {
 
 describe('ship and the local checks', () => {
   it('switches: this computer\'s checks and lock until each is switched on, --cloud and --local choose per run', () => {
-    // Both stay off until the coordinator flips them (docs/deployment.md); a flip changes this test on purpose.
+    // Each changes only by a deliberate flip (docs/deployment.md), which changes this test on purpose: the shared lock
+    // is on since 6 Dec 2026; the cloud default stays off until main passes there.
     expect(CLOUD_CHECKS_BY_DEFAULT).toBe(false);
-    expect(SHARED_LOCK).toBe(false);
+    expect(SHARED_LOCK).toBe(true);
     expect(checksInCloud({}, false)).toBe(false);
     expect(checksInCloud({ cloud: true }, false)).toBe(true);
     expect(checksInCloud({}, true)).toBe(true);

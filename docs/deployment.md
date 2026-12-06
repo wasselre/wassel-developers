@@ -68,11 +68,11 @@ run on the computer, or in Cloud Build when asked (next section).
 ### Checks in Cloud Build (6 Dec 2026): opt-in for now
 
 The checks can run in Google Cloud instead of on the computer. **For now that is an option, `--cloud`; the default is
-still the checks on the computer and this computer's release lock, as before 6 Dec.** The two switches are in
-`scripts/ci/switches.mjs`: `CLOUD_CHECKS_BY_DEFAULT` (ship and release-test check in the cloud unless given `--local`)
-and `SHARED_LOCK` (every `session.mjs lock` is also the shared lock on GitHub, and ship refuses while it is held). Both
-are `false`. Each is switched on by a commit to main once the full checks pass on main in the cloud, and only after the
-coordinating session has been told; the shared lock only while no release is running.
+still the checks on the computer, as before 6 Dec.** The two switches are in `scripts/ci/switches.mjs`:
+`CLOUD_CHECKS_BY_DEFAULT` (ship and release-test check in the cloud unless given `--local`) is `false` until the full
+checks pass on main in the cloud, and is switched on by a commit to main only after the coordinating session has been
+told. `SHARED_LOCK` (every `session.mjs lock` is also the shared lock on GitHub, and ship refuses while it is held) is
+on since 6 Dec 2026 (below).
 
 Plain pushes to `claude/` and `codex/` branches run nothing in the cloud (cost). Three things do, all in wassel-ksa-shared,
 me-central2, as the service account `checks` (writes its build logs, nothing else: no secret, no deploy, no database):
@@ -163,10 +163,6 @@ A push to `main` never touches a database. Migrations are applied **before** the
 
 ### The test company: from Google Cloud, in about a minute (6 Dec 2026)
 
-**Not yet open to every session.** The owner has not yet said who may apply to the test company from Google Cloud.
-Until then, sessions release by hand (below); `release-test.mjs` is used only by the work that built it, for its own
-test, and its apply is proven in check mode.
-
 ```sh
 node scripts/fleet/release-test.mjs --note "<what>" [--cloud]
 ```
@@ -183,8 +179,8 @@ after asking them (`docs/session-process.md`).
 - **The shared lock** is a branch on GitHub, `db-release/test` (`scripts/fleet/lib/releaseLock.mjs`). Taking it pushes
   a new branch; while it exists Git refuses anyone else's (not a fast-forward), so one holder at a time across every
   computer and the cloud. Its commit message carries the holder, note, time and the SHA-256 of the token, nothing secret.
-  `node scripts/session.mjs lock --shared yes` (what release-test uses) and `unlock` take and release it; `list` shows
-  the holder. While `SHARED_LOCK` is off, a plain `lock` takes only this computer's.
+  `node scripts/session.mjs lock` and `unlock` take and release it (with this computer's copy in `.release.lock`);
+  `list` shows the holder.
 - **The apply:** moving the lock to apply pushes a commit whose files are exactly the release commit's. That push starts
   trigger `test-chain-apply`, which runs `cloudbuild/chain-test.yaml` as the service account `chain-test`: it opens
   Google's tunnel (IAP) to port 5432 of `wd-test-supabase` beside the build, gets the database password from Secret
@@ -197,10 +193,11 @@ after asking them (`docs/session-process.md`).
   (IAM condition), and read the instance's description for the tunnel; nothing else. It cannot deploy: the code still
   reaches test.app only through `test-app-main` and its chain-check gate (below). Customer companies are never touched;
   they follow `release` through `scripts/fleet/rollout.mjs`.
-- **Who can apply:** anyone who can push to wassel-developers can push a lock commit, and its build runs that commit's
-  `cloudbuild/chain-test.yaml` with the test company's database password. GitHub write access is the boundary, as it
-  already is for main, which deploys TEST; cloud-chain's checks catch mistakes, not intent. The account reaches
-  wd-test only, never a customer.
+- **Who can apply: any session with push access, to the test company only.** The owner decided on 6 Dec 2026, in his words: "Whoever you think, any session can update it. Any session, just get it over with: fix it, make it work". Anyone who can push to
+  wassel-developers can push a lock commit, and its build runs that commit's `cloudbuild/chain-test.yaml` with the test
+  company's database password. GitHub write access is the boundary, as it already is for main, which deploys TEST;
+  cloud-chain's checks catch mistakes, not intent. The account reaches wd-test only, never a customer: customer
+  companies follow `release` through `scripts/fleet/rollout.mjs`.
 - **Why a Git branch:** every computer and Cloud Build already reach GitHub with their own access, and a refused push
   is atomic, so no new service or credential is needed; and the move to apply is the very push that starts the cloud
   apply, on exactly that commit's files.
@@ -234,10 +231,10 @@ gcloud builds triggers run test-app-main --branch=main --region=me-central2 --pr
 The reverse slip is still yours to avoid: a migration applied to TEST whose code never reaches `main` makes the next
 `apply-chain` stop. Apply right before the push, never long before.
 
-**One release at a time.** For now the release lock is this computer's (`node scripts/session.mjs lock`), as before 6
-Dec. Once `SHARED_LOCK` is on (`scripts/ci/switches.mjs`), every lock is also `db-release/test` on GitHub, which every
-computer and the cloud apply see, and `ship.mjs` refuses while it is held anywhere. A lock taken by an older copy of
-`session.mjs` exists only on that computer, so pull main before releasing.
+**One release at a time.** The release lock is shared (6 Dec 2026, `SHARED_LOCK` in `scripts/ci/switches.mjs`): every
+`node scripts/session.mjs lock` takes this computer's folder and `db-release/test` on GitHub, which every computer and
+the cloud apply see, and `ship.mjs` refuses while either is held. A lock taken by an older copy of `session.mjs` exists
+only on that computer, so pull main before releasing.
 
 The old hosted refs (`rcuyn…`, `kaosx…`, `dcxgq…`) are deleted. The fleet tools refuse them (`DELETED_HOSTED` in
 `scripts/fleet/lib/supabase.mjs`). Never point a tool at `*.supabase.co`.

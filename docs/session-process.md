@@ -124,7 +124,7 @@ node scripts/ship.mjs
 
 It takes no release lock; Git's fast-forward rule serializes pushes. **Run it in the background and wait for it; never interrupt it** (an agent's foreground command is cut off at 10 minutes). If it stops anyway, run it again: a stopped run has pushed nothing to main. In order, it:
 
-1. Requires committed work, a registered `claude/` or `codex/` worktree and no held release lock (a migration release in progress) on this computer; once `SHARED_LOCK` is on (`scripts/ci/switches.mjs`), also none on GitHub (`db-release/test`).
+1. Requires committed work, a registered `claude/` or `codex/` worktree and no held release lock (a migration release in progress), on this computer or the shared one on GitHub (`db-release/test`).
 2. Fetches `origin/main` and rebases onto it. On conflicts it aborts the rebase, leaving the branch as it was; resolve with `git rebase origin/main` as described above and rerun.
 3. Refuses changes under `supabase/migrations`, and exits if `origin/main` already contains HEAD.
 4. Runs the checks. **By default, on this computer:** `scripts/verify.mjs`, every fast check for the diff, unless they already passed on that exact clean HEAD (a stamp that left any check out does not count). **With `--cloud`, in Google Cloud on that exact commit:** it pushes HEAD to a temporary branch of its own (`ship/<claude|codex>-<sha12>-<random>`), and waits for the two GitHub checks Cloud Build reports on that commit, `wassel-developers-ship-checks (wassel-ksa-shared)` and `wassel-developers-ship-screens (wassel-ksa-shared)`: what verify.mjs runs for the diff, the screen checks only when the diff reaches them (a few minutes, about 15 with the screen checks; both must pass; `docs/deployment.md`, "Checks in Cloud Build"), then deletes the branch. Meanwhile it runs the light local checks (verify.mjs without `design rendered` and `design screens`). Results that already exist on the commit are used. A failure stops the ship with the build's link; nothing reaches main. A result on any other commit never counts.
@@ -141,13 +141,13 @@ Afterwards, open the changed feature in production once, then mark the session c
 
 Use this for any change under `supabase/migrations` or any other live database change. One session is the release owner. A release request applies to that task's committed diff; it is not permission to bundle other sessions' WIP. Do not push main for a feature-branch handoff request. If branch protection requires a PR, use the required review/check path rather than bypassing protection; ensure its integration method preserves the linear history policy.
 
-**The test company: one command, with the apply in Google Cloud (since 6 Dec 2026). Not yet open to every session:** the owner has not yet said who may apply to the test company from Google Cloud. Until then, release by hand (the numbered steps below); `release-test.mjs` is used only by the work that built it, for its own test.
+**The test company: one command, with the apply in Google Cloud (since 6 Dec 2026).** Any session with push access may use it, for the test company only (the owner, 6 Dec 2026; `docs/deployment.md`, "Who can apply").
 
 ```bash
 node scripts/fleet/release-test.mjs --note "Release <what>; migrations <files>" [--cloud]
 ```
 
-It takes about 20 to 30 minutes: **run it in the background and wait for it; never interrupt it.** In order, it rebases and runs the full checks (`verify.mjs --full` on this computer, or with `--cloud` in Google Cloud on that exact commit on a `fullcheck/` branch, triggers `wassel-developers-checks` and `wassel-developers-screens`, with the light local checks meanwhile), then takes the shared release lock (or uses the one this session already holds: from `session.mjs lock --shared yes`, or from an earlier run of this command, whose token it finds in `.release.lock`; `--token <token>` names another). It stops while this computer's lock is held by another session. If main moved meanwhile, it rebases and checks the new commit again under the lock. Then it moves the lock to apply that commit: Google Cloud applies its pending migrations to the test company's database in about a minute (trigger `test-chain-apply`: the chain check first, then each pending file in its own transaction, recorded in the ledger under that commit), and the command waits for the result on GitHub. Right after, it pushes the commit to main, waits for test.app to serve it, records each step on the board and releases the lock. The lock is held for the apply and the deploy only, about 5 to 15 minutes, while every ship on this computer waits (on every computer once `SHARED_LOCK` is on; until then a ship elsewhere can push first, and release-test then keeps the lock and says to run it again). No Google sign-in is needed on the computer.
+It takes about 20 to 30 minutes: **run it in the background and wait for it; never interrupt it.** In order, it rebases and runs the full checks (`verify.mjs --full` on this computer, or with `--cloud` in Google Cloud on that exact commit on a `fullcheck/` branch, triggers `wassel-developers-checks` and `wassel-developers-screens`, with the light local checks meanwhile), then takes the shared release lock (or uses the one this session already holds: from `session.mjs lock --shared yes`, or from an earlier run of this command, whose token it finds in `.release.lock`; `--token <token>` names another). It stops while this computer's lock is held by another session. If main moved meanwhile, it rebases and checks the new commit again under the lock. Then it moves the lock to apply that commit: Google Cloud applies its pending migrations to the test company's database in about a minute (trigger `test-chain-apply`: the chain check first, then each pending file in its own transaction, recorded in the ledger under that commit), and the command waits for the result on GitHub. Right after, it pushes the commit to main, waits for test.app to serve it, records each step on the board and releases the lock. The lock is held for the apply and the deploy only, about 5 to 15 minutes, while every ship, on every computer, waits. No Google sign-in is needed on the computer.
 
 - `--check-only` stops after Google Cloud has checked the chain (nothing written, nothing pushed); `--keep-lock` keeps the lock for more work; `--recheck` (with `--cloud`) runs the cloud checks again on a commit whose earlier result failed.
 - Where the full checks run by default follows `CLOUD_CHECKS_BY_DEFAULT` (`scripts/ci/switches.mjs`), as for ship; the apply runs in Google Cloud either way, and the board note says where the checks ran.
@@ -156,7 +156,7 @@ It takes about 20 to 30 minutes: **run it in the background and wait for it; nev
 
 Smoke-test the changed feature on test.app afterwards, as step 5 below says.
 
-The manual steps below are the way for now (see above), for Control (`control-chain.mjs`) and for when Google Cloud cannot apply.
+The manual steps below remain the way for Control (`control-chain.mjs`) and for when Google Cloud cannot apply. The lock is the same shared lock either way.
 
 1. Commit only your intended changes, ensure `git status --short` is empty, then acquire the lock:
 
@@ -164,7 +164,7 @@ The manual steps below are the way for now (see above), for Control (`control-ch
    node scripts/session.mjs lock --note "Release records filter; no migrations."
    ```
 
-   Save the returned token. For now the lock is this computer's: the folder `.release.lock` beside the main checkout, recording the owner, worktree, note and time; `ship.mjs`, `session.mjs lock` and `release-test.mjs` on this computer refuse while it is held. Once `SHARED_LOCK` is on (`scripts/ci/switches.mjs`), or with `--shared yes`, it is also a branch on GitHub, `db-release/test`, which every computer (Rayyan's Mac, Saad's PC) and Google Cloud see; its commit records only the SHA-256 of the token, and `session.mjs list` shows who holds it.
+   Save the returned token. The lock is a branch on GitHub, `db-release/test`, which every computer (Rayyan's Mac, Saad's PC) and Google Cloud see (`SHARED_LOCK`, on since 6 Dec 2026); a copy stays in `.release.lock` beside the main checkout. It records the owner, worktree, note and time, and only the SHA-256 of the token. Another shipping session, on any computer, must wait: `ship.mjs`, `session.mjs lock` and `release-test.mjs` refuse while it is held, and `session.mjs list` shows who holds it.
 
 2. Under the lock, fetch/show recent main, rebase as a separate command, review the final diff, and run the full checks: `node scripts/verify.mjs --full`, or in Google Cloud by pushing the commit to a `fullcheck/<claude|codex>-<sha12>-<random>` branch and waiting for `wassel-developers-checks (wassel-ksa-shared)` and `wassel-developers-screens (wassel-ksa-shared)` on it (on GitHub, under the commit's checks; delete the branch afterwards). Record the resulting full SHA with `git rev-parse HEAD`. If the SHA changes, earlier check/deployment evidence does not cover the new revision.
 
@@ -192,7 +192,7 @@ The manual steps below are the way for now (see above), for Control (`control-ch
    node scripts/session.mjs unlock --token <returned-owner-token>
    ```
 
-The lock is cooperative: it blocks the sessions that use these tools (on this computer; on every computer and the cloud apply once it is shared), but not a person or agent who pushes main or applies migrations without them. Never delete `db-release/test` (or the `.release.lock` folder) without its holder. A lock without its shared part exists only in the folder; `unlock` releases it.
+The lock is cooperative: it blocks every computer and the cloud apply that use these tools, but not a person or agent who pushes main or applies migrations without them. Never delete `db-release/test` (or the `.release.lock` folder) without its holder. A lock without its shared part exists only in the folder; `unlock` releases it.
 
 ## Database migrations
 

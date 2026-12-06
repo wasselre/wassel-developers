@@ -17,8 +17,11 @@ export const CLOUD_CHECKS_BY_DEFAULT = false;
  * false: `node scripts/session.mjs lock`/`unlock` and ship use this computer's lock folder only (app-sessions/.release.lock),
  * as before 6 Dec 2026. true: also the shared lock db-release/test on GitHub, which every computer and Google Cloud see.
  * scripts/fleet/release-test.mjs always takes the shared lock as well, because its apply runs in Google Cloud.
+ * On since 6 Dec 2026: the owner opened the test company's apply from Google Cloud to every session, and the coordinating
+ * session turned the shared lock on for everyone. Every tool still checks this computer's folder first, so a release
+ * that took the folder alone (an older session.mjs) is still respected.
  */
-export const SHARED_LOCK = false;
+export const SHARED_LOCK = true;
 
 /** Whether this run's checks run in Google Cloud: --cloud, --local, or the default above. */
 export function checksInCloud({ cloud = false, local = false } = {}, byDefault = CLOUD_CHECKS_BY_DEFAULT) {

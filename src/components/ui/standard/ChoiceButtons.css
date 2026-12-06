@@ -8,6 +8,8 @@
 
 .standard-choice-buttons__choice {
   box-sizing: border-box;
+  /* A one-letter choice (A, B, C) can be narrower than a tap target where the font draws narrower: 43 px on Linux. */
+  min-width: var(--standard-tap-phone);
   min-height: var(--standard-tap-phone);
   padding: var(--standard-space-8) var(--standard-space-16);
   border: 1px solid var(--standard-border-30);
@@ -40,6 +42,7 @@
 
 @media (min-width: 768px) {
   .standard-choice-buttons__choice {
+    min-width: var(--standard-tap-computer);
     min-height: var(--standard-tap-computer);
   }
 }

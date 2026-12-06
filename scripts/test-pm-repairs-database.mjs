@@ -96,6 +96,7 @@ const before = { khalid: await statement(S.khalid), sara: await statement(S.sara
 
 await load('_pm_repairs_contractors_bills.sql');
 await load('_pm_repair_place_building.sql');
+await load('_pm_repair_one_task.sql');
 
 // ---------------------------------------------------------------- checks
 await check('R01 new keys go to the roles that already had the access; no one else', async () => {
@@ -229,4 +230,68 @@ await check('R09 a repair on a unit gives its building\'s id for the link; exist
   assert.equal(list.requests.find((r) => r.id === S.repair).place_building_id, S.building);
 });
 
+
+// ---------------------------------------------------------------- repairs in one task each
+let photoNo = 900;
+const photo = async (by) => { const id = uuid(photoNo++); await db.query(`insert into files(id, uploaded_by_user_id, original_name, mime_type) values ($1, $2, 'photo.jpg', 'image/jpeg')`, [id, by]); return id; };
+// Unit n3's management agreement lets the office approve repairs up to 1000.
+{
+  const ag = await scalar(`insert into app_pm_agreements(workspace_id, number, owner_party_id, starts_on, status) values ($1, 'MA-R10', $2, '2026-01-01', 'active') returning id`, [PM, S.sara]);
+  await db.query(`insert into app_pm_agreement_units(agreement_id, pm_unit_id) values ($1, $2)`, [ag, S.n3]);
+  await db.query(`insert into app_pm_agreement_terms(agreement_id, effective_from, fee_basis, status, repair_limit) values ($1, '2026-01-01', 'none', 'approved', 1000)`, [ag]);
+}
+const report = (extra = {}) => ({ pm_unit_id: S.n3, title: 'Leaking kitchen tap', category: 'plumbing', urgency: 'normal', request_key: 'r10-' + Math.random().toString(36).slice(2), ...extra });
+
+await check('R10 one save reports, assigns, quotes and approves within the office limit; above it waits for the owner; a repeat changes nothing', async () => {
+  const before = await photo(U.boss);
+  const one = await call(U.boss, 'app_pm_repair_report', report({ request_key: 'r10-within', assigned_to: U.maint, contractor_party_id: S.supplier, cost_bearer: 'owner',
+    photos: [before], quote: { amount: '800', scope: 'Replace the tap' }, approve: 'office' }));
+  assert.equal(one.approval, 'office');
+  const r = await call(U.boss, 'app_pm_request', one.id);
+  assert.deepEqual([r.status, r.assigned_to, r.contractor_party_id, r.cost_bearer, r.quote.status, Number(r.quote.amount)], ['approved', U.maint, S.supplier, 'owner', 'approved', 800]);
+  assert.equal(await scalar(`select count(*)::int from app_pm_files where entity = 'request' and entity_id = $1 and item_key = 'before'`, [one.id]), 1);
+  const again = await call(U.boss, 'app_pm_repair_report', report({ request_key: 'r10-within', quote: { amount: '5', scope: 'x' } }));
+  assert.deepEqual([again.id, again.repeated], [one.id, true]);
+  assert.equal(await scalar(`select count(*)::int from app_pm_quotes where request_id = $1`, [one.id]), 1, 'a repeat adds no quote');
+  const over = await call(U.boss, 'app_pm_repair_report', report({ request_key: 'r10-over', contractor_party_id: S.supplier, cost_bearer: 'owner', quote: { amount: '1500' }, approve: 'office' }));
+  assert.equal(over.approval, 'owner_needed');
+  assert.equal((await call(U.boss, 'app_pm_request', over.id)).status, 'awaiting_approval');
+  S.oneTask = one.id;
+});
+
+await check('R11 each step keeps its own key: approval needs pm.maintenance.approve, and a refused step saves nothing', async () => {
+  const count = async () => scalar(`select count(*)::int from app_pm_requests`);
+  const n = await count();
+  // The leasing agent cannot report repairs at all.
+  assert.equal(await refusal(U.leasing, 'app_pm_repair_report', report()), 'permission_required');
+  // A role that manages maintenance but cannot approve: the approval refuses and the whole save rolls back.
+  const coordinatorApproves = await scalar(`select count(*)::int from app_workspace_role_permissions rp join app_workspace_roles ro on ro.id = rp.role_id
+    where ro.workspace_id = $1 and ro.key = 'maintenance_coordinator' and rp.permission_key = 'pm.maintenance.approve'`, [PM]);
+  if (!coordinatorApproves) {
+    assert.equal(await refusal(U.maint, 'app_pm_repair_report', report({ contractor_party_id: S.supplier, cost_bearer: 'owner', quote: { amount: '100' }, approve: 'office' })), 'permission_required');
+    assert.equal(await count(), n, 'nothing saved');
+  }
+  assert.equal(await refusal(U.boss, 'app_pm_repair_report', report({ approve: 'office' })), 'quote_state');
+  assert.equal(await count(), n);
+});
+
+await check('R12 finish and bill in one save: after photo, complete, close, bill posted and paid; a retry pays nothing twice; without finance the bill refuses and nothing changes', async () => {
+  const after = await photo(U.boss);
+  // The maintenance coordinator cannot make the bill: the whole save rolls back, the repair stays approved.
+  assert.equal(await refusal(U.maint, 'app_pm_repair_finish', { id: S.oneTask, request_key: 'r12-maint', photos: [after], note: 'Tap replaced', close: true, bill: { post: true } }), 'permission_required');
+  assert.equal((await call(U.boss, 'app_pm_request', S.oneTask)).status, 'approved');
+  const key = { id: S.oneTask, request_key: 'r12-boss', photos: [after], note: 'Tap replaced', close: true, bill: { post: true, pay: { amount: '800', reference: 'TRX-1' } } };
+  const done = await call(U.boss, 'app_pm_repair_finish', key);
+  assert.deepEqual([done.status, done.bill_status, done.repeated], ['closed', 'paid', false]);
+  const again = await call(U.boss, 'app_pm_repair_finish', key);
+  assert.deepEqual([again.bill_id, again.repeated], [done.bill_id, true]);
+  assert.equal(await scalar(`select count(*)::int from app_pm_bill_payments where bill_id = $1`, [done.bill_id]), 1, 'paid once');
+  assert.equal(Number(await scalar(`select paid from app_pm_bills where id = $1`, [done.bill_id])), 800);
+  assert.equal(await refusal(U.boss, 'app_pm_repair_finish', { id: S.oneTask }), 'request_key');
+  // The assignee alone may complete their own repair, without closing or billing it.
+  const job = await call(U.boss, 'app_pm_repair_report', report({ request_key: 'r12-assignee', assigned_to: U.leasing }));
+  const pic = await photo(U.leasing);
+  const mine = await call(U.leasing, 'app_pm_repair_finish', { id: job.id, request_key: 'r12-own', photos: [pic], note: 'Done' });
+  assert.equal(mine.status, 'completed');
+});
 console.log(`${passed} pm repairs checks passed`);

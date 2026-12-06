@@ -289,6 +289,8 @@ export function SearchPicker({
       tabIndex={-1}
       className="standard-search-picker__option"
       onPointerMove={(event) => {
+        // A finger dragging the list scrolls it; only a mouse or pen hovering moves the highlight.
+        if (event.pointerType === 'touch') return;
         const last = lastPointer.current;
         if (last && last.x === event.clientX && last.y === event.clientY) return;
         lastPointer.current = { x: event.clientX, y: event.clientY };

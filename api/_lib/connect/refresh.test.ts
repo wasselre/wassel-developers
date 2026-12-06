@@ -7,6 +7,7 @@ import type { Connection } from '../../../src/lib/socialConnections/types';
 import { registryGoogleAccount } from '../ads/adapters/google';
 import { registryOrganicAccount } from '../social/adapters/direct';
 import { freshConnectionToken } from './freshToken';
+import { GOOGLE_SIGNIN_CHECK_MARGIN_SECONDS } from './googleSigninCheck';
 import { refreshPlatformConnection } from './refresh';
 
 const capability: SocialConnectCapability = {
@@ -252,6 +253,30 @@ describe('stored OAuth refresh (B13 round 1)', () => {
     expect(reg.rows['login-row'].health).toBe('connected');
     expect(reg.stored['login-row']).toBeDefined();
     expect(reg.rpc.mock.calls.map(([name]) => name)).not.toContain('app_social_connection_disconnect');
+  });
+
+  it("the daily check's margin renews a Google sign-in that still has most of its hour left (E9 timer)", async () => {
+    const inFiftyMinutes = new Date(Date.now() + 50 * 60_000).toISOString();
+    const reg = registry(googleRows(inFiftyMinutes), { 'login-row': bundle('g-access-1', 'g-refresh-1') });
+    const renewed = vi.fn(async (_input?: RequestInfo | URL, _init?: RequestInit) => Response.json({ access_token: 'g-access-2', expires_in: 3599, scope: 'https://www.googleapis.com/auth/adwords', token_type: 'Bearer' }));
+    await expect(refreshPlatformConnection(reg.client, 'login-row', { fetch: renewed, env, capability })).resolves.toMatchObject({ token: 'g-access-1', refreshed: false });
+    expect(renewed).not.toHaveBeenCalled();
+    await expect(refreshPlatformConnection(reg.client, 'login-row', { fetch: renewed, env, capability, marginSeconds: GOOGLE_SIGNIN_CHECK_MARGIN_SECONDS }))
+      .resolves.toMatchObject({ token: 'g-access-2', refreshed: true });
+    expect(renewed).toHaveBeenCalledTimes(1);
+    expect(reg.rows['login-row'].health).toBe('connected');
+    expect(JSON.parse(reg.stored['login-row']!)).toMatchObject({ access_token: 'g-access-2', refresh_token: 'g-refresh-1' });
+  });
+
+  it("the daily check's margin finds a removed Google grant early: key deleted, sign-in and customers revoked (E9 timer)", async () => {
+    const inFiftyMinutes = new Date(Date.now() + 50 * 60_000).toISOString();
+    const reg = registry(googleRows(inFiftyMinutes), { 'login-row': bundle('g-access-1', 'g-refresh-1') });
+    const refused = vi.fn(async () => Response.json({ error: 'invalid_grant', error_description: 'Token has been expired or revoked.' }, { status: 400 }));
+    await expect(refreshPlatformConnection(reg.client, 'login-row', { fetch: refused, env, capability, marginSeconds: GOOGLE_SIGNIN_CHECK_MARGIN_SECONDS }))
+      .rejects.toMatchObject({ code: 'needs_reconnect' });
+    expect(reg.stored['login-row']).toBeUndefined();
+    expect(reg.rows['login-row']).toMatchObject({ health: 'revoked', revoked_at: 'now' });
+    expect(reg.rows['customer-row']).toMatchObject({ health: 'revoked', revoked_at: 'now' });
   });
 
   it("renews a Google customer's token on its login row, once per grant", async () => {

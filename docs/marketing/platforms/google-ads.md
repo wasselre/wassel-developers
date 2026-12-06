@@ -184,8 +184,25 @@ Every adapter asks `freshConnectionToken` for the token. When the login's access
 less than five minutes left, it is renewed with the stored refresh token through the refresh request above,
 under a 30-second lease so only one worker renews at a time (`app_social_connection_refresh_begin`), and
 stored by swapping only the Vault secret and expiry (`app_social_connection_replace_token`; a failed store is
-retried once). Each token request times out after 15 seconds, inside the lease. Only `invalid_grant` marks the login `needs_reconnect` with "Consent was revoked or has
-expired. Reconnect to keep using this account."
+retried once). Each token request times out after 15 seconds, inside the lease. Only `invalid_grant` counts as
+refused. For a Google login (board E9, `826b411b`, 2 Dec 2026), Wassel then deletes the stored key and marks the
+login revoked through `app_social_connection_disconnect`, which also revokes its customer rows and starts the
+30-day purge clock (`revoked_at`). If that can't be saved, the login is marked `needs_reconnect` with "Consent was
+revoked or has expired. Reconnect to keep using this account." Other platforms keep that marking.
+
+**Daily check (board E9 timer, Saad's yes 6 Dec 2026).** `GET /api/connect/google-signin-check`
+(`api/_lib/connect/googleSigninCheck.ts`) renews every connected Google login that still holds a key, at most 25
+per run, the ones checked longest ago first. It uses a two-day margin, so a one-hour Google token is always
+renewed. This finds a grant the person removed in their Google Account's third-party connections within a day,
+not only at the next campaign call. A refused renewal takes the path above. A healthy one only gets a new access
+token: the refresh token stays, and `app_social_connection_replace_token` moves `last_checked_at`. The route is
+machine-only:
+- it needs `Authorization: Bearer <CRON_SECRET>` and GET;
+- it is served only while Connect and Google Connect are on, in a company with the marketing module;
+- it answers and logs counts only (`google_signin_check {"checked","healthy","needs_reconnect","unavailable"}`).
+
+It runs only where a company's Cloud Scheduler job calls it once a day. Only TEST has that job (6 Dec 2026). No
+other company gets one without its own yes.
 
 Google documents `POST https://oauth2.googleapis.com/revoke` with `Content-Type:
 application/x-www-form-urlencoded` and the token in the form-body `token` parameter (source:

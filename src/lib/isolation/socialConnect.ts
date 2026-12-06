@@ -22,6 +22,11 @@ const API_PATHS: readonly string[] = ['/api/connect/start', '/api/connect/callba
 export const META_AD_ACCOUNTS_PATH = '/api/connect/ad-accounts';
 /** B13: lists the client's Google Ads customers and records the one campaigns use. Connect and Google Ads on. */
 export const GOOGLE_ADS_ACCOUNT_PATH = '/api/connect/google-ads-account';
+/**
+ * Board E9: the daily check of Google sign-ins (machine-only, CRON_SECRET). Connect and Google Connect on; it runs
+ * where a company's Cloud Scheduler job calls it (TEST only, 6 Dec 2026).
+ */
+export const GOOGLE_SIGNIN_CHECK_PATH = '/api/connect/google-signin-check';
 const TOKEN_ENDPOINTS = {
   meta: { origin: 'https://graph.facebook.com', path: `/${metaAds.graphVersion}/oauth/access_token`, method: 'GET' },
   tiktok: { origin: 'https://open.tiktokapis.com', path: '/v2/oauth/token/', method: 'POST' },
@@ -37,7 +42,7 @@ export function isConnectPlatform(value: unknown): value is ConnectPlatform {
 
 export function socialConnectPathEnabled(path: string, config: SocialConnectCapability = socialConnectCapability): boolean {
   if (path === META_AD_ACCOUNTS_PATH) return metaAdAccountPickerEnabled(config);
-  if (path === GOOGLE_ADS_ACCOUNT_PATH) return socialConnectPlatformEnabled('google_ads', config);
+  if (path === GOOGLE_ADS_ACCOUNT_PATH || path === GOOGLE_SIGNIN_CHECK_PATH) return socialConnectPlatformEnabled('google_ads', config);
   return config.connectEnabled === true && API_PATHS.includes(path);
 }
 

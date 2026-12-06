@@ -3,6 +3,7 @@ import { adPlatformEnabled } from './adPlatforms';
 import {
   connectRedirectUri,
   GOOGLE_ADS_ACCOUNT_PATH,
+  GOOGLE_SIGNIN_CHECK_PATH,
   metaAdAccountPickerEnabled,
   permitsConnectAccountDiscovery,
   permitsConnectTokenExchange,
@@ -49,6 +50,7 @@ describe('social Connect capability', () => {
       '/api/connect/disconnect',
       '/api/connect/ad-accounts',
       '/api/connect/google-ads-account',
+      '/api/connect/google-signin-check',
     ]) {
       expect(socialConnectPathEnabled(path)).toBe(true);
     }
@@ -73,6 +75,13 @@ describe('social Connect capability', () => {
     expect(socialConnectPathEnabled('/api/connect/start', capability(false))).toBe(false);
     expect(socialConnectPathEnabled('/api/connect/callback', capability(false))).toBe(false);
     expect(socialConnectPathEnabled('/api/connect/disconnect', capability(false))).toBe(false);
+  });
+
+  it('opens the daily Google sign-in check only with Connect and Google Connect on (board E9)', () => {
+    expect(GOOGLE_SIGNIN_CHECK_PATH).toBe('/api/connect/google-signin-check');
+    expect(socialConnectPathEnabled(GOOGLE_SIGNIN_CHECK_PATH, capability(true))).toBe(true);
+    expect(socialConnectPathEnabled(GOOGLE_SIGNIN_CHECK_PATH, capability(true, false))).toBe(false);
+    expect(socialConnectPathEnabled(GOOGLE_SIGNIN_CHECK_PATH, capability(false))).toBe(false);
   });
 
   it('opens the Meta ad-account picker only with Connect, Meta and its own switch on', () => {

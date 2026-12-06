@@ -83,6 +83,7 @@ export function slotProblems(slots, read) {
 export const API_WITHOUT_PERMISSION = {
   'api/cron/ads.ts': 'machine-only: constant-time bearer ADS_MONITOR_SECRET, bound company, paid_ads entitlement and a separately reviewed default-off monitor capability',
   'api/version.ts': 'public: the deployed commit and nothing else',
+  'api/connect/google-signin-check.ts': 'machine-only: constant-time bearer CRON_SECRET, GET only, Connect and Google Connect on, bound company and its marketing module; renews each connected Google sign-in once a day and answers counts only (board E9)',
   'api/connect/callback.ts': 'public OAuth return: exact signed company origin and platform plus a single-use nonce; provider redirects carry no caller JWT',
   'api/reservation-link.ts': 'public: a customer acts on a secret link, with no account',
   'api/broker-portal.ts': 'public: an outside broker opens a secret link; app_broker_portal_public checks the link, broker and mandates',

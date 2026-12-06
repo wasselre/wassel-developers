@@ -211,6 +211,8 @@ steps:
             except Exception as error:
                 last = str(error)[:300]
                 print(f'chain-check: attempt {attempt} failed: {last}')
+                if getattr(error, 'code', 0) in (400, 401, 403) or attempt == 3:
+                    continue
                 time.sleep(5 * attempt)
         else:
             sys.exit('chain-check: the ledger could not be read, so the old revision stays live (' + last + ')')

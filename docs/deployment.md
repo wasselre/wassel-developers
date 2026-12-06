@@ -21,8 +21,9 @@ All of it is in Google Cloud, region `me-central2` (Dammam), on the billing acco
 There are no customer companies on Google yet. The test company is the only company. **Before the first customer:** the
 release path for customers (the `release` branch, `scripts/fleet/rollout.mjs`, `docs/fleet/releases.md`) still uses the
 old hosted Supabase, Vercel and Fly tokens and GitHub Actions. It has to be rebuilt for Google first: one build per
-customer that follows `release`, with the same deploy gate, and `rollout.mjs` applying migrations over the IAP tunnel. The server files live in the
-`wassel-re/wassel-infra` repository (Terraform), not here.
+customer that follows `release`, with the same deploy gate, and `rollout.mjs` applying migrations over the IAP tunnel.
+
+The server files live in the `wassel-re/wassel-infra` repository (Terraform), not here.
 
 ## Code: a push to `main` deploys by itself (Cloud Build)
 
@@ -98,10 +99,11 @@ A push never touches a database. Migrations are applied by hand, **before** the 
 5. Release the lock.
 
 **The deploy gate (6 Dec 2026).** The build checks the order for you. Its `chain-check` step runs after the image is
-built and tested, and before the deploy. It sends every file name in `supabase/migrations` to the company's database
+built, tested and pushed to the registry, and before the deploy. It sends every file name in `supabase/migrations` to the company's database
 (`public.app_chain_missing`, through the public data address with the public key). If any is missing from the chain
 ledger (`fleet.applied`), the build stops with the list and nothing is deployed. The same happens if the database
-can't be asked. Then apply the listed migrations with `apply-chain.mjs` and rerun the build:
+can't be asked. Then apply the listed migrations with `apply-chain.mjs` and rerun the build (this builds whatever `main` is now,
+not the exact failed build):
 
 ```sh
 gcloud builds triggers run test-app-main --branch=main --region=me-central2 --project=wassel-ksa-shared

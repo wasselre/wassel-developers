@@ -4,8 +4,9 @@
 -- old revision stays live and code never runs ahead of its migrations.
 --
 -- The build holds only the public (anon) key, so anon may call this. It answers only about names the caller sends,
--- and only whether each is in the ledger: no other row, column or table is readable through it. Names must look like
--- migration files, and at most 5,000 are taken per call.
+-- and only whether each is in the ledger: no other row, column or table is readable through it. Names must match the
+-- chain's own rule (scripts/fleet/lib/chain.mjs: 14 digits, _, a-z0-9_, .sql; 200 characters at most), and at most
+-- 5,000 are taken per call. It compares names, not contents: an edited applied file is apply-chain's to catch.
 --
 -- Replayable on a blank database: fleet.applied is read only when the function runs (plpgsql), and without a ledger
 -- every name counts as missing, which fails closed.
@@ -27,7 +28,7 @@ BEGIN
   IF cardinality(files) > 5000 THEN
     RAISE EXCEPTION 'app_chain_missing: at most 5000 names per call' USING ERRCODE = '22023';
   END IF;
-  IF EXISTS (SELECT 1 FROM unnest(files) AS f WHERE f IS NULL OR f !~ '^[0-9]{8,14}_[a-z0-9_]{1,120}\.sql$') THEN
+  IF EXISTS (SELECT 1 FROM unnest(files) AS f WHERE f IS NULL OR f !~ '^[0-9]{14}_[a-z0-9_]+\.sql$' OR length(f) > 200) THEN
     RAISE EXCEPTION 'app_chain_missing: every name must be a migration file name' USING ERRCODE = '22023';
   END IF;
   IF to_regclass('fleet.applied') IS NULL THEN
@@ -45,5 +46,9 @@ GRANT EXECUTE ON FUNCTION public.app_chain_missing(text[]) TO anon, authenticate
 
 COMMENT ON FUNCTION public.app_chain_missing(text[]) IS
   'Deploy gate: which of the given migration file names are not in fleet.applied (docs/deployment.md).';
+
+-- PostgREST serves the new function at once (otherwise it answers 404 until its schema cache reloads). A NOTIFY in
+-- a transaction is sent when it commits.
+NOTIFY pgrst, 'reload schema';
 
 COMMIT;

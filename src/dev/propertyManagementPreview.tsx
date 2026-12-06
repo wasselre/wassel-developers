@@ -9,10 +9,16 @@
  * Ejar details forms and papers (docs/ejar-details-forms.md): open a unit (section=properties) or a person
  * (section=people), or filter Properties by the building. &identity=0 takes away pm.parties.identity (dates of birth
  * hidden, IBANs masked); &manage=0 opens the details read only; &ejardetails=fail makes the details read fail.
+ *
+ * The eight places (docs/property-management.md «Places»; scripts/product/rendered/pm-places.mjs):
+ * &at=/property-management/agreements?pm-agreements-x-record=a1 opens that real address with the browser's own history,
+ * so old addresses, redirects, Close and Back behave as in the app (do not reload: open the page again instead).
+ * &deny=pm.settings,pm.import takes keys away; &only=pm.import,pm.today.view keeps just those keys.
+ * &places=1 adds an agreement ending soon to Today and two open contract requests.
  */
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { useAppStore } from '@/stores/appStore';
 import { useAccessStore } from '@/lib/access/useAccess';
 import type { GrantScope, MyAccess } from '@/lib/access/types';
@@ -26,6 +32,12 @@ import '@/index.css';
 
 const params = new URLSearchParams(window.location.search);
 const ME = 'qa-user';
+// &at=<address>: the page moves to that address before anything renders and uses the browser's history.
+const at = params.get('at');
+if (at?.startsWith('/property-')) window.history.replaceState(null, '', at);
+const places = params.get('places') === '1';
+const deny = new Set((params.get('deny') ?? '').split(',').filter(Boolean));
+const only = params.get('only') ? new Set(params.get('only')!.split(',').filter(Boolean)) : null;
 let rentOn = params.get('rent') === '1';
 // ?assignee=1: the person a repair is assigned to, holding no maintenance keys.
 const assigneeOnly = params.get('assignee') === '1';
@@ -77,7 +89,7 @@ const api: PmApi = {
     leases_ending: [{ id: 'l2', number: 'L-003', ends_on: day(40), unit: 'NT-101' }],
     move_outs_open: [{ id: 'l1', number: 'L-001', ended_on: day(-3), moved_out: false, unit: 'Apartment 12' }],
     ejar: [{ lease_id: 'l3', number: 'L-004', missing_number: true, status: { state: 'unknown', stale: true } }],
-    agreements_ending: [], units_unassigned: 1, enquiries_due: [{ id: 'e1' }], viewings_today: [],
+    agreements_ending: places ? [{ id: 'a1', number: 'MA-001', ends_on: day(45) }] : [], units_unassigned: 1, enquiries_due: [{ id: 'e1' }], viewings_today: [],
     repairs: [{ id: 'r1', title: 'Water leak', status: 'awaiting_approval', urgency: 'emergency', assigned: false, unit: 'NT-101' }],
     ...(rentOn ? { receipts_to_verify: 2, promises_due: [], disputes_open: 1, arrears: 1, bills_to_post: 1, bills_to_pay: 0, settlements_to_approve: 1, openings_to_sign: 0, deposits_open: 1 } : {}) }),
   settings: async () => ({ rent_enabled: rentOn, rent_rules_note: rentOn ? 'Approved by the accountant (QA)' : '', portals: { owner: true, tenant: false, contractor: false }, lease_notice_days: 60, agreement_notice_days: 60, can_change: true }),
@@ -247,7 +259,11 @@ const api: PmApi = {
       : [handoff('h9', { status: 'answered', answered_mode: 'manual', outcome: 'manual_evidence', source_version: 3, agreement_version: 2, evidence_by: QA_PERSON, evidence_date: day(-1) }),
         handoff('h7', { status: 'refused', reason: 'Send it with the signed copy', source_version: 2, agreement_version: 2, opened_at: new Date(Date.now() - 86400000 * 2).toISOString() })] }),
   agreementReviewAction: ok.bind(null, 'agreementReviewAction') as PmApi['agreementReviewAction'],
-  contractRequests: async () => ({ requests: [], can: { manage: true, approve: true } }),
+  contractRequests: async () => ({ requests: places ? [
+    { id: 'cr1', number: 'CR-0001', status: 'open', stage: 'under_legal_review', owner: 'مالك أ', buildings: 1, units: 4, starts_on: day(20), responsible: QA_PERSON, version: 1, created_at: new Date(Date.now() - 86400000).toISOString() },
+    { id: 'cr2', number: 'CR-0002', status: 'open', stage: 'awaiting_owner', owner: 'مالك أ', buildings: 1, units: 4, starts_on: day(20), responsible: QA_PERSON, version: 1, created_at: new Date(Date.now() - 86400000 * 3).toISOString() },
+    { id: 'cr3', number: 'CR-0003', status: 'closed', stage: 'approved', owner: 'مالك أ', buildings: 1, units: 4, starts_on: day(20), responsible: QA_PERSON, version: 1, created_at: new Date(Date.now() - 86400000 * 9).toISOString() }] : [],
+    can: { manage: KEYS.includes('pm.requests.manage'), approve: true } }),
   contractRequest: async (id) => ({ id, number: 'CR-0001', status: 'open', stage: 'under_legal_review', version: 1, data: {}, versions: [], papers: [], handoffs: [], legal: 'open', can: {} }),
   contractRequestAction: ok.bind(null, 'contractRequestAction') as PmApi['contractRequestAction'],
   handoff: async (id) => ({ id, can: { record_evidence: id !== 'h9', answer: false },
@@ -283,7 +299,9 @@ const KEYS = ['pm.today.view', 'pm.properties.view', 'pm.properties.manage', 'pm
   ...(params.get('urgency') === '0' ? [] : ['pm.rent.urgency', 'pm.rent.by_owner']),
   // Daily money keys (migration 20261206170500); &money=0 takes them away.
   ...(params.get('money') === '0' ? [] : ['pm.today.money', 'pm.today.late_rent', 'pm.today.receipts', 'pm.today.payouts', 'pm.rent.views', 'pm.rent.by_building',
-    'pm.rent.follow_up_log', 'pm.rent.contact_log', 'pm.rent.reminder_text', 'pm.rent.payment_preview', 'pm.rent.tenant_receipt', 'pm.finance.bill_views', 'pm.leasing.request_views'])];
+    'pm.rent.follow_up_log', 'pm.rent.contact_log', 'pm.rent.reminder_text', 'pm.rent.payment_preview', 'pm.rent.tenant_receipt', 'pm.finance.bill_views', 'pm.leasing.request_views']),
+  // Contract requests (the Today card «طلبات التعاقد» with &places=1).
+  ...(places ? ['pm.requests.view', 'pm.requests.manage'] : [])].filter((k) => !deny.has(k) && (!only || only.has(k)));
 const access: MyAccess = { user_id: ME, is_owner: false, kinds: [], model_grants: [], workspaces: [{ id: 'pmw', kind: 'property', name_en: 'Property management', name_ar: 'إدارة الأملاك',
   member: true, can_configure: true, permissions: Object.fromEntries(KEYS.map((k) => [k, 'all' as GrantScope])) }] } as MyAccess;
 useAccessStore.setState({ me: access, status: 'ready', error: '' });
@@ -403,6 +421,12 @@ const papersQa: PmPapersApi = {
 };
 
 
+const routes = <Routes>
+  <Route path="/property-management/:section" element={<PropertyWorkspace />} />
+  <Route path="/property-management" element={<PropertyWorkspace />} />
+  <Route path="/property-portal" element={<PortalPage />} />
+</Routes>;
+
 function Preview() {
   const isAr = useAppStore((s) => s.language) === 'ar';
   const [rent, setRent] = useState(rentOn);
@@ -415,13 +439,7 @@ function Preview() {
       <label className="flex items-center gap-1"><input type="checkbox" checked={rent} onChange={(e) => { rentOn = e.target.checked; setRent(e.target.checked); setK((x) => x + 1); }} />rent on</label>
     </div>
     <PmApiContext.Provider value={api}><EjarApiContext.Provider value={ejarQa}><PmPapersContext.Provider value={papersQa}>
-      <MemoryRouter initialEntries={[start]}>
-        <div key={k}><Routes>
-          <Route path="/property-management/:section" element={<PropertyWorkspace />} />
-          <Route path="/property-management" element={<PropertyWorkspace />} />
-          <Route path="/property-portal" element={<PortalPage />} />
-        </Routes></div>
-      </MemoryRouter>
+      {at ? <BrowserRouter><div key={k}>{routes}</div></BrowserRouter> : <MemoryRouter initialEntries={[start]}><div key={k}>{routes}</div></MemoryRouter>}
     </PmPapersContext.Provider></EjarApiContext.Provider></PmApiContext.Provider>
   </div>;
 }

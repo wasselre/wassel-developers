@@ -267,6 +267,21 @@ describe('DataList', () => {
     expect(remind).toHaveBeenCalledTimes(2);
   });
 
+  it('loads more by itself near the end, unless autoMore is off: then only «عرض المزيد» loads more (other content follows)', () => {
+    const many = Array.from({ length: 120 }, (_, index) => ({ ...rows[0]!, id: String(index), name: `عميل ${index}` }));
+    const observed: unknown[] = [];
+    vi.stubGlobal('IntersectionObserver', class { constructor(_: unknown, options: unknown) { observed.push(options); } observe() {} disconnect() {} });
+    vi.stubGlobal('window', { matchMedia: () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
+    const nodeMock = () => ({ closest: () => null });
+    act(() => { renderer = create(<DataList rows={many} columns={columns} />, { createNodeMock: nodeMock }); });
+    expect(observed).toHaveLength(1);
+    act(() => renderer!.unmount());
+    observed.length = 0;
+    act(() => { renderer = create(<DataList rows={many} columns={columns} autoMore={false} />, { createNodeMock: nodeMock }); });
+    expect(observed).toHaveLength(0);
+    expect(renderer!.root.findAll((node) => node.type === 'button' && node.props['data-tone'] === 'secondary')).toHaveLength(1);
+  });
+
   it('still opens through onOpen, and through getHref only for rows that have a link', () => {
     const onOpen = vi.fn();
     act(() => { renderer = create(<DataList rows={rows} columns={columns} onOpen={onOpen} />); });

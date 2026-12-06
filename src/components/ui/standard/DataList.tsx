@@ -96,6 +96,9 @@ export interface DataListProps<T extends DataRow = DataRow> {
   quietRow?: (row: T) => boolean;
   /** Full-width facts for rows containing longer controls, such as role and team assignments. */
   phoneFactColumns?: 1 | 2;
+  /** Load the next rows by themselves as the end comes into view (default). False when other content follows the list
+   *  on the same page, so that content stays reachable: more rows then come only from «عرض المزيد». */
+  autoMore?: boolean;
 }
 
 function sortable(column: { kind: DataColumn['kind'] }) {
@@ -131,6 +134,7 @@ export function DataList<T extends DataRow>({
   rowActionsLabel,
   quietRow,
   phoneFactColumns = 2,
+  autoMore = true,
 }: DataListProps<T>) {
   const language = useStandardLanguage();
   const narrow = useNarrowScreen();
@@ -201,14 +205,14 @@ export function DataList<T extends DataRow>({
   }, [pageSize, resetKey]);
   const loadMore = () => setLimit(Math.min(limit + pageSize, Math.max(rows.length, pageSize)));
   useEffect(() => {
-    if (!hasMore || !sentinel.current || typeof IntersectionObserver === 'undefined') return;
+    if (!autoMore || !hasMore || !sentinel.current || typeof IntersectionObserver === 'undefined') return;
     const observer = new IntersectionObserver((entries) => {
       if (entries.some((entry) => entry.isIntersecting)) loadMore();
     }, { root: narrow ? null : sentinel.current.closest('.standard-data-list__table-scroll'), rootMargin: '120px' });
     observer.observe(sentinel.current);
     return () => observer.disconnect();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasMore, limit, narrow, pageSize, rows.length]);
+  }, [autoMore, hasMore, limit, narrow, pageSize, rows.length]);
 
   const updateSelection = (next: string[]) => {
     if (selectedKeys === undefined) setInternalSelection(next);

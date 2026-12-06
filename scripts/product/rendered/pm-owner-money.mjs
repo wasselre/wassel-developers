@@ -444,6 +444,17 @@ async function checkMonthCloseEdges(page, origin, width, lang) {
   await task(page).getByText(w('The month is closed. Nothing posts to it until it is reopened with a recorded reason.', 'أُقفل الشهر. لا قيد عليه حتى يُعاد فتحه بسبب محفوظ.'), { exact: true }).waitFor();
   const closes = (await calls(page, 'financeAction')).filter((c) => c.args[0] === 'period_close');
   if (closes.length !== 1) throw new Error(`${label}: PM-MONTH-LOST-1 close sent ${closes.length} times`);
+  // A dropped reopen reply: checking finds the month reopened with this reason and sends nothing again (BW-RG-02).
+  await open(page, origin, width, `?screen=finance&lang=${lang}&pm-finance-view=periods&pm-finance-x-record=2026-09&fail=lost-period_reopen`);
+  await task(page).getByRole('heading', { name: w('Close a month', 'إقفال شهر'), exact: true }).waitFor();
+  await inSection(page, w('Reopen the month', 'إعادة فتح الشهر')).click();
+  const sheet = page.locator('.standard-overlay__surface');
+  await sheet.getByLabel(w('Why the month reopens', 'سبب إعادة الفتح')).fill('SYNTHETIC lost reopen reply');
+  await sheet.getByRole('button', { name: w('Reopen the month', 'إعادة فتح الشهر'), exact: true }).click();
+  await sheet.getByRole('button', { name: w('Check the earlier reopening', 'التحقق من إعادة الفتح السابقة'), exact: true }).click();
+  await task(page).getByText(w('The month is reopened.', 'أُعيد فتح الشهر.'), { exact: true }).waitFor();
+  const reopens = (await calls(page, 'financeAction')).filter((c) => c.args[0] === 'period_reopen');
+  if (reopens.length !== 1 || reopens[0].args[1].reason !== 'SYNTHETIC lost reopen reply') throw new Error(`${label}: PM-MONTH-REOPEN-LOST-1 ${JSON.stringify(reopens)}`);
   await openMonthClose(page, origin, width, lang, '&access=view', 'record');
   await expectReason(inSection(page, w('Book due rent', 'قيد الإيجار المستحق')), label, 'PM-MONTH-NO-ACCESS-1', w('permission to manage finance', 'صلاحية إدارة المالية'));
   await expectReason(inSection(page, w('Close the month', 'إقفال الشهر')), label, 'PM-MONTH-NO-ACCESS-2', w('permission to manage finance', 'صلاحية إدارة المالية'));

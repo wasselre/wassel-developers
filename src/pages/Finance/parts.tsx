@@ -185,7 +185,7 @@ export function HandoffFiles({ files }: { files: HandoffFile[] | undefined }) {
   if (!files?.length) return null;
   return <ul className="flex flex-wrap gap-2 text-xs">{files.map((f) => <li key={f.file_id}>
     {f.can_open
-      ? <button type="button" className="inline-flex items-center gap-1 underline" onClick={() => void api.openFile(f.file_id)}><Paperclip size={12} />{f.name ?? t('ملف', 'File')}</button>
+      ? <button type="button" className="inline-flex items-center gap-1 standard-link" onClick={() => void api.openFile(f.file_id)}><Paperclip size={12} />{f.name ?? t('ملف', 'File')}</button>
       : <span className="inline-flex items-center gap-1 text-charcoal/60" title={t('اطلب من المرسِل إتاحة الملف لك', 'Ask the sender for access to this file')}>
           <Paperclip size={12} />{f.name ?? t('ملف', 'File')} · {t('اطلب الإتاحة من المرسِل', 'ask the sender for access')}</span>}
   </li>)}</ul>;

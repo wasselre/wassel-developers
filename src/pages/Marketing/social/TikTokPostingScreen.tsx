@@ -229,9 +229,9 @@ function CreatorPostingPanel({ profile, bundleAccountName, loadCreator, auditPas
         <div role="group" aria-labelledby={declarationId}>
           <p className="app-muted" id={declarationId}>
             {s.text("بالنشر، فإنك توافق على", "By posting, you agree to TikTok’s")} {settings.brandContent && <>
-              <a className="inline-flex min-h-11 items-center underline" href={brandedPolicy} target="_blank" rel="noopener noreferrer">{s.text("سياسة المحتوى بمقابل", "Branded Content Policy")}</a> {s.text("و", "and")}{" "}
+              <a className="inline-flex min-h-11 items-center standard-link" href={brandedPolicy} target="_blank" rel="noopener noreferrer">{s.text("سياسة المحتوى بمقابل", "Branded Content Policy")}</a> {s.text("و", "and")}{" "}
             </>}
-            <a className="inline-flex min-h-11 items-center underline" href={musicPolicy} target="_blank" rel="noopener noreferrer">{s.text("إقرار استخدام الموسيقى", "Music Usage Confirmation")}</a>{s.text(" من تيك توك.", ".")}
+            <a className="inline-flex min-h-11 items-center standard-link" href={musicPolicy} target="_blank" rel="noopener noreferrer">{s.text("إقرار استخدام الموسيقى", "Music Usage Confirmation")}</a>{s.text(" من تيك توك.", ".")}
           </p>
           <Tick className="marketing-standard-tick" label={s.text("أوافق وأسمح بإرسال هذا الفيديو إلى تيك توك", "I agree and authorize sending this video to TikTok")}
             checked={settings.musicConfirmed} disabled={!readyForConsent}

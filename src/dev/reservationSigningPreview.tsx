@@ -131,7 +131,7 @@ function Preview() {
     {tab === 'settings' && <ReservationFormSection {...({} as SectionProps)} api={formApi} />}
     {tab === 'agent' && <div className="max-w-md text-xs"><ReservationGateActionsContext.Provider value={actions}>
       <ReservationGates reservation={reservation} isAr canAct={false} canConfirm={false} busy={false} run={actions.run} />
-    </ReservationGateActionsContext.Provider>{token && <p className="mt-3">Customer link: <button className="text-copper underline" onClick={() => setTab('customer')}>/r/{token.slice(0, 8)}…</button></p>}</div>}
+    </ReservationGateActionsContext.Provider>{token && <p className="mt-3">Customer link: <button className="text-copper standard-link" onClick={() => setTab('customer')}>/r/{token.slice(0, 8)}…</button></p>}</div>}
     {tab === 'customer' && (token ? <div className="border rounded-xl overflow-hidden"><MemoryRouter initialEntries={[`/r/${token}`]}><Routes><Route path="/r/:token" element={<ReservationLinkPage />} /></Routes></MemoryRouter></div>
       : <p>Create a link from the agent card first.</p>)}
   </div>;

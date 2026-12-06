@@ -47,8 +47,8 @@ function Preview() {
   const [ar, setAr] = useState(true);
   return <div className="min-h-screen bg-cream p-6" dir={ar ? 'rtl' : 'ltr'}>
     <header className="mb-4 flex gap-3 text-xs"><span>LOCAL PREVIEW · SYNTHETIC DATA · try 0500000010, 0500000012 (refused)</span>
-      <button type="button" className="underline" onClick={() => setOpen(true)}>open</button>
-      <button type="button" className="underline" onClick={() => { setAr(!ar); useAppStore.setState({ language: ar ? 'en' : 'ar' }); }}>العربية / English</button></header>
+      <button type="button" className="standard-link" onClick={() => setOpen(true)}>open</button>
+      <button type="button" className="standard-link" onClick={() => { setAr(!ar); useAppStore.setState({ language: ar ? 'en' : 'ar' }); }}>العربية / English</button></header>
     {open && <CallbackCorrectionTool api={api} projectApi={projectApi} onClose={() => setOpen(false)} onOpenClient={() => setOpen(false)} />}
   </div>;
 }

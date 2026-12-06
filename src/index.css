@@ -437,7 +437,7 @@
 
   .pill.active {
     border-color: var(--copper);
-    background: rgba(107, 66, 38, 0.08);
+    background: rgba(107, 66, 38, 0.10);
     color: var(--copper);
   }
 

@@ -165,6 +165,7 @@ html.doc-fullscreen .wassel-toasts {
 
 .wassel-doc-surface .ProseMirror a {
   color: #6B4226; /* terracotta — NOT default blue, per branding */
+  /* design-allow no-underlines: a link written inside the company's own document, which prints and exports; not an app link (rule 7) */
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 2px;
@@ -502,6 +503,7 @@ html.doc-fullscreen .wassel-toasts {
 .doc-version-preview span[data-suggest='insert'] {
   color: #6b4226;
   background: rgba(184, 115, 79, 0.08);
+  /* design-allow no-underlines: a tracked insertion mark in the document editor, the pair of delete's strike-through; not a link */
   text-decoration: underline;
   text-decoration-color: rgba(184, 115, 79, 0.65);
   text-underline-offset: 3px;

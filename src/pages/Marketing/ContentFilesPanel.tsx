@@ -129,7 +129,7 @@ export function ContentFilesView({ placements, catalog, uploaded, ar, filesError
           : s.text("ارفع ملفاً نهائياً واحداً لكل شكل. أي مقاس بنفس الشكل وبالعرض الأدنى يُقبل؛ المقاس المقترح للأفضل جودة.", "Upload one final file per shape. Any size with that shape and the minimum width is accepted; the recommended size gives the best quality.")}{" "}
         {chosen.filter((p) => p.source_url).length > 0 && (
           <span>{s.text("المصادر: ", "Sources: ")}{chosen.filter((p) => p.source_url).map((p, i) => (
-            <span key={p.key}>{i > 0 && " · "}<a href={p.source_url!} target="_blank" rel="noreferrer" className="underline">{s.ar ? p.name_ar : p.name_en}</a></span>
+            <span key={p.key}>{i > 0 && " · "}<a href={p.source_url!} target="_blank" rel="noreferrer" className="standard-link">{s.ar ? p.name_ar : p.name_en}</a></span>
           ))}</span>
         )}
       </p>

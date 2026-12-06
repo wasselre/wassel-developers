@@ -593,7 +593,7 @@ export default function TranslationSettingsPage() {
             )}
             <button
               onClick={cancelMigration}
-              className="text-xs font-bold text-charcoal/50 hover:text-charcoal underline"
+              className="text-xs font-bold text-charcoal/50 hover:text-charcoal standard-link"
             >
               {isAr ? 'إغلاق' : 'Close'}
             </button>

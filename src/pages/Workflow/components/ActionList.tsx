@@ -2337,7 +2337,7 @@ function OutboundIvrConfig({
           <button
             type="button"
             onClick={addOption}
-            className="text-xs text-copper hover:underline inline-flex items-center gap-1"
+            className="text-xs text-copper standard-link inline-flex items-center gap-1"
           >
             <Plus size={12} /> {isAr ? 'خيار' : 'Option'}
           </button>

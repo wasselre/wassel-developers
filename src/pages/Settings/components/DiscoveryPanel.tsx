@@ -119,7 +119,7 @@ export default function DiscoveryPanel({ orgs }: { orgs: OrgLite[] }) {
                             {c.status === 'confirmed' ? <CheckCircle2 size={13} className="text-green-600" />
                               : c.is_marketplace ? <ShieldAlert size={13} className="text-red-500" />
                               : <HelpCircle size={13} className="text-charcoal/40" />}
-                            {c.url ? <a href={c.url} target="_blank" rel="noreferrer" className="text-copper hover:underline">@{c.handle}</a> : <span>@{c.handle}</span>}
+                            {c.url ? <a href={c.url} target="_blank" rel="noreferrer" className="text-copper standard-link">@{c.handle}</a> : <span>@{c.handle}</span>}
                             <span className={`px-1.5 py-0.5 rounded-full text-[10px] ${CONF_CLS[c.confidence]}`}>{c.confidence}</span>
                             <span className={`px-1.5 py-0.5 rounded-full text-[10px] ${CLASS_CLS[c.account_class] ?? CLASS_CLS.unknown}`}>{c.account_class}</span>
                             <span className="text-[10px] text-charcoal/40">{L('نقاط', 'score')} {num(c.score)}</span>

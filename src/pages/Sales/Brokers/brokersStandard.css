@@ -530,8 +530,14 @@
   min-height: var(--standard-tap-computer);
   color: var(--standard-shade);
   font-weight: var(--standard-weight-bold);
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  text-decoration: none;
+  border-radius: 8px;
+}
+
+/* Owner UI rule 7: no underline; a light background shows it can be pressed. */
+.brokers-tel:hover,
+.brokers-tel:focus-visible {
+  background: rgba(107, 66, 38, 0.10);
 }
 
 .brokers-screen--phone .brokers-tel {

@@ -51,8 +51,15 @@
   font-family: var(--standard-font-family);
   font-size: var(--standard-text-14);
   font-weight: var(--standard-weight-bold);
-  text-decoration: underline;
+  text-decoration: none;
   cursor: pointer;
+  border-radius: 8px;
+}
+
+/* Owner UI rule 7: no underline; a light background shows it can be pressed. */
+.studio-filters__clear:hover,
+.studio-filters__clear:focus-visible {
+  background: rgba(107, 66, 38, 0.10);
 }
 
 .studio-filters__clear:focus-visible {

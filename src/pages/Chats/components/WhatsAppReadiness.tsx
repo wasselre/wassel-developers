@@ -51,7 +51,7 @@ export default function WhatsAppReadiness({ isAr, canManage = false, lines }: { 
       <MessageCircle size={20} aria-hidden="true" className="text-copper" />
       <strong>{isAr ? 'واتساب المبيعات' : 'Sales WhatsApp'}</strong>
       <span className="text-brand-earth">{sentence(r, isAr)}</span>
-      {canManage && <Link to="/settings/whatsapp" className="ms-auto text-brand-earth underline underline-offset-2">{isAr ? 'إعداد الاتصال' : 'Connection settings'}</Link>}
+      {canManage && <Link to="/settings/whatsapp" className="ms-auto text-brand-earth standard-link">{isAr ? 'إعداد الاتصال' : 'Connection settings'}</Link>}
     </div>
   </aside>;
 }

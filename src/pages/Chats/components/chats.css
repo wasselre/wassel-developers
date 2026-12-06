@@ -117,7 +117,8 @@
   border: 0; padding: 0; background: none; color: inherit; font: inherit; cursor: pointer; text-align: start;
   min-height: 44px;
 }
-.chats-head__name-button:hover { text-decoration: underline; }
+.chats-head__name-button:hover,
+.chats-head__name-button:focus-visible { background: rgba(107, 66, 38, 0.10); border-radius: 8px; }
 /* The number is never cut (UI-R1-N1): it keeps its whole width, and the line wraps instead on a narrow phone. */
 .chats-head__meta { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--standard-space-4); font-size: var(--standard-text-14); color: var(--standard-earth); min-width: 0; }
 .chats-head__number { flex: none; white-space: nowrap; }

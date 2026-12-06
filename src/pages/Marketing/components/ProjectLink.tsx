@@ -90,13 +90,7 @@ export default function ProjectLink({ projectIds, variant = 'chip' }: Props) {
           rel="noopener noreferrer"
           title={title}
           onClick={stop}
-          style={{
-            cursor: 'pointer',
-            color: 'var(--copper)',
-            fontWeight: 700,
-            textDecoration: 'underline',
-            textUnderlineOffset: 2,
-          }}
+          className="standard-link"
         >
           {projectName(id)}
         </a>

@@ -45,7 +45,7 @@ function Preview() {
   return <MemoryRouter><div className="min-h-screen bg-cream p-4 md:p-8" dir={ar ? 'rtl' : 'ltr'}>
     <header className="flex flex-wrap gap-2 items-center mb-5"><span className="text-xs">LOCAL PREVIEW · SYNTHETIC DATA</span>
       {(['ready', 'unlinked', 'none', 'settings'] as const).map((k) => <button key={k} type="button" className={`px-3 py-1.5 rounded-xl ${tab === k ? 'bg-copper text-white' : 'bg-white'}`} onClick={() => setTab(k)}>{k}</button>)}
-      <button type="button" className="ms-auto underline" onClick={() => { setAr(!ar); useAppStore.setState({ language: ar ? 'en' : 'ar' }); }}>العربية / English</button></header>
+      <button type="button" className="ms-auto standard-link" onClick={() => { setAr(!ar); useAppStore.setState({ language: ar ? 'en' : 'ar' }); }}>العربية / English</button></header>
     <div className="max-w-3xl">
       {tab === 'settings' ? <ProjectMessagesSection config={config} save={async () => true} busy={false} api={api(true)} />
         : <SendProjectPanel key={tab + ar} taskId="t1" clientId="c1" isAr={ar} api={api(tab === 'ready' ? true : tab === 'unlinked' ? false : null)} />}

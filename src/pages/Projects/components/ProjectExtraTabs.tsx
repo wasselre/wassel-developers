@@ -130,7 +130,7 @@ export function InventoryUpdateTab({ project, isAr }: { project: ProjectView; is
             <Fact label={isAr ? 'التحديث القادم' : 'Next due'} value={asString(d.next_due) ?? dash} />
             <Fact label={isAr ? 'الحالة' : 'Status'} value={d.is_active === true ? (isAr ? 'نشط' : 'Active') : (isAr ? 'متوقف' : 'Paused')} />
             {asString(d.source_url) && (
-              <a href={asString(d.source_url)!} target="_blank" rel="noreferrer" className="text-copper hover:underline text-sm inline-flex items-center gap-1 mt-2"><ExternalLink size={13} /> {isAr ? 'رابط المصدر' : 'Source URL'}</a>
+              <a href={asString(d.source_url)!} target="_blank" rel="noreferrer" className="text-copper standard-link text-sm inline-flex items-center gap-1 mt-2"><ExternalLink size={13} /> {isAr ? 'رابط المصدر' : 'Source URL'}</a>
             )}
             {asString(d.migration_instructions) && (
               <div className="mt-2 text-xs text-charcoal/50 whitespace-pre-wrap border-t border-sand/30 pt-2">{asString(d.migration_instructions)}</div>
@@ -138,7 +138,7 @@ export function InventoryUpdateTab({ project, isAr }: { project: ProjectView; is
           </div>
         );
       })}
-      <button onClick={() => navigate('/projects-inventory/updates')} className="text-sm text-copper hover:underline inline-flex items-center gap-1">
+      <button onClick={() => navigate('/projects-inventory/updates')} className="text-sm text-copper standard-link inline-flex items-center gap-1">
         <ArrowLeftRight size={14} /> {isAr ? 'فتح عمليات التحديث' : 'Open Update Operations'}
       </button>
       <p className="text-[11px] text-charcoal/40">

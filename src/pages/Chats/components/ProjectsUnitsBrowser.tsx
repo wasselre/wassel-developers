@@ -934,7 +934,7 @@ function ProjectDetail({
       {compact ? <div aria-label={L('ملخص المشروع', 'Project summary')} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-sand/50 bg-white px-3 py-2 text-xs">
         {price && <span className="font-semibold text-chocolate">{price}</span>}
         {v.availableUnits != null && <span className="text-charcoal/60">{L(`${v.availableUnits} وحدة متاحة`, `${v.availableUnits} units available`)}</span>}
-        <a href={`/model/all_projects/${v.id}`} target="_blank" rel="noopener noreferrer" className="ms-auto inline-flex items-center gap-1 py-1 font-semibold text-copper hover:underline"><ExternalLink size={12}/>{L('الملف الكامل', 'Full record')}</a>
+        <a href={`/model/all_projects/${v.id}`} target="_blank" rel="noopener noreferrer" className="ms-auto inline-flex items-center gap-1 py-1 font-semibold text-copper standard-link"><ExternalLink size={12}/>{L('الملف الكامل', 'Full record')}</a>
       </div> : <div className="overflow-hidden rounded-2xl border border-sand/50 bg-white">
         {img && <img src={img} alt="" className="h-36 w-full object-cover" loading="lazy" />}
         <div className="space-y-2 p-3">

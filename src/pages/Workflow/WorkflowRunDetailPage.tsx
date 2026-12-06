@@ -154,13 +154,13 @@ export default function WorkflowRunDetailPage() {
         {workflow && (
           <div className="mt-4 pt-4 border-t border-sand/15 flex items-center gap-2 text-xs">
             <span className="text-charcoal/40">{isAr ? 'اذهب إلى:' : 'Jump to:'}</span>
-            <button onClick={() => navigate(`/workflow/${workflow.id}`)} className="text-copper font-bold hover:underline">
+            <button onClick={() => navigate(`/workflow/${workflow.id}`)} className="text-copper font-bold standard-link">
               {isAr ? 'محرر السير' : 'Workflow editor'}
             </button>
             {triggerModel && (
               <>
                 <span className="text-charcoal/20">·</span>
-                <button onClick={() => navigate(`/model/${triggerModel.name}/${run.trigger_record_id}`)} className="text-copper font-bold hover:underline">
+                <button onClick={() => navigate(`/model/${triggerModel.name}/${run.trigger_record_id}`)} className="text-copper font-bold standard-link">
                   {isAr ? 'سجل التشغيل' : 'Trigger record'}
                 </button>
               </>
@@ -516,7 +516,7 @@ function IvrTraceBody({
       {action.audio_mode === 'audio' && action.audio_file_url && (
         <KvRow
           label={isAr ? 'رابط الملف الصوتي' : 'Audio file URL'}
-          value={<a href={action.audio_file_url} target="_blank" rel="noopener noreferrer" className="underline text-copper break-all">{action.audio_file_url}</a>}
+          value={<a href={action.audio_file_url} target="_blank" rel="noopener noreferrer" className="standard-link text-copper break-all">{action.audio_file_url}</a>}
         />
       )}
       <KvRow label={isAr ? 'عدد الخيارات' : 'Options'} value={String(action.options_count)} />

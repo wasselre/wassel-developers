@@ -143,7 +143,7 @@ export function UploadButton({ label, type, onUploaded, disabled }: { label: str
 
 export function FileLink({ fileId, name }: { fileId: string; name: string }) {
   const api = useContext(HrApiContext);
-  return <button type="button" className="inline-flex max-w-full items-center gap-1 break-all text-start text-xs text-[#6B4226] underline" onClick={() => void api.openFile(fileId)}>
+  return <button type="button" className="inline-flex max-w-full items-center gap-1 break-all text-start text-xs text-[#6B4226] standard-link" onClick={() => void api.openFile(fileId)}>
     <FileText size={12} className="shrink-0" />{name}
   </button>;
 }

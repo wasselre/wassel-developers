@@ -208,7 +208,7 @@ function ConnectionCard({
         'Wassel uses Google sign-in to find the Google Ads accounts you can access. Wassel stores account details and encrypted access credentials in your company workspace. With campaign tools enabled, Wassel sends your campaign changes to Google and displays performance data in your workspace reports.',
       )}</p>
       <a href="https://wassel.re/privacy" target="_blank" rel="noopener noreferrer"
-        className="inline-flex min-h-11 items-center font-semibold text-chocolate underline underline-offset-2">
+        className="inline-flex min-h-11 items-center font-semibold text-chocolate standard-link">
         {text('سياسة الخصوصية لبيانات Google Ads', 'Privacy policy for Google Ads data')}
       </a>
     </div>}
@@ -422,7 +422,7 @@ export default function ConnectionsPage() {
   return <div className="mx-auto max-w-7xl space-y-6 p-4 md:p-6" dir={ar ? 'rtl' : 'ltr'}>
     <div className="flex flex-wrap items-start justify-between gap-4">
       <div>
-        <nav aria-label={text('مسار الصفحة', 'Breadcrumb')} className="text-sm text-chocolate"><Link to="/m/campaigns" className="underline">{text('الإعلانات', 'Ads')}</Link> / <span aria-current="page">{text('الحسابات المتصلة', 'Connections')}</span></nav>
+        <nav aria-label={text('مسار الصفحة', 'Breadcrumb')} className="text-sm text-chocolate"><Link to="/m/campaigns" className="standard-link">{text('الإعلانات', 'Ads')}</Link> / <span aria-current="page">{text('الحسابات المتصلة', 'Connections')}</span></nav>
         <h1 className="mt-2 text-2xl md:text-3xl font-extrabold text-charcoal">{text('حسابات التواصل والإعلانات', 'Social and advertising accounts')}</h1>
         <p className="mt-2 max-w-3xl text-base leading-7 text-chocolate">{text('اربط حسابات شركتك وتحقق من حالتها. لا يظهر رمز الوصول هنا، ولا يبدأ الربط نشراً أو إنفاقاً.', 'Connect your company accounts and review their status. Access tokens never appear here, and connecting does not publish or spend.')}</p>
       </div>
@@ -437,7 +437,7 @@ export default function ConnectionsPage() {
       {text('لم يعد الحساب ', '')}<GoogleAdsCustomerName name={readdMark.displayName} />{text(': تسجيل الدخول هذا في Google لا يفتحه. سجّل الدخول بحساب يملك الوصول.', ' did not come back: this Google login cannot open it. Sign in with a login that can.')}
     </p>}
     {connected && !readdResultKind && !waitingForMetaBanner && (connected === 'meta' && showAdAccountPicker && metaBanner === 'choose'
-      ? <p className="rounded-xl bg-[#E2ECDF] p-4 text-base text-[#2F5634]" role="status">{text('اكتمل ربط Meta. اختر الآن حساب الإعلانات وصفحة فيسبوك وحساب إنستغرام لحملاتك. ', 'Meta is connected. Now choose the ad account, Facebook Page and Instagram account for your campaigns. ')}<a href="#meta-ad-account-picker" className="font-bold underline">{text('اذهب إلى الاختيار', 'Go to the choice')}</a></p>
+      ? <p className="rounded-xl bg-[#E2ECDF] p-4 text-base text-[#2F5634]" role="status">{text('اكتمل ربط Meta. اختر الآن حساب الإعلانات وصفحة فيسبوك وحساب إنستغرام لحملاتك. ', 'Meta is connected. Now choose the ad account, Facebook Page and Instagram account for your campaigns. ')}<a href="#meta-ad-account-picker" className="font-bold standard-link">{text('اذهب إلى الاختيار', 'Go to the choice')}</a></p>
       : <p className="rounded-xl bg-[#E2ECDF] p-4 text-base text-[#2F5634]" role="status">{text(`اكتمل ربط ${platformLabel(connected, true)} ورُصدت الحسابات المتاحة. راجع حالة كل حساب أدناه.`, `${platformLabel(connected, false)} is connected and its available accounts were discovered. Review each account below.`)}</p>)}
     {!canManage && <p className="rounded-xl border border-[rgba(107,66,38,0.14)] bg-white p-4 text-base text-charcoal">{text('ربط الحسابات وفصلها متاح لمن يملك صلاحية «إدارة الحسابات المتصلة» في التسويق. اطلبها من مسؤول مساحة العمل.', 'Connecting and disconnecting accounts is open to people with the Marketing “manage connected accounts” permission. Ask your workspace administrator.')}</p>}
     {redirectError && <p className="rounded-xl bg-[#F6DED8] p-4 text-base text-[#8E2F22]" role="alert">{text(...(REDIRECT_MESSAGES[redirectError] ?? ['لم يكتمل الربط. ابدأ طلباً جديداً وراجع صلاحيات المنصة.', 'The connection was not completed. Start a new request and review platform permissions.']))}</p>}

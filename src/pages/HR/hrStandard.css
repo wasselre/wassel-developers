@@ -469,7 +469,16 @@
   min-height: var(--standard-tap-phone);
   color: var(--standard-earth);
   font-weight: var(--standard-weight-bold);
-  text-decoration: underline;
+  text-decoration: none;
+  border-radius: 8px;
+  padding-inline: var(--standard-space-4);
+  margin-inline: calc(var(--standard-space-4) * -1);
+}
+
+/* Owner UI rule 7: no underline; a light background shows it can be pressed. */
+.hr-link:hover,
+.hr-link:focus-visible {
+  background: rgba(107, 66, 38, 0.10);
 }
 
 .hr-bottom-space {

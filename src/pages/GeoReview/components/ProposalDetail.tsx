@@ -101,7 +101,7 @@ export default function ProposalDetail({
             <button
               type="button"
               onClick={() => setWorking(cloneExpression(proposal.expression))}
-              className="inline-flex items-center gap-1 font-bold hover:underline"
+              className="inline-flex items-center gap-1 font-bold standard-link"
             >
               <RotateCcw size={12} /> {isAr ? 'تراجع' : 'reset'}
             </button>

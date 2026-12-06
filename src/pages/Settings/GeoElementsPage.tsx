@@ -161,7 +161,7 @@ export default function GeoElementsPage() {
             <input type="checkbox" checked={lowConf} onChange={(e) => setLowConf(e.target.checked)} />
             {isAr ? 'ثقة منخفضة فقط' : 'low confidence only'}
           </label>
-          <button type="button" onClick={resetFilters} className="text-xs font-semibold text-copper hover:underline px-2">
+          <button type="button" onClick={resetFilters} className="text-xs font-semibold text-copper standard-link px-2">
             {isAr ? 'إعادة تعيين' : 'reset'}
           </button>
         </div>
@@ -347,11 +347,11 @@ function GeoElementDrawer({ externalId, isAr, canEdit, onClose, onSaved, addToas
             <Labeled label={isAr ? 'المصدر' : 'source'}>
               <span className="flex items-center gap-2">
                 <span>{el.source_type}</span>
-                {el.source_url && <a href={el.source_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-copper hover:underline">{isAr ? 'الرابط' : 'link'} <ExternalLink size={11} /></a>}
+                {el.source_url && <a href={el.source_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-copper standard-link">{isAr ? 'الرابط' : 'link'} <ExternalLink size={11} /></a>}
               </span>
             </Labeled>
             <Labeled label={isAr ? 'خريطة' : 'map'}>
-              {gmaps ? <a href={gmaps} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-copper hover:underline">{isAr ? 'افتح في خرائط جوجل' : 'Open in Google Maps'} <ExternalLink size={11} /></a> : <span>—</span>}
+              {gmaps ? <a href={gmaps} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-copper standard-link">{isAr ? 'افتح في خرائط جوجل' : 'Open in Google Maps'} <ExternalLink size={11} /></a> : <span>—</span>}
             </Labeled>
           </div>
           <div className="rounded-lg border border-dashed border-sand/50 bg-cream/20 px-3 py-2 text-[11px] text-charcoal/40">
@@ -384,7 +384,7 @@ function GeoElementDrawer({ externalId, isAr, canEdit, onClose, onSaved, addToas
 
           {/* raw */}
           <div>
-            <button onClick={() => setShowRaw((v) => !v)} className="text-xs font-semibold text-copper hover:underline">
+            <button onClick={() => setShowRaw((v) => !v)} className="text-xs font-semibold text-copper standard-link">
               {showRaw ? (isAr ? 'إخفاء' : 'Hide') : (isAr ? 'عرض' : 'Show')} {isAr ? 'البيانات الخام (JSON)' : 'raw JSON'}
             </button>
             {showRaw && (

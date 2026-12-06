@@ -154,7 +154,7 @@ export default function ProjectDetailPage(
     return (
       <div className="p-8 text-charcoal/50">
         {isAr ? 'السجل غير موجود.' : 'Record not found.'}{' '}
-        <button className="text-copper underline" onClick={() => navigate(backTarget)}>{isAr ? 'العودة' : 'Back'}</button>
+        <button className="text-copper standard-link" onClick={() => navigate(backTarget)}>{isAr ? 'العودة' : 'Back'}</button>
       </div>
     );
   }
@@ -163,7 +163,7 @@ export default function ProjectDetailPage(
     return (
       <div className="p-8 text-charcoal/50">
         {isAr ? 'المشروع غير موجود.' : 'Project not found.'}{' '}
-        <button className="text-copper underline" onClick={() => navigate(backTarget)}>{isAr ? 'العودة' : 'Back'}</button>
+        <button className="text-copper standard-link" onClick={() => navigate(backTarget)}>{isAr ? 'العودة' : 'Back'}</button>
       </div>
     );
   }
@@ -190,7 +190,7 @@ export default function ProjectDetailPage(
       return (
         <div className="card p-10 text-center text-charcoal/50 text-sm">
           {isAr ? 'المشروع الرئيسي المرتبط غير موجود في «جميع المشاريع».' : 'The linked master project could not be found in All Projects.'}{' '}
-          <button className="text-copper underline" onClick={() => navigate(editHref)}>{isAr ? 'أعد الربط' : 'Re-link'}</button>
+          <button className="text-copper standard-link" onClick={() => navigate(editHref)}>{isAr ? 'أعد الربط' : 'Re-link'}</button>
         </div>
       );
     }
@@ -198,7 +198,7 @@ export default function ProjectDetailPage(
     return (
       <div className="card p-10 text-center text-charcoal/50 text-sm">
         {isAr ? 'هذا السجل غير مرتبط بمشروع رئيسي في «جميع المشاريع».' : 'This record is not linked to a master project in All Projects.'}{' '}
-        <button className="text-copper underline" onClick={() => navigate(editHref)}>{isAr ? 'اربط مشروعاً' : 'Link a project'}</button>
+        <button className="text-copper standard-link" onClick={() => navigate(editHref)}>{isAr ? 'اربط مشروعاً' : 'Link a project'}</button>
       </div>
     );
   };
@@ -475,10 +475,10 @@ function OverviewTab({ view, record, model, isAr }: { view: ProjectView; record:
       <div className="card p-4 md:col-span-2">
         <h3 className="font-bold text-charcoal mb-2">{isAr ? 'روابط' : 'Links'}</h3>
         <div className="flex flex-wrap gap-3 text-sm">
-          {view.brochureOurs && <a className="text-copper hover:underline inline-flex items-center gap-1" href={view.brochureOurs} target="_blank" rel="noreferrer"><FileText size={13} /> {isAr ? 'بروشورنا' : 'Our brochure'}</a>}
-          {view.brochureDeveloper && <a className="text-copper hover:underline inline-flex items-center gap-1" href={view.brochureDeveloper} target="_blank" rel="noreferrer"><FileText size={13} /> {isAr ? 'بروشور المطور' : 'Developer brochure'}</a>}
-          {view.locationLink && <a className="text-copper hover:underline inline-flex items-center gap-1" href={view.locationLink} target="_blank" rel="noreferrer"><MapPin size={13} /> {isAr ? 'الموقع' : 'Location'}</a>}
-          {asString(record.data.project_page_url) && <a className="text-copper hover:underline inline-flex items-center gap-1" href={asString(record.data.project_page_url)!} target="_blank" rel="noreferrer"><ExternalLink size={13} /> {isAr ? 'صفحة المشروع' : 'Project page'}</a>}
+          {view.brochureOurs && <a className="text-copper standard-link inline-flex items-center gap-1" href={view.brochureOurs} target="_blank" rel="noreferrer"><FileText size={13} /> {isAr ? 'بروشورنا' : 'Our brochure'}</a>}
+          {view.brochureDeveloper && <a className="text-copper standard-link inline-flex items-center gap-1" href={view.brochureDeveloper} target="_blank" rel="noreferrer"><FileText size={13} /> {isAr ? 'بروشور المطور' : 'Developer brochure'}</a>}
+          {view.locationLink && <a className="text-copper standard-link inline-flex items-center gap-1" href={view.locationLink} target="_blank" rel="noreferrer"><MapPin size={13} /> {isAr ? 'الموقع' : 'Location'}</a>}
+          {asString(record.data.project_page_url) && <a className="text-copper standard-link inline-flex items-center gap-1" href={asString(record.data.project_page_url)!} target="_blank" rel="noreferrer"><ExternalLink size={13} /> {isAr ? 'صفحة المشروع' : 'Project page'}</a>}
           {!view.brochureOurs && !view.brochureDeveloper && !view.locationLink && <span className="text-charcoal/40">{dash}</span>}
         </div>
       </div>
@@ -500,7 +500,7 @@ function LocationTab({ view, record, isAr }: { view: ProjectView; record: import
         <h3 className="font-bold text-charcoal mb-2">{isAr ? 'الموقع' : 'Location'}</h3>
         <Fact label={isAr ? 'المدينة' : 'City'} value={view.city ?? dash} />
         <Fact label={isAr ? 'الحي' : 'District'} value={view.district ?? dash} />
-        {view.locationLink && <a href={view.locationLink} target="_blank" rel="noreferrer" className="text-copper hover:underline text-sm inline-flex items-center gap-1 mt-2"><ExternalLink size={13} /> {isAr ? 'فتح في خرائط Google' : 'Open in Google Maps'}</a>}
+        {view.locationLink && <a href={view.locationLink} target="_blank" rel="noreferrer" className="text-copper standard-link text-sm inline-flex items-center gap-1 mt-2"><ExternalLink size={13} /> {isAr ? 'فتح في خرائط Google' : 'Open in Google Maps'}</a>}
         {landmarks.length > 0 && (
           <div className="mt-3">
             <div className="text-xs font-bold uppercase tracking-wide text-copper mb-1">{isAr ? 'المعالم القريبة' : 'Nearby landmarks'}</div>
@@ -521,7 +521,7 @@ function LocationTab({ view, record, isAr }: { view: ProjectView; record: import
           <div className="w-full h-full flex flex-col items-center justify-center text-charcoal/40 text-sm gap-2">
             <MapPin size={28} />
             {isAr ? 'لا توجد إحداثيات لعرض الخريطة' : 'No coordinates to show the map'}
-            {view.locationLink && <a href={view.locationLink} target="_blank" rel="noreferrer" className="text-copper hover:underline">{isAr ? 'فتح في الخرائط' : 'Open in Maps'}</a>}
+            {view.locationLink && <a href={view.locationLink} target="_blank" rel="noreferrer" className="text-copper standard-link">{isAr ? 'فتح في الخرائط' : 'Open in Maps'}</a>}
           </div>
         )}
       </div>

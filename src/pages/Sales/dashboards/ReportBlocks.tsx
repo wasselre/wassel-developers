@@ -53,7 +53,7 @@ export function PaidAdsSummary({ period }: { period: TabPeriod }) {
       <Tile label={t('Impressions', 'الظهور')} value={num(c.impressions, isAr)} sub={delta(c.impressions, b.impressions)} />
     </div>
     {!c.spend && !c.leads && <p className="text-[13px] text-[color:var(--standard-earth)]">{t('No paid-ads numbers recorded for this period.', 'لا أرقام إعلانات مسجلة لهذه الفترة.')}</p>}
-    <Button tone="quiet" type="button" className="text-[13px] text-[color:var(--standard-earth)] inline-flex items-center gap-1 hover:underline" onClick={() => navigate('/m/analytics')}><ExternalLink size={12} />{t('Full paid-ads analytics', 'تحليلات الإعلانات كاملة')}</Button>
+    <Button tone="quiet" type="button" className="text-[13px] text-[color:var(--standard-earth)] inline-flex items-center gap-1 standard-link" onClick={() => navigate('/m/analytics')}><ExternalLink size={12} />{t('Full paid-ads analytics', 'تحليلات الإعلانات كاملة')}</Button>
   </div>;
 }
 
@@ -75,7 +75,7 @@ export function OrganicSummary() {
     { key: 'reach_30d', label: t('Reach, 30 days', 'الوصول 30 يوماً'), kind: 'number', phone: 'fact' },
     { key: 'views_30d', label: t('Views, 30 days', 'المشاهدات 30 يوماً'), kind: 'number', phone: 'fact' },
   ]} empty={{ text: t('No social accounts connected.', 'لا حسابات متصلة.') }} />
-    <Button tone="quiet" type="button" className="text-[13px] text-[color:var(--standard-earth)] inline-flex items-center gap-1 hover:underline" onClick={() => navigate('/m/organic')}><ExternalLink size={12} />{t('Full social accounts pulse', 'نبض المنصات كاملاً')}</Button></div>;
+    <Button tone="quiet" type="button" className="text-[13px] text-[color:var(--standard-earth)] inline-flex items-center gap-1 standard-link" onClick={() => navigate('/m/organic')}><ExternalLink size={12} />{t('Full social accounts pulse', 'نبض المنصات كاملاً')}</Button></div>;
 }
 
 /** Who is waiting for us now: WhatsApp messages unanswered over an hour, missed calls not returned. */

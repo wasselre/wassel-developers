@@ -544,7 +544,7 @@ function LegacyMapsView({ model, records, onCardClick }: MapsViewProps) {
             <button
               type="button"
               onClick={retry}
-              className="shrink-0 text-[11px] font-bold text-copper hover:text-terracotta underline decoration-dotted transition-colors"
+              className="shrink-0 text-[11px] font-bold text-copper hover:text-terracotta standard-link transition-colors"
             >
               {t('maps.unplaced_retry')}
             </button>
@@ -1243,7 +1243,7 @@ function PopupCard({
   return (
     <div
       className="relative w-[320px] bg-white border border-sand-light rounded-2xl font-amiri"
-      style={{ boxShadow: '0 4px 16px rgba(107, 66, 38, 0.08)' }}
+      style={{ boxShadow: '0 4px 16px rgba(107, 66, 38, 0.10)' }}
       dir={isAr ? 'rtl' : 'ltr'}
       onClick={(e) => e.stopPropagation()}
     >

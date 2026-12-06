@@ -560,7 +560,7 @@ function UnitsForScope({ projectId, projectName, isAr, project, chatPdf, clientI
         <div className="card p-10 text-center text-charcoal/40">
           <p>{isAr ? 'لا توجد وحدات مطابقة.' : 'No matching units.'}</p>
           {activeFilterCount > 0 && allUnits.length > 0 && (
-            <Button type="button" variant="ghost" onClick={clearFilters} className="mt-2 text-xs font-bold text-copper hover:underline">
+            <Button type="button" variant="ghost" onClick={clearFilters} className="mt-2 text-xs font-bold text-copper standard-link">
               {isAr ? `مسح الفلاتر وعرض ${allUnits.length} وحدة` : `Clear filters — show all ${allUnits.length} units`}
             </Button>
           )}

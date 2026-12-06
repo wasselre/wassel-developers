@@ -15,7 +15,7 @@ export default function WalletBudgetNotice({ isAr, low = false, className }: { i
   const at = message.indexOf(label);
   return <span className={className}>
     {message.slice(0, at)}
-    <Link to={PLAN_AND_USAGE_PATH} className="font-bold underline underline-offset-2" style={{ color: '#6B4226' }}>{label}</Link>
+    <Link to={PLAN_AND_USAGE_PATH} className="font-bold standard-link" style={{ color: '#6B4226' }}>{label}</Link>
     {message.slice(at + label.length)}
   </span>;
 }

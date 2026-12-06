@@ -62,7 +62,7 @@ export default function ContactAdvertiserPanel({ modelId, recordId }: Props) {
           {advertiserId ? (
             <>
               {' · '}
-              <Link to={`/model/advertisers/${advertiserId}`} className="inline-flex items-center gap-1 text-copper hover:underline">
+              <Link to={`/model/advertisers/${advertiserId}`} className="inline-flex items-center gap-1 text-copper standard-link">
                 <IdCard size={12} />
                 {tr('عرض بطاقة المعلن', 'View advertiser record')}
               </Link>

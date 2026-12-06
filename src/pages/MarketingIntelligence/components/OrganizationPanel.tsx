@@ -80,7 +80,7 @@ export default function OrganizationPanel({
         title={o.name ?? (isAr ? 'منشأة' : 'Organization')}
         subtitle={[o.hq_city, o.status].filter(Boolean).join(' · ') || undefined}
         right={o.website
-          ? <a href={o.website} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[12px] font-medium text-copper hover:underline">
+          ? <a href={o.website} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[12px] font-medium text-copper standard-link">
               {isAr ? 'الموقع' : 'Website'}<ExternalLink className="h-3.5 w-3.5" />
             </a>
           : undefined}
@@ -148,7 +148,7 @@ export default function OrganizationPanel({
                         <button
                           type="button"
                           onClick={() => onOpenProject(pr.project_id)}
-                          className="text-start font-medium text-copper hover:underline"
+                          className="text-start font-medium text-copper standard-link"
                         >
                           {pr.name ?? '—'}
                         </button>
@@ -196,7 +196,7 @@ export default function OrganizationPanel({
                 <div className="flex items-center gap-2">
                   <span className="text-[12px] capitalize text-charcoal/55">{a.platform}</span>
                   {a.profile_url
-                    ? <a href={a.profile_url} target="_blank" rel="noreferrer" className="text-[13px] font-medium text-copper hover:underline">{a.handle ?? '—'}</a>
+                    ? <a href={a.profile_url} target="_blank" rel="noreferrer" className="text-[13px] font-medium text-copper standard-link">{a.handle ?? '—'}</a>
                     : <span className="text-[13px] font-medium text-charcoal">{a.handle ?? '—'}</span>}
                   {a.collection_enabled === false && <Pill>{isAr ? 'الجمع متوقف' : 'collection off'}</Pill>}
                 </div>

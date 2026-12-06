@@ -291,7 +291,7 @@ export default function SalesProcessCanvas({ config, isAr }: { config: Workspace
                   <li key={i} className="text-sm flex gap-2 items-start">
                     <TriangleAlert size={14} className="text-(--standard-danger) mt-0.5 shrink-0" />
                     <span className="min-w-0">{isAr ? p.ar : p.en}
-                      {proc && <button type="button" className="ms-2 text-base font-bold text-(--standard-earth) underline" onClick={() => {
+                      {proc && <button type="button" className="ms-2 text-base font-bold text-(--standard-earth) standard-link" onClick={() => {
                         open(proc);
                         if (p.type && p.outcome) setSel({ kind: 'outcome', ref: { type: p.type, value: p.outcome, system: !!p.system }, part: 'primary' });
                         else if (p.type) setSel({ kind: 'task', type: p.type });

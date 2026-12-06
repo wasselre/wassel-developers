@@ -26,7 +26,13 @@
 .sr-std__counter-note { color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-medium); overflow-wrap: anywhere; }
 
 /* A figure that opens its records: a quiet button, 44 px on a phone, 40 px on a computer. */
-.sr-std__figure { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0 var(--standard-space-8); border: 1px solid transparent; border-radius: var(--standard-radius-12); background: transparent; color: var(--standard-earth); font: inherit; font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; white-space: nowrap; }
+.sr-std__figure { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0 var(--standard-space-8); border: 1px solid transparent; border-radius: var(--standard-radius-12); background: transparent; color: var(--standard-earth); font: inherit; font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); text-decoration: none; cursor: pointer; white-space: nowrap; }
+
+/* Owner UI rule 7: no underline; a light background shows it can be pressed. */
+.sr-std__figure:hover,
+.sr-std__figure:focus-visible {
+  background: rgba(107, 66, 38, 0.10);
+}
 @media (min-width: 768px) { .sr-std__figure { min-height: 40px; } }
 .sr-std__figure:hover { border-color: var(--standard-border-30); }
 .sr-std__lines { display: flex; flex-direction: column; }

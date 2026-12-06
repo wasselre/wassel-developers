@@ -207,8 +207,9 @@
   text-decoration: none;
 }
 
-.client-page__item:hover .client-page__item-name {
-  text-decoration: underline;
+.client-page__item:hover .client-page__item-name,
+.client-page__item:focus-visible .client-page__item-name {
+  background: rgba(107, 66, 38, 0.10); border-radius: 8px;
 }
 
 .client-page__item:focus-visible,

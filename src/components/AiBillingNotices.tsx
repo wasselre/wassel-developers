@@ -128,10 +128,10 @@ export default function AiBillingNotices() {
                 <div className="font-bold text-amber-800 text-sm">{titleOf(n)}</div>
                 <p className="text-xs text-charcoal/70 mt-1 leading-relaxed">{bodyOf(n)}</p>
                 <div className="flex gap-3 mt-2 text-xs">
-                  {n.url && <button type="button" onClick={() => go(n)} className="text-copper font-bold underline underline-offset-2">
+                  {n.url && <button type="button" onClick={() => go(n)} className="text-copper font-bold standard-link">
                     {n.url.includes('/invoice/') ? (isAr ? 'فتح الفاتورة' : 'Open the invoice') : (isAr ? 'استخدام الذكاء الاصطناعي' : 'AI use')}
                   </button>}
-                  <button type="button" onClick={() => void read(n)} className="text-charcoal/70 underline underline-offset-2">{isAr ? 'تمت القراءة' : 'Mark as read'}</button>
+                  <button type="button" onClick={() => void read(n)} className="text-charcoal/70 standard-link">{isAr ? 'تمت القراءة' : 'Mark as read'}</button>
                 </div>
               </div>
             ))}

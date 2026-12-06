@@ -90,8 +90,8 @@ export default function WhatsAppLineNotices() {
                 <div className="font-bold text-red-800 text-sm">{titleOf(n)}</div>
                 <p className="text-xs text-charcoal/70 mt-1 leading-relaxed">{bodyOf(n)}</p>
                 <div className="flex gap-3 mt-2 text-xs">
-                  {n.url && <button type="button" onClick={() => go(n)} className="text-copper font-bold underline underline-offset-2">{isAr ? 'إعدادات واتساب' : 'WhatsApp settings'}</button>}
-                  <button type="button" onClick={() => void read(n)} className="text-charcoal/60 underline underline-offset-2">{isAr ? 'تمت القراءة' : 'Mark as read'}</button>
+                  {n.url && <button type="button" onClick={() => go(n)} className="text-copper font-bold standard-link">{isAr ? 'إعدادات واتساب' : 'WhatsApp settings'}</button>}
+                  <button type="button" onClick={() => void read(n)} className="text-charcoal/60 standard-link">{isAr ? 'تمت القراءة' : 'Mark as read'}</button>
                 </div>
               </div>
             ))}

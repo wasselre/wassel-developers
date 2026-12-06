@@ -219,7 +219,7 @@ function AcquisitionRow({
       {marketingHref && (
         <Link
           to={marketingHref}
-          className="mt-2.5 inline-flex items-center gap-1 text-[11px] font-semibold text-copper hover:underline"
+          className="mt-2.5 inline-flex items-center gap-1 text-[11px] font-semibold text-copper standard-link"
         >
           <ExternalLink size={12} />
           {tr('فتح الإعلان في التسويق', 'Open the ad in Marketing')}

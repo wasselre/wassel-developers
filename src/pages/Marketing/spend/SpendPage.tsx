@@ -145,7 +145,7 @@ export default function SpendPage({ readFee = readCurrentAdsFeePct }: { readFee?
   return <div className="mx-auto max-w-7xl space-y-6 p-4 md:p-6" dir={ar ? 'rtl' : 'ltr'}>
     <div className="flex flex-wrap items-start justify-between gap-4">
       <div>
-        <nav aria-label={text('مسار الصفحة', 'Breadcrumb')} className="text-sm text-[#6B4226]"><Link to="/m/campaigns" className="underline">{text('الإعلانات', 'Ads')}</Link> / <span aria-current="page">{text('كشف الإنفاق', 'Spend statement')}</span></nav>
+        <nav aria-label={text('مسار الصفحة', 'Breadcrumb')} className="text-sm text-[#6B4226]"><Link to="/m/campaigns" className="standard-link">{text('الإعلانات', 'Ads')}</Link> / <span aria-current="page">{text('كشف الإنفاق', 'Spend statement')}</span></nav>
         <h1 className="mt-2 text-2xl md:text-3xl font-extrabold text-[#302820]">{fee.show ? text('إنفاق الإعلانات ورسوم وصل', 'Ad spend and Wassel fees') : text('إنفاق الإعلانات', 'Ad spend')}</h1>
         <p className="mt-2 text-base leading-7 text-[#6B4226]">{fee.show
           ? text('إنفاق المنصة منفصل دائماً عن رسوم الخدمة. لا تُضاف ضريبة هنا؛ تُحصّل عند شحن المحفظة.', 'Platform spend is always separate from the service fee. No tax is added here; it is collected when the wallet is topped up.')

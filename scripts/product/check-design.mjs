@@ -22,6 +22,7 @@ export const CHECK_IDS = [
   'latin-digits',
   'labels',
   'no-field-size-copies',
+  'no-underlines',
 ];
 
 export const CHECK_HINTS = {
@@ -35,6 +36,7 @@ export const CHECK_HINTS = {
   'latin-digits': 'Display Latin digits 0-9; use escaped digits only in conversion code (B6.1).',
   labels: 'Associate the control with a label, aria-label or aria-labelledby (P7.7/A2).',
   'no-field-size-copies': 'Field and picker box sizes come from the shared standard field only (rule B, P7.1).',
+  'no-underlines': 'Links and link-like buttons use the standard-link look: colour and weight, a hover background, no underline (owner UI rule 7).',
 };
 
 const NAMED_RGB = new Set([
@@ -497,6 +499,35 @@ function cssFieldSizeFindings(source) {
   return findings;
 }
 
+// Owner UI rule 7: no underline on links, breadcrumbs or link-like buttons, at rest or on hover.
+const CSS_UNDERLINE_RE = /text-decoration(?:-line)?\s*:[^;}\n]*\bunderline\b/gi;
+const CLASS_UNDERLINE_RE = /(?<![\w:.-])(?:[\w-]+:)*underline(?![\w.-])/g;
+const STYLE_UNDERLINE_RE = /textDecoration(?:Line)?\s*:\s*['"`][^'"`]*\bunderline\b/g;
+
+function cssUnderlineFindings(source) {
+  return [...source.matchAll(CSS_UNDERLINE_RE)].map((match) => ({ offset: match.index }));
+}
+
+function codeUnderlineFindings(sourceFile, literals) {
+  const findings = [];
+  for (const entry of literals) {
+    // A lone 'underline' outside className is an editor mark or format name, not a class.
+    if (entry.text.trim() === 'underline' && !isClassNameLiteral(entry.node)) continue;
+    const css = [...entry.text.matchAll(CSS_UNDERLINE_RE)];
+    for (const match of css.length ? css : entry.text.matchAll(CLASS_UNDERLINE_RE)) findings.push({ offset: entry.offset + 1 + match.index });
+  }
+  for (const match of sourceFile.getFullText().matchAll(STYLE_UNDERLINE_RE)) findings.push({ offset: match.index });
+  return findings;
+}
+
+function isClassNameLiteral(node) {
+  for (let current = node.parent; current; current = current.parent) {
+    if (ts.isJsxAttribute(current)) return current.name.text === 'className';
+    if (ts.isJsxElement(current) || ts.isJsxSelfClosingElement(current) || ts.isSourceFile(current)) return false;
+  }
+  return false;
+}
+
 function characterFindings(entries, regex) {
   const findings = [];
   for (const entry of entries) {
@@ -569,6 +600,7 @@ function rawFindings(source, fileName) {
     findings['named-colours-only'] = cssColourFindings(text);
     findings['no-copper-text'] = cssCopperFindings(text);
     if (!fileName.replaceAll('\\', '/').includes(STANDARD_PREFIX)) findings['no-field-size-copies'] = cssFieldSizeFindings(text);
+    findings['no-underlines'] = cssUnderlineFindings(text);
     if (!testFile) {
       findings['no-emoji'] = characterFindings([{ raw: text, offset: 0 }], EMOJI_RE);
       findings['latin-digits'] = characterFindings([{ raw: text, offset: 0 }], /[\u0660-\u0669\u06F0-\u06F9]/g);
@@ -591,6 +623,7 @@ function rawFindings(source, fileName) {
     findings['latin-digits'] = characterFindings(literals, /[\u0660-\u0669\u06F0-\u06F9]/g);
   }
   findings.labels = unlabelledControlFindings(sourceFile);
+  findings['no-underlines'] = codeUnderlineFindings(sourceFile, literals);
   return findings;
 }
 

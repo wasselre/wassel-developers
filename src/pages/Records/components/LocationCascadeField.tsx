@@ -447,7 +447,7 @@ export default function LocationCascadeField({ field, value, onChange, maxLevelK
               <span className="text-xs text-charcoal/40">
                 {idsOf(levels[step]!.key).length} {isAr ? 'محدد' : 'selected'}
               </span>
-              <button type="button" onClick={() => setOpen(false)} className="text-xs font-bold text-copper hover:underline px-2 py-1">
+              <button type="button" onClick={() => setOpen(false)} className="text-xs font-bold text-copper standard-link px-2 py-1">
                 {isAr ? 'تم' : 'Done'}
               </button>
             </div>
@@ -503,8 +503,8 @@ export function LevelEmpty({ kind, isAr, levelLabel, levelPlural, parentText, ma
       {hint && <span className="text-xs text-charcoal/60">{hint}</span>}
       {manageHref && (kind === 'no-data' || kind === 'no-children') && (
         inRouter
-          ? <Link to={manageHref} className="text-xs font-bold text-copper hover:underline min-h-11 inline-flex items-center px-2">{linkLabel}</Link>
-          : <a href={manageHref} className="text-xs font-bold text-copper hover:underline min-h-11 inline-flex items-center px-2">{linkLabel}</a>
+          ? <Link to={manageHref} className="text-xs font-bold text-copper standard-link min-h-11 inline-flex items-center px-2">{linkLabel}</Link>
+          : <a href={manageHref} className="text-xs font-bold text-copper standard-link min-h-11 inline-flex items-center px-2">{linkLabel}</a>
       )}
     </div>
   );

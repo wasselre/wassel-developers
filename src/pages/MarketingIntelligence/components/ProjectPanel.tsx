@@ -59,7 +59,7 @@ function FactGroup({ label, values, isAr }: { label: string; values: PIFactValue
         <button
           type="button"
           onClick={() => setExpanded(!expanded)}
-          className="mt-2 text-[11.5px] font-medium text-copper hover:underline"
+          className="mt-2 text-[11.5px] font-medium text-copper standard-link"
         >
           {expanded
             ? (isAr ? 'عرض أقل' : 'Show less')
@@ -103,7 +103,7 @@ export default function ProjectPanel({ projectId, isAr }: { projectId: string; i
         title={p.name ?? (isAr ? 'مشروع' : 'Project')}
         subtitle={[p.city, p.status, p.developer?.name].filter(Boolean).join(' · ') || undefined}
         right={p.page_url
-          ? <a href={p.page_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[12px] font-medium text-copper hover:underline">
+          ? <a href={p.page_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[12px] font-medium text-copper standard-link">
               {isAr ? 'الصفحة' : 'Page'}<ExternalLink className="h-3.5 w-3.5" />
             </a>
           : undefined}

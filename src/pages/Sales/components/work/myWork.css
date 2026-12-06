@@ -175,11 +175,18 @@
   font-size: var(--standard-text-18);
   font-weight: var(--standard-weight-extra-bold);
   text-align: start;
-  text-decoration: underline;
-  text-decoration-color: var(--standard-border-30);
-  text-underline-offset: 4px;
+  text-decoration: none;
   overflow-wrap: anywhere;
   cursor: pointer;
+  border-radius: 8px;
+  padding-inline: var(--standard-space-4);
+  margin-inline: calc(var(--standard-space-4) * -1);
+}
+
+/* Owner UI rule 7: no underline; a light background shows it can be pressed. */
+.my-work-card__name:hover,
+.my-work-card__name:focus-visible {
+  background: rgba(107, 66, 38, 0.10);
 }
 
 .my-work-card__name--plain {

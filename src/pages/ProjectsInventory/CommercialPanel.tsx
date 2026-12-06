@@ -650,7 +650,7 @@ function CommercialForScope({ unit, isAr, editor, onRequestEditor, onCloseEditor
             </div>
             <InventoryButton
               type="button"
-              className="text-copper underline"
+              className="text-copper standard-link"
               onClick={() => navigate(`/sales-workspace/deals?deal=${r.id}`)}
             >
               {txt("فتح الصفقة", "Open the deal")}

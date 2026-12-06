@@ -355,7 +355,7 @@ function PlansSection({
                 <button
                   type="button"
                   onClick={() => onShowUnits(c.us.map((u) => u.id))}
-                  className="mt-auto self-start text-xs font-bold text-copper hover:underline"
+                  className="mt-auto self-start text-xs font-bold text-copper standard-link"
                 >
                   {t('showUnits')} · {c.available} {t('available')} / {c.us.length}
                 </button>

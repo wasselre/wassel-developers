@@ -174,7 +174,7 @@ export default function RecordDocumentsPanel({ modelId, recordId }: Props) {
           {templates.length > 0 && (
             <button
               onClick={() => void runGenerate(templates[0]!)}
-              className="shrink-0 inline-flex items-center gap-1 text-xs font-bold text-red-700 hover:underline"
+              className="shrink-0 inline-flex items-center gap-1 text-xs font-bold text-red-700 standard-link"
             >
               <RefreshCw size={13} />
               {t('doc.gen.retry')}

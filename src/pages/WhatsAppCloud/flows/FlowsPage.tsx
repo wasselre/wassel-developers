@@ -77,7 +77,7 @@ export default function FlowsPage() {
                 <li key={flow.id} className="flex flex-wrap items-center gap-3 py-3">
                   <Workflow size={18} className="text-charcoal/50" />
                   <div className="min-w-0">
-                    <button type="button" className="font-semibold hover:underline" onClick={() => setOpen(flow)}>{ar ? flow.name_ar || flow.name_en : flow.name_en || flow.name_ar}</button>
+                    <button type="button" className="font-semibold standard-link" onClick={() => setOpen(flow)}>{ar ? flow.name_ar || flow.name_en : flow.name_en || flow.name_ar}</button>
                     <p className="text-xs text-charcoal/60">{flow.triggers.map((tr) => triggerLabel(tr.type, ar)).join(' · ') || t('No trigger', 'بلا محفّز')}</p>
                   </div>
                   <span className={`rounded-full px-2 py-0.5 text-xs ${style}`}>{ar ? arLabel : en}</span>
@@ -205,7 +205,7 @@ export function FlowBuilder({ initial, ar, canManage, onClose }: { initial: Clou
               <ul className="list-inside list-disc space-y-0.5">
                 {shownProblems.map((p, i) => (
                   <li key={i}>
-                    {p.node ? <button type="button" className="underline" onClick={() => setSelected(p.node)}>{problemLabel(p.code, ar)}</button> : problemLabel(p.code, ar)}
+                    {p.node ? <button type="button" className="standard-link" onClick={() => setSelected(p.node)}>{problemLabel(p.code, ar)}</button> : problemLabel(p.code, ar)}
                   </li>
                 ))}
               </ul>
@@ -213,7 +213,7 @@ export function FlowBuilder({ initial, ar, canManage, onClose }: { initial: Clou
           )}
           {check.warnings.length > 0 && (
             <ul className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900">
-              {check.warnings.map((p, i) => <li key={i}><button type="button" className="underline" onClick={() => setSelected(p.node)}>{problemLabel(p.code, ar)}{p.detail ? ` (${p.detail})` : ''}</button></li>)}
+              {check.warnings.map((p, i) => <li key={i}><button type="button" className="standard-link" onClick={() => setSelected(p.node)}>{problemLabel(p.code, ar)}{p.detail ? ` (${p.detail})` : ''}</button></li>)}
             </ul>
           )}
         </div>

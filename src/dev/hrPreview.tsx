@@ -214,7 +214,7 @@ function Preview() {
     <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-charcoal/60">
       <span>Disposable local QA · synthetic data · no backend · role: {role}</span>
       <button className="app-secondary" onClick={() => useAppStore.setState({ language: isAr ? 'en' : 'ar' } as never)}>{isAr ? 'English' : 'العربية'}</button>
-      {['manager', 'custodian', 'line', 'employee', 'payroll', 'access'].map((r) => <a key={r} className="underline" href={`?role=${r}&lang=${isAr ? 'ar' : 'en'}`}>{r}</a>)}
+      {['manager', 'custodian', 'line', 'employee', 'payroll', 'access'].map((r) => <a key={r} className="standard-link" href={`?role=${r}&lang=${isAr ? 'ar' : 'en'}`}>{r}</a>)}
     </div>
     <HrApiContext.Provider value={api}>
       <MemoryRouter initialEntries={[`/hr/${params.get('section') ?? ''}`]}>

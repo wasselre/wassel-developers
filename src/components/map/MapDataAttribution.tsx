@@ -12,7 +12,7 @@ export default function MapDataAttribution({ className = '' }: { className?: str
       className={`pointer-events-auto absolute bottom-6 inset-s-1 z-10 rounded bg-white/85 px-1.5 py-0.5 text-[10px] leading-tight text-charcoal/70 ${className}`}
       dir="ltr"
     >
-      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer" className="hover:underline">
+      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer" className="standard-link">
         {OSM_ATTRIBUTION}
       </a>
     </div>

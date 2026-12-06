@@ -181,8 +181,9 @@
   text-decoration: none;
 }
 
-.standard-page-top__breadcrumb a:hover {
-  text-decoration: underline;
+.standard-page-top__breadcrumb a:hover,
+.standard-page-top__breadcrumb a:focus-visible {
+  background: rgba(107, 66, 38, 0.10); border-radius: 8px;
 }
 
 .standard-page-top__row {

@@ -27,6 +27,7 @@ const fixtures = [
   ['no-emoji', 'const view = <p>Saved ✅</p>;', 'const view = <p>تم الحفظ</p>;', 1],
   ['latin-digits', 'const view = <p>١٢٣</p>;', 'const view = <p>123</p>;', 3],
   ['labels', 'const view = <input id="name" />;', 'const view = <><label htmlFor="name">Name</label><input id="name" /></>;', 1],
+  ['no-underlines', 'const a = <><a className="text-earth underline underline-offset-2">A</a><a className="hover:underline">B</a><a style={{ textDecoration: "underline" }}>C</a></>;', 'const a = <><a className="standard-link">A</a><Mark active={editor.isActive("underline")} label={t("doc.editor.underline")} /><b className="font-bold">{style.underline.width}</b></>;', 3],
 ];
 
 for (const [id, failing, passing, expected] of fixtures) {
@@ -40,6 +41,11 @@ test('no-field-size-copies: a screen stylesheet may not resize the shared field 
   assert.equal(countFindings('.x .standard-field__input { padding-block: 12px; } .y .standard-picker-trigger { min-height: 60px; font-size: 18px; }', 'src/pages/X/x.css')['no-field-size-copies'], 3);
   assert.equal(countFindings('.x .standard-field__label { position: absolute; } .y .standard-picker-trigger__label { white-space: nowrap; }', 'src/pages/X/x.css')['no-field-size-copies'], 0);
   assert.equal(countFindings('.standard-field__box { min-height: 44px; }', 'src/components/ui/standard/Field.css')['no-field-size-copies'], 0);
+});
+
+test('no-underlines: css underline at rest or on hover fails; none passes', () => {
+  assert.equal(countFindings('.a { text-decoration: underline; } .b:hover{text-decoration:underline}', 'fixture.css')['no-underlines'], 2);
+  assert.equal(countFindings('.a { text-decoration: none; } .a:hover { background: rgba(107, 66, 38, 0.08); }', 'fixture.css')['no-underlines'], 0);
 });
 
 test('checks css files for colours, overlays, emoji and digits', () => {

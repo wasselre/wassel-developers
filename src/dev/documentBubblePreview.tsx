@@ -128,10 +128,10 @@ function Preview() {
       <header className="flex flex-wrap gap-3 items-center p-3 bg-white border-b border-sand text-xs">
         <img src="/assets/app-logo-full.png" alt="Alkhoyool" className="h-10 object-contain" />
         <span>LOCAL PREVIEW · SYNTHETIC DATA · NO LIVE ACTIONS</span>
-        <button className="ms-auto text-copper underline" onClick={() => setOpened((n) => n + 1)}>
+        <button className="ms-auto text-copper standard-link" onClick={() => setOpened((n) => n + 1)}>
           {ar ? 'أعد فتح المحادثة' : 'Reopen the conversation'}
         </button>
-        <button className="text-copper underline" onClick={() => useAppStore.setState({ language: ar ? 'en' : 'ar' })}>العربية / English</button>
+        <button className="text-copper standard-link" onClick={() => useAppStore.setState({ language: ar ? 'en' : 'ar' })}>العربية / English</button>
       </header>
       <main className="grid md:grid-cols-2 gap-4 p-4">
         <section className="h-[640px] flex flex-col rounded-2xl border border-sand/40 bg-white overflow-hidden">

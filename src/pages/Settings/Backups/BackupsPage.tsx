@@ -144,7 +144,7 @@ function AvailableBackupsPage({ api, initialStatus, now }: { api: BackupsApi; in
 
   return <main className="mx-auto w-full max-w-3xl px-4 py-4 sm:px-8 sm:py-6">
     {back}{heading}
-    {loadFailed && <div role="alert" className="mb-4 rounded-xl bg-[#F6DED8] p-3 text-base text-[#8E2F22]">{t('The latest refresh failed; the last known settings are still shown. Try again.', 'فشل التحديث الأخير؛ ما زالت آخر إعدادات معروفة ظاهرة. أعيدوا المحاولة.')} <button type="button" onClick={() => void load()} className="min-h-[44px] px-2 font-bold underline focus:outline-none focus:ring-2 focus:ring-[#B8734F]">{t('Retry', 'إعادة المحاولة')}</button></div>}
+    {loadFailed && <div role="alert" className="mb-4 rounded-xl bg-[#F6DED8] p-3 text-base text-[#8E2F22]">{t('The latest refresh failed; the last known settings are still shown. Try again.', 'فشل التحديث الأخير؛ ما زالت آخر إعدادات معروفة ظاهرة. أعيدوا المحاولة.')} <button type="button" onClick={() => void load()} className="min-h-[44px] px-2 font-bold standard-link focus:outline-none focus:ring-2 focus:ring-[#B8734F]">{t('Retry', 'إعادة المحاولة')}</button></div>}
 
     <section className="mb-4 rounded-2xl border border-[#6B4226]/20 bg-white p-4 sm:p-6">
       <div className="flex items-start gap-3"><DatabaseBackup size={24} className="mt-1 shrink-0 text-[#B8734F]" aria-hidden="true" /><div><h2 className="text-xl font-bold text-[#302820]">{t('Daily backups', 'النسخ الاحتياطية اليومية')}</h2><p className="mt-2 text-lg leading-8 text-[#302820]">{isAr ? <>يحتفظ مزوّد الاستضافة بـ<bdi>7</bdi> نسخ احتياطية يومية. تغطي الاستعادة الاعتيادية خلال آخر <bdi>7</bdi> أيام.</> : 'The hosting provider keeps 7 daily backups. They cover ordinary recovery during the last 7 days.'}</p></div></div>

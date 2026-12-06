@@ -59,7 +59,7 @@ export default function BillingNotices({ api = planApi, intervalMs = 60_000 }: {
         <p className="mt-2 whitespace-pre-wrap text-base leading-7 text-brand-shade">{isAr ? notice.body_ar || notice.body_en : notice.body_en || notice.body_ar}</p>
         <p className="mt-2 text-sm leading-6 text-brand-earth"><bdi>{instantText(notice.created_at, isAr)}</bdi></p>
         <div className="mt-3 flex flex-wrap items-center gap-3">
-          {notice.url?.startsWith('/') && <Link to={notice.url} onClick={() => setOpen(false)} className="inline-flex min-h-11 items-center text-base font-bold text-brand-earth underline underline-offset-4">{t('Open', 'فتح')}</Link>}
+          {notice.url?.startsWith('/') && <Link to={notice.url} onClick={() => setOpen(false)} className="inline-flex min-h-11 items-center text-base font-bold text-brand-earth standard-link">{t('Open', 'فتح')}</Link>}
           <PlanButton tone="secondary" busy={busy === notice.id} disabled={busy !== ''} onClick={() => void markRead(notice.id)}><Check size={20} aria-hidden="true" />{t('Mark as read', 'تمت القراءة')}</PlanButton>
         </div>
       </li>)}</ul>

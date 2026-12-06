@@ -214,7 +214,7 @@ export function Figure({ label, value, note, strong = false, wide = false }: { l
   </div>;
 }
 
-export const linkClass = 'inline-flex min-h-11 items-center text-brand-earth font-bold underline underline-offset-4';
+export const linkClass = 'inline-flex min-h-11 items-center text-brand-earth font-bold standard-link';
 export const secondaryLinkClass = 'inline-flex min-h-11 sm:min-h-10 items-center justify-center gap-2 rounded-xl border border-brand-earth/20 bg-white px-4 py-2 text-base font-bold text-brand-earth';
 export const primaryLinkClass = 'inline-flex min-h-12 sm:min-h-10 items-center justify-center gap-2 rounded-xl border border-brand-earth bg-brand-earth px-4 py-2 text-base font-bold text-brand-cream';
 export const tableClass = 'w-full min-w-[38rem] text-base text-start';

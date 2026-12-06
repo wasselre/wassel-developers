@@ -214,7 +214,7 @@ export default function DecisionPanel({
                   <div className="flex flex-col gap-1.5">
                     {sampleUrls.map((s, i) => (
                       <a key={i} href={s.url} target="_blank" rel="noopener noreferrer"
-                        className="flex items-center gap-1.5 text-[12px] text-copper hover:text-terracotta hover:underline">
+                        className="flex items-center gap-1.5 text-[12px] text-copper hover:text-terracotta standard-link">
                         <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                         {s.value != null && <span className="shrink-0 font-mono text-[11px] bg-copper/10 text-copper rounded-sm px-1.5 py-0.5">{s.value.slice(0, 24)}</span>}
                         <span className="truncate" dir="ltr">{decodeURIComponent(s.url.replace(/^https?:\/\//, ''))}</span>

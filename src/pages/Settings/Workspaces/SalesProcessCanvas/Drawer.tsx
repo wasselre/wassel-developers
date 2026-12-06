@@ -167,7 +167,7 @@ function TimingEditor({ action, isAr, disabled, defaultTime, onChange, units = U
     return (
       <div className="text-sm grid gap-1.5">
         <p>{T(isAr, 'Timing comes from a setting: ', 'التوقيت من إعداد: ')}<strong>{timingWords(action, catalog, lang(isAr), defaultTime)}</strong></p>
-        <button type="button" disabled={disabled} className="justify-self-start text-base font-bold text-(--standard-earth) underline disabled:opacity-40"
+        <button type="button" disabled={disabled} className="justify-self-start text-base font-bold text-(--standard-earth) standard-link disabled:opacity-40"
           onClick={() => onChange({ value: 1, unit: 'days' }, action.at_time ?? null)}>{T(isAr, 'Use a fixed delay instead', 'استخدم تأخيراً ثابتاً بدلاً منه')}</button>
       </div>
     );

@@ -206,8 +206,17 @@
   padding: 0;
   font: inherit;
   color: var(--app-earth);
-  text-decoration: underline;
+  text-decoration: none;
   cursor: pointer;
+  border-radius: 8px;
+  padding-inline: 4px;
+  margin-inline: -4px;
+}
+
+/* Owner UI rule 7: no underline; a light background shows it can be pressed. */
+.app-camp-link:hover,
+.app-camp-link:focus-visible {
+  background: rgba(107, 66, 38, 0.10);
 }
 /* Column heads of the ad sets and ads tables: the name sorts, the funnel filters. */
 .app-camp-th {

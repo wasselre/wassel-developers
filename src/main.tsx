@@ -7,6 +7,8 @@ import App from './App';
 import { UndoProvider } from './components/ui/standard/UndoProvider';
 import './index.css';
 import './brand.css';
+// One link look app-wide (owner UI rule 7): the `standard-link` class.
+import './components/ui/standard/Link.css';
 import './lib/i18n';
 import { useAppStore } from './stores/appStore';
 import { installViewportHeightVar } from './lib/viewportHeight';

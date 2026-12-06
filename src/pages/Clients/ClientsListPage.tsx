@@ -213,7 +213,7 @@ function CustomClientsList() {
           <button
             type="button"
             onClick={() => navigate('/model/clients?generic=1')}
-            className="inline-flex items-center gap-1.5 text-sm font-semibold text-copper hover:underline"
+            className="inline-flex items-center gap-1.5 text-sm font-semibold text-copper standard-link"
           >
             <SlidersHorizontal size={15} /> {isAr ? 'العرض العام' : 'Generic view'}
           </button>

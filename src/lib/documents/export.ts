@@ -139,6 +139,7 @@ export function buildHtmlShell(
   hr { border: none; border-top: 1px solid #D1D5DB; margin: 1.4em 0; }
   a { color: #374151; }
   [data-mention] { background: rgba(55,65,81,.1); border-radius: 6px; padding: 0 4px; color: #374151; font-weight: 700; }
+  /* design-allow no-underlines: a tracked insertion in an exported document, the editing mark beside delete's strike-through; not a link */
   span[data-suggest='insert'] { color: #374151; background: rgba(55,65,81,.06); text-decoration: underline; text-underline-offset: 3px; }
   span[data-suggest='delete'] { color: #B91C1C; background: rgba(185,28,28,.06); text-decoration: line-through; }
   .doc-page-break { border-top: 1px dashed #9CA3AF; margin: 1.4em 0; }

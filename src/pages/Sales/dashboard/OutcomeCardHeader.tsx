@@ -14,7 +14,7 @@ type GroupProps = {
 
 /** Count and rates sit in one adjacent group in both desktop and mobile layouts. */
 export function OutcomeRateGroup({ title, countId, total, context, explanation, isAr, available, rates, onDrill }: GroupProps) {
-  const numberClass = 'font-bold text-chocolate hover:text-copper underline decoration-dotted decoration-sand underline-offset-8';
+  const numberClass = 'font-bold text-chocolate hover:text-copper standard-link';
   return <div className={`grid grid-cols-2 gap-x-4 gap-y-5 ${rates.length === 3 ? 'sm:grid-cols-4' : 'sm:grid-cols-3'}`}>
     <div className="min-w-0 flex flex-col items-start justify-between gap-3"><p className="text-xs text-charcoal/55">{isAr ? 'عدد المكالمات' : 'Call count'}</p>{available ? <button data-testid={countId} aria-label={`${title}: ${numberText(total.value, 'count', isAr)}`} className={`text-3xl sm:text-4xl ${numberClass}`} onClick={() => onDrill({ title, context, result: total, explanation })}>{numberText(total.value, 'count', isAr)}</button> : <span className="text-3xl text-charcoal/40">—</span>}</div>
     {rates.map(({ id, metric, result, available: enabled }) => {

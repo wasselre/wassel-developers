@@ -223,7 +223,7 @@ function TemplateSender({ chat, ar, onClose }: { chat: OfficialChat; ar: boolean
             </label>
           ))}
           <p className="whitespace-pre-wrap rounded-xl bg-green-50 p-3 text-sm" dir="auto">{preview}</p>
-          <button type="button" className="text-xs underline" onClick={() => setChosen(null)}>{t('Choose another template', 'اختيار قالب آخر')}</button>
+          <button type="button" className="text-xs standard-link" onClick={() => setChosen(null)}>{t('Choose another template', 'اختيار قالب آخر')}</button>
         </div>
       )}
     </Modal>

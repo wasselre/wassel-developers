@@ -196,9 +196,17 @@
   color: var(--standard-earth);
   font-size: var(--standard-text-16);
   font-weight: var(--standard-weight-bold);
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  text-decoration: none;
   overflow-wrap: anywhere;
+  border-radius: 8px;
+  padding-inline: var(--standard-space-4);
+  margin-inline: calc(var(--standard-space-4) * -1);
+}
+
+/* Owner UI rule 7: no underline; a light background shows it can be pressed. */
+.files-std__link:hover,
+.files-std__link:focus-visible {
+  background: rgba(107, 66, 38, 0.10);
 }
 
 .files-std__link svg,
@@ -297,8 +305,14 @@
   color: inherit;
   font: inherit;
   font-size: var(--standard-text-14);
-  text-decoration: underline;
+  text-decoration: none;
   cursor: pointer;
+}
+
+/* Owner UI rule 7: no underline; a light background shows it can be pressed. */
+.files-std__result-close:hover,
+.files-std__result-close:focus-visible {
+  background: rgba(107, 66, 38, 0.10);
 }
 
 .files-std__center {

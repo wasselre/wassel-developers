@@ -30,7 +30,7 @@ export default function OutcomeBreakdown({ outcome, calls, context, isAr, detail
   const rows = isAnswered
     ? answeredBreakdown(calls).periods.map(({ period, ...values }) => ({ key: period, label: PERIODS[period][isAr ? 0 : 1], help: hoursHelp, ...values }))
     : unansweredBreakdown(calls).reasons.map(({ reason, ...values }) => ({ key: reason, label: REASONS[reason][isAr ? 0 : 1], help: REASONS[reason][isAr ? 2 : 3], ...values }));
-  const buttonClass = 'font-bold text-copper underline decoration-dotted underline-offset-4 hover:text-chocolate';
+  const buttonClass = 'font-bold text-copper standard-link hover:text-chocolate';
   return <table data-testid={`${outcome}-breakdown-table`} className="w-full table-fixed text-sm">
     <colgroup><col/><col className="w-12"/><col className="w-16"/><col className="w-16"/></colgroup>
     <thead><tr className="text-xs text-charcoal/45"><th scope="col" className="text-start pb-3 font-normal">{isAnswered ? (isAr ? 'بداية المكالمة' : 'Call-start window') : (isAr ? 'سبب عدم الإجابة' : 'Unanswered reason')}</th><th scope="col" className="text-end pb-3 font-normal">{isAr ? 'المكالمات' : 'Calls'}</th><th scope="col" className="text-end pb-3 font-normal">{isAnswered ? (isAr ? '% المجابة' : '% answered') : (isAr ? '% غير المجابة' : '% unanswered')}</th><th scope="col" className="text-end pb-3 font-normal">{isAr ? '% كل الواردة' : '% all inbound'}</th></tr></thead>

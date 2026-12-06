@@ -134,7 +134,7 @@ function Journey({ rows, total, onPick }: { rows: CardResult['rows']; total: num
         <span>{rowLabel({ measure: 'journey', breakdown: 'none' }, r.key, null, isAr).split(' → ')[1]}</span>
         <span className="tabular-nums text-[13px] font-semibold">{num(r.value, isAr)} <span className="font-normal text-[color:var(--standard-earth)]">· {num(r.clients, isAr)} {t('clients', 'عميل')}</span></span>
       </Button>)}</div>}
-      {type === 'none' && <Button tone="quiet" type="button" className="text-[13px] text-[color:var(--standard-earth)] hover:underline text-start" onClick={() => rs[0] && onPick(rs[0].key)}>{t('Show these clients', 'عرض هؤلاء العملاء')}</Button>}
+      {type === 'none' && <Button tone="quiet" type="button" className="text-[13px] text-[color:var(--standard-earth)] standard-link text-start" onClick={() => rs[0] && onPick(rs[0].key)}>{t('Show these clients', 'عرض هؤلاء العملاء')}</Button>}
     </div>)}
   </div>;
 }
@@ -280,7 +280,7 @@ export function CardView({ card, api, editable, onEdit, onRemove, onDuplicate, a
       ? t('Edit the card to choose which ads.', 'عدّل البطاقة لاختيار الإعلانات.') : t('Nothing in this period.', 'لا شيء في هذه الفترة.')}</p>}
     {drill && <div className="rounded-xl border border-sand p-3 space-y-2">
       <div className="flex items-center justify-between text-[13px]"><b>{label(drill.key, res?.rows.find((r) => r.key === drill.key)?.label ?? null)}</b>
-        {isReport ? (drill.key !== '0_all' && <Button tone="quiet" type="button" className="text-[color:var(--standard-earth)] hover:underline" onClick={() => pickKey('0_all')}>{t('Show everyone', 'عرض الجميع')}</Button>)
+        {isReport ? (drill.key !== '0_all' && <Button tone="quiet" type="button" className="text-[color:var(--standard-earth)] standard-link" onClick={() => pickKey('0_all')}>{t('Show everyone', 'عرض الجميع')}</Button>)
           : <IconButton label={t('Close', 'إغلاق')} onClick={() => { setPlace({ drill: null, timelineId: null }); setDrill(null); }} icon={<X size={14} />} />}</div>
       {!drill.data ? <p role="status">{t('Loading clients…', 'جارٍ تحميل العملاء…')}</p> : <div className="dashboard-stack">
         <DataList rows={drill.data.clients.map((client) => ({ ...client, id: client.client_id }))} onOpen={(client) => { returning.capture(); setPlace((old) => ({ ...old, timelineId: client.client_id })); }} columns={[

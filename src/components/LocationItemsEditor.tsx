@@ -593,7 +593,7 @@ export default function LocationItemsEditor({ items, onChange, locationField, lo
                 <span className="text-xs font-bold text-charcoal">
                   {(isAr ? picked.name_ar || picked.name_en : picked.name_en || picked.name_ar) || picked.external_id}
                 </span>
-                <button type="button" onClick={() => setPicked(null)} className="text-xs font-semibold text-copper hover:underline">
+                <button type="button" onClick={() => setPicked(null)} className="text-xs font-semibold text-copper standard-link">
                   {isAr ? 'تغيير' : 'Change'}
                 </button>
               </div>

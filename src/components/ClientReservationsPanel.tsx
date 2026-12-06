@@ -44,7 +44,7 @@ export default function ClientReservationsPanel({ clientId, isAr }: { clientId: 
       {rows.map((r) => (
         <article key={r.id} className="space-y-2">
           <p className="flex flex-wrap items-center justify-between gap-2 font-semibold text-charcoal/80">{unitLabel(r.data.unit_id)}
-            <Link to={`/sales-workspace/deals?deal=${r.id}`} className="font-normal text-copper underline">{t('فتح الصفقة', 'Open the deal')}</Link></p>
+            <Link to={`/sales-workspace/deals?deal=${r.id}`} className="font-normal text-copper standard-link">{t('فتح الصفقة', 'Open the deal')}</Link></p>
           <ReservationGates reservation={r} isAr={isAr} canAct={holdsManage} canConfirm={holdsConfirm} busy={busy} run={run} />
         </article>
       ))}

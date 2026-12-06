@@ -1,0 +1,37 @@
+/* One look for every link and link-like button in the app (owner UI rule 7, 6 Dec 2026): earth, bold, no underline at
+   rest or on hover; a light earth background on hover and on keyboard focus shows it can be pressed. The element keeps
+   its own height and tap size; `standard-link--tap` gives a bare inline link the standard tap height. */
+.standard-link {
+  border-radius: 8px;
+  color: var(--standard-earth);
+  font-weight: var(--standard-weight-bold);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.standard-link:hover,
+.standard-link:focus-visible {
+  background: var(--standard-link-hover, rgba(107, 66, 38, 0.10));
+  text-decoration: none;
+}
+
+.standard-link:focus-visible {
+  outline: 2px solid var(--standard-earth);
+  outline-offset: 2px;
+}
+
+.standard-link--tap {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--standard-tap-computer);
+  padding-inline: var(--standard-space-4);
+  margin-inline: calc(var(--standard-space-4) * -1);
+}
+
+@media (max-width: 767px) {
+  .standard-link--tap {
+    min-height: var(--standard-tap-phone);
+  }
+}

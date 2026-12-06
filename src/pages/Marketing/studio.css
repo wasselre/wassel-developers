@@ -261,8 +261,9 @@
   font-size: var(--standard-text-14);
   color: var(--standard-earth);
 }
-.app-project:hover {
-  text-decoration: underline;
+.app-project:hover,
+.app-project:focus-visible {
+  background: rgba(107, 66, 38, 0.10); border-radius: 8px;
 }
 .app-card-footer {
   display: flex;
@@ -959,4 +960,10 @@
 @keyframes app-skeleton-in { to { opacity: 1; } }
 
 /* Links inside notices read as links and are easy to tap (SPEC B1.2, B3.2). */
-.app-notice a { text-decoration: underline; text-underline-offset: 3px; font-weight: 700; display: inline-block; padding-block: 12px; margin-block: -12px; }
+.app-notice a { text-decoration: none; font-weight: 700; display: inline-block; padding-block: 12px; margin-block: -12px; border-radius: 8px; }
+
+/* Owner UI rule 7: no underline; a light background shows it can be pressed. */
+.app-notice a:hover,
+.app-notice a:focus-visible {
+  background: rgba(107, 66, 38, 0.10);
+}

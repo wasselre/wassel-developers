@@ -337,9 +337,9 @@ export default function GeoElementsMap({ filters, isAr, selected, onSelect }: Pr
         })}
         {categoryCounts.length > 1 && (
           <span className="ms-1 flex gap-1">
-            <button type="button" onClick={allOn} className="text-[11px] font-semibold text-copper hover:underline">{isAr ? 'الكل' : 'all'}</button>
+            <button type="button" onClick={allOn} className="text-[11px] font-semibold text-copper standard-link">{isAr ? 'الكل' : 'all'}</button>
             <span className="text-charcoal/30">/</span>
-            <button type="button" onClick={allOff} className="text-[11px] font-semibold text-copper hover:underline">{isAr ? 'لا شيء' : 'none'}</button>
+            <button type="button" onClick={allOff} className="text-[11px] font-semibold text-copper standard-link">{isAr ? 'لا شيء' : 'none'}</button>
           </span>
         )}
       </div>
@@ -354,7 +354,7 @@ export default function GeoElementsMap({ filters, isAr, selected, onSelect }: Pr
       />
       <p className="px-3 py-1.5 text-[11px] text-charcoal/40 border-t border-sand/20">
         {isAr ? 'مرّر فوق عنصر لاسمه، واضغط لفتح تفاصيله. النقاط مجمّعة؛ الهندسة مبسّطة للعرض فقط.' : 'Hover a feature for its name, click to open details. Points are clustered; geometry is simplified for display.'} · {language}
-        {' · '}<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer" dir="ltr" className="hover:underline">© OpenStreetMap contributors</a>
+        {' · '}<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer" dir="ltr" className="standard-link">© OpenStreetMap contributors</a>
       </p>
     </div>
   );

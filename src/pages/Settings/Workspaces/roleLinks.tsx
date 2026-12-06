@@ -33,8 +33,8 @@ export function FollowedByLine({ isAr, links, roleName: own }: { isAr: boolean; 
       {links.map((l) => (
         <span key={l.follower_id ?? l.role_id} className="block">
           {isAr
-            ? <>من يحمل دور «{own}» يُمنح أيضاً دور «{roleName(true, l)}» في {workspaceName(true, l)}، ويُسحب منه معه. <Link className="underline text-earth" to={workspaceSettingsHref(l.kind, 'roles')}>أدوار {workspaceName(true, l)}</Link></>
-            : <>Whoever holds “{own}” is also given “{roleName(false, l)}” in {workspaceName(false, l)}, and loses it with it. <Link className="underline text-earth" to={workspaceSettingsHref(l.kind, 'roles')}>{workspaceName(false, l)} roles</Link></>}
+            ? <>من يحمل دور «{own}» يُمنح أيضاً دور «{roleName(true, l)}» في {workspaceName(true, l)}، ويُسحب منه معه. <Link className="standard-link text-earth" to={workspaceSettingsHref(l.kind, 'roles')}>أدوار {workspaceName(true, l)}</Link></>
+            : <>Whoever holds “{own}” is also given “{roleName(false, l)}” in {workspaceName(false, l)}, and loses it with it. <Link className="standard-link text-earth" to={workspaceSettingsHref(l.kind, 'roles')}>{workspaceName(false, l)} roles</Link></>}
         </span>
       ))}
     </p>
@@ -47,8 +47,8 @@ export function FollowsLine({ isAr, link }: { isAr: boolean; link: RoleLink | un
   return (
     <p className="text-xs bg-copper/5 border border-copper/20 text-charcoal rounded-xl px-3 py-2 mb-3">
       {isAr
-        ? <>يتبع هذا الدور دور «{roleName(true, link)}» في {workspaceName(true, link)}: يُمنح لمن يُمنح ذلك الدور ويُسحب معه. غيّر أعضاءه من <Link className="underline text-earth" to={workspaceSettingsHref(link.kind, 'people')}>أعضاء {workspaceName(true, link)}</Link>.</>
-        : <>This role follows “{roleName(false, link)}” in {workspaceName(false, link)}: it is given and taken away with that role. Change its members in <Link className="underline text-earth" to={workspaceSettingsHref(link.kind, 'people')}>{workspaceName(false, link)} members</Link>.</>}
+        ? <>يتبع هذا الدور دور «{roleName(true, link)}» في {workspaceName(true, link)}: يُمنح لمن يُمنح ذلك الدور ويُسحب معه. غيّر أعضاءه من <Link className="standard-link text-earth" to={workspaceSettingsHref(link.kind, 'people')}>أعضاء {workspaceName(true, link)}</Link>.</>
+        : <>This role follows “{roleName(false, link)}” in {workspaceName(false, link)}: it is given and taken away with that role. Change its members in <Link className="standard-link text-earth" to={workspaceSettingsHref(link.kind, 'people')}>{workspaceName(false, link)} members</Link>.</>}
     </p>
   );
 }

@@ -434,7 +434,7 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
           <Figure label={t('Used', 'المستخدم')} value={money(data.used_sar)} strong wide />
           <Figure label={t('Included in the plan', 'المشمول في الباقة')} value={money(data.allowance_sar)} />
           {data.is_current && !wallet && <Figure label={t('Ceiling', 'السقف')} value={money(data.ceiling_sar)} note={ceilingNote}
-            action={postpaid && data.can_manage && data.settings ? <button type="button" className="inline-flex min-h-11 min-w-11 items-center justify-center text-base font-bold text-(--standard-earth) underline underline-offset-2" aria-label={t('Change the ceiling', 'تعديل السقف')} onClick={raiseCeiling}>{t('Change', 'تعديل')}</button> : undefined} />}
+            action={postpaid && data.can_manage && data.settings ? <button type="button" className="inline-flex min-h-11 min-w-11 items-center justify-center text-base font-bold text-(--standard-earth) standard-link" aria-label={t('Change the ceiling', 'تعديل السقف')} onClick={raiseCeiling}>{t('Change', 'تعديل')}</button> : undefined} />}
           {data.is_current && <Figure label={wallet ? t('Available in the wallet', 'المتاح في المحفظة') : t('Left this month', 'المتبقي هذا الشهر')} value={money(data.remaining_sar)} />}
           {!data.is_current && <Figure label={t('Beyond the allowance', 'بعد المشمول')} value={money(data.over_sar)} />}
         </div>
@@ -556,7 +556,7 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
               {!m.closed && <span className="text-sm text-charcoal/70">· {t('open', 'مفتوح')}</span>}
             </span>
             {m.invoice ? <span className="flex flex-wrap items-center gap-2">
-              <Link to={`/settings/ai-usage/invoice/${m.invoice.id}`} className="text-(--standard-earth) font-bold underline underline-offset-2 inline-flex min-h-11 items-center gap-2">
+              <Link to={`/settings/ai-usage/invoice/${m.invoice.id}`} className="text-(--standard-earth) font-bold standard-link inline-flex min-h-11 items-center gap-2">
                 <FileText size={20} /><bdi>{m.invoice.number}</bdi></Link>
               <span className="text-sm whitespace-nowrap"><bdi>{money(m.invoice.total_sar)}</bdi> · {m.invoice.status === 'paid'
                 ? t('paid', 'مدفوعة') : String(m.invoice.due_on) < today

@@ -137,13 +137,13 @@ export default function AiInvoicePage({ api = aiUsageApi }: { api?: AiUsageApi }
                 ? t('The linked tax invoice is cancelled, with the credit-note evidence below.', 'الفاتورة الضريبية المرتبطة ملغاة، ودليل إشعار الائتمان موضح أدناه.')
                 : t('This AI invoice was voided. A tax invoice is linked, but no credit note is recorded, so its tax correction evidence is missing.', 'أُلغيت فاتورة الذكاء الاصطناعي هذه. توجد فاتورة ضريبية مرتبطة، لكن لم يُسجل إشعار ائتمان، ولذلك يفتقر تصحيحها الضريبي إلى الدليل.')}
             </p>
-            : <p className="text-sm mb-5"><a href={inv.connector_url ?? undefined} target="_blank" rel="noreferrer" className="text-copper font-bold underline">{t('Open the tax invoice from the invoicing system', 'فتح الفاتورة الضريبية من نظام الفوترة')}</a></p>
+            : <p className="text-sm mb-5"><a href={inv.connector_url ?? undefined} target="_blank" rel="noreferrer" className="text-copper font-bold standard-link">{t('Open the tax invoice from the invoicing system', 'فتح الفاتورة الضريبية من نظام الفوترة')}</a></p>
           : <p className="text-sm rounded-xl border border-amber-200 bg-amber-50 text-amber-900 px-4 py-3 mb-5">
             {t('This is Wassel\'s invoice for your AI use. It is not a ZATCA tax invoice: the tax invoice follows from Wassel\'s invoicing system.',
               'هذه فاتورة وصل لاستخدامكم الذكاء الاصطناعي، وليست فاتورة ضريبية معتمدة من هيئة الزكاة والضريبة والجمارك؛ تتبعها الفاتورة الضريبية من نظام فوترة وصل.')}
           </p>}
         {inv.credit_note_ref && <p className="text-sm rounded-xl border border-sand/60 bg-cream px-4 py-3 mb-5">
-          {t('Credit note', 'إشعار ائتمان')}: <bdi>{inv.credit_note_ref}</bdi>{inv.credit_note_url && <> · <a href={inv.credit_note_url} target="_blank" rel="noreferrer" className="text-copper font-bold underline">{t('Open the credit note', 'فتح إشعار ائتمان')}</a></>}
+          {t('Credit note', 'إشعار ائتمان')}: <bdi>{inv.credit_note_ref}</bdi>{inv.credit_note_url && <> · <a href={inv.credit_note_url} target="_blank" rel="noreferrer" className="text-copper font-bold standard-link">{t('Open the credit note', 'فتح إشعار ائتمان')}</a></>}
           {creditNoteTime && <> · {t(`Recorded ${creditNoteTime}`, `سُجل في ${creditNoteTime}`)}</>}
         </p>}
         {inv.status === 'void' && <p role="status" className="text-sm rounded-xl border border-red-200 bg-red-50 text-red-800 px-4 py-3 mb-5">

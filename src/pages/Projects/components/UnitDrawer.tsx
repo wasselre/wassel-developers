@@ -351,7 +351,7 @@ function UnitDrawerForScope({ unit, projectName, isAr, project, chatPdf, onSaveT
             <Row label={isAr ? 'البلك' : 'Block'} value={unit.block ?? DASH} />
             <Row label={isAr ? 'عرض الشارع' : 'Street width'} value={unit.streetWidth ?? DASH} />
             {unit.locationLink && (
-              <a href={unit.locationLink} target="_blank" rel="noreferrer" className="text-copper hover:underline text-sm inline-flex items-center gap-1 mt-1">
+              <a href={unit.locationLink} target="_blank" rel="noreferrer" className="text-copper standard-link text-sm inline-flex items-center gap-1 mt-1">
                 <ExternalLink size={13} /> {isAr ? 'فتح الموقع' : 'Open location'}
               </a>
             )}
@@ -363,12 +363,12 @@ function UnitDrawerForScope({ unit, projectName, isAr, project, chatPdf, onSaveT
               <h3 className="text-xs font-bold uppercase tracking-wide text-copper mb-1">{isAr ? 'المستندات' : 'Documents'}</h3>
               <div className="space-y-1">
                 {unit.unitBrochure && (
-                  <a href={unit.unitBrochure} target="_blank" rel="noreferrer" className="text-copper hover:underline text-sm inline-flex items-center gap-1">
+                  <a href={unit.unitBrochure} target="_blank" rel="noreferrer" className="text-copper standard-link text-sm inline-flex items-center gap-1">
                     <FileText size={13} /> {isAr ? 'بروشور الوحدة' : 'Unit brochure'}
                   </a>
                 )}
                 {unit.projectBrochure && (
-                  <a href={unit.projectBrochure} target="_blank" rel="noreferrer" className="text-copper hover:underline text-sm flex items-center gap-1">
+                  <a href={unit.projectBrochure} target="_blank" rel="noreferrer" className="text-copper standard-link text-sm flex items-center gap-1">
                     <FileText size={13} /> {isAr ? 'بروشور المشروع' : 'Project brochure'}
                   </a>
                 )}

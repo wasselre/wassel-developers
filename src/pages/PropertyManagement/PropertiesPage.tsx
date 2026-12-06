@@ -129,7 +129,7 @@ export default function PropertiesPage() {
       backLabel={t('رجوع إلى المبنى', 'Back to the building')} crumbs={[crumbsHome]} onSaved={() => setSaved(`building:${openBuilding}`)} />;
   }
   if (editing === 'unit' && openUnit) {
-    return <UnitEditForm key={openUnit} id={openUnit} fallbackHref={recordHref({ unit: openUnit })}
+    return <UnitEditForm key={openUnit} id={openUnit} fallbackHref={recordHref({ unit: openUnit, ...(params.get('from') ? { from: params.get('from')! } : {}) })}
       backLabel={t('رجوع إلى الوحدة', 'Back to the unit')} crumbs={[crumbsHome]} onSaved={() => setSaved(`unit:${openUnit}`)} />;
   }
   if (openUnit) {
@@ -139,7 +139,7 @@ export default function PropertiesPage() {
       fallbackHref={fromBuilding ? recordHref({ building: fromBuilding }) : fallbackHref}
       backLabel={fromBuilding ? t('رجوع إلى المبنى', 'Back to the building') : backLabel}
       onChanged={() => void portfolio.reload()} notice={notice && <NoticeLine notice={notice} onClose={() => setNotice(null)} />}
-      saved={saved === `unit:${openUnit}`} onEdit={() => open({ unit: openUnit, edit: 'unit' })} />;
+      saved={saved === `unit:${openUnit}`} onEdit={() => open({ unit: openUnit, edit: 'unit', ...(fromBuilding ? { from: fromBuilding } : {}) })} />;
   }
   if (openBuilding && !adding) {
     return <BuildingRecord key={openBuilding} id={openBuilding} fallbackHref={fallbackHref} backLabel={backLabel} saved={saved === `building:${openBuilding}`}

@@ -133,8 +133,10 @@ export function BuildingsList({ fallbackHref, notice, onAdd, onOpenUnits, onOpen
     // On a phone card late rent is the card's number: the amount that put the building first (UI-R1-10).
     ...(data?.can.money ? [{ key: 'late', label: t('الإيجار المتأخر', 'Late rent'), kind: 'money' as const, phone: 'number' as const,
       value: (r: Row) => Number(r.b.late?.amount ?? 0),
+      // A phone card's number is the amount alone (its days are in the red reason line), and nothing when none is late.
       render: (r: Row) => (r.b.late && Number(r.b.late.amount) > 0
-        ? <span className="pm-props__danger-text"><Num>{lateWords(r.b.late, isAr)}</Num></span> : <span>—</span>) }] : []),
+        ? <span className="pm-props__danger-text"><Num>{narrow ? money(Number(r.b.late.amount), isAr ? 'ar' : 'en') : lateWords(r.b.late, isAr)}</Num></span>
+        : narrow ? null : <span>—</span>) }] : []),
   ];
 
   const late = data?.totals.late;

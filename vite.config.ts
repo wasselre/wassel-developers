@@ -129,8 +129,13 @@ export default defineConfig(({ command, mode }) => {
   }
   const apiProxy = '';
   const localApis = (devEnv.WASSEL_DEV_LOCAL_API ?? '').split(',').map((s) => s.trim()).filter((s) => /^[a-z0-9/-]+$/i.test(s));
+  // The cloud checks run several rendered checks at once (scripts/ci/screens.mjs). Each check's Vite then keeps its
+  // prebundled dependencies in its own folder, so one server optimising again never changes another's files. Unset
+  // (every local run and the build): Vite's own default.
+  const designCacheDir = command === 'serve' ? process.env.DESIGN_VITE_CACHE_DIR?.trim() : '';
   return {
   customLogger: command === 'serve' ? designCheckLogger(process.env.DESIGN_VITE_LOG?.trim()) : undefined,
+  ...(designCacheDir ? { cacheDir: designCacheDir } : {}),
   plugins: [react(), ...(localApis.length ? [localApiPlugin(localApis, devEnv)] : [])],
   // Honor an assigned PORT (Claude preview tooling / parallel worktree dev
   // servers all sharing one machine) — falls back to the historical fixed

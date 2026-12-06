@@ -1,17 +1,65 @@
-# PROBE (temporary): what a trigger checkout holds.
+# The full checks of a feature branch, in Google Cloud instead of on a person's computer (docs/deployment.md,
+# "Checks in Cloud Build"). Trigger wassel-developers-checks (wassel-ksa-shared, me-central2) runs this on every push to
+# a claude/ or codex/ branch, as the service account `checks`, which can write its build logs and nothing else: no
+# secret, no deploy, no database. The result shows on the GitHub commit as "wassel-developers-checks
+# (wassel-ksa-shared)"; scripts/ship.mjs and the locked release wait for it on the exact commit before pushing main.
+# A feature branch never deploys.
+#
+# It runs the same checks as `node scripts/verify.mjs --full`, on the repo's made-up project (.env.example, as every
+# session's .env.local): verify.mjs itself runs every check but the screen checks, and scripts/ci/screens.mjs runs every
+# screen check (scripts/product/rendered/*.mjs) through the same runner, several at a time. Nothing is skipped or
+# loosened; both steps must pass.
+#
+#   gcloud builds submit --region=me-central2 --project=wassel-ksa-shared --config=cloudbuild/checks.yaml \
+#     --service-account=projects/wassel-ksa-shared/serviceAccounts/checks@wassel-ksa-shared.iam.gserviceaccount.com
+#   (a hand run of the working folder; the trigger is the normal way)
 options:
+  # 32 cores: the tests, the typecheck, the build and several screen checks run side by side.
   machineType: E2_HIGHCPU_32
   logging: CLOUD_LOGGING_ONLY
-timeout: 600s
+  env:
+    - CI=true
+    - FORCE_COLOR=0
+timeout: 3600s
 steps:
-  - id: probe
+  # The image matches the repo's playwright-core (package-lock.json), so its Chromium is the one the checks expect.
+  - id: setup
     name: mcr.microsoft.com/playwright:v1.63.0-noble
     entrypoint: bash
     args:
-      - -c
+      - -ceu
       - |
-        set -x
-        node --version; npm --version; which git || echo "no git"; nproc; free -m; df -h /workspace /tmp
-        ls -la /workspace | head; ls /ms-playwright || true
-        git rev-parse --is-shallow-repository; git log --oneline -3; git remote -v; git branch -a; git config --list | grep -v token | head -20
-        echo "COMMIT_SHA=$COMMIT_SHA BRANCH_NAME=$BRANCH_NAME REF_NAME=$REF_NAME"
+        started=$$(date +%s)
+        cp .env.example .env.local
+        # verify.mjs compares the branch with main (merge base: whitespace, changed files). The trigger's checkout has
+        # one commit; fetch main and enough history, with the build's own read access to this repository.
+        git fetch -q --no-tags --depth=400 origin +refs/heads/main:refs/remotes/origin/main
+        git fetch -q --no-tags --deepen=400 origin "$COMMIT_SHA"
+        if ! git merge-base origin/main HEAD > /dev/null; then git fetch -q --no-tags --unshallow origin; fi
+        echo "merge base with main: $$(git merge-base origin/main HEAD)"
+        echo "fetched in $$(( $$(date +%s) - started )) s"
+        (npm ci --no-audit --no-fund > /tmp/npm-root.log 2>&1 || { tail -40 /tmp/npm-root.log; exit 1; }) &
+        root=$$!
+        (npm ci --prefix worker --no-audit --no-fund > /tmp/npm-worker.log 2>&1 || { tail -40 /tmp/npm-worker.log; exit 1; }) &
+        worker=$$!
+        wait $$root
+        wait $$worker
+        echo "setup done in $$(( $$(date +%s) - started )) s"
+
+  - id: verify
+    name: mcr.microsoft.com/playwright:v1.63.0-noble
+    waitFor: [setup]
+    entrypoint: bash
+    env:
+      - VERIFY_TEST_WORKERS=10
+    args:
+      - -ceu
+      - node scripts/verify.mjs --full --skip "design screens"
+
+  - id: screens
+    name: mcr.microsoft.com/playwright:v1.63.0-noble
+    waitFor: [setup]
+    entrypoint: bash
+    args:
+      - -ceu
+      - node scripts/ci/screens.mjs --jobs 10

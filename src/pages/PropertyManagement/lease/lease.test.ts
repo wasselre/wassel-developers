@@ -67,7 +67,10 @@ describe('rent schedule rows (change 5)', () => {
 
 describe('lease from a vacant unit (change 7) and links', () => {
   it('shows the end date as start plus months', () => {
-    expect(leaseEndDay('2026-12-10', '12')).toBe('2027-12-10');
+    expect(leaseEndDay('2026-12-10', '12')).toBe('2027-12-09');
+    // Like Postgres: 31 Jan + 1 month is 28 Feb, so the last day is 27 Feb.
+    expect(leaseEndDay('2026-01-31', '1')).toBe('2026-02-27');
+    expect(leaseEndDay('2026-03-01', '12')).toBe('2027-02-28');
     expect(leaseEndDay('2026-12-10', '0')).toBe('');
     expect(leaseEndDay('', '12')).toBe('');
   });

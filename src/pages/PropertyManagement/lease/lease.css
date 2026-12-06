@@ -56,3 +56,26 @@
   font-size: var(--standard-text-16);
   font-weight: var(--standard-weight-medium);
 }
+
+/* A name that opens its record: a full tap target without changing the line's look. */
+.pm-record-link {
+  display: inline-flex;
+  min-height: 40px;
+  align-items: center;
+  color: var(--standard-earth);
+  font-weight: var(--standard-weight-medium);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.pm-record-link:focus-visible {
+  outline: 2px solid var(--standard-copper);
+  outline-offset: 2px;
+}
+
+@media (max-width: 767px) {
+  .pm-record-link {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

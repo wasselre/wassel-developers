@@ -131,12 +131,13 @@ export interface StageStripStep {
  * P12 with the work in it, for a record whose fixed stages each carry a control (a lease: draft → approved → active →
  * move-out → settlement; a repair). Every stage is always shown: done stages ticked, the current one framed with its
  * action, later ones grey with what they wait for. Statuses and permissions stay the caller's; this only lays them out.
- * On a phone the stages stack, one row each.
+ * Each stage is a row (name, status, control); side by side only when there is room for every control's words.
  */
 export function StageStrip({ steps, current, label, className = '' }: { steps: readonly StageStripStep[]; current: number; label: string; className?: string }) {
   const language = useStandardLanguage();
   return (
-    <ol className={`standard-stage-strip ${className}`.trim()} aria-label={label} dir={standardDirection(language)} style={{ ['--standard-stage-steps' as string]: steps.length }}>
+    <div className={`standard-stage-strip-frame ${className}`.trim()} dir={standardDirection(language)}>
+    <ol className="standard-stage-strip" aria-label={label} style={{ ['--standard-stage-steps' as string]: steps.length }}>
       {steps.map((step, index) => {
         const state = index < current ? 'done' : index === current ? 'current' : 'later';
         return (
@@ -152,5 +153,6 @@ export function StageStrip({ steps, current, label, className = '' }: { steps: r
         );
       })}
     </ol>
+    </div>
   );
 }

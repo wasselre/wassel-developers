@@ -1,6 +1,6 @@
 /** Change 3: the lease's stages, always all shown, each holding its original commands (P12, W7, P1.2). */
 import type {ReactNode} from 'react';
-import {Link} from 'react-router-dom';
+import {RecordLink} from './RecordLink';
 import type {Row} from '@/lib/propertyManagement/api';
 import {StageStrip,type StageStripStep} from '@/components/ui/standard/StageBar';
 import {Button} from '@/components/ui/standard/Button';
@@ -20,18 +20,19 @@ function useStageStatus(row:Row){
   approved:ejar?<span>{t('رقم إيجار','Ejar number')} <bdi>{String(ejar.number)}</bdi></span>:null,
   active:<>{!!row.starts_on&&<span>{t('يبدأ','Starts')} {pmDay(row.starts_on,language)}</span>}{inInspection&&!row.moved_in_at&&<span>{t('فحص الاستلام','Move-in inspection')}: {inspection(inInspection)}</span>}{!!row.moved_in_at&&<span>{t('سكن في','Moved in')} {pmDay(row.moved_in_at,language)}</span>}</>,
   moveout:<>{!!row.ended_on&&<span>{word(LEASE_STATUS,String(row.status),language==='ar')} {pmDay(row.ended_on,language)}</span>}{!!row.moved_out_at&&<span>{t('خرج في','Moved out')} {pmDay(row.moved_out_at,language)}</span>}</>,
-  settlement:<>{outInspection&&<span>{t('فحص التسليم','Move-out inspection')}: {inspection(outInspection)}</span>}{!!row.moved_out_at&&<Link to={rentLeaseHref(String(row.id))}>{t('التأمين والتسوية في الإيجارات','Deposit and settlement in Rent')}</Link>}</>,
+  settlement:<>{outInspection&&<span>{t('فحص التسليم','Move-out inspection')}: {inspection(outInspection)}</span>}{!!row.moved_out_at&&<RecordLink to={rentLeaseHref(String(row.id))}>{t('التأمين والتسوية في الإيجارات','Deposit and settlement in Rent')}</RecordLink>}</>,
  } satisfies Record<LeaseStageKey,ReactNode>;
 }
 
-export function LeaseStageStrip({row,frozen,pending,onAction}:{row:Row;frozen:boolean;pending:(kind:LeaseAction)=>boolean;onAction:(kind:LeaseAction)=>void}){
+export function LeaseStageStrip({row,frozen,busy=false,pending,onAction}:{row:Row;frozen:boolean;/** A command's dialog is open: the page keeps no main button behind it (P1.2). */busy?:boolean;pending:(kind:LeaseAction)=>boolean;onAction:(kind:LeaseAction)=>void}){
  const {t,isAr}=usePmText(),index=leaseStageIndex(row),status=useStageStatus(row);
  if(index===null)return <StatusChip tone="quiet">{word(LEASE_STATUS,String(row.status),isAr)}</StatusChip>;
- const main=frozen?null:leaseMainAction(row),stages=leaseStages(row);
+ const main=frozen||busy?null:leaseMainAction(row),stages=leaseStages(row);
  const steps:StageStripStep[]=stages.map((stage,at)=>{
   // Later stages show their first command, grey, with what it waits for; the current stage shows all of its own.
-  const shown=at<index?[]:at===index?stage.actions:stage.actions.slice(0,1);
-  const buttons=shown.map(action=>{const check=pending(action.kind),usable=!frozen&&(action.available||check);return <Button key={action.kind} tone={action.kind===main&&!check?'main':action.kind==='version_reject'?'quiet':'secondary'} disabledReason={usable?undefined:frozen?t('أعد قراءة العقد أولاً.','Read the lease again first.'):t(...action.waiting!)} onClick={()=>onAction(action.kind)}>{check?t('التحقق من الإجراء السابق','Check the earlier action')+': ':''}{t(...LEASE_ACTION_WORDS[action.kind])}</Button>;});
+  // After a confirmed action no command shows until the lease is read again (no stale write entry point).
+  const shown=frozen||at<index?[]:at===index?stage.actions:stage.actions.slice(0,1);
+  const buttons=shown.map(action=>{const check=pending(action.kind),usable=action.available||check;return <Button key={action.kind} tone={action.kind===main&&!check?'main':action.kind==='version_reject'?'quiet':'secondary'} disabledReason={usable?undefined:t(...action.waiting!)} onClick={()=>onAction(action.kind)}>{check?t('التحقق من الإجراء السابق','Check the earlier action')+': ':''}{t(...LEASE_ACTION_WORDS[action.kind])}</Button>;});
   return {key:stage.key,name:t(...stage.name),status:status[stage.key],action:buttons.length?<>{buttons}</>:undefined};
  });
  return <StageStrip label={t('مراحل العقد','Lease stages')} current={index} steps={steps}/>;

@@ -3,7 +3,6 @@
  * and latest payments. Read only; every name opens its record. app_pm_tenant_page (pm.parties.tenant_page).
  */
 import {useContext} from 'react';
-import {Link} from 'react-router-dom';
 import type {Row} from '@/lib/propertyManagement/api';
 import {sar} from '@/lib/commerce/format';
 import {LEASE_STATUS,METHODS,RECEIPT_STATUS,word} from '@/lib/propertyManagement/labels';
@@ -23,9 +22,9 @@ export function TenantPage({party}:{party:string}){
  const leases=((data?.leases??[]) as Row[]).map(l=>({...l,id:String(l.id)}) as Row & {id:string}),receipts=((data?.receipts??[]) as Row[]).map(r=>({...r,id:String(r.id)}) as Row & {id:string});
  return <>{read.error&&data&&<RevealedFailureBanner placement="in-place" message={read.error+t(' آخر قراءة ظاهرة.',' The last read is shown.')} attempt={1} onRetry={read.retry}/>}
  <ScreenState status={data?'ready':read.error?pmNoAccess(read.error)?'no-access':'failed':'loading'} loading={{variant:'record-body'}} noAccess={{message:t('تحتاج صلاحية فتح صفحة المستأجر.','You need the permission to open the tenant page.')}} failed={{message:read.error,onRetry:read.retry}}>
-  <PmCard title={t('عقوده','Leases')}>{can.leasing?<DataList<Row & {id:string}> rows={leases} limit={Math.max(leases.length,1)} getHref={l=>leaseHref(l.id)} empty={{text:t('لا توجد عقود لهذا الشخص.','This person has no leases.')}} columns={[
+  <PmCard title={t('عقوده','Leases')}>{can.leasing?<DataList<Row & {id:string}> rows={leases} limit={Math.max(leases.length,1)} getHref={l=>leaseHref(l.id)} rowActionsLabel={t('روابط العقد','Lease links')} rowActions={l=>l.pm_unit_id?[{key:'unit',label:t('فتح الوحدة','Open the unit'),href:unitHref(String(l.pm_unit_id))}]:[]} empty={{text:t('لا توجد عقود لهذا الشخص.','This person has no leases.')}} columns={[
    {key:'number',label:t('العقد','Lease'),kind:'text',primary:true,phone:'title',render:l=><bdi>{String(l.number??'')}</bdi>},
-   {key:'unit',label:t('الوحدة','Unit'),kind:'text',phone:'fact',render:l=>l.pm_unit_id?<Link to={unitHref(String(l.pm_unit_id))}>{String(l.unit??'')}</Link>:String(l.unit??'—')},
+   {key:'unit',label:t('الوحدة','Unit'),kind:'text',phone:'fact',value:l=>String(l.unit??'—')},
    {key:'building',label:t('المبنى','Building'),kind:'text',phone:'fact',value:l=>{const b=l.building as Row|null;return b?String(isAr?b.name:b.name_en):'—';}},
    {key:'role',label:t('الصفة','Role'),kind:'text',phone:'fact',value:l=>t(...(ROLE_WORDS[String(l.role)]??[String(l.role),String(l.role)]))},
    {key:'starts_on',label:t('المدة','Period'),kind:'text',phone:'fact',render:l=><>{pmDay(l.starts_on,language)} – {pmDay(l.ends_on,language)}</>},

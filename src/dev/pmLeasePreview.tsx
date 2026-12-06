@@ -1,0 +1,144 @@
+/**
+ * Disposable local QA (dev only) for the lease, tenant and owner pages and the lease from a vacant unit (prototype 3):
+ * synthetic data, no backend. The rules themselves are checked on the real migrations in
+ * scripts/test-pm-lease-pages-database.mjs; scripts/product/rendered/pm-lease.mjs drives this page.
+ *
+ * ?view=lease&id=la|ld|lp (active, draft, approved)   ?view=person&id=pt|po|pb   ?view=vacant&unit=u2|u3
+ * &lang=en  &fail=lease|schedule|tenant|owner|prefill|send  &slow=schedule|tenant|owner|prefill  &deny=<key>,<key>
+ * &empty=1 (a tenant with no leases, an owner with no units)  &rent=0 (rent switched off)
+ */
+import {createRoot} from 'react-dom/client';
+import {MemoryRouter} from 'react-router-dom';
+import {useAppStore} from '@/stores/appStore';
+import {useAccessStore} from '@/lib/access/useAccess';
+import type {GrantScope, MyAccess} from '@/lib/access/types';
+import {PmApiContext, type PmApi, type Row} from '@/lib/propertyManagement/api';
+import {EjarApiContext, type EjarApi} from '@/lib/propertyManagement/ejar';
+import {PmPapersContext, type PmPapersApi} from '@/pages/PropertyManagement/papersDesign';
+import {TaskPageBoundary} from '@/components/ui/standard/TaskPageHost';
+import {LeaseRecord} from '@/pages/PropertyManagement/LeaseRecord';
+import PeoplePage from '@/pages/PropertyManagement/PeoplePage';
+import {VacantLeaseTask} from '@/pages/PropertyManagement/lease/VacantLeaseTask';
+import {LeasePagesApiContext, type LeasePagesApi} from '@/pages/PropertyManagement/lease/leasePagesApi';
+import '@/index.css';
+import '@/lib/i18n';
+import '@/components/ui/standard/tokens.css';
+import '@/pages/PropertyManagement/standardPm.css';
+
+const params = new URLSearchParams(window.location.search);
+const view = params.get('view') ?? 'lease';
+const fail = new Set((params.get('fail') ?? '').split(',').filter(Boolean));
+const slow = new Set((params.get('slow') ?? '').split(',').filter(Boolean));
+const deny = new Set((params.get('deny') ?? '').split(',').filter(Boolean));
+const empty = params.get('empty') === '1';
+const rentOn = params.get('rent') !== '0';
+const ME = 'qa-user';
+const TODAY = '2026-12-06';
+const day = (n: number) => new Date(Date.parse(TODAY + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+const calls: { name: string; args: unknown[] }[] = [];
+(window as unknown as { pmLeaseCalls: typeof calls }).pmLeaseCalls = calls;
+const wait = <T,>(name: string, value: () => T): Promise<T> => {
+  calls.push({ name, args: [] });
+  if (slow.has(name)) return new Promise(() => undefined);
+  if (fail.has(name)) return Promise.reject(new Error('SYNTHETIC network failure'));
+  return new Promise((resolve, reject) => setTimeout(() => { try { resolve(value()); } catch (error) { reject(error); } }, 60));
+};
+
+const KEYS = ['pm.today.view', 'pm.properties.view', 'pm.parties.view', 'pm.parties.manage', 'pm.agreements.view', 'pm.leasing.view', 'pm.leasing.manage',
+  'pm.leases.approve', 'pm.ejar.record', 'pm.inspections.manage', 'pm.rent.view', 'pm.rent.record', 'pm.rent.verify', 'pm.finance.view', 'pm.finance.settle',
+  'pm.history.view', 'pm.papers.view', 'pm.leases.schedule_view', 'pm.parties.tenant_page', 'pm.parties.owner_page', 'pm.leasing.request_from_unit'].filter((k) => !deny.has(k));
+useAccessStore.setState({ me: { user_id: ME, is_owner: false, kinds: [], model_grants: [], workspaces: [{ id: 'pmw', kind: 'property', name_en: 'Property management',
+  name_ar: 'إدارة الأملاك', member: true, can_configure: true, permissions: Object.fromEntries(KEYS.map((k) => [k, 'all' as GrantScope])) }] } as MyAccess, status: 'ready', error: '' });
+useAppStore.setState({ initialized: true, currentUserId: ME, language: params.get('lang') === 'en' ? 'en' : 'ar',
+  users: [{ id: ME, name_ar: 'مدير الأملاك (تجربة)', name_en: 'Property manager (QA)', profile_id: 'qa', is_active: true }],
+  profiles: [{ id: 'qa', name: 'QA', is_admin: false, permissions: {} }] } as never);
+
+const can = { manage: KEYS.includes('pm.leasing.manage'), approve: KEYS.includes('pm.leases.approve'), ejar: KEYS.includes('pm.ejar.record'), inspect: KEYS.includes('pm.inspections.manage') };
+const tenants = [{ id: 'pt', name: 'مستأجر تجريبي SYNTHETIC', role: 'tenant', phone: '0500000101' }];
+const version = (status: string, n = 1): Row => ({ id: 'v' + n, version_no: n, status, starts_on: day(-35), ends_on: day(330), annual_rent: 96000, payment_cycle: 'monthly',
+  deposit: 5000, service_charge: 0, vat_percent: 0, created_by: ME });
+const LEASES = {
+  la: { id: 'la', number: 'L-SYN-1', status: 'active', pm_unit_id: 'u1', unit: 'برج تجريبي · 101', starts_on: day(-35), ends_on: day(330), tenants,
+    current: version('approved'), versions: [version('approved')], ejar: { number: 'EJ-SYN-77', source: 'typed', entered_by: { id: ME, name: 'QA' }, entered_at: day(-36) },
+    moved_in_at: day(-34), inspections: [{ id: 'i1', kind: 'move_in', status: 'completed', started_at: day(-35) }], unit_states: { occupancy: 'occupied', keys_with: 'tenant', readiness: 'inspection_required', marketing: 'withdrawn' }, can },
+  ld: { id: 'ld', number: 'L-SYN-2', status: 'draft', pm_unit_id: 'u2', unit: 'برج تجريبي · 102', tenants, current: null, versions: [version('draft')], inspections: [],
+    unit_states: { occupancy: 'vacant', keys_with: 'office', readiness: 'ready', marketing: 'published' }, can },
+  lp: { id: 'lp', number: 'L-SYN-3', status: 'approved', pm_unit_id: 'u2', unit: 'برج تجريبي · 102', tenants, current: version('approved'), versions: [version('approved')], inspections: [],
+    unit_states: { occupancy: 'vacant', keys_with: 'office', readiness: 'ready', marketing: 'published' }, can },
+} satisfies Record<string, Row>;
+const dues = Array.from({ length: 12 }, (_, i) => {
+  const due = day(-35 + i * 30), amount = 8000, paid = i < 1 ? 8000 : i === 1 ? 3000 : 0;
+  return { id: 'd' + i, kind: 'rent', period_from: due, period_to: day(-36 + (i + 1) * 30), due_on: due, amount, allocated: paid, left: amount - paid, posted: true, cancelled: false };
+});
+const receipts: Row[] = [
+  { id: 'r1', amount: 8000, received_on: day(-34), method: 'bank_transfer', status: 'verified', reference: 'SYN-1' },
+  { id: 'r2', amount: 3000, received_on: day(-3), method: 'cash', status: 'pending', reference: 'SYN-2' },
+];
+const register = (): Row => {
+  if (!rentOn) throw new Error('rent_off: Rent is not switched on');
+  return { leases: [{ id: 'la', number: 'L-SYN-1', status: 'active', unit: LEASES.la.unit, tenant: tenants[0]?.name, has_schedule: true,
+    balance: { due_now: 13000, overdue: 13000, credit: 0, pending_receipts: 3000 } }], dues, receipts: [...receipts], promises: [], disputes: [],
+    can: { record: KEYS.includes('pm.rent.record'), verify: KEYS.includes('pm.rent.verify') } };
+};
+const PEOPLE = {
+  pt: { id: 'pt', name: 'مستأجر تجريبي SYNTHETIC', name_ar: 'مستأجر تجريبي', name_en: 'SYNTHETIC tenant', phone: '0500000101', roles: ['tenant'], ownership: [], kind: 'person', can: { manage: true } },
+  po: { id: 'po', name: 'مالك تجريبي SYNTHETIC', name_ar: 'مالك تجريبي', name_en: 'SYNTHETIC owner', phone: '0500000102', roles: ['owner'], ownership: [], kind: 'person', can: { manage: true } },
+  pb: { id: 'pb', name: 'مالك ومستأجر SYNTHETIC', name_ar: 'مالك ومستأجر', name_en: 'SYNTHETIC owner and tenant', phone: '0500000103', roles: ['owner', 'tenant'], ownership: [], kind: 'person', can: { manage: true } },
+} satisfies Record<string, Row>;
+const building = { id: 'b1', name: 'برج تجريبي', name_en: 'SYNTHETIC Tower' };
+
+const pmApi = new Proxy({} as PmApi, { get: (_target, name: string) => {
+  const known: Partial<Record<string, (...args: never[]) => Promise<unknown>>> = {
+    lease: (id: string) => wait('lease', () => { const l = (LEASES as Record<string, Row | undefined>)[id]; if (!l) throw new Error('lease_not_found'); return structuredClone(l); }),
+    history: () => wait('history', () => [{ id: 'h1', action: 'lease_started', at: day(-35) + 'T09:00:00Z', actor: { id: ME, name: 'QA' }, reason: null }]),
+    party: (id: string) => wait('party', () => structuredClone((PEOPLE as Record<string, Row | undefined>)[id] ?? null)),
+    parties: (filters: Row) => wait('parties', () => { const q = String(filters?.q ?? '').toLowerCase(); const list = (Object.values(PEOPLE) as Row[]).filter((p) => !q || String(p.name).toLowerCase().includes(q) || String(p.name_en).toLowerCase().includes(q)); return { total: list.length, parties: structuredClone(list), can: { manage: true } }; }),
+    rent: () => wait('rent', register),
+    rentAction: (kind: string, payload: Row) => { calls.push({ name: 'rentAction', args: [kind, payload] }); return wait('rentAction', () => { const id = 'r' + (receipts.length + 1); receipts.unshift({ id, amount: Number(payload.amount), received_on: payload.received_on, method: payload.method, status: 'pending', reference: payload.reference ?? null }); return { id }; }); },
+  };
+  return known[name] ?? (() => Promise.reject(new Error('SYNTHETIC: not in this preview (' + name + ')')));
+} });
+const ejarApi = new Proxy({} as EjarApi, { get: (_t, name: string) => name === 'papers' ? async () => ({ papers: [], can: { attach: false } }) : () => Promise.reject(new Error('SYNTHETIC: not in this preview')) });
+const papersApi: PmPapersApi = { read: async () => [], view: async () => ({ url: '', original_name: '', mime_type: 'text/plain' }), download: async () => ({ url: '' }) };
+const pages: LeasePagesApi = {
+  schedule: (lease) => wait('schedule', () => ({ ...register(), paid: 11000, today: TODAY, lease })),
+  tenantPage: (party) => wait('tenant', () => ({ id: party, name: (PEOPLE as Record<string, Row | undefined>)[party]?.name, roles: (PEOPLE as Record<string, Row | undefined>)[party]?.roles,
+    leases: empty ? [] : [{ ...LEASES.la, role: 'tenant', building, balance: rentOn ? { due_now: 13000, overdue: 13000, credit: 0, pending_receipts: 3000 } : null }],
+    receipts: rentOn ? (empty ? [] : receipts.map((r) => ({ ...r, lease_id: 'la', lease: 'L-SYN-1' }))) : null,
+    can: { leasing: true, money: rentOn, record: rentOn, schedule: true } })),
+  ownerPage: (party) => wait('owner', () => ({ id: party, name: (PEOPLE as Record<string, Row | undefined>)[party]?.name, roles: (PEOPLE as Record<string, Row | undefined>)[party]?.roles,
+    units: empty ? [] : [{ ownership_id: 'o1', pm_unit_id: 'u1', unit: 'برج تجريبي · 101', building, share: 100, since: '2026-01-01', until: null, occupancy: 'occupied', lease_state: 'active' },
+      { ownership_id: 'o2', pm_unit_id: 'u2', unit: 'برج تجريبي · 102', building, share: 50, since: '2026-01-01', until: null, occupancy: 'vacant', lease_state: 'none' }],
+    agreements: empty ? [] : [{ id: 'a1', number: 'MA-SYN-1', status: 'active', starts_on: '2026-01-01', ends_on: null,
+      terms: { fee_basis: 'percent_of_collected', fee_percent: 8, fee_fixed: null, repair_limit: 1500, reserve_amount: 2000, effective_from: '2026-01-01' } }],
+    position: rentOn ? { payable: 18400, uncollected: 13000, reserve: 2000, available: 16400, proposed: 0, settlements_pending: 0 } : null,
+    payouts: rentOn ? [{ id: 's1', amount: 7360, status: 'recorded', proposed_at: day(-20) + 'T10:00:00Z', approved_at: day(-19) + 'T10:00:00Z', paid_on: day(-18), reference: 'PAY-SYN-1' }] : null,
+    can: { properties: true, agreements: true, money: rentOn, settle: rentOn } })),
+  requestPrefill: (unit) => wait('prefill', () => ({ pm_unit_id: unit, unit: unit === 'u3' ? 'برج تجريبي · 103' : 'برج تجريبي · 102', occupancy: unit === 'u3' ? 'occupied' : 'vacant',
+    lease_state: 'none', building, owners: [{ ownership_id: 'o2', party_id: 'po', name: PEOPLE.po.name, share: 100 }], can_sign_leases: true,
+    last_rent: unit === 'u3' ? null : 90000, last_cycle: unit === 'u3' ? null : 'quarterly', open_request: null })),
+  requestFromUnit: (payload) => { calls.push({ name: 'requestFromUnit', args: [payload] }); return wait('send', () => ({ ok: true, id: 'app-syn-1', party_id: payload.party_id })); },
+};
+
+function Screen() {
+  if (view === 'person') {
+    if (!new URLSearchParams(window.location.search).get('pm-people-x-record')) {
+      const url = new URL(window.location.href); url.searchParams.set('pm-people-x-record', params.get('id') ?? 'pt');
+      if (params.get('role')) url.searchParams.set('pm-people-x-role', params.get('role')!);
+      window.history.replaceState(null, '', url);
+    }
+    return <PeoplePage />;
+  }
+  if (view === 'vacant') return <VacantLeaseTask unit={params.get('unit') ?? 'u2'} onClose={() => calls.push({ name: 'close', args: [] })} />;
+  return <LeaseRecord id={params.get('id') ?? 'la'} onClose={() => calls.push({ name: 'close', args: [] })} onChanged={() => undefined} onUnavailable={() => calls.push({ name: 'unavailable', args: [] })} />;
+}
+
+function Preview() {
+  const isAr = useAppStore((s) => s.language) === 'ar';
+  return <div dir={isAr ? 'rtl' : 'ltr'} lang={isAr ? 'ar' : 'en'}>
+    <PmApiContext.Provider value={pmApi}><EjarApiContext.Provider value={ejarApi}><PmPapersContext.Provider value={papersApi}><LeasePagesApiContext.Provider value={pages}>
+      <MemoryRouter initialEntries={['/property-management/leasing']}><TaskPageBoundary><Screen /></TaskPageBoundary></MemoryRouter>
+    </LeasePagesApiContext.Provider></PmPapersContext.Provider></EjarApiContext.Provider></PmApiContext.Provider>
+  </div>;
+}
+createRoot(document.getElementById('root')!).render(<Preview />);

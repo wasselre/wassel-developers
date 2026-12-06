@@ -1,0 +1,347 @@
+#!/usr/bin/env node
+/*
+ * Rendered check for prototype 3 (lease, tenant and owner): the lease page's fixed stage strip and header, the rent
+ * schedule inside the lease, the tenant and owner pages on one person record, and the leasing request from a vacant
+ * unit. Starts its own Vite on a free 127.0.0.1 port, opens design-standard-pm-lease-preview.html (synthetic data, no
+ * backend) at 390×844 and 1366×900 in Arabic and English, and checks: one main button, tap sizes (44 on a phone, 40 on
+ * a computer), no sideways scroll, contrast and text size, no cut-off chips or buttons, no browser dropdown or date box,
+ * Latin digits, no request to another origin, /api or /rest; the five stages always shown with one current; the
+ * schedule in date order with days late; the role tab surviving a reload; the request sent exactly once; and the
+ * loading, failed, empty, no-access and rent-off states. PM_LEASE_PHONE_WIDTH changes the phone width. Exits 1 on failure.
+ */
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { chromium } from 'playwright-core';
+import { freePort, openSteadyPage, settle } from '../check-design-rendered.mjs';
+
+const root = fileURLToPath(new URL('../../..', import.meta.url));
+const PREVIEW = '/design-standard-pm-lease-preview.html';
+const SOURCE = '/src/dev/pmLeasePreview.tsx';
+const PHONE = Number(process.env.PM_LEASE_PHONE_WIDTH || process.env.DESIGN_PHONE_WIDTH || 390);
+const isPhone = (width) => width < 768;
+
+function browserExecutable() {
+  const configured = process.env.DESIGN_BROWSER_EXE || process.env.REVIEW_BROWSER_EXE;
+  if (configured) return configured;
+  return [
+    chromium.executablePath(),
+    '/Applications/Chromium.app/Contents/MacOS/Chromium',
+    '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+    '/usr/bin/microsoft-edge',
+    '/usr/bin/google-chrome',
+  ].find((candidate) => candidate && existsSync(candidate)) || null;
+}
+
+async function servesPreview(url) {
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(1500) });
+    return response.ok && (await response.text()).includes(SOURCE);
+  } catch {
+    return false;
+  }
+}
+
+async function startServer() {
+  const port = await freePort();
+  const origin = `http://127.0.0.1:${port}`;
+  const child = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--config', 'src/dev/screens/property/vite.config.mjs', '--host', '127.0.0.1', '--port', String(port), '--strictPort'],
+    { cwd: root, stdio: 'ignore', env: { ...process.env, FORCE_COLOR: '0' } });
+  let spawnError = null;
+  child.once('error', (error) => { spawnError = error; });
+  const deadline = Date.now() + 30000;
+  while (Date.now() < deadline) {
+    if (spawnError) { child.kill('SIGTERM'); throw spawnError; }
+    if (child.exitCode !== null) throw new Error(`Vite exited with code ${child.exitCode}`);
+    if (await servesPreview(`${origin}${PREVIEW}`)) return { child, origin };
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  child.kill('SIGTERM');
+  throw new Error('Vite did not serve the lease preview within 30 seconds');
+}
+
+async function open(page, origin, width, query) {
+  await page.setViewportSize({ width, height: isPhone(width) ? 844 : 900 });
+  await page.goto(`${origin}${PREVIEW}?${query}`, { waitUntil: 'networkidle' });
+  await page.evaluate(() => document.fonts.ready);
+}
+
+/** Waits until no screen shows its loading shapes (the sample answers in 60 ms). */
+async function ready(page) {
+  await page.waitForFunction(() => ![...document.querySelectorAll('.standard-screen-state')].some((s) => s.getAttribute('data-status') === 'loading'), null, { timeout: 10000 });
+}
+
+/** One main button, tap sizes, no sideways scroll, contrast, text size, cut-off text, native controls and digits. */
+async function checkBasics(page, label, width, expectedMain) {
+  await settle(page, label);
+  const phone = isPhone(width);
+  const mainCount = await page.locator('button[data-tone="main"]:visible').count();
+  if (mainCount !== expectedMain) throw new Error(`${label}: one-main-button found ${mainCount}, expected ${expectedMain}`);
+  const controls = await page.locator('button, a[href], [role="radio"], [role="tab"]').evaluateAll((elements) => elements.flatMap((element) => {
+    const style = getComputedStyle(element);
+    const rect = element.getBoundingClientRect();
+    if (style.display === 'none' || style.visibility === 'hidden' || rect.width === 0 || rect.height === 0) return [];
+    return [{ label: element.getAttribute('aria-label') || element.textContent?.trim().slice(0, 40) || element.tagName, width: rect.width, height: rect.height }];
+  }));
+  const small = controls.filter((c) => c.width < (phone ? 44 : 0) || c.height < (phone ? 44 : 40));
+  if (small.length) throw new Error(`${label}: tap-size ${small.slice(0, 6).map((c) => `${c.label} ${Math.round(c.width)}x${Math.round(c.height)}`).join(', ')}`);
+  const overflow = await page.evaluate(() => ({ page: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth), viewport: window.innerWidth }));
+  if (overflow.page > overflow.viewport) throw new Error(`${label}: no-sideways-scroll ${overflow.page} > ${overflow.viewport}`);
+  const contrast = await page.evaluate(() => {
+    const parse = (value) => { const n = value.match(/[\d.]+/g)?.map(Number) || []; return { r: n[0] || 0, g: n[1] || 0, b: n[2] || 0, a: n.length > 3 ? n[3] : 1 }; };
+    const over = (f, b) => ({ r: f.r * f.a + b.r * (1 - f.a), g: f.g * f.a + b.g * (1 - f.a), b: f.b * f.a + b.b * (1 - f.a), a: 1 });
+    const lum = ({ r, g, b }) => { const c = (v) => { const x = v / 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }; return 0.2126 * c(r) + 0.7152 * c(g) + 0.0722 * c(b); };
+    const visible = (element) => { for (let e = element; e; e = e.parentElement) { const s = getComputedStyle(e); if (s.display === 'none' || s.visibility === 'hidden' || Number(s.opacity) === 0) return false; } return true; };
+    const backgroundFor = (element) => {
+      const layers = [];
+      for (let e = element; e; e = e.parentElement) layers.push(parse(getComputedStyle(e).backgroundColor));
+      let background = { r: 255, g: 255, b: 255, a: 1 };
+      for (const layer of layers.reverse()) if (layer.a > 0) background = over(layer, background);
+      return background;
+    };
+    const scope = document.querySelector('.standard-overlay__surface') || document.body;
+    const failures = [];
+    let checked = 0;
+    const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.nodeValue?.trim();
+      const element = node.parentElement;
+      if (!text || !element || !visible(element) || element.closest('script, style, noscript')) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const rect = range.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) continue;
+      const style = getComputedStyle(element);
+      let opacity = 1;
+      for (let e = element; e; e = e.parentElement) opacity *= Number(getComputedStyle(e).opacity);
+      const background = backgroundFor(element);
+      const fg = parse(style.color);
+      fg.a *= opacity;
+      const ratio = (Math.max(lum(over(fg, background)), lum(background)) + 0.05) / (Math.min(lum(over(fg, background)), lum(background)) + 0.05);
+      const size = parseFloat(style.fontSize);
+      const weight = Number(style.fontWeight) || 400;
+      const required = size >= 24 || (size >= 18.66 && weight >= 700) ? 3 : 4.5;
+      checked += 1;
+      if (size < 13) failures.push({ text: text.slice(0, 40), size });
+      if (ratio + 0.001 < required) failures.push({ text: text.slice(0, 40), ratio: ratio.toFixed(2), required });
+    }
+    return { checked, failures };
+  });
+  if (contrast.failures.length) throw new Error(`${label}: contrast or size ${JSON.stringify(contrast.failures.slice(0, 5))}`);
+  const cut = await page.locator('.standard-status-chip, .standard-button, .standard-stage-strip__step, .pm-lease__title').evaluateAll((elements) => elements
+    .filter((element) => {
+      const rect = element.getBoundingClientRect();
+      if (rect.width === 0) return false;
+      const cell = element.parentElement?.closest('td, th, .standard-data-list__card-fact, .standard-data-list__card-chip, .standard-data-list__card, .standard-stage-strip, .standard-overlay__surface');
+      const outer = cell?.getBoundingClientRect();
+      return element.scrollWidth > element.clientWidth + 1 || (outer && (rect.left < outer.left - 1 || rect.right > outer.right + 1));
+    })
+    .map((element) => element.textContent.trim().slice(0, 40)));
+  if (cut.length) throw new Error(`${label}: cut-off text ${[...new Set(cut)].slice(0, 5).join(' | ')}`);
+  if (await page.locator('select, input[type="date"], input[type="datetime-local"], input[type="time"]').count()) throw new Error(`${label}: a browser dropdown or date box is on the screen`);
+  if (/[٠-٩۰-۹]/.test(await page.locator('body').textContent())) throw new Error(`${label}: Arabic-Indic digits on screen`);
+  return `one-main-button (${expectedMain}), tap-size (${controls.length}), no-sideways-scroll (${overflow.page}/${overflow.viewport}), contrast (${contrast.checked})`;
+}
+
+const calls = (page, name) => page.evaluate((n) => window.pmLeaseCalls.filter((c) => c.name === n), name);
+const words = (lang) => (en, ar) => (lang === 'ar' ? ar : en);
+
+/** Change 3 and 5 on an active lease: five stages, one current, fixed header, schedule in date order with days late. */
+async function checkActiveLease(page, origin, width, lang) {
+  const t = words(lang), label = `pm-lease-active-${width}-${lang}`;
+  await open(page, origin, width, `view=lease&id=la&lang=${lang}`);
+  await ready(page);
+  const steps = page.locator('.standard-stage-strip__step');
+  if (await steps.count() !== 5) throw new Error(`${label}: expected 5 stages, found ${await steps.count()}`);
+  if (await page.locator('.standard-stage-strip__step--current').count() !== 1) throw new Error(`${label}: expected exactly one current stage`);
+  if (await page.locator('.standard-stage-strip__step--done').count() !== 2) throw new Error(`${label}: an active lease has draft and approval done`);
+  const current = await page.locator('.standard-stage-strip__step--current').textContent();
+  if (!current.includes(t('Active', 'ساري'))) throw new Error(`${label}: current stage is not Active: ${current}`);
+  // Later stages say what they wait for and offer no usable button.
+  const later = page.locator('.standard-stage-strip__step--later');
+  for (let i = 0; i < await later.count(); i += 1) {
+    const reason = (await later.nth(i).locator('.standard-button__reason').first().textContent().catch(() => '')) || '';
+    if (!reason.trim()) throw new Error(`${label}: a later stage does not say what it waits for`);
+    if (await later.nth(i).locator('button.standard-button:not([aria-disabled="true"]):not([disabled])').count()) throw new Error(`${label}: a later stage has a usable button`);
+  }
+  for (const name of [t('Change history', 'سجل التغييرات'), t('Amend (new version)', 'تعديل العقد (نسخة جديدة)'), t('Terminate the lease', 'فسخ العقد')]) {
+    if (!(await page.locator('.pm-lease__header').getByRole('button', { name, exact: true }).count())) throw new Error(`${label}: header is missing «${name}»`);
+  }
+  const breadcrumb = page.getByRole('navigation', { name: t('Breadcrumb', 'المسار') });
+  if (!isPhone(width) && !(await breadcrumb.isVisible())) throw new Error(`${label}: breadcrumb not shown on a computer`);
+  // The schedule: every period, in date order, with the late one saying how late.
+  const schedule = page.getByRole('region', { name: t('Rent schedule', 'جدول الدفعات'), exact: true });
+  await schedule.scrollIntoViewIfNeeded();
+  if (!(await schedule.getByText(t('Total: 12', 'المجموع: 12')).count())) throw new Error(`${label}: the schedule does not show all 12 dues`);
+  const lateChip = schedule.locator('.standard-status-chip__late').first();
+  const lateText = (await lateChip.textContent()) || '';
+  if (!(lang === 'ar' ? /متأخرة \d+ (أيام|يوماً)|متأخرة يوم/ : /\d+ days? late/).test(lateText)) throw new Error(`${label}: the late due does not say its days late: «${lateText}»`);
+  await checkBasics(page, label, width, 1);
+  // Record payment opens the Rent section's own receipt task, then closes back to the lease.
+  await schedule.getByRole('button', { name: t('Record payment', 'تسجيل دفعة'), exact: true }).first().click();
+  await page.locator('.standard-overlay__surface:visible, [role="dialog"]:visible').first().waitFor({ state: 'visible', timeout: 5000 });
+  console.log(`ok PM-LEASE-ACTIVE ${label}`);
+}
+
+/** A draft lease: draft is current, the rest wait, and the schedule waits for approval. */
+async function checkDraftLease(page, origin, width, lang) {
+  const t = words(lang), label = `pm-lease-draft-${width}-${lang}`;
+  await open(page, origin, width, `view=lease&id=ld&lang=${lang}`);
+  await ready(page);
+  if (await page.locator('.standard-stage-strip__step').count() !== 5) throw new Error(`${label}: expected 5 stages`);
+  const current = await page.locator('.standard-stage-strip__step--current').textContent();
+  if (!current.includes(t('Draft', 'مسودة'))) throw new Error(`${label}: current stage is not Draft`);
+  if (!(await page.getByText(t('The schedule appears once the lease is approved.', 'يظهر الجدول بعد اعتماد العقد.')).count())) throw new Error(`${label}: schedule note missing`);
+  await checkBasics(page, label, width, 1);
+  console.log(`ok PM-LEASE-DRAFT ${label}`);
+}
+
+/** Change 6: the role tabs follow the person's roles and permissions and survive a reload. */
+async function checkPerson(page, origin, width, lang) {
+  const t = words(lang), label = `pm-lease-person-${width}-${lang}`;
+  await open(page, origin, width, `view=person&id=pt&lang=${lang}`);
+  await ready(page);
+  const tabs = page.getByRole('tablist', { name: t('Person pages', 'صفحات الشخص') }).getByRole('tab');
+  if (await tabs.count() !== 2) throw new Error(`${label}: a tenant should have Person and As tenant tabs, found ${await tabs.count()}`);
+  await page.getByRole('tab', { name: t('As tenant', 'كمستأجر'), exact: true }).click();
+  await ready(page);
+  if (new URL(page.url()).searchParams.get('pm-people-x-role') !== 'tenant') throw new Error(`${label}: the tenant tab is not in the address`);
+  const lease = page.getByRole('link', { name: /L-SYN-1/ }).first();
+  if (!((await lease.getAttribute('href')) || '').includes('pm-leasing-x-record=la')) throw new Error(`${label}: the lease name is not a link to the lease`);
+  await checkBasics(page, `${label}-tenant`, width, 1);
+  await page.reload({ waitUntil: 'networkidle' });
+  await ready(page);
+  if (await page.getByRole('tab', { name: t('As tenant', 'كمستأجر'), exact: true }).getAttribute('aria-selected') !== 'true') throw new Error(`${label}: the tenant tab did not survive a reload`);
+  // Someone with both roles sees both pages; the owner page links to the owner's balances in Finance.
+  await open(page, origin, width, `view=person&id=pb&lang=${lang}&role=owner`);
+  await ready(page);
+  if (await page.getByRole('tablist', { name: t('Person pages', 'صفحات الشخص') }).getByRole('tab').count() !== 3) throw new Error(`${label}: owner and tenant should have three tabs`);
+  if (!(await page.getByRole('link', { name: t('Owner balances in Finance', 'أرصدة الملاك في المالية') }).count())) throw new Error(`${label}: owner page has no link to owner balances`);
+  await checkBasics(page, `${label}-owner`, width, 1);
+  // Without the tenant page permission the tab is not offered.
+  await open(page, origin, width, `view=person&id=pb&lang=${lang}&deny=pm.parties.tenant_page`);
+  await ready(page);
+  if (await page.getByRole('tab', { name: t('As tenant', 'كمستأجر'), exact: true }).count()) throw new Error(`${label}: the tenant tab shows without its permission`);
+  console.log(`ok PM-LEASE-PERSON ${label}`);
+}
+
+/** Change 7: four steps from a vacant unit, the request sent exactly once, and a unit that is not vacant refused. */
+async function checkVacant(page, origin, width, lang) {
+  const t = words(lang), label = `pm-lease-vacant-${width}-${lang}`;
+  const main = () => page.locator('button[data-tone="main"]:visible');
+  await open(page, origin, width, `view=vacant&unit=u2&lang=${lang}`);
+  await ready(page);
+  await checkBasics(page, `${label}-1`, width, 1);
+  await main().click();
+  if (await main().getAttribute('aria-disabled') !== 'true' && !(await page.getByText(t('Choose the tenant.', 'اختر المستأجر.')).count())) throw new Error(`${label}: Next does not wait for the tenant`);
+  await page.locator('.standard-search-picker__trigger, button:has-text("' + t('Search with at least two characters', 'ابحث بحرفين على الأقل') + '")').first().click();
+  await page.getByRole('combobox').fill('SY');
+  await page.getByRole('option', { name: /مستأجر تجريبي SYNTHETIC/ }).click();
+  await checkBasics(page, `${label}-2`, width, 1);
+  await main().click();
+  const endText = await page.getByText(new RegExp(t('Ends', 'ينتهي') + ':')).first().textContent();
+  if (!/2027/.test(endText)) throw new Error(`${label}: the end day is not shown: ${endText}`);
+  await checkBasics(page, `${label}-3`, width, 1);
+  await main().click();
+  await checkBasics(page, `${label}-4`, width, 1);
+  await main().click();
+  await page.getByText(t('The leasing request is sent', 'أُرسل طلب التأجير')).waitFor({ state: 'visible', timeout: 5000 });
+  const sent = await calls(page, 'requestFromUnit');
+  if (sent.length !== 1) throw new Error(`${label}: expected the request sent once, sent ${sent.length}`);
+  const payload = sent[0].args[0];
+  if (payload.pm_unit_id !== 'u2' || payload.party_id !== 'pt' || payload.annual_rent !== '90000' || payload.payment_cycle !== 'quarterly' || payload.months !== '12') throw new Error(`${label}: wrong request ${JSON.stringify(payload)}`);
+  await checkBasics(page, `${label}-sent`, width, 1);
+  // A unit that is not vacant cannot start a request.
+  await open(page, origin, width, `view=vacant&unit=u3&lang=${lang}`);
+  await ready(page);
+  if (!(await page.getByRole('alert').filter({ hasText: t('The unit is not vacant', 'الوحدة ليست شاغرة') }).count())) throw new Error(`${label}: a unit that is not vacant is not refused`);
+  if (await main().getAttribute('aria-disabled') !== 'true') throw new Error(`${label}: Next is usable on a unit that is not vacant`);
+  console.log(`ok PM-LEASE-VACANT ${label}`);
+}
+
+/** The states: failed, loading, empty, no access and rent switched off. */
+async function checkStates(page, origin, width, lang) {
+  const t = words(lang), base = `pm-lease-state-${width}-${lang}`;
+  const status = (s) => page.locator(`.standard-screen-state[data-status="${s}"]`).first();
+  await open(page, origin, width, `view=lease&id=la&lang=${lang}&fail=schedule`);
+  await ready(page);
+  await status('failed').waitFor({ state: 'visible' });
+  await checkBasics(page, `${base}-schedule-failed`, width, 1);
+  await open(page, origin, width, `view=lease&id=la&lang=${lang}&slow=schedule`);
+  await status('loading').waitFor({ state: 'visible' });
+  await open(page, origin, width, `view=lease&id=la&lang=${lang}&rent=0`);
+  await ready(page);
+  if (!(await page.getByText(t('Rent is not switched on for this workspace, so there is no schedule.', 'الإيجارات غير مفعلة لهذه المساحة، فلا يظهر جدول.')).count())) throw new Error(`${base}: rent-off note missing`);
+  await checkBasics(page, `${base}-rent-off`, width, 1);
+  await open(page, origin, width, `view=lease&id=la&lang=${lang}&deny=pm.leases.schedule_view`);
+  await ready(page);
+  if (await page.getByRole('heading', { name: t('Rent schedule', 'جدول الدفعات'), exact: true }).count()) throw new Error(`${base}: the schedule shows without its permission`);
+  await open(page, origin, width, `view=person&id=pt&lang=${lang}&role=tenant&fail=tenant`);
+  await ready(page);
+  await status('failed').waitFor({ state: 'visible' });
+  await checkBasics(page, `${base}-tenant-failed`, width, 1);
+  await open(page, origin, width, `view=person&id=pt&lang=${lang}&role=tenant&empty=1`);
+  await ready(page);
+  await checkBasics(page, `${base}-tenant-empty`, width, 1);
+  await open(page, origin, width, `view=vacant&unit=u2&lang=${lang}&fail=prefill`);
+  await ready(page);
+  await status('failed').waitFor({ state: 'visible' });
+  await checkBasics(page, `${base}-vacant-failed`, width, 0);
+  console.log(`ok PM-LEASE-STATES ${base}`);
+}
+
+async function main() {
+  const executablePath = browserExecutable();
+  if (!executablePath) {
+    const message = 'SKIPPED pm-lease rendered checks: no installed Chromium or Edge browser found';
+    if (process.env.CI) throw new Error(message);
+    console.log(message);
+    return;
+  }
+  let child = null;
+  let browser = null;
+  try {
+    const server = await startServer();
+    child = server.child;
+    browser = await chromium.launch({ executablePath, headless: true });
+    const { page } = await openSteadyPage(browser);
+    const outside = [];
+    page.on('request', (request) => {
+      const target = new URL(request.url());
+      if (!['http:', 'https:'].includes(target.protocol)) return;
+      if (target.origin !== server.origin || target.pathname.startsWith('/api/') || target.pathname.startsWith('/rest/')) outside.push(request.url());
+    });
+    // React warnings (a link inside a link, a duplicate key) and page errors fail the check.
+    const warnings = [];
+    page.on('console', (message) => { if (['error', 'warning'].includes(message.type()) && !/favicon\.ico|Failed to load resource/.test(message.text())) warnings.push(message.text().slice(0, 200)); });
+    page.on('pageerror', (error) => warnings.push(String(error).slice(0, 200)));
+    for (const width of [PHONE, 1366]) {
+      for (const lang of ['ar', 'en']) {
+        await checkActiveLease(page, server.origin, width, lang);
+        await checkDraftLease(page, server.origin, width, lang);
+        await checkPerson(page, server.origin, width, lang);
+        await checkVacant(page, server.origin, width, lang);
+        await checkStates(page, server.origin, width, lang);
+      }
+    }
+    // The preview's deliberate failures are SYNTHETIC; anything else is a defect.
+    const real = warnings.filter((w) => !/SYNTHETIC|React Router Future Flag/.test(w));
+    if (real.length) throw new Error(`console warnings or errors: ${[...new Set(real)].slice(0, 5).join(' | ')}`);
+    if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);
+    console.log('ok pm-lease preview: no request to another origin, /api or /rest');
+    console.log('pm-lease rendered checks passed.');
+  } finally {
+    if (browser) await browser.close();
+    if (child) child.kill('SIGTERM');
+  }
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  main().catch((error) => {
+    console.error(`FAIL pm-lease rendered checks: ${error.stack || error.message}`);
+    process.exitCode = 1;
+  });
+}

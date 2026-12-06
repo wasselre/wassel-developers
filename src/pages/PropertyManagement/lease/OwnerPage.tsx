@@ -4,7 +4,7 @@
  * record in Property Finance; this page only links there. app_pm_owner_page (pm.parties.owner_page).
  */
 import {useContext} from 'react';
-import {Link} from 'react-router-dom';
+import {RecordLink} from './RecordLink';
 import type {Row} from '@/lib/propertyManagement/api';
 import {sar} from '@/lib/commerce/format';
 import {AGREEMENT_STATUS,FEE_BASIS,LEASE_STATE,OCCUPANCY,word} from '@/lib/propertyManagement/labels';
@@ -41,7 +41,7 @@ export function OwnerPage({party}:{party:string}){
    {key:'starts_on',label:t('من','From'),kind:'date',phone:'fact'},
    {key:'status',label:t('الحالة','Status'),kind:'status',phone:'chip',value:a=>({label:word(AGREEMENT_STATUS,String(a.status),isAr),tone:a.status==='active'?'success':'quiet'})},
   ]}/>:<p className="pm-standard__note">{t('رؤية الاتفاقيات تحتاج صلاحية عرض الاتفاقيات.','Seeing agreements needs the agreements view permission.')}</p>}</PmCard>
-  <PmCard title={t('الرصيد والمدفوعات للمالك','Owner balance and payouts')} actions={can.money?<Link to={ownerBalancesHref()}>{t('أرصدة الملاك في المالية','Owner balances in Finance')}</Link>:undefined}>{can.money?<>
+  <PmCard title={t('الرصيد والمدفوعات للمالك','Owner balance and payouts')} actions={can.money?<RecordLink to={ownerBalancesHref()}>{t('أرصدة الملاك في المالية','Owner balances in Finance')}</RecordLink>:undefined}>{can.money?<>
    <dl className="pm-standard__grid">{([['payable',t('مستحق في الدفاتر','Owed in the books')],['uncollected',t('غير محصّل','Uncollected')],['reserve',t('محتجز','Reserve')],['available',t('يمكن دفعه الآن','Can be paid now')],['settlements_pending',t('تسويات قيد التنفيذ','Pending settlements')]] as const).map(([key,label])=><div key={key}><dt>{label}</dt><dd>{sar(position[key]??0,isAr)}</dd></div>)}</dl>
    <DataList<Row & {id:string}> rows={payouts} limit={Math.max(payouts.length,1)} empty={{text:t('لا توجد دفعات للمالك.','No owner payouts.')}} columns={[
     {key:'proposed_at',label:t('اقتُرحت','Proposed'),kind:'date',primary:true,phone:'title',render:s=>pmDay(s.proposed_at,language)},

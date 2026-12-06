@@ -5,7 +5,7 @@
  * Opened at /property-management/leasing?pm-leasing-x-from_unit=<unit> (the unit page's button links there).
  */
 import {useContext,useEffect,useRef,useState} from 'react';
-import {Link} from 'react-router-dom';
+import {RecordLink} from './RecordLink';
 import type {Row} from '@/lib/propertyManagement/api';
 import {useAppStore} from '@/stores/appStore';
 import {sar} from '@/lib/commerce/format';
@@ -31,7 +31,8 @@ interface Draft{step:number;annual_rent:string;payment_cycle:string;party:string
 const STEPS=[['الوحدة والإيجار','Unit and rent'],['المستأجر','Tenant'],['المدة والدفعات','Period and payments'],['المراجعة','Review']] as const satisfies readonly (readonly [string,string])[];
 const monthsValid=(value:string)=>/^\d{1,3}$/.test(value.trim())&&Number(value)>=1&&Number(value)<=120;
 /** The end date the application will carry (start + months), shown only; the server derives the same when drafting. */
-export function leaseEndDay(starts:string,months:string){if(!/^\d{4}-\d{2}-\d{2}$/.test(starts)||!monthsValid(months))return '';const d=new Date(starts+'T00:00:00Z');d.setUTCMonth(d.getUTCMonth()+Number(months));return d.toISOString().slice(0,10);}
+/** The lease's last day, as the server writes it when the request becomes a lease: start + months (Postgres clamps to the month's last day) − 1 day. */
+export function leaseEndDay(starts:string,months:string){if(!/^\d{4}-\d{2}-\d{2}$/.test(starts)||!monthsValid(months))return '';const [y=0,m=1,day=1]=starts.split('-').map(Number),total=m-1+Number(months),year=y+Math.floor(total/12),month=total%12,last=new Date(Date.UTC(year,month+1,0)).getUTCDate(),d=new Date(Date.UTC(year,month,Math.min(day,last)));d.setUTCDate(d.getUTCDate()-1);return d.toISOString().slice(0,10);}
 
 export function VacantLeaseTask({unit,onClose}:{unit:string;onClose:()=>void}){
  const {t,isAr,language}=usePmText(),pages=useContext(LeasePagesApiContext),form=useStandardForm(),prefill=usePmLoad(()=>pages.requestPrefill(unit),[unit]),[query,setQuery]=useState(''),people=usePmLoad(client=>query.trim().length>=2?client.parties({q:query.trim()}):Promise.resolve({total:0,parties:[] as Row[],can:{}}),[query]),send=useAct(),once=useRef(false),[message,setMessage]=useState('');
@@ -56,7 +57,7 @@ export function VacantLeaseTask({unit,onClose}:{unit:string;onClose:()=>void}){
   await send.act(async()=>{try{return await pages.requestFromUnit({pm_unit_id:unit,party_id:f.party,annual_rent:f.annual_rent.trim(),payment_cycle:f.payment_cycle,starts_on:f.starts_on,months:f.months.trim(),notes:f.notes.trim()});}catch(reason){const earlier=await confirmEarlier(started).catch(()=>null);if(earlier)return {ok:true,id:earlier.id};throw reason;}},value=>set(old=>({...old,sent:value as Row})));
  }finally{once.current=false;}};
  const finish=()=>{clear();onClose();};
- if(f.sent)return <TaskPage title={t('طلب تأجير من وحدة شاغرة','Leasing request from a vacant unit')} onClose={finish} primary={{label:t('تم','Done'),onClick:finish}}><div className="pm-standard"><PmCard title={t('أُرسل طلب التأجير','The leasing request is sent')}><p role="status">{t('ينتظر الطلب الاعتماد. بعد اعتماده تُنشأ مسودة العقد كالمعتاد من طلبات التأجير.','The request waits for approval. Once approved, the lease draft is created as usual from Leasing applications.')}</p><p><Link to={leasingHref()+'?pm-leasing-view=applications'}>{t('طلبات التأجير','Leasing applications')}</Link> · <Link to={unitHref(unit)}>{String(data?.unit??t('الوحدة','The unit'))}</Link></p></PmCard></div></TaskPage>;
+ if(f.sent)return <TaskPage title={t('طلب تأجير من وحدة شاغرة','Leasing request from a vacant unit')} onClose={finish} primary={{label:t('تم','Done'),onClick:finish}}><div className="pm-standard"><PmCard title={t('أُرسل طلب التأجير','The leasing request is sent')}><p role="status">{t('ينتظر الطلب الاعتماد. بعد اعتماده تُنشأ مسودة العقد كالمعتاد من طلبات التأجير.','The request waits for approval. Once approved, the lease draft is created as usual from Leasing applications.')}</p><p><RecordLink to={leasingHref()+'?pm-leasing-view=applications'}>{t('طلبات التأجير','Leasing applications')}</RecordLink> · <RecordLink to={unitHref(unit)}>{String(data?.unit??t('الوحدة','The unit'))}</RecordLink></p></PmCard></div></TaskPage>;
  const step=f.step,last=step===3,waits=last?reviewWaits:stepWaits(step);
  return <TaskPage title={t('طلب تأجير من وحدة شاغرة','Leasing request from a vacant unit')} onClose={onClose} closeBlocked={send.busy}
   primary={data?{label:last?t('إرسال طلب التأجير للاعتماد','Send the leasing request for approval'):t('التالي','Next'),busy:send.busy,disabledReason:waits,onClick:async()=>{if(!form.check())return;if(last)await submit();else change({step:step+1});}}:undefined}
@@ -67,7 +68,7 @@ export function VacantLeaseTask({unit,onClose}:{unit:string;onClose:()=>void}){
   {message&&<RevealedFailureBanner placement="in-place" message={message} attempt={1}/>}
   <StandardForm form={form} className="pm-standard__form" onSubmit={()=>undefined}><fieldset className="pm-standard__form" disabled={send.busy}>
   {step===0&&<PmCard title={t(...STEPS[0])}>
-   <dl className="pm-standard__grid"><div><dt>{t('الوحدة','Unit')}</dt><dd><Link to={unitHref(unit)}>{String(data?.unit??'')}</Link></dd></div><div><dt>{t('المبنى','Building')}</dt><dd>{building?String(isAr?building.name:building.name_en):'—'}</dd></div><div><dt>{t('الإشغال','Occupancy')}</dt><dd>{word(OCCUPANCY,String(data?.occupancy??''),isAr)}</dd></div><div><dt>{t('الملاك','Owners')}</dt><dd>{owners.length?owners.map((o,i)=><span key={String(o.party_id)}>{i>0?(isAr?'، ':', '):''}<Link to={personHref(String(o.party_id),'owner')}>{String(o.name??'')}</Link></span>):'—'}</dd></div></dl>
+   <dl className="pm-standard__grid"><div><dt>{t('الوحدة','Unit')}</dt><dd><RecordLink to={unitHref(unit)}>{String(data?.unit??'')}</RecordLink></dd></div><div><dt>{t('المبنى','Building')}</dt><dd>{building?String(isAr?building.name:building.name_en):'—'}</dd></div><div><dt>{t('الإشغال','Occupancy')}</dt><dd>{word(OCCUPANCY,String(data?.occupancy??''),isAr)}</dd></div><div><dt>{t('الملاك','Owners')}</dt><dd>{owners.length?owners.map((o,i)=><span key={String(o.party_id)}>{i>0?(isAr?'، ':', '):''}<RecordLink to={personHref(String(o.party_id),'owner')}>{String(o.name??'')}</RecordLink></span>):'—'}</dd></div></dl>
    {!vacant&&<p className="pm-standard__note" role="alert">{t('الوحدة ليست شاغرة، فلا يُبدأ منها طلب تأجير.','The unit is not vacant, so a leasing request cannot start from it.')}</p>}
    {open&&<p className="pm-standard__note">{t('يوجد طلب تأجير لهذه الوحدة ينتظر الاعتماد','A leasing request for this unit already waits for approval')}: {String(open.party??'')} · {pmDay(open.created_at,language)}</p>}
    <PmMoneyField label={t('الإيجار السنوي','Yearly rent')} value={f.annual_rent} onChange={annual_rent=>change({annual_rent})} inputMode="decimal" required hint={data?.last_rent!=null?t('من آخر عقد للوحدة؛ يمكنك تغييره.','From the unit’s latest lease; you can change it.'):leaseMoneyWords(f.annual_rent,language)} validate={value=>leaseMoneyValid(value,true)?undefined:t('اكتب إيجاراً سنوياً موجباً بدقة هللة.','Write a positive yearly rent with halala precision.')}/>

@@ -108,11 +108,17 @@
   }
 }
 
-/* StageStrip: P12 stages that each carry their status and control (a lease, a repair). */
+/* StageStrip: P12 stages that each carry their status and control (a lease, a repair). One row per stage, so a
+   control's words are never cut; columns side by side only when the frame is wide enough for all of them. */
+.standard-stage-strip-frame {
+  container-type: inline-size;
+  width: 100%;
+}
+
 .standard-stage-strip {
   display: grid;
-  grid-template-columns: repeat(var(--standard-stage-steps, 5), minmax(0, 1fr));
-  gap: var(--standard-space-12);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--standard-space-8);
   width: 100%;
   margin: 0;
   padding: 0;
@@ -122,10 +128,13 @@
 }
 
 .standard-stage-strip__step {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(160px, 220px) minmax(0, 1fr) auto;
+  grid-template-areas: "head status action" "head waiting action";
+  align-items: center;
+  column-gap: var(--standard-space-16);
+  row-gap: var(--standard-space-4);
   min-width: 0;
-  flex-direction: column;
-  gap: var(--standard-space-8);
   padding: var(--standard-space-12);
   border: 1px solid var(--standard-border-20);
   border-radius: var(--standard-radius-16);
@@ -139,12 +148,8 @@
   color: var(--standard-shade);
 }
 
-.standard-stage-strip__step--later {
-  color: var(--standard-earth);
-  background: var(--standard-white);
-}
-
 .standard-stage-strip__head {
+  grid-area: head;
   display: flex;
   align-items: center;
   gap: var(--standard-space-8);
@@ -188,28 +193,39 @@
 }
 
 .standard-stage-strip__status {
-  display: grid;
-  gap: var(--standard-space-4);
+  grid-area: status;
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--standard-space-12);
+  row-gap: var(--standard-space-4);
+  align-items: center;
   min-width: 0;
   font-size: var(--standard-text-13);
   overflow-wrap: anywhere;
 }
 
 .standard-stage-strip__action {
+  grid-area: action;
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   gap: var(--standard-space-8);
-  margin-top: auto;
 }
 
 .standard-stage-strip__waiting {
+  grid-area: waiting;
   margin: 0;
   color: var(--standard-earth);
   font-size: var(--standard-text-13);
 }
 
-@media (max-width: 1023px) {
-  .standard-stage-strip {
+@container (max-width: 720px) {
+  .standard-stage-strip__step {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "head" "status" "waiting" "action";
+  }
+
+  .standard-stage-strip__action {
+    justify-content: flex-start;
   }
 }

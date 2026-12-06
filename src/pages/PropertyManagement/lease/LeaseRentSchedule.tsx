@@ -4,7 +4,7 @@
  * before. The figures are the server's (app_pm_lease_schedule → app_pm_rent); this file computes no balance.
  */
 import {useContext,useState} from 'react';
-import {Link} from 'react-router-dom';
+import {RecordLink} from './RecordLink';
 import type {Row} from '@/lib/propertyManagement/api';
 import {sar} from '@/lib/commerce/format';
 import {DUE_KIND,METHODS,RECEIPT_STATUS,word} from '@/lib/propertyManagement/labels';
@@ -14,12 +14,19 @@ import {ScreenState} from '@/components/ui/standard/States';
 import {RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';
 import {captureTaskPageReturn} from '@/components/ui/standard/TaskPage';
 import {usePmLoad} from '../parts';
-import {PmCard,pmDay,usePmText} from '../standardPm';
+import {PmCard,usePmText} from '../standardPm';
 import {RentReceiptTask,type RentReceiptResult} from '../RentReceiptTask';
 import {LeasePagesApiContext} from './leasePagesApi';
 import {rentLeaseHref} from './links';
 
 const REGISTERED=['approved','active','ended','terminated'];
+/** A short period for its column, so it fits on one line: the year is written once when both days share it. */
+const shortPeriod=(from:unknown,to:unknown,language:'ar'|'en')=>{
+ const day=(value:unknown,year:boolean)=>{const text=String(value??'').slice(0,10),date=new Date(text+'T00:00:00Z');return Number.isNaN(date.getTime())?(text||'—'):new Intl.DateTimeFormat(language==='ar'?'ar-SA-u-ca-gregory-nu-latn':'en-GB',{day:'numeric',month:'short',...(year?{year:'numeric'}:{}),timeZone:'UTC'}).format(date);};
+ if(!from)return '—';
+ const sameYear=String(from).slice(0,4)===String(to??'').slice(0,4);
+ return `${day(from,!sameYear)} – ${day(to,true)}`;
+};
 const daysBetween=(from:string,to:string)=>Math.round((Date.parse(to)-Date.parse(from))/86400000);
 
 /** A due's state in words, with the days late when it is overdue (the list's late edge reads the same fact). */
@@ -28,7 +35,7 @@ export function dueState(due:Row,today:string):{label:[string,string];tone:'succ
  const left=Number(due.left),amount=Number(due.amount);
  if(left<=0)return {label:['مسدد','Paid'],tone:'success'};
  const late=today&&String(due.due_on)<today?daysBetween(String(due.due_on),today):0;
- if(late>0)return {label:left<amount?['مسدد جزئياً ومتأخر','Part paid, late']:['متأخر','Late'],tone:'danger',late};
+ if(late>0)return {label:left<amount?['مسدد جزئياً','Part paid']:['غير مسدد','Unpaid'],tone:'danger',late};
  if(left<amount)return {label:['مسدد جزئياً','Part paid'],tone:'sand'};
  return {label:['قادم','Upcoming'],tone:'quiet'};
 }
@@ -52,17 +59,17 @@ export function LeaseRentSchedule({row}:{row:Row}){
     <div><dt>{t('متأخر','Overdue')}</dt><dd>{sar(balance.overdue??0,isAr)}</dd></div>
     {Number(balance.pending_receipts??0)>0&&<div><dt>{t('بانتظار تحقق المحاسب','Waiting for the accountant')}</dt><dd>{sar(balance.pending_receipts,isAr)}</dd></div>}
    </dl>
-   <DataList<Row & {id:string}> rows={dues} limit={Math.max(dues.length,1)} lateReason={due=>dueState(due,today).late?t('استحقاق متأخر لم يُسدد بالكامل.','An overdue due not fully paid.'):undefined} quietRow={due=>!!due.cancelled||Number(due.left)<=0}
+   <DataList<Row & {id:string}> rows={dues} limit={Math.max(dues.length,1)} quietRow={due=>!!due.cancelled||Number(due.left)<=0}
     empty={{text:t('لا يوجد جدول بعد؛ يُنشأ عند بدء العقد.','No schedule yet; it is made when the lease starts.')}}
     rowActionsLabel={t('إجراءات الدفعة','Payment actions')} rowActions={due=>!due.cancelled&&Number(due.left)>0?[{key:'record',label:t('تسجيل دفعة','Record payment'),opensDialog:true,disabledReason:recordWaits,onClick:record}]:[]}
     columns={[
      {key:'due_on',label:t('الاستحقاق','Due'),kind:'date',primary:true,phone:'title'},
-     {key:'period_from',label:t('الفترة','Period'),kind:'text',phone:'fact',render:due=>due.period_from?<>{pmDay(due.period_from,language)} – {pmDay(due.period_to,language)}</>:'—'},
+     {key:'period_from',label:t('الفترة','Period'),kind:'text',phone:'fact',render:due=>due.period_from?shortPeriod(due.period_from,due.period_to,language):'—'},
      {key:'kind',label:t('النوع','Kind'),kind:'text',phone:'fact',render:due=>word(DUE_KIND,String(due.kind),isAr)},
      {key:'amount',label:t('المبلغ','Amount'),kind:'money',phone:'number'},
      {key:'allocated',label:t('المدفوع','Paid'),kind:'money',phone:'fact'},
      {key:'left',label:t('المتبقي','Left'),kind:'money',phone:'fact'},
-     {key:'state',label:t('الحالة','Status'),kind:'status',phone:'chip',value:due=>{const s=dueState(due,today);return {label:t(...s.label),tone:s.tone,late:s.late};}},
+     {key:'state',label:t('الحالة','Status'),kind:'status',phone:'chip',value:due=>{const s=dueState(due,today);return {label:t(...s.label),tone:s.tone,late:s.late?s.late*86400000:undefined};}},
     ]}/>
    <h3 className="pm-lease__subhead">{t('الدفعات المسجلة','Recorded payments')}</h3>
    <DataList<Row & {id:string}> rows={receipts} limit={receiptLimit} onLimitChange={setReceiptLimit} getHref={r=>rentLeaseHref(lease,r.id)} empty={{text:t('لم تُسجل دفعات بعد.','No payments recorded yet.')}}
@@ -72,7 +79,7 @@ export function LeaseRentSchedule({row}:{row:Row}){
      {key:'method',label:t('الطريقة','Method'),kind:'text',phone:'fact',render:r=>word(METHODS,String(r.method),isAr)},
      {key:'status',label:t('التحقق','Verification'),kind:'status',phone:'chip',value:r=>({label:word(RECEIPT_STATUS,String(r.status),isAr),tone:r.status==='verified'?'success':r.status==='pending'?'sand':'quiet'})},
     ]}/>
-   <p><Link to={rentLeaseHref(lease)}>{t('فتح العقد في الإيجارات','Open the lease in Rent')}</Link></p>
+   <p><RecordLink to={rentLeaseHref(lease)}>{t('فتح العقد في الإيجارات','Open the lease in Rent')}</RecordLink></p>
   </ScreenState>}
   {recording&&data&&<RentReceiptTask lease={lease} draftId="lease-page" data={data} current={value=>read.setData({...data,...value})} retire={()=>{setRecording(false);void read.reload();}} onClose={()=>setRecording(false)} onSaved={saved}/>}
  </PmCard>;

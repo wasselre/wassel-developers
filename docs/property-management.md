@@ -255,6 +255,42 @@ in the system yet. Migration `20261205140000_pm_contract_requests.sql`; database
   with entity `contract_request`; `pm_entity_visible` decides who opens them, as for every other
   property row.
 
+## Lease, tenant and owner pages (prototype 3), 2026-12-06
+
+Layout and steps only: lease statuses, approval and the Ejar number, recording a payment then the accountant's
+verification, owner payouts and the office repair limit work exactly as before. Nothing is sent automatically.
+Migration `20261206084854_pm_lease_tenant_owner_pages.sql`; database checks `scripts/test-pm-lease-pages-database.mjs`;
+rendered check `scripts/product/rendered/pm-lease.mjs` on `design-standard-pm-lease-preview.html`.
+
+- **Lease stages** (`lease/LeaseStageStrip.tsx`, `StageStrip` in the standard `StageBar`): Draft → Approved (Ejar number)
+  → Active → Move-out → Settlement, always all shown. The current stage holds its commands, the next usable one as
+  the page's main button; later stages show their first command greyed out with what it waits for
+  (`lease/leaseStages.ts`, built on `leaseActionAvailable`). A fixed header holds Refresh, Change history, Edit the draft or
+  Amend (new version), and Cancel (before the lease starts) or Terminate. A cancelled lease shows its status only.
+- **Rent schedule on the lease** (`lease/LeaseRentSchedule.tsx`, `app_pm_lease_schedule`): every due in date order with
+  days late, the recorded payments, and "Record payment", which opens the Rent section's unchanged `RentReceiptTask`.
+  Shown from approval on, and only with the rent switch on.
+- **Tenant and owner pages** on one person record (`PeoplePage` tabs Person | As tenant | As owner, kept in the address as
+  `pm-people-x-role`): the tenant's leases, balance and latest 20 payments (`app_pm_tenant_page`); the owner's current
+  units, management agreements with fee, repair limit and reserve, balance and payouts (`app_pm_owner_page`), linking to
+  owner balances in Finance. A tab shows only for that role and permission.
+- **Leasing request from a vacant unit** (`lease/VacantLeaseTask.tsx`, opened by `pm-leasing-x-from_unit=<unit>` on the
+  Leasing page): unit and rent (the unit's latest rent and cycle as a starting value), tenant, period and payments, review.
+  `app_pm_lease_request_from_unit` refuses a unit that is not vacant and enters the usual leasing-application chain
+  (`application_save`); approval, the draft lease and the Ejar number follow as before. A dropped reply is checked
+  against the unit's open request before anything is sent again.
+- **Links**: every name opens its record, with a breadcrumb on a computer (`lease/links.ts`, `lease/PmTrail.tsx`).
+
+| Key | Opens | Seeded to roles holding |
+| --- | --- | --- |
+| `pm.leases.schedule_view` | The rent schedule on the lease page | `pm.rent.view` |
+| `pm.parties.tenant_page` | A person's tenant page | `pm.parties.view` |
+| `pm.parties.owner_page` | A person's owner page | `pm.parties.view` |
+| `pm.leasing.request_from_unit` | The leasing request from a vacant unit | `pm.leasing.manage` |
+
+The unit page's button that opens the request (`leaseFromUnitHref`, behind `pm.leasing.request_from_unit`) belongs to the
+buildings work and is not on the unit page yet.
+
 ## Screens
 
 `/property-management/:section` (`src/pages/PropertyManagement/`), one sidebar row. Sections: Today, Properties, People, Management agreements, Leasing and leases, Rent, Property finance («مالية الأملاك», Property Management's own ledger, named apart from the Finance workspace), Maintenance, Ejar, Import, Settings. Each opens by its own key (`pm_*` in `PAGE_GRANTS`) and shows only the actions the role holds. `/property-portal` is the portal. Rent and Finance say they are off until the switch is on.

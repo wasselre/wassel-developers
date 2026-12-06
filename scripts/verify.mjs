@@ -1,5 +1,10 @@
 // Session checks. Fast by default; `--full` runs everything CI runs.
 //
+//   --skip "a,b"   leaves out the named checks (exact names as printed). scripts/ship.mjs leaves the rendered ones to
+//                  the cloud checks, which run every check on the exact commit; cloudbuild/checks.yaml runs the screen
+//                  checks in a step of their own (scripts/ci/screens.mjs). A skipped check is printed and recorded.
+//   VERIFY_TEST_WORKERS=n  test workers (default below); the cloud checks' larger machine sets it.
+//
 // Fast mode runs in parallel and only what the diff against origin/main can
 // break: one incremental typecheck (src + api + middleware), the tests related
 // to changed files, the isolation/service-client guards, the check for company
@@ -17,9 +22,13 @@ import { cpus } from 'node:os';
 // their own PGlite process. At one test worker per core the machine starves and tests with tight
 // time limits fail although they pass alone (2026-11-10: 22 cores, 249 files). Half the cores, at
 // most 8, runs every test faster than that and reliably.
-const testWorkers = Math.max(2, Math.min(8, Math.floor(cpus().length / 2)));
+const testWorkers = Number(process.env.VERIFY_TEST_WORKERS) > 0 ? Math.floor(Number(process.env.VERIFY_TEST_WORKERS))
+  : Math.max(2, Math.min(8, Math.floor(cpus().length / 2)));
 
 const full = process.argv.includes('--full');
+const skipAt = process.argv.indexOf('--skip');
+if (skipAt !== -1 && !process.argv[skipAt + 1]) throw new Error('--skip takes a comma-separated list of check names.');
+const skip = skipAt === -1 ? [] : process.argv[skipAt + 1].split(',').map(name => name.trim()).filter(Boolean);
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const tryGit = (...args) => { try { return git(...args); } catch { return null; } };
 const lines = text => (text ? text.split('\n').filter(Boolean) : []);
@@ -31,6 +40,9 @@ const base = tryGit('merge-base', 'origin/main', 'HEAD');
 const changed = base ? [...lines(git('diff', '--name-only', base)), ...lines(git('ls-files', '--others', '--exclude-standard'))] : null;
 const touches = (...prefixes) => full || changed === null || changed.some(f => prefixes.some(p => f === p || f.startsWith(p)));
 
+// Every check's name, so --skip can refuse a misspelt one even when this run would not have included it.
+const KNOWN = ['whitespace', 'guards', 'neutral', 'typecheck', 'tests', 'design rendered', 'design screens', 'AI evals',
+  'session tools', 'worker typecheck', 'npm audit', 'npm audit (worker)', 'vite build'];
 const tasks = [
   ['whitespace', base ? `git diff --check ${base}` : 'git diff --check'],
   ['guards', 'node scripts/check-isolation.mjs && node scripts/audit-isolation.mjs && node scripts/sync-wallet-copy.mjs --check && node scripts/check-service-clients.mjs && node scripts/check-retryable-sqlstate.mjs && node scripts/product/check-access.mjs && node scripts/product/check-screens.mjs && node --test scripts/product/check-screens.test.mjs && node scripts/product/check-modules.mjs && node scripts/product/check-json-imports.mjs && node scripts/product/check-services.mjs && node scripts/product/check-design.mjs && node --test scripts/product/check-design.test.mjs && node scripts/fleet/check-chain.mjs && node scripts/fleet/check-compat.mjs && node scripts/check-file-ai-config.mjs'],
@@ -79,7 +91,12 @@ if (touches('package.json', 'package-lock.json', 'scripts/npm-audit.mjs')) tasks
 if (touches('worker/package.json', 'worker/package-lock.json')) tasks.push(['npm audit (worker)', 'npm audit --prefix worker']);
 if (full) tasks.push(['vite build', 'npx vite build']);
 
-console.log(`${full ? 'Full' : 'Fast'} checks against ${base ? base.slice(0, 12) : 'no merge base (running everything)'}: ${tasks.map(t => t[0]).join(', ')}`);
+const unknown = skip.filter(name => !tasks.some(t => t[0] === name) && !KNOWN.includes(name));
+if (unknown.length) throw new Error(`--skip names no check: ${unknown.join(', ')}. Checks: ${KNOWN.join(', ')}.`);
+const skipped = tasks.filter(t => skip.includes(t[0])).map(t => t[0]);
+for (let i = tasks.length - 1; i >= 0; i--) if (skip.includes(tasks[i][0])) tasks.splice(i, 1);
+
+console.log(`${full ? 'Full' : 'Fast'} checks against ${base ? base.slice(0, 12) : 'no merge base (running everything)'}: ${tasks.map(t => t[0]).join(', ')}${skipped.length ? ` (skipped here: ${skipped.join(', ')})` : ''}`);
 const started = Date.now();
 const results = await Promise.all(tasks.map(([name, command]) => new Promise(done => {
   const t0 = Date.now();
@@ -104,5 +121,5 @@ if (failed.length) {
 // Lets scripts/ship.mjs skip rechecking an unchanged, already-checked HEAD.
 const clean = git('status', '--porcelain', '--untracked-files=no') === '';
 mkdirSync('node_modules/.cache', { recursive: true });
-writeFileSync(join('node_modules/.cache', 'verify-pass.json'), JSON.stringify({ head: git('rev-parse', 'HEAD'), clean, full, at: new Date().toISOString() }) + '\n');
-console.log(`All ${full ? 'full' : 'fast'} checks passed in ${total}s. This command does not push or deploy.`);
+writeFileSync(join('node_modules/.cache', 'verify-pass.json'), JSON.stringify({ head: git('rev-parse', 'HEAD'), clean, full, skipped, at: new Date().toISOString() }) + '\n');
+console.log(`All ${full ? 'full' : 'fast'} checks passed in ${total}s${skipped.length ? ` (skipped here: ${skipped.join(', ')})` : ''}. This command does not push or deploy.`);

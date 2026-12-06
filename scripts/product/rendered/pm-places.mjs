@@ -341,14 +341,19 @@ async function checkAgreementStart(page, origin, width, lang) {
   if (!(await court.isChecked())) throw new Error(`${label}: the editor from the unit does not start with that unit`);
   if (await unitsCovered().getByRole('checkbox', { checked: true }).count() !== 1) throw new Error(`${label}: the editor from the unit ticks other units too`);
   await checkBasics(page, `${label}-unit`, width);
-  // A draft left open is kept for the same start: type a number, Close, open the same «اتفاقية جديدة» again.
+  // A draft left open is kept for the same start, with the edits made in it (BW-PL-10a): type a number, untick the unit,
+  // Close, open the same «اتفاقية جديدة» again.
   const number = () => task(page).getByRole('textbox', { name: new RegExp('^' + t('Agreement number', 'رقم الاتفاقية')) }).first();
   await number().fill('MA-KEEP');
+  await unitsCovered().locator('label', { hasText: 'Court 5' }).click();
+  if (await court.isChecked()) throw new Error(`${label}: Court 5 did not untick`);
   await closeTask(page);
   await expectAddress(page, label, /^\/property-management\/properties\?unit=u4$/, 'the unit again');
   await next.getByRole('button', { name: t('New agreement', 'اتفاقية جديدة'), exact: true }).click();
   await task(page).getByRole('heading', { name: t('New management agreement', 'اتفاقية إدارة جديدة'), exact: true }).first().waitFor();
   if (await number().inputValue() !== 'MA-KEEP') throw new Error(`${label}: the same start did not keep the draft left open`);
+  await court.waitFor();
+  if (await court.isChecked()) throw new Error(`${label}: the same start did not keep the unit unticked in the draft left open`);
   await closeTask(page);
   // A different start (the owner page, reached without reloading) begins a fresh draft: nothing typed for the unit stays (BW-PL-10).
   await page.evaluate((to) => { window.history.pushState({}, '', to); window.dispatchEvent(new PopStateEvent('popstate')); }, PM + 'people?pm-people-x-record=pa&pm-people-x-role=owner');

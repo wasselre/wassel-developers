@@ -4,7 +4,7 @@ The product Wassel sells to real-estate developers. The audited source revision 
 
 ## How companies run
 
-One codebase runs every company. Each company has its own Supabase project (Mumbai), its own Vercel project and its own address, `companyname.app.wassel.re`. The app carries the Wassel identity; what a company's customers see carries that company's identity from its company profile. `fleet/companies.json` lists the companies, and each company's secrets stay in the ignored `.fleet` folder.
+One codebase runs every company. Each company has its own database stack and app service on Google Cloud in Dammam, and its own address, `companyname.app.wassel.re`. **How code and database changes reach production: [docs/deployment.md](docs/deployment.md)** (Cloud Build since 3 Dec 2026; Vercel, hosted Supabase and Fly.io were cancelled on 6 Dec 2026). The app carries the Wassel identity; what a company's customers see carries that company's identity from its company profile. `fleet/companies.json` lists the companies, and each company's secrets stay in the ignored `.fleet` folder.
 
 | Job | Command |
 | --- | --- |

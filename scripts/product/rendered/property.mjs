@@ -219,8 +219,9 @@ async function checkList(page, origin, width, lang) {
   if (await page.locator('.pm-props').first().getAttribute('dir') !== (ar ? 'rtl' : 'ltr')) throw new Error(`${label}: wrong direction`);
   const title = await page.locator('h1').textContent();
   if (!title.includes(ar ? 'الأملاك' : 'Properties') || !title.includes('5')) throw new Error(`${label}: the title with its count reads «${title}»`);
-  // L1.1: title, saved views, search and chips, then the list.
-  const order = await page.evaluate(() => ['h1', '.standard-list-controls__views', '.standard-list-controls__search', '.standard-list-controls__quick', '.standard-data-list']
+  // L1.1 order (owner decision 2026-12-06, one filter row): the title with its count, search, the one «تصفية» row
+  // holding the saved views and the chips, then the list.
+  const order = await page.evaluate(() => ['h1', '.standard-list-controls__search', '.standard-list-controls__filters', '.standard-data-list']
     .map((selector) => document.querySelector(selector)?.getBoundingClientRect().top ?? -1));
   if (order.some((top) => top < 0) || order.some((top, i) => i > 0 && top < order[i - 1])) throw new Error(`${label}: L1 order is wrong: ${order.join(', ')}`);
   if (phone ? !await page.locator('.standard-data-list__card').count() : !await page.locator('.standard-data-list__table').count()) throw new Error(`${label}: the list is not ${phone ? 'cards' : 'a table'}`);

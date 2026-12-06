@@ -52,6 +52,8 @@ export function financeFixture(base:PmApi,o:{status:string;view:boolean;fail:str
   requestNotes:async()=>{throw new Error('SIMULATED unsupported in the finance stand-in');},
   noteAdd:async()=>{throw new Error('SIMULATED unsupported in the finance stand-in');},
   contractorWork:async()=>{throw new Error('SIMULATED unsupported in the finance stand-in');},
+  report:async()=>{throw new Error('SIMULATED unsupported in the finance stand-in');},
+  finish:async()=>{throw new Error('SIMULATED unsupported in the finance stand-in');},
   statementPdf:async(owner,from,to)=>{log('statementPdf',[owner,from,to]);if(o.fail==='statement-pdf')throw new Error('SIMULATED statement PDF read transport');return api.ownerStatement(owner,from,to);},
   billSplitPreview:async body=>{log('billSplitPreview',[body]);if(!manage&&!owner())throw new Error('permission_required: pm.finance.bill_preview');if(o.fail==='preview')throw new Error('SIMULATED split preview transport');const value=amount(body.amount),ids=body.units as string[],bearer=String(body.borne_by??'owner');if(!Array.isArray(ids)||!ids.length)throw new Error('bill_parts');const portfolio=await base.portfolio({});return read({amount:value,basis:body.basis,borne_by:bearer,parts:ids.map((unit,index)=>{const part=index===ids.length-1?Math.round((value-Math.floor(value/ids.length*100)/100*(ids.length-1))*100)/100:Math.floor(value/ids.length*100)/100,found=portfolio.units.find(row=>row.id===unit);return {pm_unit_id:unit,amount:part,label:found?.label??unit,area:found?.area??null,owners:bearer==='office'?[]:[{party_id:'pa',name:'SYNTHETIC owner',share:100,total_share:100,amount:part}]};})});},
  };

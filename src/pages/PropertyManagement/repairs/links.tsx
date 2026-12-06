@@ -20,6 +20,8 @@ export const pmLinks = {
   /** The contractor's page (jobs, amounts, documents), opened inside Maintenance until People has its Contractors view. */
   contractor: (id: string) => `${PM}/maintenance?pm-maintenance-x-contractor=${encodeURIComponent(id)}`,
   finance: () => `${PM}/finance`,
+  /** A supplier bill's record in Property finance. */
+  bill: (id: string) => `${PM}/finance?pm-finance-view=bills&pm-finance-x-record=${encodeURIComponent(id)}`,
 };
 
 function RouterLink({ href, children }: { href: string; children: ReactNode }) {

@@ -249,6 +249,32 @@ async function checkRepair(page, origin, width, lang) {
   if (new URL(page.url()).searchParams.get('pm-maintenance-x-record')) throw new Error(`${label}: PM-REPAIRS-CRUMB-2 breadcrumb kept the record open`);
 }
 
+// One task (owner standard, 6 Dec): the request, the contractor, the quote and the office's
+// approval are sent as one save; a quote above the office's limit waits for the owner and says so.
+async function checkRequest(page, origin, width, lang) {
+  const w = t(lang), label = `pm-repairs-request-${width}-${lang}`;
+  const picker = (name) => task(page).locator('.standard-search-picker').filter({ hasText: name }).first();
+  const choose = async (name) => { await picker(name).locator('[data-picker-trigger]').click(); await page.getByRole('listbox').getByRole('option').first().click(); };
+  for (const [amount, within] of [['150', true], ['500', false]]) {
+    await open(page, origin, width, `?screen=maintenance&lang=${lang}`);
+    await page.getByRole('button', { name: w('Repair request', 'طلب صيانة'), exact: true }).first().click();
+    await task(page).getByRole('heading', { name: w('Repair request', 'طلب صيانة'), exact: true }).waitFor();
+    await choose(w('Unit', 'الوحدة'));
+    await task(page).getByRole('textbox', { name: new RegExp('^' + w('What needs fixing', 'ما المطلوب إصلاحه')) }).fill('SYNTHETIC leaking kitchen tap');
+    await choose(w('Contractor', 'المقاول'));
+    if (amount === '150') console.log(`ok ${label}: ${await checkBasics(page, label, width, 1)}`);
+    await task(page).getByRole('textbox', { name: new RegExp('^' + w('The work’s whole price', 'السعر الكامل للعمل')) }).fill(amount);
+    await task(page).getByRole('checkbox', { name: w('Approve the quote within the office’s limit', 'اعتماد العرض ضمن حد المكتب'), exact: false }).check({ force: true });
+    await task(page).getByRole('button', { name: w('Send the request and approve the quote', 'إرسال الطلب واعتماد العرض'), exact: true }).click();
+    if (within) await task(page).getByRole('heading', { name: w('Repair details', 'تفاصيل طلب الصيانة'), exact: true }).or(page.locator('.standard-list-controls__view').first()).first().waitFor();
+    else await task(page).getByText(w('so it waits for the owner’s reply', 'فينتظر رد المالك'), { exact: false }).first().waitFor();
+    const reports = await calls(page, 'propertyMaintenanceCalls', 'report');
+    const body = reports.at(-1)?.args[0];
+    if (reports.length !== 1 || body?.approve !== 'office' || body?.quote?.amount !== amount || !String(body?.contractor_party_id).startsWith('maintenance-contractor-')) throw new Error(`${label}: PM-REPAIRS-ONE-1 one save with the contractor, quote and approval expected, got ${JSON.stringify(reports)}`);
+  }
+  console.log(`ok ${label}: request, contractor, quote and approval in one save; above the limit waits for the owner`);
+}
+
 async function checkNotes(page, origin, width, lang) {
   const w = t(lang), label = `pm-repairs-notes-${width}-${lang}`;
   await open(page, origin, width, `?screen=maintenance&lang=${lang}&case=quote-owner&fail=notes-uncertain&pm-maintenance-x-record=maintenance-request-1`);
@@ -387,6 +413,7 @@ async function main() {
     for (const width of [PHONE, 1366]) for (const lang of ['ar', 'en']) {
       await checkTabs(page, server.origin, width, lang);
       await checkRepair(page, server.origin, width, lang);
+      await checkRequest(page, server.origin, width, lang);
       await checkNotes(page, server.origin, width, lang);
       await checkNotesRead(page, server.origin, width, lang);
       await checkContractor(page, server.origin, width, lang);

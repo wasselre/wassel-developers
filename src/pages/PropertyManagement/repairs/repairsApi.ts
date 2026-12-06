@@ -14,6 +14,10 @@ export interface RepairsApi {
   billSplitPreview: (payload: Row) => Promise<{ parts: Row[] }>;
   /** The statement the PDF is drawn from; the server checks pm.finance.statement_pdf. */
   statementPdf: (owner: string, from: string, to: string) => Promise<Row>;
+  /** One save from report to office approval (migration 20261206190000); each step keeps its own key on the server. */
+  report: (payload: Row) => Promise<Row>;
+  /** One save from after photo to paid bill; the same request_key never repeats a step. */
+  finish: (payload: Row) => Promise<Row>;
 }
 
 async function call<T>(fn: string, args: Record<string, unknown>): Promise<T> {
@@ -29,6 +33,8 @@ export const supabaseRepairsApi: RepairsApi = {
   contractorWork: (party) => call('app_pm_contractor_work', { p_party: party }),
   billSplitPreview: (payload) => call('app_pm_bill_split_preview', { p_payload: payload }),
   statementPdf: (owner, from, to) => call('app_pm_owner_statement_pdf', { p_owner: owner, p_from: from, p_to: to }),
+  report: (payload) => call('app_pm_repair_report', { p_payload: payload }),
+  finish: (payload) => call('app_pm_repair_finish', { p_payload: payload }),
 };
 
 /** The context's stand-in when it carries one (local QA), otherwise the database. */

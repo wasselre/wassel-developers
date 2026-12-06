@@ -341,8 +341,37 @@ async function checkAgreementStart(page, origin, width, lang) {
   if (!(await court.isChecked())) throw new Error(`${label}: the editor from the unit does not start with that unit`);
   if (await unitsCovered().getByRole('checkbox', { checked: true }).count() !== 1) throw new Error(`${label}: the editor from the unit ticks other units too`);
   await checkBasics(page, `${label}-unit`, width);
+  // A draft left open is kept for the same start: type a number, Close, open the same «اتفاقية جديدة» again.
+  const number = () => task(page).getByRole('textbox', { name: new RegExp('^' + t('Agreement number', 'رقم الاتفاقية')) }).first();
+  await number().fill('MA-KEEP');
   await closeTask(page);
   await expectAddress(page, label, /^\/property-management\/properties\?unit=u4$/, 'the unit again');
+  await next.getByRole('button', { name: t('New agreement', 'اتفاقية جديدة'), exact: true }).click();
+  await task(page).getByRole('heading', { name: t('New management agreement', 'اتفاقية إدارة جديدة'), exact: true }).first().waitFor();
+  if (await number().inputValue() !== 'MA-KEEP') throw new Error(`${label}: the same start did not keep the draft left open`);
+  await closeTask(page);
+  // A different start (the owner page, reached without reloading) begins a fresh draft: nothing typed for the unit stays (BW-PL-10).
+  await page.evaluate((to) => { window.history.pushState({}, '', to); window.dispatchEvent(new PopStateEvent('popstate')); }, PM + 'people?pm-people-x-record=pa&pm-people-x-role=owner');
+  const agreementsCard = card(page, t('Management agreements', 'اتفاقيات الإدارة'));
+  await agreementsCard.waitFor();
+  await agreementsCard.getByRole('button', { name: t('New agreement', 'اتفاقية جديدة'), exact: true }).click();
+  await task(page).getByRole('heading', { name: t('New management agreement', 'اتفاقية إدارة جديدة'), exact: true }).first().waitFor();
+  if (await number().inputValue()) throw new Error(`${label}: a draft typed for the unit carried over to the owner page's start`);
+  await unitsCovered().getByRole('checkbox').first().waitFor();
+  if (await unitsCovered().getByRole('checkbox', { checked: true }).count()) throw new Error(`${label}: the unit's tick carried over to the owner page's start`);
+
+  // A unit the editor's read does not list (past the first 200) still shows, first and ticked, with its name (BW-PL-10).
+  await open(page, origin, width, lang, PM + 'properties?unit=u9', 'places=1');
+  await next.getByRole('button', { name: t('New agreement', 'اتفاقية جديدة'), exact: true }).click();
+  await task(page).getByRole('heading', { name: t('New management agreement', 'اتفاقية إدارة جديدة'), exact: true }).first().waitFor();
+  const villa = unitsCovered().getByRole('checkbox', { name: 'Villa 9', exact: true });
+  await villa.waitFor();
+  if (!(await villa.isChecked())) throw new Error(`${label}: a started unit outside the read is not shown ticked`);
+  const firstTick = await unitsCovered().getByRole('checkbox').first().evaluate((el) => el.closest('label')?.textContent ?? el.getAttribute('aria-label') ?? '');
+  if (!firstTick.includes('Villa 9')) throw new Error(`${label}: the started unit outside the read is not shown first`);
+  await checkBasics(page, `${label}-outside`, width);
+  await closeTask(page);
+  await expectAddress(page, label, /^\/property-management\/properties\?unit=u9$/, 'unit u9 again');
 
   await open(page, origin, width, lang, PM + 'people?pm-people-x-record=pa&pm-people-x-role=owner', 'places=1');
   const agreements = card(page, t('Management agreements', 'اتفاقيات الإدارة'));

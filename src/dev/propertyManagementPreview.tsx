@@ -14,8 +14,9 @@
  * &at=/property-management/agreements?pm-agreements-x-record=a1 opens that real address with the browser's own history,
  * so old addresses, redirects, Close and Back behave as in the app (do not reload: open the page again instead).
  * &deny=pm.settings,pm.import takes keys away; &only=pm.import,pm.today.view keeps just those keys.
- * &places=1 adds an agreement ending soon to Today and two open contract requests; unit u4 waits for an agreement (its next
- * step starts «اتفاقية جديدة»), and the owner page of «مالك أ» answers.
+ * &places=1 adds an agreement ending soon to Today and two open contract requests; units u4 and u9 wait for an agreement
+ * (their next step starts «اتفاقية جديدة»; u9 is outside the portfolio read, as a unit past the first 200 would be), and
+ * the owner page of «مالك أ» answers.
  */
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -63,6 +64,8 @@ const UNITS: Unit[] = [
   unit('u3', 'Villa 7', { building: null, project: null, occupancy: 'unknown', readiness: 'inspection_required', marketing: 'not_authorised', keys_with: 'unknown', owners: [], agreement: null, manager: null, alerts: ['no_manager', 'no_owner', 'no_agreement', 'occupancy_unknown'] }),
   unit('u4', 'Court 5', {}),
 ];
+// &places=1: a unit the portfolio read does not list (the agreement editor's units list shows the first 200).
+const U9 = unit('u9', 'Villa 9', { building: null, project: null, agreement: null, marketing: 'not_authorised' });
 const lease = (id: string, number: string, status: string, extra: Row = {}): Row => ({
   id, number, status, starts_on: day(-200), ends_on: day(165), pm_unit_id: 'u2', unit: 'NT-101',
   tenants: [{ id: 'pt', name: 'مستأجر ت', role: 'tenant', phone: '966561112222' }],
@@ -99,8 +102,8 @@ const api: PmApi = {
   portfolio: async () => ({ total: UNITS.length, units: UNITS, buildings: [{ id: 'b1', name: 'برج النرجس', name_en: 'Narjis Tower', number: 'B1', units: 3 }],
     counts: { total: 4, occupancy: { vacant: 1, occupied: 2, unknown: 1 }, readiness: { ready: 1, inspection_required: 3 }, marketing: { published: 1, withdrawn: 2, not_authorised: 1 }, lease_state: { none: 2, active: 1, ended: 1 } },
     can: { manage: true, states: true, marketing: true, ownership: true, history: true } }),
-  unit: async (id) => ({ ...(UNITS.find((u) => u.id === id) ?? UNITS[0]!), ...(places && id === 'u4' ? { agreement: null, marketing: 'not_authorised' } : {}), ownership_history: [{ id: 'o1', name: 'مالك أ', share: 100, since: '2026-01-01', until: null }],
-    agreements: [], files: [], blockers: { ready: id === 'u1' ? ['not_vacant', 'keys_not_returned', 'move_out_open', 'move_out_inspection_missing'] : [], approve: places && id === 'u4' ? ['no_agreement'] : [], publish: id === 'u1' ? ['not_vacant', 'not_ready'] : [] },
+  unit: async (id) => ({ ...(places && id === 'u9' ? U9 : UNITS.find((u) => u.id === id) ?? UNITS[0]!), ...(places && id === 'u4' ? { agreement: null, marketing: 'not_authorised' } : {}), ownership_history: [{ id: 'o1', name: 'مالك أ', share: 100, since: '2026-01-01', until: null }],
+    agreements: [], files: [], blockers: { ready: id === 'u1' ? ['not_vacant', 'keys_not_returned', 'move_out_open', 'move_out_inspection_missing'] : [], approve: places && (id === 'u4' || id === 'u9') ? ['no_agreement'] : [], publish: id === 'u1' ? ['not_vacant', 'not_ready'] : [] },
     can: { manage: true, states: true, marketing: true, ownership: true, history: true } } as UnitDetail),
   property: ok.bind(null, 'property') as PmApi['property'],
   staff: async () => [{ id: ME, name: 'مدير الأملاك', name_en: 'Property manager' }],

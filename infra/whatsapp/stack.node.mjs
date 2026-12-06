@@ -22,6 +22,21 @@ test('the stack compose publishes only the relay, on its configured port, and ne
   assert.match(compose, /WAHA_BASE_URL: https:\/\/\$\{APP_WHATSAPP_HOST[^}]*\}\/waha/);
 });
 
+test('sessions live on the boot disk and every WhatsApp connection must go through the mobile proxy', () => {
+  assert.match(compose, /- \/opt\/app-whatsapp\/sessions:\/app\/\.sessions/);
+  assert.doesNotMatch(composeSettings, /gateway-sessions|\/mnt\/data/);
+  for (const name of ['SERVER', 'SERVER_USERNAME', 'SERVER_PASSWORD']) {
+    assert.match(compose, new RegExp(`WHATSAPP_PROXY_${name}: \\$\\{APP_WAHA_PROXY_[A-Z]+:\\?`), `${name} is required, never optional`);
+  }
+  assert.match(install, /echo "APP_WAHA_PROXY_SERVER=gw\.dataimpulse\.com:\$PROXY_PORT"/);
+  assert.match(install, /echo "APP_WAHA_PROXY_USERNAME=\$\{proxy_login\}__cr\.sa"/, 'Saudi Arabia, no rotation parameter');
+  assert.match(install, /proxy_login=\$\(plain waha-proxy-login\)/);
+  assert.match(install, /proxy_password=\$\(plain waha-proxy-password\)/);
+  assert.match(install, /^DIR=\/opt\/app-whatsapp$/m);
+  assert.match(install, /mv \/mnt\/data\/whatsapp "\$DIR\/old-mnt-data-/, 'an earlier install is moved aside, not deleted');
+  assert.doesNotMatch(install, /rm -rf|docker volume rm/);
+});
+
 test('the install script reads both keys from Secret Manager, checks them, and never prints them', () => {
   assert.match(install, /gcloud secrets versions access latest --secret="\$STACK-\$1"/);
   for (const name of ['waha-api-key', 'waha-tenant-key']) assert.match(install, new RegExp(`secret ${name}\\)`));
@@ -33,8 +48,10 @@ test('the install script reads both keys from Secret Manager, checks them, and n
     /^\s*\[ "\$api_key" != "\$tenant_key" \]/, // compared only
     /^\s*(api_key|tenant_key)=\$\(secret /, // read
     /^\s*unset /,
+    /^\s*echo "APP_WAHA_PROXY_(USERNAME|PASSWORD)=/, // inside the same redirected block
+    /^\s*proxy_(login|password)=\$\(plain /, // read
   ];
-  const touching = install.split('\n').filter((line) => /\$(api_key|tenant_key)\b/.test(line));
+  const touching = install.split('\n').filter((line) => /\$\{?(api_key|tenant_key|proxy_login|proxy_password)\b/.test(line));
   assert.deepEqual(touching.filter((line) => !allowed.some((rule) => rule.test(line))), []);
   assert.match(install, /^\} > "\$DIR\/\.env\.gateway\.new"$/m, 'the key lines are written to the file, not stdout');
   assert.match(install, /chmod 600 "\$DIR\/\.env\.gateway\.new"/);
@@ -58,10 +75,13 @@ test('the tenant line the script writes is a table the relay accepts, with the h
 
 test('the install script refuses bad arguments before touching anything', () => {
   for (const args of [
-    ['BAD', 'wd-test', 'test-data.app.wassel.re', '8081', 'test9f86d081'],
-    ['wassel-wd-test', 'wd-test', 'test-data.app.wassel.re', '8000', 'test9f86d081'],
-    ['wassel-wd-test', 'wd-test', 'test-data.app.wassel.re', '80', 'test9f86d081'],
-    ['wassel-wd-test', 'wd-test', 'test-data.app.wassel.re', '8081', 'Test-9'],
+    ['BAD', 'wd-test', 'test-data.app.wassel.re', '8081', 'test9f86d081', '12000'],
+    ['wassel-wd-test', 'wd-test', 'test-data.app.wassel.re', '8000', 'test9f86d081', '12000'],
+    ['wassel-wd-test', 'wd-test', 'test-data.app.wassel.re', '80', 'test9f86d081', '12000'],
+    ['wassel-wd-test', 'wd-test', 'test-data.app.wassel.re', '8081', 'Test-9', '12000'],
+    ['wassel-wd-test', 'wd-test', 'test-data.app.wassel.re', '8081', 'test9f86d081', '19999'],
+    ['wassel-wd-test', 'wd-test', 'test-data.app.wassel.re', '8081', 'test9f86d081', '11500'],
+    ['wassel-wd-test', 'wd-test', 'test-data.app.wassel.re', '8081', 'test9f86d081', '9000'],
   ]) {
     let status = 0;
     try { execFileSync('bash', [new URL('./stack-install.sh', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'), ...args], { stdio: 'pipe' }); } catch (error) { status = error.status; }

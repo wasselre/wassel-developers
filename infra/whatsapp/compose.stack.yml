@@ -2,6 +2,10 @@
 # Same WAHA and relay as compose.yml, but no Caddy and no ports 80/443: the stack's front door ends TLS and
 # sends https://<data host>/waha/api/* to the relay on APP_RELAY_PORT. WAHA's own port stays inside Docker.
 # Kept out of the Supabase stack's COMPOSE_FILE on purpose (its restart and backup scripts check only that project).
+# WhatsApp sessions live on the server's boot disk (/opt/app-whatsapp/sessions), never on the snapshotted data disk:
+# a restored copy must never come up holding a live session (it could sign the real one out).
+# Every WhatsApp connection leaves through the line's own mobile proxy (APP_WAHA_PROXY_*), never the stack's NAT
+# address, which test.app and Ejar's allow-list share.
 # Installed by stack-install.sh; never edited by hand on the server.
 name: app-whatsapp
 services:
@@ -21,8 +25,12 @@ services:
       WAHA_DEBUG_MODE: 'false'
       WHATSAPP_FILES_FOLDER: /app/.media
       WHATSAPP_FILES_LIFETIME: '0'
+      WHATSAPP_PROXY_SERVER: ${APP_WAHA_PROXY_SERVER:?Set the gateway's outbound mobile proxy (host:port)}
+      WHATSAPP_PROXY_SERVER_SCHEME: http
+      WHATSAPP_PROXY_SERVER_USERNAME: ${APP_WAHA_PROXY_USERNAME:?Set the proxy login}
+      WHATSAPP_PROXY_SERVER_PASSWORD: ${APP_WAHA_PROXY_PASSWORD:?Set the proxy password}
     volumes:
-      - gateway-sessions:/app/.sessions
+      - /opt/app-whatsapp/sessions:/app/.sessions
       - gateway-media:/app/.media
     expose: ['3000']
     networks: [gateway]
@@ -55,5 +63,4 @@ services:
 networks:
   gateway:
 volumes:
-  gateway-sessions:
   gateway-media:

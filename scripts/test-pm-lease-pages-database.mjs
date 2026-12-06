@@ -57,7 +57,10 @@ const check = async (name, fn) => {
   try { await fn(); passed += 1; console.log('ok', name); }
   catch (e) { console.error('FAIL', name, '\n ', e.message, e.where ? `\n  where: ${e.where}` : ''); process.exitCode = 1; }
 };
-const as = async (user) => db.exec(`SET ROLE authenticated; SELECT set_config('test.auth_uid','${user ?? ''}',false);`);
+/** A user's sign-in id. The leasing agent's differs from its users.id, as in the real app, so a check that mixes the two fails here. */
+const AUTH = {};
+const authOf = (user) => AUTH[user] ?? user ?? '';
+const as = async (user) => db.exec(`SET ROLE authenticated; SELECT set_config('test.auth_uid','${authOf(user)}',false);`);
 const reset = async () => db.exec(`RESET ROLE; SELECT set_config('test.auth_uid','',false);`);
 const value = (a) => (a !== null && typeof a === 'object' ? JSON.stringify(a) : a);
 const call = async (user, fn, ...args) => {
@@ -72,14 +75,15 @@ const refusal = async (user, fn, ...args) => {
   try { await call(user, fn, ...args); return null; } catch (e) { return code(e); }
 };
 const sqlAs = async (user, sql, args = []) => {
-  await db.exec(`SELECT set_config('test.auth_uid','${user ?? ''}',false);`);
+  await db.exec(`SELECT set_config('test.auth_uid','${authOf(user)}',false);`);
   try { return (await db.query(sql, args.map(value))).rows; } finally { await reset(); }
 };
 
 
 const U = { boss: uuid(601), mgr1: uuid(602), leasing: uuid(603), acct: uuid(604), none: uuid(605) };
+AUTH[U.leasing] = uuid(703);
 for (const [name, id] of Object.entries(U)) {
-  await db.query('insert into users(id,name_ar,name_en,email,auth_uid,is_active,profile_id) values($1,$2,$2,$3,$1,true,$4)', [id, name, `${name}@example.test`, uuid(100)]);
+  await db.query('insert into users(id,name_ar,name_en,email,auth_uid,is_active,profile_id) values($1,$2,$2,$3,$4,true,$5)', [id, name, `${name}@example.test`, authOf(id), uuid(100)]);
 }
 /** Runs fn with a key taken from a role, then puts back exactly what was there (its own scope), so later checks see the seeded roles. */
 const without = async (roleKey, key, fn) => {

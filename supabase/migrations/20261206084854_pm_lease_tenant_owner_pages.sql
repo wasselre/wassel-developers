@@ -175,7 +175,7 @@ BEGIN
         AND app_private.pm_sees('pm.leasing.view', a.created_by, a.pm_unit_id)
       ORDER BY a.created_at DESC LIMIT 1),
     'my_open_request', (SELECT jsonb_build_object('id', a.id, 'party_id', a.party_id, 'created_at', a.created_at)
-      FROM public.app_pm_applications a WHERE a.pm_unit_id = u.id AND a.status = 'submitted' AND a.created_by = auth.uid()
+      FROM public.app_pm_applications a WHERE a.pm_unit_id = u.id AND a.status = 'submitted' AND a.created_by = app_private.pm_actor()
       ORDER BY a.created_at DESC LIMIT 1));
 END $$;
 

@@ -3,6 +3,12 @@ import { dirname, resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
+import { describeLock, readLock, releaseLock, takeLock } from './fleet/lib/releaseLock.mjs';
+
+// The migration release lock is shared by every computer and the apply in Google Cloud: a branch on GitHub
+// (db-release/test, scripts/fleet/lib/releaseLock.mjs). The folder .release.lock beside the main checkout is this
+// computer's copy, which the board and older tools read.
+const RELEASE_COMPANY = 'test';
 
 function git(cwd, ...args) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -108,7 +114,9 @@ export function run(args, cwd = process.cwd()) {
     const path = join(ctx.state, 'SESSIONS.md');
     console.log(existsSync(path) ? readFileSync(path, 'utf8') : 'No registered sessions.');
     const lock = join(ctx.state, '.release.lock/owner.json');
-    if (existsSync(lock)) console.log('Release lock:', readFileSync(lock, 'utf8'));
+    if (existsSync(lock)) console.log('Release lock on this computer:', readFileSync(lock, 'utf8'));
+    try { console.log(`Shared release lock (${RELEASE_COMPANY}): ${describeLock(readLock(ctx.root, RELEASE_COMPANY))}`); }
+    catch (error) { console.log(`Shared release lock: could not read it from GitHub (${error.message.split('\n')[0]})`); }
     return;
   }
   if (command === 'start') {
@@ -185,16 +193,28 @@ export function run(args, cwd = process.cwd()) {
       if (error.code === 'EEXIST') throw new Error(`Someone is shipping. Inspect ${path}; wait, do not delete it.`);
       throw error;
     }
-    const token = randomUUID();
-    try { atomicJson(join(path, 'owner.json'), { token, branch: ctx.branch, worktree: ctx.root, sha: git(ctx.root, 'rev-parse', 'HEAD'), startedAt: new Date().toISOString(), note: opts.note ?? '' }); }
-    catch (error) { rmSync(path, { recursive: true }); throw error; }
-    console.log(`Release lock acquired. Token: ${token}\nKeep this token until production and migrations are verified.`);
+    let shared;
+    try {
+      shared = takeLock(ctx.root, { company: RELEASE_COMPANY, note: opts.note ?? '', holder: { branch: ctx.branch } });
+      atomicJson(join(path, 'owner.json'), { token: shared.token, branch: ctx.branch, worktree: ctx.root, sha: git(ctx.root, 'rev-parse', 'HEAD'), startedAt: new Date().toISOString(), note: opts.note ?? '',
+        shared: { company: RELEASE_COMPANY, branch: `db-release/${RELEASE_COMPANY}`, commit: shared.sha } });
+    } catch (error) {
+      if (shared) { try { releaseLock(ctx.root, { company: RELEASE_COMPANY, token: shared.token }); } catch { /* reported below */ } }
+      rmSync(path, { recursive: true });
+      throw error;
+    }
+    console.log(`Release lock acquired (shared: db-release/${RELEASE_COMPANY} on GitHub, seen by every computer and by Google Cloud). Token: ${shared.token}\nKeep this token until production and migrations are verified. Release the test company's migrations with node scripts/fleet/release-test.mjs --token <token>.`);
     return;
   }
   if (command === 'unlock') {
     const path = join(ctx.state, '.release.lock');
     const owner = JSON.parse(readFileSync(join(path, 'owner.json'), 'utf8'));
     if (owner.branch !== ctx.branch || !samePath(owner.worktree, ctx.root) || owner.token !== opts.token) throw new Error('Only the owning session with its token may release this lock.');
+    // A lock taken before the shared lock existed has no shared part.
+    if (owner.shared) {
+      const held = readLock(ctx.root, owner.shared.company);
+      if (held) releaseLock(ctx.root, { company: owner.shared.company, token: opts.token });
+    }
     rmSync(path, { recursive: true });
     console.log('Release lock released.');
   }

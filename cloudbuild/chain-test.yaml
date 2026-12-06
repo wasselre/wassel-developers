@@ -1,0 +1,85 @@
+# The test company's migrations, applied from Google Cloud (docs/deployment.md, "Migration releases"). Trigger
+# test-chain-apply (wassel-ksa-shared, me-central2) runs this on every push to db-release/test, the test company's
+# shared release lock (scripts/fleet/lib/releaseLock.mjs, taken with `node scripts/session.mjs lock`):
+#
+#   - a lock commit that only takes the lock applies nothing (the build passes at once);
+#   - a lock commit that asks to apply carries the release commit's files; scripts/fleet/cloud-chain.mjs checks them
+#     against that commit, runs apply-chain's check, then applies what is pending to wd-test's database, recording
+#     each file in the chain ledger under the release commit, exactly as from a computer.
+#
+# It runs as the service account `chain-test`, which may read the database password secret and open Google's tunnel
+# (IAP) to port 5432 of wd-test-supabase, nothing else (wassel-infra stacks/wd-test/release-chain.tf). No person's
+# gcloud sign-in is used and nothing deploys: the code reaches test.app only through test-app-main, whose chain check
+# gate is unchanged. The password reaches the apply step as an environment variable and is never printed.
+options:
+  logging: CLOUD_LOGGING_ONLY
+  env:
+    - GIT_READ_REPOSITORY=projects/wassel-ksa-shared/locations/me-central2/connections/github-wasselre-owner2/repositories/wassel-developers
+timeout: 900s
+availableSecrets:
+  secretManager:
+    - versionName: ${_DB_SECRET}
+      env: FLEET_DB_PASSWORD
+steps:
+  # Google's tunnel to the database port, beside the build (the steps reach it as dbtunnel:5432).
+  - id: tunnel
+    name: gcr.io/cloud-builders/docker
+    args:
+      - run
+      - -d
+      - --network=cloudbuild
+      - --name=dbtunnel
+      - --entrypoint=gcloud
+      - gcr.io/cloud-builders/gcloud
+      - compute
+      - start-iap-tunnel
+      - ${_DB_INSTANCE}
+      - '5432'
+      - --local-host-port=0.0.0.0:5432
+      - --zone=${_DB_ZONE}
+      - --project=${_DB_PROJECT}
+
+  - id: apply
+    name: mirror.gcr.io/library/node:24
+    entrypoint: bash
+    secretEnv: [FLEET_DB_PASSWORD]
+    env:
+      - REF=${_REF}
+      - COMPANY=test
+      - DB_PROJECT=${_DB_PROJECT}
+      - DB_ZONE=${_DB_ZONE}
+      - DB_INSTANCE=${_DB_INSTANCE}
+      - DB_USER=${_DB_USER}
+      - DB_SECRET_NAME=wd-test-postgres-password
+      - FLEET_DB_HOST=dbtunnel:5432
+      - BUILD_ID=$BUILD_ID
+    args:
+      - -cu
+      - |
+        started=$$(date +%s)
+        code=1
+        run() {
+          git config --local credential.helper ''
+          git config --local --add credential.helper '!node /workspace/scripts/ci/git-credential.mjs'
+          # The apply needs only the database driver, at the version package-lock.json pins.
+          pg=$$(node -p "require('./package-lock.json').packages['node_modules/pg'].version")
+          npm install --silent --no-save --no-audit --no-fund --prefix /tmp/deps "pg@$$pg" || return 1
+          ln -sfn /tmp/deps/node_modules /workspace/node_modules
+          for i in $$(seq 1 60); do (exec 3<>/dev/tcp/dbtunnel/5432) 2>/dev/null && break; sleep 1; done
+          echo "ready in $$(( $$(date +%s) - started )) s"
+          node scripts/fleet/cloud-chain.mjs
+        }
+        run; code=$$?
+        echo "$$code" > /workspace/.chain-exit
+        echo "apply step ended with $$code after $$(( $$(date +%s) - started )) s"
+
+  # The build fails when the apply did; the tunnel's own log helps when it could not connect.
+  - id: result
+    name: gcr.io/cloud-builders/docker
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        code=$$(cat /workspace/.chain-exit 2>/dev/null || echo 1)
+        if [ "$$code" != 0 ]; then echo '--- tunnel log ---'; docker logs dbtunnel 2>&1 | tail -30; fi
+        exit "$$code"

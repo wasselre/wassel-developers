@@ -1,0 +1,241 @@
+// The cloud checks and the shared release lock (docs/deployment.md): everything here runs on the computer against
+// local fixtures (a bare Git repository, fake GitHub answers); nothing reaches GitHub, Google Cloud or a database.
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { readRequest, run as cloudChain } from '../fleet/cloud-chain.mjs';
+import { openedTunnel } from '../fleet/lib/directDb.mjs';
+import {
+  describeLock, lockMessage, moveLock, parseLockMessage, readLock, releaseLock, takeLock, tokenHash,
+} from '../fleet/lib/releaseLock.mjs';
+import { localPassed, LEFT_TO_CLOUD } from '../ship.mjs';
+import { checkInCloud } from './cloudCheck.mjs';
+import { answers, parseRequest, readToken } from './git-credential.mjs';
+import { CHAIN_TEST, CHECKS, latestRun, repoSlug, reportTail, waitForCheck } from './github.mjs';
+import { cacheFor, jobsFrom, order } from './screens.mjs';
+import { excerpt, sections } from './verify-report.mjs';
+
+const SHA = 'a'.repeat(40);
+const OTHER = 'b'.repeat(40);
+const folders = [];
+afterEach(() => { while (folders.length) rmSync(folders.pop(), { recursive: true, force: true }); });
+
+function repos() {
+  const base = mkdtempSync(join(tmpdir(), 'cloud-release-'));
+  folders.push(base);
+  const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const remote = join(base, 'remote.git');
+  git(base, 'init', '-q', '--bare', remote);
+  const clone = (name) => {
+    const dir = join(base, name);
+    mkdirSync(dir);
+    git(dir, 'init', '-q', '-b', 'main');
+    git(dir, 'config', 'user.email', 'lock-check@example.invalid');
+    git(dir, 'config', 'user.name', `Lock check ${name}`);
+    git(dir, 'remote', 'add', 'origin', remote);
+    return dir;
+  };
+  const mac = clone('mac');
+  mkdirSync(join(mac, 'supabase/migrations'), { recursive: true });
+  writeFileSync(join(mac, 'supabase/migrations/20261206000000_fixture.sql'), 'select 1;\n');
+  git(mac, 'add', '.');
+  git(mac, 'commit', '-q', '-m', 'Fixture main');
+  // These pushes reach only the disposable bare repository above.
+  git(mac, 'push', '-q', 'origin', 'main');
+  const pc = clone('pc');
+  git(pc, 'fetch', '-q', 'origin');
+  git(pc, 'checkout', '-q', '-B', 'main', 'origin/main');
+  return { base, git, mac, pc, remote };
+}
+
+const response = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
+
+describe('shared release lock (db-release/test)', () => {
+  it('lets one computer hold it, refuses a second, and needs the token to move or release it', () => {
+    const { git, mac, pc } = repos();
+    const taken = takeLock(mac, { company: 'test', note: 'fixture release', holder: { branch: 'claude/fixture' } });
+    const lock = readLock(pc, 'test');
+    expect(lock).toMatchObject({ company: 'test', mode: 'hold', tokenHash: tokenHash(taken.token), note: 'fixture release' });
+    expect(lock.holder.branch).toBe('claude/fixture');
+    expect(describeLock(lock)).toMatch(/held by claude\/fixture/);
+    expect(JSON.stringify(lock)).not.toContain(taken.token);
+
+    expect(() => takeLock(pc, { company: 'test' })).toThrow(/held by claude\/fixture/);
+    expect(() => moveLock(pc, { company: 'test', token: 'not-the-token', mode: 'apply' })).toThrow(/not its holder's/);
+    expect(() => releaseLock(pc, { company: 'test', token: 'not-the-token' })).toThrow(/not its holder's/);
+
+    // The holder moves it to apply a release commit: a fast-forward carrying the release's files.
+    git(mac, 'commit', '-q', '--allow-empty', '-m', 'Release commit');
+    const release = git(mac, 'rev-parse', 'HEAD');
+    const moved = moveLock(mac, { company: 'test', token: taken.token, mode: 'apply', release });
+    expect(git(mac, 'rev-parse', `${moved}^{tree}`)).toBe(git(mac, 'rev-parse', `${release}^{tree}`));
+    expect(git(mac, 'rev-list', '--parents', '-n', '1', moved).split(' ').slice(1)).toEqual([taken.sha, release]);
+    expect(readLock(pc, 'test')).toMatchObject({ mode: 'apply', release, sha: moved });
+    expect(() => moveLock(mac, { company: 'test', token: taken.token, mode: 'hold' })).toThrow(/check or apply/);
+
+    // Releasing deletes the branch; then the other computer can take it.
+    releaseLock(pc === mac ? mac : mac, { company: 'test', token: taken.token });
+    expect(readLock(pc, 'test')).toBeNull();
+    const second = takeLock(pc, { company: 'test' });
+    expect(readLock(mac, 'test').tokenHash).toBe(tokenHash(second.token));
+  });
+
+  it('round-trips its commit message and refuses anything else', () => {
+    const lock = { company: 'test', ref: 'r', mode: 'apply', release: SHA, tokenHash: 'h', note: '', at: 'now' };
+    expect(lockMessage(lock).split('\n')[0]).toBe(`Release lock: test (apply ${SHA.slice(0, 12)})`);
+    expect(parseLockMessage(lockMessage(lock))).toEqual(lock);
+    expect(parseLockMessage('Fix a bug\n\n{"company":"test"}')).toBeNull();
+    expect(parseLockMessage(lockMessage({ ...lock, mode: 'drop-everything' }))).toBeNull();
+    expect(() => takeLock(process.cwd(), { company: 'customer' })).toThrow(/No shared release lock/);
+  });
+});
+
+describe('cloud-chain (the apply in Google Cloud)', () => {
+  const lockFor = (fields) => lockMessage({ company: 'test', ref: 'reftest', mode: 'apply', release: SHA, tokenHash: 'h', note: '', at: 'now', holder: { branch: 'claude/x' }, ...fields });
+  const env = () => ({ REF: 'reftest', COMPANY: 'test', DB_PROJECT: 'p', DB_ZONE: 'z', DB_INSTANCE: 'i', DB_USER: 'u', DB_SECRET_NAME: 's', FLEET_DB_HOST: 'dbtunnel:5432', BUILD_ID: '12345678-x' });
+  const gitWith = (message, trees = { HEAD: 'tree1', [SHA]: 'tree1' }) => (...args) => {
+    if (args[0] === 'rev-parse' && args[1] === 'HEAD') return 'c'.repeat(40);
+    if (args[0] === 'log') return message;
+    if (args[0] === 'fetch') return '';
+    if (args[0] === 'rev-parse') return trees[args[1].replace('^{tree}', '')];
+    throw new Error(`unexpected git ${args.join(' ')}`);
+  };
+
+  it('does nothing for a lock that only holds, and refuses a lock for another company or database', async () => {
+    const calls = [];
+    expect(await cloudChain(env(), { gitFn: gitWith(lockFor({ mode: 'hold' })), applyFn: async (...a) => { calls.push(a); return 0; }, out: () => {} })).toBe(0);
+    expect(calls).toEqual([]);
+    expect(() => readRequest({ message: lockFor({ company: 'mena' }), company: 'test', ref: 'reftest' })).toThrow(/for mena/);
+    expect(() => readRequest({ message: lockFor({ ref: 'other' }), company: 'test', ref: 'reftest' })).toThrow(/names ref other/);
+    expect(() => readRequest({ message: 'Ordinary commit', company: 'test', ref: 'reftest' })).toThrow(/not a release lock/);
+  });
+
+  it('checks, then applies exactly the release commit, over the tunnel beside the build', async () => {
+    const calls = [];
+    const e = env();
+    const code = await cloudChain(e, { gitFn: gitWith(lockFor({})), applyFn: async (args, opts) => { calls.push([args, opts]); return 0; }, out: () => {} });
+    expect(code).toBe(0);
+    expect(calls).toEqual([
+      [['--ref', 'reftest', '--check'], { sha: SHA }],
+      [['--ref', 'reftest', '--release', `cloud-12345678-${SHA.slice(0, 12)}`], { sha: SHA }],
+    ]);
+    expect(JSON.parse(e.FLEET_DB_TARGETS)).toEqual({ reftest: 'p/z/i/s/u/postgres/5432' });
+    expect(e.FLEET_DB_TUNNEL).toBe('none');
+    expect(e.FLEET_DB_MOVED).toBe('reftest');
+  });
+
+  it('writes nothing in check mode, and nothing when the check stops or the files differ', async () => {
+    const calls = [];
+    const applyFn = async (args) => { calls.push(args); return args.includes('--check') ? 1 : 0; };
+    expect(await cloudChain(env(), { gitFn: gitWith(lockFor({})), applyFn, out: () => {} })).toBe(1);
+    expect(calls).toEqual([['--ref', 'reftest', '--check']]);
+    calls.length = 0;
+    expect(await cloudChain(env(), { gitFn: gitWith(lockFor({ mode: 'check' })), applyFn: async (args) => { calls.push(args); return 0; }, out: () => {} })).toBe(0);
+    expect(calls).toEqual([['--ref', 'reftest', '--check']]);
+    await expect(cloudChain(env(), { gitFn: gitWith(lockFor({}), { HEAD: 'tree1', [SHA]: 'tree2' }), applyFn, out: () => {} })).rejects.toThrow(/files differ/);
+  });
+
+  it('reads the tunnel and the password from the build, once', () => {
+    const e = { FLEET_DB_HOST: 'dbtunnel:5432', FLEET_DB_PASSWORD: 'fixture-password' };
+    expect(openedTunnel(e)).toEqual({ child: null, host: 'dbtunnel', port: 5432, password: 'fixture-password' });
+    expect(e.FLEET_DB_PASSWORD).toBeUndefined();
+    expect(openedTunnel(e).password).toBe('fixture-password');
+    expect(() => openedTunnel({ FLEET_DB_HOST: 'nohost' })).toThrow(/FLEET_DB_HOST/);
+  });
+});
+
+describe('GitHub check results', () => {
+  const run = (fields) => ({ id: 1, name: CHECKS, head_sha: SHA, status: 'completed', conclusion: 'success', started_at: '2026-12-06T10:00:00Z', details_url: 'https://example.invalid/run', ...fields });
+
+  it('takes the newest run on exactly the commit asked for', async () => {
+    const answer = { check_runs: [run({ id: 1, conclusion: 'failure' }), run({ id: 2, started_at: '2026-12-06T11:00:00Z' }), run({ id: 3, head_sha: OTHER, started_at: '2026-12-06T12:00:00Z' }), run({ id: 4, name: CHAIN_TEST, started_at: '2026-12-06T13:00:00Z' })] };
+    let asked = '';
+    const latest = await latestRun({ slug: 'o/r', sha: SHA, name: CHECKS, token: 't', fetchFn: async (url) => { asked = url; return response(200, answer); } });
+    expect(latest.id).toBe(2);
+    expect(asked).toContain(`/commits/${SHA}/check-runs`);
+    await expect(latestRun({ slug: 'o/r', sha: 'abc', name: CHECKS, token: 't' })).rejects.toThrow(/full commit SHA/);
+    expect(await latestRun({ slug: 'o/r', sha: SHA, name: CHECKS, token: 't', fetchFn: async () => response(200, { check_runs: [run({ head_sha: OTHER })] }) })).toBeNull();
+  });
+
+  it('waits for the run to finish and gives up when no run starts', async () => {
+    let clock = 0;
+    const answers = [{ check_runs: [] }, { check_runs: [run({ status: 'in_progress', conclusion: null })] }, { check_runs: [run({ conclusion: 'failure' })] }];
+    const result = await waitForCheck({ cwd: '.', sha: SHA, name: CHECKS, token: 't', slug: 'o/r', log: () => {}, fetchFn: async () => response(200, answers.shift()), now: () => clock, wait: async (ms) => { clock += ms; } });
+    expect(result.ok).toBe(false);
+    clock = 0;
+    await expect(waitForCheck({ cwd: '.', sha: SHA, name: CHECKS, token: 't', slug: 'o/r', log: () => {}, appearMinutes: 1, fetchFn: async () => response(200, { check_runs: [] }), now: () => clock, wait: async (ms) => { clock += ms; } })).rejects.toThrow(/did not start the Google Cloud build/);
+  });
+
+  it('pushes a check branch, waits, deletes the branch, and reuses an earlier result', async () => {
+    const pushes = [];
+    const git = (...args) => { pushes.push(args.join(' ')); return { status: 0, stdout: '', stderr: '' }; };
+    const seq = [{ check_runs: [] }, { check_runs: [run({ status: 'queued', conclusion: null })] }, { check_runs: [run({})] }];
+    let clock = 0;
+    const deps = { token: 't', slug: 'o/r', git, fetchFn: async () => response(200, seq.shift()), now: () => clock, wait: async (ms) => { clock += ms; } };
+    const passed = await checkInCloud({ root: '.', head: SHA, prefix: 'claude', label: 'ship', log: () => {}, deps });
+    expect(passed.ok).toBe(true);
+    expect(pushes).toEqual([`push --no-progress origin ${SHA}:refs/heads/claude/ship-${SHA.slice(0, 12)}`, `push --no-progress origin --delete refs/heads/claude/ship-${SHA.slice(0, 12)}`]);
+
+    pushes.length = 0;
+    const failed = await checkInCloud({ root: '.', head: SHA, prefix: 'codex', label: 'ship', log: () => {}, deps: { ...deps, fetchFn: async () => response(200, { check_runs: [run({ conclusion: 'failure' })] }) } });
+    expect(failed.ok).toBe(false);
+    expect(pushes).toEqual([]);
+    await expect(checkInCloud({ root: '.', head: SHA, prefix: 'feature', label: 'ship', deps })).rejects.toThrow(/claude\/ or codex\//);
+  });
+
+  it('names the repository and shows the end of a report', () => {
+    expect(repoSlug(process.cwd())).toMatch(/^[^/]+\/[^/]+$/);
+    expect(reportTail({ output: { summary: 'Summary', text: Array.from({ length: 100 }, (_, i) => `line ${i}`).join('\n') } }, 3)).toBe('line 97\nline 98\nline 99');
+    expect(reportTail(null)).toBe('');
+  });
+});
+
+describe('ship and the local checks', () => {
+  it('counts a stamp only for the same commit, and in --local mode only when nothing was left out', () => {
+    expect(LEFT_TO_CLOUD).toEqual(['design rendered', 'design screens']);
+    expect(localPassed({ head: SHA, clean: true, skipped: [] }, SHA, { local: true })).toBe(true);
+    expect(localPassed({ head: SHA, clean: true }, SHA, { local: true })).toBe(true);
+    expect(localPassed({ head: SHA, clean: true, skipped: ['design screens'] }, SHA, { local: true })).toBe(false);
+    expect(localPassed({ head: SHA, clean: true, skipped: ['design screens', 'design rendered'] }, SHA, { local: false })).toBe(true);
+    expect(localPassed({ head: SHA, clean: true, skipped: ['tests'] }, SHA, { local: false })).toBe(false);
+    expect(localPassed({ head: OTHER, clean: true, skipped: [] }, SHA, { local: false })).toBe(false);
+    expect(localPassed({ head: SHA, clean: false, skipped: [] }, SHA, { local: false })).toBe(false);
+  });
+});
+
+describe('cloud build helpers', () => {
+  it('git credential: answers only github.com over https, with a token from Cloud Build', async () => {
+    expect(parseRequest('protocol=https\nhost=github.com\n\n')).toEqual({ protocol: 'https', host: 'github.com' });
+    expect(answers('get', { protocol: 'https', host: 'github.com' })).toBe(true);
+    expect(answers('get', { protocol: 'https', host: 'example.com' })).toBe(false);
+    expect(answers('store', { protocol: 'https', host: 'github.com' })).toBe(false);
+    const repo = 'projects/p/locations/l/connections/c/repositories/r';
+    const asked = [];
+    const fetchFn = async (url, init) => { asked.push([url, init?.headers?.Authorization]); return url.includes('metadata') ? response(200, { access_token: 'identity' }) : response(200, { token: 'read-token' }); };
+    expect(await readToken(repo, fetchFn)).toBe('read-token');
+    expect(asked[1]).toEqual([`https://cloudbuild.googleapis.com/v2/${repo}:accessReadToken`, 'Bearer identity']);
+    await expect(readToken('github.com/x', fetchFn)).rejects.toThrow(/GIT_READ_REPOSITORY/);
+    await expect(readToken(repo, async (url) => (url.includes('metadata') ? response(200, { access_token: 'i' }) : response(403, {})))).rejects.toThrow(/readTokenAccessor/);
+  });
+
+  it('screens: slowest first, a sane number at once, caches beside Vite\'s own', () => {
+    expect(order(['b.mjs', 'legal.mjs', 'a.mjs'])).toEqual(['legal.mjs', 'a.mjs', 'b.mjs']);
+    expect(jobsFrom([], 32)).toBe(8);
+    expect(jobsFrom([], 4)).toBe(2);
+    expect(jobsFrom(['--jobs', '9'])).toBe(9);
+    expect(() => jobsFrom(['--jobs', '0'])).toThrow(/whole number/);
+    expect(cacheFor('hr-jobs.mjs')).toMatch(/node_modules[\\/]\.vite-screen-hr-jobs$/);
+  });
+
+  it('verify report: vitest\'s failure report for the tests, the end of anything else', () => {
+    const log = ['ok   guards (1s)', 'FAIL npm audit (3s)', 'FAIL tests (9s)', '', '----- npm audit -----', 'npm audit: 2 problem(s)', '  high dompurify', '',
+      '----- tests -----', ' ✓ passing file', 'noise', ' Failed Tests 1 ', ' FAIL  a.test.ts > breaks', 'AssertionError: expected 1 to be 2', ' Test Files  1 failed | 3 passed', '', '2 check(s) failed in 9s.'].join('\n');
+    const found = sections(log);
+    expect(found.map((s) => s.name)).toEqual(['npm audit', 'tests']);
+    expect(excerpt(found[1]).join('\n')).toMatch(/^ Failed Tests 1 [\s\S]*AssertionError[\s\S]*Test Files/);
+    expect(excerpt(found[1]).join('\n')).not.toMatch(/passing file/);
+    expect(excerpt(found[0]).join('\n')).toMatch(/high dompurify/);
+  });
+});

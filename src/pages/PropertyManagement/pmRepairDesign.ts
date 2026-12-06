@@ -34,4 +34,3 @@ export function pmRepairFinishSteps(row:Row,routing:RepairRouting|null){
  const charge=!!routing?.can.charge&&bearer==='tenant'&&!routing.tenant_charge&&status!=='cancelled'&&(bill||billed>0)&&(complete||['completed','closed'].includes(status));
  return {complete,close,bill,charge,left,approved,billed};
 }
-

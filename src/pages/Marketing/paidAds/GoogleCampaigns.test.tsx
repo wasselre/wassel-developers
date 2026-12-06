@@ -327,6 +327,54 @@ describe('Google campaign screen', () => {
     });
     expect(all(renderer)).toContain('أُنشئت حملة Google متوقفة');
   });
+
+  async function fillAndSubmit(renderer: ReactTestRenderer) {
+    await act(async () => { button(renderer, flags.ar ? 'حملة Google Search جديدة' : 'New Google Search campaign').props.onClick(); });
+    const field = (label: string) => renderer.root.find(node => (node.type === 'input' || node.type === 'textarea') && node.props['aria-label'] === label);
+    const t = (arabic: string, english: string) => flags.ar ? arabic : english;
+    await act(async () => {
+      field(t('حملة وصل', 'Wassel campaign')).props.onChange({ target: { value: '00000000-0000-4000-8000-000000000001' } });
+      field(t('الميزانية الكاملة (ر.س)', 'Lifetime budget (SAR)')).props.onChange({ target: { value: '500' } });
+      field(t('البداية (بتوقيت الرياض)', 'Start (Riyadh time)')).props.onChange({ target: { value: '2026-12-10T00:00' } });
+      field(t('النهاية (بتوقيت الرياض)', 'End (Riyadh time)')).props.onChange({ target: { value: '2026-12-19T00:00' } });
+      field(t('رابط صفحة الهبوط (HTTPS)', 'Landing-page URL (HTTPS)')).props.onChange({ target: { value: 'https://example.com/homes' } });
+      field(t('الكلمات المفتاحية، واحدة في كل سطر', 'Keywords, one per line')).props.onChange({ target: { value: 'synthetic homes' } });
+      field(t('العناوين، واحد في كل سطر', 'Headlines, one per line')).props.onChange({ target: { value: 'One\nTwo\nThree' } });
+      field(t('الأوصاف، واحد في كل سطر', 'Descriptions, one per line')).props.onChange({ target: { value: 'First\nSecond' } });
+    });
+    await act(async () => { renderer.root.findByProps({ id: 'google-search-campaign-form' }).props.onSubmit({ preventDefault: vi.fn() }); });
+  }
+  async function rerender(renderer: ReactTestRenderer, api: GoogleAdsApi) {
+    await act(async () => { renderer.update(<MemoryRouter><GoogleCampaigns api={api} wallet={{ summary: async () => walletSummary() }} /></MemoryRouter>); });
+  }
+
+  it('keeps the created-paused message in the language shown after a switch (6 Dec)', async () => {
+    flags.ar = false;
+    const f = fixture();
+    const renderer = await render(f.api);
+    await fillAndSubmit(renderer);
+    expect(all(renderer)).toContain('The Google campaign was created paused. No spending has started.');
+    flags.ar = true;
+    await rerender(renderer, f.api);
+    expect(all(renderer)).toContain('أُنشئت حملة Google متوقفة. لم يبدأ أي إنفاق.');
+    expect(all(renderer)).not.toContain('The Google campaign was created paused');
+  });
+
+  it('names the field Wassel refused, above the form and under the field, in the language shown (6 Dec)', async () => {
+    flags.ar = false;
+    const f = fixture();
+    f.api.create = vi.fn(async () => { throw new GoogleRequestError(400, 'invalid_request', undefined, { error: 'invalid_request', code: 'invalid_request', field: 'campaign_id' }); });
+    const renderer = await render(f.api);
+    await fillAndSubmit(renderer);
+    const alerts = () => renderer.root.findAllByProps({ role: 'alert' }).map(node => textOf(node as unknown as Node));
+    expect(alerts()).toContain('Wassel didn’t accept this field: Wassel campaign. Check it and try again. Nothing was sent to Google.');
+    expect(alerts()).toContain('Wassel didn’t accept this field. Check it and try again.');
+    expect(all(renderer)).not.toContain('Some fields are incomplete or invalid');
+    flags.ar = true;
+    await rerender(renderer, f.api);
+    expect(alerts()).toContain('لم تقبل وصل هذا الحقل: حملة وصل. راجعه ثم أعد المحاولة. لم يُرسل شيء إلى Google.');
+    expect(alerts()).toContain('لم تقبل وصل هذا الحقل. راجعه ثم أعد المحاولة.');
+  });
 });
 
 describe('Google campaign screen when the customer pays Google', () => {

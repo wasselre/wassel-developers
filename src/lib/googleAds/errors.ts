@@ -92,7 +92,40 @@ const REFUSALS: Record<string, Pair> = {
 
 const GENERIC: Pair = ['لم يكتمل الإجراء. لم تُرسل وصل طلباً مكرراً؛ أعد المحاولة أو تواصل مع الدعم.', 'The action was not completed. Wassel did not send a duplicate request; try again or contact support.'];
 
+/** The fields the Google routes can refuse, named as the forms label them. */
+const REFUSED_FIELDS: Record<string, Pair> = {
+  campaign_id: ['حملة وصل', 'Wassel campaign'],
+  lifetime_budget: ['الميزانية الكاملة (ر.س)', 'Lifetime budget (SAR)'],
+  start_date_time: ['البداية (بتوقيت الرياض)', 'Start (Riyadh time)'],
+  end_date_time: ['النهاية (بتوقيت الرياض)', 'End (Riyadh time)'],
+  keywords: ['الكلمات المفتاحية', 'Keywords'],
+  headlines: ['العناوين', 'Headlines'],
+  descriptions: ['الأوصاف', 'Descriptions'],
+  final_url: ['رابط صفحة الهبوط (HTTPS)', 'Landing-page URL (HTTPS)'],
+};
+
+export type GoogleRefusedField = 'campaign_id' | 'lifetime_budget' | 'start_date_time' | 'end_date_time' | 'keywords' | 'headlines' | 'descriptions' | 'final_url';
+
+/** The field Wassel refused before sending anything to Google, when the refusal names one. */
+export function googleRefusedField(error: unknown): GoogleRefusedField | null {
+  if (!(error instanceof GoogleRequestError) || error.code !== 'invalid_request') return null;
+  const field = error.details.field;
+  return typeof field === 'string' && Object.prototype.hasOwnProperty.call(REFUSED_FIELDS, field) ? field as GoogleRefusedField : null;
+}
+
+/** The short note shown under a refused field. */
+export function googleRefusedFieldNote(ar: boolean): string {
+  return ar ? 'لم تقبل وصل هذا الحقل. راجعه ثم أعد المحاولة.' : 'Wassel didn’t accept this field. Check it and try again.';
+}
+
 export function googleAdsErrorText(error: unknown, ar: boolean): string {
+  const field = googleRefusedField(error);
+  if (field) {
+    const [arLabel, enLabel] = REFUSED_FIELDS[field]!;
+    return ar
+      ? `لم تقبل وصل هذا الحقل: ${arLabel}. راجعه ثم أعد المحاولة. لم يُرسل شيء إلى Google.`
+      : `Wassel didn’t accept this field: ${enLabel}. Check it and try again. Nothing was sent to Google.`;
+  }
   if (error instanceof GoogleRequestError && ['outside_spend', 'other_campaigns_running'].includes(error.code) && error.campaigns.length) {
     const names = error.campaigns.map(campaign => campaign.name).join(ar ? '، ' : ', ');
     const clearDates = [...new Set(error.campaigns.map(campaign => campaign.clears_on).filter((value): value is string => Boolean(value)))]

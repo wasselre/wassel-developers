@@ -1067,3 +1067,11 @@ a campaign on or off. Code: `api/_lib/ads/adapters/google.ts` (Google calls), `a
   show, and the screen says so. A refusal shows Google's own error code and message (`google_reason`).
 - **Egress.** `permitsAdPlatform` now also allows `adGroupCriteria:mutate` and `ads:mutate` for the registered
   customer (`campaignBudgets:mutate` was already reviewed).
+- **Refused fields (6 December 2026).** When Wassel refuses a create or edit value before sending anything to Google,
+  the answer names the field (`{"code":"invalid_request","field":"campaign_id"}`; fields: `campaign_id`,
+  `lifetime_budget`, `start_date_time`, `end_date_time`, `keywords`, `headlines`, `descriptions`, `final_url`). The
+  screen says which field in English or Arabic and marks it in the form. A badly shaped request (unknown keys) has no
+  field.
+- **Campaign ids.** Create accepts any Wassel campaign id in the database's uuid shape (8-4-4-4-12 hex, any version
+  digit), as the Meta routes do. Before this, ids outside RFC versions 1–5 (the TEST fixture
+  `17dd3101-ec27-885a-…`) were refused with a vague message.

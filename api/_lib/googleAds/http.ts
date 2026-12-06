@@ -10,7 +10,7 @@ import { AdsProtectionError } from '../ads/protection.js';
 import { PreflightBlocked } from '../marketingCompliance/assertPreflight.js';
 import { httpsUrl } from '../ads/adapters/direct.js';
 import {
-  activateGoogleCampaign, addGoogleKeywords, changeGoogleBudget, createPausedGoogleCampaign, editGoogleAd, endGoogleCampaign, GoogleCampaignError,
+  activateGoogleCampaign, addGoogleKeywords, APP_RECORD_ID, changeGoogleBudget, createPausedGoogleCampaign, editGoogleAd, endGoogleCampaign, GoogleCampaignError,
   googleCampaignEditView, googleCampaignsView, pauseGoogleCampaign, recheckGoogleCampaign, removeGoogleKeyword, setGoogleKeywordStatus,
 } from './campaigns.js';
 import { googleBillingService, GoogleBillingError } from './billingLink.js';
@@ -34,8 +34,7 @@ const NEEDS: Record<string, Need[]> = { protection_stop:BILLING,protection_check
   billing_link: BILLING, billing_setup: BILLING, billing_recheck: BILLING, billing_stop: BILLING,
   edit_view: VIEW, budget_change: BUDGET, keywords_add: PUSH, keyword_status: PUSH, keyword_remove: PUSH, ad_edit: PUSH,
 };
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const ID = /^\d{1,20}$/;
+const ID =/^\d{1,20}$/;
 const NO_STORE = { 'Cache-Control': 'no-store' };
 
 export function googleRouteActions(db: SupabaseClient, caller: SupabaseClient, actorId: string) {
@@ -74,63 +73,70 @@ const defaults = {
   actions: googleRouteActions,
 };
 
-function invalid(code = 'invalid_request'): never {
-  throw new GoogleCampaignError(400, code);
+/** A form field the person filled in; a refusal names it so the screen can point at it. */
+type RequestField = 'campaign_id' | 'lifetime_budget' | 'start_date_time' | 'end_date_time' | 'keywords' | 'headlines' | 'descriptions' | 'final_url';
+
+function invalid(code = 'invalid_request', field?: RequestField): never {
+  throw new GoogleCampaignError(400, code, field ? { field } : {});
+}
+
+function badField(field: RequestField): never {
+  return invalid('invalid_request', field);
 }
 
 function exact(body: Record<string, unknown>, keys: string[]): void {
   if (Object.keys(body).length !== keys.length || Object.keys(body).some(key => !keys.includes(key))) invalid();
 }
 
-function wallTime(value: unknown): string {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value)) invalid();
+function wallTime(value: unknown, field: RequestField): string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value)) badField(field);
   const [day, time] = value.split(' ');
   const timestamp = Date.parse(`${day}T00:00:00Z`);
   if (!Number.isFinite(timestamp) || new Date(timestamp).toISOString().slice(0, 10) !== day
-    || Number(time!.slice(0, 2)) > 23 || Number(time!.slice(3, 5)) > 59 || Number(time!.slice(6, 8)) > 59) invalid();
+    || Number(time!.slice(0, 2)) > 23 || Number(time!.slice(3, 5)) > 59 || Number(time!.slice(6, 8)) > 59) badField(field);
   return value;
 }
 
-function texts(value: unknown, minimum: number, maximum: number, length: number): string[] {
+function texts(value: unknown, minimum: number, maximum: number, length: number, field: RequestField): string[] {
   if (!Array.isArray(value) || value.length < minimum || value.length > maximum
-    || value.some(item => typeof item !== 'string' || !item.trim() || item.length > length)) invalid();
+    || value.some(item => typeof item !== 'string' || !item.trim() || item.length > length)) badField(field);
   const result = value.map(item => (item as string).trim());
-  if (new Set(result).size !== result.length) invalid();
+  if (new Set(result).size !== result.length) badField(field);
   return result;
 }
 
 /** A lifetime budget in SAR: positive, at most two decimals (create and Change budget alike). */
 function budgetAmount(value: unknown): number {
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value > 1_000_000_000
-    || Math.abs(Math.round(value * 100) - value * 100) > 0.000001) invalid();
+    || Math.abs(Math.round(value * 100) - value * 100) > 0.000001) badField('lifetime_budget');
   return value as number;
 }
 
 /** 1–20 keywords of up to 80 characters, each with its match type (create and adding keywords alike). */
 function keywordList(value: unknown): { text: string; match_type: 'EXACT' | 'PHRASE' | 'BROAD' }[] {
-  if (!Array.isArray(value) || value.length < 1 || value.length > 20) invalid();
+  if (!Array.isArray(value) || value.length < 1 || value.length > 20) badField('keywords');
   return (value as unknown[]).map(item => {
-    if (!item || typeof item !== 'object' || Array.isArray(item)) invalid();
+    if (!item || typeof item !== 'object' || Array.isArray(item)) badField('keywords');
     const keyword = item as Record<string, unknown>;
     exact(keyword, ['text', 'match_type']);
-    if (typeof keyword.text !== 'string' || !keyword.text.trim() || keyword.text.length > 80 || !['EXACT', 'PHRASE', 'BROAD'].includes(String(keyword.match_type))) invalid();
+    if (typeof keyword.text !== 'string' || !keyword.text.trim() || keyword.text.length > 80 || !['EXACT', 'PHRASE', 'BROAD'].includes(String(keyword.match_type))) badField('keywords');
     return { text: (keyword.text as string).trim(), match_type: keyword.match_type as 'EXACT' | 'PHRASE' | 'BROAD' };
   });
 }
 
 function createInput(body: Record<string, unknown>): Parameters<typeof createPausedGoogleCampaign>[3] {
   exact(body, ['action', 'campaign_id', 'lifetime_budget', 'start_date_time', 'end_date_time', 'keywords', 'headlines', 'descriptions', 'final_url']);
-  if (typeof body.campaign_id !== 'string' || !UUID.test(body.campaign_id)) invalid();
+  if (typeof body.campaign_id !== 'string' || !APP_RECORD_ID.test(body.campaign_id)) badField('campaign_id');
   budgetAmount(body.lifetime_budget);
-  const start = wallTime(body.start_date_time);
-  const end = wallTime(body.end_date_time);
-  if (start >= end) invalid();
+  const start = wallTime(body.start_date_time, 'start_date_time');
+  const end = wallTime(body.end_date_time, 'end_date_time');
+  if (start >= end) badField('end_date_time');
   const keywords = keywordList(body.keywords);
   let finalUrl: string;
-  try { finalUrl = httpsUrl(body.final_url, 'Landing page'); } catch { invalid(); }
+  try { finalUrl = httpsUrl(body.final_url, 'Landing page'); } catch { badField('final_url'); }
   return {
     campaign_id: body.campaign_id as string, lifetime_budget: body.lifetime_budget as number, start_date_time: start, end_date_time: end,
-    keywords, headlines: texts(body.headlines, 3, 15, 30), descriptions: texts(body.descriptions, 2, 4, 90), final_url: finalUrl!,
+    keywords, headlines: texts(body.headlines, 3, 15, 30, 'headlines'), descriptions: texts(body.descriptions, 2, 4, 90, 'descriptions'), final_url: finalUrl!,
   };
 }
 
@@ -149,7 +155,7 @@ function editAction(actions: ReturnType<typeof googleRouteActions>, action: stri
     exact(body, ['action', 'external_id', 'keywords']);
     const keywords = keywordList(body.keywords);
     const keys = keywords.map(keyword => `${keyword.match_type}:${keyword.text.toLowerCase().replace(/\s+/g, ' ')}`);
-    if (new Set(keys).size !== keys.length) invalid();
+    if (new Set(keys).size !== keys.length) badField('keywords');
     return actions.addKeywords(externalId(body.external_id), keywords);
   }
   if (action === 'keyword_status') {
@@ -162,7 +168,7 @@ function editAction(actions: ReturnType<typeof googleRouteActions>, action: stri
     return actions.removeKeyword(externalId(body.external_id), externalId(body.criterion_id));
   }
   exact(body, ['action', 'external_id', 'ad_id', 'headlines', 'descriptions']);
-  return actions.editAd(externalId(body.external_id), externalId(body.ad_id), { headlines: texts(body.headlines, 3, 15, 30), descriptions: texts(body.descriptions, 2, 4, 90) });
+  return actions.editAd(externalId(body.external_id), externalId(body.ad_id), { headlines: texts(body.headlines, 3, 15, 30, 'headlines'), descriptions: texts(body.descriptions, 2, 4, 90, 'descriptions') });
 }
 
 async function body(req: Request): Promise<Record<string, unknown>> {

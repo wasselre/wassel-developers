@@ -15,7 +15,12 @@ import { syncHold, type SyncOptions } from './spendSync.js';
 import { checkGoogleOutsideSpend, riyadhDay, type OutsideSpendOptions } from './outsideSpend.js';
 import { GoogleClientBillingError, requireClientBilling, wasselBillingStarted } from './clientBilling.js';
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+/**
+ * A Wassel record id as the database stores it (Postgres uuid: 8-4-4-4-12 hex, any version digit), the
+ * same shape the Meta campaign routes accept. Some records, such as test fixtures, use ids outside RFC
+ * versions 1–5, and they are still real campaigns the person can choose.
+ */
+export const APP_RECORD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export class GoogleCampaignError extends Error {
   constructor(readonly status: number, readonly code: string, readonly extra: Record<string, unknown> = {}) {
@@ -136,7 +141,7 @@ export async function createPausedGoogleCampaign(db: SupabaseClient, caller: Sup
   const readable = await caller.from('mos_campaigns').select('id,name,archived_at').eq('id', input.campaign_id).is('archived_at', null).maybeSingle();
   if (readable.error) throw new GoogleCampaignError(503, 'campaign_unavailable');
   const local = record(readable.data);
-  if (!UUID.test(input.campaign_id) || typeof local.name !== 'string') throw new GoogleCampaignError(403, 'campaign_not_readable');
+  if (!APP_RECORD_ID.test(input.campaign_id) || typeof local.name !== 'string') throw new GoogleCampaignError(403, 'campaign_not_readable');
   const chosen = requireChosenGoogleCustomer(await chosenGoogleCustomer(db), true);
   return deps.adapter.createPaused({
     campaignRef: input.campaign_id,
@@ -390,8 +395,6 @@ function editFailure(error: unknown): never {
   throw error;
 }
 
-const UUID_ANY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 async function openChange(db: SupabaseClient, now: number, row: { external_campaign_id: string; action: GoogleEditAction; requested: Record<string, unknown>; requested_by: string }): Promise<string> {
   // A change that never finished stops blocking after five minutes; it stays in the log as uncertain.
   await db.from('app_ad_platform_changes').update({ status: 'uncertain', reason: 'no_answer_recorded', finished_at: new Date(now).toISOString() })
@@ -399,7 +402,7 @@ async function openChange(db: SupabaseClient, now: number, row: { external_campa
     .lt('created_at', new Date(now - STALE_CHANGE_MS).toISOString());
   const { data, error } = await db.from('app_ad_platform_changes').insert({
     platform: 'google_ads', external_campaign_id: row.external_campaign_id, action: row.action, requested: row.requested,
-    requested_by: UUID_ANY.test(row.requested_by) ? row.requested_by : null,
+    requested_by: APP_RECORD_ID.test(row.requested_by) ? row.requested_by : null,
   }).select('id').single();
   if (error || typeof data?.id !== 'string') {
     // One open change per campaign: someone else's edit is still waiting for Google.

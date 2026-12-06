@@ -73,7 +73,7 @@ function changeStatus(s: Studio, status: GoogleCampaignChange['status']): { labe
 }
 
 /**
- * Edit a Google Search campaign Wassel created: its total budget, its keywords and its responsive search ad. Every
+ * Edit a Google Search campaign this app created: its total budget, its keywords and its responsive search ad. Every
  * part is read live from Google when this opens and again after each change; nothing here turns the campaign on.
  */
 export function GoogleCampaignEdit({ api, campaign, canBudget, canPush, onClose, onChanged }: {
@@ -91,7 +91,7 @@ export function GoogleCampaignEdit({ api, campaign, canBudget, canPush, onClose,
   const [tab, setTab] = useState(canBudget ? 'budget' : 'keywords');
   const [busy, setBusy] = useState('');
   const [error, setError] = useState<unknown>(null);
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState<readonly [ar: string, en: string] | null>(null);
 
   const load = useCallback(async () => {
     setLoadError(null);
@@ -101,10 +101,10 @@ export function GoogleCampaignEdit({ api, campaign, canBudget, canPush, onClose,
   useEffect(() => { void load(); }, [load]);
 
   /** Sends one change, then reads the campaign again from Google so the screen shows what Google has. */
-  async function apply(key: string, work: () => Promise<GoogleActionResult>, done: string): Promise<boolean> {
+  async function apply(key: string, work: () => Promise<GoogleActionResult>, done: readonly [ar: string, en: string]): Promise<boolean> {
     setBusy(key);
     setError(null);
-    setNotice('');
+    setNotice(null);
     try {
       const result = await work();
       if (result.state && result.state !== 'confirmed') throw new GoogleRequestError(409, 'change_unconfirmed');
@@ -122,7 +122,7 @@ export function GoogleCampaignEdit({ api, campaign, canBudget, canPush, onClose,
     footer={<button className="app-btn" onClick={onClose} disabled={Boolean(busy)}>{s.text('إغلاق', 'Close')}</button>}>
     <p><strong><bdi>{campaign.name}</bdi></strong></p>
     <p className="app-muted">{s.text('تُقرأ الميزانية والكلمات والإعلان من Google مباشرة. لا يشغّل أي تعديل هنا الحملة ولا يوقفها.', 'The budget, keywords and ad are read live from Google. No change here turns the campaign on or off.')}</p>
-    {notice && <div className="app-notice" role="status">{notice}</div>}
+    {notice && <div className="app-notice" role="status">{s.text(notice[0], notice[1])}</div>}
     <ErrorNotice error={error ? googleAdsErrorText(error, s.ar) : null} onClose={() => setError(null)} />
     {loadError ? <>
       <ErrorNotice error={googleAdsErrorText(loadError, s.ar)} />
@@ -130,14 +130,14 @@ export function GoogleCampaignEdit({ api, campaign, canBudget, canPush, onClose,
     </> : !view ? <div className="app-loading" role="status">{s.text('جارٍ القراءة من Google…', 'Reading from Google…')}</div>
       : <Tabs label={s.text('أجزاء الحملة', 'Campaign parts')} selectedKey={tab} onChange={setTab} items={[
         { key: 'budget', label: s.text('الميزانية', 'Budget'), content: <BudgetPart s={s} f={f} view={view} campaign={campaign} canBudget={canBudget} busy={busy}
-          onSave={amount => apply('budget', () => api.changeBudget(campaign.external_id, amount), s.text('أكدت Google الميزانية الجديدة.', 'Google confirmed the new budget.'))} /> },
+          onSave={amount => apply('budget', () => api.changeBudget(campaign.external_id, amount), ['أكدت Google الميزانية الجديدة.', 'Google confirmed the new budget.'])} /> },
         { key: 'keywords', label: s.text('الكلمات المفتاحية', 'Keywords'), count: view.keywords.length, content: <KeywordsPart s={s} view={view} canPush={canPush} busy={busy}
-          onAdd={keywords => apply('keywords', () => api.addKeywords(campaign.external_id, keywords), s.text('أكدت Google إضافة الكلمات.', 'Google confirmed the new keywords.'))}
+          onAdd={keywords => apply('keywords', () => api.addKeywords(campaign.external_id, keywords), ['أكدت Google إضافة الكلمات.', 'Google confirmed the new keywords.'])}
           onStatus={(keyword, status) => apply(`keyword:${keyword.criterion_id}`, () => api.keywordStatus(campaign.external_id, keyword.criterion_id, status), status === 'PAUSED'
-            ? s.text('أكدت Google إيقاف الكلمة.', 'Google confirmed the keyword is paused.') : s.text('أكدت Google تشغيل الكلمة.', 'Google confirmed the keyword is on.'))}
-          onRemove={keyword => apply(`keyword:${keyword.criterion_id}`, () => api.removeKeyword(campaign.external_id, keyword.criterion_id), s.text('أكدت Google حذف الكلمة.', 'Google confirmed the keyword was removed.'))} /> },
+            ? ['أكدت Google إيقاف الكلمة.', 'Google confirmed the keyword is paused.'] : ['أكدت Google تشغيل الكلمة.', 'Google confirmed the keyword is on.'])}
+          onRemove={keyword => apply(`keyword:${keyword.criterion_id}`, () => api.removeKeyword(campaign.external_id, keyword.criterion_id), ['أكدت Google حذف الكلمة.', 'Google confirmed the keyword was removed.'])} /> },
         { key: 'ad', label: s.text('الإعلان', 'Ad'), content: <AdPart s={s} view={view} canPush={canPush} busy={busy}
-          onSave={copy => apply('ad', () => api.editAd(campaign.external_id, view.ad.ad_id, copy), s.text('أكدت Google النص الجديد. ستراجع Google الإعلان قبل أن يظهر.', 'Google confirmed the new text. Google reviews the ad before it can show.'))} /> },
+          onSave={copy => apply('ad', () => api.editAd(campaign.external_id, view.ad.ad_id, copy), ['أكدت Google النص الجديد. ستراجع Google الإعلان قبل أن يظهر.', 'Google confirmed the new text. Google reviews the ad before it can show.'])} /> },
       ]} />}
     {view && view.changes.length > 0 && <section className="google-edit-changes" aria-labelledby="google-edit-changes-title">
       <h3 id="google-edit-changes-title">{s.text('آخر التعديلات', 'Recent changes')}</h3>

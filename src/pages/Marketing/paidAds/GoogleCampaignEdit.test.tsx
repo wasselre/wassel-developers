@@ -189,4 +189,32 @@ describe('Google campaign edit dialog', () => {
     expect(all(renderer)).toContain('Synthetic one');
     expect(renderer.root.findAll(node => node.type === 'textarea')).toHaveLength(0);
   });
+
+  it('keeps Google’s confirmation in the language shown after a switch', async () => {
+    const api = fixture();
+    const renderer = await render(api);
+    await type(input(renderer, 'New lifetime budget (SAR)'), '150');
+    await submit(renderer);
+    expect(all(renderer)).toContain('Google confirmed the new budget.');
+    flags.ar = true;
+    await act(async () => {
+      renderer.update(<GoogleCampaignEdit api={api} campaign={campaign()} canBudget canPush onClose={() => {}} onChanged={async () => {}} />);
+    });
+    expect(all(renderer)).toContain('أكدت Google الميزانية الجديدة.');
+    expect(all(renderer)).not.toContain('Google confirmed the new budget.');
+  });
+
+  it('names the field Wassel refused, in the language shown', async () => {
+    const api = fixture();
+    api.changeBudget.mockRejectedValueOnce(new GoogleRequestError(400, 'invalid_request', undefined, { code: 'invalid_request', field: 'lifetime_budget' }));
+    const renderer = await render(api);
+    await type(input(renderer, 'New lifetime budget (SAR)'), '150');
+    await submit(renderer);
+    expect(all(renderer)).toContain('Wassel didn’t accept this field: Lifetime budget (SAR). Check it and try again. Nothing was sent to Google.');
+    flags.ar = true;
+    await act(async () => {
+      renderer.update(<GoogleCampaignEdit api={api} campaign={campaign()} canBudget canPush onClose={() => {}} onChanged={async () => {}} />);
+    });
+    expect(all(renderer)).toContain('لم تقبل وصل هذا الحقل: الميزانية الكاملة (ر.س). راجعه ثم أعد المحاولة. لم يُرسل شيء إلى Google.');
+  });
 });

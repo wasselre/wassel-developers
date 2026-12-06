@@ -153,6 +153,38 @@ describe('Google Ads HTTP validation and access', () => {
     expect(f.verify).toHaveBeenCalledTimes(2);
     for (const action of Object.values(f.functions)) expect(action).not.toHaveBeenCalled();
   });
+
+  it('accepts any database-shaped campaign id, as the Meta routes do (a fixture id outside RFC versions 1–5)', async () => {
+    const f = fixture();
+    const fixtureId = '17dd3101-ec27-885a-d110-07641999f0c7';
+    const response = await googleAdsHttp(post({ ...createBody, campaign_id: fixtureId }), f.dependencies);
+    expect(response.status).toBe(200);
+    expect(f.functions.create).toHaveBeenCalledWith(expect.objectContaining({ campaign_id: fixtureId }));
+  });
+
+  it.each([
+    ['campaign_id', { campaign_id: 'not-an-id' }],
+    ['lifetime_budget', { lifetime_budget: 10.555 }],
+    ['start_date_time', { start_date_time: '2026-11-20T09:00' }],
+    ['end_date_time', { end_date_time: '2026-11-20 08:00:00' }],
+    ['keywords', { keywords: [] }],
+    ['headlines', { headlines: ['Only one', 'Only two'] }],
+    ['descriptions', { descriptions: ['Same', 'Same'] }],
+    ['final_url', { final_url: 'http://example.com/homes' }],
+  ])('names the refused create field %s, before any action', async (field, change) => {
+    const f = fixture();
+    const response = await googleAdsHttp(post({ ...createBody, ...change }), f.dependencies);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: 'invalid_request', code: 'invalid_request', field });
+    expect(f.functions.create).not.toHaveBeenCalled();
+  });
+
+  it('keeps a badly shaped request (an unknown key) without a field, since no form field caused it', async () => {
+    const f = fixture();
+    const response = await googleAdsHttp(post({ ...createBody, extra: true }), f.dependencies);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: 'invalid_request', code: 'invalid_request' });
+  });
 });
 
 describe('Google Ads campaign edit routes', () => {

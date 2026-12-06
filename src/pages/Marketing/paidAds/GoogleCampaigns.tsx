@@ -8,7 +8,7 @@ import {
   googleAdsApi, GoogleRequestError, type CreateGoogleCampaignInput, type GoogleAdsApi,
   type GoogleCampaign, type GoogleCampaignsView,
 } from '@/lib/googleAds/client';
-import { googleAdsErrorText } from '@/lib/googleAds/errors';
+import { googleAdsErrorText, googleRefusedField, googleRefusedFieldNote, type GoogleRefusedField } from '@/lib/googleAds/errors';
 import { planApi, type PlanApi, type WalletSummary } from '@/pages/Settings/Plan/planApi';
 import { ErrorNotice, StudioEmpty, useStudio } from '../StudioWorkspace';
 import { Field, Modal } from '../StudioForms';
@@ -24,6 +24,10 @@ import { GoogleCampaignEdit } from './GoogleCampaignEdit';
 
 /** Kept for existing callers; the platform-neutral helper is src/lib/ads/holdAmount.ts. */
 export const exactGoogleHoldAmount = exactHoldAmount;
+
+/** A message kept in both languages, so it follows a language switch after it was shown. */
+type NoticeText = readonly [ar: string, en: string];
+const say = (ar: string, en: string): NoticeText => [ar, en];
 
 function textLines(value: string): string[] {
   return value.split('\n').map(line => line.trim()).filter(Boolean);
@@ -57,7 +61,7 @@ export default function GoogleCampaigns({ api = googleAdsApi, wallet = planApi }
   const canBudget = useHas('marketing', 'campaigns.budget');
   const [data, setData] = useState<GoogleCampaignsView | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const [notice, setNotice] = useState<string>('');
+  const [notice, setNotice] = useState<NoticeText | null>(null);
   const [busy, setBusy] = useState('');
   const [creating, setCreating] = useState(false);
   const [turnOn, setTurnOn] = useState<GoogleCampaign | null>(null);
@@ -90,7 +94,7 @@ export default function GoogleCampaigns({ api = googleAdsApi, wallet = planApi }
   async function run(action: 'activate' | 'pause' | 'end' | 'recheck' | 'sync', externalId: string) {
     setBusy(`${action}:${externalId}`);
     setError(null);
-    setNotice('');
+    setNotice(null);
     const noHold = data?.campaigns.find(row => row.external_id === externalId)?.hold === null;
     try {
       const result = action === 'activate' ? await api.activate(externalId)
@@ -99,20 +103,20 @@ export default function GoogleCampaigns({ api = googleAdsApi, wallet = planApi }
             : action === 'recheck' ? await api.recheck(externalId) : await api.sync(externalId);
       if (action === 'recheck' && noHold && result.hold_released !== true && result.hold_kept !== true) {
         setNotice(result.state !== 'confirmed'
-          ? s.text('لم تتأكد حالة الحملة في Google بعد.', 'Google’s campaign state is still unclear.')
-          : result.status === 'PAUSED' ? s.text('أكدت Google إيقاف الحملة.', 'Google confirmed the campaign is paused.')
-            : s.text('أكدت Google أن الحملة تعمل.', 'Google confirmed that the campaign is on.'));
+          ? say('لم تتأكد حالة الحملة في Google بعد.', 'Google’s campaign state is still unclear.')
+          : result.status === 'PAUSED' ? say('أكدت Google إيقاف الحملة.', 'Google confirmed the campaign is paused.')
+            : say('أكدت Google أن الحملة تعمل.', 'Google confirmed that the campaign is on.'));
         await load();
         return;
       }
       if (action === 'recheck') {
         setNotice(result.state !== 'confirmed'
-          ? s.text('لم تتأكد حالة الحملة في Google بعد. لم يتغير الحجز.', 'Google’s campaign state is still unclear. The hold was not changed.')
+          ? say('لم تتأكد حالة الحملة في Google بعد. لم يتغير الحجز.', 'Google’s campaign state is still unclear. The hold was not changed.')
           : result.status === 'PAUSED'
             ? result.hold_released === true
-              ? s.text('أكدت Google إيقاف الحملة، وأُلغي الحجز لعدم وجود إنفاق مسجل.', 'Google confirmed the campaign is paused; the hold with no recorded spend was released.')
-              : s.text('أكدت Google إيقاف الحملة، والحجز باقٍ حتى التسوية أو تاريخ الانتهاء.', 'Google confirmed the campaign is paused; its hold remains until settlement or the end date.')
-            : s.text('أكدت Google أن الحملة تعمل، والحجز باقٍ.', 'Google confirmed that the campaign is on; its hold remains.'));
+              ? say('أكدت Google إيقاف الحملة، وأُلغي الحجز لعدم وجود إنفاق مسجل.', 'Google confirmed the campaign is paused; the hold with no recorded spend was released.')
+              : say('أكدت Google إيقاف الحملة، والحجز باقٍ حتى التسوية أو تاريخ الانتهاء.', 'Google confirmed the campaign is paused; its hold remains until settlement or the end date.')
+            : say('أكدت Google أن الحملة تعمل، والحجز باقٍ.', 'Google confirmed that the campaign is on; its hold remains.'));
         await load();
         return;
       }
@@ -120,18 +124,18 @@ export default function GoogleCampaigns({ api = googleAdsApi, wallet = planApi }
         throw new GoogleRequestError(502, action === 'activate' ? result.state === 'failed' ? 'enable_refused' : 'enable_unconfirmed' : action === 'pause' || action === 'end' ? 'pause_unconfirmed' : 'google_unavailable');
       }
       setNotice(action === 'activate' ? result.payer === 'client'
-        ? s.text('أكدت Google تشغيل الحملة. تفوتر Google حساب Google Ads الخاص بك، ولم يُحجز أي مبلغ في محفظتك.', 'Google confirmed that the campaign is on. Google bills your own Google Ads account; nothing was held in your wallet.')
-        : s.text('أكدت Google تشغيل الحملة.', 'Google confirmed that the campaign is on.')
-        : action === 'pause' ? noHold ? s.text('أكدت Google إيقاف الحملة.', 'Google confirmed the campaign is paused.')
-          : s.text('أكدت Google إيقاف الحملة. يعود المبلغ غير المستخدم بعد التسوية أو تاريخ الانتهاء.', 'Google confirmed the campaign is paused. Unused money returns after settlement or the end date.')
+        ? say('أكدت Google تشغيل الحملة. تفوتر Google حساب Google Ads الخاص بك، ولم يُحجز أي مبلغ في محفظتك.', 'Google confirmed that the campaign is on. Google bills your own Google Ads account; nothing was held in your wallet.')
+        : say('أكدت Google تشغيل الحملة.', 'Google confirmed that the campaign is on.')
+        : action === 'pause' ? noHold ? say('أكدت Google إيقاف الحملة.', 'Google confirmed the campaign is paused.')
+          : say('أكدت Google إيقاف الحملة. يعود المبلغ غير المستخدم بعد التسوية أو تاريخ الانتهاء.', 'Google confirmed the campaign is paused. Unused money returns after settlement or the end date.')
           : action === 'end' ? result.status === 'ENDED' && result.hold_closed === false
-            ? s.text('انتهت الحملة. لم يُحجز أي مبلغ، فلا شيء يُعاد.', 'The campaign has ended. Nothing was held, so there is nothing to return.')
+            ? say('انتهت الحملة. لم يُحجز أي مبلغ، فلا شيء يُعاد.', 'The campaign has ended. Nothing was held, so there is nothing to return.')
             : result.status === 'ENDED'
-              ? s.text('انتهت الحملة وسُوّي إنفاقها.', 'The campaign has ended and its spend was settled.')
-              : s.text('تنتهي الحملة. يُعاد المبلغ غير المستخدم بعد 24 ساعة، بعد تسوية تكاليف Google المتأخرة.', 'The campaign is ending. Unused money returns after 24 hours, once late Google costs are settled.')
+              ? say('انتهت الحملة وسُوّي إنفاقها.', 'The campaign has ended and its spend was settled.')
+              : say('تنتهي الحملة. يُعاد المبلغ غير المستخدم بعد 24 ساعة، بعد تسوية تكاليف Google المتأخرة.', 'The campaign is ending. Unused money returns after 24 hours, once late Google costs are settled.')
             : result.hold_id === null
-              ? s.text('حُدّثت أرقام Google. لا يُسوّى أي مبلغ من محفظتك؛ تفوتر Google حسابك مباشرة.', 'Google’s numbers were updated. Nothing is settled from your wallet; Google bills your own account.')
-              : s.text('حُدّثت تكلفة Google والتسوية.', 'Google cost and settlement were updated.'));
+              ? say('حُدّثت أرقام Google. لا يُسوّى أي مبلغ من محفظتك؛ تفوتر Google حسابك مباشرة.', 'Google’s numbers were updated. Nothing is settled from your wallet; Google bills your own account.')
+              : say('حُدّثت تكلفة Google والتسوية.', 'Google cost and settlement were updated.'));
       await load();
     } catch (cause) { setError(cause); }
     finally { setBusy(''); }
@@ -169,7 +173,7 @@ export default function GoogleCampaigns({ api = googleAdsApi, wallet = planApi }
     {data && !customerReady && <p className="app-muted">{s.text('إنشاء حملة يحتاج حساب Google Ads متصلاً بالريال السعودي. ', 'Creating a campaign needs a connected Google Ads account in Saudi riyals. ')}<Link to={s.href('/m/connections')}>{s.text('الحسابات المتصلة', 'Connections')}</Link></p>}
     <ErrorNotice error={error ? googleAdsErrorText(error, s.ar) : null} />
     {Boolean(error) && <button className="app-btn" onClick={() => void load()}>{s.text('إعادة المحاولة', 'Retry')}</button>}
-    {notice && <div className="app-notice" role="status">{notice}</div>}
+    {notice && <div className="app-notice" role="status">{s.text(notice[0], notice[1])}</div>}
     {!data && !error && <div className="app-loading" role="status">{s.text('جارٍ تحميل حملات Google…', 'Loading Google campaigns…')}</div>}
     {data && <>
       {!customerReady ? <div className="app-notice">
@@ -249,7 +253,7 @@ export default function GoogleCampaigns({ api = googleAdsApi, wallet = planApi }
     </>}
     {creating && <GoogleCampaignForm campaigns={availableCampaigns} api={api} onClose={() => setCreating(false)} onCreated={async () => {
       setCreating(false);
-      setNotice(s.text('أُنشئت حملة Google متوقفة. لم يبدأ أي إنفاق.', 'The Google campaign was created paused. No spending has started.'));
+      setNotice(say('أُنشئت حملة Google متوقفة. لم يبدأ أي إنفاق.', 'The Google campaign was created paused. No spending has started.'));
       await load();
     }} />}
     {turnOn && data && clientPays && <Modal title={s.text('تشغيل حملة Google', 'Turn on Google campaign')} onClose={() => setTurnOn(null)} footer={<>
@@ -294,6 +298,11 @@ export default function GoogleCampaigns({ api = googleAdsApi, wallet = planApi }
 }
 
 type FormErrorKey = 'campaign' | 'budget' | 'start' | 'end' | 'keywords' | 'headlines' | 'descriptions' | 'finalUrl';
+/** The form field behind each field name the Google route can refuse. */
+const REFUSED_FIELD_KEY: Record<GoogleRefusedField, FormErrorKey> = {
+  campaign_id: 'campaign', lifetime_budget: 'budget', start_date_time: 'start', end_date_time: 'end',
+  keywords: 'keywords', headlines: 'headlines', descriptions: 'descriptions', final_url: 'finalUrl',
+};
 
 function GoogleCampaignForm({ campaigns, api, onClose, onCreated }: {
   campaigns: WorkspaceData['campaigns'];
@@ -314,6 +323,9 @@ function GoogleCampaignForm({ campaigns, api, onClose, onCreated }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [errors, setErrors] = useState<Partial<Record<FormErrorKey, string>>>({});
+  // When the route refuses a field it names it; the note sits under that field, in the current language.
+  const refused = googleRefusedField(error);
+  const fieldError = (key: FormErrorKey): string | undefined => errors[key] ?? (refused && REFUSED_FIELD_KEY[refused] === key ? googleRefusedFieldNote(s.ar) : undefined);
   const headlineLines = textLines(headlines);
   const descriptionLines = textLines(descriptions);
   const longestHeadline = Math.max(0, ...headlineLines.map(line => line.length));
@@ -362,8 +374,8 @@ function GoogleCampaignForm({ campaigns, api, onClose, onCreated }: {
       <div className="app-fields">
         <div className="app-field full"><SearchPicker label={s.text('حملة وصل', 'Wassel campaign')} value={campaignId}
           options={campaigns.map(campaign => ({ value: campaign.id, label: campaign.name }))} onChange={setCampaignId}
-          placeholder={s.text('اختر حملة', 'Choose a campaign')} />{errors.campaign && <small role="alert">{errors.campaign}</small>}</div>
-        <Field label={s.text('الميزانية الكاملة (ر.س)', 'Lifetime budget (SAR)')} error={errors.budget}><input required aria-label={s.text('الميزانية الكاملة (ر.س)', 'Lifetime budget (SAR)')}
+          placeholder={s.text('اختر حملة', 'Choose a campaign')} />{fieldError('campaign') && <small role="alert">{fieldError('campaign')}</small>}</div>
+        <Field label={s.text('الميزانية الكاملة (ر.س)', 'Lifetime budget (SAR)')} error={fieldError('budget')}><input required aria-label={s.text('الميزانية الكاملة (ر.س)', 'Lifetime budget (SAR)')}
           type="number" min="0.01" step="0.01" value={budget} onChange={event => setBudget(event.target.value)} /></Field>
         <Field label={s.text('نوع المطابقة للكلمات', 'Keyword match type')} hint={s.text('التامة تطابق العبارة نفسها، والعبارة تحافظ على ترتيبها، والواسعة تسمح بصيغ مرتبطة.', 'Exact matches the same phrase, Phrase preserves its order, and Broad allows related wording.')}><ChoiceButtons label={s.text('نوع المطابقة للكلمات', 'Keyword match type')}
           value={matchType} options={[
@@ -371,15 +383,15 @@ function GoogleCampaignForm({ campaigns, api, onClose, onCreated }: {
             { value: 'PHRASE', label: s.text('مطابقة العبارة', 'Phrase') },
             { value: 'BROAD', label: s.text('مطابقة واسعة', 'Broad') },
           ]} onChange={value => setMatchType(value as typeof matchType)} /></Field>
-        <div className="app-field"><DateTimePicker label={s.text('البداية (بتوقيت الرياض)', 'Start (Riyadh time)')} value={start} onChange={setStart} from="00:00" to="23:45" step={15} />{errors.start && <small role="alert">{errors.start}</small>}</div>
-        <div className="app-field"><DateTimePicker label={s.text('النهاية (بتوقيت الرياض)', 'End (Riyadh time)')} value={end} onChange={setEnd} from="00:00" to="23:45" step={15} />{errors.end && <small role="alert">{errors.end}</small>}</div>
-        <Field full label={s.text('الكلمات المفتاحية، واحدة في كل سطر', 'Keywords, one per line')} error={errors.keywords} hint={s.text(`${textLines(keywords).length}/20`, `${textLines(keywords).length}/20`)}>
+        <div className="app-field"><DateTimePicker label={s.text('البداية (بتوقيت الرياض)', 'Start (Riyadh time)')} value={start} onChange={setStart} from="00:00" to="23:45" step={15} />{fieldError('start') && <small role="alert">{fieldError('start')}</small>}</div>
+        <div className="app-field"><DateTimePicker label={s.text('النهاية (بتوقيت الرياض)', 'End (Riyadh time)')} value={end} onChange={setEnd} from="00:00" to="23:45" step={15} />{fieldError('end') && <small role="alert">{fieldError('end')}</small>}</div>
+        <Field full label={s.text('الكلمات المفتاحية، واحدة في كل سطر', 'Keywords, one per line')} error={fieldError('keywords')} hint={s.text(`${textLines(keywords).length}/20`, `${textLines(keywords).length}/20`)}>
           <textarea required aria-label={s.text('الكلمات المفتاحية، واحدة في كل سطر', 'Keywords, one per line')} rows={5} value={keywords} onChange={event => setKeywords(event.target.value)} /></Field>
-        <Field full label={s.text('العناوين، واحد في كل سطر', 'Headlines, one per line')} error={errors.headlines} hint={s.text(`${headlineLines.length}/15 · ${longestHeadline}/30`, `${headlineLines.length}/15 · ${longestHeadline}/30`)}>
+        <Field full label={s.text('العناوين، واحد في كل سطر', 'Headlines, one per line')} error={fieldError('headlines')} hint={s.text(`${headlineLines.length}/15 · ${longestHeadline}/30`, `${headlineLines.length}/15 · ${longestHeadline}/30`)}>
           <textarea required aria-label={s.text('العناوين، واحد في كل سطر', 'Headlines, one per line')} rows={6} value={headlines} onChange={event => setHeadlines(event.target.value)} /></Field>
-        <Field full label={s.text('الأوصاف، واحد في كل سطر', 'Descriptions, one per line')} error={errors.descriptions} hint={s.text(`${descriptionLines.length}/4 · ${longestDescription}/90`, `${descriptionLines.length}/4 · ${longestDescription}/90`)}>
+        <Field full label={s.text('الأوصاف، واحد في كل سطر', 'Descriptions, one per line')} error={fieldError('descriptions')} hint={s.text(`${descriptionLines.length}/4 · ${longestDescription}/90`, `${descriptionLines.length}/4 · ${longestDescription}/90`)}>
           <textarea required aria-label={s.text('الأوصاف، واحد في كل سطر', 'Descriptions, one per line')} rows={5} value={descriptions} onChange={event => setDescriptions(event.target.value)} /></Field>
-        <Field full label={s.text('رابط صفحة الهبوط (HTTPS)', 'Landing-page URL (HTTPS)')} error={errors.finalUrl}><input required aria-label={s.text('رابط صفحة الهبوط (HTTPS)', 'Landing-page URL (HTTPS)')}
+        <Field full label={s.text('رابط صفحة الهبوط (HTTPS)', 'Landing-page URL (HTTPS)')} error={fieldError('finalUrl')}><input required aria-label={s.text('رابط صفحة الهبوط (HTTPS)', 'Landing-page URL (HTTPS)')}
           type="url" value={finalUrl} onChange={event => setFinalUrl(event.target.value)} /></Field>
       </div>
     </form>

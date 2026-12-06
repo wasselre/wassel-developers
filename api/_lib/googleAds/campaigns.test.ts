@@ -389,6 +389,13 @@ describe('Google campaign creation customer binding', () => {
     }), expect.objectContaining({ actorId: 'actor' }));
   });
 
+  it('creates for a readable campaign whose id is outside RFC versions 1–5, like the TEST fixture', async () => {
+    const f = fixture();
+    const fixtureId = '17dd3101-ec27-885a-d110-07641999f0c7';
+    await expect(createPausedGoogleCampaign(f.db, f.db, 'actor', { ...input, campaign_id: fixtureId }, f.options)).resolves.toMatchObject({ state: 'confirmed' });
+    expect(f.createPaused).toHaveBeenCalledWith(expect.objectContaining({ campaignRef: fixtureId }), expect.anything());
+  });
+
   it('refuses an unconnected or non-SAR chosen customer before adapter or transport work', async () => {
     const unconnected = database({ connected: false });
     const f = fixture();

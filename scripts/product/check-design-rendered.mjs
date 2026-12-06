@@ -714,7 +714,7 @@ async function checkListPage(page, state) {
     if (!(await tableRows.first().getAttribute('class'))?.includes('standard-data-list__row--late')) throw new Error('computer-list sorting displaced the late group');
   }
 
-  if (await page.locator('.standard-list-controls__quick-mask--overflow').count() && !await page.locator('.standard-list-controls__quick').evaluate((element) => element.scrollWidth > element.clientWidth)) {
+  if (await page.locator('.standard-list-controls__filters-mask--overflow').count() && !await page.locator('.standard-list-controls__filters').evaluate((element) => element.scrollWidth > element.clientWidth)) {
     throw new Error(`${state}: the chip row fades without overflowing`);
   }
   await page.getByRole('button', { name: 'حجز', exact: true }).click();

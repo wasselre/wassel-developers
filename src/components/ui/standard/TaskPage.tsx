@@ -83,12 +83,14 @@ export function TaskPage({ open = true, title, children, onClose, primary, secon
   useLayoutEffect(() => open ? host?.register() : undefined, [host?.register, open]);
   useEffect(() => { if (!open) return; let frame = 0; if (resume) { const restore = () => { if (!restoreTaskPageReturn(resume, heading.current?.closest('[data-task-page]') ?? document)) frame = requestAnimationFrame(restore); }; restore(); } else { heading.current?.scrollIntoView?.({ block: 'start' }); heading.current?.focus({ preventScroll: true }); } return () => cancelAnimationFrame(frame); }, [open, title, host?.target, resume]);
   if (!open) return null;
+  const backBlocked = closeBlocked || Boolean(secondary?.disabledReason);
   const save = primary && <Button tone={primary.tone ?? 'main'} busy={primary.busy} result={primary.result} onResultEnd={primary.onResultEnd}
     disabledReason={primary.disabledReason} fullWidth={phone} onClick={primary.onClick}>{primary.label}</Button>;
   const content = <section className="standard-task-page" role="region" aria-label={title} data-task-page data-task-save={primary ? 'true' : undefined}>
-    <header className="standard-task-page__header"><Button data-task-back tone="quiet" disabled={closeBlocked}
-      disabledReason={closeBlocked ? language === 'ar' ? 'انتظر اكتمال الحفظ.' : 'Wait for saving to finish.' : undefined}
-      onClick={() => { if (!closeBlocked) onClose(); }}>{secondary?.label ?? standardText[language].close}</Button><h1 ref={heading} tabIndex={-1}>{title}</h1>{!phone && save}</header>
+    {/* The header button is the caller's own Back when it gives one (a step back keeps the task and its draft), else Close. */}
+    <header className="standard-task-page__header"><Button data-task-back tone="quiet" disabled={backBlocked}
+      disabledReason={closeBlocked ? language === 'ar' ? 'انتظر اكتمال الحفظ.' : 'Wait for saving to finish.' : secondary?.disabledReason}
+      onClick={() => { if (!backBlocked) void (secondary ? secondary.onClick() : onClose()); }}>{secondary?.label ?? standardText[language].close}</Button><h1 ref={heading} tabIndex={-1}>{title}</h1>{!phone && save}</header>
     <div className="standard-task-page__body"><InsideTaskPage.Provider value>{children}</InsideTaskPage.Provider></div>
     {phone && save && <><div aria-hidden style={{ height: 'calc(72px + var(--standard-phone-action-extra, 0px))' }} />
       <div className="standard-frame__bottom"><div className="standard-frame__phone-action">{save}</div></div></>}

@@ -42,7 +42,7 @@ export async function run(env = process.env, { applyFn = applyChain, gitFn = git
   const company = need('COMPANY');
   const head = gitFn('rev-parse', 'HEAD');
   const lock = readRequest({ message: gitFn('log', '-1', '--format=%B', 'HEAD'), company, ref });
-  out(`Lock ${head.slice(0, 12)} held by ${lock.holder?.branch ?? 'unknown'} since ${lock.at ?? '?'}${lock.note ? ` (${lock.note})` : ''}.`);
+  out(`Lock ${head.slice(0, 12)} held by ${lock.holder?.branch ?? 'unknown'} since ${lock.takenAt ?? lock.at ?? '?'}${lock.note ? ` (${lock.note})` : ''}.`);
   if (lock.mode === 'hold') {
     out('This lock commit only takes or holds the lock: nothing to do.');
     return 0;

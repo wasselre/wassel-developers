@@ -50,6 +50,8 @@ steps:
         wait $$worker
         echo "setup done in $$(( $$(date +%s) - started )) s"
 
+  # verify and screens always run to their end and keep their exit codes in files; `result` fails the build. A step
+  # that failed straight away would make Cloud Build cancel the other one and cut the end of both logs.
   - id: verify
     name: mcr.microsoft.com/playwright:v1.63.0-noble
     waitFor: [setup]
@@ -60,17 +62,31 @@ steps:
       - -cu
       - |
         set -o pipefail
-        # The whole output goes to a file; the log shows each check's result as it ends, then why any failed
-        # (scripts/ci/verify-report.mjs). The exit code is verify.mjs's own.
+        # The whole output goes to a file; the log shows each check's result as it ends (the reasons come in `result`).
         node scripts/verify.mjs --full --skip "design screens" 2>&1 | tee /workspace/verify.log | grep --line-buffered -E '^(ok  |FAIL |Full checks|All full checks|[0-9]+ check\(s\) failed)'
-        code=$$?
-        if [ "$$code" != 0 ]; then node scripts/ci/verify-report.mjs /workspace/verify.log; fi
-        exit "$$code"
+        echo $$? > /workspace/.verify-exit
 
   - id: screens
     name: mcr.microsoft.com/playwright:v1.63.0-noble
     waitFor: [setup]
     entrypoint: bash
     args:
-      - -ceu
-      - node scripts/ci/screens.mjs --jobs 9
+      - -cu
+      - |
+        set -o pipefail
+        node scripts/ci/screens.mjs --jobs 9 2>&1 | tee /workspace/screens.log | grep --line-buffered -E '^(ok   |FAIL |[0-9]+ screen checks|Shared Vite|Seconds per check|Design screen checks passed)'
+        echo $$? > /workspace/.screens-exit
+
+  - id: result
+    name: mcr.microsoft.com/playwright:v1.63.0-noble
+    waitFor: [verify, screens]
+    entrypoint: bash
+    args:
+      - -cu
+      - |
+        verify=$$(cat /workspace/.verify-exit 2>/dev/null || echo 1)
+        screens=$$(cat /workspace/.screens-exit 2>/dev/null || echo 1)
+        if [ "$$verify" != 0 ]; then node scripts/ci/verify-report.mjs /workspace/verify.log; fi
+        if [ "$$screens" != 0 ]; then node scripts/ci/verify-report.mjs --screens /workspace/screens.log; fi
+        echo "verify.mjs: exit $$verify; screen checks: exit $$screens"
+        [ "$$verify" = 0 ] && [ "$$screens" = 0 ]

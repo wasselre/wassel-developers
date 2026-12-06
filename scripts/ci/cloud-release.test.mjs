@@ -15,7 +15,7 @@ import { checkInCloud } from './cloudCheck.mjs';
 import { answers, parseRequest, readToken } from './git-credential.mjs';
 import { CHAIN_TEST, CHECKS, latestRun, repoSlug, reportTail, waitForCheck } from './github.mjs';
 import { cacheFor, jobsFrom, order } from './screens.mjs';
-import { excerpt, sections } from './verify-report.mjs';
+import { excerpt, screenFailures, sections } from './verify-report.mjs';
 
 const SHA = 'a'.repeat(40);
 const OTHER = 'b'.repeat(40);
@@ -237,5 +237,9 @@ describe('cloud build helpers', () => {
     expect(excerpt(found[1]).join('\n')).toMatch(/^ Failed Tests 1 [\s\S]*AssertionError[\s\S]*Test Files/);
     expect(excerpt(found[1]).join('\n')).not.toMatch(/passing file/);
     expect(excerpt(found[0]).join('\n')).toMatch(/high dompurify/);
+    const screens = screenFailures(['ok   a.mjs (1 s)', 'FAIL b.mjs (2 s)', '----- b.mjs -----', 'tap-size A 43x44', 'exit 1', '----- end b.mjs -----', 'FAIL design screen checks: 1 of 2 failed in 1 min: b.mjs'].join('\n'));
+    expect(screens.failures).toEqual([{ name: 'b.mjs', lines: ['tap-size A 43x44', 'exit 1'] }]);
+    expect(screens.summary).toHaveLength(1);
+    expect(sections('----- tests -----\n Failed Suites 1 \n FAIL x\n Test Files  1 failed\n----- end x -----').map((s) => s.name)).toEqual(['tests']);
   });
 });

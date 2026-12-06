@@ -11,8 +11,8 @@ import { spawnSync } from 'node:child_process';
 import { CHECKS, githubToken, latestRun, repoSlug, reportTail, waitForCheck } from './github.mjs';
 
 export async function checkInCloud({ root, head, prefix, label, log = console.log, deps = {} }) {
-  const token = deps.token ?? githubToken(root);
   const slug = deps.slug ?? repoSlug(root);
+  const token = deps.token ?? githubToken(root);
   const fetchFn = deps.fetchFn ?? fetch;
   const git = deps.git ?? ((...args) => spawnSync('git', args, { cwd: root, encoding: 'utf8' }));
   if (!/^(claude|codex)$/.test(prefix)) throw new Error('The check branch must start with claude/ or codex/.');

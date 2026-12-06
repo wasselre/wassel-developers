@@ -379,6 +379,13 @@ async function openMonthClose(page, origin, width, lang, query = '', via = proce
   } else {
     await open(page, origin, width, `?screen=finance&lang=${lang}${query}`);
     await ready(page);
+    // Owner-approved map (6 Dec): Property finance has four tabs and opens on «الملاك». (On a phone some sit behind More.)
+    if (width >= 1000 && !query) {
+      const names = [w('Owners', 'الملاك'), w('Bills', 'الفواتير'), w('Months', 'الشهور'), w('Ledgers', 'الدفاتر')];
+      if (await page.getByRole('tab').count() !== 4) throw new Error(`pm-finance-tabs-${width}-${lang}: PM-FINANCE-TABS-1 expected four tabs`);
+      for (const name of names) if (await page.getByRole('tab', { name, exact: true }).count() !== 1) throw new Error(`pm-finance-tabs-${width}-${lang}: PM-FINANCE-TABS-1 no «${name}» tab`);
+      if (await page.getByRole('tab', { name: names[0], exact: true }).getAttribute('aria-selected') !== 'true') throw new Error(`pm-finance-tabs-${width}-${lang}: PM-FINANCE-TABS-1 does not open on «${names[0]}»`);
+    }
     // On a phone the page's other actions sit behind «إجراءات أخرى» / More actions.
     const action = page.getByRole('button', { name: w('Close a month', 'إقفال شهر'), exact: true });
     if (!await action.first().isVisible()) await page.getByRole('button', { name: w('More actions', 'إجراءات أخرى'), exact: true }).click();

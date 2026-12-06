@@ -124,7 +124,7 @@ async function saveProxyNote(db, orderId, note) {
   await db.query(
     `UPDATE public.wa_line_service_orders
         SET automation = coalesce(automation, '{}'::jsonb)
-              || jsonb_build_object('proxy', coalesce(automation -> 'proxy', '{}'::jsonb) || $2::jsonb),
+              || jsonb_build_object('proxy', coalesce(automation -> 'proxy', '{}'::jsonb) || $2::text::jsonb),
             updated_at = now()
       WHERE id = $1`,
     [orderId, JSON.stringify(note)],

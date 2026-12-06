@@ -130,7 +130,7 @@ export async function runProbe({
     for (const alert of alerts) {
       await db.query(
         `INSERT INTO public.wa_ops_alerts(kind, company, gateway_id, session, detail)
-         VALUES ($1, $2, $3, $4, $5::jsonb)`,
+         VALUES ($1, $2, $3, $4, $5::text::jsonb)`,
         [alert.kind, alert.company, alert.gateway_id, alert.session, JSON.stringify(alert.detail)],
       );
     }

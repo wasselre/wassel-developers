@@ -418,7 +418,7 @@ async function runTimer(job, deps, switches) {
     const save = async (client) => {
       for (const [session, observation] of Object.entries(result.state)) {
         await client.query(
-          `INSERT INTO public.wa_line_probe_state(session, observation, updated_at) VALUES ($1, $2::jsonb, now())
+          `INSERT INTO public.wa_line_probe_state(session, observation, updated_at) VALUES ($1, $2::text::jsonb, now())
            ON CONFLICT (session) DO UPDATE SET observation = excluded.observation, updated_at = now()`,
           [session, JSON.stringify(observation)],
         );

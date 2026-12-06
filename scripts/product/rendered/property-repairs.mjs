@@ -230,7 +230,7 @@ async function checkRepair(page, origin, width, lang) {
   // Clear links (owner finding, 6 Dec): the unit, the building and the contractor open their pages, each carrying this
   // page as its return address. The preview cannot follow app routes, so the return trip is checked on the deployment.
   const building = task(page).locator('a.pm-repairs__link', { hasText: 'SYNTHETIC building 001' });
-  if (await building.count() !== 1 || !(await building.getAttribute('href'))?.includes('/property-management/properties?building=b1')) throw new Error(`${label}: PM-REPAIRS-LINK-1 building is not a link to its page`);
+  if (await building.count() !== 1 || !(await building.getAttribute('href'))?.startsWith('/property-management/properties?building=b1')) throw new Error(`${label}: PM-REPAIRS-LINK-1 building is not a link to its page`);
   if (await task(page).locator('a.pm-repairs__link', { hasText: 'SYNTHETIC unit 001' }).count() !== 1) throw new Error(`${label}: PM-REPAIRS-LINK-2 unit is not a link`);
   console.log(`ok ${label}: unit and building links`);
   await owner.click();

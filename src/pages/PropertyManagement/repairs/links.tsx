@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { useInRouterContext, useLocation, useNavigate } from 'react-router-dom';
 import { navigateOnClick } from '@/components/ui/standard/frameLinks';
 import { openKeepingPlace } from '@/components/ui/standard/useBackWithState';
+import { withReturnTo } from '@/lib/navigation/returnOrigin';
 import './repairs.css';
 
 const PM = '/property-management';
@@ -11,6 +12,8 @@ export const pmLinks = {
   repair: (id: string) => `${PM}/maintenance?pm-maintenance-x-record=${encodeURIComponent(id)}`,
   unit: (id: string) => `${PM}/properties?unit=${encodeURIComponent(id)}`,
   building: (id: string) => `${PM}/properties?building=${encodeURIComponent(id)}`,
+  /** For someone who can open Properties but not the building page: the units list filtered to that building. */
+  buildingUnits: (id: string) => `${PM}/properties?pm-units-x-building=${encodeURIComponent(id)}`,
   people: () => `${PM}/people`,
   person: (id: string) => `${PM}/people?pm-people-x-record=${encodeURIComponent(id)}`,
   contractors: () => `${PM}/people?pm-people-view=contractor`,
@@ -24,7 +27,9 @@ function RouterLink({ href, children }: { href: string; children: ReactNode }) {
   const location = useLocation();
   const from = location.pathname + location.search;
   // The page left keeps its place (F5) and the page opened gets this one as its return address.
-  return <a className="pm-repairs__link" href={href} onClick={navigateOnClick(href, (to) => openKeepingPlace(to, (next) => navigate(next, { state: { from } })))}><bdi>{children}</bdi></a>;
+  // The href also carries ?returnTo=, so a link opened in a new tab still knows its way back.
+  const target = withReturnTo(href, from);
+  return <a className="pm-repairs__link" href={target} onClick={navigateOnClick(target, (to) => openKeepingPlace(to, (next) => navigate(next, { state: { from } })))}><bdi>{children}</bdi></a>;
 }
 
 /** A name as a link; with no id, or when the reader cannot open that page, it stays plain text. */

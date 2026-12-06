@@ -121,7 +121,8 @@ export type EjarDetailsRead = EjarBuildingRead | EjarUnitRead | EjarPartyRead;
 // ---------------------------------------------------------------- papers on a row (migration 20261124100000)
 
 /** Rows a paper can hang on from these screens, and the role a paper may have on each. */
-export type PaperEntity = 'unit' | 'lease' | 'party';
+/** The rows a paper attaches to on its own page; a building since the places migration (owner decision 2026-12-06). */
+export type PaperEntity = 'unit' | 'building' | 'lease' | 'party';
 export type PaperRole = 'title_deed' | 'proxy_document';
 
 export interface RecordPaper {

@@ -26,25 +26,28 @@ import { pmMoment, usePmText } from './standardPm';
 import { PAPER_ROLES, formsError, word } from './EjarDetailsWords';
 
 /** The roles a paper may have on each kind of row; the database refuses any other. */
-export const ROLES_FOR: Record<PaperEntity, PaperRole[]> = { unit: ['title_deed'], party: ['proxy_document'], lease: [] };
+export const ROLES_FOR: Record<PaperEntity, PaperRole[]> = { unit: ['title_deed'], building: [], party: ['proxy_document'], lease: [] };
 
 const OTHER = 'other';
 
 /** Who opens a paper once it is attached, said before attaching (files-access: a paper opens to whoever sees its row). */
 const REACH: Record<PaperEntity, [string, string]> = {
   unit: ['يفتح الورقة كل من يرى هذه الوحدة، وتظهر لهم في «الأوراق».', 'Everyone who can see this unit can open the paper, and it shows in Papers for them.'],
+  building: ['يفتح الورقة كل من يرى هذا المبنى، وتظهر لهم في «الأوراق».', 'Everyone who can see this building can open the paper, and it shows in Papers for them.'],
   lease: ['يفتح الورقة كل من يرى هذا العقد، وتظهر لهم في «الأوراق».', 'Everyone who can see this lease can open the paper, and it shows in Papers for them.'],
   party: ['يفتح الورقة كل من يرى هذا الشخص، وتظهر لهم في «الأوراق».', 'Everyone who can see this person can open the paper, and it shows in Papers for them.'],
 };
 
 const EMPTY: Record<PaperEntity, [string, string]> = {
   unit: ['لا توجد أوراق على هذه الوحدة. أرفق صورة الصك هنا ليجدها إرسال العقد إلى إيجار.', 'No papers on this unit yet. Attach the title deed scan here so sending the lease to Ejar finds it.'],
+  building: ['لا توجد أوراق على هذا المبنى بعد. أرفق هنا مخططه أو رخصه أو صوره.', 'No papers on this building yet. Attach its plans, permits or photos here.'],
   lease: ['لا توجد أوراق على هذا العقد بعد.', 'No papers on this lease yet.'],
   party: ['لا توجد أوراق على هذا الشخص. إن كان يوقّع عن مالك أو مستأجر فأرفق وكالته هنا.', 'No papers on this person yet. If they sign for an owner or a tenant, attach their proxy document here.'],
 };
 
 const CANNOT: Record<PaperEntity, [string, string]> = {
   unit: ['يرفق الأوراق من يملك صلاحية تعديل الأملاك.', 'Someone who can edit properties attaches papers.'],
+  building: ['يرفق الأوراق من يملك صلاحية تعديل الأملاك.', 'Someone who can edit properties attaches papers.'],
   lease: ['يرفق الأوراق من يملك صلاحية العمل على مسودات العقود.', 'Someone who can work on lease drafts attaches papers.'],
   party: ['يرفق الأوراق من يملك صلاحية تعديل الأشخاص.', 'Someone who can edit people attaches papers.'],
 };
@@ -149,7 +152,7 @@ function RoleChoice({ entity, value, onChange }: { entity: PaperEntity; value: s
 
 // ---------------------------------------------------------------- from Papers: any row the person edits
 
-const KIND_WORDS: Record<PaperEntity, [string, string]> = { unit: ['وحدة', 'A unit'], lease: ['عقد إيجار', 'A lease'], party: ['شخص', 'A person'] };
+const KIND_WORDS: Record<PaperEntity, [string, string]> = { unit: ['وحدة', 'A unit'], building: ['مبنى', 'A building'], lease: ['عقد إيجار', 'A lease'], party: ['شخص', 'A person'] };
 
 type Choices = Partial<Record<PaperEntity, SearchOption[]>>;
 

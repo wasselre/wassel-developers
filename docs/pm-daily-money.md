@@ -79,8 +79,8 @@ stays in the row. This is built into `ListControls` for every list that passes f
 When a read holds only part of a status, the tab says so instead of showing a false zero:
 
 - closed enquiries (won, lost) carry no count until "Show closed" is on, and choosing one of those tabs turns it on;
-- paid and cancelled bills are labelled "last 90 days";
-- decided applications are labelled "last 60 days".
+- paid and cancelled bills are labelled "90 days" (the last 90 days);
+- decided applications are labelled "60 days" (the last 60 days).
 
 Collections tabs are: late, this week, partly paid, promise to pay, awaiting verification, paid to date, and
 all. A lease can be in more than one tab. "Partly paid" stays because the app accepts partial payments today; ticket

@@ -17,7 +17,7 @@ describe('status tabs',()=>{
  it('never shows a false zero: unread statuses carry no count, windowed ones say their period',()=>{
   const words={draft:['مسودة','Draft'],posted:['مرحّل','Posted'],paid:['مدفوع','Paid'],cancelled:['ملغى','Cancelled']} as Record<string,[string,string]>;
   const bills=statusViews([],BILL_STATUSES,words,false,{window:BILL_WINDOW});
-  expect(bills.map(view=>view.label)).toEqual(['Draft','Posted','Paid · last 90 days','Cancelled · last 90 days','All']);
+  expect(bills.map(view=>view.label)).toEqual(['Draft','Posted','Paid · 90 days','Cancelled · 90 days','All']);
   const enquiries=statusViews([{id:'1',status:'new'}],ENQUIRY_STATUSES,{},false,{unread:CLOSED_ENQUIRY_STATUSES});
   expect(enquiries.find(view=>view.key==='won')).toEqual({key:'won',label:'won'});
   expect(enquiries.find(view=>view.key==='lost')?.count).toBeUndefined();

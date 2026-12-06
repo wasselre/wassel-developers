@@ -1,0 +1,28 @@
+/*
+ * Property finance and Maintenance (owner feedback 6 Dec 2026): records and lists in the contract request's look.
+ * Layout and spacing only; standard tokens, no new colours.
+ */
+.pmx-head .crr-head__owner { font-size:var(--standard-text-24); }
+.pmx-stats { grid-template-columns:repeat(var(--pmx-stats,4),minmax(120px,auto)); }
+.pmx-facts { display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:var(--standard-space-12); margin:0; }
+.pmx-facts > div { display:grid; gap:2px; min-width:0; padding:var(--standard-space-12); border-radius:var(--standard-radius-12); background:var(--standard-cream); }
+.pmx-facts dt { font-size:var(--standard-text-14); color:var(--standard-earth); }
+.pmx-facts dd { margin:0; font-size:var(--standard-text-16); font-weight:var(--standard-weight-bold); color:var(--standard-shade); overflow-wrap:anywhere; }
+.pmx-items { display:grid; gap:var(--standard-space-12); margin:0; padding:0; list-style:none; }
+.pmx-item { display:grid; gap:var(--standard-space-8); min-width:0; padding:var(--standard-space-16); border:1px solid var(--standard-border-14); border-radius:var(--standard-radius-12); }
+.pmx-item__top { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--standard-space-8); }
+.pmx-item h3 { margin:0; font-size:var(--standard-text-16); font-weight:var(--standard-weight-bold); color:var(--standard-shade); }
+.pmx-item p { margin:0; overflow-wrap:anywhere; }
+.pmx-item .pm-standard__actions { margin:0; }
+/* The workspace's counters (L3.1): what waits, at a glance, above the sections. */
+.pmx-counters { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:var(--standard-space-12); margin:0; }
+.pmx-counters > div { display:grid; gap:2px; min-width:0; padding:var(--standard-space-16); border:1px solid var(--standard-border-14); border-radius:var(--standard-radius-16); background:var(--standard-white); }
+.pmx-counters dt { font-size:var(--standard-text-14); color:var(--standard-earth); }
+.pmx-counters dd { margin:0; font-size:var(--standard-text-24); font-weight:var(--standard-weight-extra-bold); color:var(--standard-shade); }
+.pmx-counters--late dd { color:var(--standard-danger); }
+.pmx-toolbar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--standard-space-12); }
+@media (max-width:1099px) { .pmx-stats { grid-template-columns:repeat(2,minmax(0,1fr)); } .pmx-counters { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media (max-width:767px) { .pmx-facts { grid-template-columns:minmax(0,1fr) minmax(0,1fr); } .pmx-counters > div { padding:var(--standard-space-12); } .pmx-counters dd { font-size:var(--standard-text-20); } }
+.pmx-item__amount { font-size:var(--standard-text-18); font-weight:var(--standard-weight-bold); color:var(--standard-shade); }
+.pmx-head { margin-bottom:var(--standard-space-8); }
+.pmx-counters--late { border-color:transparent; background:var(--standard-danger-surface); }

@@ -10,7 +10,7 @@ import {RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';
 import {usePmLoad} from './parts';
 import {PmCard,usePmText} from './standardPm';
 import {pmFinanceReadLost} from './pmFinanceDesign';
-const CHECK_NAMES:Record<string,[string,string]>={journals_balance:['توازن القيود','Journal balance'],tenant_ledger:['دفتر المستأجر والاستحقاقات','Tenant ledger and dues'],receipts_posted:['قيود المقبوضات المتحققة','Verified receipt postings'],supplier_bills:['فواتير الموردين','Supplier bills'],deposits:['التأمينات المحتجزة','Deposits held']};
+export const CHECK_NAMES:Record<string,[string,string]>={journals_balance:['توازن القيود','Journal balance'],tenant_ledger:['دفتر المستأجر والاستحقاقات','Tenant ledger and dues'],receipts_posted:['قيود المقبوضات المتحققة','Verified receipt postings'],supplier_bills:['فواتير الموردين','Supplier bills'],deposits:['التأمينات المحتجزة','Deposits held']};
 export function PmReconcileTask({onClose,retire}:{onClose:()=>void;retire:()=>void}){
  const {t,isAr}=usePmText(),failure=useRef<unknown>(null),read=usePmLoad(async client=>{try{return await client.reconcile();}catch(reason){failure.current=reason;throw reason;}},[]),[selected,setSelected]=useState<string|null>(null),position=useRef<TaskPageReturn|null>(null),[limit,setLimit]=useState(50),rows=((read.data?.checks??[]) as Row[]).map((row,index):Row&{id:string}=>({...row,id:String(row.check)+':'+index,label:CHECK_NAMES[String(row.check)]?.[isAr?0:1]??String(row.check)})),row=selected?rows.find(value=>value.id===selected):null;
  useEffect(()=>{if(read.error&&pmFinanceReadLost(failure.current))retire();},[read.error]);

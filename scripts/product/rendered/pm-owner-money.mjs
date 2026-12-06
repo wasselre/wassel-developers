@@ -1,0 +1,418 @@
+#!/usr/bin/env node
+/*
+ * Rendered check for the owner money flows on sample data only (docs/pm-owner-money.md):
+ * - owner statement → owner payment as one task page: three stages, the closing balance filled in, someone else
+ *   approves and records the bank transfer in one step, the proposer's own approval greyed with its reason, a dropped
+ *   reply checked once without a second proposal, view-only access greyed with reasons;
+ * - the owner record's issued statements: failed read with retry;
+ * - month close as one task page: book due rent → reconciliation → close, close greyed with its reason until both pass.
+ * 390×844 and 1366×900, Arabic and English. The helpers are the property check's. Exits 1 on failure.
+ */
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { chromium } from 'playwright-core';
+import { openSteadyPage, settle } from '../check-design-rendered.mjs';
+
+const root = fileURLToPath(new URL('../../..', import.meta.url));
+const PREVIEW = '/design-standard-property-preview.html';
+const SOURCE = '/src/dev/screens/property/preview.tsx';
+const PHONE = Number(process.env.PROPERTY_PHONE_WIDTH || process.env.DESIGN_PHONE_WIDTH || 390);
+const isPhone = (width) => width < 768;
+
+function browserExecutable() {
+  const configured = process.env.DESIGN_BROWSER_EXE || process.env.REVIEW_BROWSER_EXE;
+  if (configured) return configured;
+  return [
+    chromium.executablePath(),
+    '/Applications/Chromium.app/Contents/MacOS/Chromium',
+    '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+    '/usr/bin/microsoft-edge',
+    '/usr/bin/google-chrome',
+  ].find((candidate) => candidate && existsSync(candidate)) || null;
+}
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.unref();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      if (!address || typeof address === 'string') { server.close(); reject(new Error('Could not allocate a port')); return; }
+      server.close((error) => (error ? reject(error) : resolve(address.port)));
+    });
+  });
+}
+
+async function servesPreview(url) {
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(1500) });
+    return response.ok && (await response.text()).includes(SOURCE);
+  } catch {
+    return false;
+  }
+}
+
+async function startServer() {
+  // A preview this worktree already serves (PROPERTY_PREVIEW_ORIGIN) is reused: its modules are already built.
+  const reuse = process.env.PROPERTY_PREVIEW_ORIGIN?.trim();
+  if (reuse && await servesPreview(`${reuse}${PREVIEW}`)) return { child: null, origin: reuse };
+  const port = await freePort();
+  const origin = `http://127.0.0.1:${port}`;
+  const child = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--config','src/dev/screens/property/vite.config.mjs', '--host', '127.0.0.1', '--port', String(port), '--strictPort'],
+    { cwd: root, stdio: 'ignore', env: { ...process.env, FORCE_COLOR: '0' } });
+  let spawnError = null;
+  child.once('error', (error) => { spawnError = error; });
+  const deadline = Date.now() + 30000;
+  while (Date.now() < deadline) {
+    if (spawnError) { child.kill('SIGTERM'); throw spawnError; }
+    if (child.exitCode !== null) throw new Error(`Vite exited with code ${child.exitCode}`);
+    if (await servesPreview(`${origin}${PREVIEW}`)) return { child, origin };
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  child.kill('SIGTERM');
+  throw new Error('Vite did not serve the property preview within 30 seconds');
+}
+
+async function open(page, origin, width, query = '') {
+  await page.setViewportSize({ width, height: isPhone(width) ? 844 : 900 });
+  await page.goto(`${origin}${PREVIEW}${query}`, { waitUntil: 'networkidle' });
+  await page.evaluate(() => document.fonts.ready);
+}
+
+/** Waits for the sample data to answer: the screen leaves its loading shapes. */
+async function ready(page) {
+  await page.waitForFunction(() => {
+    const state = document.querySelector('.standard-screen-state');
+    return state && state.getAttribute('data-status') !== 'loading';
+  }, null, { timeout: 10000 });
+}
+
+/** One main button, tap sizes, no sideways scroll, contrast and no cut-off text. */
+async function checkBasics(page, label, width, expectedMain) {
+  await settle(page, label);
+  const phone = isPhone(width);
+  const mainCount = await page.locator('button[data-tone="main"]:visible').count();
+  if (mainCount !== expectedMain) throw new Error(`${label}: one-main-button found ${mainCount}, expected ${expectedMain}`);
+  const controls = await page.locator('button, a[href], [role="radio"], input[type="checkbox"] + span').evaluateAll((elements) => elements.flatMap((element) => {
+    const style = getComputedStyle(element);
+    const rect = element.getBoundingClientRect();
+    if (style.display === 'none' || style.visibility === 'hidden' || rect.width === 0 || rect.height === 0) return [];
+    if (element.closest('.property-preview__note')) return [];
+    // A tick's box is drawn inside its whole label, which is the tap target.
+    if (element.matches('input[type="checkbox"] + span')) return [];
+    return [{ label: element.getAttribute('aria-label') || element.textContent?.trim().slice(0, 40) || element.tagName, width: rect.width, height: rect.height }];
+  }));
+  const small = controls.filter((c) => c.width < (phone ? 44 : 0) || c.height < (phone ? 44 : 40));
+  if (small.length) throw new Error(`${label}: tap-size ${small.slice(0, 6).map((c) => `${c.label} ${Math.round(c.width)}x${Math.round(c.height)}`).join(', ')}`);
+  const overflow = await page.evaluate(() => ({ page: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth), viewport: window.innerWidth }));
+  if (overflow.page > overflow.viewport) {console.log('PM-OVERFLOW-DIAGNOSTIC '+JSON.stringify(await page.evaluate(()=>[...document.querySelectorAll('body *')].flatMap(el=>{const r=el.getBoundingClientRect();if(!r.width||r.left>=-0.5&&r.right<=innerWidth+0.5)return [];return [{tag:el.tagName,class:el.className,text:el.textContent?.trim().slice(0,80),left:r.left,right:r.right,width:r.width,parent:el.parentElement?.className,parentWidth:el.parentElement?.clientWidth}];}).slice(0,18))));if(process.env.PM_GALLERY){mkdirSync(process.env.PM_GALLERY,{recursive:true});await page.screenshot({path:process.env.PM_GALLERY+'/overflow-'+label.replace(/[^a-z0-9-]/gi,'-')+'.png',fullPage:false});}throw new Error(`${label}: no-sideways-scroll ${overflow.page} > ${overflow.viewport}`);}
+  const contrast = await page.evaluate(() => {
+    const parse = (value) => {
+      const n = value.match(/[\d.]+/g)?.map(Number) || [];
+      return { r: n[0] || 0, g: n[1] || 0, b: n[2] || 0, a: n.length > 3 ? n[3] : 1 };
+    };
+    const over = (f, b) => ({ r: f.r * f.a + b.r * (1 - f.a), g: f.g * f.a + b.g * (1 - f.a), b: f.b * f.a + b.b * (1 - f.a), a: 1 });
+    const lum = ({ r, g, b }) => {
+      const c = (v) => { const x = v / 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; };
+      return 0.2126 * c(r) + 0.7152 * c(g) + 0.0722 * c(b);
+    };
+    const visible = (element) => {
+      for (let e = element; e; e = e.parentElement) {
+        const s = getComputedStyle(e);
+        if (s.display === 'none' || s.visibility === 'hidden' || Number(s.opacity) === 0) return false;
+      }
+      return true;
+    };
+    const backgroundFor = (element) => {
+      const layers = [];
+      for (let e = element; e; e = e.parentElement) layers.push(parse(getComputedStyle(e).backgroundColor));
+      let background = { r: 255, g: 255, b: 255, a: 1 };
+      for (const layer of layers.reverse()) if (layer.a > 0) background = over(layer, background);
+      return background;
+    };
+    // While a sheet is open, only the sheet is measured: the page behind it is dimmed on purpose.
+    const scope = document.querySelector('.standard-overlay__surface') || document.body;
+    const failures = [];
+    let checked = 0;
+    const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.nodeValue?.trim();
+      const element = node.parentElement;
+      if (!text || !element || !visible(element) || element.closest('script, style, noscript')) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const rect = range.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) continue;
+      const style = getComputedStyle(element);
+      let opacity = 1;
+      for (let e = element; e; e = e.parentElement) opacity *= Number(getComputedStyle(e).opacity);
+      const background = backgroundFor(element);
+      const fg = parse(style.color);
+      fg.a *= opacity;
+      const a = lum(over(fg, background));
+      const b = lum(background);
+      const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      const size = parseFloat(style.fontSize);
+      const weight = Number(style.fontWeight) || 400;
+      const required = size >= 24 || (size >= 18.66 && weight >= 700) ? 3 : 4.5;
+      checked += 1;
+      if (size < 13) failures.push({ text: text.slice(0, 40), size });
+      if (ratio + 0.001 < required) failures.push({ text: text.slice(0, 40), ratio: ratio.toFixed(2), required });
+    }
+    return { checked, failures };
+  });
+  if (contrast.failures.length) throw new Error(`${label}: contrast or size ${JSON.stringify(contrast.failures.slice(0, 5))}`);
+  // C6: each chip, button or name is measured against its own cell (a table cell, a card fact, a card), not the card.
+  const cut = await page.locator('.standard-status-chip, .standard-button, .pm-props__unit-name, .pm-props__next-why, .pm-props__card h2').evaluateAll((elements) => elements
+    .filter((element) => {
+      const rect = element.getBoundingClientRect();
+      if (rect.width === 0) return false;
+      const cell = element.parentElement?.closest('td, th, .standard-data-list__card-fact, .standard-data-list__card-chip, .standard-data-list__card, .pm-props__card, .standard-overlay__surface');
+      const outer = cell?.getBoundingClientRect();
+      return element.scrollWidth > element.clientWidth + 1 || (outer && (rect.left < outer.left - 1 || rect.right > outer.right + 1));
+    })
+    .map((element) => element.textContent.trim().slice(0, 40)));
+  if (cut.length) throw new Error(`${label}: cut-off text ${[...new Set(cut)].slice(0, 5).join(' | ')}`);
+  if (await page.locator('select, input[type="date"], input[type="datetime-local"], input[type="time"]').count()) {
+    throw new Error(`${label}: a browser dropdown or date box is on the screen`);
+  }
+  if (/[٠-٩۰-۹]/.test(await page.locator('body').textContent())) throw new Error(`${label}: Arabic-Indic digits on screen`);
+  return `one-main-button (${expectedMain}), tap-size (${controls.length}), no-sideways-scroll (${overflow.page}/${overflow.viewport}), contrast (${contrast.checked})`;
+}
+
+
+const t = (lang) => (en, ar) => (lang === 'ar' ? ar : en);
+const task = (page) => page.locator('.standard-task-page:visible');
+const calls = (page, name) => page.evaluate((n) => window.propertyOwnerMoneyCalls.filter((c) => c.name === n), name);
+const financeCalls = (page, action) => page.evaluate((a) => window.propertyFinanceCalls.filter((c) => c.name === 'financeAction' && c.args[0] === a), action);
+/** A greyed button's reason, read the way a screen reader reads it (aria-describedby). */
+const reasonOf = (locator) => locator.evaluate((element) => (element.getAttribute('aria-describedby') || '').split(' ').map((id) => document.getElementById(id)?.textContent || '').join(' ').trim());
+/** The current stage's index on the page's progress strip; -1 once every stage is done. */
+const stageOf = (page) => task(page).locator('.standard-stage-strip').first().locator('.standard-stage-strip__step').evaluateAll((steps) => steps.findIndex((step) => step.getAttribute('aria-current') === 'step'));
+async function expectStage(page, label, code, expected) {
+  const stage = await stageOf(page);
+  if (stage !== expected) throw new Error(`${label}: ${code} current stage ${stage}, expected ${expected}`);
+}
+async function expectReason(locator, label, code, words) {
+  const reason = await reasonOf(locator);
+  if (!reason.includes(words)) throw new Error(`${label}: ${code} greyed reason "${reason}", expected "${words}"`);
+}
+
+async function openOwner(page, origin, width, lang, query = '') {
+  const w = t(lang);
+  await open(page, origin, width, `?screen=finance&lang=${lang}&pm-finance-view=owners&pm-finance-x-record=pa${query}`);
+  await task(page).getByRole('heading', { name: w('Owner finances', 'مالية المالك'), exact: true }).waitFor();
+  await task(page).getByRole('heading', { name: w('Issued statements and their payments', 'كشوف الحساب الصادرة ودفعاتها'), exact: true }).waitFor();
+}
+
+/** From the owner's issued statement to the payment someone else proposed: approve and record the transfer in one step. */
+async function checkApprove(page, origin, width, lang) {
+  const w = t(lang), label = `pm-owner-payment-approve-${width}-${lang}`;
+  await openOwner(page, origin, width, lang);
+  const row = task(page).locator('[data-standard-row="owner-statement-1"]');
+  await row.waitFor();
+  if (!(await row.innerText()).includes(w('Proposed', 'مقترح'))) throw new Error(`${label}: PM-OWNER-LIST-1 the statement row does not show its payment's status`);
+  await row.getByRole('button').first().click();
+  await task(page).getByRole('heading', { name: w('Owner payment', 'دفعة المالك'), exact: true }).waitFor();
+  await task(page).locator('.pm-owner-money__closing').waitFor();
+  await expectStage(page, label, 'PM-OWNER-STAGE-1', 2);
+  await expectReason(task(page).getByRole('button', { name: w('Propose the payment', 'اقتراح الدفعة'), exact: true }), label, 'PM-OWNER-GREY-1', w('The payment is proposed.', 'اقتُرحت الدفعة.'));
+  if (await task(page).locator('.pm-owner-money__closing dd').innerText().then((text) => !text.includes('760'))) throw new Error(`${label}: PM-OWNER-VALUES-1 issued closing balance not shown`);
+  console.log(`ok ${label}: ${await checkBasics(page, label, width, 1)}`);
+  await task(page).getByRole('textbox', { name: w('Bank transfer reference', 'مرجع التحويل البنكي'), exact: true }).fill('SYNTHETIC-TRANSFER-001');
+  await task(page).getByRole('button', { name: w('Approve and record the transfer', 'اعتماد وتسجيل التحويل'), exact: true }).click();
+  await task(page).getByText(w('The payment is approved and the transfer recorded.', 'اعتُمدت الدفعة وسُجّل التحويل.'), { exact: true }).waitFor();
+  await expectStage(page, label, 'PM-OWNER-DONE-1', -1);
+  const writes = await calls(page, 'ownerPaymentAction');
+  if (writes.length !== 1 || writes[0].args[0] !== 'approve_record' || writes[0].args[1].id !== 'owner-payment-1' || writes[0].args[1].reference !== 'SYNTHETIC-TRANSFER-001' || !/^\d{4}-\d{2}-\d{2}$/.test(writes[0].args[1].paid_on)) {
+    throw new Error(`${label}: PM-OWNER-WRITE-1 ${JSON.stringify(writes)}`);
+  }
+  console.log(`ok ${label}-recorded: ${await checkBasics(page, `${label}-recorded`, width, 0)}`);
+  // Back on the owner's record, the statement shows its payment recorded.
+  await task(page).locator('[data-task-back]').first().click();
+  await task(page).getByRole('heading', { name: w('Owner finances', 'مالية المالك'), exact: true }).waitFor();
+  await page.waitForFunction((words) => document.querySelector('.standard-task-page [data-standard-row="owner-statement-1"]')?.textContent?.includes(words), w('Recorded', 'مسجّل'));
+}
+
+/** Issuing a statement continues into its payment; the proposer cannot approve their own proposal. */
+async function checkProposeOwn(page, origin, width, lang, fail = '') {
+  const w = t(lang), label = `pm-owner-payment-propose${fail ? '-lost' : ''}-${width}-${lang}`;
+  await openOwner(page, origin, width, lang, fail ? `&fail=${fail}` : '');
+  await task(page).getByRole('button', { name: w('Statement', 'كشف حساب'), exact: true }).click();
+  await task(page).getByRole('heading', { name: w('Owner statement', 'كشف حساب المالك'), exact: true }).waitFor();
+  await task(page).locator('[data-standard-row="closing"]').waitFor();
+  if (await task(page).getByRole('list', { name: w('Owner payment stages', 'مراحل دفعة المالك'), exact: true }).count() !== 1) throw new Error(`${label}: PM-OWNER-BEFORE-1 the statement page does not show the payment's stages`);
+  await task(page).getByRole('button', { name: w('Issue a version', 'إصدار نسخة'), exact: true }).click();
+  await task(page).getByRole('heading', { name: w('Owner payment', 'دفعة المالك'), exact: true }).waitFor();
+  await expectStage(page, label, 'PM-OWNER-STAGE-2', 1);
+  const amount = await task(page).getByRole('textbox', { name: w('Amount', 'المبلغ'), exact: true }).inputValue();
+  if (!/^760(\.00)?$/.test(amount)) throw new Error(`${label}: PM-OWNER-PREFILL-1 amount "${amount}" is not the statement's closing balance`);
+  await expectReason(task(page).getByRole('button', { name: w('Approve and record the transfer', 'اعتماد وتسجيل التحويل'), exact: true }), label, 'PM-OWNER-GREY-2', w('Waits for the payment to be proposed.', 'ينتظر اقتراح الدفعة.'));
+  console.log(`ok ${label}: ${await checkBasics(page, label, width, 1)}`);
+  await task(page).getByRole('button', { name: w('Propose the payment', 'اقتراح الدفعة'), exact: true }).click();
+  if (fail) {
+    // The reply is lost after the proposal landed: checking finds it and sends nothing again.
+    await task(page).getByRole('button', { name: w('Check the earlier proposal', 'التحقق من الاقتراح السابق'), exact: true }).click();
+  }
+  await task(page).getByText(w('The payment is proposed. Someone else approves it and records the transfer.', 'اقتُرحت الدفعة. يعتمدها شخص آخر ويسجل التحويل.'), { exact: true }).waitFor();
+  await expectStage(page, label, 'PM-OWNER-STAGE-3', 2);
+  await expectReason(task(page).getByRole('button', { name: w('Approve and record the transfer', 'اعتماد وتسجيل التحويل'), exact: true }), label, 'PM-OWNER-FOUR-EYES-1', w('Someone else approves the payment you proposed.', 'يعتمد شخص آخر الدفعة التي اقترحتها.'));
+  const writes = await calls(page, 'ownerPaymentAction');
+  const issued = await financeCalls(page, 'statement_issue');
+  if (issued.length !== 1 || writes.length !== 1 || writes[0].args[0] !== 'propose' || !/^760(\.00)?$/.test(String(writes[0].args[1].amount)) || !String(writes[0].args[1].statement_id).startsWith('finance-statement-')) {
+    throw new Error(`${label}: PM-OWNER-WRITE-2 one issue and one proposal expected ${JSON.stringify({ issued: issued.length, writes })}`);
+  }
+  console.log(`ok ${label}-proposed: ${await checkBasics(page, `${label}-proposed`, width, 1)}`);
+  if (fail) return;
+  // A system owner may approve their own proposal, as before; the flag comes from the server's read.
+  await page.evaluate(() => window.propertyOwnerMoneyControls.setCan({ system_owner: true }));
+  await task(page).getByRole('button', { name: w('Refresh', 'تحديث'), exact: true }).first().click();
+  const approve = task(page).getByRole('button', { name: w('Approve and record the transfer', 'اعتماد وتسجيل التحويل'), exact: true });
+  for (let n = 0; await reasonOf(approve); n += 1) {
+    if (n > 50) throw new Error(`${label}: PM-OWNER-SYSTEM-OWNER-1 approval still greyed for a system owner: ${await reasonOf(approve)}`);
+    await page.waitForTimeout(100);
+  }
+}
+
+/** View-only: every section shows, each action greyed with its reason; nothing is written. */
+async function checkViewOnly(page, origin, width, lang) {
+  const w = t(lang), label = `pm-owner-payment-view-${width}-${lang}`;
+  await openOwner(page, origin, width, lang, '&access=view');
+  await task(page).locator('[data-standard-row="owner-statement-1"]').getByRole('button').first().click();
+  await task(page).getByRole('heading', { name: w('Owner payment', 'دفعة المالك'), exact: true }).waitFor();
+  await expectStage(page, label, 'PM-OWNER-STAGE-4', 2);
+  await expectReason(task(page).getByRole('button', { name: w('Approve and record the transfer', 'اعتماد وتسجيل التحويل'), exact: true }), label, 'PM-OWNER-NO-ACCESS-1', w('permission to approve owner payments', 'صلاحية اعتماد دفعات الملاك'));
+  if (await task(page).getByRole('button', { name: w('Cancel the proposal', 'إلغاء الاقتراح'), exact: true }).count()) throw new Error(`${label}: PM-OWNER-NO-ACCESS-2 cancel offered without either permission`);
+  console.log(`ok ${label}: ${await checkBasics(page, label, width, 1)}`);
+  if ((await calls(page, 'ownerPaymentAction')).length) throw new Error(`${label}: PM-OWNER-NO-ACCESS-3 a write was sent`);
+}
+
+/** The owner's statements: none issued yet, and a failed read kept on screen with a retry. */
+async function checkStatementsStates(page, origin, width, lang) {
+  const w = t(lang), label = `pm-owner-statements-${width}-${lang}`;
+  await openOwner(page, origin, width, lang, '&statements=none');
+  await task(page).getByText(w('No statement has been issued for this owner yet. Issue one to propose its payment from it.', 'لم يصدر كشف حساب لهذا المالك بعد. أصدر كشفاً لتقترح دفعته منه.'), { exact: true }).waitFor();
+  console.log(`ok ${label}-empty: ${await checkBasics(page, `${label}-empty`, width, 1)}`);
+  await openOwner(page, origin, width, lang);
+  await task(page).locator('[data-standard-row="owner-statement-1"]').waitFor();
+  await page.evaluate(() => window.propertyOwnerMoneyControls.failReads());
+  await task(page).getByRole('button', { name: w('Refresh', 'تحديث'), exact: true }).first().click();
+  const banner = task(page).locator('[role=alert]').filter({ hasText: w('The last read is shown.', 'آخر قراءة ظاهرة.') });
+  await banner.waitFor();
+  if (!(await task(page).locator('[data-standard-row="owner-statement-1"]').count())) throw new Error(`${label}: PM-OWNER-READ-1 the last read was not kept on screen`);
+  console.log(`ok ${label}-failed: ${await checkBasics(page, `${label}-failed`, width, 1)}`);
+  await page.evaluate(() => window.propertyOwnerMoneyControls.failReads(false));
+  await banner.getByRole('button').first().click();
+  await banner.waitFor({ state: 'detached' });
+}
+
+async function openMonthClose(page, origin, width, lang, query = '') {
+  const w = t(lang);
+  await open(page, origin, width, `?screen=finance&lang=${lang}${query}`);
+  await ready(page);
+  await page.getByRole('button', { name: w('Close a month', 'إقفال شهر'), exact: true }).first().click();
+  await task(page).getByRole('heading', { name: w('Close a month', 'إقفال شهر'), exact: true }).waitFor();
+  await task(page).getByRole('list', { name: w('Month close stages', 'مراحل إقفال الشهر'), exact: true }).waitFor();
+}
+
+/** Book due rent → reconciliation → close on one page; close greyed with its reason until both earlier stages pass. */
+async function checkMonthClose(page, origin, width, lang) {
+  const w = t(lang), label = `pm-month-close-${width}-${lang}`;
+  await openMonthClose(page, origin, width, lang);
+  const closeButton = () => task(page).getByRole('button', { name: w('Close the month', 'إقفال الشهر'), exact: true });
+  await expectStage(page, label, 'PM-MONTH-STAGE-1', 0);
+  await expectReason(closeButton(), label, 'PM-MONTH-GREY-1', w('Book the due rent first (section 1).', 'قيّد الإيجار المستحق أولاً (القسم 1).'));
+  console.log(`ok ${label}-book: ${await checkBasics(page, `${label}-book`, width, 1)}`);
+  await page.evaluate(() => window.propertyOwnerMoneyControls.badReconcile());
+  await task(page).getByRole('button', { name: new RegExp(`^${w('Book what fell due by', 'قيد المستحق حتى')}`) }).click();
+  await task(page).getByText(w('The due rent is booked.', 'قُيّد الإيجار المستحق.'), { exact: true }).waitFor();
+  await expectStage(page, label, 'PM-MONTH-STAGE-2', 1);
+  await expectReason(closeButton(), label, 'PM-MONTH-GREY-2', w('The reconciliation has differences. Resolve them first (section 2).', 'المطابقة بها فروقات. عالجها أولاً (القسم 2).'));
+  await task(page).getByText('SYNTHETIC lease L-910').first().waitFor();
+  console.log(`ok ${label}-differences: ${await checkBasics(page, `${label}-differences`, width, 1)}`);
+  await page.evaluate(() => window.propertyOwnerMoneyControls.badReconcile(false));
+  await task(page).getByRole('button', { name: w('Check again', 'إعادة الفحص'), exact: true }).click();
+  await task(page).getByText(w('The month is ready to close.', 'الشهر جاهز للإقفال.'), { exact: true }).waitFor();
+  await expectStage(page, label, 'PM-MONTH-STAGE-3', 2);
+  if (await reasonOf(closeButton())) throw new Error(`${label}: PM-MONTH-READY-1 close still greyed`);
+  console.log(`ok ${label}-ready: ${await checkBasics(page, `${label}-ready`, width, 1)}`);
+  await closeButton().click();
+  await task(page).getByText(w('The month is closed. Nothing posts to it until it is reopened with a recorded reason.', 'أُقفل الشهر. لا قيد عليه حتى يُعاد فتحه بسبب محفوظ.'), { exact: true }).waitFor();
+  await expectStage(page, label, 'PM-MONTH-DONE-1', -1);
+  const booked = await calls(page, 'financeAction');
+  const actions = booked.map((c) => c.args[0]);
+  if (actions.join(',') !== 'accrue_dues,period_close' || !/^\d{4}-\d{2}$/.test(booked[1].args[1].period) || !/^\d{4}-\d{2}-\d{2}$/.test(booked[0].args[1].until)) throw new Error(`${label}: PM-MONTH-WRITE-1 ${JSON.stringify(booked)}`);
+  console.log(`ok ${label}-closed: ${await checkBasics(page, `${label}-closed`, width, 0)}`);
+  await task(page).getByRole('button', { name: w('Reopen the month', 'إعادة فتح الشهر'), exact: true }).click();
+  const sheet = page.locator('.standard-overlay__surface');
+  await sheet.getByLabel(w('Why the month reopens', 'سبب إعادة الفتح')).fill('SYNTHETIC correction after close');
+  await sheet.getByRole('button', { name: w('Reopen the month', 'إعادة فتح الشهر'), exact: true }).click();
+  await task(page).getByText(w('The month is reopened.', 'أُعيد فتح الشهر.'), { exact: true }).waitFor();
+  const reopen = (await calls(page, 'financeAction')).filter((c) => c.args[0] === 'period_reopen');
+  if (reopen.length !== 1 || reopen[0].args[1].reason !== 'SYNTHETIC correction after close') throw new Error(`${label}: PM-MONTH-REOPEN-1 ${JSON.stringify(reopen)}`);
+}
+
+/** A dropped close reply: checking finds the month closed and sends nothing again. View-only: greyed with reasons. */
+async function checkMonthCloseEdges(page, origin, width, lang) {
+  const w = t(lang), label = `pm-month-close-edges-${width}-${lang}`;
+  await openMonthClose(page, origin, width, lang, '&fail=lost-period_close');
+  await task(page).getByRole('button', { name: new RegExp(`^${w('Book what fell due by', 'قيد المستحق حتى')}`) }).click();
+  await task(page).getByText(w('The month is ready to close.', 'الشهر جاهز للإقفال.'), { exact: true }).waitFor();
+  await task(page).getByRole('button', { name: w('Close the month', 'إقفال الشهر'), exact: true }).click();
+  await task(page).getByRole('button', { name: w('Check the earlier close', 'التحقق من الإقفال السابق'), exact: true }).click();
+  await task(page).getByText(w('The month is closed. Nothing posts to it until it is reopened with a recorded reason.', 'أُقفل الشهر. لا قيد عليه حتى يُعاد فتحه بسبب محفوظ.'), { exact: true }).waitFor();
+  const closes = (await calls(page, 'financeAction')).filter((c) => c.args[0] === 'period_close');
+  if (closes.length !== 1) throw new Error(`${label}: PM-MONTH-LOST-1 close sent ${closes.length} times`);
+  await openMonthClose(page, origin, width, lang, '&access=view');
+  await expectReason(task(page).getByRole('button', { name: new RegExp(`^${w('Book what fell due by', 'قيد المستحق حتى')}`) }), label, 'PM-MONTH-NO-ACCESS-1', w('permission to manage finance', 'صلاحية إدارة المالية'));
+  await expectReason(task(page).getByRole('button', { name: w('Close the month', 'إقفال الشهر'), exact: true }), label, 'PM-MONTH-NO-ACCESS-2', w('permission to manage finance', 'صلاحية إدارة المالية'));
+  console.log(`ok ${label}-view: ${await checkBasics(page, `${label}-view`, width, 1)}`);
+}
+
+async function main() {
+  const executablePath = browserExecutable();
+  if (!executablePath) {
+    const message = 'SKIPPED owner money rendered checks: no installed Chromium or Edge browser found';
+    if (process.env.CI) throw new Error(message);
+    console.log(message);
+    return;
+  }
+  let child = null, browser = null;
+  try {
+    const server = await startServer();
+    child = server.child;
+    browser = await chromium.launch({ executablePath, headless: true });
+    const { page } = await openSteadyPage(browser);
+    // A busy machine builds the preview's modules slowly on the first load.
+    page.setDefaultNavigationTimeout(Number(process.env.PM_NAVIGATION_TIMEOUT || 120000));
+    const outside = [];
+    page.on('request', (request) => {
+      const target = new URL(request.url());
+      if (!['http:', 'https:'].includes(target.protocol)) return;
+      if (target.origin !== server.origin || target.pathname.startsWith('/api/') || target.pathname.startsWith('/rest/')) outside.push(request.url());
+    });
+    const only = (process.env.PM_OWNER_MONEY_ONLY || '').split(',').filter(Boolean);
+    const checks = { checkApprove, checkProposeOwn, checkProposeLost: (p, o, w, l) => checkProposeOwn(p, o, w, l, 'lost-propose'), checkViewOnly, checkStatementsStates, checkMonthClose, checkMonthCloseEdges };
+    for (const width of [PHONE, 1366]) for (const lang of ['ar', 'en']) {
+      for (const [name, check] of Object.entries(checks)) if (!only.length || only.includes(name)) await check(page, server.origin, width, lang);
+    }
+    if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);
+    console.log('Owner money rendered checks passed.');
+  } finally {
+    if (browser) await browser.close();
+    if (child) child.kill('SIGTERM');
+  }
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  main().catch((error) => {
+    console.error(`FAIL owner money rendered checks: ${error.stack || error.message}`);
+    process.exitCode = 1;
+  });
+}

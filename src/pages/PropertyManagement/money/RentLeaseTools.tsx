@@ -14,6 +14,8 @@ import {ChoiceButtons} from '@/components/ui/standard/ChoiceButtons';
 import {StatusChip} from '@/components/ui/standard/Chips';
 import {Num} from '@/components/ui/standard/Num';
 import {Overlay} from '@/components/ui/standard/Overlay';
+import {DatePicker} from '@/components/ui/standard/DatePicker';
+import {toDateValue} from '@/components/ui/standard/dates';
 import {StandardForm,TextField,useStandardForm} from '@/components/ui/standard/Field';
 import {ScreenState} from '@/components/ui/standard/States';
 import {RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';
@@ -74,16 +76,19 @@ export function ReminderTextTask({row,account,onClose}:{row:Row;account:Row|null
  </Overlay>;
 }
 
-/** One contact with the tenant: the channel and what was said. The request id is kept, so a retry never logs it twice. */
+/** One contact with the tenant: the channel, what was said and, if agreed, the day to follow up (today to 90 days ahead;
+ * it feeds the urgency order). The request id is kept, so a retry never logs it twice. */
 export function ContactLogTask({lease,onClose,onSaved}:{lease:string;onClose:()=>void;onSaved:()=>void}){
- const {t,isAr}=usePmText(),api=useContext(PmApiContext),form=useStandardForm(),[request]=useState(()=>requestKey()),[channel,setChannel]=useState('call'),[note,setNote]=useState(''),[done,setDone]=useState(false),save=useAct();
- const submit=async()=>{if(done||!form.check())return;await save.act(()=>api.rentContactLog({lease_id:lease,channel,note:note.trim(),request_id:request}),()=>setDone(true));};
+ const {t,isAr}=usePmText(),api=useContext(PmApiContext),form=useStandardForm(),[request]=useState(()=>requestKey()),[channel,setChannel]=useState('call'),[note,setNote]=useState(''),[followUp,setFollowUp]=useState(''),[done,setDone]=useState(false),save=useAct();
+ const today=toDateValue(new Date()),latest=toDateValue(new Date(Date.now()+90*86400000));
+ const submit=async()=>{if(done||!form.check())return;await save.act(()=>api.rentContactLog({lease_id:lease,channel,note:note.trim(),request_id:request,...(followUp?{follow_up_on:followUp}:{})}),()=>setDone(true));};
  return <Overlay open title={t('تسجيل تواصل','Log contact')} closeBlocked={save.busy} onClose={()=>{if(done)onSaved();else onClose();}} primary={{label:t('حفظ التواصل','Save the contact'),busy:save.busy,result:done?'saved':undefined,onResultEnd:onSaved,onClick:submit}}>
   <StandardForm form={form} className="pm-standard__form" onSubmit={()=>{void submit();}}>
    {save.error&&<RevealedFailureBanner message={save.error} attempt={save.attempt} onClose={save.clear} onRetry={submit}/>}
    <fieldset className="pm-standard__form" disabled={save.busy||done}>
     <ChoiceButtons label={t('كيف تواصلت','How you made contact')} value={channel} onChange={setChannel} options={CONTACT_CHANNELS.map(value=>({value,label:CONTACT_WORDS[value]![isAr?0:1]}))}/>
     <TextField label={t('ما الذي قيل','What was said')} value={note} onChange={setNote} required textarea maxLength={500}/>
+    <DatePicker label={t('موعد المتابعة التالية','Next follow-up on')} value={followUp} onChange={setFollowUp} min={today} max={latest} optional clearable/>
    </fieldset>
    <p className="pm-standard__note">{t('يُسجَّل في سجل متابعة العقد باسمك. لا يُرسل شيء للمستأجر.','It is added to the lease’s follow-up log under your name. Nothing is sent to the tenant.')}</p>
   </StandardForm>
@@ -102,6 +107,7 @@ export function FollowUpLogCard({lease,reloadKey}:{lease:string;reloadKey:number
    {entries.length?<ul className="pm-money__log">{entries.map(entry=>{const details=(entry.details??{}) as Row,action=String(entry.action),label=action==='contact_logged'?CONTACT_WORDS[String(details.channel)]??CONTACT_WORDS.other!:LOG_WORDS[action]??[action,action];return <li key={String(entry.id)} className="pm-money__log-entry">
     <div className="pm-money__log-head"><span>{pmMoment(entry.at,language)}</span>{action==='promise_broken'?<StatusChip tone="danger">{label[isAr?0:1]}</StatusChip>:<StatusChip tone={action==='promise_kept'?'success':'quiet'}>{label[isAr?0:1]}</StatusChip>}</div>
     {action==='promise_added'&&details.amount!==undefined&&<p className="pm-standard__note"><Num>{money(n(details.amount),language)}</Num>{details.promised_on?<> · {t('موعده','due')} {pmDay(details.promised_on,language)}</>:null}</p>}
+    {action==='contact_logged'&&!!details.follow_up_on&&<p className="pm-standard__note">{t('المتابعة التالية','Next follow-up')} {pmDay(details.follow_up_on,language)}</p>}
     {!!entry.reason&&<p className="pm-standard__text">{String(entry.reason)}</p>}
     <p className="pm-standard__note">{t('بواسطة','By')} {String((entry.actor as Row|null)?.name??'—')}</p>
    </li>;})}</ul>:<p className="pm-standard__note">{t('لا وعود ولا تواصل مسجل بعد.','No promises or contacts are logged yet.')}</p>}

@@ -4,7 +4,7 @@
  */
 import {useContext} from 'react';
 import type {Row} from '@/lib/propertyManagement/api';
-import {sar} from '@/lib/commerce/format';
+import {money} from '@/components/ui/standard/format';
 import {LEASE_STATUS,METHODS,RECEIPT_STATUS,word} from '@/lib/propertyManagement/labels';
 import {DataList} from '@/components/ui/standard/DataList';
 import {ScreenState} from '@/components/ui/standard/States';
@@ -28,11 +28,11 @@ export function TenantPage({party}:{party:string}){
    {key:'building',label:t('المبنى','Building'),kind:'text',phone:'fact',value:l=>{const b=l.building as Row|null;return b?String(isAr?b.name:b.name_en):'—';}},
    {key:'role',label:t('الصفة','Role'),kind:'text',phone:'fact',value:l=>t(...(ROLE_WORDS[String(l.role)]??[String(l.role),String(l.role)]))},
    {key:'starts_on',label:t('المدة','Period'),kind:'text',phone:'fact',render:l=><>{pmDay(l.starts_on,language)} – {pmDay(l.ends_on,language)}</>},
-   {key:'due',label:t('متأخر','Overdue'),kind:'money',phone:'number',value:l=>(l.balance as Row|null)?.overdue??null},
+   {key:'due',label:t('متأخر','Overdue'),kind:'money',phone:'fact',value:l=>(l.balance as Row|null)?.overdue??null},
    {key:'status',label:t('الحالة','Status'),kind:'status',phone:'chip',value:l=>({label:word(LEASE_STATUS,String(l.status),isAr),tone:l.status==='active'?'success':l.status==='draft'?'sand':'quiet'})},
   ]}/>:<p className="pm-standard__note">{t('رؤية العقود تحتاج صلاحية عرض التأجير.','Seeing leases needs the leasing view permission.')}</p>}</PmCard>
   <PmCard title={t('الرصيد والدفعات','Balance and payments')}>{can.money?<>
-   <dl className="pm-standard__grid">{leases.filter(l=>l.balance).map(l=>{const b=l.balance as Row;return <div key={l.id}><dt><bdi>{String(l.number)}</bdi></dt><dd>{t('مستحق حتى اليوم','Due to date')}: {sar(b.due_now??0,isAr)} · {t('متأخر','Overdue')}: {sar(b.overdue??0,isAr)}{Number(b.pending_receipts??0)>0&&<> · {t('بانتظار التحقق','Waiting for verification')}: {sar(b.pending_receipts,isAr)}</>}</dd></div>;})}</dl>
+   <dl className="pm-standard__grid">{leases.filter(l=>l.balance).map(l=>{const b=l.balance as Row;return <div key={l.id}><dt><bdi>{String(l.number)}</bdi></dt><dd>{t('مستحق حتى اليوم','Due to date')}: {money(Number(b.due_now??0),language)} · {t('متأخر','Overdue')}: {money(Number(b.overdue??0),language)}{Number(b.pending_receipts??0)>0&&<> · {t('بانتظار التحقق','Waiting for verification')}: {money(Number(b.pending_receipts),language)}</>}</dd></div>;})}</dl>
    <DataList<Row & {id:string}> rows={receipts} limit={Math.max(receipts.length,1)} getHref={r=>rentLeaseHref(String(r.lease_id),r.id)} empty={{text:t('لا توجد دفعات مسجلة.','No payments recorded.')}} columns={[
     {key:'received_on',label:t('الاستلام','Received'),kind:'date',primary:true,phone:'title'},
     {key:'lease',label:t('العقد','Lease'),kind:'text',phone:'fact',render:r=><bdi>{String(r.lease??'')}</bdi>},

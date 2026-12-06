@@ -33,6 +33,15 @@ describe('lease stages (change 3)', () => {
     expect(leaseMainAction(lease({ status: 'ended', moved_out_at: '2026-12-01' }))).toBe('inspection_out');
   });
 
+  it('never makes ending a running lease, or correcting its Ejar number, the main command', () => {
+    const running = lease({ status: 'active', ejar: { number: 'EJ-1' }, moved_in_at: '2026-11-02', inspections: [{ kind: 'move_in', status: 'completed' }] });
+    expect(leaseMainAction(running)).toBeNull();
+    const active = leaseStages(running)[2].actions;
+    expect(active.find((a) => a.kind === 'end')?.available).toBe(true);
+    // The Ejar number stays typed or corrected on a running lease, as LeaseDecision allows.
+    expect(active.find((a) => a.kind === 'ejar_record')?.available).toBe(true);
+  });
+
   it('says what a command waits for instead of hiding it (W7)', () => {
     const approved = leaseStages(lease({ status: 'approved' }))[1];
     expect(approved.actions.find((a) => a.kind === 'activate')).toMatchObject({ available: false, waiting: ['ينتظر رقم إيجار.', 'Waits for the Ejar number.'] });

@@ -4,11 +4,11 @@ import {usePmAuthorityKey} from './designScope';
  * The Property management workspace (docs/property-management.md): one section bar, each
  * section opened by its own permission (PAGE_GRANTS pm_*), the database deciding the rest.
  */
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { VacantLeaseTask } from './lease/VacantLeaseTask';
 import { useCanAccessPage } from '@/hooks/usePermission';
-import { useAccessStore } from '@/lib/access/useAccess';
+import { useAccessStore, useHas } from '@/lib/access/useAccess';
 import { useIsAr } from './parts';
 import { WorkspaceFrame } from '@/components/layout/WorkspaceFrame';
 import { PM_SECTIONS } from './sections';
@@ -45,12 +45,25 @@ function PropertyForAuthority() {
     imports: useCanAccessPage('pm_imports'), settings: useCanAccessPage('pm_settings'), papers: useCanAccessPage('pm_papers'),
   };
   // Change 7: the unit page's "lease this unit" link opens the short leasing-request form over the leasing section.
+  // The address is read once and the parameter removed (replace), so Back returns to the unit page and a reload does
+  // not reopen the form. Without the permission the parameter is dropped and Leasing shows with a note saying why.
   const [params, setParams] = useSearchParams();
-  const fromUnit = params.get('pm-leasing-x-from_unit') ?? '';
-  const canFromUnit = useCanAccessPage('pm_lease_from_unit');
-  const closeFromUnit = () => { const next = new URLSearchParams(params); next.delete('pm-leasing-x-from_unit'); setParams(next, { replace: true }); };
+  const fromUnitParam = params.get('pm-leasing-x-from_unit');
+  // Its own key and, as the database requires, leasing management.
+  const canFromUnitPage = useCanAccessPage('pm_lease_from_unit');
+  const canManageLeasing = useHas('property', 'pm.leasing.manage');
+  const canFromUnit = canFromUnitPage && canManageLeasing;
+  const [fromUnit, setFromUnit] = useState<string | null>(null);
+  const [fromUnitDenied, setFromUnitDenied] = useState(false);
   const me = useAccessStore((s) => s.me);
   const status = useAccessStore((s) => s.status);
+  useEffect(() => {
+    if (fromUnitParam === null || !me) return;
+    if (canFromUnit) setFromUnit(fromUnitParam.trim()); else setFromUnitDenied(true);
+    const next = new URLSearchParams(params);
+    next.delete('pm-leasing-x-from_unit');
+    setParams(next, { replace: true });
+  }, [fromUnitParam, me, canFromUnit, params, setParams]);
   const visible = PM_SECTIONS.filter((s) => access[s.key]);
   const waiting = !me && (status === 'idle' || status === 'loading');
   const active = section && access[section] ? section : visible[0]?.key;
@@ -69,7 +82,7 @@ function PropertyForAuthority() {
         {active === 'properties' && <PropertiesPage />}
         {active === 'people' && <PeoplePage />}
         {active === 'agreements' && <AgreementsPage />}
-        {active === 'leasing' && (fromUnit && canFromUnit ? <VacantLeaseTask key={fromUnit} unit={fromUnit} onClose={closeFromUnit} /> : <LeasingPage />)}
+        {active === 'leasing' && (fromUnit !== null && canFromUnit ? <VacantLeaseTask key={fromUnit} unit={fromUnit} onClose={() => setFromUnit(null)} /> : <>{fromUnitDenied && <p className="pm-standard__note" role="status">{isAr ? 'بدء طلب تأجير من وحدة شاغرة يحتاج صلاحية «بدء طلب تأجير من وحدة شاغرة»، ويمنحها مسؤول مساحة العمل من إعدادات الأدوار.' : 'Starting a leasing request from a vacant unit needs the “Start a leasing request from a vacant unit” permission, which a workspace administrator grants in Roles settings.'}</p>}<LeasingPage /></>)}
         {active === 'rent' && <RentPage />}
         {active === 'finance' && <FinancePage />}
         {active === 'maintenance' && <MaintenancePage />}

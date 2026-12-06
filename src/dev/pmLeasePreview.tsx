@@ -3,7 +3,7 @@
  * synthetic data, no backend. The rules themselves are checked on the real migrations in
  * scripts/test-pm-lease-pages-database.mjs; scripts/product/rendered/pm-lease.mjs drives this page.
  *
- * ?view=lease&id=la|ld|lp (active, draft, approved)   ?view=person&id=pt|po|pb   ?view=vacant&unit=u2|u3
+ * ?view=lease&id=la|ld|lp (active, draft, approved)   ?view=person&id=pt|po|pb   ?view=vacant&unit=u2|u3|zz (zz: unknown unit, empty: no unit)
  * &lang=en  &fail=lease|schedule|tenant|owner|prefill|send  &slow=schedule|tenant|owner|prefill  &deny=<key>,<key>
  * &empty=1 (a tenant with no leases, an owner with no units)  &rent=0 (rent switched off)
  */
@@ -93,6 +93,7 @@ const pmApi = new Proxy({} as PmApi, { get: (_target, name: string) => {
     history: () => wait('history', () => [{ id: 'h1', action: 'lease_started', at: day(-35) + 'T09:00:00Z', actor: { id: ME, name: 'QA' }, reason: null }]),
     party: (id: string) => wait('party', () => structuredClone((PEOPLE as Record<string, Row | undefined>)[id] ?? null)),
     parties: (filters: Row) => wait('parties', () => { const q = String(filters?.q ?? '').toLowerCase(); const list = (Object.values(PEOPLE) as Row[]).filter((p) => !q || String(p.name).toLowerCase().includes(q) || String(p.name_en).toLowerCase().includes(q)); return { total: list.length, parties: structuredClone(list), can: { manage: true } }; }),
+    portfolio: (filters: Row) => wait('portfolio', () => { const q = String(filters?.q ?? '').toLowerCase(); const units = [{ id: 'u2', label: 'برج تجريبي · 102', building, occupancy: 'vacant' }].filter((u) => !q || u.label.toLowerCase().includes(q) || '102'.includes(q) || 'synthetic'.includes(q)); return { total: units.length, units, counts: { total: units.length }, buildings: [building], can: {} }; }),
     rent: () => wait('rent', register),
     rentAction: (kind: string, payload: Row) => { calls.push({ name: 'rentAction', args: [kind, payload] }); return wait('rentAction', () => { const id = 'r' + (receipts.length + 1); receipts.unshift({ id, amount: Number(payload.amount), received_on: payload.received_on, method: payload.method, status: 'pending', reference: payload.reference ?? null }); return { id }; }); },
   };
@@ -100,6 +101,7 @@ const pmApi = new Proxy({} as PmApi, { get: (_target, name: string) => {
 } });
 const ejarApi = new Proxy({} as EjarApi, { get: (_t, name: string) => name === 'papers' ? async () => ({ papers: [], can: { attach: false } }) : () => Promise.reject(new Error('SYNTHETIC: not in this preview')) });
 const papersApi: PmPapersApi = { read: async () => [], view: async () => ({ url: '', original_name: '', mime_type: 'text/plain' }), download: async () => ({ url: '' }) };
+const sentRequests: { id: string; party_id: string }[] = [];
 const pages: LeasePagesApi = {
   schedule: (lease) => wait('schedule', () => ({ ...register(), paid: 11000, today: TODAY, lease })),
   tenantPage: (party) => wait('tenant', () => ({ id: party, name: (PEOPLE as Record<string, Row | undefined>)[party]?.name, roles: (PEOPLE as Record<string, Row | undefined>)[party]?.roles,
@@ -114,10 +116,10 @@ const pages: LeasePagesApi = {
     position: rentOn ? { payable: 18400, uncollected: 13000, reserve: 2000, available: 16400, proposed: 0, settlements_pending: 0 } : null,
     payouts: rentOn ? [{ id: 's1', amount: 7360, status: 'recorded', proposed_at: day(-20) + 'T10:00:00Z', approved_at: day(-19) + 'T10:00:00Z', paid_on: day(-18), reference: 'PAY-SYN-1' }] : null,
     can: { properties: true, agreements: true, money: rentOn, settle: rentOn } })),
-  requestPrefill: (unit) => wait('prefill', () => ({ pm_unit_id: unit, unit: unit === 'u3' ? 'برج تجريبي · 103' : 'برج تجريبي · 102', occupancy: unit === 'u3' ? 'occupied' : 'vacant',
+  requestPrefill: (unit) => wait('prefill', () => { if (!['u2', 'u3'].includes(unit)) throw new Error('unit_not_found: This unit is not available'); return { pm_unit_id: unit, unit: unit === 'u3' ? 'برج تجريبي · 103' : 'برج تجريبي · 102', occupancy: unit === 'u3' ? 'occupied' : 'vacant',
     lease_state: 'none', building, owners: [{ ownership_id: 'o2', party_id: 'po', name: PEOPLE.po.name, share: 100 }], can_sign_leases: true,
-    last_rent: unit === 'u3' ? null : 90000, last_cycle: unit === 'u3' ? null : 'quarterly', open_request: null })),
-  requestFromUnit: (payload) => { calls.push({ name: 'requestFromUnit', args: [payload] }); return wait('send', () => ({ ok: true, id: 'app-syn-1', party_id: payload.party_id })); },
+    last_rent: unit === 'u3' ? null : 90000, last_cycle: unit === 'u3' ? null : 'quarterly', open_request: null, my_open_request: sentRequests[sentRequests.length - 1] ?? null }; }),
+  requestFromUnit: (payload) => { calls.push({ name: 'requestFromUnit', args: [payload] }); return wait('send', () => { const sent = { id: 'app-syn-' + (sentRequests.length + 1), party_id: String(payload.party_id) }; sentRequests.push(sent); return { ok: true, ...sent }; }); },
 };
 
 function Screen() {

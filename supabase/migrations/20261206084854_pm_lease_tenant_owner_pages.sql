@@ -149,7 +149,9 @@ END $$;
 
 -- ---------------------------------------------------------------- a lease from a vacant unit (leasing request, option A)
 -- What the short form shows before anything is typed: the unit, its building and owners, and the
--- rent and payment cycle of the unit's latest lease as a starting value the person can change.
+-- rent and payment cycle of the unit's latest lease the person may see as a starting value they can change,
+-- the unit's latest open request the person may see, and the caller's own latest open request for the unit
+-- (the form uses it to recognise a send whose reply was lost, without comparing clocks).
 CREATE FUNCTION public.app_pm_lease_request_prefill(p_unit uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE u public.app_pm_units; last_ public.app_pm_lease_versions; agreement jsonb;
@@ -159,7 +161,7 @@ BEGIN
   SELECT * INTO u FROM public.app_pm_units WHERE id = p_unit AND workspace_id = app_private.pm_ws() AND status = 'active';
   IF u.id IS NULL OR NOT app_private.pm_sees('pm.properties.view', NULL, u.id) THEN RAISE EXCEPTION 'unit_not_found: This unit is not available' USING ERRCODE = 'WS404'; END IF;
   SELECT v.* INTO last_ FROM public.app_pm_leases l JOIN public.app_pm_lease_versions v ON v.id = l.current_version_id
-   WHERE l.pm_unit_id = u.id AND l.status <> 'cancelled' ORDER BY l.starts_on DESC NULLS LAST, l.created_at DESC LIMIT 1;
+   WHERE l.pm_unit_id = u.id AND l.status <> 'cancelled' AND app_private.pm_lease_visible(l) ORDER BY l.starts_on DESC NULLS LAST, l.created_at DESC LIMIT 1;
   agreement := app_private.pm_unit_agreement(u.id);
   RETURN jsonb_build_object('pm_unit_id', u.id, 'unit', app_private.pm_unit_facts(u)->>'label', 'occupancy', u.occupancy, 'lease_state', u.lease_state,
     'building', (SELECT jsonb_build_object('id', b.id, 'name', coalesce(nullif(b.name_ar, ''), b.name_en), 'name_en', coalesce(nullif(b.name_en, ''), b.name_ar))
@@ -168,7 +170,13 @@ BEGIN
     'can_sign_leases', coalesce((agreement->'terms'->>'can_sign_leases')::boolean, false),
     'last_rent', last_.annual_rent, 'last_cycle', last_.payment_cycle,
     'open_request', (SELECT jsonb_build_object('id', a.id, 'party_id', a.party_id, 'created_by', a.created_by, 'party', (SELECT app_private.pm_party_name(x) FROM public.app_pm_parties x WHERE x.id = a.party_id),
-        'created_at', a.created_at) FROM public.app_pm_applications a WHERE a.pm_unit_id = u.id AND a.status = 'submitted' ORDER BY a.created_at DESC LIMIT 1));
+        'created_at', a.created_at) FROM public.app_pm_applications a WHERE a.pm_unit_id = u.id AND a.status = 'submitted'
+        -- The same visibility as the leasing feed's applications (which name the applicant).
+        AND app_private.pm_sees('pm.leasing.view', a.created_by, a.pm_unit_id)
+      ORDER BY a.created_at DESC LIMIT 1),
+    'my_open_request', (SELECT jsonb_build_object('id', a.id, 'party_id', a.party_id, 'created_at', a.created_at)
+      FROM public.app_pm_applications a WHERE a.pm_unit_id = u.id AND a.status = 'submitted' AND a.created_by = auth.uid()
+      ORDER BY a.created_at DESC LIMIT 1));
 END $$;
 
 -- Submits the prefilled leasing application. The unit must be vacant; everything else (the
@@ -182,6 +190,8 @@ BEGIN
   SELECT * INTO u FROM public.app_pm_units WHERE id = app_private.lz_uuid(p->>'pm_unit_id') AND workspace_id = app_private.pm_ws() AND status = 'active' FOR UPDATE;
   IF u.id IS NULL OR NOT app_private.pm_sees('pm.properties.view', NULL, u.id) THEN RAISE EXCEPTION 'unit_not_found: This unit is not available' USING ERRCODE = 'WS404'; END IF;
   IF u.occupancy <> 'vacant' THEN RAISE EXCEPTION 'unit_not_vacant: This unit is not recorded as vacant' USING ERRCODE = 'WS409'; END IF;
+  -- A vacant unit whose next lease is already approved or running is taken (the portfolio's own rule).
+  IF u.lease_state IN ('pending', 'active') THEN RAISE EXCEPTION 'unit_in_use: This unit has a lease' USING ERRCODE = 'WS409'; END IF;
   IF app_private.lz_uuid(p->>'party_id') IS NULL THEN RAISE EXCEPTION 'party_not_found: Choose the tenant' USING ERRCODE = 'WS404'; END IF;
   RETURN public.app_pm_leasing_action('application_save', jsonb_build_object('pm_unit_id', u.id, 'party_id', p->>'party_id',
     'annual_rent', p->>'annual_rent', 'payment_cycle', p->>'payment_cycle', 'starts_on', p->>'starts_on', 'months', p->>'months',

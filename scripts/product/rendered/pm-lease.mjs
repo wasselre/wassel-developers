@@ -180,6 +180,10 @@ async function checkActiveLease(page, origin, width, lang) {
   const lateText = (await lateChip.textContent()) || '';
   if (!(lang === 'ar' ? /متأخرة \d+ (أيام|يوماً)|متأخرة يوم/ : /\d+ days? late/).test(lateText)) throw new Error(`${label}: the late due does not say its days late: «${lateText}»`);
   await checkBasics(page, label, width, 1);
+  // On a running lease the one main button is recording a payment, never ending the lease.
+  const mainText = (await page.locator('button[data-tone="main"]:visible').first().textContent()) || '';
+  if (!mainText.includes(t('Record payment', 'تسجيل دفعة'))) throw new Error(`${label}: the main button is «${mainText}», expected Record payment`);
+  if (await page.locator('.pm-lease__header button[data-tone="danger"]').count()) throw new Error(`${label}: a red ending button sits in the header (P1.3)`);
   // Record payment opens the Rent section's own receipt task, then closes back to the lease.
   await schedule.getByRole('button', { name: t('Record payment', 'تسجيل دفعة'), exact: true }).first().click();
   await page.locator('.standard-overlay__surface:visible, [role="dialog"]:visible').first().waitFor({ state: 'visible', timeout: 5000 });
@@ -249,6 +253,7 @@ async function checkVacant(page, origin, width, lang) {
   await checkBasics(page, `${label}-4`, width, 1);
   await main().click();
   await page.getByText(t('The leasing request is sent', 'أُرسل طلب التأجير')).waitFor({ state: 'visible', timeout: 5000 });
+  if (!(await page.getByRole('button', { name: t('Open leasing applications', 'فتح طلبات التأجير'), exact: true }).count())) throw new Error(`${label}: the sent page does not say where its button goes`);
   const sent = await calls(page, 'requestFromUnit');
   if (sent.length !== 1) throw new Error(`${label}: expected the request sent once, sent ${sent.length}`);
   const payload = sent[0].args[0];
@@ -259,6 +264,20 @@ async function checkVacant(page, origin, width, lang) {
   await ready(page);
   if (!(await page.getByRole('alert').filter({ hasText: t('The unit is not vacant', 'الوحدة ليست شاغرة') }).count())) throw new Error(`${label}: a unit that is not vacant is not refused`);
   if (await main().getAttribute('aria-disabled') !== 'true') throw new Error(`${label}: Next is usable on a unit that is not vacant`);
+  if (await page.getByRole('textbox', { name: t('Yearly rent', 'الإيجار السنوي') }).count()) throw new Error(`${label}: rent fields shown for a unit that cannot start a request`);
+  if (!(await page.getByRole('button', { name: t('Choose a vacant unit', 'اختيار وحدة شاغرة'), exact: true }).count())) throw new Error(`${label}: no way to choose a vacant unit instead`);
+  // An unknown or hidden unit opens the same form with no unit chosen; choosing a vacant unit goes on with it.
+  await open(page, origin, width, `view=vacant&unit=zz&lang=${lang}`);
+  await ready(page);
+  await page.getByText(t('The unit asked for could not be opened', 'تعذر فتح الوحدة المطلوبة'), { exact: false }).waitFor({ state: 'visible', timeout: 5000 });
+  if (await main().getAttribute('aria-disabled') !== 'true') throw new Error(`${label}: Next is usable with no unit chosen`);
+  await checkBasics(page, `${label}-no-unit`, width, 1);
+  await page.locator('button:has-text("' + t('Search by unit or building', 'ابحث برقم الوحدة أو المبنى') + '")').first().click();
+  await page.getByRole('combobox').fill('102');
+  await page.getByRole('option', { name: /102/ }).click();
+  await main().click();
+  await ready(page);
+  if (!(await page.getByRole('link', { name: /برج تجريبي · 102/ }).count())) throw new Error(`${label}: the chosen unit did not open the form`);
   console.log(`ok PM-LEASE-VACANT ${label}`);
 }
 
@@ -269,13 +288,13 @@ async function checkStates(page, origin, width, lang) {
   await open(page, origin, width, `view=lease&id=la&lang=${lang}&fail=schedule`);
   await ready(page);
   await status('failed').waitFor({ state: 'visible' });
-  await checkBasics(page, `${base}-schedule-failed`, width, 1);
+  await checkBasics(page, `${base}-schedule-failed`, width, 0);
   await open(page, origin, width, `view=lease&id=la&lang=${lang}&slow=schedule`);
   await status('loading').waitFor({ state: 'visible' });
   await open(page, origin, width, `view=lease&id=la&lang=${lang}&rent=0`);
   await ready(page);
   if (!(await page.getByText(t('Rent is not switched on for this workspace, so there is no schedule.', 'الإيجارات غير مفعلة لهذه المساحة، فلا يظهر جدول.')).count())) throw new Error(`${base}: rent-off note missing`);
-  await checkBasics(page, `${base}-rent-off`, width, 1);
+  await checkBasics(page, `${base}-rent-off`, width, 0);
   await open(page, origin, width, `view=lease&id=la&lang=${lang}&deny=pm.leases.schedule_view`);
   await ready(page);
   if (await page.getByRole('heading', { name: t('Rent schedule', 'جدول الدفعات'), exact: true }).count()) throw new Error(`${base}: the schedule shows without its permission`);

@@ -124,19 +124,28 @@ export function leaseStages(row: Row): LeaseStage[] {
   const draft: LeaseAction[] = status === 'draft' || draftVersion ? ['version_submit', 'version_approve', 'version_reject'] : [];
   // With the number typed, starting the lease is next; typing it again stays beside it as a correction.
   const approved: LeaseAction[] = status === 'approved' && row.ejar ? ['activate', 'ejar_record'] : status === 'draft' || status === 'approved' ? ['ejar_record', 'activate'] : [];
-  const active: LeaseAction[] = row.moved_in_at ? (status === 'active' ? ['end'] : []) : ['inspection_in', 'move_in', 'end'];
+  // A running lease may still have its Ejar number typed or corrected (LeaseDecision allows it while active).
+  const correction: LeaseAction[] = status === 'active' ? ['ejar_record'] : [];
+  const active: LeaseAction[] = row.moved_in_at ? (status === 'active' ? ['end', ...correction] : []) : ['inspection_in', 'move_in', 'end', ...correction];
   const moveout: LeaseAction[] = row.moved_out_at ? [] : ['move_out'];
   const settlement: LeaseAction[] = row.moved_out_at && openInspection(row, 'move_out') ? [] : ['inspection_out'];
   const lists: Record<LeaseStageKey, LeaseAction[]> = { draft, approved, active: status === 'draft' || status === 'approved' || status === 'active' ? active : [], moveout, settlement };
   return ORDER.map((key) => ({ key, name: LEASE_STAGE_NAMES[key], actions: lists[key].map(act) }));
 }
 
-/** The one main command: the first usable command of the current stage (P1.2). */
+/**
+ * The one main command: the first usable command of the current stage (P1.2). Ending a running lease is never the main
+ * command: once the tenant has moved in, the everyday job is collecting rent, so the schedule's "Record payment" is
+ * the page's main button instead (`leaseRunning`). Correcting the Ejar number of a running lease is never main either.
+ */
 export function leaseMainAction(row: Row): LeaseAction | null {
   const index = leaseStageIndex(row);
   if (index === null) return null;
-  return leaseStages(row)[index]?.actions.find((a) => a.available)?.kind ?? null;
+  return leaseStages(row)[index]?.actions.find((a) => a.available && a.kind !== 'end' && !(a.kind === 'ejar_record' && String(row.status) === 'active'))?.kind ?? null;
 }
+
+/** A running lease the tenant lives in: its main button is the schedule's "Record payment". */
+export const leaseRunning = (row: Row) => String(row.status ?? '') === 'active' && !!row.moved_in_at;
 
 /** The fixed header's ending command: cancel before the lease starts, terminate once it runs. */
 export function leaseEndingAction(row: Row): LeaseStageAction {

@@ -6,7 +6,7 @@
 import {useContext} from 'react';
 import {RecordLink} from './RecordLink';
 import type {Row} from '@/lib/propertyManagement/api';
-import {sar} from '@/lib/commerce/format';
+import {money} from '@/components/ui/standard/format';
 import {AGREEMENT_STATUS,FEE_BASIS,LEASE_STATE,OCCUPANCY,word} from '@/lib/propertyManagement/labels';
 import {DataList} from '@/components/ui/standard/DataList';
 import {ScreenState} from '@/components/ui/standard/States';
@@ -14,7 +14,7 @@ import {RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';
 import {usePmLoad} from '../parts';
 import {PmCard,pmDay,usePmText} from '../standardPm';
 import {LeasePagesApiContext} from './leasePagesApi';
-import {agreementHref,ownerBalancesHref,unitHref} from './links';
+import {agreementHref,ownerBalancesHref,settlementHref,unitHref} from './links';
 import {pmNoAccess} from './TenantPage';
 
 const PAYOUT:Record<string,[string,string]>={proposed:['مقترحة','Proposed'],approved:['معتمدة','Approved'],recorded:['مدفوعة','Paid'],cancelled:['ملغاة','Cancelled']};
@@ -22,13 +22,13 @@ const PAYOUT:Record<string,[string,string]>={proposed:['مقترحة','Proposed'
 export function OwnerPage({party}:{party:string}){
  const {t,isAr,language}=usePmText(),pages=useContext(LeasePagesApiContext),read=usePmLoad(()=>pages.ownerPage(party),[party]),data=read.data,can=(data?.can??{}) as Record<string,boolean>,position=(data?.position??{}) as Row;
  const units=((data?.units??[]) as Row[]).map(u=>({...u,id:String(u.ownership_id)})),agreements=((data?.agreements??[]) as Row[]).map(a=>({...a,id:String(a.id)})),payouts=((data?.payouts??[]) as Row[]).map(s=>({...s,id:String(s.id)}));
- const fee=(terms:Row|null)=>!terms?'—':terms.fee_basis==='percent_of_collected'?`${word(FEE_BASIS,'percent_of_collected',isAr)} ${String(terms.fee_percent??'')}${isAr?'٪':'%'}`:terms.fee_basis==='fixed_monthly'?`${word(FEE_BASIS,'fixed_monthly',isAr)} ${sar(terms.fee_fixed,isAr)}`:word(FEE_BASIS,String(terms.fee_basis),isAr);
+ const fee=(terms:Row|null)=>!terms?'—':terms.fee_basis==='percent_of_collected'?`${word(FEE_BASIS,'percent_of_collected',isAr)} ${String(terms.fee_percent??'')}${isAr?'٪':'%'}`:terms.fee_basis==='fixed_monthly'?`${word(FEE_BASIS,'fixed_monthly',isAr)} ${money(Number(terms.fee_fixed),language)}`:word(FEE_BASIS,String(terms.fee_basis),isAr);
  return <>{read.error&&data&&<RevealedFailureBanner placement="in-place" message={read.error+t(' آخر قراءة ظاهرة.',' The last read is shown.')} attempt={1} onRetry={read.retry}/>}
  <ScreenState status={data?'ready':read.error?pmNoAccess(read.error)?'no-access':'failed':'loading'} loading={{variant:'record-body'}} noAccess={{message:t('تحتاج صلاحية فتح صفحة المالك.','You need the permission to open the owner page.')}} failed={{message:read.error,onRetry:read.retry}}>
   <PmCard title={t('وحداته','Units')}>{can.properties?<DataList<Row & {id:string}> rows={units} limit={Math.max(units.length,1)} getHref={u=>unitHref(String(u.pm_unit_id))} empty={{text:t('لا يملك وحدات حالياً.','Owns no units now.')}} columns={[
    {key:'unit',label:t('الوحدة','Unit'),kind:'text',primary:true,phone:'title'},
    {key:'building',label:t('المبنى','Building'),kind:'text',phone:'fact',value:u=>{const b=u.building as Row|null;return b?String(isAr?b.name:b.name_en):'—';}},
-   {key:'share',label:t('الحصة ٪','Share %'),kind:'number',phone:'number'},
+   {key:'share',label:t('الحصة','Share'),kind:'number',phone:'number',render:u=>u.share!=null?`${String(u.share)}${isAr?'٪':'%'}`:'—'},
    {key:'since',label:t('من','Since'),kind:'date',phone:'fact'},
    {key:'occupancy',label:t('الإشغال','Occupancy'),kind:'text',phone:'fact',value:u=>word(OCCUPANCY,String(u.occupancy),isAr)},
    {key:'lease_state',label:t('التأجير','Leasing'),kind:'text',phone:'fact',value:u=>word(LEASE_STATE,String(u.lease_state),isAr)},
@@ -36,14 +36,14 @@ export function OwnerPage({party}:{party:string}){
   <PmCard title={t('اتفاقيات الإدارة','Management agreements')}>{can.agreements?<DataList<Row & {id:string}> rows={agreements} limit={Math.max(agreements.length,1)} getHref={a=>agreementHref(a.id)} empty={{text:t('لا توجد اتفاقيات إدارة لهذا المالك.','This owner has no management agreements.')}} columns={[
    {key:'number',label:t('الاتفاقية','Agreement'),kind:'text',primary:true,phone:'title',render:a=><bdi>{String(a.number??'')}</bdi>},
    {key:'fee',label:t('الأتعاب','Fee'),kind:'text',phone:'fact',value:a=>fee(a.terms as Row|null)},
-   {key:'repair_limit',label:t('حد المكتب للإصلاحات','Office repair limit'),kind:'money',phone:'number',value:a=>(a.terms as Row|null)?.repair_limit??null},
+   {key:'repair_limit',label:t('حد المكتب للإصلاحات','Office repair limit'),kind:'money',phone:'fact',value:a=>(a.terms as Row|null)?.repair_limit??null},
    {key:'reserve',label:t('المحتجز','Reserve'),kind:'money',phone:'fact',value:a=>(a.terms as Row|null)?.reserve_amount??null},
    {key:'starts_on',label:t('من','From'),kind:'date',phone:'fact'},
    {key:'status',label:t('الحالة','Status'),kind:'status',phone:'chip',value:a=>({label:word(AGREEMENT_STATUS,String(a.status),isAr),tone:a.status==='active'?'success':'quiet'})},
   ]}/>:<p className="pm-standard__note">{t('رؤية الاتفاقيات تحتاج صلاحية عرض الاتفاقيات.','Seeing agreements needs the agreements view permission.')}</p>}</PmCard>
-  <PmCard title={t('الرصيد والمدفوعات للمالك','Owner balance and payouts')} actions={can.money?<RecordLink to={ownerBalancesHref()}>{t('أرصدة الملاك في المالية','Owner balances in Finance')}</RecordLink>:undefined}>{can.money?<>
-   <dl className="pm-standard__grid">{([['payable',t('مستحق في الدفاتر','Owed in the books')],['uncollected',t('غير محصّل','Uncollected')],['reserve',t('محتجز','Reserve')],['available',t('يمكن دفعه الآن','Can be paid now')],['settlements_pending',t('تسويات قيد التنفيذ','Pending settlements')]] as const).map(([key,label])=><div key={key}><dt>{label}</dt><dd>{sar(position[key]??0,isAr)}</dd></div>)}</dl>
-   <DataList<Row & {id:string}> rows={payouts} limit={Math.max(payouts.length,1)} empty={{text:t('لا توجد دفعات للمالك.','No owner payouts.')}} columns={[
+  <PmCard title={t('الرصيد والمدفوعات للمالك','Owner balance and payouts')} actions={can.money?<RecordLink to={ownerBalancesHref(party)}>{t('أرصدة الملاك في المالية','Owner balances in Finance')}</RecordLink>:undefined}>{can.money?<>
+   <dl className="pm-standard__grid">{([['payable',t('مستحق في الدفاتر','Owed in the books')],['uncollected',t('غير محصّل','Uncollected')],['reserve',t('محتجز','Reserve')],['available',t('يمكن دفعه الآن','Can be paid now')],['settlements_pending',t('تسويات قيد التنفيذ','Pending settlements')]] as const).map(([key,label])=><div key={key}><dt>{label}</dt><dd>{money(Number(position[key]??0),language)}</dd></div>)}</dl>
+   <DataList<Row & {id:string}> rows={payouts} limit={Math.max(payouts.length,1)} getHref={s=>settlementHref(s.id)} empty={{text:t('لا توجد دفعات للمالك.','No owner payouts.')}} columns={[
     {key:'proposed_at',label:t('اقتُرحت','Proposed'),kind:'date',primary:true,phone:'title',render:s=>pmDay(s.proposed_at,language)},
     {key:'amount',label:t('المبلغ','Amount'),kind:'money',phone:'number'},
     {key:'paid_on',label:t('دُفعت','Paid'),kind:'date',phone:'fact'},

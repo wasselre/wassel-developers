@@ -81,6 +81,14 @@ const U = { boss: uuid(601), mgr1: uuid(602), leasing: uuid(603), acct: uuid(604
 for (const [name, id] of Object.entries(U)) {
   await db.query('insert into users(id,name_ar,name_en,email,auth_uid,is_active,profile_id) values($1,$2,$2,$3,$1,true,$4)', [id, name, `${name}@example.test`, uuid(100)]);
 }
+/** Runs fn with a key taken from a role, then puts back exactly what was there (its own scope), so later checks see the seeded roles. */
+const without = async (roleKey, key, fn) => {
+  const role = await roleId(roleKey);
+  const had = (await db.query('select scope from app_workspace_role_permissions where role_id = $1 and permission_key = $2', [role, key])).rows;
+  await db.query('delete from app_workspace_role_permissions where role_id = $1 and permission_key = $2', [role, key]);
+  try { return await fn(); }
+  finally { for (const r of had) await db.query('insert into app_workspace_role_permissions(role_id, permission_key, scope) values ($1, $2, $3) on conflict do nothing', [role, key, r.scope]); }
+};
 const ws = async (kind) => scalar('select id from app_workspaces where kind = $1', [kind]);
 const member = async (kind, user) => scalar(`insert into app_workspace_members(workspace_id, user_id, status) values ($1, $2, 'active')
   on conflict (workspace_id, user_id) do update set status = 'active' returning id`, [await ws(kind), user]);
@@ -156,10 +164,7 @@ await check('lease schedule: the rent register for that lease plus what is paid,
 });
 
 await check('lease schedule: taking the key away refuses it even with pm.rent.view', async () => {
-  const role = await roleId('accountant');
-  await db.query(`delete from app_workspace_role_permissions where role_id = $1 and permission_key = 'pm.leases.schedule_view'`, [role]);
-  try { assert.equal(await refusal(U.acct, 'app_pm_lease_schedule', S.l), 'permission_required'); }
-  finally { await db.query(`insert into app_workspace_role_permissions(role_id, permission_key, scope) values ($1, 'pm.leases.schedule_view', 'all')`, [role]); }
+  await without('accountant', 'pm.leases.schedule_view', async () => assert.equal(await refusal(U.acct, 'app_pm_lease_schedule', S.l), 'permission_required'));
   assert.ok((await call(U.acct, 'app_pm_lease_schedule', S.l)).dues.length);
 });
 
@@ -177,17 +182,13 @@ await check('tenant page: the person\'s leases with the existing balance, and th
 
 await check('tenant page: each part follows its own key; the page itself needs its key and pm.parties.view', async () => {
   assert.equal(await refusal(U.none, 'app_pm_tenant_page', S.tenant), 'permission_required');
-  const role = await roleId('property_manager');
-  const hadRent = Number(await scalar(`select count(*) from app_workspace_role_permissions where role_id = $1 and permission_key = 'pm.rent.view'`, [role]));
-  await db.query(`delete from app_workspace_role_permissions where role_id = $1 and permission_key = 'pm.rent.view'`, [role]);
-  try {
+  await without('property_manager', 'pm.rent.view', async () => {
     const p = await call(U.mgr1, 'app_pm_tenant_page', S.tenant);
+    assert.equal(p.leases.length, 1, 'the manager sees the lease on their unit');
     assert.equal(p.can.money, false); assert.equal(p.receipts, null);
-    for (const l of p.leases ?? []) assert.equal(l.balance, null, 'no balance without pm.rent.view');
-  } finally { if (hadRent) await db.query(`insert into app_workspace_role_permissions(role_id, permission_key, scope) values ($1, 'pm.rent.view', 'all') on conflict do nothing`, [role]); }
-  await db.query(`delete from app_workspace_role_permissions where role_id = $1 and permission_key = 'pm.parties.tenant_page'`, [role]);
-  try { assert.equal(await refusal(U.mgr1, 'app_pm_tenant_page', S.tenant), 'permission_required'); }
-  finally { await db.query(`insert into app_workspace_role_permissions(role_id, permission_key, scope) values ($1, 'pm.parties.tenant_page', 'all')`, [role]); }
+    for (const l of p.leases) assert.equal(l.balance, null, 'no balance without pm.rent.view');
+  });
+  await without('property_manager', 'pm.parties.tenant_page', async () => assert.equal(await refusal(U.mgr1, 'app_pm_tenant_page', S.tenant), 'permission_required'));
   assert.equal(await refusal(U.boss, 'app_pm_tenant_page', uuid(9999)), 'party_not_found');
 });
 
@@ -206,9 +207,31 @@ await check('owner page: units and shares, the agreement\'s fee and office repai
 });
 
 await check('owner page: without pm.finance.view there is no position or payouts', async () => {
-  const p = await call(U.leasing, 'app_pm_owner_page', S.owner).catch((e) => ({ refused: code(e) }));
-  if (p.refused) { assert.equal(p.refused, 'party_not_found', 'the agent sees only their own people'); return; }
-  assert.equal(p.can.money, false); assert.equal(p.position, null); assert.equal(p.payouts, null);
+  // The manager of the owner's units sees the owner; without the finance view the money parts are absent.
+  const before = await call(U.mgr1, 'app_pm_owner_page', S.owner);
+  assert.equal(before.units.length, 2);
+  await without('property_manager', 'pm.finance.view', async () => {
+    const p = await call(U.mgr1, 'app_pm_owner_page', S.owner);
+    assert.equal(p.units.length, 2);
+    assert.equal(p.can.money, false); assert.equal(p.position, null); assert.equal(p.payouts, null);
+  });
+});
+
+await check('own scope: another property manager sees none of this lease, its schedule or the owner\'s units', async () => {
+  const mgr2 = uuid(606);
+  await db.query('insert into users(id,name_ar,name_en,email,auth_uid,is_active,profile_id) values($1,$2,$2,$3,$1,true,$4)', [mgr2, 'mgr2', 'mgr2@example.test', uuid(100)]);
+  await joinRole('property_manager', [mgr2]);
+  const scopes = (await db.query(`select permission_key, scope from app_workspace_role_permissions where role_id = $1 and permission_key in ('pm.leasing.view','pm.rent.view','pm.properties.view')`, [await roleId('property_manager')])).rows;
+  assert.ok(scopes.length && scopes.every((r) => r.scope !== 'all'), 'the seeded property manager role is scoped (own/team), not all: ' + JSON.stringify(scopes));
+  const tenant = await call(mgr2, 'app_pm_tenant_page', S.tenant).catch((e) => ({ refused: code(e) }));
+  if (!tenant.refused) assert.equal(tenant.leases.length, 0, 'a lease on another manager\'s unit is not listed');
+  else assert.equal(tenant.refused, 'party_not_found');
+  const schedule = await call(mgr2, 'app_pm_lease_schedule', S.l).catch((e) => ({ refused: code(e) }));
+  if (!schedule.refused) assert.equal(schedule.dues.length, 0, 'no dues of another manager\'s lease');
+  const owner = await call(mgr2, 'app_pm_owner_page', S.owner).catch((e) => ({ refused: code(e) }));
+  if (!owner.refused) { assert.equal(owner.units.length, 0); assert.equal(owner.agreements.length, 0); }
+  else assert.equal(owner.refused, 'party_not_found');
+  assert.equal(await refusal(mgr2, 'app_pm_lease_request_prefill', S.u1) ?? 'leasing_key_absent', await scalar(`select count(*) from app_workspace_role_permissions where role_id = $1 and permission_key = 'pm.leasing.request_from_unit'`, [await roleId('property_manager')]).then((n) => Number(n) ? 'unit_not_found' : 'permission_required'));
 });
 
 await check('prefill for a vacant unit: unit, building, owners, the latest lease\'s rent and cycle', async () => {
@@ -218,8 +241,11 @@ await check('prefill for a vacant unit: unit, building, owners, the latest lease
   assert.equal(pre.pm_unit_id, S.u2); assert.equal(pre.occupancy, 'vacant'); assert.equal(pre.building.id, S.b);
   assert.equal(pre.owners.length, 1); assert.equal(pre.can_sign_leases, true);
   assert.equal(pre.last_rent, null, 'no lease on this unit yet');
-  const one = await call(U.leasing, 'app_pm_lease_request_prefill', S.u1);
+  const one = await call(U.boss, 'app_pm_lease_request_prefill', S.u1);
   assert.equal(Number(one.last_rent), 96000); assert.equal(one.last_cycle, 'monthly');
+  // A lease the person may not see gives no starting rent (the agent sees only leases they made or on their units).
+  const leasingScope = await scalar(`select scope from app_workspace_role_permissions where role_id = $1 and permission_key = 'pm.leasing.view'`, [await roleId('leasing_agent')]);
+  if (leasingScope !== 'all') assert.equal((await call(U.leasing, 'app_pm_lease_request_prefill', S.u1)).last_rent, null);
   assert.equal(await refusal(U.acct, 'app_pm_lease_request_prefill', S.u2), 'permission_required');
 });
 
@@ -233,21 +259,25 @@ await check('a lease from a vacant unit submits a leasing application through ap
   assert.equal(Number(a.annual_rent), 90000); assert.equal(a.payment_cycle, 'quarterly'); assert.equal(a.months, 12); assert.equal(a.enquiry_id, null);
   const open = (await call(U.leasing, 'app_pm_lease_request_prefill', S.u2)).open_request;
   assert.equal(open.id, res.id); assert.equal(open.party_id, S.next); assert.equal(open.created_by, U.leasing);
+  const mine = (await call(U.leasing, 'app_pm_lease_request_prefill', S.u2)).my_open_request;
+  assert.equal(mine.id, res.id, 'the caller\'s own open request, for recognising a lost reply');
+  assert.equal((await call(U.boss, 'app_pm_lease_request_prefill', S.u2)).my_open_request, null, 'another person has none of their own');
   // Approval and the draft follow as today.
   await call(U.boss, 'app_pm_leasing_action', 'application_decide', { id: res.id, decision: 'approved' });
   assert.equal(await scalar('select status from app_pm_applications where id = $1', [res.id]), 'approved');
 });
 
-await check('a lease from a unit is refused for an occupied unit, without a tenant, and without its key', async () => {
+await check('a lease from a unit is refused for an occupied or taken unit, without a tenant, and without its key', async () => {
   await db.query(`update app_pm_units set occupancy = 'occupied' where id = $1`, [S.u2]);
   assert.equal(await refusal(U.leasing, 'app_pm_lease_request_from_unit', { pm_unit_id: S.u2, party_id: S.next, annual_rent: '90000', payment_cycle: 'quarterly', starts_on: day(10), months: '12' }), 'unit_not_vacant');
   await db.query(`update app_pm_units set occupancy = 'vacant' where id = $1`, [S.u2]);
+  // Vacant but with its next lease approved: taken.
+  await db.query(`update app_pm_units set lease_state = 'pending' where id = $1`, [S.u2]);
+  try { assert.equal(await refusal(U.leasing, 'app_pm_lease_request_from_unit', { pm_unit_id: S.u2, party_id: S.next, annual_rent: '90000', payment_cycle: 'quarterly', starts_on: day(10), months: '12' }), 'unit_in_use'); }
+  finally { await db.query(`update app_pm_units set lease_state = 'none' where id = $1`, [S.u2]); }
   assert.equal(await refusal(U.leasing, 'app_pm_lease_request_from_unit', { pm_unit_id: S.u2, annual_rent: '90000', payment_cycle: 'quarterly', starts_on: day(10), months: '12' }), 'party_not_found');
   assert.equal(await refusal(U.acct, 'app_pm_lease_request_from_unit', { pm_unit_id: S.u2, party_id: S.next }), 'permission_required');
-  const role = await roleId('leasing_agent');
-  await db.query(`delete from app_workspace_role_permissions where role_id = $1 and permission_key = 'pm.leasing.request_from_unit'`, [role]);
-  try { assert.equal(await refusal(U.leasing, 'app_pm_lease_request_from_unit', { pm_unit_id: S.u2, party_id: S.next }), 'permission_required'); }
-  finally { await db.query(`insert into app_workspace_role_permissions(role_id, permission_key, scope) values ($1, 'pm.leasing.request_from_unit', 'all')`, [role]); }
+  await without('leasing_agent', 'pm.leasing.request_from_unit', async () => assert.equal(await refusal(U.leasing, 'app_pm_lease_request_from_unit', { pm_unit_id: S.u2, party_id: S.next }), 'permission_required'));
   assert.equal(await refusal(U.leasing, 'app_pm_lease_request_from_unit', { pm_unit_id: uuid(9998), party_id: S.next }), 'unit_not_found');
 });
 

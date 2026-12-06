@@ -7,6 +7,6 @@ it('property management lease, tenant and owner pages: every database check pass
   const output = run.stdout + run.stderr;
   expect(output).not.toMatch(/^FAIL /m);
   const passed = Number(/(\d+) pm lease page checks passed/.exec(output)?.[1] ?? 0);
-  expect(passed).toBeGreaterThanOrEqual(13);
+  expect(passed).toBeGreaterThanOrEqual(14);
   expect(run.status).toBe(0);
 }, 300_000);

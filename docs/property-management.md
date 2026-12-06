@@ -264,7 +264,8 @@ rendered check `scripts/product/rendered/pm-lease.mjs` on `design-standard-pm-le
 
 - **Lease stages** (`lease/LeaseStageStrip.tsx`, `StageStrip` in the standard `StageBar`): Draft → Approved (Ejar number)
   → Active → Move-out → Settlement, always all shown. The current stage holds its commands, the next usable one as
-  the page's main button; later stages show their first command greyed out with what it waits for
+  the page's main button (on a running lease, "Record payment" in the schedule instead; ending a lease or correcting
+  its Ejar number is never the main button, and the Ejar correction sits in the Active stage); later stages show their first command greyed out with what it waits for
   (`lease/leaseStages.ts`, built on `leaseActionAvailable`). A fixed header holds Refresh, Change history, Edit the draft or
   Amend (new version), and Cancel (before the lease starts) or Terminate. A cancelled lease shows its status only.
 - **Rent schedule on the lease** (`lease/LeaseRentSchedule.tsx`, `app_pm_lease_schedule`): every due in date order with
@@ -276,9 +277,12 @@ rendered check `scripts/product/rendered/pm-lease.mjs` on `design-standard-pm-le
   owner balances in Finance. A tab shows only for that role and permission.
 - **Leasing request from a vacant unit** (`lease/VacantLeaseTask.tsx`, opened by `pm-leasing-x-from_unit=<unit>` on the
   Leasing page): unit and rent (the unit's latest rent and cycle as a starting value), tenant, period and payments, review.
-  `app_pm_lease_request_from_unit` refuses a unit that is not vacant and enters the usual leasing-application chain
+  The address parameter is read once and removed (Back returns to the unit, a reload opens nothing); an unknown or hidden
+  unit opens the same form at a vacant-unit chooser. `app_pm_lease_request_from_unit` refuses a unit that is not vacant
+  or already has a pending or active lease (`unit_in_use`) and enters the usual leasing-application chain
   (`application_save`); approval, the draft lease and the Ejar number follow as before. A dropped reply is checked
-  against the unit's open request before anything is sent again.
+  against the person's own open request for the unit (`my_open_request` in `app_pm_lease_request_prefill`) before
+  anything is sent again. The prefill's last rent and open request follow the leasing feed's own/team/all scope.
 - **Links**: every name opens its record, with a breadcrumb on a computer (`lease/links.ts`, `lease/PmTrail.tsx`).
 
 | Key | Opens | Seeded to roles holding |

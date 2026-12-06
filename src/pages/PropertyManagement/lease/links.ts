@@ -14,6 +14,9 @@ export const rentLeaseHref = (lease: string, receipt?: string) =>
   `${base}/rent?pm-rent-x-lease=${q(lease)}${receipt ? `&pm-rent-x-receipt=${q(receipt)}` : ''}`;
 export const agreementHref = (agreement: string) => `${base}/agreements?pm-agreements-x-record=${q(agreement)}`;
 /** Property Finance, opened on the owners' balances. */
-export const ownerBalancesHref = () => `${base}/finance?pm-finance-view=owners`;
+/** The owner's own balance in Finance (the owners list opens that owner), or the owners list. */
+export const ownerBalancesHref = (party?: string) => `${base}/finance?pm-finance-view=owners${party ? `&pm-finance-x-record=${q(party)}` : ''}`;
+/** One owner payout (settlement) in Finance. */
+export const settlementHref = (id: string) => `${base}/finance?pm-finance-view=settlements&pm-finance-x-record=${q(id)}`;
 /** Change 7: the short form that starts a leasing request for a vacant unit (the unit page's button links here). */
 export const leaseFromUnitHref = (unit: string) => `${base}/leasing?pm-leasing-x-from_unit=${q(unit)}`;

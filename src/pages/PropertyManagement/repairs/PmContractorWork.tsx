@@ -29,11 +29,12 @@ export function PmContractorWork({ partyId }: { partyId: string }) {
 }
 
 /** The contractor's own page: breadcrumb back to Maintenance, their person record as a link, then their work. */
-export function PmContractorPage({ partyId, name, onClose }: { partyId: string; name?: string; onClose: () => void }) {
+/** onClose returns to where the person came from; onList (the breadcrumb) always opens the Maintenance list. */
+export function PmContractorPage({ partyId, name, onClose, onList = onClose }: { partyId: string; name?: string; onClose: () => void; onList?: () => void }) {
   const { t } = usePmText(), allowed = useHas('property', 'pm.contractors.view'), label = name || t('المقاول', 'Contractor');
   return <TaskPage title={label} onClose={onClose}>
     <div className="pm-standard">
-      <Crumbs items={[{ label: t('الصيانة', 'Maintenance'), href: pmLinks.maintenance(), onClick: onClose }, { label }]} />
+      <Crumbs items={[{ label: t('الصيانة', 'Maintenance'), href: pmLinks.maintenance(), onClick: onList }, { label }]} />
       <p className="pm-standard__text"><PmLink href={pmLinks.person(partyId)}>{t('بطاقته في الأشخاص', 'Their record in People')}</PmLink></p>
       {allowed ? <ContractorWork partyId={partyId} /> : <p className="pm-standard__note">{t('أعمال المقاولين تظهر لمن يملك صلاحية «عرض أعمال المقاولين».', 'Contractors’ work shows to whoever may view contractors’ work.')}</p>}
     </div>

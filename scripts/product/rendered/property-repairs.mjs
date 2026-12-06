@@ -227,6 +227,12 @@ async function checkRepair(page, origin, width, lang) {
   await task(page).getByText(w('is above the office limit of', 'أعلى من حد المكتب'), { exact: false }).first().waitFor();
   if (await task(page).locator('.pm-repairs__crumbs a').count() !== 1) throw new Error(`${label}: PM-REPAIRS-CRUMB-1 breadcrumb link missing`);
   console.log(`ok ${label}: ${await checkBasics(page, label, width, 1)}`);
+  // Clear links (owner finding, 6 Dec): the unit, the building and the contractor open their pages, each carrying this
+  // page as its return address. The preview cannot follow app routes, so the return trip is checked on the deployment.
+  const building = task(page).locator('a.pm-repairs__link', { hasText: 'SYNTHETIC building 001' });
+  if (await building.count() !== 1 || !(await building.getAttribute('href'))?.includes('/property-management/properties?building=b1')) throw new Error(`${label}: PM-REPAIRS-LINK-1 building is not a link to its page`);
+  if (await task(page).locator('a.pm-repairs__link', { hasText: 'SYNTHETIC unit 001' }).count() !== 1) throw new Error(`${label}: PM-REPAIRS-LINK-2 unit is not a link`);
+  console.log(`ok ${label}: unit and building links`);
   await owner.click();
   await page.locator('.standard-overlay__surface:visible').waitFor();
   await page.keyboard.press('Escape');
@@ -264,6 +270,9 @@ async function checkNotes(page, origin, width, lang) {
   await task(page).getByRole('heading', { name: w('Repair log', 'سجل الطلب'), exact: true }).waitFor();
   await page.waitForTimeout(150);
   if (await task(page).getByRole('button', { name: w('Add to log', 'إضافة إلى السجل'), exact: true }).count()) throw new Error(`${label}: PM-REPAIRS-NOTE-3 viewer offered the note box`);
+  // Without the Properties pages the unit and building are plain names, not links that open a refusal.
+  if (await task(page).locator('a.pm-repairs__link', { hasText: /SYNTHETIC (unit|building) 001/ }).count()) throw new Error(`${label}: PM-REPAIRS-LINK-3 place linked without access to its page`);
+  await task(page).getByText('SYNTHETIC building 001', { exact: true }).first().waitFor();
 }
 
 async function checkBill(page, origin, width, lang) {

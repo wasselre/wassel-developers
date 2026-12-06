@@ -95,6 +95,7 @@ const statement = async (owner) => call(U.acct, 'app_pm_owner_statement', owner,
 const before = { khalid: await statement(S.khalid), sara: await statement(S.sara) };
 
 await load('_pm_repairs_contractors_bills.sql');
+await load('_pm_repair_place_building.sql');
 
 // ---------------------------------------------------------------- checks
 await check('R01 new keys go to the roles that already had the access; no one else', async () => {
@@ -216,6 +217,16 @@ await check('R08 the statement PDF\'s read needs its own key on the server, and 
   await db.query(`delete from app_workspace_role_permissions where role_id = $1 and permission_key = 'pm.finance.statement_pdf'`, [clerkRole]);
   assert.ok(await call(U.clerk, 'app_pm_owner_statement', S.khalid, '2026-01-01', today), 'the screen read still works');
   assert.equal(await refusal(U.clerk, 'app_pm_owner_statement_pdf', S.khalid, '2026-01-01', today), 'permission_required');
+});
+
+await check('R09 a repair on a unit gives its building\'s id for the link; existing keys are unchanged', async () => {
+  const one = await call(U.boss, 'app_pm_request', S.repair);
+  assert.equal(one.building_id, null, 'the stored building_id stays as it was');
+  assert.equal(one.place_building_id, S.building);
+  assert.equal(one.pm_unit_id, S.n1);
+  assert.equal(one.building, 'Palm Compound');
+  const list = await call(U.boss, 'app_pm_maintenance', { closed: 'true' });
+  assert.equal(list.requests.find((r) => r.id === S.repair).place_building_id, S.building);
 });
 
 console.log(`${passed} pm repairs checks passed`);

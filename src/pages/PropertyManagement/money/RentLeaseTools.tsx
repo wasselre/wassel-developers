@@ -20,7 +20,7 @@ import {RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';
 import {money} from '@/components/ui/standard/format';
 import {useAct,usePmLoad} from '../parts';
 import {PmCard,pmDay,pmMoment,usePmText} from '../standardPm';
-import {PmLink,buildingHref,tenantHref,unitHref} from './links';
+import {PmLink,tenantHref,useUnitBuildingLinks} from './links';
 import {printReceipt,receiptReference} from './receiptDocument';
 import './money.css';
 
@@ -30,11 +30,11 @@ export const CONTACT_WORDS:Record<string,[string,string]>={call:['اتصال','C
 
 /** The lease's people and places, each a link to its record, and how late it is. */
 export function LeaseIdentity({row,account}:{row:Row;account:Row|null}){
- const {t,isAr,language}=usePmText(),building=(account?.building??null) as Row|null,overdue=n((row.balance as Row|null)?.overdue);
+ const {t,isAr,language}=usePmText(),places=useUnitBuildingLinks(),building=(account?.building??null) as Row|null,overdue=n((row.balance as Row|null)?.overdue);
  return <p className="pm-standard__identity">
   <PmLink to={account?.tenant_id?tenantHref(String(account.tenant_id)):null}>{String(row.tenant??'—')}</PmLink>
-  <PmLink to={account?.unit_id?unitHref(String(account.unit_id)):null}>{String(row.unit??'—')}</PmLink>
-  {building&&<PmLink to={building.id?buildingHref(String(building.id)):null}>{String((isAr?building.name:building.name_en||building.name)??'')}</PmLink>}
+  <PmLink to={places.unit(account?.unit_id)}>{String(row.unit??'—')}</PmLink>
+  {building&&<PmLink to={places.building(building.id)}>{String((isAr?building.name:building.name_en||building.name)??'')}</PmLink>}
   <bdi>{String(row.number??'')}</bdi>
   {overdue>0?<StatusChip tone="danger">{t('متأخر','Late')} <Num>{money(overdue,language)}</Num>{account?.late_since?<> · {t('منذ','since')} {pmDay(account.late_since,language)}</>:null}</StatusChip>:<StatusChip tone="success">{t('لا متأخرات','Nothing late')}</StatusChip>}
  </p>;

@@ -15,7 +15,7 @@ import {money} from '@/components/ui/standard/format';
 import {usePmLoad} from '../parts';
 import {PmCard,pmDay,pmMoment,usePmText} from '../standardPm';
 import {leaseOverdue as leaseOverdueAmount} from './rentViews';
-import {PmLink,leaseRentHref,rentStatusHref,settlementHref,settlementsHref,tenantHref,unitHref} from './links';
+import {PmLink,leaseRentHref,rentStatusHref,settlementHref,settlementsHref,tenantHref,useUnitBuildingLinks} from './links';
 import './money.css';
 
 const amount=(value:unknown)=>Number(value??0)||0;
@@ -34,12 +34,12 @@ export function MoneyFigures({money:m}:{money:Row}){
 }
 
 export function LateRentCard({part}:{part:Row}){
- const {t,language}=usePmText(),rows=(part.rows??[]) as Row[],count=amount(part.count),canRecord=useHas('property','pm.rent.record');
+ const {t,language}=usePmText(),places=useUnitBuildingLinks(),rows=(part.rows??[]) as Row[],count=amount(part.count),canRecord=useHas('property','pm.rent.record');
  // The button names the step only for someone who can take it; anyone else opens the same list (BW-R1-03).
  return <PmCard title={t('إيجار متأخر','Late rent')} actions={<span className="pm-standard__top-tools"><Count value={count}/><CardButton to={rentStatusHref('late')} label={canRecord?t('حصّل الآن','Collect now'):t('افتح التحصيل','Open Collections')}/></span>}>
   {count?<ul className="pm-money__lines">{rows.map(row=>{const tenant=row.tenant as Row|null,unit=row.unit as Row|null;return <li key={String(row.lease_id)} className="pm-money__line">
    <PmLink to={tenant?.id?tenantHref(String(tenant.id)):null}>{String(tenant?.name??'—')}</PmLink><span aria-hidden="true">·</span>
-   <PmLink to={unit?.id?unitHref(String(unit.id)):null}>{String(unit?.label??'—')}</PmLink><span aria-hidden="true">·</span>
+   <PmLink to={places.unit(unit?.id)}>{String(unit?.label??'—')}</PmLink><span aria-hidden="true">·</span>
    <PmLink to={leaseRentHref(String(row.lease_id))}><span className="pm-money__late"><Num>{money(amount(row.overdue),language)}</Num></span></PmLink>
    <span>{t('منذ','since')} {pmDay(row.since,language)}</span>{row.partial?<StatusChip tone="sand">{t('مدفوع جزئياً','Partly paid')}</StatusChip>:null}
   </li>;})}{count>rows.length&&<li className="pm-standard__note">{t('وغيرها في التحصيل.','More in Collections.')}</li>}</ul>:<Nothing/>}

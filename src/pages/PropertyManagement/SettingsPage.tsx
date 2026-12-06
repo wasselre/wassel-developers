@@ -21,7 +21,7 @@ import {usePmReceipt,PmReceiptFailure,pmRetry} from './receiptDesign';
 import {useAct,usePmLoad} from './parts';
 import {RiskSetting} from './RiskSetting';
 import {TemplateEditor} from './TemplateEditor';
-type Setting='lease_notice_days'|'agreement_notice_days';
+type Setting='lease_notice_days'|'agreement_notice_days'|'next_tenant_days';
 function TimingSetting({setting,s,serialize,onSaved}:{setting:Setting;s:Row;serialize:<T>(work:()=>Promise<T>)=>Promise<T>;onSaved:(value:Row)=>void}){
  const api=useContext(PmApiContext),{t}=usePmText(),initial=String(s[setting]),[value,setValue,clearValue]=usePmMemoryDraft(`setting:${setting}`,()=>initial),[canonical,setCanonical]=useState(initial),edited=useRef(false),[observed,setObserved]=useState<Row|null>(null);
  const allowed=()=>Boolean(s.can_change),maximum=365,valid=(raw:string)=>/^\d{1,3}$/.test(raw)&&Number(raw)<=maximum;
@@ -33,7 +33,7 @@ function TimingSetting({setting,s,serialize,onSaved}:{setting:Setting;s:Row;seri
   if(!command.uncertain&&!command.error&&Number(next)===Number(canonical))return true;
   return command.run(()=>serialize(()=>api.saveSettings({[setting]:Number(next)})),async()=>{const result=await api.settings();if(result[setting]!==Number(next))throw new UserFacingError(t('القيمة المسجلة مختلفة. راجعها قبل تغيير جديد؛ إدخالك ما زال هنا.','The saved value is different. Review it before a new change; your entry is still here.'));return result;});
  };
- const label=setting==='lease_notice_days'?t('أيام التنبيه قبل نهاية العقد','Days of notice before a lease ends'):t('أيام التنبيه قبل نهاية الاتفاقية','Days of notice before an agreement ends');
+ const label=setting==='lease_notice_days'?t('أيام التنبيه قبل نهاية العقد','Days of notice before a lease ends'):setting==='next_tenant_days'?t('أيام عرض الوحدة للمستأجر التالي قبل أن تفرغ','Days before a unit is free to offer it to the next tenant'):t('أيام التنبيه قبل نهاية الاتفاقية','Days of notice before an agreement ends');
  return <section className="legal-form" aria-label={label}><PmReceiptFailure command={command} retry={()=>pmRetry(()=>save())}/>
   <TextField label={label} value={value} onChange={next=>{if(!command.busy&&!command.uncertain){edited.current=true;setValue(next);}}} onBlur={()=>{void save(value,true);}} inputMode="numeric" dir="ltr" disabled={command.busy||command.uncertain||!allowed()} validate={raw=>valid(raw)?undefined:t(`أدخل عدداً صحيحاً من 0 إلى ${maximum}.`,`Enter a whole number from 0 to ${maximum}.`)}
    hint={t('يحدد متى تظهر النهايات في «اليوم»؛ 0 يعني يوم النهاية فقط.','Sets when endings appear on Today; 0 means the ending day only.')}/>
@@ -109,7 +109,7 @@ function OfficeSettings({moved}:{moved:ReactNode}){
  return <section className="pm-standard"><PmTop phone={phone} title={t('الإعدادات','Settings')} refresh={{busy:read.loading||templates.loading,onClick:()=>{void read.reload();void templates.reload();}}}/>
  {data&&read.error&&<RevealedFailureBanner message={read.error+t(' آخر قراءة ظاهرة؛ أعد المحاولة.',' The last read is shown; try again.')} attempt={1} placement="in-place" onRetry={read.retry}/>}
  <ScreenState status={!data?read.error?/permission|صلاحية/i.test(read.error)?'no-access':'failed':'loading':'ready'} loading={{variant:'record-body'}} noAccess={{message:t('تحتاج صلاحية إعدادات الأملاك.','Property settings permission is required.')}} failed={{message:read.error,onRetry:read.retry}}>
- {data&&<><PmCard title={t('التنبيهات','Notices')}><div className="pm-standard__grid">{(['lease_notice_days','agreement_notice_days'] as const).map(setting=><TimingSetting key={setting} setting={setting} s={data} serialize={queue.current!} onSaved={onSaved}/>)}</div></PmCard>
+ {data&&<><PmCard title={t('التنبيهات','Notices')}><div className="pm-standard__grid">{/* next_tenant_days (pm-lease's migration 20261206235000) shows once the server returns it as a number. */}{(['lease_notice_days','agreement_notice_days','next_tenant_days'] as const).filter(setting=>setting!=='next_tenant_days'||typeof data.next_tenant_days==='number').map(setting=><TimingSetting key={setting} setting={setting} s={data} serialize={queue.current!} onSaved={onSaved}/>)}</div></PmCard>
  <PmCard title={t('الإيجارات وأموال الملاك','Rent and owner money')}><RiskSetting kind="rent_enabled" data={data} onSaved={onSaved}/></PmCard>
  <PmCard title={t('البوابات','Portals')}><p className="pm-standard__note">{t('تبقى مغلقة حتى تُراجع صلاحيات الملفات.','Keep them closed until file access is reviewed.')}</p>{(['owner','tenant','contractor'] as const).map(kind=><RiskSetting key={kind} kind={kind} data={data} onSaved={onSaved}/>)}</PmCard>
  <PmCard title={t('البنود القياسية لعقد الإدارة','Standard clauses of the management contract')}><p className="pm-standard__note">{t('تُطبع بعد الحقائق في عقد كل طلب تعاقد.','They print after the facts in every contract request’s contract.')}</p><ClausesSetting s={data} serialize={queue.current!} onSaved={onSaved}/></PmCard></>}

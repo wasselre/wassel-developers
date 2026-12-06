@@ -195,8 +195,11 @@ const financeCalls = (page, action) => page.evaluate((a) => window.propertyFinan
 const reasonOf = (locator) => locator.evaluate((element) => (element.getAttribute('aria-describedby') || '').split(' ').map((id) => document.getElementById(id)?.textContent || '').join(' ').trim());
 /** The current stage's index on the page's progress strip; -1 once every stage is done. */
 const stageOf = (page) => task(page).locator('.standard-stage-strip').first().locator('.standard-stage-strip__step').evaluateAll((steps) => steps.findIndex((step) => step.getAttribute('aria-current') === 'step'));
+/** Waits for the strip, then up to 8 s for the expected stage: a saved step reads the flow again before it moves. */
 async function expectStage(page, label, code, expected) {
-  const stage = await stageOf(page);
+  await task(page).locator('.standard-stage-strip__step').first().waitFor();
+  let stage = await stageOf(page);
+  for (let n = 0; stage !== expected && n < 80; n += 1) { await page.waitForTimeout(100); stage = await stageOf(page); }
   if (stage !== expected) throw new Error(`${label}: ${code} current stage ${stage}, expected ${expected}`);
 }
 async function expectReason(locator, label, code, words) {
@@ -312,13 +315,35 @@ async function checkStatementsStates(page, origin, width, lang) {
   await banner.waitFor({ state: 'detached' });
 }
 
-async function openMonthClose(page, origin, width, lang, query = '') {
+/** Last month, as the task defaults to it: its year and the picker's month name. */
+function lastMonth(lang) {
+  const now = new Date(Date.now() + 3 * 3600 * 1000), year = now.getUTCMonth() === 0 ? now.getUTCFullYear() - 1 : now.getUTCFullYear(), month = now.getUTCMonth() === 0 ? 12 : now.getUTCMonth();
+  return { year: String(year), name: new Intl.DateTimeFormat(lang === 'ar' ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-GB-u-nu-latn', { month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2000, month - 1, 1))) };
+}
+
+/**
+ * Opens month close from Finance → "Close a month" (last month), or with via 'record' from the Months row of the
+ * closed September (its Reopen shown), then the picker moves to last month.
+ */
+async function openMonthClose(page, origin, width, lang, query = '', via = process.env.PM_MONTH_ENTRY || 'page') {
   const w = t(lang);
-  await open(page, origin, width, `?screen=finance&lang=${lang}${query}`);
-  await ready(page);
-  await page.getByRole('button', { name: w('Close a month', 'إقفال شهر'), exact: true }).first().click();
-  await task(page).getByRole('heading', { name: w('Close a month', 'إقفال شهر'), exact: true }).waitFor();
+  if (via === 'record') {
+    await open(page, origin, width, `?screen=finance&lang=${lang}&pm-finance-view=periods&pm-finance-x-record=2026-09${query}`);
+    await task(page).getByRole('heading', { name: w('Close a month', 'إقفال شهر'), exact: true }).waitFor();
+    await expectStage(page, `pm-month-close-record-${width}-${lang}`, 'PM-MONTH-RECORD-1', -1);
+    if (!query) await task(page).getByRole('button', { name: w('Reopen the month', 'إعادة فتح الشهر'), exact: true }).waitFor();
+    const target = lastMonth(lang);
+    await task(page).getByRole('button', { name: new RegExp(`^${w('Month', 'الشهر')}`) }).first().click();
+    await page.getByRole('textbox', { name: w('Year', 'السنة'), exact: true }).fill(target.year);
+    await page.getByRole('group', { name: w('Months of the year', 'أشهر السنة'), exact: true }).getByRole('button', { name: target.name, exact: true }).click();
+  } else {
+    await open(page, origin, width, `?screen=finance&lang=${lang}${query}`);
+    await ready(page);
+    await page.getByRole('button', { name: w('Close a month', 'إقفال شهر'), exact: true }).first().click();
+    await task(page).getByRole('heading', { name: w('Close a month', 'إقفال شهر'), exact: true }).waitFor();
+  }
   await task(page).getByRole('list', { name: w('Month close stages', 'مراحل إقفال الشهر'), exact: true }).waitFor();
+  await expectStage(page, `pm-month-close-open-${width}-${lang}`, 'PM-MONTH-OPEN-1', 0);
 }
 
 /** Book due rent → reconciliation → close on one page; close greyed with its reason until both earlier stages pass. */
@@ -330,7 +355,7 @@ async function checkMonthClose(page, origin, width, lang) {
   await expectReason(closeButton(), label, 'PM-MONTH-GREY-1', w('Book the due rent first (section 1).', 'قيّد الإيجار المستحق أولاً (القسم 1).'));
   console.log(`ok ${label}-book: ${await checkBasics(page, `${label}-book`, width, 1)}`);
   await page.evaluate(() => window.propertyOwnerMoneyControls.badReconcile());
-  await task(page).getByRole('button', { name: new RegExp(`^${w('Book what fell due by', 'قيد المستحق حتى')}`) }).click();
+  await task(page).getByRole('button', { name: w('Book due rent', 'قيد الإيجار المستحق'), exact: true }).click();
   await task(page).getByText(w('The due rent is booked.', 'قُيّد الإيجار المستحق.'), { exact: true }).waitFor();
   await expectStage(page, label, 'PM-MONTH-STAGE-2', 1);
   await expectReason(closeButton(), label, 'PM-MONTH-GREY-2', w('The reconciliation has differences. Resolve them first (section 2).', 'المطابقة بها فروقات. عالجها أولاً (القسم 2).'));
@@ -362,15 +387,15 @@ async function checkMonthClose(page, origin, width, lang) {
 async function checkMonthCloseEdges(page, origin, width, lang) {
   const w = t(lang), label = `pm-month-close-edges-${width}-${lang}`;
   await openMonthClose(page, origin, width, lang, '&fail=lost-period_close');
-  await task(page).getByRole('button', { name: new RegExp(`^${w('Book what fell due by', 'قيد المستحق حتى')}`) }).click();
+  await task(page).getByRole('button', { name: w('Book due rent', 'قيد الإيجار المستحق'), exact: true }).click();
   await task(page).getByText(w('The month is ready to close.', 'الشهر جاهز للإقفال.'), { exact: true }).waitFor();
   await task(page).getByRole('button', { name: w('Close the month', 'إقفال الشهر'), exact: true }).click();
   await task(page).getByRole('button', { name: w('Check the earlier close', 'التحقق من الإقفال السابق'), exact: true }).click();
   await task(page).getByText(w('The month is closed. Nothing posts to it until it is reopened with a recorded reason.', 'أُقفل الشهر. لا قيد عليه حتى يُعاد فتحه بسبب محفوظ.'), { exact: true }).waitFor();
   const closes = (await calls(page, 'financeAction')).filter((c) => c.args[0] === 'period_close');
   if (closes.length !== 1) throw new Error(`${label}: PM-MONTH-LOST-1 close sent ${closes.length} times`);
-  await openMonthClose(page, origin, width, lang, '&access=view');
-  await expectReason(task(page).getByRole('button', { name: new RegExp(`^${w('Book what fell due by', 'قيد المستحق حتى')}`) }), label, 'PM-MONTH-NO-ACCESS-1', w('permission to manage finance', 'صلاحية إدارة المالية'));
+  await openMonthClose(page, origin, width, lang, '&access=view', 'record');
+  await expectReason(task(page).getByRole('button', { name: w('Book due rent', 'قيد الإيجار المستحق'), exact: true }), label, 'PM-MONTH-NO-ACCESS-1', w('permission to manage finance', 'صلاحية إدارة المالية'));
   await expectReason(task(page).getByRole('button', { name: w('Close the month', 'إقفال الشهر'), exact: true }), label, 'PM-MONTH-NO-ACCESS-2', w('permission to manage finance', 'صلاحية إدارة المالية'));
   console.log(`ok ${label}-view: ${await checkBasics(page, `${label}-view`, width, 1)}`);
 }

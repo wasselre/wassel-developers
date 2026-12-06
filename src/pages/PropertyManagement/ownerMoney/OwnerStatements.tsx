@@ -1,5 +1,5 @@
 /** An owner's issued statements on their finance record, each with its payment; a row opens the statement's payment flow. */
-import {useContext} from 'react';
+import {useContext,useEffect,useRef} from 'react';
 import {PmApiContext,type Row} from '@/lib/propertyManagement/api';
 import {STATUS,word} from '@/lib/propertyManagement/labels';
 import {DataList} from '@/components/ui/standard/DataList';
@@ -10,7 +10,9 @@ import {PmCard,pmDay,usePmText} from '../standardPm';
 import {ownerMoneyApi} from './ownerMoneyApi';
 
 export function OwnerStatements({owner,onOpen,refreshKey}:{owner:string;onOpen:(statement:string)=>void;/** Changes when the finance read refreshes, so a new version or payment shows. */refreshKey?:unknown}){
- const {t,isAr,language}=usePmText(),api=useContext(PmApiContext),money=ownerMoneyApi(api),read=usePmLoad(()=>money.ownerStatements(owner),[owner,refreshKey]);
+ const {t,isAr,language}=usePmText(),api=useContext(PmApiContext),money=ownerMoneyApi(api),read=usePmLoad(()=>money.ownerStatements(owner),[owner]),first=useRef(true);
+ // A refresh reads again in place: a failed refresh keeps the last list on screen with a retry.
+ useEffect(()=>{if(first.current){first.current=false;return;}void read.reload();},[refreshKey]);
  const rows=((read.data?.statements??[]) as Row[]).map(row=>({...row,id:String(row.id),period:pmDay(row.from,language)+' – '+pmDay(row.to,language)}));
  return <PmCard title={t('كشوف الحساب الصادرة ودفعاتها','Issued statements and their payments')}>
   {read.error&&read.data&&<RevealedFailureBanner placement="in-place" message={read.error+t(' آخر قراءة ظاهرة.',' The last read is shown.')} attempt={1} onRetry={read.retry}/>}

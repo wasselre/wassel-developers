@@ -6,16 +6,24 @@
  * The map: each check, the preview pages it opens (any `*-preview.html` named in the check or in the local modules it
  * imports), and every file those pages' module scripts import, followed by esbuild (CSS @imports, `?raw` imports and
  * an `import.meta.glob` folder included). A check's own file and the local modules it imports (fixtures, a sibling
- * check) belong to it as well.
+ * check) belong to it as well, and so does what it names by path: its own Vite configuration (src/dev/screens/...,
+ * started by path) with what that imports and the files it swaps in (`new URL('./x.ts', import.meta.url)`), and any
+ * repository file or folder it names in quotes (a file it reads while it runs). A path built at run time from a
+ * variable cannot be seen: name it in quotes.
+ *
+ * No screen check runs for: tests (*.test.*), Markdown at the top of the repository, docs/, cloudbuild/, .github/,
+ * worker/, runner/, control/, infra/ (NEVER below). For api/, supabase/, server/ and scripts/ other than scripts/product/ the map decides: such a
+ * file reaches a check only through what the map follows (imports, a `?raw` migration, a named path), so one in no
+ * check's map runs none.
  *
  * All checks run when:
  *   - there is no diff to read (no merge base, or --full);
  *   - a changed file is shared by every screen (SHARED below: the standard components, src/index.css, the layout,
  *     the router, access, the screen runners, Vite and package settings);
- *   - a changed file under src/, public/ or scripts/product/, or a page at the top of the repository, is in no check's
- *     map (a fixture fetched at run time, a type-only module, a deleted file): outside the map means unknown;
+ *   - any other changed file (src/, public/, scripts/product/, config/, a page at the top of the repository, a folder
+ *     this list does not know) is in no check's map (a type-only module, a deleted file): outside the map means unknown;
  *   - the map cannot be built (esbuild fails, a check names no preview page, a page has no module script).
- * Migration releases and the nightly run use --full, so they run everything. Tests (*.test.*) never reach a screen.
+ * Migration releases and the nightly run use --full, so they run everything.
  *
  *   node scripts/product/screen-map.mjs [files...]   prints the chosen checks (or the reason for all) for those files
  */
@@ -36,9 +44,16 @@ export const SHARED = [
 const toPosix = (path) => path.split(sep).join('/');
 const isShared = (file) => SHARED.some((prefix) => file === prefix || file.startsWith(prefix));
 const isTest = (file) => /\.test\.[cm]?[jt]sx?$/.test(file) || file.includes('/__tests__/');
-/** A file that could change what a screen shows or how a check runs, when no map holds it. */
-const couldReachScreens = (file) => !isTest(file) && !file.endsWith('.md')
-  && (file.startsWith('src/') || file.startsWith('public/') || file.startsWith('scripts/product/') || /^[^/]+\.html$/.test(file));
+/** Files no screen check can load: never a reason to run one. */
+const NEVER = (file) => isTest(file) || /^[^/]+\.md$/.test(file) || /^(docs|cloudbuild|\.github|worker|runner|control|infra)\//.test(file);
+/** Server-side files: they reach a check only through what the map follows, so the map decides. */
+const SERVER = (file) => /^(api|supabase|server)\//.test(file) || (file.startsWith('scripts/') && !file.startsWith('scripts/product/'));
+/** A file that could change what a screen shows or how a check runs, when no map holds it: unknown, so all run. */
+const couldReachScreens = (file) => !NEVER(file) && !SERVER(file);
+/** Repository paths a file names in quotes (a check's Vite configuration, a fixture it reads while it runs). */
+const NAMED = /['"`]\/?((?:src|public|api|supabase|server|config|scripts)\/[\w@./-]+?)\/?['"`]/g;
+/** Files a Vite configuration swaps in: new URL('./x.ts', import.meta.url). */
+const SWAPPED = /new URL\(\s*['"`]([^'"`]+)['"`]\s*,\s*import\.meta\.url\s*\)/g;
 
 const ASSET_LOADERS = Object.fromEntries(['.png', '.svg', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.ico', '.woff', '.woff2', '.ttf',
   '.otf', '.pdf', '.sql', '.md', '.txt', '.csv', '.wasm', '.data', '.mp3', '.mp4', '.webm'].map((ext) => [ext, 'empty']));
@@ -125,17 +140,47 @@ export async function buildScreenMap(start = defaultRoot) {
     const scripts = checks.map((name) => `scripts/product/rendered/${name}`);
     const nodeSide = await reach(esbuild, root, scripts, 'node');
     const pagesOf = {};
+    const configsOf = {};
     for (const [index, check] of checks.entries()) {
       const local = nodeSide[scripts[index]] ?? new Set([scripts[index]]);
       local.add(scripts[index]);
       for (const file of local) own(file, check);
       const pages = new Set();
+      const configs = new Set();
       for (const file of local) {
         if (!/\.[cm]?js$/.test(file)) continue;
-        for (const [page] of readFileSync(join(root, file), 'utf8').matchAll(/[a-z0-9-]+-preview\.html/g)) if (existsSync(join(root, page))) pages.add(page);
+        const text = readFileSync(join(root, file), 'utf8');
+        for (const [page] of text.matchAll(/[a-z0-9-]+-preview\.html/g)) if (existsSync(join(root, page))) pages.add(page);
+        for (const [, path] of text.matchAll(NAMED)) {
+          if (!existsSync(join(root, path))) continue;
+          if (statSync(join(root, path)).isDirectory()) { for (const inside of filesUnder(root, join(root, path))) own(inside, check); continue; }
+          own(path, check);
+          if (/\.config\.[cm]?[jt]s$/.test(path)) configs.add(path);
+        }
       }
       if (!pages.size) return { error: `${check} names no preview page that exists` };
       pagesOf[check] = [...pages];
+      configsOf[check] = [...configs];
+    }
+    // A check's own Vite configuration: what it imports, and the files it swaps in with what they import.
+    const configSide = await reach(esbuild, root, [...new Set(Object.values(configsOf).flat())], 'node');
+    const swappedOf = {};
+    for (const config of Object.keys(configSide)) {
+      swappedOf[config] = [];
+      for (const file of configSide[config]) {
+        if (!/\.[cm]?[jt]s$/.test(file)) continue;
+        for (const [, target] of readFileSync(join(root, file), 'utf8').matchAll(SWAPPED)) {
+          const path = toPosix(relative(root, resolve(dirname(join(root, file)), target)));
+          if (!path.startsWith('..') && existsSync(join(root, path)) && statSync(join(root, path)).isFile()) swappedOf[config].push(path);
+        }
+      }
+    }
+    const swappedSide = await reach(esbuild, root, [...new Set(Object.values(swappedOf).flat().filter((path) => /\.[cm]?[jt]sx?$/.test(path)))], 'browser');
+    for (const check of checks) {
+      for (const config of configsOf[check]) {
+        for (const file of configSide[config] ?? [config]) own(file, check);
+        for (const swapped of swappedOf[config] ?? []) for (const file of swappedSide[swapped] ?? [swapped]) own(file, check);
+      }
     }
     const entriesOf = {};
     for (const page of new Set(Object.values(pagesOf).flat())) {
@@ -159,10 +204,11 @@ export async function buildScreenMap(start = defaultRoot) {
 
 /**
  * Whether any changed file could reach a screen check at all, decided without building the map (and without esbuild,
- * so before `npm ci`): false only for a known diff of files no screen can load (docs, tests, the server, migrations).
+ * so before `npm ci`): false only for a known diff of files no screen check can load (NEVER: tests, docs, top-level
+ * Markdown, the build files, the worker, the runner, HQ, infra). Anything else may: the map decides.
  */
 export function mayReachScreens(changed) {
-  return !changed || changed.some((file) => !isTest(file) && (isShared(file) || couldReachScreens(file)));
+  return !changed || changed.some((file) => !NEVER(file));
 }
 
 /**
@@ -173,7 +219,7 @@ export function chooseScreenChecks(changed, map) {
   const every = (reason) => ({ all: true, checks: map.checks ?? [], reason });
   if (!changed) return every('there is no diff to read');
   if (map.error) return every(map.error);
-  const relevant = changed.filter((file) => !isTest(file));
+  const relevant = changed.filter((file) => !NEVER(file));
   const shared = relevant.find(isShared);
   if (shared) return every(`${shared} is shared by every screen`);
   const chosen = new Set();

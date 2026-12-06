@@ -85,10 +85,14 @@ me-central2, as the service account `checks` (writes its build logs, nothing els
 
 - **The diff's checks** (`_SCOPE=diff`) are what `node scripts/verify.mjs` runs for the commit's diff against main,
   with only the screen checks that diff reaches (`verify.mjs --screens`, `scripts/product/screen-map.mjs`: each
-  check's preview pages followed through their imports). Shared code (the standard components, `src/index.css`, the
-  layout, the router, access, the screen runners, Vite and package settings), a file under `src/`, `public/` or
-  `scripts/product/` that no check loads, or a map that cannot be built runs them all; nothing is dropped to save money.
-  Over the week to 6 Dec 2026, 110 of 180 main commits reached no screen check, 37 some and 33 all. **The full checks**
+  check's preview pages, its own Vite configuration and the files it names by path, followed through their imports).
+  Shared code (the standard components, `src/index.css`, the layout, the router, access, the screen runners, Vite and
+  package settings), a file no check loads anywhere but `api/`, `supabase/`, `server/` and `scripts/` (where the map
+  decides: such code reaches a screen only through what the map follows), or a map that cannot be built runs them all.
+  Tests, `docs/`, top-level Markdown, `cloudbuild/`, `.github/`, `worker/`, `runner/`, `control/` and `infra/` run
+  none. Nothing is dropped to save money; a path a check builds from a variable at run time cannot be seen, so a check
+  names the files it reads in quotes. Over the week to 6 Dec 2026, 112 of 192 main commits reached no screen check, 40
+  some and 40 all (2,625 check runs instead of 11,712). **The full checks**
   (`_SCOPE=full`) are `node scripts/verify.mjs --full`. Both run on the repo's made-up project (`.env.example`, never
   a real company's values). A diff's pass has its own check names and never counts for a release.
 - **Two machines:** `cloudbuild/checks.yaml` runs verify.mjs with every check but the screen checks, and part 1 of the

@@ -8,9 +8,10 @@
 //                  stderr, and runs nothing (the cloud checks of a ship run exactly those).
 //
 // The screen checks (scripts/product/rendered/*.mjs) run when the diff reaches them, and only those it reaches:
-// scripts/product/screen-map.mjs follows each check's preview pages through their imports. Shared code (the standard
-// components, src/index.css, the layout, the router, access, the runners, Vite and package settings), a file under
-// src/, public/ or scripts/product/ that no check loads, or a map that cannot be built runs them all; --full runs all.
+// scripts/product/screen-map.mjs follows each check's preview pages, its Vite configuration and the paths it names
+// through their imports. Shared code (the standard components, src/index.css, the layout, the router, access, the
+// runners, Vite and package settings), a file no check loads outside api/, supabase/, server/ and scripts/, or a map
+// that cannot be built runs them all; docs, tests and the build files run none; --full runs all.
 //   VERIFY_TEST_WORKERS=n  test workers (default below); the cloud checks' larger machine sets it.
 //
 // Fast mode runs in parallel and only what the diff against origin/main can

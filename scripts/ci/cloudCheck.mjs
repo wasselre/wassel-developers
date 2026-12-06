@@ -108,6 +108,7 @@ export async function startCloudCheck({ root, head, agent, scope, recheck = fals
     const branch = pushed;
     pushed = null;
     if (!settled) {
+      log(`Cancelling the cloud builds of ${branch} (stopped before its results; up to about 20 s)...`);
       const { cancelled, error } = cancel(branch, { expected: names.length, attempts: now() - pushedAt < 60_000 ? 4 : 1 });
       if (cancelled.length) log(`Cancelled ${cancelled.length} cloud build${cancelled.length === 1 ? '' : 's'} of ${branch} (stopped before its results): ${cancelled.join(', ')}`);
       if (error) log(`(Could not cancel the cloud builds of ${branch}: ${error}. Cancel them with gcloud builds cancel; their results are not used.)`);

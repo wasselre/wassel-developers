@@ -135,6 +135,10 @@ export function PickerPanel({
     if (!open || narrow || !panelRef.current) return;
     const panel = panelRef.current;
     let frame = 0;
+    // A picker inside another picker's panel (the building picker in a unit's short form) is drawn fixed too: the
+    // outer panel's scrolling body would otherwise cut it off and its header cover it (RV6-2).
+    const nested = Boolean(containerRef.current?.parentElement?.closest('.standard-picker-panel'));
+    const fixed = insideOverlay || nested;
     const position = () => {
       const trigger = containerRef.current?.querySelector<HTMLElement>('[data-picker-trigger]');
       if (!trigger) return;
@@ -152,7 +156,7 @@ export function PickerPanel({
       panel.classList.toggle('standard-picker-panel--above', openAbove);
       panel.style.maxHeight = `${Math.max(0, Math.floor(openAbove ? above : below))}px`;
       if (body && body.scrollTop !== scrolled) body.scrollTop = scrolled;
-      if (insideOverlay) {
+      if (fixed) {
         const rtl = getComputedStyle(panel).direction === 'rtl';
         const start = rtl ? window.innerWidth - triggerRect.right : triggerRect.left;
         const room = window.innerWidth - panel.offsetWidth - margin;
@@ -179,7 +183,7 @@ export function PickerPanel({
     observer.observe(panel);
     window.addEventListener('resize', position);
     // A fixed panel follows its box when the pop-up's body scrolls.
-    if (insideOverlay) window.addEventListener('scroll', position, true);
+    if (fixed) window.addEventListener('scroll', position, true);
     return () => {
       window.cancelAnimationFrame(frame);
       observer.disconnect();

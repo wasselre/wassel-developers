@@ -13,7 +13,7 @@
  * is what it was. Close and Back follow the return address (lease/returnTo.ts, owner rule 14); without one they remove
  * the record's own extras and leave the place as it was. Old addresses redirect through `movedAddress`.
  */
-import {useEffect,useRef,type ReactNode} from 'react';
+import {type ReactNode} from 'react';
 import {useLocation,useNavigate} from 'react-router-dom';
 import {useCanAccessPage} from '@/hooks/usePermission';
 import {useHas} from '@/lib/access/useAccess';
@@ -24,6 +24,7 @@ import {PmImportNew} from './PmImportWorkspace';
 import {useReturnClose} from './lease/returnTo';
 import {usePmText} from './standardPm';
 import {pmPendingDraftKeys} from './designScope';
+import {notifyPlaceChange,withExtras} from './placeLinks';
 
 const BASE='/property-management';
 /** The sections that left the bar on 6 Dec 2026. Their addresses redirect; their keys still decide what they held. */
@@ -90,6 +91,12 @@ export function placeTaskSearch(search:string):string{
  * Settings shows to anyone holding one of its cards' keys; each card shows by its own key (coordinator, 2026-12-06, Q4).
  * That grants nothing: these people had a section for this work before.
  */
+/** Today opens for its own key or the agreement key: the agreement cards are on it (PmTodayWorkspace). */
+export function useTodayPlace():boolean{
+ const today=useCanAccessPage('pm_today'),agreements=useCanAccessPage('pm_agreements');
+ return today||agreements;
+}
+
 export function useSettingsPlace():boolean{
  const settings=useCanAccessPage('pm_settings'),imports=useCanAccessPage('pm_imports'),papers=useCanAccessPage('pm_papers');
  const office=useHas('property','pm.ejar.office'),send=useHas('property','pm.ejar.send');
@@ -102,35 +109,6 @@ function useCloseExtras(names:readonly string[]):()=>void{
  return useReturnClose(()=>navigate(withExtras(names,{}),{replace:true,state:location.state}));
 }
 
-/**
- * The current address (as the page shows it, including list state written without the router) with `drop` removed and
- * `set` applied.
- */
-function withExtras(drop:readonly string[],set:Record<string,string>):string{
- const params=new URLSearchParams(window.location.search);
- for(const name of drop)params.delete(name);
- params.delete('returnTo');
- for(const [name,value] of Object.entries(set))params.set(name,value);
- const query=params.toString();
- return window.location.pathname+(query?'?'+query:'')+window.location.hash;
-}
-
-/** A record opened over a place changed something: the place's own cards read again (Today's agreements and requests). */
-const PLACE_CHANGE='pm-place-change';
-export function notifyPlaceChange(){window.dispatchEvent(new Event(PLACE_CHANGE));}
-export function usePlaceChange(reload:()=>void){
- const latest=useRef(reload);latest.current=reload;
- useEffect(()=>{const listen=()=>latest.current();window.addEventListener(PLACE_CHANGE,listen);return()=>window.removeEventListener(PLACE_CHANGE,listen);},[]);
-}
-
-/**
- * Opens a record over the current place: the address gains `name`, and the page it came from is the return address,
- * so Close and Back return to it (owner rule 14).
- */
-export function usePlaceOpen():(name:string,value:string)=>void{
- const navigate=useNavigate();
- return (name,value)=>{const from=window.location.pathname+window.location.search;navigate(withExtras([],{[name]:value}),{state:{from}});};
-}
 
 function Refused({children}:{children:ReactNode}){return <p className="pm-standard__note" role="status">{children}</p>;}
 

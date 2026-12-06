@@ -24,7 +24,7 @@ import {usePmLoad} from './parts';
 import {PmCard,pmDay,usePmText} from './standardPm';
 import {pmPendingDraftKeys} from './designScope';
 import {ContractRequestList} from './ContractRequests';
-import {usePlaceChange,usePlaceOpen} from './places';
+import {usePlaceChange,usePlaceOpen} from './placeLinks';
 
 type AgreementRow=Row&{id:string};
 const OPEN_REQUEST_STAGES=['under_legal_review','awaiting_owner'];

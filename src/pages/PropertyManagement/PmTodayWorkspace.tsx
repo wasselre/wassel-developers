@@ -22,7 +22,7 @@ import {PmCard,pmDay,pmMoment,usePmText} from './standardPm';
 import {PmRepairRecord} from './PmRepairRecord';
 import {ContractRequestsReady} from './ContractRequests';
 import {TodayAgreementsWaiting,TodayContractRequests} from './placesToday';
-import {usePlaceOpen} from './places';
+import {usePlaceOpen} from './placeLinks';
 import {useCanAccessPage} from '@/hooks/usePermission';
 import {MoneyToday} from './money/MoneyToday';
 import {useHas} from '@/lib/access/useAccess';
@@ -56,7 +56,25 @@ function AssignedRepairs({chrome}:{chrome:ReactNode}){
  if(selected&&data){if(all.some(row=>row.id===selected))return <PmRepairRecord id={selected} contractors={(data.contractors??[]) as Row[]} onClose={back} onChanged={retry} onUnavailable={retire}/>;return <TaskPage title={t('صيانة مسندة إليك','Repairs assigned to you')} onClose={back}><p>{t('لا يظهر هذا الطلب في قراءة العمل المسند الحالية.','This repair is not in the current assigned-work read.')}</p></TaskPage>;}
  return <>{chrome}<PmCard title={t('صيانة مسندة إليك','Repairs assigned to you')} actions={<Button tone="quiet" icon={<RefreshCw aria-hidden="true"/>} busy={read.loading} onClick={()=>{void retry().catch(()=>undefined);}}>{t('تحديث العمل المسند','Refresh assigned work')}</Button>}>{read.error&&data&&<RevealedFailureBanner placement="in-place" message={read.error+t(' آخر قراءة ظاهرة.',' The last read is shown.')} attempt={1} onRetry={retry}/>}<ScreenState status={!data?read.loading?'loading':read.error||retired?'failed':'loading':'ready'} loading={{variant:'list'}} failed={{message:message||read.error,onRetry:retry}}>{(all.length>SEARCH_FROM||!!query)&&<ListControls views={[]} activeView="all" onViewChange={()=>undefined} search={state.search} onSearchChange={state.setSearch} quickFilters={[]} activeFilters={[]} onActiveFiltersChange={()=>undefined} resultCount={rows.length} onClearFilters={()=>state.setSearch('')} searchLabel={t('ابحث في العمل المسند','Search assigned work')}/>}<DataList<DisplayRow> rows={rows} limit={state.limit} onLimitChange={state.setLimit} sort={state.sort} onSortChange={state.setSort} resetKey={state.search} filtered={!!query} onOpen={row=>{position.current=captureTaskPageReturn();state.setExtra('record',row.id);}} empty={{text:t('لا طلبات مسندة إليك في هذه القراءة.','No repairs are assigned to you in this read.')}} columns={[{key:'title',label:t('الطلب','Repair'),kind:'text',primary:true,phone:'title'},{key:'unit',label:t('المكان','Place'),kind:'text',phone:'fact',value:row=>row.unit??row.building??'—'},{key:'status',label:t('الحالة','Status'),kind:'status',phone:'chip',value:row=>({label:word(REQUEST_STATUS,String(row.status),isAr),tone:'quiet'})},{key:'urgency',label:t('الأولوية','Urgency'),kind:'text',phone:'fact',value:row=>word(URGENCY,String(row.urgency),isAr)}]}/></ScreenState></PmCard></>;
 }
+/**
+ * Today opens for pm.today.view or pm.agreements.view (places, owner decision 2026-12-06: a place opens for anyone holding
+ * one of its cards' keys). Without pm.today.view it shows only the agreement and contract-request cards, the lists the
+ * Agreements section held, and makes none of Today's other reads.
+ */
 export function PmTodayWorkspace({everyUnit}:{everyUnit:boolean}){
+ return useCanAccessPage('pm_today')?<TodayFull everyUnit={everyUnit}/>:<TodayAgreementsOnly/>;
+}
+
+function TodayAgreementsOnly(){
+ const {t}=usePmText(),phone=useNarrowScreen(),[key,setKey]=useState(0);
+ const refresh=<div className="pm-standard__top-tools"><Button tone="quiet" icon={<RefreshCw aria-hidden="true"/>} onClick={()=>setKey(value=>value+1)}>{t('تحديث','Refresh')}</Button></div>;
+ return <section className="pm-standard"><PageTop phone={phone} title={t('اليوم','Today')} subtitle={t('الاتفاقيات وطلبات التعاقد التي تنتظر.','Agreements and contract requests that are waiting.')} action={refresh}/>{phone&&refresh}
+  <TodayAgreementsWaiting reloadKey={key}/><TodayContractRequests reloadKey={key}/>
+  <p className="pm-standard__note">{t('تفتح كل اتفاقية أيضاً من صفحة المبنى أو صفحة المالك.','Every agreement also opens from its building’s page or its owner’s page.')}</p>
+ </section>;
+}
+
+function TodayFull({everyUnit}:{everyUnit:boolean}){
  const {t,language}=usePmText(),phone=useNarrowScreen(),state=useListState('pm-today',{view:'overview'}),read=usePmLoad(api=>api.today(),[]),[readyKey,setReadyKey]=useState(0),d=read.data,assigned=state.view==='assigned',feedRows=(kind:Feed)=>(d?.[kind]??[]) as Row[];
  const coversReceipts=useHas('property','pm.today.receipts'),coversLate=useHas('property','pm.today.late_rent'),coversPayouts=useHas('property','pm.today.payouts'),moneyCovers=new Set<string>([...(coversReceipts?['receipts_to_verify']:[]),...(coversLate?['arrears']:[]),...(coversPayouts?['settlements_to_approve']:[])]);
  // L6.1: approved contracts whose management the person starts come first; their own read never breaks the rest of Today.

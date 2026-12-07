@@ -1,9 +1,9 @@
 {
   "application": "wassel-developers",
-  "enabled": false,
-  "providerEnabled": false,
+  "enabled": true,
+  "providerEnabled": true,
   "workerEnabled": false,
-  "sendingEnabled": false,
+  "sendingEnabled": true,
   "model": "claude-opus-5-5",
   "effort": "low",
   "providerOrigin": "https://api.anthropic.com",

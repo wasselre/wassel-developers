@@ -61,7 +61,7 @@ export const whatsapp = {
   "sendingEnabled": true,
   "mediaSendingEnabled": true,
   "scheduledSendingEnabled": false,
-  "aiRepliesEnabled": false,
+  "aiRepliesEnabled": true,
   "portalRelayEnabled": false,
   "mediaWorkerEnabled": false
 };
@@ -94,10 +94,10 @@ export const metaAds = {
 
 export const whatsappAgent = {
   "application": "wassel-developers",
-  "enabled": false,
-  "providerEnabled": false,
+  "enabled": true,
+  "providerEnabled": true,
   "workerEnabled": false,
-  "sendingEnabled": false,
+  "sendingEnabled": true,
   "model": "claude-opus-5-5",
   "effort": "low",
   "providerOrigin": "https://api.anthropic.com",

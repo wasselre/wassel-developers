@@ -7,11 +7,11 @@ describe('Registered primary phone is separate from CRM capability approval', ()
     expect(emptySalesDraft().expected_phone).toBeNull();
     expect(Object.keys(whatsappReadiness)).not.toContain('phone');
   });
-  it('reflects reviewed receiving and immediate sending without scheduled sends or AI activation', () => {
+  it('reflects reviewed receiving, immediate sending and the AI assistant (on since 7 Dec 2026), without scheduled sends', () => {
     expect(whatsappReadiness.pairingEnabled).toBe(true);
     expect(whatsappReadiness.inboundEnabled).toBe(true);
     expect(whatsappReadiness.sendingEnabled).toBe(true);
     expect(whatsappReadiness.scheduledSendingEnabled).toBe(false);
-    expect(whatsappReadiness.agentEnabled).toBe(false);
+    expect(whatsappReadiness.agentEnabled).toBe(true);
   });
 });

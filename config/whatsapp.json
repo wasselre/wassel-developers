@@ -9,7 +9,7 @@
   "sendingEnabled": true,
   "mediaSendingEnabled": true,
   "scheduledSendingEnabled": false,
-  "aiRepliesEnabled": false,
+  "aiRepliesEnabled": true,
   "portalRelayEnabled": false,
   "mediaWorkerEnabled": false
 }

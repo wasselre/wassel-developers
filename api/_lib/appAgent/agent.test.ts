@@ -61,7 +61,7 @@ describe('guarded model turn without external providers', () => {
     it('a company with no name yet is greeted without one', async () => { const c = ctx(); c.language = 'en'; c.messages[0].text = 'hello'; expect((await planAgentTurn(c, vi.fn<Generate>())).reply).toBe('Welcome. How can I help you?'); });
     it('foreign project injection cannot create a foreign action', async () => { const plan = await planAgentTurn(ctx(), sequence([toolBlock('send_project', { project_id: 'outside' })], [textBlock('A colleague can check your request.')])); expect(plan.actions).toEqual([]); expect(plan.trace[0].result).toHaveProperty('error'); });
     it('tools cannot sneak into final rewrite', async () => { const plan = await planAgentTurn(ctx(), sequence([textBlock('Your visit is confirmed.')], [toolBlock('send_project', { project_id: 'p1' })])); expect(plan.fallback).toBe(true); expect(plan.actions.every(a => a.kind !== 'project')).toBe(true); });
-    it('runtime capability flags all stay off', () => { expect([config.enabled, config.providerEnabled, config.workerEnabled, config.sendingEnabled]).toEqual([false, false, false, false]); });
+    it('runtime capability flags match the reviewed state (on since 7 Dec 2026 for the TEST pilot; the retired worker stays off)', () => { expect([config.enabled, config.providerEnabled, config.workerEnabled, config.sendingEnabled]).toEqual([true, true, false, true]); });
     it('internal authentication requires an independent strong secret', () => {
         const original = process.env.APP_WHATSAPP_AGENT_SECRET;
         try {

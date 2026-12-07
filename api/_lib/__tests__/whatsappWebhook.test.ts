@@ -6,6 +6,7 @@ vi.mock('../whatsappConnection',async()=>{const actual=await vi.importActual<typ
 vi.mock('../supabaseServer',()=>({getServiceSupabase:()=>{const chain={select:()=>chain,eq:()=>chain,maybeSingle:async()=>({data:null,error:null}),insert:async()=>({error:null})};return {from:()=>chain};}}));
 vi.mock('../activityLogger',()=>({logWebhookReceipt:vi.fn()}));
 vi.mock('../leadPortals',()=>({wakeWorker:vi.fn()}));
+vi.mock('../whatsappAgentQueue',()=>({queueForAgent:vi.fn(async()=>null)}));
 vi.mock('../waha',()=>({resolveWahaCounterpartyPhone:()=>'+966500000001',resolveLidToPhone:vi.fn(),extractAdReferral:()=>null,mirrorWahaHostedMedia:vi.fn(),recoverWahaText:()=>({text:'Synthetic inbound',field:'body'}),getGroupSubject:vi.fn()}));
 import deployedHandler,{ handleWahaWebhook } from '../../webhook/waha';
 import { WhatsAppSetupError } from '../whatsappConnection';

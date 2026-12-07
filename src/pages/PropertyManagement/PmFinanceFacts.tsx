@@ -29,7 +29,7 @@ export function PmOwnerFigures({row}:{row:Row}){
   {key:'payable',label:t('مستحق في الدفاتر (ريال)','Owed in the books (SAR)'),value:value('payable')},
   {key:'uncollected',label:t('غير محصّل (ريال)','Uncollected (SAR)'),value:value('uncollected')},
   {key:'reserve',label:t('محتجز (ريال)','Reserve (SAR)'),value:value('reserve')},
-  {key:'available',label:t('يمكن دفعه الآن (ريال)','Can be paid now (SAR)'),value:value('available'),hint:<>{t('دفعات تنتظر','Payments waiting')}: <Num>{number(Number(position.settlements_pending)||0)}</Num></>},
+  {key:'available',label:t('يمكن دفعه الآن (ريال)','Can be paid now (SAR)'),value:value('available'),hint:<>{t('دفعات تنتظر (ريال)','Payments waiting (SAR)')}: <Num>{number(Number(position.settlements_pending)||0)}</Num></>},
  ]}/>;
 }
 /** The side card: how to read the balances (behind ⓘ is not enough: it decides what can be paid, P13.S7.4) and the owner's profile. */

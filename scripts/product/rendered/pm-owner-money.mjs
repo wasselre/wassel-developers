@@ -221,7 +221,7 @@ async function expectReason(locator, label, code, words) {
 async function openOwner(page, origin, width, lang, query = '') {
   const w = t(lang);
   await open(page, origin, width, `?screen=finance&lang=${lang}&pm-finance-view=owners&pm-finance-x-record=pa${query}`);
-  await task(page).getByRole('heading', { name: w('Owner finances', 'مالية المالك'), exact: true }).waitFor();
+  await task(page).locator('.standard-task-page__kind').getByText(w('Owner finances', 'مالية المالك'), { exact: true }).waitFor(); // P13.S1.5: the kind beside the record's name
   await task(page).getByRole('heading', { name: w('Issued statements and their payments', 'كشوف الحساب الصادرة ودفعاتها'), exact: true }).waitFor();
 }
 
@@ -250,7 +250,7 @@ async function checkApprove(page, origin, width, lang) {
   console.log(`ok ${label}-recorded: ${await checkBasics(page, `${label}-recorded`, width, 0)}`);
   // Back on the owner's record, the statement shows its payment recorded.
   await task(page).locator('[data-task-back]').first().click();
-  await task(page).getByRole('heading', { name: w('Owner finances', 'مالية المالك'), exact: true }).waitFor();
+  await task(page).locator('.standard-task-page__kind').getByText(w('Owner finances', 'مالية المالك'), { exact: true }).waitFor(); // P13.S1.5: the kind beside the record's name
   await page.waitForFunction((words) => document.querySelector('.standard-task-page [data-standard-row="owner-statement-1"]')?.textContent?.includes(words), w('Recorded', 'مسجّل'));
 }
 
@@ -356,7 +356,7 @@ async function checkStatementsStates(page, origin, width, lang) {
 async function checkBillUnits(page, origin, width, lang) {
   const w = t(lang), label = `pm-bill-units-${width}-${lang}`;
   await open(page, origin, width, `?screen=finance&lang=${lang}&pm-finance-view=bills&pm-finance-x-record=finance-bill-posted`);
-  await task(page).getByRole('heading', { name: w('Bill details', 'تفاصيل الفاتورة'), exact: true }).waitFor();
+  await task(page).locator('.standard-task-page__kind').getByText(w('Bill details', 'تفاصيل الفاتورة'), { exact: true }).waitFor(); // P13.S1.5: the kind beside the record's name
   await task(page).getByText(w('شقة تجريبية 12 · Sample Tower', 'شقة تجريبية 12 · برج تجريبي'), { exact: true }).first().waitFor();
   if (await task(page).getByText('u1', { exact: true }).count()) throw new Error(`${label}: PM-BILL-UNIT-1 a unit id is shown`);
   console.log(`ok ${label}: ${await checkBasics(page, label, width, 1)}`);

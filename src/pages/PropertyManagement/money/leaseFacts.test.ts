@@ -37,6 +37,17 @@ describe('schedulePeriods, repeated kinds',()=>{
   expect(periods.map(period=>[period.kinds.join('+'),period.amount,period.left])).toEqual([['rent+vat',1150,1150],['rent+vat',1150,0]]);
  });
 });
+describe('cancelled parts of a live instalment',()=>{
+ it('stay listed with their reason, outside the amount and the left',()=>{
+  const dues=[
+   {id:'r',kind:'rent',due_on:'2026-03-01',amount:'1000',left:'400'},
+   {id:'v',kind:'vat',due_on:'2026-03-01',amount:'150',left:'150',cancelled:true,cancel_reason:'Exempt'},
+  ];
+  const [period]=schedulePeriods(dues,'2026-02-01');
+  expect([period.amount,period.left,period.kinds,period.status]).toEqual([1000,400,['rent'],'partly']);
+  expect(period.parts).toEqual([{kind:'rent',amount:1000,left:400,cancelled:false,reason:''},{kind:'vat',amount:150,left:0,cancelled:true,reason:'Exempt'}]);
+ });
+});
 describe('scheduleTotals',()=>{
  it('counts instalments only (no deposit, no cancelled) and what is paid of them',()=>{
   expect(scheduleTotals(schedulePeriods(dues,'2026-08-15'))).toEqual({total:42500,paid:22000,left:20500,periods:4,paidPeriods:1,progress:51});

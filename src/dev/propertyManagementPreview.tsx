@@ -10,9 +10,20 @@
  * (section=people), or filter Properties by the building. &identity=0 takes away pm.parties.identity (dates of birth
  * hidden, IBANs masked); &manage=0 opens the details read only; &ejardetails=fail makes the details read fail.
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
+
+/** The app goes Back with history.back(); this preview's router lives in memory, so Back steps through it instead of leaving the page. */
+function MemoryBack() {
+  const navigate = useNavigate();
+  useEffect(() => {
+    const real = window.history.back.bind(window.history);
+    window.history.back = () => { navigate(-1); };
+    return () => { window.history.back = real; };
+  }, [navigate]);
+  return null;
+}
 import { useAppStore } from '@/stores/appStore';
 import { useAccessStore } from '@/lib/access/useAccess';
 import type { GrantScope, MyAccess } from '@/lib/access/types';
@@ -387,6 +398,7 @@ function Preview() {
     </div>
     <PmApiContext.Provider value={api}><EjarApiContext.Provider value={ejarQa}><PmPapersContext.Provider value={papersQa}>
       <MemoryRouter initialEntries={[start]}>
+        <MemoryBack />
         <div key={k}><Routes>
           <Route path="/property-management/:section" element={<PropertyWorkspace />} />
           <Route path="/property-management" element={<PropertyWorkspace />} />

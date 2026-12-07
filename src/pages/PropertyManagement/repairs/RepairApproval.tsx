@@ -3,6 +3,7 @@
  * buttons always show to whoever may approve; one that cannot be used now is grey with its reason (W7, P12).
  * The rules are the existing ones (pmRepairAvailable); only the display changes.
  */
+import { plainAmount as amount } from './amount';
 import type { RepairRouting, Row } from '@/lib/propertyManagement/api';
 import { COST_BEARER, word } from '@/lib/propertyManagement/labels';
 import { sar } from '@/lib/commerce/format';
@@ -16,7 +17,6 @@ import { overOfficeLimit, repairStage, REPAIR_STAGE_WORDS, REPAIR_STEPS, submitt
 import { pmRepairBills } from '../pmRepairDesign';
 
 /** An amount without its unit: the label carries «(ريال)» (P13.S3.3). */
-const amount = (value: unknown) => { const n = Number(value); return value === null || value === undefined || value === '' || !Number.isFinite(n) ? undefined : n.toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 }); };
 import { PmLink, pmLinks } from './links';
 
 export function RepairStageStrip({ row }: { row: Row }) {
@@ -42,13 +42,15 @@ export function RepairFigures({ row }: { row: Row }) {
   const { t, isAr } = usePmText(), quotes = (row.quotes ?? []) as Row[], pending = submittedQuote(row), approved = quotes.find((q) => q.status === 'approved'),
     shown = pending ?? approved, limitKnown = row.office_limit !== undefined && row.office_limit !== null, over = overOfficeLimit(row, pending),
     bearer = row.cost_bearer ? word(COST_BEARER, String(row.cost_bearer), isAr) : t('لم يُحدد بعد', 'Not set yet'), bills = pmRepairBills(row), billsKnown = row.bills !== null && row.bills !== undefined;
-  const status = pending ? t('بانتظار الاعتماد', 'Awaiting approval') : approved ? t('معتمد', 'Approved') : t('لا عرض سعر بعد', 'No quote yet');
+  // The same words as the approval card's chip (P13.S2.2: one name per state).
+  const status = pending ? over ? t('بانتظار رد المالك', 'Awaiting the owner’s reply') : t('بانتظار الاعتماد', 'Awaiting approval') : approved ? t('معتمد', 'Approved') : t('لا عرض سعر بعد', 'No quote yet');
   return <KeyFigures label={t('أرقام طلب الصيانة', 'Repair figures')} items={[
     { key: 'quote', label: t('العرض الحالي (ريال)', 'Current quote (SAR)'), value: shown ? amount(shown.amount) : '—', hint: shown ? <>{t('النسخة', 'Version')} <bdi>{String(shown.version_no)}</bdi> · {status}</> : status },
     { key: 'limit', label: t('حد المكتب (ريال)', 'Office limit (SAR)'), value: limitKnown ? amount(row.office_limit) : '—', hint: pending && limitKnown ? over ? t('العرض أعلى من الحد', 'The quote is over the limit') : t('العرض ضمن الحد', 'The quote is within the limit') : undefined, tone: pending && over ? 'danger' : 'default' },
     // The cost is the quote above (said once, P13.S2); this box says who bears it.
     { key: 'cost', label: t('من يتحمل التكلفة', 'Who bears the cost'), value: bearer, kind: 'text' },
-    { key: 'bills', label: t('فواتير المورد (ريال)', 'Supplier bills (SAR)'), value: billsKnown ? amount(bills.billed) : undefined, hint: billsKnown ? bills.approved && bills.left > 0 ? <>{t('المتبقي', 'Left')}: <bdi>{amount(bills.left)}</bdi></> : <>{t('عدد الفواتير', 'Bills')}: <bdi>{bills.bills.length}</bdi></> : undefined },
+    // Bills come back null for a role without money access: that person gets no bills box, as before (BW-P13-01).
+    ...(billsKnown ? [{ key: 'bills', label: t('فواتير المورد (ريال)', 'Supplier bills (SAR)'), value: amount(bills.billed), hint: bills.approved && bills.left > 0 ? <>{t('المتبقي', 'Left')}: <bdi>{amount(bills.left)}</bdi></> : <>{t('عدد الفواتير', 'Bills')}: <bdi>{bills.bills.length}</bdi></> }] : []),
   ]} />;
 }
 
@@ -72,7 +74,7 @@ export function RepairApproval({ row, routing, blocked, covered = false, onComma
       <dl className="pm-repairs__facts">
         <div><dt>{t('المالك', 'Owner')}</dt><dd>{owners.length ? owners.map((o, index) => <span key={String(o.party_id)}>{index > 0 && '، '}<PmLink href={o.party_id ? pmLinks.person(String(o.party_id)) : null}>{String(o.name ?? '—')}</PmLink></span>) : '—'}</dd></div>
       </dl>
-      {pending && over && <p className="pm-standard__note">{t('المبلغ أعلى من حد المكتب، فيحتاج رد المالك قبل بدء العمل.', 'The amount is above the office limit, so it needs the owner’s reply before the work starts.')}</p>}
+      {/* Over the limit is said by the limit figure, the chip and the office button's reason (P13.S2). */}
       {mayApprove
         ? <div className="pm-standard__actions">
             <Button tone={pending && over && !covered ? 'main' : 'secondary'} disabledReason={reason('quote_owner')} onClick={() => onCommand('quote_owner')}>{t(...PM_REPAIR_WORDS.quote_owner)}</Button>

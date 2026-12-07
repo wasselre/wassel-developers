@@ -216,9 +216,11 @@ async function checkTabs(page, origin, width, lang) {
   await page.getByText(w('No repairs at this stage.', 'لا طلبات في هذه المرحلة.'), { exact: true }).waitFor();
   await page.reload({ waitUntil: 'networkidle' }); await ready(page);
   if ((await boxes.nth(1).getAttribute('aria-pressed')) !== 'true') throw new Error(`${label}: PM-REPAIRS-TABS-4 box lost on reopening`);
-  // Choosing the pressed box again shows every repair, never an empty page.
+  // Choosing a pressed box again goes back to the open work (BW-P13-02); the pressed «المفتوحة» again shows every repair.
   await boxes.nth(1).click();
-  if (new URL(page.url()).searchParams.get('pm-maintenance-view') !== 'all' || (await views.last().getAttribute('aria-pressed')) !== 'true') throw new Error(`${label}: PM-REPAIRS-TABS-7 pressing the pressed box again does not show all`);
+  if (!['open', null].includes(new URL(page.url()).searchParams.get('pm-maintenance-view')) || (await boxes.nth(0).getAttribute('aria-pressed')) !== 'true') throw new Error(`${label}: PM-REPAIRS-TABS-7 pressing the pressed box again does not go back to the open work`);
+  await boxes.nth(0).click();
+  if (new URL(page.url()).searchParams.get('pm-maintenance-view') !== 'all' || (await views.last().getAttribute('aria-pressed')) !== 'true') throw new Error(`${label}: PM-REPAIRS-TABS-7 pressing the pressed open box does not show all`);
 }
 
 async function checkRepair(page, origin, width, lang) {

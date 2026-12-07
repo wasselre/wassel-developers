@@ -1,0 +1,16 @@
+{
+  "label": "recorded from a real DuoPlus cloud phone; personal data removed",
+  "screen": "allow_access",
+  "recordedOn": "2026-12-06",
+  "device": "DuoPlus cloud phone sCNkG, Android 15, English (en-GB), DataImpulse Saudi proxy",
+  "whatsappBusiness": "2.26.45.80, fresh install",
+  "reachedBy": "run 6: right after the code was accepted",
+  "removed": "phone numbers masked, Arabic names and addresses replaced, chat rows dropped",
+  "answer": {
+    "success": true,
+    "lang": "en",
+    "current_app": "com.whatsapp.w4b",
+    "result_text": "",
+    "message": "Current screen interactive elements:\n\n[Buttons]\n  - \"Continue\" (Button) id:com.whatsapp.w4b:id/primary_button [clickable]\n  - \"Skip\" (Button) id:com.whatsapp.w4b:id/secondary_button [clickable]\n\n[Other Elements]\n  - [permissions] (View) [clickable]\n\n[Text Information]\n  - \"Allow access\" (TextView) id:com.whatsapp.w4b:id/headline\n  - \"For the best experience on WhatsApp, allow access ...\" (TextView) id:com.whatsapp.w4b:id/description\n  - \"Contacts\" (TextView) id:com.whatsapp.w4b:id/bullet_title\n  - \"Easily message with your leads and customers.\" (TextView) id:com.whatsapp.w4b:id/bullet_subtitle\n  - \"Media\" (TextView) id:com.whatsapp.w4b:id/bullet_title\n  - \"Quickly share photos and videos.\" (TextView) id:com.whatsapp.w4b:id/bullet_subtitle\n  - \"Learn more about managing your permissions.\" (TextView) id:com.whatsapp.w4b:id/footnote\n"
+  }
+}

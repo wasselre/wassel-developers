@@ -44,7 +44,8 @@ const screens = {
   home: { nodes: [t('Chats'), r('menuitem_overflow', { contentDesc: 'More options' }), r('fab', { contentDesc: 'New chat' })], on: { [`tap:${W}menuitem_overflow`]: 'menu' } },
   menu: { nodes: [t('New group'), t('Linked devices'), t('Settings')], on: { 'tapAt:Linked devices': 'linked_empty' } },
   linked_empty: { nodes: [t('Linked devices'), r('link_device_button', { text: 'Link a device' }), t('Use WhatsApp on Web, Desktop, or other devices.')], on: { [`tap:${W}link_device_button`]: 'scanner' } },
-  scanner: { nodes: [t('Scan QR code'), r('ok', { text: 'OK' }), r('bottom_banner', { text: 'Link with phone number instead' })], on: { [`tap:${W}ok`]: 'scanner_ready' } },
+  // As recorded on 6 Dec 2026: "Link with phone number instead" works while the hint is up; OK asks for the camera.
+  scanner: { nodes: [t('Scan QR code'), r('ok', { text: 'OK' }), r('bottom_banner', { text: 'Link with phone number instead' })], on: { [`tap:${W}bottom_banner`]: 'pairing', [`tap:${W}ok`]: 'scanner_ready' } },
   scanner_ready: { nodes: [t('Scan QR code'), r('bottom_banner', { text: 'Link with phone number instead' })], on: { [`tap:${W}bottom_banner`]: 'pairing' } },
   pairing: {
     nodes: [t('Enter code'), r('enter_code_description', { text: 'To get your code: Go to WhatsApp on the web or on ...' }), { contentDesc: 'Enter 8-character code, 1 of 8' }, { contentDesc: 'Enter 8-character code, 2 of 8' }],

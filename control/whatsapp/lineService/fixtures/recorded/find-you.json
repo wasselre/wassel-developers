@@ -1,0 +1,16 @@
+{
+  "label": "recorded from a real DuoPlus cloud phone; personal data removed",
+  "screen": "find_you",
+  "recordedOn": "2026-12-06",
+  "device": "DuoPlus cloud phone sCNkG, Android 15, English (en-GB), DataImpulse Saudi proxy",
+  "whatsappBusiness": "2.26.45.80, fresh install",
+  "reachedBy": "run 6: Skip on the profile picture",
+  "removed": "phone numbers masked, Arabic names and addresses replaced, chat rows dropped",
+  "answer": {
+    "success": true,
+    "lang": "en",
+    "current_app": "com.whatsapp.w4b",
+    "result_text": "",
+    "message": "Current screen interactive elements:\n\n[Input Fields]\n  - \"Test address\" (EditText) [clickable] [long-clickable]\n  - \"https://\" (EditText) [clickable] [long-clickable]\n\n[Clickable Texts]\n  - \"Skip\" (TextView) id:skip_button [clickable]\n\n[Other Elements]\n  - (no text) (ComposeView) [clickable]\n  - (no text) (CheckBox) [clickable]\n  - (no text) (View) id:next_button [clickable]\n  - (no text) (View) [clickable]\n\n[Text Information]\n  - \"More ways to find you\" (TextView)\n  - \"Tell customers where your business is located or w...\" (TextView)\n  - \"Address or region\" (TextView)\n  - \"My business doesn't have a physical location\" (TextView)\n  - \"Website\" (TextView)\n  - \"Next\" (TextView)\n"
+  }
+}

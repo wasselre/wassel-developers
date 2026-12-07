@@ -1,0 +1,16 @@
+{
+  "label": "recorded from a real DuoPlus cloud phone; personal data removed",
+  "screen": "missed_call_offer",
+  "recordedOn": "2026-12-06",
+  "device": "DuoPlus cloud phone sCNkG, Android 15, English (en-GB), DataImpulse Saudi proxy",
+  "whatsappBusiness": "2.26.45.80, fresh install",
+  "reachedBy": "run 5: Next, then the missed-call offer",
+  "removed": "phone numbers masked, Arabic names and addresses replaced, chat rows dropped",
+  "answer": {
+    "success": true,
+    "lang": "en",
+    "current_app": "com.whatsapp.w4b",
+    "result_text": "",
+    "message": "Current screen interactive elements:\n\n[Buttons]\n  - [Back] (ImageButton) id:com.whatsapp.w4b:id/wds_toolbar_nav_button [clickable]\n  - \"Continue\" (Button) id:com.whatsapp.w4b:id/primary_button [clickable]\n  - \"Verify another way\" (Button) id:com.whatsapp.w4b:id/secondary_button [clickable]\n\n[Images/Icons]\n  - [More options] (ImageView) id:com.whatsapp.w4b:id/menuitem_overflow [clickable] [long-clickable]\n\n[Other Elements]\n  - [registering with a missed call] (View) [clickable]\n\n[Text Information]\n  - \"Allow access\" (TextView) id:com.whatsapp.w4b:id/headline\n  - \"To verify automatically with a missed call, allow ...\" (TextView) id:com.whatsapp.w4b:id/description\n  - \"Make and manage phone calls\" (TextView) id:com.whatsapp.w4b:id/bullet_title\n  - \"Allows WhatsApp to call your phone number and then...\" (TextView) id:com.whatsapp.w4b:id/bullet_subtitle\n  - \"Access your phone call logs\" (TextView) id:com.whatsapp.w4b:id/bullet_title\n  - \"Allows WhatsApp to do a one-time check that you re...\" (TextView) id:com.whatsapp.w4b:id/bullet_subtitle\n  - \"Learn more about registering with a missed call.\" (TextView) id:com.whatsapp.w4b:id/footnote\n"
+  }
+}

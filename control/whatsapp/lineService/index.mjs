@@ -3,7 +3,7 @@ import { assistedChecklist, ORDER_STATES, targetStateForStep } from './checklist
 import { assertObject, companyCallbackUrl, redact, signedJsonRequest, verifyWasselSignature } from '../lib/security.mjs';
 import { automateNumber, automateRetry, automateSecret, handOver } from './automate.mjs';
 import { reservePhone } from '../stock.mjs';
-import { PROXY_STEP, setPhoneProxy } from './proxy.mjs';
+import { PROXY_STEP, proxyExit, setPhoneProxy } from './proxy.mjs';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ACTIONS = new Set(['create', 'code', 'pin', 'cancel']);
@@ -244,6 +244,86 @@ export function saveWrongCodesIn(db) {
   };
 }
 
+export function saveResendsIn(db) {
+  return async (order, count) => {
+    if (!db?.query) return;
+    await db.query(
+      `UPDATE public.wa_line_service_orders
+          SET automation = coalesce(automation, '{}'::jsonb) || jsonb_build_object('resends', $2::integer), updated_at = now()
+        WHERE id = $1`,
+      [order.id, count],
+    );
+  };
+}
+
+/**
+ * The company moved the order to live (its gateway reported WORKING): Control's own order follows, closed, and its
+ * phone becomes in use. Runs once; a second call changes nothing.
+ */
+export function markLiveIn(db) {
+  return async (order) => {
+    if (!db?.query) return false;
+    const save = async (client) => {
+      const updated = await client.query(
+        `UPDATE public.wa_line_service_orders
+            SET state = 'live', queue = 'closed', failure_reason = NULL,
+                automation = (coalesce(automation, '{}'::jsonb) - 'help') || jsonb_build_object('live_at', now()::text),
+                updated_at = now()
+          WHERE id = $1 AND state <> 'live' AND state NOT IN ('cancelled', 'number_banned')
+          RETURNING id, phone`,
+        [order.id],
+      );
+      const row = updated.rows[0];
+      if (!row) return false;
+      await client.query(
+        `INSERT INTO public.wa_line_service_events(order_id, event_id, direction, kind, state, detail)
+         VALUES ($1, $2, 'internal', 'company_live', 'live', '{}'::jsonb) ON CONFLICT DO NOTHING`,
+        [order.id, `company:live:${order.id}`],
+      );
+      if (row.phone) {
+        await client.query(
+          `UPDATE public.wa_phones SET state = 'in_use', updated_at = now()
+            WHERE id = $1 AND line_order_id = $2 AND state = 'reserved'`,
+          [row.phone, order.id],
+        );
+      }
+      return true;
+    };
+    return typeof db.transaction === 'function' ? db.transaction(save) : save(db);
+  };
+}
+
+/**
+ * Log where the phone's internet comes out (DuoPlus's proxy check on the phone's own proxy): only the address, city,
+ * region and country, as an internal event on the order. `probe(order)` answers those fields or null.
+ */
+export function exitLoggerIn(db, probe) {
+  return async (order, step) => {
+    if (!db?.query || typeof probe !== 'function') return null;
+    const exit = await probe(order);
+    const detail = exit
+      ? { step, ip: exit.ip ?? null, city: exit.city ?? null, region: exit.region ?? null, country: exit.country ?? null, ...(exit.source ? { source: exit.source } : {}) }
+      : { step, ip: null, unreadable: true };
+    await db.query(
+      `INSERT INTO public.wa_line_service_events(order_id, event_id, direction, kind, state, detail)
+       VALUES ($1, $2, 'internal', 'proxy_exit', $3, $4::text::jsonb)`,
+      [order.id, `proxy:exit:${randomUUID()}`, order.state ?? null, JSON.stringify(detail)],
+    );
+    return detail;
+  };
+}
+
+/** The exit check for one order's phone, through a DuoPlus client: see proxy.mjs `proxyExit`. */
+export function exitProbeFor(db, duoplus) {
+  return async (order) => {
+    let duoplusId = order.duoplus_id ?? null;
+    if (!duoplusId && order.phone && db?.query) {
+      duoplusId = (await db.query('SELECT duoplus_id FROM public.wa_phones WHERE id = $1', [order.phone])).rows[0]?.duoplus_id ?? null;
+    }
+    return duoplusId ? proxyExit(duoplus, duoplusId) : null;
+  };
+}
+
 export function saveWrongPinsIn(db) {
   return async (order, count) => {
     if (!db?.query) return;
@@ -268,6 +348,12 @@ function automationContext({ db, order, automation, advanceOrder, device }) {
     wrongCodes: Number(order.automation?.wrong_codes ?? 0) || 0,
     saveWrongPins: automation.saveWrongPins ?? saveWrongPinsIn(db),
     wrongPins: Number(order.automation?.wrong_pins ?? 0) || 0,
+    saveResends: automation.saveResends ?? saveResendsIn(db),
+    markLive: automation.markLive ?? markLiveIn(db),
+    companyState: automation.companyState,
+    logExit: automation.logExit,
+    liveChecks: automation.liveChecks,
+    liveCheckMs: automation.liveCheckMs,
     runOptions: automation.runOptions,
   };
 }
@@ -385,6 +471,8 @@ export async function powerPhoneOn({ duoplus, phone, power = {} }) {
   if (typeof duoplus?.powerOn !== 'function') return { ok: false, reason: 'power_on_not_allowed' };
   const tries = Math.max(1, Number.isSafeInteger(power.tries) ? power.tries : POWER_TRIES);
   const wait = typeof power.sleep === 'function' ? power.sleep : pause;
+  // DuoPlus status 11 ("configuring", e.g. right after the proxy changed) refuses a power-on: wait it out first.
+  if (!await waitWhileConfiguring(duoplus, phone.duoplus_id, power, wait)) return { ok: false, reason: 'phone_configuring' };
   for (let attempt = 1; attempt <= tries; attempt += 1) {
     const status = await phoneOnOrStarting(duoplus, phone.duoplus_id);
     if (status !== null) return { ok: true, starting: status === 10 };
@@ -399,7 +487,27 @@ export async function powerPhoneOn({ duoplus, phone, power = {} }) {
   return { ok: false, reason: 'power_on_failed' };
 }
 
-/** DuoPlus's power status of one phone (1 on, 2 off, 10 starting …), or null when it cannot be read. */
+const CONFIGURING = 11;
+const CONFIGURING_POLL_MS = 5_000;
+const CONFIGURING_TIMEOUT_MS = 120_000;
+
+/**
+ * Wait while DuoPlus says the phone is configuring (status 11), polling 5 s apart for at most 120 s. Answers false
+ * when it is still configuring at the end; an unreadable status does not wait.
+ */
+export async function waitWhileConfiguring(duoplus, imageId, power = {}, wait = pause) {
+  const poll = Number.isFinite(power.configuringPollMs) ? Math.max(0, power.configuringPollMs) : CONFIGURING_POLL_MS;
+  const tries = Number.isSafeInteger(power.configuringTries) && power.configuringTries > 0
+    ? power.configuringTries
+    : Math.floor(CONFIGURING_TIMEOUT_MS / Math.max(poll, 1)) + 1;
+  for (let attempt = 1; attempt <= Math.min(tries, 1_000); attempt += 1) {
+    if (await phoneStatus(duoplus, imageId) !== CONFIGURING) return true;
+    if (attempt < tries) await wait(poll);
+  }
+  return false;
+}
+
+/** DuoPlus's power status of one phone (1 on, 2 off, 10 starting, 11 configuring …), or null when it cannot be read. */
 async function phoneStatus(duoplus, imageId) {
   if (typeof duoplus?.status !== 'function') return null;
   try {
@@ -471,7 +579,12 @@ export async function advance(order, state, detail = {}, options = {}) {
   const response = await options.fetchImpl(request.url, {
     method: request.method, headers: request.headers, body: request.body, signal: AbortSignal.timeout(15_000),
   });
-  if (response?.ok === false || Number(response?.status ?? 200) >= 400) throw new Error('The company refused the line-order callback');
+  if (response?.ok === false || Number(response?.status ?? 200) >= 400) {
+    throw Object.assign(new Error('The company refused the line-order callback'), { status: Number(response?.status ?? 0) || null });
+  }
+  let answer = null;
+  try { answer = typeof response?.json === 'function' ? await response.json() : null; } catch { answer = null; }
+  const companyState = typeof answer?.order?.state === 'string' ? answer.order.state : null;
   const failureReason = ['wrong_code', 'code_expired', 'number_banned', 'needs_help', 'cancelled'].includes(state)
     ? body.detail.reason ?? body.detail.failure_reason ?? state
     : null;
@@ -490,7 +603,59 @@ export async function advance(order, state, detail = {}, options = {}) {
   };
   if (options.db?.transaction) await options.db.transaction(save);
   else if (options.db?.query) await save(options.db);
-  return { ok: true, eventId };
+  return { ok: true, eventId, companyState };
+}
+
+/**
+ * Ask the company for its order's state (signed `order_state` request to the same callback address). Answers the
+ * state string, e.g. 'live' once its gateway reported WORKING.
+ */
+export async function companyOrderState(order, options = {}) {
+  const company = options.company ?? {
+    slug: order.company,
+    callback_origin: order.callback_origin,
+    key_secret_name: order.callback_key_secret_name,
+  };
+  const secret = await signingKey(company, options.resolveSecret);
+  const body = { event_id: options.eventId ?? randomUUID(), order_id: order.company_order_id, action: 'order_state' };
+  const request = signedJsonRequest({
+    url: companyCallbackUrl(company.callback_origin, '/api/whatsapp/line-order-callback'),
+    secret, body, now: options.now,
+  });
+  if (typeof options.fetchImpl !== 'function') return null;
+  const response = await options.fetchImpl(request.url, {
+    method: request.method, headers: request.headers, body: request.body, signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) throw new Error('The company could not answer the order state');
+  const result = await response.json();
+  return typeof result?.state === 'string' && result.state.length <= 40 ? result.state : null;
+}
+
+/** Control orders that may have gone live on the company side without Control hearing of it. */
+export const LIVE_SWEEP_STATES = Object.freeze(['registered', 'linking', 'checking_number', 'needs_help']);
+
+/**
+ * Timer job `live`: for Control orders past registration that are not live yet, ask the company; any it reports
+ * live is set to live here too (markLive). This finishes orders the robot left at checking_number, and orders a
+ * person linked by hand (e.g. 510f50f2 on 6 Dec 2026).
+ */
+export async function syncLiveOrders({ db, companyState, markLive = markLiveIn(db), limit = 10 }) {
+  if (!db?.query || typeof companyState !== 'function') return [];
+  const { rows } = await db.query(
+    `SELECT * FROM public.wa_line_service_orders
+      WHERE state = ANY($1::text[]) AND callback_origin IS NOT NULL
+        AND (state <> 'needs_help' OR automation #>> '{help,step}' IN ('set_profile', 'link_device'))
+      ORDER BY updated_at LIMIT $2`,
+    [[...LIVE_SWEEP_STATES], limit],
+  );
+  const results = [];
+  for (const order of rows) {
+    let state = null;
+    try { state = await companyState(order); } catch { state = null; }
+    const live = state === 'live' ? await markLive(order) : false;
+    results.push({ order: order.id, company_state: state, marked_live: live === true });
+  }
+  return results;
 }
 
 export async function completeOperatorStep({ db, orderId, step, actor, advanceOrder, advanceOptions = {} }) {

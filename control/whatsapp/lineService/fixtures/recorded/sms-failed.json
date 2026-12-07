@@ -1,0 +1,16 @@
+{
+  "label": "recorded from a real DuoPlus cloud phone; personal data removed",
+  "screen": "sms_failed",
+  "recordedOn": "2026-12-06",
+  "device": "DuoPlus cloud phone sCNkG, Android 15, English (en-GB), DataImpulse Saudi proxy",
+  "whatsappBusiness": "2.26.45.80, fresh install",
+  "reachedBy": "run 5: Receive SMS, Continue",
+  "removed": "phone numbers masked, Arabic names and addresses replaced, chat rows dropped",
+  "answer": {
+    "success": true,
+    "lang": "en",
+    "current_app": "com.whatsapp.w4b",
+    "result_text": "",
+    "message": "Current screen interactive elements:\n\n[Buttons]\n  - \"OK\" (Button) id:android:id/button2 [clickable]\n  - \"Try another way\" (Button) id:android:id/button1 [clickable]\n\n[Text Information]\n  - \"Couldn't send an SMS to your number\" (TextView)\n  - \"Please check your number. If it's correct, you can...\" (TextView) id:android:id/message\n"
+  }
+}

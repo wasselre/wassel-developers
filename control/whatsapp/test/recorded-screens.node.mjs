@@ -137,19 +137,18 @@ test('a fresh install, as recorded on 6 Dec 2026: welcome, Android notification 
 
 test('from home the robot opens Linked devices from the recorded ⋮ menu by position, then links', async () => {
   for (const menu of ['menu', 'menu.old']) {
-    const scannerWithoutHint = nodesOf('link-scanner').filter((node) => node.resourceId !== `${W}ok`);
     const device = recordedPhone({
       home: { nodes: nodesOf('home'), on: { [`tap:${W}menuitem_overflow`]: 'menu' } },
       menu: { nodes: nodesOf(menu), on: { 'tapAt:Linked devices': 'linked' } },
       linked: { nodes: nodesOf('linked-devices'), on: { [`tap:${W}link_device_button`]: 'scanner' } },
-      scanner: { nodes: nodesOf('link-scanner'), on: { [`tap:${W}ok`]: 'scanner_ready' } },
-      scanner_ready: { nodes: scannerWithoutHint, on: { [`tap:${W}bottom_banner`]: 'pairing' } },
+      scanner: { nodes: nodesOf('link-scanner'), on: { [`tap:${W}bottom_banner`]: 'pairing' } },
       pairing: { nodes: nodesOf('pairing-entry'), on: { 'type=ABCD1234': 'linked_after' } },
       linked_after: { nodes: nodesOf('linked-devices'), on: {} },
     }, 'home');
     const result = await runStep(device, 'link_device', { getPairingCode: async () => 'ABCD1234' }, fast);
     assert.deepEqual([result.status, result.outcome], ['done', 'linked'], menu);
-    assert.deepEqual(result.trace, ['home', 'menu', 'linked_devices', 'link_scanner', 'link_scanner', 'pairing_entry', 'linked_devices'], menu);
+    assert.deepEqual(result.trace, ['home', 'menu', 'linked_devices', 'link_scanner', 'pairing_entry', 'linked_devices'], menu);
+    assert.equal(device.actions.includes(`tap:${W}ok`), false, menu);
     // The menu row is tapped by position only, never as an element (which would open the menu's middle row).
     assert.ok(device.actions.includes('tapAt:Linked devices'), menu);
     assert.equal(device.actions.includes('tap:Linked devices'), false, menu);
@@ -183,20 +182,18 @@ test('at the recorded ⋮ menu: no position, a phone that cannot tap by position
   assert.equal(stuck.actions.filter((action) => action === 'tapAt:Linked devices').length, 3);
 });
 
-test('from Settings the robot links through the recorded screens: Linked devices, OK, link by number, code', async () => {
-  const scannerWithoutHint = nodesOf('link-scanner').filter((node) => node.resourceId !== `${W}ok`);
+test('from Settings the robot links through the recorded screens: Linked devices, link by number (never OK), code', async () => {
   const device = recordedPhone({
     settings: { nodes: nodesOf('settings'), on: { [`tap:${W}settings_linked_devices_row`]: 'linked' } },
     linked: { nodes: nodesOf('linked-devices'), on: { [`tap:${W}link_device_button`]: 'scanner' } },
-    scanner: { nodes: nodesOf('link-scanner'), on: { [`tap:${W}ok`]: 'scanner_ready' } },
-    scanner_ready: { nodes: scannerWithoutHint, on: { [`tap:${W}bottom_banner`]: 'pairing' } },
+    scanner: { nodes: nodesOf('link-scanner'), on: { [`tap:${W}bottom_banner`]: 'pairing' } },
     pairing: { nodes: nodesOf('pairing-entry'), on: { 'type=ABCD1234': 'linked_after' } },
     linked_after: { nodes: nodesOf('linked-devices'), on: {} },
   }, 'settings');
   const result = await runStep(device, 'link_device', { getPairingCode: async () => 'ABCD-1234' }, fast);
   assert.equal(result.status, 'done');
   assert.equal(result.outcome, 'linked');
-  assert.deepEqual(result.trace, ['settings', 'linked_devices', 'link_scanner', 'link_scanner', 'pairing_entry', 'linked_devices']);
+  assert.deepEqual(result.trace, ['settings', 'linked_devices', 'link_scanner', 'pairing_entry', 'linked_devices']);
   assert.ok(device.actions.includes('tap:Enter 8-character code, 1 of 8'));
   assert.deepEqual(device.typed, ['ABCD1234']);
 });

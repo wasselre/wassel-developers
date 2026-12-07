@@ -1,0 +1,16 @@
+{
+  "label": "recorded from a real DuoPlus cloud phone; personal data removed",
+  "screen": "catalogue",
+  "recordedOn": "2026-12-06",
+  "device": "DuoPlus cloud phone sCNkG, Android 15, English (en-GB), DataImpulse Saudi proxy",
+  "whatsappBusiness": "2.26.45.80, fresh install",
+  "reachedBy": "run 6: Skip on the email",
+  "removed": "phone numbers masked, Arabic names and addresses replaced, chat rows dropped",
+  "answer": {
+    "success": true,
+    "lang": "en",
+    "current_app": "com.whatsapp.w4b",
+    "result_text": "",
+    "message": "Current screen interactive elements:\n\n[Buttons]\n  - \"Get started\" (Button) id:com.whatsapp.w4b:id/onboarding_accept_button [clickable]\n  - \"Not now\" (Button) id:com.whatsapp.w4b:id/onboarding_decline_button [clickable]\n\n[Text Information]\n  - \"Create a catalogue\" (TextView) id:com.whatsapp.w4b:id/top_container_title\n  - \"Set up your WhatsApp mobile storefront.\" (TextView) id:com.whatsapp.w4b:id/top_container_subtitle\n  - \"Offer better browsing\" (TextView) id:com.whatsapp.w4b:id/onboarding_item_title\n  - \"Show what you're selling right in WhatsApp.\" (TextView) id:com.whatsapp.w4b:id/onboarding_item_subtitle\n  - \"Share your offerings\" (TextView) id:com.whatsapp.w4b:id/onboarding_item_title\n  - \"Send your items or entire catalogue in chats.\" (TextView) id:com.whatsapp.w4b:id/onboarding_item_subtitle\n  - \"Get started fast\" (TextView) id:com.whatsapp.w4b:id/onboarding_item_title\n  - \"It's just a few steps and saves space on your phon...\" (TextView) id:com.whatsapp.w4b:id/onboarding_item_subtitle\n"
+  }
+}

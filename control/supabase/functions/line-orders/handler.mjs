@@ -12,7 +12,9 @@
  *
  * Everything is off until switched on (function secrets):
  *   LINE_SERVICE_RECEIVER_ENABLED=true      the company receiver answers; otherwise 503 "line service off"
- *   LINE_SERVICE_TIMERS=caps,probe,...      which timer jobs run when called; empty runs none
+ *   LINE_SERVICE_TIMERS=caps,probe,...      which timer jobs run when called; empty runs none. `live` asks the
+ *                                           company which orders went live and closes them here; `keepalive`
+ *                                           powers listed phones on for a short window (HQ settings, off by default)
  *   LINE_SERVICE_AUTOMATION_COMPANIES=slug  companies whose orders the phone robot takes; empty means a person
  *   DUOPLUS_API_KEY                         needed by the robot; without it nobody's orders are automatic
  *   DATAIMPULSE_LOGIN, DATAIMPULSE_PASSWORD the reseller API sign-in: the usage timer, and new sub-users below
@@ -33,7 +35,12 @@
  * action and the order goes to a Wassel person (`automation:<step>:time_budget`), who can ask HQ for an
  * automatic retry from that step (hq_wa_line_retry), which then starts in a fresh run. Nothing is killed silently.
  */
-import { advance, companyForRequest, receive, requestGatewayPairingCode, runRetries, startLineAutomation } from '../../../whatsapp/lineService/index.mjs';
+import {
+  advance, companyForRequest, companyOrderState, exitLoggerIn, exitProbeFor, receive, requestGatewayPairingCode, runRetries,
+  startLineAutomation, syncLiveOrders,
+} from '../../../whatsapp/lineService/index.mjs';
+import { proxyExit } from '../../../whatsapp/lineService/proxy.mjs';
+import { runKeepAlive } from '../../../whatsapp/keepalive.mjs';
 import { deliverCaps } from '../../../whatsapp/lineService/caps.mjs';
 import { createDuoPlusDevice } from '../../../whatsapp/lineService/device.mjs';
 import { createDuoPlusAgent } from '../../../whatsapp/lib/duoplusAgent.mjs';
@@ -44,7 +51,7 @@ import { planStock } from '../../../whatsapp/stock.mjs';
 import { planPower, recordPhoneSeen } from '../../../whatsapp/power.mjs';
 import { collectUsage } from '../../../whatsapp/usage.mjs';
 
-export const TIMERS = ['retries', 'caps', 'probe', 'usage', 'stock', 'power'];
+export const TIMERS = ['retries', 'caps', 'probe', 'usage', 'stock', 'power', 'live', 'keepalive'];
 export const CRON_SECRET_NAME = 'line_service_cron_secret';
 export const SETTINGS_KEY = 'line_service_settings';
 /** Supabase's wall clock for one Edge Function worker on a paid plan (wd-control's organisation is on Pro). */
@@ -248,6 +255,11 @@ async function activeCompanies(db) {
   return companies;
 }
 
+/** Ask the company for an order's state (signed `order_state` callback). */
+function companyStateFor(deps) {
+  return (order) => companyOrderState(order, { resolveSecret: deps.resolveSecret, fetchImpl: deps.fetch, now: deps.now() });
+}
+
 function advancer(deps) {
   return (order, state, detail = {}) => advance(order, state, detail, {
     db: deps.db, resolveSecret: deps.resolveSecret, fetchImpl: deps.fetch, now: deps.now(),
@@ -305,6 +317,9 @@ async function automationFor({ deps, switches, allowed }) {
     proxy: lineProxy({ deps, switches, settings, deadline }),
     profileFor: (order) => ({ businessName: companies.get(order.company)?.business_name ?? null }),
     getPairingCode: async (order) => (await requestGatewayPairingCode(order, { resolveSecret: deps.resolveSecret, fetchImpl: deps.fetch })).code,
+    companyState: companyStateFor(deps),
+    // The phone's proxy exit (IP, city, region only) is logged on the order before each step.
+    logExit: exitLoggerIn(deps.db, exitProbeFor(deps.db, duoplus)),
     async deviceFor(order) {
       if (!allowed(order.company)) throw new Error('automation is off for this company');
       let duoplusId = order.duoplus_id ?? null;
@@ -387,6 +402,25 @@ async function runTimer(job, deps, switches) {
     // One order per minute, so each retry has a whole run to itself.
     automation.defer(() => runRetries({ db, automation, advanceOrder: advancer(deps), limit: 1 }));
     return { status: 202, body: { ok: true, job, accepted: true } };
+  }
+  if (job === 'live') {
+    // Orders the company moved to live by itself (its gateway reported WORKING): closed here too.
+    const results = await syncLiveOrders({ db, companyState: companyStateFor(deps), limit: 10 });
+    return { status: 200, body: { ok: true, job, checked: results.length, live: results.filter((row) => row.marked_live).length } };
+  }
+  if (job === 'keepalive') {
+    if (!switches.duoplusApiKey) return { status: 503, body: { error: 'not configured', job } };
+    const settings = await lineSettings(db);
+    const duoplus = createDuoPlusClient({ apiKey: switches.duoplusApiKey, fetchImpl: deps.fetch, settings, db, actor: 'edge:line-orders:keepalive' });
+    const { actions } = await runKeepAlive({
+      db, duoplus, settings: settings.keepalive ?? {}, now,
+      power: { priceCeilingUsd: settings.power_price_ceiling_usd, estimatedPriceUsd: settings.power_unit_price_usd },
+      exitOf: (id) => proxyExit(duoplus, id),
+    });
+    for (const action of actions) {
+      if (action.type !== 'skip' && action.type !== 'wait') deps.log('line-orders keepalive', { phone: action.id, action: action.type, ok: action.ok, exit: action.exit ?? undefined });
+    }
+    return { status: 200, body: { ok: true, job, actions: actions.map(({ id, type, reason, ok }) => ({ id, type, reason, ok })) } };
   }
   if (job === 'caps') {
     const companies = await activeCompanies(db);

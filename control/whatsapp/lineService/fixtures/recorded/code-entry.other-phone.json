@@ -1,0 +1,16 @@
+{
+  "label": "recorded from a real DuoPlus cloud phone; personal data removed",
+  "screen": "code_entry",
+  "recordedOn": "2026-12-06",
+  "device": "DuoPlus cloud phone sCNkG, Android 15, English (en-GB), DataImpulse Saudi proxy",
+  "whatsappBusiness": "2.26.45.80, fresh install",
+  "reachedBy": "run 6: the number had WhatsApp on another phone; the code went there",
+  "removed": "phone numbers masked, Arabic names and addresses replaced, chat rows dropped",
+  "answer": {
+    "success": true,
+    "lang": "en",
+    "current_app": "com.whatsapp.w4b",
+    "result_text": "",
+    "message": "Current screen interactive elements:\n\n[Buttons]\n  - [Back] (ImageButton) id:com.whatsapp.w4b:id/wds_toolbar_nav_button [clickable]\n  - \"Didn't receive code?\" (Button) id:com.whatsapp.w4b:id/fallback_methods_entry_button [clickable]\n\n[Input Fields]\n  - \"Verification code\" (EditText) id:com.whatsapp.w4b:id/verify_sms_code_input [clickable]\n\n[Images/Icons]\n  - [More options] (ImageView) id:com.whatsapp.w4b:id/menuitem_overflow [clickable] [long-clickable]\n\n[Text Information]\n  - \"Verify +966 55 654 6238\" (TextView) id:com.whatsapp.w4b:id/toolbar_title_text_v2\n  - \"Use your other phone to confirm moving WhatsApp to...\" (TextView) id:com.whatsapp.w4b:id/verify_wa_old_content_title\n  - \"Enter the 6-digit code we sent to WhatsApp on your...\" (TextView) id:com.whatsapp.w4b:id/verify_wa_old_content_subtitle\n"
+  }
+}

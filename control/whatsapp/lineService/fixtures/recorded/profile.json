@@ -1,0 +1,16 @@
+{
+  "label": "recorded from a real DuoPlus cloud phone; personal data removed",
+  "screen": "profile",
+  "recordedOn": "2026-12-06",
+  "device": "DuoPlus cloud phone sCNkG, Android 15, English (en-GB), DataImpulse Saudi proxy",
+  "whatsappBusiness": "2.26.45.80, fresh install",
+  "reachedBy": "run 6: Cancel on \"Restore a backup\"",
+  "removed": "phone numbers masked, Arabic names and addresses replaced, chat rows dropped",
+  "answer": {
+    "success": true,
+    "lang": "en",
+    "current_app": "com.whatsapp.w4b",
+    "result_text": "",
+    "message": "Current screen interactive elements:\n\n[Input Fields]\n  - \"Test business\" (EditText) id:biz_name_field [clickable] [long-clickable]\n\n[Clickable Texts]\n  - \"Your WhatsApp Business profile will be public. Lea...\" (TextView) [clickable]\n\n[Other Elements]\n  - (no text) (ComposeView) [clickable]\n  - (no text) (View) id:next_button [clickable]\n\n[Text Information]\n  - \"Create your business profile\" (TextView)\n  - \"Tell potential customers about your business with ...\" (TextView)\n  - \"Business name\" (TextView)\n  - \"Next\" (TextView)\n"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "label": "recorded from a real DuoPlus cloud phone; personal data removed",
+  "screen": "device_name",
+  "recordedOn": "2026-12-06",
+  "device": "DuoPlus cloud phone sCNkG, Android 15, English (en-GB), DataImpulse Saudi proxy",
+  "whatsappBusiness": "2.26.45.80, fresh install",
+  "reachedBy": "run 6: after \"Logging in…\" ended",
+  "removed": "phone numbers masked, Arabic names and addresses replaced, chat rows dropped",
+  "answer": {
+    "success": true,
+    "lang": "en",
+    "current_app": "com.whatsapp.w4b",
+    "result_text": "",
+    "message": "Current screen interactive elements:\n\n[Buttons]\n  - \"Save\" (Button) id:com.whatsapp.w4b:id/save_device_name_btn [clickable]\n\n[Input Fields]\n  - \"For example: Jack (Sales)\" (EditText) [clickable] [long-clickable]\n\n[Text Information]\n  - \"Device name\" (TextView)\n  - \"This helps you assign and manage devices. Customer...\" (TextView) id:com.whatsapp.w4b:id/textinput_helper_text\n  - \"0/50\" (TextView) id:com.whatsapp.w4b:id/textinput_counter\n  - \"Note: linked devices will have access to all of th...\" (TextView)\n"
+  }
+}

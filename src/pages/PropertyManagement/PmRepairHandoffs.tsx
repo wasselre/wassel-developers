@@ -3,7 +3,7 @@ import type {Handoff} from '@/lib/handoffs/api';
 import {EVIDENCE_BY_COLLEAGUE_WORDS,HANDOFF_EVENT_WORDS,HANDOFF_MODE_WORDS,HANDOFF_STATUS_WORDS,RECEIVER_OFF_WORDS} from '@/lib/handoffs/api';
 import type {PmHandoff,RepairRouting,Row} from '@/lib/propertyManagement/api';
 import {HANDOFF_TYPE,REPAIR_OUTCOME,storedText,word} from '@/lib/propertyManagement/labels';
-import {sar} from '@/lib/commerce/format';
+import {pmSar as sar} from './pmRecordParts';
 import {Button} from '@/components/ui/standard/Button';
 import {DataList} from '@/components/ui/standard/DataList';
 import {StatusChip} from '@/components/ui/standard/Chips';

@@ -13,7 +13,7 @@ import {ChoiceButtons} from '@/components/ui/standard/ChoiceButtons';
 import {DatePicker} from '@/components/ui/standard/DatePicker';
 import {RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';
 import {UserFacingError} from '@/components/ui/standard/UserFacingError';
-import {sar} from '@/lib/commerce/format';
+import {pmSar as sar} from './pmRecordParts';
 import {pmRecordReadLost,usePmMemoryDraft} from './designScope';
 import {riyadhToday,useAct} from './parts';
 import {PmCard,pmDay,usePmText} from './standardPm';

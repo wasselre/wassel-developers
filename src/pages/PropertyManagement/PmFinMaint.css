@@ -54,3 +54,5 @@
 @media (max-width:767px) { .pmx-section { padding:var(--standard-space-16); } .pmx-grid > *, .pmx-grid > [data-span] { grid-column:1 / -1; } }
 .pmx-form [data-required] .standard-picker-trigger { border-color:var(--standard-border-30); background:var(--standard-cream); }
 .pmx-form [data-required] .standard-picker-trigger:focus-visible, .pmx-form [data-required] .standard-picker-trigger--open { background:var(--standard-white); }
+/* A wrapper that only gives a box a handle (to return focus to it); it adds no layout. */
+.pmx-contents { display:contents; }

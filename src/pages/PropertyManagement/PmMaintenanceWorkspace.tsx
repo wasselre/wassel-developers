@@ -2,7 +2,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {requestKey,type Row} from '@/lib/propertyManagement/api';
 import {REQUEST_STATUS,URGENCY,word} from '@/lib/propertyManagement/labels';
-import {sar} from '@/lib/commerce/format';
+import {pmSar as sar} from './pmRecordParts';
 import {Button} from '@/components/ui/standard/Button';
 import {Tick} from '@/components/ui/standard/Field';
 import {ListControls} from '@/components/ui/standard/ListControls';

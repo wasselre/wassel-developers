@@ -5,7 +5,7 @@ import type {RepairRouting,Row} from '@/lib/propertyManagement/api';
 import {requestKey} from '@/lib/propertyManagement/api';
 import {RefreshCw} from 'lucide-react';
 import {COST_BEARER,REQUEST_STATUS,URGENCY,WARRANTY_AGAINST,WARRANTY_STATUS,word} from '@/lib/propertyManagement/labels';
-import {sar} from '@/lib/commerce/format';
+import {pmSar as sar} from './pmRecordParts';
 import {TaskPage,captureTaskPageReturn,restoreTaskPageReturn,type TaskPageReturn} from '@/components/ui/standard/TaskPage';
 import {Button} from '@/components/ui/standard/Button';
 import {DataList} from '@/components/ui/standard/DataList';

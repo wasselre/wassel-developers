@@ -7,6 +7,8 @@ import {useId,type ReactNode} from 'react';
 import type {Row} from '@/lib/propertyManagement/api';
 import {HISTORY_ACTIONS,word} from '@/lib/propertyManagement/labels';
 import {icons} from '@/components/ui/standard/icons';
+import {Num} from '@/components/ui/standard/format';
+import type {DataColumn,DataRow} from '@/components/ui/standard/DataList';
 import {pmMoment,usePmText} from './standardPm';
 import './ContractRequestRecord.css';
 import './PmFinMaint.css';
@@ -56,4 +58,18 @@ export function pmStepsAlong(order:Array<Omit<PmStep,'state'>>,reached:number,st
 export function PmFormKey(){
  const {t}=usePmText();
  return <p className="pmx-key"><span className="pmx-key__swatch" aria-hidden="true"/>{t('المربعات الملوّنة مطلوبة للحفظ، والبيضاء اختيارية.','Tinted boxes are needed to save; white boxes are optional.')}</p>;
+}
+
+/**
+ * One money format on the Finance and Maintenance screens (owner feedback 7 Dec 2026): «1,234.50 SAR», always two
+ * decimals, the amount first and the currency after it, as the rest of PM writes it. Display only.
+ */
+export function pmSar(value:unknown,isAr:boolean):string{
+ const amount=Number(value);
+ if(value===null||value===undefined||value===''||!Number.isFinite(amount))return '—';
+ return amount.toLocaleString(isAr?'ar-SA-u-nu-latn':'en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+' '+(isAr?'ر.س':'SAR');
+}
+/** A list's money columns in that same format; sorting and names still use the column's value. */
+export function pmSarColumns<T extends DataRow>(columns:Array<DataColumn<T>>,isAr:boolean):Array<DataColumn<T>>{
+ return columns.map(column=>column.kind!=='money'||column.render?column:{...column,render:(row:T)=><Num>{pmSar(column.value?column.value(row):row[column.key],isAr)}</Num>});
 }

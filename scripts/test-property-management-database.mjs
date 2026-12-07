@@ -434,6 +434,8 @@ await check('the import: preview first, refused with errors, repeated without du
 
 // ---------------------------------------------------------------- stage 3: rent and owner money
 await load('_property_management_money.sql');
+// The bill read also returns its supplier payments (7 Dec 2026); a read change only.
+await load('_pm_finance_bill_payments.sql');
 const money = (v) => Number(v);
 const ownerPayable = async (party) => money(await scalar(`select coalesce(sum(credit - debit), 0) from app_pm_journal_lines where account = 'owner_payable' and party_id = $1`, [party]));
 
@@ -555,6 +557,9 @@ await check('PM06: a supplier bill is owed once and its payment settles it witho
   assert.equal(await ownerPayable(S.m1), before, 'paying the bill does not charge the owner again');
   assert.equal(money(await scalar(`select coalesce(sum(credit - debit), 0) from app_pm_journal_lines where account = 'supplier_payable' and party_id = $1`, [S.sup])), 0);
   assert.equal(await scalar(`select status from app_pm_bills where id = $1`, [S.bill300]), 'paid');
+  const bill = ((await call(U.acct, 'app_pm_finance', {})).bills).find((b) => b.id === S.bill300);
+  assert.deepEqual(bill.payments.map((p) => [p.paid_on, money(p.amount), p.reference]), [[today, 300, 'TRF-9']],
+    'the bill read shows the supplier payment: date, amount and transfer reference');
 });
 
 await check('PM07 and PM08: SAR 100 over three units adds up exactly, and the split keeps its shares after ownership changes', async () => {

@@ -1,7 +1,7 @@
 /** Current read-only repair facts; secret approval fields are never assembled outside the original DTO. */
 import type {Row} from '@/lib/propertyManagement/api';
 import {COST_BEARER,QUOTE_ROUTE,REQUEST_STATUS,STATUS,URGENCY,word} from '@/lib/propertyManagement/labels';
-import {sar} from '@/lib/commerce/format';
+import {pmSar as sar,pmSarColumns} from './pmRecordParts';
 import {DataList} from '@/components/ui/standard/DataList';
 import {StatusChip} from '@/components/ui/standard/Chips';
 import {PmCard,pmMoment,usePmText} from './standardPm';
@@ -17,5 +17,5 @@ export function PmRepairQuotes({row}:{row:Row}){
 }
 export function PmRepairBillFacts({row}:{row:Row}){
  const {t,isAr}=usePmText();if(row.bills===null||row.bills===undefined)return null;
- return <PmCard title={t('فواتير المورد على الطلب','Supplier bills on this repair')}><DataList<Row&{id:string}> rows={((row.bills??[]) as Row[]).map(b=>({...b,id:String(b.id)}))} empty={{text:t('لا فواتير في القراءة الحالية.','No bills in the current read.')}} columns={[{key:'bill_date',label:t('تاريخ الفاتورة','Bill date'),kind:'date',primary:true,phone:'title'},{key:'amount',label:t('المبلغ','Amount'),kind:'money',phone:'number'},{key:'paid',label:t('مدفوع','Paid'),kind:'money',phone:'fact'},{key:'status',label:t('الحالة','Status'),kind:'status',phone:'chip',value:b=>({label:word(STATUS,String(b.status),isAr),tone:b.status==='paid'?'success':'quiet'})}]}/></PmCard>;
+ return <PmCard title={t('فواتير المورد على الطلب','Supplier bills on this repair')}><DataList<Row&{id:string}> rows={((row.bills??[]) as Row[]).map(b=>({...b,id:String(b.id)}))} empty={{text:t('لا فواتير في القراءة الحالية.','No bills in the current read.')}} columns={pmSarColumns([{key:'bill_date',label:t('تاريخ الفاتورة','Bill date'),kind:'date',primary:true,phone:'title'},{key:'amount',label:t('المبلغ','Amount'),kind:'money',phone:'number'},{key:'paid',label:t('مدفوع','Paid'),kind:'money',phone:'fact'},{key:'status',label:t('الحالة','Status'),kind:'status',phone:'chip',value:b=>({label:word(STATUS,String(b.status),isAr),tone:b.status==='paid'?'success':'quiet'})}],isAr)}/></PmCard>;
 }

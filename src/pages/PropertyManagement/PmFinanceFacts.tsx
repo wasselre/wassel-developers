@@ -1,6 +1,6 @@
 /** Read-only original property-finance amounts and evidence. This view performs no ledger arithmetic. */
 import type {Row} from '@/lib/propertyManagement/api';
-import {sar} from '@/lib/commerce/format';
+import {pmSar as sar} from './pmRecordParts';
 import {STATUS,word} from '@/lib/propertyManagement/labels';
 import {PmCard,pmDay,pmMoment,usePmText} from './standardPm';
 export function PmOwnerFacts({row}:{row:Row}){

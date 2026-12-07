@@ -19,12 +19,13 @@ import { PmFileBox, type PmUpload } from '../PmFileBox';
 import { PmMoneyField } from '../PmMoneyField';
 import { PmRepairFacts } from '../PmRepairFacts';
 import { pmRepairFinishSteps } from '../pmRepairDesign';
+import { pmValidNumber } from '../agreementDesign';
 import { PmReceiptFailure, pmRetry, usePmReceipt } from '../receiptDesign';
 import { repairsApi } from './repairsApi';
 
 interface Draft {
   key: string; photo: PmUpload | null; note: string; close: boolean;
-  bill: boolean; post: boolean; pay: boolean; payAmount: string; paidOn: string; reference: string; charge: boolean; receipt: Row | null;
+  bill: boolean; post: boolean; pay: boolean; payAmount: string; paidOn: string; reference: string; charge: boolean; chargeAmount: string; receipt: Row | null;
 }
 
 export function RepairFinishTask({ draftId, row, routing, onClose, onSaved, retire }: {
@@ -35,13 +36,16 @@ export function RepairFinishTask({ draftId, row, routing, onClose, onSaved, reti
   const draftKey = 'pm-repair-finish:' + id + ':' + draftId;
   const [f, set, clear] = usePmMemoryDraft<Draft>(draftKey, () => ({
     key: requestKey(), photo: null, note: '', close: steps.close, bill: steps.bill, post: steps.bill, pay: false,
-    payAmount: steps.left > 0 ? String(steps.left) : '', paidOn: riyadhToday(), reference: '', charge: steps.charge, receipt: null,
+    payAmount: steps.left > 0 ? String(steps.left) : '', paidOn: riyadhToday(), reference: '', charge: steps.charge,
+    // As the tenant-charge task: the whole billed amount to start with, and less when the office charges only part.
+    chargeAmount: steps.billed + (steps.bill ? steps.left : 0) > 0 ? String(steps.billed + (steps.bill ? steps.left : 0)) : '', receipt: null,
   }));
   const [uploading, setUploading] = useState(false), [message, setMessage] = useState(''), once = useRef(false), finished = useRef(false);
   const lost = (reason: unknown) => { if (pmRecordReadLost(reason)) retire(); };
   const command = usePmReceipt<Row>(draftKey, () => true, (receipt) => set((old) => ({ ...old, receipt })), lost);
   // The tenant is charged the billed amount, so a charge needs a bill: one made in this save or one already made.
   const chargeReady = steps.charge && (f.bill && steps.bill || steps.billed > 0);
+  const chargeMax = steps.billed + (f.bill && steps.bill ? steps.left : 0);
   const busy = command.busy, frozen = busy || command.uncertain || !!f.receipt;
   const change = (patch: Partial<Draft>) => { if (!frozen) { set((old) => ({ ...old, ...patch })); setMessage(''); } };
   const payload = (): Row => ({
@@ -50,7 +54,7 @@ export function RepairFinishTask({ draftId, row, routing, onClose, onSaved, reti
     ...(steps.complete ? { note: f.note.trim() } : {}),
     ...(steps.close && f.close ? { close: true } : {}),
     ...(steps.bill && f.bill ? { bill: { post: f.post, ...(f.post && f.pay ? { pay: { amount: f.payAmount, paid_on: f.paidOn, reference: f.reference.trim() || undefined } } : {}) } } : {}),
-    ...(chargeReady && f.charge ? { charge_tenant: {} } : {}),
+    ...(chargeReady && f.charge ? { charge_tenant: { amount: f.chargeAmount.trim() } } : {}),
   });
   const submit = async () => {
     if (once.current || f.receipt || !command.isCurrent()) return false;
@@ -104,6 +108,11 @@ export function RepairFinishTask({ draftId, row, routing, onClose, onSaved, reti
         {steps.charge && <Tick label={t('تحميل المستأجر التكلفة', 'Charge the tenant')}
           description={chargeReady ? t('يُضاف المبلغ المفوتر على عقد المستأجر.', 'The billed amount is added to the tenant’s lease.') : t('أصدر فاتورة المورد أولًا؛ يُحمَّل المستأجر المبلغ المفوتر.', 'Make the supplier bill first; the tenant is charged the billed amount.')}
           checked={chargeReady && f.charge} disabled={!chargeReady} onChange={(charge) => change({ charge })} />}
+        {chargeReady && f.charge && <>
+          <p className="pm-standard__note">{t('حتى ما فُوتر على الطلب', 'Up to what was billed on this repair')}: <bdi>{sar(chargeMax, isAr)}</bdi>. {t('يصبح مستحقاً على العقد ويعود إلى حساب الملاك.', 'Becomes a due on the lease and pays back the owners’ account.')}</p>
+          <PmMoneyField label={t('المبلغ على المستأجر', 'Amount charged to the tenant')} value={f.chargeAmount} onChange={(chargeAmount: string) => change({ chargeAmount })} required
+            validate={(value: string) => pmValidNumber(value, 2, 99999999999999n) ? undefined : t('اكتب المبلغ بالريال بدقة هللة.', 'Write the SAR amount with halala precision.')} />
+        </>}
       </fieldset>
     </StandardForm>
   </TaskPage>;

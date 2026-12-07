@@ -87,6 +87,7 @@ export function RepairFinishTask({ draftId, row, routing, onClose, onSaved, reti
       <fieldset className="pm-standard__form" disabled={frozen}>
         {steps.complete && <PmCard title={t('الإنجاز', 'Completion')}>
           <PmFileBox draftKey={draftKey} label={hasAfter ? t('صورة أخرى بعد العمل (اختياري)', 'Another after photo (optional)') : t('صورة بعد العمل', 'After photo')} accept="image/*" value={f.photo}
+            hint={hasAfter ? t('صورة واحدة اختيارية؛ في الطلب صورة بعد العمل.', 'One optional photo; the repair already has an after photo.') : t('صورة واحدة مطلوبة لتسجيل الإنجاز.', 'One photo, required to record completion.')}
             onChange={(photo) => change({ photo })} onPending={setUploading} disabledReason={frozen ? t('انتظر انتهاء الإجراء الحالي.', 'Wait for the current action to finish.') : undefined} />
           <TextField label={t('ما الذي أُنجز', 'What was done')} value={f.note} onChange={(note) => change({ note })} required maxLength={2000}
             validate={(value) => value.trim() ? undefined : t('اكتب ما الذي أُنجز.', 'Write what was done.')} />

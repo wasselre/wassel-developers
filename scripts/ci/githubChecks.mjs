@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * The checks of one commit on GitHub (owner decision, 7 Dec 2026: GitHub does all the checks; Google Cloud only applies
- * the test company's migrations and deploys). scripts/ship.mjs and scripts/fleet/release-test.mjs use it when asked for
- * them (--cloud, or by default once CLOUD_CHECKS_BY_DEFAULT is on, scripts/ci/switches.mjs).
+ * the test company's migrations and deploys). scripts/ship.mjs and scripts/fleet/release-test.mjs use it by default
+ * (CLOUD_CHECKS_BY_DEFAULT, scripts/ci/switches.mjs; --local runs the checks on the computer instead).
  *
  * It pushes the commit to a temporary branch check/<agent>-<sha12>-<random>, which starts GitHub's workflow
  * "Independent foundation" (.github/workflows/ci.yml) on exactly that commit and no Cloud Build trigger (theirs follow
@@ -26,7 +26,7 @@
  *     fetch the branch, and its result lands on the commit, where running the same command again uses it.
  *   - A failure is shown without Google Cloud's tools: each failed job and step, and the end of its log (for a screen
  *     check, its own failure report) from GitHub's API. When GitHub refused to start the jobs (billing or the account's
- *     spending limit) it says so plainly; the checks on this computer (--local) still work then.
+ *     spending limit) it says so plainly; ship and release-test then run the checks on this computer, as --local does.
  *
  * GitHub access is the token scripts/ci/github.mjs finds (GH_TOKEN, `gh auth token`, git's credential); it is sent to
  * api.github.com only, never printed and never put on a command line.

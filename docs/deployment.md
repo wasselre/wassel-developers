@@ -207,44 +207,42 @@ same command again from the same worktree.
   part a property part. Each check took about its `SLOW` seconds (median 1.06 of them), plus about 2 minutes a part
   (58 s to clear the disk, 24 s to pull the image, 19 s to install). With parts of about 15 minutes every check is 15
   parts.
-- Cost is GitHub Actions minutes on the `wasselre` account: about 15 for a ship's check and about as many again for
-  main's own push run; about 300 for every screen check (the nightly run). It needs a spending limit or plan that
-  covers it.
+- With parts of about 45 minutes (the nightly run, `NIGHTLY_SHARD_SECONDS`) every check is 6 parts.
 
-#### Measured in Cloud Build (6 Dec 2026, before the checks moved to GitHub)
+#### What it costs on GitHub, against $100 a month (7 Dec 2026)
 
-- **Time:** run 4 (commit `5c9c1987`, builds `654d9a5a` and `7124142f`), full scope: about a minute queued, 27 s setup,
-  verify.mjs without the screen checks about 4 minutes, screen checks part 1 11.8 minutes beside it (machine 1: 13.3
-  minutes in all). Part 2 took 26.7 minutes because `legal.mjs` alone took 26.7 (1603 s; it passed); every other check
-  took under 6. legal.mjs now runs as two jobs, which puts each machine's longest job at about 14 minutes. A diff that
-  doesn't reach the screen checks takes about 6 minutes.
-- **Cost:** an `E2_HIGHCPU_32` build minute costs about $0.10 in me-central2. A full run (two machines, about 14 minutes
-  each) costs about $2.8; a ship's diff about $0.7 without the screen checks and about $2.8 with them; the nightly run
-  about $85 a month; the test company's apply or lock build (default machine, about a minute) about $0.01. While the
-  cloud checks are opt-in the cost is what people ask for plus the nightly run. With them on by default, at last
-  week's pace (about 30 ships a day, 40% reaching the screen checks, a few releases a day, some ships checked twice
-  after a collision), about $1,500 to $2,300 a month. Running only the screen checks a diff reaches, instead of all of
-  them, would cut most of the rest.
-- **With the screen map (7 Dec 2026):** at the week to 6 Dec's 85 pushes to main (49 reaching no screen check, 11
-  some, 13 all, 12 locked releases) and the measured job times (a full run about 51 build minutes, both machines),
-  about $930 a month before reruns: code-only ships about $510 (about $630 if every screen-reaching ship ran all the
-  screen checks), locked releases' full checks about $260, the nightly run about $150. property.mjs's four parts
-  (about 23 minutes each) make any run that reaches a property screen as long as a full one; splitting it further is
-  the next saving.
+GitHub bills each job's minutes, rounded up to a whole minute, at $0.006 a minute on its two-core Linux machines; the
+account's plan includes 2,000 (Free) or 3,000 (Pro) minutes a month, worth $12 or $18. The billing page needs the
+account owner's sign-in; these are estimates from the measured runs above, at the week to 6 Dec's pace (85 pushes to
+main, 12 of them locked releases).
+
+| What | Minutes each | How often | A month |
+| --- | --- | --- | --- |
+| A ship's or release's `check/` run: `checks` about 13–14, `choose` 1, the chosen parts 0 to 25 (about 4 on average) | about 20 | about 370, plus about 20% checked again (a fix, a rebase onto code) | about 8,900 min, $53 |
+| main's own push run once its commit passed on its `check/` branch (only `choose`) | 1 | about 370 | about 370 min, $2 |
+| The nightly run, every screen check in 6 parts (about 241 minutes of checks, 2 a part to set up, `choose`, `nightly-report`) | about 260 | each night main changed in code, at least weekly (about 26) | about 6,800 min, $41 |
+| Pull requests (each push runs `checks` and its screens) | about 20 | as many as are opened | not counted |
+
+About $96 a month before the included minutes, $78 to $84 after; ships set most of it, the nightly run most of the
+rest. Running all 62 on every push cost about 43,000 minutes ($258) in November. A spending limit of $100 on the
+account's Actions stops GitHub at the budget: ship and release-test then fall back to the computer by themselves (above),
+and the nightly run stops, which they note after 26 hours.
+
+Before 7 Dec the checks ran in Cloud Build (`E2_HIGHCPU_32`, about $0.10 a build minute: about $2.8 for a full run,
+$930 a month projected with the screen map); they moved to GitHub for that.
 
 ### Shipping code (no migrations)
 
-`node scripts/ship.mjs` rebases, runs the checks, pushes that commit to main and waits for production to serve it. By
-default the checks run on the computer (verify.mjs), as before 6 Dec. With `--cloud` it starts GitHub's checks on that
-exact commit instead and runs the light local checks meanwhile (above). When main moves during the
+`node scripts/ship.mjs` rebases, runs the checks, pushes that commit to main and waits for production to serve it. The
+checks run on GitHub on that exact commit, with the light local checks meanwhile (above); `--local` runs them on the
+computer (verify.mjs) instead, and ship does that by itself when GitHub refuses to run. When main moves during the
 checks, the rebased commit is checked again. Give it the test company's address:
 
 ```sh
 APP_ORIGIN=https://test.app.wassel.re node scripts/ship.mjs
 ```
 
-The board note says which checks ran; say it in the pull request too. `--local` chooses the computer's checks once
-GitHub is the default, and while GitHub Actions refuses to run.
+The board note says which checks ran; say it in the pull request too.
 
 If production doesn't show your commit within 15 minutes, look at the build (not Vercel):
 
@@ -262,11 +260,12 @@ A push to `main` never touches a database. Migrations are applied **before** the
 ### The test company: from Google Cloud, in about a minute (6 Dec 2026)
 
 ```sh
-node scripts/fleet/release-test.mjs --note "<what>" [--cloud]
+node scripts/fleet/release-test.mjs --note "<what>" [--local]
 ```
 
-One command does the whole locked release (`docs/session-process.md`): rebase, the full checks (on the computer, or with
-`--cloud` on GitHub on the exact commit with the light local checks meanwhile), the shared lock, the apply, the push
+One command does the whole locked release (`docs/session-process.md`): rebase, the full checks (on GitHub on the exact
+commit with the light local checks meanwhile, or with `--local` `verify.mjs --full` on the computer, which runs the
+same screen checks the diff reaches), the shared lock, the apply, the push
 to `main` right after, the wait for test.app, board notes, unlock. The checks run before the lock is taken (a commit
 main gained meanwhile is checked again under the lock), so the lock is held about 5 to 15 minutes: the apply and the
 deploy. The apply happens in Google Cloud, so no Google sign-in is needed on the computer. It always takes the shared

@@ -1,6 +1,6 @@
 # Wassel for Developers
 
-The product Wassel sells to real-estate developers. The audited source revision is recorded in `config/provenance.json`. This repository has fresh Git history, its own Supabase project and its own Vercel project.
+The product Wassel sells to real-estate developers. The audited source revision is recorded in `config/provenance.json`. This repository has fresh Git history and its own Google Cloud resources (`docs/deployment.md`).
 
 ## How companies run
 
@@ -34,7 +34,7 @@ Claude and Codex sessions follow [AGENTS.md](AGENTS.md) and the [multi-session r
 
 Run `npm ci`, and `npm ci --prefix worker` when working on `worker/`. Copy `.env.example` to `.env.local`: its clearly fake project is what local work and the checks run against. A real project is refused outside production, and server credentials stay outside the browser.
 
-Use Node 24 (`.nvmrc`; CI and Vercel run 24.x); Node 22.12+ within version 22 still works. `node scripts/verify.mjs --full` covers `npm run build`, the tests, both dependency audits, the isolation and service-client audits, and the worker typecheck; CI runs the same checks on every push to `main` and on pull requests. Vercel builds only `main`: the `ignoreCommand` in `vercel.json` skips other branches.
+Use Node 24 (`.nvmrc`; GitHub's CI and Cloud Build run 24.x); Node 22.12+ within version 22 still works. `node scripts/verify.mjs --full` covers `npm run build`, the tests, both dependency audits, the isolation and service-client audits, and the worker typecheck; GitHub runs the same checks on the exact commit of every ship and release before it reaches `main`, and on pull requests (`docs/deployment.md`). Cloud Build deploys only `main`.
 
 Verified on the new project: administrator password sign-in in the browser, configuration reads, denial of anonymous and unapproved accounts, record creation/read/update/delete, private file upload/download and denial of anonymous downloads. Synthetic test records and files were removed. The temporary administrator endpoint returns 410. Public functions use fixed search paths and views use caller permissions.
 

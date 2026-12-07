@@ -6,16 +6,16 @@
  * session holds and carries on.
  *
  *   node scripts/fleet/release-test.mjs [--note <text>] [--token <t>] [--check-only] [--keep-lock] [--no-wait]
- *                                       [--cloud | --local] [--recheck]
+ *                                       [--local | --cloud] [--recheck]
  *   node scripts/fleet/release-test.mjs --clear-abandoned <lock commit>
  *
- *   1. rebases onto main and runs the full checks: on this computer (verify.mjs --full, every screen check), or with
- *      --cloud on GitHub on that exact commit (owner decision, 7 Dec 2026: GitHub does all the checks, Google Cloud
- *      only applies and deploys; scripts/ci/githubChecks.mjs, a check/ branch: every check of verify.mjs --full but the
- *      screen checks, and of those only the ones for the screens the release's diff edits) with the light local
- *      checks meanwhile; the default is CLOUD_CHECKS_BY_DEFAULT (scripts/ci/switches.mjs), off for now. Nothing waits
- *      for GitHub's nightly run of every screen check. While GitHub Actions refuses to run (billing or its spending
- *      limit), --local is the way;
+ *   1. rebases onto main and runs the full checks: on GitHub on that exact commit (owner decision, 7 Dec 2026: GitHub
+ *      does all the checks, Google Cloud only applies and deploys; scripts/ci/githubChecks.mjs, a check/ branch: every
+ *      check of verify.mjs --full but the screen checks, and of those only the ones for the screens the release's diff
+ *      edits) with the light local checks meanwhile, the default (CLOUD_CHECKS_BY_DEFAULT, scripts/ci/switches.mjs);
+ *      or with --local on this computer (verify.mjs --full, with the same screen checks). While GitHub Actions refuses
+ *      to run (billing or its spending limit) it does the latter by itself, after a loud notice. Nothing waits for
+ *      GitHub's nightly run of every screen check; a note says when it is late or failed;
  *   2. holds the release lock: this computer's and the shared one on GitHub (db-release/test), taken here once the
  *      checks passed, or already held by this session: by an earlier run of this command, or by
  *      `node scripts/session.mjs lock --shared yes`, whose token --token passes; a commit main gained meanwhile is
@@ -30,7 +30,7 @@
  *   5. records the result on the session board and releases the lock (--keep-lock keeps it).
  *
  * --check-only stops after Google Cloud has run apply-chain's check on the commit (nothing written, nothing pushed).
- * --recheck (with --cloud) runs GitHub's checks again on a commit whose earlier result failed.
+ * --recheck runs GitHub's checks again on a commit whose earlier result failed.
  * When anything fails after the apply started, the lock stays held, so nothing else ships until the holder has looked.
  * --clear-abandoned removes a lock whose holder is gone (their computer is off), naming its lock commit as
  * `node scripts/session.mjs list` shows it; only after asking the holder, and never while Google Cloud is working on it.
@@ -72,7 +72,7 @@ export function parseArgs(args) {
   }
   try { result.cloud = checksInCloud({ cloud: result.cloud, local: result.local }); } catch (error) { throw new Stop(error.message); }
   result.local = !result.cloud;
-  if (result.local && result.recheck) throw new Stop('--recheck reruns GitHub\'s checks; give --cloud with it.');
+  if (result.local && result.recheck) throw new Stop('--recheck reruns GitHub\'s checks; it does not go with --local.');
   return result;
 }
 

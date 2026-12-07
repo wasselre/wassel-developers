@@ -2,21 +2,22 @@
 // explicitly asked to push or deploy. Run it in the background and wait for it; never interrupt it
 // (docs/deployment.md).
 //
-//   node scripts/ship.mjs            rebase, run the checks, push that commit to main, wait for production
+//   node scripts/ship.mjs            rebase, run the checks on GitHub on this exact commit (every check of verify.mjs
+//                                    --full, with the screen checks for the screens the diff edits) and the light local
+//                                    checks meanwhile, push that commit to main, wait for production
 //   node scripts/ship.mjs --no-wait  same, without waiting for production
-//   node scripts/ship.mjs --cloud    run the checks on GitHub on this exact commit (every check of verify.mjs --full,
-//                                    with the screen checks for the screens the diff edits), the light local checks
-//                                    meanwhile
-//   node scripts/ship.mjs --local    the checks on this computer (verify.mjs), as before 6 Dec 2026; also the way to
-//                                    ship while GitHub Actions refuses to run (billing or its spending limit)
-//   node scripts/ship.mjs --recheck  with --cloud: run GitHub's checks again on a commit whose earlier result failed
-//                                    (a result that depends on the date or on timing)
+//   node scripts/ship.mjs --local    the checks on this computer (verify.mjs) instead; ship does this by itself, after
+//                                    a loud notice, while GitHub Actions refuses to run (billing or its spending limit)
+//   node scripts/ship.mjs --recheck  run GitHub's checks again on a commit whose earlier result failed (a result that
+//                                    depends on the date or on timing)
+//   node scripts/ship.mjs --cloud    GitHub, said explicitly
 //
-// Where the checks run by default is CLOUD_CHECKS_BY_DEFAULT (scripts/ci/switches.mjs): off, so this computer. On
-// GitHub (owner decision, 7 Dec 2026: GitHub does all the checks, Google Cloud only applies and deploys;
-// scripts/ci/githubChecks.mjs, .github/workflows/ci.yml), ship pushes HEAD to a check/ branch of its own, waits for
-// GitHub's result on exactly that commit, and pushes exactly that commit to main; locally it runs the fast checks
-// without the two rendered ones, which GitHub runs. Google Cloud's check triggers are no longer used.
+// Where the checks run by default is CLOUD_CHECKS_BY_DEFAULT (scripts/ci/switches.mjs): GitHub since 7 Dec 2026 (owner
+// decision: GitHub does all the checks, Google Cloud only applies and deploys; scripts/ci/githubChecks.mjs,
+// .github/workflows/ci.yml). Ship pushes HEAD to a check/ branch of its own, waits for GitHub's result on exactly that
+// commit, and pushes exactly that commit to main; locally it runs the fast checks without the two rendered ones, which
+// GitHub runs. A run stopped while ship waits for it is a failure. Ship also notes when GitHub's nightly run of every
+// screen check is late or failed. Google Cloud's check triggers are no longer used.
 //
 // No release lock: Git's fast-forward rule serializes pushes, and a rejected
 // push is fetched, rebased, rechecked and retried (a rebased commit is a new
@@ -166,7 +167,7 @@ async function main(args) {
   let cloud;
   try { cloud = checksInCloud({ cloud: args.includes('--cloud'), local: args.includes('--local') }); } catch (error) { throw new Stop(error.message); }
   const local = !cloud;
-  if (local && args.includes('--recheck')) throw new Stop('--recheck reruns GitHub\'s checks; give --cloud with it.');
+  if (local && args.includes('--recheck')) throw new Stop('--recheck reruns GitHub\'s checks; it does not go with --local.');
   const lock = join(ctx.state, '.release.lock/owner.json');
   if (existsSync(lock)) throw new Stop(`A locked (migration) release is in progress on this computer; wait for it:\n${readFileSync(lock, 'utf8')}`);
   const shared = sharedLock(root);

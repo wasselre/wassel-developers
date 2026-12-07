@@ -3,7 +3,7 @@ import {partyReadLost} from './peopleReadDesign';
 import {useContext,useId,useRef,useState} from 'react';
 import {IdCard,Phone,StickyNote,UserRound,Wrench} from 'lucide-react';
 import {MissingFields,type MissingField} from '@/components/ui/standard/MissingFields';
-import {PpCell,PpKey,PpSection} from './PmPeopleParts';
+import {ppPhone,PpCell,PpKey,PpSection} from './PmPeopleParts';
 import {PmApiContext,type Row} from '@/lib/propertyManagement/api';
 import {useAppStore} from '@/stores/appStore';
 import {StandardForm,TextField,Tick,useStandardForm} from '@/components/ui/standard/Field';
@@ -16,12 +16,14 @@ import {usePmMemoryDraft} from './designScope';
 import {PmCard,usePmText} from './standardPm';
 import {useAct} from './parts';
 import {usePmReceipt,PmReceiptFailure,pmRetry} from './receiptDesign';
+/** The saved number shown as people read it (050 123 4567); an unchanged box saves the number exactly as it was stored. */
+function phoneForBox(value:unknown){return value?ppPhone(value):'';}
 type IdentityMode='keep'|'change'|'clear';
 interface Draft{base:Row|null;kind:string;name_ar:string;name_en:string;phone:string;email:string;trade:string;notes:string;is_contractor:boolean;identityMode:IdentityMode;id_type:string;id_number:string;receipt:Row|null}
-function initial(party?:Row):Draft{return {base:party??null,kind:String(party?.kind??'person'),name_ar:String(party?.name_ar??''),name_en:String(party?.name_en??''),phone:String(party?.phone??''),email:String(party?.email??''),trade:String(party?.trade??''),notes:String(party?.notes??''),is_contractor:!!party?.is_contractor,identityMode:party?'keep':'change',id_type:party?String(party.id_type??''):'',id_number:'',receipt:null};}
+function initial(party?:Row):Draft{return {base:party??null,kind:String(party?.kind??'person'),name_ar:String(party?.name_ar??''),name_en:String(party?.name_en??''),phone:phoneForBox(party?.phone),email:String(party?.email??''),trade:String(party?.trade??''),notes:String(party?.notes??''),is_contractor:!!party?.is_contractor,identityMode:party?'keep':'change',id_type:party?String(party.id_type??''):'',id_number:'',receipt:null};}
 /** Omitting both fields only preserves an existing identity for a reader without the identity key. */
 export function partySaveBody(f:Draft,current:Row|null):Row{
- const body:Row={kind:f.kind,name_ar:f.name_ar,name_en:f.name_en,phone:f.phone,email:f.email,trade:f.trade,notes:f.notes,is_contractor:f.is_contractor,...(current?{id:current.id,expected_version:current.version}:{})};
+ const body:Row={kind:f.kind,name_ar:f.name_ar,name_en:f.name_en,phone:f.base&&f.phone===phoneForBox(f.base.phone)?f.base.phone??'':f.phone,email:f.email,trade:f.trade,notes:f.notes,is_contractor:f.is_contractor,...(current?{id:current.id,expected_version:current.version}:{})};
  if(current&&current.id_number&&!(current.can as Row)?.identity)return body;
  if(current&&f.identityMode==='keep'){if((current.can as Row)?.identity){body.id_type=current.id_type??null;body.id_number=current.id_number??null;}}
  else{body.id_type=f.identityMode==='clear'?null:f.id_type||null;body.id_number=f.identityMode==='clear'?null:f.id_number||null;}

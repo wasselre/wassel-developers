@@ -327,3 +327,29 @@ export async function setPhoneProxy({ db, order, phone, duoplus, proxy }) {
   try { await saveProxyNote(db, order.id, note); } catch { /* The phone is set; the note is for people only. */ }
   return { ok: true, port, mode: login.mode, country: SAUDI };
 }
+
+/**
+ * Where the phone's internet comes out right now: DuoPlus's proxy check on the proxy the phone itself uses
+ * (`cloudPhone/info` gives its proxy id; `proxy/check` by that id, so no login or password is handled here). Answers
+ * `{ ip, city, region, country }` and nothing else (the check's answer can echo the login, which is never read), or
+ * null when the phone has no proxy id or the check fails. Logged at each robot step and each keep-alive window.
+ */
+export async function proxyExit(duoplus, imageId, { ipScanChannel = 'ip2location' } = {}) {
+  if (typeof duoplus?.info !== 'function' || typeof duoplus?.checkProxy !== 'function' || !imageId) return null;
+  const field = (value, max) => (typeof value === 'string' && value.length <= max ? value : null);
+  let info;
+  try { info = await duoplus.info(imageId); } catch { return null; }
+  const proxyId = typeof info?.proxy?.id === 'string' || typeof info?.proxy?.id === 'number' ? String(info.proxy.id) : null;
+  if (proxyId) {
+    let check = null;
+    try { check = await duoplus.checkProxy({ proxy_id: proxyId, ip_scan_channel: ipScanChannel }); } catch { check = null; }
+    if (check && !check.dryRun && check.success === true) {
+      return { ip: field(check.ip, 64), city: field(check.city, 80), region: field(check.region, 80), country: field(check.country, 8) };
+    }
+  }
+  // ASSUMED (DuoPlus docs, cloudPhone/info): without a proxy id, or when the check fails, DuoPlus's own last reading of
+  // the phone's proxy (`proxy.ip`, `city`, `region`, `country`) is logged instead, marked as such.
+  const ip = field(info?.proxy?.ip, 64);
+  if (!ip) return null;
+  return { ip, city: field(info.proxy.city, 80), region: field(info.proxy.region, 80), country: field(info.proxy.country, 8), source: 'phone_info' };
+}

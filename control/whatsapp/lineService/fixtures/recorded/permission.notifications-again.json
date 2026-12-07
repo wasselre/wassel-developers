@@ -1,0 +1,16 @@
+{
+  "label": "recorded from a real DuoPlus cloud phone; personal data removed",
+  "screen": "permission_prompt",
+  "recordedOn": "2026-12-06",
+  "device": "DuoPlus cloud phone sCNkG, Android 15, English (en-GB), DataImpulse Saudi proxy",
+  "whatsappBusiness": "2.26.45.80, fresh install",
+  "reachedBy": "run 4: Android asked again after a reboot; DON'T ALLOW has the \"don't ask again\" id",
+  "removed": "phone numbers masked, Arabic names and addresses replaced, chat rows dropped",
+  "answer": {
+    "success": true,
+    "lang": "en",
+    "current_app": "com.android.permissioncontroller",
+    "result_text": "",
+    "message": "Current screen interactive elements:\n\n[Buttons]\n  - \"ALLOW\" (Button) id:com.android.permissioncontroller:id/permission_allow_button [clickable]\n  - \"DON'T ALLOW\" (Button) id:com.android.permissioncontroller:id/permission_deny_and_dont_ask_again_button [clickable]\n\n[Other Elements]\n  - (no text) (LinearLayout) id:com.android.permissioncontroller:id/grant_singleton [clickable]\n  - (no text) (LinearLayout) id:com.android.permissioncontroller:id/grant_dialog [clickable]\n\n[Text Information]\n  - \"Allow WhatsApp Business to send you notifications?\" (TextView) id:com.android.permissioncontroller:id/permission_message\n"
+  }
+}

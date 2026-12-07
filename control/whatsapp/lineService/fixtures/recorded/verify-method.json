@@ -1,0 +1,16 @@
+{
+  "label": "recorded from a real DuoPlus cloud phone; personal data removed",
+  "screen": "verify_method",
+  "recordedOn": "2026-12-06",
+  "device": "DuoPlus cloud phone sCNkG, Android 15, English (en-GB), DataImpulse Saudi proxy",
+  "whatsappBusiness": "2.26.45.80, fresh install",
+  "reachedBy": "run 5: \"Verify another way\" on the missed-call offer",
+  "removed": "phone numbers masked, Arabic names and addresses replaced, chat rows dropped",
+  "answer": {
+    "success": true,
+    "lang": "en",
+    "current_app": "com.whatsapp.w4b",
+    "result_text": "",
+    "message": "Current screen interactive elements:\n\n[Buttons]\n  - \"Continue\" (Button) id:com.whatsapp.w4b:id/continue_button [clickable]\n\n[Images/Icons]\n  - [Drag handle] (ImageView) id:com.whatsapp.w4b:id/wds_bottom_sheet_handle_view [clickable]\n\n[Other Elements]\n  - (no text) (View) id:com.whatsapp.w4b:id/touch_outside [clickable]\n  - (no text) (LinearLayout) [clickable]\n  - (no text) (LinearLayout) [clickable]\n  - (no text) (LinearLayout) [clickable]\n\n[Text Information]\n  - \"Choose how to verify\" (TextView) id:com.whatsapp.w4b:id/request_otp_code_bottom_sheet_title\n  - \"Missed call\" (TextView) id:com.whatsapp.w4b:id/reg_method_name\n  - \"Auto-verify on +966 5x xxx xxxx\" (TextView) id:com.whatsapp.w4b:id/reg_method_details_container\n  - \"Receive SMS\" (TextView) id:com.whatsapp.w4b:id/reg_method_name\n  - \"Get code at +966 5x xxx xxxx\" (TextView) id:com.whatsapp.w4b:id/reg_method_details_container\n  - \"Voice call\" (TextView) id:com.whatsapp.w4b:id/reg_method_name\n  - \"Get code at +966 5x xxx xxxx\" (TextView) id:com.whatsapp.w4b:id/reg_method_details_container\n"
+  }
+}

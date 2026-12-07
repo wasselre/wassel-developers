@@ -10,6 +10,8 @@ const f = vi.hoisted(() => ({
   scopedRpc: vi.fn(),
   serviceRpc: vi.fn(),
   pairingCode: vi.fn(),
+  ensureSession: vi.fn(),
+  orderState: vi.fn(),
   fetch: vi.fn(),
 }));
 
@@ -26,7 +28,7 @@ vi.mock('../auth', () => ({
 vi.mock('../workspaceAccess', () => ({ requirePermission: f.requirePermission }));
 vi.mock('../whatsappChatAccess', () => ({ scopedClient: () => ({ rpc: f.scopedRpc }) }));
 vi.mock('../serviceClient', () => ({ makeServiceClient: () => ({ rpc: f.serviceRpc }) }));
-vi.mock('../whatsappLineOrderPairing', () => ({ lineOrderPairingCode: f.pairingCode }));
+vi.mock('../whatsappLineOrderPairing', () => ({ lineOrderPairingCode: f.pairingCode, ensureLineSession: f.ensureSession, lineOrderState: f.orderState }));
 
 import orderHandler from '../../whatsapp/line-order';
 import callbackHandler from '../../whatsapp/line-order-callback';
@@ -442,6 +444,52 @@ describe('signed gateway pairing-code handoff', () => {
   });
 });
 
+
+describe('the robot finishes a line with no person (7 Dec 2026)', () => {
+  beforeEach(() => { vi.stubEnv('APP_WHATSAPP_LINE_SERVICE_KEY', key); });
+
+  it('creates the gateway session when the order reaches linking, so no one clicks "Link phone"', async () => {
+    f.serviceRpc.mockResolvedValue({ data: { ...order('linking'), connection_session: 'app_line_123e4567e89b' }, error: null });
+    f.ensureSession.mockResolvedValue('STARTING');
+    const response = await callbackHandler(callback({ event_id: 'linking-1', order_id: id, state: 'linking', detail: {} }));
+    expect(response.status).toBe(200);
+    expect(f.ensureSession).toHaveBeenCalledWith('app_line_123e4567e89b');
+  });
+
+  it('still answers the robot when the gateway session cannot be prepared yet', async () => {
+    f.serviceRpc.mockResolvedValue({ data: { ...order('linking'), connection_session: 'app_line_123e4567e89b' }, error: null });
+    f.ensureSession.mockRejectedValue(new Error('gateway down'));
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const response = await callbackHandler(callback({ event_id: 'linking-2', order_id: id, state: 'linking', detail: {} }));
+    expect(response.status).toBe(200);
+  });
+
+  it('does not touch the gateway for other states', async () => {
+    f.serviceRpc.mockResolvedValue({ data: order('registered'), error: null });
+    await callbackHandler(callback({ event_id: 'registered-2', order_id: id, state: 'registered', detail: {} }));
+    expect(f.ensureSession).not.toHaveBeenCalled();
+  });
+
+  it('answers checking_number on a live order with the live order, so the robot treats it as success', async () => {
+    f.serviceRpc.mockResolvedValue({ data: order('live'), error: null });
+    const response = await callbackHandler(callback({ event_id: 'checking-1', order_id: id, state: 'checking_number', detail: {} }));
+    expect(response.status).toBe(200);
+    expect((await response.json()).order.state).toBe('live');
+  });
+
+  it('tells the signed line service the order state, and nothing without a signature', async () => {
+    f.orderState.mockResolvedValue({ state: 'live' });
+    const denied = await callbackHandler(callback({ event_id: 'state-1', order_id: id, action: 'order_state' }, undefined, '0'.repeat(64)));
+    expect(denied.status).toBe(401);
+    const response = await callbackHandler(callback({ event_id: 'state-1', order_id: id, action: 'order_state' }));
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(await response.json()).toEqual({ state: 'live' });
+    expect(f.orderState).toHaveBeenCalledWith(id);
+    const bad = await callbackHandler(callback({ event_id: 'state-2', order_id: 'not-a-uuid', action: 'order_state' }));
+    expect(bad.status).toBe(400);
+  });
+});
 
 describe('tenant-aware order callbacks', () => {
   it('adds the server tenant prefix when the service registers a line', async () => {

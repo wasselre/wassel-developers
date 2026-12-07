@@ -1,0 +1,16 @@
+{
+  "label": "recorded from a real DuoPlus cloud phone; personal data removed",
+  "screen": "link_scanner",
+  "recordedOn": "2026-12-06",
+  "device": "DuoPlus cloud phone sCNkG, Android 15, English (en-GB), DataImpulse Saudi proxy",
+  "whatsappBusiness": "2.26.45.80, fresh install",
+  "reachedBy": "run 6: Link a device again",
+  "removed": "phone numbers masked, Arabic names and addresses replaced, chat rows dropped",
+  "answer": {
+    "success": true,
+    "lang": "en",
+    "current_app": "com.whatsapp.w4b",
+    "result_text": "",
+    "message": "Current screen interactive elements:\n\n[Buttons]\n  - [Back] (ImageButton) id:com.whatsapp.w4b:id/wds_toolbar_nav_button [clickable]\n  - \"OK\" (Button) id:com.whatsapp.w4b:id/ok [clickable]\n\n[Clickable Texts]\n  - \"Link with phone number instead\" (TextView) id:com.whatsapp.w4b:id/bottom_banner [clickable]\n\n[Text Information]\n  - \"Scan QR code\" (TextView)\n  - \"To use WhatsApp Web, go to web.whatsapp.com on you...\" (TextView) id:com.whatsapp.w4b:id/hint\n"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "label": "recorded from a real DuoPlus cloud phone; personal data removed",
+  "screen": "business_details",
+  "recordedOn": "2026-12-06",
+  "device": "DuoPlus cloud phone sCNkG, Android 15, English (en-GB), DataImpulse Saudi proxy",
+  "whatsappBusiness": "2.26.45.80, fresh install",
+  "reachedBy": "run 6: Next on the business name",
+  "removed": "phone numbers masked, Arabic names and addresses replaced, chat rows dropped",
+  "answer": {
+    "success": true,
+    "lang": "en",
+    "current_app": "com.whatsapp.w4b",
+    "result_text": "",
+    "message": "Current screen interactive elements:\n\n[Other Elements]\n  - (no text) (ComposeView) [clickable]\n  - [Other business] (CheckBox) [clickable]\n  - [Vehicle service] (CheckBox) [clickable]\n  - [Apparel & clothing] (CheckBox) [clickable]\n  - [Arts & entertainment] (CheckBox) [clickable]\n  - [Beauty, cosmetic & personal care] (CheckBox) [clickable]\n  - [Education] (CheckBox) [clickable]\n  - [Event planner] (CheckBox) [clickable]\n  - [Finance] (CheckBox) [clickable]\n  - [Supermarket/convenience store] (CheckBox) [clickable]\n  - (no text) (View) [clickable]\n  - (no text) (View) id:next_button [clickable]\n  - (no text) (View) [clickable]\n\n[Text Information]\n  - \"Select your business category\" (TextView)\n  - \"Choose up to 3 categories to show on your business...\" (TextView)\n  - \"See more categories\" (TextView)\n  - \"Next\" (TextView)\n"
+  }
+}

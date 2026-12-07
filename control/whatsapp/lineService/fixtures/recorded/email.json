@@ -1,0 +1,16 @@
+{
+  "label": "recorded from a real DuoPlus cloud phone; personal data removed",
+  "screen": "email",
+  "recordedOn": "2026-12-06",
+  "device": "DuoPlus cloud phone sCNkG, Android 15, English (en-GB), DataImpulse Saudi proxy",
+  "whatsappBusiness": "2.26.45.80, fresh install",
+  "reachedBy": "run 6: Done on the profile preview",
+  "removed": "phone numbers masked, Arabic names and addresses replaced, chat rows dropped",
+  "answer": {
+    "success": true,
+    "lang": "en",
+    "current_app": "com.whatsapp.w4b",
+    "result_text": "",
+    "message": "Current screen interactive elements:\n\n[Buttons]\n  - \"Next\" (Button) id:com.whatsapp.w4b:id/register_email_submit [clickable]\n  - \"Skip\" (Button) id:com.whatsapp.w4b:id/register_email_skip [clickable]\n\n[Input Fields]\n  - \"Email\" (EditText) id:com.whatsapp.w4b:id/register_email_text_input [clickable] [long-clickable]\n\n[Images/Icons]\n  - [More options] (ImageView) id:com.whatsapp.w4b:id/menuitem_overflow [clickable] [long-clickable]\n\n[Other Elements]\n  - [Learn more ] (View) [clickable]\n\n[Text Information]\n  - \"Add your email\" (TextView) id:com.whatsapp.w4b:id/toolbar_title_text_v2\n  - \"Email helps us reach you for login, support or acc...\" (TextView) id:com.whatsapp.w4b:id/register_email_description\n"
+  }
+}

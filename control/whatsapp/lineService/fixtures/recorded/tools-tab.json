@@ -1,0 +1,16 @@
+{
+  "label": "recorded from a real DuoPlus cloud phone; personal data removed",
+  "screen": "tools_tab",
+  "recordedOn": "2026-12-06",
+  "device": "DuoPlus cloud phone sCNkG, Android 15, English (en-GB), DataImpulse Saudi proxy",
+  "whatsappBusiness": "2.26.45.80, fresh install",
+  "reachedBy": "run 6: Not now on the catalogue offer",
+  "removed": "phone numbers masked, Arabic names and addresses replaced, chat rows dropped",
+  "answer": {
+    "success": true,
+    "lang": "en",
+    "current_app": "com.whatsapp.w4b",
+    "result_text": "",
+    "message": "Current screen interactive elements:\n\n[Buttons]\n  - [Meta One,Unlock premium features across Meta apps] (Button) id:com.whatsapp.w4b:id/business_tools_meta_one [clickable]\n  - [Catalogue,Show products and services] (Button) id:com.whatsapp.w4b:id/business_settings_catalog_stub [clickable]\n  - [Advertise,Attract new customers with ads that lead...] (Button) id:com.whatsapp.w4b:id/business_tools_row_advertise_on_facebook_stub [clickable]\n\n[Images/Icons]\n  - [More options] (ImageView) id:com.whatsapp.w4b:id/menuitem_overflow [clickable] [long-clickable]\n\n[Other Elements]\n  - (no text) (CardView) id:com.whatsapp.w4b:id/learning_hub_card [clickable]\n  - (no text) (CardView) id:com.whatsapp.w4b:id/learning_hub_card [clickable]\n  - (no text) (CardView) id:com.whatsapp.w4b:id/learning_hub_card [clickable]\n  - [Chats] (FrameLayout) [clickable]\n  - [Calls] (FrameLayout) [clickable]\n  - [Updates] (FrameLayout) [clickable]\n\n[Text Information]\n  - \"How to\" (TextView) id:com.whatsapp.w4b:id/header_textview\n  - \"Build trust with your profile\" (TextView) id:com.whatsapp.w4b:id/learning_hub_card_title\n  - \"Show off your products\" (TextView) id:com.whatsapp.w4b:id/learning_hub_card_title\n  - \"Reach out with status\" (TextView) id:com.whatsapp.w4b:id/learning_hub_card_title\n  - \"Grow your business\" (TextView) id:com.whatsapp.w4b:id/header_textview\n  - \"Meta One\" (TextView) id:com.whatsapp.w4b:id/row_text\n  - \"Unlock premium features across Meta apps\" (TextView) id:com.whatsapp.w4b:id/row_subtext\n  - \"Catalogue\" (TextView) id:com.whatsapp.w4b:id/row_text\n  - \"Show products and services\" (TextView) id:com.whatsapp.w4b:id/row_subtext\n  - \"Advertise\" (TextView) id:com.whatsapp.w4b:id/row_text\n  - \"Attract new customers with ads that lead to WhatsA...\" (TextView) id:com.whatsapp.w4b:id/row_subtext\n  - \"Tools\" (TextView)\n  - \"Chats\" (TextView) id:com.whatsapp.w4b:id/navigation_bar_item_small_label_view\n  - \"Calls\" (TextView) id:com.whatsapp.w4b:id/navigation_bar_item_small_label_view\n  - \"Updates\" (TextView) id:com.whatsapp.w4b:id/navigation_bar_item_small_label_view\n  - \"Tools\" (TextView) id:com.whatsapp.w4b:id/navigation_bar_item_large_label_view\n"
+  }
+}

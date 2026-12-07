@@ -68,3 +68,33 @@ Tested on the recorded screens (`test/recorded-screens.node.mjs`, both menu buil
 
 1. A gateway pairing code to type (a WAHA server).
 2. A first live run of the position tap above (ADB on, the menu open).
+
+## Run 6 and the screens the robot did not know (6 Dec 2026)
+
+A fresh install on phone sCNkG, a real Saudi number, recorded with the robot's own device code (`rec.mjs`, outside the repo). Run 6 registered and linked the line, but about 15 screens and one "Link phone" click were done by hand. Each screen is now a fixture (`fixtures/tools/import-recordings.mjs` made them; numbers masked, Arabic names replaced, chat rows dropped) and the robot handles it:
+
+| Screen (`screens.mjs`) | Fixture | What the robot does |
+|---|---|---|
+| `permission_prompt` (asked again) | `permission.notifications-again` | DON'T ALLOW, here `permission_deny_and_dont_ask_again_button` |
+| `confirm_number` | `confirm-number` | Yes |
+| `missed_call_offer` | `missed-call-offer` | "Verify another way" (never grants call permissions) |
+| `verify_method` | `verify-method`, `verify-method.sms-used` | Receive SMS, Continue, **once**. If the sheet comes back, or SMS says "Try again in …", a person takes over. Run 5 switched method three times in minutes and WhatsApp blocked the login. This sheet used to be misread as `too_many_attempts` |
+| `sms_failed` | `sms-failed` | Hands over (`sms_not_sent`); "Try another way" is never tapped |
+| `login_blocked` | `login-blocked` | Hands over (`whatsapp_login_blocked`); HQ's automatic retry is refused for it |
+| `code_entry` (code sent to the old phone) | `code-entry.other-phone` | Types the client's code; if the screen then asks for another code, the client is asked again (`second_code`) |
+| `allow_access` | `allow-access` | Skip |
+| `restore_backup` | `restore-backup` | Cancel |
+| `profile` | `profile` | Types the company name into `biz_name_field` (no package prefix), `next_button` |
+| `business_details` | `business-category` | Ticks "Other business" once, Next |
+| `business_hours`, `select_hours` | `business-hours`, `select-hours` | Next |
+| `profile_picture`, `find_you`, `description` | same names | Skip (`skip_button`) |
+| `profile_preview` | `profile-preview` | Done (`done_button`) |
+| `email` | `email` | Skip (`register_email_skip`) |
+| `catalogue` | `catalogue` | Not now (`onboarding_decline_button`) |
+| `tools_tab` | `tools-tab` | Counts as home; taps the Chats tab |
+| `link_scanner` | `link-scanner.run6` | "Link with phone number instead" **first**; the OK is never tapped (it asks for the camera) |
+| `camera_permission` | `camera-permission` | Not now (back to Linked devices), then the scanner again |
+| `logging_in` | `logging-in` | Waits |
+| `device_name` | `device-name` | Save (the name is optional) |
+
+Outside the phone: the company now creates the gateway session itself when the order reaches `linking` (no "Link phone" click), and "already live" is success (the company moves the order to live when the gateway reports WORKING, often before the robot reports `checking_number`).

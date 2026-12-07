@@ -3,8 +3,9 @@
 //   phone_ready → (enter number) → number_sent → waiting_for_code
 //   code from the client's app → code_checking → (type code) → registered | pin_needed | wrong_code | code_expired
 //   PIN from the client's app → code_checking → (type PIN) → registered | pin_needed (wrong PIN)
-//   registered → (profile) → linking → (Linked devices + gateway pairing code) → checking_number
-//   The company's gateway then reports WORKING and the company moves the order to live by itself.
+//   registered → (profile) → linking → (Linked devices + gateway pairing code) → checking_number → live
+//   The company's gateway reports WORKING and the company moves the order to live by itself, often before the robot
+//   says checking_number. "Already live" is success: Control's own order row is then set to live too (markLive).
 //
 // Whenever a step cannot finish, the order is handed to a Wassel person: the line service queue becomes
 // `assisted` (so the company is told `code_entry: person` and the client's screen says a Wassel person will
@@ -14,6 +15,10 @@ import { runStep } from './runner.mjs';
 export const MAX_WRONG_CODES = 3;
 /** WhatsApp locks a number after repeated wrong two-step PINs, so the second wrong PIN goes to a person. */
 export const MAX_WRONG_PINS = 2;
+/** An expired code is sent again once; a second expiry goes to a person (no rapid re-requests). */
+export const MAX_RESENDS = 1;
+/** Hand-over reasons a robot never retries by itself (HQ's "retry automatically" is refused for them). */
+export const NEVER_RETRY = new Set(['whatsapp_login_blocked']);
 
 /** The reason the company stores and the client's screen reads: `automation:<step>:<why>`. */
 export function helpReason(step, reason) {
@@ -38,7 +43,14 @@ export async function handOver({ order, step, result, saveHelp, advanceOrder, no
   return { status: 'needs_help', help };
 }
 
+/** Log the phone's proxy exit (IP, city, region only) before a step. Never stops the step. */
+async function logExit(context, step) {
+  if (typeof context.logExit !== 'function') return;
+  try { await context.logExit(context.order, step); } catch { /* a log line only */ }
+}
+
 async function stepOrHelp(context, step, input) {
+  await logExit(context, step);
   const result = await runStep(context.device, step, input, context.runOptions);
   if (result.status === 'needs_help') return { help: await handOver({ ...context, step, result }) };
   return { result };
@@ -50,6 +62,10 @@ async function stepOrHelp(context, step, input) {
  */
 export async function automateRetry(context, step) {
   const { order, advanceOrder } = context;
+  // WhatsApp blocked this number's login: trying again is what got it blocked.
+  if (NEVER_RETRY.has(order.automation?.help?.reason)) {
+    return handOver({ ...context, step: step ?? 'retry', result: { reason: 'retry_not_possible', screen: order.automation?.help?.screen ?? null } });
+  }
   if (step === 'enter_number') return automateNumber(context);
   // After three wrong codes or two wrong PINs the counts start again, here and in the company's order.
   const reset = context.retryReason === 'three_wrong_codes' || context.retryReason === 'wrong_pins';
@@ -92,7 +108,41 @@ export async function automateAfterRegistration(context) {
     await advanceOrder(order, 'number_banned', { reason: 'number_banned' });
     return { status: 'number_banned' };
   }
-  await advanceOrder(order, 'checking_number', {});
+  return finishLinked(context);
+}
+
+/** The company's order state from a callback answer, when it gave one. */
+function companyStateOf(answer) {
+  const state = answer?.companyState ?? answer?.order?.state;
+  return typeof state === 'string' ? state : null;
+}
+
+/**
+ * The line is linked. Tell the company checking_number; it moves the order to live by itself once the gateway reports
+ * WORKING, sometimes before this call, so an answer that the order is live, or a refusal followed by a read that says
+ * live, is success. Then Control's own order is set to live (`markLive`). If the company is not live yet, the
+ * `live` timer job (syncLiveOrders) finishes it later.
+ */
+export async function finishLinked(context) {
+  const { order, advanceOrder } = context;
+  let state = null;
+  try {
+    state = companyStateOf(await advanceOrder(order, 'checking_number', {}));
+  } catch (error) {
+    state = typeof context.companyState === 'function' ? await context.companyState(order).catch(() => null) : null;
+    if (state !== 'live') throw error;
+  }
+  if (state !== 'live' && typeof context.companyState === 'function') {
+    const tries = Number.isSafeInteger(context.liveChecks) ? context.liveChecks : 3;
+    for (let check = 1; check <= tries && state !== 'live'; check += 1) {
+      if (typeof context.device?.wait === 'function') await context.device.wait(context.liveCheckMs ?? 10_000);
+      state = await context.companyState(order).catch(() => null);
+    }
+  }
+  if (state === 'live') {
+    if (typeof context.markLive === 'function') await context.markLive(order);
+    return { status: 'live' };
+  }
   return { status: 'checking_number' };
 }
 
@@ -112,6 +162,10 @@ export async function automateSecret(context, action, secret) {
     case 'pin_needed':
       await advanceOrder(order, 'pin_needed', {});
       return { status: 'pin_needed' };
+    case 'second_code':
+      // WhatsApp took the code (or PIN) and asks for another one: the client's screen asks again.
+      await advanceOrder(order, 'waiting_for_code', { reason: 'second_code' });
+      return { status: 'waiting_for_code', secondCode: true };
     case 'wrong_pin': {
       const count = (context.wrongPins ?? 0) + 1;
       if (typeof context.saveWrongPins === 'function') await context.saveWrongPins(order, count);
@@ -130,6 +184,9 @@ export async function automateSecret(context, action, secret) {
       return { status: 'waiting_for_code', wrongCodes: count };
     }
     case 'code_expired': {
+      const resends = Number(order.automation?.resends ?? 0) || 0;
+      if (resends >= MAX_RESENDS) return handOver({ ...context, step, result: { reason: 'code_expired_again', screen: 'code_entry' } });
+      if (typeof context.saveResends === 'function') await context.saveResends(order, resends + 1);
       await advanceOrder(order, 'code_expired', { reason: 'code_expired' });
       const resend = await stepOrHelp(context, 'resend_code', {});
       if (resend.help) return resend.help;

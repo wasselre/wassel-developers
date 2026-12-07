@@ -112,6 +112,7 @@ before(async () => {
     '20261116300000_whatsapp_caps.sql',
     '20261128120000_cloud_signup_company_key.sql',
     '20261129120000_line_service_timers.sql',
+    '20261207120000_line_service_live_keepalive.sql',
   ]) {
     await pg.exec(readFileSync(new URL(`../../migrations/${name}`, import.meta.url), 'utf8'));
   }
@@ -126,6 +127,7 @@ beforeEach(async () => {
   logs = [];
   await pg.exec(`
     DELETE FROM public.wa_line_probe_state;
+    DELETE FROM public.wa_keepalive_state;
     DELETE FROM public.wa_caps_outbox;
     DELETE FROM public.wa_ops_alerts;
     DELETE FROM public.wa_line_service_events;
@@ -323,7 +325,10 @@ test('automatic company: the create starts the robot once, in the background, an
   assert.equal(init.images[0].image_id, reserved[0].duoplus_id);
   // The phone keeps its brand and model: read from cloudPhone/info before and after initProxy.
   assert.deepEqual([init.images[0].brand, init.images[0].model], ['samsung', 'SM-S9180']);
-  assert.equal(calls.filter((call) => call.url.endsWith('/cloudPhone/info')).length, 2);
+  // Two reads around initProxy, and a third for the proxy-exit log before the number step (7 Dec 2026).
+  assert.equal(calls.filter((call) => call.url.endsWith('/cloudPhone/info')).length, 3);
+  const exits = await q("SELECT detail FROM public.wa_line_service_events WHERE kind = 'proxy_exit'");
+  assert.deepEqual(exits.map((row) => row.detail.step), ['enter_number']);
   assert.equal(order.automation.proxy.port, 11000);
   assert.equal(JSON.stringify([order, await q('SELECT * FROM public.wa_line_service_events'), logs]).includes(PROXY_PASSWORD), false);
 });
@@ -487,6 +492,49 @@ test('retries need automation, usage needs DataImpulse credentials; both refuse 
   assert.deepEqual(await json(await handleLineOrders(timerRequest('retries'), deps(env))), { status: 503, body: { error: 'automation off', job: 'retries' } });
   assert.deepEqual(await json(await handleLineOrders(timerRequest('usage'), deps(env))), { status: 503, body: { error: 'not configured', job: 'usage' } });
   assert.equal(calls.length, 0);
+});
+
+test('live timer: an order the company already has live is closed here too, its phone in use (the 510f50f2 case)', async () => {
+  const [linking] = await q(`INSERT INTO public.wa_line_service_orders(company, company_order_id, kind, phone_e164, queue, checklist, callback_origin, callback_key_secret_name, state)
+    VALUES ('alpha', $1, 'wassel', $2, 'assisted', '[]'::jsonb, $3, 'line_service/alpha', 'linking') RETURNING id`, [ORDER, PHONE, ALPHA]);
+  const [phone] = await q(`INSERT INTO public.wa_phones(duoplus_id, state, power_status, line_order_id) VALUES ('D-9', 'reserved', 'on', $1) RETURNING id`, [linking.id]);
+  await q('UPDATE public.wa_line_service_orders SET phone = $2 WHERE id = $1', [linking.id, phone.id]);
+  const asked = [];
+  routes[`${ALPHA}/api/whatsapp/line-order-callback`] = (_url, init) => {
+    const valid = verifyWasselSignature({ rawBody: init.body, timestamp: init.headers['x-wassel-timestamp'], signature: init.headers['x-wassel-signature'], secret: KEY, now });
+    if (!valid) return new Response('bad signature', { status: 401 });
+    const body = JSON.parse(init.body);
+    asked.push(body.action);
+    return Response.json({ state: body.order_id === ORDER ? 'live' : 'linking' });
+  };
+  const env = { LINE_SERVICE_TIMERS: 'live' };
+  assert.deepEqual(await json(await handleLineOrders(timerRequest('live'), deps(env))), { status: 200, body: { ok: true, job: 'live', checked: 1, live: 1 } });
+  assert.deepEqual(asked, ['order_state']);
+  const [order] = await q('SELECT state, queue FROM public.wa_line_service_orders WHERE id = $1', [linking.id]);
+  assert.deepEqual([order.state, order.queue], ['live', 'closed']);
+  assert.equal((await q('SELECT state FROM public.wa_phones WHERE id = $1', [phone.id]))[0].state, 'in_use');
+  // A second run has nothing left to check.
+  assert.deepEqual((await json(await handleLineOrders(timerRequest('live'), deps(env)))).body, { ok: true, job: 'live', checked: 0, live: 0 });
+});
+
+test('keepalive timer: off by default; when HQ enables it, a due phone is powered on within the price ceiling', async () => {
+  const listed = [];
+  routes['https://openapi.duoplus.net/api/v1/cloudPhone/list'] = (_url, init) => { listed.push(JSON.parse(init.body)); return Response.json({ code: 200, data: { list: [{ id: 'D-1', status: 2, adb_status: 0 }] } }); };
+  routes['https://openapi.duoplus.net/api/v1/cloudPhone/powerOn'] = (_url, init) => Response.json({ code: 200, data: { success: JSON.parse(init.body).image_ids, fail: [] } });
+  const env = { LINE_SERVICE_TIMERS: 'keepalive', DUOPLUS_API_KEY: 'synthetic-duoplus-key' };
+  assert.deepEqual(await json(await handleLineOrders(timerRequest('keepalive'), deps({ LINE_SERVICE_TIMERS: 'keepalive' }))), { status: 503, body: { error: 'not configured', job: 'keepalive' } });
+  assert.deepEqual((await json(await handleLineOrders(timerRequest('keepalive'), deps(env)))).body, { ok: true, job: 'keepalive', actions: [] });
+  assert.equal(calls.length, 0);
+
+  await q("INSERT INTO public.control_settings(key, value) VALUES ('line_service_settings', $1)", [JSON.stringify({
+    priceCeilingUsd: 1.2, power_price_ceiling_usd: 1.2, power_unit_price_usd: 1.2, keepalive: { enabled: true, phones: ['D-1'], every_days: 7, window_minutes: 15 },
+  })]);
+  const body = (await json(await handleLineOrders(timerRequest('keepalive'), deps(env)))).body;
+  assert.deepEqual(body.actions, [{ id: 'D-1', type: 'power_on', ok: true }]);
+  assert.equal(calls.filter((call) => call.url.endsWith('/cloudPhone/powerOn')).length, 1);
+  const [state] = await q("SELECT started_at FROM public.wa_keepalive_state WHERE duoplus_id = 'D-1'");
+  assert.ok(state.started_at);
+  assert.equal((await q('SELECT count(*)::int AS n FROM public.wa_provider_audit'))[0].n, 1);
 });
 
 test('lookups: company keys only through the sign-up door, the registry by its exact origin', async () => {

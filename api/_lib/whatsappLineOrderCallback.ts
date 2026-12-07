@@ -1,7 +1,7 @@
 import { jsonError, jsonOk } from './auth.js';
 import { makeServiceClient } from './serviceClient.js';
 import { isWhatsAppLineOrderState } from '../../src/lib/whatsappLineOrders/types.js';
-import { lineOrderPairingCode } from './whatsappLineOrderPairing.js';
+import { ensureLineSession, lineOrderPairingCode, lineOrderState } from './whatsappLineOrderPairing.js';
 import { WhatsAppSetupError } from './whatsappConnection.js';
 import { WahaError } from './whatsappGateway.js';
 import { tenantPrefix } from './whatsappTenant.js';
@@ -84,6 +84,15 @@ export async function handleWhatsAppLineOrderCallback(req: Request): Promise<Res
       return jsonError(500, 'The gateway pairing code could not be requested.');
     }
   }
+  if (input.action === 'order_state') {
+    if (!eventId || eventId.length > 200 || !UUID.test(orderId)) return jsonError(400, 'Invalid order-state request.');
+    try {
+      return Response.json(await lineOrderState(orderId), { headers: { 'Cache-Control': 'no-store' } });
+    } catch (error) {
+      if (error instanceof WhatsAppSetupError) return Response.json({ error: error.message, code: error.code }, { status: error.status });
+      return jsonError(500, 'The order state could not be read.');
+    }
+  }
   if (input.action === 'line_caps') return applyLineCaps(eventId, input);
   if (!eventId || eventId.length > 200 || !UUID.test(orderId) || !isWhatsAppLineOrderState(input.state)) return jsonError(400, 'Invalid callback event.');
   if (!detail || typeof detail !== 'object' || Array.isArray(detail)) return jsonError(400, 'detail must be an object.');
@@ -100,6 +109,16 @@ export async function handleWhatsAppLineOrderCallback(req: Request): Promise<Res
   if (error) {
     const status = error.code === 'WS404' ? 404 : error.code === 'WS422' ? 422 : error.code === 'WS409' ? 409 : 500;
     return jsonError(status, error.message);
+  }
+  // The robot opens Linked devices next: the gateway session is created now, with no "Link phone" click in Settings.
+  // A failure is only logged; the pairing-code request tries again.
+  const order = (data ?? {}) as { state?: unknown; connection_session?: unknown };
+  if (input.state === 'linking' && order.state === 'linking' && typeof order.connection_session === 'string' && order.connection_session) {
+    try {
+      await ensureLineSession(order.connection_session);
+    } catch (sessionError) {
+      console.error('[whatsapp-line-order] the gateway session could not be prepared', orderId, sessionError instanceof Error ? sessionError.message : String(sessionError));
+    }
   }
   // A retry a Wassel person asked for after three wrong codes or two wrong PINs starts the count again.
   if ((input.state === 'waiting_for_code' || input.state === 'pin_needed') && (detail as { reset_attempts?: unknown }).reset_attempts === true) {

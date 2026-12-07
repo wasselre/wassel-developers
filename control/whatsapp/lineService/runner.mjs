@@ -5,11 +5,22 @@
 // is there, act, read the screen again to confirm the change, and give up after three tries. A screen the
 // table in screens.mjs does not know is never tapped blindly: the step returns `needs_help` with the step and
 // the screen, and the line service hands the order to a Wassel person.
-import { CONTROLS, WA_BUSINESS, classify, hasControl, splitE164 } from './screens.mjs';
+//
+// Run 6 (6 Dec 2026) recorded every screen from the number to a linked line; each one is handled below and has a
+// test on its recording (test/recorded-screens.node.mjs, fixtures/recorded/).
+import { CONTROLS, WA_BUSINESS, classify, hasControl, hasNode, splitE164 } from './screens.mjs';
 
 export const STEPS = ['enter_number', 'type_code', 'type_pin', 'set_profile', 'link_device', 'resend_code'];
 const MAX_SAME_SCREEN = 3;
 const MAX_UNKNOWN = 2;
+/** How often the robot asks the company for the gateway's pairing code before a person takes over. */
+export const PAIRING_CODE_TRIES = 3;
+
+/** Screens WhatsApp shows once it accepted the code (or the PIN): the number is registered. */
+export const AFTER_REGISTRATION = Object.freeze([
+  'allow_access', 'restore_backup', 'profile', 'business_details', 'business_hours', 'select_hours', 'profile_picture',
+  'find_you', 'description', 'profile_preview', 'email', 'catalogue', 'backup_setup', 'home', 'tools_tab',
+]);
 
 class Help extends Error {
   constructor(reason, screen) { super(reason); this.reason = reason; this.screen = screen; }
@@ -21,6 +32,21 @@ function digitsOnly(value, length) {
   return text;
 }
 
+const SMS_ROW = /^Receive (new )?SMS$/i;
+
+/** The "Receive SMS" (or, after one SMS, "Receive new SMS") row label on the "Choose how to verify" sheet. */
+export function smsRow(nodes) {
+  return (Array.isArray(nodes) ? nodes : []).find((node) => SMS_ROW.test(node.text)) ?? null;
+}
+
+/** On the "Choose how to verify" sheet: is SMS offered now (and not "Try again in …")? */
+export function smsOffered(nodes) {
+  const index = nodes.findIndex((node) => SMS_ROW.test(node.text));
+  if (index < 0) return false;
+  const detail = nodes[index + 1]?.text ?? '';
+  return !/try again in/i.test(detail);
+}
+
 /**
  * Run one step on a device. Returns
  *   { status: 'done', outcome, trace }      the step reached its goal (outcome names what WhatsApp did);
@@ -28,7 +54,7 @@ function digitsOnly(value, length) {
  * `trace` lists the screens seen, never what was typed.
  */
 export async function runStep(device, step, input = {}, {
-  maxActions = 30,
+  maxActions = 40,
   settleMs = 1500,
   pollMs = 3000,
   pollLimit = 20,
@@ -39,7 +65,7 @@ export async function runStep(device, step, input = {}, {
   let unknown = 0;
   let actions = 0;
   let polls = 0;
-  const state = { typed: false, submitted: false, opened: false };
+  const state = { typed: false, submitted: false, opened: false, methodChosen: false, category: false, cameraRefused: 0, codeScreen: null };
 
   const read = async () => {
     const screen = await device.readScreen();
@@ -64,8 +90,30 @@ export async function runStep(device, step, input = {}, {
     await device.wait(pollMs);
   };
   const dismiss = async (screen) => {
-    if (screen.name === 'permission_prompt') { await tap(screen.nodes, CONTROLS.permissionDeny, CONTROLS.notNow); return true; }
+    if (screen.name === 'permission_prompt') {
+      await tap(screen.nodes, CONTROLS.permissionDeny, CONTROLS.permissionDenyAgain, CONTROLS.notNow);
+      return true;
+    }
     return false;
+  };
+  /**
+   * One verification method only, and only SMS: run 5 switched between missed call, SMS and voice call within
+   * minutes and WhatsApp blocked the login. The sheet is answered once; if it comes back, or SMS is not offered
+   * right now, a person takes over instead of trying another method.
+   */
+  const chooseSms = async (screen) => {
+    if (state.methodChosen) {
+      if (seen.get(screen.name) > MAX_SAME_SCREEN) throw new Help('stuck', screen.name);
+      await device.wait(settleMs);
+      return;
+    }
+    const row = smsRow(screen.nodes);
+    if (!row) throw new Help('verification_method_unavailable', screen.name);
+    if (!smsOffered(screen.nodes)) throw new Help('whatsapp_asks_to_wait', screen.name);
+    actions += 1;
+    await device.tap({ text: row.text });
+    await tap(screen.nodes, CONTROLS.methodContinue);
+    state.methodChosen = true;
   };
 
   try {
@@ -95,8 +143,12 @@ export async function runStep(device, step, input = {}, {
       const visits = (seen.get(screen.name) ?? 0) + 1;
       seen.set(screen.name, visits);
       if (screen.name === 'banned') return { status: 'done', outcome: 'banned', trace };
+      // Never retried and never "Contact Us": a person decides what happens to this number.
+      if (screen.name === 'login_blocked') throw new Help('whatsapp_login_blocked', screen.name);
       if (screen.name === 'update_required') throw new Help('whatsapp_update_required', screen.name);
       if (screen.name === 'too_many_attempts') throw new Help('whatsapp_asks_to_wait', screen.name);
+      // WhatsApp could not send the SMS: no other method is tried (OK / "Try another way" are left for a person).
+      if (screen.name === 'sms_failed') throw new Help('sms_not_sent', screen.name);
       if (await dismiss(screen)) continue;
 
       if (step === 'enter_number') {
@@ -112,35 +164,60 @@ export async function runStep(device, step, input = {}, {
           continue;
         }
         if (screen.name === 'confirm_number') { await tap(screen.nodes, CONTROLS.dialogOk); continue; }
+        if (screen.name === 'missed_call_offer') {
+          if (state.methodChosen) throw new Help('verification_method_unavailable', screen.name);
+          await tap(screen.nodes, CONTROLS.verifyAnotherWay);
+          continue;
+        }
+        if (screen.name === 'verify_method') { await chooseSms(screen); continue; }
         throw new Help('unexpected_screen', screen.name);
       }
 
-      if (step === 'type_code' || step === 'resend_code') {
-        if (step === 'resend_code') {
-          if (screen.name === 'code_entry' && state.submitted) return { status: 'done', outcome: 'code_requested', trace };
-          if (screen.name === 'code_entry' || screen.name === 'code_expired') {
-            if (visits > MAX_SAME_SCREEN) throw new Help('stuck', screen.name);
+      if (step === 'resend_code') {
+        if (screen.name === 'code_entry' && state.submitted) return { status: 'done', outcome: 'code_requested', trace };
+        if (visits > MAX_SAME_SCREEN) throw new Help('stuck', screen.name);
+        if (screen.name === 'code_entry' || screen.name === 'code_expired') {
+          // The old "Resend SMS" link sends at once; the recorded "Didn't receive code?" opens the method sheet.
+          if (hasControl(screen.nodes, CONTROLS.resendSms)) {
             await tap(screen.nodes, CONTROLS.resendSms);
             state.submitted = true;
-            continue;
+          } else {
+            await tap(screen.nodes, CONTROLS.codeHelp);
           }
-          throw new Help('unexpected_screen', screen.name);
+          continue;
         }
+        if (screen.name === 'verify_method') {
+          await chooseSms(screen);
+          state.submitted = true;
+          continue;
+        }
+        throw new Help('unexpected_screen', screen.name);
+      }
+
+      if (step === 'type_code') {
         if (!state.typed) {
           if (screen.name !== 'code_entry') throw new Help('not_on_code_screen', screen.name);
+          state.codeScreen = hasNode(screen.nodes, CONTROLS.otherPhoneCode) ? 'other_phone' : 'sms';
           await type(screen.nodes, CONTROLS.codeInput, code);
           state.typed = true;
           await device.wait(settleMs);
           continue;
         }
-        if (screen.name === 'code_entry') { await poll(); continue; }
+        if (screen.name === 'code_entry') {
+          // WhatsApp accepted the first code and asks for another (e.g. the code sent to the old phone, then SMS):
+          // the code screen changed under us. The client is asked for the second code.
+          const now = hasNode(screen.nodes, CONTROLS.otherPhoneCode) ? 'other_phone' : 'sms';
+          if (now !== state.codeScreen) return { status: 'done', outcome: 'second_code', trace };
+          await poll();
+          continue;
+        }
         if (screen.name === 'code_wrong') {
           if (hasControl(screen.nodes, CONTROLS.dialogOk)) await tap(screen.nodes, CONTROLS.dialogOk);
           return { status: 'done', outcome: 'wrong_code', trace };
         }
         if (screen.name === 'code_expired') return { status: 'done', outcome: 'code_expired', trace };
         if (screen.name === 'pin_entry') return { status: 'done', outcome: 'pin_needed', trace };
-        if (['restore_backup', 'profile', 'business_details', 'backup_setup', 'home'].includes(screen.name)) return { status: 'done', outcome: 'registered', trace };
+        if (AFTER_REGISTRATION.includes(screen.name)) return { status: 'done', outcome: 'registered', trace };
         throw new Help('unexpected_screen', screen.name);
       }
 
@@ -157,32 +234,56 @@ export async function runStep(device, step, input = {}, {
           return { status: 'done', outcome: 'wrong_pin', trace };
         }
         if (screen.name === 'pin_entry') { await poll(); continue; }
-        if (['restore_backup', 'profile', 'business_details', 'backup_setup', 'home'].includes(screen.name)) return { status: 'done', outcome: 'registered', trace };
+        // A second code after the PIN (WhatsApp moved the number from another phone): the client is asked for it.
+        if (screen.name === 'code_entry') return { status: 'done', outcome: 'second_code', trace };
+        if (AFTER_REGISTRATION.includes(screen.name)) return { status: 'done', outcome: 'registered', trace };
         throw new Help('unexpected_screen', screen.name);
       }
 
       if (step === 'set_profile') {
-        if (screen.name === 'home') return { status: 'done', outcome: 'profile_set', trace };
+        if (screen.name === 'home' || screen.name === 'tools_tab') return { status: 'done', outcome: 'profile_set', trace };
         if (visits > MAX_SAME_SCREEN) throw new Help('stuck', screen.name);
-        if (screen.name === 'restore_backup') { await tap(screen.nodes, CONTROLS.skip); continue; }
+        if (screen.name === 'allow_access') { await tap(screen.nodes, CONTROLS.permissionsSkip, CONTROLS.skip); continue; }
+        if (screen.name === 'restore_backup') { await tap(screen.nodes, CONTROLS.restoreCancel, CONTROLS.skip); continue; }
         if (screen.name === 'confirm_number') { await tap(screen.nodes, CONTROLS.dialogOk); continue; }
         if (screen.name === 'profile') {
           const name = String(input.businessName ?? '').trim().slice(0, 25);
-          if (!name) throw new Help('business_name_missing', screen.name);
-          await type(screen.nodes, CONTROLS.businessName, name);
-          await tap(screen.nodes, CONTROLS.next, CONTROLS.nextText);
+          const field = [CONTROLS.businessNameField, CONTROLS.businessName].find((selector) => hasControl(screen.nodes, selector));
+          const filled = field && screen.nodes.some((node) => node.resourceId === field.resourceId && node.text.trim());
+          // A name already on the field (a number that had WhatsApp Business before) is kept when we have none.
+          if (!name && !filled) throw new Help('business_name_missing', screen.name);
+          if (name) await type(screen.nodes, field, name);
+          await tap(screen.nodes, CONTROLS.profileNext, CONTROLS.next, CONTROLS.nextText);
           continue;
         }
-        if (screen.name === 'business_details') { await tap(screen.nodes, CONTROLS.nextText, CONTROLS.skip, CONTROLS.notNow); continue; }
+        if (screen.name === 'business_details') {
+          // Pick "Other business" once (a second tap would untick it), then Next.
+          if (!state.category && hasControl(screen.nodes, CONTROLS.categoryOther)) {
+            await tap(screen.nodes, CONTROLS.categoryOther);
+            state.category = true;
+            continue;
+          }
+          await tap(screen.nodes, CONTROLS.profileNext, CONTROLS.nextText, CONTROLS.skip, CONTROLS.notNow);
+          continue;
+        }
+        if (screen.name === 'business_hours' || screen.name === 'select_hours') { await tap(screen.nodes, CONTROLS.profileNext); continue; }
+        if (['profile_picture', 'find_you', 'description'].includes(screen.name)) { await tap(screen.nodes, CONTROLS.profileSkip); continue; }
+        if (screen.name === 'profile_preview') { await tap(screen.nodes, CONTROLS.profileDone); continue; }
+        if (screen.name === 'email') { await tap(screen.nodes, CONTROLS.emailSkip); continue; }
+        if (screen.name === 'catalogue') { await tap(screen.nodes, CONTROLS.catalogueNotNow); continue; }
         if (screen.name === 'backup_setup') { await tap(screen.nodes, CONTROLS.backupNotNow); continue; }
         throw new Help('unexpected_screen', screen.name);
       }
 
       if (step === 'link_device') {
-        if (state.typed && (screen.name === 'linked_devices' || screen.name === 'home')) return { status: 'done', outcome: 'linked', trace };
-        if (state.typed && screen.name === 'pairing_entry') { await poll(); continue; }
+        if (state.typed && ['linked_devices', 'home', 'tools_tab'].includes(screen.name)) return { status: 'done', outcome: 'linked', trace };
+        if (state.typed && (screen.name === 'pairing_entry' || screen.name === 'logging_in')) { await poll(); continue; }
+        if (screen.name === 'logging_in') { await poll(); continue; }
         if (visits > MAX_SAME_SCREEN) throw new Help('stuck', screen.name);
         if (screen.name === 'backup_setup') { await tap(screen.nodes, CONTROLS.backupNotNow); continue; }
+        if (screen.name === 'email') { await tap(screen.nodes, CONTROLS.emailSkip); continue; }
+        if (screen.name === 'catalogue') { await tap(screen.nodes, CONTROLS.catalogueNotNow); continue; }
+        if (screen.name === 'tools_tab') { await tap(screen.nodes, CONTROLS.chatsTab); continue; }
         if (screen.name === 'home') { await tap(screen.nodes, CONTROLS.moreOptions); continue; }
         // On a DuoPlus phone a menu row tapped as an element opens the menu's middle row (screens.mjs), so the
         // "Linked devices" row is tapped by its position. A device that cannot, or a dump that does not show exactly
@@ -198,20 +299,38 @@ export async function runStep(device, step, input = {}, {
         if (screen.name === 'settings') { await tap(screen.nodes, CONTROLS.settingsLinkedDevices); continue; }
         if (screen.name === 'linked_devices') { await tap(screen.nodes, CONTROLS.linkDevice); continue; }
         if (screen.name === 'link_scanner') {
-          // The camera hint's OK first: recorded, the link under it did not always react while the hint was up.
-          if (hasControl(screen.nodes, CONTROLS.scannerOk)) { await tap(screen.nodes, CONTROLS.scannerOk); continue; }
+          // Recorded 6 Dec 2026: the scanner's OK asks for the camera. "Link with phone number instead" is tapped
+          // first, while the hint is still up; the OK is never tapped.
           await tap(screen.nodes, CONTROLS.linkWithNumber);
           continue;
         }
+        if (screen.name === 'camera_permission') {
+          // Not now goes back to Linked devices, and the robot opens the scanner again (twice at most).
+          state.cameraRefused += 1;
+          if (state.cameraRefused > 2) throw new Help('stuck', screen.name);
+          await tap(screen.nodes, CONTROLS.cameraNotNow, CONTROLS.notNow);
+          continue;
+        }
         if (screen.name === 'confirm_number') { await tap(screen.nodes, CONTROLS.dialogOk); continue; }
+        if (screen.name === 'device_name') {
+          // The name is optional: Save with the field as it is; a second visit goes back instead.
+          if (visits === 1) await tap(screen.nodes, CONTROLS.saveDeviceName);
+          else { actions += 1; await device.back(); }
+          continue;
+        }
         if (screen.name === 'pairing_entry') {
           if (typeof input.getPairingCode !== 'function') throw new Help('pairing_code_unavailable', screen.name);
-          let pairing;
-          try { pairing = await input.getPairingCode(); } catch { throw new Help('pairing_code_unavailable', screen.name); }
+          // The company creates the gateway session when the order reaches `linking`; the gateway may need a few
+          // seconds before it gives a code, so the code is asked for up to three times.
+          let pairing = null;
+          for (let attempt = 1; attempt <= PAIRING_CODE_TRIES && pairing === null; attempt += 1) {
+            try { pairing = await input.getPairingCode(); } catch { pairing = null; }
+            if (pairing === null && attempt < PAIRING_CODE_TRIES) await device.wait(pollMs);
+          }
+          if (pairing === null) throw new Help('pairing_code_unavailable', screen.name);
           const text = String(pairing ?? '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
           if (!/^[0-9A-Z]{8}$/.test(text)) throw new Help('pairing_code_invalid', screen.name);
-          // Eight boxes: the first is tapped, then all eight characters are typed. ASSUMED: WhatsApp moves to
-          // the next box by itself (not recorded; it needs a pairing code from a gateway).
+          // RECORDED 6 Dec 2026: the first box is tapped, then all eight characters are typed; WhatsApp moves on by itself.
           await type(screen.nodes, CONTROLS.pairingFirstBox, text);
           state.typed = true;
           await device.wait(settleMs);

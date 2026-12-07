@@ -104,6 +104,7 @@ beforeAll(async () => {
   await db.exec(readFileSync('supabase/migrations/20261112700000_whatsapp_line_orders.sql', 'utf8'));
   await db.exec(readFileSync('supabase/migrations/20261112700100_whatsapp_usage.sql', 'utf8'));
   await db.exec(readFileSync('supabase/migrations/20261112700300_whatsapp_line_failure_kind.sql', 'utf8'));
+  await db.exec(readFileSync('supabase/migrations/20261207130000_whatsapp_line_order_live_success.sql', 'utf8'));
   const workspace = await scalar<string>(`select id from app_workspaces where kind='technical'`);
   const role = await scalar<string>(`select r.id from app_workspace_roles r where r.workspace_id=$1 and r.key='admin'`, [workspace]);
   await as(PEOPLE.owner, async () => {
@@ -250,6 +251,30 @@ describe('WhatsApp line orders on the real migrations', () => {
     current = await advance(current, 'code_expired', 'expired');
     expect(current.state).toBe('code_expired');
     expect((await advance(current, 'waiting_for_code', 'new-code')).state).toBe('waiting_for_code');
+  });
+
+  it('answers a late registered, linking or checking_number on a live order with the live order (7 Dec 2026)', async () => {
+    let current = await toCodeChecking(await create());
+    current = await advance(current, 'registered', 'late-registered');
+    current = await advance(current, 'linking', 'late-linking');
+    current = await advance(current, 'checking_number', 'late-checking');
+    current = await advance(current, 'live', 'gateway-working');
+    for (const state of ['checking_number', 'linking', 'registered']) {
+      const answer = await advance(current, state, `robot-${state}`);
+      expect(answer.state).toBe('live');
+    }
+    const events = await q<{ event_id: string; state: string }>('select event_id, state from app_whatsapp_line_order_events where order_id=$1 and event_id like $2 order by event_id', [current.id, 'robot-%']);
+    expect(events.map((row) => row.state)).toEqual(['live', 'live', 'live']);
+    // Earlier states are still refused on a live order.
+    await expect(advance(current, 'waiting_for_code', 'too-late')).rejects.toThrow(/Invalid WhatsApp line-order transition/);
+  });
+
+  it('asks the client again when WhatsApp wants a second code after the first one', async () => {
+    const current = await toCodeChecking(await create());
+    const again = await advance(current, 'waiting_for_code', 'second-code', { reason: 'second_code' });
+    expect(again.state).toBe('waiting_for_code');
+    expect(again.attempts).toBe(0);
+    expect((await advance(again, 'code_checking', 'second-code-typed')).state).toBe('code_checking');
   });
 
   it('allows only the service role to advance, even for a system owner', async () => {

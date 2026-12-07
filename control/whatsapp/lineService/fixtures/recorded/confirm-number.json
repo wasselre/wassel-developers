@@ -1,0 +1,16 @@
+{
+  "label": "recorded from a real DuoPlus cloud phone; personal data removed",
+  "screen": "confirm_number",
+  "recordedOn": "2026-12-06",
+  "device": "DuoPlus cloud phone sCNkG, Android 15, English (en-GB), DataImpulse Saudi proxy",
+  "whatsappBusiness": "2.26.45.80, fresh install",
+  "reachedBy": "run 4: Next on the number screen",
+  "removed": "phone numbers masked, Arabic names and addresses replaced, chat rows dropped",
+  "answer": {
+    "success": true,
+    "lang": "en",
+    "current_app": "com.whatsapp.w4b",
+    "result_text": "",
+    "message": "Current screen interactive elements:\n\n[Buttons]\n  - \"Edit\" (Button) id:android:id/button2 [clickable]\n  - \"Yes\" (Button) id:android:id/button1 [clickable]\n\n[Text Information]\n  - \"Is this the correct number?\" (TextView) id:com.whatsapp.w4b:id/phone_number_confirmation_text_view\n  - \"+966 5x xxx xxxx\" (TextView) id:com.whatsapp.w4b:id/confirm_phone_number_text_view\n"
+  }
+}

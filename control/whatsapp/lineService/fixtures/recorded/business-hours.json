@@ -1,0 +1,16 @@
+{
+  "label": "recorded from a real DuoPlus cloud phone; personal data removed",
+  "screen": "business_hours",
+  "recordedOn": "2026-12-06",
+  "device": "DuoPlus cloud phone sCNkG, Android 15, English (en-GB), DataImpulse Saudi proxy",
+  "whatsappBusiness": "2.26.45.80, fresh install",
+  "reachedBy": "run 6: \"Other business\" and Next",
+  "removed": "phone numbers masked, Arabic names and addresses replaced, chat rows dropped",
+  "answer": {
+    "success": true,
+    "lang": "en",
+    "current_app": "com.whatsapp.w4b",
+    "result_text": "",
+    "message": "Current screen interactive elements:\n\n[Other Elements]\n  - (no text) (ComposeView) [clickable]\n  - (no text) (View) [clickable]\n  - (no text) (View) [clickable]\n  - (no text) (View) id:next_button [clickable]\n  - (no text) (View) [clickable]\n\n[Text Information]\n  - \"Add your business hours\" (TextView)\n  - \"Let customers know when you open and close each da...\" (TextView)\n  - \"Open for selected hours\" (TextView)\n  - \"Always open\" (TextView)\n  - \"Appointments only\" (TextView)\n  - \"Next\" (TextView)\n"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "label": "recorded from a real DuoPlus cloud phone; personal data removed",
+  "screen": "restore_backup",
+  "recordedOn": "2026-12-06",
+  "device": "DuoPlus cloud phone sCNkG, Android 15, English (en-GB), DataImpulse Saudi proxy",
+  "whatsappBusiness": "2.26.45.80, fresh install",
+  "reachedBy": "run 6: Skip on \"Allow access\"",
+  "removed": "phone numbers masked, Arabic names and addresses replaced, chat rows dropped",
+  "answer": {
+    "success": true,
+    "lang": "en",
+    "current_app": "com.whatsapp.w4b",
+    "result_text": "",
+    "message": "Current screen interactive elements:\n\n[Buttons]\n  - \"Cancel\" (Button) id:com.whatsapp.w4b:id/cancel [clickable]\n  - \"Continue\" (Button) id:com.whatsapp.w4b:id/submit [clickable]\n\n[Text Information]\n  - \"Restore a backup\" (TextView) id:com.whatsapp.w4b:id/permission_title\n  - \"To find and restore your backup from Google storag...\" (TextView) id:com.whatsapp.w4b:id/permission_message\n"
+  }
+}

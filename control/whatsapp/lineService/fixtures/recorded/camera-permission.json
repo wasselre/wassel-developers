@@ -1,0 +1,16 @@
+{
+  "label": "recorded from a real DuoPlus cloud phone; personal data removed",
+  "screen": "camera_permission",
+  "recordedOn": "2026-12-06",
+  "device": "DuoPlus cloud phone sCNkG, Android 15, English (en-GB), DataImpulse Saudi proxy",
+  "whatsappBusiness": "2.26.45.80, fresh install",
+  "reachedBy": "run 6: OK on the scanner hint",
+  "removed": "phone numbers masked, Arabic names and addresses replaced, chat rows dropped",
+  "answer": {
+    "success": true,
+    "lang": "en",
+    "current_app": "com.whatsapp.w4b",
+    "result_text": "",
+    "message": "Current screen interactive elements:\n\n[Buttons]\n  - \"Not now\" (Button) id:com.whatsapp.w4b:id/cancel [clickable]\n  - \"Continue\" (Button) id:com.whatsapp.w4b:id/submit [clickable]\n\n[Text Information]\n  - \"To link a device to WhatsApp Business, allow acces...\" (TextView) id:com.whatsapp.w4b:id/permission_message\n"
+  }
+}

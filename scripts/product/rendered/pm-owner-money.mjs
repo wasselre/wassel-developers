@@ -379,12 +379,14 @@ async function openMonthClose(page, origin, width, lang, query = '', via = proce
   } else {
     await open(page, origin, width, `?screen=finance&lang=${lang}${query}`);
     await ready(page);
-    // Owner-approved map (6 Dec): Property finance has four tabs and opens on «الملاك». (On a phone some sit behind More.)
+    // Owner-approved map (6 Dec) with P13.S1.6 (7 Dec): Property finance opens on an overview, and its four sections are
+    // the header's view switch.
     if (width >= 1000 && !query) {
-      const names = [w('Owners', 'الملاك'), w('Bills', 'الفواتير'), w('Months', 'الشهور'), w('Ledgers', 'الدفاتر')];
-      if (await page.getByRole('tab').count() !== 4) throw new Error(`pm-finance-tabs-${width}-${lang}: PM-FINANCE-TABS-1 expected four tabs`);
+      const names = [w('Overview', 'نظرة عامة'), w('Owners', 'الملاك'), w('Bills', 'الفواتير'), w('Months', 'الشهور'), w('Ledgers', 'الدفاتر')];
+      if (await page.getByRole('tab').count() !== 5) throw new Error(`pm-finance-tabs-${width}-${lang}: PM-FINANCE-TABS-1 expected the overview and four sections`);
       for (const name of names) if (await page.getByRole('tab', { name, exact: true }).count() !== 1) throw new Error(`pm-finance-tabs-${width}-${lang}: PM-FINANCE-TABS-1 no «${name}» tab`);
       if (await page.getByRole('tab', { name: names[0], exact: true }).getAttribute('aria-selected') !== 'true') throw new Error(`pm-finance-tabs-${width}-${lang}: PM-FINANCE-TABS-1 does not open on «${names[0]}»`);
+      if (await page.locator('.pm-money__head').getByRole('tablist').count() !== 1) throw new Error(`pm-finance-tabs-${width}-${lang}: PM-FINANCE-TABS-1 the view switch is not in the header row`);
     }
     // On a phone the page's other actions sit behind «إجراءات أخرى» / More actions.
     const action = page.getByRole('button', { name: w('Close a month', 'إقفال شهر'), exact: true });

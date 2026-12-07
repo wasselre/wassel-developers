@@ -2,9 +2,10 @@ import type {Row} from '@/lib/propertyManagement/api';
 import {FEE_BASIS,STATUS,word} from '@/lib/propertyManagement/labels';
 import {sar,percent} from '@/lib/commerce/format';
 import {PmCard,pmDay,usePmText} from './standardPm';
+import './Agreements.css';
 /** The exact selected row stays visible while its approval or rejection is confirmed. */
 export function AgreementTermFacts({term}:{term:Row}){
- const {t,isAr,language}=usePmText();return <div data-pm-selected-terms={String(term.id)}><PmCard title={t('الشروط التي تراجعها لهذا الإجراء','Terms reviewed for this action')}><dl className="pm-standard__form">{[
+ const {t,isAr,language}=usePmText();return <div data-pm-selected-terms={String(term.id)}><PmCard title={t('الشروط التي تراجعها لهذا الإجراء','Terms reviewed for this action')}><dl className="agr-facts">{[
  [t('تبدأ من','Starting'),pmDay(term.effective_from,language)],
  [t('طريقة الأتعاب','Fee basis'),word(FEE_BASIS,String(term.fee_basis),isAr)],
  [t('الأتعاب','Fee'),term.fee_basis==='percent_of_collected'?percent(term.fee_percent,isAr):term.fee_basis==='fixed_monthly'?sar(term.fee_fixed,isAr):word(FEE_BASIS,'none',isAr)],

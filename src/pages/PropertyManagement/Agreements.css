@@ -1,0 +1,38 @@
+/*
+ * Management agreements: the record and the editor in the look of the contract request (owner feedback 6 Dec 2026).
+ * The record reuses the request record's header, steps and timeline (ContractRequestRecord.css) and the form reuses
+ * the request form's sections and 12-column grid (ContractRequestEditor.css); this file adds what agreements alone
+ * need. Standard tokens only (B1, B3, B4).
+ */
+.agr-facts { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:var(--standard-space-8); margin:0; }
+.agr-facts > div { display:grid; gap:2px; align-content:start; min-width:0; padding:var(--standard-space-8) var(--standard-space-12); border-radius:var(--standard-radius-12); background:var(--standard-cream); }
+.agr-facts dt { font-size:var(--standard-text-14); color:var(--standard-earth); }
+.agr-facts dd { margin:0; font-size:var(--standard-text-16); font-weight:var(--standard-weight-bold); color:var(--standard-shade); overflow-wrap:anywhere; }
+.agr-facts__from { margin:0; font-size:var(--standard-text-14); color:var(--standard-earth); }
+.agr-units strong { font-size:var(--standard-text-16); overflow-wrap:anywhere; }
+.agr-units .crr-papers__words { padding-top:2px; }
+
+/* Legal's reviews, compact: one block per version with its state, who sent it and when; older ones fold away. */
+.agr-reviews { display:grid; gap:var(--standard-space-12); min-width:0; }
+.agr-review { display:grid; gap:var(--standard-space-8); min-width:0; padding:var(--standard-space-12) var(--standard-space-16); border:1px solid var(--standard-border-14); border-radius:var(--standard-radius-12); background:var(--standard-white); }
+.agr-review__head { display:flex; flex-wrap:wrap; align-items:center; gap:var(--standard-space-8); margin:0; min-width:0; }
+.agr-review__head strong { font-size:var(--standard-text-16); }
+.agr-review__outcome { font-size:var(--standard-text-14); font-weight:var(--standard-weight-bold); color:var(--standard-shade); }
+.agr-review__meta { margin:0; font-size:var(--standard-text-14); color:var(--standard-earth); overflow-wrap:anywhere; }
+.agr-review__text { margin:0; padding:var(--standard-space-8) var(--standard-space-12); border-radius:var(--standard-radius-12); background:var(--standard-cream); font-size:var(--standard-text-16); overflow-wrap:anywhere; }
+.agr-review .pm-standard__actions { margin:0; }
+
+/* The editor: the units as a grid of ticks instead of one long column. */
+.agr-units-pick { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--standard-space-4) var(--standard-space-16); min-width:0; }
+.agr-units-pick > * { min-width:0; }
+.agr-owner-add { display:flex; align-items:center; min-height:56px; }
+
+@media (max-width:1099px) {
+  .agr-facts { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .agr-units-pick { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media (max-width:767px) {
+  .agr-units-pick { grid-template-columns:minmax(0,1fr); }
+  .agr-owner-add { min-height:0; }
+}
+.agr-count { display:inline-flex; align-items:center; justify-content:center; min-width:36px; height:28px; padding:0 var(--standard-space-8); box-sizing:border-box; border-radius:999px; background:var(--standard-cream); border:1px solid var(--standard-border-14); font-size:var(--standard-text-14); font-weight:var(--standard-weight-bold); color:var(--standard-shade); }

@@ -64,6 +64,8 @@ type LayerKind = 'picker' | 'replace';
 
 interface OverlayLayer {
   id: string;
+  /** The layer this one was opened from (a picker inside a picker's sheet): it stays open underneath (RV6-2, 390). */
+  parentId: string | null;
   title: string;
   kind: LayerKind;
   onClose: () => void;
@@ -74,6 +76,8 @@ interface OverlayLayer {
 interface OverlayContextValue {
   open: boolean;
   activeLayerId: string | null;
+  /** Every open layer, bottom first; the last is the one shown. */
+  layerIds: readonly string[];
   bodyElement: HTMLDivElement | null;
   actionsElement: HTMLDivElement | null;
   openLayer: (layer: OverlayLayer) => () => void;
@@ -81,6 +85,9 @@ interface OverlayContextValue {
 }
 
 const OverlayContext = createContext<OverlayContextValue | null>(null);
+/** The embedded layer whose content is being drawn, so a layer opened inside it stacks on it instead of replacing it. */
+const OverlayLayerParentContext = createContext<string | null>(null);
+export const OverlayLayerParent = OverlayLayerParentContext.Provider;
 let openOverlayCount = 0;
 
 export function useOverlayContext() {
@@ -107,10 +114,14 @@ export function useOverlayLayer({
   closeDisabledReason,
 }: EmbeddedLayerOptions) {
   const overlay = useOverlayContext();
+  const parentId = useContext(OverlayLayerParentContext);
   const id = useId();
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   const active = enabled && open && overlay?.activeLayerId === id;
+  // Open but covered by a layer opened from it: its content stays mounted (hidden), so the covering picker keeps its
+  // place and the short form underneath keeps what was typed.
+  const mounted = enabled && open && Boolean(overlay?.layerIds.includes(id));
   const openLayer = overlay?.openLayer;
   const updateLayer = overlay?.updateLayer;
   const parentOpen = overlay?.open ?? false;
@@ -119,13 +130,14 @@ export function useOverlayLayer({
     if (!open || !enabled || !parentOpen || !openLayer) return;
     return openLayer({
       id,
+      parentId,
       title,
       kind,
       onClose: () => closeRef.current(),
       closeBlocked,
       closeDisabledReason,
     });
-  }, [enabled, id, kind, open, openLayer, parentOpen, title]);
+  }, [enabled, id, kind, open, openLayer, parentId, parentOpen, title]);
 
   useLayoutEffect(() => {
     if (!open || !enabled || !parentOpen || !updateLayer) return;
@@ -137,8 +149,8 @@ export function useOverlayLayer({
     const body = overlay.bodyElement;
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const actions = overlay.actionsElement;
-    const initial = body.querySelector<HTMLElement>('[data-overlay-initial-focus], [data-picker-initial-focus]')
-      ?? actions?.querySelector<HTMLElement>('[data-overlay-initial-focus]')
+    const initial = shown(body.querySelectorAll<HTMLElement>('[data-overlay-initial-focus], [data-picker-initial-focus]'))
+      ?? shown(actions?.querySelectorAll<HTMLElement>('[data-overlay-initial-focus]'))
       ?? safeInitialControl(body)
       ?? (actions ? safeInitialControl(actions) : null);
     initial?.focus({ preventScroll: true });
@@ -151,7 +163,9 @@ export function useOverlayLayer({
 
   if (!overlay || !enabled || !parentOpen) return null;
   return {
+    id,
     active,
+    mounted,
     bodyElement: overlay.bodyElement,
     actionsElement: overlay.actionsElement,
   };
@@ -159,11 +173,16 @@ export function useOverlayLayer({
 
 const DANGER = '[data-tone="danger"]';
 
+/** The first element not inside a covered (hidden) layer. */
+function shown(elements: NodeListOf<HTMLElement> | undefined) {
+  return elements ? [...elements].find((element) => !element.closest('[hidden]')) ?? null : null;
+}
+
 /** The first control that is safe to focus on opening: never a danger button, so Enter cannot act at once. */
 function safeInitialControl(container: HTMLElement) {
   return [...container.querySelectorAll<HTMLElement>(
     'input:not([disabled]), button:not([disabled]), select:not([disabled]), textarea:not([disabled]), [contenteditable="true"]',
-  )].find((element) => !element.matches(DANGER) && element.getAttribute('aria-hidden') !== 'true') ?? null;
+  )].find((element) => !element.matches(DANGER) && element.getAttribute('aria-hidden') !== 'true' && !element.closest('[hidden]')) ?? null;
 }
 
 function focusableElements(surface: HTMLElement) {
@@ -254,9 +273,12 @@ export function Overlay({
   const claimedRef = useRef(false);
   const surfaceRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
-  const [activeLayer, setActiveLayer] = useState<OverlayLayer | null>(null);
+  const [layers, setLayers] = useState<OverlayLayer[]>([]);
+  const activeLayer = layers.length ? layers[layers.length - 1]! : null;
   const activeLayerRef = useRef<OverlayLayer | null>(null);
   activeLayerRef.current = activeLayer;
+  const layersRef = useRef<OverlayLayer[]>(layers);
+  layersRef.current = layers;
   const [bodyElement, setBodyElement] = useState<HTMLDivElement | null>(null);
   const [actionsElement, setActionsElement] = useState<HTMLDivElement | null>(null);
   const dismissRef = useRef<() => void>(() => undefined);
@@ -264,28 +286,49 @@ export function Overlay({
   suspendRef.current = suspend;
   const resumeFocusRef = useRef<HTMLElement | null>(null);
 
+  // A layer opened from an open layer stacks on it; any other layer replaces what is open (closing it, unless its close
+  // is blocked), as one picker at a time did before.
   const openLayer = useCallback((next: OverlayLayer) => {
-    const current = activeLayerRef.current;
-    if (current && current.id !== next.id && !current.closeBlocked) current.onClose();
-    setActiveLayer(next);
-    return () => setActiveLayer((currentLayer) => currentLayer?.id === next.id ? null : currentLayer);
+    const current = layersRef.current;
+    const at = current.findIndex((layer) => layer.id === next.id);
+    const parentAt = next.parentId ? current.findIndex((layer) => layer.id === next.parentId) : -1;
+    const keep = at >= 0 ? at : parentAt + 1;
+    for (const layer of current.slice(keep)) {
+      if (layer.id !== next.id && !layer.closeBlocked) layer.onClose();
+    }
+    const stack = [...current.slice(0, keep), next];
+    layersRef.current = stack;
+    setLayers(stack);
+    return () => setLayers((open) => {
+      const left = open.filter((layer) => layer.id !== next.id);
+      layersRef.current = left;
+      return left.length === open.length ? open : left;
+    });
   }, []);
 
   const updateLayer = useCallback((id: string, blocked: boolean, reason?: string) => {
-    setActiveLayer((current) => {
-      if (current?.id !== id || (current.closeBlocked === blocked && current.closeDisabledReason === reason)) return current;
-      return { ...current, closeBlocked: blocked, closeDisabledReason: reason };
+    setLayers((open) => {
+      const index = open.findIndex((layer) => layer.id === id);
+      const current = open[index];
+      if (!current || (current.closeBlocked === blocked && current.closeDisabledReason === reason)) return open;
+      const next = [...open];
+      next[index] = { ...current, closeBlocked: blocked, closeDisabledReason: reason };
+      layersRef.current = next;
+      return next;
     });
   }, []);
+
+  const layerIds = useMemo(() => layers.map((layer) => layer.id), [layers]);
 
   const context = useMemo<OverlayContextValue>(() => ({
     open: claimed && open,
     activeLayerId: activeLayer?.id ?? null,
+    layerIds,
     bodyElement,
     actionsElement,
     openLayer,
     updateLayer,
-  }), [actionsElement, activeLayer?.id, bodyElement, claimed, open, openLayer, updateLayer]);
+  }), [actionsElement, activeLayer?.id, bodyElement, claimed, layerIds, open, openLayer, updateLayer]);
 
   useLayoutEffect(() => {
     if (embedded) {
@@ -392,11 +435,16 @@ export function Overlay({
   }, [claimed, open, suspend]);
 
   if (embedded) {
-    if (!open || !layer?.active || !layer.bodyElement) return null;
+    if (!open || !layer?.mounted || !layer.bodyElement) return null;
     return (
       <>
-        {createPortal(<div className="standard-overlay__replacement">{children}</div>, layer.bodyElement)}
-        {layer.actionsElement && (primary || secondary) && createPortal(
+        {createPortal(
+          <div className="standard-overlay__replacement" hidden={!layer.active}>
+            <OverlayLayerParentContext.Provider value={layer.id}>{children}</OverlayLayerParentContext.Provider>
+          </div>,
+          layer.bodyElement,
+        )}
+        {layer.active && layer.actionsElement && (primary || secondary) && createPortal(
           <ActionButtons primary={primary} secondary={secondary} fullWidth={narrow} />,
           layer.actionsElement,
         )}

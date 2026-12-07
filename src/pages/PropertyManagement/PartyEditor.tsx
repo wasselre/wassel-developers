@@ -3,7 +3,7 @@ import {partyReadLost} from './peopleReadDesign';
 import {useContext,useId,useRef,useState} from 'react';
 import {IdCard,Phone,StickyNote,UserRound,Wrench} from 'lucide-react';
 import {MissingFields,type MissingField} from '@/components/ui/standard/MissingFields';
-import {PpCell,PpSection} from './PmPeopleParts';
+import {PpCell,PpKey,PpSection} from './PmPeopleParts';
 import {PmApiContext,type Row} from '@/lib/propertyManagement/api';
 import {useAppStore} from '@/stores/appStore';
 import {StandardForm,TextField,Tick,useStandardForm} from '@/components/ui/standard/Field';
@@ -63,12 +63,13 @@ export function PartyEditor({party,allowed,onClose,onSaved,onUnavailable,onReadC
  <StandardForm form={form} className="pm-standard__form pp-form" onSubmit={()=>{void submit();}}><PmReceiptFailure command={command} retry={()=>pmRetry(submit)}/>{inspect.error&&<RevealedFailureBanner message={inspect.error} attempt={inspect.attempt} onClose={inspect.clear} onRetry={()=>pmRetry(submit)}/>} {message&&<RevealedFailureBanner placement="in-place" message={message} attempt={1}/>}
  <MissingFields items={missing} onClose={()=>setMissing([])}/>
  {observed&&<PmCard title={t('القراءة الحالية','Current read')}><p>{String(observed.name)} · <bdi>{String(observed.phone??'')}</bdi> · {t('النسخة','Version')} <bdi>{String(observed.version)}</bdi></p><p className="pm-standard__text">{String(observed.notes??'')}</p><Button tone="secondary" disabled={busy||frozen} onClick={()=>{change({base:observed});setObserved(null);setMessage('');}}>{t('متابعة إدخالي على القراءة الحالية','Continue my entries on the current read')}</Button></PmCard>}
+ <PpKey>{t('المربعات الملوّنة مطلوبة للحفظ، والبيضاء اختيارية.','Tinted boxes are needed to save; white boxes are optional.')}</PpKey>
  {f.receipt?<p>{t('تأكد الحفظ.','The save is confirmed.')}</p>:<fieldset disabled={busy||frozen} className="pm-standard__form pp-form__body">
  {/* Who, how to reach them, their work, their identity, notes: short boxes a few to a row (owner feedback 6 Dec 2026). */}
  <PpSection icon={<UserRound aria-hidden="true"/>} title={t('من هو','Who')} line={t('اكتب الاسم بإحدى اللغتين على الأقل.','Write the name in at least one language.')}><div className="pp-grid">
   <PpCell span={12}><ChoiceButtons label={t('النوع','Kind')} value={f.kind} onChange={kind=>change({kind})} options={[{value:'person',label:t('شخص','Person')},{value:'organisation',label:t('جهة','Organisation')}]}/></PpCell>
-  <PpCell span={6}><TextField id={nameId} label={t('الاسم بالعربية','Name in Arabic')} value={f.name_ar} onChange={name_ar=>change({name_ar})} maxLength={160} dir="rtl"/></PpCell>
-  <PpCell span={6}><TextField label={t('الاسم بالإنجليزية','Name in English')} value={f.name_en} onChange={name_en=>change({name_en})} maxLength={160} dir="ltr"/></PpCell>
+  <PpCell span={6} required><TextField id={nameId} label={t('الاسم بالعربية','Name in Arabic')} value={f.name_ar} onChange={name_ar=>change({name_ar})} maxLength={160} dir="rtl"/></PpCell>
+  <PpCell span={6} required><TextField label={t('الاسم بالإنجليزية','Name in English')} value={f.name_en} onChange={name_en=>change({name_en})} maxLength={160} dir="ltr"/></PpCell>
  </div></PpSection>
  <PpSection icon={<Phone aria-hidden="true"/>} title={t('التواصل','Contact')}><div className="pp-grid">
   <PpCell span={6}><TextField label={t('الجوال أو الهاتف','Mobile or telephone')} value={f.phone} onChange={phone=>change({phone})} type="tel" inputMode="tel" dir="ltr" hint={t('يقبل الأرقام المحلية والدولية، بما فيها الهاتف الثابت.','Accepts local and international numbers, including landlines.')}/></PpCell>
@@ -80,7 +81,7 @@ export function PartyEditor({party,allowed,onClose,onSaved,onUnavailable,onReadC
  </div></PpSection>
  <PpSection icon={<IdCard aria-hidden="true"/>} title={t('الهوية','Identity')}><div className="pp-grid">
   {party&&<><PpCell span={4}><div className="pp-readout"><span>{t('الهوية المسجلة','Saved identity')}</span><strong><bdi>{String(reader?.id_number??'—')}</bdi></strong></div></PpCell><PpCell span={8}>{mayChangeIdentity?<ChoiceButtons label={t('الهوية','Identity')} value={f.identityMode} onChange={identityMode=>change({identityMode:identityMode as IdentityMode})} options={[{value:'keep',label:t('إبقاء الهوية الحالية','Keep the current identity')},{value:'change',label:t('تغيير الهوية','Change identity')},...(canIdentity?[{value:'clear',label:t('مسح الهوية','Clear identity')}]:[])]}/>:<p className="pm-standard__note">{t('يبقى الرقم المخفي كما هو؛ تغيير الهوية الحالية يتطلب صلاحية الهوية.','The hidden number stays unchanged. Changing the current identity requires identity permission.')}</p>}</PpCell></>}
-  {f.identityMode==='change'&&mayChangeIdentity&&<><PpCell span={12} id={typeId}><ChoiceButtons label={t('نوع الهوية','Identity type')} value={f.id_type} onChange={id_type=>change({id_type})} options={[{value:'',label:t('بلا هوية','No identity')},{value:'national_id',label:t('هوية وطنية','National ID')},{value:'iqama',label:t('إقامة','Iqama')},{value:'passport',label:t('جواز سفر','Passport')},{value:'commercial_registration',label:t('سجل تجاري','Commercial registration')},{value:'other',label:t('أخرى','Other')}]}/></PpCell><PpCell span={6}><TextField id={numberId} label={t('رقم الهوية','Identity number')} value={f.id_number} onChange={id_number=>change({id_number})} dir="ltr" maxLength={40}/></PpCell></>}
+  {f.identityMode==='change'&&mayChangeIdentity&&<><PpCell span={12} id={typeId}><ChoiceButtons label={t('نوع الهوية','Identity type')} value={f.id_type} onChange={id_type=>change({id_type})} options={[{value:'',label:t('بلا هوية','No identity')},{value:'national_id',label:t('هوية وطنية','National ID')},{value:'iqama',label:t('إقامة','Iqama')},{value:'passport',label:t('جواز سفر','Passport')},{value:'commercial_registration',label:t('سجل تجاري','Commercial registration')},{value:'other',label:t('أخرى','Other')}]}/></PpCell><PpCell span={6} required={!!f.id_type}><TextField id={numberId} label={t('رقم الهوية','Identity number')} value={f.id_number} onChange={id_number=>change({id_number})} dir="ltr" maxLength={40}/></PpCell></>}
   {f.identityMode==='clear'&&canIdentity&&<PpCell span={12}><p className="pm-standard__note">{t('يُمسح نوع الهوية ورقمها من هذا الشخص عند الحفظ.','Saving clears this person’s identity type and number.')}</p></PpCell>}
  </div></PpSection>
  <PpSection icon={<StickyNote aria-hidden="true"/>} title={t('ملاحظات','Notes')}><TextField label={t('ملاحظات','Notes')} value={f.notes} onChange={notes=>change({notes})} textarea maxLength={2000}/></PpSection></fieldset>}

@@ -7,10 +7,11 @@
 /* Section cards with an icon tile (the request form's «cr-section»). */
 .pp-section { display:grid; gap:var(--standard-space-16); min-width:0; padding:var(--standard-space-16) var(--standard-space-24) var(--standard-space-24); border:1px solid var(--standard-border-14); border-radius:var(--standard-radius-16); background:var(--standard-white); scroll-margin-top:var(--standard-space-24); transition:border-color 120ms; }
 .pp-section:focus-within { border-color:var(--standard-border-30); }
-.pp-section__head { display:flex; flex-wrap:wrap; align-items:center; gap:var(--standard-space-12); min-width:0; }
+.pp-section__head { display:flex; flex-wrap:wrap; align-items:flex-start; gap:var(--standard-space-12); min-width:0; }
 .pp-section__icon { flex:0 0 40px; display:inline-flex; align-items:center; justify-content:center; width:40px; height:40px; border-radius:var(--standard-radius-12); background:var(--standard-sand); }
 .pp-section__icon svg { width:20px; height:20px; color:var(--standard-copper); }
-.pp-section__words { display:grid; gap:2px; flex:1 1 200px; min-width:0; }
+.pp-section__words { display:grid; gap:2px; flex:1 1 200px; min-width:0; padding-top:7px; }
+.pp-side .pp-section__words { flex-basis:0; }
 .pp-section__words h2 { margin:0; font-size:var(--standard-text-20); font-weight:var(--standard-weight-bold); color:var(--standard-shade); line-height:1.3; }
 .pp-section__words p { margin:0; font-size:var(--standard-text-14); color:var(--standard-earth); overflow-wrap:anywhere; }
 .pp-section__actions { display:flex; flex-wrap:wrap; align-items:center; gap:var(--standard-space-8); margin-inline-start:auto; }
@@ -28,12 +29,15 @@
 .pp-readout { display:grid; align-content:center; box-sizing:border-box; min-height:56px; padding:var(--standard-space-8) var(--standard-space-12); border:1px dashed var(--standard-border-30); border-radius:var(--standard-radius-12); }
 .pp-readout > span { font-size:var(--standard-text-14); color:var(--standard-earth); }
 .pp-readout > strong { font-size:var(--standard-text-16); overflow-wrap:anywhere; }
-.pp-form .standard-field__box { border-color:var(--standard-border-14); background:var(--standard-cream); transition:background-color 120ms, border-color 120ms; }
-.pp-form .standard-field__box:hover { border-color:var(--standard-border-30); }
-.pp-form .standard-field__box:focus-within { border-color:var(--standard-earth); background:var(--standard-white); outline:3px solid var(--standard-sand); outline-offset:0; }
-.pp-form .standard-field__box--filled { background:var(--standard-white); }
-.pp-form .standard-field__box--error { border-color:var(--standard-danger); background:var(--standard-white); }
+/* Owner decision 7 Dec 2026 (as the contract request form): a tinted box is one the save needs; an optional box is white. No asterisks. */
+.pp-form .standard-field__box, .pp-tinted .standard-field__box, .pp-tinted .standard-picker-trigger { border-color:var(--standard-border-14); background:var(--standard-white); transition:background-color 120ms, border-color 120ms; }
+.pp-form [data-required] .standard-field__box, .pp-tinted [data-required] .standard-field__box, .pp-tinted [data-required] .standard-picker-trigger { border-color:var(--standard-border-30); background:var(--standard-cream); }
+.pp-form .standard-field__box:hover, .pp-tinted .standard-field__box:hover { border-color:var(--standard-border-30); }
+.pp-form .standard-field__box:focus-within, .pp-form [data-required] .standard-field__box:focus-within, .pp-tinted .standard-field__box:focus-within, .pp-tinted [data-required] .standard-field__box:focus-within { border-color:var(--standard-earth); background:var(--standard-white); outline:3px solid var(--standard-sand); outline-offset:0; }
+.pp-form .standard-field__box--error, .pp-form [data-required] .standard-field__box--error, .pp-tinted .standard-field__box--error { border-color:var(--standard-danger); background:var(--standard-white); }
 .pp-form .standard-field__hint { font-size:var(--standard-text-14); color:var(--standard-earth); }
+.pp-key { display:flex; align-items:center; gap:var(--standard-space-8); margin:0; font-size:var(--standard-text-14); color:var(--standard-earth); }
+.pp-key__swatch { flex:0 0 auto; width:32px; height:16px; border:1px solid var(--standard-border-30); border-radius:6px; background:var(--standard-cream); }
 @media (max-width:1099px) { .pp-cell, .pp-cell[data-span='3'] { grid-column:span 6; } .pp-cell[data-span='8'] { grid-column:1 / -1; } }
 @media (max-width:767px) { .pp-section { padding:var(--standard-space-16); } .pp-cell, .pp-cell[data-span] { grid-column:1 / -1; } }
 
@@ -55,7 +59,7 @@
 .pp-side .pm-standard__actions .standard-button { width:100%; justify-content:flex-start; }
 @media (max-width:1199px) { .pp-body { grid-template-columns:minmax(0,1fr); } }
 @media (max-width:1099px) { .pp-stats { grid-template-columns:repeat(2,minmax(0,1fr)); } }
-@media (max-width:767px) { .pp-head { padding:var(--standard-space-16); } .pp-head__name { font-size:var(--standard-text-20); } .pp-stats { width:100%; } }
+@media (max-width:767px) { .pp-head { padding:var(--standard-space-16); } .pp-head__name { font-size:var(--standard-text-20); } .pp-stats { width:100%; } .pp-stats dd { font-size:var(--standard-text-16); } }
 
 /* The next step on a record (L2.2). */
 .pp-next { display:flex; flex-wrap:wrap; align-items:center; gap:var(--standard-space-12) var(--standard-space-16); padding:var(--standard-space-16) var(--standard-space-24); border:2px solid var(--standard-earth); border-radius:var(--standard-radius-16); background:var(--standard-white); }
@@ -69,12 +73,12 @@
 
 /* A compact fact grid: three to a row, label over value. */
 .pp-facts { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--standard-space-16) var(--standard-space-24); margin:0; }
-.pp-facts > div { display:grid; gap:2px; min-width:0; }
+.pp-facts > div { display:grid; gap:2px; min-width:0; align-content:start; }
 .pp-facts dt { font-size:var(--standard-text-14); color:var(--standard-earth); }
 .pp-facts dd { margin:0; font-size:var(--standard-text-16); font-weight:var(--standard-weight-bold); color:var(--standard-shade); overflow-wrap:anywhere; }
 .pp-facts__note { margin:0; padding:var(--standard-space-12) var(--standard-space-16); border-radius:var(--standard-radius-12); background:var(--standard-cream); white-space:pre-wrap; overflow-wrap:anywhere; }
 @media (max-width:1099px) { .pp-facts { grid-template-columns:repeat(2,minmax(0,1fr)); } }
-@media (max-width:767px) { .pp-facts { gap:var(--standard-space-12) var(--standard-space-16); } }
+@media (max-width:767px) { .pp-facts { gap:var(--standard-space-12) var(--standard-space-16); } .pp-facts > [data-wide] { grid-column:1 / -1; } }
 
 /* History as a timeline (the request record's «Process Timeline»). */
 .pp-timeline { display:grid; gap:var(--standard-space-12); margin:0; padding:0; list-style:none; }

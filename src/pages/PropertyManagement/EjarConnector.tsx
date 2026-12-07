@@ -16,6 +16,7 @@ import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
 import { DataList, type DataColumn } from '@/components/ui/standard/DataList';
 import { DatePicker } from '@/components/ui/standard/DatePicker';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { PpKey } from './PmPeopleParts';
 import { FormRow, PhoneField, StandardForm, Switch, TextField, useStandardForm } from '@/components/ui/standard/Field';
 import { ScreenState, type ScreenStatus } from '@/components/ui/standard/States';
 import { ACTIVATION_ERRORS } from '@/lib/ejar/errors';
@@ -131,18 +132,19 @@ export function OfficeLink({ office, isAr, onSaved }: { office: EjarOffice; isAr
     {office.fal_expired && <StatusChip tone="danger">{t('ترخيص فال منتهي', 'FAL licence expired')}</StatusChip>}
 
     {failure && <FailureBanner message={failure} attempt={failures} onClose={() => setFailure('')} onRetry={save} />}
-    <StandardForm form={form} onSubmit={() => void save()}>
+    <StandardForm form={form} className="pp-tinted" onSubmit={() => void save()}>
       <p className="text-sm text-charcoal">{t('يتحقق إيجار من هذه البيانات قبل ربط المكتب بوصل.', 'Ejar checks these details before it links the office to Wassel.')}</p>
+      <PpKey>{t('المربعات الملوّنة مطلوبة لطلب الربط، والبيضاء اختيارية.', 'Tinted boxes are needed to ask Ejar for the link; white boxes are optional.')}</PpKey>
       <FormRow>
-        <TextField label={t('رقم السجل التجاري', 'CR number')} value={cr} onChange={setCr} inputMode="numeric" dir="ltr" maxLength={10} disabled={!office.can.office || locked}
-          validate={digits(10, 'رقم السجل التجاري 10 أرقام.', 'The CR number is 10 digits.')} hint={t('أو الرقم الموحد، أحدهما يكفي.', 'Or the unified number; one is enough.')} />
-        <TextField label={t('الرقم الموحد', 'Unified number')} value={unified} onChange={setUnified} inputMode="numeric" dir="ltr" maxLength={10} disabled={!office.can.office || locked}
-          validate={(v) => (v && !/^7\d{9}$/.test(v) ? t('الرقم الموحد 10 أرقام يبدأ بـ 7.', 'The unified number is 10 digits starting with 7.') : undefined)} />
+        <div data-required=""><TextField label={t('رقم السجل التجاري', 'CR number')} value={cr} onChange={setCr} inputMode="numeric" dir="ltr" maxLength={10} disabled={!office.can.office || locked}
+          validate={digits(10, 'رقم السجل التجاري 10 أرقام.', 'The CR number is 10 digits.')} hint={t('أو الرقم الموحد، أحدهما يكفي.', 'Or the unified number; one is enough.')} /></div>
+        <div data-required=""><TextField label={t('الرقم الموحد', 'Unified number')} value={unified} onChange={setUnified} inputMode="numeric" dir="ltr" maxLength={10} disabled={!office.can.office || locked}
+          validate={(v) => (v && !/^7\d{9}$/.test(v) ? t('الرقم الموحد 10 أرقام يبدأ بـ 7.', 'The unified number is 10 digits starting with 7.') : undefined)} hint={t('أو رقم السجل التجاري، أحدهما يكفي.', 'Or the CR number; one is enough.')} /></div>
       </FormRow>
       <FormRow>
-        <TextField label={t('رقم ترخيص فال', 'FAL licence number')} value={fal} onChange={setFal} inputMode="numeric" dir="ltr" maxLength={12} required disabled={!office.can.office || locked}
-          validate={(v) => (!/^\d{6,12}$/.test(v) ? t('اكتب رقم الترخيص كما في منصة فال.', 'Write the licence number as it appears on the FAL platform.') : undefined)} />
-        <DatePicker label={t('تاريخ انتهاء الترخيص', 'Licence expiry date')} value={falExpiry} onChange={setFalExpiry} allowPast showHijri disabled={!office.can.office || locked} />
+        <div data-required=""><TextField label={t('رقم ترخيص فال', 'FAL licence number')} value={fal} onChange={setFal} inputMode="numeric" dir="ltr" maxLength={12} disabled={!office.can.office || locked}
+          validate={(v) => (!/^\d{6,12}$/.test(v) ? t('اكتب رقم الترخيص كما في منصة فال.', 'Write the licence number as it appears on the FAL platform.') : undefined)} /></div>
+        <div data-required=""><DatePicker label={t('تاريخ انتهاء الترخيص', 'Licence expiry date')} value={falExpiry} onChange={setFalExpiry} allowPast showHijri disabled={!office.can.office || locked} /></div>
       </FormRow>
       <Switch label={t('المكتب مسجل في إيجار كمكتب وساطة', 'The office is registered on Ejar as a brokerage office')}
         description={t('يرفض إيجار الطلب إن لم يكن المكتب مسجلاً ونشطاً فيه.', 'Ejar refuses the request if the office is not registered and active there.')}

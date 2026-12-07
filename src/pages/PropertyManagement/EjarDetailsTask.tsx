@@ -14,6 +14,8 @@
  */
 import { useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/standard/Button';
+import { useStandardLanguage } from '@/components/ui/standard/language';
+import './PmPeopleScreens.css';
 import { StatusChip } from '@/components/ui/standard/Chips';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
@@ -166,8 +168,10 @@ function Box({ field, label, values, problems, onChange, disabled, hint, digits,
   field: string; label: string; values: Record<string, string>; problems: (v: Record<string, string>) => Problems;
   onChange: (value: string) => void; disabled: boolean; hint?: ReactNode; digits?: boolean; maxLength?: number; required?: boolean;
 }) {
-  return <TextField label={label} value={values[field] ?? ''} onChange={onChange} disabled={disabled} hint={hint} maxLength={maxLength} required={required}
-    dir={digits ? 'ltr' : undefined} inputMode={digits ? 'numeric' : undefined} validate={(v) => problems({ ...values, [field]: v })[field]} />;
+  // A needed box is tinted, not starred (owner decision 7 Dec 2026); an empty one still says what to enter.
+  const ar = useStandardLanguage() === 'ar';
+  return <div data-required={required ? '' : undefined}><TextField label={label} value={values[field] ?? ''} onChange={onChange} disabled={disabled} hint={hint} maxLength={maxLength}
+    dir={digits ? 'ltr' : undefined} inputMode={digits ? 'numeric' : undefined} validate={(v) => problems({ ...values, [field]: v })[field] ?? (required && !v.trim() ? (ar ? 'أدخل ' + label : 'Enter ' + label) : undefined)} /></div>;
 }
 
 function BuildingFields({ values, onChange, disabled, read }: { values: BuildingValues; onChange: (v: BuildingValues) => void; disabled: boolean; read: EjarBuildingRead }) {
@@ -320,7 +324,7 @@ export function IbanSection({ read, reread, onChanged }: { read: EjarPartyRead; 
       </li>)}</ul>}
     {!read.can.identity && read.ibans.length > 0 && <p className="pm-standard__note">{t('تظهر آخر 4 أرقام فقط؛ يراه كاملاً من يملك صلاحية بيانات الهوية.', 'Only the last 4 digits show; people with the identity permission see it in full.')}</p>}
     {failure && <FailureBanner message={failure.message} attempt={failure.attempt} onClose={() => setFailure(null)} onRetry={add} />}
-    {canAdd ? <StandardForm form={form} onSubmit={() => void add()}>
+    {canAdd ? <StandardForm form={form} className="pp-tinted" onSubmit={() => void add()}>
       <div className="pm-standard__form">
         <FormRow>
           <Box field="iban_number" label={t('رقم الآيبان', 'IBAN')} values={values as unknown as Record<string, string>} problems={problems} digits maxLength={34}

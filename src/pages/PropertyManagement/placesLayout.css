@@ -17,7 +17,7 @@
 .pm-today__facts { gap:var(--standard-space-8) var(--standard-space-16); }
 .pm-today__facts > p { margin:0; min-width:0; }
 @container pm-today (min-width: 900px) {
-  .pm-today__row--lead { grid-template-columns:minmax(0,2fr) minmax(0,1fr); }
+  .pm-today__row--lead { grid-template-columns:minmax(min-content,2fr) minmax(min-content,1fr); }
   .pm-today__row--lead[data-sides="2"] > :first-child { grid-row:span 2; }
 }
 @container pm-today (max-width: 899.98px) {
@@ -29,6 +29,16 @@
 .pm-today__row:not(.pm-today__row--lead) { display:flex; flex-wrap:wrap; align-items:flex-start; }
 .pm-today__row:not(.pm-today__row--lead) > * { flex:1 1 min(100%,22rem); }
 .pm-today__row--tables:not(.pm-today__row--lead) > * { flex-basis:min(100%,26rem); }
+/* A list heading stays on one line and its column widens instead (shared DataList, P13.S5.1). So once two table cards
+   can share a line (53rem of board: two 26rem cards and their gap), a card is never narrower than its table: a lead
+   row's two parts are at least their tables' width (the 900 px rule above), and in any other row a card whose table
+   needs more than its share takes a line of its own instead of scrolling sideways inside its card. On a narrower
+   board every table card already has the whole line. */
+@container pm-today (min-width: 53rem) {
+  .pm-today .standard-data-list__table-scroll { min-width:min-content; max-width:none; }
+  .pm-today .pm-standard__card > .standard-data-list { min-width:min-content; }
+  .pm-today__row:not(.pm-today__row--lead) > * { min-width:min-content; }
+}
 
 /* The header row's quiet facts (P13.S1, P13.S7.1): the time the read was made sits beside the refresh icon. */
 .pm-places__as-of { color:var(--standard-earth); font-size:var(--standard-text-14); white-space:nowrap; }

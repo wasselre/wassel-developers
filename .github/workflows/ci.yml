@@ -164,8 +164,8 @@ jobs:
           bash -ceu 'npm ci --no-audit --no-fund && node scripts/product/check-design-rendered.mjs'
 
   # The chosen screen checks, in parts of about 15 minutes on separate machines (scripts/ci/screens.mjs githubShards:
-  # GitHub's machines have two cores, so one machine would run them one after another; property.mjs alone is four parts
-  # of about 15 minutes). Each part runs its jobs one after another through the same runner as
+  # GitHub's machines have two cores, so one machine would run them one after another; property.mjs is four parts of
+  # 21 to 24 minutes, each alone). Each part runs its jobs one after another through the same runner as
   # `node scripts/product/check-design-screens.mjs`, in the browser image as preview above; the parts together are each
   # chosen check once, and a split check's parts once each. Each check keeps its own 45-minute limit; nothing is retried
   # or loosened. No part when none is chosen.

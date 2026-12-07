@@ -10,7 +10,7 @@ import {
   cancelOwnRuns, cancelRuns, CHECK_BRANCH, githubPassOf, latestWorkflowRun, logExcerpt, plainLog, REFUSED, runFailure,
   startGitHubChecks, waitForRun,
 } from './githubChecks.mjs';
-import { githubShards, jobsFor, onlyFrom, SLOW } from './screens.mjs';
+import { githubShards, jobsFor, onlyFrom, SHARD_SECONDS, SLOW } from './screens.mjs';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const SHA = 'a'.repeat(40);
@@ -353,7 +353,7 @@ describe('GitHub\'s parts of the screen checks', () => {
     for (const part of parts) {
       const jobs = part.jobs.split('|');
       const seconds = jobs.reduce((sum, job) => sum + (SLOW[job] ?? 120), 0);
-      expect(jobs.length === 1 || seconds <= 1400).toBe(true);
+      expect(jobs.length === 1 || seconds <= SHARD_SECONDS).toBe(true);
     }
     expect(githubShards(['huge.mjs'], { seconds: 10 })).toEqual([{ name: '1/1', jobs: 'huge.mjs' }]);
     expect(githubShards([])).toEqual([]);

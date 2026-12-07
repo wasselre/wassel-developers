@@ -126,11 +126,12 @@ export function onlyFrom(args, files, split = SPLIT) {
 }
 
 /**
- * About how much of SLOW's seconds one of GitHub's parts gets: about 15 minutes there, one job after another (GitHub's
- * two-core machine ran every check in about 2.5 hours on 2 Dec 2026, about 0.6 of SLOW's total). It decides only how
- * the chosen jobs are grouped, never whether one runs.
+ * About how much of SLOW's seconds one of GitHub's parts gets: about 15 minutes, one job after another. On GitHub (run
+ * 47774064862, 7 Dec 2026, in the browser image) each job took about its SLOW seconds (median 1.06 of them; all 66 jobs
+ * 15,598 s), plus about 2 minutes a part to clear the disk, pull the image and install. It decides only how the chosen
+ * jobs are grouped, never whether one runs; a job longer than this (property.mjs's parts) runs alone.
  */
-export const SHARD_SECONDS = 1400;
+export const SHARD_SECONDS = 900;
 
 /**
  * GitHub's parts of these jobs: the slowest first, each into the first part it still fits in, else a new one; a job

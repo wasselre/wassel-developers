@@ -121,7 +121,7 @@ since 6 Dec 2026 (below).
   chose 196 (all 62 for 2 of them, 5 to 7 for most) and GitHub ran 1,240.
 - **Parts:** GitHub's machines have two cores, so the chosen screen checks run in parts of about 15 minutes on
   separate machines (`scripts/ci/screens.mjs githubShards`, by the measured times in `SLOW`; legal.mjs as its phone and
-  computer widths, property.mjs as its four width and language parts). Each part runs its checks one after another
+  computer widths, property.mjs as its four width and language parts, each of those alone at 21 to 24 minutes). Each part runs its checks one after another
   through the same runner as `check-design-screens.mjs`; each check keeps its 45-minute limit. Every chosen check runs
   once; nothing is skipped, retried or loosened.
 - **One exact commit:** ship and release-test push the rebased commit to a `check/` branch of their own
@@ -169,13 +169,17 @@ same command again from the same worktree.
 
 #### Measured and expected on GitHub (7 Dec 2026)
 
-- `checks` took 12 minutes on main (run 47758859222). Every screen check one after another took about 2.5 hours on one
-  of GitHub's machines (2 Dec); in parts, a run of every check is 11 parts (`githubShards`), each about 15 minutes
-  plus about 4 minutes of setup.
-- Expected: a ship that edits one screen about 12 to 20 minutes (the `checks` job, and one part beside it); one that
-  edits a property screen about 25 minutes; one that edits none about 12.
-- Cost is GitHub Actions minutes on the `wasselre` account: about 20 to 35 a ship (twice that when main's own push run
-  repeats the same checks), about 230 a night. It needs a spending limit or plan that covers it.
+- A ship's check, through `ship.mjs`'s own wait (this change's runs 47769545496 and 47774061005): 13.6 and 12.8
+  minutes from the push to the result; `checks` 12 to 13 minutes, `choose` half a minute, one screen part beside them
+  1.5 to 3 minutes. `checks` sets the pace (its unit tests took 9 to 16 minutes on different machines); a ship that edits
+  a property screen waits for that part, about 25 minutes.
+- Every screen check (run 47774064862, in the browser image): all 62 passed; 31 minutes from start to end, the longest
+  part a property part. Each check took about its `SLOW` seconds (median 1.06 of them), plus about 2 minutes a part
+  (58 s to clear the disk, 24 s to pull the image, 19 s to install). With parts of about 15 minutes every check is 15
+  parts.
+- Cost is GitHub Actions minutes on the `wasselre` account: about 15 for a ship's check and about as many again for
+  main's own push run; about 300 for every screen check (the nightly run). It needs a spending limit or plan that
+  covers it.
 
 #### Measured in Cloud Build (6 Dec 2026, before the checks moved to GitHub)
 

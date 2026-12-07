@@ -152,15 +152,14 @@ async function run(browser, origin, width, height, lang) {
   await noSidewaysScroll(page, `${label} Collections filters`);
   // A column sort replaces the urgency order until the person goes back to it.
   if (!phone) {
-    // Sort by a column whose first row is not the urgency leader, so the check fails if the column order outlives the
-    // restore (RV-QC-1: the list kept DataList's own sort after «Order by urgency» cleared the address).
+    // Sort by Last payment: in the preview its first click puts مستأجر ت (paid longest ago) strictly before the urgency
+    // leader مستأجر ج, so the check fails if DataList's own column sort outlives the restore (RV-QC-1). Next due ties for
+    // the two late rows and could not tell the difference (RV-QC-2).
     const firstRow = async () => (await page.locator('[data-standard-row]').first().innerText()).split('\n')[0];
     const leader = await firstRow();
-    const nextDue = page.getByRole('button', { name: ar ? 'ترتيب حسب الاستحقاق القادم' : 'Sort by Next due', exact: true }).first();
-    await nextDue.click();
+    await page.getByRole('button', { name: ar ? 'ترتيب حسب آخر دفعة' : 'Sort by Last payment', exact: true }).first().click();
     await settle(page, label);
-    if (await firstRow() === leader) { await nextDue.click(); await settle(page, label); }
-    check(await firstRow() !== leader, `${label}: sorting by Next due did not change the first row, so the restore cannot be checked`);
+    check(await firstRow() !== leader, `${label}: sorting by Last payment did not change the first row, so the restore cannot be checked`);
     const back = page.getByRole('button', { name: ar ? 'الترتيب حسب الأولوية' : 'Order by urgency', exact: true });
     check(await back.count() === 1, `${label}: no way back to the urgency order after a column sort`);
     await back.click();

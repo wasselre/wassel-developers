@@ -98,7 +98,10 @@ me-central2, as the service account `checks` (writes its build logs, nothing els
 - **Two machines:** `cloudbuild/checks.yaml` runs verify.mjs with every check but the screen checks, and part 1 of the
   screen checks five at a time; `cloudbuild/screens.yaml` runs part 2 seven at a time (`scripts/ci/screens.mjs
   --shard`: every file in `scripts/product/rendered/` once, split by measured time; legal.mjs as its phone and computer
-  widths at once, property.mjs as its four width and language parts). Nothing is skipped, retried or loosened; each build's `result` step fails it and prints why. Both
+  widths at once, property.mjs as its four width and language parts). Each job's Vite starts from a copy of a cache
+  built once for the configuration its check serves with (the app's `vite.config.ts`, or the one
+  `src/dev/screens/…/vite.config.mjs` the check names: Vite keys its cache on the configuration, so a screen
+  configuration with a plugin or alias of its own needs its own). Nothing is skipped, retried or loosened; each build's `result` step fails it and prints why. Both
   checks must pass. Machines: `E2_HIGHCPU_32` in Dammam, image `mcr.microsoft.com/playwright:v1.63.0-noble` (matches the
   repo's playwright-core). History beyond the one-commit checkout comes with a read-only token Cloud Build gives its own
   identity (`scripts/ci/git-credential.mjs`).
@@ -112,6 +115,14 @@ me-central2, as the service account `checks` (writes its build logs, nothing els
   main only after both passed. A result on another commit never counts. Meanwhile they run the light local checks
   (verify.mjs without `design rendered` and `design screens`). A result on a commit is reused; for one that depended on
   the date or on timing, fix the cause, or pass `--recheck` (with `--cloud`) to run it again. The newest run counts.
+- **Main gained only documentation (7 Dec 2026):** when main moves during the checks, the rebased commit is a new
+  commit and is normally checked again. It reuses the passing result instead when every commit main gained since the
+  checked commit's base changes only `docs/**/*.md` or top-level `*.md` files (plain files; no merge commit, link or
+  move to another path) and its tree differs from the checked commit's only in such files. Two documents a test reads
+  never count (`docs/cloud-run.md`, `docs/onboarding.md`, in `READ_BY_CHECKS`, `scripts/ci/docsOnly.mjs`). No cloud-only
+  check reads the others; the two guards that do (the isolation audit, the Control deploy-line scan) are light local
+  checks, which run on the rebased commit before it is pushed. The board note names the commit whose result was reused.
+  A test fails when a test or script starts reading a document by name without being listed.
 - **Reading a failure:** the GitHub check links to the build; `gcloud builds list --region=me-central2
   --project=wassel-ksa-shared` and `gcloud logging read 'resource.type="build" AND resource.labels.build_id="<id>"'
   --project=wassel-ksa-shared --order=asc --format='value(textPayload)'` show its log.
@@ -140,6 +151,12 @@ The infrastructure is in wassel-re/wassel-infra (`ksa-base/release-builds.tf`).
   week's pace (about 30 ships a day, 40% reaching the screen checks, a few releases a day, some ships checked twice
   after a collision), about $1,500 to $2,300 a month. Running only the screen checks a diff reaches, instead of all of
   them, would cut most of the rest.
+- **With the screen map (7 Dec 2026):** at the week to 6 Dec's 85 pushes to main (49 reaching no screen check, 11
+  some, 13 all, 12 locked releases) and the measured job times (a full run about 51 build minutes, both machines),
+  about $930 a month before reruns: code-only ships about $510 (about $630 if every screen-reaching ship ran all the
+  screen checks), locked releases' full checks about $260, the nightly run about $150. property.mjs's four parts
+  (about 23 minutes each) make any run that reaches a property screen as long as a full one; splitting it further is
+  the next saving.
 
 ### Shipping code (no migrations)
 

@@ -22,6 +22,15 @@
  *   plain
  *   - a task page that passes none of the new parts keeps today's header: Back, the title and the main button in the
  *     title row on a computer, the bottom bar on a phone;
+ *   slots (P13.S7.1, S1.6, S1.2: a person's record)
+ *   - the ⓘ right beside the title opens the explanation and gives focus back; the record's three views sit after the
+ *     title's tag and switch the panel; the quiet refresh icon, named «تحديث» / "Refresh", runs once and not again while
+ *     it reads, and is not counted among the buttons: one main button and «إجراءات أخرى»;
+ *   - computer: all of it is ONE header row at 1366, the refresh icon first among the actions at the row's end; at 1024
+ *     the views wrap under the title inside the title's room while Back and the actions keep their places, nothing
+ *     overlaps;
+ *   - phone: the refresh icon ends Back's line; the title with its ⓘ, kind and one tag, then the views, whole, inside the
+ *     header; the main button and «إجراءات أخرى» in the bottom bar;
  *   - no sideways scroll, no page error, and no request leaves the preview.
  * The phone size is DESIGN_PHONE_SIZE (default 390x844; for example 360x740 for a small phone). Exits 1 on failure.
  */
@@ -151,6 +160,13 @@ const WORDS = {
   en: { title: 'Lease 1042', kind: 'Lease', tags: ['Active', 'Late', 'On Ejar'], main: 'Approve renewal', second: 'Edit', menu: 'More actions',
     items: ['Statement', 'End the lease', 'Add a note'], reason: 'The lease ends once late payments are settled', next: 'Next', draft: 'Save draft', save: 'Save', close: 'Close',
     steps: ['Tenant', 'Building', 'Unit', 'Details', 'Review'], stepsLabel: 'Lease steps' },
+};
+
+const SLOT_WORDS = {
+  ar: { title: 'أحمد سالم العتيبي', kind: 'مستأجر', tag: 'متأخر', help: 'شرح ملف المستأجر', helpTitle: 'ملف المستأجر', refresh: 'تحديث',
+    views: ['العقود', 'الدفعات', 'المستندات'], main: 'تسجيل دفعة', menu: 'إجراءات أخرى' },
+  en: { title: 'Ahmad Al-Otaibi', kind: 'Tenant', tag: 'Late', help: 'About Tenant record', helpTitle: 'Tenant record', refresh: 'Refresh',
+    views: ['Leases', 'Payments', 'Files'], main: 'Record a payment', menu: 'More actions' },
 };
 
 const box = (locator) => locator.evaluate((element) => { const r = element.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; });
@@ -348,6 +364,76 @@ async function checkPlain(browser, width, height, lang) {
   console.log(`ok ${label}: today's header (Back, title${phone ? '; the main button in the bottom bar' : ', the main button'})`);
 }
 
+async function checkSlots(browser, width, height, lang) {
+  const words = SLOT_WORDS[lang], phone = width < 768, label = `slots ${width}x${height} ${lang}`;
+  const opened = await openPage(browser, width, height, `?view=slots${lang === 'en' ? '&lang=en' : ''}`);
+  const { page } = opened;
+  const header = page.locator('.standard-task-page__header');
+  if ((await header.locator('h1').textContent()).trim() !== words.title) throw new Error(`${label}: the title is not the person's name`);
+  const [h1Box, helpBox] = [await box(header.locator('h1')), await box(header.getByRole('button', { name: words.help, exact: true }))];
+  const helpGap = lang === 'ar' ? h1Box.left - helpBox.right : helpBox.left - h1Box.right;
+  if (helpGap < 0 || helpGap > 16 || Math.abs((h1Box.top + h1Box.bottom) / 2 - (helpBox.top + helpBox.bottom) / 2) > 12) throw new Error(`${label}: the ⓘ is not right beside the title (gap ${helpGap})`);
+  const tablist = header.locator('.standard-task-page__views [role="tablist"]');
+  if (await tablist.count() !== 1) throw new Error(`${label}: the record's views are not in the header row (P13.S1.6)`);
+  const tabs = (await tablist.getByRole('tab').allTextContents()).map((text) => text.trim());
+  if (tabs.length !== 3 || !words.views.every((name, index) => tabs[index]?.startsWith(name))) throw new Error(`${label}: the views read ${JSON.stringify(tabs)}`);
+  if (await tablist.evaluate((element) => element.scrollWidth > element.clientWidth + 1)) throw new Error(`${label}: the view switch is cut`);
+  const refresh = header.getByRole('button', { name: words.refresh, exact: true });
+  if (await refresh.count() !== 1) throw new Error(`${label}: no refresh icon named «${words.refresh}» in the header`);
+  if ((await refresh.textContent()).trim() !== '') throw new Error(`${label}: the refresh is not a quiet icon`);
+  const [refreshBox, backBox, headerBox] = [await box(refresh), await box(header.locator('[data-task-back]')), await box(header)];
+  if (phone) {
+    const sameLine = Math.abs((refreshBox.top + refreshBox.bottom) / 2 - (backBox.top + backBox.bottom) / 2) <= 4;
+    const atEnd = lang === 'ar' ? Math.abs(refreshBox.left - headerBox.left) <= 1 : Math.abs(refreshBox.right - headerBox.right) <= 1;
+    if (!sameLine || !atEnd) throw new Error(`${label}: the refresh icon does not end Back's line (P13.S1.3)`);
+    if (await header.locator('.standard-task-page__actions, .standard-button--main').count()) throw new Error(`${label}: actions stayed in the phone header (P13.S9.2)`);
+    const tags = (await header.locator('.standard-status-chip').allTextContents()).map((text) => text.trim());
+    if (JSON.stringify(tags) !== JSON.stringify([words.tag])) throw new Error(`${label}: the phone header's tags read ${JSON.stringify(tags)}`);
+    const bar = page.locator('.standard-frame__bottom .standard-task-page__phone-actions');
+    if (!await bar.getByRole('button', { name: words.main, exact: true }).count() || !await bar.getByRole('button', { name: words.menu, exact: true }).count()) throw new Error(`${label}: the bottom bar does not hold the main button and «${words.menu}»`);
+    const tablistBox = await box(tablist);
+    if (tablistBox.left < 0 || tablistBox.right > width) throw new Error(`${label}: the view switch leaves the screen`);
+  } else {
+    const actions = header.locator('.standard-task-page__actions');
+    const buttons = await actions.locator('button').evaluateAll((list) => list.map((button) => button.getAttribute('aria-label') ?? button.textContent.trim()));
+    if (buttons[0] !== words.refresh || buttons[1] !== words.main || !buttons[2]?.includes(words.menu) || buttons.length !== 3) throw new Error(`${label}: the row's actions read ${JSON.stringify(buttons)}`);
+    if (await header.locator('.standard-button--main').count() !== 1) throw new Error(`${label}: not exactly one main button on the row (P13.S1.2)`);
+    if (width >= 1366) {
+      await oneRow(page, label);
+    } else {
+      // Too narrow for one row: the views go under the title inside the title's room; Back and the actions stay put.
+      const titleBox = await box(header.locator('.standard-task-page__title')), viewsBox = await box(header.locator('.standard-task-page__views'));
+      const inside = viewsBox.left >= titleBox.left - 1 && viewsBox.right <= titleBox.right + 1 && viewsBox.bottom <= titleBox.bottom + 1;
+      const actionsBox = await box(actions);
+      const apart = (a, b) => a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1;
+      if (!inside || !apart(viewsBox, actionsBox) || !apart(viewsBox, backBox)) throw new Error(`${label}: the views did not wrap inside the title's room`);
+    }
+  }
+  // ⓘ: the explanation opens in the standard pop-up and focus comes back to the ⓘ.
+  const help = header.getByRole('button', { name: words.help, exact: true });
+  await help.click();
+  const dialog = page.getByRole('dialog', { name: words.helpTitle });
+  await dialog.waitFor({ state: 'visible' });
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached' });
+  await page.waitForFunction((name) => document.activeElement?.getAttribute('aria-label') === name, words.help);
+  // Views: the second switches the panel.
+  await tablist.getByRole('tab').nth(1).click();
+  await page.waitForFunction((name) => document.querySelector('[role="tabpanel"]#person-view')?.textContent?.trim() === name, words.views[1]);
+  if (await tablist.getByRole('tab').nth(1).getAttribute('aria-selected') !== 'true') throw new Error(`${label}: the chosen view is not selected`);
+  // Refresh: runs once; pressed again while it reads, nothing happens; then it is still again.
+  await refresh.click();
+  if (await ran(page) !== 'refresh') throw new Error(`${label}: the refresh icon did not run`);
+  if (await refresh.getAttribute('aria-busy') !== 'true') throw new Error(`${label}: the refresh icon does not say it is reading`);
+  // Pressed in the page: Playwright's own click waits for an aria-disabled button to be enabled again.
+  await refresh.evaluate((button) => button.click());
+  if (await ran(page) !== 'refresh') throw new Error(`${label}: a second press while reading ran the refresh again`);
+  await page.waitForFunction((name) => !document.querySelector(`[aria-label="${name}"][aria-busy="true"]`), words.refresh);
+  await noSidewaysScroll(page, label);
+  await close(opened, label);
+  console.log(`ok ${label}: ⓘ beside the title, three views in the header${phone ? ', refresh ending Back\'s line, actions in the bottom bar' : width >= 1366 ? ', one row with refresh first among the actions' : ', views under the title in its room'}`);
+}
+
 async function main() {
   const executablePath = browserExecutable();
   if (!executablePath) {
@@ -369,8 +455,10 @@ async function main() {
         await checkForm(browser, width, height, lang);
         await checkShort(browser, width, height, lang);
         await checkPlain(browser, width, height, lang);
+        await checkSlots(browser, width, height, lang);
       }
     }
+    for (const lang of LANGS) await checkSlots(browser, 1024, 768, lang);
     if (outside.length) throw new Error(`task page preview: requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);
     console.log('ok task page preview: no request to another origin, /api or /rest');
     console.log('Standard task page rendered checks passed.');

@@ -498,11 +498,16 @@ BEGIN
   ELSIF lvl = 'region' AND parent IS NOT NULL THEN
     SELECT coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'name_ar', x.name_ar, 'name_en', x.name_en) ORDER BY x.name_ar), '[]'::jsonb) INTO out
       FROM public.regions x WHERE x.country_lookup = parent AND coalesce(x.is_active, true);
+  -- Cities and districts carry their centre, so the map opens on the one chosen (Saad, 7 Dec 2026: 50 districts are
+  -- called «الفيصلية», so a name search cannot find the chosen one).
   ELSIF lvl = 'city' AND parent IS NOT NULL THEN
-    SELECT coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'name_ar', x.name_ar, 'name_en', x.name_en) ORDER BY x.name_ar), '[]'::jsonb) INTO out
+    SELECT coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'name_ar', x.name_ar, 'name_en', x.name_en,
+        'lat', (SELECT avg(coalesce(d.centroid_lat, d.center_lat)) FROM public.districts d WHERE d.city_lookup = x.id),
+        'lng', (SELECT avg(coalesce(d.centroid_lng, d.center_lng)) FROM public.districts d WHERE d.city_lookup = x.id)) ORDER BY x.name_ar), '[]'::jsonb) INTO out
       FROM public.cities x WHERE x.region_lookup = parent AND coalesce(x.is_active, true);
   ELSIF lvl = 'district' AND parent IS NOT NULL THEN
-    SELECT coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'name_ar', x.name_ar, 'name_en', x.name_en) ORDER BY x.name_ar), '[]'::jsonb) INTO out
+    SELECT coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'name_ar', x.name_ar, 'name_en', x.name_en,
+        'lat', coalesce(x.centroid_lat, x.center_lat), 'lng', coalesce(x.centroid_lng, x.center_lng)) ORDER BY x.name_ar), '[]'::jsonb) INTO out
       FROM public.districts x WHERE x.city_lookup = parent AND coalesce(x.is_active, true);
   ELSE
     RAISE EXCEPTION 'place_level: Choose a country, region, city or district' USING ERRCODE = 'WS422';

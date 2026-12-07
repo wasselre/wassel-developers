@@ -18,7 +18,10 @@
 //
 // No release lock: Git's fast-forward rule serializes pushes, and a rejected
 // push is fetched, rebased, rechecked and retried (a rebased commit is a new
-// commit, so it is checked again). Changes that add files under
+// commit, so it is checked again; in Google Cloud, a commit whose difference
+// from one that passed there is only documentation no cloud check reads, all
+// of it from main, reuses that result: scripts/ci/docsOnly.mjs; the light local
+// checks still run on it). Changes that add files under
 // supabase/migrations are refused; they follow the locked migration release in
 // docs/session-process.md, and nothing ships while that lock is held.
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -26,6 +29,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startCloudCheck } from './ci/cloudCheck.mjs';
+import { cloudPassOf, docsOnlySince, reuseMessage } from './ci/docsOnly.mjs';
 import { checksInCloud, SHARED_LOCK } from './ci/switches.mjs';
 import { describeLock, readLock } from './fleet/lib/releaseLock.mjs';
 import { context, run as session, samePath } from './session.mjs';
@@ -146,16 +150,28 @@ async function main(args) {
 
   let head;
   let checked = 'checks on this computer (verify.mjs)';
+  // The last commit whose cloud checks passed: this commit before it is rebased, if they passed on it earlier, then
+  // each one checked here. A rebased commit that differs from it only in documentation from main reuses its result.
+  const before = git(root, 'rev-parse', 'HEAD');
+  let passed;
   for (let attempt = 1; ; attempt++) {
     head = sync(root);
+    if (!local && passed === undefined) passed = head === before ? null : await cloudPassOf({ root, head: before, scope: 'diff' });
+    const reuse = !local && passed && passed.head !== head ? docsOnlySince({ root, checked: passed.head, head, main: git(root, 'rev-parse', 'origin/main') }) : null;
     if (local) {
       if (!localChecks(root, head, { local })) throw new Stop('Checks failed. Nothing was pushed.');
+    } else if (reuse?.ok) {
+      console.log(reuseMessage(passed, head, reuse));
+      if (!localChecks(root, head, { local })) throw new Stop('Local checks failed. Nothing was pushed.');
+      checked = `light local checks; the diff's checks passed in Google Cloud on ${passed.head.slice(0, 12)} (${passed.url}), and ${head.slice(0, 12)} differs from it only in documentation from main (${reuse.paths.join(', ') || 'no file'})`;
     } else {
+      if (reuse) console.log(`Checking ${head.slice(0, 12)} in Google Cloud: ${reuse.why}, so the result of ${passed.head.slice(0, 12)} does not carry over.`);
       // The cloud checks start first; the light local checks run while they do.
       const started = await startCloudCheck({ root, head, agent: ctx.branch.split('/')[0], scope: 'diff', recheck: args.includes('--recheck') && attempt === 1 });
       if (!localChecks(root, head, { local })) { started.cleanup(); throw new Stop('Local checks failed. Nothing was pushed.'); }
-      const { ok: passed, run } = await started.wait();
-      if (!passed) throw new Stop(`The checks failed in Google Cloud on ${head.slice(0, 12)} (${run.details_url}). Nothing was pushed to main.`);
+      const { ok: cloudPassed, run } = await started.wait();
+      if (!cloudPassed) throw new Stop(`The checks failed in Google Cloud on ${head.slice(0, 12)} (${run.details_url}). Nothing was pushed to main.`);
+      passed = { head, url: run.details_url };
       checked = `light local checks; the diff's checks passed in Google Cloud on ${head.slice(0, 12)}: ${run.details_url}`;
     }
     // Only the commit that was checked goes to main, whatever happened in this worktree meanwhile.
@@ -168,7 +184,7 @@ async function main(args) {
     const moved = !ok(root, 'merge-base', '--is-ancestor', 'origin/main', 'HEAD');
     if (!moved) throw new Stop(`Push failed:\n${push.stderr.trim()}`);
     if (attempt === PUSH_ATTEMPTS) throw new Stop(`main moved ${attempt} times while this commit was being checked, so it was never the next commit on main. Nothing was pushed; run ship again${local ? '' : ' (each try waits for its own cloud checks)'}.`);
-    console.log(`main moved while shipping; rebasing and retrying${local ? '' : ' (the rebased commit is checked again in Google Cloud)'}.`);
+    console.log(`main moved while shipping; rebasing and retrying${local ? '' : ' (the rebased commit is checked again in Google Cloud unless all main gained is documentation)'}.`);
   }
   console.log(`Pushed ${head} to main.`);
   note(root, `Pushed ${head} to main via scripts/ship.mjs (${checked}; no migrations).`);

@@ -43,30 +43,64 @@ describe('usePmUnitChoices', () => {
     expect(choices().units).toHaveLength(200);
     expect(choices().total).toBe(269);
     expect(choices().options.some((option) => option.value === 'u-250')).toBe(false);
-    await act(async () => { choices().onSearch(' B-250 '); await settle(); });
+    await act(async () => { await choices().onSearch(' B-250 '); });
     expect(portfolio).toHaveBeenLastCalledWith({ q: 'B-250' });
-    expect(choices().options).toEqual([{ value: 'u-250', label: 'B-250', description: 'برج تلال' }]);
+    expect(choices().options).toEqual([{ value: 'u-250', label: 'B-250', description: 'برج تلال', keywords: 'برج تلال Tilal Tower' }]);
     expect(choices().labelOf('u-250')).toBe('B-250');
   });
 
-  it('keeps the last answer while the next search is on its way, so the picker never empties or waits again', async () => {
+  it('settles its search only when the answer for that text arrives, keeping the last list meanwhile (UI-1)', async () => {
+    const choices = draw();
+    await act(settle);
+    let release!: () => void, settled = false;
+    portfolio.mockImplementationOnce(async () => { await new Promise<void>((done) => { release = done; }); return { total: 1, units: [unit(250)], counts: { total: 269 } as Portfolio['counts'], buildings: [], can: {} }; });
+    let pending!: Promise<void>;
+    await act(async () => { pending = choices().onSearch('B-250').then(() => { settled = true; }); await settle(); });
+    // The picker keeps saying «searching»: no false «no results» and no add button for a unit that exists.
+    expect(settled).toBe(false);
+    expect(choices().searching).toBe(true);
+    expect(choices().ready).toBe(true);
+    expect(choices().units).toHaveLength(200);
+    await act(async () => { release(); await pending; });
+    expect(settled).toBe(true);
+    expect(choices().searching).toBe(false);
+    expect(choices().options.map((option) => option.value)).toEqual(['u-250']);
+  });
+
+  it('a later search wins over an earlier one that answers late', async () => {
     const choices = draw();
     await act(settle);
     let release!: () => void;
-    portfolio.mockImplementationOnce(async () => { await new Promise<void>((done) => { release = done; }); return { total: 0, units: [], counts: { total: 0 } as Portfolio['counts'], buildings: [], can: {} }; });
-    await act(async () => { choices().onSearch('zzz'); await settle(); });
-    expect(choices().ready).toBe(true);
+    portfolio.mockImplementationOnce(async () => { await new Promise<void>((done) => { release = done; }); return { total: 1, units: [unit(9)], counts: { total: 269 } as Portfolio['counts'], buildings: [], can: {} }; });
+    let first!: Promise<void>;
+    await act(async () => { first = choices().onSearch('B-9'); await settle(); });
+    await act(async () => { await choices().onSearch('B-261'); });
+    await act(async () => { release(); await first; });
+    expect(choices().options.map((option) => option.value)).toEqual(['u-261']);
+  });
+
+  it('a failed search rejects, so the picker shows its failure line, and the last list stays', async () => {
+    const choices = draw();
+    await act(settle);
+    portfolio.mockImplementationOnce(async () => { throw new Error('Failed to fetch'); });
+    let failure: unknown = null;
+    await act(async () => { await choices().onSearch('B-250').catch((reason) => { failure = reason; }); });
+    expect(String(failure)).toContain('Failed to fetch');
+    expect(choices().searchFailed).toBe(true);
     expect(choices().units).toHaveLength(200);
-    await act(async () => { release(); await settle(); });
-    expect(choices().units).toHaveLength(0);
-    expect(choices().ready).toBe(true);
+  });
+
+  it('carries what the server also matches as keywords, so the picker does not drop it on the page (UI-2)', async () => {
+    const choices = draw();
+    await act(settle);
+    expect(choices().options[0]).toMatchObject({ keywords: expect.stringContaining('Tilal Tower') });
   });
 
   it('remembers a unit seen once, so its name stays after the search moves on', async () => {
     const choices = draw();
     await act(settle);
-    await act(async () => { choices().onSearch('B-261'); await settle(); });
-    await act(async () => { choices().onSearch('B-1'); await settle(); });
+    await act(async () => { await choices().onSearch('B-261'); });
+    await act(async () => { await choices().onSearch('B-1'); });
     expect(choices().options.some((option) => option.value === 'u-261')).toBe(false);
     expect(choices().labelOf('u-261')).toBe('B-261');
   });
@@ -74,7 +108,8 @@ describe('usePmUnitChoices', () => {
   it('passes its own filters to every read and reads nothing while off', async () => {
     let choices = draw({ filters: { occupancy: 'vacant' } });
     await act(settle);
-    await act(async () => { choices().onSearch('B-2'); await settle(); });
+    expect(portfolio).toHaveBeenLastCalledWith({ occupancy: 'vacant' });
+    await act(async () => { await choices().onSearch('B-2'); });
     expect(portfolio).toHaveBeenLastCalledWith({ occupancy: 'vacant', q: 'B-2' });
     act(() => renderer!.unmount()); renderer = null; portfolio.mockClear();
     choices = draw({ enabled: false });
@@ -105,7 +140,7 @@ describe('attaching a paper reaches past the first 200 units and people', () => 
     const { searchAttachable } = await import('./EjarDetailsPapers');
     const parties = vi.fn(async () => ({ total: 1, parties: [{ id: 'p-240', name: 'سالم', name_en: 'Salem', phone: '0550000000' }], can: { manage: true } }));
     const api = { portfolio, parties } as unknown as PmApi;
-    await expect(searchAttachable(api, 'unit', 'B-250', true)).resolves.toEqual([{ value: 'u-250', label: 'B-250', description: 'برج تلال' }]);
+    await expect(searchAttachable(api, 'unit', 'B-250', true)).resolves.toEqual([{ value: 'u-250', label: 'B-250', description: 'برج تلال', keywords: 'برج تلال Tilal Tower' }]);
     expect(portfolio).toHaveBeenLastCalledWith({ q: 'B-250' });
     await expect(searchAttachable(api, 'party', 'سالم', true)).resolves.toEqual([{ value: 'p-240', label: 'سالم', description: '0550000000' }]);
     expect(parties).toHaveBeenLastCalledWith({ q: 'سالم' });

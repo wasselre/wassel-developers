@@ -206,11 +206,12 @@ export function AttachAnywhereSheet({ onClose, onAttached }: { onClose: () => vo
   }, [pm, isAr]);
   const kinds = (['unit', 'lease', 'party'] as const).filter((k) => choices?.[k]);
   const rows = kind ? found ?? choices?.[kind] ?? [] : [];
-  // The latest search answers; an earlier one that arrives late is dropped. A failed search keeps the first read's list.
+  // The latest search answers; an earlier one that arrives late is dropped. A failed search reaches the picker, which says
+  // so with a retry (UI-3) while the first read's list stays.
   const search = async (query: string) => {
     const ticket = ++searched.current;
     if (!kind) return;
-    const answer = await searchAttachable(pm, kind, query, isAr).catch(() => null);
+    const answer = await searchAttachable(pm, kind, query, isAr);
     if (ticket === searched.current) setFound(answer);
   };
   const attach = async () => {

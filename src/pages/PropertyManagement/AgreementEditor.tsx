@@ -1,7 +1,7 @@
 import {AgreementSnapshot} from './AgreementSnapshot';
 /** Original non-idempotent creation/dated-term actions, with read-only recovery after a missing reply. */
 import {useContext,useRef,useState} from 'react';
-import {PmApiContext,type Row} from '@/lib/propertyManagement/api';
+import {PmApiContext,type Row,type Unit} from '@/lib/propertyManagement/api';
 import {useAppStore} from '@/stores/appStore';
 import {FormRow,StandardForm,TextField,Tick,useStandardForm} from '@/components/ui/standard/Field';
 import {StepBar} from '@/components/ui/standard/StageBar';
@@ -17,11 +17,14 @@ import {useAct,usePmLoad,riyadhToday} from './parts';
 import {usePmReceipt,PmReceiptFailure,pmRetry} from './receiptDesign';
 import {AgreementTermsFields} from './AgreementTermsFields';
 import {usePmPartyQuickAdd} from './pmQuickAdd';
-import {usePmUnitChoices} from './pmUnitChoices';
+import {pmUnitOption,usePmUnitChoices} from './pmUnitChoices';
 import {agreementSource,blankAgreementTerms,termsMatch,type AgreementTerms} from './agreementDesign';
 interface Draft{number:string;starts_on:string;ends_on:string;notes:string;owner:string;ownerLabel:string;units:string[];terms:AgreementTerms;effective_from:string;source:string;receipt:Row|null}
+/** Two units may share a name in different buildings: the building follows the name. */
+function unitTickLabel(unit:Unit,isAr:boolean){const option=pmUnitOption(unit,isAr);return option.description?`${option.label} · ${option.description}`:option.label;}
+
 export function AgreementEditor({agreement,allowed,onClose,onSaved,onUnavailable,onReadCurrent}:{agreement?:Row;onUnavailable?:()=>void;onReadCurrent?:(row:Row)=>void;allowed:()=>boolean;onClose:()=>void;onSaved:(id:string)=>void}){
- const {t}=usePmText(),api=useContext(PmApiContext),form=useStandardForm(),key=agreement?'terms:'+agreement.id:'create',initial=():Draft=>({number:'',starts_on:riyadhToday(),ends_on:'',notes:'',owner:'',ownerLabel:'',units:[],terms:blankAgreementTerms(),effective_from:riyadhToday(),source:agreement?agreementSource(agreement):'',receipt:null}),[f,set,clear]=usePmMemoryDraft<Draft>('agreement-editor:'+key,initial),[query,setQuery]=useState(''),[message,setMessage]=useState(''),[observed,setObserved]=useState<Row|null>(null),inspect=useAct(),once=useRef(false),completed=useRef(false);
+ const {t,isAr}=usePmText(),api=useContext(PmApiContext),form=useStandardForm(),key=agreement?'terms:'+agreement.id:'create',initial=():Draft=>({number:'',starts_on:riyadhToday(),ends_on:'',notes:'',owner:'',ownerLabel:'',units:[],terms:blankAgreementTerms(),effective_from:riyadhToday(),source:agreement?agreementSource(agreement):'',receipt:null}),[f,set,clear]=usePmMemoryDraft<Draft>('agreement-editor:'+key,initial),[query,setQuery]=useState(''),[message,setMessage]=useState(''),[observed,setObserved]=useState<Row|null>(null),inspect=useAct(),once=useRef(false),completed=useRef(false);
  const ownerQuickAdd=usePmPartyQuickAdd('owner');
  const owners=usePmLoad(client=>!agreement&&query.length>=2?client.parties({q:query}):Promise.resolve({total:0,parties:[],can:{}}),[query]),units=usePmUnitChoices({enabled:!agreement}),[unitQuery,setUnitQuery]=useState('');
  const command=usePmReceipt<Row>('agreement-editor:'+key,allowed,row=>set(old=>({...old,receipt:row})),reason=>{if(pmRecordReadLost(reason))onUnavailable?.();},value=>onReadCurrent?.(value as Row)),busy=command.busy||inspect.busy,frozen=command.uncertain||!!f.receipt;
@@ -71,10 +74,12 @@ export function AgreementEditor({agreement,allowed,onClose,onSaved,onUnavailable
  </PmCard>
  <PmCard title={t('الوحدات المشمولة','Units covered')}>{units.error&&<RevealedFailureBanner placement="in-place" message={units.error} attempt={1} onRetry={units.retry}/>}
    {/* The first read holds up to 200 units; what is typed is searched on the server, so every unit can be ticked (RV6-1). Ticked units stay listed first. */}
-   <TextField label={t('ابحث عن وحدة','Search for a unit')} value={unitQuery} onChange={value=>{setUnitQuery(value);units.onSearch(value);}} type="search" maxLength={80} hint={units.ready&&units.total>units.units.length?t(`تظهر ${units.units.length} من ${units.total}. اكتب للبحث في البقية.`,`Showing ${units.units.length} of ${units.total}. Type to search the rest.`):undefined}/>
-   {f.units.filter(id=>!units.units.some(unit=>unit.id===id)).map(id=><Tick key={id} label={units.labelOf(id)||t('وحدة مختارة','A chosen unit')} checked onChange={()=>change({units:f.units.filter(other=>other!==id)})}/>)}
-   {units.units.map(unit=><Tick key={unit.id} label={unit.label} checked={f.units.includes(unit.id)} onChange={checked=>change({units:checked?[...f.units,unit.id]:f.units.filter(id=>id!==unit.id)})}/>)}
-   {units.ready&&!units.units.length&&<p className="pm-standard__note">{t('لا توجد وحدة بهذا البحث.','No unit matches this search.')}</p>}</PmCard>
+   <TextField label={t('ابحث عن وحدة','Search for a unit')} value={unitQuery} onChange={value=>{setUnitQuery(value);units.onSearch(value).catch(()=>undefined);}} maxLength={80} hint={units.ready&&!unitQuery.trim()&&units.total>units.units.length?t(`تظهر ${units.units.length} من ${units.total}. اكتب للبحث في البقية.`,`Showing ${units.units.length} of ${units.total}. Type to search the rest.`):undefined}/>
+   {units.searching&&<p className="pm-standard__note" role="status">{t('جارٍ البحث…','Searching…')}</p>}
+   {units.searchFailed&&!units.searching&&<RevealedFailureBanner placement="in-place" message={t('تعذر البحث. ما اخترته ما زال هنا.','Search failed. What you chose is still here.')} attempt={1} onRetry={()=>units.onSearch(unitQuery)}/>}
+   {f.units.filter(id=>!units.units.some(unit=>unit.id===id)).map(id=>{const unit=units.unitOf(id);return <Tick key={id} label={unit?unitTickLabel(unit,isAr):t('وحدة مختارة','A chosen unit')} checked onChange={()=>change({units:f.units.filter(other=>other!==id)})}/>;})}
+   {units.units.map(unit=><Tick key={unit.id} label={unitTickLabel(unit,isAr)} checked={f.units.includes(unit.id)} onChange={checked=>change({units:checked?[...f.units,unit.id]:f.units.filter(id=>id!==unit.id)})}/>)}
+   {units.ready&&!units.searching&&!units.units.length&&<p className="pm-standard__note">{unitQuery.trim()?t('لا توجد وحدة بهذا البحث.','No unit matches this search.'):t('لا توجد وحدات بعد.','There are no units yet.')}</p>}</PmCard>
  </>}
  <PmCard title={t('شروط الاتفاقية','Agreement terms')}><AgreementTermsFields value={f.terms} onChange={patch=>change({terms:{...f.terms,...patch}})}/></PmCard>
  {!agreement&&<PmCard title={t('ملاحظات','Notes')}><TextField label={t('ملاحظات','Notes')} value={f.notes} onChange={notes=>change({notes})} textarea rows={4} maxLength={2000}/></PmCard>}

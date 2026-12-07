@@ -54,7 +54,7 @@ describe('attaching a paper', () => {
     } as unknown as Pick<PmApi, 'portfolio' | 'leasing' | 'parties'>;
     const rows = await attachableRows(api, false);
     expect(Object.keys(rows)).toEqual(['unit']);
-    expect(rows.unit).toEqual([{ value: 'u1', label: 'Court 5', description: 'Tower' }]);
+    expect(rows.unit).toEqual([{ value: 'u1', label: 'Court 5', description: 'Tower', keywords: 'برج Tower' }]);
   });
 });
 

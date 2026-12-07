@@ -69,16 +69,19 @@ export function RepairFinishTask({ draftId, row, routing, onClose, onSaved, reti
     try { return await command.run(ask, async () => ask()); } finally { once.current = false; }
   };
   const finish = () => { if (!f.receipt || finished.current || !command.isCurrent()) return; finished.current = true; const receipt = f.receipt; clear(); onSaved(receipt); };
-  const label = command.uncertain ? t('التحقق من الحفظ السابق', 'Check the earlier save')
+  // A bill someone else made meanwhile was used instead of a second one, and left unposted and unpaid: say so and let the person close.
+  const reused = !!f.receipt?.bill_repeated;
+  const label = reused ? t('تم', 'Done') : command.uncertain ? t('التحقق من الحفظ السابق', 'Check the earlier save')
     : steps.bill && f.bill && f.post && f.pay ? t('إنهاء ودفع الفاتورة', 'Finish and pay the bill')
     : steps.bill && f.bill ? t('إنهاء وإصدار الفاتورة', 'Finish and make the bill')
     : steps.complete ? t('تسجيل الإنجاز', 'Record completion') : t('حفظ', 'Save');
   const approvedAmount = steps.approved ? sar(steps.approved.amount, isAr) : '—';
   return <TaskPage title={t('إنهاء وفوترة', 'Finish and bill')} closeBlocked={busy}
     onClose={() => { if (!busy) { if (f.receipt) finish(); else onClose(); } }}
-    primary={{ label, busy, result: f.receipt ? 'saved' : undefined, onResultEnd: finish, disabledReason: !command.uncertain && !f.receipt && uploading ? t('انتظر رفع الصورة.', 'Wait for the photo upload.') : undefined, onClick: async () => { await submit(); } }}>
+    primary={{ label, busy, result: f.receipt && !reused ? 'saved' : undefined, onResultEnd: finish, disabledReason: !command.uncertain && !f.receipt && uploading ? t('انتظر رفع الصورة.', 'Wait for the photo upload.') : undefined, onClick: async () => { if (reused) finish(); else await submit(); } }}>
     <StandardForm form={form} className="pm-standard__form" onSubmit={() => { void submit(); }}>
       <PmReceiptFailure command={command} retry={() => pmRetry(submit)} />
+      {reused && <p role="status">{t('أنشأ زميل فاتورة المورد أثناء ذلك، فاستُخدمت ولم تُنشأ فاتورة أخرى. لم تُرحَّل ولم تُدفع بهذا الحفظ؛ راجعها في مالية الأملاك.', 'A colleague made the supplier bill meanwhile, so it was used and no second bill was made. This save did not post or pay it; review it in Property finance.')} {t('مبلغها', 'Its amount')}: <bdi>{sar(Number(f.receipt?.bill_amount ?? 0), isAr)}</bdi></p>}
       {message && <RevealedFailureBanner placement="in-place" message={message} attempt={1} />}
       <PmRepairFacts row={row} />
       <fieldset className="pm-standard__form" disabled={frozen}>

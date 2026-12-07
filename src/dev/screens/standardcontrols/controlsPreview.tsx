@@ -8,6 +8,7 @@ import { KeyFigures } from '@/components/ui/standard/KeyFigure';
 import { ListControls, type ActiveFilter } from '@/components/ui/standard/ListControls';
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { ShortList } from '@/components/ui/standard/ShortList';
+import { StageStrip, type StageStripStep } from '@/components/ui/standard/StageBar';
 import { TextField } from '@/components/ui/standard/Field';
 import { ViewSwitch, viewSwitchTabId } from '@/components/ui/standard/ViewSwitch';
 import { standardDirection } from '@/components/ui/standard/language';
@@ -267,6 +268,19 @@ function CardsView() {
   const [ran, setRan] = React.useState('');
   const papers = Array.from({ length: 8 }, (_, index) => ({ id: `p${index + 1}`, name: t(`ورقة ${index + 1}`, `Paper ${index + 1}`) }));
   const history = Array.from({ length: 5 }, (_, index) => ({ id: `h${index + 1}`, name: t(`حدث ${index + 1}`, `Event ${index + 1}`) }));
+  // P13.S4.6: a lease's stages as one compact box. A done stage still holds a lost command's check; later stages keep
+  // their action, greyed with its reason, and say what they wait for.
+  const stages: StageStripStep[] = [
+    { key: 'draft', name: t('مسودة', 'Draft'), status: t('النسخة 2 معتمدة', 'Version 2 approved'),
+      action: <Button tone="secondary" onClick={() => setRan('check')}>{t('التحقق من الإجراء السابق: اعتماد النسخة', 'Check the earlier action: approve the version')}</Button> },
+    { key: 'approved', name: t('معتمد', 'Approved'), status: <span>{t('رقم إيجار', 'Ejar number')} <bdi>10428812</bdi></span> },
+    { key: 'active', name: t('ساري', 'Active'), status: t('يبدأ 1 يناير 2027', 'Starts 1 January 2027'),
+      action: <Button tone="main" onClick={() => setRan('move-in')}>{t('تسجيل الاستلام', 'Record move-in')}</Button> },
+    { key: 'moveout', name: t('الإخلاء', 'Move-out'),
+      action: <Button tone="secondary" onClick={() => setRan('move-out')} disabledReason={t('بعد انتهاء العقد', 'After the lease ends')}>{t('تسجيل الخروج', 'Record move-out')}</Button> },
+    { key: 'settlement', name: t('التسوية', 'Settlement'), waiting: t('تنتظر تسجيل الخروج.', 'Waits for the move-out.'),
+      action: <Button tone="secondary" onClick={() => setRan('inspect')} disabledReason={t('بعد تسجيل الخروج', 'After the move-out')}>{t('فحص التسليم', 'Move-out inspection')}</Button> },
+  ];
   return (
     <>
       <div className="preview-controls__top">
@@ -278,6 +292,9 @@ function CardsView() {
         </div>
       </div>
       <p className="preview-controls__ran" role="status" data-ran={ran}>{ran ? t(`نُفّذ: ${ran}`, `Ran: ${ran}`) : t('لم يُنفّذ شيء بعد', 'Nothing ran yet')}</p>
+      <section className="preview-controls__stages" data-card="stages">
+        <StageStrip compact label={t('مراحل العقد', 'Lease stages')} current={2} steps={stages} />
+      </section>
       <div className="preview-controls__cards">
         <section className="preview-controls__card" data-card="papers">
           <h2>{t('الأوراق', 'Papers')}</h2>
@@ -315,6 +332,8 @@ function Preview() {
         .preview-controls__title { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; min-width: 0; }
         .preview-controls__figures { margin-bottom: 16px; }
         /* Side cards at the width of a record page's side column (a third of a 1366 px page, P13.K1). */
+        /* The stages box at the width of a record page's main column (two thirds of a 1366 px page, P13.K1). */
+        .preview-controls__stages { max-width: min(860px, 100%); margin-bottom: 16px; }
         .preview-controls__cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); gap: 16px; }
         .preview-controls__card { padding: 16px; border: 1px solid var(--standard-border-14); border-radius: 16px; background: var(--standard-white); }
         .preview-controls__card h2 { margin: 0 0 8px; font-size: 18px; }

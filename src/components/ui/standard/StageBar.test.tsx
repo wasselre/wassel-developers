@@ -80,5 +80,21 @@ describe('StageStrip', () => {
     expect(html).toContain('Waits for the lease to start.');
     expect(html).toContain('Start the lease');
     expect(html).toContain('aria-label="Lease stages"');
+    expect(html).not.toContain('standard-stage-strip-frame--compact');
+  });
+
+  it('as one compact box (P13.S4.6) still draws every stage, the action of each state and the waiting reason', async () => {
+    const { StageStrip } = await import('./StageBar');
+    const html = renderToStaticMarkup(<StageStrip compact label="Lease stages" current={1} steps={[
+      { key: 'a', name: 'Draft', action: <button type="button">Check the earlier action</button> },
+      { key: 'b', name: 'Approved', action: <button type="button">Start the lease</button> },
+      { key: 'c', name: 'Active', action: <button type="button" disabled>Record move-in</button>, waiting: 'Waits for the lease to start.' },
+    ]} />);
+    expect(html).toContain('standard-stage-strip-frame standard-stage-strip-frame--compact');
+    expect(html.match(/standard-stage-strip__step /g)).toHaveLength(3);
+    // A done stage's lost-command check, the current action and a later, greyed action are all drawn.
+    for (const action of ['Check the earlier action', 'Start the lease', 'Record move-in']) expect(html).toContain(action);
+    expect(html).toContain('<p class="standard-stage-strip__waiting">Waits for the lease to start.</p>');
+    expect(html).toMatch(/standard-stage-strip__step--current" aria-current="step"/);
   });
 });

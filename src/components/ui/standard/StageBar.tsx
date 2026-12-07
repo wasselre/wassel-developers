@@ -132,11 +132,17 @@ export interface StageStripStep {
  * move-out → settlement; a repair). Every stage is always shown: done stages ticked, the current one framed with its
  * action, later ones grey with what they wait for. Statuses and permissions stay the caller's; this only lays them out.
  * Each stage is a row (name, status, control); side by side only when there is room for every control's words.
+ * Every stage draws its `action`, whatever its state: a done stage may still hold a check of a command whose reply was
+ * lost (the lease's «التحقق من الإجراء السابق»).
+ *
+ * `compact` (P13.S4.6, owner approved 7 Dec 2026): the stages are ONE box, a row per stage divided by a line, the current
+ * row marked at its start edge, never a stack of full-width stage boxes. A later stage's action stays listed, greyed by
+ * its caller with its reason, and `waiting` stays visible text (P13.S7.2). Without it the layout is today's.
  */
-export function StageStrip({ steps, current, label, className = '' }: { steps: readonly StageStripStep[]; current: number; label: string; className?: string }) {
+export function StageStrip({ steps, current, label, compact = false, className = '' }: { steps: readonly StageStripStep[]; current: number; label: string; compact?: boolean; className?: string }) {
   const language = useStandardLanguage();
   return (
-    <div className={`standard-stage-strip-frame ${className}`.trim()} dir={standardDirection(language)}>
+    <div className={`standard-stage-strip-frame${compact ? ' standard-stage-strip-frame--compact' : ''} ${className}`.trim()} dir={standardDirection(language)}>
     <ol className="standard-stage-strip" aria-label={label} style={{ ['--standard-stage-steps' as string]: steps.length }}>
       {steps.map((step, index) => {
         const state = index < current ? 'done' : index === current ? 'current' : 'later';

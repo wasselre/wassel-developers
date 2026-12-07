@@ -208,6 +208,17 @@ same command again from the same worktree.
   (58 s to clear the disk, 24 s to pull the image, 19 s to install). With parts of about 15 minutes every check is 15
   parts.
 - With parts of about 45 minutes (the nightly run, `NIGHTLY_SHARD_SECONDS`) every check is 6 parts.
+- Every screen check in 15 parts (run 47782686303, `parts=ship`, 7 Dec): all 62 passed; each part 12.9 to 25.8 minutes
+  (the four property parts 23 to 26), about 298 machine minutes in all, 58 minutes from start to end while the
+  account's 20 machines were busy with other runs.
+- A ship's check through the tool's own wait (run 47783063758, this change's last commit): `choose` 0.6 minutes,
+  `checks` 14.6, its one screen part 2.3; 23 minutes queued first, behind the two full runs above.
+- **Timing:** `checks` took 12.8 to 20.5 minutes on 7 Dec. On the slower machines (unit tests about 980 s) two tests
+  that start a PGlite database inside the test went past vitest's default 5-second limit and failed the run
+  (`activationFoundation.database.test.ts`, `sales-s7-recheck1-database.test.mjs`; runs 47782664201, 47782686303);
+  the same commit passed on another machine. 78 test files start PGlite. Until those tests start their database
+  within a limit that fits a two-core machine, such a failure is not the change's: look at the failed test, then
+  `--recheck`.
 
 #### What it costs on GitHub, against $100 a month (7 Dec 2026)
 
@@ -218,7 +229,7 @@ main, 12 of them locked releases).
 
 | What | Minutes each | How often | A month |
 | --- | --- | --- | --- |
-| A ship's or release's `check/` run: `checks` about 13–14, `choose` 1, the chosen parts 0 to 25 (about 4 on average) | about 20 | about 370, plus about 20% checked again (a fix, a rebase onto code) | about 8,900 min, $53 |
+| A ship's or release's `check/` run: `checks` about 13–21, `choose` 1, the chosen parts 0 to 26 (about 4 on average) | about 20 | about 370, plus about 20% checked again (a fix, a rebase onto code) | about 8,900 min, $53 |
 | main's own push run once its commit passed on its `check/` branch (only `choose`) | 1 | about 370 | about 370 min, $2 |
 | The nightly run, every screen check in 6 parts (about 241 minutes of checks, 2 a part to set up, `choose`, `nightly-report`) | about 260 | each night main changed in code, at least weekly (about 26) | about 6,800 min, $41 |
 | Pull requests (each push runs `checks` and its screens) | about 20 | as many as are opened | not counted |

@@ -195,21 +195,30 @@ async function checkTabs(page, origin, width, lang) {
   const w = t(lang), label = `pm-repairs-tabs-${width}-${lang}`;
   await open(page, origin, width, `?screen=maintenance&lang=${lang}`);
   await ready(page);
+  // P13.S3.4 (owner, 7 Dec 2026): the first four views are the key-figure boxes and the list's filter; the other four
+  // stay on the one filter row. Every one keeps its count, zero included (change 8), and none is offered twice.
+  const boxes = page.getByRole('group', { name: w('Maintenance figures', 'أرقام الصيانة'), exact: true }).getByRole('button');
+  const boxNames = await boxes.evaluateAll((els) => els.map((el) => el.querySelector('.standard-key-figure__label')?.textContent.trim()));
+  const wantedBoxes = [w('Open', 'المفتوحة'), w('Awaiting owner', 'بانتظار المالك'), w('In progress', 'قيد التنفيذ'), w('New', 'جديد')];
+  if (JSON.stringify(boxNames) !== JSON.stringify(wantedBoxes)) throw new Error(`${label}: PM-REPAIRS-TABS-1 boxes ${JSON.stringify(boxNames)}`);
   const views = page.locator('.standard-list-controls__view');
   const names = await views.evaluateAll((els) => els.map((el) => el.textContent.trim()));
-  const wanted = [w('Open', 'المفتوحة'), w('Awaiting owner', 'بانتظار المالك'), w('In progress', 'قيد التنفيذ'), w('New', 'جديد'), w('Quoted', 'عرض سعر'), w('Done', 'منجز'), w('Cancelled', 'ملغى'), w('All', 'الكل')];
-  // P6.1: a phone shows the first three views and «المزيد» holds the rest.
-  const expected = width <= PHONE ? [...wanted.slice(0, 3), w('More', 'المزيد')] : wanted;
-  if (names.length !== expected.length || expected.some((name, i) => !names[i].startsWith(name))) throw new Error(`${label}: PM-REPAIRS-TABS-1 status tabs ${JSON.stringify(names)}`);
-  const counts = await page.locator('.standard-list-controls__view-count').evaluateAll((els) => els.map((el) => el.textContent.trim()));
-  const zero = counts.filter((count) => count === '0');
-  if (!zero.length) throw new Error(`${label}: PM-REPAIRS-TABS-2 no tab shows a zero count`);
+  const wanted = [w('Quoted', 'عرض سعر'), w('Done', 'منجز'), w('Cancelled', 'ملغى'), w('All', 'الكل')];
+  if (names.length !== wanted.length || wanted.some((name, i) => !names[i].startsWith(name))) throw new Error(`${label}: PM-REPAIRS-TABS-1 row views ${JSON.stringify(names)}`);
+  if (names.some((name) => wantedBoxes.some((box) => name.startsWith(box)))) throw new Error(`${label}: PM-REPAIRS-TABS-5 a box is offered again on the filter row`);
+  const counts = [...await boxes.locator('.standard-key-figure__value').evaluateAll((els) => els.map((el) => el.textContent.trim())), ...await page.locator('.standard-list-controls__view-count').evaluateAll((els) => els.map((el) => el.textContent.trim()))];
+  if (counts.length !== 8 || counts.some((count) => !/^\d+$/.test(count))) throw new Error(`${label}: PM-REPAIRS-TABS-2 every view shows its count ${JSON.stringify(counts)}`);
+  if (!counts.includes('0')) throw new Error(`${label}: PM-REPAIRS-TABS-2 no view shows a zero count`);
+  if ((await boxes.nth(0).getAttribute('aria-pressed')) !== 'true') throw new Error(`${label}: PM-REPAIRS-TABS-6 the open box is not pressed on arrival`);
   console.log(`ok ${label}: ${await checkBasics(page, label, width, 1)}`);
-  await views.nth(1).click();
-  if (new URL(page.url()).searchParams.get('pm-maintenance-view') !== 'owner') throw new Error(`${label}: PM-REPAIRS-TABS-3 tab not kept in the URL`);
+  await boxes.nth(1).click();
+  if (new URL(page.url()).searchParams.get('pm-maintenance-view') !== 'owner') throw new Error(`${label}: PM-REPAIRS-TABS-3 box not kept in the URL`);
   await page.getByText(w('No repairs at this stage.', 'لا طلبات في هذه المرحلة.'), { exact: true }).waitFor();
   await page.reload({ waitUntil: 'networkidle' }); await ready(page);
-  if ((await views.nth(1).getAttribute('aria-pressed')) !== 'true') throw new Error(`${label}: PM-REPAIRS-TABS-4 tab lost on reopening`);
+  if ((await boxes.nth(1).getAttribute('aria-pressed')) !== 'true') throw new Error(`${label}: PM-REPAIRS-TABS-4 box lost on reopening`);
+  // Choosing the pressed box again shows every repair, never an empty page.
+  await boxes.nth(1).click();
+  if (new URL(page.url()).searchParams.get('pm-maintenance-view') !== 'all' || (await views.last().getAttribute('aria-pressed')) !== 'true') throw new Error(`${label}: PM-REPAIRS-TABS-7 pressing the pressed box again does not show all`);
 }
 
 async function checkRepair(page, origin, width, lang) {
@@ -217,15 +226,24 @@ async function checkRepair(page, origin, width, lang) {
   await open(page, origin, width, `?screen=maintenance&lang=${lang}&case=quote-owner&pm-maintenance-x-record=maintenance-request-1`);
   await task(page).getByRole('heading', { name: w('Repair details', 'تفاصيل طلب الصيانة'), exact: true }).waitFor();
   await task(page).getByRole('heading', { name: w('Owner approval', 'موافقة المالك'), exact: true }).waitFor();
-  const steps = task(page).locator('.standard-stage-bar__step');
+  // P13.S4.6: the stages are the shared compact stages box.
+  const steps = task(page).locator('.standard-stage-strip-frame--compact .standard-stage-strip__step');
   if (await steps.count() !== 6) throw new Error(`${label}: PM-REPAIRS-STRIP-1 expected six steps`);
-  const current = await task(page).locator('.standard-stage-bar__step[aria-current="step"] .standard-stage-bar__label').textContent();
+  const current = await task(page).locator('.standard-stage-strip__step[aria-current="step"] .standard-stage-strip__name').textContent();
   if (current?.trim() !== w('Owner approval', 'موافقة المالك')) throw new Error(`${label}: PM-REPAIRS-STRIP-2 current step ${current}`);
   const office = task(page).getByRole('button', { name: w('Approve within the office’s limit', 'اعتماد ضمن حد المكتب'), exact: true });
   const owner = task(page).getByRole('button', { name: w('Record the owner’s approval', 'تسجيل موافقة المالك'), exact: true });
   if (!(await office.isDisabled()) || await owner.isDisabled()) throw new Error(`${label}: PM-REPAIRS-APPROVAL-1 office button must be grey and owner button usable above the limit`);
   await task(page).getByText(w('is above the office limit of', 'أعلى من حد المكتب'), { exact: false }).first().waitFor();
-  if (await task(page).locator('.pm-repairs__crumbs a').count() !== 1) throw new Error(`${label}: PM-REPAIRS-CRUMB-1 breadcrumb link missing`);
+  // P13.F3: no breadcrumb row on the record; the path shows once, in the top bar.
+  if (await task(page).locator('.pm-repairs__crumbs').count() !== 0) throw new Error(`${label}: PM-REPAIRS-CRUMB-1 breadcrumb row still on the record`);
+  // P13.S1/S3: one head row (name, tags, place, ≤1 secondary and «إجراءات أخرى»), then four key-figure boxes.
+  const head = task(page).locator('.pm-repair-record__head');
+  if (await head.count() !== 1 || await head.locator('.standard-button--secondary:visible').count() > 1) throw new Error(`${label}: PM-REPAIRS-HEAD-1 the head row holds more than one secondary button`);
+  await head.getByText('SYNTHETIC repair 001', { exact: true }).waitFor();
+  const figures = task(page).getByRole('group', { name: w('Repair figures', 'أرقام طلب الصيانة'), exact: true }).locator('.standard-key-figure');
+  if (await figures.count() !== 4) throw new Error(`${label}: PM-REPAIRS-FIGURES-1 expected four key figures`);
+  if (!(await figures.nth(0).textContent())?.includes('500')) throw new Error(`${label}: PM-REPAIRS-FIGURES-2 the current quote is not in its box`);
   console.log(`ok ${label}: ${await checkBasics(page, label, width, 1)}`);
   // Clear links (owner finding, 6 Dec): the unit, the building and the contractor open their pages, each carrying this
   // page as its return address. The preview cannot follow app routes, so the return trip is checked on the deployment.
@@ -244,12 +262,12 @@ async function checkRepair(page, origin, width, lang) {
   await open(page, origin, width, `?screen=maintenance&lang=${lang}&case=quote-office&pm-maintenance-x-record=maintenance-request-1`);
   await task(page).getByRole('heading', { name: w('Owner approval', 'موافقة المالك'), exact: true }).waitFor();
   if (await office.isDisabled()) throw new Error(`${label}: PM-REPAIRS-APPROVAL-2 office button grey within the limit`);
-  const within = await task(page).locator('.standard-stage-bar__step[aria-current="step"] .standard-stage-bar__label').textContent();
+  const within = await task(page).locator('.standard-stage-strip__step[aria-current="step"] .standard-stage-strip__name').textContent();
   if (within?.trim() !== w('Quoted', 'عرض سعر')) throw new Error(`${label}: PM-REPAIRS-STRIP-3 within-limit step ${within}`);
-  // Breadcrumb returns to the list with its view kept.
-  await task(page).locator('.pm-repairs__crumbs a').click();
+  // Close returns to the list it came from with its view kept (the breadcrumb row is gone, P13.F3).
+  await task(page).locator('[data-task-back]').click();
   await page.locator('.standard-list-controls__view').first().waitFor();
-  if (new URL(page.url()).searchParams.get('pm-maintenance-x-record')) throw new Error(`${label}: PM-REPAIRS-CRUMB-2 breadcrumb kept the record open`);
+  if (new URL(page.url()).searchParams.get('pm-maintenance-x-record')) throw new Error(`${label}: PM-REPAIRS-CRUMB-2 Close kept the record open`);
 }
 
 // One task (owner standard, 6 Dec): the request, the contractor, the quote and the office's

@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from './Button';
 import { StatusChip, type StatusTone } from './Chips';
 import { Tick } from './Field';
@@ -11,6 +11,7 @@ import { useNarrowScreen } from './responsive';
 import { EmptyState, type StateAction } from './States';
 import './tokens.css';
 import './DataList.css';
+import './DataListOpen.css';
 
 export interface DataStatus {
   label: string;
@@ -99,6 +100,23 @@ export interface DataListProps<T extends DataRow = DataRow> {
   /** Load the next rows by themselves as the end comes into view (default). False when other content follows the list
    *  on the same page, so that content stays reachable: more rows then come only from «عرض المزيد». */
   autoMore?: boolean;
+  /**
+   * P13.S5.8, opt-in: a chevron at the inline end of every row that opens (`onOpen` or a `getHref` link), on the
+   * computer row and the phone card, flipped in Arabic. It is a cue only (aria-hidden): the row's own open control
+   * names and opens it; a click on the chevron's cell opens the row as well.
+   */
+  openCue?: boolean;
+  /**
+   * P13.S5.2: false hides only the visible reason line under a late row's name, for a page that shows the reasons as
+   * tags in their own column. `lateReason` stays the one source: the red edge, late rows first and the open control's
+   * screen-reader description keep coming from it. Default true.
+   */
+  lateReasonLine?: boolean;
+  /**
+   * P13.S5.6, the same rule as ListControls: set when the page already shows the list's total (a «الكل» box, a view's
+   * count, the title). The «المجموع» line then shows only while a search or filter narrows the rows (`filtered`).
+   */
+  totalShownElsewhere?: boolean;
 }
 
 function sortable(column: { kind: DataColumn['kind'] }) {
@@ -135,6 +153,9 @@ export function DataList<T extends DataRow>({
   quietRow,
   phoneFactColumns = 2,
   autoMore = true,
+  openCue = false,
+  lateReasonLine = true,
+  totalShownElsewhere = false,
 }: DataListProps<T>) {
   const language = useStandardLanguage();
   const narrow = useNarrowScreen();
@@ -358,12 +379,18 @@ export function DataList<T extends DataRow>({
       </div>
     </div>
   );
-  const totalLine = (
+  const totalShown = !totalShownElsewhere || filtered;
+  const showingShown = orderedRows.length > pageSize;
+  const totalLine = totalShown || showingShown ? (
     <div className="standard-data-list__total">
-      <span>{language === 'ar' ? 'المجموع' : 'Total'}: <Num>{total}</Num></span>
-      {orderedRows.length > pageSize && <span>{language === 'ar' ? 'يُعرض' : 'Showing'} <Num>{visibleRows.length}</Num></span>}
+      {totalShown && <span>{language === 'ar' ? 'المجموع' : 'Total'}: <Num>{total}</Num></span>}
+      {showingShown && <span>{language === 'ar' ? 'يُعرض' : 'Showing'} <Num>{visibleRows.length}</Num></span>}
     </div>
-  );
+  ) : null;
+  const opens = (row: T) => Boolean(onOpen || getHref?.(row));
+  const Chevron = standardDirection(language) === 'rtl' ? ChevronLeft : ChevronRight;
+  const cue = <Chevron className="standard-data-list__cue" aria-hidden="true" />;
+  const lateClass = `standard-data-list__late-reason${lateReasonLine ? '' : ' standard-visually-hidden'}`;
 
   if (!rows.length) {
     // One component owns the empty state: ListControls when a search or filter is on, otherwise this empty state.
@@ -378,7 +405,7 @@ export function DataList<T extends DataRow>({
 
   if (narrow) {
     return (
-      <div className="standard-data-list standard-data-list--phone" dir={standardDirection(language)}>
+      <div className={`standard-data-list standard-data-list--phone${openCue ? ' standard-data-list--cue' : ''}`} dir={standardDirection(language)}>
         {selectionBar}
         <div className="standard-data-list__cards">
           {visibleRows.map(({ row, late }, index) => (
@@ -398,7 +425,8 @@ export function DataList<T extends DataRow>({
                   </span>
                 )}
                 {chipColumn && <span id={ids(index).chip} className="standard-data-list__card-chip">{renderValue(row, chipColumn)}</span>}
-                {late && <span id={ids(index).late} className="standard-data-list__late-reason">{late}</span>}
+                {late && <span id={ids(index).late} className={lateClass}>{late}</span>}
+                {openCue && opens(row) && cue}
               </>, describedBy(index, late, row))}
               {renderActions(row, 'standard-data-list__card-actions')}
             </article>
@@ -412,7 +440,7 @@ export function DataList<T extends DataRow>({
   }
 
   return (
-    <div className="standard-data-list standard-data-list--computer" dir={standardDirection(language)}>
+    <div className={`standard-data-list standard-data-list--computer${openCue ? ' standard-data-list--cue' : ''}`} dir={standardDirection(language)}>
       {selectionBar}
       <div className="standard-data-list__table-scroll">
         <table className="standard-data-list__table">
@@ -424,6 +452,7 @@ export function DataList<T extends DataRow>({
                 </th>
               ))}
               {hasActions && <th scope="col" className="standard-data-list__actions-cell">{actionsLabel}</th>}
+              {openCue && <td className="standard-data-list__cue-cell" aria-hidden="true" />}
             </tr>
           </thead>
           <tbody>
@@ -436,13 +465,16 @@ export function DataList<T extends DataRow>({
                         {rowTick(row)}
                         <div className="standard-data-list__id-value">
                           {openControl(row, 'standard-data-list__row-open', renderValue(row, column), describedBy(index, late, row))}
-                          {late && <span id={ids(index).late} className="standard-data-list__late-reason">{late}</span>}
+                          {late && <span id={ids(index).late} className={lateClass}>{late}</span>}
                         </div>
                       </div>
                     ) : renderValue(row, column)}
                   </td>
                 ))}
                 {hasActions && <td className="standard-data-list__actions-cell">{renderActions(row, 'standard-data-list__row-actions')}</td>}
+                {openCue && <td className="standard-data-list__cue-cell" aria-hidden="true"
+                  onClick={opens(row) ? (event) => event.currentTarget.closest('tr')?.querySelector<HTMLElement>('.standard-data-list__row-open')?.click() : undefined}>
+                  {opens(row) && cue}</td>}
               </tr>
             ))}
           </tbody>

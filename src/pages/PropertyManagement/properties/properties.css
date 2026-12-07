@@ -118,6 +118,31 @@
   min-width: 176px;
 }
 
+/* P13.S5.1: the chevron and action cells keep only their own width, and a row's tags stay on one line, so a row is
+   56–64 px; the table still scrolls inside its own box if a language needs more room. */
+.pm-props__list .standard-data-list__table .standard-data-list__cue-cell,
+.pm-props__list .standard-data-list__table .standard-data-list__actions-cell {
+  min-width: 0;
+  width: 1%;
+  white-space: nowrap;
+}
+
+/* The buildings table's counts are short numbers: a lower floor lets its one-line tags fit at 1366 in English too. */
+.pm-props__list--buildings .standard-data-list__table th,
+.pm-props__list--buildings .standard-data-list__table td {
+  min-width: 80px;
+}
+
+/* The place after the name is cut with «…» (whole on hover) rather than widening the table. */
+.pm-props__list--buildings .standard-data-list__table .standard-data-list__identifying {
+  max-width: 240px;
+}
+
+.pm-props__list .standard-data-list__table td .pm-props__tags {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+
 .pm-props__unit-name {
   overflow-wrap: anywhere;
 }

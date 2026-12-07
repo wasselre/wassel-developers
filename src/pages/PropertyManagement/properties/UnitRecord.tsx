@@ -26,7 +26,7 @@ import { Overlay } from '@/components/ui/standard/Overlay';
 import { ActionsMenu, type ActionsMenuItem } from '@/components/ui/standard/ActionsMenu';
 import { StatusChip } from '@/components/ui/standard/Chips';
 import { HelpButton } from '@/components/ui/standard/HelpButton';
-import { KeyFigures, type KeyFigureItem } from '@/components/ui/standard/KeyFigure';
+import { KeyFigures, withOpen, type KeyFigureItem } from '@/components/ui/standard/KeyFigure';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { ScreenState, type ScreenStatus } from '@/components/ui/standard/States';
@@ -429,11 +429,12 @@ function UnitFigures({ page, repairs, access }: { page: UnitPage | null; repairs
       items.push({ key: 'rent', label: t('الإيجار السنوي (ريال)', 'Annual rent (SAR)'), value: l.annual_rent != null ? number(Number(l.annual_rent)) : undefined,
         hint: l.payment_cycle ? word(CYCLE_WORDS, l.payment_cycle, isAr) : undefined });
       const rentHref = p && access.rent ? pmLinks.rent(p.lease_id) : undefined;
-      items.push({ key: 'late', label: t('المتأخر (ريال)', 'Late (SAR)'), value: p ? number(Number(p.amount)) : undefined, tone: p && Number(p.amount) > 0 ? 'danger' : 'default',
+      const lateBox = { key: 'late', label: t('المتأخر (ريال)', 'Late (SAR)'), value: p ? number(Number(p.amount)) : undefined, tone: p && Number(p.amount) > 0 ? 'danger' as const : 'default' as const,
         // Zero says nothing is late; the hint names the next payment (the old payments line's words, shorter for a box).
         hint: !p ? undefined : Number(p.amount) > 0 ? t(`متأخرة ${number(p.days)} يوماً`, `${number(p.days)} days late`)
           : p.next_due ? t(`القادمة ${shortDay(p.next_due.due_on, true)}`, `Next due ${shortDay(p.next_due.due_on, false)}`) : t('لا متأخرات', 'Nothing late'),
-        href: rentHref, onOpen: rentHref ? () => openKeepingPlace(rentHref, navigate) : undefined, openLabel: rentHref ? t('فتح التحصيل', 'Open collection') : undefined });
+      };
+      items.push(withOpen(lateBox, rentHref ? { href: rentHref, onOpen: () => openKeepingPlace(rentHref, navigate), openLabel: t('فتح التحصيل', 'Open collection') } : null));
     } else if (l) {
       items.push({ key: 'rent', label: t('الإيجار', 'Rent'), value: '—', hint: moneyHiddenText(page.can.money_hidden_reason, isAr) });
     }

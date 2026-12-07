@@ -25,7 +25,7 @@ import { useCanAccessPage } from '@/hooks/usePermission';
 import { usePlaceChange, usePlaceOpen } from '../placeLinks';
 import { BuildingsApiContext, type BuildingRow, type BuildingsOverview, type Late, type MoneyHidden } from './buildingsApi';
 import { useLoadWith, useRecordAccess } from './pieces';
-import { KeyFigures, type KeyFigureItem } from '@/components/ui/standard/KeyFigure';
+import { KeyFigures, withOpen, type KeyFigureItem } from '@/components/ui/standard/KeyFigure';
 import { PropsHeader } from './PropsHeader';
 import { UnitPeek } from './UnitPeek';
 
@@ -146,19 +146,21 @@ export function BuildingsList({ fallbackHref, notice, onAdd, onOpenUnits, onOpen
         {place(r.b) && <span className="pm-props__unit-context" title={place(r.b)}><bdi>{place(r.b)}</bdi></span>}
       </span> },
     { key: 'units', label: t('الوحدات', 'Units'), kind: 'number', phone: 'fact', value: (r) => r.b.units },
-    { key: 'occupied', label: t('المشغولة', 'Occupied'), kind: 'number', phone: 'fact', value: (r) => r.b.occupied },
-    { key: 'vacant', label: t('الشاغرة', 'Vacant'), kind: 'number', phone: 'fact', value: (r) => r.b.vacant },
+    // P13.S9.4: a phone card keeps the name, the late amount, the units count and the reason line; occupied and vacant
+    // open with the building (its units box says «n مشغولة · n شاغرة»).
+    { key: 'occupied', label: t('المشغولة', 'Occupied'), kind: 'number', phone: false, value: (r) => r.b.occupied },
+    { key: 'vacant', label: t('الشاغرة', 'Vacant'), kind: 'number', phone: false, value: (r) => r.b.vacant },
     // «ريال» is the column's unit (P13.S5.4); on a phone card late rent is the card's number (UI-R1-10).
     ...(data?.can.money ? [{ key: 'late', label: t('المتأخر (ريال)', 'Late (SAR)'), kind: 'money' as const, phone: 'number' as const,
       value: (r: Row) => Number(r.b.late?.amount ?? 0),
       render: (r: Row) => (lateOn(r.b) ? <span className="pm-props__danger-text"><Num>{number(Number(r.b.late!.amount))}</Num></span> : narrow ? null : <span>—</span>) },
-    { key: 'lateness', label: t('التأخير', 'Lateness'), kind: 'text' as const, phone: 'fact' as const,
+    { key: 'lateness', label: t('التأخير', 'Lateness'), kind: 'text' as const, phone: false as const,
       value: (r: Row) => (lateOn(r.b) ? r.b.late!.days : 0),
       render: (r: Row) => (lateOn(r.b) ? <span className="pm-props__tags">
         {r.b.late!.days > 0 && <StatusChip tone="danger">{t(`متأخر ${number(r.b.late!.days)} يوماً`, `${number(r.b.late!.days)} days late`)}</StatusChip>}
         <span className="pm-props__quiet">{leasesWords(r.b.late!.leases)}</span>
       </span> : <span>—</span>) }] : []),
-    { key: 'reasons', label: t('تنبيهات', 'Alerts'), kind: 'text', phone: 'fact', value: (r) => reasonTags(r.b).map((x) => x.label).join(' · '),
+    { key: 'reasons', label: t('تنبيهات', 'Alerts'), kind: 'text', phone: false, value: (r) => reasonTags(r.b).map((x) => x.label).join(' · '),
       render: (r) => { const tags = r.b.id === null ? [] : reasonTags(r.b); return tags.length ? <span className="pm-props__tags">{tags.map((x) => <StatusChip key={x.key} tone={x.tone}>{x.label}</StatusChip>)}</span> : <span>—</span>; } },
   ];
 
@@ -177,9 +179,9 @@ export function BuildingsList({ fallbackHref, notice, onAdd, onOpenUnits, onOpen
       hint: data.totals.preparing ? t(`و${number(data.totals.preparing)} قيد التجهيز`, `and ${number(data.totals.preparing)} being prepared`) : undefined,
       openLabel: t('عرض الوحدات الشاغرة', 'Show the vacant units'), onOpen: () => onOpenUnits('vacant') },
     data.can.money && late
-      ? { key: 'late', label: t('المتأخر (ريال)', 'Late (SAR)'), value: number(Number(late.amount)), tone: Number(late.amount) > 0 ? 'danger' as const : 'default' as const,
+      ? withOpen({ key: 'late', label: t('المتأخر (ريال)', 'Late (SAR)'), value: number(Number(late.amount)), tone: Number(late.amount) > 0 ? 'danger' as const : 'default' as const,
         hint: Number(late.amount) > 0 ? [leasesWords(late.leases), late.days > 0 ? t(`أقدمها متأخر ${number(late.days)} يوماً`, `oldest ${number(late.days)} days late`) : ''].filter(Boolean).join(' · ') : t('لا متأخرات', 'Nothing late'),
-        openLabel: t('فتح التحصيل', 'Open collection'), href: rentHref, onOpen: rentHref ? () => openKeepingPlace(rentHref, navigate) : undefined }
+      }, rentHref ? { openLabel: t('فتح التحصيل', 'Open collection'), href: rentHref, onOpen: () => openKeepingPlace(rentHref, navigate) } : null)
       : { key: 'late', label: t('المتأخر', 'Late'), value: '—', hint: moneyHiddenText(data.can.money_hidden_reason, isAr) },
   ] : [];
 
@@ -206,7 +208,7 @@ export function BuildingsList({ fallbackHref, notice, onAdd, onOpenUnits, onOpen
         failed={{ message: load.error, onRetry: async () => { if (!await load.reload()) throw new Error(load.error); } }}
         noAccess={{ message: t('لا تملك صلاحية عرض المباني.', 'You do not have access to the buildings.') }}
       >
-        {data && <div className="pm-props__list">
+        {data && <div className="pm-props__list pm-props__list--buildings">
           {load.error && load.attempt !== dismissed && <FailureBanner message={load.error} attempt={load.attempt}
             onRetry={async () => { if (!await load.reload()) throw new Error(load.error); }} onClose={() => setDismissed(load.attempt)} />}
           <KeyFigures label={t('أرقام المحفظة', 'Portfolio numbers')} items={figures} />
@@ -220,6 +222,11 @@ export function BuildingsList({ fallbackHref, notice, onAdd, onOpenUnits, onOpen
             // The units with no building stay the last row (so none goes missing), never moved up as a problem.
             lateReason={(r) => { if (r.b.id === null) return undefined; const p = problems(r.b); return p.length ? p.join(' · ') : undefined; }}
             total={realBuildings}
+            // On a computer the reasons show as their own columns («التأخير», «تنبيهات»), so the line under the name is
+            // hidden; the red edge, problems first and the open control's description stay (P13.S5.2). A phone card has
+            // no such columns, so it keeps the line. Rows show the open chevron (S5.8).
+            lateReasonLine={narrow}
+            openCue
             empty={{ text: t('لا توجد مبانٍ بعد.', 'No buildings yet.') }}
           />
         </div>}

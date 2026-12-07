@@ -7,6 +7,7 @@
  */
 import {useContext,useRef,useState} from 'react';
 import {PmApiContext,requestKey,type PmApi,type Row,type Unit} from '@/lib/propertyManagement/api';
+import {pmConfirmUnit,usePmUnitChoices} from './pmUnitChoices';
 import {CATEGORY,COST_BEARER,URGENCY,word} from '@/lib/propertyManagement/labels';
 import {TaskPage} from '@/components/ui/standard/TaskPage';
 import {Button} from '@/components/ui/standard/Button';
@@ -28,27 +29,29 @@ import {repairsApi} from './repairs/repairsApi';
 
 type Staff=Awaited<ReturnType<PmApi['assignees']>>;
 interface Draft{
- unit:string;title:string;description:string;category:string;urgency:string;blocks:boolean;requestKey:string;source:string;
+ unit:string;unitLabel:string;title:string;description:string;category:string;urgency:string;blocks:boolean;requestKey:string;source:string;
  photo:PmUpload|null;assigned:string;contractor:string;contractorLabel:string;bearer:string;amount:string;scope:string;approve:boolean;receipt:Row|null;
 }
-interface Context{data:Row;units:Unit[]}
+// The chosen unit is confirmed by its id before saving (RV6-1): a list read holds at most 200 units.
+interface Context{data:Row;unit:Unit|null}
+const unitFacts=(unit:Unit|null|undefined)=>unit?[unit.id,unit.label,unit.unit_number,unit.building?.id??null]:null;
 
 export function PmRepairRequestTask({draftId,data,onCurrent,onClose,onSaved,retire}:{draftId:string;data:Row;onCurrent:(value:Row)=>void;onClose:()=>void;onSaved:(id:string)=>void;retire:()=>void}){
  const {t,isAr,language}=usePmText(),api=useContext(PmApiContext),form=useStandardForm(),key='pm-repair-intake:'+draftId;
- const [f,set,clear]=usePmMemoryDraft<Draft>(key,()=>({unit:'',title:'',description:'',category:'other',urgency:'normal',blocks:false,requestKey:requestKey(),source:'',photo:null,assigned:'',contractor:'',contractorLabel:'',bearer:'',amount:'',scope:'',approve:false,receipt:null}));
+ const [f,set,clear]=usePmMemoryDraft<Draft>(key,()=>({unit:'',unitLabel:'',title:'',description:'',category:'other',urgency:'normal',blocks:false,requestKey:requestKey(),source:'',photo:null,assigned:'',contractor:'',contractorLabel:'',bearer:'',amount:'',scope:'',approve:false,receipt:null}));
  const can=!!(data.can as Row)?.manage,mayApprove=can&&!!(data.can as Row)?.approve;
- const units=usePmLoad(client=>client.portfolio({}),[]),staff=usePmLoad(client=>can?client.assignees():Promise.resolve([] as Staff),[can]);
- const [observed,setObserved]=useState<Unit[]|null>(null),[choiceLost,setChoiceLost]=useState(false),[review,setReview]=useState<Context|null>(null),[message,setMessage]=useState(''),[uploading,setUploading]=useState(false);
+ const units=usePmUnitChoices(),staff=usePmLoad(client=>can?client.assignees():Promise.resolve([] as Staff),[can]);
+ const [choiceLost,setChoiceLost]=useState(false),[review,setReview]=useState<Context|null>(null),[message,setMessage]=useState(''),[uploading,setUploading]=useState(false);
  // Rule A: a unit missing from the list is added to Properties from the field; the list is read again first, so the
  // check on save finds it.
- const unitQuickAdd=usePmUnitQuickAdd({buildings:units.data?.buildings??[],onCreated:async()=>{setObserved((await api.portfolio({})).units);}});
+ const unitQuickAdd=usePmUnitQuickAdd({buildings:units.buildings,onCreated:()=>units.reload()});
  const pre=useAct(),once=useRef(false),finished=useRef(false);
  const lost=(reason:unknown)=>{if(pmRecordReadLost(reason))retire();};
  const command=usePmReceipt<Row>(key,()=>true,receipt=>set(old=>({...old,receipt})),lost,value=>onCurrent(value as Row));
- const busy=pre.busy||command.busy,frozen=busy||command.uncertain||!!f.receipt,available=choiceLost?null:observed??units.data?.units,repeated=!!f.receipt?.repeated;
+ const busy=pre.busy||command.busy,frozen=busy||command.uncertain||!!f.receipt,available=!choiceLost&&units.ready,repeated=!!f.receipt?.repeated;
  const contractors=((data.contractors??[]) as Row[]),people=staff.data??[];
  const change=(patch:Partial<Draft>)=>{if(!frozen){set(old=>({...old,...patch,source:''}));setReview(null);setMessage('');}};
- const snapshot=(value:Context)=>JSON.stringify([(value.data.can as Row)?.manage,value.units.find(unit=>unit.id===f.unit)]);
+ const snapshot=(value:Context)=>JSON.stringify([(value.data.can as Row)?.manage,unitFacts(value.unit)]);
  const quoted=f.amount.trim()!=='';
  // The office's limit is read before saving, so the tick says what it can approve and is greyed above it (owner rule 3).
  const limit=usePmLoad(client=>mayApprove&&f.unit?repairsApi(client).repairLimit(f.unit):Promise.resolve(null),[mayApprove,f.unit]);
@@ -72,21 +75,22 @@ export function PmRepairRequestTask({draftId,data,onCurrent,onClose,onSaved,reti
    if(command.uncertain)return await command.run(ask,async()=>({...await ask(),repeated:false}));
    if(!available||!f.unit||f.title.trim().length<2){setMessage(t('اختر الوحدة واكتب ما يحتاج إلى إصلاح.','Choose the unit and describe what needs fixing.'));return false;}
    if(uploading)return false;
-   const before=f.source||snapshot({data,units:available});let value:Context|null=null;
-   if(!await pre.act(async()=>{let current:Row;try{current=await api.maintenance({closed:'true'});}catch(reason){if(command.isCurrent())lost(reason);throw reason;}try{return {data:current,units:(await api.portfolio({})).units};}catch(reason){if(command.isCurrent()&&pmRecordReadLost(reason))setChoiceLost(true);throw reason;}},current=>{value=current as Context;onCurrent(value.data);setObserved(value.units);}))return false;
+   const before=f.source||snapshot({data,unit:units.unitOf(f.unit)??null});let value:Context|null=null;
+   if(!await pre.act(async()=>{let current:Row;try{current=await api.maintenance({closed:'true'});}catch(reason){if(command.isCurrent())lost(reason);throw reason;}try{return {data:current,unit:await pmConfirmUnit(api,f.unit)};}catch(reason){if(command.isCurrent()&&pmRecordReadLost(reason))setChoiceLost(true);throw reason;}},current=>{value=current as Context;onCurrent(value.data);if(value.unit)units.remember(value.unit);}))return false;
    if(!value||!command.isCurrent())return false;
    const latest=value as Context;
    if(!(latest.data.can as Row)?.manage){setMessage(t('لم تعد صلاحية إدارة الصيانة متاحة.','Maintenance management permission is no longer available.'));return false;}
-   if(!latest.units.some(unit=>unit.id===f.unit)){setMessage(t('الوحدة المختارة غير موجودة في القراءة الحالية.','The selected unit is not in the current read.'));return false;}
+   if(!latest.unit){setMessage(t('الوحدة المختارة غير موجودة في القراءة الحالية.','The selected unit is not in the current read.'));return false;}
    if(snapshot(latest)!==before){setReview(latest);setMessage(t('تغيّرت بيانات الوحدة؛ راجعها قبل إرسال الطلب.','The unit data changed; review it before sending the request.'));return false;}
    set(old=>({...old,source:snapshot(latest)}));
    return await command.run(ask,async()=>({...await ask(),repeated:false}));
   }finally{once.current=false;}
  };
  const finish=()=>{if(!f.receipt?.id||finished.current||!command.isCurrent())return;finished.current=true;const id=String(f.receipt.id);clear();onSaved(id);};
- const retry=async()=>{await units.retry();setObserved(null);setChoiceLost(false);};
+ const retry=async()=>{await units.retry();setChoiceLost(false);};
  const ownerNeeded=f.receipt?.approval==='owner_needed';
  const unitsFailed=!available&&(!!units.error||choiceLost);
+ const unitOptions=units.options.slice();if(f.unit&&!unitOptions.some(option=>option.value===f.unit))unitOptions.push({value:f.unit,label:f.unitLabel||units.labelOf(f.unit)});
  const label=repeated||ownerNeeded?t('تم','Done'):command.uncertain?t('التحقق من الطلب السابق','Check the earlier request'):approveOn?t('إرسال الطلب واعتماد العرض','Send the request and approve the quote'):t('إرسال طلب الصيانة','Send the repair request');
  const disabledReason=!command.uncertain&&!f.receipt?!can?t('تحتاج صلاحية إدارة الصيانة.','Maintenance management permission is required.'):!available?unitsFailed?t('أعد قراءة الوحدات بزر «إعادة المحاولة» أعلاه.','Read the units again with “Try again” above.'):t('انتظر قراءة الوحدات.','Wait for the units to be read.'):uploading?t('انتظر رفع الصورة.','Wait for the photo upload.'):undefined:undefined;
  const contractorLabel=String(contractors.find(c=>String(c.id)===f.contractor)?.name??f.contractorLabel??'');
@@ -100,12 +104,12 @@ export function PmRepairRequestTask({draftId,data,onCurrent,onClose,onSaved,reti
    {message&&<RevealedFailureBanner placement="in-place" message={message} attempt={1}/>}
    {repeated&&<p role="status">{t('الطلب موجود مسبقاً. لم يُنشأ طلب آخر.','The request is already on file. Another request was not created.')}</p>}
    {ownerNeeded&&<p role="status">{t('سُجّل الطلب والعرض. العرض يتجاوز حد المكتب','The request and quote are saved. The quote is above the office’s limit')} (<bdi>{sar(Number(f.receipt?.office_limit??0),isAr)}</bdi>){t('، فينتظر رد المالك.',', so it waits for the owner’s reply.')}</p>}
-   {review&&<PmCard title={t('الوحدة الحالية','Current unit')}><p>{review.units.find(unit=>unit.id===f.unit)?.label??'—'}</p><Button tone="secondary" disabled={frozen} onClick={()=>{set(old=>({...old,source:snapshot(review)}));setReview(null);setMessage('');}}>{t('راجعت الوحدة الحالية','I reviewed the current unit')}</Button></PmCard>}
+   {review&&<PmCard title={t('الوحدة الحالية','Current unit')}><p>{review.unit?.label??'—'}</p><Button tone="secondary" disabled={frozen} onClick={()=>{set(old=>({...old,source:snapshot(review)}));setReview(null);setMessage('');}}>{t('راجعت الوحدة الحالية','I reviewed the current unit')}</Button></PmCard>}
    {unitsFailed&&<RevealedFailureBanner placement="in-place" message={t('تعذرت قراءة الوحدات، فلا يمكن اختيار الوحدة الآن. ما كتبته محفوظ؛ أعد المحاولة.','The units could not be read, so the unit cannot be chosen yet. What you typed is kept; try again.')} attempt={1} onRetry={retry}/>}
    <div className="pm-standard__form">
     <fieldset className="pm-standard__form" disabled={frozen}>
      <PmCard title={t('المشكلة','The problem')}>
-      <FormRow><SearchPicker noRecent disabled={!available} placeholder={!available?unitsFailed?t('لم تُقرأ الوحدات','Units not read'):t('جارٍ قراءة الوحدات…','Reading the units…'):undefined} label={t('الوحدة','Unit')} quickAdd={unitQuickAdd} value={f.unit} valueLabel={available?.find(unit=>unit.id===f.unit)?.label??''} options={(available??[]).map(unit=>({value:unit.id,label:unit.label}))} onChange={unit=>change({unit})}/>
+      <FormRow><SearchPicker noRecent disabled={!available} placeholder={!available?unitsFailed?t('لم تُقرأ الوحدات','Units not read'):t('جارٍ قراءة الوحدات…','Reading the units…'):undefined} label={t('الوحدة','Unit')} quickAdd={unitQuickAdd} onSearch={units.onSearch} value={f.unit} valueLabel={f.unitLabel||units.labelOf(f.unit)} options={unitOptions} onChange={(unit,option)=>change({unit,unitLabel:option.label})}/>
       <SearchPicker noRecent label={t('النوع','Kind')} value={f.category} valueLabel={word(CATEGORY,f.category,isAr)} options={Object.keys(CATEGORY).map(value=>({value,label:word(CATEGORY,value,isAr)}))} onChange={category=>change({category})}/></FormRow>
       <TextField label={t('ما المطلوب إصلاحه','What needs fixing')} value={f.title} onChange={title=>change({title})} required maxLength={160} validate={value=>value.trim().length>=2?undefined:t('اكتب حرفين على الأقل.','Write at least two characters.')}/>
       <ChoiceButtons label={t('الأولوية','Urgency')} value={f.urgency} onChange={urgency=>change({urgency})} options={Object.keys(URGENCY).map(value=>({value,label:word(URGENCY,value,isAr)}))}/>

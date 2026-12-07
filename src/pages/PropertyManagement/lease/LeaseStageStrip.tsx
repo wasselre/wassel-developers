@@ -41,5 +41,5 @@ export function LeaseStageStrip({row,frozen,busy=false,pending,onAction}:{row:Ro
   const buttons=shown.map(action=>{const check=pending(action.kind),usable=action.available||check;return <Button key={action.kind} tone={action.kind===main&&!check?'main':action.kind==='version_reject'?'quiet':'secondary'} disabledReason={usable?undefined:t(...action.waiting!)} onClick={()=>onAction(action.kind)}>{check?t('التحقق من الإجراء السابق','Check the earlier action')+': ':''}{t(...LEASE_ACTION_WORDS[action.kind])}</Button>;});
   return {key:stage.key,name:t(...stage.name),status:status[stage.key],action:buttons.length?<>{buttons}</>:undefined};
  });
- return <StageStrip label={t('مراحل العقد','Lease stages')} current={index} steps={steps}/>;
+ return <StageStrip compact label={t('مراحل العقد','Lease stages')} current={index} steps={steps}/>;
 }

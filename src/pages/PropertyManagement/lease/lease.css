@@ -1,30 +1,4 @@
 /* Lease, tenant and owner pages (changes 3, 5, 6). Layout only; the look comes from the standard components. */
-.pm-lease__header {
-  position: sticky;
-  z-index: 6; /* above the tables' own sticky cells (DataList, up to 4); below overlays */
-  inset-block-start: 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--standard-space-12);
-  padding: var(--standard-space-12) 0;
-  border-bottom: 1px solid var(--standard-border-20);
-  background: var(--standard-white);
-}
-
-.pm-lease__title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--standard-space-12);
-  min-width: 0;
-}
-
-.pm-lease__title p {
-  margin: 0;
-}
-
 .pm-lease__anchor {
   scroll-margin-block-start: 96px;
 }
@@ -42,12 +16,6 @@
   display: grid;
   gap: var(--standard-space-16);
   min-width: 0;
-}
-
-@media (max-width: 767px) {
-  .pm-lease__header {
-    position: static;
-  }
 }
 
 .pm-lease__subhead {
@@ -96,4 +64,121 @@
 
 .pm-lease__schedule > .pm-standard__card {
   grid-template-columns: minmax(0, 1fr);
+}
+
+/*
+ * P13 (owner approved 7 Dec 2026) — the lease record as a record page (P13.K1): the boxes; then from 1200 px the main
+ * column (terms, and people, the unit and Ejar side by side) beside a side column of about a third (the compact stages
+ * box); then the schedule across the full width, which its table needs (P13.S4.1: rows stay one line, P13.S5.1); then
+ * the short lists (versions, inspections, papers, history) side by side. Below 1200 px one column, main content first.
+ */
+.pm-lease {
+  display: grid;
+  gap: var(--standard-space-16);
+  min-width: 0;
+}
+
+.pm-lease__cards,
+.pm-lease__more {
+  display: grid;
+  gap: var(--standard-space-16);
+  align-items: start;
+  min-width: 0;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+}
+
+.pm-lease__more {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+}
+
+.pm-lease__columns {
+  display: grid;
+  gap: var(--standard-space-16);
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  min-width: 0;
+}
+
+.pm-lease__main,
+.pm-lease__side {
+  display: grid;
+  gap: var(--standard-space-16);
+  align-content: start;
+  min-width: 0;
+}
+
+@media (min-width: 1200px) {
+  .pm-lease__columns {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  }
+}
+
+/* A notice that applies now: one compact line (P13.S7.3, P13.S7.4). */
+.pm-lease__line {
+  margin: 0;
+}
+
+/* Terms: label–value pairs four to a row on a computer (P13.S4.3); the side cards' pairs two to a row. */
+@media (min-width: 768px) {
+  dl.pm-lease__facts {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+dl.pm-lease__side-facts {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* A short list's row: its name, then a quiet line of facts; a row that opens is a full-width button with a hover. */
+.pm-lease__item,
+.pm-lease__open {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--standard-space-4) var(--standard-space-8);
+  min-width: 0;
+  width: 100%;
+}
+
+.pm-lease__open {
+  min-height: 40px;
+  padding: var(--standard-space-4);
+  margin-inline: calc(-1 * var(--standard-space-4));
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.pm-lease__open:hover,
+.pm-lease__open:focus-visible {
+  background: var(--standard-divider-10);
+}
+
+.pm-lease__open:focus-visible {
+  outline: 2px solid var(--standard-copper);
+  outline-offset: 2px;
+}
+
+.pm-lease__item-main {
+  font-weight: var(--standard-weight-bold);
+  color: var(--standard-earth);
+}
+
+.pm-lease__item-meta {
+  color: var(--standard-shade);
+  font-size: var(--standard-text-14);
+}
+
+.pm-lease__open .standard-status-chip {
+  margin-inline-start: auto;
+}
+
+@media (max-width: 767px) {
+  .pm-lease__open {
+    min-height: 44px;
+  }
 }

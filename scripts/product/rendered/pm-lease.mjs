@@ -167,11 +167,40 @@ async function checkActiveLease(page, origin, width, lang) {
     if (!reason.trim()) throw new Error(`${label}: a later stage does not say what it waits for`);
     if (await later.nth(i).locator('button.standard-button:not([aria-disabled="true"]):not([disabled])').count()) throw new Error(`${label}: a later stage has a usable button`);
   }
-  for (const name of [t('Change history', 'سجل التغييرات'), t('Amend (new version)', 'تعديل العقد (نسخة جديدة)'), t('Terminate the lease', 'فسخ العقد')]) {
-    if (!(await page.locator('.pm-lease__header').getByRole('button', { name, exact: true }).count())) throw new Error(`${label}: header is missing «${name}»`);
+  // P13.S1 (owner approved 7 Dec 2026): one header row. The lease number is the title with its kind beside it; the edit is
+  // the one secondary button (on a phone the first item of «إجراءات أخرى» in the bottom bar, P13.S9.2); change history,
+  // ending the lease and Refresh are in «إجراءات أخرى». Every one of them is still offered (P13.S8.1).
+  const header = page.locator('.standard-task-page__header--row');
+  if (!(await header.getByRole('heading', { name: 'L-SYN-1', exact: true }).count())) throw new Error(`${label}: the lease number is not the title`);
+  if (!(await header.locator('.standard-task-page__kind').filter({ hasText: t('Lease', 'عقد إيجار') }).count())) throw new Error(`${label}: the kind label is missing beside the title`);
+  const menuTrigger = page.getByRole('button', { name: t('More actions', 'إجراءات أخرى'), exact: true }).filter({ visible: true });
+  if ((await menuTrigger.count()) !== 1) throw new Error(`${label}: expected one «${t('More actions', 'إجراءات أخرى')}» menu, found ${await menuTrigger.count()}`);
+  if (!isPhone(width)) {
+    if (!(await header.getByRole('button', { name: t('Amend (new version)', 'تعديل العقد (نسخة جديدة)'), exact: true }).count())) throw new Error(`${label}: header is missing the edit`);
+    if ((await header.getByRole('button', { name: t('Record payment', 'تسجيل دفعة'), exact: true }).count()) !== 1) throw new Error(`${label}: header is missing «Record payment»`);
   }
-  const breadcrumb = page.getByRole('navigation', { name: t('Breadcrumb', 'المسار') });
-  if (!isPhone(width) && !(await breadcrumb.isVisible())) throw new Error(`${label}: breadcrumb not shown on a computer`);
+  await menuTrigger.click();
+  const wanted = [t('Change history', 'سجل التغييرات'), t('Terminate the lease', 'فسخ العقد'), t('Refresh', 'تحديث'), ...(isPhone(width) ? [t('Amend (new version)', 'تعديل العقد (نسخة جديدة)')] : [])];
+  for (const name of wanted) {
+    if (!(await page.getByRole('menuitem', { name, exact: true }).filter({ visible: true }).count())) throw new Error(`${label}: «${t('More actions', 'إجراءات أخرى')}» is missing «${name}»`);
+  }
+  await page.keyboard.press('Escape');
+  await page.getByRole('menuitem').filter({ visible: true }).first().waitFor({ state: 'hidden', timeout: 5000 }).catch(() => undefined);
+  // P13.F3 / P13.S2.1: no crumb row repeats the place; the unit is named once, as a link in «The unit now».
+  if (await page.getByRole('navigation', { name: t('Breadcrumb', 'المسار') }).count()) throw new Error(`${label}: a crumb row repeats the place`);
+  const unitLinks = page.getByRole('link', { name: /101/ });
+  if ((await unitLinks.count()) !== 1) throw new Error(`${label}: the unit is named ${await unitLinks.count()} times as a link, expected once`);
+  // P13.S3: the schedule's four figures are key-figure boxes, read from the schedule (P13.S3.5).
+  const figures = page.getByRole('group', { name: t('Lease figures', 'أرقام العقد'), exact: true });
+  if ((await figures.locator('.standard-key-figure').count()) !== 4) throw new Error(`${label}: expected four key-figure boxes`);
+  for (const value of ['96,000', '11,000', '13,000']) if (!(await figures.getByText(value, { exact: true }).count())) throw new Error(`${label}: key figure ${value} missing`);
+  if (!(await figures.getByText(new RegExp(t('To verify', 'بانتظار المحاسب'))).count())) throw new Error(`${label}: the amount waiting for the accountant is missing`);
+  // P13.K1: from 1200 px the compact stages box sits in a side column beside the terms.
+  if (width >= 1200) {
+    const terms = await page.getByRole('region', { name: t('Current version', 'النسخة الحالية'), exact: true }).boundingBox();
+    const stages = await page.locator('.standard-stage-strip-frame--compact').boundingBox();
+    if (!terms || !stages || stages.y > terms.y + terms.height || Math.abs(stages.x - terms.x) < 100) throw new Error(`${label}: the stages box is not beside the terms`);
+  }
   // The schedule: every period, in date order, with the late one saying how late.
   const schedule = page.getByRole('region', { name: t('Rent schedule', 'جدول الدفعات'), exact: true });
   await schedule.scrollIntoViewIfNeeded();
@@ -204,7 +233,7 @@ async function checkActiveLease(page, origin, width, lang) {
   // On a running lease the one main button is recording a payment, never ending the lease.
   const mainText = (await page.locator('button[data-tone="main"]:visible').first().textContent()) || '';
   if (!mainText.includes(t('Record payment', 'تسجيل دفعة'))) throw new Error(`${label}: the main button is «${mainText}», expected Record payment`);
-  if (await page.locator('.pm-lease__header button[data-tone="danger"]').count()) throw new Error(`${label}: a red ending button sits in the header (P1.3)`);
+  if (await page.locator('.standard-task-page__header button[data-tone="danger"]').count()) throw new Error(`${label}: a red ending button sits in the header (P1.3)`);
   // Record payment opens the Rent section's own receipt task, then closes back to the lease.
   await schedule.getByRole('button', { name: t('Record payment', 'تسجيل دفعة'), exact: true }).first().click();
   await page.locator('.standard-overlay__surface:visible, [role="dialog"]:visible').first().waitFor({ state: 'visible', timeout: 5000 });
@@ -227,8 +256,14 @@ async function checkDraftLease(page, origin, width, lang) {
   await ready(page);
   const facts = await page.locator('.standard-stage-strip__step--current .standard-stage-strip__status').boundingBox();
   if (!facts || facts.width < 150 || facts.height > 80) throw new Error(`${label}: the waiting stage's facts are squeezed (${JSON.stringify(facts)})`);
-  const step = await page.locator('.standard-stage-strip__step--current').boundingBox();
-  if (!step || (width >= 1200 && step.height > 220)) throw new Error(`${label}: the waiting stage is too tall (${step && step.height}px)`);
+  // P13.S4.6: the stages are one compact box in the side column, a row per stage, so the current stage's height is its
+  // commands stacked, not a squeezed column. What RV-QC-01 guards is the squeeze itself: every reason under a command of
+  // the waiting stage keeps a readable width and at most three lines.
+  const reasons = await page.locator('.standard-stage-strip__step--current .standard-button__reason').evaluateAll((elements) => elements
+    .map((element) => ({ width: element.getBoundingClientRect().width, lines: Math.round(element.getBoundingClientRect().height / (parseFloat(getComputedStyle(element).lineHeight) || 22)) })));
+  if (!reasons.length) throw new Error(`${label}: the waiting stage shows no reason`);
+  const squeezed = reasons.filter((r) => r.width < 150 || r.lines > 3);
+  if (squeezed.length) throw new Error(`${label}: the waiting stage's reasons are squeezed ${JSON.stringify(squeezed)}`);
   await checkBasics(page, `${label}-waiting`, width, 0);
 }
 

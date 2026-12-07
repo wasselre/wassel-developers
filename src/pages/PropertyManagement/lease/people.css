@@ -1,0 +1,51 @@
+/*
+ * P13 (owner approved 7 Dec 2026) for People and the person record (tenant and owner pages): the record's two columns
+ * from 1200 px (P13.K1), main about 2/3 and side about 1/3, one column below (main first, P13.S9.1); a compact first
+ * row for the person's pages switch and any check of an earlier save; compact lines instead of lone rows.
+ */
+.pm-people__columns,
+.pm-people__stack {
+  display:grid;
+  gap:var(--standard-space-16);
+  grid-template-columns:minmax(0,1fr);
+  align-items:start;
+}
+.pm-people__main,
+.pm-people__side {
+  display:grid;
+  gap:var(--standard-space-16);
+  min-width:0;
+}
+@media (min-width:1200px) {
+  .pm-people__columns { grid-template-columns:minmax(0,2fr) minmax(0,1fr); }
+}
+
+/* The details card's facts: four columns on a wide main column (P13.S4.3), fewer as it narrows. */
+dl.pm-standard__grid.pm-people__facts { grid-template-columns:repeat(auto-fill,minmax(min(100%,10rem),1fr)); }
+
+/* The person's pages switch and any «التحقق من …» check share one row; they never stand alone under the header. */
+.pm-people__bar,
+.pm-people__line {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:var(--standard-space-8) var(--standard-space-12);
+}
+.pm-people__bar { margin-block-end:var(--standard-space-16); }
+.pm-people__line .pm-standard__note { flex:1 1 16rem; }
+
+/* Side card lists: each lease's balance, each owner payout on one short line. */
+.pm-people__balances { display:grid; gap:var(--standard-space-8); margin:0; }
+.pm-people__balances > div { min-width:0; }
+.pm-people__balances dt { color:var(--standard-earth); font-size:var(--standard-text-14); }
+.pm-people__balances dd { margin:0; overflow-wrap:anywhere; }
+.pm-people__payout {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:var(--standard-space-4) var(--standard-space-12);
+  min-width:0;
+}
+
+/* The page's ⓘ sits beside the title, at the title's own line. */
+.pm-standard .standard-page-top h1 .standard-help-button { vertical-align:middle; margin-inline-start:var(--standard-space-8); }

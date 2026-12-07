@@ -12,7 +12,11 @@ import './KeyFigure.css';
 export interface KeyFigureItem {
   key: string;
   label: string;
-  /** A number is drawn with Num (digits kept in order); text, a date or a short status is drawn as given. */
+  /**
+   * A number, or digits given as text («-1,250»), is drawn with Num so its digits and sign keep their order; a date or a
+   * short status is drawn as given. Leave it undefined while the figure is not known yet: the box shows a quiet «—»,
+   * never a false zero (P13.S3.5).
+   */
   value: ReactNode;
   /** One short line under the value: a fifth figure, a date, what the figure counts (P13.S3.1). */
   hint?: ReactNode;
@@ -42,14 +46,26 @@ export interface KeyFigureProps extends Omit<KeyFigureItem, 'key'> {
   className?: string;
 }
 
+const isDigits = (value: ReactNode) => typeof value === 'number' || (typeof value === 'string' && value !== '' && !/\p{L}/u.test(value));
+
 function Parts({ label, value, hint, tone = 'default', kind }: Omit<KeyFigureItem, 'key'>) {
+  const unknown = value === undefined || value === null;
+  const language = useStandardLanguage();
   const valueClass = ['standard-key-figure__value',
-    keyFigureKind(value, kind) === 'text' ? 'standard-key-figure__value--text' : '',
-    tone === 'danger' ? 'standard-key-figure__value--danger' : ''].filter(Boolean).join(' ');
+    unknown ? 'standard-key-figure__value--unknown' : '',
+    !unknown && keyFigureKind(value, kind) === 'text' ? 'standard-key-figure__value--text' : '',
+    !unknown && tone === 'danger' ? 'standard-key-figure__value--danger' : ''].filter(Boolean).join(' ');
   return (
     <>
       <span className="standard-key-figure__label">{label}</span>
-      <span className={valueClass}>{typeof value === 'number' ? <Num>{value}</Num> : value}</span>
+      {unknown ? (
+        <span className={valueClass}>
+          <span aria-hidden="true">—</span>
+          <span className="standard-visually-hidden">{language === 'ar' ? 'لم يُعرف بعد' : 'Not known yet'}</span>
+        </span>
+      ) : (
+        <span className={valueClass}>{isDigits(value) ? <Num>{value}</Num> : value}</span>
+      )}
       {hasHint(hint) && <span className="standard-key-figure__hint">{hint}</span>}
     </>
   );

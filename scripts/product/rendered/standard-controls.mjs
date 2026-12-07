@@ -18,31 +18,34 @@
  *     and the one «تصفية» row share one line (equal tops); on a phone the search sits above the row. The row holds the
  *     views, a separator, the quick chips, «المزيد من التصفية» and the only result count, and a view looks like a quick
  *     chip;
- *   - P13.S5.6: the count shows only while a search or a filter is on, never for a view alone, and stays a screen
- *     reader status otherwise; a pressed chip is not offered again as a removable chip; the count follows every change;
+ *   - P13.S5.6: this list shows its total in the title, so the count shows only while a search or a filter is on,
+ *     never for a view alone, and stays a screen reader status otherwise; a pressed chip is not offered again as a
+ *     removable chip; the count follows every change;
  *   - with a view and a chip on, «مسح الكل» (a secondary button) clears both and returns to the starting view;
  *   - the sheet's filter shows in the row with its remove button; the no-results message clears filters, not the view;
  *   - typing in the search keeps focus in the box, whose own border shows focus with no outer ring;
  *   - phone: the views beyond three are under «المزيد»; the row wraps to at most three lines, and a longer row becomes
  *     one sideways line with a fade only while something is hidden, while «مسح الكل» and the count keep a line of
- *     their own under it and stay in view; on a computer the long row wraps and the count closes it;
+ *     their own under it and stay in view; on a computer the long row wraps and the count closes it; this sample shows
+ *     its total nowhere else, so its count is in view with nothing on (P13.S8.1);
  *   figures (P13, owner approved 7 Dec 2026)
  *   - the title row holds the page's own views as a compact switch (P13.S1.6): a tab list beside the title on a
  *     computer, its tabs full tap targets, moved by the arrow keys (the next one is to the left in Arabic), Home and
- *     End, and the panel is labelled by the chosen tab;
+ *     End, and the panel is labelled by the chosen tab; it starts on buildings, its first view (owner rule 4);
  *   - an actions menu with nothing in it draws nothing (P13.S1.8);
  *   - the key-figure boxes are at most 88 px tall, four in one row on a computer and two per row on a phone, their text
- *     shown whole (P13.S3.2); on a list they are its filter, pressed while on (P13.S3.4): the list and the now shown
- *     count follow, no chip repeats the box, «مسح الكل» clears a box and a chip together, and pressing the box again
- *     releases it; plain boxes elsewhere are not buttons;
+ *     shown whole (P13.S3.2); on a list they are its filter, pressed while on (P13.S3.4): the list follows, the count
+ *     stays out of sight while the pressed box alone says how many and shows once a chip narrows further (P13.S2.2),
+ *     no chip repeats the box, «مسح الكل» clears a box and a chip together, and pressing the box again releases it;
+ *     plain boxes elsewhere are not buttons;
  *   cards (P13, owner approved 7 Dec 2026)
  *   - a record title's explanation is an ⓘ button beside it, named for what it explains, opening the standard pop-up
  *     (a sheet on a phone) that Escape closes with focus back on the ⓘ (P13.S7.1);
  *   - a card's short list shows five rows, each a full tap height; «عرض المزيد» opens the rest in place and moves focus to
  *     the first new row; when the card loaded only the first rows, «عرض الكل (n)» opens the full list and the total
  *     shows once (P13.S4.3);
- *   - an empty card is one quiet line, its message then its first action, with no icon, box or table; a greyed action
- *     keeps its reason visible (P13.S4.5, P13.S7.2);
+ *   - an empty card is one quiet line, its message then its first action, with no icon, box or table, the action still
+ *     a button with the quiet fill (owner UI rule 8); a greyed action keeps its reason visible (P13.S4.5, P13.S7.2);
  *   - a record's stages are ONE compact box (P13.S4.6): one outline, a row per stage divided by a line, no frame or gap
  *     of its own; the current row is marked at its start edge; every stage draws its action, a done stage's check of a
  *     lost command included, and a later stage's greyed action and what it waits for stay visible text (P13.S7.2); on
@@ -653,6 +656,9 @@ async function checkLongRow(browser, width, height, lang) {
   const label = `long row ${width}x${height} ${lang}`;
   const opened = await openPage(browser, width, height, `?view=many${langQuery(lang)}`);
   const { page } = opened;
+  // BW A-1 (P13.S8.1): this sample shows its total nowhere else (no title or «الكل» count), so the count stays in view
+  // with nothing filtered; only a page that shows the total elsewhere keeps it out of sight.
+  if (await countShown(page) !== true) throw new Error(`${label}: a list whose total shows nowhere else keeps its count in view (P13.S8.1)`);
   const row = await page.evaluate(() => {
     const element = document.querySelector('.standard-list-controls__filters');
     const chip = element?.querySelector('.standard-filter-chip');
@@ -668,8 +674,8 @@ async function checkLongRow(browser, width, height, lang) {
   });
   if (width < 768) {
     if (!row.scroll || !row.hidden || !row.overflow) throw new Error(`${label}: a row past three lines should become one sideways line with the end fade: ${JSON.stringify(row)}`);
-    // Changed for P13.S5.6 (owner approved 7 Dec 2026): the count shows only while a filter is on, so one chip is
-    // pressed first; the count must then stay in view under the sideways row.
+    // With one chip pressed the count must stay in view under the sideways row (it also shows with nothing on here,
+    // since this sample shows its total nowhere else).
     await page.locator('.standard-list-controls__filters .standard-filter-chip').first().click();
     await countMatches(page, label, true);
     await shownWhole(page, label, ['.standard-list-controls__count']);
@@ -795,6 +801,14 @@ async function checkFigures(browser, width, height, lang) {
   if (switchBox.height > minimum + 4) throw new Error(`${label}: the view switch should stay one compact line (${switchBox.height}px)`);
   if (switchBox.bottom > switchBox.figuresTop) throw new Error(`${label}: the view switch belongs to the title row, above the boxes`);
   if (width >= 768 && Math.abs(switchBox.middle - switchBox.titleMiddle) > 8) throw new Error(`${label}: on a computer the view switch sits on the title's line (P13.S1.6): middles ${switchBox.middle} vs ${switchBox.titleMiddle}`);
+  // Owner rule 4: property lists open on buildings, the first view, whose boxes are plain figures, not filters.
+  if (!switchBox.tabs[0]?.name?.startsWith(words.buildings) || (await selectedTab(page)).selected[0] !== words.buildings) {
+    throw new Error(`${label}: the switch should start on «${words.buildings}», its first view (owner rule 4): ${JSON.stringify(switchBox.tabs)}`);
+  }
+  const plain = await figureBoxes(page, words.buildingFigures);
+  checkFigureLayout(label, plain, 3, width, 'plain');
+  if (plain.boxes.some((item) => item.tag === 'button' || item.pressed !== null)) throw new Error(`${label}: boxes that do not filter should be plain, not buttons: ${JSON.stringify(plain.boxes)}`);
+  await page.getByRole('tab', { name: words.units }).click();
 
   // P13.S5.6: on a computer a typical P13 list's search, chips, «المزيد من التصفية» and count share one line,
   // with nothing on and with the count shown.
@@ -821,7 +835,8 @@ async function checkFigures(browser, width, height, lang) {
   const box = (name) => page.locator('.standard-key-figure--filter', { has: page.locator('.standard-key-figure__label', { hasText: new RegExp(`^${name}$`) }) });
   await box(words.late).click();
   if (await box(words.late).getAttribute('aria-pressed') !== 'true') throw new Error(`${label}: the pressed box should show pressed`);
-  if (await countMatches(page, label, true) !== 5) throw new Error(`${label}: «${words.late}» should leave 5 units and show the count`);
+  // BW A-2 (P13.S2.2): the pressed box already says 5, so the count stays out of sight until something narrows further.
+  if (await countMatches(page, label, false) !== 5) throw new Error(`${label}: «${words.late}» should leave 5 units, its count shown only by the box`);
   if (await page.locator('.standard-list-controls__active').count()) throw new Error(`${label}: a pressed box must not be offered again as a removable chip (P13.S3.4, rule 12)`);
   if (await page.getByRole('button', { name: words.clearAll, exact: true }).count()) throw new Error(`${label}: «${words.clearAll}» shows from two filters, not one`);
   await page.locator('.standard-filter-chip', { hasText: words.visit }).click();
@@ -834,23 +849,21 @@ async function checkFigures(browser, width, height, lang) {
   if (await page.locator('.standard-filter-chip', { hasText: words.visit }).getAttribute('aria-pressed') !== 'false') throw new Error(`${label}: «${words.clearAll}» should release the chip`);
   if (await countMatches(page, label, false) !== 24) throw new Error(`${label}: after «${words.clearAll}» all 24 units and the count out of sight`);
   await box(words.due).click();
-  if (await countMatches(page, label, true) !== 5) throw new Error(`${label}: «${words.due}» should leave 5 units`);
+  if (await countMatches(page, label, false) !== 5) throw new Error(`${label}: «${words.due}» should leave 5 units, its count shown only by the box`);
   await box(words.due).click();
   if (await box(words.due).getAttribute('aria-pressed') !== 'false' || await countMatches(page, label, false) !== 24) throw new Error(`${label}: pressing the box again should release it`);
 
   // The switch by keyboard: the next view is to the left in Arabic and to the right in English; Home and End jump.
   await page.getByRole('tab', { name: words.units }).focus();
-  await page.keyboard.press(words.next);
-  await expectTab(page, label, words.buildings, words.next);
-  const plain = await figureBoxes(page, words.buildingFigures);
-  checkFigureLayout(label, plain, 3, width, 'plain');
-  if (plain.boxes.some((item) => item.tag === 'button' || item.pressed !== null)) throw new Error(`${label}: boxes that do not filter should be plain, not buttons: ${JSON.stringify(plain.boxes)}`);
-  await page.keyboard.press('Home');
-  await expectTab(page, label, words.units, 'Home');
-  await page.keyboard.press('End');
-  await expectTab(page, label, words.buildings, 'End');
   await page.keyboard.press(words.previous);
-  await expectTab(page, label, words.units, words.previous);
+  await expectTab(page, label, words.buildings, words.previous);
+  if ((await figureBoxes(page, words.buildingFigures))?.boxes.length !== 3) throw new Error(`${label}: «${words.buildings}» should show its three figures again`);
+  await page.keyboard.press('End');
+  await expectTab(page, label, words.units, 'End');
+  await page.keyboard.press('Home');
+  await expectTab(page, label, words.buildings, 'Home');
+  await page.keyboard.press(words.next);
+  await expectTab(page, label, words.units, words.next);
   await page.getByRole('tab', { name: words.buildings }).click();
   if ((await selectedTab(page)).selected[0] !== words.buildings) throw new Error(`${label}: a click should choose the view`);
 
@@ -980,6 +993,9 @@ async function checkCards(browser, width, height, lang) {
   if (!empty[0].text.startsWith(words.empty) || !empty[0].text.includes(words.action)) throw new Error(`${label}: the empty line should read its message, then its action: ${empty[0].text}`);
   if (width >= 768 && empty[0].height > minimum + 4.5) throw new Error(`${label}: the empty line should take one line (${empty[0].height}px)`);
   if (empty.some((line) => line.boxes || line.border || !/rgba\(0, 0, 0, 0\)|transparent/.test(line.background))) throw new Error(`${label}: an empty line has no icon, box or table: ${JSON.stringify(empty)}`);
+  // Owner UI rule 8 (P1.1): the line's action still looks like a button, with the quiet button's fill.
+  const actionFill = await page.locator('[data-card="repairs"] .standard-empty-line__action').evaluate((element) => getComputedStyle(element).backgroundColor);
+  if (/rgba\(0, 0, 0, 0\)|transparent/.test(actionFill)) throw new Error(`${label}: the empty line's action should keep a button's fill (owner UI rule 8), got ${actionFill}`);
   await page.locator('[data-card="repairs"]').getByRole('button', { name: words.action }).click();
   if (await ran(page) !== 'repair') throw new Error(`${label}: the empty line's action should run`);
   if (!await page.locator('[data-card="payments"]').getByText(words.reason).isVisible()) throw new Error(`${label}: a greyed action keeps its reason visible (P13.S7.2)`);
@@ -1012,7 +1028,7 @@ async function main() {
         await checkList(browser, width, height, lang);
         console.log(`ok list ${width}x${height} ${lang}: title, then ${width < 768 ? 'search over' : 'search opening the line of'} one «تصفية» row (views, separator, quick chips, more filters, the one count, shown only while filtering), a view looks like a chip; no chip offered twice; «مسح الكل» returns to the starting view; search keeps focus${width < 768 ? '; views past three under «المزيد»' : ''}`);
         await checkFigures(browser, width, height, lang);
-        console.log(`ok figures ${width}x${height} ${lang}: a compact view switch ${width < 768 ? 'in' : 'on the line of'} the title row, run by arrows, Home and End; an empty actions menu draws nothing; key-figure boxes ≤ 88px, ${width < 768 ? 'two' : 'four'} to a row, text whole; as filters they press, show the count, never repeat as a chip, and clear with «مسح الكل»; plain boxes are not buttons`);
+        console.log(`ok figures ${width}x${height} ${lang}: a compact view switch ${width < 768 ? 'in' : 'on the line of'} the title row, starting on buildings, run by arrows, Home and End; an empty actions menu draws nothing; key-figure boxes ≤ 88px, ${width < 768 ? 'two' : 'four'} to a row, text whole; as filters they press, leave the count to the box until a chip narrows further, never repeat as a chip, and clear with «مسح الكل»; plain boxes are not buttons`);
         const stages = await checkCards(browser, width, height, lang);
         console.log(`ok cards ${width}x${height} ${lang}: an ⓘ beside the title opens its explanation and returns focus; short lists show five ${width < 768 ? 44 : 40}px rows, «عرض المزيد» opens the rest in place, «عرض الكل (n)» opens the full list with the total once; empty cards are one quiet line with their action, a greyed one keeps its reason; the stages are one ${stages}px box, a row per stage with its action, the current one marked, greyed reasons and waits visible`);
         const row = await checkLongRow(browser, width, height, lang);

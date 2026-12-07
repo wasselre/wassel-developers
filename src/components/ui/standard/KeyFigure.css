@@ -22,7 +22,8 @@
   min-height: 64px;
   max-height: 88px;
   flex-direction: column;
-  justify-content: center;
+  /* Top-aligned, so label and value line up across a row where only some boxes have a hint. */
+  justify-content: flex-start;
   align-items: stretch;
   padding: var(--standard-space-8) var(--standard-space-16);
   border: 1px solid var(--standard-border-20);
@@ -75,6 +76,12 @@
   white-space: nowrap;
   -webkit-line-clamp: none;
   line-clamp: none;
+}
+
+/* Not known yet: a quiet dash, never a false zero (P13.S3.5). */
+.standard-key-figure__value--unknown {
+  color: var(--standard-earth);
+  font-weight: var(--standard-weight-medium);
 }
 
 .standard-key-figure__value--danger {

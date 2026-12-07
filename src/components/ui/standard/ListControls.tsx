@@ -44,11 +44,19 @@ export interface ListControlsProps {
   /** Filters from other controls; they count towards "مسح الكل" and the no-results state. */
   extraFilters?: ActiveFilter[];
   /**
-   * P13.S3.4: how many filters are on outside this row that already show as pressed, such as a key-figure box above the
-   * list. They show the count and count towards «مسح الكل» and the no-results state, but draw no chip here, so no
-   * filter is offered twice; the pressed box is the way to undo it, and `onClearFilters` must clear it too.
+   * P13.S3.4: how many filters are on outside this row that show as pressed with their own figure, such as a key-figure
+   * box above the list. They count towards «مسح الكل» and the no-results state, but draw no chip here, so no filter is
+   * offered twice; the pressed box is the way to undo it, and `onClearFilters` must clear it too. They never bring the
+   * count out by themselves: the pressed box already says how many (P13.S2.2), so the count waits for a search, a chip
+   * or a sheet filter to narrow the list further.
    */
   outsideFiltersOn?: number;
+  /**
+   * P13.S5.6: set when the page already shows the list's total elsewhere, in a «الكل» box, a view's count or the title.
+   * The count then shows only while a search, a chip or a sheet filter is on, so the total never shows twice. Leave it
+   * out on a list whose total shows nowhere else: the count then stays in view (P13.S8.1).
+   */
+  totalShownElsewhere?: boolean;
   /** Pickers for person, project, stage… opened from "المزيد من التصفية" in a sheet. */
   moreFilters?: ReactNode;
   moreFiltersLabel?: string;
@@ -205,6 +213,7 @@ export function ListControls({
   onActiveFiltersChange,
   extraFilters = [],
   outsideFiltersOn = 0,
+  totalShownElsewhere = false,
   moreFilters,
   moreFiltersLabel,
   resultCount,
@@ -226,8 +235,13 @@ export function ListControls({
   const hasRow = views.length > 0 || hasQuick || extraFilters.length > 0;
   const searching = search.trim().length > 0;
   const quickOn = quickFilters.filter((filter) => activeFilters.includes(filter.key));
-  // The no-results message belongs to a search or filter, not to a view that is empty on its own (DataList says that).
-  const filtered = searching || quickOn.length > 0 || extraFilters.length > 0 || outsideFiltersOn > 0;
+  // A search, chip or sheet filter in this row narrows the list. With a pressed box outside the row, the list is
+  // filtered too: both bring «مسح الكل» and the no-results message. A view alone is neither (DataList says it is empty).
+  const narrowed = searching || quickOn.length > 0 || extraFilters.length > 0;
+  const filtered = narrowed || outsideFiltersOn > 0;
+  // P13.S5.6 / P13.S2.2: the count is drawn unless the same figure already shows, in the page's total
+  // (`totalShownElsewhere`) or on a pressed box, and nothing in this row narrows the list further.
+  const countShown = narrowed || (!totalShownElsewhere && outsideFiltersOn === 0);
   const opened = useOpenedView(views, activeView);
   const home = defaultView ?? opened ?? views[0]?.key;
   const showClearAll = filtersOn({ views, activeView, defaultView: home, activeFilters, quickFilters, extraFilters }) + outsideFiltersOn >= 2;
@@ -257,10 +271,10 @@ export function ListControls({
     </button>
   );
 
-  // P13.S5.6 (owner, 7 Dec 2026): the count shows only while a search or filter is on, so it never repeats the «الكل»
-  // figure. Otherwise it stays as the screen reader's status, read when a view changes, and takes no space.
+  // P13.S5.6 (owner, 7 Dec 2026): the count never repeats a figure the page already shows (see `countShown`). Out of
+  // sight, it stays as the screen reader's status, read when a view or box changes, and takes no space.
   const count = (
-    <span className={`standard-list-controls__count${filtered ? '' : ' standard-list-controls__count--quiet'}`} role="status" aria-live="polite">
+    <span className={`standard-list-controls__count${countShown ? '' : ' standard-list-controls__count--quiet'}`} role="status" aria-live="polite">
       {ar ? 'النتائج:' : 'Results:'} <Num>{resultCount}</Num>
     </span>
   );
@@ -361,17 +375,20 @@ export function ListControls({
           </div>
         ) : null}
         {!hasRow && (
-          <div className={`standard-list-controls__count-line${filtered ? '' : ' standard-list-controls__count-line--quiet'}`}>{count}</div>
+          <div className={`standard-list-controls__count-line${countShown ? '' : ' standard-list-controls__count-line--quiet'}`}>{count}</div>
         )}
       </div>
       {hasRow && phone && (
-        <div className={`standard-list-controls__summary${showClearAll || filtered ? '' : ' standard-list-controls__summary--quiet'}`}>{summary}</div>
+        <div className={`standard-list-controls__summary${showClearAll || countShown ? '' : ' standard-list-controls__summary--quiet'}`}>{summary}</div>
       )}
       {resultCount === 0 && filtered && (
         <div className="standard-list-controls__empty" role="status">
-          <p>{ar
-            ? `لا نتائج${searching ? ` لـ «${search.trim()}»` : ''}. امسح عوامل التصفية أو جرّب بحثاً آخر.`
-            : `No results${searching ? ` for “${search.trim()}”` : ''}. Clear the filters or try another search.`}</p>
+          <p>{!narrowed
+            // Only a pressed box outside the row: nothing was searched, so the message names the choice, not a search.
+            ? (ar ? 'لا نتائج لهذا الاختيار.' : 'Nothing matches this choice.')
+            : ar
+              ? `لا نتائج${searching ? ` لـ «${search.trim()}»` : ''}. امسح عوامل التصفية أو جرّب بحثاً آخر.`
+              : `No results${searching ? ` for “${search.trim()}”` : ''}. Clear the filters or try another search.`}</p>
           <Button tone="secondary" onClick={onClearFilters}>{ar ? 'مسح عوامل التصفية' : 'Clear filters'}</Button>
         </div>
       )}

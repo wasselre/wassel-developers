@@ -122,7 +122,8 @@ function ListView({ many }: { many: boolean }) {
   const [filters, setFilters] = React.useState<string[]>([]);
   const [owner, setOwner] = React.useState('');
   const views = [
-    { key: 'all', label: t('الكل', 'All'), count: ROWS.length },
+    // The long-row sample shows its total nowhere else (no title or «الكل» count), so its count stays in view.
+    { key: 'all', label: t('الكل', 'All'), count: many ? undefined : ROWS.length },
     { key: 'late', label: t('متأخرة', 'Late'), count: ROWS.filter((row) => row.status === 'late').length },
     { key: 'due', label: t('مستحقة', 'Due'), count: ROWS.filter((row) => row.status === 'due').length },
     { key: 'vacant', label: t('شاغرة', 'Vacant'), count: ROWS.filter((row) => row.status === 'vacant').length },
@@ -144,7 +145,7 @@ function ListView({ many }: { many: boolean }) {
   return (
     <>
       <div className="preview-controls__top">
-        <h1>{t('الوحدات', 'Units')} <span>{ROWS.length}</span></h1>
+        <h1>{t('الوحدات', 'Units')}{!many && <> <span>{ROWS.length}</span></>}</h1>
         <div className="preview-controls__actions">
           <Button tone="main" onClick={() => undefined}>{t('إضافة وحدة', 'Add a unit')}</Button>
           <ActionsMenu items={[{ key: 'import', label: t('استيراد', 'Import'), onClick: () => undefined }, { key: 'export', label: t('تصدير', 'Export'), onClick: () => undefined }]} />
@@ -167,6 +168,7 @@ function ListView({ many }: { many: boolean }) {
           </div>
         )}
         resultCount={shown.length}
+        totalShownElsewhere={!many}
         onClearFilters={() => { setSearch(''); setFilters([]); setOwner(''); }}
       />
       <ul className="preview-controls__rows" data-rows={shown.length}>
@@ -177,7 +179,8 @@ function ListView({ many }: { many: boolean }) {
 }
 
 function FiguresView() {
-  const [place, setPlace] = React.useState('units');
+  // Owner rule 4: property lists open on buildings.
+  const [place, setPlace] = React.useState('buildings');
   const [box, setBox] = React.useState<string | null>(null);
   const [search, setSearch] = React.useState('');
   const [filters, setFilters] = React.useState<string[]>([]);
@@ -198,7 +201,7 @@ function FiguresView() {
             id="preview-place"
             panelId="preview-place-panel"
             label={t('عرض الأملاك', 'Property view')}
-            items={[{ key: 'units', label: t('كل الوحدات', 'All units'), count: ROWS.length }, { key: 'buildings', label: t('المباني', 'Buildings') }]}
+            items={[{ key: 'buildings', label: t('المباني', 'Buildings') }, { key: 'units', label: t('كل الوحدات', 'All units'), count: ROWS.length }]}
             value={place}
             onChange={setPlace}
           />
@@ -235,6 +238,7 @@ function FiguresView() {
               activeFilters={filters}
               onActiveFiltersChange={setFilters}
               outsideFiltersOn={box ? 1 : 0}
+              totalShownElsewhere
               extraFilters={owner ? [{ key: 'owner', label: t('المالك: مالك تجريبي', 'Owner: Sample owner'), onRemove: () => setOwner('') }] : []}
               moreFilters={(
                 <div className="preview-controls__sheet">

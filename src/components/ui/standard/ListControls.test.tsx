@@ -297,30 +297,38 @@ describe('ListControls under P13 (owner approved 7 Dec 2026)', () => {
     expect(html).toContain('placeholder="الاسم أو الرقم"');
   });
 
-  it('shows the count only while a search or filter is on, and keeps it for screen readers otherwise (P13.S5.6)', () => {
+  it('keeps the count in view on a list whose total shows nowhere else (P13.S8.1, BW A-1)', () => {
     const quiet = (html: string) => /standard-list-controls__count standard-list-controls__count--quiet"/.test(html);
-    expect(quiet(renderToStaticMarkup(<ListControls {...props} />))).toBe(true);
+    expect(quiet(renderToStaticMarkup(<ListControls {...props} />))).toBe(false);
+    expect(quiet(renderToStaticMarkup(<ListControls {...props} activeView="late" />))).toBe(false);
+    expect(renderToStaticMarkup(<ListControls {...props} views={[]} quickFilters={[]} />)).not.toContain('standard-list-controls__count-line--quiet');
+  });
+
+  it('with the total shown elsewhere, shows the count only while a search or filter is on, and keeps it for screen readers otherwise (P13.S5.6)', () => {
+    const quiet = (html: string) => /standard-list-controls__count standard-list-controls__count--quiet"/.test(html);
+    const total = { ...props, totalShownElsewhere: true };
+    expect(quiet(renderToStaticMarkup(<ListControls {...total} />))).toBe(true);
     // A view alone is not a search or filter: its own chip carries its number.
-    expect(quiet(renderToStaticMarkup(<ListControls {...props} activeView="late" />))).toBe(true);
-    expect(quiet(renderToStaticMarkup(<ListControls {...props} search="أحمد" />))).toBe(false);
-    expect(quiet(renderToStaticMarkup(<ListControls {...props} activeFilters={['late']} />))).toBe(false);
-    expect(quiet(renderToStaticMarkup(<ListControls {...props} extraFilters={[{ key: 'p', label: 'مشروع', onRemove: () => undefined }]} />))).toBe(false);
-    for (const html of [renderToStaticMarkup(<ListControls {...props} />), renderToStaticMarkup(<ListControls {...props} search="أحمد" />)]) {
+    expect(quiet(renderToStaticMarkup(<ListControls {...total} activeView="late" />))).toBe(true);
+    expect(quiet(renderToStaticMarkup(<ListControls {...total} search="أحمد" />))).toBe(false);
+    expect(quiet(renderToStaticMarkup(<ListControls {...total} activeFilters={['late']} />))).toBe(false);
+    expect(quiet(renderToStaticMarkup(<ListControls {...total} extraFilters={[{ key: 'p', label: 'مشروع', onRemove: () => undefined }]} />))).toBe(false);
+    for (const html of [renderToStaticMarkup(<ListControls {...total} />), renderToStaticMarkup(<ListControls {...total} search="أحمد" />)]) {
       expect(html).toContain('role="status"');
       expect(html).toMatch(/النتائج: <bdi[^>]*>12<\/bdi>/);
     }
     // A list with no filter row: the count's own line is quiet too until a search is typed.
-    expect(renderToStaticMarkup(<ListControls {...props} views={[]} quickFilters={[]} />)).toContain('standard-list-controls__count-line--quiet');
-    const searched = renderToStaticMarkup(<ListControls {...props} views={[]} quickFilters={[]} search="أ" />);
+    expect(renderToStaticMarkup(<ListControls {...total} views={[]} quickFilters={[]} />)).toContain('standard-list-controls__count-line--quiet');
+    const searched = renderToStaticMarkup(<ListControls {...total} views={[]} quickFilters={[]} search="أ" />);
     expect(searched).not.toContain('standard-list-controls__count-line--quiet');
     expect(searched).not.toContain('standard-list-controls__count--quiet');
   });
 
   it('keeps a quiet phone summary line out of sight while nothing is filtered', () => {
     vi.stubGlobal('window', { matchMedia: () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
-    act(() => { renderer = create(<ListControls {...props} />); });
+    act(() => { renderer = create(<ListControls {...props} totalShownElsewhere />); });
     expect(renderer!.root.findAll((node) => node.props.className === 'standard-list-controls__summary standard-list-controls__summary--quiet')).toHaveLength(1);
-    act(() => renderer!.update(<ListControls {...props} activeFilters={['late']} />));
+    act(() => renderer!.update(<ListControls {...props} totalShownElsewhere activeFilters={['late']} />));
     expect(renderer!.root.findAll((node) => node.props.className === 'standard-list-controls__summary')).toHaveLength(1);
   });
 
@@ -331,14 +339,26 @@ describe('ListControls under P13 (owner approved 7 Dec 2026)', () => {
     const bare = renderToStaticMarkup(<ListControls {...noViews} />);
     expect(bare).not.toContain('standard-list-controls__views');
     expect(bare).not.toContain('standard-list-controls__separator');
-    expect(quiet(bare)).toBe(true);
-    const boxed = renderToStaticMarkup(<ListControls {...noViews} outsideFiltersOn={1} resultCount={0} />);
-    expect(quiet(boxed)).toBe(false);
-    expect(boxed).toContain('لا نتائج');
-    expect(boxed).not.toContain('standard-list-controls__active');
-    expect(boxed).not.toContain('مسح الكل');
-    // The box and one chip are two filters: «مسح الكل» shows, and its one callback clears both.
-    expect(renderToStaticMarkup(<ListControls {...noViews} outsideFiltersOn={1} activeFilters={['late']} />)).toContain('مسح الكل');
+    expect(quiet(bare)).toBe(false);
+    expect(quiet(renderToStaticMarkup(<ListControls {...noViews} totalShownElsewhere />))).toBe(true);
+    // The pressed box already says how many: the count waits for a narrower filter (P13.S2.2, BW A-2), and the
+    // no-results message names the choice, not a search nobody typed (BW A-5).
+    for (const boxed of [
+      renderToStaticMarkup(<ListControls {...noViews} outsideFiltersOn={1} resultCount={0} />),
+      renderToStaticMarkup(<ListControls {...noViews} totalShownElsewhere outsideFiltersOn={1} resultCount={0} />),
+    ]) {
+      expect(quiet(boxed)).toBe(true);
+      expect(boxed).toContain('لا نتائج لهذا الاختيار.');
+      expect(boxed).not.toContain('بحثاً آخر');
+      expect(boxed).toContain('مسح عوامل التصفية');
+      expect(boxed).not.toContain('standard-list-controls__active');
+      expect(boxed).not.toContain('مسح الكل');
+    }
+    // The box and one chip are two filters: the count shows, «مسح الكل» shows, and its one callback clears both.
+    const both = renderToStaticMarkup(<ListControls {...noViews} totalShownElsewhere outsideFiltersOn={1} activeFilters={['late']} />);
+    expect(both).toContain('مسح الكل');
+    expect(quiet(both)).toBe(false);
+    expect(renderToStaticMarkup(<ListControls {...noViews} outsideFiltersOn={1} search="أ" resultCount={0} />)).toContain('جرّب بحثاً آخر');
   });
 });
 

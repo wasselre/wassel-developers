@@ -28,6 +28,21 @@ describe('KeyFigure (P13.S3)', () => {
     expect(html).toContain('كل العقود');
   });
 
+  it('draws digits given as text with Num, so a sign and separators keep their order', () => {
+    const html = renderToStaticMarkup(<KeyFigure label="الرصيد (ريال)" value="-1,250" />);
+    expect(html).toContain('<bdi dir="auto">-1,250</bdi>');
+    expect(renderToStaticMarkup(<KeyFigure label="التجديد التالي" value="22 ديسمبر" />)).not.toContain('<bdi');
+  });
+
+  it('shows a quiet dash, never a false zero, while the figure is not known (P13.S3.5)', () => {
+    const html = renderToStaticMarkup(<KeyFigure label="المتأخر" value={undefined} tone="danger" />);
+    expect(html).toContain('standard-key-figure__value--unknown');
+    expect(html).not.toContain('standard-key-figure__value--danger');
+    expect(html).toContain('<span aria-hidden="true">—</span>');
+    expect(html).toContain('لم يُعرف بعد');
+    expect(html).not.toContain('>0<');
+  });
+
   it('is a plain box when it does not filter: no button, no pressed state', () => {
     const html = renderToStaticMarkup(<KeyFigure label="الكل" value={62} />);
     expect(html).not.toContain('<button');

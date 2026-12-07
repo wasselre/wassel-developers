@@ -1,10 +1,13 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { RefreshCw } from 'lucide-react';
 import { ActionsMenu, type ActionsMenuItem } from './ActionsMenu';
-import { Button } from './Button';
+import { Button, IconButton } from './Button';
 import { StatusChip, type StatusTone } from './Chips';
+import { HelpButton } from './HelpButton';
 import { Num } from './Num';
 import { createPortal } from 'react-dom';
 import type { OverlayAction } from './Overlay';
+import type { PageHelp, PageRefresh } from './PageTop';
 import { useNarrowScreen } from './responsive';
 import { standardText, useStandardLanguage } from './language';
 import { TaskPageHostContext } from './TaskPageHost';
@@ -107,9 +110,22 @@ interface Props {
   menu?: readonly ActionsMenuItem[];
   /** P13.K4: the steps of a step-by-step task the owner approved (today: create a lease). Leave out everywhere else. */
   steps?: TaskPageSteps;
+  /** P13.S7.1: the page's explanation, behind an ⓘ right beside the title, never a sentence row (as PageTop's `help`). */
+  help?: PageHelp;
+  /**
+   * P13.S1.2: a quiet refresh icon, named «تحديث» / "Refresh", not counted among the header's buttons: at the row's end
+   * on a computer, before the main button; on a phone at the end of Back's line. While `busy` it turns and does nothing.
+   */
+  refresh?: PageRefresh;
+  /**
+   * P13.S1.6: the record's own 2–3 views, a ViewSwitch, in the header row right after the title and its tags, never a
+   * row of their own; on a phone (P13.S9.2) beside the title when they fit, else under it.
+   */
+  views?: ReactNode;
 }
 
 const MAX_TAGS = 3;
+const REFRESH = { ar: 'تحديث', en: 'Refresh' } as const;
 
 /** P13.K4: an approved wizard's steps in one compact row. A phone names only the current step; the rest are read aloud. */
 function TaskSteps({ steps }: { steps: TaskPageSteps }) {
@@ -134,12 +150,13 @@ export function useInsideTaskPage(): boolean {
 
 /**
  * P3.7: a long task occupies the current page; the caller owns its route and return state. With P13 (owner approved
- * 7 Dec 2026) its header is one row: Back, the title with its kind and at most three tags, then the actions (one main,
- * one secondary, one «إجراءات أخرى» menu). Without `kind`, `tags`, `secondaryButton` or `menu` the header is drawn as
- * before: Back, the title and the main button.
+ * 7 Dec 2026) its header is one row: Back, the title with its ⓘ, kind, at most three tags and the record's views, then
+ * the actions (the quiet refresh icon, one main, one secondary, one «إجراءات أخرى» menu). Without `kind`, `tags`,
+ * `help`, `views`, `refresh`, `secondaryButton` or `menu` the header is drawn as before: Back, the title and the main
+ * button.
  */
 export function TaskPage({ open = true, title, children, onClose, primary, secondary, closeBlocked = false, resume,
-  layout = 'record', kind, tags = [], secondaryButton, menu = [], steps }: Props) {
+  layout = 'record', kind, tags = [], secondaryButton, menu = [], steps, help, refresh, views }: Props) {
   const phone = useNarrowScreen(), language = useStandardLanguage();
   const heading = useRef<HTMLHeadingElement>(null), opener = useRef<HTMLElement | null>(null);
   const host = useContext(TaskPageHostContext);
@@ -158,7 +175,10 @@ export function TaskPage({ open = true, title, children, onClose, primary, secon
   const backBlocked = closeBlocked || Boolean(secondary?.disabledReason);
   const save = primary && <Button tone={primary.tone ?? 'main'} busy={primary.busy} result={primary.result} onResultEnd={primary.onResultEnd}
     disabledReason={primary.disabledReason} fullWidth={phone} onClick={primary.onClick}>{primary.label}</Button>;
-  const row = Boolean(kind) || tags.length > 0 || Boolean(secondaryButton) || menu.length > 0;
+  const row = Boolean(kind) || tags.length > 0 || Boolean(secondaryButton) || menu.length > 0 || Boolean(help) || Boolean(refresh) || Boolean(views);
+  const reload = refresh && <IconButton label={REFRESH[language]} icon={<RefreshCw />} className="standard-task-page__refresh"
+    aria-disabled={refresh.busy || undefined} aria-busy={refresh.busy || undefined} data-busy={refresh.busy ? 'true' : undefined}
+    onClick={() => { if (!refresh.busy) refresh.onClick(); }} />;
   // A phone shows one tag, the most urgent: the first danger tag, else the first (P13.S9.2, P13.S7.4).
   const urgent = tags.find((tag) => tag.tone === 'danger') ?? tags[0];
   const shownTags = phone ? (urgent ? [urgent] : []) : tags.slice(0, MAX_TAGS);
@@ -186,11 +206,16 @@ export function TaskPage({ open = true, title, children, onClose, primary, secon
         After a step back focus goes to the heading, so a second press cannot land on the Close the button may become. */}
     {row
       ? <header className="standard-task-page__header standard-task-page__header--row">{back}
+        {/* A phone's refresh ends Back's line, so neither sits alone on a line (P13.S1.3); the title takes the next. */}
+        {phone && reload}
         <div className="standard-task-page__title">{h1}
+          {help && <HelpButton topic={help.topic} className="standard-task-page__help">{help.content}</HelpButton>}
           {kind && <span className="standard-task-page__kind">{kind}</span>}
           {shownTags.length > 0 && <span className="standard-task-page__tags">{shownTags.map((tag) => <StatusChip key={tag.key} tone={tag.tone ?? 'sand'}>{tag.label}</StatusChip>)}</span>}
+          {views && <div className="standard-task-page__views">{views}</div>}
         </div>
-        {!phone && (headerSave || (second && !formBar) || menu.length > 0) && <div className="standard-task-page__actions">
+        {!phone && (reload || headerSave || (second && !formBar) || menu.length > 0) && <div className="standard-task-page__actions">
+          {reload}
           {headerSave}
           {!formBar && second}
           <ActionsMenu items={[...menu]} />

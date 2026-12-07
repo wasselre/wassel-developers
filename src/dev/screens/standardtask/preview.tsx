@@ -4,6 +4,7 @@ import type { ActionsMenuItem } from '@/components/ui/standard/ActionsMenu';
 import { TextField } from '@/components/ui/standard/Field';
 import { standardDirection } from '@/components/ui/standard/language';
 import { TaskPage } from '@/components/ui/standard/TaskPage';
+import { ViewSwitch, viewSwitchTabId } from '@/components/ui/standard/ViewSwitch';
 import { useAppStore } from '@/stores/appStore';
 import '@/index.css';
 import '@/components/ui/standard/tokens.css';
@@ -18,10 +19,12 @@ if (!import.meta.env.DEV) throw new Error('Design standard task page preview is 
  *   ?view=form        a tall step-by-step form: five steps, the save bar at the bottom
  *   ?view=short       a short form: the save bar right after its fields
  *   ?view=plain       none of the new parts: the header as every existing task page draws it
+ *   ?view=slots       a person's record with the header's ⓘ, three views and the quiet refresh icon «تحديث» (P13.S7.1,
+ *                     S1.6, S1.2), one tag, a main button and «إجراءات أخرى»
  *   ?lang=en          English
  */
 const params = new URLSearchParams(window.location.search);
-const view = (['record', 'form', 'short', 'plain'] as const).find((value) => value === params.get('view')) ?? 'record';
+const view = (['record', 'form', 'short', 'plain', 'slots'] as const).find((value) => value === params.get('view')) ?? 'record';
 const language = params.get('lang') === 'en' ? 'en' : 'ar';
 const t = (ar: string, en: string) => (language === 'ar' ? ar : en);
 
@@ -75,10 +78,18 @@ function Fields({ count, groups = 1 }: { count: number; groups?: number }) {
   );
 }
 
+const VIEWS: { key: string; ar: string; en: string; count?: number }[] = [
+  { key: 'leases', ar: 'العقود', en: 'Leases', count: 2 }, { key: 'payments', ar: 'الدفعات', en: 'Payments', count: 14 }, { key: 'files', ar: 'المستندات', en: 'Files' },
+];
+
 function Preview() {
   const narrow = useNarrow();
   const [ran, setRan] = React.useState('');
   const [open, setOpen] = React.useState(true);
+  const [shown, setShown] = React.useState('leases');
+  const [reading, setReading] = React.useState(false);
+  // The refresh reads again for a moment, then says so; pressed again while it reads, it does nothing.
+  const reload = () => { setReading(true); setRan((current) => current === 'refresh' ? 'refresh again' : 'refresh'); window.setTimeout(() => setReading(false), 600); };
   const menu: ActionsMenuItem[] = [
     { key: 'statement', label: t('كشف حساب', 'Statement'), onClick: () => setRan('statement') },
     { key: 'end', label: t('إنهاء العقد', 'End the lease'), onClick: () => setRan('end'), disabledReason: t('يُنهى العقد بعد تسوية الدفعات المتأخرة', 'The lease ends once late payments are settled') },
@@ -94,6 +105,19 @@ function Preview() {
         primary={{ label: t('اعتماد التجديد', 'Approve renewal'), onClick: () => setRan('approve') }}
         secondaryButton={{ label: t('تعديل', 'Edit'), onClick: () => setRan('edit') }} menu={menu}>
         <p className="task-preview__body">{t('تفاصيل العقد والدفعات.', 'The lease details and payments.')}</p>
+      </TaskPage>
+    ) : view === 'slots' ? (
+      <TaskPage title={t('أحمد سالم العتيبي', 'Ahmad Al-Otaibi')} kind={t('مستأجر', 'Tenant')} onClose={close}
+        help={{ topic: t('ملف المستأجر', 'Tenant record'), content: <p>{t('عقود المستأجر ودفعاته ومستنداته في مكان واحد.', 'The tenant\'s leases, payments and files in one place.')}</p> }}
+        tags={[{ key: 'late', label: t('متأخر', 'Late'), tone: 'danger' }]}
+        views={<ViewSwitch id="person-views" panelId="person-view" label={t('عرض ملف المستأجر', 'Tenant record views')} value={shown} onChange={setShown}
+          items={VIEWS.map((item) => ({ key: item.key, label: t(item.ar, item.en), count: item.count }))} />}
+        refresh={{ onClick: reload, busy: reading }}
+        primary={{ label: t('تسجيل دفعة', 'Record a payment'), onClick: () => setRan('pay') }}
+        menu={[{ key: 'message', label: t('إرسال رسالة', 'Send a message'), onClick: () => setRan('message') }, menu[2]!]}>
+        <div role="tabpanel" id="person-view" aria-labelledby={viewSwitchTabId('person-views', shown)} className="task-preview__view">
+          {t(VIEWS.find((item) => item.key === shown)!.ar, VIEWS.find((item) => item.key === shown)!.en)}
+        </div>
       </TaskPage>
     ) : view === 'plain' ? (
       <TaskPage title={t('مصروف جديد', 'New cost')} onClose={close} primary={{ label: t('حفظ', 'Save'), onClick: () => setRan('save') }}>

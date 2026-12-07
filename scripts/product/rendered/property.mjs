@@ -332,7 +332,7 @@ async function checkRecord(page, origin, width) {
   // its occupancy, its keys (all that stops ready), ready, and then a link to Agreements.
   await open(page, origin, width, '?unit=u3');
   await page.getByRole('button', { name: 'تعيين المسؤول', exact: true }).click();
-  let sheet = page.getByRole('dialog', { name: 'تغيير المسؤول أو المبنى', exact: true });
+  let sheet = page.getByRole('dialog', { name: /^(تغيير المسؤول|اختيار المبنى والمسؤول)$/ });
   await sheet.waitFor({ state: 'visible' });
   await checkBasics(page, `${label}-assign`, width, 2);
   await sheet.getByRole('radio', { name: 'مدير أملاك تجريبي', exact: true }).click();
@@ -434,7 +434,16 @@ async function checkForms(page, origin, width) {
   const basics = await checkBasics(page, label, width, 1);
   const save = page.locator('button[data-tone="main"]:visible');
   await save.click();
+  // No asterisks (owner, 6 Dec 2026): the save lists what is missing in one pop-up, which jumps to the box.
+  const gaps = page.getByRole('dialog', { name: 'بقيت تفاصيل مطلوبة', exact: true });
+  await gaps.waitFor({ state: 'visible' });
+  if (!(await gaps.textContent()).includes('اسم الوحدة')) throw new Error(`${label}: the missing list does not name the unit's name`);
+  await gaps.getByRole('button', { name: 'الذهاب إلى أولها', exact: true }).click();
+  await gaps.waitFor({ state: 'detached' });
   await page.getByText('اكتب اسم الوحدة.').waitFor({ state: 'visible' });
+  await page.waitForFunction(() => document.activeElement?.id === 'pm-unit-label', null, { timeout: 5000 })
+    .catch(() => { throw new Error(`${label}: «go to the first one» did not focus the unit's name`); });
+  if (await page.evaluate(() => [...document.querySelectorAll('.pm-props--form label')].some((l) => l.innerText.includes('*')))) throw new Error(`${label}: a label still shows an asterisk`);
   await page.getByRole('textbox', { name: 'اسم الوحدة' }).fill('شقة تجريبية 12');
   await save.click();
   // The first press shows both what it may repeat and who will see it.

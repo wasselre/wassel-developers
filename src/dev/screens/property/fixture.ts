@@ -135,35 +135,37 @@ export function buildPropertyApi({ status = 'ready', access = 'manage', saveFail
       ownership[u.id] = (ownership[u.id] ?? []).map((o) => (o.id === payload.ownership_id ? { ...o, until: new Date().toISOString().slice(0, 10), end_reason: payload.reason } : o));
       u.owners = u.owners.filter((o) => o.ownership_id !== payload.ownership_id);
     }
-    if (action === 'building_save') {
-      const id = `bn${buildings.length + 1}`;
-      const name = String(payload.name_ar || payload.name_en);
-      buildings.push({ id, name, name_en: String(payload.name_en || payload.name_ar), number: payload.building_number || null, district: payload.district ?? null,
-        city: payload.city ?? null, manager: payload.manager_user_id === ME.id ? ME : payload.manager_user_id === COLLEAGUE.id ? COLLEAGUE : null, units: 0 });
-      madeInInventory.add(id);
-      return { ok: true, id };
-    }
     if (action === 'unit_save') {
-      const label = payload.inventory_unit_id ? 'NT-109' : String(payload.label);
+      const fromInventory = Boolean(payload.inventory_unit_id);
+      const label = fromInventory ? 'NT-109' : String(payload.label);
       const id = `u${units.length + 1}`;
+      // A new unit starts as the database makes it: occupancy and keys unknown, needing inspection, not authorised,
+      // with what was typed kept as typed (a developer's unit takes the inventory's figures). A unit in no inventory is
+      // in P&I, managed and not for sale, when it has no building or its building was added here (its own project).
       const b = buildings.find((x) => x.id === payload.building_id);
-      const home = b ? { id: String(b.id), name: String(b.name), name_en: String(b.name_en), number: (b.number as string | null) ?? null } : null;
-      // A unit in no inventory is saved as typed; in P&I (a building added here, or no building) it is managed, not for sale.
-      const own = !payload.inventory_unit_id;
-      const inInventory = own && (!b || madeInInventory.has(String(b.id)));
-      const facts = own ? { unit_number: (payload.unit_number as string) || null, floor: (payload.floor as string) || null,
-        area: payload.area ? Number(payload.area) : null, bedrooms: payload.bedrooms !== '' && payload.bedrooms != null ? Number(payload.bedrooms) : null,
-        unit_type: (payload.unit_type as string) || null } : {};
-      const project = own ? (inInventory ? { id: `p-${id}`, name: b ? String(b.name) : label } : null) : { id: 'p1', name: 'مشروع تجريبي' };
-      const inventory = own ? (inInventory ? { id: `inv-${id}`, code: `U-00${codes++}`, sales_status: 'managed' } : null) : { id: String(payload.inventory_unit_id), code: 'NT-109', sales_status: 'sold' };
-      if (b) b.units = Number(b.units ?? 0) + 1;
-      // A new unit starts as the database makes it: occupancy and keys unknown, needing inspection, not authorised.
       const manager = payload.manager_user_id === ME.id ? ME : payload.manager_user_id === COLLEAGUE.id ? COLLEAGUE : ((b?.manager as Person | null) ?? null);
-      units.push(unit(id, label, { ...facts, building: home, project, inventory, manager, owners: [], agreement: null,
-        occupancy: 'unknown', keys_with: 'unknown', readiness: 'inspection_required', marketing: 'not_authorised',
+      const typed = (k: string) => (payload[k] === undefined || payload[k] === '' ? null : String(payload[k]));
+      const inInventory = !fromInventory && (!b || madeInInventory.has(String(b.id)));
+      if (b) b.units = Number(b.units ?? 0) + 1;
+      units.push(unit(id, label, {
+        building: b ? { id: String(b.id), name: String(b.name), name_en: (b.name_en as string | null) ?? null, number: (b.number as string | null) ?? null } : null,
+        project: fromInventory ? { id: 'p1', name: 'مشروع تجريبي' } : inInventory ? { id: `p-${id}`, name: b ? String(b.name) : label } : null,
+        inventory: fromInventory ? { id: String(payload.inventory_unit_id), code: 'NT-109', sales_status: 'sold' } : inInventory ? { id: `inv-${id}`, code: `U-00${codes++}`, sales_status: 'managed' } : null,
+        ...(fromInventory ? { unit_number: '109' } : { unit_number: typed('unit_number'), floor: typed('floor'), area: typed('area') === null ? null : Number(typed('area')),
+          bedrooms: typed('bedrooms') === null ? null : Number(typed('bedrooms')), unit_type: typed('unit_type') }),
+        manager, owners: [], agreement: null, occupancy: 'unknown', keys_with: 'unknown', readiness: 'inspection_required', marketing: 'not_authorised',
         alerts: [...(manager ? [] : ['no_manager']), 'no_owner', 'no_agreement', 'occupancy_unknown'] }));
       ownership[id] = [];
       return { id };
+    }
+    if (action === 'building_save') {
+      // A new building joins the list as saved, so its pickers and filter show it (PR #56: it is its own project).
+      const id = `bn${buildings.length + 1}`;
+      buildings.push({ id, name: String(payload.name_ar || payload.name_en), name_en: String(payload.name_en || payload.name_ar), number: payload.building_number || null,
+        district: payload.district ?? null, city: payload.city ?? null, address: payload.address ?? null, latitude: payload.latitude ?? null, longitude: payload.longitude ?? null,
+        manager: payload.manager_user_id === ME.id ? ME : payload.manager_user_id === COLLEAGUE.id ? COLLEAGUE : null, units: 0 });
+      madeInInventory.add(id);
+      return { ok: true, id };
     }
     return { ok: true };
   };

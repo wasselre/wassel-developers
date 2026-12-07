@@ -14,7 +14,7 @@ import { PmImportWorkspace } from './PmImportWorkspace';
 import { ArrowLeft, ArrowRight, FileSpreadsheet, FileUp, Sparkles } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Building2, FileText, History, RefreshCw, X } from 'lucide-react';
+import { Building2, CircleCheck, FileSignature, FileText, History, Megaphone, RefreshCw, X } from 'lucide-react';
 import { Button, IconButton } from '@/components/ui/standard/Button';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { DataList, type DataColumn, type DataRow } from '@/components/ui/standard/DataList';
@@ -33,7 +33,7 @@ import { ALERTS, word } from '@/lib/propertyManagement/labels';
 import { useIsAr, useT } from './parts';
 import { BuildingForm, UnitForm } from './properties/AddForms';
 import { EjarDetailsTask } from './EjarDetailsTask';
-import { DIMENSIONS, Pick, StateChip, buildingName, personName, useLatestLoad, HistoryList, type Dimension } from './properties/pieces';
+import { DIMENSIONS, Pick, StateChip, Tiles, buildingName, personName, useLatestLoad, HistoryList, type Dimension } from './properties/pieces';
 import UnitRecord from './properties/UnitRecord';
 
 // Other property management screens import these from here (PeoplePage's party history).
@@ -279,6 +279,13 @@ function UnitList({ list, view, data, status, failed, loading, fallbackHref, ref
       noAccess={{ message: t('لا تملك صلاحية عرض الأملاك.', 'You do not have access to the properties.') }}
     >
       <div className="pm-props__list">
+        {/* The portfolio at a glance (owner brief 6 Dec 2026): the database's counts over every unit this person sees. */}
+        {counts && <Tiles label={t('الأملاك بالأرقام', 'Properties in figures')} items={[
+          { key: 'buildings', icon: <Building2 />, value: data?.buildings.length ?? 0, label: t('المباني', 'Buildings') },
+          { key: 'leased', icon: <FileSignature />, value: Number(counts.lease_state?.active ?? 0), label: t('بعقد ساري', 'With a running lease') },
+          { key: 'ready', icon: <CircleCheck />, value: Number(counts.readiness?.ready ?? 0), label: t('جاهزة', 'Ready') },
+          { key: 'published', icon: <Megaphone />, value: Number(counts.marketing?.published ?? 0), label: t('منشورة للتسويق', 'Published for marketing') },
+        ]} />}
         <ListControls
           views={VIEWS.map((key) => ({ key, label: viewLabel[key]!, count: key === ALL ? counts?.total ?? 0 : Number(counts?.occupancy?.[key] ?? 0) }))}
           activeView={view}
@@ -296,10 +303,15 @@ function UnitList({ list, view, data, status, failed, loading, fallbackHref, ref
           onClearFilters={list.clear}
         />
         {list.extras.building && <div className="pm-props__building-line">
-          <span>{t('المبنى', 'Building')}: <strong>{building ? buildingName(building, isAr) : '…'}</strong></span>
-          {data?.can.history && <Button tone="quiet" icon={<History aria-hidden="true" />} aria-haspopup="dialog" onClick={() => setHistoryOpen(true)}>{t('سجل المبنى', 'Building history')}</Button>}
-          {/* The building's Ejar details: anyone who sees it reads them, pm.properties.manage changes them (the database decides). */}
-          <Button tone="quiet" icon={<FileText aria-hidden="true" />} onClick={() => setBuildingEjar(true)}>{t('بيانات إيجار للمبنى', 'The building\'s Ejar details')}</Button>
+          <span className="pm-props__building-who">
+            <span className="pm-props__round-icon" aria-hidden="true"><Building2 /></span>
+            <span><small>{t('وحدات المبنى', 'The building\'s units')}</small><strong>{building ? buildingName(building, isAr) : '…'}</strong></span>
+          </span>
+          <span className="pm-props__building-tools">
+            {data?.can.history && <Button tone="secondary" icon={<History aria-hidden="true" />} aria-haspopup="dialog" onClick={() => setHistoryOpen(true)}>{t('سجل المبنى', 'Building history')}</Button>}
+            {/* The building's Ejar details: anyone who sees it reads them, pm.properties.manage changes them (the database decides). */}
+            <Button tone="secondary" icon={<FileText aria-hidden="true" />} onClick={() => setBuildingEjar(true)}>{t('بيانات إيجار للمبنى', 'The building\'s Ejar details')}</Button>
+          </span>
         </div>}
         {refreshFailure && refreshFailure.attempt !== dismissed && <FailureBanner message={refreshFailure.message} attempt={refreshFailure.attempt}
           onRetry={async () => { if (!await onReload()) throw new Error(refreshFailure.message); }} onClose={() => setDismissed(refreshFailure.attempt)} />}

@@ -1042,10 +1042,10 @@ async function checkCards(browser, width, height, lang) {
 
 const HEADER_WORDS = {
   ar: { title: 'العقود', count: '62', help: 'شرح العقود', helpText: 'كل عقود الإيجار وحالة دفعاتها.', views: ['الكل', 'المتأخرة', 'التجديد'], viewsLabel: 'عرض العقود',
-    sortBy: 'ترتيب حسب الإيجار (ريال)', refresh: 'تحديث', main: 'عقد جديد', second: 'استيراد', menu: 'إجراءات أخرى', items: ['تصدير', 'أرشفة المنتهية'], reason: 'لا عقود منتهية للأرشفة',
+    sortBy: 'ترتيب حسب الإيجار السنوي (ريال)', refresh: 'تحديث', main: 'عقد جديد', second: 'استيراد', menu: 'إجراءات أخرى', items: ['تصدير', 'أرشفة المنتهية'], reason: 'لا عقود منتهية للأرشفة',
     unit: 'وحدة 12', kind: 'وحدة', tags: ['مؤجرة', 'متأخرة', 'مفروشة'], pay: 'تسجيل دفعة', home: 'اليوم', repair: 'طلب صيانة', subtitle: 'كل عقود الإيجار', lease: 'عقد' },
   en: { title: 'Leases', count: '62', help: 'About leases', helpText: 'Every lease and the state of its payments.', views: ['All', 'Late', 'Renewal'], viewsLabel: 'Lease views',
-    sortBy: 'Sort by Rent (SAR)', refresh: 'Refresh', main: 'New lease', second: 'Import', menu: 'More actions', items: ['Export', 'Archive ended'], reason: 'No ended leases to archive',
+    sortBy: 'Sort by Yearly rent (SAR)', refresh: 'Refresh', main: 'New lease', second: 'Import', menu: 'More actions', items: ['Export', 'Archive ended'], reason: 'No ended leases to archive',
     unit: 'Unit 12', kind: 'Unit', tags: ['Let', 'Late', 'Furnished'], pay: 'Record a payment', home: 'Today', repair: 'Repair request', subtitle: 'Every lease', lease: 'Lease' },
 };
 
@@ -1137,6 +1137,26 @@ async function headerTableHead(page, label, words) {
   }));
   if (head.height < 40 || head.height > 44.5) throw new Error(`${label}: the list's header row is ${head.height}px, not 40–44 (P13.S5.1)`);
   if (head.sorts.length < 2) throw new Error(`${label}: the sample list has no sortable headings`);
+  // RV-1 on TEST (5ec81f21): «الميزانية السنوية» broke onto two lines in a narrow column and made /hr/jobs' header
+  // 66 px. Squeeze the list until every column is at its least width: each heading stays one whole line (its column
+  // widens and the list's own box scrolls sideways), and the header stays 40–44 px. (Computer only: a phone shows cards.)
+  {
+    const squeezed = await page.locator('.standard-data-list__table').first().evaluate((table) => {
+      const box = table.parentElement, kept = [box.style.width, table.style.minWidth];
+      box.style.width = '320px'; table.style.minWidth = '0';
+      const row = table.querySelector('thead tr').getBoundingClientRect().height;
+      const lines = [...table.querySelectorAll('thead th')].map((th) => {
+        const text = th.querySelector('.standard-data-list__sort > span') ?? th;
+        const range = document.createRange(); range.selectNodeContents(text);
+        const tops = new Set([...range.getClientRects()].filter((rect) => rect.width > 0).map((rect) => Math.round(rect.top)));
+        return { label: th.textContent.trim(), lines: tops.size, cut: text.scrollWidth > text.clientWidth + 1 };
+      });
+      const scrolls = box.scrollWidth > box.clientWidth;
+      [box.style.width, table.style.minWidth] = kept;
+      return { row, lines, scrolls };
+    });
+    if (squeezed.row > 44.5 || squeezed.lines.some((line) => line.lines !== 1 || line.cut) || !squeezed.scrolls) throw new Error(`${label}: in a squeezed list a heading broke onto two lines or was cut, or the header grew (P13.S5.1, RV-1): ${JSON.stringify(squeezed)}`);
+  }
   for (const sort of head.sorts) {
     if (sort.height < 39.5 || !sort.inside) throw new Error(`${label}: a sort button lost its 40 px click area or leaves its heading (${JSON.stringify(sort)})`);
     if (!sort.tab || sort.sort !== 'none') throw new Error(`${label}: a sort button is not reachable by Tab or lost aria-sort="none" (${JSON.stringify(sort)})`);

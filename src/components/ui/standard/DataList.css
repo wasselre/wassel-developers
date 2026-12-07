@@ -165,11 +165,15 @@
   position: sticky;
   z-index: 3;
   inset-block-start: 0;
-  /* P13.S5.1: the header is one line of 40–44 px. Every heading cell is 44 px (a table cell's height is its least). */
+  /* P13.S5.1: the header is one line of 40–44 px. Every heading cell is 44 px (a table cell's height is its least),
+     and a heading never breaks onto a second line: its column widens to fit it instead (RV-1 on TEST: «الميزانية
+     السنوية» made /hr/jobs' header 66 px). The table already scrolls sideways inside its own box when its columns
+     need more room than the page gives. */
   height: calc(var(--standard-tap-computer) + var(--standard-space-4));
   color: var(--standard-earth);
   font-size: var(--standard-text-14);
   font-weight: var(--standard-weight-bold);
+  white-space: nowrap;
 }
 
 /* A sortable heading's button keeps its whole 40 px click area; the cell gives up its own padding above and below it,

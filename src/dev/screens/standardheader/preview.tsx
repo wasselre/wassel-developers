@@ -59,7 +59,8 @@ const VIEWS = [
 
 const LEASE_COLUMNS: DataColumn[] = [
   { key: 'lease', label: t('العقد', 'Lease'), kind: 'text', primary: true, phone: 'title' },
-  { key: 'rent', label: t('الإيجار (ريال)', 'Rent (SAR)'), kind: 'money', phone: 'number' },
+  // A heading long enough to break onto two lines in a squeezed column; the check squeezes it (P13.S5.1, RV-1).
+  { key: 'rent', label: t('الإيجار السنوي (ريال)', 'Yearly rent (SAR)'), kind: 'money', phone: 'number' },
   { key: 'due', label: t('الاستحقاق', 'Due'), kind: 'date', phone: 'fact' },
 ];
 const LEASE_ROWS: DataRow[] = [3, 1, 2].map((index) => ({ id: `lease-${index}`, lease: `${t('عقد', 'Lease')} ${1040 + index}`, rent: 30000 * index, due: `2026-12-0${index}` }));

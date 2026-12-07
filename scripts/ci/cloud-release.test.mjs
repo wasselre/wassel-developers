@@ -16,7 +16,7 @@ import { cancelBuilds, checkInCloud, SCOPES, startCloudCheck } from './cloudChec
 import { checksInCloud, CLOUD_CHECKS_BY_DEFAULT, SHARED_LOCK } from './switches.mjs';
 import { onInterrupt, runInterruptTasks } from './onInterrupt.mjs';
 import { answers, parseRequest, readToken } from './git-credential.mjs';
-import { CHAIN_TEST, CHECKS, DIFF_CHECKS, FULL_CHECKS, latestRun, repoSlug, reportTail, SCREENS, SHIP_CHECKS, SHIP_SCREENS, waitForCheck } from './github.mjs';
+import { CHAIN_TEST, CHECKS, CheckTimeout, DIFF_CHECKS, FULL_CHECKS, latestRun, repoSlug, reportTail, SCREENS, SHIP_CHECKS, SHIP_SCREENS, waitForCheck } from './github.mjs';
 import { cacheFor, jobOf, jobsFor, jobsFrom, order, screenConfigOf, shardFrom, shardOf, SLOW, SPLIT, warmFor } from './screens.mjs';
 import { excerpt, screenFailures, sections } from './verify-report.mjs';
 
@@ -191,6 +191,48 @@ describe('GitHub check results', () => {
     await expect(waitForCheck({ cwd: '.', sha: SHA, name: CHECKS, token: 't', slug: 'o/r', log: () => {}, appearMinutes: 1, fetchFn: async () => response(200, { check_runs: [] }), now: () => clock, wait: async (ms) => { clock += ms; } })).rejects.toThrow(/did not start the Google Cloud build/);
   });
 
+  // A run as GitHub shows it at `clock` minutes: queued until `queued`, then in progress until `done` (never, when null).
+  // started_at stays the moment it was queued, as Cloud Build reports it.
+  const timeline = (queued, done) => (minutes) => ({
+    check_runs: [run(minutes < queued ? { status: 'queued', conclusion: null } : done === null || minutes < done ? { status: 'in_progress', conclusion: null } : {})],
+  });
+
+  it('counts its time limit from when the run starts, not its time in the queue, and only reports a long queue', async () => {
+    // Queued 130 min behind other builds, then 45 min of running: 175 min in all, far past 50, and it passes.
+    let clock = 0;
+    const logs = [];
+    const at = timeline(130, 175);
+    const result = await waitForCheck({ cwd: '.', sha: SHA, name: CHECKS, token: 't', slug: 'o/r', log: (line) => logs.push(line), fetchFn: async () => response(200, at(clock / 60_000)), now: () => clock, wait: async (ms) => { clock += ms; } });
+    expect(result.ok).toBe(true);
+    expect(clock / 60_000).toBeGreaterThanOrEqual(175);
+    expect(logs[0]).toMatch(/is queued in Google Cloud on a{12}/);
+    // Past the 120-minute queue limit it says so once (the next report would be 30 min later) and keeps waiting.
+    expect(logs.filter((line) => line.includes("in Google Cloud's queue behind other builds"))).toEqual([expect.stringMatching(/has waited 120 min in Google Cloud's queue behind other builds.*still waiting for it/)]);
+    expect(logs.some((line) => /is running on a{12}, after 130 min in Google Cloud's queue/.test(line))).toBe(true);
+    expect(logs.some((line) => /\(140 min; running 10 min\)/.test(line))).toBe(true);
+
+    // A queue that goes on is reported every 30 min, never given up on; the run's own time still counts from its start.
+    clock = 0;
+    logs.length = 0;
+    const longer = timeline(200, 230);
+    const later = await waitForCheck({ cwd: '.', sha: SHA, name: CHECKS, token: 't', slug: 'o/r', queueMinutes: 120, log: (line) => logs.push(line), fetchFn: async () => response(200, longer(clock / 60_000)), now: () => clock, wait: async (ms) => { clock += ms; } });
+    expect(later.ok).toBe(true);
+    expect(logs.filter((line) => line.includes("in Google Cloud's queue behind other builds")).map((line) => line.match(/waited (\d+) min/)[1])).toEqual(['120', '150', '180']);
+  });
+
+  it('stops waiting once the run itself has gone on past its limit, however long it queued first', async () => {
+    let clock = 0;
+    const at = timeline(40, null);
+    const waited = waitForCheck({ cwd: '.', sha: SHA, name: CHECKS, token: 't', slug: 'o/r', log: () => {}, fetchFn: async () => response(200, at(clock / 60_000)), now: () => clock, wait: async (ms) => { clock += ms; } });
+    const error = await waited.then(() => null, (thrown) => thrown);
+    expect(error).toBeInstanceOf(CheckTimeout);
+    expect(error.message).toMatch(/has run 50 min in Google Cloud without finishing \(limit 50 min of running; the time it queued is not counted\)/);
+    expect(error.run.status).toBe('in_progress');
+    // 40 min queued + 50 min running, not 50 min in all.
+    expect(clock / 60_000).toBeGreaterThan(90);
+    expect(clock / 60_000).toBeLessThan(91);
+  });
+
   // Both full checks (verify + screens part 1, and screens part 2) report on the commit.
   const both = (fields = {}, more = {}) => [run({ ...fields }), run({ id: (fields.id ?? 1) + 100, name: SCREENS, ...fields, ...more })];
 
@@ -247,6 +289,29 @@ describe('GitHub check results', () => {
     // Pushed a moment ago: it looks again until both builds exist.
     expect(cancels).toEqual([[branch, { expected: 2, attempts: 4 }]]);
     expect(logs.some((line) => line.startsWith(`Cancelled 2 cloud builds of ${branch}`))).toBe(true);
+  });
+
+  it('never cancels the builds when only the wait timed out: they are left to finish, and only the branch goes', async () => {
+    const pushes = [];
+    const git = (...args) => { pushes.push(args.join(' ')); return { status: 0, stdout: '', stderr: '' }; };
+    const cancels = [];
+    const logs = [];
+    let clock = 0;
+    let polls = 0;
+    // No results yet when it starts (two checks asked), then a run that queues 30 min and then runs on and on.
+    const fetchFn = async () => {
+      polls += 1;
+      if (polls <= 2) return response(200, { check_runs: [] });
+      return response(200, timeline(30, null)(clock / 60_000));
+    };
+    const branch = `fullcheck/claude-${SHA.slice(0, 12)}-abc123`;
+    const started = await startCloudCheck({ root: '.', head: SHA, agent: 'claude', scope: 'full', log: (line) => logs.push(line), deps: { token: 't', slug: 'o/r', git, suffix: 'abc123', cancel: (b) => { cancels.push(b); return { cancelled: ['x'], error: null }; }, fetchFn, now: () => clock, wait: async (ms) => { clock += ms; } } });
+    await expect(started.wait()).rejects.toBeInstanceOf(CheckTimeout);
+    expect(clock / 60_000).toBeGreaterThan(80);
+    expect(cancels).toEqual([]);
+    expect(pushes).toEqual([`push --no-progress origin ${SHA}:refs/heads/${branch}`, `push --no-progress origin --delete refs/heads/${branch}`]);
+    expect(logs.some((line) => line.startsWith(`Left the cloud builds of ${branch} running (only the wait stopped)`))).toBe(true);
+    expect(logs.some((line) => line.startsWith('Cancelling'))).toBe(false);
   });
 
   it('cancels nothing once both results are in, and says so when it cannot cancel', async () => {

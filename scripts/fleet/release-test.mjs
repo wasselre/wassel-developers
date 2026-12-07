@@ -173,7 +173,9 @@ async function checkedHead(ctx, opts) {
       if (reuse) console.log(`Checking ${head.slice(0, 12)} in Google Cloud: ${reuse.why}, so the result of ${passed.head.slice(0, 12)} does not carry over.`);
       const started = await startCloudCheck({ root, head, agent: ctx.branch.split('/')[0], scope: 'full', recheck: opts.recheck });
       if (!localChecks(root, head, { full: false })) { started.cleanup(); throw new Stop('Local checks failed. Nothing was applied or pushed.'); }
-      const { ok: cloudPassed, run } = await started.wait();
+      const { ok: cloudPassed, run } = await started.wait().catch((error) => {
+        throw error instanceof CheckTimeout ? new Stop(`${error.message}\nNothing was applied or pushed.`) : error;
+      });
       if (!cloudPassed) throw new Stop(`The full checks failed in Google Cloud on ${head.slice(0, 12)} (${run.details_url}). Nothing was applied or pushed.`);
       passed = { head, url: run.details_url, base: checkedOn };
       checked = `full checks passed in Google Cloud on ${head.slice(0, 12)}: ${run.details_url}`;

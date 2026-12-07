@@ -16,6 +16,10 @@ options:
   env:
     - GIT_READ_REPOSITORY=projects/wassel-ksa-shared/locations/me-central2/connections/github-wasselre-owner2/repositories/wassel-developers
 timeout: 900s
+# Two check builds run at a time in the region, so a build may queue behind other sessions' checks: it waits up
+# to 3 hours there before Google Cloud expires it (its default is 1 hour). scripts/ci/github.mjs waitForCheck waits
+# for it (reporting a queue past 2 hours) and counts its own time limit only from when the build starts running.
+queueTtl: 10800s
 availableSecrets:
   secretManager:
     - versionName: ${_DB_SECRET}

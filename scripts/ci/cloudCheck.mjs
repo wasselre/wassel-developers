@@ -9,15 +9,17 @@
  * - 'full' (locked release): fullcheck/<agent>-<sha12>-<random>, triggers wassel-developers-checks and -screens: the
  *   same checks as verify.mjs --full.
  * It pushes the commit to that temporary branch, waits for both results on exactly that commit, then deletes the
- * branch (the results stay on the commit). Stopped before both results are in (local checks failed, Ctrl-C, a time
- * limit), it also cancels the branch's own builds still queued or running, so a dropped run does not hold the region's
- * build CPUs ahead of everyone else's (cancelBuilds; best effort). Results that already exist for the commit are reused: a pass counts, a
+ * branch (the results stay on the commit). Stopped before both results are in (local checks failed, Ctrl-C), it also
+ * cancels the branch's own builds still queued or running, so a dropped run does not hold the region's build CPUs ahead
+ * of everyone else's (cancelBuilds; best effort). A time limit of the wait (CheckTimeout) never cancels them: they are
+ * queued or still running, Google Cloud ends them at its own limits, and their result lands on the commit, where a run
+ * on the same commit uses it. Results that already exist for the commit are reused: a pass counts, a
  * failure stops, unless `recheck` asks for new runs of failed ones (a result that depends on the date or on timing); a
  * run still going is waited for. Both must pass. A failure is reported with the end of its build's log.
  */
 import { randomBytes } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { DIFF_CHECKS, FULL_CHECKS, githubToken, latestRun, repoSlug, reportTail, waitForCheck } from './github.mjs';
+import { CheckTimeout, DIFF_CHECKS, FULL_CHECKS, githubToken, latestRun, repoSlug, reportTail, waitForCheck } from './github.mjs';
 import { onInterrupt } from './onInterrupt.mjs';
 
 const failedRun = (run) => run?.status === 'completed' && run.conclusion !== 'success';
@@ -107,13 +109,17 @@ export async function startCloudCheck({ root, head, agent, scope, recheck = fals
   let pushed = null;
   let pushedAt = 0;
   let settled = false;
+  let leftRunning = false;
   let forget = () => {};
-  // Before both results are in, the branch's builds are cancelled first: nobody will read them.
+  // Before both results are in, the branch's builds are cancelled first: nobody will read them. Not after a time limit
+  // (leftRunning): those builds are queued or running, and their result still counts for this commit.
   const dropBranch = () => {
     if (!pushed) return;
     const branch = pushed;
     pushed = null;
-    if (!settled) {
+    if (leftRunning) {
+      log(`Left the cloud builds of ${branch} running (only the wait stopped): their result lands on ${head.slice(0, 12)}, and running this again on that same commit waits for it or uses it.`);
+    } else if (!settled) {
       log(`Cancelling the cloud builds of ${branch} (stopped before its results; up to about 20 s)...`);
       const { cancelled, error } = cancel(branch, { expected: names.length, attempts: now() - pushedAt < 60_000 ? 4 : 1 });
       if (cancelled.length) log(`Cancelled ${cancelled.length} cloud build${cancelled.length === 1 ? '' : 's'} of ${branch} (stopped before its results): ${cancelled.join(', ')}`);
@@ -161,6 +167,9 @@ export async function startCloudCheck({ root, head, agent, scope, recheck = fals
         }
         settled = true;
         return report(runs);
+      } catch (error) {
+        if (error instanceof CheckTimeout) leftRunning = true;
+        throw error;
       } finally { cleanup(); }
     },
   };

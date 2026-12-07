@@ -30,6 +30,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startCloudCheck } from './ci/cloudCheck.mjs';
 import { cloudPassOf, docsOnlySince, reuseMessage } from './ci/docsOnly.mjs';
+import { CheckTimeout } from './ci/github.mjs';
 import { checksInCloud, SHARED_LOCK } from './ci/switches.mjs';
 import { describeLock, readLock } from './fleet/lib/releaseLock.mjs';
 import { context, run as session, samePath } from './session.mjs';
@@ -171,7 +172,9 @@ async function main(args) {
       // The cloud checks start first; the light local checks run while they do.
       const started = await startCloudCheck({ root, head, agent: ctx.branch.split('/')[0], scope: 'diff', recheck: args.includes('--recheck') && attempt === 1 });
       if (!localChecks(root, head, { local })) { started.cleanup(); throw new Stop('Local checks failed. Nothing was pushed.'); }
-      const { ok: cloudPassed, run } = await started.wait();
+      const { ok: cloudPassed, run } = await started.wait().catch((error) => {
+        throw error instanceof CheckTimeout ? new Stop(`${error.message}\nNothing was pushed to main.`) : error;
+      });
       if (!cloudPassed) throw new Stop(`The checks failed in Google Cloud on ${head.slice(0, 12)} (${run.details_url}). Nothing was pushed to main.`);
       passed = { head, url: run.details_url, base: checkedOn };
       checked = `light local checks; the diff's checks passed in Google Cloud on ${head.slice(0, 12)}: ${run.details_url}`;

@@ -123,6 +123,14 @@ me-central2, as the service account `checks` (writes its build logs, nothing els
   check reads the others; the two guards that do (the isolation audit, the Control deploy-line scan) are light local
   checks, which run on the rebased commit before it is pushed. The board note names the commit whose result was reused.
   A test fails when a test or script starts reading a document by name without being listed.
+- **Queued behind other checks (7 Dec 2026):** two check builds run at a time in the region (64 build CPUs), so a build
+  may wait in Google Cloud's queue. GitHub shows it "queued", with a start time that is when it was queued. The wait
+  (`waitForCheck`, `scripts/ci/github.mjs`) counts its time limit (50 min for checks, 15 min for the test company's
+  apply) only from when the build is seen running. A queue is waited for: past 2 hours it is reported, again every 30
+  min, and the check builds and the apply may queue 3 hours before Google Cloud expires them (`queueTtl` in
+  `cloudbuild/checks.yaml`, `screens.yaml`, `chain-test.yaml`; Google's default is 1 hour), which ends the wait. A time limit stops only the wait, never the builds:
+  they finish and their result lands on the commit, where running the same command again on that commit uses it.
+  Local checks failing or Ctrl-C still cancel the branch's builds.
 - **Reading a failure:** the GitHub check links to the build; `gcloud builds list --region=me-central2
   --project=wassel-ksa-shared` and `gcloud logging read 'resource.type="build" AND resource.labels.build_id="<id>"'
   --project=wassel-ksa-shared --order=asc --format='value(textPayload)'` show its log.

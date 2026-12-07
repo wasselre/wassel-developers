@@ -122,6 +122,21 @@
   overflow-wrap: anywhere;
 }
 
+/* P13.S5.1: on a computer the buildings list keeps a building's name and place on one line, so rows stay 56–64 px. */
+@media (min-width: 768px) {
+  .pm-props__unit-cell--inline {
+    flex-direction: row;
+    align-items: baseline;
+    gap: var(--standard-space-8);
+    white-space: nowrap;
+  }
+
+  .pm-props__unit-cell--inline .pm-props__unit-context {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
 .pm-props__unit-context {
   color: var(--standard-earth);
   font-size: var(--standard-text-14);
@@ -479,6 +494,12 @@
 .pm-props__phone-bar > .standard-button-wrap,
 .pm-props__phone-bar > .standard-button {
   flex: 1 1 auto;
+}
+
+/* The menu keeps its own width so its icon stays inside its border; the main button takes the rest (UI-SP-04). */
+.pm-props__phone-bar > .standard-actions-menu {
+  flex: 0 0 auto;
+  min-width: max-content;
 }
 
 /* P13.K1 record page: key figures, then MAIN (about 2/3) and SIDE (about 1/3) from 1200 px; one column below. */

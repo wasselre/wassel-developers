@@ -141,9 +141,9 @@ export function BuildingsList({ fallbackHref, notice, onAdd, onOpenUnits, onOpen
   const leasesWords = (n: number) => (isAr ? (n === 1 ? 'عقد واحد' : `${number(n)} عقود`) : `${number(n)} ${n === 1 ? 'lease' : 'leases'}`);
   const columns: DataColumn<Row>[] = [
     { key: 'name', label: t('المبنى', 'Building'), kind: 'text', primary: true, phone: 'title', value: (r) => r.name,
-      render: (r) => <span className="pm-props__unit-cell">
+      render: (r) => <span className="pm-props__unit-cell pm-props__unit-cell--inline">
         <span className="pm-props__unit-name"><bdi>{r.name}</bdi></span>
-        {place(r.b) && <span className="pm-props__unit-context"><bdi>{place(r.b)}</bdi></span>}
+        {place(r.b) && <span className="pm-props__unit-context" title={place(r.b)}><bdi>{place(r.b)}</bdi></span>}
       </span> },
     { key: 'units', label: t('الوحدات', 'Units'), kind: 'number', phone: 'fact', value: (r) => r.b.units },
     { key: 'occupied', label: t('المشغولة', 'Occupied'), kind: 'number', phone: 'fact', value: (r) => r.b.occupied },
@@ -177,18 +177,21 @@ export function BuildingsList({ fallbackHref, notice, onAdd, onOpenUnits, onOpen
       hint: data.totals.preparing ? t(`و${number(data.totals.preparing)} قيد التجهيز`, `and ${number(data.totals.preparing)} being prepared`) : undefined,
       openLabel: t('عرض الوحدات الشاغرة', 'Show the vacant units'), onOpen: () => onOpenUnits('vacant') },
     data.can.money && late
-      ? { key: 'late', label: t('الإيجار المتأخر (ريال)', 'Late rent (SAR)'), value: number(Number(late.amount)), tone: Number(late.amount) > 0 ? 'danger' as const : 'default' as const,
+      ? { key: 'late', label: t('المتأخر (ريال)', 'Late (SAR)'), value: number(Number(late.amount)), tone: Number(late.amount) > 0 ? 'danger' as const : 'default' as const,
         hint: Number(late.amount) > 0 ? [leasesWords(late.leases), late.days > 0 ? t(`أقدمها متأخر ${number(late.days)} يوماً`, `oldest ${number(late.days)} days late`) : ''].filter(Boolean).join(' · ') : t('لا متأخرات', 'Nothing late'),
         openLabel: t('فتح التحصيل', 'Open collection'), href: rentHref, onOpen: rentHref ? () => openKeepingPlace(rentHref, navigate) : undefined }
-      : { key: 'late', label: t('الإيجار المتأخر', 'Late rent'), value: '—', hint: moneyHiddenText(data.can.money_hidden_reason, isAr) },
+      : { key: 'late', label: t('المتأخر', 'Late'), value: '—', hint: moneyHiddenText(data.can.money_hidden_reason, isAr) },
   ] : [];
 
   return <div className="pm-props" dir={standardDirection(language)}>
     <PropsHeader title={t('الأملاك', 'Properties')}
       views={<PropsViewSwitch view="buildings" onChange={switchView} />}
       refresh={ready ? { busy: load.loading && Boolean(data), onClick: () => { void load.reload(); } } : undefined}
+      // With nothing yet, the empty line's one main button is «إضافة مبنى», the usual first step, in sight on a phone
+      // too; «إضافة وحدة» is the header's secondary action (the bottom bar's menu on a phone) (BW-SP-04, UI-SP-10).
       main={canManage && status === 'ready' ? { key: 'add-unit', label: t('إضافة وحدة', 'Add a unit'), icon: <icons.plus />, onClick: () => onAdd('unit') } : null}
-      secondary={ready && canManage ? { key: 'add-building', label: t('إضافة مبنى', 'Add a building'), icon: <Building2 aria-hidden="true" />, onClick: () => onAdd('building') } : null}
+      secondary={!canManage ? null : status === 'ready' ? { key: 'add-building', label: t('إضافة مبنى', 'Add a building'), icon: <Building2 aria-hidden="true" />, onClick: () => onAdd('building') }
+        : status === 'empty' ? { key: 'add-unit', label: t('إضافة وحدة', 'Add a unit'), icon: <icons.plus />, onClick: () => onAdd('unit') } : null}
       more={more} />
     {notice}
     <PropsViewPanel view="buildings">
@@ -198,7 +201,7 @@ export function BuildingsList({ fallbackHref, notice, onAdd, onOpenUnits, onOpen
         empty={{
           message: canManage ? t('ستظهر هنا المباني ووحداتها. ابدأ بإضافة مبنى أو وحدة.', 'Buildings and their units will appear here. Start by adding a building or a unit.')
             : t('ستظهر هنا المباني ووحداتها.', 'Buildings and their units will appear here.'),
-          action: canManage ? { label: t('إضافة وحدة', 'Add a unit'), icon: <icons.plus />, onClick: () => onAdd('unit') } : undefined,
+          action: canManage ? { label: t('إضافة مبنى', 'Add a building'), icon: <Building2 aria-hidden="true" />, onClick: () => onAdd('building') } : undefined,
         }}
         failed={{ message: load.error, onRetry: async () => { if (!await load.reload()) throw new Error(load.error); } }}
         noAccess={{ message: t('لا تملك صلاحية عرض المباني.', 'You do not have access to the buildings.') }}
@@ -213,7 +216,7 @@ export function BuildingsList({ fallbackHref, notice, onAdd, onOpenUnits, onOpen
             onOpen={(r) => onOpenBuilding(r.id)}
             rowActions={(r) => (r.b.units > 0 ? [{ key: 'peek', label: r.b.id === null ? t('عرض الوحدات بلا مبنى', 'Show the units with no building') : t(`عرض وحدات ${r.name}`, `Show the units in ${r.name}`), text: t('عرض الوحدات', 'Show units'),
               icon: <List aria-hidden="true" />, opensDialog: true, onClick: () => setPeek({ id: r.id, name: r.name }) }] : [])}
-            rowActionsLabel={t('الوحدات', 'Units')}
+            rowActionsLabel={t('عرض الوحدات', 'Show units')}
             // The units with no building stay the last row (so none goes missing), never moved up as a problem.
             lateReason={(r) => { if (r.b.id === null) return undefined; const p = problems(r.b); return p.length ? p.join(' · ') : undefined; }}
             total={realBuildings}

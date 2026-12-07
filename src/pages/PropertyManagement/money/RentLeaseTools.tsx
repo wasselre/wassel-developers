@@ -31,29 +31,39 @@ export const CONTACT_CHANNELS=['call','whatsapp','sms','email','visit','other'] 
 export const CONTACT_WORDS:Record<string,[string,string]>={call:['اتصال','Call'],whatsapp:['واتساب','WhatsApp'],sms:['رسالة نصية','Text message'],email:['بريد إلكتروني','Email'],visit:['زيارة','Visit'],other:['تواصل آخر','Other contact']};
 
 /** The lease's people and places, each a link to its record, and how late it is. */
-export function LeaseIdentity({row,account}:{row:Row;account:Row|null}){
+/** The lease's people and places as links. `status` false leaves out the late chip where the page's header tag and boxes already say it (P13.S2). */
+export function LeaseIdentity({row,account,status=true}:{row:Row;account:Row|null;status?:boolean}){
  const {t,isAr,language}=usePmText(),places=useUnitBuildingLinks(),building=(account?.building??null) as Row|null,overdue=n((row.balance as Row|null)?.overdue);
  return <p className="pm-standard__identity">
   <PmLink to={account?.tenant_id?tenantHref(String(account.tenant_id)):null}>{String(row.tenant??'—')}</PmLink>
   <PmLink to={places.unit(account?.unit_id)}>{String(row.unit??'—')}</PmLink>
   {building&&<PmLink to={places.building(building.id)}>{String((isAr?building.name:building.name_en||building.name)??'')}</PmLink>}
   <bdi>{String(row.number??'')}</bdi>
-  {overdue>0?<StatusChip tone="danger">{t('متأخر','Late')} <Num>{money(overdue,language)}</Num>{account?.late_since?<> · {t('منذ','since')} {pmDay(account.late_since,language)}</>:null}</StatusChip>:<StatusChip tone="success">{t('لا متأخرات','Nothing late')}</StatusChip>}
+  {!status?null:overdue>0?<StatusChip tone="danger">{t('متأخر','Late')} <Num>{money(overdue,language)}</Num>{account?.late_since?<> · {t('منذ','since')} {pmDay(account.late_since,language)}</>:null}</StatusChip>:<StatusChip tone="success">{t('لا متأخرات','Nothing late')}</StatusChip>}
  </p>;
 }
 
-export interface LeaseButtonsProps{row:Row;can:Row;blocked:string;onRecord:()=>void;onPromise:()=>void;onContact:()=>void;onReminder:()=>void;onCredit:()=>void}
-/** The fixed row: record payment, promise to pay, log contact, reminder text, use credit. They never move or hide. */
-export function LeaseButtons({row,can,blocked,onRecord,onPromise,onContact,onReminder,onCredit}:LeaseButtonsProps){
+export interface LeaseActionsInput{row:Row;can:Row;blocked:string;onRecord:()=>void;onPromise:()=>void;onContact:()=>void;onReminder:()=>void;onCredit:()=>void;onSchedule:()=>void;onDispute:()=>void}
+export interface LeaseAction{key:string;label:string;onClick:()=>void;disabledReason?:string}
+/**
+ * The lease's actions: «تسجيل دفعة» as the page's main button, and the other six in one actions menu (rule 11). The
+ * set and the order never change by stage (rule 3); one that cannot be used now stays listed, grey, with why (P1.5, W7).
+ */
+export function useLeaseActions({row,can,blocked,onRecord,onPromise,onContact,onReminder,onCredit,onSchedule,onDispute}:LeaseActionsInput):{primary:LeaseAction;more:LeaseAction[]}{
  const {t}=usePmText(),contact=useHas('property','pm.rent.contact_log'),reminder=useHas('property','pm.rent.reminder_text'),balance=(row.balance??{}) as Row;
  const reason=(allowed:boolean,missing:string,extra?:string)=>blocked||(!allowed?missing:extra)||undefined;
- return <div className="pm-money__buttons" role="group" aria-label={t('إجراءات التحصيل','Collection actions')}>
-  <Button tone="main" disabledReason={reason(!!can.record,t('تحتاج صلاحية تسجيل المقبوضات.','Needs the permission to record receipts.'))} onClick={onRecord}>{t('تسجيل دفعة','Record payment')}</Button>
-  <Button tone="secondary" disabledReason={reason(!!can.record,t('تحتاج صلاحية تسجيل المقبوضات.','Needs the permission to record receipts.'))} onClick={onPromise}>{t('وعد بالسداد','Promise to pay')}</Button>
-  <Button tone="secondary" disabledReason={reason(contact,t('تحتاج صلاحية تسجيل التواصل.','Needs the permission to log contacts.'))} onClick={onContact}>{t('تسجيل تواصل','Log contact')}</Button>
-  <Button tone="secondary" disabledReason={reason(reminder,t('تحتاج صلاحية نص التذكير.','Needs the permission for reminder text.'),n(balance.overdue)>0?undefined:t('لا يوجد مبلغ متأخر للتذكير به.','There is nothing late to remind about.'))} onClick={onReminder}>{t('نص تذكير','Reminder text')}</Button>
-  <Button tone="secondary" disabledReason={reason(!!can.verify,t('تحتاج صلاحية التحقق من المقبوضات.','Needs the permission to verify receipts.'),n(balance.credit)>0?undefined:t('لا يوجد رصيد دائن لهذا المستأجر.','This tenant has no credit balance.'))} onClick={onCredit}>{t('استخدام الرصيد الدائن','Use credit balance')}</Button>
- </div>;
+ const record=t('تحتاج صلاحية تسجيل المقبوضات.','Needs the permission to record receipts.');
+ return {
+  primary:{key:'record',label:t('تسجيل دفعة','Record payment'),onClick:onRecord,disabledReason:reason(!!can.record,record)},
+  more:[
+   {key:'promise',label:t('وعد بالسداد','Promise to pay'),onClick:onPromise,disabledReason:reason(!!can.record,record)},
+   {key:'contact',label:t('تسجيل تواصل','Log contact'),onClick:onContact,disabledReason:reason(contact,t('تحتاج صلاحية تسجيل التواصل.','Needs the permission to log contacts.'))},
+   {key:'reminder',label:t('نص تذكير','Reminder text'),onClick:onReminder,disabledReason:reason(reminder,t('تحتاج صلاحية نص التذكير.','Needs the permission for reminder text.'),n(balance.overdue)>0?undefined:t('لا يوجد مبلغ متأخر للتذكير به.','There is nothing late to remind about.'))},
+   {key:'credit',label:t('استخدام الرصيد الدائن','Use credit balance'),onClick:onCredit,disabledReason:reason(!!can.verify,t('تحتاج صلاحية التحقق من المقبوضات.','Needs the permission to verify receipts.'),n(balance.credit)>0?undefined:t('لا يوجد رصيد دائن لهذا المستأجر.','This tenant has no credit balance.'))},
+   {key:'schedule',label:t('إنشاء أو تحديث جدول الإيجار','Make or update the rent schedule'),onClick:onSchedule,disabledReason:reason(!!can.record,record)},
+   {key:'dispute',label:t('اعتراض','Dispute'),onClick:onDispute,disabledReason:reason(!!can.record,record)},
+  ],
+ };
 }
 
 /** The reminder's words, with the amount and since when, signed by the company (the tenant is its customer). */
@@ -99,11 +109,11 @@ export function ContactLogTask({lease,followUpOn,onClose,onSaved}:{lease:string;
 
 const LOG_WORDS:Record<string,[string,string]>={promise_added:['وعد بالسداد','Promise to pay'],promise_kept:['وفى بالوعد','Promise kept'],promise_broken:['لم يفِ بالوعد','Promise not kept'],promise_cancelled:['أُلغي الوعد','Promise cancelled']};
 /** Promises and contacts in one log, newest first, with when and who. A broken promise is marked. */
-export function FollowUpLogCard({lease,reloadKey}:{lease:string;reloadKey:number}){
+export function FollowUpLogCard({lease,reloadKey,size}:{lease:string;reloadKey:number;size?:'small'|'medium'|'wide'}){
  const {t,isAr,language}=usePmText(),allowed=useHas('property','pm.rent.follow_up_log'),read=usePmLoad(api=>allowed?api.rentFollowups(lease):Promise.resolve(null),[allowed,lease,reloadKey]);
  if(!allowed)return null;
  const entries=((read.data?.entries??[]) as Row[]);
- return <PmCard title={t('سجل المتابعة','Follow-up log')}>
+ return <PmCard size={size} title={t('سجل المتابعة','Follow-up log')}>
   {read.error&&read.data&&<RevealedFailureBanner placement="in-place" message={read.error+t(' آخر قراءة ظاهرة.',' The last read is shown.')} attempt={1} onRetry={read.retry}/>}
   <ScreenState status={!read.data?read.error?'failed':'loading':'ready'} loading={{variant:'list'}} failed={{message:read.error,onRetry:read.retry}}>
    {entries.length?<ul className="pm-money__log">{entries.map(entry=>{const details=(entry.details??{}) as Row,action=String(entry.action),label=action==='contact_logged'?CONTACT_WORDS[String(details.channel)]??CONTACT_WORDS.other!:LOG_WORDS[action]??[action,action];return <li key={String(entry.id)} className="pm-money__log-entry">

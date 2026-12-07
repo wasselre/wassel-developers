@@ -2,9 +2,12 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { ActionsMenu, type ActionsMenuItem } from '@/components/ui/standard/ActionsMenu';
 import { Button } from '@/components/ui/standard/Button';
+import { EmptyLine } from '@/components/ui/standard/EmptyLine';
+import { HelpButton } from '@/components/ui/standard/HelpButton';
 import { KeyFigures } from '@/components/ui/standard/KeyFigure';
 import { ListControls, type ActiveFilter } from '@/components/ui/standard/ListControls';
 import { Overlay } from '@/components/ui/standard/Overlay';
+import { ShortList } from '@/components/ui/standard/ShortList';
 import { TextField } from '@/components/ui/standard/Field';
 import { ViewSwitch, viewSwitchTabId } from '@/components/ui/standard/ViewSwitch';
 import { standardDirection } from '@/components/ui/standard/language';
@@ -25,10 +28,13 @@ if (!import.meta.env.DEV) throw new Error('Design standard controls preview is d
  *   ?view=figures P13 (owner approved 7 Dec 2026): a title row with a compact view switch, one main button and an actions
  *                 menu with nothing in it (so it must not show); key-figure boxes that filter the list, one row of search
  *                 and chips; the other view shows plain boxes (a date, a hint, a status)
+ *   ?view=cards   P13 (owner approved 7 Dec 2026): a record title with its ⓘ (P13.S7.1); side cards with short lists, one
+ *                 opening the rest in place, one opening the full list (P13.S4.3); empty cards as one quiet line with
+ *                 their first action, one greyed with its reason (P13.S4.5)
  *   ?lang=en      English
  */
 const params = new URLSearchParams(window.location.search);
-const view = (['menu', 'list', 'many', 'figures'] as const).find((value) => value === params.get('view')) ?? 'menu';
+const view = (['menu', 'list', 'many', 'figures', 'cards'] as const).find((value) => value === params.get('view')) ?? 'menu';
 const language = params.get('lang') === 'en' ? 'en' : 'ar';
 const isAr = language === 'ar';
 const t = (ar: string, en: string) => (isAr ? ar : en);
@@ -257,19 +263,61 @@ function FiguresView() {
   );
 }
 
+function CardsView() {
+  const [ran, setRan] = React.useState('');
+  const papers = Array.from({ length: 8 }, (_, index) => ({ id: `p${index + 1}`, name: t(`ورقة ${index + 1}`, `Paper ${index + 1}`) }));
+  const history = Array.from({ length: 5 }, (_, index) => ({ id: `h${index + 1}`, name: t(`حدث ${index + 1}`, `Event ${index + 1}`) }));
+  return (
+    <>
+      <div className="preview-controls__top">
+        <div className="preview-controls__title">
+          <h1>{t('عقد 1042', 'Lease 1042')}</h1>
+          <HelpButton topic={t('عقد الإيجار', 'The lease')}>
+            <p>{t('يجمع العقد الإيجار والدفعات والأوراق. تُسجّل الدفعة من زر «تسجيل دفعة».', 'The lease holds the rent, the payments and the papers. Record a payment with «Record a payment».')}</p>
+          </HelpButton>
+        </div>
+      </div>
+      <p className="preview-controls__ran" role="status" data-ran={ran}>{ran ? t(`نُفّذ: ${ran}`, `Ran: ${ran}`) : t('لم يُنفّذ شيء بعد', 'Nothing ran yet')}</p>
+      <div className="preview-controls__cards">
+        <section className="preview-controls__card" data-card="papers">
+          <h2>{t('الأوراق', 'Papers')}</h2>
+          <ShortList label={t('الأوراق', 'Papers')} items={papers} itemKey={(row) => row.id} renderItem={(row) => <span>{row.name}</span>} />
+        </section>
+        <section className="preview-controls__card" data-card="history">
+          <h2>{t('السجل', 'History')}</h2>
+          <ShortList label={t('السجل', 'History')} items={history} total={23} itemKey={(row) => row.id} renderItem={(row) => <span>{row.name}</span>}
+            all={{ href: '/history', onNavigate: (href) => setRan(`all ${href}`) }} />
+        </section>
+        <section className="preview-controls__card" data-card="repairs">
+          <h2>{t('الصيانة', 'Repairs')}</h2>
+          <EmptyLine message={t('لا توجد صيانة مفتوحة', 'No open repairs')} action={{ label: t('طلب صيانة', 'Request a repair'), onClick: () => setRan('repair') }} />
+        </section>
+        <section className="preview-controls__card" data-card="payments">
+          <h2>{t('المدفوعات', 'Payments')}</h2>
+          <EmptyLine message={t('لا توجد دفعات', 'No payments')} action={{ label: t('تسجيل دفعة', 'Record a payment'), onClick: () => setRan('payment'), disabledReason: t('يبدأ التحصيل بعد اعتماد العقد', 'Collection starts once the lease is approved') }} />
+        </section>
+      </div>
+    </>
+  );
+}
+
 function Preview() {
   const narrow = useNarrow();
   React.useEffect(() => { document.documentElement.lang = language; document.documentElement.dir = standardDirection(language); }, []);
   return (
     <div className={`design-screens design-screens--${narrow ? 'phone' : 'computer'}`} dir={standardDirection(language)} data-ready="true">
       <main className="design-screens__main">
-        {view === 'menu' ? <MenuView /> : view === 'figures' ? <FiguresView /> : <ListView many={view === 'many'} />}
+        {view === 'menu' ? <MenuView /> : view === 'figures' ? <FiguresView /> : view === 'cards' ? <CardsView /> : <ListView many={view === 'many'} />}
       </main>
       <style>{`
         .preview-controls__top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
         .preview-controls__top h1 { margin: 0; font-size: 28px; }
         .preview-controls__title { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; min-width: 0; }
         .preview-controls__figures { margin-bottom: 16px; }
+        /* Side cards at the width of a record page's side column (a third of a 1366 px page, P13.K1). */
+        .preview-controls__cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); gap: 16px; }
+        .preview-controls__card { padding: 16px; border: 1px solid var(--standard-border-14); border-radius: 16px; background: var(--standard-white); }
+        .preview-controls__card h2 { margin: 0 0 8px; font-size: 18px; }
         .preview-controls__actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
         .preview-controls__ran { margin: 0 0 16px; color: var(--standard-earth); font-size: 16px; }
         .preview-controls__table-box { overflow: auto; max-width: 100%; border: 1px solid var(--standard-border-14); border-radius: 16px; background: var(--standard-white); }

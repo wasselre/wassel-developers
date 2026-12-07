@@ -241,8 +241,11 @@ async function checkList(page, origin, width, lang) {
   if (await page.locator('h1').count() !== 1) throw new Error(`${label}: expected one h1`);
   if (await page.locator('.pm-props').first().getAttribute('dir') !== (ar ? 'rtl' : 'ltr')) throw new Error(`${label}: wrong direction`);
   const title = await page.locator('h1').textContent();
-  if (!title.includes(ar ? 'الأملاك' : 'Properties') || !title.includes('5')) throw new Error(`${label}: the title with its count reads «${title}»`);
-  // L1.1 order (owner decision 2026-12-06, one filter row): the title with its count, search, the one «تصفية» row
+  if (!title.includes(ar ? 'الأملاك' : 'Properties') || title.includes('5')) throw new Error(`${label}: the title reads «${title}»`);
+  // L1.1 under P13.S2.2 (owner, 7 Dec 2026): the «كل الوحدات» view gives the total, so the title does not repeat it.
+  const allView = page.locator('.standard-list-controls__view', { hasText: ar ? 'كل الوحدات' : 'All units' }).first();
+  if (!(await allView.locator('.standard-list-controls__view-count').textContent())?.includes('5')) throw new Error(`${label}: the «كل الوحدات» view does not show the total 5`);
+  // L1.1 order (owner decision 2026-12-06, one filter row): the title, search, the one «تصفية» row
   // holding the saved views and the chips, then the list.
   const order = await page.evaluate(() => ['h1', '.standard-list-controls__search', '.standard-list-controls__filters', '.standard-data-list']
     .map((selector) => document.querySelector(selector)?.getBoundingClientRect().top ?? -1));

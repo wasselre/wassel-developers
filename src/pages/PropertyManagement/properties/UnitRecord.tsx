@@ -284,14 +284,21 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
       [t('المفاتيح', 'Keys'), word(KEYS, d.keys_with, isAr)],
       ...(d.inventory ? [[t('حالة البيع لدى المطور', 'Developer\'s sales status'), <>{salesStatus(d.inventory.sales_status, isAr)} <span className="pm-props__quiet">{t('(للقراءة فقط)', '(read only)')}</span></>] as [string, ReactNode]] : []),
       [t('الاتفاقية', 'Agreement'), <Num>{d.agreement?.number ?? t('لا توجد', 'None')}</Num>],
-      // Who is in charge joins the details (the old card's line); its building is the path's on a computer, and shows
-      // here on a phone, where the path is not drawn (P13.S2.1).
+      // Who is in charge, the building and the project join the details (the old line under the name). The building
+      // stays here on a computer too: a unit opened from another page has a path without it (P13.S8.1).
       [t('المسؤول', 'In charge'), d.manager ? personName(d.manager, isAr) : <strong>{t('لا أحد مسؤول', 'Nobody in charge')}</strong>],
-      ...(narrow && d.building ? [[t('المبنى', 'Building'), <RecordLink href={pmLinks.building(d.building.id)} allowed={access.building}>{buildingName(d.building as Row, isAr)}</RecordLink>] as [string, ReactNode]] : []),
+      ...(d.building ? [[t('المبنى', 'Building'), <RecordLink href={pmLinks.building(d.building.id)} allowed={access.building}>{buildingName(d.building as Row, isAr)}</RecordLink>] as [string, ReactNode]] : []),
+      ...(d.project?.name ? [[t('المشروع', 'Project'), d.project.name] as [string, ReactNode]] : []),
     ];
-    // P13.S4.4: the state changes are one «تغيير الحالة» menu in the state card's head, each item what it was.
+    // P13.S4.4: the state changes are one «تغيير الحالة» menu in the state card's head, each item what it was. A step
+    // the save would refuse says why on the item itself (the same pm_state_blockers the save checks), so the reason
+    // stays in sight while the menu covers the card (P13.S7).
+    const stepBlockers = (s: Step) => (s.key === 'readiness:ready' && d.blockers.ready.length ? `${t('ما يمنع الجاهزية', 'What stops "ready"')}: ${blockerWords('ready')}`
+      : s.key === 'marketing:approved' && d.blockers.approve.length ? `${t('ما يمنع الاعتماد', 'What stops approval')}: ${blockerWords('approve')}`
+        : s.key === 'marketing:published' && d.blockers.publish.length ? `${t('ما يمنع النشر', 'What stops publishing')}: ${blockerWords('publish')}` : undefined);
     const stateMenu: ActionsMenuItem[] = otherSteps.map((s) => ({ key: s.key, label: s.label, onClick: () => start(s),
-      disabledReason: busy ? t('جارٍ الحفظ…', 'Saving…') : undefined }));
+      disabledReason: busy ? t('جارٍ الحفظ…', 'Saving…') : stepBlockers(s) }));
+    const savingStep = otherSteps.find((s) => s.key === busy);
     const ejarItems: ActionsMenuItem[] = [
       { key: 'ejar-unit', label: t('بيانات إيجار للوحدة', 'The unit\'s Ejar details'), onClick: () => setEjar('unit') },
       ...(d.building ? [{ key: 'ejar-building', label: t('بيانات إيجار للمبنى', 'The building\'s Ejar details'), onClick: () => setEjar('building') }] : []),
@@ -329,9 +336,11 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
 
           <Card title={t('الحالة', 'State')} id="pm-unit-state" actions={stateMenu.length > 0 && <ActionsMenu label={t('تغيير الحالة', 'Change the state')} items={stateMenu} />}>
             {stateChips}
+            {savingStep && <p className="pm-props__quiet" role="status">{t(`جارٍ الحفظ: ${savingStep.label}…`, `Saving: ${savingStep.label}…`)}</p>}
             {failure && failure.step.key !== next?.key && failureBanner}
+            {/* Said once (P13.S2.2): a blocker the next-step card already names is not repeated here. */}
             {([['ready', t('ما يمنع الجاهزية', 'What stops "ready"')], ['publish', t('ما يمنع النشر', 'What stops publishing')]] as const).map(([k, label]) =>
-              d.blockers[k].length > 0 && <p key={k} className="pm-props__blocker">{label}: {blockerWords(k)}</p>)}
+              d.blockers[k].length > 0 && next?.key !== `blocked:${k}` && <p key={k} className="pm-props__blocker">{label}: {blockerWords(k)}</p>)}
           </Card>
 
           {/* Papers are a table that needs the width (P13.S4.1); the Ejar details sit in the same card's head. */}

@@ -317,14 +317,16 @@ async function checkStates(page, origin, width) {
       await page.locator('.standard-loading[data-shown]').first().waitFor({ state: 'attached' });
     } else if (status === 'empty') {
       await page.locator('.standard-state--empty').waitFor({ state: 'visible' });
+      if (!await page.getByRole('button', { name: 'إضافة مبنى' }).count()) throw new Error(`${label}: the empty view does not offer «إضافة مبنى»`);
+      // Both first steps the empty line names are offered (BW-SP-04): «إضافة مبنى» in sight on every width, «إضافة وحدة»
+      // as the header's secondary action, in the bottom bar's menu on a phone (P13.S9.2).
       if (!isPhone(width)) {
-        if (!await page.getByRole('button', { name: 'إضافة مبنى' }).count()) throw new Error(`${label}: the empty view does not offer «إضافة مبنى»`);
+        if (!await page.getByRole('button', { name: 'إضافة وحدة' }).count()) throw new Error(`${label}: the empty view does not offer «إضافة وحدة»`);
       } else {
-        // P13.S9.2: on a phone the secondary action is in the bottom bar's menu; it must still be offered there.
         await page.locator('.pm-props__phone-bar .standard-actions-menu__trigger').click();
-        await page.getByRole('menuitem', { name: 'إضافة مبنى', exact: true }).waitFor({ state: 'visible' });
+        await page.getByRole('menuitem', { name: 'إضافة وحدة', exact: true }).waitFor({ state: 'visible' });
         await page.keyboard.press('Escape');
-        await page.getByRole('menuitem', { name: 'إضافة مبنى', exact: true }).waitFor({ state: 'hidden' });
+        await page.getByRole('menuitem', { name: 'إضافة وحدة', exact: true }).waitFor({ state: 'hidden' });
       }
       await basics(page, label, width);
     } else if (status === 'failed') {
@@ -380,7 +382,8 @@ async function checkOwnerFindings(page, origin, width, lang) {
   if (!(await owners.textContent())?.includes('%')) throw new Error(`${label}: the owners list shows no share`);
   const repairs = page.locator('section[aria-labelledby="pm-building-repairs"]');
   await expectText(page, label, [W('طارئة أو عاجلة', 'Emergency or urgent', lang), W('جديد', 'New', lang)]);
-  if (!await repairs.locator('.standard-status-chip').count()) throw new Error(`${label}: maintenance has no counts`);
+  // The counts are tags in the card's head (RV-SP-03): «مفتوحة · n», not the rows' own status chips.
+  if (!await repairs.locator('.pm-props__tags .standard-status-chip', { hasText: W('مفتوحة', 'Open', lang) }).count()) throw new Error(`${label}: maintenance has no open count`);
   // 1: a record link is earth (B1.2) and bold, with no underline at rest (owner, 6 Dec).
   const style = await owners.locator('a.pm-props__link').first().evaluate((a) => { const s = getComputedStyle(a); return { color: s.color, line: s.textDecorationLine }; });
   if (style.color !== 'rgb(107, 66, 38)' || style.line.includes('underline')) throw new Error(`${label}: a record link is not earth without an underline (${style.color}, ${style.line})`);
@@ -434,6 +437,13 @@ async function checkOwnerFindings(page, origin, width, lang) {
   await page.locator('section[aria-labelledby="pm-unit-lease"]').waitFor({ state: 'visible' });
   if (await page.evaluate(() => new URL(location.href).searchParams.has('returnTo'))) throw new Error(`${label}: returnTo followed a step inside Properties`);
   if (await page.getByRole('button', { name: W('رجوع إلى طلب الصيانة', 'Back to the maintenance request', lang) }).count()) throw new Error(`${label}: a unit opened inside Properties still names the repair (${await page.evaluate(() => location.search)} ${JSON.stringify(await page.evaluate(() => history.state))})`);
+  // RV-SP-01 / BW-SP-01..02: a unit opened from another page (its path then lacks the building) still shows its building
+  // and project in «تفاصيل الوحدة», on a computer as on a phone.
+  await open(page, origin, width, `unit=u1&returnTo=${encodeURIComponent('/property-management/leases')}${en ? `&${en}` : ''}`);
+  const unitDetails = page.locator('section[aria-labelledby="pm-unit-details"]');
+  await unitDetails.waitFor({ state: 'visible' });
+  if (!await unitDetails.locator('a[href*="building=b1"]').count()) throw new Error(`${label}: a unit opened from another page does not link its building`);
+  if (!(await unitDetails.textContent())?.includes('مشروع تجريبي')) throw new Error(`${label}: the unit's project is not shown`);
   // D3: no lease button yet (it waits for pm-lease's one-step task); the vacant unit's lease card offers none.
   await open(page, origin, width, `unit=u4${en ? `&${en}` : ''}`);
   await page.locator('section[aria-labelledby="pm-unit-lease"]').waitFor({ state: 'visible' });

@@ -320,6 +320,8 @@ function UnitList({ list, view, data, status, failed, loading, fallbackHref, ref
           onActiveFiltersChange={setQuick}
           extraFilters={extraFilters}
           moreFilters={moreFilters}
+          // The «كل الوحدات» view already counts the units, so the result count shows only once a filter narrows (P13.S5.6).
+          totalShownElsewhere
           resultCount={data?.total ?? 0}
           onClearFilters={list.clear}
         />

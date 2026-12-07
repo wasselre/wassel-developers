@@ -72,11 +72,12 @@
  * («Floating Label», ddoemonn); uploads as a quiet dashed zone with a round icon badge («File Upload with Preview»,
  * blocks.so). Scoped to this form; the label still sits inside the box (P7.1) and boxes stay 56 px tall.
  */
-.cr-form .standard-field__box, .cr-form .standard-picker-trigger { border-color:var(--standard-border-14); background:var(--standard-cream); transition:background-color 120ms, border-color 120ms; }
+/* Owner decision 7 Dec 2026: a tinted box is one Send needs; an optional box is white. No asterisks. */
+.cr-form .standard-field__box, .cr-form .standard-picker-trigger { border-color:var(--standard-border-14); background:var(--standard-white); transition:background-color 120ms, border-color 120ms; }
+.cr-form [data-required] .standard-field__box, .cr-form [data-required] .standard-picker-trigger { border-color:var(--standard-border-30); background:var(--standard-cream); }
 .cr-form .standard-field__box:hover, .cr-form .standard-picker-trigger:hover { border-color:var(--standard-border-30); }
-.cr-form .standard-field__box:focus-within, .cr-form .standard-picker-trigger:focus-visible, .cr-form .standard-picker-trigger--open { border-color:var(--standard-earth); background:var(--standard-white); outline:3px solid var(--standard-sand); outline-offset:0; }
-.cr-form .standard-field__box--filled, .cr-form .standard-picker-trigger:has(.standard-picker-trigger__value:not(.standard-picker-trigger__value--empty)) { background:var(--standard-white); }
-.cr-form .standard-field__box--error { border-color:var(--standard-danger); background:var(--standard-white); }
+.cr-form .standard-field__box:focus-within, .cr-form .standard-picker-trigger:focus-visible, .cr-form .standard-picker-trigger--open, .cr-form [data-required] .standard-field__box:focus-within, .cr-form [data-required] .standard-picker-trigger:focus-visible, .cr-form [data-required] .standard-picker-trigger--open { border-color:var(--standard-earth); background:var(--standard-white); outline:3px solid var(--standard-sand); outline-offset:0; }
+.cr-form .standard-field__box--error, .cr-form [data-required] .standard-field__box--error { border-color:var(--standard-danger); background:var(--standard-white); }
 .cr-form .standard-field__hint { font-size:var(--standard-text-14); color:var(--standard-earth); }
 .cr-paper .standard-file-adder__drop { flex-direction:column; gap:var(--standard-space-8); border-width:1px; border-radius:var(--standard-radius-12); background:var(--standard-cream); }
 .cr-paper .standard-file-adder__drop:hover { border-color:var(--standard-earth); }
@@ -84,3 +85,7 @@
 .cr-paper .standard-file-adder__drop-text { font-size:var(--standard-text-14); }
 .cr-section { transition:border-color 120ms; }
 .cr-section:focus-within { border-color:var(--standard-border-30); }
+
+/* The key to the tint (owner decision 7 Dec 2026). */
+.cr-key { display:flex; align-items:center; gap:var(--standard-space-8); margin:0; font-size:var(--standard-text-14); color:var(--standard-earth); }
+.cr-key__swatch { flex:0 0 auto; width:20px; height:20px; border:1px solid var(--standard-border-30); border-radius:6px; background:var(--standard-cream); }

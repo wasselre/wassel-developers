@@ -22,25 +22,14 @@
 .pm-money__preview-row { display:flex; justify-content:space-between; gap:var(--standard-space-12); flex-wrap:wrap; }
 @media(max-width:767px){ .pm-money__figures { grid-template-columns:repeat(2,minmax(0,1fr)); } .pm-money__button-cell { max-width:none; } }
 /* The constant page action row (PageActions.tsx). */
-.pm-money__page-actions { display:flex; flex-wrap:wrap; align-items:center; gap:var(--standard-space-8); }
-.pm-money__phone-actions { display:flex; align-items:center; gap:var(--standard-space-8); }
-.pm-money__phone-actions > :first-child { flex:1 1 auto; min-width:0; }
-.pm-money__sheet-actions { display:grid; gap:var(--standard-space-12); }
-.pm-money__sheet-actions > * { width:100%; }
 .pm-money__stack { display:flex; flex-direction:column; align-items:flex-start; min-width:0; }
 /* Item 1: the late-history line under the late amount, and the building and owner pickers in the filter sheet. */
 .pm-money__history { display:block; color:var(--standard-shade); font-size:var(--standard-text-14); }
 .pm-money__resort { display:flex; justify-content:flex-start; margin-block:var(--standard-space-8); }
 .pm-money__filters { display:flex; flex-direction:column; gap:var(--standard-space-16); }
-/* P13.S1: one header row on Collections: the title with its ⓘ, then the view switch and a quiet refresh icon. */
-.pm-money__head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--standard-space-8) var(--standard-space-16); margin:0 0 var(--standard-space-16); }
-.pm-money__title { display:flex; align-items:center; gap:var(--standard-space-4); min-width:0; }
-.pm-money__title h1 { margin:0; font-size:var(--standard-text-28, 28px); line-height:1.2; color:var(--standard-shade); }
-.pm-money__tools { display:flex; align-items:center; gap:var(--standard-space-8); min-width:0; }
 .pm-money__boxes { margin:0 0 var(--standard-space-16); }
 .pm-money__sub { display:block; color:var(--standard-earth); font-size:var(--standard-text-14); }
 .pm-money__sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
-@media (max-width:767px) { .pm-money__title h1 { font-size:var(--standard-text-24, 24px); } }
 /* P13.S5.1: on a computer the unit and building links in one cell are two short lines (24 px targets, WCAG 2.5.8); a phone keeps 44 px. */
 @media (min-width:768px) {
  .pm-standard .standard-data-list td .pm-money__stack { max-width:100%; }
@@ -65,5 +54,4 @@
 .pm-fin__chevron { flex:0 0 auto; color:var(--standard-earth); font-size:var(--standard-text-18, 18px); }
 .pm-fin__all { white-space:nowrap; }
 .pm-money__line { margin:0 0 var(--standard-space-8); font-size:var(--standard-text-14); color:var(--standard-shade); }
-@media (max-width:767px) { .pm-money__tools { flex-wrap:wrap; } }
 .pm-fin__version { display:inline-flex; align-items:center; gap:var(--standard-space-8); flex-wrap:wrap; }

@@ -962,7 +962,8 @@ async function checkPmPapers(page,origin,width,lang,mode='normal'){
 async function checkPmPaperStates(page,origin,width,lang){for(const status of ['loading','empty','failed','no-access']){await open(page,origin,width,'?screen=papers&lang='+lang+'&status='+status);await page.waitForTimeout(180);await checkBasics(page,'pm-papers-'+status+'-'+width+'-'+lang,width,1);await papersAction(page,'pm-papers-'+status+'-'+width+'-'+lang);}console.log('ok PM-PAPERS-STATES-1 '+width+'-'+lang);}
 
 /** Finance page actions (owner rule 6 Dec): on a phone all but the first sit in the «إجراءات أخرى» sheet. */
-async function clickFinancePageAction(page,lang,name){const button=page.getByRole('button',{name,exact:true});if(!await button.first().isVisible())await page.getByRole('button',{name:lang==='ar'?'إجراءات أخرى':'More actions',exact:true}).click();await button.last().click();}
+// P13.S1.2: the main button is in the header (the bottom bar on a phone); every other page action is a «إجراءات أخرى» menu item.
+async function clickFinancePageAction(page,lang,name){const button=page.getByRole('button',{name,exact:true});if(await button.first().isVisible())return button.first().click();await page.getByRole('button',{name:lang==='ar'?'إجراءات أخرى':'More actions',exact:true}).last().click();await page.getByRole('menuitem',{name,exact:true}).click();}
 async function selectPmFinanceTab(page,lang,en,ar){const name=lang==='ar'?ar:en,tab=()=>page.getByRole('tab',{name,exact:true});if(!await tab().isVisible())await page.getByRole('button',{name:/^(More:|المزيد:)/}).click();await tab().click();}
 /** Owner-approved map (6 Dec): several lists share a Finance tab. A list with another below it loads more only from
  *  «عرض المزيد», so the list below stays reachable on a phone; an address naming a lower list shows it (UI-RG-01, BW-RG-01). */

@@ -404,12 +404,14 @@ export async function sendMessage(input: Parameters<typeof waha.sendMessage>[0])
  * because the line is part of what was checked. A send that got no answer stays what it was:
  * it may have gone, so it is never treated as a line-down here.
  */
-export async function sendOnLine(input: { deviceId: string; phone: string; body?: string; mediaFileId?: string; reference: string }): Promise<Awaited<ReturnType<typeof waha.sendMessage>> | { status: 'waiting'; reason: string; wid: null; reference: null }> {
+export async function sendOnLine(input: { deviceId: string; phone: string; body?: string; mediaFileId?: string; reference: string; delivery?: boolean; handoff?: boolean }): Promise<Awaited<ReturnType<typeof waha.sendMessage>> | { status: 'waiting'; reason: string; wid: null; reference: null }> {
   if (!input.phone || input.phone.endsWith('@g.us')) throw new HaberchatError(400, 'Sales WhatsApp supports direct client conversations only');
   const svc = svcClient();
   if (!svc) throw new HaberchatError(500, 'Supabase service client unavailable');
   const chatWid = input.phone.endsWith('@c.us') ? input.phone : `${input.phone.replace(/\D/g, '')}@c.us`;
-  const { data: reason, error: blockError } = await svc.rpc('app_wa_agent_block', { p_session: input.deviceId, p_chat: chatWid });
+  // The same question delivery's own check asked: as a delivery, and whether this is a handover's own
+  // acknowledgement, which may go while a person has the chat. Anything else waits for that person.
+  const { data: reason, error: blockError } = await svc.rpc('app_wa_agent_block', { p_session: input.deviceId, p_chat: chatWid, p_delivery: input.delivery === true, p_handoff: input.handoff === true });
   if (blockError) throw new HaberchatError(502, `app_wa_agent_block failed: ${blockError.message}`);
   if (typeof reason === 'string' && reason) return { status: 'waiting', reason, wid: null, reference: null };
   assertSendingEnabled();

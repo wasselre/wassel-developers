@@ -45,6 +45,21 @@ export type Generate = (request: {
 }>;
 
 export function languageOf(text: string): Language { return /[ء-ي]/.test(text) ? 'ar' : /[A-Za-z]{2,}/.test(text) ? 'en' : 'ar'; }
+const MEDIA_PLACEHOLDER = /\[MEDIA_UNTRANSCRIBED\]/g;
+/**
+ * The chat's language: the customer's latest message that has words in it. A voice note or file nobody
+ * has read is a placeholder, not English, so it is skipped. Arabic when nothing says otherwise.
+ */
+export function chatLanguage(messages: ReadonlyArray<{ role: string; text: string }>): Language {
+    for (const message of [...messages].reverse()) {
+        if (message.role !== 'customer')
+            continue;
+        const words = message.text.replace(MEDIA_PLACEHOLDER, '');
+        if (/[ء-ي]/.test(words) || /[A-Za-z]{2,}/.test(words))
+            return languageOf(words);
+    }
+    return 'ar';
+}
 
 // ---------------------------------------------------------------- the customer's opt-out
 // The built-in words always apply, and a company can only add to them (src/lib/whatsappAgent/rules.ts).

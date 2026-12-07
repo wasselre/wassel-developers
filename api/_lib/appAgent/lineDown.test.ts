@@ -84,7 +84,7 @@ describe('a delivery on a dead line', () => {
   it.each(['line_down', 'line_paused_billing', 'new_contact_cap'])('waits with nothing recorded when the last check blocks for %s', async (why) => {
     const db = database({ app_wa_agent_delivery_ready: false, app_whatsapp_line_down_state: null, app_wa_agent_block: why });
     await expect(deliverAgentOnce(db.svc)).resolves.toEqual({ sent: false, reason: why });
-    expect(db.args('app_wa_agent_block')).toEqual({ p_session: 'app_sales', p_chat: '966500000001@c.us' });
+    expect(db.args('app_wa_agent_block')).toEqual({ p_session: 'app_sales', p_chat: '966500000001@c.us', p_delivery: true, p_handoff: false });
     expect(db.names()).toContain('app_wa_agent_delivery_release');
     expect(db.names()).not.toContain('app_wa_agent_delivery_finish');
     expect(f.sendOnLine).not.toHaveBeenCalled();
@@ -93,6 +93,17 @@ describe('a delivery on a dead line', () => {
     const db = database({ app_wa_agent_delivery_ready: false, app_whatsapp_line_down_state: null, app_wa_agent_block: why });
     await expect(deliverAgentOnce(db.svc)).resolves.toEqual({ sent: false, reason: 'pre_send_failed' });
     expect(db.names()).not.toContain('app_wa_agent_delivery_release');
+  });
+  it("sends a handover's own acknowledgement as one, so a person having the chat does not hold it", async () => {
+    f.registered.mockResolvedValue({ expected_phone: '+966500000000' });
+    const db = database({ app_wa_agent_delivery_claim: { ...delivery, payload: { kind: 'text', text: 'Hello', handoff_ack: true } } });
+    await expect(deliverAgentOnce(db.svc)).resolves.toEqual({ sent: true });
+    expect(f.sendOnLine).toHaveBeenCalledWith(expect.objectContaining({ delivery: true, handoff: true }));
+  });
+  it('sends any other reply as a plain delivery', async () => {
+    const db = database();
+    await deliverAgentOnce(db.svc);
+    expect(f.sendOnLine).toHaveBeenCalledWith(expect.objectContaining({ delivery: true, handoff: false }));
   });
   it('cancels a reply the chat moved past instead of failing it', async () => {
     const db = database({ app_wa_agent_delivery_ready: false, app_whatsapp_line_down_state: null, app_wa_agent_block: null, app_wa_agent_delivery_supersede: true });

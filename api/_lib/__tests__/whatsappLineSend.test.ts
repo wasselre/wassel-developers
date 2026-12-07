@@ -153,9 +153,17 @@ describe('an automated send', () => {
   it('returns the database wait reason before any provider call', async () => {
     f.rpc.mockImplementation(async (name: string) => ({ data: name === 'app_wa_agent_block' ? 'new_contact_cap' : null, error: null }));
     await expect(sendOnLine(input)).resolves.toEqual({ status: 'waiting', reason: 'new_contact_cap', wid: null, reference: null });
-    expect(f.rpc).toHaveBeenCalledWith('app_wa_agent_block', { p_session: 'app_sales', p_chat: '966500000001@c.us' });
+    expect(f.rpc).toHaveBeenCalledWith('app_wa_agent_block', { p_session: 'app_sales', p_chat: '966500000001@c.us', p_delivery: false, p_handoff: false });
     expect(f.cloudLine).not.toHaveBeenCalled();
     expect(f.send).not.toHaveBeenCalled();
+  });
+  it("asks as a delivery, and says when the send is a handover's own acknowledgement", async () => {
+    f.rpc.mockImplementation(async (name: string) => ({ data: name === 'app_wa_agent_block' ? 'human' : null, error: null }));
+    await expect(sendOnLine({ ...input, delivery: true, handoff: false })).resolves.toMatchObject({ status: 'waiting', reason: 'human' });
+    expect(f.rpc).toHaveBeenCalledWith('app_wa_agent_block', { p_session: 'app_sales', p_chat: '966500000001@c.us', p_delivery: true, p_handoff: false });
+    f.rpc.mockClear();
+    await sendOnLine({ ...input, delivery: true, handoff: true }).catch(() => null);
+    expect(f.rpc).toHaveBeenCalledWith('app_wa_agent_block', { p_session: 'app_sales', p_chat: '966500000001@c.us', p_delivery: true, p_handoff: true });
   });
   it('fails closed when the blocking check cannot be read', async () => {
     f.rpc.mockResolvedValue({ data: null, error: { message: 'unavailable' } });

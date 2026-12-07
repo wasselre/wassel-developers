@@ -2,7 +2,7 @@ import { loadCompanyProfile } from '../companyProfile.js';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AgentContext, AgentPlan } from '../../../src/lib/whatsappAgent/types.js';
 import { readStoredProfiles } from '../clientPrefs/profileTarget.js';
-import { languageOf, planAgentTurn, type Generate } from './brain.js';
+import { chatLanguage, planAgentTurn, type Generate } from './brain.js';
 import { createAgentGenerator, modelActive } from './provider.js';
 import { readAssistantSettings } from '../../../src/lib/whatsappAgent/settings.js';
 import { readAssistantRules } from '../../../src/lib/whatsappAgent/rules.js';
@@ -25,8 +25,7 @@ export function contextFromSnapshot(raw: AgentContext & {
     const d = raw.client_preferences ?? {};
     const { profiles, activeId } = readStoredProfiles(d);
     const fields = ['preferred_unit_type', 'budget', 'preferred_area', 'preferred_bedrooms', 'purchase_objective', 'preferred_readiness', 'preferred_amenities'];
-    const latest = [...raw.messages].reverse().find(m => m.role === 'customer');
-    return { ...raw, language: languageOf(latest?.text ?? ''), profiles: profiles.map(p => ({ id: p.id, name: p.name, preferences: Object.fromEntries(fields.map(key => [key, (p.id === activeId ? d : p.data)[key] ?? null])) })) };
+    return { ...raw, language: chatLanguage(raw.messages), profiles: profiles.map(p => ({ id: p.id, name: p.name, preferences: Object.fromEntries(fields.map(key => [key, (p.id === activeId ? d : p.data)[key] ?? null])) })) };
 }
 export async function runClaimedAgent(svc: SupabaseClient, job: {
     id: string;
@@ -60,6 +59,7 @@ type Delivery = {
         unit_ids?: string[];
         file_id?: string;
         language?: 'ar' | 'en';
+        handoff_ack?: boolean;
     };
 };
 export function renderProjectPackage(ctx: AgentContext, payload: Delivery['payload']): string {
@@ -79,9 +79,10 @@ export function renderProjectPackage(ctx: AgentContext, payload: Delivery['paylo
  */
 export const DELIVERY_WAIT_REASONS: ReadonlySet<string> = new Set(['line_down', 'line_paused_billing', 'new_contact_cap']);
 /** The public block check arrives with that migration; without it there is no reason to read. */
-async function deliveryBlockReason(svc: SupabaseClient, o: { session: string; chat_wid: string }): Promise<string | null> {
+async function deliveryBlockReason(svc: SupabaseClient, o: { session: string; chat_wid: string; payload?: { handoff_ack?: boolean } }): Promise<string | null> {
     try {
-        const { data, error } = await svc.rpc('app_wa_agent_block', { p_session: o.session, p_chat: o.chat_wid });
+        // Asked as delivery asks it: a handover's own acknowledgement may still go while a person has the chat.
+        const { data, error } = await svc.rpc('app_wa_agent_block', { p_session: o.session, p_chat: o.chat_wid, p_delivery: true, p_handoff: o.payload?.handoff_ack === true });
         return error || typeof data !== 'string' ? null : data;
     }
     catch {
@@ -164,7 +165,7 @@ export async function deliverAgentOnce(svc: SupabaseClient): Promise<{
             throw new Error('Delivery paused before dispatch');
         }
         dispatched = true;
-        const receipt = await sendOnLine({ deviceId: o.session, phone: o.chat_wid, body, mediaFileId, reference: `ai:${o.id}` }) as SendReceipt;
+        const receipt = await sendOnLine({ deviceId: o.session, phone: o.chat_wid, body, mediaFileId, reference: `ai:${o.id}`, delivery: true, handoff: o.payload.handoff_ack === true }) as SendReceipt;
         // The gateway kept it: it never left, so it is neither uncertain nor failed.
         if (parked(receipt))
             return await waitForLine(receipt.reason || 'line_down');
@@ -312,9 +313,8 @@ export async function runAssistantTry(svc: SupabaseClient, id: string, generate?
     if (!claim)
         return;
     try {
-        const latest = [...claim.messages].reverse().find(m => m.role === 'customer');
         const context: AgentContext = {
-            session: 'try', chat_wid: 'try', client_id: 'try', now: claim.now, language: languageOf(latest?.text ?? ''),
+            session: 'try', chat_wid: 'try', client_id: 'try', now: claim.now, language: chatLanguage(claim.messages),
             messages: claim.messages.map((m, i) => ({ id: `try-${i}`, role: m.role, text: m.text, at: claim.now })),
             calls: [], profiles: [], main_project: null, original_attribution: {}, commitments: [], asked: [], sent_projects: [], pending_questions: [], colleague_answers: [],
             projects: claim.projects, units: claim.units, company: await loadCompanyProfile(svc), settings: readAssistantSettings(claim.settings), rules: readAssistantRules(claim.rules), inside_team_hours: claim.inside_team_hours,

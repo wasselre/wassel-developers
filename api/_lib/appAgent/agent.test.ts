@@ -2,7 +2,8 @@ import { describe, it, expect, vi } from 'vitest';
 import type { AgentContext } from '../../../src/lib/whatsappAgent/types.js';
 import { fittingUnits, searchCatalog, validateCriteria } from './catalog.js';
 import { TurnTools, AGENT_TOOLS } from './tools.js';
-import { planAgentTurn, checkAgentReply, type Generate } from './brain.js';
+import { planAgentTurn, checkAgentReply, chatLanguage, type Generate } from './brain.js';
+import { contextFromSnapshot } from './runtime.js';
 import { authorized } from './http.js';
 import config from '../../../config/whatsapp-agent.json';
 import { appSystemPrompt } from './prompt.js';
@@ -56,6 +57,17 @@ describe('guarded model turn without external providers', () => {
     });
     it('ungrounded price gets one rewrite then honest fallback', async () => { const plan = await planAgentTurn(ctx(), sequence([textBlock('The price is 999999 SAR.')], [textBlock('The price is 999999 SAR.')])); expect(plan.fallback).toBe(true); expect(plan.actions[0].kind).toBe('handoff'); });
     it('does not claim booking or sending before provider evidence', () => { const c = ctx(), tools = new TurnTools(c); expect(checkAgentReply('Your visit is confirmed.', tools, c)).toContain('No confirmed appointment or reservation tool exists'); expect(checkAgentReply('I sent the brochure.', tools, c)).toContain('No provider delivery receipt exists for this turn'); });
+    it("answers a voice note nobody has read in the chat's language, Arabic when unknown", async () => {
+        const voice = { id: 'v', role: 'customer' as const, text: '[MEDIA_UNTRANSCRIBED]', at: '2026-10-06T09:05:00+03:00' };
+        const arabic = contextFromSnapshot({ ...ctx(), messages: [{ id: 'a', role: 'customer', text: 'السلام عليكم، أبي شقة', at: '2026-10-06T09:00:00+03:00' }, voice] });
+        expect(arabic.language).toBe('ar');
+        const reply = await planAgentTurn(arabic, vi.fn<Generate>());
+        expect(reply.language).toBe('ar');
+        expect(reply.reply).toMatch(/[ء-ي]/);
+        expect(contextFromSnapshot({ ...ctx(), messages: [{ id: 'e', role: 'customer', text: 'Hi, I want a flat', at: '2026-10-06T09:00:00+03:00' }, voice] }).language).toBe('en');
+        expect(chatLanguage([voice])).toBe('ar');
+        expect(chatLanguage([])).toBe('ar');
+    });
     it('opt-out and unreviewed media do not call the model', async () => { const c = ctx(), generate = vi.fn<Generate>(); c.messages[0].text = 'stop messaging'; expect((await planAgentTurn(c, generate)).actions[0].kind).toBe('stop'); c.messages[0].text = '[MEDIA_UNTRANSCRIBED]'; expect((await planAgentTurn(c, generate)).actions[0].kind).toBe('handoff'); expect(generate).not.toHaveBeenCalled(); });
     it('a greeting mirrors language without model usage', async () => { const c = { ...ctx(), company }; c.language = 'ar'; c.messages[0].text = 'السلام عليكم'; const generate = vi.fn<Generate>(); expect((await planAgentTurn(c, generate)).reply).toContain('شركة الاختبار'); expect(generate).not.toHaveBeenCalled(); });
     it('a company with no name yet is greeted without one', async () => { const c = ctx(); c.language = 'en'; c.messages[0].text = 'hello'; expect((await planAgentTurn(c, vi.fn<Generate>())).reply).toBe('Welcome. How can I help you?'); });

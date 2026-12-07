@@ -307,6 +307,17 @@ describe('a person takes over', () => {
     expect(await service(() => call('app_wa_agent_delivery_ready', out!.id, out!.token))).toBe(true);
     await service(() => call('app_wa_agent_delivery_finish', out!.id, out!.token, 'wid-own-ack', false));
   });
+  it('lets only the handover\'s own acknowledgement through while a person has the chat', async () => {
+    const c = await customer({ owner: PEOPLE.agent });
+    await turn(c, plan({ reply: 'A colleague will follow up.', actions: [{ kind: 'handoff', reason: 'unreviewed_media', note: 'Voice note' }] }));
+    expect(await statusOf(c.chat)).toBe('human');
+    const asked = (handoff: boolean) => scalar<string | null>('select app_private.wa_agent_block($1,$2,$3,$4,$5)', [LINE, c.chat, new Date().toISOString(), true, handoff]);
+    // What sendOnLine asks for the acknowledgement, and for anything else.
+    expect(await asked(true)).toBeNull();
+    expect(await asked(false)).toBe('human');
+    const out = await deliverNext(c.chat);
+    expect(await service(() => call('app_wa_agent_delivery_ready', out!.id, out!.token))).toBe(true);
+  });
   it('holds the acknowledgement when someone changes the client after the turn', async () => {
     const c = await customer({ owner: PEOPLE.agent });
     await turn(c, plan({ reply: 'A colleague will follow up.', actions: [{ kind: 'handoff', reason: 'negotiation', note: 'Check the price' }] }));

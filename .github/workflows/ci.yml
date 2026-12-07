@@ -135,10 +135,17 @@ jobs:
           CI_FORCED: ${{ github.event.forced }}
 
   # The design-standard preview check, when the change reaches it (and in every run of all screens).
+  # It and the screen checks run in the browser image the screen checks were made to pass in (Cloud Build's until 7 Dec
+  # 2026; its Chromium, fonts and system libraries, the version of package-lock.json's playwright-core). GitHub's bare
+  # machine has other fonts: run 47767844187 measured cut-off English text and a filter under 44 px where this image
+  # and the Mac draw them whole. The image already holds the browser, so nothing is installed and no disk is cleared (the
+  # container starts before any step could clear the runner's).
   preview:
     needs: choose
     if: needs.choose.outputs.rendered == 'true'
     runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble
     env:
       APP_PROJECT_REF: fakelocalproject0000
       VITE_APP_PROJECT_REF: fakelocalproject0000
@@ -147,21 +154,7 @@ jobs:
       VITE_SUPABASE_URL: https://fakelocalproject0000.supabase.co
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: npx playwright-core install chromium
-      # The rendered checks' browser keeps its shared memory in files under /tmp (Playwright launches Chromium with
-      # --disable-dev-shm-usage), on the runner's small disk. Run 43477553868 warned "Free space left: 1 MB" in the
-      # middle of a check whose page then never drew; the other timeouts were the same blank page. The runner's
-      # unused toolchains are removed first, so the checks have the disk they need.
-      - name: Free runner disk for the rendered checks
-        run: |
-          df -h / /tmp /dev/shm
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost
-          df -h / /tmp /dev/shm
+      - run: npm ci --no-audit --no-fund
       - run: node scripts/product/check-design-rendered.mjs
 
   # The chosen screen checks, in parts of about 15 minutes on separate machines (scripts/ci/screens.mjs githubShards:
@@ -176,6 +169,9 @@ jobs:
     name: screens ${{ matrix.shard.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    # The same image as preview above.
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble
     strategy:
       fail-fast: false
       matrix:
@@ -188,18 +184,7 @@ jobs:
       VITE_SUPABASE_URL: https://fakelocalproject0000.supabase.co
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: npx playwright-core install chromium
-      # As in preview above: the browser's shared memory needs the disk.
-      - name: Free runner disk for the rendered checks
-        run: |
-          df -h / /tmp /dev/shm
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost
-          df -h / /tmp /dev/shm
+      - run: npm ci --no-audit --no-fund
       - name: The screen checks of this part
         env:
           JOBS: ${{ matrix.shard.jobs }}

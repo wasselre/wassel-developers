@@ -104,7 +104,8 @@ export function sharedLock(root, read = readLock, on = SHARED_LOCK) {
  * The stop message when GitHub's checks did not pass: the failure itself was printed above it (scripts/ci/githubChecks.mjs).
  * When GitHub refused to run them at all (billing or its spending limit), it says so plainly and names the fallback.
  */
-export function failedMessage(head, { refused, url }, nothing, fallback) {
+export function failedMessage(head, { refused, url, cancelled }, nothing, fallback) {
+  if (cancelled && !refused) return `GitHub's run on ${head.slice(0, 12)} was cancelled before it finished (${url}). ${nothing} Run this again for a new run.`;
   if (refused) return `GitHub Actions refused to run the checks on ${head.slice(0, 12)} (billing or the account's spending limit; ${url}). ${nothing} Until it runs again, check on this computer instead: ${fallback}`;
   return `GitHub's checks failed on ${head.slice(0, 12)} (${url}; what failed is shown above). ${nothing}`;
 }

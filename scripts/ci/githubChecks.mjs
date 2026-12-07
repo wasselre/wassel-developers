@@ -181,17 +181,25 @@ async function jobLog({ slug, token, fetchFn, id }) {
 }
 
 /**
- * Why a run failed, readable without Google Cloud: { refused, lines }. Each failed job with its failed steps and the end
- * of its log; a job GitHub never started, with GitHub's own reason. `refused`: GitHub would not start the jobs (billing
- * or the spending limit). Never throws: what cannot be read is named, with the run's address.
+ * Why a run failed, readable without Google Cloud: { refused, lines, failedJobs }. Each failed job with its failed steps
+ * and the end of its log; a job GitHub never started, with GitHub's own reason; jobs a cancelled run stopped, by name
+ * only. `refused`: GitHub would not start the jobs (billing or the spending limit). Never throws: what cannot be read is
+ * named, with the run's address.
  */
 export async function runFailure({ slug, token, run, fetchFn = fetch }) {
   const lines = [];
   let refused = false;
+  let failedJobs = 0;
   try {
     const { jobs = [] } = await api({ slug, token, fetchFn, path: `actions/runs/${run.id}/jobs?filter=latest&per_page=100` });
-    const failed = jobs.filter((job) => job.status === 'completed' && !['success', 'skipped', 'neutral'].includes(job.conclusion));
-    if (!failed.length) lines.push(`GitHub's run ended "${run.conclusion}" with no failed job: ${run.html_url}`);
+    // A job stopped because its run was cancelled did not fail: one line names them, and only failed jobs show logs.
+    const done = jobs.filter((job) => job.status === 'completed' && !['success', 'skipped', 'neutral'].includes(job.conclusion));
+    const stopped = done.filter((job) => job.conclusion === 'cancelled');
+    const failed = done.filter((job) => job.conclusion !== 'cancelled');
+    if (run.conclusion === 'cancelled') lines.push(`GitHub's run was cancelled before it finished (on GitHub, or by a stopped release tool): ${run.html_url}`);
+    else if (!failed.length) lines.push(`GitHub's run ended "${run.conclusion}" with no failed job: ${run.html_url}`);
+    if (stopped.length) lines.push(`Stopped with the run, not failed: ${stopped.map((job) => job.name).join(', ')}.`);
+    failedJobs = failed.length;
     for (const job of failed) {
       const steps = (job.steps ?? []).filter((step) => step.conclusion === 'failure' || step.conclusion === 'timed_out' || step.conclusion === 'cancelled');
       lines.push(`--- job "${job.name}" ended "${job.conclusion}"${steps.length ? `, at step ${steps.map((step) => `"${step.name}"`).join(', ')}` : ''}: ${job.html_url}`);
@@ -215,7 +223,7 @@ export async function runFailure({ slug, token, run, fetchFn = fetch }) {
   } catch (error) {
     lines.push(`(could not read the failed jobs: ${error.message}; open ${run.html_url})`);
   }
-  return { refused, lines };
+  return { refused, lines, failedJobs };
 }
 
 /**
@@ -259,9 +267,9 @@ export async function cancelOwnRuns({ slug, branch, attempts, token, fetchFn = f
 
 /**
  * Starts GitHub's checks of `head` (or finds their result) without waiting: the caller runs its light local checks
- * meanwhile. Returns { wait, cleanup }: `wait()` resolves to { ok, run, url, refused }; `cleanup()` cancels a run still
- * going and deletes the temporary branch, and must run once the result is in (wait does it; it also runs if the process
- * is stopped).
+ * meanwhile. Returns { wait, cleanup }: `wait()` resolves to { ok, run, url, refused, cancelled } (cancelled: the run
+ * was cancelled with no job failed); `cleanup()` cancels a run still going and deletes the temporary branch, and must
+ * run once the result is in (wait does it; it also runs if the process is stopped).
  */
 export async function startGitHubChecks({ root, head, agent, recheck = false, log = console.log, deps = {} }) {
   if (!/^(claude|codex)$/.test(agent)) throw new Error('The check branch names a claude or codex session.');
@@ -275,10 +283,10 @@ export async function startGitHubChecks({ root, head, agent, recheck = false, lo
 
   async function report(run) {
     if (run.conclusion === 'success') return { ok: true, run, url: run.html_url, refused: false };
-    const { refused, lines } = await runFailure({ slug, token, run, fetchFn });
+    const { refused, lines, failedJobs } = await runFailure({ slug, token, run, fetchFn });
     log(`GitHub's checks ended "${run.conclusion}" on ${short(head)}: ${run.html_url}\n${lines.join('\n')}`);
     if (refused) log('GitHub would not start the jobs (billing or the account\'s spending limit). Nothing is wrong with the commit; run the checks on this computer with --local until GitHub Actions runs again.');
-    return { ok: false, run, url: run.html_url, refused };
+    return { ok: false, run, url: run.html_url, refused, cancelled: run.conclusion === 'cancelled' && !failedJobs };
   }
 
   let existing = await latestWorkflowRun({ slug, sha: head, token, fetchFn });

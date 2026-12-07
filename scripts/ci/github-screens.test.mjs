@@ -195,12 +195,17 @@ describe('what GitHub is given', () => {
     for (const output of ['screens', 'checks', 'rendered', 'shards']) expect(chooser).toContain(`${output}: \${{ steps.choose.outputs.${output} }}`);
     const preview = job('preview');
     expect(preview).toMatch(/needs: choose\n\s+if: needs\.choose\.outputs\.rendered == 'true'/);
-    expect(preview).toMatch(/run: npx playwright-core install chromium/);
+    // Both run in the browser image of the repo's own playwright-core, the image the screen checks were made to pass in.
+    const lock = JSON.parse(readFileSync(join(REPO, 'package-lock.json'), 'utf8'));
+    const image = `container:\n      image: mcr.microsoft.com/playwright:v${lock.packages['node_modules/playwright-core'].version}-noble\n`;
+    expect(preview).toContain(image);
+    expect(preview).not.toContain('playwright-core install');
     expect(preview).toMatch(/- run: node scripts\/product\/check-design-rendered\.mjs\n/);
     const screens = job('screens');
     expect(screens).toMatch(/needs: choose\n\s+if: needs\.choose\.outputs\.screens != 'none'/);
     expect(screens).toMatch(/fail-fast: false\n\s+matrix:\n\s+shard: \$\{\{ fromJSON\(needs\.choose\.outputs\.shards\) \}\}/);
-    expect(screens).toMatch(/run: npx playwright-core install chromium/);
+    expect(screens).toContain(image);
+    expect(screens).not.toContain('playwright-core install');
     expect(screens).toMatch(/JOBS: \$\{\{ matrix\.shard\.jobs \}\}\n\s+run: node scripts\/ci\/screens\.mjs --jobs 1 --only "\$JOBS"\n?$/);
     // The checks job runs on every push and pull request as before, and every guard verify.mjs --full runs.
     const checks = job('checks');

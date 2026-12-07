@@ -58,6 +58,7 @@ Dammam has no free build minutes.
 - GitHub Actions (workflow "Independent foundation", `.github/workflows/ci.yml`: jobs `checks`, `choose`, `preview` and `screens N/M`): switched off on 6 Dec 2026 (the account's Actions billing), on again since 7 Dec. Since 7 Dec it also runs every check of a ship or locked release ("Checks on GitHub" below).
   - `checks` runs on every push to main and to a `check/` branch, and on every pull request.
   - `screens N/M` run only the screen checks for the screens the change edits ("Which screen checks run" below), in parts on separate machines. `choose` prints which file chose which check. No part runs when none is chosen.
+  - `preview` and `screens N/M` run inside `mcr.microsoft.com/playwright:v<playwright-core>-noble`, the browser image Cloud Build ran the screen checks in (the version follows `package-lock.json`; a test fails when they differ). GitHub's bare machine has other fonts: on 7 Dec it cut off English text and drew a filter under 44 px where this image and the Mac drew them whole (run 47767844187).
   - All 62 run once a day at 12 am Riyadh (21:00 UTC, on main), when started by hand (Actions → Independent foundation → Run workflow), after a forced push, and when the diff cannot be read. The nightly run is an extra check: nothing waits for it, and a failure there is reported, it never holds main or a release. It skips `checks`.
 
 **HQ redeploys on shared files.** `hq-main` also starts when `package.json`, `package-lock.json` or the shared
@@ -151,9 +152,10 @@ since 6 Dec 2026 (below).
   because recent account payments have failed or your spending limit needs to be increased"). The tools then say so
   plainly and stop with nothing pushed; until Actions runs again, ship and release with `--local` (the checks on the
   computer).
-- **Linux is not the Mac:** some screen checks pass on a Mac and fail on GitHub's Linux, where system symbols such as ⇅
-  fall back to other fonts with other widths (a 41 px tap target where the Mac draws 44) and keyboard keys such as End
-  behave as they do on Windows and Android. These are real failures for those users; fix the screen, never the check.
+- **Linux is not the Mac:** some screen checks pass on a Mac and fail on Linux (the Playwright image above), where
+  system symbols such as ⇅ fall back to other fonts with other widths (a 41 px tap target where the Mac draws 44) and
+  keyboard keys such as End behave as they do on Windows and Android. These are real failures for those users; fix the
+  screen, never the check.
 - **Google Cloud's check triggers are no longer used (7 Dec 2026).** `wassel-developers-checks`, `-screens`,
   `-ship-checks` and `-ship-screens` (on `fullcheck/` and `ship/` branches) and their nightly Cloud Scheduler jobs
   (`nightly-wassel-developers-checks`, `-screens`, paused since 7 Dec) stay in place until infrastructure removes them

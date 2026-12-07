@@ -274,6 +274,36 @@ describe('a readable failure, without Google Cloud', () => {
     expect(github.requests.find((request) => request.url.endsWith('/actions/jobs/1/logs')).redirect).toBe('manual');
   });
 
+  it('names the jobs a cancelled run stopped on one line, without their logs, and says the run was cancelled', async () => {
+    const github = fakeGitHub({
+      jobs: [
+        { id: 1, name: 'checks', status: 'completed', conclusion: 'cancelled', html_url: 'https://github.example/job/1', steps: [{ name: 'Run npm test', conclusion: 'cancelled' }] },
+        { id: 2, name: 'screens 1/2', status: 'completed', conclusion: 'cancelled', steps: [{ name: 'The screen checks of this part', conclusion: 'cancelled' }] },
+        { id: 3, name: 'choose', status: 'completed', conclusion: 'success', steps: [] },
+      ],
+      logs: { 1: 'should not be read', 2: 'should not be read' },
+    });
+    const stopped = await runFailure({ slug: 'o/r', token: 't', run: run({ conclusion: 'cancelled' }), fetchFn: github.fetchFn });
+    expect(stopped).toMatchObject({ refused: false, failedJobs: 0 });
+    expect(stopped.lines).toEqual([
+      "GitHub's run was cancelled before it finished (on GitHub, or by a stopped release tool): https://github.example/runs/10",
+      'Stopped with the run, not failed: checks, screens 1/2.',
+    ]);
+    expect(github.requests.some((request) => request.url.includes('/logs'))).toBe(false);
+    expect(failedMessage(SHA, { refused: false, cancelled: true, url: 'https://x/1' }, 'Nothing was pushed to main.', 'x')).toBe("GitHub's run on aaaaaaaaaaaa was cancelled before it finished (https://x/1). Nothing was pushed to main. Run this again for a new run.");
+    // A cancelled run in which a job had already failed is a failure: its log is shown.
+    const mixed = fakeGitHub({
+      jobs: [
+        { id: 1, name: 'checks', status: 'completed', conclusion: 'cancelled', steps: [{ name: 'Run npm test', conclusion: 'cancelled' }] },
+        { id: 4, name: 'screens 2/2', status: 'completed', conclusion: 'failure', html_url: 'https://github.example/job/4', steps: [{ name: 'The screen checks of this part', conclusion: 'failure' }] },
+      ],
+      logs: { 4: '##[group]Run node scripts/ci/screens.mjs\nFAIL a.mjs\n##[error]Process completed with exit code 1.' },
+    });
+    const both = await runFailure({ slug: 'o/r', token: 't', run: run({ conclusion: 'cancelled' }), fetchFn: mixed.fetchFn });
+    expect(both.failedJobs).toBe(1);
+    expect(both.lines.join('\n')).toMatch(/Stopped with the run, not failed: checks\.\n--- job "screens 2\/2" ended "failure"[^\n]*\n----- end of its log -----\n[\s\S]*FAIL a\.mjs/);
+  });
+
   it('shows a screen check\'s own failure report, and vitest\'s report for the tests', () => {
     const screens = plainLog(['##[group]Run node scripts/ci/screens.mjs --jobs 1 --only "$JOBS"', 'ok   a.mjs (10 s)', 'FAIL legal.mjs (phone) (50 s)', '----- legal.mjs (phone) -----', 'expected the list to draw', 'exit 1', '----- end legal.mjs (phone) -----', 'FAIL design screen checks: 1 of 2 failed in 1.0 min: legal.mjs (phone)', '##[error]Process completed with exit code 1.'].join('\n'));
     expect(logExcerpt(screens)).toEqual(['===== why screen check "legal.mjs (phone)" failed =====', 'expected the list to draw', 'exit 1', 'FAIL design screen checks: 1 of 2 failed in 1.0 min: legal.mjs (phone)']);

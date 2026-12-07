@@ -186,21 +186,42 @@ async function checkActiveLease(page, origin, width, lang) {
   }
   await page.keyboard.press('Escape');
   await page.getByRole('menuitem').filter({ visible: true }).first().waitFor({ state: 'hidden', timeout: 5000 }).catch(() => undefined);
-  // P13.F3 / P13.S2.1: no crumb row repeats the place; the unit is named once, as a link in «The unit now».
+  // P13.F3 / P13.S2.1: no crumb row repeats the place; the unit is named once, in «The unit now», as a quiet button with
+  // a visible shape that opens it (owner rule 8, UI-P13-9), never a plain link.
   if (await page.getByRole('navigation', { name: t('Breadcrumb', 'المسار') }).count()) throw new Error(`${label}: a crumb row repeats the place`);
-  const unitLinks = page.getByRole('link', { name: /101/ });
-  if ((await unitLinks.count()) !== 1) throw new Error(`${label}: the unit is named ${await unitLinks.count()} times as a link, expected once`);
+  if (await page.getByRole('link', { name: /101/ }).count()) throw new Error(`${label}: the unit is a plain link`);
+  const unitOpeners = page.getByRole('region', { name: t('The unit now', 'الوحدة الآن'), exact: true }).getByRole('button', { name: /101/ });
+  if ((await unitOpeners.count()) !== 1) throw new Error(`${label}: the unit is named ${await unitOpeners.count()} times as a button, expected once`);
+  const unitFill = await unitOpeners.evaluate((el) => getComputedStyle(el).backgroundColor);
+  if (/rgba\(0, 0, 0, 0\)|transparent/.test(unitFill)) throw new Error(`${label}: the unit's button has no visible shape at rest`);
   // P13.S3: the schedule's four figures are key-figure boxes, read from the schedule (P13.S3.5).
   const figures = page.getByRole('group', { name: t('Lease figures', 'أرقام العقد'), exact: true });
   if ((await figures.locator('.standard-key-figure').count()) !== 4) throw new Error(`${label}: expected four key-figure boxes`);
   for (const value of ['96,000', '11,000', '13,000']) if (!(await figures.getByText(value, { exact: true }).count())) throw new Error(`${label}: key figure ${value} missing`);
   if (!(await figures.getByText(new RegExp(t('To verify', 'بانتظار المحاسب'))).count())) throw new Error(`${label}: the amount waiting for the accountant is missing`);
-  // P13.K1: from 1200 px the compact stages box sits in a side column beside the terms.
+  // P13.K1 (UI-P13-1, BW-P13-1): MAIN (about two thirds) is the compact stages box first, then the rent schedule; SIDE
+  // (about a third) holds the version terms, people, the unit, Ejar, versions, inspections, papers and history. From
+  // 1200 px they sit side by side, tops aligned; below, MAIN comes first (P13.S9.1).
+  const layout = await page.evaluate(() => {
+    const main = document.querySelector('.pm-lease__main'), side = document.querySelector('.pm-lease__side');
+    if (!main || !side) return null;
+    const box = (el) => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
+    const stages = document.querySelector('.standard-stage-strip-frame--compact');
+    const schedule = document.querySelector('.pm-lease__schedule');
+    const terms = [...side.querySelectorAll('h2, h3')].some((h) => /Current version|النسخة الحالية/.test(h.textContent));
+    return { main: box(main), side: box(side), stagesFirst: !!stages && main.firstElementChild?.contains(stages), stages: stages && box(main.firstElementChild),
+      scheduleInMain: !!schedule && main.contains(schedule), termsInSide: terms };
+  });
+  if (!layout) throw new Error(`${label}: the record has no main and side columns`);
+  if (!layout.stagesFirst) throw new Error(`${label}: the compact stages box is not the first box of the main column`);
+  if (!layout.scheduleInMain) throw new Error(`${label}: the rent schedule is not in the main column`);
+  if (!layout.termsInSide) throw new Error(`${label}: the version terms are not in the side column`);
   if (width >= 1200) {
-    const terms = await page.getByRole('region', { name: t('Current version', 'النسخة الحالية'), exact: true }).boundingBox();
-    const stages = await page.locator('.standard-stage-strip-frame--compact').boundingBox();
-    if (!terms || !stages || stages.y > terms.y + terms.height || Math.abs(stages.x - terms.x) < 100) throw new Error(`${label}: the stages box is not beside the terms`);
-  }
+    const ratio = layout.main.w / layout.side.w;
+    if (Math.abs(layout.main.y - layout.side.y) > 2 || Math.abs(layout.main.x - layout.side.x) < 100 || ratio < 1.6 || ratio > 2.4) throw new Error(`${label}: main and side are not two thirds and a third side by side ${JSON.stringify(layout)}`);
+    if (Math.abs(layout.stages.y - layout.side.y) > 2) throw new Error(`${label}: the stages box (its card) does not open the main column at the top ${JSON.stringify(layout)}`);
+  } else if (!(layout.stages.y < layout.side.y && layout.main.y < layout.side.y)) throw new Error(`${label}: on a phone the side column comes before the main content ${JSON.stringify(layout)}`);
+  console.log(`measure ${label}: main ${Math.round(layout.main.w)}x@${Math.round(layout.main.x)},${Math.round(layout.main.y)} side ${Math.round(layout.side.w)}@${Math.round(layout.side.x)},${Math.round(layout.side.y)} stages top ${Math.round(layout.stages.y)}`);
   // The schedule: every period, in date order, with the late one saying how late.
   const schedule = page.getByRole('region', { name: t('Rent schedule', 'جدول الدفعات'), exact: true });
   await schedule.scrollIntoViewIfNeeded();
@@ -227,9 +248,45 @@ async function checkActiveLease(page, origin, width, lang) {
     return n;
   });
   if (clipped) throw new Error(`${label}: ${clipped} payment buttons are hidden past the schedule table's edge`);
-  // Record links are never underlined (B1.2, owner 6 Dec).
-  const underlined = await page.evaluate(() => [...document.querySelectorAll('.pm-record-link')].filter((el) => getComputedStyle(el).textDecorationLine.includes('underline')).length);
+  // UI-P13-2, P13.S5.1: every period is one row of 56–64 px on a computer, with no inner scroll box over the table: the
+  // page scrolls instead. The amounts carry their unit in the column header (P13.S3.3, UI-P13-5). Measured at the width
+  // the record has on TEST at 1366 (the task host's 1080 px less its padding: a main column of about 670 px), where
+  // every row button must also sit inside the table's own box.
+  if (!isPhone(width)) {
+    const rows = await page.evaluate(() => {
+      const columns = document.querySelector('.pm-lease__columns');
+      if (columns) columns.style.maxWidth = '1032px';
+      const inside = [...document.querySelectorAll('.pm-lease__schedule .standard-data-list__table-scroll button')].filter((el) => {
+        const box = el.closest('.standard-data-list__table-scroll').getBoundingClientRect(), r = el.getBoundingClientRect();
+        return r.left < box.left - 1 || r.right > box.right + 1;
+      }).length;
+      const main = Math.round(document.querySelector('.pm-lease__main').getBoundingClientRect().width);
+      const scroll = document.querySelector('.pm-lease__schedule .standard-data-list__table-scroll');
+      const heights = [...document.querySelectorAll('.pm-lease__schedule .standard-data-list__table-scroll tbody tr')].filter((r) => r.getClientRects().length).map((r) => Math.round(r.getBoundingClientRect().height));
+      const sideways = scroll ? scroll.scrollWidth > scroll.clientWidth + 1 : true;
+      const result = { heights, boxed: scroll ? scroll.scrollHeight > scroll.clientHeight + 1 : true, sideways, inside, main, heads: [...document.querySelectorAll('.pm-lease__schedule th')].map((th) => th.textContent) };
+      if (columns) columns.style.maxWidth = '';
+      return result;
+    });
+    if (rows.main > 700) throw new Error(`${label}: the measure did not narrow the main column to TEST's width (${rows.main} px)`);
+    if (rows.inside) throw new Error(`${label}: ${rows.inside} payment buttons are past the schedule table's edge at TEST's width`);
+    if (rows.sideways) throw new Error(`${label}: the schedule's table scrolls sideways at TEST's width`);
+    if (!rows.heights.length) throw new Error(`${label}: the schedule shows no rows to measure`);
+    const off = rows.heights.filter((h) => h < 56 || h > 64);
+    if (off.length) throw new Error(`${label}: schedule rows are not 56–64 px: ${JSON.stringify(rows.heights)}`);
+    if (rows.boxed) throw new Error(`${label}: the schedule's table scrolls in its own inner box`);
+    if (!rows.heads.some((h) => h.includes(t('Amount (SAR)', 'المبلغ (ريال)')))) throw new Error(`${label}: the amount column does not carry its unit: ${JSON.stringify(rows.heads)}`);
+    const unitInCells = await page.evaluate(() => [...document.querySelectorAll('.pm-lease__schedule td')].filter((td) => /ريال|ر\.س|SAR/.test(td.textContent)).length);
+    if (unitInCells) throw new Error(`${label}: ${unitInCells} schedule cells repeat the currency`);
+    console.log(`measure ${label}: main column ${rows.main} px; schedule row heights ${Math.min(...rows.heights)}–${Math.max(...rows.heights)} px over ${rows.heights.length} rows`);
+  }
+  // Record links are never underlined (B1.2, owner 6 Dec); on the lease record nothing that opens another record is plain
+  // words: each is a quiet button with its visible fill (owner rule 8, UI-P13-9).
+  const underlined = await page.evaluate(() => [...document.querySelectorAll('.pm-record-link, .pm-lease a')].filter((el) => getComputedStyle(el).textDecorationLine.includes('underline')).length);
   if (underlined) throw new Error(`${label}: ${underlined} record links are underlined`);
+  // (A whole row or card of the shared DataList that opens its record is the list's own piece, not a plain link.)
+  const plainOpeners = await page.evaluate(() => [...document.querySelectorAll('.pm-lease .pm-record-link, .pm-lease a[href]')].filter((a) => !a.closest('.standard-data-list')).map((a) => a.className + ':' + a.textContent.slice(0, 40)));
+  if (plainOpeners.length) throw new Error(`${label}: record links on the lease are plain text, not quiet buttons: ${JSON.stringify(plainOpeners)}`);
   // On a running lease the one main button is recording a payment, never ending the lease.
   const mainText = (await page.locator('button[data-tone="main"]:visible').first().textContent()) || '';
   if (!mainText.includes(t('Record payment', 'تسجيل دفعة'))) throw new Error(`${label}: the main button is «${mainText}», expected Record payment`);
@@ -248,7 +305,12 @@ async function checkDraftLease(page, origin, width, lang) {
   if (await page.locator('.standard-stage-strip__step').count() !== 5) throw new Error(`${label}: expected 5 stages`);
   const current = await page.locator('.standard-stage-strip__step--current').textContent();
   if (!current.includes(t('Draft', 'مسودة'))) throw new Error(`${label}: current stage is not Draft`);
-  if (!(await page.getByText(t('The schedule appears once the lease is approved.', 'يظهر الجدول بعد اعتماد العقد.')).count())) throw new Error(`${label}: schedule note missing`);
+  // P13.S4.5 (UI-P13-6): what is not there yet is one quiet line each, not an empty card.
+  for (const line of [t('Rent schedule: it appears once the lease is approved.', 'جدول الدفعات: يظهر بعد اعتماد العقد.'), t('Current version: there is no approved version yet.', 'النسخة الحالية: لا توجد نسخة معتمدة بعد.')]) {
+    const empty = page.locator('.standard-empty-line').filter({ hasText: line });
+    if ((await empty.count()) !== 1) throw new Error(`${label}: «${line}» is not one quiet line`);
+  }
+  if (await page.getByRole('region', { name: t('Rent schedule', 'جدول الدفعات'), exact: true }).count()) throw new Error(`${label}: an empty schedule card shows on a draft`);
   await checkBasics(page, label, width, 1);
   console.log(`ok PM-LEASE-DRAFT ${label}`);
   // A lease waiting for approval, seen without the approval key: the long reason wraps; the stage's facts stay readable (RV-QC-01).
@@ -287,7 +349,8 @@ async function checkPerson(page, origin, width, lang) {
   await open(page, origin, width, `view=person&id=pb&lang=${lang}&role=owner`);
   await ready(page);
   if (await page.getByRole('tablist', { name: t('Person pages', 'صفحات الشخص') }).getByRole('tab').count() !== 3) throw new Error(`${label}: owner and tenant should have three tabs`);
-  if (!(await page.getByRole('link', { name: t('Owner balances in Finance', 'أرصدة الملاك في المالية') }).count())) throw new Error(`${label}: owner page has no link to owner balances`);
+  // Owner rule 8 / UI-P13-9: the way to the owner's balances is a real (secondary) button in the payouts card head.
+  if (!(await page.getByRole('button', { name: t('Owner balances in Finance', 'أرصدة الملاك في المالية'), exact: true }).count())) throw new Error(`${label}: owner page has no way to owner balances`);
   await checkBasics(page, `${label}-owner`, width, 1);
   // Without the tenant page permission the tab is not offered.
   await open(page, origin, width, `view=person&id=pb&lang=${lang}&deny=pm.parties.tenant_page`);
@@ -522,6 +585,17 @@ async function checkStates(page, origin, width, lang) {
   await open(page, origin, width, `view=lease&id=la&lang=${lang}&deny=pm.leases.schedule_view`);
   await ready(page);
   if (await page.getByRole('heading', { name: t('Rent schedule', 'جدول الدفعات'), exact: true }).count()) throw new Error(`${base}: the schedule shows without its permission`);
+  // UI-P13-2: while recording waits (here, no permission to record), the card head's «Record payment» gives its one
+  // reason and the rows repeat nothing, so every period stays one line.
+  await open(page, origin, width, `view=lease&id=la&lang=${lang}&deny=pm.rent.record`);
+  await ready(page);
+  const waiting = page.getByRole('region', { name: t('Rent schedule', 'جدول الدفعات'), exact: true });
+  await waiting.waitFor({ state: 'visible' });
+  const recordButtons = waiting.getByRole('button', { name: t('Record payment', 'تسجيل دفعة'), exact: true });
+  if ((await recordButtons.count()) !== 1) throw new Error(`${base}: expected one waiting «${t('Record payment', 'تسجيل دفعة')}» in the schedule, found ${await recordButtons.count()}`);
+  if (await waiting.locator('tbody button, .standard-data-list__card button').count()) throw new Error(`${base}: schedule rows repeat a waiting button`);
+  if (!(await waiting.getByText(t('Needs the permission to record payments.', 'يحتاج صلاحية تسجيل المقبوضات.')).count())) throw new Error(`${base}: the waiting button gives no reason`);
+  await checkBasics(page, `${base}-record-waits`, width, 0);
   await open(page, origin, width, `view=person&id=pt&lang=${lang}&role=tenant&fail=tenant`);
   await ready(page);
   await status('failed').waitFor({ state: 'visible' });

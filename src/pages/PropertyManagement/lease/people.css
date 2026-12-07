@@ -49,3 +49,6 @@ dl.pm-standard__grid.pm-people__facts { grid-template-columns:repeat(auto-fill,m
 
 /* The page's ⓘ sits beside the title, at the title's own line. */
 .pm-standard .standard-page-top h1 .standard-help-button { vertical-align:middle; margin-inline-start:var(--standard-space-8); }
+
+/* The tenant's and owner's key-figure boxes keep the standard gap above the cards under them (UI-P13-10). */
+.standard-key-figures.pm-people__figures { margin-block-end:var(--standard-space-16); }

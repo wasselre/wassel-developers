@@ -1,6 +1,7 @@
 /** Change 3: the lease's stages, always all shown, each holding its original commands (P12, W7, P1.2). */
 import type {ReactNode} from 'react';
-import {RecordLink} from './RecordLink';
+import {useNavigate} from 'react-router-dom';
+import {useFromState} from './returnTo';
 import type {Row} from '@/lib/propertyManagement/api';
 import {StageStrip,type StageStripStep} from '@/components/ui/standard/StageBar';
 import {Button} from '@/components/ui/standard/Button';
@@ -16,14 +17,14 @@ const STAGE_COMMANDS:Record<LeaseStageKey,LeaseAction[]>={draft:['version_submit
 
 /** What is true at each stage now; facts only, from the lease read. */
 function useStageStatus(row:Row){
- const {t,language}=usePmText(),current=row.current as Row|null,ejar=row.ejar as Row|null,inspections=(row.inspections??[]) as Row[],outInspection=inspections.find(i=>i.kind==='move_out'&&i.status!=='cancelled'),inInspection=inspections.find(i=>i.kind==='move_in'&&i.status!=='cancelled'),versions=(row.versions??[]) as Row[],waitingVersion=versions.find(v=>v.status==='submitted'),draftVersion=versions.find(v=>v.status==='draft');
+ const {t,language}=usePmText(),navigate=useNavigate(),from=useFromState(),current=row.current as Row|null,ejar=row.ejar as Row|null,inspections=(row.inspections??[]) as Row[],outInspection=inspections.find(i=>i.kind==='move_out'&&i.status!=='cancelled'),inInspection=inspections.find(i=>i.kind==='move_in'&&i.status!=='cancelled'),versions=(row.versions??[]) as Row[],waitingVersion=versions.find(v=>v.status==='submitted'),draftVersion=versions.find(v=>v.status==='draft');
  const inspection=(i:Row|undefined)=>i?(i.status==='completed'?t('مكتمل','completed'):t('مفتوح','open')):'';
  return {
   draft:<>{waitingVersion?<span>{t('النسخة','Version')} <bdi>{String(waitingVersion.version_no)}</bdi> {t('بانتظار الاعتماد','waits for approval')}</span>:draftVersion?<span>{t('النسخة','Version')} <bdi>{String(draftVersion.version_no)}</bdi> {t('مسودة','is a draft')}</span>:current&&current.status==='approved'?<span>{t('النسخة المعتمدة','Approved version')} <bdi>{String(current.version_no)}</bdi></span>:null}</>,
   approved:ejar?<span>{t('رقم إيجار','Ejar number')} <bdi>{String(ejar.number)}</bdi></span>:null,
   active:<>{!!row.starts_on&&<span>{t('يبدأ','Starts')} {pmDay(row.starts_on,language)}</span>}{inInspection&&!row.moved_in_at&&<span>{t('فحص الاستلام','Move-in inspection')}: {inspection(inInspection)}</span>}{!!row.moved_in_at&&<span>{t('سكن في','Moved in')} {pmDay(row.moved_in_at,language)}</span>}</>,
   moveout:<>{!!row.ended_on&&<span>{word(LEASE_STATUS,String(row.status),language==='ar')} {pmDay(row.ended_on,language)}</span>}{!!row.moved_out_at&&<span>{t('خرج في','Moved out')} {pmDay(row.moved_out_at,language)}</span>}</>,
-  settlement:<>{outInspection&&<span>{t('فحص التسليم','Move-out inspection')}: {inspection(outInspection)}</span>}{!!row.moved_out_at&&<RecordLink to={rentLeaseHref(String(row.id))}>{t('التأمين والتسوية في الإيجارات','Deposit and settlement in Rent')}</RecordLink>}</>,
+  settlement:<>{outInspection&&<span>{t('فحص التسليم','Move-out inspection')}: {inspection(outInspection)}</span>}{!!row.moved_out_at&&<Button tone="quiet" onClick={()=>navigate(rentLeaseHref(String(row.id)),{state:from})}>{t('التأمين والتسوية في الإيجارات','Deposit and settlement in Rent')}</Button>}</>,
  } satisfies Record<LeaseStageKey,ReactNode>;
 }
 

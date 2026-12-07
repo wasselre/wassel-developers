@@ -1,13 +1,6 @@
 /* «التأجير والعقود» on P13 K2 (owner, 7 Dec 2026): header row, stage boxes that filter, one filter row, the table. */
 
-/* The ⓘ sits beside the title on its line. */
-.pm-leasing .pm-leasing__title { display:inline-flex; align-items:center; gap:var(--standard-space-8); }
-.pm-leasing .pm-leasing__title .standard-help-button { font-size:var(--standard-text-16); }
-
-/* One header row on a computer: no subtitle line under the title. */
-.pm-leasing .standard-page-top__row { align-items:center; }
-
-/* One filter row: the list's search, chips and count, then «عرض المغلق» at its end. */
+/* One filter row: the list's search, chips (with «عرض المغلق») and count. */
 .pm-leasing .pm-leasing__filters { display:flex; align-items:flex-start; gap:var(--standard-space-12); min-width:0; }
 .pm-leasing .pm-leasing__filters > .standard-list-controls { flex:1 1 auto; min-width:0; }
 
@@ -17,13 +10,18 @@
 .pm-leasing .pm-leasing__notice { display:flex; flex-wrap:wrap; align-items:center; gap:var(--standard-space-12); }
 .pm-leasing .pm-leasing__notice p { margin:0; font-size:var(--standard-text-14); }
 
-/* Status and its late reason as two tags in one column; the reason no longer takes a second line under the name. */
+/* Status and its late reason as two tags in one column; the reason no longer takes a second line under the name. The
+   reason is read in full (P13.S5.2, S7.2): it is never cut, and wraps inside the status column only when it is longer
+   than the room the column has. */
 .pm-leasing .pm-leasing__status { display:inline-flex; flex-wrap:nowrap; align-items:center; gap:var(--standard-space-8); max-width:100%; }
-.pm-leasing .pm-leasing__late { display:inline-flex; min-width:0; max-width:24ch; }
-.pm-leasing .pm-leasing__late .standard-status-chip { min-width:0; max-width:100%; justify-content:flex-start; }
-.pm-leasing .pm-leasing__late .standard-status-chip > span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-/* One line per row (P13.S5.1): cells keep to one line on a computer. */
+.pm-leasing .pm-leasing__status > .standard-status-chip { flex:0 0 auto; }
+.pm-leasing .pm-leasing__late { display:inline-flex; min-width:0; max-width:100%; }
+.pm-leasing .pm-leasing__late .standard-status-chip { min-width:0; max-width:100%; height:auto; min-height:28px; justify-content:flex-start; }
+.pm-leasing .pm-leasing__late .standard-status-chip > span { min-width:0; white-space:normal; overflow-wrap:anywhere; }
+/* One line per row (P13.S5.1): cells keep to one line on a computer; the status column, which holds the late reason,
+   takes the room the other columns leave. */
 .pm-leasing .standard-data-list--computer tbody td { white-space:nowrap; }
+.pm-leasing .standard-data-list--computer tbody td:has(.pm-leasing__status) { white-space:normal; }
 .pm-leasing .standard-data-list--computer .standard-data-list__id-value .standard-data-list__late-reason {
   position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap;
 }
@@ -39,11 +37,7 @@
 }
 .pm-leasing .standard-data-list--computer[dir="rtl"] tbody tr > td:last-child::after { transform:translateY(-50%) rotate(135deg); }
 
-/* Phone (P13.S9): the view switch shares the refresh line under the title; «عرض المغلق» wraps under the search. */
-.pm-leasing.pm-leasing--phone { grid-template-columns:auto minmax(0,1fr); }
-.pm-leasing.pm-leasing--phone > * { grid-column:1 / -1; }
-.pm-leasing.pm-leasing--phone > .pm-standard__top-tools { grid-column:1; }
-.pm-leasing.pm-leasing--phone > .pm-leasing__phone-switch { grid-column:2; justify-self:end; min-width:0; max-width:100%; }
+/* Phone (P13.S9): the header row (title, ⓘ, view switch, refresh) and its bottom bar come from PmTop. */
 @media (max-width: 767px) {
   .pm-leasing .pm-leasing__filters { flex-wrap:wrap; }
   .pm-leasing .pm-leasing__filters > .standard-list-controls { flex-basis:100%; }

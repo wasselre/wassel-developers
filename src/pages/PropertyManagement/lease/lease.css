@@ -56,8 +56,9 @@
   }
 }
 
-/* The rent schedule's card: one column that may shrink, so its table scrolls inside the card instead of pushing the
-   payment buttons off the screen at 1366 (P10.3, F7). */
+/* The rent schedule's card: one column that may shrink, so its table stays inside the card instead of pushing the
+   payment buttons off the screen at 1366 (P10.3, F7). In the record's main column every period shows: no inner scroll
+   box over DataList's own 560 px cap (UI-P13-2, P13.S5.1); the page scrolls instead. */
 .pm-lease__schedule {
   min-width: 0;
 }
@@ -66,29 +67,60 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
+.pm-lease__schedule .standard-data-list__table-scroll {
+  max-height: none;
+}
+
+/* Four columns fit the main column's ~670 px on TEST at 1366 without DataList's 720 px floor, which would push the
+   row's button past the table's edge (RV-QC-02). Each column keeps DataList's own least width. */
+.pm-lease__schedule .standard-data-list__table {
+  min-width: 0;
+}
+
+/* A due's second line (its kind and period; what is left of a part-paid due): quiet and one line, so the row stays
+   56–64 px (P13.S5.1). */
+.pm-lease__due,
+.pm-lease__due-amount {
+  display: grid;
+  gap: 0;
+}
+
+.pm-lease__due-note {
+  color: var(--standard-shade);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-medium);
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.pm-lease__open-rent {
+  display: flex;
+}
+
+/* A record's name on a quiet button (owner rule 8) shows whole: a long name wraps inside the button instead of being
+   cut off on a phone (P13.S4.1 applies to list rows, not names). */
+.pm-lease__opener.standard-button {
+  max-width: 100%;
+  height: auto;
+  text-align: start;
+}
+
+.pm-lease__opener .standard-button__content {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  justify-content: flex-start;
+}
+
 /*
  * P13 (owner approved 7 Dec 2026) — the lease record as a record page (P13.K1): the boxes; then from 1200 px the main
- * column (terms, and people, the unit and Ejar side by side) beside a side column of about a third (the compact stages
- * box); then the schedule across the full width, which its table needs (P13.S4.1: rows stay one line, P13.S5.1); then
- * the short lists (versions, inspections, papers, history) side by side. Below 1200 px one column, main content first.
+ * column of about two thirds (the compact stages box with the next step, then the rent schedule) beside a side column
+ * of about a third (version terms, people, the unit now, Ejar, the versions and inspections short lists, papers and
+ * history). Below 1200 px one column, main content first (P13.S9.1).
  */
 .pm-lease {
   display: grid;
   gap: var(--standard-space-16);
   min-width: 0;
-}
-
-.pm-lease__cards,
-.pm-lease__more {
-  display: grid;
-  gap: var(--standard-space-16);
-  align-items: start;
-  min-width: 0;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
-}
-
-.pm-lease__more {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
 }
 
 .pm-lease__columns {

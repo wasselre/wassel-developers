@@ -5,7 +5,6 @@
 import {useReturnHref} from './returnTo';
 import {useContext} from 'react';
 import type {Row} from '@/lib/propertyManagement/api';
-import {money} from '@/components/ui/standard/format';
 import {LEASE_STATUS,METHODS,RECEIPT_STATUS,word} from '@/lib/propertyManagement/labels';
 import {DataList} from '@/components/ui/standard/DataList';
 import {ScreenState} from '@/components/ui/standard/States';
@@ -31,7 +30,7 @@ export function TenantPage({party}:{party:string}){
   amount=(value:unknown)=>number(Number(value??0));
  return <>{read.error&&data&&<RevealedFailureBanner placement="in-place" message={read.error+t(' آخر قراءة ظاهرة.',' The last read is shown.')} attempt={1} onRetry={read.retry}/>}
  <ScreenState status={data?'ready':read.error?pmNoAccess(read.error)?'no-access':'failed':'loading'} loading={{variant:'record-body'}} noAccess={{message:t('تحتاج صلاحية فتح صفحة المستأجر.','You need the permission to open the tenant page.')}} failed={{message:read.error,onRetry:read.retry}}>
-  {one&&<KeyFigures label={t('رصيد المستأجر','Tenant balance')} items={[
+  {one&&<KeyFigures className="pm-people__figures" label={t('رصيد المستأجر','Tenant balance')} items={[
    {key:'due',label:t('مستحق حتى اليوم (ريال)','Due to date (SAR)'),value:amount(one.due_now),hint:<bdi>{String(balances[0]!.number)}</bdi>},
    {key:'overdue',label:t('المتأخر (ريال)','Overdue (SAR)'),value:amount(one.overdue),tone:Number(one.overdue??0)>0?'danger':'default'},
    {key:'pending',label:t('بانتظار التحقق (ريال)','Waiting for verification (SAR)'),value:amount(one.pending_receipts)},
@@ -43,18 +42,18 @@ export function TenantPage({party}:{party:string}){
    {key:'building',label:t('المبنى','Building'),kind:'text',phone:'fact',value:l=>{const b=l.building as Row|null;return b?String(isAr?b.name:b.name_en):'—';}},
    {key:'role',label:t('الصفة','Role'),kind:'text',phone:'fact',value:l=>t(...(ROLE_WORDS[String(l.role)]??[String(l.role),String(l.role)]))},
    {key:'starts_on',label:t('المدة','Period'),kind:'text',phone:'fact',render:l=><>{pmDay(l.starts_on,language)} – {pmDay(l.ends_on,language)}</>},
-   {key:'due',label:t('متأخر','Overdue'),kind:'money',phone:'fact',value:l=>(l.balance as Row|null)?.overdue??null},
+   {key:'due',label:t('متأخر (ريال)','Overdue (SAR)'),kind:'number',phone:'fact',value:l=>(l.balance as Row|null)?.overdue??null},
    {key:'status',label:t('الحالة','Status'),kind:'status',phone:'chip',value:l=>({label:word(LEASE_STATUS,String(l.status),isAr),tone:l.status==='active'?'success':l.status==='draft'?'sand':'quiet'})},
   ]}/>:<p className="pm-standard__note">{t('رؤية العقود تحتاج صلاحية عرض التأجير.','Seeing leases needs the leasing view permission.')}</p>}</PmCard>
   <PmCard title={t('الدفعات','Payments')} actions={can.money?<HelpButton topic={t('الدفعات','Payments')}><p>{t('آخر 20 دفعة. تُسجل الدفعة من جدول العقد ويتحقق منها المحاسب.','The latest 20 payments. A payment is recorded from the lease schedule and verified by the accountant.')}</p></HelpButton>:undefined}>{can.money?<>
    <DataList<Row & {id:string}> rows={receipts} limit={Math.max(receipts.length,1)} getHref={r=>back(rentLeaseHref(String(r.lease_id),r.id))} empty={{text:t('لا توجد دفعات مسجلة.','No payments recorded.')}} columns={[
     {key:'received_on',label:t('الاستلام','Received'),kind:'date',primary:true,phone:'title'},
     {key:'lease',label:t('العقد','Lease'),kind:'text',phone:'fact',render:r=><bdi>{String(r.lease??'')}</bdi>},
-    {key:'amount',label:t('المبلغ','Amount'),kind:'money',phone:'number'},
+    {key:'amount',label:t('المبلغ (ريال)','Amount (SAR)'),kind:'number',phone:'number'},
     {key:'method',label:t('الطريقة','Method'),kind:'text',phone:'fact',render:r=>word(METHODS,String(r.method),isAr)},
     {key:'status',label:t('التحقق','Verification'),kind:'status',phone:'chip',value:r=>({label:word(RECEIPT_STATUS,String(r.status),isAr),tone:r.status==='verified'?'success':r.status==='pending'?'sand':'quiet'})},
    ]}/>
   </>:<p className="pm-standard__note">{t('الرصيد والدفعات تحتاج صلاحية عرض الإيجارات وتفعيل الإيجارات.','Balance and payments need the rent view permission and rent switched on.')}</p>}</PmCard>
-  </div>{side&&<div className="pm-people__side"><PmCard title={t('الرصيد','Balance')}><dl className="pm-people__balances">{balances.map(l=>{const b=l.balance as Row;return <div key={l.id}><dt><bdi>{String(l.number)}</bdi></dt><dd>{t('مستحق حتى اليوم','Due to date')}: {money(Number(b.due_now??0),language)} · {t('متأخر','Overdue')}: {money(Number(b.overdue??0),language)}{Number(b.pending_receipts??0)>0&&<> · {t('بانتظار التحقق','Waiting for verification')}: {money(Number(b.pending_receipts),language)}</>}</dd></div>;})}</dl></PmCard></div>}</div>
+  </div>{side&&<div className="pm-people__side"><PmCard title={t('الرصيد (ريال)','Balance (SAR)')}><dl className="pm-people__balances">{balances.map(l=>{const b=l.balance as Row;return <div key={l.id}><dt><bdi>{String(l.number)}</bdi></dt><dd>{t('مستحق حتى اليوم','Due to date')}: <bdi>{amount(b.due_now)}</bdi> · {t('متأخر','Overdue')}: <bdi>{amount(b.overdue)}</bdi>{Number(b.pending_receipts??0)>0&&<> · {t('بانتظار التحقق','Waiting for verification')}: <bdi>{amount(b.pending_receipts)}</bdi></>}</dd></div>;})}</dl></PmCard></div>}</div>
  </ScreenState></>;
 }

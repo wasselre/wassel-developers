@@ -91,7 +91,7 @@ export function RepairFinishTask({ draftId, row, routing, onClose, onSaved, reti
         {steps.close && <Tick label={t('إغلاق الطلب بعد الإنجاز', 'Close the repair once done')} checked={f.close} onChange={(close) => change({ close })} />}
         {steps.bill && <PmCard title={t('فاتورة المورد', 'Supplier bill')}>
           <p className="pm-standard__note">{t('المتبقي للفوترة من العرض المعتمد', 'Left to bill from the approved quote')}: <bdi>{sar(steps.left, isAr)}</bdi> · {t('العرض المعتمد', 'Approved quote')}: <bdi>{approvedAmount}</bdi></p>
-          <Tick label={t('إصدار فاتورة المورد الآن', 'Make the supplier bill now')} checked={f.bill} onChange={(bill) => change({ bill, ...(bill ? {} : { post: false, pay: false }) })} />
+          <Tick label={t('إصدار فاتورة المورد الآن', 'Make the supplier bill now')} checked={f.bill} onChange={(bill) => change({ bill, ...(bill ? {} : { post: false, pay: false, ...(Number(f.chargeAmount.replace(/,/g, '')) > steps.billed ? { chargeAmount: steps.billed > 0 ? String(steps.billed) : '' } : {}) }) })} />
           {f.bill && <Tick label={t('ترحيل الفاتورة', 'Post the bill')} description={t('تُسجَّل على حساب الملاك. بدونه تبقى مسودة في مالية الأملاك.', 'It is recorded against the owners’ account. Without it, it stays a draft in Property finance.')} checked={f.post} onChange={(post) => change({ post, ...(post ? {} : { pay: false }) })} />}
           {f.bill && f.post && <Tick label={t('تسجيل سداد المورد', 'Record paying the supplier')} checked={f.pay} onChange={(pay) => change({ pay })} />}
           {f.bill && f.post && f.pay && <>
@@ -104,14 +104,14 @@ export function RepairFinishTask({ draftId, row, routing, onClose, onSaved, reti
           </>}
         </PmCard>}
         {!steps.bill && !!steps.approved && ['owner', 'tenant'].includes(String(row.cost_bearer)) && !((row.can ?? {}) as Row).bill &&
-          <p className="pm-standard__note">{t('تُصدر مالية الأملاك فاتورة المورد بعد الإنجاز.', 'Property finance makes the supplier bill after completion.')}</p>}
+          <p className="pm-standard__note">{String(row.cost_bearer) === 'tenant' ? t('تُصدر مالية الأملاك فاتورة المورد وتُحمّل المستأجر بعد الإنجاز.', 'Property finance makes the supplier bill and charges the tenant after completion.') : t('تُصدر مالية الأملاك فاتورة المورد بعد الإنجاز.', 'Property finance makes the supplier bill after completion.')}</p>}
         {steps.charge && <Tick label={t('تحميل المستأجر التكلفة', 'Charge the tenant')}
           description={chargeReady ? t('يُضاف المبلغ المفوتر على عقد المستأجر.', 'The billed amount is added to the tenant’s lease.') : t('أصدر فاتورة المورد أولًا؛ يُحمَّل المستأجر المبلغ المفوتر.', 'Make the supplier bill first; the tenant is charged the billed amount.')}
           checked={chargeReady && f.charge} disabled={!chargeReady} onChange={(charge) => change({ charge })} />}
         {chargeReady && f.charge && <>
           <p className="pm-standard__note">{t('حتى ما فُوتر على الطلب', 'Up to what was billed on this repair')}: <bdi>{sar(chargeMax, isAr)}</bdi>. {t('يصبح مستحقاً على العقد ويعود إلى حساب الملاك.', 'Becomes a due on the lease and pays back the owners’ account.')}</p>
           <PmMoneyField label={t('المبلغ على المستأجر', 'Amount charged to the tenant')} value={f.chargeAmount} onChange={(chargeAmount: string) => change({ chargeAmount })} required
-            validate={(value: string) => pmValidNumber(value, 2, 99999999999999n) ? undefined : t('اكتب المبلغ بالريال بدقة هللة.', 'Write the SAR amount with halala precision.')} />
+            validate={(value: string) => !pmValidNumber(value, 2, 99999999999999n) ? t('اكتب المبلغ بالريال بدقة هللة.', 'Write the SAR amount with halala precision.') : Number(value.replace(/,/g, '')) > chargeMax ? t('لا يزيد على ما فُوتر على الطلب.', 'No more than what was billed on this repair.') : undefined} />
         </>}
       </fieldset>
     </StandardForm>

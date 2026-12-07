@@ -156,7 +156,7 @@ export function AgreementRecord({id,onClose,onChanged,onUnavailable}:{onUnavaila
   {key:'starts',label:t('تبدأ','Starts'),...dayFigure(row.starts_on,language)},
   {key:'ends',label:t('تنتهي','Ends'),...(row.ends_on?dayFigure(row.ends_on,language):{value:t('مفتوحة','Open-ended')})},
   {key:'fee',label:t('الأتعاب الآن','Fee now'),value:inForce?fee(inForce):undefined,hint:inForce?(inForce.vat_percent===null?t('الضريبة غير محددة','VAT not set'):t('الضريبة','VAT')+' '+percent(inForce.vat_percent,isAr)):notInForce,kind:'text'},
-  {key:'authority',label:t('تفويض المكتب الآن','Office authority now'),value:inForce?(powers.length?powers.join(' · '):t('لا تفويض','None')):undefined,hint:inForce?t('من شروط','Terms of')+' '+dayFigure(inForce.effective_from,language).value:notInForce,kind:'text'}]:[];
+  {key:'authority',label:t('تفويض المكتب الآن','Office authority now'),value:inForce?(powers.length?powers.join(' · '):t('لا تفويض','None')):undefined,hint:inForce?t('من شروط','Terms of')+' '+dayText(inForce.effective_from,language):notInForce,kind:'text'}]:[];
  return <TaskPage title={row?String(row.number):t('الاتفاقية','Agreement')} onClose={onClose} primary={main}>
  <div className="pm-standard"><ReadState read={readView}>{row&&<div className="pm-record">{pendingTerms&&<Button tone="secondary" onClick={()=>{capture();setTask('terms');}}>{t('التحقق من الشروط السابقة','Check the earlier terms')}</Button>}{pendingActions.map(([action,target])=><Button key={action+':'+target} tone="secondary" onClick={()=>open(action as AgreementAction,t('التحقق من الإجراء السابق','Check the earlier action'),target||undefined)}>{t('التحقق من الإجراء السابق','Check the earlier action')}</Button>)}
  <KeyFigures label={t('أرقام الاتفاقية','Agreement figures')} items={figures}/>
@@ -189,6 +189,8 @@ function LegalReviewCard({review,row,onEvidence}:{review:ReturnType<typeof usePm
  const {t}=usePmText();
  return <PmCard title={t('مراجعة الشؤون القانونية','Legal review')}><ReadState read={review}>{review.data&&<>{!review.data.handoffs.length&&<p>{t('لم تُرسل إلى الشؤون القانونية. المراجعة اختيارية؛ إن أُرسلت، ينتظر التفعيل ردها على النسخة نفسها وشروطها.','Not sent to Legal. Review is optional; once sent, activation waits for its answer on that same version and its terms.')}</p>}<AgreementLegalReviews review={review.data} onEvidence={onEvidence}/>{String(review.data.version)!==String(row.version??'')&&<p>{t('النسخة الحالية','Current version')}: <bdi>{review.data.version}</bdi></p>}</>}</ReadState></PmCard>;
 }
+/** A day in a sentence without its weekday, «1 يناير», with the year when it is not this year (BW-P13P-02). */
+function dayText(day:unknown,language:'ar'|'en'):string{const full=pmDay(day,language),parts=full.split(' ');return full!=='—'&&parts.length>=3?parts.slice(1).join(' '):full;}
 /** A day as a box value, «15 نوفمبر», with its weekday and year as the hint (KeyFigure: keep dates short on a phone). */
 function dayFigure(day:unknown,language:'ar'|'en'):{value:string|undefined;hint?:string}{
  const full=pmDay(day,language);if(full==='—')return {value:undefined};

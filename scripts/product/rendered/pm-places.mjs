@@ -105,8 +105,11 @@ async function todayAsOf(page, width, lang, wait = false) {
     if (wait) await text(page).first().waitFor();
     return text(page).count();
   }
+  // On a phone the time sits in Today's ⓘ: count the page as it stands, then the sheet, so the not-shown checks still
+  // cover the whole page (RV-P13P-1) and the shown check needs the time inside the sheet.
+  const onPage = await text(page).count();
   const help = page.getByRole('button', { name: t('About Today', 'شرح اليوم'), exact: true });
-  if (!(await help.count())) return 0;
+  if (!(await help.count())) return onPage;
   await help.first().click();
   const sheet = page.getByRole('dialog', { name: t('Today', 'اليوم'), exact: true });
   await sheet.waitFor();
@@ -114,7 +117,7 @@ async function todayAsOf(page, width, lang, wait = false) {
   const shown = await text(sheet).count();
   await page.keyboard.press('Escape');
   await sheet.waitFor({ state: 'hidden' });
-  return shown;
+  return onPage + shown;
 }
 
 const here = (page) => page.evaluate(() => window.location.pathname + window.location.search + window.location.hash);

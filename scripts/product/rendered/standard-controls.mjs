@@ -35,7 +35,8 @@
  *   - an actions menu with nothing in it draws nothing (P13.S1.8);
  *   - the key-figure boxes are at most 88 px tall, four in one row on a computer and two per row on a phone, their text
  *     shown whole (P13.S3.2); on a list they are its filter, pressed while on (P13.S3.4): the list follows, the count
- *     stays out of sight while the pressed box alone says how many and shows once a chip narrows further (P13.S2.2),
+ *     stays out of sight while a pressed counting box alone says how many and shows once a chip narrows further
+ *     (P13.S2.2), while a pressed amount box («متأخرة (ريال)») leaves it in view,
  *     no chip repeats the box, «مسح الكل» clears a box and a chip together, and pressing the box again releases it;
  *     plain boxes elsewhere are not buttons;
  *   cards (P13, owner approved 7 Dec 2026)
@@ -702,8 +703,8 @@ async function checkLongRow(browser, width, height, lang) {
 
 // ---- Figures (P13) --------------------------------------------------------------------------------------------------
 const FIGURE_WORDS = {
-  ar: { switch: 'عرض الأملاك', units: 'كل الوحدات', buildings: 'المباني', unitFigures: 'أرقام الوحدات', buildingFigures: 'أرقام المباني', late: 'متأخرة', due: 'مستحقة', visit: 'لديه زيارة', clearAll: 'مسح الكل', menu: 'إجراءات أخرى', next: 'ArrowLeft', previous: 'ArrowRight' },
-  en: { switch: 'Property view', units: 'All units', buildings: 'Buildings', unitFigures: 'Unit figures', buildingFigures: 'Building figures', late: 'Late', due: 'Due', visit: 'Has a visit', clearAll: 'Clear all', menu: 'More actions', next: 'ArrowRight', previous: 'ArrowLeft' },
+  ar: { switch: 'عرض الأملاك', units: 'كل الوحدات', buildings: 'المباني', unitFigures: 'أرقام الوحدات', buildingFigures: 'أرقام المباني', late: 'متأخرة (ريال)', due: 'مستحقة', visit: 'لديه زيارة', clearAll: 'مسح الكل', menu: 'إجراءات أخرى', next: 'ArrowLeft', previous: 'ArrowRight' },
+  en: { switch: 'Property view', units: 'All units', buildings: 'Buildings', unitFigures: 'Unit figures', buildingFigures: 'Building figures', late: 'Late (SAR)', due: 'Due', visit: 'Has a visit', clearAll: 'Clear all', menu: 'More actions', next: 'ArrowRight', previous: 'ArrowLeft' },
 };
 const DANGER = 'rgb(142, 47, 34)';
 
@@ -832,11 +833,11 @@ async function checkFigures(browser, width, height, lang) {
   if (unitBoxes.boxes[0]?.danger[0] !== DANGER) throw new Error(`${label}: the late figure should be in the danger colour, got ${unitBoxes.boxes[0]?.danger[0]}`);
   if (await countMatches(page, label, false) !== 24) throw new Error(`${label}: 24 units expected at start`);
 
-  const box = (name) => page.locator('.standard-key-figure--filter', { has: page.locator('.standard-key-figure__label', { hasText: new RegExp(`^${name}$`) }) });
+  const box = (name) => page.locator('.standard-key-figure--filter', { has: page.locator('.standard-key-figure__label', { hasText: new RegExp(`^${name.replace(/[()]/g, '\\$&')}$`) }) });
   await box(words.late).click();
   if (await box(words.late).getAttribute('aria-pressed') !== 'true') throw new Error(`${label}: the pressed box should show pressed`);
-  // BW A-2 (P13.S2.2): the pressed box already says 5, so the count stays out of sight until something narrows further.
-  if (await countMatches(page, label, false) !== 5) throw new Error(`${label}: «${words.late}» should leave 5 units, its count shown only by the box`);
+  // BW recheck B-1: «متأخرة (ريال)» shows an amount, not how many units it leaves, so its count is drawn.
+  if (await countMatches(page, label, true) !== 5) throw new Error(`${label}: the amount box «${words.late}» should leave 5 units and show the count`);
   if (await page.locator('.standard-list-controls__active').count()) throw new Error(`${label}: a pressed box must not be offered again as a removable chip (P13.S3.4, rule 12)`);
   if (await page.getByRole('button', { name: words.clearAll, exact: true }).count()) throw new Error(`${label}: «${words.clearAll}» shows from two filters, not one`);
   await page.locator('.standard-filter-chip', { hasText: words.visit }).click();
@@ -848,6 +849,7 @@ async function checkFigures(browser, width, height, lang) {
   if (await box(words.late).getAttribute('aria-pressed') !== 'false') throw new Error(`${label}: «${words.clearAll}» should release the box`);
   if (await page.locator('.standard-filter-chip', { hasText: words.visit }).getAttribute('aria-pressed') !== 'false') throw new Error(`${label}: «${words.clearAll}» should release the chip`);
   if (await countMatches(page, label, false) !== 24) throw new Error(`${label}: after «${words.clearAll}» all 24 units and the count out of sight`);
+  // BW A-2 (P13.S2.2): the pressed «مستحقة» box already says 5, so the count stays out of sight until something narrows.
   await box(words.due).click();
   if (await countMatches(page, label, false) !== 5) throw new Error(`${label}: «${words.due}» should leave 5 units, its count shown only by the box`);
   await box(words.due).click();
@@ -877,8 +879,8 @@ const CARD_WORDS = {
   en: { help: 'About The lease', topic: 'The lease', helpText: 'The lease holds', more: 'Show more', all: 'Show all (23)', empty: 'No open repairs', action: 'Request a repair', reason: 'Collection starts once the lease is approved', papers: 'Papers', history: 'History' },
 };
 const STAGE_WORDS = {
-  ar: { label: 'مراحل العقد', check: 'التحقق من الإجراء السابق: اعتماد النسخة', main: 'تسجيل الاستلام', later: ['تسجيل الخروج', 'فحص التسليم'], reasons: ['بعد انتهاء العقد', 'بعد تسجيل الخروج'], waiting: 'تنتظر تسجيل الخروج.' },
-  en: { label: 'Lease stages', check: 'Check the earlier action: approve the version', main: 'Record move-in', later: ['Record move-out', 'Move-out inspection'], reasons: ['After the lease ends', 'After the move-out'], waiting: 'Waits for the move-out.' },
+  ar: { label: 'مراحل العقد', check: 'التحقق من الإجراء السابق: اعتماد النسخة', main: 'تسجيل الاستلام', later: ['تسجيل الخروج', 'فحص التسليم'], reasons: ['بعد انتهاء العقد', 'بعد تسجيل الخروج'], waiting: 'ينتهي العقد في 31 ديسمبر 2027.' },
+  en: { label: 'Lease stages', check: 'Check the earlier action: approve the version', main: 'Record move-in', later: ['Record move-out', 'Move-out inspection'], reasons: ['After the lease ends', 'After the move-out'], waiting: 'The lease ends on 31 December 2027.' },
 };
 
 /** P13.S4.6: the stages of a record as one compact box, every stage with its action, reasons visible. */
@@ -910,6 +912,19 @@ async function checkStages(page, label, lang, phone) {
     const plain = [0, 2].map((index) => shape.rows[index]);
     if (plain.some((row) => !row.oneLine || row.height > 64)) throw new Error(`${label}: a stage of name, status and action should be one line on a computer: ${JSON.stringify(plain)}`);
   }
+  // Every stage's action label sits inside its button and the box; a long one wraps (UI recheck B1, P13.S4.6).
+  const spill = await list.evaluate((box) => {
+    const outer = box.getBoundingClientRect();
+    return [...box.querySelectorAll('.standard-stage-strip__action .standard-button__content')].flatMap((content) => {
+      const button = content.closest('.standard-button').getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(content);
+      const text = range.getBoundingClientRect();
+      const inside = text.left >= button.left - 0.5 && text.right <= button.right + 0.5 && button.left >= outer.left - 0.5 && button.right <= outer.right + 0.5;
+      return inside ? [] : [`«${content.textContent.trim()}» text ${Math.round(text.left)}–${Math.round(text.right)}, button ${Math.round(button.left)}–${Math.round(button.right)}, box ${Math.round(outer.left)}–${Math.round(outer.right)}`];
+    });
+  });
+  if (spill.length) throw new Error(`${label}: a stage's action label spills out of its button or the box: ${spill.join('; ')}`);
   const check = list.getByRole('button', { name: words.check, exact: true });
   if (!await check.isEnabled()) throw new Error(`${label}: a done stage's check of a lost command must stay usable`);
   await check.click();
@@ -1028,9 +1043,9 @@ async function main() {
         await checkList(browser, width, height, lang);
         console.log(`ok list ${width}x${height} ${lang}: title, then ${width < 768 ? 'search over' : 'search opening the line of'} one «تصفية» row (views, separator, quick chips, more filters, the one count, shown only while filtering), a view looks like a chip; no chip offered twice; «مسح الكل» returns to the starting view; search keeps focus${width < 768 ? '; views past three under «المزيد»' : ''}`);
         await checkFigures(browser, width, height, lang);
-        console.log(`ok figures ${width}x${height} ${lang}: a compact view switch ${width < 768 ? 'in' : 'on the line of'} the title row, starting on buildings, run by arrows, Home and End; an empty actions menu draws nothing; key-figure boxes ≤ 88px, ${width < 768 ? 'two' : 'four'} to a row, text whole; as filters they press, leave the count to the box until a chip narrows further, never repeat as a chip, and clear with «مسح الكل»; plain boxes are not buttons`);
+        console.log(`ok figures ${width}x${height} ${lang}: a compact view switch ${width < 768 ? 'in' : 'on the line of'} the title row, starting on buildings, run by arrows, Home and End; an empty actions menu draws nothing; key-figure boxes ≤ 88px, ${width < 768 ? 'two' : 'four'} to a row, text whole; as filters they press, leave the count to a counting box until a chip narrows further (an amount box shows it), never repeat as a chip, and clear with «مسح الكل»; plain boxes are not buttons`);
         const stages = await checkCards(browser, width, height, lang);
-        console.log(`ok cards ${width}x${height} ${lang}: an ⓘ beside the title opens its explanation and returns focus; short lists show five ${width < 768 ? 44 : 40}px rows, «عرض المزيد» opens the rest in place, «عرض الكل (n)» opens the full list with the total once; empty cards are one quiet line with their action, a greyed one keeps its reason; the stages are one ${stages}px box, a row per stage with its action, the current one marked, greyed reasons and waits visible`);
+        console.log(`ok cards ${width}x${height} ${lang}: an ⓘ beside the title opens its explanation and returns focus; short lists show five ${width < 768 ? 44 : 40}px rows, «عرض المزيد» opens the rest in place, «عرض الكل (n)» opens the full list with the total once; empty cards are one quiet line with their action, a greyed one keeps its reason; the stages are one ${stages}px box, a row per stage with its action, the current one marked, greyed reasons and waits visible, every action label inside its button`);
         const row = await checkLongRow(browser, width, height, lang);
         console.log(`ok long row ${width}x${height} ${lang}: ${row.scroll ? `one sideways ${Math.round(row.height)}px line with the end fade` : 'wraps'}; no sideways page scroll`);
       }

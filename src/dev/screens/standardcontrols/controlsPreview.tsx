@@ -218,7 +218,8 @@ function FiguresView() {
               className="preview-controls__figures"
               label={t('أرقام الوحدات', 'Unit figures')}
               items={[
-                { key: 'late', label: t('متأخرة', 'Late'), value: count('late'), tone: 'danger', hint: t('منذ أكثر من 30 يومًا', 'Over 30 days') },
+                // An amount box: pressed, it leaves the count in view, since nothing else says how many rows match.
+                { key: 'late', label: t('متأخرة (ريال)', 'Late (SAR)'), value: '74,400', tone: 'danger', hint: t('منذ أكثر من 30 يومًا', 'Over 30 days') },
                 { key: 'due', label: t('مستحقة', 'Due'), value: count('due') },
                 { key: 'vacant', label: t('شاغرة', 'Vacant'), value: count('vacant') },
                 { key: 'ended', label: t('منتهية', 'Ended'), value: count('ended') },
@@ -238,6 +239,7 @@ function FiguresView() {
               activeFilters={filters}
               onActiveFiltersChange={setFilters}
               outsideFiltersOn={box ? 1 : 0}
+              outsideFigureIsCount={box !== 'late'}
               totalShownElsewhere
               extraFilters={owner ? [{ key: 'owner', label: t('المالك: مالك تجريبي', 'Owner: Sample owner'), onRemove: () => setOwner('') }] : []}
               moreFilters={(
@@ -280,9 +282,9 @@ function CardsView() {
     { key: 'approved', name: t('معتمد', 'Approved'), status: <span>{t('رقم إيجار', 'Ejar number')} <bdi>10428812</bdi></span> },
     { key: 'active', name: t('ساري', 'Active'), status: t('يبدأ 1 يناير 2027', 'Starts 1 January 2027'),
       action: <Button tone="main" onClick={() => setRan('move-in')}>{t('تسجيل الاستلام', 'Record move-in')}</Button> },
-    { key: 'moveout', name: t('الإخلاء', 'Move-out'),
+    { key: 'moveout', name: t('الإخلاء', 'Move-out'), waiting: t('ينتهي العقد في 31 ديسمبر 2027.', 'The lease ends on 31 December 2027.'),
       action: <Button tone="secondary" onClick={() => setRan('move-out')} disabledReason={t('بعد انتهاء العقد', 'After the lease ends')}>{t('تسجيل الخروج', 'Record move-out')}</Button> },
-    { key: 'settlement', name: t('التسوية', 'Settlement'), waiting: t('تنتظر تسجيل الخروج.', 'Waits for the move-out.'),
+    { key: 'settlement', name: t('التسوية', 'Settlement'),
       action: <Button tone="secondary" onClick={() => setRan('inspect')} disabledReason={t('بعد تسجيل الخروج', 'After the move-out')}>{t('فحص التسليم', 'Move-out inspection')}</Button> },
   ];
   return (

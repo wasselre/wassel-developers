@@ -260,3 +260,25 @@
   border-inline-start: 3px solid var(--standard-copper);
   background: var(--standard-cream);
 }
+
+/* A long action («التحقق من الإجراء السابق: …») never spills past its button: the action column may take half the row,
+   so such a label still fits on one line on a computer, and a longer one, or one in the narrow one-column layout,
+   wraps inside its button. */
+@container (min-width: 721px) {
+  .standard-stage-strip-frame--compact .standard-stage-strip__step {
+    grid-template-columns: minmax(160px, 220px) minmax(12rem, 1fr) fit-content(50%);
+  }
+}
+
+.standard-stage-strip-frame--compact .standard-stage-strip__action > *,
+.standard-stage-strip-frame--compact .standard-stage-strip__action .standard-button {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.standard-stage-strip-frame--compact .standard-stage-strip__action .standard-button__content,
+.standard-stage-strip-frame--compact .standard-stage-strip__action .standard-button__result {
+  white-space: normal;
+  text-align: center;
+  text-wrap: balance;
+}

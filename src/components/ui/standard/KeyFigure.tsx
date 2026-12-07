@@ -13,8 +13,8 @@ export interface KeyFigureItem {
   key: string;
   label: string;
   /**
-   * A number, or digits given as text («-1,250»), is drawn with Num so its digits and sign keep their order; a date or a
-   * short status is drawn as given. Leave it undefined while the figure is not known yet: the box shows a quiet «—»,
+   * A number, or text without letters («-1,250», «7/12/2026»), is drawn with Num so its digits and signs keep their
+   * order; a date in words or a short status is drawn as given. Leave it undefined while the figure is not known yet: the box shows a quiet «—»,
    * never a false zero (P13.S3.5).
    */
   value: ReactNode;

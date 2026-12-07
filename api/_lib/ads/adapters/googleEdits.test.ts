@@ -149,6 +149,22 @@ describe('Google campaign edits: reading the campaign', () => {
     ] }] } })).toBe('BUDGET_BELOW_PER_DAY_MINIMUM: Too low. (minimum total: 12.35 SAR) · POLICY_FINDING: Policy. (policy: PUNCTUATION)');
     expect(googleRefusalReason({ error: { message: 'x'.repeat(500) } })).toHaveLength(240);
   });
+
+  it('keeps the cause of an atomic refusal: no knock-on RESOURCE_NOT_FOUND, no repeats, and the field Google names (7 Dec)', () => {
+    // The shape Google answered on TEST on 7 Dec 2026 for a total budget of 3 whole days.
+    const missing = { errorCode: { mutateError: 'RESOURCE_NOT_FOUND' }, message: 'Resource was not found.' };
+    expect(googleRefusalReason({ error: { details: [{ errors: [
+      { errorCode: { campaignError: 'UNKNOWN' }, message: 'The error code is not in this version.',
+        location: { fieldPathElements: [{ fieldName: 'mutate_operations', index: 1 }, { fieldName: 'campaign_operation' }, { fieldName: 'create' }, { fieldName: 'end_date_time' }] } },
+      missing, missing, missing, missing,
+    ] }] } })).toBe('UNKNOWN: The error code is not in this version. (field: end_date_time)');
+    // Only knock-on errors: they are what Google said, once each.
+    expect(googleRefusalReason({ error: { details: [{ errors: [missing, missing] }] } })).toBe('RESOURCE_NOT_FOUND: Resource was not found.');
+    // Policy topics go first; a field name that is not one is left out.
+    expect(googleRefusalReason({ error: { details: [{ errors: [
+      { errorCode: { campaignError: 'UNKNOWN' }, message: 'x', location: { fieldPathElements: [{ fieldName: 'End Date!' }] } },
+    ] }] } })).toBe('UNKNOWN: x');
+  });
 });
 
 describe('Google campaign edits: Change budget', () => {

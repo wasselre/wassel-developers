@@ -1083,23 +1083,31 @@ a campaign on or off. Code: `api/_lib/ads/adapters/google.ts` (Google calls), `a
   `20261207110000_google_ads_create_refusal_reason.sql`, at most 300 characters), in the same one-line form as the
   edits' `google_reason`: `CODE: message`, joined with ` · `. Two extras are kept with the words when Google sends them:
   the smallest total budget for the dates (`BudgetPerDayMinimumErrorDetails.minimumBudgetTotalAmountMicros`, as
-  `(minimum total: 450.00 SAR)`) and the ad-policy topics (`PolicyFindingDetails`, as `(policy: TOPIC)`). The create
-  answer carries it as `google_reason`; the list carries it per refused row.
+  `(minimum total: 450.00 SAR)`) and the ad-policy topics (`PolicyFindingDetails`, as `(policy: TOPIC)`), or else the
+  field Google points at (`location.fieldPathElements`, as `(field: end_date_time)`). In the atomic create one refusal
+  makes every later operation fail with `RESOURCE_NOT_FOUND`; those knock-on errors and repeats are left out (kept only
+  when they are all Google said), so the cause fits in the line. Rows kept earlier on 7 Dec still hold them; the screen
+  skips them the same way, and a last part cut off by the 240-character cap. The create answer carries it as
+  `google_reason`; the list carries it per refused row.
 - **On screen.** The create form and "Your Google campaigns" say it in plain words in English and Arabic where Wassel
   knows the code (`BUDGET_BELOW_PER_DAY_MINIMUM`, `DURATION_TOO_LONG_FOR_TOTAL_BUDGET`, `CANNOT_SET_DATE_TO_PAST`,
   `START_DATE_AFTER_END_DATE`, the two whole-day codes, the too-far and too-early date codes,
   `DUPLICATE_CAMPAIGN_NAME`, `CAMPAIGN_BUDGET_PERIOD_NOT_AVAILABLE`, `MONEY_AMOUNT_LESS_THAN_CURRENCY_MINIMUM_CPC`,
-  `POLICY_FINDING`), and show Google's own words otherwise. A refused row with Google's words is marked "Refused by
+  `POLICY_FINDING`, and `UNKNOWN`: Google's code for an error newer than v26, said as a date refusal when it points
+  at a date field), and show Google's own words otherwise. A refused row with Google's words is marked "Refused by
   Google"; one without (refused before 7 Dec, like Campaign E and the fixture, or stopped by Wassel's own egress check
   before sending) is marked "Not created" and says no reason was kept. Neither has actions.
 - **Read after create.** If Google accepted the create but the read that finds the new campaign fails, the row is
   now 'uncertain' (the campaign may exist at Google), not 'refused'.
 - **One create per Wassel campaign.** The create's request key is per Wassel campaign, so a refused Wassel campaign
   can't be sent to Google again; the message says to create a new Wassel campaign to try again.
-- **Total-budget dates in the form.** Google's help says a campaign total budget runs "between 3 and 90 days"
-  (https://support.google.com/google-ads/answer/10486938), and v26 has
+- **Total-budget dates in the form: 4 to 90 whole days.** Google's help says a campaign total budget runs "between 3
+  and 90 days" (https://support.google.com/google-ads/answer/10486938), but Google counts full 24-hour days. Live on
+  TEST on 7 Dec 2026, with the same text and a 500 SAR total budget, 2 and 3 whole days (00:00:00 to 23:59:59, one
+  second short of 72 hours) were refused with `UNKNOWN: The error code is not in this version.` (v26 has no name for
+  the error) and 4 whole days were created paused. The 90-day maximum was not tried live. v26 also has
   `CampaignError.DURATION_TOO_LONG_FOR_TOTAL_BUDGET` and `DateRangeError.CANNOT_SET_DATE_TO_PAST`. Before sending,
   the form counts the whole days the server will send (same narrowing as `schedule()` above,
-  `src/lib/googleAds/schedule.ts`) and refuses fewer than 3 or more than 90 under the End field, and a first day
+  `src/lib/googleAds/schedule.ts`) and refuses fewer than 4 or more than 90 under the End field, and a first day
   before today in Riyadh under the Start field. It shows the whole days under the dates. The server does not refuse
   these itself: a request that skips the form reaches Google, and Google's refusal is kept as above.

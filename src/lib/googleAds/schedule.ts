@@ -5,12 +5,13 @@
  *   2 Dec 2026). Wassel narrows the chosen times to the whole days inside them, as the server does
  *   (api/_lib/ads/adapters/google.ts `schedule`): a start after midnight moves to the next day, an end before
  *   23:59:59 moves back to the day before.
- * - 3 to 90 whole days: "The campaign total budget minimum time period is set to 3 days" and "between 3 and 90 days"
- *   (https://support.google.com/google-ads/answer/10486938); CampaignError.DURATION_TOO_LONG_FOR_TOTAL_BUDGET past
- *   the maximum.
+ * - 4 to 90 whole days. Google's help says "between 3 and 90 days" (https://support.google.com/google-ads/answer/10486938),
+ *   but it counts full days of 24 hours: on TEST on 7 Dec 2026 the same campaign was refused with 2 and with 3 whole
+ *   days (00:00:00 to 23:59:59 is one second short of 72 hours; v26 names the error only "UNKNOWN") and created with 4.
+ *   CampaignError.DURATION_TOO_LONG_FOR_TOTAL_BUDGET past the maximum (90 whole days stay under 90 full days).
  * - No day in the past: DateRangeError.CANNOT_SET_DATE_TO_PAST.
  */
-export const GOOGLE_TOTAL_BUDGET_DAYS = Object.freeze({ min: 3, max: 90 });
+export const GOOGLE_TOTAL_BUDGET_DAYS = Object.freeze({ min: 4, max: 90 });
 
 const DAY_MS = 86_400_000;
 

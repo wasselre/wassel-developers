@@ -145,7 +145,22 @@ function refusalExtra(item: Record<string, unknown>): string {
   const entries = record(details.policyFindingDetails).policyTopicEntries;
   const topics = (Array.isArray(entries) ? entries : []).map(entry => record(entry).topic)
     .filter((topic): topic is string => typeof topic === 'string' && /^[A-Za-z0-9_]{1,60}$/.test(topic));
-  return topics.length ? ` (policy: ${[...new Set(topics)].slice(0, 4).join(', ')})` : '';
+  if (topics.length) return ` (policy: ${[...new Set(topics)].slice(0, 4).join(', ')})`;
+  // The field Google points at (location.fieldPathElements), e.g. end_date_time, when it names one.
+  const path = record(item.location).fieldPathElements;
+  const field = (Array.isArray(path) ? [...path].reverse() : []).map(element => record(element).fieldName)
+    .find((name): name is string => typeof name === 'string' && /^[a-z][a-z0-9_]{0,59}$/.test(name));
+  return field ? ` (field: ${field})` : '';
+}
+
+/**
+ * In an atomic request one refusal makes every later operation that points at it fail with RESOURCE_NOT_FOUND
+ * (live on TEST, 7 Dec 2026). Those knock-on errors and repeats are left out, so the cause fits in the kept line.
+ */
+function causes(parts: string[]): string[] {
+  const unique = [...new Set(parts)];
+  const own = unique.filter(part => !part.startsWith('RESOURCE_NOT_FOUND:'));
+  return own.length ? own : unique;
 }
 
 /** Google's own words for a refusal (its error code and message), short and on one line, for the person to act on. */
@@ -162,7 +177,7 @@ export function googleRefusalReason(body: unknown): string | undefined {
     }
   }
   if (!parts.length && typeof error.message === 'string') parts.push(error.message);
-  const reason = parts.join(' · ').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const reason = causes(parts).join(' · ').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
   return reason ? reason.slice(0, 240) : undefined;
 }
 

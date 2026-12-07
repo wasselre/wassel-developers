@@ -94,7 +94,12 @@ const REFUSALS: Record<string, Pair> = {
  * Google refusal codes Wassel can say in plain words (Google Ads API v26 error enums: CampaignError,
  * CampaignBudgetError, DateRangeError, DateError, PolicyFindingError). Anything else is shown in Google's own words.
  */
-const GOOGLE_CODES: Record<string, (extra: { minimum?: string; topics?: string }) => Pair> = {
+const GOOGLE_CODES: Record<string, (extra: { minimum?: string; topics?: string; field?: string }) => Pair> = {
+  // Google's error is newer than the API version Wassel uses (v26), so v26 has no name for it. Live on 7 Dec 2026 a
+  // total-budget campaign shorter than 4 whole days was refused this way.
+  UNKNOWN: ({ field }) => field === 'start_date_time' || field === 'end_date_time'
+    ? ['لم تقبل Google تاريخي الحملة. مع الميزانية الكاملة تحتاج 4 أيام كاملة على الأقل و90 يوماً على الأكثر.', 'Google didn’t accept the campaign’s dates. With a total budget it needs at least 4 whole days and at most 90.']
+    : ['رفضت Google بخطأ أحدث من إصدار Google Ads الذي تستخدمه وصل، فلا اسم له هنا. إن كانت المدة أقل من 4 أيام كاملة فهذا هو السبب غالباً.', 'Google refused with an error newer than the Google Ads version Wassel uses, so it has no name here. If the schedule is under 4 whole days, that is the likely cause.'],
   BUDGET_BELOW_PER_DAY_MINIMUM: ({ minimum }) => minimum
     ? [`الميزانية أقل مما تقبله Google لهذه التواريخ. أقل ميزانية كاملة تقبلها: ${minimum}.`, `The budget is below what Google takes for these dates. The smallest total budget it takes: ${minimum}.`]
     : ['الميزانية أقل مما تقبله Google لهذه التواريخ. اختر ميزانية أعلى.', 'The budget is below what Google takes for these dates. Choose a higher budget.'],
@@ -122,13 +127,19 @@ const GOOGLE_CODES: Record<string, (extra: { minimum?: string; topics?: string }
 export function googleReasonText(reason: string, ar: boolean): string {
   const said: string[] = [];
   const raw: string[] = [];
-  for (const part of reason.split(' · ').map(item => item.trim()).filter(Boolean)) {
+  // Repeats, the knock-on RESOURCE_NOT_FOUND errors of an atomic request, and a last part the 240-character cap cut
+  // off are left out when Google gave another cause (rows kept before 7 Dec's clean-up on the server still have them).
+  const all = [...new Set(reason.split(' · ').map(item => item.trim()).filter(Boolean))];
+  const whole = all.filter(part => /^[A-Z][A-Z0-9_]{2,}:/.test(part) || all.length === 1);
+  const own = whole.filter(part => !part.startsWith('RESOURCE_NOT_FOUND:'));
+  for (const part of own.length ? own : whole.length ? whole : all) {
     const code = /^([A-Z][A-Z0-9_]{2,}):/.exec(part)?.[1];
     const explain = code && Object.prototype.hasOwnProperty.call(GOOGLE_CODES, code) ? GOOGLE_CODES[code] : undefined;
     if (!explain) { raw.push(part); continue; }
     const minimum = /\(minimum total: (\d+(?:\.\d+)?)(?: ([A-Z]{3}))?\)/.exec(part);
     const topics = /\(policy: ([A-Za-z0-9_, ]+)\)/.exec(part)?.[1];
-    const pair = explain({ minimum: minimum ? `${minimum[1]}${minimum[2] ? ` ${minimum[2]}` : ''}` : undefined, topics });
+    const field = /\(field: ([a-z][a-z0-9_]*)\)/.exec(part)?.[1];
+    const pair = explain({ minimum: minimum ? `${minimum[1]}${minimum[2] ? ` ${minimum[2]}` : ''}` : undefined, topics, field });
     const text = ar ? pair[0] : pair[1];
     if (!said.includes(text)) said.push(text);
   }

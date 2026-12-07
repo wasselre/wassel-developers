@@ -11,7 +11,8 @@ describe('Google total-budget dates', () => {
     expect(googleWholeDays('2026-12-31 00:00:00', '2027-01-01 23:59:59')).toEqual({ first: '2026-12-31', last: '2027-01-01', days: 2 });
     // No whole day inside the times.
     expect(googleWholeDays('2026-12-10 10:00:00', '2026-12-11 09:00:00').days).toBe(0);
-    expect(GOOGLE_TOTAL_BUDGET_DAYS).toEqual({ min: 3, max: 90 });
+    // 4, not the 3 in Google's help: on TEST on 7 Dec 2026 Google refused 3 whole days and created 4.
+    expect(GOOGLE_TOTAL_BUDGET_DAYS).toEqual({ min: 4, max: 90 });
   });
 
   it('reads today in Riyadh, three hours ahead of UTC', () => {

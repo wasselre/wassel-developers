@@ -436,14 +436,46 @@ describe('Google campaign screen', () => {
     }
   });
 
-  it('checks Google’s total-budget dates before sending: no past start, 3 to 90 whole days (7 Dec)', async () => {
+  it('says Google’s nameless date refusal in plain words, without the knock-on errors kept before the clean-up (7 Dec)', async () => {
+    const missing = 'RESOURCE_NOT_FOUND: Resource was not found.';
+    // As kept on TEST on 7 Dec 2026 before the server dropped knock-on errors: repeats, cut off at 240 characters.
+    const kept = ['UNKNOWN: The error code is not in this version.', ...Array(6).fill(missing)].join(' · ').slice(0, 240);
+    expect(kept.endsWith(missing)).toBe(false);
+    const f = fixture();
+    const data = view();
+    data.campaigns = [
+      { ...data.campaigns[0]!, external_id: null as unknown as string, status: 'refused', ends_at: '2026-12-12T20:59:59Z', hold: null, google_reason: kept },
+      { ...data.campaigns[0]!, external_id: null as unknown as string, campaign_id: '00000000-0000-4000-8000-000000000002', status: 'refused', ends_at: '2026-12-12T20:59:59Z', hold: null,
+        google_reason: 'UNKNOWN: The error code is not in this version. (field: end_date_time)' },
+      { ...data.campaigns[0]!, external_id: null as unknown as string, campaign_id: '00000000-0000-4000-8000-000000000003', status: 'refused', ends_at: '2026-12-12T20:59:59Z', hold: null,
+        google_reason: missing },
+    ];
+    f.api.campaigns = vi.fn(async () => data);
+    flags.ar = false;
+    const renderer = await render(f.api);
+    const notes = renderer.root.findAllByProps({ 'data-testid': 'google-refused-reason' }).map(node => textOf(node as unknown as Node));
+    expect(notes).toEqual([
+      'Google refused with an error newer than the Google Ads version Wassel uses, so it has no name here. If the schedule is under 4 whole days, that is the likely cause.',
+      'Google didn’t accept the campaign’s dates. With a total budget it needs at least 4 whole days and at most 90.',
+      // Only a knock-on error: Google's words stay, since nothing else was said.
+      `Google’s reason: ${missing}`,
+    ]);
+    expect(all(renderer)).not.toContain('RESOURCE_NOT_FOUND: Resource was not found. ·');
+    flags.ar = true;
+    await rerender(renderer, f.api);
+    expect(renderer.root.findAllByProps({ 'data-testid': 'google-refused-reason' }).map(node => textOf(node as unknown as Node))[1])
+      .toBe('لم تقبل Google تاريخي الحملة. مع الميزانية الكاملة تحتاج 4 أيام كاملة على الأقل و90 يوماً على الأكثر.');
+  });
+
+  it('checks Google’s total-budget dates before sending: no past start, 4 to 90 whole days (7 Dec)', async () => {
     // Today is 19 Nov 2026 in Riyadh (beforeEach).
     flags.ar = false;
     const cases: { start: string; end: string; alert: string }[] = [
       { start: '2026-11-18T00:00', end: '2026-11-25T00:00', alert: 'This start is in the past, and Google won’t take it. Choose today or a later day (Riyadh time).' },
-      { start: '2026-11-20T00:00', end: '2026-11-22T00:00', alert: 'With a total budget, Google needs at least 3 whole days, from 12:00 am to 12:00 am Riyadh time. Whole days here: 2.' },
-      // 09:00 to 18:00 holds only the two whole days in between.
-      { start: '2026-11-20T09:00', end: '2026-11-23T18:00', alert: 'Whole days here: 2.' },
+      // 3 whole days: Google refused exactly this on TEST on 7 Dec 2026.
+      { start: '2026-11-20T00:00', end: '2026-11-23T00:00', alert: 'With a total budget, Google needs at least 4 whole days, from 12:00 am to 12:00 am Riyadh time. Whole days here: 3.' },
+      // 09:00 to 18:00 holds only the three whole days in between.
+      { start: '2026-11-20T09:00', end: '2026-11-24T18:00', alert: 'Whole days here: 3.' },
       { start: '2026-11-20T00:00', end: '2027-02-19T00:00', alert: 'With a total budget, Google takes at most 90 days. Whole days here: 91.' },
     ];
     for (const dates of cases) {
@@ -456,18 +488,18 @@ describe('Google campaign screen', () => {
     // Arabic, and the message follows a language switch.
     const f = fixture();
     const renderer = await render(f.api);
-    await fillAndSubmit(renderer, { start: '2026-11-20T00:00', end: '2026-11-22T00:00' });
+    await fillAndSubmit(renderer, { start: '2026-11-20T00:00', end: '2026-11-23T00:00' });
     flags.ar = true;
     await rerender(renderer, f.api);
-    expect(alertsOf(renderer)).toContain('مع الميزانية الكاملة تحتاج Google 3 أيام كاملة على الأقل، من 12:00 ص إلى 12:00 ص بتوقيت الرياض. الأيام الكاملة هنا: 2.');
+    expect(alertsOf(renderer)).toContain('مع الميزانية الكاملة تحتاج Google 4 أيام كاملة على الأقل، من 12:00 ص إلى 12:00 ص بتوقيت الرياض. الأيام الكاملة هنا: 3.');
   });
 
-  it('sends exactly 3 and exactly 90 whole days, and a start today, and shows the whole days first', async () => {
+  it('sends exactly 4 and exactly 90 whole days, and a start today, and shows the whole days first', async () => {
     flags.ar = false;
     for (const dates of [
-      { start: '2026-11-20T00:00', end: '2026-11-23T00:00', days: '(3 days)' },
+      { start: '2026-11-20T00:00', end: '2026-11-24T00:00', days: '(4 days)' },
       { start: '2026-11-20T00:00', end: '2027-02-18T00:00', days: '(90 days)' },
-      { start: '2026-11-19T00:00', end: '2026-11-22T00:00', days: '(3 days)' },
+      { start: '2026-11-19T00:00', end: '2026-11-23T00:00', days: '(4 days)' },
     ]) {
       const f = fixture();
       // The fake answers 'failed' so the form stays open and its whole-days line can be read after sending.
@@ -480,9 +512,9 @@ describe('Google campaign screen', () => {
     const f = fixture();
     f.api.create = vi.fn(async () => ({ state: 'failed' as const }));
     const renderer = await render(f.api);
-    await fillAndSubmit(renderer, { start: '2026-11-20T00:00', end: '2026-11-23T00:00' });
+    await fillAndSubmit(renderer, { start: '2026-11-20T00:00', end: '2026-11-24T00:00' });
     expect(textOf(renderer.root.findByProps({ 'data-testid': 'google-whole-days' }) as unknown as Node))
-      .toBe(`Google runs whole days, Riyadh time: ${formatDate('2026-11-20', new Date(), 'en')} to ${formatDate('2026-11-22', new Date(), 'en')} (3 days). With a total budget, Google takes 3 to 90 days.`);
+      .toBe(`Google runs whole days, Riyadh time: ${formatDate('2026-11-20', new Date(), 'en')} to ${formatDate('2026-11-23', new Date(), 'en')} (4 days). With a total budget, Google takes 4 to 90 whole days.`);
   });
 });
 

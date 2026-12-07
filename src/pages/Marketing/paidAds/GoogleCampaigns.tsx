@@ -415,7 +415,7 @@ function GoogleCampaignForm({ campaigns, api, onClose, onCreated }: {
         {span && span.days > 0 && <div className="app-field full"><small className="app-muted" data-testid="google-whole-days">
           {s.text('تعمل Google أياماً كاملة بتوقيت الرياض: ', 'Google runs whole days, Riyadh time: ')}
           <bdi>{formatDate(span.first, new Date(), s.ar ? 'ar' : 'en')}</bdi>{s.text(' إلى ', ' to ')}<bdi>{formatDate(span.last, new Date(), s.ar ? 'ar' : 'en')}</bdi>
-          {s.text(` (عدد الأيام: ${span.days}). مع الميزانية الكاملة تقبل Google من ${GOOGLE_TOTAL_BUDGET_DAYS.min} إلى ${GOOGLE_TOTAL_BUDGET_DAYS.max} يوماً.`, ` (${span.days} ${span.days === 1 ? 'day' : 'days'}). With a total budget, Google takes ${GOOGLE_TOTAL_BUDGET_DAYS.min} to ${GOOGLE_TOTAL_BUDGET_DAYS.max} days.`)}
+          {s.text(` (عدد الأيام: ${span.days}). مع الميزانية الكاملة تقبل Google من ${GOOGLE_TOTAL_BUDGET_DAYS.min} إلى ${GOOGLE_TOTAL_BUDGET_DAYS.max} يوماً كاملاً.`, ` (${span.days} ${span.days === 1 ? 'day' : 'days'}). With a total budget, Google takes ${GOOGLE_TOTAL_BUDGET_DAYS.min} to ${GOOGLE_TOTAL_BUDGET_DAYS.max} whole days.`)}
         </small></div>}
         <Field full label={s.text('الكلمات المفتاحية، واحدة في كل سطر', 'Keywords, one per line')} error={fieldError('keywords')} hint={s.text(`${textLines(keywords).length}/20`, `${textLines(keywords).length}/20`)}>
           <textarea required aria-label={s.text('الكلمات المفتاحية، واحدة في كل سطر', 'Keywords, one per line')} rows={5} value={keywords} onChange={event => setKeywords(event.target.value)} /></Field>

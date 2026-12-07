@@ -54,7 +54,6 @@
       "configs": ["config/translation.json"],
       "workerLanes": [
         "aiWorker",
-        "balanceProbeLoop",
         "compressPollLoop",
         "conflictWatchdogLoop",
         "documentPollLoop",
@@ -238,7 +237,7 @@
       "apiPrefixes": [],
       "permissionPrefixes": [],
       "configs": [],
-      "workerLanes": ["portalPollLoop", "projectUpdatePollLoop"],
+      "workerLanes": ["projectUpdatePollLoop"],
       "cronJobs": [],
       "files": []
     },
@@ -339,7 +338,7 @@
         { "kind": "inventory", "prefix": "projects." }
       ],
       "configs": [],
-      "workerLanes": ["regaPollLoop"],
+      "workerLanes": [],
       "cronJobs": []
     },
     {

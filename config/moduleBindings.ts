@@ -99,7 +99,6 @@ export const modulesConfig = {
       ],
       "workerLanes": [
         "aiWorker",
-        "balanceProbeLoop",
         "compressPollLoop",
         "conflictWatchdogLoop",
         "documentPollLoop",
@@ -410,7 +409,6 @@ export const modulesConfig = {
       "permissionPrefixes": [],
       "configs": [],
       "workerLanes": [
-        "portalPollLoop",
         "projectUpdatePollLoop"
       ],
       "cronJobs": [],
@@ -581,9 +579,7 @@ export const modulesConfig = {
         }
       ],
       "configs": [],
-      "workerLanes": [
-        "regaPollLoop"
-      ],
+      "workerLanes": [],
       "cronJobs": []
     },
     {

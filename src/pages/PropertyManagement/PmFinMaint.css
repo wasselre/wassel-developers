@@ -19,10 +19,38 @@
 .pmx-counters > div { display:grid; gap:2px; min-width:0; padding:var(--standard-space-16); border:1px solid var(--standard-border-14); border-radius:var(--standard-radius-16); background:var(--standard-white); }
 .pmx-counters dt { font-size:var(--standard-text-14); color:var(--standard-earth); }
 .pmx-counters dd { margin:0; font-size:var(--standard-text-24); font-weight:var(--standard-weight-extra-bold); color:var(--standard-shade); }
-.pmx-counters--late dd { color:var(--standard-danger); }
+.pmx-counters > .pmx-counters--late dd { color:var(--standard-danger); }
 .pmx-toolbar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--standard-space-12); }
 @media (max-width:1099px) { .pmx-stats { grid-template-columns:repeat(2,minmax(0,1fr)); } .pmx-counters { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media (max-width:767px) { .pmx-facts { grid-template-columns:minmax(0,1fr) minmax(0,1fr); } .pmx-counters > div { padding:var(--standard-space-12); } .pmx-counters dd { font-size:var(--standard-text-20); } }
 .pmx-item__amount { font-size:var(--standard-text-18); font-weight:var(--standard-weight-bold); color:var(--standard-shade); }
 .pmx-head { margin-bottom:var(--standard-space-8); }
-.pmx-counters--late { border-color:transparent; background:var(--standard-danger-surface); }
+.pmx-counters > .pmx-counters--late { border-color:transparent; background:var(--standard-danger-surface); }
+/*
+ * Finance and Maintenance forms follow the contract request form's rule (owner decision 7 Dec 2026): no asterisks;
+ * a tinted box is one the save needs, a white box is optional. The required check itself is unchanged.
+ */
+.pmx-form .standard-field__box > label > span[aria-hidden="true"] { display:none; }
+.pmx-form .standard-field__box:has(> label > span[aria-hidden="true"]) { border-color:var(--standard-border-30); background:var(--standard-cream); }
+.pmx-form .standard-field__box:has(> label > span[aria-hidden="true"]):focus-within { background:var(--standard-white); }
+.pmx-form .standard-field__box--error:has(> label > span[aria-hidden="true"]) { border-color:var(--standard-danger); background:var(--standard-white); }
+.pmx-key { display:flex; align-items:center; gap:var(--standard-space-8); margin:0; font-size:var(--standard-text-14); color:var(--standard-earth); }
+.pmx-key__swatch { flex:0 0 auto; width:20px; height:20px; border:1px solid var(--standard-border-30); border-radius:6px; background:var(--standard-cream); }
+.pmx-form:not(:has(.standard-field__box > label > span[aria-hidden="true"])) > .pmx-key { display:none; }
+/* The bill page: titled sections with an icon tile and a 12-column grid, as on the contract request form. */
+.pmx-section { display:grid; gap:var(--standard-space-16); min-width:0; padding:var(--standard-space-16) var(--standard-space-24) var(--standard-space-24); border:1px solid var(--standard-border-14); border-radius:var(--standard-radius-16); background:var(--standard-white); }
+.pmx-section__head { display:flex; align-items:center; gap:var(--standard-space-12); min-width:0; }
+.pmx-section__icon { flex:0 0 40px; display:inline-flex; align-items:center; justify-content:center; width:40px; height:40px; border-radius:var(--standard-radius-12); background:var(--standard-sand); }
+.pmx-section__icon svg { width:20px; height:20px; color:var(--standard-copper); }
+.pmx-section__words { display:grid; gap:2px; min-width:0; }
+.pmx-section__words h2 { margin:0; font-size:var(--standard-text-20); font-weight:var(--standard-weight-bold); color:var(--standard-shade); }
+.pmx-section__words p { margin:0; font-size:var(--standard-text-14); color:var(--standard-earth); }
+.pmx-grid { display:grid; grid-template-columns:repeat(12,minmax(0,1fr)); gap:var(--standard-space-12) var(--standard-space-16); align-items:start; min-width:0; }
+.pmx-grid > * { grid-column:span 4; min-width:0; }
+.pmx-grid > [data-span='3'] { grid-column:span 3; }
+.pmx-grid > [data-span='6'] { grid-column:span 6; }
+.pmx-grid > [data-span='12'] { grid-column:1 / -1; }
+.pmx-page-form { width:100%; max-width:1120px; margin-inline:auto; }
+@media (max-width:767px) { .pmx-section { padding:var(--standard-space-16); } .pmx-grid > *, .pmx-grid > [data-span] { grid-column:1 / -1; } }
+.pmx-form [data-required] .standard-picker-trigger { border-color:var(--standard-border-30); background:var(--standard-cream); }
+.pmx-form [data-required] .standard-picker-trigger:focus-visible, .pmx-form [data-required] .standard-picker-trigger--open { background:var(--standard-white); }

@@ -51,3 +51,9 @@ export function PmHistoryTimeline({events,empty}:{events:Row[];empty:string}){
 export function pmStepsAlong(order:Array<Omit<PmStep,'state'>>,reached:number,stopped=false):PmStep[]{
  return order.map((step,index)=>({...step,state:index<reached?'done':index===reached?(stopped?'stopped':'current'):'todo'}));
 }
+
+/** The key to the tint on Finance and Maintenance forms; hidden by CSS when a form has no box its save needs. */
+export function PmFormKey(){
+ const {t}=usePmText();
+ return <p className="pmx-key"><span className="pmx-key__swatch" aria-hidden="true"/>{t('المربعات الملوّنة مطلوبة للحفظ، والبيضاء اختيارية.','Tinted boxes are needed to save; white boxes are optional.')}</p>;
+}

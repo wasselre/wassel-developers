@@ -94,7 +94,7 @@ async function run(browser, origin, width, height, lang) {
   // Collections (P13): one header row, four key-figure boxes that are the list's filters, the other statuses as views
   // with their counts, zero included (three views and «المزيد» on a phone, P6.1).
   await open('section=rent');
-  const header = page.locator('.pm-money__head');
+  const header = page.locator('.standard-page-top');
   check(await header.getByRole('heading', { name: ar ? 'التحصيل' : 'Collections' }).isVisible(), `${label}: Collections has no title in its header row`);
   check(await header.getByRole('tab', { name: ar ? 'العقود والتحصيل' : 'Leases and collections' }).getAttribute('aria-selected') === 'true', `${label}: the view switch is not in the header row`);
   check(await header.getByRole('button', { name: ar ? 'تحديث' : 'Refresh' }).isVisible(), `${label}: no refresh icon in the header row`);

@@ -386,12 +386,15 @@ async function openMonthClose(page, origin, width, lang, query = '', via = proce
       if (await page.getByRole('tab').count() !== 5) throw new Error(`pm-finance-tabs-${width}-${lang}: PM-FINANCE-TABS-1 expected the overview and four sections`);
       for (const name of names) if (await page.getByRole('tab', { name, exact: true }).count() !== 1) throw new Error(`pm-finance-tabs-${width}-${lang}: PM-FINANCE-TABS-1 no «${name}» tab`);
       if (await page.getByRole('tab', { name: names[0], exact: true }).getAttribute('aria-selected') !== 'true') throw new Error(`pm-finance-tabs-${width}-${lang}: PM-FINANCE-TABS-1 does not open on «${names[0]}»`);
-      if (await page.locator('.pm-money__head').getByRole('tablist').count() !== 1) throw new Error(`pm-finance-tabs-${width}-${lang}: PM-FINANCE-TABS-1 the view switch is not in the header row`);
+      if (await page.locator('.standard-page-top').getByRole('tablist').count() !== 1) throw new Error(`pm-finance-tabs-${width}-${lang}: PM-FINANCE-TABS-1 the view switch is not in the header row`);
     }
-    // On a phone the page's other actions sit behind «إجراءات أخرى» / More actions.
+    // The page's other actions are «إجراءات أخرى» / More actions menu items (P13.S1.2), on a phone in the bottom bar.
     const action = page.getByRole('button', { name: w('Close a month', 'إقفال شهر'), exact: true });
-    if (!await action.first().isVisible()) await page.getByRole('button', { name: w('More actions', 'إجراءات أخرى'), exact: true }).click();
-    await action.last().click();
+    if (await action.first().isVisible()) await action.first().click();
+    else {
+      await page.getByRole('button', { name: w('More actions', 'إجراءات أخرى'), exact: true }).last().click();
+      await page.getByRole('menuitem', { name: w('Close a month', 'إقفال شهر'), exact: true }).click();
+    }
     await task(page).getByRole('heading', { name: w('Close a month', 'إقفال شهر'), exact: true }).waitFor();
   }
   await task(page).getByRole('list', { name: w('Month close stages', 'مراحل إقفال الشهر'), exact: true }).waitFor();

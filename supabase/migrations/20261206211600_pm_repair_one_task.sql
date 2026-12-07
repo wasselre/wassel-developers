@@ -122,11 +122,14 @@ BEGIN
     bill_ := public.app_pm_maintenance_action('bill_from_request', jsonb_strip_nulls(jsonb_build_object('id', r.id,
       'amount', p->'bill'->>'amount', 'bill_date', p->'bill'->>'bill_date', 'number', p->'bill'->>'number')));
     bill_id := (bill_->>'bill_id')::uuid;
-    IF coalesce((p->'bill'->>'post')::boolean, false) THEN
+    -- A bill someone else made meanwhile is used, never a second one, and it is neither posted nor paid on this
+    -- save's older read: the result says so and the person decides on it in Property finance.
+    IF coalesce((bill_->>'repeated')::boolean, false) THEN NULL;
+    ELSIF coalesce((p->'bill'->>'post')::boolean, false) THEN
       SELECT status INTO st FROM public.app_pm_bills WHERE id = bill_id;
       IF st = 'draft' THEN PERFORM public.app_pm_finance_action('bill_post', jsonb_build_object('id', bill_id)); END IF;
     END IF;
-    IF jsonb_typeof(p->'bill'->'pay') = 'object' THEN
+    IF jsonb_typeof(p->'bill'->'pay') = 'object' AND NOT coalesce((bill_->>'repeated')::boolean, false) THEN
       PERFORM public.app_pm_finance_action('bill_pay', jsonb_strip_nulls(jsonb_build_object('id', bill_id,
         'amount', p->'bill'->'pay'->>'amount', 'paid_on', p->'bill'->'pay'->>'paid_on', 'reference', p->'bill'->'pay'->>'reference',
         'request_id', key_)));
@@ -139,7 +142,9 @@ BEGIN
   END IF;
 
   SELECT jsonb_build_object('ok', true, 'id', r.id, 'status', z.status, 'bill_id', bill_id,
-      'bill_status', (SELECT b.status FROM public.app_pm_bills b WHERE b.id = bill_id), 'due_id', charge_->>'due_id')
+      'bill_status', (SELECT b.status FROM public.app_pm_bills b WHERE b.id = bill_id),
+      'bill_amount', (SELECT b.amount FROM public.app_pm_bills b WHERE b.id = bill_id),
+      'bill_repeated', coalesce((bill_->>'repeated')::boolean, false), 'due_id', charge_->>'due_id')
     INTO out_ FROM public.app_pm_requests z WHERE z.id = r.id;
   PERFORM app_private.pm_log('request', r.id, 'repair_finished', r.pm_unit_id, out_, NULL, 'app', key_);
   RETURN out_ || jsonb_build_object('repeated', false);

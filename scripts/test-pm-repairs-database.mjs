@@ -318,4 +318,16 @@ await check('R14 the office limit is read before saving, only by someone who may
   assert.equal(await refusal(U.leasing, 'app_pm_repair_limit', S.n3), 'permission_required');
   assert.equal(await refusal(U.boss, 'app_pm_repair_limit', uuid(999)), 'unit_not_found');
 });
+await check('R15 a bill someone else made meanwhile is used, never a second one, and neither posted nor paid on the older read; the result says so', async () => {
+  const one = await call(U.boss, 'app_pm_repair_report', report({ request_key: 'r15-the-job', contractor_party_id: S.supplier, cost_bearer: 'owner', quote: { amount: '800', scope: 'Replace the tap' }, approve: 'office' }));
+  const pic = await photo(U.boss);
+  // A colleague completes the repair and leaves its supplier bill as a draft.
+  const first = await call(U.boss, 'app_pm_repair_finish', { id: one.id, request_key: 'r15-colleague', photos: [pic], note: 'Tap replaced', bill: { post: false } });
+  assert.deepEqual([first.bill_status, first.bill_repeated], ['draft', false]);
+  // A save opened before that asks to make, post and pay the bill: the colleague's draft is used and left as it is.
+  const late = await call(U.boss, 'app_pm_repair_finish', { id: one.id, request_key: 'r15-late', bill: { post: true, pay: { amount: '800' } } });
+  assert.deepEqual([late.bill_id, late.bill_repeated, late.bill_status, Number(late.bill_amount)], [first.bill_id, true, 'draft', 800]);
+  assert.equal(await scalar(`select count(*)::int from app_pm_bills where request_id = $1 and status <> 'cancelled'`, [one.id]), 1, 'one bill');
+  assert.equal(await scalar(`select count(*)::int from app_pm_bill_payments where bill_id = $1`, [first.bill_id]), 0, 'not paid');
+});
 console.log(`${passed} pm repairs checks passed`);

@@ -210,6 +210,19 @@ Recorded owner decision, 6 December 2026 (Property Management study of Osool, ow
 | P12.1 | A client's stage is shown as a five-step bar (جديد، مهتم، موعد، زيارة، حجز) with the current step in bold. |
 | P12.2 | Stages beyond the bar (تمويل، الإفراغ، مغلق) replace the bar with a chip. |
 
+### P13 Use of space (owner UI rule 16)
+| Rule | |
+|---|---|
+| P13.1 | A computer screen shows enough boxes, columns and information, and a little information never takes a lot of space: at 1366 × 900 the first screen of a record shows what it is, its key numbers and the start of its main list or next step. |
+| P13.2 | A record page lays its cards on the card board, several per row in different sizes (today `PmCard` sizes small, medium, wide and full on `pm-standard--board`, `src/pages/PropertyManagement/standardPm.tsx`): side cards (details, owners, papers, history) sit beside the main ones (next step, schedule, actions), one column on a phone, and P6.5 still applies. |
+| P13.3 | Key numbers are boxes in rows of four on a computer and two on a phone, each a number with its label (L3.1 stays for home counters), and a few facts are never stretched across a full-width card with half of it empty. |
+| P13.4 | An item-card grid fills its width with cards of at least 300 px and a 16 px gap (`repeat(auto-fill, minmax(300px, 1fr))`: three per row at about 1024 px of content, one on a phone), and a phone list card is at most 200 px tall (P10.1). |
+| P13.5 | A page or record header is one row: title and status, the main button (P1.2) and the rest in one actions menu (P1.5, owner UI rule 11), with refresh as a quiet icon button and no button alone on its own row. |
+| P13.6 | A computer table row is 56–64 px under a one-line header of 40–44 px, status is a chip in its column and never an extra line under every row, and there is one row per period or item, with any split shown on expand. |
+| P13.7 | Sibling cards are 16 px apart, and the content column is at most 1280 px wide. |
+
+Recorded owner decision, 7 December 2026 (owner UI rule 16): P13 added. After comparing Osool's lease page with Wassel's «تحصيل العقد» page at the same computer size, the owner said: "we still have this problem of not showing enough boxes, columns, and info. Little information takes so much space", and "It should not waste spaces … This should be part of the design standard." P13 writes down two approvals of his from 6 December 2026 that had not reached this document: the compact-cards walkthrough (several cards per row in different sizes, side cards) and the Osool measurements (grid and cards per row, cards, lists and tables, records; proposals 6, 7 and 8), which give its numbers. Earlier rules stand where P13 is silent.
+
 ## 4. Layouts by unit type (L)
 
 ### L1 List (clients, units, payments, requests, files)
@@ -340,6 +353,7 @@ line below fails. Each rejection cites the rule number.
 | 18 | Icons | An emoji; an icon-only button without a label | B5.3, B5.2 |
 | 19 | Elements | A clickable `<div>`; an input without a `<label>` | A2, P7.7 |
 | 20 | Try | A salesperson cannot do the screen's main job on their own phone without help | (salesperson try) |
+| 21 | Use of space | At 1366 × 900 the first screen lacks the key numbers or the start of the main list or next step; a card half empty; a button alone on its own row; a line repeated | P13.1, P13.3, P13.5 |
 
 ## 10. Keeping it from drifting: proposed automatic checks (proposal only, not added anywhere)
 

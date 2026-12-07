@@ -25,13 +25,8 @@
 .pm-repairs-list__title > :last-child:not(h1) { margin-inline-start:auto; }
 .pm-repairs-list__title > .standard-help-button { margin-inline-start:0; }
 .pm-repairs-list__line { display:flex; flex-wrap:wrap; align-items:center; gap:var(--standard-space-8); margin:0; font-size:var(--standard-text-14); color:var(--standard-shade); }
-/* P13 repair record (owner, 7 Dec 2026): one head row, the key figures, then a main and a side column from 1200 px. */
+/* P13 repair record (owner, 7 Dec 2026): the key figures, then a main and a side column from 1200 px. */
 .pm-repair-record { display:flex; flex-direction:column; gap:var(--standard-space-16); }
-.pm-repair-record__head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--standard-space-8) var(--standard-space-16); }
-.pm-repair-record__name { display:flex; flex-wrap:wrap; align-items:center; gap:var(--standard-space-8); min-width:0; }
-.pm-repair-record__name h2 { margin:0; font-size:var(--standard-text-20); font-weight:var(--standard-weight-extra-bold); overflow-wrap:anywhere; }
-.pm-repair-record__place { font-size:var(--standard-text-14); }
-.pm-repair-record__tools { display:flex; flex-wrap:wrap; align-items:center; gap:var(--standard-space-8); margin-inline-start:auto; }
 .pm-repair-record__cols { display:grid; gap:var(--standard-space-16); align-items:start; }
 .pm-repair-record__main, .pm-repair-record__side { display:flex; flex-direction:column; gap:var(--standard-space-16); min-width:0; }
 .pm-repair-record__facts { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:var(--standard-space-8) var(--standard-space-16); margin:0; }

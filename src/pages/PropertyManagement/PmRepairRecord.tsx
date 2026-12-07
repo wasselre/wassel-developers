@@ -26,15 +26,12 @@ import {PmRepairBillDecision} from './PmRepairBillDecision';
 import {PmRepairHandoffs} from './PmRepairHandoffs';
 import {HandoffEvidenceTask} from './HandoffEvidenceTask';
 import {RepairApproval,RepairFigures,RepairStageStrip} from './repairs/RepairApproval';
-import {ActionsMenu} from '@/components/ui/standard/ActionsMenu';
-import {IconButton} from '@/components/ui/standard/Button';
-import {RefreshCw} from 'lucide-react';
 import {REQUEST_STATUS,URGENCY} from '@/lib/propertyManagement/labels';
 import {repairStage,REPAIR_STAGE_WORDS} from './repairs/repairStage';
 import './repairs/repairs.css';
 import {RepairLog} from './repairs/RepairLog';
 import {RepairFinishTask} from './repairs/RepairFinishTask';
-import {PmRepairPlace,PmRepairRequestFacts} from './PmRepairFacts';
+import {PmRepairRequestFacts} from './PmRepairFacts';
 interface Entry{id:string;kind:PmRepairCommand|'evidence';target?:string;handoff?:Handoff}
 const SHORT:PmRepairCommand[]=['quote_office','quote_owner','quote_emergency','quote_reject','schedule','complete','close','reopen','cancel'];
 const ROUTE:PmRepairCommand[]=['send_buying','send_cost','withdraw','warranty_open','warranty_answer','warranty_close','charge_tenant'];
@@ -51,12 +48,15 @@ export function PmRepairRecord({id,contractors,onClose,onChanged,onUnavailable}:
  // «إنهاء وفوترة» stays in view for anyone who may do any of its parts (owner rule 3), greyed with the reason when this stage has nothing for it.
  const can=(row?.can??{}) as Row,finishShown=!!row&&(!!can.complete||!!can.manage||!!can.bill||!!routing?.can.charge),finishWhy=!row||finishing?undefined:row.status==='cancelled'?t('الطلب ملغى.','The repair is cancelled.'):((row.quotes??[]) as Row[]).some(q=>q.status==='submitted')?t('اعتمد العرض أولًا.','Approve the quote first.'):!can.bill&&['completed','closed'].includes(String(row.status))&&pmRepairBills(row).left>0?t('تُصدر مالية الأملاك فاتورة المورد.','Property finance makes the supplier bill.'):!can.complete&&!['completed','closed'].includes(String(row.status))?t('يُسجّل المكلَّف أو فريق الصيانة الإنجاز أولًا.','The assignee or the maintenance team records completion first.'):t('لا شيء متبقٍّ للإنهاء أو الفوترة.','Nothing is left to finish or bill.');
  const stage=row?repairStage(row):null,stageChip=row&&stage?{label:stage==='done'||stage==='cancelled'?word(REQUEST_STATUS,String(row.status),isAr):t(...REPAIR_STAGE_WORDS[stage]),tone:stage==='done'?'success' as const:stage==='owner'||stage==='quoted'?'sand' as const:'quiet' as const}:null;
- const refreshButton=<IconButton label={t('تحديث','Refresh')} icon={<RefreshCw aria-hidden="true"/>} aria-busy={refresh.busy||read.loading||route.loading||undefined} disabled={refresh.busy||read.loading||route.loading} onClick={()=>{void retry().catch(()=>undefined);}}/>;
- // P13.S1 (owner, 7 Dec 2026): one row under the task's title for the repair's name, its stage and urgency tags and its
- // place, then ≤1 secondary («إنهاء وفوترة», greyed with its reason) and every other command in «إجراءات أخرى».
- const head=row&&<div className="pm-repair-record__head"><div className="pm-repair-record__name"><h2>{String(row.title??t('طلب صيانة','Repair request'))}</h2>{stageChip&&<StatusChip tone={stageChip.tone}>{stageChip.label}</StatusChip>}<StatusChip tone={row.urgency==='emergency'?'danger':row.urgency==='high'?'sand':'quiet'}>{word(URGENCY,String(row.urgency),isAr)}</StatusChip><span className="pm-repair-record__place"><PmRepairPlace row={row}/></span></div><div className="pm-repair-record__tools">{refreshButton}{finishShown&&!finishing&&<Button tone="secondary" disabledReason={blocked||finishWhy}>{t(...PM_REPAIR_WORDS.finish)}</Button>}<ActionsMenu items={commands.map(kind=>({key:kind,label:t(...PM_REPAIR_WORDS[kind]),onClick:()=>create(kind),disabledReason:blocked}))}/></div></div>;
+ // P13.S1 (owner, 7 Dec 2026): TaskPage's one header row: the repair's name with its kind, the stage and urgency tags,
+ // the one main button, «إنهاء وفوترة» as the one secondary (greyed with its reason) and every other command in
+ // «إجراءات أخرى», with «تحديث» last until TaskPage has its refresh slot. Every tag is said in the request card too.
+ const reading=refresh.busy||read.loading||route.loading,urgencyTone=row?.urgency==='emergency'?'danger' as const:row?.urgency==='high'?'sand' as const:'quiet' as const;
+ const tags=row&&stageChip?[{key:'stage',label:stageChip.label,tone:stageChip.tone},{key:'urgency',label:word(URGENCY,String(row.urgency),isAr),tone:urgencyTone}]:[];
+ const menu=[...commands.map(kind=>({key:kind,label:t(...PM_REPAIR_WORDS[kind]),onClick:()=>create(kind),disabledReason:blocked})),{key:'refresh',label:t('تحديث','Refresh'),disabledReason:reading?t('انتظر القراءة الحالية.','Wait for the current read.'):undefined,onClick:()=>{void retry().catch(()=>undefined);}}];
+ const secondaryButton=finishShown&&!finishing&&!entry?{label:t(...PM_REPAIR_WORDS.finish),disabledReason:blocked||finishWhy,onClick:()=>undefined}:undefined;
  const notes=<>{blocked&&<p className="pm-repairs-list__line" role="status">{blocked}</p>}{notice&&<p className="pm-repairs-list__line" role="status">{notice}</p>}{read.error&&row&&<RevealedFailureBanner placement="in-place" message={read.error+t(' آخر قراءة ظاهرة.',' The last read is shown.')} attempt={1} onRetry={retry}/>} {route.error&&<RevealedFailureBanner placement="in-place" message={route.error+(routing?t(' آخر قراءة ظاهرة.',' The last read is shown.'):'')} attempt={1} onRetry={retry}/>}{refresh.error&&!read.error&&!route.error&&<RevealedFailureBanner placement="in-place" message={refresh.error+t(' آخر قراءة ظاهرة.',' The last read is shown.')} attempt={refresh.attempt} onRetry={retry}/>}</>;
- return <><TaskPage title={t('تفاصيل طلب الصيانة','Repair details')} onClose={onClose} primary={primary&&!entry?{label:t(...PM_REPAIR_WORDS[primary]),disabledReason:blocked,onClick:()=>create(primary)}:undefined}><div className="pm-standard pm-repair-record">{head}{!row&&<div className="pm-repair-record__tools">{refreshButton}</div>}{notes}
+ return <><TaskPage title={row?.title?String(row.title):t('طلب صيانة','Repair request')} kind={t('طلب صيانة','Repair request')} tags={tags} onClose={onClose} primary={primary&&!entry?{label:t(...PM_REPAIR_WORDS[primary]),disabledReason:blocked,onClick:()=>create(primary)}:undefined} secondaryButton={secondaryButton} menu={entry?[]:menu}><div className="pm-standard pm-repair-record">{notes}
  <ScreenState status={!row?read.error?'failed':'loading':'ready'} loading={{variant:'record-body'}} failed={{message:read.error,onRetry:retry}}>{row&&<><RepairFigures row={row}/>
  {/* P13.K1: from 1200 px, the main column (about two thirds: stages, the request, its log) and a side column (about a third). */}
  <div className="pm-repair-record__cols"><div className="pm-repair-record__main"><RepairStageStrip row={row}/>{!!(row.can as Row)?.assignee&&!(row.can as Row)?.manage&&<p className="pm-repairs-list__line">{t('هذا الطلب مسند إليك؛ أضف صورة بعد العمل وسجّل الإنجاز. يغلق المكتب العمل المنجز.','This repair is assigned to you; add an after photo and record completion. The office closes completed work.')}</p>}<PmRepairRequestFacts row={row}/>

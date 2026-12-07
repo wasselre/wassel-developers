@@ -81,6 +81,7 @@ Every key is in `app_permission_catalog` with both labels and is changed per rol
 | `pm.repairs.route` | | Send a repair the company pays to Procurement or Finance, and withdraw it (part 2) |
 | `pm.warranty.manage` | | Record a repair's warranty claim and the warranty's answer (part 2) |
 | `pm.import` | | Import a portfolio |
+| `pm.import.ai` | | Read import files with AI: the AI proposes which column of any CSV or Excel file holds each import field; the rows still go through the preview and apply above (needs the company's AI file reading switch; migration 20261206150000) |
 | `pm.history.view` | | The change history |
 | `pm.settings` | | Property management settings, including the money and portal switches |
 | `pm.portal.owner`, `pm.portal.tenant`, `pm.portal.contractor` | | The portal for that kind of outside person |

@@ -252,7 +252,7 @@ const api: PmApi = {
 const KEYS = ['pm.today.view', 'pm.properties.view', 'pm.properties.manage', 'pm.states.manage', 'pm.marketing.approve', 'pm.parties.view', 'pm.parties.manage', 'pm.ownership.manage',
   'pm.agreements.view', 'pm.agreements.manage', 'pm.agreements.approve', 'pm.requests.view', 'pm.requests.manage', 'pm.requests.negotiate', 'pm.leasing.view', 'pm.leasing.manage', 'pm.leases.approve', 'pm.ejar.record', 'pm.inspections.manage',
   'pm.rent.view', 'pm.rent.record', 'pm.rent.verify', 'pm.finance.view', 'pm.finance.manage', 'pm.finance.settle', 'pm.maintenance.view', 'pm.maintenance.manage',
-  'pm.maintenance.approve', 'pm.import', 'pm.history.view', 'pm.settings', 'pm.repairs.route', 'pm.warranty.manage', 'pm.ejar.office', 'pm.ejar.send',
+  'pm.maintenance.approve', 'pm.import', 'pm.import.ai', 'pm.history.view', 'pm.settings', 'pm.repairs.route', 'pm.warranty.manage', 'pm.ejar.office', 'pm.ejar.send',
   // Papers, and the identity facts the Ejar details show in full (&identity=0 takes it away).
   'pm.papers.view', ...(params.get('identity') === '0' ? [] : ['pm.parties.identity'])];
 const access: MyAccess = { user_id: ME, is_owner: false, kinds: [], model_grants: [], workspaces: [{ id: 'pmw', kind: 'property', name_en: 'Property management', name_ar: 'إدارة الأملاك',

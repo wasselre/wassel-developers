@@ -6,8 +6,10 @@
  *   { action: 'count_rooms', projectId, image, mediaType }  a one-home plan to count, by room kind
  *   { action: 'map_sheet',   projectId, preview }           a spreadsheet's first rows to map
  *   { action: 'read_project', images, text, choices }        a new project's own facts from its files (no project yet)
- * Every call needs Projects & Inventory `inventory.reader`, the company's reader switch
- * (`app_reader_settings.is_enabled`, off by default) and the AI budget for `document_reader`.
+ *   { action: 'map_import',  preview }                       Property management: a messy import file's first rows to map
+ * Every call needs Projects & Inventory `inventory.reader` (map_import: Property management `pm.import.ai`
+ * instead), the company's reader switch (`app_reader_settings.is_enabled`, off by default) and the AI budget
+ * for `document_reader`.
  * The answer is data for the review table; nothing is saved to units here. A project step may carry
  * `requestKey` (project, file, page and step): its answer is kept for a day, so the same step asked again
  * (a refresh while the call ran) reuses it or waits for it instead of paying twice (board B10).
@@ -23,7 +25,7 @@ import { isolatedHandler } from './_lib/isolation.js';
 import { PayloadTooLargeError, readNodeBodyLimited, sendPayloadTooLarge } from './_lib/httpBody.js';
 import { projectReaderCapability } from '../src/lib/isolation/projectReader.js';
 import { requestKeyOf, stepKey, stepOnce, type ClaimState, type StepStore } from './_lib/projectReader/stepOnce.js';
-import { COUNT_SYSTEM, PageReadSchema, PROJECT_SYSTEM, ProjectReadSchema, READ_SYSTEM, RoomCountSchema, SHEET_SYSTEM, SheetMapSchema } from './_lib/projectReader/prompts.js';
+import { COUNT_SYSTEM, IMPORT_SYSTEM, ImportMapSchema, PageReadSchema, PROJECT_SYSTEM, ProjectReadSchema, READ_SYSTEM, RoomCountSchema, SHEET_SYSTEM, SheetMapSchema } from './_lib/projectReader/prompts.js';
 
 export const config = { runtime: 'nodejs', maxDuration: 180, regions: ['bom1'] };
 
@@ -36,7 +38,7 @@ const MAX_PROJECT_IMAGES = 3;
 const MAX_PROJECT_IMAGE_BASE64 = 1_300_000;
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
-type Action = 'read_page' | 'count_rooms' | 'map_sheet' | 'read_project';
+type Action = 'read_page' | 'count_rooms' | 'map_sheet' | 'read_project' | 'map_import';
 interface Body { action?: Action; projectId?: string; requestKey?: unknown; image?: string; mediaType?: string; preview?: string; images?: unknown; text?: string; choices?: unknown; language?: 'ar' | 'en' }
 
 function plain(ar: boolean, arText: string, enText: string): string {
@@ -78,7 +80,6 @@ function readerStepStore(req: Request, projectId: string): StepStore {
 async function handler(req: Request): Promise<Response> {
   if (req.method !== 'POST') return jsonError(405, `Method ${req.method} not allowed`);
   return withAuth(req, async (user) => {
-    await requirePermission(req, [['inventory', 'inventory.reader']]);
     let body: Body;
     try {
       body = (await req.json()) as Body;
@@ -87,14 +88,21 @@ async function handler(req: Request): Promise<Response> {
     }
     const ar = body.language !== 'en';
     const action = body.action;
-    if (action !== 'read_page' && action !== 'count_rooms' && action !== 'map_sheet' && action !== 'read_project') return jsonError(400, 'unknown action');
-    // A new project's facts are read before the project exists; every other step belongs to a project.
-    if (action !== 'read_project' && (!body.projectId || !/^[0-9a-f-]{36}$/i.test(body.projectId))) return jsonError(400, 'projectId is required');
+    if (action !== 'read_page' && action !== 'count_rooms' && action !== 'map_sheet' && action !== 'read_project' && action !== 'map_import') return jsonError(400, 'unknown action');
+    // Property management's import has its own key (pm.import.ai); every other step is Projects & Inventory's reader.
+    const importMap = action === 'map_import';
+    await requirePermission(req, importMap ? [['property', 'pm.import.ai']] : [['inventory', 'inventory.reader']]);
+    // A new project's facts and an import file are read without a project; every other step belongs to a project.
+    if (action !== 'read_project' && !importMap && (!body.projectId || !/^[0-9a-f-]{36}$/i.test(body.projectId))) return jsonError(400, 'projectId is required');
 
     // The company's own switch, read under the caller's access: off until an admin turns it on.
-    const { data: on, error: switchError } = await callerSupabase(req).rpc('app_reader_enabled');
+    const { data: on, error: switchError } = await callerSupabase(req).rpc(importMap ? 'app_pm_import_ai_enabled' : 'app_reader_enabled');
     if (switchError) return jsonError(503, plain(ar, 'تعذر التحقق من إعداد القارئ. حاول مرة أخرى.', 'The reader setting could not be checked. Try again.'));
     if (on !== true) {
+      if (importMap) {
+        return jsonError(409, plain(ar, 'قراءة الملفات بالذكاء الاصطناعي متوقفة في هذه الشركة، فطابِق الأعمدة بنفسك. يشغّلها المسؤول من «إعدادات القراءة» في قراءة الملفات بالمشاريع والمخزون.',
+          'AI file reading is off for this company, so match the columns yourself. An admin turns it on in Reader settings, under file reading in Projects & Inventory.'));
+      }
       return jsonError(409, plain(ar, 'قراءة الملفات بالذكاء الاصطناعي متوقفة في هذه الشركة. يشغّلها المسؤول من «إعدادات القراءة» في تبويب قراءة الملفات.',
         'AI file reading is off for this company. An admin turns it on in Reader settings on the file reading tab.'));
     }
@@ -118,6 +126,9 @@ async function handler(req: Request): Promise<Response> {
         ...images.map((data) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/jpeg' as const, data: data as string } })),
         { type: 'text', text: `Option lists:\n${lists.join('\n') || '(none)'}\n\nText of the files:\n${text || '(none)'}\n\nRecord the project's facts.` },
       ];
+    } else if (importMap) {
+      if (typeof body.preview !== 'string' || !body.preview || body.preview.length > MAX_PREVIEW_CHARS) return jsonError(400, 'preview is required and must be under 60,000 characters');
+      content = [{ type: 'text', text: `Language of the request: ${ar ? 'Arabic' : 'English'}\n\n${body.preview}` }];
     } else if (action === 'map_sheet') {
       if (typeof body.preview !== 'string' || !body.preview || body.preview.length > MAX_PREVIEW_CHARS) return jsonError(400, 'preview is required and must be under 60,000 characters');
       content = [{ type: 'text', text: body.preview }];
@@ -129,19 +140,20 @@ async function handler(req: Request): Promise<Response> {
         { type: 'text', text: action === 'read_page' ? 'Read this page.' : 'Count the rooms of this unit by kind.' },
       ];
     }
-    const model = action === 'map_sheet' ? projectReaderCapability.sheetModel : projectReaderCapability.readModel;
-    const entityId = action === 'read_project' ? null : body.projectId;
+    const model = action === 'map_sheet' || importMap ? projectReaderCapability.sheetModel : projectReaderCapability.readModel;
+    const entityId = action === 'read_project' || importMap ? null : body.projectId;
     const client = trackedAnthropic(new Anthropic({ apiKey, maxRetries: 1, timeout: 170_000 }), {
       area: 'internal', callSite: 'api/projects-reader', operation: action, feature: 'document_reader',
-      entityKind: 'project', entityId, userId: user.userId,
+      entityKind: importMap ? 'pm_import' : 'project', entityId, userId: user.userId,
     });
     const call = (): Promise<unknown> => {
       if (action === 'read_page') return ask(client, model, READ_SYSTEM, PageReadSchema, content, 16_000);
       if (action === 'read_project') return ask(client, model, PROJECT_SYSTEM, ProjectReadSchema, content, 8_000);
       if (action === 'count_rooms') return ask(client, model, COUNT_SYSTEM, RoomCountSchema, content, 4_000);
+      if (importMap) return ask(client, model, IMPORT_SYSTEM, ImportMapSchema, content, 4_000);
       return ask(client, model, SHEET_SYSTEM, SheetMapSchema, content, 8_000);
     };
-    const requestKey = action === 'read_project' ? null : requestKeyOf(body.requestKey);
+    const requestKey = action === 'read_project' || importMap ? null : requestKeyOf(body.requestKey);
     try {
       if (!requestKey) return jsonOk({ result: await call() });
       const outcome = await stepOnce(readerStepStore(req, body.projectId!), stepKey(action, requestKey), action, call);
@@ -176,6 +188,7 @@ async function handler(req: Request): Promise<Response> {
       if (message === 'refused') return jsonError(422, plain(ar, 'لم يقرأ النموذج هذه الصفحة. أدخل قيمها يدويًا.', 'The model declined this page. Enter its values by hand.'));
       if (message === 'cut_off') return jsonError(422, plain(ar, 'الصفحة أطول من أن تُقرأ في مرة واحدة. قسّم الملف وحاول مرة أخرى.', 'This page is too long to read at once. Split the file and try again.'));
       console.error('[projects-reader]', action, message);
+      if (importMap) return jsonError(502, plain(ar, 'تعذرت مطابقة أعمدة الملف بالذكاء الاصطناعي. طابِقها بنفسك أو حاول مرة أخرى.', 'The AI could not match the file’s columns. Match them yourself or try again.'));
       if (action === 'read_project') return jsonError(502, plain(ar, 'تعذرت قراءة بيانات المشروع من الملفات. حاول مرة أخرى.', 'The project info could not be read from the files. Try again.'));
       return jsonError(502, plain(ar, 'تعذرت قراءة الصفحة. حاول مرة أخرى.', 'The page could not be read. Try again.'));
     }

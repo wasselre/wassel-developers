@@ -231,3 +231,32 @@
     justify-content: flex-start;
   }
 }
+
+/* P13.S4.6 (owner approved 7 Dec 2026): the compact stages box. Every stage is a row of ONE box, divided by a line; the
+   current row is marked at its start edge. Names, statuses, actions and what a stage waits for keep their places and
+   stay visible; only the frames around each stage go. */
+.standard-stage-strip-frame--compact .standard-stage-strip {
+  gap: 0;
+  overflow: hidden;
+  border: 1px solid var(--standard-border-20);
+  border-radius: var(--standard-radius-16);
+  background: var(--standard-white);
+}
+
+.standard-stage-strip-frame--compact .standard-stage-strip__step {
+  min-height: 48px;
+  padding: var(--standard-space-8) var(--standard-space-12);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.standard-stage-strip-frame--compact .standard-stage-strip__step + .standard-stage-strip__step {
+  border-block-start: 1px solid var(--standard-divider-10);
+}
+
+.standard-stage-strip-frame--compact .standard-stage-strip__step--current {
+  padding-inline-start: calc(var(--standard-space-12) - 3px);
+  border-inline-start: 3px solid var(--standard-copper);
+  background: var(--standard-cream);
+}

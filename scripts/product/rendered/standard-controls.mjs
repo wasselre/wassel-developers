@@ -43,6 +43,10 @@
  *     shows once (P13.S4.3);
  *   - an empty card is one quiet line, its message then its first action, with no icon, box or table; a greyed action
  *     keeps its reason visible (P13.S4.5, P13.S7.2);
+ *   - a record's stages are ONE compact box (P13.S4.6): one outline, a row per stage divided by a line, no frame or gap
+ *     of its own; the current row is marked at its start edge; every stage draws its action, a done stage's check of a
+ *     lost command included, and a later stage's greyed action and what it waits for stay visible text (P13.S7.2); on
+ *     a computer a stage of name, status and action is one line;
  *   - no sideways scroll, and no request leaves the preview.
  * The phone size is DESIGN_PHONE_SIZE (default 390x844; for example 360x740 for a small phone). Exits 1 on failure.
  */
@@ -859,6 +863,54 @@ const CARD_WORDS = {
   ar: { help: 'شرح عقد الإيجار', topic: 'عقد الإيجار', helpText: 'يجمع العقد', more: 'عرض المزيد', all: 'عرض الكل (23)', empty: 'لا توجد صيانة مفتوحة', action: 'طلب صيانة', reason: 'يبدأ التحصيل بعد اعتماد العقد', papers: 'الأوراق', history: 'السجل' },
   en: { help: 'About The lease', topic: 'The lease', helpText: 'The lease holds', more: 'Show more', all: 'Show all (23)', empty: 'No open repairs', action: 'Request a repair', reason: 'Collection starts once the lease is approved', papers: 'Papers', history: 'History' },
 };
+const STAGE_WORDS = {
+  ar: { label: 'مراحل العقد', check: 'التحقق من الإجراء السابق: اعتماد النسخة', main: 'تسجيل الاستلام', later: ['تسجيل الخروج', 'فحص التسليم'], reasons: ['بعد انتهاء العقد', 'بعد تسجيل الخروج'], waiting: 'تنتظر تسجيل الخروج.' },
+  en: { label: 'Lease stages', check: 'Check the earlier action: approve the version', main: 'Record move-in', later: ['Record move-out', 'Move-out inspection'], reasons: ['After the lease ends', 'After the move-out'], waiting: 'Waits for the move-out.' },
+};
+
+/** P13.S4.6: the stages of a record as one compact box, every stage with its action, reasons visible. */
+async function checkStages(page, label, lang, phone) {
+  const words = STAGE_WORDS[lang];
+  const list = page.getByRole('list', { name: words.label, exact: true });
+  const shape = await list.evaluate((box) => {
+    const style = getComputedStyle(box), rows = [...box.children];
+    return {
+      outline: style.borderTopWidth, radius: parseFloat(style.borderTopLeftRadius),
+      rows: rows.map((row, index) => {
+        const own = getComputedStyle(row), rect = row.getBoundingClientRect();
+        return { top: rect.top, bottom: rect.bottom, height: rect.height, radius: parseFloat(own.borderTopLeftRadius),
+          blockStart: own.borderTopWidth, blockEnd: own.borderBottomWidth, start: own.borderInlineStartWidth, end: own.borderInlineEndWidth,
+          startColor: own.borderInlineStartColor, current: row.getAttribute('aria-current'), gapBefore: index ? rect.top - rows[index - 1].getBoundingClientRect().bottom : 0,
+          oneLine: (() => { const parts = [...row.children].map((part) => part.getBoundingClientRect()).filter((part) => part.height > 0); return parts.length > 0 && Math.max(...parts.map((part) => part.top)) - Math.min(...parts.map((part) => part.top)) < 24; })() };
+      }),
+    };
+  });
+  if (shape.outline !== '1px' || shape.radius < 8) throw new Error(`${label}: the stages are not one outlined box: ${JSON.stringify(shape.outline)}`);
+  if (shape.rows.length !== 5) throw new Error(`${label}: ${shape.rows.length} stages, 5 expected`);
+  for (const [index, row] of shape.rows.entries()) {
+    if (row.radius !== 0 || row.blockEnd !== '0px' || row.end !== '0px' || Math.abs(row.gapBefore) > 1) throw new Error(`${label}: stage ${index + 1} keeps a frame or gap of its own (a stack of stage boxes): ${JSON.stringify(row)}`);
+    if (index > 0 && row.blockStart !== '1px') throw new Error(`${label}: stage ${index + 1} is not divided from the one before by a line`);
+    if (row.current === 'step' ? row.start !== '3px' || row.startColor !== COPPER : row.start !== '0px') throw new Error(`${label}: only the current stage is marked at its start edge: ${JSON.stringify(row)}`);
+  }
+  if (shape.rows[2].current !== 'step') throw new Error(`${label}: the third stage should be the current one`);
+  if (!phone) {
+    const plain = [0, 2].map((index) => shape.rows[index]);
+    if (plain.some((row) => !row.oneLine || row.height > 64)) throw new Error(`${label}: a stage of name, status and action should be one line on a computer: ${JSON.stringify(plain)}`);
+  }
+  const check = list.getByRole('button', { name: words.check, exact: true });
+  if (!await check.isEnabled()) throw new Error(`${label}: a done stage's check of a lost command must stay usable`);
+  await check.click();
+  if (await ran(page) !== 'check') throw new Error(`${label}: the done stage's check should run`);
+  if (!await list.getByRole('button', { name: words.main, exact: true }).isEnabled()) throw new Error(`${label}: the current stage's action is missing`);
+  for (const [index, name] of words.later.entries()) {
+    const button = list.getByRole('button', { name: new RegExp(`^${name}`) });
+    if (await button.count() !== 1) throw new Error(`${label}: the later stage's «${name}» is not listed`);
+    if (await button.isEnabled() && await button.getAttribute('aria-disabled') !== 'true') throw new Error(`${label}: the later stage's «${name}» should be greyed`);
+    if (!await list.getByText(words.reasons[index], { exact: true }).isVisible()) throw new Error(`${label}: «${name}»'s reason is not visible text (P13.S7.2)`);
+  }
+  if (!await list.getByText(words.waiting, { exact: true }).isVisible()) throw new Error(`${label}: what a later stage waits for is not visible text`);
+  return Math.round(shape.rows.reduce((sum, row) => sum + row.height, 0));
+}
 
 async function checkCards(browser, width, height, lang) {
   const label = `cards ${width}x${height} ${lang}`;
@@ -932,8 +984,10 @@ async function checkCards(browser, width, height, lang) {
   if (await ran(page) !== 'repair') throw new Error(`${label}: the empty line's action should run`);
   if (!await page.locator('[data-card="payments"]').getByText(words.reason).isVisible()) throw new Error(`${label}: a greyed action keeps its reason visible (P13.S7.2)`);
 
+  const stages = await checkStages(page, label, lang, width < 768);
   await noSidewaysScroll(page, label);
   await close(opened, label);
+  return stages;
 }
 
 async function main() {
@@ -959,8 +1013,8 @@ async function main() {
         console.log(`ok list ${width}x${height} ${lang}: title, then ${width < 768 ? 'search over' : 'search opening the line of'} one «تصفية» row (views, separator, quick chips, more filters, the one count, shown only while filtering), a view looks like a chip; no chip offered twice; «مسح الكل» returns to the starting view; search keeps focus${width < 768 ? '; views past three under «المزيد»' : ''}`);
         await checkFigures(browser, width, height, lang);
         console.log(`ok figures ${width}x${height} ${lang}: a compact view switch ${width < 768 ? 'in' : 'on the line of'} the title row, run by arrows, Home and End; an empty actions menu draws nothing; key-figure boxes ≤ 88px, ${width < 768 ? 'two' : 'four'} to a row, text whole; as filters they press, show the count, never repeat as a chip, and clear with «مسح الكل»; plain boxes are not buttons`);
-        await checkCards(browser, width, height, lang);
-        console.log(`ok cards ${width}x${height} ${lang}: an ⓘ beside the title opens its explanation and returns focus; short lists show five ${width < 768 ? 44 : 40}px rows, «عرض المزيد» opens the rest in place, «عرض الكل (n)» opens the full list with the total once; empty cards are one quiet line with their action, a greyed one keeps its reason`);
+        const stages = await checkCards(browser, width, height, lang);
+        console.log(`ok cards ${width}x${height} ${lang}: an ⓘ beside the title opens its explanation and returns focus; short lists show five ${width < 768 ? 44 : 40}px rows, «عرض المزيد» opens the rest in place, «عرض الكل (n)» opens the full list with the total once; empty cards are one quiet line with their action, a greyed one keeps its reason; the stages are one ${stages}px box, a row per stage with its action, the current one marked, greyed reasons and waits visible`);
         const row = await checkLongRow(browser, width, height, lang);
         console.log(`ok long row ${width}x${height} ${lang}: ${row.scroll ? `one sideways ${Math.round(row.height)}px line with the end fade` : 'wraps'}; no sideways page scroll`);
       }

@@ -47,11 +47,11 @@
 }
 
 /* P13.S9.2: a phone's row keeps the title, one tag and the refresh icon beside them; the views follow, on the same line
-   when they fit and under the title when they do not. */
+   when they fit and under the title when they do not. The page holds them in that order, so the keyboard goes the same
+   way as the eye. */
 .standard-page-top--phone .standard-page-top__row--one { align-items: center; }
 .standard-page-top--phone .standard-page-top__row--one .standard-page-top__heading { flex: 1 1 auto; }
-.standard-page-top__phone-tools { order: 1; flex: 0 0 auto; }
-.standard-page-top--phone .standard-page-top__views { order: 2; }
+.standard-page-top__phone-tools { flex: 0 0 auto; }
 
 /* The fixed bottom bar at the page's end: the main button, then «إجراءات أخرى». The space under the page is the bar's
    height; Frame.css adds the reason line's growth to it. */
@@ -59,3 +59,5 @@
 .standard-page-top__phone-actions { display: flex; align-items: center; gap: var(--standard-space-8); }
 .standard-page-top__phone-actions > * { flex: 0 0 auto; }
 .standard-page-top__phone-actions > :first-child { flex: 1 1 auto; min-width: 0; }
+/* The main button is 48 px (a full-width button); «إجراءات أخرى» beside it matches. */
+.standard-page-top__phone-actions .standard-button { min-height: 48px; }

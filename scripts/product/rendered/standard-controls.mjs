@@ -1112,6 +1112,7 @@ async function headerPhoneBar(page, label, names, width, height) {
     rects.push(rect);
   }
   if (rects.length === 2 && rects[0].right > rects[1].left && rects[1].right > rects[0].left) throw new Error(`${label}: the bottom bar's buttons overlap`);
+  if (rects.length === 2 && Math.abs(rects[0].height - rects[1].height) > 1) throw new Error(`${label}: the bottom bar's buttons differ in height (${rects[0].height} and ${rects[1].height})`);
   if (Math.abs((await headerBox(page.locator('.standard-frame__bottom'))).bottom - height) > 1) throw new Error(`${label}: the bottom bar is not at the bottom of the screen`);
   return bar;
 }
@@ -1189,6 +1190,8 @@ async function checkHeaderList(browser, width, height, lang, view) {
     const refreshBox = await headerBox(refresh);
     if (Math.abs((title.top + title.bottom) / 2 - (refreshBox.top + refreshBox.bottom) / 2) > 12) throw new Error(`${label}: the refresh icon is not beside the title`);
     for (const tab of await tabs.getByRole('tab').all()) if ((await headerBox(tab)).height < 43.5) throw new Error(`${label}: a view tab is under 44 px on a phone`);
+    // Tab follows the eye: the refresh icon on the title's line comes before the views under it (WCAG 2.4.3).
+    if (!(await refresh.evaluate((button, list) => Boolean(button.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING), await tabs.elementHandle()))) throw new Error(`${label}: the refresh icon comes after the views for the keyboard`);
     const bar = await headerPhoneBar(page, label, [words.main, words.menu], width, height);
     await bar.getByRole('button', { name: words.menu, exact: true }).click();
     const menu = page.getByRole('dialog', { name: words.menu });

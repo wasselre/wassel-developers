@@ -3,7 +3,7 @@ import {useId,type ReactNode} from 'react';
 import {useStandardLanguage} from '@/components/ui/standard/language';
 import {formatDate,formatFull} from '@/components/ui/standard/dates';
 import {useT} from './parts';
-import {PageTop,usesPageRow,type PageTopProps} from '@/components/ui/standard/PageTop';
+import {PageTop,usesPageRow,type PageRowParts} from '@/components/ui/standard/PageTop';
 import {Button} from '@/components/ui/standard/Button';
 import {RefreshCw} from 'lucide-react';
 import '@/components/ui/standard/tokens.css';
@@ -16,9 +16,13 @@ export function usePmText(){const language=useStandardLanguage(),t=useT();return
  *
  * P13.S1 (owner approved 7 Dec 2026): a page that passes any part of the one-row header (help, kind, tags, views,
  * primary, secondaryButton, menu) gets PageTop's one row instead, with Refresh as its quiet icon and, on a phone, the
- * main button and «إجراءات أخرى» in the fixed bottom bar. A page that passes none of them is drawn as before.
+ * main button and «إجراءات أخرى» in the fixed bottom bar. A page that passes none of them is drawn as before. `action`
+ * is the old row's main-button slot and never mixes with those parts (TypeScript refuses it): a P13 page passes
+ * `primary`, `secondaryButton` and `menu`, or splitPageActions(its action list), and draws no bottom bar of its own.
  */
-export function PmTop({phone,title,count,subtitle,action,refresh,...row}:{phone:boolean;title:ReactNode;count?:number;subtitle?:ReactNode;action?:ReactNode;refresh:{busy?:boolean;onClick:()=>void}}&Pick<PageTopProps,'help'|'kind'|'tags'|'views'|'primary'|'secondaryButton'|'menu'>){const {t}=usePmText();if(usesPageRow(row))return <PageTop phone={phone} title={title} count={count} subtitle={subtitle} action={action} refresh={refresh} {...row}/>;const button=<Button tone="quiet" icon={<RefreshCw aria-hidden="true"/>} busy={refresh.busy} onClick={refresh.onClick}>{t('تحديث','Refresh')}</Button>;return <><PageTop phone={phone} title={title} count={count} subtitle={subtitle} action={<div className="pm-standard__top-tools">{button}{!phone&&action}</div>}/>{phone&&<div className="pm-standard__top-tools">{button}</div>}</>;}
+type PmRowParts=Omit<PageRowParts,'refresh'>;
+export type PmTopProps={phone:boolean;title:ReactNode;count?:number;subtitle?:ReactNode;refresh:{busy?:boolean;onClick:()=>void}}&(({action?:ReactNode}&{[Part in keyof PmRowParts]?:undefined})|({action?:undefined}&PmRowParts));
+export function PmTop({phone,title,count,subtitle,action,refresh,...row}:PmTopProps){const {t}=usePmText();if(usesPageRow(row))return <PageTop phone={phone} title={title} count={count} subtitle={subtitle} refresh={refresh} {...row}/>;const button=<Button tone="quiet" icon={<RefreshCw aria-hidden="true"/>} busy={refresh.busy} onClick={refresh.onClick}>{t('تحديث','Refresh')}</Button>;return <><PageTop phone={phone} title={title} count={count} subtitle={subtitle} action={<div className="pm-standard__top-tools">{button}{!phone&&action}</div>}/>{phone&&<div className="pm-standard__top-tools">{button}</div>}</>;}
 /**
  * A card's width on a record board (`pm-standard pm-standard--board`, owner request 6 Dec 2026: compact cards, several in
  * one row, side cards beside the main ones). From 900 px of board width: small 4 of 12 columns, medium 6, wide 8, full 12;

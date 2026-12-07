@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PageTop, usesPageRow, type PageTopProps } from './PageTop';
+import { Button } from './Button';
+import { PageTop, splitPageActions, usesPageRow, type PageTopProps } from './PageTop';
 
 const language = vi.hoisted(() => ({ value: 'ar' }));
 vi.mock('@/stores/appStore', () => ({
@@ -133,6 +134,10 @@ describe('PageTop one-row header on a phone (P13.S9.2)', () => {
     expect(byClass('standard-page-top__views')).toHaveLength(1);
     expect(byClass('standard-page-top__actions')).toHaveLength(0);
     expect(named(byClass('standard-page-top__phone-tools')[0])).toEqual(['تحديث']);
+    // The refresh icon sits on the title's line and comes before the views in the page, so Tab follows the eye.
+    const [row] = byClass('standard-page-top__row--one');
+    const order = row.children.filter((child): child is ReactTestInstance => typeof child !== 'string').map((child) => String(child.props.className));
+    expect(order).toEqual(['standard-page-top__heading', 'standard-page-top__phone-tools', 'standard-page-top__views']);
     const [bar] = byClass('standard-frame__phone-action');
     expect(String(bar.props.className)).toContain('standard-page-top__phone-actions');
     expect(named(bar)).toEqual(['عقد جديد', 'إجراءات أخرى']);
@@ -156,5 +161,62 @@ describe('PageTop one-row header on a phone (P13.S9.2)', () => {
     show({ phone: true, title: 'الوحدات', refresh: { onClick: () => undefined }, tags: [{ key: 'a', label: 'سارٍ' }] });
     expect(byClass('standard-frame__bottom')).toHaveLength(0);
     expect(byClass('standard-page-top__bottom-space')).toHaveLength(0);
+  });
+});
+
+describe('PageTop keeps the old `action` and the one row apart (P13.S1.2, S9.2)', () => {
+  // PageTopProps refuses `action` beside any part of the one row, so page code cannot compile the mix (tsc checks src,
+  // not these tests). The cases below reach PageTop past the types, as plain JavaScript would.
+
+  it('refuses `action` beside the row’s main button, so a computer never shows two main buttons', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    show({ ...full, action: <button>عقد قديم</button> } as unknown as PageTopProps);
+    expect(named(byClass('standard-page-top__actions')[0])).toEqual(['تحديث', 'عقد جديد', 'استيراد', 'إجراءات أخرى']);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('`primary`'));
+  });
+
+  it('says so when `action` alone reaches the one row on a phone, where it has no place', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    show({ phone: true, title: 'العقود', refresh: { onClick: () => undefined }, action: <button>عقد قديم</button> } as unknown as PageTopProps);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('P13.S1.2, S9.2'));
+    expect(named(renderer!.root)).toEqual(['تحديث']);
+  });
+
+  it('says so when the page draws a second fixed bottom bar beside the row’s', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.stubGlobal('document', { addEventListener: vi.fn(), removeEventListener: vi.fn(), body: {}, querySelectorAll: () => ({ length: 2 }) });
+    show({ ...full, phone: true });
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('2 fixed bottom bars'));
+  });
+
+  it('warns when a subtitle and an ⓘ both explain the page (P13.S7.1)', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    show({ ...full, subtitle: 'كل عقود الإيجار' });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('P13.S7.1'));
+  });
+
+  it('turns an action list into the main button and the menu', () => {
+    const open = vi.fn();
+    const parts = splitPageActions([
+      { key: 'new', label: 'دفعة جديدة', onClick: open, disabledReason: 'لا صلاحية' },
+      { key: 'export', label: 'تصدير', onClick: () => undefined },
+    ]);
+    expect(parts.primary).toEqual({ label: 'دفعة جديدة', onClick: open, disabledReason: 'لا صلاحية' });
+    expect(parts.menu?.map((item) => item.key)).toEqual(['export']);
+    expect(splitPageActions([])).toEqual({});
+  });
+});
+
+describe('PageTop secondary button result', () => {
+  it('shows the saved receipt on a computer, and ends it at once on a phone, where a menu item shows none', () => {
+    const end = vi.fn();
+    const secondaryButton = { label: 'استيراد', onClick: () => undefined, result: 'saved' as const, onResultEnd: end };
+    show({ title: 'العقود', secondaryButton });
+    const second = renderer!.root.findAllByType(Button).find((button) => button.props.children === 'استيراد');
+    expect(second?.props.result).toBe('saved');
+    expect(second?.props.onResultEnd).toBe(end);
+    expect(end).not.toHaveBeenCalled();
+    act(() => renderer!.update(<PageTop phone title="العقود" secondaryButton={secondaryButton} />));
+    expect(end).toHaveBeenCalledTimes(1);
   });
 });

@@ -35,25 +35,13 @@ export interface PageHelp { topic: string; content: ReactNode }
 /** The quiet refresh icon (P13.S1.2: not counted among the header's buttons). */
 export interface PageRefresh { onClick: () => void; busy?: boolean }
 
-export interface PageTopProps {
-  title: ReactNode;
-  /** A count beside the title ("العملاء 48", L1.1). */
-  count?: number;
-  /** A line under the title. On a P13 page its explanation goes behind `help` instead (P13.S7.1). */
-  subtitle?: ReactNode;
-  breadcrumb?: Crumb[];
-  /** The one main button of the page, in the title row (L1.2). Dropped on a phone; a P13 page passes `primary`. */
-  action?: ReactNode;
-  /** The page top's utilities on a computer (the alerts bell), beside the breadcrumb so there is no second top bar. */
-  utilities?: ReactNode;
-  /** Phones show only the title (24 px); breadcrumb and action move out (F2, L1.2). */
-  phone?: boolean;
-  onNavigate?: Navigate;
-  /*
-   * P13.S1 (owner approved 7 Dec 2026): the one-row page header. Each part below is optional, and a page that passes
-   * none of them keeps today's header exactly. TaskPage takes the same parts under the same names for a record.
-   */
-  /** P13.S7.1: the page's explanation behind an ⓘ beside the title. */
+/**
+ * P13.S1 (owner approved 7 Dec 2026): the one-row page header's parts. Each is optional; a page that passes any of them
+ * gets the one row, and a page that passes none keeps today's header exactly. TaskPage takes the same parts under the
+ * same names for a record.
+ */
+export interface PageRowParts {
+  /** P13.S7.1: the page's explanation behind an ⓘ beside the title. It replaces the subtitle line. */
   help?: PageHelp;
   /** P13.S1.5: a quiet label beside the title naming what the page is («وحدة», «مالية المالك»). */
   kind?: string;
@@ -68,7 +56,10 @@ export interface PageTopProps {
   refresh?: PageRefresh;
   /** P13.S1.2: the page's one main button. On a phone it moves to the fixed bottom bar (P13.S9.2). */
   primary?: OverlayAction;
-  /** P13.S1.2: the row's one secondary button. On a phone it leads «إجراءات أخرى» in the bottom bar. */
+  /**
+   * P13.S1.2: the row's one secondary button. On a phone it leads «إجراءات أخرى» in the bottom bar, greyed while busy;
+   * a menu item shows no saved receipt, so there a `result` ends at once and the page shows the outcome in its content.
+   */
   secondaryButton?: OverlayAction;
   /**
    * P13.S1.2: every other page action, in one «إجراءات أخرى» menu at the row's end (in the bottom bar on a phone). A
@@ -77,6 +68,40 @@ export interface PageTopProps {
   menu?: readonly ActionsMenuItem[];
 }
 
+interface PageTopBase {
+  title: ReactNode;
+  /** A count beside the title ("العملاء 48", L1.1). */
+  count?: number;
+  /**
+   * A line under the title. In the one-row header the page's explanation goes behind `help` instead (P13.S7.1); keep a
+   * subtitle there only for a rule's own words (P13.S7.4), never beside an ⓘ that says the same.
+   */
+  subtitle?: ReactNode;
+  breadcrumb?: Crumb[];
+  /** The page top's utilities on a computer (the alerts bell), beside the breadcrumb so there is no second top bar. */
+  utilities?: ReactNode;
+  /** Phones show only the title (24 px); breadcrumb and action move out (F2, L1.2). */
+  phone?: boolean;
+  onNavigate?: Navigate;
+}
+
+/** No part of the one-row header. */
+type WithoutRowParts = { [Part in keyof PageRowParts]?: undefined };
+
+/**
+ * `action` is the old header's slot: the one main button of the title row (L1.2), dropped on a phone, where
+ * StandardFrame moves it to the bottom. It never mixes with the one row's parts (P13.S1.2, S9.2): together they would
+ * draw two main buttons on a computer, or a page's own bottom bar beside the row's. TypeScript refuses the mix; a P13
+ * page passes `primary`, `secondaryButton` and `menu` (splitPageActions turns an action list into them).
+ */
+export type PageTopProps = PageTopBase & (
+  | ({ action?: ReactNode } & WithoutRowParts)
+  | ({ action?: undefined } & PageRowParts)
+);
+
+/** What PageRow reads: also an `action` that reached the one row past the types, so it can be refused out loud. */
+type PageRowInput = PageTopBase & PageRowParts & { action?: ReactNode };
+
 const MAX_TAGS = 3;
 
 const TEXT = {
@@ -84,11 +109,19 @@ const TEXT = {
   en: { breadcrumb: 'Breadcrumb', refresh: 'Refresh', working: 'Working…' },
 } as const;
 
-export type PageRowParts = Pick<PageTopProps, 'help' | 'kind' | 'tags' | 'views' | 'refresh' | 'primary' | 'secondaryButton' | 'menu'>;
-
 /** True when the page asks for the P13 one-row header (any of its parts); otherwise today's header is drawn. */
 export function usesPageRow({ help, kind, tags, views, refresh, primary, secondaryButton, menu }: PageRowParts): boolean {
   return Boolean(help || kind || (tags && tags.length > 0) || views || refresh || primary || secondaryButton || (menu && menu.length > 0));
+}
+
+/**
+ * A page's action list as the one row's parts (P13.S1.2): the first action is the main button and the rest go in
+ * «إجراءات أخرى», so the page draws no bottom bar of its own. Pass the actions the person's permissions allow.
+ */
+export function splitPageActions(actions: readonly ActionsMenuItem[]): Pick<PageRowParts, 'primary' | 'menu'> {
+  const [first, ...rest] = actions;
+  if (!first) return {};
+  return { primary: { label: first.label, onClick: first.onClick, disabledReason: first.disabledReason }, menu: rest };
 }
 
 /** F2: on a computer, a breadcrumb (14 px) and the page title (28 px) with the title row's main button; no second top bar. */
@@ -158,11 +191,25 @@ export function PageTop(props: PageTopProps) {
  * icon, one main button, one secondary button and «إجراءات أخرى». On a phone (P13.S9.2) the row keeps the title, one tag,
  * the views and the refresh icon; the main button and the menu (the secondary button first) go to the fixed bottom bar.
  */
-function PageRow({ title, count, subtitle, action, phone = false, help, kind, tags = [], views, refresh, primary, secondaryButton, menu = [] }: PageTopProps) {
+function PageRow({ title, count, subtitle, action, phone = false, help, kind, tags = [], views, refresh, primary, secondaryButton, menu = [] }: PageRowInput) {
   const language = useStandardLanguage();
+  const oldAction = action !== undefined && action !== null && action !== false;
+  const explainedTwice = Boolean(subtitle) && Boolean(help);
   useEffect(() => {
     if (tags.length > MAX_TAGS) console.error(`PageTop: ${tags.length} tags; the header row holds at most ${MAX_TAGS} (P13.S1.1). Put the rest in the details card.`);
   }, [tags.length]);
+  useEffect(() => {
+    if (oldAction) console.error('PageTop: `action` is the old header\'s slot and is not drawn in the one-row header (P13.S1.2, S9.2). Pass the main button as `primary`, one more as `secondaryButton` and the rest in `menu`.');
+  }, [oldAction]);
+  useEffect(() => {
+    if (explainedTwice) console.warn('PageTop: a subtitle and an ⓘ both explain this page. Put the explanation behind `help`; keep `subtitle` only for a rule\'s own words (P13.S7.1, S7.4).');
+  }, [explainedTwice]);
+  // A menu item shows no saved receipt, so on a phone the secondary action's result ends at once (the page shows it).
+  const secondaryResult = phone ? secondaryButton?.result : undefined;
+  const endSecondaryResult = secondaryButton?.onResultEnd;
+  useEffect(() => {
+    if (secondaryResult) endSecondaryResult?.();
+  }, [secondaryResult, endSecondaryResult]);
   const urgent = tags.find((tag) => tag.tone === 'danger') ?? tags[0];
   const shownTags = phone ? (urgent ? [urgent] : []) : tags.slice(0, MAX_TAGS);
   const main = primary && (
@@ -170,8 +217,8 @@ function PageRow({ title, count, subtitle, action, phone = false, help, kind, ta
       disabledReason={primary.disabledReason} fullWidth={phone} onClick={primary.onClick}>{primary.label}</Button>
   );
   const second = !phone && secondaryButton && (
-    <Button tone="secondary" busy={secondaryButton.busy} disabledReason={secondaryButton.disabledReason}
-      onClick={secondaryButton.onClick}>{secondaryButton.label}</Button>
+    <Button tone="secondary" busy={secondaryButton.busy} result={secondaryButton.result} onResultEnd={secondaryButton.onResultEnd}
+      disabledReason={secondaryButton.disabledReason} onClick={secondaryButton.onClick}>{secondaryButton.label}</Button>
   );
   // A phone's bottom bar: the main button and «إجراءات أخرى», led by the secondary button, greyed while it runs.
   const phoneMenu: ActionsMenuItem[] = !phone ? [] : [
@@ -185,8 +232,14 @@ function PageRow({ title, count, subtitle, action, phone = false, help, kind, ta
       aria-disabled={refresh.busy || undefined} aria-busy={refresh.busy || undefined} data-busy={refresh.busy ? 'true' : undefined}
       onClick={() => { if (!refresh.busy) refresh.onClick(); }} />
   );
-  const actions = !phone && (reload || action || main || second || menu.length > 0);
-  const phoneBar = phone && (main || phoneMenu.length > 0);
+  const actions = !phone && (reload || main || second || menu.length > 0);
+  const phoneBar = Boolean(phone && (main || phoneMenu.length > 0));
+  // P13.S9.2: one fixed bottom bar. A page that also draws its own (PageActionsPhone, a second main button) is told.
+  useEffect(() => {
+    if (!phoneBar || typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return;
+    const bars = document.querySelectorAll('.standard-frame__bottom > .standard-frame__phone-action').length;
+    if (bars > 1) console.error(`PageTop: ${bars} fixed bottom bars on this phone page. The one-row header already puts the main button and «إجراءات أخرى» there (P13.S9.2); do not draw the page's own bar as well.`);
+  }, [phoneBar]);
   return (
     <>
       <div className="standard-page-top__row standard-page-top__row--one">
@@ -206,12 +259,11 @@ function PageRow({ title, count, subtitle, action, phone = false, help, kind, ta
           </div>
           {subtitle && <p className="standard-page-top__subtitle">{subtitle}</p>}
         </div>
-        {views && <div className="standard-page-top__views">{views}</div>}
         {phone && reload && <div className="standard-page-top__phone-tools">{reload}</div>}
+        {views && <div className="standard-page-top__views">{views}</div>}
         {actions && (
           <div className="standard-page-top__action standard-page-top__actions">
             {reload}
-            {action}
             {main}
             {second}
             <ActionsMenu items={[...menu]} />

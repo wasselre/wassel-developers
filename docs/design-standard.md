@@ -210,6 +210,119 @@ Recorded owner decision, 6 December 2026 (Property Management study of Osool, ow
 | P12.1 | A client's stage is shown as a five-step bar (جديد، مهتم، موعد، زيارة، حجز) with the current step in bold. |
 | P12.2 | Stages beyond the bar (تمويل، الإفراغ، مغلق) replace the bar with a chip. |
 
+### P13 Use of space (owner UI rule 16)
+
+On a computer (1366 × 900) the first screen of any page shows what it is, its key figures and the start of its main list or next step. On a phone (390 × 844) the same, in one column. A little information never takes a lot of space.
+
+P13 keeps the ids of the owner-approved wording, prefixed P13 so they do not clash with section 5 (F) and section 6 (S): P13.F is the frame and P13.S1 to P13.S9 the page. Each page is one kind, P13.K1 to P13.K5, written into its layout in section 4: pick one, then follow its layout. The measured checks, P13.M, are rows 21 to 27 of the checklist in section 9.
+
+#### P13.F Frame (everything above the page content)
+| Rule | |
+|---|---|
+| P13.F1 | At 1366 × 900, everything above the page content (top bar, workspace section bar, page header) is at most 170 px tall. |
+| P13.F2 | The workspace section bar is ONE row. If its places don't fit, the rest go in one «المزيد» item at the end. Never two rows. The current place is always visible: if it would fall inside «المزيد», it takes the last visible slot. A task page opened from a section (no section bar) is exempt. |
+| P13.F3 | The location (path) shows once: in the top bar. The page does not repeat it. |
+| P13.F4 | Back is a quiet icon button at the start of the page header row, labelled with the page it returns to. |
+
+#### P13.S1 Page header: one row
+| Rule | |
+|---|---|
+| P13.S1.1 | The title, at most THREE status tags, and the actions share ONE row. More tags go into the details card. |
+| P13.S1.2 | Actions on that row: at most one main (filled) button, at most one secondary button, and ONE actions menu («إجراءات أخرى») holding every other page action. Back/Close and a quiet refresh icon are not counted. |
+| P13.S1.3 | Nothing sits alone on its own row under the header: no lone button, tag, alert or sentence. |
+| P13.S1.4 | A greyed action stays listed with its reason (P1.5, P13.S7.2). |
+| P13.S1.5 | The title is the record's name. Its kind («مالية المالك», «وحدة») is a quiet label beside it. |
+| P13.S1.6 | A page's own views (2–3, for example «المباني \| كل الوحدات», «نظرة عامة \| المسند إليك») are a compact switch in the header row, never a row of their own. A home page whose sections are tabs opens on an overview. |
+| P13.S1.7 | A stage's action sits only on its stage row in the stages box; it is not repeated as a header button. |
+| P13.S1.8 | Show the «إجراءات أخرى» menu only when it holds at least one action. |
+
+#### P13.S2 Say it once
+| Rule | |
+|---|---|
+| P13.S2.1 | Name, number and location appear once. No crumb row, subtitle line or card first line that repeats them. |
+| P13.S2.2 | The same figure never shows twice (a box and a chip, a card and a header). |
+
+#### P13.S3 Key-figure boxes
+| Rule | |
+|---|---|
+| P13.S3.1 | The 3–4 figures a person acts on are boxes: a big value, a short label, an optional small hint line. A box may hold a date or a short status («22 ديسمبر») as well as a number. A fifth figure goes in a box's hint line or the side card, never a second row of one box. |
+| P13.S3.2 | Four boxes per row on a computer, two on a phone. A box is at most about 88 px tall. |
+| P13.S3.3 | Units in one form: «ريال» in the label («المتأخر (ريال)»), not «ر.س» after every value. |
+| P13.S3.4 | On a list page the boxes are the filters: clicking a box filters the list and shows it selected. Do not also show chips for the same counts. Other filters go in the one filter row. |
+| P13.S3.5 | Only figures the app already has. Never invent a count. |
+
+#### P13.S4 Cards and columns
+| Rule | |
+|---|---|
+| P13.S4.1 | One full-width card under another is wrong on a computer unless the content needs the width (a wide table). |
+| P13.S4.2 | A card with three values or fewer shares its row with another card; never alone across the full width. |
+| P13.S4.3 | Side cards are compact: label–value pairs in two columns, lists of ≤ 5 rows with «عرض الكل». |
+| P13.S4.4 | Card-level actions stay in the card's head. Many state buttons become one «تغيير الحالة» menu in that card. |
+| P13.S4.5 | Nothing to do takes one line: an empty next step, empty list or section without data is ONE quiet line («لا توجد صيانة مفتوحة — طلب صيانة»), never a box or a table with headers. |
+| P13.S4.6 | Stages of a record (approval, signing, handover) are one compact box listing every stage and its action, greyed with the reason until possible. Never a stack of full-width stage boxes. |
+
+#### P13.S5 Tables and lists
+| Rule | |
+|---|---|
+| P13.S5.1 | Rows 56–64 px; the header one line of 40–44 px. |
+| P13.S5.2 | Status is a tag in its own column. A short reason is a second small tag or a short text in its own column, never hidden only in a tooltip. |
+| P13.S5.3 | One row per period or item. Versions of the same period are ONE row with a «النسخة n» mark; older versions open on expand. |
+| P13.S5.4 | Units in the column header («المبلغ (ريال)»). |
+| P13.S5.5 | Urgent rows (late, due, emergency) first when the page is about acting on them. |
+| P13.S5.6 | Search (with its placeholder and accessible name), filters and the result count on ONE row above the list. The result count shows only while a search or filter is on, so it never repeats the «الكل» box. |
+| P13.S5.7 | Long values end in «…» with the full value on hover and when opened. Latin text inside Arabic is isolated so it reads correctly. |
+| P13.S5.8 | A row shows it opens (a chevron at the row end, a hover background). |
+
+#### P13.S6 A page with little data shows more
+| Rule | |
+|---|---|
+| P13.S6.1 | If the content ends in the top half of the screen, open the newest item already expanded (the latest statement with its lines, the current lease's schedule) instead of leaving the space empty. |
+| P13.S6.2 | Never pad with invented content or decorative blocks. |
+
+#### P13.S7 Help and reasons
+| Rule | |
+|---|---|
+| P13.S7.1 | A page or card explanation goes behind an ⓘ button beside its title. Never a card or a whole sentence row. |
+| P13.S7.2 | The reason an action is greyed or blocked is always visible on the page (beside the action or in the stages box), never only on hover. |
+| P13.S7.3 | A banner (warning, notice) is one compact line with its action; never a tall box. |
+| P13.S7.4 | A warning that applies now, or text that decides what is allowed («أي فرق يمنع الإقفال»), stays visible as one compact line, never only behind ⓘ. |
+
+#### P13.S8 Keep everything
+| Rule | |
+|---|---|
+| P13.S8.1 | Every piece of information and every action the page has today stays: moved to a side card, an ⓘ, an expand or the actions menu, never dropped. |
+| P13.S8.2 | Permissions, data and behaviour don't change. Layout only. |
+
+#### P13.S9 Phone (390 × 844)
+| Rule | |
+|---|---|
+| P13.S9.1 | One column, main content first. No sideways scroll of the page. |
+| P13.S9.2 | The page's main button and «إجراءات أخرى» stay in the app's fixed bottom action bar, as the app does today. The header keeps the title, at most one status tag and the view switch. |
+| P13.S9.3 | Boxes two per row. |
+| P13.S9.4 | A table row becomes a compact card: name and key value; status tag; chevron. Two lines, or three when two can't hold the facts; less important facts go into the opened record. |
+| P13.S9.5 | The top bar is one row of at most 56 px; the section bar is one row of swipeable pills. |
+| P13.S9.6 | The save bar of a form is fixed at the bottom; fields one per row, 44 px. |
+
+Pieces: use the app's shared standard components and tokens (`src/components/ui/standard/`, `tokens.css`, `Button.css`; the PM card board `pm-standard--board` with `PmCard` sizes small, medium, wide and full in `src/pages/PropertyManagement/standardPm.tsx`). Compact fields (40 px computer / 44 px phone, label above), buttons that look like buttons (no plain clickable words), no underlined links, earth colour for links.
+
+Recorded owner decision, 7 December 2026 (Property Management study of Osool, owner UI rule 16): P13 added, with P13.K1 to P13.K5 in section 4 and checklist rows 21 to 27. After comparing Osool's lease page with Wassel's at the same computer size, the owner said: "we still have this problem of not showing enough boxes, columns, and info. Little information takes so much space" and "It should not waste spaces … This should be part of the design standard." He approved the look of five examples and the first three blind-tested pages, agreed version 2 and its blind test on ten more pages, then agreed the eight fixes that make version 3, and on 7 December, asked whether to write version 3 into the design standard, answered "Yes, write it". The words above and in section 4 are version 3's, with its ids prefixed P13. An earlier P13 (e0962c44), written before the owner had agreed any wording, was withdrawn the same day (10bbc6b3); this one replaces it.
+
+Where P13 meets earlier rules, two points were settled when it was written. P7.1 already sets the field box at 40 px on a computer and 44 px on a phone with the label above (owner decision, 6 December 2026), so P13.S9.6 and the pieces paragraph repeat P7.1 and add no new size. P13.S9.2's fixed bottom action bar is the page action bar the app already has (`PageActionsPhone` in `src/pages/PropertyManagement/money/PageActions.tsx`, and `TaskPage`'s save on a phone; owner UI rule 11), not the phone workspace menu bar that F4 withdrew, so F4 stays withdrawn and L1.2 and L4.3 agree with it on a phone. The other meeting points read as below; where the words differ, P13 is the later owner decision and applies to what it names, and the earlier rule's words stand for everything else.
+
+| Earlier rule | How it reads with P13 |
+|---|---|
+| B6.2 | «ريال» in a box label or a column header (P13.S3.3, P13.S5.4) is the value's unit, so the value is not a bare number. |
+| F2 | The breadcrumb is the top bar's path (P13.F3); a page does not draw a second one. |
+| P3.7, P7.6 | A step-by-step creation the owner approved (today: create a lease) keeps its steps (P13.K4); every other new record is one task screen. |
+| P6.1, P6.2, P6.3, checklist row 10 | They govern a page's own tabs (P6.4); the workspace section bar follows P13.F2 on a computer and P13.S9.5 on a phone, and a page's own two or three views are the compact switch of P13.S1.6. |
+| P7.5 | Boxes still sit by their width; P13.K4 allows a fourth column of narrow boxes on a computer. |
+| P8.1 | On a computer, search, the one filter row and the count share one row (P13.S5.6), and the count shows only while a search or filter is on; when key-figure boxes are a list's filters (P13.S3.4), the same counts are not offered again as chips. |
+| L1.1 | A list page with a «الكل» box does not repeat that count beside its title (P13.S2.2). |
+| L2.1, L2.5 | The line of context under a record's name never repeats its name, number or location (P13.S2.1); key details sit in the side column (P13.K1), and every field stays one tap away. |
+| L4.3 | On a computer the save sits in a bar fixed at the bottom (P13.K4), not at the end of the form or in the title row, where `TaskPage` still puts it. |
+| L7.1, L7.2 | The list of groups stays; inside a group, settings sit in compact cards in two columns (P13.K5), each one row holding its one-line hint. |
+| S1 | Inside a page, an empty card, list or section is one quiet line with its first action (P13.S4.5), never a box or a table with headers; S1's icon, line and main button stand for a screen that is empty as a whole. |
+
 ## 4. Layouts by unit type (L)
 
 ### L1 List (clients, units, payments, requests, files)
@@ -218,6 +331,7 @@ Recorded owner decision, 6 December 2026 (Property Management study of Osool, ow
 | L1.1 | Order from the top: page title with count, search, the one filter row (P8.1), the list (P10). |
 | L1.2 | The one main button (for example "إضافة عميل") sits in the title row on a computer and as a bottom button on a phone. |
 | L1.3 | Late or blocked items come first, marked with a red edge and the reason. |
+| P13.K2 | **List page** (many things: repairs, leases, buildings): header row, key-figure boxes that ARE the filters, one filter row, a full-width table. No side column. |
 
 Recorded owner decision, 6 December 2026 (owner UI rule 12): L1.1 changed from "Order from the top: page title with count, saved views (P8.1), search and chips (P8.2), the list (P10)." to the text above, following P8.1.
 
@@ -229,6 +343,7 @@ Recorded owner decision, 6 December 2026 (owner UI rule 12): L1.1 changed from "
 | L2.3 | Then what the person wants or what the record is ("تبحث عن" sentence), then what was sent or done. |
 | L2.4 | On a phone, contact actions sit in a bottom bar (اتصال، واتساب، موعد، النشاط، الملف); on a computer, in the side column with the latest activity. |
 | L2.5 | Full details (every field) are one tap away ("الملف الكامل"), not on the first screen. |
+| P13.K1 | **Record page** (one thing: a unit, a lease, an owner): header row, key-figure boxes, then two columns from 1200 px: MAIN about 2/3 (next step, the main list or schedule), SIDE about 1/3 (details, people, papers, history, short secondary lists). |
 
 ### L3 Board (manager's view of many people or items)
 | Rule | |
@@ -245,6 +360,7 @@ Recorded owner decision, 6 December 2026 (owner UI rule 12): L1.1 changed from "
 | L4.2 | Boxes follow P7; choices follow P4; the save follows P5.1. |
 | L4.3 | On a phone the save button is fixed at the bottom; on a computer it sits at the end of the form and in the title row. |
 | L4.4 | Leaving a form with changes keeps them as a draft; it does not ask. |
+| P13.K4 | **Form page** (create or edit): fields side by side in 2–4 columns, sections as compact groups, the save bar fixed at the bottom holding the main button. Picks (tenant › building › unit) and details in one flow. Where the owner approved a step-by-step wizard (for example create a lease: tenant › building › unit › details › review), keep the wizard: its steps are one compact row, and each step follows these rules. |
 
 ### L5 Pop-up and sheet
 | Rule | |
@@ -258,6 +374,7 @@ Recorded owner decision, 6 December 2026 (owner UI rule 12): L1.1 changed from "
 | L6.1 | It answers "what do I do now": late items first, then today's items, each with its one action. |
 | L6.2 | Numbers on a home page are counters (L3.1), each opening the filtered list. |
 | L6.3 | No charts on a home page unless the person's job is to read them (manager, marketing results). |
+| P13.K3 | **Home page** (a summary: today, finance overview): header row, then a grid of cards of mixed sizes (small / medium / wide / full) with no empty cells. |
 
 ### L7 Settings
 | Rule | |
@@ -265,6 +382,7 @@ Recorded owner decision, 6 December 2026 (owner UI rule 12): L1.1 changed from "
 | L7.1 | Settings are grouped into at most 8 groups listed on the side (computer) or as a list (phone). |
 | L7.2 | Each setting says what it changes in one line under its name. |
 | L7.3 | Changes save on their own with P5.1 feedback; risky changes (access, deleting) follow P3.2. |
+| P13.K5 | **Settings page**: groups as compact cards in two columns; each setting one row (label, control, short hint). |
 
 ## 5. Frame and movement (F)
 
@@ -340,6 +458,15 @@ line below fails. Each rejection cites the rule number.
 | 18 | Icons | An emoji; an icon-only button without a label | B5.3, B5.2 |
 | 19 | Elements | A clickable `<div>`; an input without a `<label>` | A2, P7.7 |
 | 20 | Try | A salesperson cannot do the screen's main job on their own phone without help | (salesperson try) |
+| 21 | Frame | At 1366 × 900 more than 170 px above the page content; a section bar on two rows; the current place hidden in «المزيد» | P13.F1, P13.F2 |
+| 22 | First screen | After a change, no clearly higher count of facts on the first screen (or, on a page with little data, the bottom half still empty); content filling less than 60% of the first screen | P13, P13.S6.1 |
+| 23 | Page header | An element alone on a row under the header; more than 3 tags beside the title; more than one main or one secondary header button, or other page actions outside the one menu | P13.S1.1, P13.S1.2, P13.S1.3 |
+| 24 | Cards | A label–value card more than 40% empty width (tables excluded) | P13.S4.1, P13.S4.2 |
+| 25 | Tables | Rows under 56 px or over 64 px; a second line for status; a reason only in a tooltip | P13.S5.1, P13.S5.2 |
+| 26 | Repeats | A name, number, location or figure shown twice | P13.S2.1, P13.S2.2 |
+| 27 | Phone space | At 390 × 844 more than one column, sideways scroll, the main button or «إجراءات أخرى» outside the bottom bar, rows not as P13.S9.4, a top bar of more than one row | P13.S9 |
+
+Rows 21 to 27 are P13.M, the measured checks of P13: measure rows 21 to 26 at 1366 × 900 in Arabic, and row 27 at 390 × 844.
 
 ## 10. Keeping it from drifting: proposed automatic checks (proposal only, not added anywhere)
 

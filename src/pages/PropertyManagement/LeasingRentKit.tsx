@@ -62,12 +62,21 @@ export function LrCounts({items,label}:{items:Array<{label:string;value:number;l
 
 const FIRST=8;
 /** The change history as a timeline (after «Process Timeline»), newest first; the rest one tap away. */
+/** Event names the database builds from a status ('application_' || status …) and the shared word list does not cover yet. */
+const LR_HISTORY={...HISTORY_ACTIONS,
+ enquiry_contacted:['تم التواصل مع المستفسر','Enquirer contacted'],enquiry_lost:['أُغلق الاستفسار دون تأجير','Enquiry lost'],
+ viewing_done:['تمت المعاينة','Viewing done'],viewing_no_show:['لم يحضر للمعاينة','No-show at the viewing'],viewing_cancelled:['أُلغيت المعاينة','Viewing cancelled'],
+ application_approved:['اعتُمد الطلب','Application approved'],application_rejected:['رُفض الطلب','Application rejected'],application_withdrawn:['سُحب الطلب','Application withdrawn'],
+ lease_ended:['انتهى العقد','Lease ended'],lease_terminated:['أُنهي العقد مبكراً','Lease terminated early'],
+ promise_kept:['التُزم بوعد السداد','Promise to pay kept'],promise_broken:['لم يُلتزم بوعد السداد','Promise to pay broken'],promise_cancelled:['أُلغي وعد السداد','Promise to pay cancelled'],
+ dispute_resolved:['حُلّ الاعتراض','Dispute resolved'],dispute_withdrawn:['سُحب الاعتراض','Dispute withdrawn']} as Record<string,[string,string]>;
+
 export function LrTimeline({read,title,empty}:{read:{data?:Row[]|null;error?:string;retry:()=>Promise<unknown>|void};title?:string;empty?:string}){
  const {t,isAr,language}=usePmText(),id=useId(),[all,setAll]=useState(false),events=read.data??[],shown=all?events:events.slice(0,FIRST);
  return <section className="pm-standard__card" aria-labelledby={id}><div className="pm-standard__head"><h2 id={id}>{title??t('سجل التغييرات','Change history')}</h2></div>
   {read.error&&read.data&&<RevealedFailureBanner placement="in-place" message={read.error+t(' آخر قراءة ظاهرة.',' The last read is shown.')} attempt={1} onRetry={()=>{void read.retry();}}/>}
   <ScreenState status={!read.data?read.error?'failed':'loading':'ready'} loading={{variant:'list'}} failed={{message:read.error??'',onRetry:()=>{void read.retry();}}}>
-   {events.length?<><ol className="lr-timeline">{shown.map((event,index)=><li key={String(event.id??index)}><span className="lr-timeline__dot" aria-hidden="true"/><div className="lr-timeline__words"><p className="lr-timeline__what">{word(HISTORY_ACTIONS,String(event.action),isAr)}</p><p className="lr-timeline__meta">{pmMoment(event.at,language)}{(event.actor as Row|null)?.name?' · '+String((event.actor as Row).name):''}</p>{!!event.reason&&<p className="pm-standard__text">{String(event.reason)}</p>}</div></li>)}</ol>
+   {events.length?<><ol className="lr-timeline">{shown.map((event,index)=><li key={String(event.id??index)}><span className="lr-timeline__dot" aria-hidden="true"/><div className="lr-timeline__words"><p className="lr-timeline__what">{word(LR_HISTORY,String(event.action),isAr)}</p><p className="lr-timeline__meta">{pmMoment(event.at,language)}{(event.actor as Row|null)?.name?' · '+String((event.actor as Row).name):''}</p>{!!event.reason&&<p className="pm-standard__text">{String(event.reason)}</p>}</div></li>)}</ol>
     {events.length>FIRST&&<Button tone="quiet" onClick={()=>setAll(value=>!value)}>{all?t('عرض أقل','Show fewer'):t('عرض كل التغييرات','Show every change')+' ('+events.length+')'}</Button>}</>
    :<p className="pm-standard__note">{empty??t('لا توجد تغييرات في هذه القراءة (حتى 100).','There are no changes in this read (up to 100).')}</p>}
   </ScreenState>

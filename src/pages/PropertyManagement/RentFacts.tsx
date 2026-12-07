@@ -12,7 +12,7 @@ export function RentBalanceFacts({row}:{row:Row}){
 }
 export function RentReceiptFacts({row}:{row:Row}){
  const {t,isAr,language}=usePmText(),fee=row.fee as Row|null,facts:LrFact[]=[[t('المبلغ','Amount'),sar(row.amount,isAr)],[t('الاستلام','Received'),pmDay(row.received_on,language)],[t('الطريقة','Method'),word(METHODS,String(row.method),isAr)],[t('الحالة','Status'),word(RECEIPT_STATUS,String(row.status),isAr)],[t('سجله','Recorded by'),String((row.recorded_by as Row|null)?.name??'—')],[t('ملفات الإثبات','Evidence files'),<bdi>{String(row.evidence??0)}</bdi>]];
- if(row.decided_by)facts.push([t('تحقق منه أو قرره','Verified or decided by'),String((row.decided_by as Row).name??'—')]);
+ if(row.reference)facts.push([t('المرجع','Reference'),<bdi>{String(row.reference)}</bdi>]);if(row.decided_by)facts.push([t('تحقق منه أو قرره','Verified or decided by'),String((row.decided_by as Row).name??'—')]);
  if(fee)facts.push([t('أتعاب مسجلة','Recorded fee'),<>{sar(fee.fee,isAr)} · <bdi>{String(fee.percent)}%</bdi></>],[t('ضريبة الأتعاب','Fee VAT'),sar(fee.vat,isAr)]);
- return <PmCard title={t('المقبوض المسجل','Recorded receipt')}><LrFacts facts={facts}/>{!!row.reference&&<p className="pm-standard__text">{String(row.reference)}</p>}{!!row.decision_reason&&<p className="pm-standard__text">{String(row.decision_reason)}</p>}</PmCard>;
+ return <PmCard title={t('المقبوض المسجل','Recorded receipt')}><LrFacts facts={facts}/>{!!row.decision_reason&&<p className="pm-standard__text">{String(row.decision_reason)}</p>}</PmCard>;
 }

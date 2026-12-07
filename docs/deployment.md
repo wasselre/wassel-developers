@@ -179,7 +179,8 @@ they push main or apply. `--local` runs the checks on the computer instead (ship
   GitHub notifies the repository's watchers. The next passing nightly run closes it. It writes issues with the
   workflow's own token, given `issues: write` on that job only. That a nightly run did not happen no run can say:
   ship and release-test print a note when the last nightly run is older than 26 hours, or when it failed
-  (`nightlyWarning`, `scripts/ci/githubChecks.mjs`). The note holds nothing.
+  (`nightlyWarning`, `scripts/ci/githubChecks.mjs`). The note holds nothing. Until ci.yml's first scheduled run on main,
+  it says GitHub has no nightly run on record.
 - **Linux is not the Mac:** some screen checks pass on a Mac and fail on Linux (the Playwright image above), where
   system symbols such as ⇅ fall back to other fonts with other widths (a 41 px tap target where the Mac draws 44) and
   keyboard keys such as End behave as they do on Windows and Android. These are real failures for those users; fix the
@@ -208,9 +209,10 @@ same command again from the same worktree.
   (58 s to clear the disk, 24 s to pull the image, 19 s to install). With parts of about 15 minutes every check is 15
   parts.
 - With parts of about 45 minutes (the nightly run, `NIGHTLY_SHARD_SECONDS`) every check is 6 parts.
-- Every screen check in 15 parts (run 47782686303, `parts=ship`, 7 Dec): all 62 passed; each part 12.9 to 25.8 minutes
-  (the four property parts 23 to 26), about 298 machine minutes in all, 58 minutes from start to end while the
-  account's 20 machines were busy with other runs.
+- Every screen check in 15 parts (run 47782686303, `parts=ship`, on d94a42c7, 7 Dec): all 62 passed; each part 12.9 to
+  25.8 minutes (the four property parts 23 to 26), about 298 machine minutes in all, 58 minutes from start to end while
+  the account's 20 machines were busy with other runs. The run itself failed: its `checks` job hit the old 5-second
+  test limit (Timing, below).
 - A ship's check through the tool's own wait (run 47783063758, this change's last commit): `choose` 0.6 minutes,
   `checks` 14.6, its one screen part 2.3; 23 minutes queued first, behind the two full runs above.
 - **Timing:** `checks` took 12.8 to 20.5 minutes on 7 Dec. On the slower machines (unit tests about 980 s) two tests
@@ -232,13 +234,14 @@ main, 12 of them locked releases).
 | --- | --- | --- | --- |
 | A ship's or release's `check/` run: `checks` about 13–21, `choose` 1, the chosen parts 0 to 26 (about 4 on average) | about 20 | about 370, plus about 20% checked again (a fix, a rebase onto code) | about 8,900 min, $53 |
 | main's own push run once its commit passed on its `check/` branch (only `choose`) | 1 | about 370 | about 370 min, $2 |
-| The nightly run, every screen check in 6 parts (about 241 minutes of checks, 2 a part to set up, `choose`, `nightly-report`) | about 260 | each night main changed in code, at least weekly (about 26) | about 6,800 min, $41 |
+| The nightly run, every screen check in 6 parts (about 270 minutes of checks, 2 a part to set up, `choose`, `nightly-report`) | about 285 | each night main changed in code, at least weekly: main changes nearly every day (about 30) | about 8,600 min, $51 |
 | Pull requests (each push runs `checks` and its screens) | about 20 | as many as are opened | not counted |
 
-About $96 a month before the included minutes, $78 to $84 after; ships set most of it, the nightly run most of the
-rest. Running all 62 on every push cost about 43,000 minutes ($258) in November. A spending limit of $100 on the
-account's Actions stops GitHub at the budget: ship and release-test then fall back to the computer by themselves (above),
-and the nightly run stops, which they note after 26 hours.
+About 17,900 minutes, $107 a month before the included minutes, about $90 to $95 after; ships and the nightly run set
+almost all of it, about half each. Running all 62 on every push cost about 43,000 minutes ($258) in November. A
+spending limit is a step for the account owner on GitHub's billing page (this change sets none). With one of $100 on
+the account's Actions, GitHub stops at the budget: ship and release-test then fall back to the computer by themselves
+(above), and the nightly run stops, which they note after 26 hours.
 
 Before 7 Dec the checks ran in Cloud Build (`E2_HIGHCPU_32`, about $0.10 a build minute: about $2.8 for a full run,
 $930 a month projected with the screen map); they moved to GitHub for that.

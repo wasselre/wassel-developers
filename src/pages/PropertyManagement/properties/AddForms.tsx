@@ -183,7 +183,7 @@ export function BuildingForm(frame: FormFrameProps) {
       <Section id="pm-building-who" icon={<Building2 />} title={t('المبنى', 'The building')} hint={t('اسمه بلغة واحدة على الأقل، ورقمه إن وُجد.', 'Its name in at least one language, and its number if it has one.')}>
         <div className="cr-grid">
           {/* One name is enough, in either language: the Arabic box is tinted and says so; its error goes once either is typed. */}
-          <Cell span={4} id="pm-building-name-cell" required>{box('name_ar', t('الاسم بالعربية', 'Name in Arabic'), tried && noName ? t('اكتب اسم المبنى.', 'Write the building\'s name.') : undefined,
+          <Cell span={4} id="pm-building-name-cell" required={noName}>{box('name_ar', t('الاسم بالعربية', 'Name in Arabic'), tried && noName ? t('اكتب اسم المبنى.', 'Write the building\'s name.') : undefined,
             t('أو بالإنجليزية؛ يكفي أحدهما', 'Or in English; one is enough'))}</Cell>
           <Cell span={4}>{box('name_en', t('الاسم بالإنجليزية', 'Name in English'))}</Cell>
           <Cell span={4}>{box('building_number', t('رقم المبنى', 'Building number'))}</Cell>

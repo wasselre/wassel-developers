@@ -14,7 +14,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Building2, FileText, History, RefreshCw, X } from 'lucide-react';
+import { Building2, FileText, History, X } from 'lucide-react';
 import { Button, IconButton } from '@/components/ui/standard/Button';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { DataList, type DataColumn, type DataRow } from '@/components/ui/standard/DataList';
@@ -23,7 +23,6 @@ import { icons } from '@/components/ui/standard/icons';
 import { ListControls, type ActiveFilter } from '@/components/ui/standard/ListControls';
 import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
 import { Overlay } from '@/components/ui/standard/Overlay';
-import { PageTop } from '@/components/ui/standard/PageTop';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { ScreenState, type ScreenStatus } from '@/components/ui/standard/States';
 import { openKeepingPlace, useBackWithState } from '@/components/ui/standard/useBackWithState';
@@ -33,7 +32,9 @@ import { ALERTS, word } from '@/lib/propertyManagement/labels';
 import { useIsAr, useT } from './parts';
 import { BuildingEditForm, BuildingForm, UnitEditForm, UnitForm } from './properties/AddForms';
 import BuildingRecord from './properties/BuildingRecord';
-import { BuildingsList, VIEW_LIST_KEY, ViewTabs, type PropertiesView } from './properties/BuildingsList';
+import { BuildingsList, PropsViewPanel, PropsViewSwitch, VIEW_LIST_KEY, type PropertiesView } from './properties/BuildingsList';
+import { PropsHeader } from './properties/PropsHeader';
+import { HelpButton } from '@/components/ui/standard/HelpButton';
 import { useCanAccessPage } from '@/hooks/usePermission';
 import { EjarDetailsTask } from './EjarDetailsTask';
 import { DIMENSIONS, Pick, StateChip, buildingName, personName, useLatestLoad, HistoryList, type Dimension } from './properties/pieces';
@@ -174,7 +175,7 @@ export default function PropertiesPage() {
         list.setView(occupancy ?? ALL); switchView('units'); window.scrollTo({ top: 0 });
       }} />;
   }
-  return <UnitList tabs={canBuildings ? (body) => <ViewTabs view="units" onChange={switchView} counts={{ units: data?.counts.total }}>{body}</ViewTabs> : undefined} list={list} view={view} data={data} status={status} failed={failed} loading={portfolio.loading} fallbackHref={fallbackHref}
+  return <UnitList onSwitch={canBuildings ? switchView : undefined} list={list} view={view} data={data} status={status} failed={failed} loading={portfolio.loading} fallbackHref={fallbackHref}
     refreshFailure={data && portfolio.error ? { message: portfolio.error, attempt: portfolio.attempt } : null}
     onReload={() => portfolio.reload()} notice={notice} onNotice={() => setNotice(null)} focusUnit={lastOpened}
     onOpen={(id) => open({ unit: id })} onAdd={(kind) => open({ add: kind })} />;
@@ -188,10 +189,10 @@ function NoticeLine({ notice, onClose }: { notice: { text: string; warn: boolean
   </div>;
 }
 
-function UnitList({ list, view, data, status, failed, loading, fallbackHref, refreshFailure, onReload, notice, onNotice, onOpen, onAdd, focusUnit, tabs }: {
+function UnitList({ list, view, data, status, failed, loading, fallbackHref, refreshFailure, onReload, notice, onNotice, onOpen, onAdd, focusUnit, onSwitch }: {
   focusUnit: string | null;
-  /** The «المباني | كل الوحدات» tabs around the list, for whoever may see the buildings. */
-  tabs?: (body: ReactNode) => ReactNode;
+  /** The «المباني | كل الوحدات» switch in the header row (P13.S1.6), for whoever may see the buildings. */
+  onSwitch?: (v: PropertiesView) => void;
   list: ReturnType<typeof useListState>; view: string; data: Portfolio | null; status: ScreenStatus; fallbackHref: string;
   failed: { message: string; onRetry: () => Promise<void> }; loading: boolean; refreshFailure: { message: string; attempt: number } | null;
   onReload: () => Promise<boolean>; notice: { text: string; warn: boolean } | null; onNotice: () => void;
@@ -282,21 +283,19 @@ function UnitList({ list, view, data, status, failed, loading, fallbackHref, ref
 
   // S1: with no units at all, the empty state's own «إضافة وحدة» is the one main button.
   const screen: ScreenStatus = status === 'ready' && data?.counts.total === 0 ? 'empty' : status;
-  const addUnit = canManage && screen === 'ready' ? <Button icon={<icons.plus />} fullWidth={narrow} onClick={() => onAdd('unit')}>{t('إضافة وحدة', 'Add a unit')}</Button> : undefined;
-  const tools = <div className="pm-props__top-tools">
-    <Button tone="quiet" icon={<RefreshCw aria-hidden="true" />} busy={loading && Boolean(data)} onClick={() => { void onReload(); }}>{t('تحديث', 'Refresh')}</Button>
-    {canManage && <Button tone="secondary" icon={<Building2 aria-hidden="true" />} onClick={() => onAdd('building')}>{t('إضافة مبنى', 'Add a building')}</Button>}
-    {!narrow && addUnit}
-  </div>;
   const viewLabel: Record<string, string> = { all: t('كل الوحدات', 'All units'), vacant: word(DIMENSIONS.occupancy, 'vacant', isAr), occupied: word(DIMENSIONS.occupancy, 'occupied', isAr), unknown: t('الإشغال غير معروف', 'Occupancy unknown') };
 
+  // P13.S1: one header row. The total is the «كل الوحدات» view's own count, so it is not repeated beside the title
+  // (P13.S2.2); the page's description sits behind ⓘ (P13.S7.1).
   return <div className="pm-props" dir={standardDirection(language)}>
-    <PageTop title={t('الأملاك', 'Properties')} count={data ? data.counts.total : undefined} phone={narrow}
-      subtitle={t('الوحدات التي تديرها الشركة، بحالاتها الأربع: الإشغال والعقد والجاهزية والتسويق.', 'The units the company manages, with their four states: occupancy, lease, readiness and marketing.')}
-      action={status === 'ready' ? tools : undefined} />
-    {narrow && status === 'ready' && tools}
+    <PropsHeader title={t('الأملاك', 'Properties')}
+      help={<HelpButton topic={t('الأملاك', 'Properties')}><p>{t('الوحدات التي تديرها الشركة، بحالاتها الأربع: الإشغال والعقد والجاهزية والتسويق.', 'The units the company manages, with their four states: occupancy, lease, readiness and marketing.')}</p></HelpButton>}
+      views={onSwitch ? <PropsViewSwitch view="units" onChange={onSwitch} /> : undefined}
+      refresh={status === 'ready' ? { busy: loading && Boolean(data), onClick: () => { void onReload(); } } : undefined}
+      main={canManage && screen === 'ready' ? { key: 'add-unit', label: t('إضافة وحدة', 'Add a unit'), icon: <icons.plus />, onClick: () => onAdd('unit') } : null}
+      secondary={status === 'ready' && canManage ? { key: 'add-building', label: t('إضافة مبنى', 'Add a building'), icon: <Building2 aria-hidden="true" />, onClick: () => onAdd('building') } : null} />
     {notice && <NoticeLine notice={notice} onClose={onNotice} />}
-    {(tabs ?? ((body: ReactNode) => body))(<ScreenState
+    {(onSwitch ? (body: ReactNode) => <PropsViewPanel view="units">{body}</PropsViewPanel> : (body: ReactNode) => body)(<ScreenState
       status={screen}
       loading={{ variant: 'list', label: t('جارٍ التحميل…', 'Loading…') }}
       empty={{
@@ -347,11 +346,6 @@ function UnitList({ list, view, data, status, failed, loading, fallbackHref, ref
         {data && data.total > data.units.length && <p className="pm-props__more-line">{t(`يظهر ${data.units.length} من ${data.total}؛ ضيّق البحث.`, `Showing ${data.units.length} of ${data.total}; narrow the search.`)}</p>}
       </div>
     </ScreenState>)}
-    {narrow && addUnit && <>
-      {/* Keeps the end of the list clear of the bottom main button (L1.2, P1.7). */}
-      <div aria-hidden="true" className="pm-props__bottom-space" />
-      <div className="standard-frame__bottom"><div className="standard-frame__phone-action">{addUnit}</div></div>
-    </>}
     {list.extras.building && <Overlay open={historyOpen} onClose={() => setHistoryOpen(false)} title={t('سجل تغييرات المبنى', 'The building\'s change history')}>
       {historyOpen && <HistoryList entity="building" id={list.extras.building} />}
     </Overlay>}

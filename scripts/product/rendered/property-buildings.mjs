@@ -124,14 +124,43 @@ const expectText = async (page, label, words) => {
 };
 const W = (ar, en, lang) => (lang === 'ar' ? ar : en);
 
+/**
+ * A header action (P13.S1.2, S9.2): a button in the header row on a computer; on a phone the secondary action and the
+ * rest sit in the bottom bar's «إجراءات أخرى» sheet, and the action must be there.
+ */
+async function headerAction(page, width, name, label) {
+  if (!isPhone(width)) return page.getByRole('button', { name, exact: true }).click();
+  const more = page.locator('.pm-props__phone-bar .standard-actions-menu__trigger');
+  if (!await more.count()) throw new Error(`${label}: the phone bottom bar has no «إجراءات أخرى» for «${name}»`);
+  await more.click();
+  const item = page.getByRole('menuitem', { name, exact: true });
+  await item.waitFor({ state: 'visible' });
+  await item.click();
+}
+
+/** P5.1: «حُفظ» after an edit: on the edit button on a computer; as the header's status line on a phone, where the edit sits in the menu. */
+async function savedShown(page, width, text) {
+  if (!isPhone(width)) return page.getByRole('button', { name: text, exact: true }).waitFor({ state: 'visible' });
+  await page.locator('.pm-props__head [role="status"]', { hasText: text }).waitFor({ state: 'visible' });
+}
+
 async function checkBuildingsView(page, origin, width, lang) {
   const label = `buildings-${width}-${lang}`;
   await open(page, origin, width, lang === 'en' ? 'lang=en' : '');
   await ready(page);
   if (await page.locator('.pm-props').first().getAttribute('dir') !== (lang === 'ar' ? 'rtl' : 'ltr')) throw new Error(`${label}: wrong direction`);
-  if (await page.locator('.pm-props__tiles .pm-props__tile').count() !== 4) throw new Error(`${label}: expected four portfolio numbers`);
+  const figures = page.getByRole('group', { name: W('أرقام المحفظة', 'Portfolio numbers', lang), exact: true });
+  if (await figures.locator('.standard-key-figure').count() !== 4) throw new Error(`${label}: expected four portfolio numbers`);
+  // G1 (owner, 7 Dec): the boxes open their lists and never filter: a chevron, never pressed.
+  if (await figures.locator('.standard-key-figure--open').count() !== 4) throw new Error(`${label}: a portfolio number does not open its list`);
+  if (await figures.locator('[aria-pressed]').count()) throw new Error(`${label}: a portfolio number acts as a filter`);
+  if (await figures.locator('.standard-key-figure__chevron').count() !== 4) throw new Error(`${label}: a portfolio number has no chevron`);
   const tab = page.getByRole('tab', { name: W('المباني', 'Buildings', lang) });
   if (await tab.getAttribute('aria-selected') !== 'true') throw new Error(`${label}: Buildings is not the opening view`);
+  // P13.S1.6: the page's views are a compact switch in the header row, never a row of their own.
+  if (!await page.locator('.pm-props__head .standard-view-switch').count()) throw new Error(`${label}: the view switch is not in the header row`);
+  // P13.S9.2: on a phone the main button sits in the fixed bottom bar.
+  if (isPhone(width) && !await page.locator('.pm-props__phone-bar').getByRole('button', { name: W('إضافة وحدة', 'Add a unit', lang) }).count()) throw new Error(`${label}: the phone bottom bar has no «إضافة وحدة»`);
   const names = await page.locator('.standard-data-list [data-standard-row], .standard-data-list__card').evaluateAll((rows) => rows.map((r) => r.textContent));
   if (!names.length) throw new Error(`${label}: no building rows`);
   if (!names[0].includes(W('برج تجريبي', 'Sample Tower', lang))) throw new Error(`${label}: the building with late rent is not first`);
@@ -140,7 +169,7 @@ async function checkBuildingsView(page, origin, width, lang) {
   if (!reason.includes(W('إيجار متأخر', 'Rent', lang))) throw new Error(`${label}: the first problem is not late rent (${reason})`);
   await basics(page, label, width);
   // A number opens its list; the Buildings tab comes back. Opening a building and going back returns here (F5).
-  await page.locator('.pm-props__tile--open').first().click();
+  await figures.locator('.standard-key-figure--open').first().click();
   await page.waitForFunction(() => new URL(location.href).searchParams.get('pm-props-view') === 'units');
   await page.locator('.standard-data-list').first().waitFor({ state: 'visible' });
   await page.goBack();
@@ -174,12 +203,12 @@ async function checkBuildingPage(page, origin, width, lang) {
   if (!await page.locator('a[href*="pm-people-x-role=owner"]').count()) throw new Error(`${label}: the owner is not a link`);
   // Places (2026-12-06): each owner's management agreement opens over this page.
   const owners = page.locator('section[aria-labelledby="pm-building-owners"]');
-  if (!isPhone(width)) await owners.getByRole('columnheader', { name: W('اتفاقية الإدارة', 'Management agreement', lang), exact: true }).first().waitFor({ state: 'visible' });
+  // P13.S4.3: owners are a short side list; each line names its agreement and links it, on a phone as on a computer.
+  await owners.locator('.pm-props__owner-agreement').first().waitFor({ state: 'visible' });
+  if (!(await owners.locator('.pm-props__owner-agreement').first().textContent())?.includes(W('اتفاقية الإدارة', 'Management agreement', lang))) throw new Error(`${label}: the owner's line does not name the management agreement`);
   const agreement = owners.locator('a[href*="pm-agreements-x-record=agr-pa"]').first();
-  if (!isPhone(width)) {
-    await agreement.waitFor({ state: 'visible' });
-    if ((await agreement.innerText()).trim() !== 'MA-2026-001') throw new Error(`${label}: the owner's agreement link reads ${await agreement.innerText()}`);
-  } else if (!(await owners.textContent())?.includes('MA-2026-001')) throw new Error(`${label}: the owner's agreement is not on the phone card`);
+  await agreement.waitFor({ state: 'visible' });
+  if ((await agreement.innerText()).trim() !== 'MA-2026-001') throw new Error(`${label}: the owner's agreement link reads ${await agreement.innerText()}`);
   // An owner who has an agreement here gets no «اتفاقية جديدة» on their row.
   if (await owners.getByRole('button', { name: new RegExp(`^${W('اتفاقية جديدة', 'New agreement', lang)}`) }).count()) throw new Error(`${label}: «اتفاقية جديدة» shows for an owner who has an agreement`);
   // The building's papers are listed here from the record papers read, with no failed state.
@@ -197,14 +226,14 @@ async function checkBuildingPage(page, origin, width, lang) {
   await open(page, origin, width, `building=b1&agreements=missing${lang === 'en' ? '&lang=en' : ''}`);
   await page.locator('#pm-building-units').waitFor({ state: 'visible' });
   const ownersMissing = page.locator('section[aria-labelledby="pm-building-owners"]');
-  if (!isPhone(width) && !(await ownersMissing.textContent())?.includes(W('بلا اتفاقية', 'No agreement', lang))) throw new Error(`${label}: the owner without an agreement does not say so`);
+  if (!(await ownersMissing.textContent())?.includes(W('بلا اتفاقية', 'No agreement', lang))) throw new Error(`${label}: the owner without an agreement does not say so`);
   const rowAgreement = ownersMissing.getByRole('button', { name: `${W('اتفاقية جديدة', 'New agreement', lang)} · مالك تجريبي`, exact: true });
   await rowAgreement.waitFor({ state: 'visible' });
-  if (!(await rowAgreement.evaluate((el) => el.classList.contains('standard-data-list__action--next')))) throw new Error(`${label}: the owner's «اتفاقية جديدة» is not a bordered next-step button`);
+  if (await rowAgreement.getAttribute('data-tone') !== 'secondary') throw new Error(`${label}: the owner's «اتفاقية جديدة» is not a bordered secondary button`);
   await open(page, origin, width, `building=b1${lang === 'en' ? '&lang=en' : ''}`);
   await page.locator('#pm-building-units').waitFor({ state: 'visible' });
   // Edit building: the same form, prefilled; it returns to the page with «حُفظ».
-  await page.getByRole('button', { name: W('تعديل المبنى', 'Edit building', lang) }).click();
+  await headerAction(page, width, W('تعديل المبنى', 'Edit building', lang), label);
   await page.waitForFunction(() => new URL(location.href).searchParams.get('edit') === 'building');
   await ready(page);
   const district = page.getByLabel(W('الحي', 'District', lang), { exact: true });
@@ -213,7 +242,7 @@ async function checkBuildingPage(page, origin, width, lang) {
   await basics(page, `${label}-edit`, width);
   await page.getByRole('button', { name: W('حفظ التغييرات', 'Save changes', lang) }).click();
   await page.waitForFunction(() => !new URL(location.href).searchParams.get('edit'));
-  await page.getByRole('button', { name: W('حُفظ', 'Saved', lang) }).waitFor({ state: 'visible' });
+  await savedShown(page, width, W('حُفظ', 'Saved', lang));
   const edit = (await calls(page)).filter((c) => c.name === 'buildingEdit').at(-1);
   if (!edit || edit.payload.expected_version === undefined || !edit.payload.request_key) throw new Error(`${label}: the save did not send expected_version and request_key`);
   await expectText(page, label, [W('حي معدّل', 'Edited district', lang)]);
@@ -231,7 +260,7 @@ async function checkStale(page, origin, width, lang) {
   if (await address.inputValue() !== 'Mine 12') throw new Error(`${label}: the person's change was lost after the stale refusal`);
   await basics(page, label, width);
   await page.getByRole('button', { name: W('حفظ التغييرات', 'Save changes', lang) }).click();
-  await page.getByRole('button', { name: W('حُفظ', 'Saved', lang) }).waitFor({ state: 'visible' });
+  await savedShown(page, width, W('حُفظ', 'Saved', lang));
   console.log(`ok ${label}: a stale save keeps the person's change, shows what changed, saves on the second try`);
 }
 
@@ -251,13 +280,13 @@ async function checkUnitPage(page, origin, width, lang) {
   // Edit unit returns with «حُفظ».
   await open(page, origin, width, `unit=u2${en}`);
   await ready(page);
-  await page.getByRole('button', { name: W('تعديل الوحدة', 'Edit unit', lang) }).click();
+  await headerAction(page, width, W('تعديل الوحدة', 'Edit unit', lang), label);
   await page.waitForFunction(() => new URL(location.href).searchParams.get('edit') === 'unit');
   await ready(page);
   await page.getByLabel(W('الدور', 'Floor', lang), { exact: true }).fill('3');
   await basics(page, `${label}-edit`, width);
   await page.getByRole('button', { name: W('حفظ التغييرات', 'Save changes', lang) }).click();
-  await page.getByRole('button', { name: W('حُفظ', 'Saved', lang) }).waitFor({ state: 'visible' });
+  await savedShown(page, width, W('حُفظ', 'Saved', lang));
   console.log(`ok ${label}: current lease, late payments link, no lease on a vacant unit, edit returns with Saved`);
 }
 
@@ -288,7 +317,15 @@ async function checkStates(page, origin, width) {
       await page.locator('.standard-loading[data-shown]').first().waitFor({ state: 'attached' });
     } else if (status === 'empty') {
       await page.locator('.standard-state--empty').waitFor({ state: 'visible' });
-      if (!await page.getByRole('button', { name: 'إضافة مبنى' }).count()) throw new Error(`${label}: the empty view does not offer «إضافة مبنى»`);
+      if (!isPhone(width)) {
+        if (!await page.getByRole('button', { name: 'إضافة مبنى' }).count()) throw new Error(`${label}: the empty view does not offer «إضافة مبنى»`);
+      } else {
+        // P13.S9.2: on a phone the secondary action is in the bottom bar's menu; it must still be offered there.
+        await page.locator('.pm-props__phone-bar .standard-actions-menu__trigger').click();
+        await page.getByRole('menuitem', { name: 'إضافة مبنى', exact: true }).waitFor({ state: 'visible' });
+        await page.keyboard.press('Escape');
+        await page.getByRole('menuitem', { name: 'إضافة مبنى', exact: true }).waitFor({ state: 'hidden' });
+      }
       await basics(page, label, width);
     } else if (status === 'failed') {
       await page.getByRole('button', { name: 'إعادة المحاولة', exact: true }).first().waitFor({ state: 'visible' });
@@ -343,7 +380,7 @@ async function checkOwnerFindings(page, origin, width, lang) {
   if (!(await owners.textContent())?.includes('%')) throw new Error(`${label}: the owners list shows no share`);
   const repairs = page.locator('section[aria-labelledby="pm-building-repairs"]');
   await expectText(page, label, [W('طارئة أو عاجلة', 'Emergency or urgent', lang), W('جديد', 'New', lang)]);
-  if (!await repairs.locator('.pm-props__tile').count()) throw new Error(`${label}: maintenance has no counts`);
+  if (!await repairs.locator('.standard-status-chip').count()) throw new Error(`${label}: maintenance has no counts`);
   // 1: a record link is earth (B1.2) and bold, with no underline at rest (owner, 6 Dec).
   const style = await owners.locator('a.pm-props__link').first().evaluate((a) => { const s = getComputedStyle(a); return { color: s.color, line: s.textDecorationLine }; });
   if (style.color !== 'rgb(107, 66, 38)' || style.line.includes('underline')) throw new Error(`${label}: a record link is not earth without an underline (${style.color}, ${style.line})`);

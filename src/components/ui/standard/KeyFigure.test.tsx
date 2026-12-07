@@ -111,4 +111,33 @@ describe('KeyFigures', () => {
     // Only a box with a hint is marked, which keeps a text value to one line so the box stays within 88 px.
     expect(html.match(/standard-key-figure--hinted/g)).toHaveLength(1);
   });
+
+  it('opens its list as a link with a chevron, never pressed, when it counts something else (gap G1)', () => {
+    const onOpen = vi.fn();
+    act(() => { renderer = create(<KeyFigure label="الشاغرة" value={152} href="/units?vacant" onOpen={onOpen} openLabel="عرض الوحدات الشاغرة" />); });
+    const link = renderer!.root.findByType('a');
+    expect(link.props.href).toBe('/units?vacant');
+    expect(link.props['aria-pressed']).toBeUndefined();
+    expect(link.props.className).toContain('standard-key-figure--open');
+    expect(renderer!.root.findAll((n) => typeof n.props.className === 'string' && n.props.className.includes('standard-key-figure__chevron')).length).toBeGreaterThan(0);
+    const prevented = vi.fn();
+    act(() => link.props.onClick({ button: 0, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, preventDefault: prevented }));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(prevented).toHaveBeenCalled();
+    // A modifier click keeps the link's own behaviour (a new tab).
+    act(() => link.props.onClick({ button: 0, metaKey: true, ctrlKey: false, shiftKey: false, altKey: false, preventDefault: prevented }));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens with a button when it has no address, and a box that opens is never a filter', () => {
+    const onOpen = vi.fn();
+    const onSelect = vi.fn();
+    act(() => { renderer = create(<KeyFigures label="أرقام" items={[{ key: 'units', label: 'الوحدات', value: 270, onOpen }, { key: 'all', label: 'الكل', value: 31 }]} selected="units" onSelect={onSelect} />); });
+    const buttons = renderer!.root.findAllByType('button');
+    expect(buttons[0]!.props.className).toContain('standard-key-figure--open');
+    expect(buttons[0]!.props['aria-pressed']).toBeUndefined();
+    act(() => buttons[0]!.props.onClick());
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
 });

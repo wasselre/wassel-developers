@@ -7,38 +7,47 @@
  */
 import { useContext, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Building2, List, RefreshCw, Upload } from 'lucide-react';
-import { Button } from '@/components/ui/standard/Button';
+import { Building2, List } from 'lucide-react';
+import type { ActionsMenuItem } from '@/components/ui/standard/ActionsMenu';
+import { StatusChip } from '@/components/ui/standard/Chips';
 import { DataList, type DataColumn, type DataRow } from '@/components/ui/standard/DataList';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { money, number } from '@/components/ui/standard/format';
 import { icons } from '@/components/ui/standard/icons';
 import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
 import { Num } from '@/components/ui/standard/Num';
-import { PageTop } from '@/components/ui/standard/PageTop';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { ScreenState, type ScreenStatus } from '@/components/ui/standard/States';
-import { Tabs } from '@/components/ui/standard/Tabs';
+import { ViewSwitch, viewSwitchTabId } from '@/components/ui/standard/ViewSwitch';
 import { openKeepingPlace, useBackWithState } from '@/components/ui/standard/useBackWithState';
 import { useIsAr, useT } from '../parts';
 import { useCanAccessPage } from '@/hooks/usePermission';
 import { usePlaceChange, usePlaceOpen } from '../placeLinks';
 import { BuildingsApiContext, type BuildingRow, type BuildingsOverview, type Late, type MoneyHidden } from './buildingsApi';
 import { useLoadWith, useRecordAccess } from './pieces';
+import { KeyFigures, type KeyFigureItem } from '@/components/ui/standard/KeyFigure';
+import { PropsHeader } from './PropsHeader';
 import { UnitPeek } from './UnitPeek';
 
 export type PropertiesView = 'buildings' | 'units';
 /** The list state that keeps the chosen view in the URL as pm-props-view (F5). */
 export const VIEW_LIST_KEY = 'pm-props';
 
-/** The two views of «الأملاك» as tabs, right under the title; the chosen view's content below them. */
-export function ViewTabs({ view, onChange, counts, children }: { view: PropertiesView; onChange: (v: PropertiesView) => void; counts?: { buildings?: number; units?: number }; children: ReactNode }) {
+/** The switch's id; the chosen view is drawn below it in the panel PROPS_PANEL (P13.S1.6). */
+const PROPS_SWITCH = 'pm-props-view';
+const PROPS_PANEL = 'pm-props-panel';
+
+/** The two views of «الأملاك» as a compact switch in the header row (P13.S1.6); the counts stay off it, since a box and the result count already show them (P13.S2.2). */
+export function PropsViewSwitch({ view, onChange }: { view: PropertiesView; onChange: (v: PropertiesView) => void }) {
   const t = useT();
-  return <Tabs label={t('عرض الأملاك', 'Properties view')} selectedKey={view} onChange={(key) => onChange(key === 'units' ? 'units' : 'buildings')}
-    items={[
-      { key: 'buildings', label: t('المباني', 'Buildings'), count: counts?.buildings, content: view === 'buildings' ? children : null },
-      { key: 'units', label: t('كل الوحدات', 'All units'), count: counts?.units, content: view === 'units' ? children : null },
-    ]} />;
+  return <ViewSwitch id={PROPS_SWITCH} panelId={PROPS_PANEL} label={t('عرض الأملاك', 'Properties view')} value={view}
+    onChange={(key) => onChange(key === 'units' ? 'units' : 'buildings')}
+    items={[{ key: 'buildings', label: t('المباني', 'Buildings') }, { key: 'units', label: t('كل الوحدات', 'All units') }]} />;
+}
+
+/** The chosen view's content, labelled by its tab in the switch. */
+export function PropsViewPanel({ view, children }: { view: PropertiesView; children: ReactNode }) {
+  return <div role="tabpanel" id={PROPS_PANEL} aria-labelledby={viewSwitchTabId(PROPS_SWITCH, view)} className="pm-props__list">{children}</div>;
 }
 
 /** Why an amount is not shown, in the person's words. */
@@ -64,18 +73,6 @@ export function lateWords(late: Late, isAr: boolean): string {
   const leases = isAr ? (late.leases === 1 ? 'عقد واحد' : `${number(late.leases)} عقود`) : `${number(late.leases)} ${late.leases === 1 ? 'lease' : 'leases'}`;
   const days = late.days > 0 ? (isAr ? `متأخر ${number(late.days)} يوماً` : `${number(late.days)} days late`) : '';
   return [money(Number(late.amount), isAr ? 'ar' : 'en'), leases, days].filter(Boolean).join(' · ');
-}
-
-/** One of the four portfolio numbers; a number that opens its list is a link-like button (prototype: "Clicking a number opens the matching list"). */
-export function Tile({ label, value, line, danger, onOpen, href }: { label: string; value: ReactNode; line?: ReactNode; danger?: boolean; onOpen?: () => void; href?: string }) {
-  const body = <>
-    <span className="pm-props__tile-label">{label}</span>
-    <Num className={`pm-props__tile-value${danger ? ' pm-props__tile-value--danger' : ''}`}>{value}</Num>
-    {line && <span className="pm-props__tile-line">{line}</span>}
-  </>;
-  if (href) return <a className="pm-props__tile pm-props__tile--open" href={href} onClick={(e) => { if (onOpen && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); onOpen(); } }}>{body}</a>;
-  if (onOpen) return <button type="button" className="pm-props__tile pm-props__tile--open" onClick={onOpen}>{body}</button>;
-  return <div className="pm-props__tile">{body}</div>;
 }
 
 interface Row extends DataRow { id: string; name: string; b: BuildingRow }
@@ -133,6 +130,15 @@ export function BuildingsList({ fallbackHref, notice, onAdd, onOpenUnits, onOpen
   ];
   const byRank = (x: BuildingRow, y: BuildingRow) => { const a = rank(x); const c = rank(y); for (let i = 0; i < a.length; i += 1) { const d = (a[i] ?? 0) - (c[i] ?? 0); if (d !== 0) return d; } return 0; };
   const rows: Row[] = [...(data?.buildings ?? [])].sort(byRank).map((b) => ({ id: b.id ?? 'none', name: name(b), b }));
+  // P13.S5.2: the late days get a tag of their own; urgent repairs, leases with no Ejar number and units being prepared
+  // are short tags in their own column (noun · count), the same facts the red reason line held.
+  const reasonTags = (b: BuildingRow) => [
+    b.urgent ? { key: 'urgent', tone: 'danger' as const, label: t(`صيانة عاجلة · ${number(b.urgent)}`, `Urgent repairs · ${number(b.urgent)}`) } : null,
+    b.ejar_missing ? { key: 'ejar', tone: 'sand' as const, label: t(`بلا رقم إيجار · ${number(b.ejar_missing)}`, `No Ejar number · ${number(b.ejar_missing)}`) } : null,
+    b.preparing ? { key: 'preparing', tone: 'quiet' as const, label: t(`قيد التجهيز · ${number(b.preparing)}`, `Being prepared · ${number(b.preparing)}`) } : null,
+  ].filter(Boolean) as Array<{ key: string; tone: 'danger' | 'sand' | 'quiet'; label: string }>;
+  const lateOn = (b: BuildingRow) => Boolean(b.late && Number(b.late.amount) > 0);
+  const leasesWords = (n: number) => (isAr ? (n === 1 ? 'عقد واحد' : `${number(n)} عقود`) : `${number(n)} ${n === 1 ? 'lease' : 'leases'}`);
   const columns: DataColumn<Row>[] = [
     { key: 'name', label: t('المبنى', 'Building'), kind: 'text', primary: true, phone: 'title', value: (r) => r.name,
       render: (r) => <span className="pm-props__unit-cell">
@@ -142,32 +148,50 @@ export function BuildingsList({ fallbackHref, notice, onAdd, onOpenUnits, onOpen
     { key: 'units', label: t('الوحدات', 'Units'), kind: 'number', phone: 'fact', value: (r) => r.b.units },
     { key: 'occupied', label: t('المشغولة', 'Occupied'), kind: 'number', phone: 'fact', value: (r) => r.b.occupied },
     { key: 'vacant', label: t('الشاغرة', 'Vacant'), kind: 'number', phone: 'fact', value: (r) => r.b.vacant },
-    // On a phone card late rent is the card's number: the amount that put the building first (UI-R1-10).
-    ...(data?.can.money ? [{ key: 'late', label: t('الإيجار المتأخر', 'Late rent'), kind: 'money' as const, phone: 'number' as const,
+    // «ريال» is the column's unit (P13.S5.4); on a phone card late rent is the card's number (UI-R1-10).
+    ...(data?.can.money ? [{ key: 'late', label: t('المتأخر (ريال)', 'Late (SAR)'), kind: 'money' as const, phone: 'number' as const,
       value: (r: Row) => Number(r.b.late?.amount ?? 0),
-      // A phone card's number is the amount alone (its days are in the red reason line), and nothing when none is late.
-      render: (r: Row) => (r.b.late && Number(r.b.late.amount) > 0
-        ? <span className="pm-props__danger-text"><Num>{narrow ? money(Number(r.b.late.amount), isAr ? 'ar' : 'en') : lateWords(r.b.late, isAr)}</Num></span>
-        : narrow ? null : <span>—</span>) }] : []),
+      render: (r: Row) => (lateOn(r.b) ? <span className="pm-props__danger-text"><Num>{number(Number(r.b.late!.amount))}</Num></span> : narrow ? null : <span>—</span>) },
+    { key: 'lateness', label: t('التأخير', 'Lateness'), kind: 'text' as const, phone: 'fact' as const,
+      value: (r: Row) => (lateOn(r.b) ? r.b.late!.days : 0),
+      render: (r: Row) => (lateOn(r.b) ? <span className="pm-props__tags">
+        {r.b.late!.days > 0 && <StatusChip tone="danger">{t(`متأخر ${number(r.b.late!.days)} يوماً`, `${number(r.b.late!.days)} days late`)}</StatusChip>}
+        <span className="pm-props__quiet">{leasesWords(r.b.late!.leases)}</span>
+      </span> : <span>—</span>) }] : []),
+    { key: 'reasons', label: t('تنبيهات', 'Alerts'), kind: 'text', phone: 'fact', value: (r) => reasonTags(r.b).map((x) => x.label).join(' · '),
+      render: (r) => { const tags = r.b.id === null ? [] : reasonTags(r.b); return tags.length ? <span className="pm-props__tags">{tags.map((x) => <StatusChip key={x.key} tone={x.tone}>{x.label}</StatusChip>)}</span> : <span>—</span>; } },
   ];
 
   const late = data?.totals.late;
   const occupancy = data && data.totals.units > 0 ? Math.round((data.totals.occupied / data.totals.units) * 100) : 0;
   const rentHref = access.rent ? '/property-management/rent' : undefined;
-  const addUnit = canManage && status === 'ready' ? <Button icon={<icons.plus />} fullWidth={narrow} onClick={() => onAdd('unit')}>{t('إضافة وحدة', 'Add a unit')}</Button> : undefined;
-  const tools = <div className="pm-props__top-tools">
-    <Button tone="quiet" icon={<RefreshCw aria-hidden="true" />} busy={load.loading && Boolean(data)} onClick={() => { void load.reload(); }}>{t('تحديث', 'Refresh')}</Button>
-    {canManage && <Button tone="secondary" icon={<Building2 aria-hidden="true" />} onClick={() => onAdd('building')}>{t('إضافة مبنى', 'Add a building')}</Button>}
-    {mayImport && <Button tone="secondary" icon={<Upload aria-hidden="true" />} onClick={() => placeOpen('pm-import-x-new', '1')}>{t('استيراد', 'Import')}</Button>}
-    {!narrow && addUnit}
-  </div>;
-  const subtitle = data ? t(`${arCount(realBuildings, AR_BUILDINGS)} · ${arCount(data.totals.units, AR_UNITS)}`, `${number(realBuildings)} ${realBuildings === 1 ? 'building' : 'buildings'} · ${number(data.totals.units)} units`) : undefined;
+  const ready = status === 'ready' || status === 'empty';
+  // One main («إضافة وحدة»), one secondary («إضافة مبنى»), and «استيراد» in the one menu (P13.S1.2); refresh is a quiet icon.
+  const more: ActionsMenuItem[] = ready && mayImport ? [{ key: 'import', label: t('استيراد', 'Import'), onClick: () => placeOpen('pm-import-x-new', '1') }] : [];
+  const figures: KeyFigureItem[] = data ? [
+    { key: 'units', label: t('الوحدات', 'Units'), value: number(data.totals.units), hint: t(`${number(data.totals.occupied)} مشغولة`, `${number(data.totals.occupied)} occupied`),
+      openLabel: t('عرض كل الوحدات', 'Show all units'), onOpen: () => onOpenUnits() },
+    { key: 'occupancy', label: t('نسبة الإشغال', 'Occupancy'), value: `${number(occupancy)}%`, hint: t(`${number(data.totals.occupied)} من ${number(data.totals.units)}`, `${number(data.totals.occupied)} of ${number(data.totals.units)}`),
+      openLabel: t('عرض الوحدات المشغولة', 'Show the occupied units'), onOpen: () => onOpenUnits('occupied') },
+    { key: 'vacant', label: t('الشاغرة', 'Vacant'), value: number(data.totals.vacant),
+      hint: data.totals.preparing ? t(`و${number(data.totals.preparing)} قيد التجهيز`, `and ${number(data.totals.preparing)} being prepared`) : undefined,
+      openLabel: t('عرض الوحدات الشاغرة', 'Show the vacant units'), onOpen: () => onOpenUnits('vacant') },
+    data.can.money && late
+      ? { key: 'late', label: t('الإيجار المتأخر (ريال)', 'Late rent (SAR)'), value: number(Number(late.amount)), tone: Number(late.amount) > 0 ? 'danger' as const : 'default' as const,
+        hint: Number(late.amount) > 0 ? [leasesWords(late.leases), late.days > 0 ? t(`أقدمها متأخر ${number(late.days)} يوماً`, `oldest ${number(late.days)} days late`) : ''].filter(Boolean).join(' · ') : t('لا متأخرات', 'Nothing late'),
+        openLabel: t('فتح التحصيل', 'Open collection'), href: rentHref, onOpen: rentHref ? () => openKeepingPlace(rentHref, navigate) : undefined }
+      : { key: 'late', label: t('الإيجار المتأخر', 'Late rent'), value: '—', hint: moneyHiddenText(data.can.money_hidden_reason, isAr) },
+  ] : [];
 
   return <div className="pm-props" dir={standardDirection(language)}>
-    <PageTop title={t('الأملاك', 'Properties')} phone={narrow} subtitle={subtitle} action={status === 'ready' || status === 'empty' ? tools : undefined} />
-    {narrow && (status === 'ready' || status === 'empty') && tools}
+    <PropsHeader title={t('الأملاك', 'Properties')}
+      views={<PropsViewSwitch view="buildings" onChange={switchView} />}
+      refresh={ready ? { busy: load.loading && Boolean(data), onClick: () => { void load.reload(); } } : undefined}
+      main={canManage && status === 'ready' ? { key: 'add-unit', label: t('إضافة وحدة', 'Add a unit'), icon: <icons.plus />, onClick: () => onAdd('unit') } : null}
+      secondary={ready && canManage ? { key: 'add-building', label: t('إضافة مبنى', 'Add a building'), icon: <Building2 aria-hidden="true" />, onClick: () => onAdd('building') } : null}
+      more={more} />
     {notice}
-    <ViewTabs view="buildings" onChange={switchView} counts={{ buildings: data ? realBuildings : undefined, units: data?.totals.units }}>
+    <PropsViewPanel view="buildings">
       <ScreenState
         status={status}
         loading={{ variant: 'list', label: t('جارٍ التحميل…', 'Loading…') }}
@@ -182,17 +206,7 @@ export function BuildingsList({ fallbackHref, notice, onAdd, onOpenUnits, onOpen
         {data && <div className="pm-props__list">
           {load.error && load.attempt !== dismissed && <FailureBanner message={load.error} attempt={load.attempt}
             onRetry={async () => { if (!await load.reload()) throw new Error(load.error); }} onClose={() => setDismissed(load.attempt)} />}
-          <div className="pm-props__tiles" role="group" aria-label={t('أرقام المحفظة', 'Portfolio numbers')}>
-            <Tile label={t('الوحدات', 'Units')} value={number(data.totals.units)} line={t(`${number(data.totals.occupied)} مشغولة`, `${number(data.totals.occupied)} occupied`)} onOpen={() => onOpenUnits()} />
-            <Tile label={t('نسبة الإشغال', 'Occupancy')} value={`${number(occupancy)}%`} line={t(`${number(data.totals.occupied)} من ${number(data.totals.units)}`, `${number(data.totals.occupied)} of ${number(data.totals.units)}`)} onOpen={() => onOpenUnits('occupied')} />
-            <Tile label={t('الشاغرة', 'Vacant')} value={number(data.totals.vacant)}
-              line={data.totals.preparing ? t(`و${number(data.totals.preparing)} قيد التجهيز`, `and ${number(data.totals.preparing)} being prepared`) : undefined} onOpen={() => onOpenUnits('vacant')} />
-            {data.can.money && late
-              ? <Tile label={t('الإيجار المتأخر', 'Late rent')} value={money(Number(late.amount), isAr ? 'ar' : 'en')} danger={Number(late.amount) > 0}
-                line={Number(late.amount) > 0 ? lateWords({ ...late, amount: Number(late.amount) }, isAr).split(' · ').slice(1).join(' · ') : t('لا متأخرات', 'Nothing late')}
-                href={rentHref} onOpen={rentHref ? () => openKeepingPlace(rentHref, navigate) : undefined} />
-              : <Tile label={t('الإيجار المتأخر', 'Late rent')} value="—" line={moneyHiddenText(data.can.money_hidden_reason, isAr)} />}
-          </div>
+          <KeyFigures label={t('أرقام المحفظة', 'Portfolio numbers')} items={figures} />
           <DataList
             rows={rows}
             columns={columns}
@@ -207,13 +221,9 @@ export function BuildingsList({ fallbackHref, notice, onAdd, onOpenUnits, onOpen
           />
         </div>}
       </ScreenState>
-    </ViewTabs>
+    </PropsViewPanel>
     {peek && <UnitPeek id={peek.id} name={peek.name} onClose={() => setPeek(null)}
       onOpenUnit={(unitId) => { setPeek(null); onOpenUnit(unitId); }}
       onOpenBuilding={() => { const target = peek.id; setPeek(null); onOpenBuilding(target); }} />}
-    {narrow && addUnit && <>
-      <div aria-hidden="true" className="pm-props__bottom-space" />
-      <div className="standard-frame__bottom"><div className="standard-frame__phone-action">{addUnit}</div></div>
-    </>}
   </div>;
 }

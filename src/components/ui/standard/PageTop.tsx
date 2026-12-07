@@ -63,7 +63,9 @@ export interface PageRowParts {
   secondaryButton?: OverlayAction;
   /**
    * P13.S1.2: every other page action, in one «إجراءات أخرى» menu at the row's end (in the bottom bar on a phone). A
-   * greyed item stays listed with its reason (P13.S1.4). Drawn only when it holds an item (P13.S1.8).
+   * greyed item stays listed with its reason (P13.S1.4). Drawn only when it holds an item (P13.S1.8). So an action that
+   * is not possible yet (a later stage, a missing step) stays in the list, greyed with its reason; leave out only what
+   * the person's permissions refuse, so the menu does not come and go as the record moves (owner UI rule 3).
    */
   menu?: readonly ActionsMenuItem[];
 }
@@ -89,6 +91,10 @@ interface PageTopBase {
 type WithoutRowParts = { [Part in keyof PageRowParts]?: undefined };
 
 /**
+ * Inside StandardFrame (design previews only today) the one row's phone bar is its own fixed bar: a frame that shows
+ * its bottom menu on a phone would have the two overlap, and with `phoneTitle={false}` no phone header, and so no bar,
+ * is drawn. A frame-based page that adopts the row needs StandardFrame to lift its bar first.
+ *
  * `action` is the old header's slot: the one main button of the title row (L1.2), dropped on a phone, where
  * StandardFrame moves it to the bottom. It never mixes with the one row's parts (P13.S1.2, S9.2): together they would
  * draw two main buttons on a computer, or a page's own bottom bar beside the row's. TypeScript refuses the mix; a P13

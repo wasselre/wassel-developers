@@ -164,6 +164,11 @@ export default defineConfig(({ command, mode }) => {
     __BUILD_VERSION__: JSON.stringify(buildVersion),
     __RELEASE_FACTS__: JSON.stringify(releaseFacts(deployment.VITE_APP_PROJECT_REF?.trim())),
   },
-  test: { env: FAKE_DEPLOYMENT, exclude: [...configDefaults.exclude, 'dist/**', 'scripts/product/check-design.test.mjs', 'scripts/product/check-screens.test.mjs'] },
+  test: {
+    env: FAKE_DEPLOYMENT,
+    exclude: [...configDefaults.exclude, 'dist/**', 'scripts/product/check-design.test.mjs', 'scripts/product/check-screens.test.mjs'],
+    // Tests that start a database get a longer time limit for starting it (not for what they check): see the file.
+    setupFiles: ['scripts/vitest-database-time-limit.mjs'],
+  },
   };
 });

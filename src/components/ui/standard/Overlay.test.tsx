@@ -2,6 +2,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TextField } from './Field';
 import { Overlay } from './Overlay';
+import { PickerPanel } from './PickerPanel';
 
 vi.mock('@/stores/appStore', () => ({
   useAppStore: (selector: (state: { language: string }) => unknown) => selector({ language: 'ar' }),
@@ -25,6 +26,9 @@ class FakeElement {
   getAttribute(name: string) { return this.attributes.get(name) ?? null; }
   getClientRects() { return [{}]; }
   matches(selector: string) { return this.danger && selector === '[data-tone="danger"]'; }
+  querySelector() { return null; }
+  querySelectorAll() { return []; }
+  closest() { return null; }
 }
 
 let renderer: ReactTestRenderer | null = null;
@@ -212,5 +216,58 @@ describe('Overlay suspend (an old dialog above it)', () => {
     expect(input.focus).toHaveBeenCalledTimes(1);
     escape();
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Overlay layers: a picker opened inside a picker\'s sheet (RV6-2 at 390)', () => {
+  const embedded = (name: string) => renderer!.root.find((node) => node.type === 'div'
+    && String(node.props.className).startsWith('standard-picker-panel__embedded')
+    && node.findAll((child) => child.props['data-name'] === name).length > 0
+    && !node.findAll((child) => child !== node && child.type === 'div' && String(child.props.className).startsWith('standard-picker-panel__embedded')
+      && child.findAll((inner) => inner.props['data-name'] === name).length > 0).length);
+  const title = () => renderer!.root.find((node) => node.type === 'h2').props.children;
+  const ref = { current: null };
+
+  it('stacks the inner sheet on the outer one, keeps the outer one mounted, and returns to it when the inner one closes', async () => {
+    const closeUnit = vi.fn();
+    const closeBuilding = vi.fn();
+    const sheet = (buildingOpen: boolean) => (
+      <Overlay open onClose={() => undefined} title="استفسار جديد">
+        <PickerPanel open onClose={closeUnit} title="الوحدة" containerRef={ref}>
+          <span data-name="unit-form">وحدة جديدة</span>
+          <PickerPanel open={buildingOpen} onClose={closeBuilding} title="المبنى" containerRef={ref}>
+            <span data-name="buildings">برج تجريبي</span>
+          </PickerPanel>
+        </PickerPanel>
+      </Overlay>
+    );
+    await act(async () => { renderer = create(sheet(false), { createNodeMock: nodeFor }); });
+    expect(title()).toBe('الوحدة');
+    expect(embedded('unit-form').props.hidden).toBe(false);
+
+    await act(async () => { renderer!.update(sheet(true)); });
+    expect(closeUnit).not.toHaveBeenCalled();
+    expect(title()).toBe('المبنى');
+    expect(embedded('buildings').props.hidden).toBe(false);
+    expect(embedded('unit-form').props.hidden).toBe(true);
+
+    await act(async () => { renderer!.update(sheet(false)); });
+    expect(closeUnit).not.toHaveBeenCalled();
+    expect(title()).toBe('الوحدة');
+    expect(embedded('unit-form').props.hidden).toBe(false);
+  });
+
+  it('still replaces a picker that was not opened from inside it (one field at a time)', async () => {
+    const closeFirst = vi.fn();
+    const sheet = (secondOpen: boolean) => (
+      <Overlay open onClose={() => undefined} title="استفسار جديد">
+        <PickerPanel open onClose={closeFirst} title="الوحدة" containerRef={ref}><span data-name="first">١</span></PickerPanel>
+        <PickerPanel open={secondOpen} onClose={() => undefined} title="المصدر" containerRef={ref}><span data-name="second">٢</span></PickerPanel>
+      </Overlay>
+    );
+    await act(async () => { renderer = create(sheet(false), { createNodeMock: nodeFor }); });
+    await act(async () => { renderer!.update(sheet(true)); });
+    expect(closeFirst).toHaveBeenCalledTimes(1);
+    expect(title()).toBe('المصدر');
   });
 });

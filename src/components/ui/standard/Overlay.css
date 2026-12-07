@@ -98,7 +98,10 @@
 }
 
 .standard-overlay__original[hidden],
-.standard-overlay__actions[hidden] {
+.standard-overlay__actions[hidden],
+/* A layer covered by one opened from it (a picker inside a picker's sheet) stays mounted but is not shown. */
+.standard-overlay__body .standard-overlay__replacement[hidden],
+.standard-overlay__body .standard-picker-panel__embedded[hidden] {
   display: none;
 }
 

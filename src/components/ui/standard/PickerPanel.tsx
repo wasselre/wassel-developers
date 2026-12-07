@@ -12,7 +12,7 @@ import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { Button, IconButton } from './Button';
 import { standardDirection, standardText, useStandardLanguage } from './language';
-import { Overlay, useOverlayContext, useOverlayLayer, type OverlayAction } from './Overlay';
+import { Overlay, OverlayLayerParent, useOverlayContext, useOverlayLayer, type OverlayAction } from './Overlay';
 import { useNarrowScreen } from './responsive';
 import './Pickers.css';
 
@@ -267,14 +267,18 @@ export function PickerPanel({
 
   if (!open) return null;
   if (embedded) {
-    if (!layer?.active || !layer.bodyElement) return null;
+    if (!layer?.mounted || !layer.bodyElement) return null;
+    // Covered by a picker opened from inside it (the building picker in a unit's short form, RV6-2 at 390): hidden but
+    // kept, so the short form keeps what was typed and gets the choice back when the covering sheet closes.
     return (
       <>
         {createPortal(
-          <div className={`standard-picker-panel__embedded ${className}`.trim()}>{children}</div>,
+          <div className={`standard-picker-panel__embedded ${className}`.trim()} hidden={!layer.active}>
+            <OverlayLayerParent value={layer.id}>{children}</OverlayLayerParent>
+          </div>,
           layer.bodyElement,
         )}
-        {primary && layer.actionsElement && createPortal(
+        {primary && layer.active && layer.actionsElement && createPortal(
           <Button
             fullWidth
             busy={primary.busy}

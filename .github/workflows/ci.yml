@@ -120,6 +120,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+          cache: npm
+      # The screen map reads each check's imports with esbuild; without the packages it cannot be built and every
+      # screen check would run (run 47767844187).
+      - run: npm ci
       - name: Choose the screen checks this change reaches
         id: choose
         run: node scripts/ci/github-screens.mjs

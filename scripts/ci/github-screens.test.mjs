@@ -188,6 +188,9 @@ describe('what GitHub is given', () => {
     const chooser = job('choose');
     expect(chooser).toMatch(/fetch-depth: 0\n\s+filter: blob:none/);
     expect(chooser).toMatch(/id: choose\n\s+run: node scripts\/ci\/github-screens\.mjs/);
+    // The map needs the packages (esbuild); without them every push would run all 62.
+    expect(chooser.indexOf('- run: npm ci\n')).toBeGreaterThan(-1);
+    expect(chooser.indexOf('- run: npm ci\n')).toBeLessThan(chooser.indexOf('run: node scripts/ci/github-screens.mjs'));
     for (const input of ['CI_EVENT: ${{ github.event_name }}', 'CI_REF: ${{ github.ref_name }}', 'CI_BEFORE: ${{ github.event.before }}', 'CI_AFTER: ${{ github.sha }}', 'CI_FORCED: ${{ github.event.forced }}']) expect(chooser).toContain(input);
     for (const output of ['screens', 'checks', 'rendered', 'shards']) expect(chooser).toContain(`${output}: \${{ steps.choose.outputs.${output} }}`);
     const preview = job('preview');

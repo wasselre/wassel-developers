@@ -18,6 +18,19 @@ import type { FollowupReason } from '@/lib/salesProcess/followupReason';
 type Mode = 'client' | 'manual';
 
 /**
+ * Which line the "Send from" select starts on. A caller that knows the line
+ * (a chat opened on one of our numbers) passes it, and it wins when it is one
+ * of the active lines; otherwise the company's default line, else the first.
+ */
+export function startChatDefaultDevice<T extends { device_id: string; is_default?: boolean | null }>(
+  activeDevices: T[],
+  initialDeviceId?: string | null,
+): T | null {
+  const wanted = initialDeviceId ? activeDevices.find((d) => d.device_id === initialDeviceId) : undefined;
+  return wanted ?? activeDevices.find((d) => d.is_default) ?? activeDevices[0] ?? null;
+}
+
+/**
  * "Start new chat" modal — triggered from the ChatList header. Two recipient
  * modes:
  *   • Existing client — search the Clients model (advanced search reusing the
@@ -39,6 +52,7 @@ export default function StartChatModal({
   initialImageFileIds,
   onSent,
   note,
+  initialDeviceId,
 }: {
   /** Why this message is being written (a follow-up task's reason), shown above the form. */
   note?: FollowupReason | null;
@@ -66,6 +80,12 @@ export default function StartChatModal({
    * thread in a popup and keep the rep on the follow-up record.
    */
   onSent?: (recordId: string) => void;
+  /**
+   * Start "Send from" on this line — the line of the chat the modal was opened
+   * from, so a reply never leaves from another number by accident. Ignored
+   * unless it is one of the active lines; other callers keep the default line.
+   */
+  initialDeviceId?: string | null;
 }) {
   const navigate = useNavigate();
   const chatsBase = useChatsBasePath();
@@ -77,7 +97,7 @@ export default function StartChatModal({
   const records = useAppStore((s) => s.records);
 
   const activeDevices = useMemo(() => waDevices.filter((d) => d.is_active), [waDevices]);
-  const defaultDevice = activeDevices.find((d) => d.is_default) ?? activeDevices[0] ?? null;
+  const defaultDevice = startChatDefaultDevice(activeDevices, initialDeviceId);
 
   // Clients data for the manual-entry "matches a client" hint. Scoped to what
   // the user may see (same as the picker), and the slug resolution + matcher

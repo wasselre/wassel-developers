@@ -872,7 +872,7 @@ export default function ChatDetail({ recordId, line = null }: {
           actions sheet closing can never unmount it mid-open. */}
       {showProjectsBrowser && (
         <Suspense fallback={<LoadingShapes variant="cards" label={t.opening} />}>
-          <ProjectsUnitsBrowser clientId={clientLinkId} chatWid={chatWid} onClose={() => setShowProjectsBrowser(false)} />
+          <ProjectsUnitsBrowser clientId={clientLinkId} chatWid={chatWid} deviceId={identity.status === 'ready' ? identity.deviceId : openLine?.group ?? null} onClose={() => setShowProjectsBrowser(false)} />
         </Suspense>
       )}
 

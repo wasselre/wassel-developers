@@ -79,6 +79,11 @@ interface Props {
    * be SENT to this chat's client (not just downloaded). Absent → download-only.
    */
   chatWid?: string | null;
+  /**
+   * The line (our number) the open chat is on. "Send to client" opens the
+   * composer on this line instead of the company's default line.
+   */
+  deviceId?: string | null;
   /** Close the sheet (the caller owns the open/closed flag). */
   onClose: () => void;
   /**
@@ -108,7 +113,7 @@ const PAGE = 60;
 /** They land a moment after the first paint (lazyModels.PAINT_DEFERRED_MODEL_NAMES). */
 const CLIENT_OPTIONS_MODELS = ['client_property_options'];
 
-export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: chatWidProp, onClose, pick, compactProjectSummary = false, onInspectUnit }: Props) {
+export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: chatWidProp, deviceId, onClose, pick, compactProjectSummary = false, onInspectUnit }: Props) {
   // Pick mode runs with no client and no chat, which hides every send/save action.
   const clientId = pick ? null : clientIdProp;
   const chatWid = pick ? null : chatWidProp;
@@ -638,6 +643,7 @@ export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: 
           projectId={sendTarget.id}
           projectName={sendTarget.name}
           clientRec={clientRec}
+          deviceId={pick ? null : deviceId}
           onClose={() => setSendTarget(null)}
         />
       )}

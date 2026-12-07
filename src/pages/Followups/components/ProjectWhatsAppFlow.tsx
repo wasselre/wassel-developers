@@ -32,11 +32,13 @@ interface Props {
   /** The follow-up's client record — preselected as the chat recipient. */
   clientRec: AppRecord | null;
   onClose: () => void;
+  /** The open chat's line, when opened from a chat: the composer sends from it. */
+  deviceId?: string | null;
 }
 
 type Phase = 'compose' | 'files' | 'chat';
 
-export default function ProjectWhatsAppFlow({ isAr, projectId, projectName, clientRec, onClose }: Props) {
+export default function ProjectWhatsAppFlow({ isAr, projectId, projectName, clientRec, onClose, deviceId }: Props) {
   const L = (ar: string, en: string) => (isAr ? ar : en);
   const models = useAppStore((s) => s.models);
   const addToast = useAppStore((s) => s.addToast);
@@ -111,6 +113,7 @@ export default function ProjectWhatsAppFlow({ isAr, projectId, projectName, clie
       initialClient={pickedClient}
       initialBody={chatBody}
       initialImageFileIds={selectedRefs}
+      initialDeviceId={deviceId}
       onClose={onClose}
       onSent={() => { addToast(L('تم إرسال الرسالة', 'Message sent'), 'success'); onClose(); }}
     />

@@ -165,6 +165,13 @@ export type CollectionJobFailOutcome =
   | { path: 'terminal'; outcome: 'failed' | 'noop' }
   | { path: 'mkt_job_fail'; outcome: string };
 
+/** A job this worker can no longer run (a Browserbase-provider or organization
+ *  discovery job left over from before 2026-12-07). Ended terminally, never
+ *  retried, and it does not mark the account as erroring. */
+export class UnsupportedJobError extends ProviderError {
+  constructor(message: string) { super(message, 'config_invalid'); this.name = 'UnsupportedJobError'; }
+}
+
 /** Hand a failed collection job back to the queue. Lives here, not in index.ts,
  *  so the terminal path is testable (index.ts starts the server on import).
  *
@@ -176,20 +183,21 @@ export type CollectionJobFailOutcome =
  *  status='running' leaves a job the watchdog already requeued, or a cancelled
  *  one, untouched (outcome 'noop'). If that write fails, fall through to
  *  mkt_job_fail: a retried job is wasteful, a job stuck 'running' is worse.
+ *  An UnsupportedJobError ends terminally the same way: retrying cannot help.
  *  Everything else goes to mkt_job_fail (backoff) as before. */
 export async function failCollectionJob(sb: SupabaseClient, jobId: string, err: unknown): Promise<CollectionJobFailOutcome> {
   const msg = err instanceof Error ? err.message : String(err);
-  if (err instanceof ProviderError && err.health === 'not_found') {
+  if (err instanceof UnsupportedJobError || (err instanceof ProviderError && err.health === 'not_found')) {
     const { data: ended, error: endErr } = await sb.from('mkt_collection_jobs')
       .update({ status: 'failed', error_message: msg, finished_at: new Date().toISOString(), lease_expires_at: null })
       .eq('id', jobId).eq('status', 'running')
       .select('id');
     if (!endErr) {
       const outcome = Array.isArray(ended) && ended.length > 0 ? 'failed' : 'noop';
-      console.error(`[worker] marketing job=${jobId} failed terminally (${outcome}) — account not found, not retried: ${msg}`);
+      console.error(`[worker] marketing job=${jobId} failed terminally (${outcome}), not retried: ${msg}`);
       return { path: 'terminal', outcome };
     }
-    console.error(`[worker] marketing job=${jobId} terminal not_found write FAILED — falling back to mkt_job_fail (it will retry): ${endErr.message}`);
+    console.error(`[worker] marketing job=${jobId} terminal write FAILED — falling back to mkt_job_fail (it will retry): ${endErr.message}`);
   }
   const { data: outcome, error: failErr } = await sb.rpc('mkt_job_fail', { p_job_id: jobId, p_error: msg });
   if (failErr) console.error(`[worker] marketing job=${jobId} mkt_job_fail FAILED — the row stays 'running' until the watchdog reclaims its lease: ${failErr.message}`);
@@ -442,7 +450,7 @@ export async function runCollectionJob(ctx: Ctx): Promise<{ status: string; stat
       } else {
         // Only YouTube and Apify collect. The Browserbase fallback provider was
         // removed on 2026-12-07; a leftover job for it ends here.
-        throw new ProviderError(`provider ${String(job.provider)} is not supported`, 'config_invalid');
+        throw new UnsupportedJobError(`provider ${String(job.provider)} is not supported`);
       }
       stats.received = batch.posts.length;
       const ingestedIds: string[] = [];
@@ -638,7 +646,7 @@ export async function runCollectionJob(ctx: Ctx): Promise<{ status: string; stat
     } else if (job.kind === 'organization_discovery') {
       // Automated identity discovery ran in a Browserbase browser and was
       // removed with Browserbase on 2026-12-07; a leftover job ends here.
-      throw new ProviderError('organization discovery is no longer available', 'config_invalid');
+      throw new UnsupportedJobError('organization discovery is no longer available');
     } else if (job.kind === 'paid_ads') {
       // PRODUCTION: collect a CONFIRMED advertiser PAGE (never keyword). Downloads
       // creatives permanently, fingerprints them, groups ads into campaigns, tracks
@@ -767,6 +775,9 @@ export async function runCollectionJob(ctx: Ctx): Promise<{ status: string; stat
     // is still spend, and dropping it here would under-report the cost dashboard
     // for exactly the runs most worth accounting for.
     await sb.rpc('mkt_ingestion_run_finish', { p_run_id: runId, p_status: 'failed', p_received: stats.received, p_inserted: stats.inserted, p_updated: stats.updated, p_skipped: stats.skipped, p_errors: [err.message], p_cost: apifyCost ?? null });
+    // A job this worker cannot run says nothing about the account: leave its
+    // status alone and let index.ts end the job terminally.
+    if (err instanceof UnsupportedJobError) throw err;
     if (err.health === 'budget_exhausted') {
       // The ACCOUNT is fine; the budget is spent. Leave its status alone, pause
       // the provider (unless this error came FROM the pause), and let index.ts

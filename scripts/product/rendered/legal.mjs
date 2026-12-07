@@ -441,7 +441,10 @@ async function checkRequests(page, origin, width, lang) {
   await page.getByRole('button', { name: 'الطلبات', exact: true }).click();
   await page.locator('.standard-data-list').waitFor({ state: 'visible' });
   if (param(page, 'new') || param(page, 'open') || await page.getByRole('dialog').count()) throw new Error(`${label}: back from the sent request did not return to the list (${page.url()})`);
-  if (!(await page.locator('.standard-data-list').textContent()).includes('مطالبة مقاول الواجهات')) throw new Error(`${label}: the sent request is not in the list`);
+  // The list may first paint its rows from before the send while its refresh is on its way (cloud build 2dff3ff0): wait for
+  // the new row instead of reading the list once. It still fails when the row never comes.
+  await page.locator('.standard-data-list', { hasText: 'مطالبة مقاول الواجهات' }).waitFor({ state: 'visible', timeout: 10000 })
+    .catch(() => { throw new Error(`${label}: the sent request is not in the list`); });
   console.log(`ok ${label}: views with counts, «طلب جديد» ${phone ? 'at the bottom' : 'in the title row'}, late first in words, ${phone ? 'cards' : 'table'}, ${basics}; a view's count matches its list, number search, a status chip kept by the browser's Back (focus back on the row) and by «الطلبات», focus on the request's title, the request's next step is its main button (${recordBasics}), closing says what is lost and refuses an empty reason, the new-request sheet checks its boxes and opens the sent request, and back from it is the list with the request in it`);
 }
 

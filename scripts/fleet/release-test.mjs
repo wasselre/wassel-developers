@@ -157,8 +157,10 @@ async function checkedHead(ctx, opts) {
   let passed;
   for (;;) {
     const head = rebase(root);
+    // The main commit this one sits on: what its checks compare it with (sync and rebase leave it on origin/main).
+    const checkedOn = git(root, 'merge-base', 'origin/main', head);
     if (!opts.local && passed === undefined) passed = head === before ? null : await cloudPassOf({ root, head: before, scope: 'full' });
-    const reuse = !opts.local && passed && passed.head !== head ? docsOnlySince({ root, checked: passed.head, head, main: git(root, 'rev-parse', 'origin/main') }) : null;
+    const reuse = !opts.local && passed && passed.head !== head ? docsOnlySince({ root, checked: passed.head, head, main: git(root, 'rev-parse', 'origin/main'), knownBase: passed.base }) : null;
     let checked;
     if (opts.local) {
       if (!localChecks(root, head, { full: true })) throw new Stop('The full checks failed on this computer. Nothing was applied or pushed.');
@@ -166,14 +168,14 @@ async function checkedHead(ctx, opts) {
     } else if (reuse?.ok) {
       console.log(reuseMessage(passed, head, reuse));
       if (!localChecks(root, head, { full: false })) throw new Stop('Local checks failed. Nothing was applied or pushed.');
-      checked = `full checks passed in Google Cloud on ${passed.head.slice(0, 12)} (${passed.url}), and ${head.slice(0, 12)} differs from it only in documentation from main (${reuse.paths.join(', ') || 'no file'})`;
+      checked = `full checks passed in Google Cloud on ${passed.head.slice(0, 12)} (${passed.url}), and ${head.slice(0, 12)} differs from it only in documentation (${reuse.paths.join(', ') || 'no file'}), all main gained meanwhile being documentation`;
     } else {
       if (reuse) console.log(`Checking ${head.slice(0, 12)} in Google Cloud: ${reuse.why}, so the result of ${passed.head.slice(0, 12)} does not carry over.`);
       const started = await startCloudCheck({ root, head, agent: ctx.branch.split('/')[0], scope: 'full', recheck: opts.recheck });
       if (!localChecks(root, head, { full: false })) { started.cleanup(); throw new Stop('Local checks failed. Nothing was applied or pushed.'); }
       const { ok: cloudPassed, run } = await started.wait();
       if (!cloudPassed) throw new Stop(`The full checks failed in Google Cloud on ${head.slice(0, 12)} (${run.details_url}). Nothing was applied or pushed.`);
-      passed = { head, url: run.details_url };
+      passed = { head, url: run.details_url, base: checkedOn };
       checked = `full checks passed in Google Cloud on ${head.slice(0, 12)}: ${run.details_url}`;
     }
     if (git(root, 'rev-parse', 'HEAD') !== head) throw new Stop(`HEAD moved while the checks ran (they passed on ${head.slice(0, 12)}). Nothing was applied or pushed; run this again.`);

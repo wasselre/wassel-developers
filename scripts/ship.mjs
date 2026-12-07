@@ -156,14 +156,16 @@ async function main(args) {
   let passed;
   for (let attempt = 1; ; attempt++) {
     head = sync(root);
+    // The main commit this one sits on: what its checks compare it with (sync and rebase leave it on origin/main).
+    const checkedOn = git(root, 'merge-base', 'origin/main', head);
     if (!local && passed === undefined) passed = head === before ? null : await cloudPassOf({ root, head: before, scope: 'diff' });
-    const reuse = !local && passed && passed.head !== head ? docsOnlySince({ root, checked: passed.head, head, main: git(root, 'rev-parse', 'origin/main') }) : null;
+    const reuse = !local && passed && passed.head !== head ? docsOnlySince({ root, checked: passed.head, head, main: git(root, 'rev-parse', 'origin/main'), knownBase: passed.base }) : null;
     if (local) {
       if (!localChecks(root, head, { local })) throw new Stop('Checks failed. Nothing was pushed.');
     } else if (reuse?.ok) {
       console.log(reuseMessage(passed, head, reuse));
       if (!localChecks(root, head, { local })) throw new Stop('Local checks failed. Nothing was pushed.');
-      checked = `light local checks; the diff's checks passed in Google Cloud on ${passed.head.slice(0, 12)} (${passed.url}), and ${head.slice(0, 12)} differs from it only in documentation from main (${reuse.paths.join(', ') || 'no file'})`;
+      checked = `light local checks; the diff's checks passed in Google Cloud on ${passed.head.slice(0, 12)} (${passed.url}), and ${head.slice(0, 12)} differs from it only in documentation (${reuse.paths.join(', ') || 'no file'}), all main gained meanwhile being documentation`;
     } else {
       if (reuse) console.log(`Checking ${head.slice(0, 12)} in Google Cloud: ${reuse.why}, so the result of ${passed.head.slice(0, 12)} does not carry over.`);
       // The cloud checks start first; the light local checks run while they do.
@@ -171,7 +173,7 @@ async function main(args) {
       if (!localChecks(root, head, { local })) { started.cleanup(); throw new Stop('Local checks failed. Nothing was pushed.'); }
       const { ok: cloudPassed, run } = await started.wait();
       if (!cloudPassed) throw new Stop(`The checks failed in Google Cloud on ${head.slice(0, 12)} (${run.details_url}). Nothing was pushed to main.`);
-      passed = { head, url: run.details_url };
+      passed = { head, url: run.details_url, base: checkedOn };
       checked = `light local checks; the diff's checks passed in Google Cloud on ${head.slice(0, 12)}: ${run.details_url}`;
     }
     // Only the commit that was checked goes to main, whatever happened in this worktree meanwhile.

@@ -124,9 +124,36 @@ describe('whether a rebased commit keeps the checked commit\'s cloud result', ()
 
   it('checks again when the rebased commit itself differs in more than documentation', () => {
     const s = scenario({ 'docs/a.md': 'edited\n' });
-    const amended = s.commit({ 'src/app.ts': 'export const a = 3;\n' }, 'more code');
+    s.write({ 'src/app.ts': 'export const a = 3;\n' });
+    s.git('commit', '-q', '--amend', '--no-edit');
+    const amended = s.git('rev-parse', 'HEAD');
     const result = docsOnlySince({ root: s.dir, checked: s.checked, head: amended, main: s.main });
     expect(result).toEqual({ ok: false, why: `${amended.slice(0, 12)} differs from ${s.checked.slice(0, 12)} in src/app.ts` });
+  });
+
+  it('checks again when the rebased commit carries a commit more or less than the checked one', () => {
+    const s = scenario({ 'docs/a.md': 'edited\n' });
+    const extra = s.commit({ 'docs/b.md': 'mine\n' }, 'one more document');
+    expect(docsOnlySince({ root: s.dir, checked: s.checked, head: extra, main: s.main }).why)
+      .toBe(`${extra.slice(0, 12)} carries 2 commit(s) on main where ${s.checked.slice(0, 12)} had 1`);
+  });
+
+  it('checks again when main was rewritten under the base the commit was checked against', () => {
+    // checked sits on C2 (code); main is then rewritten to base + a document, and the rebase replays C2 and the feature.
+    const r = repo();
+    const c2 = r.commit({ 'src/app.ts': 'export const a = 5;\n' }, 'C2');
+    r.git('checkout', '-q', '-b', 'feature');
+    const checked = r.commit({ 'src/feature.ts': 'export const f = 1;\n' }, 'feature');
+    r.git('checkout', '-q', 'main');
+    r.git('reset', '-q', '--hard', r.base);
+    const main = r.commit({ 'docs/a.md': 'rewritten\n' }, 'C2 rewritten');
+    r.git('checkout', '-q', 'feature');
+    r.git('rebase', '-q', 'main');
+    const head = r.git('rev-parse', 'HEAD');
+    expect(docsOnlySince({ root: r.dir, checked, head, main, knownBase: c2 }).why).toBe(`main no longer builds on ${c2.slice(0, 12)}, which ${checked.slice(0, 12)} was checked against`);
+    // The known base of a normal rebase passes.
+    const s = scenario({ 'docs/a.md': 'edited\n' });
+    expect(docsOnlySince({ root: s.dir, checked: s.checked, head: s.head, main: s.main, knownBase: s.base }).ok).toBe(true);
   });
 
   it('refuses the cases that are not a rebase onto a moved main, and never throws', () => {
@@ -169,29 +196,61 @@ describe('the passing result of a commit', () => {
 });
 
 describe('the documents the checks read', () => {
-  // A heuristic over the repository: every line that reads a file and names a document under docs/ or at the top level.
-  // A test or script that reads one by name puts it here, so it stays out of the documentation that is not rechecked.
-  it('lists every document a test or script reads by name in READ_BY_CHECKS', () => {
-    const tracked = execFileSync('git', ['ls-files'], { cwd: REPO, encoding: 'utf8', maxBuffer: 1 << 26 }).split('\n');
+  // A heuristic over the repository's code, YAML and shell files: every line outside a comment that opens, joins,
+  // resolves, globs or prints a path and names a document (docs/…, a top-level .md, any .md, or the docs folder) is
+  // either a reader in READ_BY_CHECKS, a whole-folder reader inside verify.mjs's guards (which the light local checks
+  // run again on the rebased commit), or listed below as not reading a repository document. Anything new fails here, so
+  // a test or script that starts reading a document is decided on, not missed.
+  const GUARD_READERS = [
+    { file: 'scripts/fleet/lib/controlBinding.mjs', text: "filesUnder(join(root, 'docs'))", why: 'the Control deploy-line scan, run by audit-isolation in guards' },
+  ];
+  const NOT_READS = [
+    { file: 'api/_lib/site/owners.ts', text: 'class="docs"', why: 'a CSS class' },
+    { file: 'api/_lib/site/sections.ts', text: 'class="docs"', why: 'a CSS class' },
+    { file: 'scripts/ai-evals/report.mjs', text: 'owner-report-', why: 'writes a report in its output folder' },
+    { file: 'scripts/fleet/geography.mjs', text: 'docs/geography.md', why: 'a message naming the document' },
+    { file: 'scripts/fleet/inventory.mjs', text: '<path.md>', why: 'help text' },
+    { file: 'scripts/fleet/onboarding.node-test.mjs', text: "'summary.md'", why: 'a file in a temporary folder' },
+    { file: 'scripts/marketing/snapchat-test-account.mjs', text: 'snapchat.md', why: 'a message naming the document' },
+    { file: 'scripts/session.mjs', text: 'SESSIONS.md', why: 'the session board beside the main checkout' },
+  ];
+  const NAME = String.raw`[^\s'"\`/\\#)(,;:]+`;
+  const ACCESS = /readFileSync|readFile\(|createReadStream|openSync|readdirSync|join\(|resolve\(|new URL\(|glob|\?raw|\bcat\b|\bsed\b|\bgrep\b|\bhead\b|\btail\b|\bcp\b|<\s*\S+\.md/;
+
+  /** [{ path, where, line }]: what each such line names. */
+  function namedDocuments() {
+    const tracked = execFileSync('git', ['ls-files'], { cwd: REPO, encoding: 'utf8', maxBuffer: 1 << 26 }).split('\n').filter(Boolean);
     const topLevel = new Set(tracked.filter((file) => /^[^/]+\.md$/.test(file)));
-    const files = tracked.filter((file) => /\.(?:[cm]?[jt]sx?)$/.test(file) && !file.startsWith('docs/') && !file.startsWith('scripts/ci/docsOnly'));
-    const read = new Map();
+    const files = tracked.filter((file) => /\.(?:[cm]?[jt]sx?|ya?ml|sh)$/.test(file) && !file.startsWith('docs/') && !file.startsWith('scripts/ci/docsOnly'));
+    const found = [];
     for (const file of files) {
       readFileSync(join(REPO, file), 'utf8').split('\n').forEach((line, index) => {
-        if (!/readFileSync|readFile\(|createReadStream|openSync/.test(line)) return;
-        const named = [
-          ...[...line.matchAll(/docs\/((?:[\w.-]+\/)*[\w.-]+\.md)\b/g)].map((m) => `docs/${m[1]}`),
-          ...[...line.matchAll(/['"`]docs['"`]((?:\s*,\s*['"`][\w.-]+['"`])+)/g)]
-            .map((m) => `docs/${[...m[1].matchAll(/['"`]([\w.-]+)['"`]/g)].map((part) => part[1]).join('/')}`).filter((path) => path.endsWith('.md')),
-          ...[...line.matchAll(/['"`](?:\.\.?\/)*([\w-]+\.md)['"`]/g)].map((m) => m[1]).filter((name) => topLevel.has(name)),
-        ];
-        for (const path of named) if (/^docs\/.+\.md$|^[^/]+\.md$/.test(path)) read.set(path, `${file}:${index + 1}`);
+        if (/^\s*(?:\/\/|\*|\/\*|#)/.test(line) || !ACCESS.test(line) || !/\.md\b|['"`/]docs\b/.test(line)) return;
+        const named = [];
+        let rest = line;
+        for (const m of line.matchAll(new RegExp(String.raw`docs/((?:${NAME}/)*${NAME}\.md)\b`, 'g'))) { named.push(`docs/${m[1]}`); rest = rest.replace(m[0], ''); }
+        for (const m of line.matchAll(/['"`]docs['"`]((?:\s*,\s*['"`][^'"`]+['"`])+)/g)) {
+          const path = `docs/${[...m[1].matchAll(/['"`]([^'"`]+)['"`]/g)].map((part) => part[1]).join('/')}`;
+          named.push(path.endsWith('.md') ? path : `${path}/ (folder)`);
+          rest = rest.replace(m[0], '');
+        }
+        for (const m of rest.matchAll(new RegExp(String.raw`(?:\.\.?/)*(${NAME}\.md)\b`, 'g'))) named.push(topLevel.has(m[1]) ? m[1] : `? ${m[1]}`);
+        if (/['"`](?:\.\.?\/)*docs\/?['"`]/.test(rest) && !named.some((path) => path.endsWith('(folder)'))) named.push('docs/ (folder)');
+        for (const path of named) found.push({ path, where: `${file}:${index + 1}`, file, line });
       });
     }
+    return found;
+  }
+
+  it('lists every document a test or script reads, and every other mention is decided on', () => {
+    const found = namedDocuments();
     // The scan finds the readers it knows, so it is not looking at nothing.
-    expect(read.get('docs/cloud-run.md')).toMatch(/^server\/vercelParity\.test\.ts:/);
-    expect(read.get('docs/onboarding.md')).toMatch(/^scripts\/fleet\/onboarding\.node-test\.mjs:/);
-    const unlisted = [...read].filter(([path]) => docsOnlyPath(path)).map(([path, where]) => `${path} (${where})`);
-    expect(unlisted).toEqual([]);
+    expect(found.find((hit) => hit.path === 'docs/cloud-run.md')?.where).toMatch(/^server\/vercelParity\.test\.ts:/);
+    expect(found.find((hit) => hit.path === 'docs/onboarding.md')?.where).toMatch(/^scripts\/fleet\/onboarding\.node-test\.mjs:/);
+    const decided = (list, hit) => list.some((entry) => entry.file === hit.file && hit.line.includes(entry.text));
+    const open = found.filter((hit) => !READ_BY_CHECKS.has(hit.path) && !decided(GUARD_READERS, hit) && !decided(NOT_READS, hit));
+    expect(open.map((hit) => `${hit.path} (${hit.where})`)).toEqual([]);
+    // Every entry above still matches a line, so the lists do not outlive the code they describe.
+    for (const entry of [...GUARD_READERS, ...NOT_READS]) expect(found.some((hit) => hit.file === entry.file && hit.line.includes(entry.text)), entry.file).toBe(true);
   });
 });

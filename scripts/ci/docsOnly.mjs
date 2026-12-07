@@ -66,10 +66,12 @@ const runGit = (root) => (...args) => {
 
 /**
  * Whether `head` (on `main`) has the same cloud check results as `checked`, a commit whose checks ran: every commit
- * main gained since `checked`'s base, and the difference between the two trees, change only documentation.
+ * main gained since `checked`'s base, and the difference between the two trees, change only documentation, and `head`
+ * carries as many commits on main as `checked` had. `knownBase`: the main commit `checked` was rebased onto and checked
+ * against, when the caller knows it (a commit checked in this run).
  * { ok: true, base, commits, paths } or { ok: false, why }. Never throws: a git failure is { ok: false }.
  */
-export function docsOnlySince({ root, checked, head, main, git = runGit(root) }) {
+export function docsOnlySince({ root, checked, head, main, knownBase = null, git = runGit(root) }) {
   try {
     if (checked === head) return { ok: false, why: 'it is the same commit' };
     if (!git('merge-base', '--is-ancestor', main, head).ok) return { ok: false, why: `${short(head)} is not on main ${short(main)}` };
@@ -77,6 +79,11 @@ export function docsOnlySince({ root, checked, head, main, git = runGit(root) })
     const merged = git('merge-base', checked, main);
     if (!merged.ok) return { ok: false, why: `${short(checked)} and main have no common commit` };
     const base = merged.out.trim();
+    // The commit the checked one was rebased onto, when this run knows it: main must still contain it and it must be
+    // where the two meet, or main was rewritten and its diff is not the one that was checked.
+    if (knownBase && (!git('merge-base', '--is-ancestor', knownBase, main).ok || base !== knownBase)) {
+      return { ok: false, why: `main no longer builds on ${short(knownBase)}, which ${short(checked)} was checked against` };
+    }
     const merges = git('rev-list', '--merges', `${base}..${main}`);
     if (!merges.ok) return { ok: false, why: merges.err || 'git rev-list failed' };
     if (lines(merges.out).length) return { ok: false, why: `main gained a merge commit (${short(lines(merges.out)[0])})` };
@@ -89,6 +96,12 @@ export function docsOnlySince({ root, checked, head, main, git = runGit(root) })
       if (!changed.ok) return { ok: false, why: changed.err || 'git diff-tree failed' };
       const refused = rawEntries(changed.out).map(notDocs).filter(Boolean);
       if (refused.length) return { ok: false, why: `main's ${short(sha)} changes ${refused[0]}` };
+    }
+    // The rebased commit carries as many commits on main as the checked one had on its base: none dropped or added.
+    const own = git('rev-list', '--count', `${base}..${checked}`);
+    const carried = git('rev-list', '--count', `${main}..${head}`);
+    if (!own.ok || !carried.ok || own.out.trim() !== carried.out.trim()) {
+      return { ok: false, why: `${short(head)} carries ${carried.out.trim() || '?'} commit(s) on main where ${short(checked)} had ${own.out.trim() || '?'}` };
     }
     const tree = git('diff-tree', '-r', '--raw', '--no-renames', '-z', checked, head);
     if (!tree.ok) return { ok: false, why: tree.err || 'git diff-tree failed' };

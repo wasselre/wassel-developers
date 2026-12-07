@@ -29,6 +29,7 @@ import { ALERTS, BLOCKERS, KEYS, READINESS, pmError, storedText, word } from '@/
 import { riyadhToday, text, useIsAr, useT } from '../parts';
 import { EJAR_DETAILS_INTRO, EjarDetailsTask } from '../EjarDetailsTask';
 import { RecordPapers } from '../EjarDetailsPapers';
+import { unitTypeWord } from './unitType';
 import {
   BuyerFields, BuyerLine, Card, HistoryList, MatchList, NoManagerNotice, Pick, StatePills, Warn, buildingName, buyerChoice, buyerMissing, buyerPayload,
   cleanShare, dayWords, isDuplicateRefusal, roundShare, shareIsValid, personName, salesStatus, useLatestLoad, type BuyerChoice, type PickOption,
@@ -229,8 +230,10 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
       [t('الدور', 'Floor'), <Num>{text(d.floor) || '—'}</Num>],
       [t('المساحة', 'Area'), <Num>{d.area ? `${d.area} ${t('م²', 'm²')}` : '—'}</Num>],
       [t('الغرف', 'Bedrooms'), <Num>{d.bedrooms ?? '—'}</Num>],
+      [t('النوع', 'Type'), unitTypeWord(d.unit_type, isAr) || '—'],
       [t('المفاتيح', 'Keys'), word(KEYS, d.keys_with, isAr)],
-      ...(d.inventory ? [[t('حالة البيع لدى المطور', 'Developer\'s sales status'), <>{salesStatus(d.inventory.sales_status, isAr)} <span className="pm-props__quiet">{t('(للقراءة فقط)', '(read only)')}</span></>] as [string, ReactNode]] : []),
+      // A unit PM made in Projects & Inventory is no developer's: its status there is «Managed, not for sale».
+      ...(d.inventory ? [[d.inventory.sales_status === 'managed' ? t('الحالة في المشاريع والمخزون', 'Status in Projects & Inventory') : t('حالة البيع لدى المطور', 'Developer\'s sales status'), <>{salesStatus(d.inventory.sales_status, isAr)} <span className="pm-props__quiet">{t('(للقراءة فقط)', '(read only)')}</span></>] as [string, ReactNode]] : []),
       [t('الاتفاقية', 'Agreement'), <Num>{d.agreement?.number ?? t('لا توجد', 'None')}</Num>],
     ];
 
@@ -297,7 +300,9 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
     <div><Button tone="quiet" icon={<Back />} onClick={onBack}>{backLabel}</Button></div>
     {notice}
     <div ref={heading}><PageTop title={d ? d.label : t('الوحدة', 'Unit')} phone={narrow}
-      subtitle={d ? [d.building ? buildingName(d.building as Row, isAr) : '', d.project?.name, d.owners.map((o) => o.name).join(isAr ? '، ' : ', ')].filter(Boolean).join(' · ') || undefined : undefined} /></div>
+      subtitle={d ? [d.building ? buildingName(d.building as Row, isAr) : '',
+        // A building PM put in Projects & Inventory is a project of the same name: say it once.
+        d.project?.name && !(d.building && [d.building.name, d.building.name_en].includes(d.project.name)) ? d.project.name : '', d.owners.map((o) => o.name).join(isAr ? '، ' : ', ')].filter(Boolean).join(' · ') || undefined : undefined} /></div>
     {identity}
     <ScreenState
       status={status}

@@ -4,7 +4,7 @@ import {useNavigate} from 'react-router-dom';
 import type {Row} from '@/lib/propertyManagement/api';
 import {LEASE_STATUS,word} from '@/lib/propertyManagement/labels';
 import {useHas} from '@/lib/access/useAccess';
-import {Button,IconButton} from '@/components/ui/standard/Button';
+import {Button} from '@/components/ui/standard/Button';
 import {KeyFigure} from '@/components/ui/standard/KeyFigure';
 import {ViewSwitch,viewSwitchTabId} from '@/components/ui/standard/ViewSwitch';
 import {HelpButton} from '@/components/ui/standard/HelpButton';
@@ -13,14 +13,13 @@ import {ListControls} from '@/components/ui/standard/ListControls';
 import {DataList,type DataColumn} from '@/components/ui/standard/DataList';
 import {Num} from '@/components/ui/standard/Num';
 import {money,number} from '@/components/ui/standard/format';
-import {RefreshCw} from 'lucide-react';
 import {useListState} from '@/components/ui/standard/useListState';
 import {useNarrowScreen} from '@/components/ui/standard/responsive';
 import {ScreenState} from '@/components/ui/standard/States';
 import {RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';
 import {captureTaskPageReturn,restoreTaskPageReturn,type TaskPageReturn} from '@/components/ui/standard/TaskPage';
 import {usePmLoad} from './parts';
-import {PmCard,pmDay,pmMoment,usePmText} from './standardPm';
+import {PmCard,PmTop,pmDay,pmMoment,usePmText} from './standardPm';
 import {rentReadLost} from './rentDesign';
 import {RentRecord} from './RentRecord';
 import {useReturnFrom} from './repairs/links';
@@ -104,7 +103,7 @@ export default function RentPage(){
  const reminderRows=((reminders.data?.reminders??[]) as Row[]).map(row=>({...row,id:String(row.lease_id)})).filter(row=>narrows(accounts.get(row.id)??null));
 
  // P13.S1: one header row: the title with its ⓘ, the page's two views as a compact switch, and a quiet refresh icon.
- return <section className="pm-standard"><header className="pm-money__head"><div className="pm-money__title"><h1>{t('التحصيل','Collections')}</h1><HelpButton topic={t('التحصيل','Collections')}><p>{t('المقبوض دليل حتى يُتحقق منه؛ لا يحرّك النظام أموالاً.','A receipt is evidence until verified; the system moves no money.')}</p></HelpButton></div><div className="pm-money__tools"><ViewSwitch id="pm-rent-view" panelId="pm-rent-panel" label={t('العرض','View')} value={state.view==='deposits'?'deposits':'leases'} onChange={state.setView} items={[{key:'leases',label:t('العقود والتحصيل','Leases and collections')},{key:'deposits',label:t('تأمينات الخروج','Deposits at move-out')}]}/><IconButton label={t('تحديث','Refresh')} icon={<RefreshCw aria-hidden="true"/>} disabled={busy} aria-busy={busy||undefined} onClick={refresh}/></div></header>
+ return <section className="pm-standard"><PmTop phone={phone} title={t('التحصيل','Collections')} help={{topic:t('التحصيل','Collections'),content:<p>{t('المقبوض دليل حتى يُتحقق منه؛ لا يحرّك النظام أموالاً.','A receipt is evidence until verified; the system moves no money.')}</p>}} views={<ViewSwitch id="pm-rent-view" panelId="pm-rent-panel" label={t('العرض','View')} value={state.view==='deposits'?'deposits':'leases'} onChange={state.setView} items={[{key:'leases',label:t('العقود والتحصيل','Leases and collections')},{key:'deposits',label:t('تأمينات الخروج','Deposits at move-out')}]}/>} refresh={{busy,onClick:refresh}}/>
  <div id="pm-rent-panel" role="tabpanel" aria-labelledby={viewSwitchTabId('pm-rent-view','leases')}>{off&&<PmCard title={t('الإيجارات وأموال الملاك متوقفة','Rent and owner money are off')}><p>{read.error}</p><p className="pm-standard__note">{t('تُشغل بعد اعتماد المحاسب قواعد القيد وتسجيل من اعتمدها ومتى.','Enable it after the accountant approves the posting rules and the approver and date are recorded.')}</p><Button tone="secondary" onClick={()=>navigate('/property-management/settings')}>{t('الإعدادات','Settings')}</Button></PmCard>}
  {read.error&&data&&<RevealedFailureBanner placement="in-place" message={read.error+t(' آخر قراءة ظاهرة.',' The last read is shown.')} attempt={1} onRetry={retry}/>}
  <ScreenState status={!data?off||read.error||retired?'failed':'loading':'ready'} loading={{variant:'list'}} failed={{message:off?t('الإيجارات وأموال الملاك متوقفة.','Rent and owner money are off.'):retired?t('لم تعد قراءة التحصيل متاحة.','Collections are no longer available.'):read.error,onRetry:retry}}>

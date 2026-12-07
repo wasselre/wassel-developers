@@ -32,7 +32,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { docsOnlySince, reuseMessage } from './ci/docsOnly.mjs';
 import { CheckTimeout } from './ci/github.mjs';
-import { githubPassOf, startGitHubChecks } from './ci/githubChecks.mjs';
+import { githubPassOf, nightlyWarning, startGitHubChecks } from './ci/githubChecks.mjs';
 import { checksInCloud, SHARED_LOCK } from './ci/switches.mjs';
 import { describeLock, readLock } from './fleet/lib/releaseLock.mjs';
 import { context, run as session, samePath } from './session.mjs';
@@ -102,12 +102,23 @@ export function sharedLock(root, read = readLock, on = SHARED_LOCK) {
 
 /**
  * The stop message when GitHub's checks did not pass: the failure itself was printed above it (scripts/ci/githubChecks.mjs).
- * When GitHub refused to run them at all (billing or its spending limit), it says so plainly and names the fallback.
+ * A run stopped before it finished (a part past its time limit, or cancelled on GitHub) is a failure too: nothing passed.
  */
-export function failedMessage(head, { refused, url, cancelled }, nothing, fallback) {
-  if (cancelled && !refused) return `GitHub's run on ${head.slice(0, 12)} was cancelled before it finished (${url}). ${nothing} Run this again for a new run.`;
-  if (refused) return `GitHub Actions refused to run the checks on ${head.slice(0, 12)} (billing or the account's spending limit; ${url}). ${nothing} Until it runs again, check on this computer instead: ${fallback}`;
+export function failedMessage(head, { url, cancelled }, nothing) {
+  if (cancelled) return `GitHub's checks failed on ${head.slice(0, 12)}: the run was stopped before it finished (${url}; a part ran past its time limit or the run was cancelled on GitHub, as shown above). ${nothing} Nothing passed: find why it stopped before running this again.`;
   return `GitHub's checks failed on ${head.slice(0, 12)} (${url}; what failed is shown above). ${nothing}`;
+}
+
+/** The loud notice when GitHub refused to run the checks (billing or its spending limit) and this computer runs them. */
+export function refusedFallback(head, url, tool) {
+  const line = '='.repeat(100);
+  return [
+    line,
+    `GITHUB ACTIONS REFUSED TO RUN THE CHECKS ON ${head.slice(0, 12)} (billing or the account's spending limit: ${url}).`,
+    `Nothing is wrong with the commit. ${tool} now runs every check on this computer instead, as --local does.`,
+    'Tell the coordinating session so the owner can fix GitHub\'s billing; until then each release checks here.',
+    line,
+  ].join('\n');
 }
 
 /** Whether verify.mjs's stamp covers this commit: in --local mode only a run that skipped nothing counts. */
@@ -160,6 +171,9 @@ async function main(args) {
   if (existsSync(lock)) throw new Stop(`A locked (migration) release is in progress on this computer; wait for it:\n${readFileSync(lock, 'utf8')}`);
   const shared = sharedLock(root);
   if (shared) throw new Stop(`A locked (migration) release is in progress: the test company's release lock is ${describeLock(shared)}. Wait for it.`);
+  // GitHub's nightly run of every screen check is late or failed: said here, since it holds nothing (BW-3).
+  const nightly = await nightlyWarning({ root });
+  if (nightly) console.log(nightly);
 
   let head;
   let checked = 'checks on this computer (verify.mjs)';
@@ -187,9 +201,18 @@ async function main(args) {
       const result = await started.wait().catch((error) => {
         throw error instanceof CheckTimeout ? new Stop(`${error.message}\nNothing was pushed to main.`) : error;
       });
-      if (!result.ok) throw new Stop(failedMessage(head, result, 'Nothing was pushed to main.', 'node scripts/ship.mjs --local'));
-      passed = { head, url: result.url, base: checkedOn };
-      checked = `light local checks; GitHub's checks passed on ${head.slice(0, 12)}: ${result.url}`;
+      if (!result.ok && result.refused) {
+        // GitHub would not start the jobs (billing or its spending limit): nothing is wrong with the commit, so every
+        // check runs on this computer instead, as --local does (BW-6, 7 Dec 2026).
+        console.log(refusedFallback(head, result.url, 'ship.mjs'));
+        if (!localChecks(root, head, { local: true })) throw new Stop('Checks on this computer failed. Nothing was pushed.');
+        checked = `checks on this computer (verify.mjs), because GitHub Actions refused to run (${result.url})`;
+      } else if (!result.ok) {
+        throw new Stop(failedMessage(head, result, 'Nothing was pushed to main.'));
+      } else {
+        passed = { head, url: result.url, base: checkedOn };
+        checked = `light local checks; GitHub's checks passed on ${head.slice(0, 12)}: ${result.url}`;
+      }
     }
     // Only the commit that was checked goes to main, whatever happened in this worktree meanwhile.
     if (git(root, 'rev-parse', 'HEAD') !== head) throw new Stop(`HEAD moved while the checks ran (they passed on ${head.slice(0, 12)}). Nothing was pushed; run ship again for the new commit.`);

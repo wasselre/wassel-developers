@@ -6,13 +6,13 @@
  */
 
 /**
- * false: scripts/ship.mjs and scripts/fleet/release-test.mjs run the checks on this computer by default, as before
- * 6 Dec 2026 (ship: verify.mjs; a locked release: verify.mjs --full); --cloud runs them on GitHub instead (owner
- * decision, 7 Dec 2026: GitHub does all the checks; scripts/ci/githubChecks.mjs).
- * true: GitHub by default; --local is the fallback, also while GitHub Actions refuses to run (billing).
- * Off until the coordinating session switches it on.
+ * true (owner decision, 7 Dec 2026: "GitHub does all the checks"): scripts/ship.mjs and scripts/fleet/release-test.mjs
+ * wait for GitHub's checks on the exact commit before pushing main or applying (scripts/ci/githubChecks.mjs), with the
+ * light local checks meanwhile. --local runs them on this computer instead (ship: verify.mjs; a locked release:
+ * verify.mjs --full), and both tools do that by themselves, with a loud notice, when GitHub refuses to run (billing).
+ * false: this computer by default, as before 7 Dec 2026, and --cloud for GitHub.
  */
-export const CLOUD_CHECKS_BY_DEFAULT = false;
+export const CLOUD_CHECKS_BY_DEFAULT = true;
 
 /**
  * false: `node scripts/session.mjs lock`/`unlock` and ship use this computer's lock folder only (app-sessions/.release.lock),

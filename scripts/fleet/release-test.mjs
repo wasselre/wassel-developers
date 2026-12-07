@@ -42,10 +42,10 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { docsOnlySince, reuseMessage } from '../ci/docsOnly.mjs';
 import { CHAIN_TEST, CheckTimeout, githubToken, latestRun, repoSlug, reportTail, waitForCheck } from '../ci/github.mjs';
-import { githubPassOf, startGitHubChecks } from '../ci/githubChecks.mjs';
+import { githubPassOf, nightlyWarning, startGitHubChecks } from '../ci/githubChecks.mjs';
 import { onInterrupt } from '../ci/onInterrupt.mjs';
 import { checksInCloud } from '../ci/switches.mjs';
-import { failedMessage, LEFT_TO_CLOUD, localPassed } from '../ship.mjs';
+import { failedMessage, LEFT_TO_CLOUD, localPassed, refusedFallback } from '../ship.mjs';
 import { context, run as session, samePath } from '../session.mjs';
 import { assertHeld, describeLock, lockBranch, moveLock, readLock, tokenHash } from './lib/releaseLock.mjs';
 
@@ -180,9 +180,17 @@ async function checkedHead(ctx, opts) {
       const result = await started.wait().catch((error) => {
         throw error instanceof CheckTimeout ? new Stop(`${error.message}\nNothing was applied or pushed.`) : error;
       });
-      if (!result.ok) throw new Stop(failedMessage(head, result, 'Nothing was applied or pushed.', 'node scripts/fleet/release-test.mjs --local'));
-      passed = { head, url: result.url, base: checkedOn };
-      checked = `full checks passed on GitHub on ${head.slice(0, 12)}: ${result.url}`;
+      if (!result.ok && result.refused) {
+        // GitHub would not start the jobs (billing or its spending limit): every full check runs here instead (BW-6).
+        console.log(refusedFallback(head, result.url, 'release-test.mjs'));
+        if (!localChecks(root, head, { full: true })) throw new Stop('The full checks failed on this computer. Nothing was applied or pushed.');
+        checked = `full checks on this computer on ${head.slice(0, 12)}, because GitHub Actions refused to run (${result.url})`;
+      } else if (!result.ok) {
+        throw new Stop(failedMessage(head, result, 'Nothing was applied or pushed.'));
+      } else {
+        passed = { head, url: result.url, base: checkedOn };
+        checked = `full checks passed on GitHub on ${head.slice(0, 12)}: ${result.url}`;
+      }
     }
     if (git(root, 'rev-parse', 'HEAD') !== head) throw new Stop(`HEAD moved while the checks ran (they passed on ${head.slice(0, 12)}). Nothing was applied or pushed; run this again.`);
     git(root, 'fetch', 'origin', 'main');
@@ -236,6 +244,9 @@ async function main(args) {
   if (opts.clearAbandoned) return clearAbandoned(ctx, opts.clearAbandoned);
   if (git(root, 'status', '--porcelain', '--untracked-files=no')) throw new Stop('Commit or discard tracked changes first; a release takes committed work only.');
 
+  // GitHub's nightly run of every screen check is late or failed: said here, since it holds nothing (BW-3).
+  const nightly = await nightlyWarning({ root });
+  if (nightly) console.log(nightly);
   // The checks run before the lock is taken, so the lock is held only for the apply and the deploy; a session that
   // already holds it checks under it.
   let checkedBefore = null;

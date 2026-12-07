@@ -21,20 +21,24 @@
  * The design-standard preview check (check-design-rendered.mjs) runs with all screen checks, or when the diff touches
  * what verify.mjs runs it for (RENDERED_INPUTS, kept the same as verify.mjs's list).
  *
+ * Parts: about SHARD_SECONDS of work each, so a release's run finishes in about 15 minutes; the nightly run and a run
+ * started by hand use NIGHTLY_SHARD_SECONDS (fewer machines, fewer minutes), unless the run started by hand asks for
+ * ship-sized parts (CI_PARTS=ship, the workflow's `parts` input).
+ *
  * Writes `screens` (all | some | none), `checks` (comma-separated, for `some`), `rendered` (true | false) and `shards`
  * (the jobs `screens` runs: GitHub's parts of the chosen checks, scripts/ci/screens.mjs githubShards, as JSON) to
  * $GITHUB_OUTPUT, and the choice with which file chose which check, and why, to the log and the job summary.
  *
- *   CI_EVENT=push CI_REF=main CI_BEFORE=<sha> CI_AFTER=<sha> CI_FORCED=false node scripts/ci/github-screens.mjs
+ *   CI_EVENT=push CI_REF=main CI_BEFORE=<sha> CI_AFTER=<sha> CI_FORCED=false [CI_PARTS=ship] node scripts/ci/github-screens.mjs
  */
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { githubShards, jobsFor } from './screens.mjs';
+import { githubShards, jobsFor, NIGHTLY_SHARD_SECONDS, SHARD_SECONDS } from './screens.mjs';
 
 /** What verify.mjs runs the design-standard preview check for (its `design rendered` task). */
-export const RENDERED_INPUTS = ['src/components/ui/standard/', 'design-standard-preview.html', 'src/dev/designStandardPreview', 'scripts/product/check-design-rendered.mjs'];
+export const RENDERED_INPUTS = ['src/components/ui/standard/', 'design-standard-preview.html', 'src/dev/designStandardPreview', 'scripts/product/check-design-rendered.mjs', 'src/index.css', 'tailwind.config', 'postcss.config'];
 
 const SHA = /^[0-9a-f]{40}$/;
 const lines = (text) => text.split('\n').map((line) => line.trim()).filter(Boolean);
@@ -89,10 +93,12 @@ export function changedFiles({ event, ref = '', before, after, forced, git }) {
  * The choice for GitHub: { screens: 'all' | 'some' | 'none', checks, rendered, reason }. `map` builds the screen map
  * (only when the diff may reach a screen); `allChecks` lists every check.
  */
-export async function chooseForGitHub({ event, ref, before, after, forced, git, map, allChecks }) {
+export async function chooseForGitHub({ event, ref, before, after, forced, git, map, allChecks, parts = '' }) {
   const { files, why } = changedFiles({ event, ref, before, after, forced, git });
   const { chooseScreenChecks, mayReachScreens } = await import('../product/screen-map.mjs');
-  const withShards = (choice) => ({ ...choice, shards: githubShards(jobsFor(choice.checks)) });
+  // The nightly run, and a run started by hand unless it asks for ship-sized parts, runs in fewer, longer parts.
+  const seconds = (event === 'schedule' || event === 'workflow_dispatch') && parts !== 'ship' ? NIGHTLY_SHARD_SECONDS : SHARD_SECONDS;
+  const withShards = (choice) => ({ ...choice, shards: githubShards(jobsFor(choice.checks), { seconds }) });
   const every = (reason) => withShards({ screens: 'all', checks: allChecks(), rendered: true, reason, why: [] });
   if (!files) return every(why);
   const rendered = files.some((file) => RENDERED_INPUTS.some((input) => file === input || file.startsWith(input)));
@@ -123,6 +129,7 @@ async function main() {
     before: process.env.CI_BEFORE,
     after: process.env.CI_AFTER,
     forced: process.env.CI_FORCED,
+    parts: process.env.CI_PARTS,
     git: runGit(root),
     map: () => buildScreenMap(root),
     allChecks: () => readdirSync(join(root, 'scripts/product/rendered')).filter((name) => name.endsWith('.mjs')).sort(),

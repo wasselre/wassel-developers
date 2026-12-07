@@ -9,9 +9,20 @@ on:
   # Every screen check once a day at 12 am Riyadh (21:00 UTC; GitHub runs schedules on main only) and when started by
   # hand (Actions → Independent foundation → Run workflow). An extra check: nothing waits for it, and a failure here
   # reports, never holds main. Pushes and pull requests run only the screens their diff edits (job choose below).
+  # The nightly run is skipped when main has not changed since the last nightly run that passed every screen check (at
+  # most a week apart), and job nightly-report opens or closes one issue on its result (scripts/ci/skip-run.mjs,
+  # scripts/ci/nightly-report.mjs).
   schedule:
     - cron: '0 21 * * *'
   workflow_dispatch:
+    inputs:
+      parts:
+        description: 'Parts of the screen checks: nightly (about 45 min each, fewer machines) or ship (about 15 min each, as a release)'
+        type: choice
+        options: [nightly, ship]
+        default: nightly
+# Every job reads the repository only; job choose also reads this repository's earlier runs (actions: read) and job
+# nightly-report writes one issue (issues: write).
 permissions:
   contents: read
 # CI is no company: the guards, the build and the screens run against a clearly fake project.
@@ -33,9 +44,13 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   checks:
-    # Every push and pull request already ran these on its own commit; the nightly run is for the screen checks.
-    if: github.event_name != 'schedule'
+    # Every push and pull request already ran these on its own commit; the nightly run is for the screen checks. A push
+    # to main skips them when its commit already passed on its check/ branch, or changes only documentation (job choose).
+    needs: choose
+    if: github.event_name != 'schedule' && needs.choose.outputs.skip != 'true'
     runs-on: ubuntu-latest
+    # About 12 to 20 minutes; GitHub stops a hung job here instead of at its 6-hour default.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -105,13 +120,24 @@ jobs:
   # all. A check/ branch compares its commit with where it meets main. A push whose pending run a newer push replaced
   # (concurrency above) is covered by the next nightly run, and every ship already ran its diff's checks on its own
   # check/ branch before it reached main.
+  #
+  # It first asks whether the work is already done (scripts/ci/skip-run.mjs, coordinator 7 Dec 2026, BW-2): a push to
+  # main of a commit whose check/ branch already passed, a push to main of documentation no check reads (the guard that
+  # reads documentation still runs here), and a nightly run on a main unchanged since the last full nightly pass (at most
+  # a week apart) skip checks, preview and screens. For that it reads this repository's earlier runs: actions: read,
+  # read-only, on this job only.
   choose:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
     outputs:
-      screens: ${{ steps.choose.outputs.screens }}
+      skip: ${{ steps.skip.outputs.skip }}
+      screens: ${{ steps.choose.outputs.screens || 'none' }}
       checks: ${{ steps.choose.outputs.checks }}
-      rendered: ${{ steps.choose.outputs.rendered }}
-      shards: ${{ steps.choose.outputs.shards }}
+      rendered: ${{ steps.choose.outputs.rendered || 'false' }}
+      shards: ${{ steps.choose.outputs.shards || '[]' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -123,11 +149,27 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      - name: Skip work already done
+        id: skip
+        run: node scripts/ci/skip-run.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_EVENT: ${{ github.event_name }}
+          CI_REF: ${{ github.ref_name }}
+          CI_BEFORE: ${{ github.event.before }}
+          CI_AFTER: ${{ github.sha }}
+          CI_FORCED: ${{ github.event.forced }}
       # The screen map reads each check's imports with esbuild; without the packages it cannot be built and every
-      # screen check would run (run 47767844187).
+      # screen check would run (run 47767844187). The documentation guard needs them too.
       - run: npm ci
+        if: steps.skip.outputs.skip != 'true' || steps.skip.outputs.docs == 'true'
+      # Only documentation changed: the one guard that reads it (every file of the checkout) still runs.
+      - name: The guard that reads documentation
+        if: steps.skip.outputs.docs == 'true'
+        run: node scripts/audit-isolation.mjs
       - name: Choose the screen checks this change reaches
         id: choose
+        if: steps.skip.outputs.skip != 'true'
         run: node scripts/ci/github-screens.mjs
         env:
           CI_EVENT: ${{ github.event_name }}
@@ -135,6 +177,7 @@ jobs:
           CI_BEFORE: ${{ github.event.before }}
           CI_AFTER: ${{ github.sha }}
           CI_FORCED: ${{ github.event.forced }}
+          CI_PARTS: ${{ github.event.inputs.parts }}
 
   # The design-standard preview check, when the change reaches it (and in every run of all screens).
   # It and the screen checks run in the browser image the screen checks were made to pass in (Cloud Build's until 7 Dec
@@ -149,6 +192,8 @@ jobs:
     needs: choose
     if: needs.choose.outputs.rendered == 'true'
     runs-on: ubuntu-latest
+    # About 4 minutes.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Free runner disk for the rendered checks
@@ -194,3 +239,26 @@ jobs:
           -e JOBS -e CI -e GITHUB_ACTIONS -e APP_PROJECT_REF -e VITE_APP_PROJECT_REF -e APP_ORIGIN -e SUPABASE_URL -e VITE_SUPABASE_URL
           "$PLAYWRIGHT_IMAGE"
           bash -ceu 'npm ci --no-audit --no-fund && node scripts/ci/screens.mjs --jobs 1 --only "$JOBS"'
+
+  # The nightly run's result, told through one GitHub issue (scripts/ci/nightly-report.mjs, BW-3): a failed or stopped
+  # job opens the issue "Nightly screen checks failed" or comments on it; a passing nightly run closes it. GitHub
+  # notifies the repository's watchers. A nightly run that never happened is warned about by ship and release-test
+  # (scripts/ci/githubChecks.mjs nightlyWarning). It writes issues on this job only (issues: write).
+  nightly-report:
+    needs: [choose, preview, screens]
+    if: always() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/ci
+      - name: Open, update or close the issue
+        run: node scripts/ci/nightly-report.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEEDS: ${{ toJSON(needs) }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

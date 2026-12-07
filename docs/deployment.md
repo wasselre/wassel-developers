@@ -56,10 +56,11 @@ Dammam has no free build minutes.
   - Grey "neutral" ("Changed files did not match file filter"): that app wasn't touched, so it wasn't rebuilt. This is normal.
 - `Vercel – …` statuses: leftovers from the cancelled Vercel setup, safe to ignore. They stop once the Vercel GitHub app is removed from the `wasselre` account.
 - GitHub Actions (workflow "Independent foundation", `.github/workflows/ci.yml`: jobs `checks`, `choose`, `preview` and `screens N/M`): switched off on 6 Dec 2026 (the account's Actions billing), on again since 7 Dec. Since 7 Dec it also runs every check of a ship or locked release ("Checks on GitHub" below).
-  - `checks` runs on every push to main and to a `check/` branch, and on every pull request.
+  - `checks` runs on every push to a `check/` branch and on every pull request, and on a push to main unless that work is already done ("Work already done" below).
   - `screens N/M` run only the screen checks for the screens the change edits ("Which screen checks run" below), in parts on separate machines. `choose` prints which file chose which check. No part runs when none is chosen.
+  - Each job has its own time limit (`checks` 45 minutes, `choose` 15, `preview` 30, each part 90, `nightly-report` 5), so a hung job stops there instead of at GitHub's six hours.
   - `preview` and `screens N/M` run in `mcr.microsoft.com/playwright:v<playwright-core>-noble`, the browser image Cloud Build ran the screen checks in (`PLAYWRIGHT_IMAGE` in `ci.yml`; the version follows `package-lock.json`, and a test fails when they differ). GitHub's bare machine has other fonts: on 7 Dec it cut off English text and drew a filter under 44 px where this image and the Mac drew them whole (run 47767844187). The image runs with `docker run` after the runner's unused toolchains are deleted: the browser keeps its shared memory in files under `/tmp`, and as a job container (which starts before any step) it filled the disk and every page failed with `net::ERR_INSUFFICIENT_RESOURCES` (run 47769573633).
-  - All 62 run once a day at 12 am Riyadh (21:00 UTC, on main), when started by hand (Actions → Independent foundation → Run workflow), after a forced push, and when the diff cannot be read. The nightly run is an extra check: nothing waits for it, and a failure there is reported, it never holds main or a release. It skips `checks`.
+  - All 62 run once a day at 12 am Riyadh (21:00 UTC, on main), when started by hand (Actions → Independent foundation → Run workflow), after a forced push, and when the diff cannot be read. The nightly run is an extra check: nothing waits for it, and a failure there is reported (one GitHub issue, below), it never holds main or a release. It skips `checks`, and skips everything when main has not changed since the last nightly run that passed every screen check (at most a week apart).
 
 **HQ redeploys on shared files.** `hq-main` also starts when `package.json`, `package-lock.json` or the shared
 `server/` files change. So a dependency update for the app restarts and rebuilds hq.wassel.re too, even with no HQ
@@ -67,27 +68,29 @@ code change. Ask before changing `package*.json`, `server/**` or `control/app/**
 such a push.
 
 Other branches and pull requests do not deploy. GitHub Actions checks them (above) but deploys nothing; the checks a
-ship relies on run on the computer, or on GitHub when asked (next section).
+ship relies on run on GitHub (next section), or on the computer with `--local`.
 
-### Checks on GitHub (owner decision, 7 Dec 2026): opt-in for now
+### Checks on GitHub (owner decision, 7 Dec 2026): the default
 
 **The owner's decision, 7 Dec 2026: GitHub does all the checks; Google Cloud only applies the test company's
 migrations (trigger `test-chain-apply`) and deploys (`test-app-main`, `hq-main`, `connect-relay-main`). Every change
 still goes live as soon as it is checked: "It should always be live. Whenever any work is done, it should always go to
 the main. We shouldn't have to wait until 12 am. 12 am is just an additional full check."**
 
-For now GitHub is an option, `--cloud`; the default is still the checks on the computer, as before 6 Dec. The two
-switches are in `scripts/ci/switches.mjs`: `CLOUD_CHECKS_BY_DEFAULT` (ship and release-test check on GitHub unless
-given `--local`) is `false`, and is switched on by a commit to main only after the coordinating session has been told.
-`SHARED_LOCK` (every `session.mjs lock` is also the shared lock on GitHub, and ship refuses while it is held) is on
-since 6 Dec 2026 (below).
+`node scripts/ship.mjs` and `node scripts/fleet/release-test.mjs` wait for GitHub's checks on the exact commit before
+they push main or apply. `--local` runs the checks on the computer instead (ship: `verify.mjs`; a locked release:
+`verify.mjs --full`); both tools do that by themselves, after a loud notice, when GitHub refuses to run the jobs
+(billing or the account's spending limit). The two switches are in `scripts/ci/switches.mjs`: `CLOUD_CHECKS_BY_DEFAULT`
+(GitHub unless given `--local`) is on since the owner's "GitHub does all the checks" (7 Dec 2026); `SHARED_LOCK` (every
+`session.mjs lock` is also the shared lock on GitHub, and ship refuses while it is held) is on since 6 Dec 2026
+(below). `--cloud` still names GitHub explicitly.
 
 | What | Branch it pushes | What runs | Then |
 | --- | --- | --- | --- |
-| `node scripts/ship.mjs --cloud` | `check/<agent>-<sha12>-<random>` | ci.yml on that exact commit | pushes that commit to main |
-| `node scripts/fleet/release-test.mjs --cloud` | the same | the same | takes the shared lock, Google Cloud applies, pushes to main |
-| A push to main | — | ci.yml on main (the same checks) | Google Cloud deploys it at once; nothing waits for GitHub |
-| Nightly, 12 am Riyadh | — | ci.yml on main, every screen check | an extra check; never holds main |
+| `node scripts/ship.mjs` | `check/<agent>-<sha12>-<random>` | ci.yml on that exact commit | pushes that commit to main |
+| `node scripts/fleet/release-test.mjs` | the same | the same | takes the shared lock, Google Cloud applies, pushes to main |
+| A push to main | — | ci.yml on main: nothing more when that commit already passed on its `check/` branch, or when it changes only documentation onto a commit that passed; otherwise the same checks | Google Cloud deploys it at once; nothing waits for GitHub |
+| Nightly, 12 am Riyadh | — | ci.yml on main, every screen check, unless main is unchanged since the last full pass (at most a week) | an extra check; never holds main; one issue when it fails |
 
 - **What a `check/` branch runs:** every check of `node scripts/verify.mjs --full` but the screen checks (job
   `checks`: the guards, the neutral check, the typecheck and build, every test, the database tests, the worker's
@@ -102,25 +105,31 @@ since 6 Dec 2026 (below).
   `chooseScreenChecks`; `scripts/ci/github-screens.mjs`). Each changed file is checked once:
   - a file one check loads runs that check; a file several checks load runs once, on one of them (one this change
     already runs, else the most specific);
-  - shared code runs once, on its area's check: the standard controls and design tokens on `standard-controls.mjs`
-    (it renders the shared menu and the list's filter row), the shell, router, access helpers and the build and package
-    settings on `shell.mjs` (the real header, sidebar and every workspace's sections), the screen runners and the map on
-    `standard-controls.mjs`. The design-standard preview check (`check-design-rendered.mjs`) still runs when the
-    standard controls change;
+  - shared code runs once. A shared file that screen checks load (a standard control, a picker, the task page, a
+    layout helper, `vite.config.ts`) runs on one of the checks that load it, so the check that runs really draws it.
+    Its area's check stands in only when that check loads it or no check does: the build and package settings on
+    `shell.mjs` (the real header, sidebar and every workspace's sections), the screen runners, the map and GitHub's
+    workflow (`.github/workflows/ci.yml`) on `standard-controls.mjs` (the shared menu and the list's filter row). A test
+    keeps every area file that checks load on one of its loaders. The design-standard preview check
+    (`check-design-rendered.mjs`) still runs when the standard controls or the design tokens (`src/index.css`,
+    `tailwind.config`, `postcss.config`) change;
   - a migration runs, once each, the checks whose code names a public table, view or function it creates, alters,
     drops or writes rows to; a migration none of whose names a check's code names runs its workspace's check (from its
     file name, then the names it touches; `WORKSPACES`), or `home.mjs`. The screen checks run on built-in sample data,
     never a database, so this shows the screens still draw; the migration itself is checked by the database tests,
     the chain check and the test company's apply;
   - a page or module in `src/` no check loads runs its workspace's check, or `home.mjs`; server code no check loads,
-    tests, `docs/`, top-level Markdown, `cloudbuild/`, `.github/`, `worker/`, `runner/`, `control/` and `infra/` run
-    none.
-  All 62 run only with `verify.mjs --full` on a computer, when there is no diff to read, when the map cannot be built,
-  and once a day on GitHub. Every run prints which file chose which check, and why. Over the 20 pushes to main before
+    tests, `docs/`, top-level Markdown, `cloudbuild/`, `.github/` (but `ci.yml`), `worker/`, `runner/`, `control/` and
+    `infra/` run none.
+  The same choice runs on a computer: `verify.mjs` and `verify.mjs --full` (a locked release with `--local`) run only
+  the chosen screen checks. All 62 run with `verify.mjs --all-screens`, when there is no diff to read, when the map
+  cannot be built, and once a day on GitHub. Every run prints which file chose which check, and why. Over the 20 pushes to main before
   7 Dec 09:00 Riyadh it chooses 22 check runs in all (3 pushes none, 13 one, 3 two, 1 three), where the earlier rule
   chose 196 (all 62 for 2 of them, 5 to 7 for most) and GitHub ran 1,240.
 - **Parts:** GitHub's machines have two cores, so the chosen screen checks run in parts of about 15 minutes on
-  separate machines (`scripts/ci/screens.mjs githubShards`, by the measured times in `SLOW`; legal.mjs as its phone and
+  separate machines (the nightly run and a run started by hand: about 45 minutes, so all 62 take 6 machines instead of
+  15, fewer minutes and more machines left free for a release; `NIGHTLY_SHARD_SECONDS`; a run started by hand can ask
+  for release-sized parts with its `parts` input) (`scripts/ci/screens.mjs githubShards`, by the measured times in `SLOW`; legal.mjs as its phone and
   computer widths, property.mjs as its four width and language parts, each of those alone at 21 to 24 minutes). Each part runs its checks one after another
   through the same runner as `check-design-screens.mjs`; each check keeps its 45-minute limit. Every chosen check runs
   once; nothing is skipped, retried or loosened.
@@ -129,8 +138,10 @@ since 6 Dec 2026 (below).
   exactly that commit, and push exactly that commit to main only after it passed. A pull request's run (it tests
   GitHub's merge commit), the nightly run (it skips `checks`) and a run on another commit never count. Meanwhile they
   run the light local checks (verify.mjs without `design rendered` and `design screens`). A result on a commit is
-  reused; for one that depended on the date or on timing, fix the cause, or pass `--recheck` (with `--cloud`) to run
-  it again. A cancelled run is no result. The branch is deleted once the result is in.
+  reused; for one that depended on the date or on timing, fix the cause, or pass `--recheck` to run it again. A run
+  found already cancelled (a stopped command's) is no result, and the checks run again; a run that stops while the tool
+  waits for it (a part past its time limit, or cancelled on GitHub) is a failure: the tool shows each stopped part's log
+  and says nothing passed. The branch is deleted once the result is in.
 - **Main gained only documentation (7 Dec 2026):** when main moves during the checks, the rebased commit is a new
   commit and is normally checked again. It reuses the passing result instead when every commit main gained since the
   checked commit's base changes only `docs/**/*.md` or top-level `*.md` files (plain files; no merge commit, link or
@@ -141,7 +152,8 @@ since 6 Dec 2026 (below).
   fails when a test or script starts reading a document by name without being listed.
 - **Queued:** GitHub may hold a run queued while the account's jobs are busy. The wait counts its time limit (2 hours of
   running) only from when the run is in progress; a queue is waited for, reported past 30 minutes and every 30 after,
-  up to 3 hours. A time limit stops only the wait: the run goes on, its branch is kept (its jobs still fetch it; delete
+  up to 3 hours. Every minute the tool says which: "queued N min, waiting for a free GitHub machine; waits up to 180
+  min", or "running N min of at most 120; K of M jobs done, J queued for a free GitHub machine". A time limit stops only the wait: the run goes on, its branch is kept (its jobs still fetch it; delete
   it afterwards, as the message says), and its result lands on the commit, where running the same command again uses
   it. Local checks failing, Ctrl-C, or no run appearing in time cancel the branch's own run (never another's) and
   delete the branch. A process killed outright leaves its run going: cancel it in GitHub's Actions tab.
@@ -149,9 +161,25 @@ since 6 Dec 2026 (below).
   report; vitest's report for the tests) from GitHub's API, with the owner's GitHub sign-in; no Google Cloud tool is
   needed. `gh run view <id> --log-failed` shows the same.
 - **When GitHub refuses to run:** on 6 Dec the account's Actions billing stopped every job ("The job was not started
-  because recent account payments have failed or your spending limit needs to be increased"). The tools then say so
-  plainly and stop with nothing pushed; until Actions runs again, ship and release with `--local` (the checks on the
-  computer).
+  because recent account payments have failed or your spending limit needs to be increased"). ship and release-test
+  then print a loud notice (GitHub refused; nothing is wrong with the commit; tell the coordinating session) and run
+  every check on the computer instead, as `--local` does, before they push or apply. `--local` does the same from the
+  start.
+- **Work already done (coordinator, 7 Dec 2026, against a $100 a month budget):** job `choose` first asks
+  `scripts/ci/skip-run.mjs`, and when the work is done `checks`, `preview` and `screens` are skipped and the run passes
+  on the result it names. A push to main whose exact commit already passed on its `check/` branch (every ship and
+  release); a push to main that changes only documentation no check reads (as above) onto a commit that itself passed
+  on GitHub, where `choose` still runs the isolation audit, which reads every file; and a nightly run on a main
+  unchanged since the last nightly run that passed every screen check, or changed since only in such documentation,
+  unless that pass is a week old (screens whose result depends on the date). Never a `check/` branch, a pull request or
+  a run started by hand. It reads this repository's earlier runs with the workflow's own token, given `actions: read`
+  (read-only, on this repository's Actions) on `choose` only. Anything it cannot read runs everything.
+- **The nightly run's result:** job `nightly-report` (`scripts/ci/nightly-report.mjs`) opens one issue, "Nightly screen
+  checks failed", when a nightly job fails or stops, or comments on the one already open, naming the run and the jobs;
+  GitHub notifies the repository's watchers. The next passing nightly run closes it. It writes issues with the
+  workflow's own token, given `issues: write` on that job only. That a nightly run did not happen no run can say:
+  ship and release-test print a note when the last nightly run is older than 26 hours, or when it failed
+  (`nightlyWarning`, `scripts/ci/githubChecks.mjs`). The note holds nothing.
 - **Linux is not the Mac:** some screen checks pass on a Mac and fail on Linux (the Playwright image above), where
   system symbols such as ⇅ fall back to other fonts with other widths (a 41 px tap target where the Mac draws 44) and
   keyboard keys such as End behave as they do on Windows and Android. These are real failures for those users; fix the
@@ -160,9 +188,11 @@ since 6 Dec 2026 (below).
   `-ship-checks` and `-ship-screens` (on `fullcheck/` and `ship/` branches) and their nightly Cloud Scheduler jobs
   (`nightly-wassel-developers-checks`, `-screens`, paused since 7 Dec) stay in place until infrastructure removes them
   in wassel-re/wassel-infra (`ksa-base/release-builds.tf`); `cloudbuild/checks.yaml` and `screens.yaml` stay for them
-  until then. No tool pushes those branches.
+  until then. No tool on main pushes those branches. A worktree not rebased since 7 Dec still has the old ship.mjs and
+  release-test.mjs, whose `--cloud` pushes `ship/` or `fullcheck/` branches and starts those Google triggers (billed in
+  Cloud Build): rebase onto main before shipping.
 
-**Run ship and release-test in the background and wait for them; never interrupt them.** With `--cloud` they take
+**Run ship and release-test in the background and wait for them; never interrupt them.** On GitHub they take
 about 15 to 30 minutes, and an agent's foreground command is cut off at 10. A stopped run cancels its GitHub run,
 deletes its temporary branch, gives back a lock it took before anything was applied, and is resumed by running the
 same command again from the same worktree.

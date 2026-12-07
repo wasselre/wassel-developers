@@ -1,5 +1,8 @@
-// Session checks. Fast by default; `--full` runs everything CI runs.
+// Session checks. Fast by default; `--full` runs everything CI runs on a commit (GitHub's check of a ship or release).
 //
+//   --all-screens  every screen check (and the design-standard preview check), whatever the diff: what GitHub's nightly
+//                  run does. Without it, --full runs the screen checks for the screens the diff edits, as GitHub does
+//                  on a ship's or release's commit (owner decision, 7 Dec 2026).
 //   --skip "a,b"   leaves out the named checks (exact names as printed). scripts/ship.mjs leaves the rendered ones to
 //                  GitHub's checks, which run every check on the exact commit (scripts/ci/githubChecks.mjs); GitHub
 //                  runs the screen checks in jobs of their own (scripts/ci/screens.mjs). A skipped check is printed and
@@ -13,8 +16,8 @@
 // runs that check; a file several load runs once, on one of them; shared code (the standard controls and tokens, the
 // shell and router, access, the runners, Vite and package settings) runs its area's one check; a migration runs the
 // checks whose code names its tables and functions, each once, else its workspace's check. Docs, tests and the build
-// files run none. All of them run with --full, with no merge base, or when the map cannot be built; GitHub runs all of
-// them once a day as well. The choice is printed with which file chose which check.
+// files run none, with --full as well. All of them run with --all-screens, with no merge base, or when the map cannot be
+// built; GitHub runs all of them once a day as well. The choice is printed with which file chose which check.
 //   VERIFY_TEST_WORKERS=n  test workers (default below).
 //
 // Fast mode runs in parallel and only what the diff against origin/main can
@@ -39,6 +42,7 @@ const testWorkers = Number(process.env.VERIFY_TEST_WORKERS) > 0 ? Math.floor(Num
   : Math.max(2, Math.min(8, Math.floor(cpus().length / 2)));
 
 const full = process.argv.includes('--full');
+const allScreens = process.argv.includes('--all-screens');
 const skipAt = process.argv.indexOf('--skip');
 if (skipAt !== -1 && !process.argv[skipAt + 1]) throw new Error('--skip takes a comma-separated list of check names.');
 const skip = skipAt === -1 ? [] : process.argv[skipAt + 1].split(',').map(name => name.trim()).filter(Boolean);
@@ -52,6 +56,8 @@ const base = tryGit('merge-base', 'origin/main', 'HEAD');
 // Committed, staged, unstaged and untracked changes since this branch left main.
 const changed = base ? [...lines(git('diff', '--name-only', base)), ...lines(git('ls-files', '--others', '--exclude-standard'))] : null;
 const touches = (...prefixes) => full || changed === null || changed.some(f => prefixes.some(p => f === p || f.startsWith(p)));
+// The rendered checks follow the diff in --full as well (BW-1, 7 Dec 2026); --all-screens runs them all.
+const reachesRendered = (...prefixes) => allScreens || changed === null || changed.some(f => prefixes.some(p => f === p || f.startsWith(p)));
 
 // Every check's name, so --skip can refuse a misspelt one even when this run would not have included it.
 const KNOWN = ['whitespace', 'guards', 'neutral', 'typecheck', 'tests', 'design rendered', 'design screens', 'AI evals',
@@ -63,13 +69,14 @@ const tasks = [
   ['typecheck', 'npx tsc -p tsconfig.api.json'],
   ['tests', full || !base ? `npx vitest run --maxWorkers=${testWorkers}` : `npx vitest run --changed ${base} --passWithNoTests --maxWorkers=${testWorkers}`],
 ];
-if (touches('src/components/ui/standard/', 'design-standard-preview.html', 'src/dev/designStandardPreview', 'scripts/product/check-design-rendered.mjs')) {
+if (reachesRendered('src/components/ui/standard/', 'design-standard-preview.html', 'src/dev/designStandardPreview', 'scripts/product/check-design-rendered.mjs', 'src/index.css', 'tailwind.config', 'postcss.config')) {
   tasks.push(['design rendered', 'node scripts/product/check-design-rendered.mjs']);
 }
-// The screen checks the diff reaches (scripts/product/screen-map.mjs); every one with --full or no merge base.
+// The screen checks the diff reaches (scripts/product/screen-map.mjs), with --full as well; every one with
+// --all-screens or no merge base.
 let screenChoice = null;
-if (full || changed === null) {
-  screenChoice = { all: true, checks: null, reason: full ? '--full' : 'there is no diff to read' };
+if (allScreens || changed === null) {
+  screenChoice = { all: true, checks: null, reason: allScreens ? '--all-screens' : 'there is no diff to read' };
 } else {
   const { buildScreenMap, chooseScreenChecks, mayReachScreens } = await import('./product/screen-map.mjs');
   screenChoice = mayReachScreens(changed) ? chooseScreenChecks(changed, await buildScreenMap(root))
@@ -108,7 +115,7 @@ if (process.argv.includes('--screens')) {
 }
 
 console.log(`${full ? 'Full' : 'Fast'} checks against ${base ? base.slice(0, 12) : 'no merge base (running everything)'}: ${tasks.map(t => t[0]).join(', ')}${skipped.length ? ` (skipped here: ${skipped.join(', ')})` : ''}`);
-if (!full && screenChoice) {
+if (screenChoice) {
   console.log(`Screen checks: ${screenChoice.all ? `all (${screenChoice.reason})` : screenChoice.checks.length ? `${screenChoice.checks.join(', ')} (${screenChoice.reason})` : `none (${screenChoice.reason})`}${skipped.includes('design screens') ? ', skipped here' : ''}.`);
   for (const line of screenChoice.why ?? []) console.log(`  ${line}`);
 }

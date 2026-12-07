@@ -130,12 +130,24 @@ export async function waitForRun({
       }
       if (queued > (queueReported === null ? queueMinutes : queueReported + 30)) {
         queueReported = queued;
-        log(`GitHub's checks on ${short(sha)} have waited ${Math.floor(queued)} min in GitHub's queue (the account's jobs are busy); still waiting, up to ${queueCapMinutes} min: ${seen.html_url}`);
+        log(`GitHub's checks on ${short(sha)} have waited ${Math.floor(queued)} min in GitHub's queue (no free GitHub machine: the account's jobs are busy); still waiting, up to ${queueCapMinutes} min queued, then up to ${minutes} min running: ${seen.html_url}`);
       }
     }
     if (at - lastLog > 60_000) {
       lastLog = at;
-      const state = !seen ? 'not started yet' : runningAt === null ? `queued ${min(at - seenAt)} min` : `running ${min(at - runningAt)} min`;
+      // On a busy day the run is queued, or running with parts still waiting for a free GitHub machine: say which, how
+      // long it has waited and the limit (BW-7, 7 Dec 2026). The parts count is best effort.
+      let state = !seen ? `not started yet (a run must appear within ${appearMinutes} min)`
+        : runningAt === null ? `queued ${min(at - seenAt)} min, waiting for a free GitHub machine; waits up to ${queueCapMinutes} min`
+          : `running ${min(at - runningAt)} min of at most ${minutes}`;
+      if (runningAt !== null) {
+        try {
+          const { jobs = [] } = await api({ slug, token, fetchFn, path: `actions/runs/${seen.id}/jobs?filter=latest&per_page=100` }) ?? {};
+          const waiting = jobs.filter((job) => job.status === 'queued' || job.status === 'waiting' || job.status === 'pending').length;
+          const finished = jobs.filter((job) => job.status === 'completed').length;
+          if (jobs.length) state += `; ${finished} of ${jobs.length} jobs done${waiting ? `, ${waiting} queued for a free GitHub machine` : ''}`;
+        } catch { /* the count is only a help */ }
+      }
       log(`Waiting for GitHub's checks on ${short(sha)} (${min(at - started)} min; ${state}${answering ? '' : '; GitHub not answering'})...`);
     }
     await wait(pollSeconds * 1000);
@@ -182,33 +194,43 @@ async function jobLog({ slug, token, fetchFn, id }) {
 
 /**
  * Why a run failed, readable without Google Cloud: { refused, lines, failedJobs }. Each failed job with its failed steps
- * and the end of its log; a job GitHub never started, with GitHub's own reason; jobs a cancelled run stopped, by name
- * only. `refused`: GitHub would not start the jobs (billing or the spending limit). Never throws: what cannot be read is
- * named, with the run's address.
+ * and the end of its log; a job GitHub never started, with GitHub's own reason. A job GitHub stopped part-way (past its
+ * time limit, timeout-minutes in ci.yml, or cancelled on GitHub) is a failure too and shows its log: this tool reads a
+ * run only when it did not cancel it itself (it cancels a run only once nobody will read its result). Jobs a stopped run
+ * never started are named on one line. `refused`: GitHub would not start the jobs (billing or the spending limit).
+ * Never throws: what cannot be read is named, with the run's address.
  */
 export async function runFailure({ slug, token, run, fetchFn = fetch }) {
   const lines = [];
   let refused = false;
   let failedJobs = 0;
+  const notesOf = async (job) => {
+    const checkRun = String(job.check_run_url ?? '').split('/check-runs/')[1] || job.id;
+    return (await api({ slug, token, fetchFn, path: `check-runs/${checkRun}/annotations` }) ?? []).map((note) => String(note.message ?? '').trim()).filter(Boolean);
+  };
   try {
     const { jobs = [] } = await api({ slug, token, fetchFn, path: `actions/runs/${run.id}/jobs?filter=latest&per_page=100` });
-    // A job stopped because its run was cancelled did not fail: one line names them, and only failed jobs show logs.
     const done = jobs.filter((job) => job.status === 'completed' && !['success', 'skipped', 'neutral'].includes(job.conclusion));
-    const stopped = done.filter((job) => job.conclusion === 'cancelled');
-    const failed = done.filter((job) => job.conclusion !== 'cancelled');
-    if (run.conclusion === 'cancelled') lines.push(`GitHub's run was cancelled before it finished (on GitHub, or by a stopped release tool): ${run.html_url}`);
+    // Cancelled before its first step: the run stopped before this job began, so it has no log to show.
+    const unstarted = done.filter((job) => job.conclusion === 'cancelled' && !(job.steps ?? []).some((step) => step.conclusion && step.conclusion !== 'skipped'));
+    const failed = done.filter((job) => !unstarted.includes(job));
+    if (run.conclusion === 'cancelled') lines.push(`GitHub's run was stopped before it finished, which is a failure (a part ran past its time limit, or the run was cancelled on GitHub): ${run.html_url}`);
     else if (!failed.length) lines.push(`GitHub's run ended "${run.conclusion}" with no failed job: ${run.html_url}`);
-    if (stopped.length) lines.push(`Stopped with the run, not failed: ${stopped.map((job) => job.name).join(', ')}.`);
+    if (unstarted.length) lines.push(`Not started before the run stopped: ${unstarted.map((job) => job.name).join(', ')}.`);
     failedJobs = failed.length;
     for (const job of failed) {
       const steps = (job.steps ?? []).filter((step) => step.conclusion === 'failure' || step.conclusion === 'timed_out' || step.conclusion === 'cancelled');
-      lines.push(`--- job "${job.name}" ended "${job.conclusion}"${steps.length ? `, at step ${steps.map((step) => `"${step.name}"`).join(', ')}` : ''}: ${job.html_url}`);
+      let why = `ended "${job.conclusion}"`;
+      if (job.conclusion === 'cancelled' || job.conclusion === 'timed_out') {
+        let messages = [];
+        try { messages = await notesOf(job); } catch { /* the log below still says where it stopped */ }
+        const limit = messages.find((message) => /exceeded the maximum execution time/i.test(message));
+        why = limit || job.conclusion === 'timed_out' ? `ran past its time limit and GitHub stopped it${limit ? ` (${limit.replace(/\.$/, '')})` : ''}` : 'was stopped part-way (cancelled on GitHub)';
+      }
+      lines.push(`--- job "${job.name}" ${why}${steps.length ? `, at step ${steps.map((step) => `"${step.name}"`).join(', ')}` : ''}: ${job.html_url}`);
       if (!job.steps?.length) {
         let messages = [];
-        try {
-          const checkRun = String(job.check_run_url ?? '').split('/check-runs/')[1] || job.id;
-          messages = (await api({ slug, token, fetchFn, path: `check-runs/${checkRun}/annotations` }) ?? []).map((note) => String(note.message ?? '').trim()).filter(Boolean);
-        } catch (error) { messages = [`(could not read why: ${error.message})`]; }
+        try { messages = await notesOf(job); } catch (error) { messages = [`(could not read why: ${error.message})`]; }
         if (messages.some((message) => REFUSED.test(message))) refused = true;
         lines.push(...(messages.length ? messages.map((message) => `    GitHub: ${message}`) : ['    GitHub started no step of this job.']));
         continue;
@@ -268,7 +290,7 @@ export async function cancelOwnRuns({ slug, branch, attempts, token, fetchFn = f
 /**
  * Starts GitHub's checks of `head` (or finds their result) without waiting: the caller runs its light local checks
  * meanwhile. Returns { wait, cleanup }: `wait()` resolves to { ok, run, url, refused, cancelled } (cancelled: the run
- * was cancelled with no job failed); `cleanup()` cancels a run still going and deletes the temporary branch, and must
+ * was stopped before it finished, a failure); `cleanup()` cancels a run still going and deletes the temporary branch, and must
  * run once the result is in (wait does it; it also runs if the process is stopped).
  */
 export async function startGitHubChecks({ root, head, agent, recheck = false, log = console.log, deps = {} }) {
@@ -285,8 +307,8 @@ export async function startGitHubChecks({ root, head, agent, recheck = false, lo
     if (run.conclusion === 'success') return { ok: true, run, url: run.html_url, refused: false };
     const { refused, lines, failedJobs } = await runFailure({ slug, token, run, fetchFn });
     log(`GitHub's checks ended "${run.conclusion}" on ${short(head)}: ${run.html_url}\n${lines.join('\n')}`);
-    if (refused) log('GitHub would not start the jobs (billing or the account\'s spending limit). Nothing is wrong with the commit; run the checks on this computer with --local until GitHub Actions runs again.');
-    return { ok: false, run, url: run.html_url, refused, cancelled: run.conclusion === 'cancelled' && !failedJobs };
+    if (refused) log('GitHub would not start the jobs (billing or the account\'s spending limit). Nothing is wrong with the commit; ship and release-test run the checks on this computer instead (as --local) until GitHub Actions runs again.');
+    return { ok: false, run, url: run.html_url, refused, cancelled: run.conclusion === 'cancelled', failedJobs };
   }
 
   let existing = await latestWorkflowRun({ slug, sha: head, token, fetchFn });
@@ -369,6 +391,33 @@ export async function githubPassOf({ root, head, deps = {} }) {
   try {
     const run = await latestWorkflowRun({ slug: deps.slug ?? repoSlug(root), sha: head, token: deps.token ?? githubToken(root), fetchFn: deps.fetchFn ?? fetch });
     return run?.status === 'completed' && run.conclusion === 'success' ? { head, url: run.html_url } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The nightly run is late past this many hours (it runs every 24; coordinator, 7 Dec 2026, BW-3). */
+export const NIGHTLY_LATE_HOURS = 26;
+
+/**
+ * A warning when GitHub's nightly run of every screen check (ci.yml, schedule) has not run for NIGHTLY_LATE_HOURS or its
+ * last result failed, or null. ship and release-test print it; it holds nothing. Never throws: GitHub not answering is
+ * no warning.
+ */
+export async function nightlyWarning({ root, deps = {} }) {
+  try {
+    const slug = deps.slug ?? repoSlug(root);
+    const token = deps.token ?? githubToken(root);
+    const now = (deps.now ?? Date.now)();
+    const answer = await api({ slug, token, fetchFn: deps.fetchFn ?? fetch, path: `actions/workflows/${WORKFLOW}/runs?event=schedule&per_page=10` });
+    const runs = (answer?.workflow_runs ?? []).filter((run) => run.event === 'schedule' && String(run.path ?? '').split('@')[0] === WORKFLOW_PATH).sort((a, b) => b.id - a.id);
+    const where = 'GitHub → Actions → Independent foundation';
+    if (!runs.length) return `NOTE: GitHub has no nightly run of every screen check on record (${where}; it runs at 12 am Riyadh). If one should have run by now, the schedule is off: tell the coordinating session.`;
+    const hours = (now - Date.parse(runs[0].created_at)) / 3_600_000;
+    if (hours > NIGHTLY_LATE_HOURS) return `NOTE: GitHub's nightly run of every screen check last ran ${Math.floor(hours)} h ago (${runs[0].html_url}); it should run every night at 12 am Riyadh. Look at ${where} (is the schedule off?) and tell the coordinating session.`;
+    const last = runs.find((run) => run.status === 'completed');
+    if (last && last.conclusion !== 'success') return `NOTE: GitHub's last nightly run of every screen check ended "${last.conclusion}" (${last.html_url}; issue "Nightly screen checks failed"). It holds nothing, but a screen is failing on main: tell the coordinating session.`;
+    return null;
   } catch {
     return null;
   }

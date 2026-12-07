@@ -271,10 +271,10 @@ describe("Google Cloud's result on a commit (the test company's chain check and 
 });
 
 describe('ship and the local checks', () => {
-  it('switches: this computer\'s checks and lock until each is switched on, --cloud and --local choose per run', () => {
+  it('switches: GitHub\'s checks and the shared lock by default, --cloud and --local choose per run', () => {
     // Each changes only by a deliberate flip (docs/deployment.md), which changes this test on purpose: the shared lock
-    // is on since 6 Dec 2026; the cloud default stays off until main passes there.
-    expect(CLOUD_CHECKS_BY_DEFAULT).toBe(false);
+    // is on since 6 Dec 2026; GitHub's checks by default since the owner's "GitHub does all the checks" (7 Dec 2026).
+    expect(CLOUD_CHECKS_BY_DEFAULT).toBe(true);
     expect(SHARED_LOCK).toBe(true);
     expect(checksInCloud({}, false)).toBe(false);
     expect(checksInCloud({ cloud: true }, false)).toBe(true);

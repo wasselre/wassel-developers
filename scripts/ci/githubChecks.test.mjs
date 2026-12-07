@@ -1,16 +1,16 @@
 // GitHub's checks of one commit (scripts/ci/githubChecks.mjs), as ship --cloud and release-test --cloud use them.
 // Everything runs against a fake GitHub API and a fake git: nothing reaches GitHub and nothing is pushed.
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { failedMessage } from '../ship.mjs';
+import { failedMessage, refusedFallback } from '../ship.mjs';
 import { CheckTimeout } from './github.mjs';
 import {
-  cancelOwnRuns, cancelRuns, CHECK_BRANCH, githubPassOf, latestWorkflowRun, logExcerpt, plainLog, REFUSED, runFailure,
-  startGitHubChecks, waitForRun,
+  cancelOwnRuns, cancelRuns, CHECK_BRANCH, githubPassOf, latestWorkflowRun, logExcerpt, nightlyWarning, plainLog, REFUSED,
+  runFailure, startGitHubChecks, waitForRun,
 } from './githubChecks.mjs';
-import { githubShards, jobsFor, onlyFrom, SHARD_SECONDS, SLOW } from './screens.mjs';
+import { githubShards, jobsFor, NIGHTLY_SHARD_SECONDS, onlyFrom, SHARD_SECONDS, SLOW } from './screens.mjs';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const SHA = 'a'.repeat(40);
@@ -101,6 +101,17 @@ describe('waiting for GitHub', () => {
     expect(logs[0]).toMatch(/queued on a{12}/);
     expect(logs.filter((line) => line.includes("in GitHub's queue")).map((line) => line.match(/waited (\d+) min/)[1])).toEqual(['30']);
     expect(logs.some((line) => /running on a{12}, after 50 min queued/.test(line))).toBe(true);
+  });
+
+  it('says on a busy day whether it is queued or running, how long it has waited, the limit, and parts still queued (BW-7)', async () => {
+    const time = clock();
+    const logs = [];
+    const at = timeline(3, 8);
+    const jobs = [{ id: 1, name: 'checks', status: 'in_progress' }, { id: 2, name: 'choose', status: 'completed' }, { id: 3, name: 'screens 1/2', status: 'queued' }, { id: 4, name: 'screens 2/2', status: 'queued' }];
+    const { fetchFn } = fakeGitHub({ runs: () => at(time.minutes()), jobs });
+    await waitForRun({ sha: SHA, slug: 'o/r', token: 't', log: (line) => logs.push(line), fetchFn, now: time.now, wait: time.wait });
+    expect(logs.some((line) => /queued \d+ min, waiting for a free GitHub machine; waits up to 180 min/.test(line))).toBe(true);
+    expect(logs.some((line) => /running \d+ min of at most 120; 1 of 4 jobs done, 2 queued for a free GitHub machine/.test(line))).toBe(true);
   });
 
   it('stops once the run itself goes past its limit, and at the queue cap, naming the run it leaves', async () => {
@@ -235,10 +246,11 @@ describe('a check branch and its run', () => {
     const result = await started.wait();
     expect(result).toMatchObject({ ok: false, refused: true });
     expect(logs.join('\n')).toContain(`GitHub: ${refusal}`);
-    expect(logs.join('\n')).toMatch(/would not start the jobs.*--local/);
+    expect(logs.join('\n')).toMatch(/would not start the jobs.*on this computer/);
     expect(REFUSED.test(refusal)).toBe(true);
-    expect(failedMessage(SHA, result, 'Nothing was pushed to main.', 'node scripts/ship.mjs --local')).toMatch(/^GitHub Actions refused to run the checks on a{12} \(billing.*Nothing was pushed to main\. Until it runs again, check on this computer instead: node scripts\/ship\.mjs --local$/);
-    expect(failedMessage(SHA, { refused: false, url: 'https://x/1' }, 'Nothing was applied or pushed.', 'x')).toBe("GitHub's checks failed on aaaaaaaaaaaa (https://x/1; what failed is shown above). Nothing was applied or pushed.");
+    // ship and release-test then run every check on this computer by themselves, after a loud notice (BW-6).
+    expect(refusedFallback(SHA, result.url, 'ship.mjs')).toMatch(/^={100}\nGITHUB ACTIONS REFUSED TO RUN THE CHECKS ON a{12} \(billing or the account's spending limit: https:\/\/github\.example\/runs\/10\)\.\nNothing is wrong with the commit\. ship\.mjs now runs every check on this computer instead, as --local does\.\n.*\n={100}$/);
+    expect(failedMessage(SHA, { refused: false, url: 'https://x/1' }, 'Nothing was applied or pushed.')).toBe("GitHub's checks failed on aaaaaaaaaaaa (https://x/1; what failed is shown above). Nothing was applied or pushed.");
   });
 });
 
@@ -274,34 +286,39 @@ describe('a readable failure, without Google Cloud', () => {
     expect(github.requests.find((request) => request.url.endsWith('/actions/jobs/1/logs')).redirect).toBe('manual');
   });
 
-  it('names the jobs a cancelled run stopped on one line, without their logs, and says the run was cancelled', async () => {
+  it('reads a stopped run as a failure: a part past its time limit or cancelled part-way shows its log; unstarted parts on one line (m3)', async () => {
+    const limit = 'The job running on runner GitHub Actions 12 has exceeded the maximum execution time of 45 minutes.';
     const github = fakeGitHub({
       jobs: [
-        { id: 1, name: 'checks', status: 'completed', conclusion: 'cancelled', html_url: 'https://github.example/job/1', steps: [{ name: 'Run npm test', conclusion: 'cancelled' }] },
-        { id: 2, name: 'screens 1/2', status: 'completed', conclusion: 'cancelled', steps: [{ name: 'The screen checks of this part', conclusion: 'cancelled' }] },
-        { id: 3, name: 'choose', status: 'completed', conclusion: 'success', steps: [] },
+        { id: 1, name: 'screens 3/15', status: 'completed', conclusion: 'cancelled', html_url: 'https://github.example/job/1', check_run_url: 'https://api.github.com/repos/o/r/check-runs/1', steps: [{ name: 'Set up job', conclusion: 'success' }, { name: 'The screen checks of this part', conclusion: 'cancelled' }] },
+        { id: 2, name: 'checks', status: 'completed', conclusion: 'cancelled', html_url: 'https://github.example/job/2', steps: [{ name: 'Run npm test', conclusion: 'cancelled' }] },
+        { id: 3, name: 'screens 4/15', status: 'completed', conclusion: 'cancelled', steps: [] },
+        { id: 5, name: 'choose', status: 'completed', conclusion: 'success', steps: [] },
       ],
-      logs: { 1: 'should not be read', 2: 'should not be read' },
+      notes: { 1: [{ message: limit }, { message: 'The operation was canceled.' }], 2: [{ message: 'The run was canceled by @someone.' }] },
+      logs: { 1: '##[group]Run node scripts/ci/screens.mjs\nok   a.mjs (10 s)\nstill drawing b.mjs\n##[error]The operation was canceled.', 2: '##[group]Run npm test\n ✓ passing\n##[error]The operation was canceled.' },
     });
     const stopped = await runFailure({ slug: 'o/r', token: 't', run: run({ conclusion: 'cancelled' }), fetchFn: github.fetchFn });
-    expect(stopped).toMatchObject({ refused: false, failedJobs: 0 });
-    expect(stopped.lines).toEqual([
-      "GitHub's run was cancelled before it finished (on GitHub, or by a stopped release tool): https://github.example/runs/10",
-      'Stopped with the run, not failed: checks, screens 1/2.',
-    ]);
-    expect(github.requests.some((request) => request.url.includes('/logs'))).toBe(false);
-    expect(failedMessage(SHA, { refused: false, cancelled: true, url: 'https://x/1' }, 'Nothing was pushed to main.', 'x')).toBe("GitHub's run on aaaaaaaaaaaa was cancelled before it finished (https://x/1). Nothing was pushed to main. Run this again for a new run.");
-    // A cancelled run in which a job had already failed is a failure: its log is shown.
+    expect(stopped).toMatchObject({ refused: false, failedJobs: 2 });
+    const text = stopped.lines.join('\n');
+    expect(stopped.lines[0]).toBe("GitHub's run was stopped before it finished, which is a failure (a part ran past its time limit, or the run was cancelled on GitHub): https://github.example/runs/10");
+    expect(stopped.lines[1]).toBe('Not started before the run stopped: screens 4/15.');
+    expect(text).toContain(`--- job "screens 3/15" ran past its time limit and GitHub stopped it (${limit.replace(/\.$/, '')}), at step "The screen checks of this part": https://github.example/job/1`);
+    expect(text).toMatch(/still drawing b\.mjs\n##\[error\]The operation was canceled\./);
+    expect(text).toContain('--- job "checks" was stopped part-way (cancelled on GitHub), at step "Run npm test": https://github.example/job/2');
+    expect(text).not.toContain('run again');
+    expect(failedMessage(SHA, { refused: false, cancelled: true, url: 'https://x/1' }, 'Nothing was pushed to main.')).toBe("GitHub's checks failed on aaaaaaaaaaaa: the run was stopped before it finished (https://x/1; a part ran past its time limit or the run was cancelled on GitHub, as shown above). Nothing was pushed to main. Nothing passed: find why it stopped before running this again.");
+    // A stopped run in which a job had already failed shows both.
     const mixed = fakeGitHub({
       jobs: [
-        { id: 1, name: 'checks', status: 'completed', conclusion: 'cancelled', steps: [{ name: 'Run npm test', conclusion: 'cancelled' }] },
+        { id: 1, name: 'checks', status: 'completed', conclusion: 'cancelled', steps: [] },
         { id: 4, name: 'screens 2/2', status: 'completed', conclusion: 'failure', html_url: 'https://github.example/job/4', steps: [{ name: 'The screen checks of this part', conclusion: 'failure' }] },
       ],
       logs: { 4: '##[group]Run node scripts/ci/screens.mjs\nFAIL a.mjs\n##[error]Process completed with exit code 1.' },
     });
     const both = await runFailure({ slug: 'o/r', token: 't', run: run({ conclusion: 'cancelled' }), fetchFn: mixed.fetchFn });
     expect(both.failedJobs).toBe(1);
-    expect(both.lines.join('\n')).toMatch(/Stopped with the run, not failed: checks\.\n--- job "screens 2\/2" ended "failure"[^\n]*\n----- end of its log -----\n[\s\S]*FAIL a\.mjs/);
+    expect(both.lines.join('\n')).toMatch(/Not started before the run stopped: checks\.\n--- job "screens 2\/2" ended "failure"[^\n]*\n----- end of its log -----\n[\s\S]*FAIL a\.mjs/);
   });
 
   it('shows a screen check\'s own failure report, and vitest\'s report for the tests', () => {
@@ -359,6 +376,17 @@ describe('GitHub\'s parts of the screen checks', () => {
     expect(githubShards([])).toEqual([]);
   });
 
+  it('runs all 62 in 15 parts for a release, and in 6 longer parts at night, each under the screens job limit (BW-2)', () => {
+    const all = jobsFor(readdirSync(join(REPO, 'scripts/product/rendered')).filter((name) => name.endsWith('.mjs')));
+    const load = (part) => part.jobs.split('|').reduce((sum, job) => sum + (SLOW[job] ?? 120), 0);
+    const ship = githubShards(all);
+    const night = githubShards(all, { seconds: NIGHTLY_SHARD_SECONDS });
+    expect([ship.length, night.length]).toEqual([15, 6]);
+    for (const parts of [ship, night]) expect(parts.flatMap((part) => part.jobs.split('|')).sort()).toEqual([...all].sort());
+    // About 2 minutes a part to set up; 90 minutes is the screens job's limit (ci.yml).
+    expect(Math.max(...night.map(load)) / 60 + 2).toBeLessThan(90 / 1.5);
+  });
+
   it('--only takes exact job names, a part of a split check by its name, and refuses anything else', () => {
     const files = ['a.mjs', 'legal.mjs'];
     expect(onlyFrom(['--only', 'a.mjs|legal.mjs (phone)'], files)).toEqual(['a.mjs', 'legal.mjs (phone)']);
@@ -375,5 +403,23 @@ describe('GitHub\'s parts of the screen checks', () => {
     expect(ci).toContain(`bash -ceu 'npm ci --no-audit --no-fund && node scripts/ci/screens.mjs --jobs 1 --only "$JOBS"'`);
     expect(CHECK_BRANCH.test('check/codex-0123456789ab-a1b2c3')).toBe(true);
     for (const name of ['ship/claude-0123456789ab-a1', 'fullcheck/claude-0123456789ab-a1', 'check/feature-0123456789ab-a1', 'main']) expect(CHECK_BRANCH.test(name)).toBe(false);
+  });
+});
+
+describe('the nightly run, seen from ship and release-test (BW-3)', () => {
+  const NOW = Date.parse('2026-12-09T08:00:00Z');
+  const nightly = (fields) => run({ event: 'schedule', head_branch: 'main', created_at: '2026-12-08T21:00:05Z', ...fields });
+  const ask = (runs) => nightlyWarning({ root: '.', deps: { slug: 'o/r', token: 't', now: () => NOW, fetchFn: fakeGitHub({ runs: () => runs }).fetchFn } });
+
+  it('says nothing while the last nightly run is recent and passed, and warns when it is late, failed or missing', async () => {
+    expect(await ask([nightly({ id: 20 })])).toBeNull();
+    // Still running tonight: the last finished one decides.
+    expect(await ask([nightly({ id: 21, status: 'in_progress', conclusion: null }), nightly({ id: 20, created_at: '2026-12-07T21:00:05Z' })])).toBeNull();
+    expect(await ask([nightly({ id: 20, created_at: '2026-12-07T05:00:00Z' })])).toMatch(/^NOTE: GitHub's nightly run of every screen check last ran 51 h ago \(https:\/\/github\.example\/runs\/20\)/);
+    expect(await ask([nightly({ id: 20, conclusion: 'failure' })])).toMatch(/^NOTE: GitHub's last nightly run of every screen check ended "failure" \(https:\/\/github\.example\/runs\/20; issue "Nightly screen checks failed"\)/);
+    expect(await ask([])).toMatch(/^NOTE: GitHub has no nightly run of every screen check on record/);
+    // A push run is no nightly run; GitHub not answering is no warning.
+    expect(await ask([run({ id: 30 })])).toMatch(/no nightly run/);
+    expect(await nightlyWarning({ root: '.', deps: { slug: 'o/r', token: 't', fetchFn: async () => { throw new Error('offline'); } } })).toBeNull();
   });
 });

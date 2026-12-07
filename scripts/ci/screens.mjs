@@ -134,6 +134,15 @@ export function onlyFrom(args, files, split = SPLIT) {
 export const SHARD_SECONDS = 900;
 
 /**
+ * The nightly run's parts (and a run started by hand, unless asked for ship-sized parts): about 45 minutes each, so all
+ * 62 checks take 6 machines, not 15. Nobody waits for it at night, and each part costs about 2 minutes to clear the disk,
+ * pull the image and install, plus GitHub rounding each job up to a whole minute, so fewer parts cost fewer minutes
+ * (coordinator, 7 Dec 2026, BW-2) and leave more of the account's machines free for a release meanwhile. A part stays
+ * well under the screens job's 90-minute limit; each check keeps its own 45-minute limit.
+ */
+export const NIGHTLY_SHARD_SECONDS = 2700;
+
+/**
  * GitHub's parts of these jobs: the slowest first, each into the first part it still fits in, else a new one; a job
  * longer than a part runs alone. [{ name: 'I/N', jobs: 'a.mjs|b.mjs' }]; the parts together are every job once, and the
  * same jobs always give the same parts. No jobs, no parts.

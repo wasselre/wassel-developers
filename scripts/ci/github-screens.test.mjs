@@ -1,7 +1,7 @@
 // The screen checks GitHub's CI chooses (scripts/ci/github-screens.mjs). Everything runs on the computer: a fake git
 // and a fake screen map, then a throwaway Git repository for the real diffs. Nothing reaches GitHub.
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -129,9 +129,10 @@ describe('chooseForGitHub', () => {
   it('runs shared code once, on its representative, and a file outside the map on its workspace\'s check', async () => {
     expect(await choose(['src/components/ui/standard/Button.tsx'])).toMatchObject({ screens: 'some', checks: ['standard-controls.mjs'], rendered: true });
     expect(await choose(['src/components/layout/Sidebar.tsx', 'src/lib/access/pages.ts', 'package.json'])).toMatchObject({ screens: 'some', checks: ['shell.mjs'] });
-    // How GitHub chooses is the screen runners' area; the workflow file itself reaches no screen.
+    // How GitHub chooses and runs them is the screen runners' area, the workflow included (m1).
     expect(await choose(['scripts/ci/github-screens.mjs'])).toMatchObject({ screens: 'some', checks: ['standard-controls.mjs'] });
-    expect(await choose(['.github/workflows/ci.yml'])).toMatchObject({ screens: 'none', built: 0 });
+    expect(await choose(['.github/workflows/ci.yml'])).toMatchObject({ screens: 'some', checks: ['standard-controls.mjs'] });
+    expect(await choose(['.github/workflows/other.yml'])).toMatchObject({ screens: 'none', built: 0 });
     expect(await choose(['src/pages/New.tsx'])).toMatchObject({ screens: 'some', checks: ['home.mjs'] });
   });
 
@@ -151,9 +152,11 @@ describe('chooseForGitHub', () => {
     expect(await choose(['design-standard-preview.html'])).toMatchObject({ rendered: true });
     expect(await choose(['src/dev/designStandardPreview.tsx', 'src/pages/A.tsx'])).toMatchObject({ rendered: true });
     expect(await choose(['src/pages/A.tsx'])).toMatchObject({ rendered: false });
+    // The design tokens the preview draws with (UI-2).
+    for (const file of ['src/index.css', 'tailwind.config.ts', 'postcss.config.js']) expect(await choose([file]), file).toMatchObject({ rendered: true });
     // verify.mjs's own list, so the two never drift apart.
     const verify = readFileSync(join(REPO, 'scripts/verify.mjs'), 'utf8');
-    const line = verify.split('\n').find((text) => text.startsWith('if (touches(') && text.includes('check-design-rendered.mjs'));
+    const line = verify.split('\n').find((text) => text.startsWith('if (reachesRendered(') && text.includes('check-design-rendered.mjs'));
     expect([...line.matchAll(/'([^']+)'/g)].map((match) => match[1])).toEqual(RENDERED_INPUTS);
   });
 });
@@ -177,22 +180,31 @@ describe('what GitHub is given', () => {
     // A split check is one job per part (scripts/ci/screens.mjs SPLIT).
     expect(every.shards.flatMap((shard) => shard.jobs.split('|')).sort()).toEqual(['a.mjs', 'legal.mjs (computer)', 'legal.mjs (phone)']);
     expect((await choose(['docs/a.md'])).shards).toEqual([]);
+    // All 62: in 6 long parts at night and by hand, in 15 release-sized ones when a run started by hand asks for them.
+    const real = () => readdirSync(join(REPO, 'scripts/product/rendered')).filter((name) => name.endsWith('.mjs')).sort();
+    const parts = async (event, extra = {}) => (await chooseForGitHub({ event, git: fakeGit(), map: async () => MAP, allChecks: real, ...extra })).shards.length;
+    expect([await parts('schedule'), await parts('workflow_dispatch'), await parts('workflow_dispatch', { parts: 'ship' }), await parts('schedule', { parts: 'ship' })]).toEqual([6, 6, 15, 15]);
   });
 
   it('wires the workflow to the choice: check branches, nightly and manual runs of all, parts only when something runs', () => {
     const ci = readFileSync(join(REPO, '.github/workflows/ci.yml'), 'utf8');
-    const job = (name) => { const from = ci.indexOf(`\n  ${name}:\n`); const next = ci.slice(from + 1).search(/\n  [a-z]+:\n/); return ci.slice(from, next === -1 ? undefined : from + 1 + next); };
+    const job = (name) => { const from = ci.indexOf(`\n  ${name}:\n`); const next = ci.slice(from + 1).search(/\n  [a-z-]+:\n/); return ci.slice(from, next === -1 ? undefined : from + 1 + next); };
     expect(ci).toMatch(/push:\n\s+branches: \[main, 'check\/\*\*'\]/);
     expect(ci).toMatch(/schedule:\n\s+- cron: '0 21 \* \* \*'/);
     expect(ci).toMatch(/\n  workflow_dispatch:/);
     const chooser = job('choose');
     expect(chooser).toMatch(/fetch-depth: 0\n\s+filter: blob:none/);
-    expect(chooser).toMatch(/id: choose\n\s+run: node scripts\/ci\/github-screens\.mjs/);
+    expect(chooser).toMatch(/id: choose\n\s+if: steps\.skip\.outputs\.skip != 'true'\n\s+run: node scripts\/ci\/github-screens\.mjs/);
     // The map needs the packages (esbuild); without them every push would run all 62.
     expect(chooser.indexOf('- run: npm ci\n')).toBeGreaterThan(-1);
     expect(chooser.indexOf('- run: npm ci\n')).toBeLessThan(chooser.indexOf('run: node scripts/ci/github-screens.mjs'));
     for (const input of ['CI_EVENT: ${{ github.event_name }}', 'CI_REF: ${{ github.ref_name }}', 'CI_BEFORE: ${{ github.event.before }}', 'CI_AFTER: ${{ github.sha }}', 'CI_FORCED: ${{ github.event.forced }}']) expect(chooser).toContain(input);
-    for (const output of ['screens', 'checks', 'rendered', 'shards']) expect(chooser).toContain(`${output}: \${{ steps.choose.outputs.${output} }}`);
+    expect(chooser).toContain('CI_PARTS: ${{ github.event.inputs.parts }}');
+    // A skipped choice runs no part: the outputs fall back to none.
+    expect(chooser).toContain("screens: ${{ steps.choose.outputs.screens || 'none' }}");
+    expect(chooser).toContain('checks: ${{ steps.choose.outputs.checks }}');
+    expect(chooser).toContain("rendered: ${{ steps.choose.outputs.rendered || 'false' }}");
+    expect(chooser).toContain("shards: ${{ steps.choose.outputs.shards || '[]' }}");
     const preview = job('preview');
     expect(preview).toMatch(/needs: choose\n\s+if: needs\.choose\.outputs\.rendered == 'true'/);
     // Both run in the browser image of the repo's own playwright-core, the image the screen checks were made to pass in,
@@ -218,9 +230,10 @@ describe('what GitHub is given', () => {
     expect(screens).toMatch(/-e JOBS\s/);
     // The fake project, for every job (CI is no company).
     expect(ci).toMatch(/\nenv:\n  APP_PROJECT_REF: fakelocalproject0000\n  VITE_APP_PROJECT_REF: fakelocalproject0000\n/);
-    // The checks job runs on every push and pull request as before, and every guard verify.mjs --full runs.
+    // The checks job runs on every push and pull request as before (but work already done, scripts/ci/skip-run.mjs), and
+    // every guard verify.mjs --full runs.
     const checks = job('checks');
-    expect(checks).toMatch(/\n  checks:\n(\s+#.*\n)*\s+if: github\.event_name != 'schedule'\n/);
+    expect(checks).toMatch(/\n  checks:\n(\s+#.*\n)*\s+needs: choose\n\s+if: github\.event_name != 'schedule' && needs\.choose\.outputs\.skip != 'true'\n/);
     const verify = readFileSync(join(REPO, 'scripts/verify.mjs'), 'utf8');
     const guards = verify.split('\n').find((line) => line.trim().startsWith("['guards',"));
     for (const script of guards.match(/scripts\/[\w/.-]+\.mjs/g)) expect(checks, script).toContain(script.replace('scripts/check-isolation.mjs', 'check:isolation').replace('scripts/check-service-clients.mjs', 'check:service-clients'));

@@ -15,7 +15,8 @@
  *   - a file several checks load is used across screens: once, on the most specific of them (one whose own script
  *     names the file, else the one that loads the fewest files);
  *   - shared code (AREAS below: the standard controls and tokens, the shell and router, the access helpers, the screen
- *     runners, the build and package settings): once, on its area's one representative check;
+ *     runners and GitHub's workflow, the build and package settings): once, on a check that loads it (one already
+ *     chosen, else the most specific); on its area's representative only when that check loads it or no check does;
  *   - a migration (supabase/migrations/*.sql): each public table, view or function it creates, alters, drops or writes
  *     rows to, once, on the most specific check whose code names it; a migration none of whose names a check's code
  *     names runs its workspace's representative (WORKSPACES below, from its file name and the names it touches), or
@@ -24,8 +25,8 @@
  *     loads (a type-only module, a new page): its workspace's representative by path, or GENERAL;
  *   - api/, supabase/ (other than migrations), server/ and scripts/ other than scripts/product/ that no check loads:
  *     none (such code reaches a screen only through what the map follows);
- *   - tests (*.test.*), Markdown at the top of the repository, docs/, cloudbuild/, .github/, worker/, runner/,
- *     control/, infra/ (NEVER below): none.
+ *   - tests (*.test.*), Markdown at the top of the repository, docs/, cloudbuild/, .github/ (but the CI workflow,
+ *     which decides how the checks run), worker/, runner/, control/, infra/ (NEVER below): none.
  * All of them run only when there is no diff to read (no merge base, --full), the map cannot be built (esbuild fails,
  * a check names no preview page, a page has no module script), a representative named here is not a check, or the
  * change reaches every check anyway. Every choice says which file chose which check, and why.
@@ -48,16 +49,17 @@ import { fileURLToPath } from 'node:url';
 const defaultRoot = fileURLToPath(new URL('../..', import.meta.url));
 
 /**
- * Shared code, by area: a change to any of it runs its area's one check, once (owner decision, 7 Dec 2026). Prefixes,
- * or exact files. standard-controls.mjs renders the shared standard controls (the menu, the list's filter row) on the
- * app's own Vite configuration; shell.mjs renders the real header, sidebar and section bar of every workspace (whose
- * sections the access helpers decide) on the app's own Vite configuration and its router.
+ * Shared code, by area: a change to any of it is checked once (owner decision, 7 Dec 2026). Prefixes, or exact files.
+ * A shared file that screen checks load is checked on one of them (chooseScreenChecks); the area's check stands in only
+ * when it loads the file itself or no check loads it (the build and package settings, the screen runners, GitHub's
+ * workflow). standard-controls.mjs renders the shared standard controls (the menu, the list's filter row); shell.mjs
+ * renders the real header, sidebar and section bar of every workspace, whose sections the access helpers decide.
  */
 export const AREAS = [
   { area: 'the standard controls and design tokens', check: 'standard-controls.mjs', match: ['src/components/ui/standard/', 'src/index.css', 'tailwind.config', 'postcss.config'] },
   { area: 'the app shell and router', check: 'shell.mjs', match: ['src/components/layout/', 'src/App.tsx', 'src/main.tsx'] },
   { area: 'the access helpers', check: 'shell.mjs', match: ['src/lib/access/'] },
-  { area: 'the screen check runners and this map', check: 'standard-controls.mjs', match: ['scripts/product/check-design-rendered.mjs', 'scripts/product/check-design-screens.mjs', 'scripts/product/screen-map.mjs', 'scripts/ci/screens.mjs', 'scripts/ci/github-screens.mjs'] },
+  { area: 'the screen check runners and this map', check: 'standard-controls.mjs', match: ['scripts/product/check-design-rendered.mjs', 'scripts/product/check-design-screens.mjs', 'scripts/product/screen-map.mjs', 'scripts/ci/screens.mjs', 'scripts/ci/github-screens.mjs', '.github/workflows/ci.yml'] },
   { area: 'the build and package settings', check: 'shell.mjs', match: ['vite.config.ts', 'package.json', 'package-lock.json', 'tsconfig', '.env.example'] },
 ];
 /** Every shared prefix or file. */
@@ -90,8 +92,8 @@ export const GENERAL = 'home.mjs';
 const toPosix = (path) => path.split(sep).join('/');
 const matches = (file, prefixes) => prefixes.some((prefix) => file === prefix || file.startsWith(prefix));
 const isTest = (file) => /\.test\.[cm]?[jt]sx?$/.test(file) || file.includes('/__tests__/');
-/** Files no screen check can load: never a reason to run one. */
-const NEVER = (file) => isTest(file) || /^[^/]+\.md$/.test(file) || /^(docs|cloudbuild|\.github|worker|runner|control|infra)\//.test(file);
+/** Files no screen check can load: never a reason to run one. GitHub's CI workflow decides how they run (AREAS). */
+const NEVER = (file) => isTest(file) || /^[^/]+\.md$/.test(file) || (/^(docs|cloudbuild|\.github|worker|runner|control|infra)\//.test(file) && file !== '.github/workflows/ci.yml');
 /** A migration: its tables and functions decide (migrationNames). */
 const MIGRATION = (file) => /^supabase\/migrations\/[^/]+\.sql$/.test(file);
 /** Server-side files: they reach a check only through what the map follows, so the map decides. */
@@ -356,7 +358,9 @@ export function chooseScreenChecks(changed, map, options = {}) {
   const quiet = [];
   for (const file of changed.filter((path) => !NEVER(path))) {
     const area = areas.find(({ match }) => matches(file, match));
-    if (area) { choose(area.check, `${file} (${area.area}: shared, checked once here)`); continue; }
+    const owners = [...(map.owners.get(file) ?? [])];
+    // A shared file goes to its area's check only when that check loads it or no check does (UI-1, 7 Dec 2026).
+    if (area && (!owners.length || owners.includes(area.check))) { choose(area.check, `${file} (${area.area}: shared, checked once here)`); continue; }
     if (MIGRATION(file)) {
       let sql = null;
       try { sql = read(file); } catch { /* a migration that is gone: its file name decides */ }
@@ -374,10 +378,11 @@ export function chooseScreenChecks(changed, map, options = {}) {
       choose(space?.check ?? general, `${file} changes ${listed}, which no check's code names: ${space ? `${space.name}'s check` : 'the general check'}`);
       continue;
     }
-    const users = [...(map.owners.get(file) ?? [])];
-    if (users.length === 1) { choose(users[0], `${file} (loaded only here)`); continue; }
+    const users = owners;
+    const shared = area ? `${area.area}, which ${area.check} does not load; ` : '';
+    if (users.length === 1) { choose(users[0], `${file} (${shared}loaded only here)`); continue; }
     if (users.length > 1) {
-      several.push({ users, thing: file, database: false, because: (reused) => `${file} (used by ${users.length} checks: checked once, ${reused ? 'on one already chosen' : 'on the most specific'})` });
+      several.push({ users, thing: file, database: false, because: (reused) => `${file} (${shared}used by ${users.length} checks: checked once, ${reused ? 'on one already chosen' : 'on the most specific'})` });
       continue;
     }
     if (couldReachScreens(file)) {

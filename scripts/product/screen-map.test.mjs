@@ -97,6 +97,16 @@ describe('screen map: the screen checks a change reaches', async () => {
     expect(choose(['public/brand/a.png', 'newfolder/x.ts']).checks).toEqual(['alpha.mjs']);
   });
 
+  it('checks a shared file on a check that loads it; the area\'s check only when it loads the file or nobody does (UI-1)', () => {
+    const area = (match) => ({ areas: [{ area: 'the made-up shared area', check: 'alpha.mjs', match }] });
+    // Only beta loads words.txt, so the area's alpha.mjs, which never draws it, cannot check it.
+    expect(choose(['src/beta/words.txt'], area(['src/beta/']))).toMatchObject({ checks: ['beta.mjs'], why: ['beta.mjs: src/beta/words.txt (the made-up shared area, which alpha.mjs does not load; loaded only here)'] });
+    // alpha loads shared.ts itself: the area's check.
+    expect(choose(['src/common/shared.ts'], area(['src/common/']))).toMatchObject({ checks: ['alpha.mjs'], why: ['alpha.mjs: src/common/shared.ts (the made-up shared area: shared, checked once here)'] });
+    // Nobody loads it: the area's check stands in.
+    expect(choose(['src/shared-area/Unused.tsx']).checks).toEqual(['alpha.mjs']);
+  });
+
   it('runs all only when nothing can be read, a representative is not a check, or every check is reached', () => {
     expect(choose(null)).toMatchObject({ all: true, checks: ['alpha.mjs', 'beta.mjs'], reason: 'there is no diff to read' });
     expect(chooseScreenChecks(['docs/x.md'], { checks: ['alpha.mjs', 'beta.mjs'], error: 'broken' })).toMatchObject({ all: true, reason: 'broken' });
@@ -177,6 +187,21 @@ describe('the real areas and workspaces', () => {
     expect(AREAS.find(({ match }) => match.includes('src/lib/access/')).check).toBe('shell.mjs');
     expect(readFileSync(join(dirname(new URL(import.meta.url).pathname), 'rendered/standard-controls.mjs'), 'utf8')).toMatch(/shared/);
   });
+  it('checks every shared file that screen checks load on one of those checks (UI-1, the real map)', async () => {
+    const repo = join(dirname(new URL(import.meta.url).pathname), '../..');
+    const map = await buildScreenMap(repo);
+    expect(map.error).toBeUndefined();
+    const sharedFiles = [...map.owners.keys()].filter((file) => SHARED.some((prefix) => file === prefix || file.startsWith(prefix)) && !/\.test\./.test(file));
+    expect(sharedFiles.length).toBeGreaterThan(20);
+    for (const file of sharedFiles) {
+      const choice = chooseScreenChecks([file], map);
+      expect(choice.all, file).toBe(false);
+      expect([...map.owners.get(file)], `${file} -> ${choice.checks}`).toContain(choice.checks[0]);
+    }
+    // Code no check loads, and GitHub's workflow, stay on the area's check.
+    expect(chooseScreenChecks(['.github/workflows/ci.yml'], map).checks).toEqual(['standard-controls.mjs']);
+  }, 120_000);
+
   it('finds a workspace by path or by a migration\'s words', () => {
     expect(workspaceOf({ path: 'src/pages/PropertyManagement/New.tsx' })?.check).toBe('property-buildings.mjs');
     expect(workspaceOf({ words: ['pm', 'collections', 'urgency'] })?.check).toBe('property-buildings.mjs');

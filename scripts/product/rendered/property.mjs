@@ -329,7 +329,7 @@ async function checkRecord(page, origin, width) {
   // its occupancy, its keys (all that stops ready), ready, and then a link to Agreements.
   await open(page, origin, width, '?unit=u3');
   await page.getByRole('button', { name: 'تعيين المسؤول', exact: true }).click();
-  let sheet = page.getByRole('dialog', { name: 'تغيير المسؤول أو المبنى', exact: true });
+  let sheet = page.getByRole('dialog', { name: /^(تغيير المسؤول|اختيار المبنى والمسؤول)$/ });
   await sheet.waitFor({ state: 'visible' });
   await checkBasics(page, `${label}-assign`, width, 2);
   await sheet.getByRole('radio', { name: 'مدير أملاك تجريبي', exact: true }).click();

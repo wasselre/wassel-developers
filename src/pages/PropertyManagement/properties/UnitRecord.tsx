@@ -264,7 +264,7 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
       </Card>
 
       <Card title={t('المسؤول عن الوحدة', 'Who is in charge')} id="pm-unit-charge" icon={<UserCog />}
-        actions={can.manage && next?.key !== 'assign' && <Button tone="secondary" icon={<Users aria-hidden="true" />} aria-haspopup="dialog" onClick={() => setSheet({ kind: 'assign' })}>{t('تغيير المسؤول أو المبنى', 'Change the manager or building')}</Button>}>
+        actions={can.manage && next?.key !== 'assign' && <Button tone="secondary" icon={<Users aria-hidden="true" />} aria-haspopup="dialog" onClick={() => setSheet({ kind: 'assign' })}>{d.building ? t('تغيير المسؤول', 'Change the manager') : t('اختيار المبنى والمسؤول', 'Choose the building and manager')}</Button>}>
         <div className="pm-props__owner">
           {d.manager ? <Initials name={personName(d.manager, isAr)} /> : null}
           <span className="pm-props__owner-words">
@@ -298,7 +298,7 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
           <Button tone="secondary" onClick={() => setEjar('unit')}>{t('بيانات إيجار للوحدة', 'The unit\'s Ejar details')}</Button>
           {d.building && <Button tone="secondary" onClick={() => setEjar('building')}>{t('بيانات إيجار للمبنى', 'The building\'s Ejar details')}</Button>}
         </div>
-        {!d.building && <p className="pm-props__quiet">{t('الوحدة ليست في مبنى، وإيجار يحتاج عقاراً لكل وحدة: اختر مبناها من «تغيير المسؤول أو المبنى».', 'The unit is in no building, and Ejar needs a property for every unit: choose its building from "Change the manager or building".')}</p>}
+        {!d.building && <p className="pm-props__quiet">{t('الوحدة ليست في مبنى، وإيجار يحتاج عقاراً لكل وحدة: اختر مبناها من «اختيار المبنى والمسؤول».', 'The unit is in no building, and Ejar needs a property for every unit: choose its building from "Choose the building and manager".')}</p>}
       </Card>
 
       <Card title={t('الأوراق', 'Papers')} id="pm-unit-papers" icon={<Paperclip />}>
@@ -493,12 +493,14 @@ function AssignSheet({ unit, staff, buildings, onClose, onDone }: { unit: UnitDe
     ...staff.map((s) => ({ value: s.id, label: personName(s, isAr) })),
   ];
   const waiting = Boolean(viewers) && !inCharge && !confirmed;
-  return <Overlay open onClose={onClose} title={t('تغيير المسؤول أو المبنى', 'Change the manager or building')}
+  // Owner decision 7 Dec 2026 (Saad): a unit's building is set once (from the contract request or when the unit is
+  // added); moving it would break the management agreement, so only a unit with no building can be given one here.
+  return <Overlay open onClose={onClose} title={startBuilding ? t('تغيير المسؤول', 'Change the manager') : t('اختيار المبنى والمسؤول', 'Choose the building and manager')}
     primary={{ label: t('حفظ المسؤول', 'Save who is in charge'), busy, disabledReason: waiting ? t('اختر مسؤولاً، أو ضع علامة على «أحفظها بلا مسؤول».', 'Choose a manager, or tick “Save it with nobody in charge”.') : undefined, onClick: () => { void save(); } }}
     secondary={{ label: t('إلغاء', 'Close'), onClick: onClose }}>
     <StandardForm form={form} className="pm-props__stack pm-props__sheet" onSubmit={() => { void save(); }}>
       {failure && <FailureBanner message={failure.message} attempt={failure.attempt} onRetry={async () => { if (!await save()) throw new Error(failure.message); }} onClose={() => setFailure(null)} />}
-      <Pick label={t('المبنى', 'Building')} options={buildingOptions} value={building || NONE} onChange={pick(setBuilding)} recentKey="pm-unit-building" />
+      {!startBuilding && <Pick label={t('المبنى', 'Building')} options={buildingOptions} value={building || NONE} onChange={pick(setBuilding)} recentKey="pm-unit-building" />}
       <Pick label={t('المسؤول', 'Manager')} options={managerOptions} value={manager || NONE} onChange={pick((v) => setPicked(v))} recentKey="pm-unit-manager" />
       {gone && <Warn>{t(`${personName(unit.manager, true)} لم يعد يعمل في إدارة الأملاك؛ اختر مسؤولاً جديداً.`, `${personName(unit.manager, false)} no longer works in property management; choose a new manager.`)}</Warn>}
       {matches && matches.length > 0 && <MatchList matches={matches} reason={reason} setReason={setReason} />}

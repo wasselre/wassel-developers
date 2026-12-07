@@ -82,6 +82,15 @@ export const arDays=(count:number)=>arCount(count,['يوم واحد','يومان
  * Why a row sits where it does in the urgency order, in words: the promise, the follow-up day, or that nobody follows it
  * up. `day` formats a date. Null for a row with nothing to work (group 4).
  */
+/** The same reason as a status tag of two or three words (P13.S5.2: one line); the sentence goes beside it for reading. */
+export function urgencyShort(lease:Row,account:Row|null,today:string):[string,string]|null{
+ const group=urgencyGroup(lease,account,today),follow=String(account?.follow_up_on??'');
+ if(group===0)return account?.promise_state==='broken'?['وعد لم يُوفَ','Promise broken']:['وعد حلّ','Promise due'];
+ if(group===1)return follow===today?['متابعة اليوم','Follow up today']:['متابعة فاتت','Follow-up missed'];
+ if(group===2)return ['بلا متابعة','No follow-up'];
+ if(group===3)return follow?['متابعة لاحقة','Follow-up set']:['بانتظار التحقق','Awaiting verification'];
+ return null;
+}
 /** `withDays` false leaves out «· متأخر N يوماً» where the same days already show in the late cell (P13.S2.2). */
 export function urgencyReason(lease:Row,account:Row|null,today:string,day:(value:string)=>string,withDays=true):[string,string]|null{
  const group=urgencyGroup(lease,account,today),follow=String(account?.follow_up_on??''),late=n(account?.days_late),promised=String((account?.promise as Row|null)?.promised_on??'');

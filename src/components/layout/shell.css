@@ -101,11 +101,20 @@ main:has(.shell-frame > .shell-tabs--computer),
   padding-top: 0;
 }
 
+/* «المزيد» keeps a button's shape at rest (owner UI rule 8, UI-2), as on a phone: a fine border on white. */
 .shell-tabs--computer .shell-tabs__more {
   flex: 0 0 auto;
   min-height: var(--standard-tap-computer);
   padding: 0 var(--standard-space-12);
+  border: 1px solid var(--standard-border-20);
   border-radius: var(--standard-radius-12);
+  background: var(--standard-white);
+}
+
+/* Flush under the sticky top bar, a ring outside the tab would lose its top edge under it (UI-1): it is drawn inside. */
+.shell-tabs--computer .shell-tabs__tab:focus-visible,
+.shell-tabs--computer .shell-tabs__more:focus-visible {
+  outline-offset: -2px;
 }
 
 .shell-tabs--computer .shell-tabs__more:hover {

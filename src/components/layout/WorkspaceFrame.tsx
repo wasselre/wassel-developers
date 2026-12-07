@@ -53,9 +53,14 @@ export function useFrameDrawsTitle(): boolean {
   return useContext(FrameTitle);
 }
 
+// «المزيد»'s accessible name counts what it holds, in the right number form (UI-3): one, two, three to ten, eleven on.
 const TEXT = {
-  ar: { more: 'المزيد', moreSections: 'المزيد من الأقسام', moreCount: (n: number) => `المزيد: ${n} أقسام` },
-  en: { more: 'More', moreSections: 'More sections', moreCount: (n: number) => `More: ${n} sections` },
+  ar: {
+    more: 'المزيد',
+    moreSections: 'المزيد من الأقسام',
+    moreCount: (n: number) => `المزيد: ${n === 1 ? 'قسم واحد' : n === 2 ? 'قسمان' : n <= 10 ? `${n} أقسام` : `${n} قسمًا`}`,
+  },
+  en: { more: 'More', moreSections: 'More sections', moreCount: (n: number) => `More: ${n} ${n === 1 ? 'section' : 'sections'}` },
 } as const;
 
 /** P6.1: three sections plus «المزيد» at most. */
@@ -189,6 +194,8 @@ export function WorkspaceSectionBar({ label, tabs, active, tools, sidebar = true
   const listRef = useRef<HTMLUListElement>(null);
   const natural = useRef<{ widths: number[]; gap: number; chrome: number; room: number; more: number } | null>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
+  // A section chosen from «المزيد», with the one open when it was chosen (BW-F1): once it opens, focus moves to its tab.
+  const picked = useRef<{ key: string; from: string | undefined } | null>(null);
 
   // The shell's breadcrumb and the phone back control name sections from here.
   const names = tabs.map((tab) => `${tab.href}\u0000${tab.label}`).join('\u0001');
@@ -286,6 +293,24 @@ export function WorkspaceSectionBar({ label, tabs, active, tools, sidebar = true
     setMoreOpen(false);
     navigate(href);
   };
+  const pick = (tab: WorkspaceTab) => (href: string) => {
+    picked.current = { key: tab.key, from: active };
+    go(href);
+  };
+  // BW-F1: after a choice from «المزيد», focus lands on the chosen section's tab (it takes the last visible slot), not
+  // back on «المزيد». The dialog hands focus back to its opener on a 0 ms timer as it closes; this timer is set after
+  // it, once the section is open and the row measured, so it runs last. A choice that never opens (refused, or another
+  // section opened instead) is dropped.
+  useEffect(() => {
+    const choice = picked.current;
+    if (!choice || moreOpen || measuring || active === choice.from) return;
+    picked.current = null;
+    if (active !== choice.key) return;
+    const timer = window.setTimeout(() => {
+      listRef.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus({ preventScroll: true });
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [active, moreOpen, measuring]);
 
   // Sections listed in the side menu: the page keeps only the workspace's tools, at the end of a row of their own.
   if (inSidebar) {
@@ -350,7 +375,7 @@ export function WorkspaceSectionBar({ label, tabs, active, tools, sidebar = true
                     className={`shell-tabs__sheet-item${tab.key === active ? ' shell-tabs__sheet-item--current' : ''}`}
                     href={tab.href}
                     aria-current={tab.key === active ? 'page' : undefined}
-                    onClick={follow(tab.href, go)}
+                    onClick={follow(tab.href, pick(tab))}
                   >
                     {Icon && <Icon size={20} className="shell-tabs__icon" aria-hidden="true" />}
                     <span>{tab.label}</span>

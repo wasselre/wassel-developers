@@ -230,7 +230,11 @@ jobs:
         run: |
           df -h /
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost
-          df -h /
+          df -h
+      # Each check's line says the disk it took (scripts/ci/screens.mjs); this watches the whole runner, Docker's own
+      # folders included, and says where the disk went when it ran low (scripts/ci/disk-use.mjs; run 47822624498).
+      - name: Watch the runner's disk
+        run: sudo nohup "$(command -v node)" scripts/ci/disk-use.mjs --watch "$RUNNER_TEMP/disk" > /dev/null 2>&1 &
       - name: The screen checks of this part, in the browser image
         env:
           JOBS: ${{ matrix.shard.jobs }}
@@ -239,6 +243,9 @@ jobs:
           -e JOBS -e CI -e GITHUB_ACTIONS -e APP_PROJECT_REF -e VITE_APP_PROJECT_REF -e APP_ORIGIN -e SUPABASE_URL -e VITE_SUPABASE_URL
           "$PLAYWRIGHT_IMAGE"
           bash -ceu 'npm ci --no-audit --no-fund && node scripts/ci/screens.mjs --jobs 1 --only "$JOBS"'
+      - name: The runner's disk during the checks
+        if: always()
+        run: node scripts/ci/disk-use.mjs --report "$RUNNER_TEMP/disk"
 
   # The nightly run's result, told through one GitHub issue (scripts/ci/nightly-report.mjs, BW-3): a failed or stopped
   # job opens the issue "Nightly screen checks failed" or comments on it; a passing nightly run closes it. GitHub

@@ -1,0 +1,87 @@
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+import { deletedMappings, deviceNumber, fileKind, freeMb, heldDeletedFiles, parseDu } from './disk-use.mjs';
+import { DISK_TAKEN_MB, watchDisk } from './screens.mjs';
+
+const made = [];
+afterAll(() => { for (const dir of made) rmSync(dir, { recursive: true, force: true }); });
+
+describe('where the disk goes', () => {
+  it('reads free disk in MB, and null for a path that is not there', () => {
+    expect(freeMb(tmpdir())).toBeGreaterThan(0);
+    expect(freeMb('/no/such/path/here')).toBeNull();
+  });
+
+  it('reads du output', () => {
+    expect(parseDu('1203\t/tmp\n0\t/var/crash\n17\t/w/node_modules/.vite-screen-chats\n')).toEqual([
+      { path: '/tmp', mb: 1203 }, { path: '/var/crash', mb: 0 }, { path: '/w/node_modules/.vite-screen-chats', mb: 17 },
+    ]);
+  });
+
+  it("counts a deleted file's largest mapping once, and leaves out RAM-backed files", () => {
+    const maps = [
+      '7f0000000000-7f0000200000 rw-s 00000000 08:01 1234 /tmp/.org.chromium.Chromium.Ab12Cd (deleted)',
+      '7f0000400000-7f0000500000 rw-s 00000000 08:01 1234 /tmp/.org.chromium.Chromium.Ab12Cd (deleted)',
+      '7f0000600000-7f0000700000 rw-s 00000000 00:05 99 /dev/shm/.org.chromium.Chromium.Zz (deleted)',
+      '7f0000800000-7f0000900000 rw-s 00000000 00:01 77 /memfd:shared (deleted)',
+      '7f0000a00000-7f0000b00000 r-xp 00000000 08:01 4321 /usr/lib/x86_64-linux-gnu/libc.so.6',
+    ].join('\n');
+    expect(deletedMappings(maps)).toEqual([{ key: '2049:1234', path: '/tmp/.org.chromium.Chromium.Ab12Cd', bytes: 2 * 1024 * 1024 }]);
+  });
+
+  it("turns maps' device into stat's, so an open and mapped file counts once", () => {
+    expect(deviceNumber('08:01')).toBe(2049);
+    expect(deviceNumber('00:2f')).toBe(47);
+    expect(deviceNumber('103:02')).toBe((0x103 << 8) | 2);
+  });
+
+  it('names a kind of file by its folder and name without the random ending', () => {
+    expect(fileKind('/tmp/.org.chromium.Chromium.Ab12Cd')).toBe('/tmp/.org.chromium.Chromium.*');
+    expect(fileKind('/tmp/playwright_chromiumdev_profile-AbCdEf')).toBe('/tmp/playwright_chromiumdev_profile-*');
+    expect(fileKind('/tmp/design-screens-x/chats.mjs.vite.log')).toBe('/tmp/design-screens-x/chats.mjs.vite.log');
+  });
+
+  it('adds up deleted files by process and kind, each file once', () => {
+    const proc = mkdtempSync(join(tmpdir(), 'disk-use-proc-'));
+    made.push(proc);
+    const files = mkdtempSync(join(tmpdir(), 'disk-use-files-'));
+    made.push(files);
+    // A pretend process holding a "deleted" file open, as /proc shows it: its fd links to '<path> (deleted)'.
+    const held = join(files, 'big (deleted)');
+    writeFileSync(held, Buffer.alloc(3 * 1024 * 1024, 1));
+    mkdirSync(join(proc, '42', 'fd'), { recursive: true });
+    writeFileSync(join(proc, '42', 'comm'), 'chrome\n');
+    writeFileSync(join(proc, '42', 'maps'), '7f0000000000-7f0040000000 rw-s 00000000 08:01 555 /tmp/.org.chromium.Chromium.Q1w2E3 (deleted)\n');
+    symlinkSync(held, join(proc, '42', 'fd', '7'));
+    mkdirSync(join(proc, 'self'), { recursive: true }); // not a process number: ignored
+    const groups = heldDeletedFiles(proc);
+    // The mapping counts its size (1 GB of address space); the open file counts the space it takes on disk (3 MB).
+    expect(groups).toEqual([
+      { process: 'chrome', kind: '/tmp/.org.chromium.Chromium.*', files: 1, mb: 1024 },
+      { process: 'chrome', kind: join(files, 'big'), files: 1, mb: 3 },
+    ]);
+  });
+
+  it("says each check's disk, and where it went each time the check took another DISK_TAKEN_MB", () => {
+    const readings = [32_000, 31_000, 32_000 - DISK_TAKEN_MB, 32_000 - DISK_TAKEN_MB - 100, 32_000 - 2 * DISK_TAKEN_MB, 2_000];
+    let looks = 0;
+    let clock = 0;
+    const disk = watchDisk({ sample: () => readings.shift(), look: () => [`  look ${++looks}`], every: 0, now: () => (clock += 1000) });
+    for (let i = 0; i < 4; i += 1) disk.read();
+    const { line, found } = disk.stop(() => 31_900);
+    expect(line).toBe('disk free 32000 MB before, lowest 2000 MB, 2000 MB after, 31900 MB with its Vite cache removed');
+    expect(found).toEqual([
+      `  at 1 s it had taken ${DISK_TAKEN_MB} MB (${32_000 - DISK_TAKEN_MB} MB free):`, '  look 1',
+      `  at 2 s it had taken ${2 * DISK_TAKEN_MB} MB (${32_000 - 2 * DISK_TAKEN_MB} MB free):`, '  look 2',
+      '  at 3 s it had taken 30000 MB (2000 MB free):', '  look 3',
+    ]);
+  });
+
+  it('a check that takes little disk says nothing more than its line', () => {
+    const disk = watchDisk({ sample: () => 30_000, look: () => { throw new Error('no look expected'); }, every: 0 });
+    disk.read();
+    expect(disk.stop(() => 30_000)).toEqual({ line: 'disk free 30000 MB before, lowest 30000 MB, 30000 MB after, 30000 MB with its Vite cache removed', found: [] });
+  });
+});

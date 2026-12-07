@@ -31,9 +31,10 @@
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { cpus } from 'node:os';
+import { cpus, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { freeMb, whereTheDiskWent } from './disk-use.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const folder = join(root, 'scripts', 'product', 'rendered');
@@ -250,6 +251,56 @@ export function jobsFrom(args, cores = cpus().length) {
   return jobs;
 }
 
+// ---- The disk each check takes ------------------------------------------------------------------------------------
+// In run 47822624498 (7 Dec 2026) chats.mjs and clientpage.mjs each took about 30 GB of a GitHub machine's disk in about
+// two minutes, and the browser, whose shared memory lives in files under /tmp there, failed its requests
+// (scripts/ci/disk-use.mjs). So each check's line says the free disk before it, its lowest while it ran, after it, and
+// after its Vite cache folder was removed; a check that takes DISK_TAKEN_MB or more also says where it went, each time
+// it takes that much again. With several checks at once (--jobs above 1) they share the disk, so a reading is theirs together.
+const DISK_SAMPLE_MS = 2000;
+export const DISK_TAKEN_MB = 4096;
+const DISK_LOOKS = 4;
+
+/** The folders a check writes: the temporary folder's entries, the Vite cache folders, and the browser's caches. */
+function checkFolders() {
+  const folders = ['/dev/shm', join(process.env.HOME ?? '/root', '.cache')];
+  for (const [dir, keep] of [[tmpdir(), () => true], [join(root, 'node_modules'), (name) => name.startsWith('.vite')]]) {
+    try { for (const name of readdirSync(dir)) if (keep(name)) folders.push(join(dir, name)); } catch { /* none */ }
+  }
+  return folders;
+}
+
+/** Watches the free disk while a check runs; stop() gives its line and what it found. */
+export function watchDisk({ sample = () => freeMb(root), look = () => whereTheDiskWent(checkFolders()), every = DISK_SAMPLE_MS, now = Date.now } = {}) {
+  const started = now();
+  const before = sample();
+  let lowest = before;
+  let looks = 0;
+  const found = [];
+  const read = () => {
+    const free = sample();
+    if (free === null || before === null) return free;
+    if (free < lowest) lowest = free;
+    if (looks < DISK_LOOKS && before - free >= DISK_TAKEN_MB * (looks + 1)) {
+      looks += 1;
+      found.push(`  at ${Math.round((now() - started) / 1000)} s it had taken ${before - free} MB (${free} MB free):`, ...look());
+    }
+    return free;
+  };
+  const timer = every ? setInterval(read, every) : null;
+  timer?.unref?.();
+  return {
+    read,
+    stop(afterCacheRemoved) {
+      if (timer) clearInterval(timer);
+      const after = read();
+      const removed = afterCacheRemoved();
+      const mb = (value) => (value === null ? 'unknown' : `${value} MB`);
+      return { line: `disk free ${mb(before)} before, lowest ${mb(lowest)}, ${mb(after)} after, ${mb(removed)} with its Vite cache removed`, found };
+    },
+  };
+}
+
 function runOne(name) {
   const cacheDir = cacheFor(name);
   const { file, env: part } = jobOf(name);
@@ -259,11 +310,15 @@ function runOne(name) {
   return new Promise((resolve) => {
     const started = Date.now();
     const env = { ...process.env, ...part, DESIGN_SCREEN_CHECKS: file, DESIGN_VITE_CACHE_DIR: cacheDir };
+    const disk = watchDisk();
     const child = spawn(process.execPath, [runner], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
     let output = '';
     child.stdout.on('data', (chunk) => { output += chunk; });
     child.stderr.on('data', (chunk) => { output += chunk; });
-    const finish = (result) => { rmSync(cacheDir, { recursive: true, force: true }); resolve(result); };
+    const finish = (result) => {
+      const { line, found } = disk.stop(() => { rmSync(cacheDir, { recursive: true, force: true }); return freeMb(root); });
+      resolve({ ...result, disk: line, diskFound: found });
+    };
     child.once('error', (error) => finish({ name, ok: false, seconds: (Date.now() - started) / 1000, output: `${output}\n${error.message}` }));
     child.once('close', (code, signal) => finish({ name, ok: code === 0, seconds: (Date.now() - started) / 1000, output: output + (code === 0 ? '' : `\nexit ${code ?? signal}`) }));
   });
@@ -298,10 +353,11 @@ async function main(args) {
         const result = await runOne(name);
         results.push(result);
         const minutes = ((Date.now() - started) / 60_000).toFixed(1);
+        const found = result.diskFound.length ? `\n${result.diskFound.join('\n')}` : '';
         if (result.ok) {
-          console.log(`ok   ${name} (${result.seconds.toFixed(0)} s, ${results.length}/${names.length} done at ${minutes} min)`);
+          console.log(`ok   ${name} (${result.seconds.toFixed(0)} s, ${results.length}/${names.length} done at ${minutes} min; ${result.disk})${found}`);
         } else {
-          console.log(`FAIL ${name} (${result.seconds.toFixed(0)} s, ${results.length}/${names.length} done at ${minutes} min)\n----- ${name} -----\n${result.output.trim()}\n----- end ${name} -----`);
+          console.log(`FAIL ${name} (${result.seconds.toFixed(0)} s, ${results.length}/${names.length} done at ${minutes} min; ${result.disk})${found}\n----- ${name} -----\n${result.output.trim()}\n----- end ${name} -----`);
         }
       }
     }));

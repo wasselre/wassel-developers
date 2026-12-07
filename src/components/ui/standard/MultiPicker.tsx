@@ -102,7 +102,7 @@ export function MultiPicker({ id: suppliedId, label, value, options, onChange, o
               );
             })}
           </div>
-          {!shown.length && !(onCreate && typed) && <p className="standard-search-picker__empty">{ar ? `لا نتائج لـ «${typed}».` : `No results for “${typed}”.`}</p>}
+          {!shown.length && !(onCreate && typed) && <p className="standard-search-picker__empty">{typed ? (ar ? `لا نتائج لـ «${typed}».` : `No results for “${typed}”.`) : (ar ? 'لا خيارات بعد.' : 'Nothing to choose from yet.')}</p>}
           {onCreate && typed && !exact && (
             <Button tone="quiet" icon={<Plus />} className="standard-search-picker__create" onClick={create}>{ar ? `إضافة «${typed}»` : `Add “${typed}”`}</Button>
           )}

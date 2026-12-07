@@ -458,37 +458,54 @@ END $$;
 
 -- One level under its parent (countries; a country's regions; a region's cities; a city's districts),
 -- or `search`: districts, cities, roads and landmarks matching the words, each with a point for the map.
+-- Place names match loosely, so one name's Latin spellings find each other (Yasmin / Al-Yasmeen, Faisaliya / Faisaliyah).
+CREATE FUNCTION app_private.pm_place_loose(p text) RETURNS text
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT btrim(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(
+    lower(coalesce(p, '')), '(^|\s)al[- ]+', '\1', 'g'), '[''’`-]', '', 'g'), 'ee|ii|ie', 'i', 'g'), 'oo|ou', 'u', 'g'), 'aa', 'a', 'g'), '(a|e)h(\s|$)', 'a\2', 'g'))
+$$;
+REVOKE ALL ON FUNCTION app_private.pm_place_loose(text) FROM PUBLIC, anon, authenticated;
+
 CREATE FUNCTION public.app_pm_places(p_filters jsonb DEFAULT '{}') RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE f jsonb := coalesce(p_filters, '{}'::jsonb); lvl text := coalesce(nullif(f->>'level', ''), 'country');
-  parent uuid := app_private.lz_uuid(f->>'parent'); q text := btrim(coalesce(f->>'search', '')); needle text; out jsonb;
+  parent uuid := app_private.lz_uuid(f->>'parent'); q text := btrim(coalesce(f->>'search', '')); needle text; loose text; out jsonb;
 BEGIN
   PERFORM app_private.pm_places_allowed();
   IF q <> '' THEN
     IF char_length(q) < 2 OR char_length(q) > 80 THEN RETURN jsonb_build_object('rows', '[]'::jsonb); END IF;
     needle := '%' || replace(replace(replace(q, '\', '\\'), '%', '\%'), '_', '\_') || '%';
+    loose := '%' || replace(replace(replace(app_private.pm_place_loose(q), '\', '\\'), '%', '\%'), '_', '\_') || '%';
     SELECT coalesce(jsonb_agg(x.row ORDER BY x.rank, x.name), '[]'::jsonb) INTO out FROM (
       (SELECT 1 AS rank, d.name_ar AS name, jsonb_build_object('kind', 'district', 'id', d.id, 'name_ar', d.name_ar, 'name_en', d.name_en,
           'lat', coalesce(d.centroid_lat, d.center_lat), 'lng', coalesce(d.centroid_lng, d.center_lng),
           'note_ar', concat_ws('، ', d.city_name_ar, d.region_name_ar), 'note_en', concat_ws(', ', d.city_name_en, d.region_name_en)) AS row
         FROM public.districts d
        WHERE coalesce(d.is_active, true) AND coalesce(d.centroid_lat, d.center_lat) IS NOT NULL
-         AND (d.name_ar ILIKE needle OR d.name_en ILIKE needle OR d.display_name ILIKE needle)
-       ORDER BY (d.name_ar = q OR d.display_name = q OR d.name_en ILIKE q) DESC, d.name_ar LIMIT 6)
+         AND (d.name_ar ILIKE needle OR d.name_en ILIKE needle OR d.display_name ILIKE needle OR app_private.pm_place_loose(d.name_en) LIKE loose)
+       -- Many towns share a district name (50 «الفيصلية»): the company's main country first (the one with the most
+       -- districts, so Saudi before a Gulf neighbour), then the bigger city (more districts), so Riyadh's is not cut off.
+       ORDER BY (d.name_ar = q OR d.display_name = q OR d.name_en ILIKE q) DESC,
+         (SELECT count(*) FROM public.districts n JOIN public.regions nr ON nr.id = n.region_lookup
+           WHERE nr.country_lookup = (SELECT r.country_lookup FROM public.regions r WHERE r.id = d.region_lookup)) DESC,
+         (SELECT count(*) FROM public.districts n WHERE n.city_lookup = d.city_lookup) DESC, d.name_ar LIMIT 10)
       UNION ALL
       (SELECT 2, c.name_ar, jsonb_build_object('kind', 'city', 'id', c.id, 'name_ar', c.name_ar, 'name_en', c.name_en,
           'lat', (SELECT avg(coalesce(d.centroid_lat, d.center_lat)) FROM public.districts d WHERE d.city_lookup = c.id),
           'lng', (SELECT avg(coalesce(d.centroid_lng, d.center_lng)) FROM public.districts d WHERE d.city_lookup = c.id),
           'note_ar', c.region_name_ar, 'note_en', c.region_name_en)
         FROM public.cities c
-       WHERE coalesce(c.is_active, true) AND (c.name_ar ILIKE needle OR c.name_en ILIKE needle)
+       WHERE coalesce(c.is_active, true) AND (c.name_ar ILIKE needle OR c.name_en ILIKE needle OR app_private.pm_place_loose(c.name_en) LIKE loose)
        ORDER BY c.name_ar LIMIT 3)
       UNION ALL
       (SELECT 3, g.name_ar, jsonb_build_object('kind', CASE WHEN g.category IN ('roads_major', 'ring_roads') THEN 'road' ELSE 'landmark' END,
-          'id', g.id, 'name_ar', g.name_ar, 'name_en', g.name_en, 'lat', g.latitude, 'lng', g.longitude, 'note_ar', g.city, 'note_en', g.city)
+          'id', g.id, 'name_ar', g.name_ar, 'name_en', g.name_en, 'lat', g.latitude, 'lng', g.longitude,
+          -- The landmark keeps its city as typed (usually English): show the city's name in the screen's language.
+          'note_ar', coalesce((SELECT c.name_ar FROM public.cities c WHERE lower(c.name_en) = lower(g.city) OR c.name_ar = g.city LIMIT 1), g.city),
+          'note_en', coalesce((SELECT c.name_en FROM public.cities c WHERE lower(c.name_en) = lower(g.city) OR c.name_ar = g.city LIMIT 1), g.city))
         FROM public.geo_elements g
        WHERE coalesce(g.is_active, true) AND coalesce(g.is_searchable, true) AND g.latitude IS NOT NULL AND g.longitude IS NOT NULL
-         AND (g.name_ar ILIKE needle OR g.name_en ILIKE needle OR g.display_name ILIKE needle)
+         AND (g.name_ar ILIKE needle OR g.name_en ILIKE needle OR g.display_name ILIKE needle OR app_private.pm_place_loose(g.name_en) LIKE loose)
        ORDER BY g.name_ar LIMIT 6)) x;
     RETURN jsonb_build_object('rows', out);
   END IF;

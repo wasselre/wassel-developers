@@ -88,4 +88,4 @@
 
 /* The key to the tint (owner decision 7 Dec 2026). */
 .cr-key { display:flex; align-items:center; gap:var(--standard-space-8); margin:0; font-size:var(--standard-text-14); color:var(--standard-earth); }
-.cr-key__swatch { flex:0 0 auto; width:20px; height:20px; border:1px solid var(--standard-border-30); border-radius:6px; background:var(--standard-cream); }
+.cr-key__swatch { flex:0 0 auto; width:32px; height:16px; border:1px solid var(--standard-border-30); border-radius:6px; background:var(--standard-cream); }

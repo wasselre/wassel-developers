@@ -216,9 +216,10 @@ same command again from the same worktree.
 - **Timing:** `checks` took 12.8 to 20.5 minutes on 7 Dec. On the slower machines (unit tests about 980 s) two tests
   that start a PGlite database inside the test went past vitest's default 5-second limit and failed the run
   (`activationFoundation.database.test.ts`, `sales-s7-recheck1-database.test.mjs`; runs 47782664201, 47782686303);
-  the same commit passed on another machine. 78 test files start PGlite. Until those tests start their database
-  within a limit that fits a two-core machine, such a failure is not the change's: look at the failed test, then
-  `--recheck`.
+  the same commit passed on another machine. Since then a test file that starts a database (its name says database,
+  or it uses PGlite: 95 files) gets 30 seconds a test and a hook (`scripts/vitest-database-time-limit.mjs`, run
+  before every test file). That is a limit on starting the database, not on what the tests check. A database test
+  that still times out is worth a look. Starting the database once per file, before its tests, is a later speed-up.
 
 #### What it costs on GitHub, against $100 a month (7 Dec 2026)
 

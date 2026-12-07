@@ -217,7 +217,12 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
     const go = next?.go && canGo[next.go] ? GO_PAGES[next.go] : null;
     const blockerWords = (k: 'ready' | 'approve' | 'publish') => d.blockers[k].map((b) => word(BLOCKERS, b, isAr)).join(isAr ? '، ' : ', ');
     // The next step is not repeated among the state buttons; recording the occupancy covers both of its buttons.
-    const otherSteps = plan.steps.filter((s) => s.key !== next?.key && !(next?.kind === 'occupancy' && s.field === 'occupancy'));
+    // A step the database would refuse is not offered as a button; what stops it is said in words below (tested 7 Dec 2026).
+    const blockedStep = (s: Step) => (s.key === 'readiness:ready' && d.blockers.ready.length > 0) || (s.key === 'marketing:approved' && d.blockers.approve.length > 0)
+      || (s.key === 'marketing:published' && d.blockers.publish.length > 0);
+    // What stops a step is said only while that step is still ahead (a published unit is not told what stops publishing).
+    const stillOpen = { ready: d.readiness !== 'ready', approve: ['not_authorised', 'withdrawn'].includes(d.marketing), publish: d.marketing !== 'published' };
+    const otherSteps = plan.steps.filter((s) => s.key !== next?.key && !(next?.kind === 'occupancy' && s.field === 'occupancy') && !blockedStep(s));
     const alerts = d.alerts.filter((a) => a !== 'no_manager');
     const mainButton = next?.run && <Button fullWidth={narrow} busy={busy === next.key} onClick={next.run} aria-haspopup={next.step && !next.step.reason ? undefined : 'dialog'}>{next.label}</Button>;
     mainOnPhone = narrow ? mainButton : null;
@@ -229,6 +234,7 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
       [t('الدور', 'Floor'), <Num>{text(d.floor) || '—'}</Num>],
       [t('المساحة', 'Area'), <Num>{d.area ? `${d.area} ${t('م²', 'm²')}` : '—'}</Num>],
       [t('الغرف', 'Bedrooms'), <Num>{d.bedrooms ?? '—'}</Num>],
+      [t('النوع', 'Type'), <bdi>{text(d.unit_type) || '—'}</bdi>],
       [t('المفاتيح', 'Keys'), word(KEYS, d.keys_with, isAr)],
       ...(d.inventory ? [[t('حالة البيع لدى المطور', 'Developer\'s sales status'), <>{salesStatus(d.inventory.sales_status, isAr)} <span className="pm-props__quiet">{t('(للقراءة فقط)', '(read only)')}</span></>] as [string, ReactNode]] : []),
       [t('الاتفاقية', 'Agreement'), <Num>{d.agreement?.number ?? t('لا توجد', 'None')}</Num>],
@@ -243,7 +249,7 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
     stats = <dl className="pm-props__head-stats">
       <div><dt>{t('المبنى', 'Building')}</dt><dd>{d.building ? <bdi>{buildingName(d.building as Row, isAr)}</bdi> : t('بلا مبنى', 'No building')}</dd></div>
       <div><dt>{t('المسؤول', 'Manager')}</dt><dd>{d.manager ? <bdi>{personName(d.manager, isAr)}</bdi> : t('لا أحد', 'Nobody')}</dd></div>
-      <div><dt>{t('الملاك', 'Owners')}</dt><dd>{d.owners.length ? <Num>{`${d.owners.length} · ${roundShare(held)}%`}</Num> : t('غير مسجلين', 'Not recorded')}</dd></div>
+      <div><dt>{t('الملاك', 'Owners')}</dt><dd>{d.owners.length ? <Num>{`${t(d.owners.length === 1 ? 'مالك واحد' : d.owners.length === 2 ? 'مالكان' : `${d.owners.length} ملاك`, `${d.owners.length} ${d.owners.length === 1 ? 'owner' : 'owners'}`)} · ${roundShare(held)}%`}</Num> : t('غير مسجلين', 'Not recorded')}</dd></div>
       <div><dt>{t('الاتفاقية', 'Agreement')}</dt><dd>{d.agreement?.number ? <Num>{d.agreement.number}</Num> : t('لا توجد', 'None')}</dd></div>
     </dl>;
     const stateLabels: Array<['occupancy' | 'lease_state' | 'readiness' | 'marketing', string]> = [
@@ -283,8 +289,8 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
           </div>
         </div>}
         {failure && failure.step.key !== next?.key && failureBanner}
-        {([['ready', t('ما يمنع الجاهزية', 'What stops "ready"')], ['publish', t('ما يمنع النشر', 'What stops publishing')]] as const).map(([k, label]) =>
-          d.blockers[k].length > 0 && <p key={k} className="pm-props__blocker"><CircleAlert aria-hidden="true" /><span>{label}: {blockerWords(k)}</span></p>)}
+        {([['ready', t('ما يمنع الجاهزية', 'What stops "ready"')], ['approve', t('ما يمنع الاعتماد', 'What stops approval')], ['publish', t('ما يمنع النشر', 'What stops publishing')]] as const).map(([k, label]) =>
+          d.blockers[k].length > 0 && stillOpen[k] && <p key={k} className="pm-props__blocker"><CircleAlert aria-hidden="true" /><span>{label}: {blockerWords(k)}</span></p>)}
       </Card>
 
       <OwnersCard unit={d} offer={next?.kind === 'buyer' ? null : offer} onOwner={() => setSheet({ kind: 'owner' })} onBuyer={() => setSheet({ kind: 'buyer' })} onEnd={(o) => setSheet({ kind: 'end', ownership: o })} hideAdd={next?.key === 'owner'} />

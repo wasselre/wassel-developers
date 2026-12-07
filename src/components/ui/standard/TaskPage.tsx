@@ -210,8 +210,11 @@ export function TaskPage({ open = true, title, children, onClose, primary, secon
         {phone && reload}
         <div className="standard-task-page__title">{h1}
           {help && <HelpButton topic={help.topic} className="standard-task-page__help">{help.content}</HelpButton>}
-          {kind && <span className="standard-task-page__kind">{kind}</span>}
-          {shownTags.length > 0 && <span className="standard-task-page__tags">{shownTags.map((tag) => <StatusChip key={tag.key} tone={tag.tone ?? 'sand'}>{tag.label}</StatusChip>)}</span>}
+          {/* The kind and the tags move to the next line together, so a tag is never left alone on one (P13.S1.3, UI-1). */}
+          {(kind || shownTags.length > 0) && <span className="standard-task-page__meta">
+            {kind && <span className="standard-task-page__kind">{kind}</span>}
+            {shownTags.length > 0 && <span className="standard-task-page__tags">{shownTags.map((tag) => <StatusChip key={tag.key} tone={tag.tone ?? 'sand'}>{tag.label}</StatusChip>)}</span>}
+          </span>}
           {views && <div className="standard-task-page__views">{views}</div>}
         </div>
         {!phone && (reload || headerSave || (second && !formBar) || menu.length > 0) && <div className="standard-task-page__actions">

@@ -29,8 +29,8 @@
  *   - computer: all of it is ONE header row at 1366, the refresh icon first among the actions at the row's end; at 1024
  *     the views wrap under the title inside the title's room while Back and the actions keep their places, nothing
  *     overlaps;
- *   - phone: the refresh icon ends Back's line; the title with its ⓘ, kind and one tag, then the views, whole, inside the
- *     header; the main button and «إجراءات أخرى» in the bottom bar;
+ *   - phone: the refresh icon ends Back's line; the title with its ⓘ, kind and one tag (never alone on a line), then the
+ *     views, whole, inside the header; the main button and «إجراءات أخرى» in the bottom bar;
  *   - no sideways scroll, no page error, and no request leaves the preview.
  * The phone size is DESIGN_PHONE_SIZE (default 390x844; for example 360x740 for a small phone). Exits 1 on failure.
  */
@@ -393,6 +393,10 @@ async function checkSlots(browser, width, height, lang) {
     if (!await bar.getByRole('button', { name: words.main, exact: true }).count() || !await bar.getByRole('button', { name: words.menu, exact: true }).count()) throw new Error(`${label}: the bottom bar does not hold the main button and «${words.menu}»`);
     const tablistBox = await box(tablist);
     if (tablistBox.left < 0 || tablistBox.right > width) throw new Error(`${label}: the view switch leaves the screen`);
+    // UI-1 (P13.S1.3): the tag never wraps onto a line alone; it keeps the kind (or the title) beside it.
+    const middle = (rect) => (rect.top + rect.bottom) / 2;
+    const [tagBox, kindBox] = [await box(header.locator('.standard-status-chip')), await box(header.locator('.standard-task-page__kind'))];
+    if (Math.abs(middle(tagBox) - middle(kindBox)) > 6 && Math.abs(middle(tagBox) - middle(h1Box)) > 12) throw new Error(`${label}: the tag sits alone on its line (P13.S1.3)`);
   } else {
     const actions = header.locator('.standard-task-page__actions');
     const buttons = await actions.locator('button').evaluateAll((list) => list.map((button) => button.getAttribute('aria-label') ?? button.textContent.trim()));

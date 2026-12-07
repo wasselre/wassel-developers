@@ -23,14 +23,8 @@
   }
 }
 
-/* The action reads as part of the line («… — طلب صيانة»), not as a box beside it: text-style, no tinted pill, the
-   same tap height; hover and focus still show it can be pressed. */
+/* The action keeps the quiet button's light fill, so it still looks like a button (owner UI rule 8, P1.1); a little
+   less side padding keeps it close to the message («… — طلب صيانة»). */
 .standard-empty-line__action.standard-button {
-  padding-inline: var(--standard-space-8);
-  background: transparent;
-  color: var(--standard-earth);
-}
-
-.standard-empty-line__action.standard-button:hover:not(:disabled, [aria-disabled='true']) {
-  background: rgba(107, 66, 38, 0.10);
+  padding-inline: var(--standard-space-12);
 }

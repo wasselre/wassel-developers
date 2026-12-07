@@ -83,8 +83,15 @@ body:has(.standard-task-host) { overflow:hidden; }
   .standard-task-page[data-task-layout='form'][data-task-save] { --standard-frame-bottom:72px; }
   .standard-task-page__save-bar { position:sticky; bottom:0; z-index:10; box-sizing:border-box; display:flex; min-height:72px; flex-wrap:wrap; align-items:center; gap:var(--standard-space-12); padding-block:var(--standard-space-12); border-top:1px solid var(--standard-border-20); background:var(--standard-cream); }
 }
-/* A field reached with Tab is scrolled clear of the save bar, never left under it. */
+/* A field reached with Tab is scrolled clear of the save bar, never left under it, whichever box scrolls the page. */
 @media(min-width:768px){
-  html:has(.standard-task-page[data-task-layout='form'] > .standard-task-page__save-bar),
+  :is(html,body,main):has(.standard-task-page[data-task-layout='form'] > .standard-task-page__save-bar),
   .standard-task-host .modal-box:has(.standard-task-page[data-task-layout='form'] > .standard-task-page__save-bar) { scroll-padding-block-end:88px; }
+}
+/* The same on a phone, above the fixed bottom bar (P13.S9.6), for a form page. Record pages keep today's scrolling. */
+@media(max-width:767px){
+  :is(html,body,main):has(.standard-task-page[data-task-layout='form'] .standard-frame__phone-action),
+  .standard-task-host .modal-box:has(.standard-task-page[data-task-layout='form'] .standard-frame__phone-action) {
+    scroll-padding-block-end:calc(88px + var(--standard-phone-action-extra,0px) + env(safe-area-inset-bottom,0px));
+  }
 }

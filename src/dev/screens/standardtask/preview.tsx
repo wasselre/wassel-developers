@@ -101,7 +101,8 @@ function Preview() {
       </TaskPage>
     ) : (
       <TaskPage title={t('عقد جديد', 'New lease')} layout="form" onClose={close} steps={view === 'form' ? steps : undefined}
-        primary={{ label: view === 'form' ? t('التالي', 'Next') : t('حفظ', 'Save'), onClick: () => setRan('save') }}>
+        primary={{ label: view === 'form' ? t('التالي', 'Next') : t('حفظ', 'Save'), onClick: () => setRan('save') }}
+        secondaryButton={{ label: t('حفظ كمسودة', 'Save draft'), onClick: () => setRan('draft') }}>
         <Fields count={view === 'form' ? FIELDS.length : 4} groups={view === 'form' ? GROUPS.length : 1} />
       </TaskPage>
     );

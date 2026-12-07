@@ -6,15 +6,17 @@
  *   record (P13.S1)
  *   - computer: the header is ONE row: Back, the title with its kind right beside it, three tags, then at the row's end
  *     one main button, one secondary button and «إجراءات أخرى», whose greyed item keeps its reason;
- *   - phone (P13.S9.2): the header keeps the title, its kind and one tag; the main button and «إجراءات أخرى» share the
- *     bottom bar, each whole, and the menu leads with the secondary button, which runs;
+ *   - a tag with no tone is drawn in sand, never like the quiet kind label;
+ *   - phone (P13.S9.2): the header keeps the title, its kind and one tag, the most urgent (the danger one); the main
+ *     button and «إجراءات أخرى» share the bottom bar, each whole, and the menu leads with the secondary button, which runs;
  *   form (P13.K4, L4.3)
  *   - the five steps are one compact row between the header and the fields, the current one named (on a phone only it;
  *     the others are still in the row's text);
- *   - computer: the main button is not on the header row but in the save bar, which spans the page, is opaque, stays at
- *     the bottom of the screen while the form scrolls and sits after the last field at the end; a field reached with Tab
- *     is scrolled clear of the bar;
- *   - phone: the main button stays in the bottom bar, with no second bar;
+ *   - computer: the main button is not on the header row but in the save bar, with the secondary «حفظ كمسودة» beside
+ *     it; the bar spans the page, is opaque, stays at the bottom of the screen while the form scrolls and sits after the
+ *     last field at the end; a field reached with Tab is scrolled clear of the bar;
+ *   - phone: the main button stays in the bottom bar, with no second bar, and a field reached with Tab is scrolled clear
+ *     of that bar (P13.S9.6);
  *   short
  *   - computer: a short form's save bar sits right after its fields, not at the bottom of the screen;
  *   plain
@@ -144,10 +146,10 @@ async function noSidewaysScroll(page, label) {
 
 const WORDS = {
   ar: { title: 'عقد 1042', kind: 'عقد إيجار', tags: ['سارٍ', 'متأخر', 'موثق في إيجار'], main: 'اعتماد التجديد', second: 'تعديل', menu: 'إجراءات أخرى',
-    items: ['كشف حساب', 'إنهاء العقد', 'إضافة ملاحظة'], reason: 'يُنهى العقد بعد تسوية الدفعات المتأخرة', next: 'التالي', save: 'حفظ', close: 'إغلاق',
+    items: ['كشف حساب', 'إنهاء العقد', 'إضافة ملاحظة'], reason: 'يُنهى العقد بعد تسوية الدفعات المتأخرة', next: 'التالي', draft: 'حفظ كمسودة', save: 'حفظ', close: 'إغلاق',
     steps: ['المستأجر', 'المبنى', 'الوحدة', 'التفاصيل', 'المراجعة'], stepsLabel: 'خطوات العقد' },
   en: { title: 'Lease 1042', kind: 'Lease', tags: ['Active', 'Late', 'On Ejar'], main: 'Approve renewal', second: 'Edit', menu: 'More actions',
-    items: ['Statement', 'End the lease', 'Add a note'], reason: 'The lease ends once late payments are settled', next: 'Next', save: 'Save', close: 'Close',
+    items: ['Statement', 'End the lease', 'Add a note'], reason: 'The lease ends once late payments are settled', next: 'Next', draft: 'Save draft', save: 'Save', close: 'Close',
     steps: ['Tenant', 'Building', 'Unit', 'Details', 'Review'], stepsLabel: 'Lease steps' },
 };
 
@@ -178,8 +180,12 @@ async function checkRecord(browser, width, height, lang) {
   const gap = lang === 'ar' ? title.left - kindBox.right : kindBox.left - title.right;
   if (gap < 0 || gap > 16 || Math.abs((title.top + title.bottom) / 2 - (kindBox.top + kindBox.bottom) / 2) > 12) throw new Error(`${label}: the kind is not right beside the title (gap ${gap})`);
   const tags = (await header.locator('.standard-status-chip').allTextContents()).map((text) => text.trim());
-  const expectedTags = phone ? words.tags.slice(0, 1) : words.tags;
+  // Changed after the first review (UI B1): a phone keeps the most urgent tag, the danger «متأخر», not the first.
+  const expectedTags = phone ? [words.tags[1]] : words.tags;
   if (JSON.stringify(tags) !== JSON.stringify(expectedTags)) throw new Error(`${label}: tags ${JSON.stringify(tags)}, expected ${JSON.stringify(expectedTags)}`);
+  // UI B2: a tag with no tone is sand, so it never reads as the quiet kind label beside it.
+  const tones = await header.locator('.standard-status-chip').evaluateAll((chips) => chips.map((chip) => chip.getAttribute('data-tone')));
+  if (!phone && tones[2] !== 'sand') throw new Error(`${label}: the tag with no tone should be sand, got ${JSON.stringify(tones)}`);
   if (phone) {
     if (await header.locator('.standard-task-page__actions, button:not([data-task-back])').count()) throw new Error(`${label}: actions stayed in the phone header (P13.S9.2)`);
     const bar = page.locator('.standard-frame__bottom .standard-task-page__phone-actions');
@@ -222,7 +228,7 @@ async function checkRecord(browser, width, height, lang) {
   }
   await noSidewaysScroll(page, label);
   await close(opened, label);
-  if (phone) console.log(`ok ${label}: the header keeps the title, kind and one tag; the main button and «${words.menu}» share the bottom bar, whole; the menu leads with «${words.second}», which runs`);
+  if (phone) console.log(`ok ${label}: the header keeps the title, kind and the most urgent tag; the main button and «${words.menu}» share the bottom bar, whole; the menu leads with «${words.second}», which runs`);
 }
 
 /** P13.K4: the wizard's steps, one compact row between the header and the fields. */
@@ -245,6 +251,30 @@ async function checkSteps(page, label, words, phone) {
   return rect.height;
 }
 
+/** A field reached with Tab is scrolled clear of the bar at the bottom (`selector`), never left under it. */
+async function tabClearOf(page, label, selector) {
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const target = await page.evaluate((barSelector) => {
+    const bar = document.querySelector(barSelector).getBoundingClientRect();
+    const inputs = [...document.querySelectorAll('.standard-task-page__body input')];
+    const index = inputs.findIndex((input) => input.getBoundingClientRect().bottom > bar.top);
+    const before = inputs.slice(0, index).findLast((input) => input.getBoundingClientRect().bottom <= bar.top);
+    before.focus({ preventScroll: true });
+    return index;
+  }, selector);
+  let reached = null;
+  for (let press = 0; press < 8 && !reached; press++) {
+    await page.keyboard.press('Tab');
+    reached = await page.evaluate(() => {
+      const element = document.activeElement, inputs = [...document.querySelectorAll('.standard-task-page__body input')];
+      return inputs.includes(element) && inputs.indexOf(element) >= 0 ? { index: inputs.indexOf(element), bottom: element.getBoundingClientRect().bottom, top: element.getBoundingClientRect().top } : null;
+    });
+    if (reached && reached.index < target) reached = null;
+  }
+  const barTop = (await box(page.locator(selector))).top;
+  if (!reached || reached.top < 0 || reached.bottom > barTop) throw new Error(`${label}: a field reached with Tab stays under the bar (${JSON.stringify(reached)}, bar top ${barTop})`);
+}
+
 async function checkForm(browser, width, height, lang) {
   const words = WORDS[lang], phone = width < 768, label = `form ${width}x${height} ${lang}`;
   const opened = await openPage(browser, width, height, `?view=form${lang === 'en' ? '&lang=en' : ''}`);
@@ -255,13 +285,18 @@ async function checkForm(browser, width, height, lang) {
   if (phone) {
     if (await page.locator('.standard-task-page__save-bar').count()) throw new Error(`${label}: a phone draws a second save bar`);
     if (!await page.locator('.standard-frame__bottom').getByRole('button', { name: words.next, exact: true }).count()) throw new Error(`${label}: the main button left the phone's bottom bar`);
+    if (await header.getByRole('button', { name: words.draft }).count()) throw new Error(`${label}: «${words.draft}» stayed in the phone header (P13.S9.2)`);
+    await tabClearOf(page, label, '.standard-frame__bottom');
     await noSidewaysScroll(page, label);
     await close(opened, label);
-    console.log(`ok ${label}: the steps are one ${stepsHeight}px row naming the current step only; the main button stays in the bottom bar`);
+    console.log(`ok ${label}: the steps are one ${stepsHeight}px row naming the current step only; the main button stays in the bottom bar; Tab scrolls a field clear of it`);
     return;
   }
   const bar = page.locator('.standard-task-page__save-bar');
-  if (!await bar.getByRole('button', { name: words.next, exact: true }).count()) throw new Error(`${label}: the save bar does not hold «${words.next}»`);
+  // BW B-3: both save choices sit together in the bar, the main one first; neither is on the header row.
+  const saves = (await bar.getByRole('button').allTextContents()).map((text) => text.trim());
+  if (JSON.stringify(saves) !== JSON.stringify([words.next, words.draft])) throw new Error(`${label}: the save bar should hold «${words.next}» then «${words.draft}», got ${JSON.stringify(saves)}`);
+  if (await header.getByRole('button', { name: words.draft }).count()) throw new Error(`${label}: «${words.draft}» stayed on the header row (P13.K4)`);
   const style = await bar.evaluate((element) => ({ background: getComputedStyle(element).backgroundColor, section: element.closest('[data-task-page]').getBoundingClientRect().width, width: element.getBoundingClientRect().width }));
   if (/rgba\(.*, 0\)|transparent/.test(style.background)) throw new Error(`${label}: the save bar is see-through`);
   if (Math.abs(style.width - style.section) > 1) throw new Error(`${label}: the save bar does not span the page (${style.width} of ${style.section})`);
@@ -275,30 +310,10 @@ async function checkForm(browser, width, height, lang) {
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   const [endBar, lastField] = [await box(bar), await box(page.locator('.standard-task-page__body input').last())];
   if (endBar.top < lastField.bottom || endBar.bottom > height + 1) throw new Error(`${label}: at the end the save bar covers the last field or leaves the screen`);
-  // A field reached with Tab is scrolled clear of the bar.
-  await page.evaluate(() => window.scrollTo(0, 0));
-  const target = await page.evaluate(() => {
-    const bar = document.querySelector('.standard-task-page__save-bar').getBoundingClientRect();
-    const inputs = [...document.querySelectorAll('.standard-task-page__body input')];
-    const index = inputs.findIndex((input) => input.getBoundingClientRect().bottom > bar.top);
-    const before = inputs.slice(0, index).findLast((input) => input.getBoundingClientRect().bottom <= bar.top);
-    before.focus({ preventScroll: true });
-    return index;
-  });
-  let reached = null;
-  for (let press = 0; press < 8 && !reached; press++) {
-    await page.keyboard.press('Tab');
-    reached = await page.evaluate(() => {
-      const element = document.activeElement, inputs = [...document.querySelectorAll('.standard-task-page__body input')];
-      return inputs.includes(element) && inputs.indexOf(element) >= 0 ? { index: inputs.indexOf(element), bottom: element.getBoundingClientRect().bottom, top: element.getBoundingClientRect().top } : null;
-    });
-    if (reached && reached.index < target) reached = null;
-  }
-  const barTop = (await box(bar)).top;
-  if (!reached || reached.top < 0 || reached.bottom > barTop) throw new Error(`${label}: a field reached with Tab stays under the save bar (${JSON.stringify(reached)}, bar top ${barTop})`);
+  await tabClearOf(page, label, '.standard-task-page__save-bar');
   await noSidewaysScroll(page, label);
   await close(opened, label);
-  console.log(`ok ${label}: the steps are one ${stepsHeight}px row; «${words.next}» is in an opaque save bar spanning the page, at the bottom of the screen while the form scrolls and after the last field at its end; Tab scrolls a field clear of it`);
+  console.log(`ok ${label}: the steps are one ${stepsHeight}px row; «${words.next}» and «${words.draft}» are in an opaque save bar spanning the page, at the bottom of the screen while the form scrolls and after the last field at its end; Tab scrolls a field clear of it`);
 }
 
 async function checkShort(browser, width, height, lang) {

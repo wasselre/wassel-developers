@@ -91,10 +91,14 @@ interface Props {
   kind?: string;
   /**
    * P13.S1.1: at most three status tags on the header row; any more belong in the page's details card. A phone's header
-   * keeps the first only (P13.S9.2), so the details card holds every tag.
+   * keeps one only (P13.S9.2): the first danger tag, else the first, so the details card holds every tag. A tag with no
+   * tone is drawn in sand, so it never reads as the kind label beside it.
    */
   tags?: readonly TaskPageTag[];
-  /** P13.S1.2: the header row's one secondary button. On a phone it is the first item of the actions menu. */
+  /**
+   * P13.S1.2: the header row's one secondary button. With `layout="form"` it sits in the save bar beside the main button
+   * (P13.K4), so both save choices are together. On a phone it is the first item of the actions menu, greyed while busy.
+   */
   secondaryButton?: OverlayAction;
   /**
    * P13.S1.2: every other page action, in one «إجراءات أخرى» menu at the end of the header row (in the bottom bar on a
@@ -112,7 +116,7 @@ function TaskSteps({ steps }: { steps: TaskPageSteps }) {
   return (
     <ol className="standard-task-page__steps" aria-label={steps.label}>
       {steps.names.map((name, index) => (
-        <li key={name} className={`standard-task-page__step${index < steps.current ? ' standard-task-page__step--done' : ''}`}
+        <li key={index} className={`standard-task-page__step${index < steps.current ? ' standard-task-page__step--done' : ''}`}
           aria-current={index === steps.current ? 'step' : undefined}>
           <span className="standard-task-page__step-marker" aria-hidden="true"><Num>{index + 1}</Num></span>
           <span className="standard-task-page__step-name">{name}</span>
@@ -155,14 +159,21 @@ export function TaskPage({ open = true, title, children, onClose, primary, secon
   const save = primary && <Button tone={primary.tone ?? 'main'} busy={primary.busy} result={primary.result} onResultEnd={primary.onResultEnd}
     disabledReason={primary.disabledReason} fullWidth={phone} onClick={primary.onClick}>{primary.label}</Button>;
   const row = Boolean(kind) || tags.length > 0 || Boolean(secondaryButton) || menu.length > 0;
-  const shownTags = tags.slice(0, phone ? 1 : MAX_TAGS);
-  // A phone's bottom bar holds the main button and «إجراءات أخرى» (P13.S9.2); the secondary button leads that menu.
+  // A phone shows one tag, the most urgent: the first danger tag, else the first (P13.S9.2, P13.S7.4).
+  const urgent = tags.find((tag) => tag.tone === 'danger') ?? tags[0];
+  const shownTags = phone ? (urgent ? [urgent] : []) : tags.slice(0, MAX_TAGS);
+  // A phone's bottom bar holds the main button and «إجراءات أخرى» (P13.S9.2); the secondary button leads that menu,
+  // greyed while its action runs so it cannot be pressed twice.
   const phoneMenu: ActionsMenuItem[] = !phone ? [] : [
-    ...(secondaryButton ? [{ key: 'task-page-secondary', label: secondaryButton.label, disabledReason: secondaryButton.disabledReason,
+    ...(secondaryButton ? [{ key: 'task-page-secondary', label: secondaryButton.label,
+      disabledReason: secondaryButton.busy ? (language === 'ar' ? 'جارٍ التنفيذ…' : 'Working…') : secondaryButton.disabledReason,
       onClick: () => { void secondaryButton.onClick(); } }] : []),
     ...menu,
   ];
-  const saveBar = !phone && layout === 'form' && save;
+  const formBar = !phone && layout === 'form';
+  const second = secondaryButton && <Button tone="secondary" busy={secondaryButton.busy} disabledReason={secondaryButton.disabledReason}
+    onClick={secondaryButton.onClick}>{secondaryButton.label}</Button>;
+  const saveBar = formBar && (save || second);
   const phoneBar = phone && (save || phoneMenu.length > 0);
   const back = <Button data-task-back tone="quiet" disabled={backBlocked}
     disabledReason={closeBlocked ? language === 'ar' ? 'انتظر اكتمال الحفظ.' : 'Wait for saving to finish.' : secondary?.disabledReason}
@@ -177,21 +188,21 @@ export function TaskPage({ open = true, title, children, onClose, primary, secon
       ? <header className="standard-task-page__header standard-task-page__header--row">{back}
         <div className="standard-task-page__title">{h1}
           {kind && <span className="standard-task-page__kind">{kind}</span>}
-          {shownTags.length > 0 && <span className="standard-task-page__tags">{shownTags.map((tag) => <StatusChip key={tag.key} tone={tag.tone}>{tag.label}</StatusChip>)}</span>}
+          {shownTags.length > 0 && <span className="standard-task-page__tags">{shownTags.map((tag) => <StatusChip key={tag.key} tone={tag.tone ?? 'sand'}>{tag.label}</StatusChip>)}</span>}
         </div>
-        {!phone && (headerSave || secondaryButton || menu.length > 0) && <div className="standard-task-page__actions">
+        {!phone && (headerSave || (second && !formBar) || menu.length > 0) && <div className="standard-task-page__actions">
           {headerSave}
-          {secondaryButton && <Button tone="secondary" busy={secondaryButton.busy} disabledReason={secondaryButton.disabledReason}
-            onClick={secondaryButton.onClick}>{secondaryButton.label}</Button>}
+          {!formBar && second}
           <ActionsMenu items={[...menu]} />
         </div>}
       </header>
       : <header className="standard-task-page__header">{back}{h1}{headerSave}</header>}
     {steps && <TaskSteps steps={steps} />}
     <div className="standard-task-page__body"><InsideTaskPage.Provider value>{children}</InsideTaskPage.Provider></div>
-    {saveBar && <div className="standard-task-page__save-bar">{save}</div>}
+    {saveBar && <div className="standard-task-page__save-bar">{save}{second}</div>}
+    {/* Without a menu the bottom bar is drawn exactly as before: only the main button. */}
     {phoneBar && <><div aria-hidden style={{ height: 'calc(72px + var(--standard-phone-action-extra, 0px))' }} />
-      <div className="standard-frame__bottom"><div className="standard-frame__phone-action standard-task-page__phone-actions">{save}
+      <div className="standard-frame__bottom"><div className={`standard-frame__phone-action${phoneMenu.length > 0 ? ' standard-task-page__phone-actions' : ''}`}>{save}
         {phoneMenu.length > 0 && <ActionsMenu items={phoneMenu} />}</div></div></>}
   </section>;
   return host?.target ? createPortal(content, host.target) : content;

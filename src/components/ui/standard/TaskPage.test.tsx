@@ -10,7 +10,7 @@ vi.mock('./responsive', () => ({ useNarrowScreen: () => screen.narrow }));
 // The menu's own behaviour is ActionsMenu.test.tsx's; here only which items reach it, and where.
 vi.mock('./ActionsMenu', () => ({
   ActionsMenu: ({ items }: { items: { key: string; label: string; disabledReason?: string; onClick: () => void }[] }) =>
-    items.length === 0 ? null : <div data-menu={items.map((item) => item.key).join(',')} />,
+    items.length === 0 ? null : <div data-menu={items.map((item) => item.key).join(',')} data-reasons={items.map((item) => item.disabledReason ?? '').join('|')} />,
 }));
 
 let renderer: ReactTestRenderer | null = null;
@@ -139,6 +139,38 @@ describe('TaskPage header row (P13.S1)', () => {
     const bar = one('standard-task-page__phone-actions');
     expect(bar.findAll((node) => node.type === 'button').map(texts)).toEqual(['Save']);
     expect(menuOf(bar)).toEqual(['task-page-secondary,statement']);
+  });
+
+  it('puts a form’s secondary button in the save bar beside the main one, not on the header row (BW B-3)', async () => {
+    await show({ onClose: () => undefined, layout: 'form', kind: 'Lease', primary: { label: 'Save', onClick: () => undefined },
+      secondaryButton: { label: 'Save draft', onClick: () => undefined } } as never);
+    expect(one('standard-task-page__save-bar').findAll((node) => node.type === 'button').map(texts)).toEqual(['Save', 'Save draft']);
+    expect(classed('standard-task-page__actions')).toHaveLength(0);
+  });
+
+  it('draws a tag with no tone in sand, so it never reads as the kind (UI B2)', async () => {
+    await show({ onClose: () => undefined, kind: 'Lease', tags: [{ key: 'ejar', label: 'On Ejar' }] } as never);
+    expect(one('standard-status-chip').props.className).toContain('standard-status-chip--sand');
+  });
+
+  it('on a phone shows the most urgent tag: the first danger tag, else the first (UI B1)', async () => {
+    screen.narrow = true;
+    await show({ onClose: () => undefined, kind: 'Lease', tags: [{ key: 'a', label: 'Active', tone: 'success' }, { key: 'b', label: 'Late', tone: 'danger' }] } as never);
+    expect(classed('standard-status-chip').map(texts)).toEqual(['Late']);
+  });
+
+  it('on a phone greys the secondary button’s menu item while its action runs (BW B-2)', async () => {
+    screen.narrow = true;
+    await show({ onClose: () => undefined, kind: 'Lease', secondaryButton: { label: 'Record a payment', busy: true, onClick: () => undefined } } as never);
+    const menu = one('standard-task-page__phone-actions').findAll((node) => node.props['data-reasons'] !== undefined)[0]!;
+    expect(menu.props['data-reasons']).toBe('Working…');
+  });
+
+  it('on a phone keeps today’s bottom bar, the main button alone, when there is no menu (RV B-1)', async () => {
+    screen.narrow = true;
+    await show({ onClose: () => undefined, primary: { label: 'Save', onClick: () => undefined } });
+    expect(classed('standard-task-page__phone-actions')).toHaveLength(0);
+    expect(one('standard-frame__phone-action').props.className).toBe('standard-frame__phone-action');
   });
 
   it('on a phone draws the bar for a menu even with no main button', async () => {

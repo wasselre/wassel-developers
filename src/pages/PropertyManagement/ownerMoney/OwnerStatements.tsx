@@ -8,7 +8,6 @@ import {RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';
 import {usePmLoad} from '../parts';
 import {PmCard,pmDay,usePmText,type PmCardSize} from '../standardPm';
 import {HelpButton} from '@/components/ui/standard/HelpButton';
-import {Button} from '@/components/ui/standard/Button';
 import {Num} from '@/components/ui/standard/Num';
 import {number} from '@/components/ui/standard/format';
 import {ownerMoneyApi} from './ownerMoneyApi';
@@ -23,8 +22,11 @@ export function OwnerStatements({owner,onOpen,refreshKey,size}:{owner:string;onO
  type StatementRow=Row&{id:string;span:string;period:string};
  const all=((read.data?.statements??[]) as Row[]).map((row):StatementRow=>({...row,id:String(row.id),span:String(row.from)+'/'+String(row.to),period:pmDay(row.from,language)+' – '+pmDay(row.to,language)}));
  const newest=new Map<string,number>();for(const row of all)newest.set(row.span,Math.max(newest.get(row.span)??0,Number(row.version_no)||0));
- const older=(span:string)=>all.filter(row=>row.span===span&&(Number(row.version_no)||0)<(newest.get(span)??0)).length;
- const rows=all.filter(row=>(Number(row.version_no)||0)===newest.get(row.span)||open.has(row.span));
+ // An earlier version whose payment is still live (not cancelled) always shows: its payment must stay in reach.
+ const livePayment=(row:Row)=>{const payment=row.payment as Row|null;return !!payment&&!['cancelled','rejected','reversed'].includes(String(payment.status));};
+ const isNewest=(row:StatementRow)=>(Number(row.version_no)||0)===newest.get(row.span);
+ const older=(span:string)=>all.filter(row=>row.span===span&&!isNewest(row)&&!livePayment(row)).length;
+ const rows=all.filter(row=>isNewest(row)||livePayment(row)||open.has(row.span));
  const toggle=(span:string)=>setOpen(current=>{const next=new Set(current);if(next.has(span))next.delete(span);else next.add(span);return next;});
  return <PmCard size={size} title={t('كشوف الحساب الصادرة ودفعاتها','Issued statements and their payments')} actions={<HelpButton topic={t('كشوف الحساب','Statements')}><p>{t('افتح كشفاً لتقترح دفعته أو تعتمدها. كل كشف له دفعة واحدة قائمة.','Open a statement to propose or approve its payment. Each statement has one live payment.')}</p></HelpButton>}>
   {read.error&&read.data&&<RevealedFailureBanner placement="in-place" message={read.error+t(' آخر قراءة ظاهرة.',' The last read is shown.')} attempt={1} onRetry={read.retry}/>}
@@ -32,9 +34,9 @@ export function OwnerStatements({owner,onOpen,refreshKey,size}:{owner:string;onO
    <DataList<StatementRow> rows={rows} onOpen={row=>onOpen(row.id)} empty={{text:t('لم يصدر كشف حساب لهذا المالك بعد. أصدر كشفاً لتقترح دفعته منه.','No statement has been issued for this owner yet. Issue one to propose its payment from it.')}} columns={[
     {key:'period',label:t('الفترة','Period'),kind:'text',primary:true,phone:'title'},
     {key:'closing',label:t('الرصيد الختامي (ريال)','Closing balance (SAR)'),kind:'money',phone:'number',render:row=><Num>{number(Number(row.closing)||0)}</Num>},
-    {key:'version_no',label:t('النسخة','Version'),kind:'number',phone:'fact',render:row=>{const n=older(row.span),newestRow=(Number(row.version_no)||0)===newest.get(row.span);return <span className="pm-fin__version">{t('النسخة','Version')} <Num>{String(row.version_no??'')}</Num>{newestRow&&n>0&&<Button tone="quiet" aria-expanded={open.has(row.span)} onClick={()=>toggle(row.span)}>{open.has(row.span)?t('إخفاء النسخ السابقة','Hide earlier versions'):t('النسخ السابقة','Earlier versions')} (<Num>{n}</Num>)</Button>}</span>;}},
+    {key:'version_no',label:t('النسخة','Version'),kind:'number',phone:'fact',render:row=><Num>{String(row.version_no??'')}</Num>},
     {key:'payment',label:t('الدفعة','Payment'),kind:'status',phone:'chip',value:row=>{const payment=row.payment as Row|null;return payment?{label:word(STATUS,String(payment.status),isAr),tone:payment.status==='recorded'?'success':'sand'}:{label:t('لم تُقترح','Not proposed'),tone:'quiet'};}},
-   ]}/>
+   ]} rowActions={row=>{const n=isNewest(row)?older(row.span):0;if(!n)return [];const shown=open.has(row.span),text=shown?t('إخفاء النسخ السابقة','Hide earlier versions'):t('النسخ السابقة','Earlier versions');return [{key:'versions',label:text+' · '+row.period,text:<>{text} (<Num>{n}</Num>)</>,onClick:()=>toggle(row.span)}];}} rowActionsLabel={t('النسخ','Versions')}/>
   </ScreenState>
  </PmCard>;
 }

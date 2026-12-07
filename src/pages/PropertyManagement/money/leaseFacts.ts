@@ -17,12 +17,13 @@ export interface SchedulePeriod{
  id:string;due_on:string;kinds:string[];amount:number;left:number;status:PeriodStatus;
  /** Every live due in it is posted (the old «مرحّل» status), and a wholly cancelled period's reason. */
  posted:boolean;cancel_reason:string;
- /** The dues inside, so the split can still be read. */
- parts:Array<{kind:string;amount:number;left:number}>;
+ /** The dues inside, so the split can still be read; a cancelled part of a live instalment stays listed with its
+  * reason and counts in no total. */
+ parts:Array<{kind:string;amount:number;left:number;cancelled:boolean;reason:string}>;
 }
 
 /** One row per due day for rent, VAT and service together; a deposit or carried-over balance keeps its own row.
- * Cancelled dues count only in a period that is wholly cancelled. */
+ * Cancelled dues count only in a period that is wholly cancelled; in a live one they stay listed, outside the totals. */
 export function schedulePeriods(dues:Row[],today:string):SchedulePeriod[]{
  const groups=new Map<string,Row[]>(),seen=new Map<string,number>();
  for(const due of dues){
@@ -35,11 +36,12 @@ export function schedulePeriods(dues:Row[],today:string):SchedulePeriod[]{
  const periods:SchedulePeriod[]=[];
  for(const list of groups.values()){
   const live=list.filter(due=>!due.cancelled),counted=live.length?live:list;
-  const parts=[...counted].sort((a,b)=>KIND_ORDER.indexOf(String(a.kind))-KIND_ORDER.indexOf(String(b.kind))).map(due=>({kind:String(due.kind??''),amount:n(due.amount),left:live.length?n(due.left):0}));
-  const amount=cents(parts.reduce((sum,part)=>sum+part.amount,0)),left=cents(parts.reduce((sum,part)=>sum+part.left,0));
+  const parts=[...list].sort((a,b)=>KIND_ORDER.indexOf(String(a.kind))-KIND_ORDER.indexOf(String(b.kind))).map(due=>({kind:String(due.kind??''),amount:n(due.amount),left:live.length&&!due.cancelled?n(due.left):0,cancelled:!!due.cancelled,reason:due.cancelled?String(due.cancel_reason??''):''}));
+  const inTotals=live.length?parts.filter(part=>!part.cancelled):parts;
+  const amount=cents(inTotals.reduce((sum,part)=>sum+part.amount,0)),left=cents(inTotals.reduce((sum,part)=>sum+part.left,0));
   const dueOn=String(list[0]?.due_on??'');
   const status:PeriodStatus=!live.length?'cancelled':left<=0?'paid':dueOn<today?'late':left<amount?'partly':'open';
-  periods.push({id:String(counted[0]?.id??''),due_on:dueOn,kinds:parts.map(part=>part.kind),amount,left,status,parts,posted:live.length>0&&live.every(due=>!!due.posted),cancel_reason:live.length?'':String(list.find(due=>due.cancel_reason)?.cancel_reason??'')});
+  periods.push({id:String(counted[0]?.id??''),due_on:dueOn,kinds:inTotals.map(part=>part.kind),amount,left,status,parts,posted:live.length>0&&live.every(due=>!!due.posted),cancel_reason:live.length?'':String(list.find(due=>due.cancel_reason)?.cancel_reason??'')});
  }
  return periods.sort((a,b)=>a.due_on===b.due_on?KIND_ORDER.indexOf(a.kinds[0]??'')-KIND_ORDER.indexOf(b.kinds[0]??''):a.due_on<b.due_on?-1:1);
 }

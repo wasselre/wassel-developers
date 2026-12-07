@@ -379,7 +379,7 @@ The owner approved the map on 6 Dec 2026 (OWNER-UI-RULES rule 15): Property mana
 | `/imports` (`?pm-import-x-record`) | `/settings#pm-imports` with the import |
 | `/papers?pm-papers-x-paper=<entity>:<id>:<file>` | that record's page (unit, building, lease, person, agreement) when the person may open its place; any other kind, or without that place, goes to `/settings#pm-papers` with the paper |
 
-**Data.** Migration `20261206230000_pm_places_building.sql` adds, without changing anything already returned:
+**Data.** Migration `20261207000000_pm_places_building.sql` adds, without changing anything already returned:
 - `agreements` to `app_pm_building`: draft or active agreements on the building's units, with owner, units here, fee summary and pending terms. It is null without `pm.agreements.view`, and only the agreements that key lets the person see are included.
 - `can.agreements`, `can.agreements_manage` and `can.attach` (`pm.properties.manage`).
 - `'building'` in `app_pm_record_paper_link` (attach, `pm.properties.manage`) and `app_pm_record_papers`. A building's papers list only to holders of `pm.properties.files_view` and `pm.papers.view`, the keys that already list them on the building page.

@@ -85,6 +85,7 @@ export function ListControls({
   const language = useStandardLanguage();
   const direction = standardDirection(language);
   const [moreOpen, setMoreOpen] = useState(false);
+  const hasQuick = quickFilters.length > 0 || Boolean(moreFilters);
   const [quickRef, overflowing] = useOverflow();
   const chips: ActiveFilter[] = [
     ...quickFilters.filter((filter) => activeFilters.includes(filter.key)).map((filter) => ({
@@ -136,12 +137,13 @@ export function ListControls({
         />
       </div>
       <div className="standard-list-controls__quick-heading">
-        <span>{language === 'ar' ? 'تصفية سريعة' : 'Quick filters'}</span>
+        {/* No chips and no More filters: no «Quick filters» label over an empty row (7 Dec 2026). */}
+        {hasQuick ? <span>{language === 'ar' ? 'تصفية سريعة' : 'Quick filters'}</span> : <span />}
         <span className="standard-list-controls__count" role="status" aria-live="polite">
           {language === 'ar' ? 'النتائج:' : 'Results:'} <Num>{resultCount}</Num>
         </span>
       </div>
-      <div className={`standard-list-controls__quick-mask${overflowing ? ' standard-list-controls__quick-mask--overflow' : ''}`} data-overflow={overflowing || undefined}>
+      {hasQuick && <div className={`standard-list-controls__quick-mask${overflowing ? ' standard-list-controls__quick-mask--overflow' : ''}`} data-overflow={overflowing || undefined}>
         <div ref={quickRef} className="standard-list-controls__quick">
           {quickFilters.map((filter) => (
             <FilterChip
@@ -161,7 +163,7 @@ export function ListControls({
             </button>
           )}
         </div>
-      </div>
+      </div>}
       {chips.length > 0 && (
         <div className="standard-list-controls__active" role="group" aria-label={language === 'ar' ? 'عوامل التصفية النشطة' : 'Active filters'}>
           {chips.map((filter) => (

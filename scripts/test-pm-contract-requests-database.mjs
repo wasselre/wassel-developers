@@ -429,7 +429,11 @@ await check('C15 the place lists: a level under its parent and a search, for who
   const found = await call(U.boss, 'app_pm_places', { search: 'الملقا' });
   assert.equal(found.rows[0].kind, 'district');
   assert.equal(Number(found.rows[0].lat), 24.8125, 'a search result carries its point for the map');
-  assert.equal((await call(U.boss, 'app_pm_places', { search: 'فهد' })).rows[0].kind, 'road');
+  const road = (await call(U.boss, 'app_pm_places', { search: 'فهد' })).rows[0];
+  assert.equal(road.kind, 'road');
+  assert.deepEqual([road.note_ar, road.note_en], ['الرياض', 'Riyadh'], 'a landmark names its city in both languages, not the English text it keeps (7 Dec 2026)');
+  for (const spelling of ['Malqa', 'malqaa', 'Al-Malqa'])
+    assert.equal((await call(U.boss, 'app_pm_places', { search: spelling })).rows[0]?.name_en, 'Al Malqa', spelling + ' finds Al Malqa: Latin spellings match loosely');
   assert.equal(await refusal(U.officer, 'app_pm_places', { level: 'planet' }), 'place_level');
   assert.equal(await refusal(U.acct, 'app_pm_places', {}), 'permission_required');
 });

@@ -354,6 +354,8 @@ describe('ListControls under P13 (owner approved 7 Dec 2026)', () => {
       expect(boxed).not.toContain('standard-list-controls__active');
       expect(boxed).not.toContain('مسح الكل');
     }
+    // A pressed box whose figure is an amount, not the row count: nothing else says how many rows match (BW B-1).
+    expect(quiet(renderToStaticMarkup(<ListControls {...noViews} totalShownElsewhere outsideFiltersOn={1} outsideFigureIsCount={false} />))).toBe(false);
     // The box and one chip are two filters: the count shows, «مسح الكل» shows, and its one callback clears both.
     const both = renderToStaticMarkup(<ListControls {...noViews} totalShownElsewhere outsideFiltersOn={1} activeFilters={['late']} />);
     expect(both).toContain('مسح الكل');

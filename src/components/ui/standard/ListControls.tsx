@@ -46,11 +46,16 @@ export interface ListControlsProps {
   /**
    * P13.S3.4: how many filters are on outside this row that show as pressed with their own figure, such as a key-figure
    * box above the list. They count towards «مسح الكل» and the no-results state, but draw no chip here, so no filter is
-   * offered twice; the pressed box is the way to undo it, and `onClearFilters` must clear it too. They never bring the
-   * count out by themselves: the pressed box already says how many (P13.S2.2), so the count waits for a search, a chip
-   * or a sheet filter to narrow the list further.
+   * offered twice; the pressed box is the way to undo it, and `onClearFilters` must clear it too. A pressed box whose
+   * figure is the row count never brings the count out by itself: the box already says how many (P13.S2.2), so the
+   * count waits for a search, a chip or a sheet filter to narrow the list further.
    */
   outsideFiltersOn?: number;
+  /**
+   * Whether the pressed box's figure is the number of rows it leaves (default true). Pass false while a box whose figure
+   * is an amount («المتأخر (ريال)») is pressed: nothing else then says how many rows match, so the count shows.
+   */
+  outsideFigureIsCount?: boolean;
   /**
    * P13.S5.6: set when the page already shows the list's total elsewhere, in a «الكل» box, a view's count or the title.
    * The count then shows only while a search, a chip or a sheet filter is on, so the total never shows twice. Leave it
@@ -213,6 +218,7 @@ export function ListControls({
   onActiveFiltersChange,
   extraFilters = [],
   outsideFiltersOn = 0,
+  outsideFigureIsCount = true,
   totalShownElsewhere = false,
   moreFilters,
   moreFiltersLabel,
@@ -240,8 +246,8 @@ export function ListControls({
   const narrowed = searching || quickOn.length > 0 || extraFilters.length > 0;
   const filtered = narrowed || outsideFiltersOn > 0;
   // P13.S5.6 / P13.S2.2: the count is drawn unless the same figure already shows, in the page's total
-  // (`totalShownElsewhere`) or on a pressed box, and nothing in this row narrows the list further.
-  const countShown = narrowed || (!totalShownElsewhere && outsideFiltersOn === 0);
+  // (`totalShownElsewhere`) or on a pressed box that counts rows, and nothing in this row narrows the list further.
+  const countShown = narrowed || (outsideFiltersOn > 0 ? !outsideFigureIsCount : !totalShownElsewhere);
   const opened = useOpenedView(views, activeView);
   const home = defaultView ?? opened ?? views[0]?.key;
   const showClearAll = filtersOn({ views, activeView, defaultView: home, activeFilters, quickFilters, extraFilters }) + outsideFiltersOn >= 2;

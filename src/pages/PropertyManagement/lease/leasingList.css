@@ -10,7 +10,6 @@
 /* One filter row: the list's search, chips and count, then «عرض المغلق» at its end. */
 .pm-leasing .pm-leasing__filters { display:flex; align-items:flex-start; gap:var(--standard-space-12); min-width:0; }
 .pm-leasing .pm-leasing__filters > .standard-list-controls { flex:1 1 auto; min-width:0; }
-.pm-leasing .pm-leasing__closed { display:flex; align-items:center; min-height:var(--standard-tap-computer); flex:0 0 auto; white-space:nowrap; }
 
 .pm-leasing .pm-leasing__panel { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--standard-space-16); min-width:0; }
 
@@ -48,5 +47,4 @@
 @media (max-width: 767px) {
   .pm-leasing .pm-leasing__filters { flex-wrap:wrap; }
   .pm-leasing .pm-leasing__filters > .standard-list-controls { flex-basis:100%; }
-  .pm-leasing .pm-leasing__closed { min-height:var(--standard-tap-phone); }
 }

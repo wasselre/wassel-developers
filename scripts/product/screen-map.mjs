@@ -1,7 +1,33 @@
 #!/usr/bin/env node
 /**
- * Which screen checks (scripts/product/rendered/*.mjs) a change can reach, so a diff runs only those (verify.mjs, the
- * cloud ship checks). Owner-approved 6 Dec 2026: never drop a check to save money, so every doubt runs them all.
+ * Which screen checks (scripts/product/rendered/*.mjs) a change runs: verify.mjs, the cloud ship and locked-release
+ * checks (cloudbuild/checks.yaml, screens.yaml) and GitHub's CI (scripts/ci/github-screens.mjs) all choose here.
+ *
+ * Owner decision, 7 Dec 2026: "It should only review screens where the code was edited. If there is a button which is
+ * used across different screens, it doesn't mean it needs to review all of the screens. Just one time is enough. Even
+ * if there is a database change ... It should follow the same rule: only the screen it touches." All of them run once a
+ * day (GitHub, 12 am Riyadh) as an extra check that never holds a release. This decides only which checks run; no
+ * check's own assertions change. (It replaces the rule of 6 Dec, under which every doubt ran all of them.)
+ *
+ * So each changed file is checked once:
+ *   - a file one check loads: that check;
+ *   - a file several checks load is used across screens: once, on the most specific of them (one whose own script
+ *     names the file, else the one that loads the fewest files);
+ *   - shared code (AREAS below: the standard controls and tokens, the shell and router, the access helpers, the screen
+ *     runners, the build and package settings): once, on its area's one representative check;
+ *   - a migration (supabase/migrations/*.sql): each public table, view or function it creates, alters, drops or writes
+ *     rows to, once, on the most specific check whose code names it; a migration none of whose names a check's code
+ *     names runs its workspace's representative (WORKSPACES below, from its file name and the names it touches), or
+ *     GENERAL;
+ *   - any other file in src/, public/, scripts/product/, config/ or a folder this list does not know that no check
+ *     loads (a type-only module, a new page): its workspace's representative by path, or GENERAL;
+ *   - api/, supabase/ (other than migrations), server/ and scripts/ other than scripts/product/ that no check loads:
+ *     none (such code reaches a screen only through what the map follows);
+ *   - tests (*.test.*), Markdown at the top of the repository, docs/, cloudbuild/, .github/, worker/, runner/,
+ *     control/, infra/ (NEVER below): none.
+ * All of them run only when there is no diff to read (no merge base, --full), the map cannot be built (esbuild fails,
+ * a check names no preview page, a page has no module script), a representative named here is not a check, or the
+ * change reaches every check anyway. Every choice says which file chose which check, and why.
  *
  * The map: each check, the preview pages it opens (any `*-preview.html` named in the check or in the local modules it
  * imports), and every file those pages' module scripts import, followed by esbuild (CSS @imports, `?raw` imports and
@@ -9,23 +35,10 @@
  * check) belong to it as well, and so does what it names by path: its own Vite configuration (src/dev/screens/...,
  * started by path) with what that imports and the files it swaps in (`new URL('./x.ts', import.meta.url)`), and any
  * repository file or folder it names in quotes (a file it reads while it runs). A path built at run time from a
- * variable cannot be seen: name it in quotes.
+ * variable cannot be seen: name it in quotes. The database names a check's code uses are the quoted lower-case names
+ * in the files it loads from src/ and scripts/product/ (an RPC's or table's name, a fixture's key).
  *
- * No screen check runs for: tests (*.test.*), Markdown at the top of the repository, docs/, cloudbuild/, .github/,
- * worker/, runner/, control/, infra/ (NEVER below). For api/, supabase/, server/ and scripts/ other than scripts/product/ the map decides: such a
- * file reaches a check only through what the map follows (imports, a `?raw` migration, a named path), so one in no
- * check's map runs none.
- *
- * All checks run when:
- *   - there is no diff to read (no merge base, or --full);
- *   - a changed file is shared by every screen (SHARED below: the standard components, src/index.css, the layout,
- *     the router, access, the screen runners, Vite and package settings);
- *   - any other changed file (src/, public/, scripts/product/, config/, a page at the top of the repository, a folder
- *     this list does not know) is in no check's map (a type-only module, a deleted file): outside the map means unknown;
- *   - the map cannot be built (esbuild fails, a check names no preview page, a page has no module script).
- * Migration releases and the nightly run use --full, so they run everything.
- *
- *   node scripts/product/screen-map.mjs [files...]   prints the chosen checks (or the reason for all) for those files
+ *   node scripts/product/screen-map.mjs [files...]   prints the chosen checks and why for those files
  */
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
@@ -33,25 +46,61 @@ import { fileURLToPath } from 'node:url';
 
 const defaultRoot = fileURLToPath(new URL('../..', import.meta.url));
 
-/** Changes every screen depends on: they run all checks. Prefixes, or exact files. */
-export const SHARED = [
-  'src/components/ui/standard/', 'src/index.css', 'src/main.tsx', 'src/App.tsx', 'src/components/layout/', 'src/lib/access/',
-  'scripts/product/check-design-rendered.mjs', 'scripts/product/check-design-screens.mjs', 'scripts/product/screen-map.mjs',
-  'scripts/ci/screens.mjs', 'vite.config.ts', 'package.json', 'package-lock.json', 'tsconfig', 'tailwind.config', 'postcss.config',
-  '.env.example',
+/**
+ * Shared code, by area: a change to any of it runs its area's one check, once (owner decision, 7 Dec 2026). Prefixes,
+ * or exact files. standard-controls.mjs renders the shared standard controls (the menu, the list's filter row) on the
+ * app's own Vite configuration; shell.mjs renders the real header, sidebar and section bar of every workspace (whose
+ * sections the access helpers decide) on the app's own Vite configuration and its router.
+ */
+export const AREAS = [
+  { area: 'the standard controls and design tokens', check: 'standard-controls.mjs', match: ['src/components/ui/standard/', 'src/index.css', 'tailwind.config', 'postcss.config'] },
+  { area: 'the app shell and router', check: 'shell.mjs', match: ['src/components/layout/', 'src/App.tsx', 'src/main.tsx'] },
+  { area: 'the access helpers', check: 'shell.mjs', match: ['src/lib/access/'] },
+  { area: 'the screen check runners and this map', check: 'standard-controls.mjs', match: ['scripts/product/check-design-rendered.mjs', 'scripts/product/check-design-screens.mjs', 'scripts/product/screen-map.mjs', 'scripts/ci/screens.mjs', 'scripts/ci/github-screens.mjs'] },
+  { area: 'the build and package settings', check: 'shell.mjs', match: ['vite.config.ts', 'package.json', 'package-lock.json', 'tsconfig', '.env.example'] },
 ];
+/** Every shared prefix or file. */
+export const SHARED = AREAS.flatMap(({ match }) => match);
+
+/**
+ * Each workspace's representative check, for code no check loads and a migration no check's code names: by the file's
+ * path, or by the words of a migration's file name (then of the names it touches). The first workspace that matches.
+ */
+export const WORKSPACES = [
+  { name: 'Property management', check: 'property-buildings.mjs', paths: ['src/pages/PropertyManagement/', 'src/lib/property', 'src/lib/pm/'], words: ['pm', 'property', 'properties', 'lease', 'leases', 'ejar', 'tenant', 'tenants', 'rent', 'rents', 'owner', 'owners'] },
+  { name: 'Human resources', check: 'hr.mjs', paths: ['src/pages/HR/', 'src/lib/hr/'], words: ['hr', 'employee', 'employees', 'payroll', 'leave', 'leaves', 'attendance'] },
+  { name: 'Financing', check: 'financing.mjs', paths: ['src/pages/Financing/', 'src/lib/financing'], words: ['financing', 'mortgage', 'mortgages'] },
+  { name: 'Finance', check: 'finance-home.mjs', paths: ['src/pages/Finance/', 'src/lib/finance'], words: ['finance', 'fin', 'ledger', 'ledgers', 'invoice', 'invoices', 'payee', 'payees', 'expense', 'expenses', 'journal'] },
+  { name: 'Procurement', check: 'procurement.mjs', paths: ['src/pages/Procurement/', 'src/lib/procurement'], words: ['procurement', 'purchase', 'purchases', 'supplier', 'suppliers', 'vendor', 'vendors'] },
+  { name: 'Legal', check: 'legal.mjs', paths: ['src/pages/Legal/', 'src/lib/legal'], words: ['legal', 'lawsuit', 'lawsuits', 'court'] },
+  { name: 'Projects and inventory', check: 'inventory.mjs', paths: ['src/pages/ProjectsInventory/', 'src/pages/Projects/', 'src/lib/inventory/', 'src/lib/projects/', 'src/lib/reservations/'], words: ['inventory', 'unit', 'units', 'project', 'projects', 'reservation', 'reservations'] },
+  { name: 'Marketing', check: 'marketing.mjs', paths: ['src/pages/Marketing/', 'src/pages/MarketAutomation/', 'src/lib/marketing'], words: ['mos', 'marketing', 'studio', 'campaign', 'campaigns', 'social', 'ad', 'ads', 'meta', 'tiktok', 'snapchat', 'linkedin', 'instagram', 'brochure', 'brochures'] },
+  { name: 'Conversations', check: 'chats.mjs', paths: ['src/pages/Chats/', 'src/pages/WhatsAppCloud/', 'src/lib/whatsapp'], words: ['whatsapp', 'wa', 'chat', 'chats', 'conversation', 'conversations', 'message', 'messages', 'broadcast', 'broadcasts'] },
+  { name: 'Calling', check: 'calling-onboarding.mjs', paths: ['src/lib/telephony', 'src/lib/maqsam/'], words: ['telephony', 'call', 'calls', 'maqsam', 'hatif'] },
+  { name: 'Files', check: 'files.mjs', paths: ['src/pages/Files/', 'src/pages/Documents/', 'src/pages/DocumentTemplates/', 'src/lib/files/'], words: ['file', 'files', 'folder', 'folders', 'document', 'documents'] },
+  { name: 'Sales', check: 'mywork.mjs', paths: ['src/pages/Sales/', 'src/pages/Clients/', 'src/pages/Followups/', 'src/pages/Brokers/', 'src/pages/Records/', 'src/lib/commerce/'], words: ['sales', 'client', 'clients', 'followup', 'followups', 'broker', 'brokers', 'deal', 'deals', 'lead', 'leads', 'record', 'records'] },
+  { name: 'Website', check: 'website.mjs', paths: ['src/pages/Website/'], words: ['website', 'site'] },
+  { name: 'Setup', check: 'setup.mjs', paths: ['src/pages/Setup/'], words: ['setup', 'onboarding'] },
+  { name: 'Settings and access', check: 'workspace-settings.mjs', paths: ['src/pages/Settings/'], words: ['permission', 'permissions', 'role', 'roles', 'workspace', 'workspaces', 'module', 'modules', 'entitlement', 'entitlements', 'settings'] },
+];
+/** The check for anything no workspace claims: the home page, which every person opens first. */
+export const GENERAL = 'home.mjs';
 
 const toPosix = (path) => path.split(sep).join('/');
-const isShared = (file) => SHARED.some((prefix) => file === prefix || file.startsWith(prefix));
+const matches = (file, prefixes) => prefixes.some((prefix) => file === prefix || file.startsWith(prefix));
 const isTest = (file) => /\.test\.[cm]?[jt]sx?$/.test(file) || file.includes('/__tests__/');
 /** Files no screen check can load: never a reason to run one. */
 const NEVER = (file) => isTest(file) || /^[^/]+\.md$/.test(file) || /^(docs|cloudbuild|\.github|worker|runner|control|infra)\//.test(file);
+/** A migration: its tables and functions decide (migrationNames). */
+const MIGRATION = (file) => /^supabase\/migrations\/[^/]+\.sql$/.test(file);
 /** Server-side files: they reach a check only through what the map follows, so the map decides. */
 const SERVER = (file) => /^(api|supabase|server)\//.test(file) || (file.startsWith('scripts/') && !file.startsWith('scripts/product/'));
-/** A file that could change what a screen shows or how a check runs, when no map holds it: unknown, so all run. */
+/** A file that could change what a screen shows or how a check runs when no map holds it: its workspace's check. */
 const couldReachScreens = (file) => !NEVER(file) && !SERVER(file);
 /** Repository paths a file names in quotes (a check's Vite configuration, a fixture it reads while it runs). */
 const NAMED = /['"`]\/?((?:src|public|api|supabase|server|config|scripts)\/[\w@./-]+?)\/?['"`]/g;
+/** A quoted lower-case name, as code names a table, view or function (`.rpc('app_x')`, `.from('records')`). */
+const QUOTED_NAME = /['"`]([a-z][a-z0-9_]{2,62})['"`]/g;
 /** Files a Vite configuration swaps in: new URL('./x.ts', import.meta.url). */
 const SWAPPED = /new URL\(\s*['"`]([^'"`]+)['"`]\s*,\s*import\.meta\.url\s*\)/g;
 
@@ -195,7 +244,19 @@ export async function buildScreenMap(start = defaultRoot) {
         for (const entry of entriesOf[page]) for (const file of browserSide[entry] ?? [entry]) own(file, check);
       }
     }
-    return { checks, owners };
+    // The database names each check's code uses, the files each check loads, and each check's own script.
+    const names = new Map();
+    const sizes = new Map(checks.map((check) => [check, 0]));
+    for (const [file, users] of owners) {
+      for (const check of users) sizes.set(check, sizes.get(check) + 1);
+      if (!/^(src|scripts\/product)\/.*\.[cm]?[jt]sx?$/.test(file) || !existsSync(join(root, file))) continue;
+      for (const [, name] of readFileSync(join(root, file), 'utf8').matchAll(QUOTED_NAME)) {
+        const set = names.get(name) ?? names.set(name, new Set()).get(name);
+        for (const check of users) set.add(check);
+      }
+    }
+    const scriptsText = new Map(checks.map((check, index) => [check, readFileSync(join(root, scripts[index]), 'utf8')]));
+    return { checks, owners, names, sizes, scriptsText, root };
   } catch (error) {
     const detail = error?.errors?.slice(0, 3).map((item) => `${item.location?.file ?? ''} ${item.text}`.trim()).join('; ');
     return { checks, error: `the screen map could not be built: ${detail || error?.message || error}` };
@@ -212,28 +273,138 @@ export function mayReachScreens(changed) {
 }
 
 /**
- * The checks a change reaches. `changed` is the changed files (null: unknown). Returns { all, checks, reason }:
- * all true with every check and the reason, or the checks the map gives (possibly none).
+ * The public tables, views and functions a migration creates, alters, drops or writes rows to (with the tables its
+ * triggers, policies and indexes are on), in the order they first appear. Comments and function bodies are left out:
+ * a body's statements run later, they are not what the migration changes. Another schema's names (app_private, auth,
+ * cron, storage) are left out too: no screen calls them.
  */
-export function chooseScreenChecks(changed, map) {
-  const every = (reason) => ({ all: true, checks: map.checks ?? [], reason });
+export function migrationNames(sql) {
+  const text = String(sql)
+    .replace(/\$([a-z_]*)\$[\s\S]*?\$\1\$/gi, ' ')
+    .replace(/--[^\n]*/g, ' ')
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/'(?:[^']|'')*'/g, "''")
+    .toLowerCase();
+  const id = String.raw`(?:"?([a-z_][a-z0-9_]*)"?\s*\.\s*)?"?([a-z_][a-z0-9_]*)"?`;
+  const statements = [
+    String.raw`\bcreate\s+(?:or\s+replace\s+)?(?:(?:temp|temporary|unlogged)\s+)?table\s+(?:if\s+not\s+exists\s+)?${id}`,
+    String.raw`\balter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?${id}`,
+    String.raw`\bdrop\s+table\s+(?:if\s+exists\s+)?${id}`,
+    String.raw`\bcreate\s+(?:or\s+replace\s+)?(?:function|procedure)\s+${id}`,
+    String.raw`\b(?:alter|drop)\s+(?:function|procedure)\s+(?:if\s+exists\s+)?${id}`,
+    String.raw`\bcreate\s+(?:or\s+replace\s+)?(?:materialized\s+)?view\s+(?:if\s+not\s+exists\s+)?${id}`,
+    String.raw`\b(?:alter|drop)\s+(?:materialized\s+)?view\s+(?:if\s+exists\s+)?${id}`,
+    String.raw`\bcreate\s+(?:or\s+replace\s+)?(?:constraint\s+)?trigger\s+[a-z0-9_"]+[\s\S]*?\bon\s+${id}`,
+    String.raw`\b(?:create|alter|drop)\s+policy\s+(?:if\s+exists\s+)?(?:"[^"]*"|[a-z0-9_]+)\s+on\s+${id}`,
+    String.raw`\bcreate\s+(?:unique\s+)?index\s+(?:concurrently\s+)?(?:if\s+not\s+exists\s+)?(?:[a-z0-9_"]+\s+)?on\s+(?:only\s+)?${id}`,
+    String.raw`\binsert\s+into\s+${id}`,
+    String.raw`\bupdate\s+(?:only\s+)?${id}\s+set\b`,
+    String.raw`\bdelete\s+from\s+(?:only\s+)?${id}`,
+  ];
+  const found = [];
+  for (const statement of statements) {
+    for (const match of text.matchAll(new RegExp(statement, 'g'))) {
+      const [schema, name] = [match[1], match[2]];
+      if (schema && schema !== 'public') continue;
+      found.push({ at: match.index, name });
+    }
+  }
+  return [...new Set(found.sort((a, b) => a.at - b.at).map(({ name }) => name))];
+}
+
+/** The words of a name or a migration's file name (its timestamp left out). */
+const wordsOf = (text) => text.toLowerCase().replace(/^.*\//, '').replace(/^\d+_?/, '').replace(/\.sql$/, '').split(/[^a-z0-9]+/).filter(Boolean);
+
+/** The workspace a file's path, or a migration's words, belongs to (or null). */
+export function workspaceOf({ path, words = [] }, workspaces = WORKSPACES) {
+  if (path) return workspaces.find((space) => matches(path, space.paths)) ?? null;
+  return workspaces.find((space) => words.some((word) => space.words.includes(word))) ?? null;
+}
+
+/**
+ * The most specific of several checks that load one file (or whose code names one database name): one whose own script
+ * names it (a file by path, `/name.` or `/name'`; a database name as it is), else the one that loads the fewest files;
+ * then by name.
+ */
+function mostSpecific(users, thing, map, { database = false } = {}) {
+  const stem = thing.replace(/^.*\//, '').replace(/\.[^.]+$/, '');
+  const names = (check) => {
+    const text = map.scriptsText?.get(check) ?? '';
+    return database ? text.includes(thing) : [`/${stem}.`, `/${stem}'`, `/${stem}"`].some((mention) => text.includes(mention));
+  };
+  return [...users].sort((a, b) => Number(names(b)) - Number(names(a)) || (map.sizes?.get(a) ?? 0) - (map.sizes?.get(b) ?? 0) || a.localeCompare(b))[0];
+}
+
+/**
+ * The checks a change runs. `changed` is the changed files (null: unknown). Returns { all, checks, reason, why }: all
+ * true with every check and the reason, or the chosen checks (possibly none) with `why`, one line per check naming the
+ * files that chose it. A file several checks load is checked on one already chosen for this change when there is one,
+ * so files used by the same screens choose one check between them. `options` replaces AREAS, WORKSPACES, GENERAL or how
+ * a migration is read (tests).
+ */
+export function chooseScreenChecks(changed, map, options = {}) {
+  const { areas = AREAS, workspaces = WORKSPACES, general = GENERAL } = options;
+  const read = options.read ?? ((file) => readFileSync(join(map.root ?? defaultRoot, file), 'utf8'));
+  const every = (reason) => ({ all: true, checks: map.checks ?? [], reason, why: [] });
   if (!changed) return every('there is no diff to read');
   if (map.error) return every(map.error);
-  const relevant = changed.filter((file) => !NEVER(file));
-  const shared = relevant.find(isShared);
-  if (shared) return every(`${shared} is shared by every screen`);
-  const chosen = new Set();
-  for (const file of relevant) {
-    const owners = map.owners.get(file);
-    if (owners) owners.forEach((check) => chosen.add(check));
-    else if (couldReachScreens(file)) return every(`${file} is outside the screen map`);
+  const known = new Set(map.checks);
+  const chosen = new Map();
+  const choose = (check, because) => (chosen.get(check) ?? chosen.set(check, []).get(check)).push(because);
+  const several = []; // { users, thing, database, because(check, reused) }: decided after every definite choice
+  const quiet = [];
+  for (const file of changed.filter((path) => !NEVER(path))) {
+    const area = areas.find(({ match }) => matches(file, match));
+    if (area) { choose(area.check, `${file} (${area.area}: shared, checked once here)`); continue; }
+    if (MIGRATION(file)) {
+      let sql = null;
+      try { sql = read(file); } catch { /* a migration that is gone: its file name decides */ }
+      const touched = sql === null ? [] : migrationNames(sql);
+      const namers = (name) => [...(map.names?.get(name) ?? [])];
+      const mapped = touched.filter((name) => namers(name).length);
+      for (const name of mapped) {
+        const users = namers(name);
+        if (users.length === 1) choose(users[0], `${file} changes ${name} (only this check's code names it)`);
+        else several.push({ users, thing: name, database: true, because: (reused) => `${file} changes ${name} (named in ${users.length} checks' code: checked once, ${reused ? 'on one already chosen' : 'on the most specific'})` });
+      }
+      if (mapped.length) continue;
+      const space = workspaceOf({ words: wordsOf(file) }, workspaces) ?? workspaceOf({ words: touched.flatMap(wordsOf) }, workspaces);
+      const listed = touched.length ? `${touched.slice(0, 6).join(', ')}${touched.length > 6 ? ', …' : ''}` : 'no public table or function';
+      choose(space?.check ?? general, `${file} changes ${listed}, which no check's code names: ${space ? `${space.name}'s check` : 'the general check'}`);
+      continue;
+    }
+    const users = [...(map.owners.get(file) ?? [])];
+    if (users.length === 1) { choose(users[0], `${file} (loaded only here)`); continue; }
+    if (users.length > 1) {
+      several.push({ users, thing: file, database: false, because: (reused) => `${file} (used by ${users.length} checks: checked once, ${reused ? 'on one already chosen' : 'on the most specific'})` });
+      continue;
+    }
+    if (couldReachScreens(file)) {
+      const space = workspaceOf({ path: file }, workspaces);
+      choose(space?.check ?? general, `${file} (in no check's map: ${space ? `${space.name}'s check` : 'the general check'})`);
+      continue;
+    }
+    quiet.push(file);
   }
-  if (chosen.size === map.checks.length) return every('the change reaches every screen check');
-  return { all: false, checks: [...chosen].sort(), reason: chosen.size ? 'the screen map' : 'no screen check loads these files' };
+  // Fewest users first, so a narrow file's choice can cover the wider ones after it.
+  for (const item of several.sort((a, b) => a.users.length - b.users.length || a.thing.localeCompare(b.thing))) {
+    const covered = item.users.filter((check) => chosen.has(check));
+    if (covered.length) choose(mostSpecific(covered, item.thing, map, item), item.because(true));
+    else choose(mostSpecific(item.users, item.thing, map, item), item.because(false));
+  }
+  const missing = [...chosen.keys()].find((check) => !known.has(check));
+  if (missing) return every(`${missing}, which this map names, is not a screen check`);
+  if (chosen.size && chosen.size === map.checks.length) return every('the change reaches every screen check');
+  const checks = [...chosen.keys()].sort();
+  const why = checks.map((check) => `${check}: ${chosen.get(check).join('; ')}`);
+  if (quiet.length) why.push(`no check loads ${quiet.length === 1 ? quiet[0] : `${quiet.length} other changed files (${quiet.slice(0, 3).join(', ')}${quiet.length > 3 ? ', …' : ''})`}`);
+  const reason = checks.length ? `each changed file checked once: ${checks.length} screen check${checks.length === 1 ? '' : 's'}` : 'no screen check loads these files';
+  return { all: false, checks, reason, why };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   const map = await buildScreenMap();
   const choice = chooseScreenChecks(process.argv.slice(2), map);
   console.log(choice.all ? `all ${choice.checks.length} screen checks: ${choice.reason}` : `${choice.checks.length} screen checks (${choice.reason}): ${choice.checks.join(', ')}`);
+  for (const line of choice.why) console.log(`  ${line}`);
 }

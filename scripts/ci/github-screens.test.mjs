@@ -6,13 +6,14 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { changedFiles, chooseForGitHub, CHOOSER, describe as say, outputLines, RENDERED_INPUTS } from './github-screens.mjs';
+import { changedFiles, chooseForGitHub, describe as say, outputLines, RENDERED_INPUTS } from './github-screens.mjs';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const BEFORE = 'a'.repeat(40);
 const AFTER = 'b'.repeat(40);
-const ALL = ['a.mjs', 'b.mjs', 'c.mjs'];
-const MAP = { checks: ALL, owners: new Map([['src/pages/A.tsx', ['a.mjs']], ['api/x.ts', ['b.mjs']], ['src/pages/B.tsx', ['a.mjs', 'b.mjs']]]) };
+// The made-up checks, with the representatives the real rule names (scripts/product/screen-map.mjs AREAS and GENERAL).
+const ALL = ['a.mjs', 'b.mjs', 'c.mjs', 'home.mjs', 'shell.mjs', 'standard-controls.mjs'];
+const MAP = { checks: ALL, owners: new Map([['src/pages/A.tsx', ['a.mjs']], ['api/x.ts', ['b.mjs']], ['src/pages/B.tsx', ['a.mjs', 'b.mjs']], ['src/pages/C.tsx', ['c.mjs']]]) };
 
 /** A fake git: `answers` maps the joined arguments to { ok, out }; anything else fails. Records every call. */
 function fakeGit(answers = {}) {
@@ -109,28 +110,36 @@ describe('chooseForGitHub', () => {
     expect((await choose([])).reason).toBe('the diff is empty');
   });
 
-  it('runs only the checks the screen map gives', async () => {
-    expect(await choose(['src/pages/A.tsx', 'docs/a.md'])).toMatchObject({ screens: 'some', checks: ['a.mjs'], rendered: false, built: 1 });
+  it('runs only the screens the change edits, each changed file once, and says why', async () => {
+    const one = await choose(['src/pages/A.tsx', 'docs/a.md']);
+    expect(one).toMatchObject({ screens: 'some', checks: ['a.mjs'], rendered: false, built: 1 });
+    expect(one.why).toEqual(['a.mjs: src/pages/A.tsx (loaded only here)']);
     expect(await choose(['api/x.ts', 'src/pages/A.tsx'])).toMatchObject({ screens: 'some', checks: ['a.mjs', 'b.mjs'] });
+    // A file two checks load runs once, on a check this change already runs when there is one.
+    expect(await choose(['src/pages/B.tsx', 'src/pages/A.tsx'])).toMatchObject({ screens: 'some', checks: ['a.mjs'] });
+    expect((await choose(['src/pages/B.tsx'])).checks).toHaveLength(1);
   });
 
   it('runs none for server code no check loads', async () => {
-    expect(await choose(['api/unrelated.ts', 'scripts/fleet/x.mjs'])).toMatchObject({ screens: 'none', checks: [], built: 1, reason: 'no screen check loads these files' });
+    const none = await choose(['api/unrelated.ts', 'scripts/fleet/x.mjs']);
+    expect(none).toMatchObject({ screens: 'none', checks: [], built: 1, reason: 'no screen check loads these files' });
+    expect(none.why).toEqual(['no check loads 2 other changed files (api/unrelated.ts, scripts/fleet/x.mjs)']);
   });
 
-  it('runs all for shared code, a file outside the map, a map that could not be built, or every check reached', async () => {
-    expect(await choose(['src/components/ui/standard/Button.tsx'])).toMatchObject({ screens: 'all', checks: ALL, rendered: true });
-    expect(await choose(['src/pages/New.tsx'])).toMatchObject({ screens: 'all', reason: 'src/pages/New.tsx is outside the screen map' });
+  it('runs shared code once, on its representative, and a file outside the map on its workspace\'s check', async () => {
+    expect(await choose(['src/components/ui/standard/Button.tsx'])).toMatchObject({ screens: 'some', checks: ['standard-controls.mjs'], rendered: true });
+    expect(await choose(['src/components/layout/Sidebar.tsx', 'src/lib/access/pages.ts', 'package.json'])).toMatchObject({ screens: 'some', checks: ['shell.mjs'] });
+    // How GitHub chooses is the screen runners' area; the workflow file itself reaches no screen.
+    expect(await choose(['scripts/ci/github-screens.mjs'])).toMatchObject({ screens: 'some', checks: ['standard-controls.mjs'] });
+    expect(await choose(['.github/workflows/ci.yml'])).toMatchObject({ screens: 'none', built: 0 });
+    expect(await choose(['src/pages/New.tsx'])).toMatchObject({ screens: 'some', checks: ['home.mjs'] });
+  });
+
+  it('runs all when the map could not be built or the change reaches every check', async () => {
     expect(await choose(['src/pages/A.tsx'], { map: { checks: ALL, error: 'the screen map could not be built: x' } }))
-      .toMatchObject({ screens: 'all', reason: 'the screen map could not be built: x' });
-    const reachesAll = { checks: ['a.mjs', 'b.mjs'], owners: MAP.owners };
-    expect(await choose(['src/pages/B.tsx'], { map: reachesAll })).toMatchObject({ screens: 'all', checks: ALL });
-  });
-
-  it('runs all when the change is to how GitHub chooses', async () => {
-    for (const file of CHOOSER) {
-      expect(await choose([file, 'docs/a.md'])).toMatchObject({ screens: 'all', checks: ALL, rendered: true, built: 0, reason: `${file} decides what GitHub checks` });
-    }
+      .toMatchObject({ screens: 'all', checks: ALL, rendered: true, reason: 'the screen map could not be built: x' });
+    const small = { checks: ['a.mjs', 'b.mjs'], owners: MAP.owners };
+    expect(await choose(['src/pages/A.tsx', 'api/x.ts'], { map: small })).toMatchObject({ screens: 'all', checks: ALL, reason: 'the change reaches every screen check' });
   });
 
   it('runs all when there is no diff to read', async () => {
@@ -156,13 +165,13 @@ describe('what GitHub is given', () => {
     expect(outputLines({ screens: 'none', checks: [], rendered: false })).toEqual(['screens=none', 'checks=', 'rendered=false']);
     expect(say({ screens: 'some', checks: ['a.mjs'], rendered: false, reason: 'the screen map' }))
       .toBe('1 screen check: a.mjs (the screen map); design-standard preview check: not reached.');
-    expect(say({ screens: 'all', checks: ALL, rendered: true, reason: 'x' })).toBe('all 3 screen checks (x); design-standard preview check: runs.');
+    expect(say({ screens: 'all', checks: ALL, rendered: true, reason: 'x' })).toBe('all 6 screen checks (x); design-standard preview check: runs.');
   });
 
   it('wires the workflow to the choice: nightly and manual runs of all, the browser only when something runs', () => {
     const ci = readFileSync(join(REPO, '.github/workflows/ci.yml'), 'utf8');
     const rendered = ci.slice(ci.indexOf('\n  rendered:'));
-    expect(ci).toMatch(/schedule:\n\s+- cron: '0 23 \* \* \*'/);
+    expect(ci).toMatch(/schedule:\n\s+- cron: '0 21 \* \* \*'/);
     expect(ci).toMatch(/\n  workflow_dispatch:/);
     expect(rendered).toMatch(/fetch-depth: 2/);
     expect(rendered).toMatch(/id: choose\n\s+run: node scripts\/ci\/github-screens\.mjs/);

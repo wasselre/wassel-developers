@@ -1,16 +1,18 @@
 # The checks of a commit, in Google Cloud instead of on a person's computer (docs/deployment.md, "Checks in Cloud
 # Build"), as the service account `checks`, which can write its build logs and nothing else: no secret, no deploy, no
 # database. A branch pushed for checks never deploys. Two triggers run this file, each with its own GitHub check:
-#   - wassel-developers-checks on fullcheck/ branches (_SCOPE=full; a locked release, the nightly run on main):
-#     the same checks as `node scripts/verify.mjs --full`, with cloudbuild/screens.yaml (trigger
+#   - wassel-developers-checks on fullcheck/ branches (_SCOPE=full; a locked release, the paused nightly run on main):
+#     the same checks as `node scripts/verify.mjs --full` but the screen checks, with cloudbuild/screens.yaml (trigger
 #     wassel-developers-screens) on a second machine;
 #   - wassel-developers-ship-checks on ship/ branches (_SCOPE=diff; scripts/ship.mjs --cloud): what verify.mjs runs for
-#     the commit's diff against main, and only the screen checks that diff reaches (`verify.mjs --screens`,
-#     scripts/product/screen-map.mjs), with cloudbuild/screens.yaml (trigger wassel-developers-ship-screens).
+#     the commit's diff against main, with cloudbuild/screens.yaml (trigger wassel-developers-ship-screens).
+# On a ship/ or fullcheck/ branch the screen checks are only those the commit's diff against main edits (owner
+# decision, 7 Dec 2026: `verify.mjs --screens`, scripts/product/screen-map.mjs, which prints which file chose which
+# check); on main or in a hand run, every one. GitHub runs every one once a day (.github/workflows/ci.yml).
 # Here verify.mjs runs every check of its scope but the screen checks, and scripts/ci/screens.mjs runs part 1 of the
-# screen checks (scripts/product/rendered/*.mjs) through the same runner, several at a time; screens.yaml runs part 2.
-# All on the repo's made-up project (.env.example, as every session's .env.local). Nothing is skipped or loosened;
-# both steps here and both builds must pass.
+# chosen screen checks (scripts/product/rendered/*.mjs) through the same runner, several at a time; screens.yaml runs
+# part 2. All on the repo's made-up project (.env.example, as every session's .env.local). Nothing is loosened; both
+# steps here and both builds must pass.
 #
 #   gcloud builds submit --region=me-central2 --project=wassel-ksa-shared --config=cloudbuild/checks.yaml \
 #     --service-account=projects/wassel-ksa-shared/serviceAccounts/checks@wassel-ksa-shared.iam.gserviceaccount.com
@@ -87,10 +89,13 @@ steps:
     args:
       - -cu
       - |
-        # Part 1 of the screen checks, fewer at once than part 2: verify.mjs shares this machine. A ship's diff runs only
-        # the checks it reaches (verify.mjs --screens: scripts/product/screen-map.mjs; shared code runs them all).
+        # Part 1 of the screen checks, fewer at once than part 2: verify.mjs shares this machine. A ship's diff and a
+        # locked release's fullcheck/ branch run only the checks their diff edits (verify.mjs --screens:
+        # scripts/product/screen-map.mjs, each changed file once); main (the paused nightly) and a hand run, every one.
         only=""
-        if [ "$_SCOPE" = diff ]; then
+        choose=no
+        case "$_SCOPE:$BRANCH_NAME" in diff:*|full:fullcheck/*) choose=yes;; esac
+        if [ "$$choose" = yes ]; then
           # A failed --screens fails this step: it never counts as "no screen checks".
           if ! checks=$$(node scripts/verify.mjs --screens); then echo "verify.mjs --screens failed"; echo 1 > /workspace/.screens-exit; exit 0; fi
           if [ -z "$$checks" ]; then

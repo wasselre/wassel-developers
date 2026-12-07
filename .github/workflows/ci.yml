@@ -4,10 +4,11 @@ on:
   push:
     branches: [main]
   pull_request:
-  # Every screen check, nightly on main and when started by hand (Actions → Independent foundation → Run workflow).
-  # Pushes and pull requests run only the screen checks their diff reaches (the rendered job below).
+  # Every screen check once a day at 12 am Riyadh (21:00 UTC; GitHub runs schedules on main only) and when started by
+  # hand (Actions → Independent foundation → Run workflow). An extra check: nothing waits for it, and a failure here
+  # reports, never holds main. Pushes and pull requests run only the screens their diff edits (the rendered job below).
   schedule:
-    - cron: '0 23 * * *'
+    - cron: '0 21 * * *'
   workflow_dispatch:
 permissions:
   contents: read
@@ -88,12 +89,13 @@ jobs:
   # The rendered checks run in their own job (issue #23): about 2.5 hours one after another, and while one of them
   # fails, every step after it in the same job was skipped, so the unit tests, typecheck, build and database tests
   # above stopped running. They now finish on their own in the checks job, and this job reports the screens apart.
-  # Owner, 7 Dec 2026: only the screen checks a change reaches. Running all of them on every push cost about 43,000
-  # GitHub minutes in November. scripts/ci/github-screens.mjs chooses from the diff with the same screen map as
-  # verify.mjs and the cloud ship checks: shared code runs all, docs, tests and the build files run none. A forced push,
-  # a diff that cannot be read, the nightly run and a run started by hand run all. A push whose pending run a newer push
-  # replaced (concurrency above) is covered by the next nightly run, and every ship already ran its diff's screen
-  # checks in Google Cloud before it reached main.
+  # Owner decision, 7 Dec 2026: only the screens whose code a change edits, each changed file checked once (shared code
+  # on one representative screen, a migration on the screens its tables and functions touch). Running all of them on
+  # every push cost about 43,000 GitHub minutes in November. scripts/ci/github-screens.mjs chooses from the diff with the
+  # same rule as verify.mjs and the cloud checks (scripts/product/screen-map.mjs) and prints which file chose which
+  # check; docs, tests and the build files run none. A forced push, a diff that cannot be read, the nightly run and a
+  # run started by hand run all. A push whose pending run a newer push replaced (concurrency above) is covered by the
+  # next nightly run, and every ship already ran its diff's screen checks in Google Cloud before it reached main.
   rendered:
     runs-on: ubuntu-latest
     env:

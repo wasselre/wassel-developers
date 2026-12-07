@@ -7,11 +7,13 @@
 //   --screens      prints the screen checks this run would run, comma-separated on one line (empty: none), and why on
 //                  stderr, and runs nothing (the cloud checks of a ship run exactly those).
 //
-// The screen checks (scripts/product/rendered/*.mjs) run when the diff reaches them, and only those it reaches:
-// scripts/product/screen-map.mjs follows each check's preview pages, its Vite configuration and the paths it names
-// through their imports. Shared code (the standard components, src/index.css, the layout, the router, access, the
-// runners, Vite and package settings), a file no check loads outside api/, supabase/, server/ and scripts/, or a map
-// that cannot be built runs them all; docs, tests and the build files run none; --full runs all.
+// The screen checks (scripts/product/rendered/*.mjs): only the screens whose code the diff edits, each changed file
+// checked once (owner decision, 7 Dec 2026; scripts/product/screen-map.mjs says the whole rule). A file one check loads
+// runs that check; a file several load runs once, on one of them; shared code (the standard controls and tokens, the
+// shell and router, access, the runners, Vite and package settings) runs its area's one check; a migration runs the
+// checks whose code names its tables and functions, each once, else its workspace's check. Docs, tests and the build
+// files run none. All of them run with --full, with no merge base, or when the map cannot be built; GitHub runs all of
+// them once a day as well. The choice is printed with which file chose which check.
 //   VERIFY_TEST_WORKERS=n  test workers (default below); the cloud checks' larger machine sets it.
 //
 // Fast mode runs in parallel and only what the diff against origin/main can
@@ -21,7 +23,8 @@
 // types, session-tool tests and dependency audits run only when their files
 // changed. There is no local `vite build`: Cloud Build builds every push to main, and a
 // failed build never replaces the live production deployment. scripts/ship.mjs --cloud runs these same checks for the
-// diff in Google Cloud, and a locked release's --cloud runs --full there (cloudbuild/checks.yaml, docs/deployment.md).
+// diff in Google Cloud, and a locked release's --cloud runs --full there with the screen checks its diff edits
+// (cloudbuild/checks.yaml, docs/deployment.md).
 import { spawn, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -98,12 +101,16 @@ if (process.argv.includes('--screens')) {
   const runs = tasks.some(t => t[0] === 'design screens');
   const names = !runs ? [] : screenChoice.all ? readdirSync('scripts/product/rendered').filter(name => name.endsWith('.mjs')).sort() : screenChoice.checks;
   console.error(`screen checks: ${!runs ? (skipped.includes('design screens') ? 'skipped (--skip)' : `none (${screenChoice.reason})`) : `${screenChoice.all ? 'all ' : ''}${names.length} (${screenChoice.reason})`}`);
+  for (const line of screenChoice.why ?? []) console.error(`  ${line}`);
   console.log(names.join(','));
   process.exit(0);
 }
 
 console.log(`${full ? 'Full' : 'Fast'} checks against ${base ? base.slice(0, 12) : 'no merge base (running everything)'}: ${tasks.map(t => t[0]).join(', ')}${skipped.length ? ` (skipped here: ${skipped.join(', ')})` : ''}`);
-if (!full && screenChoice) console.log(`Screen checks: ${screenChoice.all ? `all (${screenChoice.reason})` : screenChoice.checks.length ? `${screenChoice.checks.join(', ')} (${screenChoice.reason})` : `none (${screenChoice.reason})`}${skipped.includes('design screens') ? ', skipped here' : ''}.`);
+if (!full && screenChoice) {
+  console.log(`Screen checks: ${screenChoice.all ? `all (${screenChoice.reason})` : screenChoice.checks.length ? `${screenChoice.checks.join(', ')} (${screenChoice.reason})` : `none (${screenChoice.reason})`}${skipped.includes('design screens') ? ', skipped here' : ''}.`);
+  for (const line of screenChoice.why ?? []) console.log(`  ${line}`);
+}
 const started = Date.now();
 const results = await Promise.all(tasks.map(([name, command]) => new Promise(done => {
   const t0 = Date.now();

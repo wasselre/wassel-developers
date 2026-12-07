@@ -57,8 +57,8 @@ Dammam has no free build minutes.
 - `Vercel – …` statuses: leftovers from the cancelled Vercel setup, safe to ignore. They stop once the Vercel GitHub app is removed from the `wasselre` account.
 - GitHub Actions (`checks`, `rendered`, workflow `.github/workflows/ci.yml`): switched off on 6 Dec 2026 (the account's Actions billing), on again since 7 Dec.
   - `checks` runs on every push to main and every pull request.
-  - `rendered` runs only the screen checks the change reaches (owner, 7 Dec: all of them on every push cost about 43,000 GitHub minutes in November). `scripts/ci/github-screens.mjs` chooses them with the same screen map as `verify.mjs` and the cloud ship checks: shared code runs all, docs, tests and the build files run none, and the job's first step says which and why. Without Playwright when none are chosen.
-  - All of them run nightly at 23:00 UTC (02:00 Riyadh), when started by hand (Actions → Independent foundation → Run workflow), after a forced push, when the diff cannot be read, and when `ci.yml` or the chooser itself changes. The nightly run skips `checks`.
+  - `rendered` runs only the screen checks for the screens the change edits (owner decision, 7 Dec 2026, "Which screen checks run" below; all of them on every push cost about 43,000 GitHub minutes in November). `scripts/ci/github-screens.mjs` chooses them by the same rule as `verify.mjs` and the cloud checks, and its first step prints which file chose which check. It installs no browser when none are chosen.
+  - All 62 run once a day at 12 am Riyadh (21:00 UTC, on main), when started by hand (Actions → Independent foundation → Run workflow), after a forced push, and when the diff cannot be read. The nightly run is an extra check: nothing waits for it, and a failure there is reported, it never holds main or a release. It skips `checks`.
 
 **HQ redeploys on shared files.** `hq-main` also starts when `package.json`, `package-lock.json` or the shared
 `server/` files change. So a dependency update for the app restarts and rebuilds hq.wassel.re too, even with no HQ
@@ -83,21 +83,40 @@ me-central2, as the service account `checks` (writes its build logs, nothing els
 | What | Branch | Triggers (GitHub check names end in `(wassel-ksa-shared)`) | Scope |
 | --- | --- | --- | --- |
 | `node scripts/ship.mjs --cloud` | `ship/<agent>-<sha>-<random>` | `wassel-developers-ship-checks`, `wassel-developers-ship-screens` | the diff's checks |
-| `node scripts/fleet/release-test.mjs --cloud` | `fullcheck/<agent>-<sha>-<random>` | `wassel-developers-checks`, `wassel-developers-screens` | full |
-| Nightly, 02:00 Riyadh | `main` | the same two full triggers, started by Cloud Scheduler | full |
+| `node scripts/fleet/release-test.mjs --cloud` | `fullcheck/<agent>-<sha>-<random>` | `wassel-developers-checks`, `wassel-developers-screens` | full, with the screen checks its diff edits |
+| Nightly, 02:00 Riyadh (paused; every screen check now runs nightly on GitHub instead) | `main` | the same two full triggers, started by Cloud Scheduler | full, every screen check |
 
 - **The diff's checks** (`_SCOPE=diff`) are what `node scripts/verify.mjs` runs for the commit's diff against main,
-  with only the screen checks that diff reaches (`verify.mjs --screens`, `scripts/product/screen-map.mjs`: each
-  check's preview pages, its own Vite configuration and the files it names by path, followed through their imports).
-  Shared code (the standard components, `src/index.css`, the layout, the router, access, the screen runners, Vite and
-  package settings), a file no check loads anywhere but `api/`, `supabase/`, `server/` and `scripts/` (where the map
-  decides: such code reaches a screen only through what the map follows), or a map that cannot be built runs them all.
-  Tests, `docs/`, top-level Markdown, `cloudbuild/`, `.github/`, `worker/`, `runner/`, `control/` and `infra/` run
-  none. Nothing is dropped to save money; a path a check builds from a variable at run time cannot be seen, so a check
-  names the files it reads in quotes. Over the week to 6 Dec 2026, 112 of 192 main commits reached no screen check, 40
-  some and 40 all (2,625 check runs instead of 11,712). **The full checks**
-  (`_SCOPE=full`) are `node scripts/verify.mjs --full`. Both run on the repo's made-up project (`.env.example`, never
-  a real company's values). A diff's pass has its own check names and never counts for a release.
+  with only the screen checks for the screens that diff edits (`verify.mjs --screens`; "Which screen checks run"
+  below). **The full checks** (`_SCOPE=full`) are every check of `node scripts/verify.mjs --full` but the screen
+  checks; on a release's `fullcheck/` branch the screen checks are again only those its diff against main edits, and
+  on main or in a hand run every one. Both run on the repo's made-up project (`.env.example`, never a real company's
+  values). A diff's pass has its own check names and never counts for a release.
+- **Which screen checks run (owner decision, 7 Dec 2026).** In the owner's words: "It should only review screens where
+  the code was edited. If there is a button which is used across different screens, it doesn't mean it needs to review
+  all of the screens. Just one time is enough. Even if there is a database change ... It should follow the same rule:
+  only the screen it touches." And: "12 am is just an additional full check." This decides only which checks run; no
+  check's own assertions change. It holds for `verify.mjs`, `ship.mjs --cloud`, `release-test.mjs --cloud` and GitHub
+  (`scripts/product/screen-map.mjs`, `chooseScreenChecks`). Each changed file is checked once:
+  - a file one check loads runs that check; a file several checks load runs once, on one of them (one this change
+    already runs, else the most specific);
+  - shared code runs once, on its area's check: the standard controls and design tokens on `standard-controls.mjs`
+    (it renders the shared menu and the list's filter row), the shell, router, access helpers and the build and package
+    settings on `shell.mjs` (the real header, sidebar and every workspace's sections), the screen runners and the map on
+    `standard-controls.mjs`. The design-standard preview check (`check-design-rendered.mjs`) still runs when the
+    standard controls change;
+  - a migration runs, once each, the checks whose code names a public table, view or function it creates, alters,
+    drops or writes rows to; a migration none of whose names a check's code names runs its workspace's check (from its
+    file name, then the names it touches; `WORKSPACES`), or `home.mjs`. The screen checks run on built-in sample data,
+    never a database, so this shows the screens still draw; the migration itself is checked by the database tests,
+    the chain check and the test company's apply;
+  - a page or module in `src/` no check loads runs its workspace's check, or `home.mjs`; server code no check loads,
+    tests, `docs/`, top-level Markdown, `cloudbuild/`, `.github/`, `worker/`, `runner/`, `control/` and `infra/` run
+    none.
+  All 62 run only with `verify.mjs --full` on a computer, when there is no diff to read, when the map cannot be built,
+  and once a day on GitHub. Every run prints which file chose which check, and why. Over the 20 pushes to main before
+  7 Dec 09:00 Riyadh it chooses 22 check runs in all (3 pushes none, 13 one, 3 two, 1 three), where the earlier rule
+  chose 196 (all 62 for 2 of them, 5 to 7 for most) and GitHub ran 1,240.
 - **Two machines:** `cloudbuild/checks.yaml` runs verify.mjs with every check but the screen checks, and part 1 of the
   screen checks five at a time; `cloudbuild/screens.yaml` runs part 2 seven at a time (`scripts/ci/screens.mjs
   --shard`: every file in `scripts/product/rendered/` once, split by measured time; legal.mjs as its phone and computer

@@ -1,8 +1,8 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { buildScreenMap, chooseScreenChecks, mayReachScreens } from './screen-map.mjs';
+import { AREAS, buildScreenMap, chooseScreenChecks, GENERAL, mayReachScreens, migrationNames, SHARED, workspaceOf, WORKSPACES } from './screen-map.mjs';
 
 // A made-up repository: two checks, each opening its own preview page, with one module both pages share.
 const root = mkdtempSync(join(tmpdir(), 'screen-map-test-'));
@@ -19,8 +19,8 @@ write('src/alpha/tokens.css', ':root { --a: 1px; }\n');
 write('src/beta/preview.tsx', "import { shared } from '../common/shared';\nimport text from './words.txt?raw';\nimport { render } from '../../api/_lib/site/render';\nconst pages = import.meta.glob('./pages/*.tsx');\nexport { shared, text, pages, render };\n");
 write('src/beta/words.txt', 'words\n');
 write('src/beta/pages/One.tsx', 'export default 1;\n');
-write('src/beta/late.ts', 'export const late = 1;\n');
-write('src/common/shared.ts', "export const shared = 'shared';\n");
+write('src/beta/late.ts', "export const late = 1;\nexport const rows = (db) => db.rpc('app_beta_rows');\n");
+write('src/common/shared.ts', "export const shared = 'shared';\nexport const read = (db) => db.from('app_common_rows');\n");
 write('src/alpha/preview.test.tsx', 'export {};\n');
 // alpha starts Vite with its own configuration, which imports a helper and swaps in a fake (that imports a module).
 write('src/dev/alphaServer.mjs', "export const CONFIG = 'src/dev/screens/alpha/vite.config.mjs';\n");
@@ -59,33 +59,69 @@ describe('screen map: the screen checks a change reaches', async () => {
     expect(owners('api/_lib/site/render.ts')).toEqual(['beta.mjs']);
   });
 
-  it('runs only the checks whose map holds a changed file', () => {
-    expect(chooseScreenChecks(['src/alpha/tokens.css'], map)).toEqual({ all: false, checks: ['alpha.mjs'], reason: 'the screen map' });
-    expect(chooseScreenChecks(['scripts/product/rendered/beta.mjs'], map).checks).toEqual(['beta.mjs']);
+  // The made-up repository's own areas and workspaces (the real ones name real checks: tested below).
+  const options = {
+    areas: [{ area: 'the made-up shared area', check: 'alpha.mjs', match: ['src/shared-area/', 'tokens.config'] }],
+    workspaces: [{ name: 'Beta', check: 'beta.mjs', paths: ['src/beta/'], words: ['beta'] }],
+    general: 'alpha.mjs',
+  };
+  const choose = (files, extra = {}) => chooseScreenChecks(files, map, { ...options, ...extra });
+
+  it('runs only the checks that load a changed file, and says which file chose which', () => {
+    expect(choose(['src/alpha/tokens.css'])).toEqual({ all: false, checks: ['alpha.mjs'], reason: 'each changed file checked once: 1 screen check', why: ['alpha.mjs: src/alpha/tokens.css (loaded only here)'] });
+    expect(choose(['src/beta/words.txt', 'src/beta/late.ts', 'docs/x.md'])).toMatchObject({ all: false, checks: ['beta.mjs'], why: ['beta.mjs: src/beta/words.txt (loaded only here); src/beta/late.ts (loaded only here)'] });
   });
 
   it('runs none for files no screen loads: docs, tests, build files, worker, infra, and server code no check imports', () => {
-    expect(chooseScreenChecks(['docs/x.md', 'README.md', 'src/alpha/preview.test.tsx', 'api/unused.ts', 'supabase/migrations/1.sql', 'scripts/fleet/x.mjs', 'infra/x/fly.toml', 'worker/src/x.ts', 'cloudbuild/checks.yaml'], map))
-      .toEqual({ all: false, checks: [], reason: 'no screen check loads these files' });
+    expect(choose(['docs/x.md', 'README.md', 'src/alpha/preview.test.tsx', 'cloudbuild/x.yaml', '.github/x.yml', 'worker/src/x.ts', 'infra/x', 'api/unused.ts', 'scripts/fleet/x.mjs']))
+      .toEqual({ all: false, checks: [], reason: 'no screen check loads these files', why: ['no check loads 2 other changed files (api/unused.ts, scripts/fleet/x.mjs)'] });
   });
 
   it('runs the checks that load server code or configuration (RV-SM-1)', () => {
-    expect(chooseScreenChecks(['api/_lib/site/render.ts'], map)).toEqual({ all: false, checks: ['beta.mjs'], reason: 'the screen map' });
-    expect(chooseScreenChecks(['config/beta.json'], map).checks).toEqual(['beta.mjs']);
-    expect(chooseScreenChecks(['src/dev/screens/alpha/fakeWho.ts'], map).checks).toEqual(['alpha.mjs']);
-    // Configuration no check names is unknown: all run.
-    expect(chooseScreenChecks(['config/unused.json'], map)).toMatchObject({ all: true, reason: 'config/unused.json is outside the screen map' });
-    expect(chooseScreenChecks(['newfolder/x.ts'], map).all).toBe(true);
+    expect(choose(['api/_lib/site/render.ts'])).toMatchObject({ all: false, checks: ['beta.mjs'] });
+    expect(choose(['config/beta.json'])).toMatchObject({ all: false, checks: ['beta.mjs'] });
   });
 
-  it('runs all when a change is shared, outside the map, reaches every check, or nothing can be read', () => {
-    expect(chooseScreenChecks(['src/components/ui/standard/Field.tsx'], map)).toMatchObject({ all: true, checks: ['alpha.mjs', 'beta.mjs'] });
-    expect(chooseScreenChecks(['src/index.css'], map).all).toBe(true);
-    expect(chooseScreenChecks(['src/alpha/unused.ts'], map)).toMatchObject({ all: true, reason: 'src/alpha/unused.ts is outside the screen map' });
-    expect(chooseScreenChecks(['public/brand/a.png'], map).all).toBe(true);
-    expect(chooseScreenChecks(['src/common/shared.ts'], map).all).toBe(true);
-    expect(chooseScreenChecks(null, map)).toMatchObject({ all: true, reason: 'there is no diff to read' });
+  it('checks a file several screens load once (owner decision, 7 Dec 2026), on a check the change already runs when there is one', () => {
+    const once = choose(['src/common/shared.ts']);
+    expect(once.checks).toHaveLength(1);
+    expect(once.why[0]).toMatch(/src\/common\/shared\.ts \(used by 2 checks: checked once, on the most specific\)/);
+    expect(choose(['src/common/shared.ts', 'src/beta/words.txt'])).toMatchObject({ checks: ['beta.mjs'], why: ['beta.mjs: src/beta/words.txt (loaded only here); src/common/shared.ts (used by 2 checks: checked once, on one already chosen)'] });
+    expect(choose(['src/common/shared.ts', 'src/alpha/tokens.css']).checks).toEqual(['alpha.mjs']);
+  });
+
+  it('checks shared code once, on its area\'s check, and a file no check loads on its workspace\'s check (owner decision, 7 Dec 2026)', () => {
+    expect(choose(['src/shared-area/Button.tsx', 'tokens.config.js'])).toMatchObject({ all: false, checks: ['alpha.mjs'], why: ['alpha.mjs: src/shared-area/Button.tsx (the made-up shared area: shared, checked once here); tokens.config.js (the made-up shared area: shared, checked once here)'] });
+    expect(choose(['src/beta/unused.ts'])).toMatchObject({ checks: ['beta.mjs'], why: ["beta.mjs: src/beta/unused.ts (in no check's map: Beta's check)"] });
+    expect(choose(['config/unused.json'])).toMatchObject({ checks: ['alpha.mjs'], why: ["alpha.mjs: config/unused.json (in no check's map: the general check)"] });
+    expect(choose(['public/brand/a.png', 'newfolder/x.ts']).checks).toEqual(['alpha.mjs']);
+  });
+
+  it('runs all only when nothing can be read, a representative is not a check, or every check is reached', () => {
+    expect(choose(null)).toMatchObject({ all: true, checks: ['alpha.mjs', 'beta.mjs'], reason: 'there is no diff to read' });
     expect(chooseScreenChecks(['docs/x.md'], { checks: ['alpha.mjs', 'beta.mjs'], error: 'broken' })).toMatchObject({ all: true, reason: 'broken' });
+    expect(choose(['src/shared-area/x.ts'], { areas: [{ area: 'gone', check: 'renamed.mjs', match: ['src/shared-area/'] }] }))
+      .toMatchObject({ all: true, reason: 'renamed.mjs, which this map names, is not a screen check' });
+    expect(choose(['src/alpha/tokens.css', 'src/beta/words.txt'])).toMatchObject({ all: true, reason: 'the change reaches every screen check' });
+  });
+
+  it('runs a migration on the checks whose code names its tables and functions, each once (owner decision, 7 Dec 2026)', () => {
+    const migration = 'supabase/migrations/20261207120000_beta_rows.sql';
+    const sql = { [migration]: 'create or replace function public.app_beta_rows() returns setof int language sql as $$ select 1 $$;\n' };
+    const read = (file) => { if (!(file in sql)) throw new Error('missing'); return sql[file]; };
+    expect(choose([migration], { read })).toMatchObject({ checks: ['beta.mjs'], why: [`beta.mjs: ${migration} changes app_beta_rows (only this check's code names it)`] });
+    // A table both checks name runs once.
+    sql[migration] = 'alter table public.app_common_rows add column x int;\n';
+    expect(choose([migration], { read }).checks).toHaveLength(1);
+    expect(choose([migration, 'src/beta/words.txt'], { read }).checks).toEqual(['beta.mjs']);
+    // No check names it: the workspace its file name says, else the general check.
+    sql[migration] = 'create table public.app_nobody (id int);\n';
+    expect(choose([migration], { read })).toMatchObject({ checks: ['beta.mjs'], why: [`beta.mjs: ${migration} changes app_nobody, which no check's code names: Beta's check`] });
+    const other = 'supabase/migrations/20261207130000_misc.sql';
+    sql[other] = 'create table app_private.secret (id int);\n';
+    expect(choose([other], { read })).toMatchObject({ checks: ['alpha.mjs'], why: [`alpha.mjs: ${other} changes no public table or function, which no check's code names: the general check`] });
+    // A migration that cannot be read: its file name decides.
+    expect(choose(['supabase/migrations/20261207140000_beta_gone.sql'], { read }).checks).toEqual(['beta.mjs']);
   });
 
   it('knows without the map when no changed file can reach a screen, and asks the map for anything else', () => {
@@ -103,5 +139,48 @@ describe('screen map: the screen checks a change reaches', async () => {
     rmSync(join(root, 'scripts/product/rendered/gamma.mjs'));
     expect(broken.error).toMatch(/gamma\.mjs names no preview page/);
     expect(chooseScreenChecks(['docs/x.md'], broken).all).toBe(true);
+  });
+});
+
+describe('a migration\'s tables and functions', () => {
+  it('reads what it creates, alters, drops or writes rows to, in the public schema only, leaving out comments and bodies', () => {
+    const sql = `
+      -- create table public.in_a_comment (id int);
+      /* alter table public.in_a_block (x int); */
+      create table if not exists public.app_things (id uuid primary key);
+      alter table only "public"."app_more" enable row level security;
+      create or replace function public.app_thing_save(p jsonb) returns void language plpgsql as $fn$
+      begin insert into public.app_inside_body values (1); update app_also_inside set x = 1; end $fn$;
+      create policy "readers see their things" on public.app_things for select using (true);
+      create trigger app_things_touch before insert or update on public.app_triggered for each row execute function app_private.touch();
+      create unique index if not exists app_things_key on public.app_indexed (id);
+      insert into app_permission_catalog (key, label) values ('things.view', 'create table fake (x int)');
+      update public.app_settings set value = '1' where key = 'x';
+      delete from only app_old_rows where true;
+      drop function if exists public.app_old_fn(uuid);
+      create or replace view app_things_view as select 1;
+      create table app_private.hidden (id int);
+      alter function auth.something() owner to postgres;
+    `;
+    expect(migrationNames(sql)).toEqual(['app_things', 'app_more', 'app_thing_save', 'app_triggered', 'app_indexed', 'app_permission_catalog', 'app_settings', 'app_old_rows', 'app_old_fn', 'app_things_view']);
+  });
+});
+
+describe('the real areas and workspaces', () => {
+  const real = readdirSync(join(dirname(new URL(import.meta.url).pathname), 'rendered')).filter((name) => name.endsWith('.mjs'));
+  it('each name a real screen check, and SHARED is every area\'s files', () => {
+    for (const { check } of [...AREAS, ...WORKSPACES]) expect(real).toContain(check);
+    expect(real).toContain(GENERAL);
+    expect(SHARED).toEqual(AREAS.flatMap(({ match }) => match));
+    // The shared standard controls run on the check that renders them; the shell, router and access on the shell.
+    expect(AREAS.find(({ match }) => match.includes('src/components/ui/standard/')).check).toBe('standard-controls.mjs');
+    expect(AREAS.find(({ match }) => match.includes('src/lib/access/')).check).toBe('shell.mjs');
+    expect(readFileSync(join(dirname(new URL(import.meta.url).pathname), 'rendered/standard-controls.mjs'), 'utf8')).toMatch(/shared/);
+  });
+  it('finds a workspace by path or by a migration\'s words', () => {
+    expect(workspaceOf({ path: 'src/pages/PropertyManagement/New.tsx' })?.check).toBe('property-buildings.mjs');
+    expect(workspaceOf({ words: ['pm', 'collections', 'urgency'] })?.check).toBe('property-buildings.mjs');
+    expect(workspaceOf({ words: ['google', 'ads', 'refusal'] })?.check).toBe('marketing.mjs');
+    expect(workspaceOf({ words: ['cron', 'history', 'trim'] })).toBeNull();
   });
 });

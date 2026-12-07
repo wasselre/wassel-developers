@@ -9,9 +9,12 @@
  *                                       [--cloud | --local] [--recheck]
  *   node scripts/fleet/release-test.mjs --clear-abandoned <lock commit>
  *
- *   1. rebases onto main and runs the full checks: on this computer (verify.mjs --full), or with --cloud in Google
- *      Cloud on that exact commit (scripts/ci/cloudCheck.mjs, a fullcheck/ branch) with the light local checks
- *      meanwhile; the default is CLOUD_CHECKS_BY_DEFAULT (scripts/ci/switches.mjs), off for now;
+ *   1. rebases onto main and runs the full checks: on this computer (verify.mjs --full, every screen check), or with
+ *      --cloud in Google Cloud on that exact commit (scripts/ci/cloudCheck.mjs, a fullcheck/ branch: every check of
+ *      verify.mjs --full but the screen checks, and of those only the ones the release's diff edits, owner decision
+ *      7 Dec 2026, cloudbuild/checks.yaml) with the light local checks meanwhile; the default is
+ *      CLOUD_CHECKS_BY_DEFAULT (scripts/ci/switches.mjs), off for now. Nothing waits for GitHub's nightly run of every
+ *      screen check;
  *   2. holds the release lock: this computer's and the shared one on GitHub (db-release/test), taken here once the
  *      checks passed, or already held by this session: by an earlier run of this command, or by
  *      `node scripts/session.mjs lock --shared yes`, whose token --token passes; a commit main gained meanwhile is

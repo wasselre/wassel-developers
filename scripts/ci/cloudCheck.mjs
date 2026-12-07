@@ -7,7 +7,8 @@
  * - 'diff' (ship): ship/<agent>-<sha12>-<random>, triggers wassel-developers-ship-checks and -ship-screens: what
  *   verify.mjs runs for the commit's diff against main, the screen checks only when the diff reaches them;
  * - 'full' (locked release): fullcheck/<agent>-<sha12>-<random>, triggers wassel-developers-checks and -screens: the
- *   same checks as verify.mjs --full.
+ *   same checks as verify.mjs --full but the screen checks, and of those only the ones the commit's diff against main
+ *   edits (owner decision, 7 Dec 2026; scripts/product/screen-map.mjs).
  * It pushes the commit to that temporary branch, waits for both results on exactly that commit, then deletes the
  * branch (the results stay on the commit). Stopped before both results are in (local checks failed, Ctrl-C), it also
  * cancels the branch's own builds still queued or running, so a dropped run does not hold the region's build CPUs ahead
@@ -62,7 +63,7 @@ export function cancelBuilds(branch, { expected = 2, attempts = 1, run = (cmd, a
 /** Each scope's branch prefix, GitHub checks and how long it takes. */
 export const SCOPES = {
   diff: { prefix: 'ship', names: DIFF_CHECKS, what: "the checks of this commit's diff run in Google Cloud (a few minutes; about 15 when the diff reaches the screen checks)" },
-  full: { prefix: 'fullcheck', names: FULL_CHECKS, what: 'the full checks run in Google Cloud on two machines (about 15 min)' },
+  full: { prefix: 'fullcheck', names: FULL_CHECKS, what: 'the full checks run in Google Cloud on two machines, with the screen checks this diff edits (about 6 minutes; about 15 when it edits a long one)' },
 };
 
 /**

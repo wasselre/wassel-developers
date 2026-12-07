@@ -157,9 +157,10 @@ export async function attachableRows(api: Pick<PmApi, 'portfolio' | 'leasing' | 
   const out: Choices = {};
   const name = (r: Row) => String((isAr ? r.name : r.name_en) || r.name || r.name_en || '—');
   await Promise.all([
-    api.portfolio({}).then((p) => { if (p.can.manage) out.unit = p.units.map((u) => ({ value: u.id, label: u.label, description: u.building ? String((isAr ? u.building.name : u.building.name_en) ?? u.building.name ?? '') : undefined })); }, () => undefined),
-    api.leasing({}).then((l) => { if (l.can.manage) out.lease = l.leases.map((x) => ({ value: String(x.id), label: String(x.number), description: x.unit ? String(x.unit) : undefined })); }, () => undefined),
-    api.parties({}).then((p) => { if (p.can.manage) out.party = p.parties.map((x) => ({ value: String(x.id), label: name(x), description: x.phone ? String(x.phone) : undefined })); }, () => undefined),
+    // Each list is read on its own; one that cannot be read (even one that throws at once) leaves the others usable.
+    Promise.resolve().then(() => api.portfolio({})).then((p) => { if (p.can.manage) out.unit = p.units.map((u) => ({ value: u.id, label: u.label, description: u.building ? String((isAr ? u.building.name : u.building.name_en) ?? u.building.name ?? '') : undefined })); }, () => undefined),
+    Promise.resolve().then(() => api.leasing({})).then((l) => { if (l.can.manage) out.lease = l.leases.map((x) => ({ value: String(x.id), label: String(x.number), description: x.unit ? String(x.unit) : undefined })); }, () => undefined),
+    Promise.resolve().then(() => api.parties({})).then((p) => { if (p.can.manage) out.party = p.parties.map((x) => ({ value: String(x.id), label: name(x), description: x.phone ? String(x.phone) : undefined })); }, () => undefined),
   ]);
   return out;
 }

@@ -1,5 +1,8 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { ActionsMenu, type ActionsMenuItem } from './ActionsMenu';
 import { Button } from './Button';
+import { StatusChip, type StatusTone } from './Chips';
+import { Num } from './Num';
 import { createPortal } from 'react-dom';
 import type { OverlayAction } from './Overlay';
 import { useNarrowScreen } from './responsive';
@@ -58,9 +61,65 @@ export function restoreTaskPageReturn(position: TaskPageReturn, root: ParentNode
   if (!target) fallback?.scrollIntoView?.({ block: 'nearest' });
   return document.activeElement === focus;
 }
+/** A status tag on the header row (P13.S1.1). */
+export interface TaskPageTag { key: string; label: string; tone?: StatusTone }
+
+/** An approved step-by-step task's steps (P13.K4): one compact row under the header. */
+export interface TaskPageSteps {
+  /** Names the row for screen readers («خطوات العقد»). */
+  label: string;
+  names: readonly string[];
+  /** The index of the step on screen. */
+  current: number;
+}
+
 interface Props {
   open?: boolean; title: string; children: ReactNode; onClose: () => void;
-  primary?: OverlayAction; secondary?: OverlayAction; closeBlocked?: boolean; resume?: TaskPageReturn | null;
+  /** The page's one main button: the save of a form, the main action of a record. */
+  primary?: OverlayAction;
+  /** The header's first button: the caller's own Back (a step back keeps the task and its draft). Without it the button
+   *  is Close. It is not the header's secondary button; that is `secondaryButton`. */
+  secondary?: OverlayAction;
+  closeBlocked?: boolean; resume?: TaskPageReturn | null;
+  /**
+   * P13.K4 (owner approved 7 Dec 2026): `form` for a create or edit page. On a computer its main button sits in a save
+   * bar fixed at the bottom of the screen while the form scrolls, and at the form's end once it is reached (L4.3).
+   * `record` (the default) keeps the main button on the header row (P13.S1.2). A phone always has the bottom bar.
+   */
+  layout?: 'record' | 'form';
+  /** P13.S1.5: the title is the record's name; its kind («وحدة», «مالية المالك») is this quiet label beside it. */
+  kind?: string;
+  /**
+   * P13.S1.1: at most three status tags on the header row; any more belong in the page's details card. A phone's header
+   * keeps the first only (P13.S9.2), so the details card holds every tag.
+   */
+  tags?: readonly TaskPageTag[];
+  /** P13.S1.2: the header row's one secondary button. On a phone it is the first item of the actions menu. */
+  secondaryButton?: OverlayAction;
+  /**
+   * P13.S1.2: every other page action, in one «إجراءات أخرى» menu at the end of the header row (in the bottom bar on a
+   * phone, P13.S9.2). A greyed item stays listed with its reason. Drawn only when it holds an item (P13.S1.8).
+   */
+  menu?: readonly ActionsMenuItem[];
+  /** P13.K4: the steps of a step-by-step task the owner approved (today: create a lease). Leave out everywhere else. */
+  steps?: TaskPageSteps;
+}
+
+const MAX_TAGS = 3;
+
+/** P13.K4: an approved wizard's steps in one compact row. A phone names only the current step; the rest are read aloud. */
+function TaskSteps({ steps }: { steps: TaskPageSteps }) {
+  return (
+    <ol className="standard-task-page__steps" aria-label={steps.label}>
+      {steps.names.map((name, index) => (
+        <li key={name} className={`standard-task-page__step${index < steps.current ? ' standard-task-page__step--done' : ''}`}
+          aria-current={index === steps.current ? 'step' : undefined}>
+          <span className="standard-task-page__step-marker" aria-hidden="true"><Num>{index + 1}</Num></span>
+          <span className="standard-task-page__step-name">{name}</span>
+        </li>
+      ))}
+    </ol>
+  );
 }
 const InsideTaskPage = createContext(false);
 
@@ -69,8 +128,14 @@ export function useInsideTaskPage(): boolean {
   return useContext(InsideTaskPage);
 }
 
-/** P3.7: a long task occupies the current page; the caller owns its route and return state. */
-export function TaskPage({ open = true, title, children, onClose, primary, secondary, closeBlocked = false, resume }: Props) {
+/**
+ * P3.7: a long task occupies the current page; the caller owns its route and return state. With P13 (owner approved
+ * 7 Dec 2026) its header is one row: Back, the title with its kind and at most three tags, then the actions (one main,
+ * one secondary, one «إجراءات أخرى» menu). Without `kind`, `tags`, `secondaryButton` or `menu` the header is drawn as
+ * before: Back, the title and the main button.
+ */
+export function TaskPage({ open = true, title, children, onClose, primary, secondary, closeBlocked = false, resume,
+  layout = 'record', kind, tags = [], secondaryButton, menu = [], steps }: Props) {
   const phone = useNarrowScreen(), language = useStandardLanguage();
   const heading = useRef<HTMLHeadingElement>(null), opener = useRef<HTMLElement | null>(null);
   const host = useContext(TaskPageHostContext);
@@ -82,19 +147,52 @@ export function TaskPage({ open = true, title, children, onClose, primary, secon
   }, [open]);
   useLayoutEffect(() => open ? host?.register() : undefined, [host?.register, open]);
   useEffect(() => { if (!open) return; let frame = 0; if (resume) { const restore = () => { if (!restoreTaskPageReturn(resume, heading.current?.closest('[data-task-page]') ?? document)) frame = requestAnimationFrame(restore); }; restore(); } else { heading.current?.scrollIntoView?.({ block: 'start' }); heading.current?.focus({ preventScroll: true }); } return () => cancelAnimationFrame(frame); }, [open, title, host?.target, resume]);
+  useEffect(() => {
+    if (tags.length > MAX_TAGS) console.error(`TaskPage «${title}»: ${tags.length} tags; the header row holds at most ${MAX_TAGS} (P13.S1.1). Put the rest in the details card.`);
+  }, [tags.length, title]);
   if (!open) return null;
   const backBlocked = closeBlocked || Boolean(secondary?.disabledReason);
   const save = primary && <Button tone={primary.tone ?? 'main'} busy={primary.busy} result={primary.result} onResultEnd={primary.onResultEnd}
     disabledReason={primary.disabledReason} fullWidth={phone} onClick={primary.onClick}>{primary.label}</Button>;
-  const content = <section className="standard-task-page" role="region" aria-label={title} data-task-page data-task-save={primary ? 'true' : undefined}>
+  const row = Boolean(kind) || tags.length > 0 || Boolean(secondaryButton) || menu.length > 0;
+  const shownTags = tags.slice(0, phone ? 1 : MAX_TAGS);
+  // A phone's bottom bar holds the main button and «إجراءات أخرى» (P13.S9.2); the secondary button leads that menu.
+  const phoneMenu: ActionsMenuItem[] = !phone ? [] : [
+    ...(secondaryButton ? [{ key: 'task-page-secondary', label: secondaryButton.label, disabledReason: secondaryButton.disabledReason,
+      onClick: () => { void secondaryButton.onClick(); } }] : []),
+    ...menu,
+  ];
+  const saveBar = !phone && layout === 'form' && save;
+  const phoneBar = phone && (save || phoneMenu.length > 0);
+  const back = <Button data-task-back tone="quiet" disabled={backBlocked}
+    disabledReason={closeBlocked ? language === 'ar' ? 'انتظر اكتمال الحفظ.' : 'Wait for saving to finish.' : secondary?.disabledReason}
+    onClick={() => { if (backBlocked) return; if (!secondary) { onClose(); return; } void secondary.onClick(); heading.current?.focus({ preventScroll: true }); }}>{secondary?.label ?? standardText[language].close}</Button>;
+  const h1 = <h1 ref={heading} tabIndex={-1}>{title}</h1>;
+  const headerSave = !phone && layout !== 'form' && save;
+  const content = <section className="standard-task-page" role="region" aria-label={title} data-task-page
+    data-task-save={primary || phoneBar ? 'true' : undefined} data-task-layout={layout === 'form' ? 'form' : undefined}>
     {/* The header button is the caller's own Back when it gives one (a step back keeps the task and its draft), else Close.
         After a step back focus goes to the heading, so a second press cannot land on the Close the button may become. */}
-    <header className="standard-task-page__header"><Button data-task-back tone="quiet" disabled={backBlocked}
-      disabledReason={closeBlocked ? language === 'ar' ? 'انتظر اكتمال الحفظ.' : 'Wait for saving to finish.' : secondary?.disabledReason}
-      onClick={() => { if (backBlocked) return; if (!secondary) { onClose(); return; } void secondary.onClick(); heading.current?.focus({ preventScroll: true }); }}>{secondary?.label ?? standardText[language].close}</Button><h1 ref={heading} tabIndex={-1}>{title}</h1>{!phone && save}</header>
+    {row
+      ? <header className="standard-task-page__header standard-task-page__header--row">{back}
+        <div className="standard-task-page__title">{h1}
+          {kind && <span className="standard-task-page__kind">{kind}</span>}
+          {shownTags.length > 0 && <span className="standard-task-page__tags">{shownTags.map((tag) => <StatusChip key={tag.key} tone={tag.tone}>{tag.label}</StatusChip>)}</span>}
+        </div>
+        {!phone && (headerSave || secondaryButton || menu.length > 0) && <div className="standard-task-page__actions">
+          {headerSave}
+          {secondaryButton && <Button tone="secondary" busy={secondaryButton.busy} disabledReason={secondaryButton.disabledReason}
+            onClick={secondaryButton.onClick}>{secondaryButton.label}</Button>}
+          <ActionsMenu items={[...menu]} />
+        </div>}
+      </header>
+      : <header className="standard-task-page__header">{back}{h1}{headerSave}</header>}
+    {steps && <TaskSteps steps={steps} />}
     <div className="standard-task-page__body"><InsideTaskPage.Provider value>{children}</InsideTaskPage.Provider></div>
-    {phone && save && <><div aria-hidden style={{ height: 'calc(72px + var(--standard-phone-action-extra, 0px))' }} />
-      <div className="standard-frame__bottom"><div className="standard-frame__phone-action">{save}</div></div></>}
+    {saveBar && <div className="standard-task-page__save-bar">{save}</div>}
+    {phoneBar && <><div aria-hidden style={{ height: 'calc(72px + var(--standard-phone-action-extra, 0px))' }} />
+      <div className="standard-frame__bottom"><div className="standard-frame__phone-action standard-task-page__phone-actions">{save}
+        {phoneMenu.length > 0 && <ActionsMenu items={phoneMenu} />}</div></div></>}
   </section>;
   return host?.target ? createPortal(content, host.target) : content;
 }

@@ -42,3 +42,49 @@ body:has(.standard-task-host) { overflow:hidden; }
 /* The owning workspace may style h1; task pages retain B2 type and room for a readable record name. */
 [data-task-page].standard-task-page .standard-task-page__header h1 { font-family:var(--standard-font-family); font-size:var(--standard-text-28); min-width:0; overflow-wrap:anywhere; }
 @media(max-width:767px){ [data-task-page].standard-task-page .standard-task-page__header h1 { font-size:var(--standard-text-24); flex:1 1 100%; } }
+
+/* P13.S1 (owner approved 7 Dec 2026): one header row. Back, the title with its quiet kind label and at most three status
+   tags, then the actions at the row's end: one main, one secondary and one «إجراءات أخرى» menu. A long title wraps in its
+   own room, so the actions keep the row. */
+.standard-task-page__title { display:flex; flex:1 1 0%; min-width:0; flex-wrap:wrap; align-items:center; column-gap:var(--standard-space-12); row-gap:var(--standard-space-4); }
+[data-task-page].standard-task-page .standard-task-page__title h1 { flex:0 1 auto; }
+.standard-task-page__kind { color:var(--standard-earth); font-size:var(--standard-text-14); font-weight:var(--standard-weight-medium); line-height:var(--standard-line-interface); white-space:nowrap; }
+.standard-task-page__tags { display:inline-flex; flex-wrap:wrap; align-items:center; gap:var(--standard-space-8); }
+.standard-task-page__actions { display:flex; flex:0 1 auto; flex-wrap:wrap; align-items:center; gap:var(--standard-space-8); margin-inline-start:auto; }
+@media(max-width:767px){
+  [data-task-page].standard-task-page .standard-task-page__title { flex:1 1 100%; }
+  [data-task-page].standard-task-page .standard-task-page__title h1 { flex:0 1 auto; }
+  .standard-task-page__phone-actions { display:flex; align-items:center; gap:var(--standard-space-8); }
+  .standard-task-page__phone-actions > * { flex:0 0 auto; }
+  .standard-task-page__phone-actions > :first-child { flex:1 1 auto; min-width:0; }
+}
+
+/* P13.K4: an approved step-by-step task keeps its steps as one compact row under the header. A phone names only the
+   current step beside the numbers; the others are still read aloud. */
+.standard-task-page__steps { display:flex; flex-wrap:wrap; align-items:center; gap:var(--standard-space-8); margin:0; padding:0; list-style:none; color:var(--standard-earth); font-family:var(--standard-font-family); font-size:var(--standard-text-14); line-height:var(--standard-line-interface); }
+.standard-task-page__step { display:inline-flex; min-height:32px; align-items:center; gap:var(--standard-space-8); }
+.standard-task-page__step + .standard-task-page__step::before { width:16px; border-top:1px solid var(--standard-border-30); content:''; }
+.standard-task-page__step-marker { box-sizing:border-box; display:inline-flex; width:24px; height:24px; flex:0 0 24px; align-items:center; justify-content:center; border:1px solid var(--standard-border-30); border-radius:var(--standard-radius-chip); background:var(--standard-white); font-size:var(--standard-text-13); }
+.standard-task-page__step--done .standard-task-page__step-marker { background:var(--standard-sand); }
+.standard-task-page__step[aria-current='step'] { color:var(--standard-shade); font-weight:var(--standard-weight-extra-bold); }
+.standard-task-page__step[aria-current='step'] .standard-task-page__step-marker { border:2px solid var(--standard-copper); background:var(--standard-sand); }
+@media(max-width:767px){
+  .standard-task-page__steps { flex-wrap:nowrap; gap:var(--standard-space-4); }
+  .standard-task-page__step { gap:var(--standard-space-4); }
+  .standard-task-page__step + .standard-task-page__step::before { width:12px; }
+  .standard-task-page__step:not([aria-current='step']) .standard-task-page__step-name { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+}
+
+/* P13.K4, L4.3: on a computer a form's save sits in a bar fixed at the bottom of the screen while the form scrolls, and
+   at the form's end once it is reached. A form page is a column (not a grid) so the bar can stay on screen; local Undo
+   stays above it. */
+@media(min-width:768px){
+  .standard-task-page[data-task-layout='form'] { display:flex; flex-direction:column; }
+  .standard-task-page[data-task-layout='form'][data-task-save] { --standard-frame-bottom:72px; }
+  .standard-task-page__save-bar { position:sticky; bottom:0; z-index:10; box-sizing:border-box; display:flex; min-height:72px; flex-wrap:wrap; align-items:center; gap:var(--standard-space-12); padding-block:var(--standard-space-12); border-top:1px solid var(--standard-border-20); background:var(--standard-cream); }
+}
+/* A field reached with Tab is scrolled clear of the save bar, never left under it. */
+@media(min-width:768px){
+  html:has(.standard-task-page[data-task-layout='form'] > .standard-task-page__save-bar),
+  .standard-task-host .modal-box:has(.standard-task-page[data-task-layout='form'] > .standard-task-page__save-bar) { scroll-padding-block-end:88px; }
+}

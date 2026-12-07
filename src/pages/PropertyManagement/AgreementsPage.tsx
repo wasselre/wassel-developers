@@ -66,7 +66,7 @@ export default function AgreementsPage(){
  {key:'ends_on',label:t('تنتهي','Ends'),kind:'date',phone:'fact',render:row=>row.ends_on?pmDay(row.ends_on,isAr?'ar':'en'):t('مفتوحة','Open-ended')},
  {key:'version',label:t('النسخة','Version'),kind:'number',phone:false},
  {key:'status',label:t('الحالة','Status'),kind:'status',phone:'chip',value:row=>({label:word(AGREEMENT_STATUS,String(row.status),isAr),tone:agreementTone(row.status)})},
- {key:'pending_terms',label:t('شروط بانتظار الاعتماد','Terms waiting for approval'),kind:'number',phone:'fact',render:row=>Number(row.pending_terms)?<bdi>{String(row.pending_terms)}</bdi>:'—'}]}/></>}</>}</ReadState>{phone&&addButton&&<><div className="pm-standard__bottom-space" aria-hidden/><div className="standard-frame__bottom"><div className="standard-frame__phone-action">{addButton}</div></div></>}</section>;
+ {key:'pending_terms',label:t('شروط للاعتماد','Terms to approve'),kind:'number',phone:'fact',render:row=>Number(row.pending_terms)?<bdi>{String(row.pending_terms)}</bdi>:'—'}]}/></>}</>}</ReadState>{phone&&addButton&&<><div className="pm-standard__bottom-space" aria-hidden/><div className="standard-frame__bottom"><div className="standard-frame__phone-action">{addButton}</div></div></>}</section>;
 }
 function agreementTone(status:unknown):StatusTone{return status==='active'?'success':status==='draft'?'sand':'quiet';}
 function legalHold(review:AgreementReview,t:(ar:string,en:string)=>string){switch(review.hold){case 'open':return t('التفعيل ينتظر رد الشؤون القانونية.','Activation waits for Legal’s answer.');case 'refused':return t('رفضت الشؤون القانونية استلام المراجعة؛ أرسلها من جديد قبل التفعيل.','Legal refused to take the review on; send it again before activating.');case 'stale':return t('تغيّرت الاتفاقية أو شروطها بعد المراجعة؛ أرسلها من جديد.','The agreement or its terms changed after review; send it again.');case 'changes_required':return t('طلبت الشؤون القانونية تعديلات؛ عدّل الاتفاقية وأرسلها من جديد.','Legal asked for changes; change the agreement and send it again.');case 'recorder':return t('سجّلتَ رد الشؤون القانونية؛ يفعّل الاتفاقية شخص آخر.','You recorded Legal’s answer; someone else activates the agreement.');default:return '';}}
@@ -111,16 +111,17 @@ type Step={key:string;title:string;line:string;state:'done'|'current'|'todo'|'st
 function AgreementProgress({row,review,history,stage}:{row:Row;review:AgreementReview|null;history:Row[]|null;stage:{current:number;caption?:string;chip?:boolean}}){
  const {t,isAr,language}=usePmText(),status=String(row.status),events=history??[];
  const event=(...actions:string[])=>events.find(e=>actions.includes(String(e.action)));
- const said=(e:Row|undefined)=>e?pmMoment(e.at,language)+((e.actor as Row)?.name?' · '+String((e.actor as Row).name):''):'';
+ // The change history names who; without it (no history access, or not read yet) the agreement's own stamps still say when.
+ const said=(e:Row|undefined,at?:unknown)=>e?pmMoment(e.at,language)+((e.actor as Row)?.name?' · '+String((e.actor as Row).name):''):at?pmMoment(at,language):'';
  const latest=review?.handoffs[0];
  const legalLine=latest?t('أُرسلت','Sent')+' '+pmMoment(latest.opened_at,language)+(latest.outcome?' · '+word(LEGAL_OUTCOME,latest.outcome,isAr):''):status==='active'||status==='ended'?t('لم تُرسل (اختيارية)','Not sent (optional)'):t('اختيارية؛ لم تُرسل بعد','Optional; not sent yet');
  const created=event('agreement_created','agreement_activated_from_request'),activated=event('agreement_activated','agreement_activated_from_request'),ended=event('agreement_ended'),cancelled=event('agreement_cancelled');
  const state=(index:number):Step['state']=>status==='cancelled'?index===0?'stopped':'todo':status==='ended'?'done':index<stage.current?'done':index===stage.current?'current':'todo';
  const steps:Step[]=[
-  {key:'draft',title:status==='cancelled'?t('أُلغيت المسودة','Draft cancelled'):t('مسودة الاتفاقية','Agreement drafted'),line:status==='cancelled'?[said(cancelled),row.end_reason?String(row.end_reason):''].filter(Boolean).join(' · ')||'—':said(created)||(stage.current===0&&stage.caption?stage.caption:'—'),state:state(0)},
+  {key:'draft',title:status==='cancelled'?t('أُلغيت المسودة','Draft cancelled'):t('مسودة الاتفاقية','Agreement drafted'),line:status==='cancelled'?[said(cancelled,row.ended_at),row.end_reason?String(row.end_reason):''].filter(Boolean).join(' · ')||'—':said(created,row.created_at)||(stage.current===0&&stage.caption?stage.caption:'—'),state:state(0)},
   {key:'legal',title:t('مراجعة الشؤون القانونية','Legal review'),line:stage.current===1&&stage.caption?legalLine+' · '+stage.caption:legalLine,state:state(1)},
-  {key:'active',title:t('سريان الاتفاقية','Agreement active'),line:said(activated)||(status==='draft'?t('تبدأ','Starts')+' '+pmDay(row.starts_on,language):'—'),state:state(2)},
-  {key:'ended',title:t('انتهاء الاتفاقية','Agreement ends'),line:status==='ended'?[said(ended),row.end_reason?String(row.end_reason):''].filter(Boolean).join(' · ')||'—':row.ends_on?pmDay(row.ends_on,language):t('مفتوحة','Open-ended'),state:state(3)},
+  {key:'active',title:t('سريان الاتفاقية','Agreement active'),line:said(activated,row.approved_at)||(status==='draft'?t('تبدأ','Starts')+' '+pmDay(row.starts_on,language):'—'),state:state(2)},
+  {key:'ended',title:t('انتهاء الاتفاقية','Agreement ends'),line:status==='ended'?[said(ended,row.ended_at),row.end_reason?String(row.end_reason):''].filter(Boolean).join(' · ')||'—':row.ends_on?pmDay(row.ends_on,language):t('مفتوحة','Open-ended'),state:state(3)},
  ];
  return <section className="pm-standard__card" aria-labelledby={'agr-progress-'+String(row.id)}>
   <div className="pm-standard__head"><h2 id={'agr-progress-'+String(row.id)}>{t('مراحل الاتفاقية','Agreement stages')}</h2></div>
@@ -138,7 +139,7 @@ function AgreementRecord({id,onClose,onChanged,onUnavailable}:{onUnavailable:()=
  if(evidence)return <HandoffEvidenceTask handoff={evidence} onClose={()=>setEvidence(null)} onSaved={changed}/>;
  if(task==='terms'&&row)return <AgreementEditor agreement={row} onUnavailable={retire} onReadCurrent={read.setData} allowed={()=>!!can?.manage||pmPendingDraftKeys('receipt:agreement-editor:terms:'+id).length>0} onClose={()=>setTask(null)} onSaved={changed}/>;
  if(task&&task!=='terms'&&row&&review.data)return <AgreementDecision agreement={row} review={review.data} onUnavailable={retire} onReadCurrent={currentRead} {...task} onClose={()=>setTask(null)} onSaved={changed}/>;
- if(termView)return <TaskPage title={t('تفاصيل الشروط','Terms details')} onClose={()=>setTermView(null)}><PmCard title={pmDay(termView.effective_from,language)}><dl className="pm-standard__form">{[
+ if(termView)return <TaskPage title={t('تفاصيل الشروط','Terms details')} onClose={()=>setTermView(null)}><div className="cr-form"><PmCard title={t('تبدأ من','Starting')+' '+pmDay(termView.effective_from,language)}><dl className="agr-facts">{[
  [t('طريقة الأتعاب','Fee basis'),word(FEE_BASIS,String(termView.fee_basis),isAr)],
  [t('الأتعاب','Fee'),termView.fee_basis==='percent_of_collected'?percent(termView.fee_percent,isAr):termView.fee_basis==='fixed_monthly'?sar(termView.fee_fixed,isAr):word(FEE_BASIS,'none',isAr)],
  [t('الضريبة','VAT'),termView.vat_percent===null?t('غير محددة','Not set'):percent(termView.vat_percent,isAr)],
@@ -148,26 +149,27 @@ function AgreementRecord({id,onClose,onChanged,onUnavailable}:{onUnavailable:()=
  [t('توقيع العقود','Sign leases'),termView.can_sign_leases?t('نعم','Yes'):t('لا','No')],
  [t('التسويق','Market units'),termView.can_market?t('نعم','Yes'):t('لا','No')],
  [t('الحالة','Status'),word(STATUS,String(termView.status),isAr)],
- [t('اعتمدها','Approved by'),String((termView.approver as Row)?.name??'—')]
- ].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl></PmCard></TaskPage>;
+ [t('اعتمدها','Approved by'),termView.status==='draft'?t('لم تُعتمد بعد','Not approved yet'):String((termView.approver as Row)?.name??'—')]
+ ].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl></PmCard></div></TaskPage>;
  const pendingTerms=pmPendingDraftKeys('receipt:agreement-editor:terms:'+id).length>0,pendingActions=pmPendingDraftKeys('receipt:agreement-action:'+id+':').map(key=>key.slice(('receipt:agreement-action:'+id+':').length).split(':'));
  const activate=row&&review.data&&agreementActionAvailable('activate',row,review.data)&&termsReady(row),newTerms=can?.manage&&['draft','active'].includes(String(row?.status));
  // L2.2: one next step, then every other action this person may take on the agreement, in one place.
  const send=!!row&&!!review.data&&agreementActionAvailable('send',row,review.data),sendFirst=send&&!activate&&['stale','refused'].includes(String(review.data?.hold)),termsMain=!activate&&!sendFirst&&!!newTerms&&review.data?.hold!=='open';
  const main=activate?{label:t('تفعيل الاتفاقية','Activate'),onClick:()=>open('activate',t('تفعيل الاتفاقية','Activate'))}:sendFirst?{label:t('إرسال هذه النسخة إلى الشؤون القانونية','Send this version to Legal'),onClick:()=>open('send',t('إرسال هذه النسخة إلى الشؤون القانونية','Send this version to Legal'))}:termsMain?{label:t('شروط جديدة','New terms'),onClick:()=>{capture();setTask('terms');}}:undefined;
  const live=review.data?.handoffs.filter(h=>['open','accepted'].includes(h.status)&&review.data?.can.send)??[];
- const others=row?<>{send&&!sendFirst&&<Button tone="secondary" onClick={()=>open('send',t('إرسال هذه النسخة إلى الشؤون القانونية','Send this version to Legal'))}>{t('إرسال هذه النسخة إلى الشؤون القانونية','Send this version to Legal')}</Button>}{live.map(h=><span key={h.id} data-standard-row={h.id}><Button tone="secondary" onClick={()=>open('withdraw',t('سحب الإحالة','Withdraw'),h.id)}>{t('سحب الإحالة','Withdraw')} · <bdi>{h.source_version}</bdi></Button></span>)}{newTerms&&!termsMain&&<Button tone="secondary" onClick={()=>{capture();setTask('terms');}}>{t('شروط جديدة','New terms')}</Button>}{can?.manage&&row.status==='draft'&&<Button tone="secondary" onClick={()=>open('cancel',t('إلغاء مسودة الاتفاقية','Cancel the draft'))}>{t('إلغاء المسودة','Cancel the draft')}</Button>}{can?.approve&&row.status==='active'&&<Button tone="secondary" onClick={()=>open('end',t('إنهاء الاتفاقية','End agreement'))}>{t('إنهاء','End')}</Button>}</>:null;
+ const others=row?<>{send&&!sendFirst&&<Button tone="secondary" onClick={()=>open('send',t('إرسال هذه النسخة إلى الشؤون القانونية','Send this version to Legal'))}>{t('إرسال هذه النسخة إلى الشؤون القانونية','Send this version to Legal')}</Button>}{live.map(h=><span key={h.id} data-standard-row={h.id}><Button tone="secondary" onClick={()=>open('withdraw',t('سحب الإحالة','Withdraw'),h.id)}>{t('سحب الإحالة من الشؤون القانونية','Withdraw from Legal')} · {t('النسخة','version')} <bdi>{h.source_version}</bdi></Button></span>)}{newTerms&&!termsMain&&<Button tone="secondary" onClick={()=>{capture();setTask('terms');}}>{t('شروط جديدة','New terms')}</Button>}{can?.manage&&row.status==='draft'&&<Button tone="secondary" onClick={()=>open('cancel',t('إلغاء مسودة الاتفاقية','Cancel the draft'))}>{t('إلغاء المسودة','Cancel the draft')}</Button>}{can?.approve&&row.status==='active'&&<Button tone="secondary" onClick={()=>open('end',t('إنهاء الاتفاقية','End agreement'))}>{t('إنهاء','End')}</Button>}</>:null;
  const next=row?agreementNext(row,review.data,t):null,stage=row?agreementStage(row,review.data,t):null,terms=row?currentTerms(row):null;
  return <TaskPage title={row?String(row.number):t('الاتفاقية','Agreement')} onClose={onClose} primary={main}>
  <div className="pm-standard"><ReadState read={readView}>{row&&<>{pendingTerms&&<Button tone="secondary" onClick={()=>{capture();setTask('terms');}}>{t('التحقق من الشروط السابقة','Check the earlier terms')}</Button>}{pendingActions.map(([action,target])=><Button key={action+':'+target} tone="secondary" onClick={()=>open(action as AgreementAction,t('التحقق من الإجراء السابق','Check the earlier action'),target||undefined)}>{t('التحقق من الإجراء السابق','Check the earlier action')}</Button>)}
  {/* The agreement at a glance, like the contract request record: who, where it stands, the numbers (owner feedback 6 Dec 2026). */}
  <header className="crr-head agr-head">
   <div className="crr-head__who"><p className="crr-head__owner">{String((row.owner as Row)?.name??'—')}</p>
-   <div className="pm-standard__identity"><StatusChip tone={agreementTone(row.status)}>{word(AGREEMENT_STATUS,String(row.status),isAr)}</StatusChip><span>{t('النسخة','Version')} <bdi>{String(row.version??'—')}</bdi></span><Button tone="quiet" icon={<RefreshCw aria-hidden="true"/>} busy={read.loading||review.loading} onClick={()=>{void read.reload();void review.reload();void history.reload();}}>{t('تحديث','Refresh')}</Button></div></div>
+   <div className="pm-standard__identity"><StatusChip tone={agreementTone(row.status)}>{word(AGREEMENT_STATUS,String(row.status),isAr)}</StatusChip><span>{t('النسخة','Version')} <bdi>{String(row.version??review.data?.version??'—')}</bdi></span><Button tone="quiet" icon={<RefreshCw aria-hidden="true"/>} busy={read.loading||review.loading} onClick={()=>{void read.reload();void review.reload();void history.reload();}}>{t('تحديث','Refresh')}</Button></div></div>
   <dl className="crr-stats">
    <div><dt>{t('الوحدات','Units')}</dt><dd><bdi>{String((row.units as Row[]).length)}</bdi></dd></div>
    <div><dt>{t('تبدأ','Starts')}</dt><dd>{pmDay(row.starts_on,language)}</dd></div>
-   <div><dt>{t('تنتهي','Ends')}</dt><dd>{row.ends_on?pmDay(row.ends_on,language):t('مفتوحة','Open-ended')}</dd></div>
+   {/* An ended agreement says when it ended, not its planned end (hand test 7 Dec 2026). */}
+   {row.status==='ended'?<div><dt>{t('انتهت في','Ended on')}</dt><dd>{pmDay(row.ended_at??(history.data??[]).find(e=>e.action==='agreement_ended')?.at,language)}</dd></div>:<div><dt>{t('تنتهي','Ends')}</dt><dd>{row.ends_on?pmDay(row.ends_on,language):t('مفتوحة','Open-ended')}</dd></div>}
    <div><dt>{t('الأتعاب','Fee')}</dt><dd>{terms?<bdi>{terms.fee_basis==='percent_of_collected'?percent(terms.fee_percent,isAr):terms.fee_basis==='fixed_monthly'?sar(terms.fee_fixed,isAr):word(FEE_BASIS,'none',isAr)}</bdi>:'—'}</dd></div>
   </dl>
  </header>
@@ -190,7 +192,7 @@ function AgreementRecord({id,onClose,onChanged,onUnavailable}:{onUnavailable:()=
   {!!row.notes&&<p className="pm-standard__text">{String(row.notes)}</p>}{!!row.end_reason&&<p className="pm-standard__text">{t('سبب الإنهاء أو الإلغاء','End or cancellation reason')}: {String(row.end_reason)}</p>}</PmCard>
  <PmCard title={t('الشروط','Terms')}><DataList<Row & {id:string}> {...lists('terms')} onOpen={term=>{capture();setTermView(term);}} rows={(row.terms as Row[]).map(row=>({...row,id:String(row.id)}))} columns={([
  {key:'effective_from',label:t('تبدأ من','Starting'),kind:'date',primary:true,phone:'title'},
- {key:'fee',label:t('الأتعاب','Fee'),kind:'text',phone:'fact',value:row=>word(FEE_BASIS,String(row.fee_basis),isAr)+(row.fee_percent!==null&&row.fee_percent!==undefined?' '+percent(row.fee_percent,isAr):row.fee_fixed!==null&&row.fee_fixed!==undefined?' '+sar(row.fee_fixed,isAr):'')},
+ {key:'fee',label:t('الأتعاب','Fee'),kind:'text',phone:'fact',value:row=>word(FEE_BASIS,String(row.fee_basis),isAr)+(row.fee_percent!==null&&row.fee_percent!==undefined?' '+percent(row.fee_percent,isAr):row.fee_fixed!==null&&row.fee_fixed!==undefined?' '+sar(row.fee_fixed,isAr):''),render:row=>{const amount=row.fee_percent!==null&&row.fee_percent!==undefined?percent(row.fee_percent,isAr):row.fee_fixed!==null&&row.fee_fixed!==undefined?sar(row.fee_fixed,isAr):'';return <>{word(FEE_BASIS,String(row.fee_basis),isAr)}{amount&&<> <bdi>{amount}</bdi></>}</>;}},
  {key:'vat',label:t('الضريبة','VAT'),kind:'text',phone:'fact',value:row=>row.vat_percent===null?t('غير محددة','Not set'):percent(row.vat_percent,isAr)},
  {key:'repair_limit',label:t('حد الصيانة','Repair limit'),kind:'money',phone:'fact',render:row=>sar(row.repair_limit,isAr)},
  {key:'reserve_amount',label:t('المحتجز','Reserve'),kind:'money',phone:'fact',render:row=>sar(row.reserve_amount,isAr)},

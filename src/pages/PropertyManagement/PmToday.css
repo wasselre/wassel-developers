@@ -50,3 +50,7 @@ button.pmt-counter:focus-visible { outline:3px solid var(--standard-sand); outli
   .pmt-counter__icon { display:none; }
 }
 .pmt-overview { display:grid; gap:var(--standard-space-16); min-width:0; }
+/* «Ready to start management» comes from the contract requests screen; give it the same edge and padding as the cards here. */
+.pmt-overview > .pm-standard__card { border-color:var(--standard-border-14); padding:var(--standard-space-16) var(--standard-space-24) var(--standard-space-24); }
+.pmt-overview > .pm-standard__card h2 { color:var(--standard-shade); font-weight:var(--standard-weight-bold); }
+@media (max-width:767px) { .pmt-overview > .pm-standard__card { padding:var(--standard-space-16); } }

@@ -8,6 +8,7 @@ const f = vi.hoisted(() => {
 });
 vi.mock('../whatsappGateway.js', () => ({ readLine: f.readLine, sendOnLine: f.sendOnLine, uploadFile: vi.fn(), WhatsAppLineDownError: f.LineDown }));
 vi.mock('../whatsappConnection.js', () => ({ requireRegisteredSession: f.registered, verifyPairedIdentity: f.verify }));
+vi.mock('../companyProfile.js', async () => ({ loadCompanyProfile: async () => (await import('../../../src/lib/companyProfile/format.js')).EMPTY_COMPANY_PROFILE }));
 vi.mock('../chatIngest.js', () => ({ upsertChatMessage: f.upsert, bumpConversationRecord: f.bump, uuidV5FromWidSync: () => 'chat' }));
 vi.mock('../../../config/runtimeBindings.js', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -15,6 +16,7 @@ vi.mock('../../../config/runtimeBindings.js', async (importOriginal) => ({
   whatsapp: { aiRepliesEnabled: true, sendingEnabled: true },
 }));
 import { deliverAgentOnce } from './runtime.js';
+import { handoverLine } from '../../../src/lib/whatsappAgent/settings.js';
 
 const delivery = { id: 'o1', token: 't1', session: 'app_sales', chat_wid: '966500000001@c.us', payload: { kind: 'text', text: 'Hello' } };
 function database(answers: Record<string, unknown> = {}) {
@@ -99,6 +101,26 @@ describe('a delivery on a dead line', () => {
     const db = database({ app_wa_agent_delivery_claim: { ...delivery, payload: { kind: 'text', text: 'Hello', handoff_ack: true } } });
     await expect(deliverAgentOnce(db.svc)).resolves.toEqual({ sent: true });
     expect(f.sendOnLine).toHaveBeenCalledWith(expect.objectContaining({ delivery: true, handoff: true }));
+  });
+  it('writes the reply limit’s handover line at delivery, in the chat’s language, from the company’s rules', async () => {
+    for (const language of ['ar', 'en'] as const) {
+      f.sendOnLine.mockClear();
+      const db = database({
+        app_wa_agent_delivery_claim: { ...delivery, payload: { kind: 'text', fixed: 'handover', handoff_ack: true, language } },
+        app_wa_agent_delivery_policy: { settings: {}, rules: null },
+      });
+      await expect(deliverAgentOnce(db.svc)).resolves.toEqual({ sent: true });
+      expect(db.args('app_wa_agent_delivery_policy')).toEqual({ p_id: 'o1', p_token: 't1' });
+      expect(f.sendOnLine).toHaveBeenCalledWith(expect.objectContaining({ body: handoverLine(language), handoff: true, delivery: true }));
+    }
+  });
+  it('sends a company’s own handover line when it set one', async () => {
+    const db = database({
+      app_wa_agent_delivery_claim: { ...delivery, payload: { kind: 'text', fixed: 'handover', handoff_ack: true, language: 'ar' } },
+      app_wa_agent_delivery_policy: { settings: {}, rules: { rules: { lines: { handover_ar: 'زميلنا بيرد عليك قريب.' } } } },
+    });
+    await deliverAgentOnce(db.svc);
+    expect(f.sendOnLine).toHaveBeenCalledWith(expect.objectContaining({ body: 'زميلنا بيرد عليك قريب.' }));
   });
   it('sends any other reply as a plain delivery', async () => {
     const db = database();

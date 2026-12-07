@@ -5,7 +5,7 @@ import { readStoredProfiles } from '../clientPrefs/profileTarget.js';
 import { chatLanguage, planAgentTurn, type Generate } from './brain.js';
 import { createAgentGenerator, modelActive } from './provider.js';
 import { readAssistantSettings } from '../../../src/lib/whatsappAgent/settings.js';
-import { readAssistantRules } from '../../../src/lib/whatsappAgent/rules.js';
+import { fixedLine, readAssistantRules } from '../../../src/lib/whatsappAgent/rules.js';
 import { whatsappAgent as config, whatsapp } from '../../../config/runtimeBindings.js';
 import { requireRegisteredSession, verifyPairedIdentity } from '../whatsappConnection.js';
 import { readLine, sendOnLine, uploadFile, WhatsAppLineDownError } from '../whatsappGateway.js';
@@ -60,6 +60,8 @@ type Delivery = {
         file_id?: string;
         language?: 'ar' | 'en';
         handoff_ack?: boolean;
+        /** A fixed line delivery writes: the company's handover line, for the reply limit's handover. */
+        fixed?: 'handover';
     };
 };
 export function renderProjectPackage(ctx: AgentContext, payload: Delivery['payload']): string {
@@ -128,6 +130,11 @@ export async function deliverAgentOnce(svc: SupabaseClient): Promise<{
         }
         let body = o.payload.text;
         let mediaFileId: string | undefined;
+        if (o.payload.fixed === 'handover') {
+            // Written as a turn writes it: the company's own line or the default, with its names.
+            const policy = await rpc<{ settings: unknown; rules?: unknown }>(svc, 'app_wa_agent_delivery_policy', { p_id: o.id, p_token: o.token });
+            body = fixedLine(readAssistantRules(policy.rules), 'handover', o.payload.language === 'en' ? 'en' : 'ar', await loadCompanyProfile(svc), readAssistantSettings(policy.settings));
+        }
         if (o.payload.kind === 'project') {
             const catalog = await rpc<Pick<AgentContext, 'projects' | 'units'>>(svc, 'app_wa_agent_catalog');
             body = renderProjectPackage(catalog as AgentContext, o.payload);

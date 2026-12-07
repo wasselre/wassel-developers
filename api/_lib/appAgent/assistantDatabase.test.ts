@@ -3,7 +3,7 @@
  * Every assertion here is about the one check all send paths share, so a setting that
  * stopped binding fails here, whichever path it stopped binding on.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { PGlite } from '@electric-sql/pglite';
 // @ts-expect-error A plain script helper, shared with no build.
 import { bootAssistantDatabase, PEOPLE, uuid } from '../../../scripts/lib/assistant-database.mjs';
@@ -227,6 +227,8 @@ describe('reply hours', () => {
 });
 
 describe('the reply cap', () => {
+  // A failed case must not leave a low limit for the rest of the file.
+  afterEach(() => policy({ max_turns: 20 }));
   it('stops the assistant and gives the customer to a person, once', async () => {
     const c = await customer({ owner: PEOPLE.agent });
     await policy({ max_turns: 1 });
@@ -238,6 +240,45 @@ describe('the reply cap', () => {
     expect(await statusOf(c.chat)).toBe('human');
     const tasks = await q<{ data: { assistant_handover_reason: string; followup_type: string[] } }>(`select r.data from records r join models m on m.id=r.model_id where m.name='followups' and r.data->>'client_id'=$1`, [c.client]);
     expect(tasks.some((t) => t.data.assistant_handover_reason === 'reply_cap')).toBe(true);
+    await policy({ max_turns: 20 });
+  });
+  it('tells the customer a colleague will reply, once, without counting it or holding it at the limit', async () => {
+    const c = await customer({ owner: PEOPLE.agent });
+    await policy({ max_turns: 1 });
+    await turn(c, plan({ reply: 'أهلاً، كيف أقدر أساعدك؟', language: 'ar' }));
+    const first = await deliverNext(c.chat);
+    await service(() => call('app_wa_agent_delivery_finish', first!.id, first!.token, 'wid-cap-1', false));
+    expect(await enqueue(await c.message('in', 'سؤال ثاني'))).toMatchObject({ queued: false, blocked_by: 'reply_cap' });
+    const ack = (await pending(c.chat)).filter((r) => r.status === 'pending');
+    expect(ack).toHaveLength(1);
+    expect(ack[0]!.payload).toMatchObject({ kind: 'text', fixed: 'handover', handoff_ack: true, language: 'ar' });
+    // Even past the limit (the manager lowered it), the acknowledgement goes.
+    await q('update app_wa_agent_conversations set turns=5 where chat_wid=$1', [c.chat]);
+    const out = await deliverNext(c.chat);
+    expect(out?.id).toBe(ack[0]!.id);
+    expect(await service(() => call('app_wa_agent_delivery_ready', out!.id, out!.token))).toBe(true);
+    expect(await service(() => call('app_wa_agent_delivery_policy', out!.id, out!.token))).toMatchObject({ settings: expect.objectContaining({ max_turns: 1 }) });
+    await service(() => call('app_wa_agent_delivery_finish', out!.id, out!.token, 'wid-cap-ack', false));
+    expect(await scalar('select turns from app_wa_agent_conversations where chat_wid=$1', [c.chat])).toBe(5);
+    // The next message is the person's: no second acknowledgement.
+    expect(await enqueue(await c.message('in', 'Hello?'))).toMatchObject({ queued: false, blocked_by: 'human' });
+    expect((await pending(c.chat)).filter((r) => r.status === 'pending')).toHaveLength(0);
+    // A reply that is not an acknowledgement is still held at the limit.
+    expect(await scalar<string | null>('select app_private.wa_agent_block($1,$2,now(),true,false)', [LINE, c.chat])).toBe('human');
+    await q(`update app_wa_agent_conversations set status='active' where chat_wid=$1`, [c.chat]);
+    expect(await scalar<string | null>('select app_private.wa_agent_block($1,$2,now(),true,false)', [LINE, c.chat])).toBe('reply_cap');
+    await policy({ max_turns: 20 });
+  });
+  it('answers in English in an English chat', async () => {
+    const c = await customer();
+    await policy({ max_turns: 1 });
+    await turn(c, plan({ reply: 'Hello, how can I help?', language: 'en' }));
+    const first = await deliverNext(c.chat);
+    await service(() => call('app_wa_agent_delivery_finish', first!.id, first!.token, 'wid-cap-en', false));
+    await enqueue(await c.message('in', 'One more'));
+    expect((await pending(c.chat)).find((r) => r.status === 'pending')?.payload).toMatchObject({ fixed: 'handover', language: 'en' });
+    // Later tests take the oldest pending row from any chat.
+    await q(`update app_wa_agent_outbox set status='cancelled' where chat_wid=$1 and status='pending'`, [c.chat]);
     await policy({ max_turns: 20 });
   });
   it('holds at delivery too', async () => {

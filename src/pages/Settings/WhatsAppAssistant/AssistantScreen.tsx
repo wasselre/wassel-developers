@@ -251,7 +251,7 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
         <p className="wa-note">{running
           ? t('Stops every reply and follow-up at once and cancels replies already prepared. A customer the assistant would have answered meanwhile goes to their sales owner.', 'يوقف كل الردود والمتابعات فوراً ويلغي الردود المجهزة. ومن يكتب أثناء الإيقاف وكان المساعد سيرد عليه تذهب محادثته إلى مسؤول المبيعات.')
           : t('A customer the assistant would have answered goes to their sales owner with a task now; the assistant does not answer them later.', 'من يكتب الآن وكان المساعد سيرد عليه تذهب محادثته إلى مسؤول المبيعات بمهمة، ولا يرد عليه المساعد لاحقاً.')}</p>
-        {wroteWhileStopped > 0 && <p className="wa-note">{t(`${wroteWhileStopped} customers wrote while it was stopped; their chats went to their sales owners.`, wroteWhileStopped === 1 ? 'كتب عميل واحد أثناء الإيقاف، فذهبت محادثته إلى مسؤوله.' : `كتب ${arabicCount(wroteWhileStopped, ['عميل واحد', 'عميلان', 'عملاء', 'عميلاً'])} أثناء الإيقاف، فذهبت محادثاتهم إلى مسؤوليهم.`)}</p>}
+        {wroteWhileStopped > 0 && <p className="wa-note">{t(wroteWhileStopped === 1 ? '1 customer wrote while it was stopped; their chat went to their sales owner.' : `${wroteWhileStopped} customers wrote while it was stopped; their chats went to their sales owners.`, wroteWhileStopped === 1 ? 'كتب عميل واحد أثناء الإيقاف، فذهبت محادثته إلى مسؤوله.' : `كتب ${arabicCount(wroteWhileStopped, ['عميل واحد', 'عميلان', 'عملاء', 'عميلاً'])} أثناء الإيقاف، فذهبت محادثاتهم إلى مسؤوليهم.`)}</p>}
         {stopNote && <p role="status" className="wa-done">{stopNote}</p>}
         {stopError && <p role="alert" className="wa-problem">{stopError}</p>}
       </div>

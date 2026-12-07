@@ -11,6 +11,7 @@ import { readAssistantSettings } from '@/lib/whatsappAgent/settings';
 import { EMPTY_FOLLOWUP_WORDING, readAssistantRules, readFollowupWording, rulesPayload } from '@/lib/whatsappAgent/rules';
 import { EMPTY_COMPANY_PROFILE } from '@/lib/companyProfile/format';
 import type { AgentPolicy } from '@/lib/whatsappAgent/types';
+import { ServerRefusal, isConnectionFailure } from './WhatsAppAssistant/serverRefusal';
 import { AssistantSettingsScreen, emptyAgentFeed, type AgentFeed, type AgentSettings, type AiFacts, type Changes, type Draft, type EmergencyResult } from './WhatsAppAssistant/AssistantScreen';
 
 export type { AgentSettings, AgentFeed } from './WhatsAppAssistant/AssistantScreen';
@@ -46,7 +47,8 @@ export function readAgentSettings(raw: Record<string, unknown>): AgentSettings {
 async function call<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
   if (!supabase) throw new Error('not_configured');
   const { data, error } = await supabase.rpc(name, args);
-  if (error) throw new Error(error.message);
+  // supabase-js reports a fetch that got no answer as an error with no code and the fetch's message.
+  if (error) throw error.code ? new ServerRefusal(error.message, error.code) : new Error(error.message);
   return data as T;
 }
 
@@ -71,6 +73,10 @@ export default function WhatsAppAiPage() {
     if (/version_mismatch/.test(message)) return t('Not saved: someone else changed these settings meanwhile. The latest are shown now; make your change again.', 'لم يُحفظ: غيّر شخص آخر هذه الإعدادات في الأثناء. تظهر الآن الأحدث، فأعد تعديلك.');
     if (/Permission required/.test(message)) return t('Not done: your role cannot make this change.', 'لم يتم: دورك لا يتيح هذا التغيير.');
     if (/three letters/.test(message)) return t('Not saved: a word you added is too short. Use at least three letters, or two words.', 'لم يُحفظ: كلمة أضفتها قصيرة. استخدم ثلاثة أحرف على الأقل أو كلمتين.');
+    // Only a request that never reached the server is a connection failure; an answer is a refusal.
+    if (!isConnectionFailure(e)) return what === 'save'
+      ? t('Not saved: the server refused the change. Your changes are still here; try again, and if it repeats, ask your manager.', 'لم يُحفظ: رفض الخادم التغيير. تغييراتك ما زالت هنا، حاول مرة أخرى، وإن تكرر فاطلب المساعدة من مديرك.')
+      : t('Not done: the server refused the change. Nothing changed; try again, and if it repeats, ask your manager.', 'لم يتم: رفض الخادم التغيير. لم يتغير شيء، حاول مرة أخرى، وإن تكرر فاطلب المساعدة من مديرك.');
     return what === 'save'
       ? t('Not saved: the connection failed. Your changes are still here; try again.', 'لم يُحفظ: تعذّر الاتصال. تغييراتك ما زالت هنا، حاول مرة أخرى.')
       : t('Not done: the connection failed. Nothing changed; try again.', 'لم يتم: تعذّر الاتصال. لم يتغير شيء، حاول مرة أخرى.');

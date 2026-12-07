@@ -406,6 +406,28 @@ describe('what holds a prepared reply', () => {
   });
 });
 
+describe('statements the Dammam stacks accept', () => {
+  // API requests there load safeupdate, which refuses an UPDATE or DELETE that names no rows (21000).
+  it('the assistant\'s functions never update or delete without a WHERE clause', async () => {
+    const bodies = await q<{ name: string; src: string }>(`select n.nspname||'.'||p.proname as name, p.prosrc as src from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+      where n.nspname in ('public','app_private') and (p.proname like 'wa_agent%' or p.proname like 'app_wa_agent%')`);
+    expect(bodies.length).toBeGreaterThan(20);
+    // Quoted text and comments may hold a ';' or the word WHERE: neither is part of a statement.
+    const bare = bodies.flatMap(({ name, src }) => src.replace(/'(?:[^']|'')*'/g, "''").replace(/--[^\n]*/g, '').split(';')
+      .filter((s) => /(?<!\bDO\s+)\bUPDATE\s+(?:ONLY\s+)?[\w."]+\s+(?:AS\s+\w+\s+)?SET\b|\bDELETE\s+FROM\b/i.test(s) && !/\bWHERE\b/i.test(s))
+      .map((s) => `${name}: ${s.trim().slice(0, 120)}`));
+    expect(bare).toEqual([]);
+  });
+  it('saving the settings still switches off a project no longer chosen', async () => {
+    const other = await insert('all_projects', { project_name: 'Second Synthetic Project' });
+    await q('insert into app_wa_agent_projects(project_id,enabled) values($1,true)', [other]);
+    const version = await scalar<number>('select version from app_wa_agent_policy');
+    await as(PEOPLE.manager, () => call('app_wa_agent_save', {}, [{ id: uuid(100), enabled: true, knowledge: {} }], version));
+    expect(await scalar(`select enabled from app_wa_agent_projects where project_id=$1`, [other])).toBe(false);
+    expect(await scalar(`select enabled from app_wa_agent_projects where project_id=$1`, [uuid(100)])).toBe(true);
+  });
+});
+
 describe('a customer\'s image with words', () => {
   it('reaches the turn marked as media, and its review question reaches the rep while the chat stays active', async () => {
     const c = await customer();

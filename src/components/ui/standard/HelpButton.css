@@ -1,0 +1,30 @@
+/* P13.S7.1: the ⓘ beside a title. A full tap target, drawn quiet so it never competes with the title. */
+.standard-help-button.standard-icon-button {
+  flex: 0 0 auto;
+  background: transparent;
+  color: var(--standard-earth);
+}
+
+.standard-help-button.standard-icon-button:hover {
+  background: rgba(107, 66, 38, 0.10);
+  color: var(--standard-shade);
+}
+
+.standard-help-button .standard-button__icon svg {
+  width: var(--standard-text-20);
+  height: var(--standard-text-20);
+}
+
+.standard-help-button__text {
+  color: var(--standard-shade);
+  font-size: var(--standard-text-16);
+  line-height: var(--standard-line-paragraph);
+}
+
+.standard-help-button__text > :first-child {
+  margin-top: 0;
+}
+
+.standard-help-button__text > :last-child {
+  margin-bottom: 0;
+}

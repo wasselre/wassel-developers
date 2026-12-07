@@ -1,0 +1,44 @@
+/* P13.S4.3: a card's short list, compact rows with a thin line between them, then one way to the rest. */
+.standard-short-list {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--standard-space-4);
+  font-family: var(--standard-font-family);
+}
+
+.standard-short-list__rows {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.standard-short-list__row {
+  display: flex;
+  min-width: 0;
+  min-height: var(--standard-tap-phone);
+  align-items: center;
+  gap: var(--standard-space-8);
+  padding-block: var(--standard-space-4);
+  border-bottom: 1px solid var(--standard-divider-10);
+  color: var(--standard-shade);
+  font-size: var(--standard-text-16);
+  line-height: var(--standard-line-interface);
+}
+
+.standard-short-list__row:last-child {
+  border-bottom: 0;
+}
+
+.standard-short-list__row:focus-visible {
+  outline: 2px solid var(--standard-copper);
+  outline-offset: -2px;
+}
+
+@media (min-width: 768px) {
+  .standard-short-list__row {
+    min-height: var(--standard-tap-computer);
+  }
+}

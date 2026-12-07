@@ -1,0 +1,36 @@
+/* P13.S4.5: one quiet line, the message then its first action, no box and no icon. */
+.standard-empty-line {
+  display: flex;
+  min-width: 0;
+  min-height: var(--standard-tap-phone);
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--standard-space-4) var(--standard-space-12);
+  color: var(--standard-earth);
+  font-family: var(--standard-font-family);
+  font-size: var(--standard-text-16);
+  font-weight: var(--standard-weight-medium);
+  line-height: var(--standard-line-interface);
+}
+
+.standard-empty-line__message {
+  min-width: 0;
+}
+
+@media (min-width: 768px) {
+  .standard-empty-line {
+    min-height: var(--standard-tap-computer);
+  }
+}
+
+/* The action reads as part of the line («… — طلب صيانة»), not as a box beside it: text-style, no tinted pill, the
+   same tap height; hover and focus still show it can be pressed. */
+.standard-empty-line__action.standard-button {
+  padding-inline: var(--standard-space-8);
+  background: transparent;
+  color: var(--standard-earth);
+}
+
+.standard-empty-line__action.standard-button:hover:not(:disabled, [aria-disabled='true']) {
+  background: rgba(107, 66, 38, 0.10);
+}

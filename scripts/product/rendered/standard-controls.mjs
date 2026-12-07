@@ -35,6 +35,14 @@
  *     shown whole (P13.S3.2); on a list they are its filter, pressed while on (P13.S3.4): the list and the now shown
  *     count follow, no chip repeats the box, «مسح الكل» clears a box and a chip together, and pressing the box again
  *     releases it; plain boxes elsewhere are not buttons;
+ *   cards (P13, owner approved 7 Dec 2026)
+ *   - a record title's explanation is an ⓘ button beside it, named for what it explains, opening the standard pop-up
+ *     (a sheet on a phone) that Escape closes with focus back on the ⓘ (P13.S7.1);
+ *   - a card's short list shows five rows, each a full tap height; «عرض المزيد» opens the rest in place and moves focus to
+ *     the first new row; when the card loaded only the first rows, «عرض الكل (n)» opens the full list and the total
+ *     shows once (P13.S4.3);
+ *   - an empty card is one quiet line, its message then its first action, with no icon, box or table; a greyed action
+ *     keeps its reason visible (P13.S4.5, P13.S7.2);
  *   - no sideways scroll, and no request leaves the preview.
  * The phone size is DESIGN_PHONE_SIZE (default 390x844; for example 360x740 for a small phone). Exits 1 on failure.
  */
@@ -846,6 +854,88 @@ async function checkFigures(browser, width, height, lang) {
   await close(opened, label);
 }
 
+// ---- Cards (P13) ----------------------------------------------------------------------------------------------------
+const CARD_WORDS = {
+  ar: { help: 'شرح عقد الإيجار', topic: 'عقد الإيجار', helpText: 'يجمع العقد', more: 'عرض المزيد', all: 'عرض الكل (23)', empty: 'لا توجد صيانة مفتوحة', action: 'طلب صيانة', reason: 'يبدأ التحصيل بعد اعتماد العقد', papers: 'الأوراق', history: 'السجل' },
+  en: { help: 'About The lease', topic: 'The lease', helpText: 'The lease holds', more: 'Show more', all: 'Show all (23)', empty: 'No open repairs', action: 'Request a repair', reason: 'Collection starts once the lease is approved', papers: 'Papers', history: 'History' },
+};
+
+async function checkCards(browser, width, height, lang) {
+  const label = `cards ${width}x${height} ${lang}`;
+  const words = CARD_WORDS[lang];
+  const opened = await openPage(browser, width, height, `?view=cards${langQuery(lang)}`);
+  const { page } = opened;
+  const minimum = width < 768 ? 44 : 40;
+
+  // P13.S7.1: the explanation behind an ⓘ beside the title.
+  const help = page.getByRole('button', { name: words.help, exact: true });
+  if (await help.count() !== 1) throw new Error(`${label}: one ⓘ button named «${words.help}» expected`);
+  const place = await help.evaluate((button) => {
+    const box = button.getBoundingClientRect();
+    const title = document.querySelector('h1').getBoundingClientRect();
+    return { width: box.width, height: box.height, middle: box.top + box.height / 2, titleMiddle: title.top + title.height / 2 };
+  });
+  if (place.width < minimum || place.height < minimum) throw new Error(`${label}: the ⓘ should be a full ${minimum}px tap target: ${JSON.stringify(place)}`);
+  if (Math.abs(place.middle - place.titleMiddle) > 8) throw new Error(`${label}: the ⓘ should sit beside the title: ${JSON.stringify(place)}`);
+  if (await page.getByText(words.helpText).count()) throw new Error(`${label}: the explanation should stay behind the ⓘ until opened`);
+  await help.click();
+  const dialog = page.getByRole('dialog', { name: words.topic });
+  await dialog.waitFor({ state: 'visible' });
+  await settle(page, label);
+  if (!await dialog.getByText(words.helpText).isVisible()) throw new Error(`${label}: the pop-up should show the explanation`);
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached' });
+  await expectFocus(page, label, (state) => state.name === words.help, 'Escape should return focus to the ⓘ');
+
+  // P13.S4.3: five rows, then the rest in place.
+  const papers = page.locator('[data-card="papers"]');
+  const rowSizes = () => papers.locator('.standard-short-list__row').evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
+  const first = await rowSizes();
+  if (first.length !== 5 || first.some((size) => size < minimum)) throw new Error(`${label}: the short list should show five rows of at least ${minimum}px: ${JSON.stringify(first)}`);
+  const more = papers.getByRole('button', { name: words.more, exact: true });
+  await more.click();
+  if ((await rowSizes()).length !== 8 || await more.count()) throw new Error(`${label}: «${words.more}» should open the other three rows in place and go`);
+  const focusedRow = await page.evaluate(() => {
+    const element = document.activeElement;
+    const rows = [...document.querySelectorAll('[data-card="papers"] .standard-short-list__row')];
+    return rows.indexOf(element);
+  });
+  if (focusedRow !== 5) throw new Error(`${label}: after «${words.more}» focus should be on the first new row, it is on row ${focusedRow}`);
+
+  // «عرض الكل (n)» when the card loaded only the first rows; the total shows once.
+  const history = page.locator('[data-card="history"]');
+  if (await history.locator('.standard-short-list__row').count() !== 5) throw new Error(`${label}: the history card should show five rows`);
+  const all = history.locator('a[href].standard-short-list__more');
+  const allText = await all.evaluateAll((links) => links.map((link) => link.textContent.replace(/\s+/g, ' ').trim()));
+  if (allText.length !== 1 || allText[0] !== words.all) throw new Error(`${label}: one link «${words.all}» expected, found ${JSON.stringify(allText)}`);
+  const totals = await history.evaluate((card) => (card.textContent.match(/23/g) ?? []).length);
+  if (totals !== 1) throw new Error(`${label}: the total should show once in the card, it shows ${totals} times`);
+  const linkHeight = await all.evaluate((link) => link.getBoundingClientRect().height);
+  if (linkHeight < 40) throw new Error(`${label}: «${words.all}» should be a full tap height (${linkHeight}px)`);
+  await all.click();
+  if (await ran(page) !== 'all /history') throw new Error(`${label}: «${words.all}» should open the full list, ran «${await ran(page)}»`);
+
+  // P13.S4.5: an empty card is one quiet line with its first action.
+  const empty = await page.evaluate(() => [...document.querySelectorAll('.standard-empty-line')].map((line) => ({
+    height: line.getBoundingClientRect().height,
+    boxes: line.querySelectorAll('svg, table, img, [role="img"]').length,
+    text: line.textContent,
+    // Tailwind's base sets every border to 0 px solid: a drawn border is one with a width.
+    border: ['Top', 'Right', 'Bottom', 'Left'].some((side) => Number.parseFloat(getComputedStyle(line)[`border${side}Width`]) > 0),
+    background: getComputedStyle(line).backgroundColor,
+  })));
+  if (empty.length !== 2) throw new Error(`${label}: two empty lines expected, found ${empty.length}`);
+  if (!empty[0].text.startsWith(words.empty) || !empty[0].text.includes(words.action)) throw new Error(`${label}: the empty line should read its message, then its action: ${empty[0].text}`);
+  if (width >= 768 && empty[0].height > minimum + 4.5) throw new Error(`${label}: the empty line should take one line (${empty[0].height}px)`);
+  if (empty.some((line) => line.boxes || line.border || !/rgba\(0, 0, 0, 0\)|transparent/.test(line.background))) throw new Error(`${label}: an empty line has no icon, box or table: ${JSON.stringify(empty)}`);
+  await page.locator('[data-card="repairs"]').getByRole('button', { name: words.action }).click();
+  if (await ran(page) !== 'repair') throw new Error(`${label}: the empty line's action should run`);
+  if (!await page.locator('[data-card="payments"]').getByText(words.reason).isVisible()) throw new Error(`${label}: a greyed action keeps its reason visible (P13.S7.2)`);
+
+  await noSidewaysScroll(page, label);
+  await close(opened, label);
+}
+
 async function main() {
   const executablePath = browserExecutable();
   if (!executablePath) {
@@ -869,6 +959,8 @@ async function main() {
         console.log(`ok list ${width}x${height} ${lang}: title, then ${width < 768 ? 'search over' : 'search opening the line of'} one «تصفية» row (views, separator, quick chips, more filters, the one count, shown only while filtering), a view looks like a chip; no chip offered twice; «مسح الكل» returns to the starting view; search keeps focus${width < 768 ? '; views past three under «المزيد»' : ''}`);
         await checkFigures(browser, width, height, lang);
         console.log(`ok figures ${width}x${height} ${lang}: a compact view switch ${width < 768 ? 'in' : 'on the line of'} the title row, run by arrows, Home and End; an empty actions menu draws nothing; key-figure boxes ≤ 88px, ${width < 768 ? 'two' : 'four'} to a row, text whole; as filters they press, show the count, never repeat as a chip, and clear with «مسح الكل»; plain boxes are not buttons`);
+        await checkCards(browser, width, height, lang);
+        console.log(`ok cards ${width}x${height} ${lang}: an ⓘ beside the title opens its explanation and returns focus; short lists show five ${width < 768 ? 44 : 40}px rows, «عرض المزيد» opens the rest in place, «عرض الكل (n)» opens the full list with the total once; empty cards are one quiet line with their action, a greyed one keeps its reason`);
         const row = await checkLongRow(browser, width, height, lang);
         console.log(`ok long row ${width}x${height} ${lang}: ${row.scroll ? `one sideways ${Math.round(row.height)}px line with the end fade` : 'wraps'}; no sideways page scroll`);
       }

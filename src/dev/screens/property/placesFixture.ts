@@ -47,7 +47,7 @@ export async function previewPlaces(filters: { level?: string; parent?: string; 
     return { rows: [...districts, ...marks] };
   }
   const rows = (LEVEL[filters.level ?? 'country'] ?? []).filter((row) => !filters.parent || row.parent === filters.parent);
-  return { rows: rows.map((row) => ({ id: row.id, name_ar: row.name_ar, name_en: row.name_en })) };
+  return { rows: rows.map((row) => ({ id: row.id, name_ar: row.name_ar, name_en: row.name_en, ...('lat' in row ? { lat: row.lat, lng: row.lng } : {}) })) };
 }
 export async function previewPlaceAt(lat: number, lng: number): Promise<Row> {
   if (real()) return realPlaceAt(lat, lng);

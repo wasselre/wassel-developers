@@ -121,6 +121,8 @@ function missingOf(f:EditorDraft,t:Say,editing:boolean,isAr:boolean):MissingFiel
  if(f.terms.fee_basis==='fixed_monthly'&&!pmNumberText(f.terms.fee_fixed))out.push({id:'cr-fee-fixed',label:t('المبلغ الشهري','The monthly amount'),where:termsWhere});
  void isAr;return out;
 }
+/** The latest birth date an owner can have: 18 years before today in Riyadh (an owner who signs is an adult). */
+function adultBirthMax(){const today=riyadhToday();const y=String(Number(today.slice(0,4))-18);const md=today.slice(5)==="02-29"?"02-28":today.slice(5);return y+"-"+md;}
 function ownerIdentityMissing(f:EditorDraft){return !f.picked&&(!ID_TYPE[f.owner.id_type]||f.owner.id_number.trim().length<4);}
 function draftProblem(f:EditorDraft,t:Say){
  const ends=endsOn(f);
@@ -227,7 +229,7 @@ export function ContractRequestEditor({request,allowed,onClose,onSaved}:{request
     <Cell span={3}><SearchPicker noRecent label={t('النوع','Kind')} value={f.owner.kind} options={Object.keys(OWNER_KIND).map(value=>({value,label:say(OWNER_KIND,value,isAr)}))} onChange={kind=>owner({kind})}/></Cell>
     <Cell span={3} id="cr-owner-idtype"><SearchPicker noRecent label={t('نوع الهوية','Identity type')} value={f.owner.id_type} options={Object.keys(ID_TYPE).map(value=>({value,label:say(ID_TYPE,value,isAr)}))} onChange={id_type=>owner({id_type})} placeholder={t('اختياري الآن','Optional for now')}/></Cell>
     <Cell span={3}><TextField id="cr-owner-idnumber" label={t('رقم الهوية','Identity number')} value={f.owner.id_number} onChange={id_number=>owner({id_number})} dir="ltr" maxLength={40} validate={value=>!value.trim()||value.trim().length>=4?undefined:t('اكتب رقم الهوية، أربعة أحرف على الأقل.','Write the identity number, at least four characters.')}/></Cell>
-    <Cell span={3}><PmBirthDate label={t('تاريخ الميلاد','Date of birth')} value={f.owner.birth_date} onChange={birth_date=>owner({birth_date})} max={riyadhToday()}/></Cell>
+    <Cell span={3}><PmBirthDate label={t('تاريخ الميلاد','Date of birth')} value={f.owner.birth_date} onChange={birth_date=>owner({birth_date})} max={adultBirthMax()}/></Cell>
    </div>}
   {owners.error&&!f.picked&&<RevealedFailureBanner placement="in-place" message={owners.error+' '+t('ما زال بإمكانك كتابة مالك جديد.','You can still write a new owner.')} attempt={1} onRetry={owners.retry}/>}
  </Section>;
@@ -353,13 +355,13 @@ function OwnerDetails({draft,onClose,onDone}:{draft:EditorDraft;onClose:()=>void
  const ready=!!ID_TYPE[v.id_type]&&v.id_number.trim().length>=4;
  return <Overlay open title={t('أكمل بيانات المالك','Complete the owner’s details')} onClose={()=>{if(!busy)onClose();}} closeBlocked={busy}
   primary={{label:t('حفظ البيانات والإرسال','Save the details and send'),busy,onClick:async()=>{setTried(true);if(!ready||!form.check())return;setBusy(true);try{await onDone({...v,id_number:v.id_number.trim()});}finally{setBusy(false);}}}}>
-  <StandardForm form={form} className="cr-form__body">
+  <StandardForm form={form} className="cr-form cr-form__body">
    <p>{t('يُوقَّع العقد مع مالك معروف الهوية. أكمل هوية','The contract is signed with an identified owner. Complete the identity of')} <strong>{draft.owner.name||t('المالك','the owner')}</strong>{t('، ثم يُرسل الطلب.',', then the request is sent.')}</p>
    <div className="cr-grid">
-    <Cell span={6}><SearchPicker noRecent label={t('نوع الهوية','Identity type')} value={v.id_type} options={Object.keys(ID_TYPE).map(value=>({value,label:ID_TYPE[value]![isAr?0:1]}))} onChange={id_type=>setV(old=>({...old,id_type}))}/>{tried&&!ID_TYPE[v.id_type]&&<p className="standard-field__error" role="alert">{t('اختر نوع الهوية.','Choose the identity type.')}</p>}</Cell>
-    <Cell span={6}><TextField label={t('رقم الهوية','Identity number')} value={v.id_number} onChange={id_number=>setV(old=>({...old,id_number}))} dir="ltr" maxLength={40} error={tried&&v.id_number.trim().length<4?t('اكتب رقم الهوية، أربعة أحرف على الأقل.','Write the identity number, at least four characters.'):undefined}/></Cell>
-    {!draft.owner.phone.trim()&&<Cell span={6}><TextField label={t('الجوال (اختياري)','Mobile (optional)')} value={v.phone} onChange={phone=>setV(old=>({...old,phone}))} type="tel" inputMode="tel" dir="ltr" maxLength={30}/></Cell>}
-    <Cell span={6}><PmBirthDate label={t('تاريخ الميلاد (اختياري)','Date of birth (optional)')} value={v.birth_date} onChange={birth_date=>setV(old=>({...old,birth_date}))} max={riyadhToday()}/></Cell>
+    <Cell span={12} required><SearchPicker noRecent label={t('نوع الهوية','Identity type')} value={v.id_type} options={Object.keys(ID_TYPE).map(value=>({value,label:ID_TYPE[value]![isAr?0:1]}))} onChange={id_type=>setV(old=>({...old,id_type}))}/>{tried&&!ID_TYPE[v.id_type]&&<p className="standard-field__error" role="alert">{t('اختر نوع الهوية.','Choose the identity type.')}</p>}</Cell>
+    <Cell span={12} required><TextField label={t('رقم الهوية','Identity number')} value={v.id_number} onChange={id_number=>setV(old=>({...old,id_number}))} dir="ltr" maxLength={40} error={tried&&v.id_number.trim().length<4?t('اكتب رقم الهوية، أربعة أحرف على الأقل.','Write the identity number, at least four characters.'):undefined}/></Cell>
+    {!draft.owner.phone.trim()&&<Cell span={12}><TextField label={t('الجوال','Mobile')} value={v.phone} onChange={phone=>setV(old=>({...old,phone}))} type="tel" inputMode="tel" dir="ltr" maxLength={30}/></Cell>}
+    <Cell span={12}><PmBirthDate label={t('تاريخ الميلاد','Date of birth')} value={v.birth_date} onChange={birth_date=>setV(old=>({...old,birth_date}))} max={adultBirthMax()}/></Cell>
    </div>
   </StandardForm>
  </Overlay>;

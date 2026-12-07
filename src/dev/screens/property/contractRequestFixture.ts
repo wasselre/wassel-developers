@@ -44,7 +44,7 @@ export function contractRequestFixture(o:{status:string;view:boolean;fail:string
  const can=(r:Req)=>({edit:negotiate&&manage&&r.status==='open',send:manage&&r.status==='open'&&['none','refused','stale'].includes(r.legal),withdraw:negotiate&&manage&&r.status==='open'&&r.legal==='open',
   sign:negotiate&&r.status==='open'&&r.legal==='cleared',decline:negotiate&&r.status==='open',approve:approve&&r.status==='open'&&r.legal==='cleared'&&r.signed_version===r.version,
   start:r.status==='approved'&&!r.started_at&&(r.responsible_user_id===ME.id||negotiate)});
- const row=(r:Req)=>({...structuredClone(r),stage:stage(r),owner:String((r.data.owner as Row)?.name_ar??'SYNTHETIC owner'),units:(r.data.units as Row[]).length,buildings:(r.data.buildings as Row[]).length,
+ const row=(r:Req)=>({...structuredClone(r),stage:stage(r),owner:String((r.data.owner as Row)?.name_ar??'SYNTHETIC owner'),units:(((r.data.units??[]) as Row[]).length+((r.data.unit_counts??[]) as Row[]).reduce((n,c)=>n+(Number(c.count)||0),0)+((r.data.existing_units??[]) as Row[]).length),buildings:(r.data.buildings as Row[]).length,
   starts_on:(r.data.terms as Row).starts_on,signed:r.signed_version===r.version,can:can(r)});
  // The list carries no start steps (app_pm_contract_requests' row), so Today reads them from each request.
  // The real list row carries start_steps too (pm_contract_request_row), so Today shows progress without reading each request.

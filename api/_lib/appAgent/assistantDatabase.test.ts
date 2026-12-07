@@ -296,6 +296,25 @@ describe('a person takes over', () => {
     await service(() => call('app_wa_agent_delivery_finish', out!.id, out!.token, 'wid-ack', false));
     expect(await enqueue(await c.message('in', 'Hello?'))).toMatchObject({ queued: false, blocked_by: 'human' });
   });
+  it('can still send its own acknowledgement after the handover changed the client', async () => {
+    const c = await customer({ owner: PEOPLE.agent });
+    const before = await scalar<number>('select version from records where id=$1', [c.client]);
+    await turn(c, plan({ reply: 'A colleague will follow up.', actions: [{ kind: 'handoff', reason: 'negotiation', note: 'Check the price' }] }));
+    // The handover's own task writes to the client in the same commit.
+    expect(await scalar<number>('select version from records where id=$1', [c.client])).toBeGreaterThan(before);
+    const out = await deliverNext(c.chat);
+    expect(out?.chat_wid).toBe(c.chat);
+    expect(await service(() => call('app_wa_agent_delivery_ready', out!.id, out!.token))).toBe(true);
+    await service(() => call('app_wa_agent_delivery_finish', out!.id, out!.token, 'wid-own-ack', false));
+  });
+  it('holds the acknowledgement when someone changes the client after the turn', async () => {
+    const c = await customer({ owner: PEOPLE.agent });
+    await turn(c, plan({ reply: 'A colleague will follow up.', actions: [{ kind: 'handoff', reason: 'negotiation', note: 'Check the price' }] }));
+    await q(`update records set data=data||'{"client_name":"Changed by a person"}' where id=$1`, [c.client]);
+    const out = await deliverNext(c.chat);
+    expect(out?.chat_wid).toBe(c.chat);
+    expect(await service(() => call('app_wa_agent_delivery_ready', out!.id, out!.token))).toBe(false);
+  });
   it('sends it to the person the manager named', async () => {
     await policy({ handover: { triggers: ['person_ask', 'complaint'], budget_line: 0, recipient: 'person', recipient_user_id: PEOPLE.manager } });
     const c = await customer({ owner: PEOPLE.agent });

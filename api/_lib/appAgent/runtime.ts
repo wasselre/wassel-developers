@@ -182,6 +182,8 @@ export async function deliverAgentOnce(svc: SupabaseClient): Promise<{
         // The gateway refused it before sending, so it never left.
         if (error instanceof WhatsAppLineDownError && !providerId)
             return await waitForLine();
+        // The error's message only: never the customer's text.
+        console.error('[appAgent] delivery failed:', o.id, dispatched ? 'after dispatch' : 'before dispatch', (error instanceof Error ? error.message : String(error)).slice(0, 200));
         // Receipt may already be durable; finish refuses a second transition in that case.
         await rpc(svc, 'app_wa_agent_delivery_finish', { p_id: o.id, p_token: o.token, p_provider: providerId, p_uncertain: dispatched }).catch(() => { });
         if (receiptSaved)

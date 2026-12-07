@@ -50,7 +50,16 @@ export function normalizePhone(raw: string | null | undefined): string | null {
   if (digits.startsWith('00')) return `+${stripTrunkZero(digits.substring(2))}`;
   if (digits.startsWith('0')) return `+966${digits.substring(1)}`;
   if (digits.startsWith('966')) return `+${stripTrunkZero(digits)}`;
+  // A full international number stored without its "+" (WhatsApp ids are kept this way, e.g. Jordan
+  // 962780280900) keeps its own country code. Prefixing 966 made 966962780280900, which WhatsApp
+  // refused (test, 7 Dec). A bare Saudi subscriber number is 9 digits, so 11+ digits that start with a
+  // known country code are international.
+  if (digits.length >= 11 && knownCountryCode(digits)) return `+${stripTrunkZero(digits)}`;
   return `+966${digits}`;
+}
+
+function knownCountryCode(digits: string): boolean {
+  return COUNTRY_CODES.some((c) => digits.startsWith(c.code.substring(1)));
 }
 
 /**

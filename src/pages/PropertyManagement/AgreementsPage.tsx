@@ -3,7 +3,7 @@ import type {Handoff} from '@/lib/handoffs/api';
 import {AgreementLegalReviews} from './AgreementLegalReviews';
 import {HandoffEvidenceTask} from './HandoffEvidenceTask';
 /** Management agreements retain the original dated-term, permission and Legal-review contracts. */
-import {useEffect,useRef,useState,type ReactNode} from 'react';
+import {Children,useEffect,useRef,useState,type ReactNode} from 'react';
 import type {AgreementReview,Row} from '@/lib/propertyManagement/api';
 import {AGREEMENT_STATUS,FEE_BASIS,STATUS,HISTORY_ACTIONS,word} from '@/lib/propertyManagement/labels';
 import {sar,percent} from '@/lib/commerce/format';
@@ -12,7 +12,11 @@ import {Button} from '@/components/ui/standard/Button';
 import {DataList,type DataSort,type DataColumn} from '@/components/ui/standard/DataList';
 import {ListControls} from '@/components/ui/standard/ListControls';
 import {StatusChip,type StatusTone} from '@/components/ui/standard/Chips';
-import {StepBar} from '@/components/ui/standard/StageBar';
+import {StageStrip,type StageStripStep} from '@/components/ui/standard/StageBar';
+import {KeyFigures,type KeyFigureItem} from '@/components/ui/standard/KeyFigure';
+import {ShortList} from '@/components/ui/standard/ShortList';
+import {EmptyLine} from '@/components/ui/standard/EmptyLine';
+import {toDateValue} from '@/components/ui/standard/dates';
 import {icons} from '@/components/ui/standard/icons';
 import {RefreshCw} from 'lucide-react';
 import {useListState} from '@/components/ui/standard/useListState';
@@ -27,6 +31,7 @@ import {AgreementDecision,agreementActionAvailable,type AgreementAction} from '.
 import {ContractRequestEditor,ContractRequestList,ContractRequestRecord} from './ContractRequests';
 import {useHas} from '@/lib/access/useAccess';
 import {RecordPaperCard} from './RecordPaperList';
+import {PlaceCard,PlaceRefresh} from './placesParts';
 function useReturnPosition(open:boolean){const position=useRef<TaskPageReturn|null>(null);useEffect(()=>{if(open||!position.current)return;const saved=position.current;let frame=0;const restore=()=>{if(restoreTaskPageReturn(saved))position.current=null;else frame=requestAnimationFrame(restore);};frame=requestAnimationFrame(restore);return()=>cancelAnimationFrame(frame);},[open]);return ()=>{position.current=captureTaskPageReturn();};}
 function useRecordLists(){const [state,set]=useState<Record<string,{limit:number;sort?:DataSort}>>({});return (key:string)=>({limit:state[key]?.limit??50,sort:state[key]?.sort,onLimitChange:(limit:number)=>set(old=>({...old,[key]:{...old[key],limit}})),onSortChange:(sort:DataSort)=>set(old=>({...old,[key]:{limit:old[key]?.limit??50,sort}}))});}
 function ReadState({read,children}:{read:Pick<ReturnType<typeof usePmLoad<unknown>>,'data'|'error'|'retry'>;children:ReactNode}){const {t}=usePmText();return <>{read.data&&read.error&&<RevealedFailureBanner placement="in-place" message={read.error+t(' آخر قراءة ظاهرة؛ أعد المحاولة.',' The last read is shown; try again.')} attempt={1} onRetry={read.retry}/>}<ScreenState status={!read.data?read.error?/permission|صلاحية/i.test(read.error)?'no-access':'failed':'loading':'ready'} loading={{variant:'record-body'}} noAccess={{message:t('لا تتوفر صلاحية قراءة هذا السجل.','Permission to read this record is unavailable.')}} failed={{message:read.error,onRetry:read.retry}}>{children}</ScreenState></>;}
@@ -125,29 +130,67 @@ export function AgreementRecord({id,onClose,onChanged,onUnavailable}:{onUnavaila
  const send=!!row&&!!review.data&&agreementActionAvailable('send',row,review.data),sendFirst=send&&!activate&&['stale','refused'].includes(String(review.data?.hold)),termsMain=!activate&&!sendFirst&&!!newTerms&&review.data?.hold!=='open';
  const main=activate?{label:t('تفعيل الاتفاقية','Activate'),onClick:()=>open('activate',t('تفعيل الاتفاقية','Activate'))}:sendFirst?{label:t('إرسال هذه النسخة إلى الشؤون القانونية','Send this version to Legal'),onClick:()=>open('send',t('إرسال هذه النسخة إلى الشؤون القانونية','Send this version to Legal'))}:termsMain?{label:t('شروط جديدة','New terms'),onClick:()=>{capture();setTask('terms');}}:undefined;
  const live=review.data?.handoffs.filter(h=>['open','accepted'].includes(h.status)&&review.data?.can.send)??[];
- const others=row?<>{send&&!sendFirst&&<Button tone="secondary" onClick={()=>open('send',t('إرسال هذه النسخة إلى الشؤون القانونية','Send this version to Legal'))}>{t('إرسال هذه النسخة إلى الشؤون القانونية','Send this version to Legal')}</Button>}{live.map(h=><span key={h.id} data-standard-row={h.id}><Button tone="secondary" onClick={()=>open('withdraw',t('سحب الإحالة','Withdraw'),h.id)}>{t('سحب الإحالة','Withdraw')} · <bdi>{h.source_version}</bdi></Button></span>)}{newTerms&&!termsMain&&<Button tone="secondary" onClick={()=>{capture();setTask('terms');}}>{t('شروط جديدة','New terms')}</Button>}{can?.manage&&row.status==='draft'&&<Button tone="secondary" onClick={()=>open('cancel',t('إلغاء مسودة الاتفاقية','Cancel the draft'))}>{t('إلغاء المسودة','Cancel the draft')}</Button>}{can?.approve&&row.status==='active'&&<Button tone="secondary" onClick={()=>open('end',t('إنهاء الاتفاقية','End agreement'))}>{t('إنهاء','End')}</Button>}</>:null;
- const next=row?agreementNext(row,review.data,t):null,stage=row?agreementStage(row,review.data,t):null;
+ const next=row?agreementNext(row,review.data,t):null,stage=row?agreementStage(row,review.data,t):null,status=String(row?.status??'');
+ const refresh=<PlaceRefresh busy={read.loading||review.loading} onClick={()=>{void read.reload();void review.reload();void history.reload();}}/>;
+ // P13.S4.6: each action sits on the stage it belongs to, in the one stages box; the main one stays in the header.
+ const termsButton=newTerms&&!termsMain?<Button tone="secondary" onClick={()=>{capture();setTask('terms');}}>{t('شروط جديدة','New terms')}</Button>:null;
+ const sendButton=send&&!sendFirst?<Button tone="secondary" onClick={()=>open('send',t('إرسال هذه النسخة إلى الشؤون القانونية','Send this version to Legal'))}>{t('إرسال هذه النسخة إلى الشؤون القانونية','Send this version to Legal')}</Button>:null;
+ const withdrawButtons=live.map(h=><span key={h.id} data-standard-row={h.id}><Button tone="secondary" onClick={()=>open('withdraw',t('سحب الإحالة','Withdraw'),h.id)}>{t('سحب الإحالة','Withdraw')} · <bdi>{h.source_version}</bdi></Button></span>);
+ const cancelButton=can?.manage&&status==='draft'?<Button tone="secondary" onClick={()=>open('cancel',t('إلغاء مسودة الاتفاقية','Cancel the draft'))}>{t('إلغاء المسودة','Cancel the draft')}</Button>:null;
+ const endButton=can?.approve&&status==='active'?<Button tone="secondary" onClick={()=>open('end',t('إنهاء الاتفاقية','End agreement'))}>{t('إنهاء','End')}</Button>:null;
+ const actions=(...buttons:ReactNode[])=>buttons.some(Boolean)?<div className="pm-standard__actions">{Children.toArray(buttons)}</div>:undefined;
+ const stages:StageStripStep[]=stage&&!stage.chip?[
+  {key:'draft',name:stage.steps[0]!,action:status==='draft'?actions(termsButton,cancelButton):undefined},
+  {key:'legal',name:stage.steps[1]!,status:stage.caption,action:actions(sendButton,...withdrawButtons)},
+  {key:'active',name:stage.steps[2]!,action:status==='active'?actions(termsButton):undefined},
+  {key:'ended',name:stage.steps[3]!,action:actions(endButton)}]:[];
+ // A cancelled draft has no stages box: its chip says where it stands, and any action left stays under the next step.
+ const loose=stage?.chip?actions(sendButton,...withdrawButtons,termsButton,cancelButton,endButton):undefined;
+ const units=((row?.units as Row[]|undefined)??[]).map((unit):Row&{id:string}=>({...unit,id:String(unit.id)})),terms=((row?.terms as Row[]|undefined)??[]).map((term):Row&{id:string}=>({...term,id:String(term.id)})),handoffs=!!review.data?.handoffs.length;
+ const fee=(term:Row)=>word(FEE_BASIS,String(term.fee_basis),isAr)+(term.fee_percent!==null&&term.fee_percent!==undefined?' '+percent(term.fee_percent,isAr):term.fee_fixed!==null&&term.fee_fixed!==undefined?' '+sar(term.fee_fixed,isAr):'');
+ // P13.K1 boxes: the dates, and what the office may do today under the terms in force (the latest approved terms that have started, while the agreement is active).
+ const today=toDateValue(new Date()),inForce=status==='active'?terms.filter(term=>term.status==='approved'&&String(term.effective_from??'').slice(0,10)<=today).sort((a,b)=>String(b.effective_from).localeCompare(String(a.effective_from)))[0]:undefined;
+ const powers=inForce?([['can_collect_rent',t('التحصيل','Rent')],['can_sign_leases',t('العقود','Leases')],['can_market',t('التسويق','Marketing')]] as const).filter(([key])=>inForce[key]).map(([,label])=>label):[];
+ const notInForce=status==='active'?t('لا شروط سارية','No terms in force'):t('الاتفاقية ليست سارية','Not in force');
+ const figures:KeyFigureItem[]=row?[
+  {key:'starts',label:t('تبدأ','Starts'),...dayFigure(row.starts_on,language)},
+  {key:'ends',label:t('تنتهي','Ends'),...(row.ends_on?dayFigure(row.ends_on,language):{value:t('مفتوحة','Open-ended')})},
+  {key:'fee',label:t('الأتعاب الآن','Fee now'),value:inForce?fee(inForce):undefined,hint:inForce?(inForce.vat_percent===null?t('الضريبة غير محددة','VAT not set'):t('الضريبة','VAT')+' '+percent(inForce.vat_percent,isAr)):notInForce,kind:'text'},
+  {key:'authority',label:t('تفويض المكتب الآن','Office authority now'),value:inForce?(powers.length?powers.join(' · '):t('لا تفويض','None')):undefined,hint:inForce?t('من شروط','Terms of')+' '+dayFigure(inForce.effective_from,language).value:notInForce,kind:'text'}]:[];
  return <TaskPage title={row?String(row.number):t('الاتفاقية','Agreement')} onClose={onClose} primary={main}>
- <div className="pm-standard pm-standard--board"><ReadState read={readView}>{row&&<>{pendingTerms&&<Button tone="secondary" onClick={()=>{capture();setTask('terms');}}>{t('التحقق من الشروط السابقة','Check the earlier terms')}</Button>}{pendingActions.map(([action,target])=><Button key={action+':'+target} tone="secondary" onClick={()=>open(action as AgreementAction,t('التحقق من الإجراء السابق','Check the earlier action'),target||undefined)}>{t('التحقق من الإجراء السابق','Check the earlier action')}</Button>)}
- <PmCard size="wide" tall title={t('تفاصيل الاتفاقية','Agreement details')} actions={<Button tone="quiet" icon={<RefreshCw aria-hidden="true"/>} busy={read.loading||review.loading} onClick={()=>{void read.reload();void review.reload();void history.reload();}}>{t('تحديث','Refresh')}</Button>}>
- <p className="pm-standard__identity"><StatusChip tone={agreementTone(row.status)}>{word(AGREEMENT_STATUS,String(row.status),isAr)}</StatusChip><span>{String((row.owner as Row)?.name??'—')}</span><span>{t('النسخة','Version')} <bdi>{String(row.version??'—')}</bdi></span></p>
- {stage&&(stage.chip?null:<StepBar label={t('مراحل الاتفاقية','Agreement stages')} steps={stage.steps} current={stage.current} caption={stage.caption}/>)}
- <dl className="pm-standard__grid"><div><dt>{t('المالك','Owner')}</dt><dd>{String((row.owner as Row)?.name??'—')}</dd></div><div><dt>{t('الوحدات','Units')}</dt><dd><bdi>{String((row.units as Row[]).length)}</bdi></dd></div><div><dt>{t('تبدأ','Starts')}</dt><dd>{pmDay(row.starts_on,language)}</dd></div><div><dt>{t('تنتهي','Ends')}</dt><dd>{row.ends_on?pmDay(row.ends_on,language):t('مفتوحة','Open-ended')}</dd></div></dl>{!!row.notes&&<p className="pm-standard__text">{String(row.notes)}</p>}{!!row.end_reason&&<p className="pm-standard__text">{t('سبب الإنهاء أو الإلغاء','End or cancellation reason')}: {String(row.end_reason)}</p>}</PmCard>
- {next&&<section className="pm-standard__card pm-standard__card--next" data-pm-size="small" aria-labelledby={'pm-agreement-next-'+id}><div className="pm-standard__head"><h2 id={'pm-agreement-next-'+id}>{t('الخطوة التالية','Next step')}</h2></div><p className="pm-standard__next-title">{next.title}</p><p className="pm-standard__next-why">{next.why}</p>{(send&&!sendFirst)||live.length||(newTerms&&!termsMain)||(can?.manage&&row.status==='draft')||(can?.approve&&row.status==='active')?<div className="pm-standard__actions">{others}</div>:null}</section>}
- {/* A side card while it holds only a line; once Legal has handoffs, its history table takes the whole row (RV-D1). */}
- <PmCard size={review.data?.handoffs.length?undefined:'small'} title={t('مراجعة الشؤون القانونية','Legal review')}>
- <ReadState read={review}>{review.data&&<>{!review.data.handoffs.length&&<p>{t('لم تُرسل إلى الشؤون القانونية. المراجعة اختيارية؛ إن أُرسلت، ينتظر التفعيل ردها على النسخة نفسها وشروطها.','Not sent to Legal. Review is optional; once sent, activation waits for its answer on that same version and its terms.')}</p>}<AgreementLegalReviews review={review.data} onEvidence={handoff=>{capture();setEvidence(handoff);}}/><p>{t('النسخة الحالية','Current version')}: <bdi>{review.data.version}</bdi></p></>}</ReadState></PmCard>
- <PmCard title={t('الوحدات','Units')}><DataList<Row & {id:string}> {...lists('units')} rows={(row.units as Row[]).map(row=>({...row,id:String(row.id)}))} columns={[{key:'label',label:t('الوحدة','Unit'),kind:'text',primary:true,phone:'title'},{key:'owners',label:t('الملاك وحصصهم','Owners and shares'),kind:'text',phone:'fact',value:row=>(row.owners as Row[]).map(owner=>String(owner.name)+' '+String(owner.share)+'%').join(isAr?'، ':', ')}]}/></PmCard>
- <PmCard title={t('الشروط','Terms')}><DataList<Row & {id:string}> {...lists('terms')} onOpen={term=>{capture();setTermView(term);}} rows={(row.terms as Row[]).map(row=>({...row,id:String(row.id)}))} columns={([
+ <div className="pm-standard"><ReadState read={readView}>{row&&<div className="pm-record">{pendingTerms&&<Button tone="secondary" onClick={()=>{capture();setTask('terms');}}>{t('التحقق من الشروط السابقة','Check the earlier terms')}</Button>}{pendingActions.map(([action,target])=><Button key={action+':'+target} tone="secondary" onClick={()=>open(action as AgreementAction,t('التحقق من الإجراء السابق','Check the earlier action'),target||undefined)}>{t('التحقق من الإجراء السابق','Check the earlier action')}</Button>)}
+ <KeyFigures label={t('أرقام الاتفاقية','Agreement figures')} items={figures}/>
+ <div className="pm-record__cols"><div className="pm-record__col">
+ {next&&<section className="pm-standard__card pm-standard__card--next" aria-labelledby={'pm-agreement-next-'+id}><div className="pm-standard__head"><h2 id={'pm-agreement-next-'+id}>{t('الخطوة التالية','Next step')}</h2>{stage?.chip&&<StatusChip tone={agreementTone(row.status)}>{word(AGREEMENT_STATUS,status,isAr)}</StatusChip>}{refresh}</div><p className="pm-standard__next-title">{next.title}</p><p className="pm-standard__next-why">{next.why}</p>
+  {stages.length?<StageStrip compact label={t('مراحل الاتفاقية','Agreement stages')} steps={stages} current={stage!.current}/>:loose}</section>}
+ <PmCard title={t('الشروط','Terms')}><DataList<Row & {id:string}> {...lists('terms')} onOpen={term=>{capture();setTermView(term);}} rows={terms} columns={([
  {key:'effective_from',label:t('تبدأ من','Starting'),kind:'date',primary:true,phone:'title'},
- {key:'fee',label:t('الأتعاب','Fee'),kind:'text',phone:'fact',value:row=>word(FEE_BASIS,String(row.fee_basis),isAr)+(row.fee_percent!==null&&row.fee_percent!==undefined?' '+percent(row.fee_percent,isAr):row.fee_fixed!==null&&row.fee_fixed!==undefined?' '+sar(row.fee_fixed,isAr):'')},
+ {key:'fee',label:t('الأتعاب','Fee'),kind:'text',phone:'fact',value:fee},
  {key:'vat',label:t('الضريبة','VAT'),kind:'text',phone:'fact',value:row=>row.vat_percent===null?t('غير محددة','Not set'):percent(row.vat_percent,isAr)},
  {key:'repair_limit',label:t('حد الصيانة','Repair limit'),kind:'money',phone:'fact',render:row=>sar(row.repair_limit,isAr)},
  {key:'reserve_amount',label:t('المحتجز','Reserve'),kind:'money',phone:'fact',render:row=>sar(row.reserve_amount,isAr)},
  {key:'authority',label:t('تفويض المكتب','Office authority'),kind:'text',phone:'fact',value:row=>([['can_collect_rent',t('تحصيل الإيجار','Collect rent')],['can_sign_leases',t('توقيع العقود','Sign leases')],['can_market',t('التسويق','Market units')]] as const).map(([key,label])=>label+': '+(row[key]?t('نعم','Yes'):t('لا','No'))).join(isAr?'، ':', ')},
  {key:'status',label:t('الحالة','Status'),kind:'status',phone:'chip',value:row=>({label:word(STATUS,String(row.status),isAr),tone:row.status==='approved'?'success':row.status==='draft'?'sand':'quiet'})},
  {key:'approver',label:t('اعتمدها','Approved by'),kind:'text',phone:'fact',value:row=>(row.approver as Row)?.name??'—'}] satisfies DataColumn<Row & {id:string}>[]).filter(column=>['effective_from','fee','status'].includes(column.key))} rowActions={term=>term.status==='draft'&&can?.approve?[{key:'approve',label:t('اعتماد','Approve'),onClick:()=>open('terms_approve',t('اعتماد الشروط','Approve terms'),term.id),next:true},{key:'reject',label:t('رفض','Reject'),onClick:()=>open('terms_reject',t('رفض الشروط','Reject terms'),term.id)}]:[]}/></PmCard>
+ <PmCard title={t('الوحدات','Units')}><DataList<Row & {id:string}> {...lists('units')} rows={units} columns={[{key:'label',label:t('الوحدة','Unit'),kind:'text',primary:true,phone:'title'},{key:'owners',label:t('الملاك وحصصهم','Owners and shares'),kind:'text',phone:'fact',value:row=>(row.owners as Row[]).map(owner=>String(owner.name)+' '+String(owner.share)+'%').join(isAr?'، ':', ')}]}/></PmCard>
+ {/* Once Legal has handoffs, its table needs the main column's width (RV-D1); until then it is one line in the side column. */}
+ {handoffs&&<LegalReviewCard review={review} row={row} onEvidence={handoff=>{capture();setEvidence(handoff);}}/>}
+ </div><div className="pm-record__col">
+ <PlaceCard title={t('تفاصيل الاتفاقية','Agreement details')}><dl className="pm-standard__grid"><div><dt>{t('المالك','Owner')}</dt><dd>{String((row.owner as Row)?.name??'—')}</dd></div><div><dt>{t('النسخة','Version')}</dt><dd><bdi>{String(row.version??'—')}</bdi></dd></div></dl>{!!row.notes&&<p className="pm-standard__text">{String(row.notes)}</p>}{!!row.end_reason&&<p className="pm-standard__text">{t('سبب الإنهاء أو الإلغاء','End or cancellation reason')}: {String(row.end_reason)}</p>}</PlaceCard>
+ {!handoffs&&<LegalReviewCard review={review} row={row} onEvidence={handoff=>{capture();setEvidence(handoff);}}/>}
  <RecordPaperCard entity="agreement" id={id}/>
- <PmCard title={t('سجل التغييرات','Change history')}><p className="pm-standard__note">{t('آخر 100 تغيير متاح في هذه القراءة.','This read includes up to the latest 100 changes.')}</p><ReadState read={history}><DataList<Row & {id:string}> {...lists('history')} rows={(history.data??[]).map((row,index)=>({...row,id:String(row.id??index)}))} columns={[{key:'at',label:t('الوقت','Time'),kind:'date',primary:true,phone:'title',render:row=>pmMoment(row.at,language)},{key:'action',label:t('التغيير','Change'),kind:'text',phone:'fact',value:row=>word(HISTORY_ACTIONS,String(row.action),isAr)},{key:'actor',label:t('بواسطة','By'),kind:'text',phone:'fact',value:row=>(row.actor as Row)?.name??'—'},{key:'reason',label:t('السبب','Reason'),kind:'text',phone:'fact'}]}/></ReadState></PmCard>
- </>}</ReadState></div></TaskPage>;
+ <PlaceCard title={t('سجل التغييرات','Change history')} help={<p>{t('آخر 100 تغيير متاح في هذه القراءة.','This read includes up to the latest 100 changes.')}</p>}><ReadState read={history}><ShortList<Row & {id:string}> label={t('سجل التغييرات','Change history')} items={(history.data??[]).map((row,index)=>({...row,id:String(row.id??index)}))} itemKey={row=>row.id}
+  empty={<EmptyLine message={t('لا تغييرات في هذه القراءة.','No changes in this read.')}/>}
+  renderItem={row=><span className="pm-places__line"><span className="pm-places__line-name">{word(HISTORY_ACTIONS,String(row.action),isAr)}</span><span className="pm-places__line-meta">{pmMoment(row.at,language)} · {String((row.actor as Row)?.name??'—')}{row.reason?<> · {String(row.reason)}</>:null}</span></span>}/></ReadState></PlaceCard>
+ </div></div></div>}</ReadState></div></TaskPage>;
+}
+/** Legal review: one line while nothing was sent; its handoffs table once something was. The version shows here only when it differs from the agreement's own (P13.S2). */
+function LegalReviewCard({review,row,onEvidence}:{review:ReturnType<typeof usePmLoad<AgreementReview>>;row:Row;onEvidence:(handoff:Handoff)=>void}){
+ const {t}=usePmText();
+ return <PmCard title={t('مراجعة الشؤون القانونية','Legal review')}><ReadState read={review}>{review.data&&<>{!review.data.handoffs.length&&<p>{t('لم تُرسل إلى الشؤون القانونية. المراجعة اختيارية؛ إن أُرسلت، ينتظر التفعيل ردها على النسخة نفسها وشروطها.','Not sent to Legal. Review is optional; once sent, activation waits for its answer on that same version and its terms.')}</p>}<AgreementLegalReviews review={review.data} onEvidence={onEvidence}/>{String(review.data.version)!==String(row.version??'')&&<p>{t('النسخة الحالية','Current version')}: <bdi>{review.data.version}</bdi></p>}</>}</ReadState></PmCard>;
+}
+/** A day as a box value, «15 نوفمبر», with its weekday and year as the hint (KeyFigure: keep dates short on a phone). */
+function dayFigure(day:unknown,language:'ar'|'en'):{value:string|undefined;hint?:string}{
+ const full=pmDay(day,language);if(full==='—')return {value:undefined};
+ const parts=full.split(' ');return parts.length>=3?{value:parts.slice(1,3).join(' '),hint:[...parts.slice(3),parts[0]].join(' · ')}:{value:full};
 }

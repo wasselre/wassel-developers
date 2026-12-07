@@ -7,12 +7,16 @@
  * It is the same read as the all-papers list (`app_pm_papers`, opened by `pm.papers.view`, the `pm_papers` page grant),
  * filtered to this record, and the same on-demand preview and download. Nothing here grants or widens access: without
  * the key the card says who sees papers, as the building page did.
+ *
+ * P13 (owner UI rule 16): a record's papers are a side card (P13.K1), so they are a short list, the first 5 newest
+ * then «عرض المزيد» (P13.S4.3), each one line that opens the paper; none is one quiet line (P13.S4.5).
  */
 import {useContext,useState} from 'react';
 import type {PmPaper} from '@/lib/files/reach';
 import {reachLabel} from '@/lib/files/reach';
 import type {Row} from '@/lib/propertyManagement/api';
-import {DataList} from '@/components/ui/standard/DataList';
+import {ShortList} from '@/components/ui/standard/ShortList';
+import {EmptyLine} from '@/components/ui/standard/EmptyLine';
 import {RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';
 import {ScreenState} from '@/components/ui/standard/States';
 import {useCanAccessPage} from '@/hooks/usePermission';
@@ -39,11 +43,12 @@ export function RecordPaperList({entity,id}:{entity:string;id:string}){
   {read.error&&read.data&&<RevealedFailureBanner placement="in-place" message={read.error+t(' آخر قراءة ظاهرة.',' The last read is shown.')} attempt={1} onRetry={read.retry}/>}
   {message&&<RevealedFailureBanner placement="in-place" message={message} attempt={1} onRetry={async()=>{setMessage('');await read.retry();}}/>}
   <ScreenState status={read.data?'ready':read.error?'failed':'loading'} loading={{variant:'list'}} failed={{message:read.error,onRetry:read.retry}}>
-   <DataList<PaperRow> rows={rows} limit={Math.max(rows.length,1)} onOpen={row=>{setMessage('');setOpen(row.id);}}
-    empty={{text:t('لا أوراق على هذا السجل.','No papers on this record.')}}
-    columns={[{key:'name',label:t('الملف','File'),kind:'text',primary:true,phone:'title',render:row=><bdi>{row.name}</bdi>},
-     {key:'added_at',label:t('أضيف','Added'),kind:'date',phone:'fact',render:row=>pmMoment(row.added_at,language)},
-     {key:'reach',label:t('من يراه','Who may see it'),kind:'status',phone:'chip',value:row=>({label:reachLabel(row.reach,isAr),tone:'quiet'})}]}/>
+   <ShortList<PaperRow> label={t('أوراق هذا السجل','This record’s papers')} items={rows} itemKey={row=>row.id}
+    empty={<EmptyLine message={t('لا أوراق على هذا السجل.','No papers on this record.')}/>}
+    renderItem={row=><button type="button" className="pm-places__paper" data-row-key={row.id} onClick={()=>{setMessage('');setOpen(row.id);}}>
+     <bdi className="pm-places__paper-name">{row.name}</bdi>
+     <span className="pm-places__paper-meta">{pmMoment(row.added_at,language)} · {reachLabel(row.reach,isAr)}</span>
+    </button>}/>
   </ScreenState>
   {selected&&<PmPaperPreview key={selected.id} paper={selected} onClose={()=>setOpen('')} onObserved={read.setData}
    onUnavailable={()=>{setOpen('');setMessage(t('الملف غير متاح في القراءة الحالية. أعد القراءة قبل فتحه.','The file is unavailable in the current read. Refresh before opening it.'));}}

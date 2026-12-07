@@ -12,7 +12,8 @@ import {usePmReceipt,PmReceiptFailure,pmRetry} from './receiptDesign';
 import {useAct} from './parts';
 type Risk='rent_enabled'|'owner'|'tenant'|'contractor';
 interface Draft{target:boolean;source:boolean;note:string;receipt:Row|null}
-export function RiskSetting({kind,data,onSaved}:{kind:Risk;data:Row;onSaved:(value:Row)=>void}){
+/** `explainedByCard`: the card explains what the switch does once, behind its ⓘ, so the row carries no description of its own (P13.S2, P13.S7.1). */
+export function RiskSetting({kind,data,onSaved,explainedByCard=false}:{kind:Risk;data:Row;onSaved:(value:Row)=>void;explainedByCard?:boolean}){
  const {t}=usePmText(),api=useContext(PmApiContext),form=useStandardForm(),[open,setOpen]=useState(false),[draft,setDraft,clear]=usePmMemoryDraft<Draft>('settings-risk:'+kind,()=>({target:false,source:false,note:'',receipt:null})),[conflict,setConflict]=useState<Row|null>(null),completed=useRef(false),once=useRef(false),inspect=useAct();
  const value=(row:Row)=>kind==='rent_enabled'?!!row.rent_enabled:!!((row.portals??{}) as Record<string,boolean>)[kind],now=value(data),allowed=()=>!!data.can_change&&conflict?.can_change!==false;
  const title=kind==='rent_enabled'?t('التحصيل ودفاتر الملاك','Rent and owner books'):kind==='owner'?t('بوابة الملاك','Owner portal'):kind==='tenant'?t('بوابة المستأجرين','Tenant portal'):t('بوابة المقاولين','Contractor portal');
@@ -43,8 +44,8 @@ export function RiskSetting({kind,data,onSaved}:{kind:Risk;data:Row;onSaved:(val
  const finish=()=>{if(!draft.receipt||completed.current||!command.isCurrent())return;completed.current=true;const result=draft.receipt;clear();setOpen(false);onSaved(result);};
  const close=()=>{if(!busy){if(draft.receipt)finish();else setOpen(false);}};
  const description=kind==='rent_enabled'?t('يتيح تسجيل الإيجارات وأموال الملاك بعد اعتماد المحاسب؛ لا يحرّك أموالاً.','Allows rent and owner-money records after accountant approval; it moves no money.'):t('يتيح للحسابات المرتبطة بهذا النوع رؤية بياناتها وملفاتها المسموحة.','Allows linked accounts of this type to see their permitted data and files.');
- return <section className="pm-standard__form"><Switch label={title} description={description} checked={now} onChange={change} disabled={!allowed()||busy}/>
- {kind==='rent_enabled'&&data.rent_rules_note!=null&&<p className="pm-standard__note">{String(data.rent_rules_note)}</p>}
+ return <section className="pm-standard__form"><Switch label={title} description={explainedByCard?'':description} checked={now} onChange={change} disabled={!allowed()||busy}/>
+ {kind==='rent_enabled'&&data.rent_rules_note!=null&&<p className="pm-standard__note" dir="auto">{String(data.rent_rules_note)}</p>}
  {command.uncertain&&!open&&<Button tone="secondary" onClick={()=>setOpen(true)}>{t('التحقق من التغيير السابق','Check the previous change')}</Button>}
  {kind==='rent_enabled'&&now&&<Button tone="quiet" disabled={!allowed()||busy} onClick={()=>{if(!command.uncertain&&!draft.receipt)setDraft({target:true,source:true,note:String(data.rent_rules_note??''),receipt:null});completed.current=false;setOpen(true);}}>{t('تحديث مذكرة اعتماد قواعد القيد','Update the posting-rules approval note')}</Button>}
  <Overlay open={open} title={action} onClose={close} closeBlocked={busy} primary={{label:action,busy,result:draft.receipt?'saved':undefined,onResultEnd:finish,disabledReason:!allowed()?t('تحتاج صلاحية إعدادات الأملاك.','Property settings permission is required.'):undefined,onClick:async()=>{await submit();}}} secondary={{label:t('رجوع','Back'),initialFocus:true,disabledReason:busy?t('انتظر اكتمال الإجراء.','Wait for the action to finish.'):undefined,onClick:close}}>

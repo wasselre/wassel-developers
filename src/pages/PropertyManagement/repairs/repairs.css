@@ -20,10 +20,6 @@
 @media(max-width:767px){ .pm-repairs__link { min-height:var(--standard-tap-phone); min-width:var(--standard-tap-phone); } }
 .pm-repairs__question { margin:0; font-size:var(--standard-text-14); font-weight:var(--standard-weight-medium); color:var(--standard-shade); }
 /* P13 maintenance list (owner, 7 Dec 2026): ⓘ and, on a phone, the refresh icon beside the heading; occasional notes as one line. */
-.pm-repairs-list__title { display:flex; flex-direction:row; align-items:center; gap:var(--standard-space-8); min-width:0; }
-.pm-repairs-list__title h1 { margin:0; }
-.pm-repairs-list__title > :last-child:not(h1) { margin-inline-start:auto; }
-.pm-repairs-list__title > .standard-help-button { margin-inline-start:0; }
 .pm-repairs-list__line { display:flex; flex-wrap:wrap; align-items:center; gap:var(--standard-space-8); margin:0; font-size:var(--standard-text-14); color:var(--standard-shade); }
 /* P13 repair record (owner, 7 Dec 2026): the key figures, then a main and a side column from 1200 px. */
 .pm-repair-record { display:flex; flex-direction:column; gap:var(--standard-space-16); }

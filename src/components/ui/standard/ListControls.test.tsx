@@ -41,7 +41,8 @@ describe('ListControls', () => {
     expect(row).toContain('standard-list-controls__separator');
     expect(row).toContain('لديه زيارة');
     expect(row).toContain('النتائج:');
-    expect(html.match(/standard-list-controls__count"/g)).toHaveLength(1);
+    // P13.S5.6 (7 Dec 2026): unfiltered, the one count also carries its quiet class, so it is matched with or without it.
+    expect(html.match(/class="standard-list-controls__count[ "]/g)).toHaveLength(1);
     expect(html.match(/standard-list-controls__filters"/g)).toHaveLength(1);
   });
 
@@ -282,3 +283,62 @@ describe('ListControls', () => {
     expect(filtersOn({ ...base, views: [], activeView: 'late' })).toBe(0);
   });
 });
+
+describe('ListControls under P13 (owner approved 7 Dec 2026)', () => {
+  it('keeps search, the filter row and the count in one bar, search first (P13.S5.6)', () => {
+    const html = renderToStaticMarkup(<ListControls {...props} search="أحمد" />);
+    const bar = html.indexOf('standard-list-controls__bar');
+    expect(bar).toBeGreaterThan(-1);
+    expect(html.match(/standard-list-controls__bar"/g)).toHaveLength(1);
+    expect(bar).toBeLessThan(html.indexOf('standard-list-controls__search'));
+    expect(html.indexOf('standard-list-controls__search')).toBeLessThan(html.indexOf('standard-list-controls__filters"'));
+    // The search keeps its label as its accessible name; only its look is hidden (the placeholder shows what to type).
+    expect(html).toMatch(/<label[^>]*standard-field__label[^>]*>بحث في القائمة<\/label>/);
+    expect(html).toContain('placeholder="الاسم أو الرقم"');
+  });
+
+  it('shows the count only while a search or filter is on, and keeps it for screen readers otherwise (P13.S5.6)', () => {
+    const quiet = (html: string) => /standard-list-controls__count standard-list-controls__count--quiet"/.test(html);
+    expect(quiet(renderToStaticMarkup(<ListControls {...props} />))).toBe(true);
+    // A view alone is not a search or filter: its own chip carries its number.
+    expect(quiet(renderToStaticMarkup(<ListControls {...props} activeView="late" />))).toBe(true);
+    expect(quiet(renderToStaticMarkup(<ListControls {...props} search="أحمد" />))).toBe(false);
+    expect(quiet(renderToStaticMarkup(<ListControls {...props} activeFilters={['late']} />))).toBe(false);
+    expect(quiet(renderToStaticMarkup(<ListControls {...props} extraFilters={[{ key: 'p', label: 'مشروع', onRemove: () => undefined }]} />))).toBe(false);
+    for (const html of [renderToStaticMarkup(<ListControls {...props} />), renderToStaticMarkup(<ListControls {...props} search="أحمد" />)]) {
+      expect(html).toContain('role="status"');
+      expect(html).toMatch(/النتائج: <bdi[^>]*>12<\/bdi>/);
+    }
+    // A list with no filter row: the count's own line is quiet too until a search is typed.
+    expect(renderToStaticMarkup(<ListControls {...props} views={[]} quickFilters={[]} />)).toContain('standard-list-controls__count-line--quiet');
+    const searched = renderToStaticMarkup(<ListControls {...props} views={[]} quickFilters={[]} search="أ" />);
+    expect(searched).not.toContain('standard-list-controls__count-line--quiet');
+    expect(searched).not.toContain('standard-list-controls__count--quiet');
+  });
+
+  it('keeps a quiet phone summary line out of sight while nothing is filtered', () => {
+    vi.stubGlobal('window', { matchMedia: () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
+    act(() => { renderer = create(<ListControls {...props} />); });
+    expect(renderer!.root.findAll((node) => node.props.className === 'standard-list-controls__summary standard-list-controls__summary--quiet')).toHaveLength(1);
+    act(() => renderer!.update(<ListControls {...props} activeFilters={['late']} />));
+    expect(renderer!.root.findAll((node) => node.props.className === 'standard-list-controls__summary')).toHaveLength(1);
+  });
+
+  it('takes a pressed key-figure box as a filter without drawing it again as a chip (P13.S3.4)', () => {
+    const { views: _views, activeView: _active, onViewChange: _change, ...noViews } = props;
+    const quiet = (html: string) => /standard-list-controls__count standard-list-controls__count--quiet"/.test(html);
+    // A list whose boxes are its filter has no views: no view group, no separator.
+    const bare = renderToStaticMarkup(<ListControls {...noViews} />);
+    expect(bare).not.toContain('standard-list-controls__views');
+    expect(bare).not.toContain('standard-list-controls__separator');
+    expect(quiet(bare)).toBe(true);
+    const boxed = renderToStaticMarkup(<ListControls {...noViews} outsideFiltersOn={1} resultCount={0} />);
+    expect(quiet(boxed)).toBe(false);
+    expect(boxed).toContain('لا نتائج');
+    expect(boxed).not.toContain('standard-list-controls__active');
+    expect(boxed).not.toContain('مسح الكل');
+    // The box and one chip are two filters: «مسح الكل» shows, and its one callback clears both.
+    expect(renderToStaticMarkup(<ListControls {...noViews} outsideFiltersOn={1} activeFilters={['late']} />)).toContain('مسح الكل');
+  });
+});
+

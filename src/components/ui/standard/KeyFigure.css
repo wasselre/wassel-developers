@@ -1,0 +1,114 @@
+/* P13.S3 key-figure boxes: four per row on a computer, two on a phone, each at most about 88 px tall (P13.S3.2). */
+.standard-key-figures {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: repeat(var(--standard-key-figures-columns, 4), minmax(0, 1fr));
+  gap: var(--standard-space-12);
+  font-family: var(--standard-font-family);
+}
+
+@media (max-width: 767px) {
+  .standard-key-figures {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--standard-space-8);
+  }
+}
+
+/* Label (one line), value (one line), hint (one line): 1 + 8 + 20 + 30 + 18 + 8 + 1 = 86 px at most. */
+.standard-key-figure {
+  box-sizing: border-box;
+  display: flex;
+  min-width: 0;
+  min-height: 64px;
+  max-height: 88px;
+  flex-direction: column;
+  justify-content: center;
+  align-items: stretch;
+  padding: var(--standard-space-8) var(--standard-space-16);
+  border: 1px solid var(--standard-border-20);
+  border-radius: var(--standard-radius-16);
+  background: var(--standard-white);
+  color: var(--standard-shade);
+  font-family: var(--standard-font-family);
+  text-align: start;
+}
+
+.standard-key-figure__label,
+.standard-key-figure__value,
+.standard-key-figure__hint {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.standard-key-figure__label {
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-bold);
+  line-height: 20px;
+}
+
+.standard-key-figure__value {
+  color: var(--standard-shade);
+  font-size: var(--standard-text-24);
+  font-weight: var(--standard-weight-extra-bold);
+  line-height: 30px;
+}
+
+/* A date or a short status: 18 px. Without a hint it may take two lines (1 + 8 + 20 + 2 × 24 + 8 + 1 = 86 px), so a
+   long date is never cut on a phone; with a hint it keeps one line. */
+.standard-key-figure__value--text {
+  display: -webkit-box;
+  font-size: var(--standard-text-18);
+  font-weight: var(--standard-weight-bold);
+  line-height: 24px;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.standard-key-figure--hinted .standard-key-figure__value--text {
+  display: block;
+  white-space: nowrap;
+  -webkit-line-clamp: none;
+  line-clamp: none;
+}
+
+.standard-key-figure__value--danger {
+  color: var(--standard-danger);
+}
+
+.standard-key-figure__hint {
+  color: var(--standard-earth);
+  font-size: var(--standard-text-13);
+  font-weight: var(--standard-weight-medium);
+  line-height: 18px;
+}
+
+/* A box that filters the list is a real button: it shows it can be pressed, and shows when it is (P13.S3.4). */
+.standard-key-figure--filter {
+  cursor: pointer;
+}
+
+.standard-key-figure--filter:hover {
+  border-color: var(--standard-earth);
+}
+
+.standard-key-figure--filter:focus-visible {
+  outline: 2px solid var(--standard-copper);
+  outline-offset: 2px;
+}
+
+.standard-key-figure--filter[aria-pressed='true'] {
+  border-color: var(--standard-shade);
+  background: var(--standard-shade);
+}
+
+.standard-key-figure--filter[aria-pressed='true'] .standard-key-figure__label,
+.standard-key-figure--filter[aria-pressed='true'] .standard-key-figure__value,
+.standard-key-figure--filter[aria-pressed='true'] .standard-key-figure__hint {
+  color: var(--standard-cream);
+}

@@ -1,4 +1,6 @@
 .standard-list-controls {
+  /* Holds the out-of-sight count and summary (P13.S5.6), so they never add width to the page. */
+  position: relative;
   display: flex;
   min-width: 0;
   flex-direction: column;
@@ -121,7 +123,7 @@
 .standard-list-controls__search > svg {
   position: absolute;
   z-index: 2;
-  inset-block-start: 28px;
+  inset-block-start: calc((var(--standard-tap-phone) - var(--standard-text-20)) / 2);
   inset-inline-end: var(--standard-space-12);
   width: var(--standard-text-20);
   height: var(--standard-text-20);
@@ -203,7 +205,57 @@
 
 .standard-list-controls__count-line {
   display: flex;
+  align-self: center;
   justify-content: flex-end;
+}
+
+/* P13.S5.6: with no search or filter on, the count is read by screen readers only (it would repeat the «الكل» figure),
+   and its line takes no space. */
+.standard-list-controls__count--quiet,
+.standard-list-controls__count-line--quiet,
+.standard-list-controls__summary--quiet,
+.standard-list-controls__search .standard-field__label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* The search, the filter row and the count: one row on a computer (P13.S5.6), stacked on a phone. */
+.standard-list-controls__bar {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--standard-space-12);
+}
+
+@media (min-width: 768px) {
+  .standard-list-controls__bar {
+    flex-direction: row;
+    align-items: flex-start;
+  }
+
+  .standard-list-controls__bar > .standard-list-controls__search {
+    flex: 0 1 320px;
+    min-width: 220px;
+  }
+
+  .standard-list-controls__bar > .standard-list-controls__filters-mask {
+    flex: 1 1 0;
+  }
+
+  .standard-list-controls__bar > .standard-list-controls__count-line {
+    flex: 1 1 auto;
+    min-height: var(--standard-tap-computer);
+    align-items: center;
+  }
 }
 
 /* Phone: «مسح الكل» at the start and the count at the end, on the line under the filter row. */
@@ -298,5 +350,9 @@
   .standard-list-controls__active-chip .standard-button {
     width: var(--standard-tap-computer);
     min-width: var(--standard-tap-computer);
+  }
+
+  .standard-list-controls__search > svg {
+    inset-block-start: calc((var(--standard-tap-computer) - var(--standard-text-20)) / 2);
   }
 }

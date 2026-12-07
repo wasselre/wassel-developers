@@ -2,9 +2,11 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { ActionsMenu, type ActionsMenuItem } from '@/components/ui/standard/ActionsMenu';
 import { Button } from '@/components/ui/standard/Button';
+import { KeyFigures } from '@/components/ui/standard/KeyFigure';
 import { ListControls, type ActiveFilter } from '@/components/ui/standard/ListControls';
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { TextField } from '@/components/ui/standard/Field';
+import { ViewSwitch, viewSwitchTabId } from '@/components/ui/standard/ViewSwitch';
 import { standardDirection } from '@/components/ui/standard/language';
 import { useAppStore } from '@/stores/appStore';
 import '@/index.css';
@@ -20,10 +22,13 @@ if (!import.meta.env.DEV) throw new Error('Design standard controls preview is d
  *                 that opens a pop-up), and a row menu inside a table box that cuts off its own overflow
  *   ?view=list    a list with five views, three quick chips, «المزيد من التصفية» and a sheet filter
  *   ?view=many    the same list with many quick chips, for the phone's three-line fallback
+ *   ?view=figures P13 (owner approved 7 Dec 2026): a title row with a compact view switch, one main button and an actions
+ *                 menu with nothing in it (so it must not show); key-figure boxes that filter the list, one row of search
+ *                 and chips; the other view shows plain boxes (a date, a hint, a status)
  *   ?lang=en      English
  */
 const params = new URLSearchParams(window.location.search);
-const view = (['menu', 'list', 'many'] as const).find((value) => value === params.get('view')) ?? 'menu';
+const view = (['menu', 'list', 'many', 'figures'] as const).find((value) => value === params.get('view')) ?? 'menu';
 const language = params.get('lang') === 'en' ? 'en' : 'ar';
 const isAr = language === 'ar';
 const t = (ar: string, en: string) => (isAr ? ar : en);
@@ -164,17 +169,107 @@ function ListView({ many }: { many: boolean }) {
   );
 }
 
+function FiguresView() {
+  const [place, setPlace] = React.useState('units');
+  const [box, setBox] = React.useState<string | null>(null);
+  const [search, setSearch] = React.useState('');
+  const [filters, setFilters] = React.useState<string[]>([]);
+  const [owner, setOwner] = React.useState('');
+  const count = (status: Row['status']) => ROWS.filter((row) => row.status === status).length;
+  const shown = ROWS.filter((row) => (!box || row.status === box)
+    && (!search.trim() || row.name.includes(search.trim()))
+    && (!filters.includes('visit') || row.visit)
+    && (!filters.includes('partial') || row.partial)
+    && (!filters.includes('paid') || row.status === 'paid')
+    && (!owner || row.owner === owner));
+  return (
+    <>
+      <div className="preview-controls__top">
+        <div className="preview-controls__title">
+          <h1>{t('الأملاك', 'Properties')}</h1>
+          <ViewSwitch
+            id="preview-place"
+            panelId="preview-place-panel"
+            label={t('عرض الأملاك', 'Property view')}
+            items={[{ key: 'units', label: t('كل الوحدات', 'All units'), count: ROWS.length }, { key: 'buildings', label: t('المباني', 'Buildings') }]}
+            value={place}
+            onChange={setPlace}
+          />
+        </div>
+        <div className="preview-controls__actions">
+          <Button tone="main" onClick={() => undefined}>{t('إضافة وحدة', 'Add a unit')}</Button>
+          <ActionsMenu items={[]} />
+        </div>
+      </div>
+      <div id="preview-place-panel" role="tabpanel" aria-labelledby={viewSwitchTabId('preview-place', place)}>
+        {place === 'units' ? (
+          <>
+            <KeyFigures
+              className="preview-controls__figures"
+              label={t('أرقام الوحدات', 'Unit figures')}
+              items={[
+                { key: 'late', label: t('متأخرة', 'Late'), value: count('late'), tone: 'danger', hint: t('منذ أكثر من 30 يومًا', 'Over 30 days') },
+                { key: 'due', label: t('مستحقة', 'Due'), value: count('due') },
+                { key: 'vacant', label: t('شاغرة', 'Vacant'), value: count('vacant') },
+                { key: 'ended', label: t('منتهية', 'Ended'), value: count('ended') },
+              ]}
+              selected={box}
+              onSelect={(key) => setBox((current) => (current === key ? null : key))}
+            />
+            <ListControls
+              search={search}
+              onSearchChange={setSearch}
+              searchLabel={t('بحث في الوحدات', 'Search the units')}
+              quickFilters={[
+                { key: 'visit', label: t('لديه زيارة', 'Has a visit') },
+                { key: 'partial', label: t('دفعة جزئية', 'Part paid') },
+                { key: 'paid', label: t('مدفوعة', 'Paid') },
+              ]}
+              activeFilters={filters}
+              onActiveFiltersChange={setFilters}
+              outsideFiltersOn={box ? 1 : 0}
+              extraFilters={owner ? [{ key: 'owner', label: t('المالك: مالك تجريبي', 'Owner: Sample owner'), onRemove: () => setOwner('') }] : []}
+              moreFilters={(
+                <div className="preview-controls__sheet">
+                  <Button tone="secondary" onClick={() => setOwner('a')}>{t('المالك: مالك تجريبي', 'Owner: Sample owner')}</Button>
+                </div>
+              )}
+              resultCount={shown.length}
+              onClearFilters={() => { setSearch(''); setFilters([]); setOwner(''); setBox(null); }}
+            />
+            <ul className="preview-controls__rows" data-rows={shown.length}>
+              {shown.map((row) => <li key={row.name}>{row.name}</li>)}
+            </ul>
+          </>
+        ) : (
+          <KeyFigures
+            className="preview-controls__figures"
+            label={t('أرقام المباني', 'Building figures')}
+            items={[
+              { key: 'buildings', label: t('المباني', 'Buildings'), value: 6 },
+              { key: 'close', label: t('آخر إقفال', 'Last close'), value: t('30 نوفمبر', '30 Nov'), hint: t('من عام 2026', 'Of 2026') },
+              { key: 'state', label: t('حالة الإقفال', 'Close'), value: t('بانتظار اعتماد المالك', 'Waiting for the owner') },
+            ]}
+          />
+        )}
+      </div>
+    </>
+  );
+}
+
 function Preview() {
   const narrow = useNarrow();
   React.useEffect(() => { document.documentElement.lang = language; document.documentElement.dir = standardDirection(language); }, []);
   return (
     <div className={`design-screens design-screens--${narrow ? 'phone' : 'computer'}`} dir={standardDirection(language)} data-ready="true">
       <main className="design-screens__main">
-        {view === 'menu' ? <MenuView /> : <ListView many={view === 'many'} />}
+        {view === 'menu' ? <MenuView /> : view === 'figures' ? <FiguresView /> : <ListView many={view === 'many'} />}
       </main>
       <style>{`
         .preview-controls__top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
         .preview-controls__top h1 { margin: 0; font-size: 28px; }
+        .preview-controls__title { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; min-width: 0; }
+        .preview-controls__figures { margin-bottom: 16px; }
         .preview-controls__actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
         .preview-controls__ran { margin: 0 0 16px; color: var(--standard-earth); font-size: 16px; }
         .preview-controls__table-box { overflow: auto; max-width: 100%; border: 1px solid var(--standard-border-14); border-radius: 16px; background: var(--standard-white); }

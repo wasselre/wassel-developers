@@ -1,0 +1,90 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { KeyFigure, KeyFigures, keyFigureKind, type KeyFigureItem } from './KeyFigure';
+
+vi.mock('@/stores/appStore', () => ({
+  useAppStore: (selector: (state: { language: string }) => unknown) => selector({ language: 'ar' }),
+}));
+
+let renderer: ReactTestRenderer | null = null;
+afterEach(() => {
+  if (renderer) act(() => renderer!.unmount());
+  renderer = null;
+});
+
+const items: KeyFigureItem[] = [
+  { key: 'all', label: 'الكل', value: 62 },
+  { key: 'late', label: 'المتأخر (ريال)', value: '74,400', hint: 'منذ 1 أكتوبر', tone: 'danger' },
+  { key: 'due', label: 'التجديد التالي', value: '22 ديسمبر' },
+];
+
+describe('KeyFigure (P13.S3)', () => {
+  it('draws label, value and hint in reading order, numbers kept in order', () => {
+    const html = renderToStaticMarkup(<KeyFigure label="الكل" value={62} hint="كل العقود" />);
+    expect(html.indexOf('standard-key-figure__label')).toBeLessThan(html.indexOf('standard-key-figure__value'));
+    expect(html.indexOf('standard-key-figure__value')).toBeLessThan(html.indexOf('standard-key-figure__hint'));
+    expect(html).toContain('<bdi dir="auto">62</bdi>');
+    expect(html).toContain('كل العقود');
+  });
+
+  it('is a plain box when it does not filter: no button, no pressed state', () => {
+    const html = renderToStaticMarkup(<KeyFigure label="الكل" value={62} />);
+    expect(html).not.toContain('<button');
+    expect(html).not.toContain('aria-pressed');
+    expect(html).not.toContain('standard-key-figure__hint');
+  });
+
+  it('is a real pressed-state button when it filters (P13.S3.4)', () => {
+    const onSelect = vi.fn();
+    const html = renderToStaticMarkup(<KeyFigure label="المتأخر (ريال)" value="74,400" selected onSelect={onSelect} />);
+    expect(html).toMatch(/^<button type="button" class="standard-key-figure standard-key-figure--filter" aria-pressed="true">/);
+  });
+
+  it('shows a date or a short status as the value, and colours a danger value', () => {
+    const html = renderToStaticMarkup(<KeyFigures label="أرقام" items={items} />);
+    expect(html).toContain('22 ديسمبر');
+    expect(html).toContain('standard-key-figure__value standard-key-figure__value--danger');
+  });
+});
+
+describe('KeyFigures', () => {
+  it('names the group and lays out up to four boxes per row', () => {
+    const html = renderToStaticMarkup(<KeyFigures label="أرقام التحصيل" items={items} />);
+    expect(html).toContain('role="group"');
+    expect(html).toContain('aria-label="أرقام التحصيل"');
+    expect(html).toContain('--standard-key-figures-columns:3');
+    const six = Array.from({ length: 6 }, (_, index) => ({ key: String(index), label: String(index), value: index }));
+    expect(renderToStaticMarkup(<KeyFigures label="أرقام" items={six} />)).toContain('--standard-key-figures-columns:4');
+    expect(renderToStaticMarkup(<KeyFigures label="أرقام" items={[]} />)).toBe('');
+  });
+
+  it('as the list filter, presses the selected box and reports the chosen key', () => {
+    const onSelect = vi.fn();
+    act(() => { renderer = create(<KeyFigures label="أرقام" items={items} selected="late" onSelect={onSelect} />); });
+    const buttons = renderer!.root.findAllByType('button');
+    expect(buttons.map((button) => button.props['aria-pressed'])).toEqual([false, true, false]);
+    act(() => buttons[2]!.props.onClick());
+    expect(onSelect).toHaveBeenCalledWith('due');
+  });
+
+  it('draws plain boxes when no onSelect is given, even with a selected key', () => {
+    const html = renderToStaticMarkup(<KeyFigures label="أرقام" items={items} selected="late" />);
+    expect(html).not.toContain('<button');
+    expect(html).not.toContain('aria-pressed');
+  });
+
+  it('draws a date or a short status at the text size, numbers and amounts at the figure size', () => {
+    expect(keyFigureKind(62)).toBe('figure');
+    expect(keyFigureKind('74,400')).toBe('figure');
+    expect(keyFigureKind('+50')).toBe('figure');
+    expect(keyFigureKind('22 ديسمبر')).toBe('text');
+    expect(keyFigureKind('On track')).toBe('text');
+    expect(keyFigureKind('22 ديسمبر', 'figure')).toBe('figure');
+    expect(keyFigureKind(12, 'text')).toBe('text');
+    const html = renderToStaticMarkup(<KeyFigures label="أرقام" items={items} />);
+    expect(html.match(/standard-key-figure__value--text/g)).toHaveLength(1);
+    // Only a box with a hint is marked, which keeps a text value to one line so the box stays within 88 px.
+    expect(html.match(/standard-key-figure--hinted/g)).toHaveLength(1);
+  });
+});

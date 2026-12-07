@@ -14,15 +14,27 @@
  *   - an item that opens a pop-up: the pop-up keeps focus, and closing it returns focus to the menu's button;
  *   - phone: the same items in a bottom sheet, 44 px tall, focus on the first; choosing one closes the sheet and runs it;
  *   list
- *   - the page reads title, search, the one «تصفية» row, then the list; the row holds the views, a separator, the quick
- *     chips, «المزيد من التصفية» and the only result count, and a view looks like a quick chip;
- *   - a pressed chip is not offered again as a removable chip; the count follows every change;
+ *   - the page reads title, then the bar, then the list. P13.S5.6 (owner approved 7 Dec 2026): on a computer the search
+ *     and the one «تصفية» row share one line (equal tops); on a phone the search sits above the row. The row holds the
+ *     views, a separator, the quick chips, «المزيد من التصفية» and the only result count, and a view looks like a quick
+ *     chip;
+ *   - P13.S5.6: the count shows only while a search or a filter is on, never for a view alone, and stays a screen
+ *     reader status otherwise; a pressed chip is not offered again as a removable chip; the count follows every change;
  *   - with a view and a chip on, «مسح الكل» (a secondary button) clears both and returns to the starting view;
  *   - the sheet's filter shows in the row with its remove button; the no-results message clears filters, not the view;
  *   - typing in the search keeps focus in the box, whose own border shows focus with no outer ring;
  *   - phone: the views beyond three are under «المزيد»; the row wraps to at most three lines, and a longer row becomes
  *     one sideways line with a fade only while something is hidden, while «مسح الكل» and the count keep a line of
  *     their own under it and stay in view; on a computer the long row wraps and the count closes it;
+ *   figures (P13, owner approved 7 Dec 2026)
+ *   - the title row holds the page's own views as a compact switch (P13.S1.6): a tab list beside the title on a
+ *     computer, its tabs full tap targets, moved by the arrow keys (the next one is to the left in Arabic), Home and
+ *     End, and the panel is labelled by the chosen tab;
+ *   - an actions menu with nothing in it draws nothing (P13.S1.8);
+ *   - the key-figure boxes are at most 88 px tall, four in one row on a computer and two per row on a phone, their text
+ *     shown whole (P13.S3.2); on a list they are its filter, pressed while on (P13.S3.4): the list and the now shown
+ *     count follow, no chip repeats the box, «مسح الكل» clears a box and a chip together, and pressing the box again
+ *     releases it; plain boxes elsewhere are not buttons;
  *   - no sideways scroll, and no request leaves the preview.
  * The phone size is DESIGN_PHONE_SIZE (default 390x844; for example 360x740 for a small phone). Exits 1 on failure.
  */
@@ -376,13 +388,38 @@ const LIST_WORDS = {
   en: { row: 'Filter', search: 'Search the units', all: 'All', late: 'Late', due: 'Due', ended: 'Ended', more: 'More', visit: 'Has a visit', moreFilters: 'More filters', owner: 'Owner: Sample owner', clearAll: 'Clear all', clearFilters: 'Clear filters', results: 'Results:', show: 'Show results', term: 'Unit 10', remove: (name) => `Remove ${name} filter` },
 };
 
-async function countMatches(page, label) {
+/** Whether the one result count is drawn on screen (not only kept as the screen reader's status, P13.S5.6). */
+function countShown(page) {
+  return page.evaluate(() => {
+    const count = document.querySelector('.standard-list-controls__count');
+    if (!count) return null;
+    for (let element = count; element && !element.classList.contains('standard-list-controls'); element = element.parentElement) {
+      const box = element.getBoundingClientRect();
+      if (box.width <= 2 || box.height <= 2) return false;
+    }
+    return true;
+  });
+}
+
+/**
+ * The rows the list shows, checked against the one count, which stays a status for screen readers either way. With
+ * `shown`, the count must also be drawn (true: a search or filter is on) or kept out of sight (false) (P13.S5.6).
+ */
+async function countMatches(page, label, shown) {
   const state = await page.evaluate(() => ({
-    counts: [...document.querySelectorAll('.standard-list-controls__count')].map((element) => element.textContent?.replace(/\s+/g, ' ').trim()),
+    counts: [...document.querySelectorAll('.standard-list-controls__count')].map((element) => ({
+      text: element.textContent?.replace(/\s+/g, ' ').trim(),
+      status: element.getAttribute('role') === 'status',
+    })),
     rows: Number(document.querySelector('[data-rows]')?.getAttribute('data-rows')),
   }));
   if (state.counts.length !== 1) throw new Error(`${label}: one result count expected, found ${state.counts.length}`);
-  if (!state.counts[0]?.endsWith(` ${state.rows}`)) throw new Error(`${label}: the count says «${state.counts[0]}» but the list shows ${state.rows}`);
+  if (!state.counts[0]?.text?.endsWith(` ${state.rows}`)) throw new Error(`${label}: the count says «${state.counts[0]?.text}» but the list shows ${state.rows}`);
+  if (!state.counts[0]?.status) throw new Error(`${label}: the count should stay a status for screen readers`);
+  if (shown !== undefined) {
+    const drawn = await countShown(page);
+    if (drawn !== shown) throw new Error(`${label}: the count should be ${shown ? 'shown while a search or filter is on' : 'out of sight while nothing filters'} (P13.S5.6); with ${state.rows} rows it is ${drawn ? 'shown' : 'hidden'}`);
+  }
   return state.rows;
 }
 
@@ -392,7 +429,7 @@ async function checkListLayout(page, label, words, width) {
     const row = document.querySelector('.standard-list-controls__filters');
     const parts = row ? [...row.querySelectorAll(':scope > *, :scope > [class$="__views"] > *, :scope > [class$="__quick"] > *, :scope > [class$="__active"] > *')]
       .filter((element) => getComputedStyle(element).display !== 'contents')
-      .map((element) => ({ className: element.className.toString(), top: element.getBoundingClientRect().top, height: element.getBoundingClientRect().height })) : [];
+      .map((element) => ({ className: element.className.toString(), top: element.getBoundingClientRect().top, height: element.getBoundingClientRect().height, width: element.getBoundingClientRect().width })) : [];
     const view = document.querySelector('.standard-list-controls__view');
     const chip = document.querySelector('.standard-filter-chip');
     const look = (element) => element && (() => {
@@ -401,6 +438,12 @@ async function checkListLayout(page, label, words, width) {
     })();
     return {
       rows: document.querySelectorAll('.standard-list-controls__filters').length,
+      searchBeforeRow: (() => {
+        const search = document.querySelector('.standard-list-controls__search')?.getBoundingClientRect();
+        const mask = document.querySelector('.standard-list-controls__filters-mask')?.getBoundingClientRect();
+        if (!search || !mask) return null;
+        return document.documentElement.dir === 'rtl' ? search.left >= mask.right - 1 : search.right <= mask.left + 1;
+      })(),
       order: [top(document.querySelector('h1')), top(document.querySelector('.standard-list-controls__search')), top(row), top(document.querySelector('[data-rows]'))],
       label: row?.querySelector('.standard-list-controls__filters-label')?.textContent?.trim(),
       labelSize: (() => { const element = row?.querySelector('.standard-list-controls__filters-label'); return element ? getComputedStyle(element).fontSize : null; })(),
@@ -413,9 +456,12 @@ async function checkListLayout(page, label, words, width) {
       })(),
       moreInRow: !!row?.querySelector('.standard-list-controls__more'),
       countInRow: !!row?.querySelector('.standard-list-controls__count'),
+      // P13.S5.6: while nothing filters, the phone's summary line is out of sight and takes no place; where it sits on
+      // screen is checked once a filter shows it (countUnderRow).
       countBelow: (() => {
         const summary = document.querySelector('.standard-list-controls__summary');
-        return !!summary?.querySelector('.standard-list-controls__count') && summary.getBoundingClientRect().top >= (row?.getBoundingClientRect().bottom ?? Infinity) - 1;
+        if (!summary?.querySelector('.standard-list-controls__count')) return false;
+        return summary.classList.contains('standard-list-controls__summary--quiet') || summary.getBoundingClientRect().top >= (row?.getBoundingClientRect().bottom ?? Infinity) - 1;
       })(),
       view: look(view),
       chip: look(chip),
@@ -423,11 +469,18 @@ async function checkListLayout(page, label, words, width) {
       scroll: !!row?.classList.contains('standard-list-controls__filters--scroll'),
       overflow: !!document.querySelector('.standard-list-controls__filters-mask--overflow'),
       rowHeight: row?.getBoundingClientRect().height,
+      barHeight: document.querySelector('.standard-list-controls__bar')?.getBoundingClientRect().height,
     };
   });
   if (layout.rows !== 1) throw new Error(`${label}: one filter row expected, found ${layout.rows}`);
   const [h1, search, row, list] = layout.order;
-  if (!(h1 < search && search < row && row < list)) throw new Error(`${label}: the page should read title, search, filter row, list; tops ${JSON.stringify(layout.order)}`);
+  // Changed for P13.S5.6 (owner approved 7 Dec 2026): the search no longer has a line of its own on a computer; it opens
+  // the filter row's line (equal tops). On a phone they still stack, search first.
+  const searchPlaced = width < 768 ? search < row : Math.abs(search - row) <= 2;
+  if (!(h1 < search && searchPlaced && row < list)) {
+    throw new Error(`${label}: the page should read title, then ${width < 768 ? 'search over the filter row' : 'search and the filter row on one line'}, then the list; tops ${JSON.stringify(layout.order)}`);
+  }
+  if (width >= 768 && layout.searchBeforeRow !== true) throw new Error(`${label}: the search should come first on the bar's line`);
   if (layout.label !== words.row || layout.labelledBy !== words.row) throw new Error(`${label}: the row should be labelled «${words.row}», got ${layout.label}/${layout.labelledBy}`);
   if (layout.labelSize !== '14px') throw new Error(`${label}: the row label should be 14px, got ${layout.labelSize}`);
   // The count closes the row on a computer; on a phone it keeps the line under the row, so it never scrolls away.
@@ -444,10 +497,26 @@ async function checkListLayout(page, label, words, width) {
   const minimum = width < 768 ? 44 : 40;
   if (layout.view.height < minimum || layout.chip.height < minimum) throw new Error(`${label}: chips should be at least ${minimum}px tall`);
   if (layout.scroll || layout.overflow) throw new Error(`${label}: a short row should wrap, not scroll sideways`);
-  // One line: every part's middle on the same height (the label, separator and count are shorter than a chip).
-  const lines = new Set(layout.parts.map((part) => Math.round((part.top + part.height / 2) / 4))).size;
-  if (width >= 768 && lines !== 1) throw new Error(`${label}: at ${width}px the row should take one line, it takes ${lines}: ${JSON.stringify(layout.parts.map((part) => [part.className.split(' ')[0], Math.round(part.top)]))}`);
+  // Every shown part's middle on a line (the label, separator and count are shorter than a chip); a count kept only for
+  // screen readers takes no place.
+  const lines = new Set(layout.parts.filter((part) => part.width > 2).map((part) => Math.round((part.top + part.height / 2) / 4))).size;
+  // Changed for P13.S5.6 (owner approved 7 Dec 2026). Before, the search had a line of its own and this row (five
+  // views, three chips, «المزيد من التصفية») took one full-width line under it: 44 + 12 + 40 px. Now the search opens
+  // the row's line, so this heaviest sample wraps once beside it; the bar may take at most those two lines and never more
+  // height than before (2 × 40 + 8 px). The strict one-line rule is checked on a typical P13 list in checkFigures.
+  if (width >= 768 && (lines > 2 || layout.barHeight > 2 * 40 + 8 + 1)) {
+    throw new Error(`${label}: at ${width}px the bar should take at most two lines (${Math.round(layout.barHeight)}px, ${lines} lines): ${JSON.stringify(layout.parts.map((part) => [part.className.split(' ')[0], Math.round(part.top)]))}`);
+  }
   if (width < 768 && layout.rowHeight > 3 * 44 + 2 * 8 + 2) throw new Error(`${label}: the phone row takes more than three lines (${layout.rowHeight}px)`);
+}
+
+/** On a phone, the shown summary line (the count, «مسح الكل») sits under the filter row. */
+async function countUnderRow(page, label) {
+  const place = await page.evaluate(() => ({
+    summary: document.querySelector('.standard-list-controls__summary')?.getBoundingClientRect().top,
+    row: document.querySelector('.standard-list-controls__filters')?.getBoundingClientRect().bottom,
+  }));
+  if (!(place.summary >= place.row - 1)) throw new Error(`${label}: on a phone the count's line should sit under the filter row: ${JSON.stringify(place)}`);
 }
 
 /** Each element is drawn whole inside the screen and not covered (the fade or a sideways row would cut it). */
@@ -469,7 +538,7 @@ async function viewPressed(page, name) {
 }
 
 async function checkListBehaviour(page, label, words, phone) {
-  const total = await countMatches(page, label);
+  const total = await countMatches(page, label, false);
   if (total !== 24) throw new Error(`${label}: 24 units expected at start, ${total}`);
   if (await page.getByRole('button', { name: words.clearAll, exact: true }).count()) throw new Error(`${label}: «${words.clearAll}» should not show with nothing on`);
 
@@ -478,22 +547,30 @@ async function checkListBehaviour(page, label, words, phone) {
   await visit.click();
   if (await visit.getAttribute('aria-pressed') !== 'true') throw new Error(`${label}: the quick chip should be pressed`);
   if (await page.getByRole('button', { name: words.remove(words.visit) }).count()) throw new Error(`${label}: a pressed chip must not be offered again as a removable chip (rule 12)`);
-  if (await countMatches(page, label) !== 8) throw new Error(`${label}: «${words.visit}» should leave 8 units`);
+  if (await countMatches(page, label, true) !== 8) throw new Error(`${label}: «${words.visit}» should leave 8 units`);
   if (await page.getByRole('button', { name: words.clearAll, exact: true }).count()) throw new Error(`${label}: «${words.clearAll}» shows from two filters, not one`);
 
   // A view and a chip: «مسح الكل» clears both and returns to the starting view.
   await page.locator('.standard-list-controls__view', { hasText: words.late }).first().click();
   if (await viewPressed(page, words.late) !== 'true') throw new Error(`${label}: the view «${words.late}» should be on`);
-  if (await countMatches(page, label) !== 2) throw new Error(`${label}: «${words.late}» and «${words.visit}» should leave 2 units`);
+  if (await countMatches(page, label, true) !== 2) throw new Error(`${label}: «${words.late}» and «${words.visit}» should leave 2 units`);
   const clearAll = page.getByRole('button', { name: words.clearAll, exact: true });
   if (await clearAll.count() !== 1) throw new Error(`${label}: «${words.clearAll}» should show with a view and a chip on`);
   const tone = await clearAll.getAttribute('class');
   if (!/standard-button--secondary/.test(tone ?? '')) throw new Error(`${label}: «${words.clearAll}» should be a secondary button (${tone})`);
-  if (phone) await shownWhole(page, label, ['.standard-list-controls__count', '.standard-list-controls__clear-all']);
+  if (phone) {
+    await shownWhole(page, label, ['.standard-list-controls__count', '.standard-list-controls__clear-all']);
+    await countUnderRow(page, label);
+  }
   await clearAll.click();
   if (await viewPressed(page, words.all) !== 'true') throw new Error(`${label}: «${words.clearAll}» should return to «${words.all}»`);
   if (await visit.getAttribute('aria-pressed') !== 'false') throw new Error(`${label}: «${words.clearAll}» should release the chip`);
-  if (await countMatches(page, label) !== 24 || await clearAll.count()) throw new Error(`${label}: after «${words.clearAll}» all 24 units and no «${words.clearAll}»`);
+  if (await countMatches(page, label, false) !== 24 || await clearAll.count()) throw new Error(`${label}: after «${words.clearAll}» all 24 units and no «${words.clearAll}»`);
+
+  // A view alone is not a filter: its own chip carries its number, so the count stays out of sight (P13.S5.6).
+  await page.locator('.standard-list-controls__view', { hasText: words.late }).first().click();
+  if (await countMatches(page, label, false) !== 5) throw new Error(`${label}: the view «${words.late}» alone should leave 5 units`);
+  await page.locator('.standard-list-controls__view', { hasText: words.all }).first().click();
 
   // The sheet's filter shows in the row with its remove button.
   await page.getByRole('button', { name: words.moreFilters }).click();
@@ -505,9 +582,9 @@ async function checkListBehaviour(page, label, words, phone) {
   await sheet.waitFor({ state: 'detached' });
   const remove = page.locator('.standard-list-controls__filters').getByRole('button', { name: words.remove(words.owner) });
   if (await remove.count() !== 1) throw new Error(`${label}: the sheet's filter should show in the row with its remove button`);
-  if (await countMatches(page, label) !== 12) throw new Error(`${label}: the owner filter should leave 12 units`);
+  if (await countMatches(page, label, true) !== 12) throw new Error(`${label}: the owner filter should leave 12 units`);
   await remove.click();
-  if (await countMatches(page, label) !== 24) throw new Error(`${label}: removing the owner filter should bring back 24 units`);
+  if (await countMatches(page, label, false) !== 24) throw new Error(`${label}: removing the owner filter should bring back 24 units`);
 
   // Search keeps focus while typing; the box's own border shows focus, with no outer ring.
   const search = page.getByRole('searchbox', { name: words.search });
@@ -518,7 +595,7 @@ async function checkListBehaviour(page, label, words, phone) {
     if (!still) throw new Error(`${label}: typing «${character}» moved focus out of the search box`);
   }
   if (await search.inputValue() !== words.term) throw new Error(`${label}: the search box holds «${await search.inputValue()}»`);
-  if (await countMatches(page, label) !== 9) throw new Error(`${label}: «${words.term}» should match 9 units`);
+  if (await countMatches(page, label, true) !== 9) throw new Error(`${label}: «${words.term}» should match 9 units`);
   const ring = await search.evaluate((element) => {
     const box = element.closest('.standard-field__box');
     const style = getComputedStyle(box);
@@ -533,7 +610,7 @@ async function checkListBehaviour(page, label, words, phone) {
   await empty.waitFor({ state: 'visible' });
   await empty.getByRole('button', { name: words.clearFilters }).click();
   if (await search.inputValue() !== '' || await viewPressed(page, words.due) !== 'true') throw new Error(`${label}: the no-results button clears the search and keeps the view`);
-  if (await countMatches(page, label) !== 5) throw new Error(`${label}: «${words.due}» alone should leave 5 units`);
+  if (await countMatches(page, label, false) !== 5) throw new Error(`${label}: «${words.due}» alone should leave 5 units`);
 
   // Phone: views beyond three wait under «المزيد».
   if (phone) {
@@ -579,7 +656,13 @@ async function checkLongRow(browser, width, height, lang) {
   });
   if (width < 768) {
     if (!row.scroll || !row.hidden || !row.overflow) throw new Error(`${label}: a row past three lines should become one sideways line with the end fade: ${JSON.stringify(row)}`);
+    // Changed for P13.S5.6 (owner approved 7 Dec 2026): the count shows only while a filter is on, so one chip is
+    // pressed first; the count must then stay in view under the sideways row.
+    await page.locator('.standard-list-controls__filters .standard-filter-chip').first().click();
+    await countMatches(page, label, true);
     await shownWhole(page, label, ['.standard-list-controls__count']);
+    await countUnderRow(page, label);
+    await page.locator('.standard-list-controls__filters .standard-filter-chip').first().click();
     if (row.lines !== 1 || row.height >= 2 * row.chip) throw new Error(`${label}: the sideways row should be one line (${row.lines} lines, ${row.height}px for ${row.chip}px chips)`);
     // Scrolled to its far end, the last part clears the 24 px fade (the row keeps 32 px of room after it).
     const clear = await page.evaluate(() => {
@@ -597,6 +680,170 @@ async function checkLongRow(browser, width, height, lang) {
   await noSidewaysScroll(page, label);
   await close(opened, label);
   return row;
+}
+
+// ---- Figures (P13) --------------------------------------------------------------------------------------------------
+const FIGURE_WORDS = {
+  ar: { switch: 'عرض الأملاك', units: 'كل الوحدات', buildings: 'المباني', unitFigures: 'أرقام الوحدات', buildingFigures: 'أرقام المباني', late: 'متأخرة', due: 'مستحقة', visit: 'لديه زيارة', clearAll: 'مسح الكل', menu: 'إجراءات أخرى', next: 'ArrowLeft', previous: 'ArrowRight' },
+  en: { switch: 'Property view', units: 'All units', buildings: 'Buildings', unitFigures: 'Unit figures', buildingFigures: 'Building figures', late: 'Late', due: 'Due', visit: 'Has a visit', clearAll: 'Clear all', menu: 'More actions', next: 'ArrowRight', previous: 'ArrowLeft' },
+};
+const DANGER = 'rgb(142, 47, 34)';
+
+/** The boxes of a key-figure group: their size, rows, whether their text is whole, and whether they are buttons. */
+function figureBoxes(page, name) {
+  return page.evaluate((groupName) => {
+    const group = [...document.querySelectorAll('.standard-key-figures[role="group"]')].find((element) => element.getAttribute('aria-label') === groupName);
+    if (!group) return null;
+    const boxes = [...group.querySelectorAll('.standard-key-figure')];
+    return {
+      boxes: boxes.map((box) => {
+        const rect = box.getBoundingClientRect();
+        return {
+          tag: box.tagName.toLowerCase(),
+          pressed: box.getAttribute('aria-pressed'),
+          top: Math.round(rect.top),
+          height: rect.height,
+          cut: [...box.querySelectorAll('.standard-key-figure__label, .standard-key-figure__value, .standard-key-figure__hint')]
+            .filter((part) => part.scrollWidth > part.clientWidth + 1 || part.scrollHeight > part.clientHeight + 1).map((part) => part.textContent),
+          danger: [...box.querySelectorAll('.standard-key-figure__value--danger')].map((value) => getComputedStyle(value).color),
+        };
+      }),
+    };
+  }, name);
+}
+
+function checkFigureLayout(label, figures, count, width, what) {
+  if (!figures || figures.boxes.length !== count) throw new Error(`${label}: ${count} ${what} boxes expected, found ${figures?.boxes.length}`);
+  const minimum = width < 768 ? 44 : 40;
+  for (const box of figures.boxes) {
+    if (box.height > 88.5 || box.height < minimum) throw new Error(`${label}: a key-figure box should be ${minimum}–88px tall (P13.S3.2), one is ${box.height}px`);
+    if (box.cut.length) throw new Error(`${label}: a key-figure box cuts its text: ${box.cut.join(' | ')}`);
+  }
+  const rows = new Map();
+  for (const box of figures.boxes) rows.set(box.top, (rows.get(box.top) ?? 0) + 1);
+  const perRow = [...rows.values()];
+  const expected = width < 768 ? Math.min(2, count) : Math.min(4, count);
+  if (perRow[0] !== expected || perRow.some((n) => n > expected)) {
+    throw new Error(`${label}: ${what} boxes should sit ${expected} to a row ${width < 768 ? 'on a phone' : 'on a computer'} (P13.S3.2), rows hold ${JSON.stringify(perRow)}`);
+  }
+}
+
+async function selectedTab(page) {
+  return page.evaluate(() => {
+    const tabs = [...document.querySelectorAll('[role="tablist"] [role="tab"]')];
+    const selected = tabs.filter((tab) => tab.getAttribute('aria-selected') === 'true');
+    const panel = document.querySelector('[role="tabpanel"]');
+    return {
+      selected: selected.map((tab) => tab.textContent?.trim()),
+      focused: document.activeElement?.getAttribute('role') === 'tab' ? document.activeElement.textContent?.trim() : null,
+      tabbable: tabs.filter((tab) => tab.tabIndex === 0).map((tab) => tab.textContent?.trim()),
+      labelledBy: panel ? document.getElementById(panel.getAttribute('aria-labelledby') ?? '')?.textContent?.trim() : null,
+    };
+  });
+}
+
+async function expectTab(page, label, name, key) {
+  const state = await selectedTab(page);
+  const ok = state.selected.length === 1 && state.selected[0]?.startsWith(name) && state.focused?.startsWith(name)
+    && state.tabbable.length === 1 && state.tabbable[0]?.startsWith(name) && state.labelledBy?.startsWith(name);
+  if (!ok) throw new Error(`${label}: after ${key} the view «${name}» should be chosen, focused, the one tab stop and the panel's label: ${JSON.stringify(state)}`);
+}
+
+async function checkFigures(browser, width, height, lang) {
+  const label = `figures ${width}x${height} ${lang}`;
+  const words = FIGURE_WORDS[lang];
+  const opened = await openPage(browser, width, height, `?view=figures${langQuery(lang)}`);
+  const { page } = opened;
+  const minimum = width < 768 ? 44 : 40;
+
+  // P13.S1.8: an actions menu with nothing in it draws nothing.
+  if (await page.locator('.standard-actions-menu__trigger').count() || await page.getByRole('button', { name: words.menu }).count()) {
+    throw new Error(`${label}: an actions menu with nothing in it should not show (P13.S1.8)`);
+  }
+
+  // P13.S1.6: the page's own views are a compact switch in the title row.
+  const switchBox = await page.evaluate((name) => {
+    const list = [...document.querySelectorAll('[role="tablist"]')].find((element) => element.getAttribute('aria-label') === name);
+    const h1 = document.querySelector('h1');
+    const figures = document.querySelector('.standard-key-figures');
+    if (!list || !h1 || !figures) return null;
+    const box = list.getBoundingClientRect();
+    const title = h1.getBoundingClientRect();
+    return {
+      tabs: [...list.querySelectorAll('[role="tab"]')].map((tab) => ({ name: tab.textContent?.trim(), height: tab.getBoundingClientRect().height, controls: tab.getAttribute('aria-controls') })),
+      height: box.height,
+      middle: box.top + box.height / 2,
+      titleMiddle: title.top + title.height / 2,
+      bottom: box.bottom,
+      figuresTop: figures.getBoundingClientRect().top,
+    };
+  }, words.switch);
+  if (!switchBox || switchBox.tabs.length !== 2) throw new Error(`${label}: a view switch named «${words.switch}» with two views expected: ${JSON.stringify(switchBox)}`);
+  if (switchBox.tabs.some((tab) => tab.height < minimum || tab.controls !== 'preview-place-panel')) throw new Error(`${label}: each view should be a ${minimum}px tab that controls the panel: ${JSON.stringify(switchBox.tabs)}`);
+  if (switchBox.height > minimum + 4) throw new Error(`${label}: the view switch should stay one compact line (${switchBox.height}px)`);
+  if (switchBox.bottom > switchBox.figuresTop) throw new Error(`${label}: the view switch belongs to the title row, above the boxes`);
+  if (width >= 768 && Math.abs(switchBox.middle - switchBox.titleMiddle) > 8) throw new Error(`${label}: on a computer the view switch sits on the title's line (P13.S1.6): middles ${switchBox.middle} vs ${switchBox.titleMiddle}`);
+
+  // P13.S5.6: on a computer a typical P13 list's search, chips, «المزيد من التصفية» and count share one line,
+  // with nothing on and with the count shown.
+  const oneLine = () => page.evaluate(() => {
+    const bar = document.querySelector('.standard-list-controls__bar');
+    const parts = [...(bar?.querySelectorAll('.standard-list-controls__search, .standard-list-controls__filters-label, .standard-filter-chip, .standard-list-controls__more, .standard-list-controls__count') ?? [])]
+      .map((element) => element.getBoundingClientRect()).filter((box) => box.width > 2);
+    return { height: bar?.getBoundingClientRect().height, parts: parts.length, lines: new Set(parts.map((box) => Math.round((box.top + box.height / 2) / 4))).size };
+  });
+  const checkOneLine = async (when) => {
+    if (width < 768) return;
+    const line = await oneLine();
+    if (line.lines !== 1 || line.height > 44.5 || line.parts < 6) throw new Error(`${label}: ${when}, search, filters and the count should share one line on a computer (P13.S5.6): ${JSON.stringify(line)}`);
+  };
+  await checkOneLine('with nothing on');
+
+  // The key-figure boxes are the list's filter: buttons, pressed while on.
+  const unitBoxes = await figureBoxes(page, words.unitFigures);
+  checkFigureLayout(label, unitBoxes, 4, width, 'filter');
+  if (unitBoxes.boxes.some((box) => box.tag !== 'button' || box.pressed !== 'false')) throw new Error(`${label}: filter boxes should be buttons, none pressed at start: ${JSON.stringify(unitBoxes.boxes)}`);
+  if (unitBoxes.boxes[0]?.danger[0] !== DANGER) throw new Error(`${label}: the late figure should be in the danger colour, got ${unitBoxes.boxes[0]?.danger[0]}`);
+  if (await countMatches(page, label, false) !== 24) throw new Error(`${label}: 24 units expected at start`);
+
+  const box = (name) => page.locator('.standard-key-figure--filter', { has: page.locator('.standard-key-figure__label', { hasText: new RegExp(`^${name}$`) }) });
+  await box(words.late).click();
+  if (await box(words.late).getAttribute('aria-pressed') !== 'true') throw new Error(`${label}: the pressed box should show pressed`);
+  if (await countMatches(page, label, true) !== 5) throw new Error(`${label}: «${words.late}» should leave 5 units and show the count`);
+  if (await page.locator('.standard-list-controls__active').count()) throw new Error(`${label}: a pressed box must not be offered again as a removable chip (P13.S3.4, rule 12)`);
+  if (await page.getByRole('button', { name: words.clearAll, exact: true }).count()) throw new Error(`${label}: «${words.clearAll}» shows from two filters, not one`);
+  await page.locator('.standard-filter-chip', { hasText: words.visit }).click();
+  if (await countMatches(page, label, true) !== 2) throw new Error(`${label}: «${words.late}» and «${words.visit}» should leave 2 units`);
+  const clearAll = page.getByRole('button', { name: words.clearAll, exact: true });
+  if (await clearAll.count() !== 1) throw new Error(`${label}: «${words.clearAll}» should show with a box and a chip on`);
+  await checkOneLine('with a box, a chip, «مسح الكل» and the count');
+  await clearAll.click();
+  if (await box(words.late).getAttribute('aria-pressed') !== 'false') throw new Error(`${label}: «${words.clearAll}» should release the box`);
+  if (await page.locator('.standard-filter-chip', { hasText: words.visit }).getAttribute('aria-pressed') !== 'false') throw new Error(`${label}: «${words.clearAll}» should release the chip`);
+  if (await countMatches(page, label, false) !== 24) throw new Error(`${label}: after «${words.clearAll}» all 24 units and the count out of sight`);
+  await box(words.due).click();
+  if (await countMatches(page, label, true) !== 5) throw new Error(`${label}: «${words.due}» should leave 5 units`);
+  await box(words.due).click();
+  if (await box(words.due).getAttribute('aria-pressed') !== 'false' || await countMatches(page, label, false) !== 24) throw new Error(`${label}: pressing the box again should release it`);
+
+  // The switch by keyboard: the next view is to the left in Arabic and to the right in English; Home and End jump.
+  await page.getByRole('tab', { name: words.units }).focus();
+  await page.keyboard.press(words.next);
+  await expectTab(page, label, words.buildings, words.next);
+  const plain = await figureBoxes(page, words.buildingFigures);
+  checkFigureLayout(label, plain, 3, width, 'plain');
+  if (plain.boxes.some((item) => item.tag === 'button' || item.pressed !== null)) throw new Error(`${label}: boxes that do not filter should be plain, not buttons: ${JSON.stringify(plain.boxes)}`);
+  await page.keyboard.press('Home');
+  await expectTab(page, label, words.units, 'Home');
+  await page.keyboard.press('End');
+  await expectTab(page, label, words.buildings, 'End');
+  await page.keyboard.press(words.previous);
+  await expectTab(page, label, words.units, words.previous);
+  await page.getByRole('tab', { name: words.buildings }).click();
+  if ((await selectedTab(page)).selected[0] !== words.buildings) throw new Error(`${label}: a click should choose the view`);
+
+  await noSidewaysScroll(page, label);
+  await close(opened, label);
 }
 
 async function main() {
@@ -619,7 +866,9 @@ async function main() {
         await checkMenu(browser, width, height, lang);
         console.log(`ok menu ${width}x${height} ${lang}: ${width < 768 ? 'a bottom sheet of 44px items' : 'a menu run by arrows, Home, End, Enter, Escape and Tab'}; the greyed item stays with its reason and runs nothing; a row menu is not clipped by its table; a pop-up from an item keeps focus and returns it to the button`);
         await checkList(browser, width, height, lang);
-        console.log(`ok list ${width}x${height} ${lang}: title, search, one «تصفية» row (views, separator, quick chips, more filters, the one count), a view looks like a chip; no chip offered twice; «مسح الكل» returns to the starting view; search keeps focus${width < 768 ? '; views past three under «المزيد»' : ''}`);
+        console.log(`ok list ${width}x${height} ${lang}: title, then ${width < 768 ? 'search over' : 'search opening the line of'} one «تصفية» row (views, separator, quick chips, more filters, the one count, shown only while filtering), a view looks like a chip; no chip offered twice; «مسح الكل» returns to the starting view; search keeps focus${width < 768 ? '; views past three under «المزيد»' : ''}`);
+        await checkFigures(browser, width, height, lang);
+        console.log(`ok figures ${width}x${height} ${lang}: a compact view switch ${width < 768 ? 'in' : 'on the line of'} the title row, run by arrows, Home and End; an empty actions menu draws nothing; key-figure boxes ≤ 88px, ${width < 768 ? 'two' : 'four'} to a row, text whole; as filters they press, show the count, never repeat as a chip, and clear with «مسح الكل»; plain boxes are not buttons`);
         const row = await checkLongRow(browser, width, height, lang);
         console.log(`ok long row ${width}x${height} ${lang}: ${row.scroll ? `one sideways ${Math.round(row.height)}px line with the end fade` : 'wraps'}; no sideways page scroll`);
       }

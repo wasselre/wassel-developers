@@ -345,6 +345,21 @@ async function checkVacant(page, origin, width, lang) {
   console.log(`ok PM-LEASE-VACANT ${label}`);
 }
 
+/**
+ * P13.K4: the wizard's step back sits in the save bar beside the main button on a computer, and leads «إجراءات أخرى» in
+ * the bottom bar on a phone (TaskPage's secondary button, P13.S9.2). Either way it is the same named step back.
+ */
+async function stepBack(page, width, name, step) {
+  if (!isPhone(width)) {
+    await page.locator('.standard-task-page__save-bar').getByRole('button', { name }).click();
+  } else {
+    await page.locator('.standard-frame__bottom').getByRole('button', { name: /^(إجراءات أخرى|More actions)$/ }).click();
+    await page.getByRole('menuitem', { name }).click();
+  }
+  // The step row marks the step it went back to.
+  await page.locator('.standard-task-page__steps [aria-current="step"]').filter({ hasText: step }).waitFor();
+}
+
 /** The states: failed, loading, empty, no access and rent switched off. */
 /** One-task lease creation (owner, 6 Dec 2026): tenant, building, unit, details, review; created once, approved in the same save. */
 async function checkCreate(page, origin, width, lang) {
@@ -376,8 +391,17 @@ async function checkCreate(page, origin, width, lang) {
   const endText = await page.getByText(new RegExp(t('Ends', 'ينتهي') + ':')).first().textContent();
   if (!/2027/.test(endText)) throw new Error(`${label}: the end day is not shown: ${endText}`);
   await checkBasics(page, `${label}-details`, width, 1);
+  // P13.K4: the five steps stay, as one compact row naming the step on screen.
+  const stepRow = page.locator('.standard-task-page__steps');
+  if (await stepRow.locator('li').count() !== 5) throw new Error(`${label}: the step row does not list the five steps`);
+  if (!new RegExp(t('Details', 'التفاصيل')).test(await stepRow.locator('[aria-current="step"]').textContent())) throw new Error(`${label}: the step row does not mark the details step`);
+  if (!isPhone(width)) {
+    // The save bar holds the main button and the named step back side by side (pm-rules UI-2/BW-1).
+    const bar = page.locator('.standard-task-page__save-bar');
+    if (await bar.locator('button[data-tone="main"]').count() !== 1 || !(await bar.getByRole('button', { name: new RegExp(t('Back to: Unit', 'رجوع إلى: الوحدة')) }).count())) throw new Error(`${label}: the save bar does not hold Next and the step back`);
+  }
   // Back is a step back that keeps what was chosen, not a close (UI-R1-01); the header still closes.
-  await page.getByRole('button', { name: new RegExp(t('Back to: Unit', 'رجوع إلى: الوحدة')) }).click();
+  await stepBack(page, width, new RegExp(t('Back to: Unit', 'رجوع إلى: الوحدة')), t('Unit', 'الوحدة'));
   await page.locator('[data-picker-trigger]:visible').first().waitFor();
   if (!/102/.test(await page.locator('[data-picker-trigger]:visible').first().textContent())) throw new Error(`${label}: Back lost the chosen unit`);
   if ((await calls(page, 'close')).length) throw new Error(`${label}: Back closed the task`);
@@ -467,7 +491,7 @@ async function checkNextTenant(page, origin, width, lang) {
   await page.getByRole('option', { name: /105/ }).first().click();
   await main().click();
   await page.getByText(new RegExp(t('Next tenant: the unit is free on', 'عقد المستأجر التالي: الوحدة تفرغ في'))).first().waitFor();
-  await page.getByRole('button', { name: new RegExp(t('Back to: Unit', 'رجوع إلى: الوحدة')) }).click();
+  await stepBack(page, width, new RegExp(t('Back to: Unit', 'رجوع إلى: الوحدة')), t('Unit', 'الوحدة'));
   await page.locator('[data-picker-trigger]:visible').first().waitFor();
   await page.locator('[data-picker-trigger]:visible').first().click();
   await page.getByRole('option', { name: /102/ }).first().click();

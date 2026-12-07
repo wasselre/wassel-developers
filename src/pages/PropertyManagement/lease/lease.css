@@ -182,3 +182,169 @@ dl.pm-lease__side-facts {
     min-height: 44px;
   }
 }
+
+/* Create a lease (P13.K4): the approved wizard's step fields side by side, one per row on a phone (P13.S9.6). */
+.pm-lease-create__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--standard-space-12) var(--standard-space-16);
+  align-items: start;
+  min-width: 0;
+}
+
+@media (min-width: 768px) {
+  .pm-lease-create__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1200px) {
+  .pm-lease-create__grid--four {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* A value the person does not type (the end day, the chosen building) sits level with the fields beside it. */
+.pm-lease-create__fact {
+  display: grid;
+  gap: var(--standard-space-4);
+  margin: 0;
+}
+
+.pm-lease-create__fact dt,
+.pm-lease-create__label {
+  margin: 0;
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-bold);
+}
+
+.pm-lease-create__fact dd {
+  margin: 0;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+}
+
+.pm-lease-create__ends {
+  margin: 0;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  gap: var(--standard-space-4);
+}
+
+@media (min-width: 768px) {
+  /* Level with the boxes beside it, under their labels. */
+  .pm-lease-create__ends {
+    margin-block-start: calc(var(--standard-text-14) * 1.5 + var(--standard-space-4));
+  }
+}
+
+.pm-lease-create__choice {
+  display: grid;
+  gap: var(--standard-space-8);
+  min-width: 0;
+}
+
+/* One compact line: the unit the task came from, a rule that decides the choice, a warning (P13.S7.3, P13.S7.4). */
+.pm-lease-create__context,
+.pm-lease-create__line {
+  margin: 0;
+  color: var(--standard-shade);
+  font-size: var(--standard-text-14);
+}
+
+.pm-lease-create__line--alert {
+  color: var(--standard-danger);
+  font-weight: var(--standard-weight-bold);
+}
+
+.pm-lease-create__more {
+  display: flex;
+}
+
+/* The review: one compact section per step, two per row on a computer, each with its one «تغيير». */
+.pm-lease-create__review {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--standard-space-12) var(--standard-space-24);
+}
+
+@media (min-width: 768px) {
+  .pm-lease-create__review {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .pm-lease-create__section:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
+
+.pm-lease-create__section {
+  display: grid;
+  gap: var(--standard-space-8);
+  min-width: 0;
+  padding-block-start: var(--standard-space-8);
+  border-block-start: 1px solid var(--standard-divider-10);
+}
+
+.pm-lease-create__section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--standard-space-8);
+}
+
+.pm-lease-create__section-head h3 {
+  margin: 0;
+  font-size: var(--standard-text-16);
+  font-weight: var(--standard-weight-bold);
+}
+
+.pm-lease-create__facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--standard-space-8) var(--standard-space-16);
+  margin: 0;
+}
+
+@media (min-width: 1200px) {
+  .pm-lease-create__section:last-child:nth-child(odd) .pm-lease-create__facts {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.pm-lease-create__facts > div {
+  min-width: 0;
+}
+
+.pm-lease-create__facts dt {
+  color: var(--standard-shade);
+  font-size: var(--standard-text-14);
+}
+
+.pm-lease-create__facts dd {
+  margin: 0;
+  font-weight: var(--standard-weight-bold);
+  overflow-wrap: anywhere;
+}
+
+/* Stopgap until TaskPage's phone bar does it for every task (reported to standard-controls): beside «إجراءات أخرى» the
+   main button is narrower, so its words wrap onto a second line instead of being cut («Create and approve the lease»),
+   as the compact stages box already does for its commands. */
+@media (max-width: 767px) {
+  .standard-task-page:has(.pm-lease-create) .standard-task-page__phone-actions .standard-button {
+    height: auto;
+    min-height: 44px;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .standard-task-page:has(.pm-lease-create) .standard-task-page__phone-actions .standard-button__content,
+  .standard-task-page:has(.pm-lease-create) .standard-task-page__phone-actions .standard-button__result {
+    white-space: normal;
+    text-align: center;
+    text-wrap: balance;
+  }
+}

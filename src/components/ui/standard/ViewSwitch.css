@@ -1,0 +1,68 @@
+/* P13.S1.6: a compact switch that sits in the header row; each view is a full tap target (40 px on a computer, 44 px on a
+   phone), inside one thin outline. */
+.standard-view-switch {
+  box-sizing: border-box;
+  display: inline-flex;
+  max-width: 100%;
+  flex: 0 1 auto;
+  align-items: stretch;
+  gap: 0;
+  padding: 0;
+  border: 1px solid var(--standard-border-20);
+  border-radius: var(--standard-radius-chip);
+  background: var(--standard-white);
+  font-family: var(--standard-font-family);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.standard-view-switch::-webkit-scrollbar {
+  display: none;
+}
+
+.standard-view-switch__view {
+  box-sizing: border-box;
+  display: inline-flex;
+  min-height: var(--standard-tap-phone);
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: var(--standard-space-8);
+  padding: 0 var(--standard-space-16);
+  border: 0;
+  border-radius: var(--standard-radius-chip);
+  background: transparent;
+  color: var(--standard-earth);
+  font-family: var(--standard-font-family);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-bold);
+  line-height: var(--standard-line-interface);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.standard-view-switch__view:hover {
+  color: var(--standard-shade);
+}
+
+.standard-view-switch__view:focus-visible {
+  outline: 2px solid var(--standard-copper);
+  outline-offset: -2px;
+}
+
+.standard-view-switch__view[aria-selected='true'] {
+  background: var(--standard-sand);
+  color: var(--standard-shade);
+}
+
+.standard-view-switch__count {
+  color: inherit;
+  font-size: var(--standard-text-13);
+  font-weight: var(--standard-weight-medium);
+}
+
+@media (min-width: 768px) {
+  .standard-view-switch__view {
+    min-height: var(--standard-tap-computer);
+  }
+}

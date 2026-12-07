@@ -1,0 +1,106 @@
+import type { CSSProperties, ReactNode } from 'react';
+import { Num } from './Num';
+import { standardDirection, useStandardLanguage } from './language';
+import './tokens.css';
+import './KeyFigure.css';
+
+/**
+ * P13.S3 key-figure boxes (owner approved 7 Dec 2026): the 3–4 figures a person acts on, each a big value, a short label
+ * and an optional small hint line, at most about 88 px tall. The value may be a number, an amount, a date or a short
+ * status. Units go in the label («المتأخر (ريال)», P13.S3.3). Only figures the app already has (P13.S3.5).
+ */
+export interface KeyFigureItem {
+  key: string;
+  label: string;
+  /** A number is drawn with Num (digits kept in order); text, a date or a short status is drawn as given. */
+  value: ReactNode;
+  /** One short line under the value: a fifth figure, a date, what the figure counts (P13.S3.1). */
+  hint?: ReactNode;
+  /** `danger` colours the value (late money, overdue work); the label still says what it is. */
+  tone?: 'default' | 'danger';
+  /**
+   * `figure` (24 px) for a number or an amount; `text` (18 px) for a date or a short status, which may take two lines
+   * when the box has no hint, so it is never cut on a phone. Default: `text` for a value given as words (a string that
+   * holds a letter), else `figure`. On a 390 px phone a box's text has about 140 px (two boxes to a row), so keep dates
+   * short («30 نوفمبر», the year in the hint) and hints to a few words; text that does not fit is cut with an ellipsis.
+   */
+  kind?: 'figure' | 'text';
+}
+
+/** The size a value is drawn at: words get the text size, numbers and amounts the figure size. */
+export function keyFigureKind(value: ReactNode, kind?: 'figure' | 'text'): 'figure' | 'text' {
+  if (kind) return kind;
+  return typeof value === 'string' && /\p{L}/u.test(value) ? 'text' : 'figure';
+}
+
+const hasHint = (hint: ReactNode) => hint !== undefined && hint !== null && hint !== '';
+
+export interface KeyFigureProps extends Omit<KeyFigureItem, 'key'> {
+  /** Makes the box a filter: pressed while its filter is on (P13.S3.4). Leave out for a plain box. */
+  selected?: boolean;
+  onSelect?: () => void;
+  className?: string;
+}
+
+function Parts({ label, value, hint, tone = 'default', kind }: Omit<KeyFigureItem, 'key'>) {
+  const valueClass = ['standard-key-figure__value',
+    keyFigureKind(value, kind) === 'text' ? 'standard-key-figure__value--text' : '',
+    tone === 'danger' ? 'standard-key-figure__value--danger' : ''].filter(Boolean).join(' ');
+  return (
+    <>
+      <span className="standard-key-figure__label">{label}</span>
+      <span className={valueClass}>{typeof value === 'number' ? <Num>{value}</Num> : value}</span>
+      {hasHint(hint) && <span className="standard-key-figure__hint">{hint}</span>}
+    </>
+  );
+}
+
+/** One key-figure box: a button that filters when `onSelect` is given, else a plain box. */
+export function KeyFigure({ selected = false, onSelect, className = '', ...figure }: KeyFigureProps) {
+  const base = `standard-key-figure${hasHint(figure.hint) ? ' standard-key-figure--hinted' : ''}`;
+  if (onSelect) {
+    return (
+      <button type="button" className={`${base} standard-key-figure--filter ${className}`.trim()} aria-pressed={selected} onClick={onSelect}>
+        <Parts {...figure} />
+      </button>
+    );
+  }
+  return (
+    <div className={`${base} ${className}`.trim()}>
+      <Parts {...figure} />
+    </div>
+  );
+}
+
+export interface KeyFiguresProps {
+  /** Names the group for screen readers («أرقام الصيانة»). */
+  label: string;
+  items: KeyFigureItem[];
+  /**
+   * On a list page the boxes are its filters (P13.S3.4): the box whose key is `selected` shows pressed, and choosing a
+   * box calls `onSelect` with its key (the page decides what choosing the pressed box again does). Leave both out for
+   * plain boxes. Do not also offer the same counts as chips in the filter row.
+   */
+  selected?: string | null;
+  onSelect?: (key: string) => void;
+  className?: string;
+}
+
+/** The row of key-figure boxes: four per row on a computer, two on a phone (P13.S3.2, P13.S9.3). */
+export function KeyFigures({ label, items, selected = null, onSelect, className = '' }: KeyFiguresProps) {
+  const language = useStandardLanguage();
+  if (items.length === 0) return null;
+  return (
+    <div
+      className={`standard-key-figures ${className}`.trim()}
+      role="group"
+      aria-label={label}
+      dir={standardDirection(language)}
+      style={{ '--standard-key-figures-columns': Math.min(items.length, 4) } as CSSProperties}
+    >
+      {items.map(({ key, ...figure }) => (
+        <KeyFigure key={key} {...figure} selected={onSelect ? selected === key : undefined} onSelect={onSelect ? () => onSelect(key) : undefined} />
+      ))}
+    </div>
+  );
+}

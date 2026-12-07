@@ -4,7 +4,8 @@
  * Vite on a free port bound to 127.0.0.1, opens property-management-preview.html at 390×844 and 1366×900 in Arabic and
  * English, and checks: Today starts with the four money figures and the money cards, each with one button and names that
  * open their records; Collections shows every status tab with its count, zero included (three tabs and «المزيد» on a
- * phone, P6.1), the account columns; in order of urgency with the late history, the four work chips, the building and
+ * phone, P6.1) beside four key-figure boxes that filter it (P13.S3.4), the account columns with units in their headers;
+ * in order of urgency with the late history, the work chips, the building and
  * owner filters as removable chips, and none of it without its keys (item 1); the lease page keeps its five fixed buttons, a grey one says why
  * (P1.5/W7); recording a payment shows where it goes before saving; a verified receipt offers the tenant's receipt; the
  * contact log saves once; no sideways scroll; 44 px taps on a phone; no request to another origin. Exits 1 on failure.
@@ -90,51 +91,91 @@ async function run(browser, origin, width, height, lang) {
   await noSidewaysScroll(page, `${label} Today`);
   if (phone) await tapSizes(page, `${label} Today`, '.pm-money__link');
 
-  // Collections: every status tab with its count, zero included.
+  // Collections (P13): one header row, four key-figure boxes that are the list's filters, the other statuses as views
+  // with their counts, zero included (three views and «المزيد» on a phone, P6.1).
   await open('section=rent');
-  const statuses = ar ? ['متأخر', 'هذا الأسبوع', 'مدفوع جزئياً', 'وعد بالسداد', 'بانتظار التحقق', 'مسدد حتى اليوم', 'الكل'] : ['Late', 'This week', 'Partly paid', 'Promise to pay', 'Awaiting verification', 'Paid to date', 'All'];
+  const header = page.locator('.pm-money__head');
+  check(await header.getByRole('heading', { name: ar ? 'التحصيل' : 'Collections' }).isVisible(), `${label}: Collections has no title in its header row`);
+  check(await header.getByRole('tab', { name: ar ? 'العقود والتحصيل' : 'Leases and collections' }).getAttribute('aria-selected') === 'true', `${label}: the view switch is not in the header row`);
+  check(await header.getByRole('button', { name: ar ? 'تحديث' : 'Refresh' }).isVisible(), `${label}: no refresh icon in the header row`);
+  check(await header.getByRole('button', { name: new RegExp(ar ? 'التحصيل' : 'Collections') }).count() >= 1, `${label}: the page explanation is not behind an ⓘ beside the title`);
+  if (!phone) {
+    const rows = await header.evaluate((node) => { const tops = new Set([...node.querySelectorAll('h1, [role=tab], button')].map((child) => Math.round(child.getBoundingClientRect().top / 8))); return tops.size; });
+    check(rows <= 2, `${label}: the Collections header is not one row`);
+  }
+  const boxes = page.locator('.pm-money__boxes .standard-key-figure');
+  check(await boxes.count() === 4, `${label}: Collections does not show four key-figure boxes, shows ${await boxes.count()}`);
+  const boxLabels = (await boxes.allTextContents()).join(' | ');
+  for (const words of ar ? ['متأخر (ريال)', 'مستحق الشهر (ريال)', 'بانتظار التحقق', 'وعود حلّ موعدها'] : ['Late (SAR)', 'Due this month (SAR)', 'Awaiting verification', 'Promises due']) check(boxLabels.includes(words), `${label}: no "${words}" box: ${boxLabels}`);
+  check(!/ريال\s*$|SAR \d/.test((await boxes.first().locator('.standard-key-figure__value').textContent()) ?? ''), `${label}: the late box repeats the unit after its value (P13.S3.3)`);
+  const statuses = ar ? ['هذا الأسبوع', 'مدفوع جزئياً', 'وعد بالسداد', 'مسدد حتى اليوم', 'الكل'] : ['This week', 'Partly paid', 'Promise to pay', 'Paid to date', 'All'];
   const views = page.locator('.standard-list-controls__views').first();
   const shown = await views.locator('.standard-list-controls__view').allTextContents();
+  // The boxes' statuses are not offered again as views (P13.S3.4).
+  for (const boxed of ar ? ['متأخر', 'بانتظار التحقق'] : ['Late', 'Awaiting verification']) check(!shown.some((value) => value.replace(/\d+/g, '').trim() === boxed), `${label}: "${boxed}" is both a box and a view`);
   if (phone) {
-    check(shown.length === 4 && shown[3]?.includes(ar ? 'المزيد' : 'More'), `${label}: Collections on a phone should show three tabs and More, shows ${JSON.stringify(shown)}`);
+    check(shown.length === 4 && shown[3]?.includes(ar ? 'المزيد' : 'More'), `${label}: Collections on a phone should show three views and More, shows ${JSON.stringify(shown)}`);
     await views.locator('.standard-list-controls__view--more').click();
     await settle(page, label);
     const sheet = await page.locator('.standard-list-controls__views--sheet .standard-list-controls__view').allTextContents();
-    check(sheet.length === 4, `${label}: the More sheet should hold the other four tabs, holds ${JSON.stringify(sheet)}`);
+    check(sheet.length === 2, `${label}: the More sheet should hold the other two views, holds ${JSON.stringify(sheet)}`);
     await page.locator('.standard-list-controls__views--sheet .standard-list-controls__view').filter({ hasText: ar ? 'مسدد حتى اليوم' : 'Paid to date' }).click();
     await settle(page, label);
-    check(new URL(page.url()).searchParams.get('pm-rent-x-status') === 'paid', `${label}: choosing a tab from More did not select it (${page.url()})`);
+    check(new URL(page.url()).searchParams.get('pm-rent-x-status') === 'paid', `${label}: choosing a view from More did not select it (${page.url()})`);
     const row = await views.locator('.standard-list-controls__view').allTextContents();
-    check(row[2]?.includes(ar ? 'مسدد حتى اليوم' : 'Paid to date'), `${label}: the tab chosen from More is not shown in the row: ${JSON.stringify(row)}`);
+    check(row[2]?.includes(ar ? 'مسدد حتى اليوم' : 'Paid to date'), `${label}: the view chosen from More is not shown in the row: ${JSON.stringify(row)}`);
     // Back to All for the checks below.
     await views.locator('.standard-list-controls__view--more').click();
     await settle(page, label);
     await page.locator('.standard-list-controls__views--sheet .standard-list-controls__view').filter({ hasText: ar ? 'الكل' : 'All' }).click();
     await settle(page, label);
   } else {
-    for (const status of statuses) check(shown.some((value) => value.includes(status)), `${label}: Collections has no "${status}" tab`);
-    check(shown.some((value) => /(^|\D)0$/.test(value.trim())), `${label}: no zero-count tab is shown`);
+    for (const status of statuses) check(shown.some((value) => value.includes(status)), `${label}: Collections has no "${status}" view`);
+    check(shown.some((value) => /(^|\D)0$/.test(value.trim())), `${label}: no zero-count view is shown`);
   }
-  check(await page.locator('.standard-list-controls__view--zero').count() > 0, `${label}: a zero tab is not marked`);
+  check(await page.locator('.standard-list-controls__view--zero').count() > 0, `${label}: a zero view is not marked`);
   check(await text(ar ? 'آخر دفعة' : 'Last payment').isVisible() || phone, `${label}: Collections has no last payment column`);
+  if (!phone) {
+    const headers = (await page.locator('.standard-data-list th').allTextContents()).join(' | ');
+    for (const words of ar ? ['المتأخر (ريال)', 'هذا الشهر (ريال)', 'مرات التأخر'] : ['Late (SAR)', 'This month (SAR)', 'Times late']) check(headers.includes(words), `${label}: no "${words}" column header: ${headers}`);
+    const tallest = await page.locator('.standard-data-list').first().locator('tbody tr').evaluateAll((rows) => Math.max(...rows.map((row) => row.getBoundingClientRect().height)));
+    // P13.S5.1: rows were 175–203 px before P13. Two short lines per cell measure 64–78 px in Arabic; English reasons are
+    // longer words and may take a third line in the tenant cell (99 px measured on 7 Dec 2026).
+    const most = ar ? 80 : 100;
+    check(tallest <= most, `${label}: a Collections row is ${Math.round(tallest)}px tall, over ${most}px (P13.S5.1)`);
+  }
   await noSidewaysScroll(page, `${label} Collections`);
-  // Item 1: Collections in order of urgency. The promise that is due comes first, the late history shows under the late
-  // amount, the four work chips are the only filter, and the building and owner pickers replace the By building view.
+  // Item 1: Collections in order of urgency. The promise that is due comes first, the late history has its own column
+  // (its sentence on hover), three work chips sit on the filter row with the promise-due box above it, and the building
+  // and owner pickers replace the By building view.
   check(await page.getByRole('radio', { name: ar ? 'حسب المبنى' : 'By building' }).count() === 0, `${label}: the By building view is still offered`);
   const firstRow = (await page.locator('[data-standard-row]').first().innerText()).replace(/\s+/g, ' ');
   check(firstRow.includes('مستأجر ج'), `${label}: the lease with a promise due should come first, first row is "${firstRow.slice(0, 120)}"`);
   check(firstRow.includes(ar ? 'وعد بالسداد يحلّ اليوم' : 'Promise to pay due today'), `${label}: the first row does not say why it is first: "${firstRow.slice(0, 160)}"`);
-  check(await page.locator('.pm-money__history').first().isVisible(), `${label}: no "late on N of M" line`);
-  const chips = ar ? ['وعد حلّ موعده', 'بلا متابعة', 'تأخير يتجاوز 30 يوماً', 'متكرر التأخر'] : ['Promise date reached', 'No follow-up', 'Over 30 days late', 'Often late'];
+  check(await page.locator('.pm-money__history').first().isVisible(), `${label}: no late-history cell`);
+  check(/\S/.test((await page.locator('.pm-money__history').first().getAttribute('title')) ?? ''), `${label}: the late-history cell has no full sentence on hover`);
+  const chips = ar ? ['بلا متابعة', 'تأخير يتجاوز 30 يوماً', 'متكرر التأخر'] : ['No follow-up', 'Over 30 days late', 'Often late'];
   for (const chip of chips) check(await page.getByRole('button', { name: chip, exact: true }).count() === 1, `${label}: no "${chip}" chip`);
-  const results = async () => Number(((await page.locator('.standard-list-controls__count').first().innerText()).match(/\d+/) ?? ['-1'])[0]);
+  check(await page.getByRole('button', { name: ar ? 'وعد حلّ موعده' : 'Promise date reached', exact: true }).count() === 0, `${label}: the promise-due chip is offered beside its box`);
+  const results = async () => Number(((await page.locator('.standard-list-controls__count').first().textContent()) ?? '').match(/\d+/)?.[0] ?? '-1');
+  const rowCount = async () => page.locator('.standard-data-list').first().locator('[data-standard-row]').count();
   const before = await results();
-  await page.getByRole('button', { name: chips[0], exact: true }).click();
+  const promiseBox = boxes.filter({ hasText: ar ? 'وعود حلّ موعدها' : 'Promises due' });
+  await promiseBox.click();
   await settle(page, label);
-  check(await results() === 1, `${label}: the promise-due chip should leave one lease, leaves ${await results()} of ${before}`);
-  await page.getByRole('button', { name: chips[0], exact: true }).click();
+  check(await promiseBox.getAttribute('aria-pressed') === 'true', `${label}: the pressed promise box does not show as selected`);
+  check(await rowCount() === 1, `${label}: the promise box should leave one lease, leaves ${await rowCount()} of ${before}`);
+  await promiseBox.click();
   await settle(page, label);
-  check(await results() === before, `${label}: turning the chip off did not bring the list back`);
+  check(await results() === before, `${label}: turning the promise box off did not bring the list back`);
+  const lateBox = boxes.filter({ hasText: ar ? 'متأخر (ريال)' : 'Late (SAR)' });
+  await lateBox.click();
+  await settle(page, label);
+  check(new URL(page.url()).searchParams.get('pm-rent-x-status') === 'late', `${label}: the late box does not filter the list to late leases (${page.url()})`);
+  check(await rowCount() === 2 && await page.locator('.standard-list-controls__count').first().isVisible(), `${label}: the late box should leave the two late leases with the count in view, leaves ${await rowCount()}`);
+  await lateBox.click();
+  await settle(page, label);
+  check(await results() === before, `${label}: turning the late box off did not bring the list back`);
   await page.getByRole('button', { name: ar ? 'المبنى والمالك' : 'Building and owner' }).click();
   await settle(page, label);
   check(await page.getByRole('radio', { name: new RegExp(ar ? '^مالك ب' : '^مالك ب') }).count() === 1, `${label}: the owner picker does not list the owners`);
@@ -172,6 +213,8 @@ async function run(browser, origin, width, height, lang) {
   await open('section=rent&urgency=0');
   check(await page.getByRole('button', { name: chips[0], exact: true }).count() === 0, `${label}: chips shown without pm.rent.urgency`);
   check(await page.locator('.pm-money__history').count() === 0, `${label}: the history line shown without pm.rent.urgency`);
+  check(await page.getByRole('button', { name: ar ? 'وعد حلّ موعده' : 'Promise date reached', exact: true }).count() === 0, `${label}: the promise-due chip shown without pm.rent.urgency`);
+  check(await page.locator('.pm-money__boxes .standard-key-figure').filter({ hasText: ar ? 'وعود حلّ موعدها' : 'Promises due' }).getAttribute('aria-pressed') === null, `${label}: the promise box filters without pm.rent.urgency`);
   await page.getByRole('button', { name: ar ? 'المبنى' : 'Building', exact: true }).click();
   await settle(page, label);
   check(await page.getByRole('radio', { name: /^مالك ب/ }).count() === 0, `${label}: the owner picker shown without pm.rent.by_owner`);

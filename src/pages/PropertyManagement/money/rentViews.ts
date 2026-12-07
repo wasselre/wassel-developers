@@ -82,9 +82,10 @@ export const arDays=(count:number)=>arCount(count,['يوم واحد','يومان
  * Why a row sits where it does in the urgency order, in words: the promise, the follow-up day, or that nobody follows it
  * up. `day` formats a date. Null for a row with nothing to work (group 4).
  */
-export function urgencyReason(lease:Row,account:Row|null,today:string,day:(value:string)=>string):[string,string]|null{
+/** `withDays` false leaves out «· متأخر N يوماً» where the same days already show in the late cell (P13.S2.2). */
+export function urgencyReason(lease:Row,account:Row|null,today:string,day:(value:string)=>string,withDays=true):[string,string]|null{
  const group=urgencyGroup(lease,account,today),follow=String(account?.follow_up_on??''),late=n(account?.days_late),promised=String((account?.promise as Row|null)?.promised_on??'');
- const lateWords:[string,string]=late>0?[` · متأخر ${arDays(late)}`,` · ${late} ${late===1?'day':'days'} late`]:['',''];
+ const lateWords:[string,string]=late>0&&withDays?[` · متأخر ${arDays(late)}`,` · ${late} ${late===1?'day':'days'} late`]:['',''];
  if(group===0){
   if(account?.promise_state==='broken')return ['وعد بالسداد لم يُوفَ'+lateWords[0],'Promise to pay broken'+lateWords[1]];
   return promised&&promised<today?[`وعد بالسداد حلّ في ${day(promised)}`+lateWords[0],`Promise to pay was due ${day(promised)}`+lateWords[1]]:['وعد بالسداد يحلّ اليوم'+lateWords[0],'Promise to pay due today'+lateWords[1]];
@@ -101,6 +102,15 @@ export function historyWords(history:Row|null|undefined,rules:CollectionsRules):
  const monthsAr=arCount(months,['شهر واحد','شهرين','أشهر','شهراً']),monthsEn=`${months} ${months===1?'month':'months'}`;
  if(!late)return [`سدّد في الموعد خلال ${monthsAr}`,`Paid on time in the last ${monthsEn}`];
  return [`متأخر في ${late} من ${arCount(of,['دفعة واحدة','دفعتين','دفعات','دفعة'])} خلال ${monthsAr}`,`Late on ${late} of ${of} ${of===1?'payment':'payments'} in the last ${monthsEn}`];
+}
+/**
+ * The 12-month history as a short cell («1 من 3», «في الموعد») for its own column (P13.S5.2); the full sentence from
+ * historyWords stays as its hover title and in the opened record.
+ */
+export function historyShort(history:Row|null|undefined):[string,string]|null{
+ const late=n(history?.late),of=n(history?.of);
+ if(!history||!of)return null;
+ return late?[`${late} من ${of}`,`${late} of ${of}`]:['في الموعد','On time'];
 }
 /** Sorts a copy of the rows by urgency; ties keep the read's order (lease number). */
 export function byUrgency<T extends Row>(rows:T[],accounts:Map<string,Row>,today:string):T[]{

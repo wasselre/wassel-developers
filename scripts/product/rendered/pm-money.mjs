@@ -224,17 +224,29 @@ async function run(browser, origin, width, height, lang) {
   await open('section=rent&pm-rent-view=buildings');
   check(await page.locator('[data-standard-row]').count() >= 3, `${label}: an old By building link does not open the accounts list`);
 
-  // The lease page: five fixed buttons; a grey one says why.
+  // The lease page (P13.S1.2, K1): «تسجيل دفعة» is the main button and the six other lease actions plus Refresh are in
+  // «إجراءات أخرى»; the set never changes by stage, and a grey one says why. Four boxes carry the balance (P13.S3).
   await open('section=rent&pm-rent-x-lease=l2');
-  const row = page.locator('.pm-money__buttons button');
-  check((await row.count()) === 5, `${label}: the lease page has ${await row.count()} fixed buttons, not five`);
-  check(await text(ar ? 'لا يوجد رصيد دائن لهذا المستأجر.' : 'This tenant has no credit balance.').isVisible(), `${label}: the grey credit button does not say why`);
+  const record = page.getByRole('button', { name: ar ? 'تسجيل دفعة' : 'Record payment', exact: true }).and(page.locator('[data-tone="main"]:visible'));
+  check(await record.count() === 1, `${label}: the lease page has no «تسجيل دفعة» main button`);
+  const leaseBoxes = page.locator('.standard-task-page:visible .standard-key-figure');
+  check(await leaseBoxes.count() === 4, `${label}: the lease page shows ${await leaseBoxes.count()} boxes, not four`);
+  const more = page.getByRole('button', { name: ar ? 'إجراءات أخرى' : 'More actions', exact: true }).last();
+  await more.click();
+  await settle(page, label);
+  const items = page.getByRole('menuitem');
+  const itemNames = (await items.allTextContents()).join(' | ');
+  for (const words of ar ? ['وعد بالسداد', 'تسجيل تواصل', 'نص تذكير', 'استخدام الرصيد الدائن', 'إنشاء أو تحديث جدول الإيجار', 'اعتراض', 'تحديث'] : ['Promise to pay', 'Log contact', 'Reminder text', 'Use credit balance', 'Make or update the rent schedule', 'Dispute', 'Refresh']) check(itemNames.includes(words), `${label}: «إجراءات أخرى» has no "${words}": ${itemNames}`);
+  check(await items.count() === 7, `${label}: «إجراءات أخرى» has ${await items.count()} items, not seven`);
+  check(await text(ar ? 'لا يوجد رصيد دائن لهذا المستأجر.' : 'This tenant has no credit balance.').isVisible(), `${label}: the grey credit item does not say why`);
+  await page.keyboard.press('Escape');
+  await settle(page, label);
   check(await page.locator('.pm-money__log').isVisible(), `${label}: no follow-up log`);
-  if (phone) await tapSizes(page, `${label} lease`, '.pm-money__buttons button');
+  if (phone) await tapSizes(page, `${label} lease`, '.standard-frame__bottom button');
   await noSidewaysScroll(page, `${label} lease`);
 
   // Recording a payment shows where it goes before saving.
-  await row.first().click();
+  await record.click();
   await settle(page, label);
   await page.getByRole('textbox', { name: ar ? 'المبلغ' : 'Amount' }).fill('20000');
   await settle(page, label);
@@ -246,7 +258,8 @@ async function run(browser, origin, width, height, lang) {
 
   // The contact log saves once with its request id.
   await open('section=rent&pm-rent-x-lease=l2');
-  await page.locator('.pm-money__buttons button').nth(2).click();
+  await page.getByRole('button', { name: ar ? 'إجراءات أخرى' : 'More actions', exact: true }).last().click();
+  await page.getByRole('menuitem', { name: ar ? 'تسجيل تواصل' : 'Log contact', exact: true }).click();
   await settle(page, label);
   await page.getByRole('textbox', { name: ar ? 'ما الذي قيل' : 'What was said' }).fill('QA');
   check(await text(ar ? 'موعد المتابعة التالية' : 'Next follow-up on').first().isVisible(), `${label}: Log contact has no next follow-up day`);

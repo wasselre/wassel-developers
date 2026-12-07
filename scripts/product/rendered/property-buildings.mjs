@@ -145,12 +145,12 @@ async function checkBuildingsView(page, origin, width, lang) {
   await page.locator('.standard-data-list').first().waitFor({ state: 'visible' });
   await page.goBack();
   await page.waitForFunction(() => new URL(location.href).searchParams.get('pm-props-view') !== 'units');
-  await page.locator('.pm-props__tiles').waitFor({ state: 'visible' });
+  await page.getByRole('group', { name: W('أرقام المحفظة', 'Portfolio numbers', lang), exact: true }).waitFor({ state: 'visible' });
   await page.getByRole('button', { name: W('فتح برج تجريبي', 'Open Sample Tower', lang) }).first().click();
   await page.waitForFunction(() => new URL(location.href).searchParams.get('building') === 'b1');
   await page.goBack();
   await page.waitForFunction(() => !new URL(location.href).searchParams.get('building'));
-  await page.locator('.pm-props__tiles').waitFor({ state: 'visible' });
+  await page.getByRole('group', { name: W('أرقام المحفظة', 'Portfolio numbers', lang), exact: true }).waitFor({ state: 'visible' });
   console.log(`ok ${label}: four numbers, problems first, no-building row last, number opens units and Back returns, back from a building returns to the buildings`);
 }
 

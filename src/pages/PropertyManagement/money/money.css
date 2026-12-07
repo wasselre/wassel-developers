@@ -38,7 +38,7 @@
 .pm-money__title h1 { margin:0; font-size:var(--standard-text-28, 28px); line-height:1.2; color:var(--standard-shade); }
 .pm-money__tools { display:flex; align-items:center; gap:var(--standard-space-8); min-width:0; }
 .pm-money__boxes { margin:0 0 var(--standard-space-16); }
-.pm-money__sub { display:block; color:var(--standard-quiet, var(--standard-shade)); font-size:var(--standard-text-14); }
+.pm-money__sub { display:block; color:var(--standard-earth); font-size:var(--standard-text-14); }
 .pm-money__sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
 @media (max-width:767px) { .pm-money__title h1 { font-size:var(--standard-text-24, 24px); } }
 /* P13.S5.1: on a computer the unit and building links in one cell are two short lines (24 px targets, WCAG 2.5.8); a phone keeps 44 px. */
@@ -49,3 +49,21 @@
  /* P13.S5.7: a second line ends in «…» with the full words on hover. */
  .pm-standard .standard-data-list td .pm-money__sub { max-width:100%; line-height:20px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 }
+/* Property finance overview (P13.K3): short card rows open their record; a chevron says so (P13.S5.8). */
+.pm-fin__figures { grid-column:1 / -1; margin:0 0 var(--standard-space-8); }
+.pm-fin__panel:empty { display:none; }
+.pm-fin__row { display:flex; align-items:center; gap:var(--standard-space-8); width:100%; min-width:0; min-height:44px; padding:var(--standard-space-4) var(--standard-space-8); margin-inline:calc(-1 * var(--standard-space-8)); border:0; border-radius:var(--standard-radius-12); background:transparent; color:var(--standard-shade); font:inherit; text-align:start; cursor:pointer; }
+.pm-fin__row:hover:not(:disabled) { background:var(--standard-cream, #F8F5E9); }
+.pm-fin__row:focus-visible { outline:2px solid var(--standard-earth); outline-offset:-2px; }
+.pm-fin__row:disabled { cursor:not-allowed; opacity:.6; }
+.pm-fin__row--still { cursor:default; }
+.pm-fin__row-main { display:flex; flex-direction:column; flex:1 1 auto; min-width:0; }
+.pm-fin__row-name, .pm-fin__row-sub { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.pm-fin__row-name { font-weight:var(--standard-weight-bold); }
+.pm-fin__row-sub { color:var(--standard-earth); font-size:var(--standard-text-14); }
+.pm-fin__row-figure { flex:0 0 auto; font-weight:var(--standard-weight-bold); }
+.pm-fin__chevron { flex:0 0 auto; color:var(--standard-earth); font-size:var(--standard-text-18, 18px); }
+.pm-fin__all { white-space:nowrap; }
+.pm-money__line { margin:0 0 var(--standard-space-8); font-size:var(--standard-text-14); color:var(--standard-shade); }
+@media (max-width:767px) { .pm-money__tools { flex-wrap:wrap; } }
+.pm-fin__version { display:inline-flex; align-items:center; gap:var(--standard-space-8); flex-wrap:wrap; }

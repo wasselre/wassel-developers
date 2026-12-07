@@ -33,10 +33,11 @@ export function MoneyFigures({money:m}:{money:Row}){
  </dl>;
 }
 
-export function LateRentCard({part}:{part:Row}){
+/** `counted`: the money figures beside it already show how many leases are late (late_rent.count is money.late_leases), so the card drops its own count (P13: a figure shows once). */
+export function LateRentCard({part,counted=false}:{part:Row;counted?:boolean}){
  const {t,language}=usePmText(),places=useUnitBuildingLinks(),rows=(part.rows??[]) as Row[],count=amount(part.count),canRecord=useHas('property','pm.rent.record');
  // The button names the step only for someone who can take it; anyone else opens the same list (BW-R1-03).
- return <PmCard title={t('إيجار متأخر','Late rent')} actions={<span className="pm-standard__top-tools"><Count value={count}/><CardButton to={rentStatusHref('late')} label={canRecord?t('حصّل الآن','Collect now'):t('افتح التحصيل','Open Collections')}/></span>}>
+ return <PmCard title={t('إيجار متأخر','Late rent')} actions={<span className="pm-standard__top-tools">{counted?null:<Count value={count}/>}<CardButton to={rentStatusHref('late')} label={canRecord?t('حصّل الآن','Collect now'):t('افتح التحصيل','Open Collections')}/></span>}>
   {count?<ul className="pm-money__lines">{rows.map(row=>{const tenant=row.tenant as Row|null,unit=row.unit as Row|null;return <li key={String(row.lease_id)} className="pm-money__line">
    <PmLink to={tenant?.id?tenantHref(String(tenant.id)):null}>{String(tenant?.name??'—')}</PmLink><span aria-hidden="true">·</span>
    <PmLink to={places.unit(unit?.id)}>{String(unit?.label??'—')}</PmLink><span aria-hidden="true">·</span>
@@ -46,9 +47,10 @@ export function LateRentCard({part}:{part:Row}){
  </PmCard>;
 }
 
+// The count is said once, in the card's own line («دفعات: n», or «لا شيء الآن.» at zero), not again as a chip (P13).
 export function ReceiptsCard({part}:{part:Row}){
  const {t,language}=usePmText(),count=amount(part.count),canVerify=useHas('property','pm.rent.verify');
- return <PmCard title={t('مقبوضات بانتظار التحقق','Payments awaiting verification')} actions={<span className="pm-standard__top-tools"><Count value={count}/><CardButton to={rentStatusHref('pending')} label={canVerify?t('تحقّق الآن','Verify now'):t('افتح التحصيل','Open Collections')}/></span>}>
+ return <PmCard title={t('مقبوضات بانتظار التحقق','Payments awaiting verification')} actions={<span className="pm-standard__top-tools"><CardButton to={rentStatusHref('pending')} label={canVerify?t('تحقّق الآن','Verify now'):t('افتح التحصيل','Open Collections')}/></span>}>
   {count?<p className="pm-money__line"><span>{t('دفعات','Payments')}: <Num>{count}</Num></span><span aria-hidden="true">·</span><Num>{money(amount(part.total),language)}</Num><span aria-hidden="true">·</span><span>{t('أقدمها سُجّل','Oldest recorded')} {pmMoment(part.oldest_recorded_at,language)}</span></p>:<Nothing/>}
  </PmCard>;
 }

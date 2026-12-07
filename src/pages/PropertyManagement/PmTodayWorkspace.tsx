@@ -34,7 +34,7 @@ import {usePmLoad} from './parts';
 import {PmCard,pmDay,pmMoment,usePmText} from './standardPm';
 import {PmRepairRecord} from './PmRepairRecord';
 import {ContractRequestsReady} from './ContractRequests';
-import {TodayAgreementsWaiting,TodayContractRequests} from './placesToday';
+import {TODAY_FIRST,TodayAgreementsWaiting,TodayContractRequests,todayLimit} from './placesToday';
 import {usePlaceOpen} from './placeLinks';
 import {useCanAccessPage} from '@/hooks/usePermission';
 import {LateRentCard,PayoutsCard,ReceiptsCard} from './money/MoneyToday';
@@ -46,7 +46,6 @@ type DisplayRow=Row&{id:string};
 /** A feed brings its own search only when it is long enough to need one (L6.1: a short list is read at a glance). */
 const SEARCH_FROM=5;
 /** A home card shows its first five rows (P13.S4.3); «عرض المزيد» then opens the rest in pages of fifty, as before. */
-const FIRST=5,MORE=50;
 const FEEDS:Feed[]=['leases_ending','move_outs_open','ejar','repairs','enquiries_due','viewings_today','agreements_ending'];
 const TITLES:Record<Feed,[string,string]>={leases_ending:['عقود تنتهي قريباً','Leases ending soon'],move_outs_open:['خروج لم يكتمل','Move-outs not finished'],ejar:['إيجار','Ejar'],agreements_ending:['اتفاقيات تنتهي قريباً','Agreements ending soon'],enquiries_due:['استفسارات حان موعدها','Enquiries due'],viewings_today:['معاينات اليوم','Viewings today'],repairs:['صيانة تحتاج إلى متابعة','Repairs needing attention'],promises_due:['وعود سداد حلّت','Promises due']};
 const has=(row:Row|null|undefined,key:string)=>!!row&&Object.prototype.hasOwnProperty.call(row,key);
@@ -75,12 +74,12 @@ function TodayHeader({phone,help,asOf,busy,onRefresh,views}:{phone:boolean;help:
 }
 
 function TodayFeed({kind,rows}:{kind:Feed;rows:Row[]}){
- const {t,isAr,language}=usePmText(),state=useListState('pm-today-'+kind,{pageSize:FIRST}),query=state.search.trim().toLocaleLowerCase(),data=rows.map((row,index):DisplayRow=>({...row,id:String(row.id??row.lease_id??index)})),filtered=data.filter(row=>!query||[row.number,row.title,row.name,row.unit,row.lease_id].join(' ').toLocaleLowerCase().includes(query)),section=kind==='ejar'?'leasing?pm-leasing-view=ejar':kind==='agreements_ending'?'':kind==='repairs'?'maintenance':kind==='promises_due'?'rent':'leasing',link=kind==='ejar'?t('خطوات إيجار','Ejar steps'):section==='maintenance'?t('كل الصيانة','All repairs'):section==='rent'?t('افتح التحصيل','Open Collections'):t('افتح التأجير','Open Leasing');
+ const {t,isAr,language}=usePmText(),state=useListState('pm-today-'+kind,{pageSize:TODAY_FIRST}),query=state.search.trim().toLocaleLowerCase(),data=rows.map((row,index):DisplayRow=>({...row,id:String(row.id??row.lease_id??index)})),filtered=data.filter(row=>!query||[row.number,row.title,row.name,row.unit,row.lease_id].join(' ').toLocaleLowerCase().includes(query)),section=kind==='ejar'?'leasing?pm-leasing-view=ejar':kind==='agreements_ending'?'':kind==='repairs'?'maintenance':kind==='promises_due'?'rent':'leasing',link=kind==='ejar'?t('خطوات إيجار','Ejar steps'):section==='maintenance'?t('كل الصيانة','All repairs'):section==='rent'?t('افتح التحصيل','Open Collections'):t('افتح التأجير','Open Leasing');
  // Places (2026-12-06): an agreement ending soon opens over Today (the Agreements section left the bar); an Ejar row opens its lease.
  const open=usePlaceOpen(),navigate=useNavigate(),canAgreements=useCanAccessPage('pm_agreements'),onOpen=kind==='agreements_ending'&&canAgreements?(row:DisplayRow)=>open('pm-agreements-x-record',row.id):kind==='ejar'?(row:DisplayRow)=>navigate(leaseHref(String(row.lease_id)),{state:{from:window.location.pathname+window.location.search}}):undefined;
  const columns:DataColumn<DisplayRow>[]=[{key:'name',label:t('السجل','Record'),kind:'text',primary:true,phone:'title',value:row=>kind==='promises_due'?t('وعد سداد','Payment promise')+' · '+pmDay(row.promised_on,language):row.number??row.title??row.name??row.unit??'—'}];
  if(!['agreements_ending','promises_due'].includes(kind))columns.push({key:'unit',label:t('الوحدة','Unit'),kind:'text',phone:'fact',value:row=>row.unit??'—'});
- if(['leases_ending','agreements_ending','move_outs_open','promises_due'].includes(kind))columns.push({key:'day',label:kind==='move_outs_open'?t('انتهى في','Ended on'):kind==='promises_due'?t('التاريخ الموعود','Promised on'):t('ينتهي في','Ends on'),kind:'date',phone:'fact',render:row=>pmDay(kind==='move_outs_open'?row.ended_on:kind==='promises_due'?row.promised_on:row.ends_on,language)});
+ if(['leases_ending','agreements_ending','move_outs_open','promises_due'].includes(kind))columns.push({key:'day',label:kind==='move_outs_open'?t('انتهى في','Ended on'):kind==='promises_due'?t('التاريخ الموعود','Promised on'):t('ينتهي في','Ends on'),kind:'date',phone:kind==='promises_due'?false:'fact',render:row=>pmDay(kind==='move_outs_open'?row.ended_on:kind==='promises_due'?row.promised_on:row.ends_on,language)});
  if(kind==='enquiries_due'||kind==='viewings_today')columns.push({key:'at',label:t('الموعد','When'),kind:'date',phone:'fact',render:row=>pmMoment(kind==='enquiries_due'?row.next_step_at:row.at,language)});
  if(kind==='enquiries_due')columns.push({key:'status',label:t('الحالة','Status'),kind:'text',phone:'fact',render:row=>word(ENQUIRY_STATUS,String(row.status),isAr)});
  if(kind==='move_outs_open')columns.push({key:'missing',label:t('ما ينقص','Still needed'),kind:'text',phone:'fact',value:row=>row.moved_out?t('فحص التسليم','Move-out inspection'):t('تسليم المفاتيح','Key return')});
@@ -90,8 +89,8 @@ function TodayFeed({kind,rows}:{kind:Feed;rows:Row[]}){
  // The list's own total line is the card's one count (P13.S2.2): the head keeps only the way to the section.
  // «عرض المزيد» after the first five opens the next fifty, the pages the feed always had.
  // The first «عرض المزيد» reaches as far as it did before the card showed 5 rows (the list's first 50 and its next 50); each later one adds 50.
- const more=(next:number)=>state.setLimit(next>FIRST?Math.max(next,state.limit<=FIRST?2*MORE:state.limit+MORE):next);
- return <PmCard title={t(...TITLES[kind])} actions={section?<ModuleLink section={section} label={link}/>:undefined}>{(rows.length>SEARCH_FROM||!!query)&&<ListControls views={[]} activeView="all" onViewChange={()=>undefined} search={state.search} onSearchChange={state.setSearch} quickFilters={[]} activeFilters={[]} onActiveFiltersChange={()=>undefined} resultCount={filtered.length} totalShownElsewhere onClearFilters={()=>state.setSearch('')} searchLabel={t('ابحث في','Search')+' '+t(...TITLES[kind])}/>}<DataList<DisplayRow> rows={filtered} columns={columns} pageSize={FIRST} autoMore={false} limit={state.limit} onLimitChange={more} sort={state.sort} onSortChange={state.setSort} resetKey={state.search} filtered={!!query} onOpen={onOpen} empty={{text:t('لا شيء في هذه القراءة.','Nothing in this read.')}}/></PmCard>;
+ const more=(next:number)=>state.setLimit(todayLimit(state.limit,next));
+ return <PmCard title={t(...TITLES[kind])} actions={section?<ModuleLink section={section} label={link}/>:undefined}>{(rows.length>SEARCH_FROM||!!query)&&<ListControls views={[]} activeView="all" onViewChange={()=>undefined} search={state.search} onSearchChange={state.setSearch} quickFilters={[]} activeFilters={[]} onActiveFiltersChange={()=>undefined} resultCount={filtered.length} totalShownElsewhere onClearFilters={()=>state.setSearch('')} searchLabel={t('ابحث في','Search')+' '+t(...TITLES[kind])}/>}<DataList<DisplayRow> rows={filtered} columns={columns} pageSize={TODAY_FIRST} autoMore={false} limit={state.limit} onLimitChange={more} sort={state.sort} onSortChange={state.setSort} resetKey={state.search} filtered={!!query} onOpen={onOpen} empty={{text:t('لا شيء في هذه القراءة.','Nothing in this read.')}}/></PmCard>;
 }
 
 function AssignedRepairs({header,switchKey}:{header:ReactNode;switchKey:string}){
@@ -130,7 +129,7 @@ function MoneyBoxes({part}:{part:Row}){
  const {t}=usePmText(),amount=(value:unknown)=>Number(value??0)||0,due=amount(part.due_month),collected=amount(part.collected_month),percent=due>0?Math.round(collected/due*100):null,late=amount(part.late_total),payable=part.payable_owners;
  const items:KeyFigureItem[]=[
   {key:'due',label:t('مستحق الشهر (ريال)','Month due (SAR)'),value:number(due)},
-  {key:'collected',label:t('محصّل الشهر (ريال)','Collected (SAR)'),value:number(collected),hint:percent===null?undefined:<Num>{percent+'%'}</Num>},
+  {key:'collected',label:t('محصّل الشهر (ريال)','Month collected (SAR)'),value:number(collected),hint:percent===null?undefined:<Num>{percent+'%'}</Num>},
   {key:'late',label:t('متأخر (ريال)','Late (SAR)'),value:number(late),tone:late?'danger':'default',hint:<>{t('عقود متأخرة','Leases late')}: <Num>{amount(part.late_leases)}</Num></>},
   ...(payable===null||payable===undefined?[]:[{key:'payable',label:t('مستحق للملاك (ريال)','To owners (SAR)'),value:number(amount(payable))}])];
  return <KeyFigures label={t('أرقام المال','Money figures')} items={items}/>;
@@ -147,6 +146,7 @@ function TodayFull({everyUnit}:{everyUnit:boolean}){
  const header=<><TodayHeader phone={phone} help={<p>{t('ما يحتاج إلى شخص الآن، ضمن ما يخصك.','What needs a person now, within what you look after.')}</p>} asOf={asOf} busy={read.loading} onRefresh={refreshAll} views={views}/>{read.error&&d&&<RevealedFailureBanner placement="in-place" message={read.error+t(' آخر قراءة ظاهرة.',' The last read is shown.')} attempt={1} onRetry={read.retry}/>}</>;
  if(assigned)return <section className="pm-standard pm-places"><AssignedRepairs header={header} switchKey="assigned"/></section>;
  const feed=(kind:Feed)=>feedRows(kind).length?<TodayFeed kind={kind} rows={feedRows(kind)}/>:null;
+ const enquiries=feed('enquiries_due'),ejar=feed('ejar');
  // The money read's own state; a failure never breaks the rest of Today (docs/pm-daily-money.md).
  const moneyState=!money.any?null:!money.read.data?<ScreenState status={money.read.error?'failed':'loading'} loading={{variant:'list'}} failed={{message:t('تعذّرت قراءة أرقام المال. بقية اليوم تعمل.','The money figures could not be read. The rest of Today still works.')+(money.read.error?' '+money.read.error:''),onRetry:money.read.retry}}>{null}</ScreenState>:money.on&&money.read.error?<RevealedFailureBanner placement="in-place" message={money.read.error+t(' آخر قراءة ظاهرة.',' The last read is shown.')} attempt={1} onRetry={money.read.retry}/>:null;
  const promisesOn=!!d?.rent_enabled&&has(d,'promises_due'),promises=promisesOn?((d?.promises_due??[]) as Row[]):[];
@@ -158,16 +158,14 @@ function TodayFull({everyUnit}:{everyUnit:boolean}){
  const overview=<div className="pm-today">
   {moneyState}
   {money.money&&<MoneyBoxes part={money.money}/>}
-  <TodayRow lead={money.late&&<LateRentCard part={money.late}/>} side={[money.receipts&&<ReceiptsCard part={money.receipts}/>]}/>
-  <TodayRow tables side={[promises.length?<TodayFeed kind="promises_due" rows={promises}/>:null]}/>
+  <TodayRow lead={money.late&&<LateRentCard part={money.late} counted={!!money.money}/>} side={[money.receipts&&<ReceiptsCard part={money.receipts}/>,promises.length?<TodayFeed kind="promises_due" rows={promises}/>:null]}/>
   <TodayRow tables lead={feed('repairs')} side={[money.payouts&&<PayoutsCard part={money.payouts}/>,units]}/>
   <ContractRequestsReady reloadKey={readyKey}/>
   <TodayRow tables side={[<TodayAgreementsWaiting reloadKey={readyKey}/>]}/>
   <TodayRow tables side={[<TodayContractRequests reloadKey={readyKey}/>]}/>
-  <TodayRow tables side={[feed('leases_ending'),feed('move_outs_open')]}/>
-  <TodayRow tables side={[feed('enquiries_due')]}/>
-  <TodayRow tables side={[feed('ejar'),feed('viewings_today')]}/>
-  <TodayRow tables side={[feed('agreements_ending'),finance]}/>
+  {/* The other cards flow two to a line; the small finance card leads so a card left alone at the end holds a list. */}
+  <TodayRow tables side={[finance,feed('leases_ending'),feed('move_outs_open'),feed('agreements_ending'),feed('viewings_today'),...(enquiries&&ejar?[]:[enquiries,ejar])]}/>
+  {enquiries&&ejar&&<TodayRow tables lead={enquiries} side={[ejar]}/>}
   {quiet.length>0&&<EmptyLine message={t('لا شيء بانتظارك هنا','Nothing waiting here')+': '+quiet.map(kind=>t(...TITLES[kind])).join(' · ')}/>}
  </div>;
  return <section className="pm-standard pm-places">{header}<div role="tabpanel" id={PANEL} aria-labelledby={viewSwitchTabId(SWITCH,'overview')}><ScreenState status={!d?read.error?'failed':'loading':'ready'} loading={{variant:'list'}} failed={{message:read.error,onRetry:read.retry}}>{d&&overview}</ScreenState></div></section>;

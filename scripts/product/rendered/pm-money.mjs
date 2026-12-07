@@ -80,9 +80,9 @@ async function run(browser, origin, width, height, lang) {
 
   // Today: money first.
   await open('section=today');
-  const figures = page.locator('.pm-money__figures');
+  const figures = page.getByRole('group', { name: ar ? 'أرقام المال' : 'Money figures', exact: true });
   check(await figures.isVisible(), `${label}: Today has no money figures`);
-  check((await figures.locator('.pm-money__figure').count()) === 4, `${label}: Today does not show four money figures`);
+  check((await figures.locator('.standard-key-figure').count()) === 4, `${label}: Today does not show four money figures`);
   const firstCard = await page.locator('.pm-standard__card h2').first().textContent();
   check(firstCard?.includes(ar ? 'إيجار متأخر' : 'Late rent'), `${label}: the first card on Today is "${firstCard}", not late rent`);
   for (const button of ar ? ['حصّل الآن', 'تحقّق الآن', 'افتح التسويات'] : ['Collect now', 'Verify now', 'Open payouts']) check(await text(button).isVisible(), `${label}: Today has no "${button}" button`);

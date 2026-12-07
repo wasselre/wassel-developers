@@ -2,7 +2,7 @@ import {describe,expect,it} from 'vitest';
 import {PAGE_GRANTS} from '@/lib/access/pages';
 import {PM_SECTIONS} from './sections';
 import {MOVED_SECTIONS,movedAddress,paperRecordAddress,placeTaskSearch} from './places';
-import {agreementsWaiting,requestsOpen} from './placesToday';
+import {agreementsWaiting,requestsOpen,todayLimit} from './placesToday';
 
 describe('the eight places (owner decision 2026-12-06)', () => {
  it('the bar is the approved eight, in order, with Collections in English', () => {
@@ -68,6 +68,15 @@ describe('old addresses', () => {
  it('a redirect to the first allowed place keeps only the open record', () => {
   expect(placeTaskSearch('?pm-agreements-x-record=a1&pm-props-view=units&returnTo=%2Fx')).toBe('?pm-agreements-x-record=a1&returnTo=%2Fx');
   expect(placeTaskSearch('?pm-props-view=units')).toBe('');
+ });
+});
+
+describe('Today’s lists', () => {
+ it('show 5 rows; the first «عرض المزيد» reaches 100 as one click did before, each later one adds 50 (BW-P13P-01)', () => {
+  expect(todayLimit(5,10)).toBe(100);
+  expect(todayLimit(100,105)).toBe(150);
+  expect(todayLimit(150,155)).toBe(200);
+  expect(todayLimit(100,5)).toBe(5);
  });
 });
 

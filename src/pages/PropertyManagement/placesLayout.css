@@ -3,8 +3,8 @@
  *
  * Today is a home page (P13.K3): a grid of cards of mixed sizes with no empty cells. Its cards come and go with the
  * person's keys and the day's work, so the grid is built from rows: a lead row puts its first card in two thirds and
- * stacks one or two small cards beside it (`data-sides`); any other row shares its width between the cards it holds,
- * one card taking the whole row. A row that ends up with no card takes no space. The board measures its own width,
+ * stacks one or two small cards beside it (`data-sides`); any other row flows its cards two to a line, a card left
+ * alone taking the whole line. A row that ends up with no card takes no space. The board measures its own width,
  * not the window's, so the app's side menu never squeezes a small card (as `pm-standard--board` does).
  */
 .pm-today { container:pm-today / inline-size; display:grid; grid-template-columns:minmax(0,1fr); gap:var(--standard-space-16); min-width:0; }
@@ -23,16 +23,12 @@
 @container pm-today (max-width: 899.98px) {
   .pm-today__row--lead { grid-template-columns:minmax(0,1fr); }
 }
-/* Rows of table cards (`--tables`): two cards share a row only at 34rem each, so their columns fit without sideways scroll;
-   a table lead keeps the whole width until the board reaches 1100 px, its small cards sharing the line under it. */
-.pm-today__row--tables:not(.pm-today__row--lead) { grid-template-columns:repeat(auto-fit,minmax(min(100%,34rem),1fr)); }
-.pm-today__row--lead.pm-today__row--tables { grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr)); }
-.pm-today__row--lead.pm-today__row--tables > :first-child, .pm-today__row--lead.pm-today__row--tables[data-sides="1"] > :last-child { grid-column:1 / -1; grid-row:auto; }
-@container pm-today (min-width: 1100px) {
-  .pm-today__row--lead.pm-today__row--tables { grid-template-columns:minmax(0,2fr) minmax(0,1fr); }
-  .pm-today__row--lead.pm-today__row--tables > :first-child, .pm-today__row--lead.pm-today__row--tables[data-sides="1"] > :last-child { grid-column:auto; }
-  .pm-today__row--lead.pm-today__row--tables[data-sides="2"] > :first-child { grid-row:span 2; }
-}
+/* Any other row flows its cards side by side from 22rem each (26rem for cards holding a table, so their columns fit;
+   the 926 px board beside the app's side menu takes two), and a card left alone on the last line takes the whole
+   line, so a row never leaves an empty cell (P13.K3, UI-P13P-01). */
+.pm-today__row:not(.pm-today__row--lead) { display:flex; flex-wrap:wrap; align-items:flex-start; }
+.pm-today__row:not(.pm-today__row--lead) > * { flex:1 1 min(100%,22rem); }
+.pm-today__row--tables:not(.pm-today__row--lead) > * { flex-basis:min(100%,26rem); }
 
 /* The header row's quiet facts (P13.S1, P13.S7.1): the time the read was made sits beside the refresh icon. */
 .pm-places__as-of { color:var(--standard-earth); font-size:var(--standard-text-14); white-space:nowrap; }
@@ -103,8 +99,18 @@
 /* A table in a record's column or in one of Today's shared rows fits its card: each cell keeps the list's own minimum
    width, so a three- or four-column table needs no sideways scroll in a third or two thirds of the page. The shared
    720 px floor suits a full-width list (reported to the shared pieces' owner). */
-.pm-record__col .standard-data-list__table, .pm-today .standard-data-list__table { min-width:0; }
+.pm-record__col .standard-data-list__table, .pm-today .standard-data-list__table, .pm-settings .standard-data-list__table { min-width:0; }
 /* Today's cards are narrower still (a third of the board beside a lead card): there each column takes only the width
    its values need and the record column keeps 8rem, as the approved Today mockup narrows its columns instead of scrolling. */
-.pm-today .standard-data-list__table th, .pm-today .standard-data-list__table td { min-width:0; }
-.pm-today .standard-data-list__table .standard-data-list__identifying { min-width:8rem; }
+/* Settings' full-width tables (earlier imports has seven columns) take the same rule, so none scrolls sideways inside
+   its card beside the app's side menu (UI-P13P-05). */
+.pm-today .standard-data-list__table th, .pm-today .standard-data-list__table td,
+.pm-settings .standard-data-list__table th, .pm-settings .standard-data-list__table td { min-width:0; }
+.pm-today .standard-data-list__table .standard-data-list__identifying,
+.pm-settings .standard-data-list__table .standard-data-list__identifying { min-width:8rem; }
+/* A date and time stays on one line in a list (the papers card's «أضيف»). */
+.pm-places__nowrap { white-space:nowrap; }
+/* The papers card keeps each paper on one line (UI-P13P-05): a long file name ends with «…» (the button still carries
+   the whole name, and the preview shows it), and who may see it stays one tag. */
+.pm-places__papers .standard-data-list__row-open bdi { display:block; max-width:13rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.pm-places__papers .standard-status-chip { white-space:nowrap; }

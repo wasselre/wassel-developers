@@ -8,7 +8,7 @@ import {
   googleAdsApi, GoogleRequestError, type CreateGoogleCampaignInput, type GoogleAdsApi,
   type GoogleCampaign, type GoogleCampaignsView,
 } from '@/lib/googleAds/client';
-import { googleAdsErrorText, googleRefusedField, googleRefusedFieldNote, googleRefusedRowText, type GoogleRefusedField } from '@/lib/googleAds/errors';
+import { googleAdsErrorText, googleRefusedField, googleRefusedFieldNote, googleRefusedRowText, googleTotalBudgetDaysText, type GoogleRefusedField } from '@/lib/googleAds/errors';
 import { GOOGLE_TOTAL_BUDGET_DAYS, googleWholeDays, riyadhToday } from '@/lib/googleAds/schedule';
 import { planApi, type PlanApi, type WalletSummary } from '@/pages/Settings/Plan/planApi';
 import { ErrorNotice, StudioEmpty, useStudio } from '../StudioWorkspace';
@@ -336,7 +336,7 @@ function GoogleCampaignForm({ campaigns, api, onClose, onCreated }: {
   const fieldError = (key: FormErrorKey): string | undefined => {
     const own = errors[key];
     if (own) return s.text(own[0], own[1]);
-    return refused && REFUSED_FIELD_KEY[refused] === key ? googleRefusedFieldNote(s.ar) : undefined;
+    return refused && REFUSED_FIELD_KEY[refused] === key ? googleRefusedFieldNote(error, s.ar) : undefined;
   };
   const headlineLines = textLines(headlines);
   const descriptionLines = textLines(descriptions);
@@ -360,10 +360,9 @@ function GoogleCampaignForm({ campaigns, api, onClose, onCreated }: {
     else if (startTime) {
       // Google's own date rules for a total budget (src/lib/googleAds/schedule.ts), checked before sending.
       const days = googleWholeDays(startTime, endTime);
-      const { min, max } = GOOGLE_TOTAL_BUDGET_DAYS;
+      const outside = googleTotalBudgetDaysText(days.days);
       if (days.first < riyadhToday()) next.start = say('هذه البداية في الماضي، ولا تقبلها Google. اختر اليوم أو يوماً بعده (بتوقيت الرياض).', 'This start is in the past, and Google won’t take it. Choose today or a later day (Riyadh time).');
-      else if (days.days < min) next.end = say(`مع الميزانية الكاملة تحتاج Google ${min} أيام كاملة على الأقل، من 12:00 ص إلى 12:00 ص بتوقيت الرياض. الأيام الكاملة هنا: ${days.days}.`, `With a total budget, Google needs at least ${min} whole days, from 12:00 am to 12:00 am Riyadh time. Whole days here: ${days.days}.`);
-      else if (days.days > max) next.end = say(`مع الميزانية الكاملة تقبل Google ${max} يوماً على الأكثر. الأيام الكاملة هنا: ${days.days}.`, `With a total budget, Google takes at most ${max} days. Whole days here: ${days.days}.`);
+      else if (outside) next.end = say(outside[0], outside[1]);
     }
     if (keywordLines.length < 1 || keywordLines.length > 20 || keywordLines.some(line => line.length > 80)) next.keywords = say('أدخل من كلمة مفتاحية إلى 20، كل واحدة في سطر وبحد أقصى 80 حرفاً.', 'Enter 1–20 keywords, one per line, with at most 80 characters each.');
     if (headlineLines.length < 3 || headlineLines.length > 15 || longestHeadline > 30 || new Set(headlineLines).size !== headlineLines.length) next.headlines = say('أدخل من 3 إلى 15 عنواناً مختلفاً، كل واحد في سطر وبحد أقصى 30 حرفاً.', 'Enter 3–15 distinct headlines, one per line, with at most 30 characters each.');

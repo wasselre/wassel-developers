@@ -382,6 +382,34 @@ describe('Google campaign screen', () => {
     expect(alerts()).toContain('لم تقبل وصل هذا الحقل. راجعه ثم أعد المحاولة.');
   });
 
+  it('says the route’s whole-day refusal in the form’s own words under End, in the language shown (7 Dec)', async () => {
+    flags.ar = false;
+    const f = fixture();
+    // As the route answers a total budget of 3 whole days (api/_lib/googleAds/http.ts).
+    f.api.create = vi.fn(async () => { throw new GoogleRequestError(400, 'invalid_request', undefined, { error: 'invalid_request', code: 'invalid_request',
+      field: 'end_date_time', rule: 'total_budget_days', whole_days: 3, min_days: 4, max_days: 90 }); });
+    const renderer = await render(f.api);
+    await fillAndSubmit(renderer);
+    const days = 'With a total budget, Google needs at least 4 whole days, from 12:00 am to 12:00 am Riyadh time. Whole days here: 3.';
+    expect(alertsOf(renderer)).toEqual([`${days} Nothing was sent to Google.`, days]);
+    flags.ar = true;
+    await rerender(renderer, f.api);
+    const ar = 'مع الميزانية الكاملة تحتاج Google 4 أيام كاملة على الأقل، من 12:00 ص إلى 12:00 ص بتوقيت الرياض. الأيام الكاملة هنا: 3.';
+    expect(alertsOf(renderer)).toEqual([`${ar} لم يُرسل شيء إلى Google.`, ar]);
+    // Past the maximum it says the maximum; a refusal without a usable count keeps the general note.
+    flags.ar = false;
+    for (const [details, note] of [
+      [{ whole_days: 91 }, 'With a total budget, Google takes at most 90 days. Whole days here: 91.'],
+      [{ whole_days: 'three' }, 'Wassel didn’t accept this field. Check it and try again.'],
+    ] as const) {
+      const g = fixture();
+      g.api.create = vi.fn(async () => { throw new GoogleRequestError(400, 'invalid_request', undefined, { code: 'invalid_request', field: 'end_date_time', rule: 'total_budget_days', ...details }); });
+      const second = await render(g.api);
+      await fillAndSubmit(second);
+      expect(alertsOf(second)).toContain(note);
+    }
+  });
+
   const alertsOf = (renderer: ReactTestRenderer) => renderer.root.findAllByProps({ role: 'alert' }).map(node => textOf(node as unknown as Node));
 
   it('shows Google’s reason for a refused create in plain words, in the language shown (7 Dec)', async () => {

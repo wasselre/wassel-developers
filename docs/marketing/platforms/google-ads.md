@@ -1109,5 +1109,11 @@ a campaign on or off. Code: `api/_lib/ads/adapters/google.ts` (Google calls), `a
   `CampaignError.DURATION_TOO_LONG_FOR_TOTAL_BUDGET` and `DateRangeError.CANNOT_SET_DATE_TO_PAST`. Before sending,
   the form counts the whole days the server will send (same narrowing as `schedule()` above,
   `src/lib/googleAds/schedule.ts`) and refuses fewer than 4 or more than 90 under the End field, and a first day
-  before today in Riyadh under the Start field. It shows the whole days under the dates. The server does not refuse
-  these itself: a request that skips the form reaches Google, and Google's refusal is kept as above.
+  before today in Riyadh under the Start field. It shows the whole days under the dates.
+- **The create route checks the whole days too (7 December 2026).** `createInput` in `api/_lib/googleAds/http.ts` counts
+  the whole days with the same `googleWholeDays` and refuses fewer than 4 or more than 90 before anything is read or
+  sent: 400 `invalid_request` with `field: end_date_time`, `rule: total_budget_days`, `whole_days`, `min_days` and
+  `max_days`. So a request that skips the form no longer reaches Google and no longer uses up its Wassel campaign's one
+  create. The screen shows the form's own sentence under End (`googleTotalBudgetDaysText`, shared by both) and, above
+  the form, the same sentence with "Nothing was sent to Google." The route does not check a past start; Google refuses
+  that with `CANNOT_SET_DATE_TO_PAST`, which the screen explains.

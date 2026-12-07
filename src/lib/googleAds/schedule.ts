@@ -1,6 +1,6 @@
 /**
- * Google's dates for a Search campaign with a total budget (budget period CUSTOM_PERIOD), checked in the form before
- * anything is sent:
+ * Google's dates for a Search campaign with a total budget (budget period CUSTOM_PERIOD), checked in the form and again
+ * by the create route (api/_lib/googleAds/http.ts, from 7 Dec 2026) before anything is sent:
  * - Whole days in the customer's time zone: start 00:00:00, end 23:59:59 (Google refused other times live on
  *   2 Dec 2026). Wassel narrows the chosen times to the whole days inside them, as the server does
  *   (api/_lib/ads/adapters/google.ts `schedule`): a start after midnight moves to the next day, an end before

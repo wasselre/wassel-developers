@@ -1,5 +1,6 @@
 import { formatDate } from '@/components/ui/standard/dates';
 import { GoogleRequestError } from './client';
+import { GOOGLE_TOTAL_BUDGET_DAYS } from './schedule';
 
 type Pair = [string, string];
 
@@ -191,13 +192,37 @@ export function googleRefusedField(error: unknown): GoogleRefusedField | null {
   return typeof field === 'string' && Object.prototype.hasOwnProperty.call(REFUSED_FIELDS, field) ? field as GoogleRefusedField : null;
 }
 
-/** The short note shown under a refused field. */
-export function googleRefusedFieldNote(ar: boolean): string {
+/**
+ * Google's whole-day rule for a total budget in words, or null when the days fit. The form checks it before sending,
+ * and the create route refuses the same (rule 'total_budget_days'), so both say the same thing under End.
+ */
+export function googleTotalBudgetDaysText(days: number): Pair | null {
+  const { min, max } = GOOGLE_TOTAL_BUDGET_DAYS;
+  if (days < min) return [`مع الميزانية الكاملة تحتاج Google ${min} أيام كاملة على الأقل، من 12:00 ص إلى 12:00 ص بتوقيت الرياض. الأيام الكاملة هنا: ${days}.`,
+    `With a total budget, Google needs at least ${min} whole days, from 12:00 am to 12:00 am Riyadh time. Whole days here: ${days}.`];
+  if (days > max) return [`مع الميزانية الكاملة تقبل Google ${max} يوماً على الأكثر. الأيام الكاملة هنا: ${days}.`,
+    `With a total budget, Google takes at most ${max} days. Whole days here: ${days}.`];
+  return null;
+}
+
+/** The route's whole-day refusal in words, when the refusal is that one. */
+function refusedDaysText(error: unknown): Pair | null {
+  if (!(error instanceof GoogleRequestError) || error.details.rule !== 'total_budget_days') return null;
+  const days = error.details.whole_days;
+  return typeof days === 'number' && Number.isInteger(days) && days >= 0 ? googleTotalBudgetDaysText(days) : null;
+}
+
+/** The short note shown under a refused field: the whole-day rule when that is why, else a general note. */
+export function googleRefusedFieldNote(error: unknown, ar: boolean): string {
+  const days = refusedDaysText(error);
+  if (days) return ar ? days[0] : days[1];
   return ar ? 'لم تقبل وصل هذا الحقل. راجعه ثم أعد المحاولة.' : 'Wassel didn’t accept this field. Check it and try again.';
 }
 
 export function googleAdsErrorText(error: unknown, ar: boolean): string {
   const field = googleRefusedField(error);
+  const days = field ? refusedDaysText(error) : null;
+  if (days) return ar ? `${days[0]} لم يُرسل شيء إلى Google.` : `${days[1]} Nothing was sent to Google.`;
   if (field) {
     const [arLabel, enLabel] = REFUSED_FIELDS[field]!;
     return ar

@@ -179,6 +179,30 @@ describe('Google Ads HTTP validation and access', () => {
     expect(f.functions.create).not.toHaveBeenCalled();
   });
 
+  it('refuses a total budget outside 4 to 90 whole days under End, before anything is read or sent (7 Dec)', async () => {
+    // Google refused 3 whole days live on TEST on 7 Dec 2026; the form checks it, and a request that skips the form stops here.
+    for (const [start, end, days] of [
+      ['2026-12-10 00:00:00', '2026-12-13 00:00:00', 3],
+      ['2026-12-10 09:00:00', '2026-12-14 18:00:00', 3],
+      ['2026-12-10 10:00:00', '2026-12-11 09:00:00', 0],
+      ['2026-12-10 00:00:00', '2027-03-11 00:00:00', 91],
+    ] as const) {
+      const f = fixture();
+      const response = await googleAdsHttp(post({ ...createBody, start_date_time: start, end_date_time: end }), f.dependencies);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ error: 'invalid_request', code: 'invalid_request', field: 'end_date_time',
+        rule: 'total_budget_days', whole_days: days, min_days: 4, max_days: 90 });
+      for (const action of Object.values(f.functions)) expect(action).not.toHaveBeenCalled();
+    }
+    // Exactly 4 and exactly 90 whole days go through, and the route sends the chosen times as they were.
+    for (const [start, end] of [['2026-12-10 00:00:00', '2026-12-14 00:00:00'], ['2026-12-10 00:00:00', '2027-03-09 23:59:59']] as const) {
+      const f = fixture();
+      const response = await googleAdsHttp(post({ ...createBody, start_date_time: start, end_date_time: end }), f.dependencies);
+      expect(response.status).toBe(200);
+      expect(f.functions.create).toHaveBeenCalledWith(expect.objectContaining({ start_date_time: start, end_date_time: end }));
+    }
+  });
+
   it('keeps a badly shaped request (an unknown key) without a field, since no form field caused it', async () => {
     const f = fixture();
     const response = await googleAdsHttp(post({ ...createBody, extra: true }), f.dependencies);

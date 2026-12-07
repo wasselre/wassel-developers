@@ -5,6 +5,7 @@ import { AuthError, verifySupabaseJWT } from '../auth.js';
 import { callerSupabase, requirePermission, type Need } from '../workspaceAccess.js';
 import { getServiceSupabase } from '../supabaseServer.js';
 import { googleCampaignsEnabled } from '../../../src/lib/isolation/googleAdsWasselPays.js';
+import { GOOGLE_TOTAL_BUDGET_DAYS, googleWholeDays } from '../../../src/lib/googleAds/schedule.js';
 import { AdsBillingError } from '../ads/billing.js';
 import { AdsProtectionError } from '../ads/protection.js';
 import { PreflightBlocked } from '../marketingCompliance/assertPreflight.js';
@@ -131,6 +132,13 @@ function createInput(body: Record<string, unknown>): Parameters<typeof createPau
   const start = wallTime(body.start_date_time, 'start_date_time');
   const end = wallTime(body.end_date_time, 'end_date_time');
   if (start >= end) badField('end_date_time');
+  // Google's whole-day rule for a total budget, the same check as the form (src/lib/googleAds/schedule.ts): a request
+  // that skips the form is refused here, before anything is read or sent, so its Wassel campaign's one create stays unused.
+  const { days } = googleWholeDays(start, end);
+  if (days < GOOGLE_TOTAL_BUDGET_DAYS.min || days > GOOGLE_TOTAL_BUDGET_DAYS.max) {
+    throw new GoogleCampaignError(400, 'invalid_request', { field: 'end_date_time', rule: 'total_budget_days', whole_days: days,
+      min_days: GOOGLE_TOTAL_BUDGET_DAYS.min, max_days: GOOGLE_TOTAL_BUDGET_DAYS.max });
+  }
   const keywords = keywordList(body.keywords);
   let finalUrl: string;
   try { finalUrl = httpsUrl(body.final_url, 'Landing page'); } catch { badField('final_url'); }

@@ -1,7 +1,7 @@
 // The cloud checks and the shared release lock (docs/deployment.md): everything here runs on the computer against
 // local fixtures (a bare Git repository, fake GitHub answers); nothing reaches GitHub, Google Cloud or a database.
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -17,7 +17,7 @@ import { checksInCloud, CLOUD_CHECKS_BY_DEFAULT, SHARED_LOCK } from './switches.
 import { onInterrupt, runInterruptTasks } from './onInterrupt.mjs';
 import { answers, parseRequest, readToken } from './git-credential.mjs';
 import { CHAIN_TEST, CHECKS, DIFF_CHECKS, FULL_CHECKS, latestRun, repoSlug, reportTail, SCREENS, SHIP_CHECKS, SHIP_SCREENS, waitForCheck } from './github.mjs';
-import { cacheFor, jobOf, jobsFor, jobsFrom, order, shardFrom, shardOf, SLOW, SPLIT } from './screens.mjs';
+import { cacheFor, jobOf, jobsFor, jobsFrom, order, screenConfigOf, shardFrom, shardOf, SLOW, SPLIT, warmFor } from './screens.mjs';
 import { excerpt, screenFailures, sections } from './verify-report.mjs';
 
 const SHA = 'a'.repeat(40);
@@ -406,6 +406,28 @@ describe('cloud build helpers', () => {
     expect(() => jobsFrom(['--jobs', '0'])).toThrow(/whole number/);
     expect(cacheFor('hr-jobs.mjs')).toMatch(/node_modules[\\/]\.vite-screen-hr-jobs$/);
     expect(cacheFor('legal.mjs (phone)')).toMatch(/node_modules[\\/]\.vite-screen-legal-phone$/);
+  });
+
+  it('screens: each check starts from a warm cache built for the Vite configuration it serves with', () => {
+    expect(screenConfigOf("spawn(node, ['node_modules/vite/bin/vite.js','--config','src/dev/screens/inventory/nested.vite.config.mjs'])")).toBe('src/dev/screens/inventory/nested.vite.config.mjs');
+    expect(screenConfigOf("'--config', 'src/dev/screens/account/vite.config.mjs' … again src/dev/screens/account/vite.config.mjs")).toBe('src/dev/screens/account/vite.config.mjs');
+    expect(screenConfigOf('no configuration of its own')).toBeNull();
+    // Two configurations: neither cache fits both, so its servers build their own (slower, never wrong).
+    expect(screenConfigOf('src/dev/screens/a/vite.config.mjs and src/dev/screens/b/vite.config.mjs')).toBeNull();
+    expect(warmFor(null)).toMatch(/node_modules[\\/]\.vite-screen-warm$/);
+    expect(warmFor('src/dev/screens/inventory/nested.vite.config.mjs')).toMatch(/node_modules[\\/]\.vite-screen-warm-inventory-nested$/);
+    expect(warmFor('src/dev/screens/account/vite.config.mjs')).toMatch(/node_modules[\\/]\.vite-screen-warm-account$/);
+    // The real checks: each names at most one configuration, and different configurations get different folders.
+    const folder = join(process.cwd(), 'scripts/product/rendered');
+    const configs = new Map();
+    for (const name of readdirSync(folder).filter((file) => file.endsWith('.mjs'))) {
+      const source = readFileSync(join(folder, name), 'utf8');
+      const named = new Set(source.match(/src\/dev\/screens\/[\w./-]*vite\.config\.mjs/g) ?? []);
+      expect(named.size, name).toBeLessThanOrEqual(1);
+      if (named.size) configs.set(screenConfigOf(source), warmFor(screenConfigOf(source)));
+    }
+    expect(configs.get('src/dev/screens/inventory/nested.vite.config.mjs')).toMatch(/warm-inventory-nested$/);
+    expect(new Set(configs.values()).size).toBe(configs.size);
   });
 
   it('screens: a split check runs as parts that are all of it, each with its own setting', () => {

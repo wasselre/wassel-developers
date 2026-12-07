@@ -16,14 +16,18 @@
  * Every file in the folder runs exactly once (across the parts; a split check's parts once each) and any failure fails
  * the run; nothing is retried or skipped, and no check's own time limits change. Each check's Vite keeps its prebundled
  * dependencies in a folder of its own (DESIGN_VITE_CACHE_DIR, read by vite.config.ts), so one server optimising again
- * never changes another's files. Those folders start as copies of one cache built once before the checks (`vite optimize`), so sixty servers do not each
- * bundle the same dependencies at the same moment. Vite records each dependency's source relative to the cache, so
- * every cache folder sits directly in node_modules, as Vite's own does (node_modules/.vite-screen-<check>).
+ * never changes another's files. Those folders start as copies of a cache built once before the checks (`vite optimize`), so sixty servers do not each
+ * bundle the same dependencies at the same moment: one for the app's own vite.config.ts, and one for each screen
+ * configuration a check starts its server with (src/dev/screens/…/vite.config.mjs, named in the check), because Vite
+ * keys its cache on the configuration (a plugin or alias of its own makes a cache built for another start again from
+ * nothing: inventory-fullscreen.mjs ran out of time on that, build cf7eff54). Vite records each dependency's source
+ * relative to the cache, so every cache folder sits directly in node_modules, as Vite's own does
+ * (node_modules/.vite-screen-<check>, node_modules/.vite-screen-warm[-<configuration>]).
  * The slowest checks start first (SLOW below: seconds measured on the cloud machine), a few seconds apart, so the run
  * ends close to the slowest single check.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, readdirSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { cpus } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -143,16 +147,51 @@ export const cacheFor = (name) => join(root, 'node_modules', `.vite-screen-${nam
 const WARM = join(root, 'node_modules', '.vite-screen-warm');
 const STAGGER_MS = 3000;
 
-/** Builds the dependency cache the checks start from; returns seconds taken. */
-function warmCache() {
+/**
+ * The screen configuration a check starts its Vite server with (the one src/dev/screens/…vite.config.mjs its file
+ * names), or null for the app's own vite.config.ts. A check that names more than one gets null: its servers then build
+ * their dependencies themselves, as without a warm cache, which is slower but never wrong.
+ */
+export function screenConfigOf(source) {
+  const named = [...new Set(source.match(/src\/dev\/screens\/[\w./-]*vite\.config\.mjs/g) ?? [])];
+  return named.length === 1 ? named[0] : null;
+}
+
+/** The warm cache folder for a configuration (null: the app's own). */
+export const warmFor = (config) => (config ? `${WARM}-${config.replace(/^src\/dev\/screens\//, '').replace(/vite\.config\.mjs$/, '').replace(/[^a-z0-9]+/gi, '-').replace(/-+$/, '')}` : WARM);
+
+const checkConfig = (name) => screenConfigOf(readFileSync(join(folder, jobOf(name).file), 'utf8'));
+
+/**
+ * Builds the dependency caches the checks start from: the app's own, then one for each screen configuration the jobs
+ * use (each starting as a copy of the app's, so a configuration Vite keys the same way keeps it as it is). Seconds taken.
+ */
+async function warmCaches(names) {
   const started = Date.now();
-  rmSync(WARM, { recursive: true, force: true });
   const vite = join(root, 'node_modules', 'vite', 'bin', 'vite.js');
-  const result = spawnSync(process.execPath, [vite, 'optimize'], { cwd: root, env: { ...process.env, DESIGN_VITE_CACHE_DIR: WARM }, encoding: 'utf8' });
-  if (result.status !== 0 || !existsSync(join(WARM, 'deps', '_metadata.json'))) {
-    throw new Error(`Could not build the shared Vite dependency cache:\n${(result.stderr || result.stdout || '').trim()}`);
-  }
-  return (Date.now() - started) / 1000;
+  const build = (config) => new Promise((resolve, reject) => {
+    const dir = warmFor(config);
+    const child = spawn(process.execPath, [vite, 'optimize', ...(config ? ['--config', config] : [])], { cwd: root, env: { ...process.env, DESIGN_VITE_CACHE_DIR: dir }, stdio: ['ignore', 'pipe', 'pipe'] });
+    let output = '';
+    child.stdout.on('data', (chunk) => { output += chunk; });
+    child.stderr.on('data', (chunk) => { output += chunk; });
+    child.once('error', reject);
+    child.once('close', (code) => {
+      if (code === 0 && existsSync(join(dir, 'deps', '_metadata.json'))) resolve();
+      else reject(new Error(`Could not build the Vite dependency cache for ${config ?? 'vite.config.ts'}:\n${output.trim()}`));
+    });
+  });
+  removeWarm();
+  await build(null);
+  const configs = [...new Set(names.map(checkConfig).filter(Boolean))];
+  for (const config of configs) cpSync(WARM, warmFor(config), { recursive: true });
+  await Promise.all(configs.map(build));
+  return { seconds: (Date.now() - started) / 1000, configs };
+}
+
+function removeWarm() {
+  const modules = join(root, 'node_modules');
+  for (const name of readdirSync(modules)) if (name === '.vite-screen-warm' || name.startsWith('.vite-screen-warm-')) rmSync(join(modules, name), { recursive: true, force: true });
 }
 
 export function jobsFrom(args, cores = cpus().length) {
@@ -166,7 +205,7 @@ function runOne(name) {
   const cacheDir = cacheFor(name);
   const { file, env: part } = jobOf(name);
   rmSync(cacheDir, { recursive: true, force: true });
-  cpSync(WARM, cacheDir, { recursive: true });
+  cpSync(warmFor(checkConfig(name)), cacheDir, { recursive: true });
   return new Promise((resolve) => {
     const started = Date.now();
     const env = { ...process.env, ...part, DESIGN_SCREEN_CHECKS: file, DESIGN_VITE_CACHE_DIR: cacheDir };
@@ -194,11 +233,13 @@ async function main(args) {
     return;
   }
   console.log(`${names.length} screen check jobs${shard ? ` (part ${shard.index} of ${shard.count}; ${every.length} in all)` : ''}, ${jobs} at a time on ${cpus().length} cores.`);
-  console.log(`Shared Vite dependency cache built in ${warmCache().toFixed(1)} s.`);
-  const started = Date.now();
   const queue = [...names];
   const results = [];
+  let started = Date.now();
   try {
+    const warm = await warmCaches(names);
+    console.log(`Shared Vite dependency caches built in ${warm.seconds.toFixed(1)} s (vite.config.ts${warm.configs.map((config) => `, ${config}`).join('')}).`);
+    started = Date.now();
     await Promise.all(Array.from({ length: Math.min(jobs, queue.length) }, async (_, slot) => {
       await new Promise((resolve) => setTimeout(resolve, slot * STAGGER_MS));
       for (let name = queue.shift(); name; name = queue.shift()) {
@@ -213,7 +254,7 @@ async function main(args) {
       }
     }));
   } finally {
-    rmSync(WARM, { recursive: true, force: true });
+    removeWarm();
   }
   const ran = results.map((r) => r.name).sort();
   if (ran.length !== names.length || ran.some((name, i) => name !== [...names].sort()[i])) {

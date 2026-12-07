@@ -56,6 +56,7 @@ const unit = (id: string, label: string, s: Partial<Unit>): Unit => ({
   manager: { id: ME, name: 'مدير الأملاك', name_en: 'Property manager' }, owners: [{ ownership_id: 'o1', party_id: 'pa', name: 'مالك أ', share: 100, since: '2026-01-01', until: null }],
   agreement: { id: 'a1', number: 'MA-001', terms: { fee_percent: 7 } }, alerts: [], version: 1, ...s,
 });
+const BUILDINGS: Row[] = [{ id: 'b1', name: 'برج النرجس', name_en: 'Narjis Tower', number: 'B1', units: 3 }];
 const UNITS: Unit[] = [
   unit('u1', 'Apartment 12', { occupancy: 'occupied', lease_state: 'ended', readiness: 'inspection_required', marketing: 'withdrawn', keys_with: 'tenant', alerts: ['move_out_open'] }),
   unit('u2', 'NT-101', { occupancy: 'occupied', lease_state: 'active', readiness: 'inspection_required', marketing: 'withdrawn', keys_with: 'tenant' }),
@@ -95,13 +96,33 @@ const api: PmApi = {
     ...(rentOn ? { receipts_to_verify: 2, promises_due: [], disputes_open: 1, arrears: 1, bills_to_post: 1, bills_to_pay: 0, settlements_to_approve: 1, openings_to_sign: 0, deposits_open: 1 } : {}) }),
   settings: async () => ({ rent_enabled: rentOn, rent_rules_note: rentOn ? 'Approved by the accountant (QA)' : '', portals: { owner: true, tenant: false, contractor: false }, lease_notice_days: 60, agreement_notice_days: 60, can_change: true }),
   saveSettings: async (s) => { await ok('saveSettings', s); return s; },
-  portfolio: async () => ({ total: UNITS.length, units: UNITS, buildings: [{ id: 'b1', name: 'برج النرجس', name_en: 'Narjis Tower', number: 'B1', units: 3 }],
+  portfolio: async () => ({ total: UNITS.length, units: UNITS, buildings: BUILDINGS,
     counts: { total: 4, occupancy: { vacant: 1, occupied: 2, unknown: 1 }, readiness: { ready: 1, inspection_required: 3 }, marketing: { published: 1, withdrawn: 2, not_authorised: 1 }, lease_state: { none: 2, active: 1, ended: 1 } },
     can: { manage: true, states: true, marketing: true, ownership: true, history: true } }),
   unit: async (id) => ({ ...(UNITS.find((u) => u.id === id) ?? UNITS[0]!), ownership_history: [{ id: 'o1', name: 'مالك أ', share: 100, since: '2026-01-01', until: null }],
     agreements: [], files: [], blockers: { ready: id === 'u1' ? ['not_vacant', 'keys_not_returned', 'move_out_open', 'move_out_inspection_missing'] : [], approve: [], publish: id === 'u1' ? ['not_vacant', 'not_ready'] : [] },
     can: { manage: true, states: true, marketing: true, ownership: true, history: true } } as UnitDetail),
-  property: ok.bind(null, 'property') as PmApi['property'],
+  // A saved building or unit is kept for this visit, so it shows in the list and in the pickers as in the app.
+  property: async (action, payload) => {
+    await ok('property', { action, payload });
+    const text = (k: string) => (payload[k] === undefined || payload[k] === null || payload[k] === '' ? null : String(payload[k]));
+    if (action === 'building_save') {
+      const id = 'b' + (BUILDINGS.length + 1);
+      BUILDINGS.push({ id, name: text('name_ar') ?? text('name_en') ?? id, name_en: text('name_en'), number: text('building_number'), units: 0 });
+      return { ok: true, id };
+    }
+    if (action === 'unit_save') {
+      const id = 'u' + (UNITS.length + 1), b = BUILDINGS.find((x) => x.id === payload.building_id);
+      if (b) b.units = Number(b.units ?? 0) + 1;
+      UNITS.push(unit(id, text('label') ?? id, { unit_number: text('unit_number') ?? '', floor: text('floor') ?? '', area: text('area') === null ? null : Number(text('area')),
+        bedrooms: text('bedrooms') === null ? null : Number(text('bedrooms')), unit_type: text('unit_type') ?? '',
+        building: b ? { id: String(b.id), name: String(b.name), name_en: (b.name_en as string | null) ?? null, number: (b.number as string | null) ?? null } : null, project: null, inventory: null,
+        occupancy: 'unknown', lease_state: 'none', readiness: 'inspection_required', marketing: 'not_authorised', keys_with: 'unknown', owners: [], agreement: null,
+        manager: payload.manager_user_id === ME ? { id: ME, name: 'مدير الأملاك', name_en: 'Property manager' } : null, alerts: [] } as Partial<Unit>));
+      return { ok: true, id };
+    }
+    return { ok: true, id: 'new' };
+  },
   staff: async () => [{ id: ME, name: 'مدير الأملاك', name_en: 'Property manager' }],
   inventorySearch: async () => [{ id: 'inv9', code: 'NT-109', number: '109', project: 'Narjis Towers', sales_status: 'sold', managed: false }],
   // Anything named "Narjis" or numbered B1 looks like the tower already on file; one more match is hidden.

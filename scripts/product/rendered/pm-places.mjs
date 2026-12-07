@@ -333,8 +333,8 @@ async function checkHomes(page, origin, width, lang) {
   const steps = card(page, t('Ejar steps', 'خطوات إيجار'));
   await steps.waitFor();
   await steps.locator('[data-row-key="op1"]').waitFor();
-  // «إيجار» is one of Leasing's views: chosen in the view row (or its More sheet on a phone), with Leasing's search box.
-  if (!(await page.locator('.standard-list-controls [aria-pressed="true"]').filter({ hasText: t('Ejar', 'إيجار') }).count())) throw new Error(`${label}: Leasing's «إيجار» view is not the chosen view`);
+  // «إيجار» is Leasing's header view switch «القائمة | إيجار» (P13.S1.6), with Leasing's search box.
+  if (!(await page.locator('.standard-view-switch [role="tab"][aria-selected="true"]').filter({ hasText: t('Ejar', 'إيجار') }).count())) throw new Error(`${label}: Leasing's «إيجار» view is not the chosen view`);
   await checkBasics(page, `${label}-ejar`, width);
   const search = page.getByRole('searchbox', { name: t('Search the Ejar steps', 'ابحث في خطوات إيجار') }).or(page.getByLabel(t('Search the Ejar steps', 'ابحث في خطوات إيجار'), { exact: true })).first();
   await search.fill('zzz-none');

@@ -336,7 +336,8 @@ async function checkAgreementStart(page, origin, width, lang) {
   await expectAddress(page, label, /^\/property-management\/properties\?unit=u4&pm-agreements-x-adding=new$/, 'the new agreement over the unit');
   await task(page).getByRole('heading', { name: t('New management agreement', 'اتفاقية إدارة جديدة'), exact: true }).first().waitFor();
   if (await owner() !== 'مالك أ') throw new Error(`${label}: the editor from the unit does not start with its owner`);
-  const court = unitsCovered().getByRole('checkbox', { name: 'Court 5', exact: true });
+  // A unit's tick names its building after it (RV6-1, pmUnitChoices: two units may share a name in different buildings).
+  const court = unitsCovered().getByRole('checkbox', { name: /^Court 5(?: · .+)?$/ });
   await court.waitFor();
   if (!(await court.isChecked())) throw new Error(`${label}: the editor from the unit does not start with that unit`);
   if (await unitsCovered().getByRole('checkbox', { checked: true }).count() !== 1) throw new Error(`${label}: the editor from the unit ticks other units too`);
@@ -369,7 +370,7 @@ async function checkAgreementStart(page, origin, width, lang) {
   await open(page, origin, width, lang, PM + 'properties?unit=u9', 'places=1');
   await next.getByRole('button', { name: t('New agreement', 'اتفاقية جديدة'), exact: true }).click();
   await task(page).getByRole('heading', { name: t('New management agreement', 'اتفاقية إدارة جديدة'), exact: true }).first().waitFor();
-  const villa = unitsCovered().getByRole('checkbox', { name: 'Villa 9', exact: true });
+  const villa = unitsCovered().getByRole('checkbox', { name: /^Villa 9(?: · .+)?$/ });
   await villa.waitFor();
   if (!(await villa.isChecked())) throw new Error(`${label}: a started unit outside the read is not shown ticked`);
   const firstTick = await unitsCovered().getByRole('checkbox').first().evaluate((el) => el.closest('label')?.textContent ?? el.getAttribute('aria-label') ?? '');

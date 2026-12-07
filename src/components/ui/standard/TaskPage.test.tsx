@@ -185,7 +185,10 @@ describe('TaskPage header row (P13.S1)', () => {
     const title = one('standard-task-page__title');
     const parts = title.children.map((child) => typeof child === 'string' ? child : String(child.props.className ?? child.type));
     expect(parts[0]).toBe('h1');
-    expect(parts.slice(1)).toEqual(['standard-task-page__help', 'standard-task-page__kind', 'standard-task-page__tags', 'standard-task-page__views']);
+    expect(parts.slice(1)).toEqual(['standard-task-page__help', 'standard-task-page__meta', 'standard-task-page__views']);
+    // UI-1: the kind and the tags are one group, so a tag never wraps onto a line alone.
+    const meta = one('standard-task-page__meta');
+    expect(meta.children.map((child) => typeof child === 'string' ? child : String(child.props.className))).toEqual(['standard-task-page__kind', 'standard-task-page__tags']);
     expect(title.findAll((node) => node.props['data-views'] === 'switch')).toHaveLength(1);
     const actions = one('standard-task-page__actions');
     const buttons = actions.findAll((node) => node.type === 'button');

@@ -6,3 +6,5 @@
 .pm-ai-map__status { display:flex; flex-wrap:wrap; align-items:center; gap:var(--standard-space-8); margin:0; }
 .pm-ai-map__missing { color:var(--standard-earth); font-weight:600; }
 @media (max-width:767px) { .pm-ai-map__fields { grid-template-columns:minmax(0, 1fr); } }
+.pm-ai-map__warn { margin:0; color:var(--standard-earth); font-weight:600; }
+.pm-ai-map__problems { display:grid; gap:var(--standard-space-8); margin:0; padding-inline-start:var(--standard-space-16); overflow-wrap:anywhere; }

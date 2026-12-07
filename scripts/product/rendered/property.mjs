@@ -15,6 +15,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
+import { createRequire } from 'node:module';
 import { openSteadyPage, settle } from '../check-design-rendered.mjs';
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
@@ -1235,7 +1236,31 @@ async function checkPmImportAi(page,origin,width,lang,mode){
  if(sent.length!==1||rows.length!==3||rows[0].unit_label!=='A-101'||rows[0].lease_start!=='2026-01-15'||rows[0].annual_rent!=='45000'||rows[0].payment_cycle!=='monthly'||rows[2].payment_cycle!=='quarterly'||rows[1].tenant_name!==undefined||(mode==='normal'&&'deposit' in rows[0]))throw new Error('PM-IMPORT-AI-ROWS-1: mapped rows changed: '+JSON.stringify(rows));
  console.log('ok PM-IMPORT-AI-'+mode.toUpperCase()+' '+width+'-'+lang);
 }
-async function checkPmImportDepth(page,origin,width,lang){for(const mode of ['normal','large','errors'])await checkPmImportLists(page,origin,width,lang,mode);for(const mode of ['normal','lost','duplicate'])await checkPmImportPreview(page,origin,width,lang,mode);for(const mode of ['normal','apply-lost','ack','refused','revert-normal','revert-lost','revert-touched'])await checkPmImportAction(page,origin,width,lang,mode);for(const mode of ['source','denied','authority','empty','too-many','long-name'])await checkPmImportGuard(page,origin,width,lang,mode);for(const mode of ['normal','off','budget','none'])await checkPmImportAi(page,origin,width,lang,mode);}
+/** The hand test of 7 Dec as checks: a renamed text file, a header-only file, an Excel rent roll with month-first dates, a half-filled Arabic sheet. */
+function pmImportAiFiles(){
+ const XLSX=createRequire(import.meta.url)('xlsx'),d=(y,m,dd)=>new Date(Date.UTC(y,m-1,dd)),wb=XLSX.utils.book_new();
+ XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([['Read me']]),'Notes');
+ XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([['SYNTHETIC rent roll'],[],['Apt #','Building Name','Landlord','Landlord Mobile','Tenant Name','Start','End','Yearly Rent','Pay Plan','Agent'],['101','SYNTHETIC Tower','SYNTHETIC Owner One','+966 55 000 1001','SYNTHETIC Tenant A',d(2026,1,1),d(2026,12,31),48000,'Monthly','x'],['202','SYNTHETIC Tower','SYNTHETIC Owner One','+966 55 000 1001','SYNTHETIC Tenant C',d(2026,6,1),d(2027,5,31),58000,'Semi-annual','y'],['TOTAL','','','','','','',106000,'','']],{cellDates:true}),'Rent roll');
+ return {xlsx:XLSX.write(wb,{type:'buffer',bookType:'xlsx'}),half:Buffer.from(['الوحدة,المبنى,المالك,جوال المالك,المستأجر,من تاريخ,إلى تاريخ,الإيجار,الدفعات','ب-1,برج تجريبي,مالك تجريبي,٠٥٥٠٠٠١٠٠١,مستأجر تجريبي,١/٢/٢٠٢٦,٣١/١/٢٠٢٧,"٣٦٬٠٠٠",شهري',',برج تجريبي,مالك تجريبي,0550001001,,,,,','ب-1,برج تجريبي,مالك تجريبي,0550001001,,,,,','ب-2,برج تجريبي,مالك آخر,123,مستأجر آخر,01/06/2026,01/01/2026,30000,كل شهرين'].join('\n'))};
+}
+async function checkPmImportAiFiles(page,origin,width,lang){
+ const t=(en,ar)=>lang==='ar'?ar:en,task=()=>page.locator('.standard-task-page:visible'),files=pmImportAiFiles(),gallery=async(name)=>{if(process.env.PM_GALLERY){mkdirSync(process.env.PM_GALLERY,{recursive:true});await page.screenshot({path:process.env.PM_GALLERY+'/'+name+'-'+width+'-'+lang+'.png',fullPage:true});}};
+ const put=async(name,buffer)=>{await task().locator('input[type=file]').setInputFiles({name,mimeType:name.endsWith('.csv')?'text/csv':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer});await page.waitForFunction(()=>!document.querySelector('[role=progressbar]'));};
+ await open(page,origin,width,'?screen=imports&lang='+lang);await page.getByRole('button',{name:t('Read with AI','القراءة بالذكاء الاصطناعي'),exact:true}).click();
+ await put('SYNTHETIC broken.xlsx',Buffer.from('this is not a spreadsheet'));await task().getByText(t('This is not a real Excel file','هذا ليس ملف Excel حقيقياً'),{exact:false}).waitFor();
+ await put('SYNTHETIC headers only.csv',Buffer.from('Unit,Building,Owner\n'));await task().getByText(t('The file has a header row but no rows under it.','في الملف صف عناوين فقط ولا صفوف تحته.'),{exact:true}).waitFor();
+ if(await page.evaluate(()=>window.propertyImportAiCalls.length))throw new Error('PM-IMPORT-AI-NO-SPEND-1: the AI was asked about a file with nothing to map');
+ await put('SYNTHETIC rent roll.xlsx',files.xlsx);await task().getByText(t('Matched by AI','طابقه الذكاء الاصطناعي'),{exact:true}).waitFor();
+ await task().getByRole('button',{name:new RegExp('^'+t('How the file writes dates','كتابة التواريخ في الملف')+'.*'+t('Month/day/year','شهر/يوم/سنة'))}).waitFor();await task().getByText(/6\/1\/26 → 2026-06-01/).waitFor();await checkBasics(page,'pm-import-ai-excel-'+width+'-'+lang,width,1);await gallery('import-ai-excel');
+ await task().getByRole('button',{name:t('Continue to the preview','متابعة إلى المعاينة'),exact:true}).click();await task().getByRole('button',{name:t('Record the preview','تسجيل المعاينة'),exact:true}).click();await task().getByRole('heading',{name:'SYNTHETIC rent roll.xlsx',exact:true}).waitFor();
+ let rows=await page.evaluate(()=>window.propertyImportCalls.filter(c=>c.name==='importPreview').at(-1).args[1]);
+ if(rows.length!==2||rows[1].lease_start!=='2026-06-01'||rows[1].lease_end!=='2027-05-31'||rows[1].owner_phone!=='966550001001'||rows[1].payment_cycle!=='semiannual'||rows[0].annual_rent!=='48000')throw new Error('PM-IMPORT-AI-EXCEL-1: Excel rent roll rows changed: '+JSON.stringify(rows));
+ await task().locator('[data-task-back]').click();await page.getByRole('button',{name:t('Read with AI','القراءة بالذكاء الاصطناعي'),exact:true}).click();
+ await put('SYNTHETIC half filled.csv',files.half);await task().getByRole('heading',{name:t('Check before the preview','راجع قبل المعاينة'),exact:true}).waitFor();
+ const said=await task().innerText();for(const line of ['3','4','5'])if(!said.includes(t('File row','صف الملف')+' '+line))throw new Error('PM-IMPORT-AI-ROWS-CHECK-1: file row '+line+' not named');
+ await checkBasics(page,'pm-import-ai-checks-'+width+'-'+lang,width,1);await gallery('import-ai-checks');console.log('ok PM-IMPORT-AI-FILES '+width+'-'+lang);
+}
+async function checkPmImportDepth(page,origin,width,lang){for(const mode of ['normal','large','errors'])await checkPmImportLists(page,origin,width,lang,mode);for(const mode of ['normal','lost','duplicate'])await checkPmImportPreview(page,origin,width,lang,mode);for(const mode of ['normal','apply-lost','ack','refused','revert-normal','revert-lost','revert-touched'])await checkPmImportAction(page,origin,width,lang,mode);for(const mode of ['source','denied','authority','empty','too-many','long-name'])await checkPmImportGuard(page,origin,width,lang,mode);for(const mode of ['normal','off','budget','none'])await checkPmImportAi(page,origin,width,lang,mode);await checkPmImportAiFiles(page,origin,width,lang);}
 
 
 async function checkPmPortalLists(page,origin,width,lang,role,money=true){
@@ -1318,7 +1343,7 @@ async function main() {
       if(process.argv.includes('--portal-commands-only')){for(const lang of ['ar','en']){for(const kind of ['owner_approve','owner_reject','tenant_report','contractor_quote'])for(const mode of ['normal','lost'])await checkPmPortalCommand(page,server.origin,width,lang,kind,mode);for(const kind of ['owner_approve','contractor_quote'])await checkPmPortalCommand(page,server.origin,width,lang,kind,'context');await checkPmPortalCommand(page,server.origin,width,lang,'owner_reject','refused');await checkPmPortalCommand(page,server.origin,width,lang,'tenant_report','ack');}continue;}
       if(process.argv.includes('--portal-guards-only')){for(const lang of ['ar','en'])for(const mode of ['authority','person','roles','denied'])await checkPmPortalGuard(page,server.origin,width,lang,mode);continue;}
       if(process.argv.includes('--portal-files-only')){for(const lang of ['ar','en'])for(const mode of ['normal','transport','removed','late','denied','download-removed'])await checkPmPortalFiles(page,server.origin,width,lang,mode);continue;}
-      if(process.argv.includes('--imports-ai-only')){for(const lang of ['ar','en'])for(const mode of ['normal','off','budget','none'])await checkPmImportAi(page,server.origin,width,lang,mode);continue;}
+      if(process.argv.includes('--imports-ai-only')){for(const lang of ['ar','en']){for(const mode of ['normal','off','budget','none'])await checkPmImportAi(page,server.origin,width,lang,mode);await checkPmImportAiFiles(page,server.origin,width,lang);}continue;}
       if(process.argv.includes('--imports-all-only')){for(const lang of ['ar','en'])await checkPmImportDepth(page,server.origin,width,lang);continue;}
       if(process.argv.includes('--imports-guards-only')){for(const lang of ['ar','en'])for(const mode of ['source','denied','authority','empty','too-many','long-name'])await checkPmImportGuard(page,server.origin,width,lang,mode);continue;}
       if(process.argv.includes('--imports-lists-only')){for(const lang of ['ar','en'])for(const mode of ['normal','large','errors'])await checkPmImportLists(page,server.origin,width,lang,mode);continue;}

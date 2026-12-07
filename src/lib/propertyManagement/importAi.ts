@@ -70,22 +70,22 @@ export function headerKey(text: string): string {
 
 /** Header words per field. Order matters: owner and tenant words win over plain "name" or "phone". */
 const SYNONYMS: [ImportField, string[]][] = [
-  ['owner_id_type', ['owner id type', 'owner identity type', 'نوع هوية المالك', 'نوع هويه المالك']],
-  ['owner_id_number', ['owner id', 'owner id number', 'owner national id', 'owner iqama', 'رقم هوية المالك', 'هوية المالك', 'سجل المالك']],
-  ['owner_phone', ['owner phone', 'owner mobile', 'owner contact', 'جوال المالك', 'هاتف المالك', 'رقم المالك', 'موبايل المالك']],
+  ['owner_id_type', ['owner id type', 'owner identity type', 'landlord id type', 'نوع هوية المالك', 'نوع هويه المالك']],
+  ['owner_id_number', ['owner id', 'owner id number', 'owner national id', 'owner iqama', 'landlord id', 'landlord id number', 'رقم هوية المالك', 'هوية المالك', 'سجل المالك']],
+  ['owner_phone', ['owner phone', 'owner mobile', 'owner contact', 'landlord mobile', 'landlord phone', 'landlord contact', 'جوال المالك', 'هاتف المالك', 'رقم المالك', 'موبايل المالك']],
   ['owner_share', ['owner share', 'share', 'ownership', 'ownership %', 'نسبة الملكية', 'حصة المالك', 'الحصة', 'نسبه التملك']],
   ['owner_since', ['owner since', 'owned since', 'ownership date', 'تاريخ التملك', 'تاريخ الملكية', 'مالك منذ']],
-  ['owner_name', ['owner', 'owner name', 'landlord', 'المالك', 'اسم المالك', 'المؤجر']],
+  ['owner_name', ['owner', 'owner name', 'landlord', 'landlord name', 'lessor', 'المالك', 'اسم المالك', 'المؤجر']],
   ['tenant_id_type', ['tenant id type', 'نوع هوية المستأجر']],
   ['tenant_id_number', ['tenant id', 'tenant id number', 'tenant national id', 'tenant iqama', 'رقم هوية المستأجر', 'هوية المستأجر', 'رقم الاقامة']],
-  ['tenant_phone', ['tenant phone', 'tenant mobile', 'tenant contact', 'جوال المستأجر', 'هاتف المستأجر', 'رقم المستأجر', 'موبايل المستأجر']],
+  ['tenant_phone', ['tenant phone', 'tenant mobile', 'tenant contact', 'lessee mobile', 'lessee phone', 'جوال المستأجر', 'هاتف المستأجر', 'رقم المستأجر', 'موبايل المستأجر']],
   ['tenant_name', ['tenant', 'tenant name', 'lessee', 'المستأجر', 'اسم المستأجر']],
   ['ejar_number', ['ejar', 'ejar number', 'ejar contract', 'ejar no', 'رقم ايجار', 'رقم عقد ايجار', 'عقد ايجار', 'منصه ايجار']],
   ['lease_number', ['lease number', 'lease no', 'contract number', 'contract no', 'رقم العقد']],
-  ['lease_start', ['lease start', 'start date', 'contract start', 'from', 'بداية العقد', 'تاريخ البداية', 'بدايه العقد', 'من تاريخ', 'تاريخ بداية العقد']],
-  ['lease_end', ['lease end', 'end date', 'contract end', 'to', 'expiry', 'نهاية العقد', 'تاريخ النهاية', 'نهايه العقد', 'الى تاريخ', 'تاريخ نهاية العقد', 'تاريخ الانتهاء']],
+  ['lease_start', ['lease start', 'start date', 'contract start', 'contract start date', 'start', 'commencement', 'from', 'بداية العقد', 'تاريخ البداية', 'بدايه العقد', 'من تاريخ', 'تاريخ بداية العقد']],
+  ['lease_end', ['lease end', 'end date', 'contract end', 'contract end date', 'end', 'expiry', 'expiry date', 'نهاية العقد', 'تاريخ النهاية', 'نهايه العقد', 'الى تاريخ', 'تاريخ نهاية العقد', 'تاريخ الانتهاء']],
   ['annual_rent', ['annual rent', 'yearly rent', 'rent', 'rent amount', 'rent sar', 'الايجار السنوي', 'قيمة الايجار', 'الايجار', 'مبلغ الايجار', 'قيمه العقد']],
-  ['payment_cycle', ['payment cycle', 'payment frequency', 'payments', 'frequency', 'دورة السداد', 'دوره الدفع', 'طريقة السداد', 'الدفعات', 'عدد الدفعات']],
+  ['payment_cycle', ['payment cycle', 'payment frequency', 'payments', 'frequency', 'pay plan', 'payment plan', 'installments', 'الاقساط', 'دورة السداد', 'دوره الدفع', 'طريقة السداد', 'الدفعات', 'عدد الدفعات']],
   ['deposit', ['deposit', 'security deposit', 'insurance', 'التامين', 'مبلغ التامين', 'تامين']],
   ['building_number', ['building number', 'building no', 'bldg no', 'رقم المبنى', 'رقم العماره']],
   ['building', ['building', 'building name', 'property', 'tower', 'bldg', 'المبنى', 'اسم المبنى', 'العماره', 'العقار', 'البرج']],
@@ -107,7 +107,7 @@ export function fieldForHeader(header: string, taken: ReadonlySet<ImportField> =
   let best: { field: ImportField; length: number } | null = null;
   for (const [field, words] of SYNONYM_KEYS) {
     if (taken.has(field)) continue;
-    for (const word of words) if (word.length >= 3 && key.includes(word) && (!best || word.length > best.length)) best = { field, length: word.length };
+    for (const word of words) if (word.length >= 4 && key.includes(word) && (!best || word.length > best.length)) best = { field, length: word.length };
   }
   return best ? { field: best.field, confidence: 'medium' } : null;
 }
@@ -137,7 +137,7 @@ export function guessFromHeaders(sheets: Record<string, Grid>, sheetName?: strin
   const fields = emptyFields();
   for (const [column, field, confidence] of best) fields[field] = { column, confidence, source: 'header' };
   const mapping: ImportMapping = { sheet, header_row: header, fields, cycles: {}, idTypes: {}, date_order: 'dmy', notes: '' };
-  return withValueWords(sheets, mapping);
+  return withValueWords(sheets, { ...mapping, date_order: dateOrderOf(sheets, mapping) ?? 'dmy' });
 }
 
 /** The AI's answer on top of the header guess: a field the AI placed takes its column; one it left out keeps the guess. */
@@ -155,7 +155,9 @@ export function fromAiAnswer(sheets: Record<string, Grid>, answer: ImportAiAnswe
     if (!Number.isInteger(item.column) || item.column < 0 || item.column >= width) continue;
     fields[field] = { column: item.column, confidence: item.confidence ?? 'medium', source: 'ai' };
   }
-  const mapping: ImportMapping = { ...base, fields, date_order: answer.date_order === 'mdy' || answer.date_order === 'ymd' ? answer.date_order : 'dmy', notes: String(answer.notes ?? '').slice(0, 600) };
+  const said: DateOrder = answer.date_order === 'mdy' || answer.date_order === 'ymd' ? answer.date_order : 'dmy';
+  // The values outrank the AI: 3/15/27 can only be month first, 15/3/27 only day first.
+  const mapping: ImportMapping = { ...base, fields, date_order: dateOrderOf(sheets, { ...base, fields }) ?? said, notes: String(answer.notes ?? '').slice(0, 600) };
   const cycles: Record<string, Cycle | ''> = {};
   for (const v of answer.payment_cycle_values ?? []) if (v.printed) cycles[v.printed.trim()] = v.meaning === 'unknown' ? '' : v.meaning;
   const idTypes: Record<string, IdType | ''> = {};
@@ -257,6 +259,17 @@ export const plainPhone = (text: string): string => latinDigits(String(text ?? '
 const NUMBER_FIELDS = new Set<ImportField>(['area', 'bedrooms', 'owner_share', 'annual_rent', 'deposit']);
 const DATE_FIELDS = new Set<ImportField>(['owner_since', 'lease_start', 'lease_end']);
 
+/** One value in the shape the import reads it (what the screen shows after the arrow). */
+export function shapeValue(field: ImportField, raw: string, mapping: Pick<ImportMapping, 'cycles' | 'idTypes' | 'date_order'>): string {
+  if (NUMBER_FIELDS.has(field)) return plainNumber(raw.replace(/%/g, '')) || raw;
+  if (DATE_FIELDS.has(field)) return plainDate(raw, mapping.date_order);
+  if (field === 'owner_phone' || field === 'tenant_phone') return plainPhone(raw) || raw;
+  if (field === 'payment_cycle') return mapping.cycles[raw] || cycleOf(raw) || raw;
+  if (field === 'owner_id_type' || field === 'tenant_id_type') return mapping.idTypes[raw] || idTypeOf(raw) || raw;
+  if (field === 'owner_id_number' || field === 'tenant_id_number' || field === 'ejar_number') return latinDigits(raw).replace(/\s+/g, '');
+  return latinDigits(raw).replace(/\s+/g, ' ');
+}
+
 /** One file row as an import row: only the mapped fields, each value in the import's own shape. Empty values are left out. */
 export function importRow(cells: string[], mapping: ImportMapping): Row {
   const out: Row = {};
@@ -264,15 +277,7 @@ export function importRow(cells: string[], mapping: ImportMapping): Row {
     const column = mapping.fields[field].column;
     if (column === null) continue;
     const raw = String(cells[column] ?? '').trim();
-    if (!raw) continue;
-    let value = raw;
-    if (NUMBER_FIELDS.has(field)) value = plainNumber(raw.replace(/%/g, '')) || raw;
-    else if (DATE_FIELDS.has(field)) value = plainDate(raw, mapping.date_order);
-    else if (field === 'owner_phone' || field === 'tenant_phone') value = plainPhone(raw) || raw;
-    else if (field === 'payment_cycle') value = mapping.cycles[raw] || cycleOf(raw) || raw;
-    else if (field === 'owner_id_type' || field === 'tenant_id_type') value = mapping.idTypes[raw] || idTypeOf(raw) || raw;
-    else if (field === 'owner_id_number' || field === 'tenant_id_number' || field === 'ejar_number') value = latinDigits(raw).replace(/\s+/g, '');
-    else value = latinDigits(raw).replace(/\s+/g, ' ');
+    const value = raw ? shapeValue(field, raw, mapping) : '';
     if (value) out[field] = value;
   }
   return out;
@@ -283,10 +288,11 @@ export function importRows(sheets: Record<string, Grid>, mapping: ImportMapping)
   return dataRows(sheets, mapping).map((cells) => importRow(cells, mapping)).filter((row) => Object.keys(row).length > 0);
 }
 
-/** The person's change of one field's column. */
+/** The person's change of one field's column. A new date column may show which way its dates are written. */
 export function setFieldColumn(sheets: Record<string, Grid>, mapping: ImportMapping, field: ImportField, column: number | null): ImportMapping {
   const fields = { ...mapping.fields, [field]: { column, confidence: null, source: column === null ? null : 'person' as const } };
-  return withValueWords(sheets, { ...mapping, fields });
+  const next = { ...mapping, fields };
+  return withValueWords(sheets, DATE_FIELDS.has(field) ? { ...next, date_order: dateOrderOf(sheets, next) ?? mapping.date_order } : next);
 }
 
 /** A unit needs its name or inventory code; without either, every row is refused. */
@@ -297,4 +303,73 @@ export function sharedColumns(mapping: ImportMapping): number[] {
   const seen = new Map<number, number>();
   for (const f of Object.values(mapping.fields)) if (f.column !== null) seen.set(f.column, (seen.get(f.column) ?? 0) + 1);
   return [...seen].filter(([, n]) => n > 1).map(([c]) => c);
+}
+
+/** Which way a sheet's dates are written, when its values say so: a first part over 12 is a day, a second part over 12 is a day too. */
+export function dateOrderOf(sheets: Record<string, Grid>, mapping: Pick<ImportMapping, 'sheet' | 'header_row' | 'fields'>): DateOrder | null {
+  let dayFirst = 0, monthFirst = 0;
+  for (const field of DATE_FIELDS) {
+    const column = mapping.fields[field].column;
+    if (column === null) continue;
+    for (const cells of dataRows(sheets, mapping)) {
+      const parts = latinDigits(String(cells[column] ?? '')).trim().split(/[^\d]+/).filter(Boolean);
+      if (parts.length < 3 || parts[0]!.length === 4) continue;
+      if (Number(parts[0]) > 12) dayFirst += 1;
+      if (Number(parts[1]) > 12) monthFirst += 1;
+    }
+  }
+  return dayFirst && !monthFirst ? 'dmy' : monthFirst && !dayFirst ? 'mdy' : null;
+}
+
+/** What the mapping leaves out that the database will need, said before the preview. */
+export type MappingWarning = 'lease_dates' | 'lease_rent' | 'owner_phone';
+export function mappingWarnings(mapping: ImportMapping): MappingWarning[] {
+  const has = (f: ImportField) => mapping.fields[f].column !== null, out: MappingWarning[] = [];
+  const lease = has('tenant_name') || has('annual_rent') || has('lease_start');
+  if (lease && (!has('lease_start') || !has('lease_end'))) out.push('lease_dates');
+  if (lease && !has('annual_rent')) out.push('lease_rent');
+  if (has('owner_name') && !has('owner_phone')) out.push('owner_phone');
+  return out;
+}
+
+/** The rows of the file the preview will refuse, by their row number in the file, with the preview's own reason codes (pmImportMessage). */
+export function rowProblems(sheets: Record<string, Grid>, mapping: ImportMapping): { line: number; codes: string[] }[] {
+  const grid = sheets[mapping.sheet] ?? [], seen = new Set<string>(), out: { line: number; codes: string[] }[] = [];
+  const iso = /^\d{4}-\d{2}-\d{2}$/;
+  grid.forEach((cells, index) => {
+    if (index <= mapping.header_row || !cells.some((c) => String(c ?? '').trim()) || cells.some((c) => TOTAL_WORDS.test(String(c ?? '').trim()))) return;
+    const row = importRow(cells, mapping), codes: string[] = [];
+    if (!Object.keys(row).length) return;
+    const unit = String(row.unit_ref ?? ''), label = String(row.unit_label ?? '');
+    if (!unit && !label) codes.push('unit_missing');
+    const key = String(row.key ?? '') || ('unit:' + (unit + '|' + label + '|' + String(row.building ?? '')).toLowerCase());
+    if (seen.has(key)) codes.push('duplicate_row');
+    seen.add(key);
+    if (row.owner_phone && !row.owner_name) codes.push('owner_name_missing');
+    if (row.owner_phone && !/^\d{8,16}$/.test(String(row.owner_phone))) codes.push('owner_phone_invalid');
+    const lease = !!(row.tenant_name || row.lease_start || row.annual_rent);
+    if (lease) {
+      if (!row.tenant_name) codes.push('tenant_name_missing');
+      if (row.tenant_phone && !/^\d{8,16}$/.test(String(row.tenant_phone))) codes.push('tenant_phone_invalid');
+      const start = String(row.lease_start ?? ''), end = String(row.lease_end ?? '');
+      if (!iso.test(start) || !iso.test(end) || end <= start) codes.push('lease_dates_invalid');
+      if (!(Number(row.annual_rent) > 0)) codes.push('annual_rent_invalid');
+      if (row.payment_cycle && !['monthly', 'quarterly', 'semiannual', 'annual'].includes(String(row.payment_cycle))) codes.push('payment_cycle_invalid');
+    }
+    if (codes.length) out.push({ line: index + 1, codes });
+  });
+  return out;
+}
+
+/** A file that is not a table at all: no header and row under it with two filled cells. */
+export function hasTable(sheets: Record<string, Grid>): 'ok' | 'no_rows' | 'no_table' {
+  const filled = Object.values(sheets).map((grid) => grid.filter((r) => r.filter((c) => String(c ?? '').trim()).length >= 2).length);
+  if (filled.every((n) => n === 0)) return 'no_table';
+  return filled.some((n) => n >= 2) ? 'ok' : 'no_rows';
+}
+
+/** Excel files start with their format's signature; a renamed text file does not. */
+export function excelSignatureOk(name: string, bytes: Uint8Array): boolean {
+  if (/\.xlsx$/i.test(name)) return bytes[0] === 0x50 && bytes[1] === 0x4b;
+  return true;
 }

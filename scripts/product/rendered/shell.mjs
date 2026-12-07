@@ -570,24 +570,30 @@ async function checkToday(page, phone, lang, label) {
       tall: [...main.querySelectorAll('a.standard-button--quiet')].map((a) => ({ text: a.textContent?.trim(), height: a.getBoundingClientRect().height })),
       repeated: [...main.querySelectorAll('a.standard-button--quiet')].filter((a) => !a.querySelector('svg')
         || a.closest('section')?.querySelector('h3')?.textContent?.trim() === a.textContent?.trim()).map((a) => a.textContent?.trim()),
-      refresh: [...main.querySelectorAll('button')].some((b) => /تحديث|Refresh/.test(b.textContent || '')),
-      line: main.querySelector('.standard-page-top__subtitle')?.textContent?.trim() ?? '',
+      // P13 one-row header: refresh is an icon named «تحديث», and the page's line moved behind the title's ⓘ.
+      refresh: [...main.querySelectorAll('button')].some((b) => /تحديث|Refresh/.test(b.getAttribute('aria-label') || b.textContent || '')),
+      help: [...main.querySelectorAll('button')].some((b) => /^(شرح اليوم|About Today)$/.test((b.getAttribute('aria-label') || b.textContent || '').trim())),
     };
   });
-  // D1-UI-1 retained against PageTop (section h2 headings are valid; no repeated page title): the line and «تحديث» start where the title starts (never centred under it on a phone).
+  // D1-UI-1 with P13's one-row header (design standard P13.S1, S7.1): on a phone the title, its ⓘ and the refresh icon
+  // (accessible name «تحديث») share one row that starts at the title's edge (never centred), and no subtitle line is drawn.
   const edges = await page.evaluate((rtl) => {
     const start = (el) => { const r = el.getBoundingClientRect(); return rtl ? r.right : r.left; };
+    const named = (b) => (b.getAttribute('aria-label') || b.textContent || '').trim();
+    const shown = (b) => b.getBoundingClientRect().width > 0;
     const h1 = document.querySelector('main h1');
-    const line = document.querySelector('main .standard-page-top__subtitle');
-    const refresh = [...document.querySelectorAll('main .pm-standard button')].find(b => /^(تحديث|Refresh)$/.test(b.textContent?.trim() ?? '') && b.getBoundingClientRect().width > 0);
-    return { h1: h1 ? start(h1) : null, line: line ? start(line) : null, refresh: refresh ? start(refresh) : null };
+    const head = h1?.closest('header, .standard-page-top, .pm-standard__head') ?? null;
+    const help = [...document.querySelectorAll('main button')].find((b) => /^(شرح اليوم|About Today)$/.test(named(b)) && shown(b));
+    const refresh = [...document.querySelectorAll('main .pm-standard button')].find((b) => /^(تحديث|Refresh)$/.test(named(b)) && shown(b));
+    const sameRow = (el) => { if (!el || !h1) return false; const a = el.getBoundingClientRect(), b = h1.getBoundingClientRect(); return a.top < b.bottom && a.bottom > b.top; };
+    return { h1: h1 ? start(h1) : null, head: head ? start(head) : null, help: sameRow(help), refresh: sameRow(refresh), line: !!document.querySelector('main .standard-page-top__subtitle') };
   }, lang === 'ar');
-  if (phone && [edges.line, edges.refresh].some((edge) => edge === null || Math.abs(edge - edges.h1) > 2)) {
-    throw new Error(`${label}: the heading's line or «تحديث» does not start with the title: ${JSON.stringify(edges)} (D1-UI-1)`);
+  if (phone && (edges.h1 === null || edges.head === null || Math.abs(edges.h1 - edges.head) > 2 || !edges.help || !edges.refresh || edges.line)) {
+    throw new Error(`${label}: the title, its ⓘ and «تحديث» are not one row starting at the title's edge, or a subtitle line came back: ${JSON.stringify(edges)} (D1-UI-1)`);
   }
   if (facts.eyebrows) throw new Error(`${label}: the page still draws its eyebrow under the frame's title (DB-UI-1)`);
   if (facts.headings.length) throw new Error(`${label}: a second heading «${facts.headings.join(', ')}» under the frame's title (DB-UI-1)`);
-  if (!facts.refresh || !facts.line) throw new Error(`${label}: the page lost its line or «تحديث» (DB-UI-1)`);
+  if (!facts.refresh || !facts.help) throw new Error(`${label}: the page lost its ⓘ or «تحديث» (DB-UI-1)`);
   if (facts.small.length) throw new Error(`${label}: text under 13 px: ${facts.small.slice(0, 5).join(', ')} (DB-UI-6)`);
   if (facts.copper.length) throw new Error(`${label}: copper text: ${facts.copper.slice(0, 5).join(', ')} (DB-UI-6)`);
   const tallest = facts.tall.filter((b) => b.height > (phone ? 44 : 42) + 0.5);

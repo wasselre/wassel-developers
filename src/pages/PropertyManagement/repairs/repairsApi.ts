@@ -14,7 +14,7 @@ export interface RepairsApi {
   billSplitPreview: (payload: Row) => Promise<{ parts: Row[] }>;
   /** The statement the PDF is drawn from; the server checks pm.finance.statement_pdf. */
   statementPdf: (owner: string, from: string, to: string) => Promise<Row>;
-  /** One save from report to office approval (migration 20261207110100); each step keeps its own key on the server. */
+  /** One save from report to office approval (migration 20261207130100); each step keeps its own key on the server. */
   report: (payload: Row) => Promise<Row>;
   /** One save from after photo to paid bill; the same request_key never repeats a step. */
   finish: (payload: Row) => Promise<Row>;

@@ -27,6 +27,8 @@ import { rentFixture } from '../property/rentFixture';
 import { leasingFixture } from '../property/leasingFixture';
 import { agreementFixture } from '../property/agreementFixture';
 import { settingsFixture } from '../property/settingsFixture';
+import { ejarFixture } from '../property/ejarFixture';
+import { importFixture } from '../property/importFixture';
 import '@/index.css';
 import '@/components/ui/standard/tokens.css';
 
@@ -102,20 +104,26 @@ const collections = () => ({
   }),
 }) as PmApi;
 
-/** The 13 pages tested blind with P13 version 3 (owner, 7 Dec 2026). */
+/**
+ * The pages tested blind with P13 version 3 (owner, 7 Dec 2026), at their addresses after pm-places' eight places
+ * (docs/property-management.md «Places»): an agreement opens over Properties, and the Papers list, the thirteenth
+ * page tested, is no longer a page of its own (its list is a Settings card, measured with Settings), so it is not here.
+ */
 const SPACE_PAGES: Record<string, SpacePage> = {
-  today: { path: '/property-management/today', keys: MAINTENANCE_KEYS, api: () => ({ ...todayFixture(maintenance().api, { status: 'ready', money: 'all' }).api, contractRequests: async () => ({ requests: [], can: {} }) }) as PmApi },
+  // Today also carries «اتفاقيات بانتظار الاعتماد» since pm-places (agreements); no contract requests are open.
+  today: { path: '/property-management/today', keys: MAINTENANCE_KEYS, api: () => ({ ...agreementFixture(todayFixture(maintenance().api, { status: 'ready', money: 'all' }).api, ready).api, contractRequests: async () => ({ requests: [], can: {} }) }) as PmApi },
   buildings: { path: '/property-management/properties', keys: [...DEFAULT_KEYS, ...BUILDINGS_KEYS], api: () => baseApi },
   unit: { path: '/property-management/properties?unit=u1', keys: [...DEFAULT_KEYS, ...BUILDINGS_KEYS], api: () => baseApi },
   leases: { path: '/property-management/leasing', keys: DEFAULT_KEYS, api: () => leasingFixture(baseApi, ready).api },
   collections: { path: '/property-management/rent', keys: [...DEFAULT_KEYS, ...RENT_KEYS], api: collections },
   maintenance: { path: '/property-management/maintenance', keys: MAINTENANCE_KEYS, api: () => maintenance().api },
-  agreement: { path: '/property-management/agreements', state: 'pm-agreements-x-record=agreement-1', keys: DEFAULT_KEYS, api: () => agreementFixture(baseApi, ready).api },
+  // An agreement opens over the place showing (places.tsx reads the router's address, so the record is in the path).
+  agreement: { path: '/property-management/properties?pm-agreements-x-record=agreement-1', keys: [...DEFAULT_KEYS, ...BUILDINGS_KEYS], api: () => agreementFixture(baseApi, ready).api },
   finance: { path: '/property-management/finance', keys: DEFAULT_KEYS, api: ownerMoney },
   owner: { path: '/property-management/finance', state: 'pm-finance-view=owners&pm-finance-x-record=pa', keys: DEFAULT_KEYS, api: ownerMoney },
   monthclose: { path: '/property-management/finance', state: 'pm-finance-view=periods&pm-finance-x-record=2026-09', keys: DEFAULT_KEYS, api: ownerMoney },
-  settings: { path: '/property-management/settings', keys: DEFAULT_KEYS, api: () => settingsFixture(baseApi, ready).api },
-  papers: { path: '/property-management/papers', keys: DEFAULT_KEYS, api: () => baseApi },
+  // Settings also carries the moved Ejar and earlier-imports cards since pm-places.
+  settings: { path: '/property-management/settings', keys: DEFAULT_KEYS, api: () => importFixture(ejarFixture(settingsFixture(baseApi, ready).api, { status: 'ready', access: 'manage', fail: '', scenario: 'requested' }).api, { status: 'ready', fail: '', scenario: 'applied' }).api },
   newlease: { path: '/property-management/leasing', keys: [...DEFAULT_KEYS, 'pm.leasing.manage', 'pm.leasing.create_lease'], api: () => leasingFixture(baseApi, ready).api },
 };
 const pageId = params.get('page') && params.get('page')! in SPACE_PAGES ? params.get('page')! : 'today';

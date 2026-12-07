@@ -509,17 +509,24 @@ export async function createSession(session: string, webhookUrl: string, hmacKey
   }
 }
 
+/**
+ * Body for the session start, restart and stop calls. Every request is sent as JSON, and the
+ * gateway now refuses a JSON request with no body: "JSON body required" (400), seen on test
+ * 7 Dec when Settings → Restart failed. These calls take no options, so an empty object.
+ */
+export const EMPTY_JSON = '{}';
+
 export async function startSession(session: string): Promise<void> {
-  await request(`/api/sessions/${encodeURIComponent(session)}/start`, { method: 'POST' });
+  await request(`/api/sessions/${encodeURIComponent(session)}/start`, { method: 'POST', body: EMPTY_JSON });
 }
 
 export async function restartSession(session: string): Promise<void> {
-  await request(`/api/sessions/${encodeURIComponent(session)}/restart`, { method: 'POST' });
+  await request(`/api/sessions/${encodeURIComponent(session)}/restart`, { method: 'POST', body: EMPTY_JSON });
 }
 
 /** Stops retries without logging out or removing the persisted companion identity. */
 export async function stopSession(session: string): Promise<void> {
-  await request(`/api/sessions/${encodeURIComponent(session)}/stop`, { method: 'POST' });
+  await request(`/api/sessions/${encodeURIComponent(session)}/stop`, { method: 'POST', body: EMPTY_JSON });
 }
 
 export async function requestPairingCode(session: string, expectedPhone: string | null): Promise<{ code: string }> {

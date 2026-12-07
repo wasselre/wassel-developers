@@ -92,15 +92,16 @@ export class CheckTimeout extends Error {
  * that moment, not when it started running (7 Dec 2026). So the time limits are counted here, from what each poll sees:
  *   - `minutes` counts from the first poll that sees the run in progress, never its time in the queue; past it, the
  *     wait stops with CheckTimeout. (Google Cloud also ends a build at its own timeout, cloudbuild/*.yaml.)
- *   - a queued run is waited for however long it queues: past `queueMinutes` it is reported, again every 30 min, and
- *     still waited for. Google Cloud itself ends a build that queues longer than its queueTtl (cloudbuild/*.yaml) as
- *     expired, which ends the wait with that result.
+ *   - a queued run is waited for: past `queueMinutes` it is reported, again every 30 min, and still waited for, up to
+ *     `queueCapMinutes`. Google Cloud expires a build queued 3 hours (queueTtl in cloudbuild/*.yaml), so past the cap
+ *     it can no longer be waiting in the queue: the wait stops with CheckTimeout, also when GitHub reported no result
+ *     for it or stopped answering meanwhile.
  *   - no run within `appearMinutes` of the start: CheckTimeout (the push did not start the build).
- * A CheckTimeout stops only this wait: startCloudCheck never cancels the builds for it (a run on the same commit can
- * still use their result).
+ * A CheckTimeout that names a run stops only this wait: startCloudCheck does not cancel that run's builds (a run on the
+ * same commit can still use their result).
  */
 export async function waitForCheck({
-  cwd, sha, name, minutes = 50, queueMinutes = 120, appearMinutes = 5, pollSeconds = 15, log = console.log, newerThan = null,
+  cwd, sha, name, minutes = 50, queueMinutes = 120, queueCapMinutes = 200, appearMinutes = 5, pollSeconds = 15, log = console.log, newerThan = null,
   token = githubToken(cwd), slug = repoSlug(cwd), fetchFn = fetch, now = Date.now, wait = sleep,
 }) {
   const short = sha.slice(0, 12);
@@ -111,12 +112,15 @@ export async function waitForCheck({
   let seenAt = null; // the first poll that saw the run, queued or running
   let runningAt = null; // the first poll that saw it in progress
   let queueReported = null; // the queue time last reported, in minutes
+  let answering = true;
   for (;;) {
     let run = null;
     try {
       run = await latestRun({ slug, sha, name, token, fetchFn, newerThan });
+      answering = true;
     } catch (error) {
       if (/A full commit SHA/.test(error.message)) throw error;
+      answering = false;
       log(`(GitHub not answering: ${error.message}; trying again)`);
     }
     const at = now();
@@ -142,15 +146,18 @@ export async function waitForCheck({
     }
     if (seen && runningAt === null) {
       const queued = (at - seenAt) / 60_000;
+      if (queued > queueCapMinutes) {
+        throw new CheckTimeout(`"${name}" on ${short} still shows no start or result after ${Math.floor(queued)} min${answering ? '' : ' (GitHub is not answering)'}; Google Cloud expires a build queued 3 hours (queueTtl in cloudbuild/*.yaml), so it is no longer waiting in the queue: ${seen.details_url}`, seen);
+      }
       if (queued > (queueReported === null ? queueMinutes : queueReported + 30)) {
         queueReported = queued;
-        log(`"${name}" on ${short} has waited ${Math.floor(queued)} min in Google Cloud's queue behind other builds (two check builds run at a time); still waiting for it: ${seen.details_url}. Google Cloud expires a build queued 3 hours (queueTtl in cloudbuild/*.yaml), which ends this wait.`);
+        log(`"${name}" on ${short} has waited ${Math.floor(queued)} min in Google Cloud's queue behind other builds (two check builds run at a time); still waiting for it: ${seen.details_url}. Google Cloud expires a build queued 3 hours (queueTtl in cloudbuild/*.yaml); this wait stops at ${queueCapMinutes} min.`);
       }
     }
     if (at - lastLog > 60_000) {
       lastLog = at;
       const state = !seen ? 'not started yet' : runningAt === null ? `queued ${min(at - seenAt)} min` : `running ${min(at - runningAt)} min`;
-      log(`Waiting for ${name} on ${short} (${min(at - started)} min; ${state})...`);
+      log(`Waiting for ${name} on ${short} (${min(at - started)} min; ${state}${answering ? '' : '; GitHub not answering'})...`);
     }
     await wait(pollSeconds * 1000);
   }

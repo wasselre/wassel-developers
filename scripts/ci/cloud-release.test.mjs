@@ -233,6 +233,30 @@ describe('GitHub check results', () => {
     expect(clock / 60_000).toBeLessThan(91);
   });
 
+  it('stops at the queue cap, past Google Cloud\'s 3-hour queue expiry, even when GitHub shows no result or stops answering', async () => {
+    // GitHub keeps showing it queued (an expired build never reported): reported at 120/150/180 min, stopped past 200.
+    let clock = 0;
+    const logs = [];
+    const forever = timeline(Infinity, null);
+    const error = await waitForCheck({ cwd: '.', sha: SHA, name: CHECKS, token: 't', slug: 'o/r', log: (line) => logs.push(line), fetchFn: async () => response(200, forever(clock / 60_000)), now: () => clock, wait: async (ms) => { clock += ms; } }).then(() => null, (thrown) => thrown);
+    expect(error).toBeInstanceOf(CheckTimeout);
+    expect(error.message).toMatch(/still shows no start or result after 200 min; Google Cloud expires a build queued 3 hours/);
+    expect(error.run.status).toBe('queued');
+    expect(clock / 60_000).toBeGreaterThan(200);
+    expect(clock / 60_000).toBeLessThan(201);
+    expect(logs.filter((line) => line.includes("in Google Cloud's queue behind other builds")).map((line) => line.match(/waited (\d+) min/)[1])).toEqual(['120', '150', '180']);
+
+    // Seen queued once, then GitHub fails on every poll: still bounded by the same cap, and the log says why.
+    clock = 0;
+    logs.length = 0;
+    let polls = 0;
+    const failing = async () => { polls += 1; return polls === 1 ? response(200, forever(0)) : response(502, {}); };
+    const silent = await waitForCheck({ cwd: '.', sha: SHA, name: CHECKS, token: 't', slug: 'o/r', log: (line) => logs.push(line), fetchFn: failing, now: () => clock, wait: async (ms) => { clock += ms; } }).then(() => null, (thrown) => thrown);
+    expect(silent).toBeInstanceOf(CheckTimeout);
+    expect(silent.message).toMatch(/after 200 min \(GitHub is not answering\)/);
+    expect(logs.some((line) => /\(10 min; queued 10 min; GitHub not answering\)/.test(line))).toBe(true);
+  });
+
   // Both full checks (verify + screens part 1, and screens part 2) report on the commit.
   const both = (fields = {}, more = {}) => [run({ ...fields }), run({ id: (fields.id ?? 1) + 100, name: SCREENS, ...fields, ...more })];
 
@@ -312,6 +336,20 @@ describe('GitHub check results', () => {
     expect(pushes).toEqual([`push --no-progress origin ${SHA}:refs/heads/${branch}`, `push --no-progress origin --delete refs/heads/${branch}`]);
     expect(logs.some((line) => line.startsWith(`Left the cloud builds of ${branch} running (only the wait stopped)`))).toBe(true);
     expect(logs.some((line) => line.startsWith('Cancelling'))).toBe(false);
+  });
+
+  it('still cancels when no build appeared in time: a late one would only run unread', async () => {
+    const pushes = [];
+    const git = (...args) => { pushes.push(args.join(' ')); return { status: 0, stdout: '', stderr: '' }; };
+    const cancels = [];
+    let clock = 0;
+    const branch = `fullcheck/claude-${SHA.slice(0, 12)}-def456`;
+    const started = await startCloudCheck({ root: '.', head: SHA, agent: 'claude', scope: 'full', log: () => {}, deps: { token: 't', slug: 'o/r', git, suffix: 'def456', cancel: (b) => { cancels.push(b); return { cancelled: [], error: null }; }, fetchFn: async () => response(200, { check_runs: [] }), now: () => clock, wait: async (ms) => { clock += ms; } } });
+    const error = await started.wait().then(() => null, (thrown) => thrown);
+    expect(error).toBeInstanceOf(CheckTimeout);
+    expect(error.run).toBe(null);
+    expect(cancels).toEqual([branch]);
+    expect(pushes.at(-1)).toBe(`push --no-progress origin --delete refs/heads/${branch}`);
   });
 
   it('cancels nothing once both results are in, and says so when it cannot cancel', async () => {

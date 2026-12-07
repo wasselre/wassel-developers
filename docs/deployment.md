@@ -127,10 +127,13 @@ me-central2, as the service account `checks` (writes its build logs, nothing els
   may wait in Google Cloud's queue. GitHub shows it "queued", with a start time that is when it was queued. The wait
   (`waitForCheck`, `scripts/ci/github.mjs`) counts its time limit (50 min for checks, 15 min for the test company's
   apply) only from when the build is seen running. A queue is waited for: past 2 hours it is reported, again every 30
-  min, and the check builds and the apply may queue 3 hours before Google Cloud expires them (`queueTtl` in
-  `cloudbuild/checks.yaml`, `screens.yaml`, `chain-test.yaml`; Google's default is 1 hour), which ends the wait. A time limit stops only the wait, never the builds:
-  they finish and their result lands on the commit, where running the same command again on that commit uses it.
-  Local checks failing or Ctrl-C still cancel the branch's builds.
+  min. The check builds and the apply may queue 3 hours before Google Cloud expires them (`queueTtl` in
+  `cloudbuild/checks.yaml`, `screens.yaml`, `chain-test.yaml`; Google's default is 1 hour), and the wait stops at 200
+  min of queue, when the build can no longer be waiting. A time limit on a build GitHub shows stops only the wait, not
+  the build: it finishes and its result lands on the commit. Running the same command again uses that result when the
+  commit is unchanged (main has not moved, or gained only documentation). Local checks failing, Ctrl-C, or no build
+  appearing in time still cancel the branch's builds. A process killed outright leaves its builds queued (up to 3
+  hours) and then run unread, about $1.40 per machine: cancel them with `gcloud builds cancel`.
 - **Reading a failure:** the GitHub check links to the build; `gcloud builds list --region=me-central2
   --project=wassel-ksa-shared` and `gcloud logging read 'resource.type="build" AND resource.labels.build_id="<id>"'
   --project=wassel-ksa-shared --order=asc --format='value(textPayload)'` show its log.

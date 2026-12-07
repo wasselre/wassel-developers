@@ -11,9 +11,9 @@
  * It pushes the commit to that temporary branch, waits for both results on exactly that commit, then deletes the
  * branch (the results stay on the commit). Stopped before both results are in (local checks failed, Ctrl-C), it also
  * cancels the branch's own builds still queued or running, so a dropped run does not hold the region's build CPUs ahead
- * of everyone else's (cancelBuilds; best effort). A time limit of the wait (CheckTimeout) never cancels them: they are
- * queued or still running, Google Cloud ends them at its own limits, and their result lands on the commit, where a run
- * on the same commit uses it. Results that already exist for the commit are reused: a pass counts, a
+ * of everyone else's (cancelBuilds; best effort). A time limit of the wait on a run GitHub shows (CheckTimeout with a
+ * run) does not cancel them: they are queued or still running, Google Cloud ends them at its own limits, and their
+ * result lands on the commit, where a run on the same commit uses it. Results that already exist for the commit are reused: a pass counts, a
  * failure stops, unless `recheck` asks for new runs of failed ones (a result that depends on the date or on timing); a
  * run still going is waited for. Both must pass. A failure is reported with the end of its build's log.
  */
@@ -168,7 +168,9 @@ export async function startCloudCheck({ root, head, agent, scope, recheck = fals
         settled = true;
         return report(runs);
       } catch (error) {
-        if (error instanceof CheckTimeout) leftRunning = true;
+        // A timeout with a run (queued or running) leaves its builds; with none (no build appeared in time), a late
+        // build would run unread, so it is cancelled as before.
+        if (error instanceof CheckTimeout && error.run) leftRunning = true;
         throw error;
       } finally { cleanup(); }
     },

@@ -11,7 +11,7 @@ import {PageTop} from '@/components/ui/standard/PageTop';
 import {Button} from '@/components/ui/standard/Button';
 import {DataList,type DataSort,type DataColumn} from '@/components/ui/standard/DataList';
 import {ListControls} from '@/components/ui/standard/ListControls';
-import {StatusChip,type StatusTone} from '@/components/ui/standard/Chips';
+import type {StatusTone} from '@/components/ui/standard/Chips';
 import {StageStrip,type StageStripStep} from '@/components/ui/standard/StageBar';
 import {KeyFigures,type KeyFigureItem} from '@/components/ui/standard/KeyFigure';
 import {ShortList} from '@/components/ui/standard/ShortList';
@@ -144,7 +144,7 @@ export function AgreementRecord({id,onClose,onChanged,onUnavailable}:{onUnavaila
   {key:'legal',name:stage.steps[1]!,status:stage.caption,action:actions(sendButton,...withdrawButtons)},
   {key:'active',name:stage.steps[2]!,action:status==='active'?actions(termsButton):undefined},
   {key:'ended',name:stage.steps[3]!,action:actions(endButton)}]:[];
- // A cancelled draft has no stages box: its chip says where it stands, and any action left stays under the next step.
+ // A cancelled draft has no stages box: the header's status tag says where it stands, and any action left stays under the next step.
  const loose=stage?.chip?actions(sendButton,...withdrawButtons,termsButton,cancelButton,endButton):undefined;
  const units=((row?.units as Row[]|undefined)??[]).map((unit):Row&{id:string}=>({...unit,id:String(unit.id)})),terms=((row?.terms as Row[]|undefined)??[]).map((term):Row&{id:string}=>({...term,id:String(term.id)})),handoffs=!!review.data?.handoffs.length;
  const fee=(term:Row)=>word(FEE_BASIS,String(term.fee_basis),isAr)+(term.fee_percent!==null&&term.fee_percent!==undefined?' '+percent(term.fee_percent,isAr):term.fee_fixed!==null&&term.fee_fixed!==undefined?' '+sar(term.fee_fixed,isAr):'');
@@ -157,11 +157,12 @@ export function AgreementRecord({id,onClose,onChanged,onUnavailable}:{onUnavaila
   {key:'ends',label:t('تنتهي','Ends'),...(row.ends_on?dayFigure(row.ends_on,language):{value:t('مفتوحة','Open-ended')})},
   {key:'fee',label:t('الأتعاب الآن','Fee now'),value:inForce?fee(inForce):undefined,hint:inForce?(inForce.vat_percent===null?t('الضريبة غير محددة','VAT not set'):t('الضريبة','VAT')+' '+percent(inForce.vat_percent,isAr)):notInForce,kind:'text'},
   {key:'authority',label:t('تفويض المكتب الآن','Office authority now'),value:inForce?(powers.length?powers.join(' · '):t('لا تفويض','None')):undefined,hint:inForce?t('من شروط','Terms of')+' '+dayText(inForce.effective_from,language):notInForce,kind:'text'}]:[];
- return <TaskPage title={row?String(row.number):t('الاتفاقية','Agreement')} onClose={onClose} primary={main}>
+ // P13.S1.1/S1.5 (TaskPage header row): the kind beside the number and the agreement's status as its tag; the version stays in the details card.
+ return <TaskPage title={row?String(row.number):t('الاتفاقية','Agreement')} kind={t('اتفاقية إدارة','Management agreement')} tags={row?[{key:'status',label:word(AGREEMENT_STATUS,status,isAr),tone:agreementTone(row.status)}]:[]} onClose={onClose} primary={main}>
  <div className="pm-standard"><ReadState read={readView}>{row&&<div className="pm-record">{pendingTerms&&<Button tone="secondary" onClick={()=>{capture();setTask('terms');}}>{t('التحقق من الشروط السابقة','Check the earlier terms')}</Button>}{pendingActions.map(([action,target])=><Button key={action+':'+target} tone="secondary" onClick={()=>open(action as AgreementAction,t('التحقق من الإجراء السابق','Check the earlier action'),target||undefined)}>{t('التحقق من الإجراء السابق','Check the earlier action')}</Button>)}
  <KeyFigures label={t('أرقام الاتفاقية','Agreement figures')} items={figures}/>
  <div className="pm-record__cols"><div className="pm-record__col">
- {next&&<section className="pm-standard__card pm-standard__card--next" aria-labelledby={'pm-agreement-next-'+id}><div className="pm-standard__head"><h2 id={'pm-agreement-next-'+id}>{t('الخطوة التالية','Next step')}</h2>{stage?.chip&&<StatusChip tone={agreementTone(row.status)}>{word(AGREEMENT_STATUS,status,isAr)}</StatusChip>}{refresh}</div><p className="pm-standard__next-title">{next.title}</p><p className="pm-standard__next-why">{next.why}</p>
+ {next&&<section className="pm-standard__card pm-standard__card--next" aria-labelledby={'pm-agreement-next-'+id}><div className="pm-standard__head"><h2 id={'pm-agreement-next-'+id}>{t('الخطوة التالية','Next step')}</h2>{refresh}</div><p className="pm-standard__next-title">{next.title}</p><p className="pm-standard__next-why">{next.why}</p>
   {stages.length?<StageStrip compact label={t('مراحل الاتفاقية','Agreement stages')} steps={stages} current={stage!.current}/>:loose}</section>}
  <PmCard title={t('الشروط','Terms')}><DataList<Row & {id:string}> {...lists('terms')} onOpen={term=>{capture();setTermView(term);}} rows={terms} columns={([
  {key:'effective_from',label:t('تبدأ من','Starting'),kind:'date',primary:true,phone:'title'},

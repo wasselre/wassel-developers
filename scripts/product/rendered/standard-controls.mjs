@@ -720,8 +720,8 @@ async function checkLongRow(browser, width, height, lang) {
 
 // ---- Figures (P13) --------------------------------------------------------------------------------------------------
 const FIGURE_WORDS = {
-  ar: { switch: 'عرض الأملاك', units: 'كل الوحدات', buildings: 'المباني', unitFigures: 'أرقام الوحدات', buildingFigures: 'أرقام المباني', late: 'متأخرة (ريال)', due: 'مستحقة', visit: 'لديه زيارة', clearAll: 'مسح الكل', menu: 'إجراءات أخرى', next: 'ArrowLeft', previous: 'ArrowRight' },
-  en: { switch: 'Property view', units: 'All units', buildings: 'Buildings', unitFigures: 'Unit figures', buildingFigures: 'Building figures', late: 'Late (SAR)', due: 'Due', visit: 'Has a visit', clearAll: 'Clear all', menu: 'More actions', next: 'ArrowRight', previous: 'ArrowLeft' },
+  ar: { switch: 'عرض الأملاك', unitsFigure: 'الوحدات', units: 'كل الوحدات', buildings: 'المباني', unitFigures: 'أرقام الوحدات', buildingFigures: 'أرقام المباني', late: 'متأخرة (ريال)', due: 'مستحقة', visit: 'لديه زيارة', clearAll: 'مسح الكل', menu: 'إجراءات أخرى', next: 'ArrowLeft', previous: 'ArrowRight' },
+  en: { switch: 'Property view', unitsFigure: 'Units', units: 'All units', buildings: 'Buildings', unitFigures: 'Unit figures', buildingFigures: 'Building figures', late: 'Late (SAR)', due: 'Due', visit: 'Has a visit', clearAll: 'Clear all', menu: 'More actions', next: 'ArrowRight', previous: 'ArrowLeft' },
 };
 const DANGER = 'rgb(142, 47, 34)';
 
@@ -732,11 +732,15 @@ function figureBoxes(page, name) {
     if (!group) return null;
     const boxes = [...group.querySelectorAll('.standard-key-figure')];
     return {
+      width: group.getBoundingClientRect().width,
       boxes: boxes.map((box) => {
         const rect = box.getBoundingClientRect();
         return {
           tag: box.tagName.toLowerCase(),
           pressed: box.getAttribute('aria-pressed'),
+          opens: box.classList.contains('standard-key-figure--open'),
+          chevron: Boolean(box.querySelector('.standard-key-figure__chevron')),
+          width: rect.width,
           top: Math.round(rect.top),
           height: rect.height,
           cut: [...box.querySelectorAll('.standard-key-figure__label, .standard-key-figure__value, .standard-key-figure__hint')]
@@ -754,6 +758,11 @@ function checkFigureLayout(label, figures, count, width, what) {
   for (const box of figures.boxes) {
     if (box.height > 88.5 || box.height < minimum) throw new Error(`${label}: a key-figure box should be ${minimum}–88px tall (P13.S3.2), one is ${box.height}px`);
     if (box.cut.length) throw new Error(`${label}: a key-figure box cuts its text: ${box.cut.join(' | ')}`);
+  }
+  // Four columns on a computer whatever the count (P13.S3.2, agreed with standard-controls 7 Dec 2026 after UI-SP-03):
+  // a group of fewer than four keeps a quarter's width, so one box alone never stretches across the page (P13.S4.2).
+  if (width >= 768 && figures.boxes.some((box) => box.width > figures.width / 4 + 1)) {
+    throw new Error(`${label}: ${what} boxes should keep a quarter of the row on a computer (P13.S3.2): ${figures.boxes.map((box) => Math.round(box.width)).join(', ')} of ${Math.round(figures.width)}`);
   }
   const rows = new Map();
   for (const box of figures.boxes) rows.set(box.top, (rows.get(box.top) ?? 0) + 1);
@@ -825,8 +834,12 @@ async function checkFigures(browser, width, height, lang) {
   }
   const plain = await figureBoxes(page, words.buildingFigures);
   checkFigureLayout(label, plain, 3, width, 'plain');
-  if (plain.boxes.some((item) => item.tag === 'button' || item.pressed !== null)) throw new Error(`${label}: boxes that do not filter should be plain, not buttons: ${JSON.stringify(plain.boxes)}`);
-  await page.getByRole('tab', { name: words.units }).click();
+  const [opener, ...still] = plain.boxes;
+  if (still.some((item) => item.tag === 'button' || item.pressed !== null || item.opens)) throw new Error(`${label}: boxes that do not filter should be plain, not buttons: ${JSON.stringify(plain.boxes)}`);
+  // Gap G1: a box counting another list's rows opens it, a button with a chevron, never pressed like a filter.
+  if (!opener.opens || !opener.chevron || !['button', 'a'].includes(opener.tag) || opener.pressed !== null) throw new Error(`${label}: «${words.unitsFigure}» should open its list with a chevron and never press: ${JSON.stringify(opener)}`);
+  await page.locator('.standard-key-figure--open', { hasText: words.unitsFigure }).click();
+  if (!(await selectedTab(page)).selected[0]?.startsWith(words.units)) throw new Error(`${label}: «${words.unitsFigure}» should open «${words.units}»`);
 
   // P13.S5.6: on a computer a typical P13 list's search, chips, «المزيد من التصفية» and count share one line,
   // with nothing on and with the count shown.
@@ -1351,7 +1364,7 @@ async function main() {
         await checkList(browser, width, height, lang);
         console.log(`ok list ${width}x${height} ${lang}: title, then ${width < 768 ? 'search over' : 'search opening the line of'} one «تصفية» row (views, separator, quick chips, more filters, the one count, shown only while filtering), a view looks like a chip; no chip offered twice; «مسح الكل» returns to the starting view; search keeps focus${width < 768 ? '; views past three under «المزيد»' : ''}`);
         await checkFigures(browser, width, height, lang);
-        console.log(`ok figures ${width}x${height} ${lang}: a compact view switch ${width < 768 ? 'in' : 'on the line of'} the title row, starting on buildings, run by arrows, Home and End; an empty actions menu draws nothing; key-figure boxes ≤ 88px, ${width < 768 ? 'two' : 'four'} to a row, text whole; as filters they press, leave the count to a counting box until a chip narrows further (an amount box shows it), never repeat as a chip, and clear with «مسح الكل»; plain boxes are not buttons`);
+        console.log(`ok figures ${width}x${height} ${lang}: a compact view switch ${width < 768 ? 'in' : 'on the line of'} the title row, starting on buildings, run by arrows, Home and End; an empty actions menu draws nothing; key-figure boxes ≤ 88px, ${width < 768 ? 'two' : 'four columns'} to a row, text whole; a box counting another list opens it with a chevron; as filters they press, leave the count to a counting box until a chip narrows further (an amount box shows it), never repeat as a chip, and clear with «مسح الكل»; plain boxes are not buttons`);
         const stages = await checkCards(browser, width, height, lang);
         console.log(`ok cards ${width}x${height} ${lang}: an ⓘ beside the title opens its explanation and returns focus; short lists show five ${width < 768 ? 44 : 40}px rows, «عرض المزيد» opens the rest in place, «عرض الكل (n)» opens the full list with the total once; empty cards are one quiet line with their action, a greyed one keeps its reason; the stages are one ${stages}px box, a row per stage with its action, the current one marked, greyed reasons and waits visible, every action label inside its button`);
         const row = await checkLongRow(browser, width, height, lang);

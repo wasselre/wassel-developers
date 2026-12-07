@@ -259,7 +259,8 @@ function FiguresView() {
             className="preview-controls__figures"
             label={t('أرقام المباني', 'Building figures')}
             items={[
-              { key: 'buildings', label: t('المباني', 'Buildings'), value: 6 },
+              // A box that counts another list's rows opens that list, with a chevron, and never filters (gap G1).
+              { key: 'units', label: t('الوحدات', 'Units'), value: 24, onOpen: () => setPlace('units'), openLabel: t('عرض كل الوحدات', 'Show all units') },
               { key: 'close', label: t('آخر إقفال', 'Last close'), value: t('30 نوفمبر', '30 Nov'), hint: t('من عام 2026', 'Of 2026') },
               { key: 'state', label: t('حالة الإقفال', 'Close'), value: t('بانتظار اعتماد المالك', 'Waiting for the owner') },
             ]}

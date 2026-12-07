@@ -314,6 +314,8 @@ describe('a person takes over', () => {
     const out = await deliverNext(c.chat);
     expect(out?.chat_wid).toBe(c.chat);
     expect(await service(() => call('app_wa_agent_delivery_ready', out!.id, out!.token))).toBe(false);
+    // A person's change is not a new message: the row is not quietly cancelled.
+    expect(await service(() => call('app_wa_agent_delivery_supersede', out!.id, out!.token))).toBe(false);
   });
   it('sends it to the person the manager named', async () => {
     await policy({ handover: { triggers: ['person_ask', 'complaint'], budget_line: 0, recipient: 'person', recipient_user_id: PEOPLE.manager } });
@@ -328,6 +330,68 @@ describe('a person takes over', () => {
     expect(await statusOf(c.chat)).toBe('human');
     expect(await scalar(`select count(*)::int from records where data->>'client_id'=$1 and data->>'assistant_handover_reason' is not null`, [c.client])).toBe(0);
     expect(await scalar(`select count(*)::int from app_wa_agent_review where chat_wid=$1`, [c.chat])).toBe(0);
+  });
+});
+
+describe('what holds a prepared reply', () => {
+  // What each message in or out stamps on the client (the client history leaves these keys out).
+  const bookkeeping = (client: string) => q(`update records set data=data||jsonb_build_object('last_activity_at',clock_timestamp()::text,'next_action_type','reply','next_action_due_at',clock_timestamp()::text,'lifecycle_health','active') where id=$1`, [client]);
+  const ready = (out: { id: string; token: string }) => service(() => call('app_wa_agent_delivery_ready', out.id, out.token));
+  it('sends the whole package although sending its first row stamped the client', async () => {
+    const c = await customer();
+    await turn(c, plan({ opening: 'Hello!', reply: 'Here is the answer.' }));
+    expect((await pending(c.chat)).map((r) => r.sequence)).toEqual([0, 1]);
+    const first = await deliverNext(c.chat);
+    expect(await ready(first!)).toBe(true);
+    await service(() => call('app_wa_agent_delivery_finish', first!.id, first!.token, 'wid-opening', false));
+    await c.message('out', 'Hello!', 'ai');
+    await bookkeeping(c.client);
+    const second = await deliverNext(c.chat);
+    expect(second?.chat_wid).toBe(c.chat);
+    expect(await ready(second!)).toBe(true);
+  });
+  it('sends a reply after bookkeeping between its claim and its send', async () => {
+    const c = await customer();
+    await turn(c);
+    const out = await deliverNext(c.chat);
+    await bookkeeping(c.client);
+    expect(await ready(out!)).toBe(true);
+  });
+  it('leaves a reply the customer wrote past before it went to the newer turn, failing nothing', async () => {
+    const c = await customer();
+    await turn(c);
+    const out = await deliverNext(c.chat);
+    // The customer writes again between the claim and the send.
+    expect(await enqueue(await c.message('in', 'One more thing'))).toMatchObject({ queued: true });
+    await bookkeeping(c.client);
+    expect(await ready(out!)).toBe(false);
+    expect(await service(() => call('app_wa_agent_delivery_supersede', out!.id, out!.token))).toBe(true);
+    expect((await pending(c.chat)).map((r) => r.status)).toEqual(['cancelled']);
+    // The newer turn is answered and delivered.
+    await commit(await claim(c.chat), plan({ reply: 'About that other thing.' }));
+    const next = await deliverNext(c.chat);
+    expect(next?.chat_wid).toBe(c.chat);
+    expect(await ready(next!)).toBe(true);
+  });
+  it('drops a reply the customer wrote past before it was claimed, and answers the new message', async () => {
+    const c = await customer();
+    await turn(c);
+    await enqueue(await c.message('in', 'Actually, a question'));
+    await bookkeeping(c.client);
+    expect(await deliverNext(c.chat)).toBeNull();
+    expect((await pending(c.chat)).map((r) => r.status)).toEqual(['cancelled']);
+    await commit(await claim(c.chat), plan({ reply: 'Sure.' }));
+    const next = await deliverNext(c.chat);
+    expect(await ready(next!)).toBe(true);
+  });
+  it('still holds a reply when a person changes the client\'s name, stage or preferences', async () => {
+    for (const change of [{ client_name: 'Renamed by a person' }, { client_stage: 'visit' }, { budget: 900000 }]) {
+      const c = await customer({ owner: PEOPLE.agent });
+      await turn(c);
+      const out = await deliverNext(c.chat);
+      await q(`update records set data=data||$2::jsonb where id=$1`, [c.client, JSON.stringify(change)]);
+      expect(await ready(out!)).toBe(false);
+    }
   });
 });
 

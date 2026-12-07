@@ -157,6 +157,10 @@ export async function deliverAgentOnce(svc: SupabaseClient): Promise<{
             const why = await deliveryBlockReason(svc, o);
             if (why && DELIVERY_WAIT_REASONS.has(why))
                 return await waitForLine(why);
+            // The chat moved on (a new customer message): the reply is stale, not broken. Cancelled
+            // with the rest of its package; the newer turn answers. Anything else still fails.
+            if (await rpc<boolean>(svc, 'app_wa_agent_delivery_supersede', { p_id: o.id, p_token: o.token }))
+                return { sent: false, reason: 'superseded' };
             throw new Error('Delivery paused before dispatch');
         }
         dispatched = true;

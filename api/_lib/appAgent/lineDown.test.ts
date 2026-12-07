@@ -94,6 +94,13 @@ describe('a delivery on a dead line', () => {
     await expect(deliverAgentOnce(db.svc)).resolves.toEqual({ sent: false, reason: 'pre_send_failed' });
     expect(db.names()).not.toContain('app_wa_agent_delivery_release');
   });
+  it('cancels a reply the chat moved past instead of failing it', async () => {
+    const db = database({ app_wa_agent_delivery_ready: false, app_whatsapp_line_down_state: null, app_wa_agent_block: null, app_wa_agent_delivery_supersede: true });
+    await expect(deliverAgentOnce(db.svc)).resolves.toEqual({ sent: false, reason: 'superseded' });
+    expect(db.args('app_wa_agent_delivery_supersede')).toEqual({ p_id: 'o1', p_token: 't1' });
+    expect(db.names()).not.toContain('app_wa_agent_delivery_finish');
+    expect(f.sendOnLine).not.toHaveBeenCalled();
+  });
   it('fails as before where the public block check is not installed yet', async () => {
     const db = database({ app_wa_agent_delivery_ready: false, app_whatsapp_line_down_state: null });
     const rpc = db.svc.rpc as unknown as ReturnType<typeof vi.fn>;

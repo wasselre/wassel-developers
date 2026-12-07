@@ -268,9 +268,17 @@ async function checkList(page, origin, width, lang) {
   if (lastLate !== 3) throw new Error(`${label}: ${lastLate} units marked as needing attention, expected 3`);
   const basics = await checkBasics(page, label, width, 1);
   if (!ar) {
-    for (const text of ['Properties', 'All units', 'Vacant', 'Search the units', 'Add a building', 'Refresh', 'Occupancy unknown', 'Needs inspection · 2']) {
+    // On a phone the secondary action and refresh sit in the bottom bar's «More actions» sheet (P13.S9.2): open it to read them.
+    if (phone) {
+      await page.locator('.pm-props__phone-bar .standard-actions-menu__trigger').click();
+      await page.getByRole('menu', { name: 'More actions' }).waitFor({ state: 'visible' });
+    }
+    for (const text of ['Properties', 'All units', 'Vacant', 'Search the units', 'Add a building', 'Occupancy unknown', 'Needs inspection · 2']) {
       if (!(await page.locator('body').textContent()).includes(text)) throw new Error(`${label}: English is missing «${text}»`);
     }
+    // Refresh is a quiet icon button on a computer (P13.S1) and a menu item on a phone: named either way.
+    if (!(await page.getByRole(phone ? 'menuitem' : 'button', { name: 'Refresh', exact: true }).count())) throw new Error(`${label}: English is missing «Refresh»`);
+    if (phone) await page.keyboard.press('Escape');
     console.log(`ok ${label}: English, LTR, ${basics}`);
     return;
   }
@@ -302,14 +310,18 @@ async function checkList(page, origin, width, lang) {
   await page.waitForFunction(() => document.querySelectorAll('.standard-data-list__row-open, .standard-data-list__card-open').length === 1, null, { timeout: 10000 });
   const lastFilters = await page.evaluate(() => window.propertyPreview.asked.portfolio.at(-1));
   if (lastFilters.q !== 'تجريبية 9' || lastFilters.occupancy !== 'vacant' || lastFilters.marketing !== 'approved') throw new Error(`${label}: the database was asked ${JSON.stringify(lastFilters)}`);
-  // UI-PROP-3: the title keeps the whole count while filtered.
-  if (!(await page.locator('h1').textContent()).includes('5')) throw new Error(`${label}: the title count follows the filter`);
+  // UI-PROP-3: the whole count stays put while filtered; under L1.1/P13.S2.2 it lives on the «كل الوحدات» view, not the title.
+  if (!(await page.locator('.standard-list-controls__view', { hasText: 'كل الوحدات' }).first().locator('.standard-list-controls__view-count').textContent())?.includes('5')) throw new Error(`${label}: the whole count follows the filter`);
+  if ((await page.locator('h1').textContent()).includes('5')) throw new Error(`${label}: the title repeats the count while filtered`);
 
   // F5: open the unit, then back keeps the view, chip and search.
   await page.locator('.standard-data-list__row-open, .standard-data-list__card-open').first().click();
   await page.waitForFunction(() => new URLSearchParams(window.location.search).get('unit') === 'u5');
   await page.locator('#pm-unit-next').waitFor({ state: 'visible' });
-  if ((await page.locator('h1').textContent()).trim() !== 'وحدة تجريبية 9') throw new Error(`${label}: the unit page's title is «${await page.locator('h1').textContent()}»`);
+  // P13.S1.5: on a computer the record's kind sits quietly beside its name («وحدة»); the name itself is the title.
+  const unitTitle = await page.locator('h1').evaluate((h) => { const c = h.cloneNode(true); c.querySelector('.pm-props__kind')?.remove(); return c.textContent.trim(); });
+  if (unitTitle !== 'وحدة تجريبية 9') throw new Error(`${label}: the unit page's title is «${await page.locator('h1').textContent()}»`);
+  if (!phone && (await page.locator('h1 .pm-props__kind').textContent())?.trim() !== 'وحدة') throw new Error(`${label}: the unit's kind is not beside its name`);
   const keptList = async (how) => {
     await page.locator('.standard-data-list').waitFor({ state: 'visible' });
     if (await page.getByRole('searchbox', { name: 'بحث في الوحدات', exact: true }).inputValue() !== 'تجريبية 9') throw new Error(`${label}: ${how} lost the search`);
@@ -359,9 +371,17 @@ async function checkRecord(page, origin, width) {
   // blocks «جاهزة» and links to Leasing, with no main button.
   await open(page, origin, width, '?unit=u1');
   await card(page, 'pm-unit-next').waitFor({ state: 'visible' });
-  const order = await page.evaluate(() => ['h1', '#pm-unit-next', '#pm-unit-details', '#pm-unit-charge', '#pm-unit-state', '#pm-unit-owners', '#pm-unit-history']
-    .map((selector) => document.querySelector(selector)?.getBoundingClientRect().top ?? -1));
-  if (order.some((top) => top < 0) || order.some((top, i) => i > 0 && top < order[i - 1])) throw new Error(`${label}: L2 order is wrong: ${order.join(', ')}`);
+  // P13 K2 (owner, 7 Dec 2026): the next step, then the state, then the details; who is in charge joined the details
+  // (P13.S2.2, said once), so it has no card of its own.
+  // On a computer the page has two columns: the work (next step, state) and the side (details, owners, history).
+  const columns = phone ? [['h1', '#pm-unit-next', '#pm-unit-state', '#pm-unit-details', '#pm-unit-owners', '#pm-unit-history']]
+    : [['h1', '#pm-unit-next', '#pm-unit-state'], ['h1', '#pm-unit-details', '#pm-unit-owners', '#pm-unit-history']];
+  for (const column of columns) {
+    const order = await page.evaluate((list) => list.map((selector) => document.querySelector(selector)?.getBoundingClientRect().top ?? -1), column);
+    if (order.some((top) => top < 0) || order.some((top, i) => i > 0 && top < order[i - 1])) throw new Error(`${label}: L2 order is wrong: ${column.join(' ')} → ${order.join(', ')}`);
+  }
+  if (!phone && !(await page.locator('.pm-props__side #pm-unit-details').count())) throw new Error(`${label}: the details are not in the side column`);
+  if (!(await page.locator('section[aria-labelledby="pm-unit-details"]').textContent()).includes('المسؤول')) throw new Error(`${label}: the details do not say who is in charge`);
   const nextText = await card(page, 'pm-unit-next').textContent();
   if (!nextText.includes('ما يمنع الجاهزية') || !nextText.includes('خروج المستأجر لم يُسجّل')) throw new Error(`${label}: u1's next step does not say what blocks it: «${nextText}»`);
   if (await page.getByRole('button', { name: 'تسجيلها جاهزة', exact: true }).count()) throw new Error(`${label}: u1 still offers «تسجيلها جاهزة»`);
@@ -424,9 +444,12 @@ async function checkRecord(page, origin, width) {
   await sheet.waitFor({ state: 'detached' });
   const sets = (await asked(page)).filter((a) => a.action === 'state_set').map((a) => `${a.payload.field}=${a.payload.value}`);
   if (sets.join(',') !== 'occupancy=vacant,keys_with=office,readiness=ready') throw new Error(`${label}: the steps saved ${sets.join(',')}`);
-  // Only a holder of pm.agreements.manage is offered «اتفاقية جديدة» on a unit (5adb7b4a; pm-places.mjs covers it). This sample person only views agreements: the blocker is said, with no button.
+  // Approval's blocker is said. Since 5adb7b4a only someone who may create an agreement (pm.agreements.manage) gets
+  // «اتفاقية جديدة» (pm-places.mjs covers it); this preview grants pm.agreements.view only, so the step names the
+  // blocker with no button.
   await card(page, 'pm-unit-next').getByText('لا توجد اتفاقية إدارة سارية').waitFor({ state: 'visible' });
   if (await card(page, 'pm-unit-next').getByRole('button', { name: 'اتفاقية جديدة', exact: true }).count()) throw new Error(`${label}: «اتفاقية جديدة» is offered without pm.agreements.manage`);
+  if (await card(page, 'pm-unit-next').getByRole('button', { name: /اتفاقية|اتفاقيات/ }).count()) throw new Error(`${label}: someone without pm.agreements.manage is offered an agreement button`);
   if (!(await card(page, 'pm-unit-next').textContent()).includes('لا توجد اتفاقية إدارة سارية')) throw new Error(`${label}: approval's blocker is not said`);
   await checkBasics(page, `${label}-agreement`, width, 0);
 
@@ -1492,6 +1515,7 @@ async function main() {
       if(process.argv.includes('--agreements-decisions-only')){for(const lang of LANGS)await checkPmAgreementDecisions(page,server.origin,width,lang);continue;}
       if(process.argv.includes('--agreements-recovery-only')){for(const lang of LANGS)await checkPmAgreementRecovery(page,server.origin,width,lang);continue;}
       if(process.argv.includes('--settings-only')){for(const lang of LANGS){await checkPmInspection(page,server.origin,width,lang);await checkPmInspection(page,server.origin,width,lang,true);await checkPmInspectionPhoto(page,server.origin,width,lang);await checkPmInspectionAdverse(page,server.origin,width,lang);await checkPmSettings(page,server.origin,width,lang);await checkPmSettingsRecovery(page,server.origin,width,lang);await checkPmAgreements(page,server.origin,width,lang);await checkPmAgreementRecovery(page,server.origin,width,lang);await checkPmAgreementDecisions(page,server.origin,width,lang);await checkPmAgreementDecisionContext(page,server.origin,width,lang);await checkPmAgreementDecisionContext(page,server.origin,width,lang,true);await checkPmPeopleIdentity(page,server.origin,width,lang);await checkPmPeople(page,server.origin,width,lang);await checkPmPeopleRecovery(page,server.origin,width,lang);await checkPmPeopleAccessLoss(page,server.origin,width,lang,'identity');await checkPmPeopleAccessLoss(page,server.origin,width,lang,'record');await checkPmPeoplePagingLoss(page,server.origin,width,lang);await checkPmPeopleReceiptVisibility(page,server.origin,width,lang);}continue;}
+      if(process.argv.includes('--properties-only')){for(const lang of LANGS)await checkList(page,server.origin,width,lang);if(LANGS.includes('ar')){await checkRecord(page,server.origin,width);await checkForms(page,server.origin,width);for(const status of Object.keys(STATES))await checkStatus(page,server.origin,width,status);}continue;}
       if(process.argv.includes('--settings-recovery-only')){for(const lang of LANGS)await checkPmSettingsRecovery(page,server.origin,width,lang);continue;}
       for(const lang of LANGS){await checkPmPortalDepth(page,server.origin,width,lang);await checkPmPortalStates(page,server.origin,width,lang);await checkPmImportDepth(page,server.origin,width,lang);await checkPmEjarDepth(page,server.origin,width,lang);for(const mode of ['distinct','open','source','settings','record'])await checkPmEjarPolicy(page,server.origin,width,lang,mode);await checkPmTodayDepth(page,server.origin,width,lang);await checkPmMaintenanceDepth(page,server.origin,width,lang);await checkPmFinanceDepth(page,server.origin,width,lang);for(const mode of ['normal','transport','removed','view-denied','read-denied','late'])await checkPmPapers(page,server.origin,width,lang,mode);await checkPmPaperStates(page,server.origin,width,lang);await checkPmRentDepth(page,server.origin,width,lang);await checkPmLeasingDepth(page,server.origin,width,lang);}
       for(const lang of LANGS){await checkPmInspection(page,server.origin,width,lang);await checkPmInspection(page,server.origin,width,lang,true);await checkPmInspectionPhoto(page,server.origin,width,lang);await checkPmInspectionAdverse(page,server.origin,width,lang);await checkPmSettings(page,server.origin,width,lang);await checkPmSettingsRecovery(page,server.origin,width,lang);await checkPmAgreements(page,server.origin,width,lang);await checkPmAgreementRecovery(page,server.origin,width,lang);await checkPmAgreementDecisions(page,server.origin,width,lang);await checkPmAgreementDecisionContext(page,server.origin,width,lang);await checkPmAgreementDecisionContext(page,server.origin,width,lang,true);await checkPmPeopleIdentity(page,server.origin,width,lang);await checkPmPeople(page,server.origin,width,lang);await checkPmPeopleRecovery(page,server.origin,width,lang);await checkPmPeopleAccessLoss(page,server.origin,width,lang,'identity');await checkPmPeopleAccessLoss(page,server.origin,width,lang,'record');await checkPmPeoplePagingLoss(page,server.origin,width,lang);await checkPmPeopleReceiptVisibility(page,server.origin,width,lang);}

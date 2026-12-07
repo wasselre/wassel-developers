@@ -1,6 +1,6 @@
 import type { AgentContext, AgentPlan, Language } from '../../../src/lib/whatsappAgent/types.js';
 import { checkReply, groundedNumbers } from '../salesAgent/guard.js';
-import { AGENT_TOOLS, TurnTools } from './tools.js';
+import { AGENT_TOOLS, ToolHint, TurnTools } from './tools.js';
 import { appSystemPrompt } from './prompt.js';
 import { decideHandover } from './handover.js';
 import { EMPTY_COMPANY_PROFILE } from '../../../src/lib/companyProfile/format.js';
@@ -190,7 +190,7 @@ export async function planAgentTurn(ctx: AgentContext, generate: Generate, limit
                     catch (error) {
                         // Told to the model, which must carry on; the trace keeps the refusal.
                         console.warn('[appAgent] tool refused:', call.name, error instanceof Error ? error.message : String(error));
-                        result = { error: 'Tool rejected: invalid input, unavailable fact or outside approved scope. Use approved facts or ask the rep.' };
+                        result = { error: 'Tool rejected: invalid input, unavailable fact or outside approved scope. Use approved facts or ask the rep.', ...(error instanceof ToolHint ? { fix: error.message } : {}) };
                     }
                     trace.push({ tool: call.name, input: call.input, result });
                     results.push({ type: 'tool_result', tool_use_id: call.id, content: JSON.stringify(result) });

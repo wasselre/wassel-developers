@@ -6,6 +6,54 @@ export function fold(value: string): string {
     return value.replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[ًٌٍَُِّْـ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').trim().toLowerCase();
 }
 function type(value: string) { return normalizeUnitType(value) ?? fold(value); }
+
+// ---------------------------------------------------------------- project names
+// Customers write a project's name in Arabic or in Latin letters ("Tilal Al Saada 2" for تلال السعادة 2),
+// and the model sometimes sends both at once. Each name is compared as letters (folded Arabic) and as a
+// consonant outline both scripts share, so a transliteration finds the Arabic-only record.
+const AR_OUTLINE: Record<string, string> = {
+    'ب': 'b', 'ت': 't', 'ث': 't', 'ج': 'j', 'ح': 'h', 'خ': 'k', 'د': 'd', 'ذ': 'd', 'ر': 'r', 'ز': 'z', 'س': 's', 'ش': 's', 'ص': 's', 'ض': 'd',
+    'ط': 't', 'ظ': 'z', 'غ': 'j', 'ف': 'f', 'ق': 'k', 'ك': 'k', 'ل': 'l', 'م': 'm', 'ن': 'n', 'ه': 'h',
+};
+const ARABIC = /[؀-ۿ]/;
+const LATIN = /[A-Za-z]/;
+const digits = (s: string) => s.replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+const squeeze = (s: string) => s.replace(/(.)\1+/g, '$1');
+function arabicOutline(words: string[]): string {
+    return squeeze(words.map(w => digits(w).replace(/^ال(?=.{2,})/, '').split('').map(ch => /[0-9]/.test(ch) ? ch : AR_OUTLINE[ch] ?? '').join('')).join(''));
+}
+function latinOutline(words: string[]): string {
+    const ws = words.map(w => digits(w).toLowerCase().replace(/[^a-z0-9]/g, '')).filter(Boolean);
+    const kept = ws.filter((w, i) => !(w === 'al' || w === 'el'
+        // An article written as it sounds before a sun letter: "Ash Shuhada", "At Tilal".
+        || (/^[ae][a-z]{1,2}$/.test(w) && ws[i + 1]?.startsWith(w.slice(1, 2)) && w.length <= 3 && /^[ae](?:[tdszrnl]|sh|th)$/.test(w))));
+    return squeeze(kept.map(w => w.replace(/^(?:al|el)-?(?=[a-z]{3,})/, '').replace(/([aeiou])h$/, '$1')
+        .replace(/kh/g, 'k').replace(/sh/g, 's').replace(/th/g, 't').replace(/dh/g, 'd').replace(/gh/g, 'j').replace(/ph/g, 'f')
+        .replace(/q/g, 'k').replace(/c/g, 'k').replace(/g/g, 'j').replace(/x/g, 'ks').replace(/v/g, 'f').replace(/p/g, 'b')
+        .replace(/[aeiouyw']/g, '')).join(''));
+}
+/** A query as the parts a customer or the model may have joined: each run of one script, digits with the run before. */
+function queryParts(query: string): Array<{ arabic: boolean; words: string[] }> {
+    const parts: Array<{ arabic: boolean; words: string[] }> = [];
+    for (const word of query.split(/[\s/|,،\-–()]+/).filter(Boolean)) {
+        const script = ARABIC.test(word) ? true : LATIN.test(word) ? false : null;
+        const last = parts[parts.length - 1];
+        if (last && (script === null || script === last.arabic)) last.words.push(word);
+        else parts.push({ arabic: script ?? true, words: [word] });
+    }
+    return parts;
+}
+/** True when the customer's name for a project names this project. */
+export function projectNameMatches(query: string, name: string): boolean {
+    const nameWords = name.split(/\s+/).filter(Boolean);
+    const nameFolded = fold(name), nameOutline = arabicOutline(nameWords);
+    return queryParts(query).some(part => {
+        if (part.arabic && nameFolded.includes(fold(part.words.join(' '))) && fold(part.words.join(' ')).length >= 2) return true;
+        const outline = part.arabic ? arabicOutline(part.words) : latinOutline(part.words);
+        // A short outline would match too much: it must then be the whole name.
+        return outline.length >= 3 ? nameOutline.includes(outline) : outline.length > 0 && outline === nameOutline;
+    });
+}
 export function validateCriteria(input: Record<string, unknown>): SearchCriteria {
     const allowed = ['project_id', 'city', 'district', 'readiness', 'unit_type', 'bedrooms', 'budget_max', 'area_min', 'area_max', 'floor', 'floor_min', 'floor_max', 'features', 'profile_id', 'unit_code'];
     if (Object.keys(input).some(k => !allowed.includes(k)))

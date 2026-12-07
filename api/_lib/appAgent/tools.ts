@@ -1,5 +1,5 @@
 import type { AgentAction, AgentContext, SearchCriteria } from '../../../src/lib/whatsappAgent/types.js';
-import { fittingUnits, fold, searchCatalog, validateCriteria, profileCriteria } from './catalog.js';
+import { fittingUnits, fold, projectNameMatches, searchCatalog, validateCriteria, profileCriteria } from './catalog.js';
 import { customerSaidIt, decideHandover } from './handover.js';
 import { DEFAULT_ASSISTANT_SETTINGS, type HandoverTrigger } from '../../../src/lib/whatsappAgent/settings.js';
 import { offsetText, visitTimezone } from '../../../src/lib/whatsappAgent/rules.js';
@@ -32,6 +32,11 @@ function text(input: Record<string, unknown>, key: string, max = 1200): string {
         throw new Error(`Invalid ${key}`);
     return v.trim();
 }
+/** A refusal the model can act on: its message says what to send instead. Never customer text. */
+export class ToolHint extends Error {}
+const VISIT_WORDS = /زيار|موعد|زور|معاين|visit|viewing|appointment/i;
+/** How many of the latest messages may carry the visit the customer is agreeing to. */
+const VISIT_CONTEXT = 6;
 export class TurnTools {
     readonly actions: AgentAction[] = [];
     readonly facts: unknown[] = [];
@@ -70,8 +75,10 @@ export class TurnTools {
     }
     private evidence(input: Record<string, unknown>) {
         const e = text(input, 'customer_evidence');
-        if (!this.ctx.messages.some(m => m.role === 'customer' && m.text.includes(e)))
-            throw new Error('Customer evidence must quote this client history');
+        // One exact quote, or several from different messages joined by " / ".
+        const quotes = e.split(/\s+\/\s+/).map(q => q.trim()).filter(Boolean);
+        if (!quotes.length || !quotes.every(q => this.ctx.messages.some(m => m.role === 'customer' && m.text.includes(q))))
+            throw new ToolHint('customer_evidence must copy the customer\'s own words exactly: one message, or several joined by " / "');
         return e;
     }
     async execute(name: string, input: Record<string, unknown>): Promise<unknown> {
@@ -99,8 +106,8 @@ export class TurnTools {
             return visible;
         }
         if (name === 'find_project') {
-            const q = fold(text(input, 'name', 160));
-            const found = this.ctx.projects.filter(p => fold(p.name).includes(q));
+            const q = text(input, 'name', 160);
+            const found = this.ctx.projects.filter(p => projectNameMatches(q, p.name));
             const result = { matches: found.map(p => ({ id: p.id, name: p.name })), ambiguous: found.length > 1 };
             this.facts.push(result);
             return result;
@@ -163,14 +170,18 @@ export class TurnTools {
             const at = text(input, 'at', 40);
             // The company's visit time zone (rules), Riyadh unless it chose another.
             const zone = visitTimezone(this.ctx.rules);
-            if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00[+-]\d{2}:\d{2}$/.test(at) || !at.endsWith(offsetText(zone.offset_minutes)) || !Number.isFinite(Date.parse(at)))
-                throw new Error('Exact local date/time required');
+            const local = offsetText(zone.offset_minutes);
+            if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00[+-]\d{2}:\d{2}$/.test(at) || !at.endsWith(local) || !Number.isFinite(Date.parse(at)))
+                throw new ToolHint(`Exact local date/time required: at must be the agreed local time written as YYYY-MM-DDTHH:MM:00${local}, never UTC or another offset`);
             if (new Date(Date.parse(at) + zone.offset_minutes * 60 * 1000).toISOString().slice(0, 19) !== at.slice(0, 19))
-                throw new Error('Invalid calendar date');
-            if (!/زيار|موعد|زور|visit|viewing|appointment/i.test(evidence))
-                throw new Error('Visit intent required in customer evidence');
+                throw new ToolHint('Invalid calendar date');
+            // The visit may be what the conversation is about rather than in the quoted words: the customer
+            // answers "tomorrow at 5" to the assistant's own "which day suits you for the visit?".
+            const recent = this.ctx.messages.slice(-VISIT_CONTEXT);
+            if (!VISIT_WORDS.test(evidence) && !recent.some(m => (m.role === 'customer' || m.role === 'agent') && VISIT_WORDS.test(m.text)))
+                throw new ToolHint('Visit intent required: the customer has not asked for a visit in this conversation');
             if ((name === 'book_visit' && Date.parse(at) <= Date.parse(this.ctx.now)) || (name === 'record_visit' && Date.parse(at) > Date.parse(this.ctx.now)))
-                throw new Error('Invalid visit date');
+                throw new ToolHint(name === 'book_visit' ? 'Invalid visit date: a requested visit must be in the future' : 'Invalid visit date: a reported visit must be in the past');
             this.actions.push({ kind: name === 'book_visit' ? 'visit_request' : 'visit_report', project_id: p.id, at, customer_evidence: evidence });
             return { status: name === 'book_visit' ? 'request_only' : 'review_required', confirmed: false };
         }

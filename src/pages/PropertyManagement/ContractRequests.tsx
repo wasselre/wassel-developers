@@ -345,9 +345,8 @@ export function ContractRequestRecord({id,onClose,onChanged,onOpenAgreement}:{id
   {list(d.unit_counts).length>0&&<DataList<ListRow> {...lists('counts')} rows={list(d.unit_counts).map((c,index)=>({...c,id:text(c.key)||String(index)}))} empty={{text:''}} columns={[
    {key:'unit_type',label:t('أعداد الوحدات','Unit counts'),kind:'text',primary:true,phone:'title',value:c=>text(c.unit_type)||'—'},
    {key:'count',label:t('العدد','Count'),kind:'number',phone:'fact'},
-   {key:'area',label:t('المساحة م²','Area m²'),kind:'text',phone:'fact',value:c=>text(c.area_from)&&text(c.area_to)&&text(c.area_from)!==text(c.area_to)?text(c.area_from)+' – '+text(c.area_to):text(c.area_from)||text(c.area_to)||'—'},
-   {key:'building',label:t('المبنى','Building'),kind:'text',phone:'fact',value:c=>{const b=buildings.find(x=>x.key===c.building_key);return b?buildingName(b,isAr):'—';}},
-   {key:'notes',label:t('ملاحظات','Notes'),kind:'text',phone:false,value:c=>text(c.notes)||'—'}]}/>}
+   {key:'area',label:t('المساحة تقريباً م²','Area about m²'),kind:'text',phone:'fact',value:c=>text(c.area_from)&&text(c.area_to)&&text(c.area_from)!==text(c.area_to)?text(c.area_from)+' – '+text(c.area_to):text(c.area_from)||text(c.area_to)||'—'},
+   {key:'building',label:t('المبنى','Building'),kind:'text',phone:'fact',value:c=>{const b=buildings.find(x=>x.key===c.building_key);return b?buildingName(b,isAr):'—';}}]}/>}
   {(!list(d.unit_counts).length&&!list(d.existing_units).length||list(d.units).length>0)&&<DataList<ListRow> {...lists('units')} rows={list(d.units).map((u,index)=>({...u,id:text(u.key)||String(index)}))} empty={{text:t('لا وحدات في هذه النسخة؛ يحتاج الاعتماد وحدة واحدة على الأقل.','No units in this version; approval needs at least one.')}} columns={[
    {key:'label',label:t('الوحدة','Unit'),kind:'text',primary:true,phone:'title',value:u=>text(u.label)||'—'},
    {key:'building',label:t('المبنى','Building'),kind:'text',phone:'fact',value:u=>{const b=buildings.find(x=>x.key===u.building_key);return b?buildingName(b,isAr):t('بلا مبنى','No building');}},

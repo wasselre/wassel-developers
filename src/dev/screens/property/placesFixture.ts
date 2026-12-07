@@ -34,8 +34,9 @@ function chain(districtId: string): Row {
   return { country: short(country), region: short(region), city: short(city), district: short(district) };
 }
 const words = (value: string) => value.toLowerCase().replace(/^ال|\s+ال/g, ' ').trim();
-/** ?map=live or ?geo=real: the real bundle; otherwise the small sample the rendered checks use. */
-const real = () => typeof window !== 'undefined' && /[?&](map=live|geo=real)(&|$)/.test(window.location.search);
+/** ?map=live, ?geo=real or the workspace preview: the real bundle; otherwise the small sample the rendered checks use. */
+/** The whole-workspace preview (Saad's hand review) sets window.pmRealGeography: real places there by default. */
+const real = () => typeof window !== 'undefined' && ((window as unknown as { pmRealGeography?: boolean }).pmRealGeography === true || /[?&](map=live|geo=real)(&|$)/.test(window.location.search));
 export async function previewPlaces(filters: { level?: string; parent?: string; search?: string }): Promise<{ rows: Row[] }> {
   if (real()) return realPlaces(filters);
   if (filters.search) {
@@ -46,7 +47,7 @@ export async function previewPlaces(filters: { level?: string; parent?: string; 
     return { rows: [...districts, ...marks] };
   }
   const rows = (LEVEL[filters.level ?? 'country'] ?? []).filter((row) => !filters.parent || row.parent === filters.parent);
-  return { rows: rows.map((row) => ({ id: row.id, name_ar: row.name_ar, name_en: row.name_en })) };
+  return { rows: rows.map((row) => ({ id: row.id, name_ar: row.name_ar, name_en: row.name_en, ...('lat' in row ? { lat: row.lat, lng: row.lng } : {}) })) };
 }
 export async function previewPlaceAt(lat: number, lng: number): Promise<Row> {
   if (real()) return realPlaceAt(lat, lng);

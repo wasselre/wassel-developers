@@ -80,7 +80,7 @@ function PlaceCascade({id,value,onChange,disabled}:{id:string;value:PlaceDraft;o
     </nav>
     <div className="standard-search-picker__search">
      <Search className="standard-search-picker__search-icon" aria-hidden="true"/>
-     <input type="text" value={query} onChange={event=>setQuery(event.target.value)} autoComplete="off" data-picker-initial-focus aria-label={t('ابحث في','Search')+' '+t(...LEVEL_WORDS[level])} placeholder={t('ابحث في','Search')+' '+t(...LEVEL_WORDS[level])}/>
+     <input type="text" value={query} onChange={event=>setQuery(event.target.value)} onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();if(query.trim()&&shown[0])choose(shown[0]);}}} autoComplete="off" data-picker-initial-focus aria-label={t('ابحث في','Search')+' '+t(...LEVEL_WORDS[level])} placeholder={t('ابحث في','Search')+' '+t(...LEVEL_WORDS[level])}/>
      {query&&<IconButton label={t('مسح البحث','Clear search')} icon={<X/>} className="standard-search-picker__clear" onClick={()=>setQuery('')}/>}
     </div>
     {level!=='country'&&<Button tone="quiet" icon={<Back/>} onClick={()=>{setLevel(LEVELS[LEVELS.indexOf(level)-1]!);setQuery('');}}>{t('رجوع إلى','Back to')} {t(...LEVEL_WORDS[LEVELS[LEVELS.indexOf(level)-1]!])}</Button>}
@@ -103,9 +103,11 @@ function PlaceCascade({id,value,onChange,disabled}:{id:string;value:PlaceDraft;o
  * (src/lib/map/esriBasemap.ts; owner decision 6 Dec 2026). Without VITE_ARCGIS_API_KEY it reads Esri's public World
  * Street Map (Vector), which serves local previews. MapLibre loads only when the pop-up opens.
  */
-function MapCanvas({pin,onPick,mapRef}:{pin:{lat:number;lng:number}|null;onPick:(at:{lat:number;lng:number})=>void;mapRef:{current:MapLibreMap|null}}){
+function MapCanvas({pin,aim,onPick,mapRef}:{pin:{lat:number;lng:number}|null;/** Where to look when there is no pin yet: the district or city already chosen. */aim:{lat:number;lng:number;zoom:number}|null;onPick:(at:{lat:number;lng:number})=>void;mapRef:{current:MapLibreMap|null}}){
  const {t,language,isAr}=usePmText(),box=useRef<HTMLDivElement>(null),marker=useRef<MapLibreMarker|null>(null),lib=useRef<typeof import('@/lib/map/maplibre')|null>(null);
- const [state,setState]=useState<'loading'|'ready'|'failed'>('loading'),pickRef=useRef(onPick);pickRef.current=onPick;
+ const [state,setState]=useState<'loading'|'ready'|'failed'>('loading'),pickRef=useRef(onPick),aimRef=useRef(aim);pickRef.current=onPick;aimRef.current=aim;
+ // The chosen district or city arrived after the map was made: look there (Saad, 7 Dec 2026: Dammam opened on Riyadh).
+ useEffect(()=>{const map=mapRef.current;if(!map||pin||!aim)return;map.jumpTo({center:[aim.lng,aim.lat],zoom:aim.zoom});},[aim,state]);// eslint-disable-line react-hooks/exhaustive-deps
  useEffect(()=>{
   let cancelled=false,map:MapLibreMap|null=null;
   void (async()=>{
@@ -114,8 +116,8 @@ function MapCanvas({pin,onPick,mapRef}:{pin:{lat:number;lng:number}|null;onPick:
     const style=await esri.loadWasselStyle(language);
     if(cancelled||!box.current)return;
     lib.current=ml;
-    const start=pin??DEFAULT_MAP_CENTER;
-    map=new ml.Map({container:box.current,style,center:[start.lng,start.lat],zoom:pin?15:10,attributionControl:{compact:true,customAttribution:esri.ESRI_ATTRIBUTION},dragRotate:false,pitchWithRotate:false});
+    const start=pin??aimRef.current??DEFAULT_MAP_CENTER;
+    map=new ml.Map({container:box.current,style,center:[start.lng,start.lat],zoom:pin?15:aimRef.current?.zoom??10,attributionControl:{compact:true,customAttribution:esri.ESRI_ATTRIBUTION},dragRotate:false,pitchWithRotate:false});
     map.addControl(new ml.NavigationControl({showCompass:false}),isAr?'top-left':'top-right');
     map.on('click',event=>pickRef.current({lat:event.lngLat.lat,lng:event.lngLat.lng}));
     map.once('load',()=>{if(!cancelled)setState('ready');});
@@ -147,6 +149,18 @@ function MapPicker({value,onClose,onUse}:{value:PlaceDraft;onClose:()=>void;onUs
  const search=usePmLoad(client=>query.length>=2?client.places({search:query}):Promise.resolve(null),[query]);
  const results=((search.data?.rows??[]) as Row[]);
  const mapRef=useRef<MapLibreMap|null>(null);
+ // With no pin yet, open on the district (or city) already chosen in the location field, not on the default city.
+ const [aim,setAim]=useState<{lat:number;lng:number;zoom:number}|null>(null);
+ useEffect(()=>{
+  if(pin)return;
+  // The chosen level's list carries each place's centre (app_pm_places); look the chosen one up by id, not by name.
+  const want=value.district_id&&value.city_id?{id:value.district_id,level:'district',parent:value.city_id,zoom:14}:value.city_id&&value.region_id?{id:value.city_id,level:'city',parent:value.region_id,zoom:11}:null;
+  if(!want)return;
+  let off=false;
+  void api.places({level:want.level,parent:want.parent}).then(res=>{if(off)return;const row=((res?.rows??[]) as Row[]).find(r=>String(r.id)===want.id);const lat=Number(row?.lat),lng=Number(row?.lng);
+   if(row&&row.lat!=null&&Number.isFinite(lat)&&Number.isFinite(lng))setAim({lat,lng,zoom:want.zoom});}).catch(()=>undefined);
+  return()=>{off=true;};
+ },[]);// eslint-disable-line react-hooks/exhaustive-deps
  // The place under the pin: the district outline that holds it, and the nearest named road or landmark for the address.
  const lookUp=async(at:{lat:number;lng:number})=>{
   setPin(at);setLooking(true);setFailure('');
@@ -172,7 +186,7 @@ function MapPicker({value,onClose,onUse}:{value:PlaceDraft;onClose:()=>void;onUs
     </div>}
    </div>
    <div className="pm-map__canvas">
-    <MapCanvas pin={pin} onPick={at=>{void lookUp(at);}} mapRef={mapRef}/>
+    <MapCanvas pin={pin} aim={aim} onPick={at=>{void lookUp(at);}} mapRef={mapRef}/>
    </div>
    <div className="pm-map__chosen" aria-live="polite">
     <MapPin aria-hidden="true"/>

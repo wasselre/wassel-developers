@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {RENT_STATUSES,byUrgency,inBuildingAndOwner,rentByBuilding,rentByOwner,rentChipsOf,rentChipWords,rentStatusCounts,rentStatusFrom,rentStatusesOf,rulesFrom,urgencyGroup,urgencyReason,historyWords,arDays} from './rentViews';
+import {RENT_STATUSES,byUrgency,inBuildingAndOwner,rentByBuilding,rentByOwner,rentChipsOf,rentChipWords,rentStatusCounts,rentStatusFrom,rentStatusesOf,rulesFrom,urgencyGroup,urgencyReason,urgencyShort,historyWords,arDays} from './rentViews';
 
 const lease=(id:string,overdue:number,extra:Record<string,unknown>={})=>({id,has_schedule:true,balance:{overdue,pending_receipts:0},...extra});
 describe('Collections by status',()=>{
@@ -94,5 +94,18 @@ describe('Collections in order of urgency',()=>{
   expect(historyWords({late:0,of:12},rules)).toEqual(['سدّد في الموعد خلال 12 شهراً','Paid on time in the last 12 months']);
   expect(historyWords({late:0,of:0},rules)).toBeNull();
   expect([arDays(1),arDays(2),arDays(5),arDays(30)]).toEqual(['يوم واحد','يومان','5 أيام','30 يوماً']);
+ });
+});
+
+describe('urgencyShort',()=>{
+ const today='2026-12-07',row=(late:number)=>({id:'a',balance:{overdue:late}});
+ it('names each urgency group in a few words, and nothing for a row with nothing to work',()=>{
+  expect(urgencyShort(row(100),{promise_state:'due'},today)).toEqual(['وعد حلّ','Promise due']);
+  expect(urgencyShort(row(100),{promise_state:'broken'},today)).toEqual(['وعد لم يُوفَ','Promise broken']);
+  expect(urgencyShort(row(100),{follow_up_on:today},today)).toEqual(['متابعة اليوم','Follow up today']);
+  expect(urgencyShort(row(100),{follow_up_on:'2026-12-01'},today)).toEqual(['متابعة فاتت','Follow-up missed']);
+  expect(urgencyShort(row(100),{},today)).toEqual(['بلا متابعة','No follow-up']);
+  expect(urgencyShort(row(100),{follow_up_on:'2026-12-20'},today)).toEqual(['متابعة لاحقة','Follow-up set']);
+  expect(urgencyShort(row(0),{},today)).toBeNull();
  });
 });

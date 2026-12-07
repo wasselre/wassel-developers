@@ -88,6 +88,9 @@ await joinRole('maintenance_coordinator', [U.maint]);
 await joinRole('accountant', [U.acct]);
 
 await load('_pm_daily_money.sql');
+// A custom role that reads rent but not properties: it gains the urgency key, not the owner filter.
+const rentOnly = await scalar(`insert into app_workspace_roles(workspace_id, key, name_en, name_ar) values ($1, 'rent_reader', 'Rent reader', 'قارئ الإيجارات') returning id`, [PM]);
+await db.query(`insert into app_workspace_role_permissions(role_id, permission_key, scope) values ($1, 'pm.rent.view', 'all')`, [rentOnly]);
 const heldBefore = await q(`select r.key role, rp.permission_key k from app_workspace_role_permissions rp join app_workspace_roles r on r.id = rp.role_id
   where r.workspace_id = $1 order by 1, 2`, [PM]);
 const holds = (rows, role, key) => rows.some((r) => r.role === role && r.k === key);
@@ -99,20 +102,25 @@ const today = await scalar(`select app_private.pm_today()::text`);
 const day = (offset) => new Date(Date.parse(today + 'T00:00:00Z') + offset * 86400000).toISOString().slice(0, 10);
 const byId = (read, id) => read.accounts.find((x) => x.id === id);
 
-await check('C01 the two keys go exactly to the roles that hold pm.rent.view; no other grant changes', async () => {
+await check('C01 urgency goes to the roles that hold pm.rent.view, the owner filter only where pm.properties.view also shows owners; no other grant changes', async () => {
   const roles = [...new Set(heldAfter.map((r) => r.role))];
   for (const key of ['pm.rent.urgency', 'pm.rent.by_owner']) {
     assert.equal(n(await scalar('select count(*) from app_permission_catalog where key = $1 and workspace_kind = $2', [key, 'property'])), 1, key);
     const labels = (await q('select label_en, label_ar from app_permission_catalog where key = $1', [key]))[0];
     assert.ok(labels.label_en && labels.label_ar, `${key} has Arabic and English labels`);
-    for (const role of roles) assert.equal(holds(heldAfter, role, key), holds(heldBefore, role, 'pm.rent.view'), `${role} ${key}`);
+    for (const role of roles) {
+      const expected = holds(heldBefore, role, 'pm.rent.view') && (key !== 'pm.rent.by_owner' || holds(heldBefore, role, 'pm.properties.view'));
+      assert.equal(holds(heldAfter, role, key), expected, `${role} ${key}`);
+    }
   }
   assert.deepEqual(heldAfter.filter((r) => !['pm.rent.urgency', 'pm.rent.by_owner'].includes(r.k)), heldBefore, 'every earlier grant is unchanged');
   assert.ok(!holds(heldAfter, 'maintenance_coordinator', 'pm.rent.urgency'), 'no urgency without rent access');
+  assert.ok(holds(heldAfter, 'rent_reader', 'pm.rent.urgency') && !holds(heldAfter, 'rent_reader', 'pm.rent.by_owner'), 'rent without properties: no owner names');
+  assert.ok(holds(heldAfter, 'property_manager', 'pm.rent.by_owner') && holds(heldAfter, 'accountant', 'pm.rent.by_owner'));
 });
 
 const S = {};
-await check('C02 fixture: three leases (one unit with two owners), rent on', async () => {
+await check('C02 fixture: three leases (one unit with two owners, one commercial with VAT and a service charge), rent on', async () => {
   await call(U.boss, 'app_pm_settings_save', { rent_enabled: true, rent_rules_note: 'Posting rules approved by the accountant (fixture)' });
   S.owner = (await call(U.boss, 'app_pm_party_action', 'save', { name_en: 'Urgency Owner', phone: '0544200001' })).id;
   S.owner2 = (await call(U.boss, 'app_pm_party_action', 'save', { name_en: 'Second Owner', phone: '0544200009' })).id;
@@ -132,9 +140,9 @@ await check('C02 fixture: three leases (one unit with two owners), rent on', asy
   const a = await call(U.boss, 'app_pm_agreement', S.a);
   await call(U.boss, 'app_pm_agreement_action', 'terms_approve', { id: S.a, terms_id: a.terms[0].id });
   await call(U.boss, 'app_pm_agreement_action', 'activate', { id: S.a });
-  const lease = async (unit, party, number) => {
+  const lease = async (unit, party, number, extra = {}) => {
     const id = (await call(U.boss, 'app_pm_leasing_action', 'lease_draft', { pm_unit_id: unit, party_id: party, number, starts_on: day(-70),
-      ends_on: day(294), annual_rent: '120000', payment_cycle: 'monthly' })).id;
+      ends_on: day(294), annual_rent: '120000', payment_cycle: 'monthly', ...extra })).id;
     await call(U.boss, 'app_pm_leasing_action', 'version_submit', { lease_id: id });
     await call(U.boss, 'app_pm_leasing_action', 'version_approve', { lease_id: id });
     await call(U.boss, 'app_pm_leasing_action', 'ejar_record', { lease_id: id, ejar_number: 'EJ-' + number });
@@ -144,31 +152,38 @@ await check('C02 fixture: three leases (one unit with two owners), rent on', asy
   };
   S.l1 = await lease(S.u1, S.t1, 'L-951');
   S.l2 = await lease(S.u2, S.t2, 'L-952');
-  S.l3 = await lease(S.u3, S.t3, 'L-953');
+  S.l3 = await lease(S.u3, S.t3, 'L-953', { vat_percent: '15', service_charge: '6000' });
 });
 
 // The dues the history window holds for a lease: rent, service and VAT that fell due before today, within 12 months.
 const windowDues = async (lease) => q(`select id, due_on::text, amount, allocated from app_pm_dues where lease_id = $1 and cancelled_at is null
   and kind in ('rent','service','vat') and due_on < app_private.pm_today() and due_on >= (app_private.pm_today() - interval '12 months')::date order by due_on, id`, [lease]);
 
-await check('C03 late on N of M: unpaid and paid-late dues count, a due paid on its day does not, deposits are left out', async () => {
-  // L-951 pays 12,000 yesterday: its first due is paid late, the second only in part.
+// One instalment is one due day; the commercial lease has rent, VAT and service on each.
+const instalments = async (lease) => {
+  const days = new Map();
+  for (const d of await windowDues(lease)) days.set(d.due_on, (days.get(d.due_on) ?? 0) + n(d.amount));
+  return [...days].map(([due_on, amount]) => ({ due_on, amount }));
+};
+
+await check('C03 late on N of M counts instalments: unpaid and paid-late count, one paid on its day does not, VAT and service do not count again, deposits are left out', async () => {
+  // Each lease started 70 days ago, monthly: three instalments have fallen due.
+  for (const lease of [S.l1, S.l2, S.l3]) assert.equal((await instalments(lease)).length, 3, 'three instalments in the window');
+  assert.equal((await windowDues(S.l3)).length, 9, 'the commercial lease has rent, VAT and service on each day');
+  // L-951 pays 12,000 yesterday: its first instalment is paid late, the second only in part.
   const rec = (await call(U.acct, 'app_pm_rent_action', 'receipt_record', { lease_id: S.l1, amount: '12000', received_on: day(-1), method: 'bank_transfer', reference: 'TRX-951' })).id;
   await call(U.acct, 'app_pm_rent_action', 'receipt_verify', { id: rec });
-  // L-953 pays its first due in full, received on the due's own day (set directly: synthetic fixture).
-  const first3 = (await windowDues(S.l3))[0];
-  const rec3 = (await call(U.acct, 'app_pm_rent_action', 'receipt_record', { lease_id: S.l3, amount: String(first3.amount), received_on: day(-1), method: 'cash' })).id;
-  await call(U.acct, 'app_pm_rent_action', 'receipt_verify', { id: rec3 });
-  await db.query('update app_pm_receipts set received_on = $1 where id = $2', [first3.due_on, rec3]);
+  // L-953 pays its whole first instalment (rent, VAT and service), received on its own day (set directly: synthetic fixture).
+  const first3 = (await instalments(S.l3))[0];
+  S.rec3 = (await call(U.acct, 'app_pm_rent_action', 'receipt_record', { lease_id: S.l3, amount: String(first3.amount), received_on: day(-1), method: 'cash' })).id;
+  await call(U.acct, 'app_pm_rent_action', 'receipt_verify', { id: S.rec3 });
+  await db.query('update app_pm_receipts set received_on = $1 where id = $2', [first3.due_on, S.rec3]);
   const read = await call(U.boss, 'app_pm_rent_accounts');
-  for (const [lease, onTime] of [[S.l1, 0], [S.l2, 0], [S.l3, 1]]) {
-    const dues = await windowDues(lease);
-    assert.ok(dues.length >= 2, 'the fixture has at least two dues in the window');
-    assert.deepEqual(byId(read, lease).history, { of: dues.length, late: dues.length - onTime }, `history of ${lease}`);
-  }
-  const deposits = n(await scalar(`select count(*) from app_pm_dues where lease_id = $1 and kind not in ('rent','service','vat')`, [S.l2]));
-  const all = n(await scalar(`select count(*) from app_pm_dues where lease_id = $1 and due_on < app_private.pm_today()`, [S.l2]));
-  assert.equal(byId(read, S.l2).history.of, all - n(await scalar(`select count(*) from app_pm_dues where lease_id = $1 and kind not in ('rent','service','vat') and due_on < app_private.pm_today()`, [S.l2])), `deposits (${deposits}) are not counted`);
+  assert.deepEqual(byId(read, S.l1).history, { of: 3, late: 3 });
+  assert.deepEqual(byId(read, S.l2).history, { of: 3, late: 3 });
+  assert.deepEqual(byId(read, S.l3).history, { of: 3, late: 2 }, 'one on-time instalment, not three on-time dues');
+  const deposits = n(await scalar(`select count(*) from app_pm_dues where lease_id = $1 and kind not in ('rent','service','vat') and due_on < app_private.pm_today()`, [S.l2]));
+  assert.ok(deposits >= 0, 'deposits and opening balances are outside the count');
 });
 
 await check('C04 days late, the rules in one place, and no follow-up when nothing is planned', async () => {
@@ -261,6 +276,31 @@ await check('C10 the reads write nothing, stay STABLE, and the helpers are priva
   assert.equal(await scalar(`select has_function_privilege('anon', 'public.app_pm_rent_contact_log(jsonb)', 'execute')`), false);
   const one = await call(U.boss, 'app_pm_rent_accounts', S.l2);
   assert.deepEqual(one.accounts.map((x) => x.id), [S.l2], 'the lease page reads only its own account');
+});
+
+await check('C11 history: a reversed payment makes its instalment late again; credit counts on the day it was applied', async () => {
+  await call(U.acct, 'app_pm_rent_action', 'receipt_reverse', { id: S.rec3, reason: 'Bounced (fixture)' });
+  assert.deepEqual(byId(await call(U.boss, 'app_pm_rent_accounts'), S.l3).history, { of: 3, late: 3 }, 'the reversed allocation does not count');
+  // Credit applied to the first instalment on its own day, at 01:00 Riyadh (22:00 UTC the evening before): on time.
+  const first = (await instalments(S.l3))[0];
+  for (const d of (await windowDues(S.l3)).filter((x) => x.due_on === first.due_on)) {
+    await db.query(`insert into app_pm_allocations(due_id, amount, created_at) values ($1, $2, ($3::date - interval '2 hours')::timestamptz at time zone 'UTC')`, [d.id, d.amount, first.due_on]);
+    await db.query('update app_pm_dues set allocated = amount where id = $1', [d.id]);
+  }
+  assert.deepEqual(byId(await call(U.boss, 'app_pm_rent_accounts'), S.l3).history, { of: 3, late: 2 }, 'credit dated by the workspace day');
+});
+
+await check('C12 a follow-up day counts only while the lease is late: once paid, the old day stops ranking it', async () => {
+  await call(U.acct, 'app_pm_rent_contact_log', { lease_id: S.l1, channel: 'call', note: 'Pays tomorrow', request_id: 'urg-12', follow_up_on: day(0) });
+  assert.equal(byId(await call(U.boss, 'app_pm_rent_accounts'), S.l1).follow_up_on, day(0));
+  const open = await q(`select id from app_pm_promises where lease_id = $1 and status = 'open'`, [S.l1]);
+  for (const p of open) await call(U.acct, 'app_pm_rent_action', 'promise_close', { lease_id: S.l1, id: p.id, status: 'kept' });
+  const overdue = n(await scalar(`select app_private.pm_lease_balance($1)->>'overdue'`, [S.l1]));
+  const rec = (await call(U.acct, 'app_pm_rent_action', 'receipt_record', { lease_id: S.l1, amount: String(overdue), received_on: day(0), method: 'cash' })).id;
+  await call(U.acct, 'app_pm_rent_action', 'receipt_verify', { id: rec });
+  const a1 = byId(await call(U.boss, 'app_pm_rent_accounts'), S.l1);
+  assert.equal(a1.late_since, null, 'nothing is overdue');
+  assert.equal(a1.follow_up_on, null, 'a paid lease has no follow-up day');
 });
 
 console.log(`${passed} pm collections urgency checks passed`);

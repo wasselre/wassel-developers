@@ -36,8 +36,8 @@ already held the access it depends on, so a release changes nobody's access.
 | `pm.rent.tenant_receipt` | The tenant's receipt for a verified payment | `pm.rent.view` |
 | `pm.finance.bill_views` | Supplier bill status tabs | `pm.finance.view` |
 | `pm.leasing.request_views` | Enquiry and application status tabs | `pm.leasing.view` |
-| `pm.rent.urgency` | Collections in order of urgency: the order, the late-history line and the work chips | `pm.rent.view` (migration `20261207100000`) |
-| `pm.rent.by_owner` | The owner filter on Collections | `pm.rent.view` (migration `20261207100000`) |
+| `pm.rent.urgency` | Collections in order of urgency: the order, the reason and late-history lines and the work chips | `pm.rent.view` (migration `20261207100000`) |
+| `pm.rent.by_owner` | The owner filter on Collections | `pm.rent.view` and `pm.properties.view` (migration `20261207100000`) |
 
 The database enforces seven of these keys in their own functions (`pm_require` or `pm_holds`): the four `pm.today.*`
 keys, `pm.rent.follow_up_log`, `pm.rent.contact_log` and `pm.rent.tenant_receipt`. The other six are layout keys over
@@ -118,30 +118,42 @@ Migration `supabase/migrations/20261207100000_pm_collections_urgency.sql`; datab
 
 - **The order** (`pm.rent.urgency`), unless the person chooses a column sort:
   1. a promise whose day has come, or a broken promise on a late lease with no contact logged since;
-  2. a follow-up due today or earlier, earliest first;
-  3. late with no follow-up, most days late first, then the larger late amount;
-  4. late with a later follow-up, earliest follow-up first;
+  2. a late lease whose follow-up day is today or past, earliest first;
+  3. late with no follow-up and nothing awaiting verification, most days late first, then the larger late amount;
+  4. late with a later follow-up, earliest first, or with a payment awaiting the accountant's check;
   5. not late, nearest next due first.
 
-  The follow-up day is the open promise's day or the day set on the latest logged contact, whichever comes first.
-  Without the key the list keeps the read's order (late first), with no history line and no chips.
-- **The history line:** «متأخر في N من M دفعة خلال 12 شهراً». M is the rent, service and VAT dues that fell due in
-  the last 12 months; N is those still unpaid or paid after their due date. A due's payment day is the latest live
-  allocation: the receipt's received date, or the allocation date for credit. Deposits and opening balances are left out.
-- **The work chips,** the only filter (rule 5) in the one filter row (rule 12): promise due, no follow-up, late over 30
-  days, often late (late on 3 or more of the last 12 months). They combine with the status tabs and the search.
+  The follow-up day is the open promise's day or the day set on the latest logged contact, whichever comes first, and
+  it exists only while the lease is late: once a lease is paid, an old follow-up day no longer ranks it. Each row of
+  groups 1 to 4 says why it is there, with the day ("Promise to pay due today · 10 days late", "Next follow-up Sunday
+  13 December", "No follow-up · 70 days late", "Payment awaiting verification"). After a column sort, "Order by
+  urgency" (and "Clear all") brings the urgency order back. Without the key the list keeps the read's order (late
+  first), with no reason or history line and no chips.
+- **The history line:** «متأخر في 3 من 12 دفعة خلال 12 شهراً», or «سدّد في الموعد خلال 12 شهراً» when none was late,
+  with Arabic counting (دفعتين, 3 دفعات, 12 دفعة). M is the instalments that fell due in the last 12 months: one due
+  day counts once, so rent, VAT and service charge on the same day are one payment. N is those with any part still
+  unpaid or paid after the due day. A due's payment day is the latest live allocation: the receipt's received date, or,
+  for credit applied later, the day it was applied in the workspace's time zone. Reversed allocations do not count.
+  Deposits and opening balances are left out.
+- **The work chips,** the only filter (rule 5) in the one filter row (rule 12): promise date reached, no follow-up
+  (leaving out leases with a payment awaiting verification), over 30 days late, often late (late on 3 or more of the
+  last 12 months). They combine with the status tabs and the search.
 - **Building and owner filters,** in the filter row's sheet, each shown as a removable chip:
-  - Buildings are ranked most late first with their late amount and late leases for holders of `pm.rent.by_building`,
-    or listed by name without it.
-  - Owners (`pm.rent.by_owner`) are the current owners of each lease's unit, ranked by late amount. A unit with two
-    owners counts under each.
-  - Both narrow the four figures, the tab counts and the list. They replace the former "By building" view; an old
-    `?pm-rent-view=buildings` link opens the accounts list.
-- **Log contact** takes an optional next follow-up day, from today to 90 days ahead (`contact_follow_up` otherwise). It
-  is kept in the log row's details and shown in the follow-up log.
+  - Buildings (`pm.rent.by_building`) are ranked most late first with their late amount and late leases. A role without
+    the key gets no building filter; building names stay in the rows and the search.
+  - Owners (`pm.rent.by_owner`) are the current owners of each lease's unit, ranked by their share of the late amount
+    (a 50% owner carries half). A unit with two owners counts as a lease under each.
+  - Both narrow the four figures, the tab counts, the list and the "Who to remind now" card. They need the account
+    details: while those are loading or failed, the list is shown unfiltered. They replace the former "By building"
+    view; an old `?pm-rent-view=buildings` link opens the accounts list.
+- **Log contact** takes an optional next follow-up day, from today to 90 days ahead (`contact_follow_up` otherwise). A
+  future follow-up day already set on the lease is filled in, so logging another contact keeps it unless it is changed
+  or cleared. It is kept in the log row's details and shown in the follow-up log.
 - **The thresholds** (30 days, 3 of 12, 12 months, 90 days) sit in one place, `app_private.pm_collections_rules()`, and
   the read returns them as `rules`, so the screen never repeats them. Follow-up: make them PM rules settings beside
   `rules_notice_days` once pm-places' Settings work has landed.
+- **Seeding:** `pm.rent.urgency` goes to roles holding `pm.rent.view`; `pm.rent.by_owner` to roles holding both
+  `pm.rent.view` and `pm.properties.view`, the key that already shows owners on a unit, so no role newly sees owner names.
 - The server returns each key's fields only to its holders. A person without them reads exactly what they read before.
 
 ### The lease collection page

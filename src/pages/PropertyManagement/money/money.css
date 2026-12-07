@@ -30,4 +30,5 @@
 .pm-money__stack { display:flex; flex-direction:column; align-items:flex-start; min-width:0; }
 /* Item 1: the late-history line under the late amount, and the building and owner pickers in the filter sheet. */
 .pm-money__history { display:block; color:var(--standard-shade); font-size:var(--standard-text-14); }
+.pm-money__resort { display:flex; justify-content:flex-start; margin-block:var(--standard-space-8); }
 .pm-money__filters { display:flex; flex-direction:column; gap:var(--standard-space-16); }

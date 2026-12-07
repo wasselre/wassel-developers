@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {RENT_STATUSES,byUrgency,inBuildingAndOwner,rentByBuilding,rentByOwner,rentChipsOf,rentChipWords,rentStatusCounts,rentStatusFrom,rentStatusesOf,rulesFrom,urgencyGroup} from './rentViews';
+import {RENT_STATUSES,byUrgency,inBuildingAndOwner,rentByBuilding,rentByOwner,rentChipsOf,rentChipWords,rentStatusCounts,rentStatusFrom,rentStatusesOf,rulesFrom,urgencyGroup,urgencyReason,historyWords,arDays} from './rentViews';
 
 const lease=(id:string,overdue:number,extra:Record<string,unknown>={})=>({id,has_schedule:true,balance:{overdue,pending_receipts:0},...extra});
 describe('Collections by status',()=>{
@@ -28,7 +28,10 @@ describe('Collections in order of urgency',()=>{
   expect(urgencyGroup(lease('a',100),{promise_state:'due'},today)).toBe(0);
   expect(urgencyGroup(lease('a',100),{promise_state:'broken'},today)).toBe(0);
   expect(urgencyGroup(lease('a',100),{follow_up_on:'2026-12-07'},today)).toBe(1);
-  expect(urgencyGroup(lease('a',0),{follow_up_on:'2026-12-01'},today)).toBe(1);
+  // A paid lease with an old follow-up day is not late: the day no longer ranks it.
+  expect(urgencyGroup(lease('a',0),{follow_up_on:'2026-12-01'},today)).toBe(4);
+  // A payment awaiting verification goes after the late leases nobody follows up.
+  expect(urgencyGroup(lease('a',100),{pending_count:1},today)).toBe(3);
   expect(urgencyGroup(lease('a',100),{},today)).toBe(2);
   expect(urgencyGroup(lease('a',100),{follow_up_on:'2026-12-20'},today)).toBe(3);
   expect(urgencyGroup(lease('a',0),{},today)).toBe(4);
@@ -53,12 +56,16 @@ describe('Collections in order of urgency',()=>{
   expect([...all].sort()).toEqual(['late_long','no_follow_up','promise_due','repeat_late']);
   expect([...rentChipsOf(lease('a',100),{follow_up_on:'2026-12-09',days_late:30,history:{late:2,of:12}},rules)]).toEqual([]);
   expect([...rentChipsOf(lease('a',0),{history:{late:4,of:12}},rules)]).toEqual(['repeat_late']);
-  expect(rentChipWords('late_long',rules)).toEqual(['متأخر أكثر من 30 يوماً','Late over 30 days']);
+  expect([...rentChipsOf(lease('a',100),{pending_count:1},rules)]).toEqual([]);
+  expect(rentChipWords('late_long',rules)).toEqual(['تأخير يتجاوز 30 يوماً','Over 30 days late']);
  });
  it('ranks owners by late amount and counts a two-owner unit for both',()=>{
   const o1={id:'o1',name:'Alpha'},o2={id:'o2',name:'Beta'};
   const rows=rentByOwner([lease('a',100),lease('b',300),lease('c',0)],new Map([['a',{owners:[o1]}],['b',{owners:[o1,o2]}],['c',{owners:[o2]}]]));
   expect(rows.map(row=>[row.id,row.late,row.lateLeases,row.leases])).toEqual([['o1',400,2,2],['o2',300,1,2]]);
+  // Shares weigh the late amount, not the lease count.
+  const shared=rentByOwner([lease('a',1000)],new Map([['a',{owners:[{...o1,share:'25'},{...o2,share:75}]}]]));
+  expect(shared.map(row=>[row.id,row.late,row.leases])).toEqual([['o2',750,1],['o1',250,1]]);
  });
  it('filters by building (or no building) and by owner',()=>{
   const account={building:{id:'b1'},owners:[{id:'o1'}]};
@@ -68,5 +75,23 @@ describe('Collections in order of urgency',()=>{
   expect(inBuildingAndOwner({building:null},'none','')).toBe(true);
   expect(inBuildingAndOwner(account,'none','')).toBe(false);
   expect(inBuildingAndOwner(null,'','')).toBe(true);
+ });
+ it('says why each row sits where it does',()=>{
+  const day=(value:string)=>value.slice(5);
+  expect(urgencyReason(lease('a',100),{promise_state:'due',promise:{promised_on:today},days_late:10},today,day)).toEqual(['وعد بالسداد يحلّ اليوم · متأخر 10 أيام','Promise to pay due today · 10 days late']);
+  expect(urgencyReason(lease('a',100),{promise_state:'broken',days_late:1},today,day)?.[0]).toBe('وعد بالسداد لم يُوفَ · متأخر يوم واحد');
+  expect(urgencyReason(lease('a',100),{follow_up_on:today,days_late:2},today,day)?.[1]).toBe('Follow up today · 2 days late');
+  expect(urgencyReason(lease('a',100),{follow_up_on:'2026-12-13',days_late:70},today,day)?.[0]).toBe('المتابعة التالية 12-13 · متأخر 70 يوماً');
+  expect(urgencyReason(lease('a',100),{days_late:70},today,day)?.[0]).toBe('بلا متابعة · متأخر 70 يوماً');
+  expect(urgencyReason(lease('a',100),{pending_count:1},today,day)?.[1]).toBe('Payment awaiting verification');
+  expect(urgencyReason(lease('a',0),{},today,day)).toBeNull();
+ });
+ it('words the history with Arabic counting, and on-time payers plainly',()=>{
+  expect(historyWords({late:1,of:3},rules)).toEqual(['متأخر في 1 من 3 دفعات خلال 12 شهراً','Late on 1 of 3 payments in the last 12 months']);
+  expect(historyWords({late:2,of:2},rules)?.[0]).toBe('متأخر في 2 من دفعتين خلال 12 شهراً');
+  expect(historyWords({late:3,of:12},rules)?.[0]).toBe('متأخر في 3 من 12 دفعة خلال 12 شهراً');
+  expect(historyWords({late:0,of:12},rules)).toEqual(['سدّد في الموعد خلال 12 شهراً','Paid on time in the last 12 months']);
+  expect(historyWords({late:0,of:0},rules)).toBeNull();
+  expect([arDays(1),arDays(2),arDays(5),arDays(30)]).toEqual(['يوم واحد','يومان','5 أيام','30 يوماً']);
  });
 });

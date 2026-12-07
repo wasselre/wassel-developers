@@ -78,8 +78,10 @@ export function ReminderTextTask({row,account,onClose}:{row:Row;account:Row|null
 
 /** One contact with the tenant: the channel, what was said and, if agreed, the day to follow up (today to 90 days ahead;
  * it feeds the urgency order). The request id is kept, so a retry never logs it twice. */
-export function ContactLogTask({lease,onClose,onSaved}:{lease:string;onClose:()=>void;onSaved:()=>void}){
- const {t,isAr}=usePmText(),api=useContext(PmApiContext),form=useStandardForm(),[request]=useState(()=>requestKey()),[channel,setChannel]=useState('call'),[note,setNote]=useState(''),[followUp,setFollowUp]=useState(''),[done,setDone]=useState(false),save=useAct();
+/** `followUpOn` is the lease's current follow-up day from the accounts read; a future one is filled in, so logging a
+ * contact without touching the date keeps the follow-up already agreed. */
+export function ContactLogTask({lease,followUpOn,onClose,onSaved}:{lease:string;followUpOn?:string;onClose:()=>void;onSaved:()=>void}){
+ const {t,isAr}=usePmText(),api=useContext(PmApiContext),form=useStandardForm(),[request]=useState(()=>requestKey()),[channel,setChannel]=useState('call'),[note,setNote]=useState(''),[followUp,setFollowUp]=useState(()=>{const current=String(followUpOn??'').slice(0,10);return current&&current>=toDateValue(new Date())?current:'';}),[done,setDone]=useState(false),save=useAct();
  const today=toDateValue(new Date()),latest=toDateValue(new Date(Date.now()+90*86400000));
  const submit=async()=>{if(done||!form.check())return;await save.act(()=>api.rentContactLog({lease_id:lease,channel,note:note.trim(),request_id:request,...(followUp?{follow_up_on:followUp}:{})}),()=>setDone(true));};
  return <Overlay open title={t('تسجيل تواصل','Log contact')} closeBlocked={save.busy} onClose={()=>{if(done)onSaved();else onClose();}} primary={{label:t('حفظ التواصل','Save the contact'),busy:save.busy,result:done?'saved':undefined,onResultEnd:onSaved,onClick:submit}}>

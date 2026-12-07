@@ -123,8 +123,9 @@ async function run(browser, origin, width, height, lang) {
   check(await page.getByRole('radio', { name: ar ? 'حسب المبنى' : 'By building' }).count() === 0, `${label}: the By building view is still offered`);
   const firstRow = (await page.locator('[data-standard-row]').first().innerText()).replace(/\s+/g, ' ');
   check(firstRow.includes('مستأجر ج'), `${label}: the lease with a promise due should come first, first row is "${firstRow.slice(0, 120)}"`);
+  check(firstRow.includes(ar ? 'وعد بالسداد يحلّ اليوم' : 'Promise to pay due today'), `${label}: the first row does not say why it is first: "${firstRow.slice(0, 160)}"`);
   check(await page.locator('.pm-money__history').first().isVisible(), `${label}: no "late on N of M" line`);
-  const chips = ar ? ['وعد مستحق', 'بلا متابعة', 'متأخر أكثر من 30 يوماً', 'متكرر التأخر'] : ['Promise due', 'No follow-up', 'Late over 30 days', 'Often late'];
+  const chips = ar ? ['وعد حلّ موعده', 'بلا متابعة', 'تأخير يتجاوز 30 يوماً', 'متكرر التأخر'] : ['Promise date reached', 'No follow-up', 'Over 30 days late', 'Often late'];
   for (const chip of chips) check(await page.getByRole('button', { name: chip, exact: true }).count() === 1, `${label}: no "${chip}" chip`);
   const results = async () => Number(((await page.locator('.standard-list-controls__count').first().innerText()).match(/\d+/) ?? ['-1'])[0]);
   const before = await results();
@@ -149,11 +150,22 @@ async function run(browser, origin, width, height, lang) {
   await settle(page, label);
   check(await results() === before, `${label}: removing the building chip did not bring the list back`);
   await noSidewaysScroll(page, `${label} Collections filters`);
+  // A column sort replaces the urgency order until the person goes back to it.
+  if (!phone) {
+    await page.getByRole('button', { name: ar ? 'ترتيب حسب المتأخر' : 'Sort by Late', exact: true }).first().click();
+    await settle(page, label);
+    const back = page.getByRole('button', { name: ar ? 'الترتيب حسب الأولوية' : 'Order by urgency', exact: true });
+    check(await back.count() === 1, `${label}: no way back to the urgency order after a column sort`);
+    await back.click();
+    await settle(page, label);
+    check(!new URL(page.url()).searchParams.get('pm-rent-sort'), `${label}: going back to the urgency order kept the column sort`);
+    check((await page.locator('[data-standard-row]').first().innerText()).includes('مستأجر ج'), `${label}: the urgency order did not come back`);
+  }
   // Without pm.rent.urgency and pm.rent.by_owner the list is as before: no chips, no history line, no owner picker.
   await open('section=rent&urgency=0');
   check(await page.getByRole('button', { name: chips[0], exact: true }).count() === 0, `${label}: chips shown without pm.rent.urgency`);
   check(await page.locator('.pm-money__history').count() === 0, `${label}: the history line shown without pm.rent.urgency`);
-  await page.getByRole('button', { name: ar ? 'المبنى والمالك' : 'Building and owner' }).click();
+  await page.getByRole('button', { name: ar ? 'المبنى' : 'Building', exact: true }).click();
   await settle(page, label);
   check(await page.getByRole('radio', { name: /^مالك ب/ }).count() === 0, `${label}: the owner picker shown without pm.rent.by_owner`);
   await page.keyboard.press('Escape');

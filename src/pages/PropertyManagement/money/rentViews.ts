@@ -63,14 +63,44 @@ export function rentByBuilding(leases:Row[],accounts:Map<string,Row>):BuildingRo
 export interface CollectionsRules{late_days:number;repeat_late:number;history_months:number}
 export const rulesFrom=(value:unknown):CollectionsRules|null=>{const r=(value??null) as Row|null;return r?{late_days:n(r.late_days),repeat_late:n(r.repeat_late),history_months:n(r.history_months)}:null;};
 
-/** The urgency group, first to last: 0 promise due or broken, 1 follow-up due today or earlier, 2 late with no follow-up,
- * 3 late with a later follow-up, 4 not late. */
+/** A payment the tenant handed in is waiting for the accountant's check (the reminder card leaves these out too). */
+const awaitsVerification=(lease:Row,account:Row|null)=>n(((lease.balance??{}) as Row).pending_receipts)>0||n(account?.pending_count)>0;
+/** The urgency group, first to last: 0 promise due or broken, 1 late with a follow-up due today or earlier, 2 late with no
+ * follow-up and nothing awaiting verification, 3 late with a later follow-up or a payment awaiting verification, 4 not
+ * late. The server sends a follow-up day only while the lease is late; the late check here holds the same rule. */
 export function urgencyGroup(lease:Row,account:Row|null,today:string):number{
  const late=leaseOverdue(lease)>0,state=account?.promise_state,follow=String(account?.follow_up_on??'');
  if(state==='due'||state==='broken')return 0;
+ if(!late)return 4;
  if(follow&&today&&follow<=today)return 1;
- if(late)return follow?3:2;
- return 4;
+ return follow||awaitsVerification(lease,account)?3:2;
+}
+/** Arabic counted nouns: 1 one, 2 two, 3–10 plural, 11+ singular accusative. */
+export const arCount=(count:number,[one,two,few,many]:[string,string,string,string])=>count===1?one:count===2?two:count>=3&&count<=10?`${count} ${few}`:`${count} ${many}`;
+export const arDays=(count:number)=>arCount(count,['يوم واحد','يومان','أيام','يوماً']);
+/**
+ * Why a row sits where it does in the urgency order, in words: the promise, the follow-up day, or that nobody follows it
+ * up. `day` formats a date. Null for a row with nothing to work (group 4).
+ */
+export function urgencyReason(lease:Row,account:Row|null,today:string,day:(value:string)=>string):[string,string]|null{
+ const group=urgencyGroup(lease,account,today),follow=String(account?.follow_up_on??''),late=n(account?.days_late),promised=String((account?.promise as Row|null)?.promised_on??'');
+ const lateWords:[string,string]=late>0?[` · متأخر ${arDays(late)}`,` · ${late} ${late===1?'day':'days'} late`]:['',''];
+ if(group===0){
+  if(account?.promise_state==='broken')return ['وعد بالسداد لم يُوفَ'+lateWords[0],'Promise to pay broken'+lateWords[1]];
+  return promised&&promised<today?[`وعد بالسداد حلّ في ${day(promised)}`+lateWords[0],`Promise to pay was due ${day(promised)}`+lateWords[1]]:['وعد بالسداد يحلّ اليوم'+lateWords[0],'Promise to pay due today'+lateWords[1]];
+ }
+ if(group===1)return follow===today?['متابعة اليوم'+lateWords[0],'Follow up today'+lateWords[1]]:[`متابعة فاتت منذ ${day(follow)}`+lateWords[0],`Follow-up was due ${day(follow)}`+lateWords[1]];
+ if(group===2)return ['بلا متابعة'+lateWords[0],'No follow-up'+lateWords[1]];
+ if(group===3)return follow?[`المتابعة التالية ${day(follow)}`+lateWords[0],`Next follow-up ${day(follow)}`+lateWords[1]]:['دفعة بانتظار التحقق'+lateWords[0],'Payment awaiting verification'+lateWords[1]];
+ return null;
+}
+/** "Late on N of M payments in the last 12 months", or "Paid on time" when none was late. Null without a history. */
+export function historyWords(history:Row|null|undefined,rules:CollectionsRules):[string,string]|null{
+ const late=n(history?.late),of=n(history?.of),months=rules.history_months;
+ if(!history||!of)return null;
+ const monthsAr=arCount(months,['شهر واحد','شهرين','أشهر','شهراً']),monthsEn=`${months} ${months===1?'month':'months'}`;
+ if(!late)return [`سدّد في الموعد خلال ${monthsAr}`,`Paid on time in the last ${monthsEn}`];
+ return [`متأخر في ${late} من ${arCount(of,['دفعة واحدة','دفعتين','دفعات','دفعة'])} خلال ${monthsAr}`,`Late on ${late} of ${of} ${of===1?'payment':'payments'} in the last ${monthsEn}`];
 }
 /** Sorts a copy of the rows by urgency; ties keep the read's order (lease number). */
 export function byUrgency<T extends Row>(rows:T[],accounts:Map<string,Row>,today:string):T[]{
@@ -88,30 +118,32 @@ export function byUrgency<T extends Row>(rows:T[],accounts:Map<string,Row>,today
 export const RENT_CHIPS=['promise_due','no_follow_up','late_long','repeat_late'] as const;
 export type RentChip=(typeof RENT_CHIPS)[number];
 export const rentChipWords=(chip:RentChip,rules:CollectionsRules):[string,string]=>({
- promise_due:['وعد مستحق','Promise due'] as [string,string],
+ promise_due:['وعد حلّ موعده','Promise date reached'] as [string,string],
  no_follow_up:['بلا متابعة','No follow-up'] as [string,string],
- late_long:[`متأخر أكثر من ${rules.late_days} يوماً`,`Late over ${rules.late_days} days`] as [string,string],
+ late_long:[`تأخير يتجاوز ${arDays(rules.late_days)}`,`Over ${rules.late_days} days late`] as [string,string],
  repeat_late:['متكرر التأخر','Often late'] as [string,string],
 })[chip];
-/** The work chips one lease matches. */
+/** The work chips one lease matches. "No follow-up" leaves out a lease whose payment awaits verification. */
 export function rentChipsOf(lease:Row,account:Row|null,rules:CollectionsRules):Set<RentChip>{
  const out=new Set<RentChip>(),late=leaseOverdue(lease)>0,state=account?.promise_state,history=(account?.history??null) as Row|null;
  if(state==='due'||state==='broken')out.add('promise_due');
- if(late&&!account?.follow_up_on&&state!=='due')out.add('no_follow_up');
+ if(late&&!account?.follow_up_on&&state!=='due'&&!awaitsVerification(lease,account))out.add('no_follow_up');
  if(late&&n(account?.days_late)>rules.late_days)out.add('late_long');
  if(history&&n(history.late)>=rules.repeat_late)out.add('repeat_late');
  return out;
 }
 
 export interface OwnerRow{id:string;name:string;late:number;lateLeases:number;leases:number}
-/** The owners of the visible leases' units (current shares), the most late first. A unit with two owners counts for both. */
+/** The owners of the visible leases' units (current shares), the most late first. A unit with two owners counts as a
+ * lease for both; its late amount counts by each owner's share (a 50% owner carries half). */
 export function rentByOwner(leases:Row[],accounts:Map<string,Row>):OwnerRow[]{
  const groups=new Map<string,OwnerRow>();
  for(const lease of leases){
   const account=accounts.get(String(lease.id))??null,late=leaseOverdue(lease);
   for(const owner of ((account?.owners??[]) as Row[])){
    const id=String(owner.id),group=groups.get(id)??{id,name:String(owner.name??''),late:0,lateLeases:0,leases:0};
-   group.leases++;group.late+=late;if(late>0)group.lateLeases++;groups.set(id,group);
+   const share=owner.share===undefined||owner.share===null?100:n(owner.share);
+   group.leases++;group.late+=Math.round(late*share)/100;if(late>0)group.lateLeases++;groups.set(id,group);
   }
  }
  return [...groups.values()].sort((a,b)=>b.late-a.late||a.name.localeCompare(b.name));

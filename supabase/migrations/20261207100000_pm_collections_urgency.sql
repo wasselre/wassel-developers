@@ -1,8 +1,10 @@
 -- Property management: Collections as a work list (docs/pm-daily-money.md, "Collections in order of urgency").
 --
--- * Two keys, each seeded to the property roles that hold pm.rent.view, so the release changes no one's access:
---     pm.rent.urgency   the urgency order, the "late on N of M payments" line and the work chips
---     pm.rent.by_owner  the owner filter (the owners of each lease's unit)
+-- * Two keys, seeded so the release changes no one's access:
+--     pm.rent.urgency   the urgency order, the "late on N of M payments" line and the work chips; to roles holding
+--                       pm.rent.view
+--     pm.rent.by_owner  the owner filter (the owners of each lease's unit); to roles holding pm.rent.view and
+--                       pm.properties.view, the key that already shows owners on the unit
 -- * app_private.pm_collections_rules(): the fixed thresholds in one place (30 days, 3 of 12, 12 months, 90 days to a
 --   follow-up). A later change makes them PM rules settings beside rules_notice_days.
 -- * app_pm_rent_accounts(uuid): same signature and rows. It adds, per key held:
@@ -32,6 +34,8 @@ SELECT DISTINCT m.role_id, k.key, 'all'
   JOIN public.app_workspaces w ON w.id = r.workspace_id AND w.kind = 'property'
   CROSS JOIN (VALUES ('pm.rent.urgency'), ('pm.rent.by_owner')) k(key)
  WHERE m.permission_key = 'pm.rent.view'
+   AND (k.key <> 'pm.rent.by_owner' OR EXISTS (SELECT 1 FROM public.app_workspace_role_permissions p
+          WHERE p.role_id = m.role_id AND p.permission_key = 'pm.properties.view'))
 ON CONFLICT (role_id, permission_key) DO NOTHING;
 
 -- ---------------------------------------------------------------- the thresholds, in one place
@@ -43,23 +47,25 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
     'history_months', 12,     -- ... in this many months; also the "late on N of M" window
     'follow_up_max_days', 90) $$;
 
--- Late on N of M: the rent, service and VAT dues that fell due in the window (before today), and how many of them were
--- paid after their due date or are still unpaid. A due's payment day is the latest of its live allocations: the
--- receipt's received date, or the allocation's own date for credit applied later. Reversed allocations do not count.
+-- Late on N of M: the instalments that fell due in the window (before today), and how many of them were paid after
+-- their due date or are still unpaid. An instalment is one due day: its rent, service and VAT dues count once together,
+-- and it is late when any of them is. A due's payment day is the latest of its live allocations: the receipt's received
+-- date, or, for credit applied later, the day it was applied (in the workspace's time zone). Reversed allocations do
+-- not count. Deposits and opening balances are left out.
 CREATE FUNCTION app_private.pm_rent_late_history(p_lease uuid) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-  WITH w AS (SELECT app_private.pm_today() AS t, (app_private.pm_collections_rules()->>'history_months')::int AS months),
+  WITH w AS (SELECT app_private.pm_today() AS t, (app_private.pm_collections_rules()->>'history_months')::int AS months,
+                    coalesce(app_private.ws_tz(app_private.workspace_of_kind('sales')), 'Asia/Riyadh') AS tz),
   d AS (
     SELECT d.id, d.due_on, d.amount, d.allocated,
-           (SELECT max(coalesce(r.received_on, a.created_at::date)) FROM public.app_pm_allocations a
+           (SELECT max(coalesce(r.received_on, (a.created_at AT TIME ZONE w.tz)::date)) FROM public.app_pm_allocations a
               LEFT JOIN public.app_pm_receipts r ON r.id = a.receipt_id
              WHERE a.due_id = d.id AND a.reversed_at IS NULL) AS paid_on
       FROM public.app_pm_dues d, w
      WHERE d.lease_id = p_lease AND d.cancelled_at IS NULL AND d.kind IN ('rent', 'service', 'vat')
-       AND d.due_on < w.t AND d.due_on >= (w.t - make_interval(months => w.months))::date)
-  SELECT jsonb_build_object('of', count(*),
-    'late', count(*) FILTER (WHERE d.allocated < d.amount OR d.paid_on > d.due_on))
-    FROM d $$;
+       AND d.due_on < w.t AND d.due_on >= (w.t - make_interval(months => w.months))::date),
+  i AS (SELECT d.due_on, bool_or(d.allocated < d.amount OR d.paid_on > d.due_on) AS late FROM d GROUP BY d.due_on)
+  SELECT jsonb_build_object('of', count(*), 'late', count(*) FILTER (WHERE i.late)) FROM i $$;
 
 -- ---------------------------------------------------------------- Collections accounts
 CREATE OR REPLACE FUNCTION public.app_pm_rent_accounts(p_lease uuid DEFAULT NULL) RETURNS jsonb
@@ -110,8 +116,10 @@ BEGIN
             WHEN open_promise.on_ IS NOT NULL AND open_promise.on_ <= t THEN 'due'
             WHEN open_promise.on_ IS NULL AND late.is_late AND last_promise.status = 'broken'
              AND (last_contact.at IS NULL OR last_contact.at < coalesce(last_promise.closed_at, '-infinity'::timestamptz)) THEN 'broken' END,
-          -- The next follow-up: the open promise's day or the day set on the latest logged contact, whichever comes first.
-          'follow_up_on', CASE WHEN open_promise.on_ IS NULL THEN (SELECT on_ FROM next_contact)
+          -- The next follow-up, only while the lease is late: the open promise's day or the day set on the latest logged
+          -- contact, whichever comes first. A paid lease has none, so an old follow-up day never keeps it near the top.
+          'follow_up_on', CASE WHEN NOT late.is_late THEN NULL
+                               WHEN open_promise.on_ IS NULL THEN (SELECT on_ FROM next_contact)
                                WHEN (SELECT on_ FROM next_contact) IS NULL THEN open_promise.on_
                                ELSE least(open_promise.on_, (SELECT on_ FROM next_contact)) END,
           'history', app_private.pm_rent_late_history(v.id))

@@ -121,6 +121,8 @@ function missingOf(f:EditorDraft,t:Say,editing:boolean,isAr:boolean):MissingFiel
  if(f.terms.fee_basis==='fixed_monthly'&&!pmNumberText(f.terms.fee_fixed))out.push({id:'cr-fee-fixed',label:t('المبلغ الشهري','The monthly amount'),where:termsWhere});
  void isAr;return out;
 }
+/** The latest birth date an owner can have: 18 years before today in Riyadh (an owner who signs is an adult). */
+function adultBirthMax(){const today=riyadhToday();const y=String(Number(today.slice(0,4))-18);const md=today.slice(5)==="02-29"?"02-28":today.slice(5);return y+"-"+md;}
 function ownerIdentityMissing(f:EditorDraft){return !f.picked&&(!ID_TYPE[f.owner.id_type]||f.owner.id_number.trim().length<4);}
 function draftProblem(f:EditorDraft,t:Say){
  const ends=endsOn(f);
@@ -130,7 +132,7 @@ function draftProblem(f:EditorDraft,t:Say){
 function draftBuildingName(b:BuildingDraft,isAr:boolean){if(b.mode==='registered'){const r=b.registered??{};return (isAr?text(r.name_ar)||text(r.name_en):text(r.name_en)||text(r.name_ar)).trim();}return b.name.trim();}
 
 /** A box in the form's grid: `span` of 12 columns on a wide computer (fewer columns on narrow screens, one on a phone). */
-function Cell({span=4,children,id,pair=false}:{span?:3|4|6|8|12|2;children:ReactNode;id?:string;pair?:boolean}){return <div className="cr-cell" data-span={span} data-pair={pair||undefined} data-field-holder id={id}>{children}</div>;}
+function Cell({span=4,children,id,pair=false,required=false}:{span?:3|4|6|8|12|2;children:ReactNode;id?:string;pair?:boolean;/** A box Send needs: tinted; every other box is white (owner decision 7 Dec 2026). */required?:boolean}){return <div className="cr-cell" data-span={span} data-pair={pair||undefined} data-required={required||undefined} data-field-holder id={id}>{children}</div>;}
 /** A titled part of the form with its icon and one line saying what goes in it. */
 function Section({id,icon,title,hint,actions,children}:{id:string;icon:ReactNode;title:string;hint?:string;actions?:ReactNode;children:ReactNode}){
  return <section className="cr-section" aria-labelledby={id+'-title'} id={id}>
@@ -221,13 +223,13 @@ export function ContractRequestEditor({request,allowed,onClose,onSaved}:{request
     <Button tone="quiet" disabled={frozen} onClick={()=>change({picked:null})}>{t('مالك آخر','A different owner')}</Button>
    </div>
   :<div className="cr-grid">
-    <Cell span={4} id="cr-owner-name-cell"><SuggestField id="cr-owner-name" label={t('الاسم','Name')} hint={t('بالعربية أو الإنجليزية','In Arabic or English')} value={f.owner.name} onChange={name=>{owner({name});setTyped(name);}} dir="auto" maxLength={160} suggestions={ownerSuggestions} searching={owners.loading} onPick={pickOwner} error={tried&&!f.owner.name.trim()?t('اكتب اسم المالك.','Write the owner’s name.'):undefined}/></Cell>
+    <Cell span={4} id="cr-owner-name-cell" required><SuggestField id="cr-owner-name" label={t('الاسم','Name')} hint={t('بالعربية أو الإنجليزية','In Arabic or English')} value={f.owner.name} onChange={name=>{owner({name});setTyped(name);}} dir="auto" maxLength={160} suggestions={ownerSuggestions} searching={owners.loading} onPick={pickOwner} error={tried&&!f.owner.name.trim()?t('اكتب اسم المالك.','Write the owner’s name.'):undefined}/></Cell>
     <Cell span={4} id="cr-owner-phone-cell"><SuggestField id="cr-owner-phone" label={t('الجوال','Mobile')} value={f.owner.phone} onChange={phone=>{owner({phone});setTyped(phone);}} type="tel" inputMode="tel" dir="ltr" maxLength={30} suggestions={ownerSuggestions} searching={owners.loading} onPick={pickOwner} minLength={4}/></Cell>
     <Cell span={4}><SuggestField id="cr-owner-email" label={t('البريد','Email')} value={f.owner.email} onChange={email=>{owner({email});setTyped(email);}} inputMode="email" dir="ltr" maxLength={200} suggestions={ownerSuggestions} searching={owners.loading} onPick={pickOwner} minLength={3}/></Cell>
     <Cell span={3}><SearchPicker noRecent label={t('النوع','Kind')} value={f.owner.kind} options={Object.keys(OWNER_KIND).map(value=>({value,label:say(OWNER_KIND,value,isAr)}))} onChange={kind=>owner({kind})}/></Cell>
     <Cell span={3} id="cr-owner-idtype"><SearchPicker noRecent label={t('نوع الهوية','Identity type')} value={f.owner.id_type} options={Object.keys(ID_TYPE).map(value=>({value,label:say(ID_TYPE,value,isAr)}))} onChange={id_type=>owner({id_type})} placeholder={t('اختياري الآن','Optional for now')}/></Cell>
     <Cell span={3}><TextField id="cr-owner-idnumber" label={t('رقم الهوية','Identity number')} value={f.owner.id_number} onChange={id_number=>owner({id_number})} dir="ltr" maxLength={40} validate={value=>!value.trim()||value.trim().length>=4?undefined:t('اكتب رقم الهوية، أربعة أحرف على الأقل.','Write the identity number, at least four characters.')}/></Cell>
-    <Cell span={3}><PmBirthDate label={t('تاريخ الميلاد','Date of birth')} value={f.owner.birth_date} onChange={birth_date=>owner({birth_date})} max={riyadhToday()}/></Cell>
+    <Cell span={3}><PmBirthDate label={t('تاريخ الميلاد','Date of birth')} value={f.owner.birth_date} onChange={birth_date=>owner({birth_date})} max={adultBirthMax()}/></Cell>
    </div>}
   {owners.error&&!f.picked&&<RevealedFailureBanner placement="in-place" message={owners.error+' '+t('ما زال بإمكانك كتابة مالك جديد.','You can still write a new owner.')} attempt={1} onRetry={owners.retry}/>}
  </Section>;
@@ -240,12 +242,12 @@ export function ContractRequestEditor({request,allowed,onClose,onSaved}:{request
     <span className="cr-item__kind"><ChoiceButtons label={t('نوع المبنى','Building kind')} value={b.mode} onChange={mode=>building(index,{mode:mode==='registered'?'registered':'new'})} options={[{value:'new',label:t('مبنى جديد','New building')},{value:'registered',label:t('مبنى مسجّل','Registered building')}]}/></span>
     <IconButton label={t('إزالة المبنى','Remove building')+' '+(index+1)} icon={<Trash2/>} onClick={()=>{if(!frozen)set(old=>({...old,buildings:old.buildings.filter((_,i)=>i!==index),units:old.units.map(u=>u.building_key===b.key?{...u,building_key:''}:u),counts:old.counts.map(c=>c.building_key===b.key?{...c,building_key:''}:c)}));}}/></div>
    {b.mode==='registered'?<div className="cr-grid">
-    <Cell span={6} id={`cr-building-${b.key}-pick`}><SearchPicker noRecent label={t('المبنى المسجّل','Registered building')} value={b.building_id} valueLabel={draftBuildingName(b,isAr)||undefined} disabled={!portfolio.data} options={registeredOptions(b)} placeholder={portfolio.data?t('ابحث باسم المبنى أو رقمه','Search by building name or number'):portfolio.error?t('تعذرت قراءة المباني المسجّلة','The registered buildings could not be read'):t('جارٍ قراءة المباني المسجّلة…','Reading the registered buildings…')}
+    <Cell span={6} id={`cr-building-${b.key}-pick`} required><SearchPicker noRecent label={t('المبنى المسجّل','Registered building')} value={b.building_id} valueLabel={draftBuildingName(b,isAr)||undefined} disabled={!portfolio.data} options={registeredOptions(b)} placeholder={portfolio.data?t('ابحث باسم المبنى أو رقمه','Search by building name or number'):portfolio.error?t('تعذرت قراءة المباني المسجّلة','The registered buildings could not be read'):t('جارٍ قراءة المباني المسجّلة…','Reading the registered buildings…')}
      onChange={building_id=>{const row=registeredRows.find(x=>String(x.id)===building_id);building(index,{building_id,registered:row?{name_ar:text(row.name),name_en:text(row.name_en),building_number:text(row.number),city:text(row.city),district:text(row.district)}:null});}}/></Cell>
     <Cell span={6}><p className="cr-note">{b.building_id&&b.registered?[text(b.registered.building_number)?t('رقم المبنى','Building number')+' '+text(b.registered.building_number):'',text(b.registered.city),text(b.registered.district)].filter(Boolean).join(' · ')+'. ':''}{t('تُضاف وحدات هذا الطلب إلى المبنى المسجّل عند الاعتماد؛ لا يُنشأ مبنى جديد.','On approval this request’s units are added to the registered building; no new building is created.')}</p></Cell>
     {portfolio.error&&<Cell span={12}><RevealedFailureBanner placement="in-place" message={portfolio.error+' '+t('ما زال «مبنى جديد» متاحاً.','“New building” is still available.')} attempt={1} onRetry={portfolio.retry}/></Cell>}
    </div>:<div className="cr-grid">
-    <Cell span={6}><TextField id={`cr-building-${b.key}-name`} label={t('اسم المبنى','Building name')} hint={t('بالعربية أو الإنجليزية','In Arabic or English')} value={b.name} onChange={name=>building(index,{name})} dir="auto" maxLength={160} error={tried&&!b.name.trim()?t('اكتب اسم المبنى.','Write the building’s name.'):undefined}/></Cell>
+    <Cell span={6} required><TextField id={`cr-building-${b.key}-name`} label={t('اسم المبنى','Building name')} hint={t('بالعربية أو الإنجليزية','In Arabic or English')} value={b.name} onChange={name=>building(index,{name})} dir="auto" maxLength={160} error={tried&&!b.name.trim()?t('اكتب اسم المبنى.','Write the building’s name.'):undefined}/></Cell>
     <Cell span={2}><TextField label={t('رقم المبنى','Building no.')} value={b.building_number} onChange={building_number=>building(index,{building_number})} dir="ltr" maxLength={40}/></Cell>
     <Cell span={4}><MultiPicker label={t('المرافق المشتركة','Shared facilities')} value={b.facilities.map(c=>c.key)} options={facilityPool.map(c=>({value:c.key,label:isAr?c.label_ar:c.label_en}))}
      onChange={keys=>building(index,{facilities:keys.map(k=>b.facilities.find(c=>c.key===k)??facilityPool.find(c=>c.key===k)).filter((c):c is Facility=>!!c)})}
@@ -256,43 +258,40 @@ export function ContractRequestEditor({request,allowed,onClose,onSaved}:{request
  </Section>;
 
  const unitsTotal=f.unitsMode==='on_file'?f.onFile.length:f.unitsMode==='details'?f.units.length:f.counts.reduce((sum,c)=>sum+(Number(pmNumberText(c.count))||0),0);
- const unitsSection=<Section id="cr-units" icon={<DoorOpen/>} title={t('الوحدات','Units')} hint={f.unitsMode==='counts'?t('عند التعاقد تكفي الأعداد التقريبية: النوع والعدد والمساحة. تُنشأ الوحدات منها عند الاعتماد وتُكمل تفاصيلها لاحقاً.','At contract stage approximate counts are enough: type, count and area. The units are created from them on approval and completed later.'):t('وحدة في كل صف، مع مبناها وحالتها.','One unit per row, with its building and state.')}
+ const unitsSection=<Section id="cr-units" icon={<DoorOpen/>} title={t('الوحدات','Units')} hint={f.unitsMode==='counts'?t('اختر نوع الوحدة واكتب عددها. تُنشأ الوحدات عند اعتماد العقد، وتُكمل تفاصيلها لاحقاً في الأملاك.','Pick the unit type and write how many. The units are created when the contract is approved, and their details are filled in later in Properties.'):t('وحدة في كل صف، مع مبناها وحالتها.','One unit per row, with its building and state.')}
   actions={unitsTotal?<StatusChip tone="sand">{t('الإجمالي','Total')} <bdi>{unitsTotal}</bdi></StatusChip>:undefined}>
-  <ChoiceButtons label={t('كيف تُدخل الوحدات؟','How are the units entered?')} value={f.unitsMode} onChange={mode=>change({unitsMode:mode==='details'?'details':mode==='on_file'?'on_file':'counts'})} options={[{value:'counts',label:t('أعداد الوحدات','Unit counts')},{value:'details',label:t('تفاصيل الوحدات','Unit details')},{value:'on_file',label:t('وحدات مسجّلة (تجديد)','Units on file (renewal)')}]}/>
+  <ChoiceButtons label={t('كيف تُدخل الوحدات؟','How are the units entered?')} value={f.unitsMode} onChange={mode=>change({unitsMode:mode==='details'?'details':mode==='on_file'?'on_file':'counts'})} options={[{value:'counts',label:t('أعداد الوحدات','Unit counts')},...(f.unitsMode==='details'?[{value:'details',label:t('تفاصيل الوحدات','Unit details')}]:[]),{value:'on_file',label:t('وحدات مسجّلة (تجديد)','Units on file (renewal)')}]}/>
   {f.unitsMode==='on_file'?<>
    {/* A renewal (owner decision 6 Dec 2026): the owner on file's units with no active agreement, linked on approval, not made again. */}
    {!f.picked?<p className="cr-empty">{t('اختر المالك من الأشخاص أولاً (اكتب اسمه أو جواله في المالك): تظهر هنا وحداته التي لا اتفاقية سارية عليها.','First pick the owner from People (type their name or mobile under Owner): their units with no active agreement show here.')}</p>
-   :<div className="cr-grid"><Cell span={8} id="cr-onfile"><MultiPicker label={t('الوحدات المسجّلة للمالك','The owner’s units on file')} value={f.onFile} placeholder={portfolio.data?t('اختر الوحدات','Choose the units'):t('جارٍ قراءة الوحدات…','Reading the units…')} disabled={!portfolio.data}
+   :<div className="cr-grid"><Cell span={8} id="cr-onfile" required><MultiPicker label={t('الوحدات المسجّلة للمالك','The owner’s units on file')} value={f.onFile} placeholder={portfolio.data?t('اختر الوحدات','Choose the units'):t('جارٍ قراءة الوحدات…','Reading the units…')} disabled={!portfolio.data}
      options={(portfolio.data?.units??[]).filter(u=>!u.agreement&&(u.owners??[]).some(o=>o.party_id===f.picked?.id&&!o.until)).map(u=>({value:u.id,label:[u.label,u.unit_number?'#'+u.unit_number:''].filter(Boolean).join(' '),description:u.building?(isAr?u.building.name||u.building.name_en:u.building.name_en||u.building.name)??undefined:undefined}))}
      onChange={onFile=>change({onFile})}/></Cell>
     <Cell span={4}><p className="cr-note">{t('تُربط بالاتفاقية الجديدة عند الاعتماد ولا تُنشأ من جديد. تظهر فقط الوحدات التي لا اتفاقية سارية عليها.','They are linked to the new agreement on approval, not made again. Only units with no active agreement show.')}</p></Cell></div>}
   </>:f.unitsMode==='counts'?<>
    {!f.counts.length&&<p className="cr-empty">{t('أضف نوعاً من الوحدات وعدده، مثل «شقة × 12».','Add a unit type and how many, such as “Apartment × 12”.')}</p>}
-   {f.counts.map((c,index)=><div key={c.key} className="cr-row" role="group" aria-label={t('صف الوحدات','Unit row')+' '+(index+1)}>
+   {f.counts.map((c,index)=>{const many=f.buildings.length>1;return <div key={c.key} className="cr-row" role="group" aria-label={t('صف الوحدات','Unit row')+' '+(index+1)}>
     <div className="cr-grid">
-     <Cell span={3} id={`cr-count-${c.key}-type`}><SearchPicker noRecent label={t('النوع','Type')} value={c.unit_type} options={unitTypeOptions} onChange={unit_type=>count(index,{unit_type})} onCreate={label=>{count(index,{unit_type:label.trim()});return {value:label.trim(),label:label.trim()};}}/></Cell>
-     <Cell span={2}><TextField id={`cr-count-${c.key}-count`} label={t('العدد','Count')} value={c.count} onChange={value=>count(index,{count:pmNumberText(value)})} inputMode="numeric" dir="ltr" validate={value=>!pmNumberText(value)||pmValidNumber(value,0,200n)&&Number(pmNumberText(value))>0?undefined:t('من 1 إلى 200.','From 1 to 200.')}/></Cell>
-     <Cell span={2} pair><TextField label={t('المساحة من م²','Area from m²')} value={c.area_from} onChange={area_from=>count(index,{area_from})} inputMode="decimal" dir="ltr" validate={areaCheck}/></Cell>
-     <Cell span={2} pair><TextField label={t('إلى م²','To m²')} value={c.area_to} onChange={area_to=>count(index,{area_to})} inputMode="decimal" dir="ltr" validate={value=>areaCheck(value)??(pmNumberText(value)&&pmNumberText(c.area_from)&&Number(pmNumberText(value))<Number(pmNumberText(c.area_from))?t('أصغر من «من».','Smaller than “from”.'):undefined)}/></Cell>
-     {f.buildings.length>1?<Cell span={3}><SearchPicker noRecent label={t('المبنى','Building')} value={c.building_key} options={buildingOptions} onChange={building_key=>count(index,{building_key})}/></Cell>
-      :<Cell span={3}><TextField label={t('ملاحظات','Notes')} value={c.notes} onChange={notes=>count(index,{notes})} maxLength={300}/></Cell>}
-     {f.buildings.length>1&&<Cell span={12}><TextField label={t('ملاحظات','Notes')} value={c.notes} onChange={notes=>count(index,{notes})} maxLength={300}/></Cell>}
+     <Cell span={many?4:6} id={`cr-count-${c.key}-type`} required><SearchPicker noRecent label={t('النوع','Type')} value={c.unit_type} options={unitTypeOptions} onChange={unit_type=>count(index,{unit_type})} onCreate={label=>{count(index,{unit_type:label.trim()});return {value:label.trim(),label:label.trim()};}}/></Cell>
+     <Cell span={2} required><TextField id={`cr-count-${c.key}-count`} label={t('العدد','How many')} value={c.count} onChange={value=>count(index,{count:pmNumberText(value)})} inputMode="numeric" dir="ltr" validate={value=>!pmNumberText(value)||pmValidNumber(value,0,200n)&&Number(pmNumberText(value))>0?undefined:t('من 1 إلى 200.','From 1 to 200.')}/></Cell>
+     <Cell span={many?3:4}><TextField label={t('المساحة تقريباً م²','Area about m²')} hint={t('اختياري','Optional')} value={c.area_from} onChange={area_from=>count(index,{area_from,area_to:area_from})} inputMode="decimal" dir="ltr" validate={areaCheck}/></Cell>
+     {many&&<Cell span={3}><SearchPicker noRecent label={t('المبنى','Building')} value={c.building_key} options={buildingOptions} onChange={building_key=>count(index,{building_key})}/></Cell>}
     </div>
     <IconButton className="cr-row__remove" label={t('إزالة صف الوحدات','Remove unit row')+' '+(index+1)} icon={<Trash2/>} onClick={()=>{if(!frozen)set(old=>({...old,counts:old.counts.filter((_,i)=>i!==index)}));}}/>
-   </div>)}
+   </div>;})}
    <div className="cr-actions"><Button tone="secondary" icon={<Plus/>} disabledReason={f.counts.length>=30?t('يتسع الطلب لثلاثين صفاً على الأكثر.','A request holds up to 30 rows.'):undefined} onClick={()=>{if(!frozen)set(old=>({...old,counts:[...old.counts,{key:nextKey('c',old.counts.map(c=>c.key)),building_key:old.buildings.length===1?old.buildings[0]?.key??'':'',unit_type:'',count:'1',area_from:'',area_to:'',notes:''}]}));}}>{t('إضافة نوع','Add a type')}</Button></div>
   </>:<>
    {!f.units.length&&<p className="cr-empty">{t('لا وحدات بعد. يمكن حفظ الطلب دونها، لكن اعتماد العقد يحتاج وحدة واحدة على الأقل.','No units yet. The request can be saved without them, but approving the contract needs at least one unit.')}</p>}
    {f.units.map((u,index)=><div key={u.key} className="cr-row" role="group" aria-label={t('الوحدة','Unit')+' '+(index+1)}>
     <div className="cr-grid">
-     <Cell span={3}><TextField id={`cr-unit-${u.key}-label`} label={t('اسم الوحدة','Unit name')} value={u.label} onChange={label=>unit(index,{label})} maxLength={80} error={tried&&!u.label.trim()?t('اكتب اسم الوحدة، مثل «شقة 1».','Write the unit’s name, such as “Flat 1”.'):undefined}/></Cell>
+     <Cell span={4}><TextField id={`cr-unit-${u.key}-label`} label={t('اسم الوحدة','Unit name')} value={u.label} onChange={label=>unit(index,{label})} maxLength={80} error={tried&&!u.label.trim()?t('اكتب اسم الوحدة، مثل «شقة 1».','Write the unit’s name, such as “Flat 1”.'):undefined}/></Cell>
      <Cell span={2}><TextField label={t('رقم الوحدة','Unit no.')} value={u.unit_number} onChange={unit_number=>unit(index,{unit_number})} dir="ltr" maxLength={40}/></Cell>
      <Cell span={3}><SearchPicker noRecent label={t('المبنى','Building')} value={u.building_key} options={buildingOptions} onChange={building_key=>unit(index,{building_key})}/></Cell>
-     <Cell span={2}><SearchPicker noRecent label={t('النوع','Type')} value={u.unit_type} options={unitTypeOptions} onChange={unit_type=>unit(index,{unit_type})} onCreate={label=>{unit(index,{unit_type:label.trim()});return {value:label.trim(),label:label.trim()};}}/></Cell>
-     <Cell span={2} id={`cr-unit-${u.key}-state`}><SearchPicker noRecent label={t('الحالة','State')} value={u.state} options={Object.keys(UNIT_STATE).map(value=>({value,label:say(UNIT_STATE,value,isAr)}))} onChange={state=>unit(index,{state})}/></Cell>
-     <Cell span={2} pair><TextField label={t('الدور','Floor')} value={u.floor} onChange={floor=>unit(index,{floor})} maxLength={20}/></Cell>
-     <Cell span={2} pair><TextField label={t('المساحة م²','Area m²')} value={u.area} onChange={area=>unit(index,{area})} inputMode="decimal" dir="ltr" validate={areaCheck}/></Cell>
-     <Cell span={2} pair><TextField label={t('غرف النوم','Bedrooms')} value={u.bedrooms} onChange={bedrooms=>unit(index,{bedrooms})} inputMode="numeric" dir="ltr" validate={value=>pmValidNumber(value,0,50n,true)?undefined:t('عدد صحيح من 0 إلى 50.','A whole number from 0 to 50.')}/></Cell>
+     <Cell span={3}><SearchPicker noRecent label={t('النوع','Type')} value={u.unit_type} options={unitTypeOptions} onChange={unit_type=>unit(index,{unit_type})} onCreate={label=>{unit(index,{unit_type:label.trim()});return {value:label.trim(),label:label.trim()};}}/></Cell>
+     <Cell span={3} id={`cr-unit-${u.key}-state`}><SearchPicker noRecent label={t('الحالة','State')} value={u.state} options={Object.keys(UNIT_STATE).map(value=>({value,label:say(UNIT_STATE,value,isAr)}))} onChange={state=>unit(index,{state})}/></Cell>
+     <Cell span={3} pair><TextField label={t('الدور','Floor')} value={u.floor} onChange={floor=>unit(index,{floor})} maxLength={20}/></Cell>
+     <Cell span={3} pair><TextField label={t('المساحة م²','Area m²')} value={u.area} onChange={area=>unit(index,{area})} inputMode="decimal" dir="ltr" validate={areaCheck}/></Cell>
+     <Cell span={3} pair><TextField label={t('غرف النوم','Bedrooms')} value={u.bedrooms} onChange={bedrooms=>unit(index,{bedrooms})} inputMode="numeric" dir="ltr" validate={value=>pmValidNumber(value,0,50n,true)?undefined:t('عدد صحيح من 0 إلى 50.','A whole number from 0 to 50.')}/></Cell>
     </div>
     <IconButton className="cr-row__remove" label={t('إزالة الوحدة','Remove unit')+' '+(index+1)} icon={<Trash2/>} onClick={()=>{if(!frozen)set(old=>({...old,units:old.units.filter((_,i)=>i!==index)}));}}/>
    </div>)}
@@ -303,9 +302,9 @@ export function ContractRequestEditor({request,allowed,onClose,onSaved}:{request
  const ends=endsOn(f);
  const termsSection=<Section id="cr-terms" icon={<FileSignature/>} title={t('شروط الاتفاقية','Agreement terms')} hint={t('المدة والأتعاب وما يتولاه المكتب نيابة عن المالك.','The length, the fee and what the office does for the owner.')}>
   <div className="cr-grid">
-   <Cell span={4} id="cr-starts"><DatePicker label={t('تبدأ','Starts')} value={f.starts_on} onChange={starts_on=>change({starts_on})} allowPast/></Cell>
-   <Cell span={4}><SearchPicker noRecent label={t('المدة','Length')} value={f.duration} options={DURATIONS.map(option=>({value:option.value,label:t(...option.label)}))} onChange={duration=>change({duration:duration as Duration,...(duration==='custom'&&!f.ends_on&&f.starts_on?{ends_on:endAfter(f.starts_on,12)}:{})})}/></Cell>
-   <Cell span={4} id="cr-ends">{f.duration==='custom'?<DatePicker label={t('تنتهي','Ends')} value={f.ends_on} onChange={ends_on=>change({ends_on})} min={f.starts_on||undefined} allowPast/>
+   <Cell span={4} id="cr-starts" required><DatePicker label={t('تبدأ','Starts')} value={f.starts_on} onChange={starts_on=>change({starts_on})} allowPast/></Cell>
+   <Cell span={4} required><SearchPicker noRecent label={t('المدة','Length')} value={f.duration} options={DURATIONS.map(option=>({value:option.value,label:t(...option.label)}))} onChange={duration=>change({duration:duration as Duration,...(duration==='custom'&&!f.ends_on&&f.starts_on?{ends_on:endAfter(f.starts_on,12)}:{})})}/></Cell>
+   <Cell span={4} id="cr-ends" required={f.duration==='custom'}>{f.duration==='custom'?<DatePicker label={t('تنتهي','Ends')} value={f.ends_on} onChange={ends_on=>change({ends_on})} min={f.starts_on||undefined} allowPast/>
     :<div className="cr-readout"><span>{t('تنتهي','Ends')}</span><strong>{f.duration==='open'?t('مفتوحة، بلا تاريخ انتهاء','Open-ended, no end date'):ends?pmDay(ends,language):'—'}</strong></div>}</Cell>
   </div>
   <AgreementTermsFields value={f.terms} onChange={patch=>change({terms:{...f.terms,...patch}})} ids={{fee_percent:'cr-fee-percent',fee_fixed:'cr-fee-fixed'}} askAtSave/>
@@ -338,7 +337,8 @@ export function ContractRequestEditor({request,allowed,onClose,onSaved}:{request
   <Button tone="secondary" disabled={frozen} onClick={()=>{change({base:Number(observed.version)});setObserved(null);setMessage('');act.clear();}}>{t('متابعة إدخالي على النسخة','Continue my entries on version')} <bdi>{text(observed.version)}</bdi></Button></PmCard>}
  {f.receipt?<p role="status">{request?t('حُفظت النسخة الجديدة وأُرسلت إلى الشؤون القانونية.','The new version is saved and sent to Legal.'):t('صدر الطلب','The request is issued')+' '}{!request&&<bdi>{text(f.receipt.number)}</bdi>}{!request&&t(' وأُرسل إلى الشؤون القانونية.',' and sent to Legal.')}</p>:<fieldset disabled={frozen} className="cr-form__body">
  <p className="cr-lead">{request?t('يُحفظ ما تغيّر نسخةً جديدة وتُرسل إلى الشؤون القانونية تلقائياً. لا يُضاف شيء إلى الأشخاص أو الأملاك قبل اعتماد العقد.','Your changes are saved as a new version and sent to Legal by themselves. Nothing is added to People or Properties before the contract is approved.'):t('يُحفظ الطلب نسخةً أولى ويُرسل إلى الشؤون القانونية تلقائياً. لا يُضاف شيء إلى الأشخاص أو الأملاك قبل اعتماد العقد؛ ما لا تعرفه الآن يُكمل لاحقاً.','The request is saved as version 1 and sent to Legal by itself. Nothing is added to People or Properties before the contract is approved; what you do not know yet can be completed later.')}</p>
- {request&&<div className="cr-cell" data-field-holder id="cr-change-note-cell"><TextField id="cr-change-note" label={t('ما الذي تغيّر','What changed')} value={f.changeNote} onChange={changeNote=>change({changeNote})} textarea rows={2} maxLength={1000} error={tried&&!f.changeNote.trim()?t('اكتب ما تغيّر في هذه النسخة.','Write what changed in this version.'):undefined}/></div>}
+ <p className="cr-key"><span className="cr-key__swatch" aria-hidden="true"/>{t('المربعات الملوّنة مطلوبة للإرسال، والبيضاء اختيارية.','Tinted boxes are needed to send; white boxes are optional.')}</p>
+ {request&&<div className="cr-cell" data-field-holder data-required id="cr-change-note-cell"><TextField id="cr-change-note" label={t('ما الذي تغيّر','What changed')} value={f.changeNote} onChange={changeNote=>change({changeNote})} textarea rows={2} maxLength={1000} error={tried&&!f.changeNote.trim()?t('اكتب ما تغيّر في هذه النسخة.','Write what changed in this version.'):undefined}/></div>}
  {ownerSection}{buildingsSection}{unitsSection}{termsSection}{responsibilitySection}{papersSection}
  </fieldset>}
  </StandardForm>
@@ -355,13 +355,13 @@ function OwnerDetails({draft,onClose,onDone}:{draft:EditorDraft;onClose:()=>void
  const ready=!!ID_TYPE[v.id_type]&&v.id_number.trim().length>=4;
  return <Overlay open title={t('أكمل بيانات المالك','Complete the owner’s details')} onClose={()=>{if(!busy)onClose();}} closeBlocked={busy}
   primary={{label:t('حفظ البيانات والإرسال','Save the details and send'),busy,onClick:async()=>{setTried(true);if(!ready||!form.check())return;setBusy(true);try{await onDone({...v,id_number:v.id_number.trim()});}finally{setBusy(false);}}}}>
-  <StandardForm form={form} className="cr-form__body">
+  <StandardForm form={form} className="cr-form cr-form__body">
    <p>{t('يُوقَّع العقد مع مالك معروف الهوية. أكمل هوية','The contract is signed with an identified owner. Complete the identity of')} <strong>{draft.owner.name||t('المالك','the owner')}</strong>{t('، ثم يُرسل الطلب.',', then the request is sent.')}</p>
    <div className="cr-grid">
-    <Cell span={6}><SearchPicker noRecent label={t('نوع الهوية','Identity type')} value={v.id_type} options={Object.keys(ID_TYPE).map(value=>({value,label:ID_TYPE[value]![isAr?0:1]}))} onChange={id_type=>setV(old=>({...old,id_type}))}/>{tried&&!ID_TYPE[v.id_type]&&<p className="standard-field__error" role="alert">{t('اختر نوع الهوية.','Choose the identity type.')}</p>}</Cell>
-    <Cell span={6}><TextField label={t('رقم الهوية','Identity number')} value={v.id_number} onChange={id_number=>setV(old=>({...old,id_number}))} dir="ltr" maxLength={40} error={tried&&v.id_number.trim().length<4?t('اكتب رقم الهوية، أربعة أحرف على الأقل.','Write the identity number, at least four characters.'):undefined}/></Cell>
-    {!draft.owner.phone.trim()&&<Cell span={6}><TextField label={t('الجوال (اختياري)','Mobile (optional)')} value={v.phone} onChange={phone=>setV(old=>({...old,phone}))} type="tel" inputMode="tel" dir="ltr" maxLength={30}/></Cell>}
-    <Cell span={6}><PmBirthDate label={t('تاريخ الميلاد (اختياري)','Date of birth (optional)')} value={v.birth_date} onChange={birth_date=>setV(old=>({...old,birth_date}))} max={riyadhToday()}/></Cell>
+    <Cell span={12} required><SearchPicker noRecent label={t('نوع الهوية','Identity type')} value={v.id_type} options={Object.keys(ID_TYPE).map(value=>({value,label:ID_TYPE[value]![isAr?0:1]}))} onChange={id_type=>setV(old=>({...old,id_type}))}/>{tried&&!ID_TYPE[v.id_type]&&<p className="standard-field__error" role="alert">{t('اختر نوع الهوية.','Choose the identity type.')}</p>}</Cell>
+    <Cell span={12} required><TextField label={t('رقم الهوية','Identity number')} value={v.id_number} onChange={id_number=>setV(old=>({...old,id_number}))} dir="ltr" maxLength={40} error={tried&&v.id_number.trim().length<4?t('اكتب رقم الهوية، أربعة أحرف على الأقل.','Write the identity number, at least four characters.'):undefined}/></Cell>
+    {!draft.owner.phone.trim()&&<Cell span={12}><TextField label={t('الجوال','Mobile')} value={v.phone} onChange={phone=>setV(old=>({...old,phone}))} type="tel" inputMode="tel" dir="ltr" maxLength={30}/></Cell>}
+    <Cell span={12}><PmBirthDate label={t('تاريخ الميلاد','Date of birth')} value={v.birth_date} onChange={birth_date=>setV(old=>({...old,birth_date}))} max={adultBirthMax()}/></Cell>
    </div>
   </StandardForm>
  </Overlay>;

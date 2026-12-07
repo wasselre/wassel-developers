@@ -72,7 +72,15 @@ export async function realPlaces(filters: { level?: string; parent?: string; sea
   if (level === 'country') return { rows: g.countries.map((c) => ({ id: c.id, name_ar: (c.data as Row)?.name_ar, name_en: (c.data as Row)?.name_en })) };
   const list = level === 'region' ? g.regions.filter((r) => r.country_lookup === filters.parent) : level === 'city' ? g.cities.filter((c) => c.region_lookup === filters.parent)
     : g.districts.filter((d) => d.city_lookup === filters.parent);
-  return { rows: list.filter((r) => r.is_active !== false).map(pick).sort((a, b) => String(a.name_ar).localeCompare(String(b.name_ar), 'ar')) };
+  // As app_pm_places: cities and districts carry their centre, so the map opens on the one chosen.
+  const centre = (r: Row) => {
+    if (level === 'district') return { lat: r.centroid_lat ?? r.center_lat ?? null, lng: r.centroid_lng ?? r.center_lng ?? null };
+    if (level !== 'city') return {};
+    const inside = g.districts.filter((d) => d.city_lookup === r.id && d.centroid_lat != null);
+    const avg = (k: string) => inside.length ? inside.reduce((s, d) => s + Number(d[k]), 0) / inside.length : null;
+    return { lat: avg('centroid_lat'), lng: avg('centroid_lng') };
+  };
+  return { rows: list.filter((r) => r.is_active !== false).map((r) => ({ ...pick(r), ...centre(r) })).sort((a, b) => String(a.name_ar).localeCompare(String(b.name_ar), 'ar')) };
 }
 
 export async function realPlaceAt(lat: number, lng: number): Promise<Row> {

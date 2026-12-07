@@ -23,6 +23,9 @@ import { EjarApiContext, ejarApi, type EjarApi, type EjarBuildingRead, type Ejar
 import { PmPapersContext, type PmPapersApi } from '@/pages/PropertyManagement/papersDesign';
 import type { PmPaper } from '@/lib/files/reach';
 import { previewPlaceAt, previewPlaces } from './screens/property/placesFixture';
+import { contractRequestFixture } from './screens/property/contractRequestFixture';
+// Real Saudi geography (docs/geography.md) for building locations, not the six sample districts; ?geo=sample for those.
+(window as unknown as { pmRealGeography?: boolean }).pmRealGeography = new URLSearchParams(window.location.search).get('geo') !== 'sample';
 import '@/index.css';
 
 const params = new URLSearchParams(window.location.search);
@@ -241,9 +244,13 @@ const api: PmApi = {
   upload: async (file) => `qa-file-${file.name}`,
   openFile: async () => { window.alert('Synthetic file'); },
 };
+// The real contract-request flow (New contract request form, its record and the Contract requests view) on sample
+// requests, so Agreements shows what a property manager sees (Saad, 7 Dec 2026).
+{ const requestQa = contractRequestFixture({ status: 'ready', view: false, fail: '', base: api }).api;
+  Object.assign(api, { contractRequests: requestQa.contractRequests, contractRequest: requestQa.contractRequest, contractRequestAction: requestQa.contractRequestAction }); }
 
 const KEYS = ['pm.today.view', 'pm.properties.view', 'pm.properties.manage', 'pm.states.manage', 'pm.marketing.approve', 'pm.parties.view', 'pm.parties.manage', 'pm.ownership.manage',
-  'pm.agreements.view', 'pm.agreements.manage', 'pm.agreements.approve', 'pm.leasing.view', 'pm.leasing.manage', 'pm.leases.approve', 'pm.ejar.record', 'pm.inspections.manage',
+  'pm.agreements.view', 'pm.agreements.manage', 'pm.agreements.approve', 'pm.requests.view', 'pm.requests.manage', 'pm.requests.negotiate', 'pm.leasing.view', 'pm.leasing.manage', 'pm.leases.approve', 'pm.ejar.record', 'pm.inspections.manage',
   'pm.rent.view', 'pm.rent.record', 'pm.rent.verify', 'pm.finance.view', 'pm.finance.manage', 'pm.finance.settle', 'pm.maintenance.view', 'pm.maintenance.manage',
   'pm.maintenance.approve', 'pm.import', 'pm.import.ai', 'pm.history.view', 'pm.settings', 'pm.repairs.route', 'pm.warranty.manage', 'pm.ejar.office', 'pm.ejar.send',
   // Papers, and the identity facts the Ejar details show in full (&identity=0 takes it away).

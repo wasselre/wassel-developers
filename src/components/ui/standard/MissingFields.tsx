@@ -28,7 +28,7 @@ export function MissingFields({ items, onClose, title }: { items: readonly Missi
     <Overlay open={items.length > 0} onClose={onClose} title={title ?? (ar ? 'بقيت تفاصيل مطلوبة' : 'Some details are still needed')}
       primary={items[0] ? { label: ar ? 'الذهاب إلى أولها' : 'Go to the first one', onClick: () => go(items[0]!.id) } : undefined}>
       <p className="standard-missing-fields__lead">
-        {ar ? `لم يُرسل شيء بعد. أكمل ${items.length === 1 ? 'هذا الحقل' : `هذه الحقول (${items.length})`} ثم أعد الإرسال؛ ما كتبته باقٍ.` : `Nothing was sent yet. Fill ${items.length === 1 ? 'this box' : `these ${items.length} boxes`}, then send again; what you typed is kept.`}
+        {ar ? `لم يُحفظ ولم يُرسل شيء بعد. أكمل ${items.length === 1 ? 'هذا الحقل' : `هذه الحقول (${items.length})`} ثم أعد المحاولة؛ ما كتبته باقٍ.` : `Nothing was saved or sent yet. Fill ${items.length === 1 ? 'this box' : `these ${items.length} boxes`}, then try again; what you typed is kept.`}
       </p>
       <ul className="standard-missing-fields__list">
         {items.map((item) => (

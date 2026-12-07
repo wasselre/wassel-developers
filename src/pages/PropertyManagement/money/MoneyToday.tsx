@@ -88,19 +88,14 @@ export function MoneyToday({repairs,reloadKey}:{repairs:ReactNode;reloadKey:numb
  * The figures at the top of Collections (BW-R1-07, the prototype's header): late, due this month with what was
  * collected, payments awaiting verification and promises due by today. Sums of the visible leases' server values only.
  */
-export function CollectionsFigures({leases,accounts,today}:{leases:Row[];accounts:Map<string,Row>;today:string}){
- const {t,language}=usePmText();let late=0,lateLeases=0,due=0,paid=0,pending=0,promises=0;
+/** The four Collections figures (P13.S3), from the read's own leases and accounts: nothing is invented (P13.S3.5). */
+export function collectionsFigures(leases:Row[],accounts:Map<string,Row>,today:string){
+ let late=0,lateLeases=0,due=0,paid=0,pending=0,promises=0;
  for(const lease of leases){
   const account=accounts.get(String(lease.id))??null,overdue=leaseOverdueAmount(lease);
   if(overdue>0){late+=overdue;lateLeases++;}
   due+=amount(account?.month_due);paid+=amount(account?.month_paid);pending+=amount(account?.pending_count);
   const promise=(account?.promise??null) as Row|null;if(promise&&today&&String(promise.promised_on??'').slice(0,10)<=today)promises++;
  }
- const percent=due>0?Math.round(paid/due*100):null;
- return <dl className="pm-money__figures" aria-label={t('أرقام التحصيل','Collections figures')}>
-  <div className="pm-money__figure"><dt>{t('متأخر','Late')}</dt><dd className={late?'pm-money__late':undefined}><Num>{money(late,language)}</Num></dd><p className="pm-money__figure-note">{t('عقود متأخرة','Leases late')}: <Num>{lateLeases}</Num></p></div>
-  <div className="pm-money__figure"><dt>{t('مستحق هذا الشهر','Due this month')}</dt><dd><Num>{money(due,language)}</Num></dd>{percent!==null&&<p className="pm-money__figure-note">{t('سُدّد منه','Paid of it')}: <Num>{percent+'%'}</Num></p>}</div>
-  <div className="pm-money__figure"><dt>{t('بانتظار التحقق','Awaiting verification')}</dt><dd><Num>{pending}</Num></dd><p className="pm-money__figure-note">{t('دفعات','payments')}</p></div>
-  <div className="pm-money__figure"><dt>{t('وعود حلّ موعدها','Promises due')}</dt><dd><Num>{promises}</Num></dd><p className="pm-money__figure-note">{t('حتى اليوم','by today')}</p></div>
- </dl>;
+ return {late,lateLeases,due,percent:due>0?Math.round(paid/due*100):null,pending,promises};
 }

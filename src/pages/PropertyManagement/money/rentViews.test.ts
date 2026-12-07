@@ -85,6 +85,7 @@ describe('Collections in order of urgency',()=>{
   expect(urgencyReason(lease('a',100),{days_late:70},today,day)?.[0]).toBe('بلا متابعة · متأخر 70 يوماً');
   expect(urgencyReason(lease('a',100),{pending_count:1},today,day)?.[1]).toBe('Payment awaiting verification');
   expect(urgencyReason(lease('a',0),{},today,day)).toBeNull();
+  expect(urgencyReason(lease('a',100),{days_late:70},today,day,false)).toEqual(['بلا متابعة','No follow-up']);
  });
  it('words the history with Arabic counting, and on-time payers plainly',()=>{
   expect(historyWords({late:1,of:3},rules)).toEqual(['متأخر في 1 من 3 دفعات خلال 12 شهراً','Late on 1 of 3 payments in the last 12 months']);

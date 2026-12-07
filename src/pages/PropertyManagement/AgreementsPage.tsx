@@ -130,7 +130,7 @@ function AgreementProgress({row,review,history,stage}:{row:Row;review:AgreementR
    <div className="crr-step__words"><p className="crr-step__title">{step.title}</p><p className="crr-step__line">{step.line}</p></div></li>)}</ol>
  </section>;
 }
-function AgreementRecord({id,onClose,onChanged,onUnavailable}:{onUnavailable:()=>void;id:string;onClose:()=>void;onChanged:()=>void}){
+export function AgreementRecord({id,onClose,onChanged,onUnavailable}:{onUnavailable:()=>void;id:string;onClose:()=>void;onChanged:()=>void}){
  const [retired,setRetired]=useState(false),failure=useRef<unknown>(null),[termView,setTermView]=useState<Row|null>(null),[evidence,setEvidence]=useState<Handoff|null>(null);
  const {t,isAr,language}=usePmText(),read=usePmLoad(async api=>{try{const value=await api.agreement(id);failure.current=null;return value;}catch(reason){failure.current=reason;throw reason;}},[id]),review=usePmLoad(api=>api.agreementReview(id),[id]),history=usePmLoad(api=>api.history('agreement',id),[id]),lists=useRecordLists(),[task,setTask]=useState<{action:AgreementAction;target?:string;label:string}|'terms'|null>(null),capture=useReturnPosition(!!task||!!termView||!!evidence),row=retired?null:read.data,can=row?.can as Record<string,boolean>|undefined;
  const retire=()=>{setRetired(true);setTask(null);setTermView(null);setEvidence(null);onUnavailable();},readView=retired?{data:null,error:t('لم تعد هذه الاتفاقية متاحة. أعد المحاولة لقراءتها.','This agreement is no longer available. Try reading it again.'),retry:async()=>{await read.retry();setRetired(false);}}:read,currentRead=(row:Row,currentReview?:AgreementReview)=>{read.setData(row);if(currentReview)review.setData(currentReview);};

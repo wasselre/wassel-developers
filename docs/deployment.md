@@ -55,15 +55,18 @@ Dammam has no free build minutes.
   - Red: the build failed, so nothing changed.
   - Grey "neutral" ("Changed files did not match file filter"): that app wasn't touched, so it wasn't rebuilt. This is normal.
 - `Vercel – …` statuses: leftovers from the cancelled Vercel setup, safe to ignore. They stop once the Vercel GitHub app is removed from the `wasselre` account.
-- GitHub Actions (`checks`, `rendered`): switched off on 6 Dec 2026, because the account's Actions billing is blocked. Run the same checks locally instead.
+- GitHub Actions (`checks`, `rendered`, workflow `.github/workflows/ci.yml`): switched off on 6 Dec 2026 (the account's Actions billing), on again since 7 Dec.
+  - `checks` runs on every push to main and every pull request.
+  - `rendered` runs only the screen checks the change reaches (owner, 7 Dec: all of them on every push cost about 43,000 GitHub minutes in November). `scripts/ci/github-screens.mjs` chooses them with the same screen map as `verify.mjs` and the cloud ship checks: shared code runs all, docs, tests and the build files run none, and the job's first step says which and why. Without Playwright when none are chosen.
+  - All of them run nightly at 23:00 UTC (02:00 Riyadh), when started by hand (Actions → Independent foundation → Run workflow), after a forced push, when the diff cannot be read, and when `ci.yml` or the chooser itself changes. The nightly run skips `checks`.
 
 **HQ redeploys on shared files.** `hq-main` also starts when `package.json`, `package-lock.json` or the shared
 `server/` files change. So a dependency update for the app restarts and rebuilds hq.wassel.re too, even with no HQ
 code change. Ask before changing `package*.json`, `server/**` or `control/app/**`, and check https://hq.wassel.re after
 such a push.
 
-Other branches and pull requests do not deploy. GitHub Actions doesn't run for now (the account's billing); the checks
-run on the computer, or in Cloud Build when asked (next section).
+Other branches and pull requests do not deploy. GitHub Actions checks them (above) but deploys nothing; the checks a
+ship relies on run on the computer, or in Cloud Build when asked (next section).
 
 ### Checks in Cloud Build (6 Dec 2026): opt-in for now
 

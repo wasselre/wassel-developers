@@ -4,16 +4,24 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Every screen check, nightly on main and when started by hand (Actions → Independent foundation → Run workflow).
+  # Pushes and pull requests run only the screen checks their diff reaches (the rendered job below).
+  schedule:
+    - cron: '0 23 * * *'
   workflow_dispatch:
 permissions:
   contents: read
 # On main a running check is never cancelled, so each pushed revision that starts gets a complete result; pull requests still cancel superseded runs.
 # GitHub documents that only one run per group waits at a time, so a newer pending run replaces an older pending one on main and the latest revision is always the one that gets checked.
+# The nightly and hand-started runs check everything, so they have their own group: a push never replaces one, and one
+# never replaces a push's pending run.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '-all' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   checks:
+    # Every push and pull request already ran these on its own commit; the nightly run is for the screen checks.
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     # CI is no company: the isolation guards and the build run against a clearly fake project.
     env:
@@ -80,6 +88,12 @@ jobs:
   # The rendered checks run in their own job (issue #23): about 2.5 hours one after another, and while one of them
   # fails, every step after it in the same job was skipped, so the unit tests, typecheck, build and database tests
   # above stopped running. They now finish on their own in the checks job, and this job reports the screens apart.
+  # Owner, 7 Dec 2026: only the screen checks a change reaches. Running all of them on every push cost about 43,000
+  # GitHub minutes in November. scripts/ci/github-screens.mjs chooses from the diff with the same screen map as
+  # verify.mjs and the cloud ship checks: shared code runs all, docs, tests and the build files run none. A forced push,
+  # a diff that cannot be read, the nightly run and a run started by hand run all. A push whose pending run a newer push
+  # replaced (concurrency above) is covered by the next nightly run, and every ship already ran its diff's screen
+  # checks in Google Cloud before it reached main.
   rendered:
     runs-on: ubuntu-latest
     env:
@@ -90,23 +104,46 @@ jobs:
       VITE_SUPABASE_URL: https://fakelocalproject0000.supabase.co
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The pushed commit and its parent (a pull request: GitHub's test merge and both its parents), for the diff.
+          # A push of several commits fetches its earlier commit by id.
+          fetch-depth: 2
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npx playwright-core install chromium
+      - name: Choose the screen checks this change reaches
+        id: choose
+        run: node scripts/ci/github-screens.mjs
+        env:
+          CI_EVENT: ${{ github.event_name }}
+          CI_BEFORE: ${{ github.event.before }}
+          CI_AFTER: ${{ github.sha }}
+          CI_FORCED: ${{ github.event.forced }}
+      - if: steps.choose.outputs.screens != 'none' || steps.choose.outputs.rendered == 'true'
+        run: npx playwright-core install chromium
       # The rendered checks' browser keeps its shared memory in files under /tmp (Playwright launches Chromium with
       # --disable-dev-shm-usage), on the runner's small disk. Run 43477553868 warned "Free space left: 1 MB" in the
       # middle of a check whose page then never drew; the other timeouts were the same blank page. The runner's
       # unused toolchains are removed first, so the checks have the disk they need.
       - name: Free runner disk for the rendered checks
+        if: steps.choose.outputs.screens != 'none' || steps.choose.outputs.rendered == 'true'
         run: |
           df -h / /tmp /dev/shm
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost
           df -h / /tmp /dev/shm
-      - run: node scripts/product/check-design-rendered.mjs
-      # 56 screen checks, one after another: about 2.5 hours on GitHub's runner (2 Dec). Each check stops at 45 minutes
+      - if: steps.choose.outputs.rendered == 'true'
+        run: node scripts/product/check-design-rendered.mjs
+      # All screen checks, one after another: about 2.5 hours on GitHub's runner (2 Dec). Each check stops at 45 minutes
       # (the script's own limit); this stops the step well before GitHub's 6-hour job limit.
-      - run: node scripts/product/check-design-screens.mjs
+      - name: Every screen check
+        if: steps.choose.outputs.screens == 'all'
+        run: node scripts/product/check-design-screens.mjs
+        timeout-minutes: 240
+      - name: The screen checks this change reaches
+        if: steps.choose.outputs.screens == 'some'
+        env:
+          CHECKS: ${{ steps.choose.outputs.checks }}
+        run: node scripts/product/check-design-screens.mjs --checks "$CHECKS"
         timeout-minutes: 240

@@ -14,7 +14,7 @@
  * panel must stay on screen while the page scrolls. Exits 1 on failure.
  */
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
@@ -24,6 +24,11 @@ const root = fileURLToPath(new URL('../../..', import.meta.url));
 const PREVIEW = '/design-standard-assistant-preview.html';
 const SOURCE = '/src/dev/screens/assistant/assistantPreview.tsx';
 const isPhone = (width) => width < 768;
+// The try panel says the assistant would not answer only while its replies are off: the code switches in
+// config/whatsapp-agent.json (AI_FACTS.activated, WhatsAppAiPage.tsx), the emergency stop (?stopped=1) or mode off.
+const agent = JSON.parse(readFileSync(new URL('../../../config/whatsapp-agent.json', import.meta.url), 'utf8'));
+const repliesOn = agent.enabled === true && agent.sendingEnabled === true;
+const OFF_TEXT = 'المساعد متوقف الآن فلن يرد';
 
 function browserExecutable() {
   const configured = process.env.DESIGN_BROWSER_EXE || process.env.REVIEW_BROWSER_EXE;
@@ -271,13 +276,20 @@ async function checkTry(page, origin, width) {
   if (!(await page.locator('.wa-try__result').textContent()).includes('طابقت كلمتك «وقف»')) throw new Error(`${label}: the try panel does not say which added word matched`);
   if (await tryText(page, 'عندكم موقف سيارات؟') === 'opt_out') throw new Error(`${label}: an added word matches inside another word`);
   if (await rules.getByRole('button', { name: /إزالة (stop|لا ترسل)/ }).count()) throw new Error(`${label}: a built-in opt-out word can be removed`);
-  if (!(await page.locator('.wa-try__result').textContent()).includes('المساعد متوقف الآن فلن يرد')) throw new Error(`${label}: the try panel does not say the assistant would not answer now`);
+  const said = await page.locator('.wa-try__result').textContent();
+  if (repliesOn && said.includes(OFF_TEXT)) throw new Error(`${label}: replies are switched on, but the try panel says the assistant would not answer now`);
+  if (!repliesOn && !said.includes(OFF_TEXT)) throw new Error(`${label}: the try panel does not say the assistant would not answer now`);
   console.log(`ok ${label}: ${await checkBasics(page, label, width, 1)}`);
   await main_(page).click();
   await page.waitForFunction(() => window.__assistantPreviewSaves.length > 0);
   const [saved] = await saves(page);
   if (!saved.changes.rules || !saved.rules.opt_out_phrases.includes('وقف')) throw new Error(`${label}: the save did not send the added word`);
   console.log(`ok ${label}: rules fire as typed, by whole words, and the added word is saved`);
+  // Stopped (the emergency stop): whatever the code switches say, the try panel says it would not answer, and still names the rule.
+  await open(page, origin, width, '?stopped=1');
+  if (await tryText(page, 'انا وسيط عقاري') !== 'broker') throw new Error(`${label}: with the assistant stopped, the try panel does not name the rule`);
+  if (!(await page.locator('.wa-try__result').textContent()).includes(OFF_TEXT)) throw new Error(`${label}: with the assistant stopped, the try panel does not say it would not answer now`);
+  console.log(`ok ${label}: the try panel follows the reply switches (${repliesOn ? 'on' : 'off'} in code) and the emergency stop`);
 }
 
 async function checkDraft(page, origin, width) {

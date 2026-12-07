@@ -59,7 +59,8 @@ await db.exec(`
 `);
 for (const suffix of ['_sales_board_access.sql', '_sales_board_alarms.sql']) await load(suffix);
 
-// These predicates need only their scheduling columns, not their provider schemas.
+// These predicates need only their scheduling columns, not their provider schemas. The WhatsApp flow runs and
+// broadcasts are the real tables: bootAssistantDatabase loads _whatsapp_broadcasts_flows.sql (since 7 Dec 2026).
 // The synthetic capture helper drains one row per call without contacting a provider.
 await db.exec(`
   CREATE TABLE public.app_capture_queue(id bigserial PRIMARY KEY, enqueued_at timestamptz NOT NULL DEFAULT now(), attempts integer NOT NULL DEFAULT 0);
@@ -68,8 +69,6 @@ await db.exec(`
       DELETE FROM public.app_capture_queue WHERE id = (SELECT id FROM public.app_capture_queue ORDER BY id LIMIT 1);
       RETURN CASE WHEN FOUND THEN 'done' ELSE 'empty' END;
     END $$;
-  CREATE TABLE public.app_whatsapp_flow_runs(status text, wake_at timestamptz);
-  CREATE TABLE public.app_whatsapp_broadcasts(status text, scheduled_at timestamptz);
   CREATE TABLE public.app_whatsapp_templates(status text, synced_at timestamptz);
   CREATE TABLE public.app_client_summary_queue(next_at timestamptz, claimed_at timestamptz);
 `);
@@ -341,7 +340,9 @@ await test('Sales jobs skip only Sales steps and core capture still drains with 
 
 await test('Official WhatsApp and AI-summary cron predicates follow their modules', async () => {
   await db.exec(`
-    insert into app_whatsapp_flow_runs values ('waiting_timer', now() - interval '1 minute');
+    with flow as (insert into app_whatsapp_flows(name_en) values ('Synthetic flow') returning id)
+    insert into app_whatsapp_flow_runs(flow_id, flow_version, session_name, chat_wid, trigger, status, state, wake_at)
+      select id, 1, 'synthetic_line', '966500000000@c.us', 'synthetic', 'waiting_timer', '{}'::jsonb, now() - interval '1 minute' from flow;
     insert into app_client_summary_queue values (now() - interval '1 minute', null);
   `);
   assert.equal(await scalar('select public.app_whatsapp_cloud_due()'), true);

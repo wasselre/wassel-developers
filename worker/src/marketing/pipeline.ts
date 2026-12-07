@@ -534,32 +534,3 @@ export function shouldSnapshot(
   if (elapsedH >= minIntervalHours) return { snapshot: true, reason: 'interval' };
   return { snapshot: false, reason: 'suppressed' };
 }
-
-// ── Browserbase fallback eligibility ────────────────────────────────────────
-export type ProviderHealthCode =
-  | 'not_configured' | 'connected' | 'auth_failed' | 'rate_limited' | 'unavailable' | 'config_invalid' | 'budget_exhausted';
-
-/**
- * Browserbase is a strict fallback. Eligible ONLY when the primary failed with a
- * genuine outage AFTER retries are exhausted, an unsupported source, or a manual
- * admin request. NEVER on auth/rate-limit/not-configured/invalid-config, and never
- * before retries are exhausted.
- */
-export function browserbaseFallbackEligible(input: {
-  primaryHealth: ProviderHealthCode;
-  attemptsExhausted: boolean;
-  unsupportedSource?: boolean;
-  manualRequest?: boolean;
-}): { eligible: boolean; reason: string } {
-  if (input.manualRequest) return { eligible: true, reason: 'manual_request' };
-  if (input.unsupportedSource) return { eligible: true, reason: 'unsupported_source' };
-  // budget_exhausted: a fallback scraper would not make the budget come back,
-  // and paying a second vendor to cover a spent first one is a decision, not a retry.
-  if (['auth_failed', 'rate_limited', 'not_configured', 'config_invalid', 'budget_exhausted'].includes(input.primaryHealth)) {
-    return { eligible: false, reason: `no_fallback_on_${input.primaryHealth}` };
-  }
-  if (input.primaryHealth === 'unavailable' && input.attemptsExhausted) {
-    return { eligible: true, reason: 'outage_after_retries' };
-  }
-  return { eligible: false, reason: 'retries_not_exhausted' };
-}

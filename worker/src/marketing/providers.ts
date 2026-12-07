@@ -5,13 +5,13 @@
 // (same posture as worker/src/imageGen.ts copying api/_lib/imageGen.ts). Keep
 // this in sync with:
 //   api/_lib/marketing/{types,normalize,registry}.ts
-//   api/_lib/marketing/providers/{youtube,apify,browserbase}.ts
+//   api/_lib/marketing/providers/{youtube,apify}.ts
 // Only the collection paths the worker runs live here; validateConnection +
 // normalization + dedup are identical to the api copies.
 // ============================================================================
 import { createHash } from 'node:crypto';
 
-export type ProviderKey = 'apify' | 'youtube' | 'browserbase';
+export type ProviderKey = 'apify' | 'youtube';
 export type Platform = 'instagram' | 'tiktok' | 'snapchat' | 'youtube' | 'x' | 'facebook';
 // 'budget_exhausted': the account's monthly spending limit is used up. Distinct
 // from 'unavailable' on purpose — an outage is worth retrying, a spent budget is

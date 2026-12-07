@@ -28,8 +28,6 @@ import http from 'node:http';
 import { type SupabaseClient } from '@supabase/supabase-js';
 import { loadEnv } from './env.js';
 import { makeServiceClient } from './lib/serviceClient.js';
-import { runBrowserBalanceProbes } from './lib/balanceBrowserProbe.js';
-import { tryClaimBalanceProbeHour } from './lib/balanceProbeClaim.js';
 import { runCallAnalysisJob, type CallAnalysisJob } from './runCallAnalysisJob.js';
 import { runChatOutcomeJob, type ChatOutcomeJob } from './runChatOutcomeJob.js';
 import { runCleanTextJob, type CleanTextJob } from './runCleanTextJob.js';
@@ -48,8 +46,6 @@ import { runMigrationJob, type MigrationJob } from './runMigrationJob.js';
 import { runPreviewJob, type PreviewJob } from './runPreviewJob.js';
 import { runEnrichmentJob, type EnrichmentJob } from './runEnrichmentJob.js';
 import { ensureFileThumb } from './lib/fileThumb.js';
-import { runRegaLookupJob, type RegaLookupJob } from './runRegaLookupJob.js';
-import { runPortalRegistrationJob, type PortalRegistrationJob } from './runPortalRegistrationJob.js';
 import { runProjectUpdateJob, type ProjectUpdateRun } from './runProjectUpdateJob.js';
 import { runScheduledWhatsappJob, type ScheduledWhatsappJob } from './runScheduledWhatsappJob.js';
 import { runUnitPdfJob, type UnitPdfJob } from './runUnitPdfJob.js';
@@ -169,16 +165,6 @@ let workflowBusy = false;
 let workflowWakeRequested = false;
 let workflowAuthDisabled = false;
 let workflowAuthFailures = 0;
-// REGA advertiser-phone lookup (rega_lookup_jobs, NINTH loop). Drives a
-// Browserbase session to read the public REGA registry for a market listing.
-// Registered only when BROWSERBASE_API_KEY + BROWSERBASE_PROJECT_ID are set.
-let regaBusy = false;
-let regaWakeRequested = false;
-// Lead-portal registration (portal_registration_jobs). Replays a portal's
-// recipe in a Browserbase session to register a client; pauses for the rep's
-// OTP mid-run. Same Browserbase gate as the rega loop.
-let portalBusy = false;
-let portalWakeRequested = false;
 // Automated project updates (project_update_runs): the weekly portal reconcile
 // that used to be done by hand from each unit_updates recipe. Always registered;
 // project_update_settings.is_enabled + scheduled_sources gate what runs.
@@ -1860,74 +1846,6 @@ async function conflictWatchdogLoop(): Promise<void> {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────
-// Browser balance probes (2026-09-16) — read the Anthropic + Modal dashboards
-// through Browserbase and record what the VENDOR says is left, so the ledger
-// can be checked for spend nobody metered (the two providers with no balance
-// API; the other three are covered hourly by /api/cron/ai-balance-probe).
-// Hourly, NOT on the queue polls: each run costs two Browserbase sessions and
-// this detects drift, so it does not need to be live. Registered at boot only
-// when a console cookie is configured (see the boot gate below).
-const BALANCE_PROBE_INTERVAL_MS = 60 * 60_000;
-
-async function runBalanceProbeTick(): Promise<void> {
-  try {
-    // Single-runner gate: five machines run this timed loop, but only ONE may
-    // probe per hour. The Postgres hour-bucket PRIMARY KEY is the mutex; a lost
-    // or errored claim returns false and we skip — never "probe anyway".
-    //
-    // INSIDE the try on purpose. tryClaimBalanceProbeHour inspects the RPC's
-    // `error` field, but supabase.rpc can also THROW outright (a socket reset,
-    // DNS, a 5xx from PostgREST). balanceProbeLoop does not catch, and its
-    // promise sits in the `loops` array — so a throw escaping here would reject
-    // that array and take the worker down on all five machines over a transient
-    // blip. A failed claim must cost one skipped hour, never the process.
-    if (!(await tryClaimBalanceProbeHour(supabase, env.WORKER_ID))) return;
-
-    const probes = await runBrowserBalanceProbes(supabase);
-    for (const p of probes) {
-      // The probe module redacts cookie material from every error it returns;
-      // never log env values here (or anywhere) — only what it hands back.
-      if (p.status === 'ok') {
-        console.log(`[worker] balance probe ${p.provider}: ${p.balanceUsd} ${p.currency ?? 'USD'}`);
-      } else {
-        console.warn(`[worker] balance probe ${p.provider}: ${p.status} — ${p.error ?? 'no detail'}`);
-      }
-    }
-
-    // Low-balance / over-budget WhatsApp. Same SQL function the Vercel cron
-    // calls — it row-locks its per-provider state, so both evaluating within
-    // the same minute still sends one message per crossing. Run it HERE too
-    // because Anthropic and Modal are only ever read by this probe: waiting for
-    // the next cron tick would delay their alert by up to an hour.
-    const { data: alerts, error: alertError } = await supabase.rpc('ai_balance_alerts_evaluate');
-    if (alertError) {
-      console.error(`[worker] balance alert evaluation failed: ${alertError.message}`);
-    } else {
-      console.log('[worker] balance alerts:', JSON.stringify(alerts));
-    }
-  } catch (err) {
-    // runBrowserBalanceProbes settles per-provider internally; this boundary is
-    // for the unexpected. Log loudly and swallow — the worker must never die
-    // because a dashboard changed.
-    console.error('[worker] balance probe tick threw:', err);
-  }
-}
-
-async function balanceProbeLoop(): Promise<void> {
-  while (!shuttingDown) {
-    // Sleep FIRST: the worker restarts on every deploy, and an on-boot probe
-    // would open Browserbase sessions on each one. The first run happens after
-    // the first interval elapses.
-    const wokeAt = Date.now();
-    while (Date.now() - wokeAt < BALANCE_PROBE_INTERVAL_MS && !shuttingDown) {
-      await sleep(1000);
-    }
-    if (shuttingDown) break;
-    await runBalanceProbeTick();
-  }
-}
-
 /**
  * Main loop. Stays in this function for the lifetime of the process.
  * Drains the queue as fast as it can, then sleeps POLL_INTERVAL_MS
@@ -2449,268 +2367,6 @@ async function migrationPollLoop(): Promise<void> {
     }
     const wokeAt = Date.now();
     while (Date.now() - wokeAt < env.POLL_INTERVAL_MS && !migrationWakeRequested && !shuttingDown) {
-      await sleep(200);
-    }
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────
-// REGA advertiser-phone lookup — rega_lookup_jobs queue (Browserbase).
-// ─────────────────────────────────────────────────────────────────────────
-
-/**
- * Claim ONE queued REGA lookup job (if any) and run it to completion. Mirrors the
- * deck/image claim-run-complete shape against rega_lookup_jobs. runRegaLookupJob
- * already reflects a failure onto the listing record (so the SPA button spinner
- * exits); here we just mark the job done/failed. Returns true if a job was claimed.
- */
-async function claimAndRunOneRega(): Promise<boolean> {
-  const { data, error } = await supabase.rpc('rega_lookup_job_claim_next', {
-    p_worker_id: env.WORKER_ID,
-  });
-  if (error) {
-    console.error(`[worker] rega claim failed: ${error.message}`);
-    return false;
-  }
-  const rows = (data ?? []) as Array<{
-    job_id: string;
-    listing_record_id: string;
-    user_id: string;
-    attempts: number;
-  }>;
-  if (rows.length === 0) return false;
-  const row = rows[0]!;
-  const job: RegaLookupJob = {
-    id: row.job_id,
-    recordId: row.listing_record_id,
-    userId: row.user_id,
-    attempts: row.attempts,
-  };
-  console.log(
-    `[worker] claimed rega job=${job.id} listing=${job.recordId} attempts=${job.attempts}`,
-  );
-
-  try {
-    const result = await runRegaLookupJob({ supabase, env, job });
-    // rega_lookup_job_complete only touches status='running' rows — a late finish
-    // after the watchdog already failed the job is a harmless no-op.
-    const { error: doneErr } = await supabase.rpc('rega_lookup_job_complete', {
-      p_job_id: job.id,
-      p_result: result ?? {},
-    });
-    if (doneErr) {
-      console.error(`[worker] rega_lookup_job_complete RPC failed: ${doneErr.message}`);
-    } else {
-      console.log(`[worker] completed rega job=${job.id} → ${(result as { outcome?: string }).outcome ?? 'ok'}`);
-    }
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    console.error(`[worker] rega job=${job.id} FAILED:`, msg);
-    if (err instanceof Error && err.stack) console.error(err.stack);
-    try {
-      const { error: failErr } = await supabase.rpc('rega_lookup_job_fail', {
-        p_job_id: job.id,
-        p_error: msg,
-      });
-      if (failErr) {
-        console.error(`[worker] rega_lookup_job_fail RPC failed: ${failErr.message}`);
-      }
-    } catch (innerErr) {
-      console.error(`[worker] could not mark rega job failed: ${(innerErr as Error).message}`);
-    }
-  }
-  return true;
-}
-
-async function runRegaWatchdog(): Promise<void> {
-  try {
-    const { data, error } = await supabase.rpc('rega_lookup_jobs_watchdog');
-    if (error) {
-      console.error(`[worker] rega watchdog RPC error: ${error.message}`);
-      return;
-    }
-    const swept = typeof data === 'number' ? data : 0;
-    if (swept > 0) {
-      console.warn(`[worker] rega watchdog swept ${swept} stale job(s)`);
-    }
-  } catch (err) {
-    console.error(`[worker] rega watchdog threw:`, err);
-  }
-}
-
-/**
- * REGA-queue twin of the other poll loops. Runs concurrently with its own
- * busy/wake flags. Ticks rega_lookup_jobs_watchdog() on the same interval.
- */
-async function regaPollLoop(): Promise<void> {
-  let lastWatchdog = 0;
-  while (!shuttingDown) {
-    regaBusy = true;
-    let didClaim = false;
-    try {
-      didClaim = await claimAndRunOneRega();
-    } catch (err) {
-      console.error('[worker] rega poll iteration error:', err);
-    }
-    regaBusy = false;
-
-    if (Date.now() - lastWatchdog > env.WATCHDOG_INTERVAL_MS) {
-      lastWatchdog = Date.now();
-      await runRegaWatchdog();
-    }
-
-    if (didClaim || regaWakeRequested) {
-      regaWakeRequested = false;
-      continue;
-    }
-    const wokeAt = Date.now();
-    while (Date.now() - wokeAt < env.POLL_INTERVAL_MS && !regaWakeRequested && !shuttingDown) {
-      await sleep(200);
-    }
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────
-// Lead-portal registration — portal_registration_jobs queue (Browserbase).
-// ─────────────────────────────────────────────────────────────────────────
-
-/**
- * Claim ONE queued portal-registration job and run it to completion (which may
- * include minutes of waiting for the rep's OTP — the run keeps the browser open
- * and heart-beats the row meanwhile). Mirrors claimAndRunOneRega. The runner
- * returns {outcome:'cancelled'} when the rep cancelled; the row is already
- * 'cancelled' then, so complete/fail are no-ops (both guard on a live status).
- */
-async function claimAndRunOnePortal(): Promise<boolean> {
-  const { data, error } = await supabase.rpc('portal_registration_job_claim_next', {
-    p_worker_id: env.WORKER_ID,
-  });
-  if (error) {
-    console.error(`[worker] portal claim failed: ${error.message}`);
-    return false;
-  }
-  const rows = (data ?? []) as Array<{
-    id: string;
-    portal_record_id: string;
-    client_record_id: string | null;
-    project_record_id: string | null;
-    user_id: string | null;
-    kind: string | null;
-    lead_data: Record<string, unknown> | null;
-    login_phone: string | null;
-    attempts: number;
-    origin: string | null;
-  }>;
-  if (rows.length === 0) return false;
-  const row = rows[0]!;
-  const job: PortalRegistrationJob = {
-    id: row.id,
-    kind: row.kind === 'status_check' ? 'status_check' : 'register',
-    portalRecordId: row.portal_record_id,
-    clientRecordId: row.client_record_id,
-    projectRecordId: row.project_record_id,
-    userId: row.user_id,
-    leadData: row.lead_data ?? {},
-    loginPhone: row.login_phone,
-    attempts: row.attempts,
-    origin: row.origin ?? 'manual',
-  };
-  console.log(
-    `[worker] claimed portal job=${job.id} kind=${job.kind} portal=${job.portalRecordId} client=${job.clientRecordId ?? '-'} attempts=${job.attempts}`,
-  );
-
-  try {
-    const result = await runPortalRegistrationJob({ supabase, env, job, isShuttingDown: () => shuttingDown });
-    if ((result as { outcome?: string }).outcome === 'handed_back') {
-      // Already back in the queue (or failed at its restart cap) via portal_registration_job_handback.
-      console.log(`[worker] portal job=${job.id} handed back on shutdown → ${String((result as { handback?: unknown }).handback)}`);
-      return true;
-    }
-    if ((result as { outcome?: string }).outcome === 'parked') {
-      // Already re-queued with parked_at (or failed) by portal_registration_job_park.
-      console.log(`[worker] portal job=${job.id} parked → ${String((result as { park_result?: unknown }).park_result)}`);
-      return true;
-    }
-    if ((result as { outcome?: string }).outcome === 'already_registered') {
-      // Already written by portal_registration_job_already_registered.
-      console.log(`[worker] portal job=${job.id} → already registered by another broker`);
-      return true;
-    }
-    if ((result as { outcome?: string }).outcome === 'skipped_registered') {
-      // Already closed by portal_registration_job_skip_if_registered.
-      console.log(`[worker] portal job=${job.id} → skipped, client already registered by us in this portal`);
-      return true;
-    }
-    const { error: doneErr } = await supabase.rpc('portal_registration_job_complete', {
-      p_job_id: job.id,
-      p_result: result ?? {},
-    });
-    if (doneErr) {
-      console.error(`[worker] portal_registration_job_complete RPC failed: ${doneErr.message}`);
-    } else {
-      console.log(`[worker] completed portal job=${job.id} → ${(result as { outcome?: string }).outcome ?? 'ok'}`);
-    }
-  } catch (err) {
-    // RecipeError carries "<arabic>\n<english>" — stored verbatim; the modal
-    // shows the line matching the UI language.
-    const msg = err instanceof Error ? err.message : String(err);
-    console.error(`[worker] portal job=${job.id} FAILED:`, msg.replace(/\n/g, ' | '));
-    if (err instanceof Error && err.stack && err.name !== 'RecipeError') console.error(err.stack);
-    try {
-      const { error: failErr } = await supabase.rpc('portal_registration_job_fail', {
-        p_job_id: job.id,
-        p_error: msg,
-      });
-      if (failErr) {
-        console.error(`[worker] portal_registration_job_fail RPC failed: ${failErr.message}`);
-      }
-    } catch (innerErr) {
-      console.error(`[worker] could not mark portal job failed: ${(innerErr as Error).message}`);
-    }
-  }
-  return true;
-}
-
-async function runPortalWatchdog(): Promise<void> {
-  try {
-    const { data, error } = await supabase.rpc('portal_registration_jobs_watchdog');
-    if (error) {
-      console.error(`[worker] portal watchdog RPC error: ${error.message}`);
-      return;
-    }
-    const swept = typeof data === 'number' ? data : 0;
-    if (swept > 0) {
-      console.warn(`[worker] portal watchdog swept ${swept} stale job(s)`);
-    }
-  } catch (err) {
-    console.error(`[worker] portal watchdog threw:`, err);
-  }
-}
-
-/** Portal-queue twin of regaPollLoop — own busy/wake flags + watchdog tick. */
-async function portalPollLoop(): Promise<void> {
-  let lastWatchdog = 0;
-  while (!shuttingDown) {
-    portalBusy = true;
-    let didClaim = false;
-    try {
-      didClaim = await claimAndRunOnePortal();
-    } catch (err) {
-      console.error('[worker] portal poll iteration error:', err);
-    }
-    portalBusy = false;
-
-    if (Date.now() - lastWatchdog > env.WATCHDOG_INTERVAL_MS) {
-      lastWatchdog = Date.now();
-      await runPortalWatchdog();
-    }
-
-    if (didClaim || portalWakeRequested) {
-      portalWakeRequested = false;
-      continue;
-    }
-    const wokeAt = Date.now();
-    while (Date.now() - wokeAt < env.POLL_INTERVAL_MS && !portalWakeRequested && !shuttingDown) {
       await sleep(200);
     }
   }
@@ -3384,10 +3040,6 @@ const server = http.createServer((req, res) => {
         workflow_auth_disabled: workflowAuthDisabled,
         workflow_auth_failures: workflowAuthFailures,
         workflow_busy: workflowBusy,
-        rega_busy: regaBusy,
-        rega_enabled: !!(env.BROWSERBASE_API_KEY && env.BROWSERBASE_PROJECT_ID),
-        portal_busy: portalBusy,
-        portal_enabled: !!(env.BROWSERBASE_API_KEY && env.BROWSERBASE_PROJECT_ID),
         project_update_busy: projectUpdateBusy,
         marketing_busy: marketingBusy,
         marketing_enabled: env.MARKETING_COLLECTION_ENABLED,
@@ -3428,8 +3080,6 @@ const server = http.createServer((req, res) => {
     documentWakeRequested = true;
     migrationWakeRequested = true;
     workflowWakeRequested = true;
-    regaWakeRequested = true;
-    portalWakeRequested = true;
     projectUpdateWakeRequested = true;
     pushWakeRequested = true;
     notificationWakeRequested = true;
@@ -3460,7 +3110,7 @@ async function shutdown(signal: string): Promise<void> {
   shuttingDown = true;
   server.close();
   const deadline = Date.now() + 60_000;
-  while ((busy || imageBusy || cleanBusy || callAnalysisBusy || chatOutcomeBusy || previewBusy || enrichmentBusy || compressBusy || documentBusy || migrationBusy || workflowBusy || regaBusy || portalBusy || projectUpdateBusy || scheduledWaBusy || marketingBusy || notificationBusy) && Date.now() < deadline) {
+  while ((busy || imageBusy || cleanBusy || callAnalysisBusy || chatOutcomeBusy || previewBusy || enrichmentBusy || compressBusy || documentBusy || migrationBusy || workflowBusy || projectUpdateBusy || scheduledWaBusy || marketingBusy || notificationBusy) && Date.now() < deadline) {
     await sleep(500);
   }
   console.log('[worker] exiting');
@@ -4152,26 +3802,6 @@ if (process.env.UNIT_PDF_ONLY === '1' || process.env.FLY_PROCESS_GROUP === 'rend
     loops.push(notificationPollLoop());
   } else {
     console.log('[worker] notification delivery loop disabled (WORKFLOW_RUNNER_SECRET unset)');
-  }
-  // REGA advertiser-phone lookup loop — only when Browserbase creds are set
-  // (deploying this code is a no-op for the queue until both secrets exist).
-  if (env.BROWSERBASE_API_KEY && env.BROWSERBASE_PROJECT_ID) {
-    console.log('[worker] rega lookup loop enabled');
-    loops.push(regaPollLoop());
-    console.log('[worker] portal registration loop enabled');
-    loops.push(portalPollLoop());
-  } else {
-    console.log('[worker] rega lookup + portal registration loops disabled (BROWSERBASE_API_KEY / BROWSERBASE_PROJECT_ID unset)');
-  }
-  // Browser balance probes (Anthropic + Modal dashboards, hourly). Self-
-  // disabling: with neither console cookie configured there is nothing to
-  // authenticate a Browserbase session with, so the tick is never scheduled —
-  // log ONCE here and stay quiet (no hourly warning, no doomed sessions).
-  if (process.env.ANTHROPIC_CONSOLE_COOKIE || process.env.MODAL_CONSOLE_COOKIE) {
-    console.log('[worker] browser balance probe tick enabled (hourly)');
-    loops.push(balanceProbeLoop());
-  } else {
-    console.log('[worker] browser balance probes disabled (ANTHROPIC_CONSOLE_COOKIE / MODAL_CONSOLE_COOKIE unset)');
   }
   // Scheduled-WhatsApp + WAHA-session-watchdog loop — only when the WAHA gateway
   // is configured (deploying this code is a no-op for the queue until both

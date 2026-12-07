@@ -72,13 +72,6 @@ export interface WorkerEnv {
    *  without claiming live jobs from the OTHER shared-prod queues. Default
    *  (absent) = all loops, unchanged. MUST NEVER be set on the prod Fly worker. */
   WORKFLOW_PROOF_ONLY: boolean;
-  /** Browserbase creds for the REGA advertiser-phone lookup (rega_lookup_jobs).
-   *  When EITHER is UNSET the worker's rega loop self-disables (boots fine before
-   *  the feature is enabled). Set BOTH via `fly secrets set` to turn it on. The
-   *  browser runs remotely on Browserbase (playwright-core is a CDP client only,
-   *  no local Chromium). */
-  BROWSERBASE_API_KEY: string | null;
-  BROWSERBASE_PROJECT_ID: string | null;
   /** Web Push / VAPID (push_outbox queue). When either key is UNSET the
    *  worker's push loop self-disables, so deploying this code is a no-op for
    *  the queue until the secrets exist. The PUBLIC key must match the
@@ -95,8 +88,7 @@ export interface WorkerEnv {
   WAHA_URL: string | null;
   WAHA_API_KEY: string | null;
   /** Marketing Intelligence collection providers (mkt_collection_jobs queue).
-   *  When BOTH are UNSET the worker's marketing loop still runs but only
-   *  browserbase jobs are eligible; each provider self-reports not_configured.
+   *  When BOTH are UNSET the worker's marketing loop still runs; each provider self-reports not_configured.
    *  Set via `fly secrets set` to enable the corresponding provider. */
   APIFY_API_TOKEN: string | null;
   YOUTUBE_DATA_API_KEY: string | null;
@@ -138,15 +130,6 @@ export interface WorkerEnv {
    *  embed_text / embed_image role. Unset → the cv lanes self-disable (logged
    *  once at boot) and embedding calls fail with `provider:gemini`. */
   GEMINI_API_KEY: string | null;
-  /** Binghatti Gmail OTP reader (gmail.readonly OAuth, refresh-token flow).
-   *  ALL THREE UNSET → the portal registration lane keeps the current
-   *  manual/WhatsApp OTP relay and never touches Gmail. A PARTIAL set is a
-   *  misconfiguration: it is validated (loudly, with sanitized errors) by the
-   *  mail reader at runtime — loadEnv stays permissive so the worker boots for
-   *  every other queue. Never log these values. */
-  BINGHATTI_GMAIL_CLIENT_ID?: string | null;
-  BINGHATTI_GMAIL_CLIENT_SECRET?: string | null;
-  BINGHATTI_GMAIL_REFRESH_TOKEN?: string | null;
 }
 
 export function loadEnv(): WorkerEnv {
@@ -177,8 +160,6 @@ export function loadEnv(): WorkerEnv {
     WHATSAPP_AI_SECRET: process.env.WHATSAPP_AI_SECRET ?? null,
     WORKFLOW_RUNNER_SECRET: process.env.WORKFLOW_RUNNER_SECRET ?? null,
     WORKFLOW_PROOF_ONLY: process.env.WORKFLOW_PROOF_ONLY === '1',
-    BROWSERBASE_API_KEY: process.env.BROWSERBASE_API_KEY ?? null,
-    BROWSERBASE_PROJECT_ID: process.env.BROWSERBASE_PROJECT_ID ?? null,
     VAPID_PUBLIC_KEY: process.env.VAPID_PUBLIC_KEY ?? null,
     VAPID_PRIVATE_KEY: process.env.VAPID_PRIVATE_KEY ?? null,
     VAPID_SUBJECT: process.env.VAPID_SUBJECT ?? null,
@@ -196,8 +177,5 @@ export function loadEnv(): WorkerEnv {
     MODAL_CV_TOKEN: process.env.MODAL_CV_TOKEN ?? null,
     CV_LANES_ENABLED: process.env.CV_LANES_ENABLED !== '0',
     GEMINI_API_KEY: process.env.GEMINI_API_KEY?.trim() || null,
-    BINGHATTI_GMAIL_CLIENT_ID: process.env.BINGHATTI_GMAIL_CLIENT_ID ?? null,
-    BINGHATTI_GMAIL_CLIENT_SECRET: process.env.BINGHATTI_GMAIL_CLIENT_SECRET ?? null,
-    BINGHATTI_GMAIL_REFRESH_TOKEN: process.env.BINGHATTI_GMAIL_REFRESH_TOKEN ?? null,
   };
 }

@@ -2,7 +2,7 @@
 // Marketing collection job runner (worker side). One claimed mkt_collection_jobs
 // row → collect (provider) → store raw → upsert (dedup) → snapshot (suppressed by
 // rules) → attribute → record ingestion_run. Provider-agnostic; all DB writes go
-// through the service-role RPCs. Browserbase fallback obeys the eligibility rules.
+// through the service-role RPCs.
 // ============================================================================
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { WorkerEnv } from '../env.js';
@@ -18,10 +18,9 @@ import { storeCreative } from './creativeStore.js';
 import { normalizeLandingUrl, campaignSignature, urlKey, insightKey } from './adIntel.js';
 import { scoreCandidates, decideAutoConfirm, type OrgIdentity } from './advertiserScoring.js';
 import {
-  attributeCaption, shouldSnapshot, browserbaseFallbackEligible,
+  attributeCaption, shouldSnapshot,
   type ProjectAlias, type Metrics,
 } from './pipeline.js';
-import { runOrganizationDiscovery } from './discovery/discoveryEngine.js';
 import { runContentProcess } from './content/runContentProcess.js';
 import { loadAttributionContext, publisherProjects, scopedIndex, type AttributionContext } from './content/attributionContext.js';
 import { runCampaignGroup } from './content/runCampaignGroup.js';
@@ -441,9 +440,9 @@ export async function runCollectionJob(ctx: Ctx): Promise<{ status: string; stat
         for (const w of result.warnings) stats.errors.push(`apify: ${w}`);
         batch = { posts: result.posts, nextCursor: null };
       } else {
-        // browserbase fallback path: items pre-scraped into params.items
-        const items = Array.isArray(job.params.items) ? (job.params.items as NormalizedContentPost[]) : [];
-        batch = { posts: items, nextCursor: null };
+        // Only YouTube and Apify collect. The Browserbase fallback provider was
+        // removed on 2026-12-07; a leftover job for it ends here.
+        throw new ProviderError(`provider ${String(job.provider)} is not supported`, 'config_invalid');
       }
       stats.received = batch.posts.length;
       const ingestedIds: string[] = [];
@@ -637,17 +636,9 @@ export async function runCollectionJob(ctx: Ctx): Promise<{ status: string; stat
       stats.received = r.members; stats.inserted = r.new_campaigns; stats.skipped = r.campaigns - r.new_campaigns;
       apifyCost = { campaigns: r.campaigns, new_campaigns: r.new_campaigns, reused_creatives: r.reused_creatives, organic_to_paid: r.organic_to_paid, ended: r.ended };
     } else if (job.kind === 'organization_discovery') {
-      // Automated identity discovery: one Browserbase session crawls the org's
-      // site + runs structured Google searches + inspects candidate profiles,
-      // stores ALL evidence, scores deterministically, and auto-confirms ONLY
-      // link-back-anchored non-marketplace winners. Replaces manual browsing.
-      const discOrgId = (job.params.organization_id as string) ?? orgId;
-      if (!discOrgId) throw new ProviderError('organization_discovery needs organization_id', 'config_invalid');
-      const res = await runOrganizationDiscovery(sb, ctx.env, discOrgId, (job.params.trigger as string) ?? 'queue');
-      stats.received = res.candidates;
-      stats.inserted = res.confirmed;
-      stats.skipped = Math.max(0, res.candidates - res.confirmed);
-      if (res.candidates === 0) stats.errors.push('discovery found no candidate accounts (site + search returned nothing linkable)');
+      // Automated identity discovery ran in a Browserbase browser and was
+      // removed with Browserbase on 2026-12-07; a leftover job ends here.
+      throw new ProviderError('organization discovery is no longer available', 'config_invalid');
     } else if (job.kind === 'paid_ads') {
       // PRODUCTION: collect a CONFIRMED advertiser PAGE (never keyword). Downloads
       // creatives permanently, fingerprints them, groups ads into campaigns, tracks
@@ -792,21 +783,12 @@ export async function runCollectionJob(ctx: Ctx): Promise<{ status: string; stat
       throw err;
     }
     if (err.health === 'not_found') {
-      // The account is not there, so neither a retry nor a Browserbase scrape can
-      // find it — and browserbaseFallbackEligible does not know this health, so
-      // it must never reach that check. Switch the account off and let index.ts
-      // end the job terminally.
+      // The account is not there, so a retry cannot find it. Switch the account
+      // off and let index.ts end the job terminally.
       if (job.social_account_id) await disableMissingAccount(sb, job, job.social_account_id, (acct as Record<string, unknown> | null) ?? null, err.message);
       throw err;
     }
     await sb.from('mkt_social_accounts').update({ scrape_status: err.health === 'auth_failed' ? 'auth_failed' : err.health === 'rate_limited' ? 'rate_limited' : 'error' }).eq('id', job.social_account_id ?? '00000000-0000-0000-0000-000000000000');
-
-    // Browserbase fallback — only when eligible per the strict rules.
-    const attemptsExhausted = job.attempts >= job.max_attempts;
-    const elig = browserbaseFallbackEligible({ primaryHealth: err.health, attemptsExhausted });
-    if (elig.eligible && job.provider !== 'browserbase' && job.social_account_id) {
-      await sb.rpc('mkt_job_enqueue', { p_kind: job.kind, p_provider: 'browserbase', p_social_account_id: job.social_account_id, p_params: { fallback_reason: elig.reason, primary_error: err.message }, p_priority: 90, p_requested_by: null, p_fallback_of: job.id });
-    }
     throw err; // let index.ts call mkt_job_fail (backoff)
   }
 }

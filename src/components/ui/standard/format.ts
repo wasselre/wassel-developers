@@ -16,14 +16,15 @@ export function number(value: number, maximumFractionDigits = 2) {
   return new Intl.NumberFormat('en-US', { maximumFractionDigits }).format(value);
 }
 
+/** «36,000.00 SAR» / «36,000.00 ر.س»: the amount first, always two decimals, Latin digits (owner decision, 7 Dec 2026). */
 export function money(value: number, language: StandardLanguage = 'ar') {
   assertAmount(value);
-  const formatted = number(value);
-  return language === 'ar' ? `${formatted} ريال` : `SAR ${formatted}`;
+  const formatted = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
+  return `${formatted} ${language === 'ar' ? 'ر.س' : 'SAR'}`;
 }
 
 const SHORT_UNITS = [
-  { divisor: 1, ar: 'ريال', en: 'SAR' },
+  { divisor: 1, ar: 'ر.س', en: 'SAR' },
   { divisor: 1000, ar: 'ألف', en: 'k' },
   { divisor: 1_000_000, ar: 'مليون', en: 'm' },
   { divisor: 1_000_000_000, ar: 'مليار', en: 'bn' },
@@ -41,7 +42,7 @@ export function moneyShort(value: number, language: StandardLanguage = 'ar') {
   }
   const unit = SHORT_UNITS[index]!;
   const formatted = number(rounded, 2);
-  return language === 'ar' ? `${formatted} ${unit.ar}` : index === 0 ? `SAR ${formatted}` : `${formatted}${unit.en}`;
+  return language === 'ar' ? `${formatted} ${unit.ar}` : index === 0 ? `${formatted} SAR` : `${formatted}${unit.en}`;
 }
 
 /** B6.7: a Saudi mobile reads "050 000 1234"; any other number is shown in E.164 from normalizePhone. */

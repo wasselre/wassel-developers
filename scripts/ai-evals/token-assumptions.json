@@ -4,7 +4,7 @@
   "summaryPromptCharacterBudget": 55000,
   "agent": {
     "modelCallsPerCase": 2,
-    "meanModelInputTokens": 3193,
+    "meanModelInputTokens": 3247,
     "expectedOutputTokensPerCall": 17,
     "meanJudgeInputTokens": 196,
     "measuredModelCalls": 99,

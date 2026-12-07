@@ -114,7 +114,11 @@ export async function planAgentTurn(ctx: AgentContext, generate: Generate, limit
     // The rules before the AI, in one order the settings screen's try panel shares (firstPreRule).
     const rules = ctx.rules ?? DEFAULT_ASSISTANT_RULES;
     const customerMessages = ctx.messages.filter(m => m.role === 'customer').map(m => m.text);
-    const rule = firstPreRule({
+    // A colleague answered a question the assistant asked the team, and no customer message came since:
+    // this turn passes the answer on. The customer's last message was already dealt with by its own turn,
+    // so the rules before the AI do not run on it again.
+    const relayTurn = ctx.messages[ctx.messages.length - 1]?.role !== 'customer' && ctx.colleague_answers.length > 0;
+    const rule = relayTurn ? { kind: 'model' as const } : firstPreRule({
         text: raw, settings, rules,
         // The reasons a person takes over: code decides, from the customer's own words.
         handsOver: trigger => decideHandover({ reading: { trigger, quote: raw }, settings, customerMessages, resumedAt: ctx.resumed_at, now: new Date(ctx.now) }).handOver,
@@ -141,7 +145,7 @@ export async function planAgentTurn(ctx: AgentContext, generate: Generate, limit
     }
     // An image, file or video with words: nobody here can see it, so the client's rep is asked to look
     // at it (a review item), and the turn answers the words. Without words it was handed over above.
-    if (latest?.media) {
+    if (latest?.media && !relayTurn) {
         const what = { image: ['an image', 'صورة'], document: ['a file', 'ملف'], video: ['a video', 'فيديو'] }[latest.media];
         await tools.execute('ask_rep', {
             question: language === 'ar'
@@ -154,13 +158,19 @@ export async function planAgentTurn(ctx: AgentContext, generate: Generate, limit
     if (rule.kind === 'greeting')
         return make(greetingReply(rules, settings, company, language, ctx.inside_team_hours ?? true));
     // 5. Declined topics go out as a fixed line; the model answers only the rest.
-    const refusedNow = refusedTopicsBy(rules, raw, settings.refused_topics);
+    const refusedNow = relayTurn ? [] : refusedTopicsBy(rules, raw, settings.refused_topics);
     const lead = refusedNow.length ? fixedLine(rules, 'refusal', language, company, settings) : opening;
-    const messages: ModelMessage[] = [{ role: 'user', content: JSON.stringify({ now: ctx.now, language, history: ctx.messages.slice(-config.maxHistory), calls: ctx.calls, profiles: ctx.profiles, main_project: ctx.main_project, original_attribution: ctx.original_attribution, commitments: ctx.commitments, asked: ctx.asked, sent_projects: ctx.sent_projects, pending_questions: ctx.pending_questions, colleague_answers: ctx.colleague_answers, refused_now: refusedNow }) }];
+    const messages: ModelMessage[] = [{ role: 'user', content: JSON.stringify({ now: ctx.now, language, history: ctx.messages.slice(-config.maxHistory), calls: ctx.calls, profiles: ctx.profiles, main_project: ctx.main_project, original_attribution: ctx.original_attribution, commitments: ctx.commitments, asked: ctx.asked, sent_projects: ctx.sent_projects, pending_questions: ctx.pending_questions, colleague_answers: ctx.colleague_answers, refused_now: refusedNow, ...(relayTurn ? { trigger: 'colleague_answer' } : {}) }) }];
     const signal = AbortSignal.timeout(limits.deadlineMs);
     const system = appSystemPrompt(company, settings, rules);
     let rewritten = false;
     const finish = (reply: string): AgentPlan => {
+        // A relay turn's reply is the relay: its answers are used even if the model did not say so,
+        // so the next turn does not pass them on again.
+        if (relayTurn)
+            for (const a of ctx.colleague_answers)
+                if (a.id && !tools.relayedAnswers.includes(a.id))
+                    tools.relayedAnswers.push(a.id);
         // The budget line is the manager's: the reply goes out, then a person has the chat.
         // A saved budget counts once, on the assistant's first reply; after that only a budget stated
         // this turn that is not already saved, so a saved budget above the line does not hand over every reply.
@@ -212,8 +222,16 @@ export async function planAgentTurn(ctx: AgentContext, generate: Generate, limit
             const reply = response.content.filter((b): b is Extract<ModelBlock, {
                 type: 'text';
             }> => b.type === 'text').map(b => b.text).join('').trim();
-            if (reply === '<no_reply>')
-                return make(null, { opening: lead });
+            if (reply === '<no_reply>' || !reply) {
+                if (!relayTurn)
+                    return make(null, { opening: lead });
+                // A relay turn exists to pass the answer on: the colleague's own words (finish marks them relayed).
+                const relayed = ctx.colleague_answers.map(a => a.answer.trim()).join('\n');
+                problems = checkAgentReply(relayed, tools, turn, settings);
+                if (!problems.length)
+                    return finish(relayed);
+                break;
+            }
             problems = checkAgentReply(reply, tools, turn, settings);
             if (!problems.length)
                 return finish(reply);

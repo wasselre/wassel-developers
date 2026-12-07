@@ -1,0 +1,349 @@
+// GitHub's checks of one commit (scripts/ci/githubChecks.mjs), as ship --cloud and release-test --cloud use them.
+// Everything runs against a fake GitHub API and a fake git: nothing reaches GitHub and nothing is pushed.
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { failedMessage } from '../ship.mjs';
+import { CheckTimeout } from './github.mjs';
+import {
+  cancelOwnRuns, cancelRuns, CHECK_BRANCH, githubPassOf, latestWorkflowRun, logExcerpt, plainLog, REFUSED, runFailure,
+  startGitHubChecks, waitForRun,
+} from './githubChecks.mjs';
+import { githubShards, jobsFor, onlyFrom, SLOW } from './screens.mjs';
+
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '../..');
+const SHA = 'a'.repeat(40);
+const OTHER = 'b'.repeat(40);
+const BRANCH = (suffix, agent = 'claude') => `check/${agent}-${SHA.slice(0, 12)}-${suffix}`;
+
+const run = (fields = {}) => ({
+  id: 10, head_sha: SHA, event: 'push', path: '.github/workflows/ci.yml', head_branch: BRANCH('abc123'), status: 'completed',
+  conclusion: 'success', html_url: `https://github.example/runs/${fields.id ?? 10}`, ...fields,
+});
+const json = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body, text: async () => String(body), headers: { get: () => null } });
+
+/**
+ * A fake GitHub: `runs()` is the workflow runs list at the moment asked (a function of the call count), `jobs` the
+ * jobs of a run, `logs` each job's log text, `notes` each job's annotations. Records every request with its headers.
+ */
+function fakeGitHub({ runs = () => [], jobs = [], logs = {}, notes = {}, cancelled = [] } = {}) {
+  const requests = [];
+  let listed = 0;
+  const fetchFn = async (url, options = {}) => {
+    requests.push({ url, method: options.method ?? 'GET', auth: options.headers?.Authorization ?? null, redirect: options.redirect });
+    const { pathname, searchParams } = new URL(url);
+    if (url.startsWith('https://logs.example/')) return json(200, logs[pathname.split('/').pop()] ?? '');
+    if (pathname.endsWith('/actions/workflows/ci.yml/runs')) {
+      listed += 1;
+      const all = runs(listed);
+      const branch = searchParams.get('branch');
+      return json(200, { workflow_runs: branch ? all.filter((r) => r.head_branch === branch) : all });
+    }
+    let match = pathname.match(/\/actions\/runs\/(\d+)\/jobs$/);
+    if (match) return json(200, { jobs });
+    match = pathname.match(/\/actions\/runs\/(\d+)\/cancel$/);
+    if (match) { cancelled.push(Number(match[1])); return json(202, null); }
+    match = pathname.match(/\/actions\/jobs\/(\d+)\/logs$/);
+    if (match) {
+      if (!(match[1] in logs)) return json(410, { message: 'Gone' });
+      return { ok: false, status: 302, headers: { get: (name) => (name === 'location' ? `https://logs.example/${match[1]}` : null) } };
+    }
+    match = pathname.match(/\/check-runs\/(\d+)\/annotations$/);
+    if (match) return json(200, notes[match[1]] ?? []);
+    return json(404, { message: 'Not Found' });
+  };
+  return { fetchFn, requests, cancelled };
+}
+
+const fakeGit = () => {
+  const calls = [];
+  const git = (...args) => { calls.push(args.join(' ')); return { status: 0, stdout: '', stderr: '' }; };
+  return Object.assign(git, { calls });
+};
+const clock = () => { let at = 0; return { now: () => at, wait: async (ms) => { at += ms; }, minutes: () => at / 60_000 }; };
+
+describe('the run that counts for a commit', () => {
+  it('is the newest run of ci.yml for a push of exactly that commit, and only newer than a given one when asked', async () => {
+    const runs = [
+      run({ id: 5, conclusion: 'failure' }), run({ id: 7 }), run({ id: 9, head_sha: OTHER }), run({ id: 11, event: 'pull_request' }),
+      run({ id: 12, path: '.github/workflows/other.yml' }), run({ id: 13, event: 'schedule' }),
+    ];
+    const github = fakeGitHub({ runs: () => runs });
+    expect((await latestWorkflowRun({ slug: 'o/r', sha: SHA, token: 't', fetchFn: github.fetchFn })).id).toBe(7);
+    expect(await latestWorkflowRun({ slug: 'o/r', sha: SHA, token: 't', fetchFn: github.fetchFn, newerThan: 7 })).toBeNull();
+    expect(github.requests[0].url).toBe(`https://api.github.com/repos/o/r/actions/workflows/ci.yml/runs?head_sha=${SHA}&event=push&per_page=50`);
+    expect(github.requests[0].auth).toBe('Bearer t');
+    await expect(latestWorkflowRun({ slug: 'o/r', sha: 'abc', token: 't', fetchFn: github.fetchFn })).rejects.toThrow(/full commit SHA/);
+    await expect(latestWorkflowRun({ slug: 'o/r', sha: SHA, token: 't', fetchFn: async () => json(401, {}) })).rejects.toThrow(/401/);
+  });
+
+  it('is found as a pass only when that run ended "success"', async () => {
+    const pass = async (conclusion, status = 'completed') => githubPassOf({ root: '.', head: SHA, deps: { slug: 'o/r', token: 't', fetchFn: fakeGitHub({ runs: () => [run({ status, conclusion })] }).fetchFn } });
+    expect(await pass('success')).toEqual({ head: SHA, url: 'https://github.example/runs/10' });
+    for (const [conclusion, status] of [['failure'], ['cancelled'], [null, 'in_progress']]) expect(await pass(conclusion, status)).toBeNull();
+    expect(await githubPassOf({ root: '.', head: SHA, deps: { slug: 'o/r', token: 't', fetchFn: async () => { throw new Error('offline'); } } })).toBeNull();
+  });
+});
+
+describe('waiting for GitHub', () => {
+  // The run as GitHub shows it at `minutes`: queued until `queued`, then in progress until `done` (never when null).
+  const timeline = (queued, done, extra = {}) => (minutes) => [run({ ...(minutes < queued ? { status: 'queued', conclusion: null } : done === null || minutes < done ? { status: 'in_progress', conclusion: null } : {}), ...extra })];
+
+  it('waits through the queue, counts its limit from the start of running, and reports a long queue', async () => {
+    const time = clock();
+    const logs = [];
+    const at = timeline(50, 170);
+    const { fetchFn } = fakeGitHub({ runs: () => at(time.minutes()) });
+    const result = await waitForRun({ sha: SHA, slug: 'o/r', token: 't', log: (line) => logs.push(line), fetchFn, now: time.now, wait: time.wait });
+    expect(result.ok).toBe(true);
+    expect(time.minutes()).toBeGreaterThanOrEqual(170);
+    expect(logs[0]).toMatch(/queued on a{12}/);
+    expect(logs.filter((line) => line.includes("in GitHub's queue")).map((line) => line.match(/waited (\d+) min/)[1])).toEqual(['30']);
+    expect(logs.some((line) => /running on a{12}, after 50 min queued/.test(line))).toBe(true);
+  });
+
+  it('stops once the run itself goes past its limit, and at the queue cap, naming the run it leaves', async () => {
+    let time = clock();
+    let at = timeline(10, null);
+    let error = await waitForRun({ sha: SHA, slug: 'o/r', token: 't', minutes: 60, log: () => {}, fetchFn: fakeGitHub({ runs: () => at(time.minutes()) }).fetchFn, now: time.now, wait: time.wait }).then(() => null, (thrown) => thrown);
+    expect(error).toBeInstanceOf(CheckTimeout);
+    expect(error.message).toMatch(/have run 60 min without finishing \(limit 60 min of running; time queued not counted\)/);
+    expect(error.run.status).toBe('in_progress');
+    expect(time.minutes()).toBeGreaterThan(70);
+    expect(time.minutes()).toBeLessThan(71);
+
+    time = clock();
+    at = timeline(Infinity, null);
+    error = await waitForRun({ sha: SHA, slug: 'o/r', token: 't', log: () => {}, fetchFn: fakeGitHub({ runs: () => at(time.minutes()) }).fetchFn, now: time.now, wait: time.wait }).then(() => null, (thrown) => thrown);
+    expect(error).toBeInstanceOf(CheckTimeout);
+    expect(error.message).toMatch(/still queued after 180 min/);
+    expect(error.run.status).toBe('queued');
+  });
+
+  it('gives up when the push starts no run, and says what to look at', async () => {
+    const time = clock();
+    const error = await waitForRun({ sha: SHA, slug: 'o/r', token: 't', log: () => {}, fetchFn: fakeGitHub().fetchFn, now: time.now, wait: time.wait }).then(() => null, (thrown) => thrown);
+    expect(error).toBeInstanceOf(CheckTimeout);
+    expect(error.run).toBeNull();
+    expect(error.message).toMatch(/No GitHub run of ci\.yml appeared on a{12} within 5 min.*enabled.*\[skip ci\]/);
+  });
+
+  it('keeps waiting while GitHub does not answer, and says so', async () => {
+    const time = clock();
+    const logs = [];
+    let polls = 0;
+    const fetchFn = async (url) => { polls += 1; return polls < 3 ? json(502, {}) : fakeGitHub({ runs: () => [run()] }).fetchFn(url); };
+    expect((await waitForRun({ sha: SHA, slug: 'o/r', token: 't', log: (line) => logs.push(line), fetchFn, now: time.now, wait: time.wait })).ok).toBe(true);
+    expect(logs.filter((line) => line.startsWith('(GitHub not answering: GitHub answered 502'))).toHaveLength(2);
+  });
+});
+
+describe('a check branch and its run', () => {
+  it('pushes a check branch, waits for the result on exactly that commit, deletes the branch', async () => {
+    const git = fakeGit();
+    const time = clock();
+    const github = fakeGitHub({ runs: (n) => (n === 1 ? [] : n < 4 ? [run({ status: 'in_progress', conclusion: null })] : [run()]) });
+    const started = await startGitHubChecks({ root: '.', head: SHA, agent: 'claude', log: () => {}, deps: { token: 't', slug: 'o/r', git, suffix: 'abc123', fetchFn: github.fetchFn, now: time.now, wait: time.wait } });
+    expect(git.calls).toEqual([`push --no-progress origin ${SHA}:refs/heads/${BRANCH('abc123')}`]);
+    const result = await started.wait();
+    expect(result).toMatchObject({ ok: true, url: 'https://github.example/runs/10', refused: false });
+    expect(git.calls.at(-1)).toBe(`push --no-progress origin --delete refs/heads/${BRANCH('abc123')}`);
+    expect(CHECK_BRANCH.test(BRANCH('abc123'))).toBe(true);
+    await expect(startGitHubChecks({ root: '.', head: SHA, agent: 'feature', deps: { token: 't', slug: 'o/r', git } })).rejects.toThrow(/claude or codex/);
+  });
+
+  it('reuses a pass and a run still going without pushing, and stops on an earlier failure, showing it', async () => {
+    const git = fakeGit();
+    const time = clock();
+    const deps = (runs, extra = {}) => ({ token: 't', slug: 'o/r', git, fetchFn: fakeGitHub({ runs, ...extra }).fetchFn, now: time.now, wait: time.wait });
+    expect(await (await startGitHubChecks({ root: '.', head: SHA, agent: 'codex', log: () => {}, deps: deps(() => [run()]) })).wait()).toMatchObject({ ok: true });
+    const going = await startGitHubChecks({ root: '.', head: SHA, agent: 'codex', log: () => {}, deps: deps((n) => [run(n < 3 ? { status: 'queued', conclusion: null } : {})]) });
+    expect((await going.wait()).ok).toBe(true);
+    const logs = [];
+    const failed = await startGitHubChecks({ root: '.', head: SHA, agent: 'codex', log: (line) => logs.push(line), deps: deps(() => [run({ conclusion: 'failure' })], { jobs: [{ id: 3, name: 'checks', status: 'completed', conclusion: 'failure', html_url: 'https://github.example/job/3', steps: [{ name: 'Run npm test', conclusion: 'failure' }] }], logs: { 3: 'x\n##[group]Run npm test\nboom\n##[error]Process completed with exit code 1.' } }) });
+    expect(await failed.wait()).toMatchObject({ ok: false, refused: false });
+    expect(git.calls).toEqual([]);
+    expect(logs.join('\n')).toMatch(/already ended "failure".*--recheck/s);
+    expect(logs.join('\n')).toMatch(/job "checks" ended "failure", at step "Run npm test"/);
+  });
+
+  it('runs a failed or cancelled commit again (--recheck for a failure) and counts only a newer run', async () => {
+    for (const [conclusion, recheck] of [['failure', true], ['cancelled', false]]) {
+      const git = fakeGit();
+      const time = clock();
+      const old = run({ id: 7, conclusion });
+      const github = fakeGitHub({ runs: (n) => (n === 1 ? [old] : n === 2 ? [old] : [run({ id: 30 }), old]) });
+      const started = await startGitHubChecks({ root: '.', head: SHA, agent: 'claude', recheck, log: () => {}, deps: { token: 't', slug: 'o/r', git, suffix: 'def456', fetchFn: github.fetchFn, now: time.now, wait: time.wait } });
+      expect(git.calls[0]).toBe(`push --no-progress origin ${SHA}:refs/heads/${BRANCH('def456')}`);
+      const result = await started.wait();
+      expect(result.ok).toBe(true);
+      expect(result.run.id).toBe(30);
+    }
+  });
+
+  it('cancels its own run, then deletes the branch, when stopped before the result (the local checks failed)', async () => {
+    const git = fakeGit();
+    const cancels = [];
+    const logs = [];
+    const started = await startGitHubChecks({ root: '.', head: SHA, agent: 'claude', log: (line) => logs.push(line), deps: { token: 't', slug: 'o/r', git, suffix: 'aaa111', now: () => 1000, cancel: (branch, options) => { cancels.push([branch, options]); return { cancelled: [41], error: null }; }, fetchFn: fakeGitHub().fetchFn } });
+    started.cleanup();
+    started.cleanup();
+    // Pushed a moment ago: it looks again until the run exists.
+    expect(cancels).toEqual([[BRANCH('aaa111'), { attempts: 4 }]]);
+    expect(git.calls).toEqual([`push --no-progress origin ${SHA}:refs/heads/${BRANCH('aaa111')}`, `push --no-progress origin --delete refs/heads/${BRANCH('aaa111')}`]);
+    expect(logs.some((line) => line.startsWith(`Cancelled GitHub's run 41 of ${BRANCH('aaa111')}`))).toBe(true);
+    // When it cannot cancel, it says so and still deletes the branch.
+    const quiet = await startGitHubChecks({ root: '.', head: SHA, agent: 'codex', log: (line) => logs.push(line), deps: { token: 't', slug: 'o/r', git, suffix: 'bbb222', now: () => 0, cancel: () => ({ cancelled: [], error: 'GitHub answered 403' }), fetchFn: fakeGitHub().fetchFn } });
+    quiet.cleanup();
+    expect(logs.some((line) => line.includes('Could not cancel') && line.includes('GitHub answered 403'))).toBe(true);
+    expect(git.calls.at(-1)).toBe(`push --no-progress origin --delete refs/heads/${BRANCH('bbb222', 'codex')}`);
+  });
+
+  it('leaves the run going and keeps the branch when only the wait timed out; cancels when no run appeared', async () => {
+    let git = fakeGit();
+    let time = clock();
+    const cancels = [];
+    const logs = [];
+    const going = fakeGitHub({ runs: (n) => (n === 1 ? [] : [run({ status: 'in_progress', conclusion: null })]) });
+    let started = await startGitHubChecks({ root: '.', head: SHA, agent: 'claude', log: (line) => logs.push(line), deps: { token: 't', slug: 'o/r', git, suffix: 'ccc333', cancel: (b) => { cancels.push(b); return { cancelled: [], error: null }; }, fetchFn: going.fetchFn, now: time.now, wait: time.wait } });
+    await expect(started.wait()).rejects.toBeInstanceOf(CheckTimeout);
+    expect(cancels).toEqual([]);
+    expect(git.calls).toEqual([`push --no-progress origin ${SHA}:refs/heads/${BRANCH('ccc333')}`]);
+    expect(logs.some((line) => line.startsWith(`Left GitHub's run of ${BRANCH('ccc333')} going and kept the branch`))).toBe(true);
+
+    git = fakeGit();
+    time = clock();
+    started = await startGitHubChecks({ root: '.', head: SHA, agent: 'claude', log: () => {}, deps: { token: 't', slug: 'o/r', git, suffix: 'ddd444', cancel: (b) => { cancels.push(b); return { cancelled: [], error: null }; }, fetchFn: fakeGitHub().fetchFn, now: time.now, wait: time.wait } });
+    const error = await started.wait().then(() => null, (thrown) => thrown);
+    expect(error.run).toBeNull();
+    expect(cancels).toEqual([BRANCH('ddd444')]);
+    expect(git.calls.at(-1)).toBe(`push --no-progress origin --delete refs/heads/${BRANCH('ddd444')}`);
+  });
+
+  it('says plainly when GitHub refused to start the jobs (billing), and how to check meanwhile', async () => {
+    const git = fakeGit();
+    const time = clock();
+    const logs = [];
+    const refusal = 'The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the \'Billing & plans\' section in your settings';
+    const github = fakeGitHub({
+      runs: (n) => (n === 1 ? [] : [run({ conclusion: 'failure' })]),
+      jobs: [{ id: 5, name: 'checks', status: 'completed', conclusion: 'failure', html_url: 'https://github.example/job/5', steps: [], check_run_url: 'https://api.github.com/repos/o/r/check-runs/5' }],
+      notes: { 5: [{ message: refusal }] },
+    });
+    const started = await startGitHubChecks({ root: '.', head: SHA, agent: 'claude', log: (line) => logs.push(line), deps: { token: 't', slug: 'o/r', git, suffix: 'eee555', fetchFn: github.fetchFn, now: time.now, wait: time.wait } });
+    const result = await started.wait();
+    expect(result).toMatchObject({ ok: false, refused: true });
+    expect(logs.join('\n')).toContain(`GitHub: ${refusal}`);
+    expect(logs.join('\n')).toMatch(/would not start the jobs.*--local/);
+    expect(REFUSED.test(refusal)).toBe(true);
+    expect(failedMessage(SHA, result, 'Nothing was pushed to main.', 'node scripts/ship.mjs --local')).toMatch(/^GitHub Actions refused to run the checks on a{12} \(billing.*Nothing was pushed to main\. Until it runs again, check on this computer instead: node scripts\/ship\.mjs --local$/);
+    expect(failedMessage(SHA, { refused: false, url: 'https://x/1' }, 'Nothing was applied or pushed.', 'x')).toBe("GitHub's checks failed on aaaaaaaaaaaa (https://x/1; what failed is shown above). Nothing was applied or pushed.");
+  });
+});
+
+describe('a readable failure, without Google Cloud', () => {
+  it('names each failed job and step and shows the end of its log, fetched from GitHub\'s address without the token', async () => {
+    const log = [
+      '2026-12-07T06:00:00.0000000Z ##[group]Run npm ci', '2026-12-07T06:00:01.0000000Z added 900 packages',
+      '2026-12-07T06:01:00.0000000Z ##[group]Run node scripts/npm-audit.mjs', '2026-12-07T06:01:01.0000000Z \x1b[31mnpm audit: 2 problem(s)\x1b[0m',
+      '2026-12-07T06:01:02.0000000Z   high dompurify: example', '2026-12-07T06:01:03.0000000Z ##[error]Process completed with exit code 1.',
+      '2026-12-07T06:01:04.0000000Z Post job cleanup.',
+    ].join('\n');
+    const github = fakeGitHub({
+      jobs: [
+        { id: 1, name: 'checks', status: 'completed', conclusion: 'failure', html_url: 'https://github.example/job/1', steps: [{ name: 'Run npm ci', conclusion: 'success' }, { name: 'Run node scripts/npm-audit.mjs', conclusion: 'failure' }] },
+        { id: 2, name: 'screens 1/2', status: 'completed', conclusion: 'success', steps: [] },
+        { id: 4, name: 'screens 2/2', status: 'completed', conclusion: 'failure', html_url: 'https://github.example/job/4', steps: [{ name: 'The screen checks of this part', conclusion: 'failure' }] },
+      ],
+      logs: { 1: log },
+    });
+    const { refused, lines } = await runFailure({ slug: 'o/r', token: 't', run: run({ conclusion: 'failure' }), fetchFn: github.fetchFn });
+    expect(refused).toBe(false);
+    const text = lines.join('\n');
+    expect(text).toContain('--- job "checks" ended "failure", at step "Run node scripts/npm-audit.mjs": https://github.example/job/1');
+    expect(text).toContain('##[group]Run node scripts/npm-audit.mjs\nnpm audit: 2 problem(s)\n  high dompurify: example\n##[error]Process completed with exit code 1.');
+    expect(text).not.toContain('added 900 packages');
+    expect(text).not.toContain('screens 1/2');
+    // A log GitHub no longer has is named, with the job's address.
+    expect(text).toMatch(/job "screens 2\/2" ended "failure".*\n\s+\(could not read its log: GitHub answered 410 for the log; open the address above\)/);
+    // The token goes to api.github.com only, never to the log's signed address.
+    const toLogs = github.requests.filter((request) => request.url.startsWith('https://logs.example/'));
+    expect(toLogs).toHaveLength(1);
+    expect(toLogs[0].auth).toBeNull();
+    expect(github.requests.find((request) => request.url.endsWith('/actions/jobs/1/logs')).redirect).toBe('manual');
+  });
+
+  it('shows a screen check\'s own failure report, and vitest\'s report for the tests', () => {
+    const screens = plainLog(['##[group]Run node scripts/ci/screens.mjs --jobs 1 --only "$JOBS"', 'ok   a.mjs (10 s)', 'FAIL legal.mjs (phone) (50 s)', '----- legal.mjs (phone) -----', 'expected the list to draw', 'exit 1', '----- end legal.mjs (phone) -----', 'FAIL design screen checks: 1 of 2 failed in 1.0 min: legal.mjs (phone)', '##[error]Process completed with exit code 1.'].join('\n'));
+    expect(logExcerpt(screens)).toEqual(['===== why screen check "legal.mjs (phone)" failed =====', 'expected the list to draw', 'exit 1', 'FAIL design screen checks: 1 of 2 failed in 1.0 min: legal.mjs (phone)']);
+    const tests = plainLog(['##[group]Run npm test -- --maxWorkers=2', ...Array.from({ length: 200 }, (_, i) => ` ✓ passing ${i}`), ' Failed Tests 1', ' FAIL  src/a.test.ts > adds', 'AssertionError: expected 1 to be 2', '      Tests  1 failed | 200 passed (201)', '##[error]Process completed with exit code 1.'].join('\n'));
+    const shown = logExcerpt(tests);
+    expect(shown[0]).toBe(' Failed Tests 1');
+    expect(shown).toContain('AssertionError: expected 1 to be 2');
+    expect(shown.at(-1)).toBe('##[error]Process completed with exit code 1.');
+    expect(shown.some((line) => line.includes('passing 1'))).toBe(false);
+  });
+});
+
+describe('cancelling a stopped command\'s run', () => {
+  it('cancels only that check branch\'s queued or running runs, looking again for a run not made yet', async () => {
+    const cancelled = [];
+    const waits = [];
+    const branch = BRANCH('abc123');
+    const runs = (n) => (n === 1 ? [] : [run({ id: 1, head_branch: branch, status: 'queued', conclusion: null }), run({ id: 2, head_branch: branch }), run({ id: 3, head_branch: 'main', status: 'in_progress', conclusion: null })]);
+    const github = fakeGitHub({ runs, cancelled });
+    expect(await cancelOwnRuns({ slug: 'o/r', branch, attempts: 4, token: 't', fetchFn: github.fetchFn, wait: async (ms) => waits.push(ms) })).toEqual({ cancelled: [1], error: null });
+    expect(cancelled).toEqual([1]);
+    expect(waits).toEqual([5000]);
+    expect(github.requests.filter((r) => r.method === 'POST').map((r) => r.url)).toEqual(['https://api.github.com/repos/o/r/actions/runs/1/cancel']);
+    expect(await cancelOwnRuns({ slug: 'o/r', branch: 'main', attempts: 1, token: 't', fetchFn: github.fetchFn })).toEqual({ cancelled: [], error: 'not a check branch: main' });
+    expect((await cancelOwnRuns({ slug: 'o/r', branch, attempts: 1, token: 't', fetchFn: async () => json(403, {}) })).error).toMatch(/403/);
+  });
+
+  it('runs synchronously in a child process, with the token in its environment and never on its command line', () => {
+    const calls = [];
+    const result = cancelRuns(BRANCH('abc123'), { slug: 'o/r', token: 'secret-token', attempts: 4, run: (args, env) => { calls.push({ args, token: env.GH_TOKEN }); return { status: 0, stdout: '{"cancelled":[7],"error":null}\n' }; } });
+    expect(result).toEqual({ cancelled: [7], error: null });
+    expect(calls[0].args.slice(1)).toEqual(['cancel', 'o/r', BRANCH('abc123'), '4']);
+    expect(calls[0].args.join(' ')).not.toContain('secret-token');
+    expect(calls[0].token).toBe('secret-token');
+    expect(cancelRuns('main', { run: () => { throw new Error('must not run'); } }).error).toMatch(/not a check branch/);
+    expect(cancelRuns(BRANCH('abc123'), { slug: 'o/r', token: 't', run: () => ({ error: new Error('spawn ENOENT') }) })).toEqual({ cancelled: [], error: 'spawn ENOENT' });
+  });
+});
+
+describe('GitHub\'s parts of the screen checks', () => {
+  it('are every chosen job once, the same for the same jobs, a long job alone, about 15 minutes each', () => {
+    const every = jobsFor(['legal.mjs', 'property.mjs', 'home.mjs', 'hr.mjs', 'mywork.mjs', 'new-check.mjs']);
+    const parts = githubShards(every);
+    expect(parts.flatMap((part) => part.jobs.split('|')).sort()).toEqual([...every].sort());
+    expect(githubShards([...every].reverse())).toEqual(parts);
+    expect(parts.map((part) => part.name)).toEqual(parts.map((_, i) => `${i + 1}/${parts.length}`));
+    for (const part of parts) {
+      const jobs = part.jobs.split('|');
+      const seconds = jobs.reduce((sum, job) => sum + (SLOW[job] ?? 120), 0);
+      expect(jobs.length === 1 || seconds <= 1400).toBe(true);
+    }
+    expect(githubShards(['huge.mjs'], { seconds: 10 })).toEqual([{ name: '1/1', jobs: 'huge.mjs' }]);
+    expect(githubShards([])).toEqual([]);
+  });
+
+  it('--only takes exact job names, a part of a split check by its name, and refuses anything else', () => {
+    const files = ['a.mjs', 'legal.mjs'];
+    expect(onlyFrom(['--only', 'a.mjs|legal.mjs (phone)'], files)).toEqual(['a.mjs', 'legal.mjs (phone)']);
+    expect(onlyFrom(['--only', ''], files)).toEqual([]);
+    expect(onlyFrom([], files)).toBeNull();
+    expect(() => onlyFrom(['--only', 'legal.mjs'], files)).toThrow(/names no screen check job: legal\.mjs/);
+    expect(() => onlyFrom(['--only', 'b.mjs'], files)).toThrow(/b\.mjs/);
+    expect(() => onlyFrom(['--only'], files)).toThrow(/takes job names/);
+  });
+
+  it('the workflow runs each part through screens.mjs --only, and the tools push branches the workflow runs on', () => {
+    const ci = readFileSync(join(REPO, '.github/workflows/ci.yml'), 'utf8');
+    expect(ci).toMatch(/branches: \[main, 'check\/\*\*'\]/);
+    expect(ci).toContain('run: node scripts/ci/screens.mjs --jobs 1 --only "$JOBS"');
+    expect(CHECK_BRANCH.test('check/codex-0123456789ab-a1b2c3')).toBe(true);
+    for (const name of ['ship/claude-0123456789ab-a1', 'fullcheck/claude-0123456789ab-a1', 'check/feature-0123456789ab-a1', 'main']) expect(CHECK_BRANCH.test(name)).toBe(false);
+  });
+});

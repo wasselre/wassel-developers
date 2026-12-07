@@ -1,28 +1,29 @@
 /**
- * Reusing a passing cloud result when main gained only documentation (coordinator, 7 Dec 2026).
+ * Reusing a passing GitHub result when main gained only documentation (coordinator, 7 Dec 2026).
  *
- * scripts/ship.mjs --cloud and scripts/fleet/release-test.mjs --cloud check one exact commit in Google Cloud (about 25
- * minutes). When main moves meanwhile, the commit is rebased, and the rebased commit used to be checked from the start
- * even when all main gained was a change to a document. Now its result is reused when both hold:
+ * scripts/ship.mjs --cloud and scripts/fleet/release-test.mjs --cloud check one exact commit on GitHub
+ * (scripts/ci/githubChecks.mjs, about 15 minutes). When main moves meanwhile, the commit is rebased, and the rebased
+ * commit used to be checked from the start even when all main gained was a change to a document. Now its result is
+ * reused when both hold:
  *   1. every commit main gained since the checked commit's base changes only documentation (below), and none is a
  *      merge commit;
  *   2. the rebased commit's tree differs from the checked commit's tree only in such documentation.
- * The cloud checks read none of those files, so their result is the same for both commits. The light local checks still
+ * GitHub's checks read none of those files, so their result is the same for both commits. The light local checks still
  * run on the rebased commit before it is pushed, as on every commit, and they include the two guards that do read
  * documentation (below). Anything else (another path, a merge commit, a rename to or from another path, a link, a
- * submodule) runs the rebased commit's checks in Google Cloud again, as before.
+ * submodule) runs the rebased commit's checks on GitHub again, as before.
  *
  * Documentation (docsOnlyPath): docs/**\/*.md and the top-level *.md files (README.md, AGENTS.md, CLAUDE.md), each a
  * plain file (mode 100644 or 100755) or deleted, except the files a check reads (READ_BY_CHECKS). Two guards read
  * documentation; the light local checks run both on the rebased commit (verify.mjs "guards"):
  *   - scripts/audit-isolation.mjs reads every file in the checkout for the source system's addresses;
  *   - scripts/fleet/lib/controlBinding.mjs (from audit-isolation) reads every line of docs/ while Control is moved.
- * The cloud-only checks (the screen checks, design rendered and, in a full run, every test, the build and the worker's
- * typecheck) read no file this list lets through: a test or check that starts reading one belongs in READ_BY_CHECKS.
+ * The checks only GitHub runs (the screen checks, design rendered, every test, the build and the worker's typecheck)
+ * read no file this list lets through: a test or check that starts reading one belongs in READ_BY_CHECKS. (The GitHub
+ * run also runs audit-isolation, which reads them; its result there was for the earlier tree, and the light local checks
+ * run it again on the rebased one.)
  */
 import { spawnSync } from 'node:child_process';
-import { SCOPES } from './cloudCheck.mjs';
-import { githubToken, latestRun, repoSlug } from './github.mjs';
 
 /** Documentation that a test or check reads, so a change to it is checked again like code. */
 export const READ_BY_CHECKS = new Map([
@@ -34,7 +35,7 @@ const PLAIN = new Set(['100644', '100755', '000000']);
 const short = (sha) => String(sha).slice(0, 12);
 const lines = (text) => text.split('\n').map((line) => line.trim()).filter(Boolean);
 
-/** Whether a change to `path` (relative to the repository, with /) leaves every cloud check's result as it was. */
+/** Whether a change to `path` (relative to the repository, with /) leaves every GitHub check's result as it was. */
 export function docsOnlyPath(path) {
   return (/^docs\/(?:[^/]+\/)*[^/]+\.md$/.test(path) || /^[^/]+\.md$/.test(path)) && !READ_BY_CHECKS.has(path);
 }
@@ -65,7 +66,7 @@ const runGit = (root) => (...args) => {
 };
 
 /**
- * Whether `head` (on `main`) has the same cloud check results as `checked`, a commit whose checks ran: every commit
+ * Whether `head` (on `main`) has the same GitHub check results as `checked`, a commit whose checks ran: every commit
  * main gained since `checked`'s base, and the difference between the two trees, change only documentation, and `head`
  * carries as many commits on main as `checked` had. `knownBase`: the main commit `checked` was rebased onto and checked
  * against, when the caller knows it (a commit checked in this run).
@@ -114,29 +115,9 @@ export function docsOnlySince({ root, checked, head, main, knownBase = null, git
   }
 }
 
-/**
- * The passing cloud result of `head` for `scope` ({ head, url }), when every check of that scope ended "success" on
- * exactly that commit; null otherwise, and when GitHub cannot be asked.
- */
-export async function cloudPassOf({ root, head, scope, deps = {} }) {
-  try {
-    const { names } = SCOPES[scope];
-    const slug = deps.slug ?? repoSlug(root);
-    const token = deps.token ?? githubToken(root);
-    let last = null;
-    for (const name of names) {
-      last = await latestRun({ slug, sha: head, name, token, fetchFn: deps.fetchFn ?? fetch });
-      if (last?.status !== 'completed' || last.conclusion !== 'success') return null;
-    }
-    return { head, url: last.details_url };
-  } catch {
-    return null;
-  }
-}
-
 /** The line ship and release-test print when they reuse a result. */
 export function reuseMessage(passed, head, reuse) {
-  return `main gained only documentation since ${short(passed.head)} passed in Google Cloud (${reuse.commits.map(short).join(', ')}), `
-    + `and ${short(head)} ${reuse.paths.length ? `differs from it only in ${reuse.paths.join(', ')}, which no cloud check reads` : 'has the same files'}: `
+  return `main gained only documentation since ${short(passed.head)} passed on GitHub (${reuse.commits.map(short).join(', ')}), `
+    + `and ${short(head)} ${reuse.paths.length ? `differs from it only in ${reuse.paths.join(', ')}, which no GitHub check reads` : 'has the same files'}: `
     + `reusing that result (${passed.url}). The light local checks run on ${short(head)}.`;
 }

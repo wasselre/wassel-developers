@@ -4,38 +4,40 @@
 //
 //   node scripts/ship.mjs            rebase, run the checks, push that commit to main, wait for production
 //   node scripts/ship.mjs --no-wait  same, without waiting for production
-//   node scripts/ship.mjs --cloud    run the checks in Google Cloud on this exact commit (what verify.mjs runs for
-//                                    the diff, the screen checks only when the diff reaches them), the light local
-//                                    checks meanwhile
-//   node scripts/ship.mjs --local    the checks on this computer (verify.mjs), as before 6 Dec 2026
-//   node scripts/ship.mjs --recheck  with --cloud: run the cloud checks again on a commit whose earlier result failed
+//   node scripts/ship.mjs --cloud    run the checks on GitHub on this exact commit (every check of verify.mjs --full,
+//                                    with the screen checks for the screens the diff edits), the light local checks
+//                                    meanwhile
+//   node scripts/ship.mjs --local    the checks on this computer (verify.mjs), as before 6 Dec 2026; also the way to
+//                                    ship while GitHub Actions refuses to run (billing or its spending limit)
+//   node scripts/ship.mjs --recheck  with --cloud: run GitHub's checks again on a commit whose earlier result failed
 //                                    (a result that depends on the date or on timing)
 //
-// Where the checks run by default is CLOUD_CHECKS_BY_DEFAULT (scripts/ci/switches.mjs): off, so this computer, until
-// the full checks pass on main in Google Cloud. In Google Cloud (cloudbuild/checks.yaml, cloudbuild/screens.yaml),
-// ship pushes HEAD to a ship/ branch of its own, waits for the result on exactly that commit, and pushes exactly that
-// commit to main; locally it runs the fast checks without the two rendered ones, which the cloud runs.
+// Where the checks run by default is CLOUD_CHECKS_BY_DEFAULT (scripts/ci/switches.mjs): off, so this computer. On
+// GitHub (owner decision, 7 Dec 2026: GitHub does all the checks, Google Cloud only applies and deploys;
+// scripts/ci/githubChecks.mjs, .github/workflows/ci.yml), ship pushes HEAD to a check/ branch of its own, waits for
+// GitHub's result on exactly that commit, and pushes exactly that commit to main; locally it runs the fast checks
+// without the two rendered ones, which GitHub runs. Google Cloud's check triggers are no longer used.
 //
 // No release lock: Git's fast-forward rule serializes pushes, and a rejected
 // push is fetched, rebased, rechecked and retried (a rebased commit is a new
-// commit, so it is checked again; in Google Cloud, a commit whose difference
-// from one that passed there is only documentation no cloud check reads, all
-// of it from main, reuses that result: scripts/ci/docsOnly.mjs; the light local
-// checks still run on it). Changes that add files under
+// commit, so it is checked again; on GitHub, a commit whose difference from one
+// that passed there is only documentation no GitHub check reads, all of it from
+// main, reuses that result: scripts/ci/docsOnly.mjs; the light local checks
+// still run on it). Changes that add files under
 // supabase/migrations are refused; they follow the locked migration release in
 // docs/session-process.md, and nothing ships while that lock is held.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { startCloudCheck } from './ci/cloudCheck.mjs';
-import { cloudPassOf, docsOnlySince, reuseMessage } from './ci/docsOnly.mjs';
+import { docsOnlySince, reuseMessage } from './ci/docsOnly.mjs';
 import { CheckTimeout } from './ci/github.mjs';
+import { githubPassOf, startGitHubChecks } from './ci/githubChecks.mjs';
 import { checksInCloud, SHARED_LOCK } from './ci/switches.mjs';
 import { describeLock, readLock } from './fleet/lib/releaseLock.mjs';
 import { context, run as session, samePath } from './session.mjs';
 
-// The two rendered checks the cloud runs when the diff reaches them; locally they can take most of an hour.
+// The two rendered checks GitHub runs when the diff reaches them; locally they can take most of an hour.
 export const LEFT_TO_CLOUD = ['design rendered', 'design screens'];
 
 // The deployment to wait for: each company has its own, named in this shell.
@@ -74,7 +76,7 @@ function sync(root) {
   return git(root, 'rev-parse', 'HEAD');
 }
 
-/** verify.mjs on this computer: every check (local), or the light ones while the cloud runs the rest. */
+/** verify.mjs on this computer: every check (local), or the light ones while GitHub runs the rest. */
 function localChecks(root, head, { local }) {
   const stampPath = join(root, 'node_modules/.cache/verify-pass.json');
   const stamp = existsSync(stampPath) ? JSON.parse(readFileSync(stampPath, 'utf8')) : null;
@@ -96,6 +98,15 @@ export function sharedLock(root, read = readLock, on = SHARED_LOCK) {
   try { return read(root, 'test'); } catch (error) {
     throw new Stop(`Can't reach GitHub to check the shared release lock (${String(error.message).split('\n')[0]}). Nothing was pushed; try again when GitHub answers.`);
   }
+}
+
+/**
+ * The stop message when GitHub's checks did not pass: the failure itself was printed above it (scripts/ci/githubChecks.mjs).
+ * When GitHub refused to run them at all (billing or its spending limit), it says so plainly and names the fallback.
+ */
+export function failedMessage(head, { refused, url }, nothing, fallback) {
+  if (refused) return `GitHub Actions refused to run the checks on ${head.slice(0, 12)} (billing or the account's spending limit; ${url}). ${nothing} Until it runs again, check on this computer instead: ${fallback}`;
+  return `GitHub's checks failed on ${head.slice(0, 12)} (${url}; what failed is shown above). ${nothing}`;
 }
 
 /** Whether verify.mjs's stamp covers this commit: in --local mode only a run that skipped nothing counts. */
@@ -143,7 +154,7 @@ async function main(args) {
   let cloud;
   try { cloud = checksInCloud({ cloud: args.includes('--cloud'), local: args.includes('--local') }); } catch (error) { throw new Stop(error.message); }
   const local = !cloud;
-  if (local && args.includes('--recheck')) throw new Stop('--recheck reruns the cloud checks; give --cloud with it.');
+  if (local && args.includes('--recheck')) throw new Stop('--recheck reruns GitHub\'s checks; give --cloud with it.');
   const lock = join(ctx.state, '.release.lock/owner.json');
   if (existsSync(lock)) throw new Stop(`A locked (migration) release is in progress on this computer; wait for it:\n${readFileSync(lock, 'utf8')}`);
   const shared = sharedLock(root);
@@ -151,7 +162,7 @@ async function main(args) {
 
   let head;
   let checked = 'checks on this computer (verify.mjs)';
-  // The last commit whose cloud checks passed: this commit before it is rebased, if they passed on it earlier, then
+  // The last commit whose GitHub checks passed: this commit before it is rebased, if they passed on it earlier, then
   // each one checked here. A rebased commit that differs from it only in documentation from main reuses its result.
   const before = git(root, 'rev-parse', 'HEAD');
   let passed;
@@ -159,25 +170,25 @@ async function main(args) {
     head = sync(root);
     // The main commit this one sits on: what its checks compare it with (sync and rebase leave it on origin/main).
     const checkedOn = git(root, 'merge-base', 'origin/main', head);
-    if (!local && passed === undefined) passed = head === before ? null : await cloudPassOf({ root, head: before, scope: 'diff' });
+    if (!local && passed === undefined) passed = head === before ? null : await githubPassOf({ root, head: before });
     const reuse = !local && passed && passed.head !== head ? docsOnlySince({ root, checked: passed.head, head, main: git(root, 'rev-parse', 'origin/main'), knownBase: passed.base }) : null;
     if (local) {
       if (!localChecks(root, head, { local })) throw new Stop('Checks failed. Nothing was pushed.');
     } else if (reuse?.ok) {
       console.log(reuseMessage(passed, head, reuse));
       if (!localChecks(root, head, { local })) throw new Stop('Local checks failed. Nothing was pushed.');
-      checked = `light local checks; the diff's checks passed in Google Cloud on ${passed.head.slice(0, 12)} (${passed.url}), and ${head.slice(0, 12)} differs from it only in documentation (${reuse.paths.join(', ') || 'no file'}), all main gained meanwhile being documentation`;
+      checked = `light local checks; GitHub's checks passed on ${passed.head.slice(0, 12)} (${passed.url}), and ${head.slice(0, 12)} differs from it only in documentation (${reuse.paths.join(', ') || 'no file'}), all main gained meanwhile being documentation`;
     } else {
-      if (reuse) console.log(`Checking ${head.slice(0, 12)} in Google Cloud: ${reuse.why}, so the result of ${passed.head.slice(0, 12)} does not carry over.`);
-      // The cloud checks start first; the light local checks run while they do.
-      const started = await startCloudCheck({ root, head, agent: ctx.branch.split('/')[0], scope: 'diff', recheck: args.includes('--recheck') && attempt === 1 });
+      if (reuse) console.log(`Checking ${head.slice(0, 12)} on GitHub: ${reuse.why}, so the result of ${passed.head.slice(0, 12)} does not carry over.`);
+      // GitHub's checks start first; the light local checks run while they do.
+      const started = await startGitHubChecks({ root, head, agent: ctx.branch.split('/')[0], recheck: args.includes('--recheck') && attempt === 1 });
       if (!localChecks(root, head, { local })) { started.cleanup(); throw new Stop('Local checks failed. Nothing was pushed.'); }
-      const { ok: cloudPassed, run } = await started.wait().catch((error) => {
+      const result = await started.wait().catch((error) => {
         throw error instanceof CheckTimeout ? new Stop(`${error.message}\nNothing was pushed to main.`) : error;
       });
-      if (!cloudPassed) throw new Stop(`The checks failed in Google Cloud on ${head.slice(0, 12)} (${run.details_url}). Nothing was pushed to main.`);
-      passed = { head, url: run.details_url, base: checkedOn };
-      checked = `light local checks; the diff's checks passed in Google Cloud on ${head.slice(0, 12)}: ${run.details_url}`;
+      if (!result.ok) throw new Stop(failedMessage(head, result, 'Nothing was pushed to main.', 'node scripts/ship.mjs --local'));
+      passed = { head, url: result.url, base: checkedOn };
+      checked = `light local checks; GitHub's checks passed on ${head.slice(0, 12)}: ${result.url}`;
     }
     // Only the commit that was checked goes to main, whatever happened in this worktree meanwhile.
     if (git(root, 'rev-parse', 'HEAD') !== head) throw new Stop(`HEAD moved while the checks ran (they passed on ${head.slice(0, 12)}). Nothing was pushed; run ship again for the new commit.`);
@@ -188,8 +199,8 @@ async function main(args) {
     git(root, 'fetch', 'origin', 'main');
     const moved = !ok(root, 'merge-base', '--is-ancestor', 'origin/main', 'HEAD');
     if (!moved) throw new Stop(`Push failed:\n${push.stderr.trim()}`);
-    if (attempt === PUSH_ATTEMPTS) throw new Stop(`main moved ${attempt} times while this commit was being checked, so it was never the next commit on main. Nothing was pushed; run ship again${local ? '' : ' (each try waits for its own cloud checks)'}.`);
-    console.log(`main moved while shipping; rebasing and retrying${local ? '' : ' (the rebased commit is checked again in Google Cloud unless all main gained is documentation)'}.`);
+    if (attempt === PUSH_ATTEMPTS) throw new Stop(`main moved ${attempt} times while this commit was being checked, so it was never the next commit on main. Nothing was pushed; run ship again${local ? '' : ' (each try waits for its own GitHub checks)'}.`);
+    console.log(`main moved while shipping; rebasing and retrying${local ? '' : ' (the rebased commit is checked again on GitHub unless all main gained is documentation)'}.`);
   }
   console.log(`Pushed ${head} to main.`);
   note(root, `Pushed ${head} to main via scripts/ship.mjs (${checked}; no migrations).`);

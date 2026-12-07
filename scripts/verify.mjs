@@ -1,11 +1,12 @@
 // Session checks. Fast by default; `--full` runs everything CI runs.
 //
 //   --skip "a,b"   leaves out the named checks (exact names as printed). scripts/ship.mjs leaves the rendered ones to
-//                  the cloud checks, which run every check on the exact commit; cloudbuild/checks.yaml runs the screen
-//                  checks in a step of their own (scripts/ci/screens.mjs). A skipped check is printed and recorded.
+//                  GitHub's checks, which run every check on the exact commit (scripts/ci/githubChecks.mjs); GitHub
+//                  runs the screen checks in jobs of their own (scripts/ci/screens.mjs). A skipped check is printed and
+//                  recorded.
 //   --list         prints the names of the checks this run would run, one a line, and runs nothing.
 //   --screens      prints the screen checks this run would run, comma-separated on one line (empty: none), and why on
-//                  stderr, and runs nothing (the cloud checks of a ship run exactly those).
+//                  stderr, and runs nothing (GitHub's checks of a commit choose the same ones).
 //
 // The screen checks (scripts/product/rendered/*.mjs): only the screens whose code the diff edits, each changed file
 // checked once (owner decision, 7 Dec 2026; scripts/product/screen-map.mjs says the whole rule). A file one check loads
@@ -14,7 +15,7 @@
 // checks whose code names its tables and functions, each once, else its workspace's check. Docs, tests and the build
 // files run none. All of them run with --full, with no merge base, or when the map cannot be built; GitHub runs all of
 // them once a day as well. The choice is printed with which file chose which check.
-//   VERIFY_TEST_WORKERS=n  test workers (default below); the cloud checks' larger machine sets it.
+//   VERIFY_TEST_WORKERS=n  test workers (default below).
 //
 // Fast mode runs in parallel and only what the diff against origin/main can
 // break: one incremental typecheck (src + api + middleware), the tests related
@@ -22,9 +23,9 @@
 // facts in runtime files and whitespace. Worker
 // types, session-tool tests and dependency audits run only when their files
 // changed. There is no local `vite build`: Cloud Build builds every push to main, and a
-// failed build never replaces the live production deployment. scripts/ship.mjs --cloud runs these same checks for the
-// diff in Google Cloud, and a locked release's --cloud runs --full there with the screen checks its diff edits
-// (cloudbuild/checks.yaml, docs/deployment.md).
+// failed build never replaces the live production deployment. scripts/ship.mjs --cloud and a locked release's --cloud
+// run every check of --full on GitHub on the exact commit, with the screen checks its diff edits
+// (scripts/ci/githubChecks.mjs, .github/workflows/ci.yml, docs/deployment.md).
 import { spawn, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

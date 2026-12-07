@@ -1,12 +1,12 @@
-// Reusing a passing cloud result when main gained only documentation (scripts/ci/docsOnly.mjs): everything here runs on
-// the computer against a throwaway Git repository and fake GitHub answers; nothing reaches GitHub or Google Cloud.
+// Reusing a passing GitHub result when main gained only documentation (scripts/ci/docsOnly.mjs): everything here runs on
+// the computer against a throwaway Git repository and fake GitHub answers; nothing reaches GitHub.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { cloudPassOf, docsOnlyPath, docsOnlySince, rawEntries, READ_BY_CHECKS, reuseMessage } from './docsOnly.mjs';
+import { docsOnlyPath, docsOnlySince, rawEntries, READ_BY_CHECKS, reuseMessage } from './docsOnly.mjs';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const dirs = [];
@@ -67,7 +67,7 @@ describe('which paths count as documentation', () => {
   });
 });
 
-describe('whether a rebased commit keeps the checked commit\'s cloud result', () => {
+describe('whether a rebased commit keeps the checked commit\'s GitHub result', () => {
   it('reuses it when main gained only documentation and the trees differ only there', () => {
     const s = scenario({ 'docs/a.md': '# A, edited\n', 'README.md': '# Readme, edited\n', 'docs/new/b.md': 'new\n' });
     const result = docsOnlySince({ root: s.dir, checked: s.checked, head: s.head, main: s.main });
@@ -168,30 +168,10 @@ describe('whether a rebased commit keeps the checked commit\'s cloud result', ()
   });
 });
 
-describe('the passing result of a commit', () => {
-  const sha = 'a'.repeat(40);
-  const answer = (runs) => async (url) => {
-    const name = decodeURIComponent(new URL(url).searchParams.get('check_name'));
-    const run = runs[name];
-    return { ok: true, status: 200, json: async () => ({ check_runs: run ? [{ id: 1, name, head_sha: sha, app: { slug: 'google-cloud-build' }, started_at: '2026-12-07T00:00:00Z', ...run }] : [] }) };
-  };
-  const deps = (runs) => ({ slug: 'o/r', token: 't', fetchFn: answer(runs) });
-  const done = (conclusion, url = 'https://x/run') => ({ status: 'completed', conclusion, details_url: url });
-
-  it('is found only when every check of the scope ended "success" on that commit', async () => {
-    expect(await cloudPassOf({ root: '.', head: sha, scope: 'diff', deps: deps({ 'wassel-developers-ship-checks (wassel-ksa-shared)': done('success'), 'wassel-developers-ship-screens (wassel-ksa-shared)': done('success', 'https://x/screens') }) }))
-      .toEqual({ head: sha, url: 'https://x/screens' });
-    for (const second of [done('failure'), done('cancelled'), { status: 'in_progress', conclusion: null }, undefined]) {
-      expect(await cloudPassOf({ root: '.', head: sha, scope: 'diff', deps: deps({ 'wassel-developers-ship-checks (wassel-ksa-shared)': done('success'), 'wassel-developers-ship-screens (wassel-ksa-shared)': second }) })).toBeNull();
-    }
-    // A diff result never counts for a locked release's full checks.
-    expect(await cloudPassOf({ root: '.', head: sha, scope: 'full', deps: deps({ 'wassel-developers-ship-checks (wassel-ksa-shared)': done('success'), 'wassel-developers-ship-screens (wassel-ksa-shared)': done('success') }) })).toBeNull();
-    expect(await cloudPassOf({ root: '.', head: sha, scope: 'diff', deps: { slug: 'o/r', token: 't', fetchFn: async () => { throw new Error('offline'); } } })).toBeNull();
-  });
-
+describe('the line ship prints when it reuses a result', () => {
   it('is named in the line ship prints when it reuses it', () => {
     const line = reuseMessage({ head: 'b'.repeat(40), url: 'https://x/run' }, 'c'.repeat(40), { commits: ['d'.repeat(40)], paths: ['docs/a.md'] });
-    expect(line).toBe(`main gained only documentation since ${'b'.repeat(12)} passed in Google Cloud (${'d'.repeat(12)}), and ${'c'.repeat(12)} differs from it only in docs/a.md, which no cloud check reads: reusing that result (https://x/run). The light local checks run on ${'c'.repeat(12)}.`);
+    expect(line).toBe(`main gained only documentation since ${'b'.repeat(12)} passed on GitHub (${'d'.repeat(12)}), and ${'c'.repeat(12)} differs from it only in docs/a.md, which no GitHub check reads: reusing that result (https://x/run). The light local checks run on ${'c'.repeat(12)}.`);
   });
 });
 

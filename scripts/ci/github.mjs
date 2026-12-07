@@ -1,24 +1,15 @@
 /**
- * Reads the results Google Cloud reports on GitHub commits (docs/deployment.md): the full checks of a commit (triggers
- * wassel-developers-checks and wassel-developers-screens, on fullcheck/ branches), the checks of a ship's diff
- * (wassel-developers-ship-checks and wassel-developers-ship-screens, on ship/ branches) and a migration check or apply
- * on a release lock commit (trigger test-chain-apply). scripts/ship.mjs and scripts/fleet/release-test.mjs wait here for the result on one exact commit
- * and accept nothing else: a result on another commit, even one with the same files, never counts.
+ * Reads the result Google Cloud reports on a GitHub commit (docs/deployment.md): the test company's migration check or
+ * apply on a release lock commit (trigger test-chain-apply). scripts/fleet/release-test.mjs waits here for the result on
+ * one exact commit and accepts nothing else: a result on another commit, even one with the same files, never counts.
+ * The checks themselves run on GitHub since 7 Dec 2026 (scripts/ci/githubChecks.mjs); Google Cloud's check triggers
+ * (wassel-developers-checks, -screens, -ship-checks, -ship-screens) are no longer used by any tool.
  *
  * GitHub access, first found: GH_TOKEN or GITHUB_TOKEN, `gh auth token`, then git's own credential for github.com
  * (as `git push` uses). The token is sent to api.github.com only and never printed.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 
-export const CHECKS = 'wassel-developers-checks (wassel-ksa-shared)';
-export const SCREENS = 'wassel-developers-screens (wassel-ksa-shared)';
-// The full checks of a commit: verify.mjs --full with screen checks part 1, and screen checks part 2, on two machines.
-export const FULL_CHECKS = [CHECKS, SCREENS];
-export const SHIP_CHECKS = 'wassel-developers-ship-checks (wassel-ksa-shared)';
-export const SHIP_SCREENS = 'wassel-developers-ship-screens (wassel-ksa-shared)';
-// The checks of a ship: what verify.mjs runs for the diff against main, the screen checks only when the diff reaches
-// them. Their own names, so a ship's result never counts as a full one.
-export const DIFF_CHECKS = [SHIP_CHECKS, SHIP_SCREENS];
 export const CHAIN_TEST = 'test-chain-apply (wassel-ksa-shared)';
 // The GitHub app Cloud Build reports through. A run with the right name from anything else (a GitHub Actions job
 // named the same) never counts.
@@ -79,7 +70,10 @@ export function reportTail(run, lines = 60) {
   return text.split('\n').slice(-lines).join('\n');
 }
 
-/** waitForCheck's error when no result came in time; `run` is the unfinished run, or null when none started. */
+/**
+ * waitForCheck's (and scripts/ci/githubChecks.mjs waitForRun's) error when no result came in time; `run` is the
+ * unfinished run, or null when none started.
+ */
 export class CheckTimeout extends Error {
   constructor(message, run) { super(message); this.run = run; }
 }
@@ -97,8 +91,7 @@ export class CheckTimeout extends Error {
  *     it can no longer be waiting in the queue: the wait stops with CheckTimeout, also when GitHub reported no result
  *     for it or stopped answering meanwhile.
  *   - no run within `appearMinutes` of the start: CheckTimeout (the push did not start the build).
- * A CheckTimeout that names a run stops only this wait: startCloudCheck does not cancel that run's builds (a run on the
- * same commit can still use their result).
+ * A CheckTimeout that names a run stops only this wait.
  */
 export async function waitForCheck({
   cwd, sha, name, minutes = 50, queueMinutes = 120, queueCapMinutes = 200, appearMinutes = 5, pollSeconds = 15, log = console.log, newerThan = null,

@@ -160,31 +160,51 @@ describe('chooseForGitHub', () => {
 
 describe('what GitHub is given', () => {
   it('writes the choice as step outputs and one readable line', () => {
-    expect(outputLines({ screens: 'some', checks: ['a.mjs', 'b.mjs'], rendered: false })).toEqual(['screens=some', 'checks=a.mjs,b.mjs', 'rendered=false']);
-    expect(outputLines({ screens: 'all', checks: ALL, rendered: true })).toEqual(['screens=all', 'checks=', 'rendered=true']);
-    expect(outputLines({ screens: 'none', checks: [], rendered: false })).toEqual(['screens=none', 'checks=', 'rendered=false']);
-    expect(say({ screens: 'some', checks: ['a.mjs'], rendered: false, reason: 'the screen map' }))
-      .toBe('1 screen check: a.mjs (the screen map); design-standard preview check: not reached.');
-    expect(say({ screens: 'all', checks: ALL, rendered: true, reason: 'x' })).toBe('all 6 screen checks (x); design-standard preview check: runs.');
+    const one = [{ name: '1/1', jobs: 'a.mjs|b.mjs' }];
+    expect(outputLines({ screens: 'some', checks: ['a.mjs', 'b.mjs'], rendered: false, shards: one })).toEqual(['screens=some', 'checks=a.mjs,b.mjs', 'rendered=false', 'shards=[{"name":"1/1","jobs":"a.mjs|b.mjs"}]']);
+    expect(outputLines({ screens: 'all', checks: ALL, rendered: true, shards: one })).toEqual(['screens=all', 'checks=', 'rendered=true', 'shards=[{"name":"1/1","jobs":"a.mjs|b.mjs"}]']);
+    expect(outputLines({ screens: 'none', checks: [], rendered: false, shards: one })).toEqual(['screens=none', 'checks=', 'rendered=false', 'shards=[]']);
+    expect(say({ screens: 'some', checks: ['a.mjs'], rendered: false, reason: 'the screen map', shards: [{ name: '1/1', jobs: 'a.mjs' }] }))
+      .toBe("1 screen check: a.mjs, in 1 part on GitHub's machines (the screen map); design-standard preview check: not reached.");
+    expect(say({ screens: 'all', checks: ALL, rendered: true, reason: 'x', shards: [{}, {}] })).toBe("all 6 screen checks, in 2 parts on GitHub's machines (x); design-standard preview check: runs.");
+    expect(say({ screens: 'none', checks: [], rendered: false, reason: 'y', shards: [] })).toBe('no screen checks (y); design-standard preview check: not reached.');
   });
 
-  it('wires the workflow to the choice: nightly and manual runs of all, the browser only when something runs', () => {
+  it('gives GitHub parts that are each chosen check once, and none when none is chosen', async () => {
+    const some = await choose(['src/pages/A.tsx', 'src/pages/C.tsx']);
+    expect(some.shards.flatMap((shard) => shard.jobs.split('|')).sort()).toEqual(['a.mjs', 'c.mjs']);
+    const every = await chooseForGitHub({ event: 'schedule', git: fakeGit(), map: async () => MAP, allChecks: () => ['legal.mjs', 'a.mjs'] });
+    // A split check is one job per part (scripts/ci/screens.mjs SPLIT).
+    expect(every.shards.flatMap((shard) => shard.jobs.split('|')).sort()).toEqual(['a.mjs', 'legal.mjs (computer)', 'legal.mjs (phone)']);
+    expect((await choose(['docs/a.md'])).shards).toEqual([]);
+  });
+
+  it('wires the workflow to the choice: check branches, nightly and manual runs of all, parts only when something runs', () => {
     const ci = readFileSync(join(REPO, '.github/workflows/ci.yml'), 'utf8');
-    const rendered = ci.slice(ci.indexOf('\n  rendered:'));
+    const job = (name) => { const from = ci.indexOf(`\n  ${name}:\n`); const next = ci.slice(from + 1).search(/\n  [a-z]+:\n/); return ci.slice(from, next === -1 ? undefined : from + 1 + next); };
+    expect(ci).toMatch(/push:\n\s+branches: \[main, 'check\/\*\*'\]/);
     expect(ci).toMatch(/schedule:\n\s+- cron: '0 21 \* \* \*'/);
     expect(ci).toMatch(/\n  workflow_dispatch:/);
-    expect(rendered).toMatch(/fetch-depth: 2/);
-    expect(rendered).toMatch(/id: choose\n\s+run: node scripts\/ci\/github-screens\.mjs/);
-    expect(rendered).toMatch(/CI_EVENT: \$\{\{ github\.event_name \}\}/);
-    expect(rendered).toMatch(/CI_BEFORE: \$\{\{ github\.event\.before \}\}/);
-    expect(rendered).toMatch(/CI_FORCED: \$\{\{ github\.event\.forced \}\}/);
-    expect(rendered).toMatch(/run: npx playwright-core install chromium/);
-    expect(rendered.match(/if: steps\.choose\.outputs\.screens != 'none' \|\| steps\.choose\.outputs\.rendered == 'true'/g)).toHaveLength(2);
-    expect(rendered).toMatch(/if: steps\.choose\.outputs\.rendered == 'true'\n\s+run: node scripts\/product\/check-design-rendered\.mjs/);
-    expect(rendered).toMatch(/if: steps\.choose\.outputs\.screens == 'all'\n\s+run: node scripts\/product\/check-design-screens\.mjs\n/);
-    expect(rendered).toMatch(/if: steps\.choose\.outputs\.screens == 'some'\n\s+env:\n\s+CHECKS: \$\{\{ steps\.choose\.outputs\.checks \}\}\n\s+run: node scripts\/product\/check-design-screens\.mjs --checks "\$CHECKS"/);
-    // The checked commit's checks job runs on every push and pull request as before.
-    expect(ci.slice(0, ci.indexOf('\n  rendered:'))).toMatch(/\n  checks:\n(\s+#.*\n)*\s+if: github\.event_name != 'schedule'\n/);
+    const chooser = job('choose');
+    expect(chooser).toMatch(/fetch-depth: 0\n\s+filter: blob:none/);
+    expect(chooser).toMatch(/id: choose\n\s+run: node scripts\/ci\/github-screens\.mjs/);
+    for (const input of ['CI_EVENT: ${{ github.event_name }}', 'CI_REF: ${{ github.ref_name }}', 'CI_BEFORE: ${{ github.event.before }}', 'CI_AFTER: ${{ github.sha }}', 'CI_FORCED: ${{ github.event.forced }}']) expect(chooser).toContain(input);
+    for (const output of ['screens', 'checks', 'rendered', 'shards']) expect(chooser).toContain(`${output}: \${{ steps.choose.outputs.${output} }}`);
+    const preview = job('preview');
+    expect(preview).toMatch(/needs: choose\n\s+if: needs\.choose\.outputs\.rendered == 'true'/);
+    expect(preview).toMatch(/run: npx playwright-core install chromium/);
+    expect(preview).toMatch(/- run: node scripts\/product\/check-design-rendered\.mjs\n/);
+    const screens = job('screens');
+    expect(screens).toMatch(/needs: choose\n\s+if: needs\.choose\.outputs\.screens != 'none'/);
+    expect(screens).toMatch(/fail-fast: false\n\s+matrix:\n\s+shard: \$\{\{ fromJSON\(needs\.choose\.outputs\.shards\) \}\}/);
+    expect(screens).toMatch(/run: npx playwright-core install chromium/);
+    expect(screens).toMatch(/JOBS: \$\{\{ matrix\.shard\.jobs \}\}\n\s+run: node scripts\/ci\/screens\.mjs --jobs 1 --only "\$JOBS"\n?$/);
+    // The checks job runs on every push and pull request as before, and every guard verify.mjs --full runs.
+    const checks = job('checks');
+    expect(checks).toMatch(/\n  checks:\n(\s+#.*\n)*\s+if: github\.event_name != 'schedule'\n/);
+    const verify = readFileSync(join(REPO, 'scripts/verify.mjs'), 'utf8');
+    const guards = verify.split('\n').find((line) => line.trim().startsWith("['guards',"));
+    for (const script of guards.match(/scripts\/[\w/.-]+\.mjs/g)) expect(checks, script).toContain(script.replace('scripts/check-isolation.mjs', 'check:isolation').replace('scripts/check-service-clients.mjs', 'check:service-clients'));
   });
 });
 
@@ -223,6 +243,34 @@ describe('real diffs', () => {
     commit('main-only.tsx', '1', 'main moved on');
     run('merge', '-q', '--no-ff', '--no-edit', 'feature'); // what GitHub checks out: refs/pull/N/merge, base first
     expect(changedFiles({ event: 'pull_request', git }).files).toEqual(['feature.tsx']);
+  });
+
+  it('lists what a check branch\'s commit changes since it left main, not what main gained after', () => {
+    const { run, commit, git } = repo();
+    commit('base.txt', '1', 'base');
+    run('checkout', '-q', '-b', 'feature');
+    commit('feature.tsx', '1', 'feature');
+    const after = commit('feature-2.md', '1', 'feature 2');
+    run('checkout', '-q', 'main');
+    commit('main-only.tsx', '1', 'main moved on');
+    run('update-ref', 'refs/remotes/origin/main', 'main');
+    expect(changedFiles({ event: 'push', ref: 'check/claude-0123456789ab-x1', before: '0'.repeat(40), after, forced: 'false', git }).files.sort()).toEqual(['feature-2.md', 'feature.tsx']);
+    // A commit with no meeting point with main runs everything.
+    run('checkout', '-q', '--orphan', 'alone');
+    const lone = commit('alone.tsx', '1', 'alone');
+    const none = changedFiles({ event: 'push', ref: 'check/claude-0123456789ab-x2', after: lone, git });
+    expect(none.files).toBeNull();
+    expect(none.why).toMatch(/no meeting point/);
+  });
+
+  it('fetches main for a check branch when the checkout lacks it', () => {
+    const git = fakeGit({
+      [`merge-base refs/remotes/origin/main ${AFTER}`]: { ok: true, out: `${BEFORE}\n` },
+      [`diff --name-only --no-renames ${BEFORE} ${AFTER}`]: { ok: true, out: 'src/pages/A.tsx\n' },
+    });
+    expect(changedFiles({ event: 'push', ref: 'check/codex-0123456789ab-x3', after: AFTER, git }).files).toEqual(['src/pages/A.tsx']);
+    expect(git.calls[0]).toBe('rev-parse --verify --quiet refs/remotes/origin/main');
+    expect(git.calls[1]).toBe('fetch --no-tags --filter=blob:none origin +refs/heads/main:refs/remotes/origin/main');
   });
 
   it('runs everything for a pull request checkout that is not a merge', () => {

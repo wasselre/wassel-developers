@@ -1,0 +1,373 @@
+#!/usr/bin/env node
+/**
+ * The checks of one commit on GitHub (owner decision, 7 Dec 2026: GitHub does all the checks; Google Cloud only applies
+ * the test company's migrations and deploys). scripts/ship.mjs and scripts/fleet/release-test.mjs use it when asked for
+ * them (--cloud, or by default once CLOUD_CHECKS_BY_DEFAULT is on, scripts/ci/switches.mjs).
+ *
+ * It pushes the commit to a temporary branch check/<agent>-<sha12>-<random>, which starts GitHub's workflow
+ * "Independent foundation" (.github/workflows/ci.yml) on exactly that commit and no Cloud Build trigger (theirs follow
+ * main, ship/, fullcheck/ and db-release/test). That run is every check of `node scripts/verify.mjs --full` but the
+ * screen checks (job `checks`), and of the screen checks only the ones for the screens the commit's diff against main
+ * edits (jobs `choose`, `preview` and `screens`; scripts/ci/github-screens.mjs). It waits for that run's result, then
+ * deletes the branch (the result stays on the commit).
+ *
+ * Only a run of ci.yml for a push of exactly this commit counts: a pull request's run tests GitHub's merge commit, the
+ * nightly run skips the `checks` job, and a run on any other commit never counts, even with the same files. A push to
+ * main of the same commit runs the same checks, so its result counts too.
+ *
+ *   - A result that already exists is reused: a pass counts, a failure stops (the failure is shown), unless `recheck`
+ *     asks for a new run (a result that depends on the date or on timing); a run still going is waited for. A
+ *     cancelled run is no result: the checks run again, and only a newer run counts.
+ *   - The wait is queue-safe: GitHub may hold a run queued while the account's jobs are busy. Its time limit counts from
+ *     when the run is in progress, never its time queued; a long queue is reported and still waited for, up to a cap.
+ *   - Stopped before the result is in (the local checks failed, Ctrl-C), it cancels the branch's own run, queued or
+ *     running, and only that branch's (cancelRuns, synchronous; best effort), then deletes the branch. A time limit of
+ *     the wait (CheckTimeout with a run) cancels nothing and keeps the branch: the run is still going, its jobs still
+ *     fetch the branch, and its result lands on the commit, where running the same command again uses it.
+ *   - A failure is shown without Google Cloud's tools: each failed job and step, and the end of its log (for a screen
+ *     check, its own failure report) from GitHub's API. When GitHub refused to start the jobs (billing or the account's
+ *     spending limit) it says so plainly; the checks on this computer (--local) still work then.
+ *
+ * GitHub access is the token scripts/ci/github.mjs finds (GH_TOKEN, `gh auth token`, git's credential); it is sent to
+ * api.github.com only, never printed and never put on a command line.
+ */
+import { randomBytes } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { CheckTimeout, githubToken, repoSlug } from './github.mjs';
+import { onInterrupt } from './onInterrupt.mjs';
+import { excerpt, screenFailures } from './verify-report.mjs';
+
+export const WORKFLOW = 'ci.yml';
+export const WORKFLOW_PATH = '.github/workflows/ci.yml';
+/** The temporary check branches: check/<claude|codex>-<sha12>-<random>. */
+export const CHECK_BRANCH = /^check\/(claude|codex)-[0-9a-f]{12}-[0-9a-z]+$/;
+/** GitHub's own words when it refuses to start a job over billing (seen on 6 Dec 2026, run 47627817499). */
+export const REFUSED = /recent account payments have failed|spending limit needs to be increased|billing & plans/i;
+
+const ONGOING = new Set(['queued', 'in_progress', 'waiting', 'pending', 'requested']);
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const short = (sha) => String(sha).slice(0, 12);
+const headers = (token) => ({ Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`, 'X-GitHub-Api-Version': '2022-11-28' });
+
+/** A GET or POST to api.github.com: the parsed answer, or an error naming the status. */
+async function api({ slug, token, fetchFn, path, method = 'GET' }) {
+  const response = await fetchFn(`https://api.github.com/repos/${slug}/${path}`, { method, headers: headers(token) });
+  if (!response.ok) throw new Error(`GitHub answered ${response.status} for ${method} ${path.split('?')[0]}.`);
+  return response.status === 202 || response.status === 204 ? null : response.json();
+}
+
+/**
+ * The newest run of ci.yml for a push of exactly commit `sha`, or null when there is none yet (GitHub lists no runs for
+ * a commit it does not have). `newerThan` (a run id) ignores that run and older ones: the checks started again on the
+ * same commit.
+ */
+export async function latestWorkflowRun({ slug, sha, token, fetchFn = fetch, newerThan = null }) {
+  if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error(`A full commit SHA is needed, not "${sha}".`);
+  const answer = await api({ slug, token, fetchFn, path: `actions/workflows/${WORKFLOW}/runs?head_sha=${sha}&event=push&per_page=50` });
+  const own = (answer?.workflow_runs ?? []).filter((run) => run.head_sha === sha && run.event === 'push'
+    && String(run.path ?? '').split('@')[0] === WORKFLOW_PATH && (newerThan == null || run.id > newerThan));
+  own.sort((a, b) => b.id - a.id);
+  return own[0] ?? null;
+}
+
+/** Whether a run is still queued or going. */
+export const ongoing = (run) => ONGOING.has(run?.status);
+
+/**
+ * Waits for the ci.yml run of commit `sha` to finish. Returns { ok, run }.
+ *   - `minutes` counts from the first poll that sees the run in progress, never its time queued; past it the wait stops
+ *     with CheckTimeout (the run goes on: GitHub ends each job at its own limit, ci.yml).
+ *   - a queued run is waited for: past `queueMinutes` it is reported, again every 30 min, and still waited for, up to
+ *     `queueCapMinutes`, where the wait stops with CheckTimeout.
+ *   - no run within `appearMinutes`: CheckTimeout (the push started no run).
+ */
+export async function waitForRun({
+  sha, slug, token, minutes = 120, queueMinutes = 30, queueCapMinutes = 180, appearMinutes = 5, pollSeconds = 20,
+  log = console.log, newerThan = null, fetchFn = fetch, now = Date.now, wait = sleep,
+}) {
+  const min = (ms) => Math.floor(ms / 60_000);
+  const started = now();
+  let lastLog = 0;
+  let seen = null;
+  let seenAt = null;
+  let runningAt = null;
+  let queueReported = null;
+  let answering = true;
+  for (;;) {
+    let run = null;
+    try {
+      run = await latestWorkflowRun({ slug, sha, token, fetchFn, newerThan });
+      answering = true;
+    } catch (error) {
+      if (/A full commit SHA/.test(error.message)) throw error;
+      answering = false;
+      log(`(GitHub not answering: ${error.message}; trying again)`);
+    }
+    const at = now();
+    if (run) {
+      if (!seen) {
+        seenAt = at;
+        log(run.status === 'in_progress' || run.status === 'completed' ? `GitHub's checks started on ${short(sha)}: ${run.html_url}` : `GitHub's checks are queued on ${short(sha)}: ${run.html_url}`);
+      }
+      seen = run;
+      if (run.status === 'in_progress' && runningAt === null) {
+        runningAt = at;
+        if (at - seenAt >= 60_000) log(`GitHub's checks are running on ${short(sha)}, after ${min(at - seenAt)} min queued.`);
+      }
+      if (run.status === 'completed') return { ok: run.conclusion === 'success', run };
+    }
+    if (!seen && (at - started) / 60_000 > appearMinutes) {
+      throw new CheckTimeout(`No GitHub run of ${WORKFLOW} appeared on ${short(sha)} within ${appearMinutes} min: the push started none. Is the workflow "Independent foundation" enabled (gh workflow view ${WORKFLOW})? A commit message with [skip ci] also starts none.`, null);
+    }
+    if (runningAt !== null && (at - runningAt) / 60_000 > minutes) {
+      throw new CheckTimeout(`GitHub's checks on ${short(sha)} have run ${min(at - runningAt)} min without finishing (limit ${minutes} min of running; time queued not counted): ${seen.html_url}`, seen);
+    }
+    if (seen && runningAt === null) {
+      const queued = (at - seenAt) / 60_000;
+      if (queued > queueCapMinutes) {
+        throw new CheckTimeout(`GitHub's checks on ${short(sha)} are still queued after ${Math.floor(queued)} min${answering ? '' : ' (GitHub is not answering)'}: ${seen.html_url}`, seen);
+      }
+      if (queued > (queueReported === null ? queueMinutes : queueReported + 30)) {
+        queueReported = queued;
+        log(`GitHub's checks on ${short(sha)} have waited ${Math.floor(queued)} min in GitHub's queue (the account's jobs are busy); still waiting, up to ${queueCapMinutes} min: ${seen.html_url}`);
+      }
+    }
+    if (at - lastLog > 60_000) {
+      lastLog = at;
+      const state = !seen ? 'not started yet' : runningAt === null ? `queued ${min(at - seenAt)} min` : `running ${min(at - runningAt)} min`;
+      log(`Waiting for GitHub's checks on ${short(sha)} (${min(at - started)} min; ${state}${answering ? '' : '; GitHub not answering'})...`);
+    }
+    await wait(pollSeconds * 1000);
+  }
+}
+
+/** A job log as plain lines: no terminal colours, no timestamps. */
+export function plainLog(text) {
+  return String(text).replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').split('\n').map((line) => line.replace(/^\d{4}-\d\d-\d\dT[\d:.]+Z ?/, '').replace(/\r$/, ''));
+}
+
+/**
+ * What to show of a failed job's log: a screen check's own failure reports; vitest's report for the tests; otherwise
+ * the failed step's own lines up to GitHub's first error, at most `tail` of them.
+ */
+export function logExcerpt(lines, { tail = 60 } = {}) {
+  const screens = screenFailures(lines.join('\n'));
+  if (screens.failures.length) {
+    return screens.failures.flatMap((failure) => [`===== why screen check "${failure.name}" failed =====`, ...failure.lines.slice(-tail)]).concat(screens.summary);
+  }
+  const error = lines.findIndex((line) => line.startsWith('##[error]'));
+  const end = error === -1 ? lines.length : error + 1;
+  let start = Math.max(0, end - 1);
+  while (start > 0 && !lines[start].startsWith('##[group]Run ')) start -= 1;
+  const step = lines.slice(start, end);
+  if (step.some((line) => /Failed (Tests|Suites) \d+|Unhandled (Errors?|Rejection)/.test(line))) {
+    return [...excerpt({ name: 'tests', lines: step }, { max: 120, tail }), ...lines.slice(error, end)];
+  }
+  return step.slice(-tail);
+}
+
+/** A job's log through GitHub's signed address: fetched without the token, which stays with api.github.com. */
+async function jobLog({ slug, token, fetchFn, id }) {
+  const first = await fetchFn(`https://api.github.com/repos/${slug}/actions/jobs/${id}/logs`, { headers: headers(token), redirect: 'manual' });
+  let response = first;
+  if (first.status >= 300 && first.status < 400) {
+    const location = first.headers?.get?.('location');
+    if (!location || !/^https:\/\//.test(location)) throw new Error('GitHub gave no address for the log');
+    response = await fetchFn(location, { redirect: 'follow' });
+  }
+  if (!response.ok) throw new Error(`GitHub answered ${response.status} for the log`);
+  return response.text();
+}
+
+/**
+ * Why a run failed, readable without Google Cloud: { refused, lines }. Each failed job with its failed steps and the end
+ * of its log; a job GitHub never started, with GitHub's own reason. `refused`: GitHub would not start the jobs (billing
+ * or the spending limit). Never throws: what cannot be read is named, with the run's address.
+ */
+export async function runFailure({ slug, token, run, fetchFn = fetch }) {
+  const lines = [];
+  let refused = false;
+  try {
+    const { jobs = [] } = await api({ slug, token, fetchFn, path: `actions/runs/${run.id}/jobs?filter=latest&per_page=100` });
+    const failed = jobs.filter((job) => job.status === 'completed' && !['success', 'skipped', 'neutral'].includes(job.conclusion));
+    if (!failed.length) lines.push(`GitHub's run ended "${run.conclusion}" with no failed job: ${run.html_url}`);
+    for (const job of failed) {
+      const steps = (job.steps ?? []).filter((step) => step.conclusion === 'failure' || step.conclusion === 'timed_out' || step.conclusion === 'cancelled');
+      lines.push(`--- job "${job.name}" ended "${job.conclusion}"${steps.length ? `, at step ${steps.map((step) => `"${step.name}"`).join(', ')}` : ''}: ${job.html_url}`);
+      if (!job.steps?.length) {
+        let messages = [];
+        try {
+          const checkRun = String(job.check_run_url ?? '').split('/check-runs/')[1] || job.id;
+          messages = (await api({ slug, token, fetchFn, path: `check-runs/${checkRun}/annotations` }) ?? []).map((note) => String(note.message ?? '').trim()).filter(Boolean);
+        } catch (error) { messages = [`(could not read why: ${error.message})`]; }
+        if (messages.some((message) => REFUSED.test(message))) refused = true;
+        lines.push(...(messages.length ? messages.map((message) => `    GitHub: ${message}`) : ['    GitHub started no step of this job.']));
+        continue;
+      }
+      try {
+        const excerptLines = logExcerpt(plainLog(await jobLog({ slug, token, fetchFn, id: job.id })));
+        lines.push('----- end of its log -----', ...excerptLines, '-----');
+      } catch (error) {
+        lines.push(`    (could not read its log: ${error.message}; open the address above)`);
+      }
+    }
+  } catch (error) {
+    lines.push(`(could not read the failed jobs: ${error.message}; open ${run.html_url})`);
+  }
+  return { refused, lines };
+}
+
+/**
+ * Cancels the ci.yml runs of `branch` (one temporary check branch) that are still queued or running: only that
+ * branch's, never another's. Synchronous, so a stopped process can run it: a child node process does the requests, with
+ * the token in its environment. A branch pushed a moment ago may not have its run yet, so it looks again (5 s apart,
+ * `attempts` times) until it has seen one. Best effort: { cancelled: ids, error } and never throws.
+ */
+export function cancelRuns(branch, { slug, token, attempts = 1, run = (args, env) => spawnSync(process.execPath, args, { encoding: 'utf8', env, timeout: 60_000 }) } = {}) {
+  if (!CHECK_BRANCH.test(branch)) return { cancelled: [], error: `not a check branch: ${branch}` };
+  const child = run([fileURLToPath(import.meta.url), 'cancel', slug, branch, String(attempts)], { ...process.env, GH_TOKEN: token });
+  try {
+    if (child.error) throw child.error;
+    const answer = JSON.parse(String(child.stdout ?? '').trim().split('\n').pop() || '{}');
+    return { cancelled: answer.cancelled ?? [], error: answer.error ?? (child.status === 0 ? null : String(child.stderr || `exit ${child.status}`).trim()) };
+  } catch (error) {
+    return { cancelled: [], error: String(error.message).split('\n')[0] };
+  }
+}
+
+/** The child side of cancelRuns. */
+export async function cancelOwnRuns({ slug, branch, attempts, token, fetchFn = fetch, wait = sleep }) {
+  if (!CHECK_BRANCH.test(branch)) return { cancelled: [], error: `not a check branch: ${branch}` };
+  const cancelled = [];
+  try {
+    for (let attempt = 1; attempt <= attempts; attempt += 1) {
+      const answer = await api({ slug, token, fetchFn, path: `actions/workflows/${WORKFLOW}/runs?branch=${encodeURIComponent(branch)}&event=push&per_page=20` });
+      const own = (answer?.workflow_runs ?? []).filter((run) => run.head_branch === branch && run.event === 'push');
+      for (const run of own.filter((r) => ongoing(r) && !cancelled.includes(r.id))) {
+        await api({ slug, token, fetchFn, path: `actions/runs/${run.id}/cancel`, method: 'POST' });
+        cancelled.push(run.id);
+      }
+      if (own.length || attempt === attempts) break;
+      await wait(5000);
+    }
+    return { cancelled, error: null };
+  } catch (error) {
+    return { cancelled, error: String(error.message).split('\n')[0] };
+  }
+}
+
+/**
+ * Starts GitHub's checks of `head` (or finds their result) without waiting: the caller runs its light local checks
+ * meanwhile. Returns { wait, cleanup }: `wait()` resolves to { ok, run, url, refused }; `cleanup()` cancels a run still
+ * going and deletes the temporary branch, and must run once the result is in (wait does it; it also runs if the process
+ * is stopped).
+ */
+export async function startGitHubChecks({ root, head, agent, recheck = false, log = console.log, deps = {} }) {
+  if (!/^(claude|codex)$/.test(agent)) throw new Error('The check branch names a claude or codex session.');
+  const slug = deps.slug ?? repoSlug(root);
+  const token = deps.token ?? githubToken(root);
+  const fetchFn = deps.fetchFn ?? fetch;
+  const git = deps.git ?? ((...args) => spawnSync('git', args, { cwd: root, encoding: 'utf8' }));
+  const suffix = deps.suffix ?? randomBytes(3).toString('hex');
+  const cancel = deps.cancel ?? ((branch, options) => cancelRuns(branch, { slug, token, ...options }));
+  const now = deps.now ?? Date.now;
+
+  async function report(run) {
+    if (run.conclusion === 'success') return { ok: true, run, url: run.html_url, refused: false };
+    const { refused, lines } = await runFailure({ slug, token, run, fetchFn });
+    log(`GitHub's checks ended "${run.conclusion}" on ${short(head)}: ${run.html_url}\n${lines.join('\n')}`);
+    if (refused) log('GitHub would not start the jobs (billing or the account\'s spending limit). Nothing is wrong with the commit; run the checks on this computer with --local until GitHub Actions runs again.');
+    return { ok: false, run, url: run.html_url, refused };
+  }
+
+  let existing = await latestWorkflowRun({ slug, sha: head, token, fetchFn });
+  // A cancelled run (a stopped command's run) is no result: the checks run again and only a newer run counts.
+  let newerThan = null;
+  if (existing?.status === 'completed' && existing.conclusion === 'cancelled') { newerThan = existing.id; existing = null; }
+  const failed = existing?.status === 'completed' && existing.conclusion !== 'success';
+  if (failed && !recheck) {
+    log(`GitHub's checks already ended "${existing.conclusion}" on ${short(head)}: ${existing.html_url}\n(run again with --recheck to run them again on this commit)`);
+    const result = await report(existing);
+    return { wait: async () => result, cleanup: () => {} };
+  }
+  if (existing?.status === 'completed' && !failed) {
+    log(`GitHub's checks already passed on ${short(head)}: ${existing.html_url}`);
+    return { wait: async () => report(existing), cleanup: () => {} };
+  }
+  if (failed) newerThan = existing.id;
+  if (existing && ongoing(existing)) log(`GitHub's checks are already running on ${short(head)}: ${existing.html_url}`);
+  const needRun = !existing || failed;
+
+  let pushed = null;
+  let pushedAt = 0;
+  let settled = false;
+  let leftRunning = false;
+  let forget = () => {};
+  // Before the result is in, the branch's run is cancelled first: nobody will read it. Not after a time limit
+  // (leftRunning): that run is queued or running, its jobs still fetch the branch, and its result counts for this commit.
+  const dropBranch = () => {
+    if (!pushed) return;
+    const branch = pushed;
+    pushed = null;
+    if (leftRunning) {
+      log(`Left GitHub's run of ${branch} going and kept the branch (only the wait stopped): its result lands on ${short(head)}, and running this again on that same commit waits for it or uses it. Delete the branch afterwards: git push origin --delete ${branch}`);
+      return;
+    }
+    if (!settled) {
+      log(`Cancelling GitHub's run of ${branch} (stopped before its result)...`);
+      const { cancelled, error } = cancel(branch, { attempts: now() - pushedAt < 60_000 ? 4 : 1 });
+      if (cancelled.length) log(`Cancelled GitHub's run ${cancelled.join(', ')} of ${branch}.`);
+      if (error) log(`(Could not cancel GitHub's run of ${branch}: ${error}. Cancel it in GitHub's Actions tab; its result is not used.)`);
+    }
+    git('push', '--no-progress', 'origin', '--delete', `refs/heads/${branch}`);
+  };
+  const cleanup = () => {
+    forget();
+    dropBranch();
+  };
+  if (needRun) {
+    const branch = `check/${agent}-${short(head)}-${suffix}`;
+    forget = onInterrupt(dropBranch);
+    const push = git('push', '--no-progress', 'origin', `${head}:refs/heads/${branch}`);
+    if (push.status !== 0) { forget(); throw new Error(`Could not push ${branch} for GitHub's checks:\n${(push.stderr || push.stdout).trim()}`); }
+    pushed = branch;
+    pushedAt = now();
+    log(`Pushed ${branch}; GitHub runs every check of verify.mjs --full on it, with the screen checks for the screens this commit edits (about 15 minutes; longer when it edits a long screen check).`);
+  }
+
+  return {
+    cleanup,
+    wait: async () => {
+      try {
+        const { run } = await waitForRun({
+          sha: head, slug, token, fetchFn, log, newerThan,
+          ...(deps.wait ? { wait: deps.wait, now: deps.now } : {}),
+        });
+        settled = true;
+        return await report(run);
+      } catch (error) {
+        // A timeout with a run (queued or running) leaves it going; with none (no run appeared in time), a late run
+        // would go unread, so it is cancelled.
+        if (error instanceof CheckTimeout && error.run) leftRunning = true;
+        throw error;
+      } finally { cleanup(); }
+    },
+  };
+}
+
+/** The passing GitHub result of exactly commit `head` ({ head, url }), or null (also when GitHub cannot be asked). */
+export async function githubPassOf({ root, head, deps = {} }) {
+  try {
+    const run = await latestWorkflowRun({ slug: deps.slug ?? repoSlug(root), sha: head, token: deps.token ?? githubToken(root), fetchFn: deps.fetchFn ?? fetch });
+    return run?.status === 'completed' && run.conclusion === 'success' ? { head, url: run.html_url } : null;
+  } catch {
+    return null;
+  }
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1] && process.argv[2] === 'cancel') {
+  const [, , , slug, branch, attempts] = process.argv;
+  const result = await cancelOwnRuns({ slug, branch, attempts: Math.max(1, Number(attempts) || 1), token: process.env.GH_TOKEN ?? '' });
+  console.log(JSON.stringify(result));
+}

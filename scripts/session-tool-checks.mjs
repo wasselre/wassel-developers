@@ -265,7 +265,7 @@ test('ship refuses migrations and a held release lock, and pushes checked work',
   assert.equal(remoteMain(), before);
   rmSync(lock, { recursive: true });
 
-  // With --cloud ship waits for the checks in Google Cloud on this exact commit; without a result (here: no GitHub at
+  // With --cloud ship waits for GitHub's checks on this exact commit; without a result (here: no GitHub at
   // all) nothing reaches main.
   result = ship('--no-wait', '--cloud');
   assert.equal(result.code, 1);

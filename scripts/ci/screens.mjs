@@ -1,17 +1,20 @@
 #!/usr/bin/env node
 /**
  * Runs every rendered screen check (scripts/product/rendered/*.mjs) several at a time, for the cloud checks
- * (cloudbuild/checks.yaml, docs/deployment.md). Locally, `node scripts/product/check-design-screens.mjs` runs them one
+ * (cloudbuild/checks.yaml, docs/deployment.md), or one part of the chosen ones on one of GitHub's machines
+ * (.github/workflows/ci.yml, job `screens`: --only, one job after another; githubShards below makes the parts). Locally, `node scripts/product/check-design-screens.mjs` runs them one
  * after another; this runs exactly the same checks, each through that same runner with DESIGN_SCREEN_CHECKS=<one file>,
  * so each keeps its time limit, its Vite log and its failure report. Only the order and the number at once differ, and
  * a check too long for one machine (SPLIT below) runs as parts at once, which together run all of it.
  *
- *   node scripts/ci/screens.mjs [--jobs N] [--shard I/N] [--checks a.mjs,b.mjs]
+ *   node scripts/ci/screens.mjs [--jobs N] [--shard I/N] [--checks a.mjs,b.mjs] [--only 'a.mjs|legal.mjs (phone)']
  *     --jobs N     N at once (default: a quarter of the cores, at least 2)
  *     --shard I/N  only part I of N (the cloud runs the parts on separate machines: cloudbuild/checks.yaml runs part
  *                  1 beside verify.mjs, cloudbuild/screens.yaml part 2); the parts together are every check, once
  *     --checks     only these checks (a ship's diff: the ones `node scripts/verify.mjs --screens` names); the parts
  *                  together are each of them once. A name that is not a check fails; an empty list runs none.
+ *     --only       exactly these jobs, separated by | (a part of a split check by its job name, as jobsFor gives it):
+ *                  one of GitHub's parts. A name that is no job fails; an empty list runs none. Not with --checks.
  *
  * Every file in the folder runs exactly once (across the parts; a split check's parts once each) and any failure fails
  * the run; nothing is retried or skipped, and no check's own time limits change. Each check's Vite keeps its prebundled
@@ -108,6 +111,40 @@ export function checksFrom(args, files) {
   const unknown = names.filter((name) => !files.includes(name));
   if (unknown.length) throw new Error(`--checks names no check in scripts/product/rendered: ${unknown.join(', ')}`);
   return [...new Set(names)];
+}
+
+/** --only 'a|b (part)': those jobs (each a job of a check file that exists), [] for an empty list, or null when not given. */
+export function onlyFrom(args, files, split = SPLIT) {
+  const i = args.indexOf('--only');
+  if (i === -1) return null;
+  if (i + 1 >= args.length) throw new Error('--only takes job names separated by | (empty for none).');
+  const names = String(args[i + 1]).split('|').map((name) => name.trim()).filter(Boolean);
+  const known = new Set(jobsFor(files, split));
+  const unknown = names.filter((name) => !known.has(name));
+  if (unknown.length) throw new Error(`--only names no screen check job: ${unknown.join(', ')}`);
+  return [...new Set(names)];
+}
+
+/**
+ * About how much of SLOW's seconds one of GitHub's parts gets: about 15 minutes there, one job after another (GitHub's
+ * two-core machine ran every check in about 2.5 hours on 2 Dec 2026, about 0.6 of SLOW's total). It decides only how
+ * the chosen jobs are grouped, never whether one runs.
+ */
+export const SHARD_SECONDS = 1400;
+
+/**
+ * GitHub's parts of these jobs: the slowest first, each into the first part it still fits in, else a new one; a job
+ * longer than a part runs alone. [{ name: 'I/N', jobs: 'a.mjs|b.mjs' }]; the parts together are every job once, and the
+ * same jobs always give the same parts. No jobs, no parts.
+ */
+export function githubShards(names, { seconds = SHARD_SECONDS, slow = SLOW } = {}) {
+  const parts = [];
+  for (const name of order([...new Set(names)], slow)) {
+    const cost = slow[name] ?? 120;
+    const part = parts.find((p) => p.load + cost <= seconds);
+    if (part) { part.load += cost; part.jobs.push(name); } else parts.push({ load: cost, jobs: [name] });
+  }
+  return parts.map((part, i) => ({ name: `${i + 1}/${parts.length}`, jobs: part.jobs.join('|') }));
 }
 
 /** --shard I/N: { index, count }, or null for every check. */
@@ -228,10 +265,12 @@ async function main(args) {
   const files = readdirSync(folder).filter((name) => name.endsWith('.mjs'));
   if (!files.length) throw new Error('No checks found in scripts/product/rendered.');
   const chosen = checksFrom(args, files);
-  const every = order(jobsFor(chosen ?? files));
+  const only = onlyFrom(args, files);
+  if (chosen && only) throw new Error('--checks and --only each choose the checks; give one.');
+  const every = order(only ?? jobsFor(chosen ?? files));
   const names = shard ? shardOf(every, shard.index, shard.count) : every;
   if (!names.length) {
-    console.log(`No screen check jobs${shard ? ` in part ${shard.index} of ${shard.count}` : ''} (${chosen ? `${chosen.length} chosen` : 'none found'}).`);
+    console.log(`No screen check jobs${shard ? ` in part ${shard.index} of ${shard.count}` : ''} (${chosen || only ? `${(chosen ?? only).length} chosen` : 'none found'}).`);
     console.log('Design screen checks passed (none here).');
     return;
   }

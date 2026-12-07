@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * Which screen checks (scripts/product/rendered/*.mjs) a change runs: verify.mjs, the cloud ship and locked-release
- * checks (cloudbuild/checks.yaml, screens.yaml) and GitHub's CI (scripts/ci/github-screens.mjs) all choose here.
+ * Which screen checks (scripts/product/rendered/*.mjs) a change runs: verify.mjs and GitHub's checks
+ * (scripts/ci/github-screens.mjs: pull requests, main, and the check/ branches of ship and release-test) all choose
+ * here.
  *
  * Owner decision, 7 Dec 2026: "It should only review screens where the code was edited. If there is a button which is
  * used across different screens, it doesn't mean it needs to review all of the screens. Just one time is enough. Even

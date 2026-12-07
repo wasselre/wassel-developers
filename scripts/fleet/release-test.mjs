@@ -10,16 +10,17 @@
  *   node scripts/fleet/release-test.mjs --clear-abandoned <lock commit>
  *
  *   1. rebases onto main and runs the full checks: on this computer (verify.mjs --full, every screen check), or with
- *      --cloud in Google Cloud on that exact commit (scripts/ci/cloudCheck.mjs, a fullcheck/ branch: every check of
- *      verify.mjs --full but the screen checks, and of those only the ones the release's diff edits, owner decision
- *      7 Dec 2026, cloudbuild/checks.yaml) with the light local checks meanwhile; the default is
- *      CLOUD_CHECKS_BY_DEFAULT (scripts/ci/switches.mjs), off for now. Nothing waits for GitHub's nightly run of every
- *      screen check;
+ *      --cloud on GitHub on that exact commit (owner decision, 7 Dec 2026: GitHub does all the checks, Google Cloud
+ *      only applies and deploys; scripts/ci/githubChecks.mjs, a check/ branch: every check of verify.mjs --full but the
+ *      screen checks, and of those only the ones for the screens the release's diff edits) with the light local
+ *      checks meanwhile; the default is CLOUD_CHECKS_BY_DEFAULT (scripts/ci/switches.mjs), off for now. Nothing waits
+ *      for GitHub's nightly run of every screen check. While GitHub Actions refuses to run (billing or its spending
+ *      limit), --local is the way;
  *   2. holds the release lock: this computer's and the shared one on GitHub (db-release/test), taken here once the
  *      checks passed, or already held by this session: by an earlier run of this command, or by
  *      `node scripts/session.mjs lock --shared yes`, whose token --token passes; a commit main gained meanwhile is
- *      rebased and checked again under the lock (in Google Cloud, a rebased commit whose difference from one that
- *      passed there is only documentation no cloud check reads, all of it from main, reuses that result:
+ *      rebased and checked again under the lock (on GitHub, a rebased commit whose difference from one that passed
+ *      there is only documentation no GitHub check reads, all of it from main, reuses that result:
  *      scripts/ci/docsOnly.mjs; the light local checks still run on it);
  *   3. moves the lock to apply that commit: Google Cloud checks the chain and applies its pending migrations to the test
  *      company's database (trigger test-chain-apply, scripts/fleet/cloud-chain.mjs), and this waits for the result on
@@ -29,7 +30,7 @@
  *   5. records the result on the session board and releases the lock (--keep-lock keeps it).
  *
  * --check-only stops after Google Cloud has run apply-chain's check on the commit (nothing written, nothing pushed).
- * --recheck (with --cloud) runs the cloud checks again on a commit whose earlier result failed.
+ * --recheck (with --cloud) runs GitHub's checks again on a commit whose earlier result failed.
  * When anything fails after the apply started, the lock stays held, so nothing else ships until the holder has looked.
  * --clear-abandoned removes a lock whose holder is gone (their computer is off), naming its lock commit as
  * `node scripts/session.mjs list` shows it; only after asking the holder, and never while Google Cloud is working on it.
@@ -39,12 +40,12 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { startCloudCheck } from '../ci/cloudCheck.mjs';
-import { cloudPassOf, docsOnlySince, reuseMessage } from '../ci/docsOnly.mjs';
+import { docsOnlySince, reuseMessage } from '../ci/docsOnly.mjs';
 import { CHAIN_TEST, CheckTimeout, githubToken, latestRun, repoSlug, reportTail, waitForCheck } from '../ci/github.mjs';
+import { githubPassOf, startGitHubChecks } from '../ci/githubChecks.mjs';
 import { onInterrupt } from '../ci/onInterrupt.mjs';
 import { checksInCloud } from '../ci/switches.mjs';
-import { LEFT_TO_CLOUD, localPassed } from '../ship.mjs';
+import { failedMessage, LEFT_TO_CLOUD, localPassed } from '../ship.mjs';
 import { context, run as session, samePath } from '../session.mjs';
 import { assertHeld, describeLock, lockBranch, moveLock, readLock, tokenHash } from './lib/releaseLock.mjs';
 
@@ -71,7 +72,7 @@ export function parseArgs(args) {
   }
   try { result.cloud = checksInCloud({ cloud: result.cloud, local: result.local }); } catch (error) { throw new Stop(error.message); }
   result.local = !result.cloud;
-  if (result.local && result.recheck) throw new Stop('--recheck reruns the cloud checks; give --cloud with it.');
+  if (result.local && result.recheck) throw new Stop('--recheck reruns GitHub\'s checks; give --cloud with it.');
   return result;
 }
 
@@ -136,7 +137,7 @@ function rebase(root) {
   return git(root, 'rev-parse', 'HEAD');
 }
 
-/** verify.mjs on this computer: the light checks (the rendered ones left to the cloud), or every full check. */
+/** verify.mjs on this computer: the light checks (the rendered ones left to GitHub), or every full check. */
 function localChecks(root, head, { full }) {
   const stampPath = join(root, 'node_modules/.cache/verify-pass.json');
   const stamp = existsSync(stampPath) ? JSON.parse(readFileSync(stampPath, 'utf8')) : null;
@@ -150,9 +151,9 @@ function localChecks(root, head, { full }) {
 }
 
 /**
- * Rebases and checks until a commit passed with nothing new on main meanwhile: { head, checked }. In Google Cloud, a
- * rebased commit that differs from the last one that passed there (this commit before the rebase, if it passed earlier)
- * only in documentation from main reuses that result (scripts/ci/docsOnly.mjs).
+ * Rebases and checks until a commit passed with nothing new on main meanwhile: { head, checked }. On GitHub, a rebased
+ * commit that differs from the last one that passed there (this commit before the rebase, if it passed earlier) only in
+ * documentation from main reuses that result (scripts/ci/docsOnly.mjs).
  */
 async function checkedHead(ctx, opts) {
   const root = ctx.root;
@@ -162,7 +163,7 @@ async function checkedHead(ctx, opts) {
     const head = rebase(root);
     // The main commit this one sits on: what its checks compare it with (sync and rebase leave it on origin/main).
     const checkedOn = git(root, 'merge-base', 'origin/main', head);
-    if (!opts.local && passed === undefined) passed = head === before ? null : await cloudPassOf({ root, head: before, scope: 'full' });
+    if (!opts.local && passed === undefined) passed = head === before ? null : await githubPassOf({ root, head: before });
     const reuse = !opts.local && passed && passed.head !== head ? docsOnlySince({ root, checked: passed.head, head, main: git(root, 'rev-parse', 'origin/main'), knownBase: passed.base }) : null;
     let checked;
     if (opts.local) {
@@ -171,22 +172,22 @@ async function checkedHead(ctx, opts) {
     } else if (reuse?.ok) {
       console.log(reuseMessage(passed, head, reuse));
       if (!localChecks(root, head, { full: false })) throw new Stop('Local checks failed. Nothing was applied or pushed.');
-      checked = `full checks passed in Google Cloud on ${passed.head.slice(0, 12)} (${passed.url}), and ${head.slice(0, 12)} differs from it only in documentation (${reuse.paths.join(', ') || 'no file'}), all main gained meanwhile being documentation`;
+      checked = `full checks passed on GitHub on ${passed.head.slice(0, 12)} (${passed.url}), and ${head.slice(0, 12)} differs from it only in documentation (${reuse.paths.join(', ') || 'no file'}), all main gained meanwhile being documentation`;
     } else {
-      if (reuse) console.log(`Checking ${head.slice(0, 12)} in Google Cloud: ${reuse.why}, so the result of ${passed.head.slice(0, 12)} does not carry over.`);
-      const started = await startCloudCheck({ root, head, agent: ctx.branch.split('/')[0], scope: 'full', recheck: opts.recheck });
+      if (reuse) console.log(`Checking ${head.slice(0, 12)} on GitHub: ${reuse.why}, so the result of ${passed.head.slice(0, 12)} does not carry over.`);
+      const started = await startGitHubChecks({ root, head, agent: ctx.branch.split('/')[0], recheck: opts.recheck });
       if (!localChecks(root, head, { full: false })) { started.cleanup(); throw new Stop('Local checks failed. Nothing was applied or pushed.'); }
-      const { ok: cloudPassed, run } = await started.wait().catch((error) => {
+      const result = await started.wait().catch((error) => {
         throw error instanceof CheckTimeout ? new Stop(`${error.message}\nNothing was applied or pushed.`) : error;
       });
-      if (!cloudPassed) throw new Stop(`The full checks failed in Google Cloud on ${head.slice(0, 12)} (${run.details_url}). Nothing was applied or pushed.`);
-      passed = { head, url: run.details_url, base: checkedOn };
-      checked = `full checks passed in Google Cloud on ${head.slice(0, 12)}: ${run.details_url}`;
+      if (!result.ok) throw new Stop(failedMessage(head, result, 'Nothing was applied or pushed.', 'node scripts/fleet/release-test.mjs --local'));
+      passed = { head, url: result.url, base: checkedOn };
+      checked = `full checks passed on GitHub on ${head.slice(0, 12)}: ${result.url}`;
     }
     if (git(root, 'rev-parse', 'HEAD') !== head) throw new Stop(`HEAD moved while the checks ran (they passed on ${head.slice(0, 12)}). Nothing was applied or pushed; run this again.`);
     git(root, 'fetch', 'origin', 'main');
     if (ok(root, 'merge-base', '--is-ancestor', 'origin/main', head)) return { head, checked };
-    console.log('main moved while the checks ran; rebasing (the new commit is checked again, in Google Cloud unless all main gained is documentation).');
+    console.log('main moved while the checks ran; rebasing (the new commit is checked again, on GitHub unless all main gained is documentation).');
   }
 }
 

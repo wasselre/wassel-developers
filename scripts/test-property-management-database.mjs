@@ -952,4 +952,19 @@ await check('A9: renewing, amending and terminating stay in the manual log once 
   }
 });
 
+await load('_pm_rent_receipt_transfer_reference.sql');
+
+await check('Transfer reference: the rent read returns each receipt bank transaction ID, nothing more, to the same people', async () => {
+  const receipts = (await call(U.acct, 'app_pm_rent', { lease: S.l10 })).receipts;
+  assert.equal(receipts.find((r) => r.id === S.rec2)?.external_key, 'BANK-777', 'the bank ID recorded with the receipt');
+  assert.ok(receipts.filter((r) => r.id !== S.rec2).every((r) => r.external_key === null), 'receipts without a bank ID read null');
+  assert.deepEqual(Object.keys(receipts.find((r) => r.id === S.rec2)).sort(),
+    ['amount', 'decided_by', 'decision_reason', 'evidence', 'external_key', 'fee', 'id', 'method', 'received_on', 'recorded_by', 'reference', 'source', 'status'], 'one new key only');
+  assert.deepEqual((await call(U.acct, 'app_pm_rent', {})).receipts, [], 'the list read still carries no receipts');
+  assert.equal(await refusal(U.outsider, 'app_pm_rent', { lease: S.l10 }) !== null, true, 'someone without rent view is still refused');
+  await reset();
+  assert.equal(await scalar(`select has_function_privilege('anon', 'public.app_pm_rent(jsonb)', 'execute')`), false);
+  assert.equal(await scalar(`select has_function_privilege('authenticated', 'public.app_pm_rent(jsonb)', 'execute')`), true);
+});
+
 console.log(`\n${passed} checks passed`);

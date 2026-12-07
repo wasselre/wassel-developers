@@ -305,6 +305,13 @@ buttons (P4.1, P7.3) — except the building kind and the units mode, which swit
 boxes sit three or four to a row on a wide computer (P7.5 says two); required boxes carry no asterisk,
 and Send lists what is missing in a pop-up instead.
 
+### Transfer reference on a receipt (2026-12-07)
+
+The rent read (`app_pm_rent`) also returns each receipt's bank transaction ID (`external_key`, already stored as the
+duplicate guard), and the receipt record shows it as «Transfer reference» (رقم التحويل). Read change only; the column, its
+unique index, permissions and filters are unchanged. Migration `20261207120000_pm_rent_receipt_transfer_reference.sql`;
+database check «Transfer reference» in `scripts/test-property-management-database.mjs`.
+
 ## Screens
 
 `/property-management/:section` (`src/pages/PropertyManagement/`), one sidebar row. «Show tabs / Hide tabs» (top of the section bar; `pmTabsMode.tsx`, kept per person on the device): hidden, the sections are listed under «Property management» in the side menu and no tab bar is drawn, so each page starts at the top. Sections: Today, Properties, People, Management agreements, Leasing and leases, Rent, Property finance («مالية الأملاك», Property Management's own ledger, named apart from the Finance workspace), Maintenance, Ejar, Import, Settings. Each opens by its own key (`pm_*` in `PAGE_GRANTS`) and shows only the actions the role holds. `/property-portal` is the portal. Rent and Finance say they are off until the switch is on.

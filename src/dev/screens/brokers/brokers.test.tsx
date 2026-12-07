@@ -44,8 +44,8 @@ describe('brokers, commissions and the deal panel on the design standard', () =>
   });
 
   it('writes money and percents with format.ts and Latin digits', () => {
-    expect(moneyText(37500, 'ar')).toBe('37,500 ريال');
-    expect(moneyText('1250000.5', 'en')).toBe('SAR 1,250,000.5');
+    expect(moneyText(37500, 'ar')).toBe('37,500.00 ر.س');
+    expect(moneyText('1250000.5', 'en')).toBe('1,250,000.50 SAR');
     expect(moneyText(null, 'ar')).toBe('—');
     expect(percentText('2.500')).toBe('2.5%');
     expect(latin('ينتهي الحجز خلال ٣ أيام')).toBe('ينتهي الحجز خلال 3 أيام');

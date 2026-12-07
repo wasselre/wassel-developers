@@ -387,7 +387,7 @@ async function checkCommissions(page, origin, width, lang) {
   await page.locator('.standard-data-list').waitFor({ state: 'visible' });
   const basics = await checkBasics(page, label, width, 0);
   if (!ar) {
-    for (const text of ['Commissions', 'Pending', 'SAR 37,500', 'paid commission(s) on cancelled deals wait for a decision']) if (!(await body(page)).includes(text)) throw new Error(`${label}: English is missing «${text}»`);
+    for (const text of ['Commissions', 'Pending', '37,500.00 SAR', 'paid commission(s) on cancelled deals wait for a decision']) if (!(await body(page)).includes(text)) throw new Error(`${label}: English is missing «${text}»`);
     console.log(`ok ${label}: English, LTR, ${basics}`);
     return;
   }
@@ -400,7 +400,7 @@ async function checkCommissions(page, origin, width, lang) {
   await dialog(page).locator('.brokers-facts').waitFor({ state: 'visible' });
   await checkBasics(page, `${label}-basis`, width, 1);
   await dialog(page).getByLabel('النسبة (%)').fill('2.75');
-  if (!(await dialog(page).textContent()).includes('34,375 ريال')) throw new Error(`${label}: the commission after review is not worked out to the halala`);
+  if (!(await dialog(page).textContent()).includes('34,375.00 ر.س')) throw new Error(`${label}: the commission after review is not worked out to the halala`);
   await dialog(page).getByRole('button', { name: 'اعتماد الأساس المصحح', exact: true }).click();
   if (!(await dialog(page).textContent()).includes('اكتب السبب')) throw new Error(`${label}: a corrected basis went through without a reason`);
   await dialog(page).getByLabel('السبب (مطلوب)').fill('خصم متفق عليه');

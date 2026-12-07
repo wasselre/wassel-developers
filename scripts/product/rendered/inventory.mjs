@@ -222,7 +222,7 @@ async function checkReady(page, origin, width, lang) {
   const counts = await page.locator('.inventory-counter__number').allTextContents();
   if (counts.join(',') !== '12,3,6,2') throw new Error(`${label}: counters read ${counts.join(',')}`);
   if (!/14,855,000/.test(await page.locator('.inventory-value__amount').textContent())) throw new Error(`${label}: sellable value is wrong`);
-  if (!(await page.locator('.inventory-value__amount').textContent()).includes(ar ? 'ريال' : 'SAR')) throw new Error(`${label}: money without its unit`);
+  if (!(await page.locator('.inventory-value__amount').textContent()).includes(ar ? 'ر.س' : 'SAR')) throw new Error(`${label}: money without its unit`);
   if (/[٠-٩۰-۹]/.test(await page.locator('.inventory-overview').textContent())) throw new Error(`${label}: Arabic-Indic digits on screen`);
   if (phone ? !await page.locator('.standard-data-list__card').count() : !await page.locator('.standard-data-list__table').count()) throw new Error(`${label}: the comparison is not ${phone ? 'cards' : 'a table'}`);
   // BW-INV-2: a phone card shows the sales progress and the blocked units.

@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clientPageKind, placeName, recordPageKind, registerSectionNames, resetSectionNames, shellPlace } from './shellTrail';
-import { phoneFit, phoneShown, useFrameDrawsTitle, WorkspaceFrame, WorkspaceSectionBar, type WorkspaceTab } from './WorkspaceFrame';
+import { computerFit, phoneFit, phoneShown, useFrameDrawsTitle, WorkspaceFrame, WorkspaceSectionBar, type WorkspaceTab } from './WorkspaceFrame';
 import { Heading as PmHeading } from '@/pages/PropertyManagement/parts';
 import { Heading as HrHeading } from '@/pages/HR/parts';
 import { Heading as LegalHeading } from '@/pages/Legal/parts';
@@ -162,13 +162,49 @@ describe('shellTrail', () => {
 });
 
 describe('WorkspaceSectionBar (P6)', () => {
-  it('shows every tab on a computer as a link that wraps, with no «المزيد» (P6.2)', () => {
+  // P13.F2 replaced P6.2 here (owner, 7 Dec 2026): the computer bar was every tab wrapping onto a second row with no
+  // «المزيد»; it is now ONE row, measured before the first paint like the phone's, with the rest in «المزيد».
+  it('measures every tab on a computer before the first paint, «المزيد» beside them, for the one row (P13.F2)', () => {
     const html = at('/sales-workspace/clients', <WorkspaceSectionBar label="أقسام المبيعات" tabs={tabs} active="clients" />);
-    expect(count(html, /class="shell-tabs__tab/g)).toBe(11);
     expect(html).toContain('shell-tabs--computer');
+    expect(html).toContain('shell-tabs--measuring');
+    expect(count(html, /class="shell-tabs__tab/g)).toBe(11);
+    expect(html).toContain('shell-tabs__more');
     expect(html).toContain('href="/sales-workspace/clients" aria-current="page"');
     expect(count(html, /aria-current="page"/g)).toBe(1);
-    expect(html).not.toContain('المزيد');
+  });
+
+  it('draws names only on the bar, so more places fit the row (P13.F2)', () => {
+    const icon = () => <svg data-icon="" />;
+    const html = at('/sales-workspace/clients', <WorkspaceSectionBar label="أقسام المبيعات" tabs={tabs.map((tab) => ({ ...tab, icon }))} active="clients" />);
+    expect(html).not.toContain('shell-tabs__icon');
+    expect(html).not.toContain('data-icon');
+  });
+
+  it('fits a computer row: all when they fit, else as many of the first as fit beside «المزيد», at least one (P13.F2)', () => {
+    const widths = [100, 100, 100];
+    // 3 × 100 + 2 gaps of 8 = 316.
+    expect(computerFit({ widths, gap: 8, chrome: 0, room: 316, more: 92 })).toBe(3);
+    // One short: two beside «المزيد» (208 + 92 = 300).
+    expect(computerFit({ widths, gap: 8, chrome: 0, room: 315, more: 92 })).toBe(2);
+    expect(computerFit({ widths, gap: 8, chrome: 0, room: 250, more: 92 })).toBe(1);
+    // Never none: the open section always shows.
+    expect(computerFit({ widths, gap: 8, chrome: 0, room: 50, more: 92 })).toBe(1);
+    // Property management's eight places in English at 1366 × 900 (974 px of room), names only: all eight.
+    const property = [71, 105, 77, 84, 111, 154, 124, 89];
+    expect(computerFit({ widths: property, gap: 8, chrome: 0, room: 974, more: 92 })).toBe(8);
+    // With a 20 px icon and its 8 px gap each, they would not (1,095 px): the reason the bar draws names only.
+    expect(computerFit({ widths: property.map((width) => width + 28), gap: 8, chrome: 0, room: 974, more: 92 })).toBeLessThan(8);
+  });
+
+  it('keeps the open section on a computer row: it takes the last slot, measured at its own width (P13.F2)', () => {
+    const widths = [100, 100, 100, 300];
+    // Open is the fourth (300 px): with the first it needs 100 + 300 + 8 + 92 = 500; alone, 300 + 92 = 392.
+    expect(computerFit({ widths, gap: 8, chrome: 0, room: 500, more: 92, open: 3 })).toBe(2);
+    expect(computerFit({ widths, gap: 8, chrome: 0, room: 400, more: 92, open: 3 })).toBe(1);
+    // Open among the first ones: they are measured as they are.
+    expect(computerFit({ widths, gap: 8, chrome: 0, room: 400, more: 92, open: 0 })).toBe(2);
+    expect(phoneShown(['a', 'b', 'c', 'd'], 2, 3)).toEqual(['a', 'd']);
   });
 
   it('fits a phone row: three or fewer always together, tighter if needed, never with «المزيد» (SHELL-R1-01)', () => {

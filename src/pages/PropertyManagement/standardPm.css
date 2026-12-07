@@ -1,4 +1,9 @@
 .pm-standard { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--standard-space-16); min-width:0; color:var(--standard-shade); font-size:var(--standard-text-16); line-height:var(--standard-line-paragraph); }
+/* P13.F1: the grid's 16 px gap is the space under PM's page header, which adds none of its own (it was 24 + 16 = 40);
+   a phone keeps the 24 px the other workspaces have (8 + 16). */
+.pm-standard > .standard-page-top { margin-bottom:0; }
+.pm-standard > .standard-page-top--phone { margin-bottom:var(--standard-space-8); }
+.shell-frame .pm-standard > .standard-page-top:not(.standard-page-top--phone) { margin-bottom:0; }
 .pm-standard__card { display:grid; align-content:start; gap:var(--standard-space-12); min-width:0; padding:var(--standard-space-16); border:1px solid var(--standard-sand); border-radius:var(--standard-radius-16); background:var(--standard-white); }
 .pm-standard__head { display:flex; flex-wrap:wrap; align-items:center; gap:var(--standard-space-12); justify-content:space-between; min-width:0; }
 .pm-standard__head h2 { font-size:var(--standard-text-20); color:var(--standard-earth); font-weight:600; margin:0; }

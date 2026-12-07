@@ -2,8 +2,10 @@
  * The one section bar of every workspace on the standard frame (Sales, HR, Property management, Legal, Finance,
  * Procurement), and the title of a section that does not draw its own (SPEC P6, F2, B2.4, B3.2, A1).
  *
- * - Computer: every section visible, wrapping to a second line, never a sideways scroll (P6.2, P6.3); the open one is
- *   a sand fill, so the bar never looks like the underline tabs inside a page (P6.4, B1.3).
+ * - Computer (P13.F2, owner approved 7 Dec 2026): ONE row, flush under the top bar. The sections that fit show in
+ *   order; the rest go in one «المزيد» at the end, and the open section is never inside it (it takes the last visible
+ *   slot). Never a second row, never a sideways scroll. The open one is a sand fill, so the bar never looks like the
+ *   underline tabs inside a page (P6.4, B1.3).
  * - Phone: a segmented control of at most three sections plus «المزيد», which opens the rest in a sheet (P6.1).
  *   Fewer show when three do not fit the width, and the open section is always one of them: when it comes later in
  *   the order it takes the last visible slot (P4.5).
@@ -83,6 +85,24 @@ export function phoneFit({ widths, gap, chrome, room, more, open = -1, tightFail
   }
   if (!tightFailed) return { slots: PHONE_SLOTS, tight: true };
   return { slots: 1, tight: !fits(row(1) + more) };
+}
+
+/**
+ * How many computer tabs show on the one row (P13.F2): all of them when they fit `room`; otherwise as many of the first
+ * ones as fit once «المزيد» (`more`, with its gap) is taken off the row, at least one. As on a phone, an open section
+ * behind «المزيد» takes the last visible slot, so the row is measured with its width there.
+ */
+export function computerFit({ widths, gap, chrome, room, more, open = -1 }: {
+  widths: number[]; gap: number; chrome: number; room: number; more: number; open?: number;
+}): number {
+  const shownWidths = (count: number) => (open >= count ? [...widths.slice(0, count - 1), widths[open]!] : widths.slice(0, count));
+  const row = (count: number) => shownWidths(count).reduce((sum, value) => sum + value, 0) + gap * Math.max(0, count - 1) + chrome;
+  const fits = (width: number) => width <= room + 0.5;
+  if (fits(row(widths.length))) return widths.length;
+  for (let count = widths.length - 1; count >= 1; count -= 1) {
+    if (fits(row(count) + more)) return count;
+  }
+  return 1;
 }
 
 /**
@@ -188,16 +208,29 @@ export function WorkspaceSectionBar({ label, tabs, active, tools, sidebar = true
   const [width, setWidth] = useState(() => (typeof window === 'undefined' ? 0 : window.innerWidth));
   const [fonts, setFonts] = useState(0);
   const openIndex = tabs.findIndex((tab) => tab.key === active);
-  const fitFor = [width, fonts, language, names, openIndex].join('|');
-  const measuring = narrow && layout?.key !== fitFor;
+  const fitFor = [narrow ? 'phone' : 'computer', width, fonts, language, names, openIndex].join('|');
+  // A computer row is measured too (P13.F2): its room changes with the window and with the side menu folding, so the
+  // bar watches its own width there.
+  const measuring = !inSidebar && layout?.key !== fitFor;
   useEffect(() => {
-    if (!narrow || typeof window === 'undefined') return;
-    const retry = () => setWidth(window.innerWidth);
-    window.addEventListener('resize', retry);
+    if (inSidebar || typeof window === 'undefined') return;
     let live = true;
     void document.fonts?.ready.then(() => { if (live) setFonts((value) => value + 1); });
-    return () => { live = false; window.removeEventListener('resize', retry); };
-  }, [narrow]);
+    if (narrow) {
+      const retry = () => setWidth(window.innerWidth);
+      window.addEventListener('resize', retry);
+      return () => { live = false; window.removeEventListener('resize', retry); };
+    }
+    const nav = navRef.current;
+    if (!nav || typeof ResizeObserver === 'undefined') return () => { live = false; };
+    // Only a room other than the one last measured asks for a new measure, so the first observation adds no pass.
+    const observer = new ResizeObserver(() => {
+      const room = Math.round(nav.clientWidth);
+      if (room !== Math.round(natural.current?.room ?? -1)) setWidth(room);
+    });
+    observer.observe(nav);
+    return () => { live = false; observer.disconnect(); };
+  }, [narrow, inSidebar]);
   useLayoutEffect(() => {
     const nav = navRef.current;
     const list = listRef.current;
@@ -209,7 +242,9 @@ export function WorkspaceSectionBar({ label, tabs, active, tools, sidebar = true
     const navGap = parseFloat(getComputedStyle(nav).columnGap) || 0;
     const widths = [...list.children].map((item) => item.getBoundingClientRect().width);
     const more = moreRef.current ? moreRef.current.getBoundingClientRect().width + navGap : 0;
-    const { slots, tight } = phoneFit({ widths, gap, chrome, room: nav.clientWidth, more, open: openIndex });
+    const { slots, tight } = narrow
+      ? phoneFit({ widths, gap, chrome, room: nav.clientWidth, more, open: openIndex })
+      : { slots: computerFit({ widths, gap, chrome, room: nav.clientWidth, more, open: openIndex }), tight: false };
     setLayout({ key: fitFor, slots, tight });
     // Kept for the second pass below: the widths at 16 px, to fall back to one slot without measuring again.
     natural.current = { widths, gap, chrome, room: nav.clientWidth, more };
@@ -235,14 +270,16 @@ export function WorkspaceSectionBar({ label, tabs, active, tools, sidebar = true
     setLayout({ ...layout, squeeze: true });
   });
 
-  const slots = !narrow ? tabs.length : measuring ? tabs.length : layout!.slots;
-  const tight = narrow && !measuring && layout!.tight;
+  const slots = measuring || !layout ? tabs.length : layout.slots;
+  const tight = narrow && !measuring && Boolean(layout?.tight);
   const squeeze = tight && Boolean(layout!.squeeze);
   const moreIcon = tight && Boolean(layout!.moreIcon);
-  const needsMore = narrow && (measuring ? tabs.length > PHONE_SLOTS : slots < tabs.length);
+  // While measuring, «المزيد» is drawn so its width is known: a phone needs it past three sections, a computer row
+  // whenever there are two or more (it may not fit them all).
+  const needsMore = measuring ? tabs.length > (narrow ? PHONE_SLOTS : 1) : slots < tabs.length;
   // The open section is never behind «المزيد»: it takes the last visible slot, as the standard Tabs do (P4.5).
-  const shown = narrow && !measuring ? phoneShown(tabs, slots, openIndex) : tabs.slice(0, slots);
-  const rest = narrow && !measuring ? tabs.filter((tab) => !shown.includes(tab)) : [];
+  const shown = measuring ? [...tabs] : phoneShown(tabs, slots, openIndex);
+  const rest = measuring ? [] : tabs.filter((tab) => !shown.includes(tab));
   const currentInMore = rest.some((tab) => tab.key === active);
 
   const go = (href: string) => {
@@ -268,7 +305,6 @@ export function WorkspaceSectionBar({ label, tabs, active, tools, sidebar = true
         <ul ref={listRef} className="shell-tabs__list">
           {shown.map((tab) => {
             const current = tab.key === active;
-            const Icon = tab.icon;
             return (
               <li key={tab.key} className="shell-tabs__slot">
                 <a
@@ -277,7 +313,9 @@ export function WorkspaceSectionBar({ label, tabs, active, tools, sidebar = true
                   aria-current={current ? 'page' : undefined}
                   onClick={follow(tab.href, go)}
                 >
-                  {Icon && !narrow && <Icon size={20} className="shell-tabs__icon" aria-hidden="true" />}
+                  {/* Names only on the bar (P13.F2): a computer's 28 px icon and gap per place would push places into
+                      «المزيد» (Property management's eight in English need 1,090 px with icons, 866 without, of 974);
+                      the «المزيد» list keeps them. */}
                   <span>{tab.label}</span>
                 </a>
               </li>

@@ -24,6 +24,8 @@ if (!import.meta.env.DEV) throw new Error('Projects & Inventory design preview i
  *                                            viewer only looks
  *   ?status=loading|empty|failed|no-access   the five states (S1–S4), set up through the stores the screen reads
  *   ?lang=en                                 English
+ *   ?pm=1                                    adds a private owner's building added from Property management: its own
+ *                                            project, its units «مُدارة، ليست للبيع» / "Managed, not for sale"
  *   ?fail=backend|save|refused               the commercial inventory backend down (records read-only), a refused
  *                                            discount save, or the server refusing this role the inventory's figures
  *                                            (42501, RV-SI-2: view-only, never "cannot be reached")
@@ -62,7 +64,7 @@ window.WebSocket = class {
   }
 } as unknown as typeof WebSocket;
 
-const fixture = buildInventoryFixture({ role, status });
+const fixture = buildInventoryFixture({ role, status, pmBuilding: params.get('pm') === '1' });
 installAccessPreviewRpc(async (name) => {
   if (name === 'app_access_me') return fixture.access;
   if (name === 'app_modules_me') return [];

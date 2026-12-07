@@ -142,7 +142,7 @@ export default function DealPanel({ row, files, onClose, onChanged }: {
   const doneHere = (id: string) => (done && !failure && done.at === id ? <DoneLine text={done.text} /> : null);
   const stepsReason = !canWrite ? t('لا تملك تعديل هذه الصفقة.', 'You cannot change this deal.') : holdEnded ? t('انتهت مدة الحجز؛ يمدّدها مدير المبيعات أولاً.', 'The hold has ended; a sales manager extends it first.') : undefined;
   // A request whose unit another reservation won (Nuzul audit I02).
-  const unitTaken = live.status === 'draft' && (state?.unit_status === 'reserved' || state?.unit_status === 'sold');
+  const unitTaken = live.status === 'draft' && (state?.unit_status === 'reserved' || state?.unit_status === 'sold' || state?.unit_status === 'managed');
   const reservation: AppRecord = stored ?? ({ id: row.id, model_id: rmId, data: r, created_at: row.created_at, updated_at: row.updated_at, version: 1 } as unknown as AppRecord);
   const upload = async (file: File) => files.upload(file, reservation);
   const openFile = (id: string) => { void files.open(id).catch((e) => setFailure((c) => nextFailure(c, refusalText(e, isAr, 'load', words)))); };

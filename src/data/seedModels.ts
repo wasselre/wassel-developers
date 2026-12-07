@@ -1473,6 +1473,7 @@ const UNIT_STATUS_OPTIONS: FieldOption[] = [
   { id: uuid(), label_ar: 'متاحة', label_en: 'Available', value: 'available', color: '#10B981' },
   { id: uuid(), label_ar: 'محجوزة', label_en: 'Reserved', value: 'reserved', color: '#F59E0B' },
   { id: uuid(), label_ar: 'مباعة', label_en: 'Sold', value: 'sold', color: '#8B5CF6' },
+  { id: uuid(), label_ar: 'مُدارة، ليست للبيع', label_en: 'Managed, not for sale', value: 'managed', color: '#8A7A6C' },
 ];
 
 const unitsModel: AppModel = {

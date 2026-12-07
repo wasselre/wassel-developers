@@ -73,6 +73,17 @@ await db.exec(`
   INSERT INTO public.geo_elements(name_ar, name_en, display_name, category, city, latitude, longitude) VALUES ('طريق الملك فهد', 'King Fahd Road', 'طريق الملك فهد', 'roads_major', 'Riyadh', 24.7116, 46.6744);
 `);
 await load('_pm_contract_request_places.sql');
+// Projects & Inventory's buildings list and auto-number counters, as the real chain has them, then the change that
+// makes approval save buildings and units in Projects & Inventory (*_pm_buildings_in_inventory.sql).
+await db.exec(`
+  CREATE TABLE public.app_project_buildings (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), project_id uuid NOT NULL REFERENCES public.records(id) ON DELETE CASCADE,
+    name text NOT NULL CHECK (length(btrim(name)) BETWEEN 1 AND 60), phase text, floors integer, handover_date date, sort integer NOT NULL DEFAULT 0,
+    created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now());
+  CREATE UNIQUE INDEX app_project_buildings_name ON public.app_project_buildings (project_id, lower(btrim(name)));
+  CREATE TABLE public.auto_id_counters (model_id uuid NOT NULL, field_id uuid NOT NULL, scope_key text NOT NULL, current_value bigint NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (model_id, field_id, scope_key));
+`);
+await load('_pm_buildings_in_inventory.sql');
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];
@@ -297,6 +308,17 @@ await check('C08 only the approver approves; approval creates the owner, buildin
   assert.equal(units[1].occupancy, 'vacant');
   assert.equal(units[0].manager_user_id, U.leasing, 'the responsible employee is in charge');
   assert.equal(units[0].common_areas[0].key, 'pool', 'shared facilities carried to the building');
+  // Projects & Inventory holds them: the building is its own project, its units are managed and not for sale.
+  const inv = await q(`select u.id, b.project_id, r.data as unit, p.data as project from app_pm_units u join app_pm_buildings b on b.id = u.building_id
+    join records r on r.id = u.inventory_unit_id join records p on p.id = b.project_id
+    join app_pm_agreement_units au on au.pm_unit_id = u.id where au.agreement_id = $1`, [a.id]);
+  assert.equal(inv.length, 2, "both units link a P&I unit, in their building's P&I project");
+  for (const x of inv) {
+    assert.equal(x.unit.unit_status, 'managed', 'Managed, not for sale');
+    assert.equal(x.unit.project_id, x.project_id);
+    assert.ok(x.project.pm_building_id, 'the project PM made for the building');
+  }
+  assert.equal(Number(await scalar('select count(*) from app_project_buildings where project_id = $1', [inv[0].project_id])), 1, "the building is in its project's list");
   for (const u of units) {
     const owners = await scalar(`select app_private.pm_unit_owners($1, '2027-01-01'::date)`, [u.id]);
     assert.equal(owners.length, 1);
@@ -461,10 +483,13 @@ await check('C18 unit counts: rows of type and number pass Legal; approval makes
   const before = await counts();
   const done = await call(U.boss, 'app_pm_contract_request_action', 'approve', { id: made.id, expected_version: 1 });
   assert.equal((await counts()).units, before.units + 5);
-  const made5 = await q(`select u.label, u.area, u.unit_type, u.readiness from app_pm_units u join app_pm_agreement_units au on au.pm_unit_id = u.id where au.agreement_id = $1 order by u.label`, [done.agreement_id]);
+  const made5 = await q(`select u.label, app_private.pm_unit_facts(u)->>'area' as area, u.unit_type, u.readiness, r.data->>'unit_status' as sales, r.data->>'project_id' as project
+    from app_pm_units u join app_pm_agreement_units au on au.pm_unit_id = u.id left join records r on r.id = u.inventory_unit_id where au.agreement_id = $1 order by u.label`, [done.agreement_id]);
   assert.deepEqual(made5.map((u) => u.label), ['شقة 1', 'شقة 2', 'شقة 3', 'شقة 4', 'شقة 5'], 'numbered on across rows of one type');
   assert.deepEqual(made5.map((u) => u.area === null ? null : Number(u.area)), [100, 100, 100, null, null], 'an area only where the row gave one size');
   assert.ok(made5.every((u) => u.readiness !== 'ready'), 'none is ready before someone prepares it');
+  assert.ok(made5.every((u) => u.sales === 'managed'), 'every counted unit is a P&I unit, managed and not for sale');
+  assert.equal(new Set(made5.map((u) => u.project)).size, 1, "all in their building's one project");
   assert.deepEqual(done.result.missing.filter((m) => m.item === 'unit_details').map((m) => m.label), ['شقة × 3', 'شقة × 2']);
 });
 

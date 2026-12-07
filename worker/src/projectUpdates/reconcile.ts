@@ -359,7 +359,9 @@ export function reconcile(
       const reasons: string[] = [];
       const cur = crmStatus(u.data);
       const forwardOk = (!policy.forwardOnly || (STATUS_RANK[s.status ?? ''] ?? -1) > (STATUS_RANK[cur] ?? -1))
-        && !(policy.keepReserved && cur === 'reserved');
+        && !(policy.keepReserved && cur === 'reserved')
+        // A unit property management looks after stays managed whatever a developer's list says.
+        && cur !== 'managed';
       if (s.status && s.status !== cur && forwardOk) {
         patch.unit_status = s.status;
         reasons.push(`status ${cur || '∅'} → ${s.status}`);

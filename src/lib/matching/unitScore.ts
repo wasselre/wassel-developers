@@ -212,7 +212,8 @@ export function rankUnits(units: UnitView[], req: MatchRequirementsInput, limit 
     s === 'available' || s === 'requested_reservation' ? 0 : s === 'reserved' ? 1 : s === 'under_construction' ? 2 : 3;
   const nn = (v: number | null, fb: number) => (v == null ? fb : v);
   const scored = units
-    .filter((u) => u.status?.value !== 'sold')
+    // Sold units and units property management looks after (managed, not for sale) are never suggested.
+    .filter((u) => u.status?.value !== 'sold' && u.status?.value !== 'managed')
     .map((u) => scoreUnit(u, req));
   scored.sort(
     (a, b) =>

@@ -706,7 +706,8 @@ function CommercialForScope({ unit, isAr, editor, onRequestEditor, onCloseEditor
           </article>
         ))}
       </div>
-      {canUnit && status !== "sold" && status !== "reserved" && (
+      {/* A managed unit is property management's, not for sale: it is neither blocked nor released here. */}
+      {canUnit && status !== "sold" && status !== "reserved" && status !== "managed" && (
         <InventoryForm
           onSubmit={(data) => {
             void run(status === "blocked" ? "unblock" : "block", undefined, {

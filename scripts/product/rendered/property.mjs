@@ -332,7 +332,7 @@ async function checkRecord(page, origin, width) {
   // its occupancy, its keys (all that stops ready), ready, and then a link to Agreements.
   await open(page, origin, width, '?unit=u3');
   await page.getByRole('button', { name: 'تعيين المسؤول', exact: true }).click();
-  let sheet = page.getByRole('dialog', { name: 'تغيير المسؤول أو المبنى', exact: true });
+  let sheet = page.getByRole('dialog', { name: /^(تغيير المسؤول|اختيار المبنى والمسؤول)$/ });
   await sheet.waitFor({ state: 'visible' });
   await checkBasics(page, `${label}-assign`, width, 2);
   await sheet.getByRole('radio', { name: 'مدير أملاك تجريبي', exact: true }).click();
@@ -434,7 +434,16 @@ async function checkForms(page, origin, width) {
   const basics = await checkBasics(page, label, width, 1);
   const save = page.locator('button[data-tone="main"]:visible');
   await save.click();
+  // No asterisks (owner, 6 Dec 2026): the save lists what is missing in one pop-up, which jumps to the box.
+  const gaps = page.getByRole('dialog', { name: 'بقيت تفاصيل مطلوبة', exact: true });
+  await gaps.waitFor({ state: 'visible' });
+  if (!(await gaps.textContent()).includes('اسم الوحدة')) throw new Error(`${label}: the missing list does not name the unit's name`);
+  await gaps.getByRole('button', { name: 'الذهاب إلى أولها', exact: true }).click();
+  await gaps.waitFor({ state: 'detached' });
   await page.getByText('اكتب اسم الوحدة.').waitFor({ state: 'visible' });
+  await page.waitForFunction(() => document.activeElement?.id === 'pm-unit-label', null, { timeout: 5000 })
+    .catch(() => { throw new Error(`${label}: «go to the first one» did not focus the unit's name`); });
+  if (await page.evaluate(() => [...document.querySelectorAll('.pm-props--form label')].some((l) => l.innerText.includes('*')))) throw new Error(`${label}: a label still shows an asterisk`);
   await page.getByRole('textbox', { name: 'اسم الوحدة' }).fill('شقة تجريبية 12');
   await save.click();
   // The first press shows both what it may repeat and who will see it.
@@ -1380,6 +1389,8 @@ async function main() {
       if(process.argv.includes('--agreements-decisions-only')){for(const lang of ['ar','en'])await checkPmAgreementDecisions(page,server.origin,width,lang);continue;}
       if(process.argv.includes('--agreements-recovery-only')){for(const lang of ['ar','en'])await checkPmAgreementRecovery(page,server.origin,width,lang);continue;}
       if(process.argv.includes('--settings-only')){for(const lang of ['ar','en']){await checkPmInspection(page,server.origin,width,lang);await checkPmInspection(page,server.origin,width,lang,true);await checkPmInspectionPhoto(page,server.origin,width,lang);await checkPmInspectionAdverse(page,server.origin,width,lang);await checkPmSettings(page,server.origin,width,lang);await checkPmSettingsRecovery(page,server.origin,width,lang);await checkPmAgreements(page,server.origin,width,lang);await checkPmAgreementRecovery(page,server.origin,width,lang);await checkPmAgreementDecisions(page,server.origin,width,lang);await checkPmAgreementDecisionContext(page,server.origin,width,lang);await checkPmAgreementDecisionContext(page,server.origin,width,lang,true);await checkPmPeopleIdentity(page,server.origin,width,lang);await checkPmPeople(page,server.origin,width,lang);await checkPmPeopleRecovery(page,server.origin,width,lang);await checkPmPeopleAccessLoss(page,server.origin,width,lang,'identity');await checkPmPeopleAccessLoss(page,server.origin,width,lang,'record');await checkPmPeoplePagingLoss(page,server.origin,width,lang);await checkPmPeopleReceiptVisibility(page,server.origin,width,lang);}continue;}
+      // The Properties screens alone (the list, a record and the add forms), for a change to them only.
+      if(process.argv.includes('--properties-only')){for(const lang of ['ar','en'])await checkList(page,server.origin,width,lang);await checkRecord(page,server.origin,width);await checkForms(page,server.origin,width);continue;}
       if(process.argv.includes('--settings-recovery-only')){for(const lang of ['ar','en'])await checkPmSettingsRecovery(page,server.origin,width,lang);continue;}
       for(const lang of ['ar','en']){await checkPmPortalDepth(page,server.origin,width,lang);await checkPmPortalStates(page,server.origin,width,lang);await checkPmImportDepth(page,server.origin,width,lang);await checkPmEjarDepth(page,server.origin,width,lang);for(const mode of ['distinct','open','source','settings','record'])await checkPmEjarPolicy(page,server.origin,width,lang,mode);await checkPmTodayDepth(page,server.origin,width,lang);await checkPmMaintenanceDepth(page,server.origin,width,lang);await checkPmFinanceDepth(page,server.origin,width,lang);for(const mode of ['normal','transport','removed','view-denied','read-denied','late'])await checkPmPapers(page,server.origin,width,lang,mode);await checkPmPaperStates(page,server.origin,width,lang);await checkPmRentDepth(page,server.origin,width,lang);await checkPmLeasingDepth(page,server.origin,width,lang);}
       for(const lang of ['ar','en']){await checkPmInspection(page,server.origin,width,lang);await checkPmInspection(page,server.origin,width,lang,true);await checkPmInspectionPhoto(page,server.origin,width,lang);await checkPmInspectionAdverse(page,server.origin,width,lang);await checkPmSettings(page,server.origin,width,lang);await checkPmSettingsRecovery(page,server.origin,width,lang);await checkPmAgreements(page,server.origin,width,lang);await checkPmAgreementRecovery(page,server.origin,width,lang);await checkPmAgreementDecisions(page,server.origin,width,lang);await checkPmAgreementDecisionContext(page,server.origin,width,lang);await checkPmAgreementDecisionContext(page,server.origin,width,lang,true);await checkPmPeopleIdentity(page,server.origin,width,lang);await checkPmPeople(page,server.origin,width,lang);await checkPmPeopleRecovery(page,server.origin,width,lang);await checkPmPeopleAccessLoss(page,server.origin,width,lang,'identity');await checkPmPeopleAccessLoss(page,server.origin,width,lang,'record');await checkPmPeoplePagingLoss(page,server.origin,width,lang);await checkPmPeopleReceiptVisibility(page,server.origin,width,lang);}

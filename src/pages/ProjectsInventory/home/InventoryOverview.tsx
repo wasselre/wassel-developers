@@ -19,7 +19,7 @@ import type { InventoryNav } from './types';
 import { useReturnFocus } from './returnFocus';
 
 type Totals = ReturnType<typeof inventoryTotals>;
-type StatusKey = 'available' | 'under_offer' | 'requested_reservation' | 'reserved' | 'sold' | 'blocked';
+type StatusKey = 'available' | 'under_offer' | 'requested_reservation' | 'reserved' | 'sold' | 'blocked' | 'managed';
 
 interface AttentionItem {
   id: string;

@@ -158,15 +158,36 @@ export function Pick({ label, options, value, onChange, recentKey, hint, disable
   </div>;
 }
 
-/** A card on the screen: a border, no shadow (B4.1), its title an h2 (B2.4). */
-export function Card({ title, actions, children, id, tone }: { title: string; actions?: ReactNode; children: ReactNode; id?: string; tone?: 'next' }) {
+/** A card on the screen: a border, no shadow (B4.1), its title an h2 (B2.4) beside a sand icon badge (as PR #51's sections). */
+export function Card({ title, actions, children, id, tone, icon }: { title: string; actions?: ReactNode; children: ReactNode; id?: string; tone?: 'next'; icon?: ReactNode }) {
   return <section className={`pm-props__card${tone === 'next' ? ' pm-props__card--next' : ''}`} aria-labelledby={id}>
     <div className="pm-props__card-head">
-      <h2 id={id}>{title}</h2>
+      <div className="pm-props__card-title">
+        {icon && <span className="pm-props__card-icon" aria-hidden="true">{icon}</span>}
+        <h2 id={id}>{title}</h2>
+      </div>
       {actions && <div className="pm-props__card-actions">{actions}</div>}
     </div>
     {children}
   </section>;
+}
+
+/** Figure tiles (after 21st.dev «Data Card»): an icon badge, the number and what it counts. */
+export function Tiles({ label, items }: { label: string; items: Array<{ key: string; icon: ReactNode; value: ReactNode; label: string }> }) {
+  return <ul className="pm-props__tiles" aria-label={label}>
+    {items.map((item) => <li key={item.key} className="pm-props__tile">
+      <span className="pm-props__tile-icon" aria-hidden="true">{item.icon}</span>
+      <span className="pm-props__tile-words"><strong><Num>{item.value}</Num></strong><span>{item.label}</span></span>
+    </li>)}
+  </ul>;
+}
+
+/** A person's initials in a round sand badge (after 21st.dev «Avatar Stack»): two Latin letters, or one Arabic letter (joined letters read as a word). */
+export function Initials({ name }: { name: string }) {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  const arabic = /[؀-ۿ]/.test(name);
+  const letters = words.slice(0, arabic ? 1 : 2).map((w) => Array.from(w)[0] ?? '').join('');
+  return <span className="pm-props__initials" aria-hidden="true">{letters.toUpperCase() || '—'}</span>;
 }
 
 /** A line that warns, inside a card: the sand ground with shade text. */

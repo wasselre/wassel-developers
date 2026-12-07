@@ -19,11 +19,6 @@
   box-sizing: border-box;
 }
 
-.pm-props--record,
-.pm-props--form {
-  max-width: 960px;
-}
-
 .pm-props p {
   margin: 0;
 }
@@ -343,3 +338,123 @@
 .pm-props__import-choice > svg { flex:0 0 24px; width:24px; height:24px; color:var(--standard-copper); }
 .pm-props__import-choice > span { display:grid; gap:2px; }
 .pm-props__import-choice small { font-size:var(--standard-text-14); color:var(--standard-earth); }
+
+/*
+ * The Properties redesign (owner brief 6 Dec 2026), in the look of the contract request form and record (PR #51):
+ * overview tiles after 21st.dev «Data Card» (lailai0916: an icon badge, the number, its label); cards with a sand icon
+ * badge in their head; the record's head with its state chips and figure tiles, main and side columns from 1440 px;
+ * owners as initials («Avatar Stack», shadcnspace) with a share bar («Traffic Bars» sources, louisstudios); the
+ * change history as a timeline. Rebuilt in the standard tokens only (B1), nothing pasted.
+ */
+.pm-props--form { max-width: 1120px; }
+.pm-props--record { max-width: 1120px; }
+@media (min-width: 1440px) { .pm-props--record { max-width: 1440px; } }
+
+/* Overview tiles under the list's title. */
+.pm-props__tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--standard-space-12); margin: 0; padding: 0; list-style: none; }
+.pm-props__tile { display: flex; align-items: center; gap: var(--standard-space-12); min-width: 0; padding: var(--standard-space-12) var(--standard-space-16); border: 1px solid var(--standard-border-14); border-radius: var(--standard-radius-16); background: var(--standard-white); }
+.pm-props__tile-icon { flex: 0 0 40px; display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: var(--standard-radius-12); background: var(--standard-sand); }
+.pm-props__tile-icon svg { width: 20px; height: 20px; color: var(--standard-copper); }
+.pm-props__tile-words { display: grid; min-width: 0; }
+.pm-props__tile-words > span { color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-medium); overflow-wrap: anywhere; }
+.pm-props__tile-words > strong { color: var(--standard-shade); font-size: var(--standard-text-24); font-weight: var(--standard-weight-extra-bold); line-height: 1.2; }
+@media (max-width: 1099px) { .pm-props__tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 767px) {
+  .pm-props__tiles { gap: var(--standard-space-8); }
+  .pm-props__tile { padding: var(--standard-space-8) var(--standard-space-12); gap: var(--standard-space-8); }
+  .pm-props__tile-icon { flex-basis: 32px; width: 32px; height: 32px; }
+  .pm-props__tile-icon svg { width: 16px; height: 16px; }
+  .pm-props__tile-words > strong { font-size: var(--standard-text-20); }
+}
+
+/* The chosen building, as a linked card above the list. */
+.pm-props__building-line { padding: var(--standard-space-12) var(--standard-space-16); border: 1px solid var(--standard-border-30); border-radius: var(--standard-radius-16); background: var(--standard-white); }
+.pm-props__building-who { display: flex; flex: 1 1 240px; align-items: center; gap: var(--standard-space-12); min-width: 0; }
+.pm-props__building-who > span:last-child { display: grid; min-width: 0; }
+.pm-props__building-who small { color: var(--standard-earth); font-size: var(--standard-text-14); }
+.pm-props__building-who strong { font-size: var(--standard-text-18); overflow-wrap: anywhere; }
+.pm-props__round-icon { flex: 0 0 40px; display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 999px; background: var(--standard-sand); }
+.pm-props__round-icon svg { width: 20px; height: 20px; color: var(--standard-copper); }
+.pm-props__building-tools { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); }
+
+/* Cards: the head carries a sand icon badge, as the contract request's sections. */
+.pm-props__card { gap: var(--standard-space-16); padding: var(--standard-space-16) var(--standard-space-24) var(--standard-space-24); border-color: var(--standard-border-14); }
+.pm-props__card-title { display: flex; flex: 1 1 200px; align-items: center; gap: var(--standard-space-12); min-width: 0; }
+.pm-props__card-title h2 { min-width: 0; overflow-wrap: anywhere; }
+.pm-props__card-icon { flex: 0 0 40px; display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: var(--standard-radius-12); background: var(--standard-sand); }
+.pm-props__card-icon svg { width: 20px; height: 20px; color: var(--standard-copper); }
+.pm-props__card--next { border: 2px solid var(--standard-earth); background: var(--standard-white); }
+.pm-props__card--next .pm-props__card-icon { background: var(--standard-earth); }
+.pm-props__card--next .pm-props__card-icon svg { color: var(--standard-cream); }
+@media (max-width: 767px) { .pm-props__card { padding: var(--standard-space-16); } }
+
+/* The unit's head: who and where it stands, then four figure tiles (as the contract request's record head). */
+.pm-props__head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--standard-space-16); padding: var(--standard-space-24); border: 1px solid var(--standard-border-14); border-radius: var(--standard-radius-16); background: var(--standard-white); }
+.pm-props__head-who { display: grid; flex: 1 1 280px; gap: var(--standard-space-8); min-width: 0; }
+.pm-props__head-who h1 { margin: 0; color: var(--standard-shade); font-size: var(--standard-text-28); font-weight: var(--standard-weight-extra-bold); line-height: 1.25; overflow-wrap: anywhere; }
+.pm-props__head-sub { color: var(--standard-earth); font-size: var(--standard-text-16); font-weight: var(--standard-weight-medium); overflow-wrap: anywhere; }
+.pm-props__head-stats { display: grid; flex: 1 1 440px; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--standard-space-8); margin: 0; }
+.pm-props__head-stats > div { display: grid; align-content: start; gap: 2px; min-width: 0; padding: var(--standard-space-8) var(--standard-space-12); border-radius: var(--standard-radius-12); background: var(--standard-cream); }
+.pm-props__head-stats dt { color: var(--standard-earth); font-size: var(--standard-text-14); }
+.pm-props__head-stats dd { margin: 0; color: var(--standard-shade); font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); overflow-wrap: anywhere; }
+@media (max-width: 1099px) { .pm-props__head-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 767px) { .pm-props__head { padding: var(--standard-space-16); } .pm-props__head-who h1 { font-size: var(--standard-text-24); } .pm-props__head-stats { flex-basis: 100%; } }
+
+/* Main and side columns from 1440 px; one column below, in the same order. */
+.pm-props__columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-16); align-items: start; }
+.pm-props__main, .pm-props__side { display: grid; gap: var(--standard-space-16); min-width: 0; }
+@media (min-width: 1440px) { .pm-props__columns { grid-template-columns: minmax(0, 1fr) 380px; gap: var(--standard-space-24); } }
+
+/* The four states, each with its name. */
+.pm-props__states { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--standard-space-8); margin: 0; }
+.pm-props__states > div { display: grid; gap: var(--standard-space-4); min-width: 0; padding: var(--standard-space-8) var(--standard-space-12); border: 1px solid var(--standard-border-14); border-radius: var(--standard-radius-12); background: var(--standard-white); }
+.pm-props__states dt { color: var(--standard-earth); font-size: var(--standard-text-14); }
+.pm-props__states dd { margin: 0; min-width: 0; }
+@media (max-width: 1099px) { .pm-props__states { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.pm-props__blocker { display: flex; align-items: flex-start; gap: var(--standard-space-8); }
+.pm-props__blocker svg { flex: 0 0 18px; width: 18px; height: 18px; margin-top: 3px; }
+
+/* Facts as soft tiles. */
+.pm-props__facts > div { display: grid; gap: 2px; min-width: 0; padding: var(--standard-space-8) var(--standard-space-12); border-radius: var(--standard-radius-12); background: var(--standard-cream); }
+.pm-props__facts { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: var(--standard-space-8); }
+
+/* Owners: initials, name and dates, the share as a bar. */
+.pm-props__owners li { flex-wrap: nowrap; padding-block: var(--standard-space-12); }
+.pm-props__owners li:last-child { border-bottom: 0; }
+.pm-props__owner { display: flex; flex: 1 1 auto; align-items: center; gap: var(--standard-space-12); min-width: 0; }
+.pm-props__initials { flex: 0 0 40px; display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 999px; background: var(--standard-sand); color: var(--standard-shade); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); }
+.pm-props__owner-words { display: grid; flex: 1 1 auto; gap: var(--standard-space-4); min-width: 0; }
+.pm-props__owner-words strong { overflow-wrap: anywhere; }
+.pm-props__owner-dates { color: var(--standard-earth); font-size: var(--standard-text-14); overflow-wrap: anywhere; }
+.pm-props__share { display: flex; align-items: center; gap: var(--standard-space-8); }
+.pm-props__share-bar { flex: 1 1 auto; height: 8px; max-width: 220px; overflow: hidden; border-radius: 999px; background: var(--standard-cream); }
+.pm-props__share-bar > span { display: block; height: 100%; border-radius: 999px; background: var(--standard-earth); }
+.pm-props__owner--ended .pm-props__share-bar > span { background: var(--standard-border-30); }
+.pm-props__share-value { font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); white-space: nowrap; }
+
+/* The change history as a timeline (here and in People). */
+.pm-props__history { gap: var(--standard-space-12); }
+.pm-props__history li { position: relative; padding-bottom: 0; padding-inline-start: var(--standard-space-24); border-bottom: 0; }
+.pm-props__history li::before { content: ''; position: absolute; inset-inline-start: 0; top: 6px; width: 12px; height: 12px; border-radius: 999px; background: var(--standard-earth); }
+.pm-props__history li:not(:last-child)::after { content: ''; position: absolute; inset-inline-start: 5px; top: 22px; bottom: -10px; width: 2px; background: var(--standard-sand); }
+
+/* Forms (the contract request form's sections and 12-column grid); no asterisks: a save says what is missing. */
+.pm-props--form .standard-field label > span[aria-hidden="true"],
+.pm-props__sheet .standard-field label > span[aria-hidden="true"] { display: none; }
+.pm-props__lead { display: flex; align-items: flex-start; gap: var(--standard-space-8); color: var(--standard-earth); font-size: var(--standard-text-14); overflow-wrap: anywhere; }
+.pm-props__lead svg { flex: 0 0 18px; width: 18px; height: 18px; margin-top: 2px; color: var(--standard-copper); }
+
+/* Import pop-up: each way in as a card with a round icon badge; the one not open yet is quiet. */
+.pm-props__import-choice { align-items: center; gap: var(--standard-space-16); min-height: 88px; border-color: var(--standard-border-14); border-radius: var(--standard-radius-16); transition: background-color 120ms, border-color 120ms; }
+.pm-props__import-choice > svg { box-sizing: content-box; flex: 0 0 22px; width: 22px; height: 22px; padding: 11px; border-radius: 999px; background: var(--standard-sand); }
+.pm-props__import-choice strong { font-size: var(--standard-text-18); }
+.pm-props__import-choice:disabled { opacity: 1; background: var(--standard-cream); }
+.pm-props__import-choice:disabled > svg { background: var(--standard-white); }
+/* Phone: the four tiles in one short row (numbers over their words, no icons), so the list stays near the top. */
+@media (max-width: 767px) {
+  .pm-props__tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--standard-space-4); }
+  .pm-props__tile { justify-content: center; padding: var(--standard-space-8) var(--standard-space-4); border-radius: var(--standard-radius-12); text-align: center; }
+  .pm-props__tile-icon { display: none; }
+  .pm-props__tile-words > span { font-size: var(--standard-text-13); line-height: 1.3; }
+}
+@media (max-width: 767px) { .pm-props__facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

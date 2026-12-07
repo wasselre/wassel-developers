@@ -406,6 +406,21 @@ describe('what holds a prepared reply', () => {
   });
 });
 
+describe('a customer\'s image with words', () => {
+  it('reaches the turn marked as media, and its review question reaches the rep while the chat stays active', async () => {
+    const c = await customer();
+    const id = `m-${crypto.randomUUID()}`;
+    await q('insert into chat_messages(id,device_id,chat_wid,conversation_record_id,flow,kind,body,date,send_source) values($1,$2,$3,$4,$5,$6,$7,$8,$9)', [id, LINE, c.chat, c.record, 'in', 'image', 'كم سعر هذه الشقة؟', new Date().toISOString(), null]);
+    await enqueue(id);
+    const job = await claim(c.chat);
+    const context = await service(() => call('app_wa_agent_context', job.id, job.token)) as { messages: Array<{ text: string; media: string | null }> };
+    expect(context.messages.at(-1)).toMatchObject({ text: 'كم سعر هذه الشقة؟', media: 'image' });
+    await commit(job, plan({ reply: 'وش رقم الوحدة؟', actions: [{ kind: 'question', question: 'أرسل العميل صورة مع هذا النص: "كم سعر هذه الشقة؟". راجعها لو سمحت.', project_id: null }] }));
+    expect(await scalar(`select count(*)::int from app_wa_agent_review where chat_wid=$1 and kind='question' and status='open'`, [c.chat])).toBe(1);
+    expect(await statusOf(c.chat)).toBe('active');
+  });
+});
+
 describe('the customer\'s opt-out', () => {
   it('holds on every line, and no one can resume over it', async () => {
     const c = await customer({ owner: PEOPLE.manager });

@@ -139,6 +139,17 @@ export async function planAgentTurn(ctx: AgentContext, generate: Generate, limit
         tools.handover(rule.trigger, 'The customer wrote: ' + raw.slice(0, 400));
         return make(fixedLine(rules, 'handover', language, company, settings));
     }
+    // An image, file or video with words: nobody here can see it, so the client's rep is asked to look
+    // at it (a review item), and the turn answers the words. Without words it was handed over above.
+    if (latest?.media) {
+        const what = { image: ['an image', 'صورة'], document: ['a file', 'ملف'], video: ['a video', 'فيديو'] }[latest.media];
+        await tools.execute('ask_rep', {
+            question: language === 'ar'
+                ? `أرسل العميل ${what[1]} مع هذا النص: "${raw.slice(0, 300)}". راجعها لو سمحت.`
+                : `The customer sent ${what[0]} with these words: "${raw.slice(0, 300)}". Please review it.`,
+            project_id: null,
+        });
+    }
     // 4. A bare greeting needs no model, once a day: later the same day the model carries the chat on.
     if (rule.kind === 'greeting')
         return make(greetingReply(rules, settings, company, language, ctx.inside_team_hours ?? true));

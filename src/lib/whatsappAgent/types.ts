@@ -80,6 +80,8 @@ export interface AgentContext {
         role: 'customer' | 'human' | 'agent';
         text: string;
         at: string;
+        /** A customer's image, file or video: its words are the caption, and the assistant cannot see it. */
+        media?: 'image' | 'document' | 'video' | null;
     }>;
     calls: Array<{
         at: string;

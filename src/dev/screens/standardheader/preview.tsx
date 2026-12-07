@@ -1,6 +1,7 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import type { ActionsMenuItem } from '@/components/ui/standard/ActionsMenu';
+import { DataList, type DataColumn, type DataRow } from '@/components/ui/standard/DataList';
 import { standardDirection } from '@/components/ui/standard/language';
 import { PageTop } from '@/components/ui/standard/PageTop';
 import { ViewSwitch, viewSwitchTabId } from '@/components/ui/standard/ViewSwitch';
@@ -16,7 +17,8 @@ if (!import.meta.env.DEV) throw new Error('Design standard page header preview i
  * The shared one-row page header (P13.S1, owner approved 7 Dec 2026) for scripts/product/rendered/standard-header.mjs.
  * No store data and no network.
  *   ?view=list    a list page: title and count, ⓘ, three views, refresh, main and secondary buttons, «إجراءات أخرى»
- *                 with a greyed item; a long list under it, so the phone's bottom bar is checked at the page's end
+ *                 with a greyed item; a list with sortable money and date columns (P13.S5.1), then a long list, so the
+ *                 phone's bottom bar is checked at the page's end
  *   ?view=unit    a page with a kind and three tags (one urgent), main button and «إجراءات أخرى»
  *   ?view=home    a home page: title, ⓘ, refresh and one main button, nothing else (no empty menu)
  *   ?view=pm      the same list header through Property management's PmTop
@@ -54,6 +56,13 @@ const VIEWS = [
   { key: 'late', label: t('المتأخرة', 'Late') },
   { key: 'renewal', label: t('التجديد', 'Renewal') },
 ];
+
+const LEASE_COLUMNS: DataColumn[] = [
+  { key: 'lease', label: t('العقد', 'Lease'), kind: 'text', primary: true, phone: 'title' },
+  { key: 'rent', label: t('الإيجار (ريال)', 'Rent (SAR)'), kind: 'money', phone: 'number' },
+  { key: 'due', label: t('الاستحقاق', 'Due'), kind: 'date', phone: 'fact' },
+];
+const LEASE_ROWS: DataRow[] = [3, 1, 2].map((index) => ({ id: `lease-${index}`, lease: `${t('عقد', 'Lease')} ${1040 + index}`, rent: 30000 * index, due: `2026-12-0${index}` }));
 
 /** Thirty rows, so the page scrolls and its last row can be checked clear of the phone's bottom bar. */
 function Rows({ view }: { view: string }) {
@@ -101,6 +110,7 @@ function Preview() {
         {top}
         <div id="header-preview-panel" role={view === 'list' || view === 'pm' ? 'tabpanel' : undefined}
           aria-labelledby={view === 'list' || view === 'pm' ? viewSwitchTabId('header-preview', chosen) : undefined}>
+          {(view === 'list' || view === 'pm') && <DataList rows={LEASE_ROWS} columns={LEASE_COLUMNS} />}
           <Rows view={chosen} />
         </div>
         <output className="header-preview__ran" aria-live="polite">{ran}</output>

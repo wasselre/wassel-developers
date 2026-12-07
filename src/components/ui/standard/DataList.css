@@ -165,9 +165,22 @@
   position: sticky;
   z-index: 3;
   inset-block-start: 0;
+  /* P13.S5.1: the header is one line of 40–44 px. Every heading cell is 44 px (a table cell's height is its least). */
+  height: calc(var(--standard-tap-computer) + var(--standard-space-4));
   color: var(--standard-earth);
   font-size: var(--standard-text-14);
   font-weight: var(--standard-weight-bold);
+}
+
+/* A sortable heading's button keeps its whole 40 px click area; the cell gives up its own padding above and below it,
+   so the button no longer adds to the row's height (57 px before). Its focus ring is drawn inside it, so the top edge
+   of the scrolling table cannot cut the ring off. */
+.standard-data-list__table th:has(> .standard-data-list__sort) {
+  padding-block: 0;
+}
+
+.standard-data-list__table th > .standard-data-list__sort:focus-visible {
+  outline-offset: -2px;
 }
 
 .standard-data-list__table .standard-data-list__identifying {

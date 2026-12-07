@@ -251,6 +251,25 @@
     font-weight: 700;
   }
 
+  /* Workspace sections listed in the side menu (sectionPlacement.ts). The workspace row is bold with no fill while one
+   * of its sections is open, so the open section's fill is the only one (B1.3); section names keep full-strength text
+   * for contrast at 14 px (A1). */
+  .nav-item.nav-item--parent {
+    color: var(--copper);
+    opacity: 1;
+    font-weight: 700;
+  }
+
+  .nav-item.nav-item--section {
+    opacity: 1;
+    color: var(--charcoal);
+    min-height: 2.5rem;
+  }
+
+  .nav-item.nav-item--section.active {
+    color: var(--copper);
+  }
+
   /* Sub-nav under a parent. Indented + smaller font + tighter padding
    * so it reads as a child link. (Currently unused after the
    * Presentations feature was removed; kept for future parent/child

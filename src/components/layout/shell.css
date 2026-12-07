@@ -590,3 +590,8 @@
   flex: none;
   white-space: nowrap;
 }
+
+/* Sections listed in the side menu (sectionPlacement.ts): the page keeps only the workspace's tools, at the row's end. */
+.shell-tabs--tools-only {
+  justify-content: flex-end;
+}

@@ -14,7 +14,7 @@ import { loadMetaConnection } from '@/lib/metaConnection/client';
 import type { MetaConnectionStatus } from '@/lib/metaConnection/types';
 import { loadMarketing, marketingAction } from '@/lib/marketingOS/app';
 import { loadInstagram } from '@/lib/marketingOS/instagram';
-import { WorkspaceSectionBar } from '@/components/layout/WorkspaceFrame';
+import { useSectionsInSidebar, WorkspaceSectionBar } from '@/components/layout/WorkspaceFrame';
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import type { MyAccess } from '@/lib/access/types';
@@ -110,6 +110,14 @@ function MarketingShellForActor({ shell = liveShell, api = liveWorkspaceApi, cos
   const rulesRoute = location.pathname === '/m/rules' || location.pathname.startsWith('/m/rules/');
   const links = accessReady ? visibleLinks(tab, me) : tab?.links ?? [];
   const link = linkOfPath(tab, location.pathname);
+  // Sections listed in the side menu (sectionPlacement.ts): the six main tabs go under «التسويق» there, and the strip
+  // below stays on the page as the open tab's own views (P6.4).
+  const sectionsInMenu = useSectionsInSidebar({
+    label: text('أقسام التسويق', 'Marketing sections'),
+    tabs: tabs.map((tabItem) => ({ key: tabItem.key, label: text(tabItem.ar, tabItem.en), href: href(tabDestination(tabItem, me)), icon: tabItem.Icon })),
+    active: tab?.key,
+    allowed: true,
+  });
   const shared = useMemo(() => ({ api, costReport, metaConnection, freshness, freshnessRead, refreshFreshness }), [api, costReport, metaConnection, freshness, freshnessRead, refreshFreshness]);
 
   return (
@@ -119,7 +127,7 @@ function MarketingShellForActor({ shell = liveShell, api = liveWorkspaceApi, cos
             in a sheet, so the section strip under it is the only segmented row on the screen (MB-UI-2, MB-BW-1, P6.4).
             On a computer all six in a white track, the open one sand with an earth ring; the strip under it is a bare
             row with plain sand, and neither is an earth fill, which is the main button's alone (MB-UI-1, P1.2, B1.3). */}
-        {narrow ? (
+        {sectionsInMenu ? null : narrow ? (
           <SectionPicker tabs={tabs} open={tab} openLink={link} me={me} accessReady={accessReady} text={text} href={href} />
         ) : (
           <nav className="app-tabs mw-tabs tab-row" aria-label={text('أقسام التسويق', 'Marketing sections')}>
@@ -157,11 +165,13 @@ function MarketingShellForActor({ shell = liveShell, api = liveWorkspaceApi, cos
           )}
         </div>
       </div>
+      {/* This strip stays on the page when sections are listed in the side menu: it switches views inside the open tab
+          (P6.4), while the six main tabs above are the workspace's sections and move to the menu. */}
       {/* The open tab's sections: the shared workspace section bar (3 + «المزيد» on a phone, P6.1); on a computer the
           open section is a sand fill (workspace.css), so a page's own underline tabs read as secondary (P6.4). */}
       {links.length > 1 && (
         <div className="mw-links">
-          <WorkspaceSectionBar label={tab ? text(tab.ar, tab.en) : text('الأقسام', 'Sections')} active={link?.to}
+          <WorkspaceSectionBar sidebar={false} label={tab ? text(tab.ar, tab.en) : text('الأقسام', 'Sections')} active={link?.to}
             tabs={links.map((l) => ({ key: l.to, label: text(l.ar, l.en), href: href(l.to) }))} />
         </div>
       )}

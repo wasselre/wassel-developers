@@ -22,6 +22,7 @@ import { Overlay } from '@/components/ui/standard/Overlay';
 import { PageTop } from '@/components/ui/standard/PageTop';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { registerSectionNames } from './shellTrail';
+import { useSectionPlacement } from './sectionPlacement';
 import '@/components/ui/standard/tokens.css';
 import './shell.css';
 
@@ -109,17 +110,58 @@ function follow(href: string, navigate: (href: string) => void) {
   };
 }
 
-export function WorkspaceSectionBar({ label, tabs, active, tools }: {
+/**
+ * Whether a workspace's sections go to the side menu instead of a bar on the page (sectionPlacement.ts): on a computer,
+ * when the person chose to list sections in the menu. While it returns true the side menu draws `tabs` under the
+ * workspace's name, and the caller draws no section row of its own.
+ *
+ * Every workspace whose sections are separate addresses joins this mode: through WorkspaceSectionBar / WorkspaceFrame,
+ * or, for a workspace with its own section row (Marketing, Projects & Inventory), by calling this hook. In-page Tabs
+ * stay only for views of one thing (P6.4).
+ */
+export function useSectionsInSidebar({ label, tabs, active, allowed }: {
+  label: string; tabs: readonly WorkspaceTab[]; active: string | undefined; allowed: boolean;
+}): boolean {
+  const narrow = useNarrowScreen();
+  const placement = useSectionPlacement((s) => s.placement);
+  const railCollapsed = useSectionPlacement((s) => s.railCollapsed);
+  const showSections = useSectionPlacement((s) => s.showSections);
+  const clearSections = useSectionPlacement((s) => s.clearSections);
+  // Two bars on screen: when the newer one leaves and empties the menu, the one still here hands its sections in again.
+  const menuEmpty = useSectionPlacement((s) => s.sections === null);
+  const inSidebar = allowed && !narrow && !railCollapsed && placement === 'sidebar' && tabs.length > 0;
+  const owner = useRef(Symbol('section-bar'));
+  const names = tabs.map((tab) => `${tab.key}\u0000${tab.href}\u0000${tab.label}`).join('\u0001');
+  useLayoutEffect(() => {
+    const me = owner.current;
+    if (!inSidebar) {
+      clearSections(me);
+      return;
+    }
+    showSections({ owner: me, label, tabs, active });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inSidebar, label, names, active, menuEmpty, showSections, clearSections]);
+  useEffect(() => {
+    const me = owner.current;
+    return () => clearSections(me);
+  }, [clearSections]);
+  return inSidebar;
+}
+
+export function WorkspaceSectionBar({ label, tabs, active, tools, sidebar = true }: {
   /** The bar's name for screen readers ("أقسام المبيعات"). */
   label: string;
   tabs: readonly WorkspaceTab[];
   active: string | undefined;
   /** The workspace's tools at the end of the row (Sales: the Tools menu). */
   tools?: ReactNode;
+  /** False keeps the bar on the page even when the person lists sections in the side menu. */
+  sidebar?: boolean;
 }) {
   const language = useStandardLanguage();
   const text = TEXT[language];
   const narrow = useNarrowScreen();
+  const inSidebar = useSectionsInSidebar({ label, tabs, active, allowed: sidebar });
   const navigate = useNavigate();
   const [moreOpen, setMoreOpen] = useState(false);
   const [layout, setLayout] = useState<{ key: string; slots: number; tight: boolean; squeeze?: boolean; tightFailed?: boolean; moreIcon?: boolean } | null>(null);
@@ -207,6 +249,15 @@ export function WorkspaceSectionBar({ label, tabs, active, tools }: {
     setMoreOpen(false);
     navigate(href);
   };
+
+  // Sections listed in the side menu: the page keeps only the workspace's tools, at the end of a row of their own.
+  if (inSidebar) {
+    return tools ? (
+      <div className="shell-tabs shell-tabs--computer shell-tabs--tools-only" dir={standardDirection(language)}>
+        <div className="shell-tabs__tools">{tools}</div>
+      </div>
+    ) : null;
+  }
 
   return (
     <div

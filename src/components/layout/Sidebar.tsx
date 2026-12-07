@@ -1,5 +1,5 @@
 import { appLocalStorage } from '../../lib/isolation/storage';
-import { NavLink, useNavigate, useLocation } from 'react-router-dom';
+import { Link, NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
   Home,
@@ -45,8 +45,9 @@ import {
   MessageSquare,
   Sparkles,
   ScrollText,
+  ListTree,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useAppStore } from '@/stores/appStore';
 import { hasPermission, canAccessPage, isModelSidebarHidden } from '@/lib/permissions';
 import { CUSTOM_PAGES } from '@/lib/customPages';
@@ -56,6 +57,7 @@ import type { LucideProps } from 'lucide-react';
 import { useAccessStore } from '@/lib/access/useAccess';
 import { useSettingsGroups } from '@/pages/Settings/useSettingsGroups';
 import { isPortalAccount } from '@/lib/propertyManagement/portalAccount';
+import { sectionsUnder, useSectionPlacement, useSidebarMenus, type MenuFold } from './sectionPlacement';
 
 const ICON_MAP: Record<string, ComponentType<LucideProps>> = {
   users: Users,
@@ -135,6 +137,30 @@ export default function Sidebar({ mobileOpen = false, onMobileClose }: SidebarPr
     return appLocalStorage.getItem('sidebar_collapsed') === 'true';
   });
   const isAr = language === 'ar';
+  // «الأقسام في القائمة»: the open workspace's sections are listed under its row instead of a bar on the page.
+  const placement = useSectionPlacement((s) => s.placement);
+  const setPlacement = useSectionPlacement((s) => s.setPlacement);
+  const openSections = useSectionPlacement((s) => s.sections);
+  const sectionsInMenu = placement === 'sidebar';
+  const placementLabel = isAr ? 'عرض أقسام مساحة العمل في القائمة' : 'Show workspace sections in the menu';
+  // A long list never hides a section (P6.3): when a workspace's sections appear, its row is scrolled to the top of the
+  // menu so the whole list shows beneath it; when only the open section changes, that section is kept in view.
+  const navRef = useRef<HTMLElement>(null);
+  const openLabel = openSections?.label ?? '';
+  const openActive = openSections?.active ?? '';
+  useEffect(() => {
+    if (!openLabel) return;
+    navRef.current?.querySelector<HTMLElement>('[data-sidebar-host]')?.scrollIntoView?.({ block: 'start' });
+  }, [openLabel]);
+  useEffect(() => {
+    if (!openLabel) return;
+    navRef.current?.querySelector<HTMLElement>('[data-sidebar-section][aria-current="page"]')?.scrollIntoView?.({ block: 'nearest' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openActive]);
+
+  // The workspace section bars read the rail state too: a folded rail keeps sections on the page (sectionPlacement.ts).
+  const shareRail = useSectionPlacement((s) => s.setRailCollapsed);
+  useLayoutEffect(() => { shareRail(railCollapsed); }, [railCollapsed, shareRail]);
 
   // Sync the rail-collapsed state to <html> so CSS can resize the sidebar
   // and main-content margin together, and persist across reloads.
@@ -209,6 +235,80 @@ export default function Sidebar({ mobileOpen = false, onMobileClose }: SidebarPr
     }))
     .filter((g) => g.models.length > 0);
 
+  const visiblePages = CUSTOM_PAGES.filter((pg) => !pg.hidden_from_sidebar && !pg.archived && canPage(pg.id)
+    // "My portal" is for the outside people a portal was opened to, not for staff or owners.
+    && (pg.id !== 'property_portal' || isPortalAccount(accessMe)));
+  // The row the open workspace's sections are listed under: the most specific visible row they all live under. When
+  // no visible row holds them, they are listed on their own after Home, so a section is never out of reach.
+  const sectionHost = openSections
+    ? visiblePages.slice().sort((a, b) => b.route.length - a.route.length).find((pg) => sectionsUnder(openSections, pg.route))?.id
+    : undefined;
+
+  // Workspace folds (sectionPlacement.ts): each workspace row opens and closes its own list, several can be open, and
+  // one closes only when its row is clicked again. Entering a workspace opens its fold; its list is remembered so the
+  // fold still shows it while the person works elsewhere.
+  const loadMenus = useSidebarMenus((s) => s.loadFor);
+  const openFolds = useSidebarMenus((s) => s.open);
+  const rememberedFolds = useSidebarMenus((s) => s.remembered);
+  const toggleFold = useSidebarMenus((s) => s.toggle);
+  const rememberFold = useSidebarMenus((s) => s.remember);
+  const enteredHost = useRef<string | undefined>(undefined);
+  // A different person on this browser starts from their own folds: the current workspace's fold opens again for them,
+  // and the list on screen (still the previous person's) is not saved under their name.
+  const foldsPerson = useRef<string | null | undefined>(undefined);
+  const skipRemember = useRef(false);
+  useLayoutEffect(() => {
+    const person = currentUserId ?? null;
+    if (foldsPerson.current !== undefined && foldsPerson.current !== person) {
+      enteredHost.current = undefined;
+      skipRemember.current = true;
+    }
+    foldsPerson.current = person;
+    loadMenus(person);
+  }, [currentUserId, loadMenus]);
+  useEffect(() => {
+    if (skipRemember.current) {
+      skipRemember.current = false;
+      return;
+    }
+    if (openSections && sectionHost) rememberFold(sectionHost, { label: openSections.label, tabs: openSections.tabs });
+  }, [openSections, sectionHost, rememberFold]);
+  useLayoutEffect(() => {
+    if (sectionHost && sectionHost !== enteredHost.current) toggleFold(sectionHost, true);
+    enteredHost.current = sectionHost;
+  }, [sectionHost, toggleFold]);
+  const foldsShown = sectionsInMenu && !railCollapsed;
+  const foldOf = (rowId: string): (MenuFold & { active?: string }) | undefined => {
+    if (!foldsShown) return undefined;
+    if (openSections && sectionHost === rowId) return openSections;
+    return rememberedFolds[rowId];
+  };
+
+  const renderSections = (sections: MenuFold & { active?: string }, nested = true) => (
+    <ul
+      className={`space-y-0.5 mt-0.5 ${nested ? 'ms-5 ps-3 border-s border-sand/20' : ''}`}
+      aria-label={sections.label}
+    >
+      {sections.tabs.map((tab) => {
+        const current = tab.key === sections.active;
+        const Icon = tab.icon;
+        return (
+          <li key={tab.key}>
+            <Link
+              to={tab.href}
+              data-sidebar-section=""
+              className={`nav-item nav-item--section text-sm ${current ? 'active' : ''}`}
+              aria-current={current ? 'page' : undefined}
+            >
+              {Icon ? <Icon size={16} aria-hidden="true" /> : <span className="w-4 shrink-0" aria-hidden="true" />}
+              <span>{tab.label}</span>
+            </Link>
+          </li>
+        );
+      })}
+    </ul>
+  );
+
   const toggleGroup = (groupId: string) => {
     setExpanded((prev) => ({ ...prev, [groupId]: !prev[groupId] }));
   };
@@ -238,6 +338,23 @@ export default function Sidebar({ mobileOpen = false, onMobileClose }: SidebarPr
               >
                 <X size={18} />
               </button>
+            )}
+            {/* Hidden on the folded rail, where sections stay on the page anyway (sectionPlacement.ts). */}
+            {!railCollapsed && (
+            <button
+              type="button"
+              onClick={() => setPlacement(sectionsInMenu ? 'page' : 'sidebar')}
+              className={`hidden md:flex w-10 h-10 items-center justify-center rounded-xl border transition-colors ${
+                sectionsInMenu
+                  ? 'bg-[var(--standard-sand,#E8D9C0)] border-copper text-copper'
+                  : 'border-transparent text-charcoal/60 hover:bg-cream hover:text-charcoal'
+              }`}
+              aria-pressed={sectionsInMenu}
+              aria-label={placementLabel}
+              title={placementLabel}
+            >
+              <ListTree size={18} aria-hidden="true" />
+            </button>
             )}
             <button
               onClick={toggleRail}
@@ -270,7 +387,7 @@ export default function Sidebar({ mobileOpen = false, onMobileClose }: SidebarPr
             the Sales ⇄ Marketing switcher that sat here is gone. */}
 
         {/* Navigation */}
-        <nav className="flex-1 px-3 space-y-0.5 overflow-y-auto">
+        <nav ref={navRef} className="flex-1 px-3 space-y-0.5 overflow-y-auto">
           {/* Home */}
           <NavLink
             to="/"
@@ -313,21 +430,54 @@ export default function Sidebar({ mobileOpen = false, onMobileClose }: SidebarPr
               profile in Settings → Profiles. Entries flagged
               `hidden_from_sidebar` keep their route + access rules but get no
               nav link. */}
-          {CUSTOM_PAGES.filter((pg) => !pg.hidden_from_sidebar && !pg.archived && canPage(pg.id)
-            // "My portal" is for the outside people a portal was opened to, not for staff or owners.
-            && (pg.id !== 'property_portal' || isPortalAccount(accessMe))).map((pg) => {
+          {openSections && !sectionHost && (
+            <div data-sidebar-host="">
+              <div className="pt-3 pb-1 px-3 text-sm font-bold text-copper" aria-hidden="true">{openSections.label}</div>
+              {renderSections(openSections, false)}
+            </div>
+          )}
+
+          {visiblePages.map((pg) => {
             const Icon = pg.icon;
             const label = isAr ? pg.label_ar : pg.label_en;
+            const fold = foldOf(pg.id);
+            const foldOpen = Boolean(fold) && openFolds.includes(pg.id);
             return (
-              <NavLink
-                key={pg.id}
-                to={pg.route}
-                className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
-                title={railCollapsed ? label : undefined}
-              >
-                <Icon size={20} />
-                {!railCollapsed && <span>{label}</span>}
-              </NavLink>
+              <div key={pg.id} data-sidebar-host={openSections && sectionHost === pg.id ? '' : undefined}>
+                <NavLink
+                  to={pg.route}
+                  // While its sections are listed under it, the open section carries the fill and the workspace row
+                  // is only bold, so parent and child read apart.
+                  className={({ isActive }) => `nav-item ${isActive ? (foldOpen && sectionHost === pg.id ? 'nav-item--parent' : 'active') : ''}`}
+                  title={railCollapsed ? label : undefined}
+                  aria-expanded={fold ? foldOpen : undefined}
+                  onClick={fold ? (event) => {
+                    // Cmd/Ctrl/Shift-click opens the workspace in a new tab or window, as any link does.
+                    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                    // An open fold closes and stays where the person is. A closed one opens; it also goes to the
+                    // workspace only when the person is elsewhere, so reopening their own workspace keeps their page.
+                    if (foldOpen || sectionHost === pg.id) event.preventDefault();
+                    toggleFold(pg.id, !foldOpen);
+                  } : undefined}
+                  onKeyDown={fold ? (event) => {
+                    // Space opens and closes the fold, as Enter does (A2).
+                    if (event.key !== ' ') return;
+                    event.preventDefault();
+                    event.currentTarget.click();
+                  } : undefined}
+                >
+                  <Icon size={20} />
+                  {!railCollapsed && <span className="flex-1">{label}</span>}
+                  {fold && (
+                    <ChevronDown
+                      size={16}
+                      aria-hidden="true"
+                      className={`shrink-0 transition-transform ${foldOpen ? '' : '-rotate-90 rtl:rotate-90'}`}
+                    />
+                  )}
+                </NavLink>
+                {fold && foldOpen && renderSections(fold)}
+              </div>
             );
           })}
 

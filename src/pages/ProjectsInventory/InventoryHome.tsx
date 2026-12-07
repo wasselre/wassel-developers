@@ -8,6 +8,7 @@ import { standardDirection, useStandardLanguage } from "@/components/ui/standard
 import { PageTop } from "@/components/ui/standard/PageTop";
 import { useNarrowScreen } from "@/components/ui/standard/responsive";
 import { ScreenState, type ScreenStatus } from "@/components/ui/standard/States";
+import { useSectionsInSidebar } from "@/components/layout/WorkspaceFrame";
 import { Tabs } from "@/components/ui/standard/Tabs";
 import { useAppStore } from "@/stores/appStore";
 import { useCanAccessPage, useApplyViewScope, usePermission } from "@/hooks/usePermission";
@@ -123,6 +124,15 @@ export default function InventoryHome() {
   ];
   const allowed = tabs.filter((s) => s.allowed);
   const active = allowed.some((s) => s.key === section) ? (section as SectionKey) : allowed[0]?.key;
+
+  // Sections listed in the side menu (sectionPlacement.ts): they go under «المشاريع والمخزون» there and the open section
+  // fills the page with no tab row.
+  const sectionsInMenu = useSectionsInSidebar({
+    label: t.sections,
+    tabs: allowed.map((s) => ({ key: s.key, label: t.tabs[s.key], href: `/projects-inventory/${s.key}${projectId ? `?project=${encodeURIComponent(projectId)}` : ""}` })),
+    active,
+    allowed: true,
+  });
 
   const nav: InventoryNav = {
     jump: (tab, status, project) => {
@@ -352,14 +362,16 @@ export default function InventoryHome() {
   return (
     <TaskPageBoundary>
     <div className="inventory-home" dir={standardDirection(language)}>
-      <PageTop title={t.title} subtitle={t.subtitle} action={mainAction} phone={narrow} />
+      {/* Sections in the side menu: the open section names the page, as on the workspace frame (F2). */}
+      <PageTop title={sectionsInMenu && active ? t.tabs[active] : t.title} subtitle={sectionsInMenu ? undefined : t.subtitle} action={mainAction} phone={narrow} />
       <ScreenState
         status={pageStatus}
         loading={{ variant: "list", label: t.loading }}
         failed={{ message: t.failed, onRetry: refresh }}
         noAccess={{ message: t.noAccess }}
       >
-        {active && (
+        {active && sectionsInMenu && body(active)}
+        {active && !sectionsInMenu && (
           <Tabs
             label={t.sections}
             selectedKey={active}

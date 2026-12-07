@@ -652,6 +652,7 @@ async function checkPmContractRequests(page,origin,width,lang){
  await record('cr-4','CR-0004');await checkBasics(page,label+'-declined',width,0);
  await task().getByText(/SYNTHETIC: the owner chose another office/).first().waitFor();
  await visit('&pm-agreements-x-requesting=new');await task().getByRole('button',{name:t('Issue contract and send to Legal','إصدار العقد وإرساله للشؤون القانونية'),exact:true}).first().waitFor();await checkBasics(page,label+'-new',width,1);
+ {const tint=await page.evaluate(()=>{const bg=el=>getComputedStyle(el).backgroundColor;const box=sel=>document.querySelector(sel)?.closest('[data-field-holder]')?.querySelector('.standard-field__box,.standard-picker-trigger');const name=box('#cr-owner-name'),mail=box('#cr-owner-email');return name&&mail?[bg(name),bg(mail)]:null;});if(!tint||tint[0]===tint[1])throw new Error(label+': the required owner name is not tinted apart from the optional email '+JSON.stringify(tint));}
  // The redesigned form (owner brief 6 Dec 2026): Send lists what is missing in a pop-up and jumps to the box; no asterisks.
  if(await task().locator('.standard-field__label :text-is("*"), label:has-text("*")').count())throw new Error(label+': the new-request form still marks required boxes with an asterisk');
  await task().getByRole('button',{name:t('Issue contract and send to Legal','إصدار العقد وإرساله للشؤون القانونية'),exact:true}).first().click();
@@ -669,7 +670,9 @@ async function checkPmContractRequests(page,origin,width,lang){
  await overlay().getByRole('option',{name:new RegExp(t('Al Malqa','حي الملقا'))}).click();await overlay().getByText(/24\.81\d+, 46\.61\d+/).first().waitFor();await checkBasics(page,label+'-map',width,2);
  await overlay().getByRole('button',{name:t('Use this location','استخدام هذا الموقع'),exact:true}).click();await overlay().waitFor({state:'hidden'});
  await task().getByRole('button',{name:t('Move the pin','تغيير الدبوس'),exact:true}).waitFor();
- await task().getByRole('radio',{name:t('Unit details','تفاصيل الوحدات'),exact:true}).waitFor();
+ await task().getByRole('radio',{name:t('Units on file (renewal)','وحدات مسجّلة (تجديد)'),exact:true}).waitFor();if(await task().getByRole('radio',{name:t('Unit details','تفاصيل الوحدات'),exact:true}).count())throw new Error(label+': a new request still offers unit details (owner decision 7 Dec 2026: counts or units on file)');
+ if(await task().getByRole('textbox',{name:t('To m²','إلى م²'),exact:true}).count())throw new Error(label+': the area is still a from–to pair');
+
  for(const status of ['loading','empty','failed','no-access']){await visit('&status='+status);if(status==='loading')await page.locator('.standard-loading').first().waitFor();if(status==='failed')await page.getByRole('button',{name:t('Try again','إعادة المحاولة'),exact:true}).first().waitFor();await checkBasics(page,label+'-'+status,width,status==='empty'?1:0);}
  await record('cr-2','CR-0002','&negotiate=no');await checkBasics(page,label+'-property-manager',width,0);
  if(await page.getByRole('button',{name:t('Upload the signed copy','رفع العقد الموقّع'),exact:true}).count())throw new Error(label+': the Property manager was offered the signed upload');

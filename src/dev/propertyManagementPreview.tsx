@@ -24,6 +24,8 @@ import { PmPapersContext, type PmPapersApi } from '@/pages/PropertyManagement/pa
 import type { PmPaper } from '@/lib/files/reach';
 import { previewPlaceAt, previewPlaces } from './screens/property/placesFixture';
 import { contractRequestFixture } from './screens/property/contractRequestFixture';
+// Real Saudi geography (docs/geography.md) for building locations, not the six sample districts; ?geo=sample for those.
+(window as unknown as { pmRealGeography?: boolean }).pmRealGeography = new URLSearchParams(window.location.search).get('geo') !== 'sample';
 import '@/index.css';
 
 const params = new URLSearchParams(window.location.search);

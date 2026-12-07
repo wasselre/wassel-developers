@@ -15,6 +15,7 @@ import {Button} from '@/components/ui/standard/Button';
 import {StatusChip} from '@/components/ui/standard/Chips';
 import {Num} from '@/components/ui/standard/Num';
 import {DataList} from '@/components/ui/standard/DataList';
+import {EmptyLine} from '@/components/ui/standard/EmptyLine';
 import {RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';
 import {ScreenState} from '@/components/ui/standard/States';
 import {useListState} from '@/components/ui/standard/useListState';
@@ -47,7 +48,7 @@ export function TodayAgreementsWaiting({reloadKey=0,always=false}:{reloadKey?:nu
 }
 
 function AgreementsWaitingCard({reloadKey,always}:{reloadKey:number;always:boolean}){
- const {t,isAr,language}=usePmText(),open=usePlaceOpen(),manage=useHas('property','pm.agreements.manage'),state=useListState('pm-today-agreements',{});
+ const {t,isAr,language}=usePmText(),open=usePlaceOpen(),manage=useHas('property','pm.agreements.manage'),state=useListState('pm-today-agreements',{pageSize:5});
  const read=usePmLoad(api=>api.agreements({}),[reloadKey]);
  usePlaceChange(()=>{void read.reload();});
  const rows=agreementsWaiting(read.data?.agreements),pendingCreate=pmPendingDraftKeys('receipt:agreement-editor:create').length>0;
@@ -58,12 +59,13 @@ function AgreementsWaitingCard({reloadKey,always}:{reloadKey:number;always:boole
   {read.error&&read.data&&<RevealedFailureBanner placement="in-place" message={read.error+t(' آخر قراءة ظاهرة.',' The last read is shown.')} attempt={1} onRetry={read.retry}/>}
   {pendingCreate&&<Button tone="secondary" onClick={()=>open('pm-agreements-x-adding','new')}>{t('التحقق من مسودة الاتفاقية السابقة','Check the earlier agreement draft')}</Button>}
   <ScreenState status={read.data?'ready':read.error?'failed':'loading'} loading={{variant:'list'}} failed={{message:read.error,onRetry:read.retry}}>
-   <DataList<AgreementRow> rows={rows} limit={state.limit} onLimitChange={state.setLimit} sort={state.sort} onSortChange={state.setSort} resetKey="waiting"
-    onOpen={row=>open('pm-agreements-x-record',row.id)} empty={{text:t('لا اتفاقيات بانتظار الاعتماد.','No agreements are waiting for approval.')}}
+   {rows.length?<DataList<AgreementRow> rows={rows} pageSize={5} autoMore={false} limit={state.limit} onLimitChange={state.setLimit} sort={state.sort} onSortChange={state.setSort} resetKey="waiting"
+    onOpen={row=>open('pm-agreements-x-record',row.id)}
     columns={[{key:'number',label:t('الاتفاقية','Agreement'),kind:'text',primary:true,phone:'title'},
      {key:'owner',label:t('المالك','Owner'),kind:'text',phone:'fact',value:row=>(row.owner as Row|null)?.name??'—'},
      {key:'waiting',label:t('ينتظر','Waiting for'),kind:'status',phone:'chip',value:row=>({label:row.status==='draft'?word(AGREEMENT_STATUS,'draft',isAr):t('شروط بانتظار الاعتماد','Terms waiting for approval'),tone:'sand'})},
      {key:'starts_on',label:t('تبدأ','Starts'),kind:'date',phone:false,render:row=>row.starts_on?pmDay(row.starts_on,language):'—'}]}/>
+    :<EmptyLine message={t('لا اتفاقيات بانتظار الاعتماد','No agreements are waiting for approval')}/>}
   </ScreenState>
  </PmCard>;
 }

@@ -95,6 +95,28 @@ async function ready(page) {
   await page.waitForFunction(() => ![...document.querySelectorAll('.standard-screen-state')].some((s) => s.getAttribute('data-status') === 'loading'), null, { timeout: 10000 });
 }
 
+/**
+ * How many «كما في» (the time of Today's own read, which only Today's feed has) the page shows: beside the refresh on a
+ * computer, inside Today's ⓘ on a phone (P13.S9.2, the header keeps the title, ⓘ, refresh and views). `wait` waits for one.
+ */
+async function todayAsOf(page, width, lang, wait = false) {
+  const t = (en, ar) => (lang === 'ar' ? ar : en), text = (scope) => scope.getByText(t('As of', 'كما في'), { exact: false });
+  if (!isPhone(width)) {
+    if (wait) await text(page).first().waitFor();
+    return text(page).count();
+  }
+  const help = page.getByRole('button', { name: t('About Today', 'شرح اليوم'), exact: true });
+  if (!(await help.count())) return 0;
+  await help.first().click();
+  const sheet = page.getByRole('dialog', { name: t('Today', 'اليوم'), exact: true });
+  await sheet.waitFor();
+  if (wait) await text(sheet).first().waitFor();
+  const shown = await text(sheet).count();
+  await page.keyboard.press('Escape');
+  await sheet.waitFor({ state: 'hidden' });
+  return shown;
+}
+
 const here = (page) => page.evaluate(() => window.location.pathname + window.location.search + window.location.hash);
 async function expectAddress(page, label, test, description) {
   await page.waitForFunction((source) => new RegExp(source).test(window.location.pathname + window.location.search + window.location.hash), test.source, { timeout: 5000 })
@@ -404,7 +426,7 @@ async function checkAccess(page, origin, width, lang) {
   const TODAY_ONLY = 'places=1&deny=pm.agreements.view,pm.requests.view';
   await open(page, origin, width, lang, PM + 'today', TODAY_ONLY);
   await expectAddress(page, label, /^\/property-management\/today/, 'Today for a Today-only role');
-  await page.getByText(t('As of', 'كما في'), { exact: false }).first().waitFor();
+  if (!(await todayAsOf(page, width, lang, true))) throw new Error(`${label}: Today's read time is missing for a Today-only role`);
   for (const title of [t('Agreements waiting for approval', 'اتفاقيات بانتظار الاعتماد'), t('Contract requests', 'طلبات التعاقد')]) {
     if (await page.getByRole('heading', { name: title, exact: true }).count()) throw new Error(`${label}: «${title}» shows for a Today-only role`);
   }
@@ -434,7 +456,7 @@ async function checkAccess(page, origin, width, lang) {
   await expectAddress(page, label, /^\/property-management\/today/, 'Today for a requests-only role');
   await card(page, t('Contract requests', 'طلبات التعاقد')).waitFor();
   if (await page.getByRole('heading', { name: t('Agreements waiting for approval', 'اتفاقيات بانتظار الاعتماد'), exact: true }).count()) throw new Error(`${label}: the agreements card shows for a requests-only role`);
-  if (await page.getByText(t('As of', 'كما في'), { exact: false }).count()) throw new Error(`${label}: Today's feed shows without pm.today.view`);
+  if (await todayAsOf(page, width, lang)) throw new Error(`${label}: Today's feed shows without pm.today.view`);
   if (JSON.stringify((await barPlaces(page)).map(([href]) => href)) !== JSON.stringify([PM + 'today'])) throw new Error(`${label}: a requests-only role sees more than Today`);
   await checkBasics(page, `${label}-requests`, width);
 
@@ -456,7 +478,7 @@ async function checkAccess(page, origin, width, lang) {
   await expectAddress(page, label, /^\/property-management\/today/, 'Today for the contracts officer');
   await card(page, t('Agreements waiting for approval', 'اتفاقيات بانتظار الاعتماد')).waitFor();
   await card(page, t('Contract requests', 'طلبات التعاقد')).waitFor();
-  if (await page.getByText(t('As of', 'كما في'), { exact: false }).count()) throw new Error(`${label}: Today's feed shows without pm.today.view`);
+  if (await todayAsOf(page, width, lang)) throw new Error(`${label}: Today's feed shows without pm.today.view`);
   if (await page.locator('.standard-screen-state[data-status="failed"]').count()) throw new Error(`${label}: Today shows a failed read for the contracts officer`);
   await checkBasics(page, `${label}-officer`, width);
   console.log(`ok PM-PLACES-ACCESS ${label}`);

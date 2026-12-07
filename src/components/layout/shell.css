@@ -75,14 +75,41 @@
 }
 
 /*
- * Computer: every section visible, wrapping to a second line, never a sideways scroll (P6.2, P6.3). The open section is
- * a sand fill with a 12 px corner (B1.3 selected fills, B3.3), as on a phone and as the side menu marks its workspace
- * (F1): this bar is the workspace's navigation, so it never takes the underline of the tabs that switch views of one
- * thing inside a page (P6.4, standard Tabs).
+ * Computer: ONE row, never two and never a sideways scroll (P13.F2). The sections that fit show in order; the rest go
+ * in one «المزيد» at the row's end (WorkspaceFrame.tsx measures it), and the open section is never behind it. The open
+ * section is a sand fill with a 12 px corner (B1.3 selected fills, B3.3), as on a phone and as the side menu marks its
+ * workspace (F1): this bar is the workspace's navigation, so it never takes the underline of the tabs that switch views
+ * of one thing inside a page (P6.4, standard Tabs).
+ *
+ * The frame above a page is at most 170 px at 1366 × 900 (P13.F1). On a computer the bar sits flush under the 56 px top
+ * bar, with 8 px under it before the page header and 16 px under the header: 56 + 40 + 8 + 44 + 16 = 164.
  */
 .shell-tabs--computer .shell-tabs__list {
-  flex-wrap: wrap;
-  gap: var(--standard-space-4) var(--standard-space-8);
+  flex-wrap: nowrap;
+  gap: var(--standard-space-8);
+}
+
+.shell-frame > .shell-tabs--computer {
+  margin-bottom: var(--standard-space-8);
+}
+
+/* Flush: the page's own top padding goes while a workspace frame's bar is there, so the bar meets the top bar. With the
+   sections in the side menu, a workspace's tools alone (Sales) keep that row, flush too (it was 218 px above Sales'
+   content). Only the frame's own bar: Marketing draws the same bar as a strip under its own header (.mw-links). */
+main:has(.shell-frame > .shell-tabs--computer),
+.app-sales-workspace:has(.shell-frame > .shell-tabs--computer) {
+  padding-top: 0;
+}
+
+.shell-tabs--computer .shell-tabs__more {
+  flex: 0 0 auto;
+  min-height: var(--standard-tap-computer);
+  padding: 0 var(--standard-space-12);
+  border-radius: var(--standard-radius-12);
+}
+
+.shell-tabs--computer .shell-tabs__more:hover {
+  color: var(--standard-shade);
 }
 
 .shell-tabs--computer .shell-tabs__tab {
@@ -102,6 +129,8 @@
 
 .shell-tabs--computer .shell-tabs__tools :is(button, a) {
   min-height: var(--standard-tap-computer);
+  /* The Sales Tools button's own 10 px padding made it, and the bar, 42 px (P13.F1). */
+  padding-block: 0;
 }
 
 /* Phone: a segmented control of at most three plus «المزيد» (P6.1); nothing scrolls or is cut (P6.3). */
@@ -208,6 +237,11 @@
 }
 
 /* The open section is in the «المزيد» sheet: the button carries the mark (the order of the tabs never changes). */
+.shell-tabs--computer .shell-tabs__more--current {
+  background: var(--standard-sand);
+  color: var(--standard-shade);
+}
+
 .shell-tabs--phone .shell-tabs__more--current {
   background: var(--standard-sand);
   box-shadow: inset 0 0 0 1.5px var(--standard-earth);
@@ -256,8 +290,9 @@
 }
 
 .shell-bar--computer .shell-bar__row {
-  min-height: 64px;
-  padding: var(--standard-space-12) var(--standard-space-32);
+  /* P13.F1: 56 px, its 40 px buttons with 8 px above and below. */
+  min-height: 56px;
+  padding: var(--standard-space-8) var(--standard-space-32);
 }
 
 .shell-bar--phone .shell-bar__row {
@@ -355,6 +390,11 @@
 
 .shell-bar--computer .shell-bar__tools select {
   min-height: var(--standard-tap-computer);
+}
+
+/* P13.F1: the 40 px dropdown reaches over its pill's 1.5 px border, so the pill stays 40 px and the bar 56 (it was 58). */
+.shell-bar--computer .shell-bar__tools .pill:has(> select) > select {
+  margin-block: -1.5px;
 }
 
 .shell-bar--phone :is(.shell-bar__tools, .shell-bar__notices) :is(button, a, .pill) {
@@ -527,6 +567,11 @@
 
 .shell-frame .standard-page-top--phone h1 {
   font-size: var(--standard-text-24);
+}
+
+/* P13.F1: on a computer 16 px under the page header, so the frame is 164 px (see the section bar above). */
+.shell-frame .standard-page-top:not(.standard-page-top--phone) {
+  margin-bottom: var(--standard-space-16);
 }
 
 /* B2.1: English titles are Tajawal too. The older look's `.app-sales[dir=ltr] h1, h2` (sales.css) sets Arial; inside a

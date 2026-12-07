@@ -9,10 +9,13 @@
  *     shows a 14 px breadcrumb instead on a computer; an older page keeps its title in the bar;
  *   - the phone bar is 56 px with the menu (or back, on a record page, named for where it goes) and at most two icons;
  *     sign out and language are not in it but in the account sheet, which works;
- *   - the section bar never scrolls sideways: every tab shows on a computer, at most three plus «المزيد» on a phone,
- *     the open one always shown and marked, a sand fill on a computer too (never an underline), and on a phone in
- *     the last visible slot when it comes later in the order; «المزيد» opens the rest and a pick opens that section
- *     and takes that slot;
+ *   - the section bar never scrolls sideways: on a computer ONE row of names, the rest in «المزيد» only when the next
+ *     one would not fit (P13.F2; it used to show every tab, wrapping); at most three plus «المزيد» on a phone; the open
+ *     one always shown and marked, a sand fill on a computer too (never an underline), and in the last visible slot
+ *     when it comes later in the order; «المزيد» opens the rest and a pick opens that section and takes that slot;
+ *   - at 1366 × 900 the frame above a workspace page is at most 170 px (P13.F1): the 56 px top bar, the section bar
+ *     flush under it, 8 px, the page header and 16 px; also with the sections in the side menu (Sales keeps its tools
+ *     row there, flush too);
  *   - at 320, 350 and 360 px a long Sales section opened from «المزيد» sits beside «عملي», never alone (ST-BW-6);
  *   - at 320 px Finance's «Exports & reconcile» open keeps every name on two lines at most and the bar at 44 px
  *     (SP-UI-1), with «اليوم» still on screen beside it (SP-BW-2);
@@ -395,8 +398,9 @@ async function checkScreen(browser, { screen, framed, record, tabs, active, back
     } else if (computerBack ? facts.back !== back[lang] : record && facts.back) {
       // D1-BW-3: a computer shows the bar's back only when it goes off the trail.
       throw new Error(`${label}: the computer bar's back is ${JSON.stringify(facts.back)}, expected ${computerBack ? back[lang] : 'none (the breadcrumb leads back)'}`);
-    } else if (facts.rowHeight > 72) {
-      throw new Error(`${label}: computer bar ${facts.rowHeight}px tall, one row expected`);
+    } else if (facts.rowHeight > 56.5) {
+      // P13.F1: the computer top bar is one row of 56 px (it was 64; this check allowed 72).
+      throw new Error(`${label}: computer bar ${facts.rowHeight}px tall, one row of 56 px expected (P13.F1)`);
     }
     if (missing) {
       const words = await page.locator('main').textContent();
@@ -459,7 +463,7 @@ async function checkScreen(browser, { screen, framed, record, tabs, active, back
     await nothingCut(page, '.shell-bar__row, .shell-tabs', label);
 
     if (tabs) {
-      const bar = await page.evaluate(() => {
+      const bar = await page.evaluate((phone) => {
         const list = document.querySelector('.shell-tabs__list');
         const shown = [...document.querySelectorAll('.shell-tabs__tab')];
         const listRect = list.getBoundingClientRect();
@@ -473,7 +477,7 @@ async function checkScreen(browser, { screen, framed, record, tabs, active, back
         const lastText = shown[shown.length - 1]?.textContent?.trim();
         const swapped = names.indexOf(lastText) > shown.length - 1;
         const nextName = names[swapped ? shown.length - 1 : shown.length];
-        if (more && shown.length < 3 && nextName) {
+        if (more && nextName && (!phone || shown.length < 3)) {
           const frame = document.querySelector('.shell-tabs');
           frame.classList.add('shell-tabs--measuring');
           const probe = list.lastElementChild.cloneNode(true);
@@ -510,8 +514,9 @@ async function checkScreen(browser, { screen, framed, record, tabs, active, back
           ellipsis: shown.filter((tab) => { const span = tab.querySelector('span'); return span && span.scrollWidth > span.clientWidth + 1; }).map((tab) => tab.textContent),
           more: Boolean(more),
           nextWouldFit,
+          rows: new Set(shown.map((tab) => Math.round(tab.getBoundingClientRect().top))).size,
         };
-      });
+      }, phone);
       if (bar.scroll > 1) throw new Error(`${label}: the section bar scrolls sideways by ${bar.scroll}px (P6.2/P6.3)`);
       if (bar.outside.length) throw new Error(`${label}: tabs outside the bar: ${bar.outside.join(', ')}`);
       if (bar.ellipsis.length) throw new Error(`${label}: tab names cut: ${bar.ellipsis.join(', ')}`);
@@ -532,8 +537,14 @@ async function checkScreen(browser, { screen, framed, record, tabs, active, back
         if (screen === 'simple' && (bar.shown !== 3 || bar.more)) throw new Error(`${label}: the simple view shows ${bar.shown} tabs${bar.more ? ' and «المزيد»' : ''}, expected all 3`);
         if (bar.nextWouldFit) throw new Error(`${label}: ${bar.shown} tabs shown but one more fits beside «المزيد»`);
       } else {
-        if (bar.shown !== tabs) throw new Error(`${label}: ${bar.shown} of ${tabs} tabs shown on a computer (P6.2)`);
-        if (bar.more) throw new Error(`${label}: «المزيد» on a computer`);
+        // P13.F2 (owner, 7 Dec 2026) replaced P6.2's "every tab, wrapping": one row; «المزيد» exactly when some are
+        // behind it, and only when the next one would not have fit beside it.
+        if (bar.rows !== 1) throw new Error(`${label}: the section bar takes ${bar.rows} rows on a computer, one expected (P13.F2)`);
+        if (tabs > bar.shown !== bar.more) throw new Error(`${label}: «المزيد» ${bar.more ? 'shown' : 'missing'} for ${tabs} sections and ${bar.shown} shown (P13.F2)`);
+        if (bar.nextWouldFit) throw new Error(`${label}: ${bar.shown} tabs shown but one more fits beside «المزيد» (P13.F2)`);
+        // Property management's eight places fit the row in both languages (coordinator, 7 Dec 2026).
+        if (screen === 'property' && bar.shown !== tabs) throw new Error(`${label}: ${bar.shown} of Property management's ${tabs} places on the row`);
+        if (width === 1366 && height === 900) await frameHeight(page, screen, label);
       }
     }
     await close(opened, label);
@@ -545,6 +556,48 @@ async function checkScreen(browser, { screen, framed, record, tabs, active, back
 }
 
 /** DB-UI-1, DB-UI-6: Property management's Today under the frame's one title. */
+/**
+ * P13.F1: at 1366 × 900 the frame above a workspace page's content is at most 170 px: the 56 px top bar, the section
+ * bar (40) flush under it, 8 px, the page header (44 as one row) and 16 px, so 164. A page whose own header is still
+ * taller than one row is checked part by part (bar, section bar and gaps) and named; it meets 170 once its header is.
+ */
+const F1_OWN_HEADER = {
+  // PM Today's own header is title and line (74 px) until the PM pages move to the one-row header (P13.S1).
+  'property-today': 'PM Today',
+};
+async function frameHeight(page, screen, label) {
+  const frame = await page.evaluate(() => {
+    const bar = document.querySelector('.shell-bar').getBoundingClientRect();
+    const top = document.querySelector('main .standard-page-top');
+    if (!top) return null;
+    let next = top.nextElementSibling;
+    while (next && next.getBoundingClientRect().height === 0) next = next.nextElementSibling;
+    const head = top.getBoundingClientRect();
+    return { above: head.top - bar.top, header: head.height, below: next ? next.getBoundingClientRect().top - head.bottom : null, total: next ? next.getBoundingClientRect().top - bar.top : null };
+  });
+  if (!frame || frame.total === null) throw new Error(`${label}: no page header and content to measure the frame (P13.F1)`);
+  if (frame.above > 104.5 || frame.below > 16.5) throw new Error(`${label}: ${Math.round(frame.above)} px above the page header (56 + 40 + 8 = 104) and ${Math.round(frame.below)} under it (16) (P13.F1)`);
+  if (frame.total > 170.5 && !(F1_OWN_HEADER[screen] && frame.header > 44.5)) throw new Error(`${label}: ${Math.round(frame.total)} px above the content, over 170 (P13.F1): ${JSON.stringify(frame)}`);
+}
+
+/** P13.F1 with the sections in the side menu (both modes stay): the frame is still at most 170 px at 1366 × 900. */
+async function checkSidebarFrame(browser, screen, lang) {
+  const label = `${screen} sections in the side menu 1366x900 ${lang}`;
+  const opened = await openPage(browser, 1366, 900, `screen=${screen}${lang === 'en' ? '&lang=en' : ''}`);
+  const { page } = opened;
+  await page.getByRole('button', { name: lang === 'ar' ? 'عرض أقسام مساحة العمل في القائمة' : 'Show workspace sections in the menu', exact: true }).click();
+  await page.locator('.shell-tabs__list').waitFor({ state: 'detached', timeout: TIMEOUT });
+  const facts = await page.evaluate(() => {
+    const bar = document.querySelector('.shell-bar').getBoundingClientRect();
+    const tools = document.querySelector('.shell-tabs--tools-only');
+    return { toolsTop: tools ? tools.getBoundingClientRect().top - bar.bottom : null, toolsHeight: tools?.getBoundingClientRect().height ?? null };
+  });
+  if (screen === 'sales' && (facts.toolsTop === null || Math.abs(facts.toolsTop) > 0.5 || facts.toolsHeight > 40.5)) throw new Error(`${label}: Sales' tools row is not a flush 40 px row under the top bar: ${JSON.stringify(facts)}`);
+  await frameHeight(page, screen, label);
+  await close(opened, label);
+  return label;
+}
+
 async function checkToday(page, phone, lang, label) {
   await page.locator('main .standard-status-chip').first().waitFor({ state: 'visible', timeout: TIMEOUT });
   const facts = await page.evaluate(() => {
@@ -650,9 +703,10 @@ async function checkRecordGuard(browser, [width, height], lang) {
 }
 
 /** «المزيد» opens the rest of the sections and a pick opens that section (P6.1). */
-async function checkMoreSheet(browser, lang) {
-  const label = `more sheet ${PHONE_WIDTH} ${lang}`;
-  const opened = await openPage(browser, PHONE_WIDTH, 844, `screen=hr${lang === 'en' ? '&lang=en' : ''}`);
+/** On a computer too (P13.F2): at 1024 × 768 HR's nine places are a row and «المزيد», which opens a dialog. */
+async function checkMoreSheet(browser, lang, [width, height] = [PHONE_WIDTH, 844]) {
+  const label = `more sheet ${width} ${lang}`;
+  const opened = await openPage(browser, width, height, `screen=hr${lang === 'en' ? '&lang=en' : ''}`);
   const { page } = opened;
   const shown = await page.locator('.shell-tabs__tab').count();
   await page.locator('.shell-tabs__more').click();
@@ -662,7 +716,8 @@ async function checkMoreSheet(browser, lang) {
   const items = sheet.locator('.shell-tabs__sheet-item');
   const count = await items.count();
   if (count + shown !== 9) throw new Error(`${label}: ${count} sections in the sheet and ${shown} in the bar, expected 9 in all`);
-  await tapSizes(page, '[role="dialog"]', true, label);
+  if (width >= 768 && (count < 1 || shown < 2)) throw new Error(`${label}: ${shown} places on the computer row and ${count} in «المزيد», expected a row and the rest`);
+  await tapSizes(page, '[role="dialog"]', width < 768, label);
   await contrast(page, '[role="dialog"] .shell-tabs__sheet', label);
   const order = await page.locator('.shell-tabs__tab').allTextContents();
   const last = items.last();
@@ -940,6 +995,7 @@ try {
   }
   for (const lang of LANGS) {
     passed.push(await checkMoreSheet(browser, lang));
+    passed.push(await checkMoreSheet(browser, lang, [1024, 768]));
     passed.push(await checkAccountSheet(browser, lang));
     for (const size of SIZES) passed.push(await checkSimpleViewNotice(browser, size, lang));
     for (const size of SIZES) passed.push(await checkRecordGuard(browser, size, lang));
@@ -955,6 +1011,9 @@ try {
   passed.push(await checkTwoLines(browser, { screen: 'finance', name: 'Exports & reconcile' }, 320, 'en'));
   passed.push(await checkTwoLines(browser, { screen: 'finance', name: 'التصدير والمطابقة' }, 320, 'ar'));
   passed.push(await checkNoMenuRow(browser));
+  for (const screen of ['hr', 'sales']) {
+    for (const lang of LANGS) passed.push(await checkSidebarFrame(browser, screen, lang));
+  }
   for (const size of [[1366, 768], [1280, 800], [PHONE_WIDTH, 844]]) {
     for (const lang of LANGS) passed.push(await checkFullHeight(browser, size, lang));
   }

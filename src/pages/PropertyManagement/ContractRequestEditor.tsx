@@ -268,18 +268,16 @@ export function ContractRequestEditor({request,allowed,onClose,onSaved}:{request
     <Cell span={4}><p className="cr-note">{t('تُربط بالاتفاقية الجديدة عند الاعتماد ولا تُنشأ من جديد. تظهر فقط الوحدات التي لا اتفاقية سارية عليها.','They are linked to the new agreement on approval, not made again. Only units with no active agreement show.')}</p></Cell></div>}
   </>:f.unitsMode==='counts'?<>
    {!f.counts.length&&<p className="cr-empty">{t('أضف نوعاً من الوحدات وعدده، مثل «شقة × 12».','Add a unit type and how many, such as “Apartment × 12”.')}</p>}
-   {f.counts.map((c,index)=><div key={c.key} className="cr-row" role="group" aria-label={t('صف الوحدات','Unit row')+' '+(index+1)}>
+   {f.counts.map((c,index)=>{const many=f.buildings.length>1;return <div key={c.key} className="cr-row" role="group" aria-label={t('صف الوحدات','Unit row')+' '+(index+1)}>
     <div className="cr-grid">
-     <Cell span={3} id={`cr-count-${c.key}-type`}><SearchPicker noRecent label={t('النوع','Type')} value={c.unit_type} options={unitTypeOptions} onChange={unit_type=>count(index,{unit_type})} onCreate={label=>{count(index,{unit_type:label.trim()});return {value:label.trim(),label:label.trim()};}}/></Cell>
+     <Cell span={many?3:4} id={`cr-count-${c.key}-type`}><SearchPicker noRecent label={t('النوع','Type')} value={c.unit_type} options={unitTypeOptions} onChange={unit_type=>count(index,{unit_type})} onCreate={label=>{count(index,{unit_type:label.trim()});return {value:label.trim(),label:label.trim()};}}/></Cell>
      <Cell span={2}><TextField id={`cr-count-${c.key}-count`} label={t('العدد','Count')} value={c.count} onChange={value=>count(index,{count:pmNumberText(value)})} inputMode="numeric" dir="ltr" validate={value=>!pmNumberText(value)||pmValidNumber(value,0,200n)&&Number(pmNumberText(value))>0?undefined:t('من 1 إلى 200.','From 1 to 200.')}/></Cell>
-     <Cell span={2} pair><TextField label={t('المساحة من م²','Area from m²')} value={c.area_from} onChange={area_from=>count(index,{area_from})} inputMode="decimal" dir="ltr" validate={areaCheck}/></Cell>
-     <Cell span={2} pair><TextField label={t('إلى م²','To m²')} value={c.area_to} onChange={area_to=>count(index,{area_to})} inputMode="decimal" dir="ltr" validate={value=>areaCheck(value)??(pmNumberText(value)&&pmNumberText(c.area_from)&&Number(pmNumberText(value))<Number(pmNumberText(c.area_from))?t('أصغر من «من».','Smaller than “from”.'):undefined)}/></Cell>
-     {f.buildings.length>1?<Cell span={3}><SearchPicker noRecent label={t('المبنى','Building')} value={c.building_key} options={buildingOptions} onChange={building_key=>count(index,{building_key})}/></Cell>
-      :<Cell span={3}><TextField label={t('ملاحظات','Notes')} value={c.notes} onChange={notes=>count(index,{notes})} maxLength={300}/></Cell>}
-     {f.buildings.length>1&&<Cell span={12}><TextField label={t('ملاحظات','Notes')} value={c.notes} onChange={notes=>count(index,{notes})} maxLength={300}/></Cell>}
+     <Cell span={many?2:3} pair><TextField label={t('المساحة من م²','Area from m²')} value={c.area_from} onChange={area_from=>count(index,{area_from})} inputMode="decimal" dir="ltr" validate={areaCheck}/></Cell>
+     <Cell span={many?2:3} pair><TextField label={t('إلى م²','To m²')} value={c.area_to} onChange={area_to=>count(index,{area_to})} inputMode="decimal" dir="ltr" validate={value=>areaCheck(value)??(pmNumberText(value)&&pmNumberText(c.area_from)&&Number(pmNumberText(value))<Number(pmNumberText(c.area_from))?t('أصغر من «من».','Smaller than “from”.'):undefined)}/></Cell>
+     {many&&<Cell span={3}><SearchPicker noRecent label={t('المبنى','Building')} value={c.building_key} options={buildingOptions} onChange={building_key=>count(index,{building_key})}/></Cell>}
     </div>
     <IconButton className="cr-row__remove" label={t('إزالة صف الوحدات','Remove unit row')+' '+(index+1)} icon={<Trash2/>} onClick={()=>{if(!frozen)set(old=>({...old,counts:old.counts.filter((_,i)=>i!==index)}));}}/>
-   </div>)}
+   </div>;})}
    <div className="cr-actions"><Button tone="secondary" icon={<Plus/>} disabledReason={f.counts.length>=30?t('يتسع الطلب لثلاثين صفاً على الأكثر.','A request holds up to 30 rows.'):undefined} onClick={()=>{if(!frozen)set(old=>({...old,counts:[...old.counts,{key:nextKey('c',old.counts.map(c=>c.key)),building_key:old.buildings.length===1?old.buildings[0]?.key??'':'',unit_type:'',count:'1',area_from:'',area_to:'',notes:''}]}));}}>{t('إضافة نوع','Add a type')}</Button></div>
   </>:<>
    {!f.units.length&&<p className="cr-empty">{t('لا وحدات بعد. يمكن حفظ الطلب دونها، لكن اعتماد العقد يحتاج وحدة واحدة على الأقل.','No units yet. The request can be saved without them, but approving the contract needs at least one unit.')}</p>}

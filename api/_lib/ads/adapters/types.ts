@@ -24,6 +24,8 @@ export interface AdsCreateResult {
   state: AdsResultState;
   externalCampaignId?: string;
   detail?: string;
+  /** The platform's own words when it refused the create (Google today), for the person to act on. */
+  reason?: string;
 }
 
 export interface AdsMutationResult {

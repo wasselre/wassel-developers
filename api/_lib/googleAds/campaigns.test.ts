@@ -18,8 +18,8 @@ const object = {
   currency: 'SAR', ends_at: '2099-01-01T00:00:00.000Z', request_key: 'google_ads:synthetic:search_atomic',
 };
 
-function database({ connected = true, currency = 'SAR', settled = 0, status = 'PAUSED', openedAt = '2026-11-10T00:00:00Z', holdStatus = 'open', hasHold = true }: {
-  connected?: boolean; currency?: string; settled?: number; status?: string; openedAt?: string; holdStatus?: string; hasHold?: boolean;
+function database({ connected = true, currency = 'SAR', settled = 0, status = 'PAUSED', openedAt = '2026-11-10T00:00:00Z', holdStatus = 'open', hasHold = true, rows }: {
+  connected?: boolean; currency?: string; settled?: number; status?: string; openedAt?: string; holdStatus?: string; hasHold?: boolean; rows?: Record<string, unknown>[];
 } = {}) {
   const insightUpsert = vi.fn(async () => ({ error: null }));
   const updates: { table: string; patch: Record<string, unknown> }[] = [];
@@ -40,7 +40,7 @@ function database({ connected = true, currency = 'SAR', settled = 0, status = 'P
         descriptive_name: 'Synthetic client', manager: false, currency, readable: true,
       } : [], error: null };
       if (table === 'app_google_ads_billing_links') return { data: single ? { billing_start_date_time: null } : [], error: null };
-      if (table === 'app_ad_platform_objects') return { data: single ? { ...object, status: objectStatus } : [{ external_id: '42' }], error: null };
+      if (table === 'app_ad_platform_objects') return { data: single ? { ...object, status: objectStatus } : rows ?? [{ external_id: '42' }], error: null };
       if (table === 'app_ad_holds') return { data: single && hasHold ? {
         id: 'hold-1', external_campaign_id: '42', opened_at: openedAt, status: holdStatus, amount_settled: settled,
       } : single ? null : [], error: null };
@@ -394,6 +394,31 @@ describe('Google campaign creation customer binding', () => {
     const fixtureId = '17dd3101-ec27-885a-d110-07641999f0c7';
     await expect(createPausedGoogleCampaign(f.db, f.db, 'actor', { ...input, campaign_id: fixtureId }, f.options)).resolves.toMatchObject({ state: 'confirmed' });
     expect(f.createPaused).toHaveBeenCalledWith(expect.objectContaining({ campaignRef: fixtureId }), expect.anything());
+  });
+
+  it('answers a refused create with Google’s reason as google_reason, and a confirmed one without it (7 Dec)', async () => {
+    const f = fixture();
+    f.createPaused.mockResolvedValueOnce({ state: 'failed', detail: 'Google Ads refused this request.', reason: 'DURATION_TOO_LONG_FOR_TOTAL_BUDGET: Too long.' } as never);
+    const refused = await createPausedGoogleCampaign(f.db, f.db, 'actor', input, f.options);
+    expect(refused).toMatchObject({ state: 'failed', google_reason: 'DURATION_TOO_LONG_FOR_TOTAL_BUDGET: Too long.' });
+    expect(refused).not.toHaveProperty('reason');
+    const created = await createPausedGoogleCampaign(f.db, f.db, 'actor', input, f.options);
+    expect(created).toEqual({ state: 'confirmed', externalCampaignId: '42' });
+  });
+
+  it('lists a refused campaign with the reason Google gave, and null where none was kept', async () => {
+    const f = fixture({ hasHold: false, rows: [
+      { external_id: null, parent: CUSTOMER, campaign_ref: CAMPAIGN_REF, status: 'refused', lifetime_budget: 100, ends_at: '2026-12-11T20:59:59Z', created_at: '2026-12-07T05:00:00Z', refusal_reason: 'POLICY_FINDING: Policy. (policy: PUNCTUATION)' },
+      { external_id: null, parent: CUSTOMER, campaign_ref: CAMPAIGN_REF, status: 'refused', lifetime_budget: 100, ends_at: '2026-12-11T20:59:59Z', created_at: '2026-12-06T05:00:00Z', refusal_reason: null },
+      { external_id: '42', parent: CUSTOMER, campaign_ref: CAMPAIGN_REF, status: 'PAUSED', lifetime_budget: 100, ends_at: '2099-01-01T00:00:00Z', created_at: '2026-12-05T05:00:00Z', refusal_reason: 'stale' },
+    ] });
+    const view = await googleCampaignsView(f.db, 'actor', f.options);
+    expect(view.campaigns.map(row => [row.status, row.google_reason])).toEqual([
+      ['refused', 'POLICY_FINDING: Policy. (policy: PUNCTUATION)'], ['refused', null], ['PAUSED', null],
+    ]);
+    const select = f.from.mock.results.map(result => result.value as { select: { mock: { calls: unknown[][] } } })
+      .flatMap(builder => builder.select.mock.calls.map(call => String(call[0])));
+    expect(select).toContain('external_id,parent,campaign_ref,status,lifetime_budget,ends_at,created_at,refusal_reason');
   });
 
   it('refuses an unconnected or non-SAR chosen customer before adapter or transport work', async () => {

@@ -17,6 +17,8 @@ export interface AdPlatformObject {
   ends_at?: string | null;
   /** Google: the campaign's own budget id (customers/<customer>/campaignBudgets/<id>); null until known. */
   budget_external_id?: string | null;
+  /** Google: its own words when it refused the paused create (20261207110000); null when none was kept. */
+  refusal_reason?: string | null;
   created_at: string;
 }
 

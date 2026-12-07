@@ -1,7 +1,7 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { standardMarketingFooter } from '../StandardControls';
 import { GoogleRequestError, type GoogleAdsApi, type GoogleCampaignsView, type GoogleFeeNotice } from '@/lib/googleAds/client';
 import type { WalletSummary } from '@/pages/Settings/Plan/planApi';
@@ -78,7 +78,13 @@ async function render(api: GoogleAdsApi, wallet: { summary: () => Promise<Wallet
   return renderer;
 }
 
-beforeEach(() => { flags.enabled = true; flags.ar = true; flags.can = true; });
+// The form refuses a start in the past, so the screen tests run on a fixed day (Riyadh 19 Nov 2026, 12:00).
+beforeEach(() => {
+  flags.enabled = true; flags.ar = true; flags.can = true;
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-11-19T09:00:00Z'));
+});
+afterEach(() => { vi.useRealTimers(); });
 
 describe('Google campaign screen', () => {
   it('renders nothing and makes no request while the service is off', async () => {
@@ -328,15 +334,15 @@ describe('Google campaign screen', () => {
     expect(all(renderer)).toContain('أُنشئت حملة Google متوقفة');
   });
 
-  async function fillAndSubmit(renderer: ReactTestRenderer) {
+  async function fillAndSubmit(renderer: ReactTestRenderer, dates = { start: '2026-12-10T00:00', end: '2026-12-19T00:00' }) {
     await act(async () => { button(renderer, flags.ar ? 'حملة Google Search جديدة' : 'New Google Search campaign').props.onClick(); });
     const field = (label: string) => renderer.root.find(node => (node.type === 'input' || node.type === 'textarea') && node.props['aria-label'] === label);
     const t = (arabic: string, english: string) => flags.ar ? arabic : english;
     await act(async () => {
       field(t('حملة وصل', 'Wassel campaign')).props.onChange({ target: { value: '00000000-0000-4000-8000-000000000001' } });
       field(t('الميزانية الكاملة (ر.س)', 'Lifetime budget (SAR)')).props.onChange({ target: { value: '500' } });
-      field(t('البداية (بتوقيت الرياض)', 'Start (Riyadh time)')).props.onChange({ target: { value: '2026-12-10T00:00' } });
-      field(t('النهاية (بتوقيت الرياض)', 'End (Riyadh time)')).props.onChange({ target: { value: '2026-12-19T00:00' } });
+      field(t('البداية (بتوقيت الرياض)', 'Start (Riyadh time)')).props.onChange({ target: { value: dates.start } });
+      field(t('النهاية (بتوقيت الرياض)', 'End (Riyadh time)')).props.onChange({ target: { value: dates.end } });
       field(t('رابط صفحة الهبوط (HTTPS)', 'Landing-page URL (HTTPS)')).props.onChange({ target: { value: 'https://example.com/homes' } });
       field(t('الكلمات المفتاحية، واحدة في كل سطر', 'Keywords, one per line')).props.onChange({ target: { value: 'synthetic homes' } });
       field(t('العناوين، واحد في كل سطر', 'Headlines, one per line')).props.onChange({ target: { value: 'One\nTwo\nThree' } });
@@ -374,6 +380,109 @@ describe('Google campaign screen', () => {
     await rerender(renderer, f.api);
     expect(alerts()).toContain('لم تقبل وصل هذا الحقل: حملة وصل. راجعه ثم أعد المحاولة. لم يُرسل شيء إلى Google.');
     expect(alerts()).toContain('لم تقبل وصل هذا الحقل. راجعه ثم أعد المحاولة.');
+  });
+
+  const alertsOf = (renderer: ReactTestRenderer) => renderer.root.findAllByProps({ role: 'alert' }).map(node => textOf(node as unknown as Node));
+
+  it('shows Google’s reason for a refused create in plain words, in the language shown (7 Dec)', async () => {
+    flags.ar = false;
+    const f = fixture();
+    f.api.create = vi.fn(async () => ({ state: 'failed' as const, google_reason: 'BUDGET_BELOW_PER_DAY_MINIMUM: The budget is too low. (minimum total: 450.00 SAR)' }));
+    const renderer = await render(f.api);
+    await fillAndSubmit(renderer);
+    expect(alertsOf(renderer)).toContain('Google refused this campaign, and no money was spent. The budget is below what Google takes for these dates. The smallest total budget it takes: 450.00 SAR. This Wassel campaign can’t be sent to Google again; to try again, create a new Wassel campaign.');
+    expect(all(renderer)).not.toContain('BUDGET_BELOW_PER_DAY_MINIMUM');
+    flags.ar = true;
+    await rerender(renderer, f.api);
+    expect(alertsOf(renderer)).toContain('رفضت Google هذه الحملة، ولم يُصرف أي مبلغ. الميزانية أقل مما تقبله Google لهذه التواريخ. أقل ميزانية كاملة تقبلها: 450.00 SAR. لا يمكن إرسال حملة وصل هذه إلى Google مرة أخرى؛ للمحاولة من جديد أنشئ حملة وصل جديدة.');
+  });
+
+  it('shows Google’s own words for an error Wassel doesn’t know, and says when no reason was kept', async () => {
+    flags.ar = false;
+    const f = fixture();
+    f.api.create = vi.fn(async () => ({ state: 'failed' as const, google_reason: 'SOMETHING_NEW: Google said something new.' }));
+    const renderer = await render(f.api);
+    await fillAndSubmit(renderer);
+    expect(alertsOf(renderer).join(' ')).toContain('Google’s reason: SOMETHING_NEW: Google said something new.');
+    const none = fixture();
+    none.api.create = vi.fn(async () => ({ state: 'failed' as const }));
+    const second = await render(none.api);
+    await fillAndSubmit(second);
+    // Without Google's words the refusal may be Wassel's own check, so Google isn't named.
+    expect(alertsOf(second).join(' ')).toContain('The campaign was not created, and no money was spent. No reason was kept for it.');
+    expect(alertsOf(second).join(' ')).not.toContain('Google refused');
+  });
+
+  it('marks a refused campaign in the list with Google’s reason, and offers no action on it', async () => {
+    const f = fixture();
+    const data = view();
+    data.campaigns = [
+      { ...data.campaigns[0]!, external_id: null as unknown as string, status: 'refused', ends_at: '2026-12-11T20:59:59Z', hold: null, google_reason: 'DURATION_TOO_LONG_FOR_TOTAL_BUDGET: Too long.' },
+      { ...data.campaigns[0]!, external_id: null as unknown as string, campaign_id: '00000000-0000-4000-8000-000000000002', status: 'refused', ends_at: '2026-12-11T20:59:59Z', hold: null, google_reason: null },
+    ];
+    f.api.campaigns = vi.fn(async () => data);
+    for (const ar of [false, true]) {
+      flags.ar = ar;
+      const renderer = await render(f.api);
+      const notes = renderer.root.findAllByProps({ 'data-testid': 'google-refused-reason' }).map(node => textOf(node as unknown as Node));
+      expect(all(renderer)).toContain(ar ? 'رفضتها Google' : 'Refused by Google');
+      expect(all(renderer)).toContain(ar ? 'لم تُنشأ' : 'Not created');
+      expect(notes).toEqual(ar
+        ? ['مع الميزانية الكاملة تقبل Google حملة مدتها 90 يوماً على الأكثر. اختر مدة أقصر.', 'لم يُحفظ سبب لهذه الحملة.']
+        : ['With a total budget, Google takes a campaign of at most 90 days. Choose a shorter schedule.', 'No reason was kept for this campaign.']);
+      for (const label of ar ? ['تشغيل', 'تعديل', 'إنهاء الحملة', 'تحديث الأرقام'] : ['Turn on', 'Edit', 'End campaign', 'Update numbers']) {
+        expect(renderer.root.findAll(node => node.type === 'button' && textOf(node as unknown as Node) === label)).toHaveLength(0);
+      }
+    }
+  });
+
+  it('checks Google’s total-budget dates before sending: no past start, 3 to 90 whole days (7 Dec)', async () => {
+    // Today is 19 Nov 2026 in Riyadh (beforeEach).
+    flags.ar = false;
+    const cases: { start: string; end: string; alert: string }[] = [
+      { start: '2026-11-18T00:00', end: '2026-11-25T00:00', alert: 'This start is in the past, and Google won’t take it. Choose today or a later day (Riyadh time).' },
+      { start: '2026-11-20T00:00', end: '2026-11-22T00:00', alert: 'With a total budget, Google needs at least 3 whole days, from 12:00 am to 12:00 am Riyadh time. Whole days here: 2.' },
+      // 09:00 to 18:00 holds only the two whole days in between.
+      { start: '2026-11-20T09:00', end: '2026-11-23T18:00', alert: 'Whole days here: 2.' },
+      { start: '2026-11-20T00:00', end: '2027-02-19T00:00', alert: 'With a total budget, Google takes at most 90 days. Whole days here: 91.' },
+    ];
+    for (const dates of cases) {
+      const f = fixture();
+      const renderer = await render(f.api);
+      await fillAndSubmit(renderer, dates);
+      expect(f.api.create).not.toHaveBeenCalled();
+      expect(alertsOf(renderer).join(' ')).toContain(dates.alert);
+    }
+    // Arabic, and the message follows a language switch.
+    const f = fixture();
+    const renderer = await render(f.api);
+    await fillAndSubmit(renderer, { start: '2026-11-20T00:00', end: '2026-11-22T00:00' });
+    flags.ar = true;
+    await rerender(renderer, f.api);
+    expect(alertsOf(renderer)).toContain('مع الميزانية الكاملة تحتاج Google 3 أيام كاملة على الأقل، من 12:00 ص إلى 12:00 ص بتوقيت الرياض. الأيام الكاملة هنا: 2.');
+  });
+
+  it('sends exactly 3 and exactly 90 whole days, and a start today, and shows the whole days first', async () => {
+    flags.ar = false;
+    for (const dates of [
+      { start: '2026-11-20T00:00', end: '2026-11-23T00:00', days: '(3 days)' },
+      { start: '2026-11-20T00:00', end: '2027-02-18T00:00', days: '(90 days)' },
+      { start: '2026-11-19T00:00', end: '2026-11-22T00:00', days: '(3 days)' },
+    ]) {
+      const f = fixture();
+      // The fake answers 'failed' so the form stays open and its whole-days line can be read after sending.
+      f.api.create = vi.fn(async () => ({ state: 'failed' as const }));
+      const renderer = await render(f.api);
+      await fillAndSubmit(renderer, dates);
+      expect(f.api.create).toHaveBeenCalledTimes(1);
+      expect(textOf(renderer.root.findByProps({ 'data-testid': 'google-whole-days' }) as unknown as Node)).toContain(dates.days);
+    }
+    const f = fixture();
+    f.api.create = vi.fn(async () => ({ state: 'failed' as const }));
+    const renderer = await render(f.api);
+    await fillAndSubmit(renderer, { start: '2026-11-20T00:00', end: '2026-11-23T00:00' });
+    expect(textOf(renderer.root.findByProps({ 'data-testid': 'google-whole-days' }) as unknown as Node))
+      .toBe(`Google runs whole days, Riyadh time: ${formatDate('2026-11-20', new Date(), 'en')} to ${formatDate('2026-11-22', new Date(), 'en')} (3 days). With a total budget, Google takes 3 to 90 days.`);
   });
 });
 

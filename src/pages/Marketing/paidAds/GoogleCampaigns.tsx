@@ -8,7 +8,8 @@ import {
   googleAdsApi, GoogleRequestError, type CreateGoogleCampaignInput, type GoogleAdsApi,
   type GoogleCampaign, type GoogleCampaignsView,
 } from '@/lib/googleAds/client';
-import { googleAdsErrorText, googleRefusedField, googleRefusedFieldNote, type GoogleRefusedField } from '@/lib/googleAds/errors';
+import { googleAdsErrorText, googleRefusedField, googleRefusedFieldNote, googleRefusedRowText, type GoogleRefusedField } from '@/lib/googleAds/errors';
+import { GOOGLE_TOTAL_BUDGET_DAYS, googleWholeDays, riyadhToday } from '@/lib/googleAds/schedule';
 import { planApi, type PlanApi, type WalletSummary } from '@/pages/Settings/Plan/planApi';
 import { ErrorNotice, StudioEmpty, useStudio } from '../StudioWorkspace';
 import { Field, Modal } from '../StudioForms';
@@ -45,7 +46,12 @@ function wallTime(value: string): string | null {
 }
 
 function campaignStatus(row: GoogleCampaign, ar: boolean): { label: string; state: CampaignState; ended: boolean } {
-  if (row.status === 'ending') return { label: ar ? 'تنتهي' : 'Ending', state: 'ending', ended: true };
+  // A refused create never runs or ends. Google is named only when its own words were kept.
+  if (row.status === 'refused') {
+    return row.google_reason ? { label: ar ? 'رفضتها Google' : 'Refused by Google', state: 'failed', ended: true }
+      : { label: ar ? 'لم تُنشأ' : 'Not created', state: 'failed', ended: true };
+  }
+  if (row.status === 'ending')return { label: ar ? 'تنتهي' : 'Ending', state: 'ending', ended: true };
   const ended = row.status === 'ENDED' || row.hold?.status === 'closed' || Date.parse(row.ends_at) <= Date.now();
   if (ended) return { label: ar ? 'منتهية' : 'Ended', state: 'ended', ended: true };
   if (row.status === 'ENABLED') return { label: ar ? 'تعمل' : 'On', state: 'on', ended: false };
@@ -222,9 +228,10 @@ export default function GoogleCampaigns({ api = googleAdsApi, wallet = planApi }
           ].map(label => <th key={label}>{label}</th>)}</tr></thead>
           <tbody>{data.campaigns.map(row => {
             const status = campaignStatus(row, s.ar);
-            return <tr key={row.external_id}>
+            return <tr key={row.external_id ?? `ref:${row.campaign_id}`}>
               <td className="app-title-cell" data-label={s.text('الاسم', 'Name')}><Link to={s.href(`/m/campaigns/${row.campaign_id}`)}>{row.name}</Link></td>
               <td data-label={s.text('الحالة', 'Status')}><CampaignStatusChip state={status.state}>{status.label}</CampaignStatusChip>
+                {row.status === 'refused' && <span className="app-muted pa-status-note" data-testid="google-refused-reason">{googleRefusedRowText(row.google_reason, s.ar)}</span>}
                 {row.status === 'ending' && <span className="app-muted pa-status-note">{s.text('يُعاد المبلغ غير المستخدم بعد 24 ساعة، بعد تسوية تكاليف Google المتأخرة.', 'Unused money returns after 24 hours, once late Google costs are settled.')}</span>}</td>
               <td data-label={s.text('الميزانية الكاملة', 'Lifetime budget')}><bdi>{f.money(row.lifetime_budget)}</bdi></td>
               <td data-label={s.text('المحجوز', 'Held')}><bdi>{f.money(row.hold?.amount_held)}</bdi></td>
@@ -322,33 +329,49 @@ function GoogleCampaignForm({ campaigns, api, onClose, onCreated }: {
   const [finalUrl, setFinalUrl] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const [errors, setErrors] = useState<Partial<Record<FormErrorKey, string>>>({});
+  // Kept in both languages, so a message shown before a language switch follows it.
+  const [errors, setErrors] = useState<Partial<Record<FormErrorKey, NoticeText>>>({});
   // When the route refuses a field it names it; the note sits under that field, in the current language.
   const refused = googleRefusedField(error);
-  const fieldError = (key: FormErrorKey): string | undefined => errors[key] ?? (refused && REFUSED_FIELD_KEY[refused] === key ? googleRefusedFieldNote(s.ar) : undefined);
+  const fieldError = (key: FormErrorKey): string | undefined => {
+    const own = errors[key];
+    if (own) return s.text(own[0], own[1]);
+    return refused && REFUSED_FIELD_KEY[refused] === key ? googleRefusedFieldNote(s.ar) : undefined;
+  };
   const headlineLines = textLines(headlines);
   const descriptionLines = textLines(descriptions);
   const longestHeadline = Math.max(0, ...headlineLines.map(line => line.length));
   const longestDescription = Math.max(0, ...descriptionLines.map(line => line.length));
+  // The whole days Google will run for the chosen times, shown under the dates before anything is sent.
+  const chosenStart = wallTime(start), chosenEnd = wallTime(end);
+  const span = chosenStart && chosenEnd && chosenStart < chosenEnd ? googleWholeDays(chosenStart, chosenEnd) : null;
 
   async function submit() {
     setError(null);
     const startTime = wallTime(start), endTime = wallTime(end);
     const keywordLines = textLines(keywords);
     const numericBudget = Number(budget);
-    const next: Partial<Record<FormErrorKey, string>> = {};
-    if (!campaigns.some(campaign => campaign.id === campaignId)) next.campaign = s.text('اختر حملة وصل.', 'Choose a Wassel campaign.');
-    if (!/^\d+(?:\.\d{1,2})?$/.test(budget) || !Number.isFinite(numericBudget) || numericBudget <= 0) next.budget = s.text('أدخل ميزانية موجبة بحد أقصى منزلتين عشريتين.', 'Enter a positive budget with at most two decimal places.');
-    if (!startTime) next.start = s.text('أدخل وقت بداية صحيحاً.', 'Enter a valid start time.');
-    if (!endTime) next.end = s.text('أدخل وقت نهاية صحيحاً.', 'Enter a valid end time.');
-    else if (startTime && startTime >= endTime) next.end = s.text('يجب أن تكون النهاية بعد البداية.', 'The end must follow the start.');
-    if (keywordLines.length < 1 || keywordLines.length > 20 || keywordLines.some(line => line.length > 80)) next.keywords = s.text('أدخل من كلمة مفتاحية إلى 20، كل واحدة في سطر وبحد أقصى 80 حرفاً.', 'Enter 1–20 keywords, one per line, with at most 80 characters each.');
-    if (headlineLines.length < 3 || headlineLines.length > 15 || longestHeadline > 30 || new Set(headlineLines).size !== headlineLines.length) next.headlines = s.text('أدخل من 3 إلى 15 عنواناً مختلفاً، كل واحد في سطر وبحد أقصى 30 حرفاً.', 'Enter 3–15 distinct headlines, one per line, with at most 30 characters each.');
-    if (descriptionLines.length < 2 || descriptionLines.length > 4 || longestDescription > 90 || new Set(descriptionLines).size !== descriptionLines.length) next.descriptions = s.text('أدخل من وصفين إلى 4 أوصاف مختلفة، كل واحد في سطر وبحد أقصى 90 حرفاً.', 'Enter 2–4 distinct descriptions, one per line, with at most 90 characters each.');
+    const next: Partial<Record<FormErrorKey, NoticeText>> = {};
+    if (!campaigns.some(campaign => campaign.id === campaignId)) next.campaign = say('اختر حملة وصل.', 'Choose a Wassel campaign.');
+    if (!/^\d+(?:\.\d{1,2})?$/.test(budget) || !Number.isFinite(numericBudget) || numericBudget <= 0) next.budget = say('أدخل ميزانية موجبة بحد أقصى منزلتين عشريتين.', 'Enter a positive budget with at most two decimal places.');
+    if (!startTime) next.start = say('أدخل وقت بداية صحيحاً.', 'Enter a valid start time.');
+    if (!endTime) next.end = say('أدخل وقت نهاية صحيحاً.', 'Enter a valid end time.');
+    else if (startTime && startTime >= endTime) next.end = say('يجب أن تكون النهاية بعد البداية.', 'The end must follow the start.');
+    else if (startTime) {
+      // Google's own date rules for a total budget (src/lib/googleAds/schedule.ts), checked before sending.
+      const days = googleWholeDays(startTime, endTime);
+      const { min, max } = GOOGLE_TOTAL_BUDGET_DAYS;
+      if (days.first < riyadhToday()) next.start = say('هذه البداية في الماضي، ولا تقبلها Google. اختر اليوم أو يوماً بعده (بتوقيت الرياض).', 'This start is in the past, and Google won’t take it. Choose today or a later day (Riyadh time).');
+      else if (days.days < min) next.end = say(`مع الميزانية الكاملة تحتاج Google ${min} أيام كاملة على الأقل، من 12:00 ص إلى 12:00 ص بتوقيت الرياض. الأيام الكاملة هنا: ${days.days}.`, `With a total budget, Google needs at least ${min} whole days, from 12:00 am to 12:00 am Riyadh time. Whole days here: ${days.days}.`);
+      else if (days.days > max) next.end = say(`مع الميزانية الكاملة تقبل Google ${max} يوماً على الأكثر. الأيام الكاملة هنا: ${days.days}.`, `With a total budget, Google takes at most ${max} days. Whole days here: ${days.days}.`);
+    }
+    if (keywordLines.length < 1 || keywordLines.length > 20 || keywordLines.some(line => line.length > 80)) next.keywords = say('أدخل من كلمة مفتاحية إلى 20، كل واحدة في سطر وبحد أقصى 80 حرفاً.', 'Enter 1–20 keywords, one per line, with at most 80 characters each.');
+    if (headlineLines.length < 3 || headlineLines.length > 15 || longestHeadline > 30 || new Set(headlineLines).size !== headlineLines.length) next.headlines = say('أدخل من 3 إلى 15 عنواناً مختلفاً، كل واحد في سطر وبحد أقصى 30 حرفاً.', 'Enter 3–15 distinct headlines, one per line, with at most 30 characters each.');
+    if (descriptionLines.length < 2 || descriptionLines.length > 4 || longestDescription > 90 || new Set(descriptionLines).size !== descriptionLines.length) next.descriptions = say('أدخل من وصفين إلى 4 أوصاف مختلفة، كل واحد في سطر وبحد أقصى 90 حرفاً.', 'Enter 2–4 distinct descriptions, one per line, with at most 90 characters each.');
     try {
       const url = new URL(finalUrl);
-      if (url.protocol !== 'https:' || url.username || url.password || url.hash) next.finalUrl = s.text('أدخل رابط HTTPS عاماً لصفحة الهبوط.', 'Enter a public HTTPS landing-page URL.');
-    } catch { next.finalUrl = s.text('أدخل رابط HTTPS عاماً لصفحة الهبوط.', 'Enter a public HTTPS landing-page URL.'); }
+      if (url.protocol !== 'https:' || url.username || url.password || url.hash) next.finalUrl = say('أدخل رابط HTTPS عاماً لصفحة الهبوط.', 'Enter a public HTTPS landing-page URL.');
+    } catch { next.finalUrl = say('أدخل رابط HTTPS عاماً لصفحة الهبوط.', 'Enter a public HTTPS landing-page URL.'); }
     setErrors(next);
     if (Object.keys(next).length || !startTime || !endTime) return;
     const input: CreateGoogleCampaignInput = {
@@ -358,7 +381,11 @@ function GoogleCampaignForm({ campaigns, api, onClose, onCreated }: {
     setBusy(true);
     try {
       const result = await api.create(input);
-      if (result.state !== 'confirmed') throw new GoogleRequestError(502, result.state === 'failed' ? 'google_request_refused' : 'campaign_state_unclear');
+      if (result.state !== 'confirmed') {
+        // A refusal carries Google's own words; the message explains them and says this campaign's one create is used.
+        throw new GoogleRequestError(502, result.state === 'failed' ? 'create_refused' : 'campaign_state_unclear', undefined,
+          result.state === 'failed' && typeof result.google_reason === 'string' ? { google_reason: result.google_reason } : {});
+      }
       await onCreated();
     } catch (cause) { setError(cause); }
     finally { setBusy(false); }
@@ -385,6 +412,11 @@ function GoogleCampaignForm({ campaigns, api, onClose, onCreated }: {
           ]} onChange={value => setMatchType(value as typeof matchType)} /></Field>
         <div className="app-field"><DateTimePicker label={s.text('البداية (بتوقيت الرياض)', 'Start (Riyadh time)')} value={start} onChange={setStart} from="00:00" to="23:45" step={15} />{fieldError('start') && <small role="alert">{fieldError('start')}</small>}</div>
         <div className="app-field"><DateTimePicker label={s.text('النهاية (بتوقيت الرياض)', 'End (Riyadh time)')} value={end} onChange={setEnd} from="00:00" to="23:45" step={15} />{fieldError('end') && <small role="alert">{fieldError('end')}</small>}</div>
+        {span && span.days > 0 && <div className="app-field full"><small className="app-muted" data-testid="google-whole-days">
+          {s.text('تعمل Google أياماً كاملة بتوقيت الرياض: ', 'Google runs whole days, Riyadh time: ')}
+          <bdi>{formatDate(span.first, new Date(), s.ar ? 'ar' : 'en')}</bdi>{s.text(' إلى ', ' to ')}<bdi>{formatDate(span.last, new Date(), s.ar ? 'ar' : 'en')}</bdi>
+          {s.text(` (عدد الأيام: ${span.days}). مع الميزانية الكاملة تقبل Google من ${GOOGLE_TOTAL_BUDGET_DAYS.min} إلى ${GOOGLE_TOTAL_BUDGET_DAYS.max} يوماً.`, ` (${span.days} ${span.days === 1 ? 'day' : 'days'}). With a total budget, Google takes ${GOOGLE_TOTAL_BUDGET_DAYS.min} to ${GOOGLE_TOTAL_BUDGET_DAYS.max} days.`)}
+        </small></div>}
         <Field full label={s.text('الكلمات المفتاحية، واحدة في كل سطر', 'Keywords, one per line')} error={fieldError('keywords')} hint={s.text(`${textLines(keywords).length}/20`, `${textLines(keywords).length}/20`)}>
           <textarea required aria-label={s.text('الكلمات المفتاحية، واحدة في كل سطر', 'Keywords, one per line')} rows={5} value={keywords} onChange={event => setKeywords(event.target.value)} /></Field>
         <Field full label={s.text('العناوين، واحد في كل سطر', 'Headlines, one per line')} error={fieldError('headlines')} hint={s.text(`${headlineLines.length}/15 · ${longestHeadline}/30`, `${headlineLines.length}/15 · ${longestHeadline}/30`)}>

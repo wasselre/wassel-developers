@@ -142,6 +142,11 @@ describe('Google campaign edits: reading the campaign', () => {
     ] }] } })).toBe('POLICY_FINDING: The resource has been disapproved since the policy summary includes policy topics.');
     expect(googleRefusalReason({ code: 3, message: 'Request contains an invalid argument.' })).toBe('Request contains an invalid argument.');
     expect(googleRefusalReason(null)).toBeUndefined();
+    // What Google adds to a refusal stays with its words: the smallest total budget, and the policy topics it found.
+    expect(googleRefusalReason({ error: { details: [{ errors: [
+      { errorCode: { campaignBudgetError: 'BUDGET_BELOW_PER_DAY_MINIMUM' }, message: 'Too low.', details: { budgetPerDayMinimumErrorDetails: { currencyCode: 'SAR', minimumBudgetTotalAmountMicros: 12345678 } } },
+      { errorCode: { policyFindingError: 'POLICY_FINDING' }, message: 'Policy.', details: { policyFindingDetails: { policyTopicEntries: [{ topic: 'PUNCTUATION' }, { topic: 'PUNCTUATION' }, { topic: 'bad topic!' }] } } },
+    ] }] } })).toBe('BUDGET_BELOW_PER_DAY_MINIMUM: Too low. (minimum total: 12.35 SAR) · POLICY_FINDING: Policy. (policy: PUNCTUATION)');
     expect(googleRefusalReason({ error: { message: 'x'.repeat(500) } })).toHaveLength(240);
   });
 });

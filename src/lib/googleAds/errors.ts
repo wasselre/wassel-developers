@@ -90,6 +90,73 @@ const REFUSALS: Record<string, Pair> = {
   MODULE_STATE_UNAVAILABLE: ['تعذر التحقق من باقة الإعلانات المدفوعة. لم يتغير شيء؛ أعد المحاولة.', 'The paid-ads plan could not be checked. Nothing changed; try again.'],
 };
 
+/**
+ * Google refusal codes Wassel can say in plain words (Google Ads API v26 error enums: CampaignError,
+ * CampaignBudgetError, DateRangeError, DateError, PolicyFindingError). Anything else is shown in Google's own words.
+ */
+const GOOGLE_CODES: Record<string, (extra: { minimum?: string; topics?: string }) => Pair> = {
+  BUDGET_BELOW_PER_DAY_MINIMUM: ({ minimum }) => minimum
+    ? [`الميزانية أقل مما تقبله Google لهذه التواريخ. أقل ميزانية كاملة تقبلها: ${minimum}.`, `The budget is below what Google takes for these dates. The smallest total budget it takes: ${minimum}.`]
+    : ['الميزانية أقل مما تقبله Google لهذه التواريخ. اختر ميزانية أعلى.', 'The budget is below what Google takes for these dates. Choose a higher budget.'],
+  DURATION_TOO_LONG_FOR_TOTAL_BUDGET: () => ['مع الميزانية الكاملة تقبل Google حملة مدتها 90 يوماً على الأكثر. اختر مدة أقصر.', 'With a total budget, Google takes a campaign of at most 90 days. Choose a shorter schedule.'],
+  CANNOT_SET_DATE_TO_PAST: () => ['تاريخ البداية في الماضي. اختر بداية من اليوم أو بعده.', 'The start date is in the past. Choose a start of today or later.'],
+  START_DATE_AFTER_END_DATE: () => ['تاريخ البداية بعد تاريخ النهاية.', 'The start date is after the end date.'],
+  DATE_RANGE_ERROR_START_TIME_MUST_BE_THE_START_OF_A_DAY: () => ['تعمل حملات Google أياماً كاملة: تبدأ عند 12:00 ص بتوقيت الرياض.', 'Google runs campaigns in whole days: the start must be 12:00 am Riyadh time.'],
+  DATE_RANGE_ERROR_END_TIME_MUST_BE_THE_END_OF_A_DAY: () => ['تعمل حملات Google أياماً كاملة: تنتهي في آخر اليوم بتوقيت الرياض.', 'Google runs campaigns in whole days: the end must be the end of a day, Riyadh time.'],
+  AFTER_MAXIMUM_ALLOWABLE_DATE: () => ['أحد التاريخين بعيد جداً في المستقبل بالنسبة إلى Google.', 'One of the dates is too far ahead for Google.'],
+  LATER_THAN_MAXIMUM_DATE: () => ['أحد التاريخين بعيد جداً في المستقبل بالنسبة إلى Google.', 'One of the dates is too far ahead for Google.'],
+  EARLIER_THAN_MINIMUM_DATE: () => ['أحد التاريخين مبكر جداً بالنسبة إلى Google.', 'One of the dates is too early for Google.'],
+  DUPLICATE_CAMPAIGN_NAME: () => ['في حساب Google Ads حملة بالاسم نفسه. استخدم حملة وصل باسم مختلف.', 'The Google Ads account already has a campaign with this name. Use a Wassel campaign with a different name.'],
+  CAMPAIGN_BUDGET_PERIOD_NOT_AVAILABLE: () => ['لا يتيح Google لحساب Google Ads هذا الميزانية الكاملة بعد.', 'Google doesn’t offer total budgets to this Google Ads account yet.'],
+  MONEY_AMOUNT_LESS_THAN_CURRENCY_MINIMUM_CPC: () => ['الميزانية أقل من أصغر مبلغ تقبله Google. ارفع الميزانية.', 'The budget is below the smallest amount Google takes. Raise the budget.'],
+  POLICY_FINDING: ({ topics }) => [
+    `لم تقبل سياسات Google الإعلانية نص الإعلان أو الكلمات المفتاحية أو صفحة الهبوط${topics ? ` (${topics})` : ''}. غيّر ما لم تقبله.`,
+    `Google’s ad policies didn’t accept the ad text, keywords or landing page${topics ? ` (${topics})` : ''}. Change what it didn’t accept.`,
+  ],
+};
+
+/**
+ * Google's reason in plain words where Wassel knows the error, and in Google's own words otherwise. The reason is the
+ * one line the server keeps (googleRefusalReason): "CODE: message (extra) · CODE: message".
+ */
+export function googleReasonText(reason: string, ar: boolean): string {
+  const said: string[] = [];
+  const raw: string[] = [];
+  for (const part of reason.split(' · ').map(item => item.trim()).filter(Boolean)) {
+    const code = /^([A-Z][A-Z0-9_]{2,}):/.exec(part)?.[1];
+    const explain = code && Object.prototype.hasOwnProperty.call(GOOGLE_CODES, code) ? GOOGLE_CODES[code] : undefined;
+    if (!explain) { raw.push(part); continue; }
+    const minimum = /\(minimum total: (\d+(?:\.\d+)?)(?: ([A-Z]{3}))?\)/.exec(part);
+    const topics = /\(policy: ([A-Za-z0-9_, ]+)\)/.exec(part)?.[1];
+    const pair = explain({ minimum: minimum ? `${minimum[1]}${minimum[2] ? ` ${minimum[2]}` : ''}` : undefined, topics });
+    const text = ar ? pair[0] : pair[1];
+    if (!said.includes(text)) said.push(text);
+  }
+  if (raw.length) said.push(`${ar ? 'سبب Google:' : 'Google’s reason:'} ${raw.join(' · ')}`);
+  return said.join(' ');
+}
+
+/**
+ * A refused create: what Google said, and that this Wassel campaign can't be sent again (its one create is used).
+ * Without Google's words the refusal may have been Wassel's own check before sending, so it doesn't name Google.
+ */
+function createRefusedText(reason: unknown, ar: boolean): string {
+  const after = ar ? 'لا يمكن إرسال حملة وصل هذه إلى Google مرة أخرى؛ للمحاولة من جديد أنشئ حملة وصل جديدة.'
+    : 'This Wassel campaign can’t be sent to Google again; to try again, create a new Wassel campaign.';
+  if (typeof reason === 'string' && reason.trim()) {
+    return ar ? `رفضت Google هذه الحملة، ولم يُصرف أي مبلغ. ${googleReasonText(reason, ar)} ${after}`
+      : `Google refused this campaign, and no money was spent. ${googleReasonText(reason, ar)} ${after}`;
+  }
+  return ar ? `لم تُنشأ الحملة، ولم يُصرف أي مبلغ. لم يُحفظ سبب لذلك. ${after}`
+    : `The campaign was not created, and no money was spent. No reason was kept for it. ${after}`;
+}
+
+/** The note under a refused campaign in "Your Google campaigns". */
+export function googleRefusedRowText(reason: string | null | undefined, ar: boolean): string {
+  return typeof reason === 'string' && reason.trim() ? googleReasonText(reason, ar)
+    : ar ? 'لم يُحفظ سبب لهذه الحملة.' : 'No reason was kept for this campaign.';
+}
+
 const GENERIC: Pair = ['لم يكتمل الإجراء. لم تُرسل وصل طلباً مكرراً؛ أعد المحاولة أو تواصل مع الدعم.', 'The action was not completed. Wassel did not send a duplicate request; try again or contact support.'];
 
 /** The fields the Google routes can refuse, named as the forms label them. */
@@ -147,9 +214,10 @@ export function googleAdsErrorText(error: unknown, ar: boolean): string {
     ? 'رفضت Google تشغيل الحملة، لكن لم تتأكد وصل من إلغاء الحجز. الحجز باقٍ؛ راجع المحفظة قبل إعادة المحاولة.'
     : 'Google refused to turn on the campaign, but Wassel could not confirm releasing the hold. The hold remains; review the wallet before retrying.';
   if (error instanceof GoogleRequestError && error.code === 'edit_refused' && typeof error.details.google_reason === 'string' && error.details.google_reason) {
-    // Google's own words, as it sent them (English), so the person knows what to fix.
-    return `${ar ? REFUSALS.edit_refused![0] : REFUSALS.edit_refused![1]} ${ar ? 'سبب Google:' : 'Google’s reason:'} ${error.details.google_reason}`;
+    // Plain words where Wassel knows Google's error, else Google's own words (English), so the person knows what to fix.
+    return `${ar ? REFUSALS.edit_refused![0] : REFUSALS.edit_refused![1]} ${googleReasonText(error.details.google_reason, ar)}`;
   }
+  if (error instanceof GoogleRequestError && error.code === 'create_refused') return createRefusedText(error.details.google_reason, ar);
   const pair = error instanceof GoogleRequestError && error.status === 403 ? REFUSALS.permission_required!
     : error instanceof GoogleRequestError && error.status === 401 ? REFUSALS.sign_in_required!
       : error instanceof GoogleRequestError ? REFUSALS[error.code] : undefined;

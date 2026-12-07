@@ -1075,3 +1075,31 @@ a campaign on or off. Code: `api/_lib/ads/adapters/google.ts` (Google calls), `a
 - **Campaign ids.** Create accepts any Wassel campaign id in the database's uuid shape (8-4-4-4-12 hex, any version
   digit), as the Meta routes do. Before this, ids outside RFC versions 1–5 (the TEST fixture
   `17dd3101-ec27-885a-…`) were refused with a vague message.
+
+## 14. Create refusals and total-budget dates (7 December 2026)
+
+- **Google's reason is kept.** When Google refuses the paused create (an explicit 4xx answer, not an unclear one), the
+  refused row in `app_ad_platform_objects` keeps Google's own words in `refusal_reason` (migration
+  `20261207110000_google_ads_create_refusal_reason.sql`, at most 300 characters), in the same one-line form as the
+  edits' `google_reason`: `CODE: message`, joined with ` · `. Two extras are kept with the words when Google sends them:
+  the smallest total budget for the dates (`BudgetPerDayMinimumErrorDetails.minimumBudgetTotalAmountMicros`, as
+  `(minimum total: 450.00 SAR)`) and the ad-policy topics (`PolicyFindingDetails`, as `(policy: TOPIC)`). The create
+  answer carries it as `google_reason`; the list carries it per refused row.
+- **On screen.** The create form and "Your Google campaigns" say it in plain words in English and Arabic where Wassel
+  knows the code (`BUDGET_BELOW_PER_DAY_MINIMUM`, `DURATION_TOO_LONG_FOR_TOTAL_BUDGET`, `CANNOT_SET_DATE_TO_PAST`,
+  `START_DATE_AFTER_END_DATE`, the two whole-day codes, the too-far and too-early date codes,
+  `DUPLICATE_CAMPAIGN_NAME`, `CAMPAIGN_BUDGET_PERIOD_NOT_AVAILABLE`, `MONEY_AMOUNT_LESS_THAN_CURRENCY_MINIMUM_CPC`,
+  `POLICY_FINDING`), and show Google's own words otherwise. A refused row with Google's words is marked "Refused by
+  Google"; one without (refused before 7 Dec, like Campaign E and the fixture, or stopped by Wassel's own egress check
+  before sending) is marked "Not created" and says no reason was kept. Neither has actions.
+- **Read after create.** If Google accepted the create but the read that finds the new campaign fails, the row is
+  now 'uncertain' (the campaign may exist at Google), not 'refused'.
+- **One create per Wassel campaign.** The create's request key is per Wassel campaign, so a refused Wassel campaign
+  can't be sent to Google again; the message says to create a new Wassel campaign to try again.
+- **Total-budget dates in the form.** Google's help says a campaign total budget runs "between 3 and 90 days"
+  (https://support.google.com/google-ads/answer/10486938), and v26 has
+  `CampaignError.DURATION_TOO_LONG_FOR_TOTAL_BUDGET` and `DateRangeError.CANNOT_SET_DATE_TO_PAST`. Before sending,
+  the form counts the whole days the server will send (same narrowing as `schedule()` above,
+  `src/lib/googleAds/schedule.ts`) and refuses fewer than 3 or more than 90 under the End field, and a first day
+  before today in Riyadh under the Start field. It shows the whole days under the dates. The server does not refuse
+  these itself: a request that skips the form reaches Google, and Google's refusal is kept as above.

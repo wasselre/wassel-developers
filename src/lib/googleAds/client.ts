@@ -42,6 +42,8 @@ export interface GoogleCampaign {
   status: string;
   lifetime_budget: number;
   ends_at: string;
+  /** Google's own words when it refused this campaign's create (status 'refused'); null when none was kept. */
+  google_reason?: string | null;
   hold: { amount_held: number; amount_settled: number; status: string } | null;
   google_cost: number;
   impressions: number;

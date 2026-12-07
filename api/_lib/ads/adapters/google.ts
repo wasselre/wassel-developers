@@ -131,6 +131,23 @@ export class GoogleProviderError extends Error {
   }
 }
 
+/**
+ * What Google adds to some refusals, kept with its words: the smallest total budget Google would take for the chosen
+ * dates (BUDGET_BELOW_PER_DAY_MINIMUM's BudgetPerDayMinimumErrorDetails) and the ad-policy topics it found
+ * (PolicyFindingDetails). The screen turns these into plain words.
+ */
+function refusalExtra(item: Record<string, unknown>): string {
+  const details = record(item.details);
+  const minimum = record(details.budgetPerDayMinimumErrorDetails);
+  const micros = String(minimum.minimumBudgetTotalAmountMicros ?? '');
+  const currency = typeof minimum.currencyCode === 'string' && /^[A-Z]{3}$/.test(minimum.currencyCode) ? ` ${minimum.currencyCode}` : '';
+  if (/^\d{1,15}$/.test(micros)) return ` (minimum total: ${(Number(micros) / 1_000_000).toFixed(2)}${currency})`;
+  const entries = record(details.policyFindingDetails).policyTopicEntries;
+  const topics = (Array.isArray(entries) ? entries : []).map(entry => record(entry).topic)
+    .filter((topic): topic is string => typeof topic === 'string' && /^[A-Za-z0-9_]{1,60}$/.test(topic));
+  return topics.length ? ` (policy: ${[...new Set(topics)].slice(0, 4).join(', ')})` : '';
+}
+
 /** Google's own words for a refusal (its error code and message), short and on one line, for the person to act on. */
 export function googleRefusalReason(body: unknown): string | undefined {
   // Google wraps the failure in "error"; the documented key tree shows its inside (code, message, details).
@@ -141,7 +158,7 @@ export function googleRefusalReason(body: unknown): string | undefined {
       const code = Object.values(record(record(item).errorCode)).find(value => typeof value === 'string');
       const message = record(item).message;
       const text = [code, typeof message === 'string' ? message : ''].filter(Boolean).join(': ');
-      if (text) parts.push(text);
+      if (text) parts.push(`${text}${refusalExtra(record(item))}`);
     }
   }
   if (!parts.length && typeof error.message === 'string') parts.push(error.message);
@@ -803,10 +820,14 @@ export function createGoogleAdsAdapter(options: GoogleAdsAdapterOptions = {}): G
       const claimed = await objects(ctx).claim({ platform: 'google_ads', kind: 'campaign', parent: id, campaignRef: reference, requestKey: key, currency: 'SAR', lifetimeBudget: sar, endsAt: zonedEnd(times.end, requiredText(settings.time_zone ?? 'Asia/Riyadh', 'Google customer time zone', 100)) });
       if (!claimed.fresh) {
         if (claimed.object.external_id && claimed.object.status === 'PAUSED') return { state: 'confirmed', externalCampaignId: claimed.object.external_id };
-        return { state: claimed.object.status === 'refused' ? 'failed' : 'unknown', ...(claimed.object.external_id ? { externalCampaignId: claimed.object.external_id } : {}), detail: 'The atomic Google campaign request already has a durable checkpoint. It will not be created again.' };
+        const kept = claimed.object.status === 'refused' && typeof claimed.object.refusal_reason === 'string' && claimed.object.refusal_reason ? { reason: claimed.object.refusal_reason } : {};
+        return { state: claimed.object.status === 'refused' ? 'failed' : 'unknown', ...(claimed.object.external_id ? { externalCampaignId: claimed.object.external_id } : {}), detail: 'The atomic Google campaign request already has a durable checkpoint. It will not be created again.', ...kept };
       }
+      let answered = false;
       try {
         const created = await call(account, ctx, `/customers/${id}/googleAds:mutate`, body);
+        // Google accepted the create; anything that fails after this leaves a campaign that may exist at Google.
+        answered = true;
         const response = await call(account, ctx, `/customers/${id}/googleAds:search`, { query: `SELECT campaign.id, campaign.name, campaign.status, campaign.campaign_budget FROM campaign WHERE campaign.name = '${name.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'` });
         const matches = results(response.body).filter(result => record(record(result).campaign).name === name && record(record(result).campaign).status === 'PAUSED');
         if (matches.length !== 1) throw new GoogleProviderError(true, 'Google did not identify exactly one created campaign. Reconcile it before any retry.');
@@ -822,9 +843,16 @@ export function createGoogleAdsAdapter(options: GoogleAdsAdapterOptions = {}): G
         }
         return { state: 'confirmed', externalCampaignId: externalId };
       } catch (error) {
-        const unclear = !(error instanceof GoogleProviderError) || error.unclear;
+        // Only a refusal of the create itself is 'refused'; a failed read after Google accepted it is unclear.
+        const unclear = answered || !(error instanceof GoogleProviderError) || error.unclear;
         try { await objects(ctx).update(key, { status: unclear ? 'uncertain' : 'refused' }); } catch { /* The durable creating state still prevents another create. */ }
-        return { state: unclear ? 'unknown' : 'failed', detail: error instanceof Error ? error.message : 'Google campaign creation could not be confirmed.' };
+        // Google's own words for a refusal stay with the refused row, so "Your Google campaigns" can show them later.
+        const reason = !unclear && error instanceof GoogleProviderError && error.reason ? error.reason : undefined;
+        if (reason) {
+          try { await objects(ctx).update(key, { refusal_reason: Array.from(reason).slice(0, 300).join('') }); }
+          catch { /* The refusal stands; the person still sees the reason in this answer. */ }
+        }
+        return { state: unclear ? 'unknown' : 'failed', detail: error instanceof Error ? error.message : 'Google campaign creation could not be confirmed.', ...(reason ? { reason } : {}) };
       }
     },
     async activate(id, ctx) {

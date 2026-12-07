@@ -20,12 +20,14 @@ function fixture(overrides: { mode?: 'wassel_managed' | 'client_owned'; chosenId
   const beforeActivate = vi.fn(async () => null);
   let unclear = false;
   let refused = false;
+  let createRefusal: unknown;
   let liveStatus: string | undefined;
   let clientUnavailable = false;
   const transport = vi.fn(async (request: GoogleTransportRequest) => {
     requests.push(request);
     if (request.url.endsWith('/googleAds:mutate')) {
       if (unclear) return { status: 500, body: null };
+      if (createRefusal !== undefined) return { status: 400, body: createRefusal };
       return { status: 200, body: { mutateOperationResponses: [] } };
     }
     if (request.url.endsWith('/campaigns:mutate')) {
@@ -55,7 +57,7 @@ function fixture(overrides: { mode?: 'wassel_managed' | 'client_owned'; chosenId
     now: () => Date.parse('2026-11-12T12:00:00Z'),
   });
   return { adapter, requests, store, beforeActivate, resolveManagerAccount, campaign: campaign(), ctx: { db: {} as SupabaseClient },
-    setUnclear: () => { unclear = true; }, setRefused: () => { refused = true; }, setLiveStatus: (status: string | undefined) => { liveStatus = status; },
+    setUnclear: () => { unclear = true; }, setRefused: () => { refused = true; }, setCreateRefused: (body: unknown) => { createRefusal = body; }, setLiveStatus: (status: string | undefined) => { liveStatus = status; },
     setClientUnavailable: () => { clientUnavailable = true; } };
 }
 
@@ -123,6 +125,57 @@ describe('Google Ads v26', () => {
     short.settings = { ...short.settings, start_date_time: '2026-12-09 10:00:00', end_date_time: '2026-12-10 09:00:00' };
     await expect(f.adapter.createPaused(short, f.ctx)).rejects.toThrow(/whole days/);
     expect(f.requests).toHaveLength(0);
+  });
+
+  it('keeps Google’s own reason with a refused create and gives it back on a repeat, without a second create (7 Dec)', async () => {
+    const f = fixture();
+    f.setCreateRefused({ error: { code: 3, message: 'Request contains an invalid argument.', details: [{ errors: [
+      { errorCode: { campaignBudgetError: 'BUDGET_BELOW_PER_DAY_MINIMUM' }, message: 'The budget is too low.',
+        details: { budgetPerDayMinimumErrorDetails: { currencyCode: 'SAR', minimumBudgetTotalAmountMicros: '450000000', failedBudgetTotalAmountMicros: '100250000' } } },
+    ] }] } });
+    const reason = 'BUDGET_BELOW_PER_DAY_MINIMUM: The budget is too low. (minimum total: 450.00 SAR)';
+    await expect(f.adapter.createPaused(f.campaign, f.ctx)).resolves.toMatchObject({ state: 'failed', reason });
+    expect(f.store.rows.values().next().value).toMatchObject({ status: 'refused', refusal_reason: reason, external_id: null });
+    // The Wassel campaign's one create is used: a repeat sends nothing and answers with the kept reason.
+    await expect(f.adapter.createPaused(f.campaign, f.ctx)).resolves.toMatchObject({ state: 'failed', reason });
+    expect(f.requests).toHaveLength(1);
+  });
+
+  it('treats a refused read after Google accepted the create as unclear, not as a refused create', async () => {
+    const f = fixture();
+    f.adapter = createGoogleAdsAdapter({
+      enabled: () => true, store: f.store, permit: async () => true,
+      transport: async request => {
+        f.requests.push(request);
+        return request.url.endsWith('/googleAds:mutate') ? { status: 200, body: { mutateOperationResponses: [] } }
+          : { status: 400, body: { error: { message: 'documented fake read refusal' } } };
+      },
+      resolveAccount: async externalId => ({ externalId, managerId: '9988776655', token: 'synthetic-token', mode: 'wassel_managed' }),
+      now: () => Date.parse('2026-11-12T12:00:00Z'),
+    });
+    const answer = await f.adapter.createPaused(f.campaign, f.ctx);
+    expect(answer).toMatchObject({ state: 'unknown' });
+    expect(answer).not.toHaveProperty('reason');
+    expect(f.store.rows.values().next().value).toMatchObject({ status: 'uncertain' });
+    expect(f.store.rows.values().next().value).not.toHaveProperty('refusal_reason');
+  });
+
+  it('keeps no reason for an unclear create, and keeps the refusal when the reason can’t be saved', async () => {
+    const unclear = fixture();
+    unclear.setUnclear();
+    const answer = await unclear.adapter.createPaused(unclear.campaign, unclear.ctx);
+    expect(answer).toMatchObject({ state: 'unknown' });
+    expect(answer).not.toHaveProperty('reason');
+    expect(unclear.store.rows.values().next().value).toMatchObject({ status: 'uncertain' });
+    const f = fixture();
+    f.setCreateRefused({ error: { message: 'documented fake refusal' } });
+    const update = f.store.update.bind(f.store);
+    f.store.update = async (key, patch) => {
+      if ('refusal_reason' in patch) throw new Error('column missing');
+      return update(key, patch);
+    };
+    await expect(f.adapter.createPaused(f.campaign, f.ctx)).resolves.toMatchObject({ state: 'failed', reason: 'documented fake refusal' });
+    expect(f.store.rows.values().next().value).toMatchObject({ status: 'refused' });
   });
 
   it('never repeats an unclear atomic create and refuses daily budgets before a call', async () => {

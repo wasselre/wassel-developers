@@ -143,7 +143,7 @@ export async function createPausedGoogleCampaign(db: SupabaseClient, caller: Sup
   const local = record(readable.data);
   if (!APP_RECORD_ID.test(input.campaign_id) || typeof local.name !== 'string') throw new GoogleCampaignError(403, 'campaign_not_readable');
   const chosen = requireChosenGoogleCustomer(await chosenGoogleCustomer(db), true);
-  return deps.adapter.createPaused({
+  const result = await deps.adapter.createPaused({
     campaignRef: input.campaign_id,
     name: local.name,
     settings: {
@@ -160,6 +160,9 @@ export async function createPausedGoogleCampaign(db: SupabaseClient, caller: Sup
       final_url: input.final_url,
     },
   }, { db, actorId, level: 'campaign' });
+  // A refusal carries Google's own words as google_reason, the same key the edits use; the screen explains them.
+  const { reason, ...answer } = result;
+  return { ...answer, ...(result.state === 'failed' && reason ? { google_reason: reason } : {}) };
 }
 
 export async function activateGoogleCampaign(db: SupabaseClient, actorId: string, externalId: string, options: CampaignOptions = {}) {
@@ -311,7 +314,7 @@ export async function googleCampaignsView(db: SupabaseClient, actorId: string, o
   const payer: GooglePayer = chosen ? await googlePayerFor(db, chosen.customerId, options)
     : deps.clientEnabled() && !deps.payerEnabled() ? 'client' : deps.payerEnabled() ? 'wassel' : 'none';
   const objects = await db.from('app_ad_platform_objects')
-    .select('external_id,parent,campaign_ref,status,lifetime_budget,ends_at,created_at')
+    .select('external_id,parent,campaign_ref,status,lifetime_budget,ends_at,created_at,refusal_reason')
     .eq('platform', 'google_ads').eq('kind', 'campaign').order('created_at', { ascending: false }).limit(200);
   if (objects.error) throw new GoogleCampaignError(503, 'campaign_unavailable');
   const rows = objects.data ?? [];
@@ -344,7 +347,9 @@ export async function googleCampaignsView(db: SupabaseClient, actorId: string, o
         external_id: row.external_id, campaign_id: row.campaign_ref,
         name: (names.data ?? []).find(item => item.id === row.campaign_ref)?.name ?? row.campaign_ref,
         status: row.status, lifetime_budget: Number(row.lifetime_budget), ends_at: row.ends_at,
-        hold: hold ? { amount_held: Number(hold.amount_held), amount_settled: Number(hold.amount_settled), status: hold.status } : null,
+        // Google's own words when it refused this campaign's create; null when none was kept.
+        google_reason: row.status === 'refused' && typeof row.refusal_reason === 'string' && row.refusal_reason ? row.refusal_reason : null,
+        hold: hold ?{ amount_held: Number(hold.amount_held), amount_settled: Number(hold.amount_settled), status: hold.status } : null,
         google_cost: days.reduce((sum, day) => sum + Number(day.spend), 0),
         impressions: days.reduce((sum, day) => sum + Number(day.impressions), 0),
         clicks: days.reduce((sum, day) => sum + Number(day.clicks), 0),

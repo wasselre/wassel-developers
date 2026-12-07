@@ -119,3 +119,32 @@
 .standard-key-figure--filter[aria-pressed='true'] .standard-key-figure__hint {
   color: var(--standard-cream);
 }
+
+/* A box that opens its list (not a filter): a link or button with a chevron at its end, never pressed. */
+.standard-key-figure--open {
+  position: relative;
+  padding-inline-end: calc(var(--standard-space-16) + 20px);
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.standard-key-figure--open:hover {
+  border-color: var(--standard-earth);
+  background: var(--standard-divider-10, var(--standard-white));
+}
+
+.standard-key-figure--open:focus-visible {
+  outline: 2px solid var(--standard-copper);
+  outline-offset: 2px;
+}
+
+.standard-key-figure__chevron {
+  position: absolute;
+  inset-inline-end: var(--standard-space-8);
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  color: var(--standard-earth);
+  transform: translateY(-50%);
+}

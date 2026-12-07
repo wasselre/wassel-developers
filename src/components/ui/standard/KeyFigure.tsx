@@ -1,4 +1,5 @@
-import type { CSSProperties, ReactNode } from 'react';
+import type { CSSProperties, MouseEvent, ReactNode } from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Num } from './Num';
 import { standardDirection, useStandardLanguage } from './language';
 import './tokens.css';
@@ -29,6 +30,15 @@ export interface KeyFigureItem {
    * short («30 نوفمبر», the year in the hint) and hints to a few words; text that does not fit is cut with an ellipsis.
    */
   kind?: 'figure' | 'text';
+  /**
+   * A box that counts something other than the list's own rows opens its list instead of filtering (units on a
+   * buildings list, money owed opening collection): a link when `href` is given, else a button. It shows a chevron at
+   * its end and is never shown as pressed. Not with `onSelect`.
+   */
+  onOpen?: () => void;
+  href?: string;
+  /** What opening it does, for screen readers («عرض الوحدات الشاغرة»). */
+  openLabel?: string;
 }
 
 /** The size a value is drawn at: words get the text size, numbers and amounts the figure size. */
@@ -76,8 +86,28 @@ function Parts({ label, value, hint, tone = 'default', kind }: Omit<KeyFigureIte
 }
 
 /** One key-figure box: a button that filters when `onSelect` is given, else a plain box. */
-export function KeyFigure({ selected = false, onSelect, className = '', ...figure }: KeyFigureProps) {
+export function KeyFigure({ selected = false, onSelect, className = '', onOpen, href, openLabel, ...figure }: KeyFigureProps) {
   const base = `standard-key-figure${hasHint(figure.hint) ? ' standard-key-figure--hinted' : ''}`;
+  const language = useStandardLanguage();
+  if ((onOpen || href) && !onSelect) {
+    const Chevron = standardDirection(language) === 'rtl' ? ChevronLeft : ChevronRight;
+    const inner = <>
+      <Parts {...figure} />
+      {openLabel && <span className="standard-visually-hidden">{openLabel}</span>}
+      <Chevron className="standard-key-figure__chevron" aria-hidden="true" />
+    </>;
+    const openClass = `${base} standard-key-figure--open ${className}`.trim();
+    if (href) {
+      const click = (event: MouseEvent<HTMLAnchorElement>) => {
+        // A plain click opens in place; a modifier click keeps the link's own behaviour (a new tab).
+        if (!onOpen || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        onOpen();
+      };
+      return <a className={openClass} href={href} onClick={click}>{inner}</a>;
+    }
+    return <button type="button" className={openClass} onClick={onOpen}>{inner}</button>;
+  }
   if (onSelect) {
     return (
       <button type="button" className={`${base} standard-key-figure--filter ${className}`.trim()} aria-pressed={selected} onClick={onSelect}>
@@ -119,7 +149,7 @@ export function KeyFigures({ label, items, selected = null, onSelect, className 
       style={{ '--standard-key-figures-columns': Math.min(items.length, 4) } as CSSProperties}
     >
       {items.map(({ key, ...figure }) => (
-        <KeyFigure key={key} {...figure} selected={onSelect ? selected === key : undefined} onSelect={onSelect ? () => onSelect(key) : undefined} />
+        <KeyFigure key={key} {...figure} selected={onSelect ? selected === key : undefined} onSelect={onSelect && !figure.onOpen && !figure.href ? () => onSelect(key) : undefined} />
       ))}
     </div>
   );

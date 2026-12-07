@@ -224,7 +224,7 @@ async function checkTabs(page, origin, width, lang) {
 async function checkRepair(page, origin, width, lang) {
   const w = t(lang), label = `pm-repairs-record-${width}-${lang}`;
   await open(page, origin, width, `?screen=maintenance&lang=${lang}&case=quote-owner&pm-maintenance-x-record=maintenance-request-1`);
-  await task(page).getByRole('heading', { name: w('Repair details', 'تفاصيل طلب الصيانة'), exact: true }).waitFor();
+  await task(page).locator('.standard-task-page__kind').getByText(w('Repair request', 'طلب صيانة'), { exact: true }).waitFor();
   await task(page).getByRole('heading', { name: w('Owner approval', 'موافقة المالك'), exact: true }).waitFor();
   // P13.S4.6: the stages are the shared compact stages box.
   const steps = task(page).locator('.standard-stage-strip-frame--compact .standard-stage-strip__step');
@@ -237,10 +237,11 @@ async function checkRepair(page, origin, width, lang) {
   await task(page).getByText(w('is above the office limit of', 'أعلى من حد المكتب'), { exact: false }).first().waitFor();
   // P13.F3: no breadcrumb row on the record; the path shows once, in the top bar.
   if (await task(page).locator('.pm-repairs__crumbs').count() !== 0) throw new Error(`${label}: PM-REPAIRS-CRUMB-1 breadcrumb row still on the record`);
-  // P13.S1/S3: one head row (name, tags, place, ≤1 secondary and «إجراءات أخرى»), then four key-figure boxes.
-  const head = task(page).locator('.pm-repair-record__head');
-  if (await head.count() !== 1 || await head.locator('.standard-button--secondary:visible').count() > 1) throw new Error(`${label}: PM-REPAIRS-HEAD-1 the head row holds more than one secondary button`);
-  await head.getByText('SYNTHETIC repair 001', { exact: true }).waitFor();
+  // P13.S1/S3: TaskPage's one header row (the repair's name and kind, tags, ≤1 secondary, «إجراءات أخرى»), then four key-figure boxes.
+  const head = task(page).locator('.standard-task-page__header');
+  await head.getByRole('heading', { name: 'SYNTHETIC repair 001', exact: true }).waitFor();
+  if (await head.locator('.standard-task-page__actions > button[data-tone="secondary"]:visible').count() > 1) throw new Error(`${label}: PM-REPAIRS-HEAD-1 the header row holds more than one secondary button`);
+  if (await task(page).locator('.standard-task-page__body .standard-actions-menu').count()) throw new Error(`${label}: PM-REPAIRS-HEAD-2 a second «إجراءات أخرى» under the header`);
   const figures = task(page).getByRole('group', { name: w('Repair figures', 'أرقام طلب الصيانة'), exact: true }).locator('.standard-key-figure');
   if (await figures.count() !== 4) throw new Error(`${label}: PM-REPAIRS-FIGURES-1 expected four key figures`);
   if (!(await figures.nth(0).textContent())?.includes('500')) throw new Error(`${label}: PM-REPAIRS-FIGURES-2 the current quote is not in its box`);
@@ -291,13 +292,13 @@ async function checkRequest(page, origin, width, lang) {
     if (within) {
       await tick.check({ force: true });
       await task(page).getByRole('button', { name: w('Send the request and approve the quote', 'إرسال الطلب واعتماد العرض'), exact: true }).click();
-      await task(page).getByRole('heading', { name: w('Repair details', 'تفاصيل طلب الصيانة'), exact: true }).or(page.locator('.standard-list-controls__view').first()).first().waitFor();
+      await task(page).locator('.standard-task-page__kind').getByText(w('Repair request', 'طلب صيانة'), { exact: true }).or(page.locator('.standard-list-controls__view').first()).first().waitFor();
     } else {
       // Above the limit the tick is greyed with the reason; the request and quote are sent without an approval.
       if (!(await tick.isDisabled())) throw new Error(`${label}: PM-REPAIRS-LIMIT-2 the approval tick must be greyed above the office's limit`);
       await task(page).getByText(w('The quote is above the office’s limit', 'العرض يتجاوز حد المكتب'), { exact: false }).first().waitFor();
       await task(page).getByRole('button', { name: w('Send the repair request', 'إرسال طلب الصيانة'), exact: true }).click();
-      await task(page).getByRole('heading', { name: w('Repair details', 'تفاصيل طلب الصيانة'), exact: true }).or(page.locator('.standard-list-controls__view').first()).first().waitFor();
+      await task(page).locator('.standard-task-page__kind').getByText(w('Repair request', 'طلب صيانة'), { exact: true }).or(page.locator('.standard-list-controls__view').first()).first().waitFor();
     }
     const reports = await calls(page, 'propertyMaintenanceCalls', 'report');
     const body = reports.at(-1)?.args[0];

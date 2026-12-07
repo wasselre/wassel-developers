@@ -1,0 +1,61 @@
+/*
+ * P13.S1 (owner approved 7 Dec 2026): PageTop's one-row header, drawn only when a page passes one of its parts (help,
+ * kind, tags, views, refresh, primary, secondaryButton, menu). The title with its ⓘ, kind and tags, then the page's
+ * views, then at the row's end the refresh icon, one main and one secondary button and «إجراءات أخرى». The kind and the
+ * tags look as on TaskPage's header row. Text that does not fit wraps inside the row; nothing scrolls sideways.
+ */
+.standard-page-top__row--one {
+  justify-content: flex-start;
+  column-gap: var(--standard-space-16);
+  row-gap: var(--standard-space-8);
+}
+/* The heading never shrinks below its longest word: when the row is too narrow the views and actions wrap under it,
+   instead of the title breaking inside a word (Frame.css lets the plain heading shrink to nothing). */
+.standard-page-top__row--one .standard-page-top__heading { flex: 0 1 auto; min-width: auto; }
+.standard-page-top__title-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--standard-space-12);
+  row-gap: var(--standard-space-4);
+  min-width: 0;
+}
+.standard-page-top .standard-page-top__title-line h1 { flex: 0 1 auto; overflow-wrap: break-word; }
+.standard-page-top__help { flex: 0 0 auto; }
+.standard-page-top__kind {
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-medium);
+  line-height: var(--standard-line-interface);
+  white-space: nowrap;
+}
+.standard-page-top__tags { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8); }
+.standard-page-top__views { flex: 0 1 auto; min-width: 0; }
+.standard-page-top__actions {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--standard-space-8);
+  margin-inline-start: auto;
+}
+
+/* The refresh icon turns while it reads again, and stays still for those who ask for less motion. */
+.standard-page-top__refresh[data-busy='true'] .standard-button__icon svg { animation: standard-button-spin 700ms linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .standard-page-top__refresh[data-busy='true'] .standard-button__icon svg { animation: none; }
+}
+
+/* P13.S9.2: a phone's row keeps the title, one tag and the refresh icon beside them; the views follow, on the same line
+   when they fit and under the title when they do not. */
+.standard-page-top--phone .standard-page-top__row--one { align-items: center; }
+.standard-page-top--phone .standard-page-top__row--one .standard-page-top__heading { flex: 1 1 auto; }
+.standard-page-top__phone-tools { order: 1; flex: 0 0 auto; }
+.standard-page-top--phone .standard-page-top__views { order: 2; }
+
+/* The fixed bottom bar at the page's end: the main button, then «إجراءات أخرى». The space under the page is the bar's
+   height; Frame.css adds the reason line's growth to it. */
+.standard-page-top__bottom-space { height: 72px; }
+.standard-page-top__phone-actions { display: flex; align-items: center; gap: var(--standard-space-8); }
+.standard-page-top__phone-actions > * { flex: 0 0 auto; }
+.standard-page-top__phone-actions > :first-child { flex: 1 1 auto; min-width: 0; }

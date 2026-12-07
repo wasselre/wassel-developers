@@ -3,7 +3,7 @@ import {useId,type ReactNode} from 'react';
 import {useStandardLanguage} from '@/components/ui/standard/language';
 import {formatDate,formatFull} from '@/components/ui/standard/dates';
 import {useT} from './parts';
-import {PageTop} from '@/components/ui/standard/PageTop';
+import {PageTop,usesPageRow,type PageTopProps} from '@/components/ui/standard/PageTop';
 import {Button} from '@/components/ui/standard/Button';
 import {RefreshCw} from 'lucide-react';
 import '@/components/ui/standard/tokens.css';
@@ -13,8 +13,12 @@ export function usePmText(){const language=useStandardLanguage(),t=useT();return
  * A Property management page's title row (L1.1, L1.2): the title and its line, with Refresh beside the page's one main
  * button instead of alone on a line under the title. On a phone the title row shows only the title (F2), so Refresh sits
  * under it and the main button stays where the page puts it.
+ *
+ * P13.S1 (owner approved 7 Dec 2026): a page that passes any part of the one-row header (help, kind, tags, views,
+ * primary, secondaryButton, menu) gets PageTop's one row instead, with Refresh as its quiet icon and, on a phone, the
+ * main button and «إجراءات أخرى» in the fixed bottom bar. A page that passes none of them is drawn as before.
  */
-export function PmTop({phone,title,count,subtitle,action,refresh}:{phone:boolean;title:ReactNode;count?:number;subtitle?:ReactNode;action?:ReactNode;refresh:{busy?:boolean;onClick:()=>void}}){const {t}=usePmText(),button=<Button tone="quiet" icon={<RefreshCw aria-hidden="true"/>} busy={refresh.busy} onClick={refresh.onClick}>{t('تحديث','Refresh')}</Button>;return <><PageTop phone={phone} title={title} count={count} subtitle={subtitle} action={<div className="pm-standard__top-tools">{button}{!phone&&action}</div>}/>{phone&&<div className="pm-standard__top-tools">{button}</div>}</>;}
+export function PmTop({phone,title,count,subtitle,action,refresh,...row}:{phone:boolean;title:ReactNode;count?:number;subtitle?:ReactNode;action?:ReactNode;refresh:{busy?:boolean;onClick:()=>void}}&Pick<PageTopProps,'help'|'kind'|'tags'|'views'|'primary'|'secondaryButton'|'menu'>){const {t}=usePmText();if(usesPageRow(row))return <PageTop phone={phone} title={title} count={count} subtitle={subtitle} action={action} refresh={refresh} {...row}/>;const button=<Button tone="quiet" icon={<RefreshCw aria-hidden="true"/>} busy={refresh.busy} onClick={refresh.onClick}>{t('تحديث','Refresh')}</Button>;return <><PageTop phone={phone} title={title} count={count} subtitle={subtitle} action={<div className="pm-standard__top-tools">{button}{!phone&&action}</div>}/>{phone&&<div className="pm-standard__top-tools">{button}</div>}</>;}
 /**
  * A card's width on a record board (`pm-standard pm-standard--board`, owner request 6 Dec 2026: compact cards, several in
  * one row, side cards beside the main ones). From 900 px of board width: small 4 of 12 columns, medium 6, wide 8, full 12;

@@ -15,8 +15,8 @@
  *   alone-rows        rows under the header holding only one button, link, tag, alert, view switch or sentence,
  *                     outside the content boxes: 0 (P13.S1.3, P13.S1.6);
  *   header-main, header-secondary, header-menus
- *                     the buttons on the title's row: at most one main, one other and one actions menu; Back, Close
- *                     and refresh are not counted (P13.S1.2);
+ *                     the buttons on the title's row: at most one main, one other and one actions menu; Back, Close,
+ *                     refresh and the title's ⓘ (P13.S7.1, part of the title) are not counted (P13.S1.2);
  *   title-tags        status tags between the title and the content: at most 3 (P13.S1.1);
  *   empty-menus       «إجراءات أخرى» menus on the first screen that open with no action: 0 (P13.S1.8).
  * Page content is a box the page draws: an element below the header, at least 56 × 160 px, with a border on three
@@ -235,7 +235,9 @@ function measure({ width, height }) {
   const isMain = (button) => button.dataset.tone === 'main' || button.classList.contains('standard-button--main');
   const menus = buttons.filter(isMenu);
   const mains = buttons.filter((button) => !isMenu(button) && isMain(button));
-  const others = buttons.filter((button) => !isMenu(button) && !isMain(button) && !NOT_COUNTED.test(label(button)));
+  // The ⓘ beside the title is its explanation (P13.S7.1), not an action; its name is «شرح …» / "About …".
+  const isHelp = (button) => button.classList.contains('standard-help-button');
+  const others = buttons.filter((button) => !isMenu(button) && !isMain(button) && !isHelp(button) && !NOT_COUNTED.test(label(button)));
   const tags = [...page.querySelectorAll('.standard-status-chip')].filter((chip) => shown(chip) && !insideBox(chip)
     && !chip.parentElement?.closest('.standard-status-chip') && rect(chip).top >= band.top - 8 && rect(chip).top < frame);
 
@@ -310,7 +312,7 @@ const SAMPLE = `<!doctype html><html dir="rtl" lang="ar"><body style="margin:0;f
     <div class="shell-tabs" style="width:520px">${Array.from({ length: 6 }, (_, i) => `<a class="shell-tabs__tab" style="display:inline-block;width:120px;height:40px">${i}</a>`).join('')}</div>
     <section style="width:900px">
       <header class="standard-page-top"><div class="standard-page-top__row" style="display:flex;gap:8px;align-items:center;height:60px">
-        <h1 style="margin:0;font-size:28px">عنوان</h1>
+        <h1 style="margin:0;font-size:28px">عنوان</h1><button class="standard-help-button" aria-label="شرح العنوان">ⓘ</button>
         ${Array.from({ length: 4 }, () => '<span class="standard-status-chip" style="display:inline-block;padding:4px">وسم</span>').join('')}
         <button data-tone="main">أ</button><button data-tone="main">ب</button><button data-tone="secondary">ج</button>
         <button data-tone="quiet">تحديث</button><button class="standard-actions-menu__trigger" data-tone="secondary">إجراءات أخرى</button>

@@ -173,6 +173,53 @@ describe('TaskPage header row (P13.S1)', () => {
     expect(one('standard-frame__phone-action').props.className).toBe('standard-frame__phone-action');
   });
 
+  it('puts the ⓘ beside the title, the views after the tags and the refresh icon first among the actions (P13.S7.1, S1.6, S1.2)', async () => {
+    const reload = vi.fn();
+    await show({
+      onClose: () => undefined, title: 'Ahmad', kind: 'Tenant', tags: [{ key: 'a', label: 'Active', tone: 'success' }],
+      help: { topic: 'Tenant record', content: <p>What this page holds.</p> },
+      views: <div data-views="switch">Leases | Payments</div>,
+      refresh: { onClick: reload },
+      primary: { label: 'Renew', onClick: () => undefined },
+    } as never);
+    const title = one('standard-task-page__title');
+    const parts = title.children.map((child) => typeof child === 'string' ? child : String(child.props.className ?? child.type));
+    expect(parts[0]).toBe('h1');
+    expect(parts.slice(1)).toEqual(['standard-task-page__help', 'standard-task-page__kind', 'standard-task-page__tags', 'standard-task-page__views']);
+    expect(title.findAll((node) => node.props['data-views'] === 'switch')).toHaveLength(1);
+    const actions = one('standard-task-page__actions');
+    const buttons = actions.findAll((node) => node.type === 'button');
+    expect(buttons.map((button) => button.props['aria-label'] ?? texts(button))).toEqual(['Refresh', 'Renew']);
+    await act(async () => { buttons[0]!.props.onClick({}); });
+    expect(reload).toHaveBeenCalledTimes(1);
+    // A refresh with nothing else to do adds no «إجراءات أخرى» menu (P13.S1.8).
+    expect(actions.findAll((node) => node.props['data-menu'] !== undefined)).toHaveLength(0);
+  });
+
+  it('draws the one row for a refresh alone, and a busy refresh turns without reading again', async () => {
+    const reload = vi.fn();
+    await show({ onClose: () => undefined, refresh: { onClick: reload, busy: true } } as never);
+    expect(one('standard-task-page__header').props.className).toContain('standard-task-page__header--row');
+    const button = one('standard-task-page__refresh');
+    expect(button.props['aria-busy']).toBe(true);
+    expect(button.props['data-busy']).toBe('true');
+    await act(async () => { button.props.onClick({}); });
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('on a phone ends Back’s line with the refresh icon and keeps the views beside the title', async () => {
+    screen.narrow = true;
+    await show({ onClose: () => undefined, title: 'Ahmad', views: <div data-views="switch">Leases | Payments</div>,
+      refresh: { onClick: () => undefined }, primary: { label: 'Renew', onClick: () => undefined } } as never);
+    const header = one('standard-task-page__header');
+    const order = header.children.map((child) => typeof child === 'string' ? child
+      : child.props['data-task-back'] !== undefined ? 'back' : String(child.props.className ?? ''));
+    expect(order).toEqual(['back', 'standard-task-page__refresh', 'standard-task-page__title']);
+    expect(one('standard-task-page__title').findAll((node) => node.props['data-views'] === 'switch')).toHaveLength(1);
+    expect(classed('standard-task-page__actions')).toHaveLength(0);
+    expect(one('standard-frame__phone-action').findAll((node) => node.type === 'button').map(texts)).toEqual(['Renew']);
+  });
+
   it('on a phone draws the bar for a menu even with no main button', async () => {
     screen.narrow = true;
     await show({ onClose: () => undefined, menu: [{ key: 'statement', label: 'Statement', onClick: () => undefined }] } as never);

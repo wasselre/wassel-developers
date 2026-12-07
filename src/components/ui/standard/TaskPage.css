@@ -51,9 +51,17 @@ body:has(.standard-task-host) { overflow:hidden; }
 .standard-task-page__kind { color:var(--standard-earth); font-size:var(--standard-text-14); font-weight:var(--standard-weight-medium); line-height:var(--standard-line-interface); white-space:nowrap; }
 .standard-task-page__tags { display:inline-flex; flex-wrap:wrap; align-items:center; gap:var(--standard-space-8); }
 .standard-task-page__actions { display:flex; flex:0 1 auto; flex-wrap:wrap; align-items:center; gap:var(--standard-space-8); margin-inline-start:auto; }
+/* P13.S7.1, S1.6, S1.2: the ⓘ right beside the title, the record's views after its tags (wrapping under the title only
+   when the row has no room), and the quiet refresh icon first among the actions. The icon turns while it reads again,
+   and stays still for those who ask for less motion. */
+.standard-task-page__help { flex:0 0 auto; }
+.standard-task-page__views { flex:0 0 auto; max-width:100%; }
+.standard-task-page__refresh[data-busy='true'] .standard-button__icon svg { animation:standard-button-spin 700ms linear infinite; }
+@media (prefers-reduced-motion: reduce) { .standard-task-page__refresh[data-busy='true'] .standard-button__icon svg { animation:none; } }
 @media(max-width:767px){
   [data-task-page].standard-task-page .standard-task-page__title { flex:1 1 100%; }
   [data-task-page].standard-task-page .standard-task-page__title h1 { flex:0 1 auto; }
+  .standard-task-page__header--row > .standard-task-page__refresh { margin-inline-start:auto; }
   .standard-task-page__phone-actions { display:flex; align-items:center; gap:var(--standard-space-8); }
   .standard-task-page__phone-actions > * { flex:0 0 auto; }
   .standard-task-page__phone-actions > :first-child { flex:1 1 auto; min-width:0; }

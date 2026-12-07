@@ -4,6 +4,9 @@ import {PmLink,pmLinks} from './repairs/links';
 import {sar} from '@/lib/commerce/format';
 import {STATUS,word} from '@/lib/propertyManagement/labels';
 import {PmCard,pmDay,pmMoment,usePmText} from './standardPm';
+import {KeyFigures} from '@/components/ui/standard/KeyFigure';
+import {Num} from '@/components/ui/standard/Num';
+import {number} from '@/components/ui/standard/format';
 export function PmOwnerFacts({row}:{row:Row}){
  const {t,isAr}=usePmText(),position=(row.position??{}) as Row;return <PmCard title={t('موقف المالك الحالي','Current owner position')}><p><PmLink href={row.id?pmLinks.person(String(row.id)):null}>{String(row.name??'')}</PmLink></p><dl className="pm-standard__grid">{([['payable',t('مستحق في الدفاتر','Owed in the books')],['uncollected',t('غير محصّل','Uncollected')],['reserve',t('محتجز','Reserve')],['available',t('يمكن دفعه الآن','Can be paid now')]] as const).map(([key,label])=><div key={key}><dt>{label}</dt><dd>{sar(position[key],isAr)}</dd></div>)}</dl><p>{t('دفعات تنتظر','Payments waiting')}: {sar(position.settlements_pending,isAr)}</p><p className="pm-standard__note">{t('الرصيد في الدفاتر ليس نقداً متاحاً؛ تعرض القراءة ما يمكن دفعه بعد المستحقات غير المحصلة والاحتجاز والتسويات الجارية.','A book balance is not available cash; the read shows what can be paid after uncollected dues, reserves and pending settlements.')}</p></PmCard>;
 }
@@ -15,4 +18,21 @@ export function PmOwnerSettlementFacts({row}:{row:Row}){
 }
 export function PmOpeningFacts({row}:{row:Row}){
  const {t,isAr,language}=usePmText();return <PmCard title={t('الرصيد الافتتاحي','Opening balance')}><p>{word(STATUS,String(row.kind),isAr)} · {sar(row.amount,isAr)} · {pmDay(row.as_of,language)}</p><p>{word(STATUS,String(row.status),isAr)}</p><p className="pm-standard__text">{String(row.note??'')}</p>{!!row.lease_id&&<p>{t('العقد','Lease')}: <bdi>{String(row.lease_id)}</bdi></p>}{!!row.party_id&&<p>{t('المالك','Owner')}: <bdi>{String(row.party_id)}</bdi></p>}</PmCard>;
+}
+/**
+ * P13.S3 on the owner's finance record: the four balances as boxes in the read's order, the unit in the labels
+ * (P13.S3.3); «دفعات تنتظر», a fifth figure, is the hint of «يمكن دفعه الآن» since it is one of what is taken off it.
+ */
+export function PmOwnerFigures({row}:{row:Row}){
+ const {t}=usePmText(),position=(row.position??{}) as Row,value=(key:string)=>position[key]===null||position[key]===undefined?undefined:number(Number(position[key])||0);
+ return <KeyFigures label={t('موقف المالك الحالي','Current owner position')} items={[
+  {key:'payable',label:t('مستحق في الدفاتر (ريال)','Owed in the books (SAR)'),value:value('payable')},
+  {key:'uncollected',label:t('غير محصّل (ريال)','Uncollected (SAR)'),value:value('uncollected')},
+  {key:'reserve',label:t('محتجز (ريال)','Reserve (SAR)'),value:value('reserve')},
+  {key:'available',label:t('يمكن دفعه الآن (ريال)','Can be paid now (SAR)'),value:value('available'),hint:<>{t('دفعات تنتظر','Payments waiting')}: <Num>{number(Number(position.settlements_pending)||0)}</Num></>},
+ ]}/>;
+}
+/** The side card: how to read the balances (behind ⓘ is not enough: it decides what can be paid, P13.S7.4) and the owner's profile. */
+export function PmOwnerSide({row}:{row:Row}){
+ const {t}=usePmText();return <PmCard size="small" title={t('كيف تُقرأ الأرصدة','How to read the balances')}><p className="pm-standard__note">{t('الرصيد في الدفاتر ليس نقداً متاحاً؛ تعرض القراءة ما يمكن دفعه بعد المستحقات غير المحصلة والاحتجاز والتسويات الجارية.','A book balance is not available cash; the read shows what can be paid after uncollected dues, reserves and pending settlements.')}</p>{!!row.id&&<p><PmLink href={pmLinks.person(String(row.id))}>{t('ملف المالك في الأشخاص','The owner in People')}</PmLink></p>}</PmCard>;
 }

@@ -34,7 +34,7 @@ import { cpSync, existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { cpus, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { freeMb, whereTheDiskWent } from './disk-use.mjs';
+import { freeMb, stopMarked, whereTheDiskWent } from './disk-use.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const folder = join(root, 'scripts', 'product', 'rendered');
@@ -257,6 +257,14 @@ export function jobsFrom(args, cores = cpus().length) {
 // (scripts/ci/disk-use.mjs). So each check's line says the free disk before it, its lowest while it ran, after it, and
 // after its Vite cache folder was removed; a check that takes DISK_TAKEN_MB or more also says where it went, each time
 // it takes that much again. With several checks at once (--jobs above 1) they share the disk, so a reading is theirs together.
+//
+// The browser's processes can outlive their check and keep its disk: in run 47833902129 the check after
+// pm-owner-money.mjs started with 19 GB still held, and legal.mjs's 11 GB stayed held for about 27 minutes, two checks
+// later. Every process a check starts inherits CHECK_MARK (the browser's own included), so when the check has ended,
+// whatever still carries its mark is stopped before the next one starts; its line says what was stopped. Only that
+// check's processes carry its mark, so this never touches another check running at the same time.
+export const CHECK_MARK = 'DESIGN_SCREEN_CHECK_RUN';
+let checkRuns = 0;
 const DISK_SAMPLE_MS = 2000;
 export const DISK_TAKEN_MB = 4096;
 const DISK_LOOKS = 4;
@@ -296,9 +304,18 @@ export function watchDisk({ sample = () => freeMb(root), look = () => whereTheDi
       const after = read();
       const removed = afterCacheRemoved();
       const mb = (value) => (value === null ? 'unknown' : `${value} MB`);
-      return { line: `disk free ${mb(before)} before, lowest ${mb(lowest)}, ${mb(after)} after, ${mb(removed)} with its Vite cache removed`, found };
+      return { line: `disk free ${mb(before)} before, lowest ${mb(lowest)}, ${mb(after)} after, ${mb(removed)} once cleared`, found };
     },
   };
+}
+
+/** What a check left running, as its line says it: '; stopped 12 processes it left running (chrome 11, node 1)'. */
+export function leftOver(stopped) {
+  if (!stopped.length) return '';
+  const counts = new Map();
+  for (const { name } of stopped) counts.set(name, (counts.get(name) ?? 0) + 1);
+  const names = [...counts].sort((a, b) => b[1] - a[1]).map(([name, count]) => `${name} ${count}`).join(', ');
+  return `; stopped ${stopped.length} process${stopped.length === 1 ? '' : 'es'} it left running (${names})`;
 }
 
 function runOne(name) {
@@ -309,15 +326,21 @@ function runOne(name) {
   if (warm) cpSync(warm, cacheDir, { recursive: true });
   return new Promise((resolve) => {
     const started = Date.now();
-    const env = { ...process.env, ...part, DESIGN_SCREEN_CHECKS: file, DESIGN_VITE_CACHE_DIR: cacheDir };
+    const mark = `${process.pid}-${(checkRuns += 1)}`;
+    const env = { ...process.env, ...part, DESIGN_SCREEN_CHECKS: file, DESIGN_VITE_CACHE_DIR: cacheDir, [CHECK_MARK]: mark };
     const disk = watchDisk();
     const child = spawn(process.execPath, [runner], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
     let output = '';
     child.stdout.on('data', (chunk) => { output += chunk; });
     child.stderr.on('data', (chunk) => { output += chunk; });
     const finish = (result) => {
-      const { line, found } = disk.stop(() => { rmSync(cacheDir, { recursive: true, force: true }); return freeMb(root); });
-      resolve({ ...result, disk: line, diskFound: found });
+      let stopped = [];
+      const { line, found } = disk.stop(() => {
+        stopped = stopMarked(CHECK_MARK, mark);
+        rmSync(cacheDir, { recursive: true, force: true });
+        return freeMb(root);
+      });
+      resolve({ ...result, disk: `${line}${leftOver(stopped)}`, diskFound: found });
     };
     child.once('error', (error) => finish({ name, ok: false, seconds: (Date.now() - started) / 1000, output: `${output}\n${error.message}` }));
     child.once('close', (code, signal) => finish({ name, ok: code === 0, seconds: (Date.now() - started) / 1000, output: output + (code === 0 ? '' : `\nexit ${code ?? signal}`) }));

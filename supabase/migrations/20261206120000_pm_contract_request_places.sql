@@ -483,8 +483,11 @@ BEGIN
         FROM public.districts d
        WHERE coalesce(d.is_active, true) AND coalesce(d.centroid_lat, d.center_lat) IS NOT NULL
          AND (d.name_ar ILIKE needle OR d.name_en ILIKE needle OR d.display_name ILIKE needle OR app_private.pm_place_loose(d.name_en) LIKE loose)
-       -- Many towns share a district name (50 «الفيصلية»): the bigger city (more districts) comes first, so Riyadh's is not cut off.
+       -- Many towns share a district name (50 «الفيصلية»): the company's main country first (the one with the most
+       -- districts, so Saudi before a Gulf neighbour), then the bigger city (more districts), so Riyadh's is not cut off.
        ORDER BY (d.name_ar = q OR d.display_name = q OR d.name_en ILIKE q) DESC,
+         (SELECT count(*) FROM public.districts n JOIN public.regions nr ON nr.id = n.region_lookup
+           WHERE nr.country_lookup = (SELECT r.country_lookup FROM public.regions r WHERE r.id = d.region_lookup)) DESC,
          (SELECT count(*) FROM public.districts n WHERE n.city_lookup = d.city_lookup) DESC, d.name_ar LIMIT 10)
       UNION ALL
       (SELECT 2, c.name_ar, jsonb_build_object('kind', 'city', 'id', c.id, 'name_ar', c.name_ar, 'name_en', c.name_en,

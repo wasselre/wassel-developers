@@ -42,6 +42,8 @@ export function placeBody(p:PlaceDraft):Row{
   ...(has?{place:Object.fromEntries(Object.entries({country_id:p.country_id,region_id:p.region_id,city_id:p.city_id,district_id:p.district_id,country_ar:p.country_ar,country_en:p.country_en,region_ar:p.region_ar,region_en:p.region_en,city_ar:p.city_ar,city_en:p.city_en,district_ar:p.district_ar,district_en:p.district_en}).filter(([,v])=>v))}:{}),
   ...(p.latitude&&p.longitude?{latitude:p.latitude,longitude:p.longitude}:{})};
 }
+/** Place names match loosely: Arabic folded as in every picker, and Latin spellings of one name (Yasmin / Al-Yasmeen, Faisaliya / Faisaliyah) treated alike. */
+export const loosePlace=(value:string)=>normalizeArabicSearch(value).replace(/(^|\s)al[-\s]+/g,'$1').replace(/['’`-]/g,'').replace(/ee|ii|ie/g,'i').replace(/oo|ou/g,'u').replace(/aa/g,'a').replace(/(a|e)h(\s|$)/g,'a$2').replace(/\s+/g,' ').trim();
 const pick=(p:PlaceDraft,level:PlaceLevel,isAr:boolean)=>(isAr?p[`${level}_ar`]||p[`${level}_en`]:p[`${level}_en`]||p[`${level}_ar`]).trim();
 /** «حي الملقا، الرياض، منطقة الرياض» — the finest level first. */
 export function placeText(p:PlaceDraft,isAr:boolean){return (['district','city','region','country'] as PlaceLevel[]).map(level=>pick(p,level,isAr)).filter(Boolean).join(isAr?'، ':', ');}
@@ -51,14 +53,29 @@ function fromRow(row:Row):Partial<PlaceDraft>{const out:Partial<PlaceDraft>={};f
 
 /** The four levels in one box (one cascading field): each step lists only what is under the step before it. */
 function PlaceCascade({id,value,onChange,disabled}:{id:string;value:PlaceDraft;onChange:(place:PlaceDraft)=>void;disabled?:boolean}){
- const {t,isAr}=usePmText(),containerRef=useRef<HTMLDivElement>(null),[open,setOpen]=useState(false),[query,setQuery]=useState('');
+ const {t,isAr}=usePmText(),api=useContext(PmApiContext),containerRef=useRef<HTMLDivElement>(null),[open,setOpen]=useState(false),[query,setQuery]=useState(''),[wide,setWide]=useState(''),[jumping,setJumping]=useState(false);
+ useEffect(()=>{const timer=window.setTimeout(()=>setWide(query.trim()),250);return()=>window.clearTimeout(timer);},[query]);
  const startLevel=():PlaceLevel=>!value.country_id?'country':!value.region_id?'region':!value.city_id?'city':'district';
  const [level,setLevel]=useState<PlaceLevel>(startLevel);
  const parentOf=(at:PlaceLevel)=>at==='country'?'':at==='region'?value.country_id:at==='city'?value.region_id:value.city_id;
  const read=usePmLoad(client=>open?client.places({level,parent:parentOf(level)||undefined}):Promise.resolve(null),[open,level,parentOf(level)]);
  const rows=((read.data?.rows??[]) as Row[]);
- const needle=normalizeArabicSearch(query);
- const shown=needle?rows.filter(row=>normalizeArabicSearch(text(row.name_ar)+' '+text(row.name_en)).includes(needle)):rows;
+ const needle=loosePlace(query);
+ const shown=needle?rows.filter(row=>loosePlace(text(row.name_ar)+' '+text(row.name_en)).includes(needle)):rows;
+ // Typing a district or city before the levels above it are picked: search all places and fill the levels from the one chosen.
+ const anywhere=usePmLoad(client=>open&&level!=='district'&&wide.length>=2?client.places({search:wide}):Promise.resolve(null),[open,level,wide]);
+ const elsewhere=((anywhere.data?.rows??[]) as Row[]).filter(row=>(row.kind==='district'||row.kind==='city')&&row.lat!=null&&!shown.some(own=>text(own.id)===text(row.id)));
+ const jump=async(row:Row)=>{
+  setJumping(true);
+  try{
+   const at=await api.placeAt(Number(row.lat),Number(row.lng)),chain={...value,...fromRow(at)} as PlaceDraft;
+   if(row.kind==='district')Object.assign(chain,{district_id:text(row.id),district_ar:text(row.name_ar),district_en:text(row.name_en)});
+   else Object.assign(chain,{city_id:text(row.id),city_ar:text(row.name_ar),city_en:text(row.name_en),district_id:'',district_ar:'',district_en:''});
+   onChange(chain);setQuery('');
+   if(row.kind==='district')setOpen(false);else setLevel('district');
+  }catch{/* the pick stays open; the person can still go level by level */}
+  finally{setJumping(false);}
+ };
  const choose=(row:Row)=>{
   const index=LEVELS.indexOf(level),next={...value,[`${level}_id`]:text(row.id),[`${level}_ar`]:text(row.name_ar),[`${level}_en`]:text(row.name_en)} as PlaceDraft;
   // A new choice clears the finer levels under it.
@@ -80,19 +97,25 @@ function PlaceCascade({id,value,onChange,disabled}:{id:string;value:PlaceDraft;o
     </nav>
     <div className="standard-search-picker__search">
      <Search className="standard-search-picker__search-icon" aria-hidden="true"/>
-     <input type="text" value={query} onChange={event=>setQuery(event.target.value)} onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();if(query.trim()&&shown[0])choose(shown[0]);}}} autoComplete="off" data-picker-initial-focus aria-label={t('ابحث في','Search')+' '+t(...LEVEL_WORDS[level])} placeholder={t('ابحث في','Search')+' '+t(...LEVEL_WORDS[level])}/>
+     <input type="text" value={query} onChange={event=>setQuery(event.target.value)} onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();if(query.trim()&&shown[0])choose(shown[0]);else if(query.trim()&&elsewhere[0]&&!jumping)void jump(elsewhere[0]);}}} autoComplete="off" data-picker-initial-focus aria-label={t('ابحث في','Search')+' '+t(...LEVEL_WORDS[level])} placeholder={t('ابحث في','Search')+' '+t(...LEVEL_WORDS[level])}/>
      {query&&<IconButton label={t('مسح البحث','Clear search')} icon={<X/>} className="standard-search-picker__clear" onClick={()=>setQuery('')}/>}
     </div>
     {level!=='country'&&<Button tone="quiet" icon={<Back/>} onClick={()=>{setLevel(LEVELS[LEVELS.indexOf(level)-1]!);setQuery('');}}>{t('رجوع إلى','Back to')} {t(...LEVEL_WORDS[LEVELS[LEVELS.indexOf(level)-1]!])}</Button>}
     {read.error&&<RevealedFailureBanner placement="in-place" message={read.error} attempt={1} onRetry={read.retry}/>}
-    <p className="standard-search-picker__count">{read.loading&&!read.data?t('جارٍ التحميل…','Loading…'):(t('النتائج','Results')+': '+shown.length)}</p>
+    {!(query.trim()&&!shown.length&&elsewhere.length)&&<p className="standard-search-picker__count">{read.loading&&!read.data?t('جارٍ التحميل…','Loading…'):(t('النتائج','Results')+': '+shown.length)}</p>}
     <div className="standard-search-picker__results" role="listbox" aria-label={t(...LEVEL_WORDS[level])}>
      {shown.slice(0,80).map(row=><button key={text(row.id)} type="button" role="option" aria-selected={value[`${level}_id`]===text(row.id)} className="standard-search-picker__option" onClick={()=>choose(row)}>
       <span className="standard-search-picker__option-text"><span>{isAr?text(row.name_ar)||text(row.name_en):text(row.name_en)||text(row.name_ar)}</span>{text(row.note_ar)||text(row.note_en)?<small>{isAr?text(row.note_ar):text(row.note_en)}</small>:null}</span>
      </button>)}
     </div>
+    {elsewhere.length>0&&<div className="standard-search-picker__results" role="listbox" aria-label={t('في أماكن أخرى','In other places')}>
+     <h3 className="pm-place__elsewhere">{t('في أماكن أخرى','In other places')}</h3>
+     {elsewhere.slice(0,8).map(row=><button key={text(row.kind)+text(row.id)} type="button" role="option" aria-selected={false} disabled={jumping} className="standard-search-picker__option" onClick={()=>void jump(row)}>
+      <span className="standard-search-picker__option-text"><span>{isAr?text(row.name_ar)||text(row.name_en):text(row.name_en)||text(row.name_ar)}</span><small>{isAr?text(row.note_ar):text(row.note_en)}</small></span>
+     </button>)}
+    </div>}
     {read.data&&!rows.length&&<p className="standard-search-picker__empty">{level==='country'?t('لا توجد بيانات جغرافية لدى الشركة بعد.','The company holds no geography yet.'):t('لا توجد بيانات تحت','Nothing is recorded under')+' '+pick(value,LEVELS[LEVELS.indexOf(level)-1]!,isAr)+'.'}</p>}
-    {read.data&&rows.length>0&&!shown.length&&<p className="standard-search-picker__empty">{t('لا نتائج. جرّب كلمة أخرى.','No results. Try another word.')}</p>}
+    {read.data&&rows.length>0&&!shown.length&&!elsewhere.length&&!(anywhere.loading&&wide.length>=2)&&<p className="standard-search-picker__empty">{t('لا نتائج. جرّب كلمة أخرى.','No results. Try another word.')}</p>}
    </div>
   </PickerPanel>
  </div>;

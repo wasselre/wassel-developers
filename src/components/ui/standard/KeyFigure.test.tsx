@@ -34,6 +34,15 @@ describe('KeyFigure (P13.S3)', () => {
     expect(renderToStaticMarkup(<KeyFigure label="التجديد التالي" value="22 ديسمبر" />)).not.toContain('<bdi');
   });
 
+  it('shows a cut label, text value or hint whole on hover (P13.S5.7)', () => {
+    const html = renderToStaticMarkup(<KeyFigure label="Owed in the books (SAR)" value="30 November" hint="Pending settlements: September" />);
+    expect(html).toContain('class="standard-key-figure__label" title="Owed in the books (SAR)"');
+    expect(html).toContain('title="30 November"');
+    expect(html).toContain('class="standard-key-figure__hint" title="Pending settlements: September"');
+    // A number is drawn whole (24 px, its own line), so it needs no hover text.
+    expect(renderToStaticMarkup(<KeyFigure label="الكل" value={62} />)).not.toContain('title="62"');
+  });
+
   it('shows a quiet dash, never a false zero, while the figure is not known (P13.S3.5)', () => {
     const html = renderToStaticMarkup(<KeyFigure label="المتأخر" value={undefined} tone="danger" />);
     expect(html).toContain('standard-key-figure__value--unknown');

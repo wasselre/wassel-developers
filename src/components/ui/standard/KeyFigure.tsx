@@ -46,6 +46,9 @@ export interface KeyFigureProps extends Omit<KeyFigureItem, 'key'> {
   className?: string;
 }
 
+/** A part's whole text for its hover title, when it is plain text. */
+const fullText = (part: ReactNode) => (typeof part === 'string' && part !== '' ? part : undefined);
+
 const isDigits = (value: ReactNode) => typeof value === 'number' || (typeof value === 'string' && value !== '' && !/\p{L}/u.test(value));
 
 function Parts({ label, value, hint, tone = 'default', kind }: Omit<KeyFigureItem, 'key'>) {
@@ -57,16 +60,17 @@ function Parts({ label, value, hint, tone = 'default', kind }: Omit<KeyFigureIte
     !unknown && tone === 'danger' ? 'standard-key-figure__value--danger' : ''].filter(Boolean).join(' ');
   return (
     <>
-      <span className="standard-key-figure__label">{label}</span>
+      {/* P13.S5.7: text cut with «…» shows whole on hover. */}
+      <span className="standard-key-figure__label" title={fullText(label)}>{label}</span>
       {unknown ? (
         <span className={valueClass}>
           <span aria-hidden="true">—</span>
           <span className="standard-visually-hidden">{language === 'ar' ? 'لم يُعرف بعد' : 'Not known yet'}</span>
         </span>
       ) : (
-        <span className={valueClass}>{isDigits(value) ? <Num>{value}</Num> : value}</span>
+        <span className={valueClass} title={isDigits(value) ? undefined : fullText(value)}>{isDigits(value) ? <Num>{value}</Num> : value}</span>
       )}
-      {hasHint(hint) && <span className="standard-key-figure__hint">{hint}</span>}
+      {hasHint(hint) && <span className="standard-key-figure__hint" title={fullText(hint)}>{hint}</span>}
     </>
   );
 }

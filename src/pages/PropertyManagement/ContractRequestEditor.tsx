@@ -283,14 +283,14 @@ export function ContractRequestEditor({request,allowed,onClose,onSaved}:{request
    {!f.units.length&&<p className="cr-empty">{t('لا وحدات بعد. يمكن حفظ الطلب دونها، لكن اعتماد العقد يحتاج وحدة واحدة على الأقل.','No units yet. The request can be saved without them, but approving the contract needs at least one unit.')}</p>}
    {f.units.map((u,index)=><div key={u.key} className="cr-row" role="group" aria-label={t('الوحدة','Unit')+' '+(index+1)}>
     <div className="cr-grid">
-     <Cell span={3}><TextField id={`cr-unit-${u.key}-label`} label={t('اسم الوحدة','Unit name')} value={u.label} onChange={label=>unit(index,{label})} maxLength={80} error={tried&&!u.label.trim()?t('اكتب اسم الوحدة، مثل «شقة 1».','Write the unit’s name, such as “Flat 1”.'):undefined}/></Cell>
+     <Cell span={4}><TextField id={`cr-unit-${u.key}-label`} label={t('اسم الوحدة','Unit name')} value={u.label} onChange={label=>unit(index,{label})} maxLength={80} error={tried&&!u.label.trim()?t('اكتب اسم الوحدة، مثل «شقة 1».','Write the unit’s name, such as “Flat 1”.'):undefined}/></Cell>
      <Cell span={2}><TextField label={t('رقم الوحدة','Unit no.')} value={u.unit_number} onChange={unit_number=>unit(index,{unit_number})} dir="ltr" maxLength={40}/></Cell>
      <Cell span={3}><SearchPicker noRecent label={t('المبنى','Building')} value={u.building_key} options={buildingOptions} onChange={building_key=>unit(index,{building_key})}/></Cell>
-     <Cell span={2}><SearchPicker noRecent label={t('النوع','Type')} value={u.unit_type} options={unitTypeOptions} onChange={unit_type=>unit(index,{unit_type})} onCreate={label=>{unit(index,{unit_type:label.trim()});return {value:label.trim(),label:label.trim()};}}/></Cell>
-     <Cell span={2} id={`cr-unit-${u.key}-state`}><SearchPicker noRecent label={t('الحالة','State')} value={u.state} options={Object.keys(UNIT_STATE).map(value=>({value,label:say(UNIT_STATE,value,isAr)}))} onChange={state=>unit(index,{state})}/></Cell>
-     <Cell span={2} pair><TextField label={t('الدور','Floor')} value={u.floor} onChange={floor=>unit(index,{floor})} maxLength={20}/></Cell>
-     <Cell span={2} pair><TextField label={t('المساحة م²','Area m²')} value={u.area} onChange={area=>unit(index,{area})} inputMode="decimal" dir="ltr" validate={areaCheck}/></Cell>
-     <Cell span={2} pair><TextField label={t('غرف النوم','Bedrooms')} value={u.bedrooms} onChange={bedrooms=>unit(index,{bedrooms})} inputMode="numeric" dir="ltr" validate={value=>pmValidNumber(value,0,50n,true)?undefined:t('عدد صحيح من 0 إلى 50.','A whole number from 0 to 50.')}/></Cell>
+     <Cell span={3}><SearchPicker noRecent label={t('النوع','Type')} value={u.unit_type} options={unitTypeOptions} onChange={unit_type=>unit(index,{unit_type})} onCreate={label=>{unit(index,{unit_type:label.trim()});return {value:label.trim(),label:label.trim()};}}/></Cell>
+     <Cell span={3} id={`cr-unit-${u.key}-state`}><SearchPicker noRecent label={t('الحالة','State')} value={u.state} options={Object.keys(UNIT_STATE).map(value=>({value,label:say(UNIT_STATE,value,isAr)}))} onChange={state=>unit(index,{state})}/></Cell>
+     <Cell span={3} pair><TextField label={t('الدور','Floor')} value={u.floor} onChange={floor=>unit(index,{floor})} maxLength={20}/></Cell>
+     <Cell span={3} pair><TextField label={t('المساحة م²','Area m²')} value={u.area} onChange={area=>unit(index,{area})} inputMode="decimal" dir="ltr" validate={areaCheck}/></Cell>
+     <Cell span={3} pair><TextField label={t('غرف النوم','Bedrooms')} value={u.bedrooms} onChange={bedrooms=>unit(index,{bedrooms})} inputMode="numeric" dir="ltr" validate={value=>pmValidNumber(value,0,50n,true)?undefined:t('عدد صحيح من 0 إلى 50.','A whole number from 0 to 50.')}/></Cell>
     </div>
     <IconButton className="cr-row__remove" label={t('إزالة الوحدة','Remove unit')+' '+(index+1)} icon={<Trash2/>} onClick={()=>{if(!frozen)set(old=>({...old,units:old.units.filter((_,i)=>i!==index)}));}}/>
    </div>)}

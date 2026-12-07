@@ -376,13 +376,25 @@ describe('GitHub\'s parts of the screen checks', () => {
     expect(githubShards([])).toEqual([]);
   });
 
-  it('runs all 62 in 15 parts for a release, and in 6 longer parts at night, each under the screens job limit (BW-2)', () => {
-    const all = jobsFor(readdirSync(join(REPO, 'scripts/product/rendered')).filter((name) => name.endsWith('.mjs')));
+  // The real checks: a new one changes how many release parts there are, never this test (coordinator, 7 Dec 2026).
+  const RENDERED = readdirSync(join(REPO, 'scripts/product/rendered')).filter((name) => name.endsWith('.mjs'));
+  it(`runs all ${RENDERED.length} in release parts of at most SHARD_SECONDS, and in 6 longer parts at night, each under the screens job limit (BW-2)`, () => {
+    const all = jobsFor(RENDERED);
     const load = (part) => part.jobs.split('|').reduce((sum, job) => sum + (SLOW[job] ?? 120), 0);
     const ship = githubShards(all);
     const night = githubShards(all, { seconds: NIGHTLY_SHARD_SECONDS });
-    expect([ship.length, night.length]).toEqual([15, 6]);
     for (const parts of [ship, night]) expect(parts.flatMap((part) => part.jobs.split('|')).sort()).toEqual([...all].sort());
+    // A release part holds at most SHARD_SECONDS of work, unless it is one job longer than that; so does a nightly part
+    // with its own limit. No fewer parts than the work needs, and no more than 24 machines for one release (the cost).
+    for (const part of ship) expect(part.jobs.split('|').length === 1 || load(part) <= SHARD_SECONDS).toBe(true);
+    for (const part of night) expect(part.jobs.split('|').length === 1 || load(part) <= NIGHTLY_SHARD_SECONDS).toBe(true);
+    const seconds = (job) => SLOW[job] ?? 120;
+    const alone = all.filter((job) => seconds(job) > SHARD_SECONDS);
+    const rest = all.filter((job) => seconds(job) <= SHARD_SECONDS).reduce((sum, job) => sum + seconds(job), 0);
+    expect(ship.length).toBeGreaterThanOrEqual(alone.length + Math.ceil(rest / SHARD_SECONDS));
+    expect(ship.length).toBeLessThanOrEqual(24);
+    // The nightly run is 6 parts (the cost in docs/deployment.md).
+    expect(night.length).toBe(6);
     // About 2 minutes a part to set up; 90 minutes is the screens job's limit (ci.yml).
     expect(Math.max(...night.map(load)) / 60 + 2).toBeLessThan(90 / 1.5);
   });

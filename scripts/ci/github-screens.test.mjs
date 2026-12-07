@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { changedFiles, chooseForGitHub, describe as say, outputLines, RENDERED_INPUTS } from './github-screens.mjs';
+import { githubShards, jobsFor, NIGHTLY_SHARD_SECONDS } from './screens.mjs';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const BEFORE = 'a'.repeat(40);
@@ -180,10 +181,18 @@ describe('what GitHub is given', () => {
     // A split check is one job per part (scripts/ci/screens.mjs SPLIT).
     expect(every.shards.flatMap((shard) => shard.jobs.split('|')).sort()).toEqual(['a.mjs', 'legal.mjs (computer)', 'legal.mjs (phone)']);
     expect((await choose(['docs/a.md'])).shards).toEqual([]);
-    // All 62: in 6 long parts at night and by hand, in 15 release-sized ones when a run started by hand asks for them.
+    // Every check in the folder: in the long nightly parts at night and by hand, in release-sized ones when the run asks
+    // for them (`parts: ship`). Exactly the parts githubShards makes of the real checks with that limit, so a new check
+    // changes how many there are, never this test; how many and how long is githubChecks.test.mjs's (BW-2).
     const real = () => readdirSync(join(REPO, 'scripts/product/rendered')).filter((name) => name.endsWith('.mjs')).sort();
-    const parts = async (event, extra = {}) => (await chooseForGitHub({ event, git: fakeGit(), map: async () => MAP, allChecks: real, ...extra })).shards.length;
-    expect([await parts('schedule'), await parts('workflow_dispatch'), await parts('workflow_dispatch', { parts: 'ship' }), await parts('schedule', { parts: 'ship' })]).toEqual([6, 6, 15, 15]);
+    const shards = async (event, extra = {}) => (await chooseForGitHub({ event, git: fakeGit(), map: async () => MAP, allChecks: real, ...extra })).shards;
+    const nightly = githubShards(jobsFor(real()), { seconds: NIGHTLY_SHARD_SECONDS });
+    const release = githubShards(jobsFor(real()));
+    expect(await shards('schedule')).toEqual(nightly);
+    expect(await shards('workflow_dispatch')).toEqual(nightly);
+    expect(await shards('workflow_dispatch', { parts: 'ship' })).toEqual(release);
+    expect(await shards('schedule', { parts: 'ship' })).toEqual(release);
+    expect(nightly.length).toBeLessThan(release.length);
   });
 
   it('wires the workflow to the choice: check branches, nightly and manual runs of all, parts only when something runs', () => {

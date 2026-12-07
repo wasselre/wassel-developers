@@ -9,7 +9,8 @@ import { PanelLeft, PanelTop } from 'lucide-react';
 import { appLocalStorage } from '@/lib/isolation/storage';
 import { useAppStore } from '@/stores/appStore';
 import { useCanAccessPage } from '@/hooks/usePermission';
-import { Button } from '@/components/ui/standard/Button';
+import { Button, IconButton } from '@/components/ui/standard/Button';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { PM_SECTIONS } from './sections';
 
 export type PmTabsMode = 'tabs' | 'sidebar';
@@ -34,7 +35,10 @@ export function usePmTabsMode(): PmTabsMode {
 
 /** The switch itself: a quiet button that says what it will do. */
 export function PmTabsToggle({ isAr, mode }: { isAr: boolean; mode: PmTabsMode }) {
-  const hide = mode === 'tabs';
+  const hide = mode === 'tabs', narrow = useNarrowScreen();
+  const label = hide ? (isAr ? 'إخفاء الأقسام' : 'Hide tabs') : (isAr ? 'إظهار الأقسام' : 'Show tabs');
+  // On a phone the tab bar is tight: the switch is its icon alone (named for screen readers), so the open tab is not cut.
+  if (narrow) return <IconButton label={label} icon={hide ? <PanelLeft aria-hidden="true" /> : <PanelTop aria-hidden="true" />} onClick={() => setPmTabsMode(hide ? 'sidebar' : 'tabs')} />;
   return <Button tone="quiet" icon={hide ? <PanelLeft aria-hidden="true" /> : <PanelTop aria-hidden="true" />} onClick={() => setPmTabsMode(hide ? 'sidebar' : 'tabs')}>
     {hide ? (isAr ? 'إخفاء الأقسام' : 'Hide tabs') : (isAr ? 'إظهار الأقسام' : 'Show tabs')}</Button>;
 }

@@ -60,7 +60,9 @@ export async function realPlaces(filters: { level?: string; parent?: string; sea
     // As app_pm_places: the bigger city (more districts) first, so a common name does not cut off Riyadh's.
     const size = new Map<unknown, number>();
     for (const d of g.districts) size.set(d.city_lookup, (size.get(d.city_lookup) ?? 0) + 1);
-    const exact = (d: Row) => [d.name_ar, d.name_en, d.display_name].some((v) => plain(v) === q) ? 1 : 0;
+    // As app_pm_places: only the name exactly as typed comes first (not a loose spelling match), then the bigger city.
+    const typed = filters.search.trim();
+    const exact = (d: Row) => d.name_ar === typed || d.display_name === typed || String(d.name_en ?? '').toLowerCase() === typed.toLowerCase() ? 1 : 0;
     const districts = g.districts.filter((d) => d.is_active !== false && d.centroid_lat != null && hit(d.name_ar, d.name_en, d.display_name))
       .sort((a, b) => exact(b) - exact(a) || (size.get(b.city_lookup) ?? 0) - (size.get(a.city_lookup) ?? 0)).slice(0, 10)
       .map((d) => ({ kind: 'district', ...pick(d), lat: d.centroid_lat, lng: d.centroid_lng, note_ar: [d.city_name_ar, d.region_name_ar].filter(Boolean).join('، '), note_en: [d.city_name_en, d.region_name_en].filter(Boolean).join(', ') }));

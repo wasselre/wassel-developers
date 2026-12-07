@@ -10,7 +10,7 @@ const { fetchFileBlob, HaberchatClientError } = vi.hoisted(() => {
 });
 vi.mock('@/lib/haberchat/client', () => ({ fetchFileBlob, HaberchatClientError }));
 
-import { initialMediaState, loadMedia } from './mediaBlobs';
+import { initialMediaState, loadMedia, mediaLine } from './mediaBlobs';
 
 // The caches live for the page's life, so every test uses its own file ids.
 const chat = '966500000001@c.us';
@@ -72,5 +72,18 @@ describe('chat bubble media downloads', () => {
     expect((await loadMedia('0123456789abcdef01234567', undefined, chat)).status).toBe('unavailable');
     expect(initialMediaState('0123456789abcdef01234567', undefined, true).status).toBe('unavailable');
     expect(fetchFileBlob).not.toHaveBeenCalled();
+  });
+});
+
+describe('mediaLine', () => {
+  // Seen 6 Dec on test: a contact first met on the official line wrote on a Wassel line; the record kept
+  // app_official, the image came in on the Wassel line, and fetching through the record's line answered 403.
+  it('uses the line the message came in on before the chat record line', () => {
+    expect(mediaLine('app_test_line_1', 'app_official')).toBe('app_test_line_1');
+  });
+  it('falls back to the chat record line for old copies without a line', () => {
+    expect(mediaLine(undefined, 'app_official')).toBe('app_official');
+    expect(mediaLine(null, { id: 'app_official' })).toBe('app_official');
+    expect(mediaLine(undefined, undefined)).toBeUndefined();
   });
 });

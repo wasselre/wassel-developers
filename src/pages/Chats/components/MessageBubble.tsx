@@ -5,8 +5,7 @@ import {
 } from 'lucide-react';
 import AckIndicator from './AckIndicator';
 import LinkEngagementChip from './LinkEngagementChip';
-import { initialMediaState, loadMedia, type MediaState } from '@/lib/chat/mediaBlobs';
-import { deviceIdString } from '@/lib/haberchat/normalize';
+import { initialMediaState, loadMedia, mediaLine, type MediaState } from '@/lib/chat/mediaBlobs';
 import { useAppStore } from '@/stores/appStore';
 import type { ChatMessage, TrackedLinkEngagement } from '@/types';
 import { Button } from '@/components/ui/standard/Button';
@@ -243,17 +242,23 @@ function MediaRenderer({ message, isAr }: { message: ChatMessage; isAr: boolean 
   // from the ACCOUNT-scoped /v1/files/ where our template pre-uploads
   // go). Haberchat even re-ids the file during send (e.g. transcoding
   // audio/ogg → audio/mp3) and the new id is only resolvable with the
-  // deviceId. Pull the device_id from the parent chat record.
-  const deviceId = useAppStore((s) => {
+  // deviceId. The message's own line comes first: one contact can write on
+  // several lines while the chat record keeps the first line it met, and the
+  // server only serves a file through the line its message came in on
+  // (whatsappChatAccess.ts), so the record's line answered 403 "Media access
+  // is not permitted". The chat record's line is the fallback for old cached
+  // copies without device_id.
+  const recordDevice = useAppStore((s) => {
     const chatsModel = s.models.find((m) => m.name === 'chats');
     if (!chatsModel) return undefined;
     const rec = (s.records[chatsModel.id] ?? []).find((r) =>
       ((r.data as Record<string, unknown>).wid as string | undefined) === message.chat_wid,
     );
-    // deviceIdString: legacy webhook-created records can carry the whole
+    // mediaLine (deviceIdString): legacy webhook-created records can carry the whole
     // device object here — a raw cast broke the media URL.
-    return rec ? deviceIdString((rec.data as Record<string, unknown>).device_id) ?? undefined : undefined;
+    return rec ? (rec.data as Record<string, unknown>).device_id : undefined;
   });
+  const deviceId = mediaLine(message.device_id, recordDevice);
 
   const mime = message.media_mime ?? '';
   const kind = message.kind;

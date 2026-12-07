@@ -12,6 +12,7 @@
 
 import { fetchFileBlob, HaberchatClientError } from '@/lib/haberchat/client';
 import { isLegacyHaberchatRef } from '@/lib/chat/legacyMedia';
+import { deviceIdString } from '@/lib/haberchat/normalize';
 
 export type MediaState = {
   url: string | null;
@@ -27,6 +28,16 @@ export type MediaState = {
  * not resolve at all) across namespaces. Blob URLs are never revoked — other
  * bubbles may still be using them; the bytes stay alive until the page unloads.
  */
+/**
+ * The line a bubble's file is fetched through: the message's own line first,
+ * then the chat record's. One contact can write on several lines while the
+ * record keeps the first line it met, and the server serves a file only
+ * through the line its message came in on (api/_lib/whatsappChatAccess.ts).
+ */
+export function mediaLine(messageDevice: unknown, recordDevice: unknown): string | undefined {
+  return deviceIdString(messageDevice) ?? deviceIdString(recordDevice) ?? undefined;
+}
+
 const mediaCache = new Map<string, string>();
 /**
  * Files the gateway answered 404 / 410 for — gone for good (WhatsApp drops old

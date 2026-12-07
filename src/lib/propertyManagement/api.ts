@@ -299,7 +299,10 @@ export const supabasePmApi: PmApi = {
   reconcile: () => call('app_pm_reconcile'),
   maintenance: (filters) => call('app_pm_maintenance', { p_filters: filters }),
   request: (id) => call('app_pm_request', { p_id: id }),
-  maintenanceAction: (action, payload) => call('app_pm_maintenance_action', { p_action: action, p_payload: payload }),
+  // «No quote needed» has its own database function (quote first, 7 Dec 2026); the screens send it as one more action.
+  maintenanceAction: (action, payload) => action === 'no_quote'
+    ? call('app_pm_request_no_quote', { p_id: payload.id, p_reason: payload.reason })
+    : call('app_pm_maintenance_action', { p_action: action, p_payload: payload }),
   deposits: () => call('app_pm_deposits'),
   depositAction: (action, payload) => call('app_pm_deposit_action', { p_action: action, p_payload: payload }),
   ejar: () => call('app_pm_ejar'),

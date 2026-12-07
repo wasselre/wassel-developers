@@ -144,7 +144,13 @@ export function PickerPanel({
       panel.style.maxHeight = '';
       const triggerRect = trigger.getBoundingClientRect();
       const below = window.innerHeight - triggerRect.bottom - margin * 2;
-      const above = triggerRect.top - margin * 2;
+      // Opening upward never covers the page's own header (the task page's title row, the pop-up's header, the app's
+      // top bar): the room above ends under it, so a short room sends the list down instead (owner feedback 7 Dec 2026).
+      const header = trigger.closest('.standard-overlay__surface')?.querySelector('.standard-overlay__header')
+        ?? trigger.closest('[data-task-page]')?.querySelector(':scope > .standard-task-page__header');
+      const shellBar = parseFloat(getComputedStyle(panel).getPropertyValue('--shell-bar-h')) || 0;
+      const ceiling = Math.max(0, shellBar, header ? header.getBoundingClientRect().bottom : 0);
+      const above = triggerRect.top - ceiling - margin * 2;
       const openAbove = panel.offsetHeight > below && above > below;
       panel.classList.toggle('standard-picker-panel--above', openAbove);
       panel.style.maxHeight = `${Math.max(0, Math.floor(openAbove ? above : below))}px`;

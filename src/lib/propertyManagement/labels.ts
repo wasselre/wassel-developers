@@ -166,7 +166,7 @@ export const HISTORY_ACTIONS: Words = {
   inspection_started: ['بدأ فحص', 'Inspection started'], inspection_completed: ['اكتمل فحص', 'Inspection completed'], inspection_cancelled: ['أُلغي فحص', 'Inspection cancelled'],
   template_saved: ['حُفظ نموذج فحص', 'Inspection template saved'],
   request_created: ['أُنشئ طلب صيانة', 'Repair request created'], request_triaged: ['صُنّف طلب الصيانة', 'Repair triaged'], request_scheduled: ['جُدول العمل', 'Work scheduled'],
-  request_completed: ['أُنجز العمل', 'Work completed'], request_closed: ['أُغلق الطلب', 'Repair closed'], request_reopened: ['أُعيد فتح الطلب', 'Repair reopened'],
+  request_completed: ['أُنجز العمل', 'Work completed'], request_no_quote: ['لا يلزم عرض سعر', 'No quote needed'], request_closed: ['أُغلق الطلب', 'Repair closed'], request_reopened: ['أُعيد فتح الطلب', 'Repair reopened'],
   request_cancelled: ['أُلغي الطلب', 'Repair cancelled'], quote_added: ['أُضيف عرض سعر', 'Quote added'], quote_approved: ['اعتُمد عرض سعر', 'Quote approved'],
   quote_rejected: ['رُفض عرض سعر', 'Quote rejected'], quote_rejected_by_owner: ['رفض المالك عرض السعر', 'Quote rejected by the owner'],
   bill_made: ['أُنشئت فاتورة المورد', 'Supplier bill made'], bill_drafted: ['صيغت فاتورة', 'Bill drafted'], bill_posted: ['رُحّلت فاتورة', 'Bill posted'],
@@ -305,6 +305,8 @@ const ERRORS: Words = {
   bill_open_exists: ['لهذا الطلب فاتورة لم تُسدّد بعد: تُسدَّد المُرحّلة (وإن لم تعد مستحقة تُلغى الصيانة ثم تُصحَّح الفاتورة)، وتُرحَّل المسودة أو تُلغى، ثم يُفوتر ما تبقّى.', 'This repair already has a bill that is not paid: a posted one is paid (if it is no longer owed, the repair is cancelled and the bill corrected), a draft is posted or cancelled; then what is left is billed.'],
   quote_below_billed: ['العرض الجديد يحل محل السابق وهو السعر الكامل للطلب، فلا يقل عمّا فُوتر عليه.', 'A new quote replaces the old one and is the repair\'s whole price, so it cannot be less than what is already billed.'],
   quote_pending: ['عرض السعر الحالي لم يُعتمد بعد.', 'The current quote is not approved yet.'],
+  quote_required: ['اطلب عرض سعر أولاً، أو اكتب لماذا لا يلزم.', 'Get a quote first, or write why no quote is needed.'],
+  quote_exists: ['لهذا الطلب عرض سعر بالفعل.', 'This repair already has a quote.'],
   ownership_ends_after_sale: ['لمالك سابق نهاية مسجّلة بعد تاريخ البيع؛ صحّح تلك الملكية أولاً.', 'An owner\'s recorded end falls after the sale date; correct that ownership first.'],
   // Units, buildings and people.
   party_not_found: ['هذا الشخص غير متاح.', 'This person is not available.'],

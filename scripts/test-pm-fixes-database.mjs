@@ -997,4 +997,36 @@ await check('what stayed as it was: imports and keyless saves, and the old refus
   assert.equal(await scalar(`select count(*)::int from app_pm_request_keys where actor_id = $1`, [U.boss]), 6, 'one kept answer per keyed request');
 });
 
+// ---------------------------------------------------------------- quote first (owner decision 7 Dec 2026)
+await load('_pm_repair_quote_first.sql');
+await check('quote first: work is done only with an approved quote, or with the office\'s reason why none was needed', async () => {
+  const bare = async (title) => {
+    const id = (await call(U.maint, 'app_pm_maintenance_action', 'request_save', { pm_unit_id: S.apt4, title, category: 'ac' })).id;
+    await call(U.maint, 'app_pm_maintenance_action', 'triage', { id, contractor_party_id: S.contractor, cost_bearer: 'owner' });
+    await call(U.maint, 'app_pm_maintenance_action', 'photo_link', { id, item_key: 'after', file_id: await file(U.maint) });
+    return id;
+  };
+  const r = await bare('Tighten the door hinge');
+  assert.equal(await refusal(U.maint, 'app_pm_maintenance_action', 'complete', { id: r, note: 'Tightened' }), 'quote_required', 'no quote, no reason: not done');
+  assert.equal(await refusal(U.maint, 'app_pm_request_no_quote', r, '  '), 'reason_required', 'the reason is required');
+  assert.equal(await refusal(U.leasing, 'app_pm_request_no_quote', r, 'Small job'), 'permission_required', 'the office decides it');
+  const seen = await call(U.maint, 'app_pm_request_no_quote', r, 'Five-minute job by our own handyman');
+  assert.equal(seen.no_quote_reason, 'Five-minute job by our own handyman');
+  const logged = await q(`select reason, details->>'reason' as said from app_pm_log where entity_id = $1 and action = 'request_no_quote'`, [r]);
+  assert.deepEqual(logged.map((x) => [x.reason, x.said]), [['Five-minute job by our own handyman', 'Five-minute job by our own handyman']], 'the reason is in the history');
+  await call(U.maint, 'app_pm_maintenance_action', 'complete', { id: r, note: 'Tightened' });
+  assert.equal(await scalar(`select status from app_pm_requests where id = $1`, [r]), 'completed');
+  assert.equal(await refusal(U.maint, 'app_pm_request_no_quote', r, 'Late'), 'request_state', 'not after the work is done');
+  // With an approved quote the work is done as before, and "no quote needed" no longer applies.
+  const quoted = await repair('Replace the tap washer', '60');
+  assert.equal(await refusal(U.maint, 'app_pm_request_no_quote', quoted, 'Small job'), 'quote_exists');
+  await call(U.maint, 'app_pm_maintenance_action', 'photo_link', { id: quoted, item_key: 'after', file_id: await file(U.maint) });
+  await call(U.maint, 'app_pm_maintenance_action', 'complete', { id: quoted, note: 'Washer replaced' });
+  // A rejected quote is not a quote: still not done without a reason.
+  const rejected = await bare('Check the water heater');
+  await call(U.maint, 'app_pm_maintenance_action', 'quote_add', { id: rejected, amount: '300', scope: 'Heater check' });
+  await call(U.boss, 'app_pm_maintenance_action', 'quote_reject', { id: rejected, reason: 'Too much for a check' });
+  assert.equal(await refusal(U.maint, 'app_pm_maintenance_action', 'complete', { id: rejected, note: 'Checked' }), 'quote_required');
+});
+
 console.log(`\n${passed} pm fixes checks passed`);

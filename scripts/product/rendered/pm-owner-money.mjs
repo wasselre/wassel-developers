@@ -193,6 +193,13 @@ const task = (page) => page.locator('.standard-task-page:visible');
 const inSection = (page, name) => task(page).locator('.standard-task-page__body').getByRole('button', { name, exact: true }).first();
 /** The page's main button, the current stage's action: in the title row on a computer, at the bottom on a phone. */
 const mainAction = (page, name) => task(page).locator('.standard-task-page__header, .standard-frame__phone-action').getByRole('button', { name, exact: true });
+/** Refresh on a record page: its button where it has one, else the «إجراءات أخرى» menu item (P13.S1.2). */
+async function refreshRecord(page, w) {
+  const own = task(page).getByRole('button', { name: w('Refresh', 'تحديث'), exact: true }).first();
+  if (await own.count() && await own.isVisible()) return own.click();
+  await page.getByRole('button', { name: w('More actions', 'إجراءات أخرى'), exact: true }).last().click();
+  await page.getByRole('menuitem', { name: w('Refresh', 'تحديث'), exact: true }).click();
+}
 const calls = (page, name) => page.evaluate((n) => window.propertyOwnerMoneyCalls.filter((c) => c.name === n), name);
 const financeCalls = (page, action) => page.evaluate((a) => window.propertyFinanceCalls.filter((c) => c.name === 'financeAction' && c.args[0] === a), action);
 /** A greyed button's reason, read the way a screen reader reads it (aria-describedby). */
@@ -279,7 +286,7 @@ async function checkProposeOwn(page, origin, width, lang, fail = '') {
   if (fail) return;
   // A system owner may approve their own proposal, as before; the flag comes from the server's read.
   await page.evaluate(() => window.propertyOwnerMoneyControls.setCan({ system_owner: true }));
-  await task(page).getByRole('button', { name: w('Refresh', 'تحديث'), exact: true }).first().click();
+  await refreshRecord(page, w);
   const approve = inSection(page, w('Approve and record the transfer', 'اعتماد وتسجيل التحويل'));
   for (let n = 0; await reasonOf(approve); n += 1) {
     if (n > 50) throw new Error(`${label}: PM-OWNER-SYSTEM-OWNER-1 approval still greyed for a system owner: ${await reasonOf(approve)}`);
@@ -335,7 +342,7 @@ async function checkStatementsStates(page, origin, width, lang) {
   await openOwner(page, origin, width, lang);
   await task(page).locator('[data-standard-row="owner-statement-1"]').waitFor();
   await page.evaluate(() => window.propertyOwnerMoneyControls.failReads());
-  await task(page).getByRole('button', { name: w('Refresh', 'تحديث'), exact: true }).first().click();
+  await refreshRecord(page, w);
   const banner = task(page).locator('[role=alert]').filter({ hasText: w('The last read is shown.', 'آخر قراءة ظاهرة.') });
   await banner.waitFor();
   if (!(await task(page).locator('[data-standard-row="owner-statement-1"]').count())) throw new Error(`${label}: PM-OWNER-READ-1 the last read was not kept on screen`);

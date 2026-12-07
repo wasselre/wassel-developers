@@ -401,6 +401,9 @@ await check('C15 the place lists: a level under its parent and a search, for who
   assert.equal(regions.rows[0].name_ar, 'منطقة الرياض');
   const districts = await call(U.officer, 'app_pm_places', { level: 'district', parent: '00000000-0000-4000-8000-0000000000c1' });
   assert.equal(districts.rows[0].name_en, 'Al Malqa');
+  assert.equal(Number(districts.rows[0].lat), 24.8125, 'a district in the list carries its centre, so the map opens on it (7 Dec 2026)');
+  const cities = await call(U.officer, 'app_pm_places', { level: 'city', parent: regions.rows[0].id });
+  assert.ok(cities.rows.some((c) => c.lat != null && c.lng != null), 'a city in the list carries the centre of its districts');
   const found = await call(U.boss, 'app_pm_places', { search: 'الملقا' });
   assert.equal(found.rows[0].kind, 'district');
   assert.equal(Number(found.rows[0].lat), 24.8125, 'a search result carries its point for the map');

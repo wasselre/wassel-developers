@@ -292,4 +292,58 @@ describe('DataList', () => {
     expect(renderer!.root.findByProps({ 'aria-label': 'فتح خالد' }).props.href).toBe('/clients/late');
     expect(renderer!.root.findAllByProps({ 'aria-label': 'فتح سارة' })).toHaveLength(0);
   });
+
+  it('openCue (P13.S5.8, opt-in): a hidden chevron on rows that open, on the computer row and the phone card, never by default', () => {
+    const plain = renderToStaticMarkup(<DataList rows={rows} columns={columns} onOpen={opens} />);
+    expect(plain).not.toContain('standard-data-list__cue');
+    const html = renderToStaticMarkup(<DataList rows={rows} columns={columns} onOpen={opens} openCue />);
+    expect(html).toContain('standard-data-list--cue');
+    expect(html.match(/<svg[^>]*standard-data-list__cue/g)).toHaveLength(2);
+    expect(html).toMatch(/class="standard-data-list__cue-cell" aria-hidden="true"/);
+    // A row with nothing to open gets no chevron.
+    const linked = renderToStaticMarkup(<DataList rows={rows} columns={columns} getHref={(row) => (row.id === 'late' ? '/late' : '')} openCue />);
+    expect(linked.match(/<svg[^>]*standard-data-list__cue/g)).toHaveLength(1);
+    vi.stubGlobal('window', { matchMedia: () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
+    const phone = renderToStaticMarkup(<DataList rows={rows} columns={columns} onOpen={opens} openCue />);
+    expect(phone).toContain('standard-data-list--phone standard-data-list--cue');
+    expect(phone.match(/<svg[^>]*standard-data-list__cue/g)).toHaveLength(2);
+  });
+
+  it('openCue: a click on the chevron cell opens the row through its own open control', () => {
+    const onOpen = vi.fn();
+    const click = vi.fn();
+    act(() => { renderer = create(<DataList rows={rows} columns={columns} onOpen={onOpen} openCue />); });
+    const cell = renderer!.root.findAll((node) => node.type === 'td' && node.props.className === 'standard-data-list__cue-cell' && typeof node.props.onClick === 'function')[0]!;
+    const fakeRow = { querySelector: () => ({ click }) };
+    act(() => cell.props.onClick({ currentTarget: { closest: () => fakeRow } }));
+    expect(click).toHaveBeenCalledTimes(1);
+  });
+
+  it('lateReasonLine={false} hides only the visible reason line: the red edge, late first and the description stay (P13.S5.2)', () => {
+    const late = (row: DataRow) => (row.id === 'late' ? 'تأخر الرد على الموعد' : undefined);
+    const html = renderToStaticMarkup(<DataList rows={rows} columns={columns} onOpen={opens} lateReason={late} lateReasonLine={false} />);
+    expect(html).toContain('standard-data-list__row--late');
+    expect(html.indexOf('خالد')).toBeLessThan(html.indexOf('سارة'));
+    expect(html).toContain('class="standard-data-list__late-reason standard-visually-hidden"');
+    expect(html).toContain('تأخر الرد على الموعد');
+    act(() => { renderer = create(<DataList rows={rows} columns={columns} onOpen={opens} lateReason={late} lateReasonLine={false} />); });
+    const ids = String(renderer!.root.findByProps({ 'aria-label': 'فتح خالد' }).props['aria-describedby']).split(' ');
+    const described = renderer!.root.findAll((node) => typeof node.props.id === 'string' && ids.includes(node.props.id)).map((node) => node.props.children);
+    expect(described).toContain('تأخر الرد على الموعد');
+    // Default: the line is drawn as before.
+    expect(renderToStaticMarkup(<DataList rows={rows} columns={columns} lateReason={late} />)).toContain('class="standard-data-list__late-reason"');
+  });
+
+  it('totalShownElsewhere hides «المجموع» until a search or filter narrows the rows (P13.S5.6)', () => {
+    expect(renderToStaticMarkup(<DataList rows={rows} columns={columns} />)).toContain('المجموع');
+    const elsewhere = renderToStaticMarkup(<DataList rows={rows} columns={columns} totalShownElsewhere />);
+    expect(elsewhere).not.toContain('المجموع');
+    expect(elsewhere).not.toContain('standard-data-list__total');
+    expect(renderToStaticMarkup(<DataList rows={rows} columns={columns} totalShownElsewhere filtered />)).toContain('المجموع');
+    // «يُعرض n» still shows on a long list, where it says how many are loaded.
+    const many = Array.from({ length: 60 }, (_, index) => ({ id: String(index), name: `عميل ${index}` }));
+    const long = renderToStaticMarkup(<DataList rows={many} columns={columns} totalShownElsewhere />);
+    expect(long).not.toContain('المجموع');
+    expect(long).toContain('يُعرض');
+  });
 });

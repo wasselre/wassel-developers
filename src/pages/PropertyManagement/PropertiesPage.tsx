@@ -340,6 +340,9 @@ function UnitList({ list, view, data, status, failed, loading, fallbackHref, ref
           lateReason={lateReason}
           total={rows.length}
           filtered={list.filtered}
+          // The «كل الوحدات» view counts them; the total line returns once a search or filter narrows (P13.S5.6).
+          totalShownElsewhere
+          openCue
           resetKey={list.resetKey}
           limit={list.limit}
           onLimitChange={list.setLimit}

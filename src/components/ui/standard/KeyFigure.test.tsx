@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { KeyFigure, KeyFigures, keyFigureKind, type KeyFigureItem } from './KeyFigure';
+import { KeyFigure, KeyFigures, keyFigureKind, withOpen, type KeyFigureItem } from './KeyFigure';
 
 vi.mock('@/stores/appStore', () => ({
   useAppStore: (selector: (state: { language: string }) => unknown) => selector({ language: 'ar' }),
@@ -77,9 +77,9 @@ describe('KeyFigures', () => {
     const html = renderToStaticMarkup(<KeyFigures label="أرقام التحصيل" items={items} />);
     expect(html).toContain('role="group"');
     expect(html).toContain('aria-label="أرقام التحصيل"');
-    expect(html).toContain('--standard-key-figures-columns:3');
-    const six = Array.from({ length: 6 }, (_, index) => ({ key: String(index), label: String(index), value: index }));
-    expect(renderToStaticMarkup(<KeyFigures label="أرقام" items={six} />)).toContain('--standard-key-figures-columns:4');
+    // Four columns on a computer whatever the count (P13.S3.2): no per-count override, so one box never stretches.
+    expect(html).not.toContain('--standard-key-figures-columns');
+    expect(renderToStaticMarkup(<KeyFigures label="أرقام" items={[items[0]!]} />)).not.toContain('--standard-key-figures-columns');
     expect(renderToStaticMarkup(<KeyFigures label="أرقام" items={[]} />)).toBe('');
   });
 
@@ -124,15 +124,42 @@ describe('KeyFigures', () => {
     act(() => link.props.onClick({ button: 0, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, preventDefault: prevented }));
     expect(onOpen).toHaveBeenCalledTimes(1);
     expect(prevented).toHaveBeenCalled();
-    // A modifier click keeps the link's own behaviour (a new tab).
-    act(() => link.props.onClick({ button: 0, metaKey: true, ctrlKey: false, shiftKey: false, altKey: false, preventDefault: prevented }));
+    // A modifier or middle click keeps the link's own behaviour (a new tab): neither intercepted nor prevented.
+    const kept = vi.fn();
+    for (const click of [{ button: 0, metaKey: true }, { button: 0, ctrlKey: true }, { button: 0, shiftKey: true }, { button: 1 }]) {
+      act(() => link.props.onClick({ metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, ...click, preventDefault: kept }));
+    }
     expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(kept).not.toHaveBeenCalled();
   });
 
-  it('opens with a button when it has no address, and a box that opens is never a filter', () => {
+  it('is a plain button, never pressed, when it opens without an address', () => {
+    const html = renderToStaticMarkup(<KeyFigure label="الوحدات" value={270} onOpen={() => {}} openLabel="عرض كل الوحدات" />);
+    expect(html).toMatch(/^<button type="button" class="standard-key-figure standard-key-figure--open">/);
+    expect(html).not.toContain('aria-pressed');
+    expect(html).toContain('standard-key-figure__chevron');
+    expect(html).toContain('aria-hidden="true"');
+    // A figure still unknown keeps its quiet dash inside an opening box.
+    expect(renderToStaticMarkup(<KeyFigure label="الوحدات" value={undefined} onOpen={() => {}} />)).toContain('standard-key-figure__value--unknown');
+  });
+
+  it('opens its list only when the person may open it (withOpen)', () => {
+    const box = { key: 'late', label: 'المتأخر (ريال)', value: '4,500' };
+    expect(withOpen(box, null)).toEqual(box);
+    const onOpen = () => {};
+    expect(withOpen(box, { href: '/rent', onOpen, openLabel: 'فتح التحصيل' })).toEqual({ ...box, href: '/rent', onOpen, openLabel: 'فتح التحصيل' });
+  });
+
+  it('refuses a box asked both to filter and to open, alone or in a filtering group', () => {
+    const both = { label: 'الشاغرة', value: 3, onSelect: () => {}, onOpen: () => {} } as unknown as Parameters<typeof KeyFigure>[0];
+    expect(() => renderToStaticMarkup(<KeyFigure {...both} />)).toThrow(/exclusive/);
+    expect(() => renderToStaticMarkup(<KeyFigures label="أرقام" items={[{ key: 'v', label: 'الشاغرة', value: 3, onOpen: () => {} }]} onSelect={() => {}} />)).toThrow(/exclusive/);
+  });
+
+  it('opens with a button when it has no address, and a box that opens is never a filter or pressed', () => {
     const onOpen = vi.fn();
     const onSelect = vi.fn();
-    act(() => { renderer = create(<KeyFigures label="أرقام" items={[{ key: 'units', label: 'الوحدات', value: 270, onOpen }, { key: 'all', label: 'الكل', value: 31 }]} selected="units" onSelect={onSelect} />); });
+    act(() => { renderer = create(<KeyFigures label="أرقام" items={[{ key: 'units', label: 'الوحدات', value: 270, onOpen }, { key: 'all', label: 'الكل', value: 31 }]} />); });
     const buttons = renderer!.root.findAllByType('button');
     expect(buttons[0]!.props.className).toContain('standard-key-figure--open');
     expect(buttons[0]!.props['aria-pressed']).toBeUndefined();

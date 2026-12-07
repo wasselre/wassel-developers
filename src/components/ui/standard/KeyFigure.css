@@ -131,7 +131,7 @@
 
 .standard-key-figure--open:hover {
   border-color: var(--standard-earth);
-  background: var(--standard-divider-10, var(--standard-white));
+  background: var(--standard-divider-10);
 }
 
 .standard-key-figure--open:focus-visible {

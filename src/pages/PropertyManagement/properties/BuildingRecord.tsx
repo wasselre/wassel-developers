@@ -214,13 +214,15 @@ export default function BuildingRecord({ id, fallbackHref, backLabel, saved, onE
               {allUnits.length === 0 ? <EmptyLine message={none ? t('كل الوحدات مرتبطة بمبانٍ.', 'Every unit belongs to a building.') : t('لا وحدات في هذا المبنى بعد.', 'No units in this building yet.')}
                 action={b.can.add_unit ? { label: t('إضافة وحدة', 'Add a unit'), onClick: onAddUnit } : undefined} />
                 : <DataList rows={rows} columns={columns} onOpen={(r) => onOpenUnit(r.id)} lateReason={lateOf} total={rows.length} filtered={filtered}
-                  resetKey={`${search}|${view}`} autoMore={false}
+                  resetKey={`${search}|${view}`} autoMore={false} openCue totalShownElsewhere
                   empty={{ text: t('لا وحدات في هذا المبنى بعد.', 'No units in this building yet.') }} />}
             </Card>
             <Card title={t('الصيانة', 'Maintenance')} id="pm-building-repairs" actions={repairTags}>
               {!b.repairs ? <p className="pm-props__quiet">{t('طلبات الصيانة تظهر لمن يملك صلاحية عرضها.', 'Repairs show to people who may see maintenance.')}</p>
                 : b.repairs.length === 0 ? <EmptyLine message={t('لا طلبات صيانة مفتوحة.', 'No open maintenance requests.')} />
-                  : <DataList rows={repairRows} columns={repairColumns} total={repairRows.length} autoMore={false}
+                  : <DataList rows={repairRows} columns={repairColumns} total={repairRows.length} autoMore={false} openCue
+                    // «مفتوحة · n» in the card head already counts them (P13.S2.2).
+                    totalShownElsewhere
                     onOpen={access.repair ? (r) => openRecord(pmLinks.repair(r.id)) : undefined}
                     empty={{ text: t('لا طلبات صيانة مفتوحة.', 'No open maintenance requests.') }} />}
             </Card>

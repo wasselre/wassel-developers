@@ -236,13 +236,17 @@ describe('what GitHub is given', () => {
     const inImage = (job, command) => {
       expect(job).not.toMatch(/\n    container:/);
       expect(job).not.toContain('playwright-core install');
-      const clear = job.indexOf('sudo rm -rf /usr/local/lib/android');
+      const clear = job.indexOf('run: bash scripts/ci/free-disk.sh');
       const run = job.indexOf('docker run --rm --init -v "$GITHUB_WORKSPACE:/w" -w /w');
       expect(clear).toBeGreaterThan(-1);
       expect(run).toBeGreaterThan(clear);
       expect(job.slice(run)).toContain(`"$PLAYWRIGHT_IMAGE"\n          bash -ceu 'npm ci --no-audit --no-fund && ${command}'`);
       for (const name of ['APP_PROJECT_REF', 'VITE_APP_PROJECT_REF', 'APP_ORIGIN', 'SUPABASE_URL', 'VITE_SUPABASE_URL']) expect(job.slice(run)).toMatch(new RegExp(`-e ${name}\\s`));
     };
+    // The clearing removes at least what it removed before (7 Dec), and runs as root only to delete.
+    const freeDisk = readFileSync(join(REPO, 'scripts', 'ci', 'free-disk.sh'), 'utf8');
+    for (const path of ['/usr/local/lib/android', '/usr/share/dotnet', '/opt/ghc', '/usr/local/.ghcup', '/usr/local/share/boost', '${AGENT_TOOLSDIRECTORY:-/opt/hostedtoolcache}']) expect(freeDisk).toContain(path);
+    expect(freeDisk).toMatch(/\nsudo rm -rf "\$\{existing\[@\]\}"\n/);
     inImage(preview, 'node scripts/product/check-design-rendered.mjs');
     const screens = job('screens');
     expect(screens).toMatch(/needs: choose\n\s+if: needs\.choose\.outputs\.screens != 'none'/);

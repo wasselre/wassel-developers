@@ -2,8 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { deletedMappings, deviceNumber, fileKind, freeMb, heldDeletedFiles, parseDu } from './disk-use.mjs';
-import { DISK_TAKEN_MB, watchDisk } from './screens.mjs';
+import { deletedMappings, deviceNumber, fileKind, freeMb, heldDeletedFiles, parseDu, processesMarked, stopMarked } from './disk-use.mjs';
+import { CHECK_MARK, DISK_TAKEN_MB, leftOver, watchDisk } from './screens.mjs';
 
 const made = [];
 afterAll(() => { for (const dir of made) rmSync(dir, { recursive: true, force: true }); });
@@ -71,7 +71,7 @@ describe('where the disk goes', () => {
     const disk = watchDisk({ sample: () => readings.shift(), look: () => [`  look ${++looks}`], every: 0, now: () => (clock += 1000) });
     for (let i = 0; i < 4; i += 1) disk.read();
     const { line, found } = disk.stop(() => 31_900);
-    expect(line).toBe('disk free 32000 MB before, lowest 2000 MB, 2000 MB after, 31900 MB with its Vite cache removed');
+    expect(line).toBe('disk free 32000 MB before, lowest 2000 MB, 2000 MB after, 31900 MB once cleared');
     expect(found).toEqual([
       `  at 1 s it had taken ${DISK_TAKEN_MB} MB (${32_000 - DISK_TAKEN_MB} MB free):`, '  look 1',
       `  at 2 s it had taken ${2 * DISK_TAKEN_MB} MB (${32_000 - 2 * DISK_TAKEN_MB} MB free):`, '  look 2',
@@ -82,6 +82,35 @@ describe('where the disk goes', () => {
   it('a check that takes little disk says nothing more than its line', () => {
     const disk = watchDisk({ sample: () => 30_000, look: () => { throw new Error('no look expected'); }, every: 0 });
     disk.read();
-    expect(disk.stop(() => 30_000)).toEqual({ line: 'disk free 30000 MB before, lowest 30000 MB, 30000 MB after, 30000 MB with its Vite cache removed', found: [] });
+    expect(disk.stop(() => 30_000)).toEqual({ line: 'disk free 30000 MB before, lowest 30000 MB, 30000 MB after, 30000 MB once cleared', found: [] });
+  });
+
+  it("finds and stops only the processes that carry one check's mark", () => {
+    const proc = mkdtempSync(join(tmpdir(), 'disk-use-marks-'));
+    made.push(proc);
+    const fake = (pid, name, environ) => {
+      mkdirSync(join(proc, String(pid)), { recursive: true });
+      writeFileSync(join(proc, String(pid), 'comm'), `${name}\n`);
+      writeFileSync(join(proc, String(pid), 'environ'), `${environ.join('\0')}\0`);
+    };
+    fake(101, 'chrome', ['HOME=/root', `${CHECK_MARK}=7-3`, 'PATH=/usr/bin']);
+    fake(102, 'node', [`${CHECK_MARK}=7-3`]);
+    fake(103, 'chrome', [`${CHECK_MARK}=7-31`]); // another check's mark that starts the same
+    fake(104, 'bash', [`X${CHECK_MARK}=7-3`]); // not the same variable
+    expect(processesMarked(CHECK_MARK, '7-3', proc)).toEqual([{ pid: 101, name: 'chrome' }, { pid: 102, name: 'node' }]);
+    const killed = [];
+    const stopped = stopMarked(CHECK_MARK, '7-3', {
+      proc, waitMs: 1000, kill: (pid) => { killed.push(pid); rmSync(join(proc, String(pid)), { recursive: true }); },
+    });
+    expect(killed).toEqual([101, 102]);
+    expect(stopped).toEqual([{ pid: 101, name: 'chrome' }, { pid: 102, name: 'node' }]);
+    expect(processesMarked(CHECK_MARK, '7-31', proc)).toEqual([{ pid: 103, name: 'chrome' }]);
+    expect(processesMarked(CHECK_MARK, '7-3', '/no/such/proc')).toEqual([]);
+  });
+
+  it("says what a check left running", () => {
+    expect(leftOver([])).toBe('');
+    expect(leftOver([{ pid: 1, name: 'chrome' }])).toBe('; stopped 1 process it left running (chrome 1)');
+    expect(leftOver([{ pid: 1, name: 'node' }, { pid: 2, name: 'chrome' }, { pid: 3, name: 'chrome' }])).toBe('; stopped 3 processes it left running (chrome 2, node 1)');
   });
 });

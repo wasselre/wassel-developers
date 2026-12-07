@@ -187,7 +187,9 @@ jobs:
   # cleared: the browser keeps its shared memory in files under /tmp (Playwright launches Chromium with
   # --disable-dev-shm-usage), and as a job container, which starts before any step, it ran the disk from 9.9 GB to under
   # 1 GB and every page failed with net::ERR_INSUFFICIENT_RESOURCES (run 47769573633). Run 43477553868 had the same on
-  # the bare machine before the clearing step.
+  # the bare machine before the clearing step. A check holds about 2 MB of those files for each response it keeps, up
+  # to about 30 GB for one check (run 47833902129), so scripts/ci/free-disk.sh clears every preinstalled tool these jobs
+  # do not use, and scripts/ci/screens.mjs stops what a check left running before the next one starts.
   preview:
     needs: choose
     if: needs.choose.outputs.rendered == 'true'
@@ -197,10 +199,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Free runner disk for the rendered checks
-        run: |
-          df -h /
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost
-          df -h /
+        run: bash scripts/ci/free-disk.sh
       - name: The design-standard preview check, in the browser image
         run: >-
           docker run --rm --init -v "$GITHUB_WORKSPACE:/w" -w /w
@@ -227,10 +226,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Free runner disk for the rendered checks
-        run: |
-          df -h /
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost
-          df -h
+        run: bash scripts/ci/free-disk.sh
       # Each check's line says the disk it took (scripts/ci/screens.mjs); this watches the whole runner, Docker's own
       # folders included, and says where the disk went when it ran low (scripts/ci/disk-use.mjs; run 47822624498).
       - name: Watch the runner's disk

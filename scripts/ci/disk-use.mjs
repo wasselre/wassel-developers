@@ -127,6 +127,46 @@ export function heldDeletedFiles(proc = '/proc', limit = 6) {
     .filter((group) => group.mb > 0).sort((a, b) => b.mb - a.mb).slice(0, limit);
 }
 
+/**
+ * The processes whose environment holds `name=value` (as /proc/<pid>/environ shows it), but not this one:
+ * [{ pid, name }]. A process started for one screen check inherits its marker (scripts/ci/screens.mjs), the
+ * browser's own processes included, so this finds what a check left running after it ended. None without /proc.
+ */
+export function processesMarked(name, value, proc = '/proc') {
+  let pids;
+  try {
+    pids = readdirSync(proc).filter((entry) => /^\d+$/.test(entry) && Number(entry) !== process.pid);
+  } catch {
+    return [];
+  }
+  const entry = `${name}=${value}`;
+  const found = [];
+  for (const pid of pids) {
+    try {
+      if (!readFileSync(join(proc, pid, 'environ'), 'utf8').split('\0').includes(entry)) continue;
+      let comm = '?';
+      try { comm = readFileSync(join(proc, pid, 'comm'), 'utf8').trim(); } catch { /* gone */ }
+      found.push({ pid: Number(pid), name: comm });
+    } catch { /* gone, or not readable */ }
+  }
+  return found;
+}
+
+/**
+ * Stops the processes marked `name=value` (processesMarked) and waits up to `waitMs` for them to end, so the disk and
+ * the processor they held are free for the next check. Returns what it stopped.
+ */
+export function stopMarked(name, value, { proc = '/proc', waitMs = 10_000, kill = (pid) => process.kill(pid, 'SIGKILL') } = {}) {
+  const left = processesMarked(name, value, proc);
+  for (const { pid } of left) {
+    try { kill(pid); } catch { /* already gone */ }
+  }
+  const until = Date.now() + waitMs;
+  const pause = new Int32Array(new SharedArrayBuffer(4));
+  while (left.length && Date.now() < until && processesMarked(name, value, proc).length) Atomics.wait(pause, 0, 0, 100);
+  return left;
+}
+
 /** Lines saying where the disk went: the biggest of `folders` and the deleted files processes still hold. */
 export function whereTheDiskWent(folders, { proc = '/proc' } = {}) {
   const big = biggestFolders(folders);

@@ -195,18 +195,29 @@ describe('what GitHub is given', () => {
     for (const output of ['screens', 'checks', 'rendered', 'shards']) expect(chooser).toContain(`${output}: \${{ steps.choose.outputs.${output} }}`);
     const preview = job('preview');
     expect(preview).toMatch(/needs: choose\n\s+if: needs\.choose\.outputs\.rendered == 'true'/);
-    // Both run in the browser image of the repo's own playwright-core, the image the screen checks were made to pass in.
+    // Both run in the browser image of the repo's own playwright-core, the image the screen checks were made to pass in,
+    // with `docker run` after the runner's disk is cleared (a job container starts before any step could clear it).
     const lock = JSON.parse(readFileSync(join(REPO, 'package-lock.json'), 'utf8'));
-    const image = `container:\n      image: mcr.microsoft.com/playwright:v${lock.packages['node_modules/playwright-core'].version}-noble\n`;
-    expect(preview).toContain(image);
-    expect(preview).not.toContain('playwright-core install');
-    expect(preview).toMatch(/- run: node scripts\/product\/check-design-rendered\.mjs\n/);
+    expect(ci).toContain(`\n  PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v${lock.packages['node_modules/playwright-core'].version}-noble\n`);
+    const inImage = (job, command) => {
+      expect(job).not.toMatch(/\n    container:/);
+      expect(job).not.toContain('playwright-core install');
+      const clear = job.indexOf('sudo rm -rf /usr/local/lib/android');
+      const run = job.indexOf('docker run --rm --init -v "$GITHUB_WORKSPACE:/w" -w /w');
+      expect(clear).toBeGreaterThan(-1);
+      expect(run).toBeGreaterThan(clear);
+      expect(job.slice(run)).toContain(`"$PLAYWRIGHT_IMAGE"\n          bash -ceu 'npm ci --no-audit --no-fund && ${command}'`);
+      for (const name of ['APP_PROJECT_REF', 'VITE_APP_PROJECT_REF', 'APP_ORIGIN', 'SUPABASE_URL', 'VITE_SUPABASE_URL']) expect(job.slice(run)).toMatch(new RegExp(`-e ${name}\\s`));
+    };
+    inImage(preview, 'node scripts/product/check-design-rendered.mjs');
     const screens = job('screens');
     expect(screens).toMatch(/needs: choose\n\s+if: needs\.choose\.outputs\.screens != 'none'/);
     expect(screens).toMatch(/fail-fast: false\n\s+matrix:\n\s+shard: \$\{\{ fromJSON\(needs\.choose\.outputs\.shards\) \}\}/);
-    expect(screens).toContain(image);
-    expect(screens).not.toContain('playwright-core install');
-    expect(screens).toMatch(/JOBS: \$\{\{ matrix\.shard\.jobs \}\}\n\s+run: node scripts\/ci\/screens\.mjs --jobs 1 --only "\$JOBS"\n?$/);
+    inImage(screens, 'node scripts/ci/screens.mjs --jobs 1 --only "$JOBS"');
+    expect(screens).toMatch(/JOBS: \$\{\{ matrix\.shard\.jobs \}\}\n/);
+    expect(screens).toMatch(/-e JOBS\s/);
+    // The fake project, for every job (CI is no company).
+    expect(ci).toMatch(/\nenv:\n  APP_PROJECT_REF: fakelocalproject0000\n  VITE_APP_PROJECT_REF: fakelocalproject0000\n/);
     // The checks job runs on every push and pull request as before, and every guard verify.mjs --full runs.
     const checks = job('checks');
     expect(checks).toMatch(/\n  checks:\n(\s+#.*\n)*\s+if: github\.event_name != 'schedule'\n/);

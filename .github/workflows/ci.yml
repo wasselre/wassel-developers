@@ -14,6 +14,15 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+# CI is no company: the guards, the build and the screens run against a clearly fake project.
+env:
+  APP_PROJECT_REF: fakelocalproject0000
+  VITE_APP_PROJECT_REF: fakelocalproject0000
+  APP_ORIGIN: https://app.invalid
+  SUPABASE_URL: https://fakelocalproject0000.supabase.co
+  VITE_SUPABASE_URL: https://fakelocalproject0000.supabase.co
+  # The browser image of package-lock.json's playwright-core (a test keeps them equal); jobs preview and screens below.
+  PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.63.0-noble
 # On main a running check is never cancelled, so each pushed revision that starts gets a complete result; pull requests still cancel superseded runs.
 # GitHub documents that only one run per group waits at a time, so a newer pending run replaces an older pending one on main and the latest revision is always the one that gets checked.
 # Each check/ branch is its own group (one commit, pushed once), so a release tool's run is never replaced.
@@ -27,13 +36,6 @@ jobs:
     # Every push and pull request already ran these on its own commit; the nightly run is for the screen checks.
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
-    # CI is no company: the isolation guards and the build run against a clearly fake project.
-    env:
-      APP_PROJECT_REF: fakelocalproject0000
-      VITE_APP_PROJECT_REF: fakelocalproject0000
-      APP_ORIGIN: https://app.invalid
-      SUPABASE_URL: https://fakelocalproject0000.supabase.co
-      VITE_SUPABASE_URL: https://fakelocalproject0000.supabase.co
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -136,56 +138,59 @@ jobs:
 
   # The design-standard preview check, when the change reaches it (and in every run of all screens).
   # It and the screen checks run in the browser image the screen checks were made to pass in (Cloud Build's until 7 Dec
-  # 2026; its Chromium, fonts and system libraries, the version of package-lock.json's playwright-core). GitHub's bare
-  # machine has other fonts: run 47767844187 measured cut-off English text and a filter under 44 px where this image
-  # and the Mac draw them whole. The image already holds the browser, so nothing is installed and no disk is cleared (the
-  # container starts before any step could clear the runner's).
+  # 2026; its Chromium, fonts and system libraries; env PLAYWRIGHT_IMAGE at the top, the version of package-lock.json's
+  # playwright-core). GitHub's bare machine has other fonts: run 47767844187 measured cut-off English text and a filter
+  # under 44 px where this image and the Mac draw them whole. The image runs with `docker run` after the runner's disk is
+  # cleared: the browser keeps its shared memory in files under /tmp (Playwright launches Chromium with
+  # --disable-dev-shm-usage), and as a job container, which starts before any step, it ran the disk from 9.9 GB to under
+  # 1 GB and every page failed with net::ERR_INSUFFICIENT_RESOURCES (run 47769573633). Run 43477553868 had the same on
+  # the bare machine before the clearing step.
   preview:
     needs: choose
     if: needs.choose.outputs.rendered == 'true'
     runs-on: ubuntu-latest
-    container:
-      image: mcr.microsoft.com/playwright:v1.63.0-noble
-    env:
-      APP_PROJECT_REF: fakelocalproject0000
-      VITE_APP_PROJECT_REF: fakelocalproject0000
-      APP_ORIGIN: https://app.invalid
-      SUPABASE_URL: https://fakelocalproject0000.supabase.co
-      VITE_SUPABASE_URL: https://fakelocalproject0000.supabase.co
     steps:
       - uses: actions/checkout@v4
-      - run: npm ci --no-audit --no-fund
-      - run: node scripts/product/check-design-rendered.mjs
+      - name: Free runner disk for the rendered checks
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h /
+      - name: The design-standard preview check, in the browser image
+        run: >-
+          docker run --rm --init -v "$GITHUB_WORKSPACE:/w" -w /w
+          -e CI -e GITHUB_ACTIONS -e APP_PROJECT_REF -e VITE_APP_PROJECT_REF -e APP_ORIGIN -e SUPABASE_URL -e VITE_SUPABASE_URL
+          "$PLAYWRIGHT_IMAGE"
+          bash -ceu 'npm ci --no-audit --no-fund && node scripts/product/check-design-rendered.mjs'
 
   # The chosen screen checks, in parts of about 15 minutes on separate machines (scripts/ci/screens.mjs githubShards:
   # GitHub's machines have two cores, so one machine would run them one after another; property.mjs alone is four parts
   # of about 15 minutes). Each part runs its jobs one after another through the same runner as
-  # `node scripts/product/check-design-screens.mjs`; the parts together are each chosen check once, and a split check's
-  # parts once each. Each check keeps its own 45-minute limit; nothing is retried or loosened. No part when none is
-  # chosen.
+  # `node scripts/product/check-design-screens.mjs`, in the browser image as preview above; the parts together are each
+  # chosen check once, and a split check's parts once each. Each check keeps its own 45-minute limit; nothing is retried
+  # or loosened. No part when none is chosen.
   screens:
     needs: choose
     if: needs.choose.outputs.screens != 'none'
     name: screens ${{ matrix.shard.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    # The same image as preview above.
-    container:
-      image: mcr.microsoft.com/playwright:v1.63.0-noble
     strategy:
       fail-fast: false
       matrix:
         shard: ${{ fromJSON(needs.choose.outputs.shards) }}
-    env:
-      APP_PROJECT_REF: fakelocalproject0000
-      VITE_APP_PROJECT_REF: fakelocalproject0000
-      APP_ORIGIN: https://app.invalid
-      SUPABASE_URL: https://fakelocalproject0000.supabase.co
-      VITE_SUPABASE_URL: https://fakelocalproject0000.supabase.co
     steps:
       - uses: actions/checkout@v4
-      - run: npm ci --no-audit --no-fund
-      - name: The screen checks of this part
+      - name: Free runner disk for the rendered checks
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h /
+      - name: The screen checks of this part, in the browser image
         env:
           JOBS: ${{ matrix.shard.jobs }}
-        run: node scripts/ci/screens.mjs --jobs 1 --only "$JOBS"
+        run: >-
+          docker run --rm --init -v "$GITHUB_WORKSPACE:/w" -w /w
+          -e JOBS -e CI -e GITHUB_ACTIONS -e APP_PROJECT_REF -e VITE_APP_PROJECT_REF -e APP_ORIGIN -e SUPABASE_URL -e VITE_SUPABASE_URL
+          "$PLAYWRIGHT_IMAGE"
+          bash -ceu 'npm ci --no-audit --no-fund && node scripts/ci/screens.mjs --jobs 1 --only "$JOBS"'

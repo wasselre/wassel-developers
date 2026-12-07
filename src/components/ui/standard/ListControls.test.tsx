@@ -363,4 +363,3 @@ describe('ListControls under P13 (owner approved 7 Dec 2026)', () => {
     expect(renderToStaticMarkup(<ListControls {...noViews} outsideFiltersOn={1} search="أ" resultCount={0} />)).toContain('جرّب بحثاً آخر');
   });
 });
-

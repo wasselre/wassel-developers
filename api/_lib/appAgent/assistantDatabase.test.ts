@@ -452,6 +452,45 @@ describe('the customer\'s opt-out', () => {
     await q(`insert into app_wa_agent_conversations(session,chat_wid,client_id) values('app_second',$1,$2)`, [c.chat, c.client]);
     expect(await block(c.chat, new Date().toISOString(), false, 'app_second')).toBe('opted_out');
   });
+  it('is written where broadcasts and the official line read it, for each of the client\'s chats', async () => {
+    const c = await customer();
+    // The same client also reached the company from another number.
+    const other = `96655${String(seq++).padStart(7, '0')}@c.us`;
+    const otherRecord = await insert('chats', { client_link: c.client, wid: other });
+    await q(`insert into app_wa_agent_conversations(session,chat_wid,client_id) values('app_second',$1,$2)`, [other, c.client]);
+    await turn(c, plan({ reply: null, actions: [{ kind: 'stop', reason: 'customer_opt_out' }] }));
+    const rows = await q<{ chat_wid: string; chat_record_id: string; source: string }>(`select chat_wid,chat_record_id,source from app_whatsapp_opt_outs where chat_wid in ($1,$2) order by chat_wid`, [c.chat, other]);
+    expect(rows).toEqual(expect.arrayContaining([
+      { chat_wid: c.chat, chat_record_id: c.record, source: 'keyword' },
+      { chat_wid: other, chat_record_id: otherRecord, source: 'keyword' },
+    ]));
+    expect(rows).toHaveLength(2);
+  });
+  it('an opt-out arriving while a turn is thought out stops its reply', async () => {
+    const c = await customer();
+    await enqueue(await c.message('in'));
+    const job = await claim(c.chat);
+    await q(`insert into app_whatsapp_opt_outs(chat_wid,chat_record_id,source,note) values($1,$2,'person','Asked on the phone')`, [c.chat, c.record]);
+    expect(await commit(job, plan())).toMatchObject({ committed: false, reason: 'changed_or_paused' });
+    expect(await pending(c.chat)).toEqual([]);
+    expect(await q(`select source,note from app_whatsapp_opt_outs where chat_wid=$1`, [c.chat])).toEqual([{ source: 'person', note: 'Asked on the phone' }]);
+  });
+  it('a stop word on the official line stops the assistant on every line too', async () => {
+    const c = await customer();
+    expect(await enqueue(await c.message('in'))).toMatchObject({ queued: true });
+    expect(await block(c.chat)).toBeNull();
+    await q(`insert into app_whatsapp_opt_outs(chat_wid,chat_record_id,source) values($1,$2,'keyword')`, [c.chat, c.record]);
+    expect(await block(c.chat)).toBe('opted_out');
+    expect(await enqueue(await c.message('in', 'Hello again'))).toMatchObject({ queued: false, blocked_by: 'opted_out' });
+    // Any other chat of the same client is held as well.
+    const other = `96655${String(seq++).padStart(7, '0')}@c.us`;
+    await q(`insert into app_wa_agent_conversations(session,chat_wid,client_id) values('app_second',$1,$2)`, [other, c.client]);
+    expect(await block(other, new Date().toISOString(), false, 'app_second')).toBe('opted_out');
+  });
+  it('lets a chat with no opt-out be answered', async () => {
+    const c = await customer();
+    expect(await enqueue(await c.message('in'))).toMatchObject({ queued: true });
+  });
 });
 
 describe('follow-ups', () => {

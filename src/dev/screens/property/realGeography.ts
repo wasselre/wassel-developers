@@ -46,7 +46,7 @@ function inRing(x: number, y: number, ring: Ring) {
   return inside;
 }
 const inPolygon = (x: number, y: number, polygon: Ring[]) => inRing(x, y, polygon[0] ?? []) && !polygon.slice(1).some((hole) => inRing(x, y, hole));
-const plain = (value: unknown) => String(value ?? '').toLowerCase().normalize('NFKC').replace(/[ً-ٰٟ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/(^|\s)ال/g, '$1').replace(/^حي\s+/, '').trim();
+const plain = (value: unknown) => String(value ?? '').toLowerCase().normalize('NFKC').replace(/[ً-ٰٟ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/(^|\s)ال/g, '$1').replace(/^حي\s+/, '').replace(/(^|\s)al[-\s]+/g, '$1').replace(/['’`-]/g, '').replace(/ee|ii|ie/g, 'i').replace(/oo|ou/g, 'u').replace(/aa/g, 'a').replace(/(a|e)h(\s|$)/g, 'a$2').trim();
 const short = (row: Row | undefined, name = (r: Row) => [r.name_ar, r.name_en]) => row ? { id: row.id, name_ar: name(row)[0], name_en: name(row)[1] } : null;
 const metres = (a: number, b: number, c: number, d: number) => { const r = Math.PI / 180, x = (d - b) * r * Math.cos(((a + c) / 2) * r), y = (c - a) * r; return Math.sqrt(x * x + y * y) * 6371000; };
 
@@ -57,15 +57,22 @@ export async function realPlaces(filters: { level?: string; parent?: string; sea
     const q = plain(filters.search);
     if (q.length < 2) return { rows: [] };
     const hit = (...values: unknown[]) => values.some((v) => plain(v).includes(q));
-    const districts = g.districts.filter((d) => d.is_active !== false && d.centroid_lat != null && hit(d.name_ar, d.name_en, d.display_name)).slice(0, 6)
+    // As app_pm_places: the bigger city (more districts) first, so a common name does not cut off Riyadh's.
+    const size = new Map<unknown, number>();
+    for (const d of g.districts) size.set(d.city_lookup, (size.get(d.city_lookup) ?? 0) + 1);
+    const exact = (d: Row) => [d.name_ar, d.name_en, d.display_name].some((v) => plain(v) === q) ? 1 : 0;
+    const districts = g.districts.filter((d) => d.is_active !== false && d.centroid_lat != null && hit(d.name_ar, d.name_en, d.display_name))
+      .sort((a, b) => exact(b) - exact(a) || (size.get(b.city_lookup) ?? 0) - (size.get(a.city_lookup) ?? 0)).slice(0, 10)
       .map((d) => ({ kind: 'district', ...pick(d), lat: d.centroid_lat, lng: d.centroid_lng, note_ar: [d.city_name_ar, d.region_name_ar].filter(Boolean).join('، '), note_en: [d.city_name_en, d.region_name_en].filter(Boolean).join(', ') }));
     const cities = g.cities.filter((c) => c.is_active !== false && hit(c.name_ar, c.name_en)).slice(0, 3).map((c) => {
       const inside = g.districts.filter((d) => d.city_lookup === c.id && d.centroid_lat != null);
       const avg = (k: string) => inside.length ? inside.reduce((s, d) => s + Number(d[k]), 0) / inside.length : null;
       return { kind: 'city', ...pick(c), lat: avg('centroid_lat'), lng: avg('centroid_lng'), note_ar: c.region_name_ar, note_en: c.region_name_en };
     }).filter((c) => c.lat != null);
+    // A landmark keeps its city as typed (usually English); show the city's name in the screen's language.
+    const cityNote = (name: unknown) => { const c = g.cities.find((x) => plain(x.name_en) === plain(name) || plain(x.name_ar) === plain(name)); return { note_ar: c?.name_ar ?? name, note_en: c?.name_en ?? name }; };
     const marks = g.elements.filter((e) => e.is_searchable !== false && hit(e.name_ar, e.name_en, e.display_name)).slice(0, 6)
-      .map((e) => ({ kind: ['roads_major', 'ring_roads'].includes(String(e.category)) ? 'road' : 'landmark', ...pick(e), lat: e.latitude, lng: e.longitude, note_ar: e.city, note_en: e.city }));
+      .map((e) => ({ kind: ['roads_major', 'ring_roads'].includes(String(e.category)) ? 'road' : 'landmark', ...pick(e), lat: e.latitude, lng: e.longitude, ...cityNote(e.city) }));
     return { rows: [...districts, ...cities, ...marks] };
   }
   const level = filters.level ?? 'country';

@@ -316,7 +316,7 @@ export function SearchPicker({
         )}
       </div>
       {!filtered.length && !searching && (
-        <p className="standard-search-picker__empty">{language === 'ar' ? `لا نتائج لـ «${query.trim()}». جرّب كلمة أخرى.` : `No results for “${query.trim()}”. Try another search.`}</p>
+        <p className="standard-search-picker__empty">{query.trim() ? (language === 'ar' ? `لا نتائج لـ «${query.trim()}». جرّب كلمة أخرى.` : `No results for “${query.trim()}”. Try another search.`) : serverSearch ? (language === 'ar' ? 'اكتب للبحث.' : 'Type to search.') : (language === 'ar' ? 'لا خيارات بعد.' : 'Nothing to choose from yet.')}</p>
       )}
       {canCreate && (
         <Button

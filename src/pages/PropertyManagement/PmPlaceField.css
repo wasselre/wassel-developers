@@ -31,3 +31,5 @@
 .pm-map__canvas .pm-map__libre { position:absolute; inset:0; width:100%; height:100%; }
 .pm-map__off--over { position:absolute; inset:0; background:var(--standard-cream); }
 .pm-map__canvas .maplibregl-ctrl-attrib { font-size:12px; }
+
+.pm-place__elsewhere { margin:var(--standard-space-8) 0 var(--standard-space-4); font-size:var(--standard-text-14); font-weight:600; color:var(--standard-earth); }

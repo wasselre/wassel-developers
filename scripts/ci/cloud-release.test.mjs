@@ -412,8 +412,9 @@ describe('cloud build helpers', () => {
     expect(screenConfigOf("spawn(node, ['node_modules/vite/bin/vite.js','--config','src/dev/screens/inventory/nested.vite.config.mjs'])")).toBe('src/dev/screens/inventory/nested.vite.config.mjs');
     expect(screenConfigOf("'--config', 'src/dev/screens/account/vite.config.mjs' … again src/dev/screens/account/vite.config.mjs")).toBe('src/dev/screens/account/vite.config.mjs');
     expect(screenConfigOf('no configuration of its own')).toBeNull();
-    // Two configurations: neither cache fits both, so its servers build their own (slower, never wrong).
-    expect(screenConfigOf('src/dev/screens/a/vite.config.mjs and src/dev/screens/b/vite.config.mjs')).toBeNull();
+    // Two configurations: neither cache fits both, so its job starts from no warm cache (slower, never wrong).
+    expect(screenConfigOf('src/dev/screens/a/vite.config.mjs and src/dev/screens/b/vite.config.mjs')).toBe(false);
+    expect(warmFor(false)).toBeNull();
     expect(warmFor(null)).toMatch(/node_modules[\\/]\.vite-screen-warm$/);
     expect(warmFor('src/dev/screens/inventory/nested.vite.config.mjs')).toMatch(/node_modules[\\/]\.vite-screen-warm-inventory-nested$/);
     expect(warmFor('src/dev/screens/account/vite.config.mjs')).toMatch(/node_modules[\\/]\.vite-screen-warm-account$/);

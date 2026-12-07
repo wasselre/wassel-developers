@@ -149,16 +149,16 @@ const STAGGER_MS = 3000;
 
 /**
  * The screen configuration a check starts its Vite server with (the one src/dev/screens/…vite.config.mjs its file
- * names), or null for the app's own vite.config.ts. A check that names more than one gets null: its servers then build
- * their dependencies themselves, as without a warm cache, which is slower but never wrong.
+ * names), null for the app's own vite.config.ts, or false when it names more than one: no warm cache fits both, so its
+ * job starts from an empty folder and its servers bundle their dependencies themselves (slower, never wrong).
  */
 export function screenConfigOf(source) {
   const named = [...new Set(source.match(/src\/dev\/screens\/[\w./-]*vite\.config\.mjs/g) ?? [])];
-  return named.length === 1 ? named[0] : null;
+  return named.length > 1 ? false : named[0] ?? null;
 }
 
-/** The warm cache folder for a configuration (null: the app's own). */
-export const warmFor = (config) => (config ? `${WARM}-${config.replace(/^src\/dev\/screens\//, '').replace(/vite\.config\.mjs$/, '').replace(/[^a-z0-9]+/gi, '-').replace(/-+$/, '')}` : WARM);
+/** The warm cache folder for a configuration (null: the app's own; false: none). */
+export const warmFor = (config) => (config === false ? null : config ? `${WARM}-${config.replace(/^src\/dev\/screens\//, '').replace(/vite\.config\.mjs$/, '').replace(/[^a-z0-9]+/gi, '-').replace(/-+$/, '')}` : WARM);
 
 const checkConfig = (name) => screenConfigOf(readFileSync(join(folder, jobOf(name).file), 'utf8'));
 
@@ -185,7 +185,9 @@ async function warmCaches(names) {
   await build(null);
   const configs = [...new Set(names.map(checkConfig).filter(Boolean))];
   for (const config of configs) cpSync(WARM, warmFor(config), { recursive: true });
-  await Promise.all(configs.map(build));
+  // Every build finishes before a failure is raised, so nothing is still writing a warm folder while it is removed.
+  const failed = (await Promise.allSettled(configs.map(build))).find((outcome) => outcome.status === 'rejected');
+  if (failed) throw failed.reason;
   return { seconds: (Date.now() - started) / 1000, configs };
 }
 
@@ -205,7 +207,8 @@ function runOne(name) {
   const cacheDir = cacheFor(name);
   const { file, env: part } = jobOf(name);
   rmSync(cacheDir, { recursive: true, force: true });
-  cpSync(warmFor(checkConfig(name)), cacheDir, { recursive: true });
+  const warm = warmFor(checkConfig(name));
+  if (warm) cpSync(warm, cacheDir, { recursive: true });
   return new Promise((resolve) => {
     const started = Date.now();
     const env = { ...process.env, ...part, DESIGN_SCREEN_CHECKS: file, DESIGN_VITE_CACHE_DIR: cacheDir };

@@ -182,6 +182,20 @@ describe('PageTop keeps the old `action` and the one row apart (P13.S1.2, S9.2)'
     expect(named(renderer!.root)).toEqual(['تحديث']);
   });
 
+  it('draws `action` beside an ⓘ alone at the row’s end on a computer, and leaves it to the page on a phone (P13.S7.1)', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const help = { topic: 'العقود', content: <p>كل العقود</p> };
+    show({ title: 'العقود', count: 48, help, action: <button>عقد جديد</button> });
+    const [actions] = byClass('standard-page-top__actions');
+    expect(named(actions)).toEqual(['عقد جديد']);
+    expect(byClass('standard-page-top__help')).toHaveLength(1);
+    expect(byClass('standard-page-top__subtitle')).toHaveLength(0);
+    show({ phone: true, title: 'العقود', help, action: <button>عقد جديد</button> });
+    expect(byClass('standard-page-top__actions')).toHaveLength(0);
+    expect(byClass('standard-frame__phone-action')).toHaveLength(0);
+    expect(error).not.toHaveBeenCalled();
+  });
+
   it('says so when the page draws a second fixed bottom bar beside the row’s', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     vi.stubGlobal('document', { addEventListener: vi.fn(), removeEventListener: vi.fn(), body: {}, querySelectorAll: () => ({ length: 2 }) });

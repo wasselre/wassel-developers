@@ -177,7 +177,7 @@ function PeopleList({ nav }: { nav: Nav }) {
       <PageTop
         title={t('الموظفون', 'People')}
         count={status === 'ready' ? counts[view] : undefined}
-        subtitle={t('سجل واحد لكل موظف. لا ينشئ السجل حساب دخول، وربط حساب لا يمنح أي صلاحية.', 'One record per employee. A record never creates a sign-in, and linking one grants nothing.')}
+        help={{topic:t('الموظفون', 'People'),content:<p>{t('سجل واحد لكل موظف. لا ينشئ السجل حساب دخول، وربط حساب لا يمنح أي صلاحية.', 'One record per employee. A record never creates a sign-in, and linking one grants nothing.')}</p>}}
         action={addButton}
         phone={narrow}
       />

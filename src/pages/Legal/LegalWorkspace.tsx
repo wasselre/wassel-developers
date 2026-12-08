@@ -54,12 +54,10 @@ function LegalForAuthority() {
       active={active}
       title={active && OWN_TITLE.has(active) ? 'own' : 'shown'}
     >
-    {/* Ruling 6: the app's own wording promises no legal privilege. 14 px meta text (B2.2, UI-SI-10). */}
-    <p className="mb-2 text-sm leading-6 text-brand-earth">{t('ملفات الشؤون القانونية وملاحظاتها لا تظهر إلا لمن يحق له، ومالكو النظام يستطيعون فتح كل شيء في التطبيق؛ لا يضمن التطبيق سرية المراسلات القانونية.',
-      'Legal\'s files and notes open only to the people they are for, and system owners can open everything in the app; the app does not guarantee legal privilege.')}</p>
+    {/* Ruling 6's line is drawn by each page right under its header (PrivacyLine in parts.tsx, P13.F1). */}
     {legalOff && <div className="mt-2"><Notice tone="warn">{t('الشؤون القانونية متوقفة من إعداداتها، فلا يتغير فيها شيء الآن؛ ما يصلها من مساحات العمل الأخرى يُسجَّل بإثبات مؤرخ لدى الجهة المرسِلة.',
       'Legal is switched off in its settings, so nothing changes in it now; what other workspaces send it is settled by dated evidence on the sending side.')}</Notice></div>}
-    <div className="mt-3">
+    <div>
       <Suspense fallback={null}>
         {active === 'today' && <TodayPage />}
         {active === 'requests' && <RequestsPage />}

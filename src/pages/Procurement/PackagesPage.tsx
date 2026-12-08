@@ -108,7 +108,7 @@ export default function PackagesPage() {
       onPage={(next) => (next ? go({ open, form: next }, 'push') : back({ open }))} onChanged={() => void loaded.reload()} />}
     <div className="proc-std" hidden={!showingList}>
       <PageTop title={t('الحزم والعروض', 'Packages & quotes')} count={status === 'ready' ? data?.packages.length : undefined} phone={narrow} action={addButton}
-        subtitle={t('عرض المورد يُحفظ كما ورد؛ المقارنة تعدَّل بجانبه مع ذكر السبب.', 'A supplier\'s quote is kept as received; the comparison is adjusted beside it, with a reason.')} />
+        help={{topic:t('الحزم والعروض', 'Packages & quotes'),content:<p>{t('عرض المورد يُحفظ كما ورد؛ المقارنة تعدَّل بجانبه مع ذكر السبب.', 'A supplier\'s quote is kept as received; the comparison is adjusted beside it, with a reason.')}</p>}} />
       <ScreenState status={status}
         loading={{ variant: 'list', label: t('جارٍ تحميل الحزم', 'Loading packages') }}
         empty={{

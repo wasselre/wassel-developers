@@ -110,7 +110,7 @@ export default function RequestsPage() {
     <div className="proc-std" hidden={!showingList}>
       <PageTop title={<>{t('طلبات الشراء', 'Purchase requests')}{capped && <> <Num className="standard-page-top__count">{countText(data?.requests.length)}</Num></>}</>}
         count={status === 'ready' && !capped ? data?.requests.length : undefined}
-        subtitle={t('يعتمد الاحتياجَ شخصٌ غير من رفعه.', 'Someone other than its requester approves the need.')} action={addButton} phone={narrow} />
+        help={{topic:t('طلبات الشراء', 'Purchase requests'),content:<p>{t('يعتمد الاحتياجَ شخصٌ غير من رفعه.', 'Someone other than its requester approves the need.')}</p>}} action={addButton} phone={narrow} />
       <ScreenState status={status}
         loading={{ variant: 'list', label: t('جارٍ تحميل الطلبات', 'Loading requests') }}
         empty={{

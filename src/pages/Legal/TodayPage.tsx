@@ -13,7 +13,7 @@ import {useListState} from '@/components/ui/standard/useListState';
 import {captureTaskPageReturn,restoreTaskPageReturn,type TaskPageReturn} from '@/components/ui/standard/TaskPage';
 import {useLegalAuthorityKey,useLegalMemoryDraft} from './designScope';
 import {Code,LegalCard,OPEN_REQUEST,dayText,daysLate,lateText,returnState,useLegalText} from './legalStandard';
-import {useLegalLoad} from './parts';
+import {useLegalLoad,PrivacyLine} from './parts';
 
 interface QueueRow extends DataRow{title:string;code?:string;status:string;due?:string|null;person?:string;late?:string;section:string;target:string}
 function addDays(day:string,n:number){const d=new Date(day.slice(0,10)+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);}
@@ -28,7 +28,7 @@ function TodayForAuthority(){
  const request=(r:LegalRequest):QueueRow=>({id:r.id,target:r.id,section:'requests',title:r.subject,code:r.number,status:word(REQUEST_STATUS,r.status,isAr),due:r.due_on,person:personName(r.assigned_to,isAr),late:OPEN_REQUEST.has(r.status)?lateText(daysLate(r.due_on,d!.today),language):''});
  const agreement=(a:Agreement):QueueRow=>({id:a.id,target:a.id,section:'agreements',title:a.title,code:a.number,status:word(AGREEMENT_STATUS,a.status,isAr),person:personName(a.reviewer,isAr)});
  const ask=d?.can.ask?()=>go('/legal/requests?new=1'):undefined;
- return <section className="legal-screen" aria-label={t('اليوم','Today')}><PageTop phone={phone} title={t('اليوم','Today')} subtitle={t('ما ينتظرك والالتزامات المستحقة، بتوقيت الرياض. تظهر التذكيرات هنا فقط.','What waits for you and duties due, on Riyadh time. Reminders appear here only.')} action={ask&&<Button onClick={ask}>{t('اسأل الشؤون القانونية','Ask Legal')}</Button>}/>
+ return <section className="legal-screen" aria-label={t('اليوم','Today')}><PageTop phone={phone} title={t('اليوم','Today')} help={{topic:t('اليوم','Today'),content:<p>{t('ما ينتظرك والالتزامات المستحقة، بتوقيت الرياض. تظهر التذكيرات هنا فقط.','What waits for you and duties due, on Riyadh time. Reminders appear here only.')}</p>}} action={ask&&<Button onClick={ask}>{t('اسأل الشؤون القانونية','Ask Legal')}</Button>}/><PrivacyLine/>
  <div className="legal-actions"><Button tone="quiet" busy={read.loading} onClick={()=>{void read.reload();}}>{t('تحديث','Refresh')}</Button></div>
  {read.error&&<RevealedFailureBanner placement="in-place" message={read.error+(d?t(' آخر قراءة ظاهرة؛ أعد المحاولة لتحديثها.',' The last read is shown; retry to refresh it.'):'')} attempt={1} onRetry={read.retry}/>}
  {!d&&!read.error&&<LoadingShapes variant="cards"/>}

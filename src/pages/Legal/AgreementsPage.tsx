@@ -19,7 +19,7 @@ import {Code,LegalCard,momentText,readReturnState,useLegalText} from './legalSta
 import {AgreementForm} from './AgreementForm';
 import AgreementPanel from './AgreementDetail';
 import {HoldForm,HoldList} from './HoldsPanel';
-import {useLegalLoad} from './parts';
+import {useLegalLoad,PrivacyLine} from './parts';
 interface AgreementRow extends DataRow{agreement:Agreement}
 export default function AgreementsPage(){const scope=useLegalAuthorityKey();return <AgreementsForAuthority key={scope}/>;}
 function AgreementsForAuthority(){
@@ -39,7 +39,7 @@ function AgreementsForAuthority(){
  {key:'origin',label:t('المصدر','Source'),phone:'fact',kind:'text',value:r=>word(ORIGIN,r.agreement.origin.kind,isAr)+' · '+word(AGREEMENT_KIND,r.agreement.kind,isAr)},
  {key:'changed',label:t('آخر تغيير','Last change'),phone:false,kind:'date',value:r=>r.agreement.updated_at,render:r=>momentText(r.agreement.updated_at,language)},
  {key:'status',label:t('الحالة','Status'),phone:'chip',kind:'status',value:r=>({label:word(AGREEMENT_STATUS,r.agreement.status,isAr),tone:r.agreement.status==='signed'?'success':r.agreement.status==='cancelled'?'quiet':'sand'})}];
- return <section className="legal-screen"><PageTop title={t('الاتفاقيات','Agreements')} count={read.data&&all.length<200?all.length:undefined} phone={phone} subtitle={t('كل نسخة مرقّمة ومحفوظة. الإجازة لنسخة وحزمة بعينها؛ أي تغيير لاحق في النص أو الطرف أو الملاحق يعيدها للمراجعة.','Every version is numbered and kept. Clearance covers one exact version and pack; changing its text, other side or annexes returns it to review.')} action={action&&listShown&&<Button icon={<Plus/>} onClick={action.onClick}>{action.label}</Button>}/>
+ return <section className="legal-screen"><PageTop title={t('الاتفاقيات','Agreements')} count={read.data&&all.length<200?all.length:undefined} phone={phone} help={{topic:t('الاتفاقيات','Agreements'),content:<p>{t('كل نسخة مرقّمة ومحفوظة. الإجازة لنسخة وحزمة بعينها؛ أي تغيير لاحق في النص أو الطرف أو الملاحق يعيدها للمراجعة.','Every version is numbered and kept. Clearance covers one exact version and pack; changing its text, other side or annexes returns it to review.')}</p>}} action={action&&listShown&&<Button icon={<Plus/>} onClick={action.onClick}>{action.label}</Button>}/><PrivacyLine/>
  <Button tone="quiet" busy={read.loading} onClick={read.reload}>{t('تحديث','Refresh')}</Button>{read.data&&read.error&&dismissed!==read.error&&<RevealedFailureBanner message={read.error} attempt={1} onClose={()=>setDismissed(read.error)} onRetry={read.retry}/>}
  {/* Owner rule 12: the status is chosen in «المزيد من التصفية» and shows in the one filter row as a removable chip. */}
  <ListControls views={[]} activeView={list.view} onViewChange={list.setView} search={list.search} onSearchChange={list.setSearch} searchLabel={t('بحث بالرقم أو العنوان أو الطرف','Search by number, title or other side')} quickFilters={[]} activeFilters={list.filters} onActiveFiltersChange={list.setFilters} resultCount={all.length} onClearFilters={()=>{list.clear();list.setView('all');}}

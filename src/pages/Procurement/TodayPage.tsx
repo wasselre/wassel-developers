@@ -54,7 +54,7 @@ export default function TodayPage() {
   const Forward = backIcon(dir === 'rtl' ? 'ltr' : 'rtl');
 
   return <div className="proc-std" dir={dir} aria-label={t('اليوم', 'Today')}>
-    <PageTop title={t('اليوم', 'Today')} subtitle={t('ما ينتظرك في المشتريات.', 'What waits for you in Procurement.')} phone={narrow} />
+    <PageTop title={t('اليوم', 'Today')} help={{topic:t('اليوم', 'Today'),content:<p>{t('ما ينتظرك في المشتريات.', 'What waits for you in Procurement.')}</p>}} phone={narrow} />
     <ScreenState status={status}
       loading={{ variant: 'cards', label: t('جارٍ تحميل ما ينتظرك', 'Loading what waits for you') }}
       failed={{ message: loaded.error || t('لم نتمكن من تحميل ما ينتظرك. لم يتغير شيء. اضغط «إعادة المحاولة».', 'We could not load what waits for you. Nothing changed. Press “Try again”.'), onRetry: loaded.retry, attempt: loaded.attempt }}>

@@ -41,7 +41,7 @@ function JobsForActor() {
   const canCases = hrMay('hr.cases.manage');
   const action = jobs.data && (jobs.data.can.request && (hrMay('hr.jobs.request') || hrMay('hr.jobs.approve')) ? <Button fullWidth={phone} onClick={() => setAdding(true)}>{t('اقتراح وظيفة', 'Propose a job')}</Button> : canCases ? <Button fullWidth={phone} onClick={() => setJoining(true)}>{t('قائمة انضمام', 'Joining checklist')}</Button> : null);
   return <section className="hr-availability-standard hr-jobs-standard" aria-label={t('الوظائف والانضمام', 'Jobs & joining')}>
-    <PageTop title={t('الوظائف والانضمام', 'Jobs & joining')} subtitle={t('تعتمد الموارد البشرية كل وظيفة جديدة وميزانيتها قبل أن ينضم إليها أحد.', 'HR approves every new job and its budget before anyone joins it.')} phone={phone} action={action} />
+    <PageTop title={t('الوظائف والانضمام', 'Jobs & joining')} help={{topic:t('الوظائف والانضمام', 'Jobs & joining'),content:<p>{t('تعتمد الموارد البشرية كل وظيفة جديدة وميزانيتها قبل أن ينضم إليها أحد.', 'HR approves every new job and its budget before anyone joins it.')}</p>}} phone={phone} action={action} />
     {canRead && <div><Button tone="quiet" busy={jobs.loading} onClick={() => { void jobs.reload(); }}>{t('تحديث', 'Refresh')}</Button></div>}
     {!canRead && <NoAccessState message={t('لا تملك صلاحية عرض الوظائف.', 'You do not have access to jobs.')} />}
     {canRead && <JobsSection adding={adding} setAdding={setAdding} data={jobs.data} error={jobs.error} attempt={jobs.attempt} retry={jobs.retry} closeError={jobs.closeError} reload={jobs.reload} />}

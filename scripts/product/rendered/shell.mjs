@@ -595,18 +595,18 @@ const REAL_FRAMES = [
   { key: 'finance-today', path: '/finance-preview.html?section=today' },
   { key: 'procurement-today', path: '/procurement-preview.html?section=today' },
   { key: 'legal-review', path: '/legal-preview.html?section=review' },
+  // (b): a list with its old `action` beside the ⓘ, a list with a count, and the privacy line under the header.
+  { key: 'hr-people', path: '/hr-preview.html?section=people' },
+  { key: 'finance-bills', path: '/finance-preview.html?section=bills' },
+  { key: 'procurement-suppliers', path: '/procurement-preview.html?section=suppliers' },
+  { key: 'legal-today', path: '/legal-preview.html?section=today' },
 ];
-/** What each page measures today, in px: `notice` above the header, the header, and the space `below` it. */
-const REAL_F1_DEBT = {
-  // A title and a line (PageTop's subtitle, not the one-row header's ⓘ, P13.S1), in a grid whose gap (24) adds to the
-  // header's 16.
-  'hr-jobs': { notice: 0, header: 74, below: 40 },
-  // A title and a line; the page's flex gap (16) adds to the header's 16.
-  'finance-today': { notice: 0, header: 70, below: 32 },
-  'procurement-today': { notice: 0, header: 66, below: 32 },
-  // The privacy notice is a row (24 + 8) between the section bar and the header; then a title and a line.
-  'legal-review': { notice: 36, header: 66, below: 32 },
-};
+/**
+ * What each page measures today, in px: `notice` above the header, the header, and the space `below` it. Empty since
+ * the pages' explanations moved behind the ⓘ, Legal's ruling 6 line under the header and the screens' own gap became
+ * the 16 under it (RV-D1).
+ */
+const REAL_F1_DEBT = {};
 async function checkRealFrame(browser, { key, path }, lang) {
   const label = `${key} (real page), 1366 ${lang}`;
   const { context, page } = await openSteadyPage(browser, { viewport: { width: 1366, height: 900 } });

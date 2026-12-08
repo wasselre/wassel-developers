@@ -24,7 +24,7 @@ import {LegalTask} from './LegalTask';
 import {LegalFileBox,type LegalUpload} from './FileBox';
 import {LegalFileButton} from './FilePreview';
 import {LegalIntentFailure,useLegalIntent} from './intentDesign';
-import {PersonSelect,useAct,useLegalLoad} from './parts';
+import {PersonSelect,useAct,useLegalLoad,PrivacyLine} from './parts';
 
 function dutyTone(row:Obligation){return row.status==='open'?row.overdue?'danger' as const:'sand' as const:row.status==='done'?'success' as const:'quiet' as const;}
 interface DutyRow extends DataRow{o:Obligation}
@@ -48,7 +48,7 @@ function DutiesForAuthority(){
  // Rule 5: a filter never hides the add button or the filters. The empty state (with its own add) is for a view with
  // nothing in it; under a search or chip the list stays, with one no-results line, and so does the add button.
  const add=()=>setAdding(true),create=read.data?.can.create?{label:t('التزام','Duty'),onClick:add,icon:<Plus/>}:undefined,listShown=items.length>0||list.filtered;
- return <section className="legal-screen"><PageTop title={t('الالتزامات','Duties')} count={read.data&&!capped?items.length:undefined} phone={phone} subtitle={t('لكل التزام مسؤول وموعد بتوقيت الرياض. التذكير داخل التطبيق فقط.','Each duty has an owner and a Riyadh due date. Reminders appear in the app only.')} action={create&&listShown&&<Button icon={<Plus/>} onClick={add}>{create.label}</Button>}/>
+ return <section className="legal-screen"><PageTop title={t('الالتزامات','Duties')} count={read.data&&!capped?items.length:undefined} phone={phone} help={{topic:t('الالتزامات','Duties'),content:<p>{t('لكل التزام مسؤول وموعد بتوقيت الرياض. التذكير داخل التطبيق فقط.','Each duty has an owner and a Riyadh due date. Reminders appear in the app only.')}</p>}} action={create&&listShown&&<Button icon={<Plus/>} onClick={add}>{create.label}</Button>}/><PrivacyLine/>
   <Button tone="quiet" busy={read.loading} onClick={read.reload}>{t('تحديث','Refresh')}</Button>
   {read.data&&read.error&&dismissed!==read.error&&<RevealedFailureBanner message={read.error} attempt={1} onRetry={read.retry} onClose={()=>setDismissed(read.error)}/>}
   {/* The filters stay above every state, so a view or chip that leaves nothing can always be undone (rule 5). */}

@@ -82,7 +82,7 @@ export default function SuppliersPage() {
       onChanged={() => void loaded.reload()} />}
     <div className="proc-std" hidden={!showingList}>
       <PageTop title={t('الموردون', 'Suppliers')} count={status === 'ready' ? data?.parties.length : undefined} phone={narrow} action={addButton}
-        subtitle={t('قائمة الأطراف الخارجية المشتركة؛ البيانات البنكية لدى المالية.', 'The shared list of outside parties; bank details belong to Finance.')} />
+        help={{topic:t('الموردون', 'Suppliers'),content:<p>{t('قائمة الأطراف الخارجية المشتركة؛ البيانات البنكية لدى المالية.', 'The shared list of outside parties; bank details belong to Finance.')}</p>}} />
       <ScreenState status={status}
         loading={{ variant: 'list', label: t('جارٍ تحميل الموردين', 'Loading suppliers') }}
         empty={{

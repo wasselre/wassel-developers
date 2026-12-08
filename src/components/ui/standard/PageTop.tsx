@@ -96,12 +96,15 @@ type WithoutRowParts = { [Part in keyof PageRowParts]?: undefined };
  * is drawn. A frame-based page that adopts the row needs StandardFrame to lift its bar first.
  *
  * `action` is the old header's slot: the one main button of the title row (L1.2), dropped on a phone, where
- * StandardFrame moves it to the bottom. It never mixes with the one row's parts (P13.S1.2, S9.2): together they would
- * draw two main buttons on a computer, or a page's own bottom bar beside the row's. TypeScript refuses the mix; a P13
- * page passes `primary`, `secondaryButton` and `menu` (splitPageActions turns an action list into them).
+ * StandardFrame (or the page's own bar) moves it to the bottom. It never mixes with the row's buttons or tools
+ * (P13.S1.2, S9.2): together they would draw two main buttons on a computer, or a page's own bottom bar beside the
+ * row's. TypeScript refuses the mix; a P13 page passes `primary`, `secondaryButton` and `menu` (splitPageActions turns
+ * an action list into them). `help` alone may stand beside `action`: the page's explanation moves behind the ⓘ
+ * (P13.S7.1) while the page keeps its button and its own phone bar.
  */
 export type PageTopProps = PageTopBase & (
   | ({ action?: ReactNode } & WithoutRowParts)
+  | ({ action?: ReactNode; help?: PageHelp } & { [Part in Exclude<keyof PageRowParts, 'help'>]?: undefined })
   | ({ action?: undefined } & PageRowParts)
 );
 
@@ -199,13 +202,17 @@ export function PageTop(props: PageTopProps) {
  */
 function PageRow({ title, count, subtitle, action, phone = false, help, kind, tags = [], views, refresh, primary, secondaryButton, menu = [] }: PageRowInput) {
   const language = useStandardLanguage();
-  const oldAction = action !== undefined && action !== null && action !== false;
+  const givenAction = action !== undefined && action !== null && action !== false;
+  // Beside `help` alone the old action keeps its place at the row's end on a computer (the page draws it on a phone).
+  const onlyHelp = !kind && tags.length === 0 && !views && !refresh && !primary && !secondaryButton && menu.length === 0;
+  const keptAction = givenAction && onlyHelp;
+  const oldAction = givenAction && !onlyHelp;
   const explainedTwice = Boolean(subtitle) && Boolean(help);
   useEffect(() => {
     if (tags.length > MAX_TAGS) console.error(`PageTop: ${tags.length} tags; the header row holds at most ${MAX_TAGS} (P13.S1.1). Put the rest in the details card.`);
   }, [tags.length]);
   useEffect(() => {
-    if (oldAction) console.error('PageTop: `action` is the old header\'s slot and is not drawn in the one-row header (P13.S1.2, S9.2). Pass the main button as `primary`, one more as `secondaryButton` and the rest in `menu`.');
+    if (oldAction) console.error('PageTop: `action` is the old header\'s slot; it stands beside `help` alone and is not drawn with the one row\'s buttons or tools (P13.S1.2, S9.2). Pass the main button as `primary`, one more as `secondaryButton` and the rest in `menu`.');
   }, [oldAction]);
   useEffect(() => {
     if (explainedTwice) console.warn('PageTop: a subtitle and an ⓘ both explain this page. Put the explanation behind `help`; keep `subtitle` only for a rule\'s own words (P13.S7.1, S7.4).');
@@ -238,7 +245,7 @@ function PageRow({ title, count, subtitle, action, phone = false, help, kind, ta
       aria-disabled={refresh.busy || undefined} aria-busy={refresh.busy || undefined} data-busy={refresh.busy ? 'true' : undefined}
       onClick={() => { if (!refresh.busy) refresh.onClick(); }} />
   );
-  const actions = !phone && (reload || main || second || menu.length > 0);
+  const actions = !phone && (reload || main || second || menu.length > 0 || keptAction);
   const phoneBar = Boolean(phone && (main || phoneMenu.length > 0));
   // P13.S9.2: one fixed bottom bar. A page that also draws its own (PageActionsPhone, a second main button) is told.
   useEffect(() => {
@@ -269,10 +276,14 @@ function PageRow({ title, count, subtitle, action, phone = false, help, kind, ta
         {views && <div className="standard-page-top__views">{views}</div>}
         {actions && (
           <div className="standard-page-top__action standard-page-top__actions">
-            {reload}
-            {main}
-            {second}
-            <ActionsMenu items={[...menu]} />
+            {keptAction ? action : (
+              <>
+                {reload}
+                {main}
+                {second}
+                <ActionsMenu items={[...menu]} />
+              </>
+            )}
           </div>
         )}
       </div>

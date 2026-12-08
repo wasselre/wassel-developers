@@ -52,7 +52,7 @@ export default function ApprovalsPage() {
 
   return <div className="proc-std" dir={dir} aria-label={t('الاعتمادات', 'Approvals')}>
     <PageTop title={t('الاعتمادات', 'Approvals')} phone={narrow}
-      subtitle={t('لكل اعتماد شخص ثانٍ: لا يعتمد أحد طلبه أو توصيته أو تغييره.', 'Every approval is a second person: nobody approves their own request, recommendation or change.')} />
+      help={{topic:t('الاعتمادات', 'Approvals'),content:<p>{t('لكل اعتماد شخص ثانٍ: لا يعتمد أحد طلبه أو توصيته أو تغييره.', 'Every approval is a second person: nobody approves their own request, recommendation or change.')}</p>}} />
     {data && <OffNote on={data.can.on} />}
     <ScreenState status={status}
       loading={{ variant: 'cards', label: t('جارٍ تحميل الاعتمادات', 'Loading approvals') }}

@@ -696,7 +696,7 @@ function BillsForAuthority() {
   return <section className="fin-std" dir={standardDirection(lang)} aria-label={t('الفواتير', 'Bills')}>
     <PageTop title={capped ? <>{t('فواتير الموردين', 'Supplier bills')} <Num>{`${LIST_CAP}+`}</Num></> : t('فواتير الموردين', 'Supplier bills')}
       count={bills.data && !capped ? bills.data.bills.length : undefined} phone={narrow} action={addButton}
-      subtitle={t('تُطابَق كل فاتورة مع أمرها واستلامها أو مع تكلفة الصيانة المعتمدة، ولا تُعتمد حتى تُعالَج إيقافاتها.', 'Each bill is matched to its order and delivery, or to the approved repair cost, and is approved only once its holds are resolved.')} />
+      help={{ topic: t('فواتير الموردين', 'Supplier bills'), content: <p>{t('تُطابَق كل فاتورة مع أمرها واستلامها أو مع تكلفة الصيانة المعتمدة، ولا تُعتمد حتى تُعالَج إيقافاتها.', 'Each bill is matched to its order and delivery, or to the approved repair cost, and is approved only once its holds are resolved.')}</p> }} />
     <div className="fin-std__row">
       <Button tone="quiet" icon={<RefreshCw />} busy={bills.loading && Boolean(bills.data)} onClick={() => { void bills.reload(); setRefresh((x) => x + 1); }}>{t('تحديث', 'Refresh')}</Button>
     </div>

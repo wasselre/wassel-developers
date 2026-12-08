@@ -42,8 +42,9 @@ function TodayForActor({ onOpen }: { onOpen: (section: string) => void }) {
   const shown = CARDS.filter((card) => data && typeof data[card.key] === 'number' && Number(data[card.key]) > 0).sort((a, b) => Number(b.key === 'tasks_overdue') - Number(a.key === 'tasks_overdue'));
   // At most four counters (L3.1). Every other server queue remains an actionable list row.
   const counters = shown.slice(0, 4), rows = shown.slice(4).map((card) => ({ ...card, id: card.key }));
-  return <section className="hr-availability-standard" aria-label={t('اليوم', 'Today')}><PageTop title={t('اليوم', 'Today')} phone={phone} subtitle={data?.today ? hrDay(data.today, language) : undefined} utilities={<Button tone="quiet" busy={read.loading} onClick={() => { void read.reload(); }}>{t('تحديث', 'Refresh')}</Button>} />
-    {phone && <div className="hr-availability-actions"><Button tone="quiet" busy={read.loading} onClick={() => { void read.reload(); }}>{t('تحديث', 'Refresh')}</Button></div>}
+  return <section className="hr-availability-standard" aria-label={t('اليوم', 'Today')}><PageTop title={t('اليوم', 'Today')} phone={phone}
+      help={data?.today ? { topic: t('اليوم', 'Today'), content: <p>{hrDay(data.today, language)}</p> } : undefined}
+      refresh={{ onClick: () => { void read.reload(); }, busy: read.loading }} />
     {!canOpen && <NoAccessState />}{read.error && <FailureBanner message={read.error} attempt={read.attempt} onClose={read.closeError} onRetry={read.retry} />}{read.loading && !data && <LoadingShapes variant="cards" />}
     {data?.enabled === false && <p>{t('مساحة الموارد البشرية متوقفة؛ القراءة متاحة والتغييرات تنتظر تشغيلها.', 'HR is switched off: you can read, and changes wait until it is switched on.')}</p>}
     {!!counters.length && <ul className="hr-today-counters">{counters.map((card) => <li key={card.key}><Button tone="secondary" fullWidth className={card.key === 'tasks_overdue' ? 'hr-today-counter hr-today-counter--late' : 'hr-today-counter'} onClick={() => onOpen(card.section)}><span className="hr-today-counter__contents"><span>{ar ? card.ar : card.en}</span><strong>{number(Number(data![card.key]))}</strong>{card.key === 'tasks_overdue' && <StatusChip tone="danger">{t('تجاوز الموعد', 'Past the due date')}</StatusChip>}</span></Button></li>)}</ul>}

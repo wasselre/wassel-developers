@@ -35,7 +35,7 @@ import { LegalApiContext, requestKey, type LegalRequest, type LegalRequestDetail
 import { DECISION, ORIGIN, REQUEST_KIND, REQUEST_STATUS, personName, riyadhToday, word } from '@/lib/legal/labels';
 import { refusalCode } from '@/lib/parties/errors';
 import HrTermsPanel from './HrTermsPanel';
-import { useLegalLoad } from './parts';
+import { PrivacyLine, useLegalLoad } from './parts';
 import {
   Code, LegalCard, REQUESTS_LIMIT, countLabel, readReturnState, useSettledValue, LegalFileRows, OPEN_REQUEST, ReviewerChoice, TextSheet, agreementTone, dayText, daysLate, lateText, momentText,
   requestTone, useLegalAction, useLegalText,
@@ -222,10 +222,11 @@ export default function RequestsPage() {
       <PageTop
         title={t('الطلبات', 'Requests')}
         count={status === 'ready' && !shownCapped ? shown.length : undefined}
-        subtitle={t('اسأل الشؤون القانونية وتابع طلباتك. لا يرى مقدّم الطلب إلا ما تتيحه له الشؤون القانونية.', 'Ask Legal and follow your requests. A requester sees only what Legal releases to them.')}
+        help={{topic:t('الطلبات', 'Requests'),content:<p>{t('اسأل الشؤون القانونية وتابع طلباتك. لا يرى مقدّم الطلب إلا ما تتيحه له الشؤون القانونية.', 'Ask Legal and follow your requests. A requester sees only what Legal releases to them.')}</p>}}
         action={addButton}
         phone={narrow}
       />
+      <PrivacyLine />
       <ScreenState
         status={status}
         loading={{ variant: 'list', label: t('جارٍ التحميل…', 'Loading…') }}
@@ -329,6 +330,7 @@ function RequestRecord({ id, backLabel, onBack, onChanged }: { id: string; backL
       <div className={`legal-screen${narrow ? ' legal-screen--phone' : ''}`} dir={standardDirection(language)}>
         {back}
         <PageTop title={t('الطلب', 'Request')} phone={narrow} />
+        <PrivacyLine />
         <ScreenState
           status={error||unavailable ? 'failed' : 'loading'}
           loading={{ variant: 'record', label: t('جارٍ التحميل…', 'Loading…') }}
@@ -385,6 +387,7 @@ function RequestRecord({ id, backLabel, onBack, onChanged }: { id: string; backL
       <div className="legal-actions"><Button tone="quiet" onClick={()=>{void reload();}}>{t('تحديث','Refresh')}</Button></div>
       {error&&<FailureBanner placement="in-place" message={error+t(' آخر قراءة ظاهرة؛ أعد المحاولة لتحديثها.',' The last read is shown; retry to refresh it.')} attempt={1} onRetry={reload}/>}
       <PageTop title={<span className="legal-row-title"><Code>{r.number}</Code><span>{r.subject}</span></span>} phone={narrow} />
+      <PrivacyLine />
       <div className="legal-facts">
         {statusChip}
         {days > 0 && <StatusChip tone="danger"><Num>{lateText(days, language)}</Num></StatusChip>}

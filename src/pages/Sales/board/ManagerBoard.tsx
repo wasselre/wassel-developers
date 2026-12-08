@@ -155,7 +155,7 @@ export default function ManagerBoard() {
   return (
     <div className={`board${narrow ? ' board--phone' : ''}`} dir={dir}>
       <PageTop title={title} phone={narrow}
-        subtitle={<>{t('What needs you, and how sales is going', 'ما يحتاجك، وكيف تسير المبيعات')} · {t('Open any figure to see the records behind it.', 'افتح أي رقم لترى السجلات خلفه.')}</>}
+        help={{topic:title,content:<p>{t('What needs you, and how sales is going', 'ما يحتاجك، وكيف تسير المبيعات')} · {t('Open any figure to see the records behind it.', 'افتح أي رقم لترى السجلات خلفه.')}</p>}}
         action={narrow ? undefined : <span className="board__tools">{settingsButton}{refresh}</span>} />
       {narrow && <div className="board__tools">{refresh}{settingsButton}</div>}
 

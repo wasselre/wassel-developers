@@ -130,7 +130,7 @@ function ProcSettingsBody() {
   const consequence = review && Object.entries(review.patch).filter(([key]) => key !== 'switch_reason').map(([key, next]) => `${label(key)}: ${settingValue(review.base[key as keyof ProcSettings], isAr, key)} ${changeArrow(isAr)} ${settingValue(next, isAr, key)}.`).join(' ');
   return <div className="proc-std" dir={dir} aria-label={t('الإعدادات', 'Settings')}>
     <PageTop title={t('إعدادات المشتريات', 'Procurement settings')} phone={phone}
-      subtitle={t('تُحفظ البادئات عند مغادرة خاناتها. تُراجع قواعد الاعتماد والضريبة والتشغيل قبل تطبيقها.', 'Prefixes save when you leave their fields. Approval rules, VAT and the system switch are reviewed before applying.')} />
+      help={{topic:t('إعدادات المشتريات', 'Procurement settings'),content:<p>{t('تُحفظ البادئات عند مغادرة خاناتها. تُراجع قواعد الاعتماد والضريبة والتشغيل قبل تطبيقها.', 'Prefixes save when you leave their fields. Approval rules, VAT and the system switch are reviewed before applying.')}</p>}} />
     {!procSettingsMayWrite() || loaded.blocked ? <NoAccessState /> : !data ? loaded.error
       ? <FailedState message={failure(loaded.error)} attempt={loaded.attempt} onRetry={loaded.reload} /> : <LoadingShapes variant="form" /> : <div className="proc-std-stack">
       <div className="proc-std-row"><Button tone="quiet" icon={<RefreshCw />} busy={loaded.loading || reading} disabled={writing} onClick={() => checkResult()}>{t('تحديث', 'Refresh')}</Button>

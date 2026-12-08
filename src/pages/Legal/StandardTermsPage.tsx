@@ -23,7 +23,7 @@ import {LegalFileButton} from './FilePreview';
 import {LegalFileBox,type LegalUpload} from './FileBox';
 import {LegalTask} from './LegalTask';
 import {LegalIntentFailure,useLegalIntent} from './intentDesign';
-import {useLegalLoad} from './parts';
+import {useLegalLoad,PrivacyLine} from './parts';
 
 type TermsRead=Awaited<ReturnType<LegalApi['standardTerms']>>;
 type Task={action:'add';id?:never}|{action:'approve'|'retire';id:string};
@@ -50,7 +50,7 @@ function TermsForAuthority(){
   {key:'created',label:t('أضيفت','Added'),kind:'date',phone:'fact',value:row=>row.terms.created_at,render:row=>momentText(row.terms.created_at,language)},
   {key:'status',label:t('الحالة','Status'),kind:'status',phone:'chip',value:row=>({label:row.stale?t('حدّث الحالة','Refresh status'):needsCurrent&&row.terms.status==='approved'?t('اعتمدت؛ حدّث السارية','Approved; refresh current'):word(TERMS_STATUS,row.terms.status,isAr),tone:row.stale?'sand':tone(row.terms)})},
  ];
- return <section className="legal-screen"><PageTop title={t('الشروط القياسية للشراء','Standard purchase terms')} count={read.data?all.length:undefined} phone={phone} subtitle={t('نسخة معتمدة واحدة سارية في كل وقت. يعتمد المسودة زميل آخر؛ يستطيع مالكو النظام اعتماد مسوداتهم.','One approved version is current at a time. A colleague approves each draft; system owners may approve their own.')} action={create&&all.length>0&&<Button icon={<Plus/>} disabledReason={!allowNew?t('حدّث الشروط لتأكيد النسخة السارية أولاً.','Refresh the terms to confirm the current version first.'):undefined} onClick={create.onClick}>{create.label}</Button>}/>
+ return <section className="legal-screen"><PageTop title={t('الشروط القياسية للشراء','Standard purchase terms')} count={read.data?all.length:undefined} phone={phone} help={{topic:t('الشروط القياسية للشراء','Standard purchase terms'),content:<p>{t('نسخة معتمدة واحدة سارية في كل وقت. يعتمد المسودة زميل آخر؛ يستطيع مالكو النظام اعتماد مسوداتهم.','One approved version is current at a time. A colleague approves each draft; system owners may approve their own.')}</p>}} action={create&&all.length>0&&<Button icon={<Plus/>} disabledReason={!allowNew?t('حدّث الشروط لتأكيد النسخة السارية أولاً.','Refresh the terms to confirm the current version first.'):undefined} onClick={create.onClick}>{create.label}</Button>}/><PrivacyLine/>
  <Button tone="quiet" busy={read.loading} onClick={read.reload}>{t('تحديث','Refresh')}</Button>
  {read.data&&read.error&&dismissed!==read.error&&<RevealedFailureBanner message={read.error} attempt={1} onRetry={read.retry} onClose={()=>setDismissed(read.error)}/>}
  <p className="legal-note">{t('أمر الشراء الذي يستخدم النسخة السارية بعينها ولا يتجاوز إجماليه حد الإعفاء في إعدادات المشتريات لا يصل للشؤون القانونية. حد الإعفاء فارغ في البداية، فيصل كل أمر.','A purchase order that uses the current version exactly and whose total is within the exemption limit in Procurement\'s settings does not come to Legal. The limit starts empty, so every order comes.')}</p>

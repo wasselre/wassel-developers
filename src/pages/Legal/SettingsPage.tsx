@@ -14,7 +14,7 @@ import {createLegalQueue,legalMay,useLegalAuthorityKey,useLegalMemoryDraft} from
 import {LegalCard,useLegalText,momentText} from './legalStandard';
 import {LegalReceiptFailure,legalRetry,useLegalReceipt} from './receiptDesign';
 import {personName} from '@/lib/legal/labels';
-import {useAct,useLegalLoad} from './parts';
+import {useAct,useLegalLoad,PrivacyLine} from './parts';
 
 type Setting=keyof LegalSettings['settings'];
 function TimingSetting({setting,s,serialize,onSaved}:{setting:Setting;s:LegalSettings;serialize:<T>(work:()=>Promise<T>)=>Promise<T>;onSaved:(value:LegalSettings)=>void}){
@@ -59,7 +59,7 @@ function SettingsForAuthority(){
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
  if(!queue.current)queue.current=createLegalQueue(()=>mounted.current&&legalMay('legal.settings'));const serialize=queue.current;
  const save=(value:LegalSettings)=>setAck({source:read.data,value});
- return <section className="legal-screen"><PageTop title={t('الإعدادات','Settings')} phone={narrow}/><Button tone="quiet" busy={read.loading} onClick={async()=>{try{setDismissed('');await read.retry();}catch{setFailed(value=>value+1);}}}>{t('تحديث','Refresh')}</Button>
+ return <section className="legal-screen"><PageTop title={t('الإعدادات','Settings')} phone={narrow}/><PrivacyLine/><Button tone="quiet" busy={read.loading} onClick={async()=>{try{setDismissed('');await read.retry();}catch{setFailed(value=>value+1);}}}>{t('تحديث','Refresh')}</Button>
   {data&&read.error&&dismissed!==read.error&&<RevealedFailureBanner message={read.error} attempt={failed} onClose={()=>setDismissed(read.error)} onRetry={read.retry}/>}
   <ScreenState status={!data?read.error?/permission|صلاحية/i.test(read.error)?'no-access':'failed':'loading':'ready'} loading={{variant:'record-body',label:t('جارٍ تحميل الإعدادات','Loading settings')}} noAccess={{message:t('تحتاج صلاحية إعدادات الشؤون القانونية.','Legal settings permission is required.')}} failed={{message:read.error,attempt:failed,onRetry:read.retry}}>
    {data&&<><LegalCard title={t('التذكير والمواعيد','Reminders and timing')}><div className="legal-settings-grid">{(['obligation_notice_days','request_due_days'] as const).map(setting=><TimingSetting key={setting} setting={setting} s={data} serialize={serialize} onSaved={save}/>)}</div></LegalCard><WorkspaceSwitch s={data} onSaved={save}/></>}

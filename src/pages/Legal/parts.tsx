@@ -76,6 +76,10 @@ export function Heading({eyebrow,title,text,onReload,loading,children}:{eyebrow:
 }
 export function Loading(){return <LoadingShapes variant="record-body"/>;}
 export function Refusal({text}:{text:string}){if(!text)return null;return <p role="alert" className="legal-note legal-note--danger">{text}</p>;}
+/** Ruling 6 on every Legal page, right under its header (P13.F1: never above it). The app's own wording promises no
+ * legal privilege. 14 px meta text (B2.2, UI-SI-10). */
+export function PrivacyLine(){const t=useT();return <p className="m-0 text-sm leading-6 text-brand-earth">{t('ملفات الشؤون القانونية وملاحظاتها لا تظهر إلا لمن يحق له، ومالكو النظام يستطيعون فتح كل شيء في التطبيق؛ لا يضمن التطبيق سرية المراسلات القانونية.',
+ 'Legal\'s files and notes open only to the people they are for, and system owners can open everything in the app; the app does not guarantee legal privilege.')}</p>;}
 export function Notice({children,tone='info'}:{children:ReactNode;tone?:'info'|'warn'}){return <aside className="legal-note" data-tone={tone}>{children}</aside>;}
 export function Empty({text}:{text:string}){return <EmptyState message={text}/>;}
 const TONES:Record<string,StatusTone>={good:'success',warn:'sand',bad:'danger',info:'sand',quiet:'quiet'};

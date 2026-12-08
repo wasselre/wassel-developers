@@ -107,7 +107,6 @@ function MyHrForActor() {
     <div className="hr-screen" dir={standardDirection(lang)}>
       <PageTop
         title={t('شؤوني', 'My HR')}
-        subtitle={me ? <>{personName(me, isAr)} · <Code>{text(me.employee_number)}</Code></> : undefined}
         phone={narrow}
       />
       <ScreenState
@@ -171,7 +170,10 @@ function MyHrForActor() {
               </div>
               <HrSection id="my-hr-record" title={t('سجلي', 'My record')}>
                 <div className="hr-panel">
+                  {/* The name and employee number were the header's second line; they sit with the record (P13.S1, S8.1). */}
                   <Facts items={[
+                    { label: t('الاسم', 'Name'), value: personName(me, isAr) },
+                    { label: t('الرقم الوظيفي', 'Employee number'), value: <Code>{text(me.employee_number)}</Code> },
                     { label: t('الحالة', 'Status'), value: word(EMPLOYEE_STATUS, String(me.status), isAr) },
                     { label: t('المسمى', 'Title'), value: text(me.job_title) || '—' },
                     { label: t('المدير المباشر', 'Line manager'), value: personName(me.manager as Row | null, isAr) },

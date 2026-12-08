@@ -618,6 +618,16 @@ main:has(.shell-tabs-in-menu) {
   margin-bottom: var(--standard-space-16);
 }
 
+/* P13.F1 (RV-D1): a workspace screen that already spaces its parts by 16 px gives the header that space, so it is 16,
+   not 16 + 16. HR's availability screens and the Sales manager board space theirs by 24, so their header gives 8 back. */
+.shell-frame :is(.hr-screen, .fin-std, .proc-std, .legal-screen, .my-work, .coll-std) > .standard-page-top:not(.standard-page-top--phone) {
+  margin-bottom: 0;
+}
+
+.shell-frame :is(.hr-availability-standard, .board) > .standard-page-top:not(.standard-page-top--phone) {
+  margin-bottom: calc(var(--standard-space-16) - var(--standard-space-24));
+}
+
 /* B2.1: English titles are Tajawal too. The older look's `.app-sales[dir=ltr] h1, h2` (sales.css) sets Arial; inside a
    framed workspace's wrapper the standard's page title (and its h2 when it has one) keep the standard's font. */
 .app-sales-workspace[dir] .standard-page-top h1,

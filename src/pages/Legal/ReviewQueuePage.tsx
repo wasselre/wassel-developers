@@ -30,7 +30,7 @@ import { HANDOFF_STATUS_WORDS, INCOMING_SCOPE_WORDS, RECEIVER_OFF_WORDS, type Ha
 import { LegalApiContext, type Agreement, type LegalRequest, type Today } from '@/lib/legal/api';
 import { AGREEMENT_STATUS, COPY_STATUS, ORIGIN, REQUEST_STATUS, personName, riyadhToday, word } from '@/lib/legal/labels';
 import { useAppStore } from '@/stores/appStore';
-import { useLegalLoad } from './parts';
+import { PrivacyLine, useLegalLoad } from './parts';
 import { Code, OPEN_REQUEST, REQUESTS_LIMIT, SavedViews, TODAY_LIMIT, TextSheet, countLabel, returnState, agreementTone, daysLate, lateText, momentText, requestTone, useLegalAction, useLegalText } from './legalStandard';
 
 export const QUEUE_LANES = ['mine', 'clear', 'verify', 'incoming', 'unassigned'] as const;
@@ -260,9 +260,10 @@ export default function ReviewQueuePage() {
       <PageTop
         title={t('قائمة المراجعة', 'Review queue')}
         count={status === 'ready' && !anyCapped ? total : undefined}
-        subtitle={t('ما يصل من مساحات العمل الأخرى، وما ينتظر مراجعاً أو قراراً.', 'What other workspaces send, and what waits for a reviewer or a decision.')}
+        help={{topic:t('قائمة المراجعة', 'Review queue'),content:<p>{t('ما يصل من مساحات العمل الأخرى، وما ينتظر مراجعاً أو قراراً.', 'What other workspaces send, and what waits for a reviewer or a decision.')}</p>}}
         phone={narrow}
       />
+      <PrivacyLine />
       <ScreenState
         status={status}
         loading={{ variant: 'list', label: t('جارٍ التحميل…', 'Loading…') }}

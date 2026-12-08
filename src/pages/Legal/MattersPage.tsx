@@ -29,7 +29,7 @@ import {LegalTask} from './LegalTask';
 import {LegalIntentFailure,useLegalIntent} from './intentDesign';
 import {MatterActionTask,type MatterAction} from './MatterActionTask';
 import {RecordEntryTask,type EntryReceipt} from './RecordEntryTask';
-import {PartySelect,useLegalLoad} from './parts';
+import {PartySelect,useLegalLoad,PrivacyLine} from './parts';
 
 interface MatterRow extends DataRow{matter:Matter}
 export default function MattersPage(){const scope=useLegalAuthorityKey();return <MattersForAuthority key={scope}/>;}
@@ -51,7 +51,7 @@ function MattersForAuthority(){
  {key:'changed',label:t('آخر تغيير','Last change'),phone:false,kind:'date',value:row=>row.matter.updated_at,render:row=>momentText(row.matter.updated_at,language)},
  {key:'status',label:t('الحالة','Status'),phone:'chip',kind:'status',value:row=>({label:word(MATTER_STATUS,row.matter.status,isAr),tone:row.matter.status==='closed'?'quiet':'sand'})}];
  const action=read.data?.can.create?{label:t('قضية','Matter'),onClick:()=>setAdding(true),icon:<Plus/>}:undefined;
- return <section className="legal-screen"><PageTop title={t('القضايا المقيّدة','Restricted matters')} phone={phone} count={read.data?all.length:undefined} subtitle={t('لا تظهر القضية إلا للأشخاص المسمَّين فيها، مهما كانت أدوارهم. ربط المشروع أو الطرف لا يفتحها لغيرهم.','A matter opens only to its named people, whatever their role says. Naming its project or other side does not open it to anyone else.')} action={action&&all.length>0&&<Button icon={<Plus/>} onClick={action.onClick}>{action.label}</Button>}/>
+ return <section className="legal-screen"><PageTop title={t('القضايا المقيّدة','Restricted matters')} phone={phone} count={read.data?all.length:undefined} help={{topic:t('القضايا المقيّدة','Restricted matters'),content:<p>{t('لا تظهر القضية إلا للأشخاص المسمَّين فيها، مهما كانت أدوارهم. ربط المشروع أو الطرف لا يفتحها لغيرهم.','A matter opens only to its named people, whatever their role says. Naming its project or other side does not open it to anyone else.')}</p>}} action={action&&all.length>0&&<Button icon={<Plus/>} onClick={action.onClick}>{action.label}</Button>}/><PrivacyLine/>
  <Button tone="quiet" busy={read.loading} onClick={read.reload}>{t('تحديث','Refresh')}</Button>{read.data?.system_owner&&<p className="legal-note">{t('أنت مالك للنظام: ترى كل القضايا، حتى التي لم تُسمَّ فيها.','You are a system owner: you see every matter, including those you are not named on.')}</p>}
  {read.data&&read.error&&dismissed!==read.error&&<RevealedFailureBanner message={read.error} attempt={1} onClose={()=>setDismissed(read.error)} onRetry={read.retry}/>}
  <ScreenState status={!read.data?read.error?/permission|صلاحية/i.test(read.error)?'no-access':'failed':'loading':all.length?'ready':'empty'} loading={{variant:'list'}} failed={{message:read.error,onRetry:read.retry}} noAccess={{message:t('تحتاج صلاحية القضايا وأن تكون مسمّى في القضية، أو تكون مالكاً للنظام.','Matter permission and named access, or system ownership, are required.')}} empty={{message:t('ستظهر هنا القضايا التي تستطيع فتحها وأشخاصها وحالتها.','Matters you can open, their people and status will appear here.'),action}}>

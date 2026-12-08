@@ -210,7 +210,7 @@ function PaymentsForAuthority() {
 
   return <div className="fin-std" dir={standardDirection(lang)}>{filePreview.preview}
     <PageTop title={t('المدفوعات', 'Payments')} count={data ? requests.length : undefined} phone={narrow}
-      subtitle={t('لا يحوّل وصل أي أموال: يُطلب السداد، ويعتمده شخص آخر، ثم يُسجَّل إثباته من البنك أو النظام المحاسبي.', 'Wassel never moves money: a payment is requested, approved by someone else, then its evidence from the bank or the accounting system is recorded.')} />
+      help={{topic:t('المدفوعات', 'Payments'),content:<p>{t('لا يحوّل وصل أي أموال: يُطلب السداد، ويعتمده شخص آخر، ثم يُسجَّل إثباته من البنك أو النظام المحاسبي.', 'Wassel never moves money: a payment is requested, approved by someone else, then its evidence from the bank or the accounting system is recorded.')}</p>}} />
     <div className="fin-std__row">
       <Button tone="quiet" icon={<RefreshCw />} busy={loading && Boolean(data)} onClick={() => reload()}>{t('تحديث', 'Refresh')}</Button>
     </div>

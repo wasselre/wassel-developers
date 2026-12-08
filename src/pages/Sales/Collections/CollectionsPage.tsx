@@ -195,7 +195,7 @@ export default function CollectionsPage() {
 
   return <section className="coll-std" dir={standardDirection(lang)} aria-label={t('التحصيل', 'Collections')}>
     <PageTop title={t('التحصيل', 'Collections')} count={data && canList ? data.total : undefined} phone={narrow}
-      subtitle={data?.scope === 'all' || !data ? t('كل الدفعات المستحقة والمتأخرة.', 'Everything due and overdue.') : t('الدفعات المستحقة والمتأخرة لعملائك.', 'Everything due and overdue for your clients.')} />
+      help={{topic:t('التحصيل', 'Collections'),content:<p>{data?.scope === 'all' || !data ? t('كل الدفعات المستحقة والمتأخرة.', 'Everything due and overdue.') : t('الدفعات المستحقة والمتأخرة لعملائك.', 'Everything due and overdue for your clients.')}</p>}} />
     {(canRules || canList) && <div className="coll-std__row">
       {canRules && <Button tone="quiet" icon={<Settings2 />} aria-pressed={showRules} onClick={() => setShowRules((v) => !v)}>{t('القواعد', 'Rules')}</Button>}
       {canList && <Button tone="quiet" icon={<RefreshCw />} busy={loading && Boolean(data)} onClick={() => { setSeen({}); void load(); }}>{t('تحديث', 'Refresh')}</Button>}

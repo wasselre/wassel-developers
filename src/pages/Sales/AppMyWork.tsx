@@ -211,7 +211,7 @@ export default function AppMyWork({ simple = false }: { simple?: boolean } = {})
 
   return (
     <div className="my-work" dir={standardDirection(language)}>
-      <PageTop title={t.title} subtitle={formatDate(toDateValue(today), today, language)} phone={narrow} />
+      <PageTop title={t.title} help={{ topic: t.title, content: <p>{formatDate(toDateValue(today), today, language)}</p> }} phone={narrow} />
       {/* The duty roster: which duties I hold right now. */}
       <DutyLine language={language} />
       {policyFailures > 0 && policyFailures !== policyClosed && (

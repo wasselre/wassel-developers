@@ -145,7 +145,7 @@ export default function PropertiesPage() {
     return <BuildingRecord key={openBuilding} id={openBuilding} fallbackHref={fallbackHref} backLabel={backLabel} saved={saved === `building:${openBuilding}`}
       onEdit={() => open({ building: openBuilding, edit: 'building' })}
       onAddUnit={() => open({ add: 'unit', ...(openBuilding !== 'none' ? { in: openBuilding } : {}) })}
-      onOpenUnit={(id) => open({ unit: id, from: openBuilding })} />;
+      onOpenUnit={(id) => open({ unit: id, from: openBuilding })} notice={notice && <NoticeLine notice={notice} onClose={() => setNotice(null)} />} />;
   }
   if (adding === 'building' || adding === 'unit') {
     const frame = {

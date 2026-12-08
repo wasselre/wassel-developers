@@ -586,6 +586,7 @@ async function checkBuildingSetup(page, origin, width, lang) {
   if ((await calls(page)).some((c) => c.name === 'buildingSetup')) throw new Error(`${label}: saved before the nobody-in-charge confirmation`);
   await page.getByRole('button', { name: W('حفظه مبنىً جديداً', 'Save it as a new building', lang), exact: true }).click();
   await page.waitForURL(/building=/, { timeout: 8000 });
+  await main.getByText(W('حُفظ المبنى', 'The building and', lang)).first().waitFor({ state: 'visible' }).catch(() => { throw new Error(`${label}: the new building opened without the save's message`); });
   const sent = (await calls(page)).filter((c) => c.name === 'buildingSetup').pop()?.payload;
   if (!sent || sent.units.length !== 21 || sent.units[20].inventory_unit_id !== 'inv9' || sent.units[20].share !== '0' || sent.ejar?.na_postal_code !== '12345' || sent.ejar?.deed_number !== '310112233445' || sent.units[0].asking_rent !== '45000' || !sent.owner?.id_number || sent.agreement?.approve !== true || sent.confirm_no_manager !== 'true') {
     throw new Error(`${label}: the save did not send the owner, Ejar details, 20 units with the asking rent, the inventory unit and the agreement to activate (${JSON.stringify(sent)?.slice(0, 300)})`);

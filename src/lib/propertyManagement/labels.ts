@@ -560,6 +560,7 @@ const MORE_ERRORS: Words = {
   deposit_with_renewal: ['يستمر المستأجر بعقد التجديد؛ يُسوّى التأمين عند مغادرته.', 'The tenant continues under the renewal; the deposit is settled when they leave.'],
   renewal_not_started: ['يبدأ التجديد في يومه الأول، لا قبله.', 'A renewal starts on its first day, not before.'],
   renew_amendment_waiting: ['تعديل على هذا العقد ينتظر الاعتماد؛ اعتمده أو ارفضه أولاً، ثم جدّد.', 'A change to this lease waits for approval; approve or reject it first, then renew.'],
+  lease_continued: ['يستمر المستأجر بعقد التجديد؛ يُسجَّل خروجه وفحص التسليم من آخر عقد.', 'The tenant continues under the renewal; the move-out and its inspection are recorded on the last lease.'],
   deposit_split: ['التأمين محتجز على أكثر من عقد في هذه الإقامة؛ سوِّ كل جزء من صفحة عقده.', 'The deposit is held on more than one lease of this stay; settle each part from its lease page.'],
   other_lease_in: ['عقد آخر لهذه الوحدة ساري ومستأجره ساكن فيها؛ لا يُسجَّل التسليم.', 'Another lease on this unit is running with its tenant in; the move-out is not recorded.'],
   end_day: ['يوم الإنهاء من بداية العقد حتى اليوم.', 'The end day is from the lease’s start to today.'],

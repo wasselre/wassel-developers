@@ -12,6 +12,7 @@ import { previewAccess, sampleClientsStore, ME } from '@/dev/screens/salesreport
 import { useAccessStore } from '@/lib/access/useAccess';
 import { useAppStore } from '@/stores/appStore';
 import { HomeGreeting } from '@/pages/Home/HomeOverview';
+import { CREATE_MODELS, withCreateKeys } from '@/dev/screens/home/createKeys';
 import { TaskPageBoundary } from '@/components/ui/standard/TaskPageHost';
 import '@/index.css';
 import '@/lib/i18n';
@@ -19,10 +20,11 @@ import '@/lib/i18n';
 if (!import.meta.env.DEV) throw new Error('Local design preview only.');
 const params = new URLSearchParams(location.search), language = params.get('lang') === 'en' ? 'en' : 'ar';
 document.documentElement.lang = language; document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr';
-useAccessStore.setState({ me: previewAccess('manager'), status: 'ready', error: '' });
+// The manager may create clients and follow-ups, so the greeting keeps both quick actions (createKeys.ts).
+useAccessStore.setState({ me: withCreateKeys(previewAccess('manager')), status: 'ready', error: '' });
 useAppStore.setState({ initialized: true, currentUserId: ME, authUid: ME, language,
   users: [{ id: ME, name_ar: 'شخص تجريبي', name_en: 'Synthetic person', profile_id: 'dashboard-preview-profile', is_active: true }],
-  ...sampleClientsStore(), profiles: [{ id: 'dashboard-preview-profile', name: 'Synthetic profile', is_admin: false, permissions: {}, page_access: {} }],
+  ...sampleClientsStore(), models: [...sampleClientsStore().models, CREATE_MODELS[1]!], profiles: [{ id: 'dashboard-preview-profile', name: 'Synthetic profile', is_admin: false, permissions: {}, page_access: {} }],
 } as never);
 const calls: Array<{ name: string; args: unknown[] }> = [];
 const original = recordingDashboardsApi(calls);
@@ -70,7 +72,7 @@ const readers = { ...DASHBOARD_READERS,
 };
 Object.assign(window, { dashboardCalls: calls, dashboardControl: control, dashboardInitialActor: ME, dashboardActor: (id: string) => {
   useAppStore.setState({ currentUserId: id, authUid: id } as never);
-  useAccessStore.setState({ me: { ...previewAccess('manager'), user_id: id }, status: 'ready' });
+  useAccessStore.setState({ me: withCreateKeys({ ...previewAccess('manager'), user_id: id }), status: 'ready' });
 } });
 const placeholder = () => <p>{language === 'ar' ? 'تقرير تجريبي فقط' : 'Synthetic report only'}</p>;
 const slots: Slots = {

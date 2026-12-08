@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { runInNewContext } from 'node:vm';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { chromium } from 'playwright-core';
+import { chromium, errors } from 'playwright-core';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const previewPath = '/design-standard-preview.html';
@@ -69,11 +69,78 @@ let throttleShown = false;
 // those reasons while it loaded, or Vite answered 504 (a dependency re-optimised mid-run), at most LOAD_ATTEMPTS
 // times, and say so. The Chats writer saw the same blank first page on this Mac about 5 times in 30 runs.
 
+// ---- No evaluation without an end ----------------------------------------------------------------------------------
+// Playwright gives page.evaluate, locator.evaluate and their kin no time limit of their own. A preview page whose main
+// thread stops answering (GitHub, 8 Dec 2026: «unreadable (no answer in 5 s)» in runs 48069118473 and 48076055770)
+// would hold such a call until the runner's whole-check limit, 45 minutes, and then say only that the check ran out of
+// time. Each of these calls is bounded at EVALUATE_TIMEOUT_MS, the 30 s Playwright's own waits and loads default to,
+// and then fails as a TimeoutError naming the call, the line of the check that made it (the error is made when the
+// call starts, so its stack is the check's) and what the page showed (describePage). Nothing is retried: a stall stays
+// a failure. No wait that had a limit changes, and no assertion: a check that set a longer default
+// (setDefaultTimeout on its page or context) or gave the call a longer `timeout` keeps that longer limit. A default of
+// 0 (Playwright's "no limit") does not lift the bound. The checks that open their pages without
+// openSteadyPage still import this file, so the bound reaches their pages through the browser they launch
+// (launchBounded below). workspace-settings.mjs imports nothing from here and is not covered.
+
+export const EVALUATE_TIMEOUT_MS = 30000;
+const BOUNDED_PAGE_CALLS = ['evaluate', 'evaluateHandle', '$eval', '$$eval'];
+const BOUNDED_LOCATOR_CALLS = ['evaluate', 'evaluateAll', 'evaluateHandle'];
+
+/**
+ * Bounds `prototype[name]` at `timeoutMs`, or at the longer limit the check itself chose for that call
+ * (`chosenOf(this, args)`: its page's or context's setDefaultTimeout, or the call's own `timeout` option), so no
+ * limit a check set is ever shortened. When the limit passes, the returned promise rejects with a TimeoutError whose
+ * message ends with `describe(pageOf(this))`; the late answer, if one comes, is ignored. Exported for its test.
+ */
+export function boundCall(prototype, kind, name, { pageOf, describe, timeoutMs = EVALUATE_TIMEOUT_MS, chosenOf = () => 0 }) {
+  const original = prototype[name];
+  if (typeof original !== 'function' || original.bounded) return;
+  const bounded = function bounded(...args) {
+    let chosen = 0;
+    try { chosen = Number(chosenOf(this, args)) || 0; } catch { chosen = 0; }
+    const limitMs = Math.max(timeoutMs, chosen);
+    // Made now, so its stack names the check's own line: the step that waited.
+    const stalled = new errors.TimeoutError(`${kind}.${name}: no answer in ${limitMs / 1000} s; the page stopped answering`);
+    const answer = Promise.resolve(original.apply(this, args));
+    // Once the limit has failed the check, a late answer or error must not surface again as an unhandled rejection.
+    answer.catch(() => {});
+    let timer = null;
+    const limit = new Promise((resolve, reject) => {
+      timer = setTimeout(() => {
+        const before = stalled.message;
+        Promise.resolve()
+          .then(() => describe(pageOf(this)))
+          .then((shown) => { stalled.message = `${before}\n${shown}`; }, () => {})
+          .then(() => {
+            if (typeof stalled.stack === 'string') stalled.stack = stalled.stack.replace(before, stalled.message);
+            reject(stalled);
+          });
+      }, limitMs);
+    });
+    return Promise.race([answer, limit]).finally(() => clearTimeout(timer));
+  };
+  bounded.bounded = true;
+  prototype[name] = bounded;
+}
+
 const PAGE_LOG_LIMIT = 8;
 const LOAD_ATTEMPTS = 3;
 const LOST_TO_THE_MACHINE = /^net::ERR_(NETWORK_CHANGED|NETWORK_IO_SUSPENDED|INSUFFICIENT_RESOURCES|OUT_OF_MEMORY|CONNECTION_RESET|CONNECTION_CLOSED|EMPTY_RESPONSE)\b/;
 const pageLogs = new WeakMap();
 let timeoutsPatched = false;
+// The default timeout each page or context was given with setDefaultTimeout, so the evaluation bound never cuts one.
+const chosenTimeouts = new WeakMap();
+
+function rememberDefaultTimeout(prototype) {
+  const original = prototype.setDefaultTimeout;
+  if (typeof original !== 'function' || original.remembered) return;
+  const remembering = function remembering(timeout) {
+    chosenTimeouts.set(this, timeout);
+    return original.call(this, timeout);
+  };
+  remembering.remembered = true;
+  prototype.setDefaultTimeout = remembering;
+}
 
 function remember(list, line) {
   list.push(line.replace(/\s+/g, ' ').slice(0, 240));
@@ -87,15 +154,20 @@ function screenNow() {
   return `readyState ${document.readyState}, #root children ${root ? root.childElementCount : 'none'}, text «${text.slice(0, 200)}»`;
 }
 
+// Reads the screen with Playwright's own evaluate, not the bounded one: describePage has its own 5 s limit, and a
+// bounded read of a stopped page would start another 30 s limit that describes the page again.
+let readScreen = (page) => page.evaluate(screenNow);
+
 /** The page's address, its state and what it logged, for a timed-out wait. Never throws; at most 5 s. */
 export async function describePage(page) {
+  if (!page) return 'page (unknown)';
   const log = pageLogs.get(page) ?? { errors: [], requests: [], lost: [] };
   let shown;
   if (page.isClosed()) shown = 'the page is closed';
   else {
     let timer = null;
     shown = await Promise.race([
-      page.evaluate(screenNow).catch((error) => `unreadable (${error.message.split('\n')[0]})`),
+      readScreen(page).catch((error) => `unreadable (${error.message.split('\n')[0]})`),
       new Promise((resolve) => { timer = setTimeout(() => resolve('unreadable (no answer in 5 s)'), 5000); }),
     ]);
     clearTimeout(timer);
@@ -112,6 +184,25 @@ function patchTimeouts(page) {
   timeoutsPatched = true;
   const pagePrototype = Object.getPrototypeOf(page);
   const locatorPrototype = Object.getPrototypeOf(page.locator('body'));
+  // Every evaluation ends (see "No evaluation without an end"); describePage keeps Playwright's own evaluate.
+  const rawEvaluate = pagePrototype.evaluate;
+  readScreen = (owner) => rawEvaluate.call(owner, screenNow);
+  // A check that raised its own default (followups.mjs 60 s, clientpage.mjs up to 120 s) keeps it: the bound is the
+  // longer of 30 s, that default, and a call's own `timeout` option (locator.evaluate and evaluateHandle take one).
+  rememberDefaultTimeout(pagePrototype);
+  rememberDefaultTimeout(Object.getPrototypeOf(page.context()));
+  const pageChosen = (owner) => chosenTimeouts.get(owner) ?? chosenTimeouts.get(owner.context()) ?? 0;
+  const ownTimeout = (args) => args.find((arg, index) => index > 0 && arg && typeof arg === 'object' && typeof arg.timeout === 'number')?.timeout ?? 0;
+  for (const name of BOUNDED_PAGE_CALLS) {
+    boundCall(pagePrototype, 'page', name, { pageOf: (owner) => owner, describe: describePage, chosenOf: (owner) => pageChosen(owner) });
+  }
+  for (const name of BOUNDED_LOCATOR_CALLS) {
+    boundCall(locatorPrototype, 'locator', name, {
+      pageOf: (locator) => locator.page(),
+      describe: describePage,
+      chosenOf: (locator, args) => Math.max(pageChosen(locator.page()), name === 'evaluateAll' ? 0 : ownTimeout(args)),
+    });
+  }
   // Loads again a page that lost requests to the machine (see above); the timeout report below wraps this.
   for (const name of ['goto', 'reload']) {
     const original = pagePrototype[name];
@@ -215,6 +306,28 @@ export async function openSteadyPage(browser, options = {}) {
   }
   return { context, page };
 }
+
+// The checks that open pages without openSteadyPage get the evaluation bound through the browser they launch: the
+// first page a browser of this process opens patches the shared prototypes, once (see "No evaluation without an end").
+const launchUnbounded = chromium.launch;
+chromium.launch = async function launchBounded(...args) {
+  const browser = await launchUnbounded.apply(this, args);
+  const newPage = browser.newPage;
+  browser.newPage = async function newBoundedPage(...pageArgs) {
+    const page = await newPage.apply(this, pageArgs);
+    patchTimeouts(page);
+    return page;
+  };
+  const newContext = browser.newContext;
+  browser.newContext = async function newBoundedContext(...contextArgs) {
+    const context = await newContext.apply(this, contextArgs);
+    // Before any page: a default the check gives this context now still reaches the bound (see patchTimeouts).
+    rememberDefaultTimeout(Object.getPrototypeOf(context));
+    context.on('page', patchTimeouts);
+    return context;
+  };
+  return browser;
+};
 
 /**
  * Runs in the page. What is still moving: a running animation or transition of at most `maxMs` (not a timer or an

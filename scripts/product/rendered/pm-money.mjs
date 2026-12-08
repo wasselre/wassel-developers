@@ -169,7 +169,7 @@ async function run(browser, origin, width, height, lang) {
   if (!phone) {
     await fitsAppRoom(page, `${label} Collections`);
     // RV-P13Q-1: a long tenant name (Arabic in the English list) must not widen the list or wrap its row.
-    await page.evaluate(() => { for (const cell of document.querySelectorAll('.standard-data-list__table .pm-money__clip')) cell.textContent = 'مؤسسة عبدالرحمن بن محمد بن عبدالعزيز التجارية للمقاولات'; });
+    await page.evaluate(() => { for (const cell of document.querySelectorAll('.standard-data-list__table .pm-money__clip')) cell.textContent = 'مؤسسة عبدالرحمن بن محمد بن عبدالعزيز التجارية للمقاولات'; for (const link of document.querySelectorAll('.standard-data-list__table .pm-money__stack > .pm-money__link')) link.textContent = 'Al Yasmin Residential Tower B - Unit 1204'; });
     await fitsAppRoom(page, `${label} Collections with long names`);
     await open('section=rent');
   }

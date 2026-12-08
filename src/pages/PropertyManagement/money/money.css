@@ -70,6 +70,10 @@
 [dir='ltr'] .pm-fin__row-name, [dir='ltr'] .pm-fin__row-sub { text-align: left; }
 /* UI minor 02: on a phone «مالية الأملاك»'s seven views scroll sideways; the far edge fades so a cut view says there is more. */
 @media (max-width:767px) {
- [dir='rtl'] .pm-money-scope .standard-view-switch { -webkit-mask-image: linear-gradient(to right, transparent 0, var(--standard-shade) 28px); mask-image: linear-gradient(to right, transparent 0, var(--standard-shade) 28px); }
- [dir='ltr'] .pm-money-scope .standard-view-switch { -webkit-mask-image: linear-gradient(to left, transparent 0, var(--standard-shade) 28px); mask-image: linear-gradient(to left, transparent 0, var(--standard-shade) 28px); }
+ [dir='rtl'] .pm-fin-views .standard-view-switch { -webkit-mask-image: linear-gradient(to right, transparent 0, var(--standard-shade) 28px); mask-image: linear-gradient(to right, transparent 0, var(--standard-shade) 28px); }
+ [dir='ltr'] .pm-fin-views .standard-view-switch { -webkit-mask-image: linear-gradient(to left, transparent 0, var(--standard-shade) 28px); mask-image: linear-gradient(to left, transparent 0, var(--standard-shade) 28px); }
 }
+/* RV P13R8-1: free text in a lease's promises and disputes stays on one line, the whole text in its title. */
+/* On a phone the card shows the whole text, wrapping (a title cannot be reached by touch; coordinator, 8 Dec). */
+.pm-money__clip { display:block; white-space:normal; overflow-wrap:anywhere; unicode-bidi:plaintext; }
+@media (min-width:768px) { .pm-money__clip { max-width:32ch; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } }

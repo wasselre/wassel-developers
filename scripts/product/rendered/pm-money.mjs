@@ -271,6 +271,12 @@ async function run(browser, origin, width, height, lang) {
     // The finance overview's owner balances card is 608 px in the app's room (RV-P13D-1).
     await open('section=finance');
     await fitsAppRoom(page, `${label} Property finance`);
+    // UI-P13R8-1: this preview's lease has no promises, so measure a lease that has an open promise and dispute.
+    await page.goto(`${origin}/design-standard-property-preview.html?screen=rent&lang=${lang}&pm-rent-x-lease=rent-lease-1`, { waitUntil: 'networkidle' });
+    await page.locator('.standard-task-page__kind').getByText(ar ? 'تحصيل العقد' : 'Lease collections', { exact: true }).waitFor();
+    await page.locator('.pm-standard__card').filter({ has: page.getByRole('heading', { name: ar ? 'الوعود' : 'Promises', exact: true }) }).locator('.standard-data-list__table').waitFor();
+    await page.locator('.pm-standard__card').filter({ has: page.getByRole('heading', { name: ar ? 'الاعتراضات' : 'Disputes', exact: true }) }).locator('.standard-data-list__table').waitFor();
+    await fitsAppRoom(page, `${label} lease promises`);
     await open('section=rent&pm-rent-x-lease=l2');
   }
 

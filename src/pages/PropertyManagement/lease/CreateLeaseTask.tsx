@@ -9,7 +9,7 @@
  * Opened from Leasing's «إنشاء عقد», or from a vacant unit with the building and unit already chosen. Once saved, the new
  * lease record opens: it shows whether the lease waits for approval and, when approved, its rent schedule.
  */
-import { startingRent } from "./startingRent";
+import { rentCeilingNote, startingRent } from "./startingRent";
 import { rentHint } from "./rentHint";
 import { useContext, useEffect, useRef, useState } from "react";
 import type { Row } from "@/lib/propertyManagement/api";
@@ -171,6 +171,13 @@ export function CreateLeaseTask({
     unitRow = chosen.data?.unit as Row | null | undefined,
     unitName = String(unitRow?.label ?? f.unitLabel),
     buildingName = unitRow ? String((isAr ? unitRow.building : unitRow.building_en) ?? "") : f.buildingLabel;
+  // A field still being typed («120000a») is shown as typed, never formatted: money() throws on a non-number (pm-rules BW).
+  const finite = (raw: unknown) => String(raw ?? "").trim() !== "" && Number.isFinite(Number(raw)),
+    amount = (raw: unknown) => (finite(raw) ? money(Number(raw), language) : String(raw ?? "").trim() || "—");
+  // The rent rule refuses this rent at approval: the save creates the lease and it waits, so the review and the button say so (RV-T10-1).
+  const ruleNote = rentCeilingNote(unitRow, f.annual_rent, language),
+    ruleRefuses = !!ruleNote && (unitRow?.rent_ceiling as Row | null | undefined)?.refuses === true,
+    approvesNow = can.approve && !ruleRefuses;
   // The rent rule's line (migration 20261208620000): above the unit's last lease rent where the rule applies.
   // The unit's asking rent, else its last lease's rent, and its last cycle are a starting value the person can change,
   // taken once per unit; a unit still let (the next tenant) also moves the start to the day it is free.
@@ -450,11 +457,11 @@ export function CreateLeaseTask({
       facts: [
         [t("يبدأ", "Starts"), pmDay(f.starts_on, language)],
         [t("ينتهي", "Ends"), ends ? pmDay(ends, language) : "—"],
-        [t("الإيجار السنوي", "Yearly rent"), f.annual_rent ? money(Number(f.annual_rent), language) : "—"],
-        [t("يُدفع الإيجار", "Rent is paid"), word(CYCLES, f.payment_cycle, isAr) + (each ? " · " + money(Number(each), language) : "")],
-        [t("التأمين", "Deposit"), f.deposit ? money(Number(f.deposit), language) : "—"],
+        [t("الإيجار السنوي", "Yearly rent"), amount(f.annual_rent)],
+        [t("يُدفع الإيجار", "Rent is paid"), word(CYCLES, f.payment_cycle, isAr) + (each && finite(each) ? " · " + amount(each) : "")],
+        [t("التأمين", "Deposit"), amount(f.deposit)],
         ...(f.number.trim() ? [[t("رقم العقد", "Lease number"), f.number.trim()] as Fact] : []),
-        ...(f.service_charge.trim() ? [[t("رسوم الخدمات", "Service charge"), money(Number(f.service_charge), language)] as Fact] : []),
+        ...(f.service_charge.trim() ? [[t("رسوم الخدمات", "Service charge"), amount(f.service_charge)] as Fact] : []),
         ...(f.vat_percent.trim() ? [[t("الضريبة", "VAT"), f.vat_percent.trim() + "%"] as Fact] : []),
         ...(showEjar && f.ejar_number.trim() ? [[t("رقم إيجار", "Ejar number"), f.ejar_number.trim().toUpperCase()] as Fact] : []),
       ],
@@ -482,7 +489,7 @@ export function CreateLeaseTask({
           ? undefined
           : {
               label: last
-                ? can.approve
+                ? approvesNow
                   ? t("إنشاء العقد واعتماده", "Create and approve the lease")
                   : t("إنشاء العقد", "Create the lease")
                 : t("التالي", "Next"),
@@ -754,7 +761,7 @@ export function CreateLeaseTask({
                       />
                       {each && (
                         <p className="pm-lease-create__line" role="status">
-                          {t("كل دفعة", "Each payment")}: <bdi>{money(Number(each), language)}</bdi> ·{" "}
+                          {t("كل دفعة", "Each payment")}: <bdi>{amount(String(each))}</bdi> ·{" "}
                           {t(`${PER_YEAR[f.payment_cycle]} دفعات في السنة`, `${PER_YEAR[f.payment_cycle]} payments a year`)}
                         </p>
                       )}
@@ -818,8 +825,15 @@ export function CreateLeaseTask({
                     </p>
                   )}
                   {/* What the save does stays visible: it decides whether the lease is approved now (P13.S7.4). */}
+                  {ruleRefuses && (
+                    <p className="pm-lease-create__line pm-lease-ceiling pm-lease-ceiling--refuse" data-rent-rule="">
+                      {ruleNote}
+                    </p>
+                  )}
                   <p className="pm-lease-create__line">
-                    {can.approve
+                    {ruleRefuses
+                      ? t("يُنشأ العقد وينتظر الاعتماد حتى يُعدّل الإيجار.", "The lease is created and waits for approval until the rent is changed.")
+                      : can.approve
                       ? t(
                           "يُنشأ العقد ويُعتمد في نفس الحفظ. إن لم تسمح اتفاقية الإدارة بالتوقيع لهذه الوحدة، يُنشأ وينتظر الاعتماد.",
                           "The lease is created and approved in the same save. If the management agreement does not let the office sign for this unit, it is created and waits for approval.",

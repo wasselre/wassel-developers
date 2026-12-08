@@ -1,0 +1,262 @@
+// Local PGlite checks for returning the management fee on a refunded due (migration *_pm_refund_fee_reversal.sql, 8 Dec 2026),
+// and the move-out's partial-save history (RV-MI-2). Synthetic data only.
+// Run with: node scripts/test-pm-refund-fee-database.mjs
+// Run with: node scripts/test-pm-cancel-dues-database.mjs
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { bootAssistantDatabase, uuid } from './lib/assistant-database.mjs';
+
+const db = await bootAssistantDatabase();
+const migrations = readdirSync('supabase/migrations');
+const loadName = async (name) => {
+  const sql = readFileSync('supabase/migrations/' + name, 'utf8');
+  try { await db.exec(sql); }
+  catch (e) { console.error('MIGRATION FAILED:', name, e.message, e.where ?? '', e.position ? sql.slice(Math.max(0, e.position - 300), +e.position + 100) : ''); process.exit(1); }
+};
+const load = async (suffix) => {
+  const name = migrations.find((n) => n.endsWith(suffix));
+  if (!name) throw new Error(`No migration ${suffix}`);
+  await loadName(name);
+};
+
+// What the real chain has and this test database does not (as scripts/test-pm-fixes-database.mjs).
+await db.exec(`
+  CREATE FUNCTION public.file_link_candidate_types() RETURNS text[] LANGUAGE sql IMMUTABLE AS
+    $$ SELECT ARRAY['image','multi_image','file','multi_file','video','multi_video','attachment','image_icon']::text[] $$;
+  CREATE TABLE public.document_links(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), file_id uuid, model_id uuid, record_id uuid, role text);
+  ALTER TABLE public.files ADD COLUMN confidentiality text DEFAULT 'internal', ADD COLUMN document_type text,
+    ADD COLUMN IF NOT EXISTS folder_id uuid, ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now(), ADD COLUMN IF NOT EXISTS title text;
+  ALTER TABLE public.files ENABLE ROW LEVEL SECURITY;
+  CREATE POLICY test_own ON public.files FOR SELECT TO authenticated USING (uploaded_by_user_id = (SELECT app_private.app_user_id()));
+  GRANT SELECT ON public.files TO authenticated;
+  GRANT EXECUTE ON FUNCTION app_private.app_user_id() TO authenticated;
+`);
+await load('_workspace_kinds.sql');
+for (const suffix of ['_property_management_foundations.sql', '_property_management_portfolio.sql', '_property_management_leasing.sql',
+  '_property_management_money.sql', '_property_management_maintenance.sql', '_property_management_ejar_portals.sql']) await load(suffix);
+for (const name of migrations.filter((n) => n.includes('_shared_groundwork')).sort()) await loadName(name);
+// Keys the other workspaces' own migrations add; here only so Legal's migrations load (as the Legal checks do).
+await db.exec(`INSERT INTO app_permission_catalog(key, workspace_kind, scoped, external, label_en, label_ar, sort) VALUES
+  ('procurement.orders.view', 'procurement', true, false, 'See orders', 'عرض الأوامر', 1),
+  ('procurement.orders.issue', 'procurement', false, false, 'Issue orders', 'إصدار الأوامر', 2),
+  ('hr.cases.manage', 'hr', false, false, 'Cases', 'الحالات', 1)`);
+// Property management's fixes and every Legal migration, in the chain's order, then this one.
+const later = migrations.filter((n) => /^\d{14}_legal_[a-z0-9_]+\.sql$/.test(n)
+  || ['_pm_fixes_intake.sql', '_pm_fixes_r9.sql', '_pm_routing.sql', '_pm_fixes_r21.sql', '_pm_fixes_r24.sql', '_pm_fixes_r27.sql'].some((s) => n.endsWith(s))).sort();
+for (const name of later) await loadName(name);
+await load('_pm_contract_requests.sql');
+await load('_pm_lease_tenant_owner_pages.sql');
+for (const name of migrations.filter((n) => /_pm_buildings_first\.sql$|_pm_daily_money\.sql$|_pm_repairs_contractors_bills\.sql$/.test(n)).sort()) await loadName(name);
+await load('_pm_lease_create_direct.sql');
+// pm-access-speed's helpers (can, pm_scope, team_user_ids, pm_unit_manager), which these functions call.
+// The Brokers workspace's permission_moves table, which access speed's can() reads (as its own test sets it up).
+await db.exec(`CREATE TABLE IF NOT EXISTS app_private.permission_moves (from_kind text NOT NULL, from_key text NOT NULL, to_kind text NOT NULL,
+  to_key text NOT NULL, moved_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (from_kind, from_key))`);
+await load('_access_speed.sql');
+await load('_pm_next_tenant_contractors.sql');
+await load('_pm_unit_asking_rent.sql');
+await load('_pm_rent_ceiling.sql');
+for (const name of migrations.filter((n) => /_pm_repairs_contractors_bills\.sql$|_pm_repair_one_task\.sql$/.test(n)).sort()) await loadName(name);
+await load('_pm_asking_rent_vs_approval.sql');
+await load('_pm_move_out_one_task.sql');
+await load('_pm_cancel_lease_dues.sql');
+await load('_pm_move_in_one_task.sql');
+await load('_pm_refund_fee_reversal.sql');
+
+const q = async (sql, args = []) => (await db.query(sql, args)).rows;
+const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];
+let passed = 0;
+const check = async (name, fn) => {
+  try { await fn(); passed += 1; console.log('ok', name); }
+  catch (e) { console.error('FAIL', name, '\n ', e.message, e.where ? `\n  where: ${e.where}` : ''); process.exitCode = 1; }
+};
+/** A user's sign-in id. The leasing agent's differs from its users.id, as in the real app, so a check that mixes the two fails here. */
+const AUTH = {};
+const authOf = (user) => AUTH[user] ?? user ?? '';
+const as = async (user) => db.exec(`SET ROLE authenticated; SELECT set_config('test.auth_uid','${authOf(user)}',false);`);
+const reset = async () => db.exec(`RESET ROLE; SELECT set_config('test.auth_uid','',false);`);
+const value = (a) => (a !== null && typeof a === 'object' ? JSON.stringify(a) : a);
+const call = async (user, fn, ...args) => {
+  await as(user);
+  try {
+    const res = await db.query(`select public.${fn}(${args.map((_, i) => `$${i + 1}`).join(',')}) as v`, args.map(value));
+    return res.rows[0]?.v;
+  } finally { await reset(); }
+};
+const code = (e) => String(e.message).split(':')[0];
+const refusal = async (user, fn, ...args) => {
+  try { await call(user, fn, ...args); return null; } catch (e) { return code(e); }
+};
+const sqlAs = async (user, sql, args = []) => {
+  await db.exec(`SELECT set_config('test.auth_uid','${authOf(user)}',false);`);
+  try { return (await db.query(sql, args.map(value))).rows; } finally { await reset(); }
+};
+
+
+const U = { boss: uuid(601), mgr1: uuid(602), leasing: uuid(603), acct: uuid(604), none: uuid(605) };
+AUTH[U.leasing] = uuid(703);
+for (const [name, id] of Object.entries(U)) {
+  await db.query('insert into users(id,name_ar,name_en,email,auth_uid,is_active,profile_id) values($1,$2,$2,$3,$4,true,$5)', [id, name, `${name}@example.test`, authOf(id), uuid(100)]);
+}
+/** Runs fn with a key taken from a role, then puts back exactly what was there (its own scope), so later checks see the seeded roles. */
+const without = async (roleKey, key, fn) => {
+  const role = await roleId(roleKey);
+  const had = (await db.query('select scope from app_workspace_role_permissions where role_id = $1 and permission_key = $2', [role, key])).rows;
+  await db.query('delete from app_workspace_role_permissions where role_id = $1 and permission_key = $2', [role, key]);
+  try { return await fn(); }
+  finally { for (const r of had) await db.query('insert into app_workspace_role_permissions(role_id, permission_key, scope) values ($1, $2, $3) on conflict do nothing', [role, key, r.scope]); }
+};
+const ws = async (kind) => scalar('select id from app_workspaces where kind = $1', [kind]);
+const member = async (kind, user) => scalar(`insert into app_workspace_members(workspace_id, user_id, status) values ($1, $2, 'active')
+  on conflict (workspace_id, user_id) do update set status = 'active' returning id`, [await ws(kind), user]);
+const roleId = async (key) => scalar('select id from app_workspace_roles where workspace_id = $1 and key = $2', [await ws('property'), key]);
+const joinRole = async (roleKey, users) => {
+  const role = await roleId(roleKey);
+  assert.ok(role, `property role ${roleKey}`);
+  for (const u of users) await db.query('insert into app_workspace_member_roles(member_id, role_id) values ($1, $2) on conflict do nothing', [await member('property', u), role]);
+};
+await joinRole('manager', [U.boss]);
+await joinRole('property_manager', [U.mgr1]);
+await joinRole('leasing_agent', [U.leasing]);
+await joinRole('accountant', [U.acct]);
+await member('property', U.none);
+
+const today = await scalar(`select app_private.pm_today()::text`);
+const day = (offset) => new Date(Date.parse(today + 'T00:00:00Z') + offset * 86400000).toISOString().slice(0, 10);
+const S = {};
+const holders = async (key) => (await q(`select rp.role_id from app_workspace_role_permissions rp join app_workspace_roles r on r.id = rp.role_id
+  join app_workspaces w on w.id = r.workspace_id and w.kind = 'property' where rp.permission_key = $1 order by 1`, [key])).map((r) => r.role_id);
+const holds = async (roleKey, key) => (await holders(key)).includes(await roleId(roleKey));
+
+
+
+const lease = (unit, party, number, rent, startsOn, endsOn) => call(U.boss, 'app_pm_lease_create', { pm_unit_id: unit, party_id: party, number,
+  annual_rent: String(rent), payment_cycle: 'quarterly', starts_on: startsOn, ends_on: endsOn });
+const end = async (id, unit) => {
+  await db.query(`update app_pm_leases set status = 'ended' where id = $1`, [id]);
+  await db.query(`update app_pm_units set occupancy = 'vacant' where id = $1`, [unit]);
+  await db.query('select app_private.pm_refresh_lease_state($1)', [unit]);
+};
+const history = (leaseId, action) => scalar(`select count(*)::int from app_pm_log where entity = 'lease' and entity_id = $1 and action = $2`, [leaseId, action]);
+
+const near = (a, b, msg) => assert.ok(Math.abs(Number(a) - Number(b)) <= 0.02, `${msg}: ${a} vs ${b}`);
+const dues = (leaseId) => q(`select id, kind, amount::text, allocated::text, refund_review_at is not null as review, refund_decision
+  from app_pm_dues where lease_id = $1 and kind <> 'opening' order by due_on, kind`, [leaseId]);
+const journals = () => scalar(`select count(*)::int from app_pm_journals`);
+
+await check('fixture: two owners 60/40 on one unit, an 8% fee with 15% VAT, money on', async () => {
+  S.o1 = (await call(U.boss, 'app_pm_party_action', 'save', { name_en: 'Owner Fee One', phone: '0544800001' })).id;
+  S.o2 = (await call(U.boss, 'app_pm_party_action', 'save', { name_en: 'Owner Fee Two', phone: '0544800002' })).id;
+  for (const n of [1, 2, 3]) S['t' + n] = (await call(U.boss, 'app_pm_party_action', 'save', { name_en: 'Tenant Fee ' + n, phone: '054480001' + n })).id;
+  S.b = (await call(U.boss, 'app_pm_property_action', 'building_save', { name_en: 'Fee Building', city: 'Jeddah', manager_user_id: U.mgr1 })).id;
+  for (const n of [1, 2, 3]) S['u' + n] = (await call(U.boss, 'app_pm_property_action', 'unit_save', { label: 'Fee U' + n, building_id: S.b, manager_user_id: U.mgr1 })).id;
+  const units = [S.u1, S.u2, S.u3];
+  for (const unit of units) {
+    await call(U.boss, 'app_pm_property_action', 'ownership_add', { pm_unit_id: unit, party_id: S.o1, share: '60', effective_from: '2024-01-01' });
+    await call(U.boss, 'app_pm_property_action', 'ownership_add', { pm_unit_id: unit, party_id: S.o2, share: '40', effective_from: '2024-01-01' });
+  }
+  S.a = (await call(U.boss, 'app_pm_agreement_action', 'save', { number: 'MA-FEE1', owner_party_id: S.o1, starts_on: '2024-01-01', units,
+    terms: { fee_basis: 'percent_of_collected', fee_percent: '8', vat_percent: '15', can_collect_rent: true, can_sign_leases: true } })).id;
+  const a = await call(U.boss, 'app_pm_agreement', S.a);
+  await call(U.boss, 'app_pm_agreement_action', 'terms_approve', { id: S.a, terms_id: a.terms[0].id });
+  await call(U.boss, 'app_pm_agreement_action', 'activate', { id: S.a });
+  await db.query(`update app_pm_units set occupancy = 'vacant' where id = any($1)`, [units]);
+  for (const n of [1, 2, 3]) {
+    const res = await call(U.boss, 'app_pm_lease_create', { pm_unit_id: S['u' + n], party_id: S['t' + n], number: 'L-FEE-0' + n,
+      annual_rent: '60000', payment_cycle: 'quarterly', starts_on: day(-200), ends_on: day(165) });
+    assert.equal(res.status, 'approved');
+    S['l' + n] = res.id;
+  }
+  await call(U.boss, 'app_pm_settings_save', { rent_enabled: true, rent_rules_note: 'Posting rules approved (fixture)' });
+  // l1 and l2: approved, never started, paid one due and 100 of the next, then cancelled: two dues wait for a refund decision.
+  for (const n of [1, 2]) {
+    await call(U.boss, 'app_pm_rent_action', 'schedule', { lease_id: S['l' + n] }).catch(() => null);
+    const first = (await dues(S['l' + n])).find((d) => d.kind === 'rent');
+    const rec = (await call(U.boss, 'app_pm_rent_action', 'receipt_record', { lease_id: S['l' + n], amount: String(Number(first.amount) + 100), received_on: day(-1), method: 'bank_transfer', reference: 'TRX-FEE-' + n })).id;
+    await call(U.boss, 'app_pm_rent_action', 'receipt_verify', { id: rec });
+    S['r' + n] = rec;
+    assert.ok(await scalar(`select count(*)::int from app_pm_fees where receipt_id = $1 and vat > 0`, [rec]), 'a fee with VAT was charged');
+  }
+  // l2's fee was reversed before the cancel: no fee on its money to give back.
+  await db.query(`update app_pm_fees set reversed_at = now() where receipt_id = $1`, [S.r2]);
+  for (const n of [1, 2]) await call(U.boss, 'app_pm_leasing_action', 'cancel', { lease_id: S['l' + n], reason: 'SAMPLE: never moved in' });
+  assert.equal((await dues(S.l1)).filter((d) => d.review).length, 2);
+});
+
+await check('the review shows the fee «refunded» gives back, before the decision', async () => {
+  const [full, part] = (await dues(S.l1)).filter((d) => d.review);
+  S.full = full; S.part = part;
+  for (const d of [full, part]) {
+    const back = await call(U.boss, 'app_pm_due_fee_back', d.id);
+    near(back.fee, Number(d.allocated) * 0.08, 'fee share');
+    near(back.vat, Number(d.allocated) * 0.08 * 0.15, 'VAT share');
+    near(back.total, Number(back.fee) + Number(back.vat), 'total');
+  }
+  assert.equal(await refusal(U.none, 'app_pm_due_fee_back', full.id), 'permission_required');
+});
+
+await check('«refunded» returns the fee and its VAT to each owner by share, in one balanced journal, once', async () => {
+  const before = await journals();
+  const back = await call(U.boss, 'app_pm_due_fee_back', S.full.id);
+  const r = await call(U.boss, 'app_pm_due_refund_decide', { id: S.full.id, decision: 'refunded', note: 'SAMPLE: paid back TRX-RF-9' });
+  assert.equal(r.repeated, false);
+  near(r.fee_returned.total, back.total, 'returned total');
+  assert.equal(await journals(), before + 1);
+  const j = await scalar(`select id from app_pm_journals where source = 'adjustment' and source_id = $1 and memo like 'Refunded to the tenant:%'`, [S.full.id]);
+  assert.ok(j, 'the adjustment journal');
+  const lines = await q(`select account, party_id, debit::numeric as d, credit::numeric as c from app_pm_journal_lines where journal_id = $1`, [j]);
+  const sum = (f) => lines.filter(f).reduce((s, x) => s + Number(x.d) - Number(x.c), 0);
+  near(sum(() => true), 0, 'balanced');
+  near(sum((x) => x.account === 'fee_income'), r.fee_returned.fee, 'fee income back');
+  near(sum((x) => x.account === 'vat_payable'), r.fee_returned.vat, 'VAT back');
+  near(-sum((x) => x.party_id === S.o1), Number(back.total) * 0.6, 'owner one 60%');
+  near(-sum((x) => x.party_id === S.o2), Number(back.total) * 0.4, 'owner two 40%');
+  const log = (await q(`select source, details from app_pm_log where entity = 'due' and entity_id = $1 and action = 'due_fee_returned'`, [S.full.id]));
+  assert.equal(log.length, 1); assert.equal(log[0].source, 'system');
+  const again = await call(U.boss, 'app_pm_due_refund_decide', { id: S.full.id, decision: 'refunded', note: 'again' });
+  assert.equal(again.repeated, true); near(again.fee_returned.total, back.total, 'repeat answer');
+  assert.equal(await journals(), before + 1, 'a repeat posts nothing');
+});
+
+await check('a receipt whose fee went back on a refund is not reversed whole', async () => {
+  await assert.rejects(db.query(`update app_pm_fees set reversed_at = now() where receipt_id = $1`, [S.r1]), /fee_refund_returned/);
+});
+
+await check('a closed month refuses the decision and saves nothing', async () => {
+  const ws_ = await ws('property'), period = today.slice(0, 7);
+  await db.query(`insert into app_pm_periods(workspace_id, period, status) values ($1, $2, 'closed')`, [ws_, period]);
+  try {
+    assert.equal(await refusal(U.boss, 'app_pm_due_refund_decide', { id: S.part.id, decision: 'refunded', note: 'x' }), 'period_closed');
+    assert.equal(await scalar(`select refund_decided_at is null from app_pm_dues where id = $1`, [S.part.id]), true);
+  } finally { await db.query(`delete from app_pm_periods where workspace_id = $1 and period = $2`, [ws_, period]); }
+});
+
+await check('«kept» gives nothing back', async () => {
+  const before = await journals();
+  const r = await call(U.boss, 'app_pm_due_refund_decide', { id: S.part.id, decision: 'kept', note: 'SAMPLE: kept as agreed compensation' });
+  assert.equal(r.fee_returned, null);
+  assert.equal(await journals(), before);
+  assert.equal(await scalar(`select count(*)::int from app_pm_log where entity_id = $1 and action = 'due_fee_returned'`, [S.part.id]), 0);
+});
+
+await check('no fee on the money: «refunded» posts nothing and says so', async () => {
+  const d = (await dues(S.l2)).find((x) => x.review);
+  const before = await journals();
+  const r = await call(U.boss, 'app_pm_due_refund_decide', { id: d.id, decision: 'refunded', note: 'SAMPLE: paid back' });
+  assert.equal(Number(r.fee_returned.total), 0);
+  assert.equal(await journals(), before);
+});
+
+await check('a partial move-out save is history «part of the move-out»; the whole one stays «handed back»; a repeat is recognised (RV-MI-2)', async () => {
+  await db.query(`update app_pm_leases set status = 'active', moved_in_at = now() - interval '100 days' where id = $1`, [S.l3]);
+  await db.query(`update app_pm_units set occupancy = 'occupied', keys_with = 'tenant' where id = $1`, [S.u3]);
+  const payload = { lease_id: S.l3, request_key: 'fee-test-move-out-1', end: { kind: 'end', ended_on: day(0), reason: 'SAMPLE: tenant left' } };
+  const r = await call(U.boss, 'app_pm_move_out', payload);
+  assert.equal(r.next, 'keys');
+  assert.equal(await history(S.l3, 'move_out_task_part'), 1);
+  assert.equal(await history(S.l3, 'move_out_task'), 0);
+  assert.equal((await call(U.boss, 'app_pm_move_out', payload)).repeated, true);
+  assert.equal(await history(S.l3, 'move_out_task_part'), 1);
+});
+
+console.log(`${passed} checks passed`);

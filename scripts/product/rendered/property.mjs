@@ -983,6 +983,8 @@ async function checkPmRentRefunds(page,origin,width,lang){
  for(const part of ['SYN-RENT-CXL','SYNTHETIC unit C','SYNTHETIC tenant C','400','1,600'])if(!text.includes(part))throw new Error(label+': the row does not show '+part+': '+text);
  await checkBasics(page,label+'-list',width,0);
  await row.getByRole('button').first().click();await overlay().waitFor();
+ // What «refunded» gives the owner back is shown before the decision (fee reversal, 20261208910000).
+ await overlay().getByText(t('the management fee on this money goes back to the owner','تُعاد للمالك أتعاب الإدارة على هذا المبلغ'),{exact:false}).waitFor({timeout:5000});
  const save=overlay().getByRole('button',{name:t('Refund decision','قرار الاسترداد'),exact:true});
  if(await save.getAttribute('aria-disabled')!=='true')throw new Error(label+': the decision saves without a choice and a note');
  await overlay().getByRole('radio',{name:t('Kept for the owner','يبقى للمالك'),exact:true}).click();await overlay().getByRole('textbox',{name:new RegExp(t('Decision note','ملاحظة القرار'))}).fill('SYNTHETIC agreed compensation');

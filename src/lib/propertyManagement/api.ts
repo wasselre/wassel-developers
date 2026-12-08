@@ -213,10 +213,11 @@ export interface PmApi {
   reminders: () => Promise<Row>;
   rentAction: (action: string, payload: Row) => Promise<Row>;
   /** A cancelled lease's paid due: refunded to the tenant or kept for the owner, with a note (app_pm_due_refund_decide,
-   * pm.finance.manage). Optional: a preview without it says the decision is not available here. */
-  refundDecide?: (payload: { id: string; decision: string; note: string }) => Promise<Row>;
-  /** What «refunded» gives back to the owner of the management fee charged on a flagged due's money: { fee, vat, total }
-   * (app_pm_due_fee_back, pm.rent.view). Optional: a preview without it leaves the line out. */
+   * pm.finance.manage). «refunded» also sends the amount, the day the tenant was paid, the transfer reference and, when VAT
+   * goes back, the credit note (20261208910000). Optional: a preview without it says the decision is not available here. */
+  refundDecide?: (payload: { id: string; decision: string; note: string; amount?: string; paid_on?: string; reference?: string; credit_note?: string }) => Promise<Row>;
+  /** What «refunded» does with all of a flagged due's paid money: { paid, fee, vat, total, rent_vat, owners: [{ party_id, name,
+   * rent, fee }] } (app_pm_due_fee_back, pm.rent.view). Optional: a preview without it leaves the lines out. */
   refundFeeBack?: (id: string) => Promise<Row>;
   /** Daily money (docs/pm-daily-money.md): Today's money figures and cards, read only. */
   todayMoney: () => Promise<Row>;

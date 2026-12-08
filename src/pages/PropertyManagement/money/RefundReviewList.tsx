@@ -3,24 +3,32 @@
  * for the office's decision, each with its lease, unit, tenant, what was paid, what is left and when it was flagged.
  * The decision («تم الرد للمستأجر» or «يبقى للمالك», with a required note) is app_pm_due_refund_decide, offered only with
  * can.refund_decide (pm.finance.manage); without it the view says who decides. Recording the same decision again is
- * answered as already done by the database, so a retried save repeats nothing. The refund itself is paid outside this view;
- * «refunded» gives the owner back the management fee charged on that money (20261208910000), which the decision shows first.
+ * answered as already done by the database, so a retried save repeats nothing. The refund is paid the usual way first and
+ * recorded here (20261208910000): «refunded» takes the amount (all that was paid or part of it; the rest stays with the
+ * owner), the day the tenant was paid, the transfer reference and, when VAT goes back, the credit note. Recording it takes the
+ * money back from the owners and returns the management fee on it, which the decision shows before it is saved and after.
  */
-import { useContext, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { PmApiContext } from '@/lib/propertyManagement/api';
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
-import { StandardForm, TextField, useStandardForm } from '@/components/ui/standard/Field';
+import { FormRow, StandardForm, TextField, useStandardForm } from '@/components/ui/standard/Field';
+import { DecimalMoneyField } from '@/components/ui/standard/DecimalMoneyField';
+import { DatePicker } from '@/components/ui/standard/DatePicker';
+import { ShortList } from '@/components/ui/standard/ShortList';
 import { DataList, type DataColumn } from '@/components/ui/standard/DataList';
-import { RevealedFailureBanner } from '@/components/ui/standard/FailureBanner';
+import { FailureBanner, RevealedFailureBanner } from '@/components/ui/standard/FailureBanner';
 import { UserFacingError } from '@/components/ui/standard/UserFacingError';
 import { Num } from '@/components/ui/standard/Num';
 import { money, number } from '@/components/ui/standard/format';
-import { useAct, usePmLoad } from '../parts';
+import { riyadhToday, useAct, usePmLoad } from '../parts';
 import { pmDay, usePmText } from '../standardPm';
 import { PmLink } from './links';
-import { REFUND_DECISIONS, REFUND_DECISION_WORDS, REFUND_WHO, refundDecisionWaits, refundRefusal, type RefundReview } from './refundReviews';
+import {
+  REFUND_DECISIONS, REFUND_DECISION_WORDS, REFUND_WHO, refundAmount, refundCode, refundDecisionWaits, refundedWaits, refundFeeBack,
+  refundPreview, refundRecorded, refundRefusal, type RefundDecision, type RefundFeeBack, type RefundReview,
+} from './refundReviews';
 
 export function RefundReviews({ rows, canDecide, leaseHref, onDecided }: {
   rows: RefundReview[];
@@ -49,7 +57,7 @@ export function RefundReviews({ rows, canDecide, leaseHref, onDecided }: {
     {!canDecide && <p className="pm-standard__note">{t(...REFUND_WHO)}</p>}
     {/* A row opens its decision for someone who may decide; otherwise the rows are plain facts. */}
     <DataList<RefundReview> rows={rows} columns={columns} onOpen={canDecide ? setOpen : undefined} empty={{ text: t('لا مستحقات بانتظار مراجعة الاسترداد.', 'No dues are waiting for a refund review.') }} />
-    {open && <RefundDecide row={open} money={(v) => money(v, language)} onClose={() => setOpen(null)} onDone={() => { setOpen(null); onDecided(); }} />}
+    {open && <RefundDecide row={open} money={(v) => money(v, language).replace(/ /g, '\u00a0')} onClose={() => setOpen(null)} onDone={() => { setOpen(null); onDecided(); }} />}
   </>;
 }
 
@@ -58,52 +66,125 @@ function RefundDecide({ row, money: amount, onClose, onDone }: { row: RefundRevi
     api = useContext(PmApiContext),
     form = useStandardForm(),
     send = useAct(),
+    today = riyadhToday(),
+    // What «refunded» does with this money; read once, for the whole paid amount (a part refund takes its share).
+    read = usePmLoad(() => (api.refundFeeBack ? api.refundFeeBack(row.id) : Promise.resolve(null)), [row.id]),
     [decision, setDecision] = useState(''),
     [note, setNote] = useState(''),
-    [done, setDone] = useState(false);
-  const waits = refundDecisionWaits(decision, note),
+    [refund, setRefund] = useState(String(row.paid)),
+    [paidOn, setPaidOn] = useState(today),
+    [reference, setReference] = useState(''),
+    [creditNote, setCreditNote] = useState(''),
+    // The database asked for a credit note the read did not show (the read failed, or the money changed since).
+    [creditAsked, setCreditAsked] = useState(false),
+    [done, setDone] = useState<unknown>(null);
+  const back = refundFeeBack(read.data),
+    typed = refundAmount(refund),
+    shown = typed !== null && typed > 0 && typed <= row.paid ? typed : row.paid,
+    preview = back ? refundPreview(back, shown, row.paid) : null,
+    unknown = !back && (!!read.error || !api.refundFeeBack),
+    creditNeeded = !!preview?.creditNote || creditAsked,
+    showCredit = creditNeeded || unknown,
+    refunded = decision === 'refunded';
+  const waits = !REFUND_DECISIONS.includes(decision as RefundDecision) ? refundDecisionWaits(decision, note)
+      : (refunded && refundedWaits({ amount: refund, paid: row.paid, paidOn, today, reference, creditNeeded, creditNote })) || refundDecisionWaits(decision, note),
     title = t('قرار الاسترداد', 'Refund decision');
   const submit = async () => {
     if (waits || done || !form.check()) return;
     await send.act(async () => {
       if (!api.refundDecide) throw new UserFacingError(t('قرار الاسترداد غير متاح هنا بعد.', 'The refund decision is not available here yet.'));
       try {
-        return await api.refundDecide({ id: row.id, decision, note: note.trim() });
+        return await api.refundDecide(refunded
+          ? { id: row.id, decision, note: note.trim(), amount: String(typed ?? row.paid), paid_on: paidOn, reference: reference.trim(), ...(showCredit && creditNote.trim() ? { credit_note: creditNote.trim() } : {}) }
+          : { id: row.id, decision, note: note.trim() });
       } catch (reason) {
+        if (refundCode(reason) === 'credit_note_required') setCreditAsked(true);
         const words = refundRefusal(reason);
         if (words) throw new UserFacingError(t(...words));
         throw reason;
       }
-    }, () => setDone(true));
+    }, (result) => setDone(result ?? { decision }));
   };
   return <Overlay open title={title} closeBlocked={send.busy} onClose={() => { if (!send.busy) { if (done) onDone(); else onClose(); } }}
     primary={{ label: title, busy: send.busy, result: done ? 'saved' : undefined, onResultEnd: onDone, disabledReason: done ? undefined : waits ? t(...waits) : undefined, onClick: submit }}>
     <StandardForm form={form} className="pm-standard__form" onSubmit={() => { void submit(); }}>
       {send.error && <RevealedFailureBanner message={send.error} attempt={send.attempt} onClose={send.clear} onRetry={submit} />}
       <p><bdi>{row.number}</bdi> · <bdi>{row.unit}</bdi> · <bdi>{row.tenant}</bdi></p>
-      <p className="pm-standard__note">{t('المدفوع: ', 'Paid: ')}<Num>{amount(row.paid)}</Num>{t('. يُسجَّل القرار فقط؛ يُدفع الرد بالطريقة المعتادة ويُسجَّل في مالية الأملاك.', '. Only the decision is recorded; a refund is paid the usual way and recorded in Property finance.')}</p>
-      <FeeBack id={row.id} amount={amount} />
-      <fieldset className="pm-standard__form" disabled={send.busy || done}>
+      {/* BW-FR-6: the refund is paid first, then recorded here; recording it moves the money back in the books. */}
+      <p className="pm-standard__note">{t('المدفوع: ', 'Paid: ')}<Num>{amount(row.paid)}</Num>{t('. يُدفع الرد للمستأجر بالطريقة المعتادة أولاً، ثم يُسجَّل هنا بيومه ومرجعه؛ تسجيله يسترد المبلغ من الملاك ويعيد إليهم أتعاب الإدارة عليه.', '. Pay the refund to the tenant the usual way first, then record it here with its day and reference; recording it takes the money back from the owners and returns the management fee on it to them.')}</p>
+      <fieldset className="pm-standard__form" disabled={send.busy || !!done}>
         <ChoiceButtons label={t('القرار', 'Decision')} value={decision} onChange={setDecision}
           options={REFUND_DECISIONS.map((value) => ({ value, label: t(...REFUND_DECISION_WORDS[value]) }))} />
+        {refunded && <>
+          <FormRow>
+            <DecimalMoneyField label={t('مبلغ الرد', 'Refund amount')} value={refund} onChange={setRefund} required
+              validate={(raw) => { const v = refundAmount(raw); return v === null || v <= 0 || v > row.paid ? t('اكتب مبلغاً أكبر من صفر ولا يزيد على المدفوع، بمنزلتين عشريتين كحد أقصى.', 'Write an amount over 0 and no more than what was paid, with at most two decimals.') : undefined; }} />
+            <DatePicker label={t('يوم الرد للمستأجر', 'Day the tenant was paid back')} value={paidOn} onChange={setPaidOn} allowPast max={today} />
+          </FormRow>
+          <FormRow>
+            <TextField label={t('مرجع تحويل الرد', 'Refund transfer reference')} value={reference} onChange={setReference} required maxLength={80} />
+            {showCredit && <TextField label={t('رقم الإشعار الدائن', 'Credit note number')} value={creditNote} onChange={setCreditNote} required={creditNeeded} optional={!creditNeeded} maxLength={80}
+              hint={creditNeeded ? t('تُعاد ضريبة مع هذا الرد، فيلزم إشعار دائن.', 'VAT goes back with this refund, so a credit note is needed.') : t('اكتبه إن أُعيدت ضريبة مع هذا الرد.', 'Write it if VAT goes back with this refund.')} />}
+          </FormRow>
+        </>}
         <TextField label={t('ملاحظة القرار', 'Decision note')} value={note} onChange={setNote} required textarea maxLength={500} />
       </fieldset>
+      {(!!api.refundFeeBack || !!done) && decision !== 'kept' && <RefundEffect reading={!!api.refundFeeBack} read={read} back={back} amount={shown} paid={row.paid} money={amount} recorded={refundRecorded(done)} />}
     </StandardForm>
   </Overlay>;
 }
 
-/** What «تم الرد للمستأجر» gives the owner back: the management fee the office charged on this money, with its VAT. A failed read
- * says so and offers a retry; the decision itself does not wait for it. */
-function FeeBack({ id, amount }: { id: string; amount: (v: number) => string }) {
+/** What «تم الرد للمستأجر» does for the chosen amount, before it is saved (per owner: rent taken back and fee returned; the
+ * VAT that goes back; what stays with the owner), and what was recorded after. One status region holds the loading line, the
+ * result and the no-fee line (UI-FR-5). A failed read says so without taking focus from what is being typed (UI-FR-1); the
+ * decision does not wait for it (UI-FR-4), and its retry keeps focus in the dialog (UI-FR-2, UI-FR-3). */
+function RefundEffect({ reading, read, back, amount: chosen, paid, money: amount, recorded }: {
+  /** The read exists here (a preview without it shows only what was recorded). */
+  reading: boolean;
+  read: { error: string; retry: () => Promise<void> };
+  back: RefundFeeBack | null;
+  amount: number;
+  paid: number;
+  money: (v: number) => string;
+  recorded: ReturnType<typeof refundRecorded>;
+}) {
   const { t } = usePmText(),
-    api = useContext(PmApiContext),
-    read = usePmLoad(() => (api.refundFeeBack ? api.refundFeeBack(id) : Promise.resolve(null)), [id]),
-    [tries, setTries] = useState(0),
-    back = read.data;
-  if (!api.refundFeeBack) return null;
-  if (read.error) return <RevealedFailureBanner message={t('تعذّرت قراءة أتعاب الإدارة على هذا المبلغ.', 'The management fee on this money could not be read.')} placement="in-place" attempt={tries} onRetry={() => { setTries((n) => n + 1); void read.retry(); }} />;
-  if (!back) return <p className="pm-standard__note" role="status">{t('تُقرأ أتعاب الإدارة على هذا المبلغ…', 'Reading the management fee on this money…')}</p>;
-  const total = Number(back.total ?? 0), vat = Number(back.vat ?? 0), fee = Number(back.fee ?? 0);
-  if (!(total > 0)) return <p className="pm-standard__note">{t('لم تُحتسب أتعاب إدارة على هذا المبلغ؛ لا يُعاد للمالك شيء من الأتعاب.', 'No management fee was charged on this money; no fee goes back to the owner.')}</p>;
-  return <p className="pm-standard__note">{t('عند «تم الرد للمستأجر» تُعاد للمالك أتعاب الإدارة على هذا المبلغ: ', 'With “Refunded to the tenant”, the management fee on this money goes back to the owner: ')}<Num>{amount(fee)}</Num>{vat > 0 && <>{t(' وضريبتها ', ' and its VAT ')}<Num>{amount(vat)}</Num></>}{t('.', '.')}</p>;
+    box = useRef<HTMLDivElement>(null),
+    [refocus, setRefocus] = useState(false);
+  useEffect(() => {
+    // The retry button goes with the banner; focus moves to what the read now shows, inside the dialog.
+    if (!refocus || read.error) return;
+    setRefocus(false);
+    const active = document.activeElement;
+    if (!active || active === document.body || !active.isConnected) box.current?.focus({ preventScroll: true });
+  }, [refocus, read.error]);
+  const p = back ? refundPreview(back, chosen, paid) : null;
+  let content = null;
+  if (recorded) content = <>
+    <p className="pm-standard__note">{t('سُجّل: رُدّ للمستأجر ', 'Recorded: ')}<Num>{amount(recorded.refunded)}</Num>{t('.', ' refunded to the tenant.')}</p>
+    {recorded.owners.length > 0
+      ? <ShortList label={t('الأتعاب المعادة للملاك', 'Fee returned to the owners')} items={recorded.owners} itemKey={(o) => o.name}
+          renderItem={(o) => <span className="pm-standard__note"><bdi>{o.name}</bdi>{t(': أُعيدت له أتعاب ', ': fee returned ')}<Num>{amount(o.amount)}</Num></span>} />
+      : <p className="pm-standard__note">{t('لم تُعد أتعاب إدارة؛ لم تُحتسب على هذا المبلغ.', 'No management fee was returned; none was charged on this money.')}</p>}
+    {recorded.vat > 0 && <p className="pm-standard__note">{t('منها ضريبة ', 'Including VAT ')}<Num>{amount(recorded.vat)}</Num>{t('.', '.')}</p>}
+  </>;
+  else if (p) content = <>
+    <p className="pm-standard__note">{t('عند «تم الرد للمستأجر» بمبلغ ', 'With “Refunded to the tenant” for ')}<Num>{amount(chosen)}</Num>{t(':', ':')}</p>
+    {p.owners.length > 0 && <ShortList label={t('ما يُسترد من كل مالك وما يُعاد له', 'What each owner gives back and gets back')} items={p.owners} itemKey={(o) => o.party_id || o.name}
+      renderItem={(o) => <span className="pm-standard__note"><bdi>{o.name}</bdi>{t(': يُسترد من الإيجار ', ': rent taken back ')}<Num>{amount(o.rent)}</Num>{o.fee > 0 && <>{t(' · تُعاد له أتعاب ', ' · fee returned ')}<Num>{amount(o.fee)}</Num></>}</span>} />}
+    {p.fee > 0
+      ? p.vat > 0 && <p className="pm-standard__note">{t('تعود ضريبة ', 'VAT going back: ')}<Num>{amount(p.vat)}</Num>{t('.', '.')}</p>
+      : <>
+        {p.vat > 0 && <p className="pm-standard__note">{t('تعود ضريبة ', 'VAT going back: ')}<Num>{amount(p.vat)}</Num>{t('.', '.')}</p>}
+        <p className="pm-standard__note">{t('لم تُحتسب أتعاب إدارة على هذا المبلغ؛ لا يُعاد للمالك شيء من الأتعاب.', 'No management fee was charged on this money; no fee goes back to the owner.')}</p>
+      </>}
+    {p.kept > 0 && <p className="pm-standard__note">{t('يبقى للمالك ', 'Stays with the owner: ')}<Num>{amount(p.kept)}</Num>{t('.', '.')}</p>}
+  </>;
+  else if (reading && !read.error) content = <p className="pm-standard__note">{t('يُقرأ ما يفعله الرد بهذا المبلغ…', 'Reading what the refund does with this money…')}</p>;
+  return <>
+    <div ref={box} tabIndex={-1} role="status" className="pm-standard__form" data-refund-effect="">{content}</div>
+    {reading && read.error && !recorded && <FailureBanner placement="in-place" attempt={0}
+      message={t('تعذّرت قراءة ما يفعله الرد بهذا المبلغ. ما زال بالإمكان تسجيل القرار.', 'What the refund does with this money could not be read. You can still record the decision.')}
+      onRetry={() => { setRefocus(true); return read.retry(); }} />}
+  </>;
 }

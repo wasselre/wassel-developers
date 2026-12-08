@@ -12,10 +12,9 @@
 
 /* Status and its late reason as two tags in one column, on one line (P13.S5.2): the late tag says the reason in a few
    words and carries the full sentence as its title and the row's spoken late reason. */
-.pm-leasing .pm-leasing__status { display:inline-flex; flex-wrap:nowrap; align-items:center; gap:var(--standard-space-8); max-width:100%; }
+.pm-leasing .pm-leasing__status { display:inline-flex; flex-wrap:nowrap; align-items:center; gap:var(--standard-space-8); }
 .pm-leasing .pm-leasing__status > .standard-status-chip { flex:0 0 auto; }
-.pm-leasing .pm-leasing__late { display:inline-flex; min-width:0; max-width:100%; }
-.pm-leasing .pm-leasing__late .standard-status-chip { white-space:nowrap; }
+.pm-leasing .pm-leasing__late { display:inline-flex; }
 /* One line per row (P13.S5.1): cells keep to one line on a computer. */
 .pm-leasing .standard-data-list--computer tbody td { white-space:nowrap; }
 .pm-leasing .standard-data-list--computer .standard-data-list__id-value .standard-data-list__late-reason {

@@ -85,9 +85,6 @@
       "row-off-px": 35,
       "rows-off-count": 50
     },
-    "pm/monthclose": {
-      "frame-px": 202
-    },
     "pm/newlease": {
       "content-share": 21.3,
       "alone-rows": 1

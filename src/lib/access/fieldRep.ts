@@ -20,17 +20,6 @@ export function isFieldRepCoverage(coverages: Array<string | null | undefined>):
   return coverages.length > 0 && coverages.every((c) => c === 'sales');
 }
 
-const cacheKey = (userId: string) => `alk.fieldRep.${userId}`;
-function readCache(userId: string): boolean | null {
-  try {
-    const v = localStorage.getItem(cacheKey(userId));
-    return v === '1' ? true : v === '0' ? false : null;
-  } catch { return null; }
-}
-function writeCache(userId: string, value: boolean) {
-  try { localStorage.setItem(cacheKey(userId), value ? '1' : '0'); } catch { /* private mode */ }
-}
-
 export interface MyWorkspaceRole { workspace_id: string; role_id: string; name_en: string; name_ar: string; coverage: string | null }
 
 /** The signed-in person's active workspace roles (Sales, Marketing, …), with Sales coverage. */
@@ -60,28 +49,78 @@ export async function loadMyWorkspaceRoles(userId: string): Promise<MyWorkspaceR
   });
 }
 
-interface FieldRepState {
-  /** Per user: the answer, or undefined while unknown. */
-  byUser: Record<string, boolean | undefined>;
-  loading: Record<string, boolean>;
-  load: (userId: string, workspaceId: string) => Promise<void>;
+/**
+ * What the person's own roles say. A workspace's default role reaches every active person, so it
+ * never counts here: «in Sales» means holding a Sales role of one's own (coordinator, 2026-12-08;
+ * docs/sales/field-rep-view.md). Nothing here grants or removes access.
+ */
+export interface MyRoleFacts {
+  /** Every Sales role they hold covers «sales». */
+  fieldRep: boolean;
+  /** They hold at least one Sales role of their own. */
+  salesRole: boolean;
+  /** The workspaces where they hold a role of their own, by id. */
+  workspaces: string[];
 }
 
-const useFieldRepStore = create<FieldRepState>((set, get) => ({
+const NO_ROLES: MyRoleFacts = { fieldRep: false, salesRole: false, workspaces: [] };
+
+/** Pure, for tests: the facts from the person's own roles and the Sales workspace's id. */
+export function roleFacts(roles: MyWorkspaceRole[], salesWorkspaceId: string | null): MyRoleFacts {
+  const sales = salesWorkspaceId ? roles.filter((r) => r.workspace_id === salesWorkspaceId) : [];
+  return {
+    fieldRep: isFieldRepCoverage(sales.map((r) => r.coverage ?? 'none')),
+    salesRole: sales.length > 0,
+    workspaces: [...new Set(roles.map((r) => r.workspace_id).filter(Boolean))].sort(),
+  };
+}
+
+// Kept on the device so the answer is known at once on the next app open.
+const cacheKey = (userId: string) => `alk.myRoles.${userId}`;
+/** The field-rep answer alone, kept before 2026-12-08: still read once so a field rep does not wait after the update. */
+const oldCacheKey = (userId: string) => `alk.fieldRep.${userId}`;
+function readCache(userId: string): MyRoleFacts | null {
+  try {
+    const raw = localStorage.getItem(cacheKey(userId));
+    if (raw) {
+      const v = JSON.parse(raw) as Partial<MyRoleFacts>;
+      if (typeof v.fieldRep === 'boolean' && typeof v.salesRole === 'boolean' && Array.isArray(v.workspaces)) {
+        return { fieldRep: v.fieldRep, salesRole: v.salesRole, workspaces: v.workspaces.filter((w): w is string => typeof w === 'string') };
+      }
+    }
+    // A field rep holds a Sales role; which other workspaces they hold is read again in the background.
+    if (localStorage.getItem(oldCacheKey(userId)) === '1') return { fieldRep: true, salesRole: true, workspaces: [] };
+  } catch { /* private mode or a damaged value: read again */ }
+  return null;
+}
+function writeCache(userId: string, facts: MyRoleFacts) {
+  try {
+    localStorage.setItem(cacheKey(userId), JSON.stringify(facts));
+    localStorage.removeItem(oldCacheKey(userId));
+  } catch { /* private mode */ }
+}
+
+interface RoleFactsState {
+  /** Per user: the answer, or undefined while unknown. */
+  byUser: Record<string, MyRoleFacts | undefined>;
+  loading: Record<string, boolean>;
+  load: (userId: string, salesWorkspaceId: string | null) => Promise<void>;
+}
+
+const useRoleFactsStore = create<RoleFactsState>((set, get) => ({
   byUser: {},
   loading: {},
-  load: async (userId, workspaceId) => {
+  load: async (userId, salesWorkspaceId) => {
     if (get().loading[userId]) return;
     set((s) => ({ loading: { ...s.loading, [userId]: true } }));
     try {
-      const roles = await loadMyWorkspaceRoles(userId);
-      const value = isFieldRepCoverage(roles.filter((r) => r.workspace_id === workspaceId).map((r) => r.coverage ?? 'none'));
-      writeCache(userId, value);
-      set((s) => ({ byUser: { ...s.byUser, [userId]: value } }));
+      const facts = roleFacts(await loadMyWorkspaceRoles(userId), salesWorkspaceId);
+      writeCache(userId, facts);
+      set((s) => ({ byUser: { ...s.byUser, [userId]: facts } }));
     } catch (e) {
-      // Unknown stays the full view; the next app open tries again.
-      console.error('[field rep] could not read Sales roles', e);
-      set((s) => ({ byUser: { ...s.byUser, [userId]: s.byUser[userId] ?? false } }));
+      // This device's last answer stays; with none, the full view and the home page. The next app open tries again.
+      console.error('[field rep] could not read workspace roles', e);
+      set((s) => ({ byUser: { ...s.byUser, [userId]: s.byUser[userId] ?? readCache(userId) ?? NO_ROLES } }));
     } finally {
       set((s) => ({ loading: { ...s.loading, [userId]: false } }));
     }
@@ -97,53 +136,66 @@ export function installFieldRepPreview(value: boolean) {
   if (!import.meta.env.DEV && import.meta.env.MODE !== 'test') throw new Error('Preview fixtures are development-only');
   previewValue = value;
 }
+let previewFacts: MyRoleFacts | null = null;
+/** Dev-only synthetic previews: the person's own roles, without reading the database. */
+export function installRoleFactsPreview(facts: MyRoleFacts) {
+  if (!import.meta.env.DEV && import.meta.env.MODE !== 'test') throw new Error('Preview fixtures are development-only');
+  previewFacts = facts;
+}
 
 /**
- * `known` is false until the answer is available (from this device's last
- * answer or the database), so a landing redirect can wait instead of flashing.
+ * The signed-in person's own roles: `known` is false until the answer is available (from this
+ * device's last answer or the database), so a landing redirect can wait instead of flashing.
+ * Owners and administrators are exempt: they keep the full view and the home page.
  */
-export function useFieldRep(): { fieldRep: boolean; known: boolean } {
+export function useMyRoleFacts(): { facts: MyRoleFacts; known: boolean; exempt: boolean } {
   const userId = useAppStore((s) => s.currentUserId);
   const isAdmin = useIsAdmin();
   const me = useAccessStore((s) => s.me);
   const accessStatus = useAccessStore((s) => s.status);
   const loadAccess = useAccessStore((s) => s.load);
-  const stored = useFieldRepStore((s) => (userId ? s.byUser[userId] : undefined));
-  const load = useFieldRepStore((s) => s.load);
-  const salesWorkspaceId = me?.workspaces.find((w) => w.kind === 'sales' && w.member)?.id ?? null;
+  const stored = useRoleFactsStore((s) => (userId ? s.byUser[userId] : undefined));
+  const load = useRoleFactsStore((s) => s.load);
+  const accessLoaded = !!me;
+  const salesWorkspaceId = me?.workspaces.find((w) => w.kind === 'sales')?.id ?? null;
   const exempt = isAdmin || me?.is_owner === true;
 
   useEffect(() => { void loadAccess(); }, [loadAccess]);
   useEffect(() => {
-    if (previewValue !== null || !userId || exempt || !salesWorkspaceId) return;
+    if (previewValue !== null || previewFacts || !userId || exempt || !accessLoaded) return;
     void load(userId, salesWorkspaceId);
-  }, [userId, exempt, salesWorkspaceId, load]);
+  }, [userId, exempt, accessLoaded, salesWorkspaceId, load]);
   // An installed app stays open for days: a role given or taken while it was in
   // the background applies when it comes back to the screen (owner, 2026-10-19).
   useEffect(() => {
-    if (previewValue !== null || !userId) return;
+    if (previewValue !== null || previewFacts || !userId) return;
     const onVisible = () => {
       if (document.visibilityState !== 'visible' || Date.now() - lastRecheck < RECHECK_MS) return;
       lastRecheck = Date.now();
       void useAccessStore.getState().load(true).then(() => {
         const access = useAccessStore.getState().me;
-        const ws = access?.workspaces.find((w) => w.kind === 'sales' && w.member)?.id;
-        if (ws && !access?.is_owner) void useFieldRepStore.getState().load(userId, ws);
-        else if (access) { writeCache(userId, false); useFieldRepStore.setState((s) => ({ byUser: { ...s.byUser, [userId]: false } })); }
+        if (access && !access.is_owner) void useRoleFactsStore.getState().load(userId, access.workspaces.find((w) => w.kind === 'sales')?.id ?? null);
+        else if (access) { writeCache(userId, NO_ROLES); useRoleFactsStore.setState((s) => ({ byUser: { ...s.byUser, [userId]: NO_ROLES } })); }
       });
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [userId]);
 
-  if (previewValue !== null) return { fieldRep: previewValue, known: true };
-  if (!userId || exempt) return { fieldRep: false, known: true };
-  if (stored !== undefined) return { fieldRep: stored, known: true };
+  if (previewValue !== null) return { facts: { fieldRep: previewValue, salesRole: true, workspaces: [] }, known: true, exempt: false };
+  if (!userId || exempt) return { facts: NO_ROLES, known: true, exempt: true };
+  if (previewFacts) return { facts: previewFacts, known: true, exempt: false };
+  if (stored !== undefined) return { facts: stored, known: true, exempt: false };
   const cached = readCache(userId);
-  if (cached !== null) return { fieldRep: cached, known: true };
-  // Access loaded and the person is not in Sales: never a field rep.
-  if (accessStatus === 'error' || (me && !salesWorkspaceId)) return { fieldRep: false, known: true };
-  return { fieldRep: false, known: false };
+  if (cached !== null) return { facts: cached, known: true, exempt: false };
+  if (accessStatus === 'error') return { facts: NO_ROLES, known: true, exempt: false };
+  return { facts: NO_ROLES, known: false, exempt: false };
+}
+
+/** Whether every Sales role the person holds covers «sales» (see the top of this file). */
+export function useFieldRep(): { fieldRep: boolean; known: boolean } {
+  const { facts, known } = useMyRoleFacts();
+  return { fieldRep: facts.fieldRep, known };
 }
 
 // ---------------------------------------------------------------- the view on this device
@@ -151,7 +203,9 @@ export function useFieldRep(): { fieldRep: boolean; known: boolean } {
  * The simple Sales view per device (owner, 2026-10-19): on a phone everyone in
  * Sales gets it (customer service included), on a computer the full view, and
  * a field rep the simple view everywhere. Each device can override this
- * (Tools → switch view, or Profile), remembered on that device only.
+ * (Tools → switch view, or Profile), remembered on that device only. «In Sales»
+ * is a Sales role of the person's own, never the Sales default role that reaches
+ * everyone (coordinator, 2026-12-08).
  */
 export type SalesViewMode = 'auto' | 'simple' | 'full';
 const PHONE_QUERY = '(max-width: 767.98px)';
@@ -206,17 +260,19 @@ export function useSalesView(): SalesView {
   const userId = useAppStore((s) => s.currentUserId);
   const isAdmin = useIsAdmin();
   const me = useAccessStore((s) => s.me);
-  const { fieldRep, known: fieldKnown } = useFieldRep();
+  const { facts, known: factsKnown } = useMyRoleFacts();
+  const fieldRep = facts.fieldRep;
   const phone = useIsPhone();
   const stored = useViewModeStore((s) => (userId ? s.byUser[userId] : undefined));
   const setStored = useViewModeStore((s) => s.set);
   const mode = stored ?? readMode(userId);
   const preview = previewValue !== null;
   const exempt = !preview && (isAdmin || me?.is_owner === true);
-  const salesMember = preview || !!me?.workspaces.some((w) => w.kind === 'sales' && w.member);
+  // A Sales role of their own: the Sales default role reaches every person in the company.
+  const salesMember = preview || facts.salesRole;
   const autoSimple = autoSimpleView({ exempt, fieldRep, salesMember, phone });
-  // On a phone the answer needs workspace access (or a field rep answer kept on this device).
-  const autoKnown = exempt || preview || (fieldKnown && fieldRep) || (phone ? !!me : fieldKnown);
+  // The answer needs the person's own roles, read once and kept on this device.
+  const autoKnown = exempt || preview || factsKnown;
   const simple = mode === 'simple' ? true : mode === 'full' ? false : autoSimple;
   const known = mode !== 'auto' || autoKnown;
   const setMode = (m: SalesViewMode) => { if (userId) setStored(userId, m); };

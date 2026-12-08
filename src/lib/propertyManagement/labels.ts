@@ -168,7 +168,7 @@ export const HISTORY_ACTIONS: Words = {
   due_cancelled: ['أُلغي استحقاق غير مدفوع', 'Unpaid due cancelled'], due_reduced_to_paid: ['خُفّض الاستحقاق إلى المدفوع منه', 'Due reduced to what was paid'],
   due_refund_review: ['استحقاق مدفوع بانتظار مراجعة الاسترداد', 'Paid due waiting for refund review'], due_refund_decided: ['قُرّر استرداد المدفوع', 'Refund decided'],
   ejar_details_saved: ['حُفظت بيانات إيجار', 'Ejar details saved'], ejar_office_saved: ['حُفظت بيانات المكتب في إيجار', 'Office Ejar details saved'],
-  iban_added: ['أُضيف رقم آيبان', 'IBAN added'], iban_archived: ['أُرشف رقم آيبان', 'IBAN archived'], repair_finished: ['أُنهي العمل في طلب الصيانة', 'Repair finished'],
+  iban_added: ['أُضيف رقم آيبان', 'IBAN added'], iban_archived: ['أُرشف رقم آيبان', 'IBAN archived'],
   ejar_number_typed: ['أُدخل رقم إيجار', 'Ejar number typed'], ejar_requested: ['طُلبت خطوة إيجار', 'Ejar step requested'], ejar_capability_set: ['عُدّلت قدرة إيجار', 'Ejar capability changed'], ejar_status_read: ['قُرئت حالة العقد من إيجار', 'Contract status read from Ejar'],
   inspection_started: ['بدأ فحص', 'Inspection started'], inspection_completed: ['اكتمل فحص', 'Inspection completed'], inspection_cancelled: ['أُلغي فحص', 'Inspection cancelled'],
   template_saved: ['حُفظ نموذج فحص', 'Inspection template saved'],

@@ -65,7 +65,7 @@ export function RepairLog({ id, row, historyAllowed = true, history, historyErro
         { key: 'at', label: t('الوقت', 'Time'), kind: 'date', primary: true, phone: 'title', render: (l) => <span className="pm-repairs-log__one-line">{pmMoment(l.at, language)}</span> },
         { key: 'kind', label: t('النوع', 'Kind'), kind: 'status', phone: 'chip', value: (l) => ({ label: t(...KIND_WORDS[l.kind]), tone: KIND_TONE[l.kind] }) },
         { key: 'text', label: t('ما حدث', 'What happened'), kind: 'text', phone: 'fact', render: (l) => <span className="pm-standard__text">{l.text}</span> },
-        { key: 'by', label: t('بواسطة', 'By'), kind: 'text', phone: 'fact', render: (l) => <span className="pm-repairs-log__one-line">{l.by}</span> },
+        { key: 'by', label: t('بواسطة', 'By'), kind: 'text', phone: 'fact', render: (l) => <span className="pm-repairs-log__one-line pm-repairs-log__by" title={l.by}>{l.by}</span> },
       ]} />
     </ScreenState>
   </PmCard>;

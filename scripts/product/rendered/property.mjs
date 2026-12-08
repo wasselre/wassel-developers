@@ -976,7 +976,7 @@ async function checkPmRentLists(page,origin,width,lang){
  * lease, unit, tenant, paid, left and day; a finance manager records «يبقى للمالك» with a note once and the row leaves; a
  * person without pm.finance.manage is told who decides and offered no decision. */
 async function checkPmRentRefunds(page,origin,width,lang){
- const t=(en,ar)=>lang==='ar'?ar:en,label='pm-rent-refund-'+width+'-'+lang,overlay=()=>page.locator('.standard-overlay__surface:visible'),view=()=>page.getByRole('tab',{name:new RegExp(t('Refund review','مراجعة الاسترداد'))}).filter({visible:true});
+ const t=(en,ar)=>lang==='ar'?ar:en,label='pm-rent-refund-'+width+'-'+lang,overlay=()=>page.locator('.standard-overlay__surface:visible'),view=()=>page.getByRole('tab',{name:new RegExp(t('Refunds','الاسترداد'))}).filter({visible:true});
  await open(page,origin,width,'?screen=rent&refunds=1&lang='+lang);await page.locator('[data-standard-row="rent-lease-1"]').waitFor();
  await view().click();await page.locator('[data-standard-row="refund-due-1"]').waitFor();
  const row=page.locator('[data-standard-row="refund-due-1"]'),text=await row.textContent();

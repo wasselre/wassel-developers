@@ -3,7 +3,7 @@ import { SPACE_LIMITS, SPACE_MEASURES, compareSpace, loweredSpace, raisedSince, 
 
 const passing = () => ({
   'frame-px': 150, 'section-rows': 1, 'current-hidden': 0, 'content-share': 72, 'row-off-px': 0, 'head-off-px': 0,
-  'alone-rows': 0, 'header-main': 1, 'header-secondary': 1, 'header-menus': 1, 'title-tags': 2,
+  'alone-rows': 0, 'hole-px': 16, 'header-main': 1, 'header-secondary': 1, 'header-menus': 1, 'title-tags': 2,
 });
 
 describe('P13 space limits', () => {
@@ -20,12 +20,16 @@ describe('P13 space limits', () => {
     expect(SPACE_LIMITS['content-share'].min).toBe(60);
     expect(SPACE_LIMITS['section-rows'].max).toBe(1);
     expect(SPACE_LIMITS['title-tags'].max).toBe(3);
+    // The board's own packing leaves at most its 16 px gap and 8 px more under a card (pmBoardPack.ts).
+    expect(SPACE_LIMITS['hole-px'].max).toBe(24);
   });
 
   it('treats a measure the page does not have as kept', () => {
     expect(withinLimit('row-off-px', null)).toBe(true);
     expect(withinLimit('content-share', 59.9)).toBe(false);
     expect(withinLimit('frame-px', 171)).toBe(false);
+    expect(withinLimit('hole-px', 24)).toBe(true);
+    expect(withinLimit('hole-px', 25)).toBe(false);
   });
 });
 

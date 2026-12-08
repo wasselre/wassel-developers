@@ -18,7 +18,14 @@
  *                     the buttons on the title's row: at most one main, one other and one actions menu; Back, Close,
  *                     refresh and the title's ⓘ (P13.S7.1, part of the title) are not counted (P13.S1.2);
  *   title-tags        status tags between the title and the content: at most 3 (P13.S1.1);
- *   empty-menus       «إجراءات أخرى» menus on the first screen that open with no action: 0 (P13.S1.8).
+ *   empty-menus       «إجراءات أخرى» menus on the first screen that open with no action: 0 (P13.S1.8);
+ *   hole-px           the tallest empty area under a box while a box beside it goes on and more content follows below
+ *                     it (a short card beside a tall one before a full-width card, RV-QC-BOARD-1): at most 24, the
+ *                     board's 16 px gap and the 8 px its packing allows (pmBoardPack.ts); over the whole page, not
+ *                     only the first screen. A column that simply ends is not a hole, nor is a line of text in the gap.
+ * It measures the same way each workspace's representative page (REPRESENTATIVES), in that workspace's own preview: one
+ * drawing its real section bar is placed as if under the app's 56 px top bar; one drawing the page alone, as if its
+ * header began 8 px under the section bar (56 + 40 + 8 = 104), as shell.mjs's real frames are read.
  * Page content is a box the page draws: an element below the header, at least 56 × 160 px, with a border on three
  * sides, its own background or a shadow (a card, a figure box, a stage strip), and every list's controls, data list
  * and table. Alerts, view switches and form fields are never content.
@@ -121,6 +128,31 @@ function baselineOnMain() {
   }
 }
 
+/**
+ * Each workspace's representative (scripts/product/screen-map.mjs WORKSPACES, besides Property management, measured
+ * above, and GENERAL, home): the page its representative check opens first, in that check's preview. Settings and
+ * access is not here: its preview draws settings sections with no page title, so there is no page header to measure
+ * from. (The older workspace previews, hr-preview.html and the like, draw the section bar but also preview-only rows
+ * and refusals, so they are not measured here; shell.mjs reads their frames.)
+ */
+const REPRESENTATIVES = [
+  { key: 'hr/my-hr', url: '/design-standard-hr-preview.html' },
+  { key: 'finance/today', url: '/design-standard-finance-preview.html?screen=today' },
+  { key: 'finance/bills', url: '/design-standard-finance-preview.html?screen=bills' },
+  { key: 'procurement/requests', url: '/design-standard-procurement-preview.html' },
+  { key: 'legal/review', url: '/design-standard-legal-preview.html' },
+  { key: 'sales/mywork', url: '/design-standard-mywork-preview.html' },
+  { key: 'marketing/home', url: '/marketing-workspace-preview.html' },
+  { key: 'chats/list', url: '/design-standard-chats-preview.html' },
+  { key: 'financing/calculator', url: '/design-standard-financing-preview.html' },
+  { key: 'inventory/projects', url: '/design-standard-inventory-preview.html' },
+  { key: 'calling/connection', url: '/calling-onboarding-preview.html' },
+  { key: 'files/library', url: '/design-standard-files-preview.html?view=page' },
+  { key: 'website/site', url: '/design-standard-website-preview.html' },
+  { key: 'setup/start', url: '/design-standard-setup-preview.html' },
+  { key: 'home/home', url: '/design-standard-home-preview.html' },
+];
+
 /** What some pages need opened before they are measured: the page as the person sees it after one click. */
 const OPEN = {
   // The new lease is a task opened from Leasing's «إنشاء عقد».
@@ -132,7 +164,7 @@ const OPEN = {
 
 /** Runs in the page: true once a title shows and nothing is loading. */
 function ready() {
-  const main = document.querySelector('main');
+  const main = document.querySelector('main') ?? document.body;
   const title = main && [...main.querySelectorAll('h1')].find((h1) => h1.getBoundingClientRect().height > 0);
   return !!title && !main.querySelector('[aria-busy="true"], .standard-loading') && document.fonts.status === 'loaded';
 }
@@ -142,7 +174,8 @@ function ready() {
  * the description at the top of this file.
  */
 function measure({ width, height }) {
-  const main = document.querySelector('main');
+  // A workspace preview drawing the page alone has no <main>: the page is then under the body.
+  const main = document.querySelector('main') ?? document.body;
   const shown = (element) => {
     if (element.closest('[data-space-ignore], [aria-hidden="true"]')) return false;
     const box = element.getBoundingClientRect();
@@ -164,7 +197,8 @@ function measure({ width, height }) {
     page = title;
     while (page.parentElement && page.parentElement !== main && !page.parentElement.querySelector(':scope > .shell-tabs')) page = page.parentElement;
   }
-  const column = rect(page);
+  // A wrapper drawn as `display: contents` (the task boundary) has no box of its own: the page's column is then main's.
+  const column = rect(page).width > 2 && rect(page).height > 2 ? rect(page) : rect(main);
   const row = title.closest('.standard-page-top__row, .standard-task-page__header') ?? title;
   const band = { top: Math.min(rect(row).top, rect(title).top), bottom: Math.max(rect(row).bottom, rect(title).bottom) };
 
@@ -260,9 +294,50 @@ function measure({ width, height }) {
   const alone = rows.filter((line) => line.items.length === 1 && !line.items[0].atom.matches(FIELDS));
 
   const describe = (element) => `${element.tagName.toLowerCase()}${element.getAttribute('role') ? `[role=${element.getAttribute('role')}]` : ''} «${label(element)}»`;
+
+  // Where the app's frame would put this page: under the app's own top bar as drawn, else under the 56 px top bar above
+  // a section bar the preview draws, else with its header 8 px under that bar (56 + 40 + 8).
+  const appBar = [...document.querySelectorAll('.shell-bar')].find(shown);
+  const header = title.closest('.standard-page-top, .standard-task-page__header') ?? row;
+  const offset = appBar ? 0 : bar ? 56 - rect(bar).top : 104 - Math.min(rect(header).top, band.top);
+
+  // Holes: under a box, before the next box below it, an empty area while a box beside it goes on (RV-QC-BOARD-1).
+  // Boxes are compared with the boxes sharing their nearest enclosing box (cards of one board, of one page).
+  const allBoxes = [...candidates];
+  const parentBox = (element) => { for (let at = element.parentElement; at && at !== page; at = at.parentElement) if (candidates.has(at)) return at; return page; };
+  const groups = new Map();
+  for (const box of allBoxes) { const parent = parentBox(box); if (!groups.has(parent)) groups.set(parent, []); groups.get(parent).push(box); }
+  const overlapX = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left);
+  // What a person sees in a gap: text, pictures and controls (a quiet «لا توجد …» line is not empty space).
+  const inks = [...page.querySelectorAll('*')].filter((element) => shown(element) && !candidates.has(element)
+    && ([...element.childNodes].some((node) => node.nodeType === 3 && node.textContent.trim()) || element.matches('img, svg, input, button, select, textarea, canvas, hr')))
+    .map(rect);
+  let hole = 0, holeAt = '';
+  for (const [, members] of groups) {
+    if (members.length < 3) continue;
+    for (const box of members) {
+      const b = rect(box);
+      const below = members.filter((other) => other !== box && rect(other).top >= b.bottom - 1 && overlapX(rect(other), b) > 8);
+      if (!below.length) continue;
+      const next = Math.min(...below.map((other) => rect(other).top));
+      // The empty runs between the box and the next one below, around any text in the gap.
+      const left = b.left + 8, right = b.right - 8;
+      const taken = inks.filter((ink) => ink.right > left && ink.left < right && ink.bottom > b.bottom && ink.top < next)
+        .map((ink) => [Math.max(ink.top, b.bottom), Math.min(ink.bottom, next)]).sort((x, y) => x[0] - y[0]);
+      let from = b.bottom, longest = 0, longestTop = b.bottom;
+      for (const [top, bottom] of [...taken, [next, next]]) {
+        if (top - from > longest) { longest = top - from; longestTop = from; }
+        from = Math.max(from, bottom);
+      }
+      // Only a hole while a box beside it goes on into that run.
+      const beside = members.some((other) => other !== box && overlapX(rect(other), b) <= 8 && rect(other).top < longestTop + 1 && rect(other).bottom > longestTop + 1);
+      if (beside && longest > hole) { hole = longest; holeAt = `${Math.round(longest)} px under ${describe(box)} (${Math.round(b.width)} × ${Math.round(b.height)}), before ${describe(below.sort((x, y) => rect(x).top - rect(y).top)[0])}`; }
+    }
+  }
+
   return {
     values: {
-      'frame-px': Math.round(frame),
+      'frame-px': Math.round(frame + offset),
       'section-rows': sectionRows,
       'current-hidden': currentHidden,
       'content-share': share,
@@ -273,6 +348,7 @@ function measure({ width, height }) {
       'header-secondary': others.length,
       'header-menus': menus.length,
       'title-tags': tags.length,
+      'hole-px': Math.round(hole),
     },
     details: {
       'frame-px': onScreen.length ? `content starts at ${describe(onScreen.sort((a, b) => rect(a).top - rect(b).top)[0])}` : 'no content box on the first screen',
@@ -281,6 +357,7 @@ function measure({ width, height }) {
       'header-secondary': others.map(describe).join('; '),
       'header-menus': menus.map(describe).join('; '),
       'title-tags': tags.map(describe).join('; '),
+      'hole-px': holeAt,
     },
     menus: [...page.querySelectorAll('.standard-actions-menu__trigger')].filter((button) => shown(button) && rect(button).top < height).length,
   };
@@ -307,7 +384,7 @@ async function emptyMenus(page, count) {
  */
 const SAMPLE = `<!doctype html><html dir="rtl" lang="ar"><body style="margin:0;font:16px sans-serif;background:#fff">
 <main style="display:block;padding:0 24px">
-  <div style="height:64px">top bar</div>
+  <div class="shell-bar" style="height:64px">top bar</div>
   <div class="workspace">
     <div class="shell-tabs" style="width:520px">${Array.from({ length: 6 }, (_, i) => `<a class="shell-tabs__tab" style="display:inline-block;width:120px;height:40px">${i}</a>`).join('')}</div>
     <section style="width:900px">
@@ -323,12 +400,18 @@ const SAMPLE = `<!doctype html><html dir="rtl" lang="ar"><body style="margin:0;f
       <div style="border:1px solid #888;height:300px"><table style="width:100%;border-collapse:collapse">
         <thead><tr style="height:57px"><th>رأس</th></tr></thead><tbody><tr style="height:30px"><td>صف</td></tr><tr style="height:60px"><td>صف</td></tr></tbody>
       </table></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px">
+        <div style="border:1px solid #888;height:100px"></div><div style="border:1px solid #888;height:200px"></div>
+        <div style="grid-column:1/-1;border:1px solid #888;height:80px"></div>
+      </div>
     </section>
   </div>
 </main></body></html>`;
 const SAMPLE_EXPECTED = {
   'section-rows': 2, 'current-hidden': 0, 'row-off-px': 26, 'head-off-px': 13, 'alone-rows': 2,
   'header-main': 2, 'header-secondary': 1, 'header-menus': 1, 'title-tags': 4, 'empty-menus': 1,
+  // The short card's 100 px under the tall one's 200, plus the 16 px gap, before the full-width card.
+  'hole-px': 116,
 };
 
 async function selfTest(browser) {
@@ -348,7 +431,8 @@ async function selfTest(browser) {
   }
 }
 
-async function measurePage(browser, origin, id) {
+/** target: { key, url, pm } — a PM page of the use-of-space preview (pm: its id) or a workspace's representative. */
+async function measurePage(browser, origin, { key: id, url, pm }) {
   const { context, page } = await openSteadyPage(browser, { viewport: { width: WIDTH, height: HEIGHT } });
   const errors = [];
   const outside = [];
@@ -356,14 +440,18 @@ async function measurePage(browser, origin, id) {
   page.on('request', (request) => {
     const target = new URL(request.url());
     if (!['http:', 'https:'].includes(target.protocol)) return;
+    // Vite serving a source module (a preview importing api/_lib code) is not a call to the server.
+    if (target.origin === origin && request.resourceType() === 'script') return;
     if (target.origin !== origin || target.pathname.startsWith('/api/') || target.pathname.startsWith('/rest/')) outside.push(request.url());
   });
   try {
-    await page.goto(`${origin}${previewPath}?page=${encodeURIComponent(id)}`, { waitUntil: 'networkidle' });
-    const served = await page.evaluate(() => window.spacePreview?.page);
-    if (served !== id) throw new Error(`the preview opened ${served} instead`);
+    await page.goto(`${origin}${url}`, { waitUntil: 'networkidle' });
+    if (pm) {
+      const served = await page.evaluate(() => window.spacePreview?.page);
+      if (served !== pm) throw new Error(`the preview opened ${served} instead`);
+    }
     await page.waitForFunction(ready, null, { timeout: 60000 });
-    if (OPEN[id]) await OPEN[id](page);
+    if (pm && OPEN[pm]) await OPEN[pm](page);
     await page.waitForFunction(ready, null, { timeout: 60000 });
     await settle(page, id);
     // Measured twice, a moment apart: a page still moving is not measured.
@@ -421,17 +509,23 @@ async function main() {
     const { context, page } = await openSteadyPage(browser, { viewport: { width: WIDTH, height: HEIGHT } });
     await page.goto(`${server.origin}${previewPath}`, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => Array.isArray(window.spacePreview?.pages), null, { timeout: 60000 });
-    const pages = await page.evaluate(() => window.spacePreview.pages);
+    const pmPages = await page.evaluate(() => window.spacePreview.pages);
     await context.close();
-    const unknown = only.filter((id) => !pages.includes(id));
-    if (unknown.length) throw new Error(`--pages names pages the preview does not have: ${unknown.join(', ')}`);
-    for (const id of only.length ? only : pages) {
+    const targets = [
+      ...pmPages.map((id) => ({ key: `pm/${id}`, url: `${previewPath}?page=${encodeURIComponent(id)}`, pm: id })),
+      ...REPRESENTATIVES,
+    ];
+    // --pages takes a PM page by its id (today) or any page by its key (pm/today, hr/people).
+    const named = only.map((name) => (name.includes('/') ? name : `pm/${name}`));
+    const unknown = named.filter((key) => !targets.some((target) => target.key === key));
+    if (unknown.length) throw new Error(`--pages names pages the check does not have: ${unknown.join(', ')}`);
+    for (const target of named.length ? targets.filter((candidate) => named.includes(candidate.key)) : targets) {
       try {
-        const result = await measurePage(browser, server.origin, id);
-        current[`pm/${id}`] = result.values;
-        details[`pm/${id}`] = result.details;
+        const result = await measurePage(browser, server.origin, target);
+        current[target.key] = result.values;
+        details[target.key] = result.details;
       } catch (error) {
-        problems.push(`pm/${id}: ${error.message}`);
+        problems.push(`${target.key}: ${error.message}`);
       }
     }
   } finally {

@@ -140,11 +140,13 @@ const refused: string[] = [];
 const missing = new Set<string>();
 /** Properties read from any object by promises, React and JSON, never a sample-data call. */
 const NOT_CALLS = new Set(['then', 'toJSON', '$$typeof', 'constructor', 'prototype', 'displayName']);
+/** Optional calls a page tries first and does without (papersDesign.tsx works a papers page out from the list). */
+const OPTIONAL_CALLS = new Set(['papers.page']);
 function noted<T extends object>(name: string, target: T): T {
   return new Proxy(target, {
     get(object, key, receiver) {
       const value = Reflect.get(object, key, receiver);
-      if (value === undefined && typeof key === 'string' && !NOT_CALLS.has(key)) missing.add(`${name}.${key}`);
+      if (value === undefined && typeof key === 'string' && !NOT_CALLS.has(key) && !OPTIONAL_CALLS.has(`${name}.${key}`)) missing.add(`${name}.${key}`);
       if (typeof value !== 'function') return value;
       return (...args: unknown[]) => {
         try {
@@ -168,6 +170,7 @@ const leaseUnits = [
 ];
 const leasePages: LeasePagesApi = noted('lease', {
   schedule: notHere, tenantPage: notHere, ownerPage: notHere, requestPrefill: notHere, requestFromUnit: notHere, createLease: notHere,
+  rentCeilingRule: notHere, saveRentCeiling: notHere, leaseRentCeiling: notHere,
   createOptions: async ({ building }) => ({
     buildings: [{ id: 'b1', name: 'برج تجريبي', name_en: 'Sample tower', district: 'حي تجريبي', units: 4, available: 2, soon: 0 }],
     next_tenant_days: 90, unbuilt: 0, units: building === 'b1' ? leaseUnits : [], unit: null,

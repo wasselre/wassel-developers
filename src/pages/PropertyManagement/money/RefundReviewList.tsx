@@ -40,7 +40,7 @@ export function RefundReviews({ rows, canDecide, leaseHref, onDecided }: {
     { key: 'tenant', label: t('المستأجر', 'Tenant'), kind: 'text', phone: 'fact', value: (r) => r.tenant },
     { key: 'paid', label: t('المدفوع (ريال)', 'Paid (SAR)'), kind: 'money', phone: 'number', value: (r) => r.paid, render: (r) => <Num>{number(r.paid)}</Num> },
     { key: 'left', label: t('المتبقي (ريال)', 'Left (SAR)'), kind: 'money', phone: 'fact', value: (r) => r.left, render: (r) => <Num>{number(r.left)}</Num> },
-    { key: 'flagged_at', label: t('منذ', 'Flagged'), kind: 'date', phone: 'fact', value: (r) => r.flagged_at, render: (r) => (r.flagged_at ? pmDay(r.flagged_at, language) : '—') },
+    { key: 'flagged_at', label: t('منذ', 'Flagged on'), kind: 'date', phone: 'fact', value: (r) => r.flagged_at, render: (r) => (r.flagged_at ? pmDay(r.flagged_at, language) : '—') },
   ];
   return <>
     {/* What this list is and that nothing is refunded automatically stays visible (P13.S7.4); who decides, said once (W7). */}

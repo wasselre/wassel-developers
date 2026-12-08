@@ -67,14 +67,16 @@
 /* A setting's own button keeps its width beside the note instead of stretching across the card. */
 .pm-settings .pm-standard__form > .standard-button-wrap, .pm-settings .pm-standard__form > .standard-button { justify-self:start; }
 .pm-settings__list { list-style:none; margin:0; padding:0; display:grid; min-width:0; }
-.pm-settings__item { display:flex; align-items:center; justify-content:space-between; gap:var(--standard-space-12); min-height:56px; padding-block:var(--standard-space-8); min-width:0; }
+.pm-settings__item { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--standard-space-8) var(--standard-space-12); min-height:56px; padding-block:var(--standard-space-8); min-width:0; }
+/* The text takes the room; the row's button keeps its whole label inside its shape and, when both do not fit on one
+   line, moves under the text instead of shrinking (RV-P13-1, OWNER-UI-RULES 8). */
+.pm-settings__item > .pm-settings__item-text { flex:1 1 14rem; }
+.pm-settings__item > .standard-button-wrap { flex:0 0 auto; }
+.pm-settings__item .standard-button { white-space:nowrap; }
 .pm-settings__item + .pm-settings__item { border-top:1px solid var(--standard-border-20); }
 .pm-settings__item-text { display:grid; gap:var(--standard-space-4); min-width:0; }
 .pm-settings__item-text h3 { margin:0; font-size:var(--standard-text-16); color:var(--standard-shade); }
 .pm-settings__version { color:var(--standard-earth); font-size:var(--standard-text-14); font-weight:400; white-space:nowrap; }
-@container pm-settings (max-width: 520px) {
-  .pm-settings__item { flex-wrap:wrap; }
-}
 
 /* A list's search and its one picker share a row (P13.S5.6). */
 .pm-places__controls { display:flex; flex-wrap:wrap; align-items:flex-end; gap:var(--standard-space-8) var(--standard-space-12); min-width:0; }
@@ -114,10 +116,18 @@
    its values need and the record column keeps 8rem, as the approved Today mockup narrows its columns instead of scrolling. */
 /* Settings' full-width tables (earlier imports has seven columns) take the same rule, so none scrolls sideways inside
    its card beside the app's side menu (UI-P13P-05). */
+/* A record's MAIN column takes it too: beside the app's side menu at 1366 the agreement's MAIN is about 670 px, and its
+   four-column terms table in English needs no sideways scroll there (PM width check, 8 Dec). */
 .pm-today .standard-data-list__table th, .pm-today .standard-data-list__table td,
-.pm-settings .standard-data-list__table th, .pm-settings .standard-data-list__table td { min-width:0; }
-.pm-today .standard-data-list__table .standard-data-list__identifying,
-.pm-settings .standard-data-list__table .standard-data-list__identifying { min-width:8rem; }
+.pm-settings .standard-data-list__table th, .pm-settings .standard-data-list__table td,
+.pm-record__col .standard-data-list__table th, .pm-record__col .standard-data-list__table td { min-width:0; }
+.pm-settings .standard-data-list__table .standard-data-list__identifying,
+.pm-record__col .standard-data-list__table .standard-data-list__identifying { min-width:8rem; }
+/* Today's board (also the Agreements place's) is denser still, so its widest table, the eight-column Contract requests
+   list in English, fits whole in the 972 px board beside the app's side menu at 1366 instead of reaching past the
+   board (PM width check, 8 Dec): the record column keeps 6rem and each cell 8 px at each side. Nothing is dropped. */
+.pm-today .standard-data-list__table .standard-data-list__identifying { min-width:6rem; }
+.pm-today .standard-data-list__table th, .pm-today .standard-data-list__table td { padding-inline:var(--standard-space-8); }
 /* A date and time stays on one line in a list (the papers card's «أضيف»). */
 .pm-places__nowrap { white-space:nowrap; }
 /* The papers card keeps each paper on one line (UI-P13P-05): a long file name ends with «…» (the button still carries

@@ -258,29 +258,36 @@ function UnitList({ list, view, data, status, failed, loading, fallbackHref, ref
   </div>;
 
   const rows: UnitRow[] = (data?.units ?? []).map((u) => ({ id: u.id, name: u.label, unit: u }));
-  const context = (u: Unit) => [u.building ? buildingName(u.building as Row, isAr) : '', u.project?.name, u.owners.map((o) => o.name).join(isAr ? '، ' : ', ')].filter(Boolean).join(' · ');
+  // On a phone the line under the name is the building alone; the project and owners are on the opened unit (P13.S9.4).
+  const context = (u: Unit) => (narrow ? [u.building ? buildingName(u.building as Row, isAr) : '']
+    : [u.building ? buildingName(u.building as Row, isAr) : '', u.project?.name, u.owners.map((o) => o.name).join(isAr ? '، ' : ', ')]).filter(Boolean).join(' · ');
+  // A phone card's state: the lease and readiness; marketing shows on the opened unit and in the «التسويق» filter.
+  const phoneStates = (u: Unit) => [word(DIMENSIONS.lease_state, u.lease_state, isAr), word(DIMENSIONS.readiness, u.readiness, isAr)].join(' · ');
   const managerText = (u: Unit) => (u.manager ? personName(u.manager, isAr) : t('بلا مسؤول', 'No manager'));
   const columns: DataColumn<UnitRow>[] = [
     { key: 'name', label: t('الوحدة', 'Unit'), kind: 'text', primary: true, phone: 'title', value: (r) => r.name,
-      render: (r) => <span className="pm-props__unit-cell">
+      // On a phone the building sits on the name's line, so a card is name, then state and reason (P13.S9.4).
+      render: (r) => <span className={narrow ? 'pm-props__unit-cell pm-props__unit-cell--one-line' : 'pm-props__unit-cell'}>
         <span className="pm-props__unit-name"><bdi>{r.name}</bdi></span>
         {context(r.unit) && <span className="pm-props__unit-context"><bdi>{context(r.unit)}</bdi></span>}
       </span> },
     { key: 'occupancy', label: t('الإشغال', 'Occupancy'), kind: 'status', phone: 'chip', value: (r) => word(DIMENSIONS.occupancy, r.unit.occupancy, isAr), render: (r) => <StateChip dimension="occupancy" code={r.unit.occupancy} prefix={narrow ? t('الإشغال', 'Occupancy') : undefined} /> },
-    { key: 'lease', label: t('العقد', 'Lease'), kind: 'status', phone: 'fact', value: (r) => word(DIMENSIONS.lease_state, r.unit.lease_state, isAr), render: (r) => <StateChip dimension="lease_state" code={r.unit.lease_state} /> },
-    // RV-QC-PC-2: on a phone, readiness and marketing are one fact, so a card stays within three lines (P13.S9.4);
-    // the manager is on the opened unit.
-    ...(narrow ? [{ key: 'ready_marketing', label: t('الجاهزية والتسويق', 'Readiness and marketing'), kind: 'text' as const, phone: 'fact' as const,
-      value: (r: UnitRow) => `${word(DIMENSIONS.readiness, r.unit.readiness, isAr)} · ${word(DIMENSIONS.marketing, r.unit.marketing, isAr)}`,
-      render: (r: UnitRow) => <span>{word(DIMENSIONS.readiness, r.unit.readiness, isAr)} · {word(DIMENSIONS.marketing, r.unit.marketing, isAr)}</span> }] : []),
+    { key: 'lease', label: t('العقد', 'Lease'), kind: 'status', phone: narrow ? false : 'fact', value: (r) => word(DIMENSIONS.lease_state, r.unit.lease_state, isAr), render: (r) => <StateChip dimension="lease_state" code={r.unit.lease_state} /> },
+    // RV-QC-PC-2 / UI-SP-02: on a phone, lease and readiness are one fact with no label (its words say what
+    // they are), so a card stays within three lines (P13.S9.4); the manager is on the opened unit.
+    ...(narrow ? [{ key: 'states', label: '', kind: 'text' as const, phone: 'fact' as const,
+      value: (r: UnitRow) => phoneStates(r.unit), render: (r: UnitRow) => <span>{phoneStates(r.unit)}</span> }] : []),
     { key: 'readiness', label: t('الجاهزية', 'Readiness'), kind: 'status', phone: narrow ? false : 'fact', value: (r) => word(DIMENSIONS.readiness, r.unit.readiness, isAr), render: (r) => <StateChip dimension="readiness" code={r.unit.readiness} /> },
-    { key: 'marketing', label: t('التسويق', 'Marketing'), kind: 'status', phone: narrow ? false : 'fact', value: (r) => word(DIMENSIONS.marketing, r.unit.marketing, isAr), render: (r) => <StateChip dimension="marketing" code={r.unit.marketing} /> },
+    { key: 'marketing', label: t('التسويق', 'Marketing'), kind: 'status', phone: false, value: (r) => word(DIMENSIONS.marketing, r.unit.marketing, isAr), render: (r) => <StateChip dimension="marketing" code={r.unit.marketing} /> },
     ...(narrow ? [] : [{ key: 'manager', label: t('المسؤول', 'Manager'), kind: 'text' as const, phone: false as const, value: (r: UnitRow) => managerText(r.unit), render: (r: UnitRow) => <span>{managerText(r.unit)}</span> }]),
   ];
   // L1.3: a unit with something open (no owner, a move-out, an open repair…) comes first, with the reason.
   const lateReason = (r: UnitRow) => {
-    const alerts = r.unit.alerts.filter((a) => a !== 'no_manager');
-    return alerts.length ? alerts.map((a) => word(ALERTS, a, isAr)).join(' · ') : undefined;
+    // RV-DC-1: on a phone the occupancy chip already says «غير معروف», so the reason line does not say it again.
+    const alerts = r.unit.alerts.filter((a) => a !== 'no_manager' && !(narrow && a === 'occupancy_unknown'));
+    if (!alerts.length) return undefined;
+    // On a phone the first reason and a count of the rest (P13.S9.4); all of them show on the opened unit.
+    return narrow && alerts.length > 1 ? `${word(ALERTS, alerts[0], isAr)} · +${alerts.length - 1}` : alerts.map((a) => word(ALERTS, a, isAr)).join(' · ');
   };
 
   // S1: with no units at all, the empty state's own «إضافة وحدة» is the one main button.

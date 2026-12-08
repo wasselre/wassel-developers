@@ -337,19 +337,23 @@ export function MatchList({ matches, reason, setReason }: { matches: PropertyMat
 }
 
 /** A unit nobody would be in charge of: who will see it, named before it is saved. */
-export function NoManagerNotice({ viewers, confirmed, setConfirmed }: { viewers: UnitViewers; confirmed: boolean; setConfirmed: (v: boolean) => void }) {
+export function NoManagerNotice({ viewers, confirmed, setConfirmed, units }: { viewers: UnitViewers; confirmed: boolean; setConfirmed: (v: boolean) => void;
+  /** A new building's units (BuildingSetup): the wording speaks of the building and its units. */
+  units?: number }) {
   const isAr = useIsAr();
   const t = useT();
+  const many = units !== undefined;
   const names = viewers.people.map((p) => `${personName(p, isAr)}${p.system_owner ? t(' (مالك النظام)', ' (system owner)') : ''}`);
   return <Warn role="status">
-    <strong className="pm-props__warn-title">{t('لا أحد مسؤول عن هذه الوحدة.', 'Nobody is in charge of this unit.')}</strong>
+    <strong className="pm-props__warn-title">{many ? t(`لا أحد مسؤول عن هذا المبنى ووحداته (${units}).`, `Nobody is in charge of this building and its ${units} unit(s).`) : t('لا أحد مسؤول عن هذه الوحدة.', 'Nobody is in charge of this unit.')}</strong>
     {viewers.everyone
-      ? <p>{t('سيراها كل من في مساحة العمل هذه، لأن دورها الافتراضي يعرض كل الوحدات.', 'Everyone in this workspace will see it: its default role shows every unit.')}</p>
-      : <><p>{t('لن يراها إلا من يرى كل الوحدات:', 'Only the people who see every unit will see it:')}</p>
+      ? <p>{many ? t('سيراها كل من في مساحة العمل هذه، لأن دورها الافتراضي يعرض كل الوحدات.', 'Everyone in this workspace will see them: its default role shows every unit.') : t('سيراها كل من في مساحة العمل هذه، لأن دورها الافتراضي يعرض كل الوحدات.', 'Everyone in this workspace will see it: its default role shows every unit.')}</p>
+      : <><p>{t('لن يراها إلا من يرى كل الوحدات:', many ? 'Only the people who see every unit will see them:' : 'Only the people who see every unit will see it:')}</p>
         <p className="pm-props__strong">{names.length ? names.join(isAr ? '، ' : ', ') : t('لا أحد', 'Nobody')}</p></>}
-    {!viewers.you_see && !viewers.everyone && <p className="pm-props__strong">{t('ولن تراها أنت بعد حفظها.', 'You will not see it yourself once it is saved.')}</p>}
-    <p>{t('اختر مسؤولاً أو مبنى له مسؤول، أو احفظها هكذا ثم عيّن مسؤولها من الوحدة.', 'Choose a manager or a building with one, or save it as it is and set its manager from the unit later.')}</p>
-    <Tick label={t('أحفظها بلا مسؤول', 'Save it with nobody in charge')} checked={confirmed} onChange={setConfirmed} />
+    {!viewers.you_see && !viewers.everyone && <p className="pm-props__strong">{t('ولن تراها أنت بعد حفظها.', many ? 'You will not see them yourself once they are saved.' : 'You will not see it yourself once it is saved.')}</p>}
+    <p>{many ? t('اختر المسؤول في قسم «المبنى» أعلاه، أو احفظها هكذا.', 'Choose the manager in the Building part above, or save them as they are.')
+      : t('اختر مسؤولاً أو مبنى له مسؤول، أو احفظها هكذا ثم عيّن مسؤولها من الوحدة.', 'Choose a manager or a building with one, or save it as it is and set its manager from the unit later.')}</p>
+    <Tick label={many ? t('أحفظها بلا مسؤول', 'Save them with nobody in charge') : t('أحفظها بلا مسؤول', 'Save it with nobody in charge')} checked={confirmed} onChange={setConfirmed} />
   </Warn>;
 }
 
@@ -458,6 +462,11 @@ export function MoneyChange({ action, details }: { action: unknown; details: unk
 
 /** A building's or a unit's change history, newest first (app_pm_history). Also used by «الأشخاص». `version` reads it
  *  again when the record changes while it is open. */
+/** History words for actions only this section writes (labels.ts is shared; RV-3). */
+const LOCAL_HISTORY: Record<string, [string, string]> = {
+  building_set_up: ['أُضيف المبنى مع وحداته ومالكه واتفاقيته', 'Building added with its units, owner and agreement'],
+};
+
 export function HistoryList({ entity, id, version }: { entity: string; id: string; version?: number | string }) {
   const isAr = useIsAr();
   const t = useT();
@@ -468,7 +477,7 @@ export function HistoryList({ entity, id, version }: { entity: string; id: strin
   return <ol className="pm-props__history">
     {data.map((h) => <li key={String(h.id)}>
       <Num className="pm-props__history-when">{momentWords(h.at, isAr)}</Num>
-      <span><strong>{historyWord(String(h.action), isAr)}</strong> · {personName(h.actor as Person | null, isAr) || text(h.source)}
+      <span><strong>{LOCAL_HISTORY[String(h.action)]?.[isAr ? 0 : 1] ?? historyWord(String(h.action), isAr)}</strong> · {personName(h.actor as Person | null, isAr) || text(h.source)}
         {h.reason ? <> · <bdi>{storedText(text(h.reason), isAr)}</bdi></> : null}
         <MoneyChange action={h.action} details={h.details} />
         {changedFields(h.details).length > 0 && <span className="pm-props__history-fields">{t('ما تغيّر', 'What changed')}: {changedFields(h.details).map((f) => word(FIELD_WORDS, f, isAr)).join(isAr ? '، ' : ', ')}</span>}</span>

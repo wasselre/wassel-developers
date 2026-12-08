@@ -2,7 +2,7 @@
    at 1366 with the side menu open), one per row on a phone. A card marked full takes the whole row. */
 .pm-dashboard__panel { container:pm-dashboard / inline-size; display:grid; grid-template-columns:minmax(0,1fr); gap:var(--standard-space-16); min-width:0; }
 .pm-dashboard__panel > .standard-screen-state > .standard-screen-state__content { display:grid; gap:var(--standard-space-16); min-width:0; }
-.pm-dashboard__grid { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--standard-space-16); align-items:start; min-width:0; }
+.pm-dashboard__grid { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--standard-space-16); align-items:stretch; min-width:0; }
 @container pm-dashboard (min-width: 700px) {
   .pm-dashboard__grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .pm-dashboard__grid > [data-pm-size="full"] { grid-column:1 / -1; }

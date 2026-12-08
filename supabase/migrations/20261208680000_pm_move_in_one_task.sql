@@ -256,7 +256,7 @@ DECLARE ws uuid := app_private.pm_ws(); errs text[] := '{}'; warns text[] := '{}
   ophone text := public.ksa_phone_canon(r->>'owner_phone'); tphone text := public.ksa_phone_canon(r->>'tenant_phone'); oparty uuid; tparty uuid;
   share_ numeric := coalesce(app_private.pm_num(nullif(r->>'owner_share', '')), 100); ls date := app_private.pm_date(r->>'lease_start');
   le date := app_private.pm_date(r->>'lease_end'); rent numeric := app_private.pm_money(r->>'annual_rent'); cyc text := coalesce(nullif(r->>'payment_cycle', ''), 'annual');
-  has_lease boolean := coalesce(nullif(r->>'tenant_name', ''), nullif(r->>'lease_start', ''), nullif(r->>'annual_rent', '')) IS NOT NULL; occupied_by text;
+  has_lease boolean := coalesce(nullif(r->>'tenant_name', ''), nullif(r->>'lease_start', ''), nullif(r->>'annual_rent', '')) IS NOT NULL; occupied_by text; same_ boolean;
 BEGIN
   IF ref IS NULL AND lbl IS NULL THEN errs := array_append(errs, 'unit_missing'); END IF;
   key_ := coalesce(app_private.pm_text(r->>'key', 200), 'unit:' || lower(coalesce(ref, '') || '|' || coalesce(lbl, '') || '|' || coalesce(r->>'building', '')));
@@ -286,14 +286,19 @@ BEGIN
     IF nullif(r->>'ejar_number', '') IS NULL THEN warns := array_append(warns, 'ejar_number_missing'); END IF;
     IF tphone IS NOT NULL THEN SELECT id INTO tparty FROM public.app_pm_parties WHERE workspace_id = ws AND phone = tphone AND status = 'active'; END IF;
     -- A running lease onto a unit where another tenant is still in is a row error in the preview (BW-MI-2), not a failure of
-    -- the whole file at apply: the move-in guard would refuse it. The same tenant's lease does not block (a renewal, or the row's
-    -- own lease), and a row whose lease an earlier import already made is skipped at apply, so it is not checked (BW-MI-6).
+    -- the whole file at apply: the move-in guard would refuse it. A row whose lease an earlier import already made is skipped at
+    -- apply, so it is not checked (BW-MI-6). The same tenant's lease does not block only where apply also allows it: ended or
+    -- terminated, or its term over before the row starts (a renewal, as the move-in guard). The same tenant's lease still
+    -- running over the row's days is the lease already on file, which apply refuses as lease_overlap: the preview says so for
+    -- that row, naming it (BW-MI-8).
     IF existing IS NOT NULL AND ls IS NOT NULL AND le IS NOT NULL AND ls <= app_private.pm_today() AND le >= app_private.pm_today()
        AND NOT EXISTS (SELECT 1 FROM public.app_pm_source_keys z WHERE z.workspace_id = ws AND z.source = 'import' AND z.key = key_ || ':lease' AND z.entity = 'lease') THEN
-      SELECT z.number INTO occupied_by FROM public.app_pm_leases z WHERE z.pm_unit_id = existing AND z.moved_in_at IS NOT NULL AND z.moved_out_at IS NULL
-         AND NOT (tparty IS NOT NULL AND app_private.pm_tenant_of(z.id) = tparty)
+      SELECT z.number, (tparty IS NOT NULL AND app_private.pm_tenant_of(z.id) = tparty) INTO occupied_by, same_
+        FROM public.app_pm_leases z WHERE z.pm_unit_id = existing AND z.moved_in_at IS NOT NULL AND z.moved_out_at IS NULL
+         AND NOT (tparty IS NOT NULL AND app_private.pm_tenant_of(z.id) = tparty
+                  AND (z.status IN ('ended', 'terminated') OR (z.ends_on IS NOT NULL AND z.ends_on < ls)))
        ORDER BY z.moved_in_at LIMIT 1;
-      IF occupied_by IS NOT NULL THEN errs := array_append(errs, 'unit_occupied'); END IF;
+      IF occupied_by IS NOT NULL THEN errs := array_append(errs, CASE WHEN same_ THEN 'lease_on_file' ELSE 'unit_occupied' END); END IF;
     END IF;
   END IF;
   RETURN jsonb_build_object('index', p_index, 'key', key_, 'errors', to_jsonb(errs), 'warnings', to_jsonb(warns),

@@ -361,9 +361,15 @@ await check('the import preview shows a running lease onto an occupied unit as a
   assert.ok(busy.errors.includes('unit_occupied'), JSON.stringify(busy)); assert.equal(busy.unit.occupied_by, 'L-IN-01');
   const free = await row('mi-row-2', 'Someone Else', '0544899999');
   assert.ok(!free.errors.includes('unit_occupied'), JSON.stringify(free));
-  // The tenant still in is the row's own tenant (a renewal, or the same lease): no error (BW-MI-6).
+  // The tenant still in is the row's own tenant and their lease runs over the row's days: the lease already on file, which apply
+  // refuses as an overlap, so the preview names it on that row (BW-MI-8).
   const same = await row('mi-row-1', 'Tenant In 1', '0544800011');
   assert.ok(!same.errors.includes('unit_occupied'), JSON.stringify(same));
+  assert.ok(same.errors.includes('lease_on_file'), JSON.stringify(same)); assert.equal(same.unit.occupied_by, 'L-IN-01');
+  // The same tenant's renewal, starting after their lease ends: no error.
+  const renewal = await sqlAs(U.boss, `select app_private.pm_import_row($1::jsonb, 1, '{}'::jsonb) as v`, [{ key: 'mi-row-1', unit_label: 'X', tenant_name: 'Tenant In 1',
+    tenant_phone: '0544800011', lease_start: day(365), lease_end: day(700), annual_rent: '50000', payment_cycle: 'annual' }]).then((r) => r[0].v);
+  assert.ok(!renewal.errors.includes('lease_on_file') && !renewal.errors.includes('unit_occupied'), JSON.stringify(renewal));
   // The same file imported again: the row's lease was made by the earlier import and is skipped at apply, so not checked (BW-MI-6).
   await db.query(`insert into app_pm_source_keys(workspace_id, source, key, entity, entity_id) values ($1, 'import', 'mi-row-1:lease', 'lease', $2)`, [ws_, S.l1]);
   const again = await row('mi-row-1', 'Someone Else', '0544899999');

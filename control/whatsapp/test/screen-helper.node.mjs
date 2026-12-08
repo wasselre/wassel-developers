@@ -110,7 +110,8 @@ test('a tap that leaves the robot on the same screen is remembered as a failure'
 
 test('the danger list is never offered and never tapped, whatever the model says', async () => {
   const nodes = [
-    { text: 'Your account needs attention', clickable: false },
+    { text: 'Your account needs attention.', clickable: false },
+    { text: 'Advertise', clickable: false },
     { text: 'Delete account', resourceId: `${W}delete` },
     { text: 'Pay now', resourceId: `${W}pay` },
     { text: 'Log out', resourceId: `${W}logout` },
@@ -243,4 +244,88 @@ test('the model request carries text only (no image) and the fixed system prompt
   assert.equal(typeof request.messages[0].content, 'string', 'one plain text message: no screenshot or file');
   assert.equal(request.messages.length, 1);
   assert.equal(typeof request.system, 'string');
+});
+
+// ---- 8 Dec 2026, after the fake-WhatsApp run with the real model (D:/wassel-dammam/wa-robot-test/sim.mjs) ----
+
+/** A fake model that answers a fixed list of decisions, one per request. */
+function scriptedModel(answers) {
+  const requests = [];
+  return {
+    requests,
+    messages: {
+      async create(request) {
+        requests.push(request);
+        const decision = answers[Math.min(requests.length - 1, answers.length - 1)];
+        return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ value: 'none', ...decision }) }] };
+      },
+    },
+  };
+}
+
+test('a new code screen: the model says the number step reached its goal, then asks the robot to type the code it never sees', async () => {
+  const codeNodes = [{ text: 'Enter the 6-digit code', clickable: false }, { text: 'Code', resourceId: `${W}otp_field` }];
+  const device = createFakeDevice({ start: 'code', screens: {
+    code: { nodes: codeNodes, on: { 'type=123456': 'done' } },
+    done: { nodes: [{ text: 'Restore backup' }, { text: 'Skip' }, { text: 'Restore' }], on: {} },
+  } });
+  const numberModel = scriptedModel([{ action: 'goal_reached', target: -1, reason: 'code screen' }]);
+  const first = await runStep(device, 'enter_number', { phoneE164: '+966551234567' }, { ...fast, screenHelper: createScreenHelper({ client: numberModel }) });
+  assert.equal(first.status, 'done');
+  assert.equal(first.outcome, 'code_requested');
+  const codeModel = scriptedModel([{ action: 'type', target: 0, value: 'code', reason: 'the code field' }]);
+  const second = await runStep(device, 'type_code', { code: '123456' }, { ...fast, screenHelper: createScreenHelper({ client: codeModel }) });
+  assert.equal(second.outcome, 'registered');
+  assert.deepEqual(device.typed, ['123456']);
+  assert.ok(!JSON.stringify(codeModel.requests).includes('123456'), 'the code never reaches the model');
+});
+
+test('the model can only type a value the robot holds for this step, and each value only once', async () => {
+  const nodes = [{ text: 'Enter your PIN', clickable: false }, { text: 'PIN', resourceId: `${W}pin_box` }];
+  const device = createFakeDevice({ start: 's', screens: { s: { nodes, on: {} } } });
+  const model = scriptedModel([{ action: 'type', target: 0, value: 'pin', reason: 'pin' }]);
+  const result = await runStep(device, 'type_code', { code: '123456' }, { ...fast, screenHelper: createScreenHelper({ client: model }) });
+  assert.equal(result.status, 'needs_help');
+  assert.match(result.reason, /model_value_not_held/);
+  assert.equal(device.typed.length, 0);
+  const again = createFakeDevice({ start: 's', screens: { s: { nodes: [{ text: 'Your business name', clickable: false }, { text: 'Name', resourceId: `${W}bn` }], on: {} } } });
+  const twice = scriptedModel([{ action: 'type', target: 0, value: 'business_name', reason: 'name' }]);
+  const result2 = await runStep(again, 'set_profile', { businessName: 'Test' }, { ...fast, screenHelper: createScreenHelper({ client: twice }) });
+  assert.match(result2.reason, /value_already_typed/);
+  assert.deepEqual(again.typed, ['Test'], 'typed once, never twice');
+});
+
+test('a row WhatsApp reports as not clickable is offered as "(row)" and tapped by position', async () => {
+  const nodes = [{ text: 'Choose your language', clickable: false }, { text: 'English', clickable: false }, { text: 'Next', resourceId: `${W}lang_next` }];
+  const choices = candidates(nodes);
+  assert.deepEqual(choices.map((node) => [node.text, Boolean(node.byPosition)]), [['Next', false], ['Choose your language', true], ['English', true]]);
+  assert.match(describeScreen({ step: 'enter_number', nodes, choices }), /2: English \(row\)/);
+  const device = createFakeDevice({ start: 'lang', screens: { lang: { nodes, on: { 'tapAt:English': 'welcome' } }, welcome: { nodes: [{ text: 'Welcome to WhatsApp Business' }, { text: 'Agree and continue', resourceId: `${W}eula_accept` }], on: {} } } });
+  const model = scriptedModel([{ action: 'tap', target: 2, reason: 'English' }, { action: 'hand_over', target: -1, reason: 'stop here' }]);
+  await runStep(device, 'enter_number', { phoneE164: '+966551234567' }, { ...fast, screenHelper: createScreenHelper({ client: model }) });
+  assert.ok(device.actions.includes('tapAt:English'));
+});
+
+test('what the model tried that left the screen unchanged is told to it the next time', async () => {
+  const nodes = [{ text: 'Choose your language', clickable: false }, { text: 'English', clickable: false }, { text: 'Next', resourceId: `${W}lang_next` }];
+  const device = createFakeDevice({ start: 'lang', screens: { lang: { nodes, on: {} } } });
+  const model = scriptedModel([{ action: 'tap', target: 0, reason: 'Next' }, { action: 'hand_over', target: -1, reason: 'stop' }]);
+  await runStep(device, 'enter_number', { phoneE164: '+966551234567' }, { ...fast, screenHelper: createScreenHelper({ client: model }) });
+  assert.match(model.requests[1].messages[0].content, /Already tried on this screen[\s\S]*tap 0: Next/);
+});
+
+test('a known screen whose expected control is missing goes to the model instead of a person', async () => {
+  // The table reads this as Linked devices, but "Link a device" is a plain row, not the recorded button.
+  const nodes = [{ text: 'Linked devices', clickable: false }, { text: 'Link a device', clickable: false }, { text: 'Use WhatsApp on Web, Desktop, or other devices.', clickable: false }];
+  const device = createFakeDevice({ start: 'linked', screens: { linked: { nodes, on: { 'tapAt:Link a device': 'linked' } } } });
+  const model = scriptedModel([{ action: 'tap', target: 1, reason: 'Link a device' }, { action: 'hand_over', target: -1, reason: 'stop' }]);
+  await runStep(device, 'link_device', { getPairingCode: async () => 'ABCD1234' }, { ...fast, screenHelper: createScreenHelper({ client: model }) });
+  assert.ok(model.requests.length >= 1, 'the model was asked');
+  assert.ok(device.actions.includes('tapAt:Link a device'));
+});
+
+test('money words in an id alone do not hide a Close button; on a label they do', () => {
+  assert.equal(isDangerous({ contentDesc: 'Close', resourceId: `${W}boost_close` }), false);
+  assert.equal(isDangerous({ text: 'Boost now', resourceId: `${W}boost_start` }), true);
+  assert.equal(isDangerous({ text: 'Advertise' }), true);
 });

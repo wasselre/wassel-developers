@@ -71,7 +71,7 @@ export async function runStep(device, step, input = {}, {
   let unknown = 0;
   let actions = 0;
   let polls = 0;
-  const state = { typed: false, submitted: false, opened: false, methodChosen: false, category: false, cameraRefused: 0, codeScreen: null };
+  const state = { typed: false, submitted: false, opened: false, methodChosen: false, category: false, cameraRefused: 0, codeScreen: null, helperTyped: new Set(), goal: false };
 
   const read = async () => {
     const screen = await device.readScreen();
@@ -124,31 +124,74 @@ export async function runStep(device, step, input = {}, {
     state.methodChosen = true;
   };
 
+  /**
+   * The screen helper (Layer 2/3) acts on this screen: tap, tap by position, type a held value, back, wait, or
+   * "goal reached" (number step only). Returns true when it acted, false when the helper is off; throws Help when
+   * the model hands over. Used on unknown screens, and on a known screen whose expected control is missing.
+   */
+  // Set once the step starts (inside the try below); read by helperAct when the model asks to type a held value.
+  let phone = null;
+  let code = null;
+  let pin = null;
+  const helperAct = async (screen) => {
+        const decision = await screenHelper.decide({ step, nodes: screen.nodes, previous: trace.slice(0, -1) });
+        if (decision.action === 'tap') {
+          actions += 1;
+          if (decision.selector?.byPosition) {
+            if (typeof device.tapAt !== 'function') throw new Help('unexpected_screen:position_tap_unavailable', 'unknown');
+            await device.tapAt({ text: decision.selector.text });
+          } else await device.tap(decision.selector);
+          await device.wait(settleMs);
+          return true;
+        }
+        if (decision.action === 'goal_reached' && step === 'enter_number') { state.goal = true; return true; }
+        if (decision.action === 'type') {
+          // The model named a value the robot holds for this step; it never sees it. Each value is typed once.
+          if (state.helperTyped.has(decision.value)) throw new Help('unexpected_screen:value_already_typed', 'unknown');
+          state.helperTyped.add(decision.value);
+          let value = null;
+          if (decision.value === 'country_code') value = phone?.countryCode ?? null;
+          else if (decision.value === 'phone_number') value = phone?.national ?? null;
+          else if (decision.value === 'code') value = code;
+          else if (decision.value === 'pin') value = pin;
+          else if (decision.value === 'business_name') value = input.businessName ?? null;
+          else if (decision.value === 'pairing_code' && typeof input.getPairingCode === 'function') {
+            try { value = String(await input.getPairingCode() ?? '').replace(/[^0-9A-Za-z]/g, '').toUpperCase() || null; } catch { value = null; }
+          }
+          if (!value) throw new Help('unexpected_screen:value_unavailable', 'unknown');
+          await type(screen.nodes, decision.selector, value);
+          if (['code', 'pin', 'pairing_code'].includes(decision.value)) state.typed = true;
+          if (decision.value === 'code') state.codeScreen = 'sms';
+          await device.wait(settleMs);
+          return true;
+        }
+        if (decision.action === 'back') { actions += 1; await device.back(); await device.wait(settleMs); return true; }
+        if (decision.action === 'wait') { await device.wait(settleMs); return true; }
+        // The model looked and said a person must decide (or its limit is reached): no more guessing.
+        if (decision.reason !== 'screen_helper_off') throw new Help(`unexpected_screen:${decision.reason}`, screen.name === 'unknown' ? 'unknown' : screen.name);
+        return false;
+  };
   try {
     if (step === 'enter_number' && !state.opened) {
       state.opened = true;
       actions += 1;
       await device.openApp(WA_BUSINESS);
     }
-    let phone = null;
+    phone = null;
     if (step === 'enter_number') {
       phone = splitE164(input.phoneE164);
       if (!phone) throw new Help('unsupported_country_code', null);
     }
-    const code = step === 'type_code' ? digitsOnly(input.code, 6) : null;
-    const pin = step === 'type_pin' ? digitsOnly(input.pin, 6) : null;
+    code = step === 'type_code' ? digitsOnly(input.code, 6) : null;
+    pin = step === 'type_pin' ? digitsOnly(input.pin, 6) : null;
 
     for (;;) {
       if (actions > maxActions) throw new Help('too_many_actions', trace.at(-1) ?? null);
       const screen = await read();
       if (screen.name === 'unknown') {
-        if (screenHelper) {
-          const decision = await screenHelper.decide({ step, nodes: screen.nodes, previous: trace.slice(0, -1) });
-          if (decision.action === 'tap') { actions += 1; await device.tap(decision.selector); await device.wait(settleMs); continue; }
-          if (decision.action === 'back') { actions += 1; await device.back(); await device.wait(settleMs); continue; }
-          if (decision.action === 'wait') { await device.wait(settleMs); continue; }
-          // The model looked and said a person must decide (or its limit is reached): no more guessing.
-          if (decision.reason !== 'screen_helper_off') throw new Help(`unexpected_screen:${decision.reason}`, 'unknown');
+        if (screenHelper && await helperAct(screen)) {
+          if (state.goal) return { status: 'done', outcome: 'code_requested', trace, via: 'screen_helper' };
+          continue;
         }
         unknown += 1;
         if (unknown > MAX_UNKNOWN) throw new Help('unexpected_screen', 'unknown');
@@ -156,6 +199,7 @@ export async function runStep(device, step, input = {}, {
         continue;
       }
       unknown = 0;
+      try {
       const visits = (seen.get(screen.name) ?? 0) + 1;
       seen.set(screen.name, visits);
       if (screen.name === 'banned') return { status: 'done', outcome: 'banned', trace };
@@ -353,6 +397,20 @@ export async function runStep(device, step, input = {}, {
           continue;
         }
         throw new Help('unexpected_screen', screen.name);
+      }
+      } catch (error) {
+        // A screen the table knows, but WhatsApp changed it: the control the robot expects is missing, the robot is
+        // going round in circles on it, or this step has no rule for it. The screen helper looks once more before a
+        // person is called (it has its own limit per step).
+        const fallback = error instanceof Help && ['control_missing', 'stuck', 'unexpected_screen'].includes(error.reason);
+        if (fallback && screenHelper && screen.name !== 'unknown') {
+          seen.set(screen.name, 0);
+          if (await helperAct(screen)) {
+            if (state.goal) return { status: 'done', outcome: 'code_requested', trace, via: 'screen_helper' };
+            continue;
+          }
+        }
+        throw error;
       }
     }
   } catch (error) {

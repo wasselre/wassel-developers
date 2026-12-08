@@ -8,7 +8,10 @@
 //            screen taps it without asking the model.
 //
 // Safety, enforced here and never left to the model:
-//   - only a clickable control that is on the screen right now can be tapped (by its own selector, never a position);
+//   - only a control that is on the screen right now can be tapped: by its own selector, or by its position for a
+//     labelled row WhatsApp reports as not clickable (the ⋮ menu, the verification sheet), as the runner already does;
+//   - the model may ask the robot to type a value the robot holds for this step (number, code, PIN, business name,
+//     pairing code) into a field on the screen; the model never sees the value, and each value is typed once per step;
 //   - a fixed danger list is never tapped, whatever the model says (delete, log out, change number, pay, report …);
 //   - the model never sees a code, a PIN or a phone number: runs of 4+ digits in screen text are masked;
 //   - at most MAX_DECISIONS model decisions per step; then a person takes over, as before;
@@ -66,9 +69,13 @@ export const isPrivateRow = (node) => PRIVATE_ROW.test(String(node?.resourceId ?
 export const MAX_TEXT_LINES = 40;
 
 /** Whether a node is on the danger list (never tapped). */
+// Money words that are dangerous only as visible labels: a resource id such as `boost_close` is a Close button.
+const DANGER_LABEL = /advertis|\bboost\b|promot|\borders?\b/i;
+
 export function isDangerous(node) {
   const words = [node?.text, node?.contentDesc, node?.resourceId].filter(Boolean).join(' | ');
-  return DANGER.some((pattern) => pattern.test(words));
+  const label = [node?.text, node?.contentDesc].filter(Boolean).join(' | ');
+  return DANGER.some((pattern) => pattern.test(words)) || DANGER_LABEL.test(label);
 }
 
 /**
@@ -88,14 +95,40 @@ export function fingerprint(nodes) {
   return `fp1-${hash.toString(16).padStart(8, '0')}-${parts.size}`;
 }
 
-/** The controls the model may choose from: clickable, labelled, not dangerous. Index = position in this list. */
+/** A row WhatsApp reports as not clickable but the robot can tap by position: short visible text, nothing more. */
+const POSITION_LABEL_MAX = 40;
+
+/**
+ * The controls the model may choose from, not dangerous and not a private row. Index = position in this list.
+ * Clickable controls first; then labelled rows reported as not clickable (`byPosition: true`), which the runner taps by
+ * their position, as it does for the ⋮ menu's "Linked devices" row.
+ */
 export function candidates(nodes) {
-  return (Array.isArray(nodes) ? nodes : [])
-    .filter((node) => node && node.clickable !== false && (node.text || node.contentDesc || node.resourceId) && !isDangerous(node) && !isPrivateRow(node));
+  const list = Array.isArray(nodes) ? nodes.filter((node) => node && !isDangerous(node) && !isPrivateRow(node)) : [];
+  const clickable = list.filter((node) => node.clickable !== false && (node.text || node.contentDesc || node.resourceId));
+  const taken = new Set(clickable.map((node) => node.text).filter(Boolean));
+  const byPosition = list
+    // A row is a short label: nothing masked in it (no digit, code or e-mail) and not a sentence.
+    .filter((node) => node.clickable === false && node.text && node.text.length <= POSITION_LABEL_MAX && masked(node.text) === node.text
+      && /[A-Za-z؀-ۿ]/.test(node.text) && !/[.?!:]$/.test(node.text.trim()) && !taken.has(node.text))
+    .map((node) => ({ ...node, byPosition: true }));
+  return [...clickable, ...byPosition];
 }
+
+/** The values the robot holds and may type, per step. The model is told only their names, never the values. */
+export const TYPABLE = Object.freeze({
+  enter_number: ['country_code', 'phone_number'],
+  type_code: ['code'],
+  type_pin: ['pin'],
+  set_profile: ['business_name'],
+  link_device: ['pairing_code'],
+  resend_code: [],
+});
+const VALUE_NAMES = ['none', 'country_code', 'phone_number', 'code', 'pin', 'business_name', 'pairing_code'];
 
 /** The selector a tap uses: the node's own resource id plus text or description, exactly as screens.mjs matches. */
 export function selectorOf(node) {
+  if (node.byPosition) return { text: node.text, byPosition: true };
   const selector = {};
   if (node.resourceId) selector.resourceId = node.resourceId;
   if (node.text) selector.text = node.text;
@@ -109,26 +142,33 @@ const sameSelector = (a, b) => ['resourceId', 'text', 'contentDesc'].every((key)
 export const DECISION_SCHEMA = Object.freeze({
   type: 'object',
   properties: {
-    action: { type: 'string', enum: ['tap', 'back', 'wait', 'hand_over'] },
-    target: { type: 'integer', description: 'The number of the control to tap (only for action "tap"); otherwise -1.' },
+    action: { type: 'string', enum: ['tap', 'type', 'back', 'wait', 'goal_reached', 'hand_over'] },
+    target: { type: 'integer', description: 'The number of the control to tap, or of the field to type into (actions "tap" and "type"); otherwise -1.' },
+    value: { type: 'string', enum: VALUE_NAMES, description: 'For action "type": which value the robot types (one it holds for this step). Otherwise "none".' },
     reason: { type: 'string', description: 'One short sentence: why this action moves toward the goal.' },
   },
-  required: ['action', 'target', 'reason'],
+  required: ['action', 'target', 'value', 'reason'],
   additionalProperties: false,
 });
 
 const SYSTEM = [
   'You help a robot set up WhatsApp Business on an Android cloud phone for a real-estate company.',
   'You are shown one screen the robot has not seen before: every visible text and the numbered controls it may tap.',
-  'Pick exactly one action that moves toward the goal: tap one numbered control, press back, wait (the screen is loading), or hand_over (a person must decide).',
+  'Pick exactly one action that moves toward the goal: tap one numbered control, type (the robot types a value it holds into one numbered field), press back, wait (the screen is loading), or hand_over (a person must decide).',
+  'Controls marked "(row)" are visible text the robot taps by position; they are as valid as the others.',
+  'If the screen asks for a value the robot holds for this step (listed under "Values the robot can type"), answer type with the field\'s number and that value. You never see the value; the robot types it. Never type a value into a field that asks for something else.',
+  'Pressing Save, Next, OK or Done on a field WhatsApp already filled in (such as a device name) is fine.',
+  'Answer goal_reached only when the goal of this step says to reach a screen and this screen is it (for registering the number: the screen asking for the 6-digit SMS code).',
   'Prefer the least committal choice: Skip, Not now, Later, Next, Continue, OK, Done, Cancel on optional offers.',
   'Never pick anything that spends money, deletes or moves data, changes the number, verifies by call, grants contacts, call, camera or location access, or contacts WhatsApp support.',
   'If the screen looks like a ban, a block, a security warning, an error you cannot clear, or you are unsure, answer hand_over.',
 ].join(' ');
 
 /** The text the model reads for one screen. Digits runs are masked; nothing typed is ever included. */
-export function describeScreen({ step, nodes, choices, previous = [] }) {
+export function describeScreen({ step, nodes, choices, previous = [], tried = [] }) {
   const lines = [`Goal: ${STEP_GOALS[step] ?? step}`];
+  const typable = TYPABLE[step] ?? [];
+  lines.push(`Values the robot can type in this step: ${typable.length ? typable.join(', ') : 'none'}`);
   if (previous.length) lines.push(`Screens just before this one: ${previous.slice(-4).join(' → ')}`);
   lines.push('', 'Visible text on the screen:');
   let shown = 0;
@@ -140,9 +180,15 @@ export function describeScreen({ step, nodes, choices, previous = [] }) {
   lines.push('', 'Controls you may tap (number: label [id]):');
   choices.forEach((node, index) => {
     const id = node.resourceId ? ` [${String(node.resourceId).replace(/^.*:id\//, '')}]` : '';
-    lines.push(`${index}: ${masked(node.text || node.contentDesc) || '(no label)'}${id}`);
+    // A field whose text is all digits (a number or code already typed) shows as "#": say it is filled.
+    const label = masked(node.text || node.contentDesc);
+    lines.push(`${index}: ${label === '#' ? '(filled in, value hidden)' : label || '(no label)'}${id}${node.byPosition ? ' (row)' : ''}`);
   });
   if (!choices.length) lines.push('(none)');
+  if (tried.length) {
+    lines.push('', 'Already tried on this screen, and the screen did not change (do not repeat; pick something else or hand_over):');
+    for (const entry of tried) lines.push(`- ${entry}`);
+  }
   return lines.join('\n');
 }
 
@@ -150,19 +196,19 @@ export function describeScreen({ step, nodes, choices, previous = [] }) {
  * Ask the model once. `client` is an Anthropic SDK client (built in index.ts, never in tests). Answers
  * { action, target, reason } or { action: 'hand_over', reason } on any failure.
  */
-export async function askModel({ client, model = DEFAULT_MODEL, step, nodes, choices, previous }) {
+export async function askModel({ client, model = DEFAULT_MODEL, step, nodes, choices, previous, tried = [] }) {
   try {
     const response = await client.messages.create({
       model,
       max_tokens: 1024,
       output_config: { effort: 'low', format: { type: 'json_schema', schema: DECISION_SCHEMA } },
       system: SYSTEM,
-      messages: [{ role: 'user', content: describeScreen({ step, nodes, choices, previous }) }],
+      messages: [{ role: 'user', content: describeScreen({ step, nodes, choices, previous, tried }) }],
     });
     if (response?.stop_reason !== 'end_turn') return { action: 'hand_over', reason: `model_${response?.stop_reason ?? 'no_answer'}` };
     const text = (response.content ?? []).find((block) => block.type === 'text')?.text;
     const decision = JSON.parse(text);
-    return { action: decision.action, target: Number(decision.target), reason: String(decision.reason ?? '').slice(0, 200) };
+    return { action: decision.action, target: Number(decision.target), value: String(decision.value ?? 'none'), reason: String(decision.reason ?? '').slice(0, 200) };
   } catch {
     return { action: 'hand_over', reason: 'model_unavailable' };
   }
@@ -207,12 +253,21 @@ export function trusted(rule) {
  * The helper the runner calls on an unknown screen. `store` is learnedScreensIn(db) (or a test double), `client` an
  * Anthropic client or null (Layer 2 off: learned rules still apply). Every decision is judged on the next screen.
  *
- *   decide({ step, nodes, previous }) -> { action: 'tap', selector } | { action: 'back' } | { action: 'wait' } | { action: 'hand_over', reason }
+ *   decide({ step, nodes, previous }) -> { action: 'tap', selector } | { action: 'type', selector, value } | { action: 'back' }
+ *                                        | { action: 'wait' } | { action: 'hand_over', reason }
+ *   A selector with `byPosition: true` is tapped by position (device.tapAt).
  *   judge(nextNodes, nextName)        -> records success (the screen changed) or failure (it did not)
  */
 export function createScreenHelper({ store = null, client = null, model = DEFAULT_MODEL, log = () => {} } = {}) {
   let decisions = 0;
   let pending = null;
+  // Per screen fingerprint: what the model chose that left the screen unchanged; it is told this next time.
+  const tried = new Map();
+  const describe = (answer, choices) => {
+    const node = Number.isInteger(answer.target) ? choices[answer.target] : null;
+    const label = node ? (masked(node.text || node.contentDesc) || String(node.resourceId ?? '').replace(/^.*:id\//, '')) : '';
+    return answer.action === 'type' ? `type ${answer.value} into ${answer.target}: ${label}` : answer.action === 'tap' ? `tap ${answer.target}: ${label}` : answer.action;
+  };
 
   async function remember(entry, outcome) {
     if (!store) return;
@@ -230,6 +285,7 @@ export function createScreenHelper({ store = null, client = null, model = DEFAUL
         let rules = [];
         try { rules = await store.lookup(step, print); } catch { rules = []; }
         for (const rule of rules.filter(trusted)) {
+          if (rule.action === 'type') continue; // typing is never learned: the model decides it each time
           if (rule.action !== 'tap') {
             pending = { step, print, action: rule.action, selector: {}, source: 'learned' };
             log('screen helper', { step, fingerprint: print, source: 'learned', action: rule.action });
@@ -247,17 +303,30 @@ export function createScreenHelper({ store = null, client = null, model = DEFAUL
       if (!client) return { action: 'hand_over', reason: 'screen_helper_off' };
       if (decisions >= MAX_DECISIONS) return { action: 'hand_over', reason: 'screen_helper_limit' };
       decisions += 1;
-      const answer = await askModel({ client, model, step, nodes, choices, previous });
+      const answer = await askModel({ client, model, step, nodes, choices, previous, tried: tried.get(print) ?? [] });
+      const said = describe(answer, choices);
       log('screen helper', { step, fingerprint: print, source: 'model', action: answer.action, reason: answer.reason });
       const sample = nodes.filter((node) => !isPrivateRow(node)).map((node) => masked(node.text || node.contentDesc)).filter(Boolean).slice(0, 12);
       if (answer.action === 'tap') {
         const node = Number.isInteger(answer.target) ? choices[answer.target] : undefined;
         if (!node) return { action: 'hand_over', reason: 'model_target_invalid' };
-        pending = { step, print, action: 'tap', selector: selectorOf(node), source: 'model', reason: answer.reason, sample };
+        pending = { step, print, action: 'tap', selector: selectorOf(node), source: 'model', reason: answer.reason, sample, said };
         return { action: 'tap', selector: selectorOf(node), source: 'model' };
       }
+      if (answer.action === 'goal_reached') {
+        // Only the number step ends on a screen (the code screen); every other step ends on screens the table knows.
+        if (step !== 'enter_number') return { action: 'hand_over', reason: 'model_goal_not_allowed' };
+        return { action: 'goal_reached', source: 'model' };
+      }
+      if (answer.action === 'type') {
+        const node = Number.isInteger(answer.target) ? choices[answer.target] : undefined;
+        if (!node || node.byPosition) return { action: 'hand_over', reason: 'model_target_invalid' };
+        if (!(TYPABLE[step] ?? []).includes(answer.value)) return { action: 'hand_over', reason: 'model_value_not_held' };
+        pending = { step, print, action: 'type', selector: selectorOf(node), source: 'model', reason: answer.reason, sample, said };
+        return { action: 'type', selector: selectorOf(node), value: answer.value, source: 'model' };
+      }
       if (answer.action === 'back' || answer.action === 'wait') {
-        pending = { step, print, action: answer.action, selector: {}, source: 'model', reason: answer.reason, sample };
+        pending = { step, print, action: answer.action, selector: {}, source: 'model', reason: answer.reason, sample, said };
         return { action: answer.action, source: 'model' };
       }
       return { action: 'hand_over', reason: answer.reason || 'model_hand_over' };
@@ -269,6 +338,7 @@ export function createScreenHelper({ store = null, client = null, model = DEFAUL
       const entry = pending;
       pending = null;
       const changed = fingerprint(nextNodes) !== entry.print;
+      if (!changed && entry.said && entry.action !== 'wait') tried.set(entry.print, [...(tried.get(entry.print) ?? []), entry.said]);
       // "wait" on a loading screen succeeds only if the screen then changed, like any other action.
       await remember(entry, changed ? 'success' : 'failure');
     },

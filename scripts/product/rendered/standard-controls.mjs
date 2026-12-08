@@ -1409,7 +1409,7 @@ async function checkRows(browser, width, height, lang) {
   const opened = await openPage(browser, width, height, `?view=rows${langQuery(lang)}`);
   const { page } = opened;
   if (!phone) {
-    if (await page.locator('.standard-data-list__card').count() || await page.locator('.standard-data-list__table tbody tr').count() !== 3) throw new Error(`${label}: a computer should show the three rows as a table`);
+    if (await page.locator('.standard-data-list__card').count() || await page.locator('.standard-data-list__table tbody tr').count() !== 4) throw new Error(`${label}: a computer should show the four rows as a table`);
   } else {
     const cards = await page.locator('.standard-data-list__card').evaluateAll((list) => list.map((card) => {
       const open = card.querySelector('.standard-data-list__card-open'), style = getComputedStyle(open);
@@ -1417,26 +1417,62 @@ async function checkRows(browser, width, height, lang) {
       const [head, line, title, number] = ['head', 'line', 'title', 'number'].map((part) => box(card.querySelector(`.standard-data-list__card-${part}`)));
       const lineHeight = parseFloat(getComputedStyle(card.querySelector('.standard-data-list__card-title')).lineHeight);
       const chip = box(card.querySelector('.standard-data-list__card-chip'));
-      const lineRows = line ? new Set([...card.querySelectorAll('.standard-data-list__card-line > *, .standard-data-list__card-fact')]
-        .map((element) => element.getBoundingClientRect()).filter((rect) => rect.width > 0).map((rect) => Math.round(rect.top + rect.height / 2) >> 3)).size : 0;
+      // The lines the tag, lateness and facts take: boxes that overlap vertically share a line (RV-PC-1: rounding the
+      // centres into 8 px steps could split one line or join two).
+      const lineRows = !line ? 0 : [...card.querySelectorAll('.standard-data-list__card-line > :not(.standard-data-list__card-facts), .standard-data-list__card-fact')]
+        .map((element) => element.getBoundingClientRect()).filter((rect) => rect.width > 0 && rect.height > 0)
+        .sort((a, b) => a.top - b.top)
+        .reduce((lines, rect) => {
+          const last = lines[lines.length - 1];
+          if (last && rect.top < last.bottom - 2) last.bottom = Math.max(last.bottom, rect.bottom);
+          else lines.push({ top: rect.top, bottom: rect.bottom });
+          return lines;
+        }, []).length;
       const cut = [...card.querySelectorAll('*')].filter((element) => element.children.length === 0 && element.textContent.trim()
         && (element.scrollWidth > element.clientWidth + 1 || element.getBoundingClientRect().right > card.getBoundingClientRect().right + 0.5
           || element.getBoundingClientRect().left < card.getBoundingClientRect().left - 0.5)).map((element) => element.textContent.trim());
+      if (!head) return { id: card.dataset.standardRow, noHead: true };
       return {
         id: card.dataset.standardRow, text: card.textContent, openHeight: open.getBoundingClientRect().height,
         inner: open.getBoundingClientRect().height - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom),
         headLines: Math.round(head.height / lineHeight), lineRows, lineHeight,
-        numberBeside: Boolean(number && title && Math.abs(number.top - title.top) < 2 && (document.dir === 'rtl' ? number.right <= title.left + 0.5 : number.left >= title.right - 0.5)),
+        // On the name's first line (they share a baseline, so their tops differ by the sizes), at its end.
+        numberBeside: Boolean(number && title && number.top < title.top + lineHeight && number.bottom > title.top
+          && (document.dir === 'rtl' ? number.right <= title.left + 0.5 : number.left >= title.right - 0.5)),
+        // Under the name, at the line's end (UI-PC-1: a key value too long to sit beside the name).
+        numberUnder: Boolean(number && title && number.top >= title.bottom - 0.5
+          && (document.dir === 'rtl' ? Math.abs(number.left - head.left) < 1 : Math.abs(number.right - head.right) < 1)),
+        titleWidth: title ? title.width : 0, headWidth: head.width,
+        // The lines a unit code is drawn on: one, never split at its hyphen (UI-PC-1, B6.6).
+        codeLines: (() => {
+          const titleElement = card.querySelector('.standard-data-list__card-title');
+          const walker = document.createTreeWalker(titleElement, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            const at = node.textContent.indexOf('A-12');
+            if (at === -1) continue;
+            const range = document.createRange();
+            range.setStart(node, at);
+            range.setEnd(node, at + 4);
+            return new Set([...range.getClientRects()].filter((rect) => rect.width > 0).map((rect) => Math.round(rect.top))).size;
+          }
+          return null;
+        })(),
         facts: [...card.querySelectorAll('.standard-data-list__card-fact > span:first-child')].map((element) => element.textContent.trim()),
         chipFirst: Boolean(chip && line && Math.abs(chip.top - line.top) < 2), lateInLine: Boolean(card.querySelector('.standard-data-list__card-line > .standard-data-list__late-reason')),
         actionOutside: Boolean(card.querySelector(':scope > .standard-data-list__card-actions')) && !open.querySelector('.standard-data-list__card-actions'), cut,
       };
     }));
-    if (cards.length !== 3) throw new Error(`${label}: three compact cards expected, got ${cards.length}`);
+    if (cards.length !== 4) throw new Error(`${label}: four compact cards expected, got ${cards.length}`);
     for (const card of cards) {
+      if (card.noHead) throw new Error(`${label}: «${card.id}» has no first line with its name and key value (.standard-data-list__card-head)`);
       if (card.cut.length) throw new Error(`${label}: «${card.id}» cuts ${JSON.stringify(card.cut)} (nothing is cut, P13.S9.4)`);
       if (JSON.stringify(card.facts) !== JSON.stringify(words.facts)) throw new Error(`${label}: «${card.id}» shows the facts ${JSON.stringify(card.facts)}, not all three (nothing dropped)`);
-      if (!card.numberBeside) throw new Error(`${label}: «${card.id}»'s key value is not at the end of its name's line`);
+      if (card.id === 'code') {
+        // UI-PC-1: the two-line key value goes under the name, which keeps the line and its unit code whole.
+        if (!card.numberUnder) throw new Error(`${label}: «code»'s two-line key value is not under its name, at the line's end`);
+        if (card.titleWidth < card.headWidth - 1) throw new Error(`${label}: «code»'s name has ${card.titleWidth}px of a ${card.headWidth}px line; it should have the whole line`);
+        if (card.codeLines !== 1) throw new Error(`${label}: the unit code A-12 is drawn on ${card.codeLines} lines (B6.6)`);
+      } else if (!card.numberBeside) throw new Error(`${label}: «${card.id}»'s key value is not at the end of its name's line`);
       if (!card.chipFirst) throw new Error(`${label}: «${card.id}»'s status tag does not lead the second line`);
       if (card.openHeight < 44) throw new Error(`${label}: «${card.id}» opens from a ${card.openHeight}px target`);
     }
@@ -1448,10 +1484,25 @@ async function checkRows(browser, width, height, lang) {
     const late = cards.find((card) => card.text.includes(words.names[0]));
     if (!late.text.includes(words.late) || !late.lateInLine) throw new Error(`${label}: the late card's reason is not beside its status tag`);
     if (!late.actionOutside || !late.text.includes(words.pay)) throw new Error(`${label}: the row action is not under the card, outside its open button (K1)`);
+    // The row action is a real button with an outline (owner UI rule 8, UI-P13R11-2), and runs only itself; the card
+    // opens the row (RV-PC-1).
+    const action = page.locator('[data-standard-row="jasmine"] .standard-data-list__card-actions button', { hasText: words.pay });
+    const border = await action.evaluate((button) => {
+      const style = getComputedStyle(button);
+      return { width: parseFloat(style.borderTopWidth), color: style.borderTopColor };
+    });
+    if (!(border.width >= 1) || /rgba\(.*,\s*0\)|transparent/.test(border.color)) throw new Error(`${label}: «${words.pay}» has no visible outline (${border.width}px ${border.color}; owner UI rule 8)`);
+    const ran = page.locator('.preview-controls__ran');
+    await action.click();
+    await page.waitForFunction(() => document.querySelector('.preview-controls__ran')?.textContent === 'pay jasmine', null, { timeout: 5000 })
+      .catch(async () => { throw new Error(`${label}: «${words.pay}» ran «${await ran.textContent()}», not itself`); });
+    await page.locator('[data-standard-row="palm"] .standard-data-list__card-open').click();
+    await page.waitForFunction(() => document.querySelector('.preview-controls__ran')?.textContent === 'open palm', null, { timeout: 5000 })
+      .catch(async () => { throw new Error(`${label}: pressing the card ran «${await ran.textContent()}», not «open palm»`); });
   }
   await noSidewaysScroll(page, label);
   await close(opened, label);
-  console.log(`ok ${label}: ${phone ? 'compact cards: the name and its value on one line, then the tag, lateness and every fact; the long one grows, nothing cut; the action under the card' : 'a table'}`);
+  console.log(`ok ${label}: ${phone ? 'compact cards: the name and its value on one line, then the tag, lateness and every fact; the long one grows, nothing cut; a two-line value under its name, the unit code whole; the outlined action under the card runs only itself, the card opens' : 'a table'}`);
 }
 
 /** A computer row that would wrap keeps one row by turning «إجراءات أخرى» into its ⋯ icon (UI-P13R8-3, polish round 1). */

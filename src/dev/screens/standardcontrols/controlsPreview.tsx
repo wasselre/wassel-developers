@@ -333,7 +333,9 @@ function RowsView() {
   const [ran, setRan] = React.useState('');
   const columns: DataColumn[] = [
     { key: 'name', label: t('المبنى', 'Building'), kind: 'text', primary: true, phone: 'title' },
-    { key: 'rent', label: t('الإيجار الشهري', 'Monthly rent'), kind: 'money', phone: 'number' },
+    // A key value of two lines (an amount and what was paid of it, as Collections draws it) next to a name with a unit code.
+    { key: 'rent', label: t('الإيجار الشهري', 'Monthly rent'), kind: 'money', phone: 'number',
+      render: (row) => <>{Number(row.rent).toLocaleString('en-US')}{row.paid ? <span style={{ display: 'block', fontSize: 14 }}>{String(row.paid)}</span> : null}</> },
     { key: 'units', label: t('الوحدات', 'Units'), kind: 'number', phone: 'fact' },
     { key: 'due', label: t('الاستحقاق', 'Due'), kind: 'text', phone: 'fact' },
     { key: 'owner', label: t('المالك', 'Owner'), kind: 'text', phone: 'fact' },
@@ -343,6 +345,7 @@ function RowsView() {
     { id: 'palm', name: t('برج النخيل', 'Palm Tower'), rent: 45000, units: 12, due: t('1 ديسمبر', '1 Dec'), owner: t('سارة', 'Sara'), status: { label: t('سارٍ', 'Live'), tone: 'success' } },
     { id: 'jasmine', name: t('عمارة الياسمين', 'Jasmine Block'), rent: 8000, units: 4, due: t('20 نوفمبر', '20 Nov'), owner: t('خالد', 'Khalid'), status: { label: t('متأخر', 'Late'), tone: 'danger' } },
     { id: 'long', name: t('مبنى بحي الملقا الشمالي على طريق الملك فهد، الرياض', 'Building in North Al Malqa on King Fahd Road, Riyadh'), rent: 120000, units: 36, due: t('15 يناير 2027', '15 Jan 2027'), owner: t('شركة الأملاك المتحدة للاستثمار العقاري', 'United Property Investment Company'), status: { label: t('بانتظار التوقيع', 'Awaiting signature'), tone: 'sand' } },
+    { id: 'code', name: t('سارة القحطاني · وحدة A-12', 'Sara Al-Qahtani · unit A-12'), rent: 200000, paid: t('سُدّد 100,000 ريال من 300,000 ريال', 'Paid SAR 100,000 of SAR 300,000'), units: 1, due: t('5 ديسمبر', '5 Dec'), owner: t('سارة', 'Sara'), status: { label: t('سارٍ', 'Live'), tone: 'success' } },
   ];
   return (
     <>

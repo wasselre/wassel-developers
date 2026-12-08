@@ -547,28 +547,53 @@ async function checkBuildingSetup(page, origin, width, lang) {
   await page.getByLabel(W('الاسم بالعربية', 'Name in Arabic', lang), { exact: true }).nth(1).fill('برج تجريبي');
   await field(W('اسم الوحدة', 'Unit name', lang), 1).fill('A-101');
   await field(W('الرقم', 'Number', lang), 1).fill('101');
-  await field(W('الإيجار المطلوب (سنوياً)', 'Asking rent (yearly)', lang), 1).fill('45000');
+  await field(W('الإيجار المطلوب سنوياً (ريال)', 'Asking rent a year (SAR)', lang), 1).fill('45000');
   const add = page.getByRole('button', { name: W('إضافة وحدة', 'Add a unit', lang), exact: true });
   for (let i = 0; i < 19; i += 1) await add.click();
   if (await field(W('اسم الوحدة', 'Unit name', lang), 20).inputValue() !== 'A-120') throw new Error(`${label}: the 20th row does not count on to A-120`);
+  if (phone && await page.locator('.pm-props__setup-card--folded').count() !== 19) throw new Error(`${label}: the 19 finished phone cards are not folded to one line`);
+  // RV-1: a repeated name is marked on its row before anything is sent; on a phone its folded card opens.
+  await field(W('اسم الوحدة', 'Unit name', lang), 20).fill('A-101');
   await page.getByLabel(W('رقم الاتفاقية', 'Agreement number', lang)).fill('MA-SAMPLE-1');
+  await page.getByRole('button', { name: W('حفظ وتفعيل الاتفاقية', 'Save and activate the agreement', lang), exact: true }).click();
+  await main.getByText(W('يتكرر في الوحدة 1.', 'Same as unit 1.', lang)).first().waitFor({ state: 'visible' });
+  if ((await calls(page)).some((c) => c.name === 'buildingSetup')) throw new Error(`${label}: a repeated unit name was sent`);
+  await field(W('اسم الوحدة', 'Unit name', lang), 20).fill('A-120');
   await page.getByLabel(new RegExp(`^${W('نسبة الأتعاب', 'Fee percent', lang)}`)).fill('8');
+  // BW-1: a developer's unit joins the grid from the inventory; a sold one starts at a share of 0 (its buyer owns it).
+  await page.getByRole('button', { name: new RegExp(W('إضافة وحدة من مخزون المطور', 'Add a developer\'s unit', lang)) }).first().click();
+  await page.getByRole('combobox').last().fill('NT');
+  await page.getByRole('option', { name: /NT-109/ }).first().click();
+  await main.getByText(/NT-109/).first().waitFor({ state: 'visible' });
+  // BW-2: the building's Ejar details fold open, check the National Address whole, and go with the save.
+  await page.getByRole('button', { name: new RegExp(W('تفاصيل إيجار للمبنى', 'The building\'s Ejar details', lang)) }).click();
+  await page.getByLabel(new RegExp(`^${W('الرمز البريدي', 'Postal code', lang)}`)).fill('12345');
+  await page.getByLabel(new RegExp(`^${W('رقم المبنى الوطني', 'National building number', lang)}`)).fill('1234');
+  await page.getByLabel(new RegExp(`^${W('الرقم الإضافي', 'Additional number', lang)}`)).fill('5678');
+  await page.getByLabel(new RegExp(`^${W('رقم الصك', 'Deed number', lang)}`)).fill('310112233445');
   await basics(page, `${label}-20-rows`, width);
   const save = page.getByRole('button', { name: W('حفظ وتفعيل الاتفاقية', 'Save and activate the agreement', lang), exact: true });
   await save.click();
   await main.getByText(W('اكتب لماذا', 'write why', lang)).first().waitFor({ state: 'visible' }).catch(async () => { throw new Error(`${label}: a likely duplicate does not ask for the reason`); });
+  // UI-2: the stop comes into view with the focus on its reason box.
+  if (!await page.getByLabel(new RegExp(W('اكتب لماذا', 'write why', lang))).evaluate((el) => el === document.activeElement)) throw new Error(`${label}: the likely-duplicate stop does not take the focus`);
   await page.getByLabel(new RegExp(W('اكتب لماذا', 'write why', lang))).fill(W('برج ثانٍ بالاسم نفسه', 'A second tower of that name', lang));
   await page.getByRole('button', { name: W('حفظه مبنىً جديداً', 'Save it as a new building', lang), exact: true }).click();
   const confirm = page.locator('[role="status"] input[type="checkbox"]');
   await confirm.waitFor({ state: 'attached' });
+  if (!await confirm.evaluate((el) => el === document.activeElement)) throw new Error(`${label}: the nobody-in-charge stop does not take the focus`);
   await confirm.check({ force: true });
   if ((await calls(page)).some((c) => c.name === 'buildingSetup')) throw new Error(`${label}: saved before the nobody-in-charge confirmation`);
   await page.getByRole('button', { name: W('حفظه مبنىً جديداً', 'Save it as a new building', lang), exact: true }).click();
   await page.waitForURL(/building=/, { timeout: 8000 });
   const sent = (await calls(page)).filter((c) => c.name === 'buildingSetup').pop()?.payload;
-  if (!sent || sent.units.length !== 20 || sent.units[0].asking_rent !== '45000' || !sent.owner?.id_number || sent.agreement?.approve !== true || sent.confirm_no_manager !== 'true') {
-    throw new Error(`${label}: the save did not send the owner, 20 units with the asking rent and the agreement to activate (${JSON.stringify(sent)?.slice(0, 300)})`);
+  if (!sent || sent.units.length !== 21 || sent.units[20].inventory_unit_id !== 'inv9' || sent.units[20].share !== '0' || sent.ejar?.na_postal_code !== '12345' || sent.ejar?.deed_number !== '310112233445' || sent.units[0].asking_rent !== '45000' || !sent.owner?.id_number || sent.agreement?.approve !== true || sent.confirm_no_manager !== 'true') {
+    throw new Error(`${label}: the save did not send the owner, Ejar details, 20 units with the asking rent, the inventory unit and the agreement to activate (${JSON.stringify(sent)?.slice(0, 300)})`);
   }
+  // UI-1 / RV-2: a reader without pm.properties.manage gets the no-access state, not a live form.
+  await open(page, origin, width, `add=building&access=view${lang === 'en' ? '&lang=en' : ''}`);
+  await main.getByText(W('إضافة المباني والوحدات تحتاج صلاحية إدارة الأملاك.', 'Adding buildings and units needs the permission to manage properties.', lang)).waitFor({ state: 'visible' });
+  if (await page.getByRole('button', { name: W('حفظ المبنى', 'Save the building', lang), exact: true }).count()) throw new Error(`${label}: a reader is offered the save`);
   console.log(`ok ${label}`);
 }
 

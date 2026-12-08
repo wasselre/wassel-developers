@@ -39,3 +39,5 @@
 .pm-repair-record__quiet { color:var(--standard-shade); }
 /* P13.S5.1: on a computer the log's time and author stay on one line, so a row is one line where the text allows (56-64 px); the note itself may wrap. */
 .standard-data-list__table .pm-repairs-log__one-line { white-space:nowrap; }
+/* UI-1 (P13.S5.7): a long author name ends with … inside the table (full name on hover), so the note keeps its width. */
+.standard-data-list__table .pm-repairs-log__by { display:inline-block; max-width:14rem; overflow:hidden; text-overflow:ellipsis; vertical-align:bottom; }

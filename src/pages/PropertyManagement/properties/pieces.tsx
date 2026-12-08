@@ -462,10 +462,6 @@ export function MoneyChange({ action, details }: { action: unknown; details: unk
 
 /** A building's or a unit's change history, newest first (app_pm_history). Also used by «الأشخاص». `version` reads it
  *  again when the record changes while it is open. */
-/** History words for actions only this section writes (labels.ts is shared; RV-3). */
-const LOCAL_HISTORY: Record<string, [string, string]> = {
-  building_set_up: ['أُضيف المبنى مع وحداته ومالكه واتفاقيته', 'Building added with its units, owner and agreement'],
-};
 
 export function HistoryList({ entity, id, version }: { entity: string; id: string; version?: number | string }) {
   const isAr = useIsAr();
@@ -477,7 +473,7 @@ export function HistoryList({ entity, id, version }: { entity: string; id: strin
   return <ol className="pm-props__history">
     {data.map((h) => <li key={String(h.id)}>
       <Num className="pm-props__history-when">{momentWords(h.at, isAr)}</Num>
-      <span><strong>{LOCAL_HISTORY[String(h.action)]?.[isAr ? 0 : 1] ?? historyWord(String(h.action), isAr)}</strong> · {personName(h.actor as Person | null, isAr) || text(h.source)}
+      <span><strong>{historyWord(String(h.action), isAr)}</strong> · {personName(h.actor as Person | null, isAr) || text(h.source)}
         {h.reason ? <> · <bdi>{storedText(text(h.reason), isAr)}</bdi></> : null}
         <MoneyChange action={h.action} details={h.details} />
         {changedFields(h.details).length > 0 && <span className="pm-props__history-fields">{t('ما تغيّر', 'What changed')}: {changedFields(h.details).map((f) => word(FIELD_WORDS, f, isAr)).join(isAr ? '، ' : ', ')}</span>}</span>

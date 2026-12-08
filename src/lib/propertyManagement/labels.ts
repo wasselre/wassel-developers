@@ -131,6 +131,7 @@ export const HISTORY_ACTIONS: Words = {
   created_despite_matches: ['أُضيف رغم وجود ما يشبهه', 'Added although it looked like one on file'],
   no_manager_confirmed: ['حُفظ بلا مسؤول بعد التأكيد', 'Saved with nobody in charge, confirmed'],
   buyer_owner_added: ['أُضيف المشتري مالكاً', 'Buyer added as owner'],
+  building_set_up: ['أُضيف المبنى مع وحداته ومالكه واتفاقيته', 'Building added with its units, owner and agreement'],
   unit_assigned: ['تغيّر المسؤول أو المبنى', 'Manager or building changed'],
   contact_logged: ['سُجّل تواصل مع المستأجر', 'Contact with the tenant logged'],
   unit_created: ['أُضيفت الوحدة', 'Unit added'], unit_updated: ['عُدّلت الوحدة', 'Unit changed'], asking_rent_changed: ['تغيّر الإيجار المطلوب', 'Asking rent changed'], approved_above_ceiling: ['اعتُمد بإيجار أعلى من آخر عقد', 'Approved with a rent above the last lease'], rent_ceiling_saved: ['تغيّرت قاعدة الإيجار', 'Rent rule changed'], unit_archived: ['أُرشفت الوحدة', 'Unit archived'],

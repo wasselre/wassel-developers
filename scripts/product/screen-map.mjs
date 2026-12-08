@@ -17,6 +17,13 @@
  * every workspace sits in that frame, and once-only missed it: the P13 frame change of 7 Dec (9cad7ac6, WorkspaceFrame
  * and shell.css) ran only shell.mjs and broke chats.mjs.
  *
+ * A second exception, coordinator decision 8 Dec 2026, owner may reverse (BW-SPC-1 and RV-SPC-1 of the P13 use-of-space
+ * gate): a change to a file in space.mjs's own map (Property management's pages, the layout frame, the files of each
+ * workspace's representative page) also runs space.mjs (SPACE_GATE below), whose baseline may only go down. Once-only
+ * never chose it for the page edits it guards: it loads the most files, so it is never the most specific check. Shared
+ * buttons, chips, tokens and the other areas keep the check-once rule (the layout frame excepted). This only adds a run;
+ * no other pick changes.
+ *
  * So each changed file is checked once (the layout frame also on every workspace's representative):
  *   - a file one check loads: that check;
  *   - a file several checks load is used across screens: once, on the most specific of them (one whose own script
@@ -27,6 +34,9 @@
  *   - the layout frame (LAYOUT_FRAME: src/components/layout/, the page header PageTop with Frame.css, TaskPage): what the rules here
  *     pick for it, unchanged, and besides that every workspace's representative, GENERAL and shell.mjs (owner's
  *     exception, 8 Dec 2026);
+ *   - a file space.mjs loads that is not shared code (AREAS), a Property management page or a layout frame file:
+ *     what the rules here pick for it, and space.mjs too (SPACE_GATE; coordinator decision 8 Dec 2026, owner may
+ *     reverse);
  *   - a migration (supabase/migrations/*.sql): each public table, view or function it creates, alters, drops or writes
  *     rows to, once, on the most specific check whose code names it; a migration none of whose names a check's code
  *     names runs its workspace's representative (WORKSPACES below, from its file name and the names it touches), or
@@ -126,6 +136,15 @@ export const LAYOUT_FRAME = {
 export function frameChecks({ workspaces = WORKSPACES, general = GENERAL, frame = LAYOUT_FRAME } = {}) {
   return [...new Set([...workspaces.map(({ check }) => check), general, ...frame.checks])];
 }
+
+/**
+ * The P13 use-of-space gate (coordinator decision 8 Dec 2026, owner may reverse; BW-SPC-1, RV-SPC-1): space.mjs measures
+ * every Property management page, the layout frame and each workspace's representative page, against a baseline that
+ * may only go down. A changed file it loads (its map, built here as every check's is) that is not shared code, and a
+ * Property management or layout frame file by its path (so a deleted page counts too), also run it, besides the file's
+ * own pick. Shared areas (buttons, chips, tokens, the shell and router, access) keep the check-once rule.
+ */
+export const SPACE_GATE = { check: 'space.mjs', area: 'the P13 use-of-space gate', paths: ['src/pages/PropertyManagement/'] };
 
 const toPosix = (path) => path.split(sep).join('/');
 const matches = (file, prefixes) => prefixes.some((prefix) => file === prefix || file.startsWith(prefix));
@@ -385,7 +404,7 @@ function mostSpecific(users, thing, map, { database = false } = {}) {
  * or how a migration is read (tests).
  */
 export function chooseScreenChecks(changed, map, options = {}) {
-  const { areas = AREAS, workspaces = WORKSPACES, general = GENERAL, frame = LAYOUT_FRAME } = options;
+  const { areas = AREAS, workspaces = WORKSPACES, general = GENERAL, frame = LAYOUT_FRAME, gate = SPACE_GATE } = options;
   const read = options.read ?? ((file) => readFileSync(join(map.root ?? defaultRoot, file), 'utf8'));
   const every = (reason) => ({ all: true, checks: map.checks ?? [], reason, why: [] });
   if (!changed) return every('there is no diff to read');
@@ -443,6 +462,14 @@ export function chooseScreenChecks(changed, map, options = {}) {
     const listed = framed.length === 1 ? framed[0] : `${framed.length} files (${framed.slice(0, 3).join(', ')}${framed.length > 3 ? ', …' : ''})`;
     for (const check of frameChecks({ workspaces, general, frame })) choose(check, `${listed} (${frame.area}: every workspace's representative runs too, owner's exception of 8 Dec 2026)`);
   }
+  // The P13 use-of-space gate (coordinator decision 8 Dec 2026, owner may reverse): also after every pick; it only adds.
+  const shared = (path) => areas.some(({ match }) => matches(path, match)) && !matches(path, frame.match);
+  const gated = gate && known.has(gate.check) ? changed.filter((path) => !NEVER(path)
+    && (matches(path, [...gate.paths, ...frame.match]) || ((map.owners.get(path) ?? new Set()).has?.(gate.check) && !shared(path)))) : [];
+  if (gated.length) {
+    const listed = gated.length === 1 ? gated[0] : `${gated.length} files (${gated.slice(0, 3).join(', ')}${gated.length > 3 ? ', …' : ''})`;
+    choose(gate.check, `${listed} (${gate.area}: measured by it, so it runs too; coordinator decision of 8 Dec 2026, owner may reverse)`);
+  }
   const missing = [...chosen.keys()].find((check) => !known.has(check));
   if (missing) return every(`${missing}, which this map names, is not a screen check`);
   if (chosen.size && chosen.size === map.checks.length) return every('the change reaches every screen check');
@@ -452,7 +479,8 @@ export function chooseScreenChecks(changed, map, options = {}) {
   const count = `${checks.length} screen check${checks.length === 1 ? '' : 's'}`;
   const reason = !checks.length ? 'no screen check loads these files'
     : framed.length ? `each changed file checked once, and the layout frame changed, so every workspace's representative runs too (owner's exception, 8 Dec 2026): ${count}`
-      : `each changed file checked once: ${count}`;
+      : gated.length ? `each changed file checked once, and a page the P13 use-of-space gate measures changed, so space.mjs runs too (coordinator decision, 8 Dec 2026): ${count}`
+        : `each changed file checked once: ${count}`;
   return { all: false, checks, reason, why };
 }
 

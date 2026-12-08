@@ -75,4 +75,8 @@ dl.pm-standard__grid.pm-people__facts { grid-template-columns:repeat(auto-fill,m
    whole text, RV-PL-1); in a phone card the cut follows its cell. */
 .pm-people__cut--wide { max-width:16rem; }
 .pm-people__cut--unit { max-width:11rem; }
+/* A lease's period is a key fact: its own short line under the number and role, never cut and never hover-only (RV-TN-2). */
+.pm-people__two { display:inline-flex; flex-direction:column; gap:0; min-width:0; max-width:100%; vertical-align:middle; line-height:20px; }
+.pm-people__two > .pm-people__cut { vertical-align:baseline; }
+.pm-people__period { white-space:nowrap; font-size:var(--standard-text-13); line-height:18px; font-weight:400; color:var(--standard-shade); }
 @media (max-width:767px) { .pm-people__cut, .pm-people__cut--wide, .pm-people__cut--unit { max-width:100%; } }

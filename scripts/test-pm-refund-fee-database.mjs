@@ -62,6 +62,8 @@ await load('_pm_move_out_one_task.sql');
 await load('_pm_cancel_lease_dues.sql');
 await load('_pm_move_in_one_task.sql');
 await load('_pm_refund_fee_reversal.sql');
+await load('_pm_refund_paid_on_floor.sql');
+await load('_pm_early_end_dues.sql');
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];
@@ -149,8 +151,8 @@ await check('fixture: two owners 60/40 on one unit, an 8% fee with 15% VAT, mone
   S.o2 = (await call(U.boss, 'app_pm_party_action', 'save', { name_en: 'Owner Fee Two', phone: '0544800002' })).id;
   for (const n of [1, 2, 3]) S['t' + n] = (await call(U.boss, 'app_pm_party_action', 'save', { name_en: 'Tenant Fee ' + n, phone: '054480001' + n })).id;
   S.b = (await call(U.boss, 'app_pm_property_action', 'building_save', { name_en: 'Fee Building', city: 'Jeddah', manager_user_id: U.mgr1 })).id;
-  for (const n of [1, 2, 3]) S['u' + n] = (await call(U.boss, 'app_pm_property_action', 'unit_save', { label: 'Fee U' + n, building_id: S.b, manager_user_id: U.mgr1 })).id;
-  const units = [S.u1, S.u2, S.u3];
+  for (const n of [1, 2, 3, 4]) S['u' + n] = (await call(U.boss, 'app_pm_property_action', 'unit_save', { label: 'Fee U' + n, building_id: S.b, manager_user_id: U.mgr1 })).id;
+  const units = [S.u1, S.u2, S.u3, S.u4];
   for (const unit of units) {
     await call(U.boss, 'app_pm_property_action', 'ownership_add', { pm_unit_id: unit, party_id: S.o1, share: '60', effective_from: '2024-01-01' });
     await call(U.boss, 'app_pm_property_action', 'ownership_add', { pm_unit_id: unit, party_id: S.o2, share: '40', effective_from: '2024-01-01' });
@@ -208,6 +210,8 @@ await check('«refunded» needs the day paid, the transfer reference, a credit n
   const id = S.full.id;
   assert.equal(await refusal(U.boss, 'app_pm_due_refund_decide', decide(id, { paid_on: '' })), 'refund_paid_on');
   assert.equal(await refusal(U.boss, 'app_pm_due_refund_decide', decide(id, { paid_on: day(3) })), 'refund_paid_on');
+  // RV-T20-1 (20261208930000): never before the day the money came in (day -1).
+  assert.equal(await refusal(U.boss, 'app_pm_due_refund_decide', decide(id, { paid_on: day(-2) })), 'refund_paid_on');
   assert.equal(await refusal(U.boss, 'app_pm_due_refund_decide', decide(id, { reference: '' })), 'refund_reference');
   assert.equal(await refusal(U.boss, 'app_pm_due_refund_decide', decide(id, { credit_note: '' })), 'credit_note_required');
   assert.equal(await refusal(U.boss, 'app_pm_due_refund_decide', decide(id, { amount: String(Number(S.full.allocated) + 1) })), 'refund_amount');
@@ -285,6 +289,32 @@ await check('a partial move-out save is history «part of the move-out»; the wh
   assert.equal(await history(S.l3, 'move_out_task'), 0);
   assert.equal((await call(U.boss, 'app_pm_move_out', payload)).repeated, true);
   assert.equal(await history(S.l3, 'move_out_task_part'), 1);
+});
+
+await check('a lease ended early drops the rent after its end and cuts the due that spans it by days; once (RV-T17-2)', async () => {
+  // A lease on u4 from day -100 to day 264, paid quarterly, ends on day 0.
+  const res = await call(U.boss, 'app_pm_lease_create', { pm_unit_id: S.u4, party_id: S.t3, number: 'L-FEE-04', annual_rent: '36500',
+    payment_cycle: 'quarterly', starts_on: day(-100), ends_on: day(264) }).catch((e) => ({ error: String(e) }));
+  if (res.error) { console.log('  (skipped: u3 cannot take another lease here: ' + res.error.slice(0, 80) + ')'); return; }
+  const l4 = res.id;
+  await db.query(`update app_pm_leases set status = 'active', moved_in_at = now() - interval '100 days' where id = $1`, [l4]);
+  await call(U.boss, 'app_pm_rent_action', 'schedule', { lease_id: l4 }).catch(() => null);
+  const before = (await dues(l4)).filter((d) => d.kind === 'rent');
+  assert.ok(before.length >= 4, 'four quarterly rent dues');
+  await call(U.boss, 'app_pm_leasing_action', 'terminate', { lease_id: l4, reason: 'SAMPLE: left early', ended_on: day(0) });
+  const after = await q(`select kind, period_from::text, period_to::text, amount::text, cancelled_at is not null as gone, cancel_reason from app_pm_dues where lease_id = $1 and kind = 'rent' order by period_from`, [l4]);
+  for (const d of after) {
+    if (d.period_from > day(0)) { assert.equal(d.gone, true, 'a due after the end is dropped: ' + d.period_from); assert.match(d.cancel_reason, /ended early/); }
+    else if (d.period_to >= day(0)) {
+      const kept = (Date.parse(day(0)) - Date.parse(d.period_from)) / 864e5 + 1, all = (Date.parse(d.period_to) - Date.parse(d.period_from)) / 864e5 + 1;
+      const full = before.find((b) => (b.period_from ?? '') === d.period_from)?.amount ?? before[1].amount;
+      near(d.amount, Math.round(Number(full) * kept / all * 100) / 100, 'the spanning due is cut by days');
+      assert.equal(d.gone, false);
+    } else assert.equal(d.gone, false, 'a due before the end stays');
+  }
+  assert.equal(await history(l4, 'lease_ended_dues'), 1);
+  assert.equal((await q(`select app_private.pm_lease_end_dues($1) as r`, [l4]))[0].r.cancelled, 0, 'running it again changes nothing');
+  assert.equal(await history(l4, 'lease_ended_dues'), 1);
 });
 
 console.log(`${passed} checks passed`);

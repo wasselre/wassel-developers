@@ -74,6 +74,12 @@ export const OUTCOME_WORDS: Record<string, Words> = {
 
 const ENDED = ['ended', 'terminated'];
 /** The reason written for a lease that ends on its last day; the person may change it (BW-MO-9). */
+/** What an early end does to the rent (20261208940000, RV-T17-2): said where the end day is chosen. Compensation for ending
+ * early is not decided by the app (Ejar contract terms vary). */
+export const EARLY_END_DUES: readonly [string, string] = [
+  'يُلغى الإيجار بعد يوم الإنهاء، وتُحسب الفترة التي يقع فيها بالأيام؛ ما دُفع عن بعده يذهب لمراجعة الاسترداد. أي تعويض متفق عليه للإنهاء المبكر يُضاف رسماً مستقلاً.',
+  'Rent after the end day is dropped and the period it falls in is charged by days; anything paid for after it goes to refund review. Any agreed compensation for ending early is added as its own charge.',
+];
 export const END_REASON: Words = ['انتهت مدة العقد', 'The lease term ended'];
 export type RunStep = 'end' | 'keys' | 'inspection';
 const lease = (o: Row) => (o.lease ?? {}) as Row;

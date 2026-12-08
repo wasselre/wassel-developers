@@ -3,6 +3,10 @@
  *
  *   { action: 'verify', target: 'client' | 'building', id, building_number, postal_code, additional_number, language? }
  *
+ * GET /api/national-address?view=ready&target=client|building: { ready } says whether this deployment can reach
+ * Saudi Post at all (both switches and the key), so the screens can grey the check before anyone types. It needs
+ * the same permission as a check on that target, and reads nothing else.
+ *
  * Served only while src/lib/isolation/nationalAddress.ts `enabled` is true (nationalAddressPathEnabled). It reaches
  * Saudi Post only while the deployment also sets APP_NATIONAL_ADDRESS_ENABLED=true and APP_SPL_ADDRESS_API_KEY, and
  * only through the egress guard's `permitsNationalAddress`. The permission is checked here and again by the
@@ -19,7 +23,25 @@ import { databaseRefusal, NationalAddressRefusal, requestTarget, runVerify, TARG
 
 export const config = { runtime: 'nodejs', maxDuration: 30, regions: ['bom1'] };
 
+/** Both switches on, the key present and the database reachable as the service. */
+function deploymentReady(apiKey: string, service: unknown): boolean {
+  return nationalAddressServerOn() && apiKey !== '' && service !== null;
+}
+
+async function readiness(req: Request): Promise<Response> {
+  const url = new URL(req.url);
+  if (url.searchParams.get('view') !== 'ready') return jsonError(400, 'unknown view');
+  return withAuth(req, async () => {
+    const target = requestTarget({ target: url.searchParams.get('target') });
+    if (!target) return jsonError(400, 'unknown target');
+    await requirePermission(req, [TARGET_PERMISSION[target]]);
+    const apiKey = process.env[NATIONAL_ADDRESS_ENV.apiKey]?.trim() ?? '';
+    return jsonOk({ ready: deploymentReady(apiKey, makeServiceClient('api:national-address')) });
+  });
+}
+
 async function handler(req: Request): Promise<Response> {
+  if (req.method === 'GET') return readiness(req);
   if (req.method !== 'POST') return jsonError(405, `Method ${req.method} not allowed`);
   return withAuth(req, async (user) => {
     let body: Record<string, unknown>;
@@ -59,7 +81,7 @@ async function handler(req: Request): Promise<Response> {
     try {
       const result = await runVerify(body, {
         db,
-        configured: nationalAddressServerOn() && apiKey !== '' && service !== null,
+        configured: deploymentReady(apiKey, service),
         // Always in Arabic: the address's official form, and the same answer whoever asks.
         lookup: (n) => splLookup(n, { apiKey }),
       });

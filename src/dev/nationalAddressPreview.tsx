@@ -9,6 +9,7 @@
  *   ?access=view          the person sees the buyer's address but may not check it (Sales national_address.view)
  *   ?access=none          the person lacks the feature's permission (nothing shows)
  *   ?service=off          the deployment does not serve /api/national-address (nothing shows)
+ *   ?ready=0              the deployment serves the route but cannot reach Saudi Post (no key): the check is greyed
  * Nothing reaches Supabase or any network.
  */
 import React from 'react';
@@ -65,6 +66,10 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const isAr = lang === 'ar';
 
 const api: NationalAddressApi = {
+  async ready() {
+    await wait(20);
+    return params.get('ready') !== '0';
+  },
   async saved(target) {
     if (state === 'loading') return new Promise(() => undefined);
     await wait(40);

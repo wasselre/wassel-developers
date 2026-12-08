@@ -3,7 +3,7 @@
  * person's own access, and a check with Saudi Post. Shared by the deal page and the Ejar details.
  */
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { NationalAddressApiContext, NationalAddressError, savedRefusal, type NationalAddressTarget } from './api';
+import { NationalAddressApiContext, NationalAddressError, savedRefusal, type NationalAddressApi, type NationalAddressTarget } from './api';
 import type { NationalAddressNumbers, NationalAddressResult, SavedNationalAddress } from './numbers';
 
 /** A refusal on screen; `retryable` is whether a retry button can help. */
@@ -13,6 +13,36 @@ export type AddressLoadStatus = 'loading' | 'ready' | 'failed' | 'no-access';
 const generic = (isAr: boolean) => new NationalAddressError(isAr
   ? 'لم نتحقق: حدث خطأ غير متوقع. لم يتغير شيء. أعد المحاولة.'
   : 'Not checked: something unexpected went wrong. Nothing changed. Try again.', {}, false, true);
+
+// One readiness answer per API and target for a few minutes, so every deal or building does not ask again.
+const READY_FOR_MS = 5 * 60_000;
+const readyAnswers = new WeakMap<NationalAddressApi, Map<NationalAddressTarget, { at: number; answer: Promise<boolean> }>>();
+
+function askReady(api: NationalAddressApi, target: NationalAddressTarget): Promise<boolean> {
+  let byTarget = readyAnswers.get(api);
+  if (!byTarget) { byTarget = new Map(); readyAnswers.set(api, byTarget); }
+  const kept = byTarget.get(target);
+  if (kept && Date.now() - kept.at < READY_FOR_MS) return kept.answer;
+  const answer = api.ready(target).catch(() => true);
+  byTarget.set(target, { at: Date.now(), answer });
+  return answer;
+}
+
+/**
+ * Whether checks with Saudi Post are switched on for this deployment: true, false, or null while asking (treated
+ * as on, so nothing flickers; a check made meanwhile is still refused by the server with its reason).
+ */
+export function useNationalAddressReady(target: NationalAddressTarget, ask: boolean): boolean | null {
+  const api = useContext(NationalAddressApiContext);
+  const [ready, setReady] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!ask) return;
+    let live = true;
+    askReady(api, target).then((answer) => { if (live) setReady(answer); });
+    return () => { live = false; };
+  }, [api, target, ask]);
+  return ready;
+}
 
 export function useNationalAddress(target: NationalAddressTarget, id: string, isAr: boolean) {
   const api = useContext(NationalAddressApiContext);

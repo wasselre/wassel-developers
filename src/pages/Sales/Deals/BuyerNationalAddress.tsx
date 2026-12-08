@@ -21,7 +21,7 @@ import { NATIONAL_ADDRESS_PATH } from '@/lib/nationalAddress/api';
 import {
   addressLines, cleanNumbers, latinDigits, NUMBER_LENGTHS, numbersProblems, type NationalAddressNumbers, type SavedNationalAddress,
 } from '@/lib/nationalAddress/numbers';
-import { useNationalAddress } from '@/lib/nationalAddress/useNationalAddress';
+import { useNationalAddress, useNationalAddressReady } from '@/lib/nationalAddress/useNationalAddress';
 import { Facts, FailureInView, Note, Section, momentLabel, useWords } from '@/pages/Sales/Brokers/brokersStandard';
 import '@/lib/nationalAddress/nationalAddress.css';
 
@@ -61,6 +61,9 @@ function BuyerAddressSection({ clientId, canCheck }: { clientId: string; canChec
   const [numbers, setNumbers] = useState<NationalAddressNumbers>(EMPTY);
   const [editing, setEditing] = useState(false);
   const showForm = canCheck && (!address.saved || editing);
+  // The deployment cannot reach Saudi Post (no key yet): the check stays in view, greyed with the reason (rule 3).
+  const off = useNationalAddressReady('client', canCheck) === false;
+  const offReason = t('التحقق لدى سبل غير مفعّل هنا بعد.', 'Checking with Saudi Post is not switched on here yet.');
 
   // A11y: where focus goes once the screen has changed, so it never falls back to the page.
   const [focusNext, setFocusNext] = useState<FocusNext>(null);
@@ -79,12 +82,12 @@ function BuyerAddressSection({ clientId, canCheck }: { clientId: string; canChec
     address.clearOutcome();
   };
   const check = async () => {
-    if (address.busy || !form.check()) return;
+    if (off || address.busy || !form.check()) return;
     const result = await address.verify(cleanNumbers(numbers));
     if (result?.status === 'verified') { setEditing(false); setNumbers(EMPTY); setFocusNext('answer'); }
   };
   const field = (key: keyof NationalAddressNumbers, label: string) => <TextField label={label} value={numbers[key]} onChange={set(key)}
-    inputMode="numeric" dir="ltr" maxLength={NUMBER_LENGTHS[key]} required autoComplete="off" disabled={address.busy}
+    inputMode="numeric" dir="ltr" maxLength={NUMBER_LENGTHS[key]} required autoComplete="off" disabled={address.busy || off}
     inputRef={key === 'building_number' ? firstBox : undefined}
     // An empty box is left to the required check on «تحقق لدى سبل», so leaving it (to cancel) flags nothing.
     error={address.problems[key]} validate={(v) => (v.trim() ? numbersProblems(cleanNumbers({ ...numbers, [key]: v }), isAr)[key] : undefined)} />;
@@ -108,21 +111,24 @@ function BuyerAddressSection({ clientId, canCheck }: { clientId: string; canChec
         {address.saved && <SavedAddressFacts saved={address.saved} />}
       </div>
       {address.saved && canCheck && !editing && <div className="brokers-toolbar">
-        <Button ref={anotherButton} tone="secondary" icon={<icons.search />}
+        <Button ref={anotherButton} tone="secondary" icon={<icons.search />} disabledReason={off ? offReason : undefined}
           onClick={() => { setEditing(true); address.clearOutcome(); setFocusNext('first-box'); }}>{t('تحقق من عنوان آخر', 'Check another address')}</Button>
       </div>}
       {!address.saved && !canCheck && <Note>{t('لا عنوان وطني موثّق لهذا المشتري بعد.', 'This buyer has no confirmed National Address yet.')}</Note>}
       {showForm && <StandardForm form={form} className="brokers-sheet" onSubmit={() => void check()}>
-        {!address.saved && <Note>{t('لا عنوان وطني موثّق لهذا المشتري بعد. اكتب الأرقام الثلاثة من شهادة العنوان الوطني، ثم تحقق منها لدى سبل.',
-          'This buyer has no confirmed National Address yet. Type the three numbers from the National Address certificate, then check them with Saudi Post.')}</Note>}
+        {!address.saved && (off
+          ? <Note>{t('لا عنوان وطني موثّق لهذا المشتري بعد. التحقق لدى سبل غير مفعّل هنا بعد، فلا يمكن التحقق الآن.',
+            'This buyer has no confirmed National Address yet. Checking with Saudi Post is not switched on here yet, so a check cannot be made now.')}</Note>
+          : <Note>{t('لا عنوان وطني موثّق لهذا المشتري بعد. اكتب الأرقام الثلاثة من شهادة العنوان الوطني، ثم تحقق منها لدى سبل.',
+            'This buyer has no confirmed National Address yet. Type the three numbers from the National Address certificate, then check them with Saudi Post.')}</Note>)}
         {address.saved && <Note>{t('العنوان الموثّق أعلاه يبقى حتى يجد سبل العنوان الجديد.', 'The confirmed address above stays until Saudi Post finds the new one.')}</Note>}
-        <FormRow>
+        <FormRow className="national-address-numbers">
           {field('building_number', t('رقم المبنى (4 أرقام)', 'Building number (4 digits)'))}
           {field('postal_code', t('الرمز البريدي (5 أرقام)', 'Postal code (5 digits)'))}
           {field('additional_number', t('الرقم الإضافي (4 أرقام)', 'Additional number (4 digits)'))}
         </FormRow>
         <div className="brokers-toolbar">
-          <Button tone="secondary" type="submit" icon={<icons.check />} busy={address.busy}>{t('تحقق لدى سبل', 'Check with Saudi Post')}</Button>
+          <Button tone="secondary" type="submit" icon={<icons.check />} busy={address.busy} disabledReason={off ? offReason : undefined}>{t('تحقق لدى سبل', 'Check with Saudi Post')}</Button>
           {address.saved && <Button tone="quiet" disabled={address.busy} onClick={() => {
             setEditing(false); setNumbers(EMPTY); address.clearOutcome(); address.clearFailure(); setFocusNext('check-another');
           }}>{t('إلغاء', 'Cancel')}</Button>}

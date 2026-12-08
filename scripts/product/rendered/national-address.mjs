@@ -120,6 +120,7 @@ const W = {
     hourly: 'بلغت حد التحقق لهذه الساعة', by: 'سارة (تجربة)', failed: 'لم يُقرأ العنوان الوطني', noAccess: 'هذا المشتري خارج ما تراه', otherNoun: 'المبنى',
     ejarCheck: 'تحقق من الأرقام لدى سبل', useStreet: 'استخدم اسم الشارع', streetBox: 'الشارع', missing: 'اكتب الأرقام الثلاثة كاملة أولاً', changed: 'الأرقام تغيّرت',
     retry: 'إعادة المحاولة', reading: 'جارٍ قراءة آخر تحقق لدى سبل', saveReminder: 'احفظ بيانات إيجار لتبقى',
+    off: 'التحقق لدى سبل غير مفعّل هنا بعد', confirmedReason: 'هذه الأرقام موثّقة من سبل',
   },
   en: {
     section: "Buyer's National Address", none: 'This buyer has no confirmed National Address yet', building: 'Building number (4 digits)', postal: 'Postal code (5 digits)',
@@ -130,6 +131,7 @@ const W = {
     by: 'Sarah (QA)', failed: 'could not be read', noAccess: 'This buyer is outside what you see', otherNoun: 'building',
     ejarCheck: 'Check the numbers with Saudi Post', useStreet: 'Use the street name', streetBox: 'Street', missing: 'Type all three numbers first', changed: 'The numbers changed',
     retry: 'Try again', reading: 'Reading the last check with Saudi Post', saveReminder: 'Save the Ejar details to keep',
+    off: 'Checking with Saudi Post is not switched on here yet', confirmedReason: 'These numbers are already confirmed by Saudi Post',
   },
 };
 
@@ -149,6 +151,22 @@ const focused = (page, inside) => page.evaluate((selector) => {
 }, inside);
 
 /** A refusal offers «إعادة المحاولة» only where trying again now can help (W4, P5.3). */
+/** The «verified» status chip, never the greyed reason that also names Saudi Post's confirmation. */
+const chip = (page, w) => page.locator('.standard-status-chip').filter({ hasText: w.chip });
+
+/** A button greyed with its reason (rule 3): still in view, not usable. */
+const greyed = async (button) => (await button.isDisabled().catch(() => false)) || (await button.getAttribute('aria-disabled')) === 'true';
+
+/** The three number boxes' top edges: one row from tablet width, one column on a phone (OWNER-UI-RULES 16). */
+async function numbersLayout(page, w, width, label) {
+  const tops = [];
+  for (const name of [w.building, w.postal, w.additional]) tops.push(Math.round((await page.getByLabel(name).boundingBox()).y));
+  const oneRow = Math.max(...tops) - Math.min(...tops) <= 2;
+  if (!isPhone(width) && !oneRow) throw new Error(`${label}: the three numbers are not on one row at ${width} (${tops.join(', ')})`);
+  if (isPhone(width) && oneRow) throw new Error(`${label}: the three numbers share one row on a phone`);
+  return isPhone(width) ? 'numbers in one column' : 'numbers on one row';
+}
+
 async function retryOffered(page) {
   return page.locator('[role="alert"], .brokers-failure, .standard-failure').getByRole('button', { name: W.ar.retry }).or(
     page.locator('[role="alert"], .brokers-failure, .standard-failure').getByRole('button', { name: W.en.retry })).count();
@@ -168,18 +186,18 @@ async function deal(page, origin, width, lang) {
   await page.getByRole('heading', { name: w.section }).waitFor();
   await page.getByText(w.none).waitFor();
   if (await page.locator('#deal-national-address').getAttribute('aria-labelledby') !== 'deal-national-address-title') throw new Error(`${label}: section heading not linked`);
-  done.push(`empty: ${await checkBasics(page, label, width)}`);
+  done.push(`empty: ${await checkBasics(page, label, width)}, ${await numbersLayout(page, w, width, label)}`);
   // A wrong number is named on its own box (P7.4) and nothing is sent.
   await fill(page, w, ['8228', '123', '2121']);
   await page.getByRole('button', { name: w.check }).click();
   await page.getByText(w.postalWrong).first().waitFor();
-  if (await page.getByText(w.chip).count()) throw new Error(`${label}: a wrong number was verified`);
+  if (await chip(page, w).count()) throw new Error(`${label}: a wrong number was verified`);
   done.push('wrong number named');
   // Arabic-Indic digits typed on a phone become Latin (B6.1); a verified address shows with its chip.
   await page.getByLabel(w.postal).fill('١٢٦٤٣');
   if (await page.getByLabel(w.postal).inputValue() !== '12643') throw new Error(`${label}: digits were not made Latin`);
   await page.getByRole('button', { name: w.check }).click();
-  await page.getByText(w.chip).waitFor();
+  await chip(page, w).waitFor();
   await page.getByText(w.found).waitFor();
   await page.getByText(w.street).first().waitFor();
   let at = await focused(page, '#deal-national-address');
@@ -189,7 +207,7 @@ async function deal(page, origin, width, lang) {
   // first box, and cancel closes the form and returns focus to «تحقق من عنوان آخر».
   await page.getByRole('button', { name: w.another }).click();
   await page.getByText(w.stays).waitFor();
-  if (!await page.getByText(w.chip).isVisible() || !await page.getByText(w.street).first().isVisible()) throw new Error(`${label}: the confirmed address was hidden while checking another`);
+  if (!await chip(page, w).isVisible() || !await page.getByText(w.street).first().isVisible()) throw new Error(`${label}: the confirmed address was hidden while checking another`);
   at = await focused(page);
   if (!at.label.includes(w.building)) throw new Error(`${label}: focus did not move to the building number (${JSON.stringify(at)})`);
   await page.getByRole('button', { name: w.cancel, exact: true }).click();
@@ -203,7 +221,7 @@ async function deal(page, origin, width, lang) {
   await fill(page, w, ['8228', '12643', '2121']);
   await page.getByRole('button', { name: w.check }).click();
   await page.getByText(w.notFound).waitFor();
-  if (await page.getByText(w.chip).count()) throw new Error(`${label}: not found shows a chip`);
+  if (await chip(page, w).count()) throw new Error(`${label}: not found shows a chip`);
   done.push(`not found: ${await checkBasics(page, `${label}-not-found`, width)}`);
   for (const [answer, words, retry] of [['busy', w.busy, true], ['offline', null, true], ['limit', w.limit, false], ['stopped', w.stopped, false],
     ['company', w.company, false], ['hourly', w.hourly, false]]) {
@@ -217,7 +235,7 @@ async function deal(page, origin, width, lang) {
   done.push(`refused, retry only for busy and offline: ${await checkBasics(page, `${label}-refused`, width)}`);
   // Already confirmed: who checked it and when.
   await open(page, origin, width, lang, 'saved=1');
-  await page.getByText(w.chip).waitFor();
+  await chip(page, w).waitFor();
   await page.getByText(w.by).waitFor();
   done.push(`saved: ${await checkBasics(page, `${label}-saved`, width)}`);
   // The read's own states.
@@ -232,12 +250,21 @@ async function deal(page, origin, width, lang) {
   done.push('loading, no-access');
   // Seeing the address is its own permission: the address shows, with no check (Sales national_address.view only).
   await open(page, origin, width, lang, 'access=view&saved=1');
-  await page.getByText(w.chip).waitFor();
+  await chip(page, w).waitFor();
   if (await page.getByRole('button', { name: w.another }).count() || await page.getByLabel(w.building).count()) throw new Error(`${label}: view only offers a check`);
   done.push(`view only: ${await checkBasics(page, `${label}-view`, width)}`);
   await open(page, origin, width, lang, 'access=view');
   await page.getByText(w.none).waitFor();
   if (await page.getByLabel(w.building).count()) throw new Error(`${label}: view only offers the numbers form`);
+  // Served but not switched on (no key on this deployment): the form stays in view, greyed with the reason (rule 3).
+  await open(page, origin, width, lang, 'ready=0');
+  await page.getByText(w.off).first().waitFor();
+  if (!await greyed(page.getByRole('button', { name: w.check }))) throw new Error(`${label}: the check is usable while not switched on`);
+  if (!await page.getByLabel(w.building).isDisabled()) throw new Error(`${label}: the numbers take typing while not switched on`);
+  await open(page, origin, width, lang, 'ready=0&saved=1');
+  await chip(page, w).waitFor();
+  if (!await greyed(page.getByRole('button', { name: w.another }))) throw new Error(`${label}: another address can be checked while not switched on`);
+  done.push(`not switched on: ${await checkBasics(page, `${label}-off`, width)}`);
   // Without the permission or the service, nothing shows (rules 1 and 10).
   for (const q of ['access=none', 'service=off']) {
     await open(page, origin, width, lang, q);
@@ -259,7 +286,7 @@ async function ejar(page, origin, width, lang) {
   done.push(`ready: ${await checkBasics(page, label, width, 1)}`);
   // A verified address, and Saudi Post's street fills the street box (saved with the screen's main button).
   await check.click();
-  await page.getByText(w.chip).waitFor();
+  await chip(page, w).waitFor();
   await page.getByText(w.found).waitFor();
   let at = await focused(page, '[data-national-address-check]');
   if (at.body || !at.inside) throw new Error(`${label}: focus left the check after a verified answer (${JSON.stringify(at)})`);
@@ -269,6 +296,9 @@ async function ejar(page, origin, width, lang) {
   at = await focused(page);
   if (at.label !== w.streetBox) throw new Error(`${label}: focus did not move to the street box (${JSON.stringify(at)})`);
   await page.getByText(w.saveReminder).waitFor();
+  // The check stays in view once confirmed, greyed with the reason (rule 3).
+  if (!await greyed(page.getByRole('button', { name: w.ejarCheck }))) throw new Error(`${label}: the check is usable on confirmed numbers`);
+  await page.getByText(w.confirmedReason).first().waitFor();
   done.push(`verified + street: ${await checkBasics(page, `${label}-verified`, width, 1)}`);
   // Changing a number sets the confirmation aside; a missing number explains the disabled button (W7).
   await page.getByLabel(w.postal).fill('');
@@ -294,11 +324,19 @@ async function ejar(page, origin, width, lang) {
   if (!await waiting.isDisabled().catch(() => false) && await waiting.getAttribute('aria-disabled') !== 'true') throw new Error(`${label}: the check is clickable while the last check is read`);
   done.push('waits for the last check');
   await open(page, origin, width, lang, 'screen=ejar&saved=1');
-  await page.getByText(w.chip).waitFor();
+  await chip(page, w).waitFor();
   await page.getByLabel(w.building).fill('8229');
   await page.getByText(w.changed).waitFor();
-  if (await page.getByText(w.chip).count()) throw new Error(`${label}: the chip stayed after the numbers changed`);
+  if (await chip(page, w).count()) throw new Error(`${label}: the chip stayed after the numbers changed`);
   done.push('saved, then numbers changed');
+  // Arabic-Indic digits in the Ejar number boxes become Latin as typed (B6.1), as on the deal.
+  await page.getByLabel(w.building).fill('٨٢٣٠');
+  if (await page.getByLabel(w.building).inputValue() !== '8230') throw new Error(`${label}: Ejar digits were not made Latin`);
+  done.push('digits made Latin');
+  await open(page, origin, width, lang, 'screen=ejar&ready=0');
+  await page.getByText(w.off).first().waitFor();
+  if (!await greyed(page.getByRole('button', { name: w.ejarCheck }))) throw new Error(`${label}: the check is usable while not switched on`);
+  done.push(`not switched on: ${await checkBasics(page, `${label}-off`, width, 1)}`);
   await open(page, origin, width, lang, 'screen=ejar&access=none');
   await oneH1(page, `${label}-none`);
   if (await page.locator('[data-national-address-check]').count()) throw new Error(`${label}: the check shows without the permission`);

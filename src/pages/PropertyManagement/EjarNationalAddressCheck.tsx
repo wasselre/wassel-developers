@@ -18,7 +18,7 @@ import { useHas } from '@/lib/access/useAccess';
 import { serviceOn } from '@/lib/services';
 import { NATIONAL_ADDRESS_PATH } from '@/lib/nationalAddress/api';
 import { addressLines, cleanNumbers, numbersComplete, sameNumbers, type NationalAddressNumbers, type VerifiedAddress } from '@/lib/nationalAddress/numbers';
-import { useNationalAddress } from '@/lib/nationalAddress/useNationalAddress';
+import { useNationalAddress, useNationalAddressReady } from '@/lib/nationalAddress/useNationalAddress';
 import { useIsAr, useT } from './parts';
 import '@/lib/nationalAddress/nationalAddress.css';
 
@@ -51,6 +51,8 @@ function AddressCheck({ buildingId, numbers: typed, street, unsaved, canFill, on
   const t = useT();
   const isAr = useIsAr();
   const check = useNationalAddress('building', buildingId, isAr);
+  // The deployment cannot reach Saudi Post (no key yet): the button stays, greyed with the reason (rule 3).
+  const off = useNationalAddressReady('building', true) === false;
   const numbers = cleanNumbers(typed);
   const complete = numbersComplete(numbers);
   // The confirmed address counts only while the card still holds the numbers it was checked with.
@@ -58,7 +60,7 @@ function AddressCheck({ buildingId, numbers: typed, street, unsaved, canFill, on
   // An answer speaks for the numbers it was given; typing others sets it aside.
   const [checked, setChecked] = useState<NationalAddressNumbers | null>(null);
   const answer = check.outcome && checked && sameNumbers(checked, numbers) ? check.outcome : null;
-  // A11y: once Saudi Post confirms, the check button goes; focus moves to what it found, not to the page.
+  // A11y: once Saudi Post confirms, the check button is greyed; focus moves to what it found, not to the page.
   const answerRef = useRef<HTMLDivElement>(null);
   const [focusAnswer, setFocusAnswer] = useState(false);
   useEffect(() => {
@@ -67,6 +69,7 @@ function AddressCheck({ buildingId, numbers: typed, street, unsaved, canFill, on
     setFocusAnswer(false);
   }, [focusAnswer]);
   const run = async () => {
+    if (off) return;
     setChecked(numbers);
     const result = await check.verify(numbers);
     if (result?.status === 'verified') setFocusAnswer(true);
@@ -95,13 +98,16 @@ function AddressCheck({ buildingId, numbers: typed, street, unsaved, canFill, on
       {t('لا يجد سبل عنواناً بهذه الأرقام. راجعها في شهادة العنوان الوطني ثم أعد التحقق.', 'Saudi Post has no address with these numbers. Check them on the National Address certificate and try again.')}</p>}
     {!confirmed && check.saved && complete && !answer && <p className="pm-standard__note">
       {t('الأرقام تغيّرت منذ آخر تحقق لدى سبل.', 'The numbers changed since the last check with Saudi Post.')}</p>}
-    {(!confirmed || offerStreet) && <div className="pm-standard__actions">
-      {!confirmed && <Button tone="secondary" icon={<icons.check />} busy={check.busy}
+    <div className="pm-standard__actions">
+      {/* Always in view (rule 3): greyed with the reason while it cannot or need not run. */}
+      <Button tone="secondary" icon={<icons.check />} busy={check.busy}
         disabledReason={loading ? t('جارٍ قراءة آخر تحقق لدى سبل…', 'Reading the last check with Saudi Post…')
-          : complete ? undefined : t('اكتب الأرقام الثلاثة كاملة أولاً.', 'Type all three numbers first.')}
-        onClick={() => void run()}>{t('تحقق من الأرقام لدى سبل', 'Check the numbers with Saudi Post')}</Button>}
+          : off ? t('التحقق لدى سبل غير مفعّل هنا بعد.', 'Checking with Saudi Post is not switched on here yet.')
+            : !complete ? t('اكتب الأرقام الثلاثة كاملة أولاً.', 'Type all three numbers first.')
+              : confirmed ? t('هذه الأرقام موثّقة من سبل.', 'These numbers are already confirmed by Saudi Post.') : undefined}
+        onClick={() => void run()}>{t('تحقق من الأرقام لدى سبل', 'Check the numbers with Saudi Post')}</Button>
       {offerStreet && <Button tone="secondary" onClick={() => onUseStreet(offerStreet)}>
         {t(`استخدم اسم الشارع: ${offerStreet}`, `Use the street name: ${offerStreet}`)}</Button>}
-    </div>}
+    </div>
   </div>;
 }

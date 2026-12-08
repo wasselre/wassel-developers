@@ -168,7 +168,9 @@ function Box({ field, label, values, problems, onChange, disabled, hint, digits,
   onChange: (value: string) => void; disabled: boolean; hint?: ReactNode; digits?: boolean; maxLength?: number; required?: boolean;
   inputRef?: Ref<HTMLInputElement | HTMLTextAreaElement>;
 }) {
-  return <TextField label={label} value={values[field] ?? ''} onChange={onChange} disabled={disabled} hint={hint} maxLength={maxLength} required={required}
+  // Number boxes take Arabic-Indic digits as typed and show them as Latin digits at once (B6.1), as the deal's do.
+  const change = digits ? (v: string) => onChange(v.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660)).replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))) : onChange;
+  return <TextField label={label} value={values[field] ?? ''} onChange={change} disabled={disabled} hint={hint} maxLength={maxLength} required={required}
     dir={digits ? 'ltr' : undefined} inputMode={digits ? 'numeric' : undefined} validate={(v) => problems({ ...values, [field]: v })[field]} inputRef={inputRef} />;
 }
 

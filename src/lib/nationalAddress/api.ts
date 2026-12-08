@@ -28,6 +28,8 @@ export class NationalAddressError extends UserFacingError {
 }
 
 export interface NationalAddressApi {
+  /** Whether this deployment can reach Saudi Post at all. Unknown (no answer) counts as ready: the check says why. */
+  ready(target: NationalAddressTarget): Promise<boolean>;
   saved(target: NationalAddressTarget, id: string, isAr: boolean): Promise<SavedNationalAddress | null>;
   verify(target: NationalAddressTarget, id: string, numbers: NationalAddressNumbers, isAr: boolean): Promise<NationalAddressResult>;
 }
@@ -61,6 +63,18 @@ async function authHeaders(): Promise<Record<string, string>> {
 }
 
 export const nationalAddressApi: NationalAddressApi = {
+  async ready(target) {
+    try {
+      const res = await fetch(`${NATIONAL_ADDRESS_PATH}?view=ready&target=${target}`, {
+        headers: await authHeaders(), signal: AbortSignal.timeout(15_000),
+      });
+      if (!res.ok) return true;
+      const json = (await res.json().catch(() => ({}))) as { ready?: unknown };
+      return json.ready !== false;
+    } catch {
+      return true;
+    }
+  },
   async saved(target, id, isAr) {
     if (!supabase) throw new NationalAddressError(say(isAr, 'لم يُقرأ العنوان: التطبيق غير متصل بقاعدة البيانات.', 'The address was not read: the app has no database connection.'));
     const { data, error } = await supabase.rpc('app_national_address_saved', { p_target: target, p_id: id });

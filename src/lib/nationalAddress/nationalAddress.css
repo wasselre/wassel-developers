@@ -14,3 +14,14 @@
 [data-national-address-answer]:empty {
   display: none;
 }
+
+/*
+ * The three short numbers of the buyer's National Address sit on one row from tablet width (OWNER-UI-RULES 16, P13);
+ * the phone keeps one column. Local because the shared FormRow (Field.css) is claimed by another session; move to a
+ * FormRow column option when that file is free.
+ */
+@media (min-width: 768px) {
+  .standard-form-row.national-address-numbers {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}

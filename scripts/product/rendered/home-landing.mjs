@@ -19,6 +19,7 @@ async function start(){
 const LANDS={
  officer:{390:'/property-management',1366:'/property-management'},   // one workspace of their own, no dashboards
  bare:{390:'/property-management',1366:'/property-management'},
+ nosales:{390:'/',1366:'/'},  // own Sales role, no Sales key: neither the simple view nor the landing opens Sales
  service:{390:'/sales-workspace/work-queue',1366:'/'},               // as today: two workspaces of their own
  agent:{390:'/sales-workspace/work-queue',1366:'/sales-workspace/work-queue'}, // a field rep, as today
  manager:{390:'/sales-workspace/work-queue',1366:'/'},               // opens the dashboards: as today
@@ -28,6 +29,7 @@ const LANDS={
 const MENU={
  officer:['/','/sales-workspace','/m','/projects-inventory','/property-management','/legal'],
  bare:['/','/m','/property-management'],    // no Sales key: no Sales row; Marketing stays open to members (rule 2)
+ nosales:['/','/m'],
  service:['/','/sales-workspace','/brokers-workspace','/m','/projects-inventory','/legal'],
  reader:['/','/sales-workspace','/m','/projects-inventory','/legal'],
 };
@@ -48,9 +50,12 @@ async function run(page,origin,who,width,lang){
   const t=(en,ar)=>lang==='ar'?ar:en;
   const client=await page.getByRole('button',{name:t('New client','عميل جديد'),exact:true}).count();
   const followup=await page.getByRole('button',{name:t('New follow-up','متابعة جديدة'),exact:true}).count();
-  const expect={service:[1,1],reader:[0,1]}[who];
+  const expect={service:[1,1],reader:[0,1],nosales:[0,0]}[who];
   assert(client===expect[0]&&followup===expect[1],`${label}: quick actions client=${client} follow-up=${followup}, expected ${expect}`);
-  assert(await page.locator('button[data-tone="main"]:visible').count()===1,`${label}: one main button`);
+  // With no quick action, no main button and no empty actions row.
+  const main=client+followup>0?1:0;
+  assert(await page.locator('button[data-tone="main"]:visible').count()===main,`${label}: ${main} main button`);
+  if(!main)assert(await page.locator('.home-greeting__actions').count()===0,`${label}: empty quick actions row`);
  }
  const overflow=await page.evaluate(()=>Math.max(document.documentElement.scrollWidth,document.body.scrollWidth)-window.innerWidth);
  assert(overflow<=0,`${label}: sideways scroll ${overflow}px`);
@@ -64,5 +69,5 @@ try{
  await page.route('**/*',route=>{const u=route.request().url();if(!u.startsWith(server.origin+'/')&&!u.startsWith('data:')||new URL(u).pathname.match(/^\/(api|rest)\//)){outside.push(u);return route.abort();}return route.continue();});
  for(const who of Object.keys(LANDS))for(const width of [390,1366])for(const lang of ['ar','en'])await run(page,server.origin,who,width,lang);
  assert(!outside.length,'External requests: '+outside.join(', '));assert(!errors.length,'Page errors: '+errors.join(', '));
- console.log('Landing rendered checks passed: six people, 390 and 1366, Arabic and English; no external requests.');
+ console.log('Landing rendered checks passed: seven people, 390 and 1366, Arabic and English; no external requests.');
 }finally{if(browser)await browser.close();if(child)child.kill('SIGTERM');}

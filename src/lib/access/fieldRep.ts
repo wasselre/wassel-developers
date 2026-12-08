@@ -12,7 +12,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { create } from 'zustand';
 import { supabase } from '@/lib/supabase';
 import { useAppStore } from '@/stores/appStore';
-import { useIsAdmin } from '@/hooks/usePermission';
+import { useCanAccessPage, useIsAdmin } from '@/hooks/usePermission';
 import { useAccessStore } from './useAccess';
 
 /** A role with no coverage row counts as not field (the full view is the safe default). */
@@ -161,8 +161,10 @@ export function useMyRoleFacts(): { facts: MyRoleFacts; known: boolean; exempt: 
   const exempt = isAdmin || me?.is_owner === true;
 
   useEffect(() => { void loadAccess(); }, [loadAccess]);
+  // Read once per session; a tab coming back to the screen reads again (below).
   useEffect(() => {
     if (previewValue !== null || previewFacts || !userId || exempt || !accessLoaded) return;
+    if (useRoleFactsStore.getState().byUser[userId] !== undefined) return;
     void load(userId, salesWorkspaceId);
   }, [userId, exempt, accessLoaded, salesWorkspaceId, load]);
   // An installed app stays open for days: a role given or taken while it was in
@@ -243,6 +245,16 @@ export function autoSimpleView(p: { exempt: boolean; fieldRep: boolean; salesMem
   return p.fieldRep || (p.phone && p.salesMember);
 }
 
+/**
+ * The view shown now: pure, for tests. The simple view opens the Sales workspace, so it never
+ * applies to someone who may not open it (the route would send them back to the home page,
+ * which would send them on again).
+ */
+export function simpleViewNow(p: { mode: SalesViewMode; autoSimple: boolean; salesOpen: boolean }): boolean {
+  if (!p.salesOpen) return false;
+  return p.mode === 'simple' ? true : p.mode === 'full' ? false : p.autoSimple;
+}
+
 export interface SalesView {
   /** Show the simple view now. */
   simple: boolean;
@@ -260,7 +272,9 @@ export function useSalesView(): SalesView {
   const userId = useAppStore((s) => s.currentUserId);
   const isAdmin = useIsAdmin();
   const me = useAccessStore((s) => s.me);
+  const accessStatus = useAccessStore((s) => s.status);
   const { facts, known: factsKnown } = useMyRoleFacts();
+  const canOpenSales = useCanAccessPage('sales_workspace');
   const fieldRep = facts.fieldRep;
   const phone = useIsPhone();
   const stored = useViewModeStore((s) => (userId ? s.byUser[userId] : undefined));
@@ -270,11 +284,14 @@ export function useSalesView(): SalesView {
   const exempt = !preview && (isAdmin || me?.is_owner === true);
   // A Sales role of their own: the Sales default role reaches every person in the company.
   const salesMember = preview || facts.salesRole;
-  const autoSimple = autoSimpleView({ exempt, fieldRep, salesMember, phone });
-  // The answer needs the person's own roles, read once and kept on this device.
+  // The same page grant the Sales route and its menu row read.
+  const salesOpen = preview || canOpenSales;
+  const autoSimple = salesOpen && autoSimpleView({ exempt, fieldRep, salesMember, phone });
+  // The answer needs the person's access and own roles, read once and kept on this device.
+  const accessKnown = preview || !!me || accessStatus === 'error';
   const autoKnown = exempt || preview || factsKnown;
-  const simple = mode === 'simple' ? true : mode === 'full' ? false : autoSimple;
-  const known = mode !== 'auto' || autoKnown;
+  const simple = simpleViewNow({ mode, autoSimple, salesOpen });
+  const known = accessKnown && (mode !== 'auto' || autoKnown);
   const setMode = (m: SalesViewMode) => { if (userId) setStored(userId, m); };
   const toggle = () => {
     const next = !simple;

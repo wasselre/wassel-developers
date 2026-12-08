@@ -43,6 +43,7 @@ import { proxyExit } from '../../../whatsapp/lineService/proxy.mjs';
 import { runKeepAlive } from '../../../whatsapp/keepalive.mjs';
 import { deliverCaps } from '../../../whatsapp/lineService/caps.mjs';
 import { createDuoPlusDevice } from '../../../whatsapp/lineService/device.mjs';
+import { DEFAULT_MODEL, createScreenHelper, learnedScreensIn } from '../../../whatsapp/lineService/screenHelper.mjs';
 import { createDuoPlusAgent } from '../../../whatsapp/lib/duoplusAgent.mjs';
 import { createDuoPlusClient } from '../../../whatsapp/lib/duoplus.mjs';
 import { createDataImpulseClient } from '../../../whatsapp/lib/dataimpulse.mjs';
@@ -116,6 +117,10 @@ export function lineServiceSwitches(env) {
       ? { login: read('DATAIMPULSE_LOGIN'), password: read('DATAIMPULSE_PASSWORD') }
       : null,
     dataImpulseReseller: read('DATAIMPULSE_RESELLER_ENABLED') === 'true',
+    // Unknown screens (screenHelper.mjs): 'learned' uses only rules learned before; 'model' also asks Claude
+    // (needs ANTHROPIC_API_KEY, read in index.ts). Anything else: off, an unknown screen goes to a person.
+    screenHelper: ['learned', 'model'].includes(read('LINE_SERVICE_SCREEN_HELPER')) ? read('LINE_SERVICE_SCREEN_HELPER') : 'off',
+    screenModel: /^claude-[a-z0-9-]+$/.test(read('LINE_SERVICE_SCREEN_MODEL')) ? read('LINE_SERVICE_SCREEN_MODEL') : DEFAULT_MODEL,
     workerLimitMs: Math.min(WORKER_LIMIT_MS, Math.max(60_000, Number(read('LINE_SERVICE_WORKER_LIMIT_MS')) || WORKER_LIMIT_MS)),
   };
 }
@@ -299,6 +304,19 @@ export function lineProxy({ deps, switches, settings, deadline }) {
 }
 
 /**
+ * The unknown-screen helper for each step (runner.mjs `makeScreenHelper`), or nothing while it is off. Learned rules
+ * live in Control's table wa_learned_screens; the model is asked only in 'model' mode and only with a client.
+ */
+export function screenHelperOptions({ deps, switches }) {
+  if (switches.screenHelper === 'off') return undefined;
+  const client = switches.screenHelper === 'model' ? (deps.anthropic ?? null) : null;
+  const store = learnedScreensIn(deps.db);
+  // Fingerprints, steps, actions and the model's one-line reason only: never screen text, a number or a code.
+  const log = (message, detail) => deps.log(message, { step: detail.step, fingerprint: detail.fingerprint, source: detail.source, action: detail.action });
+  return { makeScreenHelper: () => createScreenHelper({ store, client, model: switches.screenModel, log }) };
+}
+
+/**
  * The robot's wiring for one background run, or null while automation is off. `allowed(slug)` says which
  * companies' orders it may take; `companies` gives each one's profile name.
  */
@@ -320,6 +338,7 @@ async function automationFor({ deps, switches, allowed }) {
     companyState: companyStateFor(deps),
     // The phone's proxy exit (IP, city, region only) is logged on the order before each step.
     logExit: exitLoggerIn(deps.db, exitProbeFor(deps.db, duoplus)),
+    runOptions: screenHelperOptions({ deps, switches }),
     async deviceFor(order) {
       if (!allowed(order.company)) throw new Error('automation is off for this company');
       let duoplusId = order.duoplus_id ?? null;

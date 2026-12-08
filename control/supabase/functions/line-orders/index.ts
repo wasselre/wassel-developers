@@ -23,6 +23,7 @@
  * migration 20261129120000 (`control_settings.line_service_timers`).
  */
 import postgres from 'npm:postgres@3.4.5';
+import Anthropic from 'npm:@anthropic-ai/sdk@1.18.0';
 import { controlLookups, handleLineOrders, postgresDb } from './handler.mjs';
 
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void };
@@ -30,6 +31,16 @@ declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void };
 // The wall clock of an Edge Function worker counts from here (handler.mjs, "Time on the phone").
 const bootAt = Date.now();
 let sql: ReturnType<typeof postgres> | null = null;
+// The unknown-screen helper's model (screenHelper.mjs), only when LINE_SERVICE_SCREEN_HELPER=model and a key is set.
+// The key is a function secret (function-settings.sh ANTHROPIC_API_KEY@anthropic-api-key), never logged.
+let anthropic: Anthropic | null = null;
+const anthropicClient = () => {
+  if (Deno.env.get('LINE_SERVICE_SCREEN_HELPER') !== 'model') return null;
+  const apiKey = Deno.env.get('ANTHROPIC_API_KEY');
+  if (!apiKey) return null;
+  anthropic ??= new Anthropic({ apiKey, timeout: 20_000, maxRetries: 1 });
+  return anthropic;
+};
 
 const unavailable = () => Response.json({ error: 'unavailable' }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
 
@@ -47,6 +58,7 @@ Deno.serve(async (request) => {
       db,
       ...controlLookups(db),
       fetch: (input: string, init: RequestInit) => fetch(input, init),
+      anthropic: anthropicClient(),
       defer: (promise: Promise<unknown>) => EdgeRuntime.waitUntil(promise),
       // Slugs, actions, order ids, counts and statuses only: never a phone number, code, PIN, key or token.
       log: (message: string, detail: unknown) => console.log(message, JSON.stringify(detail)),

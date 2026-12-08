@@ -58,8 +58,14 @@ export async function runStep(device, step, input = {}, {
   settleMs = 1500,
   pollMs = 3000,
   pollLimit = 20,
+  // screenHelper.mjs createScreenHelper(): learned rules, then a Claude model, on a screen the table does not know.
+  // Without it an unknown screen goes to a person after MAX_UNKNOWN looks, as before.
+  screenHelper: givenHelper = null,
+  // Or a factory, called once per step, so each step gets its own decision limit (handler.mjs automationFor).
+  makeScreenHelper = null,
 } = {}) {
   if (!STEPS.includes(step)) throw new Error('Unknown automation step');
+  const screenHelper = givenHelper ?? (typeof makeScreenHelper === 'function' ? makeScreenHelper() : null);
   const trace = [];
   const seen = new Map();
   let unknown = 0;
@@ -71,6 +77,8 @@ export async function runStep(device, step, input = {}, {
     const screen = await device.readScreen();
     const name = classify(screen.nodes);
     trace.push(name);
+    // The helper's last decision is judged on this screen: changed = it worked (learned), unchanged = it did not.
+    if (screenHelper) await screenHelper.judge(screen.nodes);
     return { name, nodes: screen.nodes, app: screen.app };
   };
   const tap = async (nodes, ...choices) => {
@@ -134,6 +142,14 @@ export async function runStep(device, step, input = {}, {
       if (actions > maxActions) throw new Help('too_many_actions', trace.at(-1) ?? null);
       const screen = await read();
       if (screen.name === 'unknown') {
+        if (screenHelper) {
+          const decision = await screenHelper.decide({ step, nodes: screen.nodes, previous: trace.slice(0, -1) });
+          if (decision.action === 'tap') { actions += 1; await device.tap(decision.selector); await device.wait(settleMs); continue; }
+          if (decision.action === 'back') { actions += 1; await device.back(); await device.wait(settleMs); continue; }
+          if (decision.action === 'wait') { await device.wait(settleMs); continue; }
+          // The model looked and said a person must decide (or its limit is reached): no more guessing.
+          if (decision.reason !== 'screen_helper_off') throw new Help(`unexpected_screen:${decision.reason}`, 'unknown');
+        }
         unknown += 1;
         if (unknown > MAX_UNKNOWN) throw new Help('unexpected_screen', 'unknown');
         await device.wait(settleMs);

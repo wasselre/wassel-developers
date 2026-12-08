@@ -129,3 +129,12 @@ Changes those docs need after the Saudi-internet step (2026-11-30):
 - `docs/fleet/secrets.md` (same session): wd-control Vault names `wa_proxy/<name>` (plan password typed by a person) and `wa_proxy/<phone id>` (reseller sub-users, written by the line service); function secret `DATAIMPULSE_RESELLER_ENABLED`.
 
 The suite uses `node:test`, `@electric-sql/pglite`, and fake provider/HTTP responses built from the documented examples. `test/database.node.mjs` contains a clearly marked test-only stub of exactly fleet-ops' `fleet_companies`, `fleet_permission_catalog`, and `control_private.can`; it is not a production migration. Tests cover concurrent phone reservation, migration permissions and RLS, provider limits and redaction, usage units, power and wipe safety, assisted HMAC handling, screen fixtures, tenant placement, operator callbacks, and probe failure/recovery.
+
+## Unknown screens: learned rules, then a Claude model (8 Dec 2026)
+
+`lineService/screenHelper.mjs`, used by `runner.mjs` only on a screen `screens.mjs` does not know. Off by default.
+
+- **Layer 2:** the model (`LINE_SERVICE_SCREEN_MODEL`, default `claude-opus-5-5`, effort low, structured JSON answer) sees the step's goal, the screen's visible text with digit runs masked, and a numbered list of safe clickable controls. It answers one of tap N / back / wait / hand_over. A danger list (delete, log out, change number, pay, report, contacts/call/camera access, support…) is removed before the model sees the list. At most 5 model decisions per step; a refusal, an error, bad JSON or an unknown number hands the order to a person.
+- **Layer 3:** each decision is judged on the next screen (changed = success, same = failure) and stored in Control's `public.wa_learned_screens` (migration `20261208090000`) by screen fingerprint (control ids and first label words, digits removed). A rule with 2 successes and no failure, or `approved = true`, is used again without asking the model.
+- **Switches** (function secrets): `LINE_SERVICE_SCREEN_HELPER=learned` (rules only) or `model` (rules, then the model; needs `ANTHROPIC_API_KEY`, set with `function-settings.sh ... ANTHROPIC_API_KEY@anthropic-api-key`). Anything else is off: an unknown screen goes to a person after two looks, as before.
+- Logs carry the step, fingerprint, source and action only, never screen text, a number or a code.

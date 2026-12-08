@@ -329,6 +329,11 @@ const ERRORS: Words = {
   building_not_found: ['هذا المبنى غير متاح.', 'This building is not available.'],
   building_in_use: ['انقل وحداته أو أرشفها أولاً.', 'Move or archive its units first.'],
   unit_identity: ['اربط وحدة من مخزون المطور أو اكتب اسم الوحدة.', 'Link a developer\'s unit or write the unit\'s name.'],
+  // «مبنى جديد» in one save (app_pm_building_setup).
+  setup_units: ['تعذّرت قراءة الوحدات؛ أعد المحاولة.', 'The units could not be read; try again.'],
+  setup_unit_repeat: ['وحدتان في الجدول بالاسم نفسه أو الرقم نفسه؛ غيّر إحداهما.', 'Two rows of the grid have the same name or number; change one of them.'],
+  setup_owner: ['اختر المالك قبل نصيبه في الوحدات أو الاتفاقية.', 'Choose the owner before their shares or the agreement.'],
+  setup_agreement_units: ['تحتاج الاتفاقية وحدة يملكها المالك (نصيبه أكبر من صفر).', 'The agreement needs a unit the owner owns (a share above 0).'],
   inventory_unit_not_found: ['اختر وحدة من وحدات المطور.', 'Choose one of the developer\'s units.'],
   unit_facts: ['راجع المساحة وعدد الغرف.', 'Check the area and the number of bedrooms.'],
   unit_in_use: ['على هذه الوحدة عقد.', 'This unit has a lease.'],

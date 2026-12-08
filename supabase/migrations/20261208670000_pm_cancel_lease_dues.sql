@@ -197,10 +197,18 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_p
      CROSS JOIN LATERAL (SELECT jl.basis AS b) z
     WHERE d.cancelled_at IS NULL AND d.allocated < d.amount),
   -- Paid on a cancelled lease's due and not yet decided: the owner's share waits for the refund decision.
-  refund_hold AS (SELECT coalesce(sum((b->>'amount')::numeric * d.allocated / d.amount), 0) AS v
-     FROM public.app_pm_dues d JOIN public.app_pm_journal_lines jl ON jl.journal_id = d.posted_journal_id AND jl.account = 'owner_payable' AND jl.party_id = p_owner
-     CROSS JOIN LATERAL (SELECT jl.basis AS b) z
-    WHERE d.cancelled_at IS NULL AND d.refund_review_at IS NOT NULL AND d.refund_decided_at IS NULL AND d.allocated > 0),
+  -- Read from the due's own journals (its accrual and any adjustment that took back the unpaid part, BW-CD-7): the owner's net
+  -- share times what was paid over what the tenant still owes on those journals, so a due cut to what was paid holds its whole
+  -- net share and one kept whole in a closed month holds only the paid part (uncollected holds the rest).
+  refund_hold AS (SELECT coalesce(sum(CASE WHEN x.owed > 0 THEN x.share * d.allocated / x.owed ELSE 0 END), 0) AS v
+     FROM public.app_pm_dues d
+     CROSS JOIN LATERAL (SELECT
+         coalesce(sum(CASE WHEN jl.account = 'owner_payable' AND jl.party_id = p_owner THEN jl.credit - jl.debit END), 0) AS share,
+         coalesce(sum(CASE WHEN jl.account = 'tenant_receivable' THEN jl.debit - jl.credit END), 0) AS owed
+       FROM public.app_pm_journals j JOIN public.app_pm_journal_lines jl ON jl.journal_id = j.id
+      WHERE j.id = d.posted_journal_id OR (j.source = 'adjustment' AND j.source_id = d.id)) x
+    WHERE d.cancelled_at IS NULL AND d.refund_review_at IS NOT NULL AND d.refund_decided_at IS NULL AND d.allocated > 0
+      AND d.posted_journal_id IS NOT NULL),
   reserve AS (SELECT coalesce(sum((app_private.pm_unit_agreement(o.pm_unit_id)->'terms'->>'reserve_amount')::numeric * o.share / 100), 0) AS v
      FROM public.app_pm_ownership o WHERE o.party_id = p_owner AND (o.effective_to IS NULL OR o.effective_to >= app_private.pm_today())),
   pending AS (SELECT coalesce(sum(amount), 0) AS v FROM public.app_pm_settlements WHERE owner_party_id = p_owner AND status IN ('proposed', 'approved'))

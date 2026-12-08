@@ -25,8 +25,8 @@
 .pm-money__stack { display:flex; flex-direction:column; align-items:flex-start; min-width:0; }
 /* P13.S5.1: one line per cell where two facts fit side by side, so a row stays 56-64px. */
 .pm-money__inline { display:inline-flex; align-items:baseline; gap:var(--standard-space-4, 4px); white-space:nowrap; min-width:0; }
-/* A status tag never wraps or clips (P13.S5.2). */
-.pm-standard .standard-data-list td .standard-status-chip { white-space:nowrap; }
+/* A status tag never wraps or clips (P13.S5.2). Scoped to the money pages (.pm-money-scope), never every PM table. */
+.pm-money-scope .standard-data-list td .standard-status-chip { white-space:nowrap; }
 /* Item 1: the late-history line under the late amount, and the building and owner pickers in the filter sheet. */
 .pm-money__history { display:inline; color:var(--standard-shade); font-size:var(--standard-text-14); }
 .pm-money__resort { display:flex; justify-content:flex-start; margin-block:var(--standard-space-8); }
@@ -36,11 +36,11 @@
 .pm-money__sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
 /* P13.S5.1: on a computer the unit and building links in one cell are two short lines (24 px targets, WCAG 2.5.8); a phone keeps 44 px. */
 @media (min-width:768px) {
- .pm-standard .standard-data-list td .pm-money__stack { max-width:100%; }
- .pm-standard .standard-data-list td .pm-money__stack .pm-money__link { min-height:24px; line-height:24px; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:inline-block; }
- .pm-standard .standard-data-list td .pm-money__stack .pm-money__link + .pm-money__link { font-size:var(--standard-text-14); font-weight:var(--standard-weight-medium, 500); line-height:20px; min-height:20px; }
+ .pm-money-scope .standard-data-list td .pm-money__stack { max-width:100%; }
+ .pm-money-scope .standard-data-list td .pm-money__stack .pm-money__link { min-height:24px; line-height:24px; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:inline-block; }
+ .pm-money-scope .standard-data-list td .pm-money__stack .pm-money__link + .pm-money__link { font-size:var(--standard-text-14); font-weight:var(--standard-weight-medium, 500); line-height:20px; min-height:20px; }
  /* P13.S5.7: a second line ends in «…» with the full words on hover. */
- .pm-standard .standard-data-list td .pm-money__sub { max-width:100%; line-height:20px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+ .pm-money-scope .standard-data-list td .pm-money__sub { max-width:100%; line-height:20px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 }
 /* Property finance overview (P13.K3): short card rows open their record; a chevron says so (P13.S5.8). */
 .pm-fin__figures { grid-column:1 / -1; margin:0 0 var(--standard-space-8); }

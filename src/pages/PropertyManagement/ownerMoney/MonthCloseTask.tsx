@@ -106,7 +106,7 @@ export function MonthCloseTask({period:initial,onClose,onChanged,retire,resume}:
  const refreshItem={key:'refresh',label:t('تحديث','Refresh'),onClick:()=>{void read.retry().catch(()=>undefined);},disabledReason:read.loading?t('جارٍ القراءة…','Reading…'):undefined};
 
  return <TaskPage title={t('إقفال شهر','Close a month')} onClose={leave} closeBlocked={busy} resume={resume} primary={!month||reopening?undefined:stage===0?bookAction:stage===1?checkAction:stage===2?closeAction:undefined} tags={tag?[tag]:undefined} menu={[refreshItem]}>
-  <div className="pm-standard pm-standard--board pm-owner-money">
+  <div className="pm-standard pm-standard--board pm-owner-money pm-money-scope">
    <div className="pm-owner-money__tools pm-owner-money__pair">
     <MonthPicker label={t('الشهر','Month')} value={period} onChange={choose} max={today.slice(0,7)} disabled={busy||uncertain}/>
    </div>

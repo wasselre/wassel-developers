@@ -118,7 +118,7 @@ const UNITS: Row[] = [
   { id: 'u2', label: 'برج تجريبي · 102', building_id: 'b1', available: true, last_rent: 90000, last_cycle: 'quarterly' },
   { id: 'u4', label: 'برج تجريبي · 104', building_id: 'b1', available: true, last_rent: null, last_cycle: null },
   { id: 'u3', label: 'برج تجريبي · 103', building_id: 'b1', available: false, last_rent: null, last_cycle: null },
-  { id: 'u9', label: 'فيلا تجريبية 9', building_id: null, available: true, last_rent: 120000, last_cycle: 'semiannual' },
+  { id: 'u9', label: 'فيلا تجريبية 9', building_id: null, available: true, asking_rent: 130000, last_rent: 120000, last_cycle: 'semiannual' },
   // Let now; its lease ends within the next-tenant window, so the next lease may start the day it is free.
   { id: 'u5', label: 'برج تجريبي · 105', building_id: 'b1', available: false, free_from: FREE_FROM, last_rent: 84000, last_cycle: 'monthly' },
 ];
@@ -164,7 +164,7 @@ const pages: LeasePagesApi = {
     can: { properties: true, agreements: true, money: rentOn, settle: rentOn } })),
   requestPrefill: (unit) => wait('prefill', () => { if (!['u2', 'u3'].includes(unit)) throw new Error('unit_not_found: This unit is not available'); return { pm_unit_id: unit, unit: unit === 'u3' ? 'برج تجريبي · 103' : 'برج تجريبي · 102', occupancy: unit === 'u3' ? 'occupied' : 'vacant',
     lease_state: 'none', building, owners: [{ ownership_id: 'o2', party_id: 'po', name: PEOPLE.po.name, share: 100 }], can_sign_leases: true,
-    last_rent: unit === 'u3' ? null : 90000, last_cycle: unit === 'u3' ? null : 'quarterly', open_request: null, my_open_request: sentRequests[sentRequests.length - 1] ?? null }; }),
+    asking_rent: params.get('asking') === '1' && unit === 'u2' ? 95000 : null, last_rent: unit === 'u3' ? null : 90000, last_cycle: unit === 'u3' ? null : 'quarterly', open_request: null, my_open_request: sentRequests[sentRequests.length - 1] ?? null }; }),
   createOptions, createLease,
   requestFromUnit: (payload) => { calls.push({ name: 'requestFromUnit', args: [payload] }); return wait('send', () => { const sent = { id: 'app-syn-' + (sentRequests.length + 1), party_id: String(payload.party_id) }; sentRequests.push(sent); return { ok: true, ...sent }; }); },
 };

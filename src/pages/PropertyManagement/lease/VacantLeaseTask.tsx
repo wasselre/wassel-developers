@@ -6,6 +6,7 @@
  */
 import {useContext,useEffect,useRef,useState} from 'react';
 import {RecordLink} from './RecordLink';
+import {startingRent} from './startingRent';
 import type {Row} from '@/lib/propertyManagement/api';
 import {useNavigate} from 'react-router-dom';
 import {money} from '@/components/ui/standard/format';
@@ -72,7 +73,7 @@ function VacantLeaseForm({unit,onClose,onMissing,onChooseOther}:{unit:string;onC
  // A unit that does not exist or is outside what the person sees opens the form with no unit chosen instead.
  useEffect(()=>{if(missingUnit)onMissing();},[missingUnit,onMissing]);
  // The unit's latest rent and cycle are a starting value the person can change, taken once.
- useEffect(()=>{if(data&&!f.prefilled)set(old=>old.prefilled?old:({...old,prefilled:true,annual_rent:old.annual_rent||(data.last_rent!=null?String(data.last_rent):''),payment_cycle:data.last_cycle?String(data.last_cycle):old.payment_cycle}));},[data,f.prefilled,set]);
+ useEffect(()=>{if(data&&!f.prefilled)set(old=>old.prefilled?old:({...old,prefilled:true,annual_rent:old.annual_rent||(startingRent(data)??''),payment_cycle:data.last_cycle?String(data.last_cycle):old.payment_cycle}));},[data,f.prefilled,set]);
  const change=(patch:Partial<Draft>)=>{setMessage('');set(old=>({...old,...patch}));},vacant=data?.occupancy==='vacant',building=data?.building as Row|null,owners=(data?.owners??[]) as Row[],open=data?.open_request as Row|null,ends=leaseEndDay(f.starts_on,f.months),taken=['pending','active'].includes(String(data?.lease_state??'')),draftLease=data?.lease_state==='draft';
  const stepWaits=(step:number):string|undefined=>{
   if(step===0){if(!vacant)return t('الوحدة ليست شاغرة، فلا يُبدأ منها طلب تأجير.','The unit is not vacant, so a leasing request cannot start from it.');if(taken)return t('على هذه الوحدة عقد معتمد أو سارٍ، فلا يُبدأ منها طلب تأجير.','This unit already has an approved or running lease, so a leasing request cannot start from it.');if(!leaseMoneyValid(f.annual_rent,true))return t('اكتب إيجاراً سنوياً موجباً بدقة هللة.','Write a positive yearly rent with halala precision.');}
@@ -109,7 +110,7 @@ function VacantLeaseForm({unit,onClose,onMissing,onChooseOther}:{unit:string;onC
    {vacant&&draftLease&&<p className="pm-standard__note">{t('على هذه الوحدة مسودة عقد لم تُعتمد بعد.','This unit has a lease draft that is not approved yet.')}</p>}
    {open&&<p className="pm-standard__note">{t('يوجد طلب تأجير لهذه الوحدة ينتظر الاعتماد','A leasing request for this unit already waits for approval')}: {String(open.party??'')} · {pmDay(open.created_at,language)}</p>}
    {vacant&&!taken?<>
-   <PmMoneyField label={t('الإيجار السنوي','Yearly rent')} value={f.annual_rent} onChange={annual_rent=>change({annual_rent})} inputMode="decimal" required hint={data?.last_rent!=null?t('من آخر عقد للوحدة؛ يمكنك تغييره.','From the unit’s latest lease; you can change it.'):leaseMoneyWords(f.annual_rent,language)} validate={value=>leaseMoneyValid(value,true)?undefined:t('اكتب إيجاراً سنوياً موجباً بدقة هللة.','Write a positive yearly rent with halala precision.')}/>
+   <PmMoneyField label={t('الإيجار السنوي','Yearly rent')} value={f.annual_rent} onChange={annual_rent=>change({annual_rent})} inputMode="decimal" required hint={data?.asking_rent!=null&&f.annual_rent===String(data.asking_rent)?t('من الإيجار المطلوب للوحدة؛ يمكنك تغييره.','The unit’s asking rent; you can change it.'):data?.last_rent!=null&&f.annual_rent===String(data.last_rent)?t('من آخر عقد للوحدة؛ يمكنك تغييره.','From the unit’s latest lease; you can change it.'):leaseMoneyWords(f.annual_rent,language)} validate={value=>leaseMoneyValid(value,true)?undefined:t('اكتب إيجاراً سنوياً موجباً بدقة هللة.','Write a positive yearly rent with halala precision.')}/>
    <ChoiceButtons label={t('الدفع','Paid')} value={f.payment_cycle} onChange={payment_cycle=>change({payment_cycle})} options={Object.keys(CYCLES).map(value=>({value,label:word(CYCLES,value,isAr)}))}/>
    </>:<Button tone="secondary" onClick={onChooseOther}>{t('اختيار وحدة شاغرة','Choose a vacant unit')}</Button>}
   </PmCard>}

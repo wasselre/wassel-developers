@@ -1049,20 +1049,25 @@ export default function ChatDetail({ recordId, line = null }: {
 // ─── Helpers ────────────────────────────────────────────────────────
 
 /**
- * A short conversation pane on a computer (under 760 px tall): the top section starts hidden, the task bar is one
- * row and the actions are one line (BW-W3A-1, FCL-UI-5). Measured on the pane itself, so the app's top bar and a
- * workspace's section bar count; before the first measure, the window's height stands in.
+ * A short conversation pane on a computer: the top section starts hidden, the task bar is one row and the actions are
+ * one line (BW-W3A-1, FCL-UI-5). Measured on the pane itself, so the app's top bar and a workspace's section bar count;
+ * before the first measure, the window's height stands in. Either of two measures makes it short:
+ * - the pane is under 760 px tall;
+ * - the room the app leaves it, from its top to the window's bottom, is under 820 px. Since the flush P13 frame
+ *   (9cad7ac6) a Sales conversation fills the window under a 105 px frame: on a 1366 × 900 laptop its pane is 794 px,
+ *   and with the top section shown its messages are at their 280 px floor, so it still starts hidden.
  */
 const SHORT_PANE = 760;
+const SHORT_ROOM = 820;
 function useShortPane(element: HTMLElement | null) {
   const computer = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function'
     && window.matchMedia('(min-width: 768px)').matches;
-  const [short, setShort] = useState(() => computer() && window.innerHeight < 900);
+  const [short, setShort] = useState(() => computer() && window.innerHeight <= 900);
   useEffect(() => {
     if (!element) return;
     const update = () => {
-      const height = element.getBoundingClientRect().height;
-      if (height > 0) setShort(computer() && height < SHORT_PANE);
+      const box = element.getBoundingClientRect();
+      if (box.height > 0) setShort(computer() && (box.height < SHORT_PANE || window.innerHeight - (box.top + window.scrollY) < SHORT_ROOM));
     };
     update();
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);

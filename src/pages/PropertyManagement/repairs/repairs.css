@@ -25,6 +25,9 @@
 .pm-repair-record { display:flex; flex-direction:column; gap:var(--standard-space-16); }
 .pm-repair-record__cols { display:grid; gap:var(--standard-space-16); align-items:start; }
 .pm-repair-record__main, .pm-repair-record__side { display:flex; flex-direction:column; gap:var(--standard-space-16); min-width:0; }
+/* RV-DEP-01: a card's own grid must not grow past its column (the note box and the log table were 720 px in a 671 px column). */
+.pm-repair-record__cols .pm-standard__card { grid-template-columns:minmax(0,1fr); }
+.pm-repair-record__cols .pm-standard__card > * { min-width:0; }
 .pm-repair-record__facts { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:var(--standard-space-8) var(--standard-space-16); margin:0; }
 .pm-repair-record__facts > div { display:grid; gap:var(--standard-space-4); min-width:0; }
 .pm-repair-record__facts dt { font-size:var(--standard-text-14); color:var(--standard-shade); }

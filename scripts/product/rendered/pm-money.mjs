@@ -170,9 +170,16 @@ async function run(browser, origin, width, height, lang) {
     // UI-P13M-15: a phone card names its late count («مرات التأخر 1 من 3»), never a bare «1 من 3».
     const cards = (await page.locator('.standard-data-list__card').allTextContents()).join(' | ');
     check(cards.includes(ar ? 'مرات التأخر' : 'Times late'), `${label}: no Collections card names «${ar ? 'مرات التأخر' : 'Times late'}»: ${cards.slice(0, 200)}`);
-    // RV-P13Q16-1: that line is the card's quiet sub-line, smaller and lighter than the amount above it.
-    const sizes = await page.locator('.standard-data-list__card-number').first().evaluate((number) => { const sub = number.querySelector('.pm-money__sub'); const amount = number.querySelector('.standard-num, bdi, span'); const style = (element) => element ? getComputedStyle(element) : null; return { sub: sub ? [parseFloat(style(sub).fontSize), Number(style(sub).fontWeight)] : null, amount: [parseFloat(getComputedStyle(number).fontSize), Number(getComputedStyle(number).fontWeight)] }; });
-    check(!!sizes.sub && sizes.sub[0] < sizes.amount[0] && sizes.sub[1] < sizes.amount[1], `${label}: the card's late count is styled like the amount (${JSON.stringify(sizes)}) (RV-P13Q16-1)`);
+    // RV-QC-PC-1 (P13.S9.4): a Collections card is two or three lines. The amount stands alone; the late count is a fact
+    // («مرات التأخر» above), and this month and the last payment are on the lease page the card opens.
+    const cardRows = await page.locator('.standard-data-list').first().locator('.standard-data-list__card').evaluateAll((cards) => cards.map((card) => {
+      const leaves = [...card.querySelectorAll('*')].filter((element) => element.children.length === 0 && element.offsetParent && element.textContent.trim() && !element.closest('.pm-money__sr, .standard-visually-hidden'));
+      const lines = [];
+      for (const top of leaves.map((element) => element.getBoundingClientRect().top).sort((a, b) => a - b)) if (!lines.length || top - lines[lines.length - 1] > 8) lines.push(top);
+      return { lines: lines.length, amountOnly: !card.querySelector('.standard-data-list__card-number .pm-money__sub') };
+    }));
+    check(cardRows.length > 0 && cardRows.every((card) => card.lines <= 3), `${label}: a Collections card takes more than three lines: ${JSON.stringify(cardRows)} (RV-QC-PC-1)`);
+    check(cardRows.every((card) => card.amountOnly), `${label}: the late count is still under a card's amount (RV-QC-PC-1)`);
   }
   if (!phone) {
     await fitsAppRoom(page, `${label} Collections`);

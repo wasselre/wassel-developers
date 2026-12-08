@@ -245,18 +245,30 @@
   overflow-wrap: anywhere;
 }
 
-/* UI-1: a link in the facts is a tap-tall box with its text centred, so in a list that holds one every value is drawn on
-   that same centred line: a plain fact beside a lease or tenant link reads on the link's line, not 10 px above it. */
-.pm-props__facts:has(.pm-props__link) dd {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  column-gap: var(--standard-space-4);
-  min-height: var(--standard-tap-computer);
+/* Each fact is a label row and a value row of the list's own grid (subgrid), so in one visual row the labels share a
+   height and every value starts on the same line: a label that wraps no longer pushes its neighbour's value down (O-2). */
+.pm-props__facts > div {
+  display: grid;
+  grid-row: span 2;
+  grid-template-rows: subgrid;
+  row-gap: 0;
+}
+
+.pm-props__facts dt { align-self: end; }
+
+/* UI-1, O-1: a link among the facts keeps its tap height in padding the line does not see (pulled back by a negative
+   margin), so its text starts where a plain value's does, its first line beside the plain value even when it wraps. */
+.pm-props__facts .pm-props__link {
+  --pm-link-pad: calc((var(--standard-tap-computer) - 1lh) / 2);
+  display: inline-block;
+  vertical-align: top;
+  min-height: 0;
+  padding-block: var(--pm-link-pad);
+  margin-block: calc(-1 * var(--pm-link-pad));
 }
 
 @media (max-width: 767px) {
-  .pm-props__facts:has(.pm-props__link) dd { min-height: var(--standard-tap-phone); }
+  .pm-props__facts .pm-props__link { --pm-link-pad: calc((var(--standard-tap-phone) - 1lh) / 2); }
 }
 
 .pm-props__blocker {
@@ -460,12 +472,17 @@
 
 .pm-props__back {
   flex: 0 0 auto;
-  margin-block-end: var(--standard-space-4);
 }
 
 .pm-props__head--phone {
-  align-items: center;
+  align-items: flex-start;
   flex-wrap: wrap;
+}
+
+/* O-3: on a phone Back sits on the title's first line (24 px at line height 1.5), even when a tag or the views wrap
+   under the title; on a computer the row's end alignment already puts it on the title. */
+.pm-props__head--phone .pm-props__back {
+  margin-block-start: calc((var(--standard-text-24) * 1.5 - var(--standard-tap-phone)) / 2);
 }
 
 .pm-props__head--phone .pm-props__head-title {

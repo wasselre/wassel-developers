@@ -343,6 +343,33 @@ async function checkUnitPage(page, origin, width, lang) {
   await expectText(page, label, [W('العقد الحالي', 'Current lease', lang), 'L-2026-0142', W('متأخرة 12 يوماً', '12 days late', lang)]);
   if (!await page.locator('a[href*="pm-rent-x-lease=lease-2"]').count()) throw new Error(`${label}: late payments are not a link to Rent`);
   if (!await page.locator('a[href*="pm-people-x-record=pa-t2"]').count()) throw new Error(`${label}: the tenant is not a link`);
+  // O-1/O-2/O-3: values in one row of facts start on one line even when a link or a label wraps, and Back sits on the
+  // title's line. The check lengthens one link and one label in place, then measures each row's first-line centres.
+  const facts = await page.evaluate(() => {
+    // The first line of text in a value (a text node's own rectangles, not a link's padded box).
+    const first = (el) => {
+      const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.textContent.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP) });
+      const node = walk.nextNode(); if (!node) return null;
+      const rg = document.createRange(); rg.selectNodeContents(node); const r = rg.getClientRects()[0];
+      return r ? r.top + r.height / 2 : null;
+    };
+    const list = [...document.querySelectorAll('.pm-props__facts')].find((f) => f.querySelector('.pm-props__link') && f.children.length > 2);
+    if (!list) return 'no facts list with a link';
+    const link = list.querySelector('.pm-props__link bdi') ?? list.querySelector('.pm-props__link');
+    link.textContent = `${link.textContent} ${link.textContent} ${link.textContent} ${link.textContent}`;
+    const linkItem = link.closest('dl > div');
+    const items = [...list.children];
+    const other = items.find((d) => d !== linkItem && !d.querySelector('.pm-props__link'));
+    other.querySelector('dt').textContent += ' — a label long enough to wrap onto a second line here';
+    const rows = {};
+    for (const d of items) (rows[Math.round(d.getBoundingClientRect().top)] ??= []).push(first(d.querySelector('dd')));
+    const off = Object.values(rows).filter((r) => r.length > 1).map((r) => Math.max(...r) - Math.min(...r)).filter((x) => x > 1);
+    const back = document.querySelector('.pm-props__back')?.getBoundingClientRect();
+    const h1 = document.querySelector('.pm-props__head h1')?.getBoundingClientRect();
+    const backOff = back && h1 ? Math.abs((back.top + back.height / 2) - (h1.top + h1.height / 2)) : 0;
+    return off.length ? `values ${off.map(Math.round).join(', ')} px off their row's line` : backOff > 2 ? `Back ${Math.round(backOff)} px off the title` : null;
+  });
+  if (facts) throw new Error(`${label}: ${facts}`);
   await basics(page, label, width);
   await open(page, origin, width, `unit=u4${en}`);
   await page.locator('#pm-unit-lease').waitFor({ state: 'visible' });

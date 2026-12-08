@@ -9,6 +9,7 @@
  * Opened from Leasing's «إنشاء عقد», or from a vacant unit with the building and unit already chosen. Once saved, the new
  * lease record opens: it shows whether the lease waits for approval and, when approved, its rent schedule.
  */
+import { startingRent } from "./startingRent";
 import { useContext, useEffect, useRef, useState } from "react";
 import type { Row } from "@/lib/propertyManagement/api";
 import { PmApiContext } from "@/lib/propertyManagement/api";
@@ -169,13 +170,13 @@ export function CreateLeaseTask({
     unitRow = chosen.data?.unit as Row | null | undefined,
     unitName = String(unitRow?.label ?? f.unitLabel),
     buildingName = unitRow ? String((isAr ? unitRow.building : unitRow.building_en) ?? "") : f.buildingLabel;
-  // The unit's last rent and cycle are a starting value the person can change, taken once per unit; a unit still let
-  // (the next tenant) also moves the start to the day it is free.
+  // The unit's asking rent, else its last lease's rent, and its last cycle are a starting value the person can change,
+  // taken once per unit; a unit still let (the next tenant) also moves the start to the day it is free.
   useEffect(() => {
     if (unitRow && f.prefilledFor !== f.unit && String(unitRow.id) === f.unit)
       set((old) => {
         if (old.prefilledFor === old.unit) return old;
-        const rent = old.annual_rent ? null : unitRow.last_rent != null ? String(unitRow.last_rent) : null;
+        const rent = old.annual_rent ? null : startingRent(unitRow);
         return {
           ...old,
           prefilledFor: old.unit,
@@ -702,9 +703,11 @@ export function CreateLeaseTask({
                       onChange={(annual_rent) => change({ annual_rent })}
                       required
                       hint={
-                        unitRow?.last_rent != null && f.annual_rent === String(unitRow.last_rent)
-                          ? t("من آخر عقد للوحدة؛ يمكنك تغييره.", "From the unit’s latest lease; you can change it.")
-                          : leaseMoneyWords(f.annual_rent, language)
+                        unitRow?.asking_rent != null && f.annual_rent === String(unitRow.asking_rent)
+                          ? t("من الإيجار المطلوب للوحدة؛ يمكنك تغييره.", "The unit’s asking rent; you can change it.")
+                          : unitRow?.last_rent != null && f.annual_rent === String(unitRow.last_rent)
+                            ? t("من آخر عقد للوحدة؛ يمكنك تغييره.", "From the unit’s latest lease; you can change it.")
+                            : leaseMoneyWords(f.annual_rent, language)
                       }
                       validate={(value) =>
                         leaseMoneyValid(value, true)

@@ -523,6 +523,43 @@ async function checkCreate(page, origin, width, lang) {
   console.log(`ok PM-LEASE-CREATE-1 ${width}-${lang}: tenant (add in place), building with counts, available units only, details with end day and payment, created once and its record opened; from a unit, a lost reply saved once and the same lease opened`);
 }
 
+// Asking rent (owner decision #3): a unit's asking rent is the starting yearly rent, ahead of its last lease's, says where it
+// came from, and is what is sent unless the person changes it; in «إنشاء عقد» from a unit and in the request from a vacant unit.
+async function checkAskingRent(page, origin, width, lang) {
+  const t = words(lang), label = `pm-lease-asking-${width}-${lang}`;
+  const main = () => page.locator('button[data-tone="main"]:visible');
+  const hint = t('The unit’s asking rent; you can change it.', 'من الإيجار المطلوب للوحدة؛ يمكنك تغييره.');
+  await open(page, origin, width, `view=create&unit=u9&lang=${lang}`);
+  await ready(page);
+  await page.locator('[data-picker-trigger]:visible').first().click();
+  await page.getByRole('combobox').fill('SY');
+  await page.getByRole('option', { name: /مستأجر تجريبي SYNTHETIC/ }).click();
+  await main().click();
+  await page.getByText(hint).first().waitFor({ state: 'visible', timeout: 5000 });
+  await checkBasics(page, `${label}-create`, width, 1);
+  await main().click();
+  await main().click();
+  await page.waitForFunction(() => window.pmLeaseCalls.some((c) => c.name === 'openLease'), null, { timeout: 5000 });
+  const sent = await calls(page, 'createLease');
+  if (sent.length !== 1 || sent[0].args[0].annual_rent !== '130000') throw new Error(`${label}: the asking rent was not the starting value ${JSON.stringify(sent.map((c) => c.args[0]))}`);
+  // The request from a vacant unit asks for the rent in its first step, beside the unit.
+  await open(page, origin, width, `view=vacant&unit=u2&asking=1&lang=${lang}`);
+  await ready(page);
+  await page.getByText(hint).first().waitFor({ state: 'visible', timeout: 5000 });
+  await checkBasics(page, `${label}-vacant`, width, 1);
+  await main().click();
+  await page.locator('.standard-search-picker__trigger, button:has-text("' + t('Search with at least two characters', 'ابحث بحرفين على الأقل') + '")').first().click();
+  await page.getByRole('combobox').fill('SY');
+  await page.getByRole('option', { name: /مستأجر تجريبي SYNTHETIC/ }).click();
+  await main().click();
+  await main().click();
+  await main().click();
+  await page.getByText(t('The leasing request is sent', 'أُرسل طلب التأجير')).waitFor({ state: 'visible', timeout: 5000 });
+  const request = await calls(page, 'requestFromUnit');
+  if (request.length !== 1 || request[0].args[0].annual_rent !== '95000') throw new Error(`${label}: the request did not start from the asking rent ${JSON.stringify(request.map((c) => c.args[0]))}`);
+  console.log(`ok PM-LEASE-ASKING-1 ${width}-${lang}: the asking rent is the starting rent, ahead of the last lease's, with its source said, in the lease wizard and the request from a vacant unit`);
+}
+
 // The next tenant (owner decision #4): a unit still let, whose lease ends within the window, is offered with the day it
 // is free; choosing it sets the start to that day, and the lease is sent with that start.
 async function checkNextTenant(page, origin, width, lang) {
@@ -669,6 +706,7 @@ async function main() {
         await checkVacant(page, server.origin, width, lang);
         await checkCreate(page, server.origin, width, lang);
         await checkNextTenant(page, server.origin, width, lang);
+        await checkAskingRent(page, server.origin, width, lang);
         await checkStates(page, server.origin, width, lang);
       }
     }

@@ -29,7 +29,9 @@ describe('lease stages (change 3)', () => {
     expect(leaseMainAction(lease({ status: 'approved' }))).toBe('ejar_record');
     expect(leaseMainAction(lease({ status: 'approved', ejar: { number: 'EJ-1' } }))).toBe('activate');
     expect(leaseMainAction(lease({ status: 'active' }))).toBe('inspection_in');
-    expect(leaseMainAction(lease({ status: 'ended' }))).toBe('move_out');
+    expect(leaseMainAction(lease({ status: 'ended', moved_in_at: '2026-01-01T00:00:00Z' }))).toBe('move_out');
+    // A lease nobody moved into has no move-out to record (RV-MO-6).
+    expect(leaseMainAction(lease({ status: 'ended' }))).not.toBe('move_out');
     expect(leaseMainAction(lease({ status: 'ended', moved_out_at: '2026-12-01' }))).toBe('inspection_out');
   });
 
@@ -45,7 +47,7 @@ describe('lease stages (change 3)', () => {
   it('says what a command waits for instead of hiding it (W7)', () => {
     const approved = leaseStages(lease({ status: 'approved' }))[1];
     expect(approved.actions.find((a) => a.kind === 'activate')).toMatchObject({ available: false, waiting: ['ينتظر رقم إيجار.', 'Waits for the Ejar number.'] });
-    const later = leaseStages(lease({ status: 'draft' }))[3];
+    const later = leaseStages(lease({ status: 'draft', moved_in_at: '2026-01-01T00:00:00Z' }))[3];
     expect(later.actions[0]).toMatchObject({ kind: 'move_out', available: false });
     const moveIn = leaseStages(lease({ status: 'active', inspections: [{ kind: 'move_in', status: 'started' }] }))[2].actions.find((a) => a.kind === 'move_in');
     expect(moveIn?.waiting?.[1]).toBe('Waits for the move-in inspection to be completed.');

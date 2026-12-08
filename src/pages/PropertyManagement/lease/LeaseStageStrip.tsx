@@ -29,8 +29,12 @@ function useStageStatus(row:Row){
  } satisfies Record<LeaseStageKey,ReactNode>;
 }
 
-export function LeaseStageStrip({row,frozen,busy=false,pending,onAction,onMoveOut}:{row:Row;frozen:boolean;/** A command's dialog is open: the page keeps no main button behind it (P1.2). */busy?:boolean;pending:(kind:LeaseAction)=>boolean;onAction:(kind:LeaseAction)=>void;
- /** Move-out in one task («تسليم الوحدة»), set while the move-out is open and the person holds one of its step keys. */onMoveOut?:()=>void}){
+/** The single-step commands «تسليم الوحدة» replaces on the stages; the lease page lists them under «إجراءات أخرى». */
+export const MOVE_OUT_SINGLE_STEPS:LeaseAction[]=['end','move_out','inspection_out'];
+
+export function LeaseStageStrip({row,frozen,busy=false,pending,onAction,onMoveOut,moveOutWaiting}:{row:Row;frozen:boolean;/** A command's dialog is open: the page keeps no main button behind it (P1.2). */busy?:boolean;pending:(kind:LeaseAction)=>boolean;onAction:(kind:LeaseAction)=>void;
+ /** Move-out in one task («تسليم الوحدة»), set while the move-out is open. */onMoveOut?:()=>void;
+ /** Why «تسليم الوحدة» waits: its first remaining step needs a permission this person lacks (said once, on the button). */moveOutWaiting?:string}){
  const {t,isAr}=usePmText(),index=leaseStageIndex(row),status=useStageStatus(row);
  if(index===null)return <StatusChip tone="quiet">{word(LEASE_STATUS,String(row.status),isAr)}</StatusChip>;
  // «تسليم الوحدة» sits on the current stage (a later stage offers no usable command): on a running lease beside its other
@@ -43,10 +47,16 @@ export function LeaseStageStrip({row,frozen,busy=false,pending,onAction,onMoveOu
   // After a confirmed action no command shows until the lease is read again (no stale write entry point).
   // An action whose reply was lost keeps its «Check the earlier action» entry wherever its stage now is: the lost
   // write may have moved the lease past that stage, and the check must stay reachable (property.mjs lost-* cases).
-  const base=frozen||at<index?[]:at===index?stage.actions:stage.actions.slice(0,1),lostHere=STAGE_COMMANDS[stage.key].filter(kind=>pending(kind)&&!base.some(action=>action.kind===kind));
+  // With «تسليم الوحدة» offered, it is the move-out's stage command and the single-step end, move-out and move-out
+  // inspection commands move to «إجراءات أخرى» (round 1, fix 8). A later stage that held one of them shows «تسليم الوحدة»
+  // grey with what that stage waits for, as every later stage shows its first command (owner rule 3).
+  const own=moveOut?stage.actions.filter(action=>!MOVE_OUT_SINGLE_STEPS.includes(action.kind)):stage.actions;
+  const base=frozen||at<index?[]:at===index?own:own.slice(0,1),lostHere=STAGE_COMMANDS[stage.key].filter(kind=>pending(kind)&&!base.some(action=>action.kind===kind));
   const shown=[...base,...lostHere.map(kind=>leaseStageAction(row,kind))];
   const buttons=shown.map(action=>{const check=pending(action.kind),usable=action.available||check;return <Button key={action.kind} tone={action.kind===main&&!check?'main':action.kind==='version_reject'?'quiet':'secondary'} disabledReason={usable?undefined:t(...action.waiting!)} onClick={()=>onAction(action.kind)}>{check?t('التحقق من الإجراء السابق','Check the earlier action')+': ':''}{t(...LEASE_ACTION_WORDS[action.kind])}</Button>;});
-  if(moveOut&&at===index)buttons.unshift(<Button key="move_out_task" tone={moveOutMain?'main':'secondary'} onClick={onMoveOut}>{t('تسليم الوحدة','Hand back the unit')}</Button>);
+  const replaced=moveOut&&at>index&&!frozen?stage.actions.find(action=>MOVE_OUT_SINGLE_STEPS.includes(action.kind)):undefined;
+  if(replaced&&!own.length)buttons.unshift(<Button key="move_out_task" tone="secondary" disabledReason={t(...(replaced.waiting??['ينتظر المرحلة السابقة.','Waits for the stage before.']))} onClick={onMoveOut}>{t('تسليم الوحدة','Hand back the unit')}</Button>);
+  if(moveOut&&at===index)buttons.unshift(<Button key="move_out_task" tone={moveOutMain?'main':'secondary'} disabledReason={moveOutWaiting} onClick={onMoveOut}>{t('تسليم الوحدة','Hand back the unit')}</Button>);
   return {key:stage.key,name:t(...stage.name),status:status[stage.key],action:buttons.length?<>{buttons}</>:undefined};
  });
  return <StageStrip compact label={t('مراحل العقد','Lease stages')} current={index} steps={steps}/>;

@@ -533,13 +533,20 @@ async function checkCreate(page, origin, width, lang) {
 async function checkMoveOut(page, origin, width, lang) {
   const t = words(lang), label = `pm-lease-moveout-${width}-${lang}`;
   const main = () => page.locator('button[data-tone="main"]:visible');
-  const handBack = () => page.getByRole('button', { name: t('Hand back the unit', 'تسليم الوحدة'), exact: true }).filter({ visible: true });
+  // The current stage's «تسليم الوحدة»; later stages show it grey with what they wait for.
+  const handBack = () => page.locator('.standard-stage-strip__step--current').getByRole('button', { name: t('Hand back the unit', 'تسليم الوحدة'), exact: true }).filter({ visible: true });
   const steps = page.locator('.standard-task-page__steps li');
   const at = (name) => page.locator('.standard-task-page__steps [aria-current="step"]').filter({ hasText: name }).waitFor({ timeout: 5000 });
   const condition = async (item, value) => page.getByRole('radiogroup', { name: `${t('Condition', 'الحالة')} · ${item}`, exact: true }).getByRole('radio', { name: value, exact: true }).click();
   await open(page, origin, width, `view=lease&id=la&lang=${lang}`);
   await ready(page);
   if ((await handBack().count()) !== 1) throw new Error(`${label}: the active lease does not offer «${t('Hand back the unit', 'تسليم الوحدة')}» once`);
+  // Round 1, fix 8: «تسليم الوحدة» is the stage command; the single-step end is under «إجراءات أخرى».
+  const endWord = t('End the lease', 'انتهاء العقد');
+  if (await page.locator('.standard-stage-strip').getByRole('button', { name: endWord, exact: true }).count()) throw new Error(`${label}: the single-step end is still on the stages`);
+  await page.getByRole('button', { name: t('More actions', 'إجراءات أخرى'), exact: true }).filter({ visible: true }).first().click();
+  if (!(await page.getByRole('menuitem', { name: endWord, exact: true }).filter({ visible: true }).count())) throw new Error(`${label}: «${endWord}» is not under More actions`);
+  await page.keyboard.press('Escape');
   await handBack().click();
   await steps.first().waitFor({ timeout: 5000 });
   const names = await steps.allTextContents();
@@ -550,8 +557,10 @@ async function checkMoveOut(page, origin, width, lang) {
   await page.getByRole('textbox', { name: new RegExp(t('Reason', 'السبب')) }).first().fill('SYNTHETIC leaving early');
   await checkBasics(page, `${label}-end`, width, 1);
   await main().click();
-  // 2. Keys back.
+  // 2. Keys back. UI-MO-16: focus moved to the new step's card title.
   await at(t('Keys', 'المفاتيح'));
+  await page.waitForFunction((name) => document.activeElement?.tagName === 'H2' && document.activeElement.textContent?.trim() === name, t('Keys', 'المفاتيح'), { timeout: 5000 })
+    .catch(async () => { throw new Error(`${label}: focus did not move to the keys card title (on ${await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 120))})`); });
   await page.getByText(t('We have the keys back', 'استلمنا المفاتيح'), { exact: true }).click();
   await page.getByRole('textbox', { name: new RegExp(t('Number of keys', 'عدد المفاتيح')) }).fill('2');
   await checkBasics(page, `${label}-keys`, width, 1);
@@ -564,6 +573,11 @@ async function checkMoveOut(page, origin, width, lang) {
   await page.getByRole('textbox', { name: `${t('Reading', 'القراءة')} · ${meter}` }).fill('04512');
   await condition(kitchen, t('Damaged', 'متضررة'));
   const kitchenRow = page.getByRole('region', { name: kitchen, exact: true });
+  // UI-MO-13/14: a required photo is said in words; the note waits behind a quiet button.
+  await kitchenRow.locator('.pm-move-out__need').getByText(t('Photo required', 'صورة مطلوبة'), { exact: true }).waitFor({ timeout: 5000 });
+  if (await kitchenRow.getByRole('textbox', { name: new RegExp(`^${t('Note', 'ملاحظة')} · `) }).count()) throw new Error(`${label}: the item note is open before it is asked for`);
+  await kitchenRow.getByRole('button', { name: `${t('Add a note: ', 'إضافة ملاحظة: ')}${kitchen}`, exact: true }).click();
+  await kitchenRow.getByRole('textbox', { name: new RegExp(`^${t('Note', 'ملاحظة')} · `) }).fill('SYNTHETIC cupboard door broken');
   await kitchenRow.getByText(t('Send to maintenance', 'إرسال للصيانة'), { exact: true }).click();
   const title = await kitchenRow.getByRole('textbox', { name: new RegExp(t('Repair title', 'عنوان طلب الصيانة')) }).inputValue();
   if (!title.includes(kitchen)) throw new Error(`${label}: the repair title does not default to the item: «${title}»`);
@@ -573,6 +587,10 @@ async function checkMoveOut(page, origin, width, lang) {
   await page.waitForFunction(() => !document.querySelector('.standard-upload-progress, [role="progressbar"]'), null, { timeout: 5000 }).catch(() => undefined);
   const repairOutcome = page.getByRole('radiogroup', { name: t('What the unit needs next', 'ما تحتاجه الوحدة بعد الفحص'), exact: true }).getByRole('radio', { name: t('Needs repair', 'تحتاج صيانة'), exact: true });
   if (await repairOutcome.getAttribute('aria-checked') !== 'true') throw new Error(`${label}: the outcome is not suggested as repair when an item goes to maintenance`);
+  // BW-MO-4: while an item goes to maintenance, Ready and Cleaning are shut, with the reason in a line.
+  const outcomes = page.getByRole('radiogroup', { name: t('What the unit needs next', 'ما تحتاجه الوحدة بعد الفحص'), exact: true });
+  for (const name of [t('Ready to let', 'جاهزة للتأجير'), t('Needs cleaning', 'تحتاج تنظيفاً')]) if (!(await outcomes.getByRole('radio', { name, exact: true }).isDisabled())) throw new Error(`${label}: «${name}» is open while an item goes to maintenance`);
+  await page.getByText(t('Ready and Cleaning open when nothing is sent', '«جاهزة» و«تنظيف» تُتاح حين لا يُرسل شيء'), { exact: false }).first().waitFor({ timeout: 5000 });
   await checkBasics(page, `${label}-inspection`, width, 1);
   if (await main().getAttribute('aria-disabled') === 'true') throw new Error(`${label}: the inspection still waits: ${await page.locator('.standard-button__reason').allTextContents()}`);
   await main().click();
@@ -592,11 +610,12 @@ async function checkMoveOut(page, origin, width, lang) {
   if (sent.length !== 1) throw new Error(`${label}: expected one save, sent ${sent.length}`);
   const p = sent[0].args[0];
   if (p.end?.kind !== 'terminate' || p.end.reason !== 'SYNTHETIC leaving early' || !p.keys?.returned || p.keys.count !== 2) throw new Error(`${label}: wrong end or keys ${JSON.stringify(p)}`);
+  if (p.inspection?.results?.kitchen?.note !== 'SYNTHETIC cupboard door broken') throw new Error(`${label}: the item note was not sent ${JSON.stringify(p.inspection?.results)}`);
   if (p.inspection?.outcome !== 'repair' || p.inspection.repairs?.[0]?.item_key !== 'kitchen' || p.inspection.photos?.[0]?.item_key !== 'kitchen' || p.inspection.results?.meter?.reading !== '04512') throw new Error(`${label}: wrong inspection ${JSON.stringify(p.inspection)}`);
   const d = p.deposit?.deductions?.[0];
   if (!d || d.item_key !== 'kitchen' || d.amount !== '1200' || !d.evidence?.length) throw new Error(`${label}: wrong deposit ${JSON.stringify(p.deposit)}`);
   if (!(await page.getByText(new RegExp(t('repair request\\(s\\) opened', 'فُتح 1 طلب صيانة'))).count())) throw new Error(`${label}: the outcome does not name the repair opened`);
-  if (!(await page.getByRole('button', { name: kitchen, exact: true }).count())) throw new Error(`${label}: the outcome does not open the repair`);
+  if (!(await page.getByRole('button', { name: `${t('Open the repair: ', 'فتح طلب الصيانة: ')}${kitchen}`, exact: true }).count())) throw new Error(`${label}: the outcome does not open the repair by its item`);
   if (!(await page.getByText(new RegExp(t('waiting for a second person', 'تنتظر اعتماد شخص آخر'))).count())) throw new Error(`${label}: the outcome does not say the deposit waits for approval`);
   await checkBasics(page, `${label}-outcome`, width, 1);
   const reads = (await calls(page, 'lease')).length;
@@ -632,7 +651,55 @@ async function checkMoveOut(page, origin, width, lang) {
   const again = await calls(page, 'moveOut');
   if (again.length !== 2 || again[0].args[0].request_key !== again[1].args[0].request_key) throw new Error(`${label}-resumed: the retry did not reuse the request key`);
   if (again[0].args[0].end || again[0].args[0].keys) throw new Error(`${label}-resumed: steps already done were sent again`);
+  await checkMoveOutPartial(page, origin, width, lang);
   console.log(`ok PM-LEASE-MOVEOUT-1 ${width}-${lang}: from an active lease, end (kind in a line), keys, inspection with a damaged item sent to maintenance with a deduction and photo, deposit refund 3,800, saved once, outcome, back to the lease; resumed lease shows only inspection and deposit, a lost reply retried repeats nothing`);
+}
+
+/** PM-LEASE-CANCEL-DUES-1 (UI-CD-4): a cancelled lease keeps its schedule in view; its paid due says it waits for refund review,
+ * its unpaid one is cancelled, and «تسجيل دفعة» is grey with «العقد ملغى». */
+async function checkCancelledLease(page, origin, width, lang) {
+  const t = words(lang), label = `pm-lease-cancelled-${width}-${lang}`;
+  await open(page, origin, width, `view=lease&id=lx&lang=${lang}`);
+  await ready(page);
+  const schedule = page.locator('.pm-lease__schedule');
+  await schedule.getByText(t('Waiting for refund review', 'بانتظار مراجعة الاسترداد'), { exact: true }).first().waitFor({ timeout: 5000 });
+  await schedule.getByText(t('Cancelled', 'ملغى'), { exact: true }).first().waitFor({ timeout: 5000 });
+  const record = schedule.getByRole('button', { name: t('Record payment', 'تسجيل دفعة'), exact: true });
+  if (await record.getAttribute('aria-disabled') !== 'true') throw new Error(`${label}: «${t('Record payment', 'تسجيل دفعة')}» is usable on a cancelled lease`);
+  if (!(await schedule.locator('.standard-button__reason').getByText(t('The lease is cancelled.', 'العقد ملغى.'), { exact: true }).count())) throw new Error(`${label}: the grey «${t('Record payment', 'تسجيل دفعة')}» does not say the lease is cancelled`);
+  await checkBasics(page, label, width, 0);
+  console.log(`ok PM-LEASE-CANCEL-DUES-1 ${width}-${lang}: a cancelled lease's paid due waits for refund review, the unpaid one is cancelled, and recording a payment is grey with why`);
+}
+
+/** PM-LEASE-MOVEOUT-1, partial (round 1, fix 3): without the end key «تسليم الوحدة» is greyed with who must act; holding
+ * only the end key, the task saves the end with «حفظ ما يخصّك», says who finishes the rest, and the outcome says so too. */
+async function checkMoveOutPartial(page, origin, width, lang) {
+  const t = words(lang), label = `pm-lease-moveout-partial-${width}-${lang}`;
+  const main = () => page.locator('button[data-tone="main"]:visible');
+  // The current stage's «تسليم الوحدة»; later stages show it grey with what they wait for.
+  const handBack = () => page.locator('.standard-stage-strip__step--current').getByRole('button', { name: t('Hand back the unit', 'تسليم الوحدة'), exact: true }).filter({ visible: true });
+  await open(page, origin, width, `view=lease&id=la&deny=pm.leases.approve&lang=${lang}`);
+  await ready(page);
+  if (await handBack().getAttribute('aria-disabled') !== 'true') throw new Error(`${label}: «${t('Hand back the unit', 'تسليم الوحدة')}» is usable without the end key`);
+  const why = await page.locator('.standard-stage-strip .standard-button__reason').allTextContents();
+  if (!why.some((text) => text.includes(t('Approve leases', 'اعتماد العقود')))) throw new Error(`${label}: the greyed button does not say who must act: ${JSON.stringify(why)}`);
+  await checkBasics(page, `${label}-greyed`, width, 1);
+  await open(page, origin, width, `view=lease&id=la&deny=pm.leasing.manage,pm.inspections.manage&lang=${lang}`);
+  await ready(page);
+  await handBack().click();
+  await page.getByRole('textbox', { name: new RegExp(t('Reason', 'السبب')) }).first().waitFor({ timeout: 5000 });
+  if (await page.locator('.standard-task-page__steps li').count()) throw new Error(`${label}: one step shows a step row`);
+  if ((await main().textContent())?.trim() !== t('Save your part', 'حفظ ما يخصّك')) throw new Error(`${label}: the save is «${await main().textContent()}»`);
+  await page.locator('.pm-move-out__rest').getByText(new RegExp(t('Manage leasing', 'إدارة التأجير'))).waitFor({ timeout: 5000 });
+  await page.getByRole('textbox', { name: new RegExp(t('Reason', 'السبب')) }).first().fill('SYNTHETIC partial end');
+  await checkBasics(page, `${label}-end`, width, 1);
+  await main().click();
+  await page.getByText(t('Your part is saved', 'حُفظ ما يخصّك'), { exact: true }).waitFor({ timeout: 5000 });
+  const sent = (await calls(page, 'moveOut')).at(-1)?.args[0];
+  if (!sent?.end || sent.keys || sent.inspection || sent.deposit) throw new Error(`${label}: expected only the end, sent ${JSON.stringify(sent)}`);
+  await page.locator('.pm-move-out__outcome').getByText(new RegExp(t('Still to do: taking the keys back', 'الباقي: استلام المفاتيح'))).waitFor({ timeout: 5000 });
+  await checkBasics(page, `${label}-outcome`, width, 1);
+  console.log(`ok PM-LEASE-MOVEOUT-1 partial ${width}-${lang}: greyed with who must act without the end key; with the end key only, saved the end with «${t('Save your part', 'حفظ ما يخصّك')}» and named the rest`);
 }
 
 // Asking rent (owner decision #3): a unit's asking rent is the starting yearly rent, ahead of its last lease's, says where it
@@ -905,6 +972,7 @@ async function main() {
         await checkVacant(page, server.origin, width, lang);
         await checkCreate(page, server.origin, width, lang);
         await checkMoveOut(page, server.origin, width, lang);
+        await checkCancelledLease(page, server.origin, width, lang);
         await checkNextTenant(page, server.origin, width, lang);
         await checkAskingRent(page, server.origin, width, lang);
         await checkRentCeiling(page, server.origin, width, lang);

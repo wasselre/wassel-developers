@@ -61,7 +61,7 @@ const wait = <T,>(name: string, value: () => T): Promise<T> => {
 
 const KEYS = ['pm.today.view', 'pm.properties.view', 'pm.parties.view', 'pm.parties.manage', 'pm.agreements.view', 'pm.leasing.view', 'pm.leasing.manage',
   'pm.leases.approve', 'pm.ejar.record', 'pm.inspections.manage', 'pm.rent.view', 'pm.rent.record', 'pm.rent.verify', 'pm.finance.view', 'pm.finance.settle',
-  'pm.history.view', 'pm.papers.view', 'pm.leases.schedule_view', 'pm.parties.tenant_page', 'pm.parties.owner_page', 'pm.leasing.request_from_unit', 'pm.leasing.create_lease', 'pm.settings.rent_ceiling'].filter((k) => !deny.has(k));
+  'pm.history.view', 'pm.papers.view', 'pm.leases.schedule_view', 'pm.parties.tenant_page', 'pm.parties.owner_page', 'pm.leasing.request_from_unit', 'pm.leasing.create_lease', 'pm.settings.rent_ceiling', 'pm.maintenance.manage'].filter((k) => !deny.has(k));
 useAccessStore.setState({ me: { user_id: ME, is_owner: false, kinds: [], model_grants: [], workspaces: [{ id: 'pmw', kind: 'property', name_en: 'Property management',
   name_ar: 'إدارة الأملاك', member: true, can_configure: true, permissions: Object.fromEntries(KEYS.map((k) => [k, 'all' as GrantScope])) }] } as MyAccess, status: 'ready', error: '' });
 useAppStore.setState({ initialized: true, currentUserId: ME, language: params.get('lang') === 'en' ? 'en' : 'ar',
@@ -87,7 +87,14 @@ const LEASES = {
   lm: { id: 'lm', number: 'L-SYN-5', status: 'terminated', pm_unit_id: 'u6', unit: 'برج تجريبي · 106', starts_on: day(-200), ends_on: day(165), ended_on: day(-3), end_reason: 'SYNTHETIC early end',
     moved_out_at: day(-2) + 'T10:00:00Z', keys_returned: true, moved_in_at: day(-199), tenants, current: version('approved'), versions: [version('approved')], ejar: null,
     inspections: [{ id: 'i5', kind: 'move_in', status: 'completed', started_at: day(-200) }], unit_states: { occupancy: 'vacant', keys_with: 'office', readiness: 'inspection_required', marketing: 'withdrawn' }, can },
+  // Cancelled before it started (20261208670000): its unpaid due cancelled, its paid one waiting for refund review.
+  lx: { id: 'lx', number: 'L-SYN-6', status: 'cancelled', pm_unit_id: 'u2', unit: 'برج تجريبي · 102', starts_on: day(5), ends_on: day(370), end_reason: 'SYNTHETIC cancelled',
+    tenants, current: version('approved'), versions: [version('approved')], ejar: null, inspections: [], unit_states: { occupancy: 'vacant', keys_with: 'office', readiness: 'ready', marketing: 'withdrawn' }, can },
 } satisfies Record<string, Row>;
+const cancelledDues: Row[] = [
+  { id: 'dx1', kind: 'rent', period_from: day(5), period_to: day(34), due_on: day(5), amount: 8000, allocated: 2000, left: 0, posted: false, cancelled: false, refund_review_at: TODAY + 'T09:00:00Z', refund_decision: null, refund_decided_at: null },
+  { id: 'dx2', kind: 'rent', period_from: day(35), period_to: day(64), due_on: day(35), amount: 8000, allocated: 0, left: 8000, posted: false, cancelled: true, cancel_reason: 'Lease cancelled' },
+];
 const dues = Array.from({ length: 12 }, (_, i) => {
   const due = day(-35 + i * 30), amount = 8000, paid = i < 1 ? 8000 : i === 1 ? 3000 : 0;
   return { id: 'd' + i, kind: 'rent', period_from: due, period_to: day(-36 + (i + 1) * 30), due_on: due, amount, allocated: paid, left: amount - paid, posted: true, cancelled: false };
@@ -172,17 +179,20 @@ const CHECKLIST = [
 ];
 const HELD = 5000;
 const moveOutDone: Record<string, Row> = {};
+// The database's today: the browser's Riyadh day (the fixed TODAY above dates the synthetic leases only).
+const riyadhNow = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const moveOutOptions = (id: string) => wait('moveout_options', () => {
   const l = (LEASES as Record<string, Row | undefined>)[id];
   if (!l) throw new Error('lease_not_found: This lease is not available');
   const out = ((l.inspections ?? []) as Row[]).find((i) => i.kind === 'move_out' && i.status !== 'cancelled');
   const sees = rentOn && KEYS.includes('pm.rent.view');
   return { lease: { id: l.id, number: l.number, status: l.status, pm_unit_id: l.pm_unit_id, unit: l.unit, starts_on: l.starts_on, ends_on: l.ends_on,
-      ended_on: l.ended_on ?? null, end_reason: l.end_reason ?? null, moved_out_at: l.moved_out_at ?? null, keys_returned: !!l.keys_returned },
+      ended_on: l.ended_on ?? null, end_reason: l.end_reason ?? null, moved_in_at: l.moved_in_at ?? null, moved_out_at: l.moved_out_at ?? null, keys_returned: !!l.keys_returned },
     inspection: out ? { id: out.id, status: out.status, items: CHECKLIST, results: {}, keys_count: null, notes: null, outcome: out.outcome ?? null, photos: [] } : null,
     items: CHECKLIST, template_missing: false,
     deposit: { money_on: rentOn, held: sees ? HELD : null, settlement: (l.settlement as Row | undefined) ?? null },
-    can: { end: KEYS.includes('pm.leases.approve'), keys: KEYS.includes('pm.leasing.manage'), inspect: KEYS.includes('pm.inspections.manage'), deposit: sees && KEYS.includes('pm.rent.record') } };
+    can: { end: KEYS.includes('pm.leases.approve'), keys: KEYS.includes('pm.leasing.manage'), inspect: KEYS.includes('pm.inspections.manage'), deposit: sees && KEYS.includes('pm.rent.record'),
+      repair: KEYS.includes('pm.maintenance.manage') } };
 });
 const moveOut = (payload: Row) => { calls.push({ name: 'moveOut', args: [payload] }); return wait('moveout', () => {
   const key = String(payload.request_key ?? '');
@@ -191,36 +201,58 @@ const moveOut = (payload: Row) => { calls.push({ name: 'moveOut', args: [payload
   const l = (LEASES as Record<string, Row | undefined>)[String(payload.lease_id)];
   if (!l) throw new Error('lease_not_found: This lease is not available');
   const end = payload.end as Row | undefined, keys = payload.keys as Row | undefined, ins = payload.inspection as Row | undefined, dep = payload.deposit as Row | undefined;
-  if (['approved', 'active'].includes(String(l.status)) && !String(end?.reason ?? '').trim()) throw new Error('reason_required: Write the reason');
-  if (!l.moved_out_at && !keys?.returned) throw new Error('keys_required: Record the move-out when the keys are back');
-  const done = ((l.inspections ?? []) as Row[]).some((i) => i.kind === 'move_out' && i.status === 'completed');
-  if (!done) {
-    if (!ins) throw new Error('inspection_required: Record the move-out inspection');
-    const results = (ins.results ?? {}) as Record<string, Row>, photos = (ins.photos ?? []) as Row[], missing: string[] = [];
-    for (const it of CHECKLIST) {
-      const r = results[it.key], na = r?.condition === 'not_applicable';
-      if (!r?.condition) missing.push('result:' + it.key);
-      if (it.photo_required && !na && !photos.some((p) => p.item_key === it.key)) missing.push('photo:' + it.key);
-      if (it.reading && !na && !String(r?.reading ?? '').trim()) missing.push('reading:' + it.key);
+  if (!l.moved_in_at) throw new Error('not_moved_in: The tenant never moved in');
+  // As the database (round 1): the steps run in order and the save stops, without error, at the first step whose part is
+  // absent; `next` names it. Every check runs before any change, so a refusal changes nothing.
+  const changes: (() => void)[] = [], refuse = (key: string) => { if (!KEYS.includes(key)) throw new Error('permission_required: ' + key); };
+  let next: string | null = null, repairs: Record<string, string> = {}, kept = 0;
+  run: {
+    if (['approved', 'active'].includes(String(l.status))) {
+      if (!end) { next = 'end'; break run; }
+      refuse('pm.leases.approve');
+      if (!String(end.reason ?? '').trim()) throw new Error('reason_required: Write the reason');
+      if (String(end.ended_on) < String(l.starts_on) || String(end.ended_on) > riyadhNow()) throw new Error('end_day: The end day is from the lease start to today');
+      changes.push(() => Object.assign(l, { status: end.kind === 'end' ? 'ended' : 'terminated', ended_on: end.ended_on, end_reason: end.reason }));
     }
-    if (missing.length) throw new Error('inspection_incomplete: ' + missing.join(','));
+    if (!l.moved_out_at) {
+      if (!keys) { next = 'keys'; break run; }
+      refuse('pm.leasing.manage');
+      if (!keys.returned) throw new Error('keys_required: Record the move-out when the keys are back');
+      changes.push(() => Object.assign(l, { moved_out_at: TODAY + 'T10:00:00Z', keys_returned: true, unit_states: { occupancy: 'vacant', keys_with: 'office', readiness: 'inspection_required', marketing: 'withdrawn' } }));
+    }
+    const done = ((l.inspections ?? []) as Row[]).some((i) => i.kind === 'move_out' && i.status === 'completed');
+    if (!done) {
+      if (!ins) { next = 'inspection'; break run; }
+      refuse('pm.inspections.manage');
+      const results = (ins.results ?? {}) as Record<string, Row>, photos = (ins.photos ?? []) as Row[], missing: string[] = [];
+      for (const it of CHECKLIST) {
+        const r = results[it.key], na = r?.condition === 'not_applicable';
+        if (!r?.condition) missing.push('result:' + it.key);
+        if (it.photo_required && !na && !photos.some((p) => p.item_key === it.key)) missing.push('photo:' + it.key);
+        if (it.reading && !na && !String(r?.reading ?? '').trim()) missing.push('reading:' + it.key);
+      }
+      if (missing.length) throw new Error('inspection_incomplete: ' + missing.join(','));
+      const asked = (ins.repairs ?? []) as Row[];
+      if (asked.length) refuse('pm.maintenance.manage');
+      repairs = Object.fromEntries(asked.map((r, n) => [String(r.item_key), 'rq-syn-' + (n + 1)]));
+      changes.push(() => (l.inspections as Row[]).push({ id: 'io-syn', kind: 'move_out', status: 'completed', started_at: TODAY, outcome: ins.outcome }));
+    }
+    if (dep) {
+      kept = ((dep.deductions ?? []) as Row[]).reduce((sum, x) => sum + Number(x.amount), 0);
+      if (kept > HELD) throw new Error(`deduction_over: The deductions are more than the ${HELD} held`);
+      changes.push(() => { l.settlement = { id: 'ds-syn', status: 'proposed', refund: HELD - kept }; });
+    }
   }
-  const deductions = ((dep?.deductions ?? []) as Row[]), kept = deductions.reduce((sum, x) => sum + Number(x.amount), 0);
-  if (dep && kept > HELD) throw new Error(`deduction_over: The deductions are more than the ${HELD} held`);
-  const repairs = Object.fromEntries(((ins?.repairs ?? []) as Row[]).map((r, n) => [String(r.item_key), 'rq-syn-' + (n + 1)]));
-  if (end) Object.assign(l, { status: end.kind === 'end' ? 'ended' : 'terminated', ended_on: end.ended_on, end_reason: end.reason });
-  if (keys) Object.assign(l, { moved_out_at: TODAY + 'T10:00:00Z', keys_returned: true, unit_states: { occupancy: 'vacant', keys_with: 'office', readiness: 'inspection_required', marketing: 'withdrawn' } });
-  if (ins) (l.inspections as Row[]).push({ id: 'io-syn', kind: 'move_out', status: 'completed', started_at: TODAY, outcome: ins.outcome });
-  if (dep) l.settlement = { id: 'ds-syn', status: 'proposed', refund: HELD - kept };
-  const result = { ok: true, lease_id: l.id, status: l.status, moved_out_at: l.moved_out_at, inspection_id: ins ? 'io-syn' : null, repairs,
-    deposit_id: dep ? 'ds-syn' : null, held: dep ? HELD : null, refund: dep ? HELD - kept : null };
+  for (const change of changes) change();
+  const result = { ok: true, lease_id: l.id, status: l.status, moved_out_at: l.moved_out_at ?? null, inspection_id: ins && next === null ? 'io-syn' : null, repairs,
+    deposit_id: dep && next === null ? 'ds-syn' : null, held: dep && next === null ? HELD : null, refund: dep && next === null ? HELD - kept : null, next };
   moveOutDone[key] = result;
   if (lostOnce) { lostOnce = false; throw new Error('SYNTHETIC reply lost'); }
   return { ...result, repeated: false };
 }); };
 const pages: LeasePagesApi = {
   moveOutOptions, moveOut,
-  schedule: (lease) => wait('schedule', () => ({ ...register(), paid: 11000, today: TODAY, lease })),
+  schedule: (lease) => wait('schedule', () => (lease === 'lx' ? { ...register(), leases: [], dues: cancelledDues, receipts: [], paid: 2000, today: TODAY, lease } : { ...register(), paid: 11000, today: TODAY, lease })),
   tenantPage: (party) => wait('tenant', () => ({ id: party, name: (PEOPLE as Record<string, Row | undefined>)[party]?.name, roles: (PEOPLE as Record<string, Row | undefined>)[party]?.roles,
     leases: empty ? [] : [{ ...LEASES.la, role: 'tenant', building, balance: rentOn ? { due_now: 13000, overdue: 13000, credit: 0, pending_receipts: 3000 } : null }],
     receipts: rentOn ? (empty ? [] : receipts.map((r) => ({ ...r, lease_id: 'la', lease: 'L-SYN-1' }))) : null,

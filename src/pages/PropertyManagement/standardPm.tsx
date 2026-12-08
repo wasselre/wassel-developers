@@ -1,8 +1,9 @@
 /** Project standard components, with property-specific words and no business calculations. */
-import {useId,type ReactNode} from 'react';
+import {useId,useLayoutEffect,useRef,type ReactNode} from 'react';
 import {useStandardLanguage} from '@/components/ui/standard/language';
 import {formatDate,formatFull} from '@/components/ui/standard/dates';
 import {useT} from './parts';
+import {joinBoard} from './pmBoardPack';
 import {PageTop,usesPageRow,type PageRowParts} from '@/components/ui/standard/PageTop';
 import {Button} from '@/components/ui/standard/Button';
 import {RefreshCw} from 'lucide-react';
@@ -30,6 +31,7 @@ export function PmTop({phone,title,count,subtitle,action,refresh,...row}:PmTopPr
  * board, a card takes the whole row as before.
  */
 export type PmCardSize='small'|'medium'|'wide'|'full';
-export function PmCard({title,actions,size,tall,children}:{title:string;actions?:ReactNode;size?:PmCardSize;/** Spans two rows on a wide board, so small side cards stack beside it. */tall?:boolean;children:ReactNode}){const id=useId();return <section className="pm-standard__card" data-pm-size={size} data-pm-tall={tall?'':undefined} aria-labelledby={id}><div className="pm-standard__head"><h2 id={id}>{title}</h2>{actions}</div>{children}</section>;}
+/** On a board the cards pack with no holes under the short ones (owner, 8 Dec 2026; pmBoardPack.ts). */
+export function PmCard({title,actions,size,tall,children}:{title:string;actions?:ReactNode;size?:PmCardSize;/** Spans two rows on a wide board, so small side cards stack beside it; a packed board stacks them by height anyway. */tall?:boolean;children:ReactNode}){const id=useId();const ref=useRef<HTMLElement>(null);useLayoutEffect(()=>joinBoard(ref.current),[]);return <section ref={ref} className="pm-standard__card" data-pm-size={size} data-pm-tall={tall?'':undefined} aria-labelledby={id}><div className="pm-standard__head"><h2 id={id}>{title}</h2>{actions}</div>{children}</section>;}
 export function pmDay(day:unknown,language:'ar'|'en'){if(!day)return '—';const value=String(day).slice(0,10);try{return formatDate(value,new Date(),language);}catch{return value;}}
 export function pmMoment(value:unknown,language:'ar'|'en'){if(!value)return '—';const date=new Date(String(value));return Number.isNaN(date.getTime())?'—':formatFull(date,new Date(),language);}

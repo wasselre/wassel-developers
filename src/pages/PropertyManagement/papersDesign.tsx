@@ -41,18 +41,27 @@ function pageFromList(papers:readonly PmPaper[],filters:PmPapersFilters,size:num
 /**
  * The list from its start up to `want` rows, read a page at a time after the rows `have` already holds (at most 500 a
  * call, app_pm_papers_page's bound), so «عرض المزيد» reads only the next rows and every paper stays reachable. It stops
- * early when the server has no more. A paper read twice because the list moved between pages is kept once; the total
- * and the kinds are the last answer's.
+ * when the server answers fewer rows than asked. Every row the server sends is kept: one record may hold the same file
+ * more than once (TEST: 1,239 attachments on 308 record-and-file pairs), and app_pm_papers listed each of them, so the
+ * next page starts after the rows already read (RV-PP-5: dropping repeats left the offset behind and ended the list).
+ * The total and the kinds are the last answer's.
  */
 export async function pmPapersUpTo(api:PmPapersApi,filters:PmPapersFilters,want:number,have?:PmPapersPage):Promise<PmPapersPage>{
- const rows=[...(have?.rows??[])],keys=new Set(rows.map(paper=>pmPaperKey(paper)));let total=have?.total??0,kinds=have?.kinds??{},first=!have;
+ const rows=[...(have?.rows??[])];let total=have?.total??0,kinds=have?.kinds??{},first=!have;
  while(first||rows.length<want){
-  first=false;const ask=Math.min(Math.max(want-rows.length,1),500),next=await pmPapersPage(api,filters,ask,rows.length),before=rows.length;
-  total=next.total;kinds=next.kinds;
-  for(const paper of next.rows){const key=pmPaperKey(paper);if(!keys.has(key)){keys.add(key);rows.push(paper);}}
-  if(next.rows.length<ask||rows.length===before)break;
+  first=false;const ask=Math.min(Math.max(want-rows.length,1),500),next=await pmPapersPage(api,filters,ask,rows.length);
+  total=next.total;kinds=next.kinds;rows.push(...next.rows);
+  if(next.rows.length<ask)break;
  }
  return {rows,total,kinds};
+}
+/**
+ * A key per row for a list: the paper's own key (`pmPaperKey`, what the address and the preview name), and for the
+ * same file on the same record again, that key with its place among the repeats («~2», «~3»), so no two rows share one.
+ */
+export function pmPaperRowIds(papers:readonly PmPaper[]):string[]{
+ const seen=new Map<string,number>();
+ return papers.map(paper=>{const key=pmPaperKey(paper),n=(seen.get(key)??0)+1;seen.set(key,n);return n===1?key:key+'~'+n;});
 }
 /** The record and file a paper key names (`pmPaperKey`), to read that one paper again. */
 export const pmPaperFilters=(key:string):PmPapersFilters|null=>{const [entity,entity_id,file_id]=key.split(':');return entity&&entity_id&&file_id?{entity,entity_id,file_id}:null;};

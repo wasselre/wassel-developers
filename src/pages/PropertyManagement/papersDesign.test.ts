@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { PmPaper } from '@/lib/files/reach';
-import { pmPaperFilters, pmPaperKey, pmPaperMatches, pmPapersPage, pmPapersServer, pmPapersUpTo, type PmPapersApi, type PmPapersFilters } from './papersDesign';
+import { pmPaperFilters, pmPaperKey, pmPaperMatches, pmPaperRowIds, pmPapersPage, pmPapersServer, pmPapersUpTo, type PmPapersApi, type PmPapersFilters } from './papersDesign';
 
 const rpc = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/supabase', async (original) => ({ ...(await original<Record<string, unknown>>()), supabase: { rpc } }));
@@ -109,19 +109,27 @@ describe('pmPapersUpTo: more rows read after those loaded, so every paper stays 
     expect(calls).toEqual([]);
   });
 
-  it('keeps a paper read twice once, and does not ask forever when the list moved', async () => {
-    const rows = many(8);
-    const { api } = server(rows);
-    const shown = await pmPapersUpTo(api, {}, 4);
-    rows.unshift(paper(99, 'lease', 'l9', '2026-12-01T10:00:00Z'));
-    const more = await pmPapersUpTo(api, {}, 7, shown);
-    expect(new Set(more.rows.map(pmPaperKey)).size).toBe(more.rows.length);
-    expect(more.rows.slice(0, 4)).toEqual(shown.rows);
-    expect(more.total).toBe(9);
+  it('keeps every row, the same file on one record many times included, so «عرض المزيد» reaches the end (RV-PP-5)', async () => {
+    // TEST: 1,239 attachments on 308 record-and-file pairs (inspection photos attached once per item).
+    const repeated = Array.from({ length: 120 }, (_, i) => paper(Math.floor(i / 4) + 1, 'inspection', `i${Math.floor(i / 4)}`,
+      `2026-11-${String(28 - Math.floor(i / 8)).padStart(2, '0')}T10:00:00Z`, { role: ['photo', 'evidence', 'document', 'photo'][i % 4]! }));
+    const { api, calls } = server(repeated);
+    let page = await pmPapersUpTo(api, {}, 11);
+    for (let limit = 60; page.rows.length <= limit && limit < 200; limit += 50) page = await pmPapersUpTo(api, {}, limit + 1, page);
+    expect(page.rows).toHaveLength(120);
+    expect(page.rows).toEqual((await pmPapersPage(standIn(repeated), {}, 500)).rows);
+    expect(calls.map(([, limit, offset]) => [limit, offset])).toEqual([[11, 0], [50, 11], [50, 61], [50, 111]]);
+    const ids = pmPaperRowIds(page.rows);
+    expect(new Set(ids).size).toBe(120);
+    expect(ids.slice(0, 4)).toEqual(['inspection:i0:f1', 'inspection:i0:f1~2', 'inspection:i0:f1~3', 'inspection:i0:f1~4']);
+  });
+
+  it('stops on a short answer and keeps the rows it was given', async () => {
     const stuck = { ...standIn(), page: vi.fn(async () => ({ rows: [PAPERS[0]!], total: 9, kinds: {} })) } as PmPapersApi;
-    const once = await pmPapersUpTo(stuck, {}, 5, { rows: [PAPERS[0]!], total: 9, kinds: {} });
-    expect(once.rows).toHaveLength(1);
+    const once = await pmPapersUpTo(stuck, {}, 5, { rows: [PAPERS[1]!], total: 9, kinds: {} });
+    expect(once.rows.map((p) => p.file_id)).toEqual(['f2', 'f1']);
     expect(stuck.page).toHaveBeenCalledTimes(1);
+    expect(stuck.page).toHaveBeenCalledWith({}, 4, 1);
   });
 });
 

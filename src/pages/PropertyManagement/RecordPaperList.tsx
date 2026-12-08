@@ -23,16 +23,16 @@ import {ScreenState} from '@/components/ui/standard/States';
 import {useCanAccessPage} from '@/hooks/usePermission';
 import {usePmLoad} from './parts';
 import {PmCard,pmMoment,usePmText} from './standardPm';
-import {PmPapersContext,pmPaperKey,pmPapersUpTo} from './papersDesign';
+import {PmPapersContext,pmPaperKey,pmPaperRowIds,pmPapersUpTo} from './papersDesign';
 import {PmPaperPreview} from './PmPaperPreview';
 
 type PaperRow=PmPaper&Row&{id:string};
 
-/** Only this record's papers, newest first. Exported for tests. */
+/** Only this record's papers, newest first, each with a key of its own (the same file twice gets two). Exported for tests. */
 export function papersOf(papers:readonly PmPaper[]|null|undefined,entity:string,id:string):PaperRow[]{
- return (papers??[]).filter(paper=>paper.entity===entity&&paper.entity_id===id)
-  .sort((a,b)=>String(b.added_at).localeCompare(String(a.added_at)))
-  .map(paper=>({...paper,id:pmPaperKey(paper)}));
+ const mine=(papers??[]).filter(paper=>paper.entity===entity&&paper.entity_id===id)
+  .sort((a,b)=>String(b.added_at).localeCompare(String(a.added_at))),ids=pmPaperRowIds(mine);
+ return mine.map((paper,at)=>({...paper,id:ids[at]!}));
 }
 
 export function RecordPaperList({entity,id}:{entity:string;id:string}){
@@ -51,7 +51,7 @@ export function RecordPaperList({entity,id}:{entity:string;id:string}){
      <span className="pm-places__paper-meta">{pmMoment(row.added_at,language)} · {reachLabel(row.reach,isAr)}</span>
     </button>}/>
   </ScreenState>
-  {selected&&<PmPaperPreview key={selected.id} paper={selected} onClose={()=>setOpen('')} onObserved={row=>{const now=read.data;if(now)read.setData(row?now.map(paper=>pmPaperKey(paper)===selected.id?row:paper):now.filter(paper=>pmPaperKey(paper)!==selected.id));}}
+  {selected&&<PmPaperPreview key={selected.id} paper={selected} onClose={()=>setOpen('')} onObserved={row=>{const now=read.data;const key=pmPaperKey(selected);if(now)read.setData(row?now.map(paper=>pmPaperKey(paper)===key?row:paper):now.filter(paper=>pmPaperKey(paper)!==key));}}
    onUnavailable={()=>{setOpen('');setMessage(t('الملف غير متاح في القراءة الحالية. أعد القراءة قبل فتحه.','The file is unavailable in the current read. Refresh before opening it.'));}}
    retire={()=>{setOpen('');void read.retry().catch(()=>undefined);}}/>}
  </>;

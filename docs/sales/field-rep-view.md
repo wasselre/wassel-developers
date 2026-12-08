@@ -12,9 +12,10 @@ Customer service, the manager (coverage «none»), anyone holding both kinds of 
 an owner and an administrator keep the full view. Change who gets it by changing
 the person's Sales role in Settings → Team & Access. No permission changes.
 
-`src/lib/access/fieldRep.ts` reads the person's own Sales roles and their coverage,
-which the existing access policies allow, and keeps the answer on the device
-(`localStorage` `alk.fieldRep.<user>`) so it is known at once on the next app open.
+`src/lib/access/fieldRep.ts` reads the person's own workspace roles and their Sales
+coverage, which the existing access policies allow, and keeps the answer on the device
+(`localStorage` `alk.myRoles.<user>`; before 8 Dec 2026 `alk.fieldRep.<user>`, still read
+once) so it is known at once on the next app open.
 The answer (and the person's workspace access) is read again whenever the app
 comes back to the screen, at most every 30 seconds: an installed app stays open
 for days, so a role given while it was in the background applies on return. The
@@ -29,6 +30,11 @@ Each device has a Sales view setting: **automatic** (default), **simple** or **f
 | Field rep (all Sales roles cover «sales») | simple | simple |
 | Other Sales staff (customer service, manager) | simple | full |
 | Owner or administrator, or not in Sales | full | full |
+
+«In Sales» means holding a Sales role of one's own (coordinator, 2026-12-08). A workspace's
+default role reaches every active person, so the Sales default role alone does not count:
+before this, everyone who was not an owner got the simple view on a phone and opened on My
+Work, a property-only person included.
 
 A phone is a screen narrower than 768px, in a browser tab or the installed app.
 **Tools → «العرض الكامل» / «العرض المبسّط»** switches the view on this device;
@@ -53,6 +59,40 @@ Owner change, 2026-11-10: the simple view also offers **Sales kit**, still gated
 - The menu button at the top of the screen still opens the sidebar with every
   page the person may use. Access to other pages is unchanged; only the tabs and
   the landing page change.
+
+## Where the app opens (coordinator, 2026-12-08)
+
+The owner may reverse this decision. Opening the app (`/`), in this order:
+
+1. The simple view (above): **My Work**.
+2. Someone who cannot open the dashboards (`sw_dashboard`) and holds roles of their own in
+   exactly one workspace: that workspace's first row in the side menu they may open (for
+   example a Property contracts officer opens Property management). Default roles do not
+   count. A role that opens no row of its workspace keeps the home page.
+3. Everyone else: the home page, as before.
+
+`src/lib/access/homeLanding.ts` decides it from the same page grants the menu and the
+route guards read, so it never opens a page the person cannot open. While the person's
+roles are read on a device for the first time, someone without the dashboards sees a
+loading state instead of the home page.
+
+The home page's quick actions follow the record types' own create keys
+(`app_model_grants`): «عميل جديد» needs `clients.edit`, «متابعة جديدة» `followups.view`, the
+same check the new-record form makes. No new permission.
+
+The Sales row in the side menu (`sales_workspace`) opens with any key one of its sections
+opens with, like every other row, never with membership alone: before, a company whose Sales
+default role held no key still listed Sales for everyone.
+
+Preview: `design-standard-landing-preview.html?who=officer|service|agent|manager|reader|bare`
+with the real menu and home page; rendered check `scripts/product/rendered/home-landing.mjs`.
+
+Known follow-up (coordinator, 2026-12-08): the Marketing row (`marketing_management`) still
+opens on membership, because assignees work from `/m/content` and `/m/my-work` behind it
+(docs/workspaces-access.md rule 2). Moving it onto keys needs a membership page for those two
+addresses, which means a line in `config/modules.json`. That file and docs/workspaces-access.md
+are held by the Brokers workspace session, so the work and its entry under that document's
+«Known follow-ups» wait until that claim is released.
 
 ## Phone layout fix (everyone)
 

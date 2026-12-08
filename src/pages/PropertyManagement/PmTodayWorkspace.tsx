@@ -26,7 +26,6 @@ import {useNarrowScreen} from '@/components/ui/standard/responsive';
 import {TaskPage,captureTaskPageReturn,restoreTaskPageReturn,type TaskPageReturn} from '@/components/ui/standard/TaskPage';
 import {KeyFigures,type KeyFigureItem} from '@/components/ui/standard/KeyFigure';
 import {ViewSwitch,viewSwitchTabId} from '@/components/ui/standard/ViewSwitch';
-import {HelpButton} from '@/components/ui/standard/HelpButton';
 import {EmptyLine} from '@/components/ui/standard/EmptyLine';
 import {number} from '@/components/ui/standard/format';
 import {pmRecordReadLost} from './designScope';
@@ -63,14 +62,13 @@ function TodayRow({lead,side=[],tables=false}:{lead?:ReactNode;side?:ReactNode[]
 }
 
 /**
- * Today's header, one row on a computer (P13.S1): the title with its ⓘ (the page's sentence, P13.S7.1), the read's time,
- * the view switch (P13.S1.6) and a quiet refresh icon (not counted, P13.S1.2). On a phone the title row keeps the ⓘ and
- * refresh, the switch sits under it and the time goes into the ⓘ (P13.S9.2).
+ * Today's one header row, drawn by the shared PageTop's row parts (P13.S1): the title with its ⓘ (the page's sentence,
+ * P13.S7.1), the view switch (P13.S1.6), the time of the read as the row's quiet note and the quiet refresh icon (not
+ * counted, P13.S1.2). On a phone PageTop keeps the switch and refresh in the row and puts the time in the ⓘ (P13.S9.2).
  */
-function TodayHeader({phone,help,asOf,busy,onRefresh,views}:{phone:boolean;help:ReactNode;asOf?:ReactNode;busy?:boolean;onRefresh:()=>void;views?:ReactNode}){
- const {t}=usePmText(),refresh=<IconButton label={t('تحديث','Refresh')} icon={<RefreshCw aria-hidden="true"/>} disabled={busy} aria-busy={busy||undefined} onClick={onRefresh}/>;
- const title=<span className="pm-places__title">{t('اليوم','Today')}<HelpButton topic={t('اليوم','Today')}>{help}{phone&&asOf?<p>{asOf}</p>:null}</HelpButton>{phone&&refresh}</span>;
- return <><PageTop phone={phone} title={title} action={<div className="pm-standard__top-tools">{asOf&&<span className="pm-places__as-of">{asOf}</span>}{views}{refresh}</div>}/>{phone&&views&&<div className="pm-places__phone-tools">{views}</div>}</>;
+function TodayHeader({phone,help,asOf,busy,onRefresh,views}:{phone:boolean;help:ReactNode;asOf?:string;busy?:boolean;onRefresh:()=>void;views?:ReactNode}){
+ const {t}=usePmText();
+ return <PageTop phone={phone} title={t('اليوم','Today')} help={{topic:t('اليوم','Today'),content:help}} views={views} note={asOf} refresh={{onClick:onRefresh,busy}}/>;
 }
 
 function TodayFeed({kind,rows}:{kind:Feed;rows:Row[]}){
@@ -142,7 +140,7 @@ function TodayFull({everyUnit}:{everyUnit:boolean}){
  const coversReceipts=useHas('property','pm.today.receipts'),coversLate=useHas('property','pm.today.late_rent'),coversPayouts=useHas('property','pm.today.payouts'),moneyCovers=new Set<string>([...(coversReceipts?['receipts_to_verify']:[]),...(coversLate?['arrears']:[]),...(coversPayouts?['settlements_to_approve']:[])]);
  const refreshAll=()=>{void read.reload();setReadyKey(key=>key+1);};
  const views=<ViewSwitch id={SWITCH} panelId={PANEL} label={t('عرض اليوم','Today view')} value={assigned?'assigned':'overview'} onChange={state.setView} items={[{key:'overview',label:t('نظرة عامة','Overview')},{key:'assigned',label:t('المسند إليك','Assigned to you')}]}/>;
- const asOf=d?<>{t('كما في','As of')}: {pmMoment(d.as_of,language)}</>:undefined;
+ const asOf=d?`${t('كما في','As of')}: ${pmMoment(d.as_of,language)}`:undefined;
  const header=<><TodayHeader phone={phone} help={<p>{t('ما يحتاج إلى شخص الآن، ضمن ما يخصك.','What needs a person now, within what you look after.')}</p>} asOf={asOf} busy={read.loading} onRefresh={refreshAll} views={views}/>{read.error&&d&&<RevealedFailureBanner placement="in-place" message={read.error+t(' آخر قراءة ظاهرة.',' The last read is shown.')} attempt={1} onRetry={read.retry}/>}</>;
  if(assigned)return <section className="pm-standard pm-places"><AssignedRepairs header={header} switchKey="assigned"/></section>;
  const feed=(kind:Feed)=>feedRows(kind).length?<TodayFeed kind={kind} rows={feedRows(kind)}/>:null;

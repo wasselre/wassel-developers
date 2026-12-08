@@ -40,10 +40,8 @@
   .pm-today__row:not(.pm-today__row--lead) > * { min-width:min-content; }
 }
 
-/* The header row's quiet facts (P13.S1, P13.S7.1): the time the read was made sits beside the refresh icon. */
-.pm-places__as-of { color:var(--standard-earth); font-size:var(--standard-text-14); white-space:nowrap; }
+/* A card's title with its ⓘ beside it (P13.S7.1). Today's time of the read is PageTop's own quiet note (P13.S1). */
 .pm-places__title { display:inline-flex; align-items:center; gap:var(--standard-space-4); flex-wrap:wrap; }
-.pm-places__phone-tools { display:flex; align-items:center; gap:var(--standard-space-8); }
 
 /* The page's one header row sits right above its content: the page's own gap is the only space between them (P13.F1). */
 .pm-places > .standard-page-top { margin-bottom:0; }

@@ -14,6 +14,7 @@ import { openKeepingPlace, useBackWithState, useKeptState } from '@/components/u
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { userFacingMessage } from '@/components/ui/standard/UserFacingError';
 import { useAppStore } from '@/stores/appStore';
+import { usePermission } from '@/hooks/usePermission';
 import { change, homeApi, type HomeApi, type HomePeriod, type HomeRange, type HomeRow } from '@/lib/home/client';
 import { resultLabel, tapLabel, taskTypeLabel } from '@/lib/dashboards/labels';
 import { useHomeAuthority, useHomeLoad } from './homeDesign';
@@ -36,14 +37,20 @@ function Section({ title, hint, children, action, className = '' }: { title: str
 export function HomeGreeting() {
   const navigate = useNavigate(), phone = useNarrowScreen(), language = useAppStore((s) => s.language), isAr = language === 'ar';
   const t = (en: string, ar: string) => isAr ? ar : en;
+  // Each quick action shows only to someone its form lets create the record: the record type's own edit key
+  // (app_model_grants), the same check RecordFormPage makes; no new permission.
+  const clientsId = useAppStore((s) => s.models.find((m) => m.name === 'clients')?.id ?? '');
+  const followupsId = useAppStore((s) => s.models.find((m) => m.name === 'followups')?.id ?? '');
+  const canNewClient = usePermission(clientsId, 'create') && !!clientsId;
+  const canNewFollowup = usePermission(followupsId, 'create') && !!followupsId;
   const now = new Date(), hour = Number(now.toLocaleString('en-GB', { timeZone: 'Asia/Riyadh', hour: '2-digit', hour12: false }));
   return <div className="home-greeting">
     <PageTop title={hour < 12 ? t('Good morning', 'صباح الخير') : t('Good evening', 'مساء الخير')} phone={phone}
       subtitle={<Num>{formatDate(toDateValue(now), now, isAr ? 'ar' : 'en')}</Num>} />
-    <div className="home-greeting__actions">
-      <Button icon={<Plus />} onClick={() => openKeepingPlace('/model/clients/new', navigate)}>{t('New client', 'عميل جديد')}</Button>
-      <Button tone="secondary" icon={<Plus />} onClick={() => openKeepingPlace('/model/followups/new', navigate)}>{t('New follow-up', 'متابعة جديدة')}</Button>
-    </div>
+    {(canNewClient || canNewFollowup) && <div className="home-greeting__actions">
+      {canNewClient && <Button icon={<Plus />} onClick={() => openKeepingPlace('/model/clients/new', navigate)}>{t('New client', 'عميل جديد')}</Button>}
+      {canNewFollowup && <Button tone={canNewClient ? 'secondary' : undefined} icon={<Plus />} onClick={() => openKeepingPlace('/model/followups/new', navigate)}>{t('New follow-up', 'متابعة جديدة')}</Button>}
+    </div>}
   </div>;
 }
 

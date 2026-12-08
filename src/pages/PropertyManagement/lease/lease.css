@@ -57,8 +57,8 @@
 }
 
 /* The rent schedule's card: one column that may shrink, so its table stays inside the card instead of pushing the
-   payment buttons off the screen at 1366 (P10.3, F7). In the record's main column every period shows: no inner scroll
-   box over DataList's own 560 px cap (UI-P13-2, P13.S5.1); the page scrolls instead. */
+   payment buttons off the screen at 1366 (P10.3, F7). It runs full width under the two columns (owner, 8 Dec), so each
+   period is one line (P13.S5.1); DataList itself is not overridden. */
 .pm-lease__schedule {
   min-width: 0;
 }
@@ -67,29 +67,8 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
-.pm-lease__schedule .standard-data-list__table-scroll {
-  max-height: none;
-}
-
-/* Four columns fit the main column's ~670 px on TEST at 1366 without DataList's 720 px floor, which would push the
-   row's button past the table's edge (RV-QC-02). Each column keeps DataList's own least width. */
-.pm-lease__schedule .standard-data-list__table {
-  min-width: 0;
-}
-
-/* A due's second line (its kind and period; what is left of a part-paid due): quiet and one line, so the row stays
-   56–64 px (P13.S5.1). */
-.pm-lease__due,
-.pm-lease__due-amount {
-  display: grid;
-  gap: 0;
-}
-
-.pm-lease__due-note {
-  color: var(--standard-shade);
-  font-size: var(--standard-text-14);
-  font-weight: var(--standard-weight-medium);
-  line-height: 1.4;
+/* A due's kind and period stay on one line, so each period is one row of 56–64 px (P13.S5.1). */
+.pm-lease__one-line {
   white-space: nowrap;
 }
 

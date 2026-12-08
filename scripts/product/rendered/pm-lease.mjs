@@ -210,11 +210,13 @@ async function checkActiveLease(page, origin, width, lang) {
     const schedule = document.querySelector('.pm-lease__schedule');
     const terms = [...side.querySelectorAll('h2, h3')].some((h) => /Current version|النسخة الحالية/.test(h.textContent));
     return { main: box(main), side: box(side), stagesFirst: !!stages && main.firstElementChild?.contains(stages), stages: stages && box(main.firstElementChild),
-      scheduleInMain: !!schedule && main.contains(schedule), termsInSide: terms };
+      scheduleBelow: !!schedule && !main.contains(schedule) && !side.contains(schedule) && schedule.getBoundingClientRect().top >= Math.max(main.getBoundingClientRect().bottom, side.getBoundingClientRect().bottom) - 1 && schedule.getBoundingClientRect().width >= main.getBoundingClientRect().width + (getComputedStyle(main.parentElement).gridTemplateColumns.split(' ').length > 1 ? side.getBoundingClientRect().width : 0) - 1, termsInSide: terms };
   });
   if (!layout) throw new Error(`${label}: the record has no main and side columns`);
   if (!layout.stagesFirst) throw new Error(`${label}: the compact stages box is not the first box of the main column`);
-  if (!layout.scheduleInMain) throw new Error(`${label}: the rent schedule is not in the main column`);
+  // Owner decision 8 Dec ("Full width below"; an exception to K1 for this schedule only): the rent schedule runs full
+  // width under the main and side columns.
+  if (!layout.scheduleBelow) throw new Error(`${label}: the rent schedule is not full width below the two columns`);
   if (!layout.termsInSide) throw new Error(`${label}: the version terms are not in the side column`);
   if (width >= 1200) {
     const ratio = layout.main.w / layout.side.w;
@@ -248,37 +250,38 @@ async function checkActiveLease(page, origin, width, lang) {
     return n;
   });
   if (clipped) throw new Error(`${label}: ${clipped} payment buttons are hidden past the schedule table's edge`);
-  // UI-P13-2, P13.S5.1: every period is one row of 56–64 px on a computer, with no inner scroll box over the table: the
-  // page scrolls instead. The amounts carry their unit in the column header (P13.S3.3, UI-P13-5). Measured at the width
-  // the record has on TEST at 1366 (the task host's 1080 px less its padding: a main column of about 670 px), where
-  // every row button must also sit inside the table's own box.
+  // UI-P13-2, P13.S5.1: every period is one row of 56–64 px on a computer. Owner decision 8 Dec ("Full width below", an
+  // exception to K1 for this schedule only): the schedule runs full width under the two columns. The amounts carry their
+  // unit in the column header (P13.S3.3, UI-P13-5). Measured at the width the record has on TEST at 1366 (the task
+  // host's 1080 px less its padding, about 1032 px), where every row button must also sit inside the table's own box.
   if (!isPhone(width)) {
     const rows = await page.evaluate(() => {
-      const columns = document.querySelector('.pm-lease__columns');
+      const columns = document.querySelector('.pm-lease');
       if (columns) columns.style.maxWidth = '1032px';
       const inside = [...document.querySelectorAll('.pm-lease__schedule .standard-data-list__table-scroll button')].filter((el) => {
         const box = el.closest('.standard-data-list__table-scroll').getBoundingClientRect(), r = el.getBoundingClientRect();
         return r.left < box.left - 1 || r.right > box.right + 1;
       }).length;
-      const main = Math.round(document.querySelector('.pm-lease__main').getBoundingClientRect().width);
+      const main = Math.round(document.querySelector('.pm-lease__schedule').getBoundingClientRect().width);
+      const below = document.querySelector('.pm-lease__columns').getBoundingClientRect().bottom <= document.querySelector('.pm-lease__schedule').getBoundingClientRect().top + 1;
       const scroll = document.querySelector('.pm-lease__schedule .standard-data-list__table-scroll');
       const heights = [...document.querySelectorAll('.pm-lease__schedule .standard-data-list__table-scroll tbody tr')].filter((r) => r.getClientRects().length).map((r) => Math.round(r.getBoundingClientRect().height));
       const sideways = scroll ? scroll.scrollWidth > scroll.clientWidth + 1 : true;
-      const result = { heights, boxed: scroll ? scroll.scrollHeight > scroll.clientHeight + 1 : true, sideways, inside, main, heads: [...document.querySelectorAll('.pm-lease__schedule th')].map((th) => th.textContent) };
+      const result = { below, heights, sideways, inside, main, heads: [...document.querySelectorAll('.pm-lease__schedule th')].map((th) => th.textContent) };
       if (columns) columns.style.maxWidth = '';
       return result;
     });
-    if (rows.main > 700) throw new Error(`${label}: the measure did not narrow the main column to TEST's width (${rows.main} px)`);
+    if (rows.main > 1032) throw new Error(`${label}: the measure did not narrow the record to TEST's width (${rows.main} px)`);
+    if (!rows.below) throw new Error(`${label}: the schedule is not full width below the two columns`);
     if (rows.inside) throw new Error(`${label}: ${rows.inside} payment buttons are past the schedule table's edge at TEST's width`);
     if (rows.sideways) throw new Error(`${label}: the schedule's table scrolls sideways at TEST's width`);
     if (!rows.heights.length) throw new Error(`${label}: the schedule shows no rows to measure`);
     const off = rows.heights.filter((h) => h < 56 || h > 64);
     if (off.length) throw new Error(`${label}: schedule rows are not 56–64 px: ${JSON.stringify(rows.heights)}`);
-    if (rows.boxed) throw new Error(`${label}: the schedule's table scrolls in its own inner box`);
     if (!rows.heads.some((h) => h.includes(t('Amount (SAR)', 'المبلغ (ريال)')))) throw new Error(`${label}: the amount column does not carry its unit: ${JSON.stringify(rows.heads)}`);
     const unitInCells = await page.evaluate(() => [...document.querySelectorAll('.pm-lease__schedule td')].filter((td) => /ريال|ر\.س|SAR/.test(td.textContent)).length);
     if (unitInCells) throw new Error(`${label}: ${unitInCells} schedule cells repeat the currency`);
-    console.log(`measure ${label}: main column ${rows.main} px; schedule row heights ${Math.min(...rows.heights)}–${Math.max(...rows.heights)} px over ${rows.heights.length} rows`);
+    console.log(`measure ${label}: schedule ${rows.main} px; schedule row heights ${Math.min(...rows.heights)}–${Math.max(...rows.heights)} px over ${rows.heights.length} rows`);
   }
   // Record links are never underlined (B1.2, owner 6 Dec); on the lease record nothing that opens another record is plain
   // words: each is a quiet button with its visible fill (owner rule 8, UI-P13-9).
@@ -350,8 +353,12 @@ async function checkPerson(page, origin, width, lang) {
   await ready(page);
   if (await page.getByRole('tablist', { name: t('Person pages', 'صفحات الشخص') }).getByRole('tab').count() !== 3) throw new Error(`${label}: owner and tenant should have three tabs`);
   // Owner rule 8 / UI-P13-9: the way to the owner's balances is a real (secondary) button in the payouts card head.
-  if (!(await page.getByRole('button', { name: t('Owner balances in Finance', 'أرصدة الملاك في المالية'), exact: true }).count())) throw new Error(`${label}: owner page has no way to owner balances`);
+  const balances = page.getByRole('button', { name: t('Owner balances in Finance', 'أرصدة الملاك في المالية'), exact: true });
+  if (!(await balances.count())) throw new Error(`${label}: owner page has no way to owner balances`);
   await checkBasics(page, `${label}-owner`, width, 1);
+  // It opens the same place the link did: Finance's owner balances on this owner.
+  await balances.first().click();
+  await page.waitForFunction(() => { const at = new URL(document.body.dataset.previewLocation || '/', 'http://x'); return at.pathname.endsWith('/finance') && at.searchParams.get('pm-finance-view') === 'owners' && at.searchParams.get('pm-finance-x-record') === 'pb'; });
   // Without the tenant page permission the tab is not offered.
   await open(page, origin, width, `view=person&id=pb&lang=${lang}&deny=pm.parties.tenant_page`);
   await ready(page);

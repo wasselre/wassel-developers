@@ -9,7 +9,8 @@
  * &empty=1 (a tenant with no leases, an owner with no units)  &rent=0 (rent switched off)
  */
 import {createRoot} from 'react-dom/client';
-import {MemoryRouter} from 'react-router-dom';
+import {useEffect} from 'react';
+import {MemoryRouter,useLocation} from 'react-router-dom';
 import {useAppStore} from '@/stores/appStore';
 import {useAccessStore} from '@/lib/access/useAccess';
 import type {GrantScope, MyAccess} from '@/lib/access/types';
@@ -182,11 +183,18 @@ function Screen() {
   return <LeaseRecord id={params.get('id') ?? 'la'} onClose={() => calls.push({ name: 'close', args: [] })} onChanged={() => undefined} onUnavailable={() => calls.push({ name: 'unavailable', args: [] })} />;
 }
 
+// The in-memory router's current place, for the checks (a button that navigates leaves the window's address alone).
+function LocationProbe() {
+  const location = useLocation();
+  useEffect(() => { document.body.dataset.previewLocation = location.pathname + location.search; }, [location]);
+  return null;
+}
+
 function Preview() {
   const isAr = useAppStore((s) => s.language) === 'ar';
   return <div dir={isAr ? 'rtl' : 'ltr'} lang={isAr ? 'ar' : 'en'}>
     <PmApiContext.Provider value={pmApi}><EjarApiContext.Provider value={ejarApi}><PmPapersContext.Provider value={papersApi}><LeasePagesApiContext.Provider value={pages}>
-      <MemoryRouter initialEntries={['/property-management/leasing']}><TaskPageBoundary><Screen /></TaskPageBoundary></MemoryRouter>
+      <MemoryRouter initialEntries={['/property-management/leasing']}><LocationProbe /><TaskPageBoundary><Screen /></TaskPageBoundary></MemoryRouter>
     </LeasePagesApiContext.Provider></PmPapersContext.Provider></EjarApiContext.Provider></PmApiContext.Provider>
   </div>;
 }

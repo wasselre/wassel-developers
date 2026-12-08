@@ -22,7 +22,7 @@ import { DataList } from "@/components/ui/standard/DataList";
 import { ScreenState } from "@/components/ui/standard/States";
 import { RevealedFailureBanner } from "@/components/ui/standard/FailureBanner";
 import { captureTaskPageReturn } from "@/components/ui/standard/TaskPage";
-import { formatDate, lateWords } from "@/components/ui/standard/dates";
+import { lateWords } from "@/components/ui/standard/dates";
 import { usePmLoad } from "../parts";
 import { PmCard, usePmText } from "../standardPm";
 import { RentReceiptTask, type RentReceiptResult } from "../RentReceiptTask";
@@ -31,26 +31,57 @@ import { rentLeaseHref } from "./links";
 
 const REGISTERED = ["approved", "active", "ended", "terminated"];
 /** A short period for its column, so it fits on one line: the year is written once when both days share it. */
+// A due day as day, month and year («1 ديسمبر 2026»); it shares the first cell with the due's kind (P13.S5.1).
+const dueDay = (value: unknown, language: "ar" | "en") => {
+  const text = String(value ?? "").slice(0, 10),
+    date = new Date(text + "T00:00:00Z");
+  return Number.isNaN(date.getTime())
+    ? text || "—"
+    : new Intl.DateTimeFormat(
+        language === "ar" ? "ar-SA-u-ca-gregory-nu-latn" : "en-GB",
+        { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" },
+      ).format(date);
+};
+
+// A due's period with its year said once, at its end (the due day beside it carries its own year, P13.S2): a shared
+// month too is said once («1–30 ديسمبر 2026»), otherwise «31 ديسمبر – 29 يناير 2027», so the row stays one line at
+// TEST's width (P13.S5.1).
 const shortPeriod = (from: unknown, to: unknown, language: "ar" | "en") => {
-  const day = (value: unknown, year: boolean) => {
+  const day = (value: unknown) => {
     const text = String(value ?? "").slice(0, 10),
       date = new Date(text + "T00:00:00Z");
-    return Number.isNaN(date.getTime())
-      ? text || "—"
-      : new Intl.DateTimeFormat(
-          language === "ar" ? "ar-SA-u-ca-gregory-nu-latn" : "en-GB",
-          {
-            day: "numeric",
-            month: "short",
-            ...(year ? { year: "numeric" } : {}),
-            timeZone: "UTC",
-          },
-        ).format(date);
+    return Number.isNaN(date.getTime()) ? null : date;
   };
   if (!from) return "—";
-  const sameYear = String(from).slice(0, 4) === String(to ?? "").slice(0, 4);
-  return `${day(from, !sameYear)} – ${day(to, true)}`;
+  const start = day(from),
+    end = day(to),
+    locale = language === "ar" ? "ar-SA-u-ca-gregory-nu-latn" : "en-GB",
+    full = new Intl.DateTimeFormat(locale, {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      timeZone: "UTC",
+    }),
+    dayMonth = new Intl.DateTimeFormat(locale, {
+      day: "numeric",
+      month: "short",
+      timeZone: "UTC",
+    });
+  if (!start) return String(from).slice(0, 10) || "—";
+  if (!end) return full.format(start);
+  if (
+    start.getUTCFullYear() === end.getUTCFullYear() &&
+    start.getUTCMonth() === end.getUTCMonth()
+  )
+    // formatRange is in every supported browser; this project's TypeScript library predates it.
+    return (
+      full as Intl.DateTimeFormat & {
+        formatRange: (start: Date, end: Date) => string;
+      }
+    ).formatRange(start, end);
+  return `${dayMonth.format(start)} – ${full.format(end)}`;
 };
+
 const daysBetween = (from: string, to: string) =>
   Math.round((Date.parse(to) - Date.parse(from)) / 86400000);
 
@@ -329,7 +360,7 @@ export function LeaseRentSchedule({
                   "No schedule yet. It is made when the lease is approved, if rent is switched on; for a lease approved before that, make it from Rent.",
                 ),
               }}
-              rowActionsLabel={t("إجراءات الدفعة", "Payment actions")}
+              rowActionsLabel={t("إجراءات", "Actions")}
               // UI-P13-2: while recording waits, the card head's «تسجيل دفعة» carries its one reason (P13.S7.2); the rows do not
               // repeat it, so each period stays one line (P13.S5.1).
               rowActions={(due) =>
@@ -346,38 +377,33 @@ export function LeaseRentSchedule({
                   : []
               }
               columns={[
-                // UI-P13-2 (P13.K1, P13.S5.1): in the record's main column (about 670 px of table on TEST at 1366) each
-                // period is one row of 56–64 px with its button in view, so four columns carry what six did: the due day
-                // with its kind and period under it, and the amount with what is left of a part-paid due. Nothing is
-                // dropped: a paid due says «مسدد», an unpaid one its status, and only a part-paid one needs its left.
+                // Owner decision 8 Dec ("Full width below"): the schedule runs across the full width under the two
+                // columns, so each period is one line (P13.S5.1). The due day and kind share the first cell, the period
+                // its own, and Paid is Amount less Left (RV-QC-02): every fact stays, on one line at TEST's width.
                 {
                   key: "due_on",
-                  label: t("الاستحقاق والفترة", "Due and period"),
+                  label: t("الاستحقاق والنوع", "Due and kind"),
                   kind: "date",
                   primary: true,
                   phone: "title",
                   render: (due) => (
-                    <span className="pm-lease__due">
-                      <Num>
-                        {due.due_on
-                          ? formatDate(
-                              String(due.due_on).slice(0, 10),
-                              new Date(),
-                              language,
-                            )
-                          : "—"}
-                      </Num>
-                      <span className="pm-lease__due-note">
-                        {word(DUE_KIND, String(due.kind), isAr) +
-                          (due.period_from
-                            ? " · " +
-                              shortPeriod(
-                                due.period_from,
-                                due.period_to,
-                                language,
-                              )
-                            : "")}
-                      </span>
+                    <span className="pm-lease__one-line">
+                      <Num>{dueDay(due.due_on, language)}</Num>
+                      {" · " + word(DUE_KIND, String(due.kind), isAr)}
+                    </span>
+                  ),
+                },
+                {
+                  key: "period_from",
+                  label: t("الفترة", "Period"),
+                  kind: "text",
+                  phone: "fact",
+                  value: (due) => due.period_from,
+                  render: (due) => (
+                    <span className="pm-lease__one-line">
+                      {due.period_from
+                        ? shortPeriod(due.period_from, due.period_to, language)
+                        : "—"}
                     </span>
                   ),
                 },
@@ -387,21 +413,23 @@ export function LeaseRentSchedule({
                   kind: "number",
                   phone: "number",
                   render: (due) => {
-                    const amount = Number(due.amount),
-                      left = Number(due.left),
-                      part = !due.cancelled && left > 0 && left < amount;
+                    const amount = Number(due.amount);
                     return (
-                      <span className="pm-lease__due-amount">
-                        <Num>
-                          {Number.isFinite(amount) ? number(amount) : "—"}
-                        </Num>
-                        {part && (
-                          <span className="pm-lease__due-note">
-                            {t("المتبقي ", "Left ")}
-                            <Num>{number(left)}</Num>
-                          </span>
-                        )}
-                      </span>
+                      <Num>
+                        {Number.isFinite(amount) ? number(amount) : "—"}
+                      </Num>
+                    );
+                  },
+                },
+                {
+                  key: "left",
+                  label: t("المتبقي (ريال)", "Left (SAR)"),
+                  kind: "number",
+                  phone: "fact",
+                  render: (due) => {
+                    const left = Number(due.left);
+                    return (
+                      <Num>{Number.isFinite(left) ? number(left) : "—"}</Num>
                     );
                   },
                 },

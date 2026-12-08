@@ -408,7 +408,7 @@ export function LeaseRecord({
             items={leaseKeyFigures(schedule, row, t, language)}
           />
         )}
-        {/* P13.K1: MAIN is the next step (the compact stages box) and the schedule; SIDE holds the details, people, unit,
+        {/* P13.K1: MAIN is the next step (the compact stages box); the schedule runs full width below (owner, 8 Dec). SIDE holds the details, people, unit,
             Ejar, versions, inspections, papers and history. One column below 1200 px, MAIN first (P13.S9.1). */}
         <div className="pm-lease__columns">
           <div className="pm-lease__main">
@@ -433,9 +433,6 @@ export function LeaseRecord({
                 onAction={open}
               />
             </PmCard>
-            {showSchedule && (
-              <LeaseRentSchedule schedule={schedule} headerMain={headerMain} />
-            )}
           </div>
           <div
             className="pm-lease__side"
@@ -739,6 +736,11 @@ export function LeaseRecord({
             </div>
           </div>
         </div>
+        {/* Owner decision 8 Dec ("Full width below"), an exception to K1 for this record's schedule only: the rent
+            schedule runs full width under the two columns, so every period stays one line (P13.S5.1). */}
+        {showSchedule && (
+          <LeaseRentSchedule schedule={schedule} headerMain={headerMain} />
+        )}
       </div>
       {task && (
         <LeaseDecision

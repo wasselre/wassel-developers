@@ -414,7 +414,9 @@ async function checkRecord(page, origin, width) {
   await sheet.waitFor({ state: 'detached' });
   const sets = (await asked(page)).filter((a) => a.action === 'state_set').map((a) => `${a.payload.field}=${a.payload.value}`);
   if (sets.join(',') !== 'occupancy=vacant,keys_with=office,readiness=ready') throw new Error(`${label}: the steps saved ${sets.join(',')}`);
-  await card(page, 'pm-unit-next').getByRole('button', { name: 'اتفاقية جديدة', exact: true }).waitFor({ state: 'visible' });
+  // Only a holder of pm.agreements.manage is offered «اتفاقية جديدة» on a unit (5adb7b4a; pm-places.mjs covers it). This sample person only views agreements: the blocker is said, with no button.
+  await card(page, 'pm-unit-next').getByText('لا توجد اتفاقية إدارة سارية').waitFor({ state: 'visible' });
+  if (await card(page, 'pm-unit-next').getByRole('button', { name: 'اتفاقية جديدة', exact: true }).count()) throw new Error(`${label}: «اتفاقية جديدة» is offered without pm.agreements.manage`);
   if (!(await card(page, 'pm-unit-next').textContent()).includes('لا توجد اتفاقية إدارة سارية')) throw new Error(`${label}: approval's blocker is not said`);
   await checkBasics(page, `${label}-agreement`, width, 0);
 

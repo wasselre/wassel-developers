@@ -603,13 +603,13 @@ function sidebarFacts(page) {
 /**
  * Sections in the side menu (both modes stay). Owner, 8 Dec 2026, Sales «عملي»: "the actual page should go up". No row
  * is left above the page header, which sits 8 px under the top bar, so the page goes up by the bar's 40 px and the frame
- * is 56 + 8 + 44 + 16 = 124 at 1366 × 900; at once on the toggle, with no reload. A workspace's tools (Sales «أدوات»)
+ * is 56 + 8 + 44 + 16 = 124 at 1366 × 900 (Sales also at 1024 × 768); at once on the toggle, with no reload. A workspace's tools (Sales «أدوات»)
  * go up into the top bar and still open; turning the toggle back brings the bar and the tools back to the page.
  * Expectation changed by that owner decision: this check used to require Sales' tools in a flush 40 px row of their own.
  */
-async function checkSidebarFrame(browser, screen, lang) {
-  const label = `${screen} sections in the side menu 1366x900 ${lang}`;
-  const opened = await openPage(browser, 1366, 900, `screen=${screen}${lang === 'en' ? '&lang=en' : ''}`);
+async function checkSidebarFrame(browser, screen, lang, [width, height] = [1366, 900]) {
+  const label = `${screen} sections in the side menu ${width}x${height} ${lang}`;
+  const opened = await openPage(browser, width, height, `screen=${screen}${lang === 'en' ? '&lang=en' : ''}`);
   const { page } = opened;
   const before = await sidebarFacts(page);
   const toggle = page.getByRole('button', { name: lang === 'ar' ? 'عرض أقسام مساحة العمل في القائمة' : 'Show workspace sections in the menu', exact: true });
@@ -628,11 +628,13 @@ async function checkSidebarFrame(browser, screen, lang) {
     await page.getByRole('button', { name: lang === 'ar' ? 'أدوات' : 'Tools', exact: true }).click();
     const menu = page.getByRole('menu');
     await menu.waitFor({ state: 'visible', timeout: TIMEOUT });
-    const onTop = await menu.evaluate((element) => {
-      const box = element.getBoundingClientRect();
-      return box.right <= innerWidth && box.left >= 0 && element.contains(document.elementFromPoint(box.left + box.width / 2, box.top + 20));
-    });
-    if (!onTop) throw new Error(`${label}: the tools menu from the top bar is cut or covered`);
+    // Both ends of every item are on top: the side menu must not cover the menu (UI-SB-1: at 1024 it hid every label's start).
+    const covered = await menu.evaluate((element) => [...element.querySelectorAll('button')].flatMap((item) => {
+      const box = item.getBoundingClientRect();
+      return [box.left + 4, box.right - 4].filter((x) => x < 0 || x > innerWidth || !item.contains(document.elementFromPoint(x, box.top + box.height / 2)))
+        .map((x) => `${item.textContent.trim()} at ${Math.round(x)}`);
+    }));
+    if (covered.length) throw new Error(`${label}: the tools menu from the top bar is cut or covered: ${JSON.stringify(covered)}`);
     await page.keyboard.press('Escape');
     await menu.waitFor({ state: 'detached', timeout: TIMEOUT });
   }
@@ -1062,6 +1064,8 @@ try {
   for (const screen of ['hr', 'sales', 'property-today']) {
     for (const lang of LANGS) passed.push(await checkSidebarFrame(browser, screen, lang));
   }
+  // The narrowest computer, where the top bar is fullest and the side menu nearest the tools' menu (UI-SB-1).
+  for (const lang of LANGS) passed.push(await checkSidebarFrame(browser, 'sales', lang, [1024, 768]));
   for (const size of [[1366, 768], [1280, 800], [PHONE_WIDTH, 844]]) {
     for (const lang of LANGS) passed.push(await checkFullHeight(browser, size, lang));
   }

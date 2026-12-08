@@ -404,6 +404,20 @@ main:has(.shell-tabs-in-menu) {
   display: contents;
 }
 
+/* In the top bar the tools sit at the start of the bar's controls, right beside the breadcrumb, so their menu opens
+   from the button's start toward the page. Aligned to its end as on the section bar, it ran under the side menu at
+   1024 (UI-SB-1). */
+.shell-bar .shell-tabs__tools [role='menu'] {
+  inset-inline-start: 0;
+  inset-inline-end: auto;
+}
+
+/* The tools' focus is drawn inside the button, as for the section bar's tabs: the Sales Tools button had none (UI-SB-2). */
+.shell-tabs__tools :is(button, a):focus-visible {
+  outline: 2px solid var(--standard-copper);
+  outline-offset: -2px;
+}
+
 /* The bar's own buttons and the notices other files draw inside it: 40 px on a computer, 44 px on a phone (B3.2). */
 .shell-bar--computer .shell-bar__tools :is(button, a, .pill) {
   min-height: var(--standard-tap-computer);

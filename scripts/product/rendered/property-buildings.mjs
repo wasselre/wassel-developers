@@ -209,7 +209,16 @@ async function checkFullRows(page, origin, width, lang) {
         if (!inside(r)) out.push(`tag out of sight: ${chip.textContent}`);
         if (chip.scrollWidth > chip.clientWidth + 1) out.push(`tag cut: ${chip.textContent}`);
       }
+      // The name stays inside its own cell (RV-SP-D1 recheck: a long English name ran over the Units number) and the
+      // place line keeps some width (it was squeezed to 0 px).
+      const nameEl = row.querySelector('.pm-props__unit-name');
+      if (nameEl) {
+        const cell = nameEl.closest('td, th').getBoundingClientRect();
+        const r = nameEl.getBoundingClientRect();
+        if (r.left < cell.left - 1 || r.right > cell.right + 1 || nameEl.scrollWidth > nameEl.clientWidth + 1) out.push(`name leaves its cell: ${nameEl.textContent}`);
+      }
       const ctx = row.querySelector('.pm-props__unit-context');
+      if (ctx && ctx.getBoundingClientRect().width < 24) out.push(`place line squeezed to ${Math.round(ctx.getBoundingClientRect().width)} px: ${ctx.textContent}`);
       if (ctx) {
         const cell = ctx.closest('td, th').getBoundingClientRect();
         const r = ctx.getBoundingClientRect();

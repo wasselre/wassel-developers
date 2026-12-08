@@ -667,13 +667,26 @@
     max-width: 176px;
   }
 
+  /* RV-SP-D1 recheck (e92cbec): a name longer than the cell ran over the Units number and left the place 0 px wide.
+     The line now wraps: the place goes under the name when both do not fit, and a name longer than the cell wraps
+     inside it. Nothing is cut but a place longer than the cell, which ends in «…» and is whole on hover. */
+  .pm-props__list--buildings .pm-props__unit-cell--inline {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
   .pm-props__list--buildings .pm-props__unit-cell--inline .pm-props__unit-name {
-    flex: 0 0 auto;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .pm-props__list--buildings .pm-props__unit-cell--inline .pm-props__unit-context {
-    min-width: 0;
     flex: 1 1 auto;
+    min-width: 0;
+    max-width: 100%;
   }
 }
 

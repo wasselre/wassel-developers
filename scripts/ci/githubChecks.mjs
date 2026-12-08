@@ -412,9 +412,9 @@ export async function nightlyWarning({ root, deps = {} }) {
     const answer = await api({ slug, token, fetchFn: deps.fetchFn ?? fetch, path: `actions/workflows/${WORKFLOW}/runs?event=schedule&per_page=10` });
     const runs = (answer?.workflow_runs ?? []).filter((run) => run.event === 'schedule' && String(run.path ?? '').split('@')[0] === WORKFLOW_PATH).sort((a, b) => b.id - a.id);
     const where = 'GitHub → Actions → Independent foundation';
-    if (!runs.length) return `NOTE: GitHub has no nightly run of every screen check on record (${where}; it runs at 12 am Riyadh). If one should have run by now, the schedule is off: tell the coordinating session.`;
+    if (!runs.length) return `NOTE: GitHub has no nightly run of every screen check on record (${where}; it runs at 12:17 am Riyadh). If one should have run by now, the schedule is off: tell the coordinating session.`;
     const hours = (now - Date.parse(runs[0].created_at)) / 3_600_000;
-    if (hours > NIGHTLY_LATE_HOURS) return `NOTE: GitHub's nightly run of every screen check last ran ${Math.floor(hours)} h ago (${runs[0].html_url}); it should run every night at 12 am Riyadh. Look at ${where} (is the schedule off?) and tell the coordinating session.`;
+    if (hours > NIGHTLY_LATE_HOURS) return `NOTE: GitHub's nightly run of every screen check last ran ${Math.floor(hours)} h ago (${runs[0].html_url}); it should run every night at 12:17 am Riyadh. Look at ${where} (is the schedule off?) and tell the coordinating session.`;
     const last = runs.find((run) => run.status === 'completed');
     if (last && last.conclusion !== 'success') return `NOTE: GitHub's last nightly run of every screen check ended "${last.conclusion}" (${last.html_url}; issue "Nightly screen checks failed"). It holds nothing, but a screen is failing on main: tell the coordinating session.`;
     return null;

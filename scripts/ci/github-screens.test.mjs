@@ -212,7 +212,7 @@ describe('what GitHub is given', () => {
     const ci = readFileSync(join(REPO, '.github/workflows/ci.yml'), 'utf8');
     const job = (name) => { const from = ci.indexOf(`\n  ${name}:\n`); const next = ci.slice(from + 1).search(/\n  [a-z-]+:\n/); return ci.slice(from, next === -1 ? undefined : from + 1 + next); };
     expect(ci).toMatch(/push:\n\s+branches: \[main, 'check\/\*\*'\]/);
-    expect(ci).toMatch(/schedule:\n\s+- cron: '0 21 \* \* \*'/);
+    expect(ci).toMatch(/schedule:\n(\s+#.*\n)*\s+- cron: '17 21 \* \* \*'/);
     expect(ci).toMatch(/\n  workflow_dispatch:/);
     const chooser = job('choose');
     expect(chooser).toMatch(/fetch-depth: 0\n\s+filter: blob:none/);

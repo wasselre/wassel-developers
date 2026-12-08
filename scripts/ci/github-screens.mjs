@@ -3,7 +3,7 @@
  * The screen checks GitHub's CI runs (.github/workflows/ci.yml, jobs `choose`, `preview` and `screens`). Owner decision, 7 Dec 2026: only the
  * screens whose code a change edits, each changed file checked once, shared code on one representative screen (the
  * layout frame also on every workspace's representative, home and shell: owner's exception, 8 Dec 2026), a migration
- * on the screens whose tables and functions it touches; all of them once a day at 12 am Riyadh (the nightly
+ * on the screens whose tables and functions it touches; all of them once a day at 12:17 am Riyadh (the nightly
  * run), as an extra check that never holds a release. Running all 62 on every push and pull request cost about 43,000
  * GitHub minutes in November.
  *

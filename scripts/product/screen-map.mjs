@@ -7,7 +7,7 @@
  * Owner decision, 7 Dec 2026: "It should only review screens where the code was edited. If there is a button which is
  * used across different screens, it doesn't mean it needs to review all of the screens. Just one time is enough. Even
  * if there is a database change ... It should follow the same rule: only the screen it touches." All of them run once a
- * day (GitHub, 12 am Riyadh) as an extra check that never holds a release. This decides only which checks run; no
+ * day (GitHub, 12:17 am Riyadh) as an extra check that never holds a release. This decides only which checks run; no
  * check's own assertions change. (It replaces the rule of 6 Dec, under which every doubt ran all of them.)
  *
  * The owner's one exception, 8 Dec 2026 ("ok", relayed by the coordinating session, to: changes to the layout frame

@@ -6,14 +6,16 @@ on:
   push:
     branches: [main, 'check/**']
   pull_request:
-  # Every screen check once a day at 12 am Riyadh (21:00 UTC; GitHub runs schedules on main only) and when started by
+  # Every screen check once a day at 12:17 am Riyadh (21:17 UTC; GitHub runs schedules on main only) and when started by
   # hand (Actions → Independent foundation → Run workflow). An extra check: nothing waits for it, and a failure here
   # reports, never holds main. Pushes and pull requests run only the screens their diff edits (job choose below).
   # The nightly run is skipped when main has not changed since the last nightly run that passed every screen check (at
   # most a week apart), and job nightly-report opens or closes one issue on its result (scripts/ci/skip-run.mjs,
   # scripts/ci/nightly-report.mjs).
   schedule:
-    - cron: '0 21 * * *'
+    # Minute 17, not 0: GitHub delays or drops scheduled runs at the top of the hour, when most start. The 21:00 UTC
+    # run of 7 Dec 2026 started at 07:02 UTC the next morning, about 10 hours late (run 48007185098).
+    - cron: '17 21 * * *'
   workflow_dispatch:
     inputs:
       parts:

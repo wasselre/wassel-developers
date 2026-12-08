@@ -347,15 +347,19 @@ describe('Header (F2, F3, B3.2)', () => {
     screen(true);
     const html = at('/sales-workspace/clients', <Header onMenuClick={() => undefined} />);
     expect(html).toContain('shell-bar--phone');
-    const tools = html.slice(html.indexOf('shell-bar__tools'), html.indexOf('shell-bar__notices'));
-    expect(count(tools, /<button/g)).toBe(2);
+    const tools = html.slice(html.indexOf('shell-bar__tools'), html.indexOf('</header>'));
+    // The two icons, after the raised notice (below): the mocked line notice is the tools' third button.
+    expect(count(tools, /<button/g)).toBe(3);
     expect(tools).toContain('data-part="bell"');
     expect(tools).toContain('aria-label="الحساب واللغة"');
     expect(tools).not.toContain('تسجيل الخروج');
     expect(html).toContain('aria-label="فتح القائمة"');
     expect(count(html, /<h1/g)).toBe(0);
-    // A raised notice sits in the strip under the bar, not among its icons.
-    expect(html.slice(html.indexOf('shell-bar__notices'))).toContain('data-part="line"');
+    // P13 (8 Dec 2026): the bar is one row, so a raised notice sits in it, before the two icons. It used to be a strip
+    // of its own under the bar, which made the bar two rows on a phone.
+    expect(html).not.toContain('shell-bar__notices');
+    expect(tools.indexOf('data-part="line"')).toBeGreaterThan(-1);
+    expect(tools.indexOf('data-part="line"')).toBeLessThan(tools.indexOf('data-part="bell"'));
   });
 
   it('names every workspace in the bar, Projects & Inventory included, never Home (UI-SI-15)', () => {

@@ -345,6 +345,9 @@ main:has(.shell-tabs-in-menu) {
 
 .shell-bar--phone .shell-bar__name {
   font-size: var(--standard-text-16);
+  /* With the notices in the bar's row (P13: one row of 56 px), a long name beside two of them on a 360 px phone takes
+     three lines; at 1.15 they still fit the 56 px bar, and the name is never cut (A4). */
+  line-height: 1.15;
 }
 
 .shell-bar--computer .shell-bar__name {
@@ -441,7 +444,7 @@ main:has(.shell-tabs-in-menu) {
   margin-block: -1.5px;
 }
 
-.shell-bar--phone :is(.shell-bar__tools, .shell-bar__notices) :is(button, a, .pill) {
+.shell-bar--phone .shell-bar__tools :is(button, a, .pill) {
   min-height: var(--standard-tap-phone);
   min-width: var(--standard-tap-phone);
 }
@@ -495,20 +498,6 @@ main:has(.shell-tabs-in-menu) {
   flex: 0 0 auto;
   width: 20px;
   height: 20px;
-}
-
-/* Phone: the notices other features raise (a dead WhatsApp line, AI or wallet notices) sit in a strip under the bar
-   only while there is one, so the bar itself keeps two icons (F3). */
-.shell-bar__notices {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--standard-space-8);
-  padding: 0 var(--standard-space-16) var(--standard-space-8);
-}
-
-.shell-bar__notices:empty {
-  display: none;
 }
 
 /* ---- The account sheet on a phone --------------------------------------------------------------------------- */

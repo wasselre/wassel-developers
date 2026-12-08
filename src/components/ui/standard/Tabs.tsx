@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { MoreHorizontal } from 'lucide-react';
+import { arabicCount, type ArabicNoun } from '@/lib/arabicCount';
 import { Num } from './Num';
 import { Overlay } from './Overlay';
 import { standardDirection, useStandardLanguage } from './language';
@@ -13,6 +14,14 @@ export interface TabItem {
   count?: number;
   content: ReactNode;
   disabled?: boolean;
+}
+
+/** «قسم» with its number agreement: «قسم واحد», «قسمان», «3 أقسام», «11 قسماً» (RV-D2). */
+const SECTIONS: ArabicNoun = { one: 'قسم واحد', two: 'قسمان', few: 'أقسام', many: 'قسماً', other: 'قسم' };
+
+/** The More button's name for screen readers: how many sections it holds, in the right number form. */
+export function moreLabel(language: string, count: number): string {
+  return language === 'ar' ? `المزيد: ${arabicCount(count, SECTIONS)}` : `More: ${count} ${count === 1 ? 'section' : 'sections'}`;
 }
 
 export interface TabsProps {
@@ -38,6 +47,7 @@ export function Tabs({ label, items, selectedKey, onChange, urlKey }: TabsProps)
   // P6.1: up to three segments plus المزيد; retain only the selected segment if two labels do not fit.
   const [fit, setFit] = useState(3);
   const list = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLDivElement>(null);
   const shownCount = Math.min(fit, 3);
   const leading = items.slice(0, shownCount);
   const visible = !narrow || items.length <= shownCount
@@ -52,11 +62,28 @@ export function Tabs({ label, items, selectedKey, onChange, urlKey }: TabsProps)
     if (!narrow || !element) return;
     if (fit > 1 && element.scrollWidth > element.clientWidth + 1) setFit(fit - 1);
   });
+  // Fit only steps down, so it starts again whenever the room could have grown: the window or the tabs' own width
+  // changes (a record that opens in a narrower frame first), or the fonts arrive. Otherwise a measure taken too early
+  // left one section alone in «المزيد» though it fits (RV-D2, «كمستأجر» on a phone).
   useEffect(() => {
     if (!narrow || typeof window === 'undefined') return;
     const retry = () => setFit(3);
     window.addEventListener('resize', retry);
-    return () => window.removeEventListener('resize', retry);
+    let width = root.current?.getBoundingClientRect().width ?? 0;
+    const observer = typeof ResizeObserver === 'undefined' || !root.current ? null : new ResizeObserver(([entry]) => {
+      const next = entry?.contentRect.width ?? 0;
+      if (Math.abs(next - width) < 1) return;
+      width = next;
+      retry();
+    });
+    if (observer && root.current) observer.observe(root.current);
+    let live = true;
+    if (typeof document !== 'undefined') void document.fonts?.ready.then(() => { if (live) retry(); });
+    return () => {
+      live = false;
+      window.removeEventListener('resize', retry);
+      observer?.disconnect();
+    };
   }, [narrow]);
   const tabId = (key: string) => `${id}-${key}-tab`;
   const panelId = `${id}-panel`;
@@ -135,7 +162,7 @@ export function Tabs({ label, items, selectedKey, onChange, urlKey }: TabsProps)
   };
 
   return (
-    <div className={`standard-tabs${narrow ? ' standard-tabs--phone' : ' standard-tabs--computer'}`} dir={standardDirection(language)}>
+    <div ref={root} className={`standard-tabs${narrow ? ' standard-tabs--phone' : ' standard-tabs--computer'}`} dir={standardDirection(language)}>
       <div className="standard-tabs__control">
         <div ref={list} className="standard-tabs__list" role="tablist" aria-label={label}>
           {visible.map((item) => renderTab(item, visible))}
@@ -146,7 +173,7 @@ export function Tabs({ label, items, selectedKey, onChange, urlKey }: TabsProps)
             className="standard-tabs__more"
             aria-haspopup="dialog"
             aria-expanded={moreOpen}
-            aria-label={language === 'ar' ? `المزيد: ${remaining.length} أقسام` : `More: ${remaining.length} sections`}
+            aria-label={moreLabel(language, remaining.length)}
             onClick={() => setMoreOpen(true)}
           >
             <MoreHorizontal aria-hidden="true" />

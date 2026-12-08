@@ -15,8 +15,13 @@ export interface PmPapersPage{rows:PmPaper[];total:number;kinds:Record<string,nu
 export interface PmPapersApi{read:()=>Promise<PmPaper[]>;page?:(filters:PmPapersFilters,limit:number,offset:number)=>Promise<PmPapersPage>;view:(id:string)=>Promise<{url:string;original_name:string;mime_type:string}>;download:(id:string)=>Promise<{url:string}>}
 // Same original RPC and DTO. The screen owns safe failure/retry instead of the legacy reader's raw global error toast.
 const readPapers=async():Promise<PmPaper[]>=>{if(!supabase)throw new Error('Property papers are unavailable');const {data,error}=await supabase.rpc('app_pm_papers');if(error)throw new Error(error.message);return (Array.isArray(data)?data:[]) as PmPaper[];};
-const readPage=async(filters:PmPapersFilters,limit:number,offset:number):Promise<PmPapersPage>=>{if(!supabase)throw new Error('Property papers are unavailable');const {data,error}=await supabase.rpc('app_pm_papers_page',{p_filters:filters,p_limit:limit,p_offset:offset});if(error)throw new Error(error.message);const value=(data??{}) as Partial<PmPapersPage>;return {rows:Array.isArray(value.rows)?value.rows:[],total:Number(value.total)||0,kinds:value.kinds&&typeof value.kinds==='object'?value.kinds:{}};};
-export const PmPapersContext=createContext<PmPapersApi>({read:readPapers,page:readPage,view:signViewUrl,download:signDownloadUrl});
+// A database the paging migration has not reached yet has no app_pm_papers_page: that page is then worked out from the
+// whole list, as before paging (RV-PP-2), instead of failing the card.
+const pageMissing=(error:{code?:string;message?:string})=>error.code==='PGRST202'||/could not find the function/i.test(String(error.message));
+const readPage=async(filters:PmPapersFilters,limit:number,offset:number):Promise<PmPapersPage>=>{if(!supabase)throw new Error('Property papers are unavailable');const {data,error}=await supabase.rpc('app_pm_papers_page',{p_filters:filters,p_limit:limit,p_offset:offset});if(error&&pageMissing(error))return pageFromList(await readPapers(),filters,limit,offset);if(error)throw new Error(error.message);const value=(data??{}) as Partial<PmPapersPage>;return {rows:Array.isArray(value.rows)?value.rows:[],total:Number(value.total)||0,kinds:value.kinds&&typeof value.kinds==='object'?value.kinds:{}};};
+/** The real reads and signing, the context's default. Exported for tests. */
+export const pmPapersServer:PmPapersApi={read:readPapers,page:readPage,view:signViewUrl,download:signDownloadUrl};
+export const PmPapersContext=createContext<PmPapersApi>(pmPapersServer);
 /** Newest first (or oldest). The sort is stable, so equal times keep `read`'s own order, as the list showed them before paging. */
 const paperOrder=(oldest:boolean)=>(a:PmPaper,b:PmPaper)=>{const at=String(a.added_at).localeCompare(String(b.added_at));return oldest?at:-at;};
 /** The words of a search found in a paper's name or what it is attached to, any case (app_pm_papers_page's `q`). */
@@ -24,11 +29,30 @@ export const pmPaperMatches=(paper:PmPaper,words:string)=>{const needle=words.tr
 /** One page of papers: from the server, or worked out from `read` by app_pm_papers_page's rules for a stand-in with only `read`. */
 export async function pmPapersPage(api:PmPapersApi,filters:PmPapersFilters,limit:number,offset=0):Promise<PmPapersPage>{
  const size=Math.min(Math.max(Math.trunc(limit)||1,1),500),skip=Math.max(Math.trunc(offset)||0,0),clean=Object.fromEntries(Object.entries(filters).filter(([,value])=>value)) as PmPapersFilters;
- if(api.page)return api.page(clean,size,skip);
- const seen=(await api.read()).filter(paper=>(!clean.entity_id||paper.entity_id===clean.entity_id)&&(!clean.file_id||paper.file_id===clean.file_id));
+ return api.page?api.page(clean,size,skip):pageFromList(await api.read(),clean,size,skip);
+}
+/** app_pm_papers_page's answer worked out from the whole list (app_pm_papers' rows). */
+function pageFromList(papers:readonly PmPaper[],filters:PmPapersFilters,size:number,skip:number):PmPapersPage{
+ const seen=papers.filter(paper=>(!filters.entity_id||paper.entity_id===filters.entity_id)&&(!filters.file_id||paper.file_id===filters.file_id));
  const kinds:Record<string,number>={};for(const paper of seen)kinds[paper.entity]=(kinds[paper.entity]??0)+1;
- const matched=seen.filter(paper=>(!clean.entity||paper.entity===clean.entity)&&pmPaperMatches(paper,clean.q??'')).sort(paperOrder(clean.order==='oldest'));
+ const matched=seen.filter(paper=>(!filters.entity||paper.entity===filters.entity)&&pmPaperMatches(paper,filters.q??'')).sort(paperOrder(filters.order==='oldest'));
  return {rows:matched.slice(skip,skip+size),total:matched.length,kinds};
+}
+/**
+ * The list from its start up to `want` rows, read a page at a time after the rows `have` already holds (at most 500 a
+ * call, app_pm_papers_page's bound), so «عرض المزيد» reads only the next rows and every paper stays reachable. It stops
+ * early when the server has no more. A paper read twice because the list moved between pages is kept once; the total
+ * and the kinds are the last answer's.
+ */
+export async function pmPapersUpTo(api:PmPapersApi,filters:PmPapersFilters,want:number,have?:PmPapersPage):Promise<PmPapersPage>{
+ const rows=[...(have?.rows??[])],keys=new Set(rows.map(paper=>pmPaperKey(paper)));let total=have?.total??0,kinds=have?.kinds??{},first=!have;
+ while(first||rows.length<want){
+  first=false;const ask=Math.min(Math.max(want-rows.length,1),500),next=await pmPapersPage(api,filters,ask,rows.length),before=rows.length;
+  total=next.total;kinds=next.kinds;
+  for(const paper of next.rows){const key=pmPaperKey(paper);if(!keys.has(key)){keys.add(key);rows.push(paper);}}
+  if(next.rows.length<ask||rows.length===before)break;
+ }
+ return {rows,total,kinds};
 }
 /** The record and file a paper key names (`pmPaperKey`), to read that one paper again. */
 export const pmPaperFilters=(key:string):PmPapersFilters|null=>{const [entity,entity_id,file_id]=key.split(':');return entity&&entity_id&&file_id?{entity,entity_id,file_id}:null;};

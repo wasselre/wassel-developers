@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { PmPaper } from '@/lib/files/reach';
-import { pmPaperFilters, pmPaperKey, pmPaperMatches, pmPapersPage, type PmPapersApi } from './papersDesign';
+import { pmPaperFilters, pmPaperKey, pmPaperMatches, pmPapersPage, pmPapersServer, pmPapersUpTo, type PmPapersApi, type PmPapersFilters } from './papersDesign';
+
+const rpc = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/supabase', async (original) => ({ ...(await original<Record<string, unknown>>()), supabase: { rpc } }));
 
 const paper = (n: number, entity: string, record: string, added: string, extra: Partial<PmPaper> = {}): PmPaper => ({
   file_id: `f${n}`, name: `Paper ${n}.pdf`, mime_type: 'application/pdf', kind: 'pdf', document_type: null, reach: 'internal',
@@ -66,5 +69,75 @@ describe('paper keys', () => {
     expect(pmPaperMatches(PAPERS[1]!, 'signed lease')).toBe(true);
     expect(pmPaperMatches(PAPERS[4]!, 'record')).toBe(false);
     expect(pmPaperMatches(PAPERS[4]!, '')).toBe(true);
+  });
+});
+
+/** A stand-in server over `rows` with app_pm_papers_page's rules (newest first, total, bounds), recording each call. */
+const server = (rows: PmPaper[]) => {
+  const calls: Array<[PmPapersFilters, number, number]> = [];
+  const page = vi.fn(async (filters: PmPapersFilters, limit: number, offset: number) => {
+    calls.push([filters, limit, offset]);
+    return pmPapersPage(standIn(rows), filters, limit, offset);
+  });
+  return { api: { ...standIn(rows), page } as PmPapersApi, calls };
+};
+const many = (n: number, at = (i: number) => `2026-11-01T10:${String(i % 60).padStart(2, '0')}:00Z`) =>
+  Array.from({ length: n }, (_, i) => paper(i + 1, 'unit', `u${i}`, at(i)));
+
+describe('pmPapersUpTo: more rows read after those loaded, so every paper stays reachable (BW-PP-1, RV-PP-1)', () => {
+  it('reads past 500 a page at a time from the start, and stops when the server has no more', async () => {
+    const { api, calls } = server(many(1239));
+    const first = await pmPapersUpTo(api, {}, 1240);
+    expect(first.rows).toHaveLength(1239);
+    expect(new Set(first.rows.map(pmPaperKey)).size).toBe(1239);
+    expect(first.total).toBe(1239);
+    expect(calls.map(([, limit, offset]) => [limit, offset])).toEqual([[500, 0], [500, 500], [240, 1000]]);
+  });
+
+  it('asks only for the rows after those already loaded, keeping them', async () => {
+    const { api, calls } = server(many(1239));
+    const shown = await pmPapersUpTo(api, { order: 'newest' }, 461);
+    calls.length = 0;
+    const more = await pmPapersUpTo(api, { order: 'newest' }, 511, shown);
+    expect(calls).toEqual([[{ order: 'newest' }, 50, 461]]);
+    expect(more.rows.slice(0, 461)).toEqual(shown.rows);
+    expect(more.rows).toHaveLength(511);
+    const all = await pmPapersUpTo(api, {}, 1240);
+    expect(more.rows).toEqual(all.rows.slice(0, 511));
+    calls.length = 0;
+    expect((await pmPapersUpTo(api, {}, 400, shown)).rows).toEqual(shown.rows);
+    expect(calls).toEqual([]);
+  });
+
+  it('keeps a paper read twice once, and does not ask forever when the list moved', async () => {
+    const rows = many(8);
+    const { api } = server(rows);
+    const shown = await pmPapersUpTo(api, {}, 4);
+    rows.unshift(paper(99, 'lease', 'l9', '2026-12-01T10:00:00Z'));
+    const more = await pmPapersUpTo(api, {}, 7, shown);
+    expect(new Set(more.rows.map(pmPaperKey)).size).toBe(more.rows.length);
+    expect(more.rows.slice(0, 4)).toEqual(shown.rows);
+    expect(more.total).toBe(9);
+    const stuck = { ...standIn(), page: vi.fn(async () => ({ rows: [PAPERS[0]!], total: 9, kinds: {} })) } as PmPapersApi;
+    const once = await pmPapersUpTo(stuck, {}, 5, { rows: [PAPERS[0]!], total: 9, kinds: {} });
+    expect(once.rows).toHaveLength(1);
+    expect(stuck.page).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the real reader before the paging migration reaches a database (RV-PP-2)', () => {
+  it('works the page out from app_pm_papers when app_pm_papers_page is missing, and fails on any other error', async () => {
+    rpc.mockReset();
+    rpc.mockImplementation(async (name: string) => name === 'app_pm_papers_page'
+      ? { data: null, error: { code: 'PGRST202', message: 'Could not find the function public.app_pm_papers_page(p_filters, p_limit, p_offset) in the schema cache' } }
+      : { data: PAPERS, error: null });
+    const page = await pmPapersPage(pmPapersServer, { entity: 'unit' }, 2, 0);
+    expect(page.rows.map((p) => p.file_id)).toEqual(['f3', 'f4']);
+    expect(page.total).toBe(3);
+    expect(rpc).toHaveBeenCalledWith('app_pm_papers');
+    rpc.mockReset();
+    rpc.mockResolvedValue({ data: null, error: { code: 'WS403', message: 'not_allowed: Property papers need their permission' } });
+    await expect(pmPapersPage(pmPapersServer, {}, 10)).rejects.toThrow(/not_allowed/);
+    expect(rpc).not.toHaveBeenCalledWith('app_pm_papers');
   });
 });

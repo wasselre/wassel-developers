@@ -318,7 +318,7 @@ for (const [who, id] of Object.entries(PEOPLE_ASKED)) {
     await as(id);
     const old = await oldPapers();
     const all = await page();
-    if (old.error) { assert.equal(all.error, old.error, 'refused alike'); assert.equal((await page({ entity: 'unit' }, 1)).error, old.error); return; }
+    if (old.error) { assert.equal(all.error, old.error, 'refused alike'); assert.equal((await page({ entity: 'unit' }, 1)).error, old.error); assert.equal((await page({ entity: 'unit', entity_id: 'not-a-uuid', file_id: 'nope' }, 1)).error, old.error, 'refused before a malformed id is read (RV-PP-4)'); return; }
     assert.ok(!all.error, all.error);
     const expected = [...old.value].sort(newestFirst);
     assert.deepEqual(all.value.rows, expected, 'rows and fields, newest first');
@@ -400,6 +400,7 @@ await check('P04 the new read names a refused or broken record the same way app_
   assert.equal(named.label, 'Cedar 2');
   assert.equal(rows.find((p) => p.name === 'Cedar two keys.jpg')?.label, 'Cedar 2', 'an empty title falls back to the file name');
   assert.equal(rows.find((p) => p.name === 'Seven A.pdf')?.label, 'Seven');
+  assert.match((await page({ entity_id: 'not-a-uuid' }, 1)).error ?? '', /uuid/, 'a malformed id from someone allowed is an error, not an empty page');
   await as(null);
 });
 

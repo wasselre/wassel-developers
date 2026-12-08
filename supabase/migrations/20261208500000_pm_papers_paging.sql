@@ -120,8 +120,8 @@ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, a
 DECLARE
   f jsonb := coalesce(p_filters, '{}'::jsonb);
   v_entity text := nullif(f->>'entity', '');
-  v_record uuid := nullif(f->>'entity_id', '')::uuid;
-  v_file uuid := nullif(f->>'file_id', '')::uuid;
+  v_record uuid;
+  v_file uuid;
   needle text := lower(btrim(coalesce(f->>'q', '')));
   oldest boolean := coalesce(f->>'order', '') = 'oldest';
   lim integer := least(greatest(coalesce(p_limit, 50), 1), 500);
@@ -132,6 +132,9 @@ BEGIN
   IF NOT app_private.has('property', 'pm.papers.view') THEN
     RAISE EXCEPTION 'not_allowed: Property papers need their permission' USING ERRCODE = 'WS403';
   END IF;
+  -- The ids are read after the two refusals, so a caller without the key is refused before a malformed id is noticed.
+  v_record := nullif(f->>'entity_id', '')::uuid;
+  v_file := nullif(f->>'file_id', '')::uuid;
   WITH live AS (
     SELECT x.entity, x.entity_id, x.file_id, x.kind AS role, x.added_at, coalesce(nullif(fi.title, ''), fi.original_name) AS name,
            fi.mime_type, fi.kind, fi.document_type, fi.reach

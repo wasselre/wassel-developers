@@ -7,7 +7,7 @@
  * It is the same read as the all-papers list (`app_pm_papers_page`, opened by `pm.papers.view`, the `pm_papers` page
  * grant), asked for this record only (pm-papers-paging, 8 Dec 2026: before, every paper was read and this record's kept),
  * and the same on-demand preview and download. Nothing here grants or widens access: without the key the card says who
- * sees papers, as the building page did. A record shows up to 500 papers.
+ * sees papers, as the building page did. Every paper on the record is read, 500 a call (BW-PP-2).
  *
  * P13 (owner UI rule 16): a record's papers are a side card (P13.K1), so they are a short list, the first 5 newest
  * then «عرض المزيد» (P13.S4.3), each one line that opens the paper; none is one quiet line (P13.S4.5).
@@ -23,7 +23,7 @@ import {ScreenState} from '@/components/ui/standard/States';
 import {useCanAccessPage} from '@/hooks/usePermission';
 import {usePmLoad} from './parts';
 import {PmCard,pmMoment,usePmText} from './standardPm';
-import {PmPapersContext,pmPaperKey,pmPapersPage} from './papersDesign';
+import {PmPapersContext,pmPaperKey,pmPapersUpTo} from './papersDesign';
 import {PmPaperPreview} from './PmPaperPreview';
 
 type PaperRow=PmPaper&Row&{id:string};
@@ -37,7 +37,7 @@ export function papersOf(papers:readonly PmPaper[]|null|undefined,entity:string,
 
 export function RecordPaperList({entity,id}:{entity:string;id:string}){
  const {t,isAr,language}=usePmText(),allowed=useCanAccessPage('pm_papers'),papers=useContext(PmPapersContext);
- const read=usePmLoad(async()=>allowed?(await pmPapersPage(papers,{entity,entity_id:id},500)).rows:null,[papers,allowed,entity,id]),[open,setOpen]=useState(''),[message,setMessage]=useState('');
+ const read=usePmLoad(async()=>allowed?(await pmPapersUpTo(papers,{entity,entity_id:id},Number.MAX_SAFE_INTEGER)).rows:null,[papers,allowed,entity,id]),[open,setOpen]=useState(''),[message,setMessage]=useState('');
  if(!allowed)return <p className="pm-standard__note">{t('أوراق هذا السجل تظهر لمن يملك صلاحية عرض الأوراق.','This record’s papers show to people who may see papers.')}</p>;
  const rows=papersOf(read.data,entity,id),selected=rows.find(row=>row.id===open)??null;
  return <>

@@ -136,6 +136,8 @@ export interface BuildingsApi {
   unitEdit: (payload: Row) => Promise<EditResult>;
   /** app_pm_unit_asking_rent_set: {id, expected_version, asking_rent ('' clears), request_key}. */
   askingRentSet: (payload: Row) => Promise<AskingRentResult>;
+  /** app_pm_building_setup: owner, building, units with shares and asking rents, and the agreement in one save. */
+  buildingSetup: (payload: Row) => Promise<Row>;
 }
 
 async function call<T>(fn: string, args: Record<string, unknown> = {}): Promise<T> {
@@ -152,6 +154,7 @@ export const supabaseBuildingsApi: BuildingsApi = {
   buildingEdit: (payload) => call('app_pm_building_edit', { p_payload: payload }),
   unitEdit: (payload) => call('app_pm_unit_edit', { p_payload: payload }),
   askingRentSet: (payload) => call('app_pm_unit_asking_rent_set', { p_payload: payload }),
+  buildingSetup: (payload) => call('app_pm_building_setup', { p_payload: payload }),
 };
 
 export const BuildingsApiContext = createContext<BuildingsApi>(supabaseBuildingsApi);

@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Tabs, type TabItem } from './Tabs';
+import { Tabs, moreLabel, type TabItem } from './Tabs';
 
 vi.mock('@/stores/appStore', () => ({
   useAppStore: (selector: (state: { language: string }) => unknown) => selector({ language: 'ar' }),
@@ -49,6 +49,18 @@ describe('Tabs', () => {
     expect(html.match(/role="tab"/g)).toHaveLength(3);
     expect(html).toContain('المزيد');
     expect(html).toContain('aria-haspopup="dialog"');
+    // One section in More is «قسم واحد», never «1 أقسام» (RV-D2).
+    expect(html).toContain('aria-label="المزيد: قسم واحد"');
+  });
+
+  it('names how many sections More holds in the right number form (RV-D2)', () => {
+    expect(moreLabel('ar', 1)).toBe('المزيد: قسم واحد');
+    expect(moreLabel('ar', 2)).toBe('المزيد: قسمان');
+    expect(moreLabel('ar', 3)).toBe('المزيد: 3 أقسام');
+    expect(moreLabel('ar', 10)).toBe('المزيد: 10 أقسام');
+    expect(moreLabel('ar', 11)).toBe('المزيد: 11 قسماً');
+    expect(moreLabel('en', 1)).toBe('More: 1 section');
+    expect(moreLabel('en', 4)).toBe('More: 4 sections');
   });
 
   it('restores a selected tab from the URL query', () => {

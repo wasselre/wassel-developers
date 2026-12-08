@@ -183,42 +183,66 @@ await check('fixture: two owners 60/40 on one unit, an 8% fee with 15% VAT, mone
   assert.equal((await dues(S.l1)).filter((d) => d.review).length, 2);
 });
 
-await check('the review shows the fee «refunded» gives back, before the decision', async () => {
+await check('the decision shows, before it is made, what each owner gives back of the rent and gets back of the fee, and the VAT', async () => {
   const [full, part] = (await dues(S.l1)).filter((d) => d.review);
   S.full = full; S.part = part;
   for (const d of [full, part]) {
     const back = await call(U.boss, 'app_pm_due_fee_back', d.id);
+    near(back.paid, d.allocated, 'paid');
     near(back.fee, Number(d.allocated) * 0.08, 'fee share');
     near(back.vat, Number(d.allocated) * 0.08 * 0.15, 'VAT share');
     near(back.total, Number(back.fee) + Number(back.vat), 'total');
+    const one = back.owners.find((o) => o.party_id === S.o1), two = back.owners.find((o) => o.party_id === S.o2);
+    near(one.rent, Number(d.allocated) * 0.6, 'owner one rent'); near(two.rent, Number(d.allocated) * 0.4, 'owner two rent');
+    near(one.fee, Number(back.total) * 0.6, 'owner one fee');
   }
   assert.equal(await refusal(U.none, 'app_pm_due_fee_back', full.id), 'permission_required');
 });
 
-await check('«refunded» returns the fee and its VAT to each owner by share, in one balanced journal, once', async () => {
-  const before = await journals();
-  const back = await call(U.boss, 'app_pm_due_fee_back', S.full.id);
-  const r = await call(U.boss, 'app_pm_due_refund_decide', { id: S.full.id, decision: 'refunded', note: 'SAMPLE: paid back TRX-RF-9' });
-  assert.equal(r.repeated, false);
-  near(r.fee_returned.total, back.total, 'returned total');
-  assert.equal(await journals(), before + 1);
-  const j = await scalar(`select id from app_pm_journals where source = 'adjustment' and source_id = $1 and memo like 'Refunded to the tenant:%'`, [S.full.id]);
-  assert.ok(j, 'the adjustment journal');
-  const lines = await q(`select account, party_id, debit::numeric as d, credit::numeric as c from app_pm_journal_lines where journal_id = $1`, [j]);
-  const sum = (f) => lines.filter(f).reduce((s, x) => s + Number(x.d) - Number(x.c), 0);
-  near(sum(() => true), 0, 'balanced');
-  near(sum((x) => x.account === 'fee_income'), r.fee_returned.fee, 'fee income back');
-  near(sum((x) => x.account === 'vat_payable'), r.fee_returned.vat, 'VAT back');
-  near(-sum((x) => x.party_id === S.o1), Number(back.total) * 0.6, 'owner one 60%');
-  near(-sum((x) => x.party_id === S.o2), Number(back.total) * 0.4, 'owner two 40%');
-  const log = (await q(`select source, details from app_pm_log where entity = 'due' and entity_id = $1 and action = 'due_fee_returned'`, [S.full.id]));
-  assert.equal(log.length, 1); assert.equal(log[0].source, 'system');
-  const again = await call(U.boss, 'app_pm_due_refund_decide', { id: S.full.id, decision: 'refunded', note: 'again' });
-  assert.equal(again.repeated, true); near(again.fee_returned.total, back.total, 'repeat answer');
-  assert.equal(await journals(), before + 1, 'a repeat posts nothing');
+const decide = (id, extra = {}) => ({ id, decision: 'refunded', note: 'SAMPLE: paid back', paid_on: day(0), reference: 'TRX-RF-9', credit_note: 'CN-SAMPLE-1', ...extra });
+const ownerOn = (dueId, party) => scalar(`select coalesce(sum(jl.credit - jl.debit), 0)::numeric from app_pm_journal_lines jl join app_pm_journals j on j.id = jl.journal_id
+  join app_pm_dues d on d.id = $1 where jl.account = 'owner_payable' and jl.party_id = $2
+   and (j.id = d.posted_journal_id or (j.source in ('adjustment', 'reversal') and j.source_id = d.id))`, [dueId, party]);
+
+await check('«refunded» needs the day paid, the transfer reference, a credit note when VAT goes back, and an amount up to what was paid', async () => {
+  const id = S.full.id;
+  assert.equal(await refusal(U.boss, 'app_pm_due_refund_decide', decide(id, { paid_on: '' })), 'refund_paid_on');
+  assert.equal(await refusal(U.boss, 'app_pm_due_refund_decide', decide(id, { paid_on: day(3) })), 'refund_paid_on');
+  assert.equal(await refusal(U.boss, 'app_pm_due_refund_decide', decide(id, { reference: '' })), 'refund_reference');
+  assert.equal(await refusal(U.boss, 'app_pm_due_refund_decide', decide(id, { credit_note: '' })), 'credit_note_required');
+  assert.equal(await refusal(U.boss, 'app_pm_due_refund_decide', decide(id, { amount: String(Number(S.full.allocated) + 1) })), 'refund_amount');
+  assert.equal(await scalar(`select refund_decided_at is null from app_pm_dues where id = $1`, [id]), true);
 });
 
-await check('a receipt whose fee went back on a refund is not reversed whole', async () => {
+await check('«refunded» takes the refunded rent back from the owners against the cash and returns the fee by share; the owners net nothing on the due (BW-FR-1)', async () => {
+  const before = await journals();
+  const back = await call(U.boss, 'app_pm_due_fee_back', S.full.id);
+  const r = await call(U.boss, 'app_pm_due_refund_decide', decide(S.full.id));
+  assert.equal(r.repeated, false); near(r.refunded, S.full.allocated, 'refunded all');
+  near(r.fee_returned.total, back.total, 'returned total');
+  assert.equal(await journals(), before + 2, 'the refund and the fee return');
+  const rev = await scalar(`select id from app_pm_journals where source = 'reversal' and source_id = $1`, [S.full.id]);
+  const cash = await scalar(`select coalesce(sum(credit - debit), 0)::numeric from app_pm_journal_lines where journal_id = $1 and account = 'office_cash'`, [rev]);
+  near(cash, S.full.allocated, 'the cash paid out');
+  const unbalanced = await scalar(`select count(*)::int from (select journal_id from app_pm_journal_lines group by journal_id having sum(debit) <> sum(credit)) z`);
+  assert.equal(unbalanced, 0);
+  // The rent: each owner's share credited by the accrual is taken back whole.
+  near(await ownerOn(S.full.id, S.o1), 0, 'owner one rent net'); near(await ownerOn(S.full.id, S.o2), 0, 'owner two rent net');
+  // The fee: one 'fee' journal (the statement's «الأتعاب») gives each owner back their share.
+  const fee = await scalar(`select id from app_pm_journals where source = 'fee' and source_id = $1`, [S.full.id]);
+  const lines = await q(`select account, party_id, debit::numeric as d, credit::numeric as c from app_pm_journal_lines where journal_id = $1`, [fee]);
+  const sum = (f) => lines.filter(f).reduce((t, x) => t + Number(x.d) - Number(x.c), 0);
+  near(sum((x) => x.account === 'fee_income'), r.fee_returned.fee, 'fee income back'); near(sum((x) => x.account === 'vat_payable'), r.fee_returned.vat, 'VAT back');
+  near(-sum((x) => x.party_id === S.o1), Number(back.total) * 0.6, 'owner one fee'); near(-sum((x) => x.party_id === S.o2), Number(back.total) * 0.4, 'owner two fee');
+  assert.match(await scalar(`select memo from app_pm_journals where id = $1`, [fee]), /CN-SAMPLE-1/);
+  const row = (await q(`select refund_amount::text, refund_paid_on::text, refund_reference, refund_credit_note from app_pm_dues where id = $1`, [S.full.id]))[0];
+  assert.deepEqual([Number(row.refund_amount), row.refund_paid_on, row.refund_reference, row.refund_credit_note], [Number(S.full.allocated), day(0), 'TRX-RF-9', 'CN-SAMPLE-1']);
+  const again = await call(U.boss, 'app_pm_due_refund_decide', decide(S.full.id, { note: 'again' }));
+  assert.equal(again.repeated, true); near(again.fee_returned.total, back.total, 'repeat answer');
+  assert.equal(await journals(), before + 2, 'a repeat posts nothing');
+});
+
+await check('a receipt that was refunded is not reversed whole', async () => {
   await assert.rejects(db.query(`update app_pm_fees set reversed_at = now() where receipt_id = $1`, [S.r1]), /fee_refund_returned/);
 });
 
@@ -226,12 +250,12 @@ await check('a closed month refuses the decision and saves nothing', async () =>
   const ws_ = await ws('property'), period = today.slice(0, 7);
   await db.query(`insert into app_pm_periods(workspace_id, period, status) values ($1, $2, 'closed')`, [ws_, period]);
   try {
-    assert.equal(await refusal(U.boss, 'app_pm_due_refund_decide', { id: S.part.id, decision: 'refunded', note: 'x' }), 'period_closed');
+    assert.equal(await refusal(U.boss, 'app_pm_due_refund_decide', decide(S.part.id)), 'period_closed');
     assert.equal(await scalar(`select refund_decided_at is null from app_pm_dues where id = $1`, [S.part.id]), true);
   } finally { await db.query(`delete from app_pm_periods where workspace_id = $1 and period = $2`, [ws_, period]); }
 });
 
-await check('«kept» gives nothing back', async () => {
+await check('«kept» gives nothing back and posts nothing', async () => {
   const before = await journals();
   const r = await call(U.boss, 'app_pm_due_refund_decide', { id: S.part.id, decision: 'kept', note: 'SAMPLE: kept as agreed compensation' });
   assert.equal(r.fee_returned, null);
@@ -239,12 +263,16 @@ await check('«kept» gives nothing back', async () => {
   assert.equal(await scalar(`select count(*)::int from app_pm_log where entity_id = $1 and action = 'due_fee_returned'`, [S.part.id]), 0);
 });
 
-await check('no fee on the money: «refunded» posts nothing and says so', async () => {
+await check('a part refund with no fee on the money: half the rent back, no fee journal, no credit note needed (BW-FR-3)', async () => {
   const d = (await dues(S.l2)).find((x) => x.review);
+  const half = (Number(d.allocated) / 2).toFixed(2);
   const before = await journals();
-  const r = await call(U.boss, 'app_pm_due_refund_decide', { id: d.id, decision: 'refunded', note: 'SAMPLE: paid back' });
-  assert.equal(Number(r.fee_returned.total), 0);
-  assert.equal(await journals(), before);
+  const r = await call(U.boss, 'app_pm_due_refund_decide', decide(d.id, { amount: half, credit_note: '' }));
+  near(r.refunded, half, 'refunded half'); assert.equal(Number(r.fee_returned.total), 0);
+  assert.equal(await journals(), before + 1, 'only the refund');
+  near(await ownerOn(d.id, S.o1), Number(d.allocated) / 2 * 0.6, 'owner one keeps half');
+  const log = (await q(`select details from app_pm_log where entity_id = $1 and action = 'due_refund_decided'`, [d.id]))[0];
+  near(log.details.kept, Number(d.allocated) - Number(half), 'the rest is kept');
 });
 
 await check('a partial move-out save is history «part of the move-out»; the whole one stays «handed back»; a repeat is recognised (RV-MI-2)', async () => {

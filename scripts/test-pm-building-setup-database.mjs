@@ -209,8 +209,8 @@ await check('someone outside property management is refused', async () => {
   await refusedWhole(U.none, payload());
 });
 
-await check('a share above 100 or at 0 is refused whole', async () => {
-  for (const share of ['101', '0']) {
+await check('a share above 100 or below 0 is refused whole', async () => {
+  for (const share of ['101', '-1']) {
     const body = payload(); body.units[0].share = share;
     await refusedWhole(U.boss, body, 'ownership_share');
   }
@@ -243,6 +243,49 @@ await check('an existing owner is picked by id; a bad IBAN or asking rent is ref
   await refusedWhole(U.boss, bad, 'iban_format');
   const units = payload(); units.units[0].asking_rent = '-5';
   await refusedWhole(U.boss, units, 'asking_rent_invalid');
+});
+
+await check('two rows with the same name or number are refused before anything is saved, naming both rows', async () => {
+  const body = payload(); body.units[1].label = body.units[0].label.toLowerCase() + ' ';
+  const why = await refusedWhole(U.boss, body, 'setup_unit_repeat');
+  assert.equal(why, 'setup_unit_repeat');
+  const num = payload(); num.units[1].unit_number = ' 101';
+  await refusedWhole(U.boss, num, 'setup_unit_repeat');
+  const msg = await (async () => { try { await call(U.boss, 'app_pm_building_setup', num); } catch (e) { return e.message; } })();
+  assert.match(msg, /Units 1 and 2/);
+});
+
+await check('a request key longer than 70 characters is refused, so no two saves share a part\'s key', async () => {
+  const body = payload(); body.request_key = 'k'.repeat(71);
+  await refusedWhole(U.boss, body, 'request_key');
+});
+
+await check('a developer\'s unit joins the grid; a share of 0 records no ownership and keeps it out of the agreement', async () => {
+  const INV = uuid(931);
+  await db.exec(`SET session_replication_role = replica`);
+  await db.query(`INSERT INTO records(id, model_id, data) SELECT $1, id, $2 FROM models WHERE name = 'units'`, [INV, JSON.stringify({ unit_code: 'INV-1', unit_number: '1', unit_status: 'sold' })]);
+  await db.exec(`SET session_replication_role = origin`);
+  const body = payload(); body.units = [{ inventory_unit_id: INV, share: '0' }, { label: `Own-${n}`, unit_number: '9' }];
+  const res = await call(U.boss, 'app_pm_building_setup', body);
+  assert.equal(res.agreement_status, 'active');
+  const inv = await scalar('select id from app_pm_units where inventory_unit_id = $1', [INV]);
+  assert.equal(await scalar('select building_id from app_pm_units where id = $1', [inv]), res.building_id);
+  assert.equal(Number(await scalar('select count(*) from app_pm_ownership where pm_unit_id = $1', [inv])), 0, 'share 0: no ownership');
+  const covered = (await q('select pm_unit_id from app_pm_agreement_units where agreement_id = $1', [res.agreement_id])).map((r) => r.pm_unit_id);
+  assert.equal(covered.includes(inv), false, 'share 0: not in the agreement'); assert.equal(covered.length, 1);
+  const twice = payload(); twice.units = [{ inventory_unit_id: uuid(932) }, { inventory_unit_id: uuid(932) }];
+  await refusedWhole(U.boss, twice, 'setup_unit_repeat');
+  const none = payload(); none.units = [{ label: `Zero-${n}`, share: '0' }];
+  await refusedWhole(U.boss, none, 'setup_agreement_units');
+});
+
+await check('the building\'s Ejar details are saved with it, and a bad one is refused whole', async () => {
+  const body = payload(); body.ejar = { deed_type: 'electronic_title_deed', deed_number: '310112233445', na_building_number: '1234', na_postal_code: '12345', na_additional_number: '5678', ejar_property_type: 'building' };
+  const res = await call(U.boss, 'app_pm_building_setup', body);
+  const b = (await q('select deed_number, na_postal_code, ejar_property_type from app_pm_buildings where id = $1', [res.building_id]))[0];
+  assert.deepEqual(b, { deed_number: '310112233445', na_postal_code: '12345', ejar_property_type: 'building' });
+  const bad = payload(); bad.ejar = { manager_user_id: U.boss };
+  await refusedWhole(U.boss, bad, 'ejar_field');
 });
 
 console.log(`${passed} checks passed`);

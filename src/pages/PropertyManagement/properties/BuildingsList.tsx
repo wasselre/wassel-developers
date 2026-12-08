@@ -142,7 +142,9 @@ export function BuildingsList({ fallbackHref, notice, onAdd, onOpenUnits, onOpen
     { key: 'name', label: t('المبنى', 'Building'), kind: 'text', primary: true, phone: 'title', value: (r) => r.name,
       render: (r) => <span className="pm-props__unit-cell pm-props__unit-cell--inline">
         <span className="pm-props__unit-name"><bdi>{r.name}</bdi></span>
-        {place(r.b) && <span className="pm-props__unit-context" title={place(r.b)}><bdi>{place(r.b)}</bdi></span>}
+        {/* UI-SP-02 (P13.S9.4): a phone card is at most three lines (name and late amount; reasons and units), so the
+            place shows on computers and on the building's own page. */}
+        {!narrow && place(r.b) && <span className="pm-props__unit-context" title={place(r.b)}><bdi>{place(r.b)}</bdi></span>}
       </span> },
     { key: 'units', label: t('الوحدات', 'Units'), kind: 'number', phone: 'fact', value: (r) => r.b.units },
     // P13.S9.4: a phone card keeps the name, the late amount, the units count and the reason line; occupied and vacant

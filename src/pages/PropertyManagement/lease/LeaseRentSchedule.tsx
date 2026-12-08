@@ -31,7 +31,7 @@ import { rentLeaseHref } from "./links";
 
 const REGISTERED = ["approved", "active", "ended", "terminated"];
 /** A short period for its column, so it fits on one line: the year is written once when both days share it. */
-// A due day as day, month and year («1 ديسمبر 2026»); it shares the first cell with the due's kind (P13.S5.1).
+// A due day as day, month and year («1 ديسمبر 2026»). The period beside it then says no year of its own (P13.S2).
 const dueDay = (value: unknown, language: "ar" | "en") => {
   const text = String(value ?? "").slice(0, 10),
     date = new Date(text + "T00:00:00Z");
@@ -43,9 +43,9 @@ const dueDay = (value: unknown, language: "ar" | "en") => {
       ).format(date);
 };
 
-// A due's period with its year said once, at its end (the due day beside it carries its own year, P13.S2): a shared
-// month too is said once («1–30 ديسمبر 2026»), otherwise «31 ديسمبر – 29 يناير 2027», so the row stays one line at
-// TEST's width (P13.S5.1).
+// A due's period without a year: the due day in the next column carries it (P13.S2), and a shared month is said once
+// («1–30 ديسمبر», «31 ديسمبر – 29 يناير»), so the row stays one line at TEST's width (P13.S5.1). A period over a year
+// long keeps both years, which the due day alone could not tell.
 const shortPeriod = (from: unknown, to: unknown, language: "ar" | "en") => {
   const day = (value: unknown) => {
     const text = String(value ?? "").slice(0, 10),
@@ -56,30 +56,28 @@ const shortPeriod = (from: unknown, to: unknown, language: "ar" | "en") => {
   const start = day(from),
     end = day(to),
     locale = language === "ar" ? "ar-SA-u-ca-gregory-nu-latn" : "en-GB",
-    full = new Intl.DateTimeFormat(locale, {
+    long = !!start && !!end && end.getTime() - start.getTime() > 366 * 86400000,
+    format = new Intl.DateTimeFormat(locale, {
       day: "numeric",
       month: "short",
-      year: "numeric",
-      timeZone: "UTC",
-    }),
-    dayMonth = new Intl.DateTimeFormat(locale, {
-      day: "numeric",
-      month: "short",
+      ...(long ? { year: "numeric" } : {}),
       timeZone: "UTC",
     });
   if (!start) return String(from).slice(0, 10) || "—";
-  if (!end) return full.format(start);
+  if (!end) return format.format(start);
+  // A range across a year end would bring both years back; without them it is two day-and-month dates.
   if (
-    start.getUTCFullYear() === end.getUTCFullYear() &&
-    start.getUTCMonth() === end.getUTCMonth()
+    !long &&
+    (start.getUTCFullYear() !== end.getUTCFullYear() ||
+      start.getUTCMonth() !== end.getUTCMonth())
   )
-    // formatRange is in every supported browser; this project's TypeScript library predates it.
-    return (
-      full as Intl.DateTimeFormat & {
-        formatRange: (start: Date, end: Date) => string;
-      }
-    ).formatRange(start, end);
-  return `${dayMonth.format(start)} – ${full.format(end)}`;
+    return `${format.format(start)} – ${format.format(end)}`;
+  // formatRange is in every supported browser; this project's TypeScript library predates it.
+  return (
+    format as Intl.DateTimeFormat & {
+      formatRange: (start: Date, end: Date) => string;
+    }
+  ).formatRange(start, end);
 };
 
 const daysBetween = (from: string, to: string) =>
@@ -381,29 +379,34 @@ export function LeaseRentSchedule({
                 // columns, so each period is one line (P13.S5.1). The due day and kind share the first cell, the period
                 // its own, and Paid is Amount less Left (RV-QC-02): every fact stays, on one line at TEST's width.
                 {
-                  key: "due_on",
-                  label: t("الاستحقاق والنوع", "Due and kind"),
-                  kind: "date",
+                  key: "period_from",
+                  label: t("النوع والفترة", "Kind and period"),
+                  kind: "text",
                   primary: true,
                   phone: "title",
+                  value: (due) => due.period_from,
                   render: (due) => (
                     <span className="pm-lease__one-line">
-                      <Num>{dueDay(due.due_on, language)}</Num>
-                      {" · " + word(DUE_KIND, String(due.kind), isAr)}
+                      {word(DUE_KIND, String(due.kind), isAr) +
+                        (due.period_from
+                          ? " · " +
+                            shortPeriod(
+                              due.period_from,
+                              due.period_to,
+                              language,
+                            )
+                          : "")}
                     </span>
                   ),
                 },
                 {
-                  key: "period_from",
-                  label: t("الفترة", "Period"),
-                  kind: "text",
+                  key: "due_on",
+                  label: t("الاستحقاق", "Due"),
+                  kind: "date",
                   phone: "fact",
-                  value: (due) => due.period_from,
                   render: (due) => (
                     <span className="pm-lease__one-line">
-                      {due.period_from
-                        ? shortPeriod(due.period_from, due.period_to, language)
-                        : "—"}
+                      <Num>{dueDay(due.due_on, language)}</Num>
                     </span>
                   ),
                 },

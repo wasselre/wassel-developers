@@ -336,7 +336,9 @@ async function checkDraftLease(page, origin, width, lang) {
   const reasons = await page.locator('.standard-stage-strip__step--current .standard-button__reason').evaluateAll((elements) => elements
     .map((element) => ({ width: element.getBoundingClientRect().width, lines: Math.round(element.getBoundingClientRect().height / (parseFloat(getComputedStyle(element).lineHeight) || 22)) })));
   if (!reasons.length) throw new Error(`${label}: the waiting stage shows no reason`);
-  const squeezed = reasons.filter((r) => r.width < 150 || r.lines > 3);
+  // A reason that fits on one line is as wide as its words, so a short one is narrow without being squeezed (GitHub's
+  // fonts draw two at 135 px, one line each); a squeezed reason is one that wraps while under 150 px, or runs past three lines.
+  const squeezed = reasons.filter((r) => (r.lines > 1 && r.width < 150) || r.lines > 3);
   if (squeezed.length) throw new Error(`${label}: the waiting stage's reasons are squeezed ${JSON.stringify(squeezed)}`);
   await checkBasics(page, `${label}-waiting`, width, 0);
 }

@@ -395,3 +395,78 @@ dl.pm-lease__side-facts {
 .pm-lease-rule { gap:var(--standard-space-16); }
 .pm-lease-rule__group { display:grid; gap:var(--standard-space-8); min-width:0; }
 .pm-lease-rule__label { margin:0; font-size:var(--standard-text-14); font-weight:600; }
+
+/* Move-out in one task («تسليم الوحدة», migration 20261208660000): each checklist item is one compact row group, its
+   fields side by side (P13.K4); a divider between items, never a card per item. */
+.pm-move-out__items {
+  display: grid;
+  gap: var(--standard-space-12);
+  min-width: 0;
+}
+
+.pm-move-out__item {
+  display: grid;
+  gap: var(--standard-space-8);
+  min-width: 0;
+  padding-block-start: var(--standard-space-12);
+  border-block-start: 1px solid var(--standard-divider-10);
+}
+
+.pm-move-out__item:first-child {
+  padding-block-start: 0;
+  border-block-start: 0;
+}
+
+.pm-move-out__item--gap {
+  border-inline-start: 3px solid var(--standard-danger);
+  padding-inline-start: var(--standard-space-12);
+}
+
+.pm-move-out__item-name {
+  margin: 0;
+  font-size: var(--standard-text-16);
+  font-weight: var(--standard-weight-bold);
+}
+
+.pm-move-out__photo,
+.pm-move-out__remove {
+  min-width: 0;
+}
+
+.pm-move-out__remove {
+  display: flex;
+  align-items: flex-end;
+}
+
+.pm-move-out__sums {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.pm-move-out__deductions,
+.pm-move-out__outcome {
+  display: grid;
+  gap: var(--standard-space-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pm-move-out__deductions li {
+  display: grid;
+  gap: var(--standard-space-4);
+  padding-block: var(--standard-space-8);
+  border-block-start: 1px solid var(--standard-divider-10);
+}
+
+.pm-move-out__extra {
+  padding-block-start: var(--standard-space-12);
+  border-block-start: 1px solid var(--standard-divider-10);
+}
+
+.pm-move-out__repairs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--standard-space-8);
+  margin-block-start: var(--standard-space-8);
+}
+

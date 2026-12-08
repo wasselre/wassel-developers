@@ -523,6 +523,118 @@ async function checkCreate(page, origin, width, lang) {
   console.log(`ok PM-LEASE-CREATE-1 ${width}-${lang}: tenant (add in place), building with counts, available units only, details with end day and payment, created once and its record opened; from a unit, a lost reply saved once and the same lease opened`);
 }
 
+/**
+ * PM-LEASE-MOVEOUT-1: move-out in one task (migration 20261208660000). From an active lease, «تسليم الوحدة» opens one task
+ * whose steps are only those still to do: the end day and reason (the kind said in a line), the keys back, the move-out
+ * inspection (one damaged item sent to maintenance with a deduction and a photo), the deposit with its refund, a review
+ * and one save; the outcome then returns to the lease, read again. A resumed lease (terminated, moved out) shows only the
+ * inspection and the deposit, names what is already done, and a lost reply retried with the same key repeats nothing.
+ */
+async function checkMoveOut(page, origin, width, lang) {
+  const t = words(lang), label = `pm-lease-moveout-${width}-${lang}`;
+  const main = () => page.locator('button[data-tone="main"]:visible');
+  const handBack = () => page.getByRole('button', { name: t('Hand back the unit', 'تسليم الوحدة'), exact: true }).filter({ visible: true });
+  const steps = page.locator('.standard-task-page__steps li');
+  const at = (name) => page.locator('.standard-task-page__steps [aria-current="step"]').filter({ hasText: name }).waitFor({ timeout: 5000 });
+  const condition = async (item, value) => page.getByRole('radiogroup', { name: `${t('Condition', 'الحالة')} · ${item}`, exact: true }).getByRole('radio', { name: value, exact: true }).click();
+  await open(page, origin, width, `view=lease&id=la&lang=${lang}`);
+  await ready(page);
+  if ((await handBack().count()) !== 1) throw new Error(`${label}: the active lease does not offer «${t('Hand back the unit', 'تسليم الوحدة')}» once`);
+  await handBack().click();
+  await steps.first().waitFor({ timeout: 5000 });
+  const names = await steps.allTextContents();
+  if (names.length !== 5) throw new Error(`${label}: expected end, keys, inspection, deposit and review, found ${JSON.stringify(names)}`);
+  // 1. End: the day defaults to today; the kind is said in a line; the reason is required.
+  if (await main().getAttribute('aria-disabled') !== 'true') throw new Error(`${label}: Next does not wait for the reason`);
+  await page.getByText(t('Early termination', 'إنهاء مبكر'), { exact: false }).first().waitFor({ timeout: 5000 });
+  await page.getByRole('textbox', { name: new RegExp(t('Reason', 'السبب')) }).first().fill('SYNTHETIC leaving early');
+  await checkBasics(page, `${label}-end`, width, 1);
+  await main().click();
+  // 2. Keys back.
+  await at(t('Keys', 'المفاتيح'));
+  await page.getByText(t('We have the keys back', 'استلمنا المفاتيح'), { exact: true }).click();
+  await page.getByRole('textbox', { name: new RegExp(t('Number of keys', 'عدد المفاتيح')) }).fill('2');
+  await checkBasics(page, `${label}-keys`, width, 1);
+  await main().click();
+  // 3. Inspection: the kitchen is damaged, sent to maintenance with a deduction and its photo; the meter has its reading.
+  await at(t('Inspection', 'الفحص'));
+  const kitchen = t('Kitchen', 'المطبخ'), meter = t('Electricity meter', 'عداد الكهرباء');
+  await condition(t('Doors and locks', 'الأبواب والأقفال'), t('Good', 'جيدة'));
+  await condition(meter, t('Good', 'جيدة'));
+  await page.getByRole('textbox', { name: `${t('Reading', 'القراءة')} · ${meter}` }).fill('04512');
+  await condition(kitchen, t('Damaged', 'متضررة'));
+  const kitchenRow = page.getByRole('region', { name: kitchen, exact: true });
+  await kitchenRow.getByText(t('Send to maintenance', 'إرسال للصيانة'), { exact: true }).click();
+  const title = await kitchenRow.getByRole('textbox', { name: new RegExp(t('Repair title', 'عنوان طلب الصيانة')) }).inputValue();
+  if (!title.includes(kitchen)) throw new Error(`${label}: the repair title does not default to the item: «${title}»`);
+  await kitchenRow.getByRole('textbox', { name: new RegExp(t('Kept from the deposit', 'خصم من التأمين')) }).fill('1200');
+  await kitchenRow.locator('input[type="file"]').first().setInputFiles({ name: 'kitchen.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('SYNTHETIC') });
+  await kitchenRow.getByText('kitchen.jpg').first().waitFor({ timeout: 5000 });
+  await page.waitForFunction(() => !document.querySelector('.standard-upload-progress, [role="progressbar"]'), null, { timeout: 5000 }).catch(() => undefined);
+  const repairOutcome = page.getByRole('radiogroup', { name: t('What the unit needs next', 'ما تحتاجه الوحدة بعد الفحص'), exact: true }).getByRole('radio', { name: t('Needs repair', 'تحتاج صيانة'), exact: true });
+  if (await repairOutcome.getAttribute('aria-checked') !== 'true') throw new Error(`${label}: the outcome is not suggested as repair when an item goes to maintenance`);
+  await checkBasics(page, `${label}-inspection`, width, 1);
+  if (await main().getAttribute('aria-disabled') === 'true') throw new Error(`${label}: the inspection still waits: ${await page.locator('.standard-button__reason').allTextContents()}`);
+  await main().click();
+  // 4. Deposit: held 5,000, the kitchen's 1,200 kept with its photo, 3,800 back; approval stays on Collections.
+  await at(t('Deposit', 'التأمين'));
+  for (const value of ['5,000', '1,200', '3,800']) if (!(await page.locator('.pm-move-out__sums').getByText(new RegExp(value)).count())) throw new Error(`${label}: the deposit does not show ${value}`);
+  await page.getByText(t('Approval and payment stay with a second person in Collections.', 'الاعتماد والدفع يبقيان لشخص آخر في التحصيل.')).waitFor();
+  await checkBasics(page, `${label}-deposit`, width, 1);
+  await main().click();
+  // 5. Review, then one save.
+  await at(t('Review', 'المراجعة'));
+  await checkBasics(page, `${label}-review`, width, 1);
+  if (!(await main().textContent()).includes(t('Hand back the unit', 'تسليم الوحدة'))) throw new Error(`${label}: the save is not «${t('Hand back the unit', 'تسليم الوحدة')}»`);
+  await main().click();
+  await page.getByText(t('The unit is handed back', 'سُلّمت الوحدة'), { exact: true }).waitFor({ timeout: 5000 });
+  const sent = await calls(page, 'moveOut');
+  if (sent.length !== 1) throw new Error(`${label}: expected one save, sent ${sent.length}`);
+  const p = sent[0].args[0];
+  if (p.end?.kind !== 'terminate' || p.end.reason !== 'SYNTHETIC leaving early' || !p.keys?.returned || p.keys.count !== 2) throw new Error(`${label}: wrong end or keys ${JSON.stringify(p)}`);
+  if (p.inspection?.outcome !== 'repair' || p.inspection.repairs?.[0]?.item_key !== 'kitchen' || p.inspection.photos?.[0]?.item_key !== 'kitchen' || p.inspection.results?.meter?.reading !== '04512') throw new Error(`${label}: wrong inspection ${JSON.stringify(p.inspection)}`);
+  const d = p.deposit?.deductions?.[0];
+  if (!d || d.item_key !== 'kitchen' || d.amount !== '1200' || !d.evidence?.length) throw new Error(`${label}: wrong deposit ${JSON.stringify(p.deposit)}`);
+  if (!(await page.getByText(new RegExp(t('repair request\\(s\\) opened', 'فُتح 1 طلب صيانة'))).count())) throw new Error(`${label}: the outcome does not name the repair opened`);
+  if (!(await page.getByRole('button', { name: kitchen, exact: true }).count())) throw new Error(`${label}: the outcome does not open the repair`);
+  if (!(await page.getByText(new RegExp(t('waiting for a second person', 'تنتظر اعتماد شخص آخر'))).count())) throw new Error(`${label}: the outcome does not say the deposit waits for approval`);
+  await checkBasics(page, `${label}-outcome`, width, 1);
+  const reads = (await calls(page, 'lease')).length;
+  await main().click();
+  await page.waitForFunction((n) => window.pmLeaseCalls.filter((c) => c.name === 'lease').length > n, reads, { timeout: 5000 });
+  await ready(page);
+  await page.locator('.standard-stage-strip').waitFor({ timeout: 5000 });
+  if (await handBack().count()) throw new Error(`${label}: the lease still offers the move-out after it was done`);
+  // A resumed move-out: ended and moved out, so only the inspection and the deposit; a lost reply retried repeats nothing.
+  await open(page, origin, width, `view=lease&id=lm&lost=1&lang=${lang}`);
+  await ready(page);
+  if (await handBack().getAttribute('data-tone') !== 'main') throw new Error(`${label}-resumed: «${t('Hand back the unit', 'تسليم الوحدة')}» is not the ended lease's main command`);
+  await handBack().click();
+  await steps.first().waitFor({ timeout: 5000 });
+  const resumed = await steps.allTextContents();
+  if (resumed.length !== 3 || !resumed[0].includes(t('Inspection', 'الفحص')) || !resumed[1].includes(t('Deposit', 'التأمين'))) throw new Error(`${label}-resumed: expected inspection, deposit and review, found ${JSON.stringify(resumed)}`);
+  await page.getByText(new RegExp(t('Already done', 'تم مسبقاً'))).first().waitFor();
+  await condition(t('Doors and locks', 'الأبواب والأقفال'), t('Good', 'جيدة'));
+  await condition(kitchen, t('Not applicable', 'لا ينطبق'));
+  await condition(meter, t('Good', 'جيدة'));
+  await page.getByRole('textbox', { name: `${t('Reading', 'القراءة')} · ${meter}` }).fill('7');
+  await checkBasics(page, `${label}-resumed-inspection`, width, 1);
+  await main().click();
+  await at(t('Deposit', 'التأمين'));
+  if (!(await page.locator('.pm-move-out__sums').getByText(/5,000/).count())) throw new Error(`${label}-resumed: the whole deposit is not refunded with no deduction`);
+  await main().click();
+  await at(t('Review', 'المراجعة'));
+  await main().click();
+  await page.locator('.standard-failure-in-view').first().waitFor({ timeout: 5000 });
+  await checkBasics(page, `${label}-resumed-failed`, width, 1);
+  await page.locator('.standard-failure-in-view').getByRole('button', { name: t('Try again', 'إعادة المحاولة') }).click();
+  await page.getByText(t('This move-out was already saved; nothing was repeated.', 'كان هذا التسليم محفوظاً من قبل؛ لم يتكرر شيء.')).waitFor({ timeout: 5000 });
+  const again = await calls(page, 'moveOut');
+  if (again.length !== 2 || again[0].args[0].request_key !== again[1].args[0].request_key) throw new Error(`${label}-resumed: the retry did not reuse the request key`);
+  if (again[0].args[0].end || again[0].args[0].keys) throw new Error(`${label}-resumed: steps already done were sent again`);
+  console.log(`ok PM-LEASE-MOVEOUT-1 ${width}-${lang}: from an active lease, end (kind in a line), keys, inspection with a damaged item sent to maintenance with a deduction and photo, deposit refund 3,800, saved once, outcome, back to the lease; resumed lease shows only inspection and deposit, a lost reply retried repeats nothing`);
+}
+
 // Asking rent (owner decision #3): a unit's asking rent is the starting yearly rent, ahead of its last lease's, says where it
 // came from, and is what is sent unless the person changes it; in «إنشاء عقد» from a unit and in the request from a vacant unit.
 /** PM-LEASE-CEILING-1: the rent rule (migration 20261208620000): the lease forms start at the limit and say so, the line inside
@@ -792,6 +904,7 @@ async function main() {
         await checkPerson(page, server.origin, width, lang);
         await checkVacant(page, server.origin, width, lang);
         await checkCreate(page, server.origin, width, lang);
+        await checkMoveOut(page, server.origin, width, lang);
         await checkNextTenant(page, server.origin, width, lang);
         await checkAskingRent(page, server.origin, width, lang);
         await checkRentCeiling(page, server.origin, width, lang);

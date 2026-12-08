@@ -112,6 +112,8 @@ export interface UnitPage {
   asking_rent_set_at?: string | null;
   /** The start of the unit's latest lease the person may see (the one the lease forms compare the asking rent with). */
   last_starts_on?: string | null;
+  /** When that lease's current version was approved; null while it is not approved (20261208650000, RV-ASK-1). */
+  last_approved_at?: string | null;
   lease: LeaseBrief | null;
   /** A lease still being drafted on the unit, when there is no current one. */
   pending_lease: { id: string; number: string | null; status: string } | null;

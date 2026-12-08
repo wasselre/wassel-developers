@@ -56,6 +56,7 @@ await load('_access_speed.sql');
 await load('_pm_next_tenant_contractors.sql');
 await load('_pm_unit_asking_rent.sql');
 await load('_pm_unit_page_asking_rent.sql');
+await load('_pm_unit_page_asking_approval.sql');
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];
@@ -199,6 +200,22 @@ await check('last_starts_on is the start of the latest lease the lease forms rea
   const options = await call(U.boss, 'app_pm_lease_create_options', null, S.u1, false);
   assert.equal(String(options.unit.last_starts_on).slice(0, 10), String(page.last_starts_on).slice(0, 10), 'the same lease as the create form');
   assert.equal((await call(U.boss, 'app_pm_unit_page', S.u2)).last_starts_on, null, 'no lease, no date');
+});
+
+await check('last_approved_at is when that lease\'s current version was approved, and nothing while it is not approved (RV-ASK-1)', async () => {
+  const approved = await scalar(`select v.decided_at::text from app_pm_leases l join app_pm_lease_versions v on v.id = l.current_version_id where l.pm_unit_id = $1`, [S.u1]);
+  assert.ok(approved, 'the fixture lease was approved');
+  const page = await call(U.boss, 'app_pm_unit_page', S.u1);
+  assert.equal(new Date(page.last_approved_at).getTime(), new Date(approved).getTime(), 'the approval moment, whole');
+  await db.query(`update app_pm_lease_versions set status = 'submitted' where id = (select current_version_id from app_pm_leases where pm_unit_id = $1)`, [S.u1]);
+  try {
+    const waiting = await call(U.boss, 'app_pm_unit_page', S.u1);
+    assert.equal(waiting.last_approved_at, null, 'a lease not approved yet never puts the asking rent out of date');
+    assert.equal(String(waiting.last_starts_on).slice(0, 10), '2025-01-01', 'the same lease is still read');
+  } finally {
+    await db.query(`update app_pm_lease_versions set status = 'approved' where id = (select current_version_id from app_pm_leases where pm_unit_id = $1)`, [S.u1]);
+  }
+  assert.equal((await call(U.boss, 'app_pm_unit_page', S.u2)).last_approved_at, null, 'no lease, nothing');
 });
 
 await check('the page keeps every key it had', async () => {

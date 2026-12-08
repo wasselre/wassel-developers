@@ -45,12 +45,16 @@ export function buildingsFixture({ status, units, buildings, edits, access, mone
   const versions: Record<string, number> = {};
   const version = (id: string) => versions[id] ?? 1;
   const staleOnce = new Set<string>(stale ? ['building', 'unit', 'asking'] : []);
-  // The units' asking rents (app_pm_units.asking_rent): the vacant u4 and u1 have one; the rest are not set.
+  // The units' asking rents (app_pm_units.asking_rent): u4 (vacant), u1 and u2 have one; the rest are not set.
   const asking: Record<string, { rent: number | null; at: string | null }> = {
     u4: { rent: 62000, at: '2026-11-20T10:00:00+03:00' },
-    // Set before u1's lease started (2025-11-01): the next lease starts from that lease's rent, and the page says so.
+    // Set before u1's lease was approved (2025-10-15): the next lease starts from that lease's rent, and the page says so.
     u1: { rent: 45000, at: '2025-06-01T10:00:00+03:00' },
+    // Set after u2's lease was approved (2026-10-10) but before it started (2026-11-01): still current (RV-ASK-1).
+    u2: { rent: 58000, at: '2026-10-20T10:00:00+03:00' },
   };
+  // When each sample lease's current version was approved (app_pm_lease_versions.decided_at).
+  const approvedAt: Record<string, string> = { u1: '2025-10-15T09:00:00+03:00', u2: '2026-10-10T09:00:00+03:00' };
   const ownUnits = units.filter((u) => u.occupancy);
   const noLate: Late = { amount: 0, leases: 0, days: 0 };
   const sumLate = (list: Unit[]): Late => list.reduce<Late>((acc, u) => {
@@ -120,7 +124,7 @@ export function buildingsFixture({ status, units, buildings, edits, access, mone
       id: u.id, version: u.version, label: u.label,
       building: (() => { const b = buildings.find((x) => x.id === u.building?.id); return b ? { id: String(b.id), name: (b.name_ar ?? b.name ?? null) as string | null, name_en: (b.name_en ?? null) as string | null } : null; })(),
       own: { label: u.inventory ? null : u.label, unit_number: u.unit_number, floor: u.floor, area: u.area, bedrooms: u.bedrooms, unit_type: u.unit_type, inventory: Boolean(u.inventory), building_id: u.building?.id ?? null },
-      asking_rent: asking[u.id]?.rent ?? null, asking_rent_set_at: asking[u.id]?.at ?? null, last_starts_on: l?.starts_on ?? null,
+      asking_rent: asking[u.id]?.rent ?? null, asking_rent_set_at: asking[u.id]?.at ?? null, last_starts_on: l?.starts_on ?? null, last_approved_at: l ? approvedAt[u.id] ?? null : null,
       lease: l, pending_lease: null, payments: moneyOn && l ? { ...(late[u.id] ?? noLate), lease_id: l.id, next_due: { due_on: '2027-01-01', amount: 4500 } } : null,
       repairs: { open: repairs[u.id] ?? [], last: repairs[u.id]?.length ? null : { id: 'maintenance-request-60', title: 'تسرب في الحمام (تجريبي)', status: 'completed', at: '2026-11-03T12:00:00+03:00' } },
       can: { edit: manage, building_page: true, tenancy, money: moneyOn, repairs: true, money_hidden_reason: hidden, lease_free: u.occupancy === 'vacant' && !l, asking_rent: manage },

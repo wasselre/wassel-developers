@@ -405,7 +405,8 @@ async function checkUnitPage(page, origin, width, lang) {
  * (BW-1); saved at the version read; an amount not above 0 is said once by the field and not sent, and the message goes
  * when the amount is changed (BW-3, UI-AR-2); another failure is the shared banner with «إعادة المحاولة» (UI-AR-3); a
  * stale save names what is saved now and goes through on «حفظ» again; the history says «من … إلى …» in money; an empty
- * field clears it; an asking rent older than the latest lease says the next lease starts from that lease's rent (BW-2);
+ * field clears it; an asking rent set before the latest lease was approved says the next lease starts from that lease's
+ * rent (BW-2, RV-ASK-1: approval, not the start);
  * beside a lease it is the next lease's (UI-AR-4); a reader without the key sees the rent and no edit.
  */
 async function checkAskingRent(page, origin, width, lang) {
@@ -497,10 +498,16 @@ async function checkAskingRent(page, origin, width, lang) {
   await line().waitFor({ state: 'visible' });
   const u1 = (await line().textContent()) ?? '';
   if (!u1.includes(W('الإيجار المطلوب للعقد القادم', 'Asking rent for the next lease', lang))) throw new Error(`${label}: beside a lease the asking rent is not named for the next lease`);
-  if (!u1.includes(W('حُدّد قبل بدء آخر عقد', 'Set before the latest lease started', lang))) throw new Error(`${label}: an asking rent older than the latest lease does not say so`);
+  if (!u1.includes(W('حُدّد قبل اعتماد آخر عقد', 'Set before the latest lease was approved', lang))) throw new Error(`${label}: an asking rent set before the latest lease was approved does not say so`);
+  // RV-ASK-1: set after the lease was approved, though before it starts, is still current.
+  await open(page, origin, width, `unit=u2${en}`);
+  await line().waitFor({ state: 'visible' });
+  const u2 = (await line().textContent()) ?? '';
+  if (!u2.includes(money('58,000'))) throw new Error(`${label}: u2's asking rent is not shown`);
+  if (u2.includes(W('حُدّد قبل', 'Set before', lang))) throw new Error(`${label}: an asking rent set after the lease was approved is called out of date (RV-ASK-1)`);
   await open(page, origin, width, `unit=u4${en}`);
   await line().waitFor({ state: 'visible' });
-  if ((await line().textContent())?.includes(W('حُدّد قبل بدء آخر عقد', 'Set before the latest lease started', lang))) throw new Error(`${label}: a current asking rent says it is out of date`);
+  if ((await line().textContent())?.includes(W('حُدّد قبل', 'Set before', lang))) throw new Error(`${label}: a current asking rent says it is out of date`);
   // The key alone opens it: no lease keys (no lease card), the line and «تعديل» are there.
   await open(page, origin, width, `unit=u4&tenancy=off${en}`);
   await line().getByRole('button', { name: editName, exact: true }).waitFor({ state: 'visible' });

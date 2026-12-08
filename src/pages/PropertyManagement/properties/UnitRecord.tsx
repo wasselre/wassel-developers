@@ -776,9 +776,17 @@ function AskingRent({ page, onChanged, reloadPage }: { page: UnitPage; onChanged
   const label = page.lease ? t('الإيجار المطلوب للعقد القادم (سنوياً)', 'Asking rent for the next lease (yearly)') : t('الإيجار المطلوب (سنوياً)', 'Asking rent (yearly)');
   const errorId = useId();
   const current = page.asking_rent != null && page.asking_rent !== '' && Number.isFinite(Number(page.asking_rent)) ? Number(page.asking_rent) : null;
-  // The lease forms start from the latest lease's rent when the asking rent was set before that lease started (BW-2).
+  // The lease forms start from the latest lease's rent when that lease was approved after the asking rent was set,
+  // compared as whole moments (RV-ASK-1, pm-lease's startingRent.ts and 20261208640000): a lease not approved yet, or one
+  // approved earlier that starts later, leaves the asking rent current. An older server without last_approved_at keeps
+  // the earlier rule (set before the latest lease's start day).
+  const setAt = page.asking_rent_set_at ? String(page.asking_rent_set_at) : '';
+  const approvedAt = page.last_approved_at ? String(page.last_approved_at) : '';
   const lastStart = page.last_starts_on ? String(page.last_starts_on).slice(0, 10) : '';
-  const behind = current !== null && Boolean(lastStart) && Boolean(page.asking_rent_set_at) && String(page.asking_rent_set_at).slice(0, 10) < lastStart;
+  const byApproval = 'last_approved_at' in page;
+  const behind = current !== null && Boolean(setAt) && (byApproval
+    ? Boolean(approvedAt) && new Date(setAt).getTime() < new Date(approvedAt).getTime()
+    : Boolean(lastStart) && setAt.slice(0, 10) < lastStart);
   const canEdit = page.can.asking_rent === true;
   const open = () => { setValue(current === null ? '' : String(current)); setError(''); setFailure(null); setSaved(false); key.current = requestKey(); setEditing(true); };
   const close = () => { refocus.current = true; setEditing(false); setError(''); setFailure(null); };
@@ -833,7 +841,9 @@ function AskingRent({ page, onChanged, reloadPage }: { page: UnitPage; onChanged
     </dd></div></dl>
     {canEdit && <Button ref={editButton} tone="secondary" result={saved ? 'saved' : undefined} onResultEnd={() => setSaved(false)}
       aria-label={current === null ? t('تحديد الإيجار المطلوب', 'Set the asking rent') : t('تعديل الإيجار المطلوب', 'Edit the asking rent')} onClick={open}>{current === null ? t('تحديد', 'Set') : t('تعديل', 'Edit')}</Button>}
-    {behind && <p className="pm-props__quiet pm-props__asking-behind">{t(
+    {behind && <p className="pm-props__quiet pm-props__asking-behind">{byApproval ? t(
+      `حُدّد قبل اعتماد آخر عقد (${shortDay(approvedAt, true)})، فالعقد القادم يبدأ من إيجار ذلك العقد ما لم تحدّده من جديد.`,
+      `Set before the latest lease was approved (${shortDay(approvedAt, false)}), so the next lease starts from that lease's rent unless you set it again.`) : t(
       `حُدّد قبل بدء آخر عقد (${shortDay(lastStart, true)})، فالعقد القادم يبدأ من إيجار ذلك العقد ما لم تحدّده من جديد.`,
       `Set before the latest lease started (${shortDay(lastStart, false)}), so the next lease starts from that lease's rent unless you set it again.`)}</p>}
   </div>;

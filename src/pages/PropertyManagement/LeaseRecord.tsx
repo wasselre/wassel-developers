@@ -73,11 +73,11 @@ import { MoveOutTask } from "./lease/MoveOutTask";
 import { moveOutOpen, moveOutWaitsFor } from "./lease/moveOut";
 import { MoveInTask } from "./lease/MoveInTask";
 import { RenewLeaseTask } from "./lease/RenewLeaseTask";
-import { renewOffered } from "./lease/renew";
+import { renewMenuReason } from "./lease/renew";
 import { moveInOpen, moveInWaitsFor } from "./lease/moveIn";
 import { cancelledDuesDetail, paidOnSchedule } from "./money/refundReviews";
 import { LeasePagesApiContext } from "./lease/leasePagesApi";
-import { personHref, unitHref } from "./lease/links";
+import { personHref, leaseHref, unitHref } from "./lease/links";
 import "./lease/lease.css";
 
 const statusTone = (status: unknown): StatusTone =>
@@ -428,8 +428,11 @@ export function LeaseRecord({
         ]
       : []),
     // «تجديد العقد»: the same tenant from the day after this lease ends (pm.leases.renew); the task says why when it cannot.
-    ...(canRenew && !!pagesApi.renew && !!pagesApi.renewOptions && !needsRead && renewOffered(row)
-      ? [{ key: "renew", label: t("تجديد العقد", "Renew the lease"), onClick: () => { position.current = captureTaskPageReturn(); setRenew(true); } }]
+    // It stays listed for whoever holds the key, greyed with why when it cannot be used (UI-RN-2).
+    ...(canRenew && !!pagesApi.renew && !!pagesApi.renewOptions && !needsRead
+      ? [{ key: "renew", label: t("تجديد العقد", "Renew the lease"),
+          disabledReason: renewMenuReason(row) ? t(...(renewMenuReason(row) as [string, string])) : undefined,
+          onClick: () => { position.current = captureTaskPageReturn(); setRenew(true); } }]
       : []),
     {
       key: "history",
@@ -463,6 +466,17 @@ export function LeaseRecord({
   ) : (
     String(row.unit ?? "—")
   );
+  // The lease this one renews, and its renewal (BW-RN-9): a link for someone who may open it, the number otherwise.
+  const leaseLink = (other: Row | null | undefined) =>
+    !other ? null : other.id ? (
+      <Button tone="quiet" className="pm-lease__opener" onClick={() => openRecord(leaseHref(String(other.id)))}>
+        <bdi>{String(other.number ?? "")}</bdi>
+      </Button>
+    ) : (
+      <bdi>{String(other.number ?? "—")}</bdi>
+    );
+  const renewalOf = row?.renewal_of as Row | null | undefined,
+    renewal = row?.renewal as Row | null | undefined;
   const fact = (label: string, value: ReactNode) => (
     <div key={label}>
       <dt>{label}</dt>
@@ -718,6 +732,8 @@ export function LeaseRecord({
                   )}
                 {!!row.ended_on &&
                   fact(t("انتهى في", "Ended"), pmDay(row.ended_on, language))}
+                {!!renewalOf && fact(t("تجديد للعقد", "Renewal of"), leaseLink(renewalOf))}
+                {!!renewal && fact(t("جُدِّد بالعقد", "Renewed by"), leaseLink(renewal))}
               </dl>
               {!!row.end_reason && (
                 <p className="pm-standard__text">{String(row.end_reason)}</p>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blankRenew, renewBlockerWords, renewEnds, renewOffered, renewPayload, renewPeriodOf, renewRefusalLease, renewWaits } from './renew';
+import { blankRenew, renewBlockerWords, renewFieldError, renewMenuReason, renewalStartsLater, renewEnds, renewOffered, renewPayload, renewPeriodOf, renewRefusalLease, renewWaits } from './renew';
 
 const o = { lease: { annual_rent: 60000, payment_cycle: 'quarterly', term_months: 24 } };
 
@@ -9,6 +9,23 @@ describe('renew', () => {
     expect(renewOffered({ status: 'ended' })).toBe(true);
     expect(renewOffered({ status: 'draft' })).toBe(false);
     expect(renewOffered({ status: 'active', continued_by: 'x' })).toBe(false);
+    expect(renewOffered({ status: 'active', renewal: { number: 'L-2' } })).toBe(false);
+  });
+  it('stays in the menu greyed with why it cannot be used', () => {
+    expect(renewMenuReason({ status: 'active' })).toBeUndefined();
+    expect(renewMenuReason({ status: 'active', renewal: { number: 'L-2' } })?.[1]).toMatch(/renewed by lease L-2/);
+    expect(renewMenuReason({ status: 'draft' })?.[1]).toMatch(/Only an approved/);
+  });
+  it('starts a renewal on its first day, not before', () => {
+    expect(renewalStartsLater({ status: 'approved', renewal_of: { number: 'L-1' }, starts_on: '2027-01-02' }, '2027-01-01')).toBe(true);
+    expect(renewalStartsLater({ status: 'approved', renewal_of: { number: 'L-1' }, starts_on: '2027-01-01' }, '2027-01-01')).toBe(false);
+    expect(renewalStartsLater({ status: 'approved', starts_on: '2027-01-02' }, '2027-01-01')).toBe(false);
+  });
+  it('shows a waiting reason under its own field', () => {
+    const f = blankRenew(o);
+    expect(renewFieldError('2027-01-01', { ...f, ejar_number: 'x' }, 'ejar_number')?.[1]).toMatch(/Ejar/);
+    expect(renewFieldError('2027-01-01', { ...f, ejar_number: 'x' }, 'annual_rent')).toBeUndefined();
+    expect(renewFieldError('2027-01-01', { ...f, annual_rent: '' }, 'annual_rent')?.[1]).toMatch(/rent/);
   });
   it('starts from the old term, rent and cycle', () => {
     expect(renewPeriodOf(24)).toBe('24');

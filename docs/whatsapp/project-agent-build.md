@@ -137,6 +137,6 @@ Before: a message from a person or an automation on any of the company's lines p
 
 Decision (Saad, 8 Dec 2026): the pause belongs to the line the message went out on. Options weighed: (a) only that line; (b) all lines, as before. Chosen: (a).
 
-Change (migration `20261208600000_assistant_pause_per_line.sql`): `wa_agent_block` and its copy `wa_agent_block_unstopped` count only outgoing messages with `device_id` equal to the line's session; `wa_agent_human` hands only that line's conversation to a person and cancels only that line's pending replies and queued turns. Unchanged: an opt-out on one line holds on all of them; Resume works per line; which senders count as a person (A8 above).
+Change (migration `20261208700000_assistant_pause_per_line.sql`): `wa_agent_block` and its copy `wa_agent_block_unstopped` count only outgoing messages with `device_id` equal to the line's session; `wa_agent_human` hands only that line's conversation to a person and cancels only that line's pending replies and queued turns. Unchanged: an opt-out on one line holds on all of them; Resume works per line; which senders count as a person (A8 above).
 
 Proof: `automatedSends.test.ts` (a person's and a Flow's message on the other line leave this line answering; opt-out still holds everywhere) and `assistantDatabase.test.ts` (the old "any line" test, changed on purpose).

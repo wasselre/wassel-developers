@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  cancelledDuesDetail, dueRefundState, paidOnSchedule, refundDecisionWaits, refundRefusal, refundReviews,
+  cancelledDuesDetail, dueRefundState, paidOnSchedule, refundAmount, refundCode, refundDecisionWaits, refundedWaits, refundFeeBack,
+  refundPreview, refundRecorded, refundRefusal, refundReviews,
 } from './refundReviews';
 
 describe('refund review after a cancelled lease (20261208670000)', () => {
@@ -42,5 +43,43 @@ describe('refund review after a cancelled lease (20261208670000)', () => {
     expect(cancelledDuesDetail({ cancelled: 3, kept: 1, refund_review: 400 })).toEqual({ cancelled: 3, kept: 1, paid: 400 });
     expect(cancelledDuesDetail(null)).toBeNull();
     expect(cancelledDuesDetail({ from: 1 })).toBeNull();
+  });
+
+  it('reads a typed refund amount with at most two decimals', () => {
+    expect(refundAmount('1,234.50')).toBe(1234.5);
+    expect(refundAmount('٣٠٠٫٢٥')).toBe(300.25);
+    expect(refundAmount('1.234')).toBeNull();
+    expect(refundAmount('')).toBeNull();
+  });
+
+  it('scales what «refunded» does by amount / paid (20261208910000)', () => {
+    const back = refundFeeBack({ paid: 400, fee: 32, vat: 4.8, total: 36.8, rent_vat: 0, owners: [
+      { party_id: 'a', name: 'A', rent: 240, fee: 22.08 }, { party_id: 'b', name: 'B', rent: 160, fee: 14.72 }] })!;
+    const all = refundPreview(back, 400, 400);
+    expect(all).toMatchObject({ fee: 36.8, vat: 4.8, kept: 0, creditNote: true });
+    const part = refundPreview(back, 300, 400);
+    expect(part.owners).toEqual([{ party_id: 'a', name: 'A', rent: 180, fee: 16.56 }, { party_id: 'b', name: 'B', rent: 120, fee: 11.04 }]);
+    expect(part).toMatchObject({ fee: 27.6, vat: 3.6, kept: 100, creditNote: true });
+    const noFee = refundPreview(refundFeeBack({ paid: 400, fee: 0, vat: 0, total: 0, rent_vat: 0, owners: [{ party_id: 'a', name: 'A', rent: 400, fee: 0 }] })!, 400, 400);
+    expect(noFee.creditNote).toBe(false);
+    expect(refundPreview(refundFeeBack({ paid: 115, total: 0, rent_vat: 15, owners: [] })!, 23, 115)).toMatchObject({ vat: 3, creditNote: true });
+  });
+
+  it('«refunded» waits for the amount, the day, the reference and, when VAT goes back, the credit note', () => {
+    const f = { amount: '400', paid: 400, paidOn: '2026-12-08', today: '2026-12-08', reference: 'TRF-1', creditNeeded: true, creditNote: 'CN-1' };
+    expect(refundedWaits(f)).toBeUndefined();
+    expect(refundedWaits({ ...f, amount: '400.01' })?.[1]).toMatch(/refund/);
+    expect(refundedWaits({ ...f, amount: '0' })?.[1]).toMatch(/refund/);
+    expect(refundedWaits({ ...f, paidOn: '2026-12-09' })?.[1]).toMatch(/day/);
+    expect(refundedWaits({ ...f, reference: ' ' })?.[1]).toMatch(/reference/);
+    expect(refundedWaits({ ...f, creditNote: '' })?.[1]).toMatch(/credit note/);
+    expect(refundedWaits({ ...f, creditNeeded: false, creditNote: '' })).toBeUndefined();
+  });
+
+  it('reads what a «refunded» decision recorded', () => {
+    expect(refundRecorded({ decision: 'kept' })).toBeNull();
+    expect(refundRecorded({ decision: 'refunded', refunded: 300, fee_returned: { fee: 24, vat: 3.6, total: 27.6, owners: [{ name: 'A', amount: 16.56 }, { name: 'B', amount: 0 }] } }))
+      .toEqual({ refunded: 300, vat: 3.6, owners: [{ name: 'A', amount: 16.56 }] });
+    expect(refundCode(new Error('credit_note_required: x'))).toBe('credit_note_required');
   });
 });

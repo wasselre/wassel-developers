@@ -977,25 +977,89 @@ async function checkPmRentLists(page,origin,width,lang){
  * person without pm.finance.manage is told who decides and offered no decision. */
 async function checkPmRentRefunds(page,origin,width,lang){
  const t=(en,ar)=>lang==='ar'?ar:en,label='pm-rent-refund-'+width+'-'+lang,overlay=()=>page.locator('.standard-overlay__surface:visible'),view=()=>page.getByRole('tab',{name:new RegExp(t('Refunds','الاسترداد'))}).filter({visible:true});
+ const row=()=>page.locator('[data-standard-row="refund-due-1"]'),save=()=>overlay().getByRole('button',{name:t('Refund decision','قرار الاسترداد'),exact:true}),status=()=>overlay().locator('[role=status][data-refund-effect]'),noteBox=()=>overlay().getByRole('textbox',{name:new RegExp(t('Decision note','ملاحظة القرار'))});
+ const field=name=>overlay().getByRole('textbox',{name:new RegExp('^'+name)}),sentDecisions=()=>page.evaluate(()=>window.propertyRentCalls.filter(c=>c.name==='refundDecide').map(c=>c.args[0]));
+ const openDecision=async(extra='')=>{await open(page,origin,width,'?screen=rent&refunds=1&lang='+lang+extra);await page.locator('[data-standard-row="rent-lease-1"]').waitFor();await view().click();await row().waitFor();await row().getByRole('button').first().click();await overlay().waitFor();};
+ const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
  await open(page,origin,width,'?screen=rent&refunds=1&lang='+lang);await page.locator('[data-standard-row="rent-lease-1"]').waitFor();
- await view().click();await page.locator('[data-standard-row="refund-due-1"]').waitFor();
- const row=page.locator('[data-standard-row="refund-due-1"]'),text=await row.textContent();
+ await view().click();await row().waitFor();
+ const text=await row().textContent();
  for(const part of ['SYN-RENT-CXL','SYNTHETIC unit C','SYNTHETIC tenant C','400','1,600'])if(!text.includes(part))throw new Error(label+': the row does not show '+part+': '+text);
  await checkBasics(page,label+'-list',width,0);
- await row.getByRole('button').first().click();await overlay().waitFor();
- // What «refunded» gives the owner back is shown before the decision (fee reversal, 20261208910000).
- await overlay().getByText(t('the management fee on this money goes back to the owner','تُعاد للمالك أتعاب الإدارة على هذا المبلغ'),{exact:false}).waitFor({timeout:5000});
- const save=overlay().getByRole('button',{name:t('Refund decision','قرار الاسترداد'),exact:true});
- if(await save.getAttribute('aria-disabled')!=='true')throw new Error(label+': the decision saves without a choice and a note');
- await overlay().getByRole('radio',{name:t('Kept for the owner','يبقى للمالك'),exact:true}).click();await overlay().getByRole('textbox',{name:new RegExp(t('Decision note','ملاحظة القرار'))}).fill('SYNTHETIC agreed compensation');
- await checkBasics(page,label+'-decide',width,1);await save.click();await overlay().waitFor({state:'hidden',timeout:8000});
- await row.waitFor({state:'detached',timeout:5000});
- const sent=await page.evaluate(()=>window.propertyRentCalls.filter(c=>c.name==='refundDecide').map(c=>c.args[0]));
- if(sent.length!==1||sent[0].decision!=='kept'||sent[0].note!=='SYNTHETIC agreed compensation'||sent[0].id!=='refund-due-1')throw new Error(label+': wrong decision sent '+JSON.stringify(sent));
- await open(page,origin,width,'?screen=rent&refunds=1&access=view&lang='+lang);await page.locator('[data-standard-row="rent-lease-1"]').waitFor();await view().click();await page.locator('[data-standard-row="refund-due-1"]').waitFor();
- if(await page.locator('[data-standard-row="refund-due-1"]').getByRole('button').count())throw new Error(label+': a decision is offered without pm.finance.manage');
+
+ // «يبقى للمالك»: a note only; nothing about the refund is asked or sent.
+ await row().getByRole('button').first().click();await overlay().waitFor();
+ // What «refunded» does is shown before the decision (20261208910000), per owner, in one status region (UI-FR-5).
+ await status().getByText(t('With “Refunded to the tenant” for','عند «تم الرد للمستأجر» بمبلغ'),{exact:false}).waitFor({timeout:5000});
+ await status().getByText('SYNTHETIC owner A',{exact:false}).waitFor();
+ if(await save().getAttribute('aria-disabled')!=='true')throw new Error(label+': the decision saves without a choice and a note');
+ await overlay().getByRole('radio',{name:t('Kept for the owner','يبقى للمالك'),exact:true}).click();
+ if(await field(t('Refund amount','مبلغ الرد')).count()||await field(t('Refund transfer reference','مرجع تحويل الرد')).count())throw new Error(label+': «kept» asks for the refund fields');
+ await noteBox().fill('SYNTHETIC agreed compensation');
+ await checkBasics(page,label+'-decide',width,1);
+ await save().click();await overlay().waitFor({state:'hidden',timeout:8000});
+ await row().waitFor({state:'detached',timeout:5000});
+ let sent=await sentDecisions();
+ if(sent.length!==1||sent[0].decision!=='kept'||sent[0].note!=='SYNTHETIC agreed compensation'||sent[0].id!=='refund-due-1'||'amount' in sent[0]||'reference' in sent[0])throw new Error(label+': wrong «kept» decision sent '+JSON.stringify(sent));
+
+ // «تم الرد للمستأجر» for part of the money: amount, day, reference and the credit note VAT asks for; what it does, then what was recorded.
+ await openDecision();
+ await overlay().getByRole('radio',{name:t('Refunded to the tenant','تم الرد للمستأجر'),exact:true}).click();
+ const amountBox=field(t('Refund amount','مبلغ الرد'));
+ if(await amountBox.inputValue()!=='400')throw new Error(label+': the refund amount does not default to what was paid: '+await amountBox.inputValue());
+ await overlay().getByRole('button',{name:new RegExp('^'+t('Day the tenant was paid back','يوم الرد للمستأجر'))}).waitFor();
+ const credit=field(t('Credit note number','رقم الإشعار الدائن'));await credit.waitFor();
+ await overlay().getByText(t('VAT goes back with this refund, so a credit note is needed.','تُعاد ضريبة مع هذا الرد، فيلزم إشعار دائن.'),{exact:true}).waitFor();
+ await amountBox.fill('300');
+ await field(t('Refund transfer reference','مرجع تحويل الرد')).fill('SYN-TRF-1');
+ await noteBox().fill('SYNTHETIC refunded in part');
+ await assertGreyedWithReason(save(),label+': «refunded» saves without the credit note VAT asks for');
+ await status().getByText(t('Stays with the owner','يبقى للمالك'),{exact:false}).waitFor();
+ const effect=await status().textContent();
+ // 300 of 400: owner A gives back 180 of the rent and gets 16.56 of the fee; VAT 3.6 goes back; 100 stays with the owner.
+ for(const part of ['SYNTHETIC owner A','180','16.56','SYNTHETIC owner B','120','11.04','3.6','100'])if(!effect.includes(part))throw new Error(label+': the refund effect does not show '+part+': '+effect);
+ if(/\d (ريال)|SAR \d/.test(effect))throw new Error(label+': an amount can break between SAR and its number: '+effect);
+ await credit.fill('SYN-CN-1');
+ await checkBasics(page,label+'-refunded',width,1);
+ await save().click();
+ await status().getByText(t('Recorded:','سُجّل: رُدّ للمستأجر'),{exact:false}).waitFor({timeout:5000});
+ const recorded=await status().textContent();
+ for(const part of ['300','SYNTHETIC owner A','16.56','SYNTHETIC owner B','11.04','3.6'])if(!recorded.includes(part))throw new Error(label+': what was recorded does not show '+part+': '+recorded);
+ await overlay().waitFor({state:'hidden',timeout:8000});await row().waitFor({state:'detached',timeout:5000});
+ sent=await sentDecisions();
+ if(sent.length!==1||sent[0].decision!=='refunded'||sent[0].amount!=='300'||sent[0].paid_on!==today||sent[0].reference!=='SYN-TRF-1'||sent[0].credit_note!=='SYN-CN-1'||sent[0].note!=='SYNTHETIC refunded in part')throw new Error(label+': wrong «refunded» decision sent '+JSON.stringify(sent));
+
+ // The fee read still loading: one status line; the decision does not wait for it.
+ await openDecision('&fee-read=hang');
+ await status().getByText(t('Reading what the refund does with this money','يُقرأ ما يفعله الرد بهذا المبلغ'),{exact:false}).waitFor();
+ await overlay().getByRole('radio',{name:t('Kept for the owner','يبقى للمالك'),exact:true}).click();await noteBox().fill('SYNTHETIC kept while reading');
+ if(await save().getAttribute('aria-disabled')==='true')throw new Error(label+': the decision waits for the fee read');
+ await page.keyboard.press('Escape');await overlay().waitFor({state:'hidden'});
+
+ // A late failure of the fee read announces itself without taking focus from the note (UI-FR-1), says the decision can still be
+ // recorded (UI-FR-4), shows a second failure on retry (UI-FR-2), and a good retry keeps focus in the dialog (UI-FR-3).
+ await openDecision('&fee-read=fail');
+ await noteBox().click();await page.keyboard.type('SYNTHETIC typing');
+ const banner=overlay().locator('.standard-failure-banner');await banner.waitFor({timeout:5000});
+ if(!(await banner.textContent()).includes(t('You can still record the decision.','ما زال بالإمكان تسجيل القرار.')))throw new Error(label+': the failed read does not say the decision can still be recorded');
+ await page.keyboard.type(' more');
+ if(!await noteBox().evaluate(e=>e===document.activeElement)||await noteBox().inputValue()!=='SYNTHETIC typing more')throw new Error(label+': the failed fee read took focus from the note');
+ await overlay().getByRole('radio',{name:t('Refunded to the tenant','تم الرد للمستأجر'),exact:true}).click();
+ await field(t('Credit note number','رقم الإشعار الدائن')).waitFor();
+ await checkBasics(page,label+'-failed',width,1);
+ await banner.getByRole('button',{name:t('Try again','إعادة المحاولة'),exact:true}).click();
+ await banner.locator('.standard-failure-banner__retry-failure').waitFor({timeout:5000});
+ await page.evaluate(()=>window.propertyRentControls.feeReadOk());
+ await banner.getByRole('button',{name:t('Try again','إعادة المحاولة'),exact:true}).click();
+ await status().getByText('SYNTHETIC owner A',{exact:false}).waitFor({timeout:5000});
+ await banner.waitFor({state:'detached'});
+ if(!await overlay().evaluate(e=>e.contains(document.activeElement)))throw new Error(label+': focus left the dialog after a retry');
+ await page.keyboard.press('Escape');await overlay().waitFor({state:'hidden'});
+
+ await open(page,origin,width,'?screen=rent&refunds=1&access=view&lang='+lang);await page.locator('[data-standard-row="rent-lease-1"]').waitFor();await view().click();await row().waitFor();
+ if(await row().getByRole('button').count())throw new Error(label+': a decision is offered without pm.finance.manage');
  await page.getByText(t('Manage finance','إدارة المالية'),{exact:false}).first().waitFor();await checkBasics(page,label+'-view',width,0);
- console.log('ok PM-RENT-REFUND-1 '+width+'-'+lang+': a cancelled lease\'s paid due in Refund review with its facts, kept for the owner with a note once, and who decides without the key');
+ console.log('ok PM-RENT-REFUND-1 '+width+'-'+lang+': Refund review facts; kept with a note; refunded in part with day, reference and credit note, its effect before and what was recorded after; fee read loading and late failure keep focus; who decides without the key');
 }
 async function checkPmRentAckRead(page,origin,width,lang){
  const t=(en,ar)=>lang==='ar'?ar:en,task=()=>page.locator('.standard-task-page:visible'),overlay=()=>page.locator('.standard-overlay__surface:visible'),verify=t('Verify the receipt','التحقق من المقبوض');await rentRecordOpen(page,origin,width,lang,'&pm-rent-x-receipt=receipt-pending&fail=ack-read-receipt_verify');await task().getByRole('button',{name:verify,exact:true}).click();await overlay().getByRole('button',{name:verify,exact:true}).click();await overlay().waitFor({state:'hidden'});await task().locator('[role=alert]').waitFor();if(await task().getByRole('button',{name:verify,exact:true}).count())throw new Error('PM-RENT-ACK-READ-1: acknowledged write exposed stale verification');await task().locator('[data-task-back]').click();await assertGreyedWithReason(task().getByRole('button',{name:t('Record payment','تسجيل دفعة'),exact:true}),'PM-RENT-ACK-READ-1: stale lease allowed a new payment intent');;await page.evaluate(()=>window.propertyRentControls.restore());await leaseAction(page,lang,t('Refresh','تحديث'));await task().getByRole('button',{name:t('Record payment','تسجيل دفعة'),exact:true}).waitFor();if(await page.evaluate(()=>window.propertyRentCalls.filter(c=>c.name==='rentAction').length)!==1)throw new Error('PM-RENT-ACK-READ-1: refresh repeated verified posting');console.log('ok PM-RENT-ACK-READ-1 '+width+'-'+lang+': confirmed write kept separate from failed follow-up read and new-action barrier');

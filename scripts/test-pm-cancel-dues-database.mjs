@@ -201,6 +201,19 @@ await check('a due with money on it stays, flagged for refund review with the am
   assert.equal(Number(log.details.refund_review), paid.reduce((s, d) => s + Number(d.allocated), 0));
 });
 
+await check('each changed due is logged by the system with why; running it again changes and records nothing; no row is deleted', async () => {
+  const logs = await scalar(`select count(*)::int from app_pm_log where entity = 'due' and source = 'system' and action in ('due_cancelled', 'due_refund_review')
+    and details->>'lease_id' in ($1, $2) and reason is not null`, [S.l1, S.l2]);
+  const changed = await scalar(`select count(*)::int from app_pm_dues where lease_id in ($1, $2) and (cancelled_at is not null or refund_review_at is not null)`, [S.l1, S.l2]);
+  assert.equal(logs, changed);
+  const rows = await scalar(`select count(*)::int from app_pm_dues`);
+  const before = await scalar(`select count(*)::int from app_pm_log`);
+  const again = await q(`select app_private.pm_lease_cancel_dues(id, end_reason) as r from app_pm_leases where status = 'cancelled'`);
+  assert.ok(again.every((x) => x.r.cancelled === 0));
+  assert.equal(await scalar(`select count(*)::int from app_pm_log`), before);
+  assert.equal(await scalar(`select count(*)::int from app_pm_dues`), rows);
+});
+
 await check('other status changes leave dues alone', async () => {
   const before = await dues(S.l3);
   await call(U.boss, 'app_pm_leasing_action', 'terminate', { lease_id: S.l3, reason: 'Early end' });

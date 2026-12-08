@@ -60,6 +60,8 @@ import {
   useLeaseSchedule,
 } from "./lease/LeaseRentSchedule";
 import { leaseEndingAction, leaseRunning } from "./lease/leaseStages";
+import { MoveOutTask } from "./lease/MoveOutTask";
+import { moveOutOpen } from "./lease/moveOut";
 import { personHref, unitHref } from "./lease/links";
 import "./lease/lease.css";
 
@@ -102,6 +104,8 @@ export function LeaseRecord({
     [needsRead, setNeedsRead] = useState(false),
     [task, setTask] = useState<LeaseAction | "version" | null>(null),
     [inspection, setInspection] = useState<string | null>(null),
+    // Move-out in one task («تسليم الوحدة»): it replaces the page, as an inspection does.
+    [moveOut, setMoveOut] = useState(false),
     [versionId, setVersionId] = useState<string | null>(null),
     // RV-P13-1: a short list opened past its first five stays open when the person returns from one of its rows, so
     // focus lands back on that row (the record replaces the page while a version or an inspection is open).
@@ -124,6 +128,11 @@ export function LeaseRecord({
   const canScheduleKey = useHas("property", "pm.leases.schedule_view"),
     canRentView = useHas("property", "pm.rent.view"),
     canSchedule = canScheduleKey && canRentView;
+  // The task is offered to anyone who holds one of its steps' keys; each step says who must do the ones they cannot.
+  const canEndLease = useHas("property", "pm.leases.approve"),
+    canKeys = useHas("property", "pm.leasing.manage"),
+    canInspect = useHas("property", "pm.inspections.manage"),
+    canMoveOut = canEndLease || canKeys || canInspect;
   // Read here, so the key-figure boxes and the header's «تسجيل دفعة» use the schedule's own figures and task.
   const schedule = useLeaseSchedule(row ?? { id }, canSchedule);
   const retry = async () => {
@@ -135,6 +144,7 @@ export function LeaseRecord({
       setTask(null);
       setVersionId(null);
       setInspection(null);
+      setMoveOut(false);
       setRetired(true);
       onUnavailable();
     },
@@ -176,6 +186,17 @@ export function LeaseRecord({
           {null}
         </ScreenState>
       </TaskPage>
+    );
+  if (moveOut)
+    return (
+      <MoveOutTask
+        leaseId={id}
+        onClose={() => setMoveOut(false)}
+        onDone={() => {
+          setMoveOut(false);
+          changedAway();
+        }}
+      />
     );
   if (inspection)
     return (
@@ -420,8 +441,8 @@ export function LeaseRecord({
                 <HelpButton topic={t("مراحل العقد", "Lease stages")}>
                   <p>
                     {t(
-                      "انتهاء العقد والخروج مع المفاتيح وإكمال الفحص خطوات مستقلة.",
-                      "Ending the contract, moving out with returned keys, and completing the inspection are separate steps.",
+                      "انتهاء العقد والخروج مع المفاتيح وإكمال الفحص خطوات مستقلة، و«تسليم الوحدة» ينفّذها مع اقتراح تسوية التأمين في حفظ واحد.",
+                      "Ending the contract, moving out with returned keys, and completing the inspection are separate steps; “Hand back the unit” does them, with the deposit proposal, in one save.",
                     )}
                   </p>
                 </HelpButton>
@@ -433,6 +454,14 @@ export function LeaseRecord({
                 busy={!!task}
                 pending={pendingAction}
                 onAction={open}
+                onMoveOut={
+                  canMoveOut && moveOutOpen(row)
+                    ? () => {
+                        position.current = captureTaskPageReturn();
+                        setMoveOut(true);
+                      }
+                    : undefined
+                }
               />
             </PmCard>
             {/* UI-P13-1 recheck (owner exception of 8 Dec moved the schedule below): the current terms and Ejar sit

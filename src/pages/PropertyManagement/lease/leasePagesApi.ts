@@ -1,6 +1,6 @@
 /**
  * The reads and requests behind the lease, tenant and owner pages (migration 20261206160000_pm_lease_tenant_owner_pages.sql)
- * and the one-task lease creation (20261206200000_pm_lease_create_direct.sql). Kept beside the screens, with its own context so the dev preview can
+ * the one-task lease creation (20261206200000_pm_lease_create_direct.sql) and move-out in one task (20261208660000). Kept beside the screens, with its own context so the dev preview can
  * give fixed answers; every other property call stays on PmApiContext.
  */
 import { createContext } from 'react';
@@ -32,6 +32,14 @@ export interface LeasePagesApi {
   saveRentCeiling: (payload: Row) => Promise<Row>;
   /** The rule for a lease's waiting version (or a new amendment), with its ceiling and rent. pm.leasing.view, lease visible. */
   leaseRentCeiling: (lease: string) => Promise<Row>;
+  /**
+   * Move-out in one task (migration 20261208660000_pm_move_out_one_task.sql): the lease's move-out state, the move-out
+   * checklist, the deposit held and `can` per step. pm.leasing.view, lease visible. Optional: a preview without it shows
+   * the task as unavailable.
+   */
+  moveOutOptions?: (lease: string) => Promise<Row>;
+  /** Ends, takes the keys back, completes the inspection and proposes the deposit in one transaction; same request_key repeats nothing. */
+  moveOut?: (payload: Row) => Promise<Row>;
 }
 
 async function call<T>(fn: string, args: Record<string, unknown>): Promise<T> {
@@ -52,6 +60,8 @@ export const supabaseLeasePagesApi: LeasePagesApi = {
   rentCeilingRule: () => call('app_pm_rent_ceiling_rule', {}),
   saveRentCeiling: (payload) => call('app_pm_rent_ceiling_save', { p_payload: payload }),
   leaseRentCeiling: (lease) => call('app_pm_lease_rent_ceiling', { p_lease: lease }),
+  moveOutOptions: (lease) => call('app_pm_move_out_options', { p_lease: lease }),
+  moveOut: (payload) => call('app_pm_move_out', { p_payload: payload }),
 };
 
 export const LeasePagesApiContext = createContext<LeasePagesApi>(supabaseLeasePagesApi);

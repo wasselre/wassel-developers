@@ -1,5 +1,5 @@
 import { appLocalStorage } from '../../../lib/isolation/storage';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useHas } from '@/lib/access/useAccess';
 import { useChatsBasePath } from '../chatsBasePath';
@@ -1063,7 +1063,8 @@ function useShortPane(element: HTMLElement | null) {
   const computer = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function'
     && window.matchMedia('(min-width: 768px)').matches;
   const [short, setShort] = useState(() => computer() && window.innerHeight <= 900);
-  useEffect(() => {
+  // Measured before the first paint, so the guess above never shows for a frame (UI-CSP-1).
+  useLayoutEffect(() => {
     if (!element) return;
     const update = () => {
       const box = element.getBoundingClientRect();

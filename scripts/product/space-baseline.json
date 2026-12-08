@@ -35,7 +35,7 @@
     },
     "chats/list": {
       "frame-px": 258,
-      "content-share": 30.6,
+      "content-share": 28.1,
       "alone-rows": 1
     },
     "files/library": {
@@ -82,7 +82,7 @@
       "rows-off-count": 2
     },
     "pm/maintenance": {
-      "row-off-px": 35,
+      "row-off-px": 14,
       "rows-off-count": 50
     },
     "pm/newlease": {
@@ -95,14 +95,14 @@
       "rows-off-count": 1
     },
     "pm/settings": {
-      "row-off-px": 73,
-      "rows-off-count": 60,
-      "hole-px": 100,
+      "row-off-px": 17,
+      "rows-off-count": 50,
+      "hole-px": 68,
       "hole-count": 1
     },
     "pm/today": {
-      "row-off-px": 121,
-      "rows-off-count": 25,
+      "row-off-px": 65,
+      "rows-off-count": 20,
       "hole-px": 569,
       "hole-count": 3
     },

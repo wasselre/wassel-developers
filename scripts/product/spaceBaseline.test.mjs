@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SPACE_LIMITS, SPACE_MEASURES, compareSpace, loweredSpace, raisedSince, withinLimit } from './spaceBaseline.mjs';
+import { MEASURES_MARK, SPACE_LIMITS, SPACE_MEASURES, compareSpace, loweredSpace, measuresFromLog, raisedSince, withinLimit } from './spaceBaseline.mjs';
 
 const passing = () => ({
   'frame-px': 150, 'section-rows': 1, 'current-hidden': 0, 'content-share': 72, 'row-off-px': 0, 'rows-off-count': 0,
@@ -77,6 +77,14 @@ describe('compareSpace', () => {
       expect.stringContaining('pm/c: not in the baseline'),
       expect.stringContaining('pm/b: is in the baseline but was not measured'),
     ]);
+    // These do not depend on how a machine draws text, so they fail off GitHub's image too.
+    expect(result.listed).toEqual(result.failures);
+  });
+
+  it('keeps value failures out of the page-list failures', () => {
+    const result = compareSpace({ 'pm/a': { ...passing(), 'header-main': 2 }, 'pm/b': { ...passing(), 'frame-px': 223, 'alone-rows': 2 } }, baseline);
+    expect(result.failures).toHaveLength(2);
+    expect(result.listed).toEqual([]);
   });
 
   it('fails a passing page that left the check unnamed, and lets a retired one go (BW-SPC-5, RV-SPC-2)', () => {
@@ -173,5 +181,39 @@ describe('raisedSince', () => {
   it('keeps retired pages when the tool lowers the baseline', () => {
     const next = loweredSpace({ 'pm/b': { ...passing() } }, { pages: ['pm/b'], failing: { 'pm/b': { 'frame-px': 220 } }, retired: { 'pm/a': 'why' } });
     expect(next).toEqual({ pages: ['pm/b'], failing: {}, retired: { 'pm/a': 'why' } });
+  });
+});
+
+describe('measuresFromLog', () => {
+  const values = (overrides = {}) => ({ ...passing(), 'empty-menus': 0, ...overrides });
+  const table = (page, measures) => SPACE_MEASURES.map((measure) => `${measure} ${measures[measure] ?? '—'}`).join('  ');
+  const github = (text) => `screens 14/16\tRun docker run\t2026-12-08T14:37:27.5734434Z ${text}`;
+
+  it('reads the last measures line of a run in the image', () => {
+    const log = [
+      github(`${MEASURES_MARK}${JSON.stringify({ 'pm/a': values({ 'frame-px': 200 }) })}`),
+      github(`${MEASURES_MARK}${JSON.stringify({ 'pm/a': values(), 'pm/b': values({ 'row-off-px': null }) })}`),
+    ].join('\n');
+    expect(measuresFromLog(log)).toEqual({ 'pm/a': values(), 'pm/b': values({ 'row-off-px': null }) });
+  });
+
+  it('reads the table of an older run: GitHub\'s prefix, ✗ and — (run 48081181863)', () => {
+    const log = [
+      github('P13 Use of space at 1366 × 900, Arabic (limits: frame-px ≤ 170, …)'),
+      github(`  pm/today: ${table('pm/today', values({ 'row-off-px': '65✗', 'rows-off-count': '20✗' }))}`),
+      github('      frame-px: the title\'s row 44 px ends at 148; the space between the header and the content is 40 px'),
+      github('  pm/today: row-off-px 65 is better than its recorded 121; record it'),
+      github(`  chats/list: ${table('chats/list', values({ 'content-share': '28.1✗', 'section-rows': '—' }))}`),
+    ].join('\n');
+    const measured = measuresFromLog(log);
+    expect(Object.keys(measured)).toEqual(['pm/today', 'chats/list']);
+    expect(measured['pm/today']).toMatchObject({ 'row-off-px': 65, 'rows-off-count': 20, 'frame-px': 150 });
+    expect(measured['chats/list']).toMatchObject({ 'content-share': 28.1, 'section-rows': null });
+  });
+
+  it('refuses a table line that lacks a measure, and a log with no measures', () => {
+    const short = SPACE_MEASURES.slice(0, 3).map((measure) => `${measure} 0`).join('  ');
+    expect(() => measuresFromLog(github(`  pm/a: ${short}`))).toThrow(/pm\/a: the log's line lacks/);
+    expect(() => measuresFromLog(github('FAIL space.mjs'))).toThrow(/holds no space.mjs measures/);
   });
 });

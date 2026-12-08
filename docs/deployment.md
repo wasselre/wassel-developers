@@ -250,7 +250,7 @@ main, 12 of them locked releases).
 About 17,900 minutes, $107 a month before the included minutes, about $90 to $95 after; ships and the nightly run set
 almost all of it, about half each. The layout frame exception (8 Dec) comes on top: about $105 to $110 after the included
 minutes at the 20 Nov–8 Dec average, and well past $100 while a redesign touches the frame many times a day. That is
-the owner's accepted cost of the exception; `legal.mjs` is close to half of a frame ship's minutes, and running only one
+what the exception the owner agreed to costs (the figure has not yet been put to him); `legal.mjs` is close to half of a frame ship's minutes, and running only one
 of its two parts for frame changes would need his decision. The minutes are estimates from the checks' measured times
 (`SLOW` in `scripts/ci/screens.mjs`), not a measured month. Running all 62 on every push cost about 43,000 minutes ($258) in November. A
 spending limit is a step for the account owner on GitHub's billing page (this change sets none). With one of $100 on

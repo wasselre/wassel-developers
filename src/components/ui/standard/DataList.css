@@ -45,15 +45,20 @@
   white-space: nowrap;
 }
 
+/*
+ * P13.S9.4: a compact card of two lines, three when two cannot hold the facts. The first line is the name and its key
+ * value, the second the status tag, its lateness and the facts, label beside value. Nothing is cut or dropped: a long
+ * name or fact wraps (the card grows a line), and what a page leaves out of its phone facts is in the opened record.
+ */
 .standard-data-list__card-open {
   box-sizing: border-box;
   display: flex;
   width: 100%;
-  min-height: 120px;
+  min-height: var(--standard-tap-phone);
   flex-direction: column;
-  align-items: flex-start;
+  align-items: stretch;
   gap: var(--standard-space-8);
-  padding: var(--standard-space-16);
+  padding: var(--standard-space-12) var(--standard-space-16);
   border: 0;
   border-radius: var(--standard-radius-16);
   background: var(--standard-white);
@@ -80,42 +85,73 @@
   outline-offset: 2px;
 }
 
-.standard-data-list__card-title {
-  max-width: 100%;
-  font-size: var(--standard-text-18);
-  font-weight: var(--standard-weight-extra-bold);
-  line-height: var(--standard-line-interface);
-}
-
-.standard-data-list__card-number {
-  font-size: var(--standard-text-24);
-  font-weight: var(--standard-weight-extra-bold);
-  line-height: var(--standard-line-interface);
-}
-
-.standard-data-list__card-facts {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  width: 100%;
-  gap: var(--standard-space-8);
-}
-
-.standard-data-list__card-facts--single { grid-template-columns: minmax(0, 1fr); }
-
-.standard-data-list__card-fact {
+.standard-data-list__card-head {
   display: flex;
   min-width: 0;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--standard-space-12);
+}
+
+.standard-data-list__card-title {
+  min-width: 0;
+  flex: 1 1 auto;
+  font-size: var(--standard-text-16);
+  font-weight: var(--standard-weight-extra-bold);
+  line-height: var(--standard-line-interface);
+  overflow-wrap: anywhere;
+}
+
+/* The key value at the first line's end, as the table's number column; a long one wraps inside its half. */
+.standard-data-list__card-number {
+  max-width: 50%;
+  flex: 0 0 auto;
+  font-size: var(--standard-text-16);
+  font-weight: var(--standard-weight-extra-bold);
+  line-height: var(--standard-line-interface);
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+
+.standard-data-list__card-line {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  /* 12 px between the tag and the facts on one line; each fact reads apart by its quiet label and bold value. */
+  gap: var(--standard-space-4) var(--standard-space-12);
+}
+
+/* The facts flow on the status tag's line, one after another, each its label then its value. */
+.standard-data-list__card-facts { display: contents; }
+
+/* A page that asks for one fact per line (phoneFactColumns 1) keeps them under each other. */
+.standard-data-list__card-facts--single {
+  display: flex;
+  width: 100%;
   flex-direction: column;
+  align-items: flex-start;
+  gap: var(--standard-space-4);
+}
+
+.standard-data-list__card-fact {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--standard-space-4);
   color: var(--standard-earth);
   font-size: var(--standard-text-14);
+  line-height: var(--standard-line-interface);
 }
 
 .standard-data-list__card-fact strong {
-  overflow: hidden;
+  min-width: 0;
   color: var(--standard-shade);
-  font-size: var(--standard-text-16);
+  font-size: var(--standard-text-14);
   font-weight: var(--standard-weight-bold);
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 .standard-data-list__card-chip {
@@ -123,6 +159,9 @@
   /* A card narrower than its chip cuts the chip's label (Chips.css), never the card. */
   max-width: 100%;
 }
+
+/* The lateness beside the status tag it explains, on the same line while it fits. */
+.standard-data-list__card-line > .standard-data-list__late-reason { display: inline; }
 
 .standard-data-list__late-reason {
   display: block;
@@ -341,7 +380,8 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--standard-space-8);
-  padding: 0 var(--standard-space-16) var(--standard-space-16);
+  /* The compact card's own padding (P13.S9.4): 12 under the buttons, as above its first line. */
+  padding: 0 var(--standard-space-16) var(--standard-space-12);
 }
 
 .standard-data-list__row-actions {

@@ -110,6 +110,35 @@ describe('DataList', () => {
     expect(html).toContain('<button');
   });
 
+  it('draws a compact phone card: name and key value on one line, the status, its lateness and every fact on the next (P13.S9.4)', () => {
+    vi.stubGlobal('window', { matchMedia: () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
+    act(() => { renderer = create(<DataList rows={rows} columns={columns} onOpen={opens} lateReason={(row) => row.id === 'late' ? 'تأخر الرد على الموعد' : undefined} />); });
+    const card = renderer!.root.findAll((node) => node.type === 'article' && node.props['data-standard-row'] === 'late')[0]!;
+    const open = card.findByProps({ className: 'standard-data-list__card-open' });
+    const parts = (node: typeof open) => node.children.filter((child): child is typeof open => typeof child !== 'string').map((child) => String(child.props.className));
+    // The open button holds two lines, in this order.
+    expect(parts(open)).toEqual(['standard-data-list__card-head', 'standard-data-list__card-line']);
+    const [head] = open.findAll((node) => node.props.className === 'standard-data-list__card-head');
+    expect(parts(head)).toEqual(['standard-data-list__card-title', 'standard-data-list__card-number']);
+    const [line] = open.findAll((node) => node.props.className === 'standard-data-list__card-line');
+    expect(parts(line)).toEqual(['standard-data-list__card-chip', 'standard-data-list__late-reason', 'standard-data-list__card-facts']);
+    // Nothing is dropped: every phone fact is there, each with its label.
+    const facts = line.findAll((node) => node.props.className === 'standard-data-list__card-fact');
+    const label = (fact: typeof open) => (fact.children[0] as typeof open).children.join('');
+    expect(facts.map(label)).toEqual(['الزيارات', 'الموعد']);
+    expect(facts.every((fact) => (fact.children[1] as typeof open).type === 'strong')).toBe(true);
+    expect(card.findAll((node) => node.props.className === 'standard-data-list__late-reason')[0]!.children.join('')).toBe('تأخر الرد على الموعد');
+  });
+
+  it('leaves out an empty second line, and keeps one fact per line when the page asks for it', () => {
+    vi.stubGlobal('window', { matchMedia: () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
+    const bare = renderToStaticMarkup(<DataList rows={rows} columns={[columns[0]!, columns[1]!]} onOpen={opens} />);
+    expect(bare).toContain('standard-data-list__card-head');
+    expect(bare).not.toContain('standard-data-list__card-line');
+    const single = renderToStaticMarkup(<DataList rows={rows} columns={columns} onOpen={opens} phoneFactColumns={1} />);
+    expect(single).toContain('standard-data-list__card-facts standard-data-list__card-facts--single');
+  });
+
   it('limits long lists to 50, shows their total and offers more', () => {
     const many = Array.from({ length: 55 }, (_, index) => ({ ...rows[0]!, id: String(index), name: `عميل ${index}` }));
     const html = renderToStaticMarkup(<DataList rows={many} columns={columns} />);

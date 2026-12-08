@@ -2,6 +2,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { ActionsMenu, type ActionsMenuItem } from '@/components/ui/standard/ActionsMenu';
 import { Button } from '@/components/ui/standard/Button';
+import { DataList, type DataColumn, type DataRow } from '@/components/ui/standard/DataList';
 import { EmptyLine } from '@/components/ui/standard/EmptyLine';
 import { HelpButton } from '@/components/ui/standard/HelpButton';
 import { KeyFigures } from '@/components/ui/standard/KeyFigure';
@@ -32,10 +33,13 @@ if (!import.meta.env.DEV) throw new Error('Design standard controls preview is d
  *   ?view=cards   P13 (owner approved 7 Dec 2026): a record title with its ⓘ (P13.S7.1); side cards with short lists, one
  *                 opening the rest in place, one opening the full list (P13.S4.3); empty cards as one quiet line with
  *                 their first action, one greyed with its reason (P13.S4.5)
+ *   ?view=rows    P13.S9.4: a list of buildings, each with a name, its rent, three facts and a status tag; one late with
+ *                 its reason, one with a row action, one with a name and fact too long for one line. On a phone each is
+ *                 a compact card of two lines (three for the long one); on a computer a table
  *   ?lang=en      English
  */
 const params = new URLSearchParams(window.location.search);
-const view = (['menu', 'list', 'many', 'figures', 'cards'] as const).find((value) => value === params.get('view')) ?? 'menu';
+const view = (['menu', 'list', 'many', 'figures', 'cards', 'rows'] as const).find((value) => value === params.get('view')) ?? 'menu';
 const language = params.get('lang') === 'en' ? 'en' : 'ar';
 const isAr = language === 'ar';
 const t = (ar: string, en: string) => (isAr ? ar : en);
@@ -325,13 +329,39 @@ function CardsView() {
   );
 }
 
+function RowsView() {
+  const [ran, setRan] = React.useState('');
+  const columns: DataColumn[] = [
+    { key: 'name', label: t('المبنى', 'Building'), kind: 'text', primary: true, phone: 'title' },
+    { key: 'rent', label: t('الإيجار الشهري', 'Monthly rent'), kind: 'money', phone: 'number' },
+    { key: 'units', label: t('الوحدات', 'Units'), kind: 'number', phone: 'fact' },
+    { key: 'due', label: t('الاستحقاق', 'Due'), kind: 'text', phone: 'fact' },
+    { key: 'owner', label: t('المالك', 'Owner'), kind: 'text', phone: 'fact' },
+    { key: 'status', label: t('الحالة', 'Status'), kind: 'status', phone: 'chip' },
+  ];
+  const rows: DataRow[] = [
+    { id: 'palm', name: t('برج النخيل', 'Palm Tower'), rent: 45000, units: 12, due: t('1 ديسمبر', '1 Dec'), owner: t('سارة', 'Sara'), status: { label: t('سارٍ', 'Live'), tone: 'success' } },
+    { id: 'jasmine', name: t('عمارة الياسمين', 'Jasmine Block'), rent: 8000, units: 4, due: t('20 نوفمبر', '20 Nov'), owner: t('خالد', 'Khalid'), status: { label: t('متأخر', 'Late'), tone: 'danger' } },
+    { id: 'long', name: t('مبنى بحي الملقا الشمالي على طريق الملك فهد، الرياض', 'Building in North Al Malqa on King Fahd Road, Riyadh'), rent: 120000, units: 36, due: t('15 يناير 2027', '15 Jan 2027'), owner: t('شركة الأملاك المتحدة للاستثمار العقاري', 'United Property Investment Company'), status: { label: t('بانتظار التوقيع', 'Awaiting signature'), tone: 'sand' } },
+  ];
+  return (
+    <>
+      <h1 style={{ margin: '0 0 16px', fontSize: 28 }}>{t('المباني', 'Buildings')}</h1>
+      <p className="preview-controls__ran" aria-live="polite">{ran}</p>
+      <DataList rows={rows} columns={columns} onOpen={(row) => setRan(`open ${String(row.id)}`)}
+        lateReason={(row) => (row.id === 'jasmine' ? t('متأخر 12 يوماً', '12 days late') : undefined)}
+        rowActions={(row) => (row.id === 'jasmine' ? [{ key: 'pay', label: t('تسجيل دفعة', 'Record a payment'), onClick: () => setRan('pay jasmine') }] : [])} />
+    </>
+  );
+}
+
 function Preview() {
   const narrow = useNarrow();
   React.useEffect(() => { document.documentElement.lang = language; document.documentElement.dir = standardDirection(language); }, []);
   return (
     <div className={`design-screens design-screens--${narrow ? 'phone' : 'computer'}`} dir={standardDirection(language)} data-ready="true">
       <main className="design-screens__main">
-        {view === 'menu' ? <MenuView /> : view === 'figures' ? <FiguresView /> : view === 'cards' ? <CardsView /> : <ListView many={view === 'many'} />}
+        {view === 'menu' ? <MenuView /> : view === 'figures' ? <FiguresView /> : view === 'cards' ? <CardsView /> : view === 'rows' ? <RowsView /> : <ListView many={view === 'many'} />}
       </main>
       <style>{`
         .preview-controls__top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }

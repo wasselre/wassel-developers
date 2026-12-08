@@ -411,21 +411,32 @@ export function DataList<T extends DataRow>({
           {visibleRows.map(({ row, late }, index) => (
             <article key={rowKey(row)} data-standard-row={rowKey(row)} className={`standard-data-list__card${late ? ' standard-data-list__card--late' : ''}${!late && quietRow?.(row) ? ' standard-data-list__card--quiet' : ''}${selectable ? ' standard-data-list__card--selectable' : ''}`}>
               {rowTick(row)}
+              {/* P13.S9.4: a compact card. The first line holds the name and its key value, the second the status tag
+                  (with the lateness that explains it) and the facts, which wrap to a third line rather than being cut
+                  or dropped; anything more belongs in the opened record. */}
               {openControl(row, 'standard-data-list__card-open', <>
-                {titleColumn && <span className="standard-data-list__card-title">{renderValue(row, titleColumn)}</span>}
-                {numberColumn && <span className="standard-data-list__card-number">{renderValue(row, numberColumn)}</span>}
-                {factColumns.length > 0 && (
-                  <span className={`standard-data-list__card-facts${phoneFactColumns === 1 ? ' standard-data-list__card-facts--single' : ''}`}>
-                    {factColumns.map((column) => (
-                      <span key={column.key} className="standard-data-list__card-fact">
-                        <span>{column.label}</span>
-                        <strong>{renderValue(row, column)}</strong>
-                      </span>
-                    ))}
+                {(titleColumn || numberColumn) && (
+                  <span className="standard-data-list__card-head">
+                    {titleColumn && <span className="standard-data-list__card-title">{renderValue(row, titleColumn)}</span>}
+                    {numberColumn && <span className="standard-data-list__card-number">{renderValue(row, numberColumn)}</span>}
                   </span>
                 )}
-                {chipColumn && <span id={ids(index).chip} className="standard-data-list__card-chip">{renderValue(row, chipColumn)}</span>}
-                {late && <span id={ids(index).late} className={lateClass}>{late}</span>}
+                {(chipColumn || late || factColumns.length > 0) && (
+                  <span className="standard-data-list__card-line">
+                    {chipColumn && <span id={ids(index).chip} className="standard-data-list__card-chip">{renderValue(row, chipColumn)}</span>}
+                    {late && <span id={ids(index).late} className={lateClass}>{late}</span>}
+                    {factColumns.length > 0 && (
+                      <span className={`standard-data-list__card-facts${phoneFactColumns === 1 ? ' standard-data-list__card-facts--single' : ''}`}>
+                        {factColumns.map((column) => (
+                          <span key={column.key} className="standard-data-list__card-fact">
+                            <span>{column.label}</span>
+                            <strong>{renderValue(row, column)}</strong>
+                          </span>
+                        ))}
+                      </span>
+                    )}
+                  </span>
+                )}
                 {openCue && opens(row) && cue}
               </>, describedBy(index, late, row))}
               {renderActions(row, 'standard-data-list__card-actions')}

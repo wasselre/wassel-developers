@@ -1395,6 +1395,65 @@ async function checkHeaderToday(browser, width, height, lang) {
   console.log(`ok ${label}: ${phone ? `the note is the ⓘ's last line, not in the row; «${words.repair}» fills the bottom bar alone` : `«${words.note}» on one line right before refresh, no extra button, one row; a long note ends in «…» within 22rem`}`);
 }
 
+/**
+ * P13.S9.4: on a phone each DataList row is a compact card. Its first line holds the name and, at the line's end, its
+ * key value; the next holds the status tag, its lateness and the facts, label beside value: two lines, three when two
+ * cannot hold them. Nothing is cut or dropped (a long name or fact makes the card grow), and the row's action stays
+ * under the card, outside its open button (K1). On a computer the same rows are a table.
+ */
+async function checkRows(browser, width, height, lang) {
+  const phone = width < 768, label = `rows ${width}x${height} ${lang}`;
+  const words = lang === 'ar'
+    ? { names: ['عمارة الياسمين', 'برج النخيل'], facts: ['الوحدات', 'الاستحقاق', 'المالك'], late: 'متأخر 12 يوماً', pay: 'تسجيل دفعة' }
+    : { names: ['Jasmine Block', 'Palm Tower'], facts: ['Units', 'Due', 'Owner'], late: '12 days late', pay: 'Record a payment' };
+  const opened = await openPage(browser, width, height, `?view=rows${langQuery(lang)}`);
+  const { page } = opened;
+  if (!phone) {
+    if (await page.locator('.standard-data-list__card').count() || await page.locator('.standard-data-list__table tbody tr').count() !== 3) throw new Error(`${label}: a computer should show the three rows as a table`);
+  } else {
+    const cards = await page.locator('.standard-data-list__card').evaluateAll((list) => list.map((card) => {
+      const open = card.querySelector('.standard-data-list__card-open'), style = getComputedStyle(open);
+      const box = (element) => (element ? element.getBoundingClientRect() : null);
+      const [head, line, title, number] = ['head', 'line', 'title', 'number'].map((part) => box(card.querySelector(`.standard-data-list__card-${part}`)));
+      const lineHeight = parseFloat(getComputedStyle(card.querySelector('.standard-data-list__card-title')).lineHeight);
+      const chip = box(card.querySelector('.standard-data-list__card-chip'));
+      const lineRows = line ? new Set([...card.querySelectorAll('.standard-data-list__card-line > *, .standard-data-list__card-fact')]
+        .map((element) => element.getBoundingClientRect()).filter((rect) => rect.width > 0).map((rect) => Math.round(rect.top + rect.height / 2) >> 3)).size : 0;
+      const cut = [...card.querySelectorAll('*')].filter((element) => element.children.length === 0 && element.textContent.trim()
+        && (element.scrollWidth > element.clientWidth + 1 || element.getBoundingClientRect().right > card.getBoundingClientRect().right + 0.5
+          || element.getBoundingClientRect().left < card.getBoundingClientRect().left - 0.5)).map((element) => element.textContent.trim());
+      return {
+        id: card.dataset.standardRow, text: card.textContent, openHeight: open.getBoundingClientRect().height,
+        inner: open.getBoundingClientRect().height - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom),
+        headLines: Math.round(head.height / lineHeight), lineRows, lineHeight,
+        numberBeside: Boolean(number && title && Math.abs(number.top - title.top) < 2 && (document.dir === 'rtl' ? number.right <= title.left + 0.5 : number.left >= title.right - 0.5)),
+        facts: [...card.querySelectorAll('.standard-data-list__card-fact > span:first-child')].map((element) => element.textContent.trim()),
+        chipFirst: Boolean(chip && line && Math.abs(chip.top - line.top) < 2), lateInLine: Boolean(card.querySelector('.standard-data-list__card-line > .standard-data-list__late-reason')),
+        actionOutside: Boolean(card.querySelector(':scope > .standard-data-list__card-actions')) && !open.querySelector('.standard-data-list__card-actions'), cut,
+      };
+    }));
+    if (cards.length !== 3) throw new Error(`${label}: three compact cards expected, got ${cards.length}`);
+    for (const card of cards) {
+      if (card.cut.length) throw new Error(`${label}: «${card.id}» cuts ${JSON.stringify(card.cut)} (nothing is cut, P13.S9.4)`);
+      if (JSON.stringify(card.facts) !== JSON.stringify(words.facts)) throw new Error(`${label}: «${card.id}» shows the facts ${JSON.stringify(card.facts)}, not all three (nothing dropped)`);
+      if (!card.numberBeside) throw new Error(`${label}: «${card.id}»'s key value is not at the end of its name's line`);
+      if (!card.chipFirst) throw new Error(`${label}: «${card.id}»'s status tag does not lead the second line`);
+      if (card.openHeight < 44) throw new Error(`${label}: «${card.id}» opens from a ${card.openHeight}px target`);
+    }
+    for (const name of words.names) {
+      const card = cards.find((candidate) => candidate.text.includes(name));
+      if (!card || card.headLines !== 1 || card.lineRows > 2) throw new Error(`${label}: «${name}» is not two or three lines (name ${card?.headLines} line(s), then ${card?.lineRows} line(s) of tag and facts)`);
+      if (card.inner > card.lineHeight * 4 + 8) throw new Error(`${label}: «${name}» stands ${card.inner}px inside, more than three lines`);
+    }
+    const late = cards.find((card) => card.text.includes(words.names[0]));
+    if (!late.text.includes(words.late) || !late.lateInLine) throw new Error(`${label}: the late card's reason is not beside its status tag`);
+    if (!late.actionOutside || !late.text.includes(words.pay)) throw new Error(`${label}: the row action is not under the card, outside its open button (K1)`);
+  }
+  await noSidewaysScroll(page, label);
+  await close(opened, label);
+  console.log(`ok ${label}: ${phone ? 'compact cards: the name and its value on one line, then the tag, lateness and every fact; the long one grows, nothing cut; the action under the card' : 'a table'}`);
+}
+
 /** A computer row that would wrap keeps one row by turning «إجراءات أخرى» into its ⋯ icon (UI-P13R8-3, polish round 1). */
 const COMPACT_WIDTH = 820;
 async function checkHeaderCompact(browser, lang) {
@@ -1477,6 +1536,7 @@ async function main() {
     browser = await chromium.launch({ executablePath, headless: true });
     for (const [width, height] of SIZES) {
       for (const lang of LANGS) {
+        await checkRows(browser, width, height, lang);
         await checkMenu(browser, width, height, lang);
         console.log(`ok menu ${width}x${height} ${lang}: ${width < 768 ? 'a bottom sheet of 44px items' : 'a menu run by arrows, Home, End, Enter, Escape and Tab'}; the greyed item stays with its reason and runs nothing; a row menu is not clipped by its table; a pop-up from an item keeps focus and returns it to the button`);
         await checkList(browser, width, height, lang);

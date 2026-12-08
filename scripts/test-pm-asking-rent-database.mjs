@@ -124,21 +124,32 @@ const holds = async (roleKey, key) => (await holders(key)).includes(await roleId
 
 
 await check('the key is in the catalogue with Arabic and English labels, and goes exactly to the roles that may edit a unit', async () => {
-  const k = (await q(`select label_ar, label_en, workspace_kind, scoped from app_permission_catalog where key = 'pm.units.asking_rent_manage'`))[0];
+  const k = (await q(`select label_ar, label_en, workspace_kind, scoped from app_permission_catalog where key = 'pm.properties.asking_rent_manage'`))[0];
   assert.ok(k, 'catalogue row'); assert.equal(k.workspace_kind, 'property'); assert.equal(k.scoped, false);
   assert.ok(k.label_ar.length > 3 && k.label_en.length > 3);
   const edit = await holders('pm.properties.unit_edit');
   assert.ok(edit.length > 0, 'some role edits units');
-  assert.deepEqual(await holders('pm.units.asking_rent_manage'), edit);
+  assert.deepEqual(await holders('pm.properties.asking_rent_manage'), edit);
 });
 
-await check('fixture: a building with two units; a let unit has a last lease', async () => {
+await check('fixture: a building with two vacant units; one had a lease that has ended', async () => {
   S.owner = (await call(U.boss, 'app_pm_party_action', 'save', { name_en: 'Owner Ask', phone: '0544500001' })).id;
   S.t1 = (await call(U.boss, 'app_pm_party_action', 'save', { name_en: 'Tenant Ask', phone: '0544500011' })).id;
   S.b = (await call(U.boss, 'app_pm_property_action', 'building_save', { name_en: 'Ask Court', manager_user_id: U.mgr1 })).id;
   for (const n of [1, 2]) S['u' + n] = (await call(U.boss, 'app_pm_property_action', 'unit_save', { label: 'Ask ' + n, building_id: S.b, manager_user_id: U.mgr1 })).id;
   for (const unit of [S.u1, S.u2]) await call(U.boss, 'app_pm_property_action', 'ownership_add', { pm_unit_id: unit, party_id: S.owner, share: '100', effective_from: '2025-01-01' });
   await db.query(`update app_pm_units set occupancy = 'vacant' where id = any($1)`, [[S.u1, S.u2]]);
+  S.a = (await call(U.boss, 'app_pm_agreement_action', 'save', { number: 'MA-ASK1', owner_party_id: S.owner, starts_on: '2025-01-01', units: [S.u1, S.u2],
+    terms: { fee_basis: 'percent_of_collected', fee_percent: '8', vat_percent: '0', can_collect_rent: true, can_sign_leases: true } })).id;
+  const a = await call(U.boss, 'app_pm_agreement', S.a);
+  await call(U.boss, 'app_pm_agreement_action', 'terms_approve', { id: S.a, terms_id: a.terms[0].id });
+  await call(U.boss, 'app_pm_agreement_action', 'activate', { id: S.a });
+  // u1's last lease: approved, ended; the unit is vacant again.
+  const lease = await call(U.boss, 'app_pm_lease_create', { pm_unit_id: S.u1, party_id: S.t1, number: 'L-ASK-1', annual_rent: '120000',
+    payment_cycle: 'quarterly', starts_on: '2025-01-01', ends_on: '2025-12-31' });
+  assert.equal(lease.status, 'approved', 'the last lease is approved');
+  await db.query(`update app_pm_leases set status = 'ended' where id = $1`, [lease.id]);
+  await db.query('select app_private.pm_refresh_lease_state($1)', [S.u1]);
   assert.equal(await scalar('select asking_rent from app_pm_units where id = $1', [S.u1]), null, 'nothing is backfilled');
 });
 
@@ -159,18 +170,25 @@ await check('set: saves the rent, moves the version once, and records the change
 await check('set: refuses a stale version and a rent that is not a positive amount in halalas, and saves nothing', async () => {
   const v = await version(S.u1);
   assert.equal(await refusal(U.boss, 'app_pm_unit_asking_rent_set', { id: S.u1, expected_version: String(v - 1), asking_rent: '70000' }), 'stale');
-  for (const bad of ['0', '-5', '12.345', 'abc', '1e13']) {
+  for (const bad of ['0', '-5', '12.345', 'abc', '1e13', '1e12', 'Infinity', 'NaN']) {
     assert.equal(await refusal(U.boss, 'app_pm_unit_asking_rent_set', { id: S.u1, expected_version: String(v), asking_rent: bad }), 'asking_rent_invalid', bad);
   }
+  assert.equal(await refusal(U.boss, 'app_pm_unit_asking_rent_set', { id: S.u1, expected_version: String(v) }), 'asking_rent_invalid',
+    'a payload without the rent is refused, never read as a clear');
   assert.equal(Number(await scalar('select asking_rent from app_pm_units where id = $1', [S.u1])), 62000.5);
   assert.equal(await version(S.u1), v);
+});
+
+await check('set: the largest amount the column holds is taken', async () => {
+  const res = await set(U.boss, S.u2, '999999999999.99');
+  assert.equal(String(res.asking_rent), '999999999999.99');
 });
 
 await check('set: without the key, or for a unit not in reach, it is refused', async () => {
   assert.ok(await refusal(U.none, 'app_pm_unit_asking_rent_set', { id: S.u1, expected_version: String(await version(S.u1)), asking_rent: '1' }));
   assert.equal(await refusal(U.mgr1, 'app_pm_unit_asking_rent_set', { id: S.u1, expected_version: String(await version(S.u1)), asking_rent: '1' }),
     'permission_required', 'a property manager cannot edit a unit, so does not get the key either');
-  await without('manager', 'pm.units.asking_rent_manage', async () => {
+  await without('manager', 'pm.properties.asking_rent_manage', async () => {
     assert.equal(await refusal(U.boss, 'app_pm_unit_asking_rent_set', { id: S.u1, expected_version: String(await version(S.u1)), asking_rent: '1' }), 'permission_required', 'key taken away');
   });
   assert.equal(await refusal(U.boss, 'app_pm_unit_asking_rent_set', { id: uuid(9999), expected_version: '1', asking_rent: '1' }), 'unit_not_found');
@@ -187,14 +205,18 @@ await check('set: a repeated request key answers the first result and changes no
 
 await check('set: an empty value clears it', async () => {
   const res = await set(U.boss, S.u2, '');
-  assert.equal(res.asking_rent, null);
+  assert.equal(res.asking_rent, null); assert.equal(res.asking_rent_set_at, null, 'its date goes with it');
   assert.equal(await scalar('select asking_rent from app_pm_units where id = $1', [S.u2]), null);
   await set(U.boss, S.u2, '48000');
 });
 
 await check('reads: the lease create options and the request from a vacant unit return the asking rent beside the last rent', async () => {
   const o = await call(U.boss, 'app_pm_lease_create_options', null, S.u1);
-  assert.equal(Number(o.unit.asking_rent), 62000.5); assert.equal(o.unit.last_rent ?? null, null);
+  assert.equal(Number(o.unit.asking_rent), 62000.5, 'the asking rent');
+  assert.equal(Number(o.unit.last_rent), 120000, 'beside the last lease rent');
+  assert.equal(o.unit.last_starts_on, '2025-01-01'); assert.ok(o.unit.asking_rent_set_at, 'with when the asking rent was set');
+  const set1 = await scalar('select asking_rent_set_at from app_pm_units where id = $1', [S.u1]);
+  assert.ok(set1, 'the date is stored');
   const none = await call(U.boss, 'app_pm_lease_create_options', S.b, null);
   assert.ok(none.units.some((u) => u.id === S.u1), 'the unit is still offered as before');
   const p = await call(U.boss, 'app_pm_lease_request_prefill', S.u2);

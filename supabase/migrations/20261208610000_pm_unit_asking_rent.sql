@@ -4,15 +4,18 @@
 -- starting value of a new lease's yearly rent: «إنشاء عقد» and the lease request from a vacant unit fill it in first, before
 -- the rent of the unit's latest lease, and the person can change it. It is NULL until someone sets it; nothing is backfilled.
 --
--- * app_pm_units.asking_rent numeric(14,2) NULL, above 0.
--- * Permission pm.units.asking_rent_manage (Property): set or clear a unit's asking rent. Seeded to every property role
+-- * app_pm_units.asking_rent numeric(14,2) NULL, above 0, and asking_rent_set_at, when it was last set: an asking rent set
+--   before the unit's latest lease started is older than that lease's rent, so the forms start from the lease's rent then.
+-- * Permission pm.properties.asking_rent_manage (Property): set or clear a unit's asking rent. Seeded to every property role
 --   that holds pm.properties.unit_edit (seeded from pm.properties.manage in 20261206150000), so no one's access changes.
 -- * public.app_pm_unit_asking_rent_set(p_payload jsonb): {id, expected_version, asking_rent ('' or null clears), request_key}.
 --   Same checks as app_pm_unit_edit: signed in, the key, the unit visible and active, the version read (WS409 stale), a
---   request key replayed once. Writes only asking_rent, moves version and updated_at, logs unit/asking_rent_changed with
---   the old and new values. Returns {ok, id, version, asking_rent}.
--- * app_pm_lease_create_options' unit and app_pm_lease_request_prefill also return asking_rent: the bodies of
---   20261206235000 and 20261206160000 with that one key added.
+--   request key replayed once. asking_rent must be in the payload (a payload without it is refused, never read as a clear).
+--   Writes only asking_rent and asking_rent_set_at, moves version and updated_at, logs unit/asking_rent_changed with the
+--   old and new values. Returns {ok, id, version, asking_rent, asking_rent_set_at}.
+-- * app_pm_lease_create_options' unit and app_pm_lease_request_prefill also return asking_rent, asking_rent_set_at and
+--   last_starts_on (the start of the latest lease the person may see), so the form shows the last rent beside the asking
+--   rent (in Riyadh the last Ejar rent can be the ceiling): the bodies of 20261206235000 and 20261206160000 with those keys.
 --
 -- Additive and backward compatible: one nullable column, one key, one new function, two reads with one more key. No
 -- company data. The unit record and the buildings wizard show and edit the field (pm-buildings).
@@ -20,7 +23,8 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL check_function_bodies = off;
 
-ALTER TABLE public.app_pm_units ADD COLUMN IF NOT EXISTS asking_rent numeric(14,2) NULL;
+ALTER TABLE public.app_pm_units ADD COLUMN IF NOT EXISTS asking_rent numeric(14,2) NULL,
+  ADD COLUMN IF NOT EXISTS asking_rent_set_at timestamptz NULL;
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'app_pm_units_asking_rent_positive') THEN
     ALTER TABLE public.app_pm_units ADD CONSTRAINT app_pm_units_asking_rent_positive CHECK (asking_rent IS NULL OR asking_rent > 0);
@@ -29,11 +33,11 @@ END $$;
 COMMENT ON COLUMN public.app_pm_units.asking_rent IS 'Yearly rent in SAR asked for the unit; the starting value of a new lease''s rent. NULL when not set.';
 
 INSERT INTO public.app_permission_catalog(key, workspace_kind, scoped, external, label_en, label_ar, sort) VALUES
- ('pm.units.asking_rent_manage', 'property', false, false, 'Set a unit''s asking rent', 'تحديد الإيجار المطلوب للوحدة', 7)
+ ('pm.properties.asking_rent_manage', 'property', false, false, 'Set a unit''s asking rent', 'تحديد الإيجار المطلوب للوحدة', 6)
 ON CONFLICT (key) DO NOTHING;
 
 INSERT INTO public.app_workspace_role_permissions(role_id, permission_key, scope)
-SELECT DISTINCT rp.role_id, 'pm.units.asking_rent_manage', 'all'
+SELECT DISTINCT rp.role_id, 'pm.properties.asking_rent_manage', 'all'
   FROM public.app_workspace_role_permissions rp
   JOIN public.app_workspace_roles r ON r.id = rp.role_id
   JOIN public.app_workspaces w ON w.id = r.workspace_id AND w.kind = 'property'
@@ -48,7 +52,7 @@ DECLARE p jsonb := coalesce(p_payload, '{}'::jsonb); ws uuid := app_private.pm_w
   rent numeric := app_private.pm_num(raw); old_u public.app_pm_units; u public.app_pm_units; seen jsonb; result jsonb;
 BEGIN
   IF actor IS NULL THEN RAISE EXCEPTION 'sign_in_required: Sign in first' USING ERRCODE = 'WS403'; END IF;
-  PERFORM app_private.pm_require('pm.units.asking_rent_manage');
+  PERFORM app_private.pm_require('pm.properties.asking_rent_manage');
   seen := app_private.pm_key_seen('unit_asking_rent', rk);
   IF seen IS NOT NULL THEN RETURN seen; END IF;
   SELECT * INTO old_u FROM public.app_pm_units WHERE id = rid AND workspace_id = ws AND status = 'active' FOR UPDATE;
@@ -56,22 +60,25 @@ BEGIN
     RAISE EXCEPTION 'unit_not_found: This unit is not available' USING ERRCODE = 'WS404';
   END IF;
   IF ver IS NULL OR ver <> old_u.version THEN RAISE EXCEPTION 'stale: Someone else changed this; reload it first' USING ERRCODE = 'WS409'; END IF;
+  IF NOT (p ? 'asking_rent') THEN
+    RAISE EXCEPTION 'asking_rent_invalid: Send the asking rent, or an empty value to clear it' USING ERRCODE = 'WS422';
+  END IF;
   IF raw IS NOT NULL AND (rent IS NULL OR rent <= 0 OR rent <> round(rent, 2) OR rent >= 1e12) THEN
     RAISE EXCEPTION 'asking_rent_invalid: Write a positive yearly rent with halala precision' USING ERRCODE = 'WS422';
   END IF;
   IF rent IS NOT DISTINCT FROM old_u.asking_rent THEN
-    result := jsonb_build_object('ok', true, 'id', old_u.id, 'version', old_u.version, 'asking_rent', old_u.asking_rent);
+    result := jsonb_build_object('ok', true, 'id', old_u.id, 'version', old_u.version, 'asking_rent', old_u.asking_rent, 'asking_rent_set_at', old_u.asking_rent_set_at);
   ELSE
-    UPDATE public.app_pm_units SET asking_rent = rent, version = version + 1, updated_by = actor, updated_at = now()
+    UPDATE public.app_pm_units SET asking_rent = rent, asking_rent_set_at = CASE WHEN rent IS NULL THEN NULL ELSE now() END, version = version + 1, updated_by = actor, updated_at = now()
      WHERE id = old_u.id RETURNING * INTO u;
     PERFORM app_private.pm_log('unit', u.id, 'asking_rent_changed', u.id, jsonb_build_object('from', old_u.asking_rent, 'to', u.asking_rent));
-    result := jsonb_build_object('ok', true, 'id', u.id, 'version', u.version, 'asking_rent', u.asking_rent);
+    result := jsonb_build_object('ok', true, 'id', u.id, 'version', u.version, 'asking_rent', u.asking_rent, 'asking_rent_set_at', u.asking_rent_set_at);
   END IF;
   PERFORM app_private.pm_key_keep('unit_asking_rent', rk, rid, result);
   RETURN result;
 END $$;
 
--- The body of 20261206235000_pm_next_tenant_contractors.sql with asking_rent in the chosen unit.
+-- The body of 20261206235000_pm_next_tenant_contractors.sql with the asking rent and the last lease's start in the chosen unit.
 CREATE OR REPLACE FUNCTION public.app_pm_lease_create_options(p_building uuid DEFAULT NULL, p_unit uuid DEFAULT NULL, p_unbuilt boolean DEFAULT false) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE ws uuid := app_private.pm_ws(); u public.app_pm_units; last_ public.app_pm_lease_versions; days integer; today date := app_private.pm_today();
@@ -112,7 +119,7 @@ BEGIN
       'available', app_private.pm_unit_available(u) OR app_private.pm_unit_freeing(u, today, days) IS NOT NULL,
       'free_from', CASE WHEN app_private.pm_unit_available(u) THEN NULL ELSE app_private.pm_unit_freeing(u, today, days) END,
       'occupancy', u.occupancy, 'lease_state', u.lease_state,
-      'asking_rent', u.asking_rent, 'last_rent', last_.annual_rent, 'last_cycle', last_.payment_cycle,
+      'asking_rent', u.asking_rent, 'asking_rent_set_at', u.asking_rent_set_at, 'last_starts_on', last_.starts_on, 'last_rent', last_.annual_rent, 'last_cycle', last_.payment_cycle,
       'my_latest_lease', (SELECT jsonb_build_object('id', l.id, 'number', l.number, 'status', l.status, 'created_at', l.created_at,
           'party_id', (SELECT lp.party_id FROM public.app_pm_lease_parties lp WHERE lp.lease_id = l.id AND lp.role = 'tenant' ORDER BY lp.party_id LIMIT 1))
         FROM public.app_pm_leases l WHERE l.pm_unit_id = u.id AND l.created_by = app_private.pm_actor() AND l.status <> 'cancelled'
@@ -121,7 +128,7 @@ BEGIN
       'add_person', app_private.pm_holds('pm.parties.manage')));
 END $$;
 
--- The body of 20261206160000_pm_lease_tenant_owner_pages.sql with asking_rent.
+-- The body of 20261206160000_pm_lease_tenant_owner_pages.sql with the asking rent and the last lease's start.
 CREATE OR REPLACE FUNCTION public.app_pm_lease_request_prefill(p_unit uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE u public.app_pm_units; last_ public.app_pm_lease_versions; agreement jsonb;
@@ -138,7 +145,7 @@ BEGIN
       FROM public.app_pm_buildings b WHERE b.id = u.building_id),
     'owners', app_private.pm_unit_owners(u.id),
     'can_sign_leases', coalesce((agreement->'terms'->>'can_sign_leases')::boolean, false),
-    'asking_rent', u.asking_rent, 'last_rent', last_.annual_rent, 'last_cycle', last_.payment_cycle,
+    'asking_rent', u.asking_rent, 'asking_rent_set_at', u.asking_rent_set_at, 'last_starts_on', last_.starts_on, 'last_rent', last_.annual_rent, 'last_cycle', last_.payment_cycle,
     'open_request', (SELECT jsonb_build_object('id', a.id, 'party_id', a.party_id, 'created_by', a.created_by, 'party', (SELECT app_private.pm_party_name(x) FROM public.app_pm_parties x WHERE x.id = a.party_id),
         'created_at', a.created_at) FROM public.app_pm_applications a WHERE a.pm_unit_id = u.id AND a.status = 'submitted'
         -- The same visibility as the leasing feed's applications (which name the applicant).

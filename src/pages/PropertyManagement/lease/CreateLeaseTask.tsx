@@ -9,7 +9,7 @@
  * Opened from Leasing's «إنشاء عقد», or from a vacant unit with the building and unit already chosen. Once saved, the new
  * lease record opens: it shows whether the lease waits for approval and, when approved, its rent schedule.
  */
-import { startingRent } from "./startingRent";
+import { startingRent, startingRentHint } from "./startingRent";
 import { useContext, useEffect, useRef, useState } from "react";
 import type { Row } from "@/lib/propertyManagement/api";
 import { PmApiContext } from "@/lib/propertyManagement/api";
@@ -703,11 +703,7 @@ export function CreateLeaseTask({
                       onChange={(annual_rent) => change({ annual_rent })}
                       required
                       hint={
-                        unitRow?.asking_rent != null && f.annual_rent === String(unitRow.asking_rent)
-                          ? t("من الإيجار المطلوب للوحدة؛ يمكنك تغييره.", "The unit’s asking rent; you can change it.")
-                          : unitRow?.last_rent != null && f.annual_rent === String(unitRow.last_rent)
-                            ? t("من آخر عقد للوحدة؛ يمكنك تغييره.", "From the unit’s latest lease; you can change it.")
-                            : leaseMoneyWords(f.annual_rent, language)
+                        startingRentHint(unitRow, f.annual_rent, language) ?? leaseMoneyWords(f.annual_rent, language)
                       }
                       validate={(value) =>
                         leaseMoneyValid(value, true)

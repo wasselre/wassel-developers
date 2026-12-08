@@ -787,3 +787,20 @@
 .pm-props__setup-card-cells > :first-child { grid-column: 1 / -1; }
 .pm-props__setup-add { display: flex; align-items: center; gap: var(--standard-space-12); flex-wrap: wrap; }
 .pm-props__setup-count { color: var(--standard-shade); }
+.pm-props__setup-card--folded { display: flex; align-items: center; justify-content: space-between; gap: var(--standard-space-8); padding-block: var(--standard-space-8); }
+.pm-props__setup-card--problem { border-color: var(--standard-danger); }
+.pm-props__setup-card-line { min-inline-size: 0; overflow-wrap: anywhere; }
+.pm-props__setup-stop { outline: none; }
+.pm-props__setup-three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--standard-space-12); align-items: start; }
+.pm-props__setup-terms { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--standard-space-12); align-items: start; }
+.pm-props__setup-terms > :first-child { grid-column: 1 / -1; }
+.pm-props__setup-four { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--standard-space-12); align-items: start; }
+.pm-props__setup-ejar { display: grid; gap: var(--standard-space-12); justify-items: stretch; }
+.pm-props__setup-ejar > button { justify-self: start; }
+.pm-props__setup-add .standard-search-picker, .pm-props__setup-add > :nth-child(3) { flex: 1 1 16rem; min-inline-size: 0; }
+.pm-props__setup-inventory { margin: 0; min-inline-size: 0; overflow-wrap: anywhere; font-size: var(--standard-text-14); }
+.pm-props__setup-inventory-tag { font-weight: var(--standard-weight-medium); color: var(--standard-shade); }
+@media (max-width: 767px) {
+  .pm-props__setup-three, .pm-props__setup-terms { grid-template-columns: minmax(0, 1fr); }
+  .pm-props__setup-four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

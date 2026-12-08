@@ -59,7 +59,7 @@ type Repair = NonNullable<BuildingPage['repairs']>[number];
 interface RepairRow extends DataRow { id: string; name: string; r: Repair }
 
 
-export default function BuildingRecord({ id, fallbackHref, backLabel, saved, onEdit, onAddUnit, onOpenUnit }: {
+export default function BuildingRecord({ id, fallbackHref, backLabel, saved, onEdit, onAddUnit, onOpenUnit, notice }: {
   /** A building's id, or 'none' for the units with no building. */
   id: string;
   fallbackHref: string;
@@ -69,6 +69,8 @@ export default function BuildingRecord({ id, fallbackHref, backLabel, saved, onE
   onEdit: () => void;
   onAddUnit: () => void;
   onOpenUnit: (unitId: string) => void;
+  /** What a save that opened this building said (BW-5: «مبنى جديد» opens the new building with its message). */
+  notice?: ReactNode;
 }) {
   const t = useT();
   const isAr = useIsAr();
@@ -188,6 +190,7 @@ export default function BuildingRecord({ id, fallbackHref, backLabel, saved, onE
       main={b?.can.add_unit ? { key: 'add-unit', label: t('إضافة وحدة', 'Add a unit'), onClick: onAddUnit } : null}
       secondary={b?.can.edit ? { key: 'edit', label: t('تعديل المبنى', 'Edit building'), saved: savedShown, onClick: onEdit } : null}
       more={b && !none && b.can.history ? [{ key: 'history', label: t('سجل المبنى', 'Building log'), onClick: () => setHistoryOpen(true) }] : []} />
+    {notice}
     <ScreenState status={status} loading={{ variant: 'record', label: t('جارٍ التحميل…', 'Loading…') }}
       failed={{ message: load.error, onRetry: async () => { if (!await load.reload()) throw new Error(load.error); } }}
       noAccess={{ message: t('هذا المبنى غير متاح لك.', 'This building is not available to you.') }}>

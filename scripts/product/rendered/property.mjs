@@ -548,6 +548,8 @@ async function checkForms(page, origin, width) {
   await page.locator('button[data-tone="main"]:visible', { hasText: 'حفظه مبنىً جديداً' }).click();
   await page.waitForFunction(() => (window.propertyBuildingsCalls ?? []).some((c) => c.name === 'buildingSetup'), null, { timeout: 8000 });
   await page.waitForURL(/building=/, { timeout: 8000 });
+  // The new building opens with the save's message (BW-5).
+  await page.locator('.pm-props__notice', { hasText: 'حُفظ المبنى' }).waitFor({ state: 'visible' });
   const building = (await page.evaluate(() => window.propertyBuildingsCalls ?? [])).filter((c) => c.name === 'buildingSetup').pop()?.payload;
   if (!building || building.building?.duplicate_reason !== 'مبنى آخر' || !String(building.request_key).startsWith('pm-') || building.units?.length !== 0) throw new Error(`${label}: the building setup saved ${JSON.stringify(building)}`);
 
@@ -571,7 +573,7 @@ async function checkForms(page, origin, width) {
   await ready(page);
   await checkBasics(page, `${label}-many-buildings`, width, 1);
   if (!await page.locator('.standard-search-picker').count()) throw new Error(`${label}: ten buildings are not a search picker`);
-  console.log(`ok ${label}: add unit (${basics}) asks the name, shows duplicates and who will see it with the disabled save's reason, saves with reason and confirm, opens the new unit with its message and back reaches the list; add building with its duplicate reason; a refused save's banner is brought into view and focused (C3); no access without manage; ten buildings use the search picker`);
+  console.log(`ok ${label}: add unit (${basics}) asks the name, shows duplicates and who will see it with the disabled save's reason, saves with reason and confirm, opens the new unit with its message and back reaches the list; add building (one-save screen): a missing name refused unsent, the duplicate reason, the new building opens with «حُفظ المبنى»; a refused save's banner is brought into view and focused (C3); no access without manage; ten buildings use the search picker`);
 }
 
 const STATES = { loading: 0, empty: 1, failed: 0, 'no-access': 0 };

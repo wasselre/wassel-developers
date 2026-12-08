@@ -17,7 +17,14 @@
   min-width:0;
 }
 @media (min-width:1200px) {
-  .pm-people__columns { grid-template-columns:minmax(0,2fr) minmax(0,1fr); }
+  .pm-people__columns:not(.pm-people__columns--tables) { grid-template-columns:minmax(0,2fr) minmax(0,1fr); }
+}
+/* A person's details, tenant or owner page has tables in its main column, and a table needs 720 px (DataList's least width) plus its
+   card. So the page goes two columns only when its own room holds that: in the app at 1366 (about 972 px beside the side
+   menu) it is one column, tables full width and the side cards under them; nothing is dropped (P13.S9.1, P13.S8). */
+.pm-people__panel { container:pm-person / inline-size; }
+@container pm-person (min-width:1160px) {
+  .pm-people__columns--tables { grid-template-columns:minmax(0,2fr) minmax(0,1fr); }
 }
 
 /* The details card's facts: four columns on a wide main column (P13.S4.3), fewer as it narrows. */
@@ -52,3 +59,6 @@ dl.pm-standard__grid.pm-people__facts { grid-template-columns:repeat(auto-fill,m
 
 /* The tenant's and owner's key-figure boxes keep the standard gap above the cards under them (UI-P13-10). */
 .standard-key-figures.pm-people__figures { margin-block-end:var(--standard-space-16); }
+
+/* Two facts in one table cell stay on one line (P13.S5.1). */
+.pm-people__one-line { white-space:nowrap; }

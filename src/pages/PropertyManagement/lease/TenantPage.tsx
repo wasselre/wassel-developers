@@ -10,7 +10,8 @@ import {DataList} from '@/components/ui/standard/DataList';
 import {ScreenState} from '@/components/ui/standard/States';
 import {RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';
 import {usePmLoad} from '../parts';
-import {PmCard,pmDay,usePmText} from '../standardPm';
+import {PmCard,usePmText} from '../standardPm';
+import {shortRange} from './shortDates';
 import {KeyFigures} from '@/components/ui/standard/KeyFigure';
 import {HelpButton} from '@/components/ui/standard/HelpButton';
 import {number} from '@/components/ui/standard/format';
@@ -20,6 +21,9 @@ import {leaseHref,rentLeaseHref,unitHref} from './links';
 
 const ROLE_WORDS:Record<string,[string,string]>={tenant:['مستأجر','Tenant'],guarantor:['ضامن','Guarantor'],representative:['ممثل','Representative']};
 export const pmNoAccess=(error:string)=>/permission_required|permission|صلاحية/i.test(error);
+
+// A unit's label with its building, unless the label already names it (in either language).
+const unitWithBuilding=(l:Row,isAr:boolean)=>{const b=l.building as Row|null,unit=String(l.unit??'—'),names=b?[b.name,b.name_en].filter(Boolean).map(String):[],name=b?String((isAr?b.name:b.name_en)??''):'';return name&&!names.some(n=>unit.includes(n))?unit+' · '+name:unit;};
 
 export function TenantPage({party}:{party:string}){
  const back=useReturnHref(),{t,isAr,language}=usePmText(),pages=useContext(LeasePagesApiContext),read=usePmLoad(()=>pages.tenantPage(party),[party]),data=read.data,can=(data?.can??{}) as Record<string,boolean>;
@@ -35,13 +39,13 @@ export function TenantPage({party}:{party:string}){
    {key:'overdue',label:t('المتأخر (ريال)','Overdue (SAR)'),value:amount(one.overdue),tone:Number(one.overdue??0)>0?'danger':'default'},
    {key:'pending',label:t('بانتظار التحقق (ريال)','Waiting for verification (SAR)'),value:amount(one.pending_receipts)},
   ]}/>}
-  <div className={side?'pm-people__columns':'pm-people__stack'}><div className="pm-people__main">
+  <div className={side?'pm-people__columns pm-people__columns--tables':'pm-people__stack'}><div className="pm-people__main">
   <PmCard title={t('عقوده','Leases')}>{can.leasing?<DataList<Row & {id:string}> rows={leases} limit={Math.max(leases.length,1)} getHref={l=>back(leaseHref(l.id))} rowActionsLabel={t('روابط العقد','Lease links')} rowActions={l=>l.pm_unit_id?[{key:'unit',label:t('فتح الوحدة','Open the unit'),href:back(unitHref(String(l.pm_unit_id)))}]:[]} empty={{text:t('لا توجد عقود لهذا الشخص.','This person has no leases.')}} columns={[
-   {key:'number',label:t('العقد','Lease'),kind:'text',primary:true,phone:'title',render:l=><bdi>{String(l.number??'')}</bdi>},
-   {key:'unit',label:t('الوحدة','Unit'),kind:'text',phone:'fact',value:l=>String(l.unit??'—')},
-   {key:'building',label:t('المبنى','Building'),kind:'text',phone:'fact',value:l=>{const b=l.building as Row|null;return b?String(isAr?b.name:b.name_en):'—';}},
-   {key:'role',label:t('الصفة','Role'),kind:'text',phone:'fact',value:l=>t(...(ROLE_WORDS[String(l.role)]??[String(l.role),String(l.role)]))},
-   {key:'starts_on',label:t('المدة','Period'),kind:'text',phone:'fact',render:l=><>{pmDay(l.starts_on,language)} – {pmDay(l.ends_on,language)}</>},
+   // In the app's room at 1366 (about 972 px) the table fits whole: the person's role and the lease's period sit beside the
+   // lease number, and the building beside the unit when its label does not already name it, each on one line; nothing
+   // is dropped (coordinator, 8 Dec; P13.S8, P13.S5.1).
+   {key:'number',label:t('العقد والصفة والمدة','Lease, role and period'),kind:'text',primary:true,phone:'title',render:l=><span className="pm-people__one-line"><bdi>{String(l.number??'')}</bdi>{' · '+t(...(ROLE_WORDS[String(l.role)]??[String(l.role),String(l.role)]))+' · '+shortRange(l.starts_on,l.ends_on,language)}</span>},
+   {key:'unit',label:t('الوحدة والمبنى','Unit and building'),kind:'text',phone:'fact',value:l=>unitWithBuilding(l,isAr),render:l=><span className="pm-people__one-line">{unitWithBuilding(l,isAr)}</span>},
    {key:'due',label:t('متأخر (ريال)','Overdue (SAR)'),kind:'number',phone:'fact',value:l=>(l.balance as Row|null)?.overdue??null},
    {key:'status',label:t('الحالة','Status'),kind:'status',phone:'chip',value:l=>({label:word(LEASE_STATUS,String(l.status),isAr),tone:l.status==='active'?'success':l.status==='draft'?'sand':'quiet'})},
   ]}/>:<p className="pm-standard__note">{t('رؤية العقود تحتاج صلاحية عرض التأجير.','Seeing leases needs the leasing view permission.')}</p>}</PmCard>

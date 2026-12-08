@@ -24,7 +24,8 @@ import {RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';
 import {captureTaskPageReturn,restoreTaskPageReturn,type TaskPageReturn} from '@/components/ui/standard/TaskPage';
 import {pmPendingDraftKeys} from './designScope';
 import {riyadhToday,usePmLoad} from './parts';
-import {pmDay,pmMoment,PmTop,usePmText} from './standardPm';
+import {PmTop,usePmText} from './standardPm';
+import {shortDay,shortMoment} from './lease/shortDates';
 import {LeaseRecord} from './LeaseRecord';
 import {LeasingEntryTask} from './LeasingEntryTask';
 import {LeasingFeedRecord,type LeasingGroup} from './LeasingFeedRecord';
@@ -76,16 +77,20 @@ export default function LeasingPage(){
  const lateReason=(row:Item)=>row.stage==='enquiries'&&!leasingFinished(row.stage,row)&&row.next_step_at&&new Date(String(row.next_step_at)).getTime()<Date.now()?t('تأخرت الخطوة المحددة.','The next step is overdue.'):row.stage==='viewings'&&row.status==='booked'&&new Date(String(row.at)).getTime()<Date.now()?t('مرّ موعد المعاينة ولم تُسجّل نتيجتها.','The viewing time passed without a recorded result.'):row.stage==='leases'&&row.status==='active'&&row.ends_on&&String(row.ends_on).slice(0,10)<riyadhToday()?t('مرّ تاريخ نهاية العقد وما زال سارياً.','The lease end date has passed while it is still active.'):undefined;
  const who=(row:Item)=>row.stage==='applications'?String((row.party as Row|null)?.name??''):row.stage==='leases'?[row.number,((row.tenants??[]) as Row[]).map(person=>person.name).filter(Boolean).join(isAr?'، ':', ')].filter(Boolean).join(' · '):String(row.name??'');
  const when=(row:Item)=>row.stage==='enquiries'?row.next_step_at:row.stage==='viewings'?row.at:row.stage==='applications'?row.created_at:row.ends_on;
- const whenText=(row:Item)=>{const value=when(row);if(!value)return '—';return row.stage==='enquiries'?t('الخطوة التالية: ','Next step: ')+pmMoment(value,language):row.stage==='viewings'?pmMoment(value,language):row.stage==='applications'?t('أُرسل: ','Sent: ')+pmDay(value,language):t('ينتهي: ','Ends: ')+pmDay(value,language);};
+ // P13 at the app's width (about 972 px at 1366): the stage leads the date cell, and dates drop the weekday, so a row
+ // keeps to one line with nothing dropped.
+ const whenText=(row:Item)=>{const value=when(row),stageWord=t(...STAGE_WORDS[row.stage]);if(!value)return stageWord;return stageWord+' · '+(row.stage==='enquiries'?t('الخطوة التالية ','next step ')+shortMoment(value,language):row.stage==='viewings'?shortMoment(value,language):row.stage==='applications'?t('أُرسل ','sent ')+shortDay(value,language):t('ينتهي ','ends ')+shortDay(value,language));};
+ // The late tag names the reason in a word or two on one line, read with the date beside it; the full sentence stays
+ // its title and the row's spoken late reason (DataList's lateReason), which also orders late rows first.
+ const lateTag=(row:Item)=>!lateReason(row)?undefined:row.stage==='enquiries'?t('متأخرة','Overdue'):row.stage==='viewings'?t('بلا نتيجة','No result'):t('تجاوز نهايته','Past its end');
  const statusOf=(row:Item)=>({label:word(row.stage==='enquiries'?ENQUIRY_STATUS:row.stage==='leases'?LEASE_STATUS:STATUS,String(row.status),isAr),tone:(row.status==='active'||row.status==='approved'?'success':'quiet') as 'success'|'quiet'});
  const columns:DataColumn<Item>[]=[
   {key:'who',label:t('الاسم أو العقد','Name or lease'),kind:'text',primary:true,phone:'title',value:who},
-  {key:'stage',label:t('المرحلة','Stage'),kind:'text',phone:'fact',value:row=>t(...STAGE_WORDS[row.stage])},
   {key:'unit',label:t('الوحدة','Unit'),kind:'text',phone:'fact'},
-  {key:'when',label:t('التاريخ','Date'),kind:'date',phone:'fact',value:row=>when(row)??'',render:whenText},
+  {key:'when',label:t('المرحلة والموعد','Stage and date'),kind:'date',phone:'fact',value:row=>when(row)??'',render:whenText},
   // P13.S5.2: a row's late reason is a second tag in its status column on a computer (one line per row); the phone card
   // keeps it under the chip as before. DataList still orders late rows first and marks them.
-  {key:'status',label:t('الحالة','Status'),kind:'status',phone:'chip',value:row=>statusOf(row),render:row=>{const status=statusOf(row),late=phone?undefined:lateReason(row);return <span className="pm-leasing__status"><StatusChip tone={status.tone}>{status.label}</StatusChip>{late&&<span className="pm-leasing__late" title={late}><StatusChip tone="danger">{late}</StatusChip></span>}</span>;}},
+  {key:'status',label:t('الحالة','Status'),kind:'status',phone:'chip',value:row=>statusOf(row),render:row=>{const status=statusOf(row),late=phone?undefined:lateReason(row),tag=late&&lateTag(row);return <span className="pm-leasing__status"><StatusChip tone={status.tone}>{status.label}</StatusChip>{tag&&<span className="pm-leasing__late" title={late}><StatusChip tone="danger">{tag}</StatusChip></span>}</span>;}},
  ];
  const setStage=(view:string)=>{state.setView(view==='all'?'':view);state.setFilters([]);},startLease=()=>{capture();setCreating(true);},enquire=()=>{capture();setAdding(true);};
  const viewSwitch=<ViewSwitch label={t('عرض التأجير','Leasing views')} id="pm-leasing-view" panelId="pm-leasing-panel" value={ejarView?'ejar':'list'} onChange={key=>setStage(key==='ejar'?'ejar':'all')} items={[{key:'list',label:t('القائمة','List')},{key:'ejar',label:t('إيجار','Ejar'),...(ejarView?{count:ejarCount}:{})}]}/>;

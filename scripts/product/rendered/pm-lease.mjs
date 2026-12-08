@@ -243,10 +243,11 @@ async function checkActiveLease(page, origin, width, lang) {
     .filter((r) => r.left < -1 || r.right > window.innerWidth + 1).length);
   if (outside) throw new Error(`${label}: ${outside} schedule or main buttons are off the screen`);
   // A row button must also be inside its table's own scrolling box, not hidden past its edge (RV-QC-02). The preview has
-  // no app sidebar, so the check narrows the schedule to the width it has on TEST at 1366 (about 970 px of table).
+  // no app side menu, so the check narrows the page to the room the app leaves at 1366 (about 972 px; the record opens
+  // inside the workspace, not over the side menu).
   const clipped = await page.evaluate(() => {
-    const card = document.querySelector('.pm-lease__schedule');
-    if (window.innerWidth >= 1200 && card) card.style.maxWidth = '1022px';
+    const card = document.getElementById('root');
+    if (window.innerWidth >= 1200 && card) card.style.maxWidth = '972px';
     const n = [...document.querySelectorAll('.pm-lease__schedule .standard-data-list__table-scroll button')].filter((el) => {
       const box = el.closest('.standard-data-list__table-scroll').getBoundingClientRect(), r = el.getBoundingClientRect();
       return r.left < box.left - 1 || r.right > box.right + 1;
@@ -257,12 +258,12 @@ async function checkActiveLease(page, origin, width, lang) {
   if (clipped) throw new Error(`${label}: ${clipped} payment buttons are hidden past the schedule table's edge`);
   // UI-P13-2, P13.S5.1: every period is one row of 56–64 px on a computer. Owner decision 8 Dec ("Full width below", an
   // exception to K1 for this schedule only): the schedule runs full width under the two columns. The amounts carry their
-  // unit in the column header (P13.S3.3, UI-P13-5). Measured at the width the record has on TEST at 1366 (the task
-  // host's 1080 px less its padding, about 1032 px), where every row button must also sit inside the table's own box.
+  // unit in the column header (P13.S3.3, UI-P13-5). Measured at the room the record has in the app at 1366 (about 972 px
+  // beside the side menu), where every row button must also sit inside the table's own box.
   if (!isPhone(width)) {
     const rows = await page.evaluate(() => {
-      const columns = document.querySelector('.pm-lease');
-      if (columns) columns.style.maxWidth = '1032px';
+      const columns = document.getElementById('root');
+      if (columns) columns.style.maxWidth = '972px';
       const inside = [...document.querySelectorAll('.pm-lease__schedule .standard-data-list__table-scroll button')].filter((el) => {
         const box = el.closest('.standard-data-list__table-scroll').getBoundingClientRect(), r = el.getBoundingClientRect();
         return r.left < box.left - 1 || r.right > box.right + 1;
@@ -279,11 +280,11 @@ async function checkActiveLease(page, origin, width, lang) {
       if (columns) columns.style.maxWidth = '';
       return result;
     });
-    if (rows.main > 1032) throw new Error(`${label}: the measure did not narrow the record to TEST's width (${rows.main} px)`);
+    if (rows.main > 972) throw new Error(`${label}: the measure did not narrow the record to the app's width at 1366 (${rows.main} px)`);
     if (!rows.below) throw new Error(`${label}: the schedule is not full width below the two columns`);
-    if (rows.uneven > 200) throw new Error(`${label}: the main and side columns end ${rows.uneven} px apart at TEST's width (a blank area beside the taller one)`);
-    if (rows.inside) throw new Error(`${label}: ${rows.inside} payment buttons are past the schedule table's edge at TEST's width`);
-    if (rows.sideways) throw new Error(`${label}: the schedule's table scrolls sideways at TEST's width`);
+    if (rows.uneven > 200) throw new Error(`${label}: the main and side columns end ${rows.uneven} px apart at the app's width at 1366 (a blank area beside the taller one)`);
+    if (rows.inside) throw new Error(`${label}: ${rows.inside} payment buttons are past the schedule table's edge at the app's width at 1366`);
+    if (rows.sideways) throw new Error(`${label}: the schedule's table scrolls sideways at the app's width at 1366`);
     if (!rows.heights.length) throw new Error(`${label}: the schedule shows no rows to measure`);
     const off = rows.heights.filter((h) => h < 56 || h > 64);
     if (off.length) throw new Error(`${label}: schedule rows are not 56–64 px: ${JSON.stringify(rows.heights)}`);
@@ -367,6 +368,13 @@ async function checkPerson(page, origin, width, lang) {
   const balances = page.getByRole('button', { name: t('Owner balances in Finance', 'أرصدة الملاك في المالية'), exact: true });
   if (!(await balances.count())) throw new Error(`${label}: owner page has no way to owner balances`);
   await checkBasics(page, `${label}-owner`, width, 1);
+  // In the app at 1366 the page has about 972 px beside the side menu: the owner's tables fit it whole, no column hidden
+  // past a table's edge (coordinator, 8 Dec).
+  if (!isPhone(width)) {
+    const hidden = await page.evaluate(() => new Promise((done) => { const root = document.getElementById('root'); root.style.maxWidth = '972px';
+      requestAnimationFrame(() => requestAnimationFrame(() => { const out = [...document.querySelectorAll('.standard-data-list__table-scroll')].filter((sc) => sc.scrollWidth > sc.clientWidth + 1).map((sc) => `${sc.scrollWidth}/${sc.clientWidth}`); root.style.maxWidth = ''; done(out); })); }));
+    if (hidden.length) throw new Error(`${label}: owner tables scroll sideways at the app's width: ${JSON.stringify(hidden)}`);
+  }
   // It opens the same place the link did: Finance's owner balances on this owner.
   await balances.first().click();
   await page.waitForFunction(() => { const at = new URL(document.body.dataset.previewLocation || '/', 'http://x'); return at.pathname.endsWith('/finance') && at.searchParams.get('pm-finance-view') === 'owners' && at.searchParams.get('pm-finance-x-record') === 'pb'; });

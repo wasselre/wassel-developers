@@ -18,6 +18,7 @@ import {ScreenState} from '@/components/ui/standard/States';
 import {RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';
 import {usePmLoad} from '../parts';
 import {PmCard,pmDay,usePmText} from '../standardPm';
+import {shortDay} from './shortDates';
 import {KeyFigures} from '@/components/ui/standard/KeyFigure';
 import {HelpButton} from '@/components/ui/standard/HelpButton';
 import {ShortList} from '@/components/ui/standard/ShortList';
@@ -48,21 +49,21 @@ export function OwnerPage({party}:{party:string}){
    {key:'reserve',label:t('محتجز (ريال)','Reserve (SAR)'),value:number(Number(position.reserve??0))},
    {key:'available',label:t('يمكن دفعه الآن (ريال)','Can be paid now (SAR)'),value:number(Number(position.available??0)),hint:<>{t('تسويات قيد التنفيذ','Pending settlements')}: <bdi>{number(Number(position.settlements_pending??0))}</bdi></>},
   ]}/>}
-  <div className="pm-people__columns"><div className="pm-people__main">
+  <div className="pm-people__columns pm-people__columns--tables"><div className="pm-people__main">
   <PmCard title={t('وحداته','Units')}>{can.properties?<DataList<Row & {id:string}> rows={units} limit={Math.max(units.length,1)} getHref={u=>back(unitHref(String(u.pm_unit_id)))} empty={{text:t('لا يملك وحدات حالياً.','Owns no units now.')}} columns={[
    {key:'unit',label:t('الوحدة','Unit'),kind:'text',primary:true,phone:'title'},
    {key:'building',label:t('المبنى','Building'),kind:'text',phone:'fact',value:u=>{const b=u.building as Row|null;return b?String(isAr?b.name:b.name_en):'—';}},
    {key:'share',label:t('الحصة','Share'),kind:'number',phone:'number',render:u=>u.share!=null?`${String(u.share)}${isAr?'٪':'%'}`:'—'},
-   {key:'since',label:t('من','Since'),kind:'date',phone:'fact'},
+   {key:'since',label:t('من','Since'),kind:'date',phone:'fact',render:u=><span className="pm-people__one-line">{shortDay(u.since,language)}</span>},
    {key:'occupancy',label:t('الإشغال','Occupancy'),kind:'text',phone:'fact',value:u=>word(OCCUPANCY,String(u.occupancy),isAr)},
    {key:'lease_state',label:t('التأجير','Leasing'),kind:'text',phone:'fact',value:u=>word(LEASE_STATE,String(u.lease_state),isAr)},
   ]}/>:<p className="pm-standard__note">{t('رؤية الوحدات تحتاج صلاحية عرض العقارات.','Seeing units needs the properties view permission.')}</p>}</PmCard>
   <PmCard title={t('اتفاقيات الإدارة','Management agreements')} actions={can.agreements&&manageAgreements?<Button tone="secondary" icon={<Plus aria-hidden="true"/>} onClick={()=>navigate(withExtras([],{'pm-agreements-x-adding':'new'}),{state:{...from,agreementStart:{owner:party,ownerLabel:String(data?.name??'')}}})}>{t('اتفاقية جديدة','New agreement')}</Button>:undefined}>{can.agreements?<DataList<Row & {id:string}> rows={agreements} limit={Math.max(agreements.length,1)} getHref={a=>withExtras([],{'pm-agreements-x-record':a.id})} empty={{text:t('لا توجد اتفاقيات إدارة لهذا المالك.','This owner has no management agreements.')}} columns={[
-   {key:'number',label:t('الاتفاقية','Agreement'),kind:'text',primary:true,phone:'title',render:a=><bdi>{String(a.number??'')}</bdi>},
-   {key:'fee',label:t('الأتعاب','Fee'),kind:'text',phone:'fact',value:a=>fee(a.terms as Row|null)},
+   // In the app's room at 1366 (about 972 px) the table fits whole: the fee sits beside the agreement number, one line (P13.S8).
+   {key:'number',label:t('الاتفاقية والأتعاب','Agreement and fee'),kind:'text',primary:true,phone:'title',render:a=><span className="pm-people__one-line"><bdi>{String(a.number??'')}</bdi>{' · '+fee(a.terms as Row|null)}</span>},
    {key:'repair_limit',label:t('حد الإصلاح (ريال)','Repair limit (SAR)'),kind:'number',phone:'fact',value:a=>(a.terms as Row|null)?.repair_limit??null},
    {key:'reserve',label:t('المحتجز (ريال)','Reserve (SAR)'),kind:'number',phone:'fact',value:a=>(a.terms as Row|null)?.reserve_amount??null},
-   {key:'starts_on',label:t('من','From'),kind:'date',phone:'fact'},
+   {key:'starts_on',label:t('من','From'),kind:'date',phone:'fact',render:a=><span className="pm-people__one-line">{shortDay(a.starts_on,language)}</span>},
    {key:'status',label:t('الحالة','Status'),kind:'status',phone:'chip',value:a=>({label:word(AGREEMENT_STATUS,String(a.status),isAr),tone:a.status==='active'?'success':'quiet'})},
   ]}/>:<p className="pm-standard__note">{t('رؤية الاتفاقيات تحتاج صلاحية عرض الاتفاقيات.','Seeing agreements needs the agreements view permission.')}</p>}</PmCard>
   </div><div className="pm-people__side">

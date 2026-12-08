@@ -72,6 +72,12 @@
   white-space: nowrap;
 }
 
+/* What is left of a part-paid due, beside its amount: quiet, the same line. */
+.pm-lease__left {
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+}
+
 .pm-lease__open-rent {
   display: flex;
 }

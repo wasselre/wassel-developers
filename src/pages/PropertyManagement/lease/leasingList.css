@@ -10,18 +10,14 @@
 .pm-leasing .pm-leasing__notice { display:flex; flex-wrap:wrap; align-items:center; gap:var(--standard-space-12); }
 .pm-leasing .pm-leasing__notice p { margin:0; font-size:var(--standard-text-14); }
 
-/* Status and its late reason as two tags in one column; the reason no longer takes a second line under the name. The
-   reason is read in full (P13.S5.2, S7.2): it is never cut, and wraps inside the status column only when it is longer
-   than the room the column has. */
+/* Status and its late reason as two tags in one column, on one line (P13.S5.2): the late tag says the reason in a few
+   words and carries the full sentence as its title and the row's spoken late reason. */
 .pm-leasing .pm-leasing__status { display:inline-flex; flex-wrap:nowrap; align-items:center; gap:var(--standard-space-8); max-width:100%; }
 .pm-leasing .pm-leasing__status > .standard-status-chip { flex:0 0 auto; }
 .pm-leasing .pm-leasing__late { display:inline-flex; min-width:0; max-width:100%; }
-.pm-leasing .pm-leasing__late .standard-status-chip { min-width:0; max-width:100%; height:auto; min-height:28px; justify-content:flex-start; }
-.pm-leasing .pm-leasing__late .standard-status-chip > span { min-width:0; white-space:normal; overflow-wrap:anywhere; }
-/* One line per row (P13.S5.1): cells keep to one line on a computer; the status column, which holds the late reason,
-   takes the room the other columns leave. */
+.pm-leasing .pm-leasing__late .standard-status-chip { white-space:nowrap; }
+/* One line per row (P13.S5.1): cells keep to one line on a computer. */
 .pm-leasing .standard-data-list--computer tbody td { white-space:nowrap; }
-.pm-leasing .standard-data-list--computer tbody td:has(.pm-leasing__status) { white-space:normal; }
 .pm-leasing .standard-data-list--computer .standard-data-list__id-value .standard-data-list__late-reason {
   position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap;
 }

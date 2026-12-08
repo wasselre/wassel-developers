@@ -415,24 +415,25 @@ export function LeaseRentSchedule({
                   label: t("المبلغ (ريال)", "Amount (SAR)"),
                   kind: "number",
                   phone: "number",
+                  // In the app's room at 1366 (about 972 px) the schedule has no space for a column of its own for what is
+                  // left: a part-paid due says it beside its amount, on the same line. A paid due says «مسدد» and an unpaid
+                  // or upcoming one has all of it left, so nothing is dropped (P13.S8, P13.S5.1).
                   render: (due) => {
-                    const amount = Number(due.amount);
+                    const amount = Number(due.amount),
+                      left = Number(due.left),
+                      part = !due.cancelled && left > 0 && left < amount;
                     return (
-                      <Num>
-                        {Number.isFinite(amount) ? number(amount) : "—"}
-                      </Num>
-                    );
-                  },
-                },
-                {
-                  key: "left",
-                  label: t("المتبقي (ريال)", "Left (SAR)"),
-                  kind: "number",
-                  phone: "fact",
-                  render: (due) => {
-                    const left = Number(due.left);
-                    return (
-                      <Num>{Number.isFinite(left) ? number(left) : "—"}</Num>
+                      <span className="pm-lease__one-line">
+                        <Num>
+                          {Number.isFinite(amount) ? number(amount) : "—"}
+                        </Num>
+                        {part && (
+                          <span className="pm-lease__left">
+                            {" · " + t("المتبقي ", "Left ")}
+                            <Num>{number(left)}</Num>
+                          </span>
+                        )}
+                      </span>
                     );
                   },
                 },

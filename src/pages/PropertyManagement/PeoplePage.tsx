@@ -76,7 +76,7 @@ function PersonRecord({id,role,onRole,onClose,onChanged,onUnavailable}:{onUnavai
   refresh=()=>{void read.reload();void history.reload();},
   ownership=(p?.ownership as Row[]??[]).map(row=>({...row,id:String(row.id)})),
   historyRows=(history.data??[]).map(row=>({...row,id:String(row.id)}));
- const details=p&&<div className="pm-people__columns">
+ const details=p&&<div className="pm-people__columns pm-people__columns--tables">
   <div className="pm-people__main">
    <PmCard title={t('بيانات الشخص','Person details')} actions={<Button tone="quiet" busy={read.loading} onClick={refresh}>{t('تحديث','Refresh')}</Button>}><dl className="pm-standard__grid pm-people__facts">{[
    [t('الاسم بالعربية','Name in Arabic'),p.name_ar],[t('الاسم بالإنجليزية','Name in English'),p.name_en],[t('الجوال أو الهاتف','Mobile or telephone'),p.phone],[t('البريد','Email'),p.email],[t('المهنة','Trade'),p.trade],[t('نوع الهوية','Identity type'),identityType(p.id_type,t)],[t('رقم الهوية','Identity number'),p.id_number],[t('عميل المبيعات','Sales client'),(p.client as Row)?.name],[t('البوابة','Portal'),p.has_portal?t('مرتبطة','Linked'):t('غير مرتبطة','Not linked')],[t('الأدوار','Roles'),roles.map(role=>word(ROLES,role,isAr)).join(isAr?'، ':', ')]
@@ -92,6 +92,6 @@ function PersonRecord({id,role,onRole,onClose,onChanged,onUnavailable}:{onUnavai
  </div>;
  return <TaskPage title={p?String(p.name):t('الشخص','Person')} kind={p?t('شخص','Person'):undefined} tags={roles.slice(0,3).map(key=>({key,label:word(ROLES,key,isAr)}))} menu={menu} onClose={onClose} primary={can?.manage&&!mode?{label:t('تعديل','Edit'),onClick:()=>open('edit')}:undefined}><div className="pm-standard pm-people">{mode&&mode!=='edit'&&mode!=='ejar'&&p&&<PartyCommand kind={mode} party={p} onUnavailable={retire} onReadCurrent={read.setData} onClose={()=>setMode(null)} onSaved={changed}/>}<ReadState read={readView}>{p&&<>
  {(views.length>1||pendingEdit||pendingActions.length>0)&&<div className="pm-people__bar">{views.length>1&&<ViewSwitch label={t('صفحات الشخص','Person pages')} items={views} value={selected} onChange={onRole} id={switchId} panelId={panelId}/>}{pendingEdit&&<Button tone="secondary" onClick={()=>open('edit')}>{t('التحقق من الحفظ السابق','Check the earlier save')}</Button>}{pendingActions.map(kind=><Button key={kind} tone="secondary" onClick={()=>open(kind)}>{pendingLabel(kind)}</Button>)}</div>}
- <div {...(views.length>1?{role:'tabpanel',id:panelId,'aria-labelledby':viewSwitchTabId(switchId,selected)}:{})}>{selected==='tenant'?<TenantPage party={id}/>:selected==='owner'?<OwnerPage party={id}/>:selected==='contractor'?<PmContractorWork partyId={id}/>:details}</div>
+ <div className="pm-people__panel" {...(views.length>1?{role:'tabpanel',id:panelId,'aria-labelledby':viewSwitchTabId(switchId,selected)}:{})}>{selected==='tenant'?<TenantPage party={id}/>:selected==='owner'?<OwnerPage party={id}/>:selected==='contractor'?<PmContractorWork partyId={id}/>:details}</div>
  </>}</ReadState></div></TaskPage>;
 }

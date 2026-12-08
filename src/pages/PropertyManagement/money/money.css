@@ -100,3 +100,5 @@
 .pm-money-scope .pm-standard__head > h2 { min-width:0; flex:1 1 auto; overflow-wrap:anywhere; }
 /* A note, reason or resolution takes the phone card's full width, so a long one reads in a few lines, not a half-width column. */
 .pm-money-scope .standard-data-list__card-fact:has(.pm-money__clip) { grid-column:1 / -1; }
+/* RV-P13Q16-1: on a phone card the late count is the quiet line under the amount, not a second headline. */
+.pm-money-scope .standard-data-list__card .pm-money__sub { font-weight:var(--standard-weight-medium, 500); line-height:20px; }

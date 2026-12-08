@@ -170,6 +170,9 @@ async function run(browser, origin, width, height, lang) {
     // UI-P13M-15: a phone card names its late count («مرات التأخر 1 من 3»), never a bare «1 من 3».
     const cards = (await page.locator('.standard-data-list__card').allTextContents()).join(' | ');
     check(cards.includes(ar ? 'مرات التأخر' : 'Times late'), `${label}: no Collections card names «${ar ? 'مرات التأخر' : 'Times late'}»: ${cards.slice(0, 200)}`);
+    // RV-P13Q16-1: that line is the card's quiet sub-line, smaller and lighter than the amount above it.
+    const sizes = await page.locator('.standard-data-list__card-number').first().evaluate((number) => { const sub = number.querySelector('.pm-money__sub'); const amount = number.querySelector('.standard-num, bdi, span'); const style = (element) => element ? getComputedStyle(element) : null; return { sub: sub ? [parseFloat(style(sub).fontSize), Number(style(sub).fontWeight)] : null, amount: [parseFloat(getComputedStyle(number).fontSize), Number(getComputedStyle(number).fontWeight)] }; });
+    check(!!sizes.sub && sizes.sub[0] < sizes.amount[0] && sizes.sub[1] < sizes.amount[1], `${label}: the card's late count is styled like the amount (${JSON.stringify(sizes)}) (RV-P13Q16-1)`);
   }
   if (!phone) {
     await fitsAppRoom(page, `${label} Collections`);
@@ -308,6 +311,11 @@ async function run(browser, origin, width, height, lang) {
     // The finance overview's owner balances card is 608 px in the app's room (RV-P13D-1).
     await open('section=finance');
     await fitsAppRoom(page, `${label} Property finance`);
+    // RV-P13Q16-2: a finance list shows its count once («النتائج» above it), never again as «المجموع» under it.
+    await open('section=finance&pm-finance-view=owners');
+    const footer = (await page.locator('.standard-data-list:visible').first().innerText()).replace(/\s+/g, ' ');
+    check(await page.locator('.standard-list-controls__count:visible').count() >= 1, `${label}: the owners list has no «النتائج» count`);
+    check(!footer.includes(ar ? 'المجموع' : 'Total:'), `${label}: the owners list repeats its count as «المجموع» (RV-P13Q16-2)`);
     // UI-P13R8-1: this preview's lease has no promises, so measure a lease that has an open promise and dispute.
     await page.goto(`${origin}/design-standard-property-preview.html?screen=rent&lang=${lang}&pm-rent-x-lease=rent-lease-1`, { waitUntil: 'networkidle' });
     await page.locator('.standard-task-page__kind').getByText(ar ? 'تحصيل العقد' : 'Lease collections', { exact: true }).waitFor();

@@ -267,6 +267,64 @@ await check('no path records a move-in while another tenant is still in the unit
   await db.exec(`set session_replication_role = origin`);
 });
 
+await check('while another tenant is in: options name the lease; the inspection and keys are refused, starting is not (BW-MI-3/4)', async () => {
+  await ejar(S.l5, 5);
+  await db.exec(`set session_replication_role = replica`);
+  const was = await scalar(`select pm_unit_id from app_pm_leases where id = $1`, [S.l1]);
+  await db.query(`update app_pm_leases set pm_unit_id = $2 where id = $1`, [S.l1, S.u5]);
+  await db.exec(`set session_replication_role = origin`);
+  const o = await call(U.boss, 'app_pm_move_in_options', S.l5);
+  assert.equal(o.lease.unit_occupied, true); assert.equal(o.lease.occupied_by.number, 'L-IN-01'); assert.equal(o.lease.occupied_by.tenant, 'Tenant In 1');
+  assert.equal(o.lease.occupied_by.id, S.l1);
+  assert.equal(await refusal(U.boss, 'app_pm_move_in', { lease_id: S.l5, request_key: 'mi-5a', start: {}, inspection: await inspection() }), 'unit_occupied');
+  assert.equal(await inspections(S.l5), 0); assert.equal((await leaseRow(S.l5)).status, 'approved');
+  const res = await call(U.boss, 'app_pm_move_in', { lease_id: S.l5, request_key: 'mi-5b', start: {} });
+  assert.equal(res.status, 'active'); assert.equal(res.next, 'inspection');
+  // A save that stopped before the keys reads as part of the move-in in the history (RV-MI-2).
+  assert.equal(await history(S.l5, 'move_in_task_part'), 1); assert.equal(await history(S.l5, 'move_in_task'), 0);
+  await db.exec(`set session_replication_role = replica`);
+  await db.query(`update app_pm_leases set pm_unit_id = $2 where id = $1`, [S.l1, was]);
+  await db.exec(`set session_replication_role = origin`);
+});
+
+await check('the inspector counts the keys; the keys step only confirms the handover (BW-MI-5)', async () => {
+  let res = await call(U.boss, 'app_pm_move_in', { lease_id: S.l5, request_key: 'mi-5c', inspection: { ...(await inspection()), keys_count: 4 } });
+  assert.equal(res.next, 'keys');
+  res = await call(U.boss, 'app_pm_move_in', { lease_id: S.l5, request_key: 'mi-5d', keys: { handed: true } });
+  assert.equal(res.next, null);
+  assert.equal(await scalar(`select keys_count from app_pm_inspections where id = $1`, [res.inspection_id]), 4);
+});
+
+await check('a renewal for the same tenant moves in without a move-out; the earlier lease\'s stay ends, said by the system (BW-MI-1, RV-MI-1)', async () => {
+  // L-IN-02's tenant is in on unit 2; that lease ends and a new one for the same tenant follows.
+  await db.query(`update app_pm_leases set status = 'ended', ended_on = $2 where id = $1`, [S.l2, day(0)]);
+  const renew = await lease(S.u2, S.t2, 'L-IN-02R', 62000, day(1), day(365));
+  assert.equal(renew.status, 'approved', JSON.stringify(renew));
+  await ejar(renew.id, 7);
+  const o = await call(U.boss, 'app_pm_move_in_options', renew.id);
+  assert.equal(o.lease.unit_occupied, false); assert.equal(o.lease.occupied_by, null); assert.equal(o.lease.continues.number, 'L-IN-02');
+  const res = await call(U.boss, 'app_pm_move_in', { lease_id: renew.id, request_key: 'mi-r', start: {}, inspection: await inspection(), keys: { handed: true } });
+  assert.equal(res.next, null); assert.ok(res.moved_in_at);
+  const old = (await q(`select moved_out_at, keys_returned from app_pm_leases where id = $1`, [S.l2]))[0];
+  assert.ok(old.moved_out_at, 'the earlier stay ended'); assert.equal(old.keys_returned, false);
+  const log = (await q(`select source, details from app_pm_log where entity = 'lease' and entity_id = $1 and action = 'continued_by_renewal'`, [S.l2]))[0];
+  assert.equal(log.source, 'system'); assert.equal(log.details.renewal_number, 'L-IN-02R');
+  assert.deepEqual(await unitRow(S.u2), { occupancy: 'occupied', keys_with: 'tenant' });
+  // Another tenant's ended lease still in does block.
+});
+
+await check('the import preview shows a running lease onto an occupied unit as a row error naming the lease (BW-MI-2)', async () => {
+  const ws_ = await ws('property');
+  await db.query(`insert into app_pm_source_keys(workspace_id, source, key, entity, entity_id) values ($1, 'import', 'mi-row-1', 'unit', $2)`, [ws_, S.u1]);
+  await db.query(`insert into app_pm_source_keys(workspace_id, source, key, entity, entity_id) values ($1, 'import', 'mi-row-2', 'unit', $2)`, [ws_, S.u6]);
+  const row = (key, name, phone) => sqlAs(U.boss, `select app_private.pm_import_row($1::jsonb, 1, '{}'::jsonb) as v`, [{ key, unit_label: 'X', tenant_name: name, tenant_phone: phone,
+    lease_start: day(-10), lease_end: day(300), annual_rent: '50000', payment_cycle: 'annual' }]).then((r) => r[0].v);
+  const busy = await row('mi-row-1', 'Someone Else', '0544899999');
+  assert.ok(busy.errors.includes('unit_occupied'), JSON.stringify(busy)); assert.equal(busy.unit.occupied_by, 'L-IN-01');
+  const free = await row('mi-row-2', 'Someone Else', '0544899999');
+  assert.ok(!free.errors.includes('unit_occupied'), JSON.stringify(free));
+});
+
 await check('money is hidden without the rent view; the read works while rent is off', async () => {
   const o = await without('manager', 'pm.rent.view', () => call(U.boss, 'app_pm_move_in_options', S.l5));
   assert.equal(o.money.due_now, undefined); assert.equal(o.can.collect, false);

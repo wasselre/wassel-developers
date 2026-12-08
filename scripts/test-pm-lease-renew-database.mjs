@@ -61,6 +61,7 @@ await load('_pm_asking_rent_vs_approval.sql');
 await load('_pm_move_out_one_task.sql');
 await load('_pm_move_in_one_task.sql');
 await load('_pm_lease_renew.sql');
+await load('_pm_early_end_dues.sql');
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];

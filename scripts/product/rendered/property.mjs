@@ -536,7 +536,12 @@ async function checkForms(page, origin, width) {
   };
   await open(page, origin, width, '?add=building');
   await ready(page);
-  await buildingAlone('برج تجريبي');
+  // Required: with no building name, the save says what is missing and sends nothing.
+  await buildingAlone('');
+  await page.locator('button[data-tone="main"]:visible').click();
+  await page.getByText('اكتب اسم المبنى بالعربية أو الإنجليزية.').first().waitFor({ state: 'visible' });
+  if ((await page.evaluate(() => window.propertyBuildingsCalls ?? [])).some((c) => c.name === 'buildingSetup')) throw new Error(`${label}: a building with no name was sent`);
+  await page.getByRole('textbox', { name: 'الاسم بالعربية' }).fill('برج تجريبي');
   await page.locator('button[data-tone="main"]:visible').click();
   await page.getByText('مبنى لا يمكنك فتحه').waitFor({ state: 'visible' });
   await page.getByRole('textbox', { name: /^إن كان جديداً فعلاً/ }).fill('مبنى آخر');

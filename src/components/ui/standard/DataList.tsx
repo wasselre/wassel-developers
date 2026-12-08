@@ -421,7 +421,9 @@ export function DataList<T extends DataRow>({
                     {numberColumn && <span className="standard-data-list__card-number">{renderValue(row, numberColumn)}</span>}
                   </span>
                 )}
-                {(chipColumn || late || factColumns.length > 0) && (
+                {/* The second line only when it shows something: a lateness read aloud alone (no tag, no facts, its
+                    words hidden) stays for the open button's description without an empty line (RV-PC-2). */}
+                {chipColumn || (late && lateReasonLine) || factColumns.length > 0 ? (
                   <span className="standard-data-list__card-line">
                     {chipColumn && <span id={ids(index).chip} className="standard-data-list__card-chip">{renderValue(row, chipColumn)}</span>}
                     {late && <span id={ids(index).late} className={lateClass}>{late}</span>}
@@ -436,7 +438,7 @@ export function DataList<T extends DataRow>({
                       </span>
                     )}
                   </span>
-                )}
+                ) : late && <span id={ids(index).late} className={lateClass}>{late}</span>}
                 {openCue && opens(row) && cue}
               </>, describedBy(index, late, row))}
               {renderActions(row, 'standard-data-list__card-actions')}

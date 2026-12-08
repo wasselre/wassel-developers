@@ -88,25 +88,31 @@
 .standard-data-list__card-head {
   display: flex;
   min-width: 0;
-  align-items: flex-start;
+  flex-wrap: wrap;
+  align-items: baseline;
   justify-content: space-between;
-  gap: var(--standard-space-12);
+  gap: var(--standard-space-4) var(--standard-space-12);
 }
 
+/*
+ * The name keeps at least 12rem of its line (UI-PC-1): a key value too long to sit beside it (an amount with a «paid
+ * of» line) moves under it instead of squeezing the name until a unit code splits.
+ */
 .standard-data-list__card-title {
   min-width: 0;
-  flex: 1 1 auto;
+  flex: 1 1 12rem;
   font-size: var(--standard-text-16);
   font-weight: var(--standard-weight-extra-bold);
   line-height: var(--standard-line-interface);
   overflow-wrap: anywhere;
 }
 
-/* The key value at the first line's end, as the table's number column; a long one wraps inside its half. */
+/* The key value at the first line's end, as the table's number column, one step above the name (BW-PC-3). */
 .standard-data-list__card-number {
-  max-width: 50%;
-  flex: 0 0 auto;
-  font-size: var(--standard-text-16);
+  max-width: 100%;
+  flex: 0 1 auto;
+  margin-inline-start: auto;
+  font-size: var(--standard-text-18);
   font-weight: var(--standard-weight-extra-bold);
   line-height: var(--standard-line-interface);
   text-align: end;
@@ -415,7 +421,8 @@
   justify-content: center;
   gap: var(--standard-space-4);
   padding: var(--standard-space-8) var(--standard-space-12);
-  border: 1px solid transparent;
+  /* A real button with its outline, never words alone (owner UI rule 8, UI-P13R11-2). */
+  border: 1px solid var(--standard-border-30);
   border-radius: var(--standard-radius-12);
   background: transparent;
   color: var(--standard-earth);
@@ -436,7 +443,6 @@
 }
 
 .standard-data-list__action--next {
-  border-color: var(--standard-border-30);
   background: var(--standard-white);
 }
 

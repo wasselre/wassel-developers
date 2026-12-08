@@ -683,7 +683,7 @@ async function checkMoveIn(page, origin, width, lang) {
   // RV-MI-3: the later «ساري» stage shows «استلام الوحدة» greyed with what it waits for (constant view).
   const laterReceive = page.locator('.standard-stage-strip__step').nth(2).getByRole('button', { name: title, exact: true });
   if ((await laterReceive.count()) !== 1 || !(await laterReceive.isDisabled())) throw new Error(`${label}: a later stage does not show «${title}» greyed (${await laterReceive.count()})`);
-  await page.locator('.standard-stage-strip').getByText(t('Waits for the unit to be received.', 'ينتظر استلام الوحدة.'), { exact: true }).first().waitFor({ timeout: 5000 });
+  await page.locator('.standard-stage-strip').getByText(t('Received at the stage above.', 'يُستلم من المرحلة السابقة أعلاه.'), { exact: true }).first().waitFor({ timeout: 5000 });
   const startWord = t('Start the lease', 'بدء العقد');
   if (await page.locator('.standard-stage-strip').getByRole('button', { name: startWord, exact: true }).count()) throw new Error(`${label}: the single-step start is still on the stages`);
   await checkBasics(page, `${label}-lease`, width, 1);

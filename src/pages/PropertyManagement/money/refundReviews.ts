@@ -47,13 +47,82 @@ export function refundDecisionWaits(decision: string, note: string): Words | und
   return undefined;
 }
 
+/** A typed refund amount ("1,234.50", Arabic digits) as a number with at most two decimals, or null. */
+export function refundAmount(raw: string): number | null {
+  const text = String(raw ?? '').replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660)).replace(/\u066b/g, '.').replace(/[,\u066c\s]/g, '');
+  if (!/^\d+(?:\.\d{1,2})?$/.test(text)) return null;
+  const value = Number(text);
+  return Number.isFinite(value) ? value : null;
+}
+
+const cents = (v: number) => Math.round(v * 100) / 100;
+
+/** app_pm_due_fee_back's answer for the whole paid amount (20261208910000). */
+export interface RefundFeeBack {
+  paid: number;
+  fee: number;
+  vat: number;
+  total: number;
+  rent_vat: number;
+  owners: Array<{ party_id: string; name: string; rent: number; fee: number }>;
+}
+
+/** The fee read typed; null for an answer without the paid amount. */
+export function refundFeeBack(data: Row | null | undefined): RefundFeeBack | null {
+  if (!data || typeof data !== 'object') return null;
+  const n = (v: unknown) => Number(v ?? 0) || 0;
+  return {
+    paid: n(data.paid), fee: n(data.fee), vat: n(data.vat), total: n(data.total), rent_vat: n(data.rent_vat),
+    owners: ((Array.isArray(data.owners) ? data.owners : []) as Row[]).filter((o) => o && typeof o === 'object')
+      .map((o) => ({ party_id: String(o.party_id ?? ''), name: String(o.name ?? ''), rent: n(o.rent), fee: n(o.fee) })),
+  };
+}
+
+/** What «refunded» does for `amount` of the `paid` money: the read is for all of it, a part refund takes its share
+ * (amount / paid), as the database does. */
+export function refundPreview(back: RefundFeeBack, amount: number, paid: number) {
+  const share = paid > 0 ? Math.min(Math.max(amount, 0), paid) / paid : 0;
+  const owners = back.owners.map((o) => ({ ...o, rent: cents(o.rent * share), fee: cents(o.fee * share) }))
+    .filter((o) => o.rent > 0 || o.fee > 0);
+  const feeVat = cents(back.vat * share), rentVat = cents(back.rent_vat * share);
+  return { owners, fee: cents(back.total * share), vat: cents(feeVat + rentVat), kept: cents(paid - amount), creditNote: feeVat > 0 || rentVat > 0 };
+}
+
+/** The decision's answer for «refunded»: what was refunded and the fee returned to each owner, with its VAT. */
+export function refundRecorded(data: unknown): { refunded: number; vat: number; owners: Array<{ name: string; amount: number }> } | null {
+  const d = data as Row | null;
+  if (!d || typeof d !== 'object' || d.decision !== 'refunded') return null;
+  const back = (d.fee_returned ?? {}) as Row;
+  return {
+    refunded: Number(d.refunded ?? 0) || 0,
+    vat: Number(back.vat ?? 0) || 0,
+    owners: ((Array.isArray(back.owners) ? back.owners : []) as Row[]).map((o) => ({ name: String(o.name ?? ''), amount: Number(o.amount ?? 0) || 0 })).filter((o) => o.amount > 0),
+  };
+}
+
+/** Why «refunded» cannot be saved yet, or undefined: an amount over 0 and at most what was paid, the day (not after today),
+ * the transfer reference, and the credit note when VAT goes back. */
+export function refundedWaits(f: { amount: string; paid: number; paidOn: string; today: string; reference: string; creditNeeded: boolean; creditNote: string }): Words | undefined {
+  const amount = refundAmount(f.amount);
+  if (amount === null || amount <= 0 || amount > f.paid) return ['اكتب مبلغ الرد: أكبر من صفر ولا يزيد على المدفوع.', 'Write the refund: more than 0 and no more than what was paid.'];
+  if (!f.paidOn || f.paidOn > f.today) return ['اختر يوم الرد للمستأجر، ولا يكون بعد اليوم.', 'Choose the day the tenant was paid back, not after today.'];
+  if (!f.reference.trim()) return ['اكتب مرجع تحويل الرد.', 'Write the refund transfer’s reference.'];
+  if (f.creditNeeded && !f.creditNote.trim()) return ['اكتب رقم الإشعار الدائن.', 'Write the credit note number.'];
+  return undefined;
+}
+
+/** The database's refusal code ("credit_note_required: …" → "credit_note_required"). */
+export function refundCode(reason: unknown): string {
+  const raw = reason instanceof Error ? reason.message : String(reason ?? '');
+  return raw.split(':')[0]?.trim() ?? '';
+}
+
 /** Who decides, for a person without pm.finance.manage (W7, said once). */
 export const REFUND_WHO: Words = ['يقرّر الاسترداد صاحب صلاحية «إدارة المالية».', 'Someone with the “Manage finance” permission decides refunds.'];
 
 /** The database's refusals of a decision, in plain words; undefined for one the shared words already cover. */
 export function refundRefusal(reason: unknown): Words | undefined {
-  const raw = reason instanceof Error ? reason.message : String(reason ?? ''), code = raw.split(':')[0]?.trim() ?? '';
-  switch (code) {
+  switch (refundCode(reason)) {
     case 'refund_decided': return ['قُرّر هذا الاسترداد من قبل بقرار آخر. حدّث القائمة.', 'This refund was already decided another way. Refresh the list.'];
     case 'refund_not_flagged': return ['لم يعد هذا الاستحقاق بانتظار مراجعة الاسترداد. حدّث القائمة.', 'This due is no longer waiting for a refund review. Refresh the list.'];
     case 'reason_required': return ['اكتب ملاحظة القرار.', 'Write a note for the decision.'];

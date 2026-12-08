@@ -84,6 +84,44 @@ async function ticksApart(page, label) {
   check(overlaps.length === 0, `${label}: month labels overlap in ${[...new Set(overlaps)].join(', ')}`);
 }
 
+/** Key-figure labels and hints are whole, never cut with an ellipsis (UI-DB-1). */
+async function figuresWhole(page, label) {
+  const cut = await page.locator('.pm-dashboard .standard-key-figure__label, .pm-dashboard .standard-key-figure__hint').evaluateAll((nodes) =>
+    nodes.filter((node) => node.scrollWidth > node.clientWidth + 1).map((node) => node.textContent.trim()));
+  check(cut.length === 0, `${label}: key-figure text cut: ${cut.join(' | ')}`);
+}
+/** Cards fill their rows: a row holds two cards or one full-width card, never one half card beside a hole (UI-DB-2). */
+async function noHoles(page, label) {
+  const holes = await page.evaluate(() => {
+    const grid = document.querySelector('.pm-dashboard__grid');
+    if (!grid) return [];
+    const width = grid.getBoundingClientRect().width;
+    const rows = new Map();
+    for (const node of grid.querySelectorAll(':scope > section.pm-standard__card')) {
+      const box = node.getBoundingClientRect();
+      const top = Math.round(box.top);
+      rows.set(top, [...(rows.get(top) ?? []), { title: node.querySelector('h2')?.textContent ?? '?', width: box.width }]);
+    }
+    return [...rows.values()].filter((row) => row.length === 1 && row[0].width < width - 2).map((row) => row[0].title);
+  });
+  check(holes.length === 0, `${label}: half cards beside a hole: ${holes.join(', ')}`);
+}
+/** Every column and line chart shows a period's values without a hover, and the arrow keys pick another (UI-DB-3). */
+async function readouts(page, label, ar) {
+  const missing = await page.locator('.pm-dashboard figure.standard-chart--columns, .pm-dashboard figure.standard-chart--line').evaluateAll((nodes) =>
+    nodes.filter((node) => { const line = node.querySelector('.standard-chart__readout'); return !line || !line.textContent.trim() || line.getBoundingClientRect().height === 0; }).map((node) => node.getAttribute('aria-label')));
+  check(missing.length === 0, `${label}: charts with no readout: ${missing.join(', ')}`);
+  const plot = page.locator('.pm-dashboard .standard-chart__plot[role="slider"]').first();
+  const before = { now: await plot.getAttribute('aria-valuenow'), max: await plot.getAttribute('aria-valuemax'), text: await plot.getAttribute('aria-valuetext') };
+  check(before.now === before.max, `${label}: the readout does not start on the latest period (${before.now} of ${before.max})`);
+  await plot.focus();
+  await page.keyboard.press(ar ? 'ArrowRight' : 'ArrowLeft');
+  const after = { now: await plot.getAttribute('aria-valuenow'), text: await plot.getAttribute('aria-valuetext') };
+  const shown = await plot.evaluate((node) => node.closest('figure').querySelector('.standard-chart__readout').textContent.trim());
+  check(Number(after.now) === Number(before.now) - 1 && after.text !== before.text, `${label}: the earlier-period key did not move the readout (${JSON.stringify(after)})`);
+  check(shown === after.text, `${label}: the readout line «${shown}» differs from what a screen reader hears «${after.text}»`);
+}
+
 async function run(browser, origin, width, height, lang) {
   const ar = lang === 'ar';
   const phone = width < 768;
@@ -106,24 +144,28 @@ async function run(browser, origin, width, height, lang) {
   check(await figures.count() === 4, `${label}: expected four key figures, found ${await figures.count()}`);
   const perRow = await firstRow(figures);
   check(perRow === (phone ? 2 : 4), `${label}: key figures ${perRow} to a row, expected ${phone ? 2 : 4}`);
-  for (const [name, place] of [[t('نسبة الإشغال', 'Occupancy'), 'properties'], [t('عقود سارية', 'Active leases'), 'leasing'], [t('تحصيل الشهر', 'Collected this month'), 'rent'], [t('صيانة مفتوحة', 'Open repairs'), 'maintenance']]) {
+  for (const [name, place] of [[t('نسبة الإشغال', 'Occupancy'), 'properties'], [t('عقود سارية', 'Active leases'), 'leasing'], [t('تحصيل الشهر', 'Month collected'), 'rent'], [t('صيانة مفتوحة', 'Open repairs'), 'maintenance']]) {
     const box = figures.filter({ hasText: name }).first();
     check(await box.count() === 1, `${label}: no «${name}» figure`);
     const href = await box.evaluate((node) => node.closest('a')?.getAttribute('href') ?? node.querySelector('a')?.getAttribute('href') ?? node.getAttribute('href'));
     check(href === `/property-management/${place}`, `${label}: «${name}» opens ${href}, expected ${place}`);
   }
-  const titles = [t('المحفظة', 'Portfolio'), t('الشواغر حسب المبنى', 'Vacancy by building'), t('التأجير', 'Leasing'), t('عقود جديدة شهرياً', 'New leases per month'),
+  const titles = [t('المحفظة', 'Portfolio'), t('التأجير', 'Leasing'), t('عقود جديدة شهرياً', 'New leases per month'),
     t('التحصيل الشهري', 'Collections by month'), t('أعلى المتأخرين', 'Most late tenants'), t('الإيجار المتأخر حسب العمر', 'Late rent by age'), t('أموال الملاك', 'Owner money'),
     t('الصيانة المفتوحة', 'Open repairs'), t('الإنفاق على الصيانة', 'Repair spend'), t('الاتفاقيات والأوراق', 'Agreements and papers')];
   for (const title of titles) check(await card(title).count() === 1, `${label}: no «${title}» card`);
+  await figuresWhole(page, label);
+  if (!phone) await noHoles(page, label);
+  await readouts(page, label, ar);
   const charts = page.locator('.pm-dashboard figure.standard-chart');
   const chartCount = await charts.count();
   check(chartCount >= 12, `${label}: only ${chartCount} charts`);
   const unnamed = await charts.evaluateAll((nodes) => nodes.filter((node) => !node.getAttribute('aria-label') || !node.querySelector('.standard-visually-hidden table')).length);
   check(unnamed === 0, `${label}: ${unnamed} charts without a name or a screen-reader table`);
   const cards = page.locator('.pm-dashboard__grid > section.pm-standard__card');
-  const cardsPerRow = await firstRow(cards);
-  check(cardsPerRow === (phone ? 1 : 2), `${label}: cards ${cardsPerRow} to a row, expected ${phone ? 1 : 2}`);
+  const tops = await cards.evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().top)));
+  const cardsPerRow = Math.max(...[...new Set(tops)].map((top) => tops.filter((value) => value === top).length));
+  check(cardsPerRow === (phone ? 1 : 2), `${label}: at most ${cardsPerRow} cards to a row, expected ${phone ? 1 : 2}`);
   check(!(await page.getByText(t('متوقفة حتى يعتمد المحاسب القواعد.', 'until the accountant approves the rules'), { exact: false }).isVisible()), `${label}: the rent-off line shows while rent is on`);
   await ticksApart(page, label);
   await noSidewaysScroll(page, label);
@@ -141,10 +183,19 @@ async function run(browser, origin, width, height, lang) {
   const building = page.locator('[data-picker-trigger]', { has: page.locator('.standard-picker-trigger__label', { hasText: t('المبنى', 'Building') }) }).first();
   await building.click();
   await page.getByRole('option', { name: t('برج النخيل', 'Palm Tower') }).first().click();
+  await page.waitForFunction(() => window.pmDashboardCalls.at(-1)?.building === 'b1', null, { timeout: 5000 }).catch(() => undefined);
   await settle(page, label);
   const last = (await calls()).at(-1);
   check(last?.building === 'b1' && last?.months === 3, `${label}: the building filter read ${JSON.stringify(last)}`);
   check(await page.locator('.pm-dashboard__filters').isVisible(), `${label}: the filters went away with a building chosen`);
+  const scopeLine = page.locator('.pm-dashboard__quiet', { hasText: t('أموال الملاك تُحسب لكل مالك', 'Owner money is kept per owner') });
+  check(await scopeLine.first().waitFor({ timeout: 5000 }).then(() => true, () => false), `${label}: owner money does not say it is the owners' whole totals under a building filter`);
+  // The period and the building stay in the address, so a refresh keeps them.
+  const address = new URL(page.url());
+  check(address.searchParams.get('period') === '3' && address.searchParams.get('building') === 'b1', `${label}: the address does not keep the filters (${address.search})`);
+  await page.reload(); await page.waitForLoadState('networkidle'); await settle(page, label);
+  const kept = (await calls()).at(-1);
+  check(kept?.building === 'b1' && kept?.months === 3, `${label}: a refresh lost the filters ${JSON.stringify(kept)}`);
 
   // A section the database leaves out is hidden, never shown as zero.
   await open('only=portfolio,maintenance');
@@ -153,12 +204,13 @@ async function run(browser, origin, width, height, lang) {
     check(await card(gone).count() === 0, `${label}: «${gone}» shows without its key`);
   }
   check(await card(t('الإنفاق على الصيانة', 'Repair spend')).count() === 0, `${label}: repair spend shows without Finance`);
+  if (!phone) await noHoles(page, `${label} two sections`);
 
   // Rent off: the money sections say so instead of zeros.
   await open('rent=off');
   check(await page.getByText(t('متوقفة حتى يعتمد المحاسب القواعد.', 'until the accountant approves the rules'), { exact: false }).first().isVisible(), `${label}: rent off has no stopped line`);
   check(await card(t('التحصيل الشهري', 'Collections by month')).count() === 0, `${label}: collections charts show while rent is off`);
-  check(await figures.filter({ hasText: t('تحصيل الشهر', 'Collected this month') }).count() === 0, `${label}: the collection figure shows while rent is off`);
+  check(await figures.filter({ hasText: t('تحصيل الشهر', 'Month collected') }).count() === 0, `${label}: the collection figure shows while rent is off`);
 
   // The states.
   await open('only=none');

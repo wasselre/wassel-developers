@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from 'react';
+import { useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { number } from './format';
 import { Num } from './Num';
 import { standardDirection, useStandardLanguage } from './language';
@@ -13,7 +13,8 @@ import './Charts.css';
  *   BarList      ranked horizontal bars (vacancy by building, late rent by age)
  *   StackedBar   one bar split into parts (occupied / vacant / unknown)
  * Every chart is a <figure> named by `label`. The drawing is hidden from screen readers and the same numbers are given
- * as a table they read (A2), so nothing is only in a colour or a hover. Time runs in the reading direction: right to
+ * as a table they read (A2), so nothing is only in a colour or a hover. Columns and lines also show one period's
+ * values in a line above the drawing (the latest by default); a tap, a hover or the arrow keys pick another period. Time runs in the reading direction: right to
  * left in Arabic (A3). Units go in the label («المحصّل (ريال)», P13.S3.3), never after each value.
  */
 export type ChartTone = 'earth' | 'sand' | 'success' | 'danger' | 'quiet' | 'shade';
@@ -52,6 +53,32 @@ function DataTable({ label, head, rows }: { label: string; head: readonly string
   </table></div>;
 }
 
+/** Which period the readout line shows: the latest until the person taps, hovers or moves with the arrow keys. */
+function useReadout(count: number, rtl: boolean) {
+  const [picked, setPicked] = useState<number | null>(null);
+  const index = picked === null || picked >= count ? count - 1 : picked;
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    // Time runs in the reading direction, so the later period is to the left in Arabic.
+    const later = rtl ? 'ArrowLeft' : 'ArrowRight', earlier = rtl ? 'ArrowRight' : 'ArrowLeft';
+    const next = event.key === later || event.key === 'ArrowUp' ? index + 1 : event.key === earlier || event.key === 'ArrowDown' ? index - 1
+      : event.key === 'Home' ? 0 : event.key === 'End' ? count - 1 : null;
+    if (next === null) return;
+    event.preventDefault();
+    setPicked(Math.min(Math.max(next, 0), count - 1));
+  };
+  return { index, pick: setPicked, onKeyDown };
+}
+
+/** The plot as a keyboard stop: a slider over the periods whose value is the readout, so a screen reader hears the
+ * same line a sighted person reads. The drawing inside stays hidden from screen readers. */
+function plotProps(label: string, count: number, index: number, text: string, onKeyDown: (event: KeyboardEvent<HTMLElement>) => void) {
+  return count > 0 ? { tabIndex: 0, role: 'slider', 'aria-label': label, 'aria-valuemin': 1, 'aria-valuemax': count, 'aria-valuenow': index + 1, 'aria-valuetext': text, onKeyDown } as const : {};
+}
+
+function Readout({ text }: { text: ReactNode }) {
+  return <p className="standard-chart__readout" aria-hidden="true">{text}</p>;
+}
+
 /** A round top for the scale: 1, 2, 2.5 or 5 times a power of ten, at least the largest value. */
 export function chartScaleTop(largest: number): number {
   if (!Number.isFinite(largest) || largest <= 0) return 1;
@@ -79,22 +106,26 @@ export function ColumnChart({ label, categories, series, values, format = plain,
   const totals = categories.map((category) => series.reduce((sum, item) => sum + Math.max(0, values[category.key]?.[item.key] ?? 0), 0));
   const top = chartScaleTop(Math.max(0, ...totals));
   const style = { '--standard-chart-height': `${height}px` } as CSSProperties;
-  return <figure className="standard-chart standard-chart--columns" aria-label={label} dir={standardDirection(language)}>
+  const rtl = standardDirection(language) === 'rtl';
+  const readout = useReadout(categories.length, rtl);
+  const describe = (category: ChartCategory) => `${category.fullLabel ?? category.label}: ${series.map((item) => `${series.length > 1 ? item.label + ' ' : ''}${format(values[category.key]?.[item.key] ?? 0)}`).join(' · ')}`;
+  const current = categories[readout.index];
+  return <figure className="standard-chart standard-chart--columns" aria-label={label} dir={rtl ? 'rtl' : 'ltr'}>
     <Caption label={label} help={help} />
-    <div className="standard-chart__plot" style={style} aria-hidden="true">
-      <span className="standard-chart__scale standard-chart__scale--top"><Num>{format(top)}</Num></span>
-      <span className="standard-chart__scale standard-chart__scale--zero"><Num>0</Num></span>
+    {current && <Readout text={<Num>{describe(current)}</Num>} />}
+    <div className="standard-chart__plot" style={style} {...plotProps(label, categories.length, readout.index, current ? describe(current) : '', readout.onKeyDown)}>
+      <span className="standard-chart__scale standard-chart__scale--top" aria-hidden="true"><Num>{format(top)}</Num></span>
       <div className="standard-chart__columns" data-count={categories.length}>
         {categories.map((category, index) => {
-          const title = `${category.fullLabel ?? category.label}: ${series.map((item) => `${series.length > 1 ? item.label + ' ' : ''}${format(values[category.key]?.[item.key] ?? 0)}`).join(' · ')}`;
           return <div key={category.key} className="standard-chart__column">
-            <div className="standard-chart__stack" title={title}>
+            <div className="standard-chart__stack" aria-hidden="true" data-selected={index === readout.index ? '' : undefined}
+              onPointerEnter={() => readout.pick(index)} onClick={() => readout.pick(index)}>
               {series.map((item) => {
                 const value = Math.max(0, values[category.key]?.[item.key] ?? 0);
                 return value > 0 ? <span key={item.key} className="standard-chart__segment" data-tone={item.tone} style={{ height: `${(value / top) * 100}%` }} /> : null;
               })}
             </div>
-            <span className="standard-chart__tick" data-index={index}>{category.label}</span>
+            <span className="standard-chart__tick" data-index={index} aria-hidden="true">{category.label}</span>
           </div>;
         })}
       </div>
@@ -138,20 +169,26 @@ export function LineChart({ label, points, format = plain, max, tone = 'earth', 
     runs[runs.length - 1]!.push({ index, value: point.value });
   });
   const style = { '--standard-chart-height': `${height}px` } as CSSProperties;
+  const readout = useReadout(points.length, rtl);
+  const current = points[readout.index];
+  const describe = (point: LinePoint) => `${point.fullLabel ?? point.label}: ${point.value === null || !Number.isFinite(point.value) ? '—' : format(point.value)}`;
   return <figure className="standard-chart standard-chart--line" aria-label={label} dir={rtl ? 'rtl' : 'ltr'}>
     <Caption label={label} help={help} />
-    <div className="standard-chart__plot" style={style} aria-hidden="true">
-      <span className="standard-chart__scale standard-chart__scale--top"><Num>{format(top)}</Num></span>
-      <span className="standard-chart__scale standard-chart__scale--zero"><Num>0</Num></span>
-      <div className="standard-chart__area">
+    {current && <Readout text={<Num>{describe(current)}</Num>} />}
+    <div className="standard-chart__plot" style={style} {...plotProps(label, points.length, readout.index, current ? describe(current) : '', readout.onKeyDown)}>
+      <span className="standard-chart__scale standard-chart__scale--top" aria-hidden="true"><Num>{format(top)}</Num></span>
+      <div className="standard-chart__area" aria-hidden="true">
         <svg className="standard-chart__svg" viewBox="0 0 100 100" preserveAspectRatio="none" focusable="false">
           {runs.filter((run) => run.length > 1).map((run, index) => <polyline key={index} data-tone={tone} points={run.map((point) => `${x(point.index)},${y(point.value)}`).join(' ')} />)}
         </svg>
         {points.map((point, index) => point.value === null || !Number.isFinite(point.value) ? null
-          : <span key={point.key} className="standard-chart__dot" data-tone={tone} title={`${point.fullLabel ?? point.label}: ${format(point.value)}`}
+          : <span key={point.key} className="standard-chart__dot" data-tone={tone} data-selected={index === readout.index ? '' : undefined}
             style={{ insetInlineStart: `${((index + 0.5) / count) * 100}%`, top: `${y(point.value)}%` }} />)}
       </div>
-      <div className="standard-chart__columns standard-chart__columns--ticks" data-count={points.length}>
+      <div className="standard-chart__hit" aria-hidden="true">
+        {points.map((point, index) => <span key={point.key} data-selected={index === readout.index ? '' : undefined} onPointerEnter={() => readout.pick(index)} onClick={() => readout.pick(index)} />)}
+      </div>
+      <div className="standard-chart__columns standard-chart__columns--ticks" data-count={points.length} aria-hidden="true">
         {points.map((point, index) => <div key={point.key} className="standard-chart__column"><span className="standard-chart__tick" data-index={index}>{point.label}</span></div>)}
       </div>
     </div>

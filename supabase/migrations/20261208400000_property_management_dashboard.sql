@@ -120,13 +120,19 @@ BEGIN
       WITH le AS (SELECT l.* FROM public.app_pm_leases l
                    WHERE l.workspace_id = ws AND app_private.pm_lease_visible(l)
                      AND (NOT filtered OR l.pm_unit_id IN (SELECT f.id FROM app_private.pm_dashboard_units(p_building, p_owner) f))),
-      started AS (SELECT le.* FROM le WHERE le.status IN ('approved', 'active', 'ended', 'terminated') AND le.starts_on >= m0 AND le.starts_on < m2)
+      started AS (SELECT le.* FROM le WHERE le.status IN ('approved', 'active', 'ended', 'terminated') AND le.starts_on >= m0 AND le.starts_on < m2),
+      -- Active leases still waiting on what comes next: one whose next lease for the same tenant on the same unit is
+      -- already approved or active is renewed, so it is not ending work.
+      ending AS (SELECT le.* FROM le WHERE le.status = 'active' AND le.ends_on IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.app_pm_leases nx
+                  WHERE nx.pm_unit_id = le.pm_unit_id AND nx.id <> le.id AND nx.status IN ('approved', 'active') AND nx.starts_on > le.starts_on
+                    AND app_private.pm_tenant_of(nx.id) = app_private.pm_tenant_of(le.id)))
       SELECT jsonb_build_object(
         'active', (SELECT count(*) FROM le WHERE status = 'active'),
         'expiring', jsonb_build_object(
-          'd30', (SELECT count(*) FROM le WHERE status = 'active' AND ends_on BETWEEN t AND t + 30),
-          'd60', (SELECT count(*) FROM le WHERE status = 'active' AND ends_on BETWEEN t AND t + 60),
-          'd90', (SELECT count(*) FROM le WHERE status = 'active' AND ends_on BETWEEN t AND t + 90)),
+          'past', (SELECT count(*) FROM ending WHERE ends_on < t),
+          'd30', (SELECT count(*) FROM ending WHERE ends_on BETWEEN t AND t + 30),
+          'd60', (SELECT count(*) FROM ending WHERE ends_on BETWEEN t AND t + 60),
+          'd90', (SELECT count(*) FROM ending WHERE ends_on BETWEEN t AND t + 90)),
         -- A renewal: a lease starting in the period on a unit where the same tenant had an earlier lease.
         'renewals', (SELECT count(*) FROM started s WHERE EXISTS (SELECT 1 FROM public.app_pm_leases p
             WHERE p.pm_unit_id = s.pm_unit_id AND p.id <> s.id AND p.status IN ('active', 'ended', 'terminated') AND p.starts_on < s.starts_on
@@ -169,7 +175,7 @@ BEGIN
           'top_late', coalesce((SELECT jsonb_agg(x.row ORDER BY x.overdue DESC, x.number) FROM (
             SELECT ll.overdue, ll.number, jsonb_build_object('lease_id', ll.id, 'number', ll.number, 'overdue', ll.overdue,
               'since', app_private.pm_rent_late_since(ll.id),
-              'unit', (SELECT jsonb_build_object('id', u.id, 'label', app_private.pm_unit_facts(u)->>'label') FROM public.app_pm_units u WHERE u.id = ll.pm_unit_id),
+              'unit', (SELECT jsonb_build_object('id', u.id, 'label', app_private.pm_unit_facts(u)->>'label', 'building', app_private.pm_dashboard_building(u.building_id)) FROM public.app_pm_units u WHERE u.id = ll.pm_unit_id),
               'tenant', (SELECT jsonb_build_object('id', p.id, 'name', app_private.pm_party_name(p)) FROM public.app_pm_parties p WHERE p.id = app_private.pm_tenant_of(ll.id))) AS row
             FROM lease_late ll ORDER BY ll.overdue DESC, ll.number LIMIT 5) x), '[]'::jsonb))));
     END IF;
@@ -191,7 +197,11 @@ BEGIN
           SELECT DISTINCT o.party_id FROM public.app_pm_ownership o JOIN app_private.pm_dashboard_units(p_building, p_owner) f ON f.id = o.pm_unit_id
            WHERE filtered AND o.effective_from <= t AND (o.effective_to IS NULL OR o.effective_to >= t) AND (p_owner IS NULL OR o.party_id = p_owner)),
         st AS (SELECT s.* FROM public.app_pm_settlements s JOIN ow ON ow.id = s.owner_party_id WHERE s.workspace_id = ws)
+        -- The books keep owner money per owner, not per building: with a filter the figures are those owners' whole
+        -- totals, and the answer says so (scope 'owners') so the screen names it.
         SELECT jsonb_build_object('rent_enabled', true,
+          'scope', CASE WHEN filtered THEN 'owners' ELSE 'all' END,
+          'owners', (SELECT count(*) FROM ow),
           'due_to_owners', coalesce((SELECT sum((app_private.pm_owner_position(ow.id)->>'available')::numeric) FROM ow), 0),
           'paid_by_month', (SELECT jsonb_agg(jsonb_build_object('month', g.mo,
               'amount', (SELECT coalesce(sum(amount), 0) FROM st WHERE status = 'recorded' AND paid_on >= g.mo AND paid_on < (g.mo + interval '1 month')::date),
@@ -249,6 +259,7 @@ BEGIN
       SELECT jsonb_build_object(
         'active', (SELECT count(*) FROM ag),
         'expiring', jsonb_build_object(
+          'past', (SELECT count(*) FROM ag WHERE ends_on < t),
           'd30', (SELECT count(*) FROM ag WHERE ends_on BETWEEN t AND t + 30),
           'd60', (SELECT count(*) FROM ag WHERE ends_on BETWEEN t AND t + 60),
           'd90', (SELECT count(*) FROM ag WHERE ends_on BETWEEN t AND t + 90)),
@@ -257,8 +268,10 @@ BEGIN
         'papers', CASE WHEN app_private.pm_holds('pm.papers.view') THEN jsonb_build_object(
           'agreements_unsigned', (SELECT count(*) FROM ag WHERE signed_file_id IS NULL
              AND NOT EXISTS (SELECT 1 FROM public.app_pm_files pf WHERE pf.entity = 'agreement' AND pf.entity_id = ag.id AND pf.kind = 'contract' AND pf.removed_at IS NULL)),
-          'leases_without_contract', CASE WHEN app_private.pm_holds('pm.leasing.view') THEN (SELECT count(*) FROM ls
-             WHERE NOT EXISTS (SELECT 1 FROM public.app_pm_files pf WHERE pf.entity = 'lease' AND pf.entity_id = ls.id AND pf.kind = 'contract' AND pf.removed_at IS NULL)) END) END)));
+          -- What the app records for a lease: its Ejar contract number, and the papers attached to it (any kind).
+          'leases_without_ejar', CASE WHEN app_private.pm_holds('pm.leasing.view') THEN (SELECT count(*) FROM ls WHERE ls.ejar_number IS NULL) END,
+          'leases_without_paper', CASE WHEN app_private.pm_holds('pm.leasing.view') THEN (SELECT count(*) FROM ls
+             WHERE NOT EXISTS (SELECT 1 FROM public.app_pm_files pf WHERE pf.entity = 'lease' AND pf.entity_id = ls.id AND pf.removed_at IS NULL)) END) END)));
   END IF;
 
   RETURN out;

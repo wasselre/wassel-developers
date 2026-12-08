@@ -17,4 +17,8 @@
 .pm-dashboard__facts dd { margin:0; font-size:var(--standard-text-18); font-weight:var(--standard-weight-bold); color:var(--standard-shade); }
 .pm-dashboard__pair { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--standard-space-16); }
 @container pm-dashboard (min-width: 900px) { .pm-dashboard__pair--wide { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+/* A full-width card's inner two columns line up with the grid's two columns. */
+@container pm-dashboard (min-width: 700px) { .pm-dashboard__pair--half { grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:calc(var(--standard-space-16) * 2 + var(--standard-space-16)); } }
+.pm-dashboard__stack { display:flex; flex-direction:column; gap:var(--standard-space-16); min-width:0; }
+.pm-dashboard__aside { font-size:var(--standard-text-14); font-weight:var(--standard-weight-medium); color:var(--standard-earth); }
 .pm-dashboard__quiet { margin:0; font-size:var(--standard-text-16); color:var(--standard-earth); }

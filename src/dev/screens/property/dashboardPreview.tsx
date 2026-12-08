@@ -53,6 +53,8 @@ const BUILDINGS = [
 ];
 const OWNERS = [{ id: 'o1', name: 'الجوهرة عبدالرحمن الشهري' }, { id: 'o2', name: 'مازن عبدالعزيز السبيعي' }, { id: 'o3', name: 'ريان منصور الخالدي' }];
 
+const B = (id: string) => { const b = BUILDINGS.find((x) => x.id === id)!; return { id: b.id, name_ar: b.name_ar, name_en: b.name_en }; };
+
 function monthsBack(n: number) {
   const out: string[] = [];
   for (let i = n - 1; i >= 0; i -= 1) {
@@ -78,7 +80,7 @@ function fixture({ months, building, owner }: DashboardQuery): Dashboard {
     by_building: empty ? [] : [...shown].sort((a, b) => b.vacant - a.vacant),
   };
   const leasing = {
-    active: zero(scale(72)), expiring: { d30: zero(scale(4)), d60: zero(scale(9)), d90: zero(scale(15)) }, renewals: zero(scale(18)),
+    active: zero(scale(72)), expiring: { past: zero(scale(2)), d30: zero(scale(4)), d60: zero(scale(9)), d90: zero(scale(15)) }, renewals: zero(scale(18)),
     new_by_month: list.map((month, i) => ({ month, count: zero(scale([3, 5, 2, 6, 4, 7, 3, 5, 8, 4, 6, 5][i % 12]!)) })),
     average_annual_rent: empty ? null : 64500, rent_counted: zero(scale(72)),
   };
@@ -90,14 +92,14 @@ function fixture({ months, building, owner }: DashboardQuery): Dashboard {
       { band: '0_30' as const, amount: zero(scale(97006.25)), leases: zero(scale(6)) }, { band: '31_60' as const, amount: zero(scale(55000)), leases: zero(scale(3)) },
       { band: '61_90' as const, amount: zero(scale(50000)), leases: zero(scale(2)) }, { band: '90_plus' as const, amount: zero(scale(406466.67)), leases: zero(scale(7)) }],
     top_late: empty ? [] : [
-      { lease_id: 'l1', number: 'L-1001', overdue: 186050, since: '2026-01-28', unit: { id: 'u1', label: 'مكتب 501' }, tenant: { id: 't1', name: 'الجوهرة عبدالرحمن الشهري' } },
-      { lease_id: 'l2', number: 'L-1002', overdue: 55000, since: '2026-05-27', unit: { id: 'u2', label: 'شقة 402' }, tenant: { id: 't2', name: 'ريان منصور الخالدي' } },
-      { lease_id: 'l3', number: 'L-1003', overdue: 50000, since: '2026-09-15', unit: { id: 'u3', label: 'شقة 501' }, tenant: { id: 't3', name: 'أسماء منصور الرشيد' } },
-      { lease_id: 'l4', number: 'L-1004', overdue: 47006.25, since: '2026-12-02', unit: { id: 'u4', label: 'مكتب 102' }, tenant: { id: 't4', name: 'مازن عبدالعزيز السبيعي' } },
-      { lease_id: 'l5', number: 'L-1005', overdue: 46500, since: '2026-03-19', unit: { id: 'u5', label: 'شقة 501' }, tenant: { id: 't5', name: 'الجوهرة عبدالرحمن الشهري' } }].slice(0, Math.max(1, scale(5))),
+      { lease_id: 'l1', number: 'L-1001', overdue: 186050, since: '2026-01-28', unit: { id: 'u1', label: 'مكتب 501', building: B('b4') }, tenant: { id: 't1', name: 'الجوهرة عبدالرحمن الشهري' } },
+      { lease_id: 'l2', number: 'L-1002', overdue: 55000, since: '2026-05-27', unit: { id: 'u2', label: 'شقة 402', building: B('b2') }, tenant: { id: 't2', name: 'ريان منصور الخالدي' } },
+      { lease_id: 'l3', number: 'L-1003', overdue: 50000, since: '2026-09-15', unit: { id: 'u3', label: 'شقة 501', building: B('b1') }, tenant: { id: 't3', name: 'أسماء منصور الرشيد' } },
+      { lease_id: 'l4', number: 'L-1004', overdue: 47006.25, since: '2026-12-02', unit: { id: 'u4', label: 'مكتب 102', building: B('b4') }, tenant: { id: 't4', name: 'مازن عبدالعزيز السبيعي' } },
+      { lease_id: 'l5', number: 'L-1005', overdue: 46500, since: '2026-03-19', unit: { id: 'u5', label: 'شقة 501', building: B('b2') }, tenant: { id: 't5', name: 'الجوهرة عبدالرحمن الشهري' } }].slice(0, Math.max(1, scale(5))),
   } : { rent_enabled: false as const };
   const ownerMoney = rentOn ? {
-    rent_enabled: true as const, due_to_owners: zero(scale(2669587.72)),
+    rent_enabled: true as const, scope: (building || owner ? 'owners' : 'all') as 'owners' | 'all', owners: building ? 2 : owner ? 1 : OWNERS.length, due_to_owners: zero(scale(2669587.72)),
     paid_by_month: list.map((month, i) => ({ month, amount: zero(scale(i % 4 === 1 ? 0 : 180000 + ((i * 29) % 7) * 21000)), count: zero(scale(3)) })),
     statements_issued: zero(scale(months * 3)), awaiting_approval: { count: zero(scale(3)), amount: zero(scale(84500)) }, awaiting_transfer: { count: zero(scale(2)), amount: zero(scale(41250)) },
   } : { rent_enabled: false as const };
@@ -110,7 +112,8 @@ function fixture({ months, building, owner }: DashboardQuery): Dashboard {
       buildings: empty ? [] : shown.map((b, j) => ({ id: b.id, name_ar: b.name_ar, name_en: b.name_en, amount: 60000 - j * 9000 })),
     } : null,
   };
-  const agreements = { active: zero(scale(14)), expiring: { d30: zero(scale(1)), d60: zero(scale(2)), d90: zero(scale(4)) }, open_ended: zero(scale(3)), papers: { agreements_unsigned: zero(scale(2)), leases_without_contract: zero(scale(9)) } };
+  const agreements = { active: zero(scale(14)), expiring: { past: zero(scale(1)), d30: zero(scale(1)), d60: zero(scale(2)), d90: zero(scale(4)) }, open_ended: zero(scale(3)),
+    papers: { agreements_unsigned: zero(scale(2)), leases_without_ejar: zero(scale(3)), leases_without_paper: zero(scale(9)) } };
   return {
     as_of: `${TODAY}T09:26:00+03:00`, today: TODAY, months, from: list[0]!, rent_enabled: rentOn, filters: { building, owner },
     options: { buildings: BUILDINGS.map(({ id, name_ar, name_en }) => ({ id, name_ar, name_en })), owners: params.get('owners') === 'off' ? null : OWNERS },

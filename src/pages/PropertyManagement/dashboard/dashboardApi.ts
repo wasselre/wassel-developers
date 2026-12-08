@@ -11,7 +11,9 @@ export interface DashboardQuery { months: DashboardMonths; building: string | nu
 
 export interface BuildingName { id: string | null; name_ar: string | null; name_en: string | null }
 export interface MonthCount { month: string; count: number }
-export interface Expiring { d30: number; d60: number; d90: number }
+/** Counts of what ends: already past its end date and still not renewed, and within 30, 60 or 90 days (each band
+ * includes the shorter ones). A lease whose renewal is approved or running is no longer counted. */
+export interface Expiring { past: number; d30: number; d60: number; d90: number }
 /** A money section while rent and owner money are off: the screen says so instead of showing zeros. */
 export interface MoneyOff { rent_enabled: false }
 
@@ -39,7 +41,7 @@ export interface LateRow {
   number: string;
   overdue: number;
   since: string | null;
-  unit: { id: string; label: string } | null;
+  unit: { id: string; label: string; building: BuildingName | null } | null;
   tenant: { id: string; name: string | null } | null;
 }
 
@@ -56,6 +58,10 @@ export interface Collections {
 
 export interface OwnerMoney {
   rent_enabled: true;
+  /** 'owners' under a building or owner filter: the figures are the whole totals of the owners of the filtered units,
+   * since owner money is kept per owner, not per building. */
+  scope: 'all' | 'owners';
+  owners: number;
   due_to_owners: number;
   paid_by_month: { month: string; amount: number; count: number }[];
   statements_issued: number;
@@ -82,7 +88,7 @@ export interface Agreements {
   expiring: Expiring;
   open_ended: number;
   /** Only with the papers key; lease counts also need the leasing key. Papers carry no expiry date in the app. */
-  papers: null | { agreements_unsigned: number; leases_without_contract: number | null };
+  papers: null | { agreements_unsigned: number; leases_without_ejar: number | null; leases_without_paper: number | null };
 }
 
 export interface Dashboard {

@@ -51,6 +51,18 @@ describe('the shared chart set', () => {
     expect(stacked).toContain('25%');
   });
 
+  it('shows the latest period in a readout line and as the slider value a screen reader hears', () => {
+    const html = renderToStaticMarkup(<ColumnChart label="المحصّل (ريال)" categories={months} series={[{ key: 'paid', label: 'محصّل', tone: 'success' }]}
+      values={{ '2026-10': { paid: 60 }, '2026-12': { paid: 90 } }} />);
+    expect(html).toContain('class="standard-chart__readout"');
+    expect(html).toContain('ديسمبر 2026: 90');
+    expect(html).toContain('role="slider"');
+    expect(html).toContain('aria-valuenow="3"');
+    expect(html).toContain('aria-valuetext="ديسمبر 2026: 90"');
+    const line = renderToStaticMarkup(<LineChart label="نسبة" points={[{ key: 'a', label: 'أ', value: 80 }, { key: 'b', label: 'ب', value: null }]} />);
+    expect(line).toContain('aria-valuetext="ب: —"');
+  });
+
   it('runs time left to right in English', () => {
     language.value = 'en';
     const html = renderToStaticMarkup(<ColumnChart label="Due" categories={months} series={[{ key: 'a', label: 'A', tone: 'earth' }]} values={{}} />);

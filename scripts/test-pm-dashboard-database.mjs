@@ -190,14 +190,17 @@ await check('D04 the manager sees every section with the fixture\'s figures', as
   assert.equal(n(d.agreements.open_ended), 1);
   if (userHolds('boss', 'pm.papers.view')) {
     assert.equal(n(d.agreements.papers.agreements_unsigned), 1);
-    assert.equal(n(d.agreements.papers.leases_without_contract), 2);
+    assert.equal(n(d.agreements.papers.leases_without_ejar), 0);
+    assert.equal(n(d.agreements.papers.leases_without_paper), 2);
   } else assert.equal(d.agreements.papers, null, 'no papers key, no paper counts');
   // Giving the role the papers key brings the missing-paper counts.
   await db.query(`insert into app_permission_catalog(key, workspace_kind, scoped, external, label_en, label_ar, sort) values ('pm.papers.view','property',false,false,'Papers','الأوراق',90) on conflict (key) do nothing`);
   await db.query(`insert into app_workspace_role_permissions(role_id, permission_key, scope) select id, 'pm.papers.view', 'all' from app_workspace_roles where workspace_id = $1 and key = 'manager' on conflict do nothing`, [PM]);
   const p = await call(U.boss, 'app_pm_dashboard', 6, null, null);
   assert.equal(n(p.agreements.papers.agreements_unsigned), 1);
-  assert.equal(n(p.agreements.papers.leases_without_contract), 2);
+  assert.equal(n(p.agreements.papers.leases_without_ejar), 0, 'both leases carry their Ejar number');
+  assert.equal(n(p.agreements.papers.leases_without_paper), 2, 'no paper is attached to either lease');
+  assert.equal(d.owner_money.scope, 'all');
   assert.deepEqual(d.options.buildings.map((b) => b.name_en).sort(), ['North Court', 'South Court']);
   assert.deepEqual(d.options.owners.map((o) => o.name), ['Money Owner']);
 });
@@ -236,6 +239,9 @@ await check('D07 the building and owner filters narrow every section; owner filt
   assert.equal(n(d.maintenance.open), 1);
   assert.deepEqual(d.collections.top_late.map((x) => x.number), ['L-902']);
   assert.equal(d.filters.building, S.b2);
+  // Owner money is kept per owner: under a building filter it is those owners' whole totals, and says so.
+  assert.equal(d.owner_money.scope, 'owners');
+  assert.equal(n(d.owner_money.owners), 1);
   const o = await call(U.boss, 'app_pm_dashboard', 12, null, S.owner);
   assert.equal(n(o.portfolio.units), 2);
   assert.equal(n(o.agreements.active), 1);
@@ -246,6 +252,24 @@ await check('D07 the building and owner filters narrow every section; owner filt
     assert.equal(await refusal(U[who], 'app_pm_dashboard', 12, null, S.owner), 'permission_required', who);
     assert.equal((await call(U[who], 'app_pm_dashboard', 12, null, null)).options.owners, null, who);
   }
+});
+
+await check('D09 ending leases: a lease past its end date shows, a renewed one does not', async () => {
+  await db.query('update app_pm_leases set ends_on = $1 where id = $2', [day(-5), S.l1]);
+  let d = await call(U.boss, 'app_pm_dashboard', 12, null, null);
+  assert.equal(n(d.leasing.expiring.past), 1, 'held over past its end');
+  assert.equal(n(d.leasing.expiring.d30), 0);
+  await db.query('update app_pm_leases set ends_on = $1 where id = $2', [day(20), S.l1]);
+  d = await call(U.boss, 'app_pm_dashboard', 12, null, null);
+  assert.equal(n(d.leasing.expiring.past), 0);
+  assert.equal(n(d.leasing.expiring.d30), 1);
+  const next = (await call(U.boss, 'app_pm_leasing_action', 'lease_draft', { pm_unit_id: S.u1, party_id: S.t1, number: 'L-903', starts_on: day(21),
+    ends_on: day(385), annual_rent: '126000', payment_cycle: 'monthly' })).id;
+  await call(U.boss, 'app_pm_leasing_action', 'version_submit', { lease_id: next });
+  await call(U.boss, 'app_pm_leasing_action', 'version_approve', { lease_id: next });
+  d = await call(U.boss, 'app_pm_dashboard', 12, null, null);
+  assert.equal(n(d.leasing.expiring.d30), 0, 'the renewal is approved, so L-901 is no longer ending work');
+  assert.equal(n(d.agreements.expiring.past), 0);
 });
 
 await check('D08 an unknown period falls back to twelve months; the read writes nothing', async () => {

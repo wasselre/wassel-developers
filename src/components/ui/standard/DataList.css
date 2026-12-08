@@ -120,6 +120,8 @@
 
 .standard-data-list__card-chip {
   display: inline-flex;
+  /* A card narrower than its chip cuts the chip's label (Chips.css), never the card. */
+  max-width: 100%;
 }
 
 .standard-data-list__late-reason {

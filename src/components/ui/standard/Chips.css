@@ -14,6 +14,18 @@
   font-size: var(--standard-text-14);
   font-weight: var(--standard-weight-bold);
   line-height: var(--standard-line-interface);
+  /* P11.1: one line, never two (pm-lease UI-P13-8: «مسدد جزئياً متأخرة 5 أيام» broke onto two lines in a 128 px list
+     column and made the row 71 px). A list's column widens to fit the chip, as it does for a heading (P13.S5.1); in a
+     row of boxes with no room left, the chip gives way (min-width 0) and is cut rather than push the page sideways. */
+  min-width: 0;
+  white-space: nowrap;
+}
+
+/* Only where a box cannot give the chip its room: the label ends in «…» and the lateness stays whole (P11.2). */
+.standard-status-chip > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .standard-status-chip--danger {
@@ -37,6 +49,7 @@
 }
 
 .standard-status-chip__late {
+  flex: none;
   font-weight: var(--standard-weight-bold);
 }
 

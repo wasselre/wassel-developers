@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Row } from '@/lib/propertyManagement/api';
 
-const { leaseEndingAction, leaseMainAction, leaseStageIndex, leaseStages } = await import('./leaseStages');
+const { MOVE_IN_SINGLE_STEPS, leaseEndingAction, leaseMainAction, leaseStageIndex, leaseStageMain, leaseStages } = await import('./leaseStages');
 const { dueState } = await import('./LeaseRentSchedule');
 const { leaseEndDay } = await import('./VacantLeaseTask');
 const { leaseFromUnitHref, personHref, rentLeaseHref } = await import('./links');
@@ -33,6 +33,23 @@ describe('lease stages (change 3)', () => {
     // A lease nobody moved into has no move-out to record (RV-MO-6).
     expect(leaseMainAction(lease({ status: 'ended' }))).not.toBe('move_out');
     expect(leaseMainAction(lease({ status: 'ended', moved_out_at: '2026-12-01' }))).toBe('inspection_out');
+  });
+
+  it('makes «استلام الوحدة» the main command while it is offered, and «تسليم الوحدة» once the lease has ended', () => {
+    // Approved, with or without the Ejar number, and running before the move-in: the one-task move-in is main.
+    expect(leaseStageMain(lease({ status: 'approved' }), { moveIn: true })).toBe('move_in_task');
+    expect(leaseStageMain(lease({ status: 'approved', ejar: { number: 'EJ-1' } }), { moveIn: true })).toBe('move_in_task');
+    expect(leaseStageMain(lease({ status: 'active' }), { moveIn: true })).toBe('move_in_task');
+    // Where the one-task move-in is not served, the single steps keep their main command.
+    expect(leaseStageMain(lease({ status: 'approved', ejar: { number: 'EJ-1' } }), {})).toBe('activate');
+    expect(leaseStageMain(lease({ status: 'active' }), {})).toBe('inspection_in');
+    // Move-out: secondary on a running lease (collecting rent is the job there), main once the lease has ended.
+    const moved = { moved_in_at: '2026-01-01T00:00:00Z' };
+    expect(leaseStageMain(lease({ status: 'active', ejar: { number: 'EJ-1' }, ...moved }), { moveOut: true })).toBeNull();
+    expect(leaseStageMain(lease({ status: 'ended', ...moved }), { moveOut: true })).toBe('move_out_task');
+    expect(leaseStageMain(lease({ status: 'cancelled' }), { moveIn: true })).toBeNull();
+    // The single steps «استلام الوحدة» replaces move to «إجراءات أخرى».
+    expect(MOVE_IN_SINGLE_STEPS).toEqual(['activate', 'inspection_in', 'move_in']);
   });
 
   it('never makes ending a running lease, or correcting its Ejar number, the main command', () => {

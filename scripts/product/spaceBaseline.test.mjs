@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { SPACE_LIMITS, SPACE_MEASURES, compareSpace, loweredSpace, raisedSince, withinLimit } from './spaceBaseline.mjs';
 
 const passing = () => ({
-  'frame-px': 150, 'section-rows': 1, 'current-hidden': 0, 'content-share': 72, 'row-off-px': 0, 'head-off-px': 0,
-  'alone-rows': 0, 'hole-px': 16, 'header-main': 1, 'header-secondary': 1, 'header-menus': 1, 'title-tags': 2,
+  'frame-px': 150, 'section-rows': 1, 'current-hidden': 0, 'content-share': 72, 'row-off-px': 0, 'rows-off-count': 0,
+  'head-off-px': 0, 'heads-off-count': 0, 'alone-rows': 0, 'hole-px': 16, 'hole-count': 0, 'header-main': 1,
+  'header-secondary': 1, 'header-menus': 1, 'title-tags': 2,
 });
 
 describe('P13 space limits', () => {
@@ -12,6 +13,8 @@ describe('P13 space limits', () => {
       const limit = SPACE_LIMITS[measure];
       expect(limit.rule).toMatch(/^P13\./);
       expect('max' in limit || 'min' in limit).toBe(true);
+      // A failure says how to fix it (BW-SPC-4).
+      expect(limit.fix.length).toBeGreaterThan(20);
     }
   });
 
@@ -22,6 +25,8 @@ describe('P13 space limits', () => {
     expect(SPACE_LIMITS['title-tags'].max).toBe(3);
     // The board's own packing leaves at most its 16 px gap and 8 px more under a card (pmBoardPack.ts).
     expect(SPACE_LIMITS['hole-px'].max).toBe(24);
+    // The counts (BW-SPC-2): none allowed, so a new bad row or hole cannot hide under a page's worst one.
+    for (const count of ['rows-off-count', 'heads-off-count', 'hole-count']) expect(SPACE_LIMITS[count]).toMatchObject({ max: 0, tolerance: 0 });
   });
 
   it('treats a measure the page does not have as kept', () => {
@@ -70,8 +75,21 @@ describe('compareSpace', () => {
     const result = compareSpace({ 'pm/a': passing(), 'pm/c': passing() }, baseline);
     expect(result.failures).toEqual([
       expect.stringContaining('pm/c: not in the baseline'),
-      expect.stringContaining('pm/b: has baseline entries but was not measured'),
+      expect.stringContaining('pm/b: is in the baseline but was not measured'),
     ]);
+  });
+
+  it('fails a passing page that left the check unnamed, and lets a retired one go (BW-SPC-5, RV-SPC-2)', () => {
+    const current = { 'pm/b': { ...passing(), 'frame-px': 220, 'alone-rows': 2 } };
+    expect(compareSpace(current, baseline).failures).toEqual([expect.stringContaining('pm/a: is in the baseline but was not measured')]);
+    expect(compareSpace(current, { ...baseline, retired: { 'pm/a': 'merged into pm/b by the owner' } }).failures).toEqual([]);
+  });
+
+  it('fails a new bad row hiding under a page\'s worst one (BW-SPC-2)', () => {
+    const counted = { pages: ['pm/a'], failing: { 'pm/a': { 'row-off-px': 40, 'rows-off-count': 3 } } };
+    const result = compareSpace({ 'pm/a': { ...passing(), 'row-off-px': 40, 'rows-off-count': 4 } }, counted);
+    expect(result.failures).toEqual([expect.stringContaining('pm/a: rows-off-count 4 is worse than its recorded 3')]);
+    expect(result.failures[0]).toContain('Fix: keep each row to one line');
   });
 });
 
@@ -104,15 +122,24 @@ describe('loweredSpace', () => {
     expect(() => loweredSpace({ 'pm/a': { ...passing(), 'title-tags': 4 }, 'pm/b': passing() }, baseline)).toThrow(/cannot take a new failure/);
   });
 
+  const kept = { 'pm/a': passing(), 'pm/b': { ...passing(), 'frame-px': 220, 'alone-rows': 2, 'content-share': 50 } };
+
   it('refuses a page not listed unless it is added', () => {
-    expect(() => loweredSpace({ 'pm/c': passing() }, baseline)).toThrow(/--add pm\/c/);
+    expect(() => loweredSpace({ ...kept, 'pm/c': passing() }, baseline)).toThrow(/--add pm\/c/);
   });
 
-  it('adds a new page with its current failures, once', () => {
-    const next = loweredSpace({ 'pm/c': { ...passing(), 'frame-px': 200 } }, baseline, ['pm/c']);
+  it('refuses a listed page that was not measured, unless it is retired (BW-SPC-5)', () => {
+    expect(() => loweredSpace({ 'pm/b': kept['pm/b'] }, baseline)).toThrow(/pm\/a is in the baseline but was not measured/);
+    const next = loweredSpace({ 'pm/b': kept['pm/b'] }, { ...baseline, retired: { 'pm/a': 'why' } });
+    expect(next).toEqual({ pages: ['pm/b'], failing: { 'pm/b': baseline.failing['pm/b'] }, retired: { 'pm/a': 'why' } });
+  });
+
+  it('adds a new page with its current failures, once, with the reason in the file (BW-SPC-5)', () => {
+    const next = loweredSpace({ ...kept, 'pm/c': { ...passing(), 'frame-px': 200 } }, baseline, ['pm/c'], 'the lease record, measured from today; its crumb row is pm-lease\'s');
     expect(next.pages).toEqual(['pm/a', 'pm/b', 'pm/c']);
     expect(next.failing['pm/c']).toEqual({ 'frame-px': 200 });
     expect(next.failing['pm/b']).toEqual(baseline.failing['pm/b']);
+    expect(next.added).toEqual({ 'pm/c': 'the lease record, measured from today; its crumb row is pm-lease\'s' });
     expect(() => loweredSpace({ 'pm/a': passing() }, baseline, ['pm/a'])).toThrow(/already in the baseline/);
     expect(() => loweredSpace({}, baseline, ['pm/c'])).toThrow(/was not measured/);
   });

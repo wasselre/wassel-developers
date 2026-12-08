@@ -1,19 +1,26 @@
 #!/usr/bin/env node
 /**
- * Rendered check of P13 Use of space (docs/design-standard.md, checklist rows 21, 22, 23 and 25; owner approved the
- * check 7 Dec 2026: a gate from the first day, with a baseline that can only go down). It opens each page of
- * design-standard-space-preview.html (the real Property management workspace inside the app's own top bar and side
- * menu, on sample data, src/dev/screens/space/preview.tsx) at 1366 × 900 in Arabic, and measures its first screen:
+ * Rendered check of P13 Use of space (docs/design-standard.md, checklist rows 21, 22, 23 and 25, and the holes of
+ * P13.S4; owner approved the check 7 Dec 2026: a gate from the first day, with a baseline that can only go down). Rows
+ * 24 (a label-value card mostly empty), 26 (repeats) and 27 (the phone at 390 × 844) are not measured here; they stay
+ * part of the reviewers' inspection. It opens each page of design-standard-space-preview.html (the real Property
+ * management workspace inside the app's own top bar and side menu, on sample data, src/dev/screens/space/preview.tsx)
+ * at 1366 × 900 in Arabic, and measures:
  *   frame-px          the top of the page content: everything above it (top bar, section bar, page header, and any
- *                     row between them and the content) at most 170 px (P13.F1);
+ *                     row between them and the content) at most 170 px (P13.F1). A section heading or a list's search
+ *                     field right above the first content box (within 24 px) belongs to that content (UI-SPC-4); any
+ *                     other field or picker on a row of its own stays in the frame;
  *   section-rows      the rows of the workspace section bar: one (P13.F2); none on a task page;
  *   current-hidden    1 when the current place is inside «المزيد» (P13.F2);
  *   content-share     the share of the first screen under the frame, across the page's column, that its content
  *                     boxes fill: at least 60% (row 22);
- *   row-off-px        how far the furthest table row on the first screen is outside 56–64 px, and head-off-px its
- *                     header row outside 40–44 px: 0 (P13.S5.1);
- *   alone-rows        rows under the header holding only one button, link, tag, alert, view switch or sentence,
- *                     outside the content boxes: 0 (P13.S1.3, P13.S1.6);
+ *   row-off-px        how far the furthest table row on the page (not only the first screen: row 25 has no such
+ *                     bound, UI-SPC-2) is outside 56–64 px, and head-off-px a header row outside 40–44 px: 0
+ *                     (P13.S5.1); rows-off-count and heads-off-count how many are outside, so a new bad table cannot
+ *                     hide under an old one (BW-SPC-2);
+ *   alone-rows        rows of the first screen under the header holding only one button, link, tag, alert, view
+ *                     switch or sentence, outside the content boxes: 0 (P13.S1.3, P13.S1.6). A section heading is an
+ *                     item of its row (a count chip beside it is not alone) and a row of its own is not lone;
  *   header-main, header-secondary, header-menus
  *                     the buttons on the title's row: at most one main, one other and one actions menu; Back, Close,
  *                     refresh and the title's ⓘ (P13.S7.1, part of the title) are not counted (P13.S1.2);
@@ -22,10 +29,13 @@
  *   hole-px           the tallest empty area under a box while a box beside it goes on and more content follows below
  *                     it (a short card beside a tall one before a full-width card, RV-QC-BOARD-1): at most 24, the
  *                     board's 16 px gap and the 8 px its packing allows (pmBoardPack.ts); over the whole page, not
- *                     only the first screen. A column that simply ends is not a hole, nor is a line of text in the gap.
+ *                     only the first screen. A column that simply ends is not a hole, nor is a line of text in the gap;
+ *                     hole-count how many cards leave one (BW-SPC-2).
  * It measures the same way each workspace's representative page (REPRESENTATIVES), in that workspace's own preview: one
  * drawing its real section bar is placed as if under the app's 56 px top bar; one drawing the page alone, as if its
- * header began 8 px under the section bar (56 + 40 + 8 = 104), as shell.mjs's real frames are read.
+ * header began 8 px under the section bar it has in the app (56 + 40 + 8 = 104), or 8 px under the top bar when its
+ * route draws no section bar (56 + 8 = 64; UI-SPC-1), as shell.mjs's real frames are read.
+ * A failing page prints its preview address, what each failing measure found and how to fix it (BW-SPC-4).
  * Page content is a box the page draws: an element below the header, at least 56 × 160 px, with a border on three
  * sides, its own background or a shadow (a card, a figure box, a stage strip), and every list's controls, data list
  * and table. Alerts, view switches and form fields are never content.
@@ -38,7 +48,8 @@
  *
  *   node scripts/product/rendered/space.mjs                      measure and compare
  *   node scripts/product/rendered/space.mjs --update-baseline    record gains (refuses any raise)
- *   node scripts/product/rendered/space.mjs --update-baseline --add pm/x   also enter a page new to the check
+ *   node scripts/product/rendered/space.mjs --update-baseline --add pm/x --reason "…"   also enter a page new to the
+ *                                                                check, its recorded failures explained in the file
  *   node scripts/product/rendered/space.mjs --pages today,unit   measure only these and print them (no gate)
  * Starts its own Vite on a free port bound to 127.0.0.1 (or uses DESIGN_PREVIEW_URL). Exits 1 on failure.
  */
@@ -61,8 +72,10 @@ const args = process.argv.slice(2);
 const option = (name) => { const at = args.indexOf(name); return at === -1 ? null : (args[at + 1] ?? ''); };
 const updating = args.includes('--update-baseline');
 const adding = (option('--add') ?? '').split(',').map((page) => page.trim()).filter(Boolean);
+const reason = (option('--reason') ?? '').trim();
 const only = (option('--pages') ?? '').split(',').map((page) => page.trim()).filter(Boolean);
 if (adding.length && !updating) throw new Error('--add enters a page only together with --update-baseline');
+if (adding.length && !reason) throw new Error('--add takes --reason "…": why the page enters, and why any failure it is recorded with is not fixed now (a page built after P13 enters with none)');
 if (only.length && updating) throw new Error('--pages prints a few pages; --update-baseline needs every page');
 
 function browserExecutable() {
@@ -136,21 +149,24 @@ function baselineOnMain() {
  * and refusals, so they are not measured here; shell.mjs reads their frames.)
  */
 const REPRESENTATIVES = [
-  { key: 'hr/my-hr', url: '/design-standard-hr-preview.html' },
-  { key: 'finance/today', url: '/design-standard-finance-preview.html?screen=today' },
-  { key: 'finance/bills', url: '/design-standard-finance-preview.html?screen=bills' },
-  { key: 'procurement/requests', url: '/design-standard-procurement-preview.html' },
-  { key: 'legal/review', url: '/design-standard-legal-preview.html' },
-  { key: 'sales/mywork', url: '/design-standard-mywork-preview.html' },
-  { key: 'marketing/home', url: '/marketing-workspace-preview.html' },
-  { key: 'chats/list', url: '/design-standard-chats-preview.html' },
-  { key: 'financing/calculator', url: '/design-standard-financing-preview.html' },
-  { key: 'inventory/projects', url: '/design-standard-inventory-preview.html' },
-  { key: 'calling/connection', url: '/calling-onboarding-preview.html' },
-  { key: 'files/library', url: '/design-standard-files-preview.html?view=page' },
-  { key: 'website/site', url: '/design-standard-website-preview.html' },
-  { key: 'setup/start', url: '/design-standard-setup-preview.html' },
-  { key: 'home/home', url: '/design-standard-home-preview.html' },
+  // bar: whether the page's route in the app draws a workspace section bar (WorkspaceFrame: Brokers, Sales with its
+  // chats, Procurement, HR, Marketing, Finance, Property management, Legal). Without one the app draws the page header
+  // 8 px under its top bar (UI-SPC-1).
+  { key: 'hr/my-hr', url: '/design-standard-hr-preview.html', bar: true },
+  { key: 'finance/today', url: '/design-standard-finance-preview.html?screen=today', bar: true },
+  { key: 'finance/bills', url: '/design-standard-finance-preview.html?screen=bills', bar: true },
+  { key: 'procurement/requests', url: '/design-standard-procurement-preview.html', bar: true },
+  { key: 'legal/review', url: '/design-standard-legal-preview.html', bar: true },
+  { key: 'sales/mywork', url: '/design-standard-mywork-preview.html', bar: true },
+  { key: 'marketing/home', url: '/marketing-workspace-preview.html', bar: true },
+  { key: 'chats/list', url: '/design-standard-chats-preview.html', bar: true },
+  { key: 'financing/calculator', url: '/design-standard-financing-preview.html', bar: false },
+  { key: 'inventory/projects', url: '/design-standard-inventory-preview.html', bar: false },
+  { key: 'calling/connection', url: '/calling-onboarding-preview.html', bar: false },
+  { key: 'files/library', url: '/design-standard-files-preview.html?view=page', bar: false },
+  { key: 'website/site', url: '/design-standard-website-preview.html', bar: false },
+  { key: 'setup/start', url: '/design-standard-setup-preview.html', bar: false },
+  { key: 'home/home', url: '/design-standard-home-preview.html', bar: false },
 ];
 
 /** What some pages need opened before they are measured: the page as the person sees it after one click. */
@@ -173,7 +189,7 @@ function ready() {
  * Runs in the page: the measures of its first screen, and the details behind each failing count. Keep in step with
  * the description at the top of this file.
  */
-function measure({ width, height }) {
+function measure({ width, height, sectionBar = true, holeMax = 24 }) {
   // A workspace preview drawing the page alone has no <main>: the page is then under the body.
   const main = document.querySelector('main') ?? document.body;
   const shown = (element) => {
@@ -187,7 +203,8 @@ function measure({ width, height }) {
     return true;
   };
   const rect = (element) => element.getBoundingClientRect();
-  const label = (element) => (element.getAttribute('aria-label') || element.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  // Drawn text, with the spaces a person sees between its parts (BW-SPC-4: «وحدات بلا مسؤول 17 افتح الأملاك»).
+  const label = (element) => (element.getAttribute('aria-label') || element.innerText || element.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 40);
   const title = [...main.querySelectorAll('h1')].find(shown);
   if (!title) return { error: 'no visible page title (h1)' };
 
@@ -226,11 +243,25 @@ function measure({ width, height }) {
   });
   const insideBox = (element) => outermost.some((box) => box.contains(element));
   const onScreen = outermost.filter((box) => rect(box).top < height);
-  const frame = onScreen.length ? Math.min(...onScreen.map((box) => rect(box).top)) : height;
+  const firstBox = onScreen.length ? Math.min(...onScreen.map((box) => rect(box).top)) : height;
+  // A section heading or a list's search field right above the first box is that content's own (UI-SPC-4): the frame
+  // ends where the nearest of them begins, walking up while each sits within 24 px of what is under it. Other fields
+  // and pickers are not: a month picker on its own row is a row of the frame (P13.S1.3).
+  const LEADS = 'h2, h3, h4, [role="search"], .standard-field:has(input[type="search"]), input[type="search"]';
+  const leadList = onScreen.length ? [...page.querySelectorAll(LEADS)].filter((lead) => shown(lead) && !insideBox(lead)
+    && !lead.parentElement?.closest(LEADS) && rect(lead).top >= band.bottom - 1) : [];
+  const leads = [];
+  let frame = firstBox;
+  for (;;) {
+    const above = leadList.filter((lead) => !leads.includes(lead) && rect(lead).top < frame && rect(lead).bottom <= frame + 1 && rect(lead).bottom >= frame - 24);
+    if (!above.length) break;
+    leads.push(...above);
+    frame = Math.min(...above.map((lead) => rect(lead).top));
+  }
 
-  // Share of the first screen under the frame that the boxes fill, sampled every 4 px.
+  // Share of the first screen under the frame that the boxes (and their leads) fill, sampled every 4 px.
   let covered = 0, total = 0;
-  const boxes = onScreen.map(rect);
+  const boxes = [...onScreen, ...leads].map(rect);
   for (let y = Math.max(frame, 0) + 2; y < height; y += 4) {
     for (let x = column.left + 2; x < column.right; x += 4) {
       total += 1;
@@ -239,12 +270,17 @@ function measure({ width, height }) {
   }
   const share = total ? Math.round((covered / total) * 1000) / 10 : 0;
 
-  // Table rows on the first screen.
+  // Table rows over the whole page (UI-SPC-2): the furthest outside its band, and every one outside it (BW-SPC-2).
   const off = (value, low, high) => Math.max(0, low - value, value - high);
-  const bodyRows = [...page.querySelectorAll('table tbody tr')].filter((tr) => shown(tr) && rect(tr).top < height);
-  const headRows = [...page.querySelectorAll('table thead tr')].filter((tr) => shown(tr) && rect(tr).top < height);
-  const rowOff = bodyRows.length ? Math.max(...bodyRows.map((tr) => off(Math.round(rect(tr).height), 56, 64))) : null;
-  const headOff = headRows.length ? Math.max(...headRows.map((tr) => off(Math.round(rect(tr).height), 40, 44))) : null;
+  const sized = (selector, low, high) => [...page.querySelectorAll(selector)].filter(shown)
+    .map((tr) => ({ tr, height: Math.round(rect(tr).height), off: off(Math.round(rect(tr).height), low, high) }));
+  const bodyRows = sized('table tbody tr', 56, 64);
+  const headRows = sized('table thead tr', 40, 44);
+  const rowOff = bodyRows.length ? Math.max(...bodyRows.map((row) => row.off)) : null;
+  const headOff = headRows.length ? Math.max(...headRows.map((row) => row.off)) : null;
+  const rowsOff = bodyRows.filter((row) => row.off > 0);
+  const headsOff = headRows.filter((row) => row.off > 0);
+  const rowText = (list) => `${list.slice(0, 4).map((row) => `${row.height} px at ${Math.round(rect(row.tr).top)} «${label(row.tr)}»`).join('; ')}${list.length > 4 ? `; and ${list.length - 4} more` : ''}`;
 
   // Section bar.
   const bar = [...document.querySelectorAll('.shell-tabs')].find(shown);
@@ -276,30 +312,45 @@ function measure({ width, height }) {
     && !chip.parentElement?.closest('.standard-status-chip') && rect(chip).top >= band.top - 8 && rect(chip).top < frame);
 
   // Rows under the header that hold one thing alone.
-  const ATOMS = 'button, a[href], [role="button"], [role="alert"], [role="status"], [role="tablist"], [role="radiogroup"], p, .standard-status-chip, .standard-filter-chip, label.standard-tick, input[type="checkbox"], .standard-field, .standard-picker';
-  const FIELDS = '.standard-field, .standard-picker';
+  // A section heading is an item of its row (UI-SPC-3, BW-SPC-3): a count chip or «عرض الكل» beside it is not alone,
+  // and a heading on a row of its own is a section's title, not a lone row.
+  const ATOMS = 'button, a[href], [role="button"], [role="alert"], [role="status"], [role="tablist"], [role="radiogroup"], p, h2, h3, h4, .standard-status-chip, .standard-filter-chip, label.standard-tick, input[type="checkbox"], .standard-field, .standard-picker';
+  const NEVER_ALONE = '.standard-field, .standard-picker, h2, h3, h4';
   const atomList = [...page.querySelectorAll(ATOMS)].filter((atom) => {
     if (!shown(atom) || insideBox(atom) || atom.closest('.shell-tabs')) return false;
     if (atom.parentElement?.closest(ATOMS)) return false;
     const box = rect(atom);
     return (box.top + box.bottom) / 2 > band.bottom && box.top < height;
   }).map((atom) => ({ atom, box: rect(atom) })).sort((a, b) => a.box.top - b.box.top);
-  const rows = [];
-  for (const item of atomList) {
-    const middle = (item.box.top + item.box.bottom) / 2;
-    const into = rows.find((line) => middle >= line.top && middle <= line.bottom);
-    if (into) { into.items.push(item); into.top = Math.min(into.top, item.box.top); into.bottom = Math.max(into.bottom, item.box.bottom); }
-    else rows.push({ top: item.box.top, bottom: item.box.bottom, items: [item] });
-  }
-  const alone = rows.filter((line) => line.items.length === 1 && !line.items[0].atom.matches(FIELDS));
+  const lines = (list) => {
+    const found = [];
+    for (const item of list) {
+      const middle = (item.box.top + item.box.bottom) / 2;
+      const into = found.find((line) => middle >= line.top && middle <= line.bottom);
+      if (into) { into.items.push(item); into.top = Math.min(into.top, item.box.top); into.bottom = Math.max(into.bottom, item.box.bottom); }
+      else found.push({ top: item.box.top, bottom: item.box.bottom, items: [item] });
+    }
+    return found;
+  };
+  const rows = lines(atomList);
+  const alone = rows.filter((line) => line.items.length === 1 && !line.items[0].atom.matches(NEVER_ALONE));
 
   const describe = (element) => `${element.tagName.toLowerCase()}${element.getAttribute('role') ? `[role=${element.getAttribute('role')}]` : ''} «${label(element)}»`;
 
   // Where the app's frame would put this page: under the app's own top bar as drawn, else under the 56 px top bar above
-  // a section bar the preview draws, else with its header 8 px under that bar (56 + 40 + 8).
+  // a section bar the preview draws, else with its header 8 px under the section bar its route has (56 + 40 + 8), or
+  // 8 px under the top bar when its route has none (56 + 8, UI-SPC-1).
   const appBar = [...document.querySelectorAll('.shell-bar')].find(shown);
   const header = title.closest('.standard-page-top, .standard-task-page__header') ?? row;
-  const offset = appBar ? 0 : bar ? 56 - rect(bar).top : 104 - Math.min(rect(header).top, band.top);
+  const offset = appBar ? 0 : bar ? 56 - rect(bar).top : (sectionBar ? 104 : 64) - Math.min(rect(header).top, band.top);
+  // Rows between the section bar (or the top bar) and the title's row, such as a crumb row: part of the frame too.
+  const ceiling = bar ? rect(bar).bottom : appBar ? rect(appBar).bottom : -Infinity;
+  const upper = lines([...main.querySelectorAll(ATOMS)].filter((atom) => {
+    if (!shown(atom) || atom.closest('.shell-tabs, .shell-bar, .standard-page-top__row, .standard-task-page__header') || atom.parentElement?.closest(ATOMS)) return false;
+    const box = rect(atom), centre = (box.left + box.right) / 2;
+    return (box.top + box.bottom) / 2 > ceiling && box.bottom <= band.top + 1 && centre >= column.left && centre <= column.right;
+  }).map((atom) => ({ atom, box: rect(atom) })).sort((a, b) => a.box.top - b.box.top));
+  const rowLine = (line) => `a ${Math.round(line.bottom - line.top)} px row at ${Math.round(line.top + offset)}: ${line.items.map((item) => describe(item.atom)).join(', ')}`;
 
   // Holes: under a box, before the next box below it, an empty area while a box beside it goes on (RV-QC-BOARD-1).
   // Boxes are compared with the boxes sharing their nearest enclosing box (cards of one board, of one page).
@@ -313,6 +364,7 @@ function measure({ width, height }) {
     && ([...element.childNodes].some((node) => node.nodeType === 3 && node.textContent.trim()) || element.matches('img, svg, input, button, select, textarea, canvas, hr')))
     .map(rect);
   let hole = 0, holeAt = '';
+  const holes = [];
   for (const [, members] of groups) {
     if (members.length < 3) continue;
     for (const box of members) {
@@ -331,7 +383,10 @@ function measure({ width, height }) {
       }
       // Only a hole while a box beside it goes on into that run.
       const beside = members.some((other) => other !== box && overlapX(rect(other), b) <= 8 && rect(other).top < longestTop + 1 && rect(other).bottom > longestTop + 1);
-      if (beside && longest > hole) { hole = longest; holeAt = `${Math.round(longest)} px under ${describe(box)} (${Math.round(b.width)} × ${Math.round(b.height)}), before ${describe(below.sort((x, y) => rect(x).top - rect(y).top)[0])}`; }
+      if (!beside) continue;
+      const where = `${Math.round(longest)} px under ${describe(box)} (${Math.round(b.width)} × ${Math.round(b.height)}), before ${describe(below.sort((x, y) => rect(x).top - rect(y).top)[0])}`;
+      if (Math.round(longest) > holeMax) holes.push(where);
+      if (longest > hole) { hole = longest; holeAt = where; }
     }
   }
 
@@ -342,22 +397,37 @@ function measure({ width, height }) {
       'current-hidden': currentHidden,
       'content-share': share,
       'row-off-px': rowOff,
+      'rows-off-count': rowsOff.length,
       'head-off-px': headOff,
+      'heads-off-count': headsOff.length,
       'alone-rows': alone.length,
       'header-main': mains.length,
       'header-secondary': others.length,
       'header-menus': menus.length,
       'title-tags': tags.length,
       'hole-px': Math.round(hole),
+      'hole-count': holes.length,
     },
     details: {
-      'frame-px': onScreen.length ? `content starts at ${describe(onScreen.sort((a, b) => rect(a).top - rect(b).top)[0])}` : 'no content box on the first screen',
+      // Every row between the page header and the content, with its height: what the builder removes or merges.
+      'frame-px': [
+        ...(bar ? [`the section bar ends at ${Math.round(rect(bar).bottom + offset)}`] : []),
+        ...upper.map((line) => `then ${rowLine(line)}`),
+        `the title's row ${Math.round(band.bottom - band.top)} px ends at ${Math.round(band.bottom + offset)}`,
+        ...rows.filter((line) => line.bottom <= frame + 1).map((line) => `then ${rowLine(line)}`),
+        onScreen.length ? `content starts at ${Math.round(frame + offset)}: ${describe(leads.length ? leads.sort((a, b) => rect(a).top - rect(b).top)[0] : onScreen.sort((a, b) => rect(a).top - rect(b).top)[0])}` : 'no content box on the first screen',
+      ].join('; '),
+      'row-off-px': rowText(rowsOff),
+      'rows-off-count': rowText(rowsOff),
+      'head-off-px': rowText(headsOff),
+      'heads-off-count': rowText(headsOff),
       'alone-rows': alone.map((line) => `${Math.round(line.top)} px ${describe(line.items[0].atom)}`).join('; '),
       'header-main': mains.map(describe).join('; '),
       'header-secondary': others.map(describe).join('; '),
       'header-menus': menus.map(describe).join('; '),
       'title-tags': tags.map(describe).join('; '),
       'hole-px': holeAt,
+      'hole-count': holes.slice(0, 4).join('; ') + (holes.length > 4 ? `; and ${holes.length - 4} more` : ''),
     },
     menus: [...page.querySelectorAll('.standard-actions-menu__trigger')].filter((button) => shown(button) && rect(button).top < height).length,
   };
@@ -397,31 +467,40 @@ const SAMPLE = `<!doctype html><html dir="rtl" lang="ar"><body style="margin:0;f
       <p style="margin:8px 0">جملة وحدها</p>
       <div role="tablist" style="display:flex"><button role="tab">س</button><button role="tab">ص</button></div>
       <div style="display:flex;gap:8px;margin:8px 0"><button>واحد</button><button>اثنان</button></div>
+      <h3 data-sample-frame style="margin:8px 0;font-size:16px">قائمة تقود البطاقة</h3>
       <div style="border:1px solid #888;height:300px"><table style="width:100%;border-collapse:collapse">
         <thead><tr style="height:57px"><th>رأس</th></tr></thead><tbody><tr style="height:30px"><td>صف</td></tr><tr style="height:60px"><td>صف</td></tr></tbody>
       </table></div>
+      <div style="display:flex;gap:8px;align-items:center;margin:8px 0"><h2 style="margin:0;font-size:18px">قسم</h2><span class="standard-status-chip">1 متأخرة</span></div>
+      <h2 style="margin:8px 0;font-size:18px">قسم وحده</h2>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px">
         <div style="border:1px solid #888;height:100px"></div><div style="border:1px solid #888;height:200px"></div>
         <div style="grid-column:1/-1;border:1px solid #888;height:80px"></div>
       </div>
+      <div style="height:700px"></div>
+      <table style="width:100%;border-collapse:collapse"><tbody><tr style="height:100px"><td>صف تحت الشاشة الأولى</td></tr></tbody></table>
     </section>
   </div>
 </main></body></html>`;
 const SAMPLE_EXPECTED = {
-  'section-rows': 2, 'current-hidden': 0, 'row-off-px': 26, 'head-off-px': 13, 'alone-rows': 2,
+  // The 100 px row far under the first screen counts (UI-SPC-2): 36 px over 64, with the 30 px row two rows off.
+  'section-rows': 2, 'current-hidden': 0, 'row-off-px': 36, 'rows-off-count': 2, 'head-off-px': 13, 'heads-off-count': 1,
+  // The sentence and the tab list are alone; the heading with its chip and the heading on its own row are not.
+  'alone-rows': 2,
   'header-main': 2, 'header-secondary': 1, 'header-menus': 1, 'title-tags': 4, 'empty-menus': 1,
-  // The short card's 100 px under the tall one's 200, plus the 16 px gap, before the full-width card.
-  'hole-px': 116,
+  // The short card's 100 px under the tall one's 200, plus the 16 px gap, before the full-width card; one such card.
+  'hole-px': 116, 'hole-count': 1,
 };
 
 async function selfTest(browser) {
   const { context, page } = await openSteadyPage(browser, { viewport: { width: WIDTH, height: HEIGHT } });
   try {
     await page.setContent(SAMPLE);
-    const result = await page.evaluate(measure, { width: WIDTH, height: HEIGHT });
+    const result = await page.evaluate(measure, { width: WIDTH, height: HEIGHT, holeMax: SPACE_LIMITS['hole-px'].max });
     if (result.error) throw new Error(result.error);
     const values = { ...result.values, 'empty-menus': await emptyMenus(page, result.menus) };
-    const card = await page.evaluate(() => Math.round(document.querySelector('table').parentElement.getBoundingClientRect().top));
+    // The frame ends at the heading right above the first card (UI-SPC-4).
+    const card = await page.evaluate(() => Math.round(document.querySelector('[data-sample-frame]').getBoundingClientRect().top));
     const wrong = Object.entries({ ...SAMPLE_EXPECTED, 'frame-px': card }).filter(([measure, value]) => values[measure] !== value)
       .map(([measure, value]) => `${measure} ${values[measure]} (expected ${value})`);
     if (!(values['content-share'] > 0 && values['content-share'] < 100)) wrong.push(`content-share ${values['content-share']} (expected between 0 and 100)`);
@@ -432,7 +511,8 @@ async function selfTest(browser) {
 }
 
 /** target: { key, url, pm } — a PM page of the use-of-space preview (pm: its id) or a workspace's representative. */
-async function measurePage(browser, origin, { key: id, url, pm }) {
+async function measurePage(browser, origin, { key: id, url, pm, bar = true }) {
+  const at = { width: WIDTH, height: HEIGHT, sectionBar: bar, holeMax: SPACE_LIMITS['hole-px'].max };
   const { context, page } = await openSteadyPage(browser, { viewport: { width: WIDTH, height: HEIGHT } });
   const errors = [];
   const outside = [];
@@ -455,11 +535,11 @@ async function measurePage(browser, origin, { key: id, url, pm }) {
     await page.waitForFunction(ready, null, { timeout: 60000 });
     await settle(page, id);
     // Measured twice, a moment apart: a page still moving is not measured.
-    let first = await page.evaluate(measure, { width: WIDTH, height: HEIGHT });
+    let first = await page.evaluate(measure, at);
     for (let attempt = 0; ; attempt += 1) {
       await page.waitForTimeout(400);
       await settle(page, id);
-      const second = await page.evaluate(measure, { width: WIDTH, height: HEIGHT });
+      const second = await page.evaluate(measure, at);
       if (first.error || second.error) throw new Error(first.error || second.error);
       if (JSON.stringify(first.values) === JSON.stringify(second.values)) break;
       if (attempt === 4) throw new Error(`the page did not hold still: ${JSON.stringify(first.values)} then ${JSON.stringify(second.values)}`);
@@ -500,11 +580,14 @@ async function main() {
   }
 
   const server = await startServer();
-  const browser = await chromium.launch({ executablePath, headless: true });
+  // The browser starts inside the try, so a launch that fails still stops this check's Vite (RV-SPC-3).
+  let browser = null;
   const current = {};
   const details = {};
+  const addresses = {};
   const problems = [];
   try {
+    browser = await chromium.launch({ executablePath, headless: true });
     await selfTest(browser);
     const { context, page } = await openSteadyPage(browser, { viewport: { width: WIDTH, height: HEIGHT } });
     await page.goto(`${server.origin}${previewPath}`, { waitUntil: 'domcontentloaded' });
@@ -524,12 +607,13 @@ async function main() {
         const result = await measurePage(browser, server.origin, target);
         current[target.key] = result.values;
         details[target.key] = result.details;
+        addresses[target.key] = `${server.origin}${target.url}`;
       } catch (error) {
         problems.push(`${target.key}: ${error.message}`);
       }
     }
   } finally {
-    await browser.close();
+    await browser?.close();
     server.child?.kill('SIGTERM');
   }
 
@@ -537,19 +621,24 @@ async function main() {
   for (const [page, values] of Object.entries(current)) {
     const line = SPACE_MEASURES.map((measure) => `${measure} ${show(values[measure])}${withinLimit(measure, values[measure]) ? '' : '✗'}`).join('  ');
     console.log(`  ${page}: ${line}`);
-    for (const [measure, text] of Object.entries(details[page])) if (text && !withinLimit(measure, values[measure])) console.log(`      ${measure}: ${text}`);
+    const failing = SPACE_MEASURES.filter((measure) => !withinLimit(measure, values[measure]));
+    if (failing.length) console.log(`      open ${addresses[page]} at ${WIDTH} × ${HEIGHT}`);
+    for (const measure of failing) {
+      const text = details[page][measure];
+      console.log(`      ${measure}: ${text ? `${text}. ` : ''}Fix: ${SPACE_LIMITS[measure].fix}`);
+    }
   }
   if (problems.length) throw new Error(`space: could not measure\n  ${problems.join('\n  ')}`);
   if (only.length) return;
 
   if (updating) {
-    const next = loweredSpace(current, baseline ?? { pages: [], failing: {} }, baseline ? adding : Object.keys(current));
+    const next = loweredSpace(current, baseline ?? { pages: [], failing: {} }, baseline ? adding : Object.keys(current), reason);
     writeFileSync(baselineFile, `${JSON.stringify(next, null, 2)}\n`);
     console.log(`space: wrote ${BASELINE}`);
     return;
   }
   const { failures, gains } = compareSpace(current, baseline);
-  if (gains.length) console.log(`space: better than recorded; run node scripts/product/rendered/space.mjs --update-baseline and commit it:\n  ${gains.join('\n  ')}`);
+  if (gains.length) console.log(`space: better than recorded; run node scripts/product/rendered/space.mjs --update-baseline and commit it (a content-share gain that comes only from more sample rows is not a gain: change the layout, not the sample data, UI-SPC-6):\n  ${gains.join('\n  ')}`);
   if (failures.length) console.log(`space: FAILED\n  ${failures.join('\n  ')}`);
   if (failures.length || gains.length) process.exitCode = 1;
   else console.log('space: passed');

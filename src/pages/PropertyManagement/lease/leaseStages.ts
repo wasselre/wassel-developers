@@ -4,6 +4,7 @@
  * Statuses, permissions and commands are unchanged.
  */
 import type { Row } from '@/lib/propertyManagement/api';
+import { formatDate } from '@/components/ui/standard/dates';
 import { leaseActionAvailable, type LeaseAction } from '../LeaseDecision';
 
 export type Words = readonly [ar: string, en: string];
@@ -112,7 +113,9 @@ export function leaseStageAction(row: Row, kind: LeaseAction): LeaseStageAction 
   if (kind === 'activate' && renewalStartsLater(row, new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(new Date()))) {
     // A renewal starts on its first day, when it is also marked moved in (app_pm_leases_renewal_start_guard).
     const day = String(row.starts_on ?? '').slice(0, 10);
-    return { kind, available: false, waiting: [`يبدأ التجديد في يومه الأول، ${day}.`, `A renewal starts on its first day, ${day}.`] };
+    let ar = day, en = day;
+    try { ar = formatDate(day, new Date(), 'ar'); en = formatDate(day, new Date(), 'en'); } catch { /* the day as stored */ }
+    return { kind, available: false, waiting: [`يبدأ التجديد في يومه الأول، ${ar}.`, `A renewal starts on its first day, ${en}.`] };
   }
   if (kind === 'move_in' && !inspections(row).some((i) => i.kind === 'move_in' && i.status === 'completed')) {
     // LeaseDecision refuses this too ("Complete the move-in inspection first"); say it on the stage instead of in a dialog.
@@ -131,7 +134,9 @@ export function leaseStages(row: Row): LeaseStage[] {
   const approved: LeaseAction[] = status === 'approved' && row.ejar ? ['activate', 'ejar_record'] : status === 'draft' || status === 'approved' ? ['ejar_record', 'activate'] : [];
   // A running lease may still have its Ejar number typed or corrected (LeaseDecision allows it while active).
   const correction: LeaseAction[] = status === 'active' ? ['ejar_record'] : [];
-  const active: LeaseAction[] = row.moved_in_at ? (status === 'active' ? ['end', ...correction] : []) : ['inspection_in', 'move_in', 'end', ...correction];
+  // An approved renewal is not received (RN-3): starting it marks it moved in, so it shows no move-in inspection or move-in.
+  const receives = !(row.renewal_of && status === 'approved');
+  const active: LeaseAction[] = row.moved_in_at ? (status === 'active' ? ['end', ...correction] : []) : [...(receives ? ['inspection_in', 'move_in'] as LeaseAction[] : []), 'end', ...correction];
   // A lease the tenant never moved into has no move-out to record (RV-MO-6): the database refuses it.
   // The tenant stays under a renewal (BW-RN-1): no move-out and no move-out inspection here; the last lease of the stay has them.
   const renewed = !!row.continued_by || !!row.renewal;

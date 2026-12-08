@@ -26,7 +26,7 @@ import { riyadhToday, useAct, usePmLoad } from '../parts';
 import { pmDay, usePmText } from '../standardPm';
 import { PmLink } from './links';
 import {
-  REFUND_DECISIONS, REFUND_DECISION_WORDS, REFUND_WHO, refundAmount, refundCode, refundDecisionWaits, refundedWaits, refundFeeBack,
+  REFUND_DECISIONS, REFUND_DECISION_WORDS, REFUND_WHO, refundAmount, refundCode, refundDecisionWaits, refundedWaits, refundFeeBack, refundFloor,
   refundPreview, refundRecorded, refundRefusal, type RefundDecision, type RefundFeeBack, type RefundReview,
 } from './refundReviews';
 
@@ -49,24 +49,26 @@ export function RefundReviews({ rows, canDecide, leaseHref, onDecided }: {
     [open, setOpen] = useState<RefundReview | null>(null),
     list = useRef<HTMLDivElement>(null),
     // UI-FR-1: the decided row leaves the list, so focus goes to the row now in its place (or the one before), else the list.
-    landing = useRef<number | null>(null);
+    // RV-T20-2: it lands only once the refreshed read has taken the decided row out; landing earlier focused that row, which
+    // the refresh then removed, leaving focus on the page.
+    landing = useRef<{ at: number; id: string } | null>(null);
   useEffect(() => {
-    if (landing.current === null) return;
-    const at = landing.current, active = document.activeElement;
-    if (active && active !== document.body && active.isConnected && list.current?.contains(active) && !rows.some((r) => r.id === open?.id)) return;
+    if (landing.current === null || rows.some((r) => r.id === landing.current?.id)) return;
+    const { at } = landing.current;
     landing.current = null;
     const buttons = Array.from(list.current?.querySelectorAll<HTMLElement>('[data-row-key]') ?? []);
     (buttons[Math.min(at, buttons.length - 1)] ?? list.current)?.focus({ preventScroll: false });
   }, [rows]); // eslint-disable-line react-hooks/exhaustive-deps
   const decided = () => {
-    landing.current = Math.max(0, rows.findIndex((r) => r.id === open?.id));
+    if (open) landing.current = { at: Math.max(0, rows.findIndex((r) => r.id === open.id)), id: open.id };
     setOpen(null);
     onDecided();
   };
   const columns: DataColumn<RefundReview>[] = [
     { key: 'number', label: t('العقد', 'Lease'), kind: 'text', primary: true, phone: 'title', value: (r) => r.number,
-      // A phone card opens as a whole, so its lease number stays text there (as Collections' unit names).
-      render: (r) => { const to = phone ? null : leaseHref(r.lease_id); return to ? <PmLink to={to}>{r.number}</PmLink> : r.number; } },
+      // A row that opens its decision keeps the lease number as text (RV-T17-1: a link there covered the row's open button);
+      // the decision has «فتح العقد». A phone card opens as a whole, so its number stays text there too.
+      render: (r) => { const to = phone || canDecide ? null : leaseHref(r.lease_id); return to ? <PmLink to={to}>{r.number}</PmLink> : r.number; } },
     { key: 'unit', label: t('الوحدة', 'Unit'), kind: 'text', phone: 'fact', value: (r) => r.unit },
     { key: 'tenant', label: t('المستأجر', 'Tenant'), kind: 'text', phone: 'fact', value: (r) => r.tenant },
     { key: 'paid', label: t('المدفوع (ريال)', 'Paid (SAR)'), kind: 'money', phone: 'number', value: (r) => r.paid, render: (r) => <Num>{number(r.paid)}</Num> },
@@ -81,16 +83,17 @@ export function RefundReviews({ rows, canDecide, leaseHref, onDecided }: {
     <div ref={list} tabIndex={-1} className="pm-standard__form" aria-label={t('بانتظار مراجعة الاسترداد', 'Waiting for refund review')} role="group">
     <DataList<RefundReview> rows={rows} columns={columns} onOpen={canDecide ? setOpen : undefined} empty={{ text: t('لا مستحقات بانتظار مراجعة الاسترداد.', 'No dues are waiting for a refund review.') }} />
     </div>
-    {open && <RefundDecide row={open} money={(v) => money(v, language).replace(/ /g, '\u00a0')} onClose={() => setOpen(null)} onDone={decided} />}
+    {open && <RefundDecide row={open} leaseTo={leaseHref(open.lease_id)} money={(v) => money(v, language).replace(/ /g, '\u00a0')} onClose={() => setOpen(null)} onDone={decided} />}
   </>;
 }
 
-function RefundDecide({ row, money: amount, onClose, onDone }: { row: RefundReview; money: (v: number) => string; onClose: () => void; onDone: () => void }) {
+function RefundDecide({ row, leaseTo, money: amount, onClose, onDone }: { row: RefundReview; leaseTo: string | null; money: (v: number) => string; onClose: () => void; onDone: () => void }) {
   const { t } = usePmText(),
     api = useContext(PmApiContext),
     form = useStandardForm(),
     send = useAct(),
     today = riyadhToday(),
+    from = refundFloor(row.flagged_at),
     // What «refunded» does with this money; read once, for the whole paid amount (a part refund takes its share).
     read = usePmLoad(() => (api.refundFeeBack ? api.refundFeeBack(row.id) : Promise.resolve(null)), [row.id]),
     [decision, setDecision] = useState(''),
@@ -121,7 +124,7 @@ function RefundDecide({ row, money: amount, onClose, onDone }: { row: RefundRevi
     showCredit = creditNeeded || unknown,
     refunded = decision === 'refunded';
   const waits = !REFUND_DECISIONS.includes(decision as RefundDecision) ? refundDecisionWaits(decision, note)
-      : (refunded && refundedWaits({ amount: refund, paid: row.paid, paidOn, today, reference, creditNeeded, creditNote })) || refundDecisionWaits(decision, note),
+      : (refunded && refundedWaits({ amount: refund, paid: row.paid, paidOn, today, from, reference, creditNeeded, creditNote })) || refundDecisionWaits(decision, note),
     title = t('قرار الاسترداد', 'Refund decision');
   const submit = async () => {
     if (waits || done || !form.check()) return;
@@ -155,7 +158,7 @@ function RefundDecide({ row, money: amount, onClose, onDone }: { row: RefundRevi
     <StandardForm form={form} className="pm-standard__form" onSubmit={() => { void submit(); }}>
       <div ref={body} hidden />
       {send.error && !fieldRefusal && <RevealedFailureBanner message={send.error} attempt={send.attempt} onClose={send.clear} onRetry={submit} />}
-      <p><bdi>{row.number}</bdi> · <bdi>{row.unit}</bdi> · <bdi>{row.tenant}</bdi></p>
+      <p>{leaseTo ? <PmLink to={leaseTo} aria-label={t('فتح العقد', 'Open the lease') + ' ' + row.number}><bdi>{row.number}</bdi></PmLink> : <bdi>{row.number}</bdi>} · <bdi>{row.unit}</bdi> · <bdi>{row.tenant}</bdi></p>
       {/* BW-FR-6: the refund is paid first, then recorded here; recording it moves the money back in the books. */}
       <p className="pm-standard__note">{t('المدفوع: ', 'Paid: ')}<Num>{amount(row.paid)}</Num>{t('. يُدفع الرد للمستأجر بالطريقة المعتادة أولاً، ثم يُسجَّل هنا بيومه ومرجعه؛ تسجيله يسترد المبلغ من الملاك ويعيد إليهم أتعاب الإدارة عليه.', '. Pay the refund to the tenant the usual way first, then record it here with its day and reference; recording it takes the money back from the owners and returns the management fee on it to them.')}</p>
       <fieldset className="pm-standard__form" disabled={send.busy || !!done}>
@@ -165,14 +168,16 @@ function RefundDecide({ row, money: amount, onClose, onDone }: { row: RefundRevi
           <FormRow>
             <DecimalMoneyField id={ids.amount} label={t('مبلغ الرد', 'Refund amount')} value={refund} onChange={change('amount', setRefund)} required
               validate={(raw) => { const v = refundAmount(raw); return v === null || v <= 0 || v > row.paid ? t('اكتب مبلغاً أكبر من صفر ولا يزيد على المدفوع، بمنزلتين عشريتين كحد أقصى.', 'Write an amount over 0 and no more than what was paid, with at most two decimals.') : undefined; }} />
-            <div id={ids.paid_on} style={{ display: 'contents' }}><DatePicker label={t('يوم الرد للمستأجر', 'Day the tenant was paid back')} value={paidOn} onChange={change('paid_on', setPaidOn)} allowPast max={today} /></div>
+            <div id={ids.paid_on} style={{ display: 'contents' }}><DatePicker label={t('يوم الرد للمستأجر', 'Day the tenant was paid back')} value={paidOn} onChange={change('paid_on', setPaidOn)} allowPast min={from || undefined} max={today} /></div>
           </FormRow>
+          {/* RV-T20-4: a refusal is shown under the row of the field it is about. */}
+          {fieldRefusal && send.error && (fieldRefusal.field === 'amount' || fieldRefusal.field === 'paid_on') && <p className="standard-field__error" role="alert">{send.error}</p>}
           <FormRow>
             <TextField id={ids.reference} label={t('مرجع تحويل الرد', 'Refund transfer reference')} value={reference} onChange={change('reference', setReference)} required maxLength={80} />
             {showCredit && <TextField id={ids.credit_note} label={t('رقم الإشعار الدائن', 'Credit note number')} value={creditNote} onChange={change('credit_note', setCreditNote)} required={creditNeeded} optional={!creditNeeded} maxLength={80}
               hint={creditNeeded ? t('تُعاد ضريبة مع هذا الرد، فيلزم إشعار دائن.', 'VAT goes back with this refund, so a credit note is needed.') : t('اكتبه إن أُعيدت ضريبة مع هذا الرد.', 'Write it if VAT goes back with this refund.')} />}
           </FormRow>
-          {fieldRefusal && send.error && <p className="standard-field__error" role="alert">{send.error}</p>}
+          {fieldRefusal && send.error && (fieldRefusal.field === 'reference' || fieldRefusal.field === 'credit_note') && <p className="standard-field__error" role="alert">{send.error}</p>}
         </>}
         <TextField label={t('ملاحظة القرار', 'Decision note')} value={note} onChange={setNote} required textarea maxLength={500} />
       </fieldset>

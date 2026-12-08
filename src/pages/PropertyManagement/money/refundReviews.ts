@@ -102,13 +102,22 @@ export function refundRecorded(data: unknown): { refunded: number; vat: number; 
 
 /** Why «refunded» cannot be saved yet, or undefined: an amount over 0 and at most what was paid, the day (not after today),
  * the transfer reference, and the credit note when VAT goes back. */
-export function refundedWaits(f: { amount: string; paid: number; paidOn: string; today: string; reference: string; creditNeeded: boolean; creditNote: string }): Words | undefined {
+export function refundedWaits(f: { amount: string; paid: number; paidOn: string; today: string; from?: string; reference: string; creditNeeded: boolean; creditNote: string }): Words | undefined {
   const amount = refundAmount(f.amount);
   if (amount === null || amount <= 0 || amount > f.paid) return ['اكتب مبلغ الرد: أكبر من صفر ولا يزيد على المدفوع.', 'Write the refund: more than 0 and no more than what was paid.'];
   if (!f.paidOn || f.paidOn > f.today) return ['اختر يوم الرد للمستأجر، ولا يكون بعد اليوم.', 'Choose the day the tenant was paid back, not after today.'];
+  if (f.from && f.paidOn < f.from) return ['اختر يوماً لا يسبق إلغاء العقد؛ يُرد المال بعد استلامه.', 'Choose a day on or after the lease was cancelled; money is paid back after it came in.'];
   if (!f.reference.trim()) return ['اكتب مرجع تحويل الرد.', 'Write the refund transfer’s reference.'];
   if (f.creditNeeded && !f.creditNote.trim()) return ['اكتب رقم الإشعار الدائن.', 'Write the credit note number.'];
   return undefined;
+}
+
+/** The first day a refund can be dated (RV-T20-1): the Riyadh day the due was flagged, when its lease was cancelled. The
+ * database also refuses a day before the money came in (refund_paid_on). */
+export function refundFloor(flaggedAt: unknown): string {
+  const at = new Date(String(flaggedAt ?? ''));
+  if (Number.isNaN(at.getTime())) return '';
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh', year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);
 }
 
 /** The database's refusal code ("credit_note_required: …" → "credit_note_required"). */

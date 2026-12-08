@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  cancelledDuesDetail, dueRefundState, paidOnSchedule, refundAmount, refundCode, refundDecisionWaits, refundedWaits, refundFeeBack,
+  cancelledDuesDetail, dueRefundState, paidOnSchedule, refundAmount, refundCode, refundDecisionWaits, refundedWaits, refundFeeBack, refundFloor,
   refundPreview, refundRecorded, refundRefusal, refundReviews,
 } from './refundReviews';
 
@@ -72,6 +72,11 @@ describe('refund review after a cancelled lease (20261208670000)', () => {
     expect(refundedWaits({ ...f, amount: '0' })?.[1]).toMatch(/refund/);
     expect(refundedWaits({ ...f, paidOn: '2026-12-09' })?.[1]).toMatch(/day/);
     expect(refundedWaits({ ...f, reference: ' ' })?.[1]).toMatch(/reference/);
+    // RV-T20-1: not before the lease was cancelled.
+    expect(refundedWaits({ ...f, from: '2026-12-08', paidOn: '2026-12-07' })?.[1]).toMatch(/cancelled/);
+    expect(refundedWaits({ ...f, from: '2026-12-08' })).toBeUndefined();
+    expect(refundFloor('2026-12-07T22:30:00Z')).toBe('2026-12-08');
+    expect(refundFloor(null)).toBe('');
     expect(refundedWaits({ ...f, creditNote: '' })?.[1]).toMatch(/credit note/);
     expect(refundedWaits({ ...f, creditNeeded: false, creditNote: '' })).toBeUndefined();
   });

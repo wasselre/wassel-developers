@@ -60,6 +60,7 @@ await load('_pm_rent_ceiling.sql');
 for (const name of migrations.filter((n) => /_pm_repairs_contractors_bills\.sql$|_pm_repair_one_task\.sql$/.test(n)).sort()) await loadName(name);
 await load('_pm_asking_rent_vs_approval.sql');
 await load('_pm_move_out_one_task.sql');
+await load('_pm_early_end_dues.sql');
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];

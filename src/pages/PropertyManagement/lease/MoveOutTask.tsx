@@ -34,7 +34,7 @@ import { LeasePagesApiContext } from './leasePagesApi';
 import { pmNoAccess } from './TenantPage';
 import { useFromState } from './returnTo';
 import {
-  CONDITION_KEYS, END_REASON, OUTCOMES, OUTCOME_WORDS, blankEntry, canRepair, chosenOutcome, damagedItems, depositOffered, depositSums, endKind,
+  CONDITION_KEYS, EARLY_END_DUES, END_REASON, OUTCOMES, OUTCOME_WORDS, blankEntry, canRepair, chosenOutcome, damagedItems, depositOffered, depositSums, endKind,
   itemLabel, itemPhotos, moveOutDeductions, moveOutDone, moveOutItems, moveOutPayload, moveOutPlan, moveOutRefusal, outcomeFixed, prefillEntries,
   remainingWords, repairTitle, riyals, stepBlocked, stepWaits, suggestedOutcome, inspectionGaps, gapText,
   type MoveOutDraft, type MoveOutEntry, type MoveOutRefusal, type MoveOutStep, type RunStep,
@@ -273,6 +273,7 @@ export function MoveOutTask({ leaseId, onClose, onDone }: { leaseId: string; onC
                             ? t('انتهاء العقد: يوم الإنهاء في آخر يوم من العقد أو بعده', 'Lease ends: the end day is on or after its last day') + (l.ends_on ? ` (${pmDay(l.ends_on, language)}).` : '.')
                             : t('إنهاء مبكر: يوم الإنهاء قبل آخر يوم في العقد', 'Early termination: the end day is before its last day') + (l.ends_on ? ` (${pmDay(l.ends_on, language)}).` : '.')}
                       </p>
+                      {kind !== 'end' && <p className="pm-standard__note">{t(...EARLY_END_DUES)}</p>}
                     </>
                   )}
                 </PmCard>

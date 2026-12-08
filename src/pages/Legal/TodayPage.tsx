@@ -28,8 +28,7 @@ function TodayForAuthority(){
  const request=(r:LegalRequest):QueueRow=>({id:r.id,target:r.id,section:'requests',title:r.subject,code:r.number,status:word(REQUEST_STATUS,r.status,isAr),due:r.due_on,person:personName(r.assigned_to,isAr),late:OPEN_REQUEST.has(r.status)?lateText(daysLate(r.due_on,d!.today),language):''});
  const agreement=(a:Agreement):QueueRow=>({id:a.id,target:a.id,section:'agreements',title:a.title,code:a.number,status:word(AGREEMENT_STATUS,a.status,isAr),person:personName(a.reviewer,isAr)});
  const ask=d?.can.ask?()=>go('/legal/requests?new=1'):undefined;
- return <section className="legal-screen" aria-label={t('اليوم','Today')}><PageTop phone={phone} title={t('اليوم','Today')} help={{topic:t('اليوم','Today'),content:<p>{t('ما ينتظرك والالتزامات المستحقة، بتوقيت الرياض. تظهر التذكيرات هنا فقط.','What waits for you and duties due, on Riyadh time. Reminders appear here only.')}</p>}} action={ask&&<Button onClick={ask}>{t('اسأل الشؤون القانونية','Ask Legal')}</Button>}/><PrivacyLine/>
- <div className="legal-actions"><Button tone="quiet" busy={read.loading} onClick={()=>{void read.reload();}}>{t('تحديث','Refresh')}</Button></div>
+ return <section className="legal-screen" aria-label={t('اليوم','Today')}><PageTop phone={phone} title={t('اليوم','Today')} help={{topic:t('اليوم','Today'),content:<p>{t('ما ينتظرك والالتزامات المستحقة، بتوقيت الرياض. تظهر التذكيرات هنا فقط.','What waits for you and duties due, on Riyadh time. Reminders appear here only.')}</p>}} primary={ask?{label:t('اسأل الشؤون القانونية','Ask Legal'),onClick:ask}:undefined} refresh={{onClick:()=>{void read.reload();},busy:read.loading}}/><PrivacyLine/>
  {read.error&&<RevealedFailureBanner placement="in-place" message={read.error+(d?t(' آخر قراءة ظاهرة؛ أعد المحاولة لتحديثها.',' The last read is shown; retry to refresh it.'):'')} attempt={1} onRetry={read.retry}/>}
  {!d&&!read.error&&<LoadingShapes variant="cards"/>}
  {d&&<>
@@ -43,7 +42,7 @@ function TodayForAuthority(){
  {!!d.to_sign?.length&&<TodayQueue name="sign" title={t('بانتظار قرار التوقيع','Waiting for a signing decision')} cap={50} rows={d.to_sign.map(agreement)} onOpen={open} note={t('افتح الاتفاقية لمعرفة ما يمكنك فعله؛ قرارك يتبع صلاحياتك والفصل بين المراجعة والتوقيع.','Open the agreement to see what you can do; your permissions and the separation of review and signing still apply.')}/>}
  {!!d.to_verify?.length&&<TodayQueue name="verify" title={t('نسخ موقّعة بانتظار التحقق','Signed copies waiting to be checked')} rows={d.to_verify.map(x=>({...agreement(x.agreement),id:x.copy.id,status:t('بانتظار التحقق','Waiting to be checked'),person:personName(x.copy.uploaded_by,isAr)}))} onOpen={open} note={t('لا يتحقق الشخص من النسخة التي رفعها. افتح الاتفاقية لقراءة النسخة وصلاحياتها.','A person cannot check a copy they uploaded. Open the agreement to read the copy and its permissions.')}/>}
  </>}
- {phone&&ask&&<><div className="legal-bottom-space"/><div className="standard-frame__bottom"><div className="standard-frame__phone-action"><Button fullWidth onClick={ask}>{t('اسأل الشؤون القانونية','Ask Legal')}</Button></div></div></>}
+ {/* P13.S1.2, S9.2: «اسأل الشؤون القانونية» is the header's main button, and on a phone PageTop's fixed bottom bar. */}
  </section>;
 }
 function TodayQueue({name,title,rows,cap,note,empty,onOpen}:{name:string;title:string;rows:QueueRow[];cap?:number;note?:string;empty?:string;onOpen:(row:QueueRow)=>void}){

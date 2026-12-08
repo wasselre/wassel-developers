@@ -121,6 +121,8 @@ export function LeaseRecord({
     [moveOut, setMoveOut] = useState(false),
     // Move-in in one task («استلام الوحدة»): it replaces the page too.
     [moveIn, setMoveIn] = useState(false),
+    // «إدخال رقم إيجار» was opened from inside «استلام الوحدة»: once the number is saved, the task opens again where it was.
+    ejarForMoveIn = useRef(false),
     [versionId, setVersionId] = useState<string | null>(null),
     // RV-P13-1: a short list opened past its first five stays open when the person returns from one of its rows, so
     // focus lands back on that row (the record replaces the page while a version or an inspection is open).
@@ -225,7 +227,9 @@ export function LeaseRecord({
           changedAway();
         }}
         onTypeEjar={() => {
-          // The Ejar number is typed on the lease page, in its own dialog; the task opens again afterwards.
+          // The Ejar number is typed on the lease page, in its own dialog. After a successful save the task opens again
+          // where it was (its draft is kept in memory; UI-MI-4, owner rule 13); closing the dialog stays on the lease.
+          ejarForMoveIn.current = true;
           setMoveIn(false);
           position.current = captureTaskPageReturn();
           setTask("ejar_record");
@@ -890,11 +894,17 @@ export function LeaseRecord({
           paid={schedule.data ? paidOnSchedule(schedule.dues) : null}
           current={read.setData}
           retire={retire}
-          onClose={() => setTask(null)}
+          onClose={() => {
+            ejarForMoveIn.current = false;
+            setTask(null);
+          }}
           onSaved={(inspectionId) => {
+            const backToMoveIn = task === "ejar_record" && ejarForMoveIn.current;
+            ejarForMoveIn.current = false;
             setTask(null);
             if (inspectionId) setInspection(inspectionId);
             changed();
+            if (backToMoveIn) setMoveIn(true);
           }}
         />
       )}

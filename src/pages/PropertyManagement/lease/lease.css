@@ -385,3 +385,6 @@ dl.pm-lease__side-facts {
     text-wrap: balance;
   }
 }
+
+/* The rent rule's line under the yearly rent: above the last lease rent (migration 20261208620000). */
+.pm-standard__note.pm-lease-ceiling { color:var(--standard-danger); }

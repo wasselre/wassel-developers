@@ -21,6 +21,7 @@ import {usePmReceipt,PmReceiptFailure,pmRetry} from './receiptDesign';
 import {useAct,usePmLoad} from './parts';
 import {RiskSetting} from './RiskSetting';
 import {TemplateEditor} from './TemplateEditor';
+import {RentCeilingSetting} from './lease/RentCeilingSetting';
 type Setting='lease_notice_days'|'agreement_notice_days'|'next_tenant_days';
 /**
  * One setting on one row (P13.K5): the number, then its save. The two notice settings share one hint under them, given
@@ -124,6 +125,7 @@ function OfficeSettings({ejarOffice,tables}:{ejarOffice:ReactNode;tables:ReactNo
  const office=<ScreenState key="office" status={!data?read.error?/permission|صلاحية/i.test(read.error)?'no-access':'failed':'loading':'ready'} loading={{variant:'record-body'}} noAccess={{message:t('تحتاج صلاحية إعدادات الأملاك.','Property settings permission is required.')}} failed={{message:read.error,onRetry:read.retry}}>
   {data&&<div className="pm-settings__col">{notices}
    <PlaceCard title={t('الإيجارات وأموال الملاك','Rent and owner money')}><RiskSetting kind="rent_enabled" data={data} onSaved={onSaved}/></PlaceCard>
+   <RentCeilingSetting/>
    {/* The caution applies while a portal is open, so it stays in view (P13.S7.4); what a portal does sits behind the ⓘ once, not under each switch (P13.S2). */}
    <PlaceCard title={t('البوابات','Portals')} help={<p>{t('يتيح فتح البوابة للحسابات المرتبطة بهذا النوع رؤية بياناتها وملفاتها المسموحة.','Opening a portal allows linked accounts of that type to see their permitted data and files.')}</p>}><p className="pm-standard__note">{t('تبقى مغلقة حتى تُراجع صلاحيات الملفات.','Keep them closed until file access is reviewed.')}</p>{(['owner','tenant','contractor'] as const).map(kind=><RiskSetting key={kind} kind={kind} data={data} onSaved={onSaved} explainedByCard/>)}</PlaceCard>
   </div>}

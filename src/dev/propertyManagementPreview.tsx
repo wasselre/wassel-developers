@@ -439,6 +439,8 @@ const leasePagesQa: LeasePagesApi = {
     agreements: [{ id: 'a1', number: 'MA-001', status: 'active', starts_on: '2026-01-01', ends_on: null, terms: { fee_basis: 'percent_of_collected', fee_percent: 7, fee_fixed: null, repair_limit: 1500, reserve_amount: 0, effective_from: '2026-01-01' } }],
     position: null, payouts: null, can: { properties: true, agreements: true, money: false, settle: false } }),
   schedule: notHere, tenantPage: notHere, requestPrefill: notHere, requestFromUnit: notHere, createOptions: notHere, createLease: notHere,
+  // Settings → Rent rule (pm-lease, migration 20261208620000): the default rule; a save answers with what was chosen.
+  rentCeilingRule: async () => ({ mode: 'warn', scope: 'riyadh', can_change: true }), saveRentCeiling: async (payload) => ({ ok: true, mode: payload.mode, scope: payload.scope }),
 };
 
 const routes = <Routes>

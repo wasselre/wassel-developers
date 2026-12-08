@@ -310,7 +310,45 @@ await check('a renewal for the same tenant moves in without a move-out; the earl
   const log = (await q(`select source, details from app_pm_log where entity = 'lease' and entity_id = $1 and action = 'continued_by_renewal'`, [S.l2]))[0];
   assert.equal(log.source, 'system'); assert.equal(log.details.renewal_number, 'L-IN-02R');
   assert.deepEqual(await unitRow(S.u2), { occupancy: 'occupied', keys_with: 'tenant' });
-  // Another tenant's ended lease still in does block.
+  // The renewed stay owes no move-out inspection: no alert, no readiness block (BW-MI-7).
+  assert.equal(await scalar(`select (app_private.pm_open_move_out($1)).id`, [S.u2]), null);
+  assert.equal(await scalar(`select continued_by from app_pm_leases where id = $1`, [S.l2]), renew.id);
+  // Another tenant's ended lease still in does block (RV recheck).
+  await db.exec(`set session_replication_role = replica`);
+  await db.query(`update app_pm_leases set status = 'ended', moved_in_at = now() - interval '50 days', moved_out_at = null where id = $1`, [S.l6]);
+  await db.exec(`set session_replication_role = origin`);
+  assert.equal(await scalar(`select (app_private.pm_move_in_blocker($1, $2)).number`, [S.u6, S.l1]), 'L-IN-06');
+  await db.exec(`set session_replication_role = replica`);
+  await db.query(`update app_pm_leases set status = 'approved', moved_in_at = null where id = $1`, [S.l6]);
+  await db.exec(`set session_replication_role = origin`);
+});
+
+await check('a renewal while the earlier lease is still active: moves in, the earlier lease ends on its last day, no move-out owed (BW-MI-1)', async () => {
+  // L-IN-03's tenant is in; the renewal for the same tenant is made while that lease runs (the next-tenant window), and by the
+  // move-in the earlier term is over and nobody ended it.
+  const setTerm = async (from, to) => {
+    await db.exec(`set session_replication_role = replica`);
+    await db.query(`update app_pm_leases set status = 'active', starts_on = $2, ends_on = $3, moved_in_at = now() - interval '300 days' where id = $1`, [S.l3, from, to]);
+    await db.query(`update app_pm_lease_versions set starts_on = $2, ends_on = $3 where id = (select current_version_id from app_pm_leases where id = $1)`, [S.l3, from, to]);
+    await db.query(`update app_pm_units set occupancy = 'occupied', keys_with = 'tenant' where id = $1`, [S.u3]);
+    await db.exec(`set session_replication_role = origin`);
+    await db.query('select app_private.pm_refresh_lease_state($1)', [S.u3]);
+  };
+  await setTerm(day(-360), day(5));
+  const renew = await lease(S.u3, S.t3, 'L-IN-03R', 60000, day(6), day(370));
+  assert.equal(renew.status, 'approved', JSON.stringify(renew));
+  await setTerm(day(-365), day(-1));
+  await ejar(renew.id, 8);
+  const o = await call(U.boss, 'app_pm_move_in_options', renew.id);
+  assert.equal(o.lease.unit_occupied, false, JSON.stringify(o.lease)); assert.equal(o.lease.continues.number, 'L-IN-03');
+  const res = await call(U.boss, 'app_pm_move_in', { lease_id: renew.id, request_key: 'mi-r3', start: {}, inspection: await inspection(), keys: { handed: true } });
+  assert.equal(res.next, null);
+  const old = (await q(`select status, ended_on::text, end_reason, moved_out_at, keys_returned, continued_by from app_pm_leases where id = $1`, [S.l3]))[0];
+  assert.equal(old.status, 'ended'); assert.equal(old.ended_on, day(-1)); assert.match(old.end_reason, /^Renewed by lease L-IN-03R$/);
+  assert.ok(old.moved_out_at); assert.equal(old.keys_returned, false); assert.equal(old.continued_by, renew.id);
+  assert.equal(await scalar(`select count(*)::int from app_pm_log where entity_id = $1 and action = 'lease_ended' and source = 'system'`, [S.l3]), 1);
+  assert.equal(await scalar(`select (app_private.pm_open_move_out($1)).id`, [S.u3]), null);
+  assert.deepEqual(await unitRow(S.u3), { occupancy: 'occupied', keys_with: 'tenant' });
 });
 
 await check('the import preview shows a running lease onto an occupied unit as a row error naming the lease (BW-MI-2)', async () => {
@@ -323,6 +361,13 @@ await check('the import preview shows a running lease onto an occupied unit as a
   assert.ok(busy.errors.includes('unit_occupied'), JSON.stringify(busy)); assert.equal(busy.unit.occupied_by, 'L-IN-01');
   const free = await row('mi-row-2', 'Someone Else', '0544899999');
   assert.ok(!free.errors.includes('unit_occupied'), JSON.stringify(free));
+  // The tenant still in is the row's own tenant (a renewal, or the same lease): no error (BW-MI-6).
+  const same = await row('mi-row-1', 'Tenant In 1', '0544800011');
+  assert.ok(!same.errors.includes('unit_occupied'), JSON.stringify(same));
+  // The same file imported again: the row's lease was made by the earlier import and is skipped at apply, so not checked (BW-MI-6).
+  await db.query(`insert into app_pm_source_keys(workspace_id, source, key, entity, entity_id) values ($1, 'import', 'mi-row-1:lease', 'lease', $2)`, [ws_, S.l1]);
+  const again = await row('mi-row-1', 'Someone Else', '0544899999');
+  assert.ok(!again.errors.includes('unit_occupied'), JSON.stringify(again));
 });
 
 await check('money is hidden without the rent view; the read works while rent is off', async () => {

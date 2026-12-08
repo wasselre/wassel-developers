@@ -49,13 +49,12 @@ dl.pm-standard__grid { gap:var(--standard-space-12) var(--standard-space-16); gr
   .pm-standard--board > .standard-screen-state > .standard-screen-state__content > [data-pm-size="wide"] { grid-column:span 8; }
   .pm-standard--board > .standard-screen-state > .standard-screen-state__content > [data-pm-tall] { grid-row:span 2; }
 }
-/* No holes under short cards (owner, 8 Dec 2026): while a board has more than one column, pmBoardPack.ts makes its rows
-   4 px and gives each card `--pm-rows`, the rows its own height and 16 px take. Cards keep their widths and page order,
-   each placed in the first place it fits, so the next card fills the space under a short one beside a tall one. A card
-   keeps its own height (start), and 16 to 19 px stay under it. One column is the plain list above. */
+/* No empty areas between cards (owner, 8 Dec 2026): while a board has more than one column, pmBoardPack.ts makes its
+   rows 4 px and places each card itself, in page order: its column and width (`--pm-col`, `--pm-span`: its own size, or
+   narrower to go down into a lower column, or wider over a strip nothing else can use) and its rows (`--pm-row`,
+   `--pm-rows`: its own height and 16 px). A card keeps its own height (start) and is never stretched, and 16 to 19 px
+   stay under it. One column is the plain list above. */
 .pm-standard--board > .standard-screen-state > .standard-screen-state__content[data-pm-packed] { grid-auto-rows:4px; row-gap:0; align-items:start; }
-.pm-standard--board > .standard-screen-state > .standard-screen-state__content[data-pm-packed] > * { grid-row:auto / span var(--pm-rows,1); align-self:start; }
-/* The last card of the shorter stack beside a wider card reaches down to it, 16 px above it, so no hole is left. */
-.pm-standard--board > .standard-screen-state > .standard-screen-state__content[data-pm-packed] > [data-pm-fill] { align-self:stretch; margin-block-end:var(--standard-space-16); }
+.pm-standard--board > .standard-screen-state > .standard-screen-state__content[data-pm-packed] > [data-pm-placed] { grid-column:var(--pm-col) / span var(--pm-span); grid-row:var(--pm-row) / span var(--pm-rows); align-self:start; }
 /* On a phone, a card's facts (a description list, not form boxes) sit two to a row instead of one per line. */
 @media(max-width:767px){ dl.pm-standard__grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }

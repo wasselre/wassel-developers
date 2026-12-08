@@ -1,17 +1,22 @@
 /**
- * A record board's cards pack with no holes under the short ones (owner, 8 Dec 2026: "In a lot of pages, there are these
- * empty areas between boxes"). The board keeps its twelve columns and each card its width (PmCardSize), but its rows are
- * 4 px tall and each card spans as many as its own height and 16 px need. Cards are still placed in page order, each in
- * the first place it fits, so a card fills the hole under a short card beside a tall one. Reading and tab order stay the
- * page's order; nothing is moved in the document.
+ * A record board's cards pack with no empty areas between them (owner, 8 Dec 2026: "In a lot of pages, there are these
+ * empty areas between boxes. It should be fixed.").
  *
- * A wider card that comes next can only start where its whole width is free, so the shorter of two stacks beside it
- * would end above it with a hole. The last card of that stack then reaches down to it (`data-pm-fill`), so the stacks'
- * bottoms line up and 16 px stay between every card and the one under it.
+ * The board keeps its twelve columns (six on a narrower board), but its rows are 4 px tall. pmBoardPack places every
+ * card itself, in page order:
+ * - each card goes in the highest place its width (PmCardSize) fits, never above the card before it, so reading and tab
+ *   order stay the page's order and nothing moves in the document;
+ * - when a lower column beside that place would be left empty, a card that may narrow (small, medium or wide; never
+ *   under four of twelve columns, or half of six) goes down into it at that column's width instead;
+ * - free columns beside a card that no card can use (a strip narrower than a small card, or the space beside the last
+ *   card or beside one that a full-width card follows) become part of that card's width;
+ * - a card is never stretched taller than its content, so an empty card stays one quiet line (P13.S4.5) and no card
+ *   holds empty space inside it (UI-BP-1).
+ * Each card spans the rows its own height and the board's 16 px gap need, so 16 to 19 px stay under it.
  *
  * Only the board's grid (`.pm-standard--board > .standard-screen-state > .standard-screen-state__content`) is packed,
  * and only while it has more than one column: one column (a phone, a narrow board) is a plain list with 16 px between
- * cards. The CSS for `[data-pm-packed]` is in standardPm.css.
+ * cards. The CSS for `[data-pm-packed]` and `[data-pm-placed]` is in standardPm.css.
  */
 
 /** A packed row's height, and the space kept under each card (the board's gap). */
@@ -24,57 +29,168 @@ export function packRows(height: number): number {
   return Math.ceil((height + PACK_GAP) / PACK_ROW);
 }
 
+/** A card's columns on a board of this many columns: its own width, and the narrowest it may go into a lower column. */
+export interface PackItem { width: number; narrowest: number }
+/** Where a card goes: its first column and row (0-based), and how many it spans. */
+export interface Placement { column: number; span: number; row: number; rows: number }
+
+/** The narrowest a card may become: a small card's width on twelve columns (four), half the board on six (three). */
+export function narrowestSpan(columns: number): number {
+  return columns >= 12 ? 4 : Math.max(1, Math.ceil(columns / 2));
+}
+
+/**
+ * The board's columns for a card of this size (the same widths as standardPm.css gives each PmCardSize), and the
+ * narrowest it may go. A full-width card, or any child that is not a sized card, never narrows.
+ */
+export function itemFor(size: string | undefined, columns: number): PackItem {
+  const own = columns >= 12
+    ? ({ small: 4, medium: 6, wide: 8 } as Record<string, number>)[size ?? '']
+    : columns >= 6 ? ({ medium: 3 } as Record<string, number>)[size ?? ''] : undefined;
+  const width = Math.min(columns, own ?? columns);
+  const sized = size === 'small' || size === 'medium' || size === 'wide';
+  return { width, narrowest: sized ? Math.min(width, narrowestSpan(columns)) : width };
+}
+
+/**
+ * Places a board's cards in page order (see the module comment). `rowsAt(index, span)` gives a card's rows at that many
+ * columns; `previous` is the last packing's places, so a card that could go to two equally high places keeps its side.
+ * Exported for the unit test.
+ */
+export function placeCards(columns: number, items: readonly PackItem[], rowsAt: (index: number, span: number) => number,
+  previous: readonly (Placement | undefined)[] = []): Placement[] {
+  const floors: number[] = new Array(columns).fill(0);
+  const floor = (at: number) => floors[at] ?? 0;
+  const placed: Placement[] = [];
+  const least = narrowestSpan(columns);
+  let earliest = 0;
+  const topAt = (column: number, span: number) => {
+    let top = earliest;
+    for (let at = column; at < column + span; at += 1) top = Math.max(top, floor(at));
+    return top;
+  };
+  // The highest place for this span: the card's last column on a tie, else the start side (column 0).
+  const highest = (span: number, from: number, to: number, kept?: Placement) => {
+    let best = { column: from, top: Infinity };
+    for (let column = from; column + span <= to; column += 1) {
+      const top = topAt(column, span);
+      if (top < best.top || (top === best.top && kept?.column === column && kept.span === span)) best = { column, top };
+    }
+    return best;
+  };
+  items.forEach((item, index) => {
+    const width = Math.min(item.width, columns);
+    const kept = previous[index];
+    let span = width;
+    let { column, top } = highest(width, 0, columns, kept);
+    // A lower run of columns that this place would leave empty: a card that may narrow goes down into it.
+    // "Lower" is at least two rows (8 px) under the place, the least that would leave more than 24 px under a card.
+    if (item.narrowest < width) {
+      const regular = top;
+      let run = 0;
+      for (let at = 0; at <= columns; at += 1) {
+        if (at < columns && Math.max(earliest, floor(at)) <= regular - 2) { run += 1; continue; }
+        if (run >= item.narrowest) {
+          const narrowed = Math.min(width, run);
+          const lower = highest(narrowed, at - run, at, kept);
+          if (lower.top < top) { column = lower.column; top = lower.top; span = narrowed; }
+        }
+        run = 0;
+      }
+    }
+    // Free columns beside it that nothing will use join its width: a strip narrower than the narrowest card, or any
+    // free columns beside the last card or beside a card that a full-width card follows.
+    const next = items[index + 1];
+    const nextIsFull = next !== undefined && Math.min(next.narrowest, columns) >= columns;
+    const unusable = (free: number) => free > 0 && (free < least || next === undefined || nextIsFull);
+    let before = 0;
+    while (column - before - 1 >= 0 && floor(column - before - 1) <= top) before += 1;
+    let after = 0;
+    while (column + span + after < columns && floor(column + span + after) <= top) after += 1;
+    if (unusable(before)) { column -= before; span += before; }
+    if (unusable(after)) span += after;
+    const rows = Math.max(1, rowsAt(index, span));
+    for (let at = column; at < column + span; at += 1) floors[at] = top + rows;
+    earliest = top;
+    placed.push({ column, span, row: top, rows });
+  });
+  return placed;
+}
+
 const BOARD_GRID = '.pm-standard--board > .standard-screen-state > .standard-screen-state__content';
 
-interface Board { cards: number; resize: ResizeObserver; mutate: MutationObserver; frame: number }
+interface Board {
+  cards: number;
+  resize: ResizeObserver;
+  mutate: MutationObserver;
+  frame: number;
+  /** The last packing, so an unchanged board is not written again. */
+  last: string;
+  /** Packings in a row that changed something; a board that keeps changing stops repacking until it settles. */
+  streak: number;
+  calm: number;
+}
 const boards = new WeakMap<HTMLElement, Board>();
+const lastPlace = new WeakMap<HTMLElement, Placement>();
+const PLACE_VARS = ['--pm-col', '--pm-span', '--pm-row', '--pm-rows'] as const;
 
 function columns(grid: HTMLElement): number {
   const template = getComputedStyle(grid).gridTemplateColumns;
   return template && template !== 'none' ? template.trim().split(/\s+/).length : 1;
 }
 
+function shown(child: Element): child is HTMLElement {
+  return child instanceof HTMLElement && !child.hidden && getComputedStyle(child).display !== 'none';
+}
+
+function setPlace(card: HTMLElement, place: Placement) {
+  card.style.setProperty('--pm-col', String(place.column + 1));
+  card.style.setProperty('--pm-span', String(place.span));
+  card.style.setProperty('--pm-row', String(place.row + 1));
+  card.style.setProperty('--pm-rows', String(place.rows));
+  card.dataset.pmPlaced = '';
+}
+
 function unpack(grid: HTMLElement) {
   delete grid.dataset.pmPacked;
   for (const child of Array.from(grid.children) as HTMLElement[]) {
-    child.style.removeProperty('--pm-rows');
-    delete child.dataset.pmFill;
+    for (const name of PLACE_VARS) child.style.removeProperty(name);
+    delete child.dataset.pmPlaced;
+    lastPlace.delete(child);
   }
 }
 
-/**
- * For each card, the rows it should span to reach the card under it, when it ends more than 16 px (and a row) above it;
- * the boxes are measured with every card at its own height. Exported for the unit test.
- */
-export function fillRows(boxes: readonly { top: number; bottom: number; left: number; right: number }[]): (number | null)[] {
-  return boxes.map((box, index) => {
-    if (box.bottom <= box.top) return null;
-    let under: number | null = null;
-    boxes.forEach((other, at) => {
-      if (at === index || other.bottom <= other.top) return;
-      const shared = Math.min(box.right, other.right) - Math.max(box.left, other.left);
-      if (shared > 1 && other.top >= box.bottom - 0.5 && (under === null || other.top < under)) under = other.top;
-    });
-    if (under === null || under - box.bottom - PACK_GAP < PACK_ROW) return null;
-    return Math.round((under - box.top) / PACK_ROW);
-  });
-}
-
-function pack(grid: HTMLElement) {
-  if (columns(grid) < 2) { unpack(grid); return; }
-  const cards = Array.from(grid.children) as HTMLElement[];
-  for (const card of cards) delete card.dataset.pmFill;
-  // Each card's own height: it starts at its first row and is not stretched (align-self: start), so spanning more rows
-  // does not change it.
-  for (const card of cards) card.style.setProperty('--pm-rows', String(packRows(card.getBoundingClientRect().height)));
+function pack(grid: HTMLElement, board?: Board) {
+  const count = columns(grid);
+  if (count < 2) { unpack(grid); if (board) board.last = ''; return; }
+  const cards = Array.from(grid.children).filter(shown);
+  const items = cards.map((card) => itemFor(card.dataset.pmSize, count));
   grid.dataset.pmPacked = '';
-  const fills = fillRows(cards.map((card) => card.getBoundingClientRect()));
+  // A card's height at a width: it is measured at that many columns, starting at its first row and not stretched
+  // (align-self: start), so its own content decides it.
+  const measured = new Map<string, number>();
+  const rowsAt = (index: number, span: number) => {
+    const key = `${index}:${span}`;
+    const known = measured.get(key);
+    if (known !== undefined) return known;
+    const card = cards[index];
+    if (!card) return 1;
+    setPlace(card, { column: 0, span, row: 0, rows: 1 });
+    const rows = packRows(card.getBoundingClientRect().height);
+    measured.set(key, rows);
+    return rows;
+  };
+  const places = placeCards(count, items, rowsAt, cards.map((card) => lastPlace.get(card)));
   cards.forEach((card, index) => {
-    const rows = fills[index];
-    if (rows === null || rows === undefined) return;
-    card.style.setProperty('--pm-rows', String(rows));
-    card.dataset.pmFill = '';
+    const place = places[index];
+    if (!place) return;
+    setPlace(card, place);
+    lastPlace.set(card, place);
   });
+  if (!board) return;
+  const written = `${count}|${places.map((place) => `${place.column},${place.span},${place.row},${place.rows}`).join(';')}`;
+  board.streak = written === board.last ? 0 : board.streak + 1;
+  board.last = written;
 }
 
 function schedule(grid: HTMLElement) {
@@ -82,7 +198,14 @@ function schedule(grid: HTMLElement) {
   if (!board || board.frame) return;
   board.frame = requestAnimationFrame(() => {
     board.frame = 0;
-    pack(grid);
+    // A board whose packing keeps changing (a card whose height depends on the place it gets) stops for a moment and
+    // keeps its last packing; it is packed again once it has been quiet.
+    if (board.streak > 6) {
+      clearTimeout(board.calm);
+      board.calm = window.setTimeout(() => { board.streak = 0; schedule(grid); }, 500);
+      return;
+    }
+    pack(grid, board);
   });
 }
 
@@ -104,8 +227,12 @@ export function joinBoard(card: HTMLElement | null): () => void {
     const created: Board = {
       cards: 0,
       frame: 0,
+      last: '',
+      streak: 0,
+      calm: 0,
       resize: new ResizeObserver(() => schedule(grid)),
-      mutate: new MutationObserver(() => { watch(grid, created); schedule(grid); }),
+      // A card coming or going is placed at once (RV-B2), so it never shows a frame unplaced.
+      mutate: new MutationObserver(() => { watch(grid, created); pack(grid, created); }),
     };
     board = created;
     boards.set(grid, board);
@@ -113,7 +240,7 @@ export function joinBoard(card: HTMLElement | null): () => void {
     watch(grid, board);
   }
   board.cards += 1;
-  pack(grid);
+  pack(grid, board);
   const joined = board;
   return () => {
     joined.cards -= 1;
@@ -121,6 +248,7 @@ export function joinBoard(card: HTMLElement | null): () => void {
     joined.resize.disconnect();
     joined.mutate.disconnect();
     if (joined.frame) cancelAnimationFrame(joined.frame);
+    clearTimeout(joined.calm);
     boards.delete(grid);
     unpack(grid);
   };

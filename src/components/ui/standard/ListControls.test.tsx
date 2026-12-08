@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ListControls, computerViewStep, filtersOn, forgetOpenedViews, openedView, phoneViewSplit, type ListControlsProps } from './ListControls';
+import { ListControls, computerViewSplit, computerViewStep, filtersOn, forgetOpenedViews, openedView, phoneViewSplit, type ListControlsProps } from './ListControls';
 
 vi.mock('@/stores/appStore', () => ({
   useAppStore: (selector: (state: { language: string }) => unknown) => selector({ language: 'ar' }),
@@ -187,6 +187,66 @@ describe('ListControls', () => {
     expect(labels()).toEqual(['view-a', 'view-e', 'المزيد']);
     const inSheet = (renderer!.root.findByType(Overlay).props.children as { props: { children: Array<{ key: string }> } }).props.children;
     expect(inSheet.map((button) => button.key)).toEqual(['b', 'c', 'd']);
+  });
+
+  it('keeps the chosen view and, with room for two, the home view in a computer row (UI-P13M-7, BW-3)', () => {
+    const views = ['a', 'b', 'c', 'd', 'e'].map((key, index) => ({ key, label: key, count: index }));
+    const keys = (split: { row: Array<{ key: string }>; more: Array<{ key: string }> }) => [split.row.map((view) => view.key), split.more.map((view) => view.key)];
+    expect(keys(computerViewSplit(views, 'a', 'a', 2))).toEqual([['a', 'b'], ['c', 'd', 'e']]);
+    expect(keys(computerViewSplit(views, 'e', 'a', 2))).toEqual([['a', 'e'], ['b', 'c', 'd']]);
+    expect(keys(computerViewSplit(views, 'e', 'c', 2))).toEqual([['c', 'e'], ['a', 'b', 'd']]);
+    // One place: the chosen view alone.
+    expect(keys(computerViewSplit(views, 'e', 'c', 1))).toEqual([['e'], ['a', 'b', 'c', 'd']]);
+    expect(keys(computerViewSplit(views, 'b', 'a', Number.POSITIVE_INFINITY))).toEqual([['a', 'b', 'c', 'd', 'e'], []]);
+  });
+
+  // The row wraps for as many measures as `layout.wraps` says, then fits on one line. A commit that asks for a refit
+  // also measures the fold it replaces once; that measure is dropped.
+  const foldingRow = (layout: { wraps: number }) => () => ({
+    querySelectorAll: () => {
+      const item = (top: number) => ({ getBoundingClientRect: () => ({ top, height: 40, width: 80 }) });
+      return [item(0), item(layout.wraps > 0 ? (layout.wraps -= 1, 48) : 0)];
+    },
+    getBoundingClientRect: () => ({ top: 0, height: 40, width: 600 }),
+    parentElement: null,
+    classList: { add() {}, remove() {}, toggle() {} },
+  });
+  const rowLabels = () => renderer!.root.findAll((node) => node.type === 'button' && String(node.props.className).includes('standard-list-controls__view')).map((node) => node.findAllByType('span')[0]!.props.children);
+  const fiveViews = ['a', 'b', 'c', 'd', 'e'].map((key, index) => ({ key, label: `view-${key}`, count: index }));
+
+  it('measures the computer row again when another view is chosen, so a shorter one gets the views back (BW-1)', () => {
+    vi.stubGlobal('window', { matchMedia: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
+    const layout = { wraps: 2 };
+    act(() => { renderer = create(<ListControls {...props} views={fiveViews} activeView="a" />, { createNodeMock: foldingRow(layout) }); });
+    expect(rowLabels()).toEqual(['view-a', 'view-b', 'المزيد']);
+    // A longer view: the row needs one view only.
+    layout.wraps = 4;
+    act(() => renderer!.update(<ListControls {...props} views={fiveViews} activeView="e" />));
+    expect(rowLabels()).toEqual(['view-e', 'المزيد']);
+    // Back to the first view: as many views as at the start, not the one the longer view left.
+    layout.wraps = 3;
+    act(() => renderer!.update(<ListControls {...props} views={fiveViews} activeView="a" />));
+    expect(rowLabels()).toEqual(['view-a', 'view-b', 'المزيد']);
+  });
+
+  it('never brings views back while filtering on a computer, and measures again once the filters clear (UI-LVF-1, RV-LVF-1, BW-2)', () => {
+    vi.stubGlobal('window', { matchMedia: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
+    const layout = { wraps: 2 };
+    const draw = (search: string, activeFilters: string[]) => <ListControls {...props} views={fiveViews} activeView="a" search={search} activeFilters={activeFilters} />;
+    act(() => { renderer = create(draw('', []), { createNodeMock: foldingRow(layout) }); });
+    expect(rowLabels()).toEqual(['view-a', 'view-b', 'المزيد']);
+    // The first letter makes the row wrap: one view steps down.
+    layout.wraps = 1;
+    act(() => renderer!.update(draw('x', [])));
+    expect(rowLabels()).toEqual(['view-a', 'المزيد']);
+    // Two chips and «مسح الكل» wrap the row at its last step: it keeps its one view, never every view.
+    layout.wraps = 100;
+    act(() => renderer!.update(draw('x', ['late', 'visit'])));
+    expect(rowLabels()).toEqual(['view-a', 'المزيد']);
+    // Every filter cleared: measured from every view again, as at the start.
+    layout.wraps = 2;
+    act(() => renderer!.update(draw('', [])));
+    expect(rowLabels()).toEqual(['view-a', 'view-b', 'المزيد']);
   });
 
   it('keeps every view on a computer when even one view leaves the row wrapping (UI-P13M-7)', () => {

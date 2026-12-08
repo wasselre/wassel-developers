@@ -211,7 +211,7 @@ const noViewChange = () => undefined;
  * UI-P13M-7 (P13.S5.6, owner rule 12): on a computer the filter row is one line. While it wraps, the views step down
  * into «المزيد», the chosen view kept in the row as on a phone: all, then all but two (More never holds a single view),
  * then one fewer each step, down to one. Returns the next number of views to show, or null when there is no step left.
- * When even one view leaves the row wrapping, every view comes back: hiding them would not make it one line.
+ * When even one view leaves the row wrapping, the row keeps the most views that take its fewest lines (ViewFit).
  */
 export function computerViewStep(viewCount: number, shown: number): number | null {
   if (viewCount < 3) return null;
@@ -219,20 +219,50 @@ export function computerViewStep(viewCount: number, shown: number): number | nul
   return next >= 1 ? next : null;
 }
 
-/** The row's own items, whose centres say whether it wraps (the quiet count takes no space and is left out). */
+/**
+ * The computer's split (UI-P13M-7): the first `shown` views, the chosen view always in the row and, while the row
+ * holds two or more, the list's home view too, so going back to it stays one click (BW-3). A view kept takes the
+ * row's last place not already holding a kept view.
+ */
+export function computerViewSplit(views: ListView[], activeView: string, home: string | undefined, shown: number): { row: ListView[]; more: ListView[] } {
+  if (shown >= views.length) return { row: views, more: [] };
+  const row = views.slice(0, shown);
+  const keep = [activeView, shown >= 2 ? home : undefined]
+    .map((key) => views.find((view) => view.key === key))
+    .filter((view, index, all): view is ListView => view !== undefined && all.indexOf(view) === index);
+  for (const view of keep) {
+    if (row.includes(view)) continue;
+    for (let at = row.length - 1; at >= 0; at -= 1) {
+      if (!keep.includes(row[at]!)) { row[at] = view; break; }
+    }
+  }
+  return { row, more: views.filter((view) => !row.includes(view)) };
+}
+
+/** The row's own items, whose centres say how many lines it takes (the quiet count takes no space and is left out). */
 const ROW_ITEMS = [
   '.standard-list-controls__filters-label', '.standard-list-controls__view', '.standard-filter-chip',
   '.standard-list-controls__more', '.standard-list-controls__active-chip', '.standard-list-controls__clear-all',
   '.standard-list-controls__count:not(.standard-list-controls__count--quiet)',
 ].join(', ');
 
-function rowWraps(row: HTMLElement): boolean {
+/** How many lines the row takes: an item whose centre is more than 12 px below the one before it starts a line. */
+function rowLines(row: HTMLElement): number {
   const centres = [...row.querySelectorAll<HTMLElement>(ROW_ITEMS)]
     .map((item) => item.getBoundingClientRect())
     .filter((box) => box.width > 0 && box.height > 0)
-    .map((box) => box.top + box.height / 2);
-  return centres.length > 1 && Math.max(...centres) - Math.min(...centres) > 12;
+    .map((box) => box.top + box.height / 2)
+    .sort((a, b) => a - b);
+  return centres.reduce((lines, centre, index) => (index > 0 && centre - centres[index - 1]! > 12 ? lines + 1 : lines), centres.length ? 1 : 0);
 }
+
+/**
+ * The computer's views fold. `shown`: how many views the row holds. `settled`: no step is left; measuring waits for the
+ * next refit. `best`, during a pass that has not reached one line: the most views seen at the fewest lines, which the
+ * row keeps when no step makes it one line. A refit starts from every view; a pass that starts from the current fold
+ * (filtering made the row wrap) never shows more views than it had (UI-LVF-1).
+ */
+type ViewFit = { shown: number; settled: boolean; best: { shown: number; lines: number } | null };
 
 export function ListControls({
   views = NO_VIEWS,
@@ -263,12 +293,11 @@ export function ListControls({
   const [moreOpen, setMoreOpen] = useState(false);
   const [viewsOpen, setViewsOpen] = useState(false);
   const phone = usePhoneWidth();
-  // On a computer every view shows until the row would wrap (see computerViewStep). `settled`: measuring stopped
-  // because folding views cannot make the row one line, until the row's contents or room change.
-  const [viewFit, setViewFit] = useState({ shown: Number.POSITIVE_INFINITY, settled: false });
-  const split = phone
-    ? phoneViewSplit(views, activeView, phoneViews)
-    : viewFit.shown < views.length ? phoneViewSplit(views, activeView, viewFit.shown) : { row: views, more: [] };
+  // On a computer every view shows until the row would wrap (see computerViewStep and ViewFit).
+  const [viewFit, setViewFit] = useState<ViewFit>({ shown: Number.POSITIVE_INFINITY, settled: false, best: null });
+  const opened = useOpenedView(views, activeView);
+  const home = defaultView ?? opened ?? views[0]?.key;
+  const split = phone ? phoneViewSplit(views, activeView, phoneViews) : computerViewSplit(views, activeView, home, viewFit.shown);
   const hasQuick = quickFilters.length > 0 || !!moreFilters;
   const hasRow = views.length > 0 || hasQuick || extraFilters.length > 0;
   const searching = search.trim().length > 0;
@@ -280,8 +309,6 @@ export function ListControls({
   // P13.S5.6 / P13.S2.2: the count is drawn unless the same figure already shows, in the page's total
   // (`totalShownElsewhere`) or on a pressed box that counts rows, and nothing in this row narrows the list further.
   const countShown = narrowed || (outsideFiltersOn > 0 ? !outsideFigureIsCount : !totalShownElsewhere);
-  const opened = useOpenedView(views, activeView);
-  const home = defaultView ?? opened ?? views[0]?.key;
   const showClearAll = filtersOn({ views, activeView, defaultView: home, activeFilters, quickFilters, extraFilters }) + outsideFiltersOn >= 2;
   const moreLabel = moreFiltersLabel ?? (ar ? 'المزيد من التصفية' : 'More filters');
   const [rowRef, scrolling, overflowing] = usePhoneRowLayout(phone, [
@@ -291,22 +318,41 @@ export function ListControls({
     phone ? '' : `${showClearAll}:${resultCount}`, language,
   ].join('|'));
 
-  // Computer: measured again from every view when the row's own parts (views, chips, language), its room or its fonts
-  // change, never while filtering: a search, a pressed chip or «مسح الكل» may step a view down once more, but views do
-  // not jump back and forth while the person types. Each render steps one view down while the row still wraps.
+  // Computer: measured again from every view (a refit) when the row's own parts change (the views, the chosen view
+  // (BW-1), the chips, the language), when its room or its fonts change, and when the last filter is cleared (BW-2).
+  // Not while filtering: typing, a pressed chip or the counts a search changes never refit, so a search may step a
+  // view down but never brings one back, and the row never gains a line from views while the person types (UI-LVF-1).
+  // Each render steps one view down while the row still takes more than one line.
   const viewFitKey = [
-    views.map((view) => `${view.key}:${view.label}:${view.count ?? ''}`).join(','),
+    views.map((view) => `${view.key}:${view.label}`).join(','), activeView,
     quickFilters.map((filter) => `${filter.key}:${filter.label}`).join(','), moreFilters ? moreLabel : '', language,
   ].join('|');
-  const refitViews = () => setViewFit({ shown: Number.POSITIVE_INFINITY, settled: false });
+  const viewCounts = views.map((view) => view.count ?? '').join(',');
+  const refitViews = () => setViewFit({ shown: Number.POSITIVE_INFINITY, settled: false, best: null });
+  // The first render already measures from every view: the refits start with the next change.
+  const fitMounted = useRef(false);
   useLayoutEffect(() => {
-    if (!phone) refitViews();
+    if (fitMounted.current && !phone) refitViews();
   }, [phone, viewFitKey]);
   useLayoutEffect(() => {
+    if (fitMounted.current && !phone && !filtered) refitViews();
+  }, [viewCounts, filtered]);
+  useLayoutEffect(() => { fitMounted.current = true; }, []);
+  useLayoutEffect(() => {
     const row = rowRef.current;
-    if (phone || !row || viewFit.settled || !rowWraps(row)) return;
-    const next = computerViewStep(views.length, Math.min(viewFit.shown, views.length));
-    setViewFit(next === null ? { shown: Number.POSITIVE_INFINITY, settled: true } : { shown: next, settled: false });
+    if (phone || !row || viewFit.settled) return;
+    // A step measured this render's fold; a refit asked for in the same commit wins over it (RV-LVF optional).
+    const step = (next: ViewFit) => setViewFit((current) => (current === viewFit ? next : current));
+    const lines = rowLines(row);
+    if (lines <= 1) {
+      if (viewFit.best) step({ shown: viewFit.shown, settled: false, best: null });
+      return;
+    }
+    const shown = Math.min(viewFit.shown, views.length);
+    const best = !viewFit.best || lines < viewFit.best.lines ? { shown, lines } : viewFit.best;
+    const next = computerViewStep(views.length, shown);
+    if (next !== null) step({ shown: next, settled: false, best });
+    else step({ shown: best.shown >= views.length ? Number.POSITIVE_INFINITY : best.shown, settled: true, best: null });
   });
   useEffect(() => {
     const mask = rowRef.current?.parentElement;

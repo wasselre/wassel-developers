@@ -424,8 +424,8 @@ async function checkMenu(browser, width, height, lang) {
 
 // ---- List -----------------------------------------------------------------------------------------------------------
 const LIST_WORDS = {
-  ar: { row: 'تصفية', search: 'بحث في الوحدات', all: 'الكل', late: 'متأخرة', due: 'مستحقة', ended: 'منتهية', more: 'المزيد', visit: 'لديه زيارة', moreFilters: 'المزيد من التصفية', owner: 'المالك: مالك تجريبي', clearAll: 'مسح الكل', clearFilters: 'مسح عوامل التصفية', results: 'النتائج:', show: 'عرض النتائج', term: 'وحدة 10', remove: (name) => `إزالة تصفية ${name}` },
-  en: { row: 'Filter', search: 'Search the units', all: 'All', late: 'Late', due: 'Due', ended: 'Ended', more: 'More', visit: 'Has a visit', moreFilters: 'More filters', owner: 'Owner: Sample owner', clearAll: 'Clear all', clearFilters: 'Clear filters', results: 'Results:', show: 'Show results', term: 'Unit 10', remove: (name) => `Remove ${name} filter` },
+  ar: { row: 'تصفية', search: 'بحث في الوحدات', all: 'الكل', late: 'متأخرة', due: 'مستحقة', ended: 'منتهية', more: 'المزيد', visit: 'لديه زيارة', partial: 'دفعة جزئية', moreFilters: 'المزيد من التصفية', owner: 'المالك: مالك تجريبي', clearAll: 'مسح الكل', clearFilters: 'مسح عوامل التصفية', results: 'النتائج:', show: 'عرض النتائج', term: 'وحدة 10', remove: (name) => `إزالة تصفية ${name}` },
+  en: { row: 'Filter', search: 'Search the units', all: 'All', late: 'Late', due: 'Due', ended: 'Ended', more: 'More', visit: 'Has a visit', partial: 'Part paid', moreFilters: 'More filters', owner: 'Owner: Sample owner', clearAll: 'Clear all', clearFilters: 'Clear filters', results: 'Results:', show: 'Show results', term: 'Unit 10', remove: (name) => `Remove ${name} filter` },
 };
 
 /** Whether the one result count is drawn on screen (not only kept as the screen reader's status, P13.S5.6). */
@@ -606,32 +606,58 @@ function filterRowOneLine(page) {
 /**
  * UI-P13M-7 (P13.S5.6): on a computer the filter row is one line. With no room for every view, the views step into
  * «المزيد» (the chosen one kept in the row) only when that makes the row one line; a view chosen there shows in the
- * row; a wider window brings the views back. Where even one view leaves the row wrapping, every view stays.
+ * row; a wider window brings the views back. Choosing another view measures the row again (BW-1). Filtering never
+ * brings views back (UI-LVF-1, RV-LVF-1), and once the filters are cleared the row is measured again (BW-2).
  */
 async function checkComputerViews(browser, lang) {
-  // 1250: both languages fold here with room to step down. At a width on the edge (1100 in English), a longer chosen
-  // view («Ended» for «All») leaves even one view wrapping, so every view comes back, as the rule says.
+  // 1250: both languages fold here with room to step down (RV-LVF-2: the fold is required, not only allowed). At a
+  // width on the edge (1100 in English), a longer chosen view («Ended» for «All») leaves even one view wrapping, so
+  // the row keeps the most views that take its fewest lines.
   const words = LIST_WORDS[lang], label = `list views fold 1250x900 ${lang}`;
   const opened = await openPage(browser, 1250, 900, `?view=list${langQuery(lang)}`);
   const { page } = opened;
   const rowViews = () => page.locator('.standard-list-controls__filters .standard-list-controls__view:not(.standard-list-controls__view--more)').allTextContents();
   const more = page.locator('.standard-list-controls__filters .standard-list-controls__view--more');
-  const folded = await more.count() === 1;
-  if (!await filterRowOneLine(page) && folded) throw new Error(`${label}: views went under «${words.more}» but the row still wraps`);
-  if (folded) {
-    if ((await rowViews()).length >= 5) throw new Error(`${label}: «${words.more}» shows though every view is in the row`);
-    await pickView(page, label, words, words.ended);
-    if (await viewPressed(page, words.ended) !== 'true') throw new Error(`${label}: the view chosen under «${words.more}» should show as on in the row`);
-    if (!await filterRowOneLine(page)) throw new Error(`${label}: the row wraps after choosing «${words.ended}»`);
-    await pickView(page, label, words, words.all);
-  } else if ((await rowViews()).length !== 5) throw new Error(`${label}: without «${words.more}» every view stays in the row (${(await rowViews()).length})`);
+  if (await more.count() !== 1) throw new Error(`${label}: at 1250 the views should fold into «${words.more}» (${(await rowViews()).length} in the row)`);
+  if (!await filterRowOneLine(page)) throw new Error(`${label}: views went under «${words.more}» but the row still wraps`);
+  const start = (await rowViews()).length;
+  if (start >= 5) throw new Error(`${label}: «${words.more}» shows though every view is in the row`);
+
+  // A longer view chosen under «المزيد», then «الكل» again: the row is measured each time and gets its views back.
+  await pickView(page, label, words, words.ended);
+  if (await viewPressed(page, words.ended) !== 'true') throw new Error(`${label}: the view chosen under «${words.more}» should show as on in the row`);
+  if (!await filterRowOneLine(page)) throw new Error(`${label}: the row wraps after choosing «${words.ended}»`);
+  await pickView(page, label, words, words.all);
+  if ((await rowViews()).length !== start || !await filterRowOneLine(page)) throw new Error(`${label}: back on «${words.all}» the row should hold its ${start} views on one line again (BW-1), found ${(await rowViews()).length}`);
+
+  // Filtering: a letter, then two chips. Views may step down, never come back, and the row stays one line while a
+  // step is left. «مسح الكل» clears it all and the row is measured again from every view.
+  let most = start;
+  const filtering = async (what) => {
+    await settle(page, label);
+    const now = (await rowViews()).length;
+    if (now > most) throw new Error(`${label}: ${what} brought views back (${most} → ${now}, UI-LVF-1)`);
+    most = now;
+    if (now > 1 && !await filterRowOneLine(page)) throw new Error(`${label}: ${what} left the row on two lines with a view still to fold`);
+  };
+  await page.getByRole('searchbox', { name: words.search }).fill(words.term.slice(0, 1));
+  await filtering('a letter in the search');
+  for (const chip of [words.visit, words.partial]) {
+    await page.locator('.standard-filter-chip', { hasText: chip }).click();
+    await filtering(`the chip «${chip}»`);
+  }
+  await page.getByRole('button', { name: words.clearAll, exact: true }).click();
+  await settle(page, label);
+  if (await page.getByRole('searchbox', { name: words.search }).inputValue() !== '') throw new Error(`${label}: «${words.clearAll}» should empty the search`);
+  if ((await rowViews()).length !== start || !await filterRowOneLine(page)) throw new Error(`${label}: after «${words.clearAll}» the row should hold its ${start} views on one line again (BW-2, RV-LVF-1), found ${(await rowViews()).length}`);
+
   // Room for everything: every view is back in the row and «المزيد» is gone.
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.waitForFunction(() => !document.querySelector('.standard-list-controls__filters .standard-list-controls__view--more'), null, { timeout: 5000 });
   if ((await rowViews()).length !== 5 || !await filterRowOneLine(page)) throw new Error(`${label}: at 1600 every view should be back on one row`);
   await noSidewaysScroll(page, label);
   await close(opened, label);
-  console.log(`ok ${label}: ${folded ? `views under «${words.more}» keep the row one line, a view chosen there shows in the row` : 'the row wraps even with one view, so every view stays'}; at 1600 every view is back`);
+  console.log(`ok ${label}: ${start} views and «${words.more}» on one line; a view chosen there shows in the row and «${words.all}» gets the ${start} back; filtering never brought one back (${most} at most) and «${words.clearAll}» restored ${start}; at 1600 every view is back`);
 }
 
 async function checkListBehaviour(page, label, words, phone) {

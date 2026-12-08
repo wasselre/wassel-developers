@@ -344,7 +344,8 @@ function measure({ width, height, sectionBar = true, holeMax = 24 }) {
   const header = title.closest('.standard-page-top, .standard-task-page__header') ?? row;
   const offset = appBar ? 0 : bar ? 56 - rect(bar).top : (sectionBar ? 104 : 64) - Math.min(rect(header).top, band.top);
   // Rows between the section bar (or the top bar) and the title's row, such as a crumb row: part of the frame too.
-  const ceiling = bar ? rect(bar).bottom : appBar ? rect(appBar).bottom : -Infinity;
+  // Without either bar the frame starts at the header, so rows above it are the preview's own (UI recheck O-1).
+  const ceiling = bar ? rect(bar).bottom : appBar ? rect(appBar).bottom : Infinity;
   const upper = lines([...main.querySelectorAll(ATOMS)].filter((atom) => {
     if (!shown(atom) || atom.closest('.shell-tabs, .shell-bar, .standard-page-top__row, .standard-task-page__header') || atom.parentElement?.closest(ATOMS)) return false;
     const box = rect(atom), centre = (box.left + box.right) / 2;
@@ -389,6 +390,7 @@ function measure({ width, height, sectionBar = true, holeMax = 24 }) {
       if (longest > hole) { hole = longest; holeAt = where; }
     }
   }
+  const between = rows.filter((line) => line.bottom <= frame + 1);
 
   return {
     values: {
@@ -414,7 +416,9 @@ function measure({ width, height, sectionBar = true, holeMax = 24 }) {
         ...(bar ? [`the section bar ends at ${Math.round(rect(bar).bottom + offset)}`] : []),
         ...upper.map((line) => `then ${rowLine(line)}`),
         `the title's row ${Math.round(band.bottom - band.top)} px ends at ${Math.round(band.bottom + offset)}`,
-        ...rows.filter((line) => line.bottom <= frame + 1).map((line) => `then ${rowLine(line)}`),
+        ...between.map((line) => `then ${rowLine(line)}`),
+        // With no row in between, say how much empty space is left instead (UI recheck O-2).
+        ...(!between.length && onScreen.length ? [`the space between the header and the content is ${Math.round(frame - band.bottom)} px`] : []),
         onScreen.length ? `content starts at ${Math.round(frame + offset)}: ${describe(leads.length ? leads.sort((a, b) => rect(a).top - rect(b).top)[0] : onScreen.sort((a, b) => rect(a).top - rect(b).top)[0])}` : 'no content box on the first screen',
       ].join('; '),
       'row-off-px': rowText(rowsOff),

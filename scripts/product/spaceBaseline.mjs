@@ -19,6 +19,13 @@
  * enters with (BW-SPC-5); a page built after P13 is added with no failures.
  * The file itself is checked against its copy where the branch left main (raisedSince): a hand edit that raises a value,
  * adds a failure to a page already measured, or drops a page without naming it under `retired` with a reason fails too.
+ *
+ * Where it is measured: the values are those of GitHub's screen image (the browser image of .github/workflows/ci.yml,
+ * PLAYWRIGHT_IMAGE), where the gate runs. Another machine draws text a few pixels differently, enough to move row
+ * heights and shares: train 14's run 48081181863 measured PM Today's rows 65 px off in the image and 121 on a Mac, the
+ * chats list's share 28.1 against 30.6. So the comparison is strict only in the image; elsewhere the differences are
+ * printed as notes (space.mjs). In the image the check prints its measures on one line (MEASURES_MARK), and a baseline
+ * is recorded from that run's saved log with --update-baseline --from-log, through the same ratchet.
  */
 
 /**
@@ -66,13 +73,20 @@ export function againstRecorded(measure, value, recorded) {
 
 /**
  * current: { page: { measure: value } } for the pages measured. baseline: { pages: [...], failing: { page: { measure: value } } }.
- * Returns { failures, gains, passing } as readable lines; failures and gains both fail the check.
+ * Returns { failures, gains, passing, listed } as readable lines; failures and gains both fail the check. `listed` repeats
+ * the failures about the page list itself (a page missing from it, or listed but not measured), which do not depend on
+ * how a machine draws text, so they fail on every machine.
  */
 export function compareSpace(current, baseline) {
-  const failures = [], gains = [], passing = [];
+  const failures = [], gains = [], passing = [], listed = [];
   const known = new Set(baseline.pages ?? []);
   for (const [page, values] of Object.entries(current)) {
-    if (!known.has(page)) { failures.push(`${page}: not in the baseline's pages; a page enters only with --update-baseline --add ${page} in the commit that adds it`); continue; }
+    if (!known.has(page)) {
+      const line = `${page}: not in the baseline's pages; a page enters only with --update-baseline --add ${page} in the commit that adds it`;
+      failures.push(line);
+      listed.push(line);
+      continue;
+    }
     const recorded = baseline.failing?.[page] ?? {};
     for (const measure of SPACE_MEASURES) {
       const value = values[measure];
@@ -92,9 +106,50 @@ export function compareSpace(current, baseline) {
   // A page leaves the check only by name (BW-SPC-5): one with no failures cannot drop out of the measured list unseen.
   for (const page of new Set([...known, ...Object.keys(baseline.failing ?? {})])) {
     if (page in current || baseline.retired?.[page]) continue;
-    failures.push(`${page}: is in the baseline but was not measured; if it left the check, name it under "retired" with the reason`);
+    const line = `${page}: is in the baseline but was not measured; if it left the check, name it under "retired" with the reason`;
+    failures.push(line);
+    listed.push(line);
   }
-  return { failures, gains, passing };
+  return { failures, gains, passing, listed };
+}
+
+/** The mark of the one line on which space.mjs prints its measures in GitHub's screen image, for --from-log. */
+export const MEASURES_MARK = 'SPACE-MEASURES ';
+
+/**
+ * The measures a space.mjs run printed in a saved log (`gh run view <id> --log-failed > space.log`): the last line
+ * carrying MEASURES_MARK, or, from a run before that line existed, its table (one line per page, «page: measure value
+ * measure value …», ✗ marking a failure and — a measure the page does not have). GitHub's prefix on each line is
+ * ignored. Throws when the log holds neither, or a table line lacks a measure.
+ */
+export function measuresFromLog(text) {
+  const lines = text.split(/\r?\n/);
+  const marked = lines.filter((line) => line.includes(MEASURES_MARK));
+  if (marked.length) {
+    const line = marked[marked.length - 1];
+    return JSON.parse(line.slice(line.indexOf(MEASURES_MARK) + MEASURES_MARK.length));
+  }
+  const current = {};
+  const row = new RegExp(`(?:^|\\s)([a-z]+/[a-z0-9-]+): (${SPACE_MEASURES[0]} .*)$`);
+  for (const line of lines) {
+    const match = line.match(row);
+    if (!match) continue;
+    const [, page, table] = match;
+    const values = {};
+    for (const part of table.trim().split(/\s{2,}/)) {
+      const [measure, raw = ''] = part.split(' ');
+      if (!(measure in SPACE_LIMITS)) throw new Error(`${page}: the log names an unknown measure ${measure}`);
+      const written = raw.replace('✗', '');
+      const value = written === '—' ? null : Number(written);
+      if (written === '' || Number.isNaN(value)) throw new Error(`${page}: the log's ${measure} «${raw}» is not a value`);
+      values[measure] = value;
+    }
+    const missing = SPACE_MEASURES.filter((measure) => !(measure in values));
+    if (missing.length) throw new Error(`${page}: the log's line lacks ${missing.join(', ')}`);
+    current[page] = values;
+  }
+  if (!Object.keys(current).length) throw new Error('the log holds no space.mjs measures: save the log of a GitHub screens run that ran space.mjs (gh run view <id> --log-failed > space.log)');
+  return current;
 }
 
 /**

@@ -41,15 +41,22 @@
  * and table. Alerts, view switches and form fields are never content.
  *
  * The limits are fixed in scripts/product/spaceBaseline.mjs. scripts/product/space-baseline.json records each page's
- * failures as measured; the check fails on a new failure, a value worse than recorded, a gain not yet recorded, or a
- * baseline file raised against its copy where the branch left main. A page drawn in a failed state, or asking for a
+ * failures as GitHub's screen image measures them; there the check fails on a new failure, a value worse than recorded,
+ * a gain not yet recorded, or a baseline file raised against its copy where the branch left main. Another machine draws
+ * text a few pixels differently, so off the image the value comparison is printed as notes; the page list, the raise
+ * check, the self-test and a page that cannot be measured still fail. On GitHub outside the image the check refuses to
+ * run rather than turn into notes. A page drawn in a failed state, or asking for a
  * sample-data call the preview does not have, fails instead of being measured. Before the pages, the measuring code
  * measures a small page of its own whose answers are known (SAMPLE), so a broken measure fails rather than passes.
  *
  *   node scripts/product/rendered/space.mjs                      measure and compare
- *   node scripts/product/rendered/space.mjs --update-baseline    record gains (refuses any raise)
- *   node scripts/product/rendered/space.mjs --update-baseline --add pm/x --reason "…"   also enter a page new to the
- *                                                                check, its recorded failures explained in the file
+ *   node scripts/product/rendered/space.mjs --update-baseline --from-log space.log
+ *                                    record the gains of a GitHub screens run (refuses any raise); save its log first:
+ *                                    gh run view <run id> --log-failed > space.log. In the image itself,
+ *                                    --update-baseline alone measures and records.
+ *   … --update-baseline --from-log space.log --add pm/x --reason "…"   also enter a page new to the check, its recorded
+ *                                    failures explained in the file
+ *   node scripts/product/rendered/space.mjs --from-log space.log   compare a GitHub run's measures with the baseline
  *   node scripts/product/rendered/space.mjs --pages today,unit   measure only these and print them (no gate)
  * Starts its own Vite on a free port bound to 127.0.0.1 (or uses DESIGN_PREVIEW_URL). Exits 1 on failure.
  */
@@ -58,7 +65,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { freePort, openSteadyPage, settle } from '../check-design-rendered.mjs';
-import { SPACE_LIMITS, SPACE_MEASURES, compareSpace, loweredSpace, raisedSince, withinLimit } from '../spaceBaseline.mjs';
+import { MEASURES_MARK, SPACE_LIMITS, SPACE_MEASURES, compareSpace, loweredSpace, measuresFromLog, raisedSince, withinLimit } from '../spaceBaseline.mjs';
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
 const previewPath = '/design-standard-space-preview.html';
@@ -74,6 +81,21 @@ const updating = args.includes('--update-baseline');
 const adding = (option('--add') ?? '').split(',').map((page) => page.trim()).filter(Boolean);
 const reason = (option('--reason') ?? '').trim();
 const only = (option('--pages') ?? '').split(',').map((page) => page.trim()).filter(Boolean);
+const fromLog = option('--from-log');
+if (fromLog === '') throw new Error('--from-log takes the saved log of a GitHub screens run that ran space.mjs');
+if (fromLog && only.length) throw new Error('--from-log reads every page of a run; --pages measures a few here');
+
+// The baseline holds the numbers of GitHub's screen image (ci.yml PLAYWRIGHT_IMAGE, which keeps its browsers in
+// /ms-playwright), where the gate runs; SPACE_BASELINE_MACHINE=1 says this machine runs that image too. Anywhere else
+// text is drawn a few pixels differently (spaceBaseline.mjs), so the comparison is a note there.
+const inScreenImage = process.platform === 'linux' && (process.env.PLAYWRIGHT_BROWSERS_PATH === '/ms-playwright' || existsSync('/ms-playwright'));
+const onBaselineMachine = process.env.SPACE_BASELINE_MACHINE === '1' || inScreenImage;
+if (process.env.GITHUB_ACTIONS === 'true' && !onBaselineMachine && !only.length) {
+  throw new Error('space: on GitHub this check runs in the screen image (ci.yml PLAYWRIGHT_IMAGE), whose numbers the baseline holds; outside it the comparison would only be notes');
+}
+if (updating && !fromLog && !onBaselineMachine) {
+  throw new Error(`space: the baseline holds GitHub's screen image's numbers, and this machine draws text differently. Record from a GitHub screens run: gh run view <run id> --log-failed > space.log, then node scripts/product/rendered/space.mjs --update-baseline --from-log space.log`);
+}
 if (adding.length && !updating) throw new Error('--add enters a page only together with --update-baseline');
 if (adding.length && !reason) throw new Error('--add takes --reason "…": why the page enters, and why any failure it is recorded with is not fixed now (a page built after P13 enters with none)');
 if (only.length && updating) throw new Error('--pages prints a few pages; --update-baseline needs every page');
@@ -570,8 +592,8 @@ async function measurePage(browser, origin, { key: id, url, pm, bar = true }) {
 const show = (value) => (value === null || value === undefined ? '—' : String(value));
 
 async function main() {
-  const executablePath = browserExecutable();
-  if (!executablePath) throw new Error('No Chromium-based browser found; set DESIGN_BROWSER_EXE');
+  const executablePath = fromLog ? null : browserExecutable();
+  if (!fromLog && !executablePath) throw new Error('No Chromium-based browser found; set DESIGN_BROWSER_EXE');
   const baseline = existsSync(baselineFile) ? JSON.parse(readFileSync(baselineFile, 'utf8')) : null;
   if (!baseline && !updating && !only.length) throw new Error(`${BASELINE} is missing; it is written once, with --update-baseline, in the commit that adds this check`);
   if (baseline && !only.length) {
@@ -581,6 +603,13 @@ async function main() {
       const raised = raisedSince(onMain.file, baseline);
       if (raised.length) throw new Error(`${BASELINE} allows more than on main (${onMain.base.slice(0, 8)}):\n  ${raised.join('\n  ')}`);
     }
+  }
+
+  // A GitHub run's own measures: nothing is measured here.
+  if (fromLog) {
+    const measured = measuresFromLog(readFileSync(fromLog, 'utf8'));
+    console.log(`space: ${Object.keys(measured).length} pages from ${fromLog}, measured in GitHub's screen image`);
+    return finish(measured, baseline, true);
   }
 
   const server = await startServer();
@@ -634,15 +663,34 @@ async function main() {
   }
   if (problems.length) throw new Error(`space: could not measure\n  ${problems.join('\n  ')}`);
   if (only.length) return;
+  // In the image, the measures on one line, so a gain is recorded from this run's log (--from-log).
+  if (onBaselineMachine) console.log(`${MEASURES_MARK}${JSON.stringify(current)}`);
+  finish(current, baseline, onBaselineMachine);
+}
 
+/** Records (with --update-baseline) or compares `current`; `strict` when it was measured where the baseline was. */
+function finish(current, baseline, strict) {
   if (updating) {
     const next = loweredSpace(current, baseline ?? { pages: [], failing: {} }, baseline ? adding : Object.keys(current), reason);
     writeFileSync(baselineFile, `${JSON.stringify(next, null, 2)}\n`);
     console.log(`space: wrote ${BASELINE}`);
     return;
   }
-  const { failures, gains } = compareSpace(current, baseline);
-  if (gains.length) console.log(`space: better than recorded; run node scripts/product/rendered/space.mjs --update-baseline and commit it (a content-share gain that comes only from more sample rows is not a gain: change the layout, not the sample data, UI-SPC-6):\n  ${gains.join('\n  ')}`);
+  const { failures, gains, listed } = compareSpace(current, baseline);
+  if (!strict) {
+    if (failures.length || gains.length) {
+      console.log(`space: notes, not a result: the baseline holds GitHub's screen image's numbers, and this machine (${process.platform}) draws text a few pixels differently, so these differences decide nothing here; GitHub's run decides:\n  ${[...failures.filter((line) => !listed.includes(line)), ...gains].join('\n  ')}`);
+    }
+    if (listed.length) {
+      console.log(`space: FAILED\n  ${listed.join('\n  ')}`);
+      process.exitCode = 1;
+    } else console.log('space: passed here (the self-test, every page measured, the page list); the values are compared on GitHub');
+    return;
+  }
+  const record = fromLog ? `node scripts/product/rendered/space.mjs --update-baseline --from-log ${fromLog}`
+    : process.env.GITHUB_ACTIONS !== 'true' ? 'node scripts/product/rendered/space.mjs --update-baseline'
+    : 'gh run view <this run> --log-failed > space.log, then node scripts/product/rendered/space.mjs --update-baseline --from-log space.log (it reads the SPACE-MEASURES line above)';
+  if (gains.length) console.log(`space: better than recorded; record it and commit the file: ${record}. A content-share gain that comes only from more sample rows is not a gain: change the layout, not the sample data (UI-SPC-6):\n  ${gains.join('\n  ')}`);
   if (failures.length) console.log(`space: FAILED\n  ${failures.join('\n  ')}`);
   if (failures.length || gains.length) process.exitCode = 1;
   else console.log('space: passed');

@@ -49,7 +49,7 @@ BEGIN
     'items', CASE WHEN i.id IS NOT NULL THEN i.items ELSE t.items END,
     'template_missing', i.id IS NULL AND t.id IS NULL,
     'deposit', jsonb_build_object('money_on', money_on, 'held', held, 'settlement', settlement),
-    'can', jsonb_build_object('end', app_private.pm_holds('pm.leases.approve'), 'keys', app_private.pm_holds('pm.leasing.manage'),
+    'can', jsonb_build_object('end', app_private.pm_holds('pm.leases.approve'), 'keys', l.moved_in_at IS NOT NULL AND app_private.pm_holds('pm.leasing.manage'),
       'inspect', app_private.pm_holds('pm.inspections.manage'), 'repair', app_private.pm_holds('pm.maintenance.manage'), 'deposit', held IS NOT NULL AND app_private.pm_holds('pm.rent.record')));
 END $$;
 
@@ -174,7 +174,6 @@ REVOKE ALL ON FUNCTION app_private.pm_move_out_done(uuid, text, text, jsonb, jso
 GRANT EXECUTE ON FUNCTION public.app_pm_move_out_options(uuid), public.app_pm_move_out(jsonb) TO authenticated;
 
 NOTIFY pgrst, 'reload schema';
-COMMIT;
 
 -- RV-MO-1 / RV-MO-6 (recheck, 8 Dec 2026): a move-out is recorded only for a lease the tenant moved into, and never while another
 -- lease on the unit is running with its tenant in, whatever path records it (the single «move out» step, this task, or a later
@@ -186,8 +185,10 @@ BEGIN
   IF NEW.moved_in_at IS NULL THEN
     RAISE EXCEPTION 'not_moved_in: The tenant never moved in; cancel or terminate the lease instead' USING ERRCODE = 'WS409';
   END IF;
+  -- Only a lease whose tenant moved in no later than this one's blocks it: importing an older, already-ended lease onto a unit
+  -- with a running tenant stays possible (RV-MO-1 recheck note).
   IF EXISTS (SELECT 1 FROM public.app_pm_leases o WHERE o.pm_unit_id = NEW.pm_unit_id AND o.id <> NEW.id AND o.status = 'active'
-      AND o.moved_in_at IS NOT NULL AND o.moved_out_at IS NULL) THEN
+      AND o.moved_in_at IS NOT NULL AND o.moved_out_at IS NULL AND o.moved_in_at <= NEW.moved_in_at) THEN
     RAISE EXCEPTION 'other_lease_in: Another lease on this unit is running with its tenant in' USING ERRCODE = 'WS409';
   END IF;
   RETURN NEW;
@@ -196,3 +197,5 @@ REVOKE ALL ON FUNCTION app_private.pm_lease_move_out_guard() FROM PUBLIC, anon, 
 DROP TRIGGER IF EXISTS app_pm_leases_move_out_guard ON public.app_pm_leases;
 CREATE TRIGGER app_pm_leases_move_out_guard BEFORE UPDATE OF moved_out_at ON public.app_pm_leases
   FOR EACH ROW WHEN (OLD.moved_out_at IS NULL AND NEW.moved_out_at IS NOT NULL) EXECUTE FUNCTION app_private.pm_lease_move_out_guard();
+
+COMMIT;

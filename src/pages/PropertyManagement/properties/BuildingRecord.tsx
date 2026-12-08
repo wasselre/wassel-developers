@@ -217,7 +217,7 @@ export default function BuildingRecord({ id, fallbackHref, backLabel, saved, onE
                   resetKey={`${search}|${view}`} autoMore={false} openCue totalShownElsewhere
                   empty={{ text: t('لا وحدات في هذا المبنى بعد.', 'No units in this building yet.') }} />}
             </Card>
-            <Card title={t('الصيانة', 'Maintenance')} id="pm-building-repairs" actions={repairTags}>
+            <Card title={t('الصيانة', 'Repairs')} id="pm-building-repairs" actions={repairTags}>
               {!b.repairs ? <p className="pm-props__quiet">{t('طلبات الصيانة تظهر لمن يملك صلاحية عرضها.', 'Repairs show to people who may see maintenance.')}</p>
                 : b.repairs.length === 0 ? <EmptyLine message={t('لا طلبات صيانة مفتوحة.', 'No open maintenance requests.')} />
                   : <DataList rows={repairRows} columns={repairColumns} total={repairRows.length} autoMore={false} openCue

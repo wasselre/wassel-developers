@@ -270,14 +270,14 @@ async function checkList(page, origin, width, lang) {
   if (!ar) {
     // On a phone the secondary action and refresh sit in the bottom bar's «More actions» sheet (P13.S9.2): open it to read them.
     if (phone) {
-      await page.locator('.pm-props__phone-bar .standard-actions-menu__trigger').click();
+      await page.locator('.standard-page-top__phone-bar .standard-actions-menu__trigger').click();
       await page.getByRole('menu', { name: 'More actions' }).waitFor({ state: 'visible' });
     }
     for (const text of ['Properties', 'All units', 'Vacant', 'Search the units', 'Add a building', 'Occupancy unknown', 'Needs inspection · 2']) {
       if (!(await page.locator('body').textContent()).includes(text)) throw new Error(`${label}: English is missing «${text}»`);
     }
-    // Refresh is a quiet icon button on a computer (P13.S1) and a menu item on a phone: named either way.
-    if (!(await page.getByRole(phone ? 'menuitem' : 'button', { name: 'Refresh', exact: true }).count())) throw new Error(`${label}: English is missing «Refresh»`);
+    // Refresh is the shared header's quiet icon button, beside the title on a phone too (P13.S1, S9.2): named either way.
+    if (!(await page.getByRole('button', { name: 'Refresh', exact: true }).count())) throw new Error(`${label}: English is missing «Refresh»`);
     if (phone) await page.keyboard.press('Escape');
     console.log(`ok ${label}: English, LTR, ${basics}`);
     return;
@@ -319,9 +319,9 @@ async function checkList(page, origin, width, lang) {
   await page.waitForFunction(() => new URLSearchParams(window.location.search).get('unit') === 'u5');
   await page.locator('#pm-unit-next').waitFor({ state: 'visible' });
   // P13.S1.5: on a computer the record's kind sits quietly beside its name («وحدة»); the name itself is the title.
-  const unitTitle = await page.locator('h1').evaluate((h) => { const c = h.cloneNode(true); c.querySelector('.pm-props__kind')?.remove(); return c.textContent.trim(); });
+  const unitTitle = await page.locator('h1').evaluate((h) => { const c = h.cloneNode(true); c.querySelector('.pm-props__kind, .standard-page-top__kind')?.remove(); return c.textContent.trim(); });
   if (unitTitle !== 'وحدة تجريبية 9') throw new Error(`${label}: the unit page's title is «${await page.locator('h1').textContent()}»`);
-  if (!phone && (await page.locator('h1 .pm-props__kind').textContent())?.trim() !== 'وحدة') throw new Error(`${label}: the unit's kind is not beside its name`);
+  if (!phone && (await page.locator('.standard-page-top__kind').first().textContent())?.trim() !== 'وحدة') throw new Error(`${label}: the unit's kind is not beside its name`);
   const keptList = async (how) => {
     await page.locator('.standard-data-list').waitFor({ state: 'visible' });
     if (await page.getByRole('searchbox', { name: 'بحث في الوحدات', exact: true }).inputValue() !== 'تجريبية 9') throw new Error(`${label}: ${how} lost the search`);

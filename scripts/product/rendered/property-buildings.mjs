@@ -255,7 +255,7 @@ async function checkBuildingPage(page, origin, width, lang) {
   await page.waitForFunction(() => new URL(location.href).searchParams.get('building') === 'b1');
   await page.locator('#pm-building-units').waitFor({ state: 'visible' });
   await expectText(page, label, [W('وحدات المبنى', 'Units in the building', lang), W('ملاك المبنى', 'Owners in the building', lang),
-    W('الصيانة', 'Maintenance', lang), W('المستحق هذا الشهر', 'Due this month', lang)]);
+    W('الصيانة', 'Repairs', lang), W('المستحق هذا الشهر', 'Due this month', lang)]);
   if (!isPhone(width) && !await page.locator('nav .standard-page-top__crumbs, nav[aria-label]').count()) throw new Error(`${label}: no breadcrumb`);
   // No link inside an open control (a phone card is one button); on a computer the tenant and lease end are links.
   if (await page.locator('button a').count()) throw new Error(`${label}: a link sits inside a button`);

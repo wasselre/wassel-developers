@@ -333,7 +333,7 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
           <div className="pm-props__pair">
           {extra?.can.tenancy && <LeaseCard page={extra} access={access} />}
 
-          {extra?.can.repairs && extra.repairs && <Card title={t('الصيانة', 'Maintenance')} id="pm-unit-repairs">
+          {extra?.can.repairs && extra.repairs && <Card title={t('الصيانة', 'Repairs')} id="pm-unit-repairs">
             {extra.repairs.open.length === 0 ? <p className="pm-props__quiet">{t('لا طلبات صيانة مفتوحة.', 'No open maintenance requests.')}{extra.repairs.last
               ? <> {t('آخر طلب:', 'Last request:')} <RecordLink href={pmLinks.repair(extra.repairs.last.id)} allowed={access.repair}>{extra.repairs.last.title}</RecordLink> · <Num>{dayWords(extra.repairs.last.at, isAr)}</Num></> : null}</p>
               : <ul className="pm-props__lines">{extra.repairs.open.map((r) => <li key={r.id}>

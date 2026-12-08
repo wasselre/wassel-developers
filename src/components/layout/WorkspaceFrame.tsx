@@ -17,6 +17,7 @@
  */
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { icons } from '@/components/ui/standard/icons';
 import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
@@ -187,6 +188,7 @@ export function WorkspaceSectionBar({ label, tabs, active, tools, sidebar = true
   const text = TEXT[language];
   const narrow = useNarrowScreen();
   const inSidebar = useSectionsInSidebar({ label, tabs, active, allowed: sidebar });
+  const toolsHost = useSectionPlacement((s) => s.toolsHost);
   const navigate = useNavigate();
   const [moreOpen, setMoreOpen] = useState(false);
   const [layout, setLayout] = useState<{ key: string; slots: number; tight: boolean; squeeze?: boolean; tightFailed?: boolean; moreIcon?: boolean } | null>(null);
@@ -312,13 +314,24 @@ export function WorkspaceSectionBar({ label, tabs, active, tools, sidebar = true
     return () => window.clearTimeout(timer);
   }, [active, moreOpen, measuring]);
 
-  // Sections listed in the side menu: the page keeps only the workspace's tools, at the end of a row of their own.
+  // Sections listed in the side menu: the page has no row above its header at all. Owner, 8 Dec 2026 (Sales «عملي»):
+  // "the actual page should go up". The workspace's tools move up into the top bar's slot (Header.tsx); only without a
+  // top bar do they keep a row of their own, so they are never lost.
   if (inSidebar) {
-    return tools ? (
-      <div className="shell-tabs shell-tabs--computer shell-tabs--tools-only" dir={standardDirection(language)}>
-        <div className="shell-tabs__tools">{tools}</div>
-      </div>
-    ) : null;
+    if (tools && !toolsHost) {
+      return (
+        <div className="shell-tabs shell-tabs--computer shell-tabs--tools-only" dir={standardDirection(language)}>
+          <div className="shell-tabs__tools">{tools}</div>
+        </div>
+      );
+    }
+    // The mark lets the page drop its own top padding (shell.css), so its header sits 8 px under the top bar.
+    return (
+      <>
+        <span className="shell-tabs-in-menu" hidden />
+        {tools && toolsHost && createPortal(<div className="shell-tabs__tools" dir={standardDirection(language)}>{tools}</div>, toolsHost)}
+      </>
+    );
   }
 
   return (

@@ -411,3 +411,41 @@ test('review 5: the model gets room to think (max_tokens) and a per-order budget
   assert.deepEqual(decision, { action: 'hand_over', reason: 'screen_helper_order_limit' });
   assert.equal(refused.requests.length, 0);
 });
+
+// ---- 8 Dec 2026, head's second review of #71 ----
+
+test('review2 1: Arabic is normalised before the danger list (tashkeel, tatweel, alef forms); Arabic "allow" labels refused', async () => {
+  const { normalise } = await import('../lineService/screenHelper.mjs');
+  assert.equal(normalise('إبلَاغ'), 'ابلاغ');
+  for (const text of ['حَذْف', 'حـذف', 'اتَّصِل بي', 'إبلَاغ', 'أثناء استخدام التطبيق', 'هذه المرة فقط', 'سماح', 'السماح', 'مُشارَكة', 'دعوة']) {
+    assert.equal(isDangerous({ text }), true, text);
+  }
+  assert.equal(isDangerous({ text: 'ليس الآن' }), false);
+});
+
+test('review2 2: held values are masked through NBSP, Arabic spelling and a cut-off company name, on every step', async () => {
+  assert.equal(masked('Welcome Alpha Homes', ['Alpha Homes']), 'Welcome #');
+  assert.equal(masked('Alpha Homes Real Es…', ['Alpha Homes Real Estate']), '#');
+  assert.equal(masked('Alpha Homes Real...', ['Alpha Homes Real Estate']), '#');
+  assert.equal(masked('شركة الأُفق', ['شركة الافق']), '#');
+  assert.equal(masked('Alpha', ['Alpha Homes Real Estate']), 'Alpha', 'a short word is not a cut-off name');
+  // The company name reaches the runner as an order-wide held value and is masked on the number step too.
+  const model = fakeModel({ answer: { action: 'hand_over', target: -1, value: 'none', reason: 'stop' } });
+  const device = phone({ s: { nodes: [{ text: 'Account for Alpha Homes Real Estate', clickable: false }, { text: 'Continue', resourceId: `${W}c` }] } }, 's');
+  await runStep(device, 'enter_number', { phoneE164: '+966551234567' }, { ...fast, screenHelper: createScreenHelper({ client: model }), held: ['Alpha Homes Real Estate'] });
+  assert.ok(!JSON.stringify(model.requests).includes('Alpha'), 'the company name never reaches the model on the number step');
+});
+
+test('review2 3: no order id means no model call (fail closed); a database error refuses too', async () => {
+  const { orderModelBudget } = await import('../lineService/screenHelper.mjs');
+  const model = fakeModel({ pick: 'Not now' });
+  const options = screenHelperOptions({
+    deps: { db: { query: async () => ({ rows: [] }) }, anthropic: model, log: () => {} },
+    switches: lineServiceSwitches((name) => ({ LINE_SERVICE_SCREEN_HELPER: 'model' })[name]),
+  });
+  const decision = await options.makeScreenHelper({}).decide({ step: 'set_profile', nodes: promoNodes });
+  assert.deepEqual(decision, { action: 'hand_over', reason: 'screen_helper_order_limit' });
+  assert.equal(model.requests.length, 0);
+  const broken = orderModelBudget({ query: async () => { throw new Error('connection lost'); } }, '00000000-0000-4000-8000-000000000001');
+  assert.equal(await broken.take(), false);
+});

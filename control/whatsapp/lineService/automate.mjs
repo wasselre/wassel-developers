@@ -72,8 +72,13 @@ async function resetResends(context) {
 async function stepOrHelp(context, step, input) {
   await logExit(context, step);
   // The screen helper of each step counts this order's model calls (handler.mjs screenHelperOptions).
+  // The company's name is masked on every step (screenHelper.mjs), not only on the profile step where it is typed.
   const options = context.runOptions?.makeScreenHelper
-    ? { ...context.runOptions, makeScreenHelper: () => context.runOptions.makeScreenHelper(context.order) }
+    ? {
+      ...context.runOptions,
+      makeScreenHelper: () => context.runOptions.makeScreenHelper(context.order),
+      held: [context.profile?.businessName].filter(Boolean),
+    }
     : context.runOptions;
   const result = await runStep(context.device, step, input, options);
   if (result.status === 'needs_help') return { help: await handOver({ ...context, step, result }) };

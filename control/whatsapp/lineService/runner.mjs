@@ -64,6 +64,8 @@ export async function runStep(device, step, input = {}, {
   screenHelper: givenHelper = null,
   // Or a factory, called once per step, so each step gets its own decision limit (handler.mjs automationFor).
   makeScreenHelper = null,
+  // Values the robot holds for the whole order (the company's name), masked on every step, not only where typed.
+  held: orderHeld = [],
 } = {}) {
   if (!STEPS.includes(step)) throw new Error('Unknown automation step');
   const screenHelper = givenHelper ?? (typeof makeScreenHelper === 'function' ? makeScreenHelper() : null);
@@ -137,7 +139,7 @@ export async function runStep(device, step, input = {}, {
   // Every value the robot holds: masked literally before anything reaches the model or the learned-rule table.
   const heldValues = () => [
     phone && `+${phone.countryCode}${phone.national}`, phone && `${phone.countryCode}${phone.national}`, phone?.national,
-    code, pin, input.businessName, state.pairing,
+    code, pin, input.businessName, state.pairing, ...orderHeld,
   ].filter(Boolean);
   const helperAct = async (screen) => {
         const decision = await screenHelper.decide({ step, nodes: screen.nodes, previous: trace.slice(0, -1), held: heldValues() });

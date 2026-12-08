@@ -90,6 +90,23 @@ async function figuresWhole(page, label) {
     nodes.filter((node) => node.scrollWidth > node.clientWidth + 1).map((node) => node.textContent.trim()));
   check(cut.length === 0, `${label}: key-figure text cut: ${cut.join(' | ')}`);
 }
+/** Chart labels stay whole and inside their chart: bar labels are never cut, and month labels never spill past the
+ * chart's edges (RV-DB-2, RV-DB-3). */
+async function chartTextWhole(page, label) {
+  const found = await page.evaluate(() => {
+    const out = [];
+    for (const node of document.querySelectorAll('.pm-dashboard .standard-chart__bar-label')) if (node.scrollWidth > node.clientWidth + 1) out.push(`cut «${node.textContent.trim()}»`);
+    for (const node of document.querySelectorAll('.pm-dashboard .standard-chart__tick')) {
+      if (getComputedStyle(node).visibility === 'hidden') continue;
+      const chart = node.closest('figure').getBoundingClientRect(), text = document.createRange();
+      text.selectNodeContents(node);
+      const box = text.getBoundingClientRect();
+      if (box.width > 0 && (box.left < chart.left - 1 || box.right > chart.right + 1)) out.push(`spills «${node.textContent.trim()}»`);
+    }
+    return out;
+  });
+  check(found.length === 0, `${label}: chart text not whole: ${found.slice(0, 5).join(', ')}`);
+}
 /** Cards fill their rows: a row holds two cards or one full-width card, never one half card beside a hole (UI-DB-2). */
 async function noHoles(page, label) {
   const holes = await page.evaluate(() => {
@@ -155,6 +172,7 @@ async function run(browser, origin, width, height, lang) {
     t('الصيانة المفتوحة', 'Open repairs'), t('الإنفاق على الصيانة', 'Repair spend'), t('الاتفاقيات والأوراق', 'Agreements and papers')];
   for (const title of titles) check(await card(title).count() === 1, `${label}: no «${title}» card`);
   await figuresWhole(page, label);
+  await chartTextWhole(page, label);
   if (!phone) await noHoles(page, label);
   await readouts(page, label, ar);
   const charts = page.locator('.pm-dashboard figure.standard-chart');

@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ListControls, filtersOn, forgetOpenedViews, openedView, phoneViewSplit, type ListControlsProps } from './ListControls';
+import { ListControls, computerViewStep, filtersOn, forgetOpenedViews, openedView, phoneViewSplit, type ListControlsProps } from './ListControls';
 
 vi.mock('@/stores/appStore', () => ({
   useAppStore: (selector: (state: { language: string }) => unknown) => selector({ language: 'ar' }),
@@ -137,7 +137,9 @@ describe('ListControls', () => {
     expect(renderer!.root.findByType(Overlay).props.open).toBe(false);
   });
 
-  it('keeps every view on a computer and marks a zero count without hiding it', () => {
+  // UI-P13M-7 (8 Dec 2026): a computer keeps every view while its row fits on one line; the step-down when it would wrap
+  // is the next two tests. The first, measure-free render still draws them all.
+  it('keeps every view on a computer while the row fits, and marks a zero count without hiding it', () => {
     const views = [{ key: 'late', label: 'متأخر', count: 3 }, { key: 'week', label: 'هذا الأسبوع', count: 0 }, { key: 'partial', label: 'جزئي', count: 1 }, { key: 'promise', label: 'وعد', count: 1 }, { key: 'all', label: 'الكل', count: 5 }];
     const html = renderToStaticMarkup(<ListControls {...props} views={views} activeView="late" />);
     for (const view of views) expect(html).toContain(view.label);
@@ -153,6 +155,54 @@ describe('ListControls', () => {
     expect(phoneViewSplit(views, 'e').more.map((view) => view.key)).toEqual(['c', 'd']);
     // Four views fit: "More" would only hide one, so the row keeps them all.
     expect(phoneViewSplit(views.slice(0, 4), 'a').more).toEqual([]);
+  });
+
+  it('steps views down on a computer while the row would wrap: all, all but two, then one fewer (UI-P13M-7)', () => {
+    expect(computerViewStep(5, 5)).toBe(3);
+    expect(computerViewStep(5, 4)).toBe(3);
+    expect(computerViewStep(5, 3)).toBe(2);
+    expect(computerViewStep(5, 2)).toBe(1);
+    expect(computerViewStep(5, 1)).toBeNull();
+    expect(computerViewStep(3, 3)).toBe(1);
+    // Two views: «المزيد» would hold one, so they stay.
+    expect(computerViewStep(2, 2)).toBeNull();
+  });
+
+  it('moves views into «المزيد» on a computer when the row wraps, the chosen one kept in the row (UI-P13M-7)', async () => {
+    const { Overlay } = await import('./Overlay');
+    vi.stubGlobal('window', { matchMedia: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
+    // The row wraps for as many measures as `wraps` says, then fits on one line.
+    let wraps = 2;
+    const item = (top: number) => ({ getBoundingClientRect: () => ({ top, height: 40, width: 80 }) });
+    const createNodeMock = () => ({
+      querySelectorAll: () => [item(0), item(wraps > 0 ? (wraps -= 1, 48) : 0)],
+      getBoundingClientRect: () => ({ top: 0, height: 40, width: 600 }),
+      parentElement: null,
+      classList: { add() {}, remove() {}, toggle() {} },
+    });
+    const views = ['a', 'b', 'c', 'd', 'e'].map((key, index) => ({ key, label: `view-${key}`, count: index }));
+    act(() => { renderer = create(<ListControls {...props} views={views} activeView="e" />, { createNodeMock }); });
+    const labels = () => renderer!.root.findAll((node) => node.type === 'button' && String(node.props.className).includes('standard-list-controls__view')).map((node) => node.findAllByType('span')[0]!.props.children);
+    // Two steps: three views, then two; the chosen «e» keeps the row's last place.
+    expect(labels()).toEqual(['view-a', 'view-e', 'المزيد']);
+    const inSheet = (renderer!.root.findByType(Overlay).props.children as { props: { children: Array<{ key: string }> } }).props.children;
+    expect(inSheet.map((button) => button.key)).toEqual(['b', 'c', 'd']);
+  });
+
+  it('keeps every view on a computer when even one view leaves the row wrapping (UI-P13M-7)', () => {
+    vi.stubGlobal('window', { matchMedia: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
+    const item = (top: number) => ({ getBoundingClientRect: () => ({ top, height: 40, width: 80 }) });
+    // Too many quick chips: the row wraps whatever the views do.
+    const createNodeMock = () => ({
+      querySelectorAll: () => [item(0), item(48)],
+      getBoundingClientRect: () => ({ top: 0, height: 88, width: 600 }),
+      parentElement: null,
+      classList: { add() {}, remove() {}, toggle() {} },
+    });
+    const views = ['a', 'b', 'c', 'd', 'e'].map((key, index) => ({ key, label: `view-${key}`, count: index }));
+    act(() => { renderer = create(<ListControls {...props} views={views} activeView="a" />, { createNodeMock }); });
+    const labels = renderer!.root.findAll((node) => node.type === 'button' && String(node.props.className).includes('standard-list-controls__view')).map((node) => node.findAllByType('span')[0]!.props.children);
+    expect(labels).toEqual(['view-a', 'view-b', 'view-c', 'view-d', 'view-e']);
   });
 
   it('opens the other views in a sheet on a phone and closes it after choosing one (P6.1)', async () => {

@@ -207,6 +207,33 @@ function usePhoneRowLayout(phone: boolean, content: string) {
 
 const noViewChange = () => undefined;
 
+/**
+ * UI-P13M-7 (P13.S5.6, owner rule 12): on a computer the filter row is one line. While it wraps, the views step down
+ * into «المزيد», the chosen view kept in the row as on a phone: all, then all but two (More never holds a single view),
+ * then one fewer each step, down to one. Returns the next number of views to show, or null when there is no step left.
+ * When even one view leaves the row wrapping, every view comes back: hiding them would not make it one line.
+ */
+export function computerViewStep(viewCount: number, shown: number): number | null {
+  if (viewCount < 3) return null;
+  const next = shown >= viewCount - 1 ? viewCount - 2 : shown - 1;
+  return next >= 1 ? next : null;
+}
+
+/** The row's own items, whose centres say whether it wraps (the quiet count takes no space and is left out). */
+const ROW_ITEMS = [
+  '.standard-list-controls__filters-label', '.standard-list-controls__view', '.standard-filter-chip',
+  '.standard-list-controls__more', '.standard-list-controls__active-chip', '.standard-list-controls__clear-all',
+  '.standard-list-controls__count:not(.standard-list-controls__count--quiet)',
+].join(', ');
+
+function rowWraps(row: HTMLElement): boolean {
+  const centres = [...row.querySelectorAll<HTMLElement>(ROW_ITEMS)]
+    .map((item) => item.getBoundingClientRect())
+    .filter((box) => box.width > 0 && box.height > 0)
+    .map((box) => box.top + box.height / 2);
+  return centres.length > 1 && Math.max(...centres) - Math.min(...centres) > 12;
+}
+
 export function ListControls({
   views = NO_VIEWS,
   activeView = '',
@@ -236,7 +263,12 @@ export function ListControls({
   const [moreOpen, setMoreOpen] = useState(false);
   const [viewsOpen, setViewsOpen] = useState(false);
   const phone = usePhoneWidth();
-  const split = phone ? phoneViewSplit(views, activeView, phoneViews) : { row: views, more: [] };
+  // On a computer every view shows until the row would wrap (see computerViewStep). `settled`: measuring stopped
+  // because folding views cannot make the row one line, until the row's contents or room change.
+  const [viewFit, setViewFit] = useState({ shown: Number.POSITIVE_INFINITY, settled: false });
+  const split = phone
+    ? phoneViewSplit(views, activeView, phoneViews)
+    : viewFit.shown < views.length ? phoneViewSplit(views, activeView, viewFit.shown) : { row: views, more: [] };
   const hasQuick = quickFilters.length > 0 || !!moreFilters;
   const hasRow = views.length > 0 || hasQuick || extraFilters.length > 0;
   const searching = search.trim().length > 0;
@@ -258,6 +290,42 @@ export function ListControls({
     extraFilters.map((filter) => filter.label).join(','),
     phone ? '' : `${showClearAll}:${resultCount}`, language,
   ].join('|'));
+
+  // Computer: measured again from every view when the row's own parts (views, chips, language), its room or its fonts
+  // change, never while filtering: a search, a pressed chip or «مسح الكل» may step a view down once more, but views do
+  // not jump back and forth while the person types. Each render steps one view down while the row still wraps.
+  const viewFitKey = [
+    views.map((view) => `${view.key}:${view.label}:${view.count ?? ''}`).join(','),
+    quickFilters.map((filter) => `${filter.key}:${filter.label}`).join(','), moreFilters ? moreLabel : '', language,
+  ].join('|');
+  const refitViews = () => setViewFit({ shown: Number.POSITIVE_INFINITY, settled: false });
+  useLayoutEffect(() => {
+    if (!phone) refitViews();
+  }, [phone, viewFitKey]);
+  useLayoutEffect(() => {
+    const row = rowRef.current;
+    if (phone || !row || viewFit.settled || !rowWraps(row)) return;
+    const next = computerViewStep(views.length, Math.min(viewFit.shown, views.length));
+    setViewFit(next === null ? { shown: Number.POSITIVE_INFINITY, settled: true } : { shown: next, settled: false });
+  });
+  useEffect(() => {
+    const mask = rowRef.current?.parentElement;
+    if (phone || !mask) return;
+    let width = mask.getBoundingClientRect().width;
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
+      const next = mask.getBoundingClientRect().width;
+      if (Math.abs(next - width) < 1) return;
+      width = next;
+      refitViews();
+    });
+    observer?.observe(mask);
+    let live = true;
+    if (typeof document !== 'undefined') void document.fonts?.ready.then(() => { if (live) refitViews(); });
+    return () => {
+      live = false;
+      observer?.disconnect();
+    };
+  }, [phone, hasRow]);
 
   const clearAll = () => {
     onClearFilters();

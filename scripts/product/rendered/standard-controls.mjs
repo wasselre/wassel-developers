@@ -577,6 +577,63 @@ async function viewPressed(page, name) {
   return page.locator('.standard-list-controls__view', { hasText: name }).first().getAttribute('aria-pressed');
 }
 
+/**
+ * Chooses a view wherever it is: in the row, or under «المزيد» when the row has no room for it (a phone, P6.1, or a
+ * computer row that would wrap, UI-P13M-7). The chosen view then shows as on in the row.
+ */
+async function pickView(page, label, words, name) {
+  const inRow = page.locator('.standard-list-controls__filters .standard-list-controls__view:not(.standard-list-controls__view--more)', { hasText: name });
+  if (await inRow.count()) return inRow.first().click();
+  const more = page.locator('.standard-list-controls__filters .standard-list-controls__view--more');
+  if (await more.count() !== 1) throw new Error(`${label}: the view «${name}» is neither in the row nor under «${words.more}»`);
+  await more.click();
+  const sheet = page.getByRole('dialog');
+  await sheet.waitFor({ state: 'visible' });
+  await settle(page, label);
+  await sheet.locator('.standard-list-controls__view', { hasText: name }).first().click();
+  await sheet.waitFor({ state: 'detached' });
+}
+
+/** Whether the filter row's items sit on one line (their centres within 12 px). */
+function filterRowOneLine(page) {
+  return page.locator('.standard-list-controls__filters').evaluate((row) => {
+    const centres = [...row.querySelectorAll('.standard-list-controls__filters-label, .standard-list-controls__view, .standard-filter-chip, .standard-list-controls__more, .standard-list-controls__active-chip, .standard-list-controls__clear-all, .standard-list-controls__count:not(.standard-list-controls__count--quiet)')]
+      .map((item) => item.getBoundingClientRect()).filter((box) => box.width > 0 && box.height > 0).map((box) => box.top + box.height / 2);
+    return Math.max(...centres) - Math.min(...centres) <= 12;
+  });
+}
+
+/**
+ * UI-P13M-7 (P13.S5.6): on a computer the filter row is one line. With no room for every view, the views step into
+ * «المزيد» (the chosen one kept in the row) only when that makes the row one line; a view chosen there shows in the
+ * row; a wider window brings the views back. Where even one view leaves the row wrapping, every view stays.
+ */
+async function checkComputerViews(browser, lang) {
+  // 1250: both languages fold here with room to step down. At a width on the edge (1100 in English), a longer chosen
+  // view («Ended» for «All») leaves even one view wrapping, so every view comes back, as the rule says.
+  const words = LIST_WORDS[lang], label = `list views fold 1250x900 ${lang}`;
+  const opened = await openPage(browser, 1250, 900, `?view=list${langQuery(lang)}`);
+  const { page } = opened;
+  const rowViews = () => page.locator('.standard-list-controls__filters .standard-list-controls__view:not(.standard-list-controls__view--more)').allTextContents();
+  const more = page.locator('.standard-list-controls__filters .standard-list-controls__view--more');
+  const folded = await more.count() === 1;
+  if (!await filterRowOneLine(page) && folded) throw new Error(`${label}: views went under «${words.more}» but the row still wraps`);
+  if (folded) {
+    if ((await rowViews()).length >= 5) throw new Error(`${label}: «${words.more}» shows though every view is in the row`);
+    await pickView(page, label, words, words.ended);
+    if (await viewPressed(page, words.ended) !== 'true') throw new Error(`${label}: the view chosen under «${words.more}» should show as on in the row`);
+    if (!await filterRowOneLine(page)) throw new Error(`${label}: the row wraps after choosing «${words.ended}»`);
+    await pickView(page, label, words, words.all);
+  } else if ((await rowViews()).length !== 5) throw new Error(`${label}: without «${words.more}» every view stays in the row (${(await rowViews()).length})`);
+  // Room for everything: every view is back in the row and «المزيد» is gone.
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.waitForFunction(() => !document.querySelector('.standard-list-controls__filters .standard-list-controls__view--more'), null, { timeout: 5000 });
+  if ((await rowViews()).length !== 5 || !await filterRowOneLine(page)) throw new Error(`${label}: at 1600 every view should be back on one row`);
+  await noSidewaysScroll(page, label);
+  await close(opened, label);
+  console.log(`ok ${label}: ${folded ? `views under «${words.more}» keep the row one line, a view chosen there shows in the row` : 'the row wraps even with one view, so every view stays'}; at 1600 every view is back`);
+}
+
 async function checkListBehaviour(page, label, words, phone) {
   const total = await countMatches(page, label, false);
   if (total !== 24) throw new Error(`${label}: 24 units expected at start, ${total}`);
@@ -590,8 +647,9 @@ async function checkListBehaviour(page, label, words, phone) {
   if (await countMatches(page, label, true) !== 8) throw new Error(`${label}: «${words.visit}» should leave 8 units`);
   if (await page.getByRole('button', { name: words.clearAll, exact: true }).count()) throw new Error(`${label}: «${words.clearAll}» shows from two filters, not one`);
 
-  // A view and a chip: «مسح الكل» clears both and returns to the starting view.
-  await page.locator('.standard-list-controls__view', { hasText: words.late }).first().click();
+  // A view and a chip: «مسح الكل» clears both and returns to the starting view. Views are chosen in the row or under
+  // «المزيد» (UI-P13M-7, 8 Dec 2026: a computer row that would wrap keeps its views there; was a click in the row).
+  await pickView(page, label, words, words.late);
   if (await viewPressed(page, words.late) !== 'true') throw new Error(`${label}: the view «${words.late}» should be on`);
   if (await countMatches(page, label, true) !== 2) throw new Error(`${label}: «${words.late}» and «${words.visit}» should leave 2 units`);
   const clearAll = page.getByRole('button', { name: words.clearAll, exact: true });
@@ -608,9 +666,9 @@ async function checkListBehaviour(page, label, words, phone) {
   if (await countMatches(page, label, false) !== 24 || await clearAll.count()) throw new Error(`${label}: after «${words.clearAll}» all 24 units and no «${words.clearAll}»`);
 
   // A view alone is not a filter: its own chip carries its number, so the count stays out of sight (P13.S5.6).
-  await page.locator('.standard-list-controls__view', { hasText: words.late }).first().click();
+  await pickView(page, label, words, words.late);
   if (await countMatches(page, label, false) !== 5) throw new Error(`${label}: the view «${words.late}» alone should leave 5 units`);
-  await page.locator('.standard-list-controls__view', { hasText: words.all }).first().click();
+  await pickView(page, label, words, words.all);
 
   // The sheet's filter shows in the row with its remove button.
   await page.getByRole('button', { name: words.moreFilters }).click();
@@ -644,7 +702,7 @@ async function checkListBehaviour(page, label, words, phone) {
   if (ring.border !== COPPER || !ring.outline) throw new Error(`${label}: the focused search box should show a copper border and no outer ring: ${JSON.stringify(ring)}`);
 
   // No results: the message clears the filters and the search, never the view.
-  await page.locator('.standard-list-controls__view', { hasText: words.due }).first().click();
+  await pickView(page, label, words, words.due);
   await search.fill('zzz');
   const empty = page.locator('.standard-list-controls__empty');
   await empty.waitFor({ state: 'visible' });
@@ -1645,6 +1703,7 @@ async function main() {
         await checkHeaderPlain(browser, width, height, lang);
       }
     }
+    for (const lang of LANGS) await checkComputerViews(browser, lang);
     for (const lang of LANGS) await checkHeaderCompact(browser, lang);
     if (outside.length) throw new Error(`controls and header previews: requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);
     console.log('ok controls and header previews: no request to another origin, /api or /rest');

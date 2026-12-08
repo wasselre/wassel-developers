@@ -1053,12 +1053,14 @@ export default function ChatDetail({ recordId, line = null }: {
  * one line (BW-W3A-1, FCL-UI-5). Measured on the pane itself, so the app's top bar and a workspace's section bar count;
  * before the first measure, the window's height stands in. Either of two measures makes it short:
  * - the pane is under 760 px tall;
- * - the room the app leaves it, from its top to the window's bottom, is under 820 px. Since the flush P13 frame
- *   (9cad7ac6) a Sales conversation fills the window under a 105 px frame: on a 1366 × 900 laptop its pane is 794 px,
- *   and with the top section shown its messages are at their 280 px floor, so it still starts hidden.
+ * - the room the app leaves it, from its top to the window's bottom, is under 800 px. Since the flush P13 frame
+ *   (9cad7ac6) a Sales conversation fills the window under a 105 px frame: on a 1366 × 900 laptop its pane is 794 px
+ *   and its room 795, and with the top section shown its messages are at their 280 px floor, so it still starts hidden.
+ *   The Chats page outside a workspace keeps its section shown there: on TEST its pane is 770 and its room 819
+ *   (RV-QC-CHATS-1), so the limit sits under that.
  */
 const SHORT_PANE = 760;
-const SHORT_ROOM = 820;
+const SHORT_ROOM = 800;
 function useShortPane(element: HTMLElement | null) {
   const computer = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function'
     && window.matchMedia('(min-width: 768px)').matches;

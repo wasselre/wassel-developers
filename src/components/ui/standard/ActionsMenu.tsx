@@ -149,7 +149,8 @@ export function ActionsMenu({ items, label, ariaLabel, className = '', compact =
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, phone]);
 
-  // Computer: place the menu under its button and keep it there while the page scrolls or resizes.
+  // Computer: place the menu under its button and keep it there while the page scrolls or resizes, and again when
+  // the button turns compact or back: the header row may have moved it to another line (RV-POL-1).
   useLayoutEffect(() => {
     if (!open || phone) return;
     const menu = menuRef.current;
@@ -171,7 +172,7 @@ export function ActionsMenu({ items, label, ariaLabel, className = '', compact =
       window.removeEventListener('resize', place);
       window.removeEventListener('scroll', place, true);
     };
-  }, [direction, open, phone]);
+  }, [compact, direction, open, phone]);
 
   // Computer: a press outside the menu and its button closes it, leaving focus where the person pressed.
   useEffect(() => {

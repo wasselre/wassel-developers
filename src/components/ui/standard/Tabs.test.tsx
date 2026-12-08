@@ -63,6 +63,33 @@ describe('Tabs', () => {
     expect(moreLabel('en', 4)).toBe('More: 4 sections');
   });
 
+  it('steps back down when a widened phone bar narrows again (BW-POL-1, RV-POL-2)', () => {
+    const listeners: Record<string, () => void> = {};
+    vi.stubGlobal('window', {
+      matchMedia: () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }),
+      addEventListener: (type: string, listener: () => void) => { listeners[type] = listener; },
+      removeEventListener: vi.fn(),
+    });
+    // The tab list overflows for as many measures as `tooWide` says, then fits.
+    let tooWide = 0;
+    const createNodeMock = () => ({
+      get scrollWidth() { return tooWide > 0 ? (tooWide -= 1, 300) : 100; },
+      clientWidth: 200,
+      getBoundingClientRect: () => ({ width: 200 }),
+    });
+    act(() => { renderer = create(<Tabs label="أقسام العميل" items={items} selectedKey="details" onChange={() => undefined} />, { createNodeMock }); });
+    const shown = () => renderer!.root.findAll((node) => typeof node.type === 'string' && node.props.role === 'tab').length;
+    expect(shown()).toBe(3);
+    // Narrower again while three tabs show: the bar is measured once more and gives the third tab to More.
+    tooWide = 1;
+    act(() => listeners.resize?.());
+    expect(shown()).toBe(2);
+    expect(renderer!.root.findAll((node) => typeof node.type === 'string' && node.props['aria-label'] === 'المزيد: قسمان')).toHaveLength(1);
+    // Wider again: the third tab comes back.
+    act(() => listeners.resize?.());
+    expect(shown()).toBe(3);
+  });
+
   it('restores a selected tab from the URL query', () => {
     const onChange = vi.fn();
     vi.stubGlobal('window', {

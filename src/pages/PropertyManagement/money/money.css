@@ -40,6 +40,9 @@
  .pm-money-scope .standard-data-list td .pm-money__stack .pm-money__link { min-height:24px; line-height:24px; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:inline-block; }
  .pm-money-scope .standard-data-list td .pm-money__stack .pm-money__link + .pm-money__link { font-size:var(--standard-text-14); font-weight:var(--standard-weight-medium, 500); line-height:20px; min-height:20px; }
  .pm-money-scope .standard-data-list td .pm-money__stack { line-height:24px; }
+ /* RV-P13Q-1: the unit and building links end in «…» at 12ch (the full place is the cell's title), so long place names on
+    live data do not push Collections past the app's 972 px room. */
+ .pm-money-scope .standard-data-list td .pm-money__stack:has(> .pm-money__link) { max-width:12ch; }
  /* P13.S5.7: a second line ends in «…» with the full words on hover. */
  .pm-money-scope .standard-data-list td .pm-money__sub { max-width:100%; line-height:18px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 }

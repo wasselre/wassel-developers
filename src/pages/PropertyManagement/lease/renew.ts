@@ -16,9 +16,28 @@ export interface RenewDraft {
   ejar_number: string;
 }
 
-/** Whether the lease page offers «تجديد العقد»: an approved, running or ended lease not already continued by another. */
+/** Whether «تجديد العقد» can be used on this lease: an approved, running or ended lease with no renewal yet. */
 export function renewOffered(lease: Row | null | undefined): boolean {
-  return !!lease && ['approved', 'active', 'ended'].includes(String(lease.status ?? '')) && !lease.continued_by;
+  return !!lease && ['approved', 'active', 'ended'].includes(String(lease.status ?? '')) && !lease.continued_by && !lease.renewal;
+}
+
+/** Why «تجديد العقد» is greyed on the lease page (UI-RN-2): it stays listed for whoever holds the key. */
+export function renewMenuReason(lease: Row): Words | undefined {
+  const renewal = lease.renewal as Row | null | undefined;
+  if (renewal) return [`جُدِّد هذا العقد بالعقد ${String(renewal.number ?? '')}.`, `This lease was renewed by lease ${String(renewal.number ?? '')}.`];
+  if (!renewOffered(lease)) return ['يُجدَّد العقد المعتمد أو الساري أو المنتهي حديثاً فقط.', 'Only an approved, running or recently ended lease is renewed.'];
+  return undefined;
+}
+
+export { renewalStartsLater } from './leaseStages';
+
+/** The field a waiting reason belongs to, so it is shown under that field too (UI-RN-4). */
+export function renewFieldError(startsOn: string, f: RenewDraft, field: 'ends_on' | 'annual_rent' | 'ejar_number'): Words | undefined {
+  const w = renewWaits(startsOn, f);
+  if (!w) return undefined;
+  if (field === 'ejar_number') return /Ejar/.test(w[1]) ? w : undefined;
+  if (field === 'annual_rent') return /rent/.test(w[1]) ? w : undefined;
+  return f.period === 'other' && /end|Choose the day/.test(w[1]) ? w : undefined;
 }
 
 /** The old term, when it is one of the chips; otherwise a year. */
@@ -72,6 +91,7 @@ export function renewBlockerWords(code: string, lease?: string): Words | undefin
     case 'renew_later_lease': return [`العقد ${n} يأتي بعد هذا العقد في الوحدة؛ لا يُجدَّد.`, `Lease ${n} comes after this one on the unit, so it is not renewed.`];
     case 'renew_too_late': return ['غادر المستأجر، أو انتهى العقد قبل أكثر من 60 يوماً؛ أنشئ عقداً جديداً بدلاً من التجديد.', 'The tenant has left, or the lease ended more than 60 days ago; create a new lease instead.'];
     case 'renew_state': return ['يُجدَّد العقد المعتمد أو الساري أو المنتهي حديثاً فقط.', 'Only an approved, running or recently ended lease is renewed.'];
+    case 'renew_amendment_waiting': return ['تعديل على هذا العقد ينتظر الاعتماد؛ اعتمده أو ارفضه أولاً، ثم جدّد.', 'A change to this lease waits for approval; approve or reject it first, then renew.'];
     default: return undefined;
   }
 }

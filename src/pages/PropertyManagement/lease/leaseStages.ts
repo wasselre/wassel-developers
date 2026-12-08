@@ -109,6 +109,11 @@ export function leaseStageAction(row: Row, kind: LeaseAction): LeaseStageAction 
     // LeaseDecision refuses this too ("Record the Ejar number first").
     return { kind, available: false, waiting: ['ينتظر رقم إيجار.', 'Waits for the Ejar number.'] };
   }
+  if (kind === 'activate' && renewalStartsLater(row, new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(new Date()))) {
+    // A renewal starts on its first day, when it is also marked moved in (app_pm_leases_renewal_start_guard).
+    const day = String(row.starts_on ?? '').slice(0, 10);
+    return { kind, available: false, waiting: [`يبدأ التجديد في يومه الأول، ${day}.`, `A renewal starts on its first day, ${day}.`] };
+  }
   if (kind === 'move_in' && !inspections(row).some((i) => i.kind === 'move_in' && i.status === 'completed')) {
     // LeaseDecision refuses this too ("Complete the move-in inspection first"); say it on the stage instead of in a dialog.
     return { kind, available: false, waiting: ['ينتظر إكمال فحص الاستلام.', 'Waits for the move-in inspection to be completed.'] };
@@ -146,6 +151,11 @@ export function leaseMainAction(row: Row): LeaseAction | null {
 }
 
 /** The single-step commands «استلام الوحدة» (move-in in one task) replaces on the stages; the lease page lists them under «إجراءات أخرى». */
+/** A renewal is started on or after its first day, never before (app_pm_leases_renewal_start_guard). */
+export function renewalStartsLater(lease: Row, today: string): boolean {
+  return !!lease.renewal_of && String(lease.status ?? '') === 'approved' && String(lease.starts_on ?? '').slice(0, 10) > today;
+}
+
 export const MOVE_IN_SINGLE_STEPS: LeaseAction[] = ['activate', 'inspection_in', 'move_in'];
 
 /** The one-task commands that can be a stage's main command: «استلام الوحدة» and «تسليم الوحدة». */

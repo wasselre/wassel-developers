@@ -953,6 +953,9 @@ async function checkRenew(page, origin, width, lang) {
   if (sent.length !== 1 || sent[0].args[0].lease_id !== 'la' || !sent[0].args[0].request_key || !/^\d{4}-\d{2}-\d{2}$/.test(sent[0].args[0].ends_on) || sent[0].args[0].annual_rent.replace(/[^\d]/g, '') !== '96000')
     throw new Error(`${label}: wrong renewal sent ${JSON.stringify(sent)}`);
   await page.getByRole('button', { name: t('Open the renewal', 'فتح التجديد'), exact: true }).waitFor();
+  // Focus lands on what was done (UI-RN-6), which says what is still to do (BW-RN-1).
+  if (await page.evaluate(() => document.activeElement === document.body)) throw new Error(`${label}: focus was lost after the save`);
+  await page.getByText(new RegExp(t('Still to do: ', 'الباقي: '))).first().waitFor();
   await checkBasics(page, `${label}-done`, width, 1);
 
   // A lost reply: the retry sends the same key and is answered as already saved.
@@ -968,10 +971,13 @@ async function checkRenew(page, origin, width, lang) {
   await openRenew('&renew=renewed');
   await page.locator('[data-renew-blocked]').getByText(new RegExp('L-SYN-9')).waitFor({ timeout: 5000 });
   if (await main().count()) throw new Error(`${label}: a lease already renewed offers a save`);
+  await page.getByRole('button', { name: t('Open the lease', 'فتح العقد') + ' L-SYN-9', exact: true }).waitFor();
   await checkBasics(page, `${label}-blocked`, width, 0);
 
   // Without approval it waits; without the key the action is absent.
   await openRenew('&deny=pm.leases.approve');
+  // The Ejar number is recorded only with approval in the same save: not asked of someone who cannot approve (UI-RN-1).
+  if (await page.getByRole('textbox', { name: new RegExp(t('Ejar number', 'رقم إيجار')) }).count()) throw new Error(`${label}: the Ejar number is asked without approval`);
   await page.getByText(t('The renewal is created and waits for someone who can approve leases.', 'يُنشأ التجديد وينتظر اعتماد من يملك صلاحية اعتماد العقود.'), { exact: true }).waitFor();
   await main().click();
   await page.getByText(t('The renewal is created and waits for approval', 'أُنشئ التجديد وينتظر الاعتماد'), { exact: true }).waitFor({ timeout: 5000 });

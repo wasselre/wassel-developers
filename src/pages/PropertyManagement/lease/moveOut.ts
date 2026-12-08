@@ -90,6 +90,8 @@ const damaged = (condition: string) => condition === 'damaged' || condition === 
 export function moveOutOpen(row: Row): boolean {
   const status = String(row.status ?? '');
   if (!row.moved_in_at) return false;
+  // The tenant stays under a renewal (BW-RN-1): this lease is not handed back; the last lease of the stay is.
+  if (row.continued_by || row.renewal) return false;
   if (status === 'approved' || status === 'active') return true;
   if (!ENDED.includes(status)) return false;
   if (!row.moved_out_at) return true;

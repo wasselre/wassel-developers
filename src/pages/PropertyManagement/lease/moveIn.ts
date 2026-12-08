@@ -41,6 +41,9 @@ export const moveInItems = (o: Row): MoveInItem[] => moveOutItems(o);
 
 /** Whether the lease page offers «استلام الوحدة»: the lease is approved or running and nobody has moved in yet. */
 export function moveInOpen(row: Row): boolean {
+  // An approved renewal is not received: starting it on its first day marks it moved in (20261208920000), so its page offers
+  // the single «بدء العقد» instead. Should it start without the tenant still in, the move-in opens then.
+  if (row.renewal_of && String(row.status ?? '') === 'approved') return false;
   return ['approved', 'active'].includes(String(row.status ?? '')) && !row.moved_in_at;
 }
 

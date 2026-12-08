@@ -164,10 +164,10 @@ const termsOf = (id) => q('select v.* from app_pm_lease_versions v join app_pm_l
 
 await check('fixture: approved running leases with a deposit, rent on', async () => {
   S.owner = (await call(U.boss, 'app_pm_party_action', 'save', { name_en: 'Owner Rn', phone: '0544900001' })).id;
-  for (const n of [1, 2, 3, 4, 5, 6]) S['t' + n] = (await call(U.boss, 'app_pm_party_action', 'save', { name_en: 'Tenant Rn ' + n, phone: '054490001' + n })).id;
+  for (const n of [1, 2, 3, 4, 5, 6, 7, 8]) S['t' + n] = (await call(U.boss, 'app_pm_party_action', 'save', { name_en: 'Tenant Rn ' + n, phone: '054490001' + n })).id;
   S.b = (await call(U.boss, 'app_pm_property_action', 'building_save', { name_en: 'Rn Building', city: 'Jeddah', manager_user_id: U.mgr1 })).id;
-  for (const n of [1, 2, 3, 4, 5, 6]) S['u' + n] = (await call(U.boss, 'app_pm_property_action', 'unit_save', { label: 'Rn U' + n, building_id: S.b, manager_user_id: U.mgr1 })).id;
-  const units = [S.u1, S.u2, S.u3, S.u4, S.u5, S.u6];
+  for (const n of [1, 2, 3, 4, 5, 6, 7, 8]) S['u' + n] = (await call(U.boss, 'app_pm_property_action', 'unit_save', { label: 'Rn U' + n, building_id: S.b, manager_user_id: U.mgr1 })).id;
+  const units = [S.u1, S.u2, S.u3, S.u4, S.u5, S.u6, S.u7, S.u8];
   for (const unit of units) await call(U.boss, 'app_pm_property_action', 'ownership_add', { pm_unit_id: unit, party_id: S.owner, share: '100', effective_from: '2024-01-01' });
   S.a = (await call(U.boss, 'app_pm_agreement_action', 'save', { number: 'MA-RN1', owner_party_id: S.owner, starts_on: '2024-01-01', units,
     terms: { fee_basis: 'percent_of_collected', fee_percent: '8', vat_percent: '0', can_collect_rent: true, can_sign_leases: true } })).id;
@@ -176,7 +176,7 @@ await check('fixture: approved running leases with a deposit, rent on', async ()
   await call(U.boss, 'app_pm_agreement_action', 'activate', { id: S.a });
   await db.query(`update app_pm_units set occupancy = 'vacant' where id = any($1)`, [units]);
   await call(U.boss, 'app_pm_settings_save', { rent_enabled: true, rent_rules_note: 'Posting rules approved (fixture)' });
-  for (const n of [1, 2, 3, 4, 5, 6]) {
+  for (const n of [1, 2, 3, 4, 5, 6, 7, 8]) {
     const res = await call(U.boss, 'app_pm_lease_create', { pm_unit_id: S['u' + n], party_id: S['t' + n], number: 'L-RN-0' + n,
       annual_rent: '60000', payment_cycle: 'quarterly', deposit: '5000', starts_on: day(-300), ends_on: day(64) });
     assert.equal(res.status, 'approved');
@@ -255,25 +255,62 @@ await check('the fields: the end after the start, a valid rent, a valid Ejar num
   assert.equal(await unitLeases(S.u6), 1);
 });
 
-await check('the deposit stays with the stay: not settled on the renewed lease until the tenant finally leaves', async () => {
-  await db.query(`update app_pm_leases set status = 'active', moved_in_at = now() - interval '300 days' where id = $1`, [S.l5]);
-  const r = await call(U.boss, 'app_pm_lease_renew', { lease_id: S.l5, request_key: 'rn-5', ends_on: day(429), annual_rent: '60000' });
+await check('the renewal starts on or after its first day, with its own Ejar number, and is then moved in: no scheduler', async () => {
+  // l5's term ended yesterday; the tenant is still in and has a deposit of 5000 held (an opening carried over).
+  await db.query(`update app_pm_leases set status = 'active', ends_on = $2, moved_in_at = now() - interval '300 days' where id = $1`, [S.l5, day(-1)]);
+  await db.query(`update app_pm_lease_versions set ends_on = $2 where id = (select current_version_id from app_pm_leases where id = $1)`, [S.l5, day(-1)]);
+  await db.query(`insert into app_pm_openings(workspace_id, kind, lease_id, amount, as_of, status) values ((select workspace_id from app_pm_leases where id = $1), 'deposit', $1, 5000, $2, 'signed_off')`, [S.l5, day(-300)]);
+  await ejar(S.l5, 5);
+  const r = await call(U.boss, 'app_pm_lease_renew', { lease_id: S.l5, request_key: 'rn-5', ends_on: day(364), annual_rent: '60000' });
+  assert.equal(r.status, 'approved'); assert.equal(r.starts_on, day(0));
   S.r5 = r.id;
-  // The renewal's move-in (20261208680000) continues the stay: the earlier lease is moved out on paper, the tenant is still in.
-  await db.query(`update app_pm_leases set status = 'active', moved_in_at = now() where id = $1`, [S.r5]);
-  assert.equal((await leaseOf(S.l5)).continued_by, S.r5);
-  await db.query(`update app_pm_leases set status = 'ended' where id = $1`, [S.l5]);
-  const settle = () => db.query(`insert into app_pm_deposit_settlements(workspace_id, lease_id, held, deductions, refund, proposed_by)
-    values ((select workspace_id from app_pm_leases where id = $1), $1, 5000, '[]', 5000, $2)`, [S.l5, U.boss]);
-  await assert.rejects(settle(), /deposit_with_renewal/);
+  // A renewal is its own Ejar contract: it never takes the earlier number, and it does not start without its own.
+  assert.equal((await leaseOf(S.r5)).ejar_number, null);
+  assert.equal(await refusal(U.boss, 'app_pm_leasing_action', 'activate', { lease_id: S.r5 }), 'ejar_number_required');
+  assert.equal(await refusal(U.boss, 'app_pm_leasing_action', 'ejar_record', { lease_id: S.r5, ejar_number: 'EJ-IN-50000' }), 'ejar_duplicate');
+  await ejar(S.r5, 55);
+  // A renewal starting later is not started before its first day, even inside the 30 days a lease may start early.
+  await db.query(`update app_pm_leases set starts_on = $2 where id = $1`, [S.r1, day(10)]);
+  await ejar(S.r1, 11);
+  assert.equal(await refusal(U.boss, 'app_pm_leasing_action', 'activate', { lease_id: S.r1 }), 'renewal_not_started');
+  // Started on its first day: moved in at once, the earlier lease continued by it and ended on its last day; no inspection.
+  await call(U.boss, 'app_pm_leasing_action', 'activate', { lease_id: S.r5 });
+  const renewal = await leaseOf(S.r5), earlier = await leaseOf(S.l5);
+  assert.equal(renewal.status, 'active'); assert.ok(renewal.moved_in_at);
+  assert.equal(earlier.continued_by, S.r5); assert.equal(earlier.status, 'ended'); assert.ok(earlier.moved_out_at);
+  assert.equal(await inspections(S.r5), 0);
+  assert.equal(await history(S.r5, 'moved_in_by_renewal'), 1);
+  // The lease page links the two.
+  assert.equal((await call(U.boss, 'app_pm_lease', S.l5)).renewal.number, renewal.number);
+  assert.equal((await call(U.boss, 'app_pm_lease', S.r5)).renewal_of.number, earlier.number);
+});
+
+await check('the deposit stays with the stay: settled from the last lease when the tenant finally leaves, on the lease that holds it', async () => {
+  // While the tenant is in under the renewal, the earlier lease's deposit is not settled.
+  assert.equal(await refusal(U.boss, 'app_pm_deposit_action', 'propose', { lease_id: S.l5 }), 'deposit_with_renewal');
+  // The renewal's options read the deposit held for the stay.
+  assert.equal(Number((await call(U.boss, 'app_pm_lease_renew_options', S.r5)).deposit_held), 5000);
+  // The tenant leaves at the end of the renewal: the move-out on it shows the whole deposit and proposes it.
   await db.query(`update app_pm_leases set status = 'ended', moved_out_at = now() where id = $1`, [S.r5]);
-  await settle();
+  assert.equal(Number((await call(U.boss, 'app_pm_move_out_options', S.r5)).deposit.held), 5000);
+  const d = await call(U.boss, 'app_pm_deposit_action', 'propose', { lease_id: S.r5 });
+  assert.equal(Number(d.held), 5000);
+  assert.equal(await scalar('select lease_id from app_pm_deposit_settlements where id = $1', [d.id]), S.l5);
+  assert.equal(await refusal(U.boss, 'app_pm_deposit_action', 'propose', { lease_id: S.r5 }), 'deposit_open');
 });
 
 await check('too late, or a later lease on the unit: not renewed', async () => {
   await db.query(`update app_pm_leases set status = 'ended', ends_on = $2, moved_in_at = now() - interval '400 days', moved_out_at = now() where id = $1`, [S.l6, day(-61)]);
   assert.equal((await call(U.boss, 'app_pm_lease_renew_options', S.l6)).blocker.code, 'renew_too_late');
   assert.equal(await refusal(U.boss, 'app_pm_lease_renew', { lease_id: S.l6, request_key: 'rn-6', ends_on: day(429), annual_rent: '60000' }), 'renew_too_late');
+  // A lease whose term ran out more than 60 days ago is too late whatever its status: nothing ends it by itself (BW-RN-3).
+  await db.query(`update app_pm_leases set status = 'active', moved_in_at = now() - interval '400 days', ends_on = $2 where id = $1`, [S.l7, day(-61)]);
+  assert.equal((await call(U.boss, 'app_pm_lease_renew_options', S.l7)).blocker.code, 'renew_too_late');
+  // The same tenant's later lease made through «إنشاء عقد» is a renewal already (BW-RN-6).
+  const again = await call(U.boss, 'app_pm_lease_create', { pm_unit_id: S.u8, party_id: S.t8, number: 'L-RN-88', annual_rent: '60000',
+    payment_cycle: 'quarterly', starts_on: day(65), ends_on: day(429) });
+  const b2 = (await call(U.boss, 'app_pm_lease_renew_options', S.l8)).blocker;
+  assert.equal(b2.code, 'lease_renewed'); assert.equal(b2.lease_id, again.id);
   // The renewal itself is the later lease of the unit for an earlier lease that is not the one it renews.
   assert.equal((await call(U.boss, 'app_pm_lease_renew_options', S.r1)).blocker, null);
 });

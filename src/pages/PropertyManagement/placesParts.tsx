@@ -2,7 +2,8 @@
  * P13 parts for Property management's own places (owner UI rule 16, docs/design-standard.md): Settings (P13.K5) and the
  * agreement record (P13.K1). They draw the same card and header as `PmCard` and `PmTop`; what differs is where the
  * explanation sits, behind an ⓘ beside the title (P13.S7.1), and the refresh, a quiet icon in the header row
- * (P13.S1.2). Today keeps its own header until the shared PageTop can carry the time of its read beside the refresh.
+ * (P13.S1.2). Today's header uses the same PageTop row parts, adding its view switch and the time of its read as the
+ * row's note (UI-HDR-01).
  */
 import {useId,type ReactNode} from 'react';
 import {RefreshCw} from 'lucide-react';

@@ -139,7 +139,11 @@ function TodayFull({everyUnit}:{everyUnit:boolean}){
  const {t,language}=usePmText(),phone=useNarrowScreen(),state=useListState('pm-today',{view:'overview'}),read=usePmLoad(api=>api.today(),[]),[readyKey,setReadyKey]=useState(0),d=read.data,assigned=state.view==='assigned',feedRows=(kind:Feed)=>(d?.[kind]??[]) as Row[],money=useTodayMoney(readyKey);
  const coversReceipts=useHas('property','pm.today.receipts'),coversLate=useHas('property','pm.today.late_rent'),coversPayouts=useHas('property','pm.today.payouts'),moneyCovers=new Set<string>([...(coversReceipts?['receipts_to_verify']:[]),...(coversLate?['arrears']:[]),...(coversPayouts?['settlements_to_approve']:[])]);
  const refreshAll=()=>{void read.reload();setReadyKey(key=>key+1);};
- const views=<ViewSwitch id={SWITCH} panelId={PANEL} label={t('عرض اليوم','Today view')} value={assigned?'assigned':'overview'} onChange={state.setView} items={[{key:'overview',label:t('نظرة عامة','Overview')},{key:'assigned',label:t('المسند إليك','Assigned to you')}]}/>;
+ // The assigned view draws the header inside its own list (it leaves it out while a repair is open), so changing the view
+ // rebuilds the switch; the chosen tab takes the focus back when the switch had it (keyboard and click, UI-HDR-02).
+ const keepFocus=useRef(false),choose=(value:string)=>{keepFocus.current=!!document.activeElement?.id.startsWith(SWITCH+'-tab-');state.setView(value);};
+ useEffect(()=>{if(!keepFocus.current)return;keepFocus.current=false;document.getElementById(viewSwitchTabId(SWITCH,assigned?'assigned':'overview'))?.focus();},[assigned]);
+ const views=<ViewSwitch id={SWITCH} panelId={PANEL} label={t('عرض اليوم','Today view')} value={assigned?'assigned':'overview'} onChange={choose} items={[{key:'overview',label:t('نظرة عامة','Overview')},{key:'assigned',label:t('المسند إليك','Assigned to you')}]}/>;
  const asOf=d?`${t('كما في','As of')}: ${pmMoment(d.as_of,language)}`:undefined;
  const header=<><TodayHeader phone={phone} help={<p>{t('ما يحتاج إلى شخص الآن، ضمن ما يخصك.','What needs a person now, within what you look after.')}</p>} asOf={asOf} busy={read.loading} onRefresh={refreshAll} views={views}/>{read.error&&d&&<RevealedFailureBanner placement="in-place" message={read.error+t(' آخر قراءة ظاهرة.',' The last read is shown.')} attempt={1} onRetry={read.retry}/>}</>;
  if(assigned)return <section className="pm-standard pm-places"><AssignedRepairs header={header} switchKey="assigned"/></section>;

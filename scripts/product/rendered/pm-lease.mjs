@@ -924,6 +924,65 @@ async function checkMoveOutPartial(page, origin, width, lang) {
   console.log(`ok PM-LEASE-MOVEOUT-1 partial ${width}-${lang}: greyed with who must act without the end key; with the end key only, saved the end with «${t('Save your part', 'حفظ ما يخصّك')}» and named the rest`);
 }
 
+/** PM-LEASE-RENEW-1: «تجديد العقد» (migration 20261208920000) from the lease's More actions: the same tenant from the day after,
+ * the current rent with its line, the deposit staying, one save with one key, a lost reply answered as already saved; a lease
+ * that cannot be renewed says why with no save; without the key the action is absent; without approval it waits. */
+async function checkRenew(page, origin, width, lang) {
+  const t = words(lang), label = `pm-lease-renew-${width}-${lang}`, title = t('Renew the lease', 'تجديد العقد');
+  const main = () => page.locator('button[data-tone="main"]:visible');
+  const menu = () => page.getByRole('button', { name: t('More actions', 'إجراءات أخرى'), exact: true }).filter({ visible: true });
+  const openRenew = async (query) => {
+    await open(page, origin, width, `view=lease&id=la&lang=${lang}${query}`);
+    await ready(page);
+    await menu().click();
+    await page.getByRole('menuitem', { name: title, exact: true }).filter({ visible: true }).click();
+    await page.getByRole('heading', { name: title, exact: true }).first().waitFor({ timeout: 5000 });
+  };
+  await openRenew('');
+  await page.getByText(t('The current lease', 'العقد الحالي'), { exact: true }).waitFor({ timeout: 5000 });
+  const rent = page.getByRole('textbox', { name: new RegExp('^' + t('Yearly rent', 'الإيجار السنوي')) });
+  if ((await rent.inputValue()).replace(/[^\d]/g, '') !== '96000') throw new Error(`${label}: the rent does not start from the current one: ${await rent.inputValue()}`);
+  await page.locator('[data-renew-deposit]').getByText(new RegExp(t('is not collected again', 'لا يُحصَّل من جديد'))).waitFor();
+  await page.getByText(t('The renewal is approved in the same save.', 'يُعتمد التجديد في نفس الحفظ.'), { exact: true }).waitFor();
+  await page.getByRole('radio', { name: t('2 years', 'سنتان'), exact: true }).click();
+  await checkBasics(page, `${label}-form`, width, 1);
+  if ((await main().textContent())?.trim() !== title) throw new Error(`${label}: the save is «${await main().textContent()}»`);
+  await main().click();
+  await page.getByText(t('The lease is renewed', 'جُدِّد العقد'), { exact: true }).waitFor({ timeout: 5000 });
+  let sent = (await calls(page, 'renew')).filter((c) => c.args.length);
+  if (sent.length !== 1 || sent[0].args[0].lease_id !== 'la' || !sent[0].args[0].request_key || !/^\d{4}-\d{2}-\d{2}$/.test(sent[0].args[0].ends_on) || sent[0].args[0].annual_rent.replace(/[^\d]/g, '') !== '96000')
+    throw new Error(`${label}: wrong renewal sent ${JSON.stringify(sent)}`);
+  await page.getByRole('button', { name: t('Open the renewal', 'فتح التجديد'), exact: true }).waitFor();
+  await checkBasics(page, `${label}-done`, width, 1);
+
+  // A lost reply: the retry sends the same key and is answered as already saved.
+  await openRenew('&lost=1');
+  await main().click();
+  await page.locator('.standard-failure-banner').first().waitFor({ timeout: 5000 });
+  await page.getByRole('button', { name: t('Try again', 'إعادة المحاولة'), exact: true }).first().click();
+  await page.getByText(t('This renewal was already saved; nothing was repeated.', 'كان هذا التجديد محفوظاً من قبل؛ لم يتكرر شيء.'), { exact: true }).waitFor({ timeout: 5000 });
+  sent = (await calls(page, 'renew')).filter((c) => c.args.length);
+  if (sent.length !== 2 || sent[0].args[0].request_key !== sent[1].args[0].request_key) throw new Error(`${label}: the retry did not keep its key ${JSON.stringify(sent)}`);
+
+  // Cannot be renewed: says why, naming the lease, and offers no save.
+  await openRenew('&renew=renewed');
+  await page.locator('[data-renew-blocked]').getByText(new RegExp('L-SYN-9')).waitFor({ timeout: 5000 });
+  if (await main().count()) throw new Error(`${label}: a lease already renewed offers a save`);
+  await checkBasics(page, `${label}-blocked`, width, 0);
+
+  // Without approval it waits; without the key the action is absent.
+  await openRenew('&deny=pm.leases.approve');
+  await page.getByText(t('The renewal is created and waits for someone who can approve leases.', 'يُنشأ التجديد وينتظر اعتماد من يملك صلاحية اعتماد العقود.'), { exact: true }).waitFor();
+  await main().click();
+  await page.getByText(t('The renewal is created and waits for approval', 'أُنشئ التجديد وينتظر الاعتماد'), { exact: true }).waitFor({ timeout: 5000 });
+  await open(page, origin, width, `view=lease&id=la&deny=pm.leases.renew&lang=${lang}`);
+  await ready(page);
+  await menu().click();
+  if (await page.getByRole('menuitem', { name: title, exact: true }).filter({ visible: true }).count()) throw new Error(`${label}: «${title}» is offered without pm.leases.renew`);
+  await page.keyboard.press('Escape');
+  console.log(`ok PM-LEASE-RENEW-1 ${width}-${lang}: renew from More actions with the current rent and the deposit staying; one key across a lost reply; a renewed lease says why with no save; waits without approval; absent without the key`);
+}
+
 // Asking rent (owner decision #3): a unit's asking rent is the starting yearly rent, ahead of its last lease's, says where it
 // came from, and is what is sent unless the person changes it; in «إنشاء عقد» from a unit and in the request from a vacant unit.
 /** PM-LEASE-CEILING-1: the rent rule (migration 20261208620000): the lease forms start at the limit and say so, the line inside
@@ -1188,6 +1247,7 @@ async function main() {
     page.on('pageerror', (error) => warnings.push(String(error).slice(0, 200)));
     for (const width of [PHONE, 1366]) {
       for (const lang of ['ar', 'en']) {
+        if (process.argv.includes('--renew-only')) { await checkRenew(page, server.origin, width, lang); continue; }
         await checkActiveLease(page, server.origin, width, lang);
         await checkDraftLease(page, server.origin, width, lang);
         await checkPerson(page, server.origin, width, lang);
@@ -1200,6 +1260,7 @@ async function main() {
         await checkAskingRent(page, server.origin, width, lang);
         await checkRentCeiling(page, server.origin, width, lang);
         await checkStates(page, server.origin, width, lang);
+        await checkRenew(page, server.origin, width, lang);
       }
     }
     // The preview's deliberate failures are SYNTHETIC; anything else is a defect.

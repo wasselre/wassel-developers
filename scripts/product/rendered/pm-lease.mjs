@@ -525,6 +525,63 @@ async function checkCreate(page, origin, width, lang) {
 
 // Asking rent (owner decision #3): a unit's asking rent is the starting yearly rent, ahead of its last lease's, says where it
 // came from, and is what is sent unless the person changes it; in «إنشاء عقد» from a unit and in the request from a vacant unit.
+/** PM-LEASE-CEILING-1: the rent rule (migration 20261208620000): the lease forms' line above the last lease rent, and its Settings card. */
+async function checkRentCeiling(page, origin, width, lang) {
+  const t = words(lang), label = `pm-lease-ceiling-${width}-${lang}`;
+  const main = () => page.locator('button[data-tone="main"]:visible');
+  const note = () => page.locator('.pm-lease-ceiling:visible');
+  const expectNote = async (where, last, refuse) => {
+    await note().first().waitFor({ state: 'visible', timeout: 5000 });
+    const text = (await note().first().textContent()) ?? '';
+    const tail = refuse ? t('the lease will not be approved at this rent.', 'لن يُعتمد العقد بهذا الإيجار.') : t('check the amount before approval.', 'راجع المبلغ قبل الاعتماد.');
+    if (!text.includes(last) || !text.endsWith(tail)) throw new Error(`${label}-${where}: the rent rule line reads "${text}"`);
+  };
+  for (const mode of ['warn', 'refuse']) {
+    await open(page, origin, width, `view=create&unit=u9&ceiling=${mode}&lang=${lang}`);
+    await ready(page);
+    await page.locator('[data-picker-trigger]:visible').first().click();
+    await page.getByRole('combobox').fill('SY');
+    await page.getByRole('option', { name: /مستأجر تجريبي SYNTHETIC/ }).click();
+    await main().click();
+    // The asking rent 130,000 is above the last lease's 120,000.
+    await expectNote(`create-${mode}`, '120,000', mode === 'refuse');
+    await checkBasics(page, `${label}-create-${mode}`, width, 1);
+    const rent = page.getByRole('textbox', { name: t('Yearly rent', 'الإيجار السنوي') });
+    await rent.fill('');
+    await rent.pressSequentially('120000');
+    await page.waitForTimeout(100);
+    if (await note().count()) throw new Error(`${label}-create-${mode}: the line stays at the last lease rent`);
+  }
+  await open(page, origin, width, `view=vacant&unit=u2&asking=1&ceiling=warn&lang=${lang}`);
+  await ready(page);
+  await expectNote('vacant', '90,000', false);
+  await checkBasics(page, `${label}-vacant`, width, 1);
+  // Settings → Rent rule: warn by default; the ⓘ cites the regulation; one save with what was read.
+  await open(page, origin, width, `view=ceiling&lang=${lang}`);
+  await ready(page);
+  const mode = page.getByRole('radiogroup', { name: t('When rent is above the last lease', 'عند إيجار أعلى من آخر عقد') });
+  if (await mode.getByRole('radio', { name: t('Warn', 'تنبيه') }).getAttribute('aria-checked') !== 'true') throw new Error(`${label}: warn is not the default`);
+  await checkBasics(page, `${label}-card`, width, 0);
+  await page.getByRole('button', { name: t('About Rent rule', 'شرح قاعدة الإيجار') }).click();
+  await page.getByText(t(/25 September 2025 for five years/, /25 سبتمبر 2025 لمدة خمس سنوات/)).first().waitFor({ state: 'visible', timeout: 5000 });
+  await page.keyboard.press('Escape');
+  await mode.getByRole('radio', { name: t('Refuse approval', 'منع الاعتماد') }).click();
+  await checkBasics(page, `${label}-card-changed`, width, 1);
+  await main().click();
+  await page.getByText(t('The rule is saved.', 'حُفظت القاعدة.')).waitFor({ state: 'visible', timeout: 5000 });
+  const saved = await calls(page, 'saveRentCeiling');
+  const sent = saved[0]?.args[0];
+  if (saved.length !== 1 || sent.mode !== 'refuse' || sent.scope !== 'riyadh' || sent.expected?.mode !== 'warn') throw new Error(`${label}: the save sent ${JSON.stringify(saved.map((c) => c.args[0]))}`);
+  // Someone else changed it first: the card says so and reads it again; nothing is repeated.
+  await open(page, origin, width, `view=ceiling&stale=1&lang=${lang}`);
+  await ready(page);
+  await page.getByRole('radiogroup', { name: t('When rent is above the last lease', 'عند إيجار أعلى من آخر عقد') }).getByRole('radio', { name: t('Off', 'إيقاف') }).click();
+  await main().click();
+  await page.getByText(t('The rule changed since you opened the page; read it again, then choose.', 'تغيّرت القاعدة منذ فتحت الصفحة؛ اقرأها من جديد ثم اختر.')).waitFor({ state: 'visible', timeout: 5000 });
+  await checkBasics(page, `${label}-stale`, width, 1);
+  console.log(`ok PM-LEASE-CEILING-1 ${width}-${lang}: the line above the last lease rent in warn and refuse, gone at the last rent, in the wizard and the vacant request; Settings → Rent rule warns by default, cites the regulation behind its ⓘ, saves once with what it read, and says so when someone changed it first`);
+}
+
 async function checkAskingRent(page, origin, width, lang) {
   const t = words(lang), label = `pm-lease-asking-${width}-${lang}`;
   const main = () => page.locator('button[data-tone="main"]:visible');
@@ -716,6 +773,7 @@ async function main() {
         await checkCreate(page, server.origin, width, lang);
         await checkNextTenant(page, server.origin, width, lang);
         await checkAskingRent(page, server.origin, width, lang);
+        await checkRentCeiling(page, server.origin, width, lang);
         await checkStates(page, server.origin, width, lang);
       }
     }

@@ -26,6 +26,10 @@ export interface LeasePagesApi {
   createOptions: (filter: { building?: string; unit?: string; unbuilt?: boolean }) => Promise<Row>;
   /** Creates the lease directly; approved in the same save when the person holds pm.leases.approve. pm.leasing.create_lease. */
   createLease: (payload: Row) => Promise<Row>;
+  /** The rent rule (migration 20261208620000_pm_rent_ceiling.sql): {mode, scope, can_change}. pm.settings.rent_ceiling. */
+  rentCeilingRule: () => Promise<Row>;
+  /** Changes the rule: {mode, scope, expected: {mode, scope}}; WS409 stale. pm.settings.rent_ceiling. */
+  saveRentCeiling: (payload: Row) => Promise<Row>;
 }
 
 async function call<T>(fn: string, args: Record<string, unknown>): Promise<T> {
@@ -43,6 +47,8 @@ export const supabaseLeasePagesApi: LeasePagesApi = {
   requestFromUnit: (payload) => call('app_pm_lease_request_from_unit', { p_payload: payload }),
   createOptions: ({ building, unit, unbuilt }) => call('app_pm_lease_create_options', { p_building: building || null, p_unit: unit || null, p_unbuilt: !!unbuilt }),
   createLease: (payload) => call('app_pm_lease_create', { p_payload: payload }),
+  rentCeilingRule: () => call('app_pm_rent_ceiling_rule', {}),
+  saveRentCeiling: (payload) => call('app_pm_rent_ceiling_save', { p_payload: payload }),
 };
 
 export const LeasePagesApiContext = createContext<LeasePagesApi>(supabaseLeasePagesApi);

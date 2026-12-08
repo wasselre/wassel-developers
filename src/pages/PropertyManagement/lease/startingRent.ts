@@ -32,3 +32,14 @@ export function startingRentHint(unit: Unit, value: string, language: 'ar' | 'en
   if (same(unit?.last_rent)) return ar ? 'من آخر عقد للوحدة؛ يمكنك تغييره.' : 'From the unit’s latest lease; you can change it.';
   return undefined;
 }
+
+/** The rent rule's line under the yearly rent (migration 20261208620000): when the rule applies to the unit and the rent is
+ * above the unit's last lease rent, say so, and in refuse mode that approval will not go through; undefined otherwise. */
+export function rentCeilingNote(unit: Unit, value: string, language: 'ar' | 'en'): string | undefined {
+  const rule = (unit?.rent_ceiling ?? null) as Record<string, unknown> | null;
+  if (!rule || rule.applies !== true || !known(rule.ceiling) || value === '' || !known(value) || Number(value) <= Number(rule.ceiling)) return undefined;
+  const ar = language === 'ar', ceiling = money(Number(rule.ceiling), language), refuse = rule.mode === 'refuse';
+  return ar
+    ? `أعلى من إيجار آخر عقد للوحدة (${ceiling}). نظام الإيجار في الرياض لا يسمح برفع الإيجار؛ ${refuse ? 'لن يُعتمد العقد بهذا الإيجار.' : 'راجع المبلغ قبل الاعتماد.'}`
+    : `Above the unit’s last lease rent (${ceiling}). Riyadh’s rent rule does not allow a higher rent; ${refuse ? 'the lease will not be approved at this rent.' : 'check the amount before approval.'}`;
+}

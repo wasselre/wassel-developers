@@ -7,6 +7,7 @@
  * ?view=create[&unit=u2|u3] (one-task lease creation; &refuse=no_lease_authority makes approval refused; &lost=1 drops the first reply)
  * &lang=en  &fail=lease|schedule|tenant|owner|prefill|send|options|create  &slow=schedule|tenant|owner|prefill  &deny=<key>,<key>
  * &empty=1 (a tenant with no leases, an owner with no units)  &rent=0 (rent switched off)
+ * &ceiling=warn|refuse (the unit's last lease rent is its rent ceiling)  ?view=ceiling (Settings → Rent rule; &rule=refuse|off, &stale=1, &fail=rule|rule_save)
  */
 import {createRoot} from 'react-dom/client';
 import {useEffect} from 'react';
@@ -23,6 +24,7 @@ import PeoplePage from '@/pages/PropertyManagement/PeoplePage';
 import {VacantLeaseTask} from '@/pages/PropertyManagement/lease/VacantLeaseTask';
 import {CreateLeaseTask} from '@/pages/PropertyManagement/lease/CreateLeaseTask';
 import {LeasePagesApiContext, type LeasePagesApi} from '@/pages/PropertyManagement/lease/leasePagesApi';
+import {RentCeilingSetting} from '@/pages/PropertyManagement/lease/RentCeilingSetting';
 import '@/index.css';
 import '@/lib/i18n';
 import '@/components/ui/standard/tokens.css';
@@ -35,6 +37,11 @@ const slow = new Set((params.get('slow') ?? '').split(',').filter(Boolean));
 const deny = new Set((params.get('deny') ?? '').split(',').filter(Boolean));
 const empty = params.get('empty') === '1';
 const rentOn = params.get('rent') !== '0';
+const ceilingMode = params.get('ceiling');
+/** The rent rule the lease forms read with each unit (app_private.pm_rent_ceiling): the unit's last lease rent, in a Riyadh unit. */
+const ceilingFor = (last: unknown) => ceilingMode && last != null ? { mode: ceilingMode, scope: 'riyadh', applies: true, ceiling: last, ceiling_lease: 'L-SYN-OLD', amendment: false } : null;
+const rule: Row = { mode: params.get('rule') ?? 'warn', scope: 'riyadh' };
+let staleOnce = params.get('stale') === '1';
 const ME = 'qa-user';
 const TODAY = '2026-12-06';
 /** The day the let unit 105 is free (its lease ends the day before, within the 90-day window). */
@@ -51,7 +58,7 @@ const wait = <T,>(name: string, value: () => T): Promise<T> => {
 
 const KEYS = ['pm.today.view', 'pm.properties.view', 'pm.parties.view', 'pm.parties.manage', 'pm.agreements.view', 'pm.leasing.view', 'pm.leasing.manage',
   'pm.leases.approve', 'pm.ejar.record', 'pm.inspections.manage', 'pm.rent.view', 'pm.rent.record', 'pm.rent.verify', 'pm.finance.view', 'pm.finance.settle',
-  'pm.history.view', 'pm.papers.view', 'pm.leases.schedule_view', 'pm.parties.tenant_page', 'pm.parties.owner_page', 'pm.leasing.request_from_unit', 'pm.leasing.create_lease'].filter((k) => !deny.has(k));
+  'pm.history.view', 'pm.papers.view', 'pm.leases.schedule_view', 'pm.parties.tenant_page', 'pm.parties.owner_page', 'pm.leasing.request_from_unit', 'pm.leasing.create_lease', 'pm.settings.rent_ceiling'].filter((k) => !deny.has(k));
 useAccessStore.setState({ me: { user_id: ME, is_owner: false, kinds: [], model_grants: [], workspaces: [{ id: 'pmw', kind: 'property', name_en: 'Property management',
   name_ar: 'إدارة الأملاك', member: true, can_configure: true, permissions: Object.fromEntries(KEYS.map((k) => [k, 'all' as GrantScope])) }] } as MyAccess, status: 'ready', error: '' });
 useAppStore.setState({ initialized: true, currentUserId: ME, language: params.get('lang') === 'en' ? 'en' : 'ar',
@@ -134,7 +141,7 @@ const createOptions: LeasePagesApi['createOptions'] = ({ building: inBuilding, u
     next_tenant_days: 90,
     unbuilt: UNITS.filter((u) => !u.building_id && freeUnit(u)).length,
     units: inBuilding ? UNITS.filter((u) => u.building_id === inBuilding && offered(u)).map(unitOption) : unbuilt || (unit && !pick?.building_id) ? UNITS.filter((u) => !u.building_id && offered(u)).map(unitOption) : [],
-    unit: pick ? { ...pick, available: offered(pick), free_from: freeing(pick) ? pick.free_from : null, occupancy: pick.available ? 'vacant' : 'occupied', lease_state: pick.free_from ? 'active' : 'none', building: pick.building_id ? building.name : null, building_en: pick.building_id ? building.name_en : null,
+    unit: pick ? { ...pick, rent_ceiling: ceilingFor(pick.last_rent), available: offered(pick), free_from: freeing(pick) ? pick.free_from : null, occupancy: pick.available ? 'vacant' : 'occupied', lease_state: pick.free_from ? 'active' : 'none', building: pick.building_id ? building.name : null, building_en: pick.building_id ? building.name_en : null,
       my_latest_lease: [...created].reverse().find((l) => l.pm_unit_id === pick.id) ?? null } : null,
     can: { approve: KEYS.includes('pm.leases.approve'), ejar: KEYS.includes('pm.ejar.record'), add_person: KEYS.includes('pm.parties.manage') } };
 });
@@ -164,8 +171,14 @@ const pages: LeasePagesApi = {
     can: { properties: true, agreements: true, money: rentOn, settle: rentOn } })),
   requestPrefill: (unit) => wait('prefill', () => { if (!['u2', 'u3'].includes(unit)) throw new Error('unit_not_found: This unit is not available'); return { pm_unit_id: unit, unit: unit === 'u3' ? 'برج تجريبي · 103' : 'برج تجريبي · 102', occupancy: unit === 'u3' ? 'occupied' : 'vacant',
     lease_state: 'none', building, owners: [{ ownership_id: 'o2', party_id: 'po', name: PEOPLE.po.name, share: 100 }], can_sign_leases: true,
-    asking_rent: params.get('asking') === '1' && unit === 'u2' ? 95000 : null, last_rent: unit === 'u3' ? null : 90000, last_cycle: unit === 'u3' ? null : 'quarterly', open_request: null, my_open_request: sentRequests[sentRequests.length - 1] ?? null }; }),
+    asking_rent: params.get('asking') === '1' && unit === 'u2' ? 95000 : null, rent_ceiling: ceilingFor(unit === 'u3' ? null : 90000), last_rent: unit === 'u3' ? null : 90000, last_cycle: unit === 'u3' ? null : 'quarterly', open_request: null, my_open_request: sentRequests[sentRequests.length - 1] ?? null }; }),
   createOptions, createLease,
+  rentCeilingRule: () => wait('rule', () => ({ ...rule, can_change: true })),
+  saveRentCeiling: (payload) => { calls.push({ name: 'saveRentCeiling', args: [payload] }); return wait('rule_save', () => {
+    if (staleOnce) { staleOnce = false; rule.mode = 'refuse'; throw new Error('stale: The rent rule changed; read it again'); }
+    const expected = payload.expected as Row;
+    if (expected.mode !== rule.mode || expected.scope !== rule.scope) throw new Error('stale: The rent rule changed; read it again');
+    rule.mode = payload.mode; rule.scope = payload.scope; return { ok: true, mode: rule.mode, scope: rule.scope }; }); },
   requestFromUnit: (payload) => { calls.push({ name: 'requestFromUnit', args: [payload] }); return wait('send', () => { const sent = { id: 'app-syn-' + (sentRequests.length + 1), party_id: String(payload.party_id) }; sentRequests.push(sent); return { ok: true, ...sent }; }); },
 };
 
@@ -179,6 +192,7 @@ function Screen() {
     return <PeoplePage />;
   }
   if (view === 'create') return <CreateLeaseTask unit={params.get('unit') ?? ''} onClose={() => calls.push({ name: 'close', args: [] })} onOpenLease={(id) => calls.push({ name: 'openLease', args: [id] })} />;
+  if (view === 'ceiling') return <section className="pm-standard pm-places" style={{ maxWidth: 480, margin: 16 }}><RentCeilingSetting /></section>;
   if (view === 'vacant') return <VacantLeaseTask unit={params.get('unit') ?? 'u2'} onClose={() => calls.push({ name: 'close', args: [] })} />;
   return <LeaseRecord id={params.get('id') ?? 'la'} onClose={() => calls.push({ name: 'close', args: [] })} onChanged={() => undefined} onUnavailable={() => calls.push({ name: 'unavailable', args: [] })} />;
 }

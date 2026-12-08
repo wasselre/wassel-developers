@@ -175,3 +175,24 @@ GRANT EXECUTE ON FUNCTION public.app_pm_move_out_options(uuid), public.app_pm_mo
 
 NOTIFY pgrst, 'reload schema';
 COMMIT;
+
+-- RV-MO-1 / RV-MO-6 (recheck, 8 Dec 2026): a move-out is recorded only for a lease the tenant moved into, and never while another
+-- lease on the unit is running with its tenant in, whatever path records it (the single «move out» step, this task, or a later
+-- one). The single step sets the unit vacant with the keys at the office, so a lease nobody moved into would otherwise empty a
+-- unit someone lives in.
+CREATE OR REPLACE FUNCTION app_private.pm_lease_move_out_guard() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  IF NEW.moved_in_at IS NULL THEN
+    RAISE EXCEPTION 'not_moved_in: The tenant never moved in; cancel or terminate the lease instead' USING ERRCODE = 'WS409';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.app_pm_leases o WHERE o.pm_unit_id = NEW.pm_unit_id AND o.id <> NEW.id AND o.status = 'active'
+      AND o.moved_in_at IS NOT NULL AND o.moved_out_at IS NULL) THEN
+    RAISE EXCEPTION 'other_lease_in: Another lease on this unit is running with its tenant in' USING ERRCODE = 'WS409';
+  END IF;
+  RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION app_private.pm_lease_move_out_guard() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS app_pm_leases_move_out_guard ON public.app_pm_leases;
+CREATE TRIGGER app_pm_leases_move_out_guard BEFORE UPDATE OF moved_out_at ON public.app_pm_leases
+  FOR EACH ROW WHEN (OLD.moved_out_at IS NULL AND NEW.moved_out_at IS NOT NULL) EXECUTE FUNCTION app_private.pm_lease_move_out_guard();

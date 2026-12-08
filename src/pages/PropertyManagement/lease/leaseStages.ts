@@ -127,7 +127,8 @@ export function leaseStages(row: Row): LeaseStage[] {
   // A running lease may still have its Ejar number typed or corrected (LeaseDecision allows it while active).
   const correction: LeaseAction[] = status === 'active' ? ['ejar_record'] : [];
   const active: LeaseAction[] = row.moved_in_at ? (status === 'active' ? ['end', ...correction] : []) : ['inspection_in', 'move_in', 'end', ...correction];
-  const moveout: LeaseAction[] = row.moved_out_at ? [] : ['move_out'];
+  // A lease the tenant never moved into has no move-out to record (RV-MO-6): the database refuses it.
+  const moveout: LeaseAction[] = row.moved_out_at || !row.moved_in_at ? [] : ['move_out'];
   const settlement: LeaseAction[] = row.moved_out_at && openInspection(row, 'move_out') ? [] : ['inspection_out'];
   const lists: Record<LeaseStageKey, LeaseAction[]> = { draft, approved, active: status === 'draft' || status === 'approved' || status === 'active' ? active : [], moveout, settlement };
   return ORDER.map((key) => ({ key, name: LEASE_STAGE_NAMES[key], actions: lists[key].map(act) }));

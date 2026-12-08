@@ -271,6 +271,29 @@ await check('a lease the tenant never moved into is not handed back (BW-MO-1)', 
   await db.query(`update app_pm_leases set moved_in_at = now() where id = $1`, [S.l5]);
 });
 
+await check('no path records a move-out for a lease nobody moved into, or while another lease on the unit is running (RV-MO-6)', async () => {
+  const st = (await q(`select status, moved_in_at, moved_out_at, keys_returned from app_pm_leases where id = $1`, [S.l5]))[0];
+  const unit = await scalar(`select pm_unit_id from app_pm_leases where id = $1`, [S.l5]);
+  const occ = await scalar(`select occupancy from app_pm_units where id = $1`, [unit]);
+  // The single «move out» step on a terminated lease nobody moved into.
+  await db.query(`update app_pm_leases set status = 'terminated', moved_in_at = null where id = $1`, [S.l5]);
+  assert.equal(await refusal(U.boss, 'app_pm_leasing_action', 'move_out', { lease_id: S.l5, keys_returned: true }), 'not_moved_in');
+  assert.equal(await scalar(`select occupancy from app_pm_units where id = $1`, [unit]), occ, 'the unit is unchanged');
+  // Moved in, but another lease on the same unit is running with its tenant in.
+  await db.query(`update app_pm_leases set moved_in_at = now() where id = $1`, [S.l5]);
+  const other = (await q(`select id, pm_unit_id from app_pm_leases where id <> $1 and status = 'active' and moved_in_at is not null and moved_out_at is null limit 1`, [S.l5]))[0];
+  assert.ok(other, 'a running lease to borrow');
+  await db.exec(`set session_replication_role = replica`);
+  await db.query(`update app_pm_leases set pm_unit_id = $2 where id = $1`, [other.id, unit]);
+  await db.exec(`set session_replication_role = origin`);
+  assert.equal(await refusal(U.boss, 'app_pm_leasing_action', 'move_out', { lease_id: S.l5, keys_returned: true }), 'other_lease_in');
+  assert.equal(await scalar(`select occupancy from app_pm_units where id = $1`, [unit]), occ, 'the unit is unchanged');
+  await db.exec(`set session_replication_role = replica`);
+  await db.query(`update app_pm_leases set pm_unit_id = $2 where id = $1`, [other.id, other.pm_unit_id]);
+  await db.query(`update app_pm_leases set status = $2, moved_in_at = $3, moved_out_at = $4, keys_returned = $5 where id = $1`, [S.l5, st.status, st.moved_in_at, st.moved_out_at, st.keys_returned]);
+  await db.exec(`set session_replication_role = origin`);
+});
+
 await check('the end day is from the lease start to today (BW-MO-5)', async () => {
   for (const ended_on of [day(1), day(-400)]) {
     assert.equal(await refusal(U.boss, 'app_pm_move_out', { lease_id: S.l5, request_key: 'mo-5d' + ended_on, end: { kind: 'terminate', ended_on, reason: 'x' } }), 'end_day');

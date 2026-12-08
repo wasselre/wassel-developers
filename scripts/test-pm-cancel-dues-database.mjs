@@ -187,17 +187,38 @@ await check('cancelling a lease that never started cancels every unpaid due and 
 
 await check('a due with money on it stays, flagged for refund review with the amount; the rest are cancelled', async () => {
   await back(2);
-  const rec = (await call(U.boss, 'app_pm_rent_action', 'receipt_record', { lease_id: S.l2, amount: '3000', received_on: day(-1), method: 'bank_transfer', reference: 'TRX-CXL-1' })).id;
+  // One whole due and 100 of the next, so a due is partly paid through pm_allocate, which accrues it first (BW-CD-3 recheck).
+  const first = (await dues(S.l2)).find((d) => d.kind === 'rent' && !d.cancelled);
+  const rec = (await call(U.boss, 'app_pm_rent_action', 'receipt_record', { lease_id: S.l2, amount: String(Number(first.amount) + 100), received_on: day(-1), method: 'bank_transfer', reference: 'TRX-CXL-1' })).id;
   await call(U.boss, 'app_pm_rent_action', 'receipt_verify', { id: rec });
   const paid = (await dues(S.l2)).filter((d) => Number(d.allocated) > 0);
   assert.ok(paid.length > 0, 'the receipt was allocated');
+  const partial = paid.find((d) => Number(d.allocated) < Number(d.amount));
+  assert.ok(partial, 'a due is partly paid: ' + JSON.stringify(paid));
+  assert.equal(partial.posted, true, 'a partly paid due is accrued');
+  const partialJournal = await scalar(`select posted_journal_id from app_pm_dues where id = $1`, [partial.id]);
   await call(U.boss, 'app_pm_leasing_action', 'cancel', { lease_id: S.l2, reason: 'Never moved in' });
   const after = await dues(S.l2);
   for (const d of after) {
     // A kept due that was never accrued keeps only what was paid (BW-CD-3).
-    if (Number(d.allocated) > 0) { assert.equal(d.cancelled, false); assert.equal(d.review, true); if (!d.posted) assert.equal(Number(d.amount), Number(d.allocated)); }
+    if (Number(d.allocated) > 0) { assert.equal(d.cancelled, false); assert.equal(d.review, true); assert.equal(Number(d.amount), Number(d.allocated)); }
     else assert.equal(d.cancelled, true);
   }
+  // The partly paid due's unpaid part is taken back by one adjustment: the tenant owes nothing on the lease and the
+  // owners' uncollected share keeps none of the unpaid part; the history says so, by the system.
+  const now_ = (await q(`select amount::text, posted_journal_id from app_pm_dues where id = $1`, [partial.id]))[0];
+  assert.equal(Number(now_.amount), Number(partial.allocated));
+  assert.equal(now_.posted_journal_id, partialJournal, 'the accrual stays as posted');
+  const adj = (await q(`select memo from app_pm_journals where source = 'adjustment' and source_id = $1`, [partial.id]));
+  assert.equal(adj.length, 1, 'one adjustment takes back the unpaid part');
+  const owed = await scalar(`select coalesce(sum(jl.debit - jl.credit), 0)::text from app_pm_journal_lines jl where jl.lease_id = $1 and jl.account = 'tenant_receivable'`, [S.l2]);
+  assert.equal(Number(owed), 0, 'nothing left owed on the cancelled lease');
+  const reduced = (await q(`select source, details from app_pm_log where entity = 'due' and entity_id = $1 and action = 'due_reduced_to_paid'`, [partial.id]))[0];
+  assert.equal(reduced.source, 'system'); assert.equal(Number(reduced.details.to), Number(partial.allocated));
+  // Running the cancel step again changes nothing (the backfill's idempotence).
+  const journals = await scalar(`select count(*)::int from app_pm_journals`);
+  await db.query(`select app_private.pm_lease_cancel_dues($1, 'again')`, [S.l2]);
+  assert.equal(await scalar(`select count(*)::int from app_pm_journals`), journals);
   assert.equal(await refusal(U.boss, 'app_pm_rent_action', 'receipt_record', { lease_id: S.l2, amount: '100', received_on: day(0), method: 'cash' }), 'lease_cancelled');
   const log = (await q(`select details from app_pm_log where entity = 'lease' and entity_id = $1 and action = 'lease_cancelled_dues'`, [S.l2]))[0];
   assert.equal(Number(log.details.refund_review), paid.reduce((s, d) => s + Number(d.allocated), 0));

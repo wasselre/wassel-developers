@@ -40,6 +40,12 @@ describe('lease stages (change 3)', () => {
     expect(leaseStageMain(lease({ status: 'approved' }), { moveIn: true })).toBe('move_in_task');
     expect(leaseStageMain(lease({ status: 'approved', ejar: { number: 'EJ-1' } }), { moveIn: true })).toBe('move_in_task');
     expect(leaseStageMain(lease({ status: 'active' }), { moveIn: true })).toBe('move_in_task');
+    // Greyed (no Ejar number, too early, a step this person may not do): typing the Ejar number is main beside it (UI-MI-1).
+    expect(leaseStageMain(lease({ status: 'approved' }), { moveIn: true, moveInWaits: true })).toBe('ejar_record');
+    // With the number typed (too early), correcting it is never main.
+    expect(leaseStageMain(lease({ status: 'approved', ejar: { number: 'EJ-1' } }), { moveIn: true, moveInWaits: true })).toBeNull();
+    expect(leaseStageMain(lease({ status: 'approved', ejar: { number: 'EJ-1' }, can: { ...all, ejar: false } }), { moveIn: true, moveInWaits: true })).toBeNull();
+    expect(leaseStageMain(lease({ status: 'active', ejar: { number: 'EJ-1' } }), { moveIn: true, moveInWaits: true })).toBeNull();
     // Where the one-task move-in is not served, the single steps keep their main command.
     expect(leaseStageMain(lease({ status: 'approved', ejar: { number: 'EJ-1' } }), {})).toBe('activate');
     expect(leaseStageMain(lease({ status: 'active' }), {})).toBe('inspection_in');

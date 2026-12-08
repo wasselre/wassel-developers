@@ -43,8 +43,9 @@ export function LeaseStageStrip({row,frozen,busy=false,pending,onAction,onMoveOu
  // commands, secondary; once the lease has ended it is the stage's main command and the separate move-out and move-out
  // inspection commands stay beside it, secondary. «استلام الوحدة» sits on the current stage too and is its main command
  // while it is offered (approved or running, nobody moved in); the single start, move-in inspection and move-in steps
- // move to «إجراءات أخرى».
- const moveOut=!frozen&&!!onMoveOut,moveIn=!frozen&&!!onMoveIn,stageMain=frozen||busy?null:leaseStageMain(row,{moveIn,moveOut});
+ // move to «إجراءات أخرى». While it waits (no Ejar number, too early, a step this person may not do) it stays, greyed with
+ // its reason, and the stage's next usable command (typing the Ejar number) is main beside it (UI-MI-1).
+ const moveOut=!frozen&&!!onMoveOut,moveIn=!frozen&&!!onMoveIn,stageMain=frozen||busy?null:leaseStageMain(row,{moveIn,moveOut,moveInWaits:!!moveInWaiting});
  const moveOutMain=stageMain==='move_out_task',moveInMain=stageMain==='move_in_task';
  const main=stageMain==='move_in_task'||stageMain==='move_out_task'?null:stageMain,stages=leaseStages(row);
  const taskSteps=[...(moveOut?MOVE_OUT_SINGLE_STEPS:[]),...(moveIn?MOVE_IN_SINGLE_STEPS:[])];
@@ -57,12 +58,15 @@ export function LeaseStageStrip({row,frozen,busy=false,pending,onAction,onMoveOu
   // inspection commands move to «إجراءات أخرى» (round 1, fix 8). A later stage that held one of them shows «تسليم الوحدة»
   // grey with what that stage waits for, as every later stage shows its first command (owner rule 3).
   const own=stage.actions.filter(action=>!taskSteps.includes(action.kind));
-  const base=frozen||at<index?[]:at===index?own:own.slice(0,1),lostHere=STAGE_COMMANDS[stage.key].filter(kind=>pending(kind)&&!base.some(action=>action.kind===kind));
+  // A later stage whose first command «استلام الوحدة» replaces shows it, grey, as its first command (RV-MI-3).
+  const receiveLater=moveIn&&at>index&&MOVE_IN_SINGLE_STEPS.includes(stage.actions[0]?.kind as LeaseAction);
+  const base=frozen||at<index||receiveLater?[]:at===index?own:own.slice(0,1),lostHere=STAGE_COMMANDS[stage.key].filter(kind=>pending(kind)&&!base.some(action=>action.kind===kind));
   const shown=[...base,...lostHere.map(kind=>leaseStageAction(row,kind))];
   const buttons=shown.map(action=>{const check=pending(action.kind),usable=action.available||check;return <Button key={action.kind} tone={action.kind===main&&!check?'main':action.kind==='version_reject'?'quiet':'secondary'} disabledReason={usable?undefined:t(...action.waiting!)} onClick={()=>onAction(action.kind)}>{check?t('التحقق من الإجراء السابق','Check the earlier action')+': ':''}{t(...LEASE_ACTION_WORDS[action.kind])}</Button>;});
   const replaced=moveOut&&at>index&&!frozen?stage.actions.find(action=>MOVE_OUT_SINGLE_STEPS.includes(action.kind)):undefined;
   if(replaced&&!own.length)buttons.unshift(<Button key="move_out_task" tone="secondary" disabledReason={t(...(replaced.waiting??['ينتظر المرحلة السابقة.','Waits for the stage before.']))} onClick={onMoveOut}>{t('تسليم الوحدة','Hand back the unit')}</Button>);
   if(moveOut&&at===index)buttons.unshift(<Button key="move_out_task" tone={moveOutMain?'main':'secondary'} disabledReason={moveOutWaiting} onClick={onMoveOut}>{t('تسليم الوحدة','Hand back the unit')}</Button>);
+  if(receiveLater)buttons.unshift(<Button key="move_in_task" tone="secondary" disabledReason={t('ينتظر استلام الوحدة.','Waits for the unit to be received.')} onClick={onMoveIn}>{t('استلام الوحدة','Receive the unit')}</Button>);
   if(moveIn&&at===index)buttons.unshift(<Button key="move_in_task" tone={moveInMain?'main':'secondary'} disabledReason={moveInWaiting} onClick={onMoveIn}>{t('استلام الوحدة','Receive the unit')}</Button>);
   return {key:stage.key,name:t(...stage.name),status:status[stage.key],action:buttons.length?<>{buttons}</>:undefined};
  });

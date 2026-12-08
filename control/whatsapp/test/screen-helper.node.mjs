@@ -211,3 +211,36 @@ test('each step gets its own helper (and its own decision limit) from the factor
   }
   assert.equal(made, 2);
 });
+
+test('what leaves for the model: pairing codes, e-mails and every word with a digit are masked; chat rows are never sent', () => {
+  const nodes = [
+    { text: 'Your code is ABCD-1234', clickable: false },
+    { text: 'Or type ABCDEFGH', clickable: false },
+    { text: 'Code 4K9P-7XQ2 expires', clickable: false },
+    { text: 'SMS sent to +966 55 123 4567 at 10:42', clickable: false },
+    { text: 'Write to owner@example.com', clickable: false },
+    { text: 'Customer name here', resourceId: `${W}conversations_row_contact_name`, clickable: false },
+    { text: 'Is the flat still free?', resourceId: `${W}single_msg_tv`, clickable: false },
+    { text: '123456', clickable: false },
+    { text: 'Continue', resourceId: `${W}continue` },
+    { text: 'Open chat', resourceId: `${W}conversations_row` },
+  ];
+  const choices = candidates(nodes);
+  const prompt = describeScreen({ step: 'link_device', nodes, choices });
+  for (const secret of ['ABCD', '1234', 'ABCDEFGH', '4K9P', '7XQ2', '966', '4567', '10:42', 'owner@', 'example.com', 'Customer name', 'flat still free', '123456']) {
+    assert.ok(!prompt.includes(secret), `"${secret}" must not reach the model`);
+  }
+  assert.match(prompt, /Your code is #/);
+  assert.match(prompt, /Write to \[email\]/);
+  assert.deepEqual(choices.map((node) => node.text), ['Continue'], 'a chat row is never offered as a control');
+  assert.doesNotMatch(prompt, /^- #$/m, 'a line with nothing left but # is not sent');
+});
+
+test('the model request carries text only (no image) and the fixed system prompt', async () => {
+  const model = fakeModel({ pick: 'Not now' });
+  await createScreenHelper({ client: model }).decide({ step: 'set_profile', nodes: promoNodes });
+  const [request] = model.requests;
+  assert.equal(typeof request.messages[0].content, 'string', 'one plain text message: no screenshot or file');
+  assert.equal(request.messages.length, 1);
+  assert.equal(typeof request.system, 'string');
+});

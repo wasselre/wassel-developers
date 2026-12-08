@@ -12,6 +12,7 @@
  *   - in a box too narrow for it, the chip stays one line of 28 px inside the box: its label ends in «…», its lateness
  *     stays whole (P11.2), and pointing at it shows the whole text; pointing at a whole chip shows no tooltip;
  *   - in a flex row inside a one-column grid sized by its content, the chip never widens the box (Marketing home);
+ *   - in a plain table that is not the shared DataList, chips stay whole and the table's box scrolls (RV-CHIP-1);
  *   - no sideways scroll, no page error, and no request leaves the preview.
  * The phone size is DESIGN_PHONE_SIZE (default 390x844; for example 360x740 for a small phone). Exits 1 on failure.
  */
@@ -201,6 +202,14 @@ async function checkChips(browser, width, height, lang) {
   // at 320 when the chip could not shrink).
   const grid = await page.locator('.header-preview__narrow--grid').evaluate((box) => ({ width: box.getBoundingClientRect().width, chip: box.querySelector('.standard-status-chip').getBoundingClientRect(), own: box.getBoundingClientRect() }));
   if (grid.width > 140.5 || grid.chip.left < grid.own.left - 0.5 || grid.chip.right > grid.own.right + 0.5) throw new Error(`${label}: in a one-column grid the chip widened its box or left it: ${JSON.stringify(grid)}`);
+  // A plain table that is not the shared DataList (Marketing's .app-table): its chips stay whole, one line of 28 px, and
+  // its box scrolls sideways instead (P13.S5.1, RV-CHIP-1: they were cut to one letter at 360).
+  const plain = {
+    chips: await page.locator('.header-preview__table-box .standard-status-chip').evaluateAll(readChips),
+    scrolls: await page.locator('.header-preview__table-box').evaluate((box) => box.scrollWidth > box.clientWidth),
+  };
+  if (plain.chips.length !== 2 || !plain.scrolls) throw new Error(`${label}: the plain table's box should hold two chips and scroll sideways: ${JSON.stringify(plain)}`);
+  for (const chip of plain.chips) oneWholeLine(chip, label, "a plain table's chip");
   const narrowChip = page.locator('.header-preview__narrow:not(.header-preview__narrow--grid) .standard-status-chip');
   const [before] = await narrowChip.evaluateAll(readChips);
   if (before.lines !== 1 || before.height < 27.5 || before.height > 28.5 || !before.inside) throw new Error(`${label}: in a narrow box the chip is not one line of 28 px inside the box (P11.1): ${JSON.stringify(before)}`);
@@ -212,7 +221,7 @@ async function checkChips(browser, width, height, lang) {
   const wholeChip = page.locator('.standard-data-list .standard-status-chip').nth(1);
   await wholeChip.hover();
   if (await wholeChip.getAttribute('title')) throw new Error(`${label}: pointing at a whole chip shows a tooltip it does not need`);
-  console.log(`ok ${label}: in a ${Math.round(await page.locator('.header-preview__narrow').first().evaluate((box) => box.clientWidth))} px box the chip keeps one line, cuts its label, keeps «${words.late}» and shows the whole text when pointed at; in a one-column grid it keeps the box ${Math.round(grid.width)} px`);
+  console.log(`ok ${label}: in a ${Math.round(await page.locator('.header-preview__narrow').first().evaluate((box) => box.clientWidth))} px box the chip keeps one line, cuts its label, keeps «${words.late}» and shows the whole text when pointed at; in a one-column grid it keeps the box ${Math.round(grid.width)} px; in a plain table its chips stay whole and the box scrolls`);
 
   const overflow = await page.evaluate(() => ({ page: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth), viewport: window.innerWidth }));
   if (overflow.page > overflow.viewport) throw new Error(`${label}: no-sideways-scroll scrollWidth ${overflow.page} exceeds ${overflow.viewport}`);

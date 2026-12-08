@@ -118,13 +118,6 @@
   text-overflow: ellipsis;
 }
 
-/* A list's status column widens to fit its chips, as it does for a heading (P13.S5.1): in a cell the chip keeps its
-   whole width, so nothing is cut and the row stays one line (P11.1, pm-lease UI-P13-8). The list's own box already
-   scrolls sideways when its columns need more room than the page gives. */
-.standard-data-list__table .standard-status-chip {
-  min-width: max-content;
-}
-
 .standard-data-list__card-chip {
   display: inline-flex;
   /* A card narrower than its chip cuts the chip's label (Chips.css), never the card. */

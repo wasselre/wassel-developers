@@ -15,7 +15,7 @@ import {useFinanceAuthorityKey} from './designForms';
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Check, ChevronDown, ChevronUp, FilePlus2, Plus, RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, FilePlus2, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { Button, IconButton } from '@/components/ui/standard/Button';
 import { StatusChip } from '@/components/ui/standard/Chips';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
@@ -691,15 +691,14 @@ function BillsForAuthority() {
   // C5 / F-3: the server sends at most 200 bills; at the cap the count says «200+» and how to find older ones.
   const LIST_CAP = 200;
   const capped = (bills.data?.bills.length ?? 0) >= LIST_CAP;
-  const addButton = canRegister ? <Button icon={<FilePlus2 />} fullWidth={narrow} onClick={register}>{t('تسجيل فاتورة', 'Register a bill')}</Button> : undefined;
+  // P13.S1.2: the header's main button, and on a phone its fixed bottom bar (P13.S9.2), drawn by PageTop.
+  const addAction = canRegister ? { label: t('تسجيل فاتورة', 'Register a bill'), onClick: register } : undefined;
 
   return <section className="fin-std" dir={standardDirection(lang)} aria-label={t('الفواتير', 'Bills')}>
     <PageTop title={capped ? <>{t('فواتير الموردين', 'Supplier bills')} <Num>{`${LIST_CAP}+`}</Num></> : t('فواتير الموردين', 'Supplier bills')}
-      count={bills.data && !capped ? bills.data.bills.length : undefined} phone={narrow} action={addButton}
+      count={bills.data && !capped ? bills.data.bills.length : undefined} phone={narrow} primary={addAction}
+      refresh={{ onClick: () => { void bills.reload(); setRefresh((x) => x + 1); }, busy: bills.loading && Boolean(bills.data) }}
       help={{ topic: t('فواتير الموردين', 'Supplier bills'), content: <p>{t('تُطابَق كل فاتورة مع أمرها واستلامها أو مع تكلفة الصيانة المعتمدة، ولا تُعتمد حتى تُعالَج إيقافاتها.', 'Each bill is matched to its order and delivery, or to the approved repair cost, and is approved only once its holds are resolved.')}</p> }} />
-    <div className="fin-std__row">
-      <Button tone="quiet" icon={<RefreshCw />} busy={bills.loading && Boolean(bills.data)} onClick={() => { void bills.reload(); setRefresh((x) => x + 1); }}>{t('تحديث', 'Refresh')}</Button>
-    </div>
     <Inbox refresh={refresh} canRegister={canRegister} listEmpty={Boolean(bills.data) && bills.data!.bills.length === 0} listFailed={Boolean(bills.error) && !bills.data}
       onRegisterRepair={(rid) => go({ register: '1', repair: rid, order: null, bill: null })} onRegisterOrder={(order) => go({ register: '1', order, repair: null, bill: null })} onOpenBill={openBill} />
     <div className="fin-std__pick">
@@ -723,9 +722,5 @@ function BillsForAuthority() {
           empty={{ text: t('لا فواتير هنا. تظهر هنا فواتير الموردين عند تسجيلها.', 'No bills here. Supplier bills appear here once registered.') }} />
       </div>
     </ScreenState>
-    {narrow && addButton && <>
-      <div aria-hidden="true" className="fin-std__bottom-space" />
-      <div className="standard-frame__bottom"><div className="standard-frame__phone-action">{addButton}</div></div>
-    </>}
   </section>;
 }

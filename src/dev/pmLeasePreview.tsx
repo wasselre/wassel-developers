@@ -6,7 +6,9 @@
  * ?view=lease&id=la|ld|lp|lm (active, draft, approved; lm: terminated and moved out, its move-out inspection still to do)
  * Move-out in one task («تسليم الوحدة» on the lease): &fail=moveout|moveout_options, &lost=1 drops the first save's reply
  * Move-in in one task («استلام الوحدة»): id=le (approved, Ejar typed), lp (approved, no Ejar), lt (approved, starts in 45 days);
- *   &occupied=1 (another tenant still in the unit), &due=1 (rent and deposit unpaid), &fail=movein|movein_options, &lost=1   ?view=person&id=pt|po|pb   ?view=vacant&unit=u2|u3|zz (zz: unknown unit, empty: no unit)
+ *   &occupied=1 (lease L-SYN-1's tenant still in the unit, its lease one tap away), &occupied=hidden (the same, a lease this person
+ *   may not open: no id), &continues=1 (the same tenant's earlier lease continued, a renewal), &ejar=late (the task reads no
+ *   Ejar number until it is typed from the task), &due=1 (rent and deposit unpaid), &fail=movein|movein_options, &lost=1   ?view=person&id=pt|po|pb   ?view=vacant&unit=u2|u3|zz (zz: unknown unit, empty: no unit)
  * ?view=create[&unit=u2|u3] (one-task lease creation; &refuse=no_lease_authority makes approval refused; &lost=1 drops the first reply)
  * &lang=en  &fail=lease|schedule|tenant|owner|prefill|send|options|create  &slow=schedule|tenant|owner|prefill  &deny=<key>,<key>
  * &empty=1 (a tenant with no leases, an owner with no units)  &rent=0 (rent switched off)
@@ -28,6 +30,7 @@ import {VacantLeaseTask} from '@/pages/PropertyManagement/lease/VacantLeaseTask'
 import {CreateLeaseTask} from '@/pages/PropertyManagement/lease/CreateLeaseTask';
 import {LeasePagesApiContext, type LeasePagesApi} from '@/pages/PropertyManagement/lease/leasePagesApi';
 import {RentCeilingSetting} from '@/pages/PropertyManagement/lease/RentCeilingSetting';
+import {addDays, toDateValue} from '@/components/ui/standard/dates';
 import '@/index.css';
 import '@/lib/i18n';
 import '@/components/ui/standard/tokens.css';
@@ -52,6 +55,8 @@ const TODAY = '2026-12-06';
 /** The day the let unit 105 is free (its lease ends the day before, within the 90-day window). */
 const FREE_FROM = '2027-01-16';
 const day = (n: number) => new Date(Date.parse(TODAY + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+/** Days from the real today in Riyadh: the lease page decides «too early» against it, as the database does with pm_today(). */
+const realDay = (n: number) => addDays(toDateValue(new Date()), n);
 const calls: { name: string; args: unknown[] }[] = [];
 (window as unknown as { pmLeaseCalls: typeof calls }).pmLeaseCalls = calls;
 const wait = <T,>(name: string, value: () => T): Promise<T> => {
@@ -94,7 +99,7 @@ const LEASES = {
     current: version('approved'), versions: [version('approved')], ejar: { number: 'EJ-SYN-88', source: 'typed', entered_by: { id: ME, name: 'QA' }, entered_at: day(-1) },
     inspections: [], unit_states: { occupancy: 'vacant', keys_with: 'office', readiness: 'ready', marketing: 'withdrawn' }, can },
   // Approved with its Ejar number, but it starts in 45 days (too early to receive).
-  lt: { id: 'lt', number: 'L-SYN-8', status: 'approved', pm_unit_id: 'u8', unit: 'برج تجريبي · 108', starts_on: day(45), ends_on: day(410), tenants,
+  lt: { id: 'lt', number: 'L-SYN-8', status: 'approved', pm_unit_id: 'u8', unit: 'برج تجريبي · 108', starts_on: realDay(45), ends_on: realDay(410), tenants,
     current: version('approved'), versions: [version('approved')], ejar: { number: 'EJ-SYN-89', source: 'typed', entered_by: { id: ME, name: 'QA' }, entered_at: day(-1) },
     inspections: [], unit_states: { occupancy: 'vacant', keys_with: 'office', readiness: 'ready', marketing: 'withdrawn' }, can },
   // Cancelled before it started (20261208670000): its unpaid due cancelled, its paid one waiting for refund review.
@@ -134,6 +139,13 @@ const pmApi = new Proxy({} as PmApi, { get: (_target, name: string) => {
     parties: (filters: Row) => wait('parties', () => { const q = String(filters?.q ?? '').toLowerCase(); const list = (Object.values(PEOPLE) as Row[]).filter((p) => !q || String(p.name).toLowerCase().includes(q) || String(p.name_en).toLowerCase().includes(q)); return { total: list.length, parties: structuredClone(list), can: { manage: true } }; }),
     portfolio: (filters: Row) => wait('portfolio', () => { const q = String(filters?.q ?? '').toLowerCase(); const units = [{ id: 'u2', label: 'برج تجريبي · 102', building, occupancy: 'vacant' }].filter((u) => !q || u.label.toLowerCase().includes(q) || '102'.includes(q) || 'synthetic'.includes(q)); return { total: units.length, units, counts: { total: units.length }, buildings: [building], can: {} }; }),
     rent: () => wait('rent', register),
+    // Typing the Ejar number (LeaseDecision's ejar_record), so «استلام الوحدة» can open again after it (UI-MI-4).
+    leasingAction: (kind: string, payload: Row) => { calls.push({ name: 'leasingAction', args: [kind, payload] }); return wait('ejar_save', () => {
+      const l = (LEASES as Record<string, Row | undefined>)[String(payload.lease_id)];
+      if (!l || kind !== 'ejar_record') throw new Error('SYNTHETIC: not in this preview (leasingAction ' + kind + ')');
+      Object.assign(l, { ejar: { number: String(payload.ejar_number).trim().toUpperCase(), source: 'typed', entered_by: { id: ME, name: 'QA' }, entered_at: new Date().toISOString() } });
+      ejarLate = false;
+      return { ok: true }; }); },
     partyAction: (action: string, payload: Row) => { calls.push({ name: 'partyAction', args: [action, payload] }); return wait('partyAction', () => { const id = 'p-new-' + Object.keys(PEOPLE).length; (PEOPLE as Record<string, Row>)[id] = { id, name: payload.name_ar ?? payload.name_en, name_en: payload.name_en ?? '', roles: [], phone: null }; return { id }; }); },
     upload: (file: File) => { calls.push({ name: 'upload', args: [file.name] }); return wait('upload', () => 'file-syn-' + calls.filter((c) => c.name === 'upload').length); },
     rentAction: (kind: string, payload: Row) => { calls.push({ name: 'rentAction', args: [kind, payload] }); return wait('rentAction', () => { const id = 'r' + (receipts.length + 1); receipts.unshift({ id, amount: Number(payload.amount), received_on: payload.received_on, method: payload.method, status: 'pending', reference: payload.reference ?? null }); return { id }; }); },
@@ -262,7 +274,10 @@ const moveOut = (payload: Row) => { calls.push({ name: 'moveOut', args: [payload
 }); };
 // Move-in in one task (migration 20261208680000): the move-in checklist, what is unpaid (read only) and the one save, applied
 // to LEASES so the lease page reads the result when the task returns to it.
-const occupied = params.get('occupied') === '1';
+const occupiedMode = params.get('occupied');
+const occupied = occupiedMode === '1' || occupiedMode === 'hidden';
+const continuesShown = params.get('continues') === '1';
+let ejarLate = params.get('ejar') === 'late';
 const dueShown = params.get('due') === '1';
 const moveInDone: Record<string, Row> = {};
 const moveInOptions = (id: string) => wait('movein_options', () => {
@@ -271,7 +286,10 @@ const moveInOptions = (id: string) => wait('movein_options', () => {
   const inn = ((l.inspections ?? []) as Row[]).find((i) => i.kind === 'move_in' && i.status !== 'cancelled');
   const sees = rentOn && KEYS.includes('pm.rent.view');
   return { lease: { id: l.id, number: l.number, status: l.status, pm_unit_id: l.pm_unit_id, unit: l.unit, starts_on: l.starts_on ?? null, ends_on: l.ends_on ?? null,
-      ejar_number: (l.ejar as Row | null)?.number ?? null, too_early: String(l.starts_on ?? '') > day(30), moved_in_at: l.moved_in_at ?? null, unit_occupied: occupied },
+      ejar_number: ejarLate ? null : (l.ejar as Row | null)?.number ?? null, too_early: String(l.starts_on ?? '') > realDay(30),
+      receivable_from: l.starts_on ? addDays(String(l.starts_on), -30) : null, moved_in_at: l.moved_in_at ?? null, unit_occupied: occupied,
+      occupied_by: occupied ? { id: occupiedMode === 'hidden' ? null : 'la', number: 'L-SYN-1', status: 'ended', tenant: 'مستأجر سابق SYNTHETIC' } : null,
+      continues: continuesShown ? { number: 'L-SYN-0' } : null },
     inspection: inn ? { id: inn.id, status: inn.status, items: CHECKLIST, results: {}, keys_count: null, notes: null, photos: [] } : null,
     items: CHECKLIST, template_missing: false,
     money: { money_on: rentOn, ...(sees ? { due_now: dueShown ? 8000 : 0, deposit_unpaid: dueShown ? 5000 : 0, has_schedule: true } : {}) },
@@ -294,10 +312,12 @@ const moveIn = (payload: Row) => { calls.push({ name: 'moveIn', args: [payload] 
     if (l.status === 'approved') {
       if (!payload.start) { next = 'start'; break run; }
       refuse('pm.leases.approve');
-      if (!l.ejar) throw new Error('ejar_number_required: Type the Ejar contract number first');
-      if (String(l.starts_on) > day(30)) throw new Error('lease_too_early: The lease starts more than 30 days from now');
+      if (!l.ejar || ejarLate) throw new Error('ejar_number_required: Type the Ejar contract number first');
+      if (String(l.starts_on) > realDay(30)) throw new Error('lease_too_early: The lease starts more than 30 days from now');
       changes.push(() => Object.assign(l, { status: 'active', unit_states: { ...(l.unit_states as Row), marketing: 'withdrawn' } }));
     }
+    // As the database (BW-MI-4): while another tenant is in, the inspection and the keys are refused; the start alone saves.
+    if ((ins || keys) && occupied) throw new Error('unit_occupied: The tenant of lease L-SYN-1 is still in this unit; record that move-out first');
     const done = ((l.inspections ?? []) as Row[]).some((i) => i.kind === 'move_in' && i.status === 'completed');
     if (!done) {
       if (!ins) { next = 'inspection'; break run; }
@@ -314,7 +334,6 @@ const moveIn = (payload: Row) => { calls.push({ name: 'moveIn', args: [payload] 
     }
     if (!keys || !keys.handed) { next = 'keys'; break run; }
     refuse('pm.leasing.manage');
-    if (occupied) throw new Error('unit_occupied: Another tenant is still in this unit; record their move-out first');
     changes.push(() => Object.assign(l, { moved_in_at: TODAY + 'T10:00:00Z', unit_states: { occupancy: 'occupied', keys_with: 'tenant', readiness: 'inspection_required', marketing: 'withdrawn' } }));
   }
   for (const change of changes) change();

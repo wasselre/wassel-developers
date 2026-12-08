@@ -256,7 +256,7 @@ DECLARE ws uuid := app_private.pm_ws(); errs text[] := '{}'; warns text[] := '{}
   ophone text := public.ksa_phone_canon(r->>'owner_phone'); tphone text := public.ksa_phone_canon(r->>'tenant_phone'); oparty uuid; tparty uuid;
   share_ numeric := coalesce(app_private.pm_num(nullif(r->>'owner_share', '')), 100); ls date := app_private.pm_date(r->>'lease_start');
   le date := app_private.pm_date(r->>'lease_end'); rent numeric := app_private.pm_money(r->>'annual_rent'); cyc text := coalesce(nullif(r->>'payment_cycle', ''), 'annual');
-  has_lease boolean := coalesce(nullif(r->>'tenant_name', ''), nullif(r->>'lease_start', ''), nullif(r->>'annual_rent', '')) IS NOT NULL; occupied_by text; same_ boolean;
+  has_lease boolean := coalesce(nullif(r->>'tenant_name', ''), nullif(r->>'lease_start', ''), nullif(r->>'annual_rent', '')) IS NOT NULL; occupied_by text; same_ boolean; clash text;
 BEGIN
   IF ref IS NULL AND lbl IS NULL THEN errs := array_append(errs, 'unit_missing'); END IF;
   key_ := coalesce(app_private.pm_text(r->>'key', 200), 'unit:' || lower(coalesce(ref, '') || '|' || coalesce(lbl, '') || '|' || coalesce(r->>'building', '')));
@@ -299,6 +299,18 @@ BEGIN
                   AND (z.status IN ('ended', 'terminated') OR (z.ends_on IS NOT NULL AND z.ends_on < ls)))
        ORDER BY z.moved_in_at LIMIT 1;
       IF occupied_by IS NOT NULL THEN errs := array_append(errs, CASE WHEN same_ THEN 'lease_on_file' ELSE 'unit_occupied' END); END IF;
+    END IF;
+    -- Any row, whatever its days: a lease on file for the unit over the row's days is refused by apply's overlap check
+    -- (pm_lease_overlap), so the preview names it on the row with the same rule: the same tenant's lease as lease_on_file,
+    -- another's as lease_overlap (BW-MI-8 recheck). A row whose lease an earlier import made is skipped at apply.
+    IF existing IS NOT NULL AND occupied_by IS NULL AND ls IS NOT NULL AND le IS NOT NULL AND le > ls
+       AND NOT EXISTS (SELECT 1 FROM public.app_pm_source_keys z WHERE z.workspace_id = ws AND z.source = 'import' AND z.key = key_ || ':lease' AND z.entity = 'lease') THEN
+      clash := app_private.pm_lease_overlap(existing, '00000000-0000-0000-0000-000000000000'::uuid, ls, le);
+      IF clash IS NOT NULL THEN
+        occupied_by := clash;
+        same_ := tparty IS NOT NULL AND EXISTS (SELECT 1 FROM public.app_pm_leases z WHERE z.pm_unit_id = existing AND z.number = clash AND app_private.pm_tenant_of(z.id) = tparty);
+        errs := array_append(errs, CASE WHEN same_ THEN 'lease_on_file' ELSE 'lease_overlap' END);
+      END IF;
     END IF;
   END IF;
   RETURN jsonb_build_object('index', p_index, 'key', key_, 'errors', to_jsonb(errs), 'warnings', to_jsonb(warns),

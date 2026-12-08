@@ -379,6 +379,9 @@ export default function Header({ onMenuClick, hideOnPhone = false, authAvailable
   if (narrow) {
     // F3: 56 px, back on a record page or the menu elsewhere, and two icons:
     // clients waiting and the account sheet (account, preview, language, sign out).
+    // P13: the bar is one row of 56 px. The notices other features raise (a dead WhatsApp line, AI or wallet notices)
+    // are icons on a phone and sit in that row before the two icons, only while they have something to say; a strip
+    // of their own under the bar made it a second row (owner coordinator, 8 Dec 2026).
     return (
       <header ref={hideOnPhone ? undefined : shellBarRef} className={`shell-bar shell-bar--phone safe-top sticky top-0 z-30 bg-cream-light/80 backdrop-blur-md ${hideOnPhone ? 'hidden' : ''}`} dir={isAr ? 'rtl' : 'ltr'}>
         <div className="shell-bar__row">
@@ -395,6 +398,7 @@ export default function Header({ onMenuClick, hideOnPhone = false, authAvailable
             )}
           </div>
           <div className="shell-bar__tools">
+            {notices}
             {/* ── Clients-waiting bell (owner WhatsApp inbox) ── */}
             <WhatsAppOwnerBell />
             <button
@@ -409,7 +413,6 @@ export default function Header({ onMenuClick, hideOnPhone = false, authAvailable
             </button>
           </div>
         </div>
-        <div className="shell-bar__notices">{notices}</div>
         <Overlay open={accountOpen} onClose={() => setAccountOpen(false)} title={isAr ? 'الحساب' : 'Account'} phonePresentation="sheet">
           <div className="shell-account" dir={isAr ? 'rtl' : 'ltr'}>
             <p className="shell-account__who">{displayName}</p>

@@ -9,6 +9,13 @@ describe('startingRent', () => {
   it('takes the latest lease rent when the asking rent was set before that lease started', () => {
     expect(startingRent({ asking_rent: 130000, asking_rent_set_at: '2026-03-03T09:00:00Z', last_rent: 118000, last_starts_on: '2026-05-01' })).toBe('118000');
   });
+  it('judges by when the latest lease was approved, not when it starts (RV-ASK-1)', () => {
+    const base = { asking_rent: 130000, asking_rent_set_at: '2026-12-08T09:00:00Z', last_rent: 118000, last_starts_on: '2027-01-01' };
+    expect(startingRent({ ...base, last_approved_at: '2026-12-01T12:00:00Z' })).toBe('130000');
+    expect(startingRent({ ...base, last_approved_at: null })).toBe('130000');
+    expect(startingRent({ ...base, last_approved_at: '2026-12-08T09:30:00Z' })).toBe('118000');
+    expect(startingRent({ ...base, last_approved_at: '2026-12-08T09:00:00Z' })).toBe('130000');
+  });
   it('falls back to the last lease rent, and is null when neither is known', () => {
     expect(startingRent({ asking_rent: null, last_rent: 120000 })).toBe('120000');
     expect(startingRent({ asking_rent: null, last_rent: null })).toBeNull();

@@ -4,11 +4,19 @@ type Unit = Record<string, unknown> | null | undefined;
 const known = (value: unknown) => value != null && value !== '' && Number.isFinite(Number(value));
 const day = (value: unknown) => String(value ?? '').slice(0, 10);
 
-/** Whether the unit's asking rent is the one to start from: it is set, and the unit has no lease the person may see that
- * started after it was set (an asking rent from before the latest lease is older than that lease's rent, BW-3). */
+/** Whether the unit's asking rent is the one to start from: it is set, and no lease the person may see was approved after it
+ * was set (RV-ASK-1: a lease approved later carries a newer agreed rent; one that merely starts later, or is not yet approved,
+ * does not). An older server without last_approved_at falls back to the latest lease's start day (BW-3). */
 function askingIsCurrent(unit: Unit): boolean {
   if (!known(unit?.asking_rent)) return false;
-  if (!known(unit?.last_rent) || !unit?.last_starts_on || !unit?.asking_rent_set_at) return true;
+  if (!unit?.asking_rent_set_at) return true;
+  if (unit && 'last_approved_at' in unit) {
+    const approved = unit.last_approved_at;
+    if (!approved) return true;
+    const set = Date.parse(String(unit.asking_rent_set_at)), at = Date.parse(String(approved));
+    return !Number.isFinite(set) || !Number.isFinite(at) || set >= at;
+  }
+  if (!known(unit?.last_rent) || !unit?.last_starts_on) return true;
   return day(unit.asking_rent_set_at) >= day(unit.last_starts_on);
 }
 

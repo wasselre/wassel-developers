@@ -95,12 +95,14 @@
 }
 
 /*
- * The name keeps at least 12rem of its line (UI-PC-1): a key value too long to sit beside it (an amount with a «paid
- * of» line) moves under it instead of squeezing the name until a unit code splits.
+ * The name keeps at least 60% of its line (UI-PC-1): a key value too long to sit beside it (an amount with a «paid
+ * of» line) moves under it instead of squeezing the name until a unit code splits. A share of the line, not a fixed
+ * width, so a short value stays beside a short name on a narrow phone too (UI-PCR-1: 12rem sent «1,200 ريال» under
+ * at a 290 px line, and every value under at 320).
  */
 .standard-data-list__card-title {
   min-width: 0;
-  flex: 1 1 12rem;
+  flex: 1 1 60%;
   font-size: var(--standard-text-16);
   font-weight: var(--standard-weight-extra-bold);
   line-height: var(--standard-line-interface);

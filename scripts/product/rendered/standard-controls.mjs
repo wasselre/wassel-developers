@@ -1588,6 +1588,8 @@ async function main() {
     for (const [width, height] of SIZES) {
       for (const lang of LANGS) {
         await checkRows(browser, width, height, lang);
+        // The narrowest phone: a short value stays beside a short name, a wide one still goes under (UI-PCR-1).
+        if (width < 768) await checkRows(browser, 320, 700, lang);
         await checkMenu(browser, width, height, lang);
         console.log(`ok menu ${width}x${height} ${lang}: ${width < 768 ? 'a bottom sheet of 44px items' : 'a menu run by arrows, Home, End, Enter, Escape and Tab'}; the greyed item stays with its reason and runs nothing; a row menu is not clipped by its table; a pop-up from an item keeps focus and returns it to the button`);
         await checkList(browser, width, height, lang);

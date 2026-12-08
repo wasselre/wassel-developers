@@ -14,7 +14,9 @@
 // The screen checks (scripts/product/rendered/*.mjs): only the screens whose code the diff edits, each changed file
 // checked once (owner decision, 7 Dec 2026; scripts/product/screen-map.mjs says the whole rule). A file one check loads
 // runs that check; a file several load runs once, on one of them; shared code (the standard controls and tokens, the
-// shell and router, access, the runners, Vite and package settings) runs its area's one check; a migration runs the
+// shell and router, access, the runners, Vite and package settings) runs its area's one check, and the layout frame
+// (src/components/layout/, PageTop, TaskPage) also every workspace's representative, home and shell (owner's exception,
+// 8 Dec 2026); a migration runs the
 // checks whose code names its tables and functions, each once, else its workspace's check. Docs, tests and the build
 // files run none, with --full as well. All of them run with --all-screens, with no merge base, or when the map cannot be
 // built; GitHub runs all of them once a day as well. The choice is printed with which file chose which check.

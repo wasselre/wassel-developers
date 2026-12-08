@@ -10,13 +10,23 @@
  * day (GitHub, 12 am Riyadh) as an extra check that never holds a release. This decides only which checks run; no
  * check's own assertions change. (It replaces the rule of 6 Dec, under which every doubt ran all of them.)
  *
- * So each changed file is checked once:
+ * The owner's one exception, 8 Dec 2026 ("ok", relayed by the coordinating session, to: changes to the layout frame
+ * files plus TaskPage, the page header and the board run the 15 representative workspace checks plus home and shell;
+ * buttons, chips and tokens keep the check-once rule; no mapping gets narrower): a change to the layout frame
+ * (LAYOUT_FRAME below) also runs every workspace's representative (WORKSPACES), GENERAL and shell.mjs. Every page of
+ * every workspace sits in that frame, and once-only missed it: the P13 frame change of 7 Dec (9cad7ac6, WorkspaceFrame
+ * and shell.css) ran only shell.mjs and broke chats.mjs.
+ *
+ * So each changed file is checked once (the layout frame also on every workspace's representative):
  *   - a file one check loads: that check;
  *   - a file several checks load is used across screens: once, on the most specific of them (one whose own script
  *     names the file, else the one that loads the fewest files);
  *   - shared code (AREAS below: the standard controls and tokens, the shell and router, the access helpers, the screen
  *     runners and GitHub's workflow, the build and package settings): once, on a check that loads it (one already
  *     chosen, else the most specific); on its area's representative only when that check loads it or no check does;
+ *   - the layout frame (LAYOUT_FRAME: src/components/layout/, the page header PageTop, TaskPage): what the rules here
+ *     pick for it, unchanged, and besides that every workspace's representative, GENERAL and shell.mjs (owner's
+ *     exception, 8 Dec 2026);
  *   - a migration (supabase/migrations/*.sql): each public table, view or function it creates, alters, drops or writes
  *     rows to, once, on the most specific check whose code names it; a migration none of whose names a check's code
  *     names runs its workspace's representative (WORKSPACES below, from its file name and the names it touches), or
@@ -88,6 +98,29 @@ export const WORKSPACES = [
 ];
 /** The check for anything no workspace claims: the home page, which every person opens first. */
 export const GENERAL = 'home.mjs';
+
+/**
+ * The layout frame (owner's exception, 8 Dec 2026): the app shell in src/components/layout/ (its header, side menu and
+ * section bar, and the board WorkspaceFrame and shell.css leave each workspace's pages), the page header (PageTop) and
+ * the task page (TaskPage) that every workspace's pages are built in. A change to it runs, besides the check its own
+ * rule picks, every workspace's representative (WORKSPACES), GENERAL and `checks`. Buttons, chips, pickers, fields and
+ * the design tokens are not in it: they keep the check-once rule. Tests (*.test.*) of these files run nothing, as
+ * everywhere. StandardFrame and its side and phone menus are left out: no app screen uses them, only previews.
+ */
+export const LAYOUT_FRAME = {
+  area: 'the layout frame',
+  match: [
+    'src/components/layout/',
+    'src/components/ui/standard/PageTop.tsx', 'src/components/ui/standard/PageTop.css', 'src/components/ui/standard/PageTopRow.css',
+    'src/components/ui/standard/TaskPage.tsx', 'src/components/ui/standard/TaskPage.css', 'src/components/ui/standard/TaskPageHost.ts',
+  ],
+  checks: ['shell.mjs'],
+};
+
+/** What a layout frame change runs besides its own pick: every workspace's representative, GENERAL and the frame's checks. */
+export function frameChecks({ workspaces = WORKSPACES, general = GENERAL, frame = LAYOUT_FRAME } = {}) {
+  return [...new Set([...workspaces.map(({ check }) => check), general, ...frame.checks])];
+}
 
 const toPosix = (path) => path.split(sep).join('/');
 const matches = (file, prefixes) => prefixes.some((prefix) => file === prefix || file.startsWith(prefix));
@@ -342,11 +375,12 @@ function mostSpecific(users, thing, map, { database = false } = {}) {
  * The checks a change runs. `changed` is the changed files (null: unknown). Returns { all, checks, reason, why }: all
  * true with every check and the reason, or the chosen checks (possibly none) with `why`, one line per check naming the
  * files that chose it. A file several checks load is checked on one already chosen for this change when there is one,
- * so files used by the same screens choose one check between them. `options` replaces AREAS, WORKSPACES, GENERAL or how
- * a migration is read (tests).
+ * so files used by the same screens choose one check between them. A layout frame file (LAYOUT_FRAME) keeps that pick and
+ * also runs frameChecks() (owner's exception, 8 Dec 2026). `options` replaces AREAS, WORKSPACES, GENERAL, LAYOUT_FRAME
+ * or how a migration is read (tests).
  */
 export function chooseScreenChecks(changed, map, options = {}) {
-  const { areas = AREAS, workspaces = WORKSPACES, general = GENERAL } = options;
+  const { areas = AREAS, workspaces = WORKSPACES, general = GENERAL, frame = LAYOUT_FRAME } = options;
   const read = options.read ?? ((file) => readFileSync(join(map.root ?? defaultRoot, file), 'utf8'));
   const every = (reason) => ({ all: true, checks: map.checks ?? [], reason, why: [] });
   if (!changed) return every('there is no diff to read');
@@ -398,13 +432,22 @@ export function chooseScreenChecks(changed, map, options = {}) {
     if (covered.length) choose(mostSpecific(covered, item.thing, map, item), item.because(true));
     else choose(mostSpecific(item.users, item.thing, map, item), item.because(false));
   }
+  // The layout frame (owner's exception, 8 Dec 2026): after every file's own pick, so no pick changes; this only adds.
+  const framed = changed.filter((path) => !NEVER(path) && matches(path, frame.match));
+  if (framed.length) {
+    const listed = framed.length === 1 ? framed[0] : `${framed.length} files (${framed.slice(0, 3).join(', ')}${framed.length > 3 ? ', …' : ''})`;
+    for (const check of frameChecks({ workspaces, general, frame })) choose(check, `${listed} (${frame.area}: every workspace's representative runs too, owner's exception of 8 Dec 2026)`);
+  }
   const missing = [...chosen.keys()].find((check) => !known.has(check));
   if (missing) return every(`${missing}, which this map names, is not a screen check`);
   if (chosen.size && chosen.size === map.checks.length) return every('the change reaches every screen check');
   const checks = [...chosen.keys()].sort();
   const why = checks.map((check) => `${check}: ${chosen.get(check).join('; ')}`);
   if (quiet.length) why.push(`no check loads ${quiet.length === 1 ? quiet[0] : `${quiet.length} other changed files (${quiet.slice(0, 3).join(', ')}${quiet.length > 3 ? ', …' : ''})`}`);
-  const reason = checks.length ? `each changed file checked once: ${checks.length} screen check${checks.length === 1 ? '' : 's'}` : 'no screen check loads these files';
+  const count = `${checks.length} screen check${checks.length === 1 ? '' : 's'}`;
+  const reason = !checks.length ? 'no screen check loads these files'
+    : framed.length ? `each changed file checked once, and the layout frame changed, so every workspace's representative runs too (owner's exception, 8 Dec 2026): ${count}`
+      : `each changed file checked once: ${count}`;
   return { all: false, checks, reason, why };
 }
 

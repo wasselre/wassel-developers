@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { AREAS, buildScreenMap, chooseScreenChecks, GENERAL, mayReachScreens, migrationNames, SHARED, workspaceOf, WORKSPACES } from './screen-map.mjs';
+import { AREAS, buildScreenMap, chooseScreenChecks, frameChecks, GENERAL, LAYOUT_FRAME, mayReachScreens, migrationNames, SHARED, workspaceOf, WORKSPACES } from './screen-map.mjs';
 
 // A made-up repository: two checks, each opening its own preview page, with one module both pages share.
 const root = mkdtempSync(join(tmpdir(), 'screen-map-test-'));
@@ -107,6 +107,32 @@ describe('screen map: the screen checks a change reaches', async () => {
     expect(choose(['src/shared-area/Unused.tsx']).checks).toEqual(['alpha.mjs']);
   });
 
+  it('runs every workspace\'s representative for a layout frame file, besides its own pick (owner\'s exception, 8 Dec 2026)', () => {
+    // A map of its own: the made-up repository has two checks, so any wider choice would be all of them.
+    const fake = { checks: ['a.mjs', 'b.mjs', 'c.mjs', 'home.mjs', 'shell.mjs', 'x.mjs'], owners: new Map([['src/frame/Top.tsx', new Set(['x.mjs'])], ['src/frame/Bar.css', new Set(['x.mjs', 'c.mjs'])], ['src/ui/Button.tsx', new Set(['x.mjs', 'a.mjs'])]]) };
+    const own = { areas: [], workspaces: [{ name: 'A', check: 'a.mjs', paths: ['src/a/'], words: [] }, { name: 'B', check: 'b.mjs', paths: ['src/b/'], words: [] }], general: 'home.mjs', frame: { area: 'the made-up frame', match: ['src/frame/'], checks: ['shell.mjs'] } };
+    expect(frameChecks(own)).toEqual(['a.mjs', 'b.mjs', 'home.mjs', 'shell.mjs']);
+    const framed = chooseScreenChecks(['src/frame/Top.tsx'], fake, own);
+    // Its own pick (x.mjs, the only check that loads it) stays, and every representative, home and shell run too; c.mjs
+    // is no workspace's representative and does not load it.
+    expect(framed).toMatchObject({ all: false, checks: ['a.mjs', 'b.mjs', 'home.mjs', 'shell.mjs', 'x.mjs'] });
+    expect(framed.reason).toBe("each changed file checked once, and the layout frame changed, so every workspace's representative runs too (owner's exception, 8 Dec 2026): 5 screen checks");
+    // Its own pick's line is exactly what it was without the exception.
+    expect(framed.why.find((line) => line.startsWith('x.mjs: '))).toBe('x.mjs: src/frame/Top.tsx (loaded only here)');
+    expect(framed.why.find((line) => line.startsWith('a.mjs: '))).toMatch(/^a\.mjs: src\/frame\/Top\.tsx \(the made-up frame: every workspace's representative runs too, owner's exception of 8 Dec 2026\)$/);
+    // No pick narrows: what the frame file chose without the exception is still chosen.
+    const without = chooseScreenChecks(['src/frame/Bar.css'], fake, { ...own, frame: { ...own.frame, match: [] } });
+    expect(without.checks).toHaveLength(1);
+    expect(chooseScreenChecks(['src/frame/Bar.css'], fake, own).checks).toEqual(expect.arrayContaining([...without.checks, ...frameChecks(own)]));
+    // Several frame files are named once per check.
+    expect(chooseScreenChecks(['src/frame/Top.tsx', 'src/frame/Bar.css'], fake, own).why.find((line) => line.startsWith('b.mjs: '))).toMatch(/^b\.mjs: 2 files \(src\/frame\/Top\.tsx, src\/frame\/Bar\.css\)/);
+    // Buttons and other shared code keep the check-once rule; a frame file's test runs nothing.
+    expect(chooseScreenChecks(['src/ui/Button.tsx'], fake, own).checks).toHaveLength(1);
+    expect(chooseScreenChecks(['src/frame/Top.test.tsx'], fake, own)).toMatchObject({ all: false, checks: [] });
+    // A representative that is not a check runs all of them.
+    expect(chooseScreenChecks(['src/frame/Top.tsx'], fake, { ...own, general: 'gone.mjs' })).toMatchObject({ all: true, reason: 'gone.mjs, which this map names, is not a screen check' });
+  });
+
   it('runs all only when nothing can be read, a representative is not a check, or every check is reached', () => {
     expect(choose(null)).toMatchObject({ all: true, checks: ['alpha.mjs', 'beta.mjs'], reason: 'there is no diff to read' });
     expect(chooseScreenChecks(['docs/x.md'], { checks: ['alpha.mjs', 'beta.mjs'], error: 'broken' })).toMatchObject({ all: true, reason: 'broken' });
@@ -196,10 +222,40 @@ describe('the real areas and workspaces', () => {
     for (const file of sharedFiles) {
       const choice = chooseScreenChecks([file], map);
       expect(choice.all, file).toBe(false);
-      expect([...map.owners.get(file)], `${file} -> ${choice.checks}`).toContain(choice.checks[0]);
+      if (!LAYOUT_FRAME.match.some((prefix) => file === prefix || file.startsWith(prefix))) {
+        expect([...map.owners.get(file)], `${file} -> ${choice.checks}`).toContain(choice.checks[0]);
+        continue;
+      }
+      // A layout frame file: its own pick, one of its loaders, still runs, with every representative (8 Dec 2026).
+      const own = chooseScreenChecks([file], map, { frame: { ...LAYOUT_FRAME, match: [] } });
+      expect(own.checks, file).toHaveLength(1);
+      expect([...map.owners.get(file)], `${file} -> ${own.checks}`).toContain(own.checks[0]);
+      expect(choice.checks, file).toEqual(expect.arrayContaining([...own.checks, ...frameChecks()]));
     }
     // Code no check loads, and GitHub's workflow, stay on the area's check.
     expect(chooseScreenChecks(['.github/workflows/ci.yml'], map).checks).toEqual(['standard-controls.mjs']);
+  }, 120_000);
+
+  it('runs the 15 representatives, home and shell for the layout frame, and buttons, chips and tokens once (owner, 8 Dec 2026)', async () => {
+    const repo = join(dirname(new URL(import.meta.url).pathname), '../..');
+    const map = await buildScreenMap(repo);
+    expect(map.error).toBeUndefined();
+    const reps = frameChecks();
+    expect(new Set(WORKSPACES.map(({ check }) => check)).size).toBe(15);
+    expect(reps).toHaveLength(17);
+    expect(reps).toEqual(expect.arrayContaining([GENERAL, 'shell.mjs', 'chats.mjs']));
+    for (const check of reps) expect(map.checks).toContain(check);
+    for (const file of ['src/components/layout/WorkspaceFrame.tsx', 'src/components/layout/shell.css', 'src/components/layout/Header.tsx', 'src/components/ui/standard/PageTop.tsx', 'src/components/ui/standard/PageTopRow.css', 'src/components/ui/standard/TaskPage.tsx', 'src/components/ui/standard/TaskPage.css', 'src/components/ui/standard/TaskPageHost.ts']) {
+      const choice = chooseScreenChecks([file], map);
+      expect(choice.all, file).toBe(false);
+      expect(choice.checks, file).toEqual(expect.arrayContaining(reps));
+    }
+    // The 7 Dec frame change (9cad7ac6) ran only shell.mjs; it now runs chats.mjs, which it broke.
+    expect(chooseScreenChecks(['src/components/layout/WorkspaceFrame.tsx', 'src/components/layout/shell.css'], map).checks).toContain('chats.mjs');
+    for (const file of ['src/components/ui/standard/Button.tsx', 'src/components/ui/standard/Chips.css', 'src/components/ui/standard/tokens.css', 'src/index.css']) {
+      expect(chooseScreenChecks([file], map).checks, file).toHaveLength(1);
+    }
+    expect(chooseScreenChecks(['src/components/layout/shell.test.tsx'], map).checks).toEqual([]);
   }, 120_000);
 
   it('finds a workspace by path or by a migration\'s words', () => {

@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { changedFiles, chooseForGitHub, describe as say, outputLines, RENDERED_INPUTS } from './github-screens.mjs';
 import { githubShards, jobsFor, NIGHTLY_SHARD_SECONDS } from './screens.mjs';
+import { frameChecks } from '../product/screen-map.mjs';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const BEFORE = 'a'.repeat(40);
@@ -129,12 +130,24 @@ describe('chooseForGitHub', () => {
 
   it('runs shared code once, on its representative, and a file outside the map on its workspace\'s check', async () => {
     expect(await choose(['src/components/ui/standard/Button.tsx'])).toMatchObject({ screens: 'some', checks: ['standard-controls.mjs'], rendered: true });
-    expect(await choose(['src/components/layout/Sidebar.tsx', 'src/lib/access/pages.ts', 'package.json'])).toMatchObject({ screens: 'some', checks: ['shell.mjs'] });
+    // The shell and router outside the layout frame, the access helpers and the package settings: once, on shell.mjs.
+    expect(await choose(['src/App.tsx', 'src/lib/access/pages.ts', 'package.json'])).toMatchObject({ screens: 'some', checks: ['shell.mjs'] });
     // How GitHub chooses and runs them is the screen runners' area, the workflow included (m1).
     expect(await choose(['scripts/ci/github-screens.mjs'])).toMatchObject({ screens: 'some', checks: ['standard-controls.mjs'] });
     expect(await choose(['.github/workflows/ci.yml'])).toMatchObject({ screens: 'some', checks: ['standard-controls.mjs'] });
     expect(await choose(['.github/workflows/other.yml'])).toMatchObject({ screens: 'none', built: 0 });
     expect(await choose(['src/pages/New.tsx'])).toMatchObject({ screens: 'some', checks: ['home.mjs'] });
+  });
+
+  it('runs every workspace\'s representative, home and shell for the layout frame; buttons once (owner\'s exception, 8 Dec 2026)', async () => {
+    const reps = frameChecks();
+    const checks = [...new Set([...ALL, ...reps, 'extra.mjs'])].sort();
+    const map = { checks, owners: new Map([['src/components/layout/Sidebar.tsx', ['a.mjs']], ['src/components/ui/standard/TaskPage.tsx', ['a.mjs', 'b.mjs']]]) };
+    const frame = await choose(['src/components/layout/Sidebar.tsx'], { map, allChecks: () => checks });
+    expect(frame).toMatchObject({ screens: 'some', checks: [...new Set(['a.mjs', ...reps])].sort() });
+    expect(frame.reason).toMatch(/layout frame changed/);
+    expect((await choose(['src/components/ui/standard/TaskPage.tsx'], { map, allChecks: () => checks })).checks).toEqual(expect.arrayContaining(reps));
+    expect(await choose(['src/components/ui/standard/Button.tsx'], { map, allChecks: () => checks })).toMatchObject({ screens: 'some', checks: ['standard-controls.mjs'] });
   });
 
   it('runs all when the map could not be built or the change reaches every check', async () => {

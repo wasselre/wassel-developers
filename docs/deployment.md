@@ -113,6 +113,14 @@ they push main or apply. `--local` runs the checks on the computer instead (ship
     keeps every area file that checks load on one of its loaders. The design-standard preview check
     (`check-design-rendered.mjs`) still runs when the standard controls or the design tokens (`src/index.css`,
     `tailwind.config`, `postcss.config`) change;
+  - **the owner's one exception, 8 Dec 2026** ("ok" to: changes to the layout frame files plus TaskPage, the page header
+    and the board run the 15 representative workspace checks plus home and shell; buttons, chips and tokens keep the
+    check-once rule; no mapping gets narrower). A change to the layout frame (`LAYOUT_FRAME` in
+    `scripts/product/screen-map.mjs`: `src/components/layout/`, which draws the header, the side menu, the section bar
+    and the board each workspace's pages get; the page header `PageTop`; `TaskPage`) keeps the one check its own rule
+    picks and also runs every workspace's representative (`WORKSPACES`), `home.mjs` and `shell.mjs`: about 17 checks.
+    Every page sits in that frame, and once-only missed it: the frame change of 7 Dec (`WorkspaceFrame`, `shell.css`)
+    ran only `shell.mjs` and broke `chats.mjs`;
   - a migration runs, once each, the checks whose code names a public table, view or function it creates, alters,
     drops or writes rows to; a migration none of whose names a check's code names runs its workspace's check (from its
     file name, then the names it touches; `WORKSPACES`), or `home.mjs`. The screen checks run on built-in sample data,

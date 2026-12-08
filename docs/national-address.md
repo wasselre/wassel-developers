@@ -59,7 +59,7 @@ The key travels in the `api_key` header, so it can never appear in a URL or log 
 
 ## Data
 
-Every check is one row of `app_national_address_checks` (migration `20261206191544_national_address.sql`).
+Every check is one row of `app_national_address_checks` (migration `20261208073201_national_address.sql`).
 
 - **Contents:** the target (a client record or a building), the three numbers, and the outcome (`verified`,
   `not_found` or `failed` with its reason). For a verified check it also holds the address Saudi Post returned:
@@ -128,9 +128,11 @@ the feature is turned on for a customer, read the terms shown at subscription.
 
 1. In Saudi Post's portal (api.address.gov.sa), signed in as Wassel, subscribe to **Development** as «Wassel
    Platform». The owner accepts the terms and creates the key.
-2. Put the primary key in Secret Manager for the test company's Cloud Run service as `APP_SPL_ADDRESS_API_KEY`, and
-   set `APP_NATIONAL_ADDRESS_ENABLED=true`.
-3. Apply `20261206191544_national_address.sql` to the test company, through the release process.
+2. Put the primary key in Secret Manager in the test company's project, as the secret
+   `wd-test-app-app-spl-address-api-key` (the service's naming), readable by the Cloud Run service's runtime account.
+   On the service, set `APP_SPL_ADDRESS_API_KEY` from that secret and `APP_NATIONAL_ADDRESS_ENABLED=true`. Settings on
+   the service survive later deploys.
+3. Apply `20261208073201_national_address.sql` to the test company with `node scripts/fleet/release-test.mjs`.
 4. In a reviewed commit, set `enabled: true` in `src/lib/isolation/nationalAddress.ts` (done in the release commit).
    A company on that code without step 2 sees the section, and a check says checking with Saudi Post is stopped.
 5. Check one real address on a test deal and on a test building, and record what Saudi Post actually answered for

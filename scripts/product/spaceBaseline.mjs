@@ -25,6 +25,7 @@ export const SPACE_LIMITS = {
   'row-off-px': { max: 0, tolerance: 1, rule: 'P13.S5.1', what: 'px the furthest table row on the first screen is outside 56–64 px' },
   'head-off-px': { max: 0, tolerance: 1, rule: 'P13.S5.1', what: 'px the furthest table header row is outside 40–44 px' },
   'alone-rows': { max: 0, tolerance: 0, rule: 'P13.S1.3', what: 'rows under the header holding only one button, link, tag, alert, view switch or sentence' },
+  'hole-px': { max: 24, tolerance: 2, rule: 'P13.S4, owner rule 16', what: 'px of the tallest empty area under a card while a card beside it goes on and more content follows below (the board leaves at most 16 + 8)' },
   'header-main': { max: 1, tolerance: 0, rule: 'P13.S1.2', what: 'main buttons in the header row' },
   'header-secondary': { max: 1, tolerance: 0, rule: 'P13.S1.2', what: 'other buttons in the header row (back, close, refresh and the menu not counted)' },
   'header-menus': { max: 1, tolerance: 0, rule: 'P13.S1.2', what: 'action menus in the header row' },

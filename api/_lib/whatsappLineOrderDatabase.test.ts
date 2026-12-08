@@ -104,7 +104,7 @@ beforeAll(async () => {
   await db.exec(readFileSync('supabase/migrations/20261112700000_whatsapp_line_orders.sql', 'utf8'));
   await db.exec(readFileSync('supabase/migrations/20261112700100_whatsapp_usage.sql', 'utf8'));
   await db.exec(readFileSync('supabase/migrations/20261112700300_whatsapp_line_failure_kind.sql', 'utf8'));
-  await db.exec(readFileSync('supabase/migrations/20261207130000_whatsapp_line_order_live_success.sql', 'utf8'));
+  await db.exec(readFileSync('supabase/migrations/20261208600000_whatsapp_line_order_live_success.sql', 'utf8'));
   const workspace = await scalar<string>(`select id from app_workspaces where kind='technical'`);
   const role = await scalar<string>(`select r.id from app_workspace_roles r where r.workspace_id=$1 and r.key='admin'`, [workspace]);
   await as(PEOPLE.owner, async () => {

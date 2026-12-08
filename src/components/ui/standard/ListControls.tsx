@@ -210,26 +210,37 @@ const noViewChange = () => undefined;
 /**
  * UI-P13M-7 (P13.S5.6, owner rule 12): on a computer the filter row is one line. While it wraps, the views step down
  * into «المزيد», the chosen view kept in the row as on a phone: all, then all but two (More never holds a single view),
- * then one fewer each step, down to one. Returns the next number of views to show, or null when there is no step left.
- * When even one view leaves the row wrapping, the row keeps the most views that take its fewest lines (ViewFit).
+ * then one fewer each step, down to `least`, the views the row always holds (computerViewKeep). Returns the next number
+ * of views to show, or null when there is no step left. When even those leave the row wrapping, the row keeps the most
+ * views that take its fewest lines (ViewFit).
  */
-export function computerViewStep(viewCount: number, shown: number): number | null {
+export function computerViewStep(viewCount: number, shown: number, least = 1): number | null {
   if (viewCount < 3) return null;
   const next = shown >= viewCount - 1 ? viewCount - 2 : shown - 1;
-  return next >= 1 ? next : null;
+  return next >= Math.max(1, least) ? next : null;
 }
 
 /**
- * The computer's split (UI-P13M-7): the first `shown` views, the chosen view always in the row and, while the row
- * holds two or more, the list's home view too, so going back to it stays one click (BW-3). A view kept takes the
- * row's last place not already holding a kept view.
+ * The views a computer's row always holds (UI-P13M-7): the chosen view, and the list's home view, whose count is the
+ * whole list while it is filtered (UI-PROP-3, P13.S2.2) and which keeps going back one click (BW-3). Until train 19
+ * the last fold left the chosen view alone, and the units list at 1366 hid «كل الوحدات» and its count in «المزيد»
+ * (property.mjs, GitHub run 48103334750).
  */
-export function computerViewSplit(views: ListView[], activeView: string, home: string | undefined, shown: number): { row: ListView[]; more: ListView[] } {
-  if (shown >= views.length) return { row: views, more: [] };
-  const row = views.slice(0, shown);
-  const keep = [activeView, shown >= 2 ? home : undefined]
+export function computerViewKeep(views: ListView[], activeView: string, home: string | undefined): ListView[] {
+  return [activeView, home]
     .map((key) => views.find((view) => view.key === key))
     .filter((view, index, all): view is ListView => view !== undefined && all.indexOf(view) === index);
+}
+
+/**
+ * The computer's split (UI-P13M-7): the first `shown` views, never fewer than the views kept (computerViewKeep), each
+ * kept view taking the row's last place not already holding a kept view. More never holds a single view.
+ */
+export function computerViewSplit(views: ListView[], activeView: string, home: string | undefined, shown: number): { row: ListView[]; more: ListView[] } {
+  const keep = computerViewKeep(views, activeView, home);
+  const size = Math.max(shown, keep.length);
+  if (views.length - size < 2) return { row: views, more: [] };
+  const row = views.slice(0, size);
   for (const view of keep) {
     if (row.includes(view)) continue;
     for (let at = row.length - 1; at >= 0; at -= 1) {
@@ -350,7 +361,7 @@ export function ListControls({
     }
     const shown = Math.min(viewFit.shown, views.length);
     const best = !viewFit.best || lines < viewFit.best.lines ? { shown, lines } : viewFit.best;
-    const next = computerViewStep(views.length, shown);
+    const next = computerViewStep(views.length, shown, computerViewKeep(views, activeView, home).length);
     if (next !== null) step({ shown: next, settled: false, best });
     else step({ shown: best.shown >= views.length ? Number.POSITIVE_INFINITY : best.shown, settled: true, best: null });
   });

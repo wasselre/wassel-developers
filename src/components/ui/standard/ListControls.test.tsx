@@ -166,6 +166,10 @@ describe('ListControls', () => {
     expect(computerViewStep(3, 3)).toBe(1);
     // Two views: «المزيد» would hold one, so they stay.
     expect(computerViewStep(2, 2)).toBeNull();
+    // Never below the views the row always holds (the chosen and the home view).
+    expect(computerViewStep(5, 2, 2)).toBeNull();
+    expect(computerViewStep(5, 3, 2)).toBe(2);
+    expect(computerViewStep(3, 3, 2)).toBeNull();
   });
 
   it('moves views into «المزيد» on a computer when the row wraps, the chosen one kept in the row (UI-P13M-7)', async () => {
@@ -195,8 +199,14 @@ describe('ListControls', () => {
     expect(keys(computerViewSplit(views, 'a', 'a', 2))).toEqual([['a', 'b'], ['c', 'd', 'e']]);
     expect(keys(computerViewSplit(views, 'e', 'a', 2))).toEqual([['a', 'e'], ['b', 'c', 'd']]);
     expect(keys(computerViewSplit(views, 'e', 'c', 2))).toEqual([['c', 'e'], ['a', 'b', 'd']]);
-    // One place: the chosen view alone.
-    expect(keys(computerViewSplit(views, 'e', 'c', 1))).toEqual([['e'], ['a', 'b', 'c', 'd']]);
+    // The last fold still holds the home view beside the chosen one: its count is the whole list while it is
+    // filtered (UI-PROP-3; the units list at 1366 hid «كل الوحدات» in «المزيد», GitHub run 48103334750).
+    expect(keys(computerViewSplit(views, 'e', 'c', 1))).toEqual([['c', 'e'], ['a', 'b', 'd']]);
+    expect(keys(computerViewSplit(views, 'b', 'a', 1))).toEqual([['a', 'b'], ['c', 'd', 'e']]);
+    // The home view chosen: it alone.
+    expect(keys(computerViewSplit(views, 'c', 'c', 1))).toEqual([['c'], ['a', 'b', 'd', 'e']]);
+    // More never holds a single view, even when the kept views ask for more places than `shown`.
+    expect(keys(computerViewSplit(views.slice(0, 3), 'c', 'a', 1))).toEqual([['a', 'b', 'c'], []]);
     expect(keys(computerViewSplit(views, 'b', 'a', Number.POSITIVE_INFINITY))).toEqual([['a', 'b', 'c', 'd', 'e'], []]);
   });
 
@@ -219,14 +229,18 @@ describe('ListControls', () => {
     const layout = { wraps: 2 };
     act(() => { renderer = create(<ListControls {...props} views={fiveViews} activeView="a" />, { createNodeMock: foldingRow(layout) }); });
     expect(rowLabels()).toEqual(['view-a', 'view-b', 'المزيد']);
-    // A longer view: the row needs one view only.
-    layout.wraps = 4;
+    // A longer view: the row needs its last fold, the home view and the chosen one.
+    layout.wraps = 3;
     act(() => renderer!.update(<ListControls {...props} views={fiveViews} activeView="e" />));
-    expect(rowLabels()).toEqual(['view-e', 'المزيد']);
+    expect(rowLabels()).toEqual(['view-a', 'view-e', 'المزيد']);
     // Back to the first view: as many views as at the start, not the one the longer view left.
     layout.wraps = 3;
     act(() => renderer!.update(<ListControls {...props} views={fiveViews} activeView="a" />));
     expect(rowLabels()).toEqual(['view-a', 'view-b', 'المزيد']);
+    // When even the home and chosen views wrap, no fold is left: the row keeps the most views at its fewest lines.
+    layout.wraps = 4;
+    act(() => renderer!.update(<ListControls {...props} views={fiveViews} activeView="d" />));
+    expect(rowLabels()).toEqual(['view-a', 'view-b', 'view-c', 'view-d', 'view-e']);
   });
 
   it('never brings views back while filtering on a computer, and measures again once the filters clear (UI-LVF-1, RV-LVF-1, BW-2)', () => {

@@ -89,11 +89,37 @@ describe('record board packing (owner, 8 Dec 2026: no empty areas between boxes)
   });
 
   it('never narrows a full-width card', () => {
+    // RV-QC-BOARD-1 changed where it starts, not its width: the short medium card beside the tall one would leave 50
+    // rows empty above it (it used to start at row 60 with that hole), so that card stacks full width and the
+    // full-width card follows it with no empty area.
     const items: PackItem[] = [medium, medium, full];
     const rowsAt = fixed([60, 10, 20]);
     const places = placeCards(12, items, rowsAt);
     expectSound(places, rowsAt);
-    expect(places[2]).toMatchObject({ column: 0, span: 12, row: 60 });
+    expect(places.map((place) => [place.column, place.span, place.row])).toEqual([[0, 12, 0], [0, 12, 60], [0, 12, 70]]);
+  });
+
+  it('stacks a short card beside a taller one when a full-width card follows (RV-QC-BOARD-1)', () => {
+    // TEST's lease rent board: the small Lease card beside the taller wide Follow-up log, then full-width Promises.
+    const items: PackItem[] = [full, small, wide, full, full];
+    const rowsAt = fixed([20, 45, 90, 30, 30]);
+    const places = placeCards(12, items, rowsAt);
+    expectSound(places, rowsAt);
+    expect(places.map((place) => [place.column, place.span, place.row])).toEqual(
+      [[0, 12, 0], [0, 12, 20], [0, 12, 65], [0, 12, 155], [0, 12, 185]]);
+    // The tall card first: the short one after it stacks the same way.
+    const tallFirst = placeCards(12, [full, wide, small, full], fixed([20, 90, 45, 30]));
+    expect(tallFirst.map((place) => [place.column, place.span, place.row])).toEqual([[0, 12, 0], [0, 12, 20], [0, 12, 110], [0, 12, 155]]);
+  });
+
+  it('keeps cards side by side when they end within one row of each other above a full-width card', () => {
+    const items: PackItem[] = [full, small, wide, full];
+    const rowsAt = fixed([20, 45, 46, 30]);
+    const places = placeCards(12, items, rowsAt);
+    expectSound(places, rowsAt);
+    expect(places[1]).toMatchObject({ span: 4, row: 20 });
+    expect(places[2]).toMatchObject({ span: 8, row: 20 });
+    expect(places[3]).toMatchObject({ column: 0, span: 12, row: 66 });
   });
 
   it('measures a card again at the width it is given', () => {

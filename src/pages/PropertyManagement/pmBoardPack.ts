@@ -11,7 +11,10 @@
  * - free columns beside a card that no card can use (a strip narrower than a small card, or the space beside the last
  *   card or beside one that a full-width card follows) become part of that card's width;
  * - a card is never stretched taller than its content, so an empty card stays one quiet line (P13.S4.5) and no card
- *   holds empty space inside it (UI-BP-1).
+ *   holds empty space inside it (UI-BP-1);
+ * - a full-width card starts under the tallest card above it. When a shorter card beside that one would leave an empty
+ *   area above it, that shorter card goes full width instead, so the cards stack (RV-QC-BOARD-1: a lease's small Lease
+ *   card beside its taller wide Follow-up log, then full-width Promises).
  * Each card spans the rows its own height and the board's 16 px gap need, so 16 to 19 px stay under it.
  *
  * Only the board's grid (`.pm-standard--board > .standard-screen-state > .standard-screen-state__content`) is packed,
@@ -59,6 +62,22 @@ export function itemFor(size: string | undefined, columns: number): PackItem {
  */
 export function placeCards(columns: number, items: readonly PackItem[], rowsAt: (index: number, span: number) => number,
   previous: readonly (Placement | undefined)[] = []): Placement[] {
+  let current: readonly PackItem[] = items;
+  // Each round only turns more cards full width, so this ends within one round per card.
+  for (let round = 0; round < items.length; round += 1) {
+    const { placed, stack } = placeOnce(columns, current, rowsAt, previous);
+    if (!stack.length) return placed;
+    current = current.map((item, index) => (stack.includes(index) ? { width: columns, narrowest: columns } : item));
+  }
+  return placeOnce(columns, current, rowsAt, previous).placed;
+}
+
+/**
+ * One packing of the cards as given. `stack` names the cards that leave an empty area above a full-width card (the
+ * shorter cards beside a taller one since the last full-width card); placeCards packs again with those full width.
+ */
+function placeOnce(columns: number, items: readonly PackItem[], rowsAt: (index: number, span: number) => number,
+  previous: readonly (Placement | undefined)[]): { placed: Placement[]; stack: number[] } {
   const floors: number[] = new Array(columns).fill(0);
   const floor = (at: number) => floors[at] ?? 0;
   const placed: Placement[] = [];
@@ -78,9 +97,29 @@ export function placeCards(columns: number, items: readonly PackItem[], rowsAt: 
     }
     return best;
   };
-  items.forEach((item, index) => {
+  // The first card since the last full-width one: only those cards may stack.
+  let band = 0;
+  for (const [index, item] of items.entries()) {
     const width = Math.min(item.width, columns);
     const kept = previous[index];
+    if (Math.min(item.narrowest, columns) >= columns) {
+      // A full-width card starts under the tallest card above it. A card in this band whose bottom is two rows (8 px)
+      // or more above that leaves an empty area over more than 24 px, which nothing else can fill: it stacks instead.
+      const top = topAt(0, columns);
+      const stack = new Set<number>();
+      for (let at = 0; at < columns; at += 1) {
+        if (top - floor(at) < 2) continue;
+        for (let other = placed.length - 1; other >= band; other -= 1) {
+          const place = placed[other];
+          if (place && at >= place.column && at < place.column + place.span && place.row + place.rows === floor(at)) {
+            if (place.span < columns) stack.add(other);
+            break;
+          }
+        }
+      }
+      if (stack.size) return { placed, stack: [...stack].sort((a, b) => a - b) };
+      band = index + 1;
+    }
     let span = width;
     let { column, top } = highest(width, 0, columns, kept);
     // A lower run of columns that this place would leave empty: a card that may narrow goes down into it.
@@ -113,8 +152,8 @@ export function placeCards(columns: number, items: readonly PackItem[], rowsAt: 
     for (let at = column; at < column + span; at += 1) floors[at] = top + rows;
     earliest = top;
     placed.push({ column, span, row: top, rows });
-  });
-  return placed;
+  }
+  return { placed, stack: [] };
 }
 
 const BOARD_GRID = '.pm-standard--board > .standard-screen-state > .standard-screen-state__content';

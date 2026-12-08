@@ -7,7 +7,8 @@
  * on a free port bound to 127.0.0.1 (or uses DESIGN_PREVIEW_URL) and checks, in Arabic and English:
  *   - with the board about 972 px wide (the app at 1366 × 900 with its side menu open) and 1302 px wide (the menu
  *     folded), and 836 px wide (six columns): no card has more than 24 px of empty space between it and the card under it; no empty area is left
- *     between cards, beside them as well as under them; no card holds more than 24 px of empty space inside it (a card
+ *     between cards, beside them as well as under them (the lease's board also shaped as TEST's lease with promises,
+ *     RV-QC-BOARD-1); no card holds more than 24 px of empty space inside it (a card
  *     is never stretched, UI-BP-1); cards keep the page's order (a later card never starts above an earlier one), so
  *     reading and tab order follow what is seen;
  *   - on the finance overview, when a short card grows (a list loads more rows), the board packs again with the same
@@ -42,7 +43,7 @@ const MAX_INSIDE = 24;
 const BOARDS = [
   { key: 'finance overview', path: `${previewPath}?screen=finance`, root: '.pm-standard--board', grows: true },
   { key: 'month close', path: `${previewPath}?screen=finance`, root: '.pm-owner-money', open: { ar: 'إقفال شهر', en: 'Close a month' } },
-  { key: 'lease rent', path: '/property-management-preview.html?rent=1&section=rent&pm-rent-x-lease=l2', root: '.pm-standard--board' },
+  { key: 'lease rent', path: '/property-management-preview.html?rent=1&section=rent&pm-rent-x-lease=l2', root: '.pm-standard--board', promises: true },
 ];
 const gridIn = (root) => `${root} > .standard-screen-state > .standard-screen-state__content`;
 
@@ -243,6 +244,28 @@ async function checkBoard(browser, board, [width, height], lang) {
     if (width > 700) throw new Error(`${label}: the board is one column at ${width} px`);
   } else {
     if (width <= PHONE[0]) throw new Error(`${label}: ${facts.columns} columns on a phone`);
+    if (board.promises) {
+      // RV-QC-BOARD-1: on TEST a lease with promises shows Promises and Disputes full width, after a follow-up log that
+      // is taller than the small Lease card beside it (Lease 177, log 358 px). This preview's lease has no promises,
+      // so the two cards take their full-width form and the log grows by 80 px, to TEST's length.
+      const shaped = await page.evaluate(({ selector, titles }) => {
+        const grid = Array.from(document.querySelectorAll(selector)).find((element) => element.getBoundingClientRect().height > 0);
+        const cards = Array.from(grid.children);
+        const full = cards.filter((card) => titles.includes((card.querySelector('h2')?.textContent || '').trim()));
+        const log = cards.find((card) => card.dataset.pmSize === 'wide');
+        const lease = cards.find((card) => card.dataset.pmSize === 'small');
+        if (full.length !== 2 || !log || !lease) return false;
+        for (const card of full) delete card.dataset.pmSize;
+        const filler = document.createElement('div');
+        filler.dataset.checkGrow = '';
+        filler.style.height = '80px';
+        log.append(filler);
+        return true;
+      }, { selector: gridIn(board.root), titles: lang === 'ar' ? ['الوعود', 'الاعتراضات'] : ['Promises', 'Disputes'] });
+      if (!shaped) throw new Error(`${label}: the lease's board should show a small Lease card, a wide follow-up log, Promises and Disputes`);
+      await frames(page);
+      checkPacked(await measure(page, board.root), `${label}, with promises and a follow-up log as long as TEST's (RV-QC-BOARD-1)`, least);
+    }
     if (board.grows) {
       // A list that loads more rows: the first card that has another card beside it grows by 240 px, then shrinks back.
       for (const grow of [240, 0]) {

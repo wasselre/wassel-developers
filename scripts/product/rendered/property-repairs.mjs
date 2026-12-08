@@ -197,7 +197,7 @@ async function checkTabs(page, origin, width, lang) {
   await ready(page);
   // P13.S3.4 (owner, 7 Dec 2026): the first four views are the key-figure boxes and the list's filter; the other four
   // stay on the one filter row. Every one keeps its count, zero included (change 8), and none is offered twice.
-  const boxes = page.getByRole('group', { name: w('Maintenance figures', 'أرقام الصيانة'), exact: true }).getByRole('button');
+  const boxes = page.getByRole('group', { name: w('Repair figures', 'أرقام الصيانة'), exact: true }).getByRole('button');
   const boxNames = await boxes.evaluateAll((els) => els.map((el) => el.querySelector('.standard-key-figure__label')?.textContent.trim()));
   const wantedBoxes = [w('Open', 'المفتوحة'), w('Awaiting owner', 'بانتظار المالك'), w('In progress', 'قيد التنفيذ'), w('New', 'جديد')];
   if (JSON.stringify(boxNames) !== JSON.stringify(wantedBoxes)) throw new Error(`${label}: PM-REPAIRS-TABS-1 boxes ${JSON.stringify(boxNames)}`);

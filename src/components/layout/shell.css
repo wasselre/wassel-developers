@@ -101,6 +101,17 @@ main:has(.shell-frame > .shell-tabs--computer),
   padding-top: 0;
 }
 
+/* Sections in the side menu: no row at all, and the page goes up (owner, 8 Dec 2026, Sales «عملي»: "the actual page
+   should go up"). Its header sits 8 px under the top bar, as it sits under the bar it replaces: 56 + 8 + 44 + 16 = 124.
+   The workspace's tools are in the top bar (WorkspaceFrame.tsx). */
+main:has(.shell-tabs-in-menu) {
+  padding-top: var(--standard-space-8);
+}
+
+.app-sales-workspace:has(.shell-tabs-in-menu) {
+  padding-top: 0;
+}
+
 /* «المزيد» keeps a button's shape at rest (owner UI rule 8, UI-2), as on a phone: a fine border on white. */
 .shell-tabs--computer .shell-tabs__more {
   flex: 0 0 auto;
@@ -136,7 +147,8 @@ main:has(.shell-frame > .shell-tabs--computer),
   color: var(--standard-shade);
 }
 
-.shell-tabs--computer .shell-tabs__tools :is(button, a) {
+.shell-tabs--computer .shell-tabs__tools :is(button, a),
+.shell-bar__workspace-tools :is(button, a) {
   min-height: var(--standard-tap-computer);
   /* The Sales Tools button's own 10 px padding made it, and the bar, 42 px (P13.F1). */
   padding-block: 0;
@@ -384,6 +396,12 @@ main:has(.shell-frame > .shell-tabs--computer),
   flex: 0 0 auto;
   align-items: center;
   gap: var(--standard-space-8);
+}
+
+/* The open workspace's tools while its sections are in the side menu (owner, 8 Dec 2026): no box of its own, so an empty
+   slot takes no gap and the tools sit in the bar's row as its other controls do, 40 px in a 56 px bar (P13.F1). */
+.shell-bar__workspace-tools {
+  display: contents;
 }
 
 /* The bar's own buttons and the notices other files draw inside it: 40 px on a computer, 44 px on a phone (B3.2). */
@@ -645,7 +663,8 @@ main:has(.shell-frame > .shell-tabs--computer),
   white-space: nowrap;
 }
 
-/* Sections listed in the side menu (sectionPlacement.ts): the page keeps only the workspace's tools, at the row's end. */
+/* Sections listed in the side menu with no top bar to take the workspace's tools (WorkspaceFrame.tsx): they keep a row of
+   their own, at its end, so they are never lost. With the top bar they go up into it and the page has no row. */
 .shell-tabs--tools-only {
   justify-content: flex-end;
 }

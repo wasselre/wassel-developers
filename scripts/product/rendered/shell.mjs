@@ -580,20 +580,68 @@ async function frameHeight(page, screen, label) {
   if (frame.total > 170.5 && !(F1_OWN_HEADER[screen] && frame.header > 44.5)) throw new Error(`${label}: ${Math.round(frame.total)} px above the content, over 170 (P13.F1): ${JSON.stringify(frame)}`);
 }
 
-/** P13.F1 with the sections in the side menu (both modes stay): the frame is still at most 170 px at 1366 × 900. */
+/** Where the page header, the section rows and a workspace's tools («أدوات») are, measured from the top bar. */
+function sidebarFacts(page) {
+  return page.evaluate(() => {
+    const bar = document.querySelector('.shell-bar').getBoundingClientRect();
+    const top = document.querySelector('main .standard-page-top');
+    let next = top?.nextElementSibling;
+    while (next && next.getBoundingClientRect().height === 0) next = next.nextElementSibling;
+    const head = top?.getBoundingClientRect();
+    const tools = [...document.querySelectorAll('button')].find((button) => /^(أدوات|Tools)$/.test(button.getAttribute('aria-label') ?? ''));
+    const box = tools?.getBoundingClientRect();
+    return {
+      above: head ? head.top - bar.top : null,
+      header: head?.height ?? null,
+      total: head && next ? next.getBoundingClientRect().top - bar.top : null,
+      rows: [...document.querySelectorAll('main .shell-tabs')].filter((row) => row.getBoundingClientRect().height > 0).map((row) => row.className),
+      tools: box ? { inBar: Boolean(tools.closest('.shell-bar')), width: box.width, height: box.height } : null,
+    };
+  });
+}
+
+/**
+ * Sections in the side menu (both modes stay). Owner, 8 Dec 2026, Sales «عملي»: "the actual page should go up". No row
+ * is left above the page header, which sits 8 px under the top bar, so the page goes up by the bar's 40 px and the frame
+ * is 56 + 8 + 44 + 16 = 124 at 1366 × 900; at once on the toggle, with no reload. A workspace's tools (Sales «أدوات»)
+ * go up into the top bar and still open; turning the toggle back brings the bar and the tools back to the page.
+ * Expectation changed by that owner decision: this check used to require Sales' tools in a flush 40 px row of their own.
+ */
 async function checkSidebarFrame(browser, screen, lang) {
   const label = `${screen} sections in the side menu 1366x900 ${lang}`;
   const opened = await openPage(browser, 1366, 900, `screen=${screen}${lang === 'en' ? '&lang=en' : ''}`);
   const { page } = opened;
-  await page.getByRole('button', { name: lang === 'ar' ? 'عرض أقسام مساحة العمل في القائمة' : 'Show workspace sections in the menu', exact: true }).click();
+  const before = await sidebarFacts(page);
+  const toggle = page.getByRole('button', { name: lang === 'ar' ? 'عرض أقسام مساحة العمل في القائمة' : 'Show workspace sections in the menu', exact: true });
+  await toggle.click();
   await page.locator('.shell-tabs__list').waitFor({ state: 'detached', timeout: TIMEOUT });
-  const facts = await page.evaluate(() => {
-    const bar = document.querySelector('.shell-bar').getBoundingClientRect();
-    const tools = document.querySelector('.shell-tabs--tools-only');
-    return { toolsTop: tools ? tools.getBoundingClientRect().top - bar.bottom : null, toolsHeight: tools?.getBoundingClientRect().height ?? null };
-  });
-  if (screen === 'sales' && (facts.toolsTop === null || Math.abs(facts.toolsTop) > 0.5 || facts.toolsHeight > 40.5)) throw new Error(`${label}: Sales' tools row is not a flush 40 px row under the top bar: ${JSON.stringify(facts)}`);
-  await frameHeight(page, screen, label);
+  const facts = await sidebarFacts(page);
+  if (facts.above === null || facts.total === null) throw new Error(`${label}: no page header and content to measure the frame (P13.F1)`);
+  if (facts.rows.length) throw new Error(`${label}: a row is left above the page header: ${JSON.stringify(facts.rows)} (owner, 8 Dec 2026)`);
+  if (facts.above > 64.5) throw new Error(`${label}: ${Math.round(facts.above)} px from the top bar to the page header, over 56 + 8 = 64: the page did not go up (owner, 8 Dec 2026)`);
+  if (before.above - facts.above < 39.5) throw new Error(`${label}: the page went up ${Math.round(before.above - facts.above)} px, not the section bar's 40: ${JSON.stringify({ before, facts })}`);
+  // A page whose own header is still taller than one row (F1_OWN_HEADER) is held to the same frame around that header.
+  const total = F1_OWN_HEADER[screen] && facts.header > 44.5 ? facts.total - facts.header + 44 : facts.total;
+  if (total > 124.5) throw new Error(`${label}: ${Math.round(facts.total)} px above the content, over 124 (P13.F1): ${JSON.stringify(facts)}`);
+  if (screen === 'sales') {
+    if (!facts.tools?.inBar || facts.tools.width === 0 || facts.tools.height > 40.5) throw new Error(`${label}: Sales' «أدوات» is not a 40 px control in the top bar: ${JSON.stringify(facts.tools)}`);
+    await page.getByRole('button', { name: lang === 'ar' ? 'أدوات' : 'Tools', exact: true }).click();
+    const menu = page.getByRole('menu');
+    await menu.waitFor({ state: 'visible', timeout: TIMEOUT });
+    const onTop = await menu.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      return box.right <= innerWidth && box.left >= 0 && element.contains(document.elementFromPoint(box.left + box.width / 2, box.top + 20));
+    });
+    if (!onTop) throw new Error(`${label}: the tools menu from the top bar is cut or covered`);
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'detached', timeout: TIMEOUT });
+  }
+  await toggle.click();
+  await page.locator('.shell-tabs__list').first().waitFor({ state: 'attached', timeout: TIMEOUT });
+  const back = await sidebarFacts(page);
+  if (Math.abs(back.above - before.above) > 0.5 || (screen === 'sales' && back.tools?.inBar !== false)) {
+    throw new Error(`${label}: turning the sections back to the page does not bring the bar and the tools back: ${JSON.stringify({ before, back })}`);
+  }
   await close(opened, label);
   return label;
 }
@@ -1011,7 +1059,7 @@ try {
   passed.push(await checkTwoLines(browser, { screen: 'finance', name: 'Exports & reconcile' }, 320, 'en'));
   passed.push(await checkTwoLines(browser, { screen: 'finance', name: 'التصدير والمطابقة' }, 320, 'ar'));
   passed.push(await checkNoMenuRow(browser));
-  for (const screen of ['hr', 'sales']) {
+  for (const screen of ['hr', 'sales', 'property-today']) {
     for (const lang of LANGS) passed.push(await checkSidebarFrame(browser, screen, lang));
   }
   for (const size of [[1366, 768], [1280, 800], [PHONE_WIDTH, 844]]) {

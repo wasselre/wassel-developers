@@ -20,6 +20,7 @@ import { backIcon } from '@/components/ui/standard/icons';
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { arabicCount, CHANGES } from '@/lib/arabicCount';
 import { useShellBarHeight } from './shellBarHeight';
+import { useSectionPlacement } from './sectionPlacement';
 import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { useReturnTarget } from '@/lib/navigation/useReturnTarget';
@@ -93,6 +94,7 @@ export default function Header({ onMenuClick, hideOnPhone = false, authAvailable
 
   // BW-S7-4: signing out forgets this person's changes still waiting on the device, so it asks first.
   const shellBarRef = useShellBarHeight();
+  const setToolsHost = useSectionPlacement((s) => s.setToolsHost);
   const [unsavedOnSignOut, setUnsavedOnSignOut] = useState(0);
   const [savingQueued, setSavingQueued] = useState(false);
   const handleSignOut = async (): Promise<void> => {
@@ -456,6 +458,9 @@ export default function Header({ onMenuClick, hideOnPhone = false, authAvailable
           {place ? breadcrumb : title}
         </div>
         <div className="shell-bar__tools">
+          {/* The open workspace's tools (Sales: «أدوات») while its sections are in the side menu (WorkspaceFrame.tsx). */}
+          <div className="shell-bar__workspace-tools" ref={setToolsHost} />
+
           {/* ── Profile preview switcher (explicit per-user grant only) ── */}
           {previewSwitcher && (
             <div

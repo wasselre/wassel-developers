@@ -42,6 +42,12 @@ interface SectionPlacementState {
    */
   railCollapsed: boolean;
   sections: SidebarSections | null;
+  /**
+   * The top bar's slot for the open workspace's tools (Sales: «أدوات») while its sections are in the side menu. Owner,
+   * 8 Dec 2026: that mode leaves no row on the page, so the tools go up into the top bar and the page moves up.
+   */
+  toolsHost: HTMLElement | null;
+  setToolsHost: (host: HTMLElement | null) => void;
   setPlacement: (placement: SectionPlacement) => void;
   setRailCollapsed: (railCollapsed: boolean) => void;
   showSections: (sections: SidebarSections) => void;
@@ -52,6 +58,8 @@ export const useSectionPlacement = create<SectionPlacementState>((set, get) => (
   placement: typeof window === 'undefined' ? 'page' : readPlacement(),
   railCollapsed: false,
   sections: null,
+  toolsHost: null,
+  setToolsHost: (toolsHost) => set({ toolsHost }),
   setRailCollapsed: (railCollapsed) => set({ railCollapsed }),
   setPlacement: (placement) => {
     try {

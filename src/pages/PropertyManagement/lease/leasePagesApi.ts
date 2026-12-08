@@ -1,6 +1,7 @@
 /**
  * The reads and requests behind the lease, tenant and owner pages (migration 20261206160000_pm_lease_tenant_owner_pages.sql)
- * the one-task lease creation (20261206200000_pm_lease_create_direct.sql) and move-out in one task (20261208660000). Kept beside the screens, with its own context so the dev preview can
+ * the one-task lease creation (20261206200000_pm_lease_create_direct.sql), move-out in one task (20261208660000) and move-in in
+ * one task (20261208680000). Kept beside the screens, with its own context so the dev preview can
  * give fixed answers; every other property call stays on PmApiContext.
  */
 import { createContext } from 'react';
@@ -40,6 +41,14 @@ export interface LeasePagesApi {
   moveOutOptions?: (lease: string) => Promise<Row>;
   /** Ends, takes the keys back, completes the inspection and proposes the deposit in one transaction; same request_key repeats nothing. */
   moveOut?: (payload: Row) => Promise<Row>;
+  /**
+   * Move-in in one task (migration 20261208680000_pm_move_in_one_task.sql): the lease's move-in state, the move-in
+   * checklist, what is still unpaid (read only) and `can` per step. pm.leasing.view, lease visible. Optional: a preview
+   * without it keeps the single-step commands on the stages.
+   */
+  moveInOptions?: (lease: string) => Promise<Row>;
+  /** Starts the lease, completes the move-in inspection and hands over the keys in one transaction, stopping at the first step absent; same request_key repeats nothing. */
+  moveIn?: (payload: Row) => Promise<Row>;
 }
 
 async function call<T>(fn: string, args: Record<string, unknown>): Promise<T> {
@@ -62,6 +71,8 @@ export const supabaseLeasePagesApi: LeasePagesApi = {
   leaseRentCeiling: (lease) => call('app_pm_lease_rent_ceiling', { p_lease: lease }),
   moveOutOptions: (lease) => call('app_pm_move_out_options', { p_lease: lease }),
   moveOut: (payload) => call('app_pm_move_out', { p_payload: payload }),
+  moveInOptions: (lease) => call('app_pm_move_in_options', { p_lease: lease }),
+  moveIn: (payload) => call('app_pm_move_in', { p_payload: payload }),
 };
 
 export const LeasePagesApiContext = createContext<LeasePagesApi>(supabaseLeasePagesApi);

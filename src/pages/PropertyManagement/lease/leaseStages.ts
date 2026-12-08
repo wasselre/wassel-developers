@@ -145,6 +145,25 @@ export function leaseMainAction(row: Row): LeaseAction | null {
   return leaseStages(row)[index]?.actions.find((a) => a.available && a.kind !== 'end' && !(a.kind === 'ejar_record' && String(row.status) === 'active'))?.kind ?? null;
 }
 
+/** The single-step commands «استلام الوحدة» (move-in in one task) replaces on the stages; the lease page lists them under «إجراءات أخرى». */
+export const MOVE_IN_SINGLE_STEPS: LeaseAction[] = ['activate', 'inspection_in', 'move_in'];
+
+/** The one-task commands that can be a stage's main command: «استلام الوحدة» and «تسليم الوحدة». */
+export type LeaseTaskCommand = 'move_in_task' | 'move_out_task';
+
+/**
+ * The stages' one main command with the one-task commands the page offers. «استلام الوحدة», when offered (an approved or
+ * running lease nobody has moved into), is main on its stage; «تسليم الوحدة» is main once the lease has ended (on a
+ * running lease the everyday job is collecting rent, so it stays secondary there); otherwise `leaseMainAction`.
+ */
+export function leaseStageMain(row: Row, offered: { moveIn?: boolean; moveOut?: boolean }): LeaseAction | LeaseTaskCommand | null {
+  const index = leaseStageIndex(row);
+  if (index === null) return null;
+  if (offered.moveIn) return 'move_in_task';
+  if (offered.moveOut && index >= 3) return 'move_out_task';
+  return leaseMainAction(row);
+}
+
 /** A running lease the tenant lives in: its main button is the schedule's "Record payment". */
 export const leaseRunning = (row: Row) => String(row.status ?? '') === 'active' && !!row.moved_in_at;
 

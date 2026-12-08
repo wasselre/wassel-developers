@@ -105,13 +105,10 @@ export function MonthCloseTask({period:initial,onClose,onChanged,retire,resume}:
    action:month?.status==='closed'?<Button tone="quiet" disabledReason={reopenReason?t(...reopenReason):busy?t('انتظر اكتمال الإجراء.','Wait for the action to finish.'):undefined} onClick={()=>{setMessage('');setReopening(true);}}>{t('إعادة فتح الشهر','Reopen the month')}</Button>:stageButton(closeAction),waiting:close.uncertain&&stage<3&&closeReason?t(...closeReason):undefined},
  ];
  const tag=month?.status==='closed'?{key:'status',label:t('مُقفل','Closed'),tone:'success' as const}:month?.status==='reopened'?{key:'status',label:t('أُعيد فتحه','Reopened')}:month?{key:'status',label:t('مفتوح','Open'),tone:'quiet' as const}:null;
- const refreshItem={key:'refresh',label:t('تحديث','Refresh'),onClick:()=>{void read.retry().catch(()=>undefined);},disabledReason:read.loading?t('جارٍ القراءة…','Reading…'):undefined};
+ const refresh={busy:read.loading,onClick:()=>{void read.retry().catch(()=>undefined);}};
 
- return <TaskPage title={t('إقفال شهر','Close a month')} onClose={leave} closeBlocked={busy} resume={resume} primary={!month||reopening?undefined:stage===0?bookAction:stage===1?checkAction:stage===2?closeAction:undefined} tags={tag?[tag]:undefined} menu={[refreshItem]}>
+ return <TaskPage title={t('إقفال شهر','Close a month')} onClose={leave} closeBlocked={busy} resume={resume} primary={!month||reopening?undefined:stage===0?bookAction:stage===1?checkAction:stage===2?closeAction:undefined} tags={tag?[tag]:undefined} refresh={refresh} views={/* UI-P13M-14: the month is chosen in the header row, never a row of its own (P13.S1.3). */<div className="pm-close__month"><MonthPicker label={t('الشهر','Month')} value={period} onChange={choose} max={today.slice(0,7)} disabled={busy||uncertain}/></div>}>
   <div className="pm-standard pm-standard--board pm-owner-money pm-money-scope">
-   <div className="pm-owner-money__tools pm-owner-money__pair">
-    <MonthPicker label={t('الشهر','Month')} value={period} onChange={choose} max={today.slice(0,7)} disabled={busy||uncertain}/>
-   </div>
    <PmReceiptFailure command={book} retry={()=>pmRetry(async()=>{await runBook();return true;})}/>
    <PmReceiptFailure command={close} retry={()=>pmRetry(async()=>{await runClose();return true;})}/>
    {message&&<RevealedFailureBanner placement="in-place" message={message} attempt={1}/>}
@@ -120,7 +117,7 @@ export function MonthCloseTask({period:initial,onClose,onChanged,retire,resume}:
    <ScreenState status={!month?read.error?'failed':'loading':'ready'} loading={{variant:'record-body'}} failed={{message:read.error,onRetry:read.retry}}>{month&&<>
     <KeyFigures label={t('أرقام الشهر','Month figures')} items={[
      {key:'unbooked',label:t('خارج الدفاتر (ريال)','Not booked (SAR)'),value:number(Number(unbooked.amount??0)||0),tone:Number(unbooked.count)>0?'danger':'default',hint:<><bdi>{String(unbooked.count??0)}</bdi> {t('استحقاق','dues')}</>},
-     {key:'booked',label:t('مقيد في الشهر (ريال)','Booked this month (SAR)'),value:number(Number(booked.amount??0)||0),hint:<><bdi>{String(booked.count??0)}</bdi> {t('استحقاق','dues')}</>},
+     {key:'booked',label:t('مقيد في الشهر (ريال)','Booked (SAR)'),value:number(Number(booked.amount??0)||0),hint:<><bdi>{String(booked.count??0)}</bdi> {t('استحقاق','dues')}</>},
      {key:'reconcile',label:t('المطابقة','Reconciliation'),value:reconcile.ok?t('متطابقة','All clear'):t('بها فروقات','Differences found'),tone:reconcile.ok?'default':'danger',hint:failed.length?<><bdi>{failed.length}</bdi> {t('من','of')} <bdi>{checks.length}</bdi> {t('فحوص','checks')}</>:undefined},
      {key:'until',label:t('يُقيد حتى','Books up to'),value:pmDay(until,language),hint:!month.over?t('الشهر لم ينته','The month has not ended'):undefined},
     ]}/>

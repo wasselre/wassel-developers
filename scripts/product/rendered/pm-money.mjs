@@ -124,7 +124,7 @@ async function run(browser, origin, width, height, lang) {
   const boxes = page.locator('.pm-money__boxes .standard-key-figure');
   check(await boxes.count() === 4, `${label}: Collections does not show four key-figure boxes, shows ${await boxes.count()}`);
   const boxLabels = (await boxes.allTextContents()).join(' | ');
-  for (const words of ar ? ['متأخر (ريال)', 'مستحق الشهر (ريال)', 'بانتظار التحقق', 'وعود حلّ موعدها'] : ['Late (SAR)', 'Due this month (SAR)', 'Awaiting verification', 'Promises due']) check(boxLabels.includes(words), `${label}: no "${words}" box: ${boxLabels}`);
+  for (const words of ar ? ['متأخر (ريال)', 'مستحق الشهر (ريال)', 'بانتظار التحقق', 'وعود حلّ موعدها'] : ['Late (SAR)', 'Due in month (SAR)', 'Awaiting verification', 'Promises due']) check(boxLabels.includes(words), `${label}: no "${words}" box: ${boxLabels}`);
   check(!/ريال\s*$|SAR \d/.test((await boxes.first().locator('.standard-key-figure__value').textContent()) ?? ''), `${label}: the late box repeats the unit after its value (P13.S3.3)`);
   const statuses = ar ? ['هذا الأسبوع', 'مدفوع جزئياً', 'وعد بالسداد', 'مسدد حتى اليوم', 'الكل'] : ['This week', 'Partly paid', 'Promise to pay', 'Paid to date', 'All'];
   const views = page.locator('.standard-list-controls__views').first();
@@ -166,8 +166,22 @@ async function run(browser, origin, width, height, lang) {
     check(tallest <= most, `${label}: a Collections row is ${Math.round(tallest)}px tall, over ${most}px (P13.S5.1)`);
   }
   await noSidewaysScroll(page, `${label} Collections`);
+  if (phone) {
+    // UI-P13M-15: a phone card names its late count («مرات التأخر 1 من 3»), never a bare «1 من 3».
+    const cards = (await page.locator('.standard-data-list__card').allTextContents()).join(' | ');
+    check(cards.includes(ar ? 'مرات التأخر' : 'Times late'), `${label}: no Collections card names «${ar ? 'مرات التأخر' : 'Times late'}»: ${cards.slice(0, 200)}`);
+  }
   if (!phone) {
     await fitsAppRoom(page, `${label} Collections`);
+    // RV-P13Q2-1: the place cell takes all the room the other columns leave, with no fixed cap: a short name with its
+    // number shows whole, and a longer one is cut only at its cell's edge (the old 12ch cap stopped ~15 px short).
+    const places = '.standard-data-list__table .pm-money__stack > .pm-money__link + .pm-money__link';
+    await page.evaluate((selector) => { for (const link of document.querySelectorAll(selector)) link.textContent = 'Narjis Tower 10'; }, places);
+    const cut = await page.locator(places).evaluateAll((links) => links.filter((link) => link.scrollWidth > link.clientWidth + 1).length);
+    check(cut === 0, `${label}: ${cut} short building name(s) with their number are cut (RV-P13Q2-1)`);
+    await page.evaluate((selector) => { for (const link of document.querySelectorAll(selector)) link.textContent = 'Dahiya Business Centre 10'; }, places);
+    const short = await page.locator(places).evaluateAll((links) => links.filter((link) => { const cell = link.closest('td'); const pad = parseFloat(getComputedStyle(cell).paddingInlineStart) + parseFloat(getComputedStyle(cell).paddingInlineEnd); return link.scrollWidth > link.clientWidth + 1 && link.getBoundingClientRect().width < cell.getBoundingClientRect().width - pad - 2; }).length);
+    check(short === 0, `${label}: ${short} cut building name(s) stop before their cell's edge, so a fixed cap is back (RV-P13Q2-1)`);
     // RV-P13Q-1: a long tenant name (Arabic in the English list) must not widen the list or wrap its row.
     await page.evaluate(() => { for (const cell of document.querySelectorAll('.standard-data-list__table .pm-money__clip')) cell.textContent = 'مؤسسة عبدالرحمن بن محمد بن عبدالعزيز التجارية للمقاولات'; for (const link of document.querySelectorAll('.standard-data-list__table .pm-money__stack > .pm-money__link')) link.textContent = 'Al Yasmin Residential Tower B - Unit 1204'; });
     await fitsAppRoom(page, `${label} Collections with long names`);
@@ -183,7 +197,21 @@ async function run(browser, origin, width, height, lang) {
   check(await page.locator('.pm-money__history').first().isVisible(), `${label}: no late-history cell`);
   check(/\S/.test((await page.locator('.pm-money__history').first().getAttribute('title')) ?? ''), `${label}: the late-history cell has no full sentence on hover`);
   const chips = ar ? ['بلا متابعة', 'تأخير يتجاوز 30 يوماً', 'متكرر التأخر'] : ['No follow-up', 'Over 30 days late', 'Often late'];
-  for (const chip of chips) check(await page.getByRole('button', { name: chip, exact: true }).count() === 1, `${label}: no "${chip}" chip`);
+  // UI-P13M-7: the three follow-up chips are in the «تصفية أخرى» sheet, so the computer's filter row stays short; a chosen
+  // one comes back to the row as a removable chip.
+  const moreFiltersButton = page.getByRole('button', { name: ar ? 'تصفية أخرى' : 'More filters' });
+  for (const chip of chips) check(await page.locator('.standard-list-controls__filters').getByRole('button', { name: chip, exact: true }).count() === 0, `${label}: "${chip}" is still in the filter row`);
+  await moreFiltersButton.click();
+  await settle(page, label);
+  for (const chip of chips) check(await page.getByRole('button', { name: chip, exact: true }).count() === 1, `${label}: no "${chip}" chip in the filter sheet`);
+  await page.getByRole('button', { name: chips[2], exact: true }).click();
+  await page.getByRole('button', { name: ar ? /عرض النتائج/ : /Show results/ }).click();
+  await settle(page, label);
+  const followChip = page.locator('.standard-list-controls__active-chip').filter({ hasText: chips[2] });
+  check(await followChip.count() === 1, `${label}: the chosen follow-up chip is not shown as a removable chip in the row`);
+  await followChip.getByRole('button').first().click();
+  await settle(page, label);
+  check(await page.locator('.standard-list-controls__active-chip').filter({ hasText: chips[2] }).count() === 0, `${label}: removing the follow-up chip did not clear it`);
   check(await page.getByRole('button', { name: ar ? 'وعد حلّ موعده' : 'Promise date reached', exact: true }).count() === 0, `${label}: the promise-due chip is offered beside its box`);
   const results = async () => Number(((await page.locator('.standard-list-controls__count').first().textContent()) ?? '').match(/\d+/)?.[0] ?? '-1');
   const rowCount = async () => page.locator('.standard-data-list').first().locator('[data-standard-row]').count();
@@ -204,7 +232,7 @@ async function run(browser, origin, width, height, lang) {
   await lateBox.click();
   await settle(page, label);
   check(await results() === before, `${label}: turning the late box off did not bring the list back`);
-  await page.getByRole('button', { name: ar ? 'المبنى والمالك' : 'Building and owner' }).click();
+  await moreFiltersButton.click();
   await settle(page, label);
   check(await page.getByRole('radio', { name: new RegExp(ar ? '^مالك ب' : '^مالك ب') }).count() === 1, `${label}: the owner picker does not list the owners`);
   await page.getByRole('radio', { name: new RegExp(ar ? '^برج النرجس' : '^Narjis Tower') }).click();
@@ -252,7 +280,7 @@ async function run(browser, origin, width, height, lang) {
   await open('section=rent&pm-rent-view=buildings');
   check(await page.locator('[data-standard-row]').count() >= 3, `${label}: an old By building link does not open the accounts list`);
 
-  // The lease page (P13.S1.2, K1): «تسجيل دفعة» is the main button and the six other lease actions plus Refresh are in
+  // The lease page (P13.S1.2, K1): «تسجيل دفعة» is the main button, Refresh is the header icon and the six other lease actions are in
   // «إجراءات أخرى»; the set never changes by stage, and a grey one says why. Four boxes carry the balance (P13.S3).
   await open('section=rent&pm-rent-x-lease=l2');
   const record = page.getByRole('button', { name: ar ? 'تسجيل دفعة' : 'Record payment', exact: true }).and(page.locator('[data-tone="main"]:visible'));
@@ -264,8 +292,11 @@ async function run(browser, origin, width, height, lang) {
   await settle(page, label);
   const items = page.getByRole('menuitem');
   const itemNames = (await items.allTextContents()).join(' | ');
-  for (const words of ar ? ['وعد بالسداد', 'تسجيل تواصل', 'نص تذكير', 'استخدام الرصيد الدائن', 'إنشاء أو تحديث جدول الإيجار', 'اعتراض', 'تحديث'] : ['Promise to pay', 'Log contact', 'Reminder text', 'Use credit balance', 'Make or update the rent schedule', 'Dispute', 'Refresh']) check(itemNames.includes(words), `${label}: «إجراءات أخرى» has no "${words}": ${itemNames}`);
-  check(await items.count() === 7, `${label}: «إجراءات أخرى» has ${await items.count()} items, not seven`);
+  for (const words of ar ? ['وعد بالسداد', 'تسجيل تواصل', 'نص تذكير', 'استخدام الرصيد الدائن', 'إنشاء أو تحديث جدول الإيجار', 'اعتراض'] : ['Promise to pay', 'Log contact', 'Reminder text', 'Use credit balance', 'Make or update the rent schedule', 'Dispute']) check(itemNames.includes(words), `${label}: «إجراءات أخرى» has no "${words}": ${itemNames}`);
+  check(await items.count() === 6, `${label}: «إجراءات أخرى» has ${await items.count()} items, not six`);
+  // P13.S1.2: Refresh is the header's quiet icon (TaskPage refresh), no longer a menu item.
+  check(!(await items.allTextContents()).some((name) => name.trim() === (ar ? 'تحديث' : 'Refresh')), `${label}: Refresh is still in «إجراءات أخرى»: ${itemNames}`);
+  check(await page.locator('.standard-task-page:visible .standard-task-page__refresh').count() === 1, `${label}: the lease page has no refresh icon in its header`);
   check(await text(ar ? 'لا يوجد رصيد دائن لهذا المستأجر.' : 'This tenant has no credit balance.').isVisible(), `${label}: the grey credit item does not say why`);
   await page.keyboard.press('Escape');
   await settle(page, label);

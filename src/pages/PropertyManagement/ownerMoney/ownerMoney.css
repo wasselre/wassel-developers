@@ -12,3 +12,5 @@
 .pm-owner-money__saved { margin:0; font-weight:var(--standard-weight-medium); }
 .pm-owner-money__waiting { margin:0; color:var(--standard-shade); }
 @media(max-width:767px){ .pm-owner-money__pair, .pm-owner-money__tools.pm-owner-money__pair { grid-template-columns:minmax(0,1fr); } }
+/* UI-P13M-14: the month picker sits in the header row (TaskPage views); it keeps a field width, not the whole row. */
+.pm-close__month { width:200px; max-width:100%; }

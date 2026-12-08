@@ -31,6 +31,9 @@
 .pm-money__history { display:inline; color:var(--standard-shade); font-size:var(--standard-text-14); }
 .pm-money__resort { display:flex; justify-content:flex-start; margin-block:var(--standard-space-8); }
 .pm-money__filters { display:flex; flex-direction:column; gap:var(--standard-space-16); }
+.pm-money__sheet-chips { display:flex; flex-direction:column; gap:var(--standard-space-8); }
+.pm-money__sheet-label { font-weight:var(--standard-weight-bold); color:var(--standard-earth); }
+.pm-money__sheet-row { display:flex; flex-wrap:wrap; gap:var(--standard-space-8); }
 .pm-money__boxes { margin:0 0 var(--standard-space-16); }
 .pm-money__sub { display:block; color:var(--standard-earth); font-size:var(--standard-text-14); }
 .pm-money__sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
@@ -42,7 +45,9 @@
  .pm-money-scope .standard-data-list td .pm-money__stack { line-height:24px; }
  /* RV-P13Q-1: the unit and building links end in «…» at 12ch (the full place is the cell's title), so long place names on
     live data do not push Collections past the app's 972 px room. */
- .pm-money-scope .standard-data-list td .pm-money__stack:has(> .pm-money__link) { max-width:12ch; }
+ /* RV-P13Q2-1: the place cell shares the room left over with the tenant cell instead of a fixed 12ch, so a building's
+    number shows whenever there is room; a longer name still ends in «…» with the full place in its title. */
+ .pm-money-scope .standard-data-list td:has(.pm-money__stack > .pm-money__link) { width:100%; max-width:0; }
  /* P13.S5.7: a second line ends in «…» with the full words on hover. */
  .pm-money-scope .standard-data-list td .pm-money__sub { max-width:100%; line-height:18px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 }
@@ -63,7 +68,6 @@
 .pm-fin__all { white-space:nowrap; }
 .pm-money__line { margin:0 0 var(--standard-space-8); font-size:var(--standard-text-14); color:var(--standard-shade); }
 
-.pm-fin__refresh { display:flex; justify-content:flex-end; }
 /* RV-P13D-1: a list in a side-by-side money card is as wide as its columns, not the shared 720 px floor, so it fits its card at the app's 972 px (as placesLayout.css does for its own scopes). */
 .pm-money-scope .pm-standard__card[data-pm-size] .standard-data-list__table { min-width:0; }
 /* A name in the other language keeps its start and loses its end, in its own direction (UI minor 03); it still lines up
@@ -85,3 +89,14 @@
  .pm-money-scope .standard-data-list td:has(.pm-money__clip) { width:50%; max-width:0; }
  .pm-money__clip { max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 }
+/* With no «المجموع» line under it (P13.S5.6), the list keeps the usual gap before the next card. */
+.pm-money-scope .standard-data-list + .pm-standard__card { margin-top:var(--standard-space-16); }
+@media (max-width:767px) {
+ /* UI-P13M-15: Collections' two views fit a 390 phone in English too (they were 4 px too wide), without the fade. */
+ .pm-money-scope:not(.pm-fin-views) .standard-view-switch__view { padding-inline:var(--standard-space-12); }
+}
+/* UI-P13M-15: a long card title wraps beside its ⓘ instead of pushing the ⓘ onto a line of its own. */
+.pm-money-scope .pm-standard__head { flex-wrap:nowrap; }
+.pm-money-scope .pm-standard__head > h2 { min-width:0; flex:1 1 auto; overflow-wrap:anywhere; }
+/* A note, reason or resolution takes the phone card's full width, so a long one reads in a few lines, not a half-width column. */
+.pm-money-scope .standard-data-list__card-fact:has(.pm-money__clip) { grid-column:1 / -1; }

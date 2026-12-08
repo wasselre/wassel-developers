@@ -198,5 +198,16 @@ export function buildingsFixture({ status, units, buildings, edits, access, mone
     return { ok: true, id: u.id, version: u.version, asking_rent: asking[u.id]?.rent ?? null, asking_rent_set_at: asking[u.id]?.at ?? null };
   };
 
-  return { api: { overview, building: (id) => building(id ?? null), unitPage, buildingEdit, unitEdit, askingRentSet }, calls };
+  // app_pm_building_setup: records what was sent and answers as the database does; the new building opens as the first
+  // preview building (the preview keeps no new rows).
+  const buildingSetup = async (payload: Row) => {
+    calls.push({ name: 'buildingSetup', payload: structuredClone(payload) });
+    if (saveFails) return refuse('preview_refused: The preview refused this save.');
+    const list = Array.isArray(payload.units) ? payload.units as Row[] : [];
+    const agreement = payload.agreement as Row | undefined;
+    return { ok: true, building_id: buildings[0]?.id ?? 'b1', owner_party_id: (payload.owner as Row | undefined)?.party_id ?? (payload.owner ? 'new-owner' : undefined),
+      units: list.map((u, i) => ({ id: `new-unit-${i + 1}`, label: u.label })), ...(agreement ? { agreement_id: 'new-agreement', agreement_status: agreement.approve ? 'active' : 'draft' } : {}) };
+  };
+
+  return { api: { overview, building: (id) => building(id ?? null), unitPage, buildingEdit, unitEdit, askingRentSet, buildingSetup }, calls };
 }

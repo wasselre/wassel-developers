@@ -25,6 +25,7 @@ import {
   BuyerFields, BuyerLine, MatchList, NoManagerNotice, Pick, Warn, buildingName, buyerChoice, buyerMissing, buyerPayload, isDuplicateRefusal,
   personName, refusalCode, salesStatus, useLatestLoad, useLoadWith, type BuyerChoice, type PickOption,
 } from './pieces';
+import { BuildingSetup } from './BuildingSetup';
 import { BuildingsApiContext, pmLinks, type BuildingPage, type CommonArea, type UnitPage } from './buildingsApi';
 
 const NONE = '-';
@@ -119,61 +120,9 @@ function OwnUnitFields({ f, set, labelRequired = true }: { f: OwnUnitDraft; set:
   </>;
 }
 
+/** «مبنى جديد»: one task screen for the owner, the building, its units and the agreement (BuildingSetup.tsx). */
 export function BuildingForm(frame: FormFrameProps) {
-  const t = useT();
-  const isAr = useIsAr();
-  const narrow = useNarrowScreen();
-  const api = useContext(PmApiContext);
-  const form = useStandardForm();
-  const { back } = useBackWithState({ fallbackHref: frame.fallbackHref, navigate: useNavigate(), ready: frame.status !== 'loading' });
-  const [f, setF, clearDraft] = useDraft<BuildingDraft>('pm-building-new', EMPTY_BUILDING);
-  // One key for what this form adds: a repeat after a dropped connection returns the first save.
-  const [key] = useState(requestKey);
-  const [matches, setMatches] = useState<PropertyMatch[] | null>(null);
-  const [reason, setReason] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<Failure | null>(null);
-  // A change to what is being added is searched again.
-  const set = (k: keyof BuildingDraft, v: string) => { setF((x) => ({ ...x, [k]: v })); if (k !== 'areas' && k !== 'address') setMatches(null); };
-  // Shared areas: one per line, its name; the key is made from the line's position.
-  const areas = () => (f.areas ?? '').split('\n').map((s) => s.trim()).filter(Boolean).map((name, i) => ({ key: `area_${i + 1}`, label_ar: name, label_en: name }));
-  const save = async (): Promise<boolean> => {
-    if (busy || !form.check()) return false;
-    setBusy(true);
-    try {
-      const payload: Row = { ...f, manager_user_id: f.manager_user_id || null, common_areas: areas(), request_key: key };
-      let seen = matches;
-      if (seen === null) {
-        seen = await api.propertyMatches('building', payload);
-        setMatches(seen);
-        if (seen.length > 0) return false;
-      }
-      try {
-        await api.property('building_save', seen.length > 0 ? { ...payload, duplicate_reason: reason } : payload);
-      } catch (e) {
-        // Someone added a likely duplicate meanwhile: show it and ask for the reason.
-        if (isDuplicateRefusal(e)) { setMatches(await api.propertyMatches('building', payload)); return false; }
-        throw e;
-      }
-      clearDraft();
-      frame.onSaved(t('حُفظ المبنى.', 'The building is saved.'));
-      back();
-      return true;
-    } catch (e) {
-      setFailure((x) => ({ message: pmError(e, isAr), attempt: (x?.attempt ?? 0) + 1 }));
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  };
-  const saveButton = <Button fullWidth={narrow} busy={busy} onClick={() => { void save(); }}>{matches?.length ? t('حفظه مبنىً جديداً', 'Save it as a new building') : t('حفظ المبنى', 'Save the building')}</Button>;
-  return <FormPage title={t('مبنى جديد', 'New building')} frame={frame} onBack={back} save={saveButton}>
-    <StandardForm form={form} className="pm-props__form" onSubmit={() => { void save(); }}>
-      {failure && <FailureInView attempt={failure.attempt}><FailureBanner message={failure.message} attempt={failure.attempt} onRetry={async () => { if (!await save()) throw new Error(failure.message); }} onClose={() => setFailure(null)} /></FailureInView>}
-      <BuildingFields f={f} set={set} staff={frame.staff} />
-      {matches && matches.length > 0 && <MatchList matches={matches} reason={reason} setReason={setReason} />}
-    </StandardForm>
-  </FormPage>;
+  return <BuildingSetup {...frame} />;
 }
 
 interface UnitDraft { mode: 'inventory' | 'own'; inventory_unit_id: string; inventory_label: string; label: string; unit_number: string; building_id: string; floor: string; area: string; bedrooms: string; unit_type: string; manager_user_id: string }

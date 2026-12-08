@@ -520,6 +520,58 @@ async function checkAskingRent(page, origin, width, lang) {
   console.log(`ok ${label}: read in the details, in-place edit, one refusal not sent, banner, saved with version, history from → to, clear, stale, older than the lease, key alone, view-only`);
 }
 
+/**
+ * «مبنى جديد» as one task screen (BuildingSetup.tsx): the four parts with a progress row; the units as a grid on a
+ * computer and one card per unit on a phone, 20 rows usable without sideways scroll; a new row counts its number on;
+ * a likely duplicate asks for the reason, nobody in charge asks for the confirmation; then one save sends the owner,
+ * the units with the asking rent and the agreement to activate, and the new building opens.
+ */
+async function checkBuildingSetup(page, origin, width, lang) {
+  const label = `buildings-${width}-${lang}-setup`;
+  const phone = isPhone(width);
+  await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.includes('pm-building-setup')) localStorage.removeItem(k); }).catch(() => {});
+  await open(page, origin, width, `add=building${lang === 'en' ? '&lang=en' : ''}`);
+  const main = page.locator('main');
+  for (const part of [W('المالك', 'Owner', lang), W('المبنى', 'Building', lang), W('الوحدات', 'Units', lang), W('اتفاقية الإدارة', 'Management agreement', lang)]) {
+    if (!await page.getByRole('heading', { name: part, exact: true }).count()) throw new Error(`${label}: no «${part}» part`);
+  }
+  const unitCount = W('الوحدة', 'Unit', lang);
+  const esc = (v) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const field = (name, n) => (phone ? page.locator('.pm-props__setup-card').nth(n - 1).getByLabel(new RegExp(`^${esc(name)}`))
+    : page.getByLabel(new RegExp(`^${esc(`${name} · ${unitCount} ${n}`)}(?: \\*)?$`)));
+  if (phone ? !await page.locator('.pm-props__setup-card').count() : !await page.getByRole('table').count()) throw new Error(`${label}: the units are not ${phone ? 'cards' : 'a grid'}`);
+  await page.getByRole('radio', { name: W('مالك جديد', 'New owner', lang), exact: true }).click();
+  await page.getByLabel(W('الاسم بالعربية', 'Name in Arabic', lang), { exact: true }).first().fill('مالك تجريبي');
+  await page.getByLabel(W('رقم الهوية', 'Identity number', lang)).fill('1000000001');
+  await page.getByRole('radio', { name: W('هوية وطنية', 'National ID', lang), exact: true }).click();
+  await page.getByLabel(W('الاسم بالعربية', 'Name in Arabic', lang), { exact: true }).nth(1).fill('برج تجريبي');
+  await field(W('اسم الوحدة', 'Unit name', lang), 1).fill('A-101');
+  await field(W('الرقم', 'Number', lang), 1).fill('101');
+  await field(W('الإيجار المطلوب (سنوياً)', 'Asking rent (yearly)', lang), 1).fill('45000');
+  const add = page.getByRole('button', { name: W('إضافة وحدة', 'Add a unit', lang), exact: true });
+  for (let i = 0; i < 19; i += 1) await add.click();
+  if (await field(W('اسم الوحدة', 'Unit name', lang), 20).inputValue() !== 'A-120') throw new Error(`${label}: the 20th row does not count on to A-120`);
+  await page.getByLabel(W('رقم الاتفاقية', 'Agreement number', lang)).fill('MA-SAMPLE-1');
+  await page.getByLabel(new RegExp(`^${W('نسبة الأتعاب', 'Fee percent', lang)}`)).fill('8');
+  await basics(page, `${label}-20-rows`, width);
+  const save = page.getByRole('button', { name: W('حفظ وتفعيل الاتفاقية', 'Save and activate the agreement', lang), exact: true });
+  await save.click();
+  await main.getByText(W('اكتب لماذا', 'write why', lang)).first().waitFor({ state: 'visible' }).catch(async () => { throw new Error(`${label}: a likely duplicate does not ask for the reason`); });
+  await page.getByLabel(new RegExp(W('اكتب لماذا', 'write why', lang))).fill(W('برج ثانٍ بالاسم نفسه', 'A second tower of that name', lang));
+  await page.getByRole('button', { name: W('حفظه مبنىً جديداً', 'Save it as a new building', lang), exact: true }).click();
+  const confirm = page.locator('[role="status"] input[type="checkbox"]');
+  await confirm.waitFor({ state: 'attached' });
+  await confirm.check({ force: true });
+  if ((await calls(page)).some((c) => c.name === 'buildingSetup')) throw new Error(`${label}: saved before the nobody-in-charge confirmation`);
+  await page.getByRole('button', { name: W('حفظه مبنىً جديداً', 'Save it as a new building', lang), exact: true }).click();
+  await page.waitForURL(/building=/, { timeout: 8000 });
+  const sent = (await calls(page)).filter((c) => c.name === 'buildingSetup').pop()?.payload;
+  if (!sent || sent.units.length !== 20 || sent.units[0].asking_rent !== '45000' || !sent.owner?.id_number || sent.agreement?.approve !== true || sent.confirm_no_manager !== 'true') {
+    throw new Error(`${label}: the save did not send the owner, 20 units with the asking rent and the agreement to activate (${JSON.stringify(sent)?.slice(0, 300)})`);
+  }
+  console.log(`ok ${label}`);
+}
+
 async function checkHiddenAndViewOnly(page, origin, width) {
   const label = `hidden-${width}`;
   await open(page, origin, width, 'building=b1&money=permission&access=view&lang=en');
@@ -708,6 +760,12 @@ async function main() {
       console.log('Properties buildings asking-rent check passed.');
       return;
     }
+    // --setup-only: just «مبنى جديد», at both widths and in both languages.
+    if (process.argv.includes('--setup-only')) {
+      for (const width of [PHONE, 1366]) for (const lang of ['ar', 'en']) await checkBuildingSetup(page, server.origin, width, lang);
+      console.log('Properties buildings setup check passed.');
+      return;
+    }
     // --full-rows-only: just the TEST-length rows check (RV-SP-D1), for a quick rerun after a layout change.
     if (process.argv.includes('--full-rows-only')) {
       for (const lang of ['ar', 'en']) await checkFullRows(page, server.origin, 1366, lang);
@@ -721,6 +779,7 @@ async function main() {
         await checkStale(page, server.origin, width, lang);
         await checkUnitPage(page, server.origin, width, lang);
         await checkAskingRent(page, server.origin, width, lang);
+        await checkBuildingSetup(page, server.origin, width, lang);
         await checkOwnerFindings(page, server.origin, width, lang);
         if (!isPhone(width)) await checkFullRows(page, server.origin, width, lang);
       }

@@ -767,3 +767,23 @@
   flex: 1 1 100%;
   margin: 0;
 }
+
+/* «مبنى جديد» as one task screen (BuildingSetup.tsx): parts one under another, the units as a grid on computers and one
+   compact card per unit on phones (P13.S9.4), the add button and the count under them. */
+.pm-props__setup-parts { border: 0; margin: 0; padding: 0; min-inline-size: 0; display: grid; gap: var(--standard-space-24); }
+.pm-props__setup-part { display: grid; gap: var(--standard-space-12); min-inline-size: 0; }
+.pm-props__setup-title { margin: 0; font-size: var(--standard-text-18); font-weight: var(--standard-weight-bold); }
+.pm-props__setup-note { margin: 0; color: var(--standard-shade); }
+.pm-props__setup-grid { display: grid; gap: var(--standard-space-8) var(--standard-space-8); align-items: start; min-inline-size: 0; }
+.pm-props__setup-row { display: contents; }
+.pm-props__setup-row--head > span { font-size: var(--standard-text-14); font-weight: var(--standard-weight-medium); color: var(--standard-shade); align-self: end; }
+.pm-props__setup-row > [role='cell'] { min-inline-size: 0; }
+.pm-props__setup-row .standard-field { margin: 0; }
+.pm-props__setup-card { display: grid; gap: var(--standard-space-8); padding: var(--standard-space-12); border: 1px solid var(--standard-border-14);
+  border-radius: var(--standard-radius-12); min-inline-size: 0; }
+.pm-props__setup-card-head { display: flex; align-items: center; justify-content: space-between; gap: var(--standard-space-8); min-inline-size: 0; }
+.pm-props__setup-card-head strong { overflow-wrap: anywhere; }
+.pm-props__setup-card-cells { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--standard-space-8); }
+.pm-props__setup-card-cells > :first-child { grid-column: 1 / -1; }
+.pm-props__setup-add { display: flex; align-items: center; gap: var(--standard-space-12); flex-wrap: wrap; }
+.pm-props__setup-count { color: var(--standard-shade); }

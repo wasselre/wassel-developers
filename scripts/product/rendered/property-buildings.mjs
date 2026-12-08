@@ -400,46 +400,58 @@ async function checkUnitPage(page, origin, width, lang) {
 }
 
 /**
- * The unit's asking rent (owner decision #3; pm-buildings, 8 Dec 2026): read at the foot of «العقد الحالي», edited in place
- * there (owner rule 10) by whoever holds pm.properties.asking_rent_manage, saved at the version read; a refusal is said
- * beside the field and keeps what was typed; a stale save names what is saved now and goes through on «حفظ» again; the
- * history says «من … إلى …» in money; an empty field clears it; a reader without the key sees the rent and no edit.
+ * The unit's asking rent (owner decision #3; pm-buildings, 8 Dec 2026): read in «تفاصيل الوحدة» by whoever sees the unit,
+ * edited in place there (owner rule 10) by whoever holds pm.properties.asking_rent_manage, also without the lease keys
+ * (BW-1); saved at the version read; an amount not above 0 is said once by the field and not sent, and the message goes
+ * when the amount is changed (BW-3, UI-AR-2); another failure is the shared banner with «إعادة المحاولة» (UI-AR-3); a
+ * stale save names what is saved now and goes through on «حفظ» again; the history says «من … إلى …» in money; an empty
+ * field clears it; an asking rent older than the latest lease says the next lease starts from that lease's rent (BW-2);
+ * beside a lease it is the next lease's (UI-AR-4); a reader without the key sees the rent and no edit.
  */
 async function checkAskingRent(page, origin, width, lang) {
   const label = `buildings-${width}-${lang}-asking-rent`;
   const en = lang === 'en' ? '&lang=en' : '';
   const money = (n) => (lang === 'ar' ? `${n} ريال` : `SAR ${n}`);
-  const line = () => page.locator('section[aria-labelledby="pm-unit-lease"] .pm-props__asking');
+  const card = 'section[aria-labelledby="pm-unit-details"]';
+  const line = () => page.locator(`${card} .pm-props__asking`);
   const editName = W('تعديل الإيجار المطلوب', 'Edit the asking rent', lang), setName = W('تحديد الإيجار المطلوب', 'Set the asking rent', lang);
+  const sentCount = async () => (await calls(page)).filter((c) => c.name === 'askingRentSet').length;
   await open(page, origin, width, `unit=u4${en}`);
   await line().waitFor({ state: 'visible' });
   for (const w of [W('الإيجار المطلوب (سنوياً)', 'Asking rent (yearly)', lang), money('62,000')]) {
     if (!(await line().textContent())?.includes(w)) throw new Error(`${label}: the asking rent line does not say «${w}»`);
   }
+  if (await page.locator('section[aria-labelledby="pm-unit-lease"] .pm-props__asking').count()) throw new Error(`${label}: the asking rent is still inside the lease card`);
   const edit = line().getByRole('button', { name: editName, exact: true });
   if (!await edit.count()) throw new Error(`${label}: no «تعديل» beside the asking rent for whoever holds the key`);
   await basics(page, `${label}-read`, width);
   // In place: the field opens in the same card with the rent in it and the focus on it; Escape puts it back, focus on «تعديل».
   await edit.click();
-  const input = page.locator('section[aria-labelledby="pm-unit-lease"] .pm-props__asking--editing input');
+  const editing = page.locator(`${card} .pm-props__asking--editing`);
+  const input = editing.locator('input:not([type="hidden"])');
   await input.waitFor({ state: 'visible' });
   if (await input.inputValue() !== '62,000') throw new Error(`${label}: the field does not start from the saved rent (${await input.inputValue()})`);
   if (!await input.evaluate((el) => el === document.activeElement)) throw new Error(`${label}: the field does not take the focus`);
   if (await page.locator('[role="dialog"]').count()) throw new Error(`${label}: the asking rent opens a pop-up, not in place`);
-  await basics(page, `${label}-editing`, width, 1, 'section[aria-labelledby="pm-unit-lease"]');
+  await basics(page, `${label}-editing`, width, 1, card);
   await input.press('Escape');
   await edit.waitFor({ state: 'visible' });
   if (!await edit.evaluate((el) => el === document.activeElement)) throw new Error(`${label}: Escape does not put the focus back on «تعديل»`);
-  // A rent the database refuses (not above 0) is said beside the field, and what was typed stays.
+  // An amount not above 0 is said once, by the field, and nothing is sent; changing it takes the message away.
   await edit.click();
-  await input.fill('0');
-  await input.press('Enter');
-  const alert = page.locator('section[aria-labelledby="pm-unit-lease"] .pm-props__asking--editing [role="alert"]');
-  await alert.waitFor({ state: 'visible' });
-  if (!(await alert.textContent())?.includes(W('اكتب إيجاراً سنوياً موجباً', 'Write a positive yearly rent', lang))) throw new Error(`${label}: the refusal of 0 is not in the person's words: ${await alert.textContent()}`);
-  if (await input.inputValue() !== '0') throw new Error(`${label}: the refused value was not kept`);
+  const before = await sentCount();
+  for (const bad of ['0', '-5', 'abc']) {
+    await input.fill(bad);
+    await input.press('Enter');
+    const words = (await editing.textContent()) ?? '';
+    if (!words.includes(W('أكبر من صفر', 'above 0', lang))) throw new Error(`${label}: «${bad}» is not refused beside the field in the person's words`);
+    if (words.includes(W('غير سالب', 'non-negative', lang))) throw new Error(`${label}: «${bad}» shows two contradicting messages`);
+    if (await input.inputValue() !== bad) throw new Error(`${label}: the refused value was not kept`);
+  }
+  if (await sentCount() !== before) throw new Error(`${label}: a refused amount was sent to the database`);
   // Saved at the version read, with halalas; «تم الحفظ» on «تعديل» (P5.1); the history says from → to in money.
   await input.fill('64500.5');
+  if ((await editing.textContent())?.includes(W('أكبر من صفر', 'above 0', lang))) throw new Error(`${label}: the message stays after the amount is fixed`);
   await input.press('Enter');
   await line().locator('[data-result="saved"]').waitFor({ state: 'visible' });
   if (!(await line().textContent())?.includes(money('64,500.5'))) throw new Error(`${label}: the saved rent is not shown`);
@@ -464,21 +476,41 @@ async function checkAskingRent(page, origin, width, lang) {
   await line().getByRole('button', { name: editName, exact: true }).click();
   await input.fill('65000');
   await input.press('Enter');
+  const alert = editing.locator('.pm-props__error[role="alert"]');
   await alert.waitFor({ state: 'visible' });
   if (!(await alert.textContent())?.includes(money('70,000'))) throw new Error(`${label}: the stale refusal does not name the rent saved now: ${await alert.textContent()}`);
   if (await input.inputValue() !== '65,000') throw new Error(`${label}: the stale refusal lost what was typed`);
   await input.press('Enter');
   await line().locator('[data-result="saved"]').waitFor({ state: 'visible' });
   if (!(await line().textContent())?.includes(money('65,000'))) throw new Error(`${label}: the second save after a stale refusal did not go through`);
-  // A unit with a lease shows its asking rent too (the next lease's starting rent).
-  await open(page, origin, width, `unit=u2${en}`);
-  await line().getByRole('button', { name: setName, exact: true }).waitFor({ state: 'visible' });
+  // Another failure: the shared banner with «إعادة المحاولة», what was typed kept.
+  await open(page, origin, width, `unit=u4&save=fail${en}`);
+  await line().getByRole('button', { name: editName, exact: true }).click();
+  await input.fill('63000');
+  await input.press('Enter');
+  const banner = editing.locator('.standard-failure-banner');
+  await banner.waitFor({ state: 'visible' });
+  if (!await banner.getByRole('button', { name: W('إعادة المحاولة', 'Try again', lang) }).count()) throw new Error(`${label}: the failure banner has no «إعادة المحاولة»`);
+  if (await input.inputValue() !== '63,000') throw new Error(`${label}: a failed save lost what was typed`);
+  // Beside a running lease it is the next lease's, and one set before that lease started says the next lease starts from its rent.
+  await open(page, origin, width, `unit=u1${en}`);
+  await line().waitFor({ state: 'visible' });
+  const u1 = (await line().textContent()) ?? '';
+  if (!u1.includes(W('الإيجار المطلوب للعقد القادم', 'Asking rent for the next lease', lang))) throw new Error(`${label}: beside a lease the asking rent is not named for the next lease`);
+  if (!u1.includes(W('حُدّد قبل بدء آخر عقد', 'Set before the latest lease started', lang))) throw new Error(`${label}: an asking rent older than the latest lease does not say so`);
+  await open(page, origin, width, `unit=u4${en}`);
+  await line().waitFor({ state: 'visible' });
+  if ((await line().textContent())?.includes(W('حُدّد قبل بدء آخر عقد', 'Set before the latest lease started', lang))) throw new Error(`${label}: a current asking rent says it is out of date`);
+  // The key alone opens it: no lease keys (no lease card), the line and «تعديل» are there.
+  await open(page, origin, width, `unit=u4&tenancy=off${en}`);
+  await line().getByRole('button', { name: editName, exact: true }).waitFor({ state: 'visible' });
+  if (await page.locator('section[aria-labelledby="pm-unit-lease"]').count()) throw new Error(`${label}: tenancy off still draws the lease card`);
   // A reader without pm.properties.asking_rent_manage sees the rent and no edit.
   await open(page, origin, width, `unit=u4&access=view${en}`);
   await line().waitFor({ state: 'visible' });
   if (!(await line().textContent())?.includes(money('62,000'))) throw new Error(`${label}: a reader does not see the asking rent`);
   if (await line().getByRole('button').count()) throw new Error(`${label}: the asking rent is editable without its permission`);
-  console.log(`ok ${label}: read, in-place edit, refusal kept, saved with version, history from → to, clear, stale, view-only`);
+  console.log(`ok ${label}: read in the details, in-place edit, one refusal not sent, banner, saved with version, history from → to, clear, stale, older than the lease, key alone, view-only`);
 }
 
 async function checkHiddenAndViewOnly(page, origin, width) {

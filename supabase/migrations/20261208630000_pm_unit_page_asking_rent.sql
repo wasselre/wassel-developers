@@ -3,17 +3,21 @@
 --
 -- * app_pm_unit_page also returns asking_rent and asking_rent_set_at (the unit's own, for whoever may see the unit), and
 --   can.asking_rent: the person holds pm.properties.asking_rent_manage and the unit is active, so the page offers the
---   edit only where app_pm_unit_asking_rent_set would take it. The body of 20261206150000_pm_buildings_first.sql with
---   those three keys; nothing else changes.
+--   edit only where app_pm_unit_asking_rent_set would take it.
+-- * last_starts_on: the start of the unit's latest lease the person may see, the same lease
+--   app_pm_lease_create_options and app_pm_lease_request_prefill read (20261208610000). An asking rent set before that
+--   day is older than that lease's rent, and the lease forms start from the lease's rent then (startingRent.ts), so the
+--   page says so beside it instead of showing a figure the next lease will not use (BW-2). The date only, no amount.
+-- The body of 20261206150000_pm_buildings_first.sql with those four keys; nothing else changes.
 --
--- Additive and backward compatible: one read returns three more keys. No company data. Needs 20261208610000 first.
+-- Additive and backward compatible: one read returns four more keys. No company data. Needs 20261208610000 first.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL check_function_bodies = off;
 
 CREATE OR REPLACE FUNCTION public.app_pm_unit_page(p_id uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-DECLARE u public.app_pm_units; l public.app_pm_leases; money boolean; repairs boolean; open_lease boolean;
+DECLARE u public.app_pm_units; l public.app_pm_leases; money boolean; repairs boolean; open_lease boolean; last_start date;
 BEGIN
   PERFORM app_private.pm_require('pm.properties.view');
   SELECT * INTO u FROM public.app_pm_units WHERE id = p_id AND workspace_id = app_private.pm_ws();
@@ -22,6 +26,10 @@ BEGIN
   END IF;
   money := app_private.pm_bf_money(); repairs := app_private.pm_bf_repairs();
   l := app_private.pm_bf_current_lease(u.id);
+  -- The same latest lease the lease forms read (a lease version always has a rent).
+  SELECT x.starts_on INTO last_start FROM public.app_pm_leases x JOIN public.app_pm_lease_versions v ON v.id = x.current_version_id
+   WHERE x.pm_unit_id = u.id AND x.status <> 'cancelled' AND app_private.pm_lease_visible(x)
+   ORDER BY x.starts_on DESC NULLS LAST, x.created_at DESC LIMIT 1;
   open_lease := EXISTS (SELECT 1 FROM public.app_pm_leases x WHERE x.pm_unit_id = u.id AND x.status IN ('draft', 'approved', 'active'));
   RETURN jsonb_build_object(
     'id', u.id, 'version', u.version,
@@ -33,7 +41,7 @@ BEGIN
     'own', jsonb_build_object('label', u.label, 'unit_number', u.unit_number, 'floor', u.floor, 'area', u.area,
       'bedrooms', u.bedrooms, 'unit_type', u.unit_type, 'inventory', u.inventory_unit_id IS NOT NULL, 'building_id', u.building_id),
     -- The yearly rent the office asks while the unit is vacant: the starting rent of its next lease (20261208610000).
-    'asking_rent', u.asking_rent, 'asking_rent_set_at', u.asking_rent_set_at,
+    'asking_rent', u.asking_rent, 'asking_rent_set_at', u.asking_rent_set_at, 'last_starts_on', last_start,
     'lease', app_private.pm_bf_lease_json(l),
     -- A lease still being drafted, so the page can say why the unit is not free for another (BW-R1-08).
     'pending_lease', CASE WHEN l.id IS NULL AND app_private.pm_bf_tenancy() THEN

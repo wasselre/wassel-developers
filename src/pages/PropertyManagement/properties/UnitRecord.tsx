@@ -9,7 +9,7 @@
  * a link to its page for whoever may open it (app_pm_unit_page). A vacant unit with no lease offers «إنشاء عقد لهذه
  * الوحدة», Leasing's own request form behind its own permission.
  */
-import { useContext, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { History, UserCheck, Users } from 'lucide-react';
 import { Button } from '@/components/ui/standard/Button';
@@ -33,6 +33,7 @@ import { ScreenState, type ScreenStatus } from '@/components/ui/standard/States'
 import { openKeepingPlace, useBackWithState } from '@/components/ui/standard/useBackWithState';
 import { money, number } from '@/components/ui/standard/format';
 import { PmMoneyField } from '../PmMoneyField';
+import { leaseMoneyValid } from '../leaseDesign';
 import { PmApiContext, requestKey, type Person, type PropertyMatch, type Row, type SoldBuyer, type UnitDetail, type UnitViewers } from '@/lib/propertyManagement/api';
 import { ALERTS, BLOCKERS, KEYS, READINESS, pmError, storedText, word } from '@/lib/propertyManagement/labels';
 import { riyadhToday, text, useIsAr, useT } from '../parts';
@@ -332,7 +333,7 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
 
           {/* P13.S4.2: two short cards share a row. */}
           <div className="pm-props__pair">
-          {extra?.can.tenancy && <LeaseCard page={extra} access={access} onChanged={done} />}
+          {extra?.can.tenancy && <LeaseCard page={extra} access={access} />}
 
           {extra?.can.repairs && extra.repairs && <Card title={t('الصيانة', 'Repairs')} id="pm-unit-repairs">
             {extra.repairs.open.length === 0 ? <p className="pm-props__quiet">{t('لا طلبات صيانة مفتوحة.', 'No open maintenance requests.')}{extra.repairs.last
@@ -370,6 +371,8 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
           <Card title={t('تفاصيل الوحدة', 'Unit details')} id="pm-unit-details"
             actions={can.manage && next?.key !== 'assign' && <Button tone="secondary" icon={<Users aria-hidden="true" />} aria-haspopup="dialog" onClick={() => setSheet({ kind: 'assign' })}>{t('تغيير المسؤول أو المبنى', 'Change the manager or building')}</Button>}>
             <dl className="pm-props__facts pm-props__facts--two">{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+            {/* Shown once the page's read carries it (20261208630000); before that migration, nothing rather than «لم يُحدَّد» (R-ASK-03). */}
+            {extra && 'asking_rent' in extra && <AskingRent page={extra} onChanged={done} reloadPage={page.reload} />}
           </Card>
 
           <OwnersCard unit={d} offer={next?.kind === 'buyer' ? null : offer} onOwner={() => setSheet({ kind: 'owner' })} onBuyer={() => setSheet({ kind: 'buyer' })} onEnd={(o) => setSheet({ kind: 'end', ownership: o })} hideAdd={next?.key === 'owner'} />
@@ -740,20 +743,25 @@ const CYCLE_WORDS: Record<string, [string, string]> = { monthly: ['تُدفع ش
 /** The unit's current lease: its number, tenant and Ejar number; its term, rent and what is late are the boxes (S1: «لا عقد» when none). */
 /**
  * The unit's asking rent (owner decision #3, 8 Dec 2026): the yearly rent the office asks while the unit is vacant, the
- * starting rent of its next lease. Read by whoever sees the unit; edited in place on this card (owner rule 10, P3.7) by
- * whoever holds pm.properties.asking_rent_manage (can.asking_rent), through app_pm_unit_asking_rent_set at the version
- * read. An empty field clears it. A refusal is said beside the field and what was typed is kept; when someone else
- * changed the unit first, the page reads it again so the next «حفظ» goes to the new version.
+ * starting rent of its next lease. It sits in «تفاصيل الوحدة», so its own key decides who edits it, not the lease keys
+ * (BW-1): whoever sees the unit reads it; whoever holds pm.properties.asking_rent_manage (can.asking_rent) edits it in
+ * place (owner rule 10, P3.7) through app_pm_unit_asking_rent_set at the version read. An empty field clears it; an amount
+ * that is not above 0 is said once beside the field and not sent (BW-3). A refusal keeps what was typed; when someone else
+ * changed the unit first, the page is read again before the message names what is saved now (R-ASK-02). An asking rent
+ * set before the latest lease started is not where the next lease starts (startingRent.ts), and the line says so (BW-2).
  */
-function AskingRent({ page, onChanged }: { page: UnitPage; onChanged: () => Promise<void> }) {
+function AskingRent({ page, onChanged, reloadPage }: { page: UnitPage; onChanged: () => Promise<void>; reloadPage: () => Promise<unknown> }) {
   const t = useT();
   const isAr = useIsAr();
   const pageApi = useContext(BuildingsApiContext);
+  const form = useStandardForm();
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState('');
   const [busy, setBusy] = useState(false);
-  // A refusal said beside the field; 'stale' is worded from the unit as read again, so it names what is saved now.
+  // A refusal of the amount or a stale save is said beside the field ('stale' is worded from the unit as read again, so
+  // it names what is saved now); any other failure is the shared banner with «إعادة المحاولة» (P5.3, UI-AR-3).
   const [error, setError] = useState<string>('');
+  const [failure, setFailure] = useState<{ message: string; attempt: number } | null>(null);
   const [saved, setSaved] = useState(false);
   const key = useRef('');
   const editButton = useRef<HTMLButtonElement>(null);
@@ -764,42 +772,59 @@ function AskingRent({ page, onChanged }: { page: UnitPage; onChanged: () => Prom
     refocus.current = false;
     editButton.current?.focus();
   }, [editing]);
-  const label = t('الإيجار المطلوب (سنوياً)', 'Asking rent (yearly)');
+  // Beside a running lease, it is the next lease's (UI-AR-4).
+  const label = page.lease ? t('الإيجار المطلوب للعقد القادم (سنوياً)', 'Asking rent for the next lease (yearly)') : t('الإيجار المطلوب (سنوياً)', 'Asking rent (yearly)');
   const errorId = useId();
   const current = page.asking_rent != null && page.asking_rent !== '' && Number.isFinite(Number(page.asking_rent)) ? Number(page.asking_rent) : null;
+  // The lease forms start from the latest lease's rent when the asking rent was set before that lease started (BW-2).
+  const lastStart = page.last_starts_on ? String(page.last_starts_on).slice(0, 10) : '';
+  const behind = current !== null && Boolean(lastStart) && Boolean(page.asking_rent_set_at) && String(page.asking_rent_set_at).slice(0, 10) < lastStart;
   const canEdit = page.can.asking_rent === true;
-  const open = () => { setValue(current === null ? '' : String(current)); setError(''); setSaved(false); key.current = requestKey(); setEditing(true); };
-  const close = () => { refocus.current = true; setEditing(false); setError(''); };
-  const save = async (event?: FormEvent) => {
-    event?.preventDefault();
-    if (busy) return;
+  const open = () => { setValue(current === null ? '' : String(current)); setError(''); setFailure(null); setSaved(false); key.current = requestKey(); setEditing(true); };
+  const close = () => { refocus.current = true; setEditing(false); setError(''); setFailure(null); };
+  // A message about what was typed goes as soon as it is changed (UI-AR-2).
+  const change = (next: string) => { setValue(next); setError(''); };
+  const positive = (raw: string) => (raw.trim() !== '' && !leaseMoneyValid(raw, true)
+    ? t('اكتب إيجاراً سنوياً أكبر من صفر، بمنزلتين عشريتين كحد أقصى، أو اتركه فارغاً لإزالته.', 'Write a yearly rent above 0, with at most two decimal places, or leave it empty to remove it.') : undefined);
+  const save = async (): Promise<boolean> => {
+    if (busy) return false;
     setBusy(true); setError('');
     try {
       await pageApi.askingRentSet({ id: page.id, expected_version: page.version, asking_rent: value.trim(), request_key: key.current });
-      refocus.current = true; setEditing(false); setSaved(true);
+      setFailure(null); refocus.current = true; setEditing(false); setSaved(true);
       await onChanged();
+      return true;
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       if (message.startsWith('stale')) {
-        setError('stale');
+        setFailure(null);
         key.current = requestKey();
         await onChanged();
-      } else setError(pmError(e, isAr));
+        await reloadPage();
+        setError('stale');
+      } else if (message.startsWith('asking_rent_invalid')) {
+        setFailure(null); setError(pmError(e, isAr));
+      } else setFailure((f) => ({ message: pmError(e, isAr), attempt: (f?.attempt ?? 0) + 1 }));
+      return false;
     } finally { setBusy(false); }
   };
   if (editing) {
-    return <form className="pm-props__asking pm-props__asking--editing" onSubmit={save} onKeyDown={(e) => { if (e.key === 'Escape' && !busy) { e.stopPropagation(); close(); } }} noValidate>
-      <PmMoneyField label={label} value={value} onChange={setValue} autoFocus disabled={busy}
-        hint={t('اتركه فارغاً لإزالته. يبدأ منه إيجار العقد القادم لهذه الوحدة.', 'Leave it empty to remove it. The next lease of this unit starts from it.')}
-        aria-describedby={error ? errorId : undefined} />
-      {error && <p id={errorId} className="pm-props__error" role="alert">{error !== 'stale' ? error : current === null
-        ? t('غيّر شخص آخر هذه الوحدة قبلك، فقرأناها من جديد، والإيجار المطلوب الآن غير محدد: راجع ما كتبته واضغط «حفظ» مرة أخرى.', 'Someone else changed this unit first, so it was read again; its asking rent is now not set. Check what you typed and press Save again.')
-        : t(`غيّر شخص آخر هذه الوحدة قبلك، فقرأناها من جديد، والإيجار المطلوب الآن ${money(current, 'ar')}: راجع ما كتبته واضغط «حفظ» مرة أخرى.`, `Someone else changed this unit first, so it was read again; its asking rent is now ${money(current, 'en')}. Check what you typed and press Save again.`)}</p>}
-      <div className="pm-props__buttons">
-        <Button type="submit" busy={busy}>{t('حفظ', 'Save')}</Button>
-        <Button type="button" tone="secondary" disabled={busy} onClick={close}>{t('إلغاء', 'Cancel')}</Button>
-      </div>
-    </form>;
+    return <div className="pm-props__asking pm-props__asking--editing" onKeyDown={(e) => { if (e.key === 'Escape' && !busy) { e.stopPropagation(); close(); } }}>
+      {failure && <FailureBanner message={failure.message} attempt={failure.attempt}
+        onRetry={async () => { if (!await save()) throw new Error(failure.message); }} onClose={() => setFailure(null)} />}
+      <StandardForm form={form} className="pm-props__asking-form" onSubmit={() => { void save(); }}>
+        <PmMoneyField label={label} value={value} onChange={change} autoFocus disabled={busy} validate={positive}
+          hint={t('اتركه فارغاً لإزالته. يبدأ منه إيجار العقد القادم لهذه الوحدة.', 'Leave it empty to remove it. The next lease of this unit starts from it.')}
+          aria-describedby={error ? errorId : undefined} />
+        {error && <p id={errorId} className="pm-props__error" role="alert">{error !== 'stale' ? error : current === null
+          ? t('غيّر شخص آخر هذه الوحدة قبلك، فقرأناها من جديد، والإيجار المطلوب الآن غير محدد: راجع ما كتبته واضغط «حفظ» مرة أخرى.', 'Someone else changed this unit first, so it was read again; its asking rent is now not set. Check what you typed and press Save again.')
+          : t(`غيّر شخص آخر هذه الوحدة قبلك، فقرأناها من جديد، والإيجار المطلوب الآن ${money(current, 'ar')}: راجع ما كتبته واضغط «حفظ» مرة أخرى.`, `Someone else changed this unit first, so it was read again; its asking rent is now ${money(current, 'en')}. Check what you typed and press Save again.`)}</p>}
+        <div className="pm-props__buttons">
+          <Button type="submit" busy={busy}>{t('حفظ', 'Save')}</Button>
+          <Button type="button" tone="secondary" disabled={busy} onClick={close}>{t('إلغاء', 'Cancel')}</Button>
+        </div>
+      </StandardForm>
+    </div>;
   }
   return <div className="pm-props__asking">
     <dl className="pm-props__facts"><div><dt>{label}</dt><dd>
@@ -808,10 +833,13 @@ function AskingRent({ page, onChanged }: { page: UnitPage; onChanged: () => Prom
     </dd></div></dl>
     {canEdit && <Button ref={editButton} tone="secondary" result={saved ? 'saved' : undefined} onResultEnd={() => setSaved(false)}
       aria-label={current === null ? t('تحديد الإيجار المطلوب', 'Set the asking rent') : t('تعديل الإيجار المطلوب', 'Edit the asking rent')} onClick={open}>{current === null ? t('تحديد', 'Set') : t('تعديل', 'Edit')}</Button>}
+    {behind && <p className="pm-props__quiet pm-props__asking-behind">{t(
+      `حُدّد قبل بدء آخر عقد (${shortDay(lastStart, true)})، فالعقد القادم يبدأ من إيجار ذلك العقد ما لم تحدّده من جديد.`,
+      `Set before the latest lease started (${shortDay(lastStart, false)}), so the next lease starts from that lease's rent unless you set it again.`)}</p>}
   </div>;
 }
 
-function LeaseCard({ page, access, onChanged }: { page: UnitPage; access: ReturnType<typeof useRecordAccess>; onChanged: () => Promise<void> }) {
+function LeaseCard({ page, access }: { page: UnitPage; access: ReturnType<typeof useRecordAccess> }) {
   const t = useT();
   const openRecord = useOpenRecord();
   // «إنشاء عقد لهذه الوحدة» (owner, 6 Dec): the one-step lease creation for whoever holds pm.leasing.create_lease, else
@@ -828,7 +856,6 @@ function LeaseCard({ page, access, onChanged }: { page: UnitPage; access: Return
       <p className="pm-props__quiet">{t('لا عقد على هذه الوحدة.', 'No lease on this unit.')}</p>
       {page.pending_lease && <p>{t('عقد قيد الإعداد: ', 'A lease is being prepared: ')}
         <RecordLink href={pmLinks.lease(page.pending_lease.id)} allowed={access.lease}><Num>{page.pending_lease.number ?? t('مسودة', 'draft')}</Num></RecordLink></p>}
-      <AskingRent page={page} onChanged={onChanged} />
     </Card>;
   }
   const facts: Array<[string, ReactNode]> = [
@@ -839,6 +866,5 @@ function LeaseCard({ page, access, onChanged }: { page: UnitPage; access: Return
   ];
   return <Card title={t('العقد الحالي', 'Current lease')} id="pm-unit-lease">
     <dl className="pm-props__facts pm-props__facts--two">{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
-    <AskingRent page={page} onChanged={onChanged} />
   </Card>;
 }

@@ -193,6 +193,14 @@ await check('an archived unit is not offered the edit', async () => {
   finally { await db.query(`update app_pm_units set status = 'active' where id = $1`, [S.u2]); }
 });
 
+await check('last_starts_on is the start of the latest lease the lease forms read, so the page can tell an asking rent older than it', async () => {
+  const page = await call(U.boss, 'app_pm_unit_page', S.u1);
+  assert.equal(String(page.last_starts_on).slice(0, 10), '2025-01-01', 'u1\'s ended lease');
+  const options = await call(U.boss, 'app_pm_lease_create_options', null, S.u1, false);
+  assert.equal(String(options.unit.last_starts_on).slice(0, 10), String(page.last_starts_on).slice(0, 10), 'the same lease as the create form');
+  assert.equal((await call(U.boss, 'app_pm_unit_page', S.u2)).last_starts_on, null, 'no lease, no date');
+});
+
 await check('the page keeps every key it had', async () => {
   const page = await call(U.boss, 'app_pm_unit_page', S.u1);
   for (const k of ['id', 'version', 'label', 'building', 'own', 'lease', 'pending_lease', 'payments', 'repairs', 'can']) assert.ok(k in page, k);

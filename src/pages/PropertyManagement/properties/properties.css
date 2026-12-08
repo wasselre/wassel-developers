@@ -743,6 +743,7 @@
 
 .pm-props__asking .pm-props__facts {
   flex: 1 1 180px;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .pm-props__asking--editing {
@@ -755,4 +756,14 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--standard-space-8);
+}
+
+.pm-props__asking-form {
+  display: grid;
+  gap: var(--standard-space-8);
+}
+
+.pm-props__asking-behind {
+  flex: 1 1 100%;
+  margin: 0;
 }

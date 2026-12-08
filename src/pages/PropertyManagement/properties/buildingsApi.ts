@@ -110,6 +110,8 @@ export interface UnitPage {
    *  (app_pm_unit_page, 20261208630000). */
   asking_rent?: number | string | null;
   asking_rent_set_at?: string | null;
+  /** The start of the unit's latest lease the person may see (the one the lease forms compare the asking rent with). */
+  last_starts_on?: string | null;
   lease: LeaseBrief | null;
   /** A lease still being drafted on the unit, when there is no current one. */
   pending_lease: { id: string; number: string | null; status: string } | null;

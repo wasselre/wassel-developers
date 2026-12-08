@@ -39,7 +39,31 @@ const DANGER = [
   /share|invite|send to/i, /new (chat|group|broadcast|community)/i, /archive|mute|disappearing/i,
 ];
 
-const masked = (text) => String(text ?? '').replace(/\d[\d\s-]{2,}\d/g, (run) => (run.replace(/\D/g, '').length >= 4 ? '#' : run)).slice(0, 80);
+/**
+ * What the model may read of a label. Applied to every text and description before it leaves, in this order:
+ *   1. e-mail addresses → [email];
+ *   2. an 8-character code with or without a dash (WhatsApp's pairing code, e.g. ABCD-1234 or ABCDEFGH) → #;
+ *   3. any word that contains a digit (a phone number in any spacing, the 6-digit SMS code, the PIN, a time) → #;
+ *   4. cut to 80 characters.
+ * A label with no letters left after this says nothing and is dropped by the callers.
+ */
+export function masked(text) {
+  return String(text ?? '')
+    .replace(/[^\s@]+@[^\s@]+\.[^\s@]+/g, '[email]')
+    .replace(/(?<![A-Za-z0-9])[A-Za-z0-9]{4}-?[A-Za-z0-9]{4}(?![A-Za-z0-9])/g, (word) => (/[0-9]/.test(word) || /^[A-Z]{4}-?[A-Z]{4}$/.test(word) ? '#' : word))
+    .replace(/[^\s]*\d[^\s]*/g, '#')
+    .replace(/#(\s*#)+/g, '#')
+    .slice(0, 80);
+}
+
+/**
+ * Nodes that belong to a list of chats, contacts, calls or messages: their texts are customers' names and messages,
+ * so they are never sent, not even masked. Matched on WhatsApp's own resource ids for those rows.
+ */
+const PRIVATE_ROW = /conversation|contact|message|msg|chat_?row|status_row|call_?row|participant|name_in|push_name|snippet|preview|mention/i;
+export const isPrivateRow = (node) => PRIVATE_ROW.test(String(node?.resourceId ?? ''));
+/** At most this many lines of screen text go to the model. */
+export const MAX_TEXT_LINES = 40;
 
 /** Whether a node is on the danger list (never tapped). */
 export function isDangerous(node) {
@@ -67,7 +91,7 @@ export function fingerprint(nodes) {
 /** The controls the model may choose from: clickable, labelled, not dangerous. Index = position in this list. */
 export function candidates(nodes) {
   return (Array.isArray(nodes) ? nodes : [])
-    .filter((node) => node && node.clickable !== false && (node.text || node.contentDesc || node.resourceId) && !isDangerous(node));
+    .filter((node) => node && node.clickable !== false && (node.text || node.contentDesc || node.resourceId) && !isDangerous(node) && !isPrivateRow(node));
 }
 
 /** The selector a tap uses: the node's own resource id plus text or description, exactly as screens.mjs matches. */
@@ -107,9 +131,11 @@ export function describeScreen({ step, nodes, choices, previous = [] }) {
   const lines = [`Goal: ${STEP_GOALS[step] ?? step}`];
   if (previous.length) lines.push(`Screens just before this one: ${previous.slice(-4).join(' → ')}`);
   lines.push('', 'Visible text on the screen:');
+  let shown = 0;
   for (const node of nodes) {
+    if (isPrivateRow(node) || shown >= MAX_TEXT_LINES) continue;
     const label = masked(node.text || node.contentDesc);
-    if (label) lines.push(`- ${label}`);
+    if (/[A-Za-z؀-ۿ]/.test(label)) { lines.push(`- ${label}`); shown += 1; }
   }
   lines.push('', 'Controls you may tap (number: label [id]):');
   choices.forEach((node, index) => {
@@ -223,7 +249,7 @@ export function createScreenHelper({ store = null, client = null, model = DEFAUL
       decisions += 1;
       const answer = await askModel({ client, model, step, nodes, choices, previous });
       log('screen helper', { step, fingerprint: print, source: 'model', action: answer.action, reason: answer.reason });
-      const sample = nodes.map((node) => masked(node.text || node.contentDesc)).filter(Boolean).slice(0, 12);
+      const sample = nodes.filter((node) => !isPrivateRow(node)).map((node) => masked(node.text || node.contentDesc)).filter(Boolean).slice(0, 12);
       if (answer.action === 'tap') {
         const node = Number.isInteger(answer.target) ? choices[answer.target] : undefined;
         if (!node) return { action: 'hand_over', reason: 'model_target_invalid' };

@@ -5,6 +5,8 @@
 -- month (of the due or of its posting) is kept. A kept due with money on it is flagged for refund review
 -- (refund_review_at) and the lease's history says how much, so the office decides what to refund; nothing is refunded
 -- automatically. Done by a trigger on the lease's status, so every path that cancels a lease applies it.
+-- It never deletes a row, touches only dues of cancelled leases, logs each due it cancels or flags (source 'system', with
+-- the reason), and is idempotent: a due already cancelled or flagged is left as it is and a second run records nothing.
 -- Also applies it once to leases already cancelled. Adds one nullable column; backward compatible; no permission is added
 -- (the cancel action's own pm.leases.approve still decides who may cancel).
 BEGIN;
@@ -15,7 +17,7 @@ ALTER TABLE public.app_pm_dues ADD COLUMN IF NOT EXISTS refund_review_at timesta
 
 CREATE FUNCTION app_private.pm_lease_cancel_dues(p_lease uuid, p_reason text) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-DECLARE l public.app_pm_leases; d record; n integer := 0; kept integer := 0; paid numeric := 0; why text;
+DECLARE l public.app_pm_leases; d record; n integer := 0; kept integer := 0; flagged integer := 0; paid numeric := 0; why text;
 BEGIN
   SELECT * INTO l FROM public.app_pm_leases WHERE id = p_lease;
   IF l.id IS NULL OR l.status <> 'cancelled' THEN RETURN jsonb_build_object('cancelled', 0, 'kept', 0, 'paid', 0); END IF;
@@ -29,6 +31,9 @@ BEGIN
       FOR UPDATE LOOP
     IF d.posted_journal_id IS NOT NULL THEN PERFORM app_private.pm_reverse(d.posted_journal_id, greatest(app_private.pm_today(), d.due_on), 'Lease cancelled'); END IF;
     UPDATE public.app_pm_dues SET cancelled_at = now(), cancel_reason = why WHERE id = d.id;
+    -- Each due the system changes says so in the history, with why (coordinator, 8 Dec 2026).
+    PERFORM app_private.pm_log('due', d.id, 'due_cancelled', l.pm_unit_id, jsonb_build_object('lease_id', l.id, 'kind', d.kind,
+      'amount', d.amount, 'reversed_journal_id', d.posted_journal_id), why, 'system');
     n := n + 1;
   END LOOP;
   -- What stays: dues with money on them go to refund review; the others (a dispute or a closed month) wait for the office.
@@ -36,12 +41,18 @@ BEGIN
     kept := kept + 1;
     IF d.allocated > 0 THEN
       paid := paid + d.allocated;
-      IF d.refund_review_at IS NULL THEN UPDATE public.app_pm_dues SET refund_review_at = now() WHERE id = d.id; END IF;
+      IF d.refund_review_at IS NULL THEN
+        UPDATE public.app_pm_dues SET refund_review_at = now() WHERE id = d.id;
+        PERFORM app_private.pm_log('due', d.id, 'due_refund_review', l.pm_unit_id, jsonb_build_object('lease_id', l.id, 'kind', d.kind,
+          'amount', d.amount, 'paid', d.allocated), 'Lease cancelled with money paid on this due; the office decides the refund', 'system');
+        flagged := flagged + 1;
+      END IF;
     END IF;
   END LOOP;
-  IF n > 0 OR kept > 0 THEN
+  -- Only when this run changed something, so running it again records nothing (idempotent).
+  IF n > 0 OR flagged > 0 THEN
     PERFORM app_private.pm_log('lease', l.id, 'lease_cancelled_dues', l.pm_unit_id,
-      jsonb_build_object('cancelled', n, 'kept', kept, 'refund_review', paid));
+      jsonb_build_object('cancelled', n, 'kept', kept, 'refund_review', paid), why, 'system');
   END IF;
   RETURN jsonb_build_object('cancelled', n, 'kept', kept, 'paid', paid);
 END $$;

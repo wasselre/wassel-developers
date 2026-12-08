@@ -428,7 +428,7 @@ async function checkPeople(page, origin, width, lang) {
       if (!(await page.locator('body').textContent()).includes(text)) throw new Error(`${label}: English is missing «${text}»`);
     }
     // The explanation moved from the line under the title to the header's ⓘ (P13.S7.1); it is checked there.
-    await expectHeaderHelp(page, label, 'One record per employee.');
+    await expectHeaderHelp(page, label, 'One record per employee. A record never creates a sign-in, and linking one grants nothing.');
     console.log(`ok ${label}: English, LTR, ${basics}`);
     return;
   }

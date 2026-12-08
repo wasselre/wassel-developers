@@ -528,15 +528,24 @@ async function checkCreate(page, origin, width, lang) {
 async function checkAskingRent(page, origin, width, lang) {
   const t = words(lang), label = `pm-lease-asking-${width}-${lang}`;
   const main = () => page.locator('button[data-tone="main"]:visible');
-  const hint = t('The unit’s asking rent; you can change it.', 'من الإيجار المطلوب للوحدة؛ يمكنك تغييره.');
+  // The asking rent's source, with the latest lease's rent beside it (BW-1): 130,000 asked, 120,000 last; 95,000 and 90,000.
+  const hintFor = (last) => new RegExp(t(`^From the unit’s asking rent; latest lease SAR ${last}; you can change it\\.$`, `^من الإيجار المطلوب للوحدة؛ إيجار آخر عقد .*${last}.*؛ يمكنك تغييره\\.$`));
   await open(page, origin, width, `view=create&unit=u9&lang=${lang}`);
   await ready(page);
   await page.locator('[data-picker-trigger]:visible').first().click();
   await page.getByRole('combobox').fill('SY');
   await page.getByRole('option', { name: /مستأجر تجريبي SYNTHETIC/ }).click();
   await main().click();
-  await page.getByText(hint).first().waitFor({ state: 'visible', timeout: 5000 });
+  await page.getByText(hintFor('120,000')).first().waitFor({ state: 'visible', timeout: 5000 });
   await checkBasics(page, `${label}-create`, width, 1);
+  // Typed one key at a time, a five-digit amount stays one number (UI-ASK-2), and the form keeps working.
+  const rent = page.getByRole('textbox', { name: t('Yearly rent', 'الإيجار السنوي') });
+  await rent.fill('');
+  await rent.pressSequentially('131000');
+  if (await rent.inputValue() !== '131,000') throw new Error(`${label}: typed key by key the rent reads ${await rent.inputValue()}`);
+  await rent.fill('');
+  await rent.pressSequentially('130000');
+  await page.getByText(hintFor('120,000')).first().waitFor({ state: 'visible', timeout: 5000 });
   await main().click();
   await main().click();
   await page.waitForFunction(() => window.pmLeaseCalls.some((c) => c.name === 'openLease'), null, { timeout: 5000 });
@@ -545,7 +554,7 @@ async function checkAskingRent(page, origin, width, lang) {
   // The request from a vacant unit asks for the rent in its first step, beside the unit.
   await open(page, origin, width, `view=vacant&unit=u2&asking=1&lang=${lang}`);
   await ready(page);
-  await page.getByText(hint).first().waitFor({ state: 'visible', timeout: 5000 });
+  await page.getByText(hintFor('90,000')).first().waitFor({ state: 'visible', timeout: 5000 });
   await checkBasics(page, `${label}-vacant`, width, 1);
   await main().click();
   await page.locator('.standard-search-picker__trigger, button:has-text("' + t('Search with at least two characters', 'ابحث بحرفين على الأقل') + '")').first().click();

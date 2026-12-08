@@ -57,6 +57,8 @@ export interface MoveOutDraft {
   outcome: string;
   propose: boolean;
   extras: MoveOutExtra[];
+  /** The reason is still the one the task wrote for a lease that ends on its last day (BW-MO-9); typing keeps it. */
+  reasonAuto?: boolean;
   prefilled: boolean;
   /** What app_pm_move_out answered, with the steps it was sent (for the outcome lines). */
   receipt: Row | null;
@@ -71,6 +73,9 @@ export const OUTCOME_WORDS: Record<string, Words> = {
 };
 
 const ENDED = ['ended', 'terminated'];
+/** The reason written for a lease that ends on its last day; the person may change it (BW-MO-9). */
+export const END_REASON: Words = ['انتهت مدة العقد', 'The lease term ended'];
+export type RunStep = 'end' | 'keys' | 'inspection';
 const lease = (o: Row) => (o.lease ?? {}) as Row;
 const can = (o: Row) => (o.can ?? {}) as Record<string, boolean>;
 const deposit = (o: Row) => (o.deposit ?? {}) as Row;
@@ -78,9 +83,13 @@ export const moveOutItems = (o: Row) => ((o.items ?? []) as MoveOutItem[]).filte
 export const itemLabel = (it: MoveOutItem | undefined, isAr: boolean, key = '') => (it ? (isAr ? it.label_ar : it.label_en) || it.label_ar : key);
 const damaged = (condition: string) => condition === 'damaged' || condition === 'missing';
 
-/** Whether the lease page offers «تسليم الوحدة»: the lease runs, or it ended and the keys or the move-out inspection are still open. */
+/**
+ * Whether the lease page offers «تسليم الوحدة»: the tenant moved in, and the lease runs, or it ended and the keys or the
+ * move-out inspection are still open. A lease nobody moved into is cancelled or terminated instead (BW-MO-1).
+ */
 export function moveOutOpen(row: Row): boolean {
   const status = String(row.status ?? '');
+  if (!row.moved_in_at) return false;
   if (status === 'approved' || status === 'active') return true;
   if (!ENDED.includes(status)) return false;
   if (!row.moved_out_at) return true;
@@ -93,15 +102,52 @@ export function depositOffered(o: Row): boolean {
   return !!d.money_on && held !== null && held > 0n && !d.settlement && !!can(o).deposit;
 }
 
-/** Each step still to do, in order, then the review. A step already done is not in this list. */
-export function moveOutSteps(o: Row): MoveOutStep[] {
-  const l = lease(o), inspection = o.inspection as Row | null, steps: MoveOutStep[] = [];
+/** The steps that run in order and are not done yet: end, keys, inspection. */
+export function remainingSteps(o: Row): RunStep[] {
+  const l = lease(o), inspection = o.inspection as Row | null, steps: RunStep[] = [];
   if (['approved', 'active'].includes(String(l.status))) steps.push('end');
   if (!l.moved_out_at) steps.push('keys');
   if (!inspection || inspection.status !== 'completed') steps.push('inspection');
-  if (depositOffered(o)) steps.push('deposit');
-  steps.push('review');
   return steps;
+}
+
+/**
+ * What this person does in the task (BW-MO-3): the remaining steps they hold, in order, up to the first they cannot do.
+ * With such a step left, the task is a partial save (no deposit and no review: the save stops at that step and the
+ * next person opens the same task); otherwise every remaining step, the deposit when offered, and the review.
+ */
+export function moveOutPlan(o: Row): { steps: MoveOutStep[]; blocked: RunStep | null } {
+  const remaining = remainingSteps(o), blocked = remaining.find((s) => stepBlocked(o, s)) ?? null;
+  if (blocked) return { steps: remaining.slice(0, remaining.indexOf(blocked)), blocked };
+  return { steps: [...remaining, ...(depositOffered(o) ? (['deposit'] as MoveOutStep[]) : []), 'review'], blocked: null };
+}
+
+/** The task's steps for this person; see moveOutPlan. */
+export const moveOutSteps = (o: Row): MoveOutStep[] => moveOutPlan(o).steps;
+
+/** «الباقي: …»: who finishes the step this person cannot do (one line, P13.S7.4). */
+export const REMAINING: Record<RunStep, Words> = {
+  end: ['الباقي: إنهاء العقد وما بعده، لصاحب صلاحية «اعتماد العقود».', 'Still to do: ending the lease and what follows, by someone with the “Approve leases” permission.'],
+  keys: ['الباقي: استلام المفاتيح وما بعده، لصاحب صلاحية «إدارة التأجير».', 'Still to do: taking the keys back and what follows, by someone with the “Manage leasing” permission.'],
+  inspection: ['الباقي: فحص التسليم وما بعده، لصاحب صلاحية «إدارة الفحوصات».', 'Still to do: the move-out inspection and what follows, by someone with the “Manage inspections” permission.'],
+};
+
+/** The line for a step left to someone else: the template rule when the checklist is missing, else who holds the key. */
+export function remainingWords(o: Row | null, step: RunStep): Words {
+  if (step === 'inspection' && o?.template_missing && can(o).inspect)
+    return ['الباقي: فحص التسليم، بعد أن يضيف مسؤول الإعدادات قائمة فحص التسليم.', 'Still to do: the move-out inspection, once a settings administrator adds the move-out checklist.'];
+  return REMAINING[step];
+}
+
+/**
+ * The lease page's greyed «تسليم الوحدة» (BW-MO-3): the first step still open is one this person cannot do. Read from the
+ * lease row and the person's keys, as the stages box does.
+ */
+export function moveOutWaitsFor(row: Row, holds: { end: boolean; keys: boolean; inspect: boolean }): Words | undefined {
+  const status = String(row.status ?? '');
+  if (['approved', 'active'].includes(status)) return holds.end ? undefined : REMAINING.end;
+  if (!row.moved_out_at) return holds.keys ? undefined : REMAINING.keys;
+  return holds.inspect ? undefined : REMAINING.inspection;
 }
 
 /** The steps already done before this task opened, for the one «تم مسبقاً» line. */
@@ -126,7 +172,11 @@ export function suggestedOutcome(entries: Record<string, MoveOutEntry>): 'ready'
   return Object.values(entries).some((e) => e.repair && damaged(e.condition)) ? 'repair' : 'ready';
 }
 
-export const chosenOutcome = (d: Pick<MoveOutDraft, 'outcome' | 'entries'>) => d.outcome || suggestedOutcome(d.entries);
+/** While an item goes to maintenance the unit needs repair, fixed (BW-MO-4); otherwise the choice, else the suggestion. */
+export const chosenOutcome = (d: Pick<MoveOutDraft, 'outcome' | 'entries'>) =>
+  suggestedOutcome(d.entries) === 'repair' ? 'repair' : d.outcome || 'ready';
+export const outcomeFixed = (d: Pick<MoveOutDraft, 'entries'>) => suggestedOutcome(d.entries) === 'repair';
+export const canRepair = (o: Row) => !!can(o).repair;
 
 export function blankEntry(): MoveOutEntry {
   return { condition: '', note: '', reading: '', repair: false, title: '', category: '', deduct: '', photo: null };
@@ -140,6 +190,12 @@ export function prefillEntries(o: Row): Record<string, MoveOutEntry> {
     out[it.key] = { ...blankEntry(), condition: String(r.condition ?? ''), note: String(r.note ?? ''), reading: String(r.reading ?? '') };
   }
   return out;
+}
+
+/** The damaged or missing items: from this task's entries, or from the completed inspection's results (RV-MO-4). */
+export function damagedItems(o: Row, entries: Record<string, MoveOutEntry>): MoveOutItem[] {
+  const inspection = o.inspection as Row | null, completed = inspection?.status === 'completed', results = (inspection?.results ?? {}) as Record<string, Row>;
+  return moveOutItems(o).filter((it) => damaged(completed ? String(results[it.key]?.condition ?? '') : entries[it.key]?.condition ?? ''));
 }
 
 /** Photo file ids on file for each item: an open inspection's, plus the one taken in this task. */
@@ -174,25 +230,30 @@ export interface Deduction {
 
 /** The deductions: one per damaged or missing item with an amount, then the rows added on the deposit step. */
 export function moveOutDeductions(o: Row, d: Pick<MoveOutDraft, 'entries' | 'extras'>, isAr: boolean): Deduction[] {
-  const photos = itemPhotos(o, d.entries), list: Deduction[] = [];
-  for (const it of moveOutItems(o)) {
+  const photos = itemPhotos(o, d.entries), list: Deduction[] = [], completed = (o.inspection as Row | null)?.status === 'completed';
+  for (const it of damagedItems(o, d.entries)) {
     const e = d.entries[it.key];
-    if (!e || !damaged(e.condition) || !e.deduct.trim()) continue;
-    list.push({ reason: itemLabel(it, isAr), amount: e.deduct.trim().replace(/,/g, ''), evidence: photos[it.key] ?? [], item_key: it.key, repair: e.repair });
+    if (!e || !e.deduct.trim()) continue;
+    list.push({ reason: itemLabel(it, isAr), amount: e.deduct.trim().replace(/,/g, ''), evidence: photos[it.key] ?? [], item_key: it.key,
+      ...(completed ? {} : { repair: e.repair && canRepair(o) }) });
   }
   for (const x of d.extras) list.push({ reason: x.reason.trim(), amount: x.amount.trim().replace(/,/g, ''), evidence: x.file ? [x.file.id] : [] });
   return list;
 }
 
-/** Held, the total kept and the refund, in halalas; `total` is null while an amount is not a valid positive one. */
+/**
+ * Held, the total kept and the refund, in halalas, from the complete rows only: a row still being typed never blanks the
+ * figures (UI-MO-6); `incomplete` counts the rows left out.
+ */
 export function depositSums(held: unknown, deductions: Deduction[]) {
   const h = pmScaled(String(held ?? ''), 2) ?? 0n;
-  let total: bigint | null = 0n;
+  let total = 0n, incomplete = 0;
   for (const x of deductions) {
     const v = halalas(x.amount);
-    total = v === null || total === null ? null : total + v;
+    if (v === null || !x.reason.trim()) incomplete += 1;
+    else total += v;
   }
-  return { held: h, total, refund: total === null ? null : h - total, over: total !== null && total > h };
+  return { held: h, total, refund: h - total, over: total > h, incomplete };
 }
 
 /** Halalas back to riyals for display. */
@@ -209,10 +270,11 @@ export function inspectionGaps(o: Row, entries: Record<string, MoveOutEntry>, de
     const na = e.condition === 'not_applicable';
     if (it.reading && !na && !e.reading.trim()) gaps.push({ item: it.key, need: 'reading' });
     if (it.photo_required && !na && !(photos[it.key] ?? []).length) gaps.push({ item: it.key, need: 'photo' });
-    if (damaged(e.condition) && e.repair && !e.title.trim()) gaps.push({ item: it.key, need: 'title' });
+    const repair = e.repair && canRepair(o);
+    if (damaged(e.condition) && repair && !e.title.trim()) gaps.push({ item: it.key, need: 'title' });
     if (depositShown && damaged(e.condition) && e.deduct.trim()) {
       if (halalas(e.deduct) === null) gaps.push({ item: it.key, need: 'amount' });
-      else if (!e.repair && !(photos[it.key] ?? []).length) gaps.push({ item: it.key, need: 'evidence' });
+      else if (!repair && !(photos[it.key] ?? []).length) gaps.push({ item: it.key, need: 'evidence' });
     }
   }
   return gaps;
@@ -248,13 +310,15 @@ export function stepBlocked(o: Row, step: MoveOutStep): Words | undefined {
   return undefined;
 }
 
-/** Why a step cannot move on yet, or undefined. */
-export function stepWaits(o: Row, d: MoveOutDraft, step: MoveOutStep, isAr: boolean): string | undefined {
+/** Why a step cannot move on yet, or undefined. `today` bounds the end day (BW-MO-5). */
+export function stepWaits(o: Row, d: MoveOutDraft, step: MoveOutStep, isAr: boolean, today = ''): string | undefined {
   const w = (words: Words) => words[isAr ? 0 : 1];
   const blocked = step === 'review' || step === 'deposit' ? undefined : stepBlocked(o, step);
   if (blocked) return w(blocked);
   if (step === 'end') {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d.endedOn)) return w(['اختر يوم الإنهاء.', 'Choose the end day.']);
+    const start = String(lease(o).starts_on ?? '').slice(0, 10);
+    if ((start && d.endedOn < start) || (today && d.endedOn > today)) return w(['يوم الإنهاء من بداية العقد حتى اليوم.', 'The end day is from the lease’s start to today.']);
     if (!d.reason.trim()) return w(['اكتب سبب الإنهاء.', 'Write the reason.']);
   }
   if (step === 'keys') {
@@ -266,41 +330,46 @@ export function stepWaits(o: Row, d: MoveOutDraft, step: MoveOutStep, isAr: bool
     if (gaps.length) return gapText(o, gaps, isAr);
   }
   if (step === 'deposit' && d.propose) {
+    for (const it of damagedItems(o, d.entries)) {
+      const raw = d.entries[it.key]?.deduct ?? '';
+      if (raw.trim() && halalas(raw) === null) return w(['اكتب مبالغ الخصم بالريال بدقة هللة.', 'Write the deductions in riyals, to the halala.']);
+    }
     for (const x of d.extras) {
       if (!x.reason.trim() || halalas(x.amount) === null || !x.file)
         return w(['أكمل كل خصم مضاف: السبب والمبلغ وملف يثبته.', 'Complete each added deduction: its reason, amount and a file that proves it.']);
     }
     const sums = depositSums(deposit(o).held, moveOutDeductions(o, d, isAr));
-    if (sums.total === null) return w(['اكتب مبالغ الخصم بالريال بدقة هللة.', 'Write the deductions in riyals, to the halala.']);
     if (sums.over) return w(['مجموع الخصم أكبر من التأمين المحفوظ.', 'The deductions are more than the deposit held.']);
   }
   if (step === 'review') {
-    for (const s of moveOutSteps(o)) if (s !== 'review') { const why = stepWaits(o, d, s, isAr); if (why) return why; }
+    for (const s of moveOutSteps(o)) if (s !== 'review') { const why = stepWaits(o, d, s, isAr, today); if (why) return why; }
   }
   return undefined;
 }
 
 /** The one save, holding only the steps still to do. */
 export function moveOutPayload(o: Row, d: MoveOutDraft, isAr: boolean): Row {
-  const l = lease(o), steps = moveOutSteps(o), body: Row = { lease_id: l.id, request_key: d.requestKey };
+  const l = lease(o), steps = moveOutSteps(o), body: Row = { lease_id: l.id, request_key: d.requestKey }, repairOk = canRepair(o);
   if (steps.includes('end')) body.end = { kind: endKind(l.status, d.endedOn, l.ends_on), ended_on: d.endedOn, reason: d.reason.trim() };
   const count = d.keysCount.trim() ? Number(d.keysCount.trim()) : undefined;
-  if (steps.includes('keys')) body.keys = { returned: d.keys, ...(count !== undefined ? { count } : {}) };
+  if (steps.includes('keys')) body.keys = { returned: d.keys, ...(count !== undefined && steps.includes('inspection') ? { count } : {}) };
   if (steps.includes('inspection')) {
     const items = moveOutItems(o), results: Row = {}, photos: Row[] = [], repairs: Row[] = [];
     for (const it of items) {
       const e = d.entries[it.key] ?? blankEntry();
       results[it.key] = { condition: e.condition, ...(e.note.trim() ? { note: e.note.trim() } : {}), ...(it.reading && e.reading.trim() ? { reading: e.reading.trim() } : {}) };
       if (e.photo) photos.push({ item_key: it.key, file_id: e.photo.id });
-      if (damaged(e.condition) && e.repair)
+      if (damaged(e.condition) && e.repair && repairOk)
         repairs.push({ item_key: it.key, title: e.title.trim(), ...(e.note.trim() ? { description: e.note.trim() } : {}), ...(e.category ? { category: e.category } : {}) });
     }
-    body.inspection = { results, photos, ...(d.notes.trim() ? { notes: d.notes.trim() } : {}), outcome: chosenOutcome(d), repairs };
+    body.inspection = { results, photos, ...(d.notes.trim() ? { notes: d.notes.trim() } : {}), outcome: chosenOutcome(repairOk ? d : { ...d, entries: noRepairs(d.entries) }), repairs };
   }
   if (steps.includes('deposit') && d.propose)
     body.deposit = { deductions: moveOutDeductions(o, d, isAr).map(({ repair: _repair, ...x }) => x) };
   return body;
 }
+
+const noRepairs = (entries: Record<string, MoveOutEntry>) => Object.fromEntries(Object.entries(entries).map(([k, e]) => [k, { ...e, repair: false }]));
 
 /** The step a refusal belongs to, so the task can take the person there. */
 export interface MoveOutRefusal {
@@ -315,6 +384,13 @@ export function moveOutRefusal(reason: unknown, o: Row | null, isAr: boolean): M
   switch (code) {
     case 'lease_state': return { message: ['تغيّرت حالة العقد منذ فتح المهمة. أغلقها وافتحها من جديد.', 'The lease changed since this task opened. Close it and open it again.'] };
     case 'reason_required': return { step: 'end', message: ['اكتب سبب إنهاء العقد.', 'Write why the lease ends.'] };
+    case 'not_moved_in': return { message: ['لم يسكن المستأجر هذه الوحدة، فلا تسليم لها. ألغِ العقد أو افسخه من «إجراءات أخرى».', 'The tenant never moved in, so there is nothing to hand back. Cancel or terminate the lease from More actions.'] };
+    case 'end_day': return { step: 'end', message: ['يوم الإنهاء من بداية العقد حتى اليوم.', 'The end day is from the lease’s start to today.'] };
+    case 'file_not_found': return { step: 'inspection', message: ['لم نجد إحدى الصور المرفوعة. ارفع الصورة من جديد وأعد الحفظ.', 'One of the uploaded photos was not found. Upload it again and save again.'] };
+    case 'unit_not_found': return { message: ['لم تعد وحدة هذا العقد متاحة لك. لم يُحفظ شيء.', 'This lease’s unit is no longer available to you. Nothing was saved.'] };
+    case 'template_missing': return { step: 'inspection', message: ['لا توجد قائمة فحص للتسليم. يضيفها مسؤول الإعدادات في «قوائم الفحص».', 'There is no move-out checklist. A settings administrator adds it in Inspection checklists.'] };
+    case 'inspection_results': return { step: 'inspection', message: ['تغيّرت قائمة الفحص منذ فتح المهمة. أغلقها وافتحها من جديد.', 'The checklist changed since this task opened. Close it and open it again.'] };
+    case 'move_out_done': return { message: ['سُلّمت هذه الوحدة من قبل. أغلق المهمة لترى العقد.', 'This unit was already handed back. Close the task to see the lease.'] };
     case 'keys_required': return { step: 'keys', message: ['أكّد استلام المفاتيح قبل تسجيل الخروج.', 'Confirm the keys are back before the move-out.'] };
     case 'inspection_incomplete': {
       const kinds: Record<string, Gap['need']> = { result: 'condition', photo: 'photo', reading: 'reading' };

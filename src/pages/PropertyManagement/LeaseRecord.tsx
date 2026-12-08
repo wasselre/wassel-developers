@@ -11,7 +11,7 @@
  * below 1200 px follows the main content. Nothing is dropped (P13.S8): see the review job pm-lease-p13.
  */
 import { useFromState, useReturnClose } from "./lease/returnTo";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/standard/Button";
 import type { Row } from "@/lib/propertyManagement/api";
@@ -53,15 +53,25 @@ import {
 import InspectionPanel from "./InspectionPanel";
 import { RecordPapers } from "./EjarDetailsPapers";
 import { useHas } from "@/lib/access/useAccess";
-import { LeaseStageStrip } from "./lease/LeaseStageStrip";
+import {
+  LeaseStageStrip,
+  MOVE_OUT_SINGLE_STEPS,
+} from "./lease/LeaseStageStrip";
 import {
   LeaseRentSchedule,
   leaseKeyFigures,
   useLeaseSchedule,
 } from "./lease/LeaseRentSchedule";
-import { leaseEndingAction, leaseRunning } from "./lease/leaseStages";
+import {
+  leaseEndingAction,
+  leaseRunning,
+  leaseStageAction,
+  leaseStages,
+} from "./lease/leaseStages";
 import { MoveOutTask } from "./lease/MoveOutTask";
-import { moveOutOpen } from "./lease/moveOut";
+import { moveOutOpen, moveOutWaitsFor } from "./lease/moveOut";
+import { cancelledDuesDetail, paidOnSchedule } from "./money/refundReviews";
+import { LeasePagesApiContext } from "./lease/leasePagesApi";
 import { personHref, unitHref } from "./lease/links";
 import "./lease/lease.css";
 
@@ -128,11 +138,11 @@ export function LeaseRecord({
   const canScheduleKey = useHas("property", "pm.leases.schedule_view"),
     canRentView = useHas("property", "pm.rent.view"),
     canSchedule = canScheduleKey && canRentView;
-  // The task is offered to anyone who holds one of its steps' keys; each step says who must do the ones they cannot.
-  const canEndLease = useHas("property", "pm.leases.approve"),
+  // «تسليم الوحدة» is greyed, with who must act, when its first remaining step needs a key this person lacks.
+  const pagesApi = useContext(LeasePagesApiContext),
+    canEndLease = useHas("property", "pm.leases.approve"),
     canKeys = useHas("property", "pm.leasing.manage"),
-    canInspect = useHas("property", "pm.inspections.manage"),
-    canMoveOut = canEndLease || canKeys || canInspect;
+    canInspect = useHas("property", "pm.inspections.manage");
   // Read here, so the key-figure boxes and the header's «تسجيل دفعة» use the schedule's own figures and task.
   const schedule = useLeaseSchedule(row ?? { id }, canSchedule);
   const retry = async () => {
@@ -309,7 +319,34 @@ export function LeaseRecord({
     target?.scrollIntoView({ block: "start" });
     target?.focus({ preventScroll: true });
   };
+  // Round 1, fix 8: with «تسليم الوحدة» on the stages, its single steps stay one tap away here.
+  // Offered only where the one-save move-out is served; elsewhere the single-step commands stay on the stages.
+  const handBack =
+      !!row &&
+      !!pagesApi.moveOut &&
+      !!pagesApi.moveOutOptions &&
+      moveOutOpen(row),
+    handBackWaits = handBack
+      ? moveOutWaitsFor(row, {
+          end: canEndLease,
+          keys: canKeys,
+          inspect: canInspect,
+        })
+      : undefined,
+    singleSteps =
+      handBack && !needsRead
+        ? leaseStages(row)
+            .flatMap((stage) => stage.actions.map((action) => action.kind))
+            .filter((kind) => MOVE_OUT_SINGLE_STEPS.includes(kind))
+            .map((kind) => leaseStageAction(row, kind))
+        : [];
   const menu: ActionsMenuItem[] = [
+    ...singleSteps.map((action) => ({
+      key: "single_" + action.kind,
+      label: t(...LEASE_ACTION_WORDS[action.kind]),
+      disabledReason: action.available ? undefined : t(...action.waiting!),
+      onClick: () => open(action.kind),
+    })),
     ...(!needsRead
       ? [
           {
@@ -454,8 +491,9 @@ export function LeaseRecord({
                 busy={!!task}
                 pending={pendingAction}
                 onAction={open}
+                moveOutWaiting={handBackWaits ? t(...handBackWaits) : undefined}
                 onMoveOut={
-                  canMoveOut && moveOutOpen(row)
+                  handBack
                     ? () => {
                         position.current = captureTaskPageReturn();
                         setMoveOut(true);
@@ -761,6 +799,24 @@ export function LeaseRecord({
                             {String(e.reason)}
                           </span>
                         )}
+                        {e.action === "lease_cancelled_dues" &&
+                          (() => {
+                            const d = cancelledDuesDetail(e.details);
+                            return d ? (
+                              <span className="pm-lease__item-meta">
+                                {t("أُلغي ", "Cancelled ")}
+                                <Num>{d.cancelled}</Num>
+                                {t("، وبقي ", ", kept ")}
+                                <Num>{d.kept}</Num>
+                                {t("، والمسدد ", ", paid ")}
+                                <Num>{number(d.paid)}</Num>
+                                {t(
+                                  " ريال بانتظار مراجعة الاسترداد",
+                                  " SAR waiting for refund review",
+                                )}
+                              </span>
+                            ) : null;
+                          })()}
                       </div>
                     )}
                   />
@@ -780,6 +836,7 @@ export function LeaseRecord({
           key={task}
           row={row}
           kind={task}
+          paid={schedule.data ? paidOnSchedule(schedule.dues) : null}
           current={read.setData}
           retire={retire}
           onClose={() => setTask(null)}

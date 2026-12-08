@@ -9,36 +9,49 @@
 -- Every step keeps its own permission check and state errors, a failure part way leaves nothing half done, steps already done
 -- are skipped, and the save stops without error at the first step whose part is absent, so offices that split the work each
 -- save their own part (as move-out, BW-MO-3). The same request_key returns the first result. No money moves here: what is
--- still unpaid is shown with a way to Collections. No table, column or permission is added: the access is the same as the
--- actions it runs. Backward compatible: the existing actions and screens are unchanged.
+-- still unpaid is shown with a way to Collections. One column is added (app_pm_leases.continued_by, a renewal's earlier lease)
+-- and no permission: the access is the same as the actions it runs. Backward compatible: the existing actions and screens are unchanged.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL check_function_bodies = off;
 
+-- The lease that continued this one's stay: the same tenant moved in under it without leaving (a renewal). Such a lease owes no
+-- move-out inspection (BW-MI-7).
+ALTER TABLE public.app_pm_leases ADD COLUMN IF NOT EXISTS continued_by uuid REFERENCES public.app_pm_leases(id) ON DELETE SET NULL;
+
 -- ---------------------------------------------------------------- who is in the unit
+-- Whether lease z is one the new lease p_lease continues: the same tenant, and z has ended or its term ends before the new one
+-- starts (a renewal, BW-MI-1 / RV-MI-1). Nothing ends a lease when its term runs out, so a renewal often meets the earlier
+-- lease still active; it is a renewal all the same.
+CREATE FUNCTION app_private.pm_move_in_same_stay(z public.app_pm_leases, p_lease uuid, p_tenant uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+  SELECT p_tenant IS NOT NULL AND app_private.pm_tenant_of(z.id) = p_tenant
+     AND (z.status IN ('ended', 'terminated')
+          OR (z.status IN ('approved', 'active') AND z.ends_on IS NOT NULL
+              AND z.ends_on < (SELECT n.starts_on FROM public.app_pm_leases n WHERE n.id = p_lease))) $$;
+
 -- The other lease on the unit whose tenant is still in and who blocks a new move-in: any lease moved in and not moved out,
--- except an ended or terminated lease of the same tenant, which the new lease continues (a renewal, BW-MI-1 / RV-MI-1).
+-- except one of the same tenant that the new lease continues (above).
 CREATE FUNCTION app_private.pm_move_in_blocker(p_unit uuid, p_lease uuid) RETURNS public.app_pm_leases
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE o public.app_pm_leases; tenant uuid := app_private.pm_tenant_of(p_lease);
 BEGIN
   SELECT z.* INTO o FROM public.app_pm_leases z WHERE z.pm_unit_id = p_unit AND z.id <> p_lease
      AND z.moved_in_at IS NOT NULL AND z.moved_out_at IS NULL
-     AND NOT (z.status IN ('ended', 'terminated') AND tenant IS NOT NULL AND app_private.pm_tenant_of(z.id) = tenant)
+     AND NOT app_private.pm_move_in_same_stay(z, p_lease, tenant)
    ORDER BY z.moved_in_at LIMIT 1;
   IF NOT FOUND THEN RETURN NULL; END IF;
   RETURN o;
 END $$;
 
--- The same tenant's ended or terminated lease on the unit, still in, that a new lease continues (NULL when none).
+-- The same tenant's lease on the unit, still in, that a new lease continues (NULL when none); the latest when there are several.
 CREATE FUNCTION app_private.pm_move_in_continues(p_unit uuid, p_lease uuid) RETURNS public.app_pm_leases
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE o public.app_pm_leases; tenant uuid := app_private.pm_tenant_of(p_lease);
 BEGIN
   IF tenant IS NULL THEN RETURN NULL; END IF;
   SELECT z.* INTO o FROM public.app_pm_leases z WHERE z.pm_unit_id = p_unit AND z.id <> p_lease
-     AND z.moved_in_at IS NOT NULL AND z.moved_out_at IS NULL AND z.status IN ('ended', 'terminated')
-     AND app_private.pm_tenant_of(z.id) = tenant
+     AND z.moved_in_at IS NOT NULL AND z.moved_out_at IS NULL AND app_private.pm_move_in_same_stay(z, p_lease, tenant)
    ORDER BY z.moved_in_at DESC LIMIT 1;
   IF NOT FOUND THEN RETURN NULL; END IF;
   RETURN o;
@@ -198,17 +211,30 @@ BEGIN
   END IF;
   RETURN NEW;
 END $$;
--- A renewal: the same tenant stays, so the earlier ended lease's stay ends when the new one's begins, by the system and said
--- so in its history. No keys move, no move-out inspection is owed for the stay, and the unit stays occupied (BW-MI-1 / RV-MI-1).
+-- A renewal: the same tenant stays, so every earlier lease of theirs still in on the unit has its stay end when the new one's
+-- begins, by the system and said so in its history, and is marked continued_by the new lease. No keys move, no move-out
+-- inspection is owed for the stay (BW-MI-7), and the unit stays occupied (BW-MI-1 / RV-MI-1). An earlier lease still active
+-- whose term is over is ended on its last day, as the office would have done; one whose term is still running keeps running
+-- to its end.
 CREATE FUNCTION app_private.pm_lease_move_in_continue() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-DECLARE o public.app_pm_leases := app_private.pm_move_in_continues(NEW.pm_unit_id, NEW.id);
+DECLARE o public.app_pm_leases; tenant uuid := app_private.pm_tenant_of(NEW.id); ended boolean;
 BEGIN
-  IF o.id IS NOT NULL THEN
-    UPDATE public.app_pm_leases SET moved_out_at = NEW.moved_in_at, keys_returned = false, version = version + 1, updated_at = now() WHERE id = o.id;
+  FOR o IN SELECT z.* FROM public.app_pm_leases z WHERE z.pm_unit_id = NEW.pm_unit_id AND z.id <> NEW.id
+      AND z.moved_in_at IS NOT NULL AND z.moved_out_at IS NULL AND app_private.pm_move_in_same_stay(z, NEW.id, tenant)
+      ORDER BY z.moved_in_at FOR UPDATE LOOP
+    ended := o.status = 'active' AND o.ends_on < app_private.pm_today();
+    UPDATE public.app_pm_leases SET moved_out_at = NEW.moved_in_at, keys_returned = false, continued_by = NEW.id,
+      status = CASE WHEN ended THEN 'ended' ELSE status END, ended_on = CASE WHEN ended THEN o.ends_on ELSE ended_on END,
+      end_reason = CASE WHEN ended THEN 'Renewed by lease ' || NEW.number ELSE end_reason END,
+      ended_by = CASE WHEN ended THEN app_private.pm_actor() ELSE ended_by END,
+      version = version + 1, updated_at = now() WHERE id = o.id;
+    IF ended THEN
+      PERFORM app_private.pm_log('lease', o.id, 'lease_ended', o.pm_unit_id, jsonb_build_object('renewal_lease_id', NEW.id), 'Renewed by lease ' || NEW.number, 'system');
+    END IF;
     PERFORM app_private.pm_log('lease', o.id, 'continued_by_renewal', o.pm_unit_id,
       jsonb_build_object('renewal_lease_id', NEW.id, 'renewal_number', NEW.number), 'The same tenant continues under a new lease', 'system');
-  END IF;
+  END LOOP;
   RETURN NULL;
 END $$;
 CREATE TRIGGER app_pm_leases_move_in_continue AFTER UPDATE OF moved_in_at ON public.app_pm_leases
@@ -260,10 +286,12 @@ BEGIN
     IF nullif(r->>'ejar_number', '') IS NULL THEN warns := array_append(warns, 'ejar_number_missing'); END IF;
     IF tphone IS NOT NULL THEN SELECT id INTO tparty FROM public.app_pm_parties WHERE workspace_id = ws AND phone = tphone AND status = 'active'; END IF;
     -- A running lease onto a unit where another tenant is still in is a row error in the preview (BW-MI-2), not a failure of
-    -- the whole file at apply: the move-in guard would refuse it. The same tenant's ended lease is a renewal and does not block.
-    IF existing IS NOT NULL AND ls IS NOT NULL AND le IS NOT NULL AND ls <= app_private.pm_today() AND le >= app_private.pm_today() THEN
+    -- the whole file at apply: the move-in guard would refuse it. The same tenant's lease does not block (a renewal, or the row's
+    -- own lease), and a row whose lease an earlier import already made is skipped at apply, so it is not checked (BW-MI-6).
+    IF existing IS NOT NULL AND ls IS NOT NULL AND le IS NOT NULL AND ls <= app_private.pm_today() AND le >= app_private.pm_today()
+       AND NOT EXISTS (SELECT 1 FROM public.app_pm_source_keys z WHERE z.workspace_id = ws AND z.source = 'import' AND z.key = key_ || ':lease' AND z.entity = 'lease') THEN
       SELECT z.number INTO occupied_by FROM public.app_pm_leases z WHERE z.pm_unit_id = existing AND z.moved_in_at IS NOT NULL AND z.moved_out_at IS NULL
-         AND NOT (z.status IN ('ended', 'terminated') AND tparty IS NOT NULL AND app_private.pm_tenant_of(z.id) = tparty)
+         AND NOT (tparty IS NOT NULL AND app_private.pm_tenant_of(z.id) = tparty)
        ORDER BY z.moved_in_at LIMIT 1;
       IF occupied_by IS NOT NULL THEN errs := array_append(errs, 'unit_occupied'); END IF;
     END IF;
@@ -281,9 +309,26 @@ END $$;
 
 REVOKE ALL ON FUNCTION public.app_pm_move_in_options(uuid), public.app_pm_move_in(jsonb) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION app_private.pm_move_in_done(uuid, text, text, uuid), app_private.pm_lease_move_in_guard(), app_private.pm_lease_move_in_continue(),
-  app_private.pm_move_in_blocker(uuid, uuid), app_private.pm_move_in_continues(uuid, uuid), app_private.pm_move_in_blocker_json(public.app_pm_leases)
+  app_private.pm_move_in_blocker(uuid, uuid), app_private.pm_move_in_continues(uuid, uuid), app_private.pm_move_in_blocker_json(public.app_pm_leases),
+  app_private.pm_move_in_same_stay(public.app_pm_leases, uuid, uuid)
   FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.app_pm_move_in_options(uuid), public.app_pm_move_in(jsonb) TO authenticated;
+
+-- ---------------------------------------------------------------- no move-out owed for a renewed stay (BW-MI-7)
+-- As 20261208500000, but a lease whose stay a renewal continued (continued_by) owes no move-out inspection: the tenant never
+-- left, so neither the unit's alert nor its readiness asks for one.
+CREATE OR REPLACE FUNCTION app_private.pm_open_move_out(p_unit uuid) RETURNS public.app_pm_leases
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE v public.app_pm_leases;
+BEGIN
+  SELECT l.* INTO v FROM public.app_pm_leases l
+   WHERE l.pm_unit_id = p_unit AND l.status IN ('ended', 'terminated') AND l.moved_in_at IS NOT NULL AND l.continued_by IS NULL
+     AND (l.moved_out_at IS NULL OR NOT EXISTS (SELECT 1 FROM public.app_pm_inspections i
+           WHERE i.lease_id = l.id AND i.kind = 'move_out' AND i.status = 'completed'))
+   ORDER BY coalesce(l.ended_on, l.ends_on) DESC LIMIT 1;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  RETURN v;
+END $$;
 
 NOTIFY pgrst, 'reload schema';
 

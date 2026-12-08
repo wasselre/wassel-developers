@@ -66,7 +66,7 @@ export function LeaseStageStrip({row,frozen,busy=false,pending,onAction,onMoveOu
   const replaced=moveOut&&at>index&&!frozen?stage.actions.find(action=>MOVE_OUT_SINGLE_STEPS.includes(action.kind)):undefined;
   if(replaced&&!own.length)buttons.unshift(<Button key="move_out_task" tone="secondary" disabledReason={t(...(replaced.waiting??['ينتظر المرحلة السابقة.','Waits for the stage before.']))} onClick={onMoveOut}>{t('تسليم الوحدة','Hand back the unit')}</Button>);
   if(moveOut&&at===index)buttons.unshift(<Button key="move_out_task" tone={moveOutMain?'main':'secondary'} disabledReason={moveOutWaiting} onClick={onMoveOut}>{t('تسليم الوحدة','Hand back the unit')}</Button>);
-  if(receiveLater)buttons.unshift(<Button key="move_in_task" tone="secondary" disabledReason={t('ينتظر استلام الوحدة.','Waits for the unit to be received.')} onClick={onMoveIn}>{t('استلام الوحدة','Receive the unit')}</Button>);
+  if(receiveLater)buttons.unshift(<Button key="move_in_task" tone="secondary" disabledReason={t('يُستلم من المرحلة السابقة أعلاه.','Received at the stage above.')} onClick={onMoveIn}>{t('استلام الوحدة','Receive the unit')}</Button>);
   if(moveIn&&at===index)buttons.unshift(<Button key="move_in_task" tone={moveInMain?'main':'secondary'} disabledReason={moveInWaiting} onClick={onMoveIn}>{t('استلام الوحدة','Receive the unit')}</Button>);
   return {key:stage.key,name:t(...stage.name),status:status[stage.key],action:buttons.length?<>{buttons}</>:undefined};
  });

@@ -32,6 +32,7 @@ export function TenantPage({party}:{party:string}){
   // added up, P13.S3.5); with several, each lease's line stays in the side card, as before.
   balances=leases.filter(l=>l.balance),one=can.money&&balances.length===1?balances[0]!.balance as Row:null,side=!!can.money&&balances.length>1,
   amount=(value:unknown)=>number(Number(value??0));
+ const balanceCard=<PmCard title={t('الرصيد (ريال)','Balance (SAR)')}><dl className="pm-people__balances">{balances.map(l=>{const b=l.balance as Row;return <div key={l.id}><dt><bdi>{String(l.number)}</bdi></dt><dd>{t('مستحق حتى اليوم','Due to date')}: <bdi>{amount(b.due_now)}</bdi> · {t('متأخر','Overdue')}: <bdi>{amount(b.overdue)}</bdi>{Number(b.pending_receipts??0)>0&&<> · {t('بانتظار التحقق','Waiting for verification')}: <bdi>{amount(b.pending_receipts)}</bdi></>}</dd></div>;})}</dl></PmCard>;
  return <>{read.error&&data&&<RevealedFailureBanner placement="in-place" message={read.error+t(' آخر قراءة ظاهرة.',' The last read is shown.')} attempt={1} onRetry={read.retry}/>}
  <ScreenState status={data?'ready':read.error?pmNoAccess(read.error)?'no-access':'failed':'loading'} loading={{variant:'record-body'}} noAccess={{message:t('تحتاج صلاحية فتح صفحة المستأجر.','You need the permission to open the tenant page.')}} failed={{message:read.error,onRetry:read.retry}}>
   {one&&<KeyFigures className="pm-people__figures" label={t('رصيد المستأجر','Tenant balance')} items={[
@@ -39,7 +40,7 @@ export function TenantPage({party}:{party:string}){
    {key:'overdue',label:t('المتأخر (ريال)','Overdue (SAR)'),value:amount(one.overdue),tone:Number(one.overdue??0)>0?'danger':'default'},
    {key:'pending',label:t('بانتظار التحقق (ريال)','Waiting for verification (SAR)'),value:amount(one.pending_receipts)},
   ]}/>}
-  <div className={side?'pm-people__columns pm-people__columns--tables':'pm-people__stack'}><div className="pm-people__main">
+  <div className="pm-people__record">{side&&<div className="pm-people__top"><div className="pm-people__side pm-people__side--row">{balanceCard}</div></div>}<div className="pm-people__wide">
   <PmCard title={t('عقوده','Leases')}>{can.leasing?<DataList<Row & {id:string}> rows={leases} limit={Math.max(leases.length,1)} getHref={l=>back(leaseHref(l.id))} rowActionsLabel={t('روابط العقد','Lease links')} rowActions={l=>l.pm_unit_id?[{key:'unit',label:t('فتح الوحدة','Open the unit'),href:back(unitHref(String(l.pm_unit_id)))}]:[]} empty={{text:t('لا توجد عقود لهذا الشخص.','This person has no leases.')}} columns={[
    // In the app's room at 1366 (about 972 px) the table fits whole: the person's role and the lease's period sit beside the
    // lease number, and the building beside the unit when its label does not already name it, each on one line; nothing
@@ -58,6 +59,6 @@ export function TenantPage({party}:{party:string}){
     {key:'status',label:t('التحقق','Verification'),kind:'status',phone:'chip',value:r=>({label:word(RECEIPT_STATUS,String(r.status),isAr),tone:r.status==='verified'?'success':r.status==='pending'?'sand':'quiet'})},
    ]}/>
   </>:<p className="pm-standard__note">{t('الرصيد والدفعات تحتاج صلاحية عرض الإيجارات وتفعيل الإيجارات.','Balance and payments need the rent view permission and rent switched on.')}</p>}</PmCard>
-  </div>{side&&<div className="pm-people__side"><PmCard title={t('الرصيد (ريال)','Balance (SAR)')}><dl className="pm-people__balances">{balances.map(l=>{const b=l.balance as Row;return <div key={l.id}><dt><bdi>{String(l.number)}</bdi></dt><dd>{t('مستحق حتى اليوم','Due to date')}: <bdi>{amount(b.due_now)}</bdi> · {t('متأخر','Overdue')}: <bdi>{amount(b.overdue)}</bdi>{Number(b.pending_receipts??0)>0&&<> · {t('بانتظار التحقق','Waiting for verification')}: <bdi>{amount(b.pending_receipts)}</bdi></>}</dd></div>;})}</dl></PmCard></div>}</div>
+  </div></div>
  </ScreenState></>;
 }

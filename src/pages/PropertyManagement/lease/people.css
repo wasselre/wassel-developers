@@ -17,15 +17,26 @@
   min-width:0;
 }
 @media (min-width:1200px) {
-  .pm-people__columns:not(.pm-people__columns--tables) { grid-template-columns:minmax(0,2fr) minmax(0,1fr); }
+  .pm-people__columns { grid-template-columns:minmax(0,2fr) minmax(0,1fr); }
 }
-/* A person's details, tenant or owner page has tables in its main column, and a table needs 720 px (DataList's least width) plus its
-   card. So the page goes two columns only when its own room holds that: in the app at 1366 (about 972 px beside the side
-   menu) it is one column, tables full width and the side cards under them; nothing is dropped (P13.S9.1, P13.S8). */
-.pm-people__panel { container:pm-person / inline-size; }
-@container pm-person (min-width:1160px) {
-  .pm-people__columns--tables { grid-template-columns:minmax(0,2fr) minmax(0,1fr); }
+/* A person's details, tenant and owner pages follow the lease record (owner, 8 Dec 2026, «Full width below»; coordinator
+   8 Dec for these pages): P13.K1's two columns at the top for facts and status (main about 2/3, side about 1/3), and the
+   wide tables full width below them, so each table has the app's whole room at 1366 (about 972 px). Below 1200 px it is one
+   column in the phone order main, tables, side (P13.S9.1). Nothing is dropped (P13.S8). */
+.pm-people__record,
+.pm-people__top,
+.pm-people__wide { display:grid; gap:var(--standard-space-16); grid-template-columns:minmax(0,1fr); align-items:start; min-width:0; }
+@media (max-width:1199px) {
+  .pm-people__top { display:contents; }
+  .pm-people__record > .pm-people__top > .pm-people__main { order:1; }
+  .pm-people__record > .pm-people__wide { order:2; }
+  .pm-people__record > .pm-people__top > .pm-people__side { order:3; }
 }
+@media (min-width:1200px) {
+  .pm-people__top--two { grid-template-columns:minmax(0,2fr) minmax(0,1fr); }
+}
+/* A tenant with several leases: each lease's balance line shares the top row's width. */
+.pm-people__side--row .pm-people__balances { grid-template-columns:repeat(auto-fill,minmax(min(100%,20rem),1fr)); }
 
 /* The details card's facts: four columns on a wide main column (P13.S4.3), fewer as it narrows. */
 dl.pm-standard__grid.pm-people__facts { grid-template-columns:repeat(auto-fill,minmax(min(100%,10rem),1fr)); }
@@ -62,3 +73,11 @@ dl.pm-standard__grid.pm-people__facts { grid-template-columns:repeat(auto-fill,m
 
 /* Two facts in one table cell stay on one line (P13.S5.1). */
 .pm-people__one-line { white-space:nowrap; }
+
+/* People list at the app's width (about 972 px at 1366): the search takes the shared control's least width so every role
+   chip stays in the one filter row (P13.S5.6), and a long email is cut with its full address as the title so a row keeps
+   to one line (P13.S5.1, owner rule 16). */
+@media (min-width:768px) {
+  .pm-people-list .standard-list-controls__bar > .standard-list-controls__search { flex-basis:220px; }
+}
+.pm-people__cut { display:inline-block; max-width:16rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:bottom; }

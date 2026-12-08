@@ -43,13 +43,23 @@ export function OwnerPage({party}:{party:string}){
  return <>{read.error&&data&&<RevealedFailureBanner placement="in-place" message={read.error+t(' آخر قراءة ظاهرة.',' The last read is shown.')} attempt={1} onRetry={read.retry}/>}
  <ScreenState status={data?'ready':read.error?pmNoAccess(read.error)?'no-access':'failed':'loading'} loading={{variant:'record-body'}} noAccess={{message:t('تحتاج صلاحية فتح صفحة المالك.','You need the permission to open the owner page.')}} failed={{message:read.error,onRetry:read.retry}}>
   {/* P13.S3 (owner approved 7 Dec 2026): the owner's balance figures are the boxes; the fifth is the last box's hint. */}
-  {can.money&&<KeyFigures className="pm-people__figures" label={t('رصيد المالك','Owner balance')} items={[
+  <div className="pm-people__record"><div className={can.money?'pm-people__top pm-people__top--two':'pm-people__top'}>{can.money&&<div className="pm-people__main">
+  <KeyFigures className="pm-people__figures" label={t('رصيد المالك','Owner balance')} items={[
    {key:'payable',label:t('مستحق في الدفاتر (ريال)','Owed in the books (SAR)'),value:number(Number(position.payable??0))},
    {key:'uncollected',label:t('غير محصّل (ريال)','Uncollected (SAR)'),value:number(Number(position.uncollected??0))},
    {key:'reserve',label:t('محتجز (ريال)','Reserve (SAR)'),value:number(Number(position.reserve??0))},
    {key:'available',label:t('يمكن دفعه الآن (ريال)','Can be paid now (SAR)'),value:number(Number(position.available??0)),hint:<>{t('تسويات قيد التنفيذ','Pending settlements')}: <bdi>{number(Number(position.settlements_pending??0))}</bdi></>},
-  ]}/>}
-  <div className="pm-people__columns pm-people__columns--tables"><div className="pm-people__main">
+  ]}/></div>}
+<div className="pm-people__side">
+  <PmCard title={t('دفعات المالك (ريال)','Owner payouts (SAR)')} actions={can.money?<><HelpButton topic={t('دفعات المالك','Owner payouts')}><p>{t('دفعة المالك تُقترح ثم تُعتمد ثم تُسجل في مالية الأملاك.','An owner payout is proposed, approved and then recorded in Property Finance.')}</p></HelpButton><Button tone="secondary" onClick={()=>navigate(ownerBalancesHref(party),{state:from})}>{t('أرصدة الملاك في المالية','Owner balances in Finance')}</Button></>:undefined}>{can.money?
+   <ShortList label={t('دفعات المالك','Owner payouts')} items={payouts} itemKey={s=>s.id} empty={<EmptyLine message={t('لا توجد دفعات للمالك.','No owner payouts.')}/>} renderItem={s=><div className="pm-people__payout">
+    <RecordLink to={back(settlementHref(s.id))}>{t('اقتُرحت','Proposed')} {pmDay(s.proposed_at,language)}</RecordLink>
+    <bdi>{number(Number(s.amount??0))}</bdi>
+    {!!s.paid_on&&<span className="pm-standard__note">{t('دُفعت','Paid')} {pmDay(s.paid_on,language)}</span>}
+    <StatusChip tone={s.status==='recorded'?'success':s.status==='cancelled'?'quiet':'sand'}>{t(...(PAYOUT[String(s.status)]??[String(s.status),String(s.status)]))}</StatusChip>
+   </div>}/>
+  :<p className="pm-standard__note">{t('الرصيد يحتاج صلاحية عرض المالية وتفعيل الإيجارات.','The balance needs the finance view permission and rent switched on.')}</p>}</PmCard>
+  </div></div><div className="pm-people__wide">
   <PmCard title={t('وحداته','Units')}>{can.properties?<DataList<Row & {id:string}> rows={units} limit={Math.max(units.length,1)} getHref={u=>back(unitHref(String(u.pm_unit_id)))} empty={{text:t('لا يملك وحدات حالياً.','Owns no units now.')}} columns={[
    {key:'unit',label:t('الوحدة','Unit'),kind:'text',primary:true,phone:'title'},
    {key:'building',label:t('المبنى','Building'),kind:'text',phone:'fact',value:u=>{const b=u.building as Row|null;return b?String(isAr?b.name:b.name_en):'—';}},
@@ -66,15 +76,6 @@ export function OwnerPage({party}:{party:string}){
    {key:'starts_on',label:t('من','From'),kind:'date',phone:'fact',render:a=><span className="pm-people__one-line">{shortDay(a.starts_on,language)}</span>},
    {key:'status',label:t('الحالة','Status'),kind:'status',phone:'chip',value:a=>({label:word(AGREEMENT_STATUS,String(a.status),isAr),tone:a.status==='active'?'success':'quiet'})},
   ]}/>:<p className="pm-standard__note">{t('رؤية الاتفاقيات تحتاج صلاحية عرض الاتفاقيات.','Seeing agreements needs the agreements view permission.')}</p>}</PmCard>
-  </div><div className="pm-people__side">
-  <PmCard title={t('دفعات المالك (ريال)','Owner payouts (SAR)')} actions={can.money?<><HelpButton topic={t('دفعات المالك','Owner payouts')}><p>{t('دفعة المالك تُقترح ثم تُعتمد ثم تُسجل في مالية الأملاك.','An owner payout is proposed, approved and then recorded in Property Finance.')}</p></HelpButton><Button tone="secondary" onClick={()=>navigate(ownerBalancesHref(party),{state:from})}>{t('أرصدة الملاك في المالية','Owner balances in Finance')}</Button></>:undefined}>{can.money?
-   <ShortList label={t('دفعات المالك','Owner payouts')} items={payouts} itemKey={s=>s.id} empty={<EmptyLine message={t('لا توجد دفعات للمالك.','No owner payouts.')}/>} renderItem={s=><div className="pm-people__payout">
-    <RecordLink to={back(settlementHref(s.id))}>{t('اقتُرحت','Proposed')} {pmDay(s.proposed_at,language)}</RecordLink>
-    <bdi>{number(Number(s.amount??0))}</bdi>
-    {!!s.paid_on&&<span className="pm-standard__note">{t('دُفعت','Paid')} {pmDay(s.paid_on,language)}</span>}
-    <StatusChip tone={s.status==='recorded'?'success':s.status==='cancelled'?'quiet':'sand'}>{t(...(PAYOUT[String(s.status)]??[String(s.status),String(s.status)]))}</StatusChip>
-   </div>}/>
-  :<p className="pm-standard__note">{t('الرصيد يحتاج صلاحية عرض المالية وتفعيل الإيجارات.','The balance needs the finance view permission and rent switched on.')}</p>}</PmCard>
   </div></div>
  </ScreenState></>;
 }

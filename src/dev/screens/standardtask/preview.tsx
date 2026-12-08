@@ -90,7 +90,7 @@ const VIEWS: { key: string; ar: string; en: string; count?: number }[] = [
 function TopBar() {
   const publish = useShellBarHeight();
   return (
-    <header ref={publish} className="task-preview__top-bar" style={{ position: 'sticky', top: 0, zIndex: 30, marginInline: -16, background: 'rgba(250, 246, 238, 0.8)', backdropFilter: 'blur(12px)' }}>
+    <header ref={publish} className="task-preview__top-bar" style={{ position: 'sticky', top: 0, zIndex: 30, marginInline: -16, background: 'color-mix(in srgb, var(--standard-cream) 80%, transparent)', backdropFilter: 'blur(12px)' }}>
       <div style={{ height: 56 }} />
       <p className="task-preview__notice" style={{ margin: 0, padding: '0 16px 8px' }}>{t('خط واتساب متوقف', 'A WhatsApp line is down')}</p>
     </header>

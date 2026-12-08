@@ -55,6 +55,9 @@ export interface SearchPickerProps {
   autoOpen?: boolean;
   /** The id of a visible heading that names this field: the box then shows only its value (PickerTrigger). */
   labelledBy?: string;
+  /** Show the label to screen readers only: a list's filter beside its search box, whose label is hidden the same way,
+   *  so both boxes are one height and line up. Say what is chosen in the value itself («كل الأنواع», not «الكل»). */
+  hideLabel?: boolean;
 }
 
 interface OptionRow {
@@ -87,6 +90,7 @@ export function SearchPicker({
   required = false,
   autoOpen = false,
   labelledBy,
+  hideLabel = false,
 }: SearchPickerProps) {
   const language = useStandardLanguage();
   // Keyed on the signed-in auth user, as drafts are: nothing is kept for a signed-out device or shown to another person.
@@ -428,6 +432,7 @@ export function SearchPicker({
         icon={<ChevronDown />}
         disabled={disabled}
         labelledBy={labelledBy}
+        hideLabel={hideLabel}
       />
       <PickerPanel
         open={open}

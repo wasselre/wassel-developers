@@ -104,3 +104,27 @@ body:has(.standard-task-host) { overflow:hidden; }
     scroll-padding-block-end:calc(88px + var(--standard-phone-action-extra,0px) + env(safe-area-inset-bottom,0px));
   }
 }
+
+/* A task opens at its top: the header with Back or Close, clear of the app's top bar and its notices strip. */
+.standard-task-page { scroll-margin-block-start:calc(var(--shell-bar-h, 0px) + var(--standard-space-16)); }
+
+/* On a phone the header (Back or Close and the title) stays at the top, under the app's bar and its notices, while the
+   record scrolls; it is opaque and reaches the screen's edges, so nothing shows through or beside it. A field reached
+   with Tab is scrolled clear of it. Inside a full-screen host there is no app bar above it. */
+@media(max-width:767px){
+  .standard-task-page > .standard-task-page__header { position:sticky; top:var(--shell-bar-h, 0px); z-index:20; padding-block:var(--standard-space-8); margin-block-start:calc(-1 * var(--standard-space-8)); border-bottom:1px solid var(--standard-divider-10); background:var(--standard-cream); box-shadow:calc(-1 * var(--standard-space-16)) 0 0 var(--standard-cream), var(--standard-space-16) 0 0 var(--standard-cream); }
+  .standard-task-host .standard-task-page > .standard-task-page__header,
+  .standard-task-boundary__page[data-task-fullscreen-page] .standard-task-page > .standard-task-page__header { top:0; }
+  :is(html,body,main):has(.standard-task-page > .standard-task-page__header) { scroll-padding-block-start:calc(var(--shell-bar-h, 0px) + var(--standard-task-header-h, 0px) + var(--standard-space-8)); }
+  .standard-task-host .modal-box:has(.standard-task-page) { scroll-padding-block-start:calc(var(--standard-task-header-h, 0px) + var(--standard-space-8)); }
+}
+
+/* A long main label in the phone's bottom bar wraps onto a second line instead of being cut beside «إجراءات أخرى» or
+   the step back; the bar grows with it (Button.tsx publishes the growth, so the page's spacer and Undo grow too). */
+@media(max-width:767px){
+  .standard-task-page .standard-frame__phone-action { height:auto; min-height:72px; padding-block-start:calc(var(--standard-space-12) - 1px); }
+  .standard-task-page .standard-frame__phone-action .standard-button { height:auto; min-height:48px; min-width:0; max-width:100%; }
+  .standard-task-page .standard-frame__phone-action .standard-button__content,
+  .standard-task-page .standard-frame__phone-action .standard-button__result { white-space:normal; text-align:center; text-wrap:balance; }
+  .standard-task-page__phone-actions > .standard-button-wrap:not(:first-child) { flex:0 1 auto; min-width:0; max-width:45%; }
+}

@@ -282,3 +282,18 @@
   text-align: center;
   text-wrap: balance;
 }
+
+/* UI-P13P-04: in a compact box of middling width (a record's main column on a computer, a tablet), a stage's action
+   sits on the stage's own row, at its end, beside the name and what the stage waits for, never alone on a line under
+   them. The action takes at most about half the row; a long label wraps inside its button. A phone keeps the stacked
+   rows, where the name and the action would each have too little room side by side. */
+@container (min-width: 480px) and (max-width: 720px) {
+  .standard-stage-strip-frame--compact .standard-stage-strip__step {
+    grid-template-columns: minmax(0, 1fr) fit-content(55%);
+    grid-template-areas: "head action" "status action" "waiting action";
+  }
+
+  .standard-stage-strip-frame--compact .standard-stage-strip__action {
+    justify-content: flex-end;
+  }
+}

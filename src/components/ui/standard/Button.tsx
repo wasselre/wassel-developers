@@ -20,16 +20,19 @@ function publishPhoneActionExtra() {
 }
 
 /**
- * In the fixed phone bottom bar a disabled button's reason sits above it, inside the bar, and the bar grows to hold
- * it (Frame.css). This publishes how much it grew as --standard-phone-action-extra on the document, which the
- * frame's bottom padding, the undo bar and a screen's own spacer before the bar add, so nothing hides under it.
+ * The fixed phone bottom bar grows when a button in it needs more room: a disabled button's reason sits above it, or a
+ * long label wraps onto a second line (Frame.css, TaskPage.css). This publishes how much it grew as
+ * --standard-phone-action-extra on the document, which the frame's bottom padding, the undo bar and a screen's own
+ * spacer before the bar add, so nothing hides under it. Each button reports for itself, so one leaving the bar never
+ * clears what another still needs.
  */
 function usePhoneActionGrowth(wrap: RefObject<HTMLElement>, reason: string | undefined) {
   useLayoutEffect(() => {
-    const bar = reason ? wrap.current?.closest('.standard-frame__phone-action') : null;
-    if (!bar) return;
+    const self = wrap.current;
+    const bar = self?.closest('.standard-frame__phone-action');
+    if (!self || !bar) return;
     const measure = () => {
-      growingBars.set(bar, Math.ceil(bar.getBoundingClientRect().height) - PHONE_ACTION_HEIGHT);
+      growingBars.set(self, Math.ceil(bar.getBoundingClientRect().height) - PHONE_ACTION_HEIGHT);
       publishPhoneActionExtra();
     };
     measure();
@@ -37,7 +40,7 @@ function usePhoneActionGrowth(wrap: RefObject<HTMLElement>, reason: string | und
     observer?.observe(bar);
     return () => {
       observer?.disconnect();
-      growingBars.delete(bar);
+      growingBars.delete(self);
       publishPhoneActionExtra();
     };
   }, [reason, wrap]);

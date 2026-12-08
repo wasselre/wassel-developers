@@ -302,10 +302,22 @@ async function checkForm(browser, width, height, lang) {
     if (await page.locator('.standard-task-page__save-bar').count()) throw new Error(`${label}: a phone draws a second save bar`);
     if (!await page.locator('.standard-frame__bottom').getByRole('button', { name: words.next, exact: true }).count()) throw new Error(`${label}: the main button left the phone's bottom bar`);
     if (await header.getByRole('button', { name: words.draft }).count()) throw new Error(`${label}: «${words.draft}» stayed in the phone header (P13.S9.2)`);
+    // P13.K4: a form's second save (or step back) is a visible button beside the main one in the bottom bar, one tap
+    // away, never the first item of a menu.
+    const phoneBar = page.locator('.standard-frame__bottom');
+    const [nextButton, draftButton] = [phoneBar.getByRole('button', { name: words.next, exact: true }), phoneBar.getByRole('button', { name: words.draft, exact: true })];
+    if (!await draftButton.count()) throw new Error(`${label}: «${words.draft}» is not a visible button in the bottom bar`);
+    if (await phoneBar.getByRole('button', { name: words.menu }).count()) throw new Error(`${label}: a «${words.menu}» menu holds only «${words.draft}»`);
+    const [nextBox, draftBox] = [await box(nextButton), await box(draftButton)];
+    if (nextBox.right > draftBox.left && draftBox.right > nextBox.left) throw new Error(`${label}: «${words.next}» and «${words.draft}» overlap`);
+    for (const [name, rect] of [[words.next, nextBox], [words.draft, draftBox]]) if (rect.left < 0 || rect.right > width || rect.bottom > height || rect.height < 44) throw new Error(`${label}: «${name}» leaves the screen or is under 44px`);
+    if (await draftButton.evaluate((button) => button.scrollWidth > button.clientWidth + 1)) throw new Error(`${label}: «${words.draft}» does not fit its button`);
+    await draftButton.click();
+    if (await ran(page) !== 'draft') throw new Error(`${label}: «${words.draft}» did not run from the bottom bar`);
     await tabClearOf(page, label, '.standard-frame__bottom');
     await noSidewaysScroll(page, label);
     await close(opened, label);
-    console.log(`ok ${label}: the steps are one ${stepsHeight}px row naming the current step only; the main button stays in the bottom bar; Tab scrolls a field clear of it`);
+    console.log(`ok ${label}: the steps are one ${stepsHeight}px row naming the current step only; «${words.next}» and «${words.draft}» sit side by side in the bottom bar, whole; Tab scrolls a field clear of it`);
     return;
   }
   const bar = page.locator('.standard-task-page__save-bar');
@@ -330,6 +342,80 @@ async function checkForm(browser, width, height, lang) {
   await noSidewaysScroll(page, label);
   await close(opened, label);
   console.log(`ok ${label}: the steps are one ${stepsHeight}px row; «${words.next}» and «${words.draft}» are in an opaque save bar spanning the page, at the bottom of the screen while the form scrolls and after the last field at its end; Tab scrolls a field clear of it`);
+}
+
+const LONG = {
+  title: 'عبدالرحمن بن عبدالعزيز بن محمد الحربي العتيبي',
+  ar: { main: 'إنشاء عقد الإيجار واعتماده للمستأجر', close: 'إغلاق', menu: 'إجراءات أخرى' },
+  en: { main: 'Create and approve the lease', close: 'Close', menu: 'More actions' },
+};
+
+/**
+ * A record under the app's top bar and its notices strip, with an Arabic name in both languages and a long main label:
+ * - the name wraps inside the title, never past the screen's edge (also an Arabic name in the English layout);
+ * - phone: on open, Close and the title sit below the top bar, not under its notices; scrolled, they stay in view on an
+ *   opaque header; a field reached by focus is scrolled clear of that header; the long main label wraps onto a second
+ *   line beside «إجراءات أخرى», never cut, and the bar and the page's room under it grow with it.
+ */
+async function checkLong(browser, width, height, lang) {
+  const words = LONG[lang], phone = width < 768, label = `long ${width}x${height} ${lang}`;
+  const opened = await openPage(browser, width, height, `?view=long${lang === 'en' ? '&lang=en' : ''}`);
+  const { page } = opened;
+  const header = page.locator('[data-task-page] > .standard-task-page__header');
+  const h1 = header.locator('h1'), back = header.getByRole('button', { name: words.close, exact: true });
+  if ((await h1.textContent()).trim() !== LONG.title) throw new Error(`${label}: the title is not the record's name`);
+  const spill = await h1.evaluate((title) => {
+    const range = document.createRange(); range.selectNodeContents(title);
+    const text = range.getBoundingClientRect(), own = title.getBoundingClientRect();
+    return { left: text.left, right: text.right, ownLeft: own.left, ownRight: own.right, width: window.innerWidth };
+  });
+  if (spill.left < spill.ownLeft - 1 || spill.right > spill.ownRight + 1 || spill.left < 0 || spill.right > spill.width) throw new Error(`${label}: the name runs out of its title (${Math.round(spill.left)}–${Math.round(spill.right)} in ${Math.round(spill.ownLeft)}–${Math.round(spill.ownRight)})`);
+  if (!phone) {
+    await noSidewaysScroll(page, label);
+    await close(opened, label);
+    console.log(`ok ${label}: the Arabic name wraps inside the title`);
+    return;
+  }
+  const topBar = page.locator('.task-preview__top-bar');
+  const inView = async (when) => {
+    const [barBox, backBox, titleBox] = [await box(topBar), await box(back), await box(h1)];
+    for (const [name, rect] of [[`«${words.close}»`, backBox], ['the title', titleBox]])
+      if (rect.top < barBox.bottom - 1 || rect.bottom > height) throw new Error(`${label}: ${when}, ${name} is not in view below the top bar (${Math.round(rect.top)}–${Math.round(rect.bottom)}, bar ends ${Math.round(barBox.bottom)})`);
+    const hit = await back.evaluate((button) => { const r = button.getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return Boolean(top && button.contains(top)); });
+    if (!hit) throw new Error(`${label}: ${when}, something covers the centre of «${words.close}»`);
+  };
+  await inView('on open');
+  const scrollable = await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight);
+  if (scrollable < 600) throw new Error(`${label}: the preview is too short to test scrolling (${scrollable}px)`);
+  await page.evaluate(() => window.scrollTo(0, Math.round((document.documentElement.scrollHeight - window.innerHeight) * 0.6)));
+  await page.waitForTimeout(100);
+  await inView('scrolled');
+  if (/rgba\(.*, 0\)|transparent/.test(await header.evaluate((element) => getComputedStyle(element).backgroundColor))) throw new Error(`${label}: the header that stays is see-through`);
+  // A field brought into view by focus lands below the header that stays, never under it.
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const first = page.locator('.standard-task-page__body input').first();
+  await first.focus();
+  const [fieldBox, headerBox] = [await box(first), await box(header)];
+  if (fieldBox.top < headerBox.bottom) throw new Error(`${label}: a focused field sits under the header (field ${Math.round(fieldBox.top)}, header ends ${Math.round(headerBox.bottom)})`);
+  // The long main label wraps beside the menu and is never cut; the bar and the room under the page grow with it.
+  const bar = page.locator('.standard-frame__bottom .standard-frame__phone-action');
+  const main = bar.getByRole('button', { name: words.main, exact: true }), more = bar.getByRole('button', { name: words.menu, exact: true });
+  if (!await main.count() || !await more.count()) throw new Error(`${label}: the bottom bar does not hold the main button and «${words.menu}»`);
+  const fit = await main.evaluate((button) => { const content = button.querySelector('.standard-button__content'); return { cut: content.scrollWidth > content.clientWidth + 1 || content.scrollHeight > content.clientHeight + 1, lines: Math.round(content.getBoundingClientRect().height / parseFloat(getComputedStyle(content).lineHeight || '24')) }; });
+  if (fit.cut) throw new Error(`${label}: the long main label is cut`);
+  if (fit.lines > 2) throw new Error(`${label}: the main label takes ${fit.lines} lines beside «${words.menu}»; two at most`);
+  const [mainBox, moreBox, barBox] = [await box(main), await box(more), await box(bar)];
+  if (mainBox.right > moreBox.left && moreBox.right > mainBox.left) throw new Error(`${label}: the main button and the menu overlap`);
+  for (const [name, rect] of [['main', mainBox], ['menu', moreBox]]) if (rect.top < barBox.top || rect.bottom > barBox.bottom || rect.left < 0 || rect.right > width) throw new Error(`${label}: the ${name} button leaves the bar`);
+  if (Math.abs(barBox.bottom - height) > 1) throw new Error(`${label}: the bar is not at the bottom of the screen`);
+  const extra = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--standard-phone-action-extra') || '0'));
+  if (barBox.height > 73 && Math.abs(extra - (barBox.height - 72)) > 2) throw new Error(`${label}: the bar grew ${Math.round(barBox.height - 72)}px but the page's room under it grew ${extra}px`);
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const lastField = await box(page.locator('.standard-task-page__body input').last());
+  if (lastField.bottom > barBox.top) throw new Error(`${label}: at the end the bar covers the last field`);
+  await noSidewaysScroll(page, label);
+  await close(opened, label);
+  console.log(`ok ${label}: «${words.close}» and the title open below the top bar and its notices and stay in view on an opaque header while the record scrolls; a focused field lands below it; the Arabic name wraps inside the title; the long main label wraps (${Math.round(mainBox.height)}px button, ${Math.round(barBox.height)}px bar) beside «${words.menu}», whole`);
 }
 
 async function checkShort(browser, width, height, lang) {
@@ -460,6 +546,7 @@ async function main() {
         await checkShort(browser, width, height, lang);
         await checkPlain(browser, width, height, lang);
         await checkSlots(browser, width, height, lang);
+        await checkLong(browser, width, height, lang);
       }
     }
     for (const lang of LANGS) await checkSlots(browser, 1024, 768, lang);

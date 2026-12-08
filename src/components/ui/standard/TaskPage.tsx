@@ -14,6 +14,15 @@ import { TaskPageHostContext } from './TaskPageHost';
 import './Frame.css';
 import './TaskPage.css';
 let focusReturnEpoch = 0;
+/** How tall each open task's phone header is, so the page's scroll padding keeps a focused field below it. */
+const stickyHeaders = new Map<Element, number>();
+const TASK_HEADER_VAR = '--standard-task-header-h';
+function publishStickyHeader() {
+  if (typeof document === 'undefined') return;
+  const height = Math.max(0, ...stickyHeaders.values());
+  if (height > 0) document.documentElement.style.setProperty(TASK_HEADER_VAR, `${height}px`);
+  else document.documentElement.style.removeProperty(TASK_HEADER_VAR);
+}
 export interface TaskPageReturn {
   opener: HTMLElement | null;
   row: string | null;
@@ -158,7 +167,7 @@ export function useInsideTaskPage(): boolean {
 export function TaskPage({ open = true, title, children, onClose, primary, secondary, closeBlocked = false, resume,
   layout = 'record', kind, tags = [], secondaryButton, menu = [], steps, help, refresh, views }: Props) {
   const phone = useNarrowScreen(), language = useStandardLanguage();
-  const heading = useRef<HTMLHeadingElement>(null), opener = useRef<HTMLElement | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null), opener = useRef<HTMLElement | null>(null), page = useRef<HTMLElement>(null), headerRef = useRef<HTMLElement>(null);
   const host = useContext(TaskPageHostContext);
   useLayoutEffect(() => {
     if (!open) return;
@@ -167,7 +176,18 @@ export function TaskPage({ open = true, title, children, onClose, primary, secon
     return () => { const previous = opener.current, epoch = ++focusReturnEpoch; window.setTimeout(() => { if (epoch === focusReturnEpoch && !document.querySelector('[data-task-page],.standard-overlay:not([data-suspended])') && previous?.isConnected) previous.focus({ preventScroll: true }); }, 0); };
   }, [open]);
   useLayoutEffect(() => open ? host?.register() : undefined, [host?.register, open]);
-  useEffect(() => { if (!open) return; let frame = 0; if (resume) { const restore = () => { if (!restoreTaskPageReturn(resume, heading.current?.closest('[data-task-page]') ?? document)) frame = requestAnimationFrame(restore); }; restore(); } else { heading.current?.scrollIntoView?.({ block: 'start' }); heading.current?.focus({ preventScroll: true }); } return () => cancelAnimationFrame(frame); }, [open, title, host?.target, resume]);
+  // On a phone the header (Back or Close, the title) stays at the top while the record scrolls; its height is published
+  // so a field reached with Tab is scrolled clear of it.
+  useLayoutEffect(() => {
+    const header = phone && open ? headerRef.current : null;
+    if (typeof Element === 'undefined' || !(header instanceof Element)) return;
+    const measure = () => { stickyHeaders.set(header, Math.ceil(header.getBoundingClientRect().height)); publishStickyHeader(); };
+    measure();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    observer?.observe(header);
+    return () => { observer?.disconnect(); stickyHeaders.delete(header); publishStickyHeader(); };
+  }, [phone, open]);
+  useEffect(() => { if (!open) return; let frame = 0; if (resume) { const restore = () => { if (!restoreTaskPageReturn(resume, heading.current?.closest('[data-task-page]') ?? document)) frame = requestAnimationFrame(restore); }; restore(); } else { (page.current?.scrollIntoView ? page.current : heading.current)?.scrollIntoView?.({ block: 'start' }); heading.current?.focus({ preventScroll: true }); } return () => cancelAnimationFrame(frame); }, [open, title, host?.target, resume]);
   useEffect(() => {
     if (tags.length > MAX_TAGS) console.error(`TaskPage «${title}»: ${tags.length} tags; the header row holds at most ${MAX_TAGS} (P13.S1.1). Put the rest in the details card.`);
   }, [tags.length, title]);
@@ -184,8 +204,9 @@ export function TaskPage({ open = true, title, children, onClose, primary, secon
   const shownTags = phone ? (urgent ? [urgent] : []) : tags.slice(0, MAX_TAGS);
   // A phone's bottom bar holds the main button and «إجراءات أخرى» (P13.S9.2); the secondary button leads that menu,
   // greyed while its action runs so it cannot be pressed twice.
+  const phoneSecond = phone && layout === 'form' && secondaryButton;
   const phoneMenu: ActionsMenuItem[] = !phone ? [] : [
-    ...(secondaryButton ? [{ key: 'task-page-secondary', label: secondaryButton.label,
+    ...(secondaryButton && !phoneSecond ? [{ key: 'task-page-secondary', label: secondaryButton.label,
       disabledReason: secondaryButton.busy ? (language === 'ar' ? 'جارٍ التنفيذ…' : 'Working…') : secondaryButton.disabledReason,
       onClick: () => { void secondaryButton.onClick(); } }] : []),
     ...menu,
@@ -194,18 +215,19 @@ export function TaskPage({ open = true, title, children, onClose, primary, secon
   const second = secondaryButton && <Button tone="secondary" busy={secondaryButton.busy} disabledReason={secondaryButton.disabledReason}
     onClick={secondaryButton.onClick}>{secondaryButton.label}</Button>;
   const saveBar = formBar && (save || second);
-  const phoneBar = phone && (save || phoneMenu.length > 0);
+  const phoneBar = phone && (save || phoneSecond || phoneMenu.length > 0);
   const back = <Button data-task-back tone="quiet" disabled={backBlocked}
     disabledReason={closeBlocked ? language === 'ar' ? 'انتظر اكتمال الحفظ.' : 'Wait for saving to finish.' : secondary?.disabledReason}
     onClick={() => { if (backBlocked) return; if (!secondary) { onClose(); return; } void secondary.onClick(); heading.current?.focus({ preventScroll: true }); }}>{secondary?.label ?? standardText[language].close}</Button>;
-  const h1 = <h1 ref={heading} tabIndex={-1}>{title}</h1>;
+  // The name keeps its own direction, so an Arabic name in the English layout (or the reverse) wraps inside the title.
+  const h1 = <h1 ref={heading} tabIndex={-1}><bdi>{title}</bdi></h1>;
   const headerSave = !phone && layout !== 'form' && save;
-  const content = <section className="standard-task-page" role="region" aria-label={title} data-task-page
+  const content = <section ref={page} className="standard-task-page" role="region" aria-label={title} data-task-page
     data-task-save={primary || phoneBar ? 'true' : undefined} data-task-layout={layout === 'form' ? 'form' : undefined}>
     {/* The header button is the caller's own Back when it gives one (a step back keeps the task and its draft), else Close.
         After a step back focus goes to the heading, so a second press cannot land on the Close the button may become. */}
     {row
-      ? <header className="standard-task-page__header standard-task-page__header--row">{back}
+      ? <header ref={headerRef} className="standard-task-page__header standard-task-page__header--row">{back}
         {/* A phone's refresh ends Back's line, so neither sits alone on a line (P13.S1.3); the title takes the next. */}
         {phone && reload}
         <div className="standard-task-page__title">{h1}
@@ -224,13 +246,15 @@ export function TaskPage({ open = true, title, children, onClose, primary, secon
           <ActionsMenu items={[...menu]} />
         </div>}
       </header>
-      : <header className="standard-task-page__header">{back}{h1}{headerSave}</header>}
+      : <header ref={headerRef} className="standard-task-page__header">{back}{h1}{headerSave}</header>}
     {steps && <TaskSteps steps={steps} />}
     <div className="standard-task-page__body"><InsideTaskPage.Provider value>{children}</InsideTaskPage.Provider></div>
     {saveBar && <div className="standard-task-page__save-bar">{save}{second}</div>}
     {/* Without a menu the bottom bar is drawn exactly as before: only the main button. */}
     {phoneBar && <><div aria-hidden style={{ height: 'calc(72px + var(--standard-phone-action-extra, 0px))' }} />
-      <div className="standard-frame__bottom"><div className={`standard-frame__phone-action${phoneMenu.length > 0 ? ' standard-task-page__phone-actions' : ''}`}>{save}
+      <div className="standard-frame__bottom"><div className={`standard-frame__phone-action${phoneMenu.length > 0 || phoneSecond ? ' standard-task-page__phone-actions' : ''}`}>{save}
+        {/* P13.K4: a form's step back or second save stays a visible button beside the main one, one tap away. */}
+        {phoneSecond && second}
         {phoneMenu.length > 0 && <ActionsMenu items={phoneMenu} />}</div></div></>}
   </section>;
   return host?.target ? createPortal(content, host.target) : content;

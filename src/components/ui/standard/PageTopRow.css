@@ -88,3 +88,12 @@
 .standard-page-top__phone-actions > :first-child { flex: 1 1 auto; min-width: 0; }
 /* The main button is 48 px (a full-width button); «إجراءات أخرى» beside it matches. */
 .standard-page-top__phone-actions .standard-button { min-height: 48px; }
+
+/* A long main label beside «إجراءات أخرى» («Record supplier payment») wraps onto a second line instead of being cut;
+   the bar grows with it, and Button.tsx publishes the growth so the page's room under the bar grows too (as TaskPage). */
+@media (max-width: 767px) {
+  .standard-frame__phone-action.standard-page-top__phone-actions { height: auto; min-height: 72px; padding-block-start: calc(var(--standard-space-12) - 1px); }
+  .standard-page-top__phone-actions .standard-button { height: auto; min-width: 0; max-width: 100%; }
+  .standard-page-top__phone-actions .standard-button__content,
+  .standard-page-top__phone-actions .standard-button__result { white-space: normal; text-align: center; text-wrap: balance; }
+}

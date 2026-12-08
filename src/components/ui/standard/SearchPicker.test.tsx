@@ -91,6 +91,14 @@ describe('SearchPicker', () => {
     expect(named).not.toContain(id);
   });
 
+  it('hideLabel keeps the label in the trigger for screen readers only, so a list filter lines up with its search box', () => {
+    const hidden = renderToStaticMarkup(<SearchPicker label="النوع" hideLabel valueLabel="كل الأنواع" options={options} value="" onChange={() => undefined} />);
+    // The button is still named by its content, «النوع» then the value; only the label's drawing is hidden.
+    expect(hidden).not.toContain('aria-labelledby');
+    expect(hidden).toContain('standard-picker-trigger__label standard-picker-trigger__label--hidden">النوع<');
+    expect(hidden).not.toContain('standard-picker-trigger--named');
+  });
+
   it('with labelledBy, takes its name from the heading and its value and shows no label of its own', () => {
     const named = renderToStaticMarkup(<><h3 id="field-title">الحالة</h3><SearchPicker label="الحالة" labelledBy="field-title" placeholder="الكل" options={options} value="" onChange={() => undefined} /></>);
     const valueId = named.match(/<span id="([^"]+)" class="standard-picker-trigger__value/)?.[1];

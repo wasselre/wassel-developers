@@ -127,7 +127,7 @@ describe('TaskPage header row (P13.S1)', () => {
   it('on a phone keeps one tag and moves the main button and the menu, the secondary button first, to the bottom bar', async () => {
     screen.narrow = true;
     await show({
-      onClose: () => undefined, kind: 'Lease', layout: 'form',
+      onClose: () => undefined, kind: 'Lease',
       primary: { label: 'Save', onClick: () => undefined },
       secondaryButton: { label: 'Edit', onClick: () => undefined },
       tags: [{ key: 'a', label: 'Active' }, { key: 'b', label: 'Late' }],
@@ -139,6 +139,23 @@ describe('TaskPage header row (P13.S1)', () => {
     const bar = one('standard-task-page__phone-actions');
     expect(bar.findAll((node) => node.type === 'button').map(texts)).toEqual(['Save']);
     expect(menuOf(bar)).toEqual(['task-page-secondary,statement']);
+  });
+
+  it('on a phone keeps a form\'s secondary button (its step back or second save) visible beside the main one (P13.K4)', async () => {
+    screen.narrow = true;
+    const ran: string[] = [];
+    await show({
+      onClose: () => undefined, title: 'New lease', layout: 'form',
+      primary: { label: 'Next', onClick: () => undefined },
+      secondaryButton: { label: 'Back to: Unit', onClick: () => { ran.push('back'); } },
+      menu: [{ key: 'statement', label: 'Statement', onClick: () => undefined }],
+    } as never);
+    expect(classed('standard-task-page__save-bar')).toHaveLength(0);
+    const bar = one('standard-task-page__phone-actions');
+    expect(bar.findAll((node) => node.type === 'button').map(texts)).toEqual(['Next', 'Back to: Unit']);
+    expect(menuOf(bar)).toEqual(['statement']);
+    await act(async () => { bar.findAll((node) => node.type === 'button')[1]!.props.onClick(); });
+    expect(ran).toEqual(['back']);
   });
 
   it('puts a form’s secondary button in the save bar beside the main one, not on the header row (BW B-3)', async () => {

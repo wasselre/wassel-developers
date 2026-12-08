@@ -5,6 +5,7 @@ import { TextField } from '@/components/ui/standard/Field';
 import { standardDirection } from '@/components/ui/standard/language';
 import { TaskPage } from '@/components/ui/standard/TaskPage';
 import { ViewSwitch, viewSwitchTabId } from '@/components/ui/standard/ViewSwitch';
+import { useShellBarHeight } from '@/components/layout/shellBarHeight';
 import { useAppStore } from '@/stores/appStore';
 import '@/index.css';
 import '@/components/ui/standard/tokens.css';
@@ -21,10 +22,13 @@ if (!import.meta.env.DEV) throw new Error('Design standard task page preview is 
  *   ?view=plain       none of the new parts: the header as every existing task page draws it
  *   ?view=slots       a person's record with the header's ⓘ, three views and the quiet refresh icon «تحديث» (P13.S7.1,
  *                     S1.6, S1.2), one tag, a main button and «إجراءات أخرى»
+ *   ?view=long        a record under a stand-in for the app's top bar with its notices strip, whose name is Arabic in
+ *                     both languages and whose main button's label is long: the header stays in view while it scrolls,
+ *                     the name wraps inside the title and the label wraps in the phone's bottom bar
  *   ?lang=en          English
  */
 const params = new URLSearchParams(window.location.search);
-const view = (['record', 'form', 'short', 'plain', 'slots'] as const).find((value) => value === params.get('view')) ?? 'record';
+const view = (['record', 'form', 'short', 'plain', 'slots', 'long'] as const).find((value) => value === params.get('view')) ?? 'record';
 const language = params.get('lang') === 'en' ? 'en' : 'ar';
 const t = (ar: string, en: string) => (language === 'ar' ? ar : en);
 
@@ -82,6 +86,17 @@ const VIEWS: { key: string; ar: string; en: string; count?: number }[] = [
   { key: 'leases', ar: 'العقود', en: 'Leases', count: 2 }, { key: 'payments', ar: 'الدفعات', en: 'Payments', count: 14 }, { key: 'files', ar: 'المستندات', en: 'Files' },
 ];
 
+/** A stand-in for the app's sticky top bar and its phone notices strip, publishing --shell-bar-h as Header.tsx does. */
+function TopBar() {
+  const publish = useShellBarHeight();
+  return (
+    <header ref={publish} className="task-preview__top-bar" style={{ position: 'sticky', top: 0, zIndex: 30, marginInline: -16, background: 'rgba(250, 246, 238, 0.8)', backdropFilter: 'blur(12px)' }}>
+      <div style={{ height: 56 }} />
+      <p className="task-preview__notice" style={{ margin: 0, padding: '0 16px 8px' }}>{t('خط واتساب متوقف', 'A WhatsApp line is down')}</p>
+    </header>
+  );
+}
+
 function Preview() {
   const narrow = useNarrow();
   const [ran, setRan] = React.useState('');
@@ -119,6 +134,13 @@ function Preview() {
           {t(VIEWS.find((item) => item.key === shown)!.ar, VIEWS.find((item) => item.key === shown)!.en)}
         </div>
       </TaskPage>
+    ) : view === 'long' ? (
+      <TaskPage title="عبدالرحمن بن عبدالعزيز بن محمد الحربي العتيبي" kind={t('مستأجر', 'Tenant')} onClose={close}
+        tags={[{ key: 'late', label: t('متأخر', 'Late'), tone: 'danger' }]}
+        primary={{ label: t('إنشاء عقد الإيجار واعتماده للمستأجر', 'Create and approve the lease'), onClick: () => setRan('approve') }}
+        menu={menu}>
+        <Fields count={FIELDS.length} groups={GROUPS.length} />
+      </TaskPage>
     ) : view === 'plain' ? (
       <TaskPage title={t('مصروف جديد', 'New cost')} onClose={close} primary={{ label: t('حفظ', 'Save'), onClick: () => setRan('save') }}>
         <Fields count={3} />
@@ -133,6 +155,7 @@ function Preview() {
   return (
     <div className={`standard-frame standard-frame--${narrow ? 'phone' : 'computer'}`} dir={standardDirection(language)} data-ready="true">
       <main className="standard-frame__main" style={{ flex: 1 }}>
+        {view === 'long' && narrow && <TopBar />}
         {page}
         <output className="task-preview__ran" aria-live="polite">{ran}</output>
       </main>

@@ -36,6 +36,9 @@ export interface PickerTriggerProps {
    * said twice; the heading and the value name the button (aria-labelledby), and the label stays for screen readers.
    */
   labelledBy?: string;
+  /** Keep the label for screen readers only (the trigger's name stays «label value»), for a filter beside a search box
+   *  whose label is hidden the same way, so the two boxes line up (P13 UI-P13P-07). */
+  hideLabel?: boolean;
 }
 
 export function PickerTrigger({
@@ -53,6 +56,7 @@ export function PickerTrigger({
   clearLabel,
   labelledBy,
   required = false,
+  hideLabel = false,
 }: PickerTriggerProps) {
   const language = useStandardLanguage();
   const valueId = useId();
@@ -72,7 +76,7 @@ export function PickerTrigger({
         role={role}
         disabled={disabled}
       >
-        <span className={`standard-picker-trigger__label${labelledBy ? ' standard-picker-trigger__label--hidden' : ''}`}>{label}{required && <span aria-hidden="true"> *</span>}</span>
+        <span className={`standard-picker-trigger__label${labelledBy || hideLabel ? ' standard-picker-trigger__label--hidden' : ''}`}>{label}{required && <span aria-hidden="true"> *</span>}</span>
         <span id={valueId} className={`standard-picker-trigger__value${value ? '' : ' standard-picker-trigger__value--empty'}`} style={{ paddingInlineEnd: clearable ? '84px' : undefined }}>
           <bdi>{value || placeholder || (language === 'ar' ? 'اختر' : 'Choose')}</bdi>
         </span>

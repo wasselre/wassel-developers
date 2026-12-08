@@ -1,13 +1,18 @@
 .standard-status-chip {
   box-sizing: border-box;
-  display: inline-flex;
+  /* A grid, not a flex row: the label's column may shrink to nothing (minmax 0), so a chip never makes a box wider
+     than the room it is given (Marketing home's one-column phone grid grew to 321 px at 320 when it could not). */
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-template-columns: minmax(0, max-content);
+  grid-auto-columns: max-content;
   width: fit-content;
   max-width: 100%;
   height: 28px;
   min-height: 28px;
   align-items: center;
   justify-content: center;
-  gap: var(--standard-space-4);
+  column-gap: var(--standard-space-4);
   padding: 3px var(--standard-space-12);
   border-radius: var(--standard-radius-chip);
   font-family: var(--standard-font-family);
@@ -15,13 +20,13 @@
   font-weight: var(--standard-weight-bold);
   line-height: var(--standard-line-interface);
   /* P11.1: one line, never two (pm-lease UI-P13-8: «مسدد جزئياً متأخرة 5 أيام» broke onto two lines in a 128 px list
-     column and made the row 71 px). A list's column widens to fit the chip, as it does for a heading (P13.S5.1); in a
-     row of boxes with no room left, the chip gives way (min-width 0) and is cut rather than push the page sideways. */
-  min-width: 0;
+     column and made the row 71 px). A list's column widens to fit the chip, as it does for a heading (P13.S5.1:
+     DataList.css holds the chip whole in its cells); elsewhere a box with no room left cuts the chip, never the page. */
   white-space: nowrap;
 }
 
-/* Only where a box cannot give the chip its room: the label ends in «…» and the lateness stays whole (P11.2). */
+/* Only where a box cannot give the chip its room: the label ends in «…» and the lateness stays whole (P11.2). No floor
+   under the label: one wider than the box's room would spill the chip out of it (UI-CHIP-2 / BW-CHIP-1, 8 Dec). */
 .standard-status-chip > span:first-child {
   min-width: 0;
   overflow: hidden;

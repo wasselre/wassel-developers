@@ -223,11 +223,15 @@ export function BuildingsList({ fallbackHref, notice, onAdd, onOpenUnits, onOpen
             rows={rows}
             columns={columns}
             onOpen={(r) => onOpenBuilding(r.id)}
+            // The units peek is the owner's own request (6 Dec, item 3), so phone cards keep it in the shared card's
+            // action row; UI-SP-02's three lines are the card's text (P13.S9.4).
             rowActions={(r) => (r.b.units > 0 ? [{ key: 'peek', label: r.b.id === null ? t('عرض الوحدات بلا مبنى', 'Show the units with no building') : t(`عرض وحدات ${r.name}`, `Show the units in ${r.name}`), text: t('عرض الوحدات', 'Show units'),
               icon: <List aria-hidden="true" />, opensDialog: true, onClick: () => setPeek({ id: r.id, name: r.name }) }] : [])}
             rowActionsLabel={t('عرض الوحدات', 'Show units')}
             // The units with no building stay the last row (so none goes missing), never moved up as a problem.
-            lateReason={(r) => { if (r.b.id === null) return undefined; const p = problems(r.b); return p.length ? p.join(' · ') : undefined; }}
+            // UI-SP-02 (P13.S9.4): a phone card names the first problem and counts the rest; all of them show on the
+            // building's page and in the computer's columns.
+            lateReason={(r) => { if (r.b.id === null) return undefined; const p = problems(r.b); return !p.length ? undefined : narrow && p.length > 1 ? `${p[0]} · +${number(p.length - 1)}` : p.join(' · '); }}
             total={realBuildings}
             // On a computer the reasons show as their own columns («التأخير», «تنبيهات»), so the line under the name is
             // hidden; the red edge, problems first and the open control's description stay (P13.S5.2). A phone card has

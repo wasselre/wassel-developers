@@ -805,3 +805,10 @@
   .pm-props__setup-three, .pm-props__setup-terms { grid-template-columns: minmax(0, 1fr); }
   .pm-props__setup-four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* UI-SP-02 (P13.S9.4): on a phone a unit's building sits on its name's line and ends in «…» when it does not fit. */
+@media (max-width: 767px) {
+  .pm-props__unit-cell--one-line { flex-direction: row; align-items: baseline; gap: var(--standard-space-8); min-inline-size: 0; }
+  .pm-props__unit-cell--one-line .pm-props__unit-name { flex: 0 1 auto; min-inline-size: 0; }
+  .pm-props__unit-cell--one-line .pm-props__unit-context { flex: 1 1 0; min-inline-size: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}

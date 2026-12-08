@@ -296,8 +296,9 @@ export function BuildingSetup(frame: FormFrameProps) {
     const units = Array.isArray(saved.units) ? saved.units.length : 0;
     const active = saved.agreement_status === 'active', draft = saved.agreement_status === 'draft';
     clearDraft();
-    frame.onSaved(t(`حُفظ المبنى و${units} وحدة${active ? '، وفُعّلت اتفاقية الإدارة' : draft ? '، وحُفظت اتفاقية الإدارة مسودة للاعتماد' : ''}.`,
-      `The building and ${units} unit(s) are saved${active ? ', and the management agreement is active' : draft ? ', and the management agreement is saved as a draft to approve' : ''}.`));
+    // RV-DC-2: the count in words («ووحدتان», «3 وحدات»), as the units part says it.
+    frame.onSaved(t(`حُفظ المبنى${units ? ` مع ${countWords(units)}` : ''}${active ? '، وفُعّلت اتفاقية الإدارة' : draft ? '، وحُفظت اتفاقية الإدارة مسودة للاعتماد' : ''}.`,
+      `${units ? `The building and ${countWords(units)} are saved` : 'The building is saved'}${active ? ', and the management agreement is active' : draft ? ', and the management agreement is saved as a draft to approve' : ''}.`));
     navigate(pmLinks.building(String(saved.building_id)));
   };
   const primaryLabel = matches?.length ? t('حفظه مبنىً جديداً', 'Save it as a new building')

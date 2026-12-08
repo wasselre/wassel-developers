@@ -96,6 +96,15 @@ async function basics(page, label, width, mainAtMost = 1, surface = 'body') {
   // One main button on the surface in front of the person: the page, or the open dialog when one is on top.
   const main = await page.locator(`${surface} button[data-tone="main"]:visible`).count();
   if (main > mainAtMost) throw new Error(`${label}: one-main-button found ${main}`);
+  // UI-SP-02 / RV-DC-1 (P13.S9.4): a phone list card's text stays compact (three lines, four at most with a long English
+  // state), not counting the shared card's row of outlined actions.
+  if (phone) {
+    const tall = await page.locator(`${surface} .standard-data-list__card`).evaluateAll((cards) => cards.map((card) => {
+      const actions = card.querySelector('.standard-data-list__card-actions');
+      return Math.round(card.getBoundingClientRect().height - (actions ? actions.getBoundingClientRect().height : 0));
+    }).filter((h) => h > 140));
+    if (tall.length) throw new Error(`${label}: phone cards are too tall without their actions (${tall.join(', ')} px; at most 140)`);
+  }
   const small = await page.locator('button, a[href]').evaluateAll((elements, isPhoneWidth) => elements.flatMap((element) => {
     const style = getComputedStyle(element);
     const rect = element.getBoundingClientRect();

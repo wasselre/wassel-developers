@@ -27,6 +27,8 @@ if (!import.meta.env.DEV) throw new Error('Landing design preview is development
  *   ?who=reader    no role of their own anywhere: only the default roles (home page, «متابعة جديدة» only)
  *   ?who=bare      the contracts officer in a company whose default roles grant nothing: Sales is not in the
  *                  menu though the person counts as its member (Marketing still is: its assignee exception)
+ *   ?who=nosales   a Sales role of their own that holds no Sales key, in that same company: the phone's simple
+ *                  view would open a workspace they may not open, so the home page stays (no back-and-forth)
  *   ?lang=en       English
  * Nothing here reaches Supabase or any network: every request outside this page's own files is refused.
  */
@@ -76,6 +78,11 @@ const PEOPLE: Record<string, { own: Record<string, MyWorkspace['permissions']>; 
   bare: {
     own: { property: { 'pm.properties.view': 'all', 'pm.agreements.view': 'all' } },
     facts: { fieldRep: false, salesRole: false, workspaces: ['ws-property'] },
+    noDefaults: true,
+  },
+  nosales: {
+    own: { sales: {} },
+    facts: { fieldRep: false, salesRole: true, workspaces: ['ws-sales'] },
     noDefaults: true,
   },
 };

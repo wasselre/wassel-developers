@@ -64,7 +64,10 @@ Owner change, 2026-11-10: the simple view also offers **Sales kit**, still gated
 
 The owner may reverse this decision. Opening the app (`/`), in this order:
 
-1. The simple view (above): **My Work**.
+1. The simple view (above): **My Work**. Only for someone who may open the Sales workspace
+   (the `sales_workspace` page grant its route reads): a Sales role of one's own that holds no
+   Sales key, or a device set to the simple view after losing them, keeps the home page instead
+   of going back and forth between the two.
 2. Someone who cannot open the dashboards (`sw_dashboard`) and holds roles of their own in
    exactly one workspace: that workspace's first row in the side menu they may open (for
    example a Property contracts officer opens Property management). Default roles do not
@@ -73,8 +76,11 @@ The owner may reverse this decision. Opening the app (`/`), in this order:
 
 `src/lib/access/homeLanding.ts` decides it from the same page grants the menu and the
 route guards read, so it never opens a page the person cannot open. While the person's
-roles are read on a device for the first time, someone without the dashboards sees a
-loading state instead of the home page.
+roles are read on a device for the first time, a loading state («جارٍ فتح مساحة عملك») shows
+instead of the home page: for someone without the dashboards everywhere, and for everyone on a
+phone, where the simple view would otherwise show the dashboards and then leave. After 5
+seconds it gives up and shows the home page. The roles are read once per session and again
+when the app comes back to the screen.
 
 The home page's quick actions follow the record types' own create keys
 (`app_model_grants`): «عميل جديد» needs `clients.edit`, «متابعة جديدة» `followups.view`, the
@@ -84,7 +90,7 @@ The Sales row in the side menu (`sales_workspace`) opens with any key one of its
 opens with, like every other row, never with membership alone: before, a company whose Sales
 default role held no key still listed Sales for everyone.
 
-Preview: `design-standard-landing-preview.html?who=officer|service|agent|manager|reader|bare`
+Preview: `design-standard-landing-preview.html?who=officer|service|agent|manager|reader|bare|nosales`
 with the real menu and home page; rendered check `scripts/product/rendered/home-landing.mjs`.
 
 Known follow-up (coordinator, 2026-12-08): the Marketing row (`marketing_management`) still
@@ -93,6 +99,17 @@ opens on membership, because assignees work from `/m/content` and `/m/my-work` b
 addresses, which means a line in `config/modules.json`. That file and docs/workspaces-access.md
 are held by the Brokers workspace session, so the work and its entry under that document's
 «Known follow-ups» wait until that claim is released.
+
+Also open after the first review (2026-12-08):
+- «الرئيسية» in the menu sends someone who lands in one workspace straight back there, as it
+  already does for the simple view. Left for the owner's look on TEST (hiding or retargeting the
+  row is a menu decision).
+- The Brokers role a Sales role brings with it (20261117900000_brokers_follow_sales) counts as a
+  second workspace, so Sales staff without the dashboards still open on the home page on a
+  computer. Counting it under Sales would change where they open: the coordinator's call.
+- Someone holding only `workspace.reports.view` in Sales is refused (with a notice) on the old
+  `/sales-workspace/dashboard` link instead of being sent to the home page, and a phone call's
+  record does not offer that return link.
 
 ## Phone layout fix (everyone)
 

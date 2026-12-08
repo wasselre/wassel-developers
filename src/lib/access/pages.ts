@@ -149,7 +149,8 @@ export const PAGE_GRANTS: Record<string, PageGrant> = {
   pm_maintenance: { kind: 'property', key: 'pm.maintenance.view' },
   pm_ejar: { kind: 'property', key: 'pm.leasing.view' },
   pm_imports: { kind: 'property', key: 'pm.import' },
-  pm_settings: { kind: 'property', key: 'pm.settings' },
+  // The rent rule's own key opens Settings for its card alone (migration 20261208620000, RV-RC-1, BW-RC-5).
+  pm_settings: { kind: 'property', key: 'pm.settings', or: [['property', 'pm.settings.rent_ceiling']] },
   pm_papers: { kind: 'property', key: 'pm.papers.view' },
   // A person's tenant and owner pages (tabs of the person record) and the lease-from-a-vacant-unit form (docs/property-management.md).
   pm_tenant_page: { kind: 'property', key: 'pm.parties.tenant_page' },

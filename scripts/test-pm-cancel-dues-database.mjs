@@ -165,7 +165,7 @@ await check('fixture: a running lease with a deposit held, money on', async () =
 });
 
 
-const dues = (leaseId) => q(`select id, kind, amount::text, allocated::text, cancelled_at is not null as cancelled, refund_review_at is not null as review, cancel_reason
+const dues = (leaseId) => q(`select id, kind, amount::text, allocated::text, posted_journal_id is not null as posted, cancelled_at is not null as cancelled, refund_review_at is not null as review, cancel_reason
   from app_pm_dues where lease_id = $1 and kind <> 'opening' order by due_on, kind`, [leaseId]);
 const back = async (n) => {
   // Back to a lease approved but never started, with its rent schedule made.
@@ -194,11 +194,56 @@ await check('a due with money on it stays, flagged for refund review with the am
   await call(U.boss, 'app_pm_leasing_action', 'cancel', { lease_id: S.l2, reason: 'Never moved in' });
   const after = await dues(S.l2);
   for (const d of after) {
-    if (Number(d.allocated) > 0) { assert.equal(d.cancelled, false); assert.equal(d.review, true); }
+    // A kept due that was never accrued keeps only what was paid (BW-CD-3).
+    if (Number(d.allocated) > 0) { assert.equal(d.cancelled, false); assert.equal(d.review, true); if (!d.posted) assert.equal(Number(d.amount), Number(d.allocated)); }
     else assert.equal(d.cancelled, true);
   }
+  assert.equal(await refusal(U.boss, 'app_pm_rent_action', 'receipt_record', { lease_id: S.l2, amount: '100', received_on: day(0), method: 'cash' }), 'lease_cancelled');
   const log = (await q(`select details from app_pm_log where entity = 'lease' and entity_id = $1 and action = 'lease_cancelled_dues'`, [S.l2]))[0];
   assert.equal(Number(log.details.refund_review), paid.reduce((s, d) => s + Number(d.allocated), 0));
+});
+
+await check('an accrued due is reversed with mirrored lines; a lease cancelled before the release is handled by the backfill (RV-CD-1)', async () => {
+  await back(4);
+  const due = (await q(`select id from app_pm_dues where lease_id = $1 and kind = 'rent' and cancelled_at is null order by due_on limit 1`, [S.l4]))[0].id;
+  await db.query(`select app_private.pm_post_due($1, app_private.pm_today())`, [due]);
+  const journal = await scalar(`select posted_journal_id from app_pm_dues where id = $1`, [due]);
+  assert.ok(journal);
+  // Cancelled as an older release would have: the trigger off, then the migration's backfill statement.
+  await db.exec(`alter table app_pm_leases disable trigger app_pm_leases_cancelled_dues`);
+  await db.query(`update app_pm_leases set status = 'cancelled', end_reason = 'Before the release' where id = $1`, [S.l4]);
+  await db.exec(`alter table app_pm_leases enable trigger app_pm_leases_cancelled_dues`);
+  await db.query(`SELECT app_private.pm_lease_cancel_dues(l.id, l.end_reason) FROM public.app_pm_leases l
+    WHERE l.status = 'cancelled' AND EXISTS (SELECT 1 FROM public.app_pm_dues d WHERE d.lease_id = l.id AND d.cancelled_at IS NULL AND d.kind <> 'opening')`);
+  assert.ok((await dues(S.l4)).every((d) => d.cancelled));
+  const lines = await q(`select account, party_id, debit::text, credit::text from app_pm_journal_lines where journal_id = $1 order by account, party_id, debit, credit`, [journal]);
+  const rev = await scalar(`select id from app_pm_journals where reverses_id = $1`, [journal]);
+  assert.ok(rev, 'a reversal journal');
+  const back_ = await q(`select account, party_id, credit::text as debit, debit::text as credit from app_pm_journal_lines where journal_id = $1 order by account, party_id, credit, debit`, [rev]);
+  assert.deepEqual(back_.map((x) => JSON.stringify(x)).sort(), lines.map((x) => JSON.stringify(x)).sort());
+});
+
+await check('the owner is not paid what waits for a refund decision (BW-CD-2)', async () => {
+  const flagged = (await q(`select id, posted_journal_id from app_pm_dues where lease_id = $1 and refund_review_at is not null and refund_decided_at is null`, [S.l2]));
+  const pos = await scalar(`select app_private.pm_owner_position($1)`, [S.owner]);
+  assert.ok('refund_hold' in pos);
+  if (flagged.some((d) => d.posted_journal_id)) assert.ok(Number(pos.refund_hold) > 0);
+});
+
+await check('the office sees the flagged due in the rent read and decides it once, under the finance key (UI-CD-1)', async () => {
+  const all = await call(U.boss, 'app_pm_rent', {});
+  const mine = all.refund_reviews.filter((x) => x.lease_id === S.l2);
+  assert.ok(mine.length > 0); assert.equal(mine[0].lease_status, 'cancelled');
+  const one = await call(U.boss, 'app_pm_rent', { lease: S.l2 });
+  assert.ok(one.dues.some((d) => d.refund_review_at && !d.refund_decision));
+  const id = mine[0].id;
+  assert.equal(await without('manager', 'pm.finance.manage', () => refusal(U.boss, 'app_pm_due_refund_decide', { id, decision: 'refunded', note: 'x' })), 'permission_required');
+  assert.equal(await refusal(U.boss, 'app_pm_due_refund_decide', { id, decision: 'refunded' }), 'reason_required');
+  const r = await call(U.boss, 'app_pm_due_refund_decide', { id, decision: 'refunded', note: 'Paid back by bank transfer TRX-RF-1' });
+  assert.equal(r.repeated, false);
+  assert.equal((await call(U.boss, 'app_pm_due_refund_decide', { id, decision: 'refunded', note: 'again' })).repeated, true);
+  assert.equal(await refusal(U.boss, 'app_pm_due_refund_decide', { id, decision: 'kept', note: 'x' }), 'refund_decided');
+  assert.ok(!(await call(U.boss, 'app_pm_rent', {})).refund_reviews.some((x) => x.id === id));
 });
 
 await check('each changed due is logged by the system with why; running it again changes and records nothing; no row is deleted', async () => {

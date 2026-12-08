@@ -130,7 +130,7 @@ const W = (ar, en, lang) => (lang === 'ar' ? ar : en);
  */
 async function headerAction(page, width, name, label) {
   if (!isPhone(width)) return page.getByRole('button', { name, exact: true }).click();
-  const more = page.locator('.pm-props__phone-bar .standard-actions-menu__trigger');
+  const more = page.locator('.standard-page-top__phone-bar .standard-actions-menu__trigger');
   if (!await more.count()) throw new Error(`${label}: the phone bottom bar has no «إجراءات أخرى» for «${name}»`);
   await more.click();
   const item = page.getByRole('menuitem', { name, exact: true });
@@ -138,7 +138,7 @@ async function headerAction(page, width, name, label) {
   await item.click();
 }
 
-/** P5.1: «حُفظ» after an edit: on the edit button on a computer; as the header's status line on a phone, where the edit sits in the menu. */
+/** P5.1: the shared «تم الحفظ» receipt after an edit: on the edit button on a computer; as the header's status line on a phone, where the edit sits in the menu. */
 async function savedShown(page, width, text) {
   if (!isPhone(width)) return page.getByRole('button', { name: text, exact: true }).waitFor({ state: 'visible' });
   await page.locator('.pm-props__head [role="status"]', { hasText: text }).waitFor({ state: 'visible' });
@@ -160,7 +160,7 @@ async function checkBuildingsView(page, origin, width, lang) {
   // P13.S1.6: the page's views are a compact switch in the header row, never a row of their own.
   if (!await page.locator('.pm-props__head .standard-view-switch').count()) throw new Error(`${label}: the view switch is not in the header row`);
   // P13.S9.2: on a phone the main button sits in the fixed bottom bar.
-  if (isPhone(width) && !await page.locator('.pm-props__phone-bar').getByRole('button', { name: W('إضافة وحدة', 'Add a unit', lang) }).count()) throw new Error(`${label}: the phone bottom bar has no «إضافة وحدة»`);
+  if (isPhone(width) && !await page.locator('.standard-page-top__phone-bar').getByRole('button', { name: W('إضافة وحدة', 'Add a unit', lang) }).count()) throw new Error(`${label}: the phone bottom bar has no «إضافة وحدة»`);
   const names = await page.locator('.standard-data-list [data-standard-row], .standard-data-list__card').evaluateAll((rows) => rows.map((r) => r.textContent));
   if (!names.length) throw new Error(`${label}: no building rows`);
   if (!names[0].includes(W('برج تجريبي', 'Sample Tower', lang))) throw new Error(`${label}: the building with late rent is not first`);
@@ -279,6 +279,13 @@ async function checkBuildingPage(page, origin, width, lang) {
   const papers = page.locator('section[aria-labelledby="pm-building-papers"]');
   await papers.getByText('مخطط المبنى.pdf', { exact: false }).first().waitFor({ state: 'visible' });
   if (await papers.locator('.standard-screen-state[data-status="failed"]').count()) throw new Error(`${label}: the building's papers failed to load`);
+  // UI-SP-06 (P13.S4.4): «إرفاق ورقة» sits in the card's head beside «بيانات إيجار للمبنى», not on a row of its own under
+  // the list; the Ejar coverage line moved behind the card's ⓘ.
+  const papersHead = papers.locator('.pm-props__card-head').first();
+  if (!await papersHead.getByRole('button', { name: W('إرفاق ورقة', 'Attach a paper', lang), exact: true }).count()) throw new Error(`${label}: «إرفاق ورقة» is not in the papers card's head`);
+  if (await papers.getByRole('button', { name: W('إرفاق ورقة', 'Attach a paper', lang), exact: true }).count() !== 1) throw new Error(`${label}: «إرفاق ورقة» shows more than once on the papers card`);
+  if (!await papersHead.getByRole('button', { name: W('بيانات إيجار للمبنى', 'The building\'s Ejar details', lang), exact: true }).count()) throw new Error(`${label}: the Ejar details button left the papers card's head`);
+  if ((await papers.textContent()).includes(W('عقود لها رقم إيجار', 'leases have an Ejar number', lang))) throw new Error(`${label}: the Ejar coverage line still sits in the papers card's body`);
   await basics(page, label, width);
   // Without pm.agreements.view (app_pm_building returns no agreements): no agreement column and no «اتفاقية جديدة».
   await open(page, origin, width, `building=b1&agreements=off${lang === 'en' ? '&lang=en' : ''}`);
@@ -306,7 +313,7 @@ async function checkBuildingPage(page, origin, width, lang) {
   await basics(page, `${label}-edit`, width);
   await page.getByRole('button', { name: W('حفظ التغييرات', 'Save changes', lang) }).click();
   await page.waitForFunction(() => !new URL(location.href).searchParams.get('edit'));
-  await savedShown(page, width, W('حُفظ', 'Saved', lang));
+  await savedShown(page, width, W('تم الحفظ', 'Saved', lang));
   const edit = (await calls(page)).filter((c) => c.name === 'buildingEdit').at(-1);
   if (!edit || edit.payload.expected_version === undefined || !edit.payload.request_key) throw new Error(`${label}: the save did not send expected_version and request_key`);
   await expectText(page, label, [W('حي معدّل', 'Edited district', lang)]);
@@ -324,7 +331,7 @@ async function checkStale(page, origin, width, lang) {
   if (await address.inputValue() !== 'Mine 12') throw new Error(`${label}: the person's change was lost after the stale refusal`);
   await basics(page, label, width);
   await page.getByRole('button', { name: W('حفظ التغييرات', 'Save changes', lang) }).click();
-  await savedShown(page, width, W('حُفظ', 'Saved', lang));
+  await savedShown(page, width, W('تم الحفظ', 'Saved', lang));
   console.log(`ok ${label}: a stale save keeps the person's change, shows what changed, saves on the second try`);
 }
 
@@ -340,7 +347,18 @@ async function checkUnitPage(page, origin, width, lang) {
   await open(page, origin, width, `unit=u4${en}`);
   await page.locator('#pm-unit-lease').waitFor({ state: 'visible' });
   await expectText(page, label, [W('لا عقد على هذه الوحدة.', 'No lease on this unit.', lang)]);
+  // «إنشاء عقد لهذه الوحدة» on a vacant unit free for a lease, for whoever may create leases; it opens Leasing with the unit.
+  const leaseCard = page.locator('section[aria-labelledby="pm-unit-lease"]');
+  const createLease = leaseCard.getByRole('button', { name: W('إنشاء عقد لهذه الوحدة', 'Create a lease for this unit', lang), exact: true });
+  if (!await createLease.count()) throw new Error(`${label}: no «إنشاء عقد لهذه الوحدة» on a vacant unit`);
+  // UI-SP-06 (P13.S4.5): no papers is one quiet line ending in «إرفاق ورقة».
+  const unitPapers = page.locator('section[aria-labelledby="pm-unit-papers"]');
+  await unitPapers.locator('.standard-empty-line').waitFor({ state: 'visible' });
+  if (!await unitPapers.locator('.standard-empty-line').getByRole('button', { name: W('إرفاق ورقة', 'Attach a paper', lang), exact: true }).count()) throw new Error(`${label}: the empty papers line does not end in «إرفاق ورقة»`);
+  if (await unitPapers.getByRole('button', { name: W('إرفاق ورقة', 'Attach a paper', lang), exact: true }).count() !== 1) throw new Error(`${label}: «إرفاق ورقة» shows twice on an empty papers card`);
   await basics(page, `${label}-vacant`, width);
+  await createLease.click();
+  await page.waitForFunction(() => location.pathname.endsWith('/leasing') || new URL(location.href).searchParams.has('pm-leasing-x-from_unit'));
   // Edit unit returns with «حُفظ».
   await open(page, origin, width, `unit=u2${en}`);
   await ready(page);
@@ -350,7 +368,7 @@ async function checkUnitPage(page, origin, width, lang) {
   await page.getByLabel(W('الدور', 'Floor', lang), { exact: true }).fill('3');
   await basics(page, `${label}-edit`, width);
   await page.getByRole('button', { name: W('حفظ التغييرات', 'Save changes', lang) }).click();
-  await savedShown(page, width, W('حُفظ', 'Saved', lang));
+  await savedShown(page, width, W('تم الحفظ', 'Saved', lang));
   console.log(`ok ${label}: current lease, late payments link, no lease on a vacant unit, edit returns with Saved`);
 }
 
@@ -387,7 +405,7 @@ async function checkStates(page, origin, width) {
       if (!isPhone(width)) {
         if (!await page.getByRole('button', { name: 'إضافة وحدة' }).count()) throw new Error(`${label}: the empty view does not offer «إضافة وحدة»`);
       } else {
-        await page.locator('.pm-props__phone-bar .standard-actions-menu__trigger').click();
+        await page.locator('.standard-page-top__phone-bar .standard-actions-menu__trigger').click();
         await page.getByRole('menuitem', { name: 'إضافة وحدة', exact: true }).waitFor({ state: 'visible' });
         await page.keyboard.press('Escape');
         await page.getByRole('menuitem', { name: 'إضافة وحدة', exact: true }).waitFor({ state: 'hidden' });
@@ -508,10 +526,10 @@ async function checkOwnerFindings(page, origin, width, lang) {
   await unitDetails.waitFor({ state: 'visible' });
   if (!await unitDetails.locator('a[href*="building=b1"]').count()) throw new Error(`${label}: a unit opened from another page does not link its building`);
   if (!(await unitDetails.textContent())?.includes('مشروع تجريبي')) throw new Error(`${label}: the unit's project is not shown`);
-  // D3: no lease button yet (it waits for pm-lease's one-step task); the vacant unit's lease card offers none.
-  await open(page, origin, width, `unit=u4${en ? `&${en}` : ''}`);
+  // D3: «إنشاء عقد لهذه الوحدة» follows pm.leasing.create_lease (or the leasing request keys): a reader without them sees none.
+  await open(page, origin, width, `unit=u4&access=view${en ? `&${en}` : ''}`);
   await page.locator('section[aria-labelledby="pm-unit-lease"]').waitFor({ state: 'visible' });
-  if (await page.getByRole('button', { name: W('إنشاء عقد لهذه الوحدة', 'Create a lease for this unit', lang) }).count()) throw new Error(`${label}: a lease button appeared before pm-lease's task`);
+  if (await page.getByRole('button', { name: W('إنشاء عقد لهذه الوحدة', 'Create a lease for this unit', lang) }).count()) throw new Error(`${label}: a lease button shows without the permission to create a lease`);
   console.log(`ok ${label}: units peek with search, unit search, structured owners and repairs, earth links, state.from out and back`);
 }
 

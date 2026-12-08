@@ -11,7 +11,7 @@
  */
 import { Fragment, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FileText, Pencil } from 'lucide-react';
+import { FileText } from 'lucide-react';
 import { StatusChip } from '@/components/ui/standard/Chips';
 import { EmptyLine } from '@/components/ui/standard/EmptyLine';
 import { KeyFigures, type KeyFigureItem } from '@/components/ui/standard/KeyFigure';
@@ -21,7 +21,6 @@ import { DataList, type DataColumn, type DataRow } from '@/components/ui/standar
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { ListControls } from '@/components/ui/standard/ListControls';
 import { money, number } from '@/components/ui/standard/format';
-import { icons } from '@/components/ui/standard/icons';
 import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
 import { Num } from '@/components/ui/standard/Num';
 import { Overlay } from '@/components/ui/standard/Overlay';
@@ -30,7 +29,8 @@ import { ScreenState, type ScreenStatus } from '@/components/ui/standard/States'
 import { openKeepingPlace, useBackWithState } from '@/components/ui/standard/useBackWithState';
 import { AGREEMENT_STATUS, REQUEST_STATUS, word } from '@/lib/propertyManagement/labels';
 import { useIsAr, useT } from '../parts';
-import { EjarDetailsTask } from '../EjarDetailsTask';
+import { EJAR_DETAILS_INTRO, EjarDetailsTask } from '../EjarDetailsTask';
+import { HelpButton } from '@/components/ui/standard/HelpButton';
 import { RecordPapers } from '../EjarDetailsPapers';
 import { usePlaceOpen, withExtras } from '../placeLinks';
 import { BuildingsApiContext, pmLinks, type BuildingPage, type BuildingUnit } from './buildingsApi';
@@ -185,8 +185,8 @@ export default function BuildingRecord({ id, fallbackHref, backLabel, saved, onE
   return <div className="pm-props pm-props--record" dir={standardDirection(language)}>
     <PropsHeader title={title} kind={none ? undefined : t('مبنى', 'Building')} back={{ label: backText, onClick: recordBack }}
       breadcrumb={[returnCrumb ?? { label: t('الأملاك', 'Properties'), href: fallbackHref, onClick: cameFrom ? () => openKeepingPlace(fallbackHref, navigate) : back }, { label: title }]}
-      main={b?.can.add_unit ? { key: 'add-unit', label: t('إضافة وحدة', 'Add a unit'), icon: <icons.plus />, onClick: onAddUnit } : null}
-      secondary={b?.can.edit ? { key: 'edit', label: t('تعديل المبنى', 'Edit building'), saved: savedShown ? t('حُفظ', 'Saved') : undefined, icon: <Pencil aria-hidden="true" />, onClick: onEdit } : null}
+      main={b?.can.add_unit ? { key: 'add-unit', label: t('إضافة وحدة', 'Add a unit'), onClick: onAddUnit } : null}
+      secondary={b?.can.edit ? { key: 'edit', label: t('تعديل المبنى', 'Edit building'), saved: savedShown, onClick: onEdit } : null}
       more={b && !none && b.can.history ? [{ key: 'history', label: t('سجل المبنى', 'Building log'), onClick: () => setHistoryOpen(true) }] : []} />
     <ScreenState status={status} loading={{ variant: 'record', label: t('جارٍ التحميل…', 'Loading…') }}
       failed={{ message: load.error, onRetry: async () => { if (!await load.reload()) throw new Error(load.error); } }}
@@ -227,10 +227,7 @@ export default function BuildingRecord({ id, fallbackHref, backLabel, saved, onE
                     empty={{ text: t('لا طلبات صيانة مفتوحة.', 'No open maintenance requests.') }} />}
             </Card>
             {/* Papers are a table that needs the width (P13.S4.1), so they stay in the main column. */}
-            {!none && <Card title={t('الأوراق وبيانات إيجار', 'Papers and Ejar details')} id="pm-building-papers"
-              actions={<Button tone="quiet" icon={<FileText aria-hidden="true" />} onClick={() => setEjarOpen(true)}>{t('بيانات إيجار للمبنى', 'The building\'s Ejar details')}</Button>}>
-              <PapersLines b={b} />
-            </Card>}
+            {!none && <PapersCard b={b} onEjar={() => setEjarOpen(true)} />}
           </div>
           <div className="pm-props__side">
             {!none && <Card title={t('تفاصيل المبنى', 'Building details')} id="pm-building-details">
@@ -252,13 +249,22 @@ export default function BuildingRecord({ id, fallbackHref, backLabel, saved, onE
   </div>;
 }
 
-function PapersLines({ b }: { b: BuildingPage }): ReactNode {
+/**
+ * The building's papers and Ejar details in one card (UI-SP-06, P13.S4.4/S4.5): «بيانات إيجار للمبنى» and «إرفاق ورقة»
+ * in its head, how many running leases have an Ejar number behind its ⓘ with what the Ejar details hold, and no papers
+ * as one quiet line ending in «إرفاق ورقة». Found, opened and attached here (places, 2026-12-06), for the keys that list
+ * them (`files`).
+ */
+function PapersCard({ b, onEjar }: { b: BuildingPage; onEjar: () => void }): ReactNode {
   const t = useT();
-  // Found, opened and attached here (places, 2026-12-06): the record papers list, for the keys that list them (`files`).
-  return <div className="pm-props__stack">
-    {b.files === null ? <p>{t('أوراق المبنى تظهر لمن يملك صلاحية عرض الأوراق.', 'The building\'s papers show to people who may see papers.')}</p>
-      : <RecordPapers entity="building" id={b.id} />}
-    {b.ejar && <p>{b.ejar.leases === 0 ? t('لا عقود جارية في المبنى.', 'No running leases in the building.')
-      : t(`${number(b.ejar.with_number)} من ${number(b.ejar.leases)} عقود لها رقم إيجار.`, `${number(b.ejar.with_number)} of ${number(b.ejar.leases)} leases have an Ejar number.`)}</p>}
-  </div>;
+  const coverage = b.ejar && (b.ejar.leases === 0 ? t('لا عقود جارية في المبنى.', 'No running leases in the building.')
+    : t(`${number(b.ejar.with_number)} من ${number(b.ejar.leases)} عقود لها رقم إيجار.`, `${number(b.ejar.with_number)} of ${number(b.ejar.leases)} leases have an Ejar number.`));
+  const head = (attach: ReactNode, hint: string | null) => <>
+    <HelpButton topic={t('بيانات إيجار', 'Ejar details')}><p>{t(...EJAR_DETAILS_INTRO.building)}</p>{coverage && <p>{coverage}</p>}{hint && <p>{hint}</p>}</HelpButton>
+    <Button tone="secondary" icon={<FileText aria-hidden="true" />} onClick={onEjar}>{t('بيانات إيجار للمبنى', 'The building\'s Ejar details')}</Button>
+    {attach}
+  </>;
+  const card = (attach: ReactNode, body: ReactNode, hint: string | null = null) => <Card title={t('الأوراق وبيانات إيجار', 'Papers and Ejar details')} id="pm-building-papers" actions={head(attach, hint)}>{body}</Card>;
+  if (b.files === null) return card(null, <p className="pm-props__quiet">{t('أوراق المبنى تظهر لمن يملك صلاحية عرض الأوراق.', 'The building\'s papers show to people who may see papers.')}</p>);
+  return <RecordPapers entity="building" id={b.id} frame={({ attach, body, hint }) => card(attach, body, hint)} />;
 }

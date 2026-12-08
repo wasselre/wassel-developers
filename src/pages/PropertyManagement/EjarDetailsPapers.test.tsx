@@ -90,6 +90,19 @@ describe('a row\'s papers', () => {
     expect(draw({ can: { attach: true }, papers: [] }, 'unit')).toContain('Attach the title deed scan here');
   });
 
+  it('in a card that holds «Attach a paper» in its head, lists papers with no button of its own, and says no papers in one line ending in it (UI-SP-06)', () => {
+    lang('en');
+    const head = (data: Papers) => renderToStaticMarkup(<PapersBody entity="unit" data={data} onOpen={() => undefined} onAttach={() => undefined} attachInHead />);
+    const listed = head(papers(true));
+    expect(listed).toContain('deed-scan.pdf');
+    expect(listed).not.toContain('Attach a paper');
+    const empty = head({ can: { attach: true }, papers: [] });
+    expect(empty).toContain('standard-empty-line');
+    expect(empty).toMatch(/No papers on this unit\.[\s\S]*Attach a paper/);
+    const refused = head({ can: { attach: false }, papers: [] });
+    expect(refused).toContain('Someone who can edit properties attaches papers.');
+  });
+
   it('says a refusal in words, never its code', () => {
     expect(formsError(new Error('stale_version: Someone changed this in the meantime; reopen it'), false)).toBe('Someone else changed these details before you saved. Reopen them, then save your change.');
     expect(formsError(new Error('ejar_field: role cannot be set here'), true)).toBe('لا يُحفظ هذا الحقل هنا.');

@@ -1,19 +1,20 @@
 /**
- * The header row of «الأملاك», a building and a unit (P13.S1, owner approved 7 Dec 2026), on the shared pieces:
- * Back as a quiet icon button at the row's start (P13.F4), the record's name with its kind as a quiet label (P13.S1.5),
- * at most three tags (P13.S1.1), the page's own views as a compact switch (P13.S1.6), a quiet refresh icon, at most one
- * secondary and one main button, and one «إجراءات أخرى» menu for every other page action, shown only when it holds one
- * (P13.S1.2, P13.S1.8). On a phone the header keeps the title, at most one tag and the switch; the main button and the
- * menu sit in the fixed bottom bar, and the secondary action and refresh join the menu (P13.S9.2). Layout only: every
- * action is the one the page had, behind the same permission (P13.S8).
+ * The header row of «الأملاك», a building and a unit (P13.S1, owner approved 7 Dec 2026), drawn by the shared PageTop's
+ * one-row parts: the record's name with its kind as a quiet label (P13.S1.5), its ⓘ, at most three tags (P13.S1.1), the
+ * page's own views (P13.S1.6), the quiet refresh icon, one main and one secondary button and one «إجراءات أخرى» menu
+ * for every other page action, shown only when it holds one (P13.S1.2, P13.S1.8). On a phone PageTop keeps the title,
+ * one tag, the views and refresh, and puts the main button and the menu (the secondary action first) in the fixed bottom
+ * bar (P13.S9.2). This file adds only what PageTop has no part for: Back as a quiet icon at the row's start (P13.F4),
+ * and on a phone the «تم الحفظ» line, since the edit sits in the menu there (P5.1). Layout only: every action is the one
+ * the page had, behind the same permission (P13.S8).
  */
-import type { ReactNode } from 'react';
-import { Check, RefreshCw } from 'lucide-react';
-import { ActionsMenu, type ActionsMenuItem } from '@/components/ui/standard/ActionsMenu';
-import { Button, IconButton } from '@/components/ui/standard/Button';
+import { Check } from 'lucide-react';
+import type { ActionsMenuItem } from '@/components/ui/standard/ActionsMenu';
+import { IconButton } from '@/components/ui/standard/Button';
 import { backIcon } from '@/components/ui/standard/icons';
-import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
-import { PageTop, type Crumb } from '@/components/ui/standard/PageTop';
+import { standardDirection, standardText, useStandardLanguage } from '@/components/ui/standard/language';
+import type { OverlayAction } from '@/components/ui/standard/Overlay';
+import { PageTop, type Crumb, type PageHelp, type PageTag } from '@/components/ui/standard/PageTop';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { useT } from '../parts';
 
@@ -21,19 +22,21 @@ import { useT } from '../parts';
 export interface HeadAction {
   key: string;
   label: string;
-  icon?: ReactNode;
   onClick: () => void;
   disabledReason?: string;
   busy?: boolean;
-  opensDialog?: boolean;
   /**
-   * Just saved through this action's form: the button says this («حُفظ») for a moment (P5.1). On a phone, where the
+   * Just saved through this action's form: the button shows the shared «تم الحفظ» receipt (P5.1). On a phone, where the
    * action sits in the menu, the header shows it as a status line instead, so the confirmation is never hidden.
    */
-  saved?: string;
+  saved?: boolean;
 }
 
-export function PropsHeader({ title, kind, back, breadcrumb, tags, phoneTag, views, help, refresh, main, secondary, more = [], headingRef }: {
+const action = (a: HeadAction): OverlayAction => ({
+  label: a.label, onClick: a.onClick, busy: a.busy, disabledReason: a.disabledReason, ...(a.saved ? { result: 'saved' as const } : {}),
+});
+
+export function PropsHeader({ title, kind, back, breadcrumb, tags, views, help, refresh, main, secondary, more = [], headingRef }: {
   title: string;
   /** The record's kind beside its name, quietly («مبنى», «وحدة»). */
   kind?: string;
@@ -41,14 +44,12 @@ export function PropsHeader({ title, kind, back, breadcrumb, tags, phoneTag, vie
   back?: { label: string; onClick: () => void };
   /** Kept until the top bar shows the record's place (F3, given to standard-controls by the coordinator). */
   breadcrumb?: Crumb[];
-  /** At most three; more belong in the details card (P13.S1.1). */
-  tags?: ReactNode;
-  /** The one tag a phone header keeps (P13.S9.2). */
-  phoneTag?: ReactNode;
+  /** At most three; more belong in the details card (P13.S1.1). A phone keeps the first danger tag, else the first. */
+  tags?: readonly PageTag[];
   /** The page's own views (ViewSwitch). */
-  views?: ReactNode;
-  /** The page's ⓘ (HelpButton), beside its title (P13.S7.1). */
-  help?: ReactNode;
+  views?: React.ReactNode;
+  /** The page's explanation behind an ⓘ beside its title (P13.S7.1). */
+  help?: PageHelp;
   refresh?: { busy?: boolean; onClick: () => void };
   main?: HeadAction | null;
   secondary?: HeadAction | null;
@@ -59,49 +60,14 @@ export function PropsHeader({ title, kind, back, breadcrumb, tags, phoneTag, vie
   const language = useStandardLanguage();
   const narrow = useNarrowScreen();
   const Back = backIcon(standardDirection(language));
-  const button = (a: HeadAction, tone: 'main' | 'secondary', full = false) => <Button key={a.key} tone={tone} icon={a.saved ? <Check aria-hidden="true" /> : a.icon} busy={a.busy} fullWidth={full}
-    disabledReason={a.disabledReason} aria-haspopup={a.opensDialog ? 'dialog' : undefined} onClick={a.onClick}>{a.saved ?? a.label}</Button>;
-  const refreshLabel = t('تحديث', 'Refresh');
-
-  if (narrow) {
-    // The secondary action and refresh join the menu on a phone; nothing is dropped (P13.S8.1).
-    const phoneMore: ActionsMenuItem[] = [
-      ...(secondary ? [{ key: secondary.key, label: secondary.label, onClick: secondary.onClick, disabledReason: secondary.disabledReason }] : []),
-      ...more,
-      ...(refresh ? [{ key: 'refresh', label: refreshLabel, onClick: refresh.onClick }] : []),
-    ];
-    const bar = main || phoneMore.length > 0;
-    return <>
-      <div className="pm-props__head pm-props__head--phone" ref={headingRef}>
-        {back && <IconButton className="pm-props__back" label={back.label} icon={<Back />} onClick={back.onClick} />}
-        <div className="pm-props__head-title"><PageTop phone title={title} /></div>
-        {help}
-        {phoneTag}
-        {secondary?.saved && <span className="pm-props__saved" role="status"><Check aria-hidden="true" />{secondary.saved}</span>}
-        {views}
-      </div>
-      {/* The page keeps its end clear of the bar with padding (properties.css), not a spacer here under the header. */}
-      {bar && <>
-        <div className="standard-frame__bottom"><div className="standard-frame__phone-action pm-props__phone-bar">
-          {main && button(main, 'main', true)}
-          {phoneMore.length > 0 && <ActionsMenu items={phoneMore} />}
-        </div></div>
-      </>}
-    </>;
-  }
-
-  const tools = <div className="pm-props__head-tools">
-    {views}
-    {refresh && <IconButton label={refreshLabel} icon={<RefreshCw aria-hidden="true" />} aria-busy={refresh.busy || undefined} onClick={refresh.onClick} />}
-    {more.length > 0 && <ActionsMenu items={more} />}
-    {secondary && button(secondary, 'secondary')}
-    {main && button(main, 'main')}
-  </div>;
-  return <div className="pm-props__head" ref={headingRef}>
+  const saved = narrow && secondary?.saved;
+  return <div className={`pm-props__head${narrow ? ' pm-props__head--phone' : ''}`} ref={headingRef}>
     {back && <IconButton className="pm-props__back" label={back.label} icon={<Back />} onClick={back.onClick} />}
     <div className="pm-props__head-title">
-      <PageTop breadcrumb={breadcrumb} title={<>{title}{kind && <span className="pm-props__kind"> {kind}</span>}</>}
-        action={<div className="pm-props__head-end">{(help || tags) && <div className="pm-props__head-tags">{help}{tags}</div>}{tools}</div>} />
+      <PageTop phone={narrow} title={title} breadcrumb={breadcrumb} kind={kind} help={help} tags={tags} views={views}
+        refresh={refresh ? { onClick: refresh.onClick, busy: refresh.busy } : undefined}
+        primary={main ? action(main) : undefined} secondaryButton={secondary ? action(secondary) : undefined} menu={more} />
     </div>
+    {saved && <span className="pm-props__saved" role="status"><Check aria-hidden="true" />{t(standardText.ar.saved, standardText.en.saved)}</span>}
   </div>;
 }

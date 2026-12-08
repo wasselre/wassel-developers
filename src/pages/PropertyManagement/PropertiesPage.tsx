@@ -14,12 +14,11 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Building2, FileText, History, X } from 'lucide-react';
+import { FileText, History, X } from 'lucide-react';
 import { Button, IconButton } from '@/components/ui/standard/Button';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { DataList, type DataColumn, type DataRow } from '@/components/ui/standard/DataList';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
-import { icons } from '@/components/ui/standard/icons';
 import { ListControls, type ActiveFilter } from '@/components/ui/standard/ListControls';
 import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
 import { Overlay } from '@/components/ui/standard/Overlay';
@@ -34,7 +33,6 @@ import { BuildingEditForm, BuildingForm, UnitEditForm, UnitForm } from './proper
 import BuildingRecord from './properties/BuildingRecord';
 import { BuildingsList, PropsViewPanel, PropsViewSwitch, VIEW_LIST_KEY, type PropertiesView } from './properties/BuildingsList';
 import { PropsHeader } from './properties/PropsHeader';
-import { HelpButton } from '@/components/ui/standard/HelpButton';
 import { useCanAccessPage } from '@/hooks/usePermission';
 import { EjarDetailsTask } from './EjarDetailsTask';
 import { DIMENSIONS, Pick, StateChip, buildingName, personName, useLatestLoad, HistoryList, type Dimension } from './properties/pieces';
@@ -289,11 +287,11 @@ function UnitList({ list, view, data, status, failed, loading, fallbackHref, ref
   // (P13.S2.2); the page's description sits behind ⓘ (P13.S7.1).
   return <div className="pm-props" dir={standardDirection(language)}>
     <PropsHeader title={t('الأملاك', 'Properties')}
-      help={<HelpButton topic={t('الأملاك', 'Properties')}><p>{t('الوحدات التي تديرها الشركة، بحالاتها الأربع: الإشغال والعقد والجاهزية والتسويق.', 'The units the company manages, with their four states: occupancy, lease, readiness and marketing.')}</p></HelpButton>}
+      help={{ topic: t('الأملاك', 'Properties'), content: <p>{t('الوحدات التي تديرها الشركة، بحالاتها الأربع: الإشغال والعقد والجاهزية والتسويق.', 'The units the company manages, with their four states: occupancy, lease, readiness and marketing.')}</p> }}
       views={onSwitch ? <PropsViewSwitch view="units" onChange={onSwitch} /> : undefined}
       refresh={status === 'ready' ? { busy: loading && Boolean(data), onClick: () => { void onReload(); } } : undefined}
-      main={canManage && screen === 'ready' ? { key: 'add-unit', label: t('إضافة وحدة', 'Add a unit'), icon: <icons.plus />, onClick: () => onAdd('unit') } : null}
-      secondary={status === 'ready' && canManage ? { key: 'add-building', label: t('إضافة مبنى', 'Add a building'), icon: <Building2 aria-hidden="true" />, onClick: () => onAdd('building') } : null} />
+      main={canManage && screen === 'ready' ? { key: 'add-unit', label: t('إضافة وحدة', 'Add a unit'), onClick: () => onAdd('unit') } : null}
+      secondary={status === 'ready' && canManage ? { key: 'add-building', label: t('إضافة مبنى', 'Add a building'), onClick: () => onAdd('building') } : null} />
     {notice && <NoticeLine notice={notice} onClose={onNotice} />}
     {(onSwitch ? (body: ReactNode) => <PropsViewPanel view="units">{body}</PropsViewPanel> : (body: ReactNode) => body)(<ScreenState
       status={screen}
@@ -301,7 +299,7 @@ function UnitList({ list, view, data, status, failed, loading, fallbackHref, ref
       empty={{
         message: canManage ? t('ستظهر هنا الوحدات التي تديرها الشركة. ابدأ بإضافة وحدة.', 'The units the company manages will appear here. Start by adding a unit.')
           : t('ستظهر هنا الوحدات التي تديرها الشركة.', 'The units the company manages will appear here.'),
-        action: canManage ? { label: t('إضافة وحدة', 'Add a unit'), icon: <icons.plus />, onClick: () => onAdd('unit') } : undefined,
+        action: canManage ? { label: t('إضافة وحدة', 'Add a unit'), onClick: () => onAdd('unit') } : undefined,
       }}
       failed={failed}
       noAccess={{ message: t('لا تملك صلاحية عرض الأملاك.', 'You do not have access to the properties.') }}

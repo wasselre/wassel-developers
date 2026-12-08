@@ -11,7 +11,7 @@
  */
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { History, Pencil, UserCheck, Users } from 'lucide-react';
+import { History, UserCheck, Users } from 'lucide-react';
 import { Button } from '@/components/ui/standard/Button';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { useCanAccessPage } from '@/hooks/usePermission';
@@ -40,13 +40,14 @@ import { RecordPapers } from '../EjarDetailsPapers';
 import { usePlaceOpen } from '../placeLinks';
 import { useHas } from '@/lib/access/useAccess';
 import {
-  BuyerFields, BuyerLine, Card, HistoryList, MatchList, NoManagerNotice, Pick, StateChip, Warn, buildingName, buyerChoice, buyerMissing, buyerPayload,
-  RecordLink, cleanShare, dayWords, isDuplicateRefusal, roundShare, shareIsValid, personName, salesStatus, useBackWords, useCameFrom, useReturnCrumb, useLatestLoad, useLoadWith, useOpenRecord, useRecordAccess, useRecordBack,
+  BuyerFields, BuyerLine, Card, DIMENSIONS, HistoryList, MatchList, NoManagerNotice, Pick, StateChip, Warn, buildingName, buyerChoice, buyerMissing, buyerPayload,
+  RecordLink, cleanShare, dayWords, isDuplicateRefusal, roundShare, shareIsValid, personName, salesStatus, stateTone, useBackWords, useCameFrom, useReturnCrumb, useLatestLoad, useLoadWith, useOpenRecord, useRecordAccess, useRecordBack,
   type BuyerChoice, type PickOption,
 } from './pieces';
 import { BuildingsApiContext, pmLinks, type UnitPage } from './buildingsApi';
 import { useSavedFlag } from './BuildingRecord';
 import { PropsHeader, type HeadAction } from './PropsHeader';
+import type { PageTag } from '@/components/ui/standard/PageTop';
 import { moneyHiddenText } from './BuildingsList';
 
 const NONE = '-';
@@ -243,8 +244,7 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
   const start = (step: Step) => (step.reason ? setSheet({ kind: 'reason', step }) : void runAtOnce(step));
 
   let body = null;
-  let tags: ReactNode = null;
-  let phoneTag: ReactNode = null;
+  let tags: PageTag[] = [];
   let mainOnPhone: HeadAction | null = null;
   const currentLease = extra?.lease && access.lease ? extra.lease : null;
   if (d) {
@@ -264,17 +264,25 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
     const alerts = d.alerts.filter((a) => a !== 'no_manager');
     const opensDialog = Boolean(next && !(next.step && !next.step.reason));
     const mainButton = next?.run && <Button busy={busy === next.key} onClick={next.run} aria-haspopup={opensDialog ? 'dialog' : undefined}>{next.label}</Button>;
-    mainOnPhone = narrow && next?.run ? { key: next.key, label: next.label, busy: busy === next.key, onClick: next.run, opensDialog } : null;
+    mainOnPhone = narrow && next?.run ? { key: next.key, label: next.label, busy: busy === next.key, onClick: next.run } : null;
     // P5.3: an at-once step that failed says why beside where it was pressed, with «إعادة المحاولة».
     const failureBanner = failure && <FailureBanner message={failure.message} attempt={failure.attempt}
       onRetry={async () => { if (!await runAtOnce(failure.step)) throw new Error(failure.message); }} onClose={() => setFailure(null)} />;
     // P13.S1.1: at most three tags beside the name (occupancy, lease, then an alert); the rest sit in the state card. A
     // phone header keeps one (P13.S9.2), so the state card shows every other state there.
     const alertTags = alerts.map((a) => <StatusChip key={a} tone="danger">{word(ALERTS, a, isAr)}</StatusChip>);
-    tags = <span className="pm-props__chips"><StateChip dimension="occupancy" code={d.occupancy} /><StateChip dimension="lease_state" code={d.lease_state} />{alertTags.slice(0, 1)}</span>;
-    phoneTag = <StateChip dimension="occupancy" code={d.occupancy} />;
+    const stateTag = (dimension: 'occupancy' | 'lease_state', code: string): PageTag => ({ key: dimension, label: word(DIMENSIONS[dimension], code, isAr), tone: stateTone(code) });
+    tags = [stateTag('occupancy', d.occupancy), stateTag('lease_state', d.lease_state),
+      ...alerts.slice(0, 1).map((a): PageTag => ({ key: `alert:${a}`, label: word(ALERTS, a, isAr), tone: 'danger' }))];
+    // The phone header keeps one tag, the first danger one, else the first (PageTop, P13.S9.2); the state card shows
+    // every other state there.
+    const phoneKept = (tags.find((x) => x.tone === 'danger') ?? tags[0])?.key;
     const stateChips = narrow
-      ? <span className="pm-props__chips"><StateChip dimension="lease_state" code={d.lease_state} /><StateChip dimension="readiness" code={d.readiness} /><StateChip dimension="marketing" code={d.marketing} />{alertTags}</span>
+      ? <span className="pm-props__chips">
+        {phoneKept !== 'occupancy' && <StateChip dimension="occupancy" code={d.occupancy} />}
+        {phoneKept !== 'lease_state' && <StateChip dimension="lease_state" code={d.lease_state} />}
+        <StateChip dimension="readiness" code={d.readiness} /><StateChip dimension="marketing" code={d.marketing} />
+        {alerts.map((x, i) => (phoneKept === `alert:${x}` && i === 0 ? null : alertTags[i]))}</span>
       : <span className="pm-props__chips"><StateChip dimension="readiness" code={d.readiness} /><StateChip dimension="marketing" code={d.marketing} />{alertTags.slice(1)}</span>;
     const facts: Array<[string, ReactNode]> = [
       [t('رقم الوحدة', 'Unit number'), <Num>{text(d.unit_number) || '—'}</Num>],
@@ -343,16 +351,18 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
               d.blockers[k].length > 0 && next?.key !== `blocked:${k}` && <p key={k} className="pm-props__blocker">{label}: {blockerWords(k)}</p>)}
           </Card>
 
-          {/* Papers are a table that needs the width (P13.S4.1); the Ejar details sit in the same card's head. */}
-          <Card title={t('الأوراق وبيانات إيجار', 'Papers and Ejar details')} id="pm-unit-papers"
+          {/* Papers are a table that needs the width (P13.S4.1); the Ejar details and «إرفاق ورقة» sit in the same card's
+              head, and no papers is one quiet line ending in «إرفاق ورقة» (UI-SP-06, P13.S4.4/S4.5). */}
+          <RecordPapers entity="unit" id={d.id} frame={({ attach, body, hint }) => <Card title={t('الأوراق وبيانات إيجار', 'Papers and Ejar details')} id="pm-unit-papers"
             actions={<>
-              <HelpButton topic={t('بيانات إيجار', 'Ejar details')}><p>{t(...EJAR_DETAILS_INTRO.unit)}</p></HelpButton>
+              <HelpButton topic={t('بيانات إيجار', 'Ejar details')}><p>{t(...EJAR_DETAILS_INTRO.unit)}</p>{hint && <p>{hint}</p>}</HelpButton>
               {ejarItems.length > 1 ? <ActionsMenu label={t('بيانات إيجار', 'Ejar details')} items={ejarItems} />
                 : <Button tone="secondary" onClick={() => setEjar('unit')}>{t('بيانات إيجار للوحدة', 'The unit\'s Ejar details')}</Button>}
+              {attach}
             </>}>
             {!d.building && <p className="pm-props__quiet">{t('الوحدة ليست في مبنى، وإيجار يحتاج عقاراً لكل وحدة: اختر مبناها من «تغيير المسؤول أو المبنى».', 'The unit is in no building, and Ejar needs a property for every unit: choose its building from "Change the manager or building".')}</p>}
-            <RecordPapers entity="unit" id={d.id} />
-          </Card>
+            {body}
+          </Card>} />
         </div>
 
         <div className="pm-props__side">
@@ -379,9 +389,9 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
         // Opened from another page, the trail is «that page › unit»: the building does not sit under it (UI-R recheck note).
         ...(d?.building && !returnCrumb ? [access.building ? { label: buildingName(d.building as Row, isAr), href: pmLinks.building(d.building.id), onClick: () => openKeepingPlace(pmLinks.building(d.building!.id), navigate) } : { label: buildingName(d.building as Row, isAr) }] : []),
         { label: title }]}
-      tags={tags} phoneTag={phoneTag}
+      tags={tags}
       main={mainOnPhone}
-      secondary={d && extra?.can.edit && onEdit ? { key: 'edit', label: t('تعديل الوحدة', 'Edit unit'), saved: savedShown ? t('حُفظ', 'Saved') : undefined, icon: <Pencil aria-hidden="true" />, onClick: onEdit } : null}
+      secondary={d && extra?.can.edit && onEdit ? { key: 'edit', label: t('تعديل الوحدة', 'Edit unit'), saved: savedShown, onClick: onEdit } : null}
       more={currentLease ? [{ key: 'lease', label: t('فتح العقد الحالي', 'Open current lease'), onClick: () => openRecord(pmLinks.lease(currentLease.id)) }] : []} />
     {notice}
     <ScreenState
@@ -729,10 +739,18 @@ const CYCLE_WORDS: Record<string, [string, string]> = { monthly: ['تُدفع ش
 /** The unit's current lease: its number, tenant and Ejar number; its term, rent and what is late are the boxes (S1: «لا عقد» when none). */
 function LeaseCard({ page, access }: { page: UnitPage; access: ReturnType<typeof useRecordAccess> }) {
   const t = useT();
+  const openRecord = useOpenRecord();
+  // «إنشاء عقد لهذه الوحدة» (owner, 6 Dec): the one-step lease creation for whoever holds pm.leasing.create_lease, else
+  // the leasing request from a vacant unit (its own key and leasing management), as the leasing page decides
+  // (PropertyWorkspace). Shown only on a vacant unit free for a new lease (can.lease_free) with no lease being drafted.
+  const createLease = useHas('property', 'pm.leasing.create_lease');
+  const fromUnitPage = useCanAccessPage('pm_lease_from_unit');
+  const manageLeasing = useHas('property', 'pm.leasing.manage');
   const l = page.lease;
-  // The «إنشاء عقد لهذه الوحدة» button waits for pm-lease's one-step create-lease task (owner, 6 Dec); can.lease_free is ready for it.
   if (!l) {
-    return <Card title={t('العقد الحالي', 'Current lease')} id="pm-unit-lease">
+    const canStart = page.can.lease_free && !page.pending_lease && (createLease || (fromUnitPage && manageLeasing));
+    return <Card title={t('العقد الحالي', 'Current lease')} id="pm-unit-lease"
+      actions={canStart && <Button tone="secondary" onClick={() => openRecord(pmLinks.leaseFromUnit(page.id))}>{t('إنشاء عقد لهذه الوحدة', 'Create a lease for this unit')}</Button>}>
       <p className="pm-props__quiet">{t('لا عقد على هذه الوحدة.', 'No lease on this unit.')}</p>
       {page.pending_lease && <p>{t('عقد قيد الإعداد: ', 'A lease is being prepared: ')}
         <RecordLink href={pmLinks.lease(page.pending_lease.id)} allowed={access.lease}><Num>{page.pending_lease.number ?? t('مسودة', 'draft')}</Num></RecordLink></p>}

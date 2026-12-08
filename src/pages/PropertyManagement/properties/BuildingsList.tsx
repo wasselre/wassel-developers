@@ -7,13 +7,12 @@
  */
 import { useContext, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Building2, List } from 'lucide-react';
+import { List } from 'lucide-react';
 import type { ActionsMenuItem } from '@/components/ui/standard/ActionsMenu';
 import { StatusChip } from '@/components/ui/standard/Chips';
 import { DataList, type DataColumn, type DataRow } from '@/components/ui/standard/DataList';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { money, number } from '@/components/ui/standard/format';
-import { icons } from '@/components/ui/standard/icons';
 import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
 import { Num } from '@/components/ui/standard/Num';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
@@ -197,9 +196,9 @@ export function BuildingsList({ fallbackHref, notice, onAdd, onOpenUnits, onOpen
       refresh={ready ? { busy: load.loading && Boolean(data), onClick: () => { void load.reload(); } } : undefined}
       // With nothing yet, the empty line's one main button is «إضافة مبنى», the usual first step, in sight on a phone
       // too; «إضافة وحدة» is the header's secondary action (the bottom bar's menu on a phone) (BW-SP-04, UI-SP-10).
-      main={canManage && status === 'ready' ? { key: 'add-unit', label: t('إضافة وحدة', 'Add a unit'), icon: <icons.plus />, onClick: () => onAdd('unit') } : null}
-      secondary={!canManage ? null : status === 'ready' ? { key: 'add-building', label: t('إضافة مبنى', 'Add a building'), icon: <Building2 aria-hidden="true" />, onClick: () => onAdd('building') }
-        : status === 'empty' ? { key: 'add-unit', label: t('إضافة وحدة', 'Add a unit'), icon: <icons.plus />, onClick: () => onAdd('unit') } : null}
+      main={canManage && status === 'ready' ? { key: 'add-unit', label: t('إضافة وحدة', 'Add a unit'), onClick: () => onAdd('unit') } : null}
+      secondary={!canManage ? null : status === 'ready' ? { key: 'add-building', label: t('إضافة مبنى', 'Add a building'), onClick: () => onAdd('building') }
+        : status === 'empty' ? { key: 'add-unit', label: t('إضافة وحدة', 'Add a unit'), onClick: () => onAdd('unit') } : null}
       more={more} />
     {notice}
     <PropsViewPanel view="buildings">
@@ -209,7 +208,7 @@ export function BuildingsList({ fallbackHref, notice, onAdd, onOpenUnits, onOpen
         empty={{
           message: canManage ? t('ستظهر هنا المباني ووحداتها. ابدأ بإضافة مبنى أو وحدة.', 'Buildings and their units will appear here. Start by adding a building or a unit.')
             : t('ستظهر هنا المباني ووحداتها.', 'Buildings and their units will appear here.'),
-          action: canManage ? { label: t('إضافة مبنى', 'Add a building'), icon: <Building2 aria-hidden="true" />, onClick: () => onAdd('building') } : undefined,
+          action: canManage ? { label: t('إضافة مبنى', 'Add a building'), onClick: () => onAdd('building') } : undefined,
         }}
         failed={{ message: load.error, onRetry: async () => { if (!await load.reload()) throw new Error(load.error); } }}
         noAccess={{ message: t('لا تملك صلاحية عرض المباني.', 'You do not have access to the buildings.') }}

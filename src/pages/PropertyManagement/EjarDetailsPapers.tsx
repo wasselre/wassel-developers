@@ -7,10 +7,11 @@
  *
  * Who may open a paper does not change here: it opens to whoever sees its row, and Papers lists it by the same rule.
  */
-import { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/standard/Button';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { DataList } from '@/components/ui/standard/DataList';
+import { EmptyLine } from '@/components/ui/standard/EmptyLine';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { FilePreview } from '@/components/ui/standard/FilePreview';
 import { downloadFile, type StandardFile } from '@/components/ui/standard/files';
@@ -45,6 +46,23 @@ const EMPTY: Record<PaperEntity, [string, string]> = {
   party: ['لا توجد أوراق على هذا الشخص. إن كان يوقّع عن مالك أو مستأجر فأرفق وكالته هنا.', 'No papers on this person yet. If they sign for an owner or a tenant, attach their proxy document here.'],
 };
 
+/**
+ * The empty line in a card that holds «Attach a paper» in its head (P13.S4.5: a few words, ending in the action), and the
+ * guidance it leaves out, which that card shows behind its ⓘ: together they say what EMPTY says.
+ */
+const EMPTY_SHORT: Record<PaperEntity, [string, string]> = {
+  unit: ['لا أوراق على هذه الوحدة.', 'No papers on this unit.'],
+  building: ['لا أوراق على هذا المبنى بعد.', 'No papers on this building yet.'],
+  lease: ['لا أوراق على هذا العقد بعد.', 'No papers on this lease yet.'],
+  party: ['لا أوراق على هذا الشخص.', 'No papers on this person.'],
+};
+const EMPTY_HINT: Record<PaperEntity, [string, string] | null> = {
+  unit: ['أرفق صورة الصك في أوراق الوحدة ليجدها إرسال العقد إلى إيجار.', 'Attach the title deed scan to the unit\'s papers so sending the lease to Ejar finds it.'],
+  building: ['أرفق في أوراق المبنى مخططه أو رخصه أو صوره.', 'Attach the building\'s plans, permits or photos to its papers.'],
+  lease: null,
+  party: ['إن كان يوقّع عن مالك أو مستأجر فأرفق وكالته في أوراقه.', 'If they sign for an owner or a tenant, attach their proxy document to their papers.'],
+};
+
 const CANNOT: Record<PaperEntity, [string, string]> = {
   unit: ['يرفق الأوراق من يملك صلاحية تعديل الأملاك.', 'Someone who can edit properties attaches papers.'],
   building: ['يرفق الأوراق من يملك صلاحية تعديل الأملاك.', 'Someone who can edit properties attaches papers.'],
@@ -63,8 +81,17 @@ export async function attachUploaded(api: Pick<EjarApi, 'attachPaper'>, args: { 
   return api.attachPaper({ entity: args.entity, entity_id: args.id, file_id: args.upload.id, ...(role ? { role } : {}) });
 }
 
-/** The papers on one row, with «Attach a paper» for whoever edits that row. */
-export function RecordPapers({ entity, id }: { entity: PaperEntity; id: string }) {
+/**
+ * What a card holding the papers draws (UI-SP-06, P13.S4.4/S4.5): «Attach a paper» for its head, null while the papers
+ * are read and when there are none (the empty line then ends in it), and the body.
+ */
+export interface PapersParts { attach: ReactNode; body: ReactNode; /** What to attach here, for the card's ⓘ. */ hint: string | null }
+
+/**
+ * The papers on one row, with «Attach a paper» for whoever edits that row. With `frame` the caller's card draws the
+ * parts: «Attach a paper» in its head beside its other actions, and an empty list as one quiet line ending in it.
+ */
+export function RecordPapers({ entity, id, frame }: { entity: PaperEntity; id: string; frame?: (parts: PapersParts) => ReactNode }) {
   const { isAr } = usePmText();
   const api = useContext(EjarApiContext);
   const files = useContext(PmPapersContext);
@@ -77,11 +104,12 @@ export function RecordPapers({ entity, id }: { entity: PaperEntity; id: string }
   }, [api, entity, id]);
   useEffect(() => { void load().catch(() => undefined); }, [load]);
   const file = (p: RecordPaper): StandardFile => ({ id: p.file_id, name: p.name, type: p.mime_type ?? undefined, status: 'done' });
-  return <div className="pm-standard__form">
+  const inHead = Boolean(frame);
+  const body = <div className="pm-standard__form">
     {data && error && <FailureBanner message={formsError(error.reason, isAr)} attempt={error.attempt} onRetry={load} onClose={() => setError(null)} />}
     <ScreenState status={data ? 'ready' : error ? 'failed' : 'loading'} loading={{ variant: 'list', rows: 2 }}
       failed={{ message: error ? formsError(error.reason, isAr) : '', attempt: error?.attempt, onRetry: load }}>
-      {data && <PapersBody entity={entity} data={data} onOpen={setOpen} onAttach={() => setAttaching(true)} />}
+      {data && <PapersBody entity={entity} data={data} onOpen={setOpen} onAttach={() => setAttaching(true)} attachInHead={inHead} />}
     </ScreenState>
     {attaching && <AttachPaperSheet entity={entity} id={id} onClose={() => setAttaching(false)}
       onAttached={async () => { setAttaching(false); await load().catch(() => undefined); }} />}
@@ -89,12 +117,29 @@ export function RecordPapers({ entity, id }: { entity: PaperEntity; id: string }
       resolveUrl={async (f) => (await files.view(f.id)).url}
       download={async (f) => { downloadFile((await files.download(f.id)).url, f.name); }} />
   </div>;
+  if (!frame) return body;
+  const hint = EMPTY_HINT[entity];
+  return <>{frame({ attach: data && data.papers.length > 0 ? <AttachButton entity={entity} data={data} onAttach={() => setAttaching(true)} /> : null, body, hint: hint ? (isAr ? hint[0] : hint[1]) : null })}</>;
 }
 
-/** The list and «Attach a paper» for papers already read. Exported for render tests. */
-export function PapersBody({ entity, data, onOpen, onAttach }: { entity: PaperEntity; data: Papers; onOpen: (p: RecordPaper) => void; onAttach: () => void }) {
+/** «Attach a paper», greyed with its reason for whoever cannot edit the row (P13.S1.4). */
+function AttachButton({ entity, data, onAttach }: { entity: PaperEntity; data: Papers; onAttach: () => void }) {
+  const { t } = usePmText();
+  return data.can.attach
+    ? <Button tone="secondary" aria-haspopup="dialog" onClick={onAttach}>{t('إرفاق ورقة', 'Attach a paper')}</Button>
+    : <Button tone="secondary" disabledReason={t(...CANNOT[entity])}>{t('إرفاق ورقة', 'Attach a paper')}</Button>;
+}
+
+/**
+ * The list and «Attach a paper» for papers already read. With `attachInHead` the card's head holds «Attach a paper»
+ * while there are papers, and no papers is one quiet line ending in it (P13.S4.5). Exported for render tests.
+ */
+export function PapersBody({ entity, data, onOpen, onAttach, attachInHead = false }: { entity: PaperEntity; data: Papers; onOpen: (p: RecordPaper) => void; onAttach: () => void; attachInHead?: boolean }) {
   const { t, isAr, language } = usePmText();
   const rows = data.papers.map((p) => ({ ...p, id: p.id }));
+  if (attachInHead && rows.length === 0) {
+    return <EmptyLine message={t(...EMPTY_SHORT[entity])} action={{ label: t('إرفاق ورقة', 'Attach a paper'), onClick: onAttach, disabledReason: data.can.attach ? undefined : t(...CANNOT[entity]) }} />;
+  }
   return <>
     {rows.length === 0 ? <p>{t(...EMPTY[entity])}</p>
       : <DataList rows={rows} onOpen={onOpen} columns={[
@@ -104,9 +149,7 @@ export function PapersBody({ entity, data, onOpen, onAttach }: { entity: PaperEn
         { key: 'added_at', label: t('أُرفقت', 'Attached'), kind: 'date', phone: 'fact', render: (p) => pmMoment(p.added_at, language) },
         { key: 'added_by', label: t('بواسطة', 'By'), kind: 'text', phone: 'fact', value: (p) => p.added_by?.name ?? '—' },
       ]} />}
-    <div className="pm-standard__actions">{data.can.attach
-      ? <Button tone="secondary" aria-haspopup="dialog" onClick={onAttach}>{t('إرفاق ورقة', 'Attach a paper')}</Button>
-      : <Button tone="secondary" disabledReason={t(...CANNOT[entity])}>{t('إرفاق ورقة', 'Attach a paper')}</Button>}</div>
+    {!attachInHead && <div className="pm-standard__actions"><AttachButton entity={entity} data={data} onAttach={onAttach} /></div>}
   </>;
 }
 

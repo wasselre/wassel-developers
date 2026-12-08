@@ -108,7 +108,7 @@ const recordPapers: Record<string, RecordPaper[]> = {
 };
 const recordPapersApi: EjarApi = { ...ejarApi, papers: async (entity, id) => ({ papers: [...(recordPapers[`${entity}:${id}`] ?? [])], can: { attach: params.get('access') !== 'view' } }) };
 const BUILDINGS_KEYS = buildingsFirst ? ['pm.properties.buildings_view', 'pm.properties.tenancy_view', 'pm.properties.collection_view', 'pm.properties.repairs_view', 'pm.properties.files_view', 'pm.rent.view',
-  ...(params.get('access') === 'view' ? [] : ['pm.properties.building_edit', 'pm.properties.unit_edit', 'pm.properties.manage'])] : [];
+  ...(params.get('access') === 'view' ? [] : ['pm.properties.building_edit', 'pm.properties.unit_edit', 'pm.properties.manage', 'pm.leasing.create_lease'])] : [];
 const paperDepth=papersFixture({status,fail:params.get('fail')??''});
 Object.assign(window,{propertyPapersCalls:paperDepth.calls,propertyPapersControls:paperDepth.controls});
 const maintenanceDepth=maintenanceFixture(baseApi,{status:params.get('status')??'ready',access:params.get('access')??'manage',fail:params.get('fail')??'',history:params.get('history')!=='denied',scenario:params.get('case')??'new'});Object.assign(window,{propertyMaintenanceCalls:maintenanceDepth.calls,propertyMaintenanceControls:maintenanceDepth.controls});

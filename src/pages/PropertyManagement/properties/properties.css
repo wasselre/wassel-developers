@@ -245,6 +245,20 @@
   overflow-wrap: anywhere;
 }
 
+/* UI-1: a link in the facts is a tap-tall box with its text centred, so in a list that holds one every value is drawn on
+   that same centred line: a plain fact beside a lease or tenant link reads on the link's line, not 10 px above it. */
+.pm-props__facts:has(.pm-props__link) dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--standard-space-4);
+  min-height: var(--standard-tap-computer);
+}
+
+@media (max-width: 767px) {
+  .pm-props__facts:has(.pm-props__link) dd { min-height: var(--standard-tap-phone); }
+}
+
 .pm-props__blocker {
   color: var(--standard-danger);
   font-size: var(--standard-text-16);
@@ -431,8 +445,7 @@
   }
 }
 
-/* P13.S1 header row (owner approved 7 Dec 2026): Back as a quiet icon, the name with its kind, tags, the view switch,
-   refresh, one menu, one secondary and one main button on ONE row. */
+/* P13.S1 header row (owner approved 7 Dec 2026): Back as a quiet icon before the shared PageTop one row (PropsHeader). */
 .pm-props__head {
   display: flex;
   min-width: 0;
@@ -445,60 +458,9 @@
   flex: 1 1 auto;
 }
 
-.pm-props__head .standard-page-top__row {
-  flex-wrap: nowrap;
-}
-
-.pm-props__head .standard-page-top__heading {
-  min-width: 0;
-  flex: 0 1 auto;
-}
-
-.pm-props__head .standard-page-top__heading h1 {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.pm-props__head .standard-page-top__action {
-  min-width: 0;
-  flex: 1 1 auto;
-}
-
-.pm-props__head-end {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--standard-space-12);
-}
-
-.pm-props__head-tags {
-  display: flex;
-  min-width: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--standard-space-8);
-}
-
-.pm-props__head-tools {
-  display: flex;
-  align-items: center;
-  gap: var(--standard-space-8);
-  margin-inline-start: auto;
-  white-space: nowrap;
-}
-
 .pm-props__back {
   flex: 0 0 auto;
   margin-block-end: var(--standard-space-4);
-}
-
-.pm-props__kind {
-  margin-inline-start: var(--standard-space-8);
-  color: var(--standard-earth);
-  font-size: var(--standard-text-14);
-  font-weight: var(--standard-weight-medium);
 }
 
 .pm-props__head--phone {
@@ -508,23 +470,6 @@
 
 .pm-props__head--phone .pm-props__head-title {
   flex: 1 1 0;
-}
-
-.pm-props__phone-bar {
-  display: flex;
-  align-items: center;
-  gap: var(--standard-space-8);
-}
-
-.pm-props__phone-bar > .standard-button-wrap,
-.pm-props__phone-bar > .standard-button {
-  flex: 1 1 auto;
-}
-
-/* The menu keeps its own width so its icon stays inside its border; the main button takes the rest (UI-SP-04). */
-.pm-props__phone-bar > .standard-actions-menu {
-  flex: 0 0 auto;
-  min-width: max-content;
 }
 
 /* P13.K1 record page: key figures, then MAIN (about 2/3) and SIDE (about 1/3) from 1200 px; one column below. */
@@ -622,13 +567,6 @@
 
 .pm-props__pair:empty {
   display: none;
-}
-
-/* The phone's fixed bottom bar (P13.S9.2) never covers the end of the page. */
-@media (max-width: 767px) {
-  .pm-props:has(.pm-props__phone-bar) {
-    padding-block-end: 88px;
-  }
 }
 
 /* P5.1 on a phone: «حُفظ» after an edit, in the header, since the edit action itself sits in the menu. */

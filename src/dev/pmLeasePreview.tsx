@@ -369,7 +369,7 @@ const renew = (payload: Row) => { calls.push({ name: 'renew', args: [payload] })
   if (Object.keys(renewDone).length) throw new Error('lease_renewed: This lease was already renewed by lease L-SYN-10');
   const approved = KEYS.includes('pm.leases.approve') && params.get('refuse') !== 'rent_above_ceiling';
   const result = { ok: true, id: 'lr', number: 'L-SYN-10', status: approved ? 'approved' : 'submitted', not_approved: approved || !KEYS.includes('pm.leases.approve') ? null : params.get('refuse'),
-    ejar_recorded: approved && !!payload.ejar_number, renewal_of: 'L-SYN-1', starts_on: day(331) };
+    ejar_recorded: approved && !!payload.ejar_number, ejar_not_recorded: !approved && !!payload.ejar_number, renewal_of: 'L-SYN-1', starts_on: day(331) };
   renewDone[key] = result;
   if (lostOnce) { lostOnce = false; throw new Error('SYNTHETIC reply lost'); }
   return { ...result, repeated: false };

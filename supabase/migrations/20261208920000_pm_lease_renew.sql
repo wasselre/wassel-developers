@@ -273,6 +273,61 @@ CREATE TRIGGER app_pm_leases_renewal_started AFTER UPDATE OF status ON public.ap
   FOR EACH ROW WHEN (OLD.status = 'approved' AND NEW.status = 'active' AND NEW.renewal_of IS NOT NULL AND NEW.moved_in_at IS NULL)
   EXECUTE FUNCTION app_private.pm_renewal_started();
 
+-- No move-out inspection on a lease the same tenant continues under a renewal (BW-RN-1): none is owed for the stay; the last
+-- lease of the stay has its move-out.
+CREATE FUNCTION app_private.pm_inspection_continued_guard() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE n text;
+BEGIN
+  SELECT r.number INTO n FROM public.app_pm_leases z JOIN public.app_pm_leases r ON r.id = z.continued_by WHERE z.id = NEW.lease_id;
+  IF n IS NOT NULL THEN
+    RAISE EXCEPTION 'lease_continued: The tenant continues under lease %; its move-out is recorded there', n USING ERRCODE = 'WS409';
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS a0_inspection_continued_guard ON public.app_pm_inspections;
+CREATE TRIGGER a0_inspection_continued_guard BEFORE INSERT ON public.app_pm_inspections
+  FOR EACH ROW WHEN (NEW.kind = 'move_out' AND NEW.lease_id IS NOT NULL) EXECUTE FUNCTION app_private.pm_inspection_continued_guard();
+
+-- The move-out task on the last lease of a stay sees the settlement proposed from it, which is recorded on the earlier lease
+-- holding the money (BW-RN-10). Otherwise the same as 20261208660000.
+CREATE OR REPLACE FUNCTION public.app_pm_move_out_options(p_lease uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE ws uuid := app_private.pm_ws(); l public.app_pm_leases; v public.app_pm_lease_versions; i public.app_pm_inspections;
+  t public.app_pm_inspection_templates; money_on boolean := true; held numeric; settlement jsonb;
+BEGIN
+  PERFORM app_private.pm_require('pm.leasing.view');
+  SELECT * INTO l FROM public.app_pm_leases WHERE id = p_lease AND workspace_id = ws;
+  IF l.id IS NULL OR NOT app_private.pm_lease_visible(l) THEN RAISE EXCEPTION 'lease_not_found: This lease is not available' USING ERRCODE = 'WS404'; END IF;
+  SELECT * INTO v FROM public.app_pm_lease_versions WHERE id = l.current_version_id;
+  SELECT * INTO i FROM public.app_pm_inspections WHERE lease_id = l.id AND kind = 'move_out' AND status IN ('open', 'completed')
+   ORDER BY (status = 'completed') DESC, started_at DESC LIMIT 1;
+  IF i.id IS NULL THEN SELECT * INTO t FROM public.app_pm_inspection_templates WHERE workspace_id = ws AND kind = 'move_out' AND status = 'active'; END IF;
+  -- The same switch as app_private.pm_money_on, read without raising.
+  money_on := coalesce((app_private.pm_settings()->>'rent_enabled')::boolean, false);
+  -- Money is shown only to someone who may see this lease's rent, as the deposit proposal itself requires.
+  IF money_on AND app_private.pm_sees('pm.rent.view', l.created_by, l.pm_unit_id) THEN
+    held := app_private.pm_deposit_held(l.id);
+    SELECT jsonb_build_object('id', s.id, 'status', s.status, 'refund', s.refund) INTO settlement FROM public.app_pm_deposit_settlements s
+     WHERE s.lease_id IN (SELECT e.lease_id FROM app_private.pm_stay_earlier(l.id) e) AND s.status NOT IN ('cancelled')
+     ORDER BY s.proposed_at DESC NULLS LAST LIMIT 1;
+  END IF;
+  RETURN jsonb_build_object(
+    'lease', jsonb_build_object('id', l.id, 'number', l.number, 'status', l.status, 'pm_unit_id', l.pm_unit_id,
+      'unit', (SELECT app_private.pm_unit_facts(u)->>'label' FROM public.app_pm_units u WHERE u.id = l.pm_unit_id),
+      'starts_on', v.starts_on, 'ends_on', v.ends_on, 'ended_on', l.ended_on, 'end_reason', l.end_reason,
+      'moved_in_at', l.moved_in_at, 'moved_out_at', l.moved_out_at, 'keys_returned', l.keys_returned),
+    'inspection', CASE WHEN i.id IS NULL THEN NULL ELSE jsonb_build_object('id', i.id, 'status', i.status, 'items', i.items, 'results', i.results,
+      'keys_count', i.keys_count, 'notes', i.notes, 'outcome', i.outcome,
+      'photos', (SELECT coalesce(jsonb_agg(jsonb_build_object('file_id', x.file_id, 'item_key', x.item_key) ORDER BY x.added_at), '[]'::jsonb)
+        FROM public.app_pm_files x WHERE x.entity = 'inspection' AND x.entity_id = i.id AND x.removed_at IS NULL)) END,
+    'items', CASE WHEN i.id IS NOT NULL THEN i.items ELSE t.items END,
+    'template_missing', i.id IS NULL AND t.id IS NULL,
+    'deposit', jsonb_build_object('money_on', money_on, 'held', held, 'settlement', settlement),
+    'can', jsonb_build_object('end', app_private.pm_holds('pm.leases.approve'), 'keys', l.moved_in_at IS NOT NULL AND app_private.pm_holds('pm.leasing.manage'),
+      'inspect', app_private.pm_holds('pm.inspections.manage'), 'repair', app_private.pm_holds('pm.maintenance.manage'), 'deposit', held IS NOT NULL AND app_private.pm_holds('pm.rent.record')));
+END $$;
+
 -- The lease page reads which lease this one renews and which renewal continues it (for the renewal's start and its links).
 CREATE OR REPLACE FUNCTION app_private.pm_lease_row(l public.app_pm_leases) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
@@ -295,7 +350,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_p
 
 REVOKE ALL ON FUNCTION app_private.pm_renew_blocker(public.app_pm_leases), app_private.pm_stay_last(uuid), app_private.pm_deposit_held_own(uuid),
   app_private.pm_stay_earlier(uuid), app_private.pm_deposit_held(uuid), app_private.pm_deposit_stay_guard(),
-  app_private.pm_renewal_start_guard(), app_private.pm_renewal_started(), app_private.pm_lease_row(public.app_pm_leases)
+  app_private.pm_renewal_start_guard(), app_private.pm_renewal_started(), app_private.pm_inspection_continued_guard(), app_private.pm_lease_row(public.app_pm_leases)
   FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.app_pm_lease_renew_options(uuid), public.app_pm_lease_renew(jsonb) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.app_pm_lease_renew_options(uuid), public.app_pm_lease_renew(jsonb) TO authenticated;

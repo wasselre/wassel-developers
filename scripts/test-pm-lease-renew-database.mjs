@@ -280,6 +280,8 @@ await check('the renewal starts on or after its first day, with its own Ejar num
   assert.equal(earlier.continued_by, S.r5); assert.equal(earlier.status, 'ended'); assert.ok(earlier.moved_out_at);
   assert.equal(await inspections(S.r5), 0);
   assert.equal(await history(S.r5, 'moved_in_by_renewal'), 1);
+  // No move-out inspection on the earlier lease: the tenant is still in under the renewal (BW-RN-1).
+  assert.equal(await refusal(U.boss, 'app_pm_inspection_action', 'start', { pm_unit_id: earlier.pm_unit_id, kind: 'move_out', lease_id: S.l5 }), 'lease_continued');
   // The lease page links the two.
   assert.equal((await call(U.boss, 'app_pm_lease', S.l5)).renewal.number, renewal.number);
   assert.equal((await call(U.boss, 'app_pm_lease', S.r5)).renewal_of.number, earlier.number);
@@ -297,6 +299,8 @@ await check('the deposit stays with the stay: settled from the last lease when t
   assert.equal(Number(d.held), 5000);
   assert.equal(await scalar('select lease_id from app_pm_deposit_settlements where id = $1', [d.id]), S.l5);
   assert.equal(await refusal(U.boss, 'app_pm_deposit_action', 'propose', { lease_id: S.r5 }), 'deposit_open');
+  // The renewal's move-out sees that proposal, made on the earlier lease (BW-RN-10).
+  assert.equal((await call(U.boss, 'app_pm_move_out_options', S.r5)).deposit.settlement.id, d.id);
 });
 
 await check('too late, or a later lease on the unit: not renewed', async () => {

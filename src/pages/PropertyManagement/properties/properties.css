@@ -733,3 +733,29 @@
 .shell-frame .pm-props .standard-page-top:not(.standard-page-top--phone) {
   margin-bottom: 0;
 }
+
+/*
+ * OWNER-UI-RULES 8 (pm-places' width check, 8 Dec): a card's action keeps its whole label inside the button. Beside
+ * the title the action no longer shrinks under its label («Change the manager or building» spilled 8 px at 1366); the
+ * head wraps and the action moves under the title. Where even that line is narrower than the label (the side column
+ * from 1200 px up to about 1300), the label wraps inside the button rather than leaving it.
+ */
+.pm-props__card-actions {
+  max-width: 100%;
+}
+
+.pm-props__card-actions > * {
+  flex: 0 1 auto;
+  min-width: min-content;
+  max-width: 100%;
+}
+
+.pm-props__side .pm-props__card-actions .standard-button {
+  max-width: 100%;
+  height: auto;
+}
+
+.pm-props__side .pm-props__card-actions .standard-button__content {
+  white-space: normal;
+  text-align: center;
+}

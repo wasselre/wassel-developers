@@ -39,6 +39,13 @@ describe('TextField', () => {
     expect(html).toContain('اكتب ما يساعد المستشار');
   });
 
+  it('hideLabel keeps the label for screen readers through the shared visually-hidden class', () => {
+    const shown = renderToStaticMarkup(<TextField label="بحث في الخيارات" value="" onChange={() => undefined} type="search" />);
+    expect(shown).toMatch(/<label[^>]*class="standard-field__label">بحث في الخيارات<\/label>/);
+    const hidden = renderToStaticMarkup(<TextField label="بحث في الخيارات" hideLabel value="" onChange={() => undefined} type="search" />);
+    expect(hidden).toMatch(/<label for="[^"]+" class="standard-field__label standard-visually-hidden">بحث في الخيارات<\/label>/);
+  });
+
   it('validates on blur, links the error, then hides it while typing', () => {
     const validate = vi.fn((value: string) => value ? undefined : 'أدخل الاسم كي نحفظ العميل');
     const root = render(<TextField label="الاسم" value="" onChange={() => undefined} validate={validate} />);

@@ -213,8 +213,7 @@
    and its line takes no space. */
 .standard-list-controls__count--quiet,
 .standard-list-controls__count-line--quiet,
-.standard-list-controls__summary--quiet,
-.standard-list-controls__search .standard-field__label {
+.standard-list-controls__summary--quiet {
   position: absolute;
   width: 1px;
   height: 1px;

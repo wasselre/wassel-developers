@@ -94,6 +94,9 @@ export interface TextFieldProps {
   id?: string;
   name?: string;
   label: string;
+  /** Keep the label for screen readers only, through the shared `standard-visually-hidden` class (for a search box
+   * whose icon and placeholder already say what it is, such as the list bar's search). */
+  hideLabel?: boolean;
   value: string;
   onChange: (value: string, event?: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => void;
   hint?: ReactNode;
@@ -134,6 +137,7 @@ export function TextField({
   id: suppliedId,
   name,
   label,
+  hideLabel = false,
   value,
   onChange,
   hint,
@@ -239,7 +243,7 @@ export function TextField({
 
   return (
     <div className={`standard-field ${className}`.trim()} dir={standardDirection(language)}>
-      <label htmlFor={id} className="standard-field__label">{label}{required && <span aria-hidden="true"> *</span>}</label>
+      <label htmlFor={id} className={`standard-field__label${hideLabel ? ' standard-visually-hidden' : ''}`}>{label}{required && <span aria-hidden="true"> *</span>}</label>
       <div className={`standard-field__box${value ? ' standard-field__box--filled' : ''}${visibleError ? ' standard-field__box--error' : ''}${textarea ? ' standard-field__box--textarea' : ''}`}>
         {(() => {
           const content = (

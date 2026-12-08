@@ -293,7 +293,7 @@ describe('ListControls under P13 (owner approved 7 Dec 2026)', () => {
     expect(bar).toBeLessThan(html.indexOf('standard-list-controls__search'));
     expect(html.indexOf('standard-list-controls__search')).toBeLessThan(html.indexOf('standard-list-controls__filters"'));
     // The search keeps its label as its accessible name; only its look is hidden (the placeholder shows what to type).
-    expect(html).toMatch(/<label[^>]*standard-field__label[^>]*>بحث في القائمة<\/label>/);
+    expect(html).toMatch(/<label[^>]*class="standard-field__label standard-visually-hidden">بحث في القائمة<\/label>/);
     expect(html).toContain('placeholder="الاسم أو الرقم"');
   });
 

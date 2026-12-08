@@ -303,6 +303,7 @@ export function ListControls({
           <Search aria-hidden="true" />
           <TextField
             label={searchLabel ?? (ar ? 'بحث في القائمة' : 'Search the list')}
+            hideLabel
             value={search}
             onChange={(value) => onSearchChange(value)}
             type="search"

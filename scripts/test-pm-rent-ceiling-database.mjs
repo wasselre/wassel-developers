@@ -272,8 +272,8 @@ await check('example 11, refuse: a lease starting before 25 September 2025 is no
 
 await check('example 12: Riyadh is a whole city name in either language, not a city that contains it', async () => {
   const is = (city) => scalar('select app_private.pm_city_is_riyadh($1)', [city]);
-  for (const city of ['الرياض', 'Riyadh', 'riyad', 'Ar-Riyad', 'RUH', 'Riyadh City', 'الرياض، حي النرجس']) assert.equal(await is(city), true, city);
-  for (const city of ['رياض الخبراء', 'Jeddah', 'جدة']) assert.equal(await is(city), false, city);
+  for (const city of ['الرياض', 'Riyadh', 'riyad', 'Ar-Riyad', 'RUH', 'Riyadh City', 'الرياض، حي النرجس', 'مدينة الرياض', 'KSA - Riyadh']) assert.equal(await is(city), true, city);
+  for (const city of ['رياض الخبراء', 'Riyadh Al Khabra', 'Riyad al-Khabra', 'Jeddah', 'جدة', 'Ruhama']) assert.equal(await is(city), false, city);
   assert.equal(await is(''), null);
 });
 

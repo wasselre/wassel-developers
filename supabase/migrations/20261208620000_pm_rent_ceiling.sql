@@ -12,7 +12,7 @@
 --           lease's history records approved_above_ceiling.  'refuse': as warn, and approval in the app is refused
 --           (rent_above_ceiling, WS409); a create by an approver is saved and waits for approval with that reason, as
 --           other approval refusals do.  'off': nothing.
---     scope 'riyadh' (default): units whose building's city is Riyadh (الرياض, Riyadh, Riyad, Ar-Riyad, RUH, as a whole name), and
+--     scope 'riyadh' (default): units whose building's city is Riyadh (الرياض, Riyadh, Riyad, Ar-Riyad, RUH, as a whole word, not Riyadh Al Khabra), and
 --           units whose city is not written: those are warned with their own words (write the building's city) and never
 --           refused, so an unknown city is neither let through unseen nor blocked.  'all': every unit (when the rule
 --           reaches other cities).
@@ -57,8 +57,10 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_p
 -- Whether a written city is Riyadh, as a whole name (not «رياض الخبراء»); NULL when none is written.
 CREATE OR REPLACE FUNCTION app_private.pm_city_is_riyadh(p_city text) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, app_private, pg_temp AS $$
+  -- A whole word anywhere («مدينة الرياض», "KSA - Riyadh"), but not Riyadh Al Khabra in Qassim (BW-RC-8).
   SELECT CASE WHEN app_private.pm_norm(p_city) IS NULL THEN NULL
-              ELSE app_private.pm_norm(p_city) ~ '^(((ar|al) )?riyadh?|ruh|الرياض)( |$)' OR app_private.pm_norm(p_city) = 'رياض' END $$;
+              ELSE (app_private.pm_norm(p_city) ~ '(^| )(((ar|al) )?riyadh?|ruh|الرياض)( |$)' OR app_private.pm_norm(p_city) = 'رياض')
+               AND app_private.pm_norm(p_city) !~ '(رياض|riyadh?) (ال)?خبراء|riyadh? (al |el |ar )?khabra' END $$;
 
 -- Whether the unit's building is in Riyadh: true, false, or NULL when no city is written (or the unit has no building).
 CREATE OR REPLACE FUNCTION app_private.pm_unit_in_riyadh(p_unit uuid) RETURNS boolean

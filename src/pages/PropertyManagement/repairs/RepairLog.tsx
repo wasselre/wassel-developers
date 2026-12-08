@@ -36,7 +36,7 @@ export function RepairLog({ id, row, historyAllowed = true, history, historyErro
     add = useAct(), [problem, setProblem] = useState(''), canNote = !!notes.data?.can.note;
   const actor = (value: unknown) => { const person = value as Row | null; return String((isAr ? person?.name : person?.name_en ?? person?.name) ?? '—'); };
   const lines: Line[] = [
-    ...(history ?? []).map((e): Line => ({ id: 'h' + String(e.id), at: String(e.at ?? ''), kind: 'change', text: word(HISTORY_ACTIONS, String(e.action), isAr) + (e.reason ? ' · ' + String(e.reason) : ''), by: actor(e.actor) })),
+    ...(history ?? []).map((e): Line => ({ id: 'h' + String(e.id), at: String(e.at ?? ''), kind: 'change', text: (HISTORY_ACTIONS[String(e.action)] ? word(HISTORY_ACTIONS, String(e.action), isAr) : t('تغيير مسجّل', 'Recorded change')) + (e.reason ? ' · ' + String(e.reason) : ''), by: actor(e.actor) })),
     ...((row.photos ?? []) as Row[]).map((p): Line => ({ id: 'p' + String(p.id), at: String(p.added_at ?? ''), kind: 'photo', text: String(p.name ?? '') + ' · ' + (p.item_key === 'after' ? t('بعد العمل', 'After work') : p.item_key === 'before' ? t('قبل العمل', 'Before work') : t('إثبات', 'Evidence')), by: '—' })),
     ...(notes.data?.notes ?? []).map((n: RepairNote): Line => ({ id: 'n' + n.id, at: n.at, kind: n.audience, text: n.body, by: actor(n.author) })),
   ].sort((a, b) => b.at.localeCompare(a.at));
@@ -62,10 +62,10 @@ export function RepairLog({ id, row, historyAllowed = true, history, historyErro
     {failure && (history || notes.data) && <RevealedFailureBanner placement="in-place" message={failure + t(' ما قُرئ ظاهر.', ' What was read is shown.')} attempt={1} onRetry={retryReads} />}
     <ScreenState status={!history && !notes.data ? notes.loading || !historyError ? 'loading' : 'failed' : 'ready'} loading={{ variant: 'list' }} failed={{ message: failure, onRetry: retryReads }}>
       <DataList<Line> rows={lines} empty={{ text: failure ? t('لم يُقرأ جزء من السجل؛ أعد المحاولة أعلاه.', 'Part of the log could not be read; try again above.') : t('لا شيء في السجل بعد.', 'Nothing in the log yet.') }} columns={[
-        { key: 'at', label: t('الوقت', 'Time'), kind: 'date', primary: true, phone: 'title', render: (l) => pmMoment(l.at, language) },
+        { key: 'at', label: t('الوقت', 'Time'), kind: 'date', primary: true, phone: 'title', render: (l) => <span className="pm-repairs-log__one-line">{pmMoment(l.at, language)}</span> },
         { key: 'kind', label: t('النوع', 'Kind'), kind: 'status', phone: 'chip', value: (l) => ({ label: t(...KIND_WORDS[l.kind]), tone: KIND_TONE[l.kind] }) },
         { key: 'text', label: t('ما حدث', 'What happened'), kind: 'text', phone: 'fact', render: (l) => <span className="pm-standard__text">{l.text}</span> },
-        { key: 'by', label: t('بواسطة', 'By'), kind: 'text', phone: 'fact' },
+        { key: 'by', label: t('بواسطة', 'By'), kind: 'text', phone: 'fact', render: (l) => <span className="pm-repairs-log__one-line">{l.by}</span> },
       ]} />
     </ScreenState>
   </PmCard>;

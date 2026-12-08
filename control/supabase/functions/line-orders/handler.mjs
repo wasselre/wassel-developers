@@ -43,7 +43,7 @@ import { proxyExit } from '../../../whatsapp/lineService/proxy.mjs';
 import { runKeepAlive } from '../../../whatsapp/keepalive.mjs';
 import { deliverCaps } from '../../../whatsapp/lineService/caps.mjs';
 import { createDuoPlusDevice } from '../../../whatsapp/lineService/device.mjs';
-import { DEFAULT_MODEL, createScreenHelper, learnedScreensIn } from '../../../whatsapp/lineService/screenHelper.mjs';
+import { DEFAULT_MODEL, createScreenHelper, learnedScreensIn, orderModelBudget } from '../../../whatsapp/lineService/screenHelper.mjs';
 import { createDuoPlusAgent } from '../../../whatsapp/lib/duoplusAgent.mjs';
 import { createDuoPlusClient } from '../../../whatsapp/lib/duoplus.mjs';
 import { createDataImpulseClient } from '../../../whatsapp/lib/dataimpulse.mjs';
@@ -313,7 +313,12 @@ export function screenHelperOptions({ deps, switches }) {
   const store = learnedScreensIn(deps.db);
   // Fingerprints, steps, actions and the model's one-line reason only: never screen text, a number or a code.
   const log = (message, detail) => deps.log(message, { step: detail.step, fingerprint: detail.fingerprint, source: detail.source, action: detail.action });
-  return { makeScreenHelper: () => createScreenHelper({ store, client, model: switches.screenModel, log }) };
+  // One helper per step; the order's model calls are counted on its row (ORDER_MODEL_CALLS across steps and retries).
+  return {
+    makeScreenHelper: (order) => createScreenHelper({
+      store, client, model: switches.screenModel, log, budget: order?.id ? orderModelBudget(deps.db, order.id) : null,
+    }),
+  };
 }
 
 /**

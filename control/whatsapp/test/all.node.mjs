@@ -17,4 +17,5 @@ import './robot-alone.node.mjs';
 import './screen-helper.node.mjs';
 import './keepalive.node.mjs';
 import './keepalive-database.node.mjs';
+import './learned-screens-database.node.mjs';
 import './stock-usage-power-wipe.node.mjs';

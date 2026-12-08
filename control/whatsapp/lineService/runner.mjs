@@ -9,6 +9,7 @@
 // Run 6 (6 Dec 2026) recorded every screen from the number to a linked line; each one is handled below and has a
 // test on its recording (test/recorded-screens.node.mjs, fixtures/recorded/).
 import { CONTROLS, WA_BUSINESS, classify, hasControl, hasNode, splitE164 } from './screens.mjs';
+import { fingerprint } from './screenHelper.mjs';
 
 export const STEPS = ['enter_number', 'type_code', 'type_pin', 'set_profile', 'link_device', 'resend_code'];
 const MAX_SAME_SCREEN = 3;
@@ -71,7 +72,7 @@ export async function runStep(device, step, input = {}, {
   let unknown = 0;
   let actions = 0;
   let polls = 0;
-  const state = { typed: false, submitted: false, opened: false, methodChosen: false, category: false, cameraRefused: 0, codeScreen: null, helperTyped: new Set(), goal: false };
+  const state = { typed: false, submitted: false, opened: false, methodChosen: false, category: false, cameraRefused: 0, codeScreen: null, helperTyped: new Set(), goal: false, pairing: null, fallbacks: new Set() };
 
   const read = async () => {
     const screen = await device.readScreen();
@@ -133,8 +134,13 @@ export async function runStep(device, step, input = {}, {
   let phone = null;
   let code = null;
   let pin = null;
+  // Every value the robot holds: masked literally before anything reaches the model or the learned-rule table.
+  const heldValues = () => [
+    phone && `+${phone.countryCode}${phone.national}`, phone && `${phone.countryCode}${phone.national}`, phone?.national,
+    code, pin, input.businessName, state.pairing,
+  ].filter(Boolean);
   const helperAct = async (screen) => {
-        const decision = await screenHelper.decide({ step, nodes: screen.nodes, previous: trace.slice(0, -1) });
+        const decision = await screenHelper.decide({ step, nodes: screen.nodes, previous: trace.slice(0, -1), held: heldValues() });
         if (decision.action === 'tap') {
           actions += 1;
           if (decision.selector?.byPosition) {
@@ -157,6 +163,7 @@ export async function runStep(device, step, input = {}, {
           else if (decision.value === 'business_name') value = input.businessName ?? null;
           else if (decision.value === 'pairing_code' && typeof input.getPairingCode === 'function') {
             try { value = String(await input.getPairingCode() ?? '').replace(/[^0-9A-Za-z]/g, '').toUpperCase() || null; } catch { value = null; }
+            if (value) state.pairing = value;
           }
           if (!value) throw new Help('unexpected_screen:value_unavailable', 'unknown');
           await type(screen.nodes, decision.selector, value);
@@ -390,6 +397,7 @@ export async function runStep(device, step, input = {}, {
           if (pairing === null) throw new Help('pairing_code_unavailable', screen.name);
           const text = String(pairing ?? '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
           if (!/^[0-9A-Z]{8}$/.test(text)) throw new Help('pairing_code_invalid', screen.name);
+          state.pairing = text;
           // RECORDED 6 Dec 2026: the first box is tapped, then all eight characters are typed; WhatsApp moves on by itself.
           await type(screen.nodes, CONTROLS.pairingFirstBox, text);
           state.typed = true;
@@ -403,8 +411,10 @@ export async function runStep(device, step, input = {}, {
         // going round in circles on it, or this step has no rule for it. The screen helper looks once more before a
         // person is called (it has its own limit per step).
         const fallback = error instanceof Help && ['control_missing', 'stuck', 'unexpected_screen'].includes(error.reason);
-        if (fallback && screenHelper && screen.name !== 'unknown') {
-          seen.set(screen.name, 0);
+        // Once per screen fingerprint: the stuck check stays on, so a known screen cannot keep the helper going round.
+        const print = fallback && screenHelper && screen.name !== 'unknown' ? fingerprint(screen.nodes, heldValues()) : null;
+        if (print && !state.fallbacks.has(print)) {
+          state.fallbacks.add(print);
           if (await helperAct(screen)) {
             if (state.goal) return { status: 'done', outcome: 'code_requested', trace, via: 'screen_helper' };
             continue;
@@ -414,6 +424,8 @@ export async function runStep(device, step, input = {}, {
       }
     }
   } catch (error) {
+    // The step ends with a person: what the helper learned in this step led to a dead end.
+    if (screenHelper?.stepFailed) { try { await screenHelper.stepFailed(); } catch { /* memory only */ } }
     if (error instanceof Help) return { status: 'needs_help', reason: error.reason, screen: error.screen ?? trace.at(-1) ?? null, trace };
     // A device or gateway failure. An action with an unknown outcome is never repeated.
     return { status: 'needs_help', reason: error?.reason ?? 'device_error', screen: trace.at(-1) ?? null, unknownOutcome: error?.unknownOutcome === true, trace };

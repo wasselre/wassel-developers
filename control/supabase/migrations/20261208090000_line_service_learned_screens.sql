@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS public.wa_learned_screens (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   step text NOT NULL CHECK (step IN ('enter_number', 'type_code', 'type_pin', 'set_profile', 'link_device', 'resend_code')),
   fingerprint text NOT NULL CHECK (fingerprint ~ '^fp1-[0-9a-f]{8}-[0-9]{1,4}$'),
-  action text NOT NULL CHECK (action IN ('tap', 'back', 'wait')),
+  action text NOT NULL CHECK (action IN ('tap')), -- only taps are learned
   selector jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(selector) = 'object'),
   source text NOT NULL CHECK (source IN ('model', 'learned', 'person')),
   successes integer NOT NULL DEFAULT 0 CHECK (successes >= 0),
@@ -22,9 +22,13 @@ CREATE TABLE IF NOT EXISTS public.wa_learned_screens (
   UNIQUE (step, fingerprint, action, selector)
 );
 
-CREATE INDEX IF NOT EXISTS wa_learned_screens_lookup ON public.wa_learned_screens (step, fingerprint);
+-- Lookups by (step, fingerprint) use the unique index above (its leading columns); no second index.
 
 ALTER TABLE public.wa_learned_screens ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.wa_learned_screens FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT, UPDATE ON public.wa_learned_screens TO service_role;
 GRANT USAGE ON SEQUENCE public.wa_learned_screens_id_seq TO service_role;
+
+-- Model calls one order has used (screenHelper.mjs orderModelBudget, at most ORDER_MODEL_CALLS = 15).
+ALTER TABLE public.wa_line_service_orders
+  ADD COLUMN IF NOT EXISTS screen_model_calls integer NOT NULL DEFAULT 0 CHECK (screen_model_calls >= 0);

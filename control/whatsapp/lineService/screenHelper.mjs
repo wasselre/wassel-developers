@@ -110,7 +110,13 @@ export function fingerprint(nodes, held = []) {
   const parts = new Set();
   for (const node of Array.isArray(nodes) ? nodes : []) {
     if (node?.resourceId) parts.add(`id:${String(node.resourceId).replace(/^.*:id\//, '')}`);
-    const label = masked(node?.text || node?.contentDesc, held).replace(/#/g, '').trim().toLowerCase().split(/\s+/).slice(0, 4).join(' ');
+    // A held value becomes the word "heldvalue" (not removed), so a field the robot filled differs from an empty one.
+    let source = String(node?.text || node?.contentDesc || '');
+    for (const value of held) {
+      const plain = String(value ?? '').trim();
+      if (plain.length >= 3) source = source.replace(new RegExp(escapeRegExp(plain), 'giu'), ' heldvalue ');
+    }
+    const label = masked(source).replace(/#/g, '').trim().toLowerCase().split(/\s+/).slice(0, 4).join(' ');
     if (label && !/^\W*$/.test(label)) parts.add(`t:${label}`);
   }
   const text = [...parts].sort().join('\n');

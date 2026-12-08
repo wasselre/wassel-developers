@@ -172,14 +172,33 @@ async function run(browser, origin, width, height, lang) {
     check(cards.includes(ar ? 'مرات التأخر' : 'Times late'), `${label}: no Collections card names «${ar ? 'مرات التأخر' : 'Times late'}»: ${cards.slice(0, 200)}`);
     // RV-QC-PC-1 (P13.S9.4): a Collections card is two or three lines. The amount stands alone; the late count is a fact
     // («مرات التأخر» above), and this month and the last payment are on the lease page the card opens.
-    const cardRows = await page.locator('.standard-data-list').first().locator('.standard-data-list__card').evaluateAll((cards) => cards.map((card) => {
-      const leaves = [...card.querySelectorAll('*')].filter((element) => element.children.length === 0 && element.offsetParent && element.textContent.trim() && !element.closest('.pm-money__sr, .standard-visually-hidden'));
+    const cardLines = () => page.locator('.standard-data-list').first().locator('.standard-data-list__card').evaluateAll((cards) => cards.map((card) => {
+      // Count the text's own line boxes, so a sentence that wraps counts as two lines.
+      const tops = [];
+      const walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const parent = node.parentElement;
+        if (!node.textContent.trim() || !parent?.offsetParent || parent.closest('.pm-money__sr, .standard-visually-hidden')) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        for (const rect of range.getClientRects()) if (rect.width > 1 && rect.height > 1) tops.push(rect.top);
+      }
       const lines = [];
-      for (const top of leaves.map((element) => element.getBoundingClientRect().top).sort((a, b) => a - b)) if (!lines.length || top - lines[lines.length - 1] > 8) lines.push(top);
+      for (const top of tops.sort((a, b) => a - b)) if (!lines.length || top - lines[lines.length - 1] > 8) lines.push(top);
       return { lines: lines.length, amountOnly: !card.querySelector('.standard-data-list__card-number .pm-money__sub') };
     }));
+    const cardRows = await cardLines();
     check(cardRows.length > 0 && cardRows.every((card) => card.lines <= 3), `${label}: a Collections card takes more than three lines: ${JSON.stringify(cardRows)} (RV-QC-PC-1)`);
     check(cardRows.every((card) => card.amountOnly), `${label}: the late count is still under a card's amount (RV-QC-PC-1)`);
+    // RV-QC18-1: TEST's long places and reasons («مكتب 501 · Dahiya Business Centre 10», a promise date in words) must not
+    // push a card past three lines; the unit and a long reason end in «…».
+    await page.evaluate(() => {
+      for (const fact of document.querySelectorAll('.standard-data-list__card .standard-data-list__card-fact')) if (/^(الوحدة|Unit)$/.test(fact.firstElementChild?.textContent?.trim() ?? '')) { const value = fact.querySelector('strong'); const target = value.querySelector('.pm-money__place') ?? value; target.textContent = 'مكتب 501 · Dahiya Business Centre 10 · Al Yasmin Residential Tower B'; }
+      for (const reason of document.querySelectorAll('.standard-data-list__card .standard-data-list__late-reason')) reason.textContent = 'Promise to pay was due Wednesday 25 November · 34 days late · payment awaiting verification';
+    });
+    const longRows = await cardLines();
+    check(longRows.every((card) => card.lines <= 3), `${label}: with long places and reasons a Collections card takes more than three lines: ${JSON.stringify(longRows)} (RV-QC18-1)`);
+    await open('section=rent');
   }
   if (!phone) {
     await fitsAppRoom(page, `${label} Collections`);

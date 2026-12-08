@@ -1,5 +1,5 @@
 /** Original rent/owner-money gate and server read values. No posting, allocation, fee or refund calculations live here. */
-import {clipText,shortDay as shortDayNode} from './money/shortDay';
+import {clipText,shortDay as shortDayNode,shortDayText} from './money/shortDay';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {useNavigate} from 'react-router-dom';
 import type {Row} from '@/lib/propertyManagement/api';
@@ -75,7 +75,7 @@ export default function RentPage(){
  // "Late on N of M payments in the last 12 months" (or "Paid on time"), from the server (pm.rent.urgency only).
  const history=(row:LeaseRow)=>{const value=(accountOf(row)?.history??null) as Row|null,short=rules?historyShort(value):null,words=rules?historyWords(value,rules):null;return short&&words?<span className="pm-money__history" title={t(...words)}>{t(...short)}<span className="pm-money__sr">{' · '}{t(...words)}</span></span>:'—';};
  // Why the row sits where it does: the promise, the follow-up day, or nobody following it up (pm.rent.urgency only).
- const reason=(row:LeaseRow)=>{const words=rules?urgencyReason(row,accountOf(row),today,value=>phone?pmDay(value,language):pmDay(value,language).replace(/^\S+\s/,''),true):null;return words?t(...words):leaseOverdue(row)>0?t('يوجد استحقاق متأخر في القراءة الحالية.','This read has an overdue balance.'):undefined;};
+ const reason=(row:LeaseRow)=>{const words=rules?urgencyReason(row,accountOf(row),today,value=>phone?shortDayText(value,language,isAr):pmDay(value,language).replace(/^\S+\s/,''),true):null;return words?t(...words):leaseOverdue(row)>0?t('يوجد استحقاق متأخر في القراءة الحالية.','This read has an overdue balance.'):undefined;};
  const days=(since:unknown)=>{if(!since||!today)return 0;return Math.max(0,Math.round((Date.parse(today)-Date.parse(String(since).slice(0,10)))/86400000));};
  // P13.S5.4: the unit sits in the column header, so the cells show bare figures; «منذ» and the days sit on a second short line.
  // P13.S5.7: a cell shows the short date; the weekday stays in its hover title.
@@ -88,7 +88,7 @@ export default function RentPage(){
   // On a computer the status tag says why a late lease is urgent, in a few words; its sentence is in the title and read
   // aloud beside it. A phone card keeps the sentence under its title and the lease's own status here.
   {key:'status',label:t('الحالة','Status'),kind:'status',phone:'chip',render:phone?row=>reason(row)?null:<StatusChip tone={statusOf(row).tone}>{statusOf(row).label}</StatusChip>:row=>{const short=rules?urgencyShort(row,accountOf(row),today):leaseOverdue(row)>0?(['متأخر','Late'] as [string,string]):null,words=reason(row);if(!short)return <StatusChip tone={statusOf(row).tone}>{statusOf(row).label}</StatusChip>;return <span title={words}><StatusChip tone="danger">{t(...short)}</StatusChip>{words&&<span className="pm-money__sr"> · {words}</span>}</span>;},value:row=>statusOf(row)},
-  {key:'unit',label:t('الوحدة','Unit'),kind:'text',phone:'fact',value:row=>[row.unit,accountOf(row)?.building?buildingName(accountOf(row)!.building as Row):''].filter(Boolean).join(' · '),render:row=>{const account=accountOf(row),building=(account?.building??null) as Row|null;if(phone)return [row.unit,building?buildingName(building):''].filter(Boolean).join(' · ');return <span className="pm-money__stack" title={[row.unit,building?buildingName(building):''].filter(Boolean).join(' · ')}><PmLink to={places.unit(account?.unit_id)}>{String(row.unit??'—')}</PmLink>{building&&<PmLink to={places.building(building.id)}>{buildingName(building)}</PmLink>}</span>;}},
+  {key:'unit',label:t('الوحدة','Unit'),kind:'text',phone:'fact',value:row=>[row.unit,accountOf(row)?.building?buildingName(accountOf(row)!.building as Row):''].filter(Boolean).join(' · '),render:row=>{const account=accountOf(row),building=(account?.building??null) as Row|null;if(phone)return <span className="pm-money__place">{[row.unit,building?buildingName(building):''].filter(Boolean).join(' · ')}</span>;return <span className="pm-money__stack" title={[row.unit,building?buildingName(building):''].filter(Boolean).join(' · ')}><PmLink to={places.unit(account?.unit_id)}>{String(row.unit??'—')}</PmLink>{building&&<PmLink to={places.building(building.id)}>{buildingName(building)}</PmLink>}</span>;}},
   {key:'overdue',label:t('المتأخر (ريال)','Late (SAR)'),kind:'money',phone:'number',value:row=>leaseOverdue(row),render:row=>{const overdue=leaseOverdue(row),late=accountOf(row)?.late_since;const timesLate=rules?<>{n(((accountOf(row)?.history??null) as Row|null)?.late)>0?<>{t('مرات التأخر','Times late')} </>:null}{history(row)}</>:null;
    // RV-QC-PC-1: on a phone the amount stands alone; the late count is its own fact below (P13.S9.4, a 2-3 line card).
    if(phone)return <Num>{money(overdue,language)}</Num>;// RV-P13D-1: the late history is this cell's quiet second line, named in it, so the header stays short at 972 px.

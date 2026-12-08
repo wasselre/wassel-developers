@@ -64,6 +64,9 @@
  *     keeps one tag, the urgent (danger) one;
  *   - home: no «إجراءات أخرى» anywhere when it would be empty (P13.S1.8); a phone's bar holds the main button alone;
  *   - pm: the same list header through Property management's PmTop;
+ *   - list on a narrower computer (820 px), where the row would wrap: «إجراءات أخرى» turns into its ⋯ icon, 44 × 44,
+ *     its words kept as its name and tooltip, so the header stays one row (UI-P13R8-3); an open menu stays under its
+ *     button while the row changes (RV-POL-1), Escape returns focus to ⋯, and the words come back when there is room;
  *   - plain: a page that passes none of the new parts keeps today's header (title, count and line, the main button in
  *     the title row on a computer; the title only, with no bottom bar, on a phone);
  *   - no sideways scroll, and no request leaves the preview.
@@ -1531,6 +1534,47 @@ async function checkRows(browser, width, height, lang) {
   console.log(`ok ${label}: ${phone ? 'compact cards: the name and its value on one line, then the tag, lateness and every fact; the long one grows, nothing cut; a two-line value under its name, the unit code whole; the outlined action under the card runs only itself, the card opens' : 'a table'}`);
 }
 
+/** A computer row that would wrap keeps one row by turning «إجراءات أخرى» into its ⋯ icon (UI-P13R8-3, polish round 1). */
+const COMPACT_WIDTH = 820;
+async function checkHeaderCompact(browser, lang) {
+  const words = HEADER_WORDS[lang], label = `compact menu ${COMPACT_WIDTH}x900 ${lang}`;
+  const opened = await openPage(browser, 1366, 900, headerQuery('list', lang), HEADER_PATH);
+  const { page } = opened;
+  const row = page.locator(HEADER_ROW);
+  const trigger = row.getByRole('button', { name: words.menu, exact: true });
+  const read = () => trigger.evaluate((element) => {
+    const box = element.getBoundingClientRect(), hidden = element.querySelector('.standard-visually-hidden');
+    return { width: box.width, height: box.height, bottom: box.bottom, title: element.getAttribute('title'), hidden: hidden ? hidden.textContent.trim() : null };
+  });
+  const compact = (on) => page.waitForFunction((want) => Boolean(document.querySelector('.standard-page-top__row--one .standard-actions-menu__trigger--compact')) === want, on, { timeout: 5000 });
+  const wide = await read();
+  if (wide.width <= 60 || wide.hidden !== null) throw new Error(`${label}: with room, «${words.menu}» shows its words (${JSON.stringify(wide)})`);
+  // Open at full width, then narrow: the menu follows its button to the one row (RV-POL-1).
+  await trigger.click();
+  const menu = page.getByRole('menu');
+  await menu.waitFor();
+  await page.setViewportSize({ width: COMPACT_WIDTH, height: 900 });
+  await compact(true);
+  await page.waitForTimeout(150);
+  const small = await read();
+  if (Math.abs(small.width - 44) > 1 || Math.abs(small.height - 44) > 1) throw new Error(`${label}: the ⋯ button is ${small.width} × ${small.height}, not 44 × 44`);
+  if (small.title !== words.menu || small.hidden !== words.menu) throw new Error(`${label}: the ⋯ button lost its words as name and tooltip (${JSON.stringify(small)})`);
+  const top = (await headerBox(menu)).top;
+  if (top < small.bottom - 0.5 || top - small.bottom > 12) throw new Error(`${label}: the open menu is not under its button after the row changed (button ends at ${small.bottom}, menu starts at ${top})`);
+  await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'detached' });
+  await expectFocus(page, label, (now) => now.trigger, 'Escape returns focus to the ⋯ button');
+  await headerOneRow(page, label);
+  await headerMenu(page, label, words, row);
+  await noSidewaysScroll(page, label);
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await compact(false);
+  const back = await read();
+  if (back.width <= 60 || back.hidden !== null) throw new Error(`${label}: the words did not come back at 1366 (${JSON.stringify(back)})`);
+  await close(opened, label);
+  console.log(`ok ${label}: the row would wrap, so «${words.menu}» is its 44px ⋯ icon with the words as name and tooltip, the header stays one row, an open menu follows its button, Escape returns focus, and the words come back at 1366`);
+}
+
 async function checkHeaderPlain(browser, width, height, lang) {
   const words = HEADER_WORDS[lang], phone = width < 768, label = `plain ${width}x${height} ${lang}`;
   const opened = await openPage(browser, width, height, headerQuery('plain', lang), HEADER_PATH);
@@ -1593,6 +1637,7 @@ async function main() {
         await checkHeaderPlain(browser, width, height, lang);
       }
     }
+    for (const lang of LANGS) await checkHeaderCompact(browser, lang);
     if (outside.length) throw new Error(`controls and header previews: requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);
     console.log('ok controls and header previews: no request to another origin, /api or /rest');
     console.log('Standard controls rendered checks passed.');

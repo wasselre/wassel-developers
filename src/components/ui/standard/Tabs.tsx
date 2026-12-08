@@ -46,6 +46,9 @@ export function Tabs({ label, items, selectedKey, onChange, urlKey }: TabsProps)
   const selectedValue = selected?.key ?? '';
   // P6.1: up to three segments plus المزيد; retain only the selected segment if two labels do not fit.
   const [fit, setFit] = useState(3);
+  // A measuring pass: retrying while three tabs already show must still render, or a narrower bar is never measured
+  // and a tab stays hidden under «المزيد» (BW-POL-1, RV-POL-2).
+  const [, setFitPass] = useState(0);
   const list = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const shownCount = Math.min(fit, 3);
@@ -62,12 +65,15 @@ export function Tabs({ label, items, selectedKey, onChange, urlKey }: TabsProps)
     if (!narrow || !element) return;
     if (fit > 1 && element.scrollWidth > element.clientWidth + 1) setFit(fit - 1);
   });
-  // Fit only steps down, so it starts again whenever the room could have grown: the window or the tabs' own width
-  // changes (a record that opens in a narrower frame first), or the fonts arrive. Otherwise a measure taken too early
-  // left one section alone in «المزيد» though it fits (RV-D2, «كمستأجر» on a phone).
+  // Fit only steps down, so it starts again whenever the room could have changed: the window or the tabs' own width
+  // changes (wider or narrower), or the fonts arrive. Otherwise a measure taken too early left one section alone in
+  // «المزيد» though it fits (RV-D2), and a bar that narrowed again kept a tab it no longer had room for.
   useEffect(() => {
     if (!narrow || typeof window === 'undefined') return;
-    const retry = () => setFit(3);
+    const retry = () => {
+      setFit(3);
+      setFitPass((pass) => pass + 1);
+    };
     window.addEventListener('resize', retry);
     let width = root.current?.getBoundingClientRect().width ?? 0;
     const observer = typeof ResizeObserver === 'undefined' || !root.current ? null : new ResizeObserver(([entry]) => {

@@ -44,9 +44,10 @@ export function TenantPage({party}:{party:string}){
   <PmCard title={t('عقوده','Leases')}>{can.leasing?<DataList<Row & {id:string}> rows={leases} limit={Math.max(leases.length,1)} getHref={l=>back(leaseHref(l.id))} rowActionsLabel={t('روابط العقد','Lease links')} rowActions={l=>l.pm_unit_id?[{key:'unit',label:t('فتح الوحدة','Open the unit'),href:back(unitHref(String(l.pm_unit_id)))}]:[]} empty={{text:t('لا توجد عقود لهذا الشخص.','This person has no leases.')}} columns={[
    // In the app's room at 1366 (about 972 px) the table fits whole: the person's role and the lease's period sit beside the
    // lease number, and the building beside the unit when its label does not already name it, each on one line; nothing
-   // is dropped (coordinator, 8 Dec; P13.S8, P13.S5.1).
-   {key:'number',label:t('العقد والصفة والمدة','Lease, role and period'),kind:'text',primary:true,phone:'title',render:l=><span className="pm-people__one-line"><bdi>{String(l.number??'')}</bdi>{' · '+t(...(ROLE_WORDS[String(l.role)]??[String(l.role),String(l.role)]))+' · '+shortRange(l.starts_on,l.ends_on,language)}</span>},
-   {key:'unit',label:t('الوحدة والمبنى','Unit and building'),kind:'text',phone:'fact',value:l=>unitWithBuilding(l,isAr),render:l=><span className="pm-people__one-line">{unitWithBuilding(l,isAr)}</span>},
+   // is dropped (coordinator, 8 Dec; P13.S8, P13.S5.1). A long one is cut with its full text as the title, so the table keeps
+   // to the app's width (RV-TN-1).
+   {key:'number',label:t('العقد والصفة والمدة','Lease, role and period'),kind:'text',primary:true,phone:'title',render:l=>{const rest=' · '+t(...(ROLE_WORDS[String(l.role)]??[String(l.role),String(l.role)]))+' · '+shortRange(l.starts_on,l.ends_on,language);return <span className="pm-people__cut pm-people__cut--wide" title={String(l.number??'')+rest}><bdi>{String(l.number??'')}</bdi>{rest}</span>;}},
+   {key:'unit',label:t('الوحدة والمبنى','Unit and building'),kind:'text',phone:'fact',value:l=>unitWithBuilding(l,isAr),render:l=><span className="pm-people__cut pm-people__cut--unit" title={unitWithBuilding(l,isAr)}>{unitWithBuilding(l,isAr)}</span>},
    {key:'due',label:t('متأخر (ريال)','Overdue (SAR)'),kind:'number',phone:'fact',value:l=>(l.balance as Row|null)?.overdue??null},
    {key:'status',label:t('الحالة','Status'),kind:'status',phone:'chip',value:l=>({label:word(LEASE_STATUS,String(l.status),isAr),tone:l.status==='active'?'success':l.status==='draft'?'sand':'quiet'})},
   ]}/>:<p className="pm-standard__note">{t('رؤية العقود تحتاج صلاحية عرض التأجير.','Seeing leases needs the leasing view permission.')}</p>}</PmCard>

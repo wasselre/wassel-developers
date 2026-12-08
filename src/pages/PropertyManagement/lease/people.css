@@ -70,4 +70,9 @@ dl.pm-standard__grid.pm-people__facts { grid-template-columns:repeat(auto-fill,m
 @media (min-width:768px) {
   .pm-people-list .standard-list-controls__bar > .standard-list-controls__search { flex-basis:220px; }
 }
-.pm-people__cut { display:inline-block; max-width:min(16rem,100%); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:bottom; }
+.pm-people__cut { display:inline-block; max-width:16rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:bottom; }
+/* A table column is sized by its content, so the cut needs a fixed width there (a percentage would let the column take the
+   whole text, RV-PL-1); in a phone card the cut follows its cell. */
+.pm-people__cut--wide { max-width:16rem; }
+.pm-people__cut--unit { max-width:11rem; }
+@media (max-width:767px) { .pm-people__cut, .pm-people__cut--wide, .pm-people__cut--unit { max-width:100%; } }

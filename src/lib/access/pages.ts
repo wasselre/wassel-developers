@@ -49,7 +49,9 @@ export const PAGE_GRANTS: Record<string, PageGrant> = {
   marketing_make: { kind: 'marketing', key: 'content.view', or: [['marketing', 'studio.view'], ['marketing', 'designer.view'], ['marketing', 'studio.brochure_make'], ['marketing', 'studio.brochure_release']] },
   marketing_rules: { kind: 'marketing', key: 'rules.view' },
   settings_marketing: { kind: 'marketing', key: 'workspace.settings.view' },
-  sales_workspace: { kind: 'sales' },
+  // The Sales row opens with any key one of its sections opens with (src/pages/Sales/SalesWorkspace.tsx), never with
+  // membership alone: a workspace's default role makes everyone a member (coordinator, 2026-12-08).
+  sales_workspace: { kind: 'sales', key: 'followups.view', or: [['sales', 'clients.view'], ['sales', 'sales_kit.view'], ['sales', 'deals.view'], ['sales', 'collections.view'], ['sales', 'collections.settings'], ['sales', 'conversations.view'], ['sales', 'board.attention.view'], ['sales', 'board.performance.view'], ['sales', 'board.alarms.view'], ['sales', 'workspace.settings.view'], ['sales', 'assistant.view']] },
   sw_work_queue: { kind: 'sales', key: 'followups.view' },
   sw_clients: { kind: 'sales', key: 'clients.view' },
   sw_deals: { kind: 'sales', key: 'deals.view' },

@@ -162,10 +162,10 @@ const counts = async (leaseId) => ({
 
 await check('fixture: a running lease with a deposit held, money on', async () => {
   S.owner = (await call(U.boss, 'app_pm_party_action', 'save', { name_en: 'Owner Out', phone: '0544700001' })).id;
-  for (const n of [1, 2, 3, 4]) S['t' + n] = (await call(U.boss, 'app_pm_party_action', 'save', { name_en: 'Tenant Out ' + n, phone: '054470001' + n })).id;
+  for (const n of [1, 2, 3, 4, 5, 6]) S['t' + n] = (await call(U.boss, 'app_pm_party_action', 'save', { name_en: 'Tenant Out ' + n, phone: '054470001' + n })).id;
   S.b = (await call(U.boss, 'app_pm_property_action', 'building_save', { name_en: 'Out Building', city: 'Jeddah', manager_user_id: U.mgr1 })).id;
-  for (const n of [1, 2, 3, 4]) S['u' + n] = (await call(U.boss, 'app_pm_property_action', 'unit_save', { label: 'Out U' + n, building_id: S.b, manager_user_id: U.mgr1 })).id;
-  const units = [S.u1, S.u2, S.u3, S.u4];
+  for (const n of [1, 2, 3, 4, 5, 6]) S['u' + n] = (await call(U.boss, 'app_pm_property_action', 'unit_save', { label: 'Out U' + n, building_id: S.b, manager_user_id: U.mgr1 })).id;
+  const units = [S.u1, S.u2, S.u3, S.u4, S.u5, S.u6];
   for (const unit of units) await call(U.boss, 'app_pm_property_action', 'ownership_add', { pm_unit_id: unit, party_id: S.owner, share: '100', effective_from: '2024-01-01' });
   S.a = (await call(U.boss, 'app_pm_agreement_action', 'save', { number: 'MA-OUT1', owner_party_id: S.owner, starts_on: '2024-01-01', units,
     terms: { fee_basis: 'percent_of_collected', fee_percent: '8', vat_percent: '0', can_collect_rent: true, can_sign_leases: true } })).id;
@@ -173,7 +173,7 @@ await check('fixture: a running lease with a deposit held, money on', async () =
   await call(U.boss, 'app_pm_agreement_action', 'terms_approve', { id: S.a, terms_id: a.terms[0].id });
   await call(U.boss, 'app_pm_agreement_action', 'activate', { id: S.a });
   await db.query(`update app_pm_units set occupancy = 'vacant' where id = any($1)`, [units]);
-  for (const n of [1, 2, 3, 4]) {
+  for (const n of [1, 2, 3, 4, 5, 6]) {
     const res = await lease(S['u' + n], S['t' + n], 'L-OUT-0' + n, 60000, day(-200), day(165));
     assert.equal(res.status, 'approved');
     S['l' + n] = res.id;
@@ -190,7 +190,7 @@ await check('options: the checklist, the deposit held and what this person may d
   const o = await call(U.boss, 'app_pm_move_out_options', S.l1);
   assert.equal(o.lease.status, 'active'); assert.equal(o.inspection, null); assert.equal(o.items.length, 8);
   assert.equal(Number(o.deposit.held), 5000); assert.equal(o.deposit.money_on, true);
-  assert.deepEqual(o.can, { end: true, keys: true, inspect: true, deposit: true });
+  assert.deepEqual(o.can, { end: true, keys: true, inspect: true, repair: true, deposit: true });
   assert.equal(await refusal(U.none, 'app_pm_move_out_options', S.l1), 'permission_required');
 });
 
@@ -261,6 +261,56 @@ await check('an item sent to maintenance must be on the checklist and named; not
   assert.equal(r, 'request_fields');
   assert.equal((await leaseRow(S.l4)).status, 'active');
   assert.deepEqual(await counts(S.l4), { inspections: 0, repairs: 0, deposits: 0 });
+});
+
+await check('a lease the tenant never moved into is not handed back (BW-MO-1)', async () => {
+  await db.query(`update app_pm_leases set moved_in_at = null where id = $1`, [S.l5]);
+  const r = await refusal(U.boss, 'app_pm_move_out', { lease_id: S.l5, request_key: 'mo-5a', end: { kind: 'terminate', ended_on: day(0), reason: 'x' }, keys: { returned: true } });
+  assert.equal(r, 'not_moved_in');
+  assert.equal((await leaseRow(S.l5)).status, 'active');
+  await db.query(`update app_pm_leases set moved_in_at = now() where id = $1`, [S.l5]);
+});
+
+await check('the end day is from the lease start to today (BW-MO-5)', async () => {
+  for (const ended_on of [day(1), day(-400)]) {
+    assert.equal(await refusal(U.boss, 'app_pm_move_out', { lease_id: S.l5, request_key: 'mo-5d' + ended_on, end: { kind: 'terminate', ended_on, reason: 'x' } }), 'end_day');
+  }
+});
+
+await check('each person saves their own part; the save stops at the first step not given (BW-MO-3)', async () => {
+  const a = await call(U.boss, 'app_pm_move_out', { lease_id: S.l5, request_key: 'mo-5b', end: { kind: 'terminate', ended_on: day(0), reason: 'Leaving' } });
+  assert.equal(a.status, 'terminated'); assert.equal(a.next, 'keys'); assert.equal(a.moved_out_at, null);
+  const b = await call(U.boss, 'app_pm_move_out', { lease_id: S.l5, request_key: 'mo-5c', keys: { returned: true, count: 1 } });
+  assert.ok(b.moved_out_at); assert.equal(b.next, 'inspection');
+  assert.deepEqual(await counts(S.l5), { inspections: 0, repairs: 0, deposits: 0 });
+});
+
+await check('sending an item to maintenance needs the maintenance key; the inspection alone does not (BW-MO-2)', async () => {
+  const roles = (await q(`select r.key from app_workspace_member_roles mr join app_workspace_roles r on r.id = mr.role_id
+    join app_workspace_members m on m.id = mr.member_id where m.user_id = $1`, [U.boss])).map((r) => r.key);
+  assert.deepEqual(roles, ['manager']);
+  const r = await without('manager', 'pm.maintenance.manage', async () => refusal(U.boss, 'app_pm_move_out', { lease_id: S.l6, request_key: 'mo-6a',
+    end: { kind: 'terminate', ended_on: day(0), reason: 'x' }, keys: { returned: true }, inspection: await inspection() }));
+  assert.equal(r, 'permission_required');
+  assert.equal((await leaseRow(S.l6)).status, 'active');
+  const ok = await without('manager', 'pm.maintenance.manage', async () => call(U.boss, 'app_pm_move_out', { lease_id: S.l6, request_key: 'mo-6b',
+    end: { kind: 'terminate', ended_on: day(0), reason: 'x' }, keys: { returned: true }, inspection: { ...(await inspection()), repairs: [] } }));
+  assert.equal(ok.next, null); assert.deepEqual(ok.repairs, {});
+});
+
+await check('money: hidden without the rent view, and no deposit step while rent is off (RV-MO-2)', async () => {
+  const hidden = await without('manager', 'pm.rent.view', () => call(U.boss, 'app_pm_move_out_options', S.l4));
+  assert.equal(hidden.deposit.held, null); assert.equal(hidden.can.deposit, false);
+  await call(U.boss, 'app_pm_settings_save', { rent_enabled: false });
+  try {
+    const off = await call(U.boss, 'app_pm_move_out_options', S.l4);
+    assert.equal(off.deposit.money_on, false); assert.equal(off.deposit.held, null); assert.equal(off.can.deposit, false);
+  } finally { await call(U.boss, 'app_pm_settings_save', { rent_enabled: true, rent_rules_note: 'Posting rules approved (fixture)' }); }
+});
+
+await check('a lease that does not exist or cannot be seen is not found', async () => {
+  assert.equal(await refusal(U.boss, 'app_pm_move_out', { lease_id: uuid(9999), request_key: 'mo-x' }), 'lease_not_found');
+  assert.equal(await refusal(U.boss, 'app_pm_move_out_options', uuid(9999)), 'lease_not_found');
 });
 
 await check('no request key is refused', async () => {

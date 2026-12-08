@@ -120,6 +120,29 @@ describe('PageTop one-row header (P13.S1)', () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
+  it('draws a quiet note just before the refresh icon, as text and not a button (P13.S1.2)', () => {
+    show({ ...full, note: 'كما في الثلاثاء 8 ديسمبر · 9:29 ص' });
+    const [actions] = byClass('standard-page-top__actions');
+    const [note] = byClass('standard-page-top__note');
+    expect(note.type).toBe('span');
+    expect(text(note)).toBe('كما في الثلاثاء 8 ديسمبر · 9:29 ص');
+    // First at the row's end, then the refresh icon and the buttons; the note adds no button.
+    const order = actions.children.filter((child): child is ReactTestInstance => typeof child !== 'string');
+    expect(String(order[0].props.className)).toBe('standard-page-top__note');
+    expect(named(actions)).toEqual(['تحديث', 'عقد جديد', 'استيراد', 'إجراءات أخرى']);
+  });
+
+  it('counts the note as a part of the one row, alone or beside the refresh icon', () => {
+    expect(usesPageRow({ note: 'كما في 9:29 ص' })).toBe(true);
+    show({ title: 'اليوم', note: 'كما في 9:29 ص' });
+    expect(byClass('standard-page-top--one-row')).toHaveLength(1);
+    expect(named(byClass('standard-page-top__actions')[0])).toEqual([]);
+    expect(text(byClass('standard-page-top__note')[0])).toBe('كما في 9:29 ص');
+    // No note, no empty span: an empty note is not drawn.
+    act(() => renderer!.update(<PageTop title="اليوم" note="" refresh={{ onClick: () => undefined }} />));
+    expect(byClass('standard-page-top__note')).toHaveLength(0);
+  });
+
   it('names its words in English too', () => {
     language.value = 'en';
     show({ ...full, title: 'Leases', help: { topic: 'leases', content: 'All leases.' } });
@@ -157,6 +180,13 @@ describe('PageTop one-row header on a phone (P13.S9.2)', () => {
     expect(items[0].disabledReason).toBe('جارٍ التنفيذ…');
   });
 
+  it('leaves the note out on a phone, where the page puts it behind its ⓘ', () => {
+    show({ ...full, phone: true, note: 'كما في الثلاثاء 8 ديسمبر · 9:29 ص' });
+    expect(byClass('standard-page-top__note')).toHaveLength(0);
+    expect(named(byClass('standard-page-top__phone-tools')[0])).toEqual(['تحديث']);
+    expect(JSON.stringify(renderer!.toJSON())).not.toContain('9:29');
+  });
+
   it('draws no bottom bar when there is nothing to put in it', () => {
     show({ phone: true, title: 'الوحدات', refresh: { onClick: () => undefined }, tags: [{ key: 'a', label: 'سارٍ' }] });
     expect(byClass('standard-frame__bottom')).toHaveLength(0);
@@ -172,6 +202,14 @@ describe('PageTop keeps the old `action` and the one row apart (P13.S1.2, S9.2)'
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     show({ ...full, action: <button>عقد قديم</button> } as unknown as PageTopProps);
     expect(named(byClass('standard-page-top__actions')[0])).toEqual(['تحديث', 'عقد جديد', 'استيراد', 'إجراءات أخرى']);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('`primary`'));
+  });
+
+  it('does not keep `action` beside an ⓘ once a note joins it: the note is a part of the row (P13.S1.2)', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    show({ title: 'اليوم', help: { topic: 'اليوم', content: 'ما ينتظرك اليوم.' }, note: 'كما في 9:29 ص', action: <button>قديم</button> } as unknown as PageTopProps);
+    expect(named(byClass('standard-page-top__actions')[0])).toEqual([]);
+    expect(text(byClass('standard-page-top__note')[0])).toBe('كما في 9:29 ص');
     expect(error).toHaveBeenCalledWith(expect.stringContaining('`primary`'));
   });
 

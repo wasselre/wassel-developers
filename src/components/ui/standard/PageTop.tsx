@@ -52,6 +52,13 @@ export interface PageRowParts {
   tags?: readonly PageTag[];
   /** P13.S1.6: the page's own 2–3 views, a ViewSwitch, in the row (on a phone too), never a row of their own. */
   views?: ReactNode;
+  /**
+   * A short quiet line at the row's end, just before the refresh icon: what the page's figures stand for, such as the
+   * moment of its read («كما في الثلاثاء 8 ديسمبر · 9:29 ص», PM Today, P13 round 1). Text on one line, never a button,
+   * so it is not counted among the header's buttons (P13.S1.2). Left out on a phone, where the page puts it behind its
+   * ⓘ (P13.S9.2). Keep it to a few words: an explanation goes behind `help` (P13.S7.1).
+   */
+  note?: ReactNode;
   /** P13.S1.2: a quiet refresh icon at the row's end, named «تحديث». */
   refresh?: PageRefresh;
   /** P13.S1.2: the page's one main button. On a phone it moves to the fixed bottom bar (P13.S9.2). */
@@ -119,8 +126,8 @@ const TEXT = {
 } as const;
 
 /** True when the page asks for the P13 one-row header (any of its parts); otherwise today's header is drawn. */
-export function usesPageRow({ help, kind, tags, views, refresh, primary, secondaryButton, menu }: PageRowParts): boolean {
-  return Boolean(help || kind || (tags && tags.length > 0) || views || refresh || primary || secondaryButton || (menu && menu.length > 0));
+export function usesPageRow({ help, kind, tags, views, note, refresh, primary, secondaryButton, menu }: PageRowParts): boolean {
+  return Boolean(help || kind || (tags && tags.length > 0) || views || note || refresh || primary || secondaryButton || (menu && menu.length > 0));
 }
 
 /**
@@ -196,15 +203,16 @@ export function PageTop(props: PageTopProps) {
 }
 
 /**
- * P13.S1: the title with its ⓘ, kind and up to three tags, the page's views, then at the row's end the quiet refresh
- * icon, one main button, one secondary button and «إجراءات أخرى». On a phone (P13.S9.2) the row keeps the title, one tag,
- * the views and the refresh icon; the main button and the menu (the secondary button first) go to the fixed bottom bar.
+ * P13.S1: the title with its ⓘ, kind and up to three tags, the page's views, then at the row's end a quiet note, the
+ * refresh icon, one main button, one secondary button and «إجراءات أخرى». On a phone (P13.S9.2) the row keeps the title,
+ * one tag, the views and the refresh icon, without the note; the main button and the menu (the secondary button first) go
+ * to the fixed bottom bar.
  */
-function PageRow({ title, count, subtitle, action, phone = false, help, kind, tags = [], views, refresh, primary, secondaryButton, menu = [] }: PageRowInput) {
+function PageRow({ title, count, subtitle, action, phone = false, help, kind, tags = [], views, note, refresh, primary, secondaryButton, menu = [] }: PageRowInput) {
   const language = useStandardLanguage();
   const givenAction = action !== undefined && action !== null && action !== false;
   // Beside `help` alone the old action keeps its place at the row's end on a computer (the page draws it on a phone).
-  const onlyHelp = !kind && tags.length === 0 && !views && !refresh && !primary && !secondaryButton && menu.length === 0;
+  const onlyHelp = !kind && tags.length === 0 && !views && !note && !refresh && !primary && !secondaryButton && menu.length === 0;
   const keptAction = givenAction && onlyHelp;
   const oldAction = givenAction && !onlyHelp;
   const explainedTwice = Boolean(subtitle) && Boolean(help);
@@ -245,7 +253,11 @@ function PageRow({ title, count, subtitle, action, phone = false, help, kind, ta
       aria-disabled={refresh.busy || undefined} aria-busy={refresh.busy || undefined} data-busy={refresh.busy ? 'true' : undefined}
       onClick={() => { if (!refresh.busy) refresh.onClick(); }} />
   );
-  const actions = !phone && (reload || main || second || menu.length > 0 || keptAction);
+  // The note is quiet text, not a button (P13.S1.2), and a phone leaves it out: the page has it behind its ⓘ there.
+  const quiet = !phone && note !== undefined && note !== null && note !== false && note !== '' && (
+    <span className="standard-page-top__note">{note}</span>
+  );
+  const actions = !phone && (quiet || reload || main || second || menu.length > 0 || keptAction);
   const phoneBar = Boolean(phone && (main || phoneMenu.length > 0));
   // P13.S9.2: one fixed bottom bar. A page that also draws its own (PageActionsPhone, a second main button) is told.
   useEffect(() => {
@@ -278,6 +290,7 @@ function PageRow({ title, count, subtitle, action, phone = false, help, kind, ta
           <div className="standard-page-top__action standard-page-top__actions">
             {keptAction ? action : (
               <>
+                {quiet}
                 {reload}
                 {main}
                 {second}

@@ -1,7 +1,8 @@
 /*
  * P13.S1 (owner approved 7 Dec 2026): PageTop's one-row header, drawn only when a page passes one of its parts (help,
- * kind, tags, views, refresh, primary, secondaryButton, menu). The title with its ⓘ, kind and tags, then the page's
- * views, then at the row's end the refresh icon, one main and one secondary button and «إجراءات أخرى». The kind and the
+ * kind, tags, views, note, refresh, primary, secondaryButton, menu). The title with its ⓘ, kind and tags, then the
+ * page's views, then at the row's end a quiet note, the refresh icon, one main and one secondary button and «إجراءات
+ * أخرى». The kind and the
  * tags look as on TaskPage's header row. Text that does not fit wraps inside the row; nothing scrolls sideways.
  */
 .standard-page-top__row--one {
@@ -38,6 +39,15 @@
   align-items: center;
   gap: var(--standard-space-8);
   margin-inline-start: auto;
+}
+
+/* A short quiet note just before the refresh icon (what the figures stand for, such as the moment of the page's read):
+   earth, 14 px, on one line, as the kind label beside the title. It is text, not a button (P13.S1.2). */
+.standard-page-top__note {
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  line-height: var(--standard-line-interface);
+  white-space: nowrap;
 }
 
 /* The refresh icon turns while it reads again, and stays still for those who ask for less motion. */

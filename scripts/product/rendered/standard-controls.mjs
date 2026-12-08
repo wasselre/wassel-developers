@@ -78,7 +78,7 @@ import { createServer } from 'node:net';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
 import { openSteadyPage, settle } from '../check-design-rendered.mjs';
-import { appFontsLoaded, withAppFonts } from './appFonts.mjs';
+import { appFontsLoaded, withAppFonts } from '../app-fonts.mjs';
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
 const previewPath = '/design-standard-controls-preview.html';
@@ -169,7 +169,7 @@ async function startServer() {
 const outside = [];
 let origin = '';
 
-/** `appFonts`: the page draws in the app's own Tajawal from its first render, as in the app (./appFonts.mjs). */
+/** `appFonts`: the page draws in the app's own Tajawal from its first render, as in the app (../app-fonts.mjs). */
 async function openPage(browser, width, height, query, path = previewPath, { appFonts = false } = {}) {
   const { context, page } = await openSteadyPage(browser, { viewport: { width, height } });
   if (appFonts) await withAppFonts(context);

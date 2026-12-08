@@ -10,11 +10,15 @@
  * scripts run, as the app has them before its first render: a face added after the page drew would miss the fits
  * that measure again once fonts load (PageTop's compact menu, Tabs, ListControls). appFontsLoaded(page, label) then
  * waits for each Tajawal weight and throws if one did not load, so a check never measures in another font.
+ *
+ * It lives beside check-design-rendered.mjs, not in scripts/product/rendered/: screen-map.mjs takes every .mjs there for
+ * a screen check that names a preview page (GitHub run 48103334750 failed screen-map.test.mjs on it). The map still
+ * runs the checks that import it when it changes.
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-const root = fileURLToPath(new URL('../../..', import.meta.url));
+const root = fileURLToPath(new URL('../..', import.meta.url));
 const STYLE_ID = 'rendered-check-app-fonts';
 
 export const APP_FONTS = (() => {

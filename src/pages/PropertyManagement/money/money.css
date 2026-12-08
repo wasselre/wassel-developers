@@ -102,3 +102,5 @@
 .pm-money-scope .standard-data-list__card-fact:has(.pm-money__clip) { grid-column:1 / -1; }
 /* RV-P13Q16-1: on a phone card the late count is the quiet line under the amount, not a second headline. */
 .pm-money-scope .standard-data-list__card .pm-money__sub { font-weight:var(--standard-weight-medium, 500); line-height:20px; }
+/* RV-QC-PC-1: a late phone card shows no status chip (its reason line names the cause), so the empty slot takes no room. */
+.pm-money-scope .standard-data-list__card-chip:empty { display:none; }

@@ -25,7 +25,8 @@ if (!import.meta.env.DEV) throw new Error('Design standard page header preview i
  *   ?view=pm      the same list header through Property management's PmTop
  *   ?view=plain   none of the new parts: the header as every existing page draws it
  *   ?view=chips   a rent schedule whose status column holds long chips with their lateness («مسدد جزئياً متأخرة 5 أيام»),
- *                 and the same chip in a box too narrow for it, for scripts/product/rendered/standard-chips.mjs (P11.1)
+ *                 and the same chip in two boxes too narrow for it (a block, and a flex row in a one-column grid), for
+ *                 scripts/product/rendered/standard-chips.mjs (P11.1)
  *   ?lang=en      English
  */
 const params = new URLSearchParams(window.location.search);
@@ -95,6 +96,13 @@ function Chips() {
       <DataList rows={SCHEDULE_ROWS} columns={SCHEDULE_COLUMNS} />
       <div className="header-preview__narrow" style={{ width: 140, marginBlock: 16, padding: 8, background: 'var(--standard-white)' }}>
         <StatusChip tone="danger" late={5 * DAY}>{t('مسدد جزئياً', 'Part paid')}</StatusChip>
+      </div>
+      {/* The same chip in a flex row inside a one-column grid sized by its content (Marketing home's phone steps grew
+          to 321 px at 320 when the chip could not shrink there). */}
+      <div className="header-preview__narrow header-preview__narrow--grid" style={{ display: 'grid', gridTemplateColumns: '1fr', width: 140, padding: 8, background: 'var(--standard-white)' }}>
+        <span style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          <StatusChip tone="danger" late={5 * DAY}>{t('مسدد جزئياً', 'Part paid')}</StatusChip>
+        </span>
       </div>
     </>
   );

@@ -666,9 +666,13 @@ async function checkMoveOut(page, origin, width, lang) {
  * «استلام الوحدة» is the main command and the single start, move-in inspection and move-in steps are under «إجراءات أخرى».
  * The task's steps are start, the move-in inspection (conditions, a required photo, a meter reading), the keys and a
  * review, saved once; what is still unpaid is shown read only with a way to Collections and never blocks. A person
- * holding only the start saves it with «حفظ ما يخصّك» and is told who finishes; a lost reply retried with the same key
- * repeats nothing. A missing Ejar number points to typing it (or says who does), another tenant still in the unit stops
- * the keys, and a start more than 30 days away stops the start.
+ * holding only the start saves it with «حفظ ما يخصّك» and is told who finishes, each step with its permission; a lost reply
+ * retried with the same key repeats nothing. Round 1: the inspector records the key count; the review shows the readings
+ * and notes; the money note shows on the first step and the review only; a renewal says so on the keys step; a later stage
+ * shows «استلام الوحدة» greyed. On the lease page «استلام الوحدة» is greyed with its reason when there is no Ejar number
+ * (typing it is main beside it) or the start is more than 30 days away. Inside the task a missing Ejar number points to
+ * typing it (or says who does), and after it is typed the task opens again where it was; another tenant still in the unit
+ * names that lease (one tap away when this person may open it) and only the start is saved.
  */
 async function checkMoveIn(page, origin, width, lang) {
   const t = words(lang), label = `pm-lease-movein-${width}-${lang}`, title = t('Receive the unit', 'استلام الوحدة');
@@ -679,9 +683,13 @@ async function checkMoveIn(page, origin, width, lang) {
   const condition = async (item, value) => page.getByRole('radiogroup', { name: `${t('Condition', 'الحالة')} · ${item}`, exact: true }).getByRole('radio', { name: value, exact: true }).click();
   const kitchen = t('Kitchen', 'المطبخ'), meter = t('Electricity meter', 'عداد الكهرباء'), doors = t('Doors and locks', 'الأبواب والأقفال');
   // 1. The whole move-in, with money due shown and never blocking.
-  await open(page, origin, width, `view=lease&id=le&due=1&lang=${lang}`);
+  await open(page, origin, width, `view=lease&id=le&due=1&continues=1&lang=${lang}`);
   await ready(page);
   if ((await receive().count()) !== 1 || (await receive().getAttribute('data-tone')) !== 'main') throw new Error(`${label}: «${title}» is not the approved lease's main command`);
+  // RV-MI-3: the later «ساري» stage shows «استلام الوحدة» greyed with what it waits for (constant view).
+  const laterReceive = page.locator('.standard-stage-strip__step').nth(2).getByRole('button', { name: title, exact: true });
+  if ((await laterReceive.count()) !== 1 || !(await laterReceive.isDisabled())) throw new Error(`${label}: a later stage does not show «${title}» greyed (${await laterReceive.count()})`);
+  await page.locator('.standard-stage-strip').getByText(t('Waits for the unit to be received.', 'ينتظر استلام الوحدة.'), { exact: true }).first().waitFor({ timeout: 5000 });
   const startWord = t('Start the lease', 'بدء العقد');
   if (await page.locator('.standard-stage-strip').getByRole('button', { name: startWord, exact: true }).count()) throw new Error(`${label}: the single-step start is still on the stages`);
   await checkBasics(page, `${label}-lease`, width, 1);
@@ -714,6 +722,9 @@ async function checkMoveIn(page, origin, width, lang) {
   await kitchenRow.getByText('kitchen-in.jpg').first().waitFor({ timeout: 5000 });
   await page.waitForFunction(() => !document.querySelector('.standard-upload-progress, [role="progressbar"]'), null, { timeout: 5000 }).catch(() => undefined);
   await page.getByRole('textbox', { name: new RegExp(t('Inspection notes', 'ملاحظات الفحص')) }).fill('SYNTHETIC clean on arrival');
+  // BW-MI-5: the inspector records the key count; the money note was said on the first step and is not repeated here.
+  await page.getByRole('textbox', { name: new RegExp(t('Number of keys', 'عدد المفاتيح')) }).fill('2');
+  if (await page.locator('.pm-move-in__money').count()) throw new Error(`${label}: the money note repeats on the inspection step`);
   await checkBasics(page, `${label}-inspection`, width, 1);
   if (await main().getAttribute('aria-disabled') === 'true') throw new Error(`${label}: the inspection still waits: ${await page.locator('.standard-button__reason').allTextContents()}`);
   await main().click();
@@ -722,10 +733,19 @@ async function checkMoveIn(page, origin, width, lang) {
     .catch(async () => { throw new Error(`${label}: focus did not move to the keys card title (on ${await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 120))})`); });
   if (await main().getAttribute('aria-disabled') !== 'true') throw new Error(`${label}: Next does not wait for the keys tick`);
   await page.getByText(t('The keys are handed over', 'سُلّمت المفاتيح'), { exact: true }).click();
-  await page.getByRole('textbox', { name: new RegExp(t('Number of keys', 'عدد المفاتيح')) }).fill('2');
+  if (await page.getByRole('textbox', { name: new RegExp(t('Number of keys', 'عدد المفاتيح')) }).count()) throw new Error(`${label}: the keys step still asks for the key count`);
+  // A renewal: said on the keys step, blocking nothing.
+  await page.getByText(new RegExp(t('The same tenant continues from lease L-SYN-0', 'المستأجر نفسه مستمر من عقد L-SYN-0'))).first().waitFor({ timeout: 5000 });
   await checkBasics(page, `${label}-keys`, width, 1);
   await main().click();
   await at(t('Review', 'المراجعة'));
+  // UI-MI-5: the review shows each reading (item: value), the key count and the notes; the money note again.
+  const review = page.locator('.pm-lease-create__review');
+  for (const [term, value] of [[meter, '01234'], [t('Number of keys', 'عدد المفاتيح'), '2'], [t('Inspection notes', 'ملاحظات الفحص'), 'SYNTHETIC clean on arrival']]) {
+    const fact = review.locator('.pm-lease-create__facts > div').filter({ has: page.locator('dt', { hasText: term }) });
+    if (!(await fact.count()) || !(await fact.first().locator('dd').textContent())?.includes(value)) throw new Error(`${label}: the review does not show ${term}: ${value}`);
+  }
+  await page.locator('.pm-move-in__money').waitFor({ timeout: 5000 });
   await checkBasics(page, `${label}-review`, width, 1);
   if ((await main().textContent())?.trim() !== title) throw new Error(`${label}: the save is «${await main().textContent()}»`);
   await main().click();
@@ -733,7 +753,7 @@ async function checkMoveIn(page, origin, width, lang) {
   const sent = await calls(page, 'moveIn');
   if (sent.length !== 1) throw new Error(`${label}: expected one save, sent ${sent.length}`);
   const p = sent[0].args[0];
-  if (!p.start || !p.keys?.handed || p.keys.count !== 2 || p.inspection?.notes !== 'SYNTHETIC clean on arrival' || p.inspection.results?.meter?.reading !== '01234'
+  if (!p.start || !p.keys?.handed || p.keys.count !== undefined || p.inspection?.keys_count !== 2 || p.inspection?.notes !== 'SYNTHETIC clean on arrival' || p.inspection.results?.meter?.reading !== '01234'
     || p.inspection.photos?.[0]?.item_key !== 'kitchen' || !p.request_key) throw new Error(`${label}: wrong payload ${JSON.stringify(p)}`);
   await checkBasics(page, `${label}-outcome`, width, 1);
   const reads = (await calls(page, 'lease')).length;
@@ -762,7 +782,8 @@ async function checkMoveIn(page, origin, width, lang) {
   await page.getByText('EJ-SYN-88').first().waitFor({ timeout: 5000 });
   if (await steps.count()) throw new Error(`${label}-partial: one step shows a step row`);
   if ((await main().textContent())?.trim() !== t('Save your part', 'حفظ ما يخصّك')) throw new Error(`${label}-partial: the save is «${await main().textContent()}»`);
-  await page.locator('.pm-move-out__rest').getByText(new RegExp(t('Manage inspections', 'إدارة الفحوصات'))).waitFor({ timeout: 5000 });
+  // UI-MI-3: every step left, each with its own permission.
+  await page.locator('.pm-move-out__rest').getByText(t('Still to do: the move-in inspection (Manage inspections), then the keys (Manage leasing).', 'الباقي: فحص الاستلام («إدارة الفحوصات»)، ثم تسليم المفاتيح («إدارة التأجير»).'), { exact: true }).waitFor({ timeout: 5000 });
   await checkBasics(page, `${label}-partial`, width, 1);
   await main().click();
   await page.locator('.standard-failure-in-view').first().waitFor({ timeout: 5000 });
@@ -775,47 +796,85 @@ async function checkMoveIn(page, origin, width, lang) {
   if (twice.length !== 2 || twice[0].args[0].request_key !== twice[1].args[0].request_key) throw new Error(`${label}-partial: the retry did not reuse the request key`);
   if (!twice[0].args[0].start || twice[0].args[0].inspection || twice[0].args[0].keys) throw new Error(`${label}-partial: expected only the start, sent ${JSON.stringify(twice[0].args[0])}`);
   await checkBasics(page, `${label}-partial-outcome`, width, 1);
-  // 3. Refusals in plain words. No Ejar number: point to typing it, which opens its dialog on the lease page.
+  // 3. The lease page greys «استلام الوحدة» with its reason (UI-MI-1). No Ejar number: typing it is main beside it.
+  const greyed = async (name, reason) => {
+    if ((await receive().count()) !== 1 || !(await receive().isDisabled())) throw new Error(`${label}-${name}: «${title}» is not greyed on the lease page`);
+    const shown = await page.locator('.standard-stage-strip__step--current .standard-button__reason').allTextContents();
+    if (!shown.some((text) => reason.test(text))) throw new Error(`${label}-${name}: the greyed «${title}» does not say ${reason} (${JSON.stringify(shown)})`);
+  };
+  const typeEjar = page.getByRole('button', { name: t('Type the Ejar number', 'إدخال رقم إيجار'), exact: true }).filter({ visible: true });
   await open(page, origin, width, `view=lease&id=lp&lang=${lang}`);
   await ready(page);
+  await greyed('no-ejar', new RegExp(t('Waits for the Ejar number to be typed', 'ينتظر إدخال رقم إيجار')));
+  const stageEjar = page.locator('.standard-stage-strip__step--current').getByRole('button', { name: t('Type the Ejar number', 'إدخال رقم إيجار'), exact: true });
+  if ((await stageEjar.getAttribute('data-tone')) !== 'main' || await stageEjar.isDisabled()) throw new Error(`${label}-no-ejar: «${t('Type the Ejar number', 'إدخال رقم إيجار')}» is not the usable main command beside it`);
+  await checkBasics(page, `${label}-no-ejar-lease`, width, 1);
+  // Too early: the lease starts in 45 days; it says from when.
+  await open(page, origin, width, `view=lease&id=lt&lang=${lang}`);
+  await ready(page);
+  await greyed('too-early', new RegExp(t('Can be received from .*, 30 days before the lease starts', 'يمكن استلام الوحدة ابتداءً من .*، قبل بدء العقد بـ30 يوماً')));
+  await checkBasics(page, `${label}-too-early`, width, 0);
+  // Inside the task (its read has no Ejar number yet): it points to typing it, titled by that step (UI-MI-2); after the
+  // number is saved the task opens again where it was (UI-MI-4).
+  await open(page, origin, width, `view=lease&id=le&ejar=late&lang=${lang}`);
+  await ready(page);
   await receive().click();
-  const typeEjar = page.getByRole('button', { name: t('Type the Ejar number', 'إدخال رقم إيجار'), exact: true }).filter({ visible: true });
   await typeEjar.first().waitFor({ timeout: 5000 });
   await page.getByText(new RegExp(t('cannot start before its Ejar contract number', 'لا يبدأ العقد قبل إدخال رقم عقد إيجار'))).first().waitFor({ timeout: 5000 });
+  const cardTitles = await page.locator('.pm-standard__card h2').allTextContents();
+  if (cardTitles.some((text) => text.trim() === title) || !cardTitles.some((text) => text.trim() === startWord)) throw new Error(`${label}-no-ejar: the card is titled ${JSON.stringify(cardTitles)}`);
   await checkBasics(page, `${label}-no-ejar`, width, 0);
   await typeEjar.first().click();
-  await page.locator('.standard-overlay__surface').getByRole('textbox', { name: t('The contract number as Ejar shows it', 'رقم العقد كما يظهر في إيجار'), exact: true }).waitFor({ timeout: 5000 });
+  const ejarBox = page.locator('.standard-overlay__surface').getByRole('textbox', { name: t('The contract number as Ejar shows it', 'رقم العقد كما يظهر في إيجار'), exact: true });
+  await ejarBox.waitFor({ timeout: 5000 });
+  await ejarBox.fill('EJ-SYN-90');
+  await page.locator('.standard-overlay__surface button[data-tone="main"]').click();
+  await steps.first().waitFor({ timeout: 10000 })
+    .catch(async () => { throw new Error(`${label}: the task did not open again after the Ejar number was saved (${JSON.stringify((await calls(page, 'leasingAction')).map((c) => c.args))})`); });
+  await at(startWord);
+  await page.getByText('EJ-SYN-90').first().waitFor({ timeout: 5000 });
+  if ((await calls(page, 'leasingAction')).length !== 1) throw new Error(`${label}: the Ejar number was not saved exactly once`);
+  await checkBasics(page, `${label}-after-ejar`, width, 1);
   // Without the Ejar key, it says who types it and offers no button.
-  await open(page, origin, width, `view=lease&id=lp&deny=pm.ejar.record&lang=${lang}`);
+  await open(page, origin, width, `view=lease&id=le&ejar=late&deny=pm.ejar.record&lang=${lang}`);
   await ready(page);
   await receive().click();
   await page.getByText(new RegExp(t('Record the Ejar number', 'تسجيل رقم إيجار'))).first().waitFor({ timeout: 5000 });
   if (await typeEjar.count()) throw new Error(`${label}: «${t('Type the Ejar number', 'إدخال رقم إيجار')}» is offered without its permission`);
-  // Another tenant still in the unit: the keys wait, the start and inspection are this person's part.
+  // Another tenant still in the unit (BW-MI-3/4): that lease is named, with a way to it; only the start is this person's part.
   await open(page, origin, width, `view=lease&id=le&occupied=1&lang=${lang}`);
   await ready(page);
   await receive().click();
-  await steps.first().waitFor({ timeout: 5000 });
-  if ((await steps.count()) !== 2) throw new Error(`${label}-occupied: expected start and inspection, found ${JSON.stringify(await steps.allTextContents())}`);
-  // Said once beside the save on this person's last step (as move-out); that step saves «حفظ ما يخصّك».
-  await main().click();
-  await at(t('Move-in inspection', 'فحص الاستلام'));
+  await page.getByText('EJ-SYN-88').first().waitFor({ timeout: 5000 });
+  if (await steps.count()) throw new Error(`${label}-occupied: expected the start alone, found ${JSON.stringify(await steps.allTextContents())}`);
   if ((await main().textContent())?.trim() !== t('Save your part', 'حفظ ما يخصّك')) throw new Error(`${label}-occupied: the save is «${await main().textContent()}»`);
-  await page.locator('.pm-move-out__rest').getByText(new RegExp(t('once the tenant still in the unit has moved out', 'بعد تسجيل خروج المستأجر الساكن في الوحدة'))).waitFor({ timeout: 5000 });
+  await page.getByText(new RegExp(t('Lease L-SYN-1 \\(.*\\) is still living in the unit; record its move-out first', 'عقد L-SYN-1 \\(.*\\) ما زال ساكناً في الوحدة؛ سجّل خروجه أولاً'))).first().waitFor({ timeout: 5000 });
+  await page.locator('.pm-move-out__rest').getByText(new RegExp(t('the move-in inspection \\(Manage inspections\\), then the keys \\(Manage leasing\\), once the tenant of lease L-SYN-1 has moved out', 'فحص الاستلام \\(«إدارة الفحوصات»\\)، ثم تسليم المفاتيح \\(«إدارة التأجير»\\)، بعد تسجيل خروج مستأجر العقد L-SYN-1'))).waitFor({ timeout: 5000 });
   await checkBasics(page, `${label}-occupied`, width, 1);
-  // Too early: the lease starts in 45 days.
-  await open(page, origin, width, `view=lease&id=lt&lang=${lang}`);
+  await main().click();
+  await page.getByText(t('Your part is saved', 'حُفظ ما يخصّك'), { exact: true }).waitFor({ timeout: 5000 });
+  const occupiedSave = (await calls(page, 'moveIn')).at(-1)?.args[0];
+  if (!occupiedSave?.start || occupiedSave.inspection || occupiedSave.keys) throw new Error(`${label}-occupied: expected only the start, sent ${JSON.stringify(occupiedSave)}`);
+  await open(page, origin, width, `view=lease&id=le&occupied=1&lang=${lang}`);
   await ready(page);
   await receive().click();
-  await page.getByText(new RegExp(t('more than 30 days from now', 'بعد أكثر من 30 يوماً'))).first().waitFor({ timeout: 5000 });
-  await checkBasics(page, `${label}-too-early`, width, 0);
+  await page.getByRole('button', { name: t('Open the lease L-SYN-1', 'فتح العقد L-SYN-1'), exact: true }).click();
+  await page.waitForFunction(() => /\/property-management\/leasing\?pm-leasing-x-record=la/.test(document.body.dataset.previewLocation ?? ''), null, { timeout: 5000 })
+    .catch(async () => { throw new Error(`${label}-occupied: «${t('Open the lease', 'فتح العقد')}» does not open lease L-SYN-1 (at ${await page.evaluate(() => document.body.dataset.previewLocation)})`); });
+  // A lease this person may not open: named, without the button.
+  await open(page, origin, width, `view=lease&id=le&occupied=hidden&lang=${lang}`);
+  await ready(page);
+  await receive().click();
+  await page.getByText(new RegExp('L-SYN-1')).first().waitFor({ timeout: 5000 });
+  if (await page.getByRole('button', { name: t('Open the lease', 'فتح العقد'), exact: true }).count() || await page.getByRole('button', { name: t('Open the lease L-SYN-1', 'فتح العقد L-SYN-1'), exact: true }).count())
+    throw new Error(`${label}-occupied: a lease this person may not open is offered`);
   // The task's read failing: the failed state with a retry.
   await open(page, origin, width, `view=lease&id=le&fail=movein_options&lang=${lang}`);
   await ready(page);
   await receive().click();
   await page.locator('.standard-screen-state[data-status="failed"]').first().waitFor({ timeout: 5000 });
   await checkBasics(page, `${label}-read-failed`, width, 0);
-  console.log(`ok PM-LEASE-MOVEIN-1 ${width}-${lang}: main on the approved lease with single steps under More actions; start, inspection with photo and reading, keys, review, saved once and back to the lease; money due shown read only with Collections; start-only saved with «${t('Save your part', 'حفظ ما يخصّك')}», a lost reply retried repeats nothing; no Ejar, occupied, too early and a failed read said plainly`);
+  console.log(`ok PM-LEASE-MOVEIN-1 ${width}-${lang}: main on the approved lease with single steps under More actions; start, inspection with photo and reading, keys, review, saved once and back to the lease; money due shown read only with Collections; start-only saved with «${t('Save your part', 'حفظ ما يخصّك')}», a lost reply retried repeats nothing; greyed with its reason for no Ejar (typing it main beside it) and too early; key count on the inspection, readings in the review; reopened after the Ejar number; the occupying lease named with the inspection waiting; a failed read said plainly`);
 }
 
 /** PM-LEASE-CANCEL-DUES-1 (UI-CD-4): a cancelled lease keeps its schedule in view; its paid due says it waits for refund review,

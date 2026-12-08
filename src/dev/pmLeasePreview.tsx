@@ -9,6 +9,7 @@
  *   &occupied=1 (lease L-SYN-1's tenant still in the unit, its lease one tap away), &occupied=hidden (the same, a lease this person
  *   may not open: no id), &continues=1 (the same tenant's earlier lease continued, a renewal), &ejar=late (the task reads no
  *   Ejar number until it is typed from the task), &due=1 (rent and deposit unpaid), &fail=movein|movein_options, &lost=1   ?view=person&id=pt|po|pb   ?view=vacant&unit=u2|u3|zz (zz: unknown unit, empty: no unit)
+ * Renew in one task («تجديد العقد» on the lease, id=la): &renew=renewed|later|too_late, &refuse=rent_above_ceiling, &fail=renew|renew_options, &lost=1
  * ?view=create[&unit=u2|u3] (one-task lease creation; &refuse=no_lease_authority makes approval refused; &lost=1 drops the first reply)
  * &lang=en  &fail=lease|schedule|tenant|owner|prefill|send|options|create  &slow=schedule|tenant|owner|prefill  &deny=<key>,<key>
  * &empty=1 (a tenant with no leases, an owner with no units)  &rent=0 (rent switched off)
@@ -68,7 +69,7 @@ const wait = <T,>(name: string, value: () => T): Promise<T> => {
 
 const KEYS = ['pm.today.view', 'pm.properties.view', 'pm.parties.view', 'pm.parties.manage', 'pm.agreements.view', 'pm.leasing.view', 'pm.leasing.manage',
   'pm.leases.approve', 'pm.ejar.record', 'pm.inspections.manage', 'pm.rent.view', 'pm.rent.record', 'pm.rent.verify', 'pm.finance.view', 'pm.finance.settle',
-  'pm.history.view', 'pm.papers.view', 'pm.leases.schedule_view', 'pm.parties.tenant_page', 'pm.parties.owner_page', 'pm.leasing.request_from_unit', 'pm.leasing.create_lease', 'pm.settings.rent_ceiling', 'pm.maintenance.manage'].filter((k) => !deny.has(k));
+  'pm.history.view', 'pm.papers.view', 'pm.leases.schedule_view', 'pm.parties.tenant_page', 'pm.parties.owner_page', 'pm.leasing.request_from_unit', 'pm.leasing.create_lease', 'pm.settings.rent_ceiling', 'pm.maintenance.manage', 'pm.leases.renew'].filter((k) => !deny.has(k));
 useAccessStore.setState({ me: { user_id: ME, is_owner: false, kinds: [], model_grants: [], workspaces: [{ id: 'pmw', kind: 'property', name_en: 'Property management',
   name_ar: 'إدارة الأملاك', member: true, can_configure: true, permissions: Object.fromEntries(KEYS.map((k) => [k, 'all' as GrantScope])) }] } as MyAccess, status: 'ready', error: '' });
 useAppStore.setState({ initialized: true, currentUserId: ME, language: params.get('lang') === 'en' ? 'en' : 'ar',
@@ -342,8 +343,39 @@ const moveIn = (payload: Row) => { calls.push({ name: 'moveIn', args: [payload] 
   if (lostOnce) { lostOnce = false; throw new Error('SYNTHETIC reply lost'); }
   return { ...result, repeated: false };
 }); };
+// Renewing in one task (migration 20261208920000): &renew=renewed|later|too_late makes the lease one that cannot be renewed;
+// &refuse=rent_above_ceiling leaves the renewal waiting; &fail=renew|renew_options; &lost=1 drops the first reply.
+const renewBlock = params.get('renew');
+const renewDone: Record<string, Row> = {};
+const renewOptions = (id: string) => wait('renew_options', () => {
+  const l = (LEASES as Record<string, Row | undefined>)[id];
+  if (!l) throw new Error('lease_not_found: This lease is not available');
+  const v = (l.current ?? {}) as Row;
+  return { lease: { id: l.id, number: l.number, status: l.status, starts_on: l.starts_on, ends_on: l.ends_on, annual_rent: v.annual_rent ?? 96000,
+      payment_cycle: v.payment_cycle ?? 'monthly', term_months: 12 },
+    unit: { id: l.pm_unit_id, name: l.unit, rent_ceiling: ceilingFor(v.annual_rent ?? 96000) },
+    tenant: { id: 'pt', name: tenants[0]!.name },
+    deposit_held: rentOn && KEYS.includes('pm.rent.view') ? 5000 : null,
+    starts_on: l.ends_on ? day(331) : null,
+    blocker: renewBlock === 'renewed' ? { code: 'lease_renewed', lease: 'L-SYN-9', lease_id: 'l9' } : renewBlock === 'later' ? { code: 'renew_later_lease', lease: 'L-SYN-8', lease_id: 'l8' }
+      : renewBlock === 'too_late' ? { code: 'renew_too_late' } : null,
+    can: { renew: KEYS.includes('pm.leases.renew'), approve: KEYS.includes('pm.leases.approve'), ejar: KEYS.includes('pm.ejar.record') } };
+});
+const renew = (payload: Row) => { calls.push({ name: 'renew', args: [payload] }); return wait('renew', () => {
+  const key = String(payload.request_key ?? '');
+  if (!key) throw new Error('request_key: The save has no key; open the task again');
+  if (renewDone[key]) return { ...renewDone[key], repeated: true };
+  if (!KEYS.includes('pm.leases.renew')) throw new Error('permission_required: pm.leases.renew');
+  if (Object.keys(renewDone).length) throw new Error('lease_renewed: This lease was already renewed by lease L-SYN-10');
+  const approved = KEYS.includes('pm.leases.approve') && params.get('refuse') !== 'rent_above_ceiling';
+  const result = { ok: true, id: 'lr', number: 'L-SYN-10', status: approved ? 'approved' : 'submitted', not_approved: approved || !KEYS.includes('pm.leases.approve') ? null : params.get('refuse'),
+    ejar_recorded: approved && !!payload.ejar_number, renewal_of: 'L-SYN-1', starts_on: day(331) };
+  renewDone[key] = result;
+  if (lostOnce) { lostOnce = false; throw new Error('SYNTHETIC reply lost'); }
+  return { ...result, repeated: false };
+}); };
 const pages: LeasePagesApi = {
-  moveOutOptions, moveOut, moveInOptions, moveIn,
+  moveOutOptions, moveOut, moveInOptions, moveIn, renewOptions, renew,
   schedule: (lease) => wait('schedule', () => (lease === 'lx' ? { ...register(), leases: [], dues: cancelledDues, receipts: [], paid: 2000, today: TODAY, lease } : { ...register(), paid: 11000, today: TODAY, lease })),
   tenantPage: (party) => wait('tenant', () => ({ id: party, name: (PEOPLE as Record<string, Row | undefined>)[party]?.name, roles: (PEOPLE as Record<string, Row | undefined>)[party]?.roles,
     leases: empty ? [] : [{ ...LEASES.la, role: 'tenant', building, balance: rentOn ? { due_now: 13000, overdue: 13000, credit: 0, pending_receipts: 3000 } : null }],

@@ -49,6 +49,9 @@ export interface LeasePagesApi {
   moveInOptions?: (lease: string) => Promise<Row>;
   /** Starts the lease, completes the move-in inspection and hands over the keys in one transaction, stopping at the first step absent; same request_key repeats nothing. */
   moveIn?: (payload: Row) => Promise<Row>;
+  /** Renewing a lease in one task (20261208920000): what the form starts from, and the renewal itself. */
+  renewOptions?: (lease: string) => Promise<Row>;
+  renew?: (payload: Row) => Promise<Row>;
 }
 
 async function call<T>(fn: string, args: Record<string, unknown>): Promise<T> {
@@ -73,6 +76,8 @@ export const supabaseLeasePagesApi: LeasePagesApi = {
   moveOut: (payload) => call('app_pm_move_out', { p_payload: payload }),
   moveInOptions: (lease) => call('app_pm_move_in_options', { p_lease: lease }),
   moveIn: (payload) => call('app_pm_move_in', { p_payload: payload }),
+  renewOptions: (lease) => call('app_pm_lease_renew_options', { p_lease: lease }),
+  renew: (payload) => call('app_pm_lease_renew', { p_payload: payload }),
 };
 
 export const LeasePagesApiContext = createContext<LeasePagesApi>(supabaseLeasePagesApi);

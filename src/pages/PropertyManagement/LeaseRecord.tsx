@@ -72,6 +72,8 @@ import {
 import { MoveOutTask } from "./lease/MoveOutTask";
 import { moveOutOpen, moveOutWaitsFor } from "./lease/moveOut";
 import { MoveInTask } from "./lease/MoveInTask";
+import { RenewLeaseTask } from "./lease/RenewLeaseTask";
+import { renewOffered } from "./lease/renew";
 import { moveInOpen, moveInWaitsFor } from "./lease/moveIn";
 import { cancelledDuesDetail, paidOnSchedule } from "./money/refundReviews";
 import { LeasePagesApiContext } from "./lease/leasePagesApi";
@@ -121,6 +123,8 @@ export function LeaseRecord({
     [moveOut, setMoveOut] = useState(false),
     // Move-in in one task («استلام الوحدة»): it replaces the page too.
     [moveIn, setMoveIn] = useState(false),
+    // «تجديد العقد» in one task: it replaces the page too.
+    [renew, setRenew] = useState(false),
     // «إدخال رقم إيجار» was opened from inside «استلام الوحدة»: once the number is saved, the task opens again where it was.
     ejarForMoveIn = useRef(false),
     [versionId, setVersionId] = useState<string | null>(null),
@@ -151,6 +155,7 @@ export function LeaseRecord({
     canKeys = useHas("property", "pm.leasing.manage"),
     canInspect = useHas("property", "pm.inspections.manage"),
     canStart = canEndLease;
+  const canRenew = useHas("property", "pm.leases.renew");
   // Read here, so the key-figure boxes and the header's «تسجيل دفعة» use the schedule's own figures and task.
   const schedule = useLeaseSchedule(row ?? { id }, canSchedule);
   const retry = async () => {
@@ -164,6 +169,7 @@ export function LeaseRecord({
       setInspection(null);
       setMoveOut(false);
       setMoveIn(false);
+      setRenew(false);
       setRetired(true);
       onUnavailable();
     },
@@ -213,6 +219,17 @@ export function LeaseRecord({
         onClose={() => setMoveOut(false)}
         onDone={() => {
           setMoveOut(false);
+          changedAway();
+        }}
+      />
+    );
+  if (renew)
+    return (
+      <RenewLeaseTask
+        leaseId={id}
+        onClose={() => setRenew(false)}
+        onDone={() => {
+          setRenew(false);
           changedAway();
         }}
       />
@@ -409,6 +426,10 @@ export function LeaseRecord({
             onClick: () => open(ending.kind),
           },
         ]
+      : []),
+    // «تجديد العقد»: the same tenant from the day after this lease ends (pm.leases.renew); the task says why when it cannot.
+    ...(canRenew && !!pagesApi.renew && !!pagesApi.renewOptions && !needsRead && renewOffered(row)
+      ? [{ key: "renew", label: t("تجديد العقد", "Renew the lease"), onClick: () => { position.current = captureTaskPageReturn(); setRenew(true); } }]
       : []),
     {
       key: "history",

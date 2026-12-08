@@ -42,7 +42,9 @@ export function buildingsFixture({ status, units, buildings, edits, access, mone
   };
   const versions: Record<string, number> = {};
   const version = (id: string) => versions[id] ?? 1;
-  const staleOnce = new Set<string>(stale ? ['building', 'unit'] : []);
+  const staleOnce = new Set<string>(stale ? ['building', 'unit', 'asking'] : []);
+  // The units' asking rents (app_pm_units.asking_rent): the vacant u4 has one; the rest are not set.
+  const asking: Record<string, { rent: number | null; at: string | null }> = { u4: { rent: 62000, at: '2026-11-20T10:00:00+03:00' } };
   const ownUnits = units.filter((u) => u.occupancy);
   const noLate: Late = { amount: 0, leases: 0, days: 0 };
   const sumLate = (list: Unit[]): Late => list.reduce<Late>((acc, u) => {
@@ -112,13 +114,14 @@ export function buildingsFixture({ status, units, buildings, edits, access, mone
       id: u.id, version: u.version, label: u.label,
       building: (() => { const b = buildings.find((x) => x.id === u.building?.id); return b ? { id: String(b.id), name: (b.name_ar ?? b.name ?? null) as string | null, name_en: (b.name_en ?? null) as string | null } : null; })(),
       own: { label: u.inventory ? null : u.label, unit_number: u.unit_number, floor: u.floor, area: u.area, bedrooms: u.bedrooms, unit_type: u.unit_type, inventory: Boolean(u.inventory), building_id: u.building?.id ?? null },
+      asking_rent: asking[u.id]?.rent ?? null, asking_rent_set_at: asking[u.id]?.at ?? null,
       lease: l, pending_lease: null, payments: moneyOn && l ? { ...(late[u.id] ?? noLate), lease_id: l.id, next_due: { due_on: '2027-01-01', amount: 4500 } } : null,
       repairs: { open: repairs[u.id] ?? [], last: repairs[u.id]?.length ? null : { id: 'maintenance-request-60', title: 'تسرب في الحمام (تجريبي)', status: 'completed', at: '2026-11-03T12:00:00+03:00' } },
-      can: { edit: manage, building_page: true, tenancy: true, money: moneyOn, repairs: true, money_hidden_reason: hidden, lease_free: u.occupancy === 'vacant' && !l },
+      can: { edit: manage, building_page: true, tenancy: true, money: moneyOn, repairs: true, money_hidden_reason: hidden, lease_free: u.occupancy === 'vacant' && !l, asking_rent: manage },
     } as UnitPage);
   };
 
-  const refuseFirstStale = (kind: 'building' | 'unit', apply: () => void) => {
+  const refuseFirstStale = (kind: 'building' | 'unit' | 'asking', apply: () => void) => {
     if (!staleOnce.has(kind)) return false;
     staleOnce.delete(kind);
     apply();
@@ -163,5 +166,27 @@ export function buildingsFixture({ status, units, buildings, edits, access, mone
     return { ok: true, id: u.id, version: u.version, fields };
   };
 
-  return { api: { overview, building: (id) => building(id ?? null), unitPage, buildingEdit, unitEdit }, calls };
+  // app_pm_unit_asking_rent_set: the same refusals (stale, asking_rent_invalid), version and history row as the database.
+  const askingRentSet = async (payload: Row) => {
+    calls.push({ name: 'askingRentSet', payload: structuredClone(payload) });
+    if (saveFails) return refuse('preview_refused: The preview refused this save.');
+    const u = units.find((x) => x.id === payload.id);
+    if (!u) return refuse('unit_not_found: This unit is not available');
+    if (refuseFirstStale('asking', () => { asking[u.id] = { rent: 70000, at: new Date().toISOString() }; u.version += 1; })) return refuse('stale: Someone else changed this; reload it first');
+    if (Number(payload.expected_version) !== u.version) return refuse('stale: Someone else changed this; reload it first');
+    if (!('asking_rent' in payload)) return refuse('asking_rent_invalid: Send the asking rent, or an empty value to clear it');
+    const raw = String(payload.asking_rent ?? '').trim();
+    const rent = raw === '' ? null : Number(raw);
+    if (rent !== null && (!/^\d+(\.\d{1,2})?$/.test(raw) || !(rent > 0) || rent >= 1e12)) return refuse('asking_rent_invalid: Write a positive yearly rent with halala precision');
+    const before = asking[u.id]?.rent ?? null;
+    if (rent !== before) {
+      asking[u.id] = { rent, at: rent === null ? null : new Date().toISOString() };
+      u.version += 1;
+      edits.unshift({ id: `edit-${Date.now()}`, at: new Date().toISOString(), action: 'asking_rent_changed', actor: { id: 'sample-manager', name: 'مدير أملاك تجريبي', name_en: 'Sample property manager' },
+        entity: 'unit', entity_id: u.id, details: { from: before, to: rent }, reason: null, source: 'app' });
+    }
+    return { ok: true, id: u.id, version: u.version, asking_rent: asking[u.id]?.rent ?? null, asking_rent_set_at: asking[u.id]?.at ?? null };
+  };
+
+  return { api: { overview, building: (id) => building(id ?? null), unitPage, buildingEdit, unitEdit, askingRentSet }, calls };
 }

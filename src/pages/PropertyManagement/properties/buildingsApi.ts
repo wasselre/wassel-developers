@@ -106,13 +106,21 @@ export interface UnitPage {
   label: string | null;
   building: { id: string; name: string | null; name_en: string | null } | null;
   own: UnitOwn;
+  /** The yearly rent the office asks while the unit is vacant, the starting rent of its next lease; null until set
+   *  (app_pm_unit_page, 20261208630000). */
+  asking_rent?: number | string | null;
+  asking_rent_set_at?: string | null;
   lease: LeaseBrief | null;
   /** A lease still being drafted on the unit, when there is no current one. */
   pending_lease: { id: string; number: string | null; status: string } | null;
   payments: (Late & { lease_id: string; next_due: { due_on: string; amount: number } | null }) | null;
   repairs: { open: Array<{ id: string; title: string; urgency: string; status: string; created_at: string }>; last: { id: string; title: string; status: string; at: string } | null } | null;
-  can: { edit: boolean; building_page: boolean; tenancy: boolean; money: boolean; repairs: boolean; money_hidden_reason: MoneyHidden; lease_free: boolean };
+  can: { edit: boolean; building_page: boolean; tenancy: boolean; money: boolean; repairs: boolean; money_hidden_reason: MoneyHidden; lease_free: boolean;
+    /** Holds pm.properties.asking_rent_manage and the unit is active: the asking rent is editable. Missing reads as no. */
+    asking_rent?: boolean };
 }
+
+export interface AskingRentResult { ok: boolean; id: string; version: number; asking_rent: number | string | null; asking_rent_set_at: string | null }
 
 export interface EditResult { ok: boolean; id: string; version: number; fields: string[]; repeated?: boolean }
 
@@ -122,6 +130,8 @@ export interface BuildingsApi {
   unitPage: (id: string) => Promise<UnitPage>;
   buildingEdit: (payload: Row) => Promise<EditResult>;
   unitEdit: (payload: Row) => Promise<EditResult>;
+  /** app_pm_unit_asking_rent_set: {id, expected_version, asking_rent ('' clears), request_key}. */
+  askingRentSet: (payload: Row) => Promise<AskingRentResult>;
 }
 
 async function call<T>(fn: string, args: Record<string, unknown> = {}): Promise<T> {
@@ -137,6 +147,7 @@ export const supabaseBuildingsApi: BuildingsApi = {
   unitPage: (id) => call('app_pm_unit_page', { p_id: id }),
   buildingEdit: (payload) => call('app_pm_building_edit', { p_payload: payload }),
   unitEdit: (payload) => call('app_pm_unit_edit', { p_payload: payload }),
+  askingRentSet: (payload) => call('app_pm_unit_asking_rent_set', { p_payload: payload }),
 };
 
 export const BuildingsApiContext = createContext<BuildingsApi>(supabaseBuildingsApi);

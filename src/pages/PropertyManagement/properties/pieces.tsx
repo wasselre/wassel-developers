@@ -11,7 +11,7 @@ import { DatePicker } from '@/components/ui/standard/DatePicker';
 import { ChoiceCards, TextField, Tick } from '@/components/ui/standard/Field';
 import { SearchPicker, type SearchOption } from '@/components/ui/standard/SearchPicker';
 import { formatDate, formatFull } from '@/components/ui/standard/dates';
-import { latinDigits, phone as formatPhone } from '@/components/ui/standard/format';
+import { latinDigits, money, phone as formatPhone } from '@/components/ui/standard/format';
 import { Num } from '@/components/ui/standard/Num';
 import { canReturn, openKeepingPlace } from '@/components/ui/standard/useBackWithState';
 import { useCanAccessPage } from '@/hooks/usePermission';
@@ -443,11 +443,25 @@ const FIELD_WORDS: Record<string, [string, string]> = {
   floor: ['الدور', 'Floor'], area: ['المساحة', 'Area'], bedrooms: ['الغرف', 'Bedrooms'], unit_type: ['النوع', 'Type'],
 };
 
-/** A building's or a unit's change history, newest first (app_pm_history). Also used by «الأشخاص». */
-export function HistoryList({ entity, id }: { entity: string; id: string }) {
+/** Changes whose details hold an old and a new amount ({from, to}, as asking_rent_changed logs), shown as money. */
+const MONEY_CHANGES = new Set(['asking_rent_changed']);
+const knownAmount = (v: unknown) => v != null && v !== '' && Number.isFinite(Number(v));
+/** «من 60,000 ريال إلى 62,000 ريال»; an empty side reads «غير محدد» (an asking rent set for the first time, or cleared). */
+export function MoneyChange({ action, details }: { action: unknown; details: unknown }) {
   const isAr = useIsAr();
   const t = useT();
-  const { data, error } = useLatestLoad((a) => a.history(entity, id), `${entity}|${id}`);
+  const d = details as Row | null;
+  if (!MONEY_CHANGES.has(String(action)) || !d || !('from' in d || 'to' in d)) return null;
+  const amount = (v: unknown) => <Num>{knownAmount(v) ? money(Number(v), isAr ? 'ar' : 'en') : t('غير محدد', 'not set')}</Num>;
+  return <span className="pm-props__history-fields">{t('من', 'From')} {amount(d.from)} {t('إلى', 'to')} {amount(d.to)}</span>;
+}
+
+/** A building's or a unit's change history, newest first (app_pm_history). Also used by «الأشخاص». `version` reads it
+ *  again when the record changes while it is open. */
+export function HistoryList({ entity, id, version }: { entity: string; id: string; version?: number | string }) {
+  const isAr = useIsAr();
+  const t = useT();
+  const { data, error } = useLatestLoad((a) => a.history(entity, id), `${entity}|${id}|${version ?? ''}`);
   if (error) return <p className="pm-props__error" role="alert">{error}</p>;
   if (!data) return <p className="pm-props__quiet" aria-busy="true">{t('جارٍ التحميل…', 'Loading…')}</p>;
   if (data.length === 0) return <p className="pm-props__quiet">{t('لا تغييرات مسجلة.', 'No changes recorded.')}</p>;
@@ -456,6 +470,7 @@ export function HistoryList({ entity, id }: { entity: string; id: string }) {
       <Num className="pm-props__history-when">{momentWords(h.at, isAr)}</Num>
       <span><strong>{historyWord(String(h.action), isAr)}</strong> · {personName(h.actor as Person | null, isAr) || text(h.source)}
         {h.reason ? <> · <bdi>{storedText(text(h.reason), isAr)}</bdi></> : null}
+        <MoneyChange action={h.action} details={h.details} />
         {changedFields(h.details).length > 0 && <span className="pm-props__history-fields">{t('ما تغيّر', 'What changed')}: {changedFields(h.details).map((f) => word(FIELD_WORDS, f, isAr)).join(isAr ? '، ' : ', ')}</span>}</span>
     </li>)}
   </ol>;

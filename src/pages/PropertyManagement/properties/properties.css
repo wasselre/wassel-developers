@@ -727,3 +727,32 @@
   white-space: normal;
   text-align: center;
 }
+
+/* The unit's asking rent at the foot of «العقد الحالي» (owner decision #3): its fact with «تعديل» at the row's end, and
+   edited in place in the same card (owner rule 10), the field above «حفظ» and «إلغاء». */
+.pm-props__asking {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--standard-space-8) var(--standard-space-16);
+  margin-block-start: var(--standard-space-12);
+  padding-block-start: var(--standard-space-12);
+  border-block-start: 1px solid var(--standard-border-14);
+}
+
+.pm-props__asking .pm-props__facts {
+  flex: 1 1 180px;
+}
+
+.pm-props__asking--editing {
+  display: grid;
+  justify-content: stretch;
+  max-width: 420px;
+}
+
+.pm-props__asking--editing .pm-props__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--standard-space-8);
+}

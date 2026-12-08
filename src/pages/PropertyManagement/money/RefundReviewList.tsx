@@ -8,7 +8,7 @@
  * owner), the day the tenant was paid, the transfer reference and, when VAT goes back, the credit note. Recording it takes the
  * money back from the owners and returns the management fee on it, which the decision shows before it is saved and after.
  */
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useId, useRef, useState } from 'react';
 import { PmApiContext } from '@/lib/propertyManagement/api';
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
@@ -30,6 +30,12 @@ import {
   refundPreview, refundRecorded, refundRefusal, type RefundDecision, type RefundFeeBack, type RefundReview,
 } from './refundReviews';
 
+type RefundField = 'amount' | 'paid_on' | 'reference' | 'credit_note';
+/** The database's refusals that a field change answers (20261208910000); they are shown on the form, never retried as is. */
+const REFUND_FIELD_CODES: Record<string, RefundField | undefined> = {
+  refund_amount: 'amount', refund_paid_on: 'paid_on', refund_reference: 'reference', credit_note_required: 'credit_note',
+};
+
 export function RefundReviews({ rows, canDecide, leaseHref, onDecided }: {
   rows: RefundReview[];
   canDecide: boolean;
@@ -40,7 +46,23 @@ export function RefundReviews({ rows, canDecide, leaseHref, onDecided }: {
 }) {
   const { t, language } = usePmText(),
     phone = useNarrowScreen(),
-    [open, setOpen] = useState<RefundReview | null>(null);
+    [open, setOpen] = useState<RefundReview | null>(null),
+    list = useRef<HTMLDivElement>(null),
+    // UI-FR-1: the decided row leaves the list, so focus goes to the row now in its place (or the one before), else the list.
+    landing = useRef<number | null>(null);
+  useEffect(() => {
+    if (landing.current === null) return;
+    const at = landing.current, active = document.activeElement;
+    if (active && active !== document.body && active.isConnected && list.current?.contains(active) && !rows.some((r) => r.id === open?.id)) return;
+    landing.current = null;
+    const buttons = Array.from(list.current?.querySelectorAll<HTMLElement>('[data-row-key]') ?? []);
+    (buttons[Math.min(at, buttons.length - 1)] ?? list.current)?.focus({ preventScroll: false });
+  }, [rows]); // eslint-disable-line react-hooks/exhaustive-deps
+  const decided = () => {
+    landing.current = Math.max(0, rows.findIndex((r) => r.id === open?.id));
+    setOpen(null);
+    onDecided();
+  };
   const columns: DataColumn<RefundReview>[] = [
     { key: 'number', label: t('العقد', 'Lease'), kind: 'text', primary: true, phone: 'title', value: (r) => r.number,
       // A phone card opens as a whole, so its lease number stays text there (as Collections' unit names).
@@ -56,8 +78,10 @@ export function RefundReviews({ rows, canDecide, leaseHref, onDecided }: {
     <p className="pm-standard__note">{t('مستحقات مدفوعة على عقود أُلغيت. لا يُرد شيء تلقائياً؛ يقرّر المكتب ردّها للمستأجر أو بقاءها للمالك.', 'Paid dues on cancelled leases. Nothing is refunded automatically; the office decides whether to refund the tenant or keep it for the owner.')}</p>
     {!canDecide && <p className="pm-standard__note">{t(...REFUND_WHO)}</p>}
     {/* A row opens its decision for someone who may decide; otherwise the rows are plain facts. */}
+    <div ref={list} tabIndex={-1} className="pm-standard__form" aria-label={t('بانتظار مراجعة الاسترداد', 'Waiting for refund review')} role="group">
     <DataList<RefundReview> rows={rows} columns={columns} onOpen={canDecide ? setOpen : undefined} empty={{ text: t('لا مستحقات بانتظار مراجعة الاسترداد.', 'No dues are waiting for a refund review.') }} />
-    {open && <RefundDecide row={open} money={(v) => money(v, language).replace(/ /g, '\u00a0')} onClose={() => setOpen(null)} onDone={() => { setOpen(null); onDecided(); }} />}
+    </div>
+    {open && <RefundDecide row={open} money={(v) => money(v, language).replace(/ /g, '\u00a0')} onClose={() => setOpen(null)} onDone={decided} />}
   </>;
 }
 
@@ -77,7 +101,17 @@ function RefundDecide({ row, money: amount, onClose, onDone }: { row: RefundRevi
     [creditNote, setCreditNote] = useState(''),
     // The database asked for a credit note the read did not show (the read failed, or the money changed since).
     [creditAsked, setCreditAsked] = useState(false),
-    [done, setDone] = useState<unknown>(null);
+    [done, setDone] = useState<unknown>(null),
+    // UI-FR-1: a refusal that needs a field changed is shown on that field and focuses it; it offers no «Try again».
+    [fieldRefusal, setFieldRefusal] = useState<{ field: RefundField; code: string } | null>(null),
+    ids = { amount: useId(), paid_on: useId(), reference: useId(), credit_note: useId() },
+    body = useRef<HTMLDivElement>(null);
+  const change = <T,>(field: RefundField, set: (v: T) => void) => (v: T) => { set(v); if (fieldRefusal?.field === field) { setFieldRefusal(null); send.clear(); } };
+  useEffect(() => {
+    if (!fieldRefusal) return;
+    const frame = requestAnimationFrame(() => { const at = document.getElementById(ids[fieldRefusal.field]); (at?.matches('input, textarea, button') ? at : at?.querySelector<HTMLElement>('input, button'))?.focus(); });
+    return () => cancelAnimationFrame(frame);
+  }, [fieldRefusal]); // eslint-disable-line react-hooks/exhaustive-deps
   const back = refundFeeBack(read.data),
     typed = refundAmount(refund),
     shown = typed !== null && typed > 0 && typed <= row.paid ? typed : row.paid,
@@ -98,17 +132,29 @@ function RefundDecide({ row, money: amount, onClose, onDone }: { row: RefundRevi
           ? { id: row.id, decision, note: note.trim(), amount: String(typed ?? row.paid), paid_on: paidOn, reference: reference.trim(), ...(showCredit && creditNote.trim() ? { credit_note: creditNote.trim() } : {}) }
           : { id: row.id, decision, note: note.trim() });
       } catch (reason) {
-        if (refundCode(reason) === 'credit_note_required') setCreditAsked(true);
+        const code = refundCode(reason), field = REFUND_FIELD_CODES[code];
+        if (code === 'credit_note_required') setCreditAsked(true);
+        setFieldRefusal(field ? { field, code } : null);
         const words = refundRefusal(reason);
         if (words) throw new UserFacingError(t(...words));
         throw reason;
       }
-    }, (result) => setDone(result ?? { decision }));
+    }, (result) => {
+      setFieldRefusal(null);
+      setDone(result ?? { decision });
+      // UI-FR-1: a retry from the banner unmounts it with its focused button; focus goes to the main button, now «Saved».
+      requestAnimationFrame(() => {
+        const active = document.activeElement;
+        if (active && active !== document.body && active.isConnected) return;
+        body.current?.closest('[role="dialog"]')?.querySelector<HTMLElement>('.standard-overlay__actions:not([hidden]) button')?.focus();
+      });
+    });
   };
   return <Overlay open title={title} closeBlocked={send.busy} onClose={() => { if (!send.busy) { if (done) onDone(); else onClose(); } }}
     primary={{ label: title, busy: send.busy, result: done ? 'saved' : undefined, onResultEnd: onDone, disabledReason: done ? undefined : waits ? t(...waits) : undefined, onClick: submit }}>
     <StandardForm form={form} className="pm-standard__form" onSubmit={() => { void submit(); }}>
-      {send.error && <RevealedFailureBanner message={send.error} attempt={send.attempt} onClose={send.clear} onRetry={submit} />}
+      <div ref={body} hidden />
+      {send.error && !fieldRefusal && <RevealedFailureBanner message={send.error} attempt={send.attempt} onClose={send.clear} onRetry={submit} />}
       <p><bdi>{row.number}</bdi> · <bdi>{row.unit}</bdi> · <bdi>{row.tenant}</bdi></p>
       {/* BW-FR-6: the refund is paid first, then recorded here; recording it moves the money back in the books. */}
       <p className="pm-standard__note">{t('المدفوع: ', 'Paid: ')}<Num>{amount(row.paid)}</Num>{t('. يُدفع الرد للمستأجر بالطريقة المعتادة أولاً، ثم يُسجَّل هنا بيومه ومرجعه؛ تسجيله يسترد المبلغ من الملاك ويعيد إليهم أتعاب الإدارة عليه.', '. Pay the refund to the tenant the usual way first, then record it here with its day and reference; recording it takes the money back from the owners and returns the management fee on it to them.')}</p>
@@ -117,15 +163,16 @@ function RefundDecide({ row, money: amount, onClose, onDone }: { row: RefundRevi
           options={REFUND_DECISIONS.map((value) => ({ value, label: t(...REFUND_DECISION_WORDS[value]) }))} />
         {refunded && <>
           <FormRow>
-            <DecimalMoneyField label={t('مبلغ الرد', 'Refund amount')} value={refund} onChange={setRefund} required
+            <DecimalMoneyField id={ids.amount} label={t('مبلغ الرد', 'Refund amount')} value={refund} onChange={change('amount', setRefund)} required
               validate={(raw) => { const v = refundAmount(raw); return v === null || v <= 0 || v > row.paid ? t('اكتب مبلغاً أكبر من صفر ولا يزيد على المدفوع، بمنزلتين عشريتين كحد أقصى.', 'Write an amount over 0 and no more than what was paid, with at most two decimals.') : undefined; }} />
-            <DatePicker label={t('يوم الرد للمستأجر', 'Day the tenant was paid back')} value={paidOn} onChange={setPaidOn} allowPast max={today} />
+            <div id={ids.paid_on} style={{ display: 'contents' }}><DatePicker label={t('يوم الرد للمستأجر', 'Day the tenant was paid back')} value={paidOn} onChange={change('paid_on', setPaidOn)} allowPast max={today} /></div>
           </FormRow>
           <FormRow>
-            <TextField label={t('مرجع تحويل الرد', 'Refund transfer reference')} value={reference} onChange={setReference} required maxLength={80} />
-            {showCredit && <TextField label={t('رقم الإشعار الدائن', 'Credit note number')} value={creditNote} onChange={setCreditNote} required={creditNeeded} optional={!creditNeeded} maxLength={80}
+            <TextField id={ids.reference} label={t('مرجع تحويل الرد', 'Refund transfer reference')} value={reference} onChange={change('reference', setReference)} required maxLength={80} />
+            {showCredit && <TextField id={ids.credit_note} label={t('رقم الإشعار الدائن', 'Credit note number')} value={creditNote} onChange={change('credit_note', setCreditNote)} required={creditNeeded} optional={!creditNeeded} maxLength={80}
               hint={creditNeeded ? t('تُعاد ضريبة مع هذا الرد، فيلزم إشعار دائن.', 'VAT goes back with this refund, so a credit note is needed.') : t('اكتبه إن أُعيدت ضريبة مع هذا الرد.', 'Write it if VAT goes back with this refund.')} />}
           </FormRow>
+          {fieldRefusal && send.error && <p className="standard-field__error" role="alert">{send.error}</p>}
         </>}
         <TextField label={t('ملاحظة القرار', 'Decision note')} value={note} onChange={setNote} required textarea maxLength={500} />
       </fieldset>
@@ -141,7 +188,7 @@ function RefundDecide({ row, money: amount, onClose, onDone }: { row: RefundRevi
 function RefundEffect({ reading, read, back, amount: chosen, paid, money: amount, recorded }: {
   /** The read exists here (a preview without it shows only what was recorded). */
   reading: boolean;
-  read: { error: string; retry: () => Promise<void> };
+  read: { data: unknown; error: string; retry: () => Promise<void> };
   back: RefundFeeBack | null;
   amount: number;
   paid: number;
@@ -182,7 +229,10 @@ function RefundEffect({ reading, read, back, amount: chosen, paid, money: amount
   </>;
   else if (reading && !read.error) content = <p className="pm-standard__note">{t('يُقرأ ما يفعله الرد بهذا المبلغ…', 'Reading what the refund does with this money…')}</p>;
   return <>
-    <div ref={box} tabIndex={-1} role="status" className="pm-standard__form" data-refund-effect="">{content}</div>
+    {/* UI-FR-1: only the loading line is announced; the preview changes with every keystroke and the saved result is
+        announced once by the main button's «Saved», so neither is a live region. */}
+    <div ref={box} tabIndex={-1} className="pm-standard__form" data-refund-effect="">{content}</div>
+    <p role="status" className="standard-visually-hidden">{reading && !read.data && !read.error && !recorded ? t('يُقرأ ما يفعله الرد بهذا المبلغ…', 'Reading what the refund does with this money…') : ''}</p>
     {reading && read.error && !recorded && <FailureBanner placement="in-place" attempt={0}
       message={t('تعذّرت قراءة ما يفعله الرد بهذا المبلغ. ما زال بالإمكان تسجيل القرار.', 'What the refund does with this money could not be read. You can still record the decision.')}
       onRetry={() => { setRefocus(true); return read.retry(); }} />}

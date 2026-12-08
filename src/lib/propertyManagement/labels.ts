@@ -142,6 +142,7 @@ export const HISTORY_ACTIONS: Words = {
   changed_despite_matches: ['عُدّل رغم شبهه بآخر', 'Changed although it looked like one on file'],
   sent_for_buying: ['أُحيل إلى المشتريات للشراء', 'Sent to Procurement for buying'], sent_to_finance: ['أُحيلت التكلفة المعتمدة إلى المالية', 'Approved cost sent to Finance'],
   route_withdrawn: ['سُحبت الإحالة', 'Handoff withdrawn'], tenant_charged: ['حُمّل المستأجر التكلفة', 'Cost charged to the tenant'],
+  repair_finished: ['أُنهي العمل', 'Work finished'],
   warranty_opened: ['فُتحت مطالبة ضمان', 'Warranty claim opened'], warranty_accepted: ['قبل الضامن المطالبة', 'Warranty accepted the claim'],
   warranty_refused: ['رفض الضامن المطالبة', 'Warranty refused the claim'], warranty_closed: ['أُغلقت مطالبة الضمان', 'Warranty claim closed'],
   shared_party_linked: ['رُبط بقائمة الموردين المشتركة', 'Linked to the shared supplier list'], shared_party_unlinked: ['فُك ربطه بالقائمة المشتركة', 'Unlinked from the shared list'],

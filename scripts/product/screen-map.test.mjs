@@ -245,7 +245,7 @@ describe('the real areas and workspaces', () => {
     expect(reps).toHaveLength(17);
     expect(reps).toEqual(expect.arrayContaining([GENERAL, 'shell.mjs', 'chats.mjs']));
     for (const check of reps) expect(map.checks).toContain(check);
-    for (const file of ['src/components/layout/WorkspaceFrame.tsx', 'src/components/layout/shell.css', 'src/components/layout/Header.tsx', 'src/components/ui/standard/PageTop.tsx', 'src/components/ui/standard/PageTopRow.css', 'src/components/ui/standard/TaskPage.tsx', 'src/components/ui/standard/TaskPage.css', 'src/components/ui/standard/TaskPageHost.ts']) {
+    for (const file of ['src/components/layout/WorkspaceFrame.tsx', 'src/components/layout/shell.css', 'src/components/layout/Header.tsx', 'src/components/ui/standard/PageTop.tsx', 'src/components/ui/standard/PageTopRow.css', 'src/components/ui/standard/Frame.css', 'src/components/ui/standard/TaskPage.tsx', 'src/components/ui/standard/TaskPage.css', 'src/components/ui/standard/TaskPageHost.ts']) {
       const choice = chooseScreenChecks([file], map);
       expect(choice.all, file).toBe(false);
       expect(choice.checks, file).toEqual(expect.arrayContaining(reps));

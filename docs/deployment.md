@@ -117,10 +117,11 @@ they push main or apply. `--local` runs the checks on the computer instead (ship
     and the board run the 15 representative workspace checks plus home and shell; buttons, chips and tokens keep the
     check-once rule; no mapping gets narrower). A change to the layout frame (`LAYOUT_FRAME` in
     `scripts/product/screen-map.mjs`: `src/components/layout/`, which draws the header, the side menu, the section bar
-    and the board each workspace's pages get; the page header `PageTop`; `TaskPage`) keeps the one check its own rule
-    picks and also runs every workspace's representative (`WORKSPACES`), `home.mjs` and `shell.mjs`: about 17 checks.
-    Every page sits in that frame, and once-only missed it: the frame change of 7 Dec (`WorkspaceFrame`, `shell.css`)
-    ran only `shell.mjs` and broke `chats.mjs`;
+    and the board, the content area each workspace's pages get; the page header `PageTop` with `PageTopRow.css` and
+    `Frame.css`; `TaskPage`) keeps the one check its own rule picks and also runs every workspace's representative
+    (`WORKSPACES`), `home.mjs` and `shell.mjs`: 17 checks, in 5 parts of about 15 minutes. Every page sits in that frame,
+    and once-only missed it: the frame change of 7 Dec (`WorkspaceFrame`, `shell.css`) ran only `shell.mjs` and broke
+    `chats.mjs`. What it costs is in the table below;
   - a migration runs, once each, the checks whose code names a public table, view or function it creates, alters,
     drops or writes rows to; a migration none of whose names a check's code names runs its workspace's check (from its
     file name, then the names it touches; `WORKSPACES`), or `home.mjs`. The screen checks run on built-in sample data,
@@ -244,9 +245,14 @@ main, 12 of them locked releases).
 | main's own push run once its commit passed on its `check/` branch (only `choose`) | 1 | about 370 | about 370 min, $2 |
 | The nightly run, every screen check in 6 parts (about 270 minutes of checks, 2 a part to set up, `choose`, `nightly-report`) | about 285 | each night main changed in code, at least weekly: main changes nearly every day (about 30) | about 8,600 min, $51 |
 | Pull requests (each push runs `checks` and its screens) | about 20 | as many as are opened | not counted |
+| The layout frame exception (8 Dec): a ship that touches the frame runs 17 checks, about 63 minutes of checks in 5 parts (`legal.mjs`'s two parts are 27 of them), about 73 machine minutes where `shell.mjs` alone took about 8 | about 65 more | frame files changed in 22 commits from 20 Nov to 8 Dec, 18 of them in the 6–8 Dec redesign; ships carry several commits, so fewer ships | 8 frame ships a month (November's pace): about 520 min, $3; 35 (the 20 Nov–8 Dec average): about 2,300 min, $14; 180 (every redesign-day commit shipped alone): about 11,700 min, $70 |
 
 About 17,900 minutes, $107 a month before the included minutes, about $90 to $95 after; ships and the nightly run set
-almost all of it, about half each. Running all 62 on every push cost about 43,000 minutes ($258) in November. A
+almost all of it, about half each. The layout frame exception (8 Dec) comes on top: about $105 to $110 after the included
+minutes at the 20 Nov–8 Dec average, and well past $100 while a redesign touches the frame many times a day. That is
+the owner's accepted cost of the exception; `legal.mjs` is close to half of a frame ship's minutes, and running only one
+of its two parts for frame changes would need his decision. The minutes are estimates from the checks' measured times
+(`SLOW` in `scripts/ci/screens.mjs`), not a measured month. Running all 62 on every push cost about 43,000 minutes ($258) in November. A
 spending limit is a step for the account owner on GitHub's billing page (this change sets none). With one of $100 on
 the account's Actions, GitHub stops at the budget: ship and release-test then fall back to the computer by themselves
 (above), and the nightly run stops, which they note after 26 hours.

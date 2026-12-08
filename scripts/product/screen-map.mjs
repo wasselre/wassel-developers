@@ -24,7 +24,7 @@
  *   - shared code (AREAS below: the standard controls and tokens, the shell and router, the access helpers, the screen
  *     runners and GitHub's workflow, the build and package settings): once, on a check that loads it (one already
  *     chosen, else the most specific); on its area's representative only when that check loads it or no check does;
- *   - the layout frame (LAYOUT_FRAME: src/components/layout/, the page header PageTop, TaskPage): what the rules here
+ *   - the layout frame (LAYOUT_FRAME: src/components/layout/, the page header PageTop with Frame.css, TaskPage): what the rules here
  *     pick for it, unchanged, and besides that every workspace's representative, GENERAL and shell.mjs (owner's
  *     exception, 8 Dec 2026);
  *   - a migration (supabase/migrations/*.sql): each public table, view or function it creates, alters, drops or writes
@@ -100,18 +100,23 @@ export const WORKSPACES = [
 export const GENERAL = 'home.mjs';
 
 /**
- * The layout frame (owner's exception, 8 Dec 2026): the app shell in src/components/layout/ (its header, side menu and
- * section bar, and the board WorkspaceFrame and shell.css leave each workspace's pages), the page header (PageTop) and
- * the task page (TaskPage) that every workspace's pages are built in. A change to it runs, besides the check its own
- * rule picks, every workspace's representative (WORKSPACES), GENERAL and `checks`. Buttons, chips, pickers, fields and
- * the design tokens are not in it: they keep the check-once rule. Tests (*.test.*) of these files run nothing, as
- * everywhere. StandardFrame and its side and phone menus are left out: no app screen uses them, only previews.
+ * The layout frame (owner's exception, 8 Dec 2026), what every workspace's pages are drawn in:
+ *   - the app shell, src/components/layout/: the header, the side menu, the section bar (WorkspaceFrame) and the board,
+ *     the content area they leave each workspace's pages (about 972 px at 1366; AppLayout, WorkspaceFrame, shell.css);
+ *   - the page header: PageTop and its row (PageTop.css, PageTopRow.css) and Frame.css, which PageTop and TaskPage both
+ *     import (the header's heading, row, crumb and count, and the phone action bar);
+ *   - the task page: TaskPage and TaskPageHost.
+ * A change to any of it, a deleted file included, runs every workspace's representative (WORKSPACES), GENERAL and
+ * `checks`, besides the check its own rule picks. Buttons, chips, pickers, fields and the design tokens are not in it:
+ * they keep the check-once rule. Tests (*.test.*) of these files run nothing, as everywhere. StandardFrame.tsx and its
+ * side and phone menus (SideMenu, PhoneMenu, PhoneTopBar) are left out: no app screen draws them, only previews.
  */
 export const LAYOUT_FRAME = {
   area: 'the layout frame',
   match: [
     'src/components/layout/',
     'src/components/ui/standard/PageTop.tsx', 'src/components/ui/standard/PageTop.css', 'src/components/ui/standard/PageTopRow.css',
+    'src/components/ui/standard/Frame.css',
     'src/components/ui/standard/TaskPage.tsx', 'src/components/ui/standard/TaskPage.css', 'src/components/ui/standard/TaskPageHost.ts',
   ],
   checks: ['shell.mjs'],

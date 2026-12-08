@@ -544,6 +544,7 @@ const MORE_ERRORS: Words = {
   no_owner_on_date: ['لا يوجد مالك مسجّل لهذه الوحدة في ذلك اليوم.', 'No owner is recorded for this unit on that day.'],
   due_not_found: ['أحد الاستحقاقات المختارة ليس على هذا العقد.', 'One of the chosen dues is not on this lease.'],
   not_moved_in: ['لم يسكن المستأجر هذه الوحدة، فلا تسليم لها.', 'The tenant never moved in, so there is nothing to hand back.'],
+  other_lease_in: ['عقد آخر لهذه الوحدة ساري ومستأجره ساكن فيها؛ لا يُسجَّل التسليم.', 'Another lease on this unit is running with its tenant in; the move-out is not recorded.'],
   end_day: ['يوم الإنهاء من بداية العقد حتى اليوم.', 'The end day is from the lease’s start to today.'],
   move_out_fields: ['بيانات التسليم ناقصة. أغلق المهمة وافتحها من جديد.', 'The move-out details are incomplete. Close the task and open it again.'],
   refund_decided: ['قُرّر هذا الاسترداد من قبل.', 'This refund was already decided.'],

@@ -22,6 +22,7 @@ ALTER TABLE public.app_pm_dues ADD COLUMN IF NOT EXISTS refund_review_at timesta
 CREATE FUNCTION app_private.pm_lease_cancel_dues(p_lease uuid, p_reason text) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE l public.app_pm_leases; d record; n integer := 0; kept integer := 0; flagged integer := 0; paid numeric := 0; why text;
+  unpaid numeric; tenant uuid; lines jsonb; part jsonb;
 BEGIN
   SELECT * INTO l FROM public.app_pm_leases WHERE id = p_lease;
   IF l.id IS NULL OR l.status <> 'cancelled' THEN RETURN jsonb_build_object('cancelled', 0, 'kept', 0, 'paid', 0); END IF;
@@ -48,7 +49,32 @@ BEGIN
   FOR d IN SELECT * FROM public.app_pm_dues WHERE lease_id = l.id AND cancelled_at IS NULL AND kind <> 'opening' FOR UPDATE LOOP
     kept := kept + 1;
     paid := paid + d.allocated;
-    IF d.allocated > 0 AND d.allocated < d.amount AND d.posted_journal_id IS NULL THEN
+    -- A partly paid due is always accrued (pm_allocate posts before it allocates, BW-CD-3 recheck): while its due month, its
+    -- accrual's month and today's month are open, an adjustment takes back the unpaid part, so neither the
+    -- tenant's balance nor the owner's uncollected share keeps the unpaid part. In a closed month it keeps its remainder for
+    -- the office's review.
+    IF d.allocated > 0 AND d.allocated < d.amount AND (d.posted_journal_id IS NULL OR NOT EXISTS (
+        SELECT 1 FROM public.app_pm_periods pp WHERE pp.workspace_id = d.workspace_id AND pp.status = 'closed'
+          AND (pp.period = to_char(d.due_on, 'YYYY-MM')
+            OR pp.period = (SELECT to_char(j.posted_on, 'YYYY-MM') FROM public.app_pm_journals j WHERE j.id = d.posted_journal_id)
+            OR pp.period = to_char(greatest(app_private.pm_today(), d.due_on), 'YYYY-MM')))) THEN
+      IF d.posted_journal_id IS NOT NULL THEN
+        -- One adjustment takes back the unpaid part, mirroring pm_post_due's accrual for that amount: the tenant no longer owes
+        -- it, and the owners (or VAT, or the deposit account) are no longer owed it. The accrual itself stays as posted.
+        unpaid := d.amount - d.allocated; tenant := app_private.pm_tenant_of(l.id);
+        lines := jsonb_build_array(jsonb_build_object('account', 'tenant_receivable', 'party_id', tenant, 'pm_unit_id', l.pm_unit_id, 'lease_id', l.id, 'credit', unpaid));
+        IF d.kind = 'deposit' THEN
+          lines := lines || jsonb_build_array(jsonb_build_object('account', 'deposits_held', 'party_id', tenant, 'pm_unit_id', l.pm_unit_id, 'lease_id', l.id, 'debit', unpaid));
+        ELSIF d.kind = 'vat' THEN
+          lines := lines || jsonb_build_array(jsonb_build_object('account', 'vat_payable', 'pm_unit_id', l.pm_unit_id, 'lease_id', l.id, 'debit', unpaid));
+        ELSE
+          FOR part IN SELECT x FROM jsonb_array_elements(app_private.pm_owner_split(l.pm_unit_id, coalesce(d.period_from, d.due_on), unpaid)) x LOOP
+            lines := lines || jsonb_build_array(jsonb_build_object('account', 'owner_payable', 'party_id', part->>'party_id', 'pm_unit_id', l.pm_unit_id,
+              'lease_id', l.id, 'debit', part->>'amount', 'basis', part));
+          END LOOP;
+        END IF;
+        PERFORM app_private.pm_post('adjustment', d.id, greatest(app_private.pm_today(), d.due_on), 'Lease cancelled: unpaid part of ' || d.kind || ' dropped', lines);
+      END IF;
       UPDATE public.app_pm_dues SET amount = allocated WHERE id = d.id;
       PERFORM app_private.pm_log('due', d.id, 'due_reduced_to_paid', l.pm_unit_id, jsonb_build_object('lease_id', l.id, 'kind', d.kind,
         'from', d.amount, 'to', d.allocated), why, 'system');

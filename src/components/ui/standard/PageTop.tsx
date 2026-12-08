@@ -1,4 +1,4 @@
-import { Fragment, useEffect, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { RefreshCw } from 'lucide-react';
 import { ActionsMenu, type ActionsMenuItem } from './ActionsMenu';
@@ -268,6 +268,46 @@ function PageRow({ title, count, subtitle, action, phone = false, help, kind, ta
     if (longNote) console.warn(`PageTop: a note of more than ${NOTE_LENGTH} characters. It says in a few words what the figures stand for (the time of the read); put an explanation behind \`help\` (P13.S1.2, S7.1).`);
   }, [longNote]);
   const actions = !phone && (quiet || reload || main || second || menu.length > 0 || keptAction);
+  // UI-P13R8-3: when the row would wrap (English at about 1000 px holds a view switch, refresh, a main button and the
+  // 162 px «More actions»), the menu shows its ⋯ icon alone before anything goes to a second line. The fit only steps
+  // down; it is measured again from the words whenever the row widens, its text changes or the fonts arrive.
+  const rowRef = useRef<HTMLDivElement>(null);
+  const fitMenu = Boolean(actions) && !keptAction && menu.length > 0;
+  const [compactMenu, setCompactMenu] = useState(false);
+  const [fitPass, setFitPass] = useState(0);
+  // Words that change (a language switch, a new label or tag) are measured again in full.
+  const fitText = [language, typeof title === 'string' ? title : '', count ?? '', kind ?? '', note ?? '', primary?.label ?? '',
+    secondaryButton?.label ?? '', ...tags.map((tag) => tag.label)].join('|');
+  const measuredText = useRef(fitText);
+  useLayoutEffect(() => {
+    if (measuredText.current !== fitText) {
+      measuredText.current = fitText;
+      if (compactMenu) { setCompactMenu(false); return; }
+    }
+    const row = rowRef.current;
+    if (!fitMenu || compactMenu || !row) return;
+    const heading = row.querySelector('.standard-page-top__heading');
+    const end = row.querySelector('.standard-page-top__actions');
+    if (!heading || !end) return;
+    if (end.getBoundingClientRect().top >= heading.getBoundingClientRect().bottom - 1) setCompactMenu(true);
+  }, [fitMenu, compactMenu, fitPass, fitText]);
+  useEffect(() => {
+    const row = rowRef.current;
+    if (!fitMenu || !row) return;
+    let width = row.getBoundingClientRect().width;
+    let live = true;
+    const again = () => { if (live) { setCompactMenu(false); setFitPass((pass) => pass + 1); } };
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
+      const next = row.getBoundingClientRect().width;
+      if (Math.abs(next - width) < 1) return;
+      const wider = next > width;
+      width = next;
+      if (wider) again(); else setFitPass((pass) => pass + 1);
+    }) : null;
+    observer?.observe(row);
+    if (typeof document !== 'undefined') void document.fonts?.ready.then(again);
+    return () => { live = false; observer?.disconnect(); };
+  }, [fitMenu]);
   const phoneBar = Boolean(phone && (main || phoneMenu.length > 0));
   // P13.S9.2: one fixed bottom bar. A page that also draws its own (PageActionsPhone, a second main button) is told.
   useEffect(() => {
@@ -277,7 +317,7 @@ function PageRow({ title, count, subtitle, action, phone = false, help, kind, ta
   }, [phoneBar]);
   return (
     <>
-      <div className="standard-page-top__row standard-page-top__row--one">
+      <div ref={rowRef} className="standard-page-top__row standard-page-top__row--one">
         <div className="standard-page-top__heading">
           <div className="standard-page-top__title-line">
             <h1>
@@ -310,7 +350,7 @@ function PageRow({ title, count, subtitle, action, phone = false, help, kind, ta
                 {reload}
                 {main}
                 {second}
-                <ActionsMenu items={[...menu]} />
+                <ActionsMenu items={[...menu]} compact={compactMenu} />
               </>
             )}
           </div>

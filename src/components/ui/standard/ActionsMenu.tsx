@@ -29,6 +29,11 @@ export interface ActionsMenuProps {
    */
   ariaLabel?: string;
   className?: string;
+  /**
+   * Only the ⋯ icon shows, 44 × 44 like the refresh icon; the words stay the button's name (read aloud) and its tooltip.
+   * PageTop sets it when its one row would otherwise wrap (UI-P13R8-3); a page does not set it itself.
+   */
+  compact?: boolean;
 }
 
 const NARROW = '(max-width: 767px)';
@@ -86,7 +91,7 @@ export function menuPlacement(
  * the list under it on a computer and as a bottom sheet on a phone. Arrow keys, Home and End move through the items,
  * Enter or Space runs one, Escape closes the menu and focus returns to the button.
  */
-export function ActionsMenu({ items, label, ariaLabel, className = '' }: ActionsMenuProps) {
+export function ActionsMenu({ items, label, ariaLabel, className = '', compact = false }: ActionsMenuProps) {
   const language = useStandardLanguage();
   const direction = standardDirection(language);
   const phone = usePhoneWidth();
@@ -247,11 +252,12 @@ export function ActionsMenu({ items, label, ariaLabel, className = '' }: Actions
         aria-expanded={open}
         aria-controls={open && !phone ? menuId : undefined}
         aria-label={ariaLabel}
-        className="standard-actions-menu__trigger"
+        title={compact ? name : undefined}
+        className={`standard-actions-menu__trigger${compact ? ' standard-icon-button standard-actions-menu__trigger--compact' : ''}`}
         onClick={() => (open ? close(false) : openAt(0))}
         onKeyDown={onTriggerKeyDown}
       >
-        {name}
+        {compact ? <span className="standard-visually-hidden">{name}</span> : name}
       </Button>
       {phone ? (
         <Overlay open={open} onClose={() => setOpen(false)} title={name} phonePresentation="sheet">

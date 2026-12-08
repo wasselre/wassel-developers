@@ -122,6 +122,18 @@ describe('ActionsMenu', () => {
     expect(html).toContain('dir="ltr"');
   });
 
+  it('compact (PageTop on a row that would wrap, UI-P13R8-3) shows the ⋯ icon alone and keeps its words as name and tooltip', () => {
+    language.value = 'en';
+    const html = renderToStaticMarkup(<ActionsMenu items={items} compact />);
+    expect(html).toContain('standard-icon-button');
+    expect(html).toContain('title="More actions"');
+    expect(html).toContain('<span class="standard-visually-hidden">More actions</span>');
+    expect(html).toContain('aria-haspopup="menu"');
+    const full = renderToStaticMarkup(<ActionsMenu items={items} />);
+    expect(full).not.toContain('standard-icon-button');
+    expect(full).not.toContain('title=');
+  });
+
   it('opens a menu listing every item, a greyed one with its reason (owner decision 2026-12-06 on P1.5)', () => {
     const root = render(<ActionsMenu items={items} />);
     act(() => trigger(root).props.onClick());

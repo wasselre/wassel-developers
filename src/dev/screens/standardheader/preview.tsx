@@ -1,6 +1,7 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import type { ActionsMenuItem } from '@/components/ui/standard/ActionsMenu';
+import { StatusChip } from '@/components/ui/standard/Chips';
 import { DataList, type DataColumn, type DataRow } from '@/components/ui/standard/DataList';
 import { standardDirection } from '@/components/ui/standard/language';
 import { PageTop } from '@/components/ui/standard/PageTop';
@@ -23,10 +24,12 @@ if (!import.meta.env.DEV) throw new Error('Design standard page header preview i
  *   ?view=home    a home page: title, ⓘ, refresh and one main button, nothing else (no empty menu)
  *   ?view=pm      the same list header through Property management's PmTop
  *   ?view=plain   none of the new parts: the header as every existing page draws it
+ *   ?view=chips   a rent schedule whose status column holds long chips with their lateness («مسدد جزئياً متأخرة 5 أيام»),
+ *                 and the same chip in a box too narrow for it, for scripts/product/rendered/standard-chips.mjs (P11.1)
  *   ?lang=en      English
  */
 const params = new URLSearchParams(window.location.search);
-const view = (['list', 'unit', 'home', 'pm', 'plain'] as const).find((value) => value === params.get('view')) ?? 'list';
+const view = (['list', 'unit', 'home', 'pm', 'plain', 'chips'] as const).find((value) => value === params.get('view')) ?? 'list';
 const language = params.get('lang') === 'en' ? 'en' : 'ar';
 const t = (ar: string, en: string) => (language === 'ar' ? ar : en);
 
@@ -65,6 +68,38 @@ const LEASE_COLUMNS: DataColumn[] = [
 ];
 const LEASE_ROWS: DataRow[] = [3, 1, 2].map((index) => ({ id: `lease-${index}`, lease: `${t('عقد', 'Lease')} ${1040 + index}`, rent: 30000 * index, due: `2026-12-0${index}` }));
 
+const DAY = 86_400_000;
+type DueState = { label: string; tone?: 'danger' | 'success' | 'sand' | 'quiet'; late?: number };
+const SCHEDULE_COLUMNS: DataColumn[] = [
+  { key: 'due', label: t('الاستحقاق', 'Due'), kind: 'date', primary: true, phone: 'title' },
+  { key: 'amount', label: t('المبلغ (ريال)', 'Amount (SAR)'), kind: 'money', phone: 'number' },
+  { key: 'paid', label: t('المدفوع (ريال)', 'Paid (SAR)'), kind: 'money', phone: 'fact' },
+  { key: 'left', label: t('المتبقي (ريال)', 'Left (SAR)'), kind: 'money', phone: 'fact' },
+  { key: 'state', label: t('الحالة', 'Status'), kind: 'status', phone: 'chip' },
+];
+const SCHEDULE_STATES: DueState[] = [
+  { label: t('مسدد', 'Paid'), tone: 'success' },
+  { label: t('مسدد جزئياً', 'Part paid'), tone: 'danger', late: 5 * DAY },
+  { label: t('غير مسدد', 'Unpaid'), tone: 'danger', late: 40 * DAY },
+  { label: t('مسدد جزئياً', 'Part paid'), tone: 'sand' },
+  { label: t('قادم', 'Upcoming'), tone: 'quiet' },
+];
+const SCHEDULE_ROWS: DataRow[] = SCHEDULE_STATES.map((state, index) => ({
+  id: `due-${index}`, due: `2026-${String(index + 8).padStart(2, '0')}-01`, amount: 25000, paid: [25000, 10000, 0, 10000, 0][index], left: [0, 15000, 25000, 15000, 25000][index], state,
+}));
+
+/** P11.1: a rent schedule with long status chips, then the longest chip in a box narrower than it. */
+function Chips() {
+  return (
+    <>
+      <DataList rows={SCHEDULE_ROWS} columns={SCHEDULE_COLUMNS} />
+      <div className="header-preview__narrow" style={{ width: 140, marginBlock: 16, padding: 8, background: 'var(--standard-white)' }}>
+        <StatusChip tone="danger" late={5 * DAY}>{t('مسدد جزئياً', 'Part paid')}</StatusChip>
+      </div>
+    </>
+  );
+}
+
 /** Thirty rows, so the page scrolls and its last row can be checked clear of the phone's bottom bar. */
 function Rows({ view }: { view: string }) {
   return (
@@ -96,6 +131,8 @@ function Preview() {
     ? <PageTop phone={phone} title={t('العقود', 'Leases')} count={62} help={help} views={views} refresh={refresh} primary={primary} secondaryButton={secondaryButton} menu={menu} />
     : view === 'pm'
       ? <PmTop phone={phone} title={t('العقود', 'Leases')} count={62} help={help} views={views} refresh={refresh} primary={primary} secondaryButton={secondaryButton} menu={menu} />
+      : view === 'chips'
+        ? <PageTop phone={phone} title={t('جدول الدفعات', 'Rent schedule')} />
       : view === 'unit'
         ? <PageTop phone={phone} title={t('وحدة 12', 'Unit 12')} kind={t('وحدة', 'Unit')} refresh={refresh}
           tags={[{ key: 'let', label: t('مؤجرة', 'Let'), tone: 'success' }, { key: 'late', label: t('متأخرة', 'Late'), tone: 'danger' }, { key: 'furnished', label: t('مفروشة', 'Furnished') }]}
@@ -112,7 +149,7 @@ function Preview() {
         <div id="header-preview-panel" role={view === 'list' || view === 'pm' ? 'tabpanel' : undefined}
           aria-labelledby={view === 'list' || view === 'pm' ? viewSwitchTabId('header-preview', chosen) : undefined}>
           {(view === 'list' || view === 'pm') && <DataList rows={LEASE_ROWS} columns={LEASE_COLUMNS} />}
-          <Rows view={chosen} />
+          {view === 'chips' ? <Chips /> : <Rows view={chosen} />}
         </div>
         <output className="header-preview__ran" aria-live="polite">{ran}</output>
       </main>

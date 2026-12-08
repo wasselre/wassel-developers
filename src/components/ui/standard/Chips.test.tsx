@@ -22,6 +22,24 @@ describe('StatusChip and FilterChip', () => {
     expect(html).toContain('<bdi');
   });
 
+  it('shows its whole text when pointed at only while a part of it is cut (P11.1)', () => {
+    act(() => { renderer = create(<StatusChip tone="danger" late={5 * 86_400_000}>مسدد جزئياً</StatusChip>); });
+    const chip = renderer!.root.findByProps({ className: 'standard-status-chip standard-status-chip--danger' });
+    expect(chip.props.title).toBeUndefined();
+    const part = (text: string, cut: boolean) => ({ textContent: ` ${text} `, scrollWidth: cut ? 90 : 60, clientWidth: 60 });
+    const element = (labelCut: boolean) => ({
+      scrollWidth: 120, clientWidth: 120, title: '', removeAttribute: vi.fn(),
+      children: [part('مسدد جزئياً', labelCut), part('متأخرة 5 أيام', false)],
+    });
+    const cut = element(true);
+    chip.props.onPointerEnter({ currentTarget: cut });
+    expect(cut.title).toBe('مسدد جزئياً متأخرة 5 أيام');
+    const whole = element(false);
+    chip.props.onPointerEnter({ currentTarget: whole });
+    expect(whole.title).toBe('');
+    expect(whole.removeAttribute).toHaveBeenCalledWith('title');
+  });
+
   it('toggles a pressed filter chip', () => {
     const onChange = vi.fn();
     act(() => { renderer = create(<FilterChip pressed onChange={onChange}>المتأخرون</FilterChip>); });

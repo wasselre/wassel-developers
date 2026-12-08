@@ -367,9 +367,28 @@ await check('the import preview shows a running lease onto an occupied unit as a
   assert.ok(!same.errors.includes('unit_occupied'), JSON.stringify(same));
   assert.ok(same.errors.includes('lease_on_file'), JSON.stringify(same)); assert.equal(same.unit.occupied_by, 'L-IN-01');
   // The same tenant's renewal, starting after their lease ends: no error.
-  const renewal = await sqlAs(U.boss, `select app_private.pm_import_row($1::jsonb, 1, '{}'::jsonb) as v`, [{ key: 'mi-row-1', unit_label: 'X', tenant_name: 'Tenant In 1',
-    tenant_phone: '0544800011', lease_start: day(365), lease_end: day(700), annual_rent: '50000', payment_cycle: 'annual' }]).then((r) => r[0].v);
-  assert.ok(!renewal.errors.includes('lease_on_file') && !renewal.errors.includes('unit_occupied'), JSON.stringify(renewal));
+  const rowAt = (key, name, phone, from, to) => sqlAs(U.boss, `select app_private.pm_import_row($1::jsonb, 1, '{}'::jsonb) as v`, [{ key, unit_label: 'X', tenant_name: name,
+    tenant_phone: phone, lease_start: from, lease_end: to, annual_rent: '50000', payment_cycle: 'annual' }]).then((r) => r[0].v);
+  const renewal = await rowAt('mi-row-1', 'Tenant In 1', '0544800011', day(365), day(700));
+  assert.deepEqual(renewal.errors, [], JSON.stringify(renewal));
+  // Leases on file that apply's overlap check refuses are named on the row too, whatever the row's days (BW-MI-8 recheck):
+  // an approved lease not yet moved into (the same tenant: lease_on_file; another tenant: lease_overlap) ...
+  await db.query(`insert into app_pm_source_keys(workspace_id, source, key, entity, entity_id) values ($1, 'import', 'mi-row-6', 'unit', $2)`, [ws_, S.u6]);
+  const p6 = await rowAt('mi-row-6', 'Tenant In 6', '0544800016', day(-10), day(300));
+  assert.ok(p6.errors.includes('lease_on_file'), JSON.stringify(p6)); assert.equal(p6.unit.occupied_by, 'L-IN-06');
+  const p7 = await rowAt('mi-row-6', 'Someone Else', '0544899999', day(-10), day(300));
+  assert.ok(p7.errors.includes('lease_overlap'), JSON.stringify(p7)); assert.equal(p7.unit.occupied_by, 'L-IN-06');
+  // ... and a lease ended early whose tenant is still in, the old sheet still listing it with its own days.
+  await db.exec(`set session_replication_role = replica`);
+  await db.query(`update app_pm_leases set status = 'terminated', ended_on = $2, moved_in_at = now() - interval '30 days', moved_out_at = null where id = $1`, [S.l6, day(-3)]);
+  await db.query(`update app_pm_units set occupancy = 'occupied' where id = $1`, [S.u6]);
+  await db.exec(`set session_replication_role = origin`);
+  const p8 = await rowAt('mi-row-6', 'Tenant In 6', '0544800016', day(-10), day(300));
+  assert.ok(p8.errors.includes('lease_on_file'), JSON.stringify(p8));
+  await db.exec(`set session_replication_role = replica`);
+  await db.query(`update app_pm_leases set status = 'approved', ended_on = null, moved_in_at = null where id = $1`, [S.l6]);
+  await db.query(`update app_pm_units set occupancy = 'vacant' where id = $1`, [S.u6]);
+  await db.exec(`set session_replication_role = origin`);
   // The same file imported again: the row's lease was made by the earlier import and is skipped at apply, so not checked (BW-MI-6).
   await db.query(`insert into app_pm_source_keys(workspace_id, source, key, entity, entity_id) values ($1, 'import', 'mi-row-1:lease', 'lease', $2)`, [ws_, S.l1]);
   const again = await row('mi-row-1', 'Someone Else', '0544899999');

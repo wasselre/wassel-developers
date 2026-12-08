@@ -256,6 +256,12 @@ await check('no path records a move-in while another tenant is still in the unit
   assert.equal(await refusal(U.boss, 'app_pm_move_in', { lease_id: S.l4, request_key: 'mi-4b', keys: { handed: true } }), 'unit_occupied');
   assert.equal(await refusal(U.boss, 'app_pm_leasing_action', 'move_in', { lease_id: S.l4 }), 'unit_occupied');
   assert.equal((await leaseRow(S.l4)).moved_in_at, null);
+  // The import's apply step marks a running lease moved in with an update: refused too, naming the lease still in.
+  const msg = await db.query(`update app_pm_leases set moved_in_at = now() where id = $1`, [S.l4]).then(() => '', (e) => e.message);
+  assert.match(msg, /^unit_occupied: The tenant of lease L-IN-01 is still in this unit/);
+  // An imported past lease on the same unit (moved in and out before the current tenant) is not blocked, by either guard.
+  await db.query(`update app_pm_leases set moved_in_at = now() - interval '400 days', moved_out_at = now() - interval '300 days', keys_returned = true where id = $1`, [S.l4]);
+  await db.query(`update app_pm_leases set moved_in_at = null, moved_out_at = null, keys_returned = false where id = $1`, [S.l4]);
   await db.exec(`set session_replication_role = replica`);
   await db.query(`update app_pm_leases set pm_unit_id = $2 where id = $1`, [S.l1, was]);
   await db.exec(`set session_replication_role = origin`);

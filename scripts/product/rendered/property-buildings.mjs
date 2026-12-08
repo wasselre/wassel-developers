@@ -183,6 +183,61 @@ async function checkBuildingsView(page, origin, width, lang) {
   console.log(`ok ${label}: four numbers, problems first, no-building row last, number opens units and Back returns, back from a building returns to the buildings`);
 }
 
+/**
+ * RV-SP-D1 (deployed check, 8 Dec): TEST's buildings carry long late days, all three alert tags and long place lines,
+ * which the short sample rows never showed. Inside the app frame at 1366 (about 970 px for the list) the table must
+ * fit its card with no sideways scroll, every row's «عرض الوحدات» must be in sight, every alert tag whole, and the
+ * place line must stay inside its own cell (cut with «…», whole on hover).
+ */
+async function checkFullRows(page, origin, width, lang) {
+  const label = `buildings-${width}-${lang}-full-rows`;
+  await open(page, origin, width, `rows=full&frame=app${lang === 'en' ? '&lang=en' : ''}`);
+  await ready(page);
+  const m = await page.locator('.pm-props__list--buildings .standard-data-list__table').first().evaluate((table) => {
+    let box = table.parentElement;
+    while (box && box.scrollWidth <= box.clientWidth + 1 && getComputedStyle(box).overflowX === 'visible') box = box.parentElement;
+    const wrap = table.closest('.standard-data-list') ?? table.parentElement;
+    const area = wrap.getBoundingClientRect();
+    const inside = (r) => r.left >= area.left - 1 && r.right <= area.right + 1;
+    const rows = [...table.querySelectorAll('tbody tr')];
+    const out = [];
+    for (const row of rows) {
+      const act = row.querySelector('.standard-data-list__actions-cell button, .standard-data-list__actions-cell a');
+      if (act && !inside(act.getBoundingClientRect())) out.push(`action out of sight: ${row.textContent.slice(0, 40)}`);
+      for (const chip of row.querySelectorAll('.pm-props__tags > *')) {
+        const r = chip.getBoundingClientRect();
+        if (!inside(r)) out.push(`tag out of sight: ${chip.textContent}`);
+        if (chip.scrollWidth > chip.clientWidth + 1) out.push(`tag cut: ${chip.textContent}`);
+      }
+      const ctx = row.querySelector('.pm-props__unit-context');
+      if (ctx) {
+        const cell = ctx.closest('td, th').getBoundingClientRect();
+        const r = ctx.getBoundingClientRect();
+        if (r.left < cell.left - 1 || r.right > cell.right + 1) out.push(`place line leaves its cell: ${ctx.textContent}`);
+      }
+    }
+    return { tableW: Math.round(table.getBoundingClientRect().width), wrapW: Math.round(area.width), rows: rows.length, out };
+  });
+  if (!m.rows) throw new Error(`${label}: no rows`);
+  if (m.tableW > m.wrapW + 1) throw new Error(`${label}: the table is ${m.tableW} px in a ${m.wrapW} px card (RV-SP-D1)`);
+  if (m.out.length) throw new Error(`${label}: ${m.out.slice(0, 4).join('; ')}`);
+  // The same room on a building's record: its main column (about 600 px) holds the units, maintenance and papers
+  // tables, each whole in its card with no sideways scroll (width check, coordinator 8 Dec).
+  await open(page, origin, width, `building=b1&frame=app${lang === 'en' ? '&lang=en' : ''}`);
+  await page.locator('.pm-props__main .standard-data-list__table').nth(2).waitFor({ state: 'visible' });
+  const tables = await page.locator('.pm-props__main .standard-data-list__table').evaluateAll((list) => list.map((table) => {
+    const scroll = table.closest('.standard-data-list__table-scroll') ?? table.parentElement;
+    const card = table.closest('.pm-props__card').getBoundingClientRect();
+    const r = table.getBoundingClientRect();
+    return { head: table.querySelector('th')?.textContent ?? '', w: Math.round(table.scrollWidth), box: scroll.clientWidth,
+      inCard: r.left >= card.left - 1 && r.right <= card.right + 1 };
+  }));
+  if (tables.length < 3) throw new Error(`${label}: expected the units, maintenance and papers tables on the building record (${tables.length})`);
+  const wide = tables.filter((x) => x.w > x.box + 1 || !x.inCard);
+  if (wide.length) throw new Error(`${label}: building record tables wider than their card: ${wide.map((x) => `${x.head} ${x.w}/${x.box}`).join(', ')}`);
+  console.log(`ok ${label}: TEST-length rows fit the ${m.wrapW} px card (table ${m.tableW} px): every «عرض الوحدات» in sight, tags whole, the place line inside its cell; the building record's ${tables.length} tables fit its main column`);
+}
+
 async function checkBuildingPage(page, origin, width, lang) {
   const label = `building-${width}-${lang}`;
   await open(page, origin, width, lang === 'en' ? 'lang=en' : '');
@@ -472,6 +527,12 @@ async function main() {
       if (!['http:', 'https:'].includes(target.protocol)) return;
       if (target.origin !== server.origin || target.pathname.startsWith('/api/') || target.pathname.startsWith('/rest/')) outside.push(request.url());
     });
+    // --full-rows-only: just the TEST-length rows check (RV-SP-D1), for a quick rerun after a layout change.
+    if (process.argv.includes('--full-rows-only')) {
+      for (const lang of ['ar', 'en']) await checkFullRows(page, server.origin, 1366, lang);
+      console.log('Properties buildings full-rows check passed.');
+      return;
+    }
     for (const width of [PHONE, 1366]) {
       for (const lang of ['ar', 'en']) {
         await checkBuildingsView(page, server.origin, width, lang);
@@ -479,6 +540,7 @@ async function main() {
         await checkStale(page, server.origin, width, lang);
         await checkUnitPage(page, server.origin, width, lang);
         await checkOwnerFindings(page, server.origin, width, lang);
+        if (!isPhone(width)) await checkFullRows(page, server.origin, width, lang);
       }
       await checkHiddenAndViewOnly(page, server.origin, width);
       await checkStates(page, server.origin, width);

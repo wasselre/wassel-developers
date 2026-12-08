@@ -646,3 +646,90 @@
   width: 16px;
   height: 16px;
 }
+
+/*
+ * RV-SP-D1 (deployed check, 8 Dec): TEST's buildings carry long late days, all three alert tags and long place lines,
+ * which made the table 1385 px in its 972 px card and hid «عرض الوحدات» behind a sideways scroll. In the buildings
+ * table the tags wrap inside their cell (nothing is dropped; a row grows a line only when it has that much to say),
+ * and the place after the name is cut with «…» inside the name cell (whole on hover).
+ */
+.pm-props__list--buildings .standard-data-list__table td .pm-props__tags {
+  flex-wrap: wrap;
+  white-space: normal;
+}
+
+.pm-props__list--buildings .standard-data-list__table td .pm-props__tags > * {
+  white-space: nowrap;
+}
+
+@media (min-width: 768px) {
+  .pm-props__list--buildings .pm-props__unit-cell--inline {
+    max-width: 176px;
+  }
+
+  .pm-props__list--buildings .pm-props__unit-cell--inline .pm-props__unit-name {
+    flex: 0 0 auto;
+  }
+
+  .pm-props__list--buildings .pm-props__unit-cell--inline .pm-props__unit-context {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+}
+
+/* RV-SP-D1: the buildings table's cells keep 8 px either side instead of 12, so its seven columns fit the list with
+   room for wider fonts (CI's Linux fonts run about 5% wider than a Mac's). */
+.pm-props__list--buildings .standard-data-list__table th,
+.pm-props__list--buildings .standard-data-list__table td {
+  padding-inline: var(--standard-space-8);
+}
+
+/* RV-SP-D1: the late amount, with its days and leases under it (one cell, the amount's sort). */
+.pm-props__late-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--standard-space-4);
+}
+
+/*
+ * Width check inside the app frame (coordinator, 8 Dec): at 1366 the record's main column is about 603 px. The shared
+ * table floors (224 px unit column, 128 px others) made the units table 871 px and the maintenance table 864 px there,
+ * hiding «الإيجار السنوي» and «فُتح» behind a sideways scroll, and the papers table spilled out of its card. In the
+ * record's main column the shared 720 px table floor goes (as places' record columns do) and the cell floors come down (the columns are short dates, names and chips that wrap), and the papers
+ * form lets its table shrink to its own scroll box.
+ */
+.pm-props__main .standard-data-list__table {
+  min-width: 0;
+}
+
+.pm-props__main .standard-data-list__table th,
+.pm-props__main .standard-data-list__table td {
+  min-width: 80px;
+  padding-inline: var(--standard-space-8);
+}
+
+.pm-props__main .standard-data-list__table .standard-data-list__identifying {
+  min-width: 104px;
+}
+
+/* The chevron and action cells keep only their own width, as in the lists. */
+.pm-props__main .standard-data-list__table .standard-data-list__cue-cell,
+.pm-props__main .standard-data-list__table .standard-data-list__actions-cell {
+  min-width: 0;
+  width: 1%;
+  white-space: nowrap;
+}
+
+.pm-props__main .pm-standard__form > * {
+  min-width: 0;
+}
+
+/*
+ * P13.F1 (RV-D1, 8 Dec): inside the app frame the shell puts 16 px under every page header
+ * (shell.css `.shell-frame .standard-page-top`). «الأملاك» already spaces its parts with its own 16 px gap, so that
+ * margin doubled the space: 180 px above the content instead of 164. The other PM pages reset it (standardPm.css).
+ */
+.shell-frame .pm-props .standard-page-top:not(.standard-page-top--phone) {
+  margin-bottom: 0;
+}

@@ -151,15 +151,21 @@ export function BuildingsList({ fallbackHref, notice, onAdd, onOpenUnits, onOpen
     { key: 'occupied', label: t('المشغولة', 'Occupied'), kind: 'number', phone: false, value: (r) => r.b.occupied },
     { key: 'vacant', label: t('الشاغرة', 'Vacant'), kind: 'number', phone: false, value: (r) => r.b.vacant },
     // «ريال» is the column's unit (P13.S5.4); on a phone card late rent is the card's number (UI-R1-10).
+    // RV-SP-D1 (8 Dec): on a computer the lateness (days and leases) sits under the amount in the same cell instead of a
+    // column of its own, so TEST-length rows fit the list's 970 px; the column still sorts by the amount, and the list's
+    // own order already puts the most days late first.
     ...(data?.can.money ? [{ key: 'late', label: t('المتأخر (ريال)', 'Late (SAR)'), kind: 'money' as const, phone: 'number' as const,
       value: (r: Row) => Number(r.b.late?.amount ?? 0),
-      render: (r: Row) => (lateOn(r.b) ? <span className="pm-props__danger-text"><Num>{number(Number(r.b.late!.amount))}</Num></span> : narrow ? null : <span>—</span>) },
-    { key: 'lateness', label: t('التأخير', 'Lateness'), kind: 'text' as const, phone: false as const,
-      value: (r: Row) => (lateOn(r.b) ? r.b.late!.days : 0),
-      render: (r: Row) => (lateOn(r.b) ? <span className="pm-props__tags">
-        {r.b.late!.days > 0 && <StatusChip tone="danger">{t(`متأخر ${number(r.b.late!.days)} يوماً`, `${number(r.b.late!.days)} days late`)}</StatusChip>}
-        <span className="pm-props__quiet">{leasesWords(r.b.late!.leases)}</span>
-      </span> : <span>—</span>) }] : []),
+      render: (r: Row) => (lateOn(r.b)
+        ? (narrow ? <span className="pm-props__danger-text"><Num>{number(Number(r.b.late!.amount))}</Num></span>
+          : <span className="pm-props__late-cell">
+            <span className="pm-props__danger-text"><Num>{number(Number(r.b.late!.amount))}</Num></span>
+            <span className="pm-props__tags">
+              {r.b.late!.days > 0 && <StatusChip tone="danger">{t(`متأخر ${number(r.b.late!.days)} يوماً`, `${number(r.b.late!.days)} days late`)}</StatusChip>}
+              <span className="pm-props__quiet">{leasesWords(r.b.late!.leases)}</span>
+            </span>
+          </span>)
+        : narrow ? null : <span>—</span>) }] : []),
     { key: 'reasons', label: t('تنبيهات', 'Alerts'), kind: 'text', phone: false, value: (r) => reasonTags(r.b).map((x) => x.label).join(' · '),
       render: (r) => { const tags = r.b.id === null ? [] : reasonTags(r.b); return tags.length ? <span className="pm-props__tags">{tags.map((x) => <StatusChip key={x.key} tone={x.tone}>{x.label}</StatusChip>)}</span> : <span>—</span>; } },
   ];

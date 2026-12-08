@@ -9,14 +9,17 @@ import type { BuildingPage, BuildingRow, BuildingsApi, BuildingsOverview, Late, 
  *   access: 'manage' | 'view'                   whether the edits are offered
  *   stale: true                                 the first save of each edit meets someone else's change
  *   saveFails: true                             every edit is refused
+ *   full: true                                  every building row carries TEST-length facts: long late days and
+ *                                               amount, all three alert tags and a long place line (RV-SP-D1)
  */
 export interface BuildingsCall { name: string; payload?: unknown }
 
-export function buildingsFixture({ status, units, buildings, edits, access, money, stale, saveFails, agreements = true }: {
+export function buildingsFixture({ status, units, buildings, edits, access, money, stale, saveFails, agreements = true, full = false }: {
   status: string; units: Unit[]; buildings: Row[]; edits: Row[]; access: 'manage' | 'view'; money: 'all' | MoneyHidden; stale: boolean; saveFails: boolean;
   /** Places (2026-12-06): the reader holds pm.agreements.view, so app_pm_building lists the agreements on its units;
    *  'missing': the key is held but no owner here has an agreement yet. */
   agreements?: boolean | 'missing';
+  full?: boolean;
 }): { api: BuildingsApi; calls: BuildingsCall[] } {
   const calls: BuildingsCall[] = [];
   const never = new Promise<never>(() => undefined);
@@ -59,7 +62,8 @@ export function buildingsFixture({ status, units, buildings, edits, access, mone
         city: (b.city as string) ?? null, district: (b.district as string) ?? null, manager: (b.manager as Person | null) ?? null,
         late: moneyOn ? sumLate(list) : null, urgent: list.reduce((n, u) => n + (repairs[u.id] ?? []).filter((r) => ['emergency', 'high'].includes(r.urgency)).length, 0),
         ejar_missing: list.filter((u) => leases[u.id] && !leases[u.id]!.ejar_number).length, ...counts(list) };
-    });
+    }).map((r) => (full ? { ...r, district: 'حي الصحافة الشمالي التجريبي', city: 'الرياض', late: moneyOn ? { amount: 186050.75, leases: 13, days: 314 } : null,
+      urgent: 12, ejar_missing: 11, preparing: 10, units: 110, occupied: 96, vacant: 14 } : r));
     const loose = inBuilding(null);
     if (loose.length) rows.push({ id: null, name: null, name_en: null, number: null, city: null, district: null, manager: null, late: moneyOn ? sumLate(loose) : null, urgent: 0, ejar_missing: 0, ...counts(loose) });
     return structuredClone({ totals: { ...counts(ownUnits), late: moneyOn ? sumLate(ownUnits) : null }, buildings: status === 'empty' ? [] : rows,

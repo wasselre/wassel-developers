@@ -100,7 +100,7 @@ const { api:baseApi, asked, units:liveUnits, buildings:liveBuildings, edits:live
 const buildingsFirst = params.get('first') === 'buildings';
 const buildingsDepth = buildingsFixture({ status, units: liveUnits, buildings: liveBuildings, edits: liveEdits, access: params.get('access') === 'view' ? 'view' : 'manage',
   money: params.get('money') === 'permission' ? 'permission' : params.get('money') === 'rent_off' ? 'rent_off' : 'all', stale: params.get('stale') === '1', saveFails: params.get('save') === 'fail',
-  agreements: params.get('agreements') === 'missing' ? 'missing' : params.get('agreements') !== 'off' });
+  agreements: params.get('agreements') === 'missing' ? 'missing' : params.get('agreements') !== 'off', full: params.get('rows') === 'full' });
 Object.assign(window, { propertyBuildingsCalls: buildingsDepth.calls });
 // The papers on a building or unit (RecordPapers, app_pm_record_papers), in memory so the page makes no database call.
 const recordPapers: Record<string, RecordPaper[]> = {

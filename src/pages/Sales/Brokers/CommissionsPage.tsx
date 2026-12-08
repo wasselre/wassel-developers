@@ -133,7 +133,7 @@ export default function CommissionsPage() {
   return (
     <div className={`brokers-screen${narrow ? ' brokers-screen--phone' : ''}`} dir={standardDirection(lang)} role="region" aria-label={t('العمولات', 'Commissions')}>
       <PageTop title={t('العمولات', 'Commissions')} count={data ? commissions.length : undefined}
-        subtitle={t('تُنشأ عند تأكيد حجز عميل مسجّل، من قيمة الصفقة.', 'Created from the deal value when a reservation is confirmed for a registered client.')} phone={narrow} />
+        help={{ topic: t('العمولات', 'Commissions'), content: <p>{t('تُنشأ عند تأكيد حجز عميل مسجّل، من قيمة الصفقة.', 'Created from the deal value when a reservation is confirmed for a registered client.')}</p> }} phone={narrow} />
       <ScreenState
         status={screenStatus(data, failure)}
         loading={{ variant: 'list', label: t('جارٍ التحميل…', 'Loading…') }}

@@ -102,7 +102,7 @@ export default function BrokersPage({ only }: { only?: BrokersView } = {}) {
     <div className={`brokers-screen${narrow ? ' brokers-screen--phone' : ''}`} dir={standardDirection(lang)} role="region" aria-label={t('الوسطاء', 'Brokers')}>
       <PageTop
         title={t('الوسطاء', 'Brokers')}
-        subtitle={t('دليل الوسطاء، وتسجيل عملائهم لكل مشروع، وبوابتهم. لا يصبح طلب الوسيط تسجيلاً إلا باعتماد شخص.', 'The broker directory, the clients registered for each project, and their portal. A broker’s request becomes a registration only when a person approves it.')}
+        help={{ topic: t('الوسطاء', 'Brokers'), content: <p>{t('دليل الوسطاء، وتسجيل عملائهم لكل مشروع، وبوابتهم. لا يصبح طلب الوسيط تسجيلاً إلا باعتماد شخص.', 'The broker directory, the clients registered for each project, and their portal. A broker’s request becomes a registration only when a person approves it.')}</p> }}
         phone={narrow}
       />
       {views.length > 1 && view

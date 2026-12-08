@@ -86,6 +86,18 @@ async function open(page, origin, width, query = '') {
   await page.evaluate(() => document.fonts.ready);
 }
 
+
+/** (b) P13.S7.1: the page's explanation, once a line under its title, is behind the header's ⓘ, word for word. */
+async function expectHeaderHelp(page, label, words) {
+  const help = page.locator('.standard-page-top .standard-page-top__help').first();
+  await help.click();
+  const dialog = page.getByRole('dialog').last();
+  await dialog.waitFor({ state: 'visible' });
+  const text = await dialog.innerText();
+  if (!text.includes(words)) throw new Error(`${label}: the header's ⓘ does not say «${words}» («${text.replace(/\s+/g, ' ').slice(0, 120)}»)`);
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached' });
+}
 /** One main button, tap sizes, no sideways scroll, contrast and no cut-off text. */
 async function checkBasics(page, label, width, expectedMain) {
   await settle(page, label);
@@ -412,9 +424,11 @@ async function checkPeople(page, origin, width, lang) {
   await noIndic(page, label);
   const basics = await checkBasics(page, label, width, 1);
   if (!ar) {
-    for (const text of ['People', 'One record per employee.', 'Current', 'Working', 'Linked to a sign-in']) {
+    for (const text of ['People', 'Current', 'Working', 'Linked to a sign-in']) {
       if (!(await page.locator('body').textContent()).includes(text)) throw new Error(`${label}: English is missing «${text}»`);
     }
+    // The explanation moved from the line under the title to the header's ⓘ (P13.S7.1); it is checked there.
+    await expectHeaderHelp(page, label, 'One record per employee.');
     console.log(`ok ${label}: English, LTR, ${basics}`);
     return;
   }

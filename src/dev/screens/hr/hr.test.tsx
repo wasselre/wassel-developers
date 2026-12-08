@@ -99,7 +99,9 @@ describe('HR screens render standard pieces only', () => {
     setup('manager', 'en');
     const html = render(<PeoplePage />, '/hr/people', 'manager');
     expect(html).toContain('People');
-    expect(html).toContain('One record per employee. A record never creates a sign-in, and linking one grants nothing.');
+    // The explanation moved from the line under the title to the header's ⓘ (P13.S7.1). Static markup does not open
+    // the ⓘ, so its English words are checked word for word inside the open ⓘ by scripts/product/rendered/hr.mjs.
+    expect(html).toContain('aria-label="About People"');
   });
 });
 

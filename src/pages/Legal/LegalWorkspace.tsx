@@ -55,7 +55,7 @@ function LegalForAuthority() {
       title={active && OWN_TITLE.has(active) ? 'own' : 'shown'}
     >
     {/* Ruling 6's line is drawn by each page right under its header (PrivacyLine in parts.tsx, P13.F1). */}
-    {legalOff && <div className="mt-2"><Notice tone="warn">{t('الشؤون القانونية متوقفة من إعداداتها، فلا يتغير فيها شيء الآن؛ ما يصلها من مساحات العمل الأخرى يُسجَّل بإثبات مؤرخ لدى الجهة المرسِلة.',
+    {legalOff && <div className="mt-2 mb-2"><Notice tone="warn">{t('الشؤون القانونية متوقفة من إعداداتها، فلا يتغير فيها شيء الآن؛ ما يصلها من مساحات العمل الأخرى يُسجَّل بإثبات مؤرخ لدى الجهة المرسِلة.',
       'Legal is switched off in its settings, so nothing changes in it now; what other workspaces send it is settled by dated evidence on the sending side.')}</Notice></div>}
     <div>
       <Suspense fallback={null}>

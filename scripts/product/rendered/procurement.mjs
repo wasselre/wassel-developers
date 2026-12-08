@@ -87,6 +87,18 @@ async function open(page, origin, width, query = '') {
   await page.evaluate(() => document.fonts.ready);
 }
 
+
+/** (b) P13.S7.1: the page's explanation, once a line under its title, is behind the header's ⓘ, word for word. */
+async function expectHeaderHelp(page, label, words) {
+  const help = page.locator('.standard-page-top .standard-page-top__help').first();
+  await help.click();
+  const dialog = page.getByRole('dialog').last();
+  await dialog.waitFor({ state: 'visible' });
+  const text = await dialog.innerText();
+  if (!text.includes(words)) throw new Error(`${label}: the header's ⓘ does not say «${words}» («${text.replace(/\s+/g, ' ').slice(0, 120)}»)`);
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached' });
+}
 /** One main button, tap sizes, no sideways scroll, contrast, no cut-off text and no browser boxes. */
 async function checkBasics(page, label, width, expectedMain) {
   await settle(page, label);
@@ -376,9 +388,11 @@ async function checkRequestsEnglish(page, origin, width) {
   await page.locator('.standard-data-list').waitFor({ state: 'visible' });
   if (await page.locator('.proc-std').first().getAttribute('dir') !== 'ltr') throw new Error(`${label}: not left to right`);
   const text = await page.locator('body').innerText();
-  for (const words of ['Purchase requests', 'Someone other than its requester approves the need.', 'Mine only', 'Show cancelled and rejected', 'Company-paid repairs from Property management', 'Take on as a request', 'New request']) {
+  for (const words of ['Purchase requests', 'Mine only', 'Show cancelled and rejected', 'Company-paid repairs from Property management', 'Take on as a request', 'New request']) {
     if (!text.includes(words)) throw new Error(`${label}: English is missing «${words}»`);
   }
+  // The explanation moved from the line under the title to the header's ⓘ (P13.S7.1); it is checked there.
+  await expectHeaderHelp(page, label, 'Someone other than its requester approves the need.');
   await lateFirst(page, width, label, /Need by .* · \d+ days? late/);
   console.log(`ok ${label}: English, LTR, ${await checkBasics(page, label, width, 1)}`);
 }

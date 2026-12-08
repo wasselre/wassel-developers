@@ -620,7 +620,7 @@ main:has(.shell-tabs-in-menu) {
 
 /* P13.F1 (RV-D1): a workspace screen that already spaces its parts by 16 px gives the header that space, so it is 16,
    not 16 + 16. HR's availability screens and the Sales manager board space theirs by 24, so their header gives 8 back. */
-.shell-frame :is(.hr-screen, .fin-std, .proc-std, .legal-screen, .my-work, .coll-std) > .standard-page-top:not(.standard-page-top--phone) {
+.shell-frame :is(.hr-screen, .fin-std, .proc-std, .legal-screen, .my-work, .coll-std, .brokers-screen) > .standard-page-top:not(.standard-page-top--phone) {
   margin-bottom: 0;
 }
 

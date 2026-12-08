@@ -25,6 +25,18 @@ const DANGER = 'rgb(142, 47, 34)';
 const PHONE_WIDTH = Number(process.env.LEGAL_PHONE_WIDTH || process.env.DESIGN_PHONE_WIDTH || 390);
 const isPhone = (width) => width < 768;
 
+
+/** (b) P13.S7.1: the page's explanation, once a line under its title, is behind the header's ⓘ, word for word. */
+async function expectHeaderHelp(page, label, words) {
+  const help = page.locator('.standard-page-top .standard-page-top__help').first();
+  await help.click();
+  const dialog = page.getByRole('dialog').last();
+  await dialog.waitFor({ state: 'visible' });
+  const text = await dialog.innerText();
+  if (!text.includes(words)) throw new Error(`${label}: the header's ⓘ does not say «${words}» («${text.replace(/\s+/g, ' ').slice(0, 120)}»)`);
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached' });
+}
 /** The widths to check: both, or the one LEGAL_WIDTHS names. */
 function widths() {
   const named = { phone: PHONE_WIDTH, computer: 1366 };
@@ -237,9 +249,11 @@ async function checkReview(page, origin, width, lang) {
   if (await mainText(page) !== (ar ? 'فتح' : 'Open')) throw new Error(`${label}: the main button is «${await mainText(page)}»`);
   const basics = await checkBasics(page, label, width, 1);
   if (!ar) {
-    for (const text of ['Review queue', 'What other workspaces send, and what waits for a reviewer or a decision.', 'Given to me', 'Start with this']) {
+    for (const text of ['Review queue', 'Given to me', 'Start with this']) {
       if (!(await page.locator('body').textContent()).includes(text)) throw new Error(`${label}: English is missing «${text}»`);
     }
+    // The explanation moved from the line under the title to the header's ⓘ (P13.S7.1); it is checked there.
+    await expectHeaderHelp(page, label, 'What other workspaces send, and what waits for a reviewer or a decision.');
     console.log(`ok ${label}: English, LTR, ${basics}`);
     return;
   }
@@ -359,9 +373,11 @@ async function checkRequests(page, origin, width, lang) {
   const listText = await page.locator('.standard-data-list').textContent();
   if (!listText.includes(ar ? 'موعد الرد المستهدف' : 'Legal aims to answer by') || /مطلوب قبل|needed by/i.test(listText)) throw new Error(`${label}: the request date is not worded as Legal's target`);
   if (!ar) {
-    for (const text of ['Requests', 'Ask Legal and follow your requests. A requester sees only what Legal releases to them.', 'All statuses', 'Waiting for information']) {
+    for (const text of ['Requests', 'All statuses', 'Waiting for information']) {
       if (!(await page.locator('body').textContent()).includes(text)) throw new Error(`${label}: English is missing «${text}»`);
     }
+    // The explanation moved from the line under the title to the header's ⓘ (P13.S7.1); it is checked there.
+    await expectHeaderHelp(page, label, 'Ask Legal and follow your requests. A requester sees only what Legal releases to them.');
     console.log(`ok ${label}: English, LTR, ${basics}`);
     return;
   }

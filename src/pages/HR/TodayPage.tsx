@@ -43,7 +43,7 @@ function TodayForActor({ onOpen }: { onOpen: (section: string) => void }) {
   // At most four counters (L3.1). Every other server queue remains an actionable list row.
   const counters = shown.slice(0, 4), rows = shown.slice(4).map((card) => ({ ...card, id: card.key }));
   return <section className="hr-availability-standard" aria-label={t('اليوم', 'Today')}><PageTop title={t('اليوم', 'Today')} phone={phone}
-      help={data?.today ? { topic: t('اليوم', 'Today'), content: <p>{hrDay(data.today, language)}</p> } : undefined}
+      kind={data?.today ? hrDay(data.today, language) : undefined}
       refresh={{ onClick: () => { void read.reload(); }, busy: read.loading }} />
     {!canOpen && <NoAccessState />}{read.error && <FailureBanner message={read.error} attempt={read.attempt} onClose={read.closeError} onRetry={read.retry} />}{read.loading && !data && <LoadingShapes variant="cards" />}
     {data?.enabled === false && <p>{t('مساحة الموارد البشرية متوقفة؛ القراءة متاحة والتغييرات تنتظر تشغيلها.', 'HR is switched off: you can read, and changes wait until it is switched on.')}</p>}

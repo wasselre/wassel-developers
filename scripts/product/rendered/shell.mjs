@@ -635,7 +635,8 @@ async function checkRealFrame(browser, { key, path }, lang) {
   if (facts.below === null) throw new Error(`${label}: no content under the page header to measure (P13.F1)`);
   if (Math.abs(facts.bar - 40) > 0.5) throw new Error(`${label}: the section bar is ${Math.round(facts.bar)} px, not one row of 40 (P13.F2)`);
   const measured = { notice: Math.round(facts.notice), header: Math.round(facts.header), below: Math.round(facts.below) };
-  const meets = measured.notice <= 0 && facts.header <= 44.5 && facts.below <= 16.5;
+  // Both sides of each limit (RV-HB-2): a header over the section bar, or content closer than 16, fails as well.
+  const meets = Math.abs(facts.notice) <= 0.5 && facts.header <= 44.5 && Math.abs(facts.below - 16) <= 0.5;
   const debt = REAL_F1_DEBT[key];
   if (!debt) {
     if (!meets) throw new Error(`${label}: ${JSON.stringify(measured)}; the page must start 8 px under the section bar, be one row of 44 and leave 16 under it (P13.F1, P13.S1)`);

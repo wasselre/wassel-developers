@@ -84,6 +84,18 @@ async function open(page, origin, width, query = '') {
   await page.evaluate(() => document.fonts.ready);
 }
 
+/** (b) P13.S7.1: the page's explanation, once a line under its title, is behind the header's ⓘ, word for word. */
+async function expectHeaderHelp(page, label, words) {
+  const help = page.locator('.standard-page-top .standard-page-top__help').first();
+  await help.click();
+  const dialog = page.getByRole('dialog').last();
+  await dialog.waitFor({ state: 'visible' });
+  const text = await dialog.innerText();
+  if (!text.includes(words)) throw new Error(`${label}: the header's ⓘ does not say «${words}» («${text.replace(/\s+/g, ' ').slice(0, 120)}»)`);
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached' });
+}
+
 /** One main button, tap sizes, no sideways scroll, contrast, no cut-off text and no browser boxes. */
 async function checkBasics(page, label, width, expectedMain) {
   await settle(page, label);
@@ -382,7 +394,8 @@ async function checkRoles(page, origin, width) {
   if (!await page.getByRole('button', { name: 'تسجيل دفعة' }).count()) throw new Error(`${label}: an agent who records cannot record`);
   if (await page.getByRole('button', { name: 'القواعد', exact: true }).count()) throw new Error(`${label}: an agent sees the rules`);
   if ((await page.locator('body').textContent()).includes('أحمد (تجربة)')) throw new Error(`${label}: an agent sees another owner's instalments`);
-  if (!(await page.locator('.standard-page-top').textContent()).includes('الدفعات المستحقة والمتأخرة لعملائك.')) throw new Error(`${label}: the agent's scope line`);
+  // The scope line moved from under the title to the header's ⓘ (P13.S7.1); it is checked there, word for word.
+  await expectHeaderHelp(page, `${label}: the agent's scope line`, 'الدفعات المستحقة والمتأخرة لعملائك.');
   // BW-6: the agent's filter holds only the project, and says so.
   if (!await page.getByRole('button', { name: 'المشروع', exact: true }).count()) throw new Error(`${label}: the agent's filter is not «المشروع»`);
   await checkBasics(page, `${label}-agent`, width, 0);

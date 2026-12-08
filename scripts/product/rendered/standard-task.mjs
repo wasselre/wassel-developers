@@ -312,6 +312,9 @@ async function checkForm(browser, width, height, lang) {
     if (nextBox.right > draftBox.left && draftBox.right > nextBox.left) throw new Error(`${label}: «${words.next}» and «${words.draft}» overlap`);
     for (const [name, rect] of [[words.next, nextBox], [words.draft, draftBox]]) if (rect.left < 0 || rect.right > width || rect.bottom > height || rect.height < 44) throw new Error(`${label}: «${name}» leaves the screen or is under 44px`);
     if (await draftButton.evaluate((button) => button.scrollWidth > button.clientWidth + 1)) throw new Error(`${label}: «${words.draft}» does not fit its button`);
+    // UI-TPL-01: a short second label keeps one line, so the bar stays 72 px and both buttons are one height.
+    const barHeight = (await box(phoneBar.locator('.standard-frame__phone-action'))).height;
+    if (barHeight > 73 || Math.abs(nextBox.height - draftBox.height) > 1) throw new Error(`${label}: the form bar is ${Math.round(barHeight)}px with buttons ${Math.round(nextBox.height)} and ${Math.round(draftBox.height)}px; «${words.draft}» should keep one line`);
     await draftButton.click();
     if (await ran(page) !== 'draft') throw new Error(`${label}: «${words.draft}» did not run from the bottom bar`);
     await tabClearOf(page, label, '.standard-frame__bottom');
@@ -403,7 +406,9 @@ async function checkLong(browser, width, height, lang) {
   if (!await main.count() || !await more.count()) throw new Error(`${label}: the bottom bar does not hold the main button and «${words.menu}»`);
   const fit = await main.evaluate((button) => { const content = button.querySelector('.standard-button__content'); return { cut: content.scrollWidth > content.clientWidth + 1 || content.scrollHeight > content.clientHeight + 1, lines: Math.round(content.getBoundingClientRect().height / parseFloat(getComputedStyle(content).lineHeight || '24')) }; });
   if (fit.cut) throw new Error(`${label}: the long main label is cut`);
-  if (fit.lines > 2) throw new Error(`${label}: the main label takes ${fit.lines} lines beside «${words.menu}»; two at most`);
+  // Two lines at most on a 390 px phone; a small phone (360) may need a third beside «More actions».
+  const most = width >= 375 ? 2 : 3;
+  if (fit.lines > most) throw new Error(`${label}: the main label takes ${fit.lines} lines beside «${words.menu}»; ${most} at most`);
   const [mainBox, moreBox, barBox] = [await box(main), await box(more), await box(bar)];
   if (mainBox.right > moreBox.left && moreBox.right > mainBox.left) throw new Error(`${label}: the main button and the menu overlap`);
   for (const [name, rect] of [['main', mainBox], ['menu', moreBox]]) if (rect.top < barBox.top || rect.bottom > barBox.bottom || rect.left < 0 || rect.right > width) throw new Error(`${label}: the ${name} button leaves the bar`);

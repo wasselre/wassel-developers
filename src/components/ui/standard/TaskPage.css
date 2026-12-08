@@ -126,5 +126,10 @@ body:has(.standard-task-host) { overflow:hidden; }
   .standard-task-page .standard-frame__phone-action .standard-button { height:auto; min-height:48px; min-width:0; max-width:100%; }
   .standard-task-page .standard-frame__phone-action .standard-button__content,
   .standard-task-page .standard-frame__phone-action .standard-button__result { white-space:normal; text-align:center; text-wrap:balance; }
-  .standard-task-page__phone-actions > .standard-button-wrap:not(:first-child) { flex:0 1 auto; min-width:0; max-width:45%; }
+  /* UI-TPL-01: a short second button keeps its one-line width (up to half the bar); the main one takes the rest, and
+     both are one height when a label wraps. */
+  .standard-task-page__phone-actions { align-items:stretch; }
+  .standard-task-page__phone-actions > :first-child { flex:1 1 0%; }
+  .standard-task-page__phone-actions > .standard-button-wrap:not(:first-child) { flex:0 0 auto; min-width:0; max-width:50%; }
+  .standard-task-page__phone-actions > .standard-button-wrap > .standard-button { height:100%; }
 }

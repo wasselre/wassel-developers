@@ -1,5 +1,5 @@
 /** Original rent/owner-money gate and server read values. No posting, allocation, fee or refund calculations live here. */
-import {shortDay as shortDayNode} from './money/shortDay';
+import {clipText,shortDay as shortDayNode} from './money/shortDay';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {useNavigate} from 'react-router-dom';
 import type {Row} from '@/lib/propertyManagement/api';
@@ -75,7 +75,7 @@ export default function RentPage(){
  const shortDay=(value:unknown)=>shortDayNode(value,language,isAr);
  const statusOf=(row:LeaseRow):{label:string;tone:'sand'|'quiet'}=>{const a=accountOf(row);if(!row.has_schedule)return {label:t('بلا جدول','No schedule'),tone:'sand'};if(a?.promise)return {label:t('وعد بالسداد','Promise to pay'),tone:'sand'};if(a?.partial)return {label:t('مدفوع جزئياً','Partly paid'),tone:'sand'};if(n(a?.pending_count)>0)return {label:t('بانتظار التحقق','Awaiting verification'),tone:'quiet'};return {label:word(LEASE_STATUS,String(row.status),isAr),tone:'quiet'};};
  const columns:DataColumn<LeaseRow>[]=[
-  {key:'tenant',label:t('المستأجر','Tenant'),kind:'text',primary:true,phone:'title',value:row=>row.tenant??row.number},
+  {key:'tenant',label:t('المستأجر','Tenant'),kind:'text',primary:true,phone:'title',value:row=>row.tenant??row.number,/* RV-P13Q-1: a long name is one line with «…», whole in its title; a phone card wraps it whole */render:row=>clipText(row.tenant??row.number)},
   // The status tag sits beside the tenant, so a narrow window cuts a date column, never the tag (P13.S5.2).
   // On a computer the status tag says why a late lease is urgent, in a few words; its sentence is in the title and read
   // aloud beside it. A phone card keeps the sentence under its title and the lease's own status here.

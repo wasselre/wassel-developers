@@ -166,7 +166,13 @@ async function run(browser, origin, width, height, lang) {
     check(tallest <= most, `${label}: a Collections row is ${Math.round(tallest)}px tall, over ${most}px (P13.S5.1)`);
   }
   await noSidewaysScroll(page, `${label} Collections`);
-  if (!phone) { await fitsAppRoom(page, `${label} Collections`); await open('section=rent'); }
+  if (!phone) {
+    await fitsAppRoom(page, `${label} Collections`);
+    // RV-P13Q-1: a long tenant name (Arabic in the English list) must not widen the list or wrap its row.
+    await page.evaluate(() => { for (const cell of document.querySelectorAll('.standard-data-list__table .pm-money__clip')) cell.textContent = 'مؤسسة عبدالرحمن بن محمد بن عبدالعزيز التجارية للمقاولات'; });
+    await fitsAppRoom(page, `${label} Collections with long names`);
+    await open('section=rent');
+  }
   // Item 1: Collections in order of urgency. The promise that is due comes first, the late history has its own column
   // (its sentence on hover), three work chips sit on the filter row with the promise-due box above it, and the building
   // and owner pickers replace the By building view.

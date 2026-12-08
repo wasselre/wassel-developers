@@ -63,6 +63,7 @@ import {
   useLeaseSchedule,
 } from "./lease/LeaseRentSchedule";
 import {
+  MOVE_IN_SINGLE_STEPS,
   leaseEndingAction,
   leaseRunning,
   leaseStageAction,
@@ -70,6 +71,8 @@ import {
 } from "./lease/leaseStages";
 import { MoveOutTask } from "./lease/MoveOutTask";
 import { moveOutOpen, moveOutWaitsFor } from "./lease/moveOut";
+import { MoveInTask } from "./lease/MoveInTask";
+import { moveInOpen, moveInWaitsFor } from "./lease/moveIn";
 import { cancelledDuesDetail, paidOnSchedule } from "./money/refundReviews";
 import { LeasePagesApiContext } from "./lease/leasePagesApi";
 import { personHref, unitHref } from "./lease/links";
@@ -116,6 +119,8 @@ export function LeaseRecord({
     [inspection, setInspection] = useState<string | null>(null),
     // Move-out in one task («تسليم الوحدة»): it replaces the page, as an inspection does.
     [moveOut, setMoveOut] = useState(false),
+    // Move-in in one task («استلام الوحدة»): it replaces the page too.
+    [moveIn, setMoveIn] = useState(false),
     [versionId, setVersionId] = useState<string | null>(null),
     // RV-P13-1: a short list opened past its first five stays open when the person returns from one of its rows, so
     // focus lands back on that row (the record replaces the page while a version or an inspection is open).
@@ -142,7 +147,8 @@ export function LeaseRecord({
   const pagesApi = useContext(LeasePagesApiContext),
     canEndLease = useHas("property", "pm.leases.approve"),
     canKeys = useHas("property", "pm.leasing.manage"),
-    canInspect = useHas("property", "pm.inspections.manage");
+    canInspect = useHas("property", "pm.inspections.manage"),
+    canStart = canEndLease;
   // Read here, so the key-figure boxes and the header's «تسجيل دفعة» use the schedule's own figures and task.
   const schedule = useLeaseSchedule(row ?? { id }, canSchedule);
   const retry = async () => {
@@ -155,6 +161,7 @@ export function LeaseRecord({
       setVersionId(null);
       setInspection(null);
       setMoveOut(false);
+      setMoveIn(false);
       setRetired(true);
       onUnavailable();
     },
@@ -205,6 +212,23 @@ export function LeaseRecord({
         onDone={() => {
           setMoveOut(false);
           changedAway();
+        }}
+      />
+    );
+  if (moveIn)
+    return (
+      <MoveInTask
+        leaseId={id}
+        onClose={() => setMoveIn(false)}
+        onDone={() => {
+          setMoveIn(false);
+          changedAway();
+        }}
+        onTypeEjar={() => {
+          // The Ejar number is typed on the lease page, in its own dialog; the task opens again afterwards.
+          setMoveIn(false);
+          position.current = captureTaskPageReturn();
+          setTask("ejar_record");
         }}
       />
     );
@@ -333,11 +357,29 @@ export function LeaseRecord({
           inspect: canInspect,
         })
       : undefined,
+    // «استلام الوحدة»: offered where the one-save move-in is served, while the lease is approved or running and nobody
+    // has moved in; its single steps (start, move-in inspection, move-in) stay one tap away under «إجراءات أخرى».
+    receive =
+      !!row &&
+      !!pagesApi.moveIn &&
+      !!pagesApi.moveInOptions &&
+      moveInOpen(row),
+    receiveWaits = receive
+      ? moveInWaitsFor(row, {
+          start: canStart,
+          inspect: canInspect,
+          keys: canKeys,
+        })
+      : undefined,
+    taskSteps = [
+      ...(handBack ? MOVE_OUT_SINGLE_STEPS : []),
+      ...(receive ? MOVE_IN_SINGLE_STEPS : []),
+    ],
     singleSteps =
-      handBack && !needsRead
+      taskSteps.length && !needsRead
         ? leaseStages(row)
             .flatMap((stage) => stage.actions.map((action) => action.kind))
-            .filter((kind) => MOVE_OUT_SINGLE_STEPS.includes(kind))
+            .filter((kind) => taskSteps.includes(kind))
             .map((kind) => leaseStageAction(row, kind))
         : [];
   const menu: ActionsMenuItem[] = [
@@ -478,8 +520,8 @@ export function LeaseRecord({
                 <HelpButton topic={t("مراحل العقد", "Lease stages")}>
                   <p>
                     {t(
-                      "انتهاء العقد والخروج مع المفاتيح وإكمال الفحص خطوات مستقلة، و«تسليم الوحدة» ينفّذها مع اقتراح تسوية التأمين في حفظ واحد.",
-                      "Ending the contract, moving out with returned keys, and completing the inspection are separate steps; “Hand back the unit” does them, with the deposit proposal, in one save.",
+                      "انتهاء العقد والخروج مع المفاتيح وإكمال الفحص خطوات مستقلة، و«تسليم الوحدة» ينفّذها مع اقتراح تسوية التأمين في حفظ واحد. و«استلام الوحدة» يفعل مثلها في البداية: بدء العقد وفحص الاستلام وتسليم المفاتيح للمستأجر.",
+                      "Ending the contract, moving out with returned keys, and completing the inspection are separate steps; “Hand back the unit” does them, with the deposit proposal, in one save. “Receive the unit” does the same for the start: starting the lease, the move-in inspection and the keys to the tenant.",
                     )}
                   </p>
                 </HelpButton>
@@ -492,6 +534,15 @@ export function LeaseRecord({
                 pending={pendingAction}
                 onAction={open}
                 moveOutWaiting={handBackWaits ? t(...handBackWaits) : undefined}
+                moveInWaiting={receiveWaits ? t(...receiveWaits) : undefined}
+                onMoveIn={
+                  receive
+                    ? () => {
+                        position.current = captureTaskPageReturn();
+                        setMoveIn(true);
+                      }
+                    : undefined
+                }
                 onMoveOut={
                   handBack
                     ? () => {

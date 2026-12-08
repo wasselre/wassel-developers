@@ -212,6 +212,9 @@ export interface PmApi {
   rent: (filters: Row) => Promise<Row>;
   reminders: () => Promise<Row>;
   rentAction: (action: string, payload: Row) => Promise<Row>;
+  /** A cancelled lease's paid due: refunded to the tenant or kept for the owner, with a note (app_pm_due_refund_decide,
+   * pm.finance.manage). Optional: a preview without it says the decision is not available here. */
+  refundDecide?: (payload: { id: string; decision: string; note: string }) => Promise<Row>;
   /** Daily money (docs/pm-daily-money.md): Today's money figures and cards, read only. */
   todayMoney: () => Promise<Row>;
   /** Each visible lease's account: late since, this month, next due, last payment, open promise. */
@@ -299,6 +302,7 @@ export const supabasePmApi: PmApi = {
   rent: (filters) => call('app_pm_rent', { p_filters: filters }),
   reminders: () => call('app_pm_reminders'),
   rentAction: (action, payload) => call('app_pm_rent_action', { p_action: action, p_payload: payload }),
+  refundDecide: (payload) => call('app_pm_due_refund_decide', { p_payload: payload }),
   todayMoney: () => call('app_pm_today_money'),
   rentAccounts: (lease) => call('app_pm_rent_accounts', lease ? { p_lease: lease } : {}),
   rentFollowups: (lease) => call('app_pm_rent_followups', { p_lease: lease }),

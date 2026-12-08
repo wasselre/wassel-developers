@@ -104,6 +104,21 @@ function Chips() {
           <StatusChip tone="danger" late={5 * DAY}>{t('مسدد جزئياً', 'Part paid')}</StatusChip>
         </span>
       </div>
+      {/* A plain table that is not the shared DataList, one line per row in a box that scrolls, as Marketing's
+          «آخر الواصلين من الإعلانات» (.app-table): its chips stay whole and the box scrolls (RV-CHIP-1). */}
+      <div className="header-preview__table-box" style={{ width: 240, marginBlock: 16, overflowX: 'auto', background: 'var(--standard-white)' }}>
+        <table style={{ whiteSpace: 'nowrap', borderCollapse: 'collapse' }}>
+          <tbody>
+            {[t('قُدّمت مهمة الاتصال المفتوحة', 'The open call task was moved up'), t('رقم تجربة — لا مهمة', 'Test number — no task')].map((text) => (
+              <tr key={text}>
+                <td style={{ padding: 8 }}>{t('عميل تجريبي', 'Sample client')}</td>
+                <td style={{ padding: 8 }}><StatusChip tone="quiet">{text}</StatusChip></td>
+                <td style={{ padding: 8 }}>{t('قبل ساعة', 'An hour ago')}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </>
   );
 }

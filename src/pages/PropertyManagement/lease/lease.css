@@ -92,9 +92,10 @@
 
 /*
  * P13 (owner approved 7 Dec 2026) — the lease record as a record page (P13.K1): the boxes; then from 1200 px the main
- * column of about two thirds (the compact stages box with the next step, then the rent schedule) beside a side column
- * of about a third (version terms, people, the unit now, Ejar, the versions and inspections short lists, papers and
- * history). Below 1200 px one column, main content first (P13.S9.1).
+ * column of about two thirds (the compact stages box with the next step, the current terms, Ejar) beside a side column
+ * of about a third (people, the unit now, the versions and inspections short lists, papers and history), and the rent
+ * schedule full width under both (owner's exception to K1, 8 Dec, this schedule only). Below 1200 px one column: the
+ * main content, then the schedule, then the side (P13.S9.1).
  */
 .pm-lease {
   display: grid;
@@ -102,12 +103,21 @@
   min-width: 0;
 }
 
+/* Below 1200 px the two columns open into the page's one column, so the schedule can follow the main content. */
 .pm-lease__columns {
-  display: grid;
-  gap: var(--standard-space-16);
-  grid-template-columns: minmax(0, 1fr);
-  align-items: start;
-  min-width: 0;
+  display: contents;
+}
+
+.pm-lease__main {
+  order: 1;
+}
+
+.pm-lease > .pm-lease__schedule {
+  order: 2;
+}
+
+.pm-lease__side {
+  order: 3;
 }
 
 .pm-lease__main,
@@ -120,7 +130,17 @@
 
 @media (min-width: 1200px) {
   .pm-lease__columns {
+    display: grid;
+    order: 1;
+    gap: var(--standard-space-16);
     grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    align-items: start;
+    min-width: 0;
+  }
+
+  .pm-lease__main,
+  .pm-lease__side {
+    order: 0;
   }
 }
 

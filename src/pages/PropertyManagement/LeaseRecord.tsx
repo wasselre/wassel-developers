@@ -5,9 +5,10 @@
  *
  * P13 (owner approved 7 Dec 2026), a record page (P13.K1), layout only: the header row is TaskPage's (the lease number,
  * its kind, its status tag, «تسجيل دفعة» on a running lease, the edit as the one secondary button and the rest in
- * «إجراءات أخرى»); the schedule's four figures are key-figure boxes; then the main column (the compact stages box, the
- * next step, then the schedule) and, beside it from 1200 px, the side column: the current terms, people, the unit, Ejar,
- * versions, inspections, papers and history. Nothing is dropped (P13.S8): see the review job pm-lease-p13.
+ * «إجراءات أخرى»); the schedule's four figures are key-figure boxes; then the main column (the compact stages box with
+ * the next step, the current terms, Ejar) and, beside it from 1200 px, the side column: people, the unit, versions,
+ * inspections, papers and history; the rent schedule runs full width under both (owner's exception to K1, 8 Dec), and
+ * below 1200 px follows the main content. Nothing is dropped (P13.S8): see the review job pm-lease-p13.
  */
 import { useFromState, useReturnClose } from "./lease/returnTo";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -408,8 +409,9 @@ export function LeaseRecord({
             items={leaseKeyFigures(schedule, row, t, language)}
           />
         )}
-        {/* P13.K1: MAIN is the next step (the compact stages box); the schedule runs full width below (owner, 8 Dec). SIDE holds the details, people, unit,
-            Ejar, versions, inspections, papers and history. One column below 1200 px, MAIN first (P13.S9.1). */}
+        {/* P13.K1: MAIN is the next step (the compact stages box), then the current terms and Ejar; SIDE holds people,
+            the unit, versions, inspections, papers and history; the schedule runs full width below (owner, 8 Dec). One
+            column below 1200 px: MAIN, the schedule, then SIDE (P13.S9.1). */}
         <div className="pm-lease__columns">
           <div className="pm-lease__main">
             <PmCard
@@ -433,12 +435,8 @@ export function LeaseRecord({
                 onAction={open}
               />
             </PmCard>
-          </div>
-          <div
-            className="pm-lease__side"
-            role="group"
-            aria-label={t("تفاصيل العقد", "Lease details")}
-          >
+            {/* UI-P13-1 recheck (owner exception of 8 Dec moved the schedule below): the current terms and Ejar sit
+                under the stages box, so the two columns end near each other and the schedule starts soon after. */}
             {current ? (
               <LeaseTermsFacts
                 row={current}
@@ -454,6 +452,46 @@ export function LeaseRecord({
                 )}
               />
             )}
+            <PmCard title={t("إيجار", "Ejar")}>
+              {ejar ? (
+                <dl className="pm-standard__grid pm-lease__side-facts">
+                  {fact(
+                    t("رقم إيجار", "Ejar number"),
+                    <bdi>{String(ejar.number)}</bdi>,
+                  )}
+                  {fact(
+                    t("المصدر", "Source"),
+                    ejar.source === "typed"
+                      ? t("مُدخل يدوياً", "Typed")
+                      : t("مستورد", "Imported"),
+                  )}
+                  {fact(
+                    t("أدخله", "Entered by"),
+                    String((ejar.entered_by as Row | null)?.name ?? "—"),
+                  )}
+                  {fact(t("في", "On"), pmMoment(ejar.entered_at, language))}
+                </dl>
+              ) : (
+                <EmptyLine
+                  message={t(
+                    "لم يُسجل رقم إيجار.",
+                    "No Ejar number is recorded.",
+                  )}
+                />
+              )}
+              <p className="pm-standard__note pm-lease__line">
+                {t(
+                  "غير مؤكد من إيجار؛ لا يوجد ربط بعد.",
+                  "Not confirmed by Ejar; there is no connection yet.",
+                )}
+              </p>
+            </PmCard>
+          </div>
+          <div
+            className="pm-lease__side"
+            role="group"
+            aria-label={t("تفاصيل العقد", "Lease details")}
+          >
             <PmCard title={t("الأطراف", "People")}>
               <ShortList
                 label={t("الأطراف", "People")}
@@ -541,40 +579,6 @@ export function LeaseRecord({
               {!!row.end_reason && (
                 <p className="pm-standard__text">{String(row.end_reason)}</p>
               )}
-            </PmCard>
-            <PmCard title={t("إيجار", "Ejar")}>
-              {ejar ? (
-                <dl className="pm-standard__grid pm-lease__side-facts">
-                  {fact(
-                    t("رقم إيجار", "Ejar number"),
-                    <bdi>{String(ejar.number)}</bdi>,
-                  )}
-                  {fact(
-                    t("المصدر", "Source"),
-                    ejar.source === "typed"
-                      ? t("مُدخل يدوياً", "Typed")
-                      : t("مستورد", "Imported"),
-                  )}
-                  {fact(
-                    t("أدخله", "Entered by"),
-                    String((ejar.entered_by as Row | null)?.name ?? "—"),
-                  )}
-                  {fact(t("في", "On"), pmMoment(ejar.entered_at, language))}
-                </dl>
-              ) : (
-                <EmptyLine
-                  message={t(
-                    "لم يُسجل رقم إيجار.",
-                    "No Ejar number is recorded.",
-                  )}
-                />
-              )}
-              <p className="pm-standard__note pm-lease__line">
-                {t(
-                  "غير مؤكد من إيجار؛ لا يوجد ربط بعد.",
-                  "Not confirmed by Ejar; there is no connection yet.",
-                )}
-              </p>
             </PmCard>
             <PmCard title={t("النسخ", "Versions")}>
               <ShortList

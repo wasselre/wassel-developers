@@ -199,25 +199,30 @@ async function checkActiveLease(page, origin, width, lang) {
   if ((await figures.locator('.standard-key-figure').count()) !== 4) throw new Error(`${label}: expected four key-figure boxes`);
   for (const value of ['96,000', '11,000', '13,000']) if (!(await figures.getByText(value, { exact: true }).count())) throw new Error(`${label}: key figure ${value} missing`);
   if (!(await figures.getByText(new RegExp(t('To verify', 'بانتظار المحاسب'))).count())) throw new Error(`${label}: the amount waiting for the accountant is missing`);
-  // P13.K1 (UI-P13-1, BW-P13-1): MAIN (about two thirds) is the compact stages box first, then the rent schedule; SIDE
-  // (about a third) holds the version terms, people, the unit, Ejar, versions, inspections, papers and history. From
-  // 1200 px they sit side by side, tops aligned; below, MAIN comes first (P13.S9.1).
+  // P13.K1 (UI-P13-1, BW-P13-1): MAIN (about two thirds) is the compact stages box first, then the version terms and
+  // Ejar; SIDE (about a third) holds people, the unit, versions, inspections, papers and history. From 1200 px they sit
+  // side by side, tops aligned; below, MAIN comes first (P13.S9.1).
   const layout = await page.evaluate(() => {
     const main = document.querySelector('.pm-lease__main'), side = document.querySelector('.pm-lease__side');
     if (!main || !side) return null;
     const box = (el) => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
     const stages = document.querySelector('.standard-stage-strip-frame--compact');
     const schedule = document.querySelector('.pm-lease__schedule');
-    const terms = [...side.querySelectorAll('h2, h3')].some((h) => /Current version|النسخة الحالية/.test(h.textContent));
+    const terms = [...main.querySelectorAll('h2, h3')].some((h) => /Current version|النسخة الحالية/.test(h.textContent));
+    const s = schedule && schedule.getBoundingClientRect(), m = main.getBoundingClientRect(), d = side.getBoundingClientRect();
+    const twoColumns = window.innerWidth >= 1200;
     return { main: box(main), side: box(side), stagesFirst: !!stages && main.firstElementChild?.contains(stages), stages: stages && box(main.firstElementChild),
-      scheduleBelow: !!schedule && !main.contains(schedule) && !side.contains(schedule) && schedule.getBoundingClientRect().top >= Math.max(main.getBoundingClientRect().bottom, side.getBoundingClientRect().bottom) - 1 && schedule.getBoundingClientRect().width >= main.getBoundingClientRect().width + (getComputedStyle(main.parentElement).gridTemplateColumns.split(' ').length > 1 ? side.getBoundingClientRect().width : 0) - 1, termsInSide: terms };
+      // Owner decision 8 Dec ("Full width below"; an exception to K1 for this schedule only): from 1200 px the schedule
+      // runs full width under both columns; below 1200 px it follows the main content, before the side.
+      scheduleBelow: !!s && !main.contains(schedule) && !side.contains(schedule) && (twoColumns
+        ? s.top >= Math.max(m.bottom, d.bottom) - 1 && s.width >= m.width + d.width - 1
+        : s.top >= m.bottom - 1 && s.bottom <= d.top + 1),
+      termsInMain: terms };
   });
   if (!layout) throw new Error(`${label}: the record has no main and side columns`);
   if (!layout.stagesFirst) throw new Error(`${label}: the compact stages box is not the first box of the main column`);
-  // Owner decision 8 Dec ("Full width below"; an exception to K1 for this schedule only): the rent schedule runs full
-  // width under the main and side columns.
-  if (!layout.scheduleBelow) throw new Error(`${label}: the rent schedule is not full width below the two columns`);
-  if (!layout.termsInSide) throw new Error(`${label}: the version terms are not in the side column`);
+  if (!layout.scheduleBelow) throw new Error(`${label}: the rent schedule is not full width below the two columns (below the main content on a narrow screen)`);
+  if (!layout.termsInMain) throw new Error(`${label}: the version terms are not under the stages box in the main column`);
   if (width >= 1200) {
     const ratio = layout.main.w / layout.side.w;
     if (Math.abs(layout.main.y - layout.side.y) > 2 || Math.abs(layout.main.x - layout.side.x) < 100 || ratio < 1.6 || ratio > 2.4) throw new Error(`${label}: main and side are not two thirds and a third side by side ${JSON.stringify(layout)}`);
@@ -267,12 +272,16 @@ async function checkActiveLease(page, origin, width, lang) {
       const scroll = document.querySelector('.pm-lease__schedule .standard-data-list__table-scroll');
       const heights = [...document.querySelectorAll('.pm-lease__schedule .standard-data-list__table-scroll tbody tr')].filter((r) => r.getClientRects().length).map((r) => Math.round(r.getBoundingClientRect().height));
       const sideways = scroll ? scroll.scrollWidth > scroll.clientWidth + 1 : true;
-      const result = { below, heights, sideways, inside, main, heads: [...document.querySelectorAll('.pm-lease__schedule th')].map((th) => th.textContent) };
+      // UI-P13-1 recheck (owner rule 16): the two columns end near each other, so no wide blank area sits beside the side
+      // column and the schedule starts soon after.
+      const uneven = Math.round(Math.abs(document.querySelector('.pm-lease__main').getBoundingClientRect().bottom - document.querySelector('.pm-lease__side').getBoundingClientRect().bottom));
+      const result = { uneven, below, heights, sideways, inside, main, heads: [...document.querySelectorAll('.pm-lease__schedule th')].map((th) => th.textContent) };
       if (columns) columns.style.maxWidth = '';
       return result;
     });
     if (rows.main > 1032) throw new Error(`${label}: the measure did not narrow the record to TEST's width (${rows.main} px)`);
     if (!rows.below) throw new Error(`${label}: the schedule is not full width below the two columns`);
+    if (rows.uneven > 200) throw new Error(`${label}: the main and side columns end ${rows.uneven} px apart at TEST's width (a blank area beside the taller one)`);
     if (rows.inside) throw new Error(`${label}: ${rows.inside} payment buttons are past the schedule table's edge at TEST's width`);
     if (rows.sideways) throw new Error(`${label}: the schedule's table scrolls sideways at TEST's width`);
     if (!rows.heights.length) throw new Error(`${label}: the schedule shows no rows to measure`);
@@ -281,7 +290,7 @@ async function checkActiveLease(page, origin, width, lang) {
     if (!rows.heads.some((h) => h.includes(t('Amount (SAR)', 'المبلغ (ريال)')))) throw new Error(`${label}: the amount column does not carry its unit: ${JSON.stringify(rows.heads)}`);
     const unitInCells = await page.evaluate(() => [...document.querySelectorAll('.pm-lease__schedule td')].filter((td) => /ريال|ر\.س|SAR/.test(td.textContent)).length);
     if (unitInCells) throw new Error(`${label}: ${unitInCells} schedule cells repeat the currency`);
-    console.log(`measure ${label}: schedule ${rows.main} px; schedule row heights ${Math.min(...rows.heights)}–${Math.max(...rows.heights)} px over ${rows.heights.length} rows`);
+    console.log(`measure ${label}: columns end ${rows.uneven} px apart; schedule ${rows.main} px; schedule row heights ${Math.min(...rows.heights)}–${Math.max(...rows.heights)} px over ${rows.heights.length} rows`);
   }
   // Record links are never underlined (B1.2, owner 6 Dec); on the lease record nothing that opens another record is plain
   // words: each is a quiet button with its visible fill (owner rule 8, UI-P13-9).

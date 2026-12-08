@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { APPROVED_PROVIDER_FILES, checkRepository, guarded, mayNameProvider, namedPaths, providerProblems, served, serviceProblems } from './check-services.mjs';
+import {
+  APPROVED_PROVIDER_FILES, checkRepository, guarded, mayNameProvider, namedPaths, parsedProviderProblems, providerProblems, served,
+  serviceProblems,
+} from './check-services.mjs';
 
 const entries = ['api/version.ts', 'api/haberchat/chats/[wid].ts', 'api/maqsam/session.ts'];
 const check = (input) => serviceProblems({ guardedList: [], behind: {}, guardSource: '', ...input });
@@ -149,21 +152,59 @@ describe('the text read before parsing', () => {
     expect(mayNameProvider('const a = 1;')).toBe(false);
   });
 
-  it('parses a text with any escape that could spell a provider differently', () => {
+  it('parses a text with any escape that makes another character', () => {
     for (const escape of ['\\u0041', '\\u{41}', '\\x41', '\\101', '\\\n', '\\\r\n', '\\\u2028', '\\\u2029']) {
       expect(mayNameProvider(`const text = 'a${escape}b';`), JSON.stringify(escape)).toBe(true);
     }
   });
 
+  it('reads a backslash before an ordinary character as that character', () => {
+    expect(mayNameProvider("await fetch('https://queue\\.fal\\.run/model');")).toBe(true);
+    expect(mayNameProvider("await fetch('https://api.\\anthropic.com/v1/messages');")).toBe(true);
+    expect(mayNameProvider("await fetch(process.env['F\\AL_BASE_URL']);")).toBe(true);
+    expect(mayNameProvider("const client = new \\Anthropic({});")).toBe(true);
+    expect(mayNameProvider("await fetch('/api\\.version');")).toBe(false);
+  });
+
+  // Each of these is reported by the parse; the text read first must let every one through (RV-CS-1, BW-1).
+  const spelled = [
+    'const client = new \\u0041nthropic({});',
+    "await fetch('https://queue.fal\\x2erun/model');",
+    "await fetch('https://queue.fal.\\\nrun/model');",
+    "await fetch('https://queue.fal\\056run/model');",
+    'await f\\u0065tch(process.env.F\\u0041L_URL);',
+    "await fetch('https://queue\\.fal\\.run/model');",
+    'await fetch(`https://queue.fal\\.run/${model}`);',
+    "await fetch('https://api.\\anthropic.com/v1/messages');",
+    "await fetch(process.env['F\\AL_BASE_URL']);",
+    "const url = process.env['ANTH\\ROPIC_URL']; await fetch(url);",
+  ];
+
   it('still finds a provider call spelled with escapes', () => {
-    expect(providerProblems('const client = new \\u0041nthropic({});', 'worker/src/example.ts')[0])
-      .toContain('raw new Anthropic(...)');
-    expect(providerProblems("await fetch('https://queue.fal\\x2erun/model');", 'worker/src/example.ts')[0])
-      .toContain('raw fetch(...)');
-    expect(providerProblems("await fetch('https://queue.fal.\\\nrun/model');", 'worker/src/example.ts')[0])
-      .toContain('raw fetch(...)');
-    expect(providerProblems('await f\\u0065tch(process.env.F\\u0041L_URL);', 'worker/src/example.ts')[0])
-      .toContain('raw fetch(...)');
+    for (const source of spelled) {
+      const problems = providerProblems(source, 'worker/src/example.js');
+      expect(problems, source).toHaveLength(1);
+      expect(problems[0], source).toMatch(/raw (new Anthropic|fetch)\(\.\.\.\)/);
+    }
+  });
+
+  it('skips only texts whose parse finds nothing', () => {
+    const texts = [
+      ...spelled,
+      'new Anthropic({});',
+      'const client = trackedAnthropic(new Anthropic({}), ref);\nawait client.messages.stream({});',
+      "await fetchImpl('https://queue.fal.run/model', {});",
+      "const origin = process.env.AI_ORIGIN ?? 'https://api.anthropic.com';\nawait fetch(`${origin}/v1/messages`);",
+      "const key = process.env.FAL_KEY;\nawait fetch('/api/ai', { headers: { Authorization: key } });",
+      "await fetch('/api/version');",
+      "const pattern = /\\d+\\.\\w+/; const tab = '\\t';",
+      'const a = 1;',
+    ];
+    for (const source of texts) {
+      for (const file of ['worker/src/example.ts', 'worker/src/example.js', 'src/example.tsx']) {
+        expect(providerProblems(source, file, {}), `${file}: ${source}`).toEqual(parsedProviderProblems(source, file));
+      }
+    }
   });
 });
 

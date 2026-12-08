@@ -13,6 +13,7 @@
  */
 import { useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { ChevronDown } from 'lucide-react';
 import { useHas } from '@/lib/access/useAccess';
 import { Button, IconButton } from '@/components/ui/standard/Button';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
@@ -56,7 +57,11 @@ interface IbanDraft { iban_number: string; alias_name: string; bank_name: string
 interface BuildingDraft { name_ar: string; name_en: string; building_number: string; city: string; district: string; address: string; manager_user_id: string; areas: string }
 export interface SetupUnit { key: string; label: string; unit_number: string; floor: string; unit_type: string; area: string; share: string; asking_rent: string;
   /** BW-1: one of the developer's units; its name and number come from the inventory. */
-  inventory_unit_id?: string; inventory_label?: string }
+  inventory_unit_id?: string; inventory_label?: string;
+  /** A sold developer's unit: its buyer owns it, so the owner's share is 0 unless typed (BW-R1). */
+  sold?: boolean }
+/** The share a row stands for when nothing is typed: 0 for a sold unit, 100 otherwise. */
+export const shareOf = (u: SetupUnit) => u.share.trim() || (u.sold ? '0' : '');
 /** BW-2: the building's Ejar details offered here (the region, city and district numbers stay on the Ejar details form). */
 const EJAR_KEYS = ['deed_type', 'deed_number', 'deed_issue_date_hijri', 'na_building_number', 'na_postal_code', 'na_additional_number', 'ejar_property_number',
   'na_street', 'ejar_property_type', 'ejar_property_usage'] as const;
@@ -131,7 +136,7 @@ export function setupPayload(f: SetupDraft, may: { owner: boolean; newOwner: boo
     ...(ejarPayload(f.ejar) ? { ejar: ejarPayload(f.ejar) } : {}),
     units: f.units.map((u) => ({ ...(u.inventory_unit_id ? { inventory_unit_id: u.inventory_unit_id } : { label: u.label.trim(), unit_number: clean(u.unit_number) }),
       floor: clean(u.floor), unit_type: clean(u.unit_type), area: clean(pmNumberText(u.area)),
-      ...(withOwner && u.share.trim() ? { share: pmNumberText(u.share) } : {}), ...(may.asking && u.asking_rent.trim() ? { asking_rent: pmNumberText(u.asking_rent) } : {}) })),
+      ...(withOwner && shareOf(u) ? { share: pmNumberText(shareOf(u)) } : {}), ...(may.asking && u.asking_rent.trim() ? { asking_rent: pmNumberText(u.asking_rent) } : {}) })),
     ...(extra.confirm_no_manager ? { confirm_no_manager: 'true' } : {}),
     ...(withOwner && may.agreement && f.withAgreement && f.units.length > 0 ? { agreement: { number: f.number.trim(), starts_on: f.starts_on, ends_on: f.ends_on || null,
       terms: structuredClone(f.terms), approve: may.approve && f.approve } } : {}),
@@ -219,6 +224,7 @@ export function BuildingSetup(frame: FormFrameProps) {
   const showShares = may.owner && f.ownerMode !== 'none';
   const showAgreement = may.owner && may.agreement && f.ownerMode !== 'none';
   const agreementOn = showAgreement && f.withAgreement && f.units.length > 0;
+  const noOwnedUnit = agreementOn && f.units.every((u) => Number(pmNumberText(shareOf(u) || '100')) === 0);
   const staffOptions: PickOption[] = [{ value: NONE, label: t('بلا مسؤول', 'No manager') }, ...frame.staff.map((s) => ({ value: s.id, label: personName(s, isAr) }))];
   const ownerModes = [{ value: 'file', label: t('مالك مسجّل', 'Owner on file') }, ...(may.newOwner ? [{ value: 'new', label: t('مالك جديد', 'New owner') }] : []),
     { value: 'none', label: t('لاحقاً', 'Later') }];
@@ -243,7 +249,7 @@ export function BuildingSetup(frame: FormFrameProps) {
     if (bad && narrow && bad.key !== openKey) { setOpenKey(bad.key); await new Promise((r) => requestAnimationFrame(r)); }
     const ejarBad = Object.keys(ejarCheck(ejarValues(f.ejar))).length > 0;
     if (ejarBad && !f.ejarOpen) { setF((x) => ({ ...x, ejarOpen: true })); await new Promise((r) => requestAnimationFrame(r)); }
-    if (!form.check() || choicesMissing || bad || ejarBad) return false;
+    if (!form.check() || choicesMissing || bad || ejarBad || noOwnedUnit) return false;
     setBusy(true);
     try {
       let seen = matches;
@@ -309,7 +315,7 @@ export function BuildingSetup(frame: FormFrameProps) {
   /** What keeps row i from saving (the same checks its fields show). */
   const rowProblem = (u: SetupUnit, i: number) => nameOk(i)(u.label) ?? numberOk(i)() ?? areaOk(u.area) ?? (showShares ? shareOk(u.share) : undefined) ?? (may.asking ? money(u.asking_rent) : undefined);
   const cell = (u: SetupUnit, i: number, k: keyof SetupUnit, label: string, extra: Partial<React.ComponentProps<typeof TextField>> = {}) =>
-    <TextField key={k} label={narrow ? label : `${label} · ${unitName(i)}`} hideLabel={!narrow} value={u[k] ?? ''} onChange={(v) => unit(i, { [k]: v } as Partial<SetupUnit>)} {...extra} />;
+    <TextField key={k} label={narrow ? label : `${label} · ${unitName(i)}`} hideLabel={!narrow} value={String(u[k] ?? '')} onChange={(v) => unit(i, { [k]: v } as Partial<SetupUnit>)} {...extra} />;
   const fromInventory = (u: SetupUnit, i: number) => <p key="inventory" className="pm-props__setup-inventory" aria-label={narrow ? undefined : `${t('وحدة من المخزون', 'Inventory unit')} · ${unitName(i)}`}>
     <span className="pm-props__setup-inventory-tag">{t('من المخزون', 'Inventory')}</span> <bdi>{u.inventory_label}</bdi></p>;
   const cells = (u: SetupUnit, i: number) => [
@@ -319,7 +325,7 @@ export function BuildingSetup(frame: FormFrameProps) {
     cell(u, i, 'floor', t('الدور', 'Floor'), { maxLength: 20 }),
     cell(u, i, 'unit_type', t('النوع', 'Type'), { maxLength: 60 }),
     cell(u, i, 'area', t('المساحة م²', 'Area m²'), { inputMode: 'decimal', dir: 'ltr', validate: areaOk }),
-    ...(showShares ? [cell(u, i, 'share', t('نصيب المالك ٪', 'Owner\'s share %'), { inputMode: 'decimal', dir: 'ltr', placeholder: '100', validate: shareOk })] : []),
+    ...(showShares ? [cell(u, i, 'share', t('نصيب المالك ٪', 'Owner\'s share %'), { inputMode: 'decimal', dir: 'ltr', placeholder: u.sold ? '0' : '100', validate: shareOk })] : []),
     ...(may.asking ? [<PmMoneyField key="asking_rent" label={narrow ? rentHead : `${rentHead} · ${unitName(i)}`} hideLabel={!narrow} value={u.asking_rent}
       onChange={(v: string) => unit(i, { asking_rent: v })} validate={money} />] : []),
   ];
@@ -331,7 +337,7 @@ export function BuildingSetup(frame: FormFrameProps) {
     ...(showShares ? [t('نصيب المالك ٪', 'Owner\'s share %')] : []), ...(may.asking ? [rentHead] : [])];
   /** UI-6: a folded phone card is one line of what was typed, with «تعديل» to open it again. */
   const summary = (u: SetupUnit) => [u.inventory_unit_id ? u.inventory_label : u.label.trim(), u.inventory_unit_id ? '' : u.unit_number.trim(), u.floor.trim() && t(`الدور ${u.floor.trim()}`, `Floor ${u.floor.trim()}`),
-    showShares && `${u.share.trim() || '100'}٪`, may.asking && u.asking_rent.trim() && t(`${u.asking_rent.trim()} ريال`, `SAR ${u.asking_rent.trim()}`)].filter(Boolean).join(' · ');
+    showShares && `${shareOf(u) || '100'}${t('٪', '%')}`, may.asking && u.asking_rent.trim() && t(`${u.asking_rent.trim()} ريال`, `SAR ${u.asking_rent.trim()}`)].filter(Boolean).join(' · ');
   const addUnit = () => {
     if (frozen) return;
     const row = nextUnit(f.units);
@@ -345,8 +351,10 @@ export function BuildingSetup(frame: FormFrameProps) {
     const r = found.find((x) => String(x.id) === id);
     const row: SetupUnit = { ...nextUnit(f.units), label: '', unit_number: '', inventory_unit_id: id, inventory_label: label,
       // A sold unit belongs to its buyer: 0 leaves it out of this owner's share and the agreement until the buyer is added from its page.
-      share: r?.sales_status === 'sold' && showShares ? '0' : '' };
-    setF((x) => ({ ...x, units: [...x.units, row] }));
+      share: '', sold: r?.sales_status === 'sold' };
+    // BW-R2: an untouched empty row (the one the screen opens with) gives way to the first inventory unit.
+    const blank = (u: SetupUnit) => !u.inventory_unit_id && ['label', 'unit_number', 'floor', 'unit_type', 'area', 'share', 'asking_rent'].every((k) => !String(u[k as keyof SetupUnit] ?? '').trim());
+    setF((x) => ({ ...x, units: [...x.units.filter((u) => !blank(u)), row] }));
     setOpenKey(row.key);
   };
   const ej = ejarValues(f.ejar);
@@ -405,14 +413,14 @@ export function BuildingSetup(frame: FormFrameProps) {
           <Pick label={t('المسؤول', 'Manager')} options={staffOptions} value={f.building.manager_user_id || NONE} onChange={(v) => building('manager_user_id', v === NONE ? '' : v)} recentKey="pm-building-manager" />
           <TextField textarea rows={2} label={t('المناطق المشتركة (سطر لكل منطقة)', 'Shared areas (one per line)')} value={f.building.areas} onChange={(v) => building('areas', v)} maxLength={2000} />
           <div className="pm-props__setup-ejar">
-            <Button tone="quiet" aria-expanded={!!f.ejarOpen} onClick={() => change({ ejarOpen: !f.ejarOpen })}>
+            <Button tone="quiet" aria-expanded={!!f.ejarOpen} icon={<ChevronDown aria-hidden="true" className={f.ejarOpen ? 'pm-props__setup-turned' : undefined} />} onClick={() => change({ ejarOpen: !f.ejarOpen })}>
               {t('تفاصيل إيجار للمبنى (اختياري)', 'The building\'s Ejar details (optional)')}{!f.ejarOpen && ejarFilled ? ` · ${ejarFilled}` : ''}</Button>
             {f.ejarOpen && <>
               <p className="pm-props__setup-note">{t('الصك والعنوان الوطني ونوع العقار، كما في نموذج تفاصيل إيجار. أرقام المنطقة والمدينة والحي تُكتب من صفحة المبنى.', 'The deed, National Address and property type, as on the Ejar details form. The region, city and district numbers are typed on the building\'s page.')}</p>
               <div className="pm-props__setup-three">
                 <SelectField label={t('نوع الصك', 'Deed type')} value={ej.deed_type} options={ejarOptions(DEED_TYPES, isAr)} onChange={(v) => ejar('deed_type', v)} />
                 {ejarBox('deed_number', t('رقم الصك', 'Deed number'), { dir: 'ltr', inputMode: 'numeric', maxLength: 40 })}
-                {ejarBox('deed_issue_date_hijri', t('تاريخ إصدار الصك (هجري)', 'Deed issue date (Hijri)'), { dir: 'ltr', maxLength: 10, placeholder: '1445-03-17' })}
+                {ejarBox('deed_issue_date_hijri', t('تاريخ إصدار الصك (هجري)', 'Deed issue date (Hijri)'), { dir: 'ltr', maxLength: 10, hint: t('مثال: 1445-03-17', 'For example 1445-03-17') })}
               </div>
               <div className="pm-props__setup-four">
                 {ejarBox('na_building_number', t('رقم المبنى الوطني (4 أرقام)', 'National building number (4 digits)'), { dir: 'ltr', inputMode: 'numeric', maxLength: 4 })}
@@ -420,11 +428,11 @@ export function BuildingSetup(frame: FormFrameProps) {
                 {ejarBox('na_additional_number', t('الرقم الإضافي (4 أرقام)', 'Additional number (4 digits)'), { dir: 'ltr', inputMode: 'numeric', maxLength: 4 })}
                 {ejarBox('ejar_property_number', t('رقم العقار (4 أرقام)', 'Property number (4 digits)'), { dir: 'ltr', inputMode: 'numeric', maxLength: 4 })}
               </div>
-              <div className="pm-props__setup-three">
+              <FormRow>
                 {ejarBox('na_street', t('الشارع', 'Street'), { maxLength: 160 })}
                 <SelectField label={t('نوع العقار', 'Property type')} value={ej.ejar_property_type} options={ejarOptions(PROPERTY_TYPES, isAr)} onChange={(v) => ejar('ejar_property_type', v)} />
-                <SelectField label={t('استخدام العقار', 'Property use')} value={ej.ejar_property_usage} options={ejarOptions(PROPERTY_USAGES, isAr)} onChange={(v) => ejar('ejar_property_usage', v)} />
-              </div>
+              </FormRow>
+              <SelectField label={t('استخدام العقار', 'Property use')} value={ej.ejar_property_usage} options={ejarOptions(PROPERTY_USAGES, isAr)} onChange={(v) => ejar('ejar_property_usage', v)} />
             </>}
           </div>
           {matches && matches.length > 0 && <div ref={dupRef} tabIndex={-1} className="pm-props__setup-stop"><MatchList matches={matches} reason={reason} setReason={setReason} /></div>}
@@ -465,6 +473,7 @@ export function BuildingSetup(frame: FormFrameProps) {
             ? <p className="pm-props__setup-note">{t('تحتاج الاتفاقية مالكاً؛ اختر المالك أولاً.', 'The agreement needs an owner; choose the owner first.')}</p>
             : <>
               <Tick label={t('إضافة اتفاقية الإدارة لهذه الوحدات الآن', 'Add the management agreement for these units now')} checked={f.withAgreement} onChange={(withAgreement) => change({ withAgreement })} />
+              {noOwnedUnit && <p className="standard-field__error" role="alert">{t('تحتاج الاتفاقية وحدة يملكها المالك (نصيبه أكبر من صفر).', 'The agreement needs a unit the owner owns (a share above 0).')}</p>}
               {f.withAgreement && f.units.length === 0 && <p className="pm-props__setup-note">{t('تحتاج الاتفاقية وحدة واحدة على الأقل.', 'The agreement needs at least one unit.')}</p>}
               {f.withAgreement && f.units.length > 0 && <>
                 <div className="pm-props__setup-three">

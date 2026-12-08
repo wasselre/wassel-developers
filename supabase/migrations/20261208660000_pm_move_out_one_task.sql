@@ -41,7 +41,7 @@ BEGIN
     'lease', jsonb_build_object('id', l.id, 'number', l.number, 'status', l.status, 'pm_unit_id', l.pm_unit_id,
       'unit', (SELECT app_private.pm_unit_facts(u)->>'label' FROM public.app_pm_units u WHERE u.id = l.pm_unit_id),
       'starts_on', v.starts_on, 'ends_on', v.ends_on, 'ended_on', l.ended_on, 'end_reason', l.end_reason,
-      'moved_out_at', l.moved_out_at, 'keys_returned', l.keys_returned),
+      'moved_in_at', l.moved_in_at, 'moved_out_at', l.moved_out_at, 'keys_returned', l.keys_returned),
     'inspection', CASE WHEN i.id IS NULL THEN NULL ELSE jsonb_build_object('id', i.id, 'status', i.status, 'items', i.items, 'results', i.results,
       'keys_count', i.keys_count, 'notes', i.notes, 'outcome', i.outcome,
       'photos', (SELECT coalesce(jsonb_agg(jsonb_build_object('file_id', x.file_id, 'item_key', x.item_key) ORDER BY x.added_at), '[]'::jsonb)
@@ -50,7 +50,21 @@ BEGIN
     'template_missing', i.id IS NULL AND t.id IS NULL,
     'deposit', jsonb_build_object('money_on', money_on, 'held', held, 'settlement', settlement),
     'can', jsonb_build_object('end', app_private.pm_holds('pm.leases.approve'), 'keys', app_private.pm_holds('pm.leasing.manage'),
-      'inspect', app_private.pm_holds('pm.inspections.manage'), 'deposit', held IS NOT NULL AND app_private.pm_holds('pm.rent.record')));
+      'inspect', app_private.pm_holds('pm.inspections.manage'), 'repair', app_private.pm_holds('pm.maintenance.manage'), 'deposit', held IS NOT NULL AND app_private.pm_holds('pm.rent.record')));
+END $$;
+
+-- The task's result, recorded once under its key: what was done and the step it stopped at (NULL when all are done).
+CREATE FUNCTION app_private.pm_move_out_done(p_lease uuid, p_key text, p_next text, p_repairs jsonb, p_deposit jsonb, p_inspection uuid) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE out_ jsonb;
+BEGIN
+  SELECT jsonb_build_object('ok', true, 'lease_id', z.id, 'status', z.status, 'moved_out_at', z.moved_out_at,
+      'inspection_id', coalesce(p_inspection, (SELECT i.id FROM public.app_pm_inspections i WHERE i.lease_id = z.id AND i.kind = 'move_out'
+        AND i.status IN ('open', 'completed') ORDER BY (i.status = 'completed') DESC, i.started_at DESC LIMIT 1)),
+      'next', p_next, 'repairs', coalesce(p_repairs, '{}'::jsonb), 'deposit_id', p_deposit->>'id', 'held', p_deposit->'held', 'refund', p_deposit->'refund')
+    INTO out_ FROM public.app_pm_leases z WHERE z.id = p_lease;
+  PERFORM app_private.pm_log('lease', p_lease, 'move_out_task', (SELECT pm_unit_id FROM public.app_pm_leases WHERE id = p_lease), out_, NULL, 'app', p_key);
+  RETURN out_ || jsonb_build_object('repeated', false);
 END $$;
 
 -- ---------------------------------------------------------------- the task
@@ -61,6 +75,10 @@ END $$;
 --                repairs: [{item_key, title, description, category}]} while the move-out inspection is not completed
 --   deposit     {deductions: [{reason, amount, evidence: [file ids], item_key}]}  (absent: no proposal now)
 -- A deduction's item_key cites the repair this task made for that item, as the deposit's request_id.
+-- Steps run in order and the save stops, without error, at the first step whose part is absent, so offices that split the
+-- work (approver ends, leasing takes the keys, a technician inspects) each save their own part and the next person opens the
+-- same task (BW-MO-3). A lease the tenant never moved into is cancelled or terminated, never handed back (BW-MO-1). Items
+-- sent to maintenance also need pm.maintenance.manage, the key that opens a repair on the maintenance page (BW-MO-2).
 CREATE FUNCTION public.app_pm_move_out(p_payload jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE p jsonb := coalesce(p_payload, '{}'::jsonb); key_ text := app_private.pm_text(p->>'request_key', 80);
@@ -80,16 +98,26 @@ BEGIN
     RAISE EXCEPTION 'move_out_fields: Unknown move-out step' USING ERRCODE = 'WS422';
   END IF;
 
-  -- 1. The lease ends: early (terminate) or at its end (end), each under pm.leases.approve.
+  IF l.moved_in_at IS NULL THEN
+    RAISE EXCEPTION 'not_moved_in: The tenant never moved in; cancel or terminate the lease instead' USING ERRCODE = 'WS409';
+  END IF;
+
+  -- 1. The lease ends: early (terminate) or at its end (end), each under pm.leases.approve, on a day from its start to today.
   IF l.status IN ('approved', 'active') THEN
     kind_ := e->>'kind';
-    IF e IS NULL OR coalesce(kind_, '') NOT IN ('end', 'terminate') THEN RAISE EXCEPTION 'lease_state: End the lease first' USING ERRCODE = 'WS409'; END IF;
+    IF e IS NULL THEN RETURN app_private.pm_move_out_done(l.id, key_, 'end', repairs, dep, NULL); END IF;
+    IF coalesce(kind_, '') NOT IN ('end', 'terminate') THEN RAISE EXCEPTION 'move_out_fields: Choose how the lease ends' USING ERRCODE = 'WS422'; END IF;
+    IF app_private.pm_date(e->>'ended_on') IS NULL OR app_private.pm_date(e->>'ended_on') > app_private.pm_today()
+       OR app_private.pm_date(e->>'ended_on') < (SELECT v.starts_on FROM public.app_pm_lease_versions v WHERE v.id = l.current_version_id) THEN
+      RAISE EXCEPTION 'end_day: The end day is from the lease''s start to today' USING ERRCODE = 'WS422';
+    END IF;
     PERFORM public.app_pm_leasing_action(kind_, jsonb_strip_nulls(jsonb_build_object('lease_id', l.id, 'reason', e->>'reason', 'ended_on', e->>'ended_on')));
   END IF;
 
   -- 2. The keys are back: the unit is vacant, keys with the office (pm.leasing.manage).
   SELECT * INTO l FROM public.app_pm_leases WHERE id = l.id;
   IF l.moved_out_at IS NULL THEN
+    IF jsonb_typeof(p->'keys') IS DISTINCT FROM 'object' THEN RETURN app_private.pm_move_out_done(l.id, key_, 'keys', repairs, dep, NULL); END IF;
     PERFORM public.app_pm_leasing_action('move_out', jsonb_build_object('lease_id', l.id, 'keys_returned', coalesce((p->'keys'->>'returned')::boolean, false)));
   END IF;
 
@@ -97,7 +125,8 @@ BEGIN
   SELECT * INTO i FROM public.app_pm_inspections WHERE lease_id = l.id AND kind = 'move_out' AND status IN ('open', 'completed')
    ORDER BY (status = 'completed') DESC, started_at DESC LIMIT 1;
   IF i.id IS NULL OR i.status = 'open' THEN
-    IF ins IS NULL THEN RAISE EXCEPTION 'inspection_required: Record the move-out inspection' USING ERRCODE = 'WS409'; END IF;
+    IF ins IS NULL THEN RETURN app_private.pm_move_out_done(l.id, key_, 'inspection', repairs, dep, i.id); END IF;
+    IF jsonb_array_length(coalesce(ins->'repairs', '[]'::jsonb)) > 0 THEN PERFORM app_private.pm_require('pm.maintenance.manage'); END IF;
     IF i.id IS NULL THEN
       -- Started in its own statement, so the read after it sees the new row.
       rid := (public.app_pm_inspection_action('start', jsonb_build_object('pm_unit_id', l.pm_unit_id, 'kind', 'move_out', 'lease_id', l.id))->>'id')::uuid;
@@ -137,14 +166,11 @@ BEGIN
     dep := public.app_pm_deposit_action('propose', jsonb_build_object('lease_id', l.id, 'deductions', deds));
   END IF;
 
-  SELECT jsonb_build_object('ok', true, 'lease_id', z.id, 'status', z.status, 'moved_out_at', z.moved_out_at, 'inspection_id', i.id,
-      'repairs', repairs, 'deposit_id', dep->>'id', 'held', dep->'held', 'refund', dep->'refund')
-    INTO out_ FROM public.app_pm_leases z WHERE z.id = l.id;
-  PERFORM app_private.pm_log('lease', l.id, 'move_out_task', l.pm_unit_id, out_, NULL, 'app', key_);
-  RETURN out_ || jsonb_build_object('repeated', false);
+  RETURN app_private.pm_move_out_done(l.id, key_, NULL, repairs, dep, i.id);
 END $$;
 
 REVOKE ALL ON FUNCTION public.app_pm_move_out_options(uuid), public.app_pm_move_out(jsonb) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION app_private.pm_move_out_done(uuid, text, text, jsonb, jsonb, uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.app_pm_move_out_options(uuid), public.app_pm_move_out(jsonb) TO authenticated;
 
 NOTIFY pgrst, 'reload schema';

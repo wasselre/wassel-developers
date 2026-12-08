@@ -14,8 +14,9 @@
  *     one always shown and marked, a sand fill on a computer too (never an underline), and in the last visible slot
  *     when it comes later in the order; «المزيد» opens the rest and a pick opens that section and takes that slot;
  *   - at 1366 × 900 the frame above a workspace page is at most 170 px (P13.F1): the 56 px top bar, the section bar
- *     flush under it, 8 px, the page header and 16 px; also with the sections in the side menu (Sales keeps its tools
- *     row there, flush too);
+ *     flush under it, 8 px, the page header and 16 px; with the sections in the side menu no row is left, the page
+ *     goes up 40 px and Sales' tools move into the top bar; and on the real HR, Finance, Procurement and Legal pages
+ *     (their own previews), where a page that does not meet it yet keeps exactly its recorded shortfall (REAL_F1_DEBT);
  *   - at 320, 350 and 360 px a long Sales section opened from «المزيد» sits beside «عملي», never alone (ST-BW-6);
  *   - at 320 px Finance's «Exports & reconcile» open keeps every name on two lines at most and the bar at 44 px
  *     (SP-UI-1), with «اليوم» still on screen beside it (SP-BW-2);
@@ -558,13 +559,9 @@ async function checkScreen(browser, { screen, framed, record, tabs, active, back
 /** DB-UI-1, DB-UI-6: Property management's Today under the frame's one title. */
 /**
  * P13.F1: at 1366 × 900 the frame above a workspace page's content is at most 170 px: the 56 px top bar, the section
- * bar (40) flush under it, 8 px, the page header (44 as one row) and 16 px, so 164. A page whose own header is still
- * taller than one row is checked part by part (bar, section bar and gaps) and named; it meets 170 once its header is.
+ * bar (40) flush under it, 8 px, the page header (44 as one row) and 16 px, so 164. PM Today's own header is one row
+ * now (pm-places, on main 8 Dec 2026), so it no longer has an exception here. Real pages are checked in checkRealFrame.
  */
-const F1_OWN_HEADER = {
-  // PM Today's own header is title and line (74 px) until the PM pages move to the one-row header (P13.S1).
-  'property-today': 'PM Today',
-};
 async function frameHeight(page, screen, label) {
   const frame = await page.evaluate(() => {
     const bar = document.querySelector('.shell-bar').getBoundingClientRect();
@@ -577,7 +574,78 @@ async function frameHeight(page, screen, label) {
   });
   if (!frame || frame.total === null) throw new Error(`${label}: no page header and content to measure the frame (P13.F1)`);
   if (frame.above > 104.5 || frame.below > 16.5) throw new Error(`${label}: ${Math.round(frame.above)} px above the page header (56 + 40 + 8 = 104) and ${Math.round(frame.below)} under it (16) (P13.F1)`);
-  if (frame.total > 170.5 && !(F1_OWN_HEADER[screen] && frame.header > 44.5)) throw new Error(`${label}: ${Math.round(frame.total)} px above the content, over 170 (P13.F1): ${JSON.stringify(frame)}`);
+  if (frame.total > 170.5) throw new Error(`${label}: ${Math.round(frame.total)} px above the content, over 170 (P13.F1): ${JSON.stringify(frame)}`);
+}
+
+/**
+ * P13.F1 on real pages (RV-D1, 8 Dec 2026). The shell preview's sections are one-line samples, so on its own this check
+ * called the frame 164 everywhere while TEST showed 202–238. Each workspace's own preview renders its real workspace
+ * and pages on the shared section bar, with no top bar (the app's is 56). Under the section bar's top a page must take
+ * 40 + 8 + 44 + 16 = 108, so 164 in the app:
+ *   - the section bar is one row of 40;
+ *   - the page header starts 8 px under it, with nothing in between;
+ *   - the header is one row of at most 44;
+ *   - the content starts 16 px under it.
+ * A page that does not meet that yet is named in REAL_F1_DEBT with what it measures today, and must keep to exactly
+ * that, so nothing grows unnoticed. Once a page meets the rule, its entry must go.
+ */
+const REAL_FRAMES = [
+  { key: 'hr-jobs', path: '/hr-preview.html?section=jobs' },
+  { key: 'finance-today', path: '/finance-preview.html?section=today' },
+  { key: 'procurement-today', path: '/procurement-preview.html?section=today' },
+  { key: 'legal-review', path: '/legal-preview.html?section=review' },
+];
+/** What each page measures today, in px: `notice` above the header, the header, and the space `below` it. */
+const REAL_F1_DEBT = {
+  // A title and a line (PageTop's subtitle, not the one-row header's ⓘ, P13.S1), in a grid whose gap (24) adds to the
+  // header's 16.
+  'hr-jobs': { notice: 0, header: 74, below: 40 },
+  // A title and a line; the page's flex gap (16) adds to the header's 16.
+  'finance-today': { notice: 0, header: 70, below: 32 },
+  'procurement-today': { notice: 0, header: 66, below: 32 },
+  // The privacy notice is a row (24 + 8) between the section bar and the header; then a title and a line.
+  'legal-review': { notice: 36, header: 66, below: 32 },
+};
+async function checkRealFrame(browser, { key, path }, lang) {
+  const label = `${key} (real page), 1366 ${lang}`;
+  const { context, page } = await openSteadyPage(browser, { viewport: { width: 1366, height: 900 } });
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('request', (request) => {
+    const target = new URL(request.url());
+    if (!['http:', 'https:'].includes(target.protocol)) return;
+    if (target.origin !== origin || target.pathname.startsWith('/api/') || target.pathname.startsWith('/rest/')) outside.push(request.url());
+  });
+  await page.goto(`${origin}${path}&lang=${lang}`, { waitUntil: 'networkidle' });
+  await page.locator('.shell-tabs--computer').waitFor({ state: 'visible', timeout: TIMEOUT });
+  await page.locator('.standard-page-top').first().waitFor({ state: 'visible', timeout: TIMEOUT });
+  await page.evaluate(() => document.fonts.ready);
+  await settle(page, path);
+  const facts = await page.evaluate(() => {
+    const tabs = document.querySelector('.shell-tabs--computer').getBoundingClientRect();
+    const top = document.querySelector('.standard-page-top');
+    let next = top.nextElementSibling;
+    while (next && next.getBoundingClientRect().height === 0) next = next.nextElementSibling;
+    const head = top.getBoundingClientRect();
+    return { bar: tabs.height, notice: head.top - tabs.bottom - 8, header: head.height, below: next ? next.getBoundingClientRect().top - head.bottom : null };
+  });
+  await context.close();
+  if (errors.length) throw new Error(`${label}: page error: ${errors[0]}`);
+  if (facts.below === null) throw new Error(`${label}: no content under the page header to measure (P13.F1)`);
+  if (Math.abs(facts.bar - 40) > 0.5) throw new Error(`${label}: the section bar is ${Math.round(facts.bar)} px, not one row of 40 (P13.F2)`);
+  const measured = { notice: Math.round(facts.notice), header: Math.round(facts.header), below: Math.round(facts.below) };
+  const meets = measured.notice <= 0 && facts.header <= 44.5 && facts.below <= 16.5;
+  const debt = REAL_F1_DEBT[key];
+  if (!debt) {
+    if (!meets) throw new Error(`${label}: ${JSON.stringify(measured)}; the page must start 8 px under the section bar, be one row of 44 and leave 16 under it (P13.F1, P13.S1)`);
+  } else if (meets) {
+    throw new Error(`${label}: meets P13.F1 now (${JSON.stringify(measured)}); remove its REAL_F1_DEBT entry`);
+  } else {
+    for (const part of ['notice', 'header', 'below']) {
+      if (Math.abs(measured[part] - debt[part]) > 1) throw new Error(`${label}: ${part} is ${measured[part]} px, not the ${debt[part]} recorded in REAL_F1_DEBT; it may only move to the rule (0 / 44 / 16) (P13.F1)`);
+    }
+  }
+  return label;
 }
 
 /** Where the page header, the section rows and a workspace's tools («أدوات») are, measured from the top bar. */
@@ -620,9 +688,7 @@ async function checkSidebarFrame(browser, screen, lang, [width, height] = [1366,
   if (facts.rows.length) throw new Error(`${label}: a row is left above the page header: ${JSON.stringify(facts.rows)} (owner, 8 Dec 2026)`);
   if (facts.above > 64.5) throw new Error(`${label}: ${Math.round(facts.above)} px from the top bar to the page header, over 56 + 8 = 64: the page did not go up (owner, 8 Dec 2026)`);
   if (before.above - facts.above < 39.5) throw new Error(`${label}: the page went up ${Math.round(before.above - facts.above)} px, not the section bar's 40: ${JSON.stringify({ before, facts })}`);
-  // A page whose own header is still taller than one row (F1_OWN_HEADER) is held to the same frame around that header.
-  const total = F1_OWN_HEADER[screen] && facts.header > 44.5 ? facts.total - facts.header + 44 : facts.total;
-  if (total > 124.5) throw new Error(`${label}: ${Math.round(facts.total)} px above the content, over 124 (P13.F1): ${JSON.stringify(facts)}`);
+  if (facts.total > 124.5) throw new Error(`${label}: ${Math.round(facts.total)} px above the content, over 124 (P13.F1): ${JSON.stringify(facts)}`);
   if (screen === 'sales') {
     if (!facts.tools?.inBar || facts.tools.width === 0 || facts.tools.height > 40.5) throw new Error(`${label}: Sales' «أدوات» is not a 40 px control in the top bar: ${JSON.stringify(facts.tools)}`);
     await page.getByRole('button', { name: lang === 'ar' ? 'أدوات' : 'Tools', exact: true }).click();
@@ -1066,6 +1132,9 @@ try {
   }
   // The narrowest computer, where the top bar is fullest and the side menu nearest the tools' menu (UI-SB-1).
   for (const lang of LANGS) passed.push(await checkSidebarFrame(browser, 'sales', lang, [1024, 768]));
+  for (const item of REAL_FRAMES) {
+    for (const lang of LANGS) passed.push(await checkRealFrame(browser, item, lang));
+  }
   for (const size of [[1366, 768], [1280, 800], [PHONE_WIDTH, 844]]) {
     for (const lang of LANGS) passed.push(await checkFullHeight(browser, size, lang));
   }

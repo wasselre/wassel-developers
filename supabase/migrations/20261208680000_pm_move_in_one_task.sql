@@ -130,14 +130,21 @@ BEGIN
   RETURN app_private.pm_move_in_done(l.id, key_, NULL, i.id);
 END $$;
 
--- A move-in is recorded only while no other lease on the unit has its tenant in, whatever path records it (the single «record
--- the move-in» step, this task, or an import of a running lease); an imported past lease (moved out too) is not blocked.
+-- A move-in is recorded only while no other lease on the unit has its tenant in, whatever path records it: the single «record
+-- the move-in» step, this task, or an import. Intended for imports too (coordinator, 8 Dec 2026): an import cannot put two
+-- tenants in one unit. The import's apply step marks a running lease moved in with an UPDATE, so an import row whose unit still
+-- has another tenant in (an older lease whose move-out was never recorded; overlapping dates are already refused as
+-- lease_overlap) stops the import with this message naming that lease, and the office records that move-out first. An
+-- imported past lease (moved out in the same row) is not blocked. The INSERT trigger covers any future path that inserts a
+-- lease already moved in.
 CREATE FUNCTION app_private.pm_lease_move_in_guard() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE other text;
 BEGIN
-  IF EXISTS (SELECT 1 FROM public.app_pm_leases o WHERE o.pm_unit_id = NEW.pm_unit_id AND o.id <> NEW.id
-      AND o.moved_in_at IS NOT NULL AND o.moved_out_at IS NULL) THEN
-    RAISE EXCEPTION 'unit_occupied: Another tenant is still in this unit; record their move-out first' USING ERRCODE = 'WS409';
+  SELECT o.number INTO other FROM public.app_pm_leases o WHERE o.pm_unit_id = NEW.pm_unit_id AND o.id <> NEW.id
+     AND o.moved_in_at IS NOT NULL AND o.moved_out_at IS NULL ORDER BY o.moved_in_at LIMIT 1;
+  IF FOUND THEN
+    RAISE EXCEPTION 'unit_occupied: The tenant of lease % is still in this unit; record that move-out first', other USING ERRCODE = 'WS409';
   END IF;
   RETURN NEW;
 END $$;

@@ -651,6 +651,11 @@ export function pmError(e: unknown, isAr: boolean): string {
         : `Finance has approved the bill${named ? ` ${named}` : ''}, so the repair stays as it is: complete it.`;
     }
   }
+  // The lease whose tenant is still in, named as route_committed names its order (BW-MI-2).
+  if (code === 'unit_occupied') {
+    const lease = /lease (\S+) is still in/.exec(rest)?.[1];
+    if (lease) return isAr ? `مستأجر العقد ${lease} ما زال ساكناً في الوحدة؛ سجّل خروجه أولاً.` : `The tenant of lease ${lease} is still in this unit; record their move-out first.`;
+  }
   if (code === 'route_acted_on') {
     const number = /acted on it as (\S+);/.exec(rest)?.[1];
     if (rest.startsWith('Procurement')) {

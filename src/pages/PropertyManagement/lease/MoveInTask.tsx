@@ -33,11 +33,11 @@ import { PmFileBox } from '../PmFileBox';
 import { LeasePagesApiContext } from './leasePagesApi';
 import { pmNoAccess } from './TenantPage';
 import { useFromState } from './returnTo';
-import { rentLeaseHref } from './links';
+import { leaseHref, rentLeaseHref } from './links';
 import { CONDITION_KEYS, itemLabel } from './moveOut';
 import {
-  blankMoveInEntry, moveInBlocked, moveInDone, moveInGapText, moveInGaps, moveInItems, moveInMoney, moveInNeedsEjar, moveInPayload, moveInPhotos,
-  moveInPlan, moveInRefusal, moveInRemainingWords, moveInWaits, prefillMoveIn,
+  blankMoveInEntry, moveInBlocked, moveInContinues, moveInDone, moveInGapText, moveInGaps, moveInItems, moveInMoney, moveInNeedsEjar, moveInOccupiedBy,
+  moveInPayload, moveInPhotos, moveInPlan, moveInRefusal, moveInRemainingWords, moveInWaits, prefillMoveIn,
   type MoveInDraft, type MoveInEntry, type MoveInRefusal, type MoveInRunStep, type MoveInStep,
 } from './moveIn';
 import './lease.css';
@@ -86,7 +86,8 @@ export function MoveInTask({ leaseId, onClose, onDone, onTypeEjar }: {
     if (!o || f.prefilled) return;
     const inspection = o.inspection as Row | null;
     set((old) => old.prefilled ? old : {
-      ...old, prefilled: true, at: moveInPlan(o, holdsEjar).steps[0] ?? 'review', entries: { ...prefillMoveIn(o), ...old.entries },
+      // With no step of this person's yet (an Ejar number to type first), it starts at the start, so it opens there again.
+      ...old, prefilled: true, at: moveInPlan(o, holdsEjar).steps[0] ?? 'start', entries: { ...prefillMoveIn(o), ...old.entries },
       notes: old.notes || String(inspection?.notes ?? ''),
       keysCount: old.keysCount || (inspection?.keys_count != null ? String(inspection.keys_count) : ''),
     });
@@ -125,7 +126,10 @@ export function MoveInTask({ leaseId, onClose, onDone, onTypeEjar }: {
     photos = o ? moveInPhotos(o, f.entries) : {},
     remaining = o && plan.blocked ? moveInRemainingWords(o, plan.blocked) : undefined,
     due = o ? moveInMoney(o) : null,
-    typeEjar = !!o && !!onTypeEjar && moveInNeedsEjar(o, holdsEjar);
+    typeEjar = !!o && !!onTypeEjar && moveInNeedsEjar(o, holdsEjar),
+    continues = o ? moveInContinues(o) : null,
+    holdsBlocked = (o?.can ?? {}) as Record<string, boolean>,
+    occupiedStop = !!l.unit_occupied && ((plan.blocked === 'inspection' && holdsBlocked.inspect) || (plan.blocked === 'keys' && holdsBlocked.keys));
   const stepWait = !o ? undefined : last ? moveInWaits(o, f, 'review', isAr, holdsEjar) : moveInWaits(o, f, at, isAr, holdsEjar);
   const goTo = (step: MoveInStep) => change({ at: step });
   const stepName = (step: MoveInStep | undefined) => (step ? t(...STEP_WORDS[step]) : '');
@@ -151,9 +155,23 @@ export function MoveInTask({ leaseId, onClose, onDone, onTypeEjar }: {
       once.current = false;
     }
   };
+  // The lease whose tenant is still in, one tap away for someone who may open it (BW-MI-3).
+  const occupiedBy = o ? moveInOccupiedBy(o) : null;
+  const openOccupied = occupiedBy?.id ? (
+    <div className="pm-lease-create__more">
+      <Button tone="secondary" aria-label={t('فتح العقد', 'Open the lease') + ' ' + occupiedBy.number} onClick={() => navigate(leaseHref(occupiedBy.id!), { state: from })}>{t('فتح العقد', 'Open the lease')}</Button>
+    </div>
+  ) : null;
   const blockedLine = (step: MoveInStep) => {
     const why = o && step !== 'review' ? moveInBlocked(o, step, holdsEjar) : undefined;
-    return why ? <p className="pm-lease-create__line pm-lease-create__line--alert" role="alert">{t(...why)}</p> : null;
+    if (!why) return null;
+    // The permission is said first; holding it, an occupied unit is what stops the inspection or the keys.
+    const holds = (o?.can ?? {}) as Record<string, boolean>;
+    const occupiedHere = !!l.unit_occupied && ((step === 'inspection' && holds.inspect) || (step === 'keys' && holds.keys));
+    return <>
+      <p className="pm-lease-create__line pm-lease-create__line--alert" role="alert">{t(...why)}</p>
+      {occupiedHere && openOccupied}
+    </>;
   };
   const doneWords = (step: MoveInRunStep) =>
     step === 'start' ? word(LEASE_STATUS, String(l.status), isAr) : t('فحص الاستلام مكتمل', 'Move-in inspection completed');
@@ -166,8 +184,10 @@ export function MoveInTask({ leaseId, onClose, onDone, onTypeEjar }: {
     </p>
   );
   // Read only: what is still unpaid, with a way to Collections for someone who may open it. It never blocks the move-in.
-  const moneyNote = due && (
-    <section className="pm-move-in__money" aria-label={t('المبالغ المستحقة', 'Amounts still unpaid')}>
+  // Said once, on the first step and on the review, not on every step.
+  const moneyNote = due && (nothingMine || at === steps[0] || at === 'review') && (
+    <section className="pm-move-in__money" aria-label={t('مبالغ غير مدفوعة', 'Unpaid amounts')}>
+      <h3 className="pm-move-out__item-name">{t('مبالغ غير مدفوعة', 'Unpaid amounts')}</h3>
       <p className="pm-lease-create__line" role="note">
         {t('على هذا العقد مبالغ لم تُدفع بعد. الاستلام لا ينتظرها، ويُحصّلها فريق التحصيل.', 'This lease has amounts still unpaid. The move-in does not wait for them; Collections collects them.')}
       </p>
@@ -190,13 +210,18 @@ export function MoveInTask({ leaseId, onClose, onDone, onTypeEjar }: {
         if (s === 'start') return { key: s, facts: [[t('يبدأ', 'Starts'), l.starts_on ? pmDay(l.starts_on, language) : '—'], [t('رقم إيجار', 'Ejar number'), String(l.ejar_number ?? '—')]] as Fact[] };
         if (s === 'inspection') {
           const marked = items.filter((it) => ['damaged', 'missing'].includes(entry(it.key).condition));
+          // Each meter reading (item: value) and the notes, when present (UI-MI-5).
+          const readings = items.filter((it) => it.reading && entry(it.key).reading.trim()).map((it): Fact => [itemLabel(it, isAr), entry(it.key).reading.trim()]);
           return { key: s, facts: [
             [t('البنود', 'Items'), String(items.length)],
             [t('متضررة أو مفقودة', 'Damaged or missing'), marked.length ? marked.map((it) => itemLabel(it, isAr)).join(isAr ? '، ' : ', ') : '—'],
             [t('الصور', 'Photos'), String(Object.values(photos).reduce((n, list) => n + list.length, 0))],
+            ...readings,
+            [t('عدد المفاتيح', 'Number of keys'), f.keysCount.trim() || '—'],
+            ...(f.notes.trim() ? [[t('ملاحظات الفحص', 'Inspection notes'), f.notes.trim()] as Fact] : []),
           ] as Fact[] };
         }
-        return { key: s, facts: [[t('المفاتيح', 'Keys'), f.keys ? t('سُلّمت للمستأجر', 'Handed to the tenant') : '—'], [t('العدد', 'Count'), f.keysCount.trim() || '—']] as Fact[] };
+        return { key: s, facts: [[t('المفاتيح', 'Keys'), f.keys ? t('سُلّمت للمستأجر', 'Handed to the tenant') : '—']] as Fact[] };
       })
     : [];
 
@@ -231,8 +256,9 @@ export function MoveInTask({ leaseId, onClose, onDone, onTypeEjar }: {
           failed={{ message: read.error, onRetry: read.retry }}
         >
           {send.error && <RevealedFailureBanner message={send.error} attempt={send.attempt} onClose={send.clear} onRetry={submit} />}
+          {/* Titled by the step that waits; the task's own name is the page title already (UI-MI-2, P13.S2.1). */}
           {nothingMine && plan.blocked && (
-            <PmCard title={title}>
+            <PmCard title={stepName(plan.blocked)}>
               {context}
               {blockedLine(plan.blocked)}
               {/* A missing Ejar number is this person's to type: one tap to it, on the lease page. */}
@@ -299,6 +325,11 @@ export function MoveInTask({ leaseId, onClose, onDone, onTypeEjar }: {
                             );
                           })}
                         </div>
+                        {/* The inspector records how many keys the tenant receives (BW-MI-5). */}
+                        <div className="pm-lease-create__grid">
+                          <TextField label={t('عدد المفاتيح', 'Number of keys')} optional value={f.keysCount} onChange={(keysCount) => change({ keysCount })} inputMode="numeric" maxLength={2}
+                            validate={(value) => !value.trim() || /^\d{1,2}$/.test(value.trim()) ? undefined : t('اكتب رقماً صحيحاً من 0 إلى 99.', 'Write a whole number from 0 to 99.')} />
+                        </div>
                         <TextField label={t('ملاحظات الفحص', 'Inspection notes')} optional value={f.notes} onChange={(notes) => change({ notes })} textarea maxLength={4000} />
                       </>
                     )}
@@ -309,11 +340,9 @@ export function MoveInTask({ leaseId, onClose, onDone, onTypeEjar }: {
                     {context}
                     {blockedLine('keys') ?? (
                       <>
-                        <div className="pm-lease-create__grid">
-                          <Tick label={t('سُلّمت المفاتيح', 'The keys are handed over')} checked={f.keys} onChange={(keys) => change({ keys })} />
-                          {steps.includes('inspection') && <TextField label={t('عدد المفاتيح', 'Number of keys')} optional value={f.keysCount} onChange={(keysCount) => change({ keysCount })} inputMode="numeric" maxLength={2}
-                            validate={(value) => !value.trim() || /^\d{1,2}$/.test(value.trim()) ? undefined : t('اكتب رقماً صحيحاً من 0 إلى 99.', 'Write a whole number from 0 to 99.')} />}
-                        </div>
+                        <Tick label={t('سُلّمت المفاتيح', 'The keys are handed over')} checked={f.keys} onChange={(keys) => change({ keys })} />
+                        {/* A renewal: the same tenant stays, nothing to hand back (it blocks nothing). */}
+                        {continues && <p className="pm-lease-create__line" role="note">{t(`المستأجر نفسه مستمر من عقد ${continues}؛ لا يلزم تسليم ولا فحص خروج.`, `The same tenant continues from lease ${continues}; no hand-back or move-out inspection is needed.`)}</p>}
                         <p className="pm-lease-create__line">{t('بعد الحفظ تصبح الوحدة مشغولة والمفاتيح لدى المستأجر.', 'After saving, the unit is occupied and the keys are with the tenant.')}</p>
                       </>
                     )}
@@ -344,6 +373,13 @@ export function MoveInTask({ leaseId, onClose, onDone, onTypeEjar }: {
           )}
           {/* Who finishes the rest, said once beside the save (as move-out, round 1 fix 3). */}
           {partial && !nothingMine && last && remaining && <p className="pm-lease-create__line pm-move-out__rest" role="status">{t(...remaining)}</p>}
+          {/* Another tenant still in stops the rest: named once here, with their lease one tap away (BW-MI-3, BW-MI-4). */}
+          {partial && !nothingMine && last && occupiedStop && (
+            <>
+              <p className="pm-lease-create__line pm-lease-create__line--alert" role="alert">{t(...moveInBlocked(o!, plan.blocked!, holdsEjar)!)}</p>
+              {openOccupied}
+            </>
+          )}
           {moneyNote}
         </ScreenState>
       </div>

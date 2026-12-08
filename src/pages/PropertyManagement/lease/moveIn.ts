@@ -7,6 +7,7 @@
  */
 import type { Row } from '@/lib/propertyManagement/api';
 import { pmError } from '@/lib/propertyManagement/labels';
+import { addDays, formatDate, toDateValue } from '@/components/ui/standard/dates';
 import { CONDITION_KEYS, itemLabel, moveOutItems, type Condition, type MoveOutItem, type MoveOutUpload, type Words } from './moveOut';
 
 export type MoveInStep = 'start' | 'inspection' | 'keys' | 'review';
@@ -26,6 +27,7 @@ export interface MoveInDraft {
   entries: Record<string, MoveInEntry>;
   notes: string;
   keys: boolean;
+  /** Recorded by the inspector with the move-in inspection (BW-MI-5), sent as `inspection.keys_count`. */
   keysCount: string;
   prefilled: boolean;
   /** What app_pm_move_in answered, with the steps it was sent (for the outcome lines). */
@@ -60,6 +62,44 @@ export function moveInDone(o: Row): MoveInRunStep[] {
 }
 
 const hasEjar = (o: Row) => !!String(lease(o).ejar_number ?? '').trim();
+const day = (value: unknown) => String(value ?? '').slice(0, 10);
+const both = (value: string): Words => {
+  try { return [formatDate(value, new Date(), 'ar'), formatDate(value, new Date(), 'en')]; } catch { return [value, value]; }
+};
+
+/** The first day the unit can be received: 30 days before the lease starts (as app_pm_move_in_options' receivable_from). */
+export function moveInReceivableFrom(startsOn: unknown): string | null {
+  const value = day(startsOn);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  try { return addDays(value, -30); } catch { return null; }
+}
+
+/** «يمكن الاستلام ابتداءً من …», the same words on the lease page and in the task. */
+export function moveInFromWords(from: string): Words {
+  const [ar, en] = both(from);
+  return [`يمكن استلام الوحدة ابتداءً من ${ar}، قبل بدء العقد بـ30 يوماً.`, `Can be received from ${en}, 30 days before the lease starts.`];
+}
+
+/** The lease whose tenant is still in the unit (BW-MI-3), or null. */
+export function moveInOccupiedBy(o: Row): { id: string | null; number: string; tenant: string } | null {
+  const by = lease(o).occupied_by as Row | null | undefined;
+  if (!lease(o).unit_occupied || !by) return null;
+  return { id: by.id ? String(by.id) : null, number: String(by.number ?? ''), tenant: String(by.tenant ?? '') };
+}
+
+/** «عقد … (…) ما زال ساكناً؛ سجّل خروجه أولاً», or the general words when the lease is not named. */
+function occupiedWords(o: Row): Words {
+  const by = moveInOccupiedBy(o);
+  if (!by?.number) return ['مستأجر آخر ما زال ساكناً في هذه الوحدة؛ لا يُسجّل فحص الاستلام ولا تُسلّم المفاتيح قبل تسجيل خروجه.', 'Another tenant is still living in this unit; the move-in inspection and the keys wait until their move-out is recorded.'];
+  const who: Words = by.tenant ? [` (${by.tenant})`, ` (${by.tenant})`] : ['', ''];
+  return [`عقد ${by.number}${who[0]} ما زال ساكناً في الوحدة؛ سجّل خروجه أولاً. يُحفظ بدء العقد وحده حتى ذلك الحين.`, `Lease ${by.number}${who[1]} is still living in the unit; record its move-out first. Until then only the start can be saved.`];
+}
+
+/** The same tenant's earlier lease this one continues (a renewal), or null. */
+export function moveInContinues(o: Row): string | null {
+  const c = lease(o).continues as Row | null | undefined;
+  return c ? String(c.number ?? '') : null;
+}
 
 /**
  * Why this person cannot do a step now (W7, S4), or undefined. Permission first, then what the lease itself still lacks.
@@ -72,15 +112,20 @@ export function moveInBlocked(o: Row, step: MoveInStep, holdsEjar = false): Word
       return holdsEjar
         ? ['لا يبدأ العقد قبل إدخال رقم عقد إيجار. أدخله ثم افتح «استلام الوحدة» من جديد.', 'The lease cannot start before its Ejar contract number is typed. Type it, then open “Receive the unit” again.']
         : ['لا يبدأ العقد قبل إدخال رقم عقد إيجار، ويدخله صاحب صلاحية «تسجيل رقم إيجار». اطلب منه إدخاله.', 'The lease cannot start before its Ejar contract number is typed, by someone with the “Record the Ejar number” permission. Ask them to type it.'];
-    if (lease(o).too_early) return ['يبدأ العقد بعد أكثر من 30 يوماً من اليوم، فلا يُستلم قبل ذلك.', 'The lease starts more than 30 days from now, so the unit cannot be received yet.'];
+    if (lease(o).too_early) {
+      const from = day(lease(o).receivable_from) || moveInReceivableFrom(lease(o).starts_on);
+      return from ? moveInFromWords(from) : ['يبدأ العقد بعد أكثر من 30 يوماً من اليوم، فلا يُستلم قبل ذلك.', 'The lease starts more than 30 days from now, so the unit cannot be received yet.'];
+    }
   }
   if (step === 'inspection') {
     if (!can(o).inspect) return ['فحص الاستلام يحتاج شخصاً يملك صلاحية «إدارة الفحوصات». اطلب منه إكمال هذه الخطوة.', 'The move-in inspection needs someone with the “Manage inspections” permission. Ask them to do this step.'];
+    // While another tenant is in, the new tenant's starting condition is not recorded (BW-MI-4): only the start is saved.
+    if (lease(o).unit_occupied) return occupiedWords(o);
     if (o.template_missing) return ['لا توجد قائمة فحص للاستلام بعد. يضيفها مسؤول الإعدادات في «قوائم الفحص».', 'There is no move-in checklist yet. A settings administrator adds it in Inspection checklists.'];
   }
   if (step === 'keys') {
     if (!can(o).keys) return ['تسليم المفاتيح يحتاج شخصاً يملك صلاحية «إدارة التأجير». اطلب منه إكمال هذه الخطوة.', 'Handing over the keys needs someone with the “Manage leasing” permission. Ask them to do this step.'];
-    if (lease(o).unit_occupied) return ['مستأجر آخر ما زال ساكناً في هذه الوحدة؛ تُسلّم المفاتيح بعد تسجيل خروجه.', 'Another tenant is still living in this unit; the keys are handed over once their move-out is recorded.'];
+    if (lease(o).unit_occupied) return occupiedWords(o);
   }
   return undefined;
 }
@@ -99,31 +144,65 @@ export function moveInPlan(o: Row, holdsEjar = false): { steps: MoveInStep[]; bl
   return { steps: [...remaining, 'review'], blocked: null };
 }
 
-/** «الباقي: …»: who finishes the step this person cannot do (one line beside the save and in the outcome). */
-export function moveInRemainingWords(o: Row | null, step: MoveInRunStep): Words {
-  const l = o ? lease(o) : {};
-  if (step === 'start') {
-    if (o && can(o).start && !hasEjar(o)) return ['الباقي: إدخال رقم إيجار، ثم بدء العقد وما بعده.', 'Still to do: typing the Ejar number, then starting the lease and what follows.'];
-    if (o && can(o).start && l.too_early) return ['الباقي: بدء العقد وما بعده، خلال 30 يوماً من بدايته.', 'Still to do: starting the lease and what follows, within 30 days of its start.'];
-    return ['الباقي: بدء العقد وما بعده، لصاحب صلاحية «اعتماد العقود».', 'Still to do: starting the lease and what follows, by someone with the “Approve leases” permission.'];
-  }
-  if (step === 'inspection') {
-    if (o?.template_missing && can(o).inspect) return ['الباقي: فحص الاستلام، بعد أن يضيف مسؤول الإعدادات قائمة فحص الاستلام.', 'Still to do: the move-in inspection, once a settings administrator adds the move-in checklist.'];
-    return ['الباقي: فحص الاستلام وما بعده، لصاحب صلاحية «إدارة الفحوصات».', 'Still to do: the move-in inspection and what follows, by someone with the “Manage inspections” permission.'];
-  }
-  if (o && can(o).keys && l.unit_occupied) return ['الباقي: تسليم المفاتيح، بعد تسجيل خروج المستأجر الساكن في الوحدة.', 'Still to do: handing over the keys, once the tenant still in the unit has moved out.'];
-  return ['الباقي: تسليم المفاتيح، لصاحب صلاحية «إدارة التأجير».', 'Still to do: handing over the keys, by someone with the “Manage leasing” permission.'];
+/** Each step left, with the permission that does it (UI-MI-3). */
+const DUTY: Record<MoveInRunStep | 'ejar', Words> = {
+  ejar: ['إدخال رقم إيجار («تسجيل رقم إيجار»)', 'typing the Ejar number (Record the Ejar number)'],
+  start: ['بدء العقد («اعتماد العقود»)', 'starting the lease (Approve leases)'],
+  inspection: ['فحص الاستلام («إدارة الفحوصات»)', 'the move-in inspection (Manage inspections)'],
+  keys: ['تسليم المفاتيح («إدارة التأجير»)', 'the keys (Manage leasing)'],
+};
+const RUN: MoveInRunStep[] = ['start', 'inspection', 'keys'];
+
+function stillToDo(steps: (MoveInRunStep | 'ejar')[], tail: Words = ['', '']): Words {
+  return [
+    'الباقي: ' + steps.map((s) => DUTY[s][0]).join('، ثم ') + tail[0] + '.',
+    'Still to do: ' + steps.map((s) => DUTY[s][1]).join(', then ') + tail[1] + '.',
+  ];
 }
 
 /**
- * The lease page's greyed «استلام الوحدة»: the first step still open is one this person may not do. Read from the lease
- * row and the person's keys, as move-out's moveOutWaitsFor; the lease's own facts (Ejar, dates, occupancy) are said inside.
+ * «الباقي: …»: every step left from the one this person cannot do, each with its own permission, and what it waits for
+ * (one line beside the save and in the outcome).
  */
-export function moveInWaitsFor(row: Row, holds: { start: boolean; inspect: boolean; keys: boolean }): Words | undefined {
-  if (String(row.status ?? '') === 'approved') return holds.start ? undefined : moveInRemainingWords(null, 'start');
+export function moveInRemainingWords(o: Row | null, step: MoveInRunStep): Words {
+  const left = (o ? moveInRemaining(o) : RUN).filter((s) => RUN.indexOf(s) >= RUN.indexOf(step));
+  const steps: (MoveInRunStep | 'ejar')[] = left.length ? left : [step];
+  if (!o) return stillToDo(steps);
+  const l = lease(o);
+  if (steps[0] === 'start' && !hasEjar(o)) return stillToDo(['ejar', ...steps]);
+  if (steps[0] === 'start' && l.too_early) {
+    const from = day(l.receivable_from) || moveInReceivableFrom(l.starts_on);
+    if (from) { const [ar, en] = both(from); return stillToDo(steps, [`، ابتداءً من ${ar}`, `, from ${en}`]); }
+  }
+  if (steps[0] !== 'start' && l.unit_occupied) {
+    const by = moveInOccupiedBy(o);
+    return stillToDo(steps, by?.number
+      ? [`، بعد تسجيل خروج مستأجر العقد ${by.number}`, `, once the tenant of lease ${by.number} has moved out`]
+      : ['، بعد تسجيل خروج المستأجر الساكن في الوحدة', ', once the tenant still in the unit has moved out']);
+  }
+  if (steps[0] === 'inspection' && o.template_missing && can(o).inspect)
+    return stillToDo(steps, ['، بعد أن يضيف مسؤول الإعدادات قائمة فحص الاستلام', ', once a settings administrator adds the move-in checklist']);
+  return stillToDo(steps);
+}
+
+/** Today in Riyadh, as the database's pm_today(). */
+export const moveInToday = () => toDateValue(new Date());
+
+/**
+ * Why the lease page's «استلام الوحدة» is greyed (UI-MI-1), read from the lease row and the person's keys: an approved
+ * lease with no Ejar number, one that cannot be received before 30 days ahead of its start, or a first remaining step this
+ * person may not do. Another tenant still in the unit is said inside the task: the lease row does not know it.
+ */
+export function moveInWaitsFor(row: Row, holds: { start: boolean; inspect: boolean; keys: boolean }, today = moveInToday()): Words | undefined {
   const done = ((row.inspections ?? []) as Row[]).some((i) => i.kind === 'move_in' && i.status === 'completed');
-  if (!done) return holds.inspect ? undefined : moveInRemainingWords(null, 'inspection');
-  return holds.keys ? undefined : moveInRemainingWords(null, 'keys');
+  const left: MoveInRunStep[] = [...(String(row.status ?? '') === 'approved' ? ['start' as const] : []), ...(done ? [] : ['inspection' as const]), 'keys'];
+  if (left[0] === 'start') {
+    if (!row.ejar) return ['ينتظر إدخال رقم إيجار.', 'Waits for the Ejar number to be typed.'];
+    const from = moveInReceivableFrom(row.starts_on);
+    if (from && from > today) return moveInFromWords(from);
+  }
+  const first = left[0]!;
+  return holds[first === 'start' ? 'start' : first === 'inspection' ? 'inspect' : 'keys'] ? undefined : stillToDo(left);
 }
 
 export function blankMoveInEntry(): MoveInEntry {
@@ -187,10 +266,10 @@ export function moveInWaits(o: Row, d: MoveInDraft, step: MoveInStep, isAr: bool
   if (step === 'inspection') {
     const gaps = moveInGaps(o, d.entries);
     if (gaps.length) return moveInGapText(o, gaps, isAr);
+    if (d.keysCount.trim() && !/^\d{1,2}$/.test(d.keysCount.trim())) return w(['عدد المفاتيح رقم صحيح من 0 إلى 99.', 'The number of keys is a whole number from 0 to 99.']);
   }
   if (step === 'keys') {
     if (!d.keys) return w(['أكّد تسليم المفاتيح للمستأجر.', 'Confirm the keys are handed to the tenant.']);
-    if (d.keysCount.trim() && !/^\d{1,2}$/.test(d.keysCount.trim())) return w(['عدد المفاتيح رقم صحيح من 0 إلى 99.', 'The number of keys is a whole number from 0 to 99.']);
   }
   if (step === 'review') {
     for (const s of moveInPlan(o, holdsEjar).steps) if (s !== 'review') { const why = moveInWaits(o, d, s, isAr, holdsEjar); if (why) return why; }
@@ -212,13 +291,12 @@ export function moveInPayload(o: Row, d: MoveInDraft, key: string, holdsEjar = f
       results[it.key] = { condition: e.condition, ...(e.note.trim() ? { note: e.note.trim() } : {}), ...(it.reading && e.reading.trim() ? { reading: e.reading.trim() } : {}) };
       if (e.photo) photos.push({ item_key: it.key, file_id: e.photo.id });
     }
-    body.inspection = { results, photos, ...(d.notes.trim() ? { notes: d.notes.trim() } : {}) };
-  }
-  if (steps.includes('keys')) {
+    // The inspector records the key count with the inspection (BW-MI-5).
     const count = d.keysCount.trim() ? Number(d.keysCount.trim()) : undefined;
-    // The count is kept on the move-in inspection, so it goes only with an inspection saved in the same transaction.
-    body.keys = { handed: d.keys, ...(count !== undefined && steps.includes('inspection') ? { count } : {}) };
+    body.inspection = { results, photos, ...(d.notes.trim() ? { notes: d.notes.trim() } : {}), ...(count !== undefined ? { keys_count: count } : {}) };
   }
+  // The keys step only confirms the handover.
+  if (steps.includes('keys')) body.keys = { handed: d.keys };
   return body;
 }
 
@@ -247,7 +325,8 @@ export function moveInRefusal(reason: unknown, o: Row | null, isAr: boolean): Mo
     case 'lease_state': return { message: ['تغيّرت حالة العقد منذ فتح المهمة. أغلقها وافتحها من جديد.', 'The lease changed since this task opened. Close it and open it again.'] };
     case 'ejar_number_required': return { step: 'start', message: ['لا يبدأ العقد قبل إدخال رقم عقد إيجار. لم يُحفظ شيء.', 'The lease cannot start before its Ejar contract number is typed. Nothing was saved.'] };
     case 'lease_too_early': return { step: 'start', message: ['يبدأ العقد بعد أكثر من 30 يوماً من اليوم، فلا يُستلم الآن. لم يُحفظ شيء.', 'The lease starts more than 30 days from now, so the unit cannot be received yet. Nothing was saved.'] };
-    case 'unit_occupied': return { step: 'keys', message: shared(reason) };
+    // Refused for the inspection or the keys while another tenant is in (BW-MI-4); the inspection comes first.
+    case 'unit_occupied': return { step: 'inspection', message: shared(reason) };
     case 'move_in_fields': return { message: shared(reason) };
     case 'move_in_done': return { message: ['سُجّل استلام هذه الوحدة من قبل. أغلق المهمة لترى العقد.', 'This move-in was already recorded. Close the task to see the lease.'] };
     case 'move_in_inspection_required': return { step: 'inspection', message: ['أكمل فحص الاستلام قبل تسليم المفاتيح.', 'Complete the move-in inspection before handing over the keys.'] };

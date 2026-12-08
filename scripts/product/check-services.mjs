@@ -72,16 +72,19 @@ function enclosingStreamFactory(node) {
 }
 
 /**
- * Whether the text could hold a problem providerProblems reports, read before parsing it. Each problem needs one of
- * these in the text: "Anthropic" (a raw `new Anthropic` or a trackedAnthropic client's `.stream`), or "fetch" with a
- * provider origin (PROVIDER_ORIGINS) or a provider environment name (PROVIDER_ENV). A
- * backslash escape could spell any of them differently (\u and \x, a legacy octal escape, a line continuation), so a
- * text with one is parsed too. Most files hold none of these; parsing only the rest keeps the repository scan inside
- * its time limit on a busy runner (8 Dec 2026: 3,062 files read, 162 parsed).
+ * Whether the text could hold a problem providerProblems reports, read before parsing it, so that only those files
+ * are parsed: most hold none, and parsing every file kept the repository scan near its time limit on a busy runner
+ * (8 Dec 2026). Each problem needs one of these words: "Anthropic" (a raw `new Anthropic` or a trackedAnthropic
+ * client's `.stream`), or "fetch" with a provider origin (PROVIDER_ORIGINS) or a provider environment name
+ * (PROVIDER_ENV). In a string or template a backslash before an ordinary character keeps that character ('\.' is '.',
+ * '\a' is 'a'), and no word holds a backslash, so the words are looked for with every backslash taken out. The escapes
+ * that make other characters (\u and \x, a legacy octal escape, a line continuation) and the only escape a name may
+ * hold (\u) make the file parsed whatever it says. The test holds this against parsedProviderProblems.
  */
 export function mayNameProvider(source) {
-  return source.includes('Anthropic')
-    || (source.includes('fetch') && (PROVIDER_ORIGINS.some((origin) => source.includes(origin)) || PROVIDER_ENV.test(source)))
+  const text = source.replaceAll('\\', '');
+  return text.includes('Anthropic')
+    || (text.includes('fetch') && (PROVIDER_ORIGINS.some((origin) => text.includes(origin)) || PROVIDER_ENV.test(text)))
     || /\\(?:[ux0-7]|\r|\n|\u2028|\u2029)/.test(source);
 }
 
@@ -89,7 +92,11 @@ export function mayNameProvider(source) {
 export function providerProblems(source, file, approvedFiles = APPROVED_PROVIDER_FILES) {
   const normalized = file.replaceAll('\\', '/');
   if (TEST_SOURCE.test(normalized) || Object.hasOwn(approvedFiles, normalized)) return [];
-  if (!mayNameProvider(source)) return [];
+  return mayNameProvider(source) ? parsedProviderProblems(source, normalized) : [];
+}
+
+/** The parse behind providerProblems, for any text: whatever it finds, mayNameProvider lets through. */
+export function parsedProviderProblems(source, normalized) {
   const kind = normalized.endsWith('.tsx')
     ? ts.ScriptKind.TSX
     : normalized.endsWith('.jsx') ? ts.ScriptKind.JSX

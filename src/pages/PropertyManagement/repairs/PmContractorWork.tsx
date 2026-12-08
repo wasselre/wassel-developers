@@ -5,7 +5,7 @@
  */
 import type { Row } from '@/lib/propertyManagement/api';
 import { REQUEST_STATUS, STATUS, word } from '@/lib/propertyManagement/labels';
-import { sar } from '@/lib/commerce/format';
+import { plainAmount } from './amount';
 import { useHas } from '@/lib/access/useAccess';
 import { DataList } from '@/components/ui/standard/DataList';
 import { ScreenState } from '@/components/ui/standard/States';
@@ -53,7 +53,7 @@ function ContractorWork({ partyId }: { partyId: string }) {
         <dl className="pm-repairs__kpis">
           <div><dt>{t('أعمال مفتوحة', 'Open jobs')}</dt><dd><bdi>{String(data.open ?? 0)}</bdi></dd></div>
           <div><dt>{t('منجزة هذا العام', 'Done this year')}</dt><dd><bdi>{String(data.done_this_year ?? 0)}</bdi></dd></div>
-          {bills && <div><dt>{t('فواتيره هذا العام', 'Their bills this year')}</dt><dd>{sar(bills.this_year, isAr)}</dd></div>}
+          {bills && <div><dt>{t('فواتيره هذا العام (ريال)', 'Their bills this year (SAR)')}</dt><dd><bdi>{plainAmount(bills.this_year) ?? '—'}</bdi></dd></div>}
           <div><dt>{t('متوسط مدة الإنجاز', 'Average time to finish')}</dt><dd>{data.average_days === null || data.average_days === undefined ? '—' : <><bdi>{String(data.average_days)}</bdi> {t('يوم', 'days')}</>}</dd></div>
         </dl>
         <h3>{t('أعماله', 'Their jobs')}</h3>
@@ -61,17 +61,17 @@ function ContractorWork({ partyId }: { partyId: string }) {
           { key: 'title', label: t('الطلب', 'Repair'), kind: 'text', primary: true, phone: 'title' },
           { key: 'unit', label: t('المكان', 'Place'), kind: 'text', phone: 'fact', value: (job) => job.unit ?? job.building ?? '—' },
           { key: 'status', label: t('المرحلة', 'Stage'), kind: 'status', phone: 'chip', value: (job) => { const stage = repairStage(job); return { label: stage === 'done' || stage === 'cancelled' ? word(REQUEST_STATUS, String(job.status), isAr) : t(...REPAIR_STAGE_WORDS[stage]), tone: stage === 'done' ? 'success' : stage === 'cancelled' ? 'quiet' : 'sand' }; } },
-          { key: 'amount', label: t('المبلغ', 'Amount'), kind: 'money', phone: 'number', render: (job) => job.amount === null || job.amount === undefined ? '—' : sar(job.amount, isAr) },
+          { key: 'amount', label: t('المبلغ (ريال)', 'Amount (SAR)'), kind: 'money', phone: 'number', render: (job) => <bdi>{plainAmount(job.amount) ?? '—'}</bdi> },
           { key: 'completed_at', label: t('الإنجاز', 'Finished'), kind: 'date', phone: 'fact', render: (job) => job.completed_at ? pmDay(job.completed_at, language) : '—' },
         ]} />
         {bills ? <>
           <h3>{t('فواتيره', 'Their bills')}</h3>
-          <p className="pm-standard__note">{t('غير مدفوع من المرحّل', 'Unpaid on posted bills')}: {sar(bills.unpaid, isAr)}</p>
+          <p className="pm-standard__note">{t('غير مدفوع من المرحّل (ريال)', 'Unpaid on posted bills (SAR)')}: <bdi>{plainAmount(bills.unpaid) ?? '—'}</bdi></p>
           <DataList<R> rows={rows(bills.rows)} getHref={canFinance ? (bill) => returnHref(pmLinks.bill(bill.id)) : undefined} empty={{ text: t('لا فواتير لهذا المقاول.', 'No bills for this contractor.') }} columns={[
             { key: 'description', label: t('الفاتورة', 'Bill'), kind: 'text', primary: true, phone: 'title' },
             { key: 'bill_date', label: t('التاريخ', 'Date'), kind: 'date', phone: 'fact', render: (b) => pmDay(b.bill_date, language) },
-            { key: 'amount', label: t('المبلغ', 'Amount'), kind: 'money', phone: 'number' },
-            { key: 'paid', label: t('مدفوع', 'Paid'), kind: 'money', phone: 'fact' },
+            { key: 'amount', label: t('المبلغ (ريال)', 'Amount (SAR)'), kind: 'money', phone: 'number', render: (b) => <bdi>{plainAmount(b.amount) ?? '—'}</bdi> },
+            { key: 'paid', label: t('مدفوع (ريال)', 'Paid (SAR)'), kind: 'money', phone: 'fact', render: (b) => <bdi>{plainAmount(b.paid) ?? '—'}</bdi> },
             { key: 'status', label: t('الحالة', 'Status'), kind: 'status', phone: 'chip', value: (b) => ({ label: word(STATUS, String(b.status), isAr), tone: b.status === 'paid' ? 'success' : 'quiet' }) },
           ]} />
         </> : !can.money && <p className="pm-standard__note">{t('الفواتير والمبالغ تظهر لمن يملك صلاحية عرض مالية الأملاك.', 'Bills and amounts show to whoever may view Property finance.')}</p>}

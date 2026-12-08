@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react';
 import type { Row } from '@/lib/propertyManagement/api';
 import { sar } from '@/lib/commerce/format';
+import { plainAmount } from './amount';
 import { DataList } from '@/components/ui/standard/DataList';
 import { ScreenState } from '@/components/ui/standard/States';
 import { usePmLoad } from '../parts';
@@ -46,7 +47,7 @@ export function BillSplitPreview({ input, ready, unitLabel }: { input: SplitInpu
           { key: 'label', label: t('الوحدة', 'Unit'), kind: 'text', primary: true, phone: 'title' },
           ...(input.basis === 'shares' ? [{ key: 'area', label: t('المساحة', 'Area'), kind: 'number' as const, phone: 'fact' as const }] : []),
           { key: 'share', label: t('النسبة', 'Share'), kind: 'number', phone: 'fact', render: (p) => p.share === null ? '—' : <bdi>{`${p.share}%`}</bdi> },
-          { key: 'amount', label: t('حصة الوحدة', 'Unit’s share'), kind: 'money', phone: 'number', render: (p) => sar(p.amount, isAr) },
+          { key: 'amount', label: t('حصة الوحدة (ريال)', 'Unit’s share (SAR)'), kind: 'money', phone: 'number', render: (p) => <bdi>{plainAmount(p.amount) ?? '—'}</bdi> },
           { key: 'owners', label: input.borne_by === 'office' ? t('يتحملها', 'Borne by') : t('حصة كل مالك', 'Each owner’s share'), kind: 'text', phone: 'fact',
             value: (p) => input.borne_by === 'office' ? t('المكتب', 'The office') : p.owners.length ? p.owners.map((o) => `${String(o.name ?? '—')} ${Number(o.total_share) ? Math.round(Number(o.share) / Number(o.total_share) * 1000) / 10 : 0}% · ${sar(o.amount, isAr)}`).join('، ') : t('لا مالك مسجّل في تاريخ الفاتورة', 'No owner on record at the bill date') },
         ]} />

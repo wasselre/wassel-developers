@@ -1,0 +1,213 @@
+// Layers 2 and 3 of the Wassel line robot (Saad, 8 Dec 2026): on a WhatsApp screen the table does not know, a learned
+// rule answers first, then a Claude model picks one action; what worked is remembered. These "new" screens are made up
+// (no recording exists for them); the home screen is the run 6 recording. No model, phone or database is contacted:
+// the model is a scripted fake, the phone is scripted, the memory is an in-memory store.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { runStep } from '../lineService/runner.mjs';
+import { createFakeDevice } from '../lineService/fakeDevice.mjs';
+import { uiNodes } from '../lineService/device.mjs';
+import {
+  MAX_DECISIONS, PROMOTE_AFTER, candidates, createScreenHelper, describeScreen, fingerprint, isDangerous, trusted,
+} from '../lineService/screenHelper.mjs';
+import { lineServiceSwitches, screenHelperOptions } from '../../supabase/functions/line-orders/handler.mjs';
+
+const DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'lineService', 'fixtures', 'recorded');
+const homeNodes = uiNodes(JSON.parse(readFileSync(join(DIR, 'home.run6.json'), 'utf8')).answer);
+const fast = { settleMs: 0, pollMs: 0, pollLimit: 4 };
+const W = 'com.whatsapp.w4b:id/';
+
+// A made-up WhatsApp "what's new" screen the robot has never seen.
+const promoNodes = [
+  { text: 'Meet your new AI business assistant', resourceId: `${W}nux_title`, clickable: false },
+  { text: 'Let customers get answers any time', resourceId: `${W}nux_body`, clickable: false },
+  { text: 'Try it', resourceId: `${W}nux_primary` },
+  { text: 'Not now', resourceId: `${W}nux_secondary` },
+];
+
+/** A fake model: picks the control whose label matches `pick`, or answers `answer` as given. Records every request. */
+function fakeModel({ pick = null, answer = null, stop = 'end_turn' } = {}) {
+  const requests = [];
+  return {
+    requests,
+    messages: {
+      async create(request) {
+        requests.push(request);
+        let decision = answer;
+        if (!decision) {
+          const line = request.messages[0].content.split('\n').find((row) => new RegExp(`^\\d+: ${pick}`).test(row));
+          decision = line ? { action: 'tap', target: Number(line.split(':')[0]), reason: `tap ${pick}` } : { action: 'hand_over', target: -1, reason: 'not found' };
+        }
+        return { stop_reason: stop, content: [{ type: 'text', text: JSON.stringify(decision) }] };
+      },
+    },
+  };
+}
+
+/** An in-memory learned-screens store with the same contract as learnedScreensIn(db). */
+function memoryStore(seed = []) {
+  const rows = seed.map((row) => ({ successes: 0, failures: 0, approved: false, ...row }));
+  return {
+    rows,
+    async lookup(step, print) { return rows.filter((row) => row.step === step && row.fingerprint === print); },
+    async record({ step, print, action, selector, outcome, source }) {
+      let row = rows.find((r) => r.step === step && r.fingerprint === print && r.action === action && JSON.stringify(r.selector) === JSON.stringify(selector ?? {}));
+      if (!row) { row = { step, fingerprint: print, action, selector: selector ?? {}, source, successes: 0, failures: 0, approved: false }; rows.push(row); }
+      if (outcome === 'success') row.successes += 1;
+      if (outcome === 'failure') row.failures += 1;
+    },
+  };
+}
+
+const phone = (screens, start) => createFakeDevice({ screens }, { start });
+
+test('Layer 2: an unknown screen is passed by the model\'s choice, and the step finishes', async () => {
+  const device = phone({
+    promo: { nodes: promoNodes, on: { [`tap:${W}nux_secondary`]: 'home' } },
+    home: { nodes: homeNodes },
+  }, 'promo');
+  const model = fakeModel({ pick: 'Not now' });
+  const store = memoryStore();
+  const result = await runStep(device, 'set_profile', {}, { ...fast, screenHelper: createScreenHelper({ store, client: model }) });
+  assert.equal(result.status, 'done');
+  assert.equal(result.outcome, 'profile_set');
+  assert.deepEqual(device.actions.filter((a) => a.startsWith('tap')), [`tap:${W}nux_secondary`]);
+  assert.equal(model.requests.length, 1);
+  assert.equal(model.requests[0].output_config.format.type, 'json_schema');
+  assert.equal(store.rows.length, 1);
+  assert.equal(store.rows[0].successes, 1, 'the screen changed, so the decision is remembered as a success');
+});
+
+test('Layer 3: a rule with enough successes taps by itself; the model is not asked', async () => {
+  const print = fingerprint(promoNodes);
+  const store = memoryStore([{ step: 'set_profile', fingerprint: print, action: 'tap', selector: { resourceId: `${W}nux_secondary`, text: 'Not now' }, successes: PROMOTE_AFTER }]);
+  const model = fakeModel({ pick: 'Try it' });
+  const device = phone({ promo: { nodes: promoNodes, on: { [`tap:${W}nux_secondary`]: 'home' } }, home: { nodes: homeNodes } }, 'promo');
+  const result = await runStep(device, 'set_profile', {}, { ...fast, screenHelper: createScreenHelper({ store, client: model }) });
+  assert.equal(result.status, 'done');
+  assert.equal(model.requests.length, 0, 'no model call for a learned screen');
+  assert.equal(store.rows[0].successes, PROMOTE_AFTER + 1);
+});
+
+test('a rule that is not trusted yet (1 success, or any failure) still asks the model', () => {
+  assert.equal(trusted({ successes: 1, failures: 0 }), false);
+  assert.equal(trusted({ successes: 5, failures: 1 }), false);
+  assert.equal(trusted({ successes: 0, failures: 0, approved: true }), true);
+  assert.equal(trusted({ successes: PROMOTE_AFTER, failures: 0 }), true);
+});
+
+test('a tap that leaves the robot on the same screen is remembered as a failure', async () => {
+  const store = memoryStore();
+  const model = fakeModel({ pick: 'Try it' });
+  const device = phone({ promo: { nodes: promoNodes, on: {} } }, 'promo');
+  const result = await runStep(device, 'set_profile', {}, { ...fast, screenHelper: createScreenHelper({ store, client: model }) });
+  assert.equal(result.status, 'needs_help');
+  assert.ok(store.rows.some((row) => row.failures >= 1));
+});
+
+test('the danger list is never offered and never tapped, whatever the model says', async () => {
+  const nodes = [
+    { text: 'Your account needs attention', clickable: false },
+    { text: 'Delete account', resourceId: `${W}delete` },
+    { text: 'Pay now', resourceId: `${W}pay` },
+    { text: 'Log out', resourceId: `${W}logout` },
+    { text: 'Contact us', resourceId: `${W}contact` },
+    { text: 'Share your contacts', resourceId: `${W}contacts` },
+    { text: 'Change number', resourceId: `${W}change` },
+    { text: 'Report', resourceId: `${W}report` },
+  ];
+  assert.equal(candidates(nodes).length, 0);
+  assert.ok(nodes.filter((node) => node.clickable !== false).every(isDangerous));
+  // The model asks to tap control 0, which does not exist in the (empty) safe list: a person takes over.
+  const model = fakeModel({ answer: { action: 'tap', target: 0, reason: 'try' } });
+  const device = phone({ scary: { nodes } }, 'scary');
+  const result = await runStep(device, 'set_profile', {}, { ...fast, screenHelper: createScreenHelper({ client: model }) });
+  assert.equal(result.status, 'needs_help');
+  assert.match(result.reason, /model_target_invalid/);
+  assert.equal(device.actions.filter((a) => a.startsWith('tap')).length, 0, 'nothing was tapped');
+});
+
+test('the model never sees a phone number or a code: digit runs are masked', () => {
+  const nodes = [
+    { text: 'Verifying +966 55 123 4567', clickable: false },
+    { text: 'Enter code 123456', clickable: false },
+    { text: 'Next', resourceId: `${W}next` },
+  ];
+  const prompt = describeScreen({ step: 'enter_number', nodes, choices: candidates(nodes) });
+  assert.doesNotMatch(prompt, /\d{4,}|55 123|4567|123456/);
+  assert.match(prompt, /0: Next \[next\]/);
+});
+
+test('the same screen on another number has the same fingerprint; another screen does not', () => {
+  const a = [{ text: 'Verifying +966 55 123 4567', clickable: false }, { text: 'Next', resourceId: `${W}next` }];
+  const b = [{ text: 'Verifying +966 50 999 0000', clickable: false }, { text: 'Next', resourceId: `${W}next` }];
+  assert.equal(fingerprint(a), fingerprint(b));
+  assert.notEqual(fingerprint(a), fingerprint(promoNodes));
+});
+
+test('when the model says a person must decide, the robot stops at once (no guessing, no second call)', async () => {
+  const model = fakeModel({ answer: { action: 'hand_over', target: -1, reason: 'looks like a security warning' } });
+  const device = phone({ promo: { nodes: promoNodes } }, 'promo');
+  const result = await runStep(device, 'set_profile', {}, { ...fast, screenHelper: createScreenHelper({ client: model }) });
+  assert.equal(result.status, 'needs_help');
+  assert.match(result.reason, /^unexpected_screen:/);
+  assert.equal(model.requests.length, 1);
+});
+
+test('a refused or failed model call hands over instead of guessing', async () => {
+  for (const client of [fakeModel({ stop: 'refusal', answer: { action: 'tap', target: 0, reason: 'x' } }),
+    { messages: { async create() { throw new Error('network'); } } }]) {
+    const device = phone({ promo: { nodes: promoNodes } }, 'promo');
+    const result = await runStep(device, 'set_profile', {}, { ...fast, screenHelper: createScreenHelper({ client }) });
+    assert.equal(result.status, 'needs_help');
+    assert.equal(device.actions.filter((a) => a.startsWith('tap')).length, 0);
+  }
+});
+
+test(`at most ${MAX_DECISIONS} model decisions in one step, then a person`, async () => {
+  // Every "Next" leads to yet another new screen.
+  const screens = {};
+  for (let i = 0; i < MAX_DECISIONS + 3; i += 1) {
+    screens[`new${i}`] = { nodes: [{ text: `Brand new screen number ${'abcdefghij'[i]}`, clickable: false }, { text: 'Next', resourceId: `${W}next${i}` }], on: { [`tap:${W}next${i}`]: `new${i + 1}` } };
+  }
+  const model = fakeModel({ pick: 'Next' });
+  const result = await runStep(phone(screens, 'new0'), 'set_profile', {}, { ...fast, maxActions: 100, screenHelper: createScreenHelper({ client: model }) });
+  assert.equal(result.status, 'needs_help');
+  assert.match(result.reason, /screen_helper_limit/);
+  assert.equal(model.requests.length, MAX_DECISIONS);
+});
+
+test('with the helper off, an unknown screen goes to a person exactly as before', async () => {
+  const device = phone({ promo: { nodes: promoNodes } }, 'promo');
+  const result = await runStep(device, 'set_profile', {}, fast);
+  assert.equal(result.status, 'needs_help');
+  assert.equal(result.reason, 'unexpected_screen');
+  const learnedOnly = await runStep(phone({ promo: { nodes: promoNodes } }, 'promo'), 'set_profile', {}, { ...fast, screenHelper: createScreenHelper({ store: memoryStore() }) });
+  assert.equal(learnedOnly.reason, 'unexpected_screen', 'learned-only mode with nothing learned falls back to the old path');
+});
+
+test('switches: off unless LINE_SERVICE_SCREEN_HELPER says learned or model; the model name is checked', () => {
+  const env = (values) => (name) => values[name];
+  assert.equal(lineServiceSwitches(env({})).screenHelper, 'off');
+  assert.equal(lineServiceSwitches(env({ LINE_SERVICE_SCREEN_HELPER: 'yes' })).screenHelper, 'off');
+  assert.equal(lineServiceSwitches(env({ LINE_SERVICE_SCREEN_HELPER: 'model' })).screenHelper, 'model');
+  assert.equal(lineServiceSwitches(env({ LINE_SERVICE_SCREEN_MODEL: 'claude-haiku-5-5' })).screenModel, 'claude-haiku-5-5');
+  assert.equal(lineServiceSwitches(env({ LINE_SERVICE_SCREEN_MODEL: 'gpt; drop' })).screenModel, 'claude-opus-5-5');
+  const deps = { db: { query: async () => ({ rows: [] }) }, log: () => {} };
+  assert.equal(screenHelperOptions({ deps, switches: { screenHelper: 'off' } }), undefined);
+  const options = screenHelperOptions({ deps, switches: { screenHelper: 'model', screenModel: 'claude-opus-5-5' } });
+  assert.equal(typeof options.makeScreenHelper, 'function');
+});
+
+test('each step gets its own helper (and its own decision limit) from the factory', async () => {
+  let made = 0;
+  const makeScreenHelper = () => { made += 1; return createScreenHelper({ client: fakeModel({ pick: 'Not now' }) }); };
+  for (let i = 0; i < 2; i += 1) {
+    const device = phone({ promo: { nodes: promoNodes, on: { [`tap:${W}nux_secondary`]: 'home' } }, home: { nodes: homeNodes } }, 'promo');
+    assert.equal((await runStep(device, 'set_profile', {}, { ...fast, makeScreenHelper })).status, 'done');
+  }
+  assert.equal(made, 2);
+});

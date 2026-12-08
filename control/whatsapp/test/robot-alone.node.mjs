@@ -417,3 +417,39 @@ test('a failing exit log never stops a step', async () => {
   assert.deepEqual(await automateSecret(ctx, 'code', '123456'), { status: 'pin_needed' });
   assert.deepEqual(steps, ['type_code']);
 });
+
+// ---- 8 Dec 2026, head's review of #66 (points 4 and 5) ----
+
+test('review 4: the proxy exit is logged once per run, and a slow exit log does not hold the steps up', async () => {
+  const { EXIT_LOG_MS } = await import('../lineService/automate.mjs');
+  assert.ok(EXIT_LOG_MS <= 5000);
+  const device = phone({
+    code: { nodes: nodesOf('code-entry.other-phone'), on: { 'type=123456': 'second' } },
+    second: { nodes: nodesOf('code-entry.other-phone').filter((node) => !/verify_wa_old_content/.test(node.resourceId)), on: {} },
+  }, 'code');
+  const logged = [];
+  const { ctx } = context(device, { logExit: async (_o, step) => { logged.push(step); } });
+  await automateSecret(ctx, 'code', '123456');
+  await automateSecret(ctx, 'code', '123456');
+  assert.deepEqual(logged, ['type_code'], 'one exit log for the run, not one per step');
+
+  const slow = context(phone({ code: { nodes: nodesOf('code-entry.other-phone'), on: {} } }, 'code'), { logExit: () => new Promise(() => {}) });
+  const started = Date.now();
+  await Promise.race([automateSecret(slow.ctx, 'code', '123456'), new Promise((r) => setTimeout(r, EXIT_LOG_MS + 3000))]);
+  assert.ok(Date.now() - started < EXIT_LOG_MS + 3000, 'an exit log that never answers is given up after EXIT_LOG_MS');
+});
+
+test('review 5: the code resends count starts again when a new code is accepted and on a retry', async () => {
+  const saved = [];
+  const resent = { ...order, automation: { resends: 2 } };
+  const second = phone({
+    code: { nodes: nodesOf('code-entry.other-phone'), on: { 'type=123456': 'second' } },
+    second: { nodes: nodesOf('code-entry.other-phone').filter((node) => !/verify_wa_old_content/.test(node.resourceId)), on: {} },
+  }, 'code');
+  const accepted = context(second, { order: resent, saveResends: async (_o, count) => { saved.push(count); } });
+  await automateSecret(accepted.ctx, 'code', '123456');
+  assert.deepEqual(saved, [0], 'a second code means the first was accepted');
+  const retry = context(phone({ code: { nodes: nodesOf('code-entry.other-phone'), on: {} } }, 'code'), { order: resent, saveResends: async (_o, count) => { saved.push(count); } });
+  await automateRetry(retry.ctx, 'type_code');
+  assert.deepEqual(saved, [0, 0], 'a person asking for a retry gives the client new resends');
+});

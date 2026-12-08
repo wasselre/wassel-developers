@@ -530,7 +530,7 @@ test('keepalive timer: off by default; when HQ enables it, a due phone is powere
     priceCeilingUsd: 1.2, power_price_ceiling_usd: 1.2, power_unit_price_usd: 1.2, keepalive: { enabled: true, phones: ['D-1'], every_days: 7, window_minutes: 15 },
   })]);
   const body = (await json(await handleLineOrders(timerRequest('keepalive'), deps(env)))).body;
-  assert.deepEqual(body.actions, [{ id: 'D-1', type: 'power_on', ok: true }]);
+  assert.deepEqual(body.actions, [{ phone: '…-1', type: 'power_on', ok: true }]);
   assert.equal(calls.filter((call) => call.url.endsWith('/cloudPhone/powerOn')).length, 1);
   const [state] = await q("SELECT started_at FROM public.wa_keepalive_state WHERE duoplus_id = 'D-1'");
   assert.ok(state.started_at);

@@ -639,15 +639,23 @@ export const LIVE_SWEEP_STATES = Object.freeze(['registered', 'linking', 'checki
  * live is set to live here too (markLive). This finishes orders the robot left at checking_number, and orders a
  * person linked by hand (e.g. 510f50f2 on 6 Dec 2026).
  */
+/** Orders older than this are no longer asked about by the live sweep (a person looks at them). */
+export const LIVE_SWEEP_MAX_AGE_DAYS = 7;
+
 export async function syncLiveOrders({ db, companyState, markLive = markLiveIn(db), limit = 10 }) {
   if (!db?.query || typeof companyState !== 'function') return [];
   const { rows } = await db.query(
     `SELECT * FROM public.wa_line_service_orders
       WHERE state = ANY($1::text[]) AND callback_origin IS NOT NULL
         AND (state <> 'needs_help' OR automation #>> '{help,step}' IN ('set_profile', 'link_device'))
-      ORDER BY updated_at LIMIT $2`,
-    [[...LIVE_SWEEP_STATES], limit],
+        AND created_at > now() - make_interval(days => $3::integer)
+      -- Least recently asked first, so the same old orders cannot hold the 10 places for ever.
+      ORDER BY last_live_check NULLS FIRST, created_at LIMIT $2`,
+    [[...LIVE_SWEEP_STATES], limit, LIVE_SWEEP_MAX_AGE_DAYS],
   );
+  if (rows.length) {
+    await db.query('UPDATE public.wa_line_service_orders SET last_live_check = now() WHERE id = ANY($1::uuid[])', [rows.map((order) => order.id)]);
+  }
   const results = [];
   for (const order of rows) {
     let state = null;

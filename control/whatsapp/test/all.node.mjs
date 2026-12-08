@@ -15,4 +15,5 @@ import './recorded-screens.node.mjs';
 import './regression.node.mjs';
 import './robot-alone.node.mjs';
 import './keepalive.node.mjs';
+import './keepalive-database.node.mjs';
 import './stock-usage-power-wipe.node.mjs';

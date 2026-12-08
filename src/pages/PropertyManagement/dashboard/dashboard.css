@@ -1,0 +1,20 @@
+/* «لوحة المؤشرات» (P13.K3 home page): the boxes, then cards two to a row from about 720 px of content (the app's 972 px
+   at 1366 with the side menu open), one per row on a phone. A card marked full takes the whole row. */
+.pm-dashboard__panel { container:pm-dashboard / inline-size; display:grid; grid-template-columns:minmax(0,1fr); gap:var(--standard-space-16); min-width:0; }
+.pm-dashboard__panel > .standard-screen-state > .standard-screen-state__content { display:grid; gap:var(--standard-space-16); min-width:0; }
+.pm-dashboard__grid { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--standard-space-16); align-items:start; min-width:0; }
+@container pm-dashboard (min-width: 700px) {
+  .pm-dashboard__grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .pm-dashboard__grid > [data-pm-size="full"] { grid-column:1 / -1; }
+}
+.pm-dashboard__grid > .pm-standard__card { min-width:0; display:flex; flex-direction:column; gap:var(--standard-space-16); }
+.pm-dashboard__grid > .pm-standard__card > * { min-width:0; }
+/* The building and owner filters: one compact row (P13.S5.6, owner UI rule 12). */
+.pm-dashboard__filters { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr)); gap:var(--standard-space-12); max-width:640px; }
+.pm-dashboard__facts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--standard-space-8) var(--standard-space-16); margin:0; }
+.pm-dashboard__facts > div { display:flex; flex-direction:column; min-width:0; }
+.pm-dashboard__facts dt { font-size:var(--standard-text-14); color:var(--standard-earth); }
+.pm-dashboard__facts dd { margin:0; font-size:var(--standard-text-18); font-weight:var(--standard-weight-bold); color:var(--standard-shade); }
+.pm-dashboard__pair { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--standard-space-16); }
+@container pm-dashboard (min-width: 900px) { .pm-dashboard__pair--wide { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+.pm-dashboard__quiet { margin:0; font-size:var(--standard-text-16); color:var(--standard-earth); }

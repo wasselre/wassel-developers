@@ -5,9 +5,9 @@ import {MOVED_SECTIONS,movedAddress,paperRecordAddress,placeTaskSearch} from './
 import {agreementsWaiting,requestsOpen,todayLimit} from './placesToday';
 
 describe('the eight places (owner decision 2026-12-06)', () => {
- it('the bar is the approved eight, in order, with Collections in English', () => {
-  expect(PM_SECTIONS.map(s=>s.key)).toEqual(['today','properties','people','leasing','rent','finance','maintenance','settings']);
-  expect(PM_SECTIONS.map(s=>s.ar)).toEqual(['اليوم','الأملاك','الأشخاص','التأجير والعقود','التحصيل','مالية الأملاك','الصيانة','الإعدادات']);
+ it('the bar is the approved eight after the Dashboard (owner 2026-12-08), in order, with Collections in English', () => {
+  expect(PM_SECTIONS.map(s=>s.key)).toEqual(['dashboard','today','properties','people','leasing','rent','finance','maintenance','settings']);
+  expect(PM_SECTIONS.map(s=>s.ar)).toEqual(['لوحة المؤشرات','اليوم','الأملاك','الأشخاص','التأجير والعقود','التحصيل','مالية الأملاك','الصيانة','الإعدادات']);
   expect(PM_SECTIONS.find(s=>s.key==='rent')?.en).toBe('Collections');
  });
 

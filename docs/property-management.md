@@ -345,10 +345,11 @@ tenant, details, review; people without the key still get the leasing-request fo
 
 ## Places (owner decision 2026-12-06)
 
-The owner approved the map on 6 Dec 2026 (OWNER-UI-RULES rule 15): Property management has **eight places**, in this order.
+The owner approved the map on 6 Dec 2026 (OWNER-UI-RULES rule 15): Property management has **eight places**, in this order. On 8 Dec 2026 the owner added a ninth, the Dashboard, before Today; Today stays the landing place.
 
 | Place | Address | Opened by | What lives in it |
 |---|---|---|---|
+| لوحة المؤشرات · Dashboard | `dashboard` | `pm.dashboard.view` | Read-only figures and charts on the whole of property management, each section only with its own place's key and scope (`docs/pm-dashboard.md`). |
 | اليوم · Today | `today` | `pm.today.view`, `pm.agreements.view` or `pm.requests.view` (below) | The day's feed and money cards (`pm.today.view`), plus «اتفاقيات بانتظار الاعتماد» (`pm.agreements.view`: drafts and agreements whose terms wait for approval, with «اتفاقية جديدة»), «طلبات التعاقد» (`pm.requests.view`: requests still with Legal or the owner, with «طلب تعاقد جديد») and «اتفاقيات تنتهي قريباً». The Ejar feed links to Leasing's «إيجار» view, and its rows open the lease. |
 | الأملاك · Properties | `properties` | `pm.properties.view` | Buildings and units. «استيراد» on the buildings list (`pm.import`). On the building page, the owners card lists each owner's agreements and offers «اتفاقية جديدة», and the building's papers can be attached. A unit whose next step waits for an agreement offers «اتفاقية جديدة» to holders of `pm.agreements.manage`. |
 | الأشخاص · People | `people` | `pm.parties.view` | People. As owner: «اتفاقيات الإدارة», where each agreement opens its record, with «اتفاقية جديدة» for `pm.agreements.manage`. |
@@ -358,7 +359,7 @@ The owner approved the map on 6 Dec 2026 (OWNER-UI-RULES rule 15): Property mana
 | الصيانة · Maintenance | `maintenance` | `pm.maintenance.view` | Repairs, contractors, bills. |
 | الإعدادات · Settings | `settings` | any of its cards' keys (below) | Office settings (`pm.settings`). «ربط المكتب بإيجار» (`pm.ejar.office` or `pm.ejar.send`). «جاهزية العقود لإيجار» (`pm.ejar.send`). «ما يدعمه إيجار» (read with `pm.leasing.view`, updated with `pm.settings`). «الاستيرادات السابقة» with «استيراد جديد» (`pm.import`). «الأوراق», the all-papers list (`pm.papers.view`), for now. |
 
-**The rule.** A new place, tab or section in Property management needs the owner's yes first. A new screen goes into one of these eight places, or opens over one as a task page.
+**The rule.** A new place, tab or section in Property management needs the owner's yes first. A new screen goes into one of these places, or opens over one as a task page.
 
 **A place opens for anyone holding one of its cards' keys** (coordinator, 6 Dec 2026). Settings opens for `pm.settings`, `pm.import`, `pm.papers.view`, `pm.ejar.office` or `pm.ejar.send`. Today opens for `pm.today.view`, `pm.agreements.view` or `pm.requests.view` (coordinator, 6 Dec 2026): «اتفاقيات بانتظار الاعتماد» needs `pm.agreements.view`, «طلبات التعاقد» needs `pm.requests.view` (the key its read checks, as the old requests list did), and the feed and money keep `pm.today.view`. Without `pm.today.view` Today shows only the cards the person holds a key for, with no empty feed or money boxes, and makes none of Today's other reads. This keeps the seeded contracts officer (مسؤول التعاقد, which has no `pm.today.view`) at its lists, and its first open of Property management lands on Today. None of the three keys means no Today. Property management itself still opens only for the keys in its route guard (`property_management` in `src/lib/access/pages.ts`). `pm.requests.view`, `pm.ejar.office` and `pm.ejar.send` are not among them, so a role holding only one of those reaches Today or Settings only together with another Property management key; widening the guard would be an access change and needs the owner's decision. Each card still checks its own key, and the database decides every read and save. No key was granted or seeded for the move.
 

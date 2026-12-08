@@ -22,6 +22,7 @@ import { MOVED_SECTIONS, PlaceTasks, movedAddress, placeTaskSearch, useSettingsP
 import '../Sales/sales.css';
 import '../Sales/salesNav.css';
 
+const DashboardPage = lazy(() => import('./dashboard/DashboardPage'));
 const TodayPage = lazy(() => import('./TodayPage'));
 const PropertiesPage = lazy(() => import('./PropertiesPage'));
 const PeoplePage = lazy(() => import('./PeoplePage'));
@@ -33,7 +34,7 @@ const SettingsPage = lazy(() => import('./SettingsPage'));
 
 
 /** Sections that draw their own standard page title (PageTop); the shared bar draws the others' (B2.4). */
-const OWN_TITLE = new Set(['properties','settings','people','leasing','rent','finance','maintenance','today']);
+const OWN_TITLE = new Set(['dashboard','properties','settings','people','leasing','rent','finance','maintenance','today']);
 
 export default function PropertyWorkspace(){const scope=usePmAuthorityKey();return <TaskPageBoundary key={scope}><PropertyForAuthority/></TaskPageBoundary>;}
 function PropertyForAuthority() {
@@ -42,7 +43,7 @@ function PropertyForAuthority() {
   const isAr = useIsAr();
   // Today and Settings open for anyone holding one of their cards' keys (coordinator, 6 Dec 2026); each card checks its own.
   const access: Record<string, boolean> = {
-    today: useTodayPlace(), properties: useCanAccessPage('pm_properties'), people: useCanAccessPage('pm_people'),
+    dashboard: useCanAccessPage('pm_dashboard'), today: useTodayPlace(), properties: useCanAccessPage('pm_properties'), people: useCanAccessPage('pm_people'),
     leasing: useCanAccessPage('pm_leasing'), rent: useCanAccessPage('pm_rent'), finance: useCanAccessPage('pm_finance'),
     maintenance: useCanAccessPage('pm_maintenance'), settings: useSettingsPlace(),
   };
@@ -75,7 +76,10 @@ function PropertyForAuthority() {
   const waiting = !me && (status === 'idle' || status === 'loading');
   // An old paper link goes to its record only when the person may open that record's place, so it waits for access.
   const moved = section && MOVED_SECTIONS.includes(section) && !(section === 'papers' && waiting) ? movedAddress(section, location.search, (place) => !!access[place]) : null;
-  const active = section && access[section] ? section : visible[0]?.key;
+  // The Dashboard comes first in the bar, but the workspace still opens on Today (coordinator, 8 Dec 2026): the landing
+  // place is the first visible one after the Dashboard, and the Dashboard only when it is all the person may open.
+  const landing = visible.find((s) => s.key !== 'dashboard')?.key ?? visible[0]?.key;
+  const active = section && access[section] ? section : landing;
   if (moved) return <Navigate to={moved} replace state={location.state} />;
   if (!waiting && active && section !== active) return <Navigate to={`/property-management/${active}${placeTaskSearch(location.search)}`} replace state={location.state} />;
 
@@ -88,6 +92,7 @@ function PropertyForAuthority() {
     >
     <div>
       <Suspense fallback={null}>
+        {active === 'dashboard' && <DashboardPage />}
         {active === 'today' && <TodayPage />}
         {active === 'properties' && <PropertiesPage />}
         {active === 'people' && <PeoplePage />}

@@ -16,6 +16,14 @@ CREATE TABLE IF NOT EXISTS public.wa_keepalive_state (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
+-- When the live sweep last asked the company about an order (lineService/index.mjs syncLiveOrders): it asks the
+-- least recently asked first, so orders that never go live cannot block newer ones.
+ALTER TABLE public.wa_line_service_orders ADD COLUMN IF NOT EXISTS last_live_check timestamptz;
+
+-- Paid power-ons today (keepalive.mjs MAX_TRIES_PER_DAY): a phone that never comes up is not powered on every tick.
+ALTER TABLE public.wa_keepalive_state ADD COLUMN IF NOT EXISTS tries integer NOT NULL DEFAULT 0 CHECK (tries >= 0);
+ALTER TABLE public.wa_keepalive_state ADD COLUMN IF NOT EXISTS tries_day date;
+
 ALTER TABLE public.wa_keepalive_state ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.wa_keepalive_state FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.wa_keepalive_state TO service_role;

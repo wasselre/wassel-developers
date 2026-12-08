@@ -408,6 +408,7 @@ async function runTimer(job, deps, switches) {
     const results = await syncLiveOrders({ db, companyState: companyStateFor(deps), limit: 10 });
     return { status: 200, body: { ok: true, job, checked: results.length, live: results.filter((row) => row.marked_live).length } };
   }
+  const shortId = (id) => `…${String(id ?? '').slice(-2)}`;
   if (job === 'keepalive') {
     if (!switches.duoplusApiKey) return { status: 503, body: { error: 'not configured', job } };
     const settings = await lineSettings(db);
@@ -418,9 +419,10 @@ async function runTimer(job, deps, switches) {
       exitOf: (id) => proxyExit(duoplus, id),
     });
     for (const action of actions) {
-      if (action.type !== 'skip' && action.type !== 'wait') deps.log('line-orders keepalive', { phone: action.id, action: action.type, ok: action.ok, exit: action.exit ?? undefined });
+      if (action.type !== 'skip' && action.type !== 'wait') deps.log('line-orders keepalive', { phone: shortId(action.id), action: action.type, ok: action.ok, exit: action.exit ?? undefined });
     }
-    return { status: 200, body: { ok: true, job, actions: actions.map(({ id, type, reason, ok }) => ({ id, type, reason, ok })) } };
+    // Phone ids shortened in logs and in the timer's answer (the last 2 characters only).
+    return { status: 200, body: { ok: true, job, actions: actions.map(({ id, type, reason, ok }) => ({ phone: shortId(id), type, reason, ok })) } };
   }
   if (job === 'caps') {
     const companies = await activeCompanies(db);

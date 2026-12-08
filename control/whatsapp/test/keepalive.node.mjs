@@ -27,7 +27,7 @@ test('a due phone that is off, ADB off, is powered on; one not due, on, starting
   ];
   const memory = { B: { last_window_at: new Date(NOW - 2 * DAY).toISOString() }, A: { last_window_at: new Date(NOW - 8 * DAY).toISOString() } };
   assert.deepEqual(planKeepAlive({ settings, phones, memory, now: NOW }), [
-    { type: 'power_on', id: 'A' },
+    { type: 'power_on', id: 'A', tries: 1, triesDay: '2026-12-20' },
     { type: 'skip', id: 'B', reason: 'not_due' },
     { type: 'mark_online', id: 'C' },
     { type: 'skip', id: 'D', reason: 'status_11' },

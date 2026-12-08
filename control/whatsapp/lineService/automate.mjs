@@ -43,10 +43,30 @@ export async function handOver({ order, step, result, saveHelp, advanceOrder, no
   return { status: 'needs_help', help };
 }
 
-/** Log the phone's proxy exit (IP, city, region only) before a step. Never stops the step. */
+/** The exit log may take at most this long (two DuoPlus reads); the run's steps must not wait for it. */
+export const EXIT_LOG_MS = 5_000;
+const exitLogged = new WeakSet();
+
+/**
+ * Log the phone's proxy exit (IP, city, region only) once per run, before its first step, with a short time limit.
+ * Never stops or slows a step beyond EXIT_LOG_MS.
+ */
 async function logExit(context, step) {
-  if (typeof context.logExit !== 'function') return;
-  try { await context.logExit(context.order, step); } catch { /* a log line only */ }
+  if (typeof context.logExit !== 'function' || exitLogged.has(context)) return;
+  exitLogged.add(context);
+  let timer;
+  try {
+    await Promise.race([
+      context.logExit(context.order, step),
+      new Promise((resolve) => { timer = setTimeout(resolve, EXIT_LOG_MS); }),
+    ]);
+  } catch { /* a log line only */ } finally { clearTimeout(timer); }
+}
+
+/** A new code was accepted (or a person asked for a retry): the client may again ask for MAX_RESENDS new codes. */
+async function resetResends(context) {
+  if (!(Number(context.order?.automation?.resends ?? 0) > 0) || typeof context.saveResends !== 'function') return;
+  try { await context.saveResends(context.order, 0); } catch { /* the count only */ }
 }
 
 async function stepOrHelp(context, step, input) {
@@ -70,6 +90,7 @@ export async function automateRetry(context, step) {
   // After three wrong codes or two wrong PINs the counts start again, here and in the company's order.
   const reset = context.retryReason === 'three_wrong_codes' || context.retryReason === 'wrong_pins';
   if (step === 'type_code' || step === 'resend_code') {
+    await resetResends(context);
     await advanceOrder(order, 'waiting_for_code', reset ? { reset_attempts: true } : {});
     return { status: 'waiting_for_code' };
   }
@@ -156,6 +177,7 @@ export async function automateSecret(context, action, secret) {
   const step = action === 'code' ? 'type_code' : 'type_pin';
   const { help, result } = await stepOrHelp(context, step, action === 'code' ? { code: secret } : { pin: secret });
   if (help) return help;
+  if (['registered', 'pin_needed', 'second_code'].includes(result.outcome)) await resetResends(context);
   switch (result.outcome) {
     case 'registered':
       return automateAfterRegistration(context);

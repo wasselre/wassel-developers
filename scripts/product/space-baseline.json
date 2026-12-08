@@ -30,7 +30,6 @@
   ],
   "failing": {
     "calling/connection": {
-      "frame-px": 189,
       "content-share": 58.9,
       "alone-rows": 1
     },
@@ -40,46 +39,51 @@
       "alone-rows": 1
     },
     "files/library": {
-      "frame-px": 232,
+      "frame-px": 192,
       "content-share": 33.5,
       "alone-rows": 1
     },
     "finance/bills": {
       "frame-px": 188,
+      "row-off-px": 31,
+      "rows-off-count": 2,
       "alone-rows": 1
     },
     "finance/today": {
       "frame-px": 246,
+      "row-off-px": 13,
+      "rows-off-count": 1,
       "alone-rows": 1,
-      "hole-px": 40
-    },
-    "financing/calculator": {
-      "frame-px": 198
+      "hole-px": 40,
+      "hole-count": 3
     },
     "home/home": {
-      "frame-px": 214,
+      "frame-px": 174,
       "alone-rows": 1
     },
     "hr/my-hr": {
-      "frame-px": 286,
+      "frame-px": 244,
       "alone-rows": 1
     },
     "inventory/projects": {
-      "frame-px": 348,
-      "alone-rows": 2
+      "frame-px": 308,
+      "alone-rows": 1
     },
     "legal/review": {
-      "frame-px": 330,
-      "content-share": 52.3,
+      "frame-px": 284,
+      "content-share": 52.9,
       "row-off-px": 12,
+      "rows-off-count": 1,
       "alone-rows": 2
     },
     "pm/buildings": {
       "content-share": 51.7,
-      "row-off-px": 34
+      "row-off-px": 34,
+      "rows-off-count": 2
     },
     "pm/maintenance": {
-      "row-off-px": 35
+      "row-off-px": 35,
+      "rows-off-count": 50
     },
     "pm/monthclose": {
       "frame-px": 202
@@ -90,32 +94,41 @@
     },
     "pm/owner": {
       "content-share": 40,
-      "row-off-px": 16
+      "row-off-px": 16,
+      "rows-off-count": 1
     },
     "pm/settings": {
-      "hole-px": 100
+      "row-off-px": 73,
+      "rows-off-count": 60,
+      "hole-px": 100,
+      "hole-count": 1
     },
     "pm/today": {
-      "hole-px": 569
+      "row-off-px": 121,
+      "rows-off-count": 25,
+      "hole-px": 569,
+      "hole-count": 3
     },
     "pm/unit": {
       "frame-px": 210,
-      "hole-px": 78
+      "hole-px": 78,
+      "hole-count": 1
     },
     "procurement/requests": {
       "frame-px": 222,
-      "row-off-px": 30,
+      "row-off-px": 64,
+      "rows-off-count": 4,
       "alone-rows": 1
     },
     "sales/mywork": {
-      "frame-px": 367,
-      "alone-rows": 3
+      "frame-px": 244,
+      "alone-rows": 1
     },
     "setup/start": {
-      "frame-px": 246
+      "frame-px": 206
     },
     "website/site": {
-      "frame-px": 319,
+      "frame-px": 279,
       "alone-rows": 1
     }
   }

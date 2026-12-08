@@ -29,7 +29,7 @@ function publishPhoneActionExtra() {
 function usePhoneActionGrowth(wrap: RefObject<HTMLElement>, reason: string | undefined) {
   useLayoutEffect(() => {
     const self = wrap.current;
-    const bar = self?.closest('.standard-frame__phone-action');
+    const bar = typeof self?.closest === 'function' ? self.closest('.standard-frame__phone-action') : null;
     if (!self || !bar) return;
     const measure = () => {
       growingBars.set(self, Math.ceil(bar.getBoundingClientRect().height) - PHONE_ACTION_HEIGHT);

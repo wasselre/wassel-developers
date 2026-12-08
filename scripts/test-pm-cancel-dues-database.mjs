@@ -249,6 +249,10 @@ await check('the owner is not paid what waits for a refund decision (BW-CD-2)', 
   const pos = await scalar(`select app_private.pm_owner_position($1)`, [S.owner]);
   assert.ok('refund_hold' in pos);
   if (flagged.some((d) => d.posted_journal_id)) assert.ok(Number(pos.refund_hold) > 0);
+  // The hold is the owner's share of what was paid, not of the dues' original amounts (BW-CD-7); this fixture's unit has one
+  // owner at 100%, and S.l2 is its only lease with dues flagged.
+  const paidFlagged = await scalar(`select coalesce(sum(allocated), 0)::text from app_pm_dues where refund_review_at is not null and refund_decided_at is null and cancelled_at is null and posted_journal_id is not null`);
+  assert.equal(Number(pos.refund_hold), Number(paidFlagged), JSON.stringify(pos));
 });
 
 await check('the office sees the flagged due in the rent read and decides it once, under the finance key (UI-CD-1)', async () => {

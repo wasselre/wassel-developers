@@ -60,9 +60,11 @@ describe('property management fixes: words', () => {
     }
     // Every action the property migrations log has words (R9-U-6); anything else says a change was recorded.
     const dir = 'supabase/migrations/';
-    const logged = new Set(readdirSync(dir).filter((n) => /property_management|pm_fixes|pm_unit_asking_rent|pm_rent_ceiling/.test(n))
+    const logged = new Set(readdirSync(dir).filter((n) => /property_management|_pm_/.test(n))
       .flatMap((n) => [...readFileSync(dir + n, 'utf8').matchAll(/pm_log\('[a-z_]+', [^,]+, '([a-z_]+[a-z])'/g)].map((m) => m[1] ?? '')));
     for (const action of logged) expect(HISTORY_ACTIONS[action], action).toBeDefined();
+    // Built as 'lease_' || kind, so the pattern above cannot see them.
+    for (const action of ['lease_ended', 'lease_terminated']) expect(HISTORY_ACTIONS[action], action).toBeDefined();
     expect(historyWord('some_new_action', false)).toBe('Recorded change');
     expect(historyWord('some_new_action', true)).toBe('تغيير مسجّل');
     // Sentences the database stores in English read in Arabic on an Arabic screen (R9-U-5).

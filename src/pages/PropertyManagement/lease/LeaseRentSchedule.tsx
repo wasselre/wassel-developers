@@ -27,9 +27,11 @@ import { usePmLoad } from "../parts";
 import { PmCard, usePmText } from "../standardPm";
 import { RentReceiptTask, type RentReceiptResult } from "../RentReceiptTask";
 import { LeasePagesApiContext } from "./leasePagesApi";
+import { dueRefundState } from "../money/refundReviews";
 import { rentLeaseHref } from "./links";
 
-const REGISTERED = ["approved", "active", "ended", "terminated"];
+// A cancelled lease keeps its schedule in view: its paid dues wait for refund review (20261208670000).
+const REGISTERED = ["approved", "active", "ended", "terminated", "cancelled"];
 /** A short period for its column, so it fits on one line: the year is written once when both days share it. */
 // A due day as day, month and year («1 ديسمبر 2026»). The period beside it then says no year of its own (P13.S2).
 const dueDay = (value: unknown, language: "ar" | "en") => {
@@ -93,6 +95,12 @@ export function dueState(
   late?: number;
 } {
   if (due.cancelled) return { label: ["ملغى", "Cancelled"], tone: "quiet" };
+  // UI-CD-4: a paid due of a cancelled lease waits for the office's refund decision, before its paid state.
+  if (dueRefundState(due) === "waiting")
+    return {
+      label: ["بانتظار مراجعة الاسترداد", "Waiting for refund review"],
+      tone: "sand",
+    };
   const left = Number(due.left),
     amount = Number(due.amount);
   if (left <= 0) return { label: ["مسدد", "Paid"], tone: "success" };
@@ -147,19 +155,22 @@ export function useLeaseSchedule(row: Row, enabled: boolean) {
       0,
       ...dues.map((due) => dueState(due, today).late ?? 0),
     );
-  const recordWaits = !data
-    ? t("ينتظر قراءة الجدول.", "Waits for the schedule to load.")
-    : !can.record
-      ? t(
-          "يحتاج صلاحية تسجيل المقبوضات.",
-          "Needs the permission to record payments.",
-        )
-      : !inRegister
-        ? t(
-            "العقد ليس في سجل الإيجارات بعد.",
-            "The lease is not in the rent register yet.",
-          )
-        : undefined;
+  const recordWaits =
+    String(row.status) === "cancelled"
+      ? t("العقد ملغى.", "The lease is cancelled.")
+      : !data
+        ? t("ينتظر قراءة الجدول.", "Waits for the schedule to load.")
+        : !can.record
+          ? t(
+              "يحتاج صلاحية تسجيل المقبوضات.",
+              "Needs the permission to record payments.",
+            )
+          : !inRegister
+            ? t(
+                "العقد ليس في سجل الإيجارات بعد.",
+                "The lease is not in the rent register yet.",
+              )
+            : undefined;
   const record = () => {
     if (recordWaits) return;
     captureTaskPageReturn();

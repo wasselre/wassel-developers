@@ -132,7 +132,7 @@ export function OwnerPaymentTask({by,onClose,onChanged,retire,resume,via}:{by:Ow
 
     <PmCard title={t('1. كشف الحساب','1. Statement')}>
      {statement?<>
-      <p>{ownerId?<PmLink href={pmLinks.person(ownerId)}>{ownerName}</PmLink>:ownerName} · {pmDay(statement.from,language)} – {pmDay(statement.to,language)} · {t('النسخة','Version')} <bdi>{String(statement.version_no)}</bdi>{t('، أصدرها',', issued by')} {who(statement.issuer)} {pmMoment(statement.issued_at,language)}</p>
+      <p>{/* RV-QC2-05: no empty first part when the owner's name is not in the read */}{!!String(ownerName??'').trim()&&<>{ownerId?<PmLink href={pmLinks.person(ownerId)}>{ownerName}</PmLink>:ownerName} · </>}{pmDay(statement.from,language)} – {pmDay(statement.to,language)} · {t('النسخة','Version')} <bdi>{String(statement.version_no)}</bdi>{t('، أصدرها',', issued by')} {who(statement.issuer)} {pmMoment(statement.issued_at,language)}</p>
       <dl className="pm-owner-money__values">{PM_STATEMENT_FIELDS.map(([field,ar,en])=><div key={field} className={field==='closing'?'pm-owner-money__closing':undefined}><dt>{t(ar,en)}</dt><dd><bdi>{sar(values[field],isAr)}</bdi></dd></div>)}</dl>
       <p className="pm-standard__note">{t('هذه أرقام النسخة الصادرة كما حُفظت؛ لا تتغير بعد إصدارها.','These are the issued version’s saved values; they do not change after issue.')}</p>
      </>:<p>{t('اقتُرحت هذه الدفعة مباشرة دون كشف حساب.','This payment was proposed directly, without a statement.')}</p>}

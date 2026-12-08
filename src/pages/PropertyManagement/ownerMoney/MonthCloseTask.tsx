@@ -93,14 +93,16 @@ export function MonthCloseTask({period:initial,onClose,onChanged,retire,resume}:
  const failed=checks.filter(row=>!row.ok);
  // P13.S4.6: one stages box, each stage's own button in its row (a later one greyed with its reason, P13.S7.2); the
  // figures are the boxes above it (P13.S2: said once), so a row carries only what it waits for or when it closed.
+ // A greyed stage button already shows its reason under it, so the row repeats it only when its button carries none
+ // (RV-P13D minor: each blocking reason was shown twice).
  const stageButton=(action:typeof bookAction)=><Button tone="secondary" busy={action.busy} disabledReason={action.disabledReason} onClick={action.onClick}>{action.label}</Button>;
  const steps:StageStripStep[]=[
   {key:'book',name:t('قيد الإيجار المستحق','Book due rent'),action:stageButton(bookAction)},
-  {key:'reconcile',name:t('المطابقة','Reconciliation'),action:stageButton(checkAction),waiting:stage<1?t('بعد قيد الإيجار المستحق.','After the due rent is booked.'):undefined},
+  {key:'reconcile',name:t('المطابقة','Reconciliation'),action:stageButton(checkAction)},
   // P13.S4.6: the close stage carries what is true of it (who closed it, or that it is ready) and its own control:
   // close while open, reopen once closed (the reopen reason stays the caller's).
   {key:'close',name:t('إقفال الشهر','Close the month'),status:month?.status==='closed'?<span>{t('أقفله','Closed by')} {String((month.closer as Row|null)?.name??'—')} · {pmMoment(month.closed_at,language)}</span>:!closeReason?<span>{t('الشهر جاهز للإقفال.','The month is ready to close.')}</span>:undefined,
-   action:month?.status==='closed'?<Button tone="quiet" disabledReason={reopenReason?t(...reopenReason):busy?t('انتظر اكتمال الإجراء.','Wait for the action to finish.'):undefined} onClick={()=>{setMessage('');setReopening(true);}}>{t('إعادة فتح الشهر','Reopen the month')}</Button>:stageButton(closeAction),waiting:stage<3&&closeReason?t(...closeReason):undefined},
+   action:month?.status==='closed'?<Button tone="quiet" disabledReason={reopenReason?t(...reopenReason):busy?t('انتظر اكتمال الإجراء.','Wait for the action to finish.'):undefined} onClick={()=>{setMessage('');setReopening(true);}}>{t('إعادة فتح الشهر','Reopen the month')}</Button>:stageButton(closeAction),waiting:close.uncertain&&stage<3&&closeReason?t(...closeReason):undefined},
  ];
  const tag=month?.status==='closed'?{key:'status',label:t('مُقفل','Closed'),tone:'success' as const}:month?.status==='reopened'?{key:'status',label:t('أُعيد فتحه','Reopened')}:month?{key:'status',label:t('مفتوح','Open'),tone:'quiet' as const}:null;
  const refreshItem={key:'refresh',label:t('تحديث','Refresh'),onClick:()=>{void read.retry().catch(()=>undefined);},disabledReason:read.loading?t('جارٍ القراءة…','Reading…'):undefined};

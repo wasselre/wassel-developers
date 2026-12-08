@@ -39,8 +39,9 @@
  .pm-money-scope .standard-data-list td .pm-money__stack { max-width:100%; }
  .pm-money-scope .standard-data-list td .pm-money__stack .pm-money__link { min-height:24px; line-height:24px; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:inline-block; }
  .pm-money-scope .standard-data-list td .pm-money__stack .pm-money__link + .pm-money__link { font-size:var(--standard-text-14); font-weight:var(--standard-weight-medium, 500); line-height:20px; min-height:20px; }
+ .pm-money-scope .standard-data-list td .pm-money__stack { line-height:24px; }
  /* P13.S5.7: a second line ends in «…» with the full words on hover. */
- .pm-money-scope .standard-data-list td .pm-money__sub { max-width:100%; line-height:20px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+ .pm-money-scope .standard-data-list td .pm-money__sub { max-width:100%; line-height:18px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 }
 /* Property finance overview (P13.K3): short card rows open their record; a chevron says so (P13.S5.8). */
 .pm-fin__figures { grid-column:1 / -1; margin:0 0 var(--standard-space-8); }
@@ -60,3 +61,15 @@
 .pm-money__line { margin:0 0 var(--standard-space-8); font-size:var(--standard-text-14); color:var(--standard-shade); }
 
 .pm-fin__refresh { display:flex; justify-content:flex-end; }
+/* RV-P13D-1: a list in a side-by-side money card is as wide as its columns, not the shared 720 px floor, so it fits its card at the app's 972 px (as placesLayout.css does for its own scopes). */
+.pm-money-scope .pm-standard__card[data-pm-size] .standard-data-list__table { min-width:0; }
+/* A name in the other language keeps its start and loses its end, in its own direction (UI minor 03); it still lines up
+   with the page's side. */
+.pm-fin__row-name, .pm-fin__row-sub { unicode-bidi: plaintext; }
+[dir='rtl'] .pm-fin__row-name, [dir='rtl'] .pm-fin__row-sub { text-align: right; }
+[dir='ltr'] .pm-fin__row-name, [dir='ltr'] .pm-fin__row-sub { text-align: left; }
+/* UI minor 02: on a phone «مالية الأملاك»'s seven views scroll sideways; the far edge fades so a cut view says there is more. */
+@media (max-width:767px) {
+ [dir='rtl'] .pm-money-scope .standard-view-switch { -webkit-mask-image: linear-gradient(to right, transparent 0, var(--standard-shade) 28px); mask-image: linear-gradient(to right, transparent 0, var(--standard-shade) 28px); }
+ [dir='ltr'] .pm-money-scope .standard-view-switch { -webkit-mask-image: linear-gradient(to left, transparent 0, var(--standard-shade) 28px); mask-image: linear-gradient(to left, transparent 0, var(--standard-shade) 28px); }
+}

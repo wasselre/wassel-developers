@@ -68,6 +68,24 @@ async function tapSizes(page, label, selector) {
   check(small.length === 0, `${label}: taps under 44px: ${small.join(', ')}`);
 }
 
+/**
+ * RV-P13D-1: at 1366 the app's side menu and margins leave the page 972 px, which this preview does not draw. Pad the
+ * page to that room, then every list must fit its card with rows of 56-64 px (P13.S5.1); the 7 Dec deployed check
+ * found 1298 px tables in a 972 px room on TEST.
+ */
+async function fitsAppRoom(page, label) {
+  await page.addStyleTag({ content: 'body { padding-inline: 300px 20px !important; }' });
+  await page.waitForTimeout(150);
+  const lists = await page.evaluate(() => [...document.querySelectorAll('.standard-data-list__table')].filter((table) => table.offsetParent).map((table) => ({
+    name: table.closest('.pm-standard__card')?.querySelector('h2')?.textContent?.trim() || 'main list', width: table.scrollWidth, room: table.parentElement.clientWidth,
+    tallest: Math.max(0, ...[...table.querySelectorAll('tbody tr')].map((row) => row.getBoundingClientRect().height)) })));
+  check(lists.length > 0, `${label}: no list to measure in the app's room`);
+  for (const list of lists) {
+    check(list.width <= list.room + 1, `${label}: in the app's 972 px room «${list.name}» is ${list.width}px wide in ${list.room}px (RV-P13D-1)`);
+    check(list.tallest <= 64.5, `${label}: in the app's 972 px room a «${list.name}» row is ${Math.round(list.tallest)}px tall, over 64px (P13.S5.1)`);
+  }
+}
+
 async function run(browser, origin, width, height, lang) {
   const ar = lang === 'ar';
   const phone = width < 768;
@@ -137,7 +155,10 @@ async function run(browser, origin, width, height, lang) {
   check(await text(ar ? 'آخر دفعة' : 'Last payment').isVisible() || phone, `${label}: Collections has no last payment column`);
   if (!phone) {
     const headers = (await page.locator('.standard-data-list th').allTextContents()).join(' | ');
-    for (const words of ar ? ['المتأخر (ريال)', 'هذا الشهر (ريال)', 'مرات التأخر'] : ['Late (SAR)', 'This month (SAR)', 'Times late']) check(headers.includes(words), `${label}: no "${words}" column header: ${headers}`);
+    for (const words of ar ? ['المتأخر (ريال)', 'هذا الشهر (ريال)'] : ['Late (SAR)', 'This month (SAR)']) check(headers.includes(words), `${label}: no "${words}" column header: ${headers}`);
+    // RV-P13D-1: «مرات التأخر» names the late cell's second line, so the header stays short at the app's 972 px.
+    const lateCells = (await page.locator('.standard-data-list').first().locator('tbody td .pm-money__sub').allTextContents()).join(' | ');
+    check(lateCells.includes(ar ? 'مرات التأخر' : 'Times late'), `${label}: no late cell names «${ar ? 'مرات التأخر' : 'Times late'}»: ${lateCells.slice(0, 200)}`);
     const tallest = await page.locator('.standard-data-list').first().locator('tbody tr').evaluateAll((rows) => Math.max(...rows.map((row) => row.getBoundingClientRect().height)));
     // P13.S5.1: rows were 175–203 px before P13. Two short lines per cell measure 64–78 px in Arabic; English reasons are
     // longer words and may take a third line in the tenant cell (99 px measured on 7 Dec 2026).
@@ -145,6 +166,7 @@ async function run(browser, origin, width, height, lang) {
     check(tallest <= most, `${label}: a Collections row is ${Math.round(tallest)}px tall, over ${most}px (P13.S5.1)`);
   }
   await noSidewaysScroll(page, `${label} Collections`);
+  if (!phone) { await fitsAppRoom(page, `${label} Collections`); await open('section=rent'); }
   // Item 1: Collections in order of urgency. The promise that is due comes first, the late history has its own column
   // (its sentence on hover), three work chips sit on the filter row with the promise-due box above it, and the building
   // and owner pickers replace the By building view.
@@ -244,6 +266,13 @@ async function run(browser, origin, width, height, lang) {
   check(await page.locator('.pm-money__log').isVisible(), `${label}: no follow-up log`);
   if (phone) await tapSizes(page, `${label} lease`, '.standard-frame__bottom button');
   await noSidewaysScroll(page, `${label} lease`);
+  if (!phone) {
+    await fitsAppRoom(page, `${label} lease`);
+    // The finance overview's owner balances card is 608 px in the app's room (RV-P13D-1).
+    await open('section=finance');
+    await fitsAppRoom(page, `${label} Property finance`);
+    await open('section=rent&pm-rent-x-lease=l2');
+  }
 
   // Recording a payment shows where it goes before saving.
   await record.click();

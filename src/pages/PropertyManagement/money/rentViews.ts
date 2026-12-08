@@ -88,7 +88,7 @@ export function urgencyShort(lease:Row,account:Row|null,today:string):[string,st
  if(group===0)return account?.promise_state==='broken'?['وعد لم يُوفَ','Promise broken']:['وعد حلّ','Promise due'];
  if(group===1)return follow===today?['متابعة اليوم','Follow up today']:['متابعة فاتت','Follow-up missed'];
  if(group===2)return ['بلا متابعة','No follow-up'];
- if(group===3)return follow?['متابعة لاحقة','Follow-up set']:['بانتظار التحقق','Awaiting verification'];
+ if(group===3)return follow?['متابعة لاحقة','Follow-up set']:['بانتظار التحقق','To verify'];
  return null;
 }
 /** `withDays` false leaves out «· متأخر N يوماً» where the same days already show in the late cell (P13.S2.2). */

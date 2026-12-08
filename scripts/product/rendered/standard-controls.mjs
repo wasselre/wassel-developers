@@ -913,6 +913,34 @@ const STAGE_WORDS = {
   en: { label: 'Lease stages', check: 'Check the earlier action: approve the version', main: 'Record move-in', later: ['Record move-out', 'Move-out inspection'], reasons: ['After the lease ends', 'After the move-out'], waiting: 'The lease ends on 31 December 2027.' },
 };
 
+/**
+ * UI-P13P-04: in a compact stages box of middling width (a record's main column at 1366, about 600 px), each stage's
+ * action sits on that stage's own row, beside its name, never on a line of its own under it. Measured by narrowing the
+ * box itself to 600 px, then restoring it. (Added by pm-rules with standard-controls' agreement, 8 Dec 2026.)
+ */
+async function checkStagesMidWidth(page, label, lang) {
+  const list = page.getByRole('list', { name: STAGE_WORDS[lang].label, exact: true });
+  const rows = await list.evaluate(async (box) => {
+    const frame = box.closest('.standard-stage-strip-frame');
+    const before = frame.style.maxWidth;
+    frame.style.maxWidth = '600px';
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const measured = [...box.children].map((row) => {
+      const head = row.querySelector('.standard-stage-strip__head')?.getBoundingClientRect();
+      const action = row.querySelector('.standard-stage-strip__action')?.getBoundingClientRect();
+      return { width: Math.round(frame.getBoundingClientRect().width), height: Math.round(row.getBoundingClientRect().height),
+        name: row.querySelector('.standard-stage-strip__name')?.textContent.trim(),
+        under: Boolean(head && action && action.height > 0 && action.top >= head.bottom - 1), apart: head && action ? Math.round(Math.abs(action.top - head.top)) : 0 };
+    });
+    frame.style.maxWidth = before;
+    return measured;
+  });
+  const wrong = rows.filter((row) => row.under || row.apart > 24);
+  if (rows[0]?.width > 620 || rows[0]?.width < 480) throw new Error(`${label}: the stages box could not be measured at a middling width (${rows[0]?.width}px)`);
+  if (wrong.length) throw new Error(`${label}: at ${rows[0].width}px a stage's action sits under its name instead of on its row: ${JSON.stringify(wrong)}`);
+  return Math.max(...rows.map((row) => row.height));
+}
+
 /** P13.S4.6: the stages of a record as one compact box, every stage with its action, reasons visible. */
 async function checkStages(page, label, lang, phone) {
   const words = STAGE_WORDS[lang];
@@ -1046,6 +1074,7 @@ async function checkCards(browser, width, height, lang) {
   if (!await page.locator('[data-card="payments"]').getByText(words.reason).isVisible()) throw new Error(`${label}: a greyed action keeps its reason visible (P13.S7.2)`);
 
   const stages = await checkStages(page, label, lang, width < 768);
+  if (width >= 768) console.log(`ok ${label}: at a 600px stages box every action stays on its stage's row (tallest row ${await checkStagesMidWidth(page, label, lang)}px)`);
   await noSidewaysScroll(page, label);
   await close(opened, label);
   return stages;

@@ -35,7 +35,7 @@ const isPhone = (width) => width < 768;
 const PM = '/property-management/';
 const PLACES = [
   ['today', 'اليوم', 'Today'], ['properties', 'الأملاك', 'Properties'], ['people', 'الأشخاص', 'People'], ['leasing', 'التأجير والعقود', 'Leasing'],
-  ['rent', 'التحصيل', 'Collections'], ['finance', 'مالية الأملاك', 'Property finance'], ['maintenance', 'الصيانة', 'Maintenance'], ['settings', 'الإعدادات', 'Settings'],
+  ['rent', 'التحصيل', 'Collections'], ['finance', 'مالية الأملاك', 'Property finance'], ['maintenance', 'الصيانة', 'Repairs'], ['settings', 'الإعدادات', 'Settings'],
 ];
 const MOVED = ['agreements', 'ejar', 'papers', 'imports'];
 const CONTRACTS_OFFICER = ['pm.agreements.view', 'pm.requests.view', 'pm.requests.manage', 'pm.requests.negotiate', 'pm.parties.view', 'pm.properties.view', 'pm.history.view'];

@@ -18,7 +18,7 @@ export const PM_SECTIONS: readonly PmSection[] = [
   { key: 'rent', page: 'pm_rent', icon: Wallet, ar: 'التحصيل', en: 'Collections' },
   // Property management's own ledger, named apart from the Finance workspace (UI-6).
   { key: 'finance', page: 'pm_finance', icon: Landmark, ar: 'مالية الأملاك', en: 'Property finance' },
-  { key: 'maintenance', page: 'pm_maintenance', icon: Wrench, ar: 'الصيانة', en: 'Maintenance' },
+  { key: 'maintenance', page: 'pm_maintenance', icon: Wrench, ar: 'الصيانة', en: 'Repairs' },
   // Shows to anyone holding one of its cards' keys (useSettingsPlace in places.tsx); `page` is its own grant.
   { key: 'settings', page: 'pm_settings', icon: Settings2, ar: 'الإعدادات', en: 'Settings' },
 ];

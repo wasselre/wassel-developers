@@ -146,7 +146,7 @@ export function unitPlan(d: UnitDetail, isAr: boolean, buyerOffer = false): { st
 
 const GO_PAGES: Record<GoSection, { page: string; ar: string; en: string }> = {
   leasing: { page: 'pm_leasing', ar: 'التأجير والعقود', en: 'Leasing' },
-  maintenance: { page: 'pm_maintenance', ar: 'الصيانة', en: 'Maintenance' },
+  maintenance: { page: 'pm_maintenance', ar: 'الصيانة', en: 'Repairs' },
   // Agreements left the section bar (places, 2026-12-06): a unit with no agreement opens «اتفاقية جديدة» over this page.
   agreements: { page: 'pm_agreements', ar: 'اتفاقية جديدة', en: 'New agreement' },
 };

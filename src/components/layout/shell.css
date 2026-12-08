@@ -225,7 +225,10 @@ main:has(.shell-tabs-in-menu) {
   white-space: normal;
 }
 
+/* A short name («اليوم») still gives a 44 px tap when the tight tabs share the row (A4, B3.2): its text box keeps the
+   tap less the 6 px paddings, so min-content never drops under it. */
 .shell-tabs--tight .shell-tabs__tab span {
+  min-width: calc(var(--standard-tap-phone) - 12px);
   overflow: hidden;
   line-height: 1.25;
   text-align: center;

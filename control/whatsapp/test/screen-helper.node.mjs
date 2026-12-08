@@ -11,7 +11,7 @@ import { runStep } from '../lineService/runner.mjs';
 import { createFakeDevice } from '../lineService/fakeDevice.mjs';
 import { uiNodes } from '../lineService/device.mjs';
 import {
-  MAX_DECISIONS, PROMOTE_AFTER, candidates, createScreenHelper, describeScreen, fingerprint, isDangerous, trusted,
+  MAX_DECISIONS, MAX_TOKENS, PROMOTE_AFTER, candidates, cleanReason, createScreenHelper, describeScreen, fingerprint, isDangerous, masked, trusted,
 } from '../lineService/screenHelper.mjs';
 import { lineServiceSwitches, screenHelperOptions } from '../../supabase/functions/line-orders/handler.mjs';
 
@@ -93,10 +93,11 @@ test('Layer 3: a rule with enough successes taps by itself; the model is not ask
 });
 
 test('a rule that is not trusted yet (1 success, or any failure) still asks the model', () => {
-  assert.equal(trusted({ successes: 1, failures: 0 }), false);
-  assert.equal(trusted({ successes: 5, failures: 1 }), false);
-  assert.equal(trusted({ successes: 0, failures: 0, approved: true }), true);
-  assert.equal(trusted({ successes: PROMOTE_AFTER, failures: 0 }), true);
+  assert.equal(trusted({ action: 'tap', successes: 1, failures: 0 }), false);
+  assert.equal(trusted({ action: 'tap', successes: 5, failures: 1 }), false);
+  assert.equal(trusted({ action: 'tap', successes: 0, failures: 0, approved: true }), true);
+  assert.equal(trusted({ action: 'tap', successes: PROMOTE_AFTER, failures: 0 }), true);
+  assert.equal(trusted({ action: 'back', successes: 9, failures: 0, approved: true }), false, 'only taps are ever trusted');
 });
 
 test('a tap that leaves the robot on the same screen is remembered as a failure', async () => {
@@ -226,8 +227,10 @@ test('what leaves for the model: pairing codes, e-mails and every word with a di
     { text: 'Continue', resourceId: `${W}continue` },
     { text: 'Open chat', resourceId: `${W}conversations_row` },
   ];
-  const choices = candidates(nodes);
-  const prompt = describeScreen({ step: 'link_device', nodes, choices });
+  // An all-letter pairing code (ABCDEFGH) is masked because the robot holds it; an all-capitals word like CONTINUE is not.
+  const held = ['ABCDEFGH'];
+  const choices = candidates(nodes, held);
+  const prompt = describeScreen({ step: 'link_device', nodes, choices, held });
   for (const secret of ['ABCD', '1234', 'ABCDEFGH', '4K9P', '7XQ2', '966', '4567', '10:42', 'owner@', 'example.com', 'Customer name', 'flat still free', '123456']) {
     assert.ok(!prompt.includes(secret), `"${secret}" must not reach the model`);
   }
@@ -328,4 +331,83 @@ test('money words in an id alone do not hide a Close button; on a label they do'
   assert.equal(isDangerous({ contentDesc: 'Close', resourceId: `${W}boost_close` }), false);
   assert.equal(isDangerous({ text: 'Boost now', resourceId: `${W}boost_start` }), true);
   assert.equal(isDangerous({ text: 'Advertise' }), true);
+});
+
+// ---- 8 Dec 2026, head's review of #71 (points 2-5 and nits; point 1 is in learned-screens-database.node.mjs) ----
+
+test('review 2: the danger list holds in Arabic, and Android permission allow buttons are refused by id and label', () => {
+  for (const text of ['حذف الحساب', 'تسجيل الخروج', 'ادفع الآن', 'شراء', 'اشترك', 'ترقية', 'إبلاغ', 'حظر', 'اتصل بي', 'مكالمة صوتية', 'نقل الحساب', 'مشاركة', 'دعوة', 'أرشفة', 'كتم', 'السماح', 'إعلان']) {
+    assert.equal(isDangerous({ text }), true, text);
+  }
+  assert.equal(isDangerous({ text: 'While using the app', resourceId: 'com.android.permissioncontroller:id/permission_allow_foreground_only_button' }), true);
+  assert.equal(isDangerous({ text: 'Only this time', resourceId: 'com.android.permissioncontroller:id/permission_allow_one_time_button' }), true);
+  assert.equal(isDangerous({ text: 'ليس الآن' }), false, 'Not now (Arabic) stays tappable');
+  assert.equal(isDangerous({ text: 'إلغاء' }), false, 'Cancel (Arabic) stays tappable; only "unlink" is dangerous');
+  const offered = candidates([{ text: 'اتصل بي', resourceId: `${W}call` }, { text: 'ليس الآن', resourceId: `${W}later` }]).map((n) => n.text);
+  assert.deepEqual(offered, ['ليس الآن']);
+});
+
+test('review 3: Arabic-Indic digits and every held value (the company name too) are masked; CONTINUE is not', () => {
+  assert.equal(masked('+٩٦٦ ٥٥ ١٢٣ ٤٥٦٧'), '#');
+  assert.equal(masked('الرمز ١٢٣٤٥٦'), 'الرمز #');
+  assert.equal(masked('CONTINUE'), 'CONTINUE');
+  assert.equal(masked('Welcome, Alpha Homes!', ['Alpha Homes']), 'Welcome, #!');
+  const nodes = [{ text: 'Business name', clickable: false }, { text: 'Alpha Homes', resourceId: `${W}biz` }, { text: 'Next', resourceId: `${W}next` }];
+  const prompt = describeScreen({ step: 'set_profile', nodes, choices: candidates(nodes, ['Alpha Homes']), held: ['Alpha Homes'] });
+  assert.ok(!prompt.includes('Alpha'), 'the company name never reaches the model');
+  assert.match(prompt, /\(filled in, value hidden\)/);
+  assert.equal(cleanReason('Typing <b>Alpha Homes</b> for +966 55', ['Alpha Homes']), 'Typing b#b for #');
+});
+
+test('review 4: back and wait are never learned; a step that ends with a person turns its successes into failures', async () => {
+  const store = memoryStore();
+  const promo = [{ text: 'Meet Meta AI', clickable: false }, { text: 'Not now', resourceId: `${W}later` }];
+  const helper = createScreenHelper({ store, client: fakeModel({ answer: { action: 'back', target: -1, value: 'none', reason: 'back' } }) });
+  await helper.decide({ step: 'set_profile', nodes: promo });
+  await helper.judge([{ text: 'Other' }]);
+  assert.equal(store.rows.length, 0, 'back is not stored');
+  const tapper = createScreenHelper({ store, client: fakeModel({ pick: 'Not now' }) });
+  await tapper.decide({ step: 'set_profile', nodes: promo });
+  await tapper.judge([{ text: 'Dead end' }]);
+  assert.equal(store.rows[0].successes, 1);
+  await tapper.stepFailed();
+  assert.equal(store.rows[0].failures, 1, 'the dead end is remembered as a failure, so the rule is never trusted');
+  assert.equal(trusted(store.rows[0]), false);
+});
+
+test('review 4: learned taps count toward the step limit, and the runner calls stepFailed when the step goes to a person', async () => {
+  const promo = [{ text: 'Meet Meta AI', clickable: false }, { text: 'Not now', resourceId: `${W}later` }];
+  const store = memoryStore([{ step: 'set_profile', fingerprint: fingerprint(promo), action: 'tap', selector: { resourceId: `${W}later`, text: 'Not now' }, successes: 5 }]);
+  const helper = createScreenHelper({ store });
+  const device = phone({ promo: { nodes: promo } }, 'promo'); // tapping does nothing: the robot goes round
+  const result = await runStep(device, 'set_profile', {}, { ...fast, screenHelper: helper });
+  assert.equal(result.status, 'needs_help');
+  assert.ok(store.rows[0].failures >= 1, 'the rule that left the screen unchanged is marked failed, so it stops at once');
+  assert.equal(trusted(store.rows[0]), false);
+  // Counted like model answers: the 6th learned tap in one step is refused.
+  const fresh = memoryStore([{ step: 'set_profile', fingerprint: fingerprint(promo), action: 'tap', selector: { resourceId: `${W}later`, text: 'Not now' }, successes: 5 }]);
+  const counted = createScreenHelper({ store: fresh });
+  const answers = [];
+  for (let i = 0; i <= MAX_DECISIONS; i += 1) answers.push((await counted.decide({ step: 'set_profile', nodes: promo })).action);
+  assert.deepEqual(answers, [...Array(MAX_DECISIONS).fill('tap'), 'hand_over']);
+});
+
+test('review 4: a known screen gets one helper fallback per screen, and the stuck check stays on', async () => {
+  const nodes = [{ text: 'Linked devices', clickable: false }, { text: 'Link a device', clickable: false }, { text: 'Use WhatsApp on Web, Desktop, or other devices.', clickable: false }];
+  const device = createFakeDevice({ start: 'linked', screens: { linked: { nodes, on: {} } } });
+  const model = fakeModel({ answer: { action: 'tap', target: 1, value: 'none', reason: 'Link a device' } });
+  const result = await runStep(device, 'link_device', { getPairingCode: async () => 'ABCD1234' }, { ...fast, screenHelper: createScreenHelper({ client: model }) });
+  assert.equal(result.status, 'needs_help');
+  assert.equal(model.requests.length, 1, 'one fallback on this screen, then a person');
+});
+
+test('review 5: the model gets room to think (max_tokens) and a per-order budget refusal hands over without a call', async () => {
+  const model = fakeModel({ pick: 'Not now' });
+  await createScreenHelper({ client: model }).decide({ step: 'set_profile', nodes: promoNodes });
+  assert.equal(model.requests[0].max_tokens, MAX_TOKENS);
+  assert.ok(MAX_TOKENS >= 4096);
+  const refused = fakeModel({ pick: 'Not now' });
+  const decision = await createScreenHelper({ client: refused, budget: { take: async () => false } }).decide({ step: 'set_profile', nodes: promoNodes });
+  assert.deepEqual(decision, { action: 'hand_over', reason: 'screen_helper_order_limit' });
+  assert.equal(refused.requests.length, 0);
 });

@@ -414,7 +414,7 @@ async function checkRecord(page, origin, width) {
   await sheet.waitFor({ state: 'detached' });
   const sets = (await asked(page)).filter((a) => a.action === 'state_set').map((a) => `${a.payload.field}=${a.payload.value}`);
   if (sets.join(',') !== 'occupancy=vacant,keys_with=office,readiness=ready') throw new Error(`${label}: the steps saved ${sets.join(',')}`);
-  await card(page, 'pm-unit-next').getByRole('button', { name: 'افتح «اتفاقيات الإدارة»', exact: true }).waitFor({ state: 'visible' });
+  await card(page, 'pm-unit-next').getByRole('button', { name: 'اتفاقية جديدة', exact: true }).waitFor({ state: 'visible' });
   if (!(await card(page, 'pm-unit-next').textContent()).includes('لا توجد اتفاقية إدارة سارية')) throw new Error(`${label}: approval's blocker is not said`);
   await checkBasics(page, `${label}-agreement`, width, 0);
 

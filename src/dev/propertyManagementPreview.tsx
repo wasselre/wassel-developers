@@ -441,6 +441,7 @@ const leasePagesQa: LeasePagesApi = {
   schedule: notHere, tenantPage: notHere, requestPrefill: notHere, requestFromUnit: notHere, createOptions: notHere, createLease: notHere,
   // Settings → Rent rule (pm-lease, migration 20261208620000): the default rule; a save answers with what was chosen.
   rentCeilingRule: async () => ({ mode: 'warn', scope: 'riyadh', can_change: true }), saveRentCeiling: async (payload) => ({ ok: true, mode: payload.mode, scope: payload.scope }),
+  leaseRentCeiling: async () => ({ mode: 'warn', scope: 'riyadh', applies: false }),
 };
 
 const routes = <Routes>

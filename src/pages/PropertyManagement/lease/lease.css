@@ -386,5 +386,12 @@ dl.pm-lease__side-facts {
   }
 }
 
-/* The rent rule's line under the yearly rent: above the last lease rent (migration 20261208620000). */
-.pm-standard__note.pm-lease-ceiling { color:var(--standard-danger); }
+/* The rent rule's line inside the yearly rent's hint (migration 20261208620000, UI-RC-3): its own line under the start hint;
+   red where approval will refuse, the hint's colour with weight where it warns. */
+.pm-lease-hint, .pm-lease-ceiling { display:block; }
+.pm-lease-ceiling { font-weight:600; }
+.pm-lease-ceiling--refuse { color:var(--standard-danger); }
+/* Settings → Rent rule: each choice group with its visible label above it (UI-RC-1, owner rule 2). */
+.pm-lease-rule { gap:var(--standard-space-16); }
+.pm-lease-rule__group { display:grid; gap:var(--standard-space-8); min-width:0; }
+.pm-lease-rule__label { margin:0; font-size:var(--standard-text-14); font-weight:600; }

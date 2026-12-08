@@ -96,7 +96,7 @@ export default function SettingsPage(){const scope=usePmAuthorityKey();return <S
  * then the tables: the cards' former order.
  */
 function SettingsForAuthority(){
- const {t}=usePmText(),phone=useNarrowScreen(),canSettings=useCanAccessPage('pm_settings'),canEjar=useCanAccessPage('pm_ejar'),canImports=useCanAccessPage('pm_imports'),canPapers=useCanAccessPage('pm_papers'),office=useHas('property','pm.ejar.office'),send=useHas('property','pm.ejar.send');
+ const {t}=usePmText(),phone=useNarrowScreen(),settingsPage=useCanAccessPage('pm_settings'),settingsKey=useHas('property','pm.settings'),canSettings=settingsPage&&settingsKey,canEjar=useCanAccessPage('pm_ejar'),canImports=useCanAccessPage('pm_imports'),canPapers=useCanAccessPage('pm_papers'),office=useHas('property','pm.ejar.office'),send=useHas('property','pm.ejar.send');
  const ejarOffice=office||send?<EjarOfficeSection key="ejar-office"/>:null;
  const tables=<>{send&&<EjarReadinessSection/>}
   {canSettings&&canEjar&&<section id="pm-ejar-supports" aria-label={t('ما يدعمه إيجار','What Ejar supports')}><PmEjarSupports/></section>}
@@ -104,7 +104,7 @@ function SettingsForAuthority(){
   {canPapers&&<PmPapersList embedded/>}</>;
  if(canSettings)return <OfficeSettings ejarOffice={ejarOffice} tables={tables}/>;
  // Each moved card brings its own refresh; the page title needs none.
- return <section className="pm-standard pm-places"><PlaceTop phone={phone} title={t('الإعدادات','Settings')}/><div className="pm-settings">{ejarOffice}{tables}</div></section>;
+ return <section className="pm-standard pm-places"><PlaceTop phone={phone} title={t('الإعدادات','Settings')}/><div className="pm-settings"><RentCeilingSetting/>{ejarOffice}{tables}</div></section>;
 }
 function OfficeSettings({ejarOffice,tables}:{ejarOffice:ReactNode;tables:ReactNode}){
  const {t,isAr}=usePmText(),phone=useNarrowScreen(),endingsHint=useId(),read=usePmLoad(api=>api.settings(),[]),templates=usePmLoad(api=>api.templates(),[]),[editing,setEditing]=useState<Row|null>(null),[templateAck,setTemplateAck]=useState<{source:Row[]|null;value:Row}|null>(null),position=useRef<TaskPageReturn|null>(null),mounted=useRef(true),latest=useRef(read.data),queue=useRef<ReturnType<typeof createPmQueue>|null>(null);

@@ -9,7 +9,8 @@
  * Opened from Leasing's «إنشاء عقد», or from a vacant unit with the building and unit already chosen. Once saved, the new
  * lease record opens: it shows whether the lease waits for approval and, when approved, its rent schedule.
  */
-import { rentCeilingNote, startingRent, startingRentHint } from "./startingRent";
+import { startingRent } from "./startingRent";
+import { rentHint } from "./rentHint";
 import { useContext, useEffect, useRef, useState } from "react";
 import type { Row } from "@/lib/propertyManagement/api";
 import { PmApiContext } from "@/lib/propertyManagement/api";
@@ -28,7 +29,7 @@ import { pmFailure, usePmMemoryDraft } from "../designScope";
 import { riyadhToday, useAct, usePmLoad } from "../parts";
 import { PmCard, pmDay, usePmText } from "../standardPm";
 import { PmMoneyField } from "../PmMoneyField";
-import { leaseMoneyValid, leaseMoneyWords, leaseVatValid } from "../leaseDesign";
+import { leaseMoneyValid, leaseVatValid } from "../leaseDesign";
 import { LeasePagesApiContext } from "./leasePagesApi";
 import { leaseEndDay } from "./VacantLeaseTask";
 import { RecordLink } from "./RecordLink";
@@ -171,7 +172,6 @@ export function CreateLeaseTask({
     unitName = String(unitRow?.label ?? f.unitLabel),
     buildingName = unitRow ? String((isAr ? unitRow.building : unitRow.building_en) ?? "") : f.buildingLabel;
   // The rent rule's line (migration 20261208620000): above the unit's last lease rent where the rule applies.
-  const ceilingNote = rentCeilingNote(unitRow, f.annual_rent, language);
   // The unit's asking rent, else its last lease's rent, and its last cycle are a starting value the person can change,
   // taken once per unit; a unit still let (the next tenant) also moves the start to the day it is free.
   useEffect(() => {
@@ -704,9 +704,7 @@ export function CreateLeaseTask({
                       value={f.annual_rent}
                       onChange={(annual_rent) => change({ annual_rent })}
                       required
-                      hint={
-                        startingRentHint(unitRow, f.annual_rent, language) ?? leaseMoneyWords(f.annual_rent, language)
-                      }
+                      hint={rentHint(unitRow, f.annual_rent, language)}
                       validate={(value) =>
                         leaseMoneyValid(value, true)
                           ? undefined
@@ -722,11 +720,6 @@ export function CreateLeaseTask({
                       }
                     />
                   </div>
-                  {ceilingNote && (
-                    <p className="pm-standard__note pm-lease-ceiling" role="status">
-                      {ceilingNote}
-                    </p>
-                  )}
                   <div className="pm-lease-create__grid">
                     <div className="pm-lease-create__choice">
                       <p className="pm-lease-create__label" aria-hidden="true">

@@ -31,7 +31,7 @@ describe('startingRentHint', () => {
 });
 
 describe('rentCeilingNote', () => {
-  const unit = (mode: string, applies = true, ceiling: number | null = 120000) => ({ rent_ceiling: { mode, applies, ceiling } });
+  const unit = (mode: string, applies = true, ceiling: number | null = 120000) => ({ rent_ceiling: { mode, applies, ceiling, refuses: mode === 'refuse' } });
   it('warns above the last lease rent, and says approval is refused in refuse mode', () => {
     expect(rentCeilingNote(unit('warn'), '130000', 'en')).toBe('Above the unit’s last lease rent (SAR 120,000). Riyadh’s rent rule does not allow a higher rent; check the amount before approval.');
     expect(rentCeilingNote(unit('refuse'), '130000', 'en')).toMatch(/the lease will not be approved at this rent\.$/);
@@ -44,5 +44,29 @@ describe('rentCeilingNote', () => {
     expect(rentCeilingNote(unit('warn', true, null), '130000', 'en')).toBeUndefined();
     expect(rentCeilingNote(unit('warn'), '', 'en')).toBeUndefined();
     expect(rentCeilingNote({}, '130000', 'en')).toBeUndefined();
+  });
+});
+
+describe('the rent rule in the starting rent and its hint (UI-RC-4, UI-RC-5, UI-RC-6, BW-RC-6)', () => {
+  const rule = (extra: Record<string, unknown> = {}) => ({ mode: 'refuse', scope: 'riyadh', applies: true, refuses: true, ceiling: 120000, ...extra });
+  const unit = { asking_rent: 130000, last_rent: 120000, rent_ceiling: rule() };
+  it('starts at the ceiling, not an asking rent above it, and says why', () => {
+    expect(startingRent(unit)).toBe('120000');
+    expect(startingRentHint(unit, '120000', 'en')).toBe('The unit’s last lease rent, the rent rule’s limit; the asking rent SAR 130,000 is above it. You can change it.');
+    expect(rentCeilingNote(unit, '120000', 'en')).toBeUndefined();
+  });
+  it('keeps an asking rent at or below the ceiling, and starts as before when the rule does not apply', () => {
+    expect(startingRent({ ...unit, asking_rent: 110000 })).toBe('110000');
+    expect(startingRent({ ...unit, rent_ceiling: rule({ applies: false }) })).toBe('130000');
+  });
+  it('typed above the ceiling: the hint names the asking rent once and the rule line names the last lease rent', () => {
+    expect(startingRentHint(unit, '130000', 'en')).toBe('From the unit’s asking rent; you can change it.');
+    expect(rentCeilingNote(unit, '130000', 'en')).toMatch(/^Above the unit’s last lease rent \(SAR 120,000\)\. Riyadh’s rent rule/);
+  });
+  it('asks for the city when it is not written, and never says refused', () => {
+    expect(rentCeilingNote({ rent_ceiling: rule({ city_unknown: true, refuses: false }) }, '130000', 'en')).toBe('Above the unit’s last lease rent (SAR 120,000). The building’s city is not written; if it is in Riyadh, Riyadh’s rent rule does not allow a higher rent. Write the building’s city.');
+  });
+  it('a rule for every unit does not cite Riyadh', () => {
+    expect(rentCeilingNote({ rent_ceiling: rule({ scope: 'all' }) }, '130000', 'en')).toMatch(/The company’s rent rule does not allow a higher rent; the lease will not be approved at this rent\.$/);
   });
 });

@@ -30,6 +30,8 @@ export interface LeasePagesApi {
   rentCeilingRule: () => Promise<Row>;
   /** Changes the rule: {mode, scope, expected: {mode, scope}}; WS409 stale. pm.settings.rent_ceiling. */
   saveRentCeiling: (payload: Row) => Promise<Row>;
+  /** The rule for a lease's waiting version (or a new amendment), with its ceiling and rent. pm.leasing.view, lease visible. */
+  leaseRentCeiling: (lease: string) => Promise<Row>;
 }
 
 async function call<T>(fn: string, args: Record<string, unknown>): Promise<T> {
@@ -49,6 +51,7 @@ export const supabaseLeasePagesApi: LeasePagesApi = {
   createLease: (payload) => call('app_pm_lease_create', { p_payload: payload }),
   rentCeilingRule: () => call('app_pm_rent_ceiling_rule', {}),
   saveRentCeiling: (payload) => call('app_pm_rent_ceiling_save', { p_payload: payload }),
+  leaseRentCeiling: (lease) => call('app_pm_lease_rent_ceiling', { p_lease: lease }),
 };
 
 export const LeasePagesApiContext = createContext<LeasePagesApi>(supabaseLeasePagesApi);

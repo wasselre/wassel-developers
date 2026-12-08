@@ -28,6 +28,8 @@ export const APPROVED_PROVIDER_FILES = {
 };
 
 const PROVIDER_ORIGINS = ['api.anthropic.com', 'queue.fal.run', 'fal.run'];
+/** A process.env name that reaches a provider. */
+const PROVIDER_ENV = /ANTHROPIC|FAL/;
 const PROVIDER_SCAN_DIRS = ['api', 'worker/src', 'supabase/functions', 'scripts', 'src'];
 const SKIPPED_SOURCE_NAME = /^(?:\.env(?:\..*)?|\.kimi(?:\..*)?|\.fleet|secrets|node_modules|\.git)$/;
 const TEST_SOURCE = /(?:^|\/)(?:__tests__\/|[^/]+\.(?:test|spec)\.[cm]?[jt]sx?$)/;
@@ -49,7 +51,7 @@ function providerEnvName(node) {
     name = node.argumentExpression.text;
   } else return null;
   if (!ts.isPropertyAccessExpression(env) || env.name.text !== 'env' || !ts.isIdentifier(env.expression) || env.expression.text !== 'process') return null;
-  return /ANTHROPIC|FAL/.test(name) ? name : null;
+  return PROVIDER_ENV.test(name) ? name : null;
 }
 
 function rootIdentifier(node) {
@@ -69,10 +71,25 @@ function enclosingStreamFactory(node) {
   return '';
 }
 
+/**
+ * Whether the text could hold a problem providerProblems reports, read before parsing it. Each problem needs one of
+ * these in the text: "Anthropic" (a raw `new Anthropic` or a trackedAnthropic client's `.stream`), or "fetch" with a
+ * provider origin (PROVIDER_ORIGINS) or a provider environment name (PROVIDER_ENV). A
+ * backslash escape could spell any of them differently (\u and \x, a legacy octal escape, a line continuation), so a
+ * text with one is parsed too. Most files hold none of these; parsing only the rest keeps the repository scan inside
+ * its time limit on a busy runner (8 Dec 2026: 3,062 files read, 162 parsed).
+ */
+export function mayNameProvider(source) {
+  return source.includes('Anthropic')
+    || (source.includes('fetch') && (PROVIDER_ORIGINS.some((origin) => source.includes(origin)) || PROVIDER_ENV.test(source)))
+    || /\\(?:[ux0-7]|\r|\n|\u2028|\u2029)/.test(source);
+}
+
 /** Find raw Anthropic construction and provider fetches without reading comments as code. */
 export function providerProblems(source, file, approvedFiles = APPROVED_PROVIDER_FILES) {
   const normalized = file.replaceAll('\\', '/');
   if (TEST_SOURCE.test(normalized) || Object.hasOwn(approvedFiles, normalized)) return [];
+  if (!mayNameProvider(source)) return [];
   const kind = normalized.endsWith('.tsx')
     ? ts.ScriptKind.TSX
     : normalized.endsWith('.jsx') ? ts.ScriptKind.JSX

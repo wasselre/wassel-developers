@@ -15,11 +15,49 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL check_function_bodies = off;
 
+-- ---------------------------------------------------------------- who is in the unit
+-- The other lease on the unit whose tenant is still in and who blocks a new move-in: any lease moved in and not moved out,
+-- except an ended or terminated lease of the same tenant, which the new lease continues (a renewal, BW-MI-1 / RV-MI-1).
+CREATE FUNCTION app_private.pm_move_in_blocker(p_unit uuid, p_lease uuid) RETURNS public.app_pm_leases
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE o public.app_pm_leases; tenant uuid := app_private.pm_tenant_of(p_lease);
+BEGIN
+  SELECT z.* INTO o FROM public.app_pm_leases z WHERE z.pm_unit_id = p_unit AND z.id <> p_lease
+     AND z.moved_in_at IS NOT NULL AND z.moved_out_at IS NULL
+     AND NOT (z.status IN ('ended', 'terminated') AND tenant IS NOT NULL AND app_private.pm_tenant_of(z.id) = tenant)
+   ORDER BY z.moved_in_at LIMIT 1;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  RETURN o;
+END $$;
+
+-- The same tenant's ended or terminated lease on the unit, still in, that a new lease continues (NULL when none).
+CREATE FUNCTION app_private.pm_move_in_continues(p_unit uuid, p_lease uuid) RETURNS public.app_pm_leases
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE o public.app_pm_leases; tenant uuid := app_private.pm_tenant_of(p_lease);
+BEGIN
+  IF tenant IS NULL THEN RETURN NULL; END IF;
+  SELECT z.* INTO o FROM public.app_pm_leases z WHERE z.pm_unit_id = p_unit AND z.id <> p_lease
+     AND z.moved_in_at IS NOT NULL AND z.moved_out_at IS NULL AND z.status IN ('ended', 'terminated')
+     AND app_private.pm_tenant_of(z.id) = tenant
+   ORDER BY z.moved_in_at DESC LIMIT 1;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  RETURN o;
+END $$;
+
+-- The blocking lease as the browser sees it: its number and tenant, and its id only for someone who may open it.
+CREATE FUNCTION app_private.pm_move_in_blocker_json(o public.app_pm_leases) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+BEGIN
+  IF o.id IS NULL THEN RETURN NULL; END IF;
+  RETURN jsonb_build_object('id', CASE WHEN app_private.pm_lease_visible(o) THEN o.id END, 'number', o.number, 'status', o.status,
+    'tenant', (SELECT app_private.pm_party_name(p) FROM public.app_pm_parties p WHERE p.id = app_private.pm_tenant_of(o.id)));
+END $$;
+
 -- ---------------------------------------------------------------- read
 CREATE FUNCTION public.app_pm_move_in_options(p_lease uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE ws uuid := app_private.pm_ws(); l public.app_pm_leases; v public.app_pm_lease_versions; i public.app_pm_inspections;
-  t public.app_pm_inspection_templates; money_on boolean; money jsonb; occupied boolean;
+  t public.app_pm_inspection_templates; money_on boolean; money jsonb; blocker public.app_pm_leases; continues public.app_pm_leases;
 BEGIN
   PERFORM app_private.pm_require('pm.leasing.view');
   SELECT * INTO l FROM public.app_pm_leases WHERE id = p_lease AND workspace_id = ws;
@@ -28,8 +66,8 @@ BEGIN
   SELECT * INTO i FROM public.app_pm_inspections WHERE lease_id = l.id AND kind = 'move_in' AND status IN ('open', 'completed')
    ORDER BY (status = 'completed') DESC, started_at DESC LIMIT 1;
   IF i.id IS NULL THEN SELECT * INTO t FROM public.app_pm_inspection_templates WHERE workspace_id = ws AND kind = 'move_in' AND status = 'active'; END IF;
-  occupied := EXISTS (SELECT 1 FROM public.app_pm_leases o WHERE o.pm_unit_id = l.pm_unit_id AND o.id <> l.id
-    AND o.moved_in_at IS NOT NULL AND o.moved_out_at IS NULL);
+  blocker := app_private.pm_move_in_blocker(l.pm_unit_id, l.id);
+  continues := app_private.pm_move_in_continues(l.pm_unit_id, l.id);
   -- The same switch as app_private.pm_money_on, read without raising; amounts only for someone who may see this lease's rent.
   money_on := coalesce((app_private.pm_settings()->>'rent_enabled')::boolean, false);
   IF money_on AND app_private.pm_sees('pm.rent.view', l.created_by, l.pm_unit_id) THEN
@@ -44,8 +82,11 @@ BEGIN
     'lease', jsonb_build_object('id', l.id, 'number', l.number, 'status', l.status, 'pm_unit_id', l.pm_unit_id,
       'unit', (SELECT app_private.pm_unit_facts(u)->>'label' FROM public.app_pm_units u WHERE u.id = l.pm_unit_id),
       'starts_on', v.starts_on, 'ends_on', v.ends_on, 'ejar_number', l.ejar_number,
-      'too_early', v.starts_on > app_private.pm_today() + 30,
-      'moved_in_at', l.moved_in_at, 'unit_occupied', occupied),
+      'too_early', v.starts_on > app_private.pm_today() + 30, 'receivable_from', v.starts_on - 30,
+      'moved_in_at', l.moved_in_at, 'unit_occupied', blocker.id IS NOT NULL,
+      -- The lease whose tenant is still in (BW-MI-3), and the same tenant's lease this one continues (a renewal).
+      'occupied_by', app_private.pm_move_in_blocker_json(blocker),
+      'continues', CASE WHEN continues.id IS NULL THEN NULL ELSE jsonb_build_object('number', continues.number) END),
     'inspection', CASE WHEN i.id IS NULL THEN NULL ELSE jsonb_build_object('id', i.id, 'status', i.status, 'items', i.items, 'results', i.results,
       'keys_count', i.keys_count, 'notes', i.notes,
       'photos', (SELECT coalesce(jsonb_agg(jsonb_build_object('file_id', x.file_id, 'item_key', x.item_key) ORDER BY x.added_at), '[]'::jsonb)
@@ -67,20 +108,22 @@ BEGIN
         AND i.status IN ('open', 'completed') ORDER BY (i.status = 'completed') DESC, i.started_at DESC LIMIT 1)),
       'next', p_next)
     INTO out_ FROM public.app_pm_leases z WHERE z.id = p_lease;
-  PERFORM app_private.pm_log('lease', p_lease, 'move_in_task', (SELECT pm_unit_id FROM public.app_pm_leases WHERE id = p_lease), out_, NULL, 'app', p_key);
+  -- A save that stopped before the keys says so in the history (RV-MI-2); its key still makes a repeat safe.
+  PERFORM app_private.pm_log('lease', p_lease, CASE WHEN p_next IS NULL THEN 'move_in_task' ELSE 'move_in_task_part' END,
+    (SELECT pm_unit_id FROM public.app_pm_leases WHERE id = p_lease), out_, NULL, 'app', p_key);
   RETURN out_ || jsonb_build_object('repeated', false);
 END $$;
 
 -- ---------------------------------------------------------------- the task
 -- p_payload: lease_id, request_key, and the steps still to do:
 --   start       {}                                                    while the lease is approved (its Ejar number typed)
---   inspection  {results: {item: {condition, note, reading}}, photos: [{item_key, file_id}], notes}
+--   inspection  {results: {item: {condition, note, reading}}, photos: [{item_key, file_id}], notes, keys_count}
 --                                                                     while the move-in inspection is not completed
---   keys        {handed: true, count}                                 while the move-in is not recorded
+--   keys        {handed: true}                                        while the move-in is not recorded (count: older payloads)
 CREATE FUNCTION public.app_pm_move_in(p_payload jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE p jsonb := coalesce(p_payload, '{}'::jsonb); key_ text := app_private.pm_text(p->>'request_key', 80);
-  l public.app_pm_leases; i public.app_pm_inspections; done jsonb; ins jsonb := p->'inspection'; x jsonb; rid uuid;
+  l public.app_pm_leases; i public.app_pm_inspections; done jsonb; ins jsonb := p->'inspection'; x jsonb; rid uuid; blocker public.app_pm_leases;
 BEGIN
   IF app_private.pm_actor() IS NULL THEN RAISE EXCEPTION 'sign_in_required: Sign in first' USING ERRCODE = 'WS403'; END IF;
   IF key_ IS NULL THEN RAISE EXCEPTION 'request_key: The save has no key; open the task again' USING ERRCODE = 'WS422'; END IF;
@@ -88,7 +131,7 @@ BEGIN
   SELECT * INTO l FROM public.app_pm_leases WHERE id = app_private.lz_uuid(p->>'lease_id') AND workspace_id = app_private.pm_ws() FOR UPDATE;
   IF l.id IS NULL OR NOT app_private.pm_lease_visible(l) THEN RAISE EXCEPTION 'lease_not_found: This lease is not available' USING ERRCODE = 'WS404'; END IF;
   SELECT z.details INTO done FROM public.app_pm_log z
-   WHERE z.entity = 'lease' AND z.entity_id = l.id AND z.action = 'move_in_task' AND z.request_id = key_ ORDER BY z.id LIMIT 1;
+   WHERE z.entity = 'lease' AND z.entity_id = l.id AND z.action IN ('move_in_task', 'move_in_task_part') AND z.request_id = key_ ORDER BY z.id LIMIT 1;
   IF done IS NOT NULL THEN RETURN done || jsonb_build_object('repeated', true); END IF;
   IF jsonb_typeof(coalesce(ins, 'null'::jsonb)) NOT IN ('object', 'null') OR jsonb_typeof(coalesce(p->'start', 'null'::jsonb)) NOT IN ('object', 'null')
      OR jsonb_typeof(coalesce(p->'keys', 'null'::jsonb)) NOT IN ('object', 'null') THEN
@@ -101,6 +144,15 @@ BEGIN
   IF l.status = 'approved' THEN
     IF p->'start' IS NULL THEN RETURN app_private.pm_move_in_done(l.id, key_, 'start', NULL); END IF;
     PERFORM public.app_pm_leasing_action('activate', jsonb_build_object('lease_id', l.id));
+  END IF;
+
+  -- While another tenant is still in, the new tenant's starting condition is not recorded and no keys go (BW-MI-4); starting
+  -- the lease may go ahead.
+  IF ins IS NOT NULL OR p->'keys' IS NOT NULL THEN
+    blocker := app_private.pm_move_in_blocker(l.pm_unit_id, l.id);
+    IF blocker.id IS NOT NULL THEN
+      RAISE EXCEPTION 'unit_occupied: The tenant of lease % is still in this unit; record that move-out first', blocker.number USING ERRCODE = 'WS409';
+    END IF;
   END IF;
 
   -- 2. The move-in inspection, unless one is already completed (pm.inspections.manage).
@@ -117,7 +169,7 @@ BEGIN
       PERFORM public.app_pm_inspection_action('photo_link', jsonb_build_object('id', i.id, 'item_key', x->>'item_key', 'file_id', x->>'file_id'));
     END LOOP;
     PERFORM public.app_pm_inspection_action('save', jsonb_strip_nulls(jsonb_build_object('id', i.id, 'results', coalesce(ins->'results', '{}'::jsonb),
-      'keys_count', p->'keys'->>'count', 'notes', ins->>'notes')));
+      'keys_count', coalesce(ins->>'keys_count', p->'keys'->>'count'), 'notes', ins->>'notes')));
     PERFORM public.app_pm_inspection_action('complete', jsonb_build_object('id', i.id));
   END IF;
 
@@ -139,15 +191,29 @@ END $$;
 -- lease already moved in.
 CREATE FUNCTION app_private.pm_lease_move_in_guard() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
-DECLARE other text;
+DECLARE o public.app_pm_leases := app_private.pm_move_in_blocker(NEW.pm_unit_id, NEW.id);
 BEGIN
-  SELECT o.number INTO other FROM public.app_pm_leases o WHERE o.pm_unit_id = NEW.pm_unit_id AND o.id <> NEW.id
-     AND o.moved_in_at IS NOT NULL AND o.moved_out_at IS NULL ORDER BY o.moved_in_at LIMIT 1;
-  IF FOUND THEN
-    RAISE EXCEPTION 'unit_occupied: The tenant of lease % is still in this unit; record that move-out first', other USING ERRCODE = 'WS409';
+  IF o.id IS NOT NULL THEN
+    RAISE EXCEPTION 'unit_occupied: The tenant of lease % is still in this unit; record that move-out first', o.number USING ERRCODE = 'WS409';
   END IF;
   RETURN NEW;
 END $$;
+-- A renewal: the same tenant stays, so the earlier ended lease's stay ends when the new one's begins, by the system and said
+-- so in its history. No keys move, no move-out inspection is owed for the stay, and the unit stays occupied (BW-MI-1 / RV-MI-1).
+CREATE FUNCTION app_private.pm_lease_move_in_continue() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE o public.app_pm_leases := app_private.pm_move_in_continues(NEW.pm_unit_id, NEW.id);
+BEGIN
+  IF o.id IS NOT NULL THEN
+    UPDATE public.app_pm_leases SET moved_out_at = NEW.moved_in_at, keys_returned = false, version = version + 1, updated_at = now() WHERE id = o.id;
+    PERFORM app_private.pm_log('lease', o.id, 'continued_by_renewal', o.pm_unit_id,
+      jsonb_build_object('renewal_lease_id', NEW.id, 'renewal_number', NEW.number), 'The same tenant continues under a new lease', 'system');
+  END IF;
+  RETURN NULL;
+END $$;
+CREATE TRIGGER app_pm_leases_move_in_continue AFTER UPDATE OF moved_in_at ON public.app_pm_leases
+  FOR EACH ROW WHEN (OLD.moved_in_at IS NULL AND NEW.moved_in_at IS NOT NULL AND NEW.moved_out_at IS NULL)
+  EXECUTE FUNCTION app_private.pm_lease_move_in_continue();
 CREATE TRIGGER app_pm_leases_move_in_guard BEFORE UPDATE OF moved_in_at ON public.app_pm_leases
   FOR EACH ROW WHEN (OLD.moved_in_at IS NULL AND NEW.moved_in_at IS NOT NULL AND NEW.moved_out_at IS NULL)
   EXECUTE FUNCTION app_private.pm_lease_move_in_guard();
@@ -155,8 +221,68 @@ CREATE TRIGGER app_pm_leases_move_in_guard_insert BEFORE INSERT ON public.app_pm
   FOR EACH ROW WHEN (NEW.moved_in_at IS NOT NULL AND NEW.moved_out_at IS NULL)
   EXECUTE FUNCTION app_private.pm_lease_move_in_guard();
 
+-- ---------------------------------------------------------------- import preview
+-- The import's row check (20261103100200), unchanged but for the occupied-unit row error and the lease it names.
+CREATE OR REPLACE FUNCTION app_private.pm_import_row(r jsonb, p_index integer, p_seen jsonb) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE ws uuid := app_private.pm_ws(); errs text[] := '{}'; warns text[] := '{}'; um uuid := (SELECT id FROM public.models WHERE name = 'units');
+  ref text := app_private.pm_text(r->>'unit_ref', 80); lbl text := app_private.pm_text(r->>'unit_label', 80); key_ text; inv uuid; existing uuid;
+  ophone text := public.ksa_phone_canon(r->>'owner_phone'); tphone text := public.ksa_phone_canon(r->>'tenant_phone'); oparty uuid; tparty uuid;
+  share_ numeric := coalesce(app_private.pm_num(nullif(r->>'owner_share', '')), 100); ls date := app_private.pm_date(r->>'lease_start');
+  le date := app_private.pm_date(r->>'lease_end'); rent numeric := app_private.pm_money(r->>'annual_rent'); cyc text := coalesce(nullif(r->>'payment_cycle', ''), 'annual');
+  has_lease boolean := coalesce(nullif(r->>'tenant_name', ''), nullif(r->>'lease_start', ''), nullif(r->>'annual_rent', '')) IS NOT NULL; occupied_by text;
+BEGIN
+  IF ref IS NULL AND lbl IS NULL THEN errs := array_append(errs, 'unit_missing'); END IF;
+  key_ := coalesce(app_private.pm_text(r->>'key', 200), 'unit:' || lower(coalesce(ref, '') || '|' || coalesce(lbl, '') || '|' || coalesce(r->>'building', '')));
+  IF p_seen ? key_ THEN errs := array_append(errs, 'duplicate_row'); END IF;
+  IF ref IS NOT NULL THEN
+    SELECT x.id INTO inv FROM public.records x WHERE x.model_id = um AND (lower(x.data->>'unit_code') = lower(ref)) ORDER BY x.id LIMIT 1;
+    IF inv IS NULL THEN errs := array_append(errs, 'unit_ref_not_found'); END IF;
+  END IF;
+  SELECT entity_id INTO existing FROM public.app_pm_source_keys WHERE workspace_id = ws AND source = 'import' AND key = key_ AND entity = 'unit';
+  IF existing IS NULL AND inv IS NOT NULL THEN SELECT id INTO existing FROM public.app_pm_units WHERE inventory_unit_id = inv AND status = 'active'; END IF;
+  IF nullif(r->>'owner_name', '') IS NULL AND nullif(r->>'owner_phone', '') IS NOT NULL THEN errs := array_append(errs, 'owner_name_missing'); END IF;
+  IF nullif(r->>'owner_phone', '') IS NOT NULL AND (ophone IS NULL OR ophone !~ '^[0-9]{8,16}$') THEN errs := array_append(errs, 'owner_phone_invalid'); END IF;
+  IF share_ IS NULL OR share_ <= 0 OR share_ > 100 THEN errs := array_append(errs, 'owner_share_invalid'); END IF;
+  IF nullif(r->>'owner_since', '') IS NOT NULL AND app_private.pm_date(r->>'owner_since') IS NULL THEN errs := array_append(errs, 'owner_since_invalid'); END IF;
+  IF ophone IS NOT NULL THEN SELECT id INTO oparty FROM public.app_pm_parties WHERE workspace_id = ws AND phone = ophone AND status = 'active'; END IF;
+  IF oparty IS NOT NULL AND lower(coalesce((SELECT app_private.pm_party_name(z) FROM public.app_pm_parties z WHERE z.id = oparty), '')) <> lower(btrim(coalesce(r->>'owner_name', ''))) THEN
+    warns := array_append(warns, 'owner_name_differs');
+  END IF;
+  IF has_lease THEN
+    IF nullif(r->>'tenant_name', '') IS NULL THEN errs := array_append(errs, 'tenant_name_missing'); END IF;
+    IF nullif(r->>'tenant_phone', '') IS NOT NULL AND (tphone IS NULL OR tphone !~ '^[0-9]{8,16}$') THEN errs := array_append(errs, 'tenant_phone_invalid'); END IF;
+    IF ls IS NULL OR le IS NULL OR le <= ls THEN errs := array_append(errs, 'lease_dates_invalid'); END IF;
+    IF rent IS NULL OR rent <= 0 THEN errs := array_append(errs, 'annual_rent_invalid'); END IF;
+    IF cyc NOT IN ('monthly', 'quarterly', 'semiannual', 'annual') THEN errs := array_append(errs, 'payment_cycle_invalid'); END IF;
+    IF nullif(r->>'deposit', '') IS NOT NULL AND app_private.pm_money(r->>'deposit') IS NULL THEN errs := array_append(errs, 'deposit_invalid'); END IF;
+    IF nullif(r->>'ejar_number', '') IS NOT NULL AND upper(btrim(r->>'ejar_number')) !~ '^[0-9A-Z-]{5,30}$' THEN errs := array_append(errs, 'ejar_number_invalid'); END IF;
+    IF nullif(r->>'ejar_number', '') IS NULL THEN warns := array_append(warns, 'ejar_number_missing'); END IF;
+    IF tphone IS NOT NULL THEN SELECT id INTO tparty FROM public.app_pm_parties WHERE workspace_id = ws AND phone = tphone AND status = 'active'; END IF;
+    -- A running lease onto a unit where another tenant is still in is a row error in the preview (BW-MI-2), not a failure of
+    -- the whole file at apply: the move-in guard would refuse it. The same tenant's ended lease is a renewal and does not block.
+    IF existing IS NOT NULL AND ls IS NOT NULL AND le IS NOT NULL AND ls <= app_private.pm_today() AND le >= app_private.pm_today() THEN
+      SELECT z.number INTO occupied_by FROM public.app_pm_leases z WHERE z.pm_unit_id = existing AND z.moved_in_at IS NOT NULL AND z.moved_out_at IS NULL
+         AND NOT (z.status IN ('ended', 'terminated') AND tparty IS NOT NULL AND app_private.pm_tenant_of(z.id) = tparty)
+       ORDER BY z.moved_in_at LIMIT 1;
+      IF occupied_by IS NOT NULL THEN errs := array_append(errs, 'unit_occupied'); END IF;
+    END IF;
+  END IF;
+  RETURN jsonb_build_object('index', p_index, 'key', key_, 'errors', to_jsonb(errs), 'warnings', to_jsonb(warns),
+    'unit', jsonb_build_object('action', CASE WHEN existing IS NOT NULL THEN 'existing' ELSE 'create' END, 'id', existing, 'inventory_unit_id', inv,
+      'label', coalesce(lbl, ref), 'occupied_by', occupied_by),
+    'owner', CASE WHEN nullif(r->>'owner_name', '') IS NULL THEN NULL ELSE jsonb_build_object('action', CASE WHEN oparty IS NOT NULL THEN 'existing' ELSE 'create' END,
+      'id', oparty, 'name', r->>'owner_name', 'share', share_) END,
+    'tenant', CASE WHEN NOT has_lease THEN NULL ELSE jsonb_build_object('action', CASE WHEN tparty IS NOT NULL THEN 'existing' ELSE 'create' END,
+      'id', tparty, 'name', r->>'tenant_name') END,
+    'lease', CASE WHEN NOT has_lease THEN NULL ELSE jsonb_build_object('starts_on', ls, 'ends_on', le, 'annual_rent', rent, 'payment_cycle', cyc,
+      'state', CASE WHEN le < app_private.pm_today() THEN 'ended' WHEN ls > app_private.pm_today() THEN 'approved' ELSE 'active' END) END);
+END $$;
+
 REVOKE ALL ON FUNCTION public.app_pm_move_in_options(uuid), public.app_pm_move_in(jsonb) FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION app_private.pm_move_in_done(uuid, text, text, uuid), app_private.pm_lease_move_in_guard() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION app_private.pm_move_in_done(uuid, text, text, uuid), app_private.pm_lease_move_in_guard(), app_private.pm_lease_move_in_continue(),
+  app_private.pm_move_in_blocker(uuid, uuid), app_private.pm_move_in_continues(uuid, uuid), app_private.pm_move_in_blocker_json(public.app_pm_leases)
+  FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.app_pm_move_in_options(uuid), public.app_pm_move_in(jsonb) TO authenticated;
 
 NOTIFY pgrst, 'reload schema';

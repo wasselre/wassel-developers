@@ -164,7 +164,7 @@ export const HISTORY_ACTIONS: Words = {
   version_approved: ['اعتُمدت نسخة', 'Version approved'], version_rejected: ['رُفضت نسخة', 'Version rejected'], version_edited: ['عُدّلت نسخة', 'Version changed'],
   moved_in: ['سكن المستأجر', 'Tenant moved in'], moved_out: ['خرج المستأجر', 'Tenant moved out'],
   lease_ended: ['انتهى العقد', 'Lease ended'], lease_terminated: ['أُنهي العقد مبكراً', 'Lease terminated early'],
-  move_out_task: ['سُلّمت الوحدة', 'Unit handed back'], move_in_task: ['استُلمت الوحدة', 'Unit taken over'], lease_cancelled_dues: ['أُلغيت الاستحقاقات غير المدفوعة', 'Unpaid dues cancelled'],
+  move_out_task: ['سُلّمت الوحدة', 'Unit handed back'], move_in_task: ['استُلمت الوحدة', 'Unit taken over'], move_in_task_part: ['حُفظ جزء من الاستلام', 'Part of the move-in saved'], continued_by_renewal: ['استمر المستأجر بعقد جديد', 'Tenant continued under a new lease'], lease_cancelled_dues: ['أُلغيت الاستحقاقات غير المدفوعة', 'Unpaid dues cancelled'],
   due_cancelled: ['أُلغي استحقاق غير مدفوع', 'Unpaid due cancelled'], due_reduced_to_paid: ['خُفّض الاستحقاق إلى المدفوع منه', 'Due reduced to what was paid'],
   due_refund_review: ['استحقاق مدفوع بانتظار مراجعة الاسترداد', 'Paid due waiting for refund review'], due_refund_decided: ['قُرّر استرداد المدفوع', 'Refund decided'],
   ejar_details_saved: ['حُفظت بيانات إيجار', 'Ejar details saved'], ejar_office_saved: ['حُفظت بيانات المكتب في إيجار', 'Office Ejar details saved'],

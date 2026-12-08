@@ -1056,10 +1056,10 @@ async function checkCards(browser, width, height, lang) {
 const HEADER_WORDS = {
   ar: { title: 'العقود', count: '62', help: 'شرح العقود', helpText: 'كل عقود الإيجار وحالة دفعاتها.', views: ['الكل', 'المتأخرة', 'التجديد'], viewsLabel: 'عرض العقود',
     sortBy: 'ترتيب حسب الإيجار السنوي (ريال)', refresh: 'تحديث', main: 'عقد جديد', second: 'استيراد', menu: 'إجراءات أخرى', items: ['تصدير', 'أرشفة المنتهية'], reason: 'لا عقود منتهية للأرشفة',
-    unit: 'وحدة 12', kind: 'وحدة', tags: ['مؤجرة', 'متأخرة', 'مفروشة'], pay: 'تسجيل دفعة', home: 'اليوم', repair: 'طلب صيانة', subtitle: 'كل عقود الإيجار', lease: 'عقد' },
+    unit: 'وحدة 12', kind: 'وحدة', tags: ['مؤجرة', 'متأخرة', 'مفروشة'], pay: 'تسجيل دفعة', home: 'اليوم', repair: 'طلب صيانة', note: 'كما في الثلاثاء 8 ديسمبر · 9:29 ص', todayHelp: 'شرح اليوم', todayText: 'ما يحتاج عملك اليوم.', subtitle: 'كل عقود الإيجار', lease: 'عقد' },
   en: { title: 'Leases', count: '62', help: 'About leases', helpText: 'Every lease and the state of its payments.', views: ['All', 'Late', 'Renewal'], viewsLabel: 'Lease views',
     sortBy: 'Sort by Yearly rent (SAR)', refresh: 'Refresh', main: 'New lease', second: 'Import', menu: 'More actions', items: ['Export', 'Archive ended'], reason: 'No ended leases to archive',
-    unit: 'Unit 12', kind: 'Unit', tags: ['Let', 'Late', 'Furnished'], pay: 'Record a payment', home: 'Today', repair: 'Repair request', subtitle: 'Every lease', lease: 'Lease' },
+    unit: 'Unit 12', kind: 'Unit', tags: ['Let', 'Late', 'Furnished'], pay: 'Record a payment', home: 'Today', repair: 'Repair request', note: 'As of Tuesday 8 December · 9:29 am', todayHelp: 'About today', todayText: 'What needs you today.', subtitle: 'Every lease', lease: 'Lease' },
 };
 
 const headerBox = (locator) => locator.evaluate((element) => { const r = element.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; });
@@ -1318,6 +1318,80 @@ async function checkHeaderHome(browser, width, height, lang) {
   console.log(`ok ${label}: no empty «${words.menu}»; ${phone ? `«${words.repair}» fills the bottom bar alone` : `refresh and «${words.repair}» at the row's end`}`);
 }
 
+/**
+ * PageTop's quiet `note` (the moment of the page's read, as PM Today shows it): on a computer it sits in the row's
+ * actions right before the refresh icon, as text on one line in the kind label's earth 14 px, and adds no button; the
+ * row stays one row. A phone keeps it as the ⓘ's last line, out of the row (P13.S8.1, S9.2).
+ */
+async function checkHeaderToday(browser, width, height, lang) {
+  const words = HEADER_WORDS[lang], phone = width < 768, label = `today ${width}x${height} ${lang}`;
+  const opened = await openPage(browser, width, height, headerQuery('today', lang), HEADER_PATH);
+  const { page } = opened;
+  if (phone) {
+    if (await page.locator('.standard-page-top__note').count()) throw new Error(`${label}: the note is drawn in the phone's row`);
+    if ((await page.locator('header.standard-page-top').textContent()).includes(words.note)) throw new Error(`${label}: the note's words show in the phone's header`);
+    await headerPhoneBar(page, label, [words.repair], width, height);
+    await page.getByRole('button', { name: words.todayHelp, exact: true }).click();
+    const sheet = page.getByRole('dialog');
+    await sheet.waitFor({ state: 'visible' });
+    const said = (await sheet.textContent()).replace(/\s+/g, ' ');
+    if (!said.includes(words.todayText) || !said.includes(words.note) || said.indexOf(words.note) < said.indexOf(words.todayText)) throw new Error(`${label}: the ⓘ does not end with the note (P13.S8.1): «${said}»`);
+    await page.keyboard.press('Escape');
+    await sheet.waitFor({ state: 'detached' });
+  } else {
+    await headerOneRow(page, label);
+    const names = await page.locator(`${HEADER_ROW} .standard-page-top__actions button`).evaluateAll((list) => list.map((button) => (button.getAttribute('aria-label') ?? button.textContent ?? '').trim()));
+    if (JSON.stringify(names) !== JSON.stringify([words.refresh, words.repair])) throw new Error(`${label}: with the note the row's actions read ${JSON.stringify(names)}`);
+    const note = await page.locator(`${HEADER_ROW} .standard-page-top__actions`).evaluate((actions) => {
+      const element = actions.querySelector('.standard-page-top__note'), refresh = actions.querySelector('.standard-page-top__refresh');
+      if (!element || !refresh) return null;
+      const kind = document.createElement('span');
+      kind.className = 'standard-page-top__kind';
+      actions.closest('.standard-page-top').append(kind);
+      const style = getComputedStyle(element), kindStyle = getComputedStyle(kind);
+      const [box, icon] = [element.getBoundingClientRect(), refresh.getBoundingClientRect()];
+      const result = {
+        text: element.textContent.trim(), tag: element.tagName.toLowerCase(), first: actions.firstElementChild === element,
+        beforeRefresh: element.nextElementSibling === refresh, lines: element.getClientRects().length, height: box.height,
+        lineHeight: parseFloat(style.lineHeight), color: style.color, kindColor: kindStyle.color, size: style.fontSize,
+        centres: Math.abs((box.top + box.height / 2) - (icon.top + icon.height / 2)),
+        gap: getComputedStyle(element).direction === 'rtl' ? box.left - icon.right : icon.left - box.right,
+      };
+      kind.remove();
+      return result;
+    });
+    if (!note) throw new Error(`${label}: no note, or no refresh icon, in the row's actions`);
+    if (note.text !== words.note) throw new Error(`${label}: the note reads «${note.text}»`);
+    if (note.tag !== 'span' || !note.first || !note.beforeRefresh) throw new Error(`${label}: the note is not plain text right before the refresh icon (${JSON.stringify(note)})`);
+    if (note.lines !== 1 || note.height > note.lineHeight + 1) throw new Error(`${label}: the note does not sit on one line (${note.lines} boxes, ${note.height}px)`);
+    if (note.color !== note.kindColor || note.size !== '14px') throw new Error(`${label}: the note is ${note.color} ${note.size}, not the kind label's ${note.kindColor} 14px`);
+    if (note.centres > 2) throw new Error(`${label}: the note is ${note.centres}px off the refresh icon's centre`);
+    if (note.gap < 4 || note.gap > 16) throw new Error(`${label}: ${note.gap}px between the note and the refresh icon`);
+    if (await page.getByRole('button', { name: words.todayHelp, exact: true }).count() !== 1) throw new Error(`${label}: no ⓘ beside the title`);
+    await page.getByRole('button', { name: words.todayHelp, exact: true }).click();
+    const sheet = page.getByRole('dialog');
+    await sheet.waitFor({ state: 'visible' });
+    if ((await sheet.textContent()).includes(words.note)) throw new Error(`${label}: the ⓘ repeats the note that is on the row`);
+    await page.keyboard.press('Escape');
+    await sheet.waitFor({ state: 'detached' });
+  }
+  await noSidewaysScroll(page, label);
+  await close(opened, label);
+  if (!phone) {
+    // A note too long for its place ends in «…» within 22rem, with the whole of it on hover; the row stays one row.
+    const long = await openPage(browser, width, height, `${headerQuery('today', lang)}&note=long`, HEADER_PATH);
+    await headerOneRow(long.page, `${label} long note`);
+    const cut = await long.page.locator('.standard-page-top__note').evaluate((element) => ({
+      width: element.getBoundingClientRect().width, cut: element.scrollWidth > element.clientWidth + 1, title: element.getAttribute('title'),
+      text: element.textContent, rem: parseFloat(getComputedStyle(document.documentElement).fontSize),
+    }));
+    if (cut.width > 22 * cut.rem + 0.5 || !cut.cut || cut.title !== cut.text) throw new Error(`${label}: a long note is not cut within 22rem with its whole text on hover (${JSON.stringify(cut)})`);
+    await noSidewaysScroll(long.page, `${label} long note`);
+    await close(long, `${label} long note`);
+  }
+  console.log(`ok ${label}: ${phone ? `the note is the ⓘ's last line, not in the row; «${words.repair}» fills the bottom bar alone` : `«${words.note}» on one line right before refresh, no extra button, one row; a long note ends in «…» within 22rem`}`);
+}
+
 async function checkHeaderPlain(browser, width, height, lang) {
   const words = HEADER_WORDS[lang], phone = width < 768, label = `plain ${width}x${height} ${lang}`;
   const opened = await openPage(browser, width, height, headerQuery('plain', lang), HEADER_PATH);
@@ -1372,6 +1446,7 @@ async function main() {
         await checkHeaderList(browser, width, height, lang, 'list');
         await checkHeaderUnit(browser, width, height, lang);
         await checkHeaderHome(browser, width, height, lang);
+        await checkHeaderToday(browser, width, height, lang);
         await checkHeaderList(browser, width, height, lang, 'pm');
         await checkHeaderPlain(browser, width, height, lang);
       }

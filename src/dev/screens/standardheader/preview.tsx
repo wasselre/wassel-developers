@@ -23,7 +23,7 @@ if (!import.meta.env.DEV) throw new Error('Design standard page header preview i
  *   ?view=unit    a page with a kind and three tags (one urgent), main button and «إجراءات أخرى»
  *   ?view=home    a home page: title, ⓘ, refresh and one main button, nothing else (no empty menu)
  *   ?view=today   the home page with a quiet note before the refresh icon (the moment of its read, as PM Today shows it);
- *                 a phone leaves the note out
+ *                 on a phone the note is the ⓘ's last line. &note=long: a note too long for its place
  *   ?view=pm      the same list header through Property management's PmTop
  *   ?view=plain   none of the new parts: the header as every existing page draws it
  *   ?view=chips   a rent schedule whose status column holds long chips with their lateness («مسدد جزئياً متأخرة 5 أيام»),
@@ -164,7 +164,9 @@ function Preview() {
           primary={{ label: t('تسجيل دفعة', 'Record a payment'), onClick: () => setRan('pay') }} menu={menu} />
         : view === 'home' || view === 'today'
           ? <PageTop phone={phone} title={t('اليوم', 'Today')} help={{ topic: t('اليوم', 'today'), content: t('ما يحتاج عملك اليوم.', 'What needs you today.') }} refresh={refresh}
-            note={view === 'today' ? t('كما في الثلاثاء 8 ديسمبر · 9:29 ص', 'As of Tuesday 8 December · 9:29 am') : undefined}
+            note={view !== 'today' ? undefined : params.get('note') === 'long'
+              ? t('كما في قراءة الثلاثاء 8 ديسمبر · 9:29 ص لكل المباني والوحدات والعقود السارية', 'As of the read of Tuesday 8 December · 9:29 am for every building, unit and live lease')
+              : t('كما في الثلاثاء 8 ديسمبر · 9:29 ص', 'As of Tuesday 8 December · 9:29 am')}
             primary={{ label: t('طلب صيانة', 'Repair request'), onClick: () => setRan('repair') }} />
           : <PageTop phone={phone} title={t('العقود', 'Leases')} count={62} subtitle={t('كل عقود الإيجار', 'Every lease')}
             action={<button type="button" className="standard-button standard-button--main" onClick={() => setRan('new')}>{t('عقد جديد', 'New lease')}</button>} />;

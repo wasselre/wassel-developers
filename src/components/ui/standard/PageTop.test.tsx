@@ -126,6 +126,8 @@ describe('PageTop one-row header (P13.S1)', () => {
     const [note] = byClass('standard-page-top__note');
     expect(note.type).toBe('span');
     expect(text(note)).toBe('كما في الثلاثاء 8 ديسمبر · 9:29 ص');
+    // The whole note on hover, for one cut short with «…».
+    expect(note.props.title).toBe('كما في الثلاثاء 8 ديسمبر · 9:29 ص');
     // First at the row's end, then the refresh icon and the buttons; the note adds no button.
     const order = actions.children.filter((child): child is ReactTestInstance => typeof child !== 'string');
     expect(String(order[0].props.className)).toBe('standard-page-top__note');
@@ -141,6 +143,14 @@ describe('PageTop one-row header (P13.S1)', () => {
     // No note, no empty span: an empty note is not drawn.
     act(() => renderer!.update(<PageTop title="اليوم" note="" refresh={{ onClick: () => undefined }} />));
     expect(byClass('standard-page-top__note')).toHaveLength(0);
+  });
+
+  it('says so when a note is more than a few words (P13.S1.2, S7.1)', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    show({ title: 'اليوم', refresh: { onClick: () => undefined }, note: 'كما في: الثلاثاء 8 ديسمبر · 9:29 ص' });
+    expect(warn).not.toHaveBeenCalled();
+    act(() => renderer!.update(<PageTop title="اليوم" refresh={{ onClick: () => undefined }} note={'هذه الأرقام تشمل كل الوحدات المؤجرة والشاغرة في كل المباني'} />));
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('`help`'));
   });
 
   it('names its words in English too', () => {
@@ -180,11 +190,31 @@ describe('PageTop one-row header on a phone (P13.S9.2)', () => {
     expect(items[0].disabledReason).toBe('جارٍ التنفيذ…');
   });
 
-  it('leaves the note out on a phone, where the page puts it behind its ⓘ', () => {
+  it('keeps the note on a phone as the ⓘ’s last line, never in the row (P13.S8.1, S9.2)', () => {
     show({ ...full, phone: true, note: 'كما في الثلاثاء 8 ديسمبر · 9:29 ص' });
     expect(byClass('standard-page-top__note')).toHaveLength(0);
     expect(named(byClass('standard-page-top__phone-tools')[0])).toEqual(['تحديث']);
-    expect(JSON.stringify(renderer!.toJSON())).not.toContain('9:29');
+    const [help] = renderer!.root.findAll((node) => typeof node.type !== 'string' && node.props.topic === 'العقود');
+    type Line = { props: { className?: string; children?: unknown } } | string | false | undefined;
+    const lines = (node: ReactTestInstance) => (Array.isArray(node.props.children) ? node.props.children : [node.props.children]) as Line[];
+    const [explanation, last] = lines(help);
+    expect(explanation).toBe('كل عقود الإيجار وحالتها.');
+    expect(typeof last === 'object' && last.props.className).toBe('standard-page-top__help-note');
+    expect(typeof last === 'object' && last.props.children).toBe('كما في الثلاثاء 8 ديسمبر · 9:29 ص');
+    // On a computer the ⓘ holds the explanation alone: the note is in the row.
+    act(() => renderer!.update(<PageTop {...full} note="كما في 9:29 ص" />));
+    const [computerHelp] = renderer!.root.findAll((node) => typeof node.type !== 'string' && node.props.topic === 'العقود');
+    expect(lines(computerHelp).filter(Boolean)).toEqual(['كل عقود الإيجار وحالتها.']);
+  });
+
+  it('keeps the note under the title on a phone page with no ⓘ (P13.S8.1)', () => {
+    show({ phone: true, title: 'اليوم', note: 'كما في 9:29 ص', refresh: { onClick: () => undefined } });
+    const [line] = byClass('standard-page-top__note--line');
+    expect(line.type).toBe('p');
+    expect(text(line)).toBe('كما في 9:29 ص');
+    // Under the title, in the heading; nothing beside the refresh icon.
+    expect(byClass('standard-page-top__heading')[0].findAll((node) => node === line)).toHaveLength(1);
+    expect(named(byClass('standard-page-top__phone-tools')[0])).toEqual(['تحديث']);
   });
 
   it('draws no bottom bar when there is nothing to put in it', () => {

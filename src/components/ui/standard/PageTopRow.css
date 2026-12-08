@@ -41,14 +41,31 @@
   margin-inline-start: auto;
 }
 
-/* A short quiet note just before the refresh icon (what the figures stand for, such as the moment of the page's read):
-   earth, 14 px, on one line, as the kind label beside the title. It is text, not a button (P13.S1.2). */
+/* A few quiet words just before the refresh icon (what the figures stand for, such as the time of the page's read):
+   earth, 14 px, on one line, as the kind label beside the title. It is text, not a button (P13.S1.2). It is isolated
+   from the row's direction (B6.6), and a note too long for its place ends in «…», never wider than 22rem, with the
+   whole of it on hover; the row's buttons keep their places. */
 .standard-page-top__note {
+  min-width: 0;
+  max-width: 22rem;
+  overflow: hidden;
   color: var(--standard-earth);
   font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-medium);
   line-height: var(--standard-line-interface);
+  text-overflow: ellipsis;
   white-space: nowrap;
+  unicode-bidi: isolate;
 }
+/* A phone without an ⓘ keeps the note as a quiet line under the title (P13.S8.1), wrapping like any line of text. */
+.standard-page-top__note--line {
+  max-width: none;
+  margin: var(--standard-space-4) 0 0;
+  overflow: visible;
+  white-space: normal;
+}
+/* In the ⓘ (a phone): the note is the explanation's last line, quiet. */
+.standard-page-top__help-note { color: var(--standard-earth); unicode-bidi: isolate; }
 
 /* The refresh icon turns while it reads again, and stays still for those who ask for less motion. */
 .standard-page-top__refresh[data-busy='true'] .standard-button__icon svg { animation: standard-button-spin 700ms linear infinite; }

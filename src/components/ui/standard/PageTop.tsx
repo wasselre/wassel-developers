@@ -53,12 +53,17 @@ export interface PageRowParts {
   /** P13.S1.6: the page's own 2–3 views, a ViewSwitch, in the row (on a phone too), never a row of their own. */
   views?: ReactNode;
   /**
-   * A short quiet line at the row's end, just before the refresh icon: what the page's figures stand for, such as the
-   * moment of its read («كما في الثلاثاء 8 ديسمبر · 9:29 ص», PM Today, P13 round 1). Text on one line, never a button,
-   * so it is not counted among the header's buttons (P13.S1.2). Left out on a phone, where the page puts it behind its
-   * ⓘ (P13.S9.2). Keep it to a few words: an explanation goes behind `help` (P13.S7.1).
+   * A few quiet words at the row's end, just before the refresh icon, saying what moment or basis the page's figures
+   * stand for, such as the time of its read («كما في: الثلاثاء 8 ديسمبر · 9:29 ص», PM Today, P13 round 1). Text on one
+   * line, never a button, so it is not counted among the header's buttons (P13.S1.2); a note too long for its place ends
+   * in «…» with the whole of it on hover, and says so in development. Never an explanation (that goes behind `help`,
+   * P13.S7.1), a warning, a blocking reason or an action (those stay visible as their own line or banner, P13.S7.2,
+   * S7.4). Meant for a row with few actions (a home page's refresh and one main button): beside views and three buttons
+   * it would push the buttons under the title. On a phone it is kept, not dropped (P13.S8.1): PageTop adds it as the last
+   * line of the ⓘ, or under the title when the page has no ⓘ. Write numbers in Latin digits; the note is isolated from
+   * the row's direction, so a time or code inside it keeps its order (B6.6).
    */
-  note?: ReactNode;
+  note?: string;
   /** P13.S1.2: a quiet refresh icon at the row's end, named «تحديث». */
   refresh?: PageRefresh;
   /** P13.S1.2: the page's one main button. On a phone it moves to the fixed bottom bar (P13.S9.2). */
@@ -119,6 +124,8 @@ export type PageTopProps = PageTopBase & (
 type PageRowInput = PageTopBase & PageRowParts & { action?: ReactNode };
 
 const MAX_TAGS = 3;
+/** A note longer than this is no longer "a few words" (the row's note, P13.S1.2); PM Today's is 34. */
+const NOTE_LENGTH = 48;
 
 const TEXT = {
   ar: { breadcrumb: 'المسار', refresh: 'تحديث', working: 'جارٍ التنفيذ…' },
@@ -205,8 +212,8 @@ export function PageTop(props: PageTopProps) {
 /**
  * P13.S1: the title with its ⓘ, kind and up to three tags, the page's views, then at the row's end a quiet note, the
  * refresh icon, one main button, one secondary button and «إجراءات أخرى». On a phone (P13.S9.2) the row keeps the title,
- * one tag, the views and the refresh icon, without the note; the main button and the menu (the secondary button first) go
- * to the fixed bottom bar.
+ * one tag, the views and the refresh icon, with the note inside the ⓘ (under the title without one); the main button and
+ * the menu (the secondary button first) go to the fixed bottom bar.
  */
 function PageRow({ title, count, subtitle, action, phone = false, help, kind, tags = [], views, note, refresh, primary, secondaryButton, menu = [] }: PageRowInput) {
   const language = useStandardLanguage();
@@ -253,10 +260,13 @@ function PageRow({ title, count, subtitle, action, phone = false, help, kind, ta
       aria-disabled={refresh.busy || undefined} aria-busy={refresh.busy || undefined} data-busy={refresh.busy ? 'true' : undefined}
       onClick={() => { if (!refresh.busy) refresh.onClick(); }} />
   );
-  // The note is quiet text, not a button (P13.S1.2), and a phone leaves it out: the page has it behind its ⓘ there.
-  const quiet = !phone && note !== undefined && note !== null && note !== false && note !== '' && (
-    <span className="standard-page-top__note">{note}</span>
-  );
+  // The note is quiet text, not a button (P13.S1.2). A phone keeps it in the ⓘ, or under the title without one (S8.1).
+  const quiet = !phone && note && <span className="standard-page-top__note" title={note}>{note}</span>;
+  const phoneNote = phone && note ? note : '';
+  const longNote = Boolean(note && note.length > NOTE_LENGTH);
+  useEffect(() => {
+    if (longNote) console.warn(`PageTop: a note of more than ${NOTE_LENGTH} characters. It says in a few words what the figures stand for (the time of the read); put an explanation behind \`help\` (P13.S1.2, S7.1).`);
+  }, [longNote]);
   const actions = !phone && (quiet || reload || main || second || menu.length > 0 || keptAction);
   const phoneBar = Boolean(phone && (main || phoneMenu.length > 0));
   // P13.S9.2: one fixed bottom bar. A page that also draws its own (PageActionsPhone, a second main button) is told.
@@ -274,7 +284,12 @@ function PageRow({ title, count, subtitle, action, phone = false, help, kind, ta
               {title}
               {count !== undefined && <> <Num className="standard-page-top__count">{count}</Num></>}
             </h1>
-            {help && <HelpButton topic={help.topic} className="standard-page-top__help">{help.content}</HelpButton>}
+            {help && (
+              <HelpButton topic={help.topic} className="standard-page-top__help">
+                {help.content}
+                {phoneNote && <p className="standard-page-top__help-note">{phoneNote}</p>}
+              </HelpButton>
+            )}
             {kind && <span className="standard-page-top__kind">{kind}</span>}
             {shownTags.length > 0 && (
               <span className="standard-page-top__tags">
@@ -283,6 +298,7 @@ function PageRow({ title, count, subtitle, action, phone = false, help, kind, ta
             )}
           </div>
           {subtitle && <p className="standard-page-top__subtitle">{subtitle}</p>}
+          {phoneNote && !help && <p className="standard-page-top__note standard-page-top__note--line">{phoneNote}</p>}
         </div>
         {phone && reload && <div className="standard-page-top__phone-tools">{reload}</div>}
         {views && <div className="standard-page-top__views">{views}</div>}

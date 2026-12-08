@@ -2,7 +2,7 @@
  * P13 parts for Property management's own places (owner UI rule 16, docs/design-standard.md): Settings (P13.K5) and the
  * agreement record (P13.K1). They draw the same card and header as `PmCard` and `PmTop`; what differs is where the
  * explanation sits, behind an ⓘ beside the title (P13.S7.1), and the refresh, a quiet icon in the header row
- * (P13.S1.2). Today keeps its own header, which also carries its views and the time of the read.
+ * (P13.S1.2). Today keeps its own header until the shared PageTop can carry the time of its read beside the refresh.
  */
 import {useId,type ReactNode} from 'react';
 import {RefreshCw} from 'lucide-react';
@@ -17,12 +17,13 @@ export function PlaceRefresh({busy,onClick}:{busy?:boolean;onClick:()=>void}){
  return <IconButton label={t('تحديث','Refresh')} icon={<RefreshCw aria-hidden="true"/>} disabled={busy} aria-busy={busy||undefined} onClick={onClick}/>;
 }
 
-/** One header row: the title with its ⓘ, then the page's main button and the refresh icon; on a phone the refresh sits beside the title. */
-export function PlaceTop({phone,title,help,refresh,action}:{phone:boolean;title:string;help?:ReactNode;refresh?:{busy?:boolean;onClick:()=>void};action?:ReactNode}){
- const button=refresh?<PlaceRefresh busy={refresh.busy} onClick={refresh.onClick}/>:null;
- const heading=<span className="pm-places__title">{title}{help?<HelpButton topic={title}>{help}</HelpButton>:null}{phone?button:null}</span>;
- const tools=phone?action:action||button?<div className="pm-standard__top-tools">{action}{button}</div>:undefined;
- return <PageTop phone={phone} title={heading} action={tools}/>;
+/**
+ * A place's one header row, drawn by the shared PageTop's row parts (P13.S1): the title with its ⓘ (P13.S7.1) and the quiet
+ * refresh icon at the row's end (P13.S1.2), which a phone keeps in the row (P13.S9.2). A place with neither keeps PageTop's
+ * plain title.
+ */
+export function PlaceTop({phone,title,help,refresh}:{phone:boolean;title:string;help?:ReactNode;refresh?:{busy?:boolean;onClick:()=>void}}){
+ return <PageTop phone={phone} title={title} help={help?{topic:title,content:help}:undefined} refresh={refresh}/>;
 }
 
 /** `PmCard` with its explanation behind an ⓘ beside the title instead of a sentence under it. */

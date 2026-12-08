@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { AREAS, buildScreenMap, chooseScreenChecks, frameChecks, GENERAL, LAYOUT_FRAME, mayReachScreens, migrationNames, SHARED, workspaceOf, WORKSPACES } from './screen-map.mjs';
+import { AREAS, buildScreenMap, chooseScreenChecks, frameChecks, GENERAL, LAYOUT_FRAME, mayReachScreens, migrationNames, SHARED, SPACE_GATE, workspaceOf, WORKSPACES } from './screen-map.mjs';
 
 // A made-up repository: two checks, each opening its own preview page, with one module both pages share.
 const root = mkdtempSync(join(tmpdir(), 'screen-map-test-'));
@@ -133,6 +133,31 @@ describe('screen map: the screen checks a change reaches', async () => {
     expect(chooseScreenChecks(['src/frame/Top.tsx'], fake, { ...own, general: 'gone.mjs' })).toMatchObject({ all: true, reason: 'gone.mjs, which this map names, is not a screen check' });
   });
 
+  it('also runs the P13 space gate for a file it measures, a PM page or a frame file, never for shared code (coordinator decision, 8 Dec 2026)', () => {
+    const fake = { checks: ['a.mjs', 'g.mjs', 'shell.mjs', 'x.mjs'], owners: new Map([
+      ['src/pm/Today.tsx', new Set(['x.mjs', 'g.mjs'])], ['src/b/Page.tsx', new Set(['a.mjs', 'g.mjs'])], ['src/c/Other.tsx', new Set(['a.mjs'])],
+      ['src/ui/Button.tsx', new Set(['a.mjs', 'g.mjs'])], ['src/frame/Top.tsx', new Set(['x.mjs', 'g.mjs'])]]),
+    // The gate loads the most files, as space.mjs does, so it is never the most specific pick.
+    sizes: new Map([['a.mjs', 10], ['g.mjs', 900], ['shell.mjs', 5], ['x.mjs', 10]]) };
+    const own = { areas: [{ area: 'the made-up shared area', match: ['src/ui/', 'src/frame/'], check: 'a.mjs' }], workspaces: [], general: 'a.mjs',
+      frame: { area: 'the made-up frame', match: ['src/frame/'], checks: ['shell.mjs'] }, gate: { check: 'g.mjs', area: 'the made-up gate', paths: ['src/pm/'] } };
+    // A page the gate measures: its own pick (the most specific) stays, and the gate runs too.
+    const page = chooseScreenChecks(['src/b/Page.tsx'], fake, own);
+    expect(page.checks).toEqual(['a.mjs', 'g.mjs']);
+    expect(page.why.find((line) => line.startsWith('g.mjs: '))).toBe('g.mjs: src/b/Page.tsx (the made-up gate: measured by it, so it runs too; coordinator decision of 8 Dec 2026, owner may reverse)');
+    expect(page.reason).toMatch(/so space\.mjs runs too \(coordinator decision, 8 Dec 2026\)/);
+    // A PM page by its path, even one that is gone (no map entry), and a frame file, also run it.
+    expect(chooseScreenChecks(['src/pm/Gone.tsx'], fake, own).checks).toContain('g.mjs');
+    expect(chooseScreenChecks(['src/frame/Top.tsx'], fake, own).checks).toEqual(expect.arrayContaining(['g.mjs', 'shell.mjs']));
+    // Shared code the gate loads keeps the check-once rule; a page it does not load, and a test, run no gate.
+    expect(chooseScreenChecks(['src/ui/Button.tsx'], fake, own).checks).toEqual(['a.mjs']);
+    expect(chooseScreenChecks(['src/c/Other.tsx'], fake, own).checks).toEqual(['a.mjs']);
+    expect(chooseScreenChecks(['src/pm/Today.test.tsx'], fake, own).checks).toEqual([]);
+    // Without the gate the PM page keeps only its own pick: the gate only adds.
+    expect(chooseScreenChecks(['src/pm/Today.tsx'], fake, { ...own, gate: null }).checks).toEqual(['x.mjs']);
+    expect(chooseScreenChecks(['src/pm/Today.tsx'], fake, own).checks).toEqual(['g.mjs', 'x.mjs']);
+  });
+
   it('runs all only when nothing can be read, a representative is not a check, or every check is reached', () => {
     expect(choose(null)).toMatchObject({ all: true, checks: ['alpha.mjs', 'beta.mjs'], reason: 'there is no diff to read' });
     expect(chooseScreenChecks(['docs/x.md'], { checks: ['alpha.mjs', 'beta.mjs'], error: 'broken' })).toMatchObject({ all: true, reason: 'broken' });
@@ -256,6 +281,23 @@ describe('the real areas and workspaces', () => {
       expect(chooseScreenChecks([file], map).checks, file).toHaveLength(1);
     }
     expect(chooseScreenChecks(['src/components/layout/shell.test.tsx'], map).checks).toEqual([]);
+  }, 120_000);
+
+  it('runs space.mjs for the page edits it guards, and keeps buttons, chips and tokens once (coordinator decision, 8 Dec 2026)', async () => {
+    const repo = join(dirname(new URL(import.meta.url).pathname), '../..');
+    const map = await buildScreenMap(repo);
+    expect(map.error).toBeUndefined();
+    expect(map.checks).toContain(SPACE_GATE.check);
+    // The files the round-1 reviews (BW-SPC-1, RV-SPC-1) found running no space check.
+    for (const file of ['src/pages/PropertyManagement/FinancePage.tsx', 'src/pages/PropertyManagement/standardPm.css', 'src/pages/PropertyManagement/pmBoardPack.ts',
+      'src/components/ui/standard/PageTop.tsx', 'src/components/layout/WorkspaceFrame.tsx', 'src/pages/HR/HRWorkspace.tsx']) {
+      const choice = chooseScreenChecks([file], map);
+      expect(choice.all, file).toBe(false);
+      expect(choice.checks, file).toContain(SPACE_GATE.check);
+    }
+    for (const file of ['src/components/ui/standard/Button.tsx', 'src/components/ui/standard/Chips.css', 'src/components/ui/standard/tokens.css']) {
+      expect(chooseScreenChecks([file], map).checks, file).not.toContain(SPACE_GATE.check);
+    }
   }, 120_000);
 
   it('finds a workspace by path or by a migration\'s words', () => {

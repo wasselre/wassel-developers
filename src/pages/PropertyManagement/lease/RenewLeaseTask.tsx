@@ -33,8 +33,10 @@ import {
 } from './renew';
 import './lease.css';
 
-export function RenewLeaseTask({ leaseId, onClose, onDone }: {
+export function RenewLeaseTask({ leaseId, onClose, onDone, onOpenLease }: {
   leaseId: string;
+  /** Opens another lease (the renewal, or the lease a refusal names) in the page's own record (RN-1). */
+  onOpenLease?: (id: string) => void;
   onClose: () => void;
   /** Back to the lease page, which reads it again. */
   onDone: () => void;
@@ -76,6 +78,7 @@ export function RenewLeaseTask({ leaseId, onClose, onDone }: {
       return w ? t(...w) : undefined;
     },
     blockedLease = blocker?.lease_id ? String(blocker.lease_id) : '';
+  const openLease = (other: string) => (onOpenLease ? onOpenLease(other) : navigate(leaseHref(other), { state: from }));
   const submit = async () => {
     if (!f || !o || waits || blocker || noKey || !form.check()) return;
     await send.act(async () => {
@@ -95,7 +98,7 @@ export function RenewLeaseTask({ leaseId, onClose, onDone }: {
     const approved = done.status === 'approved', refused = String(done.not_approved ?? ''),
       sent = f ? renewPayload(leaseId, key.current, startsOn, f) : {};
     return (
-      <TaskPage title={title} onClose={onDone} primary={{ label: t('فتح التجديد', 'Open the renewal'), onClick: () => navigate(leaseHref(String(done.id)), { state: from }) }}>
+      <TaskPage title={title} onClose={onDone} primary={{ label: t('فتح التجديد', 'Open the renewal'), onClick: () => openLease(String(done.id)) }}>
         <div className="pm-standard pm-lease-create">
           <PmCard title={approved ? t('جُدِّد العقد', 'The lease is renewed') : t('أُنشئ التجديد وينتظر الاعتماد', 'The renewal is created and waits for approval')}>
             <div ref={doneHeading} tabIndex={-1}>
@@ -155,7 +158,7 @@ export function RenewLeaseTask({ leaseId, onClose, onDone }: {
                 <p className="pm-lease-create__line pm-lease-create__line--alert" role="status">{blockedWords ? t(...blockedWords) : t('تحتاج صلاحية «تجديد العقود».', 'You need the “Renew leases” permission.')}</p>
                 {!!blockedLease && (
                   <div className="pm-lease-create__more">
-                    <Button tone="secondary" aria-label={t('فتح العقد', 'Open the lease') + ' ' + String(blocker?.lease ?? '')} onClick={() => navigate(leaseHref(blockedLease), { state: from })}>
+                    <Button tone="secondary" aria-label={t('فتح العقد', 'Open the lease') + ' ' + String(blocker?.lease ?? '')} onClick={() => openLease(blockedLease)}>
                       {t('فتح العقد', 'Open the lease')}
                     </Button>
                   </div>

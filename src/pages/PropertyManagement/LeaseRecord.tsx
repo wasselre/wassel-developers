@@ -88,16 +88,20 @@ export function LeaseRecord({
   onClose: closeHere,
   onChanged,
   onUnavailable,
+  onOpenLease,
 }: {
   id: string;
   onClose: () => void;
   onChanged: () => void;
   onUnavailable: () => void;
+  /** Opens another lease in Leasing's own record (RN-1: an address change alone leaves this lease on screen). */
+  onOpenLease?: (id: string) => void;
 }) {
   // Close returns to the record the person came from (state.from or ?returnTo=), else the Leasing list as before.
   const onClose = useReturnClose(closeHere);
   const navigate = useNavigate(),
     from = useFromState();
+  const openLease = (other: string) => (onOpenLease ? onOpenLease(other) : navigate(leaseHref(other), { state: from }));
   const { t, isAr, language } = usePmText(),
     failure = useRef<unknown>(null),
     position = useRef<TaskPageReturn | null>(null),
@@ -227,6 +231,7 @@ export function LeaseRecord({
     return (
       <RenewLeaseTask
         leaseId={id}
+        onOpenLease={(other) => { setRenew(false); openLease(other); }}
         onClose={() => setRenew(false)}
         onDone={() => {
           setRenew(false);
@@ -469,7 +474,7 @@ export function LeaseRecord({
   // The lease this one renews, and its renewal (BW-RN-9): a link for someone who may open it, the number otherwise.
   const leaseLink = (other: Row | null | undefined) =>
     !other ? null : other.id ? (
-      <Button tone="quiet" className="pm-lease__opener" onClick={() => openRecord(leaseHref(String(other.id)))}>
+      <Button tone="quiet" className="pm-lease__opener" onClick={() => openLease(String(other.id))}>
         <bdi>{String(other.number ?? "")}</bdi>
       </Button>
     ) : (

@@ -3,7 +3,8 @@
  * synthetic data, no backend. The rules themselves are checked on the real migrations in
  * scripts/test-pm-lease-pages-database.mjs; scripts/product/rendered/pm-lease.mjs drives this page.
  *
- * ?view=lease&id=la|ld|lp (active, draft, approved)   ?view=person&id=pt|po|pb   ?view=vacant&unit=u2|u3|zz (zz: unknown unit, empty: no unit)
+ * ?view=lease&id=la|ld|lp|lm (active, draft, approved; lm: terminated and moved out, its move-out inspection still to do)
+ * Move-out in one task («تسليم الوحدة» on the lease): &fail=moveout|moveout_options, &lost=1 drops the first save's reply   ?view=person&id=pt|po|pb   ?view=vacant&unit=u2|u3|zz (zz: unknown unit, empty: no unit)
  * ?view=create[&unit=u2|u3] (one-task lease creation; &refuse=no_lease_authority makes approval refused; &lost=1 drops the first reply)
  * &lang=en  &fail=lease|schedule|tenant|owner|prefill|send|options|create  &slow=schedule|tenant|owner|prefill  &deny=<key>,<key>
  * &empty=1 (a tenant with no leases, an owner with no units)  &rent=0 (rent switched off)
@@ -82,6 +83,10 @@ const LEASES = {
     unit_states: { occupancy: 'vacant', keys_with: 'office', readiness: 'ready', marketing: 'published' }, can },
   lp: { id: 'lp', number: 'L-SYN-3', status: 'approved', pm_unit_id: 'u2', unit: 'برج تجريبي · 102', tenants, current: version('approved'), versions: [version('approved')], inspections: [],
     unit_states: { occupancy: 'vacant', keys_with: 'office', readiness: 'ready', marketing: 'published' }, can },
+  // Terminated and moved out, the move-out inspection and the deposit still to do (the resumed move-out).
+  lm: { id: 'lm', number: 'L-SYN-5', status: 'terminated', pm_unit_id: 'u6', unit: 'برج تجريبي · 106', starts_on: day(-200), ends_on: day(165), ended_on: day(-3), end_reason: 'SYNTHETIC early end',
+    moved_out_at: day(-2) + 'T10:00:00Z', keys_returned: true, moved_in_at: day(-199), tenants, current: version('approved'), versions: [version('approved')], ejar: null,
+    inspections: [{ id: 'i5', kind: 'move_in', status: 'completed', started_at: day(-200) }], unit_states: { occupancy: 'vacant', keys_with: 'office', readiness: 'inspection_required', marketing: 'withdrawn' }, can },
 } satisfies Record<string, Row>;
 const dues = Array.from({ length: 12 }, (_, i) => {
   const due = day(-35 + i * 30), amount = 8000, paid = i < 1 ? 8000 : i === 1 ? 3000 : 0;
@@ -113,6 +118,7 @@ const pmApi = new Proxy({} as PmApi, { get: (_target, name: string) => {
     portfolio: (filters: Row) => wait('portfolio', () => { const q = String(filters?.q ?? '').toLowerCase(); const units = [{ id: 'u2', label: 'برج تجريبي · 102', building, occupancy: 'vacant' }].filter((u) => !q || u.label.toLowerCase().includes(q) || '102'.includes(q) || 'synthetic'.includes(q)); return { total: units.length, units, counts: { total: units.length }, buildings: [building], can: {} }; }),
     rent: () => wait('rent', register),
     partyAction: (action: string, payload: Row) => { calls.push({ name: 'partyAction', args: [action, payload] }); return wait('partyAction', () => { const id = 'p-new-' + Object.keys(PEOPLE).length; (PEOPLE as Record<string, Row>)[id] = { id, name: payload.name_ar ?? payload.name_en, name_en: payload.name_en ?? '', roles: [], phone: null }; return { id }; }); },
+    upload: (file: File) => { calls.push({ name: 'upload', args: [file.name] }); return wait('upload', () => 'file-syn-' + calls.filter((c) => c.name === 'upload').length); },
     rentAction: (kind: string, payload: Row) => { calls.push({ name: 'rentAction', args: [kind, payload] }); return wait('rentAction', () => { const id = 'r' + (receipts.length + 1); receipts.unshift({ id, amount: Number(payload.amount), received_on: payload.received_on, method: payload.method, status: 'pending', reference: payload.reference ?? null }); return { id }; }); },
   };
   return known[name] ?? (() => Promise.reject(new Error('SYNTHETIC: not in this preview (' + name + ')')));
@@ -157,7 +163,63 @@ const createLease: LeasePagesApi['createLease'] = (payload) => { calls.push({ na
   if (lostOnce) { lostOnce = false; throw new Error('SYNTHETIC reply lost'); }
   return { ok: true, id: lease.id, number: lease.number, status: approved ? 'approved' : 'submitted', not_approved: approved || !KEYS.includes('pm.leases.approve') ? null : refuse, ejar_recorded: approved && !!payload.ejar_number };
 }); };
+// Move-out in one task (migration 20261208660000): the checklist, the deposit held and the one save, applied to LEASES so the
+// lease page reads the result when the task returns to it.
+const CHECKLIST = [
+  { key: 'doors', label_ar: 'الأبواب والأقفال', label_en: 'Doors and locks' },
+  { key: 'kitchen', label_ar: 'المطبخ', label_en: 'Kitchen', photo_required: true },
+  { key: 'meter', label_ar: 'عداد الكهرباء', label_en: 'Electricity meter', reading: true },
+];
+const HELD = 5000;
+const moveOutDone: Record<string, Row> = {};
+const moveOutOptions = (id: string) => wait('moveout_options', () => {
+  const l = (LEASES as Record<string, Row | undefined>)[id];
+  if (!l) throw new Error('lease_not_found: This lease is not available');
+  const out = ((l.inspections ?? []) as Row[]).find((i) => i.kind === 'move_out' && i.status !== 'cancelled');
+  const sees = rentOn && KEYS.includes('pm.rent.view');
+  return { lease: { id: l.id, number: l.number, status: l.status, pm_unit_id: l.pm_unit_id, unit: l.unit, starts_on: l.starts_on, ends_on: l.ends_on,
+      ended_on: l.ended_on ?? null, end_reason: l.end_reason ?? null, moved_out_at: l.moved_out_at ?? null, keys_returned: !!l.keys_returned },
+    inspection: out ? { id: out.id, status: out.status, items: CHECKLIST, results: {}, keys_count: null, notes: null, outcome: out.outcome ?? null, photos: [] } : null,
+    items: CHECKLIST, template_missing: false,
+    deposit: { money_on: rentOn, held: sees ? HELD : null, settlement: (l.settlement as Row | undefined) ?? null },
+    can: { end: KEYS.includes('pm.leases.approve'), keys: KEYS.includes('pm.leasing.manage'), inspect: KEYS.includes('pm.inspections.manage'), deposit: sees && KEYS.includes('pm.rent.record') } };
+});
+const moveOut = (payload: Row) => { calls.push({ name: 'moveOut', args: [payload] }); return wait('moveout', () => {
+  const key = String(payload.request_key ?? '');
+  if (!key) throw new Error('request_key: The save has no key; open the task again');
+  if (moveOutDone[key]) return { ...moveOutDone[key], repeated: true };
+  const l = (LEASES as Record<string, Row | undefined>)[String(payload.lease_id)];
+  if (!l) throw new Error('lease_not_found: This lease is not available');
+  const end = payload.end as Row | undefined, keys = payload.keys as Row | undefined, ins = payload.inspection as Row | undefined, dep = payload.deposit as Row | undefined;
+  if (['approved', 'active'].includes(String(l.status)) && !String(end?.reason ?? '').trim()) throw new Error('reason_required: Write the reason');
+  if (!l.moved_out_at && !keys?.returned) throw new Error('keys_required: Record the move-out when the keys are back');
+  const done = ((l.inspections ?? []) as Row[]).some((i) => i.kind === 'move_out' && i.status === 'completed');
+  if (!done) {
+    if (!ins) throw new Error('inspection_required: Record the move-out inspection');
+    const results = (ins.results ?? {}) as Record<string, Row>, photos = (ins.photos ?? []) as Row[], missing: string[] = [];
+    for (const it of CHECKLIST) {
+      const r = results[it.key], na = r?.condition === 'not_applicable';
+      if (!r?.condition) missing.push('result:' + it.key);
+      if (it.photo_required && !na && !photos.some((p) => p.item_key === it.key)) missing.push('photo:' + it.key);
+      if (it.reading && !na && !String(r?.reading ?? '').trim()) missing.push('reading:' + it.key);
+    }
+    if (missing.length) throw new Error('inspection_incomplete: ' + missing.join(','));
+  }
+  const deductions = ((dep?.deductions ?? []) as Row[]), kept = deductions.reduce((sum, x) => sum + Number(x.amount), 0);
+  if (dep && kept > HELD) throw new Error(`deduction_over: The deductions are more than the ${HELD} held`);
+  const repairs = Object.fromEntries(((ins?.repairs ?? []) as Row[]).map((r, n) => [String(r.item_key), 'rq-syn-' + (n + 1)]));
+  if (end) Object.assign(l, { status: end.kind === 'end' ? 'ended' : 'terminated', ended_on: end.ended_on, end_reason: end.reason });
+  if (keys) Object.assign(l, { moved_out_at: TODAY + 'T10:00:00Z', keys_returned: true, unit_states: { occupancy: 'vacant', keys_with: 'office', readiness: 'inspection_required', marketing: 'withdrawn' } });
+  if (ins) (l.inspections as Row[]).push({ id: 'io-syn', kind: 'move_out', status: 'completed', started_at: TODAY, outcome: ins.outcome });
+  if (dep) l.settlement = { id: 'ds-syn', status: 'proposed', refund: HELD - kept };
+  const result = { ok: true, lease_id: l.id, status: l.status, moved_out_at: l.moved_out_at, inspection_id: ins ? 'io-syn' : null, repairs,
+    deposit_id: dep ? 'ds-syn' : null, held: dep ? HELD : null, refund: dep ? HELD - kept : null };
+  moveOutDone[key] = result;
+  if (lostOnce) { lostOnce = false; throw new Error('SYNTHETIC reply lost'); }
+  return { ...result, repeated: false };
+}); };
 const pages: LeasePagesApi = {
+  moveOutOptions, moveOut,
   schedule: (lease) => wait('schedule', () => ({ ...register(), paid: 11000, today: TODAY, lease })),
   tenantPage: (party) => wait('tenant', () => ({ id: party, name: (PEOPLE as Record<string, Row | undefined>)[party]?.name, roles: (PEOPLE as Record<string, Row | undefined>)[party]?.roles,
     leases: empty ? [] : [{ ...LEASES.la, role: 'tenant', building, balance: rentOn ? { due_now: 13000, overdue: 13000, credit: 0, pending_receipts: 3000 } : null }],

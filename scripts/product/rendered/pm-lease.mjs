@@ -435,15 +435,21 @@ async function checkVacant(page, origin, width, lang) {
 }
 
 /**
- * P13.K4: the wizard's step back sits in the save bar beside the main button on a computer, and leads «إجراءات أخرى» in
- * the bottom bar on a phone (TaskPage's secondary button, P13.S9.2). Either way it is the same named step back.
+ * P13.K4: the wizard's step back sits beside the main button, in the save bar on a computer and as a visible button in
+ * the bottom bar on a phone (TaskPage's secondary button on a form page), one tap away, never inside «إجراءات أخرى».
  */
 async function stepBack(page, width, name, step) {
   if (!isPhone(width)) {
     await page.locator('.standard-task-page__save-bar').getByRole('button', { name }).click();
   } else {
-    await page.locator('.standard-frame__bottom').getByRole('button', { name: /^(إجراءات أخرى|More actions)$/ }).click();
-    await page.getByRole('menuitem', { name }).click();
+    const bar = page.locator('.standard-frame__bottom');
+    if (await bar.getByRole('button', { name: /^(إجراءات أخرى|More actions)$/ }).count()) {
+      await bar.getByRole('button', { name: /^(إجراءات أخرى|More actions)$/ }).click();
+      const inMenu = await page.getByRole('menuitem', { name }).count();
+      await page.keyboard.press('Escape');
+      if (inMenu) throw new Error(`the step back ${name} is inside «إجراءات أخرى» on a phone, not a visible button`);
+    }
+    await bar.getByRole('button', { name }).click();
   }
   // The step row marks the step it went back to.
   await page.locator('.standard-task-page__steps [aria-current="step"]').filter({ hasText: step }).waitFor();

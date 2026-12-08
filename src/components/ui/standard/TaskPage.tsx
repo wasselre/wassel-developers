@@ -250,8 +250,9 @@ export function TaskPage({ open = true, title, children, onClose, primary, secon
     {steps && <TaskSteps steps={steps} />}
     <div className="standard-task-page__body"><InsideTaskPage.Provider value>{children}</InsideTaskPage.Provider></div>
     {saveBar && <div className="standard-task-page__save-bar">{save}{second}</div>}
-    {/* Without a menu the bottom bar is drawn exactly as before: only the main button. */}
-    {phoneBar && <><div aria-hidden style={{ height: 'calc(72px + var(--standard-phone-action-extra, 0px))' }} />
+    {/* Without a menu the bottom bar is drawn exactly as before: only the main button. The spacer is the bar's 72 px;
+        Frame.css adds the bar's growth to it (RV-3: never twice). */}
+    {phoneBar && <><div aria-hidden style={{ height: '72px' }} />
       <div className="standard-frame__bottom"><div className={`standard-frame__phone-action${phoneMenu.length > 0 || phoneSecond ? ' standard-task-page__phone-actions' : ''}`}>{save}
         {/* P13.K4: a form's step back or second save stays a visible button beside the main one, one tap away. */}
         {phoneSecond && second}

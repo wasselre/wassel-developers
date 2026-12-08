@@ -5,7 +5,7 @@ import type {Row} from '@/lib/propertyManagement/api';
 import {LEASE_STATUS,word} from '@/lib/propertyManagement/labels';
 import {useHas} from '@/lib/access/useAccess';
 import {Button} from '@/components/ui/standard/Button';
-import {KeyFigure} from '@/components/ui/standard/KeyFigure';
+import {KeyFigure,type KeyFigureProps} from '@/components/ui/standard/KeyFigure';
 import {ViewSwitch,viewSwitchTabId} from '@/components/ui/standard/ViewSwitch';
 import {HelpButton} from '@/components/ui/standard/HelpButton';
 import {SelectField} from '@/components/ui/standard/SelectField';
@@ -100,7 +100,7 @@ export default function RentPage(){
   if(key==='promise'){state.setExtra('status','');state.setFilters([...chips.filter(chip=>chip!=='promise_due'),'promise_due']);return;}
   state.setFilters(chips.filter(chip=>chip!=='promise_due'));state.setExtra('status',key);
  };
- const figure=(key:'late'|'pending'|'promise'|null,props:Omit<Parameters<typeof KeyFigure>[0],'selected'|'onSelect'>)=>key&&(key!=='promise'||promiseBox)?<KeyFigure {...props} selected={box===key} onSelect={()=>pick(key)}/>:<KeyFigure {...props}/>;
+ const figure=(key:'late'|'pending'|'promise'|null,props:Omit<Extract<KeyFigureProps,{onSelect:()=>void}>,'selected'|'onSelect'>)=>key&&(key!=='promise'||promiseBox)?<KeyFigure {...props} selected={box===key} onSelect={()=>pick(key)}/>:<KeyFigure {...props}/>;
  const views=seesViews?RENT_STATUSES.filter(key=>!boxes||(key!=='late'&&key!=='pending')).map(key=>({key,label:t(...RENT_STATUS_WORDS[key]),count:counts[key]})):[];
  const quickFilters=rules?RENT_CHIPS.filter(key=>!promiseBox||key!=='promise_due').map(key=>({key,label:t(...rentChipWords(key,rules))})):[];
  const busy=read.loading||reminders.loading||accountsRead.loading,refresh=()=>{void retry().catch(()=>undefined);void reminders.retry().catch(()=>undefined);};

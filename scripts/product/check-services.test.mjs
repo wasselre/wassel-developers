@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { APPROVED_PROVIDER_FILES, checkRepository, guarded, namedPaths, providerProblems, served, serviceProblems } from './check-services.mjs';
+import { APPROVED_PROVIDER_FILES, checkRepository, guarded, mayNameProvider, namedPaths, providerProblems, served, serviceProblems } from './check-services.mjs';
 
 const entries = ['api/version.ts', 'api/haberchat/chats/[wid].ts', 'api/maqsam/session.ts'];
 const check = (input) => serviceProblems({ guardedList: [], behind: {}, guardSource: '', ...input });
@@ -136,8 +136,40 @@ describe('direct AI provider access', () => {
   });
 });
 
+describe('the text read before parsing', () => {
+  it('parses a text that names a provider, and skips one that cannot', () => {
+    expect(mayNameProvider('new Anthropic({});')).toBe(true);
+    expect(mayNameProvider('const client = trackedAnthropic(base, ref);')).toBe(true);
+    expect(mayNameProvider("await fetch('https://api.anthropic.com/v1/messages');")).toBe(true);
+    expect(mayNameProvider("await fetchImpl('https://queue.fal.run/model');")).toBe(true);
+    expect(mayNameProvider('await fetch(process.env.FAL_BASE_URL);')).toBe(true);
+    expect(mayNameProvider("await fetch(process.env['ANTHROPIC_BASE_URL']);")).toBe(true);
+    expect(mayNameProvider("await fetch('/api/version');")).toBe(false);
+    expect(mayNameProvider("const origin = 'https://queue.fal.run';")).toBe(false);
+    expect(mayNameProvider('const a = 1;')).toBe(false);
+  });
+
+  it('parses a text with any escape that could spell a provider differently', () => {
+    for (const escape of ['\\u0041', '\\u{41}', '\\x41', '\\101', '\\\n', '\\\r\n', '\\\u2028', '\\\u2029']) {
+      expect(mayNameProvider(`const text = 'a${escape}b';`), JSON.stringify(escape)).toBe(true);
+    }
+  });
+
+  it('still finds a provider call spelled with escapes', () => {
+    expect(providerProblems('const client = new \\u0041nthropic({});', 'worker/src/example.ts')[0])
+      .toContain('raw new Anthropic(...)');
+    expect(providerProblems("await fetch('https://queue.fal\\x2erun/model');", 'worker/src/example.ts')[0])
+      .toContain('raw fetch(...)');
+    expect(providerProblems("await fetch('https://queue.fal.\\\nrun/model');", 'worker/src/example.ts')[0])
+      .toContain('raw fetch(...)');
+    expect(providerProblems('await f\\u0065tch(process.env.F\\u0041L_URL);', 'worker/src/example.ts')[0])
+      .toContain('raw fetch(...)');
+  });
+});
+
 describe('this repository', () => {
-  // Reads every source file, so it needs longer than the default while the whole suite runs.
+  // Reads every source file and parses those that may name a provider (mayNameProvider), so it needs longer than
+  // the default while the whole suite runs.
   it('has every call served or decided', () => {
     expect(checkRepository(process.cwd())).toEqual([]);
   }, 60_000);

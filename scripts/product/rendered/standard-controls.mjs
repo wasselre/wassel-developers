@@ -78,6 +78,7 @@ import { createServer } from 'node:net';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
 import { openSteadyPage, settle } from '../check-design-rendered.mjs';
+import { appFontsLoaded, withAppFonts } from './appFonts.mjs';
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
 const previewPath = '/design-standard-controls-preview.html';
@@ -168,8 +169,10 @@ async function startServer() {
 const outside = [];
 let origin = '';
 
-async function openPage(browser, width, height, query, path = previewPath) {
+/** `appFonts`: the page draws in the app's own Tajawal from its first render, as in the app (./appFonts.mjs). */
+async function openPage(browser, width, height, query, path = previewPath, { appFonts = false } = {}) {
   const { context, page } = await openSteadyPage(browser, { viewport: { width, height } });
+  if (appFonts) await withAppFonts(context);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('request', (request) => {
@@ -180,6 +183,7 @@ async function openPage(browser, width, height, query, path = previewPath) {
   await page.goto(`${origin}${path}${query}`, { waitUntil: 'networkidle' });
   await page.locator('[data-ready="true"]').waitFor({ state: 'attached', timeout: 60000 });
   await page.evaluate(() => document.fonts.ready);
+  if (appFonts) await appFontsLoaded(page, query);
   await settle(page, query);
   return { page, context, errors };
 }
@@ -1534,11 +1538,15 @@ async function checkRows(browser, width, height, lang) {
   console.log(`ok ${label}: ${phone ? 'compact cards: the name and its value on one line, then the tag, lateness and every fact; the long one grows, nothing cut; a two-line value under its name, the unit code whole; the outlined action under the card runs only itself, the card opens' : 'a table'}`);
 }
 
-/** A computer row that would wrap keeps one row by turning «إجراءات أخرى» into its ⋯ icon (UI-P13R8-3, polish round 1). */
+/**
+ * A computer row that would wrap keeps one row by turning «إجراءات أخرى» into its ⋯ icon (UI-P13R8-3, polish round 1).
+ * Whether the row would wrap at 820 depends on the words' widths, so the page draws in the app's own fonts (GitHub's
+ * run 48088648480: in Linux's system font the row did not wrap; coordinator decision, 8 Dec 2026).
+ */
 const COMPACT_WIDTH = 820;
 async function checkHeaderCompact(browser, lang) {
   const words = HEADER_WORDS[lang], label = `compact menu ${COMPACT_WIDTH}x900 ${lang}`;
-  const opened = await openPage(browser, 1366, 900, headerQuery('list', lang), HEADER_PATH);
+  const opened = await openPage(browser, 1366, 900, headerQuery('list', lang), HEADER_PATH, { appFonts: true });
   const { page } = opened;
   const row = page.locator(HEADER_ROW);
   const trigger = row.getByRole('button', { name: words.menu, exact: true });

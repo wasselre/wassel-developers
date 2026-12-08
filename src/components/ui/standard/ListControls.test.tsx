@@ -185,7 +185,7 @@ describe('ListControls', () => {
       classList: { add() {}, remove() {}, toggle() {} },
     });
     const views = ['a', 'b', 'c', 'd', 'e'].map((key, index) => ({ key, label: `view-${key}`, count: index }));
-    act(() => { renderer = create(<ListControls {...props} views={views} activeView="e" />, { createNodeMock }); });
+    act(() => { renderer = create(<ListControls {...props} fitViews views={views} activeView="e" />, { createNodeMock }); });
     const labels = () => renderer!.root.findAll((node) => node.type === 'button' && String(node.props.className).includes('standard-list-controls__view')).map((node) => node.findAllByType('span')[0]!.props.children);
     // Two steps: three views, then two; the chosen «e» keeps the row's last place.
     expect(labels()).toEqual(['view-a', 'view-e', 'المزيد']);
@@ -193,7 +193,7 @@ describe('ListControls', () => {
     expect(inSheet.map((button) => button.key)).toEqual(['b', 'c', 'd']);
   });
 
-  it('keeps the chosen view and, with room for two, the home view in a computer row (UI-P13M-7, BW-3)', () => {
+  it('keeps the chosen view and the home view in a computer row (UI-P13M-7, BW-3, UI-PROP-3)', () => {
     const views = ['a', 'b', 'c', 'd', 'e'].map((key, index) => ({ key, label: key, count: index }));
     const keys = (split: { row: Array<{ key: string }>; more: Array<{ key: string }> }) => [split.row.map((view) => view.key), split.more.map((view) => view.key)];
     expect(keys(computerViewSplit(views, 'a', 'a', 2))).toEqual([['a', 'b'], ['c', 'd', 'e']]);
@@ -224,29 +224,37 @@ describe('ListControls', () => {
   const rowLabels = () => renderer!.root.findAll((node) => node.type === 'button' && String(node.props.className).includes('standard-list-controls__view')).map((node) => node.findAllByType('span')[0]!.props.children);
   const fiveViews = ['a', 'b', 'c', 'd', 'e'].map((key, index) => ({ key, label: `view-${key}`, count: index }));
 
+  it('keeps every view in a wrapping computer row unless the page asks to fold them (fitViews, coordinator 8 Dec 2026)', () => {
+    vi.stubGlobal('window', { matchMedia: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
+    const layout = { wraps: 99 };
+    act(() => { renderer = create(<ListControls {...props} views={fiveViews} activeView="b" />, { createNodeMock: foldingRow(layout) }); });
+    expect(rowLabels()).toEqual(['view-a', 'view-b', 'view-c', 'view-d', 'view-e']);
+    expect(layout.wraps).toBe(99);
+  });
+
   it('measures the computer row again when another view is chosen, so a shorter one gets the views back (BW-1)', () => {
     vi.stubGlobal('window', { matchMedia: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
     const layout = { wraps: 2 };
-    act(() => { renderer = create(<ListControls {...props} views={fiveViews} activeView="a" />, { createNodeMock: foldingRow(layout) }); });
+    act(() => { renderer = create(<ListControls {...props} fitViews views={fiveViews} activeView="a" />, { createNodeMock: foldingRow(layout) }); });
     expect(rowLabels()).toEqual(['view-a', 'view-b', 'المزيد']);
     // A longer view: the row needs its last fold, the home view and the chosen one.
     layout.wraps = 3;
-    act(() => renderer!.update(<ListControls {...props} views={fiveViews} activeView="e" />));
+    act(() => renderer!.update(<ListControls {...props} fitViews views={fiveViews} activeView="e" />));
     expect(rowLabels()).toEqual(['view-a', 'view-e', 'المزيد']);
     // Back to the first view: as many views as at the start, not the one the longer view left.
     layout.wraps = 3;
-    act(() => renderer!.update(<ListControls {...props} views={fiveViews} activeView="a" />));
+    act(() => renderer!.update(<ListControls {...props} fitViews views={fiveViews} activeView="a" />));
     expect(rowLabels()).toEqual(['view-a', 'view-b', 'المزيد']);
     // When even the home and chosen views wrap, no fold is left: the row keeps the most views at its fewest lines.
     layout.wraps = 4;
-    act(() => renderer!.update(<ListControls {...props} views={fiveViews} activeView="d" />));
+    act(() => renderer!.update(<ListControls {...props} fitViews views={fiveViews} activeView="d" />));
     expect(rowLabels()).toEqual(['view-a', 'view-b', 'view-c', 'view-d', 'view-e']);
   });
 
   it('never brings views back while filtering on a computer, and measures again once the filters clear (UI-LVF-1, RV-LVF-1, BW-2)', () => {
     vi.stubGlobal('window', { matchMedia: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
     const layout = { wraps: 2 };
-    const draw = (search: string, activeFilters: string[]) => <ListControls {...props} views={fiveViews} activeView="a" search={search} activeFilters={activeFilters} />;
+    const draw = (search: string, activeFilters: string[]) => <ListControls {...props} fitViews views={fiveViews} activeView="a" search={search} activeFilters={activeFilters} />;
     act(() => { renderer = create(draw('', []), { createNodeMock: foldingRow(layout) }); });
     expect(rowLabels()).toEqual(['view-a', 'view-b', 'المزيد']);
     // The first letter makes the row wrap: one view steps down.

@@ -73,6 +73,13 @@ export interface ListControlsProps {
   /** P6.1: how many views a phone shows before "المزيد" opens the rest in a sheet (default 3). */
   phoneViews?: number;
   /**
+   * UI-P13M-7: on a computer, fold views into «المزيد» when that keeps the filter row on one line, always keeping the
+   * chosen view and the home view in the row. Off by default: a list's views are its small visible switch (P13,
+   * coordinator 8 Dec 2026), so each stays in the row and the row wraps as before; a page whose views crowd its row
+   * (Collections) opts in.
+   */
+  fitViews?: boolean;
+  /**
    * The view the list starts on, which "مسح الكل" returns to. Default: the view the list first opened with on this
    * page in this visit (see `openedView`), else the first view. That fits a list that starts on its last view («الكل»)
    * when it is first opened from the menu; a list that may first be opened from a link to another view, and starts
@@ -295,6 +302,7 @@ export function ListControls({
   searchLabel,
   searchPlaceholder,
   phoneViews = 3,
+  fitViews = false,
   defaultView,
 }: ListControlsProps) {
   const language = useStandardLanguage();
@@ -308,7 +316,10 @@ export function ListControls({
   const [viewFit, setViewFit] = useState<ViewFit>({ shown: Number.POSITIVE_INFINITY, settled: false, best: null });
   const opened = useOpenedView(views, activeView);
   const home = defaultView ?? opened ?? views[0]?.key;
-  const split = phone ? phoneViewSplit(views, activeView, phoneViews) : computerViewSplit(views, activeView, home, viewFit.shown);
+  // A computer folds only on a page that asks (fitViews); otherwise every view stays in its row.
+  const fit = fitViews && !phone;
+  const split = phone ? phoneViewSplit(views, activeView, phoneViews)
+    : fit ? computerViewSplit(views, activeView, home, viewFit.shown) : { row: views, more: [] };
   const hasQuick = quickFilters.length > 0 || !!moreFilters;
   const hasRow = views.length > 0 || hasQuick || extraFilters.length > 0;
   const searching = search.trim().length > 0;
@@ -329,7 +340,7 @@ export function ListControls({
     phone ? '' : `${showClearAll}:${resultCount}`, language,
   ].join('|'));
 
-  // Computer: measured again from every view (a refit) when the row's own parts change (the views, the chosen view
+  // Computer, with fitViews: measured again from every view (a refit) when the row's own parts change (the views, the chosen view
   // (BW-1), the chips, the language), when its room or its fonts change, and when the last filter is cleared (BW-2).
   // Not while filtering: typing, a pressed chip or the counts a search changes never refit, so a search may step a
   // view down but never brings one back, and the row never gains a line from views while the person types (UI-LVF-1).
@@ -343,15 +354,15 @@ export function ListControls({
   // The first render already measures from every view: the refits start with the next change.
   const fitMounted = useRef(false);
   useLayoutEffect(() => {
-    if (fitMounted.current && !phone) refitViews();
-  }, [phone, viewFitKey]);
+    if (fitMounted.current && fit) refitViews();
+  }, [fit, viewFitKey]);
   useLayoutEffect(() => {
-    if (fitMounted.current && !phone && !filtered) refitViews();
+    if (fitMounted.current && fit && !filtered) refitViews();
   }, [viewCounts, filtered]);
   useLayoutEffect(() => { fitMounted.current = true; }, []);
   useLayoutEffect(() => {
     const row = rowRef.current;
-    if (phone || !row || viewFit.settled) return;
+    if (!fit || !row || viewFit.settled) return;
     // A step measured this render's fold; a refit asked for in the same commit wins over it (RV-LVF optional).
     const step = (next: ViewFit) => setViewFit((current) => (current === viewFit ? next : current));
     const lines = rowLines(row);
@@ -367,7 +378,7 @@ export function ListControls({
   });
   useEffect(() => {
     const mask = rowRef.current?.parentElement;
-    if (phone || !mask) return;
+    if (!fit || !mask) return;
     let width = mask.getBoundingClientRect().width;
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
       const next = mask.getBoundingClientRect().width;
@@ -382,7 +393,7 @@ export function ListControls({
       live = false;
       observer?.disconnect();
     };
-  }, [phone, hasRow]);
+  }, [fit, hasRow]);
 
   const clearAll = () => {
     onClearFilters();

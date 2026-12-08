@@ -173,6 +173,8 @@ function ListView({ many }: { many: boolean }) {
         )}
         resultCount={shown.length}
         totalShownElsewhere={!many}
+        // UI-P13M-7: this sample opts into the computer fold (checkComputerViews); lists keep every view by default.
+        fitViews
         onClearFilters={() => { setSearch(''); setFilters([]); setOwner(''); }}
       />
       <ul className="preview-controls__rows" data-rows={shown.length}>

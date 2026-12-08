@@ -17,7 +17,7 @@ A sales manager edits the assistant in Sales settings → WhatsApp assistant (no
 - **No prompt box.** A prompt holds this code's words plus the manager's keys. The opening lines go to customers word for word and never to the model; they refuse links and numbers, because a number there would skip the number checks. The assistant's name is letters and spaces, quoted as data.
 - **Locked:** the model (`config/whatsapp-agent.json`), the number checks (`salesAgent/guard.ts`), the customer's opt-out, and the pause when a person takes over. A customer who asks for a person, or complains, always reaches one.
 - **Settings bind.** `app_private.wa_agent_block` is the one check, asked at intake, claim, commit, twice at delivery and for every follow-up. It answers why not: `emergency_stop`, `mode_off`, `opted_out`, `paused`, `human`, `reply_cap`, `line`, `no_projects`, `test_number`, `hours` or `line_down`. The last one alone means wait: nothing is suppressed, cancelled or failed ([line-alerts.md](line-alerts.md)). There is no force flag. In test mode both the client on file and the number the chat reaches must be listed.
-- **A person's message pauses the assistant** from the chat itself, on any of the company's lines, however it was recorded; only an explicit resume clears it, for what comes after. Nobody can resume over an opt-out, and an opt-out on one line holds on all of them.
+- **A person's message pauses the assistant** from the chat itself, on the line it was sent on only (owner's decision, 8 Dec 2026; see the section below), however it was recorded; only an explicit resume clears it, for what comes after. Nobody can resume over an opt-out, and an opt-out on one line holds on all of them.
 - **After-hours line:** the opening when the assistant answers outside team hours. Nothing goes out outside the reply hours, so with reply hours inside team hours the line is never used; the page says so.
 - **Refused topics:** the customer's words are matched in code, a fixed line declines, and the model is told to answer only the rest. A reply that argues a refused topic anyway fails the guard, gets one rewrite, then a person takes over.
 - **Outside brokers:** `broker_policy` is `handover` (default: a person, with a task), `answer` (like a customer, no talk of commission) or `decline` (one polite line, no task, assistant stops). A developer often sells through brokers, so turning them away is not the default.
@@ -130,3 +130,13 @@ Question checked: do messages sent by automations count as "a person's message" 
 Options weighed: (a) keep this; (b) automations never pause it, which risks the Flow and the assistant both answering the same customer message; (c) a Flow pauses it only while its run is live. Decision (Saad, 30 Nov 2026): **(a), keep as is.** No code changed.
 
 Proof that pins this behaviour: `api/_lib/appAgent/automatedSends.test.ts`. A later change to the rule must change that test on purpose.
+
+## 2026-12-08: a person's message pauses the assistant only on its own line
+
+Before: a message from a person or an automation on any of the company's lines paused the assistant for that customer on every line, because `app_private.wa_agent_block` and `wa_agent_human` matched the chat (the customer's number), not the line. A colleague writing on the official line silenced the assistant on the Wassel line too.
+
+Decision (Saad, 8 Dec 2026): the pause belongs to the line the message went out on. Options weighed: (a) only that line; (b) all lines, as before. Chosen: (a).
+
+Change (migration `20261208600000_assistant_pause_per_line.sql`): `wa_agent_block` and its copy `wa_agent_block_unstopped` count only outgoing messages with `device_id` equal to the line's session; `wa_agent_human` hands only that line's conversation to a person and cancels only that line's pending replies and queued turns. Unchanged: an opt-out on one line holds on all of them; Resume works per line; which senders count as a person (A8 above).
+
+Proof: `automatedSends.test.ts` (a person's and a Flow's message on the other line leave this line answering; opt-out still holds everywhere) and `assistantDatabase.test.ts` (the old "any line" test, changed on purpose).

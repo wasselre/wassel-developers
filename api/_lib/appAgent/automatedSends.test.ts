@@ -22,7 +22,9 @@ const insert = async (name: string, data: unknown, id: string = crypto.randomUUI
 
 const LINE = 'app_sales';
 const block = (chat: string) => scalar<string | null>('select app_private.wa_agent_block($1,$2)', [LINE, chat]);
-const statusOf = (chat: string) => scalar<string>('select status from app_wa_agent_conversations where chat_wid=$1', [chat]);
+const statusOf = (chat: string, line = LINE) => scalar<string>('select status from app_wa_agent_conversations where chat_wid=$1 and session=$2', [chat, line]);
+const OTHER = 'app_official';
+const blockOn = (line: string, chat: string) => scalar<string | null>('select app_private.wa_agent_block($1,$2)', [line, chat]);
 
 let seq = 9100;
 async function customer() {
@@ -31,8 +33,8 @@ async function customer() {
   const client = await insert('clients', { client_name: `Client ${n}`, phone_number: `+${digits}`, initial_action: 'none' });
   const chat = `${digits}@c.us`;
   const record = await insert('chats', { client_link: client, wid: chat });
-  const message = async (flow: 'in' | 'out', body: string, source: string | null = null, id = `m-${crypto.randomUUID()}`) => {
-    await q('insert into chat_messages(id,device_id,chat_wid,conversation_record_id,flow,kind,body,date,send_source) values($1,$2,$3,$4,$5,$6,$7,$8,$9)', [id, LINE, chat, record, flow, 'text', body, new Date().toISOString(), source]);
+  const message = async (flow: 'in' | 'out', body: string, source: string | null = null, id = `m-${crypto.randomUUID()}`, line = LINE) => {
+    await q('insert into chat_messages(id,device_id,chat_wid,conversation_record_id,flow,kind,body,date,send_source) values($1,$2,$3,$4,$5,$6,$7,$8,$9)', [id, line, chat, record, flow, 'text', body, new Date().toISOString(), source]);
     return id;
   };
   // The customer writes; the assistant is active in this chat.
@@ -45,7 +47,8 @@ async function customer() {
 beforeAll(async () => {
   db = await bootAssistantDatabase('./');
   await db.exec(`INSERT INTO app_whatsapp_connections(session_name,expected_phone,purpose,pairing_enabled,paired_phone,inbound_enabled) VALUES
-    ('${LINE}','+966500000000','sales',true,'+966500000000',true);`);
+    ('${LINE}','+966500000000','sales',true,'+966500000000',true),
+    ('${OTHER}','+966500000099','sales',true,'+966500000099',true);`);
   const project = await insert('all_projects', { project_name: 'Synthetic Project' }, uuid(100));
   await q('insert into app_wa_agent_projects(project_id,enabled) values($1,true)', [project]);
   await q(`update app_wa_agent_policy set config=config||$1::jsonb`, [JSON.stringify({ mode: 'on', schedule_mode: 'always', max_turns: 20 })]);
@@ -96,5 +99,40 @@ describe('automated sends and the assistant pause (A8, decision a on 30 Nov 2026
     expect(await block(c.chat)).toBeNull();
     await service(() => call('app_wa_agent_human', LINE, 'wid-assistant-a8'));
     expect(await statusOf(c.chat)).toBe('active');
+  });
+});
+
+describe('a person\'s message pauses the assistant only on its own line (Saad, 8 Dec 2026)', () => {
+  // The same customer talks to the assistant on two lines (the Wassel line and the official line).
+  async function onBothLines() {
+    const c = await customer();
+    const other = await c.message('in', 'Hello from the other line', null, undefined, OTHER);
+    const queued = await service(() => call('app_wa_agent_enqueue', OTHER, other)) as { queued: boolean };
+    expect(queued.queued).toBe(true);
+    expect(await blockOn(LINE, c.chat)).toBeNull();
+    expect(await blockOn(OTHER, c.chat)).toBeNull();
+    return c;
+  }
+
+  it.each([null, 'flow'])('a %s message on the other line leaves this line answering', async (source) => {
+    const c = await onBothLines();
+    const id = await c.message('out', 'A colleague writes on the official line', source, undefined, OTHER);
+    expect(await blockOn(OTHER, c.chat)).toBe('human');
+    expect(await blockOn(LINE, c.chat)).toBeNull();
+    // The webhook echo hands only that line to a person; this line keeps its queued turn.
+    await service(() => call('app_wa_agent_human', OTHER, id));
+    expect(await statusOf(c.chat, OTHER)).toBe('human');
+    expect(await statusOf(c.chat, LINE)).toBe('active');
+    expect(await scalar<number>(`select count(*)::int from app_wa_agent_jobs where chat_wid=$1 and session=$2 and status='queued'`, [c.chat, LINE])).toBe(1);
+    expect(await scalar<number>(`select count(*)::int from app_wa_agent_jobs where chat_wid=$1 and session=$2 and status='queued'`, [c.chat, OTHER])).toBe(0);
+    // The customer writes again on this line: the assistant answers.
+    const next = await c.message('in', 'Still there?');
+    expect(await service(() => call('app_wa_agent_enqueue', LINE, next))).toMatchObject({ queued: true });
+  });
+
+  it('an opt-out on one line still holds on every line', async () => {
+    const c = await onBothLines();
+    await q('update app_wa_agent_conversations set status=\'stopped\' where chat_wid=$1 and session=$2', [c.chat, OTHER]);
+    expect(await blockOn(LINE, c.chat)).toBe('opted_out');
   });
 });

@@ -299,10 +299,12 @@ describe('a person takes over', () => {
     expect(await enqueue(await c.message('in', 'Thanks'))).toMatchObject({ queued: false, blocked_by: 'human' });
     expect(await statusOf(c.chat)).toBe('human');
   });
-  it('counts a person on any of the company\'s lines', async () => {
+  it('counts a person only on the line they wrote on (Saad, 8 Dec 2026)', async () => {
     const c = await customer();
     await enqueue(await c.message('in'));
     await q(`insert into chat_messages(id,device_id,chat_wid,flow,kind,body,send_source) values($1,'app_second',$2,'out','text','From my line','composer')`, [`m-${crypto.randomUUID()}`, c.chat]);
+    expect(await block(c.chat)).toBeNull();
+    await c.message('out', 'From this line', 'composer');
     expect(await block(c.chat)).toBe('human');
   });
   it('does not count the assistant\'s own messages or a send that failed', async () => {

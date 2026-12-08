@@ -4,9 +4,10 @@
  * agreement, application, inspection, repair, quote, receipt, deposit, bill, statement and settlement. Units, leases
  * and people keep RecordPapers, which also attaches.
  *
- * It is the same read as the all-papers list (`app_pm_papers`, opened by `pm.papers.view`, the `pm_papers` page grant),
- * filtered to this record, and the same on-demand preview and download. Nothing here grants or widens access: without
- * the key the card says who sees papers, as the building page did.
+ * It is the same read as the all-papers list (`app_pm_papers_page`, opened by `pm.papers.view`, the `pm_papers` page
+ * grant), asked for this record only (pm-papers-paging, 8 Dec 2026: before, every paper was read and this record's kept),
+ * and the same on-demand preview and download. Nothing here grants or widens access: without the key the card says who
+ * sees papers, as the building page did. A record shows up to 500 papers.
  *
  * P13 (owner UI rule 16): a record's papers are a side card (P13.K1), so they are a short list, the first 5 newest
  * then «عرض المزيد» (P13.S4.3), each one line that opens the paper; none is one quiet line (P13.S4.5).
@@ -22,7 +23,7 @@ import {ScreenState} from '@/components/ui/standard/States';
 import {useCanAccessPage} from '@/hooks/usePermission';
 import {usePmLoad} from './parts';
 import {PmCard,pmMoment,usePmText} from './standardPm';
-import {PmPapersContext,pmPaperKey} from './papersDesign';
+import {PmPapersContext,pmPaperKey,pmPapersPage} from './papersDesign';
 import {PmPaperPreview} from './PmPaperPreview';
 
 type PaperRow=PmPaper&Row&{id:string};
@@ -36,7 +37,7 @@ export function papersOf(papers:readonly PmPaper[]|null|undefined,entity:string,
 
 export function RecordPaperList({entity,id}:{entity:string;id:string}){
  const {t,isAr,language}=usePmText(),allowed=useCanAccessPage('pm_papers'),papers=useContext(PmPapersContext);
- const read=usePmLoad(async()=>allowed?papers.read():null,[papers,allowed]),[open,setOpen]=useState(''),[message,setMessage]=useState('');
+ const read=usePmLoad(async()=>allowed?(await pmPapersPage(papers,{entity,entity_id:id},500)).rows:null,[papers,allowed,entity,id]),[open,setOpen]=useState(''),[message,setMessage]=useState('');
  if(!allowed)return <p className="pm-standard__note">{t('أوراق هذا السجل تظهر لمن يملك صلاحية عرض الأوراق.','This record’s papers show to people who may see papers.')}</p>;
  const rows=papersOf(read.data,entity,id),selected=rows.find(row=>row.id===open)??null;
  return <>
@@ -50,7 +51,7 @@ export function RecordPaperList({entity,id}:{entity:string;id:string}){
      <span className="pm-places__paper-meta">{pmMoment(row.added_at,language)} · {reachLabel(row.reach,isAr)}</span>
     </button>}/>
   </ScreenState>
-  {selected&&<PmPaperPreview key={selected.id} paper={selected} onClose={()=>setOpen('')} onObserved={read.setData}
+  {selected&&<PmPaperPreview key={selected.id} paper={selected} onClose={()=>setOpen('')} onObserved={row=>{const now=read.data;if(now)read.setData(row?now.map(paper=>pmPaperKey(paper)===selected.id?row:paper):now.filter(paper=>pmPaperKey(paper)!==selected.id));}}
    onUnavailable={()=>{setOpen('');setMessage(t('الملف غير متاح في القراءة الحالية. أعد القراءة قبل فتحه.','The file is unavailable in the current read. Refresh before opening it.'));}}
    retire={()=>{setOpen('');void read.retry().catch(()=>undefined);}}/>}
  </>;

@@ -42,7 +42,7 @@ function RentCeilingCard(){
  // After a save or a discard the buttons stay; focus goes back to the chosen option (UI-RC-2).
  const refocus=()=>requestAnimationFrame(()=>modeBox.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus());
  const submit=()=>{if(!data||!dirty||save.busy||stale)return;void save.act(()=>pages.saveRentCeiling({mode,scope,expected:{mode:modeOf(data),scope:scopeOf(data)}}).catch(reason=>{if(/\bstale\b/.test(String((reason as Error)?.message??reason)))setStale(true);throw reason;}),result=>{const row=result as Row;read.setData({...data,mode:row.mode,scope:row.scope});setDraft(null);refocus();});};
- const reread=()=>{save.clear();setStale(false);setDraft(null);void read.reload();};
+ const reread=()=>{save.clear();setStale(false);setDraft(null);void read.reload().then(refocus);};
  const discard=()=>{save.clear();setDraft(null);refocus();};
  const choose=(next:{mode:Mode;scope:Scope})=>{if(!stale)setDraft(next);};
  const off=!allowed||save.busy||stale;

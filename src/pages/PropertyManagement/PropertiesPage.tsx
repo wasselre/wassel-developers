@@ -265,12 +265,16 @@ function UnitList({ list, view, data, status, failed, loading, fallbackHref, ref
       render: (r) => <span className="pm-props__unit-cell">
         <span className="pm-props__unit-name"><bdi>{r.name}</bdi></span>
         {context(r.unit) && <span className="pm-props__unit-context"><bdi>{context(r.unit)}</bdi></span>}
-        {narrow && <span className="pm-props__unit-context">{managerText(r.unit)}</span>}
       </span> },
     { key: 'occupancy', label: t('الإشغال', 'Occupancy'), kind: 'status', phone: 'chip', value: (r) => word(DIMENSIONS.occupancy, r.unit.occupancy, isAr), render: (r) => <StateChip dimension="occupancy" code={r.unit.occupancy} prefix={narrow ? t('الإشغال', 'Occupancy') : undefined} /> },
     { key: 'lease', label: t('العقد', 'Lease'), kind: 'status', phone: 'fact', value: (r) => word(DIMENSIONS.lease_state, r.unit.lease_state, isAr), render: (r) => <StateChip dimension="lease_state" code={r.unit.lease_state} /> },
-    { key: 'readiness', label: t('الجاهزية', 'Readiness'), kind: 'status', phone: 'fact', value: (r) => word(DIMENSIONS.readiness, r.unit.readiness, isAr), render: (r) => <StateChip dimension="readiness" code={r.unit.readiness} /> },
-    { key: 'marketing', label: t('التسويق', 'Marketing'), kind: 'status', phone: 'fact', value: (r) => word(DIMENSIONS.marketing, r.unit.marketing, isAr), render: (r) => <StateChip dimension="marketing" code={r.unit.marketing} /> },
+    // RV-QC-PC-2: on a phone, readiness and marketing are one fact, so a card stays within three lines (P13.S9.4);
+    // the manager is on the opened unit.
+    ...(narrow ? [{ key: 'ready_marketing', label: t('الجاهزية والتسويق', 'Readiness and marketing'), kind: 'text' as const, phone: 'fact' as const,
+      value: (r: UnitRow) => `${word(DIMENSIONS.readiness, r.unit.readiness, isAr)} · ${word(DIMENSIONS.marketing, r.unit.marketing, isAr)}`,
+      render: (r: UnitRow) => <span>{word(DIMENSIONS.readiness, r.unit.readiness, isAr)} · {word(DIMENSIONS.marketing, r.unit.marketing, isAr)}</span> }] : []),
+    { key: 'readiness', label: t('الجاهزية', 'Readiness'), kind: 'status', phone: narrow ? false : 'fact', value: (r) => word(DIMENSIONS.readiness, r.unit.readiness, isAr), render: (r) => <StateChip dimension="readiness" code={r.unit.readiness} /> },
+    { key: 'marketing', label: t('التسويق', 'Marketing'), kind: 'status', phone: narrow ? false : 'fact', value: (r) => word(DIMENSIONS.marketing, r.unit.marketing, isAr), render: (r) => <StateChip dimension="marketing" code={r.unit.marketing} /> },
     ...(narrow ? [] : [{ key: 'manager', label: t('المسؤول', 'Manager'), kind: 'text' as const, phone: false as const, value: (r: UnitRow) => managerText(r.unit), render: (r: UnitRow) => <span>{managerText(r.unit)}</span> }]),
   ];
   // L1.3: a unit with something open (no owner, a move-out, an open repair…) comes first, with the reason.

@@ -276,6 +276,8 @@ async function run(browser, origin, width, height, lang) {
     await page.locator('.standard-task-page__kind').getByText(ar ? 'تحصيل العقد' : 'Lease collections', { exact: true }).waitFor();
     await page.locator('.pm-standard__card').filter({ has: page.getByRole('heading', { name: ar ? 'الوعود' : 'Promises', exact: true }) }).locator('.standard-data-list__table').waitFor();
     await page.locator('.pm-standard__card').filter({ has: page.getByRole('heading', { name: ar ? 'الاعتراضات' : 'Disputes', exact: true }) }).locator('.standard-data-list__table').waitFor();
+    // UI-P13R11-1: the preview's notes are short; measure with a realistic long note, reason and resolution.
+    await page.evaluate(() => { for (const cell of document.querySelectorAll('.pm-money__clip')) cell.textContent = 'SYNTHETIC '.repeat(12) + 'long note that runs well past its column'; });
     await fitsAppRoom(page, `${label} lease promises`);
     await open('section=rent&pm-rent-x-lease=l2');
   }

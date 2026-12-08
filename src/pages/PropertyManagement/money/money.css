@@ -76,4 +76,9 @@
 /* RV P13R8-1: free text in a lease's promises and disputes stays on one line, the whole text in its title. */
 /* On a phone the card shows the whole text, wrapping (a title cannot be reached by touch; coordinator, 8 Dec). */
 .pm-money__clip { display:block; white-space:normal; overflow-wrap:anywhere; unicode-bidi:plaintext; }
-@media (min-width:768px) { .pm-money__clip { max-width:32ch; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } }
+/* UI-P13R11-1: on a computer the text's column takes only the room the others leave (max-width:0 lets the table shrink
+   it to its 128 px floor), and the text ends in «…» inside it. */
+@media (min-width:768px) {
+ .pm-money-scope .standard-data-list td:has(.pm-money__clip) { width:50%; max-width:0; }
+ .pm-money__clip { max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+}

@@ -517,3 +517,14 @@ dl.pm-lease__side-facts {
     font-size: var(--standard-text-14);
   }
 }
+
+/* «استلام الوحدة»: what is still unpaid, read only, under the step card (it never blocks the move-in). */
+.pm-move-in__money {
+  display: grid;
+  gap: var(--standard-space-8);
+  min-width: 0;
+  margin-block-start: var(--standard-space-12);
+  padding: var(--standard-space-12);
+  border: 1px solid var(--standard-divider-10);
+  border-radius: var(--standard-radius-12);
+}

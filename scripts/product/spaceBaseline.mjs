@@ -130,7 +130,8 @@ export function measuresFromLog(text) {
     return JSON.parse(line.slice(line.indexOf(MEASURES_MARK) + MEASURES_MARK.length));
   }
   const current = {};
-  const row = new RegExp(`(?:^|\\s)([a-z]+/[a-z0-9-]+): (${SPACE_MEASURES[0]} .*)$`);
+  // A table line names the first two measures in order; a failure line («page: frame-px 216 breaks its limit») does not.
+  const row = new RegExp(`(?:^|\\s)([a-z]+/[a-z0-9-]+): (${SPACE_MEASURES[0]} \\S+\\s{2}${SPACE_MEASURES[1]} .*)$`);
   for (const line of lines) {
     const match = line.match(row);
     if (!match) continue;

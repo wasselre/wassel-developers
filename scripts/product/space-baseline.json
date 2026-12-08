@@ -35,12 +35,12 @@
     },
     "chats/list": {
       "frame-px": 258,
-      "content-share": 28.1,
+      "content-share": 30.6,
       "alone-rows": 1
     },
     "files/library": {
       "frame-px": 192,
-      "content-share": 33.5,
+      "content-share": 36.8,
       "alone-rows": 1
     },
     "finance/bills": {
@@ -82,7 +82,7 @@
       "rows-off-count": 2
     },
     "pm/maintenance": {
-      "row-off-px": 14,
+      "row-off-px": 35,
       "rows-off-count": 50
     },
     "pm/newlease": {
@@ -95,13 +95,13 @@
       "rows-off-count": 1
     },
     "pm/settings": {
-      "row-off-px": 17,
-      "rows-off-count": 50,
-      "hole-px": 68,
+      "row-off-px": 73,
+      "rows-off-count": 60,
+      "hole-px": 100,
       "hole-count": 1
     },
     "pm/today": {
-      "row-off-px": 65,
+      "row-off-px": 93,
       "rows-off-count": 20,
       "hole-px": 569,
       "hole-count": 3

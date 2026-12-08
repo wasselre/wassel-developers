@@ -203,6 +203,7 @@ describe('measuresFromLog', () => {
       github(`  pm/today: ${table('pm/today', values({ 'row-off-px': '65✗', 'rows-off-count': '20✗' }))}`),
       github('      frame-px: the title\'s row 44 px ends at 148; the space between the header and the content is 40 px'),
       github('  pm/today: row-off-px 65 is better than its recorded 121; record it'),
+      github('  pm/today: frame-px 216 breaks its limit ≤ 170 (P13.F1: px above the page content). Fix: remove or merge the rows'),
       github(`  chats/list: ${table('chats/list', values({ 'content-share': '28.1✗', 'section-rows': '—' }))}`),
     ].join('\n');
     const measured = measuresFromLog(log);

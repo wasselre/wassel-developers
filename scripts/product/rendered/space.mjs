@@ -205,8 +205,10 @@ const OPEN = {
  * synthesised weights. Most previews this check opens do not import it, so their text fell back to each machine's
  * system font and a Mac and GitHub's screen image measured the same commit differently (run 48081181863: PM Today's
  * rows 121 against 65 px off, the chats list's share 30.6 against 28.1). Every measured page gets brand.css's own
- * @font-face rules, its files inlined so serving them does not matter, and its `html { font-synthesis: none; }`, and is
- * measured only once each Tajawal weight has loaded (appFontsLoaded).
+ * @font-face rules, its files inlined so serving them does not matter, and its `html { font-synthesis: none; }`, in
+ * its head before any of its scripts run, as the app has them before its first render: a face added after the page
+ * drew would miss the fits that measure again once fonts load (PageTop's compact menu, Tabs, ListControls). The page is
+ * measured only once each Tajawal weight has loaded (useAppFonts).
  */
 const APP_FONTS = (() => {
   const css = readFileSync(`${root}src/brand.css`, 'utf8');
@@ -220,9 +222,25 @@ const APP_FONTS = (() => {
 })();
 const APP_FONT_WEIGHTS = [...new Set((APP_FONTS.match(/font-family:\s*Tajawal;[^}]*font-weight:\s*(\d+)/g) ?? []).map((face) => face.match(/(\d+)$/)[1]))];
 
-/** Puts the app's fonts in the page and waits until each Tajawal weight has loaded; throws if one does not. */
+/** Runs in the page before its own scripts: the app's fonts first in its head (an init script, addAppFonts). */
+function addAppFonts(css) {
+  const add = () => {
+    if (document.getElementById('space-app-fonts')) return true;
+    if (!document.head) return false;
+    const style = document.createElement('style');
+    style.id = 'space-app-fonts';
+    style.textContent = css;
+    document.head.prepend(style);
+    return true;
+  };
+  if (add()) return;
+  const watch = new MutationObserver(() => { if (add()) watch.disconnect(); });
+  watch.observe(document, { childList: true, subtree: true });
+}
+
+/** Waits until each Tajawal weight of the app's fonts has loaded in the page; throws if one did not. */
 async function useAppFonts(page, id) {
-  await page.addStyleTag({ content: APP_FONTS });
+  if (!await page.evaluate(() => Boolean(document.getElementById('space-app-fonts')))) throw new Error(`${id}: the app's fonts were not put in the page`);
   const missing = await page.evaluate(async (weights) => {
     await Promise.all(weights.map((weight) => document.fonts.load(`${weight} 16px Tajawal`)));
     await document.fonts.ready;
@@ -572,6 +590,7 @@ async function selfTest(browser) {
 async function measurePage(browser, origin, { key: id, url, pm, bar = true }) {
   const at = { width: WIDTH, height: HEIGHT, sectionBar: bar, holeMax: SPACE_LIMITS['hole-px'].max };
   const { context, page } = await openSteadyPage(browser, { viewport: { width: WIDTH, height: HEIGHT } });
+  await context.addInitScript(addAppFonts, APP_FONTS);
   const errors = [];
   const outside = [];
   page.on('pageerror', (error) => errors.push(error.message));

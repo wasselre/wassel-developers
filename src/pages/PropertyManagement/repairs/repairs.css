@@ -35,3 +35,5 @@
 @media (min-width:1200px) { .pm-repair-record__cols { grid-template-columns:minmax(0,2fr) minmax(300px,1fr); } }
 .pm-repair-record__place { display:flex; flex-wrap:wrap; align-items:center; column-gap:var(--standard-space-4); }
 @media(min-width:768px){ .pm-repair-record__phone-only { display:none !important; } }
+/* UI-OPT1-R1: an empty bills or warranty read is one quiet line in the side column, not a card (P13.S4.5). */
+.pm-repair-record__quiet { color:var(--standard-shade); }

@@ -524,25 +524,37 @@ async function checkForms(page, origin, width) {
   await page.locator('.standard-data-list').waitFor({ state: 'visible' });
   if (param(page, 'add') || param(page, 'unit')) throw new Error(`${label}: back from the new unit did not reach the list`);
 
+  // «مبنى جديد» is the one-save setup screen (BuildingSetup; its own check is checkBuildingSetup in property-buildings.mjs).
+  // Here: the building alone, with its likely-duplicate reason, and a refused save's banner (C3).
+  const buildingAlone = async (name) => {
+    // The owner part shows only with pm.ownership.manage; this preview's keys may leave it out.
+    const later = page.getByRole('radio', { name: 'لاحقاً', exact: true });
+    if (await later.count()) await later.click();
+    const remove = page.getByRole('button', { name: /^إزالة/ });
+    while (await remove.count()) await remove.first().click();
+    await page.getByRole('textbox', { name: 'الاسم بالعربية' }).fill(name);
+  };
   await open(page, origin, width, '?add=building');
   await ready(page);
-  await page.getByRole('textbox', { name: 'الاسم بالعربية' }).fill('برج تجريبي');
+  await buildingAlone('برج تجريبي');
   await page.locator('button[data-tone="main"]:visible').click();
   await page.getByText('مبنى لا يمكنك فتحه').waitFor({ state: 'visible' });
   await page.getByRole('textbox', { name: /^إن كان جديداً فعلاً/ }).fill('مبنى آخر');
   await page.locator('button[data-tone="main"]:visible', { hasText: 'حفظه مبنىً جديداً' }).click();
-  await page.locator('.pm-props__notice', { hasText: 'حُفظ المبنى.' }).waitFor({ state: 'visible' });
-  const building = (await asked(page)).find((a) => a.action === 'building_save');
-  if (!building || building.payload.duplicate_reason !== 'مبنى آخر' || !String(building.payload.request_key).startsWith('pm-')) throw new Error(`${label}: building_save saved ${JSON.stringify(building)}`);
+  await page.waitForFunction(() => (window.propertyBuildingsCalls ?? []).some((c) => c.name === 'buildingSetup'), null, { timeout: 8000 });
+  await page.waitForURL(/building=/, { timeout: 8000 });
+  const building = (await page.evaluate(() => window.propertyBuildingsCalls ?? [])).filter((c) => c.name === 'buildingSetup').pop()?.payload;
+  if (!building || building.building?.duplicate_reason !== 'مبنى آخر' || !String(building.request_key).startsWith('pm-') || building.units?.length !== 0) throw new Error(`${label}: the building setup saved ${JSON.stringify(building)}`);
 
   // C3: a refused save brings its banner into view and focuses it.
+  await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.includes('pm-building-setup')) localStorage.removeItem(k); });
   await open(page, origin, width, '?add=building&save=fail');
   await ready(page);
-  await page.getByRole('textbox', { name: 'الاسم بالعربية' }).fill('مبنى جديد');
+  await buildingAlone('مبنى جديد');
   await page.locator('button[data-tone="main"]:visible').click();
-  await page.locator('.pm-props__failure .standard-failure-banner').waitFor({ state: 'visible' });
+  await page.locator('.standard-failure-in-view .standard-failure-banner').waitFor({ state: 'visible' });
   await page.waitForFunction(() => {
-    const box = document.querySelector('.pm-props__failure');
+    const box = document.querySelector('.standard-failure-in-view');
     const rect = box?.getBoundingClientRect();
     return box === document.activeElement && rect && rect.top >= 0 && rect.bottom <= window.innerHeight;
   }, null, { timeout: 5000 });

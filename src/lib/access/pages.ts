@@ -135,7 +135,8 @@ export const PAGE_GRANTS: Record<string, PageGrant> = {
   // Property management (docs/property-management.md): the workspace opens for whoever holds
   // one of its sections' keys (its default role holds none, so a portal account never sees it).
   // Ejar follows the leasing key; the portal any portal key.
-  property_management: { kind: 'property', key: 'pm.today.view', or: [['property', 'pm.properties.view'], ['property', 'pm.parties.view'], ['property', 'pm.agreements.view'], ['property', 'pm.leasing.view'], ['property', 'pm.rent.view'], ['property', 'pm.finance.view'], ['property', 'pm.maintenance.view'], ['property', 'pm.import'], ['property', 'pm.settings'], ['property', 'pm.papers.view']] },
+  property_management: { kind: 'property', key: 'pm.today.view', or: [['property', 'pm.dashboard.view'], ['property', 'pm.properties.view'], ['property', 'pm.parties.view'], ['property', 'pm.agreements.view'], ['property', 'pm.leasing.view'], ['property', 'pm.rent.view'], ['property', 'pm.finance.view'], ['property', 'pm.maintenance.view'], ['property', 'pm.import'], ['property', 'pm.settings'], ['property', 'pm.papers.view']] },
+  pm_dashboard: { kind: 'property', key: 'pm.dashboard.view' },
   pm_today: { kind: 'property', key: 'pm.today.view' },
   pm_properties: { kind: 'property', key: 'pm.properties.view' },
   // «الأملاك» buildings first: the buildings view and a building's page (?building=<id>) inside the same section.

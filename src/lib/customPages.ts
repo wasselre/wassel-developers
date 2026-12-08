@@ -72,6 +72,7 @@ export type CustomPageId =
   // Property management workspace (one visible sidebar row) + its sections, and the
   // portal for owners, tenants and contractors (docs/property-management.md).
   | 'property_management'
+  | 'pm_dashboard'
   | 'pm_today'
   | 'pm_properties'
   | 'pm_people'
@@ -428,6 +429,15 @@ export const CUSTOM_PAGES: CustomPageDef[] = [
     label_en: 'Property management',
     icon: KeyRound,
     default_access: 'admin',
+  },
+  {
+    id: 'pm_dashboard',
+    route: '/property-management/dashboard',
+    label_ar: 'لوحة المؤشرات — إدارة الأملاك',
+    label_en: 'Dashboard (Property management)',
+    icon: KeyRound,
+    default_access: 'admin',
+    hidden_from_sidebar: true,
   },
   {
     id: 'pm_today',

@@ -58,12 +58,13 @@ const SCREENS = [
   { screen: 'brokers', framed: true, tabs: 6, active: 'directory' },
   { screen: 'simple', framed: true, tabs: 3, active: 'work-queue' },
   { screen: 'hr', framed: true, tabs: 9, active: 'today' },
-  // Property management's eight places (owner, 2026-12-06): Agreements, Ejar, Papers and Import left the bar.
-  { screen: 'property', framed: true, tabs: 8, active: 'properties' },
+  // Property management's eight places (owner, 2026-12-06): Agreements, Ejar, Papers and Import left the bar; the
+  // Dashboard joined first on 8 Dec 2026, so nine.
+  { screen: 'property', framed: true, tabs: 9, active: 'properties' },
   { screen: 'legal', framed: true, tabs: 8, active: 'requests' },
   { screen: 'finance', framed: true, tabs: 7, active: 'bills' },
   { screen: 'procurement', framed: true, tabs: 7, active: 'approvals' },
-  { screen: 'property-today', framed: true, tabs: 8, active: 'today', today: true },
+  { screen: 'property-today', framed: true, tabs: 9, active: 'today', today: true },
   { screen: 'client', framed: true, record: true, oneBack: true },
   // DF-RV-1: opened off its trail (from a follow-up), the client page still has exactly one back on a computer.
   { screen: 'client-elsewhere', framed: true, record: true, oneBack: true, back: { ar: 'رجوع', en: 'Back' } },
@@ -543,7 +544,7 @@ async function checkScreen(browser, { screen, framed, record, tabs, active, back
         if (bar.rows !== 1) throw new Error(`${label}: the section bar takes ${bar.rows} rows on a computer, one expected (P13.F2)`);
         if (tabs > bar.shown !== bar.more) throw new Error(`${label}: «المزيد» ${bar.more ? 'shown' : 'missing'} for ${tabs} sections and ${bar.shown} shown (P13.F2)`);
         if (bar.nextWouldFit) throw new Error(`${label}: ${bar.shown} tabs shown but one more fits beside «المزيد» (P13.F2)`);
-        // Property management's eight places fit the row in both languages (coordinator, 7 Dec 2026).
+        // Property management's places (nine with the Dashboard) fit the row in both languages (coordinator, 7 Dec 2026).
         if (screen === 'property' && bar.shown !== tabs) throw new Error(`${label}: ${bar.shown} of Property management's ${tabs} places on the row`);
         if (width === 1366 && height === 900) await frameHeight(page, screen, label);
       }

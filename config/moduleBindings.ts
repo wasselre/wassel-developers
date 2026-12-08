@@ -624,6 +624,7 @@ export const modulesConfig = {
       "pages": [
         "pm_agreements",
         "pm_building",
+        "pm_dashboard",
         "pm_ejar",
         "pm_finance",
         "pm_imports",

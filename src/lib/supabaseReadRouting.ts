@@ -112,6 +112,8 @@ const READ_ONLY_RPCS: Readonly<Record<string, readonly string[]>> = {
   app_ad_spend_statement: ['p_from', 'p_to'],
   app_social_connections_list: [],
   app_my_duty: ['p_at'],
+  // Property management's Dashboard (20261208400000_property_management_dashboard.sql): STABLE, no temporary table, every helper it calls only reads.
+  app_pm_dashboard: ['p_building', 'p_owner'],
   app_project_send_context: [],
   app_project_send_context_task: [],
   app_quality_my_reviews: [],

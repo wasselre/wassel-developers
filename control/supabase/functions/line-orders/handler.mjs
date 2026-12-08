@@ -316,7 +316,9 @@ export function screenHelperOptions({ deps, switches }) {
   // One helper per step; the order's model calls are counted on its row (ORDER_MODEL_CALLS across steps and retries).
   return {
     makeScreenHelper: (order) => createScreenHelper({
-      store, client, model: switches.screenModel, log, budget: order?.id ? orderModelBudget(deps.db, order.id) : null,
+      // No order id: no model call at all (fail closed), never an uncounted one.
+      store, client, model: switches.screenModel, log,
+      budget: order?.id ? orderModelBudget(deps.db, order.id) : { take: async () => false },
     }),
   };
 }

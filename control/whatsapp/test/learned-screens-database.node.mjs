@@ -96,3 +96,16 @@ test('the per-order budget: the order row counts model calls and refuses the one
   const decision = await helper.decide({ step: 'set_profile', nodes: [{ text: 'Not now', resourceId: `${W}later` }] });
   assert.deepEqual(decision, { action: 'hand_over', reason: 'screen_helper_order_limit' });
 });
+
+test('review2 4: re-running the migration on a table from an earlier version leaves it taps-only', async () => {
+  // An earlier version allowed back and wait.
+  await db.exec(`ALTER TABLE public.wa_learned_screens DROP CONSTRAINT IF EXISTS wa_learned_screens_action_check;
+    ALTER TABLE public.wa_learned_screens ADD CONSTRAINT wa_learned_screens_action_check CHECK (action IN ('tap', 'back', 'wait'));
+    INSERT INTO public.wa_learned_screens(step, fingerprint, action, source) VALUES ('set_profile', 'fp1-00000001-1', 'back', 'model');`);
+  await db.exec(readFileSync(`${MIGRATIONS}20261208090000_line_service_learned_screens.sql`, 'utf8'));
+  const left = (await db.query(`SELECT count(*)::int AS n FROM public.wa_learned_screens WHERE action <> 'tap'`)).rows[0].n;
+  assert.equal(left, 0);
+  await assert.rejects(db.query(`INSERT INTO public.wa_learned_screens(step, fingerprint, action, source) VALUES ('set_profile', 'fp1-00000002-1', 'wait', 'model')`), /check/i);
+  const column = (await db.query(`SELECT count(*)::int AS n FROM information_schema.columns WHERE table_name = 'wa_line_service_orders' AND column_name = 'screen_model_calls'`)).rows[0].n;
+  assert.equal(column, 1, 'the column is still there once, after a second run');
+});

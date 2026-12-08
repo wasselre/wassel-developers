@@ -22,6 +22,11 @@ CREATE TABLE IF NOT EXISTS public.wa_learned_screens (
   UNIQUE (step, fingerprint, action, selector)
 );
 
+-- Taps only, also on a table left by an earlier version of this file: the CHECK is replaced on its own.
+DELETE FROM public.wa_learned_screens WHERE action <> 'tap';
+ALTER TABLE public.wa_learned_screens DROP CONSTRAINT IF EXISTS wa_learned_screens_action_check;
+ALTER TABLE public.wa_learned_screens ADD CONSTRAINT wa_learned_screens_action_check CHECK (action = 'tap');
+
 -- Lookups by (step, fingerprint) use the unique index above (its leading columns); no second index.
 
 ALTER TABLE public.wa_learned_screens ENABLE ROW LEVEL SECURITY;

@@ -48,17 +48,39 @@ const DANGER = [
   /share|invite|send to/i, /new (chat|group|broadcast|community)/i, /archive|mute|disappearing/i,
   // Android's permission "allow" buttons, by id and by their other labels.
   /permission_allow|while using the app|only this time/i,
-  // The same in Arabic.
-  /حذف|تسجيل الخروج|خروج|إلغاء الربط|الغاء الربط|فصل الجهاز|تغيير الرقم|إزالة|ازالة/,
-  /دفع|ادفع|شراء|اشتر|اشتراك|ترقية|ترقيه|مميز|موثق|توثيق/,
-  /إبلاغ|ابلاغ|بلاغ|حظر/, /تواصل معنا|اتصل بنا|مركز المساعدة|الدعم/, /إعادة تعيين|اعادة تعيين|مسح البيانات|إلغاء التثبيت/,
-  /اتصل|مكالمة|اتصال|نقل/, /السماح|اسمح/, /مشاركة|شارك|دعوة|ادع|إرسال إلى/,
-  /أرشفة|ارشفة|أرشف|كتم|رسائل مؤقتة|دردشة جديدة|مجموعة جديدة/,
+  // The same in Arabic, written in normalised form (see normalise(): no tashkeel or tatweel, ا for أ/إ/آ, ه for ة,
+  // ي for ى); labels are normalised before they are matched.
+  /حذف|تسجيل الخروج|خروج|الغاء الربط|فصل الجهاز|تغيير الرقم|ازاله/,
+  /دفع|ادفع|شراء|اشتر|اشتراك|ترقيه|مميز|موثق|توثيق/,
+  /ابلاغ|بلاغ|حظر/, /تواصل معنا|اتصل بنا|مركز المساعده|الدعم/, /اعاده تعيين|مسح البيانات|الغاء التثبيت/,
+  /اتصل|مكالمه|اتصال|نقل/, /السماح|سماح|اسمح|اثناء استخدام التطبيق|هذه المره فقط/, /مشاركه|شارك|دعوه|ادع|ارسال الي/,
+  /ارشفه|ارشف|كتم|رسائل مؤقته|دردشه جديده|مجموعه جديده/,
 ];
 // Money words that are dangerous only as visible labels: a resource id such as `boost_close` is a Close button.
-const DANGER_LABEL = /advertis|\bboost\b|promot|\borders?\b|إعلان|اعلان|ترويج|الطلبات/i;
+const DANGER_LABEL = /advertis|\bboost\b|promot|\borders?\b|اعلان|ترويج|الطلبات/i;
 
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Arabic written several ways reads the same here: tashkeel (U+064B–U+065F, U+0670) and tatweel (U+0640) removed,
+ * أ/إ/آ → ا, ة → ه, ى → ي; and every run of spaces (including NBSP U+00A0 and U+202F) becomes one space.
+ */
+export function normalise(text) {
+  return String(text ?? '')
+    .replace(/[ً-ٰٟـ]/gu, '')
+    .replace(/[أإآ]/gu, 'ا').replace(/ة/gu, 'ه').replace(/ى/gu, 'ي')
+    .replace(/[\s  ]+/gu, ' ')
+    .trim();
+}
+
+/** A held value (normalised) and, for a long one such as a company name, its cut-off forms ("Alpha Ho…"). */
+function heldPattern(value) {
+  const plain = normalise(value);
+  if (plain.length < 3) return null;
+  const forms = [escapeRegExp(plain)];
+  for (let cut = plain.length - 1; cut >= 6; cut -= 1) forms.push(`${escapeRegExp(plain.slice(0, cut).trim())}\\s*(?:…|\\.\\.\\.)`);
+  return new RegExp(forms.join('|'), 'giu');
+}
 
 /**
  * What the model may read of a label, and what may be stored. Applied to every text and description, in this order:
@@ -70,10 +92,10 @@ const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  * A label with no letters left after this says nothing and is dropped by the callers.
  */
 export function masked(text, held = []) {
-  let out = String(text ?? '');
+  let out = normalise(text);
   for (const value of held) {
-    const plain = String(value ?? '').trim();
-    if (plain.length >= 3) out = out.replace(new RegExp(escapeRegExp(plain), 'giu'), '#');
+    const pattern = heldPattern(value);
+    if (pattern) out = out.replace(pattern, '#');
   }
   return out
     .replace(/[^\s@]+@[^\s@]+\.[^\s@]+/gu, '[email]')
@@ -97,8 +119,8 @@ export const MAX_TEXT_LINES = 40;
 
 /** Whether a node is on the danger list (never tapped). */
 export function isDangerous(node) {
-  const words = [node?.text, node?.contentDesc, node?.resourceId].filter(Boolean).join(' | ');
-  const label = [node?.text, node?.contentDesc].filter(Boolean).join(' | ');
+  const words = normalise([node?.text, node?.contentDesc, node?.resourceId].filter(Boolean).join(' | '));
+  const label = normalise([node?.text, node?.contentDesc].filter(Boolean).join(' | '));
   return DANGER.some((pattern) => pattern.test(words)) || DANGER_LABEL.test(label);
 }
 
@@ -111,10 +133,10 @@ export function fingerprint(nodes, held = []) {
   for (const node of Array.isArray(nodes) ? nodes : []) {
     if (node?.resourceId) parts.add(`id:${String(node.resourceId).replace(/^.*:id\//, '')}`);
     // A held value becomes the word "heldvalue" (not removed), so a field the robot filled differs from an empty one.
-    let source = String(node?.text || node?.contentDesc || '');
+    let source = normalise(node?.text || node?.contentDesc || '');
     for (const value of held) {
-      const plain = String(value ?? '').trim();
-      if (plain.length >= 3) source = source.replace(new RegExp(escapeRegExp(plain), 'giu'), ' heldvalue ');
+      const pattern = heldPattern(value);
+      if (pattern) source = source.replace(pattern, ' heldvalue ');
     }
     const label = masked(source).replace(/#/g, '').trim().toLowerCase().split(/\s+/).slice(0, 4).join(' ');
     if (label && !/^\W*$/.test(label)) parts.add(`t:${label}`);

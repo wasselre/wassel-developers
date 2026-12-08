@@ -3,7 +3,8 @@
  * for the office's decision, each with its lease, unit, tenant, what was paid, what is left and when it was flagged.
  * The decision («تم الرد للمستأجر» or «يبقى للمالك», with a required note) is app_pm_due_refund_decide, offered only with
  * can.refund_decide (pm.finance.manage); without it the view says who decides. Recording the same decision again is
- * answered as already done by the database, so a retried save repeats nothing. Nothing here moves money.
+ * answered as already done by the database, so a retried save repeats nothing. The refund itself is paid outside this view;
+ * «refunded» gives the owner back the management fee charged on that money (20261208910000), which the decision shows first.
  */
 import { useContext, useState } from 'react';
 import { PmApiContext } from '@/lib/propertyManagement/api';
@@ -16,7 +17,7 @@ import { RevealedFailureBanner } from '@/components/ui/standard/FailureBanner';
 import { UserFacingError } from '@/components/ui/standard/UserFacingError';
 import { Num } from '@/components/ui/standard/Num';
 import { money, number } from '@/components/ui/standard/format';
-import { useAct } from '../parts';
+import { useAct, usePmLoad } from '../parts';
 import { pmDay, usePmText } from '../standardPm';
 import { PmLink } from './links';
 import { REFUND_DECISIONS, REFUND_DECISION_WORDS, REFUND_WHO, refundDecisionWaits, refundRefusal, type RefundReview } from './refundReviews';
@@ -81,6 +82,7 @@ function RefundDecide({ row, money: amount, onClose, onDone }: { row: RefundRevi
       {send.error && <RevealedFailureBanner message={send.error} attempt={send.attempt} onClose={send.clear} onRetry={submit} />}
       <p><bdi>{row.number}</bdi> · <bdi>{row.unit}</bdi> · <bdi>{row.tenant}</bdi></p>
       <p className="pm-standard__note">{t('المدفوع: ', 'Paid: ')}<Num>{amount(row.paid)}</Num>{t('. يُسجَّل القرار فقط؛ يُدفع الرد بالطريقة المعتادة ويُسجَّل في مالية الأملاك.', '. Only the decision is recorded; a refund is paid the usual way and recorded in Property finance.')}</p>
+      <FeeBack id={row.id} amount={amount} />
       <fieldset className="pm-standard__form" disabled={send.busy || done}>
         <ChoiceButtons label={t('القرار', 'Decision')} value={decision} onChange={setDecision}
           options={REFUND_DECISIONS.map((value) => ({ value, label: t(...REFUND_DECISION_WORDS[value]) }))} />
@@ -88,4 +90,20 @@ function RefundDecide({ row, money: amount, onClose, onDone }: { row: RefundRevi
       </fieldset>
     </StandardForm>
   </Overlay>;
+}
+
+/** What «تم الرد للمستأجر» gives the owner back: the management fee the office charged on this money, with its VAT. A failed read
+ * says so and offers a retry; the decision itself does not wait for it. */
+function FeeBack({ id, amount }: { id: string; amount: (v: number) => string }) {
+  const { t } = usePmText(),
+    api = useContext(PmApiContext),
+    read = usePmLoad(() => (api.refundFeeBack ? api.refundFeeBack(id) : Promise.resolve(null)), [id]),
+    [tries, setTries] = useState(0),
+    back = read.data;
+  if (!api.refundFeeBack) return null;
+  if (read.error) return <RevealedFailureBanner message={t('تعذّرت قراءة أتعاب الإدارة على هذا المبلغ.', 'The management fee on this money could not be read.')} placement="in-place" attempt={tries} onRetry={() => { setTries((n) => n + 1); void read.retry(); }} />;
+  if (!back) return <p className="pm-standard__note" role="status">{t('تُقرأ أتعاب الإدارة على هذا المبلغ…', 'Reading the management fee on this money…')}</p>;
+  const total = Number(back.total ?? 0), vat = Number(back.vat ?? 0), fee = Number(back.fee ?? 0);
+  if (!(total > 0)) return <p className="pm-standard__note">{t('لم تُحتسب أتعاب إدارة على هذا المبلغ؛ لا يُعاد للمالك شيء من الأتعاب.', 'No management fee was charged on this money; no fee goes back to the owner.')}</p>;
+  return <p className="pm-standard__note">{t('عند «تم الرد للمستأجر» تُعاد للمالك أتعاب الإدارة على هذا المبلغ: ', 'With “Refunded to the tenant”, the management fee on this money goes back to the owner: ')}<Num>{amount(fee)}</Num>{vat > 0 && <>{t(' وضريبتها ', ' and its VAT ')}<Num>{amount(vat)}</Num></>}{t('.', '.')}</p>;
 }

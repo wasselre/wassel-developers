@@ -7,6 +7,9 @@ import {Button} from '@/components/ui/standard/Button';
 import {ViewSwitch,viewSwitchTabId} from '@/components/ui/standard/ViewSwitch';
 import {HelpButton} from '@/components/ui/standard/HelpButton';
 import {KeyFigure,type KeyFigureItem} from '@/components/ui/standard/KeyFigure';
+
+/** A box that filters or is plain, never one that opens its list (KeyFigure: filter or open, never both). */
+type StillFigure=Extract<KeyFigureItem,{onOpen?:never}>;
 import {ShortList} from '@/components/ui/standard/ShortList';
 import {standardLinkClassName} from '@/components/ui/standard/Link';
 import {EmptyLine} from '@/components/ui/standard/EmptyLine';
@@ -98,7 +101,7 @@ export function PmFinanceWorkspace(){
  const billCount=(value:string)=>billRows.filter(row=>row.status===value).length;
  const openSettlements=[...settlementRows].sort((a,b)=>Number(!['proposed','approved'].includes(String(a.status)))-Number(!['proposed','approved'].includes(String(b.status))));
  // P13.S3: four boxes of figures the read already holds; each opens the list it counts (P13.S3.4).
- const figures:KeyFigureItem[]=[
+ const figures:StillFigure[]=[
   {key:'draft',label:t('فواتير مسودة','Draft bills'),value:billCount('draft'),hint:<>{t('كل الفواتير','All bills')}: <Num>{billRows.length}</Num></>},
   {key:'posted',label:t('فواتير مرحّلة','Posted bills'),value:billCount('posted'),hint:<>{t('مدفوع · 90 يوماً','Paid · 90 days')}: <Num>{billCount('paid')}</Num></>},
   ...(can.manage?[{key:'repairs',label:t('صيانة تنتظر فاتورة المورد','Repairs to bill'),value:repairRows.length,hint:cancelledRows.length?<>{t('فواتير على صيانة أُلغيت','Bills on cancelled repairs')}: <Num>{cancelledRows.length}</Num></>:undefined}]:[]),

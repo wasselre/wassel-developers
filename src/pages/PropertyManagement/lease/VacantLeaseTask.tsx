@@ -6,7 +6,8 @@
  */
 import {useContext,useEffect,useRef,useState} from 'react';
 import {RecordLink} from './RecordLink';
-import {rentCeilingNote,startingRent,startingRentHint} from './startingRent';
+import {startingRent} from './startingRent';
+import {rentHint} from './rentHint';
 import './lease.css';
 import type {Row} from '@/lib/propertyManagement/api';
 import {useNavigate} from 'react-router-dom';
@@ -25,7 +26,7 @@ import {usePmMemoryDraft} from '../designScope';
 import {riyadhToday,useAct,usePmLoad} from '../parts';
 import {PmCard,pmDay,usePmText} from '../standardPm';
 import {PmMoneyField} from '../PmMoneyField';
-import {leaseMoneyValid,leaseMoneyWords} from '../leaseDesign';
+import {leaseMoneyValid} from '../leaseDesign';
 import {LeasePagesApiContext} from './leasePagesApi';
 import {leasingHref,personHref,unitHref} from './links';
 import {pmNoAccess} from './TenantPage';
@@ -111,8 +112,7 @@ function VacantLeaseForm({unit,onClose,onMissing,onChooseOther}:{unit:string;onC
    {vacant&&draftLease&&<p className="pm-standard__note">{t('على هذه الوحدة مسودة عقد لم تُعتمد بعد.','This unit has a lease draft that is not approved yet.')}</p>}
    {open&&<p className="pm-standard__note">{t('يوجد طلب تأجير لهذه الوحدة ينتظر الاعتماد','A leasing request for this unit already waits for approval')}: {String(open.party??'')} · {pmDay(open.created_at,language)}</p>}
    {vacant&&!taken?<>
-   <PmMoneyField label={t('الإيجار السنوي','Yearly rent')} value={f.annual_rent} onChange={annual_rent=>change({annual_rent})} inputMode="decimal" required hint={startingRentHint(data,f.annual_rent,language)??leaseMoneyWords(f.annual_rent,language)} validate={value=>leaseMoneyValid(value,true)?undefined:t('اكتب إيجاراً سنوياً موجباً بدقة هللة.','Write a positive yearly rent with halala precision.')}/>
-   {rentCeilingNote(data,f.annual_rent,language)&&<p className="pm-standard__note pm-lease-ceiling" role="status">{rentCeilingNote(data,f.annual_rent,language)}</p>}
+   <PmMoneyField label={t('الإيجار السنوي','Yearly rent')} value={f.annual_rent} onChange={annual_rent=>change({annual_rent})} inputMode="decimal" required hint={rentHint(data,f.annual_rent,language)} validate={value=>leaseMoneyValid(value,true)?undefined:t('اكتب إيجاراً سنوياً موجباً بدقة هللة.','Write a positive yearly rent with halala precision.')}/>
    <ChoiceButtons label={t('الدفع','Paid')} value={f.payment_cycle} onChange={payment_cycle=>change({payment_cycle})} options={Object.keys(CYCLES).map(value=>({value,label:word(CYCLES,value,isAr)}))}/>
    </>:<Button tone="secondary" onClick={onChooseOther}>{t('اختيار وحدة شاغرة','Choose a vacant unit')}</Button>}
   </PmCard>}

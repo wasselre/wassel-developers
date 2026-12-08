@@ -7,7 +7,7 @@
  * ?view=create[&unit=u2|u3] (one-task lease creation; &refuse=no_lease_authority makes approval refused; &lost=1 drops the first reply)
  * &lang=en  &fail=lease|schedule|tenant|owner|prefill|send|options|create  &slow=schedule|tenant|owner|prefill  &deny=<key>,<key>
  * &empty=1 (a tenant with no leases, an owner with no units)  &rent=0 (rent switched off)
- * &ceiling=warn|refuse (the unit's last lease rent is its rent ceiling)  ?view=ceiling (Settings → Rent rule; &rule=refuse|off, &stale=1, &fail=rule|rule_save)
+ * &ceiling=warn|refuse (the unit's last lease rent is its rent ceiling; &city=unknown: its building has no city)  ?view=ceiling (Settings → Rent rule; &rule=refuse|off, &stale=1, &fail=rule|rule_save)
  */
 import {createRoot} from 'react-dom/client';
 import {useEffect} from 'react';
@@ -39,7 +39,9 @@ const empty = params.get('empty') === '1';
 const rentOn = params.get('rent') !== '0';
 const ceilingMode = params.get('ceiling');
 /** The rent rule the lease forms read with each unit (app_private.pm_rent_ceiling): the unit's last lease rent, in a Riyadh unit. */
-const ceilingFor = (last: unknown) => ceilingMode && last != null ? { mode: ceilingMode, scope: 'riyadh', applies: true, ceiling: last, ceiling_lease: 'L-SYN-OLD', amendment: false } : null;
+const cityUnknown = params.get('city') === 'unknown';
+const ceilingFor = (last: unknown) => ceilingMode && last != null ? { mode: ceilingMode, scope: 'riyadh', from: '2025-09-25', applies: true,
+  refuses: ceilingMode === 'refuse' && !cityUnknown, city_unknown: cityUnknown, ceiling: last, amendment: false } : null;
 const rule: Row = { mode: params.get('rule') ?? 'warn', scope: 'riyadh' };
 let staleOnce = params.get('stale') === '1';
 const ME = 'qa-user';
@@ -174,6 +176,8 @@ const pages: LeasePagesApi = {
     asking_rent: params.get('asking') === '1' && unit === 'u2' ? 95000 : null, rent_ceiling: ceilingFor(unit === 'u3' ? null : 90000), last_rent: unit === 'u3' ? null : 90000, last_cycle: unit === 'u3' ? null : 'quarterly', open_request: null, my_open_request: sentRequests[sentRequests.length - 1] ?? null }; }),
   createOptions, createLease,
   rentCeilingRule: () => wait('rule', () => ({ ...rule, can_change: true })),
+  // The approver's and version editor's read: lease la's waiting version is above its unit's 120,000 with &ceiling set.
+  leaseRentCeiling: () => wait('lease_rule', () => ({ ...(ceilingFor(120000) ?? { applies: false }), annual_rent: 130000 })),
   saveRentCeiling: (payload) => { calls.push({ name: 'saveRentCeiling', args: [payload] }); return wait('rule_save', () => {
     if (staleOnce) { staleOnce = false; rule.mode = 'refuse'; throw new Error('stale: The rent rule changed; read it again'); }
     const expected = payload.expected as Row;

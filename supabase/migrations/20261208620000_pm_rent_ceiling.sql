@@ -12,11 +12,17 @@
 --           lease's history records approved_above_ceiling.  'refuse': as warn, and approval in the app is refused
 --           (rent_above_ceiling, WS409); a create by an approver is saved and waits for approval with that reason, as
 --           other approval refusals do.  'off': nothing.
---     scope 'riyadh' (default): units whose building's city reads Riyadh (الرياض), and units whose city is not written
---           (so an unknown city is never let through unseen).  'all': every unit (when the rule reaches other cities).
+--     scope 'riyadh' (default): units whose building's city is Riyadh (الرياض, Riyadh, Riyad, Ar-Riyad, RUH, as a whole name), and
+--           units whose city is not written: those are warned with their own words (write the building's city) and never
+--           refused, so an unknown city is neither let through unseen nor blocked.  'all': every unit (when the rule
+--           reaches other cities).
+--     from  '2025-09-25' (the day the rule came into force): a lease starting earlier is not checked.
 -- * The ceiling of a lease: an amendment's is the lease's approved rent; a new lease's is the rent of the unit's latest
---   approved, running, ended or terminated lease. A unit never let has none (rent by agreement). Every lease of the unit
---   counts, whoever may see it: the rule is about the unit.
+--   approved, running, ended or terminated lease that started before it. A unit never let has none (rent by agreement).
+--   A lease approved above its ceiling (warn mode) passes that ceiling on, not its own higher rent (BW-RC-1), read from its
+--   approved_above_ceiling history. Every lease of the unit counts, whoever may see it: the rule is about the unit.
+-- * app_pm_lease_rent_ceiling(p_lease): the rule for the lease's waiting version, so the approver and the version editor
+--   see the same line as the forms (pm.leasing.view and the lease visible, as app_pm_lease).
 -- * Permission pm.settings.rent_ceiling (Property): see and change the rule. Seeded to the holders of pm.settings, so no
 --   one's access changes. app_pm_rent_ceiling_rule() reads it; app_pm_rent_ceiling_save(p_payload) changes it, with the
 --   value read ({mode, scope, expected: {mode, scope}}, WS409 stale), audit and history.
@@ -30,7 +36,7 @@ SET LOCAL lock_timeout = '5s';
 SET LOCAL check_function_bodies = off;
 
 INSERT INTO public.app_permission_catalog(key, workspace_kind, scoped, external, label_en, label_ar, sort) VALUES
- ('pm.settings.rent_ceiling', 'property', false, false, 'See and change the rent rule (rent above the last lease)', 'عرض وتغيير قاعدة الإيجار (إيجار أعلى من آخر عقد)', 29)
+ ('pm.settings.rent_ceiling', 'property', false, false, 'See and change the rent rule (rent above the last lease), on the Settings page', 'عرض وتغيير قاعدة الإيجار (إيجار أعلى من آخر عقد) في صفحة الإعدادات', 29)
 ON CONFLICT (key) DO NOTHING;
 
 INSERT INTO public.app_workspace_role_permissions(role_id, permission_key, scope)
@@ -44,36 +50,71 @@ ON CONFLICT (role_id, permission_key) DO NOTHING;
 -- ---------------------------------------------------------------- the rule and the ceiling
 CREATE OR REPLACE FUNCTION app_private.pm_rent_ceiling_rule() RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-  SELECT '{"mode": "warn", "scope": "riyadh"}'::jsonb
+  SELECT '{"mode": "warn", "scope": "riyadh", "from": "2025-09-25"}'::jsonb
       || coalesce((SELECT w.settings->'property'->'rent_ceiling' FROM public.app_workspaces w WHERE w.id = app_private.pm_ws()
                     AND jsonb_typeof(w.settings->'property'->'rent_ceiling') = 'object'), '{}'::jsonb) $$;
+
+-- Whether a written city is Riyadh, as a whole name (not «رياض الخبراء»); NULL when none is written.
+CREATE OR REPLACE FUNCTION app_private.pm_city_is_riyadh(p_city text) RETURNS boolean
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, app_private, pg_temp AS $$
+  SELECT CASE WHEN app_private.pm_norm(p_city) IS NULL THEN NULL
+              ELSE app_private.pm_norm(p_city) ~ '^(((ar|al) )?riyadh?|ruh|الرياض)( |$)' OR app_private.pm_norm(p_city) = 'رياض' END $$;
 
 -- Whether the unit's building is in Riyadh: true, false, or NULL when no city is written (or the unit has no building).
 CREATE OR REPLACE FUNCTION app_private.pm_unit_in_riyadh(p_unit uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-  SELECT CASE WHEN app_private.pm_norm(b.city) IS NULL THEN NULL
-              ELSE app_private.pm_norm(b.city) LIKE '%riyadh%' OR app_private.pm_norm(b.city) LIKE '%' || app_private.pm_norm('رياض') || '%' END
+  SELECT app_private.pm_city_is_riyadh(b.city)
     FROM public.app_pm_units u LEFT JOIN public.app_pm_buildings b ON b.id = u.building_id WHERE u.id = p_unit $$;
 
+-- What a lease passes on as a ceiling: its approved rent (not p_skip, the version being approved), or a lower ceiling it was
+-- approved above (BW-RC-1).
+CREATE OR REPLACE FUNCTION app_private.pm_lease_cap(p_lease uuid, p_skip uuid) RETURNS numeric
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+  SELECT least(
+    (SELECT v.annual_rent FROM public.app_pm_lease_versions v WHERE v.lease_id = p_lease AND v.status = 'approved'
+        AND v.id IS DISTINCT FROM p_skip ORDER BY v.version_no DESC LIMIT 1),
+    (SELECT min((g.details->>'ceiling')::numeric) FROM public.app_pm_log g WHERE g.entity = 'lease' AND g.entity_id = p_lease
+        AND g.action = 'approved_above_ceiling' AND g.details->>'ceiling' ~ '^[0-9]+(\.[0-9]+)?$')) $$;
+
 -- The rule and the ceiling for a lease of a unit. p_lease/p_version: the lease and the version being approved (an amendment's
--- ceiling is the lease's approved rent); NULL for a new lease.
+-- ceiling is the lease's approved rent); NULL for a new lease not saved yet, which is taken to start today.
 CREATE OR REPLACE FUNCTION app_private.pm_rent_ceiling(p_unit uuid, p_lease uuid, p_version uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-DECLARE rule jsonb := app_private.pm_rent_ceiling_rule(); rent numeric; num text; amend boolean := false;
+DECLARE rule jsonb := app_private.pm_rent_ceiling_rule(); rent numeric; num text; amend boolean := false; starts date; prior uuid;
+  in_riyadh boolean := app_private.pm_unit_in_riyadh(p_unit); in_force boolean; unknown boolean;
 BEGIN
-  IF p_lease IS NOT NULL THEN
-    SELECT v.annual_rent, l.number INTO rent, num FROM public.app_pm_lease_versions v JOIN public.app_pm_leases l ON l.id = v.lease_id
-     WHERE v.lease_id = p_lease AND v.status = 'approved' AND v.id IS DISTINCT FROM p_version ORDER BY v.version_no DESC LIMIT 1;
-    amend := rent IS NOT NULL;
-  END IF;
-  IF NOT amend THEN
-    SELECT v.annual_rent, l.number INTO rent, num FROM public.app_pm_leases l JOIN public.app_pm_lease_versions v ON v.id = l.current_version_id
-     WHERE l.pm_unit_id = p_unit AND l.id IS DISTINCT FROM p_lease AND l.status IN ('approved', 'active', 'ended', 'terminated') AND v.status = 'approved'
+  SELECT v.starts_on INTO starts FROM public.app_pm_lease_versions v WHERE v.id = p_version;
+  starts := coalesce(starts, current_date);
+  in_force := starts >= coalesce(CASE WHEN rule->>'from' ~ '^\d{4}-\d{2}-\d{2}$' THEN (rule->>'from')::date END, date '2025-09-25');
+  IF p_lease IS NOT NULL AND EXISTS (SELECT 1 FROM public.app_pm_lease_versions v WHERE v.lease_id = p_lease AND v.status = 'approved'
+       AND v.id IS DISTINCT FROM p_version) THEN
+    amend := true; prior := p_lease;
+    rent := app_private.pm_lease_cap(p_lease, p_version);
+  ELSE
+    SELECT l.id INTO prior FROM public.app_pm_leases l JOIN public.app_pm_lease_versions v ON v.id = l.current_version_id
+     WHERE l.pm_unit_id = p_unit AND l.id IS DISTINCT FROM p_lease AND l.status IN ('approved', 'active', 'ended', 'terminated')
+       AND v.status = 'approved' AND (p_version IS NULL OR l.starts_on < starts)
      ORDER BY l.starts_on DESC NULLS LAST, l.created_at DESC LIMIT 1;
+    rent := app_private.pm_lease_cap(prior, NULL);
   END IF;
-  RETURN jsonb_build_object('mode', rule->>'mode', 'scope', rule->>'scope',
-    'applies', rule->>'mode' <> 'off' AND (rule->>'scope' = 'all' OR coalesce(app_private.pm_unit_in_riyadh(p_unit), true)),
+  SELECT l.number INTO num FROM public.app_pm_leases l WHERE l.id = prior;
+  unknown := rule->>'scope' <> 'all' AND in_riyadh IS NULL;
+  RETURN jsonb_build_object('mode', rule->>'mode', 'scope', rule->>'scope', 'from', rule->>'from',
+    'applies', rule->>'mode' <> 'off' AND in_force AND (rule->>'scope' = 'all' OR coalesce(in_riyadh, true)),
+    'refuses', rule->>'mode' = 'refuse' AND NOT unknown, 'city_unknown', unknown,
     'ceiling', rent, 'ceiling_lease', num, 'amendment', amend);
+END $$;
+
+-- The rule for a lease's waiting version (draft or sent for approval), for the approver and the version editor (BW-RC-2).
+CREATE OR REPLACE FUNCTION public.app_pm_lease_rent_ceiling(p_lease uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE l public.app_pm_leases; waiting public.app_pm_lease_versions;
+BEGIN
+  PERFORM app_private.pm_require('pm.leasing.view');
+  SELECT * INTO l FROM public.app_pm_leases WHERE id = p_lease AND workspace_id = app_private.pm_ws();
+  IF l.id IS NULL OR NOT app_private.pm_lease_visible(l) THEN RAISE EXCEPTION 'lease_not_found: This lease is not available' USING ERRCODE = 'WS404'; END IF;
+  SELECT * INTO waiting FROM public.app_pm_lease_versions v WHERE v.lease_id = l.id AND v.status IN ('draft', 'submitted') ORDER BY v.version_no DESC LIMIT 1;
+  RETURN (app_private.pm_rent_ceiling(l.pm_unit_id, l.id, waiting.id) - 'ceiling_lease') || jsonb_build_object('version_id', waiting.id, 'annual_rent', waiting.annual_rent);
 END $$;
 
 -- ---------------------------------------------------------------- read and save the rule
@@ -128,7 +169,7 @@ BEGIN
     -- mode it is approved and the history says so. Imports (p_source 'import') are registered contracts and pass as before.
     ceiling := app_private.pm_rent_ceiling(l.pm_unit_id, l.id, v.id);
     IF (ceiling->>'applies')::boolean AND ceiling->>'ceiling' IS NOT NULL AND v.annual_rent > (ceiling->>'ceiling')::numeric THEN
-      IF ceiling->>'mode' = 'refuse' THEN
+      IF (ceiling->>'refuses')::boolean THEN
         RAISE EXCEPTION 'rent_above_ceiling: The yearly rent % is above %, the unit''s last lease rent', v.annual_rent, ceiling->>'ceiling' USING ERRCODE = 'WS409';
       END IF;
       above := true;
@@ -144,7 +185,7 @@ BEGIN
     'starts_on', v.starts_on, 'ends_on', v.ends_on), v.reason, p_source);
   IF above THEN
     PERFORM app_private.pm_log('lease', l.id, 'approved_above_ceiling', l.pm_unit_id, jsonb_build_object('annual_rent', v.annual_rent,
-      'ceiling', (ceiling->>'ceiling')::numeric, 'ceiling_lease', ceiling->>'ceiling_lease'), NULL, p_source);
+      'ceiling', (ceiling->>'ceiling')::numeric, 'ceiling_lease', ceiling->>'ceiling_lease', 'city_unknown', (ceiling->>'city_unknown')::boolean), NULL, p_source);
   END IF;
   IF p_source = 'app' AND coalesce((app_private.pm_settings()->>'rent_enabled')::boolean, false) THEN
     PERFORM app_private.pm_dues_generate(l.id);
@@ -193,7 +234,7 @@ BEGIN
       'available', app_private.pm_unit_available(u) OR app_private.pm_unit_freeing(u, today, days) IS NOT NULL,
       'free_from', CASE WHEN app_private.pm_unit_available(u) THEN NULL ELSE app_private.pm_unit_freeing(u, today, days) END,
       'occupancy', u.occupancy, 'lease_state', u.lease_state,
-      'rent_ceiling', app_private.pm_rent_ceiling(u.id, NULL, NULL), 'asking_rent', u.asking_rent, 'asking_rent_set_at', u.asking_rent_set_at, 'last_starts_on', last_.starts_on, 'last_rent', last_.annual_rent, 'last_cycle', last_.payment_cycle,
+      'rent_ceiling', app_private.pm_rent_ceiling(u.id, NULL, NULL) - 'ceiling_lease', 'asking_rent', u.asking_rent, 'asking_rent_set_at', u.asking_rent_set_at, 'last_starts_on', last_.starts_on, 'last_rent', last_.annual_rent, 'last_cycle', last_.payment_cycle,
       'my_latest_lease', (SELECT jsonb_build_object('id', l.id, 'number', l.number, 'status', l.status, 'created_at', l.created_at,
           'party_id', (SELECT lp.party_id FROM public.app_pm_lease_parties lp WHERE lp.lease_id = l.id AND lp.role = 'tenant' ORDER BY lp.party_id LIMIT 1))
         FROM public.app_pm_leases l WHERE l.pm_unit_id = u.id AND l.created_by = app_private.pm_actor() AND l.status <> 'cancelled'
@@ -219,7 +260,7 @@ BEGIN
       FROM public.app_pm_buildings b WHERE b.id = u.building_id),
     'owners', app_private.pm_unit_owners(u.id),
     'can_sign_leases', coalesce((agreement->'terms'->>'can_sign_leases')::boolean, false),
-    'rent_ceiling', app_private.pm_rent_ceiling(u.id, NULL, NULL), 'asking_rent', u.asking_rent, 'asking_rent_set_at', u.asking_rent_set_at, 'last_starts_on', last_.starts_on, 'last_rent', last_.annual_rent, 'last_cycle', last_.payment_cycle,
+    'rent_ceiling', app_private.pm_rent_ceiling(u.id, NULL, NULL) - 'ceiling_lease', 'asking_rent', u.asking_rent, 'asking_rent_set_at', u.asking_rent_set_at, 'last_starts_on', last_.starts_on, 'last_rent', last_.annual_rent, 'last_cycle', last_.payment_cycle,
     'open_request', (SELECT jsonb_build_object('id', a.id, 'party_id', a.party_id, 'created_by', a.created_by, 'party', (SELECT app_private.pm_party_name(x) FROM public.app_pm_parties x WHERE x.id = a.party_id),
         'created_at', a.created_at) FROM public.app_pm_applications a WHERE a.pm_unit_id = u.id AND a.status = 'submitted'
         -- The same visibility as the leasing feed's applications (which name the applicant).
@@ -230,10 +271,10 @@ BEGIN
       ORDER BY a.created_at DESC LIMIT 1));
 END $$;
 
-REVOKE ALL ON FUNCTION app_private.pm_rent_ceiling_rule(), app_private.pm_unit_in_riyadh(uuid), app_private.pm_rent_ceiling(uuid, uuid, uuid)
-  FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.app_pm_rent_ceiling_rule(), public.app_pm_rent_ceiling_save(jsonb) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.app_pm_rent_ceiling_rule(), public.app_pm_rent_ceiling_save(jsonb) TO authenticated;
+REVOKE ALL ON FUNCTION app_private.pm_rent_ceiling_rule(), app_private.pm_city_is_riyadh(text), app_private.pm_unit_in_riyadh(uuid),
+  app_private.pm_lease_cap(uuid, uuid), app_private.pm_rent_ceiling(uuid, uuid, uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.app_pm_rent_ceiling_rule(), public.app_pm_rent_ceiling_save(jsonb), public.app_pm_lease_rent_ceiling(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.app_pm_rent_ceiling_rule(), public.app_pm_rent_ceiling_save(jsonb), public.app_pm_lease_rent_ceiling(uuid) TO authenticated;
 
 NOTIFY pgrst, 'reload schema';
 COMMIT;

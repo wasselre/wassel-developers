@@ -175,7 +175,8 @@ await check('the rule is warn, for Riyadh, until someone changes it', async () =
   assert.equal(r.mode, 'warn'); assert.equal(r.scope, 'riyadh');
   const o = await call(U.boss, 'app_pm_lease_create_options', null, S.r1);
   assert.deepEqual({ ...o.unit.rent_ceiling, ceiling: Number(o.unit.rent_ceiling.ceiling) },
-    { mode: 'warn', scope: 'riyadh', applies: true, ceiling: 120000, ceiling_lease: 'L-CAP-01', amendment: false });
+    { mode: 'warn', scope: 'riyadh', from: '2025-09-25', applies: true, refuses: false, city_unknown: false, ceiling: 120000, amendment: false });
+  assert.ok(!('ceiling_lease' in o.unit.rent_ceiling), 'no other lease\'s number in the read (RV-RC-2)');
   const p = await call(U.boss, 'app_pm_lease_request_prefill', S.r1);
   assert.equal(Number(p.rent_ceiling.ceiling), 120000, 'the vacant-unit request has it too');
 });
@@ -223,11 +224,12 @@ await check('example 6: Jeddah is outside a Riyadh rule, and inside a rule for e
   assert.equal(ok.status, 'approved', 'outside Riyadh');
 });
 
-await check('example 7, refuse: a building with no city written counts, so it is never let through unseen', async () => {
+await check('example 7, refuse: a building with no city written is warned, never refused, and recorded as such (BW-RC-3)', async () => {
   const o = await call(U.boss, 'app_pm_lease_create_options', null, S.x1);
-  assert.equal(o.unit.rent_ceiling.applies, true);
+  assert.equal(o.unit.rent_ceiling.applies, true); assert.equal(o.unit.rent_ceiling.city_unknown, true); assert.equal(o.unit.rent_ceiling.refuses, false);
   const res = await lease(S.x1, S.t6, 'L-CAP-61', 125000, '2026-03-01', '2027-02-28');
-  assert.equal(res.not_approved, 'rent_above_ceiling');
+  assert.equal(res.status, 'approved');
+  assert.equal(await scalar(`select (details->>'city_unknown')::boolean from app_pm_log where entity = 'lease' and entity_id = $1 and action = 'approved_above_ceiling'`, [res.id]), true);
 });
 
 await check('example 8, refuse: raising an approved lease\'s rent in a new version is refused; the same rent passes', async () => {
@@ -241,11 +243,38 @@ await check('example 8, refuse: raising an approved lease\'s rent in a new versi
   assert.equal(await scalar('select status from app_pm_lease_versions where id = $1', [keep]), 'approved');
 });
 
+await check('example 10, refuse: a lease approved above its ceiling passes that ceiling on, not its higher rent (BW-RC-1)', async () => {
+  // L-CAP-11 was approved at 130,000 in warn mode against 120,000 (example 1). Its next tenant at 130,000 is still above 120,000.
+  const res = await lease(S.r1, S.t5, 'L-CAP-12', 130000, '2027-02-01', '2028-01-31');
+  assert.equal(res.not_approved, 'rent_above_ceiling');
+  // The approver reads the same line (BW-RC-2): the waiting version's rent, the ceiling, and no other lease's number.
+  const r = await call(U.boss, 'app_pm_lease_rent_ceiling', res.id);
+  assert.equal(Number(r.ceiling), 120000); assert.equal(Number(r.annual_rent), 130000); assert.equal(r.refuses, true); assert.ok(!('ceiling_lease' in r));
+  S.capped = res.id;
+});
+
 await check('example 9, refuse: a contract imported (from Ejar or a file) is already registered and passes', async () => {
-  const leaseId = await scalar(`select id from app_pm_leases where number = 'L-CAP-61'`);
-  const v = await scalar('select current_version_id from app_pm_leases where id = $1', [leaseId]);
+  const leaseId = S.capped;
+  const v = await scalar(`select id from app_pm_lease_versions where lease_id = $1 order by version_no desc limit 1`, [leaseId]);
   await sqlAs(U.boss, `select app_private.pm_version_approve($1, $2, 'import')`, [leaseId, v]);
   assert.equal(await scalar('select status from app_pm_leases where id = $1', [leaseId]), 'approved');
+});
+
+await check('example 11, refuse: a lease starting before 25 September 2025 is not checked, nor compared with later leases (BW-RC-4)', async () => {
+  // L-CAP-03 started on 1 January 2025: the rule is not in force for it, and the later L-CAP-31 is not its ceiling.
+  const old = (await q(`select l.id, l.current_version_id as v from app_pm_leases l where number = 'L-CAP-03'`))[0];
+  const r = await sqlAs(U.boss, 'select app_private.pm_rent_ceiling($1, $2, $3) as r', [S.r3, old.id, old.v]);
+  assert.equal(r[0].r.applies, false); assert.equal(r[0].r.ceiling, null);
+  // A lease starting today on the same unit is compared with the latest that started before it, L-CAP-31 at 110,000.
+  const now = await call(U.boss, 'app_pm_lease_create_options', null, S.r3);
+  assert.equal(Number(now.unit.rent_ceiling.ceiling), 110000);
+});
+
+await check('example 12: Riyadh is a whole city name in either language, not a city that contains it', async () => {
+  const is = (city) => scalar('select app_private.pm_city_is_riyadh($1)', [city]);
+  for (const city of ['الرياض', 'Riyadh', 'riyad', 'Ar-Riyad', 'RUH', 'Riyadh City', 'الرياض، حي النرجس']) assert.equal(await is(city), true, city);
+  for (const city of ['رياض الخبراء', 'Jeddah', 'جدة']) assert.equal(await is(city), false, city);
+  assert.equal(await is(''), null);
 });
 
 await check('off: nothing is checked and nothing is recorded', async () => {

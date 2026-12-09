@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { runDirectAdsContract } from './adsContract';
 import { syntheticTikTokAds, syntheticTikTokCampaign, tiktokCampaignId } from './fakes/tiktok';
-import { createTikTokAdsAdapter, tiktokAdsAdapter } from './tiktok';
+import { createTikTokAdsAdapter, TIKTOK_RETIRED_OBJECTIVES, tiktokAdsAdapter } from './tiktok';
+import { tiktokSchema } from '../../../../src/lib/marketingOS/adPlatforms/tiktok';
 import { AdapterNotEnabled } from './types';
 import { memoryAdObjectStore } from './fakes/objects';
 
@@ -27,6 +28,17 @@ describe('TikTok ads details', () => {
     });
     await expect(createTikTokAdsAdapter({ enabled: () => true }).createPaused(syntheticTikTokCampaign({ budget: 49.999 }), f.ctx)).rejects.toThrow(/two decimal/);
     await expect(createTikTokAdsAdapter({ enabled: () => true }).createPaused(syntheticTikTokCampaign({ identity_type: 'AUTH_CODE' }), f.ctx)).rejects.toThrow(/Spark/);
+  });
+  it.each(['LEAD_GENERATION', 'APP_PROMOTION', 'WEB_CONVERSIONS', 'PRODUCT_SALES'])('refuses the %s objective TikTok retires on 1 Jan 2027 before any call', async objective => {
+    const f = syntheticTikTokAds();
+    await expect(f.adapter.createPaused(syntheticTikTokCampaign({ objective_type: objective }), f.ctx)).rejects.toThrow(/retired 1 Jan 2027/);
+    expect(f.requests).toHaveLength(0);
+  });
+  it('offers only objectives TikTok still creates in the campaign form', () => {
+    const objective = tiktokSchema.sections.flatMap(section => section.fields).find(field => field.key === 'objective_type');
+    const offered = (objective?.options ?? []).map(option => option.value);
+    expect(offered).toEqual(['REACH', 'TRAFFIC', 'VIDEO_VIEWS', 'ENGAGEMENT']);
+    for (const retired of TIKTOK_RETIRED_OBJECTIVES) expect(Object.keys(tiktokSchema.goalsByObjective ?? {})).not.toContain(retired);
   });
   it('bills before activation, pauses with operation_status, and reads string metrics', async () => {
     const f = syntheticTikTokAds();

@@ -5,7 +5,9 @@
  * real API enforces are encoded as data here: the optimization-goal options
  * per objective, and the DETERMINISTIC goal → billing-event table (§2.7) —
  * the billing field auto-fills and locks. App-promotion and shopping
- * sub-trees are deliberately absent. `optimization_event` is free text on
+ * sub-trees are deliberately absent. Lead generation, app promotion, website conversions and product sales
+ * are not offered: from 1 Jan 2027 TikTok refuses to create them as Legacy Manual Flow campaigns (they move to
+ * the Upgraded Smart+ APIs, which Wassel does not use yet), so the adapter refuses them too. `optimization_event` is free text on
  * purpose: TikTok's web-event enum is account-specific, so we don't invent it.
  */
 import { PlatformSchema } from './types';
@@ -17,11 +19,7 @@ export const tiktokSchema: PlatformSchema = {
     REACH: ['REACH', 'SHOW'],
     TRAFFIC: ['CLICK', 'TRAFFIC_LANDING_PAGE_VIEW'],
     VIDEO_VIEWS: ['ENGAGED_VIEW', 'ENGAGED_VIEW_FIFTEEN'],
-    LEAD_GENERATION: ['LEAD_GENERATION', 'CONVERSATION', 'CLICK', 'PREFERRED_LEAD'],
     ENGAGEMENT: ['FOLLOWERS', 'PAGE_VISIT'],
-    APP_PROMOTION: ['INSTALL', 'IN_APP_EVENT', 'VALUE', 'CLICK'],
-    WEB_CONVERSIONS: ['CONVERT', 'VALUE', 'CLICK'],
-    PRODUCT_SALES: ['CONVERT', 'VALUE'],
   },
 
   billingByGoal: {
@@ -58,11 +56,7 @@ export const tiktokSchema: PlatformSchema = {
             { value: 'REACH', ar: 'الوصول', en: 'Reach' },
             { value: 'TRAFFIC', ar: 'الزيارات', en: 'Traffic' },
             { value: 'VIDEO_VIEWS', ar: 'مشاهدات الفيديو', en: 'Video views' },
-            { value: 'LEAD_GENERATION', ar: 'العملاء المحتملون', en: 'Lead generation' },
             { value: 'ENGAGEMENT', ar: 'التفاعل المجتمعي', en: 'Community interaction' },
-            { value: 'APP_PROMOTION', ar: 'ترويج التطبيق', en: 'App promotion' },
-            { value: 'WEB_CONVERSIONS', ar: 'تحويلات الموقع', en: 'Website conversions' },
-            { value: 'PRODUCT_SALES', ar: 'مبيعات المنتجات', en: 'Product sales', allowlist: true },
           ],
         },
         {

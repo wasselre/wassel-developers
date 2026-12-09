@@ -26,6 +26,9 @@ export interface TikTokAdsAdapterOptions {
   now?: () => number;
 }
 
+/** Objectives TikTok stops creating as Legacy Manual Flow campaigns on 1 Jan 2027 (non-Search). */
+export const TIKTOK_RETIRED_OBJECTIVES: ReadonlySet<string> = new Set(['LEAD_GENERATION', 'APP_PROMOTION', 'WEB_CONVERSIONS', 'PRODUCT_SALES']);
+
 interface CreateStepResult {
   state: 'confirmed' | 'unknown' | 'failed';
   id?: string;
@@ -393,6 +396,10 @@ export function createTikTokAdsAdapter(options: TikTokAdsAdapterOptions = {}): A
       const settings = settingsOf(campaign);
       const budget = checkedBudget(settings);
       if (settings.currency !== 'SAR') throw new Error('TikTok ad creation requires a SAR ad account.');
+      const objective = String(settings.objective_type ?? campaign.objective ?? '');
+      if (TIKTOK_RETIRED_OBJECTIVES.has(objective)) {
+        throw new Error('TikTok no longer creates this campaign objective (Legacy Manual Flow, retired 1 Jan 2027). Choose reach, traffic, video views or community interaction.');
+      }
       if (Array.isArray(settings.special_industries) && settings.special_industries.length) {
         // SPEC GAP: Saudi HOUSING eligibility is absent from docs/marketing/platforms/tiktok.md §3.4.
         throw new Error('TikTok special-industry delivery is blocked until Saudi HOUSING eligibility is documented.');

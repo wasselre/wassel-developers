@@ -210,7 +210,8 @@ describe('egress', () => {
   it('every lane is built: each has its own capability file, and the new lanes reach only their own providers', () => {
     for (const l of LANES) expect(l.config).toMatch(/\.json$/);
     expect(lane('transcription').allows(new URL('https://api.anthropic.com/'), origin)).toBe(false);
-    expect(lane('transcription').allows(new URL('https://queue.fal.run/fal-ai/wizper'), origin)).toBe(true);
+    expect(lane('transcription').allows(new URL('https://api.elevenlabs.io/v1/speech-to-text'), origin)).toBe(true);
+    expect(lane('transcription').allows(new URL('https://queue.fal.run/fal-ai/wizper'), origin)).toBe(false);
     expect(lane('brochures').allows(new URL('https://queue.fal.run/'), origin)).toBe(false);
     expect(lane('brochures').allows(new URL('https://api.anthropic.com/v1/messages'), origin)).toBe(true);
   });

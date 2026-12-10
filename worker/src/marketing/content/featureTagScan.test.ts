@@ -11,6 +11,7 @@ const ENTRY_POINTS = {
   callRole: 2,
   embed: 2,
   transcribeAudioUrl: 2,
+  transcribeAudioBytes: 2,
   trackedAnthropicStream: 0,
 } as const;
 
@@ -65,7 +66,7 @@ function auditSource(file: string, source: string): Audit {
   for (const statement of parsed.statements) {
     if (ts.isImportDeclaration(statement) && ts.isStringLiteral(statement.moduleSpecifier)) {
       const target = statement.moduleSpecifier.text;
-      if (!/(?:aiUsage|ai\/(?:roles|index)|falTranscribe)$/.test(target.replace(/\.js$/, ''))) continue;
+      if (!/(?:aiUsage|ai\/(?:roles|index)|falTranscribe|elevenlabs)$/.test(target.replace(/\.js$/, ''))) continue;
       const clause = statement.importClause;
       if (!clause || clause.isTypeOnly) continue;
       const named = clause.namedBindings;
@@ -116,7 +117,7 @@ function auditSource(file: string, source: string): Audit {
       const entry = imports.get(node.expression.text);
       if (entry) {
         let reference = node.arguments[ENTRY_POINTS[entry]];
-        if (entry === 'transcribeAudioUrl') {
+        if (entry === 'transcribeAudioUrl' || entry === 'transcribeAudioBytes') {
           const options = resolveObject(reference);
           reference = options.properties.get('track');
         }
@@ -163,6 +164,15 @@ describe('gated feature tag coverage', () => {
     expect(audit.checked).toHaveLength(1);
   });
 
+  it('reads the ElevenLabs entry point like the fal one: the tag lives on the track option', () => {
+    const audit = auditSource('fixture.ts', `
+      import { transcribeAudioBytes } from './elevenlabs.js';
+      const track = { area: 'sales', callSite: 'worker/runInboundMediaJob' };
+      transcribeAudioBytes(bytes, null, { track, model: 'scribe_v3', language: 'ara' });
+    `);
+    expect(audit.violations).toEqual(['fixture.ts:4 transcribeAudioBytes reserves transcription without a feature tag']);
+  });
+
   it('audits every budget wrapper in production API and worker code', () => {
     const files = [...productionSources('api'), ...productionSources('worker/src')].map((file) => file.replaceAll('\\', '/'));
     const audits = files.map((file) => auditSource(file, readFileSync(file, 'utf8')));
@@ -173,6 +183,7 @@ describe('gated feature tag coverage', () => {
       expect.objectContaining({ file: 'api/_lib/clientSummaryAi.ts', feature: 'client_summary' }),
       expect.objectContaining({ file: 'worker/src/runEnrichmentJob.ts', entry: 'transcribeAudioUrl', feature: 'file_tagging' }),
       expect.objectContaining({ file: 'worker/src/runInboundMediaJob.ts', entry: 'transcribeAudioUrl', feature: 'transcription' }),
+      expect.objectContaining({ file: 'worker/src/transcription/recording.ts', entry: 'transcribeAudioBytes', feature: 'transcription' }),
       expect.objectContaining({ file: 'worker/src/studioWriter/context.ts', entry: 'callRole', feature: 'studio_writer' }),
       expect.objectContaining({ file: 'worker/src/studioDesigner/context.ts', entry: 'callRole', feature: 'image_design' }),
     ]));

@@ -1,0 +1,12 @@
+{
+  "id": "scorecard", "order": 4, "title": "Tool scorecard (no AI)",
+  "about": "Every gold question run through the agent's own tool code on the real catalogue, marked right or wrong.",
+  "script": "scripts/ai-lab/tool-scorecard.ts",
+  "reads": ["<catalog>/catalog.json", "<gold>/gold.json"],
+  "writes": ["<scorecard>/scorecard.json"],
+  "checks": [
+    { "metric": "scored", "op": ">=", "value": 161, "says": "At least 161 questions scored by code (the rest need the model's own step)" },
+    { "metric": "right", "op": ">=", "value": 161, "says": "Scorecard at least 161 of 161 right" },
+    { "metric": "wrong", "op": "=", "value": 0, "says": "No tool gives a wrong answer" }
+  ]
+}

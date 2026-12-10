@@ -1,0 +1,13 @@
+{
+  "id": "replay-dry", "order": 6, "title": "Replay plumbing, fake model ($0)",
+  "about": "The full replay on all 100 real masked chats with a $0 stand-in model: proves masking, turns, tools and the reply checker work before any paid run.",
+  "script": "scripts/ai-lab/replay.mjs --fake-model",
+  "reads": ["<chats>/C001.json", "<catalog>/catalog.json"],
+  "writes": ["<replay-dry>/harness-dry/summary.json"],
+  "checks": [
+    { "metric": "chatsDone", "op": "=", "value": 100, "says": "All 100 chats replayed to the end" },
+    { "metric": "errors", "op": "=", "value": 0, "says": "No turn crashed" },
+    { "metric": "spentUsd", "op": "=", "value": 0, "says": "Cost $0" },
+    { "metric": "checkFailures", "op": "=", "value": 0, "says": "The fake model only quotes tool facts, so the checker finds nothing" }
+  ]
+}

@@ -58,6 +58,7 @@ export type AiProvider =
   | 'deepseek'
   | 'moonshot'
   | 'fal'
+  | 'elevenlabs'
   | 'modal'
   | 'gemini'
   | 'runner';

@@ -11,8 +11,9 @@ const CHAIN = [
   '_manychat_inbox.sql', '_manychat_automatic_links.sql', '_manychat_inbox_previews.sql', '_manychat_cloud_collector.sql', '_workspaces_access.sql',
   '_manychat_notifications.sql', '_sales_inventory_access.sql', '_retire_legacy_access.sql', '_level_zero_coverage.sql', '_level_zero_response.sql',
   '_level_zero_next_action.sql', '_level_zero_journey.sql', '_sales_remove_offers_and_payment_followup.sql', '_sales_schedules_service_rules.sql',
-  '_sales_duty_roster.sql', '_assistant_settings.sql', '_whatsapp_line_state.sql', '_assistant_waits_for_line.sql', '_whatsapp_broadcasts_flows.sql', '_assistant_rules.sql', '_assistant_rules_fixes.sql', '_assistant_stop_handover_checks.sql',
+  '_sales_duty_roster.sql', '_assistant_settings.sql', '_whatsapp_line_state.sql', '_assistant_waits_for_line.sql', '_whatsapp_broadcasts_flows.sql', '_transcription_lane.sql', '_assistant_rules.sql', '_assistant_rules_fixes.sql', '_assistant_stop_handover_checks.sql',
   '_assistant_own_turn_client_version.sql', '_assistant_client_meaning_check.sql', '_assistant_context_media_kind.sql', '_assistant_save_where.sql', '_assistant_opt_out_everywhere.sql', '_assistant_cap_handover_ack.sql', '_assistant_pause_per_line.sql',
+  '_wa_agent_settings_simple.sql',
 ];
 
 const FOUNDATION = `
@@ -56,7 +57,7 @@ CREATE TABLE public.files(id uuid PRIMARY KEY, mime_type text, record_id uuid, u
 CREATE TABLE storage.objects(id uuid DEFAULT gen_random_uuid(), bucket_id text, name text, metadata jsonb);
 CREATE TABLE public.wassel_documents(file_id uuid, content_json jsonb);
 CREATE TABLE public.document_templates(id uuid, file_id uuid, model_id uuid, is_active boolean, template_key text);
-CREATE TABLE public.chat_messages(id text PRIMARY KEY, device_id text, chat_wid text, conversation_record_id uuid, flow text, kind text DEFAULT 'text', body text, transcript text,
+CREATE TABLE public.chat_messages(id text PRIMARY KEY, device_id text, chat_wid text, conversation_record_id uuid, flow text, kind text DEFAULT 'text', body text, transcript text, transcript_lang text, transcript_status text,
   media_caption text, date timestamptz DEFAULT now(), created_at timestamptz DEFAULT now(), send_source text, ack text);
 CREATE FUNCTION public.app_company_profile_public() RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT '{"display_name_ar":"شركة الاختبار","display_name_en":"Test Developer"}'::jsonb $$;
 CREATE FUNCTION app_private.record_save(p_model_id uuid, p_id uuid, p_data jsonb, p_created_by uuid DEFAULT NULL, p_expected_version integer DEFAULT NULL)

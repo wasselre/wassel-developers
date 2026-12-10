@@ -1,0 +1,13 @@
+{
+  "id": "rules", "order": 1, "title": "Rules before the AI, on real chats",
+  "about": "Greeting, opt-out, broker and hand-over rules run on every real customer message. No AI.",
+  "script": "scripts/ai-lab/rules-on-real-chats.ts",
+  "reads": ["<export>/chat_messages.csv", "<export>/call_logs.csv"],
+  "writes": ["<rules>/rules-report.json", "<rules>/index-openers.tsv"],
+  "checks": [
+    { "metric": "customer_messages", "op": ">=", "value": 4994, "says": "All 4,994 real customer messages were read" },
+    { "metric": "wrong_stops", "op": "=", "value": 0, "says": "Wrong stops = 0: no real message trips the opt-out rule (it would silence the bot)" },
+    { "metric": "greeting", "op": ">=", "value": 250, "says": "Greeting rule still catches the real greetings (293 on 9 Dec)" },
+    { "metric": "broker", "op": "<=", "value": 20, "level": "warn", "says": "Broker catches stay at or under 20 (more = check for false catches)" }
+  ]
+}

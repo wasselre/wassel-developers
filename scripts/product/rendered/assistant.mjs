@@ -193,12 +193,19 @@ async function checkBasics(page, label, width, expectedMain) {
 
 const main_ = (page) => page.locator('button[data-tone="main"]:visible');
 async function tryText(page, text, wroteToday = false) {
+  // v2 (9 Dec): the try panel is a chat. «محادثة جديدة» starts over; a greeting sent first means it already wrote today.
+  const panel = page.locator('#wa-try');
   const box = page.getByRole('textbox', { name: /رسالة كعميل|Message as a customer/ });
+  const fresh = panel.getByRole('button', { name: /محادثة جديدة|New chat/ });
+  if (await fresh.isEnabled()) await fresh.click();
+  if (wroteToday) { await box.fill('السلام عليكم'); await panel.getByRole('button', { name: /^(إرسال|Send)$/ }).click(); }
   await box.fill(text);
-  const tick = page.getByRole('checkbox', { name: /كتب المساعد في هذه المحادثة اليوم|already wrote in this chat today/ });
-  if ((await tick.isChecked()) !== wroteToday) await tick.setChecked(wroteToday);
   return page.locator('.wa-try__result[data-rule]').getAttribute('data-rule');
 }
+/** v2: the top of the screen is the head row (status chips, help, emergency stop) and the notes line under it. */
+const topText = async (page) => (await page.locator('header.wa-assistant__head, .wa-assistant__notes').allTextContents()).join(' ');
+/** v2: opens the folded word lists in the rules card. */
+const openRuleWords = (rules) => rules.getByRole('button', { name: 'الكلمات والجمل الثابتة (اختياري)' }).click();
 const saves = (page) => page.evaluate(() => window.__assistantPreviewSaves);
 
 /** UI-S4-1: inside the app's frame the save bar stays on screen while the page scrolls, and the try panel stays beside the cards. */
@@ -220,22 +227,31 @@ async function checkSticky(page, width, label) {
 async function checkScreen(page, origin, width, lang) {
   const label = `assistant-${width}-${lang}`;
   await open(page, origin, width, lang === 'en' ? '?lang=en' : '');
-  await page.locator('#wa-how').waitFor({ state: 'visible' });
+  // The simpler v2 screen (9 Dec, commit 542d462c): compact setting cards in the order a manager decides them;
+  // the old explanation card (#wa-how) is gone, its help lives in each card's help button.
+  await page.locator('#wa-when').waitFor({ state: 'visible' });
   if (!await page.locator('[data-frame="app"] .main-content main .wa-assistant').count()) throw new Error(`${label}: the screen is not inside the app frame`);
   console.log(`ok ${label}: ${await checkBasics(page, label, width, 1)}`);
-  const ids = await page.locator('.wa-assistant__cards > .wa-card').evaluateAll((cards) => cards.map((c) => c.id));
-  const order = ['wa-how', 'wa-when', 'wa-knows', 'wa-rules', 'wa-talks', 'wa-handover', 'wa-followups'];
-  if (ids.slice(0, order.length).join() !== order.join()) throw new Error(`${label}: the steps are out of order: ${ids.join(', ')}`);
-  const steps = await page.locator('#wa-how ol.wa-steps > li').count();
-  if (steps !== 6) throw new Error(`${label}: the explanation has ${steps} numbered steps, not the six cards`);
+  const ids = await page.locator('.wa-assistant__cards .wa-card[id]').evaluateAll((cards) => cards.map((c) => c.id));
+  const order = ['wa-when', 'wa-handover', 'wa-followups', 'wa-rules', 'wa-talks', 'wa-asks', 'wa-knows'];
+  if (ids.slice(0, order.length).join() !== order.join()) throw new Error(`${label}: the cards are out of order: ${ids.join(', ')}`);
   if (await page.locator('.wa-assistant h1').count()) throw new Error(`${label}: the screen repeats the tab's title as its own h1`);
-  const text = await page.locator('#wa-how').textContent();
-  if (!/Claude Opus 5\.5/.test(text) || !(lang === 'ar' ? /آخر 40 رسالة/ : /last 40 messages/).test(text)) throw new Error(`${label}: the AI step does not show the model and 40 messages`);
-  if (await page.locator('#wa-how input, #wa-how button').count()) throw new Error(`${label}: the AI step can be edited`);
+  if (await page.locator('#wa-how').count()) throw new Error(`${label}: the old explanation card is back`);
+  // The fixed AI step (model, 40 messages) now lives in the help button of the top row: shown there, never editable.
+  await page.locator('header.wa-assistant__head').getByRole('button', { name: lang === 'ar' ? 'شرح كيف يعمل المساعد' : 'About How the assistant works' }).click();
+  const help = page.getByRole('dialog');
+  await help.waitFor({ state: 'visible' });
+  const helpText = await help.textContent();
+  if (!/Claude Opus 5\.5/.test(helpText) || !(lang === 'ar' ? /آخر 40 رسالة/ : /last 40 messages/).test(helpText)) throw new Error(`${label}: the help does not show the model and 40 messages`);
+  if (await help.locator('input, textarea, select').count()) throw new Error(`${label}: the AI step can be edited`);
+  await page.keyboard.press('Escape');
+  await help.waitFor({ state: 'hidden' });
   if (await page.getByText(/اكتب كلمة أو عبارة أولاً|Type a word or phrase first/).count()) throw new Error(`${label}: the empty-word reason shows before anyone pressed «إضافة»`);
-  if (!await page.locator('.wa-assistant__top .wa-stop').count()) throw new Error(`${label}: the emergency stop is not at the top`);
   const aside = await page.locator('.wa-assistant__aside').boundingBox();
   const cards = await page.locator('.wa-assistant__cards').boundingBox();
+  // v2: the emergency stop is a button in the screen's top row (header.wa-assistant__head), above the figures and cards.
+  const stopBox = await page.locator('header.wa-assistant__head').getByRole('button', { name: /^(إيقاف طارئ|Emergency stop)$/ }).boundingBox();
+  if (!stopBox || stopBox.y > cards.y) throw new Error(`${label}: the emergency stop is not at the top`);
   if (isPhone(width)) { if (aside.y < cards.y + cards.height - 1) throw new Error(`${label}: the try panel is not under the cards on a phone`); }
   else if (aside.y > cards.y + 200 || (lang === 'ar' ? aside.x > cards.x : aside.x < cards.x)) throw new Error(`${label}: the try panel is not beside the cards on a computer`);
   const reason = await page.locator('.wa-save').textContent();
@@ -257,12 +273,14 @@ async function checkTry(page, origin, width) {
     ['السلام عليكم', 'greeting'], ['كم السعر؟', 'model'], ['هل البنك بيوافق على تمويلي؟', 'handover'], ['تفسير العقد قانونيا', 'refused']];
   for (const [text, rule] of cases) { const got = await tryText(page, text); if (got !== rule) throw new Error(`${label}: «${text}» fired ${got}, expected ${rule}`); }
   const chip = await page.locator('.wa-try__result .standard-status-chip').textContent();
-  if (!/^الخطوة 3 · /.test(chip.trim())) throw new Error(`${label}: the rule chip does not name its card («${chip}»)`);
+  if (!/^موضوع يعتذر عنه/.test(chip.trim()) || /الخطوة/.test(chip)) throw new Error(`${label}: the rule chip does not name its rule plainly («${chip}»)`);
   if (await tryText(page, 'السلام عليكم', true) !== 'greeting_again') throw new Error(`${label}: a greeting later the same day is answered again`);
   await tryText(page, 'السلام عليكم');
   const rules = page.locator('#wa-rules');
   // UI-S4-5, BW-1: «إضافة» on an empty box says why; a short word is refused with the reason.
-  const box = rules.getByRole('textbox', { name: 'أضف كلمة توقف الرسائل' });
+  // v2: the word lists sit folded under «الكلمات والجمل الثابتة (اختياري)»; the extra stop words are the first list.
+  await openRuleWords(rules);
+  const box = rules.locator('.wa-words').filter({ hasText: 'كلمات إيقاف إضافية' }).getByRole('textbox', { name: 'أضف كلمة' });
   const add = box.locator('xpath=ancestor::form[1]').getByRole('button', { name: 'إضافة' });
   await add.click();
   if (!await rules.getByText('اكتب كلمة أو عبارة أولاً.').count()) throw new Error(`${label}: «إضافة» on an empty box does not say why`);
@@ -307,14 +325,15 @@ async function checkAccess(page, origin, width) {
   const label = `assistant-view-${width}`;
   if (await page.locator('.wa-save').count()) throw new Error(`${label}: a role that only sees can save`);
   if (await page.locator('#wa-when [role="radio"]:not([disabled])').count()) throw new Error(`${label}: a role that only sees can change the mode`);
-  if (!(await page.locator('.wa-assistant__top').textContent()).includes('للاطلاع فقط')) throw new Error(`${label}: no view-only line at the top`);
-  if ((await page.locator('.wa-assistant__top').textContent()).includes('الحفظ لا يرسل شيئاً')) throw new Error(`${label}: a view-only role is told about saving`);
+  if (!(await topText(page)).includes('للاطلاع فقط')) throw new Error(`${label}: no view-only line at the top`);
+  if ((await topText(page)).includes('الحفظ لا يرسل شيئاً')) throw new Error(`${label}: a view-only role is told about saving`);
   console.log(`ok ${label}: ${await checkBasics(page, label, width, 0)}`);
   await open(page, origin, width, '?access=manage');
   const rules = page.locator('#wa-rules');
+  await openRuleWords(rules);
   if (!(await rules.textContent()).includes('يحتاج صلاحية خاصة به')) throw new Error('assistant-manage: the rules do not say they need their own permission');
   if (await rules.getByRole('button', { name: 'إضافة' }).first().isEnabled()) throw new Error('assistant-manage: rules can be edited without assistant.rules');
-  if (await page.getByRole('button', { name: 'إيقاف المساعد الآن' }).isEnabled()) throw new Error('assistant-manage: the emergency stop works without assistant.stop');
+  if (await page.getByRole('button', { name: 'إيقاف طارئ' }).isEnabled()) throw new Error('assistant-manage: the emergency stop works without assistant.stop');
   console.log(`ok assistant-manage-${width}: the rules and the stop wait for their own permissions`);
 }
 
@@ -343,21 +362,24 @@ async function checkFailure(page, origin, width) {
 
 async function checkStop(page, origin, width) {
   await open(page, origin, width);
-  await page.getByRole('button', { name: 'إيقاف المساعد الآن' }).click();
+  await page.getByRole('button', { name: 'إيقاف طارئ' }).click();
   await page.getByRole('button', { name: 'إعادة تشغيل المساعد' }).waitFor({ state: 'visible' });
-  const top = await page.locator('.wa-assistant__top').textContent();
+  const top = await topText(page);
   if (!top.includes('الإيقاف الطارئ مفعّل') || !top.includes('أوقفنا المساعد. ألغينا ردّين مجهزين')) throw new Error('assistant-stop: the top does not say what the stop did');
   console.log(`ok assistant-stop-${width}: ${await checkBasics(page, `assistant-stop-${width}`, width, 1)}`);
   await open(page, origin, width, '?stopped=1&late=2');
-  if (!await page.getByRole('button', { name: 'إعادة التشغيل وإرسال متابعتين متأخرتين' }).count() || !await page.getByRole('button', { name: 'إعادة التشغيل دون المتأخرة' }).count()) throw new Error('assistant-restart: late follow-ups are not asked about');
-  if (!(await page.locator('.wa-assistant__top').textContent()).includes('كتب عميل واحد أثناء الإيقاف')) throw new Error('assistant-restart: who wrote meanwhile is not said');
+  // v2: both ways to start again sit in one «إعادة التشغيل» menu in the top row.
+  await page.locator('header.wa-assistant__head').getByRole('button', { name: 'إعادة التشغيل' }).click();
+  if (!await page.getByRole('menuitem', { name: 'تشغيل وإرسال متابعتين متأخرتين' }).count() || !await page.getByRole('menuitem', { name: 'تشغيل دون المتأخرة' }).count()) throw new Error('assistant-restart: late follow-ups are not asked about');
+  await page.keyboard.press('Escape');
+  if (!(await topText(page)).includes('كتب عميل واحد أثناء الإيقاف')) throw new Error('assistant-restart: who wrote meanwhile is not said');
   console.log(`ok assistant-restart-${width}: ${await checkBasics(page, `assistant-restart-${width}`, width, 1)}`);
   await open(page, origin, width, '?stopfail=1');
-  await page.getByRole('button', { name: 'إيقاف المساعد الآن' }).click();
-  await page.locator('.wa-stop [role="alert"]').filter({ hasText: 'لم يتم' }).waitFor({ state: 'visible' });
-  console.log(`ok assistant-stopfail-${width}: a failed stop says so under the stop button`);
+  await page.getByRole('button', { name: 'إيقاف طارئ' }).click();
+  await page.locator('.wa-assistant__notes [role="alert"]').filter({ hasText: 'لم يتم' }).waitFor({ state: 'visible' });
+  console.log(`ok assistant-stopfail-${width}: a failed stop says so in the line under the top row`);
   await open(page, origin, width, '?projects=none&feed=1');
-  await page.locator('#wa-knows .standard-state').waitFor({ state: 'visible' });
+  await page.locator('#wa-knows .standard-empty-line').waitFor({ state: 'visible' });
   console.log(`ok assistant-empty-${width}: ${await checkBasics(page, `assistant-empty-${width}`, width, 1)}`);
 }
 

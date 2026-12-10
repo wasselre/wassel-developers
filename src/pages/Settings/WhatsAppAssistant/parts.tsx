@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react';
 import { Button, IconButton } from '@/components/ui/standard/Button';
 import { TextField } from '@/components/ui/standard/Field';
 import { icons } from '@/components/ui/standard/icons';
+import { HelpButton } from '@/components/ui/standard/HelpButton';
 import { cleanWords, MAX_RULE_WORDS, phraseOk } from '@/lib/whatsappAgent/rules';
 
 export type T = (en: string, ar: string) => string;
@@ -76,4 +77,32 @@ export function NumberField({ t, label, value, min, max, onChange, disabled, hin
     error={left && out ? t(`Write a whole number from ${min} to ${max}.`, `اكتب رقماً صحيحاً من ${min} إلى ${max}.`) : undefined}
     onBlur={() => setLeft(true)}
     onChange={(v) => { const digits = v.replace(/[^\d]/g, '').slice(0, 9); setText(digits); if (digits) onChange(Number(digits)); }} />;
+}
+
+/**
+ * v2 (9 Dec 2026, owner review): a compact settings card (P13.K5): a title, its explanation behind ⓘ (P13.S7.1),
+ * then one row per setting.
+ */
+export function SettingsCard({ id, title, help, children }: { id: string; title: string; help?: ReactNode; children: ReactNode }) {
+  return <section className="wa-card wa-card--compact" aria-labelledby={`${id}-title`} id={id}>
+    <div className="wa-card__head"><h2 id={`${id}-title`}>{title}</h2>{help && <HelpButton topic={title}>{help}</HelpButton>}</div>
+    {children}
+  </section>;
+}
+
+/** One setting on one row: its name (and a few words under it), then its control (P13.K5, L7.2). */
+export function SettingRow({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  return <div className="wa-setting">
+    <div className="wa-setting__text"><span className="wa-setting__label">{label}</span>{hint && <span className="wa-note">{hint}</span>}</div>
+    <div className="wa-setting__control">{children}</div>
+  </div>;
+}
+
+/** Details that stay on the page but folded (P13.S8.1): a quiet button that opens them in place. */
+export function More({ label, openLabel, children }: { label: string; openLabel: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return <div className="wa-more">
+    <Button tone="quiet" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? openLabel : label}</Button>
+    {open && <div className="wa-more__body">{children}</div>}
+  </div>;
 }

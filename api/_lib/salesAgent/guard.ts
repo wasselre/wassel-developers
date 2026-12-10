@@ -61,6 +61,8 @@ export function numbersInText(text: string): number[] {
  */
 export function groundedNumbers(sources: unknown[]): Set<number> {
   const out = new Set<number>();
+  const raw = new Set<number>();
+  const pct = new Set<number>();
   const add = (n: number) => {
     if (!Number.isFinite(n)) return;
     const r = (x: number, d: number) => Math.round(x * 10 ** d) / 10 ** d;
@@ -79,13 +81,25 @@ export function groundedNumbers(sources: unknown[]): Set<number> {
   };
   const walk = (v: unknown): void => {
     if (v === null || v === undefined) return;
-    if (typeof v === 'number') { add(v); return; }
+    if (typeof v === 'number') { add(v); raw.add(v); return; }
     // A spoken amount in a source («ميزانيتي مليون و900») grounds the whole value too.
-    if (typeof v === 'string') { for (const n of numbersInText(v)) add(n); for (const a of spokenAmounts(v)) add(a.value); return; }
+    if (typeof v === 'string') {
+      for (const n of numbersInText(v)) { add(n); raw.add(n); }
+      for (const a of spokenAmounts(v)) { add(a.value); raw.add(a.value); }
+      for (const m of foldDigits(v).matchAll(/(\d+(?:\.\d+)?)\s*[%٪]/g)) pct.add(Number(m[1]));
+      return;
+    }
     if (Array.isArray(v)) { for (const x of v) walk(x); return; }
     if (typeof v === 'object') { for (const x of Object.values(v as Record<string, unknown>)) walk(x); }
   };
   for (const s of sources) walk(s);
+  // Simple sums a salesperson makes from those numbers: a percentage of a listed amount
+  // («10% of 740,000» = 74,000) and the gap between two listed amounts («90,000 above your
+  // budget»). Only from grounded values, so an invented number still fails.
+  const amounts = [...raw].filter((n) => n >= 10_000).slice(0, 200);
+  const percents = [...pct].filter((p) => p > 0 && p <= 100);
+  for (const a of amounts) for (const p of percents) add((a * p) / 100);
+  for (const a of amounts) for (const b of amounts) if (a > b) add(a - b);
   return out;
 }
 
@@ -108,7 +122,19 @@ export function claimsPlaceDistance(text: string): boolean {
   return text.split(/[\n.،,؟?!]/).some((part) => PLACE_WORD.test(part) && NEAR_WORD.test(part));
 }
 
-export function checkReply(text: string, opts: { lang: 'ar' | 'en'; grounded: Set<number>; distancesMeasured?: boolean; allowFormal?: boolean }): GuardVerdict {
+const LINK = /(?:https?:\/\/|www\.)[^\s<>"'،]+/gi;
+/**
+ * Question marks the customer reads as questions: not inside a link («?q=»), and not inside quoted words
+ * («…», "…", “…»), such as a project name or the customer's own question repeated back (replay rerun, 9 Dec).
+ */
+export function questionMarks(text: string): number {
+  const bare = text.replace(LINK, ' ').replace(/«[^»\n]*»|“[^”\n]*”|"[^"\n]*"/g, ' ');
+  return (bare.match(/[؟?]/g) ?? []).length;
+}
+/** A link as written, without punctuation the sentence put after it. */
+const cleanLink = (l: string) => l.replace(/[.,;:!?؟)\]]+$/, '');
+
+export function checkReply(text: string, opts: { lang: 'ar' | 'en'; grounded: Set<number>; distancesMeasured?: boolean; allowFormal?: boolean; allowedLinks?: string[] }): GuardVerdict {
   const problems: string[] = [];
   const t = text.trim();
   if (!t) return { ok: false, problems: ['empty message'] };
@@ -118,17 +144,23 @@ export function checkReply(text: string, opts: { lang: 'ar' | 'en'; grounded: Se
   if (lines.length > MAX_LINES) problems.push(`too many lines: ${lines.length} (max ${MAX_LINES})`);
   if (lines.some((l) => /^([-•*▪️●]|\d+[.)-])\s/.test(foldDigits(l)))) problems.push('no bullet or numbered lists — say options in one sentence');
   if (/\*\*|^#{1,6}\s|__/m.test(t)) problems.push('no bold/markdown/headings');
-  if (/https?:\/\/|www\./i.test(t)) problems.push('no links — the project card carries the link');
-  const questions = (t.match(/[؟?]/g) ?? []).length;
+  // v2: a link is allowed only when it is exactly one the tools returned this turn (the project's map link).
+  const links = (t.match(LINK) ?? []).map(cleanLink);
+  const allowed = new Set((opts.allowedLinks ?? []).map(cleanLink));
+  if (links.some((l) => !allowed.has(l))) problems.push(allowed.size ? 'only the exact link from project_location may be sent' : 'no links — the project card carries the link');
+  // A link's own digits (coordinates) are not quoted numbers.
+  const unlinked = links.length ? t.replace(LINK, ' ') : t;
+  const questions = questionMarks(unlinked);
   if (questions > MAX_QUESTIONS) problems.push(`too many questions: ${questions} (ask one)`);
   if (!opts.allowFormal) for (const w of FUSHA_TELLS) if (t.includes(w.trim())) problems.push(`formal Arabic «${w.trim()}» — reps never write it`);
 
   const arabic = /[؀-ۿ]/.test(t);
-  const latinWords = (t.match(/[A-Za-z]{3,}/g) ?? []).length;
+  const latinWords = (unlinked.match(/[A-Za-z]{3,}/g) ?? []).length;
   if (opts.lang === 'ar' && !arabic) problems.push('the customer writes Arabic — reply in Arabic');
   // A planning note leaking above the message («Area known (east) → ask.») —
   // live dry run 2026-09-29. An Arabic reply has no English sentence in it.
-  if (opts.lang === 'ar' && lines.some((l) => (l.match(/[A-Za-z]{2,}/g) ?? []).length >= 3 || /→|=>/.test(l))) {
+  const textLines = unlinked.split(/\n/).map((l) => l.trim()).filter(Boolean);
+  if (opts.lang === 'ar' && textLines.some((l) => (l.match(/[A-Za-z]{2,}/g) ?? []).length >= 3 || /→|=>/.test(l))) {
     problems.push('the message contains notes or English sentences — write only the Arabic message itself');
   }
   if (opts.lang === 'en' && arabic && latinWords < 2) problems.push('the customer writes English — reply in English');
@@ -136,7 +168,7 @@ export function checkReply(text: string, opts: { lang: 'ar' | 'en'; grounded: Se
   if (opts.distancesMeasured === false && claimsPlaceDistance(t)) {
     problems.push('you said how near a place is (a metro station, mall, road…) but no search measured it — search with near first, or say you will check; never guess a distance');
   }
-  const ungrounded = numbersInText(t).filter((n) => !isGrounded(n, opts.grounded));
+  const ungrounded = numbersInText(unlinked).filter((n) => !isGrounded(n, opts.grounded));
   if (ungrounded.length) {
     problems.push(`numbers not found in the tool results or the customer's words: ${[...new Set(ungrounded)].join(', ')} — only quote numbers the tools returned`);
   }

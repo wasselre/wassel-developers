@@ -195,6 +195,7 @@ describe('the documents the checks read', () => {
     { file: 'api/_lib/site/owners.ts', text: 'class="docs"', why: 'a CSS class' },
     { file: 'api/_lib/site/sections.ts', text: 'class="docs"', why: 'a CSS class' },
     { file: 'scripts/ai-evals/report.mjs', text: 'owner-report-', why: 'writes a report in its output folder' },
+    { file: 'scripts/ai-lab/gold-questions.mjs', text: "'summary.md'", why: 'writes a summary in its output folder' },
     { file: 'scripts/fleet/geography.mjs', text: 'docs/geography.md', why: 'a message naming the document' },
     { file: 'scripts/fleet/inventory.mjs', text: '<path.md>', why: 'help text' },
     { file: 'scripts/fleet/onboarding.node-test.mjs', text: "'summary.md'", why: 'a file in a temporary folder' },

@@ -1,0 +1,13 @@
+{
+  "id": "replay", "order": 7, "title": "Full replay on 100 real clients (PAID)",
+  "paid": true,
+  "about": "The real agent model answers every real customer turn; every reply is checked against the facts it quotes. Runs only with --paid and --max-usd.",
+  "script": "scripts/ai-lab/replay.mjs --model <model> --max-usd <max-usd>",
+  "reads": ["<chats>/C001.json", "<catalog>/catalog.json"],
+  "writes": ["<replay>/summary.json"],
+  "checks": [
+    { "metric": "stopped", "op": "=", "value": null, "says": "Run was not stopped by the spending cap" },
+    { "metric": "errors", "op": "=", "value": 0, "says": "No turn crashed" },
+    { "metric": "passRate", "op": ">=", "value": 0.95, "level": "warn", "says": "At least 95% of model replies pass the fact check" }
+  ]
+}

@@ -6,13 +6,13 @@
  */
 import { useState } from 'react';
 import { Button } from '@/components/ui/standard/Button';
-import { TextField, Tick } from '@/components/ui/standard/Field';
+import { TextField } from '@/components/ui/standard/Field';
 import { StatusChip } from '@/components/ui/standard/Chips';
 import type { PublicCompanyProfile } from '@/lib/companyProfile/format';
-import type { TryApi, TryResult } from '@/lib/whatsappAgent/client';
+import type { TryApi } from '@/lib/whatsappAgent/client';
 import { HANDOVER_TRIGGERS, REFUSED_TOPICS, replyLanguage, openingLine, type AssistantSettings } from '@/lib/whatsappAgent/settings';
 import { firstPreRule, fixedLine, greetingReply, type AssistantRules, type PreRule } from '@/lib/whatsappAgent/rules';
-import { StepCard, type T } from './parts';
+import { SettingsCard, type T } from './parts';
 
 const languageOf = (text: string): 'ar' | 'en' => (/[ء-ي]/.test(text) ? 'ar' : /[A-Za-z]{2,}/.test(text) ? 'en' : 'ar');
 
@@ -24,70 +24,90 @@ export function describeRule(rule: PreRule, t: T, ar: boolean, settings: Assista
   const lang = replyLanguage(settings.languages, languageOf(text));
   const label = (key: string) => { const row = HANDOVER_TRIGGERS.find((h) => h.key === key); return row ? (ar ? row.label_ar : row.label_en) : key; };
   switch (rule.kind) {
-    case 'opt_out': return done({ title: t('Step 3 · Opt-out', 'الخطوة 3 · طلب إيقاف الرسائل'), detail: t('The assistant stops in this chat and never writes to this customer again, on any line.', 'يتوقف المساعد في المحادثة ولا يراسل هذا العميل مرة أخرى على أي خط.'), reply: null, model: false });
-    case 'media': return done({ title: t('Step 3 · Media nobody has read', 'الخطوة 3 · ملف لم يُقرأ'), detail: t('A person takes over: the assistant never pretends to have heard or seen it.', 'يتولى موظف: المساعد لا يدّعي أنه سمع الملف أو رآه.'), reply: null, model: false });
+    case 'opt_out': return done({ title: t('Opt-out', 'طلب إيقاف الرسائل'), detail: t('The assistant stops in this chat and never writes to this customer again, on any line.', 'يتوقف المساعد في المحادثة ولا يراسل هذا العميل مرة أخرى على أي خط.'), reply: null, model: false });
+    case 'media': return done({ title: t('Media nobody has read', 'ملف لم يُقرأ'), detail: t('A person takes over: the assistant never pretends to have heard or seen it.', 'يتولى موظف: المساعد لا يدّعي أنه سمع الملف أو رآه.'), reply: null, model: false });
     case 'broker': return done({
-      title: t('Step 3 · Outside broker', 'الخطوة 3 · وسيط خارجي'),
+      title: t('Outside broker', 'وسيط خارجي'),
       detail: rule.policy === 'decline' ? t('One polite line, and the assistant stops in this chat.', 'جملة اعتذار واحدة، ويتوقف المساعد في المحادثة.') : t('The team gets the broker, and the assistant stops in this chat.', 'يصل الوسيط إلى الفريق، ويتوقف المساعد في المحادثة.'),
       reply: fixedLine(rules, rule.policy === 'decline' ? 'broker' : 'handover', lang, company, settings), model: false });
-    case 'handover': return done({ title: t(`Step 5 · Hand-over: ${label(rule.trigger)}`, `الخطوة 5 · تحويل لموظف: ${label(rule.trigger)}`), detail: t('A person gets the chat with a sales task, and the assistant stops in it.', 'يستلم موظف المحادثة بمهمة مبيعات، ويتوقف المساعد فيها.'), reply: fixedLine(rules, 'handover', lang, company, settings), model: false });
-    case 'greeting': return done({ title: t('Step 3 · Bare greeting', 'الخطوة 3 · تحية فقط'), detail: t('The fixed greeting, with no AI cost. Once a day.', 'الترحيب الثابت بلا تكلفة ذكاء اصطناعي، مرة في اليوم.'), reply: greetingReply(rules, settings, company, lang, true), model: false });
-    case 'greeting_again': return done({ title: t('Step 3 · Greeting again today', 'الخطوة 3 · تحية ثانية في اليوم نفسه'), detail: t('It already wrote today, so it does not repeat the greeting: the AI carries the chat on.', 'كتب المساعد اليوم من قبل، فلا يكرر الترحيب: يكمل الذكاء الاصطناعي المحادثة.'), reply: null, model: true });
+    case 'handover': return done({ title: t(`Hand-over: ${label(rule.trigger)}`, `تحويل لموظف: ${label(rule.trigger)}`), detail: t('A person gets the chat with a sales task, and the assistant stops in it.', 'يستلم موظف المحادثة بمهمة مبيعات، ويتوقف المساعد فيها.'), reply: fixedLine(rules, 'handover', lang, company, settings), model: false });
+    case 'greeting': return done({ title: t('Bare greeting', 'تحية فقط'), detail: t('The fixed greeting, with no AI cost. Once a day.', 'الترحيب الثابت بلا تكلفة ذكاء اصطناعي، مرة في اليوم.'), reply: greetingReply(rules, settings, company, lang, true), model: false });
+    case 'greeting_again': return done({ title: t('Greeting again today', 'تحية ثانية في اليوم نفسه'), detail: t('It already wrote today, so it does not repeat the greeting: the AI carries the chat on.', 'كتب المساعد اليوم من قبل، فلا يكرر الترحيب: يكمل الذكاء الاصطناعي المحادثة.'), reply: null, model: true });
     case 'refused': return done({
-      title: t('Step 3 · Refused topic', 'الخطوة 3 · موضوع يعتذر عنه'),
+      title: t('Refused topic', 'موضوع يعتذر عنه'),
       detail: t(`Declined in a fixed line (${rule.topics.map((k) => REFUSED_TOPICS.find((x) => x.key === k)?.label_en).join(', ')}); the AI answers the rest, if anything is left.`, `يعتذر بجملة ثابتة (${rule.topics.map((k) => REFUSED_TOPICS.find((x) => x.key === k)?.label_ar).join('، ')})، ويجيب الذكاء الاصطناعي عن البقية إن بقي شيء.`),
       reply: fixedLine(rules, 'refusal', lang, company, settings), model: true });
     default: return done({
-      title: t('Step 4 · No rule: the AI answers', 'الخطوة 4 · لا قاعدة: يجيب الذكاء الاصطناعي'),
+      title: t('No rule: the AI answers', 'لا قاعدة: يجيب الذكاء الاصطناعي'),
       detail: t('No rule before the AI matched, so the AI writes the reply, and the checks run before it is sent.', 'لم تنطبق أي قاعدة، فيكتب الذكاء الاصطناعي الرد، وتمر عليه الفحوص قبل الإرسال.'),
       reply: wroteBefore ? null : openingLine(settings, company, lang, true), model: true });
   }
 }
 
-export function RulesTry({ t, ar, settings, rules, company, canTry, tryRunner, dirty, silent = false }: {
-  t: T; ar: boolean; settings: AssistantSettings; rules: AssistantRules; company: PublicCompanyProfile; canTry: boolean; tryRunner?: TryApi; dirty: boolean;
+type Bubble = { from: 'customer' | 'assistant' | 'ai'; text: string };
+
+/**
+ * v2 (owner review, 9 Dec 2026), as the approved mockup: the model on top, a WhatsApp-style chat (the customer's
+ * messages on one side, the assistant's replies in green on the other), the rule that answered under it, and a
+ * type-and-send row. The chat itself says whether the assistant already wrote today: no tick boxes.
+ */
+export function RulesTry({ t, ar, model, settings, rules, company, canTry, tryRunner, dirty, silent = false }: {
+  t: T; ar: boolean; model?: string; settings: AssistantSettings; rules: AssistantRules; company: PublicCompanyProfile; canTry: boolean; tryRunner?: TryApi; dirty: boolean;
   /** The assistant would not answer now (mode off, stopped, or replies not switched on). */
   silent?: boolean;
 }) {
   const [text, setText] = useState('');
-  const [wroteBeforeTick, setWroteBefore] = useState(false);
-  const [wroteToday, setWroteToday] = useState(false);
-  // Writing today means it has written before.
-  const wroteBefore = wroteBeforeTick || wroteToday;
-  const [full, setFull] = useState<TryResult | null>(null);
+  const [chat, setChat] = useState<Bubble[]>([]);
+  const [last, setLast] = useState<{ kind: string; shown: ReturnType<typeof describeRule> } | null>(null);
   const [fullError, setFullError] = useState('');
+  const wroteToday = chat.some((b) => b.from !== 'customer');
   const typed = text.trim();
-  const rule = typed ? firstPreRule({ text: typed, settings, rules, handsOver: (trigger) => settings.handover.triggers.includes(trigger), greetedToday: wroteToday }) : null;
-  const shown = rule ? describeRule(rule, t, ar, settings, rules, company, typed, wroteBefore) : null;
+  const ruleFor = (msg: string) => firstPreRule({ text: msg, settings, rules, handsOver: (trigger) => settings.handover.triggers.includes(trigger), greetedToday: wroteToday });
+  // While typing, the rule shows at once; after sending, the last message's rule stays.
+  const liveRule = typed ? ruleFor(typed) : null;
+  const live = liveRule ? { kind: liveRule.kind, shown: describeRule(liveRule, t, ar, settings, rules, company, typed, wroteToday) } : last;
+  const send = () => {
+    if (!typed || !liveRule || !live) return;
+    const next: Bubble[] = [...chat, { from: 'customer', text: typed }];
+    if (live.shown.reply) next.push({ from: 'assistant', text: live.shown.reply });
+    if (live.shown.model) next.push({ from: 'ai', text: t('The AI writes the rest of the reply here.', 'يكمل الذكاء الاصطناعي الرد هنا.') });
+    setChat(next); setLast(live); setText(''); setFullError('');
+  };
   const runFull = async () => {
     if (!tryRunner) return;
-    setFull(null); setFullError('');
-    try { setFull(await tryRunner.run([{ role: 'customer', text: typed }])); }
-    catch { setFullError(t('The full try did not finish. Nothing was sent. Try again.', 'لم تكتمل التجربة الكاملة، ولم يُرسل شيء. حاول مرة أخرى.')); throw new Error('try_failed'); }
+    setFullError('');
+    const said = chat.filter((b) => b.from === 'customer').map((b) => ({ role: 'customer' as const, text: b.text }));
+    try {
+      const full = await tryRunner.run(said);
+      const lines = full.model_off ? [t('This needs the AI, which is not connected for this company yet.', 'هذه تحتاج الذكاء الاصطناعي، وهو غير موصول لهذه الشركة بعد.')]
+        : [full.opening, full.reply].filter((x): x is string => !!x);
+      setChat((c) => [...c.filter((b) => b.from !== 'ai'), ...(lines.length ? lines : [t('The assistant would send nothing.', 'لن يرسل المساعد شيئاً.')]).map((line) => ({ from: 'assistant' as const, text: line }))]);
+    } catch { setFullError(t('The full try did not finish. Nothing was sent. Try again.', 'لم تكتمل التجربة الكاملة، ولم يُرسل شيء. حاول مرة أخرى.')); throw new Error('try_failed'); }
   };
-  const fullReason = !typed ? t('Type a message first.', 'اكتب رسالة أولاً.') : dirty ? t('Save first: the full try uses the saved settings.', 'احفظ أولاً: التجربة الكاملة تستخدم الإعدادات المحفوظة.') : undefined;
-  return <StepCard id="wa-try" title={t('Try it', 'جرّبه')} hint={t('Type as a customer. It shows which rule fires, with the settings on screen, saved or not. It calls no AI and sends nothing.', 'اكتب كأنك عميل لترى أي قاعدة تنطبق بالإعدادات المعروضة، محفوظة أو لا. لا يستدعي الذكاء الاصطناعي ولا يرسل شيئاً.')}>
-    <TextField label={t('Message as a customer', 'رسالة كعميل')} value={text} maxLength={2000} textarea rows={2} onChange={(v) => { setText(v); setFull(null); setFullError(''); }} />
-    <Tick label={t('The assistant has written in this chat before', 'كتب المساعد في هذه المحادثة من قبل')} checked={wroteBefore} disabled={wroteToday} onChange={setWroteBefore} />
-    <Tick label={t('The assistant already wrote in this chat today', 'كتب المساعد في هذه المحادثة اليوم')} checked={wroteToday} onChange={setWroteToday} />
-    <div aria-live="polite">
-      {shown ? <div className="wa-try__result" data-rule={rule?.kind}>
-        {silent && <p className="wa-problem">{t('The assistant is not answering now, so it would not reply. If it were on:', 'المساعد متوقف الآن فلن يرد. لو كان يعمل:')}</p>}
-        <StatusChip tone={shown.model ? 'quiet' : 'sand'}>{shown.title}</StatusChip>
-        {shown.word && <p className="wa-note">{t(`Matched your word «${shown.word}».`, `طابقت كلمتك «${shown.word}».`)}</p>}
-        <p>{shown.detail}</p>
-        {shown.reply && <><p className="wa-note">{t('It would send first:', 'سيرسل أولاً:')}</p><p className="wa-try__reply" dir="auto">{shown.reply}</p></>}
-        <p className="wa-note">{shown.model ? t('The AI is needed for the rest of this message.', 'يحتاج باقي الرسالة إلى الذكاء الاصطناعي.') : t('Decided by the rules: no AI cost.', 'حسمتها القواعد: بلا تكلفة ذكاء اصطناعي.')}</p>
-      </div> : <p className="wa-note">{t('The rule that fires appears here as you type.', 'تظهر هنا القاعدة التي تنطبق وأنت تكتب.')}</p>}
+  const fullReason = !chat.length ? t('Send a message first.', 'أرسل رسالة أولاً.') : dirty ? t('Save first: the full reply uses the saved settings.', 'احفظ أولاً: الرد الكامل يستخدم الإعدادات المحفوظة.') : undefined;
+  return <SettingsCard id="wa-try" title={t('Try it', 'جرّبه')} help={<p>{t('Write as a customer. You see the reply and the rule that answered, with the settings on screen, saved or not. Nothing is sent to anyone.', 'اكتب كأنك عميل لترى الرد والقاعدة التي ردت، بالإعدادات المعروضة محفوظة أو لا. لا يُرسل شيء لأحد.')}</p>}>
+    {model && <div className="wa-try__model"><span className="wa-try__dot" aria-hidden="true" /><span><strong dir="ltr">{model}</strong><span className="wa-note">{t('The model in use · sends nothing here', 'النموذج المستخدم · لا يرسل شيئاً هنا')}</span></span></div>}
+    <div className="wa-try__chat" role="log" aria-label={t('Test chat', 'محادثة التجربة')}>
+      {!chat.length && <p className="wa-try__empty">{t('Write a message below, as a customer would.', 'اكتب رسالة بالأسفل كما يكتبها العميل.')}</p>}
+      {chat.map((b, i) => <p key={i} dir="auto" className={`wa-try__bubble wa-try__bubble--${b.from === 'customer' ? 'in' : 'out'}${b.from === 'ai' ? ' wa-try__bubble--ai' : ''}`}>{b.text}</p>)}
     </div>
-    {canTry && tryRunner && <div className="wa-row">
-      <Button tone="secondary" disabledReason={fullReason} onClick={runFull}>{t('Try the full reply', 'تجربة الرد الكامل')}</Button>
-      {full && <div className="wa-try__result">
-        {full.model_off ? <p>{t('This message needs the AI, which is not connected for this company yet.', 'هذه الرسالة تحتاج الذكاء الاصطناعي، وهو غير موصول لهذه الشركة بعد.')}</p>
-          : [full.opening, full.reply].filter(Boolean).map((line, i) => <p key={i} className="wa-try__reply" dir="auto">{line}</p>)}
-        {!full.model_off && !full.reply && !full.opening && <p>{t('The assistant would send nothing.', 'لن يرسل المساعد شيئاً.')}</p>}
+    <div aria-live="polite">
+      {live && <div className="wa-try__result" data-rule={live.kind}>
+        {silent && <p className="wa-problem">{t('The assistant is not answering now, so it would not reply. If it were on:', 'المساعد متوقف الآن فلن يرد. لو كان يعمل:')}</p>}
+        <div className="wa-try__fired"><span className="wa-note">{t('Rule:', 'القاعدة:')}</span><StatusChip tone={live.shown.model ? 'quiet' : 'sand'}>{live.shown.title}</StatusChip>
+          <span className="wa-note">{live.shown.model ? t('needs the AI', 'يحتاج الذكاء الاصطناعي') : t('no AI cost', 'بلا تكلفة ذكاء اصطناعي')}</span></div>
+        {live.shown.word && <p className="wa-note">{t(`Matched your word «${live.shown.word}».`, `طابقت كلمتك «${live.shown.word}».`)}</p>}
+        <p className="wa-note">{live.shown.detail}</p>
       </div>}
-      {fullError && <p role="alert" className="wa-problem">{fullError}</p>}
-    </div>}
-  </StepCard>;
+    </div>
+    <form className="wa-try__input" onSubmit={(e) => { e.preventDefault(); send(); }}>
+      <TextField label={t('Message as a customer', 'رسالة كعميل')} value={text} maxLength={2000} onChange={setText} />
+      <Button type="submit" tone="secondary">{t('Send', 'إرسال')}</Button>
+    </form>
+    <div className="wa-try__actions">
+      {canTry && tryRunner && <Button tone="secondary" disabledReason={fullReason} onClick={runFull}>{t('Full reply from the AI', 'الرد الكامل من الذكاء الاصطناعي')}</Button>}
+      <Button tone="quiet" disabledReason={chat.length || text ? undefined : t('The chat is already empty.', 'المحادثة فارغة.')} onClick={() => { setChat([]); setLast(null); setText(''); setFullError(''); }}>{t('New chat', 'محادثة جديدة')}</Button>
+    </div>
+    {fullError && <p role="alert" className="wa-problem">{fullError}</p>}
+  </SettingsCard>;
 }

@@ -8,7 +8,7 @@ import { randomBytes } from 'node:crypto';
 import { literal } from './registry.mjs';
 import { hostedOrigin } from './supabase.mjs';
 
-export const SHARED_KEY_NAMES = ['APP_ANTHROPIC_API_KEY', 'ANTHROPIC_API_KEY', 'FAL_KEY'];
+export const SHARED_KEY_NAMES = ['APP_ANTHROPIC_API_KEY', 'ANTHROPIC_API_KEY', 'FAL_KEY', 'ELEVENLABS_API_KEY'];
 export const DEFAULT_WORKER_TEMPLATE = 'infra/ai-worker/fly.toml';
 export const WORKER_DOCKERFILE = 'infra/ai-worker/Dockerfile';
 
@@ -19,7 +19,7 @@ export const WORKER_DOCKERFILE = 'infra/ai-worker/Dockerfile';
 const ANTHROPIC_NAMES = Object.freeze(['APP_ANTHROPIC_API_KEY', 'ANTHROPIC_API_KEY']);
 export const WORKER_LANES = Object.freeze([
   { key: 'fileAi', feature: 'file_tagging', config: 'file-ai.json', providerKeys: [ANTHROPIC_NAMES, ['FAL_KEY']] },
-  { key: 'transcription', feature: 'transcription', config: 'transcription.json', providerKeys: [['FAL_KEY']] },
+  { key: 'transcription', feature: 'transcription', config: 'transcription.json', providerKeys: [['ELEVENLABS_API_KEY']] },
   { key: 'studioDesigner', feature: 'image_design', config: 'studio-designer.json', providerKeys: [ANTHROPIC_NAMES] },
   { key: 'brochures', feature: 'brochure_design', config: 'studio-brochures.json', providerKeys: [ANTHROPIC_NAMES] },
   { key: 'writerBackup', feature: 'studio_writer', config: 'studio-writer.json', providerKeys: [ANTHROPIC_NAMES] },

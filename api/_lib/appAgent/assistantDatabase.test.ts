@@ -3,7 +3,7 @@
  * Every assertion here is about the one check all send paths share, so a setting that
  * stopped binding fails here, whichever path it stopped binding on.
  */
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { PGlite } from '@electric-sql/pglite';
 // @ts-expect-error A plain script helper, shared with no build.
 import { bootAssistantDatabase, PEOPLE, uuid } from '../../../scripts/lib/assistant-database.mjs';
@@ -642,5 +642,159 @@ describe('Try it', () => {
     const id = await as(PEOPLE.manager, () => call('app_wa_agent_try_start', messages));
     await q(`update app_wa_agent_trials set created_at=now()-interval '5 minutes' where id=$1`, [id]);
     expect(await as(PEOPLE.manager, () => call('app_wa_agent_try_get', id))).toMatchObject({ status: 'failed', error: 'timed_out' });
+  });
+});
+
+describe('appointments (v2, 9 Dec)', () => {
+  beforeAll(async () => {
+    for (const suffix of ['_wa_agent_memory.sql', '_wa_agent_appointments.sql']) {
+      const { readdirSync, readFileSync } = await import('node:fs');
+      const name = readdirSync('./supabase/migrations/').find((n) => n.endsWith(suffix))!;
+      await db.exec(readFileSync('./supabase/migrations/' + name, 'utf8'));
+    }
+  }, 60_000);
+  const reminder = async (client: string, appointment: string, at: string) => q(`insert into app_customer_outbox(workspace_id,kind,channel,company_number,customer_phone,template,payload,dedupe_key,client_id,source_id,scheduled_for)
+    values($1,'appointment_reminder','whatsapp','+966500000000','+966500000001','appointment_reminder',$2,$3,$4,$5,now()-interval '1 minute')`,
+    [await SALES(), JSON.stringify({ appointment_id: appointment, appointment_date: at, reminder: 'day_whatsapp', message_ar: 'تذكير بموعدك في {{project}} الساعة {{time}}', message_en: 'Reminder: {{project}} at {{time}}' }), `t:${crypto.randomUUID()}`, client, appointment]);
+  const tick = () => service(() => call('app_wa_agent_followup_tick')) as Promise<{ queued: number; waiting: number; ended: number }>;
+
+  it('accepts the two new switches as booleans only', async () => {
+    await expect(q(`select app_private.wa_agent_settings_check(config||$1::jsonb) from app_wa_agent_policy`, [JSON.stringify({ followups: { enabled: false, gaps_days: [1], appointment_reminders: true, after_visit: false } })])).resolves.toBeTruthy();
+    await expect(q(`select app_private.wa_agent_settings_check(config||$1::jsonb) from app_wa_agent_policy`, [JSON.stringify({ followups: { enabled: false, gaps_days: [1], after_visit: 'yes' } })])).rejects.toThrow(/Invalid follow-up settings/);
+  });
+
+  it('shows the customer open appointments in the turn context, soonest first', async () => {
+    const c = await customer({ owner: PEOPLE.agent });
+    const later = new Date(Date.now() + 3 * 86400_000).toISOString(), sooner = new Date(Date.now() + 86400_000).toISOString();
+    await insert('appointments', { client_id: c.client, project_id: uuid(100), appointment_date: later, appointment_status: 'scheduled' });
+    await insert('appointments', { client_id: c.client, project_id: uuid(100), appointment_date: sooner, appointment_status: 'confirmed' });
+    await insert('appointments', { client_id: c.client, project_id: uuid(100), appointment_date: later, appointment_status: 'cancelled' });
+    const list = await scalar<Array<{ at: string; status: string; project: string }>>('select app_private.wa_agent_appointments($1)', [c.client]);
+    expect(list.map((a) => a.status)).toEqual(['confirmed', 'scheduled']);
+    expect(list[0]!.project).toBe('Synthetic Project');
+  });
+
+  it('sends a due reminder with the project and time filled in, and cancels one whose appointment moved', async () => {
+    const c = await customer({ owner: PEOPLE.agent });
+    await turn(c);
+    const at = new Date(Date.now() + 86400_000);
+    at.setUTCSeconds(0, 0);
+    const keep = await insert('appointments', { client_id: c.client, project_id: uuid(100), appointment_date: at.toISOString(), appointment_status: 'scheduled' });
+    const moved = await insert('appointments', { client_id: c.client, project_id: uuid(100), appointment_date: new Date(at.getTime() + 7200_000).toISOString(), appointment_status: 'rescheduled' });
+    await reminder(c.client, keep, at.toISOString());
+    await reminder(c.client, moved, at.toISOString());
+    await policy({ followups: { enabled: false, gaps_days: [1], appointment_reminders: false } });
+    expect(await tick()).toMatchObject({ queued: 0 });
+    await policy({ followups: { enabled: false, gaps_days: [1], appointment_reminders: true } });
+    expect(await tick()).toMatchObject({ queued: 1, ended: 1 });
+    const texts = (await pending(c.chat)).map((r) => r.payload.text).filter(Boolean);
+    expect(texts.some((t) => /Synthetic Project/.test(t!) && /\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(t!) && !/\{\{/.test(t!))).toBe(true);
+    expect(await scalar(`select cancel_reason from app_customer_outbox where source_id=$1`, [moved])).toBe('appointment_changed');
+  });
+
+  it('queues one thank-you message three hours after a recorded visit, only when switched on', async () => {
+    const c = await customer({ owner: PEOPLE.agent });
+    await turn(c);
+    await policy({ followups: { enabled: false, gaps_days: [1], after_visit: false } });
+    await insert('visits', { client_id: c.client, project_id: uuid(100), scheduled_datetime: new Date(Date.now() - 2 * 86400_000).toISOString() });
+    expect(await scalar(`select count(*)::int from app_customer_outbox where client_id=$1 and template='assistant_after_visit'`, [c.client])).toBe(0);
+    await policy({ followups: { enabled: false, gaps_days: [1], after_visit: true } });
+    const visit = await insert('visits', { client_id: c.client, project_id: uuid(100) });
+    const row = (await q<{ payload: { message_ar: string }; hours: number }>(`select payload, round(extract(epoch from scheduled_for-now())/3600)::int hours from app_customer_outbox where source_id=$1`, [visit]))[0]!;
+    expect(row.payload.message_ar).toContain('Synthetic Project');
+    expect(row.hours).toBe(3);
+  });
+});
+
+describe('knows all projects (v2, 9 Dec)', () => {
+  it('approves every project on save, and a project added later at once', async () => {
+    const before = await insert('all_projects', { project_name: 'Not yet approved' });
+    const version = await scalar<number>('select version from app_wa_agent_policy');
+    await as(PEOPLE.manager, () => call('app_wa_agent_save', { knows_all_projects: true }, [], version));
+    expect(await scalar(`select enabled from app_wa_agent_projects where project_id=$1`, [before])).toBe(true);
+    const later = await insert('all_projects', { project_name: 'Added later' });
+    expect(await scalar(`select enabled from app_wa_agent_projects where project_id=$1`, [later])).toBe(true);
+    await policy({ knows_all_projects: false });
+    const off = await insert('all_projects', { project_name: 'Switch off' });
+    expect(await scalar(`select count(*)::int from app_wa_agent_projects where project_id=$1`, [off])).toBe(0);
+  });
+  it('refuses a switch that is not on or off, and offers seven tones', async () => {
+    await expect(q(`select app_private.wa_agent_settings_check(config||'{"knows_all_projects":"yes"}'::jsonb) from app_wa_agent_policy`)).rejects.toThrow(/Invalid project scope/);
+    expect(await scalar(`select jsonb_array_length(app_private.wa_agent_options()->'tones')`)).toBe(7);
+  });
+});
+
+// Stage 6 (voice): the assistant answers what a voice note SAYS. While the chat's newest customer voice
+// note is still being transcribed, a claimed turn waits (15 s at a time, at most 90 s from the note's
+// arrival, migration _transcription_lane.sql); the transcript or a final failure brings it forward.
+describe('a customer\'s voice note', () => {
+  const voiceNote = async (c: Awaited<ReturnType<typeof customer>>, secondsAgo = 0) => {
+    const id = `m-${crypto.randomUUID()}`;
+    const at = new Date(Date.now() - secondsAgo * 1000).toISOString();
+    await q(`insert into chat_messages(id,device_id,chat_wid,conversation_record_id,flow,kind,body,date,created_at,send_source,transcript_status)
+      values($1,$2,$3,$4,'in','audio',null,$5,$5,null,'pending')`, [id, LINE, c.chat, c.record, at]);
+    return id;
+  };
+  const queued = (chat: string) => q<{ later: boolean; wait: number }>(`select run_after>now() as later, extract(epoch from run_after-now())::float as wait
+    from app_wa_agent_jobs where chat_wid=$1 and status='queued' order by created_at desc limit 1`, [chat]).then((r) => r[0]);
+  const claimNow = () => service(() => call('app_wa_agent_claim')) as Promise<{ id: string; token: string; chat_wid: string } | null>;
+  const transcribed = async (message: string, text: string) => {
+    const job = await scalar<string>(`insert into app_transcription_jobs(message_id,storage_bucket,storage_path,status) values($1,'wassel-files','p','running') returning id`, [message]);
+    return service(() => call('transcription_save', job, text, 'ar'));
+  };
+  beforeEach(async () => { await q(`update app_wa_agent_jobs set status='suppressed' where status='queued'`); });
+
+  it('keeps the wait in the claim after every later migration of the chain', async () => {
+    const def = await scalar<string>(`select pg_get_functiondef('app_private.wa_agent_claim()'::regprocedure)`);
+    expect(def.match(/wa_agent_voice_wait_until/g)?.length).toBe(2);
+  });
+
+  it('holds the turn until the words land, then answers from the words', async () => {
+    const c = await customer();
+    const id = await voiceNote(c);
+    expect((await enqueue(id)).queued).toBe(true);
+    expect(await claim(c.chat)).toBeNull();
+    const held = await queued(c.chat);
+    expect(held.later).toBe(true);
+    expect(held.wait).toBeGreaterThan(10);
+    expect(held.wait).toBeLessThanOrEqual(15.5);
+    expect(await transcribed(id, 'أبغى شقة 3 غرف بحدود 850 ألف')).toBe(true);
+    expect((await queued(c.chat)).later).toBe(false);
+    const job = await claimNow();
+    expect(job?.chat_wid).toBe(c.chat);
+    const context = await service(() => call('app_wa_agent_context', job!.id, job!.token)) as { messages: Array<{ text: string }> };
+    expect(context.messages.at(-1)?.text).toBe('أبغى شقة 3 غرف بحدود 850 ألف');
+    expect(JSON.stringify(context.messages)).not.toContain('[MEDIA_UNTRANSCRIBED]');
+    await commit(job!, plan());
+  });
+
+  it('still waits when the customer types right after the voice note', async () => {
+    const c = await customer();
+    await voiceNote(c, 2);
+    expect((await enqueue(await c.message('in', '؟'))).queued).toBe(true);
+    expect(await claim(c.chat)).toBeNull();
+    expect((await queued(c.chat)).later).toBe(true);
+  });
+
+  it('goes ahead after 90 seconds, and the note reaches the turn as unread media (a person takes over)', async () => {
+    const c = await customer();
+    const id = await voiceNote(c, 95);
+    await enqueue(id);
+    const job = await claim(c.chat) as { id: string; token: string; chat_wid: string } | null;
+    expect(job?.chat_wid).toBe(c.chat);
+    const context = await service(() => call('app_wa_agent_context', job!.id, job!.token)) as { messages: Array<{ text: string }> };
+    expect(context.messages.at(-1)?.text).toBe('[MEDIA_UNTRANSCRIBED]');
+    await commit(job!, plan());
+  });
+
+  it('does not hold a text chat, or a note whose transcription already gave up', async () => {
+    const text = await customer();
+    await enqueue(await text.message('in'));
+    expect((await claim(text.chat) as { chat_wid: string } | null)?.chat_wid).toBe(text.chat);
+    const failed = await customer();
+    const id = await voiceNote(failed);
+    await q(`update chat_messages set transcript_status='failed' where id=$1`, [id]);
+    await enqueue(id);
+    expect((await claim(failed.chat) as { chat_wid: string } | null)?.chat_wid).toBe(failed.chat);
   });
 });

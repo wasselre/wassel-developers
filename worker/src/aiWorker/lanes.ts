@@ -70,8 +70,10 @@ export const LANES: readonly AiLane[] = [
     start: ({ sb, workerId }) => { fileAiProfile(); return { runOne: () => runFileAiOne(sb, workerId), sweep: () => sweepFileAi(sb) }; },
   },
   {
-    // Voice notes and recordings without a provider transcript (plan AI-22).
-    key: 'transcription', feature: 'transcription', config: 'transcription.json', providerKeys: [['FAL_KEY']],
+    // Voice notes and recordings without a provider transcript (plan AI-22). The key is the default
+    // provider's (ElevenLabs, Stage 6); config "provider": "fal" needs FAL_KEY here and in
+    // scripts/fleet/lib/workers.mjs instead, and the validator refuses a missing key either way.
+    key: 'transcription', feature: 'transcription', config: 'transcription.json', providerKeys: [['ELEVENLABS_API_KEY']],
     validate: (env, profile, isolation) => { validateTranscriptionEnvironment(env, profile as Parameters<typeof validateTranscriptionEnvironment>[1], isolation as { application: string }); },
     allows: transcriptionAllows,
     start: ({ sb, workerId }) => ({ runOne: () => runTranscriptionOne({ sb, workerId }), sweep: () => sweepTranscription(sb) }),

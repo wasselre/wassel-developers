@@ -7,7 +7,7 @@ export const AI_EVALS_DIR = dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = resolve(AI_EVALS_DIR, '..', '..');
 export const SET_NAMES = ['agent', 'summary', 'files'];
 export const CANDIDATES = {
-  agent: ['claude-opus-5-5', 'claude-sonnet-5-5'],
+  agent: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'],
   summary: ['kimi-k3', 'claude-sonnet-5-5', 'claude-haiku-5-5'],
   files: ['claude-haiku-4-5', 'claude-haiku-4-5-20251001', 'claude-haiku-5-5'],
 };

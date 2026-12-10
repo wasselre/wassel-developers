@@ -299,10 +299,25 @@ export const transcription = {
     "enabled": false,
     "scope": "transcription-only"
   },
-  "credentials": {
-    "providerKey": "FAL_KEY"
+  "provider": "elevenlabs",
+  "providers": {
+    "elevenlabs": {
+      "providerKey": "ELEVENLABS_API_KEY",
+      "model": "scribe_v3",
+      "language": "ara",
+      "zeroRetention": false,
+      "egress": [
+        "https://api.elevenlabs.io"
+      ]
+    },
+    "fal": {
+      "providerKey": "FAL_KEY",
+      "model": "fal-ai/wizper",
+      "egress": [
+        "https://queue.fal.run"
+      ]
+    }
   },
-  "model": "fal-ai/wizper",
   "feature": "transcription",
   "arabicRetryMinMs": 1500,
   "limits": {
@@ -312,10 +327,7 @@ export const transcription = {
     "table": "app_transcription_jobs",
     "settingsTable": "app_transcription_settings",
     "callsTable": "app_telephony_transcription_queue"
-  },
-  "egress": [
-    "https://queue.fal.run"
-  ]
+  }
 };
 
 export const studioBrochures = {

@@ -97,7 +97,12 @@ function fakeQueue(claims: { message?: unknown; call?: unknown }) {
   });
   return { sb: { rpc } as unknown as SupabaseClient, rpc };
 }
-const profile = { limits: { audioBytes: 1_000 }, arabicRetryMinMs: 1_500 };
+const providers = {
+  elevenlabs: { providerKey: 'ELEVENLABS_API_KEY', model: 'scribe_v3', language: 'ara', zeroRetention: false, egress: ['https://api.elevenlabs.io'] },
+  fal: { providerKey: 'FAL_KEY', model: 'fal-ai/wizper', egress: ['https://queue.fal.run'] },
+};
+const profile = { limits: { audioBytes: 1_000 }, arabicRetryMinMs: 1_500, provider: 'elevenlabs' as const, providers };
+const elevenlabs = { name: 'elevenlabs', model: 'scribe_v3', language: 'ara', zeroRetention: false };
 const message = { kind: 'message', id: 'job-1', message_id: 'wamid.1', bucket: 'wassel-files', path: 'whatsapp-media/cloud/1', attempts: 1 };
 const call = { kind: 'call', id: 'q-1', call_id: 'call-1', bucket: 'call-recordings', path: 'c/1.mp3', attempts: 1 };
 
@@ -106,7 +111,7 @@ describe('runTranscriptionOne', () => {
     const { sb, rpc } = fakeQueue({ message });
     const transcribe = vi.fn(async () => ({ text: 'نص', language: 'ar', durationMs: 1 }));
     expect(await runTranscriptionOne({ sb, workerId: 'w', profile, transcribe })).toBe(true);
-    expect(transcribe).toHaveBeenCalledWith(sb, expect.objectContaining({ bucket: 'wassel-files', operation: 'whatsapp_voice_note' }), { maxBytes: 1_000, arabicRetryMinMs: 1_500 });
+    expect(transcribe).toHaveBeenCalledWith(sb, expect.objectContaining({ bucket: 'wassel-files', operation: 'whatsapp_voice_note' }), { maxBytes: 1_000, arabicRetryMinMs: 1_500, provider: elevenlabs });
     expect(rpc).toHaveBeenCalledWith('transcription_save', { p_job: 'job-1', p_text: 'نص', p_lang: 'ar' });
     expect(rpc).not.toHaveBeenCalledWith('transcription_call_claim_next', expect.anything());
   });
@@ -124,6 +129,13 @@ describe('runTranscriptionOne', () => {
     const transcribe = vi.fn();
     expect(await runTranscriptionOne({ sb, workerId: 'w', profile, transcribe })).toBe(false);
     expect(transcribe).not.toHaveBeenCalled();
+  });
+
+  it('passes fal on when the config chooses it', async () => {
+    const { sb } = fakeQueue({ message });
+    const transcribe = vi.fn(async () => ({ text: 'نص', language: 'ar', durationMs: 1 }));
+    await runTranscriptionOne({ sb, workerId: 'w', profile: { ...profile, provider: 'fal' }, transcribe });
+    expect(transcribe).toHaveBeenCalledWith(sb, expect.anything(), expect.objectContaining({ provider: { name: 'fal' } }));
   });
 
   it('hands a provider failure back to the queue instead of throwing', async () => {
@@ -148,22 +160,38 @@ describe('the transcription capability', () => {
   const ref = 'faketestproject00000';
   const origin = `https://${ref}.supabase.co`;
   const key = (claims: object) => `x.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.y`;
-  const env = { APP_PROJECT_REF: ref, SUPABASE_URL: origin, SUPABASE_SERVICE_ROLE_KEY: key({ ref, role: 'service_role' }), FAL_KEY: 'test' };
-  const on: TranscriptionProfile = { application: 'wassel-developers', activation: { enabled: true, scope: 'transcription-only' }, credentials: { providerKey: 'FAL_KEY' },
-    model: 'fal-ai/wizper', arabicRetryMinMs: 1500, limits: { audioBytes: 1 } };
+  const env = { APP_PROJECT_REF: ref, SUPABASE_URL: origin, SUPABASE_SERVICE_ROLE_KEY: key({ ref, role: 'service_role' }), ELEVENLABS_API_KEY: 'test', FAL_KEY: 'test' };
+  const on: TranscriptionProfile = { application: 'wassel-developers', activation: { enabled: true, scope: 'transcription-only' }, provider: 'elevenlabs', providers,
+    arabicRetryMinMs: 1500, limits: { audioBytes: 1 } };
+  const fal: TranscriptionProfile = { ...on, provider: 'fal' };
   const isolation = { application: 'wassel-developers' };
 
   it('runs only when switched on, against its own project, with the approved model', () => {
     expect(validateTranscriptionEnvironment(env, on, isolation).SUPABASE_URL).toBe(origin);
     expect(() => validateTranscriptionEnvironment(env, { ...on, activation: { enabled: false, scope: 'transcription-only' } }, isolation)).toThrow(/not approved/);
-    expect(() => validateTranscriptionEnvironment({ ...env, FAL_KEY: '' }, on, isolation)).toThrow(/FAL_KEY/);
+    expect(() => validateTranscriptionEnvironment({ ...env, ELEVENLABS_API_KEY: '' }, on, isolation)).toThrow(/ELEVENLABS_API_KEY/);
+    expect(validateTranscriptionEnvironment({ ...env, FAL_KEY: '' }, on, isolation).SUPABASE_URL).toBe(origin);
     expect(() => validateTranscriptionEnvironment({ ...env, SUPABASE_SERVICE_ROLE_KEY: key({ ref: 'other0project000000', role: 'service_role' }) }, on, isolation)).toThrow(/credential/);
-    expect(() => validateTranscriptionEnvironment({ ...env, FAL_TRANSCRIBE_MODEL_ID: 'fal-ai/whisper' }, on, isolation)).toThrow(/model/);
+    // fal stays available behind the config, with its own key and model checks.
+    expect(validateTranscriptionEnvironment({ ...env, ELEVENLABS_API_KEY: '' }, fal, isolation).SUPABASE_URL).toBe(origin);
+    expect(() => validateTranscriptionEnvironment({ ...env, FAL_KEY: '' }, fal, isolation)).toThrow(/FAL_KEY/);
+    expect(() => validateTranscriptionEnvironment({ ...env, FAL_TRANSCRIBE_MODEL_ID: 'fal-ai/whisper' }, fal, isolation)).toThrow(/model/);
   });
 
-  it('reaches only this project and fal\'s queue', () => {
+  it('refuses a provider, key name, model or endpoint the config may not choose', () => {
+    const with11 = (p: Partial<TranscriptionProfile['providers']['elevenlabs']>): TranscriptionProfile => ({ ...on, providers: { ...providers, elevenlabs: { ...providers.elevenlabs, ...p } } });
+    expect(() => validateTranscriptionEnvironment(env, { ...on, provider: 'openai' as never }, isolation)).toThrow(/provider is not approved/);
+    expect(() => validateTranscriptionEnvironment(env, with11({ providerKey: 'FAL_KEY' }), isolation)).toThrow(/key name/);
+    expect(() => validateTranscriptionEnvironment(env, with11({ model: 'scribe_v9' }), isolation)).toThrow(/model/);
+    expect(() => validateTranscriptionEnvironment(env, with11({ egress: ['https://evil.example'] }), isolation)).toThrow(/endpoint/);
+  });
+
+  it('reaches only this project and the chosen provider', () => {
     expect(transcriptionAllows(new URL(`${origin}/rest/v1/rpc/x`), origin)).toBe(true);
-    expect(transcriptionAllows(new URL('https://queue.fal.run/fal-ai/wizper'), origin)).toBe(true);
+    expect(transcriptionAllows(new URL('https://api.elevenlabs.io/v1/speech-to-text'), origin)).toBe(true);
+    expect(transcriptionAllows(new URL('https://queue.fal.run/fal-ai/wizper'), origin)).toBe(false);
+    expect(transcriptionAllows(new URL('https://queue.fal.run/fal-ai/wizper'), origin, fal)).toBe(true);
+    expect(transcriptionAllows(new URL('https://api.elevenlabs.io/v1/speech-to-text'), origin, fal)).toBe(false);
     expect(transcriptionAllows(new URL('https://api.anthropic.com/v1/messages'), origin)).toBe(false);
     expect(transcriptionAllows(new URL('https://v3.fal.media/x'), origin)).toBe(false);
   });

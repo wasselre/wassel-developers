@@ -32,6 +32,12 @@ export const ASSISTANT_TONES = [
     prompt: 'Formal and respectful written Arabic, or formal English. Still short: this is a WhatsApp message, not a letter.' },
   { key: 'brief', label_ar: 'مختصر ومباشر', label_en: 'Brief and direct',
     prompt: 'As few words as the answer allows. One line whenever one line is enough. No pleasantries beyond a greeting returned.' },
+  { key: 'energetic', label_ar: 'حماسي', label_en: 'Energetic',
+    prompt: 'Upbeat and positive, like a salesperson who believes in the project, but never pushy and never exaggerating a fact. Short.' },
+  { key: 'calm', label_ar: 'هادئ ومطمئن', label_en: 'Calm and reassuring',
+    prompt: 'Calm, patient and reassuring; no pressure and no urgency words. Answers worries plainly. Short.' },
+  { key: 'expert', label_ar: 'مستشار خبير', label_en: 'Expert adviser',
+    prompt: 'A knowledgeable property adviser: clear, confident, explains the why in one short line when it helps the choice. Never lectures. Short.' },
 ] as const;
 export type AssistantTone = (typeof ASSISTANT_TONES)[number]['key'];
 
@@ -141,7 +147,12 @@ export interface AssistantSettings {
     recipient: HandoverRecipient;
     recipient_user_id: string | null;
   };
-  followups: { enabled: boolean; gaps_days: number[] };
+  /** v2: appointment_reminders sends the reminders Sales queues for a booked visit; after_visit thanks the customer after a recorded visit. */
+  followups: { enabled: boolean; gaps_days: number[]; appointment_reminders?: boolean; after_visit?: boolean };
+  /** v2: the assistant knows every project in the Projects workspace (and their inventory), new ones too. */
+  knows_all_projects?: boolean;
+  /** v2 tools (10 Dec): the assistant may give a monthly instalment ESTIMATE from the app's financing calculator. Off by default. */
+  financing_estimates?: boolean;
 }
 
 export const DEFAULT_ASSISTANT_SETTINGS: AssistantSettings = {
@@ -193,7 +204,9 @@ export function readAssistantSettings(raw: unknown): AssistantSettings {
       recipient: pick<HandoverRecipient>(handover.recipient, ['owner', 'person'], d.handover.recipient),
       recipient_user_id: typeof handover.recipient_user_id === 'string' ? handover.recipient_user_id : null,
     },
-    followups: { enabled: followups.enabled === true, gaps_days: gaps.length ? gaps : d.followups.gaps_days },
+    followups: { enabled: followups.enabled === true, gaps_days: gaps.length ? gaps : d.followups.gaps_days, appointment_reminders: followups.appointment_reminders === true, after_visit: followups.after_visit === true },
+    knows_all_projects: row.knows_all_projects === true,
+    financing_estimates: row.financing_estimates === true,
   };
 }
 

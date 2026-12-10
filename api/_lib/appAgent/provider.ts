@@ -16,6 +16,22 @@ import type { Generate, ModelBlock } from './brain.js';
  */
 export const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
 
+/**
+ * v2: the growing conversation is cached too, not only the rules. Each round re-sends the whole turn so
+ * far; with a cache mark on its last block, the repeated part is read at the cache price on the next round.
+ * Only the last block carries the mark (the system prompt has the other one), well under the limit of 4.
+ */
+export function cacheConversation(messages: Anthropic.MessageParam[]): Anthropic.MessageParam[] {
+    if (!messages.length) return messages;
+    const out = messages.slice();
+    const last = out[out.length - 1]!;
+    const blocks = typeof last.content === 'string' ? [{ type: 'text' as const, text: last.content }] : last.content.slice();
+    if (!blocks.length) return messages;
+    blocks[blocks.length - 1] = { ...blocks[blocks.length - 1], cache_control: { type: 'ephemeral' } } as typeof blocks[number];
+    out[out.length - 1] = { ...last, content: blocks } as Anthropic.MessageParam;
+    return out;
+}
+
 function anthropicApiKey(): string | undefined {
     return process.env.APP_ANTHROPIC_API_KEY || process.env.APP_WHATSAPP_ANTHROPIC_KEY;
 }
@@ -31,7 +47,7 @@ export function createAgentGenerator(operation: 'whatsapp_agent_turn' | 'assista
     const client = trackedAnthropic(new Anthropic({ apiKey: anthropicApiKey(), baseURL: config.providerOrigin, maxRetries: 0, timeout: config.deadlineMs }), { area: 'sales', callSite: 'api/_lib/appAgent', operation, feature: 'whatsapp_assistant', entityKind: entity?.kind ?? null, entityId: entity?.id ?? null, userId: entity?.userId ?? null });
     return async (request) => {
         // `fallbacks` is not in the installed SDK's request type; the SDK sends the body as given.
-        const params = { model: config.model!, max_tokens: config.maxOutputTokens, output_config: { effort: config.effort as 'low' }, system: [{ type: 'text', text: request.system, cache_control: { type: 'ephemeral' } }], tools: request.tools as Anthropic.Tool[], messages: request.messages as Anthropic.MessageParam[], fallbacks: 'default' } as Anthropic.MessageCreateParamsNonStreaming;
+        const params = { model: config.model!, max_tokens: config.maxOutputTokens, output_config: { effort: config.effort as 'low' }, system: [{ type: 'text', text: request.system, cache_control: { type: 'ephemeral' } }], tools: request.tools as Anthropic.Tool[], messages: cacheConversation(request.messages as Anthropic.MessageParam[]), fallbacks: 'default' } as Anthropic.MessageCreateParamsNonStreaming;
         const res = await client.messages.create(params, { signal: request.signal, headers: { 'anthropic-beta': FALLBACK_BETA } });
         if (res.stop_reason === 'refusal' || res.stop_reason === 'max_tokens')
             throw new Error(`Model stopped: ${res.stop_reason}`);
@@ -48,5 +64,24 @@ export function createAgentGenerator(operation: 'whatsapp_agent_turn' | 'assista
             usage: res.usage,
             ...(served ? { fallback: served } : {}),
         };
+    };
+}
+
+/**
+ * v2 chat memory: a small model folds older messages into the chat's summary after a saved turn.
+ * Metered like the turn (feature whatsapp_assistant). The model is fixed here; a failure only means
+ * the next turn reads more messages, never a missed reply.
+ */
+export const MEMORY_MODEL = 'claude-haiku-5-5';
+export type TextGenerate = (system: string, user: string) => Promise<string>;
+export function createMemoryGenerator(): TextGenerate {
+    if (!modelActive())
+        throw new Error('WhatsApp model has not been activated');
+    const client = trackedAnthropic(new Anthropic({ apiKey: anthropicApiKey(), baseURL: config.providerOrigin, maxRetries: 1, timeout: 30000 }), { area: 'sales', callSite: 'api/_lib/appAgent', operation: 'whatsapp_agent_memory', feature: 'whatsapp_assistant', entityKind: null, entityId: null, userId: null });
+    return async (system, user) => {
+        const res = await client.messages.create({ model: MEMORY_MODEL, max_tokens: 1200, output_config: { effort: 'low' }, system, messages: [{ role: 'user', content: user }] } as Anthropic.MessageCreateParamsNonStreaming);
+        if (res.stop_reason === 'refusal' || res.stop_reason === 'max_tokens')
+            throw new Error(`Memory model stopped: ${res.stop_reason}`);
+        return res.content.filter(b => b.type === 'text').map(b => (b as Anthropic.TextBlock).text).join('').trim();
     };
 }

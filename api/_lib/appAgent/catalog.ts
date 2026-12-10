@@ -2,10 +2,40 @@ import type { AgentContext, AvailableUnit, SearchCriteria } from '../../../src/l
 import {validComponentCounts} from '../../../src/lib/projects/unitComponentCounts.js';
 import { normalizeUnitType } from '../salesAgent/decide.js';
 import { componentsOf, resolveFeatures } from '../salesAgent/features.js';
+import { projectZones, regionOf, zoneDistricts, zoneKey, type CityZone } from './regions.js';
 export function fold(value: string): string {
     return value.replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[ًٌٍَُِّْـ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').trim().toLowerCase();
 }
-function type(value: string) { return normalizeUnitType(value) ?? fold(value); }
+// The old CRM knew five unit types; the app's projects also sell studios, penthouses and more, and
+// customers write them in English or Arabic. Lab 9 Dec: "studio" and "penthouse" found nothing.
+const MORE_TYPES: Array<[RegExp, string]> = [
+    [/^(استوديو|استديو|ستوديو|ستديو|studio|studios)$/i, 'استوديو'],
+    [/^(بنتهاوس|بينتهاوس|بنت هاوس|penthouse|penthouses|pent house)$/i, 'بنتهاوس'],
+    [/^(روف|شقه روف|roof|rooftop)$/i, 'روف'],
+    [/^(ارض|أرض|اراضي|أراضي|land|plot|plots)$/i, 'أرض'],
+    [/^(مكتب|مكاتب|office|offices)$/i, 'مكتب'],
+    [/^(محل|محلات|shop|shops|retail)$/i, 'محل'],
+    [/^(عماره|عمارة|building)$/i, 'عمارة'],
+];
+function type(value: string) {
+    const v = value.trim();
+    return normalizeUnitType(v) ?? MORE_TYPES.find(([re]) => re.test(v))?.[1] ?? fold(v);
+}
+// A city or district as one key: Arabic or English, with or without «ال» / «حي» / "Al".
+const CITY_NAMES: Array<[RegExp, string]> = [
+    [/^(الرياض|رياض|riyadh|riyad)$/i, 'riyadh'], [/^(جده|جدة|jeddah|jedda|jidda|jiddah)$/i, 'jeddah'],
+    [/^(الدمام|دمام|dammam)$/i, 'dammam'], [/^(الخبر|خبر|khobar|al khobar|alkhobar)$/i, 'khobar'],
+    [/^(الظهران|ظهران|dhahran)$/i, 'dhahran'], [/^(مكه|مكة|مكه المكرمه|mecca|makkah)$/i, 'makkah'],
+    [/^(المدينه|المدينة|المدينه المنوره|medina|madinah)$/i, 'madinah'], [/^(الطائف|طائف|taif)$/i, 'taif'],
+    [/^(ابها|أبها|abha)$/i, 'abha'], [/^(تبوك|tabuk)$/i, 'tabuk'], [/^(بريده|بريدة|buraidah|buraydah)$/i, 'buraidah'],
+];
+export function placeKey(value: string): string {
+    const v = fold(value).replace(/^(حي|district)\s+/, '').replace(/\s+(district)$/, '').trim();
+    const city = CITY_NAMES.find(([re]) => re.test(v))?.[1];
+    if (city) return city;
+    return v.replace(/^(al[\s-]+|ال)/, '').replace(/\s+/g, ' ');
+}
+const samePlace = (a: string | null | undefined, b: string) => placeKey(a ?? '') === placeKey(b);
 
 // ---------------------------------------------------------------- project names
 // Customers write a project's name in Arabic or in Latin letters ("Tilal Al Saada 2" for تلال السعادة 2),
@@ -54,8 +84,26 @@ export function projectNameMatches(query: string, name: string): boolean {
         return outline.length >= 3 ? nameOutline.includes(outline) : outline.length > 0 && outline === nameOutline;
     });
 }
+// v2: a facing direction as compass letters, from Arabic or English ("شمالي شرقي", "north-east", "NE").
+const DIRECTIONS: Array<[RegExp, string]> = [[/شمال|north|^n$|^n[ew]$/i, 'n'], [/جنوب|south|^s$|^s[ew]$/i, 's'], [/شرق|east|^e$|^[ns]e$/i, 'e'], [/غرب|west|^w$|^[ns]w$/i, 'w']];
+/**
+ * Readiness in Arabic or English to one key (Stage 3 real-data test, 9 Dec): real projects say «جاهز» or «تحت الإنشاء»,
+ * the model may search for "ready"; both must meet. Unknown words keep their folded text.
+ */
+export function readinessKey(value: string | null | undefined): string {
+    const v = fold(value ?? '').replace(/[-_]/g, ' ').trim();
+    if (!v) return '';
+    if (/^(ready|ready to move|جاهز|جاهزه|جاهزة|جاهز للتسليم|جاهز للسكن|فوري|تسليم فوري)$/.test(v)) return 'ready';
+    if (/^(under construction|building|تحت الانشاء|تحت الإنشاء|تحت التطوير|تحت البناء|قيد الانشاء)$/.test(v)) return 'building';
+    if (/^(off plan|on plan|على الخارطه|على الخارطة|علي الخارطه|بيع على الخارطه)$/.test(v)) return 'off_plan';
+    return v;
+}
+export function facingKey(value: string | null | undefined): Set<string> {
+    const v = fold(value ?? '').replace(/[-_/]+/g, ' ');
+    return new Set(DIRECTIONS.filter(([re]) => v.split(/\s+/).some(w => re.test(w)) || re.test(v.replace(/\s+/g, ''))).map(([, d]) => d));
+}
 export function validateCriteria(input: Record<string, unknown>): SearchCriteria {
-    const allowed = ['project_id', 'city', 'district', 'readiness', 'unit_type', 'bedrooms', 'budget_max', 'area_min', 'area_max', 'floor', 'floor_min', 'floor_max', 'features', 'profile_id', 'unit_code'];
+    const allowed = ['project_id', 'city', 'district', 'zone', 'readiness', 'unit_type', 'bedrooms', 'budget_max', 'area_min', 'area_max', 'floor', 'floor_min', 'floor_max', 'features', 'profile_id', 'unit_code', 'view', 'facing'];
     if (Object.keys(input).some(k => !allowed.includes(k)))
         throw new Error('Unsupported search field');
     for (const key of ['bedrooms', 'budget_max', 'area_min', 'area_max', 'floor_min', 'floor_max']) {
@@ -63,13 +111,33 @@ export function validateCriteria(input: Record<string, unknown>): SearchCriteria
         if (n !== undefined && (typeof n !== 'number' || !Number.isFinite(n) || n < 0 || n > 100000000))
             throw new Error('Invalid numeric condition');
     }
-    for (const key of ['project_id', 'city', 'district', 'readiness', 'unit_type', 'floor', 'profile_id', 'unit_code']) {
+    for (const key of ['project_id', 'city', 'district', 'zone', 'readiness', 'unit_type', 'floor', 'profile_id', 'unit_code', 'view', 'facing']) {
         if (input[key] !== undefined && (typeof input[key] !== 'string' || (input[key] as string).length > 160))
             throw new Error('Invalid search text');
     }
     if (input.features !== undefined && (!Array.isArray(input.features) || input.features.length > 12 || input.features.some(v => typeof v !== 'string' || v.length > 100)))
         throw new Error('Invalid features');
-    return input as SearchCriteria;
+    return regionCriteria(input as SearchCriteria);
+}
+/**
+ * A region is a list of districts, never a district (replay C085, 9 Dec): «شمال الرياض» sent as a district or
+ * city becomes zone north (the built-in zones are Riyadh's). An unknown zone word is refused, so the model can correct it.
+ */
+function regionCriteria(c: SearchCriteria): SearchCriteria {
+    const out: SearchCriteria = { ...c };
+    for (const key of ['district', 'city'] as const) {
+        const value = out[key];
+        const z = regionOf(value);
+        if (!z) continue;
+        delete out[key];
+        out.zone ??= z;
+    }
+    if (out.zone !== undefined) {
+        const z = zoneKey(out.zone);
+        if (!z) throw new Error('Invalid zone: use north, south, east, west or center');
+        out.zone = z;
+    }
+    return out;
 }
 /** Profile defaults are kept together; explicit turn criteria can refine that same profile. */
 export function profileCriteria(ctx: AgentContext, criteria: SearchCriteria): SearchCriteria {
@@ -95,6 +163,11 @@ export function profileCriteria(ctx: AgentContext, criteria: SearchCriteria): Se
         }).max;
     return validateCriteria({ ...defaults, ...criteria });
 }
+/** Unit codes match folded, with leading zeros ignored (U-0049682 is U-49682). */
+export function sameUnitCode(a: string | null | undefined, b: string | null | undefined): boolean {
+    const n = (x: string) => fold(x).replace(/^u-0+(\d+)/, 'u-$1');
+    return !!a && !!b && n(a) === n(b);
+}
 export function fittingUnits(ctx: AgentContext, criteria: SearchCriteria): {
     matched: AvailableUnit[];
     unknown_features: string[];
@@ -106,9 +179,9 @@ export function fittingUnits(ctx: AgentContext, criteria: SearchCriteria): {
         if (!allowed.has(u.project_id) || (criteria.project_id && criteria.project_id !== u.project_id))
             return false;
         const project = ctx.projects.find(p => p.id === u.project_id)!;
-        if ((criteria.city && fold(project.city ?? '') !== fold(criteria.city)) || (criteria.district && fold(project.district ?? '') !== fold(criteria.district)) || (criteria.readiness && fold(project.readiness ?? '') !== fold(criteria.readiness)))
+        if ((criteria.city && !samePlace(project.city, criteria.city)) || (criteria.district && !samePlace(project.district, criteria.district)) || (criteria.zone && !projectZones(project).includes(criteria.zone as CityZone)) || (criteria.readiness && readinessKey(project.readiness) !== readinessKey(criteria.readiness)))
             return false;
-        if(criteria.unit_code && fold(u.code??'').replace(/^u-0+(\d+)/,'u-$1')!==fold(criteria.unit_code).replace(/^u-0+(\d+)/,'u-$1')) return false;
+        if (criteria.unit_code && !sameUnitCode(u.code, criteria.unit_code)) return false;
         if (criteria.unit_type && type(u.type ?? '') !== type(criteria.unit_type))
             return false;
         if (criteria.bedrooms !== undefined && u.bedrooms !== criteria.bedrooms)
@@ -126,6 +199,14 @@ export function fittingUnits(ctx: AgentContext, criteria: SearchCriteria): {
             return false;
         if (criteria.floor_max !== undefined && (floor === null || floor > criteria.floor_max))
             return false;
+        // v2: view words must appear in the unit's recorded view; every asked direction in its facing.
+        if (criteria.view && !fold(u.view ?? '').includes(fold(criteria.view)))
+            return false;
+        if (criteria.facing) {
+            const want = facingKey(criteria.facing), have = facingKey(u.facing);
+            if (!want.size || [...want].some(d => !have.has(d)))
+                return false;
+        }
         const have = componentsOf([...u.components,...validComponentCounts(u.component_counts).map(row=>row.component)]);
         return features.known.every(f => have.includes(f));
     }).sort((a, b) => (a.price ?? Infinity) - (b.price ?? Infinity) || a.id.localeCompare(b.id));
@@ -140,7 +221,8 @@ const lowest = (units: AvailableUnit[]) => {
 const CONDITIONS: ReadonlyArray<{ without: string; keys: Array<keyof SearchCriteria> }> = [
     { without: 'budget', keys: ['budget_max'] }, { without: 'size', keys: ['area_min', 'area_max'] }, { without: 'bedrooms', keys: ['bedrooms'] },
     { without: 'unit_type', keys: ['unit_type'] }, { without: 'features', keys: ['features'] }, { without: 'floor', keys: ['floor', 'floor_min', 'floor_max'] },
-    { without: 'readiness', keys: ['readiness'] }, { without: 'area', keys: ['district'] },
+    { without: 'view', keys: ['view', 'facing'] },
+    { without: 'readiness', keys: ['readiness'] }, { without: 'area', keys: ['district', 'zone'] },
 ];
 export interface CatalogAlternative {
     without: string;
@@ -186,11 +268,12 @@ export function alternativesFor(ctx: AgentContext, criteria: SearchCriteria): Ca
 export function searchCatalog(ctx: AgentContext, criteria: SearchCriteria) {
     criteria = profileCriteria(ctx, criteria);
     const { matched, unknown_features } = fittingUnits(ctx, criteria);
-    const unitFiltered = ['unit_code','unit_type', 'bedrooms', 'budget_max', 'area_min', 'area_max', 'floor', 'floor_min', 'floor_max', 'features'].some(k => criteria[k as keyof SearchCriteria] !== undefined);
+    const unitFiltered = ['unit_code','unit_type', 'bedrooms', 'budget_max', 'area_min', 'area_max', 'floor', 'floor_min', 'floor_max', 'features', 'view', 'facing'].some(k => criteria[k as keyof SearchCriteria] !== undefined);
     const projects = ctx.projects.filter(p => (!criteria.project_id || p.id === criteria.project_id)
-        && (!criteria.city || fold(p.city ?? '') === fold(criteria.city))
-        && (!criteria.district || fold(p.district ?? '') === fold(criteria.district))
-        && (!criteria.readiness || fold(p.readiness ?? '') === fold(criteria.readiness))
+        && (!criteria.city || samePlace(p.city, criteria.city))
+        && (!criteria.district || samePlace(p.district, criteria.district))
+        && (!criteria.zone || projectZones(p).includes(criteria.zone as CityZone))
+        && (!criteria.readiness || readinessKey(p.readiness) === readinessKey(criteria.readiness))
         && (!unitFiltered || matched.some(u => u.project_id === p.id)));
     const fits = projects.map(p => {
         const units = matched.filter(u => u.project_id === p.id);
@@ -198,6 +281,20 @@ export function searchCatalog(ctx: AgentContext, criteria: SearchCriteria) {
             from_by_bedrooms: Object.fromEntries([...new Set(units.map(u => u.bedrooms).filter(n => n !== null))].map(n => [n, lowest(units.filter(u => u.bedrooms === n))])),
             from_by_type: Object.fromEntries([...new Set(units.map(u => u.type).filter((t): t is string => !!t))].map(t => [t, lowest(units.filter(u => u.type === t))])) } };
     });
-    return { total: fits.length, projects: fits, unknown_features, relaxed: null, alternatives: fits.length ? [] : alternativesFor(ctx, criteria),
+    // A zone search says which districts it counted, so "none" is never read as "none anywhere in the north".
+    const zone = criteria.zone ? { zone: criteria.zone, districts_counted: zoneDistricts(ctx.projects, criteria.zone as CityZone), note: 'Projects with no district on record are in no zone.' } : null;
+    return { total: fits.length, projects: fits, unknown_features, relaxed: null, ...(zone ? { zone } : {}), alternatives: fits.length ? [] : alternativesFor(ctx, criteria),
         facets: { districts: [...new Set(fits.map(p => p.district).filter(Boolean))], readiness: [...new Set(fits.map(p => p.readiness).filter(Boolean))], types: [...new Set(matched.filter(u => fits.some(p => p.id === u.project_id)).map(u => u.type).filter(Boolean))] } };
+}
+
+/** v2 prepare step: a customer's word as a unit type the catalog knows, or null. «دور» is left out: it is also "floor". */
+export function unitTypeOf(word: string): string | null {
+    const v = fold(word);
+    if (/^(دور|ادوار)$/.test(v)) return null;
+    return normalizeUnitType(v) ?? normalizeUnitType(word.trim()) ?? MORE_TYPES.find(([re]) => re.test(v))?.[1] ?? null;
+}
+/** v2 prepare step: a word as a known city, or null. */
+export function cityOf(word: string): string | null {
+    const v = fold(word).replace(/^(ب|في|ف)(?=ال)/, '');
+    return CITY_NAMES.find(([re]) => re.test(v))?.[1] ?? null;
 }

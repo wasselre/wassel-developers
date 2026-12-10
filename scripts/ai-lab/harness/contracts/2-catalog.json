@@ -1,0 +1,13 @@
+{
+  "id": "catalog", "order": 2, "title": "Real catalogue through the agent's SQL",
+  "about": "The real 96 projects and their units loaded into a throwaway database with the v2 migrations; the agent's catalogue SQL builds catalog.json.",
+  "script": "scripts/ai-lab/real-catalog.mjs",
+  "reads": ["<records>", "<export>/files.csv"],
+  "writes": ["<catalog>/catalog.json"],
+  "checks": [
+    { "metric": "projects", "op": "=", "value": 96, "says": "All 96 real projects in the catalogue" },
+    { "metric": "units", "op": "=", "value": 6249, "says": "All 6,249 offered units in the catalogue" },
+    { "metric": "units_with_price", "op": ">=", "value": 6165, "says": "Units with a price did not drop (6,165 on 9 Dec)" },
+    { "metric": "projects_with_city", "op": ">=", "value": 49, "level": "warn", "says": "Projects with a city did not drop (49 on 9 Dec)" }
+  ]
+}

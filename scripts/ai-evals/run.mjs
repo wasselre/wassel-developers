@@ -24,6 +24,7 @@ export async function loadRuntime(server) {
   return {
     planAgentTurn: brain.planAgentTurn,
     languageOf: brain.languageOf,
+    chatLanguage: brain.chatLanguage,
     numbersInText: guard.numbersInText,
     groundedNumbers: guard.groundedNumbers,
     spokenAmounts: guard.spokenAmounts,

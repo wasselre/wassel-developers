@@ -72,7 +72,8 @@ const base = readAgentSettings({
 });
 const feed: AgentFeed = params.get('feed') === '1' ? {
   review: [{ id: 'r1', kind: 'question', client_id: 'c1', status: 'open', payload: { question: ar ? 'هل يشمل السعر المطبخ؟' : 'Does the price include the kitchen?' } },
-    { id: 'r2', kind: 'handoff', client_id: 'c2', status: 'open', payload: { note: ar ? 'العميل طلب التحدث مع موظف.' : 'The customer asked for a person.' } }],
+    { id: 'r2', kind: 'handoff', client_id: 'c2', status: 'open', payload: { note: ar ? 'العميل طلب التحدث مع موظف.' : 'The customer asked for a person.' } },
+    { id: 'r3', kind: 'visit_request', client_id: 'c3', status: 'open', payload: { change: 'reschedule', appointment_id: 'a1', at: '2026-12-13T18:00:00+03:00', customer_evidence: ar ? 'ممكن نأجل الموعد لبكرة الساعة 6' : 'Can we move it to tomorrow at 6?' } }],
   conversations: [{ session: 's', chat_wid: 'w', client_id: 'c1', status: 'active', turns: 4 }], deliveries: [], jobs: [],
 } : emptyAgentFeed;
 

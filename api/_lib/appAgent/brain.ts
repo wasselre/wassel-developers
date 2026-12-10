@@ -1,8 +1,12 @@
 import type { AgentContext, AgentPlan, Language } from '../../../src/lib/whatsappAgent/types.js';
-import { checkReply, groundedNumbers } from '../salesAgent/guard.js';
+import { checkReply, groundedNumbers, numbersInText, questionMarks } from '../salesAgent/guard.js';
 import { AGENT_TOOLS, ToolHint, TurnTools } from './tools.js';
-import { appSystemPrompt } from './prompt.js';
+import { companyPart, coreRules, joinPromptParts, toolGuidance } from './prompt.js';
 import { decideHandover } from './handover.js';
+import { fold, sameUnitCode } from './catalog.js';
+import { MEMORY_WINDOW, projectCard, readMemory } from './memory.js';
+import { prepareSearch } from './prepare.js';
+import { ISO_DATE } from './dates.js';
 import { EMPTY_COMPANY_PROFILE } from '../../../src/lib/companyProfile/format.js';
 import {
   DEFAULT_ASSISTANT_SETTINGS, openingLine, refusedClaimsIn, replyLanguage,
@@ -66,14 +70,54 @@ export function chatLanguage(messages: ReadonlyArray<{ role: string; text: strin
 // It runs before anything else and needs no model.
 export const isOptOut = (text: string, rules = DEFAULT_ASSISTANT_RULES): boolean => isOptOutBy(rules, text);
 
+/**
+ * The one line a job seeker, vendor or partner gets (replay of 100 real chats, 9 Dec 2026: the model wrote its
+ * own refusal 71 times in 10 chats). Fixed words, sent once per chat; after it the assistant stays silent there
+ * and the chat is a person's task (tools.ts handoff_to_rep not_buying).
+ */
+export const NOT_BUYING_LINE: Record<Language, string> = {
+    ar: 'شكراً لتواصلك. هذا الرقم مخصص لخدمة الراغبين في شراء المنازل، ووصّلنا رسالتك للفريق.',
+    en: 'Thanks for reaching out. This line is for home buyers; we have passed your message to the team.',
+};
+const notBuyingSent = (ctx: AgentContext) => ctx.messages.some(m => m.role === 'agent' && Object.values(NOT_BUYING_LINE).some(line => m.text.trim() === line));
+
+/**
+ * Numbers a reply may only repeat back as a question: those that come from a voice-note transcript and nowhere else
+ * (Stage 6, 9 Dec: long spoken Arabic prices were transcribed right 86% of the time, 1,094,000 came out 1,049,000).
+ */
+export function voiceOnlyNumbers(reply: string, tools: TurnTools, ctx: AgentContext): number[] {
+    if (!ctx.messages.some(m => m.role === 'customer' && m.voice)) return [];
+    const written = groundedNumbers([...tools.facts, ...ctx.colleague_answers.map(a => a.answer), ...ctx.messages.filter(m => m.role !== 'customer' || !m.voice).map(m => m.text)]);
+    const spoken = groundedNumbers(ctx.messages.filter(m => m.role === 'customer' && m.voice).map(m => m.text));
+    return numbersInText(reply).filter(n => n >= 1000 && spoken.has(n) && !written.has(n));
+}
+
+/** The problems code can fix without changing a fact: the question count and the line count. */
+const STYLE_ONLY = /^(One question only|too many questions: |too many lines: )/;
+/**
+ * The replay reruns (9 Dec): about 20 good replies became the hand-over line only because the rewrite still asked two
+ * questions or ran to five lines. After the one rewrite, code trims instead: it keeps the LAST question, drops the
+ * other question sentences (asks, not facts), and joins lines past the fourth. The result is checked again in full.
+ */
+export function trimStyle(reply: string): string {
+    const sentences = reply.match(/[^.!؟?\n]+(?:[.!؟?]+|\n|$)|\n/g) ?? [reply];
+    const isQuestion = (s: string) => questionMarks(s) > 0;
+    const last = sentences.map(isQuestion).lastIndexOf(true);
+    const kept = sentences.filter((s, i) => !isQuestion(s) || i === last).join('');
+    const lines = kept.split('\n').map(l => l.trim()).filter(Boolean);
+    return (lines.length > 4 ? [...lines.slice(0, 3), lines.slice(3).join(' ')] : lines).join('\n');
+}
+
 const fallbackText = (lang: Language) => (lang === 'ar' ? 'أحتاج أتأكد من هالنقطة مع زميلي، وبيتابع معك.' : 'A colleague will check this and follow up with you.');
 
 /** The turn's reply checks. The number checks are locked: no setting relaxes them. */
 export function checkAgentReply(reply: string, tools: TurnTools, ctx: AgentContext, settings: AssistantSettings = ctx.settings ?? DEFAULT_ASSISTANT_SETTINGS): string[] {
     const facts = [...tools.facts, ...ctx.colleague_answers.map(a => a.answer), ...ctx.messages.filter(m => m.role === 'customer').map(m => m.text)];
-    const result = checkReply(reply, { lang: ctx.language, grounded: groundedNumbers(facts), distancesMeasured: false, allowFormal: settings.tone === 'formal' });
+    // The only links a reply may carry are ones this turn's tools returned (project_location's map link).
+    const allowedLinks = [...JSON.stringify(tools.facts).matchAll(/https?:\/\/[^\s"\\]+/g)].map(m => m[0]);
+    const result = checkReply(reply, { lang: ctx.language, grounded: groundedNumbers(facts), distancesMeasured: false, allowFormal: settings.tone === 'formal', allowedLinks });
     const problems = [...result.problems];
-    if ((reply.match(/[؟?]/g) ?? []).length > 1)
+    if (questionMarks(reply) > 1)
         problems.push('One question only');
     if (/بحث خاص|specialized search|outside our projects|من خارج مشاريعنا/i.test(reply))
         problems.push('The company sells only its own projects');
@@ -86,6 +130,11 @@ export function checkAgentReply(reply: string, tools: TurnTools, ctx: AgentConte
     for (const q of ctx.asked)
         if (q.trim() && reply.includes(q))
             problems.push('Already asked this question');
+    if (ISO_DATE.test(reply))
+        problems.push(ctx.language === 'en' ? 'Write dates as month and year in words (November 2026), never 2026-11-01' : 'Write dates as month and year in words (نوفمبر 2026), never 2026-11-01');
+    const voice = voiceOnlyNumbers(reply, tools, ctx);
+    if (voice.length && !/[؟?]/.test(reply))
+        problems.push(`The number ${voice.join(', ')} came from a voice note and may be misheard: repeat it back and ask the customer to confirm it before using it`);
     return problems;
 }
 
@@ -105,7 +154,10 @@ export async function planAgentTurn(ctx: AgentContext, generate: Generate, limit
     let modelUsed = false;
     let aiPaused = false;
     const firstReply = !ctx.messages.some(m => m.role === 'agent');
-    const opening = firstReply ? openingLine(settings, company, language, ctx.inside_team_hours ?? true) : null;
+    // The welcome opens a conversation only when nobody from the company has written yet: joining a chat a
+    // rep already handled must not greet mid-conversation (Stage 5 replay on real chats, 9 Dec).
+    const companySpoke = ctx.messages.some(m => m.role === 'agent' || m.role === 'human') || !!ctx.memory;
+    const opening = !companySpoke ? openingLine(settings, company, language, ctx.inside_team_hours ?? true) : null;
     const make = (reply: string | null, extra: { fallback?: boolean; opening?: string | null } = {}): AgentPlan => ({
         language, opening: extra.opening ?? null, relayed_question_ids: reply && !extra.fallback ? tools.relayedAnswers : [], reply, actions: tools.actions, trace,
         guard_problems: problems, fallback: extra.fallback ?? false, model_used: modelUsed, usage,
@@ -140,7 +192,12 @@ export async function planAgentTurn(ctx: AgentContext, generate: Generate, limit
     }
     // 3. A reason the manager ticked, in the customer's own words.
     if (rule.kind === 'handover') {
-        tools.handover(rule.trigger, 'The customer wrote: ' + raw.slice(0, 400));
+        // A reservation naming a unit («ابي أحجز الشقة U-49283») becomes the reservation request itself, as
+        // reserve_request makes it, before the hand-over (scenario lab, 10 Dec: the request list stayed empty).
+        if (rule.trigger === 'reservation')
+            await reserveNamedUnit(tools, ctx, raw);
+        if (!tools.isStopped())
+            tools.handover(rule.trigger, 'The customer wrote: ' + raw.slice(0, 400));
         return make(fixedLine(rules, 'handover', language, company, settings));
     }
     // An image, file or video with words: nobody here can see it, so the client's rep is asked to look
@@ -159,10 +216,39 @@ export async function planAgentTurn(ctx: AgentContext, generate: Generate, limit
         return make(greetingReply(rules, settings, company, language, ctx.inside_team_hours ?? true));
     // 5. Declined topics go out as a fixed line; the model answers only the rest.
     const refusedNow = relayTurn ? [] : refusedTopicsBy(rules, raw, settings.refused_topics);
-    const lead = refusedNow.length ? fixedLine(rules, 'refusal', language, company, settings) : opening;
-    const messages: ModelMessage[] = [{ role: 'user', content: JSON.stringify({ now: ctx.now, language, history: ctx.messages.slice(-config.maxHistory), calls: ctx.calls, profiles: ctx.profiles, main_project: ctx.main_project, original_attribution: ctx.original_attribution, commitments: ctx.commitments, asked: ctx.asked, sent_projects: ctx.sent_projects, pending_questions: ctx.pending_questions, colleague_answers: ctx.colleague_answers, refused_now: refusedNow, ...(relayTurn ? { trigger: 'colleague_answer' } : {}) }) }];
+    // The fixed refusal goes out once per chat. When the customer comes back to the topic, the model says
+    // it plainly in its own words and offers the team, instead of the same line again (lab, 9 Dec).
+    const refusalLine = refusedNow.length ? fixedLine(rules, 'refusal', language, company, settings) : null;
+    const refusalSaid = !!refusalLine?.trim() && ctx.messages.some(m => m.role === 'agent' && m.text.includes(refusalLine.trim()));
+    const lead = refusalLine && !refusalSaid ? refusalLine : opening;
+    // Projects this chat already named or received: code resolves them, so the model does not spend a
+    // round on find_project every message (lab 9 Dec: find_project ran on almost every turn).
+    const chatText = fold(ctx.messages.map(m => m.text).join(' \n '));
+    // v2 prepare step: each named project comes as a short card (types, "from" prices, which features
+    // exist), and the cards count as facts for the number check like a tool result.
+    const knownProjects = ctx.projects.filter(p => ctx.sent_projects.includes(p.id) || !!ctx.staff_sent?.projects.some(x => x.project_id === p.id) || (!!p.name && chatText.includes(fold(p.name)))).slice(0, 4).map(p => projectCard(ctx, p));
+    for (const card of knownProjects) tools.facts.push(card);
+    // v2 prepare step: wishes the new messages state are searched by code before the model starts.
+    // It runs as a real search, so send_units may use its units; a misread costs only this hint.
+    let preparedSearch: Record<string, unknown> | null = null;
+    const prepared = relayTurn ? null : prepareSearch(ctx);
+    if (prepared) {
+        try { preparedSearch = { read_from: prepared.read_from, criteria: prepared.criteria, result: await tools.execute('search', prepared.criteria as Record<string, unknown>) }; }
+        catch { preparedSearch = null; }
+    }
+    // v2 memory: a long chat is read as its rolling summary plus the last MEMORY_WINDOW messages.
+    const memory = readMemory(ctx.memory);
+    const history = memory ? ctx.messages.slice(-MEMORY_WINDOW) : ctx.messages.slice(-config.maxHistory);
+    // Replay C088 #8, C089 #4: the reply answered an older message or re-asked what a colleague had just asked.
+    // The company's last message (a colleague's or the assistant's) and the questions the company already put
+    // in this chat are handed over explicitly.
+    const lastCompany = [...ctx.messages].reverse().find(m => m.role !== 'customer');
+    const companyQuestions = ctx.messages.filter(m => m.role !== 'customer' && /[؟?]/.test(m.text)).slice(-6).map(m => m.text.slice(0, 300));
+    const messages: ModelMessage[] = [{ role: 'user', content: JSON.stringify({ now: ctx.now, language, ...(memory ? { memory: { summary: memory.summary, facts: memory.facts } } : {}), history, ...(lastCompany ? { last_company_message: { from: lastCompany.role === 'agent' ? 'assistant' : 'colleague', text: lastCompany.text.slice(0, 600) } } : {}), ...(companyQuestions.length ? { company_already_asked: companyQuestions } : {}), known_projects: knownProjects, ...(preparedSearch ? { prepared_search: preparedSearch } : {}), calls: ctx.calls.map(c => (c.summary ? { ...c, transcript: undefined } : { ...c, transcript: c.transcript?.slice(0, 800) })), profiles: ctx.profiles, main_project: ctx.main_project, original_attribution: ctx.original_attribution, commitments: ctx.commitments, asked: ctx.asked, sent_projects: ctx.sent_projects, ...(ctx.staff_sent?.projects.length || ctx.staff_sent?.media.images || ctx.staff_sent?.media.documents || ctx.staff_sent?.media.videos || ctx.staff_sent?.media.location_links ? { staff_sent: ctx.staff_sent } : {}), ...(ctx.client_interest?.length ? { client_interest: ctx.client_interest } : {}), pending_questions: ctx.pending_questions, colleague_answers: ctx.colleague_answers, refused_now: refusedNow, ...(refusalSaid ? { refusal_already_sent: true } : {}), ...(relayTurn ? { trigger: 'colleague_answer' } : {}) }) }];
     const signal = AbortSignal.timeout(limits.deadlineMs);
-    const system = appSystemPrompt(company, settings, rules);
+    // Prompt in three parts, stable first so the prompt cache reuses the longest start: core rules (same
+    // for every company), tool guidance (same while the tool list is), then this company's settings.
+    const system = joinPromptParts([coreRules(), toolGuidance(AGENT_TOOLS), companyPart(settings, company, rules)]);
     let rewritten = false;
     const finish = (reply: string): AgentPlan => {
         // A relay turn's reply is the relay: its answers are used even if the model did not say so,
@@ -222,6 +308,9 @@ export async function planAgentTurn(ctx: AgentContext, generate: Generate, limit
             const reply = response.content.filter((b): b is Extract<ModelBlock, {
                 type: 'text';
             }> => b.type === 'text').map(b => b.text).join('').trim();
+            // A non-buyer gets the fixed line once; any later turn in the chat is silent (the team has the task).
+            if (tools.actions.some(a => a.kind === 'handoff' && a.reason === 'not_buying'))
+                return make(notBuyingSent(ctx) ? null : NOT_BUYING_LINE[language]);
             if (reply === '<no_reply>' || !reply) {
                 if (!relayTurn)
                     return make(null, { opening: lead });
@@ -235,10 +324,24 @@ export async function planAgentTurn(ctx: AgentContext, generate: Generate, limit
             problems = checkAgentReply(reply, tools, turn, settings);
             if (!problems.length)
                 return finish(reply);
-            if (rewritten)
+            if (rewritten) {
+                // Only style left after the rewrite: trim in code and check again, rather than lose the reply.
+                if (problems.every(p => STYLE_ONLY.test(p))) {
+                    const trimmed = trimStyle(reply);
+                    const left = trimmed ? checkAgentReply(trimmed, tools, turn, settings) : ['empty message'];
+                    if (!left.length)
+                        return finish(trimmed);
+                    problems = left;
+                }
                 break;
+            }
             rewritten = true;
-            messages.push({ role: 'user', content: 'Rewrite only the final reply. Do not call further tools. Correct these issues: ' + problems.join('; ') });
+            // The replay of 100 real clients (9 Dec): 22 good replies were lost because the rewrite still
+            // asked two questions. Say exactly what one question means.
+            const how = problems.includes('One question only')
+                ? ' The whole reply may contain exactly one question mark (؟ or ?): keep the single most useful question at the end and turn any other question into a plain statement.'
+                : '';
+            messages.push({ role: 'user', content: 'Rewrite only the final reply. Do not call further tools. Correct these issues: ' + problems.join('; ') + '.' + how });
         }
     }
     catch (error) {
@@ -253,4 +356,29 @@ export async function planAgentTurn(ctx: AgentContext, generate: Generate, limit
         ? 'AI is paused for this company: the month\'s AI ceiling is reached or the assistant is paused (Settings > AI use). A person needs to answer.'
         : 'Model or fact/style validation failed. Review the original conversation.');
     return make(fallbackText(language), { fallback: true, opening: refusedNow.length ? lead : null });
+}
+
+/** Words that could be a unit code: letters, digits and dashes with at least two digits («U-49283», "G-101"). */
+const CODE_LIKE = /[\p{L}\d]+(?:-[\p{L}\d]+)*/gu;
+/**
+ * The unit the customer named in this message or one of their last few, staged as a reservation request (search,
+ * then reserve_request: the same checks and the same rep task as when the model calls it). Nothing when no
+ * offered unit was named, or the unit is no longer available: the hand-over then goes on as before.
+ */
+export async function reserveNamedUnit(tools: TurnTools, ctx: AgentContext, raw: string): Promise<boolean> {
+    const said = [raw, ...ctx.messages.filter(m => m.role === 'customer').slice(-6).reverse().map(m => m.text)];
+    for (const text of said) {
+        for (const token of text.match(CODE_LIKE) ?? []) {
+            if (!/\d.*\d/.test(token) || token.length < 3) continue;
+            const unit = ctx.units.find(u => sameUnitCode(u.code, token)) ?? (ctx.offers ?? []).find(o => sameUnitCode(o.unit_code, token));
+            if (!unit) continue;
+            const projectId = unit.project_id, unitId = 'unit_id' in unit ? unit.unit_id : unit.id, code = 'unit_code' in unit ? unit.unit_code : unit.code;
+            try {
+                await tools.execute('search', { project_id: projectId, unit_code: code });
+                await tools.execute('reserve_request', { project_id: projectId, unit_id: unitId, customer_evidence: raw });
+                return true;
+            } catch { return false; }
+        }
+    }
+    return false;
 }

@@ -1,5 +1,6 @@
 /**
- * Reservation requests from the company website (migration 20261103300500, docs/sales/lead-to-keys.md).
+ * Reservation requests from the company website (migration 20261103300500, docs/sales/lead-to-keys.md) and,
+ * since 10 Dec 2026, from the WhatsApp assistant (20261210300000).
  * The website's intake keeps the request; Sales sees the ones in its scope (reservation_requests.view)
  * and starts the reservation from one with the reservation tool, or declines it with a reason
  * (reservation_requests.manage). The database enforces every rule; this module only carries them.
@@ -14,10 +15,15 @@ export const REQUEST_STATUS_LABEL: Record<RequestStatus, [string, string]> = {
   started: ['بدأ الحجز', 'Reservation started'],
   declined: ['رُفض', 'Declined'],
 };
+export type RequestSource = 'website' | 'whatsapp_assistant';
+export const REQUEST_SOURCE_LABEL: Record<RequestSource, [string, string]> = {
+  website: ['من الموقع', 'Website'],
+  whatsapp_assistant: ['من مساعد واتساب', 'WhatsApp assistant'],
+};
 export interface ReservationRequestRow {
   id: string;
   status: RequestStatus;
-  source: 'website';
+  source: RequestSource;
   requested_at: string;
   /** As the customer wrote them on the site. */
   submitted: { name?: string; phone?: string; message?: string; lang?: 'ar' | 'en' };

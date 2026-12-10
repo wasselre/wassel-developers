@@ -96,6 +96,38 @@ const KINDS: Record<string, Kind> = {
     what: ['An automatic follow-up could not be stopped after the client replied.', 'تعذّر إيقاف متابعة تلقائية بعد رد العميل.'],
     todo: ['Open the client and stop their automatic follow-up, so no more messages go out.', 'افتح العميل وأوقف متابعته التلقائية حتى لا تُرسل رسائل أخرى.'], link: 'client',
   },
+  assistant_task_unassigned: {
+    what: ['The assistant made a task for a client who has no salesperson, so nobody was told.', 'أنشأ المساعد مهمة لعميل بلا موظف مسؤول، فلم يُبلَّغ أحد.'],
+    todo: ['Give the task to a salesperson.', 'أسند المهمة إلى موظف.'], link: 'task',
+  },
+  assistant_review_task_failed: {
+    what: ['A question or visit request from WhatsApp could not become a task.', 'تعذّر تحويل سؤال أو طلب زيارة من واتساب إلى مهمة.'],
+    todo: ['Open the assistant\'s review list and handle it by hand.', 'افتح قائمة مراجعة المساعد وتعامل معه يدوياً.'],
+  },
+  assistant_reservation_request_failed: {
+    what: ['A customer asked on WhatsApp to reserve a unit, but the reservation request could not be saved.', 'طلب عميل على واتساب حجز وحدة، لكن تعذّر حفظ طلب الحجز.'],
+    todo: ['Open the client and add the reservation request by hand.', 'افتح العميل وأضف طلب الحجز يدوياً.'], link: 'client',
+  },
+  assistant_reservation_label_failed: {
+    what: ['A WhatsApp reservation request was saved, but its task could not be labelled with the unit.', 'حُفظ طلب حجز من واتساب، لكن تعذّر وضع رقم الوحدة على مهمته.'],
+    todo: ['Open the client and check which unit they asked for.', 'افتح العميل وتحقق من الوحدة التي طلبها.'], link: 'client',
+  },
+  assistant_callback_task_failed: {
+    what: ['A customer asked on WhatsApp to be called at a time, but the call task could not be made.', 'طلب عميل على واتساب أن يُتصل به في وقت محدد، لكن تعذّر إنشاء مهمة الاتصال.'],
+    todo: ['Open the client and book the call by hand.', 'افتح العميل واحجز الاتصال يدوياً.'], link: 'client',
+  },
+  assistant_recontact_task_failed: {
+    what: ['A customer asked on WhatsApp to be contacted later, but the check-in task could not be made.', 'طلب عميل على واتساب التواصل معه لاحقاً، لكن تعذّر إنشاء مهمة المتابعة.'],
+    todo: ['Open the client and add a follow-up for the date they named.', 'افتح العميل وأضف متابعة في التاريخ الذي ذكره.'], link: 'client',
+  },
+  assistant_hot_lead_task_failed: {
+    what: ['A keen buyer wrote on WhatsApp, but the call task for them could not be made.', 'كتب عميل جاد على واتساب، لكن تعذّر إنشاء مهمة الاتصال به.'],
+    todo: ['Open the client and call them.', 'افتح العميل واتصل به.'], link: 'client',
+  },
+  assistant_financing_task_failed: {
+    what: ['A customer asked about financing on WhatsApp, but the financing follow-up could not be made.', 'سأل عميل عن التمويل على واتساب، لكن تعذّر إنشاء متابعة التمويل.'],
+    todo: ['Open the client and add a financing follow-up by hand.', 'افتح العميل وأضف متابعة تمويل يدوياً.'], link: 'client',
+  },
   wa_checkin_call_failed: {
     what: ['A check-in call after a WhatsApp message could not be booked.', 'تعذّر حجز مكالمة متابعة بعد رسالة واتساب.'],
     todo: ['Open the task and book the call by hand.', 'افتح المهمة واحجز المكالمة يدوياً.'], link: 'task',

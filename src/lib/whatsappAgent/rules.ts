@@ -23,6 +23,7 @@ import {
   type AssistantSettings, type BrokerPolicy, type Language, type RefusedTopic,
 } from './settings.js';
 import { companyNameForText } from '../companyProfile/format.js';
+import { BUILT_IN_GREETINGS, EXTRA_OPT_OUT_PHRASES, EXTRA_PERSON_ASK, isOnlyGreeting } from './builtInWords.js';
 import { whatsappAgent as agentConfig } from '../../../config/runtimeBindings.js';
 
 /** The signals code reads from the customer's words. visit and high_budget come from the turn, not from words. */
@@ -39,6 +40,19 @@ export const BUILT_IN_SIGNALS: ReadonlyArray<[SignalTrigger, RegExp]> = [
   ['on_site', /(?:انا|وصلت)(?: الحين)? (?:في|عند|الي) (?:المشروع|الموقع)|في الطريق لكم|جايكم الحين|\bi(?:'m| am) (?:here|at the (?:site|project)|on (?:the|my) way)/],
   ['multi_unit', /وحدتين|ثلاث وحدات|كذا وحده|عده وحدات|(?:two|several|multiple) units/],
 ];
+
+/**
+ * A call asked for at a time («ممكن أحد يتصل علي الساعة ٨ الليلة؟», "call me tomorrow at 5"): the assistant books it
+ * (callback_request) and stays with the chat, instead of the person_ask hand-over (scenario lab, 10 Dec). Only a
+ * customer who wants a person or no bot («ابي موظف», "a real person") still hands over. Matched on folded text.
+ */
+const CALL_ASK = /اتصل|اتصال|يتصل|تتصل|تتصلون|يكلمني|تكلمني|كلمني|كلموني|\bcall\b|\bring me\b|\bphone me\b/;
+const CALL_TIME = /الساعه|ساعه [0-9٠-٩]|[0-9٠-٩]{1,2}(?:[:.][0-9٠-٩]{2})? ?(?:الصبح|الصباح|الظهر|العصر|المغرب|العشا|الليل|مساء|صباحا|(?:ص|م)(?=\s|$|[؟?.!،])|pm\b|am\b)|الليله|بكره|بكرا|بعد بكره|غدا|العصر|المغرب|العشاء|الظهر|tonight|tomorrow|this (?:evening|afternoon|morning)|\bat [0-9]{1,2}\b|[0-9]{1,2} ?(?:pm|am)\b|o'?clock/;
+const WANTS_PERSON = /موظف|انسان|بشر|مو بوت|مب بوت|مو روبوت|شخص حقيقي|مندوب|real person|\bhuman\b|not a bot|\bagent\b/;
+export const timedCallAsk = (raw: string): boolean => {
+  const folded = foldForTopics(raw);
+  return CALL_ASK.test(folded) && CALL_TIME.test(folded) && !WANTS_PERSON.test(folded);
+};
 
 export const BUILT_IN_BROKER = /وسيط عقاري|سمسار|مسوق عقاري|مكتب عقار|معي عميل|عندي عميل|لدي عميل|عمولتي|عموله للوسيط|\breal estate (?:agent|broker)\b|\bbroker\b|\bmy client\b|broker commission/;
 
@@ -216,11 +230,18 @@ export function phraseOk(word: string): boolean {
   return f.replace(/\s/g, '').length >= 3 || /\S\s+\S/.test(f);
 }
 
+const PROPERTY_AFTER = /(?:لا ترسل|لا تراسل|لا ترسلي|لا ترسلون)(?: لي| لنا)? (?:شقق|شقه|فلل|فيلا|فله|دور|ادوار|وحدات|وحده|تاون|عروض|مشاريع|اراضي|ارض|بنتهاوس|اي شقه|غير)/;
+/** A built-in stop phrase is the message's point: a short message, not about which homes to send. */
+export const optOutShaped = (folded: string): boolean => folded.split(/\s+/).filter(Boolean).length <= 12 && !PROPERTY_AFTER.test(folded);
+
 /** Why a message opts out: a built-in phrase (null word) or the company's own word. */
 export function optOutMatch(rules: AssistantRules, raw: string): { word: string | null } | null {
   const folded = foldForTopics(raw);
   if (!folded) return null;
-  if (containsAny(folded, DEFAULT_OPT_OUT_PHRASES)) return { word: null };
+  // v2 (9 Dec, tested on 4,994 real customer messages): a built-in phrase counts only in a short message, and not
+  // when it is about which homes to send («لا ترسل لي شقق»). Matched anywhere, it opted out a buyer's wish list,
+  // a long voice note and a bot's auto-reply: an opt-out is permanent, so the rule must be sure.
+  if ((containsAny(folded, DEFAULT_OPT_OUT_PHRASES) || containsAny(folded, EXTRA_OPT_OUT_PHRASES)) && optOutShaped(folded)) return { word: null };
   const own = addedMatch(folded, rules.opt_out_phrases.filter((w) => !(DEFAULT_OPT_OUT_PHRASES as readonly string[]).includes(w)));
   if (own) return { word: own };
   const whole = folded.replace(/[!.]$/, '').trim();
@@ -233,7 +254,9 @@ export const isOptOutBy = (rules: AssistantRules, raw: string): boolean => optOu
 export function isBareGreetingBy(rules: AssistantRules, raw: string): boolean {
   if (!rules.greeting.enabled) return false;
   const whole = foldForTopics(raw.replace(/[! .،]+$/u, ''));
-  return whole.length > 0 && rules.greeting.words.some((w) => foldForTopics(w.replace(/[! .،]+$/u, '')) === whole);
+  if (whole.length > 0 && rules.greeting.words.some((w) => foldForTopics(w.replace(/[! .،]+$/u, '')) === whole)) return true;
+  // v2: the built-in list from real chats, and greetings joined with pleasantries («السلام عليكم مساء الخير يالغالي»).
+  return isOnlyGreeting(raw, rules.greeting.words);
 }
 
 export function brokerMatch(rules: AssistantRules, raw: string): { word: string | null } | null {
@@ -249,7 +272,10 @@ export const looksLikeBrokerBy = (rules: AssistantRules, raw: string): boolean =
 export function handoverMatches(rules: AssistantRules, raw: string): Array<{ trigger: SignalTrigger; word: string | null }> {
   const folded = foldForTopics(raw);
   return BUILT_IN_SIGNALS.flatMap(([key, re]): Array<{ trigger: SignalTrigger; word: string | null }> => {
-    if (re.test(folded)) return [{ trigger: key, word: null }];
+    // v2 (real-data test, 9 Dec): a built-in ask for a person counts in a message of up to 25 words; longer ones were
+    // broadcasts and notices that mention calling, not a customer asking.
+    const builtIn = key === 'person_ask' ? folded.split(/\s+/).length <= 25 && (re.test(folded) || EXTRA_PERSON_ASK.test(folded)) : re.test(folded);
+    if (builtIn) return [{ trigger: key, word: null }];
     const own = addedMatch(folded, rules.signals[key] ?? []);
     return own ? [{ trigger: key, word: own }] : [];
   });
@@ -337,7 +363,12 @@ export function firstPreRule(input: {
   if (!raw || raw === '[MEDIA_UNTRANSCRIBED]') return { kind: 'media' };
   const broker = input.settings.broker_policy !== 'answer' ? brokerMatch(input.rules, raw) : null;
   if (broker && input.settings.broker_policy !== 'answer') return { kind: 'broker', policy: input.settings.broker_policy, word: broker.word };
-  for (const m of handoverMatches(input.rules, raw)) if (input.handsOver(m.trigger)) return { kind: 'handover', trigger: m.trigger, word: m.word };
+  const timedCall = timedCallAsk(raw);
+  for (const m of handoverMatches(input.rules, raw)) {
+    // A call at a stated time is booked by the AI (callback_request), unless the company's own word matched.
+    if (m.trigger === 'person_ask' && timedCall && m.word === null) continue;
+    if (input.handsOver(m.trigger)) return { kind: 'handover', trigger: m.trigger, word: m.word };
+  }
   if (isBareGreetingBy(input.rules, raw)) return input.greetedToday ? { kind: 'greeting_again' } : { kind: 'greeting' };
   const refused = refusedMatches(input.rules, raw, input.settings.refused_topics);
   return refused.length ? { kind: 'refused', topics: refused.map((m) => m.topic), words: refused.flatMap((m) => (m.word ? [m.word] : [])) } : { kind: 'model' };
@@ -391,3 +422,6 @@ export function followupWordingProblem(line: string): 'empty' | 'too_long' | 'li
   if (/\{\{|\}\}/.test(line.replace(/\{\{\s*company\s*\}\}/g, ''))) return 'placeholder';
   return null;
 }
+
+/** How many phrases the built-in lists hold, for the settings screen. */
+export const BUILT_IN_COUNTS = { greetings: BUILT_IN_GREETINGS.length, opt_out: DEFAULT_OPT_OUT_PHRASES.length + DEFAULT_OPT_OUT_EXACT.length + EXTRA_OPT_OUT_PHRASES.length };

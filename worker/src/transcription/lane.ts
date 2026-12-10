@@ -9,16 +9,25 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { aiQueueRefusalAction, isAiBudgetRefusal } from '../lib/aiUsage.js';
 import { sweepPrivateAudio } from '../fileAi/privateAudio.js';
-import { loadTranscriptionProfile, type TranscriptionProfile } from './capability.js';
-import { transcribeRecording, type Recording, type RecordingText } from './recording.js';
+import { chosenProvider, loadTranscriptionProfile, type TranscriptionProfile } from './capability.js';
+import { transcribeRecording, type Recording, type RecordingProvider, type RecordingText } from './recording.js';
+import type { ElevenLabsModel } from './elevenlabs.js';
 
 interface Claim { kind: 'message' | 'call'; id: string; message_id?: string; call_id?: string; bucket: string; path: string; attempts: number }
 
 export interface TranscriptionDeps {
   sb: SupabaseClient;
   workerId: string;
-  profile?: Pick<TranscriptionProfile, 'limits' | 'arabicRetryMinMs'>;
-  transcribe?: (sb: SupabaseClient, rec: Recording, opts: { maxBytes: number; arabicRetryMinMs?: number }) => Promise<RecordingText>;
+  profile?: Pick<TranscriptionProfile, 'limits' | 'arabicRetryMinMs' | 'provider' | 'providers'>;
+  transcribe?: (sb: SupabaseClient, rec: Recording, opts: { maxBytes: number; arabicRetryMinMs?: number; provider?: RecordingProvider }) => Promise<RecordingText>;
+}
+
+/** The config's provider choice, as the recording step takes it (refused unless approved). */
+export function recordingProvider(profile: Pick<TranscriptionProfile, 'provider' | 'providers'>): RecordingProvider {
+  const chosen = chosenProvider(profile as TranscriptionProfile);
+  if (chosen.name === 'fal') return { name: 'fal' };
+  const p = profile.providers.elevenlabs;
+  return { name: 'elevenlabs', model: chosen.model as ElevenLabsModel, language: p.language ?? null, zeroRetention: p.zeroRetention === true };
 }
 
 type FailMode = 'retry' | 'wait' | 'final';
@@ -53,7 +62,7 @@ export async function runTranscriptionOne(deps: TranscriptionDeps): Promise<bool
     ? { bucket: claim.bucket, path: claim.path, operation: 'whatsapp_voice_note', entityKind: 'chat_message', entityId: claim.message_id ?? claim.id }
     : { bucket: claim.bucket, path: claim.path, operation: 'call_recording', entityKind: 'call', entityId: claim.call_id ?? claim.id };
   try {
-    const t = await transcribe(sb, rec, { maxBytes: profile.limits.audioBytes, arabicRetryMinMs: profile.arabicRetryMinMs });
+    const t = await transcribe(sb, rec, { maxBytes: profile.limits.audioBytes, arabicRetryMinMs: profile.arabicRetryMinMs, provider: recordingProvider(profile) });
     const saved = claim.kind === 'message'
       ? await sb.rpc('transcription_save', { p_job: claim.id, p_text: t.text, p_lang: t.language })
       : await sb.rpc('transcription_call_save', { p_queue_id: claim.id, p_text: t.text });

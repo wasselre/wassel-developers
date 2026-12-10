@@ -20,6 +20,7 @@ export const APPROVED_PROVIDER_FILES = {
   'worker/src/ai/providers/anthropic.ts': 'the role lane owns one hold around each attempt',
   'worker/src/imageGen.ts': 'fal submission holds are settled by terminal polling rows',
   'worker/src/marketing/content/falTranscribe.ts': 'fal transcription reserves and records its units',
+  'worker/src/transcription/elevenlabs.ts': 'ElevenLabs Scribe reserves and records its minutes like fal transcription',
   'worker/src/studioDesigner/fal.ts': 'trackUnits owns the fal hold and settlement',
   'supabase/functions/_shared/aiUsage.ts': 'Deno budget and metering wrappers',
   'supabase/functions/_shared/anthropic.ts': 'the cached Deno client is returned through trackedAnthropic',
@@ -27,9 +28,9 @@ export const APPROVED_PROVIDER_FILES = {
   'scripts/fleet/lib/aiBilling.mjs': 'administrative Anthropic organization API only; no inference',
 };
 
-const PROVIDER_ORIGINS = ['api.anthropic.com', 'queue.fal.run', 'fal.run'];
+const PROVIDER_ORIGINS = ['api.anthropic.com', 'queue.fal.run', 'fal.run', 'api.elevenlabs.io'];
 /** A process.env name that reaches a provider. */
-const PROVIDER_ENV = /ANTHROPIC|FAL/;
+const PROVIDER_ENV = /ANTHROPIC|FAL|ELEVENLABS/;
 const PROVIDER_SCAN_DIRS = ['api', 'worker/src', 'supabase/functions', 'scripts', 'src'];
 const SKIPPED_SOURCE_NAME = /^(?:\.env(?:\..*)?|\.kimi(?:\..*)?|\.fleet|secrets|node_modules|\.git)$/;
 const TEST_SOURCE = /(?:^|\/)(?:__tests__\/|[^/]+\.(?:test|spec)\.[cm]?[jt]sx?$)/;
@@ -316,5 +317,5 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     console.error(`Services: ${problems.length} problem(s):\n${problems.map((p) => `  ${p}`).join('\n')}`);
     process.exit(1);
   }
-  console.log(`Services: every /api call is served or decided, and direct Anthropic/fal access is budget-wrapped (${Object.keys(APPROVED_PROVIDER_FILES).length} approved adapters).`);
+  console.log(`Services: every /api call is served or decided, and direct Anthropic/fal/ElevenLabs access is budget-wrapped (${Object.keys(APPROVED_PROVIDER_FILES).length} approved adapters).`);
 }

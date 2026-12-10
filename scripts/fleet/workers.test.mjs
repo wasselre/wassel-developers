@@ -107,7 +107,7 @@ describe('company binding and plans', () => {
       UNRELATED_SECRET: 'must-not-pass-through',
     };
     const secrets = workerSecrets({ ...COMPANY, workerSecret: WAKE, serviceRoleKey: 'synthetic-service-key', env }, COMPANY);
-    expect(SHARED_KEY_NAMES).toEqual(['APP_ANTHROPIC_API_KEY', 'ANTHROPIC_API_KEY', 'FAL_KEY']);
+    expect(SHARED_KEY_NAMES).toEqual(['APP_ANTHROPIC_API_KEY', 'ANTHROPIC_API_KEY', 'FAL_KEY', 'ELEVENLABS_API_KEY']);
     expect(secrets).toEqual({
       APP_PROJECT_REF: REF,
       APP_ORIGIN: COMPANY.origin,

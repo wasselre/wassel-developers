@@ -1,0 +1,11 @@
+{
+  "id": "gold", "order": 3, "title": "Gold questions",
+  "about": "Real customer questions, each with the tool that should answer it and the right answer computed from the records.",
+  "script": "scripts/ai-lab/gold-questions.mjs",
+  "reads": ["<export>/chat_messages.csv", "<records>", "<picks>"],
+  "writes": ["<gold>/candidates.json", "<gold>/gold.json"],
+  "checks": [
+    { "metric": "questions", "op": "=", "value": 172, "says": "All 172 hand-picked gold questions built" },
+    { "metric": "problems", "op": "=", "value": 0, "says": "No pick failed to build" }
+  ]
+}

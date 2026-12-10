@@ -19,7 +19,6 @@
 .wa-assistant h3 { margin: 0; font-size: var(--standard-text-18); font-weight: var(--standard-weight-bold); }
 .wa-assistant p { margin: 0; }
 
-.wa-assistant__top { display: grid; gap: var(--standard-space-8); }
 .wa-assistant__chips { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); }
 .wa-assistant__lead { color: var(--standard-earth); font-size: var(--standard-text-16); }
 
@@ -150,17 +149,6 @@
 .wa-list__item a { display: inline-flex; min-height: var(--standard-tap-phone); align-items: center; color: var(--standard-earth); font-weight: var(--standard-weight-bold); }
 .wa-assistant .standard-choice-buttons__choice { min-width: 48px; }
 
-.wa-stop {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--standard-space-8);
-  align-items: center;
-  padding: var(--standard-space-12);
-  border: 1px solid var(--standard-border-20);
-  border-radius: var(--standard-radius-16);
-  background: var(--standard-white);
-}
-.wa-stop > p { flex-basis: 100%; }
 .wa-done { color: var(--standard-success); font-weight: var(--standard-weight-bold); }
 .wa-words__heading { font-weight: var(--standard-weight-bold); }
 .wa-details > summary { display: flex; min-height: var(--standard-tap-phone); align-items: center; color: var(--standard-earth); font-weight: var(--standard-weight-bold); cursor: pointer; }
@@ -171,3 +159,47 @@
   .wa-save__actions > * { width: 100%; }
   .wa-save__actions .standard-button { width: 100%; min-height: 48px; }
 }
+
+/* v2 (owner review, 9 Dec 2026): compact cards in two columns (P13.K5), one row per setting. */
+.wa-assistant { max-width: 1320px; }
+.wa-assistant__head { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); align-items: center; }
+.wa-assistant__grow { flex: 1; }
+.wa-assistant__notes { display: grid; gap: var(--standard-space-4); }
+.wa-assistant__col { display: grid; gap: var(--standard-space-16); align-content: start; min-width: 0; }
+.wa-card--compact { gap: var(--standard-space-8); padding: var(--standard-space-16); }
+.wa-card--compact .wa-card__head { align-items: center; justify-content: space-between; }
+.wa-setting { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); align-items: center; justify-content: space-between; min-height: 48px; padding-block: var(--standard-space-4); border-block-start: 1px solid var(--standard-divider-10); }
+.wa-setting__text { display: grid; min-width: 0; }
+.wa-setting__label { font-weight: var(--standard-weight-bold); }
+.wa-setting__control { min-width: 0; }
+.wa-setting-switch, .wa-setting-stack { display: grid; gap: var(--standard-space-8); padding-block: var(--standard-space-4); border-block-start: 1px solid var(--standard-divider-10); }
+.wa-more { display: grid; gap: var(--standard-space-8); justify-items: start; padding-block-start: var(--standard-space-4); }
+.wa-more__body { display: grid; gap: var(--standard-space-12); width: 100%; }
+.wa-try__model { display: flex; gap: var(--standard-space-8); align-items: center; padding: var(--standard-space-8) var(--standard-space-12); border: 1px solid var(--standard-border-14); border-radius: var(--standard-radius-12); background: var(--standard-cream); }
+.wa-try__model > span:last-child { display: grid; }
+.wa-try__dot { width: 10px; height: 10px; flex: none; border-radius: var(--standard-radius-chip); background: var(--standard-success); }
+.wa-try__bubble { max-width: 85%; padding: var(--standard-space-8) var(--standard-space-12); border-radius: var(--standard-radius-12); white-space: pre-wrap; overflow-wrap: anywhere; }
+.wa-try__bubble--in { justify-self: start; background: var(--standard-white); border: 1px solid var(--standard-border-14); }
+.wa-try__bubble--out { justify-self: end; background: var(--standard-success-soft, var(--standard-sand)); }
+@media (min-width: 900px) {
+  .wa-assistant__cards { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .wa-card--wide { grid-column: 1 / -1; }
+}
+@media (min-width: 1100px) {
+  .wa-assistant__layout { grid-template-columns: minmax(0, 1fr) 340px; }
+}
+/* Try it as a WhatsApp chat (owner review, 9 Dec 2026: «the box with the colours of WhatsApp, back and forth»). */
+.wa-try__chat { display: flex; flex-direction: column; gap: var(--standard-space-8); min-height: 220px; max-height: 420px; overflow-y: auto; padding: var(--standard-space-12); border-radius: var(--standard-radius-12); background: color-mix(in srgb, var(--standard-sand) 55%, var(--standard-cream)); }
+.wa-try__empty { margin: auto; padding: var(--standard-space-8) var(--standard-space-12); border-radius: var(--standard-radius-12); background: var(--standard-white); color: var(--standard-earth); font-size: var(--standard-text-14); text-align: center; }
+.wa-try__bubble { position: relative; max-width: 85%; margin: 0; padding: var(--standard-space-8) var(--standard-space-12); border-radius: var(--standard-radius-12); font-size: var(--standard-text-16); line-height: var(--standard-line-paragraph); box-shadow: 0 1px 0 var(--standard-border-14); }
+.wa-try__bubble--in { align-self: flex-start; background: var(--standard-white); border: 0; border-start-start-radius: 4px; }
+.wa-try__bubble--out { align-self: flex-end; background: var(--standard-success-surface); border-start-end-radius: 4px; }
+.wa-try__bubble--ai { color: var(--standard-earth); font-style: italic; }
+.wa-try__fired { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); align-items: center; }
+.wa-try__result { background: transparent; padding: 0; }
+.wa-try__input { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--standard-space-8); align-items: end; }
+.wa-try__actions { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); }
+/* A long chip label («Bank approval and financing») wraps instead of pushing its card wider than the column. */
+.wa-assistant__col > *, .wa-setting-stack > *, .wa-setting-switch > * { min-width: 0; }
+.wa-assistant .wa-words__chips > * { max-width: 100%; }
+.wa-assistant .wa-words__chips .standard-filter-chip { max-width: 100%; height: auto; min-height: 44px; white-space: normal; text-align: start; }

@@ -11,7 +11,7 @@ import { TurnTools } from './tools.js';
 import { EMPTY_COMPANY_PROFILE } from '../../../src/lib/companyProfile/format.js';
 import { DEFAULT_ASSISTANT_SETTINGS as DEFAULTS, brokerDeclineLine, handoverLine, refusalLine, type AssistantSettings } from '../../../src/lib/whatsappAgent/settings.js';
 import {
-  DEFAULT_ASSISTANT_RULES, DEFAULT_VISIT_TIMEZONE, DEFAULT_WAIT_SECONDS, firstPreRule, fixedLine, greetedToday, isBareGreetingBy, isOptOutBy,
+  DEFAULT_ASSISTANT_RULES, DEFAULT_VISIT_TIMEZONE, DEFAULT_WAIT_SECONDS, firstPreRule, fixedLine, timedCallAsk, greetedToday, isBareGreetingBy, isOptOutBy, handoverSignalsBy,
   readAssistantRules, rulesProblem, type AssistantRules,
 } from '../../../src/lib/whatsappAgent/rules.js';
 import { whatsappAgent as config } from '../../../config/runtimeBindings.js';
@@ -41,8 +41,20 @@ describe('no saved rules: today\'s behaviour', () => {
     for (const s of samples) expect(isOptOutBy(DEFAULT_ASSISTANT_RULES, s), s).toBe(OLD_OPT_OUT.test(s.trim()));
     expect(isOptOut('stop')).toBe(true);
   });
-  it('counts the same messages as a bare greeting', () => {
-    for (const s of samples) expect(isBareGreetingBy(DEFAULT_ASSISTANT_RULES, s), s).toBe(OLD_GREETING.test(s));
+  it('still counts every old bare greeting, and now the real-chat ones (v2, 9 Dec)', () => {
+    for (const s of samples) if (OLD_GREETING.test(s)) expect(isBareGreetingBy(DEFAULT_ASSISTANT_RULES, s), s).toBe(true);
+    for (const s of ['مساء النور', 'وعليكم السلام ورحمة الله', 'يعطيك العافية', 'صباح الخير', 'السلام عليكم مساء الخير يالغالي', 'هلا والله اخوي', 'حياك الله', 'Good morning!'])
+      expect(isBareGreetingBy(DEFAULT_ASSISTANT_RULES, s), s).toBe(true);
+    for (const s of ['السلام عليكم ابي شقة', 'كيف الحال', 'مهتم بمشروع مينا', 'مساء الخير كم السعر؟', 'hello, any villas?', 'تمام'])
+      expect(isBareGreetingBy(DEFAULT_ASSISTANT_RULES, s), s).toBe(false);
+  });
+  it('stops on the wider stop phrases, but a polite no is not an opt-out', () => {
+    for (const s of ['احذفوا رقمي لو سمحت', 'لا عاد ترسل', 'please remove my number', 'لا تزعجوني']) expect(isOptOutBy(DEFAULT_ASSISTANT_RULES, s), s).toBe(true);
+    for (const s of ['لا شكرا', 'مو مهتم', 'ارسلي الموقع']) expect(isOptOutBy(DEFAULT_ASSISTANT_RULES, s), s).toBe(false);
+  });
+  it('hears the real ways customers asked for a person', () => {
+    for (const s of ['ابي احد يكلمني', 'تواصل معي لو سمحت', 'ممكن رقم مدير التسويق', 'ارسلي رقمكم']) expect(handoverSignalsBy(DEFAULT_ASSISTANT_RULES, s), s).toContain('person_ask');
+    expect(handoverSignalsBy(DEFAULT_ASSISTANT_RULES, 'كم رقم الوحدة؟')).not.toContain('person_ask');
   });
   it('keeps today\'s fixed lines, waiting time and time zone, from the product config', () => {
     for (const lang of ['ar', 'en'] as const) {
@@ -157,5 +169,56 @@ describe('the faults fixed', () => {
     // Yesterday's reply does not count: a new day gets the greeting again.
     const yesterday = [{ ...earlier[0], at: '2026-10-05T22:00:00+03:00' }, { id: 'm', role: 'customer' as const, text: 'السلام عليكم', at: '2026-10-06T15:59:00+03:00' }];
     expect((await planAgentTurn(ctx('السلام عليكم', { messages: yesterday }), never())).model_used).toBe(false);
+  });
+});
+
+describe('built-in rules on real old-CRM messages (9 Dec, 4,994 customer messages)', () => {
+  const R = DEFAULT_ASSISTANT_RULES;
+  it('never stops messages for a wish list, a long voice note or a bot reply', () => {
+    expect(isOptOutBy(R, 'دور مع حوش أو تاون هاوس لا ترسل لي شقق البدجت إلى 2 مليون')).toBe(false);
+    expect(isOptOutBy(R, 'هذا الرقم مخصص للرسائل الآلية من تطبيق عقار. نأسف لعدم قدرتنا على الرد على رسالتك. بإمكانك التواصل مع خدمة العملاء لإيقاف الرسائل من خلال الوسائل التالية موقع وتطبيق')).toBe(false);
+    expect(isOptOutBy(R, 'لا ترسل لي رسائل')).toBe(true);
+    expect(isOptOutBy(R, 'الغاء الاشتراك')).toBe(true);
+  });
+  it('hands over real ways of asking for a person, not long broadcasts', () => {
+    for (const m of ['ابي احد يكلمني', 'ممكن رقم مدير التسويق', 'تواصل معي لو سمحت', 'اتمنى يتواصل معي واتس اب'])
+      expect(handoverSignalsBy(R, m).includes('person_ask'), m).toBe(true);
+    const broadcast = 'العميل لن يشعر بأي اختلاف سواء اتصل على 05 أو 01 لكن في المكالمات الصادرة من طرفكم ستظهر برقم 01 وليس 05 ويمكنكم التواصل معنا والتجديد بسهولة من التطبيق أو الموقع الرسمي في أي وقت تواصل معي';
+    expect(handoverSignalsBy(R, broadcast).includes('person_ask')).toBe(false);
+  });
+  it('catches real bare greetings', () => {
+    for (const m of ['السلام وعليكم', 'هلا فيك', 'اسعد الله مساك', 'صبحك الله بالخير', 'مساء النور والسرور', 'وعليكم السلام يامرحبا']) expect(isBareGreetingBy(R, m), m).toBe(true);
+    expect(isBareGreetingBy(R, 'السلام عليكم ماعندكم بالياسمين')).toBe(false);
+  });
+});
+
+describe('the welcome line (Stage 5 replay, 9 Dec)', () => {
+  const ask = 'كم سعر الفيلا؟';
+  it('opens a new conversation with the welcome', async () => {
+    const plan = await planAgentTurn(ctx(ask), script([text('السعر من الشركة يتأكد لك.')]));
+    expect(plan.opening).toBeTruthy();
+  });
+  it('does not greet mid-conversation when a rep already replied', async () => {
+    const messages: AgentContext['messages'] = [
+      { id: 'a', role: 'customer', text: 'السلام عليكم', at: '2026-10-06T15:00:00+03:00' },
+      { id: 'b', role: 'human', text: 'وعليكم السلام، تفضل', at: '2026-10-06T15:05:00+03:00' },
+      { id: 'c', role: 'customer', text: ask, at: '2026-10-06T15:59:00+03:00' },
+    ];
+    const plan = await planAgentTurn(ctx(ask, { messages }), script([text('السعر من الشركة يتأكد لك.')]));
+    expect(plan.opening).toBeNull();
+  });
+});
+
+describe('a call asked for at a time is booked, not handed over (scenario lab, 10 Dec)', () => {
+  const pre = (text: string) => firstPreRule({ text, settings: settings(), rules: DEFAULT_ASSISTANT_RULES, handsOver: () => true, greetedToday: false });
+  it('goes to the AI when the customer names a time for the call', () => {
+    for (const t of ['ممكن أحد يتصل علي الساعة ٨ الليلة؟', 'اتصلوا علي بكرة العصر', 'كلموني الساعه 5', 'call me tomorrow at 5', 'Can you call me at 8 pm?']) {
+      expect(timedCallAsk(t), t).toBe(true);
+      expect(pre(t).kind, t).toBe('model');
+    }
+  });
+  it('still hands over a call with no time, or a customer who wants a person', () => {
+    for (const t of ['اتصلوا علي', 'ابي اكلم موظف الحين', 'ابي موظف يتصل علي الساعة ٨ مو بوت', 'call me', 'I want a real person to call me at 8'])
+      expect(pre(t), t).toMatchObject({ kind: 'handover', trigger: 'person_ask' });
   });
 });

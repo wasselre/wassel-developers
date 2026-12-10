@@ -3,7 +3,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AgentContext, AgentPlan } from '../../../src/lib/whatsappAgent/types.js';
 import { readStoredProfiles } from '../clientPrefs/profileTarget.js';
 import { chatLanguage, planAgentTurn, type Generate } from './brain.js';
-import { createAgentGenerator, modelActive } from './provider.js';
+import { createAgentGenerator, createMemoryGenerator, modelActive, type TextGenerate } from './provider.js';
+import { MEMORY_SYSTEM, MEMORY_WINDOW, memoryInput, messagesToFold, parseMemory, readMemory } from './memory.js';
 import { readAssistantSettings } from '../../../src/lib/whatsappAgent/settings.js';
 import { fixedLine, readAssistantRules } from '../../../src/lib/whatsappAgent/rules.js';
 import { whatsappAgent as config, whatsapp } from '../../../config/runtimeBindings.js';
@@ -30,7 +31,7 @@ export function contextFromSnapshot(raw: AgentContext & {
 export async function runClaimedAgent(svc: SupabaseClient, job: {
     id: string;
     token: string;
-}, generate: Generate = createAgentGenerator()): Promise<{
+}, generate: Generate = createAgentGenerator(), memoryGenerate?: TextGenerate): Promise<{
     committed: boolean;
     reason?: string;
 }> {
@@ -41,7 +42,29 @@ export async function runClaimedAgent(svc: SupabaseClient, job: {
     // An older database sends no rules: readAssistantRules gives today's defaults.
     const context: AgentContext = { ...contextFromSnapshot(snapshot), company: await loadCompanyProfile(svc), settings: readAssistantSettings(policy.settings), rules: readAssistantRules(policy.rules), inside_team_hours: policy.inside_team_hours, resumed_at: policy.resumed_at };
     const plan = await planAgentTurn(context, generate);
-    return rpc(svc, 'app_wa_agent_commit', { p_job: job.id, p_token: job.token, p_plan: plan });
+    const result = await rpc<{ committed: boolean; reason?: string }>(svc, 'app_wa_agent_commit', { p_job: job.id, p_token: job.token, p_plan: plan });
+    if (result?.committed && context.messages.length > MEMORY_WINDOW)
+        await updateChatMemory(svc, job, context, memoryGenerate);
+    return result;
+}
+/**
+ * v2: fold messages older than the window into the chat's memory, after the turn is saved. Best effort:
+ * a failure is logged and the next turn reads the older messages it still needs from the database.
+ */
+export async function updateChatMemory(svc: SupabaseClient, job: { id: string; token: string }, context: AgentContext, generate?: TextGenerate): Promise<boolean> {
+    try {
+        const previous = readMemory(context.memory);
+        const fold = messagesToFold(context.messages, previous);
+        if (!fold.length) return false;
+        const text = await (generate ?? createMemoryGenerator())(MEMORY_SYSTEM, memoryInput(previous, fold));
+        const memory = parseMemory(text, fold);
+        if (!memory) return false;
+        return await rpc<boolean>(svc, 'app_wa_agent_memory_save', { p_job: job.id, p_token: job.token, p_memory: memory });
+    }
+    catch (error) {
+        console.warn('[appAgent] chat memory not updated:', error instanceof Error ? error.message : String(error));
+        return false;
+    }
 }
 export function assertAgentActivated(): void {
     if (!config.enabled || !config.providerEnabled || !whatsapp.aiRepliesEnabled)
@@ -71,7 +94,11 @@ export function renderProjectPackage(ctx: AgentContext, payload: Delivery['paylo
     const units = ctx.units.filter(u => payload.unit_ids?.includes(u.id));
     if (units.length !== (payload.unit_ids?.length ?? 0))
         throw new Error('Available units changed');
-    return [p.name, p.district, ...units.slice(0, 3).map(u => [u.code, u.type, u.bedrooms === null ? null : `${u.bedrooms} ${payload.language === 'en' ? 'bedrooms' : 'غرف'}`, u.area === null ? null : `${u.area} ${payload.language === 'en' ? 'm²' : 'م²'}`, u.price === null ? (payload.language === 'en' ? 'Price requires confirmation' : 'السعر يحتاج تأكيد') : `${u.price.toLocaleString('en-US')} ${payload.language === 'en' ? 'SAR' : 'ريال'}`].filter(Boolean).join(' · '))].filter(Boolean).join('\n');
+    // v2: the project's approved customer message (Projects → Project message) replaces the generated
+    // name/district header when the manager wrote one; its files go out as media rows from the commit.
+    const approved = payload.language === 'en' ? (p.approved_message?.body_en || p.approved_message?.body_ar) : (p.approved_message?.body_ar || p.approved_message?.body_en);
+    const header = approved?.trim() ? [approved.trim()] : [p.name, p.district];
+    return [...header, ...units.slice(0, 3).map(u => [u.code, u.type, u.bedrooms === null ? null : `${u.bedrooms} ${payload.language === 'en' ? 'bedrooms' : 'غرف'}`, u.area === null ? null : `${u.area} ${payload.language === 'en' ? 'm²' : 'م²'}`, u.price === null ? (payload.language === 'en' ? 'Price requires confirmation' : 'السعر يحتاج تأكيد') : `${u.price.toLocaleString('en-US')} ${payload.language === 'en' ? 'SAR' : 'ريال'}`].filter(Boolean).join(' · '))].filter(Boolean).join('\n');
 }
 /**
  * Reasons app_private.wa_agent_block gives that mean "not now", never "not this message": the row
@@ -298,7 +325,7 @@ export interface AssistantTryResult {
     mode: string;
     reply_hours_open: boolean;
 }
-type TryClaim = Pick<AgentContext, 'projects' | 'units'> & {
+type TryClaim = Pick<AgentContext, 'projects' | 'units' | 'unavailable_units'> & {
     id: string;
     token: string;
     messages: Array<{ role: 'customer' | 'agent'; text: string }>;
@@ -324,7 +351,7 @@ export async function runAssistantTry(svc: SupabaseClient, id: string, generate?
             session: 'try', chat_wid: 'try', client_id: 'try', now: claim.now, language: chatLanguage(claim.messages),
             messages: claim.messages.map((m, i) => ({ id: `try-${i}`, role: m.role, text: m.text, at: claim.now })),
             calls: [], profiles: [], main_project: null, original_attribution: {}, commitments: [], asked: [], sent_projects: [], pending_questions: [], colleague_answers: [],
-            projects: claim.projects, units: claim.units, company: await loadCompanyProfile(svc), settings: readAssistantSettings(claim.settings), rules: readAssistantRules(claim.rules), inside_team_hours: claim.inside_team_hours,
+            projects: claim.projects, units: claim.units, unavailable_units: claim.unavailable_units ?? [], company: await loadCompanyProfile(svc), settings: readAssistantSettings(claim.settings), rules: readAssistantRules(claim.rules), inside_team_hours: claim.inside_team_hours,
         };
         const live = generate ?? (modelActive() ? createAgentGenerator('assistant_try', { kind: 'assistant_try', id }) : null);
         let modelOff = false;

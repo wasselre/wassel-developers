@@ -1,0 +1,17 @@
+{
+  "id": "reading", "order": 5, "title": "Search reading on real chats",
+  "about": "The search-first reading (budget, bedrooms, type, city, district, project) on every real message, scored on 200 hand-marked messages and 100 held-out ones.",
+  "script": "scripts/ai-lab/search-reading-on-real-chats.ts",
+  "reads": ["<export>/chat_messages.csv", "<records>", "<labels>", "<labels777>"],
+  "writes": ["<reading>/reading-report.json", "<reading>/review-score.json", "<reading>/review-score-777.json"],
+  "checks": [
+    { "metric": "main.budget.right", "op": ">=", "value": 21, "says": "Budget read right in 21 of 22 (hand-marked 200)" },
+    { "metric": "main.bedrooms.right", "op": ">=", "value": 19, "says": "Bedrooms 19 of 19" },
+    { "metric": "main.type.right", "op": ">=", "value": 51, "says": "Unit type 51 of 51" },
+    { "metric": "main.city.right", "op": ">=", "value": 31, "says": "City 31 of 31" },
+    { "metric": "main.district.right", "op": ">=", "value": 12, "says": "District 12 of 12" },
+    { "metric": "main.project.right", "op": ">=", "value": 9, "says": "Project 9 of 10" },
+    { "metric": "main.false_reads", "op": "<=", "value": 6, "says": "False reads (field read when nothing was said) at or under 6" },
+    { "metric": "heldout.right", "op": ">=", "value": 96, "says": "Held-out 100: at least 96 field reads right (96 of 101 on 9 Dec)" }
+  ]
+}

@@ -1,5 +1,5 @@
 /**
- * Reservation requests from the company website, at the top of Deals (reservation_requests.view;
+ * Reservation requests from the company website and the WhatsApp assistant, at the top of Deals (reservation_requests.view;
  * docs/sales/lead-to-keys.md). A person starts the reservation with the reservation tool, opened on
  * the request's client and unit, or declines it with a reason (reservation_requests.manage). Once
  * started, the request opens its deal and the usual chain follows: the customer link, the signature,
@@ -10,7 +10,7 @@ import { AlertTriangle, ExternalLink, Globe2, Loader2, PlayCircle, XCircle } fro
 import ReservationTool from '@/components/ReservationTool';
 import { dealError } from '@/lib/deals/errors';
 import {
-  REQUEST_STATUS_LABEL, ReservationRequestsApiContext, requestOpen, unitOpen,
+  REQUEST_SOURCE_LABEL, REQUEST_STATUS_LABEL, ReservationRequestsApiContext, requestOpen, unitOpen,
   type ReservationRequestRow, type ReservationRequestsList,
 } from '@/lib/reservations/requests';
 
@@ -31,12 +31,12 @@ export default function ReservationRequests({ isAr, version, onOpenDeal, onChang
   }, [api, all, isAr]);
   useEffect(() => { void load(); }, [load, version]);
   if (error) return <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>;
-  if (!list) return <p className="flex items-center gap-2 text-xs text-charcoal/60"><Loader2 size={14} className="animate-spin" />{t('جارٍ تحميل طلبات الموقع…', 'Loading website requests…')}</p>;
+  if (!list) return <p className="flex items-center gap-2 text-xs text-charcoal/60"><Loader2 size={14} className="animate-spin" />{t('جارٍ تحميل طلبات الحجز…', 'Loading reservation requests…')}</p>;
   const waiting = list.requests.filter(requestOpen).length;
   if (!list.requests.length && !all) return null;
-  return <section className="space-y-2 rounded-xl border border-[#e8d9c0aa] bg-white p-3" aria-label={t('طلبات الحجز من الموقع', 'Reservation requests from the website')}>
+  return <section className="space-y-2 rounded-xl border border-[#e8d9c0aa] bg-white p-3" aria-label={t('طلبات الحجز', 'Reservation requests')}>
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3 className="flex items-center gap-2 text-sm font-bold text-[#6b4226]"><Globe2 size={15} />{t('طلبات الحجز من الموقع', 'Reservation requests from the website')}
+      <h3 className="flex items-center gap-2 text-sm font-bold text-[#6b4226]"><Globe2 size={15} />{t('طلبات الحجز', 'Reservation requests')}
         <b className="rounded-md bg-[#f0e7d7] px-1.5 text-[#6b4226]">{waiting}</b></h3>
       <label className="app-check text-xs"><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />{t('كل الطلبات', 'All requests')}</label>
     </div>
@@ -77,6 +77,7 @@ function RequestRow({ r, isAr, canManage, onStart, onOpenDeal, onDeclined }: {
       <span>{[r.project.name, r.unit.number && t(`وحدة ${r.unit.number}`, `Unit ${r.unit.number}`)].filter(Boolean).join(' · ') || t('بلا وحدة', 'No unit')}
         <small className="block text-charcoal/50">{when}</small></span>
       <span className="rounded-full bg-[#f0e7d7] px-2 py-0.5 font-semibold text-[#6b4226]">{REQUEST_STATUS_LABEL[r.status]?.[isAr ? 0 : 1] ?? r.status}</span>
+      <span className="rounded-full border border-sand px-2 py-0.5 text-[#6b4226]">{REQUEST_SOURCE_LABEL[r.source]?.[isAr ? 0 : 1] ?? r.source}</span>
       {canManage && requestOpen(r) && <button type="button" className={small} onClick={onStart}><PlayCircle size={12} />{t('بدء الحجز', 'Start the reservation')}</button>}
       {canManage && requestOpen(r) && !declining && <button type="button" className={small} onClick={() => setDeclining(true)}><XCircle size={12} />{t('رفض', 'Decline')}</button>}
       {r.reservation && <button type="button" className={small} onClick={() => onOpenDeal(r.reservation!.id)}><ExternalLink size={12} />{t('فتح الصفقة', 'Open the deal')}</button>}

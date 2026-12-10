@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AI sales agent lab</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{--bg:#0f1115;--card:#171a21;--card2:#1e222b;--line:#2a2f3a;--text:#e6e8ee;--muted:#9aa3b2;--ok:#3ecf8e;--bad:#ff6b6b;--warn:#f5b84a;--off:#7d8594;--acc:#c9d1dc}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif}
+header{padding:18px 24px;border-bottom:1px solid var(--line);display:flex;gap:16px;align-items:baseline;flex-wrap:wrap}
+h1{font-size:18px;margin:0;font-weight:600}.muted{color:var(--muted)}.small{font-size:12px}
+main{padding:16px 24px;display:grid;gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);white-space:nowrap}th{color:var(--muted);font-weight:500;font-size:12px}
+td.num{font-variant-numeric:tabular-nums}
+.pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;border:1px solid var(--line)}
+.pass{color:var(--ok);border-color:#24533f}.fail{color:var(--bad);border-color:#5a2a2a}
+.controls{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+select,button{background:var(--card2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font:inherit}
+button{cursor:pointer}button.on{border-color:var(--acc);color:var(--acc)}
+.layout{display:grid;grid-template-columns:340px 1fr;gap:16px;align-items:start}
+.list{max-height:72vh;overflow:auto}
+.item{padding:8px 10px;border-radius:8px;cursor:pointer;display:flex;justify-content:space-between;gap:8px}
+.item:hover,.item.sel{background:var(--card2)}
+.turn{border-top:1px solid var(--line);padding:12px 0}
+.bubble{padding:9px 12px;border-radius:12px;max-width:85%;white-space:pre-wrap;margin:4px 0}
+.cust{background:#22303f;margin-right:auto}.agent{background:#1f3a2c;margin-left:auto}
+[dir=rtl].bubble{text-align:right}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0}.chip{font-size:11px;padding:1px 7px;border-radius:6px;background:var(--card2);color:var(--muted);border:1px solid var(--line)}
+.err{border-left:3px solid var(--bad);padding:4px 10px;margin:6px 0;background:#2a1b1e;border-radius:0}.err.minor{border-left-color:var(--warn);background:#2a2419}
+.verdict{background:var(--card2);border-radius:10px;padding:10px 12px;margin-bottom:8px}
+.bar{height:6px;background:var(--card2);border-radius:4px;overflow:hidden;width:120px;display:inline-block;vertical-align:middle;margin-right:6px}.bar i{display:block;height:100%;background:var(--ok)}
+/* harness + replay (step 3-6): status colours only */
+h2{font-size:15px;margin:0 0 10px;font-weight:600}
+.st{white-space:nowrap;display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:1px 9px;border-radius:999px;border:1px solid var(--line)}
+.st::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
+.st.pass{color:var(--ok);border-color:#24533f}.st.warn{color:var(--warn);border-color:#5a4720}.st.fail{color:var(--bad);border-color:#5a2a2a}.st.not_run{color:var(--off)}
+.banner{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.stages td{white-space:normal;vertical-align:top}.stages tr.row{cursor:pointer}.stages tr.row:hover td{background:var(--card2)}
+.nums{display:flex;gap:6px 16px;flex-wrap:wrap}.nums span b{font-variant-numeric:tabular-nums}
+.checks{margin:2px 0 6px;padding:0;list-style:none}.checks li{padding:2px 0;font-size:13px}.checks .mark{display:inline-block;width:16px}
+.ok-t{color:var(--ok)}.warn-t{color:var(--warn)}.fail-t{color:var(--bad)}.off-t{color:var(--off)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:10px 0}
+.tile{background:var(--card2);border-radius:10px;padding:10px 12px}.tile .k{font-size:12px;color:var(--muted)}.tile .v{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}@media (max-width:900px){.two,.layout{grid-template-columns:1fr}}
+.bar.warn i{background:var(--warn)}.bar.fail i{background:var(--bad)}
+.why{font-size:12px;color:var(--muted)}
+main>*,.two>section{min-width:0}.card{overflow-x:auto}
+.two td,.two th{white-space:normal}
+</style>
+</head>
+<body>
+<header><h1>AI sales agent lab</h1><span class="muted">Local tests of the WhatsApp assistant. Real data stays on this PC.</span><span id="spent" class="muted small"></span></header>
+<main>
+  <section class="card" id="harness"><h2>Harness: stages in order</h2><div id="hBanner" class="banner muted">Loading…</div><table class="stages" id="hStages"></table>
+    <p class="muted small">Each stage has a written contract (what it reads, what it writes, its pass rules). A failed rule stops the run; later stages show as not run. Click a stage to see its rules. Run: <code>node scripts/ai-lab/harness.mjs</code></p></section>
+  <div class="two">
+    <section class="card"><h2>Tool scorecard (no AI)</h2><table id="hTools"></table><p class="muted small">Each gold question run through the agent's own tool code on the real catalogue. "Needs model" = questions whose answer depends on the model's own step, so code can't mark them.</p></section>
+    <section class="card"><h2>Replay on real clients</h2><div class="controls"><label class="small muted">Run <select id="rTag"></select></label><span id="rState" class="small muted"></span></div><div id="replay"></div></section>
+  </div>
+  <h2 style="margin:8px 0 0">Model comparison (fictional customers, AI judge)</h2>
+  <section class="card">
+    <div class="controls"><b>Compare models</b><label class="muted small">Round <select id="tag"></select></label></div>
+    <table id="cmp"></table>
+    <p class="muted small">Pass = the judge found no serious mistake in the whole chat. Score 1–5 = how good a salesperson it was. Cost per 1,000 replies = what 1,000 customer messages would cost on that model.</p>
+  </section>
+  <section class="card">
+    <div class="controls">
+      <label class="small muted">Set <select id="set"><option value="long">Long chats (simulated customers)</option><option value="single">One-message tests</option></select></label>
+      <label class="small muted">Model <select id="model"></select></label>
+      <label class="small muted">Show <select id="filt"><option value="all">All chats</option><option value="fail">Failed only</option><option value="pass">Passed only</option></select></label>
+    </div>
+    <div class="layout" style="margin-top:12px"><div class="list" id="list"></div><div id="detail" class="muted">Pick a chat on the left.</div></div>
+  </section>
+</main>
+<script>
+const $=(s)=>document.querySelector(s);let RUNS=[],CUR=null,SEL=null;
+const money=(n,d=3)=>'$'+(n||0).toFixed(d);const pct=(n)=>(n*100).toFixed(1)+'%';
+const esc=(s)=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const rtl=(s)=>/[؀-ۿ]/.test(s||'')?'rtl':'ltr';
+async function load(){const j=await (await fetch('/api/runs')).json();RUNS=j.runs;const total=(j.spent||[]).reduce((a,x)=>a+x.usd,0);$('#spent').textContent='Lab spend so far: '+money(total,2);
+ const tags=[...new Set(RUNS.map(r=>r.tag))];$('#tag').innerHTML=tags.map(t=>`<option>${esc(t)}</option>`).join('');renderCmp();renderPick();}
+function renderCmp(){const tag=$('#tag').value;const rs=RUNS.filter(r=>r.tag===tag).sort((a,b)=>a.set.localeCompare(b.set)||a.model.localeCompare(b.model));
+ $('#cmp').innerHTML='<tr><th>Set</th><th>Model</th><th>Chats</th><th>Pass</th><th>Score</th><th>Serious mistakes</th><th>Small mistakes</th><th>Replies</th><th>AI calls / reply</th><th>Tokens in / reply</th><th>Cost / reply</th><th>Cost / 1,000 replies</th></tr>'+
+ rs.map(r=>`<tr><td>${r.set==='long'?'Long chats':'One message'}</td><td>${esc(r.model.replace('claude-',''))} ${r.run>1?'(run '+r.run+')':''}</td><td class=num>${r.chats}</td><td class=num><span class=bar><i style="width:${r.passRate*100}%"></i></span>${pct(r.passRate)}</td><td class=num>${r.avgScore.toFixed(2)}</td><td class=num>${r.critical}</td><td class=num>${r.minor}</td><td class=num>${r.replies}</td><td class=num>${r.callsPerReply.toFixed(2)}</td><td class=num>${Math.round(r.inputPerReply).toLocaleString()}</td><td class=num>${money(r.costPerReply,4)}</td><td class=num>${money(r.costPerReply*1000,2)}</td></tr>`).join('');}
+function renderPick(){const tag=$('#tag').value,set=$('#set').value;const ms=RUNS.filter(r=>r.tag===tag&&r.set===set);$('#model').innerHTML=ms.map(r=>`<option value="${esc(r.file)}">${esc(r.model.replace('claude-',''))}${r.run>1?' run '+r.run:''}</option>`).join('');openRun();}
+async function openRun(){const f=$('#model').value;if(!f){$('#list').innerHTML='';return;}CUR=await (await fetch('/api/run?file='+encodeURIComponent(f))).json();renderList();}
+function renderList(){const filt=$('#filt').value;const cs=CUR.conversations.filter(c=>filt==='all'||(filt==='pass')===c.verdict.pass);
+ $('#list').innerHTML=cs.map(c=>`<div class="item ${SEL===c.id?'sel':''}" data-id="${esc(c.id)}"><span>${esc(c.id)} <span class="muted small">${esc(c.theme)}</span></span><span class="pill ${c.verdict.pass?'pass':'fail'}">${c.verdict.pass?'pass':'fail'} ${c.verdict.score??''}</span></div>`).join('')||'<p class=muted>None.</p>';
+ document.querySelectorAll('.item').forEach(e=>e.onclick=()=>{SEL=e.dataset.id;renderList();renderChat();});if(SEL)renderChat();}
+function renderChat(){const c=CUR.conversations.find(x=>x.id===SEL);if(!c){$('#detail').innerHTML='<p class=muted>Pick a chat on the left.</p>';return;}
+ const errs=c.verdict.errors||[];
+ let h=`<div class=verdict><span class="pill ${c.verdict.pass?'pass':'fail'}">${c.verdict.pass?'Pass':'Fail'}</span> <b>Score ${c.verdict.score}/5</b> <span class="muted small">ended: ${esc(c.ended)} · ${c.turns.length} replies · model ${money(c.cost,4)} · judge ${money(c.judgeCost,3)}</span><p>${esc(c.verdict.summary)}</p>${c.verdict.good?`<p class=muted>Did well: ${esc(c.verdict.good)}</p>`:''}<p class="muted small">Customer: ${esc(c.persona||'')} <br>Good behaviour expected: ${esc(c.expect)}</p></div>`;
+ for(const e of errs.filter(e=>!e.turn))h+=`<div class="err ${e.severity}"><b>${esc(e.type)}</b> ${esc(e.why)}</div>`;
+ c.turns.forEach((t,i)=>{h+=`<div class=turn><div class="muted small">Turn ${i+1} · ${t.calls} AI call(s) · ${t.input.toLocaleString()} tokens in · ${money(t.cost,4)}</div>
+ <div class="bubble cust" dir="${rtl(t.customer)}">${esc(t.customer)}</div>
+ <div class="bubble agent" dir="${rtl(t.reply)}">${esc(t.reply||'(no reply sent)')}</div>
+ <div class=chips>${t.tools.map(x=>`<span class=chip title="${esc(JSON.stringify(x.input))}\n→ ${esc(x.result)}">${esc(x.tool)}</span>`).join('')}${t.actions.map(a=>`<span class=chip style="color:var(--acc)">${esc(a.kind+(a.reason?': '+a.reason:''))}</span>`).join('')}${t.error?`<span class=chip style="color:var(--bad)">${esc(t.error)}</span>`:''}</div>
+ ${errs.filter(e=>e.turn===i+1).map(e=>`<div class="err ${e.severity}"><b>${e.severity==='critical'?'Serious':'Small'} · ${esc(e.type)}</b> ${esc(e.why)}${e.quote?`<div class=muted dir="${rtl(e.quote)}">“${esc(e.quote)}”</div>`:''}</div>`).join('')}</div>`;});
+ $('#detail').innerHTML=h;}
+$('#tag').onchange=()=>{renderCmp();renderPick();};$('#set').onchange=renderPick;$('#model').onchange=openRun;$('#filt').onchange=renderList;
+load();setInterval(async()=>{const tag=$('#tag').value;const j=await (await fetch('/api/runs')).json();if(j.runs.length!==RUNS.length){RUNS=j.runs;renderCmp();}},15000);
+
+// ---------- harness (3-5) and replay (3-6)
+const ST={pass:'Pass',warn:'Warning',fail:'Fail',not_run:'Not run'};
+const st=(s)=>'<span class="st '+s+'">'+ST[s]+'</span>';
+const n=(x)=>typeof x==='number'?x.toLocaleString('en-US'):esc(x??'–');
+const jo=(t)=>new Date(t).toLocaleString('en-GB',{timeZone:'Asia/Amman',day:'numeric',month:'short',hour:'numeric',minute:'2-digit',hour12:true})+' Jordan';
+const KEYS={
+ rules:m=>[['Messages',m.customer_messages],['Chats',m.chats],['Wrong stops',m.wrong_stops],['Greetings caught',m.greeting],['Hand-overs',m.handovers],['Broker',m.broker]],
+ catalog:m=>[['Projects',m.projects],['Units',m.units],['With price',m.units_with_price],['With city',m.projects_with_city+' projects']],
+ gold:m=>[['Questions',m.questions],['Build problems',m.problems],['Candidates',m.candidates]],
+ scorecard:m=>[['Right',m.right+' of '+m.scored],['Wrong',m.wrong],['Needs model',m.model_step]],
+ reading:m=>[['Hand-marked 200',m.main.right+' of '+m.main.stated+' right'],['False reads',m.main.false_reads],['Held-out 100',m.heldout.right+' of '+m.heldout.stated]],
+ 'replay-dry':m=>[['Chats',m.chatsDone+' of '+m.chats],['Turns',m.turns],['Errors',m.errors],['Cost','$'+m.spentUsd]],
+ replay:m=>[['Pass rate',m.passRate==null?'–':pct(m.passRate)],['Chats',m.chatsDone+' of '+m.chats],['Cost',money(m.spentUsd,2)]],
+};
+let OPEN=new Set();
+async function loadHarness(){const h=await (await fetch('/api/harness')).json();
+ if(!h){$('#hBanner').textContent='No harness run yet. Run: node scripts/ai-lab/harness.mjs';return;}
+ $('#hBanner').innerHTML=st(h.status)+' <span><b>'+h.counts.pass+'</b> pass · <b>'+h.counts.warn+'</b> warning · <b>'+h.counts.fail+'</b> fail · <b>'+h.counts.not_run+'</b> not run</span><span class="muted small">'+jo(h.finishedAt)+' · '+Math.round(h.seconds)+' s · '+(h.paid?'paid replay on, cap $'+h.maxUsd:'free stages only ($0)')+(h.failTest?' · deliberate failure test in "'+esc(h.failTest)+'"':'')+'</span>';
+ $('#hStages').innerHTML='<tr><th></th><th>Stage</th><th>Key numbers</th><th>Status</th><th>Time</th></tr>'+h.stages.map(s=>{
+  const nums=s.metrics&&KEYS[s.id]?KEYS[s.id](s.metrics).map(([k,v])=>'<span>'+esc(k)+' <b>'+n(v)+'</b></span>').join(''):'';
+  const rules=(s.checks||s.rules.map(r=>({...r,ok:null}))).map(c=>{const cls=c.ok===null?'off-t':c.ok?'ok-t':c.level==='warn'?'warn-t':'fail-t';const mk=c.ok===null?'·':c.ok?'✓':c.level==='warn'?'!':'✗';
+   return '<li class="'+cls+'"><span class="mark">'+mk+'</span>'+esc(c.says||c.metric)+(c.ok===false?' <span class=why>(is '+esc(JSON.stringify(c.actual))+', needs '+esc(c.op)+' '+esc(JSON.stringify(c.value))+')</span>':'')+'</li>';}).join('');
+  return '<tr class="row" data-id="'+esc(s.id)+'"><td class="muted">'+s.order+'</td><td><b>'+esc(s.title)+'</b>'+(s.paid?' <span class="chip">paid</span>':'')+'<div class="why">'+esc(s.about)+'</div></td><td><div class="nums">'+(nums||'<span class="off-t">'+esc(s.why||'')+'</span>')+'</div>'+(s.why&&nums?'<div class="why">'+esc(s.why)+'</div>':'')+'</td><td>'+st(s.status)+'</td><td class="num muted">'+(s.seconds!=null?(s.seconds<10?s.seconds:Math.round(s.seconds))+'&nbsp;s':'')+'</td></tr>'+
+   (OPEN.has(s.id)?'<tr><td></td><td colspan=4><ul class="checks">'+rules+'</ul><div class="why">Reads: '+esc(s.reads.join(', '))+'<br>Writes: '+esc(s.writes.join(', '))+'</div></td></tr>':'');}).join('');
+ document.querySelectorAll('#hStages tr.row').forEach(r=>r.onclick=()=>{const id=r.dataset.id;OPEN.has(id)?OPEN.delete(id):OPEN.add(id);loadHarness();});
+ const sc=h.stages.find(s=>s.id==='scorecard');
+ if(!sc?.metrics){$('#hTools').innerHTML='<tr><td class=muted>Scorecard stage did not run.</td></tr>';return;}
+ $('#hTools').innerHTML='<tr><th>Tool</th><th>Right</th><th>Wrong</th><th>Needs model</th><th></th></tr>'+Object.entries(sc.metrics.byTool).sort((a,b)=>(b[1].right+b[1].wrong)-(a[1].right+a[1].wrong)).map(([t,v])=>{const tot=v.right+v.wrong;const r=tot?v.right/tot:0;
+  return '<tr><td>'+esc(t)+'</td><td class=num>'+v.right+' of '+tot+'</td><td class="num '+(v.wrong?'fail-t':'')+'">'+v.wrong+'</td><td class="num muted">'+v.model_step+'</td><td>'+st(v.wrong?'fail':'pass')+'</td></tr>';}).join('')+
+  '<tr><td><b>All tools</b></td><td class=num><b>'+sc.metrics.right+' of '+sc.metrics.scored+'</b></td><td class=num>'+sc.metrics.wrong+'</td><td class="num muted">'+sc.metrics.model_step+'</td><td></td></tr>';}
+let REPLAYS=[];
+async function loadReplays(){REPLAYS=await (await fetch('/api/replays')).json();const cur=$('#rTag').value;
+ const pick=cur&&REPLAYS.some(r=>r.tag===cur)?cur:(REPLAYS.find(r=>r.tag==='full-sonnet')||REPLAYS.find(r=>r.model!=='fake')||REPLAYS[0]||{}).tag;
+ $('#rTag').innerHTML=REPLAYS.map(r=>'<option value="'+esc(r.tag)+'"'+(r.tag===pick?' selected':'')+'>'+esc(r.tag)+' ('+esc(r.model==='fake'?'fake model, $0':String(r.model).replace('claude-',''))+')</option>').join('');renderReplay();}
+function renderReplay(){const r=REPLAYS.find(x=>x.tag===$('#rTag').value);if(!r){$('#replay').innerHTML='<p class=muted>No replay output yet.</p>';return;}
+ const running=!r.finished;const lvl=r.passRate==null?'not_run':r.passRate>=0.95?'pass':r.passRate>=0.85?'warn':'fail';
+ $('#rState').innerHTML=(running?st('warn').replace('Warning','Still running'):st(r.stopped?'fail':'pass').replace('Pass','Finished').replace('Fail','Stopped'))+' <span>updated '+jo(r.updatedAt)+'</span>';
+ const tile=(k,v,cls='')=>'<div class="tile"><div class="k">'+k+'</div><div class="v '+cls+'">'+v+'</div></div>';
+ const rows=(o)=>Object.entries(o).sort((a,b)=>b[1]-a[1]);
+ const fails=rows(r.failuresByType);const hand=rows(r.handoffsByReason);
+ $('#replay').innerHTML='<div class="tiles">'+
+  tile('Replies passing fact check',r.passRate==null?'–':pct(r.passRate),lvl==='pass'?'ok-t':lvl==='warn'?'warn-t':lvl==='fail'?'fail-t':'off-t')+
+  tile('Model replies checked',n(r.passTurns)+' / '+n(r.modelTurns))+
+  tile('Chats done',r.chatsDone+' / '+r.chats+(r.finished?'':'<span class="small muted"> started</span>'))+
+  tile('Cost so far',money(r.spentUsd,2)+(r.maxUsd?'<span class="small muted"> of $'+r.maxUsd+'</span>':''))+
+  tile('Cost per model reply',money(r.costPerModelTurn,4))+
+  tile('Crashed turns',n(r.errors),r.errors?'fail-t':'')+'</div>'+
+  '<table><tr><th>Fact-check failures by cause</th><th>Count</th></tr>'+(fails.length?fails.map(([k,v])=>'<tr><td>'+esc(k)+'</td><td class="num fail-t">'+v+'</td></tr>').join(''):'<tr><td class="ok-t">None</td><td></td></tr>')+'</table>'+
+  '<table style="margin-top:10px"><tr><th>Passed to a person, by reason</th><th>Count</th></tr>'+(hand.length?hand.map(([k,v])=>'<tr><td>'+esc(k.replace(/_/g,' '))+'</td><td class="num '+(k==='agent_failure'?'warn-t':'')+'">'+v+'</td></tr>').join(''):'<tr><td class=muted>None</td><td></td></tr>')+'</table>'+
+  (r.failures.length?'<p class="muted small" style="margin:10px 0 4px">Failures, last chats first (chat · turn · cause · why)</p><table>'+r.failures.slice(-8).reverse().map(f=>'<tr><td>'+esc(f.chat)+'</td><td class=num>'+f.turn+'</td><td class=fail-t>'+esc(f.type)+'</td><td style="white-space:normal" class=why>'+esc(f.why)+(f.quote?' — “'+esc(f.quote)+'”':'')+'</td></tr>').join('')+'</table>':'')+
+  '<p class="muted small">Pass = a model reply whose prices, unit codes and dates all come from a tool result or the customer. Turns settled by code (photos, "talk to a person") are not model replies.</p>';}
+$('#rTag').onchange=renderReplay;
+loadHarness();loadReplays();setInterval(()=>{loadHarness();loadReplays();},30000);
+</script>
+</body>
+</html>

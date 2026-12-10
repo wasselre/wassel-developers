@@ -427,7 +427,8 @@
   flex: 1;
   min-width: 130px;
 }
-.app-filters input {
+/* Text fields only: a hidden tick box given 170 px stuck out of a short Arabic label and the page scrolled sideways. */
+.app-filters input:not([type="checkbox"]):not([type="radio"]) {
   font-size: var(--standard-text-14);
   min-width: 170px;
   flex: 1;

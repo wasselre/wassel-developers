@@ -36,7 +36,7 @@ export function foldVisitText(s: string): string {
         .toLowerCase();
 }
 
-const weekdayRe = (i: number) => new RegExp(`${B}(?:ال|يوم ?(?:ال)?)?(?:${WEEKDAYS[i].ar})${E}|\\b(?:${WEEKDAYS[i].en})\\b`, 'u');
+const weekdayRe = (i: number) => { const w = WEEKDAYS[i % 7]!; return new RegExp(`${B}(?:ال|يوم ?(?:ال)?)?(?:${w.ar})${E}|\\b(?:${w.en})\\b`, 'u'); };
 
 interface Local { y: number; m: number; d: number; dow: number; hour: number }
 function local(iso: string, offsetMinutes: number): Local {
@@ -97,7 +97,7 @@ export function customerChoseVisit(input: { at: string; offsetMinutes: number; n
             const base = Date.parse(input.now);
             const named = Array.from({ length: 15 }, (_, k) => local(new Date(base + k * 86_400_000).toISOString(), input.offsetMinutes))
                 .filter(d => namesDay(agent, d, now, false));
-            if (named.length === 1 && dayNumber(named[0]) === dayNumber(at)) return { ok: true, by: 'yes_to_one_proposal' };
+            if (named.length === 1 && dayNumber(named[0]!) === dayNumber(at)) return { ok: true, by: 'yes_to_one_proposal' };
         }
     }
     return { ok: false, reason: 'no_day_chosen' };

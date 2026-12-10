@@ -1,7 +1,9 @@
 // Sales → Broadcasts: an approved template to conversations the sender can open.
 // Meta is paid by the customer's card by default; wallet-paid Meta billing is a separate opt-in.
+import { formatFull } from '@/components/ui/standard/dates';
+import { ActionsMenu, type ActionsMenuItem } from '@/components/ui/standard/ActionsMenu';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Ban, ExternalLink, FolderOpen, Megaphone, Plus, Save, Send, Users } from 'lucide-react';
+import { ExternalLink, FolderOpen, Megaphone, Plus, Save, Send, Users } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useHas } from '@/lib/access/useAccess';
 import { cloudCapability } from '@/lib/whatsappCloud/client';
@@ -31,8 +33,9 @@ type Confirmation = { id: string; action: 'cancel' | 'stop' };
 /** "0.05 ريال" / "SAR 0.05" (design standard B6.2). */
 const money = (value: number, ar: boolean, digits = 2) => riyalText(value, ar, digits);
 
+/** «الجمعة 11 ديسمبر · 7:16 ص», Riyadh time (B6.3, B6.4). */
 function dateLabel(value: string, ar: boolean): string {
-  return new Intl.DateTimeFormat(ar ? 'ar-SA-u-nu-latn' : 'en-GB-u-nu-latn', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Riyadh' }).format(new Date(value));
+  return formatFull(new Date(value), new Date(), ar ? 'ar' : 'en');
 }
 
 export default function BroadcastsPage() {
@@ -115,10 +118,26 @@ export default function BroadcastsPage() {
     }, t('Scheduled. Messages go out from the time set.', 'جُدولت. تبدأ الرسائل من الموعد المحدد.'));
   };
 
+  const showResults = (id: string) => void broadcastResults(id).then((result) => setResults((all) => ({ ...all, [id]: result }))).catch((error: unknown) => setMessage({ ok: false, text: error instanceof Error ? error.message : String(error) }));
+  const rowActions = (broadcast: CloudBroadcast): ActionsMenuItem[] => {
+    const draftRow = broadcast.status === 'draft';
+    const running = ['scheduled', 'sending'].includes(broadcast.status);
+    const items: ActionsMenuItem[] = [];
+    if (draftRow) items.push({ key: 'results', label: t('Results', 'النتائج'), onClick: () => showResults(broadcast.id), disabledReason: t('A draft has no results yet.', 'لا نتائج للمسودة بعد.') });
+    if (canSend) {
+      if (!draftRow) items.push({ key: 'open', label: t('Open', 'فتح'), onClick: () => edit({ ...broadcast }), disabledReason: t('Only a draft opens for editing.', 'تُفتح المسودة وحدها للتعديل.') });
+      items.push({ key: 'cancel', label: t('Cancel', 'إلغاء'), onClick: () => setConfirmation({ id: broadcast.id, action: 'cancel' }),
+        disabledReason: busy ? t('Wait for the current step.', 'انتظر انتهاء الخطوة الحالية.') : draftRow ? undefined : t('Only a draft can be cancelled.', 'تُلغى المسودة وحدها.') });
+      items.push({ key: 'stop', label: t('Stop', 'إيقاف'), onClick: () => setConfirmation({ id: broadcast.id, action: 'stop' }),
+        disabledReason: busy ? t('Wait for the current step.', 'انتظر انتهاء الخطوة الحالية.') : running ? undefined : t('Only a scheduled or sending broadcast stops.', 'تتوقف المجدولة أو قيد الإرسال وحدها.') });
+    }
+    return items;
+  };
+
   return (
     <section className="max-w-6xl min-w-0" dir={ar ? 'rtl' : 'ltr'} aria-label={t('WhatsApp broadcasts', 'الرسائل الجماعية عبر واتساب')}>
       <LinePanel
-        title={t('Broadcasts', 'الرسائل الجماعية')}
+        title={t('Broadcasts', 'الرسائل الجماعية')} hintInHelp
         hint={t('Each customer gets the approved template separately. Customers who asked to stop are never included. Review the recipients and the cost before scheduling.',
           'يصل القالب المعتمد لكل عميل على حدة. من طلب الإيقاف لا يُضاف أبداً. راجع المستلمين والتكلفة قبل الجدولة.')}
       >
@@ -193,10 +212,13 @@ export default function BroadcastsPage() {
               <span className="rounded-full px-3 py-1 text-sm" style={{ background: lineColors.sand, color: lineColors.shade }}>{ar ? STATUS[broadcast.status][1] : STATUS[broadcast.status][0]}</span>
               {broadcast.total > 0 && <span className="text-sm">{t(`Customers: ${count(broadcast.total, false)}`, `العملاء: ${count(broadcast.total, true)}`)}</span>}
               {broadcast.scheduled_at && <span className="text-sm"><bdi>{dateLabel(broadcast.scheduled_at, ar)}</bdi></span>}
-              <span className="ms-auto flex flex-wrap gap-2">
-                {broadcast.status !== 'draft' && <LineButton onClick={() => void broadcastResults(broadcast.id).then((result) => setResults((all) => ({ ...all, [broadcast.id]: result }))).catch((error: unknown) => setMessage({ ok: false, text: error instanceof Error ? error.message : String(error) }))}>{t('Results', 'النتائج')}</LineButton>}
-                {canSend && broadcast.status === 'draft' && <LineButton disabled={busy} onClick={() => edit({ ...broadcast })}><FolderOpen size={20} aria-hidden="true" />{t('Open', 'فتح')}</LineButton>}
-                {canSend && (broadcast.status === 'draft' || ['scheduled', 'sending'].includes(broadcast.status)) && <LineButton disabled={busy} onClick={() => setConfirmation({ id: broadcast.id, action: broadcast.status === 'draft' ? 'cancel' : 'stop' })}><Ban size={20} aria-hidden="true" />{broadcast.status === 'draft' ? t('Cancel', 'إلغاء') : t('Stop', 'إيقاف')}</LineButton>}
+              {/* One button and one menu per row (owner rules 3 and 11): every action stays listed, greyed with its reason
+                  until it can be used; only a missing permission leaves one out. */}
+              <span className="ms-auto flex flex-wrap items-center gap-2">
+                {broadcast.status === 'draft'
+                  ? canSend && <LineButton disabled={busy} onClick={() => edit({ ...broadcast })}><FolderOpen size={20} aria-hidden="true" />{t('Open', 'فتح')}</LineButton>
+                  : <LineButton onClick={() => showResults(broadcast.id)}>{t('Results', 'النتائج')}</LineButton>}
+                <ActionsMenu ariaLabel={t(`More actions for ${broadcast.name}`, `إجراءات أخرى لـ ${broadcast.name}`)} items={rowActions(broadcast)} />
               </span>
             </div>
             {confirmation?.id === broadcast.id && <div className="mt-3 space-y-3"><LineNotice tone="error" role="alert">{confirmation.action === 'cancel' ? t('Cancel this draft? It will not be scheduled.', 'إلغاء هذه المسودة؟ لن تُجدول.') : t('Stop this broadcast? Messages already sent stay sent.', 'إيقاف هذه الرسالة الجماعية؟ ما أُرسل يبقى مرسلاً.')}</LineNotice><div className="flex flex-wrap gap-2"><LineButton tone="danger" disabled={busy} onClick={() => void run(async () => { await cancelBroadcast(broadcast.id); setConfirmation(null); }, confirmation.action === 'cancel' ? t('Draft cancelled.', 'أُلغيت المسودة.') : t('Stopped.', 'أُوقفت.'))}>{t('Confirm', 'تأكيد')}</LineButton><LineButton disabled={busy} onClick={() => setConfirmation(null)}>{t('Keep broadcast', 'الاحتفاظ بالرسالة')}</LineButton></div></div>}

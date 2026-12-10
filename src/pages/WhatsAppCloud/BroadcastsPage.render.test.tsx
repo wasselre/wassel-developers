@@ -26,6 +26,7 @@ vi.mock('@/lib/whatsappCloud/data', () => ({
 vi.mock('@/pages/Records/components/DateTimePicker', () => ({ default: ({ onChange }: { onChange: (value: string) => void }) => <button type="button" aria-label="Choose test time" onClick={() => onChange('2026-11-12T10:30')}>Choose time</button> }));
 
 import BroadcastsPage from './BroadcastsPage';
+import { ActionsMenu, type ActionsMenuItem } from '@/components/ui/standard/ActionsMenu';
 
 const draft: CloudBroadcast = {
   id: '123e4567-e89b-42d3-a456-426614174000', name: 'Visit reminders', session_name: 'app_official', template_name: 'visit_reminder', template_language: 'en', params: [],
@@ -50,7 +51,7 @@ const open = async (view: ReactTestRenderer) => {
 
 beforeEach(() => {
   vi.useFakeTimers();
-  vi.stubGlobal('window', { setTimeout: globalThis.setTimeout.bind(globalThis), clearTimeout: globalThis.clearTimeout.bind(globalThis) });
+  vi.stubGlobal('window', { setTimeout: globalThis.setTimeout.bind(globalThis), clearTimeout: globalThis.clearTimeout.bind(globalThis), matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) });
   f.language = 'en'; f.allowed = true; f.binding = { ...capability };
   f.loadBroadcasts.mockReset().mockResolvedValue([draft]);
   f.loadTags.mockReset().mockResolvedValue([]);
@@ -115,7 +116,10 @@ describe('broadcast cost review and scheduling', () => {
   it('uses inline confirmation for stopping a scheduled broadcast', async () => {
     f.loadBroadcasts.mockResolvedValue([{ ...draft, status: 'scheduled' }]);
     const view = await mount();
-    await click(view, 'Stop');
+    // Stop sits in the row's one actions menu (owner rule 11); the menu draws its list only when opened.
+    const menu = view.root.findByType(ActionsMenu);
+    expect(menu.props.items.find((item: ActionsMenuItem) => item.key === 'cancel')?.disabledReason).toBe('Only a draft can be cancelled.');
+    await act(async () => { menu.props.items.find((item: ActionsMenuItem) => item.key === 'stop').onClick(); });
     expect(JSON.stringify(view.toJSON())).toContain('Messages already sent stay sent.');
     expect(f.cancelBroadcast).not.toHaveBeenCalled();
     await click(view, 'Confirm');

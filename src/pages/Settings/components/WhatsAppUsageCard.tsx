@@ -47,7 +47,7 @@ export default function WhatsAppUsageCard({ ar, includedGb, includedFor, load = 
 
   const monthIndex = Number(month.slice(5, 7)) - 1;
   const title = ar ? `الاستخدام في ${MONTHS_AR[monthIndex]}` : `Use in ${MONTHS_EN[monthIndex]}`;
-  return <LinePanel title={title} hint={ar ? 'رسائل الخطوط الرسمية حسب نوعها، وبيانات الهاتف السحابي لخطوط وصل. للعرض فقط.' : 'Official-line messages by type, and cloud-phone data for Wassel lines. Read only.'}>
+  return <LinePanel title={title} hintInHelp hint={ar ? 'رسائل الخطوط الرسمية حسب نوعها، وبيانات الهاتف السحابي لخطوط وصل. للعرض فقط.' : 'Official-line messages by type, and cloud-phone data for Wassel lines. Read only.'}>
     {failed && <div className="space-y-3"><LineNotice tone="error" role="alert">{ar ? 'تعذّر تحميل الاستخدام. لم يتغيّر شيء.' : 'Use could not be loaded. Nothing changed.'}</LineNotice><LineButton onClick={() => setAttempt((n) => n + 1)}>{ar ? 'إعادة المحاولة' : 'Try again'}</LineButton></div>}
     {!failed && !usage && <div className="space-y-2" role="status" aria-label={ar ? 'جارٍ تحميل الاستخدام' : 'Loading use'}>{[0, 1].map((n) => <div key={n} className="h-12 rounded-xl animate-pulse" style={{ background: lineColors.sand }} />)}</div>}
     {!failed && usage && usage.lines.length === 0 && <p className="text-base" style={{ color: lineColors.earth }}>{ar ? 'لا استخدام مسجّل هذا الشهر بعد.' : 'No use recorded this month yet.'}</p>}

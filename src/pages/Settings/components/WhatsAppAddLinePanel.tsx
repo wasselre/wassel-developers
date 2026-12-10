@@ -11,6 +11,9 @@ import type { WhatsAppLineCaps, WhatsAppLineOrder, WhatsAppLineOrderList, WhatsA
 import { useIsAr } from '../Workspaces/ui';
 import { LineButton, LineField, LineNotice, LinePanel, lineColors, lineInputClass, lineInputStyle } from './WhatsAppLineControls';
 import WhatsAppUsageCard from './WhatsAppUsageCard';
+import { Button } from '@/components/ui/standard/Button';
+import { TextField } from '@/components/ui/standard/Field';
+import './whatsappLines.css';
 
 const SERVICE_PATH = '/api/whatsapp/line-order';
 const TERMINAL: WhatsAppLineOrderState[] = ['cancelled', 'number_banned'];
@@ -225,42 +228,49 @@ export default function WhatsAppAddLinePanel({ api = lineOrderApi, initialData, 
     {loadError}
     {error && <LineNotice tone="error" role="alert">{error}</LineNotice>}
     {inProgress && ordersPanel}
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
-      <LinePanel title={ar ? 'الخط الرسمي' : 'Official line'} hint={ar ? 'واتساب الرسمي من ميتا. تدفع تكلفة الرسائل من بطاقتك مباشرة إلى ميتا، وتدفع لـ وصل رسوماً شهرية.' : 'Official WhatsApp from Meta. Your own card pays Meta directly for each message; Wassel charges a separate monthly fee.'}>
-        <div className="space-y-4 min-w-0"><BadgeCheck style={{ color: lineColors.success }} size={28} aria-hidden="true" />
-          <p className="text-base"><span className="font-bold">{ar ? 'رسوم وصل الشهرية: ' : 'Wassel monthly fee: '}</span>{monthlyPrice(data?.prices.official ?? null, ar)}</p>
-          <div data-slot="official-signup" className="min-w-0">{cloudCapability().signupEnabled && canOfficial ? officialSignup : <LineNotice>{ar ? 'يفتح التسجيل الرسمي بعد موافقة ميتا.' : "Official sign-up opens after Meta's approval."}</LineNotice>}</div>
-        </div>
-      </LinePanel>
-      {wasselOffered && <LinePanel title={ar ? 'خط وصل' : 'Wassel line'} hint={ar ? `واتساب العادي على هاتف سحابي تديره وصل، برسم شهري ثابت يشمل الهاتف السحابي و${includedGb} جيجابايت من البيانات شهرياً.` : `Normal WhatsApp on a cloud phone Wassel runs, for a flat monthly fee that includes the cloud phone and ${includedGb} GB of data a month.`}>
-        <div className="space-y-4 min-w-0"><Phone style={{ color: lineColors.copper }} size={28} aria-hidden="true" />
-          <p className="text-base"><span className="font-bold">{ar ? 'الرسم الشهري: ' : 'Flat monthly fee: '}</span>{monthlyPrice(data!.prices.wassel, ar)}</p>
-          {canOrder && !showNewForm && <><p className="text-base leading-7">{ar ? 'لديك خط قيد الإعداد في الأعلى. يمكنك طلب خط آخر الآن أو بعد اكتماله.' : 'A line is being set up above. You can order another one now or after it finishes.'}</p>
-            <LineButton onClick={() => setNewOpen(true)}><Plus size={20} aria-hidden="true" />{ar ? 'طلب خط آخر' : 'Order another line'}</LineButton></>}
-          {canOrder && showNewForm && <><LineField label={ar ? 'رقم الهاتف مع رمز الدولة' : 'Phone number with country code'}><input aria-label={ar ? 'رقم الهاتف مع رمز الدولة' : 'Phone number with country code'} type="tel" dir="ltr" autoComplete="tel" className={lineInputClass} style={lineInputStyle} value={phone} onChange={(event) => setPhone(event.target.value)} /></LineField>
-            <fieldset className="rounded-xl border p-3 space-y-2" style={{ borderColor: lineColors.border, background: lineColors.sand }}><legend className="px-1 text-base font-bold flex items-center gap-2"><ShieldAlert size={20} aria-hidden="true" />{ar ? 'قبل طلب خط وصل' : 'Before ordering a Wassel line'}</legend>
-              <ul className="list-disc ps-5 text-base leading-7 space-y-1"><li>{ar ? 'هذا اتصال غير رسمي بواتساب.' : 'This is an unofficial WhatsApp connection.'}</li><li>{ar ? 'يمكن أن يقيّد واتساب هذا الرقم أو يحظره نهائياً.' : 'WhatsApp can restrict or permanently ban this number.'}</li><li>{ar ? 'لا يُسترد أي مبلغ إذا حُظر الرقم.' : 'If the number is banned, there is no refund.'}</li><li>{ar ? 'لا تستطيع وصل الاعتراض على حظر واتساب.' : 'Wassel cannot appeal a WhatsApp ban.'}</li><li>{ar ? 'لا تستخدم هذا الخط للرسائل الجماعية أو التسويق. استخدم الخط الرسمي للتسويق.' : 'Do not use this line for broadcasts or marketing. Use an official line for marketing.'}</li></ul>
-              <label className="flex min-h-11 items-start gap-3 text-base font-bold pt-1"><input type="checkbox" className="mt-1 h-5 w-5 shrink-0" checked={riskAccepted} onChange={(event) => setRiskAccepted(event.target.checked)} /><span>{ar ? 'أفهم هذه المخاطر وأوافق عليها.' : 'I understand and accept these risks.'}</span></label></fieldset>
-            <section className="rounded-xl border p-3 space-y-2" style={{ borderColor: lineColors.border }} aria-label={ar ? 'ماذا سيحدث' : 'What happens next'}>
-              <h4 className="text-base font-bold">{ar ? 'ماذا سيحدث' : 'What happens next'}</h4>
-              <ol className="list-decimal ps-5 text-base leading-7 space-y-1">
+    {/* The two kinds of line, side by side when there is room (P13.K5): each a compact card with its price on top. */}
+    <div className="wa-lines"><div className="wa-choose">
+      <article className="wa-card" aria-label={ar ? 'الخط الرسمي' : 'Official line'}>
+        <div className="wa-card__head"><div className="wa-card__title"><BadgeCheck aria-hidden="true" /><h3>{ar ? 'الخط الرسمي' : 'Official line'}</h3></div></div>
+        <p className="wa-card__line">{ar ? 'واتساب الرسمي من ميتا. تدفع تكلفة الرسائل من بطاقتك مباشرة إلى ميتا، وتدفع لـ وصل رسوماً شهرية.' : 'Official WhatsApp from Meta. Your own card pays Meta directly for each message; Wassel charges a separate monthly fee.'}</p>
+        <p className="wa-price"><span>{ar ? 'رسوم وصل الشهرية: ' : 'Wassel monthly fee: '}</span><strong>{monthlyPrice(data?.prices.official ?? null, ar)}</strong></p>
+        <div data-slot="official-signup" className="min-w-0">{cloudCapability().signupEnabled && canOfficial ? officialSignup : <p className="wa-banner">{ar ? 'يفتح التسجيل الرسمي بعد موافقة ميتا.' : "Official sign-up opens after Meta's approval."}</p>}</div>
+      </article>
+      {wasselOffered && <article className="wa-card" aria-label={ar ? 'خط وصل' : 'Wassel line'}>
+        <div className="wa-card__head"><div className="wa-card__title"><Phone aria-hidden="true" /><h3>{ar ? 'خط وصل' : 'Wassel line'}</h3></div></div>
+        <p className="wa-card__line">{ar ? `واتساب العادي على هاتف سحابي تديره وصل، برسم شهري ثابت يشمل الهاتف السحابي و${includedGb} جيجابايت من البيانات شهرياً.` : `Normal WhatsApp on a cloud phone Wassel runs, for a flat monthly fee that includes the cloud phone and ${includedGb} GB of data a month.`}</p>
+        <p className="wa-price"><span>{ar ? 'الرسم الشهري: ' : 'Flat monthly fee: '}</span><strong>{monthlyPrice(data!.prices.wassel, ar)}</strong></p>
+        {canOrder && !showNewForm && <><p className="wa-card__line">{ar ? 'لديك خط قيد الإعداد في الأعلى. يمكنك طلب خط آخر الآن أو بعد اكتماله.' : 'A line is being set up above. You can order another one now or after it finishes.'}</p>
+          <div><Button tone="secondary" icon={<Plus />} onClick={() => setNewOpen(true)}>{ar ? 'طلب خط آخر' : 'Order another line'}</Button></div></>}
+        {canOrder && showNewForm && <>
+          <TextField label={ar ? 'رقم الهاتف مع رمز الدولة' : 'Phone number with country code'} type="tel" dir="ltr" autoComplete="tel" value={phone} onChange={setPhone} />
+          <div className="wa-order__cols">
+            <fieldset className="wa-risk"><legend><ShieldAlert aria-hidden="true" />{ar ? 'قبل طلب خط وصل' : 'Before ordering a Wassel line'}</legend>
+              <ul><li>{ar ? 'هذا اتصال غير رسمي بواتساب.' : 'This is an unofficial WhatsApp connection.'}</li><li>{ar ? 'يمكن أن يقيّد واتساب هذا الرقم أو يحظره نهائياً.' : 'WhatsApp can restrict or permanently ban this number.'}</li><li>{ar ? 'لا يُسترد أي مبلغ إذا حُظر الرقم.' : 'If the number is banned, there is no refund.'}</li><li>{ar ? 'لا تستطيع وصل الاعتراض على حظر واتساب.' : 'Wassel cannot appeal a WhatsApp ban.'}</li><li>{ar ? 'لا تستخدم هذا الخط للرسائل الجماعية أو التسويق. استخدم الخط الرسمي للتسويق.' : 'Do not use this line for broadcasts or marketing. Use an official line for marketing.'}</li></ul>
+              <label className="wa-risk__accept"><input type="checkbox" checked={riskAccepted} onChange={(event) => setRiskAccepted(event.target.checked)} /><span>{ar ? 'أفهم هذه المخاطر وأوافق عليها.' : 'I understand and accept these risks.'}</span></label></fieldset>
+            <section className="wa-order__what" aria-label={ar ? 'ماذا سيحدث' : 'What happens next'}>
+              <h4>{ar ? 'ماذا سيحدث' : 'What happens next'}</h4>
+              <ol>
                 <li>{ar ? 'يُسجَّل خروج واتساب من الجوال الذي يعمل عليه هذا الرقم الآن، وينتقل الرقم إلى هاتف وصل السحابي.' : 'WhatsApp on the phone that uses this number now is signed out, and the number moves to Wassel’s cloud phone.'}</li>
                 <li>{ar ? 'يصل رمز من واتساب برسالة نصية خلال دقائق. أبقِ الجوال الذي فيه شريحة هذا الرقم قريباً، واكتب الرمز هنا.' : 'A code from WhatsApp arrives by SMS within minutes. Keep the phone with this number’s SIM nearby and type the code here.'}</li>
                 <li>{ar ? 'إن كان للرقم رمز سري للتحقق بخطوتين فستُطلب كتابته هنا أيضاً.' : 'If the number has a two-step PIN, you are asked to type it here too.'}</li>
                 <li>{ar ? 'يظهر اسم شركتك التجاري في ملف واتساب لهذا الرقم.' : 'Your company’s business name goes on this number’s WhatsApp profile.'}</li>
               </ol>
             </section>
-            <LineButton tone={awaitingSecret ? 'secondary' : 'primary'} disabled={Boolean(busy) || !phone.trim() || !riskAccepted} onClick={() => void create()}><Plus size={20} aria-hidden="true" />{busy === 'create:wassel' ? (ar ? 'جارٍ الطلب…' : 'Ordering…') : (ar ? 'طلب خط وصل' : 'Order a Wassel line')}</LineButton>
-            {(!phone.trim() || !riskAccepted) && <p className="text-base" style={{ color: lineColors.earth }}>{ar ? 'أدخل الرقم واقرأ المخاطر ووافق عليها أولاً.' : 'Enter the number and accept the risk notice first.'}</p>}</>}
-        </div>
-      </LinePanel>}
-      {data && !orderingEnabled && orderingOn && <LinePanel title={ar ? 'خط وصل' : 'Wassel line'}>
-        <LineNotice>{ar ? 'طلب خطوط وصل غير مفعّل لشركتك بعد. يفعّله وصل بطلب من المسؤول التقني في شركتك.' : 'Ordering Wassel lines is not switched on for your company yet. Wassel switches it on when your technical admin asks.'}</LineNotice>
-      </LinePanel>}
-      {data && orderingEnabled && data.wassel_module_on === false && <LinePanel title={ar ? 'خط وصل' : 'Wassel line'}>
-        <LineNotice>{ar ? 'خطوط وصل ليست ضمن باقة شركتك بعد. اطلب من وصل إضافتها.' : 'Wassel lines are not part of your company’s plan yet. Ask Wassel to add them.'}</LineNotice>
-      </LinePanel>}
-    </div>
+          </div>
+          <div><Button tone={awaitingSecret ? 'secondary' : 'main'} icon={<Plus />} busy={busy === 'create:wassel'}
+            disabledReason={!phone.trim() || !riskAccepted ? (ar ? 'أدخل الرقم واقرأ المخاطر ووافق عليها أولاً.' : 'Enter the number and accept the risk notice first.') : busy ? (ar ? 'انتظر انتهاء الخطوة الحالية.' : 'Wait for the current step.') : undefined}
+            onClick={() => void create()}>{ar ? 'طلب خط وصل' : 'Order a Wassel line'}</Button></div></>}
+      </article>}
+      {data && !orderingEnabled && orderingOn && <article className="wa-card" aria-label={ar ? 'خط وصل' : 'Wassel line'}>
+        <div className="wa-card__head"><div className="wa-card__title"><Phone aria-hidden="true" /><h3>{ar ? 'خط وصل' : 'Wassel line'}</h3></div></div>
+        <p className="wa-banner">{ar ? 'طلب خطوط وصل غير مفعّل لشركتك بعد. يفعّله وصل بطلب من المسؤول التقني في شركتك.' : 'Ordering Wassel lines is not switched on for your company yet. Wassel switches it on when your technical admin asks.'}</p>
+      </article>}
+      {data && orderingEnabled && data.wassel_module_on === false && <article className="wa-card" aria-label={ar ? 'خط وصل' : 'Wassel line'}>
+        <div className="wa-card__head"><div className="wa-card__title"><Phone aria-hidden="true" /><h3>{ar ? 'خط وصل' : 'Wassel line'}</h3></div></div>
+        <p className="wa-banner">{ar ? 'خطوط وصل ليست ضمن باقة شركتك بعد. اطلب من وصل إضافتها.' : 'Wassel lines are not part of your company’s plan yet. Ask Wassel to add them.'}</p>
+      </article>}
+    </div></div>
     {!inProgress && ordersPanel}
     {canUsage && (usage === undefined ? <WhatsAppUsageCard ar={ar} includedGb={includedGb} includedFor={(phone) => (phone ? data?.line_caps?.[phone]?.included_proxy_gb : undefined)} /> : usage)}
   </>);

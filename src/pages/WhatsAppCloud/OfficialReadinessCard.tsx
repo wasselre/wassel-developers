@@ -84,7 +84,7 @@ export default function OfficialReadinessCard({ ar, load = loadOfficialReadiness
     : readiness.ready_to_switch_on ? t('Everything is in place. Sign-up can be switched on once Meta approves.', 'كل شيء جاهز. يمكن تفعيل التسجيل بعد موافقة ميتا.')
       : t(`${remaining} ${remaining === 1 ? 'item remains' : 'items remain'} before sign-up can be switched on.`, `${remaining === 1 ? 'بقي بند واحد' : remaining === 2 ? 'بقي بندان' : `بقيت ${remaining} بنود`} قبل تفعيل التسجيل.`);
 
-  return <LinePanel title={t('Ready for official sign-up?', 'جاهزية التسجيل الرسمي')}
+  return <LinePanel title={t('Ready for official sign-up?', 'جاهزية التسجيل الرسمي')} hintInHelp
     hint={t('Checks what approval day needs. Setting names are shown so they can be entered; their values never are.', 'يفحص ما يحتاجه يوم الموافقة. تظهر أسماء الإعدادات لإدخالها، ولا تظهر قيمها أبداً.')}>
     {!readiness && failures === 0 && <LoadingShapes variant="list" rows={3} label={t('Checking readiness', 'جارٍ فحص الجاهزية')} />}
     {!readiness && failures > 0 && <FailedState attempt={failures} onRetry={check}

@@ -59,7 +59,7 @@ export default function FlowsPage() {
   return (
     <section className="max-w-6xl" dir={ar ? 'rtl' : 'ltr'} aria-label="WhatsApp flows">
       <Panel
-        title={t('Flows', 'المسارات الآلية')}
+        title={t('Flows', 'المسارات الآلية')} hintInHelp
         hint={t('Automatic replies on official lines: a welcome, a menu, questions, tags and a hand-over to a person. A person\'s message in a conversation stops its flow.',
           'ردود آلية على الخطوط الرسمية: ترحيب وقائمة وأسئلة ووسوم وتحويل لموظف. رسالة الموظف في المحادثة توقف مسارها.')}
         actions={canManage ? <Button onClick={() => void create()}><Plus size={15} />{t('New flow', 'مسار جديد')}</Button> : undefined}

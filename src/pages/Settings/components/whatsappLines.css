@@ -1,0 +1,109 @@
+/*
+ * Settings → WhatsApp → Lines (owner UI rules 3 and 16; design standard P13.K5, P13.S4.6, P13.S7). Standard tokens only.
+ * A card is white with a border and no shadow (B4.1). The tab shows the company's lines first (figures, then each line
+ * with its stages box), the next step beside them, then who is told when a line drops.
+ */
+.wa-lines { container: wa-lines / inline-size; display: grid; gap: var(--standard-space-16); min-width: 0; font-family: var(--standard-font-family); color: var(--standard-shade); line-height: var(--standard-line-interface); }
+.wa-lines__cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-16); align-items: start; min-width: 0; }
+@container wa-lines (min-width: 720px) {
+  .wa-lines__cols { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+}
+.wa-lines__col { display: grid; gap: var(--standard-space-16); align-content: start; min-width: 0; }
+
+.wa-card { display: grid; align-content: start; gap: var(--standard-space-12); min-width: 0; padding: var(--standard-space-16); border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-16); background: var(--standard-white); }
+.wa-card__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8) var(--standard-space-12); min-width: 0; }
+.wa-card__title { display: flex; align-items: center; gap: var(--standard-space-8); flex: 1 1 12rem; min-width: 0; }
+.wa-card__title h2, .wa-card__title h3 { margin: 0; min-width: 0; font-size: var(--standard-text-20); font-weight: var(--standard-weight-extra-bold); color: var(--standard-shade); overflow-wrap: break-word; }
+.wa-card__title h3 { font-size: var(--standard-text-18); font-weight: var(--standard-weight-bold); }
+.wa-card__title > svg { width: 20px; height: 20px; flex-shrink: 0; color: var(--standard-copper); }
+.wa-card__tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8); }
+.wa-card__line { margin: 0; font-size: var(--standard-text-14); color: var(--standard-earth); overflow-wrap: anywhere; }
+.wa-card__line--warn { color: var(--standard-shade); }
+.wa-card__phone { font-size: var(--standard-text-14); color: var(--standard-earth); }
+
+/* A line's fields: three to a row where they fit (P7.5, owner rule 10). */
+.wa-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: var(--standard-space-12) var(--standard-space-16); align-items: start; min-width: 0; }
+.wa-fields > .wa-fields__wide { grid-column: span 2; }
+@container wa-lines (max-width: 520px) { .wa-fields > .wa-fields__wide { grid-column: 1 / -1; } }
+.wa-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8) var(--standard-space-12); min-width: 0; }
+.wa-head > .wa-card__head { flex: 1 1 100%; }
+
+/* The stages of a line (P13.S4.6): every stage on one row with its action, greyed with its reason until possible. */
+.wa-stages { list-style: none; margin: 0; padding: 0; display: grid; min-width: 0; border: 1px solid var(--standard-border-14); border-radius: var(--standard-radius-12); }
+.wa-stages__row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--standard-space-8) var(--standard-space-12); min-height: 56px; padding: var(--standard-space-8) var(--standard-space-12); min-width: 0; }
+.wa-stages__row + .wa-stages__row { border-top: 1px solid var(--standard-divider-10); }
+.wa-stages__what { display: flex; align-items: center; gap: var(--standard-space-8); flex: 1 1 12rem; min-width: 0; }
+.wa-stages__mark { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex-shrink: 0; border-radius: var(--standard-radius-chip); background: var(--standard-cream); border: 1px solid var(--standard-border-20); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); color: var(--standard-earth); }
+.wa-stages__mark--done { background: var(--standard-success-surface); border-color: transparent; color: var(--standard-success); }
+.wa-stages__mark--now { background: var(--standard-sand); border-color: var(--standard-copper); color: var(--standard-shade); }
+.wa-stages__mark svg { width: 16px; height: 16px; }
+.wa-stages__name { font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); color: var(--standard-shade); overflow-wrap: anywhere; }
+.wa-stages__row > .standard-button-wrap, .wa-stages__row > .standard-button { flex: 0 0 auto; }
+
+/* The next step (W2): the action, its reason under it, then the road to a working line as short numbered lines. */
+.wa-next__action { margin: 0; font-size: var(--standard-text-18); font-weight: var(--standard-weight-bold); color: var(--standard-shade); }
+.wa-next__why { margin: 0; font-size: var(--standard-text-14); color: var(--standard-earth); }
+.wa-next__road { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--standard-space-8); counter-reset: wa-road; }
+.wa-next__road li { display: flex; align-items: flex-start; gap: var(--standard-space-8); font-size: var(--standard-text-14); color: var(--standard-shade); }
+.wa-next__road .wa-stages__mark { width: 24px; height: 24px; }
+
+/* Who is told when a line drops: the people as removable chips, the picker to add one, then the wait and its save. */
+.wa-alerts__cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-16); align-items: start; min-width: 0; }
+@container wa-lines (min-width: 720px) {
+  .wa-alerts__cols { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+}
+.wa-alerts__people { display: grid; gap: var(--standard-space-8); min-width: 0; }
+.wa-alerts__label { margin: 0; font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); color: var(--standard-shade); }
+.wa-alerts__chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--standard-space-8); min-width: 0; }
+.wa-alerts__chip { display: inline-flex; align-items: center; gap: var(--standard-space-4); min-height: 40px; padding-inline: var(--standard-space-12) var(--standard-space-4); border-radius: var(--standard-radius-chip); background: var(--standard-sand); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); color: var(--standard-shade); max-width: 100%; }
+.wa-alerts__chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wa-alerts__chip .standard-icon-button { width: 40px; height: 40px; min-width: 40px; min-height: 40px; }
+.wa-alerts__wait { display: grid; gap: var(--standard-space-12); min-width: 0; }
+.wa-alerts__wait .standard-field__box { max-width: 8rem; }
+.wa-alerts__wait > .standard-button-wrap, .wa-alerts__wait > .standard-button { justify-self: start; }
+
+.wa-banner { margin: 0; padding: var(--standard-space-8) var(--standard-space-12); border-radius: var(--standard-radius-12); font-size: var(--standard-text-14); }
+.wa-banner--danger { background: var(--standard-danger-surface); color: var(--standard-danger); }
+.wa-banner--done { background: var(--standard-success-surface); color: var(--standard-success); }
+
+@media (max-width: 767px) {
+  .wa-alerts__chip .standard-icon-button { width: 44px; height: 44px; min-width: 44px; min-height: 44px; }
+  .wa-alerts__chip { min-height: 44px; }
+}
+
+/* The live link to the phone inside a line card: a quiet box, not a second card (P13.S4). */
+.wa-live { display: grid; gap: var(--standard-space-12); min-width: 0; padding: var(--standard-space-12); border: 1px solid var(--standard-border-14); border-radius: var(--standard-radius-12); background: var(--standard-cream); }
+.wa-live--highlight { border-color: var(--standard-copper); }
+.wa-live__children { padding-top: var(--standard-space-12); border-top: 1px solid var(--standard-divider-10); min-width: 0; }
+.wa-pair { display: grid; gap: var(--standard-space-12); min-width: 0; padding: var(--standard-space-12); border-radius: var(--standard-radius-12); background: var(--standard-white); border: 1px solid var(--standard-border-14); }
+.wa-pair__text { margin: 0; font-size: var(--standard-text-16); color: var(--standard-shade); }
+.wa-pair__note { margin: 0; font-size: var(--standard-text-14); color: var(--standard-earth); }
+.wa-pair__code { display: grid; justify-items: center; gap: var(--standard-space-4); padding: var(--standard-space-16); border-radius: var(--standard-radius-12); border: 1px solid var(--standard-border-20); background: var(--standard-cream); }
+.wa-pair__code-value { font-size: var(--standard-text-28); font-weight: var(--standard-weight-extra-bold); letter-spacing: 0.2em; user-select: all; color: var(--standard-shade); }
+.wa-pair__qr { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-16); min-width: 0; }
+.wa-pair__qr-box { width: 192px; height: 192px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; border-radius: var(--standard-radius-12); border: 1px solid var(--standard-border-20); background: var(--standard-white); }
+.wa-pair__qr-box img { width: 176px; height: 176px; }
+.wa-pair__qr-box svg { width: 28px; height: 28px; color: var(--standard-earth); }
+.wa-pair__steps { margin: 0; padding-inline-start: var(--standard-space-24); display: grid; gap: var(--standard-space-4); font-size: var(--standard-text-16); color: var(--standard-shade); }
+
+/* A line's facts from its last check: small label over value, side by side (P13.S3 without the boxes). */
+.wa-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: var(--standard-space-12); margin: 0; min-width: 0; }
+.wa-facts dt { font-size: var(--standard-text-14); color: var(--standard-earth); }
+.wa-facts dd { margin: 0; font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); color: var(--standard-shade); overflow-wrap: break-word; }
+
+/* Add a line: the two kinds side by side from 720px of room; the order form's notice and steps side by side when wide. */
+.wa-choose { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-16); align-items: start; min-width: 0; }
+@container wa-lines (min-width: 720px) { .wa-choose { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.wa-price { margin: 0; font-size: var(--standard-text-16); color: var(--standard-earth); }
+.wa-price strong { color: var(--standard-shade); }
+.wa-order__cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: var(--standard-space-12); min-width: 0; }
+.wa-risk, .wa-order__what { margin: 0; min-width: 0; padding: var(--standard-space-12); border-radius: var(--standard-radius-12); border: 1px solid var(--standard-border-14); }
+.wa-risk { background: var(--standard-sand); }
+.wa-risk legend { display: flex; align-items: center; gap: var(--standard-space-8); padding: 0 var(--standard-space-4); font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); color: var(--standard-shade); }
+.wa-risk legend svg { width: 20px; height: 20px; }
+.wa-risk ul, .wa-order__what ol { margin: 0; padding-inline-start: var(--standard-space-24); display: grid; gap: var(--standard-space-4); font-size: var(--standard-text-16); color: var(--standard-shade); }
+.wa-risk ul { list-style: disc; }
+.wa-order__what ol { list-style: decimal; }
+.wa-order__what h4 { margin: 0 0 var(--standard-space-8); font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); color: var(--standard-shade); }
+.wa-risk__accept { display: flex; align-items: flex-start; gap: var(--standard-space-12); min-height: 44px; padding-top: var(--standard-space-8); font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); color: var(--standard-shade); }
+.wa-risk__accept input { width: 20px; height: 20px; margin-top: 2px; flex-shrink: 0; accent-color: var(--standard-copper); }

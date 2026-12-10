@@ -26,7 +26,7 @@ async function mount(load: () => Promise<Readiness>, ar = false) {
   await act(async () => { renderer = create(<OfficialReadinessCard ar={ar} load={load} />); await Promise.resolve(); });
   return renderer!;
 }
-beforeEach(() => { vi.stubGlobal('window', { setTimeout: globalThis.setTimeout.bind(globalThis), clearTimeout: globalThis.clearTimeout.bind(globalThis) }); });
+beforeEach(() => { vi.stubGlobal('window', { setTimeout: globalThis.setTimeout.bind(globalThis), clearTimeout: globalThis.clearTimeout.bind(globalThis), matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) }); });
 afterEach(async () => { await act(async () => renderer?.unmount()); renderer = null; vi.unstubAllGlobals(); });
 
 describe('official sign-up readiness card', () => {

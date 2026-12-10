@@ -1,12 +1,20 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useAccessStore, useHas } from '@/lib/access/useAccess';
-import { Phone, ShieldCheck, Save, Plus, MessageCircle } from 'lucide-react';
+import { Check, Phone, ShieldCheck, Save, Plus, MessageCircle } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { loadWhatsAppDrafts, loadWhatsAppLines, saveWhatsAppDraft, setWhatsAppPairing, WhatsAppSetupLoadError } from '@/lib/whatsappSetup/client';
 import { activateWahaLine } from '@/lib/waha/client';
 import { emptySalesDraft, normalizeWhatsAppPhone, validOwnSession, whatsappStructure, type WhatsAppDraft } from '@/lib/whatsappSetup/config';
 import WahaConnectionCard from './WahaConnectionCard';
-import WhatsAppReadiness from '@/pages/Chats/components/WhatsAppReadiness';
+import WhatsAppReadiness, { readinessOf } from '@/pages/Chats/components/WhatsAppReadiness';
+import { Button } from '@/components/ui/standard/Button';
+import { TextField } from '@/components/ui/standard/Field';
+import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
+import { HelpButton } from '@/components/ui/standard/HelpButton';
+import { KeyFigures } from '@/components/ui/standard/KeyFigure';
+import { StatusChip } from '@/components/ui/standard/Chips';
+import '@/components/ui/standard/tokens.css';
+import './whatsappLines.css';
 import { LineOwnerPicker, lineSaveMessage } from './WhatsAppLineOwner';
 
 export { LineOwnerPicker, lineSaveMessage };
@@ -95,42 +103,173 @@ export default function WhatsAppSetupPanel({ services = liveServices }: { servic
   };
   if (!canConnect && canAssignOwner) return <LineOwnersView services={services} ar={ar} />;
   if (!canConnect) {
-    return <section className="max-w-5xl space-y-5" dir={ar ? 'rtl' : 'ltr'} aria-label="WhatsApp connection setup">
+    return <section className="wa-lines" dir={ar ? 'rtl' : 'ltr'} aria-label="WhatsApp connection setup">
       <WhatsAppReadiness isAr={ar} />
-      <p role="status" className="card p-4 text-sm">{accessKnown
+      <p role="status" className="wa-card wa-card__line">{accessKnown
         ? setupLoadMessage(new WhatsAppSetupLoadError('not_allowed', ''), ar)
         : (ar ? 'جارٍ التحقق من صلاحياتك…' : 'Checking your permissions…')}</p>
     </section>;
   }
-  return <section className="max-w-5xl space-y-5" dir={ar ? 'rtl' : 'ltr'} aria-label="WhatsApp connection setup">
-    <div className="rounded-2xl p-5 md:p-7 border border-sand" style={{background:'#f2ecfa'}}>
-      <div className="flex items-center gap-3"><MessageCircle className="text-purple-800" size={28}/><h2 className="text-xl font-bold">{ar ? 'اتصال واتساب للشركة' : 'Company WhatsApp connection'}</h2></div>
-      <p className="text-sm mt-2">{ar ? 'تطبيق الشركة مسجل على الهاتف السحابي. اربط النظام من قسم الأجهزة المرتبطة في تطبيق واتساب للأعمال.' : 'The business app is registered on the cloud phone. Pair the CRM through Linked devices in WhatsApp Business.'}</p>
-      <div className="flex gap-2 flex-wrap mt-4 text-sm"><span className="rounded-full bg-white px-3 py-1">{ar ? 'حالة الاتصال الفعلية أدناه' : 'Live connection status below'}</span><span className="rounded-full bg-white px-3 py-1">{whatsappStructure.inboundEnabled && whatsappStructure.sendingEnabled ? (ar ? 'الإرسال والاستقبال مفعّلان' : 'Sending and receiving active') : (ar ? 'الإرسال والاستقبال غير مفعّلين' : 'Sending and receiving inactive')}</span></div>
-    </div>
-    <WhatsAppReadiness isAr={ar} lines={ready ? [...drafts, ...official] : error ? 'error' : null} />
-    {error && <p role="alert" className="rounded-xl p-3 bg-red-50 text-red-800 text-sm">{error}</p>}
-    {notice && <p role="status" className="rounded-xl p-3 bg-green-50 text-green-800 text-sm">{notice}</p>}
-    {drafts.map((draft, index) => <div key={index} className="card p-5 md:p-6 space-y-4">
-      <div className="flex items-center gap-2"><Phone size={19}/><h3 className="font-bold">{(ar ? draft.label_ar : draft.label_en) || (ar ? 'خط جديد' : 'New line')}</h3><span className="text-sm ms-auto">{ar ? 'مسودة إعداد' : 'Setup draft'}</span></div>
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <label className="text-sm">{ar ? 'المعرّف الداخلي للخط (لا يراه العملاء)' : 'Internal line ID (customers never see it)'}<input aria-label="Session name" dir="ltr" className="form-input mt-1 disabled:bg-stone-50 disabled:text-brand-earth" value={draft.session_name} disabled={draft.version > 0 || draft.pairing_enabled} onChange={e => change(index,{session_name:e.target.value})}/></label>
-        <label className="text-sm">{ar ? 'رقم الشركة' : 'Company phone'}<input aria-label="Company phone" dir="ltr" className="form-input mt-1 disabled:bg-stone-50 disabled:text-brand-earth" type="tel" placeholder={ar ? 'غير محدد بعد' : 'Not provided yet'} value={draft.expected_phone ?? ''} disabled={draft.pairing_enabled} onChange={e => change(index,{expected_phone:e.target.value || null})}/></label>
-        <label className="text-sm">{ar ? 'الاسم بالعربية' : 'Arabic label'}<input aria-label="Arabic label" maxLength={120} className="form-input mt-1 disabled:bg-stone-50 disabled:text-brand-earth" value={draft.label_ar} onChange={e => change(index,{label_ar:e.target.value})}/></label>
-        <label className="text-sm">{ar ? 'الاسم بالإنجليزية' : 'English label'}<input aria-label="English label" maxLength={120} className="form-input mt-1 disabled:bg-stone-50 disabled:text-brand-earth" value={draft.label_en} onChange={e => change(index,{label_en:e.target.value})}/></label>
-        <label className="text-sm">{ar ? 'استخدام الخط' : 'Line purpose'}<select aria-label="Line purpose" className="form-input mt-1 disabled:bg-stone-50 disabled:text-brand-earth" value={draft.purpose} onChange={e => change(index,{purpose:e.target.value as WhatsAppDraft['purpose']})}><option value="sales">{ar ? 'المبيعات والعملاء' : 'Sales and customers'}</option><option value="operations">{ar ? 'التواصل التشغيلي الداخلي' : 'Internal operations'}</option></select></label>
+  const readiness = readinessOf(ready ? [...drafts, ...official] : error ? 'error' : null);
+  return <section className="wa-lines" dir={ar ? 'rtl' : 'ltr'} aria-label="WhatsApp connection setup">
+    <LineFigures ar={ar} readiness={readiness} />
+    {error && <p role="alert" className="wa-banner wa-banner--danger">{error}</p>}
+    {notice && <p role="status" className="wa-banner wa-banner--done">{notice}</p>}
+    <div className="wa-lines__cols">
+      <div className="wa-lines__col">
+        <div className="wa-head">
+          <div className="wa-card__head">
+            <div className="wa-card__title"><MessageCircle aria-hidden="true" /><h2>{ar ? 'خطوط الشركة على الهاتف السحابي' : 'Company lines on the cloud phone'}</h2>
+              <HelpButton topic={ar ? 'خطوط الشركة على الهاتف السحابي' : 'Company lines on the cloud phone'}>
+                <p>{ar ? 'تطبيق الشركة مسجل على الهاتف السحابي. اربط النظام من قسم الأجهزة المرتبطة في تطبيق واتساب للأعمال.' : 'The business app is registered on the cloud phone. Pair the CRM through Linked devices in WhatsApp Business.'}</p>
+                <p>{ar ? 'حالة الاتصال الفعلية لكل خط تظهر في بطاقته.' : 'Each line shows its live connection status on its own card.'}</p>
+              </HelpButton></div>
+            <div className="wa-card__tools">
+              <Button tone="secondary" icon={<Plus />} disabled={!ready}
+                disabledReason={ready && drafts.some(d => d.version === 0) ? (ar ? 'احفظ الخط الجديد أولاً' : 'Save the new line first') : undefined}
+                onClick={() => setDrafts(rows => [...rows,{...emptySalesDraft(),expected_phone:null,session_name: rows.some(d => d.session_name === 'app_operations') ? `app_operations_${rows.length+1}` : 'app_operations',purpose:'operations',label_ar:'العمليات',label_en:'Operations'}])}>{ar ? 'إضافة خط آخر' : 'Add another line'}</Button>
+            </div>
+          </div>
+          {canAssignOwner && official.length > 0 && <p className="wa-card__line">{ar ? 'اختيار صاحب كل خط رسمي في «الخطوط الرسمية» أسفل هذه الصفحة.' : 'Each official line\'s owner is chosen under «Official lines» below.'}</p>}
+        </div>
+        {drafts.map((draft, index) => <LineCard key={index} ar={ar} draft={draft} ready={ready} busy={busy}
+          onChange={(patch) => change(index, patch)}
+          onSave={() => void save(index)}
+          onOpen={() => void lineStep(index, () => services.setPairing(draft, true), ar ? 'فُتح الخط للربط. أنشئ الجلسة أدناه ثم اربط الهاتف.' : 'The line is open for pairing. Create the session below, then link the phone.')}
+          onConfirm={() => void lineStep(index, () => services.activate(draft.session_name), ar ? 'تم تأكيد الرقم المرتبط، والخط مفعّل للرسائل.' : 'The linked number was confirmed and the line is active for messages.')}
+          onPause={() => void lineStep(index, () => services.setPairing(draft, false), ar ? 'أوقف الخط وخرج من الرسائل. يمكن تعديله الآن.' : 'The line is paused and out of messaging. It can be edited now.')}
+          owner={canAssignOwner && draft.purpose === 'sales' && draft.version > 0 && savedPurpose[draft.session_name] === 'sales'
+            ? <LineOwnerPicker draft={draft} ar={ar} disabled={!!saving} onBusyChange={(on) => setOwnerSaving(on ? draft.session_name : null)} onSaved={(saved) => change(index, saved)} />
+            : null} />)}
       </div>
-      <div className="flex gap-3 flex-wrap items-center"><button className="rounded-xl px-4 py-3 min-h-11 border border-[rgba(107,66,38,0.30)] bg-white text-brand-earth font-bold disabled:opacity-50 flex gap-2 items-center" disabled={!ready || busy || draft.pairing_enabled} onClick={() => void save(index)}><Save size={16}/>{ar ? 'حفظ مسودة الخط' : 'Save line draft'}</button>{canConnect && !draft.pairing_enabled && <button className="rounded-xl px-4 py-3 border border-sand bg-white disabled:opacity-50" disabled={!ready || busy || !whatsappStructure.pairingEnabled || draft.version === 0 || !draft.expected_phone} onClick={() => void lineStep(index, () => services.setPairing(draft, true), ar ? 'فُتح الخط للربط. أنشئ الجلسة أدناه ثم اربط الهاتف.' : 'The line is open for pairing. Create the session below, then link the phone.')}>{ar ? 'فتح الخط للربط' : 'Open line for pairing'}</button>}
-        {canConnect && draft.pairing_enabled && !draft.inbound_enabled && <button className="rounded-xl px-4 py-3 min-h-11 border border-[rgba(107,66,38,0.30)] bg-white text-brand-earth font-bold disabled:opacity-50" disabled={busy} onClick={() => void lineStep(index, () => services.activate(draft.session_name), ar ? 'تم تأكيد الرقم المرتبط، والخط مفعّل للرسائل.' : 'The linked number was confirmed and the line is active for messages.')}>{ar ? 'تأكيد الربط وتفعيل الخط' : 'Confirm link and activate line'}</button>}
-        {canConnect && draft.pairing_enabled && <button className="rounded-xl px-4 py-3 border border-sand bg-white disabled:opacity-50" disabled={busy} onClick={() => void lineStep(index, () => services.setPairing(draft, false), ar ? 'أوقف الخط وخرج من الرسائل. يمكن تعديله الآن.' : 'The line is paused and out of messaging. It can be edited now.')}>{ar ? 'إيقاف الخط' : 'Pause line'}</button>}</div>
-      <p className="text-sm text-brand-earth">{ar ? 'الرقم المسجل هنا يجب أن يطابق الرقم المرتبط فعلياً قبل السماح باستخدام الخط.' : 'The phone recorded here must match the linked phone before the line can be used.'}</p>
-      {canAssignOwner && draft.purpose === 'sales' && draft.version > 0 && savedPurpose[draft.session_name] === 'sales' && <LineOwnerPicker draft={draft} ar={ar} disabled={!!saving} onBusyChange={(on) => setOwnerSaving(on ? draft.session_name : null)} onSaved={(saved) => change(index, saved)} />}
-      {whatsappStructure.pairingEnabled && draft.pairing_enabled && draft.expected_phone && <WahaConnectionCard session={draft.session_name} phone={draft.expected_phone} label={ar ? draft.label_ar : draft.label_en} allowCreate />}
-    </div>)}
-    {canAssignOwner && official.length > 0 && <p className="card p-4 text-sm">{ar ? 'اختيار صاحب كل خط رسمي في «الخطوط الرسمية» أسفل هذه الصفحة.' : 'Each official line\'s owner is chosen under «Official lines» below.'}</p>}
-    <button className="rounded-xl px-4 py-3 border border-sand bg-white disabled:opacity-50 flex gap-2 items-center" disabled={!ready || drafts.some(d => d.version === 0)} onClick={() => setDrafts(rows => [...rows,{...emptySalesDraft(),expected_phone:null,session_name: rows.some(d => d.session_name === 'app_operations') ? `app_operations_${rows.length+1}` : 'app_operations',purpose:'operations',label_ar:'العمليات',label_en:'Operations'}])}><Plus size={16}/>{ar ? 'إضافة خط آخر' : 'Add another line'}</button>
-    <div className="card p-5"><h3 className="font-bold flex gap-2 items-center"><ShieldCheck size={18}/>{ar ? 'الخطوة التالية' : 'Next step'}</h3><ol className="list-decimal list-inside text-sm space-y-2 mt-3"><li>{ar ? 'تجهيز خادم اتصال مستقل للشركة.' : 'Configure the company’s independent gateway.'}</li><li>{ar ? 'تسجيل رقم الشركة والتحقق من تطابقه عند الربط.' : 'Record the company number and verify it during pairing.'}</li><li>{ar ? 'اختبار رسالة واردة وصادرة ثم تفعيل استخدام الخط.' : 'Test one incoming and outgoing message, then activate the line.'}</li></ol><p className="text-sm mt-3 text-brand-earth">{ar ? 'تصل الرسائل إلى سجل العميل وتُنشأ مهام الرد وفق نظام المبيعات. مساعد المشاريع مجهز، وينتظر ربط النظام واختبار الردود قبل التفعيل.' : 'Messages join client history and create reply work through Sales. The project assistant is prepared and awaits connection and reply testing before activation.'}</p></div>
+      <div className="wa-lines__col">
+        <NextStepCard ar={ar} ready={ready} drafts={drafts} />
+      </div>
+    </div>
   </section>;
+}
+
+/** The company's lines at a glance (P13.S3): only figures the app has; «—» until they are read (P13.S3.5). */
+function LineFigures({ ar, readiness }: { ar: boolean; readiness: ReturnType<typeof readinessOf> }) {
+  const known = readiness.state !== 'checking' && readiness.state !== 'unknown';
+  const live = whatsappStructure.inboundEnabled && whatsappStructure.sendingEnabled;
+  return <KeyFigures label={ar ? 'خطوط واتساب للمبيعات' : 'Sales WhatsApp lines'} items={[
+    { key: 'working', label: ar ? 'خطوط مبيعات تعمل' : 'Sales lines working', value: known ? readiness.working : undefined },
+    { key: 'waiting', label: ar ? 'تنتظر الربط' : 'Waiting to link', value: known ? readiness.waiting : undefined },
+    { key: 'official', label: ar ? 'منها رسمية' : 'Of them official', value: known ? readiness.official : undefined },
+    { key: 'messaging', label: ar ? 'الإرسال والاستقبال' : 'Messaging', value: live ? (ar ? 'مفعّلان' : 'Active') : (ar ? 'غير مفعّلين' : 'Inactive') },
+  ]} />;
+}
+
+type StageState = 'done' | 'now' | 'later';
+function StageMark({ state, n }: { state: StageState; n: number }) {
+  return <span className={`wa-stages__mark${state === 'done' ? ' wa-stages__mark--done' : state === 'now' ? ' wa-stages__mark--now' : ''}`} aria-hidden="true">
+    {state === 'done' ? <Check /> : n}
+  </span>;
+}
+
+/** Where a line stands, in the words its status tag uses. */
+function lineStatus(draft: WhatsAppDraft, ar: boolean): { label: string; tone: 'success' | 'sand' | 'quiet' } {
+  if (draft.version === 0) return { label: ar ? 'غير محفوظ' : 'Not saved', tone: 'quiet' };
+  if (draft.inbound_enabled && draft.pairing_enabled) return { label: ar ? 'يعمل' : 'Working', tone: 'success' };
+  if (draft.pairing_enabled) return { label: ar ? 'بانتظار الربط' : 'Waiting to link', tone: 'sand' };
+  return { label: ar ? 'مسودة إعداد' : 'Setup draft', tone: 'quiet' };
+}
+
+/**
+ * One line: its details side by side (owner rule 10), then its stages in one box (P13.S4.6, owner rule 3): every stage
+ * and its button stay on screen, greyed with the reason until possible. The steps call exactly what they called before.
+ */
+function LineCard({ ar, draft, ready, busy, owner, onChange, onSave, onOpen, onConfirm, onPause }: {
+  ar: boolean; draft: WhatsAppDraft; ready: boolean; busy: boolean; owner: ReactNode;
+  onChange: (patch: Partial<WhatsAppDraft>) => void; onSave: () => void; onOpen: () => void; onConfirm: () => void; onPause: () => void;
+}) {
+  const status = lineStatus(draft, ar);
+  const saved = draft.version > 0;
+  const locked = draft.pairing_enabled;
+  const active = !!draft.inbound_enabled && locked;
+  const name = (ar ? draft.label_ar : draft.label_en) || (ar ? 'خط جديد' : 'New line');
+  const saveReason = locked ? (ar ? 'أوقف الخط لتعديله' : 'Pause the line to edit it') : undefined;
+  const openReason = locked ? (ar ? 'الخط مفتوح للربط' : 'The line is open for pairing')
+    : !whatsappStructure.pairingEnabled ? (ar ? 'الربط غير مفعّل لهذه الشركة' : 'Pairing is off for this company')
+    : !saved ? (ar ? 'احفظ مسودة الخط أولاً' : 'Save the line draft first')
+    : !draft.expected_phone ? (ar ? 'أدخل رقم الشركة واحفظ أولاً' : 'Enter the company phone and save first') : undefined;
+  const confirmReason = active ? (ar ? 'الخط مفعّل للرسائل' : 'The line is active for messages')
+    : !locked ? (ar ? 'افتح الخط للربط واربط الهاتف أولاً' : 'Open the line for pairing and link the phone first') : undefined;
+  const pauseReason = locked ? undefined : (ar ? 'الخط غير مفتوح' : 'The line is not open');
+  const stage = (done: boolean, now: boolean): StageState => done ? 'done' : now ? 'now' : 'later';
+  const stages: { key: string; name: string; state: StageState; button: ReactNode }[] = [
+    { key: 'save', name: ar ? 'حفظ بيانات الخط' : 'Save the line details', state: stage(saved, !saved),
+      button: <Button tone="secondary" icon={<Save />} disabled={!ready || busy} disabledReason={saveReason} onClick={onSave}>{ar ? 'حفظ مسودة الخط' : 'Save line draft'}</Button> },
+    { key: 'open', name: ar ? 'فتح الخط للربط' : 'Open for pairing', state: stage(locked, saved && !locked),
+      button: <Button tone="secondary" disabled={!ready || busy} disabledReason={openReason} onClick={onOpen}>{ar ? 'فتح الخط للربط' : 'Open line for pairing'}</Button> },
+    { key: 'confirm', name: ar ? 'ربط الهاتف وتأكيده' : 'Link the phone and confirm', state: stage(active, locked && !active),
+      button: <Button tone="secondary" disabled={busy} disabledReason={confirmReason} onClick={onConfirm}>{ar ? 'تأكيد الربط وتفعيل الخط' : 'Confirm link and activate line'}</Button> },
+    { key: 'pause', name: ar ? 'إيقاف الخط عند الحاجة' : 'Pause when needed', state: 'later',
+      button: <Button tone="quiet" disabled={busy} disabledReason={pauseReason} onClick={onPause}>{ar ? 'إيقاف الخط' : 'Pause line'}</Button> },
+  ];
+  return <article className="wa-card" aria-label={name}>
+    <div className="wa-card__head">
+      <div className="wa-card__title"><Phone aria-hidden="true" /><h3>{name}</h3></div>
+      {draft.expected_phone && <bdi className="wa-card__phone" dir="ltr">{draft.expected_phone}</bdi>}
+      <StatusChip tone={status.tone}>{status.label}</StatusChip>
+    </div>
+    <div className="wa-fields">
+      <TextField label={ar ? 'الاسم بالعربية' : 'Arabic label'} value={draft.label_ar} maxLength={120} onChange={(v) => onChange({ label_ar: v })} />
+      <TextField label={ar ? 'الاسم بالإنجليزية' : 'English label'} value={draft.label_en} maxLength={120} onChange={(v) => onChange({ label_en: v })} />
+      <TextField label={ar ? 'رقم الشركة' : 'Company phone'} type="tel" dir="ltr" value={draft.expected_phone ?? ''} placeholder={ar ? 'غير محدد بعد' : 'Not provided yet'}
+        disabled={locked} onChange={(v) => onChange({ expected_phone: v || null })} />
+      <TextField label={ar ? 'المعرّف الداخلي للخط (لا يراه العملاء)' : 'Internal line ID (customers never see it)'} dir="ltr" value={draft.session_name}
+        disabled={saved || locked} onChange={(v) => onChange({ session_name: v })} />
+      <div className="wa-fields__wide">
+        <ChoiceButtons label={ar ? 'استخدام الخط' : 'Line purpose'} value={draft.purpose}
+          onChange={(v) => onChange({ purpose: v as WhatsAppDraft['purpose'] })}
+          options={[{ value: 'sales', label: ar ? 'المبيعات والعملاء' : 'Sales and customers' }, { value: 'operations', label: ar ? 'التواصل التشغيلي الداخلي' : 'Internal operations' }]} />
+      </div>
+    </div>
+    <p className="wa-card__line wa-card__line--warn">{ar ? 'الرقم المسجل هنا يجب أن يطابق الرقم المرتبط فعلياً قبل السماح باستخدام الخط.' : 'The phone recorded here must match the linked phone before the line can be used.'}</p>
+    <ol className="wa-stages" aria-label={ar ? 'مراحل الخط' : 'Line stages'}>
+      {stages.map((s, i) => <li key={s.key} className="wa-stages__row">
+        <span className="wa-stages__what"><StageMark state={s.state} n={i + 1} /><span className="wa-stages__name">{s.name}</span></span>
+        {s.button}
+      </li>)}
+    </ol>
+    {owner}
+    {whatsappStructure.pairingEnabled && locked && draft.expected_phone && <WahaConnectionCard session={draft.session_name} phone={draft.expected_phone} label={ar ? draft.label_ar : draft.label_en} allowCreate />}
+  </article>;
+}
+
+/**
+ * The next step (W2): one action with its reason, from the lines as they are now, then the three steps to a working
+ * line, ticked once a line works. The background paragraph is behind ⓘ (P13.S7.1). Its action is not repeated as a
+ * button: the line's own stage row holds it (P13.S1.7).
+ */
+function NextStepCard({ ar, ready, drafts }: { ar: boolean; ready: boolean; drafts: WhatsAppDraft[] }) {
+  const working = drafts.some((d) => d.inbound_enabled && d.pairing_enabled);
+  const pending = drafts.find((d) => !(d.inbound_enabled && d.pairing_enabled));
+  const next: { action: string; why: string } | null = !ready || !pending ? null
+    : pending.version === 0 ? { action: ar ? 'احفظ مسودة الخط' : 'Save the line draft', why: ar ? 'أدخل الاسمين ورقم الشركة، ثم احفظ.' : 'Enter its names and the company phone, then save.' }
+    : !pending.pairing_enabled && !pending.expected_phone ? { action: ar ? 'أدخل رقم الشركة' : 'Enter the company phone', why: ar ? 'لا يُفتح الخط للربط قبل تسجيل رقمه.' : 'A line opens for pairing only once its number is recorded.' }
+    : !pending.pairing_enabled ? { action: ar ? 'افتح الخط للربط' : 'Open the line for pairing', why: ar ? 'ثم اربط الهاتف من الأجهزة المرتبطة في واتساب للأعمال.' : 'Then link the phone from Linked devices in WhatsApp Business.' }
+    : { action: ar ? 'اربط الهاتف ثم أكّد الربط' : 'Link the phone, then confirm', why: ar ? 'اختبر رسالة واردة وصادرة قبل التأكيد.' : 'Test one incoming and one outgoing message before confirming.' };
+  const nowStep = next && pending ? (pending.pairing_enabled ? 3 : 2) : 0;
+  const road = [
+    ar ? 'تجهيز خادم اتصال مستقل للشركة.' : 'Configure the company’s independent gateway.',
+    ar ? 'تسجيل رقم الشركة والتحقق من تطابقه عند الربط.' : 'Record the company number and verify it during pairing.',
+    ar ? 'اختبار رسالة واردة وصادرة ثم تفعيل استخدام الخط.' : 'Test one incoming and outgoing message, then activate the line.',
+  ];
+  const title = ar ? 'الخطوة التالية' : 'Next step';
+  return <div className="wa-card">
+    <div className="wa-card__head"><div className="wa-card__title"><ShieldCheck aria-hidden="true" /><h2>{title}</h2>
+      <HelpButton topic={title}><p>{ar ? 'تصل الرسائل إلى سجل العميل وتُنشأ مهام الرد وفق نظام المبيعات. مساعد المشاريع مجهز، وينتظر ربط النظام واختبار الردود قبل التفعيل.' : 'Messages join client history and create reply work through Sales. The project assistant is prepared and awaits connection and reply testing before activation.'}</p></HelpButton>
+    </div></div>
+    {next ? <div>{drafts.length > 1 && pending && <p className="wa-next__why">{(ar ? pending.label_ar : pending.label_en) || (ar ? 'خط جديد' : 'New line')}</p>}<p className="wa-next__action">{next.action}</p><p className="wa-next__why">{next.why}</p></div>
+      : ready ? <p className="wa-card__line">{ar ? 'لا شيء الآن: كل الخطوط تعمل.' : 'Nothing to do now: every line works.'}</p>
+      : <p className="wa-card__line" role="status">{ar ? 'جارٍ قراءة الخطوط…' : 'Reading the lines…'}</p>}
+    <ol className="wa-next__road" aria-label={ar ? 'خطوات تشغيل الخط' : 'Steps to a working line'}>
+      {road.map((step, i) => <li key={i}><StageMark state={working && !next ? 'done' : i + 1 === nowStep ? 'now' : 'later'} n={i + 1} /><span>{step}</span></li>)}
+    </ol>
+  </div>;
 }
 
 /** Sales `lines.assign` without `connections.manage`: the company's sales lines, read-only, each with its owner picker. */
@@ -146,18 +285,18 @@ function LineOwnersView({ services, ar }: { services: SetupServices; ar: boolean
     return () => { alive = false; };
   }, [services, ar]);
   const setOwner = (session: string, saved: Pick<WhatsAppDraft, 'owner_user_id' | 'version'>) => setLines((rows) => (rows ?? []).map((row) => row.session_name === session ? { ...row, ...saved } : row));
-  return <section className="max-w-5xl space-y-5" dir={ar ? 'rtl' : 'ltr'} aria-label="WhatsApp line owners">
+  return <section className="wa-lines" dir={ar ? 'rtl' : 'ltr'} aria-label="WhatsApp line owners">
     <WhatsAppReadiness isAr={ar} lines={error ? 'error' : lines} />
-    <p role="status" className="card p-4 text-sm">{ar
+    <p role="status" className="wa-card wa-card__line">{ar
       ? 'يمكنك هنا تحديد صاحب كل خط مبيعات. فتح الخطوط وربطها وإيقافها يحتاج صلاحية «إدارة الاتصالات».'
       : 'Here you can choose who owns each sales line. Opening, pairing and pausing lines needs the “Manage connections” permission.'}</p>
-    {error && <p role="alert" className="card p-4 text-sm">{error}</p>}
-    {lines === null && !error && <p role="status" className="text-sm">{ar ? 'جارٍ تحميل الخطوط…' : 'Loading lines…'}</p>}
-    {lines !== null && !error && lines.length === 0 && <p className="card p-4 text-sm">{ar ? 'لا توجد خطوط مبيعات محفوظة بعد.' : 'No sales lines have been saved yet.'}</p>}
-    {(lines ?? []).map((line) => <div key={line.session_name} className="card p-5 space-y-3">
-      <div className="flex items-center gap-2"><Phone size={19}/><h3 className="font-bold">{(ar ? line.label_ar : line.label_en) || (line.provider === 'meta_cloud' ? (ar ? 'خط رسمي' : 'Official line') : (ar ? 'خط وصل' : 'Wassel line'))}</h3>
-        <span className="text-sm ms-auto">{line.provider === 'meta_cloud' ? (ar ? 'رسمي' : 'Official') : (ar ? 'خط وصل' : 'Wassel line')}</span>
-        <span className="text-sm" dir="ltr">{line.expected_phone ?? (ar ? 'بلا رقم بعد' : 'No number yet')}</span></div>
+    {error && <p role="alert" className="wa-card wa-card__line">{error}</p>}
+    {lines === null && !error && <p role="status" className="wa-card__line">{ar ? 'جارٍ تحميل الخطوط…' : 'Loading lines…'}</p>}
+    {lines !== null && !error && lines.length === 0 && <p className="wa-card wa-card__line">{ar ? 'لا توجد خطوط مبيعات محفوظة بعد.' : 'No sales lines have been saved yet.'}</p>}
+    {(lines ?? []).map((line) => <div key={line.session_name} className="wa-card">
+      <div className="wa-card__head"><div className="wa-card__title"><Phone aria-hidden="true"/><h3>{(ar ? line.label_ar : line.label_en) || (line.provider === 'meta_cloud' ? (ar ? 'خط رسمي' : 'Official line') : (ar ? 'خط وصل' : 'Wassel line'))}</h3>
+        <bdi className="wa-card__phone" dir="ltr">{line.expected_phone ?? (ar ? 'بلا رقم بعد' : 'No number yet')}</bdi></div>
+        <StatusChip tone="sand">{line.provider === 'meta_cloud' ? (ar ? 'رسمي' : 'Official') : (ar ? 'خط وصل' : 'Wassel line')}</StatusChip></div>
       <LineOwnerPicker draft={line} ar={ar} onSaved={(saved) => setOwner(line.session_name, saved)} />
     </div>)}
   </section>;

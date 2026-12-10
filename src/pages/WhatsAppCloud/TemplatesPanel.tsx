@@ -118,7 +118,7 @@ export default function TemplatesPanel() {
   return (
     <section className="max-w-5xl" dir={ar ? 'rtl' : 'ltr'} aria-label="WhatsApp templates">
       <Panel
-        title={t('Message templates', 'قوالب الرسائل')}
+        title={t('Message templates', 'قوالب الرسائل')} hintInHelp
         hint={t('Approved templates open conversations, follow up after 24 hours and go out in broadcasts. Meta reviews each one, usually within a day.',
           'القوالب المعتمدة تبدأ المحادثات وتتابع بعد 24 ساعة وتُرسل في الرسائل الجماعية. تراجع ميتا كل قالب، غالباً خلال يوم.')}
         actions={

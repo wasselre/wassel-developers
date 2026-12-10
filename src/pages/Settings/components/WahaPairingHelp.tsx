@@ -1,28 +1,39 @@
 import { Loader2 } from 'lucide-react';
-import Button from '@/components/ui/Button';
+import { Button } from '@/components/ui/standard/Button';
+import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
+import './whatsappLines.css';
+
+/**
+ * How to link the company phone while an attempt is open: by a code typed on the phone, or by scanning the QR. Two
+ * choices (P7.3), the code large and alone, the QR steps in Latin digits (B6.1). It only draws; the card holds the attempt.
+ */
 export default function WahaPairingHelp({isAr, phone, method, code, qrUrl, busy, canRequestCode, onMethod, onRequestCode}: {
   isAr:boolean; phone?:string; method:'qr'|'code'; code:string|null; qrUrl:string|null;
   busy:boolean; canRequestCode:boolean; onMethod:(method:'qr'|'code')=>void; onRequestCode:()=>void;
 }) {
-  return <div className="mt-4 rounded-xl bg-cream/60 p-4">
-    <div className="flex gap-2 mb-4 flex-wrap">
-      <Button variant={method === 'code' ? 'primary' : 'secondary'} onClick={() => onMethod('code')} disabled={busy}>{isAr ? 'الربط برقم الهاتف' : 'Link with phone number'}</Button>
-      <Button variant={method === 'qr' ? 'primary' : 'secondary'} onClick={() => onMethod('qr')} disabled={busy}>{isAr ? 'رمز QR' : 'QR code'}</Button>
-    </div>
-    {method === 'code' ? <div className="space-y-3 text-sm">
-      <p>{isAr ? `افتح واتساب للأعمال على هاتف واتساب الشركة (${phone ?? ''}) ← الأجهزة المرتبطة ← ربط جهاز ← الربط باستخدام رقم الهاتف.` : `On the company's WhatsApp cloud phone (${phone ?? ''}), open WhatsApp Business → Linked devices → Link a device → Link with phone number.`}</p>
-      {code ? <div className="rounded-lg bg-white border border-sand p-4 text-center"><span dir="ltr" className="text-2xl font-mono tracking-widest select-all">{code}</span><p className="text-xs mt-2">{isAr ? 'أدخل هذا الرمز في الهاتف الآن. لا تشاركه.' : 'Enter this code on the phone now. Keep it private.'}</p></div> : <Button onClick={onRequestCode} disabled={busy || !canRequestCode}>{isAr ? 'إظهار رمز الربط' : 'Show linking code'}</Button>}
-      <p className="text-xs text-charcoal/50">{isAr ? 'المحاولة محدودة بدقيقتين. لا تجري إعادة المحاولة تلقائياً. إذا تعذر استخدام الرمز، استخدم QR.' : 'Each attempt lasts up to two minutes. Retries are manual. Use QR if the code is unavailable.'}</p>
-    </div> : <div className="flex flex-col sm:flex-row items-center gap-4">
-      <div className="w-48 h-48 rounded-lg bg-white flex items-center justify-center shrink-0 border border-sand">
-        {qrUrl ? <img src={qrUrl} alt="WhatsApp QR" className="w-44 h-44" /> : <Loader2 size={28} className="animate-spin text-charcoal/30" />}
+  return <div className="wa-pair">
+    <ChoiceButtons label={isAr ? 'طريقة الربط' : 'How to link'} value={method}
+      onChange={(value) => { if (!busy) onMethod(value as 'qr' | 'code'); }}
+      options={[{ value: 'code', label: isAr ? 'الربط برقم الهاتف' : 'Link with phone number', disabled: busy && method !== 'code' },
+        { value: 'qr', label: isAr ? 'رمز QR' : 'QR code', disabled: busy && method !== 'qr' }]} />
+    {method === 'code' ? <>
+      <p className="wa-pair__text">{isAr ? <>افتح واتساب للأعمال على هاتف واتساب الشركة (<bdi dir="ltr">{phone ?? ''}</bdi>) ← الأجهزة المرتبطة ← ربط جهاز ← الربط باستخدام رقم الهاتف.</> : <>On the company&apos;s WhatsApp cloud phone (<bdi dir="ltr">{phone ?? ''}</bdi>), open WhatsApp Business → Linked devices → Link a device → Link with phone number.</>}</p>
+      {code
+        ? <div className="wa-pair__code"><span dir="ltr" className="wa-pair__code-value">{code}</span><p className="wa-pair__note">{isAr ? 'أدخل هذا الرمز في الهاتف الآن. لا تشاركه.' : 'Enter this code on the phone now. Keep it private.'}</p></div>
+        : <div><Button busy={busy} onClick={onRequestCode} disabledReason={busy || canRequestCode ? undefined : (isAr ? 'انتظر حتى يجهز الخادم رمز الربط' : 'Wait until the server is ready for a code')}>{isAr ? 'إظهار رمز الربط' : 'Show linking code'}</Button></div>}
+      <p className="wa-pair__note">{isAr ? 'المحاولة محدودة بدقيقتين. لا تجري إعادة المحاولة تلقائياً. إذا تعذر استخدام الرمز، استخدم QR.' : 'Each attempt lasts up to two minutes. Retries are manual. Use QR if the code is unavailable.'}</p>
+    </> : <div className="wa-pair__qr">
+      <div className="wa-pair__qr-box">
+        {qrUrl ? <img src={qrUrl} alt="WhatsApp QR" /> : <Loader2 className="animate-spin" aria-hidden="true" />}
       </div>
-      <div className="text-sm text-charcoal/70 space-y-1.5">
-        <p className="font-bold text-charcoal">{isAr ? 'اربط الجهاز من هاتف الشركة:' : 'Pair from the company phone:'}</p>
-        <p>{isAr ? '١. افتح واتساب ← الإعدادات ← الأجهزة المرتبطة' : '1. WhatsApp → Settings → Linked devices'}</p>
-        <p>{isAr ? '٢. اضغط «ربط جهاز»' : '2. Tap “Link a device”'}</p>
-        <p>{isAr ? '٣. امسح الرمز — يتجدد تلقائياً كل ١٥ ثانية' : '3. Scan the code — it auto-refreshes every 15s'}</p>
-        <p className="text-xs text-charcoal/45">{isAr ? 'اترك هذه الصفحة مفتوحة حتى تتحول الحالة إلى «متصل».' : 'Keep this page open until the status turns “Connected”.'}</p>
+      <div>
+        <p className="wa-pair__text"><strong>{isAr ? 'اربط الجهاز من هاتف الشركة:' : 'Pair from the company phone:'}</strong></p>
+        <ol className="wa-pair__steps">
+          <li>{isAr ? 'افتح واتساب ← الإعدادات ← الأجهزة المرتبطة' : 'WhatsApp → Settings → Linked devices'}</li>
+          <li>{isAr ? 'اضغط «ربط جهاز»' : 'Tap “Link a device”'}</li>
+          <li>{isAr ? 'امسح الرمز — يتجدد تلقائياً كل 15 ثانية' : 'Scan the code — it auto-refreshes every 15s'}</li>
+        </ol>
+        <p className="wa-pair__note">{isAr ? 'اترك هذه الصفحة مفتوحة حتى تتحول الحالة إلى «متصل».' : 'Keep this page open until the status turns “Connected”.'}</p>
       </div>
     </div>}
   </div>;

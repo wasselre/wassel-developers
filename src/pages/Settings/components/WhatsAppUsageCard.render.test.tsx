@@ -6,6 +6,9 @@ vi.mock('@/lib/supabase', () => ({ supabase: null }));
 
 import WhatsAppUsageCard from './WhatsAppUsageCard';
 
+// The ⓘ beside the card's title reads the screen width; here the screen is a computer.
+vi.stubGlobal('window', { ...globalThis, matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) });
+
 const month = {
   month: '2026-11-01',
   lines: [

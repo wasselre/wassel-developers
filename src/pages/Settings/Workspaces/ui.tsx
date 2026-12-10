@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { useAppStore } from '@/stores/appStore';
+import { HelpButton } from '@/components/ui/standard/HelpButton';
 import type { GrantScope, WorkspaceConfig, SaveAction } from '@/lib/access/types';
 
 export const useIsAr = () => useAppStore((s) => s.language === 'ar');
@@ -14,13 +15,14 @@ export interface SectionProps {
   busy: boolean;
 }
 
-export function Panel({ title, hint, actions, children }: { title: string; hint?: string; actions?: ReactNode; children: ReactNode }) {
+/** `hintInHelp` puts an explanation behind an ⓘ beside the title (P13.S7.1); leave it off for a hint that is a rule or warning (P13.S7.4). */
+export function Panel({ title, hint, hintInHelp = false, actions, children }: { title: string; hint?: string; hintInHelp?: boolean; actions?: ReactNode; children: ReactNode }) {
   return (
     <section className="bg-white border border-sand/60 rounded-2xl p-5 mb-5">
       <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
         <div className="min-w-0">
-          <h3 className="text-xl font-bold text-chocolate">{title}</h3>
-          {hint && <p className="text-lg text-(--standard-earth) mt-1 leading-relaxed">{hint}</p>}
+          <div className="flex items-center gap-2"><h3 className="text-xl font-bold text-chocolate">{title}</h3>{hint && hintInHelp && <HelpButton topic={title}><p>{hint}</p></HelpButton>}</div>
+          {hint && !hintInHelp && <p className="text-lg text-(--standard-earth) mt-1 leading-relaxed">{hint}</p>}
         </div>
         {actions && <div className="flex flex-wrap gap-2 shrink-0 max-w-full">{actions}</div>}
       </div>

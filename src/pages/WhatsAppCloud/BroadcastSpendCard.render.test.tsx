@@ -10,7 +10,7 @@ const month: SpendMonth = { month: '2026-11-01', paid: { marketing: 120, utility
 const lines = [{ session_name: 'app_official', waba_id: '1444133197851144', verified_name: 'Example business' }];
 let renderer: ReactTestRenderer | null = null;
 const text = (node: import('react-test-renderer').ReactTestInstance): string => node.children.map((child) => typeof child === 'string' ? child : text(child)).join('');
-beforeEach(() => { vi.stubGlobal('window', { setTimeout: globalThis.setTimeout.bind(globalThis), clearTimeout: globalThis.clearTimeout.bind(globalThis) }); });
+beforeEach(() => { vi.stubGlobal('window', { setTimeout: globalThis.setTimeout.bind(globalThis), clearTimeout: globalThis.clearTimeout.bind(globalThis), matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) }); });
 afterEach(async () => { await act(async () => renderer?.unmount()); renderer = null; vi.unstubAllGlobals(); });
 
 describe('broadcast spend card (route 3)', () => {

@@ -26,6 +26,7 @@ vi.mock('@/lib/whatsappLineOrders/client', () => ({
 }));
 
 import WhatsAppAddLinePanel from './WhatsAppAddLinePanel';
+import { TextField } from '@/components/ui/standard/Field';
 
 const id = '123e4567-e89b-42d3-a456-426614174000';
 const api = f.api as LineOrderApi;
@@ -184,7 +185,7 @@ describe('Add a WhatsApp line, in both languages', () => {
   it('keeps a 360px layout single-column with shrinkable content', () => {
     const out = renderToStaticMarkup(<div style={{ width: '360px' }}><WhatsAppAddLinePanel api={api} initialData={data(order('waiting_for_code'))} /></div>);
     expect(out).toContain('width:360px');
-    expect(out).toContain('grid grid-cols-1 lg:grid-cols-2');
+    expect(out).toContain('wa-choose'); // one column, two from 720px of room (container query)
     expect(out).toContain('Show all steps');
     expect(out).toContain('max-w-5xl min-w-0');
     expect(out).toContain('break-words');
@@ -278,8 +279,8 @@ describe('review round 1 corrections', () => {
     f.api.create.mockRejectedValueOnce(new LineOrderRequestError('duplicate_open_order: raw database text', 'duplicate_open_order'));
     f.api.list.mockImplementation(async () => data(order('cancelled')));
     const view = await mount(order('cancelled'));
-    const phone = view.root.find((node) => node.type === 'input' && node.props['aria-label'] === 'Phone number with country code');
-    act(() => { phone.props.onChange({ target: { value: '+966500000001' } }); });
+    const phone = view.root.findAllByType(TextField).find((node) => node.props.label === 'Phone number with country code')!;
+    act(() => { phone.props.onChange('+966500000001'); });
     const tick = view.root.find((node) => node.type === 'input' && node.props.type === 'checkbox');
     act(() => { tick.props.onChange({ target: { checked: true } }); });
     const orderButton = view.root.findAll((node) => node.type === 'button' && textOf(node as unknown as Node).includes('Order a Wassel line'))[0]!;

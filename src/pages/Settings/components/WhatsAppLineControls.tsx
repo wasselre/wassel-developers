@@ -1,4 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react';
+import { HelpButton } from '@/components/ui/standard/HelpButton';
 
 export const lineColors = {
   cream: '#F8F5E9', white: '#FFFFFF', shade: '#302820', earth: '#6B4226', sand: '#E8D9C0',
@@ -6,11 +7,12 @@ export const lineColors = {
   border: 'rgba(107,66,38,0.24)',
 } as const;
 
-export function LinePanel({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+/** `hintInHelp` puts an explanation behind an ⓘ beside the title (P13.S7.1); leave it off for a hint that is a rule or warning (P13.S7.4). */
+export function LinePanel({ title, hint, hintInHelp = false, children }: { title: string; hint?: string; hintInHelp?: boolean; children: ReactNode }) {
   return <section className="mb-5 min-w-0 rounded-2xl border bg-white p-4 sm:p-5" style={{ borderColor: lineColors.border }}>
     <div className="mb-4 min-w-0">
-      <h3 className="text-xl font-bold" style={{ color: lineColors.shade }}>{title}</h3>
-      {hint && <p className="mt-2 text-base leading-7" style={{ color: lineColors.earth }}>{hint}</p>}
+      <div className="flex items-center gap-2"><h3 className="text-xl font-bold" style={{ color: lineColors.shade }}>{title}</h3>{hint && hintInHelp && <HelpButton topic={title}><p>{hint}</p></HelpButton>}</div>
+      {hint && !hintInHelp && <p className="mt-2 text-base leading-7" style={{ color: lineColors.earth }}>{hint}</p>}
     </div>
     {children}
   </section>;

@@ -13,11 +13,13 @@ vi.mock('@/lib/waha/client', () => ({ activateWahaLine: vi.fn() }));
 vi.mock('./WahaConnectionCard', () => ({ default: () => null }));
 // The standard picker draws in the browser; here it is its label and value.
 vi.mock('@/components/ui/standard/SearchPicker', () => ({ SearchPicker: ({ label, value }: { label: string; value: string }) => <div data-part="picker">{label}{value}</div> }));
-vi.mock('@/pages/Chats/components/WhatsAppReadiness', () => ({ default: () => null }));
+vi.mock('@/pages/Chats/components/WhatsAppReadiness', async (original) => ({ ...(await original<typeof import('@/pages/Chats/components/WhatsAppReadiness')>()), default: () => null }));
 
 import WhatsAppSetupPanel, { setupLoadMessage, type SetupServices } from './WhatsAppSetupPanel';
 import { WhatsAppSetupLoadError } from '@/lib/whatsappSetup/client';
 import { SearchPicker } from '@/components/ui/standard/SearchPicker';
+import { TextField } from '@/components/ui/standard/Field';
+import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import type { WhatsAppDraft } from '@/lib/whatsappSetup/config';
 
 const line = (patch: object = {}) => ({ session_name: 'app_mine_sales', expected_phone: '+966500000009', purpose: 'sales', label_ar: 'المبيعات', label_en: 'Sales',
@@ -28,6 +30,9 @@ const text = async (s: SetupServices) => {
   await act(async () => { r = create(<WhatsAppSetupPanel services={s} />); });
   return JSON.stringify(r!.toJSON());
 };
+
+// The standard pieces read the screen width; here the screen is a computer.
+vi.stubGlobal('window', { ...globalThis, matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) });
 
 beforeEach(() => { f.canConnect = false; f.canAssign = false; f.status = 'ready'; f.rpc.mockReset(); });
 
@@ -140,8 +145,8 @@ describe('owner saves on a gateway line (RV-R1-01, RV-R1-02)', () => {
     await act(async () => { r.root.findByType(SearchPicker).props.onChange('user_b'); await settle(); });
     expect(button(r, 'Save line draft').props.disabled).toBe(true);
     expect(button(r, 'Open line for pairing').props.disabled).toBe(true);
-    const label = r.root.find((node) => node.type === 'input' && node.props['aria-label'] === 'English label');
-    act(() => { label.props.onChange({ target: { value: 'Sales east' } }); });
+    const label = r.root.find((node) => node.type === TextField && node.props.label === 'English label');
+    act(() => { label.props.onChange('Sales east'); });
     await act(async () => { finish({ data: null, error: { code: 'P0001', message: 'This member already has a WhatsApp line' } }); await settle(); });
     expect(button(r, 'Save line draft').props.disabled).toBe(false);
     expect(JSON.stringify(r.toJSON())).toContain('already has another WhatsApp line');
@@ -155,11 +160,29 @@ describe('owner saves on a gateway line (RV-R1-01, RV-R1-02)', () => {
     const s = manager({ purpose: 'operations' });
     const r = await mount(s);
     expect(r.root.findAllByType(SearchPicker)).toHaveLength(0);
-    const purpose = r.root.find((node) => node.type === 'select' && node.props['aria-label'] === 'Line purpose');
-    act(() => { purpose.props.onChange({ target: { value: 'sales' } }); });
+    const purpose = r.root.find((node) => node.type === ChoiceButtons && node.props.label === 'Line purpose');
+    act(() => { purpose.props.onChange('sales'); });
     expect(r.root.findAllByType(SearchPicker)).toHaveLength(0);
     await act(async () => { button(r, 'Save line draft').props.onClick(); await settle(); });
     expect(s.save).toHaveBeenCalledWith(expect.objectContaining({ purpose: 'sales' }));
     expect(r.root.findAllByType(SearchPicker)).toHaveLength(1);
+  });
+});
+
+describe('constant view (owner UI rule 3, P13.S4.6)', () => {
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  it('shows every line step at once, each greyed with its reason until it can be used', async () => {
+    f.canConnect = true;
+    const s = services();
+    s.load = vi.fn(async () => [line({ pairing_enabled: false })] as never);
+    let r!: ReactTestRenderer;
+    await act(async () => { r = create(<WhatsAppSetupPanel services={s} />); await settle(); });
+    const out = JSON.stringify(r.toJSON());
+    for (const control of ['Save line draft', 'Open line for pairing', 'Confirm link and activate line', 'Pause line']) expect(out).toContain(control);
+    expect(out).toContain('Open the line for pairing and link the phone first');
+    expect(out).toContain('The line is not open');
+    // The next step names the action and why (W2), and the old purple header is gone.
+    expect(out).toContain('Open the line for pairing');
+    expect(out).not.toContain('Live connection status below');
   });
 });

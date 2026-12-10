@@ -54,7 +54,7 @@ export default function TagsPanel() {
   return (
     <section className="max-w-4xl" dir={ar ? 'rtl' : 'ltr'} aria-label="Conversation tags">
       <Panel
-        title={t('Conversation tags', 'وسوم المحادثات')}
+        title={t('Conversation tags', 'وسوم المحادثات')} hintInHelp
         hint={t('People tag conversations in the inbox and flows tag them as they run. Broadcasts and filters choose by tag.', 'يضع الموظفون الوسوم في صندوق المحادثات، وتضعها المسارات الآلية أثناء عملها، وتختار الرسائل الجماعية والفلاتر حسبها.')}
         actions={<Button tone="secondary" onClick={() => setDraft({ label_ar: '', label_en: '', color: COLORS[0] as string })}><Plus size={15} />{t('New tag', 'وسم جديد')}</Button>}
       >

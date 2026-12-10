@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { QrCode, RefreshCw, Wifi, WifiOff } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
-import Button from '@/components/ui/Button';
+import { Button } from '@/components/ui/standard/Button';
+import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
+import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
+import './whatsappLines.css';
 import { getWahaSessionState, restartWahaSession, createWahaSession, getWahaQrBlob, requestWahaPairingCode, stopWahaPairing, WahaClientError, type WahaSessionState } from '@/lib/waha/client';
 import { whatsappStructure } from '@/lib/whatsappSetup/config';
 import { pairingDecision, safePairingCode } from '@/lib/whatsappSetup/pairing';
@@ -167,15 +170,10 @@ export default function WahaConnectionCard({
     }
   };
 
+  // Restarting a WORKING session briefly disconnects it; if the stored login is invalid it lands on SCAN_QR_CODE and
+  // needs a re-scan. It asks first, in the standard confirmation (P3.2, P3.4), then does what it always did.
+  const [confirmRestart, setConfirmRestart] = useState(false);
   const restartConnected = async () => {
-    // Restarting a WORKING session briefly disconnects it; if the stored login
-    // is invalid it will land on SCAN_QR_CODE and need a re-scan.
-    const ok = window.confirm(
-      isAr
-        ? 'إعادة التشغيل تقطع الاتصال لثوانٍ، وقد تتطلب إعادة مسح رمز QR إذا كان الربط منتهياً. متابعة؟'
-        : 'Restarting briefly disconnects the session and may require re-scanning the QR if the login expired. Continue?',
-    );
-    if (!ok) return;
     setBusy(true);
     try {
       setState(await restartWahaSession(session));
@@ -207,95 +205,74 @@ export default function WahaConnectionCard({
 
   const status = state?.status ?? null;
   const working = status === 'WORKING';
+  const title = label || (isAr ? 'اتصال واتساب (الخادم)' : 'WhatsApp Connection (server)');
 
-  if (!whatsappStructure.pairingEnabled) return <div className="card p-5"><h3 className="font-bold">{label || session}</h3><p className="text-sm mt-2">{isAr ? 'الربط غير مفعّل بعد. لا يجري الاتصال بخادم واتساب.' : 'Pairing is not enabled yet. No WhatsApp gateway is being contacted.'}</p>{children}</div>;
+  if (!whatsappStructure.pairingEnabled) return <div className="wa-live"><div className="wa-card__head"><div className="wa-card__title"><WifiOff aria-hidden="true" /><h3>{title}</h3></div></div>
+    <p className="wa-card__line">{isAr ? 'الربط غير مفعّل بعد. لا يجري الاتصال بخادم واتساب.' : 'Pairing is not enabled yet. No WhatsApp gateway is being contacted.'}</p>{children}</div>;
 
+  const linkReason = busy || status || (allowCreate && missingSession) ? undefined
+    : (isAr ? 'انتظر حتى تُقرأ حالة الخادم' : 'Wait until the server status is read');
   return (
-    <div className={`card p-5 mb-4 ${highlight ? 'border-copper' : ''}`}>
-      <div className="flex items-start gap-3 flex-wrap">
-        <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${working ? 'bg-green-500/10' : 'bg-red-500/10'}`}>
-          {working ? <Wifi size={20} className="text-green-600" /> : <WifiOff size={20} className="text-red-500" />}
-        </div>
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 flex-wrap">
-            <h3 className="font-bold text-charcoal">
-              {label || (isAr ? 'اتصال واتساب (الخادم)' : 'WhatsApp Connection (server)')}
-            </h3>
-            <StatusPill status={status} error={error} isAr={isAr} />
-          </div>
-          <p className="text-xs text-charcoal/50 mt-1">
-            {working && state?.me
-              ? (isAr
-                  ? `متصل كـ ${state.me.pushName ?? ''} (${state.me.id.replace('@c.us', '')})`
-                  : `Connected as ${state.me.pushName ?? ''} (${state.me.id.replace('@c.us', '')})`)
-              : phone
-                ? (isAr
-                    ? `${phone} — إذا فشل الإرسال برسالة 422، الجلسة منقطعة، أعد الإقران من هنا.`
-                    : `${phone} — if sends fail with a 422, the session dropped; re-pair from here.`)
-                : isAr
-                  ? 'إذا فشل الإرسال برسالة 422، الجلسة منقطعة — أعد الإقران من هنا.'
-                  : 'If sends fail with a 422, the session dropped — re-pair from here.'}
-          </p>
-          {error && <p className="text-xs text-red-600 mt-1">{error}</p>}
-        </div>
-        <div className="flex gap-2 shrink-0">
+    <div className={`wa-live${highlight ? ' wa-live--highlight' : ''}`}>
+      <div className="wa-card__head">
+        <div className="wa-card__title">{working ? <Wifi aria-hidden="true" /> : <WifiOff aria-hidden="true" />}<h3>{title}</h3></div>
+        <StatusPill status={status} error={error} isAr={isAr} />
+        <div className="wa-card__tools">
           {working ? (
-            <Button variant="secondary" onClick={restartConnected} disabled={busy} className="text-xs!">
-              <RefreshCw size={14} className={busy ? 'animate-spin' : ''} />
-              {isAr ? 'إعادة تشغيل' : 'Restart'}
-            </Button>
+            <Button tone="secondary" icon={<RefreshCw />} busy={busy} onClick={() => setConfirmRestart(true)}>{isAr ? 'إعادة تشغيل' : 'Restart'}</Button>
           ) : pairing ? (
-            <Button variant="secondary" onClick={stopPairing} disabled={busy} className="text-xs!">
-              {isAr ? 'إيقاف الإقران' : 'Stop pairing'}
-            </Button>
+            <Button tone="secondary" busy={busy} onClick={stopPairing}>{isAr ? 'إيقاف الإقران' : 'Stop pairing'}</Button>
           ) : (
-            <Button onClick={startPairing} disabled={busy || (!status && !(allowCreate && missingSession))} className="text-xs!">
-              <QrCode size={14} />
-              {isAr ? 'ربط الهاتف' : 'Link phone'}
-            </Button>
+            <Button icon={<QrCode />} busy={busy} disabledReason={linkReason} onClick={startPairing}>{isAr ? 'ربط الهاتف' : 'Link phone'}</Button>
           )}
         </div>
       </div>
+      <p className="wa-card__line">
+        {working && state?.me
+          ? (isAr
+              ? <>متصل كـ {state.me.pushName ?? ''} (<bdi dir="ltr">{state.me.id.replace('@c.us', '')}</bdi>)</>
+              : <>Connected as {state.me.pushName ?? ''} (<bdi dir="ltr">{state.me.id.replace('@c.us', '')}</bdi>)</>)
+          : <>{phone && <><bdi dir="ltr">{phone}</bdi> · </>}{isAr ? 'إذا توقف إرسال الرسائل فالربط انقطع: اربط الهاتف من جديد من هنا.' : 'If messages stop sending, the link dropped: link the phone again from here.'}</>}
+      </p>
+      {error && <p role="alert" className="wa-banner wa-banner--danger">{error}</p>}
 
-      {children && <div className="mt-4 pt-4 border-t border-sand/40">{children}</div>}
+      {children && <div className="wa-live__children">{children}</div>}
 
       {pairing && (
         <WahaPairingHelp isAr={isAr} phone={phone} method={pairingMethod} code={pairingCode}
           qrUrl={status === 'SCAN_QR_CODE' ? qrUrl : null} busy={busy} canRequestCode={status === 'SCAN_QR_CODE'}
           onMethod={method => { setPairingMethod(method); setQr(null); setPairingCode(null); }} onRequestCode={requestCode}/>
       )}
+      <ConfirmAction open={confirmRestart} onClose={() => setConfirmRestart(false)}
+        title={isAr ? 'إعادة تشغيل الاتصال؟' : 'Restart the connection?'}
+        consequence={isAr ? 'إعادة التشغيل تقطع الاتصال لثوانٍ، وقد تتطلب إعادة مسح رمز QR إذا كان الربط منتهياً.' : 'Restarting briefly disconnects the session and may require re-scanning the QR if the login expired.'}
+        actionLabel={isAr ? 'إعادة التشغيل' : 'Restart'}
+        onConfirm={async () => { setConfirmRestart(false); await restartConnected(); }} />
     </div>
   );
 }
 
+/** The live status as a standard chip (P11.1): green only for connected, red for down (B1.6). */
 function StatusPill({ status, error, isAr }: { status: string | null; error: string | null; isAr: boolean }) {
-  let color = '#6b7280';
+  let tone: StatusTone = 'quiet';
   let label = isAr ? 'جارٍ التحقق…' : 'Checking…';
   if (error) {
-    color = '#ef4444';
+    tone = 'danger';
     label = isAr ? 'تعذر الوصول للخادم' : 'Server unreachable';
   } else if (status === 'WORKING') {
-    color = '#22c55e';
+    tone = 'success';
     label = isAr ? 'متصل' : 'Connected';
   } else if (status === 'SCAN_QR_CODE') {
-    color = '#f59e0b';
+    tone = 'sand';
     label = isAr ? 'بانتظار مسح QR' : 'Waiting for QR scan';
   } else if (status === 'STARTING') {
-    color = '#f59e0b';
+    tone = 'sand';
     label = isAr ? 'جارٍ التشغيل…' : 'Starting…';
   } else if (status === 'FAILED' || status === 'STOPPED') {
-    color = '#ef4444';
+    tone = 'danger';
     label = isAr ? 'منقطع' : 'Disconnected';
   } else if (status) {
     label = status;
   }
-  return (
-    <span
-      className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full"
-      style={{ backgroundColor: `${color}14`, color }}
-    >
-      <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: color }} />
-      {label}
-    </span>
-  );
+  return <StatusChip tone={tone}>{label}</StatusChip>;
 }

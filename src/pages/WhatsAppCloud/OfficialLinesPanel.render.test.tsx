@@ -21,6 +21,7 @@ vi.mock('@/pages/Settings/components/WhatsAppLineOwner', () => ({ LineOwnerPicke
 
 import OfficialLinesPanel from './OfficialLinesPanel';
 import { LineOwnerPicker } from '@/pages/Settings/components/WhatsAppLineOwner';
+import { TextField } from '@/components/ui/standard/Field';
 
 const line: CloudLineDraft = {
   session_name: 'app_official_aaaaaaaaaaaa', expected_phone: '+15551945085', purpose: 'sales', label_ar: 'الخط الرسمي', label_en: 'Official line',
@@ -62,7 +63,7 @@ describe('official line settings', () => {
   it('shows a signup error in words and limits manual controls to connections.manage', async () => {
     const view = await mount();
     expect(JSON.stringify(view.toJSON())).toContain('Meta paused registration. The line is still paused.');
-    expect(JSON.stringify(view.toJSON())).toContain('grid grid-cols-1 gap-3 md:grid-cols-2');
+    expect(JSON.stringify(view.toJSON())).toContain('wa-fields');
     expect(buttons(view).join(' ')).toContain('Check with Meta and activate');
     f.manage = false;
     await act(async () => { view.update(<OfficialLinesPanel />); });
@@ -75,11 +76,11 @@ describe('official line settings', () => {
   it('keeps the two Meta ids numeric and provides 44px radio targets', async () => {
     f.lines = [{ ...line, pairing_enabled: false }];
     const view = await mount();
-    const idInput = view.root.find((node) => node.type === 'input' && node.props['aria-label'] === 'Meta phone number id');
-    act(() => { idInput.props.onChange({ target: { value: '14a17581324770534' } }); });
-    expect(idInput.props.value).toBe('1417581324770534');
-    const radio = view.root.findAll((node) => node.type === 'button' && node.props.role === 'radio')[0]!;
-    expect(radio.props.className).toContain('min-h-11');
+    const idField = () => view.root.findAllByType(TextField).find((node) => node.props.label === 'Meta phone number id')!;
+    act(() => { idField().props.onChange('14a17581324770534'); });
+    expect(idField().props.value).toBe('1417581324770534');
+    // Line purpose is the standard two-choice control (44px targets are that control's own test).
+    expect(view.root.findAll((node) => node.type === 'button' && node.props.role === 'radio')).toHaveLength(2);
     expect(JSON.stringify(view.toJSON())).not.toMatch(/[٠-٩]/);
   });
 
@@ -107,13 +108,23 @@ describe('official line settings', () => {
     act(() => { picker().props.onBusyChange(true); });
     expect(button(view, 'Save the line').props.disabled).toBe(true);
     expect(button(view, 'Open the line').props.disabled).toBe(true);
-    const label = view.root.find((node) => node.type === 'input' && node.props['aria-label'] === 'English label');
-    act(() => { label.props.onChange({ target: { value: 'Official east' } }); });
+    const label = view.root.findAllByType(TextField).find((node) => node.props.label === 'English label')!;
+    act(() => { label.props.onChange('Official east'); });
     act(() => { picker().props.onSaved({ owner_user_id: 'user_b', version: 2 }); picker().props.onBusyChange(false); });
     expect(button(view, 'Save the line').props.disabled).toBe(false);
     await act(async () => { button(view, 'Save the line').props.onClick(); await settle(); });
     expect(f.save).toHaveBeenCalledWith(expect.objectContaining({ version: 2, owner_user_id: 'user_b', label_en: 'Official east' }));
     await act(async () => { button(view, 'Open the line').props.onClick(); await settle(); });
     expect(f.pairing).toHaveBeenCalledWith(expect.objectContaining({ version: 2, owner_user_id: 'user_b' }), true);
+  });
+
+  it('keeps all four line steps on the card, each greyed with its reason (owner rule 3)', async () => {
+    f.lines = [{ ...line, pairing_enabled: false, version: 0, cloud: null }];
+    const view = await mount();
+    const out = JSON.stringify(view.toJSON());
+    for (const label of ['Save the line', 'Open the line', 'Check with Meta and activate', 'Pause the line']) expect(button(view, label)).toBeTruthy();
+    expect(button(view, 'Save the line').props.disabled).toBe(false);
+    expect(button(view, 'Open the line').props.disabled).toBe(true);
+    for (const reason of ['Save the line first', 'Open the line first', 'The line is not open', 'Save the current line before adding another.']) expect(out).toContain(reason);
   });
 });

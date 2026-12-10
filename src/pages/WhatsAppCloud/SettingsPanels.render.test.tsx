@@ -39,6 +39,9 @@ const lastConfirm = () => f.confirm[f.confirm.length - 1]!;
 const text = (node: import('react-test-renderer').ReactTestInstance): string => node.children.map((child) => typeof child === 'string' ? child : text(child)).join('');
 const deleteButton = (view: ReactTestRenderer) => view.root.find((node) => node.type === 'button' && node.props['aria-label'] === 'Delete');
 
+// The ⓘ beside a card's title reads the screen width; here the screen is a computer.
+vi.stubGlobal('window', { ...globalThis, matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) });
+
 beforeEach(() => {
   f.language = 'en'; f.confirm = [];
   f.loadTags.mockReset().mockResolvedValue([tag]);

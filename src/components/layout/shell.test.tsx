@@ -97,6 +97,13 @@ describe('shellTrail', () => {
     expect(shellPlace('/settings', 'ar')).toBeNull();
   });
 
+  it('shows the path of the tabbed settings pages once, in the bar (P13.F3)', () => {
+    expect(shellPlace('/settings/whatsapp', 'ar')).toEqual({ trail: [{ label: 'الإعدادات', href: '/settings' }, { label: 'واتساب' }], framed: true, name: 'الإعدادات', record: false });
+    expect(shellPlace('/settings/team', 'en')?.trail.at(-1)).toEqual({ label: 'Team & access' });
+    expect(shellPlace('/settings/website', 'ar')?.trail.at(-1)).toEqual({ label: 'الموقع الإلكتروني' });
+    expect(shellPlace('/settings/health', 'ar')).toBeNull();
+  });
+
   it('puts Procurement on the frame: its breadcrumb names the workspace and the open section', () => {
     expect(shellPlace('/procurement', 'ar')).toEqual({ trail: [{ label: 'المشتريات' }], framed: true, name: 'المشتريات', record: false });
     expect(shellPlace('/procurement/requests', 'en', { '/procurement/requests': 'Requests' })?.trail)

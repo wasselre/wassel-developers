@@ -1,10 +1,11 @@
 import { useEffect, type ReactNode } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, type LucideIcon } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useAccessStore } from '@/lib/access/useAccess';
 import { PageTop } from '@/components/ui/standard/PageTop';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
+import { useShellCarriesNavigation } from '@/components/layout/shellTrail';
 import { SettingsEmbedded } from './settingsEmbed';
 import SettingsSections, { type SettingsSection } from './SettingsSections';
 import { Tabs } from '@/components/ui/standard/Tabs';
@@ -32,7 +33,9 @@ export type SettingsTabAliases = Record<string, { tab: string; section?: string 
 
 /**
  * A settings page made of tabs (design standard P6: three plus «المزيد» on a phone, all visible and wrapping on a
- * computer; F2: breadcrumb and title). The active tab lives in `?tab=` so a tab can be linked to, bookmarked and
+ * computer). The title sits on one row with its ⓘ, which holds the description (P13.S7.1); the app's top bar shows the
+ * path «الإعدادات · <page>» once, so the page draws its own path only where no bar frames it, as in a design preview
+ * (P13.F3, owner rule 9). The active tab lives in `?tab=` so a tab can be linked to, bookmarked and
  * returned to from a sub-page; `?section=` scrolls to a section inside it. Old tab ids in `aliases` are rewritten to
  * their new place, so links made before a page was regrouped keep working.
  */
@@ -52,6 +55,8 @@ export default function SettingsTabsShell({
   const isAr = useAppStore((s) => s.language === 'ar');
   const narrow = useNarrowScreen();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const barCarriesPath = useShellCarriesNavigation(pathname);
   const [params, setParams] = useSearchParams();
   const tabs = allTabs.filter((t) => t.allowed !== false && (!t.sections || t.sections.some((s) => s.allowed !== false)));
   const rawRequested = params.get('tab');
@@ -101,8 +106,8 @@ export default function SettingsTabsShell({
           <Back aria-hidden="true" /><span>{settingsLabel}</span>
         </Link>
       )}
-      <PageTop title={title} subtitle={isAr ? descAr : descEn} phone={narrow} onNavigate={(href) => navigate(href)}
-        breadcrumb={[{ label: settingsLabel, href: '/settings' }, { label: title }]} />
+      <PageTop title={title} help={{ topic: title, content: <p>{isAr ? descAr : descEn}</p> }} phone={narrow} onNavigate={(href) => navigate(href)}
+        breadcrumb={barCarriesPath ? undefined : [{ label: settingsLabel, href: '/settings' }, { label: title }]} />
       {tabs.length === 1 ? (
         <SettingsEmbedded><div key={active.id}>{content(active)}</div></SettingsEmbedded>
       ) : (

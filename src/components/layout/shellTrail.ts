@@ -256,6 +256,15 @@ export interface PlaceContext {
 /** The projects lists, on their own pages that draw their own h1. */
 const PROJECT_LISTS = new Set(['all_projects', 'our_projects']);
 const SETTINGS = { route: '/settings', ar: 'الإعدادات', en: 'Settings' } as const;
+/**
+ * The tabbed settings pages (SettingsTabsShell): the bar shows «الإعدادات · <page>» once and the page draws no path of
+ * its own (P13.F3, owner rule 9). Keep the names the same as the pages' own titles.
+ */
+const SETTINGS_TAB_PAGES: Record<string, { ar: string; en: string }> = {
+  '/settings/whatsapp': { ar: 'واتساب', en: 'WhatsApp' },
+  '/settings/team': { ar: 'الفريق والصلاحيات', en: 'Team & access' },
+  '/settings/website': { ar: 'الموقع الإلكتروني', en: 'Website' },
+};
 /** The site settings record is reached from Settings and has no list of its own (RecordFormPage isSettingsOnly). */
 const SETTINGS_ONLY = new Set(['site_settings']);
 
@@ -332,6 +341,10 @@ export function shellPlace(path: string, language: ShellLanguage, names: Record<
   }
   if (under(at, PROJECTS_INVENTORY.route)) {
     return { trail: [{ label: word(PROJECTS_INVENTORY) }], framed: true, name: word(PROJECTS_INVENTORY), record: false };
+  }
+  const settingsPage = SETTINGS_TAB_PAGES[at];
+  if (settingsPage) {
+    return { trail: [{ label: word(SETTINGS), href: SETTINGS.route }, { label: word(settingsPage) }], framed: true, name: word(SETTINGS), record: false };
   }
   const workspace = FRAMED_WORKSPACES.find((item) => under(at, item.route));
   if (!workspace) return null;

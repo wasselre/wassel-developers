@@ -20,7 +20,7 @@
  */
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, statfsSync, statSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const MB = 1024 * 1024;
@@ -76,8 +76,9 @@ export function deviceNumber(device) {
 
 /** A deleted file's folder and a name with its random ending replaced: /tmp/.org.chromium.Chromium.* */
 export function fileKind(path) {
-  const name = basename(path).replace(/[A-Za-z0-9]{6,}$/, '*');
-  return join(dirname(path), name);
+  // A runner's (Linux) path, named with / on any computer.
+  const name = posix.basename(path).replace(/[A-Za-z0-9]{6,}$/, '*');
+  return posix.join(posix.dirname(path), name);
 }
 
 /**

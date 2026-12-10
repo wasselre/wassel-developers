@@ -2,6 +2,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { AREAS, buildScreenMap, chooseScreenChecks, frameChecks, GENERAL, LAYOUT_FRAME, mayReachScreens, migrationNames, SHARED, workspaceOf, WORKSPACES } from './screen-map.mjs';
 
 // A made-up repository: two checks, each opening its own preview page, with one module both pages share.
@@ -203,7 +204,7 @@ describe('a migration\'s tables and functions', () => {
 });
 
 describe('the real areas and workspaces', () => {
-  const real = readdirSync(join(dirname(new URL(import.meta.url).pathname), 'rendered')).filter((name) => name.endsWith('.mjs'));
+  const real = readdirSync(join(dirname(fileURLToPath(import.meta.url)), 'rendered')).filter((name) => name.endsWith('.mjs'));
   it('each name a real screen check, and SHARED is every area\'s files', () => {
     for (const { check } of [...AREAS, ...WORKSPACES]) expect(real).toContain(check);
     expect(real).toContain(GENERAL);
@@ -211,10 +212,10 @@ describe('the real areas and workspaces', () => {
     // The shared standard controls run on the check that renders them; the shell, router and access on the shell.
     expect(AREAS.find(({ match }) => match.includes('src/components/ui/standard/')).check).toBe('standard-controls.mjs');
     expect(AREAS.find(({ match }) => match.includes('src/lib/access/')).check).toBe('shell.mjs');
-    expect(readFileSync(join(dirname(new URL(import.meta.url).pathname), 'rendered/standard-controls.mjs'), 'utf8')).toMatch(/shared/);
+    expect(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'rendered/standard-controls.mjs'), 'utf8')).toMatch(/shared/);
   });
   it('checks every shared file that screen checks load on one of those checks (UI-1, the real map)', async () => {
-    const repo = join(dirname(new URL(import.meta.url).pathname), '../..');
+    const repo = join(dirname(fileURLToPath(import.meta.url)), '../..');
     const map = await buildScreenMap(repo);
     expect(map.error).toBeUndefined();
     const sharedFiles = [...map.owners.keys()].filter((file) => SHARED.some((prefix) => file === prefix || file.startsWith(prefix)) && !/\.test\./.test(file));
@@ -237,7 +238,7 @@ describe('the real areas and workspaces', () => {
   }, 120_000);
 
   it('runs the 15 representatives, home and shell for the layout frame, and buttons, chips and tokens once (owner, 8 Dec 2026)', async () => {
-    const repo = join(dirname(new URL(import.meta.url).pathname), '../..');
+    const repo = join(dirname(fileURLToPath(import.meta.url)), '../..');
     const map = await buildScreenMap(repo);
     expect(map.error).toBeUndefined();
     const reps = frameChecks();

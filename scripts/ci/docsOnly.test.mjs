@@ -8,6 +8,13 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { docsOnlyPath, docsOnlySince, rawEntries, READ_BY_CHECKS, reuseMessage } from './docsOnly.mjs';
 
+// Windows refuses symbolic links unless Developer Mode is on; those cases run on GitHub's Linux machines.
+const CAN_LINK = canLink();
+function canLink() {
+  const dir = mkdtempSync(join(tmpdir(), 'can-link-'));
+  try { symlinkSync('target', join(dir, 'link')); return true; } catch { return false; } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const dirs = [];
 afterEach(() => { while (dirs.length) rmSync(dirs.pop(), { recursive: true, force: true }); });
@@ -101,14 +108,14 @@ describe('whether a rebased commit keeps the checked commit\'s GitHub result', (
       expect(result.ok, JSON.stringify(files)).toBe(false);
       expect(result.why).toMatch(reason);
     }
-  });
+  }, 60_000); // many git commands; Windows starts each far slower than Linux
 
-  it('checks again when a document becomes a link or moves outside docs/', () => {
+  it.skipIf(!CAN_LINK)('checks again when a document becomes a link or moves outside docs/', () => {
     const linked = scenario((r) => { symlinkSync('../src/app.ts', join(r.dir, 'docs/link.md')); r.git('add', 'docs/link.md'); r.git('commit', '-q', '-m', 'link'); return r.git('rev-parse', 'HEAD'); });
     expect(docsOnlySince({ root: linked.dir, checked: linked.checked, head: linked.head, main: linked.main }).why).toMatch(/docs\/link\.md \(not a plain file: mode 000000 -> 120000\)/);
     const moved = scenario((r) => { r.git('mv', 'docs/a.md', 'src/a.md'); r.git('commit', '-q', '-m', 'move'); return r.git('rev-parse', 'HEAD'); });
     expect(docsOnlySince({ root: moved.dir, checked: moved.checked, head: moved.head, main: moved.main }).why).toMatch(/changes src\/a\.md/);
-  });
+  }, 60_000);
 
   it('checks again when main gained a merge commit, even of documentation', () => {
     const s = scenario((r) => {

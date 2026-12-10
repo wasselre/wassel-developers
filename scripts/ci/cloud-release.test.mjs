@@ -82,7 +82,7 @@ describe('shared release lock (db-release/test)', () => {
     expect(readLock(pc, 'test')).toBeNull();
     const second = takeLock(pc, { company: 'test' });
     expect(readLock(mac, 'test').tokenHash).toBe(tokenHash(second.token));
-  });
+  }, 60_000); // many git commands; Windows starts each far slower than Linux
 
   it('round-trips its commit message and refuses anything else', () => {
     const lock = { company: 'test', ref: 'r', mode: 'apply', release: SHA, tokenHash: 'h', note: '', at: 'now' };

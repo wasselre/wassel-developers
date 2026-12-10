@@ -5,6 +5,13 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { deletedMappings, deviceNumber, fileKind, freeMb, heldDeletedFiles, parseDu, processesMarked, stopMarked } from './disk-use.mjs';
 import { CHECK_MARK, DISK_TAKEN_MB, leftOver, watchDisk } from './screens.mjs';
 
+// Windows refuses symbolic links unless Developer Mode is on; that case runs on GitHub's Linux machines.
+const CAN_LINK = canLink();
+function canLink() {
+  const dir = mkdtempSync(join(tmpdir(), 'can-link-'));
+  try { symlinkSync('target', join(dir, 'link')); return true; } catch { return false; } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
 const made = [];
 afterAll(() => { for (const dir of made) rmSync(dir, { recursive: true, force: true }); });
 
@@ -43,7 +50,7 @@ describe('where the disk goes', () => {
     expect(fileKind('/tmp/design-screens-x/chats.mjs.vite.log')).toBe('/tmp/design-screens-x/chats.mjs.vite.log');
   });
 
-  it('adds up deleted files by process and kind, each file once', () => {
+  it.skipIf(!CAN_LINK)('adds up deleted files by process and kind, each file once', () => {
     const proc = mkdtempSync(join(tmpdir(), 'disk-use-proc-'));
     made.push(proc);
     const files = mkdtempSync(join(tmpdir(), 'disk-use-files-'));

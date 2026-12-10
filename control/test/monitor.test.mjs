@@ -506,7 +506,8 @@ describe('monitor token tool', () => {
       expect(writeControl).not.toHaveBeenCalled();
       expect(writeCompany).not.toHaveBeenCalled();
       expect(readFileSync(tokenOut, 'utf8')).toBe(token);
-      expect(statSync(tokenOut).mode & 0o777).toBe(0o600);
+      // Windows keeps no Unix permission bits (a file reads as 0666); the 0600 promise is checked where it exists.
+      if (process.platform !== 'win32') expect(statSync(tokenOut).mode & 0o777).toBe(0o600);
       expect(lines).toHaveLength(1);
       const plan = JSON.parse(lines[0]);
       expect(plan.ref).toBe(COMPANIES.one.ref);

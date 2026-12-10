@@ -169,6 +169,9 @@ export default defineConfig(({ command, mode }) => {
     exclude: [...configDefaults.exclude, 'dist/**', 'scripts/product/check-design.test.mjs', 'scripts/product/check-screens.test.mjs'],
     // Tests that start a database get a longer time limit for starting it (not for what they check): see the file.
     setupFiles: ['scripts/vitest-database-time-limit.mjs'],
+    // Windows starts processes (git, node) far slower than Linux, so a full run there overruns vitest's 5 s per test
+    // under load; GitHub's Linux machines keep the 5 s default.
+    ...(process.platform === 'win32' ? { testTimeout: 30_000 } : {}),
   },
   };
 });

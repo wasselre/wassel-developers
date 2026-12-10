@@ -316,7 +316,8 @@ describe('shared provider keys', () => {
 
     const stateText = readFileSync(env.FLEET_ROTATION_STATE_FILE, 'utf8');
     const state = JSON.parse(stateText);
-    expect(statSync(env.FLEET_ROTATION_STATE_FILE).mode & 0o777).toBe(0o600);
+    // Windows keeps no Unix permission bits (a file reads as 0666); the 0600 promise is checked where it exists.
+    if (process.platform !== 'win32') expect(statSync(env.FLEET_ROTATION_STATE_FILE).mode & 0o777).toBe(0o600);
     expect(state.newKey).toEqual({ id: documentedKey.id, createdAt: '2024-10-30T23:58:27.427Z' });
     expect(state.holders['vercel:synthetic']).toMatchObject({ deploymentId: 'dpl_wd-synthetic', readyAt: READY_AT });
     expect(state.holders['vercel:synthetic'].writes.map((row) => row.variableId)).toEqual([

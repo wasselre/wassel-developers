@@ -1,10 +1,11 @@
 // The HQ screen catalogue matches the access check's page list.
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { buildCatalogue, parseCustomPages } from './catalogue.mjs';
 import { parsePageGrants } from '../product/check-access.mjs';
 
-const root = new URL('../..', import.meta.url).pathname;
+const root = fileURLToPath(new URL('../..', import.meta.url));
 
 describe('HQ screen catalogue', () => {
   it('lists every PAGE_GRANTS page and tab once, with a workspace the development space knows', () => {

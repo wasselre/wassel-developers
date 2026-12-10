@@ -164,7 +164,7 @@ describe('gated feature tag coverage', () => {
   });
 
   it('audits every budget wrapper in production API and worker code', () => {
-    const files = [...productionSources('api'), ...productionSources('worker/src')];
+    const files = [...productionSources('api'), ...productionSources('worker/src')].map((file) => file.replaceAll('\\', '/'));
     const audits = files.map((file) => auditSource(file, readFileSync(file, 'utf8')));
     expect(audits.flatMap((audit) => audit.violations)).toEqual([]);
     const checked = audits.flatMap((audit) => audit.checked);

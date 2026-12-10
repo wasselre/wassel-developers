@@ -8,12 +8,12 @@ import type { Broker, BrokerRules, BrokersApi, Commission, CommissionList, Commi
 import type { BrokerFileRow, Mandate, PortalBrokerDetail, PortalEvent, PortalLink, RegistrationRequest, ReviewApi } from '@/lib/commerce/brokerPortal';
 import type { CollectionsApi, DealSchedule } from '@/lib/commerce/collections';
 import { riyadhDay, type DealAction, type DealEvent, type DealRow, type DealsApi, type DealState, type DealStep } from '@/lib/deals/deals';
-import type { ReservationRequestsApi } from '@/lib/reservations/requests';
+import type { ReservationRequestsApi, ReservationRequestRow } from '@/lib/reservations/requests';
 import type { ReservationGateActions } from '@/pages/ProjectsInventory/ReservationGates';
 
 export type BrokersRole = 'manager' | 'agent';
 export type BrokersStatus = 'ready' | 'loading' | 'empty' | 'failed' | 'no-access';
-export interface FixtureOptions { role: BrokersRole; status: BrokersStatus; fail: string; many: boolean }
+export interface FixtureOptions { role: BrokersRole; status: BrokersStatus; fail: string; many: boolean; /** Sample reservation requests at the top of Deals (?requests=1). */ requests?: boolean }
 
 export const ME = '00000000-0000-4000-8000-000000000001';
 const DAY = 86_400_000;
@@ -31,7 +31,7 @@ const GRANTS: Record<BrokersRole, Record<string, GrantScope>> = {
   agent: { 'brokers.view': 'all', 'brokers.registrations.view': 'own', 'brokers.registrations.manage': 'all', 'commissions.view': 'own', 'deals.view': 'own' },
 };
 
-export function buildBrokersFixture({ role, status, fail, many }: FixtureOptions) {
+export function buildBrokersFixture({ role, status, fail, many, requests: sampleWanted = false }: FixtureOptions) {
   const empty = status === 'empty';
   const projects = [{ id: 'p1', name: 'مشروع نموذج الشمال' }, { id: 'p2', name: 'مشروع نموذج الواحة' }];
   let rules: BrokerRules = { registration_valid_days: 90, multiple_brokers: false, default_commission_percent: 2.5 };
@@ -303,7 +303,7 @@ export function buildBrokersFixture({ role, status, fail, many }: FixtureOptions
     },
   };
   const requestsApi: ReservationRequestsApi = {
-    list: async () => ({ can_manage: true, requests: [] }),
+    list: async () => ({ can_manage: true, requests: sampleWanted ? sampleRequests() : [] }),
     decline: async () => undefined,
   };
   const collectionsApi: CollectionsApi = {
@@ -327,4 +327,19 @@ export function buildBrokersFixture({ role, status, fail, many }: FixtureOptions
     { id: 'i', kind: 'inventory', name_en: 'Inventory', name_ar: 'المخزون', member: true, can_configure: false, permissions: role === 'manager' ? { 'projects.edit': 'all' } : {} },
   ] } as unknown as MyAccess;
   return { brokersApi, reviewApi, dealsApi, gates, requestsApi, collectionsApi, access };
+}
+
+/** Three sample reservation requests: one from the website, one from the WhatsApp assistant, one whose unit went. */
+function sampleRequests(): ReservationRequestRow[] {
+  const at = (hoursAgo: number) => new Date(Date.now() - hoursAgo * 3_600_000).toISOString();
+  const base = { task_id: 't1', task_error: null, started_at: null, declined_at: null, decline_reason: null, reservation: null,
+    owner: { id: 'u1', name_ar: 'يوسف · نموذج', name_en: 'Yousef · sample' }, project: { id: 'p1', name: 'مشروع نموذج الشمال' } };
+  return [
+    { ...base, id: 'rq1', status: 'new', source: 'whatsapp_assistant', requested_at: at(2), submitted: { lang: 'ar' },
+      client: { id: 'c1', name: 'سارة · نموذج', phone: '0500000201' }, unit: { id: 'un1', number: 'A-12', status: 'available' } },
+    { ...base, id: 'rq2', status: 'new', source: 'website', requested_at: at(30), submitted: { name: 'خالد · نموذج', phone: '0500000202', message: 'أرغب بحجز الوحدة إذا كانت الدفعة الأولى 10%.' },
+      client: { id: 'c2', name: 'خالد · نموذج', phone: '0500000202' }, unit: { id: 'un2', number: 'B-03', status: 'available' } },
+    { ...base, id: 'rq3', status: 'unit_unavailable', source: 'whatsapp_assistant', requested_at: at(80), submitted: {}, task_error: 'no_owner',
+      client: { id: 'c3', name: 'نورة · نموذج', phone: '0500000203' }, unit: { id: 'un3', number: 'C-07', status: 'sold' } },
+  ];
 }

@@ -60,7 +60,7 @@ window.WebSocket = class {
 if (!navigator.clipboard) Object.defineProperty(navigator, 'clipboard', { value: { writeText: async () => undefined } });
 else navigator.clipboard.writeText = async () => undefined;
 
-const fixture = buildBrokersFixture({ role, status, fail: params.get('fail') ?? '', many: params.get('many') === '1' });
+const fixture = buildBrokersFixture({ role, status, fail: params.get('fail') ?? '', many: params.get('many') === '1', requests: params.get('requests') === '1' });
 installAccessPreviewRpc(async (name) => {
   if (name === 'app_access_me') return fixture.access;
   if (name === 'app_modules_me') return [];

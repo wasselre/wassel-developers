@@ -203,7 +203,8 @@ async function tryText(page, text, wroteToday = false) {
   return page.locator('.wa-try__result[data-rule]').getAttribute('data-rule');
 }
 /** v2: the top of the screen is the head row (status chips, help, emergency stop) and the notes line under it. */
-const topText = async (page) => (await page.locator('header.wa-assistant__head, .wa-assistant__notes').allTextContents()).join(' ');
+// v3 (10 Dec 2026): no top row of tags; the status is the fourth key-figure box and the notes sit above the figures.
+const topText = async (page) => (await page.locator('.wa-assistant__notes, .wa-assistant .standard-key-figure').allTextContents()).join(' ');
 /** v2: opens the folded word lists in the rules card. */
 const openRuleWords = (rules) => rules.getByRole('button', { name: 'الكلمات والجمل الثابتة (اختياري)' }).click();
 const saves = (page) => page.evaluate(() => window.__assistantPreviewSaves);
@@ -212,7 +213,8 @@ const saves = (page) => page.evaluate(() => window.__assistantPreviewSaves);
 async function checkSticky(page, width, label) {
   const height = isPhone(width) ? 844 : 900;
   const total = await page.evaluate(() => document.documentElement.scrollHeight);
-  if (total < height * 3) throw new Error(`${label}: the page is too short to prove sticking (${total})`);
+  // Two screens are enough to scroll half way and still have the bar and the panel to stick (v3 made the page shorter).
+  if (total < height * 2) throw new Error(`${label}: the page is too short to prove sticking (${total})`);
   await page.evaluate(() => window.scrollTo(0, Math.floor(document.documentElement.scrollHeight / 2)));
   await page.waitForTimeout(100);
   const bar = await page.locator('.wa-save').boundingBox();
@@ -237,8 +239,8 @@ async function checkScreen(page, origin, width, lang) {
   if (ids.slice(0, order.length).join() !== order.join()) throw new Error(`${label}: the cards are out of order: ${ids.join(', ')}`);
   if (await page.locator('.wa-assistant h1').count()) throw new Error(`${label}: the screen repeats the tab's title as its own h1`);
   if (await page.locator('#wa-how').count()) throw new Error(`${label}: the old explanation card is back`);
-  // The fixed AI step (model, 40 messages) now lives in the help button of the top row: shown there, never editable.
-  await page.locator('header.wa-assistant__head').getByRole('button', { name: lang === 'ar' ? 'شرح كيف يعمل المساعد' : 'About How the assistant works' }).click();
+  // The fixed AI step (model, 40 messages) lives in the help button of the page's action bar: shown there, never editable.
+  await page.locator('.wa-save').getByRole('button', { name: lang === 'ar' ? 'شرح كيف يعمل المساعد' : 'About How the assistant works' }).click();
   const help = page.getByRole('dialog');
   await help.waitFor({ state: 'visible' });
   const helpText = await help.textContent();
@@ -249,9 +251,11 @@ async function checkScreen(page, origin, width, lang) {
   if (await page.getByText(/اكتب كلمة أو عبارة أولاً|Type a word or phrase first/).count()) throw new Error(`${label}: the empty-word reason shows before anyone pressed «إضافة»`);
   const aside = await page.locator('.wa-assistant__aside').boundingBox();
   const cards = await page.locator('.wa-assistant__cards').boundingBox();
-  // v2: the emergency stop is a button in the screen's top row (header.wa-assistant__head), above the figures and cards.
-  const stopBox = await page.locator('header.wa-assistant__head').getByRole('button', { name: /^(إيقاف طارئ|Emergency stop)$/ }).boundingBox();
-  if (!stopBox || stopBox.y > cards.y) throw new Error(`${label}: the emergency stop is not at the top`);
+  // v3 (P13.S9.2, P13.S1.3): the emergency stop is the secondary button of the action bar fixed at the bottom, so no row
+  // of its own sits above the figures; nothing is above the figures but the notes.
+  const stopBox = await page.locator('.wa-save').getByRole('button', { name: /^(إيقاف طارئ|Emergency stop)$/ }).boundingBox();
+  if (!stopBox || stopBox.y + stopBox.height > (isPhone(width) ? 844 : 900) + 1) throw new Error(`${label}: the emergency stop is not in the bottom action bar on screen`);
+  if (await page.locator('header.wa-assistant__head').count()) throw new Error(`${label}: the old row of tags above the figures is back`);
   if (isPhone(width)) { if (aside.y < cards.y + cards.height - 1) throw new Error(`${label}: the try panel is not under the cards on a phone`); }
   else if (aside.y > cards.y + 200 || (lang === 'ar' ? aside.x > cards.x : aside.x < cards.x)) throw new Error(`${label}: the try panel is not beside the cards on a computer`);
   const reason = await page.locator('.wa-save').textContent();
@@ -323,7 +327,7 @@ async function checkDraft(page, origin, width) {
 async function checkAccess(page, origin, width) {
   await open(page, origin, width, '?access=view');
   const label = `assistant-view-${width}`;
-  if (await page.locator('.wa-save').count()) throw new Error(`${label}: a role that only sees can save`);
+  if (await page.locator('.wa-save button[data-tone="main"]').count()) throw new Error(`${label}: a role that only sees can save`);
   if (await page.locator('#wa-when [role="radio"]:not([disabled])').count()) throw new Error(`${label}: a role that only sees can change the mode`);
   if (!(await topText(page)).includes('للاطلاع فقط')) throw new Error(`${label}: no view-only line at the top`);
   if ((await topText(page)).includes('الحفظ لا يرسل شيئاً')) throw new Error(`${label}: a view-only role is told about saving`);
@@ -346,7 +350,7 @@ async function checkFailure(page, origin, width) {
   await alert.waitFor({ state: 'visible' });
   const box = await alert.boundingBox();
   if (!box || box.y < 0 || box.y > (isPhone(width) ? 844 : 900)) throw new Error(`${label}: the failure is not on screen`);
-  if ((await page.locator('.wa-save button').count()) !== 1 || !await page.locator('.wa-save').getByRole('button', { name: 'إعادة المحاولة' }).count()) throw new Error(`${label}: the failure does not leave exactly one action, «إعادة المحاولة»`);
+  if ((await page.locator('.wa-save button[data-tone="main"]').count()) !== 1 || !await page.locator('.wa-save button[data-tone="main"]').filter({ hasText: 'إعادة المحاولة' }).count()) throw new Error(`${label}: the failure does not leave exactly one action, «إعادة المحاولة»`);
   await page.waitForTimeout(300);
   if (await page.locator('.wa-save button[data-result="saved"]').count() || await page.locator('.wa-save [role="status"]').filter({ hasText: 'تم الحفظ' }).count()) throw new Error(`${label}: a failed save shows «تم الحفظ»`);
   if (await page.locator('#wa-talks').getByRole('textbox', { name: 'الاسم بالعربية' }).inputValue() !== 'نور') throw new Error(`${label}: the draft was lost`);
@@ -368,8 +372,8 @@ async function checkStop(page, origin, width) {
   if (!top.includes('الإيقاف الطارئ مفعّل') || !top.includes('أوقفنا المساعد. ألغينا ردّين مجهزين')) throw new Error('assistant-stop: the top does not say what the stop did');
   console.log(`ok assistant-stop-${width}: ${await checkBasics(page, `assistant-stop-${width}`, width, 1)}`);
   await open(page, origin, width, '?stopped=1&late=2');
-  // v2: both ways to start again sit in one «إعادة التشغيل» menu in the top row.
-  await page.locator('header.wa-assistant__head').getByRole('button', { name: 'إعادة التشغيل' }).click();
+  // Both ways to start again sit in one «إعادة التشغيل» menu in the action bar.
+  await page.locator('.wa-save').getByRole('button', { name: 'إعادة التشغيل' }).click();
   if (!await page.getByRole('menuitem', { name: 'تشغيل وإرسال متابعتين متأخرتين' }).count() || !await page.getByRole('menuitem', { name: 'تشغيل دون المتأخرة' }).count()) throw new Error('assistant-restart: late follow-ups are not asked about');
   await page.keyboard.press('Escape');
   if (!(await topText(page)).includes('كتب عميل واحد أثناء الإيقاف')) throw new Error('assistant-restart: who wrote meanwhile is not said');

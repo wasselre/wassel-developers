@@ -9,7 +9,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/standard/Button';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
-import { FilterChip, StatusChip } from '@/components/ui/standard/Chips';
+import { FilterChip } from '@/components/ui/standard/Chips';
 import { Switch, TextField } from '@/components/ui/standard/Field';
 import { useDraft } from '@/components/ui/standard/useDraft';
 import { SearchPicker } from '@/components/ui/standard/SearchPicker';
@@ -62,6 +62,9 @@ export interface AiFacts { model: string; history: number; caching: boolean; rou
 export interface Draft { policy: AgentPolicy; projects: ProjectDraft[]; rules: AssistantRules; wording: FollowupWording }
 export interface Changes { policy: boolean; rules: boolean; wording: boolean }
 
+/** Bidi isolates (B6.6): a Latin code inside Arabic keeps its own order. */
+const LRI = '\u2066';
+const PDI = '\u2069';
 const OPENING_KEYS = ['greeting_ar', 'greeting_en', 'after_hours_ar', 'after_hours_en'] as const;
 const DAYS = [7, 1, 2, 3, 4, 5, 6];
 const DAY_NAMES = { ar: ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'], en: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] };
@@ -215,7 +218,8 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
     const twelve = at % 12 === 0 ? 12 : at % 12;
     return ar ? `${twelve}:00 ${at < 12 ? 'ص' : 'م'}${h === 24 ? ' (منتصف الليل)' : ''}` : `${twelve}:00 ${at < 12 ? 'AM' : 'PM'}${h === 24 ? ' (midnight)' : ''}`;
   };
-  const zoneLabel = (key: VisitTimezone) => key === 'Asia/Dubai' ? t('UTC+4 (Dubai and Muscat)', 'UTC+4 (دبي ومسقط)') : `${label(VISIT_TIMEZONES.find((z) => z.key === key)!)} (UTC+${VISIT_TIMEZONES.find((z) => z.key === key)!.offset_minutes / 60})`;
+  // B6.6: the Latin offset is isolated so its brackets never turn round inside Arabic.
+  const zoneLabel = (key: VisitTimezone) => key === 'Asia/Dubai' ? t('UTC+4 (Dubai and Muscat)', `دبي ومسقط (${LRI}UTC+4${PDI})`) : `${label(VISIT_TIMEZONES.find((z) => z.key === key)!)} (${LRI}UTC+${VISIT_TIMEZONES.find((z) => z.key === key)!.offset_minutes / 60}${PDI})`;
   const people = settings.people.map((x) => ({ value: x.id, label: ar ? x.name_ar || x.name_en : x.name_en || x.name_ar }));
   const asked = p.qualifying_questions;
   const gaps = p.followups.gaps_days;
@@ -223,6 +227,7 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
   const lineField = (key: FixedLineKey, labelText: string) => <TextField key={key} label={labelText} value={r.lines[key]} textarea rows={2} maxLength={300} dir={key.endsWith('_ar') ? 'rtl' : 'ltr'} disabled={!canRules}
     hint={t(`Empty: «${defaultFixedLine(key)}»`, `فارغة: «${defaultFixedLine(key)}»`)} onChange={(v) => setLine(key, v)} />;
 
+  const nothingWaiting = !feed.review.length && !feed.conversations.length && !feed.deliveries.length && !feed.jobs.length;
   const activeChats = feed.conversations.filter((c) => c.status === 'active').length;
   const waiting = feed.review.length + feed.deliveries.length + (feed.jobs.length ? 1 : 0);
   const onOff = (on: boolean) => (on ? t('On', 'يعمل') : t('Off', 'متوقف'));
@@ -232,35 +237,6 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
   // v2 (9 Dec 2026, owner review): compact cards in two columns (P13.K5), one row per setting, explanations behind ⓘ,
   // word lists and texts folded in place (P13.S8.1: nothing dropped). The built-in lists come from real chats.
   return <div className="wa-assistant" dir={ar ? 'rtl' : 'ltr'} aria-label={t('WhatsApp assistant', 'مساعد واتساب')}>
-    <header className="wa-assistant__head">
-      <StatusChip tone={p.mode === 'on' && running && ai.activated ? 'success' : 'quiet'}>{running ? modeLabel : t('Emergency stop on', 'الإيقاف الطارئ مفعّل')}</StatusChip>
-      <StatusChip tone={settings.line_ready ? 'success' : 'quiet'}>{settings.line_ready ? t('Sales line ready', 'خط المبيعات جاهز') : t('No sales line paired', 'لا يوجد خط مبيعات مربوط')}</StatusChip>
-      {!ai.activated && <StatusChip tone="quiet">{t('Replies not switched on yet', 'الردود غير مفعّلة بعد')}</StatusChip>}
-      <HelpButton topic={t('How the assistant works', 'كيف يعمل المساعد')}>
-        <ol className="wa-steps">
-          <li>{t('When it answers: mode, hours, reply limit, and a short wait so a burst of messages gets one reply.', 'متى يرد: الوضع والأوقات وحد الردود، وانتظار قصير لتُجمع الرسائل المتتالية في رد واحد.')}</li>
-          <li>{t('Rules before the AI, at no AI cost: opt-out, brokers, hand-over words, a bare greeting, refused topics.', 'قواعد قبل الذكاء الاصطناعي بلا تكلفة: الإيقاف والوسطاء وكلمات التحويل والتحية وحدها والمواضيع المرفوضة.')}</li>
-          <li>{t('The AI writes the reply from your projects and inventory; every number must come from your data or the customer.', 'يكتب الذكاء الاصطناعي الرد من مشاريعك ومخزونك، وكل رقم من بياناتك أو من كلام العميل.')}</li>
-          <li>{t('A person takes over when needed; follow-ups run on the days you choose.', 'يتولى موظف عند الحاجة، والمتابعات في الأيام التي تحددها.')}</li>
-        </ol>
-        <p className="wa-note">{t('Always on: the number checks; no distances or "booked/sent" claims; it stops when a person replies; opt-out, a request for a person and a complaint always work.', 'ثابت دائماً: فحص الأرقام، ولا مسافات ولا «تم الحجز/الإرسال»، ويتوقف إذا رد موظف، والإيقاف وطلب موظف والشكوى تعمل دائماً.')}</p>
-        <dl className="wa-facts">
-          <div><dt>{t('Model', 'النموذج')}</dt><dd dir="ltr">{ai.model}</dd></div>
-          <div><dt>{t('Conversation it reads', 'ما يقرؤه من المحادثة')}</dt><dd>{t(`The last ${ai.history} messages`, `آخر ${ai.history} رسالة`)}</dd></div>
-          <div><dt>{t('AI connection', 'اتصال الذكاء الاصطناعي')}</dt><dd>{ai.providerConnected ? t('Connected', 'موصول') : t('Not connected yet', 'غير موصول بعد')}</dd></div>
-          <div><dt>{t('Look-ups before a reply', 'عمليات البحث قبل الرد')}</dt><dd>{ai.rounds}</dd></div>
-        </dl>
-      </HelpButton>
-      <span className="wa-assistant__grow" />
-      {running
-        ? <Button tone="secondary" busy={busy} disabledReason={settings.can_stop ? undefined : t('The emergency stop needs its own permission.', 'الإيقاف الطارئ يحتاج صلاحية خاصة به.')} onClick={() => emergency(true)}>{t('Emergency stop', 'إيقاف طارئ')}</Button>
-        : late > 0
-          ? <ActionsMenu label={t('Start again', 'إعادة التشغيل')} items={[
-            { key: 'send', label: t(`Start and send ${late} late follow-up${late === 1 ? '' : 's'}`, `تشغيل وإرسال ${arabicCount(late, ['متابعة متأخرة واحدة', 'متابعتين متأخرتين', 'متابعات متأخرة', 'متابعة متأخرة'])}`), disabledReason: settings.can_stop ? undefined : t('Needs the emergency stop permission.', 'يحتاج صلاحية الإيقاف الطارئ.'), onClick: () => emergency(false, 'send') },
-            { key: 'drop', label: t('Start without them', 'تشغيل دون المتأخرة'), disabledReason: settings.can_stop ? undefined : t('Needs the emergency stop permission.', 'يحتاج صلاحية الإيقاف الطارئ.'), onClick: () => emergency(false, 'drop') },
-          ]} />
-          : <Button tone="secondary" busy={busy} disabledReason={settings.can_stop ? undefined : t('Starting it again needs the emergency stop permission.', 'إعادة التشغيل تحتاج صلاحية الإيقاف الطارئ.')} onClick={() => emergency(false)}>{t('Start the assistant again', 'إعادة تشغيل المساعد')}</Button>}
-    </header>
     {(readOnly || stopNote || stopError || wroteWhileStopped > 0) && <div className="wa-assistant__notes">
       {readOnly && <p className="wa-reason" data-read-only="">{t('View only: your role can see these settings but not change them.', 'للاطلاع فقط: دورك يتيح رؤية هذه الإعدادات دون تعديلها.')}</p>}
       {wroteWhileStopped > 0 && <p className="wa-note">{t(`${wroteWhileStopped} customer(s) wrote while it was stopped; their chats went to their sales owners.`, `كتب ${arabicCount(wroteWhileStopped, ['عميل واحد', 'عميلان', 'عملاء', 'عميلاً'])} أثناء الإيقاف، فذهبت محادثاتهم إلى مسؤوليهم.`)}</p>}
@@ -272,9 +248,10 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
       { key: 'chats', label: t('Active chats', 'محادثات نشطة'), value: activeChats },
       { key: 'waiting', label: t('Waiting for the team', 'بانتظار الفريق'), value: waiting },
       { key: 'projects', label: t('Projects it knows', 'مشاريع يعرفها'), value: approved, hint: knowsAll ? t('All, with inventory', 'كلها مع المخزون') : undefined },
-      { key: 'replies', label: t('Replies', 'الردود'), value: ai.activated ? t('Switched on', 'مفعّلة') : t('Not switched on', 'غير مفعّلة') },
+      // v3 (P13.S1.3, P13.F1): the status tags live in this box, so no row of tags sits above the figures.
+      { key: 'status', label: t('Status', 'الحالة'), kind: 'text', value: running ? modeLabel : t('Emergency stop on', 'الإيقاف الطارئ مفعّل'),
+        hint: `${settings.line_ready ? t('Sales line ready', 'خط المبيعات جاهز') : t('No sales line paired', 'لا يوجد خط مبيعات مربوط')} · ${ai.activated ? t('Replies switched on', 'الردود مفعّلة') : t('Replies not switched on yet', 'الردود غير مفعّلة بعد')}` },
     ]} />
-
     <div className="wa-assistant__layout">
       <div className="wa-assistant__cards">
         <div className="wa-assistant__col">
@@ -426,12 +403,13 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
           </SettingsCard>
         </div>
 
-        <section className="wa-card wa-card--compact wa-card--wide" aria-labelledby="wa-review-title" id="wa-review">
+        {/* P13.S4.5: nothing waiting is one quiet line, not a card. */}
+        {nothingWaiting
+          ? <div className="wa-card--wide" id="wa-review"><EmptyLine message={t('Nothing waiting for the team. Questions, visit requests and hand-overs appear here.', 'لا شيء بانتظار الفريق. تظهر هنا الأسئلة وطلبات الزيارة والتحويلات.')} /></div>
+          : <section className="wa-card wa-card--compact wa-card--wide" aria-labelledby="wa-review-title" id="wa-review">
           <div className="wa-card__head"><h2 id="wa-review-title">{t('Waiting for the team', 'بانتظار الفريق')}</h2>
             <HelpButton topic={t('Waiting for the team', 'بانتظار الفريق')}><p>{t('What the assistant left for a person. Marking an item reviewed books nothing and changes no client data.', 'ما تركه المساعد لموظف. إغلاق المراجعة لا يحجز شيئاً ولا يغير بيانات العميل.')}</p></HelpButton></div>
-          {!feed.review.length && !feed.conversations.length && !feed.deliveries.length && !feed.jobs.length
-            ? <EmptyLine message={t('Nothing waiting. Questions, visit requests and hand-overs appear here.', 'لا شيء بالانتظار. تظهر هنا الأسئلة وطلبات الزيارة والتحويلات.')} />
-            : <ul className="wa-list">
+          <ul className="wa-list">
               {feed.review.map((x) => <li key={x.id} className="wa-list__item">
                 <span className="wa-list__name">{x.payload.change === 'cancel' ? t('Cancel a booked visit', 'إلغاء زيارة محجوزة') : x.payload.change === 'reschedule' ? t('Move a booked visit', 'تغيير موعد زيارة محجوزة') : ({ question: t('Question for the team', 'سؤال للفريق'), handoff: t('Human follow-up', 'متابعة بشرية'), visit_request: t('Visit request', 'طلب زيارة'), visit_report: t('Reported visit', 'زيارة مبلّغ عنها'), preferences: t('Preference review', 'مراجعة التفضيلات'), reserve_request: t('Reservation request', 'طلب حجز'), callback_request: t('Call back at a time', 'معاودة اتصال في وقت محدد'), lead_status: t('Lead status', 'حالة العميل المحتمل') } as Record<string, string>)[x.kind] ?? x.kind}</span>
                 <a className="wa-reason" href={`/model/clients/${x.client_id}`}>{t('Open the client', 'فتح العميل')}</a>
@@ -460,8 +438,8 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
                 {rowError(d.id)}
               </li>)}
               {feed.jobs.length > 0 && <li className="wa-list__item"><span>{t(`${feed.jobs.length} replies could not be prepared and need a look`, `${feed.jobs.length} ردود تعذر تجهيزها وتحتاج مراجعة`)}</span></li>}
-            </ul>}
-        </section>
+            </ul>
+        </section>}
       </div>
 
       <aside className="wa-assistant__aside" aria-label={t('Try it', 'جرّبه')}>
@@ -470,16 +448,42 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
       </aside>
     </div>
 
-    {(canManage || canRules) && <div className="wa-save">
+    {/* The page's action bar, fixed at the bottom on a computer and on a phone (P13.S9.2, P13.S1.2): the save (main),
+        the emergency stop (secondary) and how the assistant works (ⓘ). A role that only sees gets no save. */}
+    <div className="wa-save">
       <div className="wa-save__text">
-        {saveError
-          ? <p role="alert" className="wa-problem">{saveError}</p>
-          : <p className={problem && dirty ? 'wa-problem' : 'wa-note'} role={problem && dirty ? 'alert' : undefined}>{dirty ? problem ?? t('Unsaved changes, kept on this device until you save.', 'تغييرات لم تُحفظ، محفوظة على هذا الجهاز حتى تحفظها.') : t('Everything is saved.', 'كل شيء محفوظ.')}</p>}
+        {!(canManage || canRules) ? <p className="wa-note">{t('View only.', 'للاطلاع فقط.')}</p>
+          : saveError
+            ? <p role="alert" className="wa-problem">{saveError}</p>
+            : <p className={problem && dirty ? 'wa-problem' : 'wa-note'} role={problem && dirty ? 'alert' : undefined}>{dirty ? problem ?? t('Unsaved changes, kept on this device until you save.', 'تغييرات لم تُحفظ، محفوظة على هذا الجهاز حتى تحفظها.') : t('Everything is saved.', 'كل شيء محفوظ.')}</p>}
       </div>
       <div className="wa-save__actions">
-        {/* One action: after a failure the same button says «إعادة المحاولة». */}
-        <Button tone="main" savable disabledReason={saveError ? undefined : saveReason} busy={busy} onClick={save}>{saveError ? t('Try again', 'إعادة المحاولة') : t('Save changes', 'حفظ التغييرات')}</Button>
+          <HelpButton topic={t('How the assistant works', 'كيف يعمل المساعد')}>
+            <ol className="wa-steps">
+              <li>{t('When it answers: mode, hours, reply limit, and a short wait so a burst of messages gets one reply.', 'متى يرد: الوضع والأوقات وحد الردود، وانتظار قصير لتُجمع الرسائل المتتالية في رد واحد.')}</li>
+              <li>{t('Rules before the AI, at no AI cost: opt-out, brokers, hand-over words, a bare greeting, refused topics.', 'قواعد قبل الذكاء الاصطناعي بلا تكلفة: الإيقاف والوسطاء وكلمات التحويل والتحية وحدها والمواضيع المرفوضة.')}</li>
+              <li>{t('The AI writes the reply from your projects and inventory; every number must come from your data or the customer.', 'يكتب الذكاء الاصطناعي الرد من مشاريعك ومخزونك، وكل رقم من بياناتك أو من كلام العميل.')}</li>
+              <li>{t('A person takes over when needed; follow-ups run on the days you choose.', 'يتولى موظف عند الحاجة، والمتابعات في الأيام التي تحددها.')}</li>
+            </ol>
+            <p className="wa-note">{t('Always on: the number checks; no distances or "booked/sent" claims; it stops when a person replies; opt-out, a request for a person and a complaint always work.', 'ثابت دائماً: فحص الأرقام، ولا مسافات ولا «تم الحجز/الإرسال»، ويتوقف إذا رد موظف، والإيقاف وطلب موظف والشكوى تعمل دائماً.')}</p>
+            <dl className="wa-facts">
+              <div><dt>{t('Model', 'النموذج')}</dt><dd dir="ltr">{ai.model}</dd></div>
+              <div><dt>{t('Conversation it reads', 'ما يقرؤه من المحادثة')}</dt><dd>{t(`The last ${ai.history} messages`, `آخر ${ai.history} رسالة`)}</dd></div>
+              <div><dt>{t('AI connection', 'اتصال الذكاء الاصطناعي')}</dt><dd>{ai.providerConnected ? t('Connected', 'موصول') : t('Not connected yet', 'غير موصول بعد')}</dd></div>
+              <div><dt>{t('Look-ups before a reply', 'عمليات البحث قبل الرد')}</dt><dd>{ai.rounds}</dd></div>
+            </dl>
+          </HelpButton>
+          {running
+            ? <Button tone="secondary" busy={busy} disabledReason={settings.can_stop ? undefined : t('The emergency stop needs its own permission.', 'الإيقاف الطارئ يحتاج صلاحية خاصة به.')} onClick={() => emergency(true)}>{t('Emergency stop', 'إيقاف طارئ')}</Button>
+            : late > 0
+              ? <ActionsMenu label={t('Start again', 'إعادة التشغيل')} items={[
+                { key: 'send', label: t(`Start and send ${late} late follow-up${late === 1 ? '' : 's'}`, `تشغيل وإرسال ${arabicCount(late, ['متابعة متأخرة واحدة', 'متابعتين متأخرتين', 'متابعات متأخرة', 'متابعة متأخرة'])}`), disabledReason: settings.can_stop ? undefined : t('Needs the emergency stop permission.', 'يحتاج صلاحية الإيقاف الطارئ.'), onClick: () => emergency(false, 'send') },
+                { key: 'drop', label: t('Start without them', 'تشغيل دون المتأخرة'), disabledReason: settings.can_stop ? undefined : t('Needs the emergency stop permission.', 'يحتاج صلاحية الإيقاف الطارئ.'), onClick: () => emergency(false, 'drop') },
+              ]} />
+              : <Button tone="secondary" busy={busy} disabledReason={settings.can_stop ? undefined : t('Starting it again needs the emergency stop permission.', 'إعادة التشغيل تحتاج صلاحية الإيقاف الطارئ.')} onClick={() => emergency(false)}>{t('Start the assistant again', 'إعادة تشغيل المساعد')}</Button>}
+        {/* One main action: after a failure the same button says «إعادة المحاولة». */}
+        {(canManage || canRules) && <Button tone="main" savable disabledReason={saveError ? undefined : saveReason} busy={busy} onClick={save}>{saveError ? t('Try again', 'إعادة المحاولة') : t('Save changes', 'حفظ التغييرات')}</Button>}
       </div>
-    </div>}
+    </div>
   </div>;
 }

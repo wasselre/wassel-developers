@@ -203,3 +203,18 @@
 .wa-assistant__col > *, .wa-setting-stack > *, .wa-setting-switch > * { min-width: 0; }
 .wa-assistant .wa-words__chips > * { max-width: 100%; }
 .wa-assistant .wa-words__chips .standard-filter-chip { max-width: 100%; height: auto; min-height: 44px; white-space: normal; text-align: start; }
+/* v3 (10 Dec 2026, design rules check): the page's actions sit in the action bar fixed at the bottom (P13.S9.2), and a
+   chosen option looks the same everywhere: sand fill with an earth edge, as in ChoiceButtons (B1.3). */
+.wa-save__actions { align-items: center; }
+.wa-assistant .wa-words__chips .standard-filter-chip[aria-pressed='true'] {
+  border: 2px solid var(--standard-earth);
+  background: var(--standard-sand);
+  color: var(--standard-shade);
+}
+@media (max-width: 767px) {
+  /* On a phone: ⓘ and the emergency stop on one row, the save full width under them (P1.7); «كل شيء محفوظ» is not
+     repeated above the save's own reason. */
+  .wa-save__actions { grid-template-columns: auto minmax(0, 1fr); }
+  .wa-save__actions > .standard-button-wrap:has([data-tone='main']) { grid-column: 1 / -1; }
+  .wa-save__text:has(> .wa-note) { display: none; }
+}

@@ -8,7 +8,8 @@
 // missing a provider key is skipped with a loud log and listed by /health; the others go on.
 import { makeServiceClient } from './lib/serviceClient.js';
 import { aiWorkerFetch, assertWorkerBinding, chooseLanes, lanesInPlan, LANES, switchedOnLanes, type AiLane } from './aiWorker/lanes.js';
-import { createAiWorker, idleMsFrom, maxAwakeMsFrom } from './aiWorker/server.js';
+import { cloudRunMode, createAiWorker, idleMsFrom, maxAwakeMsFrom } from './aiWorker/server.js';
+import { randomUUID } from 'node:crypto';
 
 /** After close(), a connection held open must not keep the machine running. */
 const HARD_EXIT_MS = 15_000;
@@ -24,8 +25,12 @@ const { origin } = assertWorkerBinding(process.env);
 // Until the lanes are chosen, only the switched-on lanes' own lists apply (the plan read goes to
 // this project alone); afterwards only the started lanes'.
 const egress: { lanes: readonly AiLane[] } = { lanes: on };
+// The hold (B9) goes to this worker's own address only, so it keeps the unwrapped fetch.
+const cloudRun = cloudRunMode(process.env, globalThis.fetch, process.env.AI_WORKER_SECRET?.trim() || undefined);
 globalThis.fetch = aiWorkerFetch(globalThis.fetch, () => egress.lanes, origin);
-const workerId = process.env.FLY_MACHINE_ID ?? `ai-worker-${process.pid}`;
+// On Cloud Run every copy is process 1: the revision and a random part tell copies apart.
+const workerId = process.env.FLY_MACHINE_ID
+  ?? (cloudRun.onCloudRun ? `${process.env.K_REVISION ?? 'cloud-run'}-${randomUUID().slice(0, 8)}` : `ai-worker-${process.pid}`);
 const sb = makeServiceClient({ SUPABASE_URL: origin, SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY!, WORKER_ID: workerId },
   'app-ai-worker', { requestTimeoutMs: 120_000 });
 
@@ -47,6 +52,8 @@ const worker = createAiWorker({
   secret: process.env.AI_WORKER_SECRET?.trim() || undefined,
   idleMs: idleMsFrom(process.env),
   maxAwakeMs: maxAwakeMsFrom(process.env),
+  selfExit: !cloudRun.onCloudRun,
+  hold: cloudRun.hold,
   onIdle: () => {
     console.log('[ai-worker] idle; exiting so the machine stops');
     exitSoon(0);
@@ -54,6 +61,8 @@ const worker = createAiWorker({
   },
 });
 if (!process.env.AI_WORKER_SECRET?.trim()) console.warn('[ai-worker] AI_WORKER_SECRET is not set: no wake is accepted');
+if (cloudRun.problem) console.warn(`[ai-worker] Cloud Run: ${cloudRun.problem}`);
+else if (cloudRun.onCloudRun) console.log('[ai-worker] Cloud Run: no idle exit; a request to itself is held while it works');
 server = worker.listen(Number(process.env.PORT ?? 8080));
 console.log(`[ai-worker] lanes: ${started.map((s) => s.key).join(', ') || 'none'}${refused.length ? `; not started: ${refused.map((r) => r.key).join(', ')}` : ''}`);
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {

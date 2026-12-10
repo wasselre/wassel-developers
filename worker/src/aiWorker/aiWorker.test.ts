@@ -9,7 +9,7 @@ import type { AddressInfo } from 'node:net';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { describe, expect, it, vi } from 'vitest';
 import { aiWorkerFetch, assertWorkerBinding, chooseLanes, lanesInPlan, LANES, missingProviderKeys, switchedOnLanes, type AiLane } from './lanes.js';
-import { bearerMatches, createAiWorker, DEFAULT_IDLE_MS, DEFAULT_MAX_AWAKE_MS, idleMsFrom, maxAwakeMsFrom, type StartedLane } from './server.js';
+import { bearerMatches, cloudRunMode, createAiWorker, DEFAULT_IDLE_MS, DEFAULT_MAX_AWAKE_MS, idleMsFrom, maxAwakeMsFrom, type StartedLane } from './server.js';
 
 const ref = 'faketestproject00000';
 const origin = `https://${ref}.supabase.co`;
@@ -173,6 +173,108 @@ describe('idle exit', () => {
     const worker = createAiWorker({ lanes: [], inPlan: async (l) => l, secret: 's', idleMs: 120, onIdle, log: () => {} });
     const { close } = await serve(worker);
     try { await vi.waitFor(() => expect(onIdle).toHaveBeenCalledTimes(1), { timeout: 2000 }); } finally { await close(); }
+  });
+});
+
+describe('Cloud Run (B9): no idle exit, a request held while working', () => {
+  const okFetch = vi.fn(async () => new Response('{}', { status: 200 })) as unknown as typeof fetch;
+
+  it('is on only where Cloud Run sets K_SERVICE, and needs its own plain run.app address', () => {
+    expect(cloudRunMode({}, okFetch, 's')).toEqual({ onCloudRun: false });
+    expect(cloudRunMode({ K_SERVICE: 'test-ai' }, okFetch, 's')).toMatchObject({ onCloudRun: true, problem: expect.stringContaining('AI_WORKER_SELF_URL') });
+    for (const bad of ['http://test-ai-1.me-central2.run.app', 'https://example.com', 'https://test-ai-1.me-central2.run.app/x', 'nope']) {
+      const mode = cloudRunMode({ K_SERVICE: 'test-ai', AI_WORKER_SELF_URL: bad }, okFetch, 's');
+      expect(mode.hold, bad).toBeUndefined();
+      expect(mode.problem, bad).toBeTruthy();
+    }
+    expect(cloudRunMode({ K_SERVICE: 'test-ai', AI_WORKER_SELF_URL: 'https://test-ai-1.me-central2.run.app' }, okFetch, undefined).hold).toBeUndefined();
+  });
+
+  it('the hold posts to its own /hold with the secret, and a refusal is an error', async () => {
+    const seen: [string, RequestInit | undefined][] = [];
+    const f = (async (u: string, init?: RequestInit) => { seen.push([u, init]); return new Response('', { status: seen.length === 1 ? 200 : 401 }); }) as unknown as typeof fetch;
+    const { hold } = cloudRunMode({ K_SERVICE: 'test-ai', AI_WORKER_SELF_URL: 'https://test-ai-1.me-central2.run.app/' }, f, 's3cret');
+    await hold!();
+    expect(seen[0][0]).toBe('https://test-ai-1.me-central2.run.app/hold');
+    expect(seen[0][1]).toMatchObject({ method: 'POST', headers: { authorization: 'Bearer s3cret' } });
+    await expect(hold!()).rejects.toThrow('401');
+  });
+
+  it('never exits when idle; a drain that never ends still exits at the ceiling', async () => {
+    let t = 0;
+    const onIdle = vi.fn();
+    const idle = createAiWorker({ lanes: [], inPlan: async (l) => l, secret: 's', idleMs: 1000, maxAwakeMs: 10_000, selfExit: false, onIdle, now: () => t, log: () => {} });
+    t = 50_000; idle.checkIdle(); t = 500_000; idle.checkIdle();
+    expect(onIdle).not.toHaveBeenCalled();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const lanes: StartedLane[] = [{ key: 'fileAi', run: { runOne: async () => { await gate; return false; }, sweep: async () => {} } }];
+    const stuck = createAiWorker({ lanes, inPlan: async (l) => l, secret: 's', idleMs: 1000, maxAwakeMs: 10_000, selfExit: false, onIdle, now: () => t, log: () => {} });
+    t = 900_000; stuck.checkIdle();
+    const draining = stuck.drain();
+    t = 909_999; stuck.checkIdle(); expect(onIdle).not.toHaveBeenCalled();
+    t = 910_000; stuck.checkIdle(); expect(onIdle).toHaveBeenCalledTimes(1);
+    release(); await draining;
+  });
+
+  it('a wake answers 202 once the hold is open; the hold stays open until the drain ends', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    let jobs = 1;
+    const lanes: StartedLane[] = [{ key: 'studioDesigner', run: { runOne: async () => { if (!jobs) return false; jobs--; await gate; return true; }, sweep: async () => {} } }];
+    let base = '';
+    const holds: number[] = [];
+    const hold = async () => {
+      const res = await fetch(`${base}/hold`, { method: 'POST', headers: { authorization: 'Bearer s' } });
+      holds.push(res.status); await res.text();
+    };
+    const worker = createAiWorker({ lanes, inPlan: async (l) => l, secret: 's', selfExit: false, hold, holdWaitMs: 5_000, log: () => {}, onIdle: () => {} });
+    const served = await serve(worker);
+    base = served.base;
+    try {
+      expect((await fetch(`${base}/hold`, { method: 'POST' })).status).toBe(401);
+      const wake = await fetch(`${base}/wake`, { method: 'POST', headers: { authorization: 'Bearer s' } });
+      expect(wake.status).toBe(202);
+      expect(worker.busy).toBe(true);
+      await tick(); await tick();
+      expect(holds).toEqual([]);            // still held while the job runs
+      release();
+      await vi.waitFor(() => expect(holds).toEqual([200]), { timeout: 3_000 });
+      expect(worker.busy).toBe(false);
+    } finally { await served.close(); }
+  });
+
+  it('a hold answers at its ceiling and is sent again while the drain goes on', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    let jobs = 1;
+    const lanes: StartedLane[] = [{ key: 'brochures', run: { runOne: async () => { if (!jobs) return false; jobs--; await gate; return true; }, sweep: async () => {} } }];
+    let base = '';
+    let sent = 0;
+    const hold = async () => { sent++; const res = await fetch(`${base}/hold`, { method: 'POST', headers: { authorization: 'Bearer s' } }); await res.text(); };
+    const worker = createAiWorker({ lanes, inPlan: async (l) => l, secret: 's', selfExit: false, hold, holdMaxMs: 300, log: () => {}, onIdle: () => {} });
+    const served = await serve(worker);
+    base = served.base;
+    try {
+      const drained = worker.drain();
+      await vi.waitFor(() => expect(sent).toBeGreaterThanOrEqual(3), { timeout: 5_000 });
+      release(); await drained;
+    } finally { await served.close(); }
+  });
+
+  it('without a hold (Fly) a wake still answers 202 at once', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    let jobs = 1;
+    const lanes: StartedLane[] = [{ key: 'fileAi', run: { runOne: async () => { if (!jobs) return false; jobs--; await gate; return true; }, sweep: async () => {} } }];
+    const worker = createAiWorker({ lanes, inPlan: async (l) => l, secret: 's', log: () => {}, onIdle: () => {} });
+    const served = await serve(worker);
+    try {
+      expect((await fetch(`${served.base}/wake`, { method: 'POST', headers: { authorization: 'Bearer s' } })).status).toBe(202);
+      expect(worker.busy).toBe(true);
+      release();
+      await vi.waitFor(() => expect(worker.busy).toBe(false));
+    } finally { await served.close(); }
   });
 });
 

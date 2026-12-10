@@ -44,6 +44,31 @@ retired. Tonight no Fly app exists and nothing is deployed.
   from `net._http_response`, kept by pg_net for a few hours). The fleet report should flag a company whose
   `due_seconds` passes 900 or whose `last_response` is not 202. It returns no secret and no address.
 
+## On Cloud Run (the move to Google, B9)
+
+In Dammam the worker is a Cloud Run service per company (first: `test-ai` in `wassel-wd-test`, 10 Dec 2026), built by
+Cloud Build into `me-central2-docker.pkg.dev/wassel-ksa-shared/apps/ai-worker:<commit>`. The Fly template above stays
+until `scripts/fleet/ai-worker.mjs` moves to Cloud Run.
+
+- **No idle exit there.** Cloud Run treats an exit as a crash and starts a new copy at once: on wd-test the worker exited
+  after 2 idle minutes and a new copy started 3 s later, every time, so it never slept. Where Cloud Run sets `K_SERVICE`
+  the worker does not exit when idle; Cloud Run stops the copy. `AI_WORKER_MAX_AWAKE_MS` then counts only during a drain
+  (a drain that never ends still exits).
+- **A request held while it works.** Cloud Run gives a copy CPU, and keeps the copy, only while a request is open, and
+  the database's wake gives up after 10 s (`timeout_milliseconds` 10000). So while a drain runs, the worker holds one
+  `POST /hold` to its own address (`AI_WORKER_SELF_URL`, the service's plain `https://…run.app` address, same Bearer
+  secret). `/hold` answers when the drain ends, or after 840 s (below Cloud Run's 900 s request timeout), and is sent
+  again while the drain goes on. `/wake` answers 202 once that hold has arrived, or after 3 s; the database still sees 202.
+- **Service settings:** `--min-instances=0 --max-instances=1` (the hold reaches this copy only while there is one),
+  `--cpu=2 --memory=2Gi --execution-environment=gen2 --cpu-boost --timeout=900`, request-based billing (CPU throttled
+  outside requests; with the hold every job runs inside one, and an idle copy costs nothing),
+  `--ingress=internal-and-cloud-load-balancing` with no load balancer and `--no-invoker-iam-check` (the organisation
+  forbids allUsers; the Bearer secret is the check), Direct VPC egress through the company network with
+  `--vpc-egress=all-traffic` (the hold and the database calls leave through it). Its own service account reads only
+  `SUPABASE_SERVICE_ROLE_KEY`, `APP_ANTHROPIC_API_KEY`, `AI_WORKER_SECRET` (and `FAL_KEY` when used). Env:
+  `APP_PROJECT_REF`, `APP_DATA_ORIGIN`, `SUPABASE_URL` (the stack's address), `AI_WORKER_SELF_URL`.
+- **Worker id:** every Cloud Run copy is process 1, so the id is `<K_REVISION>-<8 random characters>`.
+
 ## The contract `scripts/fleet/ai-worker.mjs` must fulfil
 
 The script is owned by the fleet-ops work (build-fleet-ops) and lives at `scripts/fleet/ai-worker.mjs`. It is
@@ -92,4 +117,4 @@ destroys `app-file-ai`, records it in the fleet's release notes, and removes `in
 `worker/src/fileAi.ts` and the AGENTS.md row's mention of it in the same change. Until then both may
 claim file jobs; the claim takes each job once.
 
-Cold start time after a wake is not measured yet (plan C5 says 5–20 s, `NOT VERIFIED`).
+Cold start on Cloud Run (wd-test, 10 Dec 2026): about 2.5 s from the copy starting to the lanes log. Fly is not measured.

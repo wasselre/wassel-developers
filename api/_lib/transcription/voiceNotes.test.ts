@@ -4,7 +4,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { transcription } from '../../../config/runtimeBindings.js';
-import { cloudVoiceMediaId, queueCloudVoiceNote, transcriptionEnabled, type VoiceNoteRow } from './voiceNotes.js';
+import { cloudVoiceMediaId, queueCloudVoiceNote, queueGatewayVoiceNote, transcriptionEnabled, type VoiceNoteRow } from './voiceNotes.js';
 
 vi.mock('../supabaseServer.js', () => ({ getServiceSupabase: () => { throw new Error('no real database in tests'); } }));
 
@@ -25,9 +25,9 @@ function fakes(opts: { kept?: boolean; answer?: string; metaStatus?: number; ope
 }
 
 describe('queueCloudVoiceNote', () => {
-  it('ships off', () => {
-    expect(transcription.activation.enabled).toBe(false);
-    expect(transcriptionEnabled()).toBe(false);
+  it('ships on (11 Dec 2026, Saad: voice notes for the assistant); the company switch still decides', () => {
+    expect(transcription.activation.enabled).toBe(true);
+    expect(transcriptionEnabled()).toBe(true);
   });
 
   it('does nothing while the capability is off', async () => {
@@ -77,5 +77,36 @@ describe('queueCloudVoiceNote', () => {
     expect(cloudVoiceMediaId({ ...row, flow: 'out' })).toBeNull();
     expect(cloudVoiceMediaId({ ...row, kind: 'image' })).toBeNull();
     expect(cloudVoiceMediaId({ ...row, media_file_id: 'gateway-file.ogg' })).toBeNull();
+  });
+});
+
+describe('queueGatewayVoiceNote', () => {
+  const voice = { id: 'false_966500000000@c.us_VOICE1', flow: 'in', kind: 'audio', mime: 'audio/ogg; codecs=opus' };
+  const kept = 'whatsapp-media/app_sales/VOICE1.oga';
+
+  it('queues the copy the webhook kept, in the bucket the inbox reads', async () => {
+    const f = fakes();
+    expect(await queueGatewayVoiceNote(voice, kept, { enabled: true, db: f.db })).toBe('queued');
+    expect(f.rpc).toHaveBeenCalledWith('transcription_enqueue_message', { p_message_id: voice.id, p_bucket: 'wassel-files', p_path: kept, p_mime: voice.mime });
+  });
+
+  it('passes on what the database says (switched off, not in the plan, already done)', async () => {
+    for (const answer of ['switched_off', 'not_offered', 'has_transcript', 'exists']) {
+      expect(await queueGatewayVoiceNote(voice, kept, { enabled: true, db: fakes({ answer }).db })).toBe(answer);
+    }
+  });
+
+  it('queues nothing without a kept copy, for staff audio, other media, or while the capability is off', async () => {
+    const f = fakes();
+    expect(await queueGatewayVoiceNote(voice, null, { enabled: true, db: f.db })).toBe('not_kept');
+    expect(await queueGatewayVoiceNote({ ...voice, flow: 'out' }, kept, { enabled: true, db: f.db })).toBe('not_audio');
+    expect(await queueGatewayVoiceNote({ ...voice, kind: 'image' }, kept, { enabled: true, db: f.db })).toBe('not_audio');
+    expect(await queueGatewayVoiceNote(voice, kept, { enabled: false, db: f.db })).toBe('off');
+    expect(f.rpc).not.toHaveBeenCalled();
+  });
+
+  it('never throws into the webhook', async () => {
+    const db = { rpc: vi.fn(async () => { throw new Error('network down'); }) } as never;
+    expect(await queueGatewayVoiceNote(voice, kept, { enabled: true, db })).toBe('error');
   });
 });

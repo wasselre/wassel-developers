@@ -900,9 +900,9 @@ export async function mirrorWahaHostedMedia(
   session: string,
   fname: string,
   mime?: string | null,
-): Promise<void> {
+): Promise<string | null> {
   try {
-    if (!session || !fname) return;
+    if (!session || !fname) return null;
     // Already mirrored? (send-time outbound mirror, or a lazy cache-through, or a
     // prior webhook retry.) Match downloadFile's lookup: exact name OR same stem
     // with a different extension. Skips the WAHA round-trip for the common
@@ -911,9 +911,8 @@ export async function mirrorWahaHostedMedia(
     const { data: existing } = await svc().storage
       .from(OUTBOUND_BUCKET)
       .list(`${MIRROR_PREFIX}/${session}`, { search: stem, limit: 10 });
-    if ((existing ?? []).some((o) => o.name === fname || (stem && o.name.startsWith(`${stem}.`)))) {
-      return;
-    }
+    const already = (existing ?? []).find((o) => o.name === fname || (stem && o.name.startsWith(`${stem}.`)));
+    if (already) return `${MIRROR_PREFIX}/${session}/${already.name}`;
 
     // WAHA writes (and for voice notes TRANSCODES) its /api/files copy
     // ASYNCHRONOUSLY, so on a FRESH inbound message the file is frequently not
@@ -950,7 +949,7 @@ export async function mirrorWahaHostedMedia(
       // 400/401/403 = misconfig or a permanently-bad ref; retrying won't help.
       if (res.status !== 404 && res.status < 500) {
         console.error(`[waha.mirrorWahaHostedMedia] source fetch ${res.status} (not retryable) for ${session}/${fname}`);
-        return;
+        return null;
       }
       // else: 404 (not written yet) or 5xx (transient) — loop and retry.
     }
@@ -959,7 +958,7 @@ export async function mirrorWahaHostedMedia(
       // download, or genuine eviction). The lazy first-view cache-through in
       // downloadFile remains the last-chance backstop.
       console.error(`[waha.mirrorWahaHostedMedia] source not ready after ${RETRY_DELAYS_MS.length} attempts for ${session}/${fname}`);
-      return;
+      return null;
     }
     const { error } = await svc().storage
       .from(OUTBOUND_BUCKET)
@@ -967,9 +966,12 @@ export async function mirrorWahaHostedMedia(
     // "already exists" is a benign race with the lazy cache-through, not a failure.
     if (error && !/exists/i.test(error.message)) {
       console.error(`[waha.mirrorWahaHostedMedia] mirror upload failed for ${session}/${fname}:`, error.message);
+      return null;
     }
+    return `${MIRROR_PREFIX}/${session}/${fname}`;
   } catch (err) {
     console.error('[waha.mirrorWahaHostedMedia] unexpected error:', err instanceof Error ? err.message : String(err));
+    return null;
   }
 }
 

@@ -8,8 +8,9 @@
  * off or the plan does not offer 'transcription', so nothing waits for a worker that will not come.
  *
  * Never fails the delivery: the message is stored already, so every problem here is logged and the
- * voice note stays playable from Meta as before. Gateway (WAHA) voice notes are transcribed by the
- * inbound media job that mirrors them; the database keeps whichever transcript came first.
+ * voice note stays playable from Meta as before. Gateway (WAHA) voice notes join the same lane from
+ * the copy the webhook already keeps in storage (queueGatewayVoiceNote, 11 Dec 2026): the old media
+ * worker that used to transcribe them is switched off. The database keeps whichever transcript came first.
  */
 import { transcription as transcriptionCapability } from '../../../config/runtimeBindings.js';
 import { getServiceSupabase } from '../supabaseServer.js';
@@ -81,6 +82,31 @@ export async function queueCloudVoiceNote(row: VoiceNoteRow, deps: Deps = {}): P
     return enqueue();
   } catch (err) {
     console.error(`[transcription] voice note ${row.id} not queued:`, err instanceof Error ? err.message : String(err));
+    return 'error';
+  }
+}
+
+/**
+ * A customer's voice note on a gateway (WAHA) line, already copied to storage by the webhook
+ * (mirrorWahaHostedMedia returns where). The database decides switch and plan, as for official lines.
+ * No copy kept means nothing is queued: the assistant then treats the voice note as it always did
+ * (a person answers it), so a failed copy never leaves a customer waiting for a transcript.
+ */
+export async function queueGatewayVoiceNote(
+  row: { id: string; flow: string; kind: string; mime: string | null },
+  keptPath: string | null,
+  deps: Pick<Deps, 'enabled' | 'db'> = {},
+): Promise<VoiceNoteOutcome> {
+  try {
+    if (!(deps.enabled ?? transcriptionEnabled())) return 'off';
+    if (row.flow !== 'in' || row.kind !== 'audio') return 'not_audio';
+    if (!keptPath) return 'not_kept';
+    const db = deps.db ?? getServiceSupabase();
+    const { data, error } = await db.rpc('transcription_enqueue_message', { p_message_id: row.id, p_bucket: BUCKET, p_path: keptPath, p_mime: row.mime });
+    if (error) { console.error(`[transcription] enqueue failed for ${row.id}: ${error.message}`); return 'error'; }
+    return (data as VoiceNoteOutcome) ?? 'error';
+  } catch (err) {
+    console.error(`[transcription] gateway voice note ${row.id} not queued:`, err instanceof Error ? err.message : String(err));
     return 'error';
   }
 }

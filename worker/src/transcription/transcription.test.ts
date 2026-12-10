@@ -196,10 +196,10 @@ describe('the transcription capability', () => {
     expect(transcriptionAllows(new URL('https://v3.fal.media/x'), origin)).toBe(false);
   });
 
-  it('the lane is skipped while its switch is off, and the shipped switch is off', () => {
+  it('the lane is skipped while its switch is off, and ships on (11 Dec 2026: voice notes for the assistant)', () => {
     const read = (enabled: boolean) => (name: string) => (name === 'transcription.json' ? { activation: { enabled } } : { activation: { enabled: false } });
     expect(switchedOnLanes(LANES, read(false)).map((l) => l.key)).toEqual([]);
     expect(switchedOnLanes(LANES, read(true)).map((l) => l.key)).toEqual(['transcription']);
-    expect(switchedOnLanes(LANES).some((l) => l.key === 'transcription')).toBe(false);
+    expect(switchedOnLanes(LANES).some((l) => l.key === 'transcription')).toBe(true);
   });
 });

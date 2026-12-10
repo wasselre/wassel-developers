@@ -41,6 +41,7 @@ import { wakeWorker } from '../_lib/leadPortals.js';
 import { resolveWahaCounterpartyPhone, resolveLidToPhone, extractAdReferral, mirrorWahaHostedMedia, recoverWahaText, getGroupSubject, type WahaMessageRaw } from '../_lib/whatsappGateway.js';
 import { observeLine } from '../_lib/whatsappLine.js';
 import { queueForAgent } from '../_lib/whatsappAgentQueue.js';
+import { queueGatewayVoiceNote } from '../_lib/transcription/voiceNotes.js';
 
 export const config = {
   runtime: 'edge',
@@ -358,7 +359,12 @@ async function handleMessage(event: WahaEvent, session: string): Promise<void> {
   // slow retries or break ingest (the message is already stored above).
   if (mediaFileId) {
     const fname = mediaFileId.slice(mediaFileId.indexOf('/') + 1);
-    await mirrorWahaHostedMedia(session, fname, mime); // fast first attempt (best-effort, ~10s)
+    const kept = await mirrorWahaHostedMedia(session, fname, mime); // fast first attempt (best-effort, ~10s)
+    // A customer's voice note joins the transcription lane from that copy (11 Dec 2026); never throws.
+    if (flow === 'in' && kind === 'audio') {
+      const queued = await queueGatewayVoiceNote({ id: p.id, flow, kind, mime: mime ?? null }, kept);
+      if (queued !== 'queued' && queued !== 'off') console.log(`[waha-webhook] voice note ${p.id} transcription: ${queued}`);
+    }
     // Durable backstop + voice transcription (2026-09-27): hand the save to the
     // Fly worker, which retries the WAHA fetch over a LONGER window than this hot
     // path allows (voice notes transcode async and miss the 10s budget) and

@@ -296,7 +296,7 @@ export const transcription = {
   "application": "wassel-developers",
   "purpose": "Speech to text for customers' WhatsApp voice notes and for call recordings that came without the calling provider's transcript (plan AI-22). A lane of the combined AI worker; the generic worker stays off.",
   "activation": {
-    "enabled": false,
+    "enabled": true,
     "scope": "transcription-only"
   },
   "provider": "elevenlabs",

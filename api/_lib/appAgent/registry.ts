@@ -164,7 +164,12 @@ export const REGISTRY: RegistryTool[] = [
         input_schema: { type: 'object', properties: {}, required: [], additionalProperties: false },
         run: (ctx) => {
             const list = (ctx.appointments ?? []).map(a => ({ appointment_id: a.id, project: a.project, status: a.status, at: a.at }));
-            return list.length ? { appointments: list, how_to_change: 'change_visit asks the team; never say it is moved or cancelled.' } : { appointments: [], next: 'No booked appointment: offer a visit with book_visit when the customer wants one.' };
+            // Visit requests the assistant already sent and the team has not confirmed yet (live test 11 Dec: a second one was made).
+            const requested = (ctx.visit_requests ?? []).map(r => ({ project_id: r.project_id, project: ctx.projects.find(x => x.id === r.project_id)?.name ?? null, at: r.at, status: 'waiting_for_team' }));
+            const pending = requested.length ? { requested_visits: requested, about_requests: 'Already asked the team: do not request these again; a new time for the same project updates the request (book_visit).' } : {};
+            return list.length
+                ? { appointments: list, ...pending, how_to_change: 'change_visit asks the team; never say it is moved or cancelled.' }
+                : { appointments: [], ...pending, next: requested.length ? 'No confirmed appointment yet; the requested visit is waiting for the team.' : 'No booked appointment: offer a visit with book_visit when the customer wants one.' };
         },
     },
     {

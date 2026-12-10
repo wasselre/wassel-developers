@@ -5,6 +5,7 @@ import { DEFAULT_ASSISTANT_SETTINGS, type HandoverTrigger } from '../../../src/l
 import { offsetText, visitTimezone } from '../../../src/lib/whatsappAgent/rules.js';
 import { REGISTRY_GUIDANCE, REGISTRY_TOOLS, RegistryHint, registryTool } from './registry.js';
 import { monthYear } from './dates.js';
+import { customerChoseVisit } from './visitChoice.js';
 const searchProperties = {
     project_id: { type: 'string' }, city: { type: 'string' }, district: { type: 'string' }, readiness: { type: 'string' },
     unit_type: { type: 'string' }, bedrooms: { type: 'number' }, budget_max: { type: 'number' }, area_min: { type: 'number' }, area_max: { type: 'number' },
@@ -479,8 +480,27 @@ export class TurnTools {
                 throw new ToolHint('Visit intent required: the customer has not asked for a visit in this conversation');
             if ((name === 'book_visit' && Date.parse(at) <= Date.parse(this.ctx.now)) || (name === 'record_visit' && Date.parse(at) > Date.parse(this.ctx.now)))
                 throw new ToolHint(name === 'book_visit' ? 'Invalid visit date: a requested visit must be in the future' : 'Invalid visit date: a reported visit must be in the past');
-            this.actions.push({ kind: name === 'book_visit' ? 'visit_request' : 'visit_report', project_id: p.id, at, customer_evidence: evidence });
-            return { status: name === 'book_visit' ? 'request_only' : 'review_required', confirmed: false };
+            if (name === 'record_visit') {
+                this.actions.push({ kind: 'visit_report', project_id: p.id, at, customer_evidence: evidence });
+                return { status: 'review_required', confirmed: false };
+            }
+            // The customer picks the time (live test 11 Dec: a bare «نعم» after three offered times booked one of them).
+            const lastAgent = [...this.ctx.messages].reverse().find(m => m.role === 'agent')?.text ?? null;
+            const choice = customerChoseVisit({ at, offsetMinutes: visitTimezone(this.ctx.rules).offset_minutes, now: this.ctx.now, customerWords: evidence, lastAgentText: lastAgent });
+            if (!choice.ok)
+                throw new ToolHint(choice.reason === 'other_hour'
+                    ? 'The customer named another hour: book_visit only with the time they asked for, or offer visit_times for that day.'
+                    : 'The customer has not chosen this time: offer two or three visit_times in one short line and wait; book_visit only with the day and time the customer picks (a plain yes counts only when your last message proposed exactly that one time).');
+            // One open visit request per project: a new time updates the customer's own open request (live test 11 Dec).
+            const open = (this.ctx.visit_requests ?? []).find(r => r.project_id === p.id);
+            if (open && Date.parse(open.at) === Date.parse(at))
+                return { status: 'already_requested', confirmed: false, at, next: 'This exact time is already with the team: say they will confirm it; do not request it again.' };
+            if (this.actions.some(a => a.kind === 'visit_request' && !a.appointment_id && a.project_id === p.id))
+                throw new ToolHint('One visit request per project per reply: this turn already requested a time for this project.');
+            this.actions.push({ kind: 'visit_request', project_id: p.id, at, customer_evidence: evidence, ...(open ? { replaces: open.id } : {}) });
+            return open
+                ? { status: 'request_updated', confirmed: false, previous_at: open.at, at, next: 'Tell the customer you asked the team to move their visit request to the new time; it is still a request the team confirms.' }
+                : { status: 'request_only', confirmed: false };
         }
         if (name === 'propose_preferences') {
             const id = text(input, 'profile_id', 80);

@@ -80,7 +80,7 @@ beforeAll(async () => {
     CREATE OR REPLACE FUNCTION app_private.call_task_types() RETURNS text[] LANGUAGE sql IMMUTABLE AS $f$ SELECT ARRAY['appointment_booking_call','follow_up_call_after_visit','evening_intro_call','promised_answer','no_show_recovery_call',
       'missed_call_callback','appointment_confirmation_call','same_day_appointment_confirmation'] $f$;`);
   for (const suffix of ['_wa_agent_tick.sql', '_wa_agent_project_extras.sql', '_wa_agent_memory.sql', '_wa_agent_location_view.sql', '_wa_agent_media_plans.sql', '_wa_agent_catalog_real_fields.sql',
-    '_wa_agent_appointments.sql', '_wa_agent_unit_status_offers.sql', '_wa_agent_staff_sends.sql', '_wa_agent_context_voice.sql', '_reservation_requests.sql', '_wa_agent_tools.sql', '_wa_agent_type_plan_fallback.sql']) {
+    '_wa_agent_appointments.sql', '_wa_agent_unit_status_offers.sql', '_wa_agent_staff_sends.sql', '_wa_agent_context_voice.sql', '_reservation_requests.sql', '_wa_agent_tools.sql', '_wa_agent_type_plan_fallback.sql', '_wa_agent_visit_request_update.sql']) {
     const name = readdirSync('./supabase/migrations/').find((n) => n.endsWith(suffix))!;
     await db.exec(readFileSync('./supabase/migrations/' + name, 'utf8'));
   }
@@ -124,9 +124,9 @@ describe('read tools on the real turn context', () => {
     expect(out.slots[0]!.at).toBe(`${tomorrow}T20:00:00+03:00`);
     const spread = registryTool('visit_times')!.run(ctx, { project_id: PROJECT }) as { slots: Array<{ at: string }> };
     expect(new Set(spread.slots.map((s) => s.at.slice(0, 10))).size).toBe(3);
-    // The picked time goes straight into book_visit.
+    // Offering times books nothing: book_visit waits for the customer's pick (11 Dec, live test).
     const tools = new TurnTools(ctx);
-    await expect(tools.execute('book_visit', { project_id: PROJECT, at: out.slots[0]!.at, customer_evidence: 'I want to visit' })).resolves.toMatchObject({ status: 'request_only' });
+    await expect(tools.execute('book_visit', { project_id: PROJECT, at: out.slots[0]!.at, customer_evidence: 'I want to visit, when can I come?' })).rejects.toThrow(/has not chosen this time/);
   });
 
   it('similar_units: a sold unit gets the closest available ones, same project first, sendable', async () => {
@@ -287,6 +287,46 @@ describe('actions made real by the commit', () => {
     expect(await scalar('select app_private.wa_agent_media_ok($1)', [JSON.stringify(media[0]!.payload)])).toBe(false);
   });
 
+  it('book_visit: the customer picks the time, and a new time moves their open request instead of adding one (11 Dec)', async () => {
+    // The next Monday and Tuesday in Riyadh, 5 pm, from the real clock (the context's now is the database's).
+    const riyadh = new Date(Date.now() + 3 * 3_600_000);
+    const toMon = ((1 - riyadh.getUTCDay() + 7) % 7) || 7;
+    const day = (plus: number) => new Date(Date.UTC(riyadh.getUTCFullYear(), riyadh.getUTCMonth(), riyadh.getUTCDate() + plus)).toISOString().slice(0, 10);
+    const [MON, TUE, WED] = [`${day(toMon)}T17:00:00+03:00`, `${day(toMon + 1)}T17:00:00+03:00`, `${day(toMon + 2)}T17:00:00+03:00`];
+    const c = await customer();
+    const open = () => q<{ at: string; previous_at: string | null; task_id: string | null }>(
+      `select payload->>'at' "at", payload->>'previous_at' previous_at, payload->>'task_id' task_id from app_wa_agent_review where client_id=$1 and kind='visit_request' and status='open'`, [c.client]);
+
+    // A bare yes after several possible times books nothing (the live bug).
+    let t = await turnFor(c, 'أبي أحجز زيارة');
+    await expect(t.tools.execute('book_visit', { project_id: PROJECT, at: TUE, customer_evidence: 'أبي أحجز زيارة' })).rejects.toThrow(/has not chosen this time/);
+    await t.commit('Which day suits you?');
+    expect(await open()).toEqual([]);
+
+    // The customer names Monday: one request.
+    t = await turnFor(c, 'يوم الاثنين الساعة 5 مناسب لي');
+    await expect(t.tools.execute('book_visit', { project_id: PROJECT, at: MON, customer_evidence: 'يوم الاثنين الساعة 5 مناسب لي' })).resolves.toMatchObject({ status: 'request_only' });
+    await t.commit('Asked the team.');
+    const first = await open();
+    expect(first.map((r) => r.at)).toEqual([MON]);
+
+    // The assistant now sees it: the same time is not requested again.
+    t = await turnFor(c, 'يعني موعدي الاثنين؟');
+    await expect(t.tools.execute('my_appointments', {})).resolves.toMatchObject({ requested_visits: [{ project_id: PROJECT, at: MON, status: 'waiting_for_team' }] });
+    await expect(t.tools.execute('book_visit', { project_id: PROJECT, at: MON, customer_evidence: 'يعني موعدي الاثنين؟' })).resolves.toMatchObject({ status: 'already_requested' });
+    expect(t.tools.actions.filter((a) => a.kind === 'visit_request')).toEqual([]);
+    await t.commit('The team will confirm Monday.');
+
+    // A change of day moves the same request (and keeps its task); a named other hour is refused.
+    t = await turnFor(c, 'خلها الثلاثاء أحسن');
+    await expect(t.tools.execute('book_visit', { project_id: PROJECT, at: WED, customer_evidence: 'خلها الثلاثاء أحسن' })).rejects.toThrow(/has not chosen this time/);
+    await expect(t.tools.execute('book_visit', { project_id: PROJECT, at: TUE, customer_evidence: 'خلها الثلاثاء أحسن' })).resolves.toMatchObject({ status: 'request_updated', previous_at: MON, at: TUE });
+    await t.commit('Asked the team to move it.');
+    const moved = await open();
+    expect(moved.map((r) => [r.at, r.previous_at])).toEqual([[TUE, MON]]);
+    expect(moved[0]!.task_id).toBe(first[0]!.task_id);
+  });
+
   it('send_brochure: a project without a brochure file gives its link instead, or says it has none', async () => {
     const c = await customer();
     const { tools, ctx } = await turnFor(c, 'Brochure for Synthetic Heights?');
@@ -390,7 +430,9 @@ describe('what the assistant leaves for the team reaches a person (head-session 
   it('book_visit: an open call task is brought forward and labelled, not doubled', async () => {
     const c = await customer();
     const open = await insert('followups', { client_id: c.client, followup_type: ['evening_intro_call'], followup_status: 'scheduled', scheduled_datetime: new Date(Date.now() + 4 * 86400_000).toISOString() });
-    const day = new Date(Date.now() + 2 * 86400_000).toISOString().slice(0, 10);
+    // The next Sunday in Riyadh, so «Sunday at 6» names the requested day and hour.
+    const riyadh = new Date(Date.now() + 3 * 3_600_000);
+    const day = new Date(Date.UTC(riyadh.getUTCFullYear(), riyadh.getUTCMonth(), riyadh.getUTCDate() + ((7 - riyadh.getUTCDay()) % 7 || 7))).toISOString().slice(0, 10);
     const { tools, commit } = await turnFor(c, 'Can I visit on Sunday at 6?');
     await tools.execute('book_visit', { project_id: PROJECT, at: `${day}T18:00:00+03:00`, customer_evidence: 'Can I visit on Sunday at 6?' });
     await commit();

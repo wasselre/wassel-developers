@@ -137,6 +137,8 @@ export interface AgentContext {
     memory?: unknown;
     /** v2: the customer's open appointments (scheduled, confirmed, rescheduled), soonest first. */
     appointments?: Array<{ id: string; at: string; status: string; project_id: string | null; project: string | null }>;
+    /** 11 Dec: the assistant's own open visit requests (not yet confirmed by the team), future ones only. */
+    visit_requests?: Array<{ id: string; project_id: string | null; at: string }>;
     /** v2: what a person (not the assistant) already sent in this chat: project cards, with the
      *  photos, PDFs and videos sent right after each, and all staff media and map links. */
     staff_sent?: {
@@ -211,6 +213,8 @@ export type AgentAction = {
     /** v2: a request to move or cancel this booked appointment; staff change it in Sales. */
     appointment_id?: string;
     change?: 'reschedule' | 'cancel';
+    /** 11 Dec: the customer's own open visit request for this project, which this new time updates. */
+    replaces?: string;
 } | {
     kind: 'visit_report';
     project_id: string;

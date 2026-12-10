@@ -73,12 +73,14 @@ beforeAll(async () => {
     CREATE TABLE IF NOT EXISTS public.client_project_interest (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), client_id uuid NOT NULL, project_id uuid NOT NULL, source text NOT NULL, score integer, chat_wid text, suggestion_id uuid,
       detected_at timestamptz NOT NULL DEFAULT now(), portal_done_at timestamptz, portal_result jsonb, officer_done_at timestamptz, officer_result jsonb);
     CREATE TABLE IF NOT EXISTS public.file_links (file_id uuid NOT NULL, record_id uuid NOT NULL);
+    -- As 20261116700000_projects_inventory_v1.sql creates it (outside this chain): one plan per unit type.
+    CREATE TABLE IF NOT EXISTS public.app_project_type_plans (project_id uuid NOT NULL, unit_model text NOT NULL, file_id uuid NOT NULL, updated_at timestamptz DEFAULT now(), updated_by uuid, PRIMARY KEY (project_id, unit_model));
     ALTER TABLE public.files ADD COLUMN IF NOT EXISTS primary_category text, ADD COLUMN IF NOT EXISTS title text, ADD COLUMN IF NOT EXISTS size_bytes bigint;
     -- The call task types, as 20261101100000_remove_manychat.sql defines them (that migration is outside this chain).
     CREATE OR REPLACE FUNCTION app_private.call_task_types() RETURNS text[] LANGUAGE sql IMMUTABLE AS $f$ SELECT ARRAY['appointment_booking_call','follow_up_call_after_visit','evening_intro_call','promised_answer','no_show_recovery_call',
       'missed_call_callback','appointment_confirmation_call','same_day_appointment_confirmation'] $f$;`);
   for (const suffix of ['_wa_agent_tick.sql', '_wa_agent_project_extras.sql', '_wa_agent_memory.sql', '_wa_agent_location_view.sql', '_wa_agent_media_plans.sql', '_wa_agent_catalog_real_fields.sql',
-    '_wa_agent_appointments.sql', '_wa_agent_unit_status_offers.sql', '_wa_agent_staff_sends.sql', '_wa_agent_context_voice.sql', '_reservation_requests.sql', '_wa_agent_tools.sql']) {
+    '_wa_agent_appointments.sql', '_wa_agent_unit_status_offers.sql', '_wa_agent_staff_sends.sql', '_wa_agent_context_voice.sql', '_reservation_requests.sql', '_wa_agent_tools.sql', '_wa_agent_type_plan_fallback.sql']) {
     const name = readdirSync('./supabase/migrations/').find((n) => n.endsWith(suffix))!;
     await db.exec(readFileSync('./supabase/migrations/' + name, 'utf8'));
   }
@@ -256,6 +258,33 @@ describe('actions made real by the commit', () => {
     await q('delete from file_links where file_id=$1', [BROCHURE]);
     expect(await scalar('select app_private.wa_agent_media_ok($1)', [JSON.stringify(media[0]!.payload)])).toBe(false);
     await q('insert into file_links(file_id,record_id) values($1,$2)', [BROCHURE, PROJECT]);
+  });
+
+  it('send_unit_plan: a unit with no plan of its own sends its unit type plan; its own plan wins', async () => {
+    const [TYPE_PLAN, OWN_PLAN] = [uuid(2130), uuid(2131)];
+    const [TYPED, OWNED, NONE] = [uuid(2132), uuid(2133), uuid(2134)];
+    await q(`insert into files(id,mime_type,record_id,storage_path,original_name) values($1,'image/png',$3,'p/type-c.png','type C.png'),($2,'image/png',$3,'p/own.png','own.png')`, [TYPE_PLAN, OWN_PLAN, PROJECT]);
+    await q('insert into app_project_type_plans(project_id,unit_model,file_id) values($1,$2,$3)', [PROJECT, 'نموذج C', TYPE_PLAN]);
+    const unit = (id: string, code: string, extra: Record<string, unknown>) =>
+      insert('units', { project_id: PROJECT, unit_code: code, unit_status: 'available', unit_type: 'شقة', bedrooms: 4, unit_area: 200, total_price: 1200000, ...extra }, id);
+    await unit(TYPED, 'T-301', { unit_model: ' نموذج C ' });
+    await unit(OWNED, 'T-302', { unit_model: 'نموذج C', unit_plan: OWN_PLAN });
+    await unit(NONE, 'T-303', { unit_model: 'نموذج D' });
+    const cat = await service(() => call('app_wa_agent_catalog')) as { units: Array<{ id: string; has_plan: boolean }> };
+    const has = (id: string) => cat.units.find((u) => u.id === id)!.has_plan;
+    expect([has(TYPED), has(OWNED), has(NONE)]).toEqual([true, true, false]);
+    const c = await customer();
+    const { tools, commit } = await turnFor(c, 'Send me the plans of the 4-bedroom units');
+    await tools.execute('search', { project_id: PROJECT, bedrooms: 4 });
+    await expect(tools.execute('send_unit_plan', { project_id: PROJECT, unit_ids: [NONE] })).rejects.toThrow(/no floor plan file/);
+    await tools.execute('send_unit_plan', { project_id: PROJECT, unit_ids: [TYPED, OWNED] });
+    await commit('Here are the plans.');
+    const media = await q<{ payload: Record<string, string> }>(`select payload from app_wa_agent_outbox where chat_wid=$1 and payload->>'kind'='media' order by sequence`, [c.chat]);
+    expect(media.map((m) => [m.payload.source, m.payload.unit_id, m.payload.file_id])).toEqual([['unit_plan', TYPED, TYPE_PLAN], ['unit_plan', OWNED, OWN_PLAN]]);
+    for (const m of media) expect(await scalar('select app_private.wa_agent_media_ok($1)', [JSON.stringify(m.payload)])).toBe(true);
+    // The type plan changed after staging: the staged file is no longer the unit's plan, so it is not sent.
+    await q('update app_project_type_plans set file_id=$1 where project_id=$2', [OWN_PLAN, PROJECT]);
+    expect(await scalar('select app_private.wa_agent_media_ok($1)', [JSON.stringify(media[0]!.payload)])).toBe(false);
   });
 
   it('send_brochure: a project without a brochure file gives its link instead, or says it has none', async () => {

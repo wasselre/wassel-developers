@@ -52,8 +52,8 @@ export default function WhatsAppUsageCard({ ar, includedGb, includedFor, load = 
     {!failed && !usage && <div className="space-y-2" role="status" aria-label={ar ? 'جارٍ تحميل الاستخدام' : 'Loading use'}>{[0, 1].map((n) => <div key={n} className="h-12 rounded-xl animate-pulse" style={{ background: lineColors.sand }} />)}</div>}
     {!failed && usage && usage.lines.length === 0 && <p className="text-base" style={{ color: lineColors.earth }}>{ar ? 'لا استخدام مسجّل هذا الشهر بعد.' : 'No use recorded this month yet.'}</p>}
     {!failed && usage && usage.lines.length > 0 && <ul className="space-y-3">{usage.lines.map((line) => <li key={line.line} className="min-w-0 rounded-xl border p-3 text-base" style={{ borderColor: lineColors.border }}>
-      <p className="font-bold break-words">{(ar ? line.label_ar : line.label_en) || line.label_ar || line.label_en || (ar ? 'خط واتساب' : 'WhatsApp line')}
-        {line.phone && <bdi dir="ltr" className="ms-2 font-normal">{phoneText(line.phone)}</bdi>}</p>
+      <p className="flex flex-wrap items-baseline gap-x-2 font-bold break-words"><span>{(ar ? line.label_ar : line.label_en) || line.label_ar || line.label_en || (ar ? 'خط واتساب' : 'WhatsApp line')}</span>
+        {line.phone && <>{' '}<bdi dir="ltr" className="font-normal tabular-nums">{phoneText(line.phone)}</bdi></>}</p>
       {line.kind === 'official'
         ? <p className="mt-1 leading-7">{ar
           ? <>تسويقية <bdi>{count(line.meta_marketing)}</bdi> · خدمية <bdi>{count(line.meta_utility)}</bdi> · تحقق <bdi>{count(line.meta_authentication)}</bdi> · ردود <bdi>{count(line.meta_service)}</bdi></>

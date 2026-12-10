@@ -8,6 +8,7 @@ export function phoneText(e164: string | null | undefined): string {
     const local = `0${digits.slice(3)}`;
     return `${local.slice(0, 3)} ${local.slice(3, 6)} ${local.slice(6)}`;
   }
+  if (/^1\d{10}$/.test(digits)) return `+1 ${digits.slice(1, 4)} ${digits.slice(4, 7)} ${digits.slice(7)}`;
   const rest = digits.length > 9 ? digits.slice(-9) : digits;
   const code = digits.slice(0, digits.length - rest.length);
   const grouped = rest.length === 9 ? `${rest.slice(0, 2)} ${rest.slice(2, 5)} ${rest.slice(5)}` : rest;

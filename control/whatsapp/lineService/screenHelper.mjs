@@ -222,7 +222,7 @@ const SYSTEM = [
   'Controls marked "(row)" are visible text the robot taps by position; they are as valid as the others.',
   'If the screen asks for a value the robot holds for this step (listed under "Values the robot can type"), answer type with the field\'s number and that value. You never see the value; the robot types it. Never type a value into a field that asks for something else.',
   'Pressing Save, Next, OK or Done on a field WhatsApp already filled in (such as a device name) is fine.',
-  'Answer goal_reached only when the goal of this step says to reach a screen and this screen is it (for registering the number: the screen asking for the 6-digit SMS code).',
+  'Answer goal_reached only when the goal of this step says to reach a screen and this screen is it (for registering the number: the screen asking for the 6-digit SMS code). A screen whose field asks for a value the robot holds is never goal_reached: answer type.',
   'Prefer the least committal choice: Skip, Not now, Later, Next, Continue, OK, Done, Cancel on optional offers.',
   'Never pick anything that spends money, deletes or moves data, changes the number, verifies by call, grants contacts, call, camera or location access, or contacts WhatsApp support.',
   'If the screen looks like a ban, a block, a security warning, an error you cannot clear, or you are unsure, answer hand_over.',

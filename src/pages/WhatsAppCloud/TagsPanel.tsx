@@ -8,6 +8,7 @@ import { Plus, Save, Trash2 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { deleteTag, loadChatTags, loadTags, saveTag, type CloudTag } from '@/lib/whatsappCloud/data';
 import { Panel } from '@/pages/Settings/Workspaces/ui';
+import { conversationCount } from './format';
 import { Button } from '@/components/ui/standard/Button';
 import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
 import { EmptyLine } from '@/components/ui/standard/EmptyLine';
@@ -119,7 +120,7 @@ export default function TagsPanel() {
               return (
                 <li key={tag.id}>
                   <button type="button" aria-pressed={open} onClick={() => setDraft({ ...tag })}
-                    aria-label={count === null ? t(`Edit ${name}`, `تعديل ${name}`) : t(`Edit ${name}, on ${count} conversations`, `تعديل ${name}، على ${count} محادثة`)}
+                    aria-label={count === null ? t(`Edit ${name}`, `تعديل ${name}`) : t(`Edit ${name}: ${conversationCount(count, false)}`, `تعديل ${name}: ${conversationCount(count, true)}`)}
                     className={`flex min-h-11 w-full items-center gap-2.5 rounded-xl border bg-white px-3 py-2 text-start transition hover:bg-cream md:min-h-10 ${open ? 'border-(--standard-earth)' : 'border-sand/70'}`}>
                     <span aria-hidden="true" className="h-3.5 w-3.5 shrink-0 rounded-full" style={{ background: tag.color }} />
                     <span className="min-w-0 flex-1 truncate text-base font-bold text-charcoal" title={name}>{name}</span>

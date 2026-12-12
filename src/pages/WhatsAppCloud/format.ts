@@ -52,10 +52,22 @@ const REJECTED: Record<string, [string, string]> = {
   PROMOTIONAL: ['Promotional wording in a service template: choose Marketing.', 'صياغة ترويجية في قالب خدمي: اختر نوع التسويق.'],
   SCAM: ['Meta suspected fraud in the content.', 'اشتبهت ميتا في احتيال بالمحتوى.'],
   TAG_CONTENT_MISMATCH: ['The content does not match the chosen type.', 'المحتوى لا يطابق النوع المختار.'],
+  NONE: ['Meta did not say why.', 'لم تذكر ميتا السبب.'],
 };
 
-/** Why Meta rejected a template, in words, keeping Meta's code for support. */
+/** Why Meta rejected a template, in plain words only (W5: no codes on screen); a code this app
+ *  does not know yet reads as «Meta did not say why». */
 export function rejectionLabel(code: string, ar: boolean): string {
-  const words = REJECTED[code];
-  return words ? `${ar ? words[1] : words[0]} (${code})` : code;
+  const words = REJECTED[code] ?? REJECTED.NONE!;
+  return ar ? words[1] : words[0];
+}
+
+/** «1 conversation», «3 conversations»; in Arabic «محادثة واحدة», «محادثتان», «3 محادثات», «11 محادثة». */
+export function conversationCount(n: number, ar: boolean): string {
+  if (!ar) return n === 1 ? '1 conversation' : `${count(n, false)} conversations`;
+  if (n === 0) return 'لا محادثات';
+  if (n === 1) return 'محادثة واحدة';
+  if (n === 2) return 'محادثتان';
+  if (n >= 3 && n <= 10) return `${count(n, true)} محادثات`;
+  return `${count(n, true)} محادثة`;
 }

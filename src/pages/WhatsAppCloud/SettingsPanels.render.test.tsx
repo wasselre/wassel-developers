@@ -35,6 +35,7 @@ import { UserFacingError } from '@/components/ui/standard/UserFacingError';
 import TagsPanel from './TagsPanel';
 import TemplatesPanel, { figureOf, languageName, statusTone, templateParts } from './TemplatesPanel';
 import { tagCounts } from './TagsPanel';
+import { conversationCount, rejectionLabel } from './format';
 
 const tag = { id: 't1', key: 'hot', label_ar: 'ساخن', label_en: 'Hot', color: 'tag-colour', version: 1 };
 const template = { template_id: 'x1', waba_id: '1444133197851144', name: 'launch', language: 'ar', category: 'MARKETING', status: 'APPROVED', rejected_reason: null, quality_score: null,
@@ -177,8 +178,15 @@ describe('WhatsApp settings panels', () => {
     expect(f.navigate).toHaveBeenCalledWith('/settings/whatsapp?tab=broadcasts');
   });
 
+  it('words Meta rejection reasons without codes and counts conversations in both languages', () => {
+    expect(rejectionLabel('INVALID_FORMAT', false)).toBe("The format breaks Meta's rules: check the values, symbols and length.");
+    expect(rejectionLabel('SOMETHING_NEW', true)).toBe('لم تذكر ميتا السبب.');
+    expect([0, 1, 2, 5].map((n) => conversationCount(n, false))).toEqual(['0 conversations', '1 conversation', '2 conversations', '5 conversations']);
+    expect([0, 1, 2, 5, 11].map((n) => conversationCount(n, true))).toEqual(['لا محادثات', 'محادثة واحدة', 'محادثتان', '5 محادثات', '11 محادثة']);
+  });
+
   it('shows each tag with how many conversations carry it', async () => {
     const view = await mount(<TagsPanel />);
-    expect(button(view, 'Edit Hot').props['aria-label']).toBe('Edit Hot, on 2 conversations');
+    expect(button(view, 'Edit Hot').props['aria-label']).toBe('Edit Hot: 2 conversations');
   });
 });

@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AgentContext, AgentPlan } from '../../../src/lib/whatsappAgent/types.js';
 import { readStoredProfiles } from '../clientPrefs/profileTarget.js';
 import { chatLanguage, planAgentTurn, type Generate } from './brain.js';
+import { writeSpokenUnitCodes } from './spokenCodes.js';
 import { createAgentGenerator, createMemoryGenerator, modelActive, type TextGenerate } from './provider.js';
 import { MEMORY_SYSTEM, MEMORY_WINDOW, memoryInput, messagesToFold, parseMemory, readMemory } from './memory.js';
 import { readAssistantSettings } from '../../../src/lib/whatsappAgent/settings.js';
@@ -26,15 +27,20 @@ export function contextFromSnapshot(raw: AgentContext & {
     const d = raw.client_preferences ?? {};
     const { profiles, activeId } = readStoredProfiles(d);
     const fields = ['preferred_unit_type', 'budget', 'preferred_area', 'preferred_bedrooms', 'purchase_objective', 'preferred_readiness', 'preferred_amenities'];
-    return { ...raw, language: chatLanguage(raw.messages), profiles: profiles.map(p => ({ id: p.id, name: p.name, preferences: Object.fromEntries(fields.map(key => [key, (p.id === activeId ? d : p.data)[key] ?? null])) })) };
+    // A unit code read aloud in a voice note is written as a code (12 Dec): «يو صفر 2 1 4» → U-0214.
+    const messages = raw.messages.map(m => (m.role === 'customer' && m.voice ? { ...m, text: writeSpokenUnitCodes(m.text) } : m));
+    return { ...raw, messages, language: chatLanguage(messages), profiles: profiles.map(p => ({ id: p.id, name: p.name, preferences: Object.fromEntries(fields.map(key => [key, (p.id === activeId ? d : p.data)[key] ?? null])) })) };
 }
 export async function runClaimedAgent(svc: SupabaseClient, job: {
     id: string;
     token: string;
-}, generate: Generate = createAgentGenerator(), memoryGenerate?: TextGenerate): Promise<{
+}, generate?: Generate, memoryGenerate?: TextGenerate): Promise<{
     committed: boolean;
     reason?: string;
 }> {
+    // Every model call of this reply is metered against its job, so ai_usage gives the reply's exact cost (12 Dec).
+    const entity = { kind: 'wa_agent_job', id: job.id };
+    generate ??= createAgentGenerator('whatsapp_agent_turn', entity);
     const snapshot = await rpc<AgentContext & {
         client_preferences?: Record<string, unknown>;
     }>(svc, 'app_wa_agent_context', { p_job: job.id, p_token: job.token });
@@ -44,19 +50,19 @@ export async function runClaimedAgent(svc: SupabaseClient, job: {
     const plan = await planAgentTurn(context, generate);
     const result = await rpc<{ committed: boolean; reason?: string }>(svc, 'app_wa_agent_commit', { p_job: job.id, p_token: job.token, p_plan: plan });
     if (result?.committed && context.messages.length > MEMORY_WINDOW)
-        await updateChatMemory(svc, job, context, memoryGenerate);
+        await updateChatMemory(svc, job, context, memoryGenerate, entity);
     return result;
 }
 /**
  * v2: fold messages older than the window into the chat's memory, after the turn is saved. Best effort:
  * a failure is logged and the next turn reads the older messages it still needs from the database.
  */
-export async function updateChatMemory(svc: SupabaseClient, job: { id: string; token: string }, context: AgentContext, generate?: TextGenerate): Promise<boolean> {
+export async function updateChatMemory(svc: SupabaseClient, job: { id: string; token: string }, context: AgentContext, generate?: TextGenerate, entity?: { kind: string; id: string }): Promise<boolean> {
     try {
         const previous = readMemory(context.memory);
         const fold = messagesToFold(context.messages, previous);
         if (!fold.length) return false;
-        const text = await (generate ?? createMemoryGenerator())(MEMORY_SYSTEM, memoryInput(previous, fold));
+        const text = await (generate ?? createMemoryGenerator(entity))(MEMORY_SYSTEM, memoryInput(previous, fold));
         const memory = parseMemory(text, fold);
         if (!memory) return false;
         return await rpc<boolean>(svc, 'app_wa_agent_memory_save', { p_job: job.id, p_token: job.token, p_memory: memory });

@@ -281,5 +281,9 @@ export interface AgentPlan {
     usage: {
         input_tokens: number;
         output_tokens: number;
+        /** 12 Dec: all input is counted; the exact dollars are in ai_usage rows whose entity_id is the job. */
+        cache_read_tokens?: number;
+        cache_write_tokens?: number;
+        model_calls?: number;
     };
 }

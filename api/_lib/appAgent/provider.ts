@@ -74,10 +74,10 @@ export function createAgentGenerator(operation: 'whatsapp_agent_turn' | 'assista
  */
 export const MEMORY_MODEL = 'claude-haiku-5-5';
 export type TextGenerate = (system: string, user: string) => Promise<string>;
-export function createMemoryGenerator(): TextGenerate {
+export function createMemoryGenerator(entity?: { kind: string; id: string }): TextGenerate {
     if (!modelActive())
         throw new Error('WhatsApp model has not been activated');
-    const client = trackedAnthropic(new Anthropic({ apiKey: anthropicApiKey(), baseURL: config.providerOrigin, maxRetries: 1, timeout: 30000 }), { area: 'sales', callSite: 'api/_lib/appAgent', operation: 'whatsapp_agent_memory', feature: 'whatsapp_assistant', entityKind: null, entityId: null, userId: null });
+    const client = trackedAnthropic(new Anthropic({ apiKey: anthropicApiKey(), baseURL: config.providerOrigin, maxRetries: 1, timeout: 30000 }), { area: 'sales', callSite: 'api/_lib/appAgent', operation: 'whatsapp_agent_memory', feature: 'whatsapp_assistant', entityKind: entity?.kind ?? null, entityId: entity?.id ?? null, userId: null });
     return async (system, user) => {
         const res = await client.messages.create({ model: MEMORY_MODEL, max_tokens: 1200, output_config: { effort: 'low' }, system, messages: [{ role: 'user', content: user }] } as Anthropic.MessageCreateParamsNonStreaming);
         if (res.stop_reason === 'refusal' || res.stop_reason === 'max_tokens')

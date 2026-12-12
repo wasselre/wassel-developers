@@ -23,6 +23,15 @@ const TEXT = {
   },
 };
 
+/**
+ * The project's pictures and PDFs, each file once: one upload can be linked to the project twice (as a marketing
+ * file and as an attachment), and the picker listed it twice (WhatsApp test, 10 Dec).
+ */
+export function planFileChoices(entries: readonly RecordFileEntry[]): RecordFileEntry[] {
+  const seen = new Set<string>();
+  return entries.filter((f) => /^image\/|pdf$/i.test(f.file.mime_type) && !seen.has(f.file.id) && !!seen.add(f.file.id));
+}
+
 /** Floor plans per unit type (P1): one of the project's own files per model. Managing it needs project_files.manage. */
 export function TypePlansPanel({ projectId, projectModelId, units, language }: { projectId: string; projectModelId: string; units: AppRecord[]; language: StandardLanguage }) {
   const t = TEXT[language];
@@ -46,7 +55,7 @@ export function TypePlansPanel({ projectId, projectModelId, units, language }: {
   const open = async (model: string): Promise<void> => {
     setChoosing({ model, file: plans.find((p) => p.unit_model === model)?.file_id ?? '' });
     if (files === null) {
-      try { setFiles((await listRecordFiles(projectModelId, projectId)).filter((f) => /^image\/|pdf$/i.test(f.file.mime_type))); } catch (err) { fail(err); setFiles([]); }
+      try { setFiles(planFileChoices(await listRecordFiles(projectModelId, projectId))); } catch (err) { fail(err); setFiles([]); }
     }
   };
   const save = async (fileId: string | null): Promise<void> => {

@@ -234,7 +234,7 @@ REGISTRY.push(
         // Real customers asked to visit in 39 of 775 old-CRM chats; times were agreed one question at a time.
         name: 'visit_times',
         workspace: 'sales',
-        guidance: 'A customer who wants to visit but names no time: visit_times, offer two or three of its times in one short line, and book_visit with the one they pick (its at exactly).',
+        guidance: 'A customer who wants to visit but names no time: visit_times, offer two or three of its times in one short line, and book_visit with the one they pick (its at exactly). A bare yes or ok to several times picks none: ask which day suits them without suggesting one (never «تقصد الثلاثاء؟»).',
         description: 'Two or three free visit times for a project, from the team\'s working days and hours and the project\'s booked visits, in the company time zone. Give day (YYYY-MM-DD, local) for times on that day only. The at values go to book_visit as they are.',
         input_schema: { type: 'object', properties: { project_id: { type: 'string' }, day: { type: 'string' } }, required: ['project_id'], additionalProperties: false },
         run: (ctx, input) => {

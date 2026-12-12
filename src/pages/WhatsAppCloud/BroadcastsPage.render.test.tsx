@@ -230,3 +230,30 @@ describe('approved-template picker', () => {
     expect(cards(view)).toHaveLength(1);
   });
 });
+
+describe('opened from the Templates tab', () => {
+  const visit = (search: string) => {
+    const replaceState = vi.fn();
+    vi.stubGlobal('window', { ...window, location: { search, href: `https://app.example/settings/whatsapp${search}` }, history: { state: null, replaceState } });
+    return replaceState;
+  };
+  const formOpen = (view: ReactTestRenderer) => view.root.findAll((node) => node.type === 'button' && node.props.className === 'broadcasts-template').length > 0;
+
+  it('starts a new broadcast with the linked approved template picked, then forgets the link', async () => {
+    const replaceState = visit('?tab=broadcasts&template=visit_reminder&lang=en');
+    const view = await mount();
+    await act(async () => { await Promise.resolve(); });
+    const picked = view.root.find((node) => node.type === 'button' && node.props.className === 'broadcasts-template' && node.props['aria-checked'] === true);
+    expect(text(picked)).toContain('visit_reminder');
+    expect(replaceState).toHaveBeenCalledWith(null, '', '/settings/whatsapp?tab=broadcasts');
+  });
+
+  it('ignores a link to a template that is not approved', async () => {
+    f.loadTemplates.mockResolvedValue([{ ...template, status: 'PENDING' }]);
+    visit('?tab=broadcasts&template=visit_reminder&lang=en');
+    const view = await mount();
+    await act(async () => { await Promise.resolve(); });
+    expect(formOpen(view)).toBe(false);
+    expect(text(view.root)).toContain('New broadcast');
+  });
+});

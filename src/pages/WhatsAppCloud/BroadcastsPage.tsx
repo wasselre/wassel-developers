@@ -69,6 +69,24 @@ function dateLabel(value: string, ar: boolean): string {
   return formatFull(new Date(value), new Date(), ar ? 'ar' : 'en');
 }
 
+/** The template the Templates tab asked for (?template=<name>&lang=<code>), if any. */
+export function linkedTemplate(): { name: string; language: string } | null {
+  if (typeof window === 'undefined' || !window.location) return null;
+  const query = new URLSearchParams(window.location.search);
+  const name = query.get('template')?.trim();
+  const language = query.get('lang')?.trim();
+  return name && language ? { name, language } : null;
+}
+
+/** Drops ?template and ?lang once used, so going back or reloading does not open the form again. */
+function forgetLinkedTemplate() {
+  if (typeof window === 'undefined' || !window.location || !window.history) return;
+  const url = new URL(window.location.href);
+  url.searchParams.delete('template');
+  url.searchParams.delete('lang');
+  window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+}
+
 /** Opens the Templates tab in place (the router listens to history changes). */
 function openTemplatesTab() {
   window.history.pushState({}, '', TEMPLATES_TAB);
@@ -103,6 +121,20 @@ export default function BroadcastsPage() {
     void loadTemplates().then(setTemplates).catch((error: unknown) => console.error('[broadcasts] templates:', error)).finally(() => setTemplatesLoaded(true));
     void loadOfficialLines().then(setLines).catch((error: unknown) => console.error('[broadcasts] lines:', error));
   }, [reload]);
+
+  // «Use in a broadcast» on the Templates tab opens this tab with ?template=<name>&lang=<code>: start a new broadcast
+  // with that template picked, when it is approved and its line is here; otherwise the link is ignored.
+  const [linked, setLinked] = useState(linkedTemplate);
+  const linesLoaded = lines.length > 0;
+  useEffect(() => {
+    if (!linked || !templatesLoaded || !linesLoaded) return;
+    setLinked(null);
+    forgetLinkedTemplate();
+    const template = templates.find((item) => item.status === 'APPROVED' && item.name === linked.name && item.language === linked.language);
+    const line = template && lines.find((item) => item.waba_id === template.waba_id);
+    if (!canSend || !template || !line) return;
+    edit({ name: '', session_name: line.session_name, template_name: template.name, template_language: template.language, params: [], audience: { include_tags: [], exclude_tags: [], wrote_within_days: null } });
+  }, [linked, templatesLoaded, linesLoaded]);
 
   const lineWaba = lines.find((line) => line.session_name === draft?.session_name)?.waba_id;
   const lineTemplates = useMemo(() => templates.filter((template) => template.waba_id === lineWaba), [templates, lineWaba]);

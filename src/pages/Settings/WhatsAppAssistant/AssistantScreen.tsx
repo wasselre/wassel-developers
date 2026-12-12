@@ -18,21 +18,19 @@ import { KeyFigures } from '@/components/ui/standard/KeyFigure';
 import { ActionsMenu } from '@/components/ui/standard/ActionsMenu';
 import { EmptyLine } from '@/components/ui/standard/EmptyLine';
 import type { PublicCompanyProfile } from '@/lib/companyProfile/format';
-import { companyDisplayName } from '@/lib/companyProfile/format';
 import type { TryApi } from '@/lib/whatsappAgent/client';
 import type { AgentPolicy } from '@/lib/whatsappAgent/types';
-import { preferenceReviewLines } from '@/lib/whatsappAgent/preferenceReview';
-import { reviewKindLine } from '@/lib/whatsappAgent/reviewKinds';
 import {
-  ASSISTANT_TONES, BROKER_POLICIES, DEFAULT_ASSISTANT_SETTINGS, HANDOVER_TRIGGERS, LOCKED_TRIGGERS, MAX_FOLLOWUP_ROUNDS, QUALIFYING_QUESTIONS, REFUSED_TOPICS,
+  ASSISTANT_TONES, BROKER_POLICIES, openingLine, DEFAULT_ASSISTANT_SETTINGS, HANDOVER_TRIGGERS, LOCKED_TRIGGERS, MAX_FOLLOWUP_ROUNDS, QUALIFYING_QUESTIONS, REFUSED_TOPICS,
   assistantNameOk, openingLineProblem, type HandoverTrigger, type RefusedTopic,
 } from '@/lib/whatsappAgent/settings';
 import {
   BUILT_IN_COUNTS, DEFAULT_OPT_OUT_EXACT, DEFAULT_OPT_OUT_PHRASES, SIGNAL_TRIGGERS, VISIT_TIMEZONES, WAIT_SECONDS, defaultFixedLine, followupWordingProblem,
   rulesProblem, type AssistantRules, type FixedLineKey, type FollowupWording, type VisitTimezone,
 } from '@/lib/whatsappAgent/rules';
-import { More, NumberField, SettingRow, SettingsCard, WordList, type T } from './parts';
-import { RulesTry } from './RulesTry';
+import { More, NumberField, SettingRow, SettingsCard, TestNumbers, WordList, type T } from './parts';
+import { RulesTry, previewCompany } from './RulesTry';
+import { ReviewQueue, type QueueFeed } from './ReviewQueue';
 import './assistant.css';
 
 export interface ProjectDraft { id: string; name: string; enabled: boolean; knowledge: Record<string, unknown>; assets?: Array<{ id: string; name: string }> }
@@ -49,12 +47,7 @@ export interface AgentSettings {
   can_rules: boolean;
   can_stop: boolean;
 }
-export interface AgentFeed {
-  review: Array<{ id: string; kind: string; client_id: string; payload: Record<string, unknown>; status: string; answer?: string }>;
-  conversations: Array<{ session: string; chat_wid: string; client_id: string; status: string; turns: number }>;
-  deliveries: Array<{ id: string; client_id: string; status: string; reconcile_error?: string }>;
-  jobs: Array<{ id: string; client_id?: string; status: string }>;
-}
+export type AgentFeed = QueueFeed;
 export const emptyAgentFeed: AgentFeed = { review: [], conversations: [], deliveries: [], jobs: [] };
 /** What the AI step is: shown, never edited (owner decision, Sales V1). */
 export interface AiFacts { model: string; history: number; caching: boolean; rounds: number; providerConnected: boolean; activated: boolean }
@@ -137,20 +130,15 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
   const initial = useMemo<Draft>(() => ({ policy: settings.policy, projects: settings.projects, rules: settings.rules, wording: settings.followup_wording }), [settings]);
   // L4.4: unsaved changes stay on this device as a draft; one written against older settings is dropped.
   const [draft, setDraft, clearDraft] = useDraft<Draft>('wa-assistant-settings', initial, { baseVersion: `${settings.policy.version}:${settings.rules.version}` });
-  const [phones, setPhones] = useState(draft.policy.test_phones.join('\n'));
   const [saveError, setSaveError] = useState('');
   const [stopNote, setStopNote] = useState('');
   const [stopError, setStopError] = useState('');
   const [openProject, setOpenProject] = useState('');
-  const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
-  const [answers, setAnswers] = useState<Record<string, string>>({});
-  const [notes, setNotes] = useState<Record<string, string>>({});
   // New settings from the server (after a save or a reload) replace the draft; the first render keeps a restored one.
   const firstLoad = useRef(true);
   useEffect(() => {
     if (firstLoad.current) { firstLoad.current = false; return; }
     clearDraft();
-    setPhones(initial.policy.test_phones.join('\n'));
   }, [initial, clearDraft]);
 
   const p = draft.policy;
@@ -187,12 +175,6 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
     try { await onSave(draft, changes); }
     catch (e) { setSaveError(e instanceof Error ? e.message : String(e)); throw e; }
   };
-  /** A review-list action: its failure is said next to its own row, never silently (BW-8). */
-  const rowAct = async (key: string, fn: () => Promise<void>) => {
-    setRowErrors((e) => ({ ...e, [key]: '' }));
-    try { await fn(); } catch (e) { setRowErrors((x) => ({ ...x, [key]: e instanceof Error ? e.message : String(e) })); }
-  };
-  const rowError = (key: string) => rowErrors[key] ? <p role="alert" className="wa-problem" data-wide="">{rowErrors[key]}</p> : null;
   const emergency = async (stop: boolean, late?: 'send' | 'drop') => {
     setStopError(''); setStopNote('');
     try {
@@ -224,6 +206,8 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
   const asked = p.qualifying_questions;
   const gaps = p.followups.gaps_days;
   const label = (row: { label_ar: string; label_en: string }) => (ar ? row.label_ar : row.label_en);
+  // What an empty welcome sends, with the company as a neutral mark (never a company's name as an example).
+  const welcomeDefault = (l: 'ar' | 'en') => openingLine({ ...p, greeting_ar: '', greeting_en: '', after_hours_ar: '', after_hours_en: '' }, previewCompany(settings.company), l, true);
   const lineField = (key: FixedLineKey, labelText: string) => <TextField key={key} label={labelText} value={r.lines[key]} textarea rows={2} maxLength={300} dir={key.endsWith('_ar') ? 'rtl' : 'ltr'} disabled={!canRules}
     hint={t(`Empty: «${defaultFixedLine(key)}»`, `فارغة: «${defaultFixedLine(key)}»`)} onChange={(v) => setLine(key, v)} />;
 
@@ -239,14 +223,15 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
   return <div className="wa-assistant" dir={ar ? 'rtl' : 'ltr'} aria-label={t('WhatsApp assistant', 'مساعد واتساب')}>
     {(readOnly || stopNote || stopError || wroteWhileStopped > 0) && <div className="wa-assistant__notes">
       {readOnly && <p className="wa-reason" data-read-only="">{t('View only: your role can see these settings but not change them.', 'للاطلاع فقط: دورك يتيح رؤية هذه الإعدادات دون تعديلها.')}</p>}
-      {wroteWhileStopped > 0 && <p className="wa-note">{t(`${wroteWhileStopped} customer(s) wrote while it was stopped; their chats went to their sales owners.`, `كتب ${arabicCount(wroteWhileStopped, ['عميل واحد', 'عميلان', 'عملاء', 'عميلاً'])} أثناء الإيقاف، فذهبت محادثاتهم إلى مسؤوليهم.`)}</p>}
+      {wroteWhileStopped > 0 && <p className="wa-note">{t(`${wroteWhileStopped === 1 ? 'A customer' : `${wroteWhileStopped} customers`} wrote while it was stopped; their chats went to their sales owners.`, `كتب ${arabicCount(wroteWhileStopped, ['عميل واحد', 'عميلان', 'عملاء', 'عميلاً'])} أثناء الإيقاف، فذهبت محادثاتهم إلى مسؤوليهم.`)}</p>}
       {stopNote && <p role="status" className="wa-done">{stopNote}</p>}
       {stopError && <p role="alert" className="wa-problem">{stopError}</p>}
     </div>}
 
     <KeyFigures label={t('Assistant figures', 'أرقام المساعد')} items={[
       { key: 'chats', label: t('Active chats', 'محادثات نشطة'), value: activeChats },
-      { key: 'waiting', label: t('Waiting for the team', 'بانتظار الفريق'), value: waiting },
+      { key: 'waiting', label: t('Waiting for the team', 'بانتظار الفريق'), value: waiting,
+        ...(nothingWaiting ? {} : { onOpen: () => document.getElementById('wa-review')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), openLabel: t('Show what is waiting', 'عرض ما ينتظر') }) },
       { key: 'projects', label: t('Projects it knows', 'مشاريع يعرفها'), value: approved, hint: knowsAll ? t('All, with inventory', 'كلها مع المخزون') : undefined },
       // v3 (P13.S1.3, P13.F1): the status tags live in this box, so no row of tags sits above the figures.
       { key: 'status', label: t('Status', 'الحالة'), kind: 'text', value: running ? modeLabel : t('Emergency stop on', 'الإيقاف الطارئ مفعّل'),
@@ -260,8 +245,10 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
               <ChoiceButtons label={t('Mode', 'الوضع')} value={p.mode} onChange={(v) => setPolicy({ mode: v as AgentPolicy['mode'] })}
                 options={[{ value: 'off', label: t('Off', 'متوقف'), disabled: !canManage }, { value: 'test', label: t('Test', 'تجربة'), disabled: !canManage }, { value: 'on', label: t('On', 'يعمل'), disabled: !canManage }]} />
             </SettingRow>
-            {p.mode === 'test' && <TextField label={t('Test numbers, one per line', 'أرقام التجربة، رقم في كل سطر')} value={phones} textarea rows={2} dir="ltr" disabled={!canManage}
-              onChange={(v) => { setPhones(v); setPolicy({ test_phones: v.split(/\n/).map((x) => x.trim()).filter(Boolean) }); }} />}
+            {p.mode === 'test' && <div className="wa-setting-stack">
+              <span className="wa-setting__label">{t('Test numbers: it answers only these', 'أرقام التجربة: يرد عليها فقط')}</span>
+              <TestNumbers t={t} phones={p.test_phones} disabled={!canManage} disabledReason={noManage} onChange={(test_phones) => setPolicy({ test_phones })} />
+            </div>}
             <SettingRow label={t('Reply hours', 'أوقات الرد')}>
               <ChoiceButtons label={t('Reply hours', 'أوقات الرد')} value={p.schedule_mode} onChange={(v) => setPolicy({ schedule_mode: v as AgentPolicy['schedule_mode'] })}
                 options={[{ value: 'always', label: t('Always', 'دائماً'), disabled: !canManage }, { value: 'inside_hours', label: t('Team hours', 'وقت الدوام'), disabled: !canManage }, { value: 'outside_hours', label: t('After hours', 'خارج الدوام'), disabled: !canManage }]} />
@@ -354,7 +341,7 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
             </More>
           </SettingsCard>
 
-          <SettingsCard id="wa-talks" title={t('How it talks', 'كيف يتكلم')} help={<p>{t(`It speaks for ${companyDisplayName(settings.company, lang) || 'your company'}, and says it is an assistant when asked.`, `يتكلم باسم ${companyDisplayName(settings.company, lang) || 'شركتك'}، ويقول إنه مساعد آلي إذا سُئل.`)}</p>}>
+          <SettingsCard id="wa-talks" title={t('How it talks', 'كيف يتكلم')} help={<p>{t('It speaks with the name in your company profile, and says it is an assistant when asked.', 'يتكلم باسم شركتك كما في ملف الشركة، ويقول إنه مساعد آلي إذا سُئل.')}</p>}>
             <div className="wa-row wa-row--two">
               <TextField label={t('Name in Arabic', 'الاسم بالعربية')} value={p.assistant_name_ar} maxLength={40} dir="rtl" disabled={!canManage} onChange={(v) => setPolicy({ assistant_name_ar: v })} />
               <TextField label={t('Name in English', 'الاسم بالإنجليزية')} value={p.assistant_name_en} maxLength={40} dir="ltr" disabled={!canManage} onChange={(v) => setPolicy({ assistant_name_en: v })} />
@@ -370,7 +357,9 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
             <More label={t('Fixed messages', 'الرسائل الثابتة')} openLabel={t('Close', 'إغلاق')}>
               <p className="wa-note">{t('Sent word for word. You may use {{company}} and {{assistant}}. No links or numbers.', 'تُرسل كما هي. يمكنك استخدام {{company}} و{{assistant}}. بلا روابط أو أرقام.')}</p>
               <div className="wa-row wa-row--two">{([['greeting_ar', 'Welcome in Arabic', 'الترحيب بالعربية', 'rtl'], ['greeting_en', 'Welcome in English', 'الترحيب بالإنجليزية', 'ltr'], ['after_hours_ar', 'After hours in Arabic', 'خارج الدوام بالعربية', 'rtl'], ['after_hours_en', 'After hours in English', 'خارج الدوام بالإنجليزية', 'ltr']] as const)
-                .map(([key, en, arabic, dir]) => <TextField key={key} label={t(en, arabic)} value={p[key]} textarea rows={2} maxLength={300} dir={dir} disabled={!canManage} onChange={(v) => setPolicy({ [key]: v })} />)}</div>
+                .map(([key, en, arabic, dir]) => <TextField key={key} label={t(en, arabic)} value={p[key]} textarea rows={2} maxLength={300} dir={dir} disabled={!canManage}
+                  hint={key.startsWith('after_hours') ? t('Empty: the welcome is sent.', 'فارغة: يُرسل الترحيب.') : t(`Empty: «${welcomeDefault(key.endsWith('_ar') ? 'ar' : 'en')}»`, `فارغة: «${welcomeDefault(key.endsWith('_ar') ? 'ar' : 'en')}»`)}
+                  onChange={(v) => setPolicy({ [key]: v })} />)}</div>
               <div className="wa-row wa-row--two">{lineField('handover_ar', t('Hand-over line in Arabic', 'جملة التحويل بالعربية'))}{lineField('handover_en', t('Hand-over line in English', 'جملة التحويل بالإنجليزية'))}</div>
             </More>
           </SettingsCard>
@@ -406,40 +395,7 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
         {/* P13.S4.5: nothing waiting is one quiet line, not a card. */}
         {nothingWaiting
           ? <div className="wa-card--wide" id="wa-review"><EmptyLine message={t('Nothing waiting for the team. Questions, visit requests and hand-overs appear here.', 'لا شيء بانتظار الفريق. تظهر هنا الأسئلة وطلبات الزيارة والتحويلات.')} /></div>
-          : <section className="wa-card wa-card--compact wa-card--wide" aria-labelledby="wa-review-title" id="wa-review">
-          <div className="wa-card__head"><h2 id="wa-review-title">{t('Waiting for the team', 'بانتظار الفريق')}</h2>
-            <HelpButton topic={t('Waiting for the team', 'بانتظار الفريق')}><p>{t('What the assistant left for a person. Marking an item reviewed books nothing and changes no client data.', 'ما تركه المساعد لموظف. إغلاق المراجعة لا يحجز شيئاً ولا يغير بيانات العميل.')}</p></HelpButton></div>
-          <ul className="wa-list">
-              {feed.review.map((x) => <li key={x.id} className="wa-list__item">
-                <span className="wa-list__name">{x.payload.change === 'cancel' ? t('Cancel a booked visit', 'إلغاء زيارة محجوزة') : x.payload.change === 'reschedule' ? t('Move a booked visit', 'تغيير موعد زيارة محجوزة') : ({ question: t('Question for the team', 'سؤال للفريق'), handoff: t('Human follow-up', 'متابعة بشرية'), visit_request: t('Visit request', 'طلب زيارة'), visit_report: t('Reported visit', 'زيارة مبلّغ عنها'), preferences: t('Preference review', 'مراجعة التفضيلات'), reserve_request: t('Reservation request', 'طلب حجز'), callback_request: t('Call back at a time', 'معاودة اتصال في وقت محدد'), lead_status: t('Lead status', 'حالة العميل المحتمل') } as Record<string, string>)[x.kind] ?? x.kind}</span>
-                <a className="wa-reason" href={`/model/clients/${x.client_id}`}>{t('Open the client', 'فتح العميل')}</a>
-                <p data-wide="" dir="auto">{String(x.payload.question ?? x.payload.note ?? x.payload.customer_evidence ?? '')}</p>
-                {x.kind === 'preferences' && <ul data-wide="" className="wa-note">{preferenceReviewLines((x.payload.changes ?? {}) as Record<string, unknown>, ar).map((line) => <li key={line}>{line}</li>)}</ul>}
-                {reviewKindLine(x.kind, x.payload, ar) && <p data-wide="" className="wa-note">{reviewKindLine(x.kind, x.payload, ar)}</p>}
-                {x.status === 'answered' ? <p className="wa-note">{t('Answer saved, waiting to be sent', 'تم حفظ الإجابة، بانتظار الإرسال')}</p> : <div className="wa-row" data-wide="">
-                  {x.kind === 'question' && <><TextField label={t('Verified answer', 'الإجابة الموثقة')} value={answers[x.id] ?? ''} textarea rows={2} onChange={(v) => setAnswers((a) => ({ ...a, [x.id]: v }))} />
-                    <Button tone="secondary" disabledReason={answers[x.id]?.trim() ? undefined : t('Write the answer first.', 'اكتب الإجابة أولاً.')} onClick={() => rowAct(x.id, () => onReview(x.id, 'answer', answers[x.id]))}>{t('Save the answer', 'حفظ الإجابة')}</Button></>}
-                  <Button tone="quiet" onClick={() => rowAct(x.id, () => onReview(x.id, 'handled'))}>{t('Mark reviewed', 'تمت المراجعة')}</Button>
-                </div>}
-                {rowError(x.id)}
-              </li>)}
-              {feed.conversations.map((c) => <li key={c.session + c.chat_wid} className="wa-list__item">
-                <a className="wa-reason" href={`/model/clients/${c.client_id}`}>{t('Client record', 'سجل العميل')}</a>
-                <span>{t(`${c.turns} replies`, `${c.turns} ردود`)}</span>
-                <Button tone="secondary" onClick={() => rowAct(c.session + c.chat_wid, () => onControl(c.session, c.chat_wid, c.status === 'active' ? 'pause' : 'resume'))}>{c.status === 'active' ? t('Pause in this chat', 'إيقاف في هذه المحادثة') : t('Resume for future messages', 'استئناف للرسائل القادمة')}</Button>
-                {rowError(c.session + c.chat_wid)}
-              </li>)}
-              {feed.deliveries.map((d) => <li key={d.id} className="wa-list__item">
-                <a className="wa-reason" href={`/model/clients/${d.client_id}`}>{d.reconcile_error ? t('Check the chat history', 'راجع سجل المحادثة') : t('A reply may not have arrived: check the chat before anything else', 'قد لا يكون الرد وصل: راجع المحادثة قبل أي شيء')}</a>
-                {onResolve && <div className="wa-row" data-wide="">
-                  <TextField label={t('Review note', 'ملاحظة المراجعة')} value={notes[d.id] ?? ''} onChange={(v) => setNotes((n) => ({ ...n, [d.id]: v }))} />
-                  <Button tone="secondary" disabledReason={notes[d.id]?.trim() ? undefined : t('Write a note first.', 'اكتب ملاحظة أولاً.')} onClick={() => rowAct(d.id, () => onResolve(d.id, notes[d.id]!))}>{t('Stop it and pause the assistant here', 'إيقافها وإيقاف المساعد هنا')}</Button>
-                </div>}
-                {rowError(d.id)}
-              </li>)}
-              {feed.jobs.length > 0 && <li className="wa-list__item"><span>{t(`${feed.jobs.length} replies could not be prepared and need a look`, `${feed.jobs.length} ردود تعذر تجهيزها وتحتاج مراجعة`)}</span></li>}
-            </ul>
-        </section>}
+          : <ReviewQueue feed={feed} t={t} ar={ar} onReview={onReview} onControl={onControl} onResolve={onResolve} />}
       </div>
 
       <aside className="wa-assistant__aside" aria-label={t('Try it', 'جرّبه')}>

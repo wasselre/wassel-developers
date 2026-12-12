@@ -14,6 +14,14 @@ import { HANDOVER_TRIGGERS, REFUSED_TOPICS, replyLanguage, openingLine, type Ass
 import { firstPreRule, fixedLine, greetingReply, type AssistantRules, type PreRule } from '@/lib/whatsappAgent/rules';
 import { SettingsCard, type T } from './parts';
 
+/**
+ * The try panel and the empty-message hints write the company as a neutral mark, never a company's name (owner review,
+ * 12 Dec 2026: a real name there read as an example to keep). The sent message fills in the company profile's name.
+ */
+export function previewCompany(company: PublicCompanyProfile): PublicCompanyProfile {
+  return { ...company, display_name_ar: '[اسم الشركة]', display_name_en: '[company name]', legal_name_ar: '', legal_name_en: '' };
+}
+
 const languageOf = (text: string): 'ar' | 'en' => (/[ء-ي]/.test(text) ? 'ar' : /[A-Za-z]{2,}/.test(text) ? 'en' : 'ar');
 
 /** What the rule means and what goes to the customer, in the manager's words. */
@@ -56,6 +64,7 @@ export function RulesTry({ t, ar, model, settings, rules, company, canTry, tryRu
   /** The assistant would not answer now (mode off, stopped, or replies not switched on). */
   silent?: boolean;
 }) {
+  company = previewCompany(company);
   const [text, setText] = useState('');
   const [chat, setChat] = useState<Bubble[]>([]);
   const [last, setLast] = useState<{ kind: string; shown: ReturnType<typeof describeRule> } | null>(null);
@@ -85,7 +94,7 @@ export function RulesTry({ t, ar, model, settings, rules, company, canTry, tryRu
     } catch { setFullError(t('The full try did not finish. Nothing was sent. Try again.', 'لم تكتمل التجربة الكاملة، ولم يُرسل شيء. حاول مرة أخرى.')); throw new Error('try_failed'); }
   };
   const fullReason = !chat.length ? t('Send a message first.', 'أرسل رسالة أولاً.') : dirty ? t('Save first: the full reply uses the saved settings.', 'احفظ أولاً: الرد الكامل يستخدم الإعدادات المحفوظة.') : undefined;
-  return <SettingsCard id="wa-try" title={t('Try it', 'جرّبه')} help={<p>{t('Write as a customer. You see the reply and the rule that answered, with the settings on screen, saved or not. Nothing is sent to anyone.', 'اكتب كأنك عميل لترى الرد والقاعدة التي ردت، بالإعدادات المعروضة محفوظة أو لا. لا يُرسل شيء لأحد.')}</p>}>
+  return <SettingsCard id="wa-try" title={t('Try it', 'جرّبه')} help={<p>{t('Write as a customer. You see the reply and the rule that answered, with the settings on screen, saved or not. Nothing is sent to anyone. [company name] stands for the name in the company profile.', 'اكتب كأنك عميل لترى الرد والقاعدة التي ردت، بالإعدادات المعروضة محفوظة أو لا. لا يُرسل شيء لأحد. [اسم الشركة] مكان الاسم في ملف الشركة.')}</p>}>
     {model && <div className="wa-try__model"><span className="wa-try__dot" aria-hidden="true" /><span><strong dir="ltr">{model}</strong><span className="wa-note">{t('The model in use · sends nothing here', 'النموذج المستخدم · لا يرسل شيئاً هنا')}</span></span></div>}
     <div className="wa-try__chat" role="log" aria-label={t('Test chat', 'محادثة التجربة')}>
       {!chat.length && <p className="wa-try__empty">{t('Write a message below, as a customer would.', 'اكتب رسالة بالأسفل كما يكتبها العميل.')}</p>}

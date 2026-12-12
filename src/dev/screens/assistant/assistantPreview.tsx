@@ -70,11 +70,16 @@ const base = readAgentSettings({
   can_rules: !access,
   can_stop: !access,
 });
+/** An hour count before now, as the feed's times. */
+function ago(hours: number) { return new Date(Date.now() - hours * 3_600_000).toISOString(); }
 const feed: AgentFeed = params.get('feed') === '1' ? {
-  review: [{ id: 'r1', kind: 'question', client_id: 'c1', status: 'open', payload: { question: ar ? 'هل يشمل السعر المطبخ؟' : 'Does the price include the kitchen?' } },
-    { id: 'r2', kind: 'handoff', client_id: 'c2', status: 'open', payload: { note: ar ? 'العميل طلب التحدث مع موظف.' : 'The customer asked for a person.' } },
-    { id: 'r3', kind: 'visit_request', client_id: 'c3', status: 'open', payload: { change: 'reschedule', appointment_id: 'a1', at: '2026-12-13T18:00:00+03:00', customer_evidence: ar ? 'ممكن نأجل الموعد لبكرة الساعة 6' : 'Can we move it to tomorrow at 6?' } }],
-  conversations: [{ session: 's', chat_wid: 'w', client_id: 'c1', status: 'active', turns: 4 }], deliveries: [], jobs: [],
+  review: [{ id: 'r1', kind: 'question', client_id: 'c1', status: 'open', created_at: ago(2), payload: { question: ar ? 'هل يشمل السعر المطبخ؟' : 'Does the price include the kitchen?', task_id: 't1' } },
+    { id: 'r2', kind: 'handoff', client_id: 'c2', status: 'open', created_at: ago(30), payload: { note: ar ? 'العميل طلب التحدث مع موظف.' : 'The customer asked for a person.' } },
+    { id: 'r3', kind: 'visit_request', client_id: 'c3', status: 'open', created_at: ago(5), payload: { change: 'reschedule', appointment_id: 'a1', at: '2026-12-13T18:00:00+03:00', customer_evidence: ar ? 'ممكن نأجل الموعد لبكرة الساعة 6' : 'Can we move it to tomorrow at 6?' } },
+    { id: 'r4', kind: 'lead_status', client_id: 'c4', status: 'open', created_at: ago(60), payload: { status: 'warm', customer_evidence: ar ? 'أفكر وأرد عليكم' : 'Let me think and get back to you' } },
+    { id: 'r5', kind: 'question', client_id: 'c5', status: 'answered', created_at: ago(80), payload: { question: ar ? 'هل يوجد موقف سيارات؟' : 'Is there parking?' } }],
+  conversations: [{ session: 's', chat_wid: 'w', client_id: 'c1', status: 'active', turns: 4, updated_at: ago(1) }],
+  deliveries: [{ id: 'd1', client_id: 'c6', status: 'uncertain', created_at: ago(3) }], jobs: [],
 } : emptyAgentFeed;
 
 const saves: unknown[] = [];

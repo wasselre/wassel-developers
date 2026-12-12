@@ -1,7 +1,9 @@
 /** Small pieces of the assistant's settings screen, built from the standard components. */
 import { useState, type ReactNode } from 'react';
 import { Button, IconButton } from '@/components/ui/standard/Button';
-import { TextField } from '@/components/ui/standard/Field';
+import { PhoneField, TextField, phoneIsComplete } from '@/components/ui/standard/Field';
+import { phone as formatPhone } from '@/components/ui/standard/format';
+import { normalizePhone } from '@/lib/phone';
 import { icons } from '@/components/ui/standard/icons';
 import { HelpButton } from '@/components/ui/standard/HelpButton';
 import { cleanWords, MAX_RULE_WORDS, phraseOk } from '@/lib/whatsappAgent/rules';
@@ -59,6 +61,45 @@ export function WordList({ t, label, heading, words, locked = [], anywhere = fal
     {/* Enter in the box adds the word: a form of its own, never the page's save. */}
     <form className="wa-words__add" onSubmit={(e) => { e.preventDefault(); if (!addReason) add(); }}>
       <TextField label={label} value={draft} maxLength={60} disabled={disabled} onChange={(v) => { setDraft(v); if (error) setError(''); }} />
+      <Button type="submit" tone="secondary" icon={icons.plus({ size: 20 })} disabledReason={addReason}>{t('Add', 'إضافة')}</Button>
+    </form>
+    {error && <p role="alert" className="wa-problem">{error}</p>}
+  </div>;
+}
+
+/** The server keeps at most this many test numbers, each "+" and 8 to 15 digits. */
+export const MAX_TEST_PHONES = 100;
+const E164 = /^\+[1-9]\d{7,14}$/;
+
+/**
+ * Test numbers (owner review, 12 Dec 2026: no free-text box): pick the country, type the number, press «إضافة»; each
+ * number becomes a chip with its remove button. A number is checked before it is added, so nothing wrong is saved.
+ */
+export function TestNumbers({ t, phones, onChange, disabled, disabledReason }: {
+  t: T; phones: string[]; onChange: (phones: string[]) => void; disabled: boolean; disabledReason?: string;
+}) {
+  const [draft, setDraft] = useState('');
+  const [error, setError] = useState('');
+  const full = phones.length >= MAX_TEST_PHONES;
+  const add = () => {
+    const number = normalizePhone(draft) ?? draft;
+    if (!draft.replace(/\D/g, '')) { setError(t('Type the number first.', 'اكتب الرقم أولاً.')); return; }
+    if (!phoneIsComplete(draft) || !E164.test(number)) { setError(t('This number is not complete: check the country and the digits.', 'الرقم غير مكتمل: تأكد من الدولة والأرقام.')); return; }
+    if (phones.includes(number)) { setError(t('This number is already in the list.', 'هذا الرقم موجود في القائمة.')); return; }
+    onChange([...phones, number]);
+    setDraft(''); setError('');
+  };
+  const addReason = disabled ? disabledReason : full ? t(`At most ${MAX_TEST_PHONES} numbers.`, `${MAX_TEST_PHONES} رقم كحد أقصى.`) : undefined;
+  return <div className="wa-words wa-phones">
+    {phones.length > 0
+      ? <ul className="wa-words__chips" aria-label={t('Test numbers', 'أرقام التجربة')}>
+        {phones.map((n) => <li key={n} className="wa-word"><span className="wa-word__text" dir="ltr"><bdi>{formatPhone(n)}</bdi></span>
+          <IconButton label={t(`Remove ${n}`, `إزالة ${n}`)} icon={icons.close({ size: 18 })} disabled={disabled} onClick={() => onChange(phones.filter((x) => x !== n))} /></li>)}
+      </ul>
+      : <p className="wa-problem">{t('No test number yet: in test mode the assistant answers nobody.', 'لا يوجد رقم تجربة بعد: في وضع التجربة لن يرد المساعد على أحد.')}</p>}
+    {/* Enter in the box adds the number: a form of its own, never the page's save. */}
+    <form className="wa-words__add wa-phones__add" onSubmit={(e) => { e.preventDefault(); if (!addReason) add(); }}>
+      <PhoneField label={t('New number', 'رقم جديد')} value={draft} disabled={disabled} onChange={(v) => { setDraft(v); if (error) setError(''); }} />
       <Button type="submit" tone="secondary" icon={icons.plus({ size: 20 })} disabledReason={addReason}>{t('Add', 'إضافة')}</Button>
     </form>
     {error && <p role="alert" className="wa-problem">{error}</p>}

@@ -218,3 +218,72 @@
   .wa-save__actions > .standard-button-wrap:has([data-tone='main']) { grid-column: 1 / -1; }
   .wa-save__text:has(> .wa-note) { display: none; }
 }
+
+/* v4 (owner review, 12 Dec 2026). Cards: the title row is divided from its settings, and every card ends on its last
+   setting, so the two columns read as tidy blocks. */
+.wa-card--compact > .wa-card__head { min-height: 40px; padding-block-end: var(--standard-space-8); }
+.wa-card--compact > .wa-card__head + * { border-block-start: 0; }
+
+/* Test numbers as chips with remove, the phone box and «إضافة» on one row (no free-text box). */
+.wa-phones .wa-word__text { font-weight: var(--standard-weight-bold); }
+/* Country and number side by side on one row, «إضافة» under them at the end (the card is narrow on every screen). */
+.wa-phones__add { min-width: 0; display: flex; flex-wrap: wrap; gap: var(--standard-space-8); align-items: flex-end; justify-content: flex-end; }
+.wa-phones__add > .standard-phone-field { flex: 1 1 100%; flex-wrap: nowrap; }
+.wa-phones__add .standard-phone-field__country { flex: 0 0 132px; }
+.wa-phones__add .standard-phone-field__number { flex: 1 1 0; }
+
+/* «بانتظار الفريق»: one row per item, its kind icon at the start, what and when on the first line, the customer's own
+   words under it, the actions at the row's end (P13.S5, P13.S4.4). */
+.wa-q__title { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); align-items: center; }
+.wa-q__list { display: grid; margin: 0; padding: 0; list-style: none; }
+.wa-q__row {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  gap: var(--standard-space-4) var(--standard-space-12);
+  align-items: start;
+  min-height: 56px;
+  padding-block: var(--standard-space-12);
+  border-block-start: 1px solid var(--standard-divider-10);
+}
+.wa-q__row:first-child { border-block-start: 0; }
+.wa-q__icon {
+  display: inline-flex;
+  width: 40px;
+  height: 40px;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--standard-radius-12);
+  background: var(--standard-cream);
+  color: var(--standard-copper);
+}
+.wa-q__row[data-group='checks'] .wa-q__icon { background: var(--standard-danger-surface); color: var(--standard-danger); }
+.wa-q__main { display: grid; gap: var(--standard-space-4); min-width: 0; }
+.wa-q__top { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); align-items: center; min-height: 40px; }
+.wa-q__kind { font-weight: var(--standard-weight-extra-bold); }
+.wa-q__when { color: var(--standard-earth); font-size: var(--standard-text-14); }
+.wa-q__words {
+  display: -webkit-box;
+  overflow: hidden;
+  padding: var(--standard-space-8) var(--standard-space-12);
+  border-inline-start: 3px solid var(--standard-sand);
+  border-radius: var(--standard-radius-12);
+  background: var(--standard-cream);
+  line-height: var(--standard-line-paragraph);
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+}
+.wa-q__actions { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); align-items: center; grid-column: 2; }
+.wa-q__extra { grid-column: 2; min-width: 0; }
+.wa-q__form { display: grid; gap: var(--standard-space-8); align-items: end; }
+@media (min-width: 768px) {
+  .wa-q__row { grid-template-columns: 40px minmax(0, 1fr) auto; }
+  .wa-q__actions { grid-column: 3; grid-row: 1; justify-content: flex-end; max-width: 420px; }
+  .wa-q__extra { grid-column: 2 / -1; }
+  .wa-q__form { grid-template-columns: minmax(0, 1fr) auto; }
+}
+@media (max-width: 767px) {
+  /* P8.3: on a phone the kind chips are one line that swipes sideways, so the list starts on the first screen. */
+  .wa-q > .wa-words__chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .wa-assistant .wa-q > .wa-words__chips .standard-filter-chip { flex: none; max-width: none; white-space: nowrap; }
+}

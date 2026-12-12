@@ -139,6 +139,8 @@ export interface AgentContext {
     appointments?: Array<{ id: string; at: string; status: string; project_id: string | null; project: string | null }>;
     /** 11 Dec: the assistant's own open visit requests (not yet confirmed by the team), future ones only. */
     visit_requests?: Array<{ id: string; project_id: string | null; at: string }>;
+    /** 12 Dec: visit requests the team closed in the last 14 days, newest first, with the appointment that came of one, if any. */
+    closed_visit_requests?: Array<{ id: string; project_id: string | null; at: string | null; change: string | null; status: string; closed_at: string; appointment: { id: string; at: string; status: string } | null }>;
     /** v2: what a person (not the assistant) already sent in this chat: project cards, with the
      *  photos, PDFs and videos sent right after each, and all staff media and map links. */
     staff_sent?: {

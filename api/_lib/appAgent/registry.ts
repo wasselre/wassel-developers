@@ -160,16 +160,22 @@ export const REGISTRY: RegistryTool[] = [
         name: 'my_appointments',
         workspace: 'sales',
         guidance: 'Their booked visit: my_appointments; to move or cancel it, change_visit (a request to the team, never confirmed by you).',
-        description: 'The customer\'s booked appointments (open ones, soonest first) with project and local time. Use when they ask about their visit, want to move or cancel it, or before offering a new visit.',
+        description: 'The customer\'s booked appointments (open ones, soonest first) with project and local time, and what became of their visit requests. Use when they ask about their visit or a request, want to move or cancel it, or before offering a new visit.',
         input_schema: { type: 'object', properties: {}, required: [], additionalProperties: false },
         run: (ctx) => {
             const list = (ctx.appointments ?? []).map(a => ({ appointment_id: a.id, project: a.project, status: a.status, at: a.at }));
             // Visit requests the assistant already sent and the team has not confirmed yet (live test 11 Dec: a second one was made).
             const requested = (ctx.visit_requests ?? []).map(r => ({ project_id: r.project_id, project: ctx.projects.find(x => x.id === r.project_id)?.name ?? null, at: r.at, status: 'waiting_for_team' }));
             const pending = requested.length ? { requested_visits: requested, about_requests: 'Already asked the team: do not request these again; a new time for the same project updates the request (book_visit).' } : {};
+            // Requests the team already closed (live test 12 Dec: the reply still said "with the team" after staff marked it handled).
+            const closed = (ctx.closed_visit_requests ?? []).map(r => ({
+                project: ctx.projects.find(x => x.id === r.project_id)?.name ?? null, asked_at: r.at, ...(r.change ? { change: r.change } : {}), status: 'team_dealt_with_it',
+                appointment: r.appointment ? { appointment_id: r.appointment.id, at: r.appointment.at, status: r.appointment.status } : null,
+            }));
+            const done = closed.length ? { closed_requests: closed, about_closed: 'The team dealt with these: never say they are still with the team, whatever earlier messages said. Point to the appointment if there is one; otherwise say the team will be in touch.' } : {};
             return list.length
-                ? { appointments: list, ...pending, how_to_change: 'change_visit asks the team; never say it is moved or cancelled.' }
-                : { appointments: [], ...pending, next: requested.length ? 'No confirmed appointment yet; the requested visit is waiting for the team.' : 'No booked appointment: offer a visit with book_visit when the customer wants one.' };
+                ? { appointments: list, ...pending, ...done, how_to_change: 'change_visit asks the team; never say it is moved or cancelled.' }
+                : { appointments: [], ...pending, ...done, next: requested.length ? 'No confirmed appointment yet; the requested visit is waiting for the team.' : closed.length ? 'No booked appointment now; the team dealt with the earlier request and will be in touch.' : 'No booked appointment: offer a visit with book_visit when the customer wants one.' };
         },
     },
     {

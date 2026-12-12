@@ -251,9 +251,9 @@ async function foldMemory(ctx, state, rec) {
   const fold = memoryLib.messagesToFold(ctx.messages, memoryLib.readMemory(state.memory));
   if (!fold.length) return;
   guardBudget(MEMORY_MODEL);
-  const r = await client.messages.create({ model: MEMORY_MODEL, max_tokens: 1200, system: memoryLib.MEMORY_SYSTEM, messages: [{ role: 'user', content: memoryLib.memoryInput(memoryLib.readMemory(state.memory), fold) }] });
+  const r = await client.messages.create({ model: MEMORY_MODEL, max_tokens: 3000, thinking: { type: 'disabled' }, system: memoryLib.MEMORY_SYSTEM, messages: [{ role: 'user', content: memoryLib.memoryInput(memoryLib.readMemory(state.memory), fold) }] });
   rec.memoryCost += charge(MEMORY_MODEL, r.usage);
-  state.memory = memoryLib.parseMemory(r.content.filter((b) => b.type === 'text').map((b) => b.text).join(''), fold) ?? state.memory;
+  try { state.memory = memoryLib.parseMemory(r.content.filter((b) => b.type === 'text').map((b) => b.text).join(''), fold, memoryLib.readMemory(state.memory)).memory; } catch { /* kept, as the server does */ }
 }
 
 let memoryLib = null;

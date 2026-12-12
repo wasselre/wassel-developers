@@ -157,14 +157,14 @@ async function runLong(runtime, model, s, run) {
     turns.push({ customer: msg, reply, actions: plan.actions || [], tools: shortTrace(plan), guard: plan.guard_problems || [], fallback: !!plan.fallback, model_used: !!plan.model_used, error,
       calls: sink.calls - before.calls, input: sink.input - before.input, output: sink.output - before.output, cost: sink.cost - before.cost });
     if (reply) messages.push({ role: 'agent', text: reply, at: stamp() });
-    // v2 memory, as the server does after a saved turn (memory.ts + runtime.updateChatMemory).
+    // v2 memory, as the server does after a saved turn (memory.ts + memoryRun.ts).
     if (useMemory && memoryLib && messages.length > memoryLib.MEMORY_WINDOW) {
       const ctxMsgs = labContext(runtime, s.id, messages, state).messages;
       const fold = memoryLib.messagesToFold(ctxMsgs, memoryLib.readMemory(state.memory));
       if (fold.length) {
-        const { r, c } = await call('claude-haiku-5-5', { max_tokens: 1200, system: memoryLib.MEMORY_SYSTEM, messages: [{ role: 'user', content: memoryLib.memoryInput(memoryLib.readMemory(state.memory), fold) }] }, 'memory');
+        const { r, c } = await call('claude-haiku-5-5', { max_tokens: 3000, thinking: { type: 'disabled' }, system: memoryLib.MEMORY_SYSTEM, messages: [{ role: 'user', content: memoryLib.memoryInput(memoryLib.readMemory(state.memory), fold) }] }, 'memory');
         sink.memoryCost = (sink.memoryCost || 0) + c; sink.cost += c;
-        state.memory = memoryLib.parseMemory(text(r), fold) ?? state.memory;
+        try { state.memory = memoryLib.parseMemory(text(r), fold, memoryLib.readMemory(state.memory)).memory; } catch { /* kept, as the server does */ }
       }
     }
     turns[turns.length - 1].memory = state.memory ? state.memory.summary : null;

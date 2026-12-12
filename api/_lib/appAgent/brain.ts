@@ -4,7 +4,7 @@ import { AGENT_TOOLS, ToolHint, TurnTools } from './tools.js';
 import { companyPart, coreRules, joinPromptParts, toolGuidance } from './prompt.js';
 import { decideHandover } from './handover.js';
 import { fold, sameUnitCode } from './catalog.js';
-import { MEMORY_WINDOW, projectCard, readMemory } from './memory.js';
+import { historyFor, projectCard, readMemory } from './memory.js';
 import { prepareSearch } from './prepare.js';
 import { ISO_DATE } from './dates.js';
 import { EMPTY_COMPANY_PROFILE } from '../../../src/lib/companyProfile/format.js';
@@ -290,15 +290,16 @@ export async function planAgentTurn(ctx: AgentContext, generate: Generate, limit
         try { preparedSearch = { read_from: prepared.read_from, criteria: prepared.criteria, result: await tools.execute('search', prepared.criteria as Record<string, unknown>) }; }
         catch { preparedSearch = null; }
     }
-    // v2 memory: a long chat is read as its rolling summary plus the last MEMORY_WINDOW messages.
+    // v2 memory: a long chat is read as its rolling summary, the last MEMORY_WINDOW messages and every older
+    // one the summary does not hold yet. Normally none: the summary is brought up to the window after each turn.
     const memory = readMemory(ctx.memory);
-    const history = memory ? ctx.messages.slice(-MEMORY_WINDOW) : ctx.messages.slice(-config.maxHistory);
+    const { history, cut, gap } = historyFor(ctx.messages, memory, config.maxHistory);
     // Replay C088 #8, C089 #4: the reply answered an older message or re-asked what a colleague had just asked.
     // The company's last message (a colleague's or the assistant's) and the questions the company already put
     // in this chat are handed over explicitly.
     const lastCompany = [...ctx.messages].reverse().find(m => m.role !== 'customer');
     const companyQuestions = ctx.messages.filter(m => m.role !== 'customer' && /[؟?]/.test(m.text)).slice(-6).map(m => m.text.slice(0, 300));
-    const messages: ModelMessage[] = [{ role: 'user', content: JSON.stringify(dropEmpty({ now: ctx.now, language, ...(memory ? { memory: { summary: memory.summary, facts: memory.facts } } : {}), history, ...(lastCompany ? { last_company_message: { from: lastCompany.role === 'agent' ? 'assistant' : 'colleague', text: lastCompany.text.slice(0, 600) } } : {}), ...(companyQuestions.length ? { company_already_asked: companyQuestions } : {}), known_projects: knownProjects, ...(preparedSearch ? { prepared_search: preparedSearch } : {}), calls: ctx.calls.map(c => (c.summary ? { ...c, transcript: undefined } : { ...c, transcript: c.transcript?.slice(0, 800) })), profiles: ctx.profiles, main_project: ctx.main_project, original_attribution: ctx.original_attribution, commitments: ctx.commitments, asked: askedQuestions(ctx.asked, companyQuestions), sent_projects: ctx.sent_projects, ...(ctx.staff_sent?.projects.length || ctx.staff_sent?.media.images || ctx.staff_sent?.media.documents || ctx.staff_sent?.media.videos || ctx.staff_sent?.media.location_links ? { staff_sent: ctx.staff_sent } : {}), ...(ctx.client_interest?.length ? { client_interest: ctx.client_interest } : {}), pending_questions: ctx.pending_questions, colleague_answers: ctx.colleague_answers, refused_now: refusedNow, ...(refusalSaid ? { refusal_already_sent: true } : {}), ...(relayTurn ? { trigger: 'colleague_answer' } : {}) })) }];
+    const messages: ModelMessage[] = [{ role: 'user', content: JSON.stringify(dropEmpty({ now: ctx.now, language, ...(memory ? { memory: { summary: memory.summary, facts: memory.facts } } : {}), ...(memory && (cut || gap) ? { history_gap: 'Some messages between memory and history are not shown.' } : {}), history, ...(lastCompany ? { last_company_message: { from: lastCompany.role === 'agent' ? 'assistant' : 'colleague', text: lastCompany.text.slice(0, 600) } } : {}), ...(companyQuestions.length ? { company_already_asked: companyQuestions } : {}), known_projects: knownProjects, ...(preparedSearch ? { prepared_search: preparedSearch } : {}), calls: ctx.calls.map(c => (c.summary ? { ...c, transcript: undefined } : { ...c, transcript: c.transcript?.slice(0, 800) })), profiles: ctx.profiles, main_project: ctx.main_project, original_attribution: ctx.original_attribution, commitments: ctx.commitments, asked: askedQuestions(ctx.asked, companyQuestions), sent_projects: ctx.sent_projects, ...(ctx.staff_sent?.projects.length || ctx.staff_sent?.media.images || ctx.staff_sent?.media.documents || ctx.staff_sent?.media.videos || ctx.staff_sent?.media.location_links ? { staff_sent: ctx.staff_sent } : {}), ...(ctx.client_interest?.length ? { client_interest: ctx.client_interest } : {}), pending_questions: ctx.pending_questions, colleague_answers: ctx.colleague_answers, refused_now: refusedNow, ...(refusalSaid ? { refusal_already_sent: true } : {}), ...(relayTurn ? { trigger: 'colleague_answer' } : {}) })) }];
     const signal = AbortSignal.timeout(limits.deadlineMs);
     // Prompt in three parts, stable first so the prompt cache reuses the longest start: core rules (same
     // for every company), tool guidance (same while the tool list is), then this company's settings.

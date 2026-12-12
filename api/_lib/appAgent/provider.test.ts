@@ -8,7 +8,7 @@ vi.mock('@anthropic-ai/sdk', () => ({ default: class {
   constructor(options: unknown) { anthropicOptions(options); }
 } }));
 vi.mock('../../../config/runtimeBindings.js', () => ({ whatsappAgent: { enabled: true, providerEnabled: true, model: 'locked-model', effort: 'low', providerOrigin: 'https://api.anthropic.com', deadlineMs: 1000, maxOutputTokens: 100, maxRounds: 2, maxHistory: 10 } }));
-import { createAgentGenerator, modelActive } from './provider.js';
+import { createAgentGenerator, createMemoryGenerator, MEMORY_MODEL, modelActive } from './provider.js';
 
 const request = { system: 's', messages: [], tools: [], signal: new AbortController().signal } as never;
 const rows = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('/rest/v1/ai_usage')).map(([, init]) => JSON.parse(String(init?.body)) as Record<string, unknown>);
@@ -110,6 +110,24 @@ const DOCUMENTED_REFUSAL = {
   stop_details: { type: 'refusal', category: 'cyber', explanation: 'This request was declined because it could enable cyber harm.' },
   usage: { input_tokens: 412, output_tokens: 0 },
 };
+
+describe('the chat memory model', () => {
+  const answer = (stop_reason: string) => ({ model: MEMORY_MODEL, stop_reason, content: [{ type: 'text', text: '{"summary":"x"' }], usage: { input_tokens: 3900, output_tokens: 1200 } });
+  it('never thinks, has room for a long Arabic summary and can be stopped', async () => {
+    create.mockResolvedValue(answer('end_turn'));
+    const signal = new AbortController().signal;
+    expect(await createMemoryGenerator()('system', 'user', signal)).toBe('{"summary":"x"');
+    const [params, options] = create.mock.calls[0]! as [Record<string, unknown>, { signal: AbortSignal }];
+    expect(params).toMatchObject({ model: MEMORY_MODEL, thinking: { type: 'disabled' }, max_tokens: 3000 });
+    expect(options.signal).toBe(signal);
+  });
+  it('refuses a cut-off or declined answer by reason, and meters the call as before', async () => {
+    create.mockResolvedValueOnce(answer('max_tokens')).mockResolvedValueOnce(answer('refusal'));
+    await expect(createMemoryGenerator()('s', 'u')).rejects.toMatchObject({ reason: 'cut_off' });
+    await expect(createMemoryGenerator()('s', 'u')).rejects.toMatchObject({ reason: 'refused' });
+    expect(rows()).toEqual([expect.objectContaining({ status: 'ok', output_tokens: 1200 }), expect.objectContaining({ status: 'ok' })]);
+  });
+});
 
 describe('the server-side refusal fallback', () => {
   it('asks for the default fallback with the documented beta header', async () => {

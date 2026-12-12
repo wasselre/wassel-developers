@@ -19,6 +19,10 @@ const toWestern = (s: string) => s.replace(/[٠-٩]/g, d => String(d.charCodeAt(
 // A digit word may carry the Arabic «و» (and): «وأربعة».
 const digitOf = (w: string): string | null => /^\d$/.test(w) ? w : DIGITS[w] ?? (w.startsWith('و') ? DIGITS[w.slice(1)] ?? null : null);
 
+/** A chat's messages as the model reads them: unit codes read aloud in a customer's voice note are written as codes. */
+export const readableMessages = <M extends { role: string; text: string; voice?: boolean | null }>(messages: M[]): M[] =>
+    messages.map(m => (m.role === 'customer' && m.voice ? { ...m, text: writeSpokenUnitCodes(m.text) } : m));
+
 export function writeSpokenUnitCodes(text: string): string {
     const tokens = toWestern(text).split(/(\s+|[-،,.؟?!])/);
     const out: string[] = [];

@@ -140,3 +140,18 @@ Decision (Saad, 8 Dec 2026): the pause belongs to the line the message went out 
 Change (migration `20261208700000_assistant_pause_per_line.sql`): `wa_agent_block` and its copy `wa_agent_block_unstopped` count only outgoing messages with `device_id` equal to the line's session; `wa_agent_human` hands only that line's conversation to a person and cancels only that line's pending replies and queued turns. Unchanged: an opt-out on one line holds on all of them; Resume works per line; which senders count as a person (A8 above).
 
 Proof: `automatedSends.test.ts` (a person's and a Flow's message on the other line leave this line answering; opt-out still holds everywhere) and `assistantDatabase.test.ts` (the old "any line" test, changed on purpose).
+
+## 2026-12-12: the long-chat memory never loses a message
+
+Before: the memory model (`claude-haiku-5-5`, effort `low`) still thought before it wrote, inside one limit of 1,200 tokens. Hidden thinking (180 to 530 tokens) plus a long chat's Arabic JSON (800 to 1,000) was cut off, so nothing was saved, while `ai_usage` said `ok`. The turn then read the last 8 messages beside an old summary, and everything in between was gone. Even a healthy chat missed the two messages that had just left the window.
+
+Now (`memory.ts`, `memoryRun.ts`):
+
+- **The answer fits.** Thinking is off, the limit is 3,000 tokens, and the lists are limited in the prompt and in code (the oldest entries go first; the budget, the quoted prices, the visits and the "do not" list go last). The result is always under the 3,000 and 12,000 characters `app_private.wa_agent_memory_save` accepts.
+- **A turn reads the last 8 messages and every older one the summary does not hold**, up to 40. Normally that is just the 8: each run folds up to the 6 newest, and the reply plus the customer's next message complete the window. The first fold is still at the ninth message.
+- **The summary says what it holds**: `covered_ids` (a short hash and the time of the last 40 folded messages) and `covered_from` (everything older is covered). Equal, missing or late timestamps therefore never count as read. A memory saved before this has only `covered_until`, which still works.
+- **A large backlog catches up by itself**, oldest first, from `chat_messages` (the context returns only 40): at most two pieces of 24 messages, three model calls and 25 seconds per turn.
+- **Two overlapping turns**: the stored marker is read again just before the save, and a summary that changed meanwhile is kept. The check and the save are two calls, so an older summary can still land last; it brings its older marker, and the messages are read and folded again.
+- **The log** has one line per event, `[appAgent] chat memory: {"event": …}`, with codes, counts and the job id only: `failed` (reason `cut_off`, `bad_json`, `timeout`, `ai_budget`, `save_refused` and so on), `retry`, `history_cut`, `backlog_left`, `newer_summary_kept`, `facts_trimmed`.
+
+Proof: `memory.test.ts`, `memoryDatabase.test.ts` (real turns on the real functions, with forced overlaps), and `scripts/ai-lab/long-chat.mjs` (paid, made-up chats).

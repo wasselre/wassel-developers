@@ -2,6 +2,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { anthropicServedFallback, trackedAnthropic } from '../aiUsage.js';
 import { whatsappAgent as config } from '../../../config/runtimeBindings.js';
 import type { Generate, ModelBlock } from './brain.js';
+import { MemoryFailure } from './memory.js';
 
 /**
  * The model is locked here and in config/whatsapp-agent.json: no setting chooses it.
@@ -69,19 +70,24 @@ export function createAgentGenerator(operation: 'whatsapp_agent_turn' | 'assista
 
 /**
  * v2 chat memory: a small model folds older messages into the chat's summary after a saved turn.
- * Metered like the turn (feature whatsapp_assistant). The model is fixed here; a failure only means
- * the next turn reads more messages, never a missed reply.
+ * Metered like the turn (feature whatsapp_assistant). The model is fixed here. A failure never costs a
+ * reply: the messages stay uncovered, so the next turn reads them word for word and folds them again.
+ *
+ * Thinking is off and the answer has room (12 Dec 2026): "effort: low" alone still thinks. With 1,200 tokens
+ * for both, 180 to 530 hidden thinking tokens plus a long chat's Arabic JSON (800 to 1,000) were cut off, and
+ * nothing was saved.
  */
 export const MEMORY_MODEL = 'claude-haiku-5-5';
-export type TextGenerate = (system: string, user: string) => Promise<string>;
+export const MEMORY_MAX_TOKENS = 3000;
+export type TextGenerate = (system: string, user: string, signal?: AbortSignal) => Promise<string>;
 export function createMemoryGenerator(entity?: { kind: string; id: string }): TextGenerate {
     if (!modelActive())
         throw new Error('WhatsApp model has not been activated');
     const client = trackedAnthropic(new Anthropic({ apiKey: anthropicApiKey(), baseURL: config.providerOrigin, maxRetries: 1, timeout: 30000 }), { area: 'sales', callSite: 'api/_lib/appAgent', operation: 'whatsapp_agent_memory', feature: 'whatsapp_assistant', entityKind: entity?.kind ?? null, entityId: entity?.id ?? null, userId: null });
-    return async (system, user) => {
-        const res = await client.messages.create({ model: MEMORY_MODEL, max_tokens: 1200, output_config: { effort: 'low' }, system, messages: [{ role: 'user', content: user }] } as Anthropic.MessageCreateParamsNonStreaming);
+    return async (system, user, signal) => {
+        const res = await client.messages.create({ model: MEMORY_MODEL, max_tokens: MEMORY_MAX_TOKENS, thinking: { type: 'disabled' }, output_config: { effort: 'low' }, system, messages: [{ role: 'user', content: user }] } as Anthropic.MessageCreateParamsNonStreaming, { signal });
         if (res.stop_reason === 'refusal' || res.stop_reason === 'max_tokens')
-            throw new Error(`Memory model stopped: ${res.stop_reason}`);
+            throw new MemoryFailure(res.stop_reason === 'refusal' ? 'refused' : 'cut_off');
         return res.content.filter(b => b.type === 'text').map(b => (b as Anthropic.TextBlock).text).join('').trim();
     };
 }

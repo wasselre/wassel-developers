@@ -168,15 +168,24 @@ async function checkBroadcasts(page, origin, width, lang) {
   const ar = lang === 'ar';
   const label = `s2-broadcasts-${width}-${lang}`;
   await open(page, origin, width, `lang=${lang}&screen=broadcasts`);
-  const paid = ar ? 'الرسائل المدفوعة لدى ميتا في' : 'Paid messages at Meta in';
-  await page.getByText(paid).waitFor({ state: 'visible' });
-  await page.locator('.spend-marketing').waitFor({ state: 'visible' });
+  const paid = ar ? 'الرسائل المدفوعة لدى ميتا ·' : 'Paid messages at Meta ·';
+  await page.getByText(paid).first().waitFor({ state: 'visible' });
+  // P13.S3 key-figure boxes: marketing first, then utility, authentication and all paid, with where the cost is.
+  const boxes = page.locator('.standard-key-figure');
+  await boxes.first().waitFor({ state: 'visible' });
+  const figures = await boxes.evaluateAll((items) => items.map((item) => [item.querySelector('.standard-key-figure__label')?.textContent?.trim(), item.querySelector('.standard-key-figure__value')?.textContent?.trim()]));
+  const expected = ar ? [['تسويقية', '212'], ['خدمية', '41'], ['تحقق', '0'], ['كل المدفوعة', '253']] : [['Marketing', '212'], ['Utility', '41'], ['Authentication', '0'], ['All paid', '253']];
+  if (JSON.stringify(figures) !== JSON.stringify(expected)) throw new Error(`${label}: the paid-message boxes are ${JSON.stringify(figures)}`);
+  const tall = await boxes.evaluateAll((items) => items.filter((item) => item.getBoundingClientRect().height > 89).length);
+  if (tall) throw new Error(`${label}: ${tall} key-figure boxes are taller than 88 px`);
   const words = await page.locator('main').textContent();
-  const headline = (await page.locator('.spend-marketing').textContent()).trim();
-  if (headline !== (ar ? 'تسويقية: 212' : 'Marketing: 212')) throw new Error(`${label}: the headline is «${headline}», not the marketing count`);
-  if (!words.includes(ar ? 'ردود العملاء والرسائل المجانية (لا تُحسب): 380' : 'Customer replies and other free messages (not charged): 380')) throw new Error(`${label}: free replies are not kept apart`);
-  if (!words.includes(ar ? 'لا تحجز وصل أي مبلغ' : 'Wassel holds no amount')) throw new Error(`${label}: route 3 is not said in words`);
+  if (!words.includes(ar ? 'التكلفة لدى ميتا' : 'Cost at Meta')) throw new Error(`${label}: the boxes do not say where the cost is`);
+  if (!words.includes(ar ? 'مجانية لا تُحسب (ردود العملاء ورسائل الخدمة): 380' : 'Free, not charged (customer replies and service messages): 380')) throw new Error(`${label}: free replies are not kept apart`);
   if (/(wallet|محفظ)/i.test(words)) throw new Error(`${label}: wallet wording on a route-3 screen`);
+  // Route 3 in words, behind the card's ⓘ (P13.S7.1).
+  await page.getByRole('button', { name: ar ? /^شرح الرسائل المدفوعة/ : /^About Paid messages/ }).click();
+  await page.getByText(ar ? 'لا تحجز وصل أي مبلغ' : 'Wassel holds no amount').first().waitFor({ state: 'visible' });
+  await page.keyboard.press('Escape');
   const link = page.locator('a.spend-meta-link');
   if (await link.count() !== 1) throw new Error(`${label}: expected one Meta billing link`);
   const attributes = await link.evaluate((a) => ({ href: a.getAttribute('href'), target: a.target, rel: a.rel }));
@@ -184,6 +193,22 @@ async function checkBroadcasts(page, origin, width, lang) {
     throw new Error(`${label}: the Meta link is ${JSON.stringify(attributes)}`);
   }
   const basics = await checkBasics(page, label, width);
+
+  // New broadcast: the line's templates as cards (name, language, category, text); only approved ones can be picked.
+  await page.getByRole('button', { name: ar ? 'رسالة جماعية جديدة' : 'New broadcast' }).click();
+  const cards = page.locator('button.broadcasts-template');
+  await cards.first().waitFor({ state: 'visible' });
+  if (await cards.count() !== 4) throw new Error(`${label}: expected four template cards, found ${await cards.count()}`);
+  const enabled = await cards.evaluateAll((items) => items.map((item) => !item.disabled));
+  if (JSON.stringify(enabled) !== '[true,true,false,false]') throw new Error(`${label}: approved templates are not the only ones to pick (${JSON.stringify(enabled)})`);
+  const first = await cards.first().textContent();
+  for (const part of ['open_house_invite', ar ? 'العربية' : 'Arabic', ar ? 'تسويقية' : 'Marketing', 'يسعدنا دعوتك']) {
+    if (!first.includes(part)) throw new Error(`${label}: the first template card does not show «${part}»`);
+  }
+  await cards.nth(1).click();
+  if (await cards.nth(1).getAttribute('aria-checked') !== 'true') throw new Error(`${label}: picking a template does not mark it`);
+  if (await page.locator('.broadcasts-form input').count() < 3) throw new Error(`${label}: the template values do not appear`);
+  await checkBasics(page, `${label}-new`, width);
 
   await open(page, origin, width, `lang=${lang}&screen=broadcasts&spend=failed`);
   const told = ar ? 'تعذّر تحميل رسائل هذا الشهر. لم يتغيّر شيء. أعد المحاولة.' : 'This month’s messages could not be loaded. Nothing changed. Try again.';

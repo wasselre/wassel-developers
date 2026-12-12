@@ -23,7 +23,7 @@ vi.mock('@/lib/whatsappCloud/data', () => ({
   cancelBroadcast: f.cancelBroadcast, broadcastResults: f.results,
   templateBody: () => ({ text: 'Your visit is tomorrow.', params: 0 }),
 }));
-vi.mock('@/pages/Records/components/DateTimePicker', () => ({ default: ({ onChange }: { onChange: (value: string) => void }) => <button type="button" aria-label="Choose test time" onClick={() => onChange('2026-11-12T10:30')}>Choose time</button> }));
+vi.mock('@/components/ui/standard/DateTimePicker', () => ({ DateTimePicker: ({ onChange }: { onChange: (value: string) => void }) => <button type="button" aria-label="Choose test time" onClick={() => onChange('2026-11-12T10:30')}>Choose time</button> }));
 
 import BroadcastsPage from './BroadcastsPage';
 import { ActionsMenu, type ActionsMenuItem } from '@/components/ui/standard/ActionsMenu';
@@ -39,7 +39,7 @@ const template = {
 let renderer: ReactTestRenderer | null = null;
 const text = (node: ReactTestInstance): string => node.children.map((child) => typeof child === 'string' ? child : text(child)).join('');
 const button = (view: ReactTestRenderer, label: string) => view.root.find((node) => node.type === 'button' && text(node).includes(label));
-const click = async (view: ReactTestRenderer, label: string) => { await act(async () => { button(view, label).props.onClick(); }); };
+const click = async (view: ReactTestRenderer, label: string) => { await act(async () => { button(view, label).props.onClick({ preventDefault() {} }); }); };
 const mount = async () => {
   await act(async () => { renderer = create(<BroadcastsPage />); await Promise.resolve(); });
   return renderer!;
@@ -90,6 +90,15 @@ describe('broadcast cost review and scheduling', () => {
     expect(f.scheduleBroadcast).toHaveBeenCalledWith(draft.id, null, 2);
   });
 
+  it('schedules the picked time as Riyadh time', async () => {
+    const view = await mount();
+    await open(view);
+    await click(view, 'Choose time');
+    await click(view, 'Review cost');
+    await click(view, 'Confirm schedule');
+    expect(f.scheduleBroadcast).toHaveBeenCalledWith(draft.id, '2026-11-12T07:30:00.000Z', 2);
+  });
+
   it('allows card-paid scheduling when the estimate is unavailable', async () => {
     f.estimateBroadcast.mockResolvedValue({ count: 2, price_sar: null, total_sar: null, currency: 'SAR' });
     const view = await mount();
@@ -122,7 +131,7 @@ describe('broadcast cost review and scheduling', () => {
     await act(async () => { menu.props.items.find((item: ActionsMenuItem) => item.key === 'stop').onClick(); });
     expect(JSON.stringify(view.toJSON())).toContain('Messages already sent stay sent.');
     expect(f.cancelBroadcast).not.toHaveBeenCalled();
-    await click(view, 'Confirm');
+    await click(view, 'Stop broadcast');
     expect(f.cancelBroadcast).toHaveBeenCalledWith(draft.id);
   });
 
@@ -131,7 +140,7 @@ describe('broadcast cost review and scheduling', () => {
     const out = renderToStaticMarkup(<div style={{ width: `${width}px` }}><BroadcastsPage /></div>);
     expect(out).toContain(expected);
     expect(out).toContain(`width:${width}px`);
-    expect(out).toContain('min-h-11');
+    expect(out).toContain('standard-button');
     expect(out).not.toMatch(/<select|datetime-local|fixed inset-0|window\.(?:confirm|alert|prompt)|[٠-٩]/);
   });
 });
@@ -143,8 +152,8 @@ describe('review round 1 corrections', () => {
     await open(view);
     expect(text(view.root)).not.toContain('New broadcast');
     await click(view, 'Review cost');
-    expect(button(view, 'Review cost').props.style.background).toBe('#FFFFFF');
-    expect(button(view, 'Confirm schedule').props.style.background).toBe('#6B4226');
+    expect(button(view, 'Review cost').props['data-tone']).toBe('secondary');
+    expect(button(view, 'Confirm schedule').props['data-tone']).toBe('main');
   });
 
   it('writes money the Arabic way, with Latin digits', async () => {
@@ -171,7 +180,53 @@ describe('review round 1 corrections', () => {
   it('shows placeholders while broadcasts load, not "No broadcasts yet"', () => {
     f.loadBroadcasts.mockReturnValue(new Promise(() => undefined));
     const out = renderToStaticMarkup(<BroadcastsPage />);
-    expect(out).toContain('Loading broadcasts');
+    expect(out).toContain('standard-loading--list');
     expect(out).not.toContain('No broadcasts yet.');
+  });
+});
+
+describe('approved-template picker', () => {
+  const others = [
+    { ...template, template_id: 'template-2', name: 'offer_pending', status: 'PENDING', category: 'MARKETING', language: 'ar' },
+    { ...template, template_id: 'template-3', name: 'offer_rejected', status: 'REJECTED', category: 'UTILITY', language: 'en_US' },
+    { ...template, template_id: 'template-4', name: 'other_line', waba_id: '999999', status: 'APPROVED' },
+  ];
+  const cards = (view: ReactTestRenderer) => view.root.findAll((node) => node.type === 'button' && node.props.className === 'broadcasts-template');
+
+  it('shows each template with name, language, category and a preview; only approved ones can be picked', async () => {
+    f.loadTemplates.mockResolvedValue([template, ...others]);
+    const view = await mount();
+    await open(view);
+    const list = cards(view);
+    // The other line's template is not listed; approved first.
+    expect(list.map((card) => card.props.disabled)).toEqual([false, true, true]);
+    expect(text(list[0]!)).toBe('visit_reminderEnglishMarketingYour visit is tomorrow.');
+    expect(text(list[1]!)).toContain('Arabic');
+    expect(text(list[1]!)).toContain('Waiting for Meta');
+    expect(text(list[2]!)).toContain('English (US)');
+    expect(text(list[2]!)).toContain('Rejected by Meta');
+    expect(list[0]!.props['aria-checked']).toBe(true);
+    expect(text(view.root)).toContain('Only approved templates can be sent. 2 more are shown greyed');
+  });
+
+  it('says so in one line, with the way to the templates, when the line has no approved template', async () => {
+    f.loadTemplates.mockResolvedValue([others[0], others[1]]);
+    const view = await mount();
+    await open(view);
+    expect(cards(view)).toHaveLength(0);
+    expect(text(view.root)).toContain('No approved template on this line yet (2 waiting or rejected at Meta).');
+    expect(button(view, 'Open templates')).toBeTruthy();
+    expect(button(view, 'Review cost').props.disabled).toBe(true);
+    expect(text(view.root)).toContain('Choose an approved template.');
+  });
+
+  it('adds a search from eight templates', async () => {
+    const many = Array.from({ length: 8 }, (_, index) => ({ ...template, template_id: `t-${index}`, name: `reminder_${index}` }));
+    f.loadTemplates.mockResolvedValue(many);
+    const view = await mount();
+    await open(view);
+    const search = view.root.find((node) => node.type === 'input' && node.props.type === 'search');
+    await act(async () => { search.props.onChange({ target: { value: 'reminder_3' }, currentTarget: { value: 'reminder_3' } }); });
+    expect(cards(view)).toHaveLength(1);
   });
 });

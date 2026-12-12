@@ -1,7 +1,16 @@
-// Sales → Broadcasts: an approved template to conversations the sender can open.
+// Settings → WhatsApp → Broadcasts: an approved template to conversations the sender can open.
 // Meta is paid by the customer's card by default; wallet-paid Meta billing is a separate opt-in.
 import { formatFull } from '@/components/ui/standard/dates';
 import { ActionsMenu, type ActionsMenuItem } from '@/components/ui/standard/ActionsMenu';
+import { Button } from '@/components/ui/standard/Button';
+import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
+import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
+import { EmptyLine } from '@/components/ui/standard/EmptyLine';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { TextField } from '@/components/ui/standard/Field';
+import { HelpButton } from '@/components/ui/standard/HelpButton';
+import { standardLinkClassName } from '@/components/ui/standard/Link';
+import { LoadingShapes } from '@/components/ui/standard/States';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ExternalLink, FolderOpen, Megaphone, Plus, Save, Send, Users } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
@@ -12,19 +21,41 @@ import {
   saveBroadcast, scheduleBroadcast, templateBody,
   type CloudBroadcast, type CloudBroadcastEstimate, type CloudTag, type CloudTemplate, type OfficialLine,
 } from '@/lib/whatsappCloud/data';
-import DateTimePicker from '@/pages/Records/components/DateTimePicker';
-import { LineButton, LineField, LineNotice, LinePanel, lineColors, lineInputClass, lineInputStyle } from '@/pages/Settings/components/WhatsAppLineControls';
+import { DateTimePicker } from '@/components/ui/standard/DateTimePicker';
 import { count } from './format';
 import { riyalText } from '@/lib/whatsappLineOrders/format';
 import BroadcastSpendCard, { META_PRICING_URL, metaWhatsAppBillingUrl } from './BroadcastSpendCard';
+import './BroadcastsPage.css';
 
-const STATUS: Record<CloudBroadcast['status'], [string, string]> = {
-  draft: ['Draft', 'مسودة'], scheduled: ['Scheduled', 'مجدولة'], sending: ['Sending', 'قيد الإرسال'], done: ['Sent', 'أُرسلت'], cancelled: ['Cancelled', 'أُلغيت'],
+const STATUS: Record<CloudBroadcast['status'], [string, string, StatusTone]> = {
+  draft: ['Draft', 'مسودة', 'sand'], scheduled: ['Scheduled', 'مجدولة', 'sand'], sending: ['Sending', 'قيد الإرسال', 'sand'],
+  done: ['Sent', 'أُرسلت', 'success'], cancelled: ['Cancelled', 'أُلغيت', 'quiet'],
 };
-const RESULT: Record<string, [string, string]> = {
-  pending: ['waiting', 'بالانتظار'], sending: ['sending', 'قيد الإرسال'], sent: ['sent', 'أُرسلت'], delivered: ['delivered', 'وصلت'],
-  read: ['read', 'قُرئت'], failed: ['failed', 'تعثرت'], skipped: ['skipped', 'تُخطيت'],
+const RESULT: Record<string, [string, string, StatusTone]> = {
+  pending: ['waiting', 'بالانتظار', 'quiet'], sending: ['sending', 'قيد الإرسال', 'quiet'], sent: ['sent', 'أُرسلت', 'sand'], delivered: ['delivered', 'وصلت', 'success'],
+  read: ['read', 'قُرئت', 'success'], failed: ['failed', 'تعثرت', 'danger'], skipped: ['skipped', 'تُخطيت', 'quiet'],
 };
+/** Meta's template categories, in plain words. */
+const CATEGORY: Record<string, [string, string]> = {
+  MARKETING: ['Marketing', 'تسويقية'], UTILITY: ['Utility', 'خدمية'], AUTHENTICATION: ['Authentication', 'تحقق'],
+};
+/** Meta's template states other than approved: why the template cannot be picked. */
+const NOT_READY: Record<string, [string, string]> = {
+  PENDING: ['Waiting for Meta', 'بانتظار ميتا'], IN_APPEAL: ['Waiting for Meta', 'بانتظار ميتا'], REJECTED: ['Rejected by Meta', 'رفضته ميتا'],
+  PAUSED: ['Paused by Meta', 'أوقفته ميتا'], DISABLED: ['Disabled by Meta', 'عطّلته ميتا'],
+};
+const LANGUAGE: Record<string, [string, string]> = { ar: ['Arabic', 'العربية'], en: ['English', 'الإنجليزية'] };
+
+/** «العربية» / «English (US)»: the template's language in words, the region code kept when there is one. */
+export function languageName(code: string, ar: boolean): string {
+  const [base, region] = code.split(/[_-]/);
+  const name = LANGUAGE[base?.toLowerCase() ?? '']?.[ar ? 1 : 0] ?? code;
+  return region && LANGUAGE[base?.toLowerCase() ?? ''] ? `${name} (${region.toUpperCase()})` : name;
+}
+
+/** Up to 7 templates show at once; more get a search box above them (P4.2). */
+const SEARCH_FROM = 8;
+const TEMPLATES_TAB = '/settings/whatsapp?tab=templates';
 
 type Draft = Partial<CloudBroadcast> & { name: string; session_name: string; template_name: string; template_language: string; params: string[]; audience: CloudBroadcast['audience'] };
 type Review = { broadcast: CloudBroadcast; estimate: CloudBroadcastEstimate };
@@ -38,6 +69,12 @@ function dateLabel(value: string, ar: boolean): string {
   return formatFull(new Date(value), new Date(), ar ? 'ar' : 'en');
 }
 
+/** Opens the Templates tab in place (the router listens to history changes). */
+function openTemplatesTab() {
+  window.history.pushState({}, '', TEMPLATES_TAB);
+  window.dispatchEvent(new PopStateEvent('popstate'));
+}
+
 export default function BroadcastsPage() {
   const ar = useAppStore((state) => state.language === 'ar');
   const t = (en: string, arText: string) => ar ? arText : en;
@@ -46,6 +83,7 @@ export default function BroadcastsPage() {
   const [broadcasts, setBroadcasts] = useState<CloudBroadcast[]>([]);
   const [tags, setTags] = useState<CloudTag[]>([]);
   const [templates, setTemplates] = useState<CloudTemplate[]>([]);
+  const [templatesLoaded, setTemplatesLoaded] = useState(false);
   const [lines, setLines] = useState<OfficialLine[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [reach, setReach] = useState<number | null>(null);
@@ -53,20 +91,22 @@ export default function BroadcastsPage() {
   const [review, setReview] = useState<Review | null>(null);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [results, setResults] = useState<Record<string, Record<string, number>>>({});
-  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [message, setMessage] = useState<{ ok: boolean; text: string; attempt: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
 
-  const reload = useCallback(() => loadBroadcasts().then(setBroadcasts).catch((error: unknown) => setMessage({ ok: false, text: error instanceof Error ? error.message : String(error) })).finally(() => setLoaded(true)), []);
+  const fail = (error: unknown) => setMessage((last) => ({ ok: false, text: error instanceof Error ? error.message : String(error), attempt: (last?.attempt ?? 0) + 1 }));
+  const reload = useCallback(() => loadBroadcasts().then(setBroadcasts).catch(fail).finally(() => setLoaded(true)), []);
   useEffect(() => {
     void reload();
     void loadTags().then(setTags).catch((error: unknown) => console.error('[broadcasts] tags:', error));
-    void loadTemplates().then(setTemplates).catch((error: unknown) => console.error('[broadcasts] templates:', error));
+    void loadTemplates().then(setTemplates).catch((error: unknown) => console.error('[broadcasts] templates:', error)).finally(() => setTemplatesLoaded(true));
     void loadOfficialLines().then(setLines).catch((error: unknown) => console.error('[broadcasts] lines:', error));
   }, [reload]);
 
   const lineWaba = lines.find((line) => line.session_name === draft?.session_name)?.waba_id;
-  const usable = useMemo(() => templates.filter((template) => template.status === 'APPROVED' && template.waba_id === lineWaba), [templates, lineWaba]);
+  const lineTemplates = useMemo(() => templates.filter((template) => template.waba_id === lineWaba), [templates, lineWaba]);
+  const usable = useMemo(() => lineTemplates.filter((template) => template.status === 'APPROVED'), [lineTemplates]);
   const chosen = usable.find((template) => template.name === draft?.template_name && template.language === draft?.template_language);
   const paramCount = chosen ? templateBody(chosen).params : 0;
 
@@ -83,17 +123,19 @@ export default function BroadcastsPage() {
 
   const run = async (work: () => Promise<unknown>, done: string) => {
     setBusy(true); setMessage(null);
-    try { await work(); setMessage({ ok: true, text: done }); await reload(); }
-    catch (error) { setMessage({ ok: false, text: error instanceof Error ? error.message : String(error) }); }
+    try { await work(); setMessage({ ok: true, text: done, attempt: 0 }); await reload(); }
+    catch (error) { fail(error); }
     finally { setBusy(false); }
   };
   const edit = (next: Draft) => { setReach(null); setWhen(''); setMessage(null); setReview(null); setConfirmation(null); setDraft(next); };
   const update = (next: Draft) => { setDraft(next); setReview(null); };
-  const toggleTag = (list: 'include_tags' | 'exclude_tags', id: string) => {
-    if (!draft) return;
-    update({ ...draft, audience: { ...draft.audience, [list]: draft.audience[list].includes(id) ? draft.audience[list].filter((value) => value !== id) : [...draft.audience[list], id] } });
-  };
-  const ready = !!draft?.name.trim() && !!chosen && !!reach && (draft?.params.slice(0, paramCount).filter((value) => value?.trim()).length ?? 0) >= paramCount;
+  const filled = draft?.params.slice(0, paramCount).filter((value) => value?.trim()).length ?? 0;
+  // W7: a greyed button says what is still missing.
+  const missing = !draft ? '' : !draft.name.trim() ? t('Write a name first.', 'اكتب اسماً أولاً.')
+    : !chosen ? t('Choose an approved template.', 'اختر قالباً معتمداً.')
+      : filled < paramCount ? t('Fill in the template values.', 'أكمل قيم القالب.')
+        : !reach ? t('Choose who receives it: at least one customer.', 'اختر من يستلمها: عميل واحد على الأقل.') : '';
+  const ready = !!draft && !missing;
   const save = () => {
     if (!draft || !chosen) return;
     void run(async () => {
@@ -113,12 +155,13 @@ export default function BroadcastsPage() {
   const confirmSchedule = () => {
     if (!review || (capability.walletMetaBillingEnabled && review.estimate.total_sar === null)) return;
     void run(async () => {
-      await scheduleBroadcast(review.broadcast.id, when ? new Date(when).toISOString() : null, review.broadcast.version);
+      // The picker gives Riyadh wall time (no daylight saving there).
+      await scheduleBroadcast(review.broadcast.id, when ? new Date(`${when.slice(0, 16)}:00+03:00`).toISOString() : null, review.broadcast.version);
       setDraft(null); setReview(null);
     }, t('Scheduled. Messages go out from the time set.', 'جُدولت. تبدأ الرسائل من الموعد المحدد.'));
   };
 
-  const showResults = (id: string) => void broadcastResults(id).then((result) => setResults((all) => ({ ...all, [id]: result }))).catch((error: unknown) => setMessage({ ok: false, text: error instanceof Error ? error.message : String(error) }));
+  const showResults = (id: string) => void broadcastResults(id).then((result) => setResults((all) => ({ ...all, [id]: result }))).catch(fail);
   const rowActions = (broadcast: CloudBroadcast): ActionsMenuItem[] => {
     const draftRow = broadcast.status === 'draft';
     const running = ['scheduled', 'sending'].includes(broadcast.status);
@@ -133,109 +176,199 @@ export default function BroadcastsPage() {
     }
     return items;
   };
+  const tagOptions = tags.map((tag) => ({ value: tag.id, label: ar ? tag.label_ar : tag.label_en }));
+  const title = t('Broadcasts', 'الرسائل الجماعية');
 
   return (
-    <section className="max-w-6xl min-w-0" dir={ar ? 'rtl' : 'ltr'} aria-label={t('WhatsApp broadcasts', 'الرسائل الجماعية عبر واتساب')}>
-      <LinePanel
-        title={t('Broadcasts', 'الرسائل الجماعية')} hintInHelp
-        hint={t('Each customer gets the approved template separately. Customers who asked to stop are never included. Review the recipients and the cost before scheduling.',
-          'يصل القالب المعتمد لكل عميل على حدة. من طلب الإيقاف لا يُضاف أبداً. راجع المستلمين والتكلفة قبل الجدولة.')}
-      >
-        {canSend && !draft && <div className="mb-4"><LineButton tone="primary" disabled={lines.length === 0} onClick={() => edit({ name: '', session_name: lines[0]?.session_name ?? '', template_name: '', template_language: 'ar', params: [], audience: { include_tags: [], exclude_tags: [], wrote_within_days: null } })}><Plus size={20} aria-hidden="true" />{t('New broadcast', 'رسالة جماعية جديدة')}</LineButton></div>}
-        {!capability.broadcastsEnabled && <div className="mb-3"><LineNotice>{t('Broadcasts are not switched on for your company yet. Drafts remain available; sending waits until they are.', 'الرسائل الجماعية ليست مفعّلة لشركتك بعد. تبقى المسودات متاحة، وينتظر الإرسال تفعيلها.')}</LineNotice></div>}
-        {message && <div className="mb-3"><LineNotice tone={message.ok ? 'success' : 'error'} role={message.ok ? 'status' : 'alert'}>{message.text}</LineNotice></div>}
+    <div className="min-w-0 max-w-6xl" dir={ar ? 'rtl' : 'ltr'}>
+      <section className="broadcasts-card" aria-label={t('WhatsApp broadcasts', 'الرسائل الجماعية عبر واتساب')}>
+        <div className="broadcasts-card__head">
+          <h3 className="broadcasts-card__title">{title}
+            <HelpButton topic={title}><p>{t('Each customer gets the approved template separately. Customers who asked to stop are never included. Review the recipients and the cost before scheduling.',
+              'يصل القالب المعتمد لكل عميل على حدة. من طلب الإيقاف لا يُضاف أبداً. راجع المستلمين والتكلفة قبل الجدولة.')}</p></HelpButton>
+          </h3>
+          {canSend && !draft && <div className="broadcasts-card__actions">
+            <Button tone="main" icon={<Plus />} disabledReason={lines.length === 0 ? t('Add an official line first (Lines tab).', 'أضف خطاً رسمياً أولاً (تبويب الخطوط).') : undefined}
+              onClick={() => edit({ name: '', session_name: lines[0]?.session_name ?? '', template_name: '', template_language: 'ar', params: [], audience: { include_tags: [], exclude_tags: [], wrote_within_days: null } })}>
+              {t('New broadcast', 'رسالة جماعية جديدة')}
+            </Button>
+          </div>}
+        </div>
+        {!capability.broadcastsEnabled && <p className="broadcasts-line broadcasts-line--sand" role="status">{t('Broadcasts are not switched on for your company yet. Drafts remain available; sending waits until they are.', 'الرسائل الجماعية ليست مفعّلة لشركتك بعد. تبقى المسودات متاحة، وينتظر الإرسال تفعيلها.')}</p>}
+        {message && !message.ok && <div className="mb-3"><FailureBanner message={message.text} attempt={message.attempt} onClose={() => setMessage(null)} /></div>}
+        {message?.ok && <p className="broadcasts-line broadcasts-line--success" role="status">{message.text}</p>}
 
-        {draft && <div className="mb-5 space-y-4 rounded-2xl border p-4" style={{ borderColor: lineColors.border }}>
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <LineField label={t('Name', 'الاسم')}><input aria-label={t('Broadcast name', 'اسم الرسالة الجماعية')} className={lineInputClass} style={lineInputStyle} maxLength={120} value={draft.name} onChange={(event) => update({ ...draft, name: event.target.value })} /></LineField>
-            <Choice label={t('Official line', 'الخط الرسمي')}>
-              {lines.map((line) => <ChoiceButton key={line.session_name} selected={draft.session_name === line.session_name} onClick={() => update({ ...draft, session_name: line.session_name, template_name: '', params: [] })}>{line.verified_name ?? line.session_name}</ChoiceButton>)}
-            </Choice>
+        {draft && <div className="broadcasts-form">
+          <div className="broadcasts-form__row broadcasts-form__row--2">
+            <TextField label={t('Name', 'الاسم')} required maxLength={120} value={draft.name} onChange={(value) => update({ ...draft, name: value })} />
+            <Group label={t('Official line', 'الخط الرسمي')}>
+              <ChoiceButtons label={t('Official line', 'الخط الرسمي')} value={draft.session_name}
+                options={lines.map((line) => ({ value: line.session_name, label: line.verified_name ?? line.session_name }))}
+                onChange={(value) => update({ ...draft, session_name: value, template_name: '', params: [] })} />
+            </Group>
           </div>
-          <Choice label={t('Approved template', 'القالب المعتمد')}>
-            {usable.map((template) => <ChoiceButton key={template.template_id} selected={chosen?.template_id === template.template_id} onClick={() => update({ ...draft, template_name: template.name, template_language: template.language, params: [] })}>{`${template.name} (${template.language})`}</ChoiceButton>)}
-          </Choice>
-          {chosen && <p className="whitespace-pre-wrap rounded-xl p-3 text-base" style={{ background: lineColors.sand, color: lineColors.shade }} dir="auto">{templateBody(chosen).text}</p>}
-          {paramCount > 0 && <div className="grid grid-cols-1 gap-3 md:grid-cols-3">{Array.from({ length: paramCount }, (_, index) => (
-            <LineField key={index} label={t(`Value {{${index + 1}}}: use {{name|customer}} for the customer's name`, `القيمة {{${index + 1}}}: اكتب {{name|عميلنا}} ليظهر اسم العميل`)}>
-              <input aria-label={t(`Template value ${index + 1}`, `قيمة القالب ${index + 1}`)} className={lineInputClass} style={lineInputStyle} value={draft.params[index] ?? ''} onChange={(event) => { const params = [...draft.params]; params[index] = event.target.value; update({ ...draft, params }); }} />
-            </LineField>
-          ))}</div>}
-          <Choice multiple label={t('Who receives it: conversations with any of these tags', 'من يستلمها: المحادثات التي لديها أي من هذه الوسوم')}>
-            {tags.map((tag) => <ChoiceButton multiple key={tag.id} selected={draft.audience.include_tags.includes(tag.id)} onClick={() => toggleTag('include_tags', tag.id)}>{ar ? tag.label_ar : tag.label_en}</ChoiceButton>)}
-          </Choice>
-          <Choice multiple label={t('Leave out conversations with these tags', 'استبعاد المحادثات التي لديها هذه الوسوم')}>
-            {tags.map((tag) => <ChoiceButton multiple key={tag.id} selected={draft.audience.exclude_tags.includes(tag.id)} onClick={() => toggleTag('exclude_tags', tag.id)}>{ar ? tag.label_ar : tag.label_en}</ChoiceButton>)}
-          </Choice>
-          <LineField label={t('Only customers who wrote within (days, optional)', 'فقط من كتب خلال (أيام، اختياري)')}>
-            <input aria-label={t('Days since the customer wrote', 'الأيام منذ آخر رسالة من العميل')} type="text" inputMode="numeric" dir="ltr" className={`${lineInputClass} max-w-40`} style={lineInputStyle} value={draft.audience.wrote_within_days ?? ''}
-              onChange={(event) => { const digits = event.target.value.replace(/\D/g, '').slice(0, 3); update({ ...draft, audience: { ...draft.audience, wrote_within_days: digits ? Math.min(365, Math.max(1, Number(digits))) : null } }); }} />
-          </LineField>
-          <p className="flex items-center gap-2 text-base"><Users size={20} aria-hidden="true" />{reach === null ? t('Choose a tag or a number of days.', 'اختر وسماً أو عدد أيام.') : t(`Customers: ${count(reach, false)}`, `العملاء: ${count(reach, true)}`)}</p>
-          <LineField label={t('Send at (empty means now)', 'وقت الإرسال (فارغ = الآن)')}>
-            <div className="max-w-md"><DateTimePicker mode="datetime" value={when} onChange={(value) => { setWhen(value); setReview(null); }} placeholder={t('Send now', 'الإرسال الآن')} /></div>
-          </LineField>
-          <div className="flex flex-wrap gap-2">
-            <LineButton disabled={busy || !draft.name.trim() || !chosen} onClick={save}><Save size={20} aria-hidden="true" />{t('Save draft', 'حفظ المسودة')}</LineButton>
-            <LineButton tone={review ? 'secondary' : 'primary'} disabled={busy || !ready} onClick={prepareReview}><Send size={20} aria-hidden="true" />{t('Review cost', 'مراجعة التكلفة')}</LineButton>
-            <LineButton tone="quiet" disabled={busy} onClick={() => { setDraft(null); setReview(null); }}>{t('Close', 'إغلاق')}</LineButton>
+          <TemplatePicker ar={ar} loaded={templatesLoaded} templates={lineTemplates} chosen={chosen}
+            onChoose={(template) => update({ ...draft, template_name: template.name, template_language: template.language, params: [] })} />
+          {chosen && <p className="broadcasts-preview" dir="auto">{templateBody(chosen).text}</p>}
+          {paramCount > 0 && <Group label={t("Template values: write {{name|customer}} to put the customer's name", 'قيم القالب: اكتب {{name|عميلنا}} ليظهر اسم العميل')}>
+            <div className="broadcasts-form__row broadcasts-form__row--3">{Array.from({ length: paramCount }, (_, index) => (
+              <TextField key={index} label={t(`Value {{${index + 1}}}`, `القيمة {{${index + 1}}}`)} required value={draft.params[index] ?? ''}
+                onChange={(value) => { const params = [...draft.params]; params[index] = value; update({ ...draft, params }); }} />
+            ))}</div>
+          </Group>}
+          <div className="broadcasts-form__row broadcasts-form__row--2">
+            <Group label={t('Who receives it: conversations with any of these tags', 'من يستلمها: المحادثات التي لديها أي من هذه الوسوم')}>
+              {tagOptions.length === 0 ? <p className="broadcasts-quiet">{t('No tags yet. Add them in Templates and tags.', 'لا توجد وسوم بعد. أضفها في «القوالب والوسوم».')}</p>
+                : <ChoiceButtons multiple label={t('Tags to include', 'الوسوم المشمولة')} options={tagOptions} value={draft.audience.include_tags}
+                  onChange={(value) => update({ ...draft, audience: { ...draft.audience, include_tags: value } })} />}
+            </Group>
+            <Group label={t('Leave out conversations with these tags', 'استبعاد المحادثات التي لديها هذه الوسوم')}>
+              {tagOptions.length === 0 ? <p className="broadcasts-quiet">{t('No tags yet.', 'لا توجد وسوم بعد.')}</p>
+                : <ChoiceButtons multiple label={t('Tags to leave out', 'الوسوم المستبعدة')} options={tagOptions} value={draft.audience.exclude_tags}
+                  onChange={(value) => update({ ...draft, audience: { ...draft.audience, exclude_tags: value } })} />}
+            </Group>
           </div>
-          {review && <div className="space-y-3 rounded-2xl border p-4" style={{ borderColor: lineColors.copper, background: lineColors.cream }} aria-live="polite">
-            <h4 className="text-lg font-bold">{t('Cost review before scheduling', 'مراجعة التكلفة قبل الجدولة')}</h4>
-            <p className="text-base">{t(`Recipients: ${count(review.estimate.count, false)}`, `المستلمون: ${count(review.estimate.count, true)}`)}</p>
+          <div className="broadcasts-form__row broadcasts-form__row--3">
+            <TextField label={t('Only customers who wrote within (days)', 'فقط من كتب خلال (أيام)')} optional inputMode="numeric" dir="ltr" value={draft.audience.wrote_within_days === null ? '' : String(draft.audience.wrote_within_days)}
+              onChange={(value) => { const digits = value.replace(/\D/g, '').slice(0, 3); update({ ...draft, audience: { ...draft.audience, wrote_within_days: digits ? Math.min(365, Math.max(1, Number(digits))) : null } }); }} />
+            <DateTimePicker label={t('Send at (empty means now)', 'وقت الإرسال (فارغ = الآن)')} value={when} from="00:00" to="23:30" clearable optional
+              onChange={(value) => { setWhen(value); setReview(null); }} placeholder={t('Send now', 'الإرسال الآن')} />
+            <p className="broadcasts-reach self-end" aria-live="polite"><Users size={20} aria-hidden="true" />{reach === null ? t('Choose a tag or a number of days.', 'اختر وسماً أو عدد أيام.') : t(`Customers: ${count(reach, false)}`, `العملاء: ${count(reach, true)}`)}</p>
+          </div>
+          <div className="broadcasts-actions">
+            <Button tone={review ? 'secondary' : 'main'} icon={<Send />} disabled={busy} disabledReason={missing || undefined} onClick={prepareReview}>{t('Review cost', 'مراجعة التكلفة')}</Button>
+            <Button tone="secondary" icon={<Save />} disabled={busy} disabledReason={!draft.name.trim() ? t('Write a name first.', 'اكتب اسماً أولاً.') : !chosen ? t('Choose an approved template.', 'اختر قالباً معتمداً.') : undefined} onClick={save}>{t('Save draft', 'حفظ المسودة')}</Button>
+            <Button tone="quiet" disabled={busy} onClick={() => { setDraft(null); setReview(null); }}>{t('Close', 'إغلاق')}</Button>
+          </div>
+          {review && <div className="broadcasts-review" aria-live="polite">
+            <h4>{t('Cost review before scheduling', 'مراجعة التكلفة قبل الجدولة')}</h4>
+            <p>{t(`Recipients: ${count(review.estimate.count, false)}`, `المستلمون: ${count(review.estimate.count, true)}`)}</p>
             {capability.walletMetaBillingEnabled
               ? review.estimate.total_sar === null
-                ? <LineNotice>{t('Estimate unavailable: the wallet price for marketing messages is not readable, so this broadcast cannot be scheduled from the wallet.', 'التقدير غير متاح: تعذّر قراءة سعر المحفظة للرسائل التسويقية، فلا يمكن جدولة هذه الرسالة الجماعية من المحفظة.')}</LineNotice>
-                : <p className="text-xl font-bold"><bdi dir="ltr">{count(review.estimate.count, false)} × {money(review.estimate.price_sar ?? 0, ar, 4)} = {money(review.estimate.total_sar, ar)}</bdi></p>
+                ? <p className="broadcasts-line broadcasts-line--sand">{t('Estimate unavailable: the wallet price for marketing messages is not readable, so this broadcast cannot be scheduled from the wallet.', 'التقدير غير متاح: تعذّر قراءة سعر المحفظة للرسائل التسويقية، فلا يمكن جدولة هذه الرسالة الجماعية من المحفظة.')}</p>
+                : <p className="broadcasts-review__amount"><bdi dir="ltr">{count(review.estimate.count, false)} × {money(review.estimate.price_sar ?? 0, ar, 4)} = {money(review.estimate.total_sar, ar)}</bdi></p>
               : review.estimate.total_sar === null
-                ? <p className="text-base leading-7">{t("Meta's rate for marketing messages is not recorded in Wassel, so no amount is estimated here. Meta's own price list has the rate for your country.", 'سعر ميتا للرسائل التسويقية غير مسجّل في وصل، فلا يُقدَّر مبلغ هنا. السعر لبلدك في قائمة أسعار ميتا.')}{' '}
-                  <a href={META_PRICING_URL} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 font-bold standard-link focus-visible:outline-2 focus-visible:outline-offset-2" style={{ color: lineColors.earth }}><ExternalLink size={20} aria-hidden="true" />{t("Meta's prices", 'أسعار ميتا')}<span className="sr-only">{t('(opens Meta in a new tab)', '(تفتح ميتا في نافذة جديدة)')}</span></a></p>
-                : <div className="space-y-1">
-                  <p className="text-base font-bold">{t("About, at Meta's list rate", 'تقريباً، بسعر ميتا المعلن')}</p>
-                  <p className="text-xl font-bold"><bdi dir="ltr">{count(review.estimate.count, false)} × {money(review.estimate.price_sar ?? 0, ar, 4)} ≈ {money(review.estimate.total_sar, ar)}</bdi></p>
-                  <p className="text-base leading-7">{t("The final amount is on Meta's invoice, in Meta's currency.", 'المبلغ النهائي في فاتورة ميتا وبعملتها.')}</p>
-                </div>}
-            <p className="text-base leading-7">{capability.walletMetaBillingEnabled
+                ? <p>{t("Meta's rate for marketing messages is not recorded in Wassel, so no amount is estimated here. Meta's own price list has the rate for your country.", 'سعر ميتا للرسائل التسويقية غير مسجّل في وصل، فلا يُقدَّر مبلغ هنا. السعر لبلدك في قائمة أسعار ميتا.')}{' '}
+                  <MetaLink href={META_PRICING_URL} ar={ar}>{t("Meta's prices", 'أسعار ميتا')}</MetaLink></p>
+                : <>
+                  <p className="font-bold">{t("About, at Meta's list rate", 'تقريباً، بسعر ميتا المعلن')}</p>
+                  <p className="broadcasts-review__amount"><bdi dir="ltr">{count(review.estimate.count, false)} × {money(review.estimate.price_sar ?? 0, ar, 4)} ≈ {money(review.estimate.total_sar, ar)}</bdi></p>
+                  <p>{t("The final amount is on Meta's invoice, in Meta's currency.", 'المبلغ النهائي في فاتورة ميتا وبعملتها.')}</p>
+                </>}
+            <p>{capability.walletMetaBillingEnabled
               ? t('Wassel pays Meta for these messages from your wallet. Scheduling sets this amount aside in the wallet, and is refused if the wallet cannot cover it. The final charge follows what Meta reports.', 'تدفع وصل تكلفة هذه الرسائل لميتا من محفظتك. تحجز الجدولة هذا المبلغ في المحفظة، وتُرفض إن لم يكفِ الرصيد. يُحسب المبلغ النهائي وفق ما تبلغ به ميتا.')
               : t('Your card pays Meta for these messages directly. Wassel holds and charges nothing for this broadcast. Without a working card on Meta, Meta does not deliver marketing messages.', 'تدفع بطاقتك تكلفة الرسائل لميتا مباشرة، ولا تحجز وصل ولا تخصم شيئاً عن هذه الرسالة الجماعية. دون بطاقة صالحة لدى ميتا لا تُسلِّم ميتا الرسائل التسويقية.')}</p>
-            {!capability.walletMetaBillingEnabled && metaWhatsAppBillingUrl(lineWaba) && <p className="text-base"><a href={metaWhatsAppBillingUrl(lineWaba) ?? undefined} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 font-bold standard-link focus-visible:outline-2 focus-visible:outline-offset-2" style={{ color: lineColors.earth }}><ExternalLink size={20} aria-hidden="true" />{t('Check the card at Meta before sending', 'تحقق من البطاقة لدى ميتا قبل الإرسال')}<span className="sr-only">{t('(opens Meta in a new tab)', '(تفتح ميتا في نافذة جديدة)')}</span></a></p>}
-            <div className="flex flex-wrap gap-2"><LineButton tone="primary" disabled={busy || (capability.walletMetaBillingEnabled && review.estimate.total_sar === null)} onClick={confirmSchedule}>{t('Confirm schedule', 'تأكيد الجدولة')}</LineButton><LineButton disabled={busy} onClick={() => setReview(null)}>{t('Keep editing', 'متابعة التعديل')}</LineButton></div>
+            {!capability.walletMetaBillingEnabled && metaWhatsAppBillingUrl(lineWaba) && <p><MetaLink href={metaWhatsAppBillingUrl(lineWaba) ?? ''} ar={ar}>{t('Check the card at Meta before sending', 'تحقق من البطاقة لدى ميتا قبل الإرسال')}</MetaLink></p>}
+            <div className="broadcasts-actions">
+              <Button tone="main" disabled={busy} disabledReason={capability.walletMetaBillingEnabled && review.estimate.total_sar === null ? t('No wallet price to set aside.', 'لا يوجد سعر لحجزه من المحفظة.') : undefined} onClick={confirmSchedule}>{t('Confirm schedule', 'تأكيد الجدولة')}</Button>
+              <Button tone="secondary" disabled={busy} onClick={() => setReview(null)}>{t('Keep editing', 'متابعة التعديل')}</Button>
+            </div>
           </div>}
         </div>}
 
-        {!loaded ? <div className="space-y-2 py-2" role="status" aria-label={t('Loading broadcasts', 'جارٍ تحميل الرسائل الجماعية')}>{[0, 1, 2].map((n) => <div key={n} className="h-12 rounded-xl animate-pulse" style={{ background: lineColors.sand }} />)}</div> : broadcasts.length === 0 ? <p className="py-4 text-base">{t('No broadcasts yet.', 'لا توجد رسائل جماعية بعد.')}</p> : <ul className="divide-y" style={{ borderColor: lineColors.border }}>{broadcasts.map((broadcast) => (
-          <li key={broadcast.id} className="py-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <Megaphone size={20} aria-hidden="true" style={{ color: lineColors.earth }} />
-              <span className="font-bold break-words">{broadcast.name}</span>
-              <span dir="ltr" className="text-sm">{broadcast.template_name}</span>
-              <span className="rounded-full px-3 py-1 text-sm" style={{ background: lineColors.sand, color: lineColors.shade }}>{ar ? STATUS[broadcast.status][1] : STATUS[broadcast.status][0]}</span>
-              {broadcast.total > 0 && <span className="text-sm">{t(`Customers: ${count(broadcast.total, false)}`, `العملاء: ${count(broadcast.total, true)}`)}</span>}
-              {broadcast.scheduled_at && <span className="text-sm"><bdi>{dateLabel(broadcast.scheduled_at, ar)}</bdi></span>}
-              {/* One button and one menu per row (owner rules 3 and 11): every action stays listed, greyed with its reason
-                  until it can be used; only a missing permission leaves one out. */}
-              <span className="ms-auto flex flex-wrap items-center gap-2">
-                {broadcast.status === 'draft'
-                  ? canSend && <LineButton disabled={busy} onClick={() => edit({ ...broadcast })}><FolderOpen size={20} aria-hidden="true" />{t('Open', 'فتح')}</LineButton>
-                  : <LineButton onClick={() => showResults(broadcast.id)}>{t('Results', 'النتائج')}</LineButton>}
-                <ActionsMenu ariaLabel={t(`More actions for ${broadcast.name}`, `إجراءات أخرى لـ ${broadcast.name}`)} items={rowActions(broadcast)} />
-              </span>
-            </div>
-            {confirmation?.id === broadcast.id && <div className="mt-3 space-y-3"><LineNotice tone="error" role="alert">{confirmation.action === 'cancel' ? t('Cancel this draft? It will not be scheduled.', 'إلغاء هذه المسودة؟ لن تُجدول.') : t('Stop this broadcast? Messages already sent stay sent.', 'إيقاف هذه الرسالة الجماعية؟ ما أُرسل يبقى مرسلاً.')}</LineNotice><div className="flex flex-wrap gap-2"><LineButton tone="danger" disabled={busy} onClick={() => void run(async () => { await cancelBroadcast(broadcast.id); setConfirmation(null); }, confirmation.action === 'cancel' ? t('Draft cancelled.', 'أُلغيت المسودة.') : t('Stopped.', 'أُوقفت.'))}>{t('Confirm', 'تأكيد')}</LineButton><LineButton disabled={busy} onClick={() => setConfirmation(null)}>{t('Keep broadcast', 'الاحتفاظ بالرسالة')}</LineButton></div></div>}
-            {results[broadcast.id] && <p className="mt-2 text-sm">{Object.entries(results[broadcast.id] ?? {}).map(([status, value]) => `${count(value, ar)} ${ar ? RESULT[status]?.[1] ?? status : RESULT[status]?.[0] ?? status}`).join(' · ')}</p>}
-          </li>
-        ))}</ul>}
-      </LinePanel>
+        {!loaded ? <LoadingShapes variant="list" rows={3} delay={0} label={t('Loading broadcasts', 'جارٍ تحميل الرسائل الجماعية')} />
+          : broadcasts.length === 0 ? <EmptyLine message={t('No broadcasts yet. Each one you schedule shows here with its results.', 'لا توجد رسائل جماعية بعد. تظهر هنا كل رسالة تجدولها مع نتائجها.')} />
+            : <ul className="broadcasts-list">{broadcasts.map((broadcast) => (
+              <li key={broadcast.id} className="broadcasts-row">
+                <div className="broadcasts-row__name">
+                  <span className="broadcasts-row__title" title={broadcast.name}><Megaphone size={20} aria-hidden="true" className="me-2 inline align-[-4px] text-[var(--standard-copper)]" />{broadcast.name}</span>
+                  <span className="broadcasts-quiet"><bdi dir="ltr">{broadcast.template_name}</bdi></span>
+                </div>
+                <div className="broadcasts-row__facts">
+                  <StatusChip tone={STATUS[broadcast.status][2]}>{ar ? STATUS[broadcast.status][1] : STATUS[broadcast.status][0]}</StatusChip>
+                  {broadcast.total > 0 && <span>{t('Customers', 'العملاء')}: <bdi>{count(broadcast.total, ar)}</bdi></span>}
+                  {broadcast.scheduled_at && <span><bdi>{dateLabel(broadcast.scheduled_at, ar)}</bdi></span>}
+                </div>
+                {/* One button and one menu per row (owner rules 3 and 11): every action stays listed, greyed with its
+                    reason until it can be used; only a missing permission leaves one out. */}
+                <div className="broadcasts-row__actions">
+                  {broadcast.status === 'draft'
+                    ? canSend && <Button tone="secondary" icon={<FolderOpen />} disabled={busy} onClick={() => edit({ ...broadcast })}>{t('Open', 'فتح')}</Button>
+                    : <Button tone="secondary" onClick={() => showResults(broadcast.id)}>{t('Results', 'النتائج')}</Button>}
+                  <ActionsMenu ariaLabel={t(`More actions for ${broadcast.name}`, `إجراءات أخرى لـ ${broadcast.name}`)} items={rowActions(broadcast)} />
+                </div>
+                {(confirmation?.id === broadcast.id || results[broadcast.id]) && <div className="broadcasts-row__more">
+                  {confirmation?.id === broadcast.id && <>
+                    <p className="broadcasts-line broadcasts-line--danger" role="alert">{confirmation.action === 'cancel' ? t('Cancel this draft? It will not be scheduled.', 'إلغاء هذه المسودة؟ لن تُجدول.') : t('Stop this broadcast? Messages already sent stay sent.', 'إيقاف هذه الرسالة الجماعية؟ ما أُرسل يبقى مرسلاً.')}</p>
+                    <div className="broadcasts-actions">
+                      <Button tone="danger" disabled={busy} onClick={() => void run(async () => { await cancelBroadcast(broadcast.id); setConfirmation(null); }, confirmation.action === 'cancel' ? t('Draft cancelled.', 'أُلغيت المسودة.') : t('Stopped.', 'أُوقفت.'))}>
+                        {confirmation.action === 'cancel' ? t('Cancel draft', 'إلغاء المسودة') : t('Stop broadcast', 'إيقاف الرسالة')}
+                      </Button>
+                      <Button tone="secondary" disabled={busy} onClick={() => setConfirmation(null)}>{t('Keep broadcast', 'الاحتفاظ بالرسالة')}</Button>
+                    </div>
+                  </>}
+                  {results[broadcast.id] && <div className="broadcasts-results" aria-label={t('Results', 'النتائج')}>
+                    {Object.keys(results[broadcast.id] ?? {}).length === 0 ? <span className="broadcasts-quiet">{t('No results yet.', 'لا نتائج بعد.')}</span>
+                      : Object.entries(results[broadcast.id] ?? {}).map(([status, value]) => (
+                        <StatusChip key={status} tone={RESULT[status]?.[2] ?? 'quiet'}><bdi>{count(value, ar)}</bdi> {ar ? RESULT[status]?.[1] ?? status : RESULT[status]?.[0] ?? status}</StatusChip>))}
+                  </div>}
+                </div>}
+              </li>
+            ))}</ul>}
+      </section>
       {!capability.walletMetaBillingEnabled && <BroadcastSpendCard ar={ar} lines={lines} />}
-    </section>
+    </div>
   );
 }
 
-/** One choice (radio group), or several (toggle buttons) when `multiple`. */
-function Choice({ label, children, multiple = false }: { label: string; children: ReactNode; multiple?: boolean }) {
-  return <fieldset><legend className="mb-2 text-base font-bold" style={{ color: lineColors.earth }}>{label}</legend><div className="flex flex-wrap gap-2" role={multiple ? 'group' : 'radiogroup'} aria-label={label}>{children}</div></fieldset>;
+/** A form part with its label above, for controls that are not a single box (P7.1). */
+function Group({ label, children }: { label: string; children: ReactNode }) {
+  return <fieldset className="broadcasts-group"><legend className="broadcasts-group__label">{label}</legend>{children}</fieldset>;
 }
 
-function ChoiceButton({ selected, onClick, children, multiple = false }: { selected: boolean; onClick: () => void; children: ReactNode; multiple?: boolean }) {
-  return <button type="button" {...(multiple ? { 'aria-pressed': selected } : { role: 'radio', 'aria-checked': selected })} onClick={onClick} className="min-h-11 max-w-full rounded-xl border px-4 py-2 text-start text-base font-bold" style={{ background: selected ? lineColors.sand : lineColors.white, color: lineColors.earth, borderColor: selected ? lineColors.copper : lineColors.border }}>{children}</button>;
+function MetaLink({ href, ar, children }: { href: string; ar: boolean; children: ReactNode }) {
+  return <a href={href} target="_blank" rel="noopener noreferrer" className={standardLinkClassName(undefined, true)}>
+    <ExternalLink size={20} aria-hidden="true" />{children}<span className="sr-only">{ar ? '(تفتح ميتا في نافذة جديدة)' : '(opens Meta in a new tab)'}</span>
+  </a>;
+}
+
+/**
+ * The line's templates as cards: name, language, category and the start of the text. Only approved ones can be
+ * picked; the others stay listed, greyed, with Meta's state as the reason (P1.5). More than 7 get a search (P4.2).
+ */
+export function TemplatePicker({ ar, loaded, templates, chosen, onChoose }: {
+  ar: boolean; loaded: boolean; templates: CloudTemplate[]; chosen: CloudTemplate | undefined; onChoose: (template: CloudTemplate) => void;
+}) {
+  const t = (en: string, arText: string) => ar ? arText : en;
+  const [search, setSearch] = useState('');
+  const label = t('Approved template', 'القالب المعتمد');
+  // Approved first, then the others, each by name.
+  const sorted = useMemo(() => [...templates].sort((a, b) => Number(b.status === 'APPROVED') - Number(a.status === 'APPROVED') || a.name.localeCompare(b.name)), [templates]);
+  const words = search.trim().toLowerCase();
+  const shown = words ? sorted.filter((template) => `${template.name} ${templateBody(template).text}`.toLowerCase().includes(words)) : sorted;
+  const approved = templates.filter((template) => template.status === 'APPROVED').length;
+  const others = templates.length - approved;
+
+  if (!loaded) return <Group label={label}><LoadingShapes variant="cards" rows={1} delay={0} label={t('Loading templates', 'جارٍ تحميل القوالب')} /></Group>;
+  if (approved === 0) {
+    return <Group label={label}>
+      <EmptyLine message={others > 0
+        ? t(`No approved template on this line yet (${count(others, false)} waiting or rejected at Meta).`, `لا يوجد قالب معتمد على هذا الخط بعد (${count(others, true)} بانتظار ميتا أو مرفوضة).`)
+        : t('No approved template on this line yet.', 'لا يوجد قالب معتمد على هذا الخط بعد.')}
+      action={{ label: t('Open templates', 'فتح القوالب'), onClick: openTemplatesTab }} />
+    </Group>;
+  }
+  return <Group label={label}>
+    {templates.length >= SEARCH_FROM && <div className="broadcasts-templates__search">
+      <TextField type="search" label={t('Search templates', 'البحث في القوالب')} hideLabel placeholder={t('Template name or words in it', 'اسم القالب أو كلمات منه')} value={search} onChange={setSearch} />
+    </div>}
+    {others > 0 && <p className="broadcasts-quiet mb-2">{t(`Only approved templates can be sent. ${count(others, false)} more are shown greyed with Meta's reason.`, `يُرسل القالب المعتمد وحده. ${count(others, true)} أخرى ظاهرة باهتة مع سبب ميتا.`)}</p>}
+    {shown.length === 0 ? <EmptyLine message={t('No template matches this search.', 'لا يوجد قالب يطابق البحث.')} action={{ label: t('Clear search', 'مسح البحث'), onClick: () => setSearch('') }} />
+      : <div className="broadcasts-templates" role="radiogroup" aria-label={label}>{shown.map((template) => {
+        const ok = template.status === 'APPROVED';
+        const category = CATEGORY[template.category?.toUpperCase()];
+        const state = NOT_READY[template.status] ?? [template.status, template.status];
+        const preview = templateBody(template).text;
+        return <button key={template.template_id} type="button" role="radio" aria-checked={chosen?.template_id === template.template_id} disabled={!ok}
+          className="broadcasts-template" onClick={() => onChoose(template)}>
+          <span className="broadcasts-template__top">
+            <bdi dir="ltr" className="broadcasts-template__name" title={template.name}>{template.name}</bdi>
+            <StatusChip tone="quiet">{languageName(template.language, ar)}</StatusChip>
+            {category && <StatusChip tone="sand">{ar ? category[1] : category[0]}</StatusChip>}
+            {!ok && <StatusChip tone={template.status === 'REJECTED' ? 'danger' : 'quiet'}>{ar ? state[1] : state[0]}</StatusChip>}
+          </span>
+          <span className="broadcasts-template__preview" dir="auto">{preview || t('No text: media or buttons only.', 'بلا نص: وسائط أو أزرار فقط.')}</span>
+        </button>;
+      })}</div>}
+  </Group>;
 }

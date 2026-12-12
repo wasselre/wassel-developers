@@ -61,7 +61,13 @@ const loadReadiness = async (): Promise<Readiness> => {
 const tables: Record<string, Row[]> = {
   app_whatsapp_cloud_lines: [{ session_name: 'official_sales', waba_id: WABA, verified_name: 'Sample Homes' }],
   app_whatsapp_tags: [{ id: id(501), key: 'wants_visit', label_ar: 'يريد زيارة', label_en: 'Wants a visit', color: '#6B4226', version: 1 }],
-  app_whatsapp_templates: [{ template_id: '900000000000001', waba_id: WABA, name: 'open_house_invite', language: 'ar', category: 'MARKETING', status: 'APPROVED', components: [{ type: 'BODY', text: 'يسعدنا دعوتك لزيارة المعرض هذا الأسبوع.' }] }],
+  // Approved templates can be picked; the waiting and rejected ones show greyed with Meta's state.
+  app_whatsapp_templates: [
+    { template_id: '900000000000001', waba_id: WABA, name: 'open_house_invite', language: 'ar', category: 'MARKETING', status: 'APPROVED', components: [{ type: 'BODY', text: 'يسعدنا دعوتك لزيارة المعرض هذا الأسبوع.' }] },
+    { template_id: '900000000000002', waba_id: WABA, name: 'visit_reminder', language: 'en_US', category: 'UTILITY', status: 'APPROVED', components: [{ type: 'BODY', text: 'Hello {{1}}, this is a reminder of your visit to the show villa tomorrow at {{2}}. Reply here to change the time.' }] },
+    { template_id: '900000000000003', waba_id: WABA, name: 'new_phase_offer', language: 'ar', category: 'MARKETING', status: 'PENDING', components: [{ type: 'BODY', text: 'أطلقنا المرحلة الجديدة بأسعار الإطلاق لفترة محدودة.' }] },
+    { template_id: '900000000000004', waba_id: WABA, name: 'weekend_discount', language: 'en', category: 'MARKETING', status: 'REJECTED', components: [{ type: 'BODY', text: 'Big weekend discount on every unit.' }] },
+  ],
   app_whatsapp_broadcast_recipients: [...Array(190).fill({ status: 'delivered' }), ...Array(2).fill({ status: 'failed' })],
   app_whatsapp_broadcasts: [{ id: id(701), name: 'دعوة المعرض', session_name: 'official_sales', template_name: 'open_house_invite', template_language: 'ar', params: [], audience: { include_tags: [id(501)], exclude_tags: [], wrote_within_days: null }, status: 'done', total: 212, scheduled_at: new Date(Date.now() - 86_400_000 * 3).toISOString(), version: 2, created_at: new Date().toISOString() }],
 };

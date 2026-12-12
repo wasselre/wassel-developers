@@ -19,12 +19,15 @@ describe('broadcast spend card (route 3)', () => {
     await act(async () => { renderer = create(<BroadcastSpendCard ar={false} lines={lines} load={load} now={new Date('2026-11-16T09:00:00Z')} />); await Promise.resolve(); });
     const words = text(renderer!.root);
     expect(load).toHaveBeenCalledWith('2026-11-01');
-    expect(words).toContain('Paid messages at Meta in November');
-    expect(words).toContain('Marketing: 120');
-    expect(words).toContain('Utility 30 · Authentication 0 · All paid 150');
-    expect(words).toContain('Customer replies and other free messages (not charged): 400');
+    expect(words).toContain('Paid messages at Meta · November');
+    // P13.S3 key-figure boxes, one per count, with the period in the title and where the cost is.
+    const boxes = renderer!.root.findAll((node) => typeof node.type === 'string' && String(node.props.className ?? '').split(' ').includes('standard-key-figure'));
+    expect(boxes.map((box) => text(box))).toEqual([
+      'Marketing120Broadcasts, offers', 'Utility30Reminders', 'Authentication0Sign-in codes', 'All paid150Cost at Meta',
+    ]);
+    expect(words).toContain('Free, not charged (customer replies and service messages): 400');
     expect(words).not.toContain('Not yet priced');
-    expect(words).toContain('Wassel holds no amount and charges nothing for broadcasts.');
+    expect(words).not.toMatch(/SAR|ريال/);
     const link = renderer!.root.findByType('a');
     expect(link.props).toMatchObject({ href: 'https://business.facebook.com/billing_hub/payment_settings/?asset_id=1444133197851144', target: '_blank', rel: 'noopener noreferrer' });
   });

@@ -6,15 +6,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const f = vi.hoisted(() => ({
   language: 'en',
   confirm: [] as Array<{ open: boolean; title: string; consequence: string; actionLabel: string; onConfirm: () => unknown; onClose: () => void }>,
-  deleteTag: vi.fn(), deleteTemplate: vi.fn(), loadTags: vi.fn(), loadTemplates: vi.fn(), loadOfficialLines: vi.fn(),
+  deleteTag: vi.fn(), deleteTemplate: vi.fn(), loadTags: vi.fn(), loadTemplates: vi.fn(), loadOfficialLines: vi.fn(), loadChatTags: vi.fn(), navigate: vi.fn(),
 }));
 vi.mock('@/stores/appStore', () => ({ useAppStore: (selector: (state: { language: string }) => unknown) => selector({ language: f.language }) }));
 vi.mock('@/lib/access/useAccess', () => ({ useHas: () => true }));
+vi.mock('react-router-dom', () => ({ useNavigate: () => f.navigate }));
+// The view sheet: its title and buttons, drawn in place (the real one portals out of the test renderer).
+vi.mock('@/components/ui/standard/Overlay', () => ({
+  Overlay: (props: { open: boolean; title: string; children: unknown; primary?: { label: string; onClick: () => void; disabledReason?: string } }) => props.open
+    ? <div data-testid="sheet" title={props.title}>{props.children as never}{props.primary && <button type="button" data-reason={props.primary.disabledReason} onClick={props.primary.onClick}>{props.primary.label}</button>}</div>
+    : null,
+}));
 vi.mock('@/lib/whatsappCloud/client', () => ({ cloudCapability: () => ({ templateManagementEnabled: true, templateSendingEnabled: true }) }));
 vi.mock('@/lib/whatsappCloud/data', () => ({
-  loadTags: f.loadTags, saveTag: vi.fn(), deleteTag: f.deleteTag,
+  loadTags: f.loadTags, loadChatTags: f.loadChatTags, saveTag: vi.fn(), deleteTag: f.deleteTag,
   loadTemplates: f.loadTemplates, loadOfficialLines: f.loadOfficialLines, createTemplate: vi.fn(), refreshTemplates: vi.fn(), deleteTemplate: f.deleteTemplate,
-  templateBody: () => ({ text: 'Hello' }),
+  templateBody: (tpl: { components: Array<{ type: string; text: string }> }) => ({ text: tpl.components.find((c) => c.type === 'BODY')?.text ?? '', params: 0 }),
 }));
 vi.mock('@/components/ui/standard/ConfirmAction', () => ({
   ConfirmAction: (props: (typeof f.confirm)[number]) => { f.confirm.push(props); return props.open ? <div data-testid="confirm">{props.title}</div> : null; },
@@ -26,10 +33,12 @@ vi.mock('@/components/ui/standard/SearchPicker', () => ({
 
 import { UserFacingError } from '@/components/ui/standard/UserFacingError';
 import TagsPanel from './TagsPanel';
-import TemplatesPanel from './TemplatesPanel';
+import TemplatesPanel, { figureOf, languageName, statusTone, templateParts } from './TemplatesPanel';
+import { tagCounts } from './TagsPanel';
 
 const tag = { id: 't1', key: 'hot', label_ar: 'ساخن', label_en: 'Hot', color: 'tag-colour', version: 1 };
-const template = { template_id: 'x1', name: 'launch', language: 'ar', category: 'MARKETING', status: 'APPROVED', rejected_reason: null };
+const template = { template_id: 'x1', waba_id: '1444133197851144', name: 'launch', language: 'ar', category: 'MARKETING', status: 'APPROVED', rejected_reason: null, quality_score: null,
+  synced_at: '2026-12-12T10:00:00Z', components: [{ type: 'HEADER', format: 'TEXT', text: 'News' }, { type: 'BODY', text: 'Hello {{1}}' }, { type: 'BUTTONS', buttons: [{ type: 'QUICK_REPLY', text: 'Stop' }] }] };
 let renderer: ReactTestRenderer | null = null;
 const mount = async (node: JSX.Element) => {
   await act(async () => { renderer = create(node); await Promise.resolve(); await Promise.resolve(); });
@@ -38,6 +47,7 @@ const mount = async (node: JSX.Element) => {
 const lastConfirm = () => f.confirm[f.confirm.length - 1]!;
 const text = (node: import('react-test-renderer').ReactTestInstance): string => node.children.map((child) => typeof child === 'string' ? child : text(child)).join('');
 const deleteButton = (view: ReactTestRenderer) => view.root.find((node) => node.type === 'button' && node.props['aria-label'] === 'Delete');
+const button = (view: ReactTestRenderer, words: string) => view.root.find((node) => node.type === 'button' && (text(node).includes(words) || String(node.props['aria-label'] ?? '').includes(words)));
 
 // The ⓘ beside a card's title reads the screen width; here the screen is a computer.
 vi.stubGlobal('window', { ...globalThis, matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) });
@@ -47,6 +57,8 @@ beforeEach(() => {
   f.loadTags.mockReset().mockResolvedValue([tag]);
   f.loadTemplates.mockReset().mockResolvedValue([template]);
   f.loadOfficialLines.mockReset().mockResolvedValue([{ session_name: 'app_a', waba_id: '1444133197851144', verified_name: 'Example' }]);
+  f.loadChatTags.mockReset().mockResolvedValue(new Map([['c1', ['t1']], ['c2', ['t1']]]));
+  f.navigate.mockReset();
   f.deleteTag.mockReset().mockResolvedValue(undefined);
   f.deleteTemplate.mockReset().mockResolvedValue(undefined);
 });
@@ -67,6 +79,7 @@ describe('WhatsApp settings panels', () => {
   it('asks before deleting a tag, names the consequence, and deletes only on confirm', async () => {
     const view = await mount(<TagsPanel />);
     expect(lastConfirm().open).toBe(false);
+    await act(async () => { button(view, 'Edit Hot').props.onClick(); });
     await act(async () => { deleteButton(view).props.onClick(); });
     expect(lastConfirm()).toMatchObject({ open: true, title: 'Delete the tag "Hot"?', actionLabel: 'Delete tag' });
     expect(lastConfirm().consequence).toMatch(/every conversation/);
@@ -78,6 +91,7 @@ describe('WhatsApp settings panels', () => {
   it('lets a failed tag delete reach the confirmation instead of closing it', async () => {
     f.deleteTag.mockRejectedValueOnce(new Error('offline'));
     const view = await mount(<TagsPanel />);
+    await act(async () => { button(view, 'Edit Hot').props.onClick(); });
     await act(async () => { deleteButton(view).props.onClick(); });
     // The server's own reason reaches the confirmation as a UserFacingError, so it is shown, not replaced.
     const failure = await Promise.resolve(lastConfirm().onConfirm()).catch((err: unknown) => err);
@@ -131,7 +145,40 @@ describe('WhatsApp settings panels', () => {
   it('renders Arabic labels in the confirmation', async () => {
     f.language = 'ar';
     const view = await mount(<TagsPanel />);
+    await act(async () => { button(view, 'تعديل ساخن').props.onClick(); });
     await act(async () => { view.root.find((node) => node.type === 'button' && node.props['aria-label'] === 'حذف').props.onClick(); });
     expect(lastConfirm()).toMatchObject({ title: 'حذف الوسم «ساخن»؟', actionLabel: 'حذف الوسم' });
+  });
+  it('words Meta codes and colours each status by the standard pairs', () => {
+    expect(languageName('en_US', false)).toBe('English (US)');
+    expect(languageName('ar', true)).toBe('العربية');
+    expect([statusTone('APPROVED'), statusTone('REJECTED'), statusTone('PENDING'), statusTone('PAUSED')]).toEqual(['success', 'danger', 'sand', 'quiet']);
+    expect([figureOf('APPROVED'), figureOf('IN_APPEAL'), figureOf('DISABLED')]).toEqual(['approved', 'review', 'stopped']);
+    expect(templateParts(template)).toEqual({ header: 'News', body: 'Hello {{1}}', footer: '', buttons: ['Stop'], media: null });
+    expect(tagCounts(new Map([['a', ['x', 'y']], ['b', ['x']]]))).toEqual(new Map([['x', 2], ['y', 1]]));
+  });
+
+  it('filters the list by the status boxes and opens a template as the customer sees it', async () => {
+    f.loadTemplates.mockResolvedValue([template, { ...template, template_id: 'x2', name: 'draft_one', status: 'REJECTED', rejected_reason: 'INVALID_FORMAT' }]);
+    const view = await mount(<TemplatesPanel />);
+    const names = () => view.root.findAll((node) => node.type === 'bdi' && node.props.dir === 'ltr').map(text);
+    expect(names()).toEqual(expect.arrayContaining(['launch', 'draft_one']));
+    await act(async () => { button(view, 'Rejected or stopped').props.onClick(); });
+    expect(names()).toContain('draft_one');
+    expect(names()).not.toContain('launch');
+    await act(async () => { button(view, 'Rejected or stopped').props.onClick(); });
+    expect(names()).toContain('launch');
+    await act(async () => { view.root.findAll((node) => node.type === 'button' && node.props['aria-label'] === 'Open launch')[0]!.props.onClick(); });
+    const sheet = view.root.find((node) => node.props['data-testid'] === 'sheet');
+    expect(sheet.props.title).toBe('launch');
+    expect(text(sheet)).toContain('News');
+    expect(text(sheet)).toContain('Stop');
+    await act(async () => { button(view, 'Use in a broadcast').props.onClick(); });
+    expect(f.navigate).toHaveBeenCalledWith('/settings/whatsapp?tab=broadcasts');
+  });
+
+  it('shows each tag with how many conversations carry it', async () => {
+    const view = await mount(<TagsPanel />);
+    expect(button(view, 'Edit Hot').props['aria-label']).toBe('Edit Hot, on 2 conversations');
   });
 });

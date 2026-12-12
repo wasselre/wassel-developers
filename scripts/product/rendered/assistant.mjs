@@ -321,7 +321,7 @@ async function checkTestNumbers(page, origin, width) {
   await open(page, origin, width);
   const when = page.locator('#wa-when');
   if (await when.locator('textarea').count()) throw new Error(`${label}: the test numbers are still a free-text box`);
-  if (!await when.locator('.wa-phones .wa-word').filter({ hasText: '050 000 0001' }).count()) throw new Error(`${label}: the saved test number is not a chip`);
+  if (!await when.locator('.wa-phones .wa-word').filter({ hasText: '+966 50 000 0001' }).count()) throw new Error(`${label}: the saved test number is not a chip`);
   const box = when.getByRole('textbox', { name: 'رقم جديد' });
   const add = box.locator('xpath=ancestor::form[1]').getByRole('button', { name: 'إضافة' });
   await box.fill('050123');
@@ -329,12 +329,12 @@ async function checkTestNumbers(page, origin, width) {
   if (!await when.getByText('الرقم غير مكتمل').count()) throw new Error(`${label}: an incomplete number is accepted`);
   await box.fill('0501234567');
   await add.click();
-  await when.locator('.wa-phones .wa-word').filter({ hasText: '050 123 4567' }).waitFor({ state: 'visible' });
+  await when.locator('.wa-phones .wa-word').filter({ hasText: '+966 50 123 4567' }).waitFor({ state: 'visible' });
   await box.fill('0501234567');
   await add.click();
   if (!await when.getByText('هذا الرقم موجود في القائمة').count()) throw new Error(`${label}: a repeated number is accepted`);
   await when.getByRole('button', { name: 'إزالة +966501234567' }).click();
-  if (await when.locator('.wa-phones .wa-word').filter({ hasText: '050 123 4567' }).count()) throw new Error(`${label}: a number cannot be removed`);
+  if (await when.locator('.wa-phones .wa-word').filter({ hasText: '+966 50 123 4567' }).count()) throw new Error(`${label}: a number cannot be removed`);
   console.log(`ok ${label}: ${await checkBasics(page, label, width, 1)}`);
   await tryText(page, 'كم السعر؟');
   await page.locator('#wa-try').getByRole('button', { name: /^(إرسال|Send)$/ }).click();

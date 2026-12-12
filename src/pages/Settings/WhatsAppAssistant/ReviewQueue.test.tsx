@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { ReviewQueue, reviewGroup, whenWords } from './ReviewQueue';
-import { TestNumbers } from './parts';
+import { TestNumbers, testPhoneLabel } from './parts';
 
 vi.mock('@/stores/appStore', () => ({
   useAppStore: (selector: (state: { language: string }) => unknown) => selector({ language: 'ar' }),
@@ -56,12 +56,21 @@ describe('ReviewQueue', () => {
 describe('TestNumbers', () => {
   it('shows each number as a chip with its remove button, and no free-text box', () => {
     const html = renderToStaticMarkup(<TestNumbers t={t} phones={['+966500000001', '+962700000000']} disabled={false} onChange={() => undefined} />);
-    expect(html).toContain('050 000 0001');
+    expect(html).toContain('+966 50 000 0001');
+    expect(html).toContain('+962 70 000 0000');
     expect(html).toContain('إزالة +962700000000');
     expect(html).not.toContain('<textarea');
     expect(html).toContain('type="tel"');
   });
   it('says when there is no number yet', () => {
     expect(renderToStaticMarkup(<TestNumbers t={t} phones={[]} disabled={false} onChange={() => undefined} />)).toContain('لا يوجد رقم تجربة بعد');
+  });
+});
+
+describe('testPhoneLabel', () => {
+  it('writes every country the same way: international, grouped from the end', () => {
+    expect(testPhoneLabel('+966551112222')).toBe('+966 55 111 2222');
+    expect(testPhoneLabel('+962700000000')).toBe('+962 70 000 0000');
+    expect(testPhoneLabel('+97150123456')).toBe('+971 5012 3456');
   });
 });

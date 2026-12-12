@@ -2,8 +2,7 @@
 import { useState, type ReactNode } from 'react';
 import { Button, IconButton } from '@/components/ui/standard/Button';
 import { PhoneField, TextField, phoneIsComplete } from '@/components/ui/standard/Field';
-import { phone as formatPhone } from '@/components/ui/standard/format';
-import { normalizePhone } from '@/lib/phone';
+import { normalizePhone, splitPhone } from '@/lib/phone';
 import { icons } from '@/components/ui/standard/icons';
 import { HelpButton } from '@/components/ui/standard/HelpButton';
 import { cleanWords, MAX_RULE_WORDS, phraseOk } from '@/lib/whatsappAgent/rules';
@@ -67,6 +66,24 @@ export function WordList({ t, label, heading, words, locked = [], anywhere = fal
   </div>;
 }
 
+/**
+ * A test number the same way for every country (head review, 12 Dec 2026): international, the country code, then the
+ * number in groups from its end ("+966 50 000 0001", "+962 70 000 0000").
+ */
+export function testPhoneLabel(e164: string): string {
+  const { code, rest } = splitPhone(e164);
+  const digits = rest.replace(/\D/g, '');
+  if (!digits) return e164;
+  const groups: string[] = [];
+  let left = digits;
+  for (const size of [4, digits.length > 8 ? 3 : 4]) {
+    if (left.length <= size) break;
+    groups.unshift(left.slice(-size));
+    left = left.slice(0, -size);
+  }
+  return [code, left, ...groups].join(' ');
+}
+
 /** The server keeps at most this many test numbers, each "+" and 8 to 15 digits. */
 export const MAX_TEST_PHONES = 100;
 const E164 = /^\+[1-9]\d{7,14}$/;
@@ -93,7 +110,7 @@ export function TestNumbers({ t, phones, onChange, disabled, disabledReason }: {
   return <div className="wa-words wa-phones">
     {phones.length > 0
       ? <ul className="wa-words__chips" aria-label={t('Test numbers', 'أرقام التجربة')}>
-        {phones.map((n) => <li key={n} className="wa-word"><span className="wa-word__text" dir="ltr"><bdi>{formatPhone(n)}</bdi></span>
+        {phones.map((n) => <li key={n} className="wa-word"><span className="wa-word__text" dir="ltr"><bdi>{testPhoneLabel(n)}</bdi></span>
           <IconButton label={t(`Remove ${n}`, `إزالة ${n}`)} icon={icons.close({ size: 18 })} disabled={disabled} onClick={() => onChange(phones.filter((x) => x !== n))} /></li>)}
       </ul>
       : <p className="wa-problem">{t('No test number yet: in test mode the assistant answers nobody.', 'لا يوجد رقم تجربة بعد: في وضع التجربة لن يرد المساعد على أحد.')}</p>}

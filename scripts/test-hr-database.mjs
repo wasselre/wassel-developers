@@ -227,7 +227,14 @@ await check('H04 scenario 2: a line manager opens E-001 and sees no salary, bank
 
 // ---------------------------------------------------------------- scenario 3
 await check('H05 scenario 3: one day of annual leave from 21 days, approved then cancelled: 21, 20, 21, reversed once', async () => {
-  const start = day(today, 20);
+  // A working day about 20 days ahead, in this year: from 12 Dec 2026, day 20 fell in January, so the leave came
+  // off next year's balance while the check reads this year's, and it failed every late December. Fridays and
+  // Saturdays are skipped too.
+  let ahead = 20;
+  const sameYear = (n) => day(today, n).slice(0, 4) === String(today).slice(0, 4);
+  const working = (n) => ![5, 6].includes(new Date(`${day(today, n)}T12:00:00Z`).getUTCDay());
+  while (ahead > 1 && !(sameYear(ahead) && working(ahead))) ahead--;
+  const start = day(today, ahead);
   const bal0 = (await call(U.custodian, 'app_hr_person', E.e1)).balance;
   assert.equal(Number(bal0.balance), 21);
   const r = await call(U.custodian, 'app_hr_leave_action', 'request', { employee_id: E.e1, type: 'annual', starts_on: start, ends_on: start, request_key: 'req-leave-0001' });

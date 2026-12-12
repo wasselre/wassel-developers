@@ -1,6 +1,6 @@
 /** Small follow-ups from the 11 Dec live test on the Wassel line. */
 import { describe, expect, it } from 'vitest';
-import { askedQuestions, planAgentTurn } from './brain';
+import { askedQuestions, planAgentTurn, sendingNotSent } from './brain';
 import { contextFromSnapshot } from './runtime';
 import { planFileChoices } from '../../../src/pages/ProjectsInventory/reader/TypePlansPanel';
 
@@ -39,5 +39,16 @@ describe('planFileChoices', () => {
         const entry = (id: string, link: string, mime: string) => ({ link_id: link, file: { id, mime_type: mime, title: id }, role: 'x', origins: [], removable: false }) as never;
         const out = planFileChoices([entry('a', 'l1', 'image/png'), entry('a', 'l2', 'image/png'), entry('b', 'l3', 'application/pdf'), entry('c', 'l4', 'video/mp4')]);
         expect(out.map((f: { file: { id: string } }) => f.file.id)).toEqual(['a', 'b']);
+    });
+});
+
+describe('sendingNotSent: a staged file is on its way, not delivered (live test, 12 Dec 9:08)', () => {
+    it('turns the past-tense send claim into "sending now" and changes nothing else', () => {
+        expect(sendingNotSent('أرسلت لك مخطط الشقة U-0214، وهو نفس التوزيع؟')).toBe('أرسل لك مخطط الشقة U-0214، وهو نفس التوزيع؟');
+        expect(sendingNotSent('أرسلتها لك الحين')).toBe('أرسلها لك الحين');
+        expect(sendingNotSent('تم الإرسال.')).toBe('جاري الإرسال.');
+        expect(sendingNotSent("I've sent you the plan.")).toBe("I'm sending you the plan.");
+        expect(sendingNotSent('The brochure has been sent.')).toBe('The brochure is on its way.');
+        expect(sendingNotSent('جهّزت لك المخطط.')).toBe('جهّزت لك المخطط.');
     });
 });

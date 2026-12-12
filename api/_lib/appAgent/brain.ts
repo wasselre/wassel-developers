@@ -111,6 +111,22 @@ export function askedQuestions(asked: readonly string[], alreadyListed: readonly
     return out.slice(0, 10).reverse();
 }
 
+const SEND_CLAIM = 'No provider delivery receipt exists for this turn';
+const STAGED_SENDS = new Set(['project', 'unit_plan', 'project_photos', 'brochure']);
+/**
+ * A file this turn staged is on its way, not delivered (live test, 12 Dec: «أرسلت لك المخطط» twice, so the turn
+ * fell back to the hand-over line and the plan was never sent). Past tense becomes "sending now"; nothing else changes.
+ */
+export function sendingNotSent(reply: string): string {
+    return reply
+        .replace(/تم الإرسال/g, 'جاري الإرسال')
+        .replace(/أرسلت(?:ها)? لك/g, m => m.replace('أرسلت', 'أرسل'))
+        .replace(/(^|[^\p{L}])أرسلت(?=[^\p{L}]|$)/gu, '$1أرسل')
+        .replace(/(^|[^\p{L}])ارسلنا(?=[^\p{L}]|$)/gu, '$1نرسل')
+        .replace(/\bI(?:'ve| have)? sent\b/gi, "I'm sending")
+        .replace(/\b(?:has|have) been sent\b/gi, 'is on its way');
+}
+
 /** The problems code can fix without changing a fact: the question count and the line count. */
 const STYLE_ONLY = /^(One question only|too many questions: |too many lines: )/;
 /**
@@ -361,8 +377,10 @@ export async function planAgentTurn(ctx: AgentContext, generate: Generate, limit
                 return finish(reply);
             if (rewritten) {
                 // Only style left after the rewrite: trim in code and check again, rather than lose the reply.
-                if (problems.every(p => STYLE_ONLY.test(p))) {
-                    const trimmed = trimStyle(reply);
+                // A "sent" claim about a file this turn staged is wording too: it becomes "sending now".
+                const staged = tools.actions.some(a => STAGED_SENDS.has(a.kind));
+                if (problems.every(p => STYLE_ONLY.test(p) || (staged && p === SEND_CLAIM))) {
+                    const trimmed = trimStyle(staged ? sendingNotSent(reply) : reply);
                     const left = trimmed ? checkAgentReply(trimmed, tools, turn, settings) : ['empty message'];
                     if (!left.length)
                         return finish(trimmed);
@@ -373,9 +391,9 @@ export async function planAgentTurn(ctx: AgentContext, generate: Generate, limit
             rewritten = true;
             // The replay of 100 real clients (9 Dec): 22 good replies were lost because the rewrite still
             // asked two questions. Say exactly what one question means.
-            const how = problems.includes('One question only')
+            const how = (problems.includes('One question only')
                 ? ' The whole reply may contain exactly one question mark (؟ or ?): keep the single most useful question at the end and turn any other question into a plain statement.'
-                : '';
+                : '') + (problems.includes(SEND_CLAIM) ? ' A file you staged is being sent now, not delivered: say «أرسل لك الحين» or «جهّزت لك», never «أرسلت».' : '');
             messages.push({ role: 'user', content: 'Rewrite only the final reply. Do not call further tools. Correct these issues: ' + problems.join('; ') + '.' + how });
         }
     }

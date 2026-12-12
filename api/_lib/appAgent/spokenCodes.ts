@@ -16,7 +16,8 @@ const DIGITS: Record<string, string> = {
     'سبعه': '7', 'سبعة': '7', 'سبع': '7', 'ثمانيه': '8', 'ثمانية': '8', 'ثمان': '8', 'تسعه': '9', 'تسعة': '9', 'تسع': '9',
 };
 const toWestern = (s: string) => s.replace(/[٠-٩]/g, d => String(d.charCodeAt(0) - 0x0660)).replace(/[۰-۹]/g, d => String(d.charCodeAt(0) - 0x06F0));
-const digitOf = (w: string): string | null => /^\d$/.test(w) ? w : DIGITS[w] ?? null;
+// A digit word may carry the Arabic «و» (and): «وأربعة».
+const digitOf = (w: string): string | null => /^\d$/.test(w) ? w : DIGITS[w] ?? (w.startsWith('و') ? DIGITS[w.slice(1)] ?? null : null);
 
 export function writeSpokenUnitCodes(text: string): string {
     const tokens = toWestern(text).split(/(\s+|[-،,.؟?!])/);
@@ -31,7 +32,9 @@ export function writeSpokenUnitCodes(text: string): string {
                 const t = tokens[j]!;
                 if (/^\s+$|^-$/.test(t) || t === '') { j++; continue; }
                 // Digits said one at a time: "2 1 4" or «اثنين واحد أربعة», never a whole number like 12.
-                const d = digitOf(t);
+                // A unit number said as one 4-digit number right after «يو» / U («يو ٠٢١٧») is a code too (U only:
+                // «تي 1500 متر» stays as it is).
+                const d = digitOf(t) ?? (digits.length === 0 && letter === 'U' && /^\d{4}$/.test(t) ? t : null);
                 if (d === null) break;
                 digits.push(d); end = j; j++;
             }

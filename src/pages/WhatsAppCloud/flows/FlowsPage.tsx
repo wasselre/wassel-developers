@@ -1,6 +1,11 @@
 // Sales → Flows: automated conversations on official WhatsApp lines, like ManyChat's. A flow is
 // drawn on a canvas, checked, and switched on; each customer then walks it one reply at a
 // time (docs/whatsapp/official-platform.md, step 6).
+//
+// The list (owner rules 16 and P13, 12 Dec 2026): each flow is one compact card, two to a row on a computer:
+// its name and status, what starts it in plain words, where it runs and how many steps, the last 30 days' runs,
+// a switch to turn it on or off, and one Edit button with the rest in one actions menu. Drafts made with
+// «New flow» and never filled in are grouped on one compact card under the flows, so they never pass for flows.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, Pause, Play, Plus, Save, Trash2, Workflow } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
@@ -13,18 +18,41 @@ import {
 import { addNode, emptyGraph, removeNode, replaceNode, type Slot } from '@/lib/whatsappFlows/edit';
 import { checkFlow, checkTriggers, type FlowProblem } from '@/lib/whatsappFlows/validate';
 import type { FlowNode, FlowNodeType } from '@/lib/whatsappFlows/types';
-import { Button, Empty, Field, Panel, inputClass } from '@/pages/Settings/Workspaces/ui';
+import { Button, Field, Panel, inputClass } from '@/pages/Settings/Workspaces/ui';
+import { ActionsMenu, type ActionsMenuItem } from '@/components/ui/standard/ActionsMenu';
+import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
+import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
+import { EmptyLine } from '@/components/ui/standard/EmptyLine';
+import { Switch } from '@/components/ui/standard/Field';
+import { Button as StandardButton } from '@/components/ui/standard/Button';
+import { Num } from '@/components/ui/standard/Num';
+import { formatFull } from '@/components/ui/standard/dates';
 import FlowCanvas from './FlowCanvas';
 import NodeEditor from './NodeEditor';
 import TriggersEditor from './TriggersEditor';
-import { nodeLabel, problemLabel, triggerLabel } from './labels';
+import { nodeLabel, problemLabel, triggerSentence } from './labels';
 import { count } from '../format';
 
-const STATUS: Record<CloudFlow['status'], [string, string, string]> = {
-  draft: ['Draft', 'مسودة', 'bg-stone-100 text-charcoal/70'],
-  active: ['On', 'يعمل', 'bg-green-100 text-green-800'],
-  paused: ['Paused', 'متوقف', 'bg-amber-100 text-amber-900'],
+const STATUS: Record<CloudFlow['status'], [string, string, StatusTone]> = {
+  draft: ['Draft', 'مسودة', 'quiet'],
+  active: ['On', 'يعمل', 'success'],
+  paused: ['Paused', 'متوقف', 'sand'],
 };
+
+const BORDER = 'rgba(107,66,38,0.24)';
+
+/** A draft made with «New flow» and never filled in: no steps, nothing that starts it, never switched on. */
+export function isEmptyDraft(flow: CloudFlow): boolean {
+  return flow.status === 'draft' && (flow.graph?.nodes?.length ?? 0) === 0 && (flow.triggers?.length ?? 0) === 0;
+}
+
+/** Why a flow cannot be switched on yet, counted from the same checks the builder runs; 0 means it can. */
+export function flowProblemCount(flow: CloudFlow): number {
+  const graph = flow.graph ?? emptyGraph();
+  return checkFlow(graph).errors.length + checkTriggers(flow.triggers ?? []).length;
+}
+
+const flowName = (flow: CloudFlow, ar: boolean) => (ar ? flow.name_ar || flow.name_en : flow.name_en || flow.name_ar);
 
 export default function FlowsPage() {
   const ar = useAppStore((s) => s.language === 'ar');
@@ -32,8 +60,11 @@ export default function FlowsPage() {
   const canManage = useHas('sales', 'automations.manage');
   const [flows, setFlows] = useState<CloudFlow[]>([]);
   const [stats, setStats] = useState<Record<string, FlowStats>>({});
+  const [lines, setLines] = useState<OfficialLine[]>([]);
   const [open, setOpen] = useState<CloudFlow | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<CloudFlow | null>(null);
 
   const reload = useCallback(async () => {
     try {
@@ -44,6 +75,10 @@ export default function FlowsPage() {
     }
   }, []);
   useEffect(() => { void reload(); }, [reload]);
+  useEffect(() => { void loadOfficialLines().then(setLines).catch((err: unknown) => console.error('[flows] lines:', err)); }, []);
+
+  const filled = useMemo(() => flows.filter((f) => !isEmptyDraft(f)), [flows]);
+  const empty = useMemo(() => flows.filter(isEmptyDraft), [flows]);
 
   if (open) return <FlowBuilder initial={open} ar={ar} canManage={canManage} onClose={() => { setOpen(null); void reload(); }} />;
 
@@ -56,45 +91,166 @@ export default function FlowsPage() {
     }
   };
 
+  /** On: publish the saved version (the server checks it again); off: pause, which stops the conversations in it. */
+  const toggle = async (flow: CloudFlow, on: boolean) => {
+    setBusy(flow.id); setError(null);
+    try {
+      const next = on ? await publishFlow(flow.id, flow.version) : await setFlowStatus(flow.id, 'paused');
+      setFlows((all) => all.map((f) => (f.id === flow.id ? { ...f, ...next } : f)));
+      setStats(await loadFlowStats());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const remove = async (flow: CloudFlow) => {
+    await deleteFlow(flow.id);
+    setFlows((all) => all.filter((f) => f.id !== flow.id));
+  };
+
+  const lineName = (session: string) => {
+    const line = lines.find((l) => l.session_name === session);
+    return line?.verified_name ?? line?.session_name ?? session;
+  };
+
+  const menuItems = (flow: CloudFlow): ActionsMenuItem[] => [{
+    key: 'delete',
+    label: t('Delete the flow', 'حذف المسار'),
+    onClick: () => setDeleting(flow),
+    disabledReason: flow.status === 'active' ? t('Switch it off first.', 'أوقفه أولاً.') : undefined,
+  }];
+
   return (
     <section className="max-w-6xl" dir={ar ? 'rtl' : 'ltr'} aria-label="WhatsApp flows">
       <Panel
         title={t('Flows', 'المسارات الآلية')} hintInHelp
         hint={t('Automatic replies on official lines: a welcome, a menu, questions, tags and a hand-over to a person. A person\'s message in a conversation stops its flow.',
           'ردود آلية على الخطوط الرسمية: ترحيب وقائمة وأسئلة ووسوم وتحويل لموظف. رسالة الموظف في المحادثة توقف مسارها.')}
-        actions={canManage ? <Button onClick={() => void create()}><Plus size={15} />{t('New flow', 'مسار جديد')}</Button> : undefined}
+        actions={canManage ? <Button onClick={() => void create()}><Plus size={15} aria-hidden="true" />{t('New flow', 'مسار جديد')}</Button> : undefined}
       >
         {!cloudCapability().flowsEnabled && (
-          <p role="status" className="mb-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{t('Flows are switched off in this deployment: they can be built and checked, and run once switched on.', 'المسارات متوقفة في هذا النشر: يمكن بناؤها وفحصها، وتعمل بعد التفعيل.')}</p>
+          <p role="status" className="mb-3 rounded-xl bg-(--standard-sand) px-3 py-2 text-sm text-(--standard-shade)">{t('Flows are switched off in this deployment: they can be built and checked, and run once switched on.', 'المسارات متوقفة في هذا النشر: يمكن بناؤها وفحصها، وتعمل بعد التفعيل.')}</p>
         )}
-        {error && <p role="alert" className="mb-3 rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
-        {flows.length === 0 ? <Empty>{t('No flows yet.', 'لا توجد مسارات بعد.')}</Empty> : (
-          <ul className="divide-y divide-sand/60">
-            {flows.map((flow) => {
-              const s = stats[flow.id];
-              const [en, arLabel, style] = STATUS[flow.status];
-              return (
-                <li key={flow.id} className="flex flex-wrap items-center gap-3 py-3">
-                  <Workflow size={18} className="text-charcoal/50" />
-                  <div className="min-w-0">
-                    <button type="button" className="font-semibold standard-link" onClick={() => setOpen(flow)}>{ar ? flow.name_ar || flow.name_en : flow.name_en || flow.name_ar}</button>
-                    <p className="text-xs text-charcoal/60">{flow.triggers.map((tr) => triggerLabel(tr.type, ar)).join(' · ') || t('No trigger', 'بلا محفّز')}</p>
-                  </div>
-                  <span className={`rounded-full px-2 py-0.5 text-xs ${style}`}>{ar ? arLabel : en}</span>
-                  {s && (
-                    <span className="text-xs text-charcoal/70">
-                      {t(`${count(s.started, false)} started · ${count(s.live, false)} now · ${count(s.done, false)} finished · ${count(s.handed_off, false)} to a person · ${count(s.failed, false)} failed (30 days)`,
-                        `${count(s.started, true)} بدأ · ${count(s.live, true)} الآن · ${count(s.done, true)} اكتمل · ${count(s.handed_off, true)} لموظف · ${count(s.failed, true)} تعثر (30 يوماً)`)}
-                    </span>
-                  )}
-                  <span className="ms-auto"><Button tone="secondary" onClick={() => setOpen(flow)}>{canManage ? t('Edit', 'تعديل') : t('View', 'عرض')}</Button></span>
-                </li>
-              );
-            })}
+        {error && <p role="alert" className="mb-3 rounded-xl bg-(--standard-danger-surface) px-3 py-2 text-sm text-(--standard-danger)">{error}</p>}
+
+        {filled.length === 0 ? (
+          <EmptyLine
+            message={t('No flows yet: a flow answers customers on its own.', 'لا توجد مسارات بعد: المسار يرد على العملاء تلقائياً.')}
+            action={canManage ? { label: t('New flow', 'مسار جديد'), onClick: () => void create() } : undefined}
+          />
+        ) : (
+          <ul className="grid gap-3 lg:grid-cols-2" aria-label={t('Flows', 'المسارات')}>
+            {filled.map((flow) => (
+              <FlowCard key={flow.id} flow={flow} stats={stats[flow.id]} ar={ar} canManage={canManage} busy={busy === flow.id}
+                lineNames={flow.sessions.map(lineName)}
+                onOpen={() => setOpen(flow)} onToggle={(on) => void toggle(flow, on)} menu={canManage ? menuItems(flow) : []} />
+            ))}
           </ul>
         )}
+
+        {empty.length > 0 && (
+          <section className="mt-4 rounded-2xl border p-3" style={{ borderColor: BORDER }} aria-labelledby="flows-empty-drafts">
+            <div className="flex flex-wrap items-baseline gap-x-2">
+              <h4 id="flows-empty-drafts" className="text-base font-bold text-(--standard-shade)">
+                {t('Empty drafts', 'مسودات فارغة')} <Num className="text-(--standard-earth)">({count(empty.length, ar)})</Num>
+              </h4>
+              <p className="text-sm text-(--standard-earth)">{t('Made with "New flow" and never filled in. They do nothing until opened and switched on.', 'أُنشئت بزر «مسار جديد» ولم تُملأ. لا تعمل حتى تُفتح وتُشغَّل.')}</p>
+            </div>
+            <ul className="mt-2 divide-y" style={{ borderColor: BORDER }}>
+              {empty.map((flow) => (
+                <li key={flow.id} className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-1 py-1.5">
+                  <span className="min-w-0 truncate font-bold text-(--standard-shade)">{flowName(flow, ar)}</span>
+                  <span className="text-sm text-(--standard-earth)">{t('Edited', 'عُدّل')} <Num>{formatFull(new Date(flow.updated_at), new Date(), ar ? 'ar' : 'en')}</Num></span>
+                  <span className="ms-auto flex items-center gap-2">
+                    <StandardButton tone="secondary" onClick={() => setOpen(flow)}>{canManage ? t('Fill it in', 'إكمالها') : t('View', 'عرض')}</StandardButton>
+                    {canManage && <ActionsMenu compact ariaLabel={t(`More actions for ${flowName(flow, ar)}`, `إجراءات أخرى لـ ${flowName(flow, ar)}`)} items={menuItems(flow)} />}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
       </Panel>
+
+      <ConfirmAction
+        open={!!deleting}
+        onClose={() => setDeleting(null)}
+        title={deleting ? t(`Delete «${flowName(deleting, ar)}»?`, `حذف «${flowName(deleting, ar)}»؟`) : ''}
+        consequence={t('The flow and all its steps are removed for good. Conversations it already had stay in the chats.', 'يُحذف المسار وكل خطواته نهائياً. المحادثات التي مرّ بها تبقى في الدردشات.')}
+        actionLabel={t('Delete the flow', 'حذف المسار')}
+        onConfirm={async () => { if (deleting) { await remove(deleting); setDeleting(null); } }}
+      />
     </section>
+  );
+}
+
+function FlowCard({ flow, stats, ar, canManage, busy, lineNames, onOpen, onToggle, menu }: {
+  flow: CloudFlow; stats: FlowStats | undefined; ar: boolean; canManage: boolean; busy: boolean; lineNames: string[];
+  onOpen: () => void; onToggle: (on: boolean) => void; menu: ActionsMenuItem[];
+}) {
+  const t = (enText: string, arText: string) => (ar ? arText : enText);
+  const [en, arLabel, tone] = STATUS[flow.status];
+  const on = flow.status === 'active';
+  const problems = useMemo(() => flowProblemCount(flow), [flow]);
+  const steps = flow.graph?.nodes?.length ?? 0;
+  const starts = (flow.triggers ?? []).map((tr) => triggerSentence(tr, ar)).filter(Boolean)
+    .map((s, i) => (i > 0 && !ar ? s.charAt(0).toLowerCase() + s.slice(1) : s));
+  const name = flowName(flow, ar);
+  const now = new Date();
+
+  const switchHint = on
+    ? t('New messages that match start it.', 'الرسائل الجديدة المطابقة تبدأه.')
+    : problems > 0
+      ? t(`Can't switch on yet: ${problems} thing${problems === 1 ? '' : 's'} to fix in the flow.`, `لا يمكن تشغيله بعد: ${problems} ${problems === 1 ? 'ملاحظة' : 'ملاحظات'} لإصلاحها في المسار.`)
+      : flow.status === 'paused'
+        ? t('Paused: it starts no new conversations.', 'متوقف: لا يبدأ محادثات جديدة.')
+        : t('Not switched on yet.', 'لم يُشغَّل بعد.');
+
+  return (
+    <li className="flex min-w-0 flex-col gap-2 rounded-2xl border bg-white p-4" style={{ borderColor: BORDER }}>
+      <div className="flex min-w-0 items-center gap-2">
+        <Workflow size={20} className="shrink-0 text-(--standard-copper)" aria-hidden="true" />
+        <h4 className="min-w-0 flex-1 truncate text-base font-bold text-(--standard-shade)" title={name}>{name}</h4>
+        <StatusChip tone={tone}>{ar ? arLabel : en}</StatusChip>
+      </div>
+
+      <dl className="grid gap-1 text-sm text-(--standard-earth)">
+        <div className="flex min-w-0 gap-1">
+          <dt className="shrink-0 font-bold">{t('Starts when:', 'يبدأ عند:')}</dt>
+          <dd className="min-w-0">{starts.length ? starts.join(t(' or ', ' أو ')) : t('Nothing chosen yet', 'لم يُختر شيء بعد')}</dd>
+        </div>
+        <div className="flex min-w-0 flex-wrap gap-x-3 gap-y-1">
+          <span><span className="font-bold">{t('Runs on:', 'يعمل على:')}</span> {lineNames.length ? lineNames.join(t(', ', '، ')) : t('every official line', 'كل الخطوط الرسمية')}</span>
+          <span><Num>{count(steps, ar)}</Num> {steps === 1 ? t('step', 'خطوة') : t('steps', 'خطوات')}</span>
+          {flow.published_at && on && <span>{t('On since', 'يعمل منذ')} <Num>{formatFull(new Date(flow.published_at), now, ar ? 'ar' : 'en')}</Num></span>}
+        </div>
+        <div className="min-w-0">
+          <span className="font-bold">{t('Last 30 days:', 'آخر 30 يوماً:')}</span>{' '}
+          {stats && stats.started > 0 ? (
+            <Num>{t(`${count(stats.started, false)} started · ${count(stats.live, false)} now · ${count(stats.done, false)} finished · ${count(stats.handed_off, false)} to a person · ${count(stats.failed, false)} failed`,
+              `${count(stats.started, true)} بدأ · ${count(stats.live, true)} الآن · ${count(stats.done, true)} اكتمل · ${count(stats.handed_off, true)} لموظف · ${count(stats.failed, true)} تعثّر`)}</Num>
+          ) : t('no runs', 'لم يعمل')}
+        </div>
+      </dl>
+
+      <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t pt-2" style={{ borderColor: 'rgba(107,66,38,0.10)' }}>
+        <div className="min-w-0 basis-full sm:basis-0 sm:flex-1">
+          <Switch
+            label={t('Answers customers', 'يرد على العملاء')}
+            description={busy ? t('Saving…', 'جارٍ الحفظ…') : switchHint}
+            checked={on}
+            disabled={!canManage || busy || (!on && problems > 0)}
+            onChange={onToggle}
+          />
+        </div>
+        <span className="ms-auto flex items-center gap-2">
+          <StandardButton tone="secondary" onClick={onOpen}>{canManage ? t('Edit', 'تعديل') : t('View', 'عرض')}</StandardButton>
+          {menu.length > 0 && <ActionsMenu compact ariaLabel={t(`More actions for ${name}`, `إجراءات أخرى لـ ${name}`)} items={menu} />}
+        </span>
+      </div>
+    </li>
   );
 }
 
@@ -108,6 +264,7 @@ export function FlowBuilder({ initial, ar, canManage, onClose }: { initial: Clou
   const [lines, setLines] = useState<OfficialLine[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [asking, setAsking] = useState<'delete' | 'leave' | null>(null);
 
   useEffect(() => {
     void loadTags().then(setTags).catch((err: unknown) => console.error('[flows] tags:', err));
@@ -162,30 +319,27 @@ export function FlowBuilder({ initial, ar, canManage, onClose }: { initial: Clou
     catch (err) { setMessage({ ok: false, text: err instanceof Error ? err.message : String(err) }); }
     finally { setBusy(false); }
   };
-  const remove = async () => {
-    if (!window.confirm(t('Delete this flow?', 'حذف هذا المسار؟'))) return;
-    try { await deleteFlow(flow.id); onClose(); } catch (err) { setMessage({ ok: false, text: err instanceof Error ? err.message : String(err) }); }
-  };
   const Back = ar ? ArrowRight : ArrowLeft;
   const shownProblems: FlowProblem[] = errors;
+  const [statusEn, statusAr, statusTone] = STATUS[flow.status];
 
   return (
     <section className="max-w-7xl space-y-4" dir={ar ? 'rtl' : 'ltr'} aria-label="Flow builder">
       <div className="flex flex-wrap items-center gap-2">
-        <Button tone="secondary" onClick={() => { if (!dirty || window.confirm(t('Leave without saving?', 'الخروج دون حفظ؟'))) onClose(); }}><Back size={15} />{t('Flows', 'المسارات')}</Button>
+        <Button tone="secondary" onClick={() => { if (dirty) setAsking('leave'); else onClose(); }}><Back size={15} aria-hidden="true" />{t('Flows', 'المسارات')}</Button>
         <input className={`${inputClass} max-w-56`} aria-label={t('Arabic name', 'الاسم بالعربية')} value={flow.name_ar} disabled={!canManage} onChange={(e) => edit({ name_ar: e.target.value })} />
         <input className={`${inputClass} max-w-56`} aria-label={t('English name', 'الاسم بالإنجليزية')} value={flow.name_en} disabled={!canManage} onChange={(e) => edit({ name_en: e.target.value })} />
-        <span className={`rounded-full px-2 py-0.5 text-xs ${STATUS[flow.status][2]}`}>{ar ? STATUS[flow.status][1] : STATUS[flow.status][0]}</span>
+        <StatusChip tone={statusTone}>{ar ? statusAr : statusEn}</StatusChip>
         {canManage && (
           <span className="ms-auto flex flex-wrap gap-2">
-            <Button tone="secondary" disabled={busy || !dirty} onClick={() => void save()}><Save size={15} />{t('Save', 'حفظ')}</Button>
-            <Button disabled={busy || errors.length > 0} onClick={() => void switchOn()}><Play size={15} />{flow.status === 'active' ? t('Save and update', 'حفظ وتحديث') : t('Switch on', 'تشغيل')}</Button>
-            {flow.status === 'active' && <Button tone="secondary" disabled={busy} onClick={() => void pause()}><Pause size={15} />{t('Pause', 'إيقاف')}</Button>}
-            {flow.status !== 'active' && <Button tone="danger" label={t('Delete', 'حذف')} onClick={() => void remove()}><Trash2 size={15} /></Button>}
+            <Button tone="secondary" disabled={busy || !dirty} onClick={() => void save()}><Save size={15} aria-hidden="true" />{t('Save', 'حفظ')}</Button>
+            <Button disabled={busy || errors.length > 0} onClick={() => void switchOn()}><Play size={15} aria-hidden="true" />{flow.status === 'active' ? t('Save and update', 'حفظ وتحديث') : t('Switch on', 'تشغيل')}</Button>
+            {flow.status === 'active' && <Button tone="secondary" disabled={busy} onClick={() => void pause()}><Pause size={15} aria-hidden="true" />{t('Pause', 'إيقاف')}</Button>}
+            {flow.status !== 'active' && <Button tone="secondary" label={t('Delete', 'حذف')} onClick={() => setAsking('delete')}><Trash2 size={15} aria-hidden="true" /></Button>}
           </span>
         )}
       </div>
-      {message && <p role={message.ok ? 'status' : 'alert'} className={`rounded-xl p-3 text-sm ${message.ok ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-800'}`}>{message.text}</p>}
+      {message && <p role={message.ok ? 'status' : 'alert'} className={`rounded-xl p-3 text-sm ${message.ok ? 'bg-(--standard-success-surface) text-(--standard-success)' : 'bg-(--standard-danger-surface) text-(--standard-danger)'}`}>{message.text}</p>}
 
       <div className="grid gap-4 lg:grid-cols-[1fr_380px]">
         <div className="space-y-3">
@@ -195,7 +349,7 @@ export function FlowBuilder({ initial, ar, canManage, onClose }: { initial: Clou
             <div className="flex flex-wrap gap-2">
               {flow.graph.nodes.length === 0 && <p className="w-full text-sm text-charcoal/60">{t('Add the first step: usually a welcome message or a menu.', 'أضف الخطوة الأولى: غالباً رسالة ترحيب أو قائمة.')}</p>}
               {(['text', 'buttons', 'list', 'question', 'condition', 'tag', 'wait', 'template', 'handoff'] as FlowNodeType[]).map((type) => (
-                <Button key={type} tone="secondary" onClick={() => addAfter(null, type)}><Plus size={13} />{nodeLabel(type, ar)}</Button>
+                <Button key={type} tone="secondary" onClick={() => addAfter(null, type)}><Plus size={13} aria-hidden="true" />{nodeLabel(type, ar)}</Button>
               ))}
             </div>
           )}
@@ -245,6 +399,23 @@ export function FlowBuilder({ initial, ar, canManage, onClose }: { initial: Clou
           )}
         </aside>
       </div>
+
+      <ConfirmAction
+        open={asking === 'delete'}
+        onClose={() => setAsking(null)}
+        title={t(`Delete «${flowName(flow, ar)}»?`, `حذف «${flowName(flow, ar)}»؟`)}
+        consequence={t('The flow and all its steps are removed for good. Conversations it already had stay in the chats.', 'يُحذف المسار وكل خطواته نهائياً. المحادثات التي مرّ بها تبقى في الدردشات.')}
+        actionLabel={t('Delete the flow', 'حذف المسار')}
+        onConfirm={async () => { await deleteFlow(flow.id); setAsking(null); onClose(); }}
+      />
+      <ConfirmAction
+        open={asking === 'leave'}
+        onClose={() => setAsking(null)}
+        title={t('Leave without saving?', 'الخروج دون حفظ؟')}
+        consequence={t('The changes since the last save are lost.', 'تضيع التغييرات منذ آخر حفظ.')}
+        actionLabel={t('Leave without saving', 'الخروج دون حفظ')}
+        onConfirm={() => { setAsking(null); onClose(); }}
+      />
     </section>
   );
 }

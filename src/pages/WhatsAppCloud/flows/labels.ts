@@ -1,5 +1,5 @@
 // The builder's words, in both languages.
-import type { FlowNode, FlowNodeType, FlowTriggerType } from '@/lib/whatsappFlows/types';
+import type { FlowNode, FlowNodeType, FlowTrigger, FlowTriggerType } from '@/lib/whatsappFlows/types';
 import type { FlowProblemCode } from '@/lib/whatsappFlows/validate';
 import type { Slot } from '@/lib/whatsappFlows/edit';
 
@@ -64,6 +64,35 @@ const PROBLEM: Record<FlowProblemCode, Pair> = {
   no_trigger: ['Choose what starts the flow.', 'اختر ما يبدأ المسار.'],
   bad_trigger: ['A trigger is incomplete.', 'محفّز غير مكتمل.'],
 };
+
+/** A trigger as a short sentence for the flow card: what makes the flow start, in plain words. */
+export function triggerSentence(trigger: FlowTrigger, ar: boolean): string {
+  switch (trigger.type) {
+    case 'keyword': {
+      const words = trigger.keywords.map((k) => k.trim()).filter(Boolean);
+      const shown = words.slice(0, 3).map((k) => (ar ? `«${k}»` : `"${k}"`)).join(ar ? ' أو ' : ' or ');
+      const more = words.length > 3 ? (ar ? ` و${words.length - 3} غيرها` : ` and ${words.length - 3} more`) : '';
+      if (!shown) return ar ? 'كلمة مفتاحية لم تُكتب بعد' : 'A keyword not written yet';
+      if (trigger.match === 'exact') return ar ? `رسالة هي ${shown}${more} تماماً` : `A message that is exactly ${shown}${more}`;
+      if (trigger.match === 'starts') return ar ? `رسالة تبدأ بـ ${shown}${more}` : `A message starting with ${shown}${more}`;
+      return ar ? `رسالة فيها ${shown}${more}` : `A message with ${shown}${more}`;
+    }
+    case 'first_message':
+      return ar ? 'أول رسالة من العميل' : 'The customer\'s first message';
+    case 'any_message':
+      return ar ? `أي رسالة لا يأخذها مسار آخر (مرة كل ${trigger.cooldownHours} ساعة)` : `Any message no other flow takes (once every ${trigger.cooldownHours} h)`;
+    case 'ad':
+      return trigger.adIds.length === 0
+        ? (ar ? 'عميل قادم من أي إعلان' : 'A customer coming from any ad')
+        : (ar ? `عميل قادم من ${trigger.adIds.length} إعلان مختار` : `A customer coming from ${trigger.adIds.length} chosen ad${trigger.adIds.length === 1 ? '' : 's'}`);
+    case 'button':
+      return ar ? 'العميل يضغط زراً في قالب' : 'The customer taps a template button';
+    case 'manual':
+      return ar ? 'يبدأه موظف من المحادثة' : 'A person starts it from the chat';
+    default:
+      return '';
+  }
+}
 
 export const nodeLabel = (type: FlowNodeType, ar: boolean) => pick(NODE[type], ar);
 export const triggerLabel = (type: FlowTriggerType, ar: boolean) => pick(TRIGGER[type], ar);

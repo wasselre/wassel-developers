@@ -309,6 +309,32 @@ describe('two turns of one chat at the same time', () => {
   });
 });
 
+describe('the update after the send', () => {
+  it('keeps the job saveable after the reply went out and a newer message came, within its time, and gives up quietly without any', async () => {
+    const c = await chat();
+    await fill(c, 12);
+    const works: Array<(budgetMs?: number) => Promise<unknown>> = [];
+    const code = await c.add('in', { at: new Date().toISOString() });
+    await call('app_wa_agent_enqueue', { p_session: LINE, p_message: c.id(code) });
+    const job = await claim(c);
+    const agent: Generate = async () => ({ content: [{ type: 'text', text: 'Noted, thank you.' }] });
+    const calls: MemoryCall[] = [];
+    expect(await runClaimedAgent(svc, job, agent, honest(calls), (work) => works.push(work))).toMatchObject({ committed: true });
+    expect(calls).toEqual([]); // the reply does not wait for it
+    expect(works).toHaveLength(1);
+    const delivery = await call<{ id: string; token: string }>('app_wa_agent_delivery_claim', {});
+    await call('app_wa_agent_delivery_finish', { p_id: delivery.id, p_token: delivery.token, p_provider: 'sent-1', p_uncertain: false });
+    const next = await c.add('in', { at: new Date().toISOString() });
+    await call('app_wa_agent_enqueue', { p_session: LINE, p_message: c.id(next) });
+    await works[0]!(5_000);
+    expect(events('failed')).toEqual([expect.objectContaining({ reason: 'no_time', calls: 0 })]);
+    expect(await saved(c)).toBeNull();
+    await works[0]!();
+    expect(codesIn((await saved(c))!.summary)).toEqual(c.codes.slice(0, 7));
+    expect(await one('select status from app_wa_agent_outbox where id=$1', [delivery.id])).toBe('sent');
+  });
+});
+
 describe('the direct read of the chat', () => {
   it('gives exactly the messages app_private.wa_agent_context gives', async () => {
     const { readChatMessages } = await import('./memoryRun.js');

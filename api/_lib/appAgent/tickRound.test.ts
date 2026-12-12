@@ -35,6 +35,61 @@ function outbox(clock: { t: number }) {
   return { pending, sent, deliver };
 }
 
+describe('the chat memory in a tick', () => {
+  type Later = (work: (budgetMs?: number) => Promise<unknown>) => void;
+  /** Turns that leave a memory update behind, and a record of what happened in which order. */
+  const round = (update: (id: string, budgetMs: number) => Promise<unknown>) => {
+    const clock = { t: 0 };
+    const order: string[] = [];
+    const box = outbox(clock);
+    const deliver = vi.fn(async () => { const r = await box.deliver(); if (r.sent) order.push(`sent ${box.sent.at(-1)!.reply}`); return r; });
+    const runTurn = vi.fn(async (_svc: unknown, job: { id: string }, _g: unknown, _m: unknown, later: Later) => {
+      clock.t += 3_000;
+      box.pending.push(job.id);
+      later(async (budgetMs) => { order.push(`memory ${job.id}`); return update(job.id, budgetMs!); });
+      return { committed: true };
+    });
+    return { clock, order, box, deliver, runTurn };
+  };
+
+  it('sends every chat its reply before any memory update, and answers only when the updates are done', async () => {
+    const db = database([{ id: 'j1', token: 'a' }, { id: 'j2', token: 'b' }]);
+    let finished = 0;
+    const r = round(async () => { await new Promise((ok) => setTimeout(ok, 20)); finished += 1; });
+    const result = await runAgentTick(db.svc, { startedAt: 0, now: () => r.clock.t, turnMs: 10_000, runTurn: r.runTurn as never, deliver: r.deliver as never });
+    expect(r.order).toEqual(['sent j1', 'sent j2', 'memory j1', 'memory j2']);
+    expect(finished).toBe(2); // awaited: nothing is left running after the tick's answer
+    expect(result).toEqual({ turns: 2, failed: 0, delivered: 2, stopped: 'no_delivery' });
+  });
+
+  it('a memory update that throws changes nothing: no failed job, no second send, and the next chat\'s update still runs', async () => {
+    const db = database([{ id: 'j1', token: 'a' }, { id: 'j2', token: 'b' }]);
+    const r = round(async (id) => { if (id === 'j1') throw new Error('memory down'); });
+    const result = await runAgentTick(db.svc, { startedAt: 0, now: () => r.clock.t, turnMs: 10_000, runTurn: r.runTurn as never, deliver: r.deliver as never });
+    expect(result).toEqual({ turns: 2, failed: 0, delivered: 2, stopped: 'no_delivery' });
+    expect(r.box.sent.map((s) => s.reply)).toEqual(['j1', 'j2']);
+    expect(db.names).not.toContain('app_wa_agent_fail');
+    expect(r.order.slice(-2)).toEqual(['memory j1', 'memory j2']);
+  });
+
+  it('gives an update only the time left before the tick\'s deadline', async () => {
+    const db = database([{ id: 'j1', token: 'a' }]);
+    const budgets: number[] = [];
+    const r = round(async (_id, budgetMs) => { budgets.push(budgetMs); });
+    const slowTurn = vi.fn(async (...args: Parameters<typeof r.runTurn>) => { r.clock.t += 85_000; return r.runTurn(...args); });
+    await runAgentTick(db.svc, { startedAt: 0, now: () => r.clock.t, turnMs: 85_000, runTurn: slowTurn as never, deliver: r.deliver as never });
+    expect(budgets).toEqual([TICK_DEADLINE_MS - r.clock.t]);
+    expect(budgets[0]).toBeLessThan(15_000);
+  });
+
+  it('still updates the memory while sending is switched off', async () => {
+    flags.sending = false;
+    const r = round(async () => {});
+    await runAgentTick(database([{ id: 'j1', token: 'a' }]).svc, { now: () => 0, runTurn: r.runTurn as never, deliver: r.deliver as never });
+    expect(r.order).toEqual(['memory j1']);
+  });
+});
+
 describe('one tick', () => {
   it('runs every claimable turn, fails a broken one visibly, and sends after each turn until a delivery has to wait', async () => {
     const db = database([{ id: 'j1', token: 'a' }, { id: 'j2', token: 'b' }, { id: 'j3', token: 'c' }]);

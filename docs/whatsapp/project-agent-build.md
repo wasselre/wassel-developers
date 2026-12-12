@@ -152,6 +152,7 @@ Now (`memory.ts`, `memoryRun.ts`):
 - **The summary says what it holds**: `covered_ids` (a short hash and the time of the last 40 folded messages) and `covered_from` (everything older is covered). Equal, missing or late timestamps therefore never count as read. A memory saved before this has only `covered_until`, which still works.
 - **A large backlog catches up by itself**, oldest first, from `chat_messages` (the context returns only 40): at most two pieces of 24 messages, three model calls and 25 seconds per turn.
 - **Two overlapping turns**: the stored marker is read again just before the save, and a summary that changed meanwhile is kept. The check and the save are two calls, so an older summary can still land last; it brings its older marker, and the messages are read and folded again.
+- **After the reply.** A tick (`runAgentTick`) runs the memory updates when its turns and deliveries are done, inside its 100-second deadline and before it answers. A slow or failed update delays, repeats or fails no message, and one that has no time left waits for the chat's next turn.
 - **The log** has one line per event, `[appAgent] chat memory: {"event": …}`, with codes, counts and the job id only: `failed` (reason `cut_off`, `bad_json`, `timeout`, `ai_budget`, `save_refused` and so on), `retry`, `history_cut`, `backlog_left`, `newer_summary_kept`, `facts_trimmed`.
 
 Proof: `memory.test.ts`, `memoryDatabase.test.ts` (real turns on the real functions, with forced overlaps), and `scripts/ai-lab/long-chat.mjs` (paid, made-up chats).

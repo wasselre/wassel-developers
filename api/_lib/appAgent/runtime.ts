@@ -32,10 +32,13 @@ export function contextFromSnapshot(raw: AgentContext & {
     const messages = readableMessages(raw.messages);
     return { ...raw, messages, language: chatLanguage(messages), profiles: profiles.map(p => ({ id: p.id, name: p.name, preferences: Object.fromEntries(fields.map(key => [key, (p.id === activeId ? d : p.data)[key] ?? null])) })) };
 }
+/** The memory update of one saved turn, with the time it may take. It never throws. */
+export type MemoryWork = (budgetMs?: number) => Promise<unknown>;
+/** `later` takes the memory update instead of this function waiting for it: the tick sends the reply first. */
 export async function runClaimedAgent(svc: SupabaseClient, job: {
     id: string;
     token: string;
-}, generate?: Generate, memoryGenerate?: TextGenerate): Promise<{
+}, generate?: Generate, memoryGenerate?: TextGenerate, later?: (work: MemoryWork) => void): Promise<{
     committed: boolean;
     reason?: string;
 }> {
@@ -54,8 +57,13 @@ export async function runClaimedAgent(svc: SupabaseClient, job: {
         logMemory('history_cut', { job: job.id, cut, older_hidden: gap });
     const plan = await planAgentTurn(context, generate);
     const result = await rpc<{ committed: boolean; reason?: string }>(svc, 'app_wa_agent_commit', { p_job: job.id, p_token: job.token, p_plan: plan });
-    if (result?.committed && context.messages.length > MEMORY_WINDOW)
-        await updateChatMemory(svc, job, context, memoryGenerate, entity);
+    if (result?.committed && context.messages.length > MEMORY_WINDOW) {
+        const work: MemoryWork = budgetMs => updateChatMemory(svc, job, context, memoryGenerate, entity, budgetMs);
+        if (later)
+            later(work);
+        else
+            await work();
+    }
     return result;
 }
 export function assertAgentActivated(): void {
@@ -244,6 +252,10 @@ export const SENDING_REST_SECONDS = 300;
  * With sending off, turns still run and the database is told to rest the delivery and follow-up
  * part of app_wa_agent_due() (app_wa_agent_tick_rest), so the timer does not post every 5 seconds
  * for work this deployment will not do. Whatever is left waits for the next tick.
+ *
+ * The chats' memory updates come last, when no turn and no delivery is left for this tick: a slow or failed
+ * one cannot hold back a reply, and they end inside the tick's deadline. They are awaited, so the request
+ * stays open until they are done; the timer's other ticks keep answering meanwhile.
  */
 export async function runAgentTick(svc: SupabaseClient, options: { startedAt?: number; deadlineMs?: number; turnMs?: number; now?: () => number; runTurn?: typeof runClaimedAgent; deliver?: typeof deliverAgentOnce } = {}): Promise<{
     turns: number;
@@ -261,6 +273,11 @@ export async function runAgentTick(svc: SupabaseClient, options: { startedAt?: n
     const sending = config.sendingEnabled && whatsapp.sendingEnabled;
     let turns = 0, failed = 0, delivered = 0;
     let stopped: string | undefined;
+    const memories: MemoryWork[] = [];
+    const updateMemories = async () => {
+        for (const work of memories)
+            await work(left()).catch(() => { });
+    };
     const deliveries = async (): Promise<string> => {
         for (;;) {
             if (left() < DELIVERY_MIN_MS)
@@ -284,7 +301,7 @@ export async function runAgentTick(svc: SupabaseClient, options: { startedAt?: n
         if (!job)
             break;
         try {
-            await runTurn(svc, job);
+            await runTurn(svc, job, undefined, undefined, work => memories.push(work));
             turns += 1;
         }
         catch (error) {
@@ -299,8 +316,10 @@ export async function runAgentTick(svc: SupabaseClient, options: { startedAt?: n
     if (!sending) {
         // Older databases lack the rest: then the timer keeps posting, as before, and nothing else changes.
         await rpc(svc, 'app_wa_agent_tick_rest', { p_seconds: SENDING_REST_SECONDS }).catch(() => { });
+        await updateMemories();
         return { turns, failed, delivered, stopped: 'sending_inactive' };
     }
+    await updateMemories();
     return { turns, failed, delivered, stopped };
 }
 

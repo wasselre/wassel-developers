@@ -34,6 +34,31 @@ export interface Recording {
   entityId: string;
 }
 
+/**
+ * What a customer's voice note is likely to name: the unit codes and names of the projects the
+ * WhatsApp assistant sells. Sent to Scribe as keyterms so "U-0217" is not heard as "U017" (live test,
+ * 12 Dec 2026). Best effort: any read error means no keyterms, never a failed note.
+ */
+export async function voiceNoteKeyterms(sb: SupabaseClient): Promise<string[]> {
+  try {
+    const { data: projects } = await sb.from('app_wa_agent_projects').select('project_id').eq('enabled', true);
+    const ids = (projects ?? []).map(p => String((p as { project_id: unknown }).project_id));
+    if (!ids.length) return [];
+    const { data: models } = await sb.from('models').select('id,name').in('name', ['units', 'all_projects']);
+    const unitsModel = models?.find(m => m.name === 'units')?.id;
+    const [{ data: units }, { data: named }] = await Promise.all([
+      unitsModel ? sb.from('records').select('code:data->>code').eq('model_id', unitsModel).in('data->>project_id', ids).limit(1000) : Promise.resolve({ data: [] as unknown[] }),
+      sb.from('records').select('name:data->>project_name').in('id', ids),
+    ]);
+    const codes = (units ?? []).map(u => (u as { code?: unknown }).code);
+    const names = (named ?? []).map(n => (n as { name?: unknown }).name);
+    return [...names, ...codes].filter((t): t is string => typeof t === 'string' && t.trim() !== '');
+  } catch (error) {
+    console.warn('[transcription] keyterms unavailable:', error instanceof Error ? error.message : error);
+    return [];
+  }
+}
+
 export interface RecordingText { text: string; language: string | null; durationMs: number | null }
 
 export function recordingExtension(path: string): string {
@@ -58,7 +83,8 @@ export async function transcribeRecording(sb: SupabaseClient, rec: Recording, op
     const track: AiCallRef = { area: 'sales', callSite: 'worker/transcription', operation: rec.operation, feature: 'transcription' };
     const provider = opts.provider;
     if (provider?.name === 'elevenlabs') {
-      const t = await transcribeAudioBytes(m4a, durationMs, { track, model: provider.model, language: provider.language, zeroRetention: provider.zeroRetention, filename: 'audio.m4a' });
+      const keyterms = rec.operation === 'whatsapp_voice_note' ? await voiceNoteKeyterms(sb) : [];
+      const t = await transcribeAudioBytes(m4a, durationMs, { track, model: provider.model, language: provider.language, zeroRetention: provider.zeroRetention, filename: 'audio.m4a', keyterms });
       const text = (t.text ?? '').trim();
       return { text, language: text ? t.language ?? null : 'none', durationMs };
     }

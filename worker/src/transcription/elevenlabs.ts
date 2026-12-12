@@ -30,6 +30,23 @@ export const ELEVENLABS_MODELS = ['scribe_v3', 'scribe_v2'] as const;
 export type ElevenLabsModel = (typeof ELEVENLABS_MODELS)[number];
 /** Batch Scribe list price: $0.20 per hour of audio. */
 export const USD_PER_AUDIO_MINUTE = 0.2 / 60;
+/** Keyterm prompting add-on: $0.05 per hour of audio (elevenlabs.io/pricing/api, read 2026-12-12). */
+export const KEYTERM_USD_PER_AUDIO_MINUTE = 0.05 / 60;
+/** API limits (docs, 2026-12-12): at most 1000 terms, 50 characters and 5 words each, none of < > { } [ ] \. */
+export const MAX_KEYTERMS = 1000;
+
+/** The terms Scribe can take: trimmed, deduped, within the API's limits. */
+export function cleanKeyterms(terms: readonly unknown[]): string[] {
+  const out = new Set<string>();
+  for (const t of terms) {
+    if (typeof t !== 'string') continue;
+    const v = t.trim().replace(/\s+/g, ' ');
+    if (!v || v.length > 50 || v.split(' ').length > 5 || /[<>{}[\]\\]/.test(v)) continue;
+    out.add(v);
+    if (out.size >= MAX_KEYTERMS) break;
+  }
+  return [...out];
+}
 const TIMEOUT_MS = 180_000;
 
 export interface ElevenLabsOptions {
@@ -40,6 +57,12 @@ export interface ElevenLabsOptions {
   zeroRetention?: boolean;
   apiKey?: string;
   fetchImpl?: typeof fetch;
+  /**
+   * Words to bias the transcript toward: the company's unit codes and project names (live test 12 Dec:
+   * «يو صفر مية وسبعطعش» came back as "U017", the hundred lost). Refused terms never fail a note:
+   * the call is made once more without them.
+   */
+  keyterms?: readonly string[];
   /** The file name sent with the bytes; its extension tells Scribe the container. */
   filename?: string;
 }
@@ -80,7 +103,10 @@ export function wordsToSegments(words: ScribeWord[] | undefined): TranscriptSegm
 export function normalizeScribeResponse(j: ScribeResponse, durationMs: number | null, model: string, request: Record<string, unknown>): TranscriptResult {
   const text = collapseRepeats((j.text ?? '').replace(INVISIBLE, '').replace(/\s+/g, ' ').trim());
   const seconds = typeof j.audio_duration_secs === 'number' ? j.audio_duration_secs : (durationMs ?? 0) / 1000;
-  const costUsd = Math.round((seconds / 60) * USD_PER_AUDIO_MINUTE * 1e6) / 1e6;
+  // Keyterms add $0.05 an hour, and over 100 of them bill at least 20 seconds a request.
+  const terms = typeof request.keyterms === 'number' ? request.keyterms : 0;
+  const billed = terms > 100 ? Math.max(seconds, 20) : seconds;
+  const costUsd = Math.round((billed / 60) * (USD_PER_AUDIO_MINUTE + (terms ? KEYTERM_USD_PER_AUDIO_MINUTE : 0)) * 1e6) / 1e6;
   const { words: _words, ...rest } = j;
   const raw = { ...rest, words: (j.words ?? []).length, _request: request };
   if (isMeaninglessTranscript(text)) return { text: '', segments: [], language: 'none', model, provider: 'elevenlabs', costUsd, raw };
@@ -88,6 +114,19 @@ export function normalizeScribeResponse(j: ScribeResponse, durationMs: number | 
 }
 
 async function callScribe(bytes: Buffer, opts: ElevenLabsOptions): Promise<{ json: ScribeResponse; request: Record<string, unknown> }> {
+  const keyterms = cleanKeyterms(opts.keyterms ?? []);
+  if (keyterms.length) {
+    try {
+      return await callScribeOnce(bytes, opts, keyterms);
+    } catch (error) {
+      if (!/ 4\d\d: /.test(error instanceof Error ? error.message : '')) throw error;
+      console.warn('[transcription] keyterms refused, transcribing without them:', error instanceof Error ? error.message.slice(0, 200) : error);
+    }
+  }
+  return callScribeOnce(bytes, opts, []);
+}
+
+async function callScribeOnce(bytes: Buffer, opts: ElevenLabsOptions, keyterms: readonly string[]): Promise<{ json: ScribeResponse; request: Record<string, unknown> }> {
   const apiKey = (opts.apiKey ?? process.env.ELEVENLABS_API_KEY ?? '').trim();
   if (!apiKey) throw new Error('ELEVENLABS_API_KEY not set');
   const request: Record<string, unknown> = { model_id: opts.model, tag_audio_events: false, timestamps_granularity: 'word' };
@@ -95,11 +134,12 @@ async function callScribe(bytes: Buffer, opts: ElevenLabsOptions): Promise<{ jso
   if (opts.model === 'scribe_v3') request.numbers_format = 'digits';
   const form = new FormData();
   for (const [k, v] of Object.entries(request)) form.append(k, String(v));
+  for (const term of keyterms) form.append('keyterms', term);
   form.append('file', new Blob([new Uint8Array(bytes)]), opts.filename ?? 'audio.m4a');
   const url = `${ELEVENLABS_ORIGIN}/v1/speech-to-text${opts.zeroRetention ? '?enable_logging=false' : ''}`;
   const res = await (opts.fetchImpl ?? fetch)(url, { method: 'POST', headers: { 'xi-api-key': apiKey, Accept: 'application/json' }, body: form, signal: AbortSignal.timeout(TIMEOUT_MS) });
   if (!res.ok) throw new Error(`elevenlabs ${opts.model} ${res.status}: ${(await res.text().catch(() => '')).slice(0, 300)}`);
-  return { json: (await res.json()) as ScribeResponse, request: { ...request, zero_retention: opts.zeroRetention === true } };
+  return { json: (await res.json()) as ScribeResponse, request: { ...request, zero_retention: opts.zeroRetention === true, keyterms: keyterms.length } };
 }
 
 /** Transcribe audio bytes; metered and budget-held like every AI call. Throws on failure. */

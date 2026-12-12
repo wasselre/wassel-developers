@@ -4,7 +4,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { normalizeScribeResponse, shortLanguage, transcribeAudioBytes, wordsToSegments } from './elevenlabs.js';
+import { cleanKeyterms, normalizeScribeResponse, shortLanguage, transcribeAudioBytes, wordsToSegments } from './elevenlabs.js';
 import { transcribeRecording, type Recording } from './recording.js';
 import { recordingProvider } from './lane.js';
 import { AiBudgetRefusal, recordAiUsage, reserveAiBudget } from '../lib/aiUsage.js';
@@ -153,5 +153,28 @@ describe('the recording step with ElevenLabs', () => {
       elevenlabs: { providerKey: 'ELEVENLABS_API_KEY', model: 'scribe_v3', language: 'ara', zeroRetention: false, egress: ['https://api.elevenlabs.io'] },
       fal: { providerKey: 'FAL_KEY', model: 'fal-ai/wizper', egress: ['https://queue.fal.run'] } } }))
       .toEqual({ name: 'elevenlabs', model: 'scribe_v3', language: 'ara', zeroRetention: false });
+  });
+});
+
+describe('keyterms (live test 12 Dec: «يو صفر مية وسبعطعش» came back as "U017")', () => {
+  it('cleans terms to the API limits', () => {
+    expect(cleanKeyterms([' U-0217 ', 'U-0217', 'تلال السعادة 2', '', 'x'.repeat(51), 'a b c d e f', 'bad[1]', 7])).toEqual(['U-0217', 'تلال السعادة 2']);
+  });
+  it('sends each term as a keyterms field and bills the add-on', async () => {
+    const calls: { url: string; init: RequestInit }[] = [];
+    const impl = (async (url: string, init: RequestInit) => { calls.push({ url, init }); return new Response(JSON.stringify({ text: 'أبي مخطط U-0217', language_code: 'ara', audio_duration_secs: 60 }), { status: 200 }); }) as unknown as typeof fetch;
+    const t = await transcribeAudioBytes(Buffer.from('m4a'), 60_000, { track, model: 'scribe_v3', language: 'ara', apiKey: 'k', fetchImpl: impl, keyterms: ['U-0217', 'تلال السعادة 2'] });
+    expect((calls[0].init.body as FormData).getAll('keyterms')).toEqual(['U-0217', 'تلال السعادة 2']);
+    expect(t.costUsd).toBeCloseTo(0.25 / 60, 6);
+  });
+  it('refused keyterms never fail the note: one more call without them', async () => {
+    const calls: FormData[] = [];
+    const impl = (async (_url: string, init: RequestInit) => {
+      calls.push(init.body as FormData);
+      return calls.length === 1 ? new Response('bad keyterms', { status: 422 }) : new Response(JSON.stringify({ text: 'السلام عليكم', language_code: 'ara', audio_duration_secs: 3 }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const t = await transcribeAudioBytes(Buffer.from('m4a'), 3000, { track, model: 'scribe_v3', language: 'ara', apiKey: 'k', fetchImpl: impl, keyterms: ['U-0217'] });
+    expect(t.text).toBe('السلام عليكم');
+    expect(calls[1].getAll('keyterms')).toEqual([]);
   });
 });

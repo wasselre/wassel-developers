@@ -175,7 +175,7 @@ describe('WhatsApp settings panels', () => {
     expect(text(sheet)).toContain('News');
     expect(text(sheet)).toContain('Stop');
     await act(async () => { button(view, 'Use in a broadcast').props.onClick(); });
-    expect(f.navigate).toHaveBeenCalledWith('/settings/whatsapp?tab=broadcasts');
+    expect(f.navigate).toHaveBeenCalledWith('/settings/whatsapp?tab=broadcasts&template=launch&lang=ar');
   });
 
   it('words Meta rejection reasons without codes and counts conversations in both languages', () => {

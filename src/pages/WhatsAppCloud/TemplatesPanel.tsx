@@ -233,7 +233,8 @@ export default function TemplatesPanel() {
     : accounts.length === 0 ? t('Connect an official line first.', 'اربط خطاً رسمياً أولاً.') : undefined;
   const startDraft = () => setDraft({ wabaId: accounts[0]?.waba_id ?? '', name: '', category: 'UTILITY', language: 'ar', header: '', body: '', examples: [], footer: '', buttons: [] });
   const useReason = (tpl: CloudTemplate) => (tpl.status === 'APPROVED' ? undefined : t('Only approved templates can be sent.', 'يُرسل القالب المعتمد فقط.'));
-  const useTemplate = () => navigate('/settings/whatsapp?tab=broadcasts');
+  /** Opens New broadcast with this template picked (Broadcasts reads template and lang). */
+  const useTemplate = (tpl: CloudTemplate) => navigate(`/settings/whatsapp?${new URLSearchParams({ tab: 'broadcasts', template: tpl.name, lang: tpl.language })}`);
 
   const columns: DataColumn<Row>[] = [
     // The name and the first line of the message share one cell, so a row reads «what it is and what it says».
@@ -375,7 +376,7 @@ export default function TemplatesPanel() {
       </Panel>
 
       <Overlay open={viewing !== null} onClose={() => setViewing(null)} title={viewing?.name ?? ''}
-        primary={viewing && canBroadcast ? { label: t('Use in a broadcast', 'استخدام في رسالة جماعية'), onClick: useTemplate, disabledReason: useReason(viewing) } : undefined}
+        primary={viewing && canBroadcast ? { label: t('Use in a broadcast', 'استخدام في رسالة جماعية'), onClick: () => useTemplate(viewing), disabledReason: useReason(viewing) } : undefined}
         secondary={{ label: t('Close', 'إغلاق'), onClick: () => setViewing(null) }}>
         {viewing && view && (
           <div className="grid gap-3" dir={ar ? 'rtl' : 'ltr'}>

@@ -119,6 +119,11 @@ export function splitPhone(
   }
 
   const restDigits = digitsOnly(trimmed);
+  // A full international number saved without its "+" (00962…, or 962… as WhatsApp ids are kept) keeps its own
+  // country, by the same rule as normalizePhone. Without this a Jordan client's 962… opened as Saudi
+  // "+966 962 …" in the New appointment form (test, 12 Dec).
+  if (restDigits.startsWith('00') && restDigits.length >= 9) return splitPhone(`+${stripTrunkZero(restDigits.substring(2))}`, defaultCode);
+  if (restDigits.length >= 11 && knownCountryCode(restDigits)) return splitPhone(`+${stripTrunkZero(restDigits)}`, defaultCode);
   if (restDigits.startsWith('0')) {
     return { code: defaultCode, rest: restDigits.substring(1) };
   }

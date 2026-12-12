@@ -102,6 +102,18 @@ describe('PhoneField and MoneyField', () => {
     expect(onChange).not.toHaveBeenCalledWith('');
   });
 
+  // Test, 12 Dec: a Jordan client saved as 962… (no "+") opened as "+966 962 …" in New appointment.
+  it('prefills a saved Jordan number in Jordan, with or without "+", and does not rewrite it', () => {
+    for (const saved of ['+962791234567', '962791234567']) {
+      const onChange = vi.fn();
+      const root = render(<PhoneField label="الجوال" value={saved} onChange={onChange} />);
+      const picker = root.root.findAll((node) => typeof node.props.recentKey === 'string')[0]!;
+      expect(picker.props.value).toBe('+962');
+      expect(root.root.findByType('input').props.value).toBe('791234567');
+      expect(onChange).not.toHaveBeenCalled();
+    }
+  });
+
   it('changes the country from COUNTRY_CODES and takes a pasted international number', () => {
     const onChange = vi.fn();
     const root = render(<PhoneField label="الجوال" value="+966500001234" onChange={onChange} />);

@@ -26,6 +26,11 @@ export interface SettingsTab {
   /** The tab's content, or `sections`: several short settings shown together, each with its own permission. */
   render?: () => ReactNode;
   sections?: SettingsSection[];
+  /**
+   * Optional: the tab's own 2–3 views (a ViewSwitch), drawn in the page header row while this tab is open (P13.S1.6),
+   * never a row of their own. A tab without it renders exactly as before.
+   */
+  views?: ReactNode;
 }
 
 /** An old `?tab=` id that now lives inside another tab, optionally as one of its sections. */
@@ -106,7 +111,7 @@ export default function SettingsTabsShell({
           <Back aria-hidden="true" /><span>{settingsLabel}</span>
         </Link>
       )}
-      <PageTop title={title} help={{ topic: title, content: <p>{isAr ? descAr : descEn}</p> }} phone={narrow} onNavigate={(href) => navigate(href)}
+      <PageTop title={title} help={{ topic: title, content: <p>{isAr ? descAr : descEn}</p> }} views={active.views} phone={narrow} onNavigate={(href) => navigate(href)}
         breadcrumb={barCarriesPath ? undefined : [{ label: settingsLabel, href: '/settings' }, { label: title }]} />
       {tabs.length === 1 ? (
         <SettingsEmbedded><div key={active.id}>{content(active)}</div></SettingsEmbedded>

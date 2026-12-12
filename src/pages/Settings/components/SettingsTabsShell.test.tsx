@@ -3,20 +3,20 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { Settings } from 'lucide-react';
 
-const f = vi.hoisted(() => ({ status: 'ready' as string }));
+const f = vi.hoisted(() => ({ status: 'ready' as string, views: [] as unknown[] }));
 vi.mock('@/stores/appStore', () => ({ useAppStore: (selector: (state: { language: string }) => unknown) => selector({ language: 'en' }) }));
 vi.mock('@/lib/access/useAccess', () => ({ useAccessStore: (selector: (state: { status: string }) => unknown) => selector({ status: f.status }) }));
 vi.mock('./BackToSettings', () => ({ default: () => null }));
 vi.mock('./settingsEmbed', () => ({ SettingsEmbedded: ({ children }: { children: unknown }) => children }));
 vi.mock('@/components/ui/standard/responsive', () => ({ useNarrowScreen: () => false }));
-vi.mock('@/components/ui/standard/PageTop', () => ({ PageTop: () => null }));
+vi.mock('@/components/ui/standard/PageTop', () => ({ PageTop: ({ views }: { views?: unknown }) => { f.views.push(views); return null; } }));
 vi.mock('./SettingsSections', () => ({ default: ({ focus }: { focus?: string | null }) => <p>section:{focus ?? ''}</p> }));
 vi.mock('@/components/ui/standard/Tabs', () => ({ Tabs: ({ selectedKey }: { selectedKey: string }) => <p>shown:{selectedKey}</p> }));
 
 import SettingsTabsShell, { type SettingsTab } from './SettingsTabsShell';
 
 const tabs: SettingsTab[] = [
-  { id: 'lines', page: 'p', ar: 'أ', en: 'Lines', icon: Settings, render: () => 'lines' },
+  { id: 'lines', page: 'p', ar: 'أ', en: 'Lines', icon: Settings, render: () => 'lines', views: 'lines-switch' },
   { id: 'billing', page: 'p', allowed: false, ar: 'ب', en: 'Billing', icon: Settings, render: () => 'billing' },
   { id: 'messages', page: 'p', ar: 'ج', en: 'Messages', sections: [
     { id: 'templates', page: 'p', ar: 'د', en: 'Templates', render: () => 'templates' },
@@ -82,5 +82,17 @@ describe('old tab ids and sections', () => {
     f.status = 'ready';
     await mount('/settings/x?tab=hidden');
     expect(new URLSearchParams(search).get('tab')).toBe('lines');
+  });
+});
+
+describe('a tab\'s own views (P13.S1.6)', () => {
+  it('go to the page header row only while that tab is open; a tab without them passes nothing', async () => {
+    f.status = 'ready';
+    f.views = [];
+    await mount('/settings/x?tab=lines');
+    expect(f.views.at(-1)).toBe('lines-switch');
+    f.views = [];
+    await mount('/settings/x?tab=messages');
+    expect(f.views.at(-1)).toBeUndefined();
   });
 });

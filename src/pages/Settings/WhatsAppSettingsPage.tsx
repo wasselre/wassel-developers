@@ -11,7 +11,7 @@ import WhatsAppAiPage from './WhatsAppAiPage';
 import WhatsAppSetupPanel from './components/WhatsAppSetupPanel';
 import WhatsAppAddLinePanel from './components/WhatsAppAddLinePanel';
 import WhatsAppLineAlertsPanel from './components/WhatsAppLineAlertsPanel';
-import WhatsAppLinesTab from './components/WhatsAppLinesTab';
+import WhatsAppLinesTab, { LinesViewSwitch, linesPagesShown } from './components/WhatsAppLinesTab';
 import { useHas } from '@/lib/access/useAccess';
 import { serviceOn } from '@/lib/services';
 import OfficialLinesPanel from '@/pages/WhatsAppCloud/OfficialLinesPanel';
@@ -64,9 +64,12 @@ export function whatsappTabs(can: WhatsAppAccess, panel: (id: WhatsAppPanel, add
     readiness: { id: 'official-readiness', allowed: can.official, render: () => panel('official-readiness') },
   };
   const linesAllowed = [...Object.values(wassel), ...Object.values(official)].some((p) => p.allowed);
+  const linesViews = linesPagesShown(wassel, official);
   const tabs: SettingsTab[] = [
     { id: 'lines', page: 'settings_whatsapp', allowed: linesAllowed, ar: 'الخطوط', en: 'Lines',
-      render: () => <WhatsAppLinesTab wassel={wassel} official={official} /> },
+      // The two pages' switch sits in the page header row, as on Property Management → Today (P13.S1.6).
+      views: <LinesViewSwitch shown={linesViews} />,
+      render: () => <WhatsAppLinesTab wassel={wassel} official={official} switchInHeader /> },
     { id: 'messages', page: 'settings_whatsapp', ar: 'القوالب والوسوم', en: 'Templates and tags', sections: [
       { id: 'templates', page: 'settings_whatsapp', allowed: can.templates, ar: 'قوالب الرسائل', en: 'Templates', render: () => panel('templates') },
       { id: 'tags', page: 'settings_whatsapp', allowed: can.tags, ar: 'الوسوم', en: 'Tags', render: () => panel('tags') },

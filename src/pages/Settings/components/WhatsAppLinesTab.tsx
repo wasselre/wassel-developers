@@ -44,6 +44,13 @@ export function LinesViewSwitch({ shown }: { shown: LinesView[] }) {
     items={[{ key: 'wassel', label: ar ? 'خط وصل' : 'Wassel line' }, { key: 'official', label: ar ? 'الخط الرسمي' : 'Official line' }]} />;
 }
 
+interface LinesPages { wassel: { lines: LinesPart; order: LinesPart; alerts: LinesPart }; official: { lines: LinesPart; add: LinesPart; readiness: LinesPart } }
+
+/** The pages this person has: a page shows when any of its parts is allowed. */
+export function linesPagesShown(wassel: LinesPages['wassel'], official: LinesPages['official']): LinesView[] {
+  return [...(Object.values(wassel).some((p) => p.allowed) ? ['wassel' as const] : []), ...(Object.values(official).some((p) => p.allowed) ? ['official' as const] : [])];
+}
+
 /**
  * The pages' parts. `wassel` is [lines, order a line, line alerts]; `official` is [official lines, add an official line,
  * sign-up readiness]. Laid out by width (P13.S4): the order card beside the alerts card, the official lines beside adding one.
@@ -55,9 +62,7 @@ export default function WhatsAppLinesTab({ wassel, official, switchInHeader = fa
   switchInHeader?: boolean;
 }) {
   const [params] = useSearchParams();
-  const wasselParts = [wassel.lines, wassel.order, wassel.alerts].filter((p) => p.allowed);
-  const officialParts = [official.lines, official.add, official.readiness].filter((p) => p.allowed);
-  const shown: LinesView[] = [...(wasselParts.length ? ['wassel' as const] : []), ...(officialParts.length ? ['official' as const] : [])];
+  const shown = linesPagesShown(wassel, official);
   const view = linesViewOf(params, shown);
   const focus = params.get('section');
 

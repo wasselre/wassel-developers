@@ -81,16 +81,16 @@ export default function TagsPanel() {
         title={t('Conversation tags', 'وسوم المحادثات')} hintInHelp
         hint={t('People tag conversations in the inbox and flows tag them as they run. Broadcasts and filters choose by tag. The number is how many of the conversations you can open carry the tag.',
           'يضع الموظفون الوسوم في صندوق المحادثات، وتضعها المسارات الآلية أثناء عملها، وتختار الرسائل الجماعية والفلاتر حسبها. الرقم عدد المحادثات التي تحمل الوسم مما يمكنك فتحه.')}
-        actions={<Button tone="secondary" icon={<Plus size={18} />} disabledReason={draft ? t('Finish the open tag first.', 'أكمل الوسم المفتوح أولاً.') : undefined} onClick={newTag}>{t('New tag', 'وسم جديد')}</Button>}
+        actions={<Button tone="secondary" icon={<Plus size={18} />} onClick={newTag}>{t('New tag', 'وسم جديد')}</Button>}
       >
         {error && <p role="alert" className="mb-3 rounded-xl bg-(--standard-danger-surface) px-3 py-2 text-sm text-(--standard-danger)">{error}</p>}
         {draft && (
-          <div className="mb-4 grid grid-cols-1 gap-3 rounded-2xl border border-sand/70 p-4 md:grid-cols-3">
+          <div className="mb-4 grid grid-cols-1 gap-3 rounded-2xl border border-sand/70 p-4 md:grid-cols-2">
             <TextField label={t('Arabic name', 'الاسم بالعربية')} required maxLength={60} dir="rtl" value={draft.label_ar} onChange={(label_ar) => setDraft({ ...draft, label_ar })} />
             <TextField label={t('English name', 'الاسم بالإنجليزية')} required maxLength={60} dir="ltr" value={draft.label_en} onChange={(label_en) => setDraft({ ...draft, label_en })}
               hint={editing ? <>{t('Flows use the key', 'تستخدم المسارات المفتاح')} <bdi dir="ltr">{editing.key}</bdi></> : undefined} />
             {/* Not a Field: its <label> would pass a click on the caption to the first colour. */}
-            <div className="grid content-start gap-1.5 text-sm font-bold text-(--standard-earth)">
+            <div className="grid content-start gap-1.5 text-sm font-bold text-(--standard-earth) md:col-span-2">
               <span aria-hidden="true">{t('Colour', 'اللون')}</span>
               <div className="flex flex-wrap gap-1" role="radiogroup" aria-label={t('Colour', 'اللون')}>
                 {COLORS.map((color, i) => (
@@ -101,7 +101,7 @@ export default function TagsPanel() {
                 ))}
               </div>
             </div>
-            <div className="flex flex-wrap items-center gap-2 md:col-span-3">
+            <div className="flex flex-wrap items-center gap-2 md:col-span-2">
               <Button busy={busy} icon={<Save size={18} />} disabledReason={missing ? t('Write both names.', 'اكتب الاسمين.') : undefined} onClick={() => void submit()}>{t('Save', 'حفظ')}</Button>
               <Button tone="secondary" onClick={() => setDraft(null)}>{t('Cancel', 'إلغاء')}</Button>
               {editing && <Button tone="quiet" className="ms-auto" icon={<Trash2 size={18} />} aria-label={t('Delete', 'حذف')} onClick={() => setRemoving(editing)}>{t('Delete tag', 'حذف الوسم')}</Button>}

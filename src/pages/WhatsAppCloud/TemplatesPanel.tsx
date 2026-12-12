@@ -8,13 +8,13 @@
 // shows it; «Use» takes it to a broadcast. A new template is written beside its live preview.
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Megaphone, Plus, RefreshCw, Send, Trash2 } from 'lucide-react';
+import { Plus, RefreshCw, Send, Trash2 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useHas } from '@/lib/access/useAccess';
 import { cloudCapability } from '@/lib/whatsappCloud/client';
 import { createTemplate, deleteTemplate, loadOfficialLines, loadTemplates, refreshTemplates, templateBody, type CloudTemplate, type OfficialLine } from '@/lib/whatsappCloud/data';
 import { Panel } from '@/pages/Settings/Workspaces/ui';
-import { rejectionLabel } from './format';
+import { qualityLabel, rejectionLabel } from './format';
 import { Button } from '@/components/ui/standard/Button';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
@@ -27,7 +27,8 @@ import { ListControls } from '@/components/ui/standard/ListControls';
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { UserFacingError } from '@/components/ui/standard/UserFacingError';
-import { formatFull } from '@/components/ui/standard/dates';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
+import { formatDate, formatFull, formatTime, toDateValue, toTimeValue } from '@/components/ui/standard/dates';
 
 /** A visible caption over a choice group. Not a Field: its <label> would pass a click to the first choice. */
 function Captioned({ caption, children }: { caption: string; children: ReactNode }) {
@@ -160,6 +161,13 @@ export function MessagePreview({ header, body, footer, buttons, media, rtl, empt
   );
 }
 
+/** When Meta was last asked, short enough for a box's hint line: the time today, else the day. */
+export function checkedAt(iso: string, ar: boolean, now = new Date()): string {
+  const date = new Date(iso);
+  const language = ar ? 'ar' : 'en';
+  return toDateValue(date) === toDateValue(now) ? formatTime(toTimeValue(date), language) : formatDate(toDateValue(date), now, language);
+}
+
 type Row = CloudTemplate & { id: string; preview: string } & Record<string, unknown>;
 
 export default function TemplatesPanel() {
@@ -168,6 +176,7 @@ export default function TemplatesPanel() {
   const navigate = useNavigate();
   const canManage = useHas('sales', 'templates.manage');
   const canBroadcast = useHas('sales', 'broadcasts.send');
+  const narrow = useNarrowScreen();
   const capability = cloudCapability();
   const [templates, setTemplates] = useState<CloudTemplate[] | null>(null);
   const [lines, setLines] = useState<OfficialLine[]>([]);
@@ -227,18 +236,22 @@ export default function TemplatesPanel() {
   const useTemplate = () => navigate('/settings/whatsapp?tab=broadcasts');
 
   const columns: DataColumn<Row>[] = [
+    // The name and the first line of the message share one cell, so a row reads «what it is and what it says».
     { key: 'name', label: t('Template', 'القالب'), kind: 'text', primary: true, phone: 'title', value: (r) => r.name,
-      render: (r) => <bdi dir="ltr" className="font-bold">{r.name}</bdi> },
-    { key: 'preview', label: t('Message', 'الرسالة'), kind: 'text', phone: 'fact', value: (r) => r.preview,
-      render: (r) => r.rejected_reason
-        ? <span className="text-(--standard-danger)">{t('Meta\'s reason', 'سبب ميتا')}: {rejectionLabel(r.rejected_reason, ar)}</span>
-        : <span className="block max-w-[28rem] truncate text-(--standard-earth)" dir="auto" title={r.preview}>{r.preview}</span> },
+      render: (r) => (
+        <span className="grid min-w-0 gap-0.5">
+          <bdi dir="ltr" className="truncate font-bold">{r.name}</bdi>
+          {r.rejected_reason
+            ? <span className="truncate text-sm text-(--standard-danger)">{t('Meta\'s reason', 'سبب ميتا')}: {rejectionLabel(r.rejected_reason, ar)}</span>
+            : <span className="truncate text-sm font-medium text-(--standard-earth)" dir="auto" title={r.preview}>{r.preview}</span>}
+        </span>
+      ) },
     { key: 'language', label: t('Language', 'اللغة'), kind: 'text', phone: 'fact', value: (r) => languageName(r.language, ar) },
     { key: 'category', label: t('Kind', 'النوع'), kind: 'text', phone: 'fact', value: (r) => categoryLabel(r.category, ar) },
     { key: 'status', label: t('Meta status', 'حالة ميتا'), kind: 'status', phone: 'chip', value: (r) => ({ label: statusLabel(r.status, ar), tone: statusTone(r.status) }) },
   ];
+  // «Use» sits in the template's sheet, where a template that is not approved yet shows why it can't be sent.
   const rowActions = (r: Row): DataRowAction[] => [
-    ...(canBroadcast ? [{ key: 'use', label: t(`Use ${r.name} in a broadcast`, `استخدام ${r.name} في رسالة جماعية`), text: t('Use', 'استخدام'), icon: <Megaphone size={18} />, next: true, disabledReason: useReason(r), onClick: useTemplate }] : []),
     ...(canManage && capability.templateManagementEnabled ? [{ key: 'delete', label: t('Delete', 'حذف'), icon: <Trash2 size={18} />, opensDialog: true, onClick: () => setRemoving(all.find((tpl) => tpl.template_id === r.template_id) ?? r) }] : []),
   ];
 
@@ -281,7 +294,7 @@ export default function TemplatesPanel() {
                   </Captioned>
                 )}
                 <TextField label={t('Name for Meta', 'الاسم لدى ميتا')} required dir="ltr" value={draft.name}
-                  hint={t('small letters, digits, _', 'حروف إنجليزية صغيرة وأرقام و _')}
+                  hint={<bdi dir="ltr">a-z 0-9 _</bdi>}
                   onChange={(value) => setDraft({ ...draft, name: value.toLowerCase().replace(/[^a-z0-9_]/g, '_') })} />
                 <Captioned caption={t('Kind', 'النوع')}>
                   <ChoiceButtons label={t('Kind', 'النوع')} value={draft.category}
@@ -340,7 +353,7 @@ export default function TemplatesPanel() {
               onSelect={(key) => setFigure(key === figure ? 'all' : key as Figure)}
               items={[
                 { key: 'all', label: t('All', 'الكل'), value: templates ? counts.all : undefined,
-                  hint: lastSync ? `${t('Checked with Meta', 'آخر تحديث من ميتا')} ${formatFull(new Date(lastSync), new Date(), ar ? 'ar' : 'en')}` : undefined },
+                  hint: lastSync ? `${t('Checked', 'آخر تحديث')} ${checkedAt(lastSync, ar)}` : undefined },
                 { key: 'approved', label: t('Approved', 'معتمدة'), value: templates ? counts.approved : undefined },
                 { key: 'review', label: t('In review', 'قيد المراجعة'), value: templates ? counts.review : undefined },
                 { key: 'stopped', label: t('Rejected or stopped', 'مرفوضة أو موقوفة'), value: templates ? counts.stopped : undefined, tone: counts.stopped > 0 ? 'danger' : 'default' },
@@ -354,7 +367,7 @@ export default function TemplatesPanel() {
               totalShownElsewhere
               resultCount={rows.length}
               onClearFilters={() => { setSearch(''); setKinds([]); setFigure('all'); }} />
-            <DataList rows={rows} columns={columns} onOpen={(r) => setViewing(r)} openCue rowActions={rowActions}
+            <DataList rows={rows} columns={columns} onOpen={(r) => setViewing(r)} openCue rowActions={narrow ? undefined : rowActions}
               filtered={figure !== 'all' || kinds.length > 0 || query !== ''} totalShownElsewhere autoMore={false}
               resetKey={`${figure}|${kinds.join(',')}|${query}`} />
           </div>
@@ -371,11 +384,17 @@ export default function TemplatesPanel() {
               <span>{languageName(viewing.language, ar)}</span>
               <span aria-hidden="true">·</span>
               <span>{categoryLabel(viewing.category, ar)}</span>
-              {viewing.quality_score && <><span aria-hidden="true">·</span><span>{t('Quality', 'الجودة')}: {viewing.quality_score}</span></>}
+              {viewing.quality_score && <><span aria-hidden="true">·</span><span>{t('Quality', 'الجودة')}: {qualityLabel(viewing.quality_score, ar)}</span></>}
             </div>
             {viewing.rejected_reason && <p className="rounded-xl bg-(--standard-danger-surface) px-3 py-2 text-sm text-(--standard-danger)">{t('Meta\'s reason', 'سبب ميتا')}: {rejectionLabel(viewing.rejected_reason, ar)}</p>}
             <MessagePreview {...view} rtl={viewing.language.startsWith('ar')} emptyText="—" />
-            <p className="text-sm text-(--standard-earth)">{t('Checked with Meta', 'آخر تحديث من ميتا')} {formatFull(new Date(viewing.synced_at), new Date(), ar ? 'ar' : 'en')}</p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm text-(--standard-earth)">{t('Checked with Meta', 'آخر تحديث من ميتا')} {formatFull(new Date(viewing.synced_at), new Date(), ar ? 'ar' : 'en')}</p>
+              {/* On a phone a row has no buttons of its own, so delete sits here; the sheet closes before the question opens (one pop-up at a time). */}
+              {canManage && capability.templateManagementEnabled && (
+                <Button tone="quiet" icon={<Trash2 size={18} />} onClick={() => { const tpl = viewing; setViewing(null); setRemoving(all.find((x) => x.template_id === tpl.template_id) ?? tpl); }}>{t('Delete template', 'حذف القالب')}</Button>
+              )}
+            </div>
           </div>
         )}
       </Overlay>

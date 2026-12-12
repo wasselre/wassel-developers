@@ -29,7 +29,7 @@ import {
   rulesProblem, type AssistantRules, type FixedLineKey, type FollowupWording, type VisitTimezone,
 } from '@/lib/whatsappAgent/rules';
 import { More, NumberField, SettingRow, SettingsCard, TestNumbers, WordList, type T } from './parts';
-import { RulesTry, previewCompany } from './RulesTry';
+import { RulesTry } from './RulesTry';
 import { ReviewQueue, type QueueFeed } from './ReviewQueue';
 import './assistant.css';
 
@@ -206,8 +206,17 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
   const asked = p.qualifying_questions;
   const gaps = p.followups.gaps_days;
   const label = (row: { label_ar: string; label_en: string }) => (ar ? row.label_ar : row.label_en);
-  // What an empty welcome sends, with the company as a neutral mark (never a company's name as an example).
-  const welcomeDefault = (l: 'ar' | 'en') => openingLine({ ...p, greeting_ar: '', greeting_en: '', after_hours_ar: '', after_hours_en: '' }, previewCompany(settings.company), l, true);
+  // Owner decision (12 Dec 2026, «Real name, editable»): an empty welcome shows, filled in its box, the line that is sent
+  // today with the company profile's real name. It stays the default (nothing saved) until someone edits it.
+  const welcomeDefault = (l: 'ar' | 'en') => openingLine({ ...p, greeting_ar: '', greeting_en: '', after_hours_ar: '', after_hours_en: '' }, settings.company, l, true);
+  const welcomeField = (key: 'greeting_ar' | 'greeting_en', labelText: string) => {
+    const l = key === 'greeting_ar' ? 'ar' : 'en';
+    const fallback = welcomeDefault(l);
+    return <TextField key={key} label={labelText} value={p[key] || fallback} textarea rows={2} maxLength={300} dir={l === 'ar' ? 'rtl' : 'ltr'} disabled={!canManage}
+      hint={!p[key] ? <span className="wa-hint-help">{t('Your company\'s welcome; edit it to change it.', 'ترحيب شركتك؛ عدّله لتغييره.')}
+        <HelpButton topic={labelText}><p>{t('The company name comes from Settings › Company profile. Change the words here; leave it as it is to keep this welcome.', 'اسم الشركة من الإعدادات › ملف الشركة. غيّر الكلمات هنا، أو اتركها كما هي لإبقاء هذا الترحيب.')}</p></HelpButton></span> : undefined}
+      onChange={(v) => setPolicy({ [key]: v.trim() === fallback ? '' : v })} />;
+  };
   const lineField = (key: FixedLineKey, labelText: string) => <TextField key={key} label={labelText} value={r.lines[key]} textarea rows={2} maxLength={300} dir={key.endsWith('_ar') ? 'rtl' : 'ltr'} disabled={!canRules}
     hint={t(`Empty: «${defaultFixedLine(key)}»`, `فارغة: «${defaultFixedLine(key)}»`)} onChange={(v) => setLine(key, v)} />;
 
@@ -357,9 +366,9 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
             <More label={t('Fixed messages', 'الرسائل الثابتة')} openLabel={t('Close', 'إغلاق')}>
               <p className="wa-note">{t('Sent word for word. You may use {{company}} and {{assistant}}. No links or numbers.', 'تُرسل كما هي. يمكنك استخدام {{company}} و{{assistant}}. بلا روابط أو أرقام.')}</p>
               <div className="wa-row wa-row--two">{([['greeting_ar', 'Welcome in Arabic', 'الترحيب بالعربية', 'rtl'], ['greeting_en', 'Welcome in English', 'الترحيب بالإنجليزية', 'ltr'], ['after_hours_ar', 'After hours in Arabic', 'خارج الدوام بالعربية', 'rtl'], ['after_hours_en', 'After hours in English', 'خارج الدوام بالإنجليزية', 'ltr']] as const)
-                .map(([key, en, arabic, dir]) => <TextField key={key} label={t(en, arabic)} value={p[key]} textarea rows={2} maxLength={300} dir={dir} disabled={!canManage}
-                  hint={key.startsWith('after_hours') ? t('Empty: the welcome is sent.', 'فارغة: يُرسل الترحيب.') : t(`Empty: «${welcomeDefault(key.endsWith('_ar') ? 'ar' : 'en')}»`, `فارغة: «${welcomeDefault(key.endsWith('_ar') ? 'ar' : 'en')}»`)}
-                  onChange={(v) => setPolicy({ [key]: v })} />)}</div>
+                .map(([key, en, arabic, dir]) => key === 'greeting_ar' || key === 'greeting_en' ? welcomeField(key, t(en, arabic))
+                  : <TextField key={key} label={t(en, arabic)} value={p[key]} textarea rows={2} maxLength={300} dir={dir} disabled={!canManage}
+                    hint={t('Empty: the welcome is sent.', 'فارغة: يُرسل الترحيب.')} onChange={(v) => setPolicy({ [key]: v })} />)}</div>
               <div className="wa-row wa-row--two">{lineField('handover_ar', t('Hand-over line in Arabic', 'جملة التحويل بالعربية'))}{lineField('handover_en', t('Hand-over line in English', 'جملة التحويل بالإنجليزية'))}</div>
             </More>
           </SettingsCard>

@@ -287,3 +287,5 @@
   .wa-q > .wa-words__chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .wa-assistant .wa-q > .wa-words__chips .standard-filter-chip { flex: none; max-width: none; white-space: nowrap; }
 }
+/* The default welcome's hint: a few words and its ⓘ on one line (owner, 12 Dec 2026). */
+.wa-hint-help { display: inline-flex; flex-wrap: wrap; gap: var(--standard-space-4); align-items: center; }

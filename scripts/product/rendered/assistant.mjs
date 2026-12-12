@@ -315,7 +315,7 @@ async function checkTry(page, origin, width) {
 }
 
 // Owner review, 12 Dec 2026: test numbers are picked and added one by one (no free-text box), and the try panel writes
-// the company as a neutral mark, never a company's name.
+// the company's real name, and an empty welcome is shown filled with that default (owner, «Real name, editable»).
 async function checkTestNumbers(page, origin, width) {
   const label = `assistant-phones-${width}`;
   await open(page, origin, width);
@@ -339,8 +339,13 @@ async function checkTestNumbers(page, origin, width) {
   await tryText(page, 'كم السعر؟');
   await page.locator('#wa-try').getByRole('button', { name: /^(إرسال|Send)$/ }).click();
   const chat = await page.locator('.wa-try__chat').textContent();
-  if (!chat.includes('[اسم الشركة]') || chat.includes('شركة تجريبية')) throw new Error(`${label}: the try panel names a company instead of the neutral mark`);
-  console.log(`ok ${label}: numbers are added and removed one by one, checked first; the try panel keeps the company neutral`);
+  if (!chat.includes('شركة تجريبية')) throw new Error(`${label}: the try panel does not use the company's real name`);
+  const talks = page.locator('#wa-talks');
+  await talks.getByRole('button', { name: 'الرسائل الثابتة' }).click();
+  const welcome = await talks.getByRole('textbox', { name: 'الترحيب بالعربية' }).inputValue();
+  if (!welcome.includes('شركة تجريبية')) throw new Error(`${label}: the empty welcome is not shown filled with the company's default («${welcome}»)`);
+  if (!(await page.locator('.wa-save').textContent()).includes('لم يتغير شيء بعد')) throw new Error(`${label}: showing the default welcome counts as a change`);
+  console.log(`ok ${label}: numbers are added and removed one by one, checked first; the welcome shows the company's real default, unsaved`);
 }
 
 async function checkDraft(page, origin, width) {

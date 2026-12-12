@@ -3,8 +3,6 @@ import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { ReviewQueue, reviewGroup, whenWords } from './ReviewQueue';
 import { TestNumbers } from './parts';
-import { previewCompany } from './RulesTry';
-import { EMPTY_COMPANY_PROFILE } from '@/lib/companyProfile/format';
 
 vi.mock('@/stores/appStore', () => ({
   useAppStore: (selector: (state: { language: string }) => unknown) => selector({ language: 'ar' }),
@@ -65,14 +63,5 @@ describe('TestNumbers', () => {
   });
   it('says when there is no number yet', () => {
     expect(renderToStaticMarkup(<TestNumbers t={t} phones={[]} disabled={false} onChange={() => undefined} />)).toContain('لا يوجد رقم تجربة بعد');
-  });
-});
-
-describe('previewCompany', () => {
-  it('replaces the company name with a neutral mark', () => {
-    const company = previewCompany({ ...EMPTY_COMPANY_PROFILE, display_name_ar: 'شركة حقيقية', display_name_en: 'Real Co', legal_name_en: 'Real Co Ltd' });
-    expect(company.display_name_ar).toBe('[اسم الشركة]');
-    expect(company.display_name_en).toBe('[company name]');
-    expect(company.legal_name_en).toBe('');
   });
 });

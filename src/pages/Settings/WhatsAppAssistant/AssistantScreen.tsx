@@ -14,7 +14,7 @@ import { Switch, TextField } from '@/components/ui/standard/Field';
 import { useDraft } from '@/components/ui/standard/useDraft';
 import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { HelpButton } from '@/components/ui/standard/HelpButton';
-import { KeyFigures } from '@/components/ui/standard/KeyFigure';
+import { KeyFigures, withOpen } from '@/components/ui/standard/KeyFigure';
 import { ActionsMenu } from '@/components/ui/standard/ActionsMenu';
 import { EmptyLine } from '@/components/ui/standard/EmptyLine';
 import type { PublicCompanyProfile } from '@/lib/companyProfile/format';
@@ -230,8 +230,8 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
 
     <KeyFigures label={t('Assistant figures', 'أرقام المساعد')} items={[
       { key: 'chats', label: t('Active chats', 'محادثات نشطة'), value: activeChats },
-      { key: 'waiting', label: t('Waiting for the team', 'بانتظار الفريق'), value: waiting,
-        ...(nothingWaiting ? {} : { onOpen: () => document.getElementById('wa-review')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), openLabel: t('Show what is waiting', 'عرض ما ينتظر') }) },
+      withOpen({ key: 'waiting', label: t('Waiting for the team', 'بانتظار الفريق'), value: waiting },
+        nothingWaiting ? null : { onOpen: () => { document.getElementById('wa-review')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, openLabel: t('Show what is waiting', 'عرض ما ينتظر') }),
       { key: 'projects', label: t('Projects it knows', 'مشاريع يعرفها'), value: approved, hint: knowsAll ? t('All, with inventory', 'كلها مع المخزون') : undefined },
       // v3 (P13.S1.3, P13.F1): the status tags live in this box, so no row of tags sits above the figures.
       { key: 'status', label: t('Status', 'الحالة'), kind: 'text', value: running ? modeLabel : t('Emergency stop on', 'الإيقاف الطارئ مفعّل'),

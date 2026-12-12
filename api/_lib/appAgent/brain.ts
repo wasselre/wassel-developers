@@ -118,13 +118,18 @@ const STAGED_SENDS = new Set(['project', 'unit_plan', 'project_photos', 'brochur
  * fell back to the hand-over line and the plan was never sent). Past tense becomes "sending now"; nothing else changes.
  */
 export function sendingNotSent(reply: string): string {
+    // Every past-tense form the delivery check refuses (live test 12 Dec 10:44: forms like «أرسلته لك» and
+    // «وأرسلت» slipped past a word-boundary rule): «أرسلت…» → «أرسل…», «ارسلنا» → «نرسل».
     return reply
         .replace(/تم الإرسال/g, 'جاري الإرسال')
-        .replace(/أرسلت(?:ها)? لك/g, m => m.replace('أرسلت', 'أرسل'))
-        .replace(/(^|[^\p{L}])أرسلت(?=[^\p{L}]|$)/gu, '$1أرسل')
-        .replace(/(^|[^\p{L}])ارسلنا(?=[^\p{L}]|$)/gu, '$1نرسل')
+        .replace(/أرسلت/g, 'أرسل')
+        .replace(/ارسلنا/g, 'نرسل')
+        .replace(/بيوصلك (ملف|رابط)/g, 'أرسل لك $1')
         .replace(/\bI(?:'ve| have)? sent\b/gi, "I'm sending")
-        .replace(/\b(?:has|have) been sent\b/gi, 'is on its way');
+        .replace(/\b(?:has|have) been sent\b/gi, 'is coming now')
+        .replace(/\b(?:is |are )?attached\b/gi, 'is coming now')
+        .replace(/\b(?:is )?on its way\b/gi, 'is coming now')
+        .replace(/\bsent\b/gi, 'sending');
 }
 
 /** The problems code can fix without changing a fact: the question count and the line count. */

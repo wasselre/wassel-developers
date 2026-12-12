@@ -48,7 +48,23 @@ describe('sendingNotSent: a staged file is on its way, not delivered (live test,
         expect(sendingNotSent('أرسلتها لك الحين')).toBe('أرسلها لك الحين');
         expect(sendingNotSent('تم الإرسال.')).toBe('جاري الإرسال.');
         expect(sendingNotSent("I've sent you the plan.")).toBe("I'm sending you the plan.");
-        expect(sendingNotSent('The brochure has been sent.')).toBe('The brochure is on its way.');
+        expect(sendingNotSent('The brochure has been sent.')).toBe('The brochure is coming now.');
         expect(sendingNotSent('جهّزت لك المخطط.')).toBe('جهّزت لك المخطط.');
+    });
+});
+
+describe('sendingNotSent: every form the delivery check refuses is reworded (live test, 12 Dec 10:44)', () => {
+    const SEND = /تم الإرسال|أرسلت|ارسلنا|بيوصلك (?:ملف|رابط)|\b(?:sent|attached|on its way)\b/i;
+    it.each([
+        'أرسلته لك، وهو نفس توزيع U-0214.',
+        'تمام، وأرسلت لك مخطط U-0214.',
+        'أرسلتلك المخطط.',
+        'ارسلنا لك المخطط.',
+        'بيوصلك ملف المخطط الحين.',
+        'The plan is attached.',
+        'The plan is on its way.',
+        'Sent you the plan.',
+    ])('%s', reply => {
+        expect(SEND.test(sendingNotSent(reply))).toBe(false);
     });
 });

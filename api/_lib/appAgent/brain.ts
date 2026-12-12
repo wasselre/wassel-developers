@@ -157,6 +157,20 @@ export function checkAgentReply(reply: string, tools: TurnTools, ctx: AgentConte
     return problems;
 }
 
+/** Token diet (12 Dec 2026): the turn input leaves out empty lists, empty objects and nulls; absent means none. */
+export const dropEmpty = (o: Record<string, unknown>): Record<string, unknown> =>
+    Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined && !(Array.isArray(v) ? v.length === 0 : typeof v === 'object' && Object.keys(v as object).length === 0)));
+
+/**
+ * The tool list as the model receives it (token diet, 12 Dec 2026): the same tools without additionalProperties
+ * and empty required lists, about 300 input tokens less per call. tools.ts still refuses any input key the full
+ * schema does not list, so nothing the model may send changes.
+ */
+export const WIRE_TOOLS = AGENT_TOOLS.map(t => {
+    const { additionalProperties: _closed, required, ...schema } = t.input_schema as typeof t.input_schema & { required?: string[] };
+    return { ...t, input_schema: { ...schema, ...(required?.length ? { required } : {}) } };
+}) as unknown as typeof AGENT_TOOLS;
+
 /** No SQL or sends inside the model loop. A single durable commit later stages its validated plan. */
 export async function planAgentTurn(ctx: AgentContext, generate: Generate, limits = { rounds: config.maxRounds, deadlineMs: config.deadlineMs }): Promise<AgentPlan> {
     const settings = ctx.settings ?? DEFAULT_ASSISTANT_SETTINGS;
@@ -263,7 +277,7 @@ export async function planAgentTurn(ctx: AgentContext, generate: Generate, limit
     // in this chat are handed over explicitly.
     const lastCompany = [...ctx.messages].reverse().find(m => m.role !== 'customer');
     const companyQuestions = ctx.messages.filter(m => m.role !== 'customer' && /[؟?]/.test(m.text)).slice(-6).map(m => m.text.slice(0, 300));
-    const messages: ModelMessage[] = [{ role: 'user', content: JSON.stringify({ now: ctx.now, language, ...(memory ? { memory: { summary: memory.summary, facts: memory.facts } } : {}), history, ...(lastCompany ? { last_company_message: { from: lastCompany.role === 'agent' ? 'assistant' : 'colleague', text: lastCompany.text.slice(0, 600) } } : {}), ...(companyQuestions.length ? { company_already_asked: companyQuestions } : {}), known_projects: knownProjects, ...(preparedSearch ? { prepared_search: preparedSearch } : {}), calls: ctx.calls.map(c => (c.summary ? { ...c, transcript: undefined } : { ...c, transcript: c.transcript?.slice(0, 800) })), profiles: ctx.profiles, main_project: ctx.main_project, original_attribution: ctx.original_attribution, commitments: ctx.commitments, asked: askedQuestions(ctx.asked, companyQuestions), sent_projects: ctx.sent_projects, ...(ctx.staff_sent?.projects.length || ctx.staff_sent?.media.images || ctx.staff_sent?.media.documents || ctx.staff_sent?.media.videos || ctx.staff_sent?.media.location_links ? { staff_sent: ctx.staff_sent } : {}), ...(ctx.client_interest?.length ? { client_interest: ctx.client_interest } : {}), pending_questions: ctx.pending_questions, colleague_answers: ctx.colleague_answers, refused_now: refusedNow, ...(refusalSaid ? { refusal_already_sent: true } : {}), ...(relayTurn ? { trigger: 'colleague_answer' } : {}) }) }];
+    const messages: ModelMessage[] = [{ role: 'user', content: JSON.stringify(dropEmpty({ now: ctx.now, language, ...(memory ? { memory: { summary: memory.summary, facts: memory.facts } } : {}), history, ...(lastCompany ? { last_company_message: { from: lastCompany.role === 'agent' ? 'assistant' : 'colleague', text: lastCompany.text.slice(0, 600) } } : {}), ...(companyQuestions.length ? { company_already_asked: companyQuestions } : {}), known_projects: knownProjects, ...(preparedSearch ? { prepared_search: preparedSearch } : {}), calls: ctx.calls.map(c => (c.summary ? { ...c, transcript: undefined } : { ...c, transcript: c.transcript?.slice(0, 800) })), profiles: ctx.profiles, main_project: ctx.main_project, original_attribution: ctx.original_attribution, commitments: ctx.commitments, asked: askedQuestions(ctx.asked, companyQuestions), sent_projects: ctx.sent_projects, ...(ctx.staff_sent?.projects.length || ctx.staff_sent?.media.images || ctx.staff_sent?.media.documents || ctx.staff_sent?.media.videos || ctx.staff_sent?.media.location_links ? { staff_sent: ctx.staff_sent } : {}), ...(ctx.client_interest?.length ? { client_interest: ctx.client_interest } : {}), pending_questions: ctx.pending_questions, colleague_answers: ctx.colleague_answers, refused_now: refusedNow, ...(refusalSaid ? { refusal_already_sent: true } : {}), ...(relayTurn ? { trigger: 'colleague_answer' } : {}) })) }];
     const signal = AbortSignal.timeout(limits.deadlineMs);
     // Prompt in three parts, stable first so the prompt cache reuses the longest start: core rules (same
     // for every company), tool guidance (same while the tool list is), then this company's settings.
@@ -293,7 +307,7 @@ export async function planAgentTurn(ctx: AgentContext, generate: Generate, limit
             if (signal.aborted)
                 throw new Error('Turn deadline exceeded');
             modelUsed = true;
-            const response = await generate({ system, messages, tools: AGENT_TOOLS, signal });
+            const response = await generate({ system, messages, tools: WIRE_TOOLS, signal });
             // All input counted: uncached, read from the cache and written to it (12 Dec: only uncached was kept).
             usage = { input_tokens: usage.input_tokens + (response.usage?.input_tokens ?? 0), output_tokens: usage.output_tokens + (response.usage?.output_tokens ?? 0),
                 cache_read_tokens: usage.cache_read_tokens + (response.usage?.cache_read_input_tokens ?? 0), cache_write_tokens: usage.cache_write_tokens + (response.usage?.cache_creation_input_tokens ?? 0), model_calls: usage.model_calls + 1 };

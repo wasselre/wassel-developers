@@ -116,7 +116,7 @@ export const REGISTRY: RegistryTool[] = [
     {
         name: 'payment_plans',
         workspace: 'projects',
-        description: 'The project\'s approved payment plans (percent split, schedule). Use for installment, down payment and payment questions. Amounts may be computed from a listed unit price.',
+        description: 'The project\'s approved payment plans (split, schedule), for instalment, down payment and payment questions. Amounts may be computed from a listed unit price.',
         input_schema: projectInput,
         run: (ctx, input) => {
             const p = approvedProject(ctx, input);
@@ -130,7 +130,7 @@ export const REGISTRY: RegistryTool[] = [
     {
         name: 'project_buildings',
         workspace: 'projects',
-        description: 'The project\'s buildings or phases with floors and handover dates. Use for handover, phase and "when is it ready" questions.',
+        description: 'The project\'s buildings or phases with floors and handover dates.',
         input_schema: projectInput,
         run: (ctx, input) => {
             const p = approvedProject(ctx, input);
@@ -145,7 +145,7 @@ export const REGISTRY: RegistryTool[] = [
     {
         name: 'project_material',
         workspace: 'projects',
-        description: 'Whether the project has an approved customer message and files (brochure, images) that send_project delivers. Use before promising a brochure, photos or details.',
+        description: 'Whether the project has an approved message and files that send_project delivers; check before promising them.',
         input_schema: projectInput,
         run: (ctx, input) => {
             const p = approvedProject(ctx, input);
@@ -182,8 +182,8 @@ export const REGISTRY: RegistryTool[] = [
         // Real customers asked for a brochure in 66 of 775 old-CRM chats (Stage 2, 9 Dec).
         name: 'project_media',
         workspace: 'projects',
-        guidance: 'Pictures, a video or a brochure: project_media, then send_project_photos for photos, or the video or brochure link on its own line exactly as project_media gave it.',
-        description: 'The project photos, video links and brochure link. Use when the customer asks for pictures, a video or a brochure. Photos go with send_project_photos; a video or brochure link may be written in the reply on its own line, exactly as given here.',
+        guidance: 'Pictures, a video or a brochure: project_media, then send_project_photos for photos, or the video or brochure link on its own line exactly as given.',
+        description: 'The project\'s photos, video links and brochure link.',
         input_schema: projectInput,
         run: (ctx, input) => {
             const p = approvedProject(ctx, input);
@@ -199,8 +199,8 @@ export const REGISTRY: RegistryTool[] = [
         // Real customers asked where a project is in 129 of 775 old-CRM chats (Stage 2, 9 Dec).
         name: 'project_location',
         workspace: 'projects',
-        guidance: 'Where is the project: project_location gives its map link; send one short line naming the project with the link on its own line, and never write any other link.',
-        description: 'The project\'s map link (Google Maps). Use when the customer asks where the project is or wants the location. Put the link on its own line after one short line naming the project; it is the only link a reply may carry.',
+        guidance: 'Where is the project: project_location gives its map link; one short line naming the project, the link on its own line, no other link.',
+        description: 'The project\'s map link (Google Maps).',
         input_schema: projectInput,
         run: (ctx, input) => {
             const p = approvedProject(ctx, input);
@@ -215,7 +215,7 @@ export const REGISTRY: RegistryTool[] = [
         // 9 Dec). The app has no project-wide promotion; Sales issues price offers to one customer at a time.
         name: 'project_offers',
         workspace: 'inventory',
-        description: 'This customer\'s own approved price offers (unit, amount, discount, end date) issued by Sales. Use when the customer asks about a discount, an offer or the best price. Never invent, change or negotiate a discount.',
+        description: 'This customer\'s own approved price offers from Sales (unit, amount, discount, end date), for discount, offer or best-price questions. Never invent, change or negotiate a discount.',
         input_schema: { type: 'object', properties: { project_id: { type: 'string' } }, required: [], additionalProperties: false },
         run: (ctx, input) => {
             const p = input.project_id === undefined ? null : approvedProject(ctx, input);
@@ -240,8 +240,8 @@ REGISTRY.push(
         // Real customers asked to visit in 39 of 775 old-CRM chats; times were agreed one question at a time.
         name: 'visit_times',
         workspace: 'sales',
-        guidance: 'A customer who wants to visit but names no time: visit_times, offer two or three of its times in one short line, and book_visit with the one they pick (its at exactly). A bare yes or ok to several times picks none: ask which day suits them without suggesting one (never «تقصد الثلاثاء؟»).',
-        description: 'Two or three free visit times for a project, from the team\'s working days and hours and the project\'s booked visits, in the company time zone. Give day (YYYY-MM-DD, local) for times on that day only. The at values go to book_visit as they are.',
+        guidance: 'Wants a visit but names no time: visit_times, offer two or three of its times in one short line, book_visit with the one they pick (its at exactly). A bare yes or ok to several times picks none: ask which day suits them, suggesting none (never «تقصد الثلاثاء؟»).',
+        description: 'Two or three free local visit times for a project; day (YYYY-MM-DD) limits them to that day. Pass an at to book_visit as it is.',
         input_schema: { type: 'object', properties: { project_id: { type: 'string' }, day: { type: 'string' } }, required: ['project_id'], additionalProperties: false },
         run: (ctx, input) => {
             const p = approvedProject(ctx, input);
@@ -258,8 +258,8 @@ REGISTRY.push(
         // Real customers asked about financing or instalments in many old-CRM chats (refused topic until now).
         name: 'financing_estimate',
         workspace: 'sales',
-        guidance: 'A monthly instalment question: financing_estimate with a unit_id or a price you have (it refuses where the company has estimates off); say it is an estimate and that the bank sets the final terms (in Arabic, naturally: «أهلية سكني ومبلغ التمويل يحددها البنك»). A Sakani, loan or eligibility question also reaches the team for the financing steps: say a colleague will follow up on it. Never say they qualify, are eligible or will be approved.',
-        description: 'A monthly instalment ESTIMATE from the app\'s financing calculator (flat bank rates): give unit_id or price, and down_payment_percent or down_payment, and years (5 to 25, default 15). salary is accepted but never used to judge eligibility. Always an estimate: final terms and approval are the bank\'s.',
+        guidance: 'A monthly instalment question: financing_estimate with a unit_id or a price you have; say it is an estimate and the bank sets the final terms («أهلية سكني ومبلغ التمويل يحددها البنك»). A Sakani, loan or eligibility question also goes to the team: say a colleague will follow up. Never say they qualify or will be approved.',
+        description: 'A monthly instalment ESTIMATE (flat bank rates) for unit_id or price, with down_payment_percent or down_payment and years (5 to 25, default 15). salary never judges eligibility.',
         input_schema: { type: 'object', properties: { unit_id: { type: 'string' }, price: { type: 'number' }, down_payment: { type: 'number' }, down_payment_percent: { type: 'number' }, years: { type: 'number' }, salary: { type: 'number' } }, required: [], additionalProperties: false },
         run: (ctx, input) => {
             if (ctx.settings?.financing_estimates !== true)

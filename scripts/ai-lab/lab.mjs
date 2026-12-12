@@ -13,9 +13,9 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { loadRuntime } from '../ai-evals/run.mjs';
-import { agentContext } from '../ai-evals/core.mjs';
+import { agentContext, scoreAgent } from '../ai-evals/core.mjs';
 import { catalog as labCatalog, baseCatalog } from './catalog.mjs';
-import { scenarios } from './scenarios.mjs';
+// The long set's customer list moved out when scenarios.mjs became the scenario lab (10 Dec); only --set single runs here now.
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..', '..');
@@ -192,7 +192,8 @@ async function runSingle(runtime, model, c) {
   return { id: c.id, theme: c.expected?.behavior || 'single', lang: runtime.languageOf(last.text), expect: JSON.stringify(c.expected), history,
     rules: c.rules || null, profiles: c.profiles || [],
     turns: [{ customer: last.text, reply, actions: plan.actions || [], tools: shortTrace(plan), guard: plan.guard_problems || [], fallback: !!plan.fallback, model_used: !!plan.model_used, error, calls: sink.calls, input: sink.input, output: sink.output, cost: sink.cost }],
-    ended: 'single', ...sink };
+    ended: 'single', ...sink,
+    _scored: judgeModel === 'rules' ? scoreAgent(c, { ...plan, guard_problems: plan.guard_problems || [], actions: plan.actions || [] }, null, runtime) : null };
 }
 
 // ---------- judge
@@ -219,6 +220,12 @@ Answer with ONLY a JSON object, no fences:
 
 const judgeCache = {};
 async function judgeChat(chat, setKind) {
+  // --judge rules: the eval set's own code checks (scripts/ai-evals/core.mjs scoreAgent), no judge model, $0.
+  if (judgeModel === 'rules') {
+    if (setKind !== 'single') throw new Error('--judge rules works only with --set single');
+    const s = chat._scored; delete chat._scored;
+    return { pass: s.pass, score: s.pass ? 5 : 1, errors: s.problems.map((why) => ({ turn: 1, type: 'rule', severity: 'critical', quote: '', why })), summary: s.pass ? 'pass' : s.problems.join('; ') };
+  }
   const cat = setKind === 'single' ? baseCatalog : labCatalog;
   const system = judgeCache[setKind] ||= JUDGE_SYSTEM(cat);
   const convo = {
@@ -252,7 +259,8 @@ async function main() {
   const dir = join(OUT, tag); mkdirSync(dir, { recursive: true });
   try {
     for (const kind of sets) {
-      let items = kind === 'single' ? singles : scenarios;
+      if (kind !== 'single') throw new Error('The long set is gone: use scripts/ai-lab/scenarios.mjs.');
+      let items = singles;
       if (only) items = items.filter((x) => only.includes(x.id));
       items = items.slice(0, limit);
       for (const model of models) {

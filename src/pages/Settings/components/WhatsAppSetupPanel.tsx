@@ -54,8 +54,6 @@ export default function WhatsAppSetupPanel({ services = liveServices }: { servic
   const accessKnown = useAccessStore((s) => s.status === 'ready' || s.status === 'error');
   const canAssignOwner = useHas('sales', 'lines.assign');
   const [drafts, setDrafts] = useState<WhatsAppDraft[]>([]);
-  // Official sales lines are set up in their own tab, but they belong to a salesperson like any other (BW-S7-6).
-  const [official, setOfficial] = useState<WhatsAppDraft[]>([]);
   const [ready, setReady] = useState(false);
   const [saving, setSaving] = useState<string | null>(null);
   // A line whose owner is being saved: its steps wait, so they carry the version that save returns.
@@ -67,9 +65,9 @@ export default function WhatsAppSetupPanel({ services = liveServices }: { servic
   const [error, setError] = useState<string | null>(null);
   // The line setup is read only for those who may manage it; everyone else sees the read-only view below.
   useEffect(() => { if (!canConnect) return; let alive = true; setNotice(null); setError(null); setReady(false); void services.load().then(all => {
-    // Official lines are Meta's and have their own tab; pairing one here would be meaningless.
+    // Official lines are Meta's and have their own page («الخط الرسمي»); pairing one here would be meaningless.
     const rows = all.filter(row => row.provider !== 'meta_cloud');
-    if (alive) { setDrafts(rows.length ? rows : [emptySalesDraft()]); setOfficial(all.filter(row => row.provider === 'meta_cloud' && row.purpose === 'sales' && row.version > 0)); setSavedPurpose(savedPurposes(rows)); setReady(true); }
+    if (alive) { setDrafts(rows.length ? rows : [emptySalesDraft()]); setSavedPurpose(savedPurposes(rows)); setReady(true); }
   }).catch((err: unknown) => { if (alive) { setDrafts([emptySalesDraft()]); setError(setupLoadMessage(err, ar)); } });
     return () => { alive = false; };
   }, [services, ar, canConnect]);
@@ -110,9 +108,11 @@ export default function WhatsAppSetupPanel({ services = liveServices }: { servic
         : (ar ? 'جارٍ التحقق من صلاحياتك…' : 'Checking your permissions…')}</p>
     </section>;
   }
-  const readiness = readinessOf(ready ? [...drafts, ...official] : error ? 'error' : null);
+  // This page counts the Wassel lines only; the official lines are counted on their own page.
+  const readiness = readinessOf(ready ? drafts : error ? 'error' : null);
+  const internal = ready ? drafts.filter((d) => d.purpose === 'operations' && d.version > 0).length : undefined;
   return <section className="wa-lines" dir={ar ? 'rtl' : 'ltr'} aria-label="WhatsApp connection setup">
-    <LineFigures ar={ar} readiness={readiness} />
+    <LineFigures ar={ar} readiness={readiness} internal={internal} />
     {error && <p role="alert" className="wa-banner wa-banner--danger">{error}</p>}
     {notice && <p role="status" className="wa-banner wa-banner--done">{notice}</p>}
     <div className="wa-lines__cols">
@@ -130,7 +130,6 @@ export default function WhatsAppSetupPanel({ services = liveServices }: { servic
                 onClick={() => setDrafts(rows => [...rows,{...emptySalesDraft(),expected_phone:null,session_name: rows.some(d => d.session_name === 'app_operations') ? `app_operations_${rows.length+1}` : 'app_operations',purpose:'operations',label_ar:'العمليات',label_en:'Operations'}])}>{ar ? 'إضافة خط آخر' : 'Add another line'}</Button>
             </div>
           </div>
-          {canAssignOwner && official.length > 0 && <p className="wa-card__line">{ar ? 'اختيار صاحب كل خط رسمي في «الخطوط الرسمية» أسفل هذه الصفحة.' : 'Each official line\'s owner is chosen under «Official lines» below.'}</p>}
         </div>
         {drafts.map((draft, index) => <LineCard key={index} ar={ar} draft={draft} ready={ready} busy={busy}
           onChange={(patch) => change(index, patch)}
@@ -150,13 +149,13 @@ export default function WhatsAppSetupPanel({ services = liveServices }: { servic
 }
 
 /** The company's lines at a glance (P13.S3): only figures the app has; «—» until they are read (P13.S3.5). */
-function LineFigures({ ar, readiness }: { ar: boolean; readiness: ReturnType<typeof readinessOf> }) {
+function LineFigures({ ar, readiness, internal }: { ar: boolean; readiness: ReturnType<typeof readinessOf>; internal?: number }) {
   const known = readiness.state !== 'checking' && readiness.state !== 'unknown';
   const live = whatsappStructure.inboundEnabled && whatsappStructure.sendingEnabled;
-  return <KeyFigures label={ar ? 'خطوط واتساب للمبيعات' : 'Sales WhatsApp lines'} items={[
+  return <KeyFigures label={ar ? 'خطوط وصل' : 'Wassel lines'} items={[
     { key: 'working', label: ar ? 'خطوط مبيعات تعمل' : 'Sales lines working', value: known ? readiness.working : undefined },
     { key: 'waiting', label: ar ? 'تنتظر الربط' : 'Waiting to link', value: known ? readiness.waiting : undefined },
-    { key: 'official', label: ar ? 'منها رسمية' : 'Of them official', value: known ? readiness.official : undefined },
+    { key: 'internal', label: ar ? 'خطوط داخلية' : 'Internal lines', value: known ? internal : undefined },
     { key: 'messaging', label: ar ? 'الإرسال والاستقبال' : 'Messaging', value: live ? (ar ? 'مفعّلان' : 'Active') : (ar ? 'غير مفعّلين' : 'Inactive') },
   ]} />;
 }
@@ -211,23 +210,22 @@ function LineCard({ ar, draft, ready, busy, owner, onChange, onSave, onOpen, onC
   return <article className="wa-card" aria-label={name}>
     <div className="wa-card__head">
       <div className="wa-card__title"><Phone aria-hidden="true" /><h3>{name}</h3></div>
-      {draft.expected_phone && <bdi className="wa-card__phone" dir="ltr">{draft.expected_phone}</bdi>}
       <StatusChip tone={status.tone}>{status.label}</StatusChip>
     </div>
     <div className="wa-fields">
       <TextField label={ar ? 'الاسم بالعربية' : 'Arabic label'} value={draft.label_ar} maxLength={120} onChange={(v) => onChange({ label_ar: v })} />
       <TextField label={ar ? 'الاسم بالإنجليزية' : 'English label'} value={draft.label_en} maxLength={120} onChange={(v) => onChange({ label_en: v })} />
       <TextField label={ar ? 'رقم الشركة' : 'Company phone'} type="tel" dir="ltr" value={draft.expected_phone ?? ''} placeholder={ar ? 'غير محدد بعد' : 'Not provided yet'}
+        hint={ar ? 'يجب أن يطابق الرقم المرتبط فعلياً.' : 'Must match the phone actually linked.'}
         disabled={locked} onChange={(v) => onChange({ expected_phone: v || null })} />
-      <TextField label={ar ? 'المعرّف الداخلي للخط (لا يراه العملاء)' : 'Internal line ID (customers never see it)'} dir="ltr" value={draft.session_name}
-        disabled={saved || locked} onChange={(v) => onChange({ session_name: v })} />
+      {!saved && <TextField label={ar ? 'المعرّف الداخلي للخط (لا يراه العملاء)' : 'Internal line ID (customers never see it)'} dir="ltr" value={draft.session_name}
+        onChange={(v) => onChange({ session_name: v })} />}
       <div className="wa-fields__wide">
         <ChoiceButtons label={ar ? 'استخدام الخط' : 'Line purpose'} value={draft.purpose}
           onChange={(v) => onChange({ purpose: v as WhatsAppDraft['purpose'] })}
           options={[{ value: 'sales', label: ar ? 'المبيعات والعملاء' : 'Sales and customers' }, { value: 'operations', label: ar ? 'التواصل التشغيلي الداخلي' : 'Internal operations' }]} />
       </div>
     </div>
-    <p className="wa-card__line wa-card__line--warn">{ar ? 'الرقم المسجل هنا يجب أن يطابق الرقم المرتبط فعلياً قبل السماح باستخدام الخط.' : 'The phone recorded here must match the linked phone before the line can be used.'}</p>
     <ol className="wa-stages" aria-label={ar ? 'مراحل الخط' : 'Line stages'}>
       {stages.map((s, i) => <li key={s.key} className="wa-stages__row">
         <span className="wa-stages__what"><StageMark state={s.state} n={i + 1} /><span className="wa-stages__name">{s.name}</span></span>

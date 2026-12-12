@@ -1,22 +1,34 @@
-// Settings → WhatsApp → Official lines: Meta sign-up or manual ids, then the shared activation check.
+// Settings → WhatsApp → Lines → «الخط الرسمي»: one official line at a time, picked at the top of its card (Saad, 12 Dec 2026),
+// with Meta sign-up or manual ids, then the shared activation check.
 import { useEffect, useState, type ReactNode } from 'react';
-import { BadgeCheck, Check, Plus, RefreshCw, Save, ShieldAlert } from 'lucide-react';
+import { BadgeCheck, Check, ChevronDown, ChevronUp, Plus, RefreshCw, Save } from 'lucide-react';
 import { Button } from '@/components/ui/standard/Button';
 import { TextField } from '@/components/ui/standard/Field';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { StatusChip } from '@/components/ui/standard/Chips';
 import { formatFull } from '@/components/ui/standard/dates';
+import { HelpButton } from '@/components/ui/standard/HelpButton';
+import { LoadingShapes } from '@/components/ui/standard/States';
+import { ViewSwitch, viewSwitchTabId } from '@/components/ui/standard/ViewSwitch';
 import '@/pages/Settings/components/whatsappLines.css';
 import { useAppStore } from '@/stores/appStore';
 import { useHas } from '@/lib/access/useAccess';
-import { setWhatsAppPairing } from '@/lib/whatsappSetup/client';
 import { normalizeWhatsAppPhone, validOwnSession, type WhatsAppDraft } from '@/lib/whatsappSetup/config';
 import { checkCloudLine, cloudCapability, loadCloudLines, saveCloudLine, type CloudLineDraft } from '@/lib/whatsappCloud/client';
-import { LineButton, LineNotice, LinePanel, lineColors } from '@/pages/Settings/components/WhatsAppLineControls';
+import { setWhatsAppPairing as livePairing } from '@/lib/whatsappSetup/client';
 import { messagingLimitLabel, nameStatusLabel, qualityLabel } from './format';
 import OfficialSignupButton from './OfficialSignupButton';
 import { LineOwnerPicker } from '@/pages/Settings/components/WhatsAppLineOwner';
 import OfficialReadinessCard from './OfficialReadinessCard';
+
+/** The calls the card makes; a local preview hands in stand-ins. */
+export interface OfficialLineServices {
+  load: () => Promise<CloudLineDraft[]>;
+  save: (draft: CloudLineDraft) => Promise<CloudLineDraft>;
+  check: (session: string) => Promise<CloudLineDraft>;
+  setPairing: (draft: CloudLineDraft, enabled: boolean) => Promise<Partial<CloudLineDraft>>;
+}
+const liveServices: OfficialLineServices = { load: () => loadCloudLines(), save: (draft) => saveCloudLine(draft), check: (session) => checkCloudLine(session), setPairing: (draft, enabled) => livePairing(draft, enabled) };
 
 /** Each saved line's stored purpose: an owner is offered only on a line saved as Sales, whatever its card shows now. */
 function savedPurposes(rows: CloudLineDraft[]): Record<string, WhatsAppDraft['purpose']> {
@@ -30,8 +42,23 @@ function emptyLine(existing: CloudLineDraft[]): CloudLineDraft {
   return { session_name: n === 1 ? 'app_official' : `app_official_${n}`, expected_phone: null, purpose: 'sales', label_ar: 'الخط الرسمي', label_en: 'Official line', pairing_enabled: false, inbound_enabled: false, version: 0, provider: 'meta_cloud', phone_number_id: '', waba_id: '', cloud: null };
 }
 
-/** `signup` false leaves out the Facebook sign-up button where the page already offers it (Settings → WhatsApp → «إضافة خط»). */
-export default function OfficialLinesPanel({ signup = true }: { signup?: boolean } = {}) {
+const PICK = 'wa-official-pick';
+const PICKED = 'wa-official-line';
+/** The default names a line gets; a line still called so is named by its number in the picker alone (P13.S2.1). */
+const DEFAULT_NAMES = new Set(['الخط الرسمي', 'Official line', '']);
+
+/**
+ * One card (P13.S4): the official lines picked at its top («الخط الرسمي 1 | الخط الرسمي 2», the shared ViewSwitch), then
+ * the chosen line: its facts from Meta, its names and number, its owner and its four stages. Meta's ids are needed to
+ * add a line by hand, so they show on a new line and sit behind «التفاصيل التقنية» on a saved one (P13.S8.1).
+ * `signup` false leaves out the Facebook sign-up where the card beside it offers it.
+ */
+export default function OfficialLinesPanel({ signup = true, readiness = true, services = liveServices }: {
+  signup?: boolean;
+  /** False where the page draws the sign-up readiness card beside this one. */
+  readiness?: boolean;
+  services?: OfficialLineServices;
+} = {}) {
   const ar = useAppStore((state) => state.language === 'ar');
   const canConnect = useHas('technical', 'connections.manage');
   const canCheckSignup = useHas('technical', 'whatsapp.official.connect');
@@ -40,10 +67,12 @@ export default function OfficialLinesPanel({ signup = true }: { signup?: boolean
   const capability = cloudCapability();
   const live = capability.inboundEnabled || capability.sendingEnabled;
   const [lines, setLines] = useState<CloudLineDraft[]>([]);
+  const [picked, setPicked] = useState(0);
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [technical, setTechnical] = useState(false);
   // What each saved line is stored as, apart from the purpose its card may show unsaved.
   const [savedPurpose, setSavedPurpose] = useState<Record<string, WhatsAppDraft['purpose']>>({});
   // A line whose owner is being saved: its steps wait, so they carry the version that save returns.
@@ -51,10 +80,10 @@ export default function OfficialLinesPanel({ signup = true }: { signup?: boolean
   const blocked = !!busy || !!ownerSaving;
   const t = (en: string, arText: string) => ar ? arText : en;
   const load = async () => {
-    try { const rows = await loadCloudLines(); setLines(rows); setSavedPurpose(savedPurposes(rows)); setReady(true); setError(null); }
+    try { const rows = await services.load(); setLines(rows); setSavedPurpose(savedPurposes(rows)); setReady(true); setError(null); }
     catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
   };
-  useEffect(() => { let alive = true; void loadCloudLines().then((rows) => { if (alive) { setLines(rows); setSavedPurpose(savedPurposes(rows)); setReady(true); } }).catch((cause: unknown) => { if (alive) setError(cause instanceof Error ? cause.message : String(cause)); }); return () => { alive = false; }; }, []);
+  useEffect(() => { let alive = true; void services.load().then((rows) => { if (alive) { setLines(rows); setSavedPurpose(savedPurposes(rows)); setReady(true); } }).catch((cause: unknown) => { if (alive) setError(cause instanceof Error ? cause.message : String(cause)); }); return () => { alive = false; }; }, [services]);
   const change = (index: number, patch: Partial<CloudLineDraft>) => setLines((rows) => rows.map((row, i) => i === index ? { ...row, ...patch } : row));
   const run = async (index: number, step: () => Promise<CloudLineDraft>, done: string) => {
     const line = lines[index]; if (!line) return;
@@ -73,75 +102,114 @@ export default function OfficialLinesPanel({ signup = true }: { signup?: boolean
     let phone: string | null;
     try { phone = normalizeWhatsAppPhone(line.expected_phone ?? ''); } catch { phone = null; }
     if (!phone) { setError(t("Enter the line's number with its country code.", 'أدخل رقم الخط مع رمز الدولة.')); return; }
-    void run(index, () => saveCloudLine({ ...line, expected_phone: phone }), t('Line saved. Open it, then check it with Meta.', 'حُفظ الخط. افتحه ثم تحقق منه مع ميتا.'));
+    void run(index, () => services.save({ ...line, expected_phone: phone }), t('Line saved. Open it, then check it with Meta.', 'حُفظ الخط. افتحه ثم تحقق منه مع ميتا.'));
   };
+  const choose = (index: number) => { setPicked(index); setNotice(null); setTechnical(false); };
+  const addLine = () => { setLines((rows) => [...rows, emptyLine(rows)]); choose(lines.length); };
 
-  return <section className="max-w-5xl min-w-0 space-y-4" dir={ar ? 'rtl' : 'ltr'} aria-label={ar ? 'خطوط واتساب الرسمية' : 'Official WhatsApp lines'}>
-    <LinePanel title={t("Official lines on Meta's platform", 'الخطوط الرسمية على منصة ميتا')} hint={capability.signupEnabled ? t('Connect a new number with Facebook. A number linked to the cloud phone today must never be added here: moving it unlinks it from the cloud phone.', 'اربط رقماً جديداً عبر فيسبوك. لا يضاف هنا أي رقم مربوط بالهاتف السحابي اليوم، فنقله يفصله عن الهاتف السحابي.') : t("Official sign-up with Facebook opens after Meta's approval. A number linked to the cloud phone today must never be added here.", 'يفتح التسجيل الرسمي عبر فيسبوك بعد موافقة ميتا. لا يضاف هنا أي رقم مربوط بالهاتف السحابي اليوم.')}>
-      <div className="space-y-4">
-        {signup && <OfficialSignupButton onConnected={() => void load()} />}
-        {!live && <LineNotice><ShieldAlert size={20} aria-hidden="true" className="inline-block align-middle me-2" />{t('Official lines are not switched on for your company yet. Lines can be prepared; checking with Meta, sending and receiving wait until they are.', 'الخطوط الرسمية ليست مفعّلة لشركتك بعد. يمكن تجهيز الخطوط، ويبقى التحقق مع ميتا والإرسال والاستقبال بانتظار تفعيلها.')}</LineNotice>}
-        {error && <div className="space-y-3"><LineNotice tone="error" role="alert">{error}</LineNotice><LineButton onClick={() => void load()}>{t('Try loading again', 'إعادة التحميل')}</LineButton></div>}
-        {notice && <LineNotice tone="success">{notice}</LineNotice>}
-        {!ready && !error && <div className="space-y-2" role="status" aria-label={t('Loading official lines', 'جارٍ تحميل الخطوط الرسمية')}>{[0, 1].map((n) => <div key={n} className="h-24 rounded-2xl animate-pulse" style={{ background: lineColors.sand }} />)}</div>}
-        {ready && lines.length === 0 && <p className="py-4 text-base">{t('Connected official numbers will appear here.', 'ستظهر هنا أرقام الخطوط الرسمية بعد ربطها.')}</p>}
-        <div className="space-y-4">{lines.map((line, index) => {
-          const locked = line.pairing_enabled;
-          const saved = line.version > 0;
-          const name = (ar ? line.label_ar : line.label_en) || line.session_name;
-          const status = line.inbound_enabled ? { label: t('Active', 'مفعّل'), tone: 'success' as const } : line.pairing_enabled ? { label: t('Open, not checked', 'مفتوح وبانتظار التحقق'), tone: 'sand' as const } : { label: t('Closed', 'مغلق'), tone: 'quiet' as const };
-          const wait = blocked ? t('Wait for the current step', 'انتظر انتهاء الخطوة الحالية') : undefined;
-          // Every step stays on the card (owner rule 3); one that cannot run yet is greyed with its reason.
-          const steps: { key: string; name: string; state: 'done' | 'now' | 'later'; button: ReactNode }[] = [
-            { key: 'save', name: t('Save the line', 'حفظ الخط'), state: saved ? 'done' : 'now',
-              button: <Button tone="secondary" icon={<Save />} disabledReason={locked ? t('Pause the line to edit it', 'أوقف الخط لتعديله') : wait} onClick={() => save(index)}>{t('Save the line', 'حفظ الخط')}</Button> },
-            { key: 'open', name: t('Open the line', 'فتح الخط'), state: locked ? 'done' : saved ? 'now' : 'later',
-              button: <Button tone="secondary" disabledReason={locked ? t('The line is open', 'الخط مفتوح') : !saved ? t('Save the line first', 'احفظ الخط أولاً') : wait}
-                onClick={() => void run(index, async () => ({ ...line, ...(await setWhatsAppPairing(line, true)) }), t('The line is open. Check it with Meta to activate it.', 'فُتح الخط. تحقق منه مع ميتا لتفعيله.'))}>{t('Open the line', 'فتح الخط')}</Button> },
-            { key: 'check', name: t('Check with Meta', 'التحقق مع ميتا'), state: line.inbound_enabled ? 'done' : locked ? 'now' : 'later',
-              button: <Button tone="secondary" icon={<RefreshCw />} disabledReason={!locked ? t('Open the line first', 'افتح الخط أولاً') : !live ? t('Official lines are not switched on yet', 'الخطوط الرسمية غير مفعّلة بعد') : wait}
-                onClick={() => void run(index, () => checkCloudLine(line.session_name), t('Meta confirmed the number. The line is active.', 'أكدت ميتا الرقم، والخط مفعّل.'))}>{line.inbound_enabled ? t('Check again with Meta', 'إعادة التحقق مع ميتا') : t('Check with Meta and activate', 'التحقق مع ميتا والتفعيل')}</Button> },
-            { key: 'pause', name: t('Pause when needed', 'إيقاف الخط عند الحاجة'), state: 'later',
-              button: <Button tone="quiet" disabledReason={!locked ? t('The line is not open', 'الخط غير مفتوح') : wait}
-                onClick={() => void run(index, async () => ({ ...line, ...(await setWhatsAppPairing(line, false)) }), t('The line is paused and out of messages. It can be edited now.', 'أوقف الخط وخرج من الرسائل. يمكن تعديله الآن.'))}>{t('Pause the line', 'إيقاف الخط')}</Button> },
-          ];
-          return <article key={line.session_name + index} className="wa-card" aria-label={name}>
-            <div className="wa-card__head">
-              <div className="wa-card__title"><BadgeCheck aria-hidden="true" /><h4>{name}</h4></div>
-              {line.cloud?.verified_name && <span className="wa-card__phone">{line.cloud.verified_name}</span>}
-              <StatusChip tone={status.tone}>{status.label}</StatusChip>
-            </div>
-            {line.cloud?.signup_error && <p role="alert" className="wa-banner wa-banner--danger">{(ar ? line.cloud.signup_error.ar : line.cloud.signup_error.en) || t('Meta did not finish sign-up. Start again.', 'لم تكمل ميتا التسجيل. أعد المحاولة.')}</p>}
-            {line.cloud?.checked_at && <dl className="wa-facts">
-              <div><dt>{t('Name review', 'مراجعة الاسم')}</dt><dd>{nameStatusLabel(line.cloud.name_status, ar)}</dd></div>
-              <div><dt>{t('Quality', 'الجودة')}</dt><dd>{qualityLabel(line.cloud.quality_rating, ar)}</dd></div>
-              <div><dt>{t('Daily limit', 'الحد اليومي')}</dt><dd>{messagingLimitLabel(line.cloud.messaging_limit, ar)}</dd></div>
-              <div><dt>{t('Checked', 'آخر تحقق')}</dt><dd><bdi>{formatFull(new Date(line.cloud.checked_at), new Date(), ar ? 'ar' : 'en')}</bdi></dd></div>
-            </dl>}
-            {canConnect && <div className="wa-fields">
-              <TextField label={t('Arabic label', 'الاسم بالعربية')} maxLength={120} value={line.label_ar} disabled={locked} onChange={(value) => change(index, { label_ar: value })} />
-              <TextField label={t('English label', 'الاسم بالإنجليزية')} maxLength={120} value={line.label_en} disabled={locked} onChange={(value) => change(index, { label_en: value })} />
-              <TextField label={t('Phone number', 'رقم الهاتف')} type="tel" dir="ltr" value={line.expected_phone ?? ''} disabled={locked} onChange={(value) => change(index, { expected_phone: value || null })} />
-              <TextField label={t('Line name', 'اسم الخط')} dir="ltr" value={line.session_name} disabled={saved} onChange={(value) => change(index, { session_name: value })} />
-              <TextField label={t('Meta phone number id', 'معرّف الرقم لدى ميتا')} dir="ltr" inputMode="numeric" value={line.phone_number_id} disabled={locked} onChange={(value) => change(index, { phone_number_id: value.replace(/\D/g, '') })} />
-              <TextField label={t('WhatsApp account id', 'معرّف حساب واتساب')} dir="ltr" inputMode="numeric" value={line.waba_id} disabled={locked} onChange={(value) => change(index, { waba_id: value.replace(/\D/g, '') })} />
-              <div className="wa-fields__wide">
-                <ChoiceButtons label={t('Used for', 'الاستخدام')} value={line.purpose} onChange={(value) => { if (!locked) change(index, { purpose: value as WhatsAppDraft['purpose'] }); }}
-                  options={[{ value: 'sales', label: t('Sales and customers', 'المبيعات والعملاء'), disabled: locked }, { value: 'operations', label: t('Internal operations', 'التواصل التشغيلي الداخلي'), disabled: locked }]} />
-              </div>
-            </div>}
-            {canAssignOwner && line.purpose === 'sales' && saved && savedPurpose[line.session_name] === 'sales' && <LineOwnerPicker draft={line} ar={ar} disabled={!!busy} onBusyChange={(saving) => setOwnerSaving(saving ? line.session_name : null)} onSaved={(saved) => change(index, saved)} />}
-            {canConnect && <ol className="wa-stages" aria-label={t('Line stages', 'مراحل الخط')}>
-              {steps.map((step, i) => <li key={step.key} className="wa-stages__row">
-                <span className="wa-stages__what"><span className={`wa-stages__mark${step.state === 'done' ? ' wa-stages__mark--done' : step.state === 'now' ? ' wa-stages__mark--now' : ''}`} aria-hidden="true">{step.state === 'done' ? <Check /> : i + 1}</span><span className="wa-stages__name">{step.name}</span></span>
-                {step.button}
-              </li>)}
-            </ol>}
-          </article>;
-        })}</div>
-        {canConnect && ready && <div><Button tone="secondary" icon={<Plus />} disabledReason={lines.some((line) => line.version === 0) ? t('Save the current line before adding another.', 'احفظ الخط الحالي قبل إضافة خط آخر.') : undefined} onClick={() => setLines((rows) => [...rows, emptyLine(rows)])}>{t('Add an official line manually', 'إضافة خط رسمي يدوياً')}</Button></div>}
+  const index = Math.min(picked, Math.max(0, lines.length - 1));
+  const line = lines[index];
+  const title = t('Official lines', 'الخطوط الرسمية');
+  const help = <HelpButton topic={title}>
+    <p>{t("Official WhatsApp lines on Meta's platform. Connect a new number with Facebook, or add one by hand with Meta's ids.", 'خطوط واتساب الرسمية على منصة ميتا. اربط رقماً جديداً عبر فيسبوك، أو أضفه يدوياً بمعرّفات ميتا.')}</p>
+    <p>{t('Each line is saved, opened, then checked with Meta, which activates it. Pause a line to edit it.', 'يُحفظ كل خط ثم يُفتح ثم يُتحقق منه مع ميتا فيُفعَّل. أوقف الخط لتعديله.')}</p>
+  </HelpButton>;
+  const addButton = canConnect && ready
+    ? <Button tone="secondary" icon={<Plus />} disabledReason={lines.some((row) => row.version === 0) ? t('Save the current line before adding another.', 'احفظ الخط الحالي قبل إضافة خط آخر.') : undefined} onClick={addLine}>{t('Add by hand', 'إضافة يدوية')}</Button>
+    : null;
+  const pickerShown = lines.length > 1;
+  const name = line ? (ar ? line.label_ar : line.label_en) || line.session_name : title;
+  const status = !line ? null : line.version === 0 ? { label: t('Not saved', 'غير محفوظ'), tone: 'quiet' as const } : line.inbound_enabled ? { label: t('Active', 'مفعّل'), tone: 'success' as const } : line.pairing_enabled ? { label: t('Open, not checked', 'مفتوح وبانتظار التحقق'), tone: 'sand' as const } : { label: t('Closed', 'مغلق'), tone: 'quiet' as const };
+
+  return <section className="wa-lines" dir={ar ? 'rtl' : 'ltr'} aria-label={t('Official WhatsApp lines', 'خطوط واتساب الرسمية')}>
+    <article className="wa-card" aria-label={title}>
+      <div className="wa-card__head">
+        {pickerShown
+          ? <ViewSwitch id={PICK} panelId={PICKED} label={title} value={String(index)} onChange={(key) => choose(Number(key))}
+            items={lines.map((_, i) => ({ key: String(i), label: t(`Official line ${i + 1}`, `الخط الرسمي ${i + 1}`) }))} />
+          : null}
+        {(!pickerShown || (line && !DEFAULT_NAMES.has((ar ? line.label_ar : line.label_en).trim()))) && <div className="wa-official__name">
+          {!pickerShown && <BadgeCheck aria-hidden="true" />}<h2>{name}</h2></div>}
+        {/* The number shows once (P13.S2.1): in its field for those who edit it, here for everyone else. */}
+        {!canConnect && line?.expected_phone && <bdi className="wa-card__phone" dir="ltr">{line.expected_phone}</bdi>}
+        {status && <StatusChip tone={status.tone}>{status.label}</StatusChip>}
+        <div className="wa-card__tools wa-official__tools">{help}{addButton}</div>
       </div>
-    </LinePanel>
-    {canCheckSignup && <OfficialReadinessCard ar={ar} />}
+      <p className="wa-card__line wa-card__line--warn">{t('Never add a number linked to the cloud phone today: moving it unlinks it there.', 'لا تُضف رقماً مربوطاً بالهاتف السحابي اليوم؛ نقله يفصله عنه.')}</p>
+      {!live && <p className="wa-banner">{t('Official lines are not switched on for your company yet. Lines can be prepared; checking with Meta, sending and receiving wait until they are.', 'الخطوط الرسمية ليست مفعّلة لشركتك بعد. يمكن تجهيز الخطوط، ويبقى التحقق مع ميتا والإرسال والاستقبال بانتظار تفعيلها.')}</p>}
+      {signup && <OfficialSignupButton onConnected={() => void load()} />}
+      {error && <div className="wa-card__head"><p role="alert" className="wa-banner wa-banner--danger">{error}</p><Button tone="secondary" icon={<RefreshCw />} onClick={() => void load()}>{t('Try loading again', 'إعادة التحميل')}</Button></div>}
+      {notice && <p role="status" className="wa-banner wa-banner--done">{notice}</p>}
+      {!ready && !error && <LoadingShapes variant="form" rows={2} label={t('Loading official lines', 'جارٍ تحميل الخطوط الرسمية')} />}
+      {ready && lines.length === 0 && <p className="wa-card__line">{t('Connected official numbers will appear here.', 'ستظهر هنا أرقام الخطوط الرسمية بعد ربطها.')}</p>}
+      {line && <div className="wa-official__line" {...(pickerShown ? { role: 'tabpanel', id: PICKED, 'aria-labelledby': viewSwitchTabId(PICK, String(index)) } : {})}>
+        <LineBody key={line.session_name + index} ar={ar} line={line} index={index} canConnect={canConnect} live={live} blocked={blocked}
+          technical={technical || line.version === 0} onTechnical={line.version === 0 ? undefined : () => setTechnical((open) => !open)} techOpen={technical}
+          change={(patch) => change(index, patch)} save={() => save(index)}
+          open={() => void run(index, async () => ({ ...line, ...(await services.setPairing(line, true)) }), t('The line is open. Check it with Meta to activate it.', 'فُتح الخط. تحقق منه مع ميتا لتفعيله.'))}
+          check={() => void run(index, () => services.check(line.session_name), t('Meta confirmed the number. The line is active.', 'أكدت ميتا الرقم، والخط مفعّل.'))}
+          pause={() => void run(index, async () => ({ ...line, ...(await services.setPairing(line, false)) }), t('The line is paused and out of messages. It can be edited now.', 'أوقف الخط وخرج من الرسائل. يمكن تعديله الآن.'))}
+          owner={canAssignOwner && line.purpose === 'sales' && line.version > 0 && savedPurpose[line.session_name] === 'sales'
+            ? <LineOwnerPicker draft={line} ar={ar} disabled={!!busy} onBusyChange={(saving) => setOwnerSaving(saving ? line.session_name : null)} onSaved={(saved) => change(index, saved)} />
+            : null} />
+      </div>}
+    </article>
+    {readiness && canCheckSignup && <OfficialReadinessCard ar={ar} />}
   </section>;
+}
+
+/** The chosen line: Meta's facts, its fields side by side (owner rule 10), its owner, then every stage at once (owner rule 3). */
+function LineBody({ ar, line, canConnect, live, blocked, technical, techOpen, onTechnical, owner, change, save, open, check, pause }: {
+  ar: boolean; line: CloudLineDraft; index: number; canConnect: boolean; live: boolean; blocked: boolean; technical: boolean; techOpen: boolean;
+  onTechnical?: () => void; owner: ReactNode; change: (patch: Partial<CloudLineDraft>) => void; save: () => void; open: () => void; check: () => void; pause: () => void;
+}) {
+  const t = (en: string, arText: string) => ar ? arText : en;
+  const locked = line.pairing_enabled;
+  const saved = line.version > 0;
+  const wait = blocked ? t('Wait for the current step', 'انتظر انتهاء الخطوة الحالية') : undefined;
+  const steps: { key: string; name: string; state: 'done' | 'now' | 'later'; button: ReactNode }[] = [
+    { key: 'save', name: t('Save the line', 'حفظ الخط'), state: saved ? 'done' : 'now',
+      button: <Button tone="secondary" icon={<Save />} disabledReason={locked ? t('Pause the line to edit it', 'أوقف الخط لتعديله') : wait} onClick={save}>{t('Save the line', 'حفظ الخط')}</Button> },
+    { key: 'open', name: t('Open the line', 'فتح الخط'), state: locked ? 'done' : saved ? 'now' : 'later',
+      button: <Button tone="secondary" disabledReason={locked ? t('The line is open', 'الخط مفتوح') : !saved ? t('Save the line first', 'احفظ الخط أولاً') : wait} onClick={open}>{t('Open the line', 'فتح الخط')}</Button> },
+    { key: 'check', name: t('Check with Meta', 'التحقق مع ميتا'), state: line.inbound_enabled ? 'done' : locked ? 'now' : 'later',
+      button: <Button tone="secondary" icon={<RefreshCw />} disabledReason={!locked ? t('Open the line first', 'افتح الخط أولاً') : !live ? t('Official lines are not switched on yet', 'الخطوط الرسمية غير مفعّلة بعد') : wait}
+        onClick={check}>{line.inbound_enabled ? t('Check again with Meta', 'إعادة التحقق مع ميتا') : t('Check with Meta and activate', 'التحقق مع ميتا والتفعيل')}</Button> },
+    { key: 'pause', name: t('Pause when needed', 'إيقاف الخط عند الحاجة'), state: 'later',
+      button: <Button tone="quiet" disabledReason={!locked ? t('The line is not open', 'الخط غير مفتوح') : wait} onClick={pause}>{t('Pause the line', 'إيقاف الخط')}</Button> },
+  ];
+  return <>
+    {line.cloud?.signup_error && <p role="alert" className="wa-banner wa-banner--danger">{(ar ? line.cloud.signup_error.ar : line.cloud.signup_error.en) || t('Meta did not finish sign-up. Start again.', 'لم تكمل ميتا التسجيل. أعد المحاولة.')}</p>}
+    {line.cloud?.checked_at && <dl className="wa-line-facts">
+      {line.cloud.verified_name && <div><dt>{t('Name on WhatsApp', 'الاسم على واتساب')}</dt><dd>{line.cloud.verified_name}</dd></div>}
+      <div><dt>{t('Name review', 'مراجعة الاسم')}</dt><dd>{nameStatusLabel(line.cloud.name_status, ar)}</dd></div>
+      <div><dt>{t('Quality', 'الجودة')}</dt><dd>{qualityLabel(line.cloud.quality_rating, ar)}</dd></div>
+      <div><dt>{t('Daily limit', 'الحد اليومي')}</dt><dd>{messagingLimitLabel(line.cloud.messaging_limit, ar)}</dd></div>
+      <div><dt>{t('Checked', 'آخر تحقق')}</dt><dd><bdi>{formatFull(new Date(line.cloud.checked_at), new Date(), ar ? 'ar' : 'en')}</bdi></dd></div>
+    </dl>}
+    {canConnect && <div className="wa-fields">
+      <TextField label={t('Arabic label', 'الاسم بالعربية')} maxLength={120} value={line.label_ar} disabled={locked} onChange={(value) => change({ label_ar: value })} />
+      <TextField label={t('English label', 'الاسم بالإنجليزية')} maxLength={120} value={line.label_en} disabled={locked} onChange={(value) => change({ label_en: value })} />
+      <TextField label={t('Phone number', 'رقم الهاتف')} type="tel" dir="ltr" value={line.expected_phone ?? ''} disabled={locked} onChange={(value) => change({ expected_phone: value || null })} />
+      <div className="wa-fields__wide">
+        <ChoiceButtons label={t('Used for', 'الاستخدام')} value={line.purpose} onChange={(value) => { if (!locked) change({ purpose: value as WhatsAppDraft['purpose'] }); }}
+          options={[{ value: 'sales', label: t('Sales and customers', 'المبيعات والعملاء'), disabled: locked }, { value: 'operations', label: t('Internal operations', 'التواصل التشغيلي الداخلي'), disabled: locked }]} />
+      </div>
+      {onTechnical && <div className="wa-fields__end">
+        <Button tone="quiet" icon={techOpen ? <ChevronUp /> : <ChevronDown />} aria-expanded={techOpen} aria-controls="wa-official-technical" onClick={onTechnical}>{t('Technical details', 'التفاصيل التقنية')}</Button>
+      </div>}
+    </div>}
+    {canConnect && technical && <div className="wa-fields" id="wa-official-technical">
+      <TextField label={t('Line name', 'اسم الخط')} dir="ltr" value={line.session_name} disabled={saved} onChange={(value) => change({ session_name: value })} />
+      <TextField label={t('Meta phone number id', 'معرّف الرقم لدى ميتا')} dir="ltr" inputMode="numeric" value={line.phone_number_id} disabled={locked} onChange={(value) => change({ phone_number_id: value.replace(/\D/g, '') })} />
+      <TextField label={t('WhatsApp account id', 'معرّف حساب واتساب')} dir="ltr" inputMode="numeric" value={line.waba_id} disabled={locked} onChange={(value) => change({ waba_id: value.replace(/\D/g, '') })} />
+    </div>}
+    {owner}
+    {canConnect && <ol className="wa-stages" aria-label={t('Line stages', 'مراحل الخط')}>
+      {steps.map((step, i) => <li key={step.key} className="wa-stages__row">
+        <span className="wa-stages__what"><span className={`wa-stages__mark${step.state === 'done' ? ' wa-stages__mark--done' : step.state === 'now' ? ' wa-stages__mark--now' : ''}`} aria-hidden="true">{step.state === 'done' ? <Check /> : i + 1}</span><span className="wa-stages__name">{step.name}</span></span>
+        {step.button}
+      </li>)}
+    </ol>}
+  </>;
 }

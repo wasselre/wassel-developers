@@ -6,7 +6,7 @@
  * scroll, contrast and text size, no cut-off text, no browser dropdown or date box, Latin digits, one h1; and the
  * flows: the home's seven groups with «متقدم» closed until opened, a side list on a computer only, rows that follow
  * each person's pages (two rows, none, only «متقدم»), WhatsApp in five tabs (at most three plus «المزيد» on a phone),
- * every old ?tab= id rewritten to its new tab and section, sections that follow their own permission, and no
+ * every old ?tab= id rewritten to its new tab and section (and «الخطوط» opening the page that holds it), sections that follow their own permission, and no
  * request to another origin, /api or /rest. Exits 1 on failure.
  */
 import { spawn } from 'node:child_process';
@@ -157,8 +157,21 @@ async function flows(page, origin, width, lang) {
   } else if (JSON.stringify(visibleTabs.map((s) => s.trim())) !== JSON.stringify(t.tabs) || moreButton) {
     throw new Error(`${label}: computer tabs ${JSON.stringify(visibleTabs)}`);
   }
-  if (await page.locator('.settings-std__section').count() !== 4) throw new Error(`${label}: «الخطوط» does not hold its four sections`);
-  if (await page.locator('.settings-std__body .settings-std__side, .settings-std__side').count() !== (phone ? 0 : 1)) throw new Error(`${label}: section list on the wrong screen`);
+  // «الخطوط» is two pages behind one switch (12 Dec 2026): the Wassel line (lines, ordering, alerts) and the official line
+  // (lines, connecting one, sign-up readiness); no side list of sections.
+  const linesPage = async (key, ids) => {
+    const tab = page.locator(`#wa-lines-view-tab-${key}`);
+    if (!(await tab.count())) throw new Error(`${label}: the «الخطوط» switch has no ${key} page`);
+    if (await tab.getAttribute('aria-selected') !== 'true') { await tab.click(); await page.locator(`#wa-lines-view-tab-${key}[aria-selected="true"]`).waitFor(); }
+    const shown = await page.locator('.settings-std__section').evaluateAll((els) => els.map((e) => e.id.replace('settings-section-', '')));
+    if (JSON.stringify(shown) !== JSON.stringify(ids)) throw new Error(`${label}: «الخطوط» ${key} page holds ${JSON.stringify(shown)}`);
+    if (await page.locator('.settings-std__side').count()) throw new Error(`${label}: «الخطوط» still draws a side list of sections`);
+  };
+  await linesPage('wassel', ['numbers', 'add-line', 'alerts']);
+  await linesPage('official', ['official', 'add-official', 'official-readiness']);
+  if (!(await where(page)).includes('view=official')) throw new Error(`${label}: the chosen «الخطوط» page is not in the address`);
+  done.push(await checkBasics(page, `${label}-whatsapp-official`, width));
+  await linesPage('wassel', ['numbers', 'add-line', 'alerts']);
   for (const [old, [tab, section]] of Object.entries(OLD)) {
     await open(page, origin, width, lang, `screen=whatsapp&tab=${old}`);
     const at = await where(page);

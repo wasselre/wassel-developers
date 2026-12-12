@@ -22,7 +22,7 @@
 .wa-card__phone { font-size: var(--standard-text-14); color: var(--standard-earth); }
 
 /* A line's fields: three to a row where they fit (P7.5, owner rule 10). */
-.wa-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: var(--standard-space-12) var(--standard-space-16); align-items: start; min-width: 0; }
+.wa-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: var(--standard-space-12) var(--standard-space-16); align-items: start; min-width: 0; }
 .wa-fields > .wa-fields__wide { grid-column: span 2; }
 @container wa-lines (max-width: 520px) { .wa-fields > .wa-fields__wide { grid-column: 1 / -1; } }
 .wa-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8) var(--standard-space-12); min-width: 0; }
@@ -87,9 +87,10 @@
 .wa-pair__steps { margin: 0; padding-inline-start: var(--standard-space-24); display: grid; gap: var(--standard-space-4); font-size: var(--standard-text-16); color: var(--standard-shade); }
 
 /* A line's facts from its last check: small label over value, side by side (P13.S3 without the boxes). */
-.wa-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: var(--standard-space-12); margin: 0; min-width: 0; }
-.wa-facts dt { font-size: var(--standard-text-14); color: var(--standard-earth); }
-.wa-facts dd { margin: 0; font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); color: var(--standard-shade); overflow-wrap: break-word; }
+.wa-line-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: var(--standard-space-12); margin: 0; min-width: 0; }
+.wa-line-facts > div { display: grid; align-content: start; gap: var(--standard-space-4); min-width: 0; }
+.wa-line-facts dt { font-size: var(--standard-text-14); color: var(--standard-earth); }
+.wa-line-facts dd { margin: 0; font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); color: var(--standard-shade); overflow-wrap: break-word; }
 
 /* Add a line: the two kinds side by side from 720px of room; the order form's notice and steps side by side when wide. */
 .wa-choose { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-16); align-items: start; min-width: 0; }
@@ -107,3 +108,31 @@
 .wa-order__what h4 { margin: 0 0 var(--standard-space-8); font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); color: var(--standard-shade); }
 .wa-risk__accept { display: flex; align-items: flex-start; gap: var(--standard-space-12); min-height: 44px; padding-top: var(--standard-space-8); font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); color: var(--standard-shade); }
 .wa-risk__accept input { width: 20px; height: 20px; margin-top: 2px; flex-shrink: 0; accent-color: var(--standard-copper); }
+
+/* «الخطوط» as two pages behind one switch (12 Dec 2026, P13.S1.6): the switch, then the page's parts; two short parts share a
+   row from 900px of room (main 2/3, side 1/3, P13.S4.2), one column on a phone (P13.S9.1). */
+.wa-view { container: wa-view / inline-size; display: grid; gap: var(--standard-space-16); min-width: 0; }
+.wa-view__bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8) var(--standard-space-12); min-width: 0; }
+.wa-view__body { display: grid; gap: var(--standard-space-16); min-width: 0; }
+.wa-view__pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-16); align-items: start; min-width: 0; }
+@container wa-view (min-width: 900px) { .wa-view__pair { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); } }
+.wa-view__part { min-width: 0; }
+.wa-view__part > section { margin-bottom: 0; }
+
+/* The official line card: the picker leads its head row; the chosen line's parts follow with the card's own gap. */
+.wa-official__name { display: flex; align-items: center; gap: var(--standard-space-8); min-width: 0; }
+.wa-official__name h2 { margin: 0; font-size: var(--standard-text-18); font-weight: var(--standard-weight-bold); color: var(--standard-shade); overflow-wrap: break-word; }
+.wa-official__name > svg { width: 20px; height: 20px; flex-shrink: 0; color: var(--standard-copper); }
+.wa-official__tools { margin-inline-start: auto; }
+.wa-view__side { display: grid; gap: var(--standard-space-16); align-content: start; min-width: 0; }
+.wa-official__line { display: grid; gap: var(--standard-space-12); min-width: 0; }
+.wa-fields > .wa-fields__end { display: flex; align-items: end; min-width: 0; }
+
+/* Sign-up readiness as one compact row that opens its list (P13.S7.3). */
+.wa-ready__list { list-style: none; margin: 0; padding: 0; display: grid; min-width: 0; border: 1px solid var(--standard-border-14); border-radius: var(--standard-radius-12); }
+.wa-ready__item { display: grid; gap: var(--standard-space-4); padding: var(--standard-space-12); min-width: 0; }
+.wa-ready__item + .wa-ready__item { border-top: 1px solid var(--standard-divider-10); }
+.wa-ready__item-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--standard-space-8); min-width: 0; }
+.wa-ready__item h4 { margin: 0; min-width: 0; font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); color: var(--standard-shade); }
+.wa-ready__item p { margin: 0; font-size: var(--standard-text-14); color: var(--standard-earth); }
+.wa-ready__names { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--standard-space-8); min-width: 0; }

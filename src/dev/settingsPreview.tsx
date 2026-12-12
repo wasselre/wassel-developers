@@ -86,7 +86,9 @@ const can: WhatsAppAccess = {
 
 const STAND_IN: Record<WhatsAppPanel, { ar: string; en: string; rows: number }> = {
   numbers: { ar: 'اتصال واتساب للشركة', en: 'Company WhatsApp connection', rows: 2 },
-  'add-line': { ar: 'إضافة خط', en: 'Add a line', rows: 2 },
+  'add-line': { ar: 'طلب خط وصل', en: 'Order a Wassel line', rows: 2 },
+  'add-official': { ar: 'ربط خط رسمي', en: 'Connect an official line', rows: 1 },
+  'official-readiness': { ar: 'جاهزية التسجيل الرسمي', en: 'Official sign-up readiness', rows: 1 },
   official: { ar: 'الخطوط الرسمية على منصة ميتا', en: "Official lines on Meta's platform", rows: 1 },
   alerts: { ar: 'من يُبلَّغ عند انقطاع خط واتساب', en: 'Who is told when a WhatsApp line drops', rows: 3 },
   templates: { ar: 'قوالب الرسائل', en: 'Message templates', rows: 4 },

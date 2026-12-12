@@ -3,6 +3,8 @@
  *   ?lang=en                         English (Arabic by default)
  *   ?lines=new|draft|pairing|working|two   the company's cloud-phone lines (two: one working, one waiting to link)
  *   ?alerts=none|some                who is told when a line drops
+ *   ?official=none|one|two           the official lines (two by default: one active, one open and not checked)
+ *   ?view=wassel|official            the page inside «الخطوط»
  *   ?tab=…&section=…                 the address inside the page
  * The line setup, the add-a-line panel and the line alerts are the real panels on in-memory stand-ins; the other
  * sections and tabs are sample cards. A step pressed here only moves the sample line.
@@ -20,6 +22,11 @@ import SettingsTabsShell from '@/pages/Settings/components/SettingsTabsShell';
 import WhatsAppSetupPanel, { type SetupServices } from '@/pages/Settings/components/WhatsAppSetupPanel';
 import WhatsAppLineAlertsPanel from '@/pages/Settings/components/WhatsAppLineAlertsPanel';
 import WhatsAppAddLinePanel from '@/pages/Settings/components/WhatsAppAddLinePanel';
+import OfficialLinesPanel, { type OfficialLineServices } from '@/pages/WhatsAppCloud/OfficialLinesPanel';
+import OfficialReadinessCard from '@/pages/WhatsAppCloud/OfficialReadinessCard';
+import { setPreviewBackend, type CloudLineDraft } from '@/lib/whatsappCloud/client';
+import { whatsappCloudCapability } from '@/lib/isolation/whatsappCloud';
+import type { Readiness } from '@/lib/whatsappCloud/readiness';
 import { WHATSAPP_TAB_ALIASES, WHATSAPP_TITLE, whatsappTabs, type WhatsAppAccess, type WhatsAppPanel } from '@/pages/Settings/WhatsAppSettingsPage';
 import type { WhatsAppDraft } from '@/lib/whatsappSetup/config';
 import type { LineAlertSettings, LineAlertsApi } from '@/lib/whatsappLine/client';
@@ -56,6 +63,7 @@ window.fetch = async (input, init) => {
     gateway.set(session, action === 'stop-pairing' ? 'STOPPED' : 'SCAN_QR_CODE');
     return answer({ name: session, status: gatewayState(session), me: null });
   }
+  if (url.origin === location.origin && url.pathname === '/api/whatsapp/cloud-line' && url.searchParams.get('view') === 'readiness') return answer(readiness);
   if (url.origin !== location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/rest/')) throw new Error('The preview makes no network requests.');
   return originalFetch(input, init);
 };
@@ -113,25 +121,53 @@ const orders: WhatsAppLineOrderList = {
 } as unknown as WhatsAppLineOrderList;
 const orderApi = { list: async () => structuredClone(orders) } as unknown as LineOrderApi;
 
+// ---- The official lines on Meta's platform (the card reads them through its services; readiness through /api).
+const official = (n: number, patch: Partial<CloudLineDraft>): CloudLineDraft => ({ session_name: n === 1 ? 'app_official' : `app_official_${n}`, expected_phone: `+96655000${n}000`, purpose: 'sales',
+  label_ar: 'الخط الرسمي', label_en: 'Official line', pairing_enabled: true, inbound_enabled: true, version: 3, provider: 'meta_cloud', owner_user_id: null,
+  phone_number_id: `10000000000000${n}`, waba_id: '200000000000001',
+  cloud: { session_name: '', phone_number_id: '', waba_id: '', verified_name: ar ? 'شركة نموذج' : 'Sample company', name_status: 'APPROVED', quality_rating: 'GREEN', messaging_limit: 'TIER_1K', checked_at: at }, ...patch });
+const OFFICIAL: Record<string, CloudLineDraft[]> = {
+  none: [], one: [official(1, {})],
+  two: [official(1, {}), official(2, { inbound_enabled: false, label_ar: 'خدمة العملاء', label_en: 'Customer care', cloud: null })],
+};
+let officialRows = structuredClone(OFFICIAL[params.get('official') ?? 'two'] ?? OFFICIAL.two ?? []);
+const keepOfficial = (saved: CloudLineDraft) => { officialRows = officialRows.map((r) => r.session_name === saved.session_name ? saved : r); if (!officialRows.some((r) => r.session_name === saved.session_name)) officialRows.push(saved); return structuredClone(saved); };
+const officialServices: OfficialLineServices = {
+  load: async () => structuredClone(officialRows),
+  save: async (d) => keepOfficial({ ...d, version: d.version + 1 }),
+  check: async (session) => keepOfficial({ ...officialRows.find((r) => r.session_name === session)!, inbound_enabled: true }),
+  setPairing: async (d, enabled) => keepOfficial({ ...d, version: d.version + 1, pairing_enabled: enabled, inbound_enabled: enabled && d.inbound_enabled }),
+};
+const readiness: Readiness = { checked_at: at, ready_to_switch_on: true, signup_on: false, items: [
+  { key: 'secrets', state: 'ready', missing: [] }, { key: 'settings', state: 'ready', missing: [] }, { key: 'exchange', state: 'ready' },
+  { key: 'webhook', state: 'ready' }, { key: 'migrations', state: 'ready', detail: { files: [{ file: 'a', applied: true }, { file: 'b', applied: true }] } },
+  { key: 'switches', state: 'waiting', detail: { signup: false } },
+] };
+// Sign-up stays off here (it opens Meta's window); checking with Meta answers from the stand-in above.
+setPreviewBackend({ database: { auth: { getSession: async () => ({ data: { session: { access_token: 'preview' } } }) } } as never,
+  capability: { ...whatsappCloudCapability, signupEnabled: false } });
+
 const can: WhatsAppAccess = {
   connect: true, assignLines: true, alerts: true, assistant: true, orderLines: true, cancelLines: true, viewUsage: true, official: true,
   templates: true, tags: true, flows: true, broadcasts: true, lineOrderService: true,
 };
 const STAND_IN: Partial<Record<WhatsAppPanel, { ar: string; en: string }>> = {
-  official: { ar: 'الخطوط الرسمية على منصة ميتا (لم تتغير)', en: "Official lines on Meta's platform (unchanged)" },
   templates: { ar: 'قوالب الرسائل', en: 'Message templates' }, tags: { ar: 'الوسوم', en: 'Tags' },
   broadcasts: { ar: 'الرسائل الجماعية', en: 'Broadcasts' }, flows: { ar: 'المسارات الآلية', en: 'Flows' }, ai: { ar: 'مساعد واتساب', en: 'WhatsApp assistant' },
 };
 function panel(id: WhatsAppPanel) {
   if (id === 'numbers') return <WhatsAppSetupPanel services={setup} />;
   if (id === 'alerts') return <WhatsAppLineAlertsPanel api={alertsApi} />;
-  if (id === 'add-line') return <WhatsAppAddLinePanel api={orderApi} initialData={structuredClone(orders)} usage={null} />;
+  if (id === 'add-line') return <WhatsAppAddLinePanel kind="wassel" api={orderApi} initialData={structuredClone(orders)} usage={null} />;
+  if (id === 'add-official') return <WhatsAppAddLinePanel kind="official" api={orderApi} initialData={structuredClone(orders)} usage={null} officialSignup={null} />;
+  if (id === 'official') return <OfficialLinesPanel signup={false} readiness={false} services={officialServices} />;
+  if (id === 'official-readiness') return <OfficialReadinessCard ar={ar} />;
   const s = STAND_IN[id]!;
   return <div className="settings-std__empty" data-panel={id}><h3 style={{ margin: 0, fontSize: 20, fontWeight: 800 }}>{ar ? s.ar : s.en}</h3></div>;
 }
 
 const inner = new URLSearchParams();
-for (const key of ['tab', 'section']) { const v = params.get(key); if (v) inner.set(key, v); }
+for (const key of ['tab', 'section', 'view']) { const v = params.get(key); if (v) inner.set(key, v); }
 const start = `/settings/whatsapp${inner.size ? `?${inner}` : ''}`;
 
 createRoot(document.getElementById('root')!).render(<React.StrictMode>

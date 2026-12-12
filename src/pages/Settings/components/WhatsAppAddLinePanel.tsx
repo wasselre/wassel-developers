@@ -90,8 +90,15 @@ function nextText(order: WhatsAppLineOrder, ar: boolean, assisted: boolean): str
   }
 }
 
-export interface WhatsAppAddLinePanelProps { api?: LineOrderApi; initialData?: WhatsAppLineOrderList; officialSignup?: ReactNode; usage?: ReactNode }
-export default function WhatsAppAddLinePanel({ api = lineOrderApi, initialData, officialSignup, usage }: WhatsAppAddLinePanelProps) {
+export interface WhatsAppAddLinePanelProps {
+  api?: LineOrderApi; initialData?: WhatsAppLineOrderList; officialSignup?: ReactNode; usage?: ReactNode;
+  /**
+   * Which half to draw (Lines split into two pages, 12 Dec 2026): `wassel` orders a Wassel line (its orders, limits and
+   * data use), `official` is the card that connects an official line. `both` draws the two side by side, as before.
+   */
+  kind?: 'wassel' | 'official' | 'both';
+}
+export default function WhatsAppAddLinePanel({ api = lineOrderApi, initialData, officialSignup, usage, kind = 'both' }: WhatsAppAddLinePanelProps) {
   const ar = useIsAr();
   const canOrder = useHas('technical', 'whatsapp.lines.order');
   const canCancel = useHas('technical', 'whatsapp.lines.cancel');
@@ -126,22 +133,28 @@ export default function WhatsAppAddLinePanel({ api = lineOrderApi, initialData, 
       finally { if (alive) setLoading(false); }
     };
     void load();
-    const timer = globalThis.setInterval(() => void load(), 5000);
-    return () => { alive = false; globalThis.clearInterval(timer); };
-  }, [api, orderingOn, attempt]);
+    // The official card reads the price once; the Wassel half follows its orders every five seconds.
+    const timer = kind === 'official' ? undefined : globalThis.setInterval(() => void load(), 5000);
+    return () => { alive = false; if (timer !== undefined) globalThis.clearInterval(timer); };
+  }, [api, orderingOn, attempt, kind]);
   const retry = useCallback(() => { setLoading(true); setAttempt((n) => n + 1); }, []);
 
-  if (!canOfficial && !orderingOn) return null;
-  const shell = (body: ReactNode) => <section className="max-w-5xl min-w-0 space-y-5" dir={ar ? 'rtl' : 'ltr'} aria-label={ar ? 'إضافة خط واتساب' : 'Add a WhatsApp line'}>
-    <div className="min-w-0"><h2 className="text-2xl font-bold" style={{ color: lineColors.shade }}>{ar ? 'إضافة خط' : 'Add a line'}</h2>
-      <p className="mt-2 text-base leading-7" style={{ color: lineColors.earth }}>{ar ? 'اختر الخط الرسمي من ميتا أو خط وصل على هاتف سحابي.' : 'Choose Meta’s official line or a Wassel line on a cloud phone.'}</p></div>
+  // Together (`both`) the official card always shows, saying when sign-up opens; alone it needs the connect key.
+  const showOfficial = kind === 'both' || (kind === 'official' && canOfficial);
+  const showWassel = kind !== 'official' && orderingOn;
+  const officialKey = kind !== 'wassel' && canOfficial;
+  if (kind === 'both' ? !canOfficial && !orderingOn : !showOfficial && !showWassel) return null;
+  // Each half is its own card with its own title; the shared heading stays only where both kinds are offered together.
+  const shell = (body: ReactNode) => <section className={kind === 'both' ? 'max-w-5xl min-w-0 space-y-5' : 'min-w-0 space-y-4'} dir={ar ? 'rtl' : 'ltr'} aria-label={kind === 'official' ? (ar ? 'ربط خط رسمي' : 'Connect an official line') : kind === 'wassel' ? (ar ? 'طلب خط وصل' : 'Order a Wassel line') : (ar ? 'إضافة خط واتساب' : 'Add a WhatsApp line')}>
+    {kind === 'both' && <div className="min-w-0"><h2 className="text-2xl font-bold" style={{ color: lineColors.shade }}>{ar ? 'إضافة خط' : 'Add a line'}</h2>
+      <p className="mt-2 text-base leading-7" style={{ color: lineColors.earth }}>{ar ? 'اختر الخط الرسمي من ميتا أو خط وصل على هاتف سحابي.' : 'Choose Meta’s official line or a Wassel line on a cloud phone.'}</p></div>}
     {body}
   </section>;
   const loadError = loadFailed && !data && <div className="space-y-3"><LineNotice tone="error" role="alert">{ar ? 'تعذّر تحميل طلبات الخطوط. لم يتغيّر شيء.' : 'Line orders could not be loaded. Nothing changed.'}</LineNotice>
     <LineButton onClick={retry}><RotateCcw size={20} aria-hidden="true" />{ar ? 'إعادة المحاولة' : 'Try again'}</LineButton></div>;
 
   if (orderingOn && loading && !data) return shell(<div className="space-y-3" role="status" aria-label={ar ? 'جارٍ تحميل طلبات الخطوط' : 'Loading line orders'}>{[0, 1].map((n) => <div key={n} className="h-32 rounded-2xl animate-pulse" style={{ background: lineColors.sand }} />)}</div>);
-  if (!canOfficial && !data) return shell(loadError);
+  if (!officialKey && !data) return shell(loadError);
 
   const orders = data?.orders ?? [];
   const orderingEnabled = data?.settings.ordering_enabled === true;
@@ -227,17 +240,17 @@ export default function WhatsAppAddLinePanel({ api = lineOrderApi, initialData, 
   return shell(<>
     {loadError}
     {error && <LineNotice tone="error" role="alert">{error}</LineNotice>}
-    {inProgress && ordersPanel}
+    {showWassel && inProgress && ordersPanel}
     {/* The two kinds of line, side by side when there is room (P13.K5): each a compact card with its price on top. */}
-    <div className="wa-lines"><div className="wa-choose">
-      <article className="wa-card" aria-label={ar ? 'الخط الرسمي' : 'Official line'}>
-        <div className="wa-card__head"><div className="wa-card__title"><BadgeCheck aria-hidden="true" /><h3>{ar ? 'الخط الرسمي' : 'Official line'}</h3></div></div>
+    <div className="wa-lines"><div className={kind === 'both' ? 'wa-choose' : 'wa-lines__col'}>
+      {showOfficial && <article className="wa-card" aria-label={ar ? 'الخط الرسمي' : 'Official line'}>
+        <div className="wa-card__head"><div className="wa-card__title"><BadgeCheck aria-hidden="true" /><h3>{kind === 'official' ? (ar ? 'ربط خط رسمي' : 'Connect an official line') : ar ? 'الخط الرسمي' : 'Official line'}</h3></div></div>
         <p className="wa-card__line">{ar ? 'واتساب الرسمي من ميتا. تدفع تكلفة الرسائل من بطاقتك مباشرة إلى ميتا، وتدفع لـ وصل رسوماً شهرية.' : 'Official WhatsApp from Meta. Your own card pays Meta directly for each message; Wassel charges a separate monthly fee.'}</p>
         <p className="wa-price"><span>{ar ? 'رسوم وصل الشهرية: ' : 'Wassel monthly fee: '}</span><strong>{monthlyPrice(data?.prices.official ?? null, ar)}</strong></p>
         <div data-slot="official-signup" className="min-w-0">{cloudCapability().signupEnabled && canOfficial ? officialSignup : <p className="wa-banner">{ar ? 'يفتح التسجيل الرسمي بعد موافقة ميتا.' : "Official sign-up opens after Meta's approval."}</p>}</div>
-      </article>
-      {wasselOffered && <article className="wa-card" aria-label={ar ? 'خط وصل' : 'Wassel line'}>
-        <div className="wa-card__head"><div className="wa-card__title"><Phone aria-hidden="true" /><h3>{ar ? 'خط وصل' : 'Wassel line'}</h3></div></div>
+      </article>}
+      {showWassel && wasselOffered && <article className="wa-card" aria-label={ar ? 'خط وصل' : 'Wassel line'}>
+        <div className="wa-card__head"><div className="wa-card__title"><Phone aria-hidden="true" /><h3>{kind === 'wassel' ? (ar ? 'طلب خط وصل' : 'Order a Wassel line') : ar ? 'خط وصل' : 'Wassel line'}</h3></div></div>
         <p className="wa-card__line">{ar ? `واتساب العادي على هاتف سحابي تديره وصل، برسم شهري ثابت يشمل الهاتف السحابي و${includedGb} جيجابايت من البيانات شهرياً.` : `Normal WhatsApp on a cloud phone Wassel runs, for a flat monthly fee that includes the cloud phone and ${includedGb} GB of data a month.`}</p>
         <p className="wa-price"><span>{ar ? 'الرسم الشهري: ' : 'Flat monthly fee: '}</span><strong>{monthlyPrice(data!.prices.wassel, ar)}</strong></p>
         {canOrder && !showNewForm && <><p className="wa-card__line">{ar ? 'لديك خط قيد الإعداد في الأعلى. يمكنك طلب خط آخر الآن أو بعد اكتماله.' : 'A line is being set up above. You can order another one now or after it finishes.'}</p>
@@ -262,17 +275,17 @@ export default function WhatsAppAddLinePanel({ api = lineOrderApi, initialData, 
             disabledReason={!phone.trim() || !riskAccepted ? (ar ? 'أدخل الرقم واقرأ المخاطر ووافق عليها أولاً.' : 'Enter the number and accept the risk notice first.') : busy ? (ar ? 'انتظر انتهاء الخطوة الحالية.' : 'Wait for the current step.') : undefined}
             onClick={() => void create()}>{ar ? 'طلب خط وصل' : 'Order a Wassel line'}</Button></div></>}
       </article>}
-      {data && !orderingEnabled && orderingOn && <article className="wa-card" aria-label={ar ? 'خط وصل' : 'Wassel line'}>
-        <div className="wa-card__head"><div className="wa-card__title"><Phone aria-hidden="true" /><h3>{ar ? 'خط وصل' : 'Wassel line'}</h3></div></div>
+      {showWassel && data && !orderingEnabled && <article className="wa-card" aria-label={ar ? 'خط وصل' : 'Wassel line'}>
+        <div className="wa-card__head"><div className="wa-card__title"><Phone aria-hidden="true" /><h3>{kind === 'wassel' ? (ar ? 'طلب خط وصل' : 'Order a Wassel line') : ar ? 'خط وصل' : 'Wassel line'}</h3></div></div>
         <p className="wa-banner">{ar ? 'طلب خطوط وصل غير مفعّل لشركتك بعد. يفعّله وصل بطلب من المسؤول التقني في شركتك.' : 'Ordering Wassel lines is not switched on for your company yet. Wassel switches it on when your technical admin asks.'}</p>
       </article>}
-      {data && orderingEnabled && data.wassel_module_on === false && <article className="wa-card" aria-label={ar ? 'خط وصل' : 'Wassel line'}>
-        <div className="wa-card__head"><div className="wa-card__title"><Phone aria-hidden="true" /><h3>{ar ? 'خط وصل' : 'Wassel line'}</h3></div></div>
+      {showWassel && data && orderingEnabled && data.wassel_module_on === false && <article className="wa-card" aria-label={ar ? 'خط وصل' : 'Wassel line'}>
+        <div className="wa-card__head"><div className="wa-card__title"><Phone aria-hidden="true" /><h3>{kind === 'wassel' ? (ar ? 'طلب خط وصل' : 'Order a Wassel line') : ar ? 'خط وصل' : 'Wassel line'}</h3></div></div>
         <p className="wa-banner">{ar ? 'خطوط وصل ليست ضمن باقة شركتك بعد. اطلب من وصل إضافتها.' : 'Wassel lines are not part of your company’s plan yet. Ask Wassel to add them.'}</p>
       </article>}
     </div></div>
-    {!inProgress && ordersPanel}
-    {canUsage && (usage === undefined ? <WhatsAppUsageCard ar={ar} includedGb={includedGb} includedFor={(phone) => (phone ? data?.line_caps?.[phone]?.included_proxy_gb : undefined)} /> : usage)}
+    {showWassel && !inProgress && ordersPanel}
+    {showWassel && canUsage && (usage === undefined ? <WhatsAppUsageCard ar={ar} includedGb={includedGb} includedFor={(phone) => (phone ? data?.line_caps?.[phone]?.included_proxy_gb : undefined)} /> : usage)}
   </>);
 }
 

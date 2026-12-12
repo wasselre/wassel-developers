@@ -6,7 +6,8 @@
  * browser dropdown or date box, Latin digits, no request to another origin; and the flows: the figure boxes in the
  * first screen, every line step on screen at once with the greyed ones giving their reason (owner rule 3), the next
  * step beside the lines on a computer, a line moved through open and confirm to «Working», and the line alerts card
- * (who is told when nobody is chosen, removing a person, saving). Exits 1 on failure.
+ * (who is told when nobody is chosen, removing a person, saving); the official page with its line picker (one line at a
+ * time, checked with Meta). Exits 1 on failure.
  */
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -167,6 +168,25 @@ async function checkLines(page, origin, width, lang) {
   if (await remove.count()) throw new Error(`${label}: the removed person is still chosen`);
   await page.locator('.wa-alerts__wait').getByRole('button', { name: ar ? 'حفظ' : 'Save' }).click();
   await page.getByText(ar ? 'تم الحفظ' : 'Saved', { exact: false }).first().waitFor({ state: 'visible' });
+
+  // The official page (12 Dec 2026): one line at a time, picked at the top of its card; the switch keeps the page.
+  await open(page, origin, width, `lang=${lang}&official=two`);
+  await page.locator('#wa-lines-view-tab-official').click();
+  await page.locator('#wa-official-pick-tab-0[aria-selected="true"]').waitFor({ state: 'visible' });
+  const picks = await page.locator('#wa-official-pick-tab-0, #wa-official-pick-tab-1').allTextContents();
+  const wantPicks = ar ? ['الخط الرسمي 1', 'الخط الرسمي 2'] : ['Official line 1', 'Official line 2'];
+  if (JSON.stringify(picks.map((x) => x.trim())) !== JSON.stringify(wantPicks)) throw new Error(`${label}: official picker ${JSON.stringify(picks)}`);
+  if (await page.locator('.wa-official__line .wa-stages').count() !== 1) throw new Error(`${label}: more than one official line drawn at once`);
+  const pickBox = await page.locator('#wa-official-pick-tab-0').boundingBox();
+  const cardBox = await page.locator('.wa-official__line').boundingBox();
+  if (!pickBox || !cardBox || pickBox.y > cardBox.y) throw new Error(`${label}: the official picker is not at the top of its card`);
+  results.push(await checkBasics(page, `${label}-official`, width));
+  await page.locator('#wa-official-pick-tab-1').click();
+  await page.getByText(ar ? 'خدمة العملاء' : 'Customer care', { exact: true }).first().waitFor({ state: 'visible' });
+  await must(page, `${label}-official-2`, [ar ? 'مفتوح وبانتظار التحقق' : 'Open, not checked']);
+  await page.locator('.wa-official__line .wa-stages').getByRole('button', { name: ar ? 'التحقق مع ميتا والتفعيل' : 'Check with Meta and activate' }).click();
+  await page.getByText(ar ? 'أكدت ميتا الرقم، والخط مفعّل.' : 'Meta confirmed the number. The line is active.', { exact: true }).waitFor({ state: 'visible' });
+  results.push(await checkBasics(page, `${label}-official-2`, width));
   return results[0];
 }
 

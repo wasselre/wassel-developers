@@ -1,13 +1,15 @@
 // Settings → WhatsApp → Official lines: is everything in place to switch official sign-up on?
 // Reads GET /api/whatsapp/cloud-line?view=readiness. It names the settings to enter, never a value.
 import { useCallback, useEffect, useState } from 'react';
-import { Copy, RefreshCw } from 'lucide-react';
+import { ChevronDown, ChevronUp, Copy, RefreshCw, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/standard/Button';
 import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
+import { HelpButton } from '@/components/ui/standard/HelpButton';
 import { FailedState, LoadingShapes } from '@/components/ui/standard/States';
 import { loadOfficialReadiness } from '@/lib/whatsappCloud/client';
 import type { Readiness, ReadinessItem, ReadinessState } from '@/lib/whatsappCloud/readiness';
-import { LineNotice, LinePanel, lineColors } from '@/pages/Settings/components/WhatsAppLineControls';
+import { lineColors } from '@/pages/Settings/components/WhatsAppLineControls';
+import '@/pages/Settings/components/whatsappLines.css';
 
 type T = (en: string, ar: string) => string;
 
@@ -18,7 +20,7 @@ const CHIP: Record<ReadinessState, { tone: StatusTone; en: string; ar: string }>
   waiting: { tone: 'sand', en: 'Waiting', ar: 'بالانتظار' },
 };
 
-function title(item: ReadinessItem, t: T): string {
+function title_(item: ReadinessItem, t: T): string {
   switch (item.key) {
     case 'secrets': return t('The three secrets in the site hosting settings (Vercel)', 'الأسرار الثلاثة في إعدادات استضافة الموقع (Vercel)');
     case 'settings': return t("Meta's public ids and the exchange service address", 'معرّفات ميتا العامة وعنوان خدمة التبادل');
@@ -69,6 +71,7 @@ export default function OfficialReadinessCard({ ar, load = loadOfficialReadiness
   const [readiness, setReadiness] = useState<Readiness | null>(null);
   const [failures, setFailures] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
 
   const check = useCallback(async () => {
     setBusy(true);
@@ -84,32 +87,38 @@ export default function OfficialReadinessCard({ ar, load = loadOfficialReadiness
     : readiness.ready_to_switch_on ? t('Everything is in place. Sign-up can be switched on once Meta approves.', 'كل شيء جاهز. يمكن تفعيل التسجيل بعد موافقة ميتا.')
       : t(`${remaining} ${remaining === 1 ? 'item remains' : 'items remain'} before sign-up can be switched on.`, `${remaining === 1 ? 'بقي بند واحد' : remaining === 2 ? 'بقي بندان' : `بقيت ${remaining} بنود`} قبل تفعيل التسجيل.`);
 
-  return <LinePanel title={t('Ready for official sign-up?', 'جاهزية التسجيل الرسمي')} hintInHelp
-    hint={t('Checks what approval day needs. Setting names are shown so they can be entered; their values never are.', 'يفحص ما يحتاجه يوم الموافقة. تظهر أسماء الإعدادات لإدخالها، ولا تظهر قيمها أبداً.')}>
-    {!readiness && failures === 0 && <LoadingShapes variant="list" rows={3} label={t('Checking readiness', 'جارٍ فحص الجاهزية')} />}
+  // One compact row (P13.S7.3): what remains stays visible in words (P13.S7.4); the list of checks opens on demand.
+  const tone: StatusTone = !readiness ? 'quiet' : readiness.signup_on || readiness.ready_to_switch_on ? 'success' : 'sand';
+  const chip = !readiness ? '' : readiness.signup_on ? t('On', 'مفعّل') : readiness.ready_to_switch_on ? t('Ready', 'جاهز') : t('Not ready', 'غير جاهز');
+  const title = t('Sign-up readiness', 'جاهزية التسجيل');
+  return <section className="wa-card" aria-label={title}>
+    <div className="wa-card__head">
+      <div className="wa-card__title"><ShieldCheck aria-hidden="true" /><h3>{title}</h3>
+        <HelpButton topic={title}><p>{t('Checks what approval day needs. Setting names are shown so they can be entered; their values never are.', 'يفحص ما يحتاجه يوم الموافقة. تظهر أسماء الإعدادات لإدخالها، ولا تظهر قيمها أبداً.')}</p></HelpButton></div>
+      {readiness && <StatusChip tone={tone}>{chip}</StatusChip>}
+      {readiness && <div className="wa-card__tools">
+        <Button tone="quiet" icon={open ? <ChevronUp /> : <ChevronDown />} aria-expanded={open} aria-controls="wa-ready-list" onClick={() => setOpen((v) => !v)}>{open ? t('Hide', 'إخفاء') : t('The checks', 'البنود')}</Button>
+      </div>}
+    </div>
+    {!readiness && failures === 0 && <LoadingShapes variant="list" rows={2} label={t('Checking readiness', 'جارٍ فحص الجاهزية')} />}
     {!readiness && failures > 0 && <FailedState attempt={failures} onRetry={check}
       message={t('The check could not run. Nothing was changed. Try again.', 'تعذّر الفحص. لم يتغيّر شيء. أعد المحاولة.')} />}
-    {readiness && <div className="space-y-4">
-      {failures > 0 && <LineNotice tone="error" role="alert">{t('Checking again did not work. The result below is from the earlier check.', 'لم تنجح إعادة الفحص. النتيجة أدناه من الفحص السابق.')}</LineNotice>}
-      <p className="text-lg font-bold" style={{ color: lineColors.shade }} role="status">{summary}</p>
-      <ul className="divide-y rounded-2xl border" style={{ borderColor: lineColors.border }}>
-        {readiness.items.map((item) => {
-          const chip = CHIP[item.state];
-          return <li key={item.key} className="readiness-item min-w-0 p-4" style={{ borderColor: 'rgba(107,66,38,0.10)' }}>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h4 className="min-w-0 text-base font-bold" style={{ color: lineColors.shade }}>{title(item, t)}</h4>
-              <StatusChip tone={chip.tone}>{ar ? chip.ar : chip.en}</StatusChip>
-            </div>
-            <p className="mt-1 text-base leading-7" style={{ color: lineColors.earth }}>{line(item, t)}</p>
-            {!!item.missing?.length && <ul className="mt-2 flex flex-wrap gap-2" aria-label={t('Settings to enter', 'إعدادات للإدخال')}>
-              {item.missing.map((name) => <SettingName key={name} name={name} t={t} />)}
-            </ul>}
-          </li>;
-        })}
-      </ul>
-      <Button tone="secondary" busy={busy} icon={<RefreshCw size={20} aria-hidden="true" />} onClick={() => void check().catch(() => undefined)}>{t('Check again', 'إعادة الفحص')}</Button>
-    </div>}
-  </LinePanel>;
+    {readiness && failures > 0 && <p role="alert" className="wa-banner wa-banner--danger">{t('Checking again did not work. The result below is from the earlier check.', 'لم تنجح إعادة الفحص. النتيجة أدناه من الفحص السابق.')}</p>}
+    {readiness && <p className="wa-card__line wa-card__line--warn" role="status">{summary}</p>}
+    {readiness && open && <ul className="wa-ready__list" id="wa-ready-list">
+      {readiness.items.map((item) => {
+        const state = CHIP[item.state];
+        return <li key={item.key} className="wa-ready__item readiness-item">
+          <div className="wa-ready__item-head"><h4>{title_(item, t)}</h4><StatusChip tone={state.tone}>{ar ? state.ar : state.en}</StatusChip></div>
+          <p>{line(item, t)}</p>
+          {!!item.missing?.length && <ul className="wa-ready__names" aria-label={t('Settings to enter', 'إعدادات للإدخال')}>
+            {item.missing.map((name) => <SettingName key={name} name={name} t={t} />)}
+          </ul>}
+        </li>;
+      })}
+    </ul>}
+    {readiness && open && <div><Button tone="secondary" busy={busy} icon={<RefreshCw />} onClick={() => void check().catch(() => undefined)}>{t('Check again', 'إعادة الفحص')}</Button></div>}
+  </section>;
 }
 
 /** A setting's name, broken only after an underscore, with a 44 px button that copies the name (never a value). */

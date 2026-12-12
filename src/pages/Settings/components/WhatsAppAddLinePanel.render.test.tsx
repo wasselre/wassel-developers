@@ -131,6 +131,25 @@ describe('Add a WhatsApp line, in both languages', () => {
     expect(out.replaceAll('&#x27;', "'")).not.toContain("Official sign-up opens after Meta's approval.");
   });
 
+  it('draws only its own half on each page of «الخطوط» (Wassel line / official line, 12 Dec 2026)', () => {
+    f.signupOn = true;
+    f.permissions['whatsapp.official.connect'] = true;
+    const wassel = renderToStaticMarkup(<WhatsAppAddLinePanel kind="wassel" api={api} initialData={data()} usage={null} officialSignup={<span>official sign-up button</span>} />);
+    expect(wassel).toContain('>Order a Wassel line</h3>');
+    expect(wassel).not.toContain('official sign-up button');
+    expect(wassel).not.toContain('Wassel monthly fee');
+    expect(wassel).not.toContain('>Add a line</h2>');
+    const official = renderToStaticMarkup(<WhatsAppAddLinePanel kind="official" api={api} initialData={data()} usage={<span>usage card</span>} officialSignup={<span>official sign-up button</span>} />);
+    expect(official).toContain('>Connect an official line</h3>');
+    expect(official).toContain('official sign-up button');
+    expect(official).toContain('Wassel monthly fee');
+    expect(official).not.toContain('Before ordering a Wassel line');
+    expect(official).not.toContain('usage card');
+    // Without the connect key the official half is not this person's to see.
+    f.permissions['whatsapp.official.connect'] = false;
+    expect(renderToStaticMarkup(<WhatsAppAddLinePanel kind="official" api={api} initialData={data()} usage={null} />)).toBe('');
+  });
+
   it('shows the complete risk notice and unset-price wording in English', () => {
     const out = html();
     for (const text of ['unofficial WhatsApp connection', 'restrict or permanently ban', 'there is no refund', 'cannot appeal', 'broadcasts or marketing', 'Use an official line for marketing']) expect(out).toContain(text);

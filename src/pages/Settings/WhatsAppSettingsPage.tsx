@@ -11,12 +11,15 @@ import WhatsAppAiPage from './WhatsAppAiPage';
 import WhatsAppSetupPanel from './components/WhatsAppSetupPanel';
 import WhatsAppAddLinePanel from './components/WhatsAppAddLinePanel';
 import WhatsAppLineAlertsPanel from './components/WhatsAppLineAlertsPanel';
+import WhatsAppLinesTab from './components/WhatsAppLinesTab';
 import { useHas } from '@/lib/access/useAccess';
 import { serviceOn } from '@/lib/services';
 import OfficialLinesPanel from '@/pages/WhatsAppCloud/OfficialLinesPanel';
 import TemplatesPanel from '@/pages/WhatsAppCloud/TemplatesPanel';
 import TagsPanel from '@/pages/WhatsAppCloud/TagsPanel';
 import OfficialSignupButton from '@/pages/WhatsAppCloud/OfficialSignupButton';
+import OfficialReadinessCard from '@/pages/WhatsAppCloud/OfficialReadinessCard';
+import { useAppStore } from '@/stores/appStore';
 
 const FlowsPage = lazy(() => import('@/pages/WhatsAppCloud/flows/FlowsPage'));
 const BroadcastsPage = lazy(() => import('@/pages/WhatsAppCloud/BroadcastsPage'));
@@ -42,18 +45,28 @@ export interface WhatsAppAccess {
   lineOrderService: boolean;
 }
 
-export type WhatsAppPanel = 'numbers' | 'add-line' | 'official' | 'alerts' | 'templates' | 'tags' | 'broadcasts' | 'flows' | 'ai';
+/** `add-line` orders a Wassel line; `add-official` connects an official one. */
+export type WhatsAppPanel = 'numbers' | 'add-line' | 'add-official' | 'official-readiness' | 'official' | 'alerts' | 'templates' | 'tags' | 'broadcasts' | 'flows' | 'ai';
 
 /** The page's tabs and sections; the preview passes stand-in panels to the same list. */
 export function whatsappTabs(can: WhatsAppAccess, panel: (id: WhatsAppPanel, addLineShown?: boolean) => ReactNode): SettingsTab[] {
-  const addLine = can.official || (can.lineOrderService && (can.orderLines || can.cancelLines || can.viewUsage));
+  const wasselOrder = can.lineOrderService && (can.orderLines || can.cancelLines || can.viewUsage);
+  // «الخطوط» is two pages behind one switch (Saad, 12 Dec 2026): the Wassel line and the official line. Each part keeps
+  // the permission its section had; ordering a Wassel line and connecting an official one were the two halves of «إضافة خط».
+  const wassel = {
+    lines: { id: 'numbers', allowed: can.connect || can.assignLines, render: () => panel('numbers') },
+    order: { id: 'add-line', allowed: wasselOrder, render: () => panel('add-line') },
+    alerts: { id: 'alerts', allowed: can.alerts, render: () => panel('alerts') },
+  };
+  const official = {
+    lines: { id: 'official', allowed: can.connect || can.official, render: () => panel('official', can.official) },
+    add: { id: 'add-official', allowed: can.official, render: () => panel('add-official') },
+    readiness: { id: 'official-readiness', allowed: can.official, render: () => panel('official-readiness') },
+  };
+  const linesAllowed = [...Object.values(wassel), ...Object.values(official)].some((p) => p.allowed);
   const tabs: SettingsTab[] = [
-    { id: 'lines', page: 'settings_whatsapp', ar: 'الخطوط', en: 'Lines', sections: [
-      { id: 'numbers', page: 'settings_whatsapp', allowed: can.connect || can.assignLines, ar: 'الأرقام', en: 'Numbers', render: () => panel('numbers') },
-      { id: 'add-line', page: 'settings_whatsapp_add_line', allowed: addLine, ar: 'إضافة خط', en: 'Add a line', render: () => panel('add-line') },
-      { id: 'official', page: 'settings_whatsapp', allowed: can.connect || can.official, ar: 'الخطوط الرسمية', en: 'Official lines', render: () => panel('official', addLine) },
-      { id: 'alerts', page: 'settings_whatsapp', allowed: can.alerts, ar: 'تنبيهات الخطوط', en: 'Line alerts', render: () => panel('alerts') },
-    ] },
+    { id: 'lines', page: 'settings_whatsapp', allowed: linesAllowed, ar: 'الخطوط', en: 'Lines',
+      render: () => <WhatsAppLinesTab wassel={wassel} official={official} /> },
     { id: 'messages', page: 'settings_whatsapp', ar: 'القوالب والوسوم', en: 'Templates and tags', sections: [
       { id: 'templates', page: 'settings_whatsapp', allowed: can.templates, ar: 'قوالب الرسائل', en: 'Templates', render: () => panel('templates') },
       { id: 'tags', page: 'settings_whatsapp', allowed: can.tags, ar: 'الوسوم', en: 'Tags', render: () => panel('tags') },
@@ -71,12 +84,20 @@ export const WHATSAPP_TITLE = {
   descEn: 'The company lines, templates, broadcasts, flows and assistant. Who sees conversations is set in Team & access.',
 };
 
+/** The official sign-up readiness, in the page language. */
+function OfficialReadiness() {
+  const ar = useAppStore((s) => s.language === 'ar');
+  return <OfficialReadinessCard ar={ar} />;
+}
+
 function realPanel(id: WhatsAppPanel, addLineShown = false): ReactNode {
   switch (id) {
     case 'numbers': return <WhatsAppSetupPanel />;
-    case 'add-line': return <WhatsAppAddLinePanel officialSignup={<OfficialSignupButton />} />;
-    // One way to start an official line: «إضافة خط» holds the Facebook sign-up when it is shown.
-    case 'official': return <OfficialLinesPanel signup={!addLineShown} />;
+    case 'add-line': return <WhatsAppAddLinePanel kind="wassel" />;
+    case 'add-official': return <WhatsAppAddLinePanel kind="official" officialSignup={<OfficialSignupButton />} />;
+    // One way to start an official line: the card beside it holds the Facebook sign-up when this person may connect one.
+    case 'official': return <OfficialLinesPanel signup={!addLineShown} readiness={false} />;
+    case 'official-readiness': return <OfficialReadiness />;
     case 'alerts': return <WhatsAppLineAlertsPanel />;
     case 'templates': return <TemplatesPanel />;
     case 'tags': return <TagsPanel />;

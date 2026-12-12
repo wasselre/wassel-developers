@@ -40,6 +40,7 @@ const button = (view: ReactTestRenderer, label: string) => view.root.find((node)
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 beforeEach(() => {
+  vi.stubGlobal('window', { setTimeout: globalThis.setTimeout.bind(globalThis), clearTimeout: globalThis.clearTimeout.bind(globalThis), matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) });
   f.language = 'en'; f.manage = true; f.assign = false; f.lines = [{ ...line }];
   f.load.mockReset().mockImplementation(async () => f.lines);
   f.save.mockReset(); f.check.mockReset(); f.pairing.mockReset();
@@ -47,16 +48,42 @@ beforeEach(() => {
 afterEach(async () => {
   if (renderer) await act(async () => { renderer?.unmount(); });
   renderer = null;
+  vi.unstubAllGlobals();
 });
 
 describe('official line settings', () => {
-  it.each([{ language: 'en', width: 360, text: "Official lines on Meta's platform" }, { language: 'ar', width: 390, text: 'الخطوط الرسمية على منصة ميتا' }])('renders $language at $width px without forbidden controls', ({ language, width, text }) => {
+  it('picks one official line at a time at the top of the card, and a new line opens picked (Saad, 12 Dec 2026)', async () => {
+    f.lines = [{ ...line, cloud: null }, { ...line, session_name: 'app_official_2', label_en: 'Customer care', expected_phone: '+15551945086', pairing_enabled: false, cloud: null }];
+    const view = await mount();
+    const tabs = () => view.root.findAll((node) => node.type === 'button' && node.props.role === 'tab');
+    expect(tabs().map(text)).toEqual(['Official line 1', 'Official line 2']);
+    const english = () => view.root.findAllByType(TextField).find((node) => node.props.label === 'English label')!.props.value;
+    expect(english()).toBe('Official line');
+    act(() => { tabs()[1]!.props.onClick(); });
+    expect(english()).toBe('Customer care');
+    expect(tabs()[1]!.props['aria-selected']).toBe(true);
+    // Only the chosen line's stages are on the card.
+    expect(view.root.findAll((node) => node.type === 'ol').length).toBe(1);
+    act(() => { button(view, 'Add by hand').props.onClick(); });
+    expect(tabs().map(text)).toEqual(['Official line 1', 'Official line 2', 'Official line 3']);
+    expect(tabs()[2]!.props['aria-selected']).toBe(true);
+    // A new line shows Meta's ids at once: they are needed to add it by hand.
+    expect(view.root.findAllByType(TextField).some((node) => node.props.label === 'Meta phone number id')).toBe(true);
+  });
+
+  it('draws no picker for a single line, and names a custom line once', async () => {
+    const view = await mount();
+    expect(view.root.findAll((node) => node.type === 'button' && node.props.role === 'tab')).toHaveLength(0);
+    expect(JSON.stringify(view.toJSON())).toContain('Official line');
+  });
+
+  it.each([{ language: 'en', width: 360, text: 'Official line' }, { language: 'ar', width: 390, text: 'الخطوط الرسمية' }])('renders $language at $width px without forbidden controls', ({ language, width, text }) => {
     f.language = language;
     const out = renderToStaticMarkup(<div style={{ width: `${width}px` }}><OfficialLinesPanel /></div>);
     expect(out).toContain(text.replace("'", '&#x27;'));
     expect(out).toContain(`width:${width}px`);
     expect(out).toContain('official-signup-slot');
-    expect(out).toContain('max-w-5xl min-w-0');
+    expect(out).toContain('wa-lines');
     expect(out).not.toMatch(/<select|datetime-local|fixed inset-0|window\.(?:confirm|alert|prompt)|[٠-٩]/);
   });
 
@@ -76,6 +103,9 @@ describe('official line settings', () => {
   it('keeps the two Meta ids numeric and provides 44px radio targets', async () => {
     f.lines = [{ ...line, pairing_enabled: false }];
     const view = await mount();
+    // Meta's ids sit behind «Technical details» on a saved line.
+    expect(view.root.findAllByType(TextField).some((node) => node.props.label === 'Meta phone number id')).toBe(false);
+    act(() => { button(view, 'Technical details').props.onClick(); });
     const idField = () => view.root.findAllByType(TextField).find((node) => node.props.label === 'Meta phone number id')!;
     act(() => { idField().props.onChange('14a17581324770534'); });
     expect(idField().props.value).toBe('1417581324770534');

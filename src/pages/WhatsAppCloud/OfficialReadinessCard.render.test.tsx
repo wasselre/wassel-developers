@@ -32,8 +32,14 @@ afterEach(async () => { await act(async () => renderer?.unmount()); renderer = n
 describe('official sign-up readiness card', () => {
   it('counts what remains and names the missing setting, never a value', async () => {
     const view = await mount(async () => waiting);
+    // What remains stays visible; the list of checks opens on demand (one compact row, P13.S7.3).
+    expect(text(view.root)).toContain('1 item remains before sign-up can be switched on.');
+    expect(text(view.root)).not.toContain('APP_WHATSAPP_LINE_SERVICE_KEY');
+    const toggle = view.root.findAllByType('button').find((node) => text(node).includes('The checks'))!;
+    expect(toggle.props['aria-expanded']).toBe(false);
+    await act(async () => { toggle.props.onClick(); });
     const words = text(view.root);
-    expect(words).toContain('1 item remains before sign-up can be switched on.');
+    expect(words).toContain('Check again');
     expect(words).toContain('APP_WHATSAPP_LINE_SERVICE_KEY');
     expect(words).toContain('Waiting: it can be checked once the settings above are entered.');
     expect(words).toContain('in the site hosting settings (Vercel)');

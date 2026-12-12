@@ -65,6 +65,7 @@ export default function FlowsPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<CloudFlow | null>(null);
+  const [loaded, setLoaded] = useState(false);
 
   const reload = useCallback(async () => {
     try {
@@ -72,6 +73,8 @@ export default function FlowsPage() {
       setStats(await loadFlowStats());
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoaded(true);
     }
   }, []);
   useEffect(() => { void reload(); }, [reload]);
@@ -135,7 +138,11 @@ export default function FlowsPage() {
         )}
         {error && <p role="alert" className="mb-3 rounded-xl bg-(--standard-danger-surface) px-3 py-2 text-sm text-(--standard-danger)">{error}</p>}
 
-        {filled.length === 0 ? (
+        {!loaded ? (
+          <ul className="grid gap-3 lg:grid-cols-2" aria-busy="true" aria-label={t('Loading the flows', 'جارٍ تحميل المسارات')}>
+            {[0, 1].map((i) => <li key={i} className="h-44 animate-pulse rounded-2xl bg-(--standard-sand) opacity-40" />)}
+          </ul>
+        ) : filled.length === 0 ? (
           <EmptyLine
             message={t('No flows yet: a flow answers customers on its own.', 'لا توجد مسارات بعد: المسار يرد على العملاء تلقائياً.')}
             action={canManage ? { label: t('New flow', 'مسار جديد'), onClick: () => void create() } : undefined}

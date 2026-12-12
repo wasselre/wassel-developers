@@ -8,6 +8,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { PGlite } from '@electric-sql/pglite';
+import { readFileSync } from 'node:fs';
 // @ts-expect-error A plain script helper, shared with no build.
 import { bootAssistantDatabase, uuid } from '../../../scripts/lib/assistant-database.mjs';
 
@@ -46,6 +47,8 @@ async function customer() {
 
 beforeAll(async () => {
   db = await bootAssistantDatabase('./');
+  // 12 Dec: an unconfirmed reply echoed back is the assistant's own (live test on the Wassel line).
+  await db.exec(readFileSync('supabase/migrations/20261212100000_wa_agent_own_echo.sql', 'utf8'));
   await db.exec(`INSERT INTO app_whatsapp_connections(session_name,expected_phone,purpose,pairing_enabled,paired_phone,inbound_enabled) VALUES
     ('${LINE}','+966500000000','sales',true,'+966500000000',true),
     ('${OTHER}','+966500000099','sales',true,'+966500000099',true);`);
@@ -99,6 +102,42 @@ describe('automated sends and the assistant pause (A8, decision a on 30 Nov 2026
     expect(await block(c.chat)).toBeNull();
     await service(() => call('app_wa_agent_human', LINE, 'wid-assistant-a8'));
     expect(await statusOf(c.chat)).toBe('active');
+  });
+
+  it('an unconfirmed reply that reached the customer is the assistant\'s own, not a person\'s (live test, 12 Dec)', async () => {
+    const c = await customer();
+    await q(`update app_wa_agent_jobs set run_after=now()-interval '1 second' where chat_wid=$1 and status='queued'`, [c.chat]);
+    const job = await service(() => call('app_wa_agent_claim')) as { id: string; token: string };
+    await service(() => call('app_wa_agent_commit', job.id, job.token, { reply: 'Your visit is today at 11 am.', actions: [], language: 'en' }));
+    await q(`update app_wa_agent_outbox set status='cancelled' where status='pending' and chat_wid<>$1`, [c.chat]);
+    const receipt = await service(() => call('app_wa_agent_delivery_claim')) as { id: string; token: string; chat_wid: string };
+    expect(receipt.chat_wid).toBe(c.chat);
+    // The gateway has not answered yet ('sending'), but the message arrives through the webhook without the ai marker.
+    const echo = await c.message('out', 'Your visit is today at 11 am.', null, 'wid-echo-unconfirmed');
+    expect(await block(c.chat)).toBeNull();
+    // Then the send times out: uncertain, no provider id. The echo handler settles it and keeps the assistant on.
+    await service(() => call('app_wa_agent_delivery_finish', receipt.id, receipt.token, null, true));
+    expect(await scalar('select status from app_wa_agent_outbox where id=$1', [receipt.id])).toBe('uncertain');
+    await service(() => call('app_wa_agent_human', LINE, echo));
+    expect(await statusOf(c.chat)).toBe('active');
+    expect(await q('select status, provider_id from app_wa_agent_outbox where id=$1', [receipt.id])).toEqual([{ status: 'sent', provider_id: echo }]);
+    expect(await scalar('select send_source from chat_messages where id=$1', [echo])).toBe('ai');
+    // The customer's next message is answered.
+    const next = await c.message('in', 'I want to reserve a unit');
+    expect(await service(() => call('app_wa_agent_enqueue', LINE, next))).toMatchObject({ queued: true });
+  });
+
+  it('a different text, or a media message, while a reply is unconfirmed still pauses (a person wrote)', async () => {
+    const c = await customer();
+    await q(`update app_wa_agent_jobs set run_after=now()-interval '1 second' where chat_wid=$1 and status='queued'`, [c.chat]);
+    const job = await service(() => call('app_wa_agent_claim')) as { id: string; token: string };
+    await service(() => call('app_wa_agent_commit', job.id, job.token, { reply: 'Happy to help.', actions: [], language: 'en' }));
+    await q(`update app_wa_agent_outbox set status='cancelled' where status='pending' and chat_wid<>$1`, [c.chat]);
+    await service(() => call('app_wa_agent_delivery_claim'));
+    const person = await c.message('out', 'Hi, this is the sales team.', null);
+    expect(await block(c.chat)).toBe('human');
+    await service(() => call('app_wa_agent_human', LINE, person));
+    expect(await statusOf(c.chat)).toBe('human');
   });
 });
 

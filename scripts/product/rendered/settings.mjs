@@ -168,7 +168,7 @@ async function flows(page, origin, width, lang) {
     if (await page.locator('.settings-std__side').count()) throw new Error(`${label}: «الخطوط» still draws a side list of sections`);
   };
   await linesPage('wassel', ['numbers', 'add-line', 'alerts']);
-  await linesPage('official', ['official', 'add-official', 'official-readiness']);
+  await linesPage('official', ['official', 'add-official']);
   if (!(await where(page)).includes('view=official')) throw new Error(`${label}: the chosen «الخطوط» page is not in the address`);
   done.push(await checkBasics(page, `${label}-whatsapp-official`, width));
   await linesPage('wassel', ['numbers', 'add-line', 'alerts']);

@@ -16,6 +16,7 @@ import { StatusChip } from '@/components/ui/standard/Chips';
 import '@/components/ui/standard/tokens.css';
 import './whatsappLines.css';
 import { LineOwnerPicker, lineSaveMessage } from './WhatsAppLineOwner';
+import WhatsAppLinePhone from './WhatsAppLinePhone';
 
 export { LineOwnerPicker, lineSaveMessage };
 
@@ -250,6 +251,7 @@ function NextStepCard({ ar, ready, drafts }: { ar: boolean; ready: boolean; draf
     : !pending.pairing_enabled && !pending.expected_phone ? { action: ar ? 'أدخل رقم الشركة' : 'Enter the company phone', why: ar ? 'لا يُفتح الخط للربط قبل تسجيل رقمه.' : 'A line opens for pairing only once its number is recorded.' }
     : !pending.pairing_enabled ? { action: ar ? 'افتح الخط للربط' : 'Open the line for pairing', why: ar ? 'ثم اربط الهاتف من الأجهزة المرتبطة في واتساب للأعمال.' : 'Then link the phone from Linked devices in WhatsApp Business.' }
     : { action: ar ? 'اربط الهاتف ثم أكّد الربط' : 'Link the phone, then confirm', why: ar ? 'اختبر رسالة واردة وصادرة قبل التأكيد.' : 'Test one incoming and one outgoing message before confirming.' };
+  const shown = ready ? pending ?? drafts.find((d) => d.inbound_enabled && d.pairing_enabled) ?? drafts[0] : undefined;
   const nowStep = next && pending ? (pending.pairing_enabled ? 3 : 2) : 0;
   const road = [
     ar ? 'تجهيز خادم اتصال مستقل للشركة.' : 'Configure the company’s independent gateway.',
@@ -261,8 +263,12 @@ function NextStepCard({ ar, ready, drafts }: { ar: boolean; ready: boolean; draf
     <div className="wa-card__head"><div className="wa-card__title"><ShieldCheck aria-hidden="true" /><h2>{title}</h2>
       <HelpButton topic={title}><p>{ar ? 'تصل الرسائل إلى سجل العميل وتُنشأ مهام الرد وفق نظام المبيعات. مساعد المشاريع مجهز، وينتظر ربط النظام واختبار الردود قبل التفعيل.' : 'Messages join client history and create reply work through Sales. The project assistant is prepared and awaits connection and reply testing before activation.'}</p></HelpButton>
     </div></div>
-    {next ? <div>{drafts.length > 1 && pending && <p className="wa-next__why">{(ar ? pending.label_ar : pending.label_en) || (ar ? 'خط جديد' : 'New line')}</p>}<p className="wa-next__action">{next.action}</p><p className="wa-next__why">{next.why}</p></div>
-      : ready ? <p className="wa-card__line">{ar ? 'لا شيء الآن: كل الخطوط تعمل.' : 'Nothing to do now: every line works.'}</p>
+    {/* The line the next step is about, drawn as a small phone (Saad, 12 Dec 2026): its name, number and state in the
+        chat header, the next step and its reason as the message (W2). */}
+    {shown ? <WhatsAppLinePhone ar={ar} name={(ar ? shown.label_ar : shown.label_en) || (ar ? 'خط جديد' : 'New line')} phone={shown.expected_phone}
+      status={lineStatus(shown, ar).label} day={title} label={ar ? 'الخطوة التالية على هاتف الخط' : 'The next step on the line’s phone'}
+      bubbles={next ? [{ key: 'next', from: 'in', children: <><strong className="wa-next__action">{next.action}</strong><span className="wa-next__why">{next.why}</span></> }]
+        : [{ key: 'done', from: 'out', children: ar ? 'لا شيء الآن: كل الخطوط تعمل.' : 'Nothing to do now: every line works.' }]} />
       : <p className="wa-card__line" role="status">{ar ? 'جارٍ قراءة الخطوط…' : 'Reading the lines…'}</p>}
     <ol className="wa-next__road" aria-label={ar ? 'خطوات تشغيل الخط' : 'Steps to a working line'}>
       {road.map((step, i) => <li key={i}><StageMark state={working && !next ? 'done' : i + 1 === nowStep ? 'now' : 'later'} n={i + 1} /><span>{step}</span></li>)}

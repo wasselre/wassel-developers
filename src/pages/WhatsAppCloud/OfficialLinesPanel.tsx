@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/standard/Button';
 import { TextField } from '@/components/ui/standard/Field';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { StatusChip } from '@/components/ui/standard/Chips';
-import { formatFull } from '@/components/ui/standard/dates';
+import { formatDate, formatTime, toDateValue, toTimeValue } from '@/components/ui/standard/dates';
 import { HelpButton } from '@/components/ui/standard/HelpButton';
 import { LoadingShapes } from '@/components/ui/standard/States';
 import { ViewSwitch, viewSwitchTabId } from '@/components/ui/standard/ViewSwitch';
@@ -20,6 +20,8 @@ import { messagingLimitLabel, nameStatusLabel, qualityLabel } from './format';
 import OfficialSignupButton from './OfficialSignupButton';
 import { LineOwnerPicker } from '@/pages/Settings/components/WhatsAppLineOwner';
 import OfficialReadinessCard from './OfficialReadinessCard';
+import { KeyFigures } from '@/components/ui/standard/KeyFigure';
+import WhatsAppLinePhone from '@/pages/Settings/components/WhatsAppLinePhone';
 
 /** The calls the card makes; a local preview hands in stand-ins. */
 export interface OfficialLineServices {
@@ -166,6 +168,14 @@ function LineBody({ ar, line, canConnect, live, blocked, technical, techOpen, on
   const t = (en: string, arText: string) => ar ? arText : en;
   const locked = line.pairing_enabled;
   const saved = line.version > 0;
+  const checked = !!line.cloud?.checked_at;
+  const checkedAt = line.cloud?.checked_at ? (() => {
+    const at = new Date(line.cloud.checked_at), language = ar ? 'ar' : 'en';
+    const [weekday, ...date] = formatDate(toDateValue(at), new Date(), language).split(' ');
+    return { date: date.join(' '), when: `${weekday} · ${formatTime(toTimeValue(at), language)}` };
+  })() : null;
+  const stateLine = line.inbound_enabled ? t('This line receives and sends messages.', 'هذا الخط يستقبل الرسائل ويرسلها.')
+    : locked ? t('Check it with Meta to activate it.', 'تحقق منه مع ميتا لتفعيله.') : t('This line is paused: no messages go in or out.', 'هذا الخط متوقف: لا تدخل منه رسائل ولا تخرج.');
   const wait = blocked ? t('Wait for the current step', 'انتظر انتهاء الخطوة الحالية') : undefined;
   const steps: { key: string; name: string; state: 'done' | 'now' | 'later'; button: ReactNode }[] = [
     { key: 'save', name: t('Save the line', 'حفظ الخط'), state: saved ? 'done' : 'now',
@@ -180,13 +190,20 @@ function LineBody({ ar, line, canConnect, live, blocked, technical, techOpen, on
   ];
   return <>
     {line.cloud?.signup_error && <p role="alert" className="wa-banner wa-banner--danger">{(ar ? line.cloud.signup_error.ar : line.cloud.signup_error.en) || t('Meta did not finish sign-up. Start again.', 'لم تكمل ميتا التسجيل. أعد المحاولة.')}</p>}
-    {line.cloud?.checked_at && <dl className="wa-line-facts">
-      {line.cloud.verified_name && <div><dt>{t('Name on WhatsApp', 'الاسم على واتساب')}</dt><dd>{line.cloud.verified_name}</dd></div>}
-      <div><dt>{t('Name review', 'مراجعة الاسم')}</dt><dd>{nameStatusLabel(line.cloud.name_status, ar)}</dd></div>
-      <div><dt>{t('Quality', 'الجودة')}</dt><dd>{qualityLabel(line.cloud.quality_rating, ar)}</dd></div>
-      <div><dt>{t('Daily limit', 'الحد اليومي')}</dt><dd>{messagingLimitLabel(line.cloud.messaging_limit, ar)}</dd></div>
-      <div><dt>{t('Checked', 'آخر تحقق')}</dt><dd><bdi>{formatFull(new Date(line.cloud.checked_at), new Date(), ar ? 'ar' : 'en')}</bdi></dd></div>
-    </dl>}
+    {/* The line as customers see it, beside Meta's facts in four aligned boxes (Saad, 12 Dec 2026; P13.S3). Until Meta
+        is asked the boxes show a quiet «—», never a guess (P13.S3.5). */}
+    {saved && <div className="wa-official__overview"><div className="wa-official__overview-grid">
+      <WhatsAppLinePhone ar={ar} name={line.cloud?.verified_name || (ar ? line.label_ar : line.label_en) || line.session_name} phone={line.expected_phone}
+        verified={line.cloud?.name_status === 'APPROVED'} status="" label={t('The line as customers see it on WhatsApp', 'الخط كما يراه العملاء على واتساب')}
+        bubbles={[{ key: 'state', from: 'in', children: stateLine }]} />
+      <KeyFigures label={t("Meta's facts about this number", 'بيانات ميتا عن هذا الرقم')} items={[
+        { key: 'name', label: t('Name review', 'مراجعة الاسم'), value: checked ? nameStatusLabel(line.cloud!.name_status, ar) : undefined, kind: 'text' },
+        { key: 'quality', label: t('Quality', 'الجودة'), value: checked ? qualityLabel(line.cloud!.quality_rating, ar) : undefined, kind: 'text' },
+        { key: 'limit', label: t('Daily limit', 'الحد اليومي'), value: checked ? messagingLimitLabel(line.cloud!.messaging_limit, ar) : undefined, kind: 'text' },
+        // A short date in the box and the weekday and time under it, so it is never cut (KeyFigure `kind`).
+        { key: 'checked', label: t('Checked with Meta', 'آخر تحقق'), value: checkedAt ? <bdi>{checkedAt.date}</bdi> : undefined, hint: checkedAt ? <bdi>{checkedAt.when}</bdi> : undefined, kind: 'text' },
+      ]} />
+    </div></div>}
     {canConnect && <div className="wa-fields">
       <TextField label={t('Arabic label', 'الاسم بالعربية')} maxLength={120} value={line.label_ar} disabled={locked} onChange={(value) => change({ label_ar: value })} />
       <TextField label={t('English label', 'الاسم بالإنجليزية')} maxLength={120} value={line.label_en} disabled={locked} onChange={(value) => change({ label_en: value })} />

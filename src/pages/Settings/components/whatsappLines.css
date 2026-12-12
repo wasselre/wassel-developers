@@ -136,3 +136,78 @@
 .wa-ready__item h4 { margin: 0; min-width: 0; font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); color: var(--standard-shade); }
 .wa-ready__item p { margin: 0; font-size: var(--standard-text-14); color: var(--standard-earth); }
 .wa-ready__names { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--standard-space-8); min-width: 0; }
+
+/* A line order's setup as one connected chain (12 Dec 2026), drawn like the standard stage bar (StageBar.css): a line
+   joins the markers, done steps are ticked on sand, the current one is ringed in copper. Across on a wide card, down
+   the card when narrow, so a label is never squeezed. */
+.wa-chain-frame { container-type: inline-size; min-width: 0; }
+.wa-chain { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(var(--wa-chain-steps, 6), minmax(0, 1fr)); column-gap: var(--standard-space-4); font-family: var(--standard-font-family); color: var(--standard-earth); }
+.wa-chain__step { position: relative; display: flex; flex-direction: column; align-items: center; gap: var(--standard-space-4); min-width: 0; font-size: var(--standard-text-14); line-height: var(--standard-line-interface); text-align: center; }
+.wa-chain__step::before { content: ''; position: absolute; z-index: 0; inset-block-start: 13px; inset-inline-start: -50%; width: 100%; border-top: 2px solid var(--standard-border-20); }
+.wa-chain__step:first-child::before { display: none; }
+.wa-chain__step--done::before, .wa-chain__step--current::before { border-color: var(--standard-earth); }
+.wa-chain__marker { z-index: 1; box-sizing: border-box; display: inline-flex; width: 28px; height: 28px; align-items: center; justify-content: center; border: 1px solid var(--standard-border-30); border-radius: var(--standard-radius-chip); background: var(--standard-white); color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); }
+.wa-chain__marker svg { width: 16px; height: 16px; }
+.wa-chain__step--done .wa-chain__marker { background: var(--standard-sand); color: var(--standard-shade); border-color: transparent; }
+.wa-chain__step--current { color: var(--standard-shade); font-weight: var(--standard-weight-extra-bold); }
+.wa-chain__step--current .wa-chain__marker { border: 2px solid var(--standard-copper); background: var(--standard-sand); color: var(--standard-shade); }
+.wa-chain__label { overflow-wrap: break-word; hyphens: none; }
+@container (max-width: 520px) {
+  .wa-chain { grid-template-columns: minmax(0, 1fr); row-gap: var(--standard-space-12); }
+  .wa-chain__step { flex-direction: row; text-align: start; gap: var(--standard-space-12); }
+  .wa-chain__step::before { inset-block-start: -12px; inset-inline-start: 13px; width: 0; height: 12px; border-top: 0; border-inline-start: 2px solid var(--standard-border-20); }
+  .wa-chain__step--done::before, .wa-chain__step--current::before { border-color: var(--standard-earth); }
+}
+
+/* Several current orders: one choice each (P4.1). */
+.wa-orders__pick { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); min-width: 0; }
+.wa-orders__choice { display: grid; gap: 2px; min-height: 44px; max-width: 100%; padding: var(--standard-space-8) var(--standard-space-12); border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-12); background: var(--standard-white); color: var(--standard-shade); font: inherit; font-size: var(--standard-text-14); text-align: start; cursor: pointer; }
+.wa-orders__choice[aria-pressed='true'] { border-color: var(--standard-copper); background: var(--standard-sand); }
+
+/* Earlier (cancelled) orders, folded behind «طلبات سابقة»: one compact row each. */
+.wa-card--line { padding-block: var(--standard-space-8); }
+.wa-history { list-style: none; margin: 0; padding: 0; display: grid; min-width: 0; border: 1px solid var(--standard-border-14); border-radius: var(--standard-radius-12); }
+.wa-history__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8) var(--standard-space-12); padding: var(--standard-space-8) var(--standard-space-12); min-width: 0; }
+.wa-history__row + .wa-history__row { border-top: 1px solid var(--standard-divider-10); }
+.wa-history__phone { font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); color: var(--standard-shade); }
+.wa-history__note { flex: 1 1 12rem; font-size: var(--standard-text-14); color: var(--standard-earth); }
+
+/* A line's limits: aligned label/value boxes, the explanation behind ⓘ. */
+.wa-limits { display: grid; gap: var(--standard-space-8); min-width: 0; }
+.wa-limits h4 { margin: 0; font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); color: var(--standard-shade); }
+.wa-line-facts > div { padding: var(--standard-space-8) var(--standard-space-12); border: 1px solid var(--standard-border-14); border-radius: var(--standard-radius-12); background: var(--standard-cream); }
+
+/* A line drawn as a small phone (WhatsAppLinePhone): the frame and chat header in the dark shade band (B1.8), the chat
+   in cream with white (incoming) and sand (outgoing) bubbles; 28 px corners as a phone frame (B3.3). */
+.wa-phone { margin: 0; display: flex; justify-content: center; min-width: 0; font-family: var(--standard-font-family); }
+.wa-phone__frame { display: grid; grid-template-rows: auto auto 1fr auto; width: 100%; max-width: 280px; min-width: 0; padding: var(--standard-space-8); border-radius: var(--standard-radius-28); background: var(--standard-shade); }
+.wa-phone__notch { justify-self: center; width: 72px; height: 6px; margin-block-end: var(--standard-space-8); border-radius: var(--standard-radius-chip); background: var(--standard-earth); }
+.wa-phone__bar { display: flex; align-items: center; gap: var(--standard-space-8); min-width: 0; padding: var(--standard-space-8) var(--standard-space-12); border-radius: var(--standard-radius-20) var(--standard-radius-20) 0 0; background: var(--standard-shade); color: var(--standard-cream); border-bottom: 1px solid var(--standard-earth); }
+.wa-phone__avatar { display: inline-flex; flex-shrink: 0; width: 36px; height: 36px; align-items: center; justify-content: center; border-radius: var(--standard-radius-chip); background: var(--standard-sand); color: var(--standard-shade); }
+.wa-phone__avatar svg { width: 20px; height: 20px; }
+.wa-phone__who { display: grid; min-width: 0; line-height: 1.3; }
+.wa-phone__name { display: flex; align-items: center; gap: var(--standard-space-4); min-width: 0; font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); }
+.wa-phone__name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wa-phone__name svg { width: 16px; height: 16px; flex-shrink: 0; color: var(--standard-copper); }
+.wa-phone__status { font-size: var(--standard-text-14); overflow-wrap: anywhere; }
+.wa-phone__chat { display: grid; align-content: start; gap: var(--standard-space-8); min-height: 168px; min-width: 0; padding: var(--standard-space-12); background: var(--standard-cream); }
+.wa-phone__day { justify-self: center; padding: 2px var(--standard-space-12); border-radius: var(--standard-radius-chip); background: var(--standard-white); border: 1px solid var(--standard-border-14); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); color: var(--standard-earth); }
+.wa-phone__bubble { max-width: 88%; min-width: 0; padding: var(--standard-space-8) var(--standard-space-12); border-radius: var(--standard-radius-12); font-size: var(--standard-text-14); line-height: var(--standard-line-interface); color: var(--standard-shade); overflow-wrap: break-word; }
+.wa-phone__bubble--in { justify-self: start; background: var(--standard-white); border: 1px solid var(--standard-border-14); border-start-start-radius: 4px; }
+.wa-phone__bubble--out { justify-self: end; background: var(--standard-sand); border-start-end-radius: 4px; }
+.wa-phone__bubble .wa-next__why { display: block; margin-top: var(--standard-space-4); }
+.wa-phone__bubble strong { display: block; font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); }
+.wa-phone__input { padding: var(--standard-space-8); border-radius: 0 0 var(--standard-radius-20) var(--standard-radius-20); background: var(--standard-cream); border-top: 1px solid var(--standard-divider-10); }
+.wa-phone__input span { display: block; padding: var(--standard-space-4) var(--standard-space-12); border-radius: var(--standard-radius-chip); background: var(--standard-white); border: 1px solid var(--standard-border-14); font-size: var(--standard-text-14); color: var(--standard-earth); }
+
+/* The official line card: its phone preview beside the facts from Meta, stacked when narrow. */
+.wa-official__overview { container-type: inline-size; min-width: 0; }
+.wa-official__overview-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-16); align-items: start; }
+@container (min-width: 560px) { .wa-official__overview-grid { grid-template-columns: 240px minmax(0, 1fr); } }
+/* Limits read as rows: the label at the start, its value at the end, two columns when there is room. */
+.wa-limits .wa-line-facts { grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: var(--standard-space-8); }
+.wa-limits .wa-line-facts > div { display: flex; align-items: center; justify-content: space-between; gap: var(--standard-space-12); }
+.wa-limits .wa-line-facts dd { flex-shrink: 0; }
+/* Beside the phone the four facts sit two by two, so none is cut (KeyFigures' own column setting). */
+.wa-official__overview { --standard-key-figures-columns: 2; }
+.wa-official__overview .wa-phone__chat { min-height: 96px; }

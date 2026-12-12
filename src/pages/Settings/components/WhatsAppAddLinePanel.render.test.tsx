@@ -50,6 +50,8 @@ const mount = async (current: WhatsAppLineOrder) => {
 };
 
 beforeEach(() => {
+  // The card's ⓘ reads the screen width; this test runs without a browser.
+  vi.stubGlobal('window', { setTimeout: globalThis.setTimeout.bind(globalThis), clearTimeout: globalThis.clearTimeout.bind(globalThis), setInterval: globalThis.setInterval.bind(globalThis), clearInterval: globalThis.clearInterval.bind(globalThis), matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) });
   f.language = 'en';
   f.serviceOn = true;
   f.signupOn = false;
@@ -90,7 +92,32 @@ const labels: Record<WhatsAppLineOrderState, [string, string]> = {
 };
 
 describe('Add a WhatsApp line, in both languages', () => {
-  it.each(Object.keys(labels) as WhatsAppLineOrderState[])('renders the %s state in English and Arabic', (state) => {
+  it('folds a cancelled order into «Earlier orders» instead of showing it as the current one (Saad, 12 Dec 2026)', () => {
+    const english = html(order('cancelled'));
+    expect(english).toContain('Earlier orders (1)');
+    expect(english).not.toContain('Your line order');
+    expect(english).not.toContain('data-order-state="cancelled"');
+    f.language = 'ar';
+    expect(html(order('cancelled'))).toContain('طلبات سابقة (1)');
+    // Beside a current order, the cancelled one is history and the current one is shown.
+    f.language = 'en';
+    const both = renderToStaticMarkup(<WhatsAppAddLinePanel api={api} usage={null} initialData={{ ...data(order('waiting_for_code')), orders: [order('waiting_for_code'), { ...order('cancelled'), id: 'old', phone_e164: '+966555000222' }] }} />);
+    expect(both).toContain('Your line order');
+    expect(both).toContain('data-order-state="waiting_for_code"');
+    expect(both).toContain('Earlier orders (1)');
+    expect(both).not.toContain('+966555000222');
+    expect(both).not.toContain('aria-pressed');
+  });
+
+  it('draws the setup as one connected chain: done steps ticked, the current one marked (Saad, 12 Dec 2026)', () => {
+    const out = html(order('waiting_for_code'));
+    expect(out).toContain('aria-label="Line setup steps"');
+    expect(out.match(/wa-chain__step--done/g)).toHaveLength(2);
+    expect(out).toMatch(/wa-chain__step--current" aria-current="step"><span class="wa-chain__marker" aria-hidden="true">3<\/span><span class="wa-chain__label">WhatsApp code</);
+    expect(html(order('live')).match(/wa-chain__step--done/g)).toHaveLength(6);
+  });
+
+  it.each((Object.keys(labels) as WhatsAppLineOrderState[]).filter((state) => state !== 'cancelled'))('renders the %s state in English and Arabic', (state) => {
     f.language = 'en';
     const english = html(order(state, state === 'wrong_code' ? 2 : 0));
     expect(english).toContain(`data-order-state="${state}"`);
@@ -205,7 +232,7 @@ describe('Add a WhatsApp line, in both languages', () => {
     const out = renderToStaticMarkup(<div style={{ width: '360px' }}><WhatsAppAddLinePanel api={api} initialData={data(order('waiting_for_code'))} /></div>);
     expect(out).toContain('width:360px');
     expect(out).toContain('wa-choose'); // one column, two from 720px of room (container query)
-    expect(out).toContain('Show all steps');
+    expect(out).toContain('wa-chain-frame'); // the chain turns into a column below 520px of room
     expect(out).toContain('max-w-5xl min-w-0');
     expect(out).toContain('break-words');
   });
@@ -218,7 +245,7 @@ describe('Add a WhatsApp line, in both languages', () => {
     expect(off).toContain('Ordering Wassel lines is not switched on for your company yet.');
     expect(off).not.toContain('Order a Wassel line');
     f.permissions = { 'whatsapp.usage.view': true };
-    expect(html(order('ordered'))).toContain('Your line orders');
+    expect(html(order('ordered'))).toContain('Your line order');
     expect(html(order('ordered'))).not.toContain('Order a Wassel line');
   });
 });
@@ -385,13 +412,14 @@ describe('automatic setup (Sales V1 S3)', () => {
     const live = order('waiting_for_code');
     const company = html(live, { ...data(live), settings: { ...data(live).settings, project_sends_per_hour: 30 } });
     expect(company).toContain('Limits for this line');
-    expect(company).toMatch(/New chats the assistant starts a day:<\/dt><dd[^>]*><bdi>20</);
-    expect(company).toMatch(/in the gentle period \(first 14 days\):<\/dt><dd[^>]*><bdi>5</);
-    expect(company).toMatch(/Projects sent an hour:<\/dt><dd[^>]*><bdi>30</);
-    expect(company).toContain('replies and your own messages never stop');
+    expect(company).toMatch(/New chats the assistant starts a day<\/dt><dd[^>]*><bdi>20</);
+    expect(company).toMatch(/in the gentle period \(first 14 days\)<\/dt><dd[^>]*><bdi>5</);
+    expect(company).toMatch(/Projects sent an hour<\/dt><dd[^>]*><bdi>30</);
+    // What the limits mean is behind the ⓘ beside their title (P13.S7.1).
+    expect(company).toMatch(/aria-label="[^"]*Limits for this line[^"]*"/);
     const own = { ...data(live), line_caps: { '+966555000111': { new_contact_daily_cap: 8, gentle_period_days: 7, gentle_new_contact_daily_cap: 3, project_sends_per_hour: 10, included_proxy_gb: 5, grace_days: 7 } } };
     const out = html(live, own);
-    expect(out).toMatch(/New chats the assistant starts a day:<\/dt><dd[^>]*><bdi>8</);
+    expect(out).toMatch(/New chats the assistant starts a day<\/dt><dd[^>]*><bdi>8</);
     expect(out).toContain('(first 7 days)');
     expect(out).not.toMatch(/<dd[^>]*dir="ltr"/);
     expect(html(order('cancelled'))).not.toContain('Limits for this line');
@@ -451,9 +479,9 @@ describe('review round 1 (Sales V1 S3)', () => {
     expect(out).toContain('they ask for it on that call');
   });
 
-  it('says which region «Show all steps» opens and whether it is open', () => {
-    const out = html(order('waiting_for_code'));
-    expect(out).toMatch(/aria-expanded="false" aria-controls="line-order-steps"/);
-    expect(out).toContain('id="line-order-steps" hidden=""');
+  it('says which region «Earlier orders» opens and whether it is open', () => {
+    const out = renderToStaticMarkup(<WhatsAppAddLinePanel api={api} usage={null} initialData={{ ...data(order('waiting_for_code')), orders: [order('waiting_for_code'), { ...order('cancelled'), id: 'old' }] }} />);
+    expect(out).toMatch(/aria-expanded="false" aria-controls="line-order-history"/);
+    expect(out).not.toContain('id="line-order-history"');
   });
 });

@@ -5,6 +5,7 @@
  *   ?alerts=none|some                who is told when a line drops
  *   ?official=none|one|two           the official lines (two by default: one active, one open and not checked)
  *   ?view=wassel|official            the page inside «الخطوط»
+ *   ?orders=none|setup|history       Wassel line orders (setup: one waiting for its code and one cancelled earlier)
  *   ?tab=…&section=…                 the address inside the page
  * The line setup, the add-a-line panel and the line alerts are the real panels on in-memory stand-ins; the other
  * sections and tabs are sample cards. A step pressed here only moves the sample line.
@@ -114,8 +115,14 @@ const alertsApi: LineAlertsApi = {
 };
 
 // ---- Add a line: ordering on, nothing ordered yet.
+const sampleOrder = (id: string, state: string, phone: string) => ({ id, kind: 'wassel', state, phone_e164: phone, connection_session: null, code_entry: 'app', attempts: 0, wrong_pins: 0, failure_reason: null, created_at: at, updated_at: at });
+const ORDERS: Record<string, unknown[]> = {
+  none: [],
+  setup: [sampleOrder('o-2', 'waiting_for_code', '+966550003333'), sampleOrder('o-1', 'cancelled', '+966550002222')],
+  history: [sampleOrder('o-1', 'cancelled', '+966550002222')],
+};
 const orders: WhatsAppLineOrderList = {
-  orders: [],
+  orders: ORDERS[params.get('orders') ?? 'none'] ?? [],
   settings: { ordering_enabled: true, new_contact_daily_cap: 20, gentle_period_days: 14, gentle_new_contact_daily_cap: 5, project_sends_per_hour: 30, included_proxy_gb: 5, grace_days: 7, caps_version: 3, updated_at: at },
   prices: { wassel: 150, official: null }, line_caps: {}, wassel_module_on: true, line_service_available: true, line_service_automation: true,
 } as unknown as WhatsAppLineOrderList;

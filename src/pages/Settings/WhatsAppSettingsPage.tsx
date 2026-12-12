@@ -61,7 +61,8 @@ export function whatsappTabs(can: WhatsAppAccess, panel: (id: WhatsAppPanel, add
   const official = {
     lines: { id: 'official', allowed: can.connect || can.official, render: () => panel('official', can.official) },
     add: { id: 'add-official', allowed: can.official, render: () => panel('add-official') },
-    readiness: { id: 'official-readiness', allowed: can.official, render: () => panel('official-readiness') },
+    // The sign-up readiness card is off this page (Saad, 12 Dec 2026: keep it simple); its check stays for Wassel's own use.
+    readiness: { id: 'official-readiness', allowed: false, render: () => panel('official-readiness') },
   };
   const linesAllowed = [...Object.values(wassel), ...Object.values(official)].some((p) => p.allowed);
   const linesViews = linesPagesShown(wassel, official);

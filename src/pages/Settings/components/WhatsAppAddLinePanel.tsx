@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { BadgeCheck, Check, ChevronDown, ChevronUp, Circle, Eye, EyeOff, HelpCircle, Phone, Plus, RotateCcw, ShieldAlert, X } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
+import { BadgeCheck, Check, ChevronDown, ChevronUp, Eye, EyeOff, HelpCircle, Phone, Plus, RotateCcw, ShieldAlert, X } from 'lucide-react';
 import { useHas } from '@/lib/access/useAccess';
 import { cloudCapability } from '@/lib/whatsappCloud/client';
 import { serviceOn } from '@/lib/services';
@@ -9,9 +9,11 @@ import { phoneText, riyalText } from '@/lib/whatsappLineOrders/format';
 import { LIMIT_TEXT, WORKING_HOURS } from '@/lib/whatsappLineOrders/limits';
 import type { WhatsAppLineCaps, WhatsAppLineOrder, WhatsAppLineOrderList, WhatsAppLineOrderState } from '@/lib/whatsappLineOrders/types';
 import { useIsAr } from '../Workspaces/ui';
-import { LineButton, LineField, LineNotice, LinePanel, lineColors, lineInputClass, lineInputStyle } from './WhatsAppLineControls';
+import { LineButton, LineField, LineNotice, lineColors, lineInputClass, lineInputStyle } from './WhatsAppLineControls';
 import WhatsAppUsageCard from './WhatsAppUsageCard';
 import { Button } from '@/components/ui/standard/Button';
+import { HelpButton } from '@/components/ui/standard/HelpButton';
+import { StatusChip } from '@/components/ui/standard/Chips';
 import { TextField } from '@/components/ui/standard/Field';
 import './whatsappLines.css';
 
@@ -19,7 +21,6 @@ const SERVICE_PATH = '/api/whatsapp/line-order';
 const TERMINAL: WhatsAppLineOrderState[] = ['cancelled', 'number_banned'];
 /** States with no step in progress: the grid would look frozen, so a status chip replaces it. */
 const NO_GRID: WhatsAppLineOrderState[] = ['needs_help', 'cancelled', 'number_banned'];
-const PROGRESS: WhatsAppLineOrderState[] = ['ordered', 'phone_ready', 'number_sent', 'waiting_for_code', 'code_checking', 'pin_needed', 'registered', 'linking', 'checking_number', 'live'];
 const STATE_TEXT: Record<WhatsAppLineOrderState, { en: string; ar: string }> = {
   ordered: { en: 'Order received', ar: 'تم استلام الطلب' }, phone_ready: { en: 'The phone is ready', ar: 'الهاتف جاهز' },
   number_sent: { en: 'Your number was sent to WhatsApp', ar: 'أُرسل رقمك إلى واتساب' },
@@ -54,10 +55,6 @@ function helpStep(order: WhatsAppLineOrder, ar: boolean): string | null {
 function monthlyPrice(value: number | null, ar: boolean): string {
   if (value === null) return ar ? 'يحدد وصل السعر قبل أول خصم' : 'Price set by Wassel before the first charge';
   return ar ? `${riyalText(value, true)} شهرياً` : `${riyalText(value, false)} a month`;
-}
-function progressIndex(state: WhatsAppLineOrderState): number {
-  if (state === 'wrong_code' || state === 'code_expired') return PROGRESS.indexOf('waiting_for_code');
-  return Math.max(0, PROGRESS.indexOf(state));
 }
 /** The one sentence under the state: what happens next, or what went wrong and what to do. */
 function nextText(order: WhatsAppLineOrder, ar: boolean, assisted: boolean): string | null {
@@ -119,7 +116,7 @@ export default function WhatsAppAddLinePanel({ api = lineOrderApi, initialData, 
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [newOpen, setNewOpen] = useState(false);
-  const [allSteps, setAllSteps] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [lastSent, setLastSent] = useState<'code' | 'pin' | null>(null);
   const actionLock = useRef(false);
   const nextRef = useRef<HTMLDivElement | null>(null);
@@ -160,7 +157,10 @@ export default function WhatsAppAddLinePanel({ api = lineOrderApi, initialData, 
   const orderingEnabled = data?.settings.ordering_enabled === true;
   const wasselOffered = orderingEnabled && data?.wassel_module_on !== false;
   const includedGb = data?.settings.included_proxy_gb ?? 0;
-  const selected = orders.find((order) => order.id === selectedId) ?? orders.find((order) => !TERMINAL.includes(order.state)) ?? orders[0] ?? null;
+  // The card shows the current order; a cancelled one is history, folded behind «طلبات سابقة» (Saad, 12 Dec 2026).
+  const current = orders.filter((order) => order.state !== 'cancelled');
+  const history = orders.filter((order) => order.state === 'cancelled');
+  const selected = current.find((order) => order.id === selectedId) ?? current.find((order) => !TERMINAL.includes(order.state)) ?? current[0] ?? null;
   const saveOrder = (order: WhatsAppLineOrder) => {
     setSelectedId(order.id);
     setData((current) => current ? { ...current, orders: [order, ...current.orders.filter((row) => row.id !== order.id)] } : current);
@@ -217,25 +217,41 @@ export default function WhatsAppAddLinePanel({ api = lineOrderApi, initialData, 
   const inProgress = orders.some((order) => !TERMINAL.includes(order.state) && order.state !== 'live');
   const showNewForm = !inProgress || newOpen;
 
+  const historyToggle = history.length > 0 && <Button tone="quiet" icon={historyOpen ? <ChevronUp /> : <ChevronDown />} aria-expanded={historyOpen} aria-controls="line-order-history"
+    onClick={() => setHistoryOpen((v) => !v)}>{ar ? `طلبات سابقة (${history.length})` : `Earlier orders (${history.length})`}</Button>;
+  const historyList = historyOpen && history.length > 0 && <ul className="wa-history" id="line-order-history" aria-label={ar ? 'طلبات سابقة' : 'Earlier orders'}>
+    {history.map((order) => <li key={order.id} className="wa-history__row" data-order-state={order.state}>
+      <bdi dir="ltr" className="wa-history__phone">{phoneText(order.phone_e164)}</bdi>
+      <StatusChip tone="quiet">{stateText(order.state, ar)}</StatusChip>
+      <span className="wa-history__note">{nextText(order, ar, true)}</span>
+    </li>)}
+  </ul>;
+  const orderTitle = ar ? 'طلب الخط الحالي' : 'Your line order';
   const ordersPanel = <>
-    {orders.length > 0 && <LinePanel title={ar ? 'طلبات الخطوط' : 'Your line orders'} hint={ar ? 'تتحدث الحالة كل خمس ثوانٍ أثناء فتح هذه الصفحة.' : 'The status refreshes every five seconds while this page is open.'}>
-      <div className="space-y-5">{orders.length > 1 && <div className="flex flex-wrap gap-2">{orders.map((order) => <button key={order.id} type="button" aria-pressed={selected?.id === order.id} onClick={() => { setSelectedId(order.id); setConfirmCancel(false); }} className="max-w-full min-h-11 rounded-xl border px-3 py-2 text-start text-sm" style={{ borderColor: selected?.id === order.id ? lineColors.copper : lineColors.border, background: selected?.id === order.id ? lineColors.sand : lineColors.white }}><bdi dir="ltr" className="block break-all">{phoneText(order.phone_e164)}</bdi><span className="block mt-1">{stateText(order.state, ar)}</span></button>)}</div>}
-        {selected && <OrderHeader order={selected} ar={ar} />}
-        {selected && <div ref={nextRef} tabIndex={-1} className="outline-none"><OrderNext order={selected} ar={ar} assisted={assisted} sentPin={lastSent === 'pin'} /></div>}
-        {awaitingSecret && selected?.state === 'waiting_for_code' && <SecretForm kind="code" ar={ar} value={code} busy={busy === 'code'} disabled={Boolean(busy)} onChange={setCode} onSubmit={submitSecret} />}
-        {awaitingSecret && selected?.state === 'pin_needed' && <SecretForm kind="pin" ar={ar} value={pin} busy={busy === 'pin'} disabled={Boolean(busy)} onChange={setPin} onSubmit={submitSecret}
-          extra={api.pinForgotten && <div className="space-y-1"><LineButton tone="quiet" disabled={Boolean(busy)} onClick={() => void forgotPin()}><HelpCircle size={20} aria-hidden="true" />{busy === 'pin_forgotten' ? (ar ? 'جارٍ الإرسال…' : 'Sending…') : (ar ? 'لا أتذكر الرمز السري' : 'I do not remember the PIN')}</LineButton>
-            <p className="text-sm leading-6" style={{ color: lineColors.earth }}>{ar ? 'يتولى أحد أعضاء وصل الإعداد ويتصل بك هاتفياً.' : 'A Wassel person takes over the setup and phones you.'}</p></div>} />}
-        {selected && !NO_GRID.includes(selected.state) && <div className="space-y-3">
-          <LineButton tone="quiet" onClick={() => setAllSteps((v) => !v)} expanded={allSteps} controls="line-order-steps">{allSteps ? <ChevronUp size={20} aria-hidden="true" /> : <ChevronDown size={20} aria-hidden="true" />}{allSteps ? (ar ? 'إخفاء الخطوات' : 'Hide the steps') : (ar ? 'عرض كل الخطوات' : 'Show all steps')}</LineButton>
-          <div id="line-order-steps" hidden={!allSteps}>{allSteps && <OrderSteps order={selected} ar={ar} />}</div></div>}
-        {selected && canCancel && !TERMINAL.includes(selected.state) && !confirmCancel && <LineButton onClick={() => setConfirmCancel(true)} disabled={Boolean(busy)}><X size={20} aria-hidden="true" />{live ? (ar ? 'إيقاف هذا الخط' : 'Stop this line') : (ar ? 'إلغاء الطلب' : 'Cancel order')}</LineButton>}
-        {selected && confirmCancel && <div className="space-y-3"><LineNotice tone="error" role="alert">{live
-          ? (ar ? 'يتوقف الخط عن الإرسال والاستقبال، وتنتهي رسومه الشهرية في نهاية الفترة الحالية. يبقى سجل الطلب محفوظاً.' : 'Messages stop on this line, and its monthly fee ends at the end of the current period. The order record stays available.')
-          : (ar ? 'يُلغى طلب هذا الخط ولن يكتمل إعداده. يبقى سجل الطلب محفوظاً.' : 'This line order stops and setup will not finish. The order record stays available.')}</LineNotice>
-          <div className="flex flex-wrap gap-2"><LineButton tone="danger" disabled={Boolean(busy)} onClick={() => void cancel(selected)}>{busy ? (live ? (ar ? 'جارٍ الإيقاف…' : 'Stopping…') : (ar ? 'جارٍ الإلغاء…' : 'Cancelling…')) : live ? (ar ? 'إيقاف الخط نهائياً' : 'Stop this line') : (ar ? 'إلغاء الطلب نهائياً' : 'Cancel this order')}</LineButton><LineButton onClick={() => setConfirmCancel(false)}>{live ? (ar ? 'إبقاء الخط' : 'Keep the line') : (ar ? 'الاحتفاظ بالطلب' : 'Keep the order')}</LineButton></div></div>}
-        {selected && !TERMINAL.includes(selected.state) && data && <LineLimits caps={data.line_caps?.[selected.phone_e164] ?? data.settings} ar={ar} />}
-      </div></LinePanel>}
+    {selected && <article className="wa-card" aria-label={orderTitle}>
+      <div className="wa-card__head">
+        <div className="wa-card__title"><Phone aria-hidden="true" /><h3>{orderTitle}</h3>
+          <HelpButton topic={orderTitle}><p>{ar ? 'تتحدث الحالة كل خمس ثوانٍ أثناء فتح هذه الصفحة.' : 'The status refreshes every five seconds while this page is open.'}</p></HelpButton></div>
+        {historyToggle && <div className="wa-card__tools">{historyToggle}</div>}
+      </div>
+      {current.length > 1 && <div className="wa-orders__pick">{current.map((order) => <button key={order.id} type="button" aria-pressed={selected.id === order.id} onClick={() => { setSelectedId(order.id); setConfirmCancel(false); }} className="wa-orders__choice"><bdi dir="ltr">{phoneText(order.phone_e164)}</bdi><span>{stateText(order.state, ar)}</span></button>)}</div>}
+      <OrderHeader order={selected} ar={ar} />
+      {!NO_GRID.includes(selected.state) && <OrderChain order={selected} ar={ar} />}
+      <div ref={nextRef} tabIndex={-1} className="outline-none"><OrderNext order={selected} ar={ar} assisted={assisted} sentPin={lastSent === 'pin'} /></div>
+      {awaitingSecret && selected.state === 'waiting_for_code' && <SecretForm kind="code" ar={ar} value={code} busy={busy === 'code'} disabled={Boolean(busy)} onChange={setCode} onSubmit={submitSecret} />}
+      {awaitingSecret && selected.state === 'pin_needed' && <SecretForm kind="pin" ar={ar} value={pin} busy={busy === 'pin'} disabled={Boolean(busy)} onChange={setPin} onSubmit={submitSecret}
+        extra={api.pinForgotten && <div className="space-y-1"><LineButton tone="quiet" disabled={Boolean(busy)} onClick={() => void forgotPin()}><HelpCircle size={20} aria-hidden="true" />{busy === 'pin_forgotten' ? (ar ? 'جارٍ الإرسال…' : 'Sending…') : (ar ? 'لا أتذكر الرمز السري' : 'I do not remember the PIN')}</LineButton>
+          <p className="text-sm leading-6" style={{ color: lineColors.earth }}>{ar ? 'يتولى أحد أعضاء وصل الإعداد ويتصل بك هاتفياً.' : 'A Wassel person takes over the setup and phones you.'}</p></div>} />}
+      {canCancel && !TERMINAL.includes(selected.state) && !confirmCancel && <div><Button tone="secondary" icon={<X />} disabled={Boolean(busy)} onClick={() => setConfirmCancel(true)}>{live ? (ar ? 'إيقاف هذا الخط' : 'Stop this line') : (ar ? 'إلغاء الطلب' : 'Cancel order')}</Button></div>}
+      {confirmCancel && <div className="space-y-3"><LineNotice tone="error" role="alert">{live
+        ? (ar ? 'يتوقف الخط عن الإرسال والاستقبال، وتنتهي رسومه الشهرية في نهاية الفترة الحالية. يبقى سجل الطلب محفوظاً.' : 'Messages stop on this line, and its monthly fee ends at the end of the current period. The order record stays available.')
+        : (ar ? 'يُلغى طلب هذا الخط ولن يكتمل إعداده. يبقى سجل الطلب محفوظاً.' : 'This line order stops and setup will not finish. The order record stays available.')}</LineNotice>
+        <div className="flex flex-wrap gap-2"><LineButton tone="danger" disabled={Boolean(busy)} onClick={() => void cancel(selected)}>{busy ? (live ? (ar ? 'جارٍ الإيقاف…' : 'Stopping…') : (ar ? 'جارٍ الإلغاء…' : 'Cancelling…')) : live ? (ar ? 'إيقاف الخط نهائياً' : 'Stop this line') : (ar ? 'إلغاء الطلب نهائياً' : 'Cancel this order')}</LineButton><LineButton onClick={() => setConfirmCancel(false)}>{live ? (ar ? 'إبقاء الخط' : 'Keep the line') : (ar ? 'الاحتفاظ بالطلب' : 'Keep the order')}</LineButton></div></div>}
+      {!TERMINAL.includes(selected.state) && data && <LineLimits caps={data.line_caps?.[selected.phone_e164] ?? data.settings} ar={ar} />}
+      {historyList}
+    </article>}
+    {/* No current order: the earlier ones are one quiet line (P13.S4.5). */}
+    {!selected && history.length > 0 && <div className="wa-card wa-card--line">{historyToggle}{historyList}</div>}
   </>;
   return shell(<>
     {loadError}
@@ -310,9 +326,31 @@ function OrderNext({ order, ar, assisted, sentPin = false }: { order: WhatsAppLi
   </div>;
 }
 
-function OrderSteps({ order, ar }: { order: WhatsAppLineOrder; ar: boolean }) {
-  const current = progressIndex(order.state);
-  return <ol className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">{PROGRESS.map((state, index) => { const done = index < current || order.state === 'live'; const active = state === order.state || (order.state === 'wrong_code' || order.state === 'code_expired') && state === 'waiting_for_code'; return <li key={state} aria-current={active ? 'step' : undefined} className="min-w-0 flex items-start gap-2 rounded-xl border p-3 text-sm" style={{ borderColor: active ? lineColors.copper : done ? lineColors.success : lineColors.border, background: active ? lineColors.sand : done ? lineColors.successBg : lineColors.white }}>{done ? <Check size={20} className="shrink-0" style={{ color: lineColors.success }} aria-hidden="true" /> : <Circle size={20} className="shrink-0" style={{ color: active ? lineColors.copper : lineColors.earth }} aria-hidden="true" />}<span className="min-w-0 break-words">{stateText(state, ar)}</span></li>; })}</ol>;
+/** The setup as one connected chain (Saad, 12 Dec 2026): done steps ticked, the current one marked, the rest to come. */
+const CHAIN: { states: WhatsAppLineOrderState[]; en: string; ar: string }[] = [
+  { states: ['ordered'], en: 'Order received', ar: 'استلام الطلب' },
+  { states: ['phone_ready', 'number_sent'], en: 'Phone ready', ar: 'تجهيز الهاتف' },
+  { states: ['waiting_for_code', 'code_checking', 'pin_needed', 'wrong_code', 'code_expired'], en: 'WhatsApp code', ar: 'رمز واتساب' },
+  { states: ['registered'], en: 'Number registered', ar: 'تسجيل الرقم' },
+  { states: ['linking', 'checking_number'], en: 'Linking', ar: 'ربط الخط' },
+  { states: ['live'], en: 'Line live', ar: 'الخط يعمل' },
+];
+export function chainIndex(state: WhatsAppLineOrderState): number {
+  return Math.max(0, CHAIN.findIndex((step) => step.states.includes(state)));
+}
+function OrderChain({ order, ar }: { order: WhatsAppLineOrder; ar: boolean }) {
+  const now = chainIndex(order.state);
+  const live = order.state === 'live';
+  return <div className="wa-chain-frame"><ol className="wa-chain" aria-label={ar ? 'خطوات إعداد الخط' : 'Line setup steps'} style={{ '--wa-chain-steps': CHAIN.length } as CSSProperties}>
+    {CHAIN.map((step, index) => {
+      const done = index < now || live;
+      const currentStep = index === now && !live;
+      return <li key={step.en} className={`wa-chain__step${done ? ' wa-chain__step--done' : currentStep ? ' wa-chain__step--current' : ''}`} aria-current={currentStep ? 'step' : undefined}>
+        <span className="wa-chain__marker" aria-hidden="true">{done ? <Check /> : index + 1}</span>
+        <span className="wa-chain__label">{ar ? step.ar : step.en}</span>
+      </li>;
+    })}
+  </ol></div>;
 }
 
 /** The limits Wassel set for this line in Wassel HQ: the number's own, else the company's. */
@@ -327,10 +365,11 @@ function LineLimits({ caps, ar }: { caps: Partial<WhatsAppLineCaps>; ar: boolean
   if (Number.isFinite(caps.included_proxy_gb)) rows.push([t('included_proxy_gb'), caps.included_proxy_gb!]);
   if (Number.isFinite(caps.grace_days)) rows.push([t('grace_days'), caps.grace_days!]);
   if (rows.length === 0) return null;
-  return <section className="min-w-0 rounded-xl border p-4 space-y-3" style={{ borderColor: lineColors.border }} aria-label={ar ? 'حدود هذا الخط' : 'Limits for this line'}>
-    <h3 className="text-base font-bold">{ar ? 'حدود هذا الخط' : 'Limits for this line'}</h3>
-    <dl className="space-y-2 text-base">{rows.map(([label, value]) => <div key={label} className="min-w-0 flex flex-wrap items-baseline gap-x-2"><dt style={{ color: lineColors.earth }}>{label}:</dt><dd className="font-bold"><bdi>{value}</bdi></dd></div>)}</dl>
-    <p className="text-sm leading-6" style={{ color: lineColors.earth }}>{ar ? 'عند بلوغ حد المحادثات الجديدة تنتظر الرسائل الآلية الأولى حتى الغد، ولا تتوقف الردود ولا رسائلكم أنتم. يضبط وصل هذه الحدود لحماية الرقم من الحظر.' : 'When the new-chat limit is reached, the assistant’s first messages wait until tomorrow; replies and your own messages never stop. Wassel sets these limits to protect the number from a ban.'}</p>
+  const title = ar ? 'حدود هذا الخط' : 'Limits for this line';
+  return <section className="wa-limits" aria-label={title}>
+    <div className="wa-card__title"><h4>{title}</h4>
+      <HelpButton topic={title}><p>{ar ? 'عند بلوغ حد المحادثات الجديدة تنتظر الرسائل الآلية الأولى حتى الغد، ولا تتوقف الردود ولا رسائلكم أنتم. يضبط وصل هذه الحدود لحماية الرقم من الحظر.' : 'When the new-chat limit is reached, the assistant’s first messages wait until tomorrow; replies and your own messages never stop. Wassel sets these limits to protect the number from a ban.'}</p></HelpButton></div>
+    <dl className="wa-line-facts">{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd><bdi>{value}</bdi></dd></div>)}</dl>
   </section>;
 }
 

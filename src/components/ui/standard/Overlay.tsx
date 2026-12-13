@@ -389,22 +389,23 @@ export function Overlay({
         return;
       }
       if (event.key !== 'Tab') return;
-      const controls = focusableElements(surface);
+      // The Undo bar of something removed in this window stands outside it, and Tab reaches it after the last button.
+      const own = focusableElements(surface);
+      const undo = [...document.querySelectorAll<HTMLElement>('[data-undo-root]')].flatMap(focusableElements);
+      const controls = [...own, ...undo];
       if (!controls.length) {
         event.preventDefault();
         surface.focus({ preventScroll: true });
         return;
       }
-      const first = controls[0]!;
-      const last = controls[controls.length - 1]!;
       const active = document.activeElement;
-      if (event.shiftKey && (active === first || !surface.contains(active))) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && (active === last || !surface.contains(active))) {
-        event.preventDefault();
-        first.focus();
-      }
+      const at = controls.indexOf(active as HTMLElement);
+      // Inside the window the browser moves by itself; at its ends, in the bar and from anywhere else it is moved here.
+      const inside = surface.contains(active) && active !== own[event.shiftKey ? 0 : own.length - 1];
+      if (inside) return;
+      event.preventDefault();
+      const next = event.shiftKey ? (at > 0 ? at - 1 : controls.length - 1) : at + 1;
+      controls[next % controls.length]!.focus();
     };
     document.addEventListener('keydown', keydown);
     return () => {

@@ -1,6 +1,9 @@
 /** The redesign's shared pieces on one page (marketing-ui-preview.html#/kit), each with sample content, for review. */
 import { useState, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
+import { Button } from '@/components/ui/standard/Button';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { useUndo } from '@/components/ui/standard/UndoProvider';
 import { DevicePreview } from '@/components/ui/standard/DevicePreview';
 import { FormatPicker } from '@/components/ui/standard/FormatPicker';
 import { useStandardLanguage } from '@/components/ui/standard/language';
@@ -20,6 +23,20 @@ import reel from './media/sample-reel.mp4';
 const card = 'grid gap-4 content-start rounded-2xl border border-[rgba(107,66,38,0.2)] bg-white p-4';
 function Part({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return <section id={id} className="grid gap-4" data-kit={id}><h2 className="font-tajawal text-xl font-bold">{title}</h2>{children}</section>;
+}
+
+/** A window with rows to remove: Undo stands over the window and Tab reaches it. */
+function RemoveInWindow({ t }: { t: (a: string, e: string) => string }) {
+  const all = [t('منشور الأحد', 'Sunday’s post'), t('منشور الثلاثاء', 'Tuesday’s post'), t('منشور الخميس', 'Thursday’s post')];
+  const [open, setOpen] = useState(false), [rows, setRows] = useState(all);
+  const { show } = useUndo();
+  const remove = (row: string) => { const before = rows; setRows(before.filter((r) => r !== row)); show({ message: t('حُذف المنشور من الأسبوع.', 'The post was removed from the week.'), undo: () => setRows(before) }); };
+  return <>
+    <Button tone="secondary" onClick={() => setOpen(true)}>{t('افتح النافذة', 'Open the window')}</Button>
+    <Overlay open={open} onClose={() => setOpen(false)} title={t('أسبوع من المنشورات', 'A week of posts')} primary={{ label: t('تم', 'Done'), onClick: () => setOpen(false) }} secondary={{ label: t('إلغاء', 'Cancel'), onClick: () => setOpen(false) }}>
+      <ul className="grid gap-2">{rows.map((row) => <li key={row} className="flex items-center justify-between gap-3"><span>{row}</span><Button tone="quiet" aria-label={`${t('حذف', 'Remove')} ${row}`} onClick={() => remove(row)}>{t('حذف', 'Remove')}</Button></li>)}</ul>
+    </Overlay>
+  </>;
 }
 
 export function KitPage() {
@@ -54,6 +71,8 @@ export function KitPage() {
           secondary={{ label: t('إضافة محتوى', 'Add content'), onClick: nothing }} /></div>
         <div id="kit-panel" role="tabpanel" aria-labelledby="kit-view-tab-grid" hidden />
       </Part>
+
+      <Part id="window" title={t('نافذة يُحذف فيها شيء', 'A window where something is removed')}><div className={card}><RemoveInWindow t={t} /></div></Part>
 
       <Part id="filters" title={t('صف التصفية', 'The filter row')}>
         <MarketingFilterRow label={t('تصفية المنشورات', 'Filter the posts')} resultCount={12} totalShownElsewhere onClear={() => { setQuery(''); setStatus('all'); setType('all'); }}

@@ -2,7 +2,8 @@
  * A project's verified facts, from the shared facts engine (available-unit rollups,
  * never recomputed here), plus its available units per type as claimable facts
  * U1, U2, …: count, starting price, areas, bedrooms, bathrooms and floors, and the
- * components in every unit of a type and in only some.
+ * components in every unit of a type and in only some. A project with several payment
+ * plans also gets one fact per plan, P1, P2, …, with the plan's name.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { buildFactsPackage, loadProjectRecord, resolveLookupName } from '../marketing/script/facts.js';
@@ -77,6 +78,42 @@ export async function addAvailableUnitFacts(sb: SupabaseClient, f: ProjectFacts)
   return rows.length;
 }
 
+const PLAN_STAGES = [
+  ['down', 'down_payment_percent', (n: string) => `دفعة أولى ${n}٪`],
+  ['during_construction', 'during_construction_percent', (n: string) => `${n}٪ أثناء الإنشاء`],
+  ['on_handover', 'on_handover_percent', (n: string) => `${n}٪ عند التسليم`],
+  ['post_handover', null, (n: string) => `${n}٪ بعد التسليم`],
+] as const;
+
+/**
+ * The record's own percentages belong to one plan, but do not say which. When the project
+ * has several plans, each plan becomes a fact under its name, and those percentages name
+ * the plan they match, so a post never gives one plan's terms as the project's only terms.
+ * With one plan, or none, nothing changes.
+ */
+export function namePaymentPlans(f: ProjectFacts, schedule: unknown): void {
+  const percent = (v: unknown) => { const n = typeof v === 'string' && v.trim() ? Number(v) : v; return typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : 0; };
+  const plans = (Array.isArray(schedule) ? schedule : [])
+    .filter((r): r is Record<string, unknown> => Boolean(r) && typeof r === 'object')
+    .map((r) => ({ name: typeof r.plan === 'string' ? r.plan.trim() : '', stages: PLAN_STAGES.map(([key]) => percent(r[key])) }))
+    .filter((p) => p.stages.some((n) => n > 0))
+    .map((p, i) => ({ ...p, name: p.name || `خطة ${i + 1}` }));
+  if (plans.length < 2) return;
+  const flat = PLAN_STAGES.map(([, key]) => (key ? f.facts.find((x) => x.key === key) : undefined));
+  const matching = plans.filter((p) => flat.every((x, i) => PLAN_STAGES[i]![1] === null || Number(x?.value ?? 0) === p.stages[i]));
+  const name = (x: ProjectFacts['facts'][number] | undefined, of: typeof plans) => {
+    if (x) x.rendered = `${x.rendered} (${of.length === 1 ? `من خطة «${of[0]!.name}»` : 'من إحدى خطط الدفع'})`;
+  };
+  flat.forEach((x) => name(x, matching));
+  // The months after handover belong to the plan that is paid after handover, whichever the percentages match.
+  name(f.facts.find((x) => x.key === 'post_handover_months'), plans.filter((p) => p.stages[3]! > 0));
+  plans.forEach((p, i) => f.facts.push({
+    id: `P${i + 1}`, key: `payment_plan_summary:${i + 1}`, claimable: true, source_field: 'payment_plan_schedule',
+    value: { plan: p.name, down: p.stages[0], during_construction: p.stages[1], on_handover: p.stages[2], post_handover: p.stages[3] },
+    rendered: `إحدى خطط الدفع، «${p.name}»: ${PLAN_STAGES.flatMap(([, , text], k) => (p.stages[k]! > 0 ? [text(fmt(p.stages[k]!))] : [])).join('، ')}`,
+  }));
+}
+
 export async function loadProjectFacts(sb: SupabaseClient, projectId: string): Promise<ProjectFacts> {
   const record = await loadProjectRecord(sb, projectId);
   if (!record) throw new Error(`project ${projectId} not found`);
@@ -95,6 +132,7 @@ export async function loadProjectFacts(sb: SupabaseClient, projectId: string): P
     projectId, projectName: pkg.project_name, readiness: pkg.readiness, warnings: pkg.warnings,
     facts: facts.map((f) => ({ id: f.id, key: f.key, rendered: f.rendered_ar, value: f.value, claimable: f.claimable, source_field: f.source_field })),
   };
+  namePaymentPlans(out, record.payment_plan_schedule);
   await addAvailableUnitFacts(sb, out);
   return out;
 }

@@ -6,7 +6,7 @@ import { MultiSelectField } from '@/components/ui/standard/SelectField';
 import { Tabs } from '@/components/ui/standard/Tabs';
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { DevicePreview } from '@/components/ui/standard/DevicePreview';
-import { PostPreview, type PreviewFormat, type PreviewMedia } from '@/components/ui/standard/PostPreview';
+import { PostPreview, type PostPreviewProps, type PreviewFormat, type PreviewMedia } from '@/components/ui/standard/PostPreview';
 import { EmptyLine } from '@/components/ui/standard/EmptyLine';
 import { HelpButton } from '@/components/ui/standard/HelpButton';
 import { KeyFigures } from '@/components/ui/standard/KeyFigure';
@@ -128,14 +128,16 @@ export const formatOf = (width: number, height: number): PreviewFormat | undefin
 const formatOfImage = (image: CreativeImage): PreviewFormat => SHAPES.find((shape) => shape === image.ratio) ?? (image.role === "final_vertical" ? "9:16" : "4:5");
 
 /**
- * The ad in the shared device. It shows only what the app holds: the approved file, the approved caption and the
- * connected account's name. The app stores no ad headline and no button label for this page, so neither is drawn.
+ * The ad in the shared device, as Instagram shows a sponsored post. It says only what the app holds: the approved file,
+ * the approved caption, the connected account and, once the ad runs, Meta's own counts for it. The app stores no ad
+ * headline and no button label for this page, so neither is drawn.
  */
-export function AdDevice({ ar, account, media, caption, format, emptyText, switchable = false, size = "medium", label }: {
-  ar: boolean; account?: string; media?: PreviewMedia | null; caption?: string; format?: PreviewFormat; emptyText?: string; switchable?: boolean; size?: "small" | "medium" | "large"; label?: string;
+export function AdDevice({ ar, account, media, caption, format, emptyText, switchable = false, label, platform = "instagram", stats }: {
+  ar: boolean; account?: string; media?: PreviewMedia | null; caption?: string; format?: PreviewFormat; emptyText?: string; switchable?: boolean; label?: string;
+  platform?: "instagram" | "facebook"; stats?: PostPreviewProps["stats"];
 }) {
-  return <DevicePreview label={label ?? (ar ? "كيف سيظهر الإعلان" : "How the ad will look")} switchable={switchable} size={size}>
-    <PostPreview kind="ad" format={format} account={{ name: account || (ar ? "الحساب المربوط" : "Connected account") }} media={media ? [media] : []} caption={caption || undefined} emptyText={emptyText} />
+  return <DevicePreview label={label ?? (ar ? "كيف سيظهر الإعلان" : "How the ad will look")} switchable={switchable}>
+    <PostPreview kind="ad" platform={platform} sponsored stats={stats} format={format} account={{ name: account || (ar ? "الحساب المربوط" : "Connected account"), handle: platform === "instagram" ? account : undefined }} media={media ? [media] : []} caption={caption || undefined} emptyText={emptyText} />
   </DevicePreview>;
 }
 
@@ -296,7 +298,7 @@ function StatusPanel({ state, meta, metaError: _metaError, loading, ar, f, refre
 
 // ------------------------------------------------------------------ results
 /** The ad that spent the most among those whose approved design the app holds, as people meet it. */
-function ResultsAd({ name, approved, account, ar }: { name: string; approved: NonNullable<Creative["approved"]>; account?: string; ar: boolean }) {
+function ResultsAd({ name, approved, account, platform, stats, ar }: { name: string; approved: NonNullable<Creative["approved"]>; account?: string; platform?: "instagram" | "facebook"; stats?: PostPreviewProps["stats"]; ar: boolean }) {
   const image = approved.images[0]!;
   const assets = useMemo(() => [{ file_id: image.fileId, url: null, thumb_url: image.thumbUrl ?? null, kind: (image.kind ?? "design") as MosAsset["kind"], mime_type: null }], [image.fileId, image.thumbUrl, image.kind]);
   const urls = useAssetUrls(assets);
@@ -305,7 +307,7 @@ function ResultsAd({ name, approved, account, ar }: { name: string; approved: No
   return <section className="campaign-card" aria-label={ar ? "الإعلان" : "The ad"}>
     <div className="campaign-card__head"><h4>{ar ? "الإعلان" : "The ad"}</h4></div>
     <p className="campaign-card__text">{name}</p>
-    <AdDevice ar={ar} account={account} caption={approved.caption} format={formatOfImage(image)} switchable media={url ? { type: image.kind === "video" ? "video" : "image", url, alt: name } : null}
+    <AdDevice ar={ar} account={account} platform={platform} stats={stats} caption={approved.caption} format={formatOfImage(image)} switchable media={url ? { type: image.kind === "video" ? "video" : "image", url, alt: name } : null}
       emptyText={urls.error ? (ar ? "تعذّر عرض الملف." : "The file could not be shown.") : ar ? "جارٍ التحميل…" : "Loading…"} />
   </section>;
 }
@@ -332,7 +334,13 @@ function Results({ d, view, period, ar, f, creativeOf, account }: { d: Numbers; 
     [t("مواعيد", "Bookings"), f.n(app?.booked), costLine(spend, app?.booked, ar, f)],
     [t("زيارات", "Visits"), f.n(app?.visited), costLine(spend, app?.visited, ar, f)],
   ];
-  const ad = view.ads.flatMap((row) => { const approved = creativeOf?.(row.key)?.approved; return approved?.images.length ? [{ name: row.name, approved }] : []; })[0] ?? null;
+  const ad = view.ads.flatMap((row) => { const approved = creativeOf?.(row.key)?.approved; return approved?.images.length ? [{ row, approved }] : []; })[0] ?? null;
+  // Counts under the post are since it started: Meta's total, or the period's sum while the period is «since start».
+  const since = ad?.row.obj?.total, sum = period === "all" ? ad?.row.obj?.period : null;
+  const stats = { likes: since?.reactions ?? sum?.reactions, comments: since?.comments ?? sum?.comments, shares: since?.shares ?? sum?.shares };
+  // A campaign that ran on Facebook alone is not drawn as Instagram.
+  const platforms = new Set((d.meta?.placements ?? []).map((x) => x.platform));
+  const platform = platforms.size > 0 && !platforms.has("instagram") ? "facebook" as const : "instagram" as const;
   const days = dayRows(d.meta, d.apps);
   return (
     <section className="campaign-results" aria-label={t("النتائج", "Results")}>
@@ -385,7 +393,7 @@ function Results({ d, view, period, ar, f, creativeOf, account }: { d: Numbers; 
         </>
       )}
       </div>
-      {ad && <ResultsAd name={ad.name} approved={ad.approved} account={account} ar={ar} />}
+      {ad && <ResultsAd name={ad.row.name} approved={ad.approved} account={account} platform={platform} stats={stats} ar={ar} />}
       </div>
     </section>
   );

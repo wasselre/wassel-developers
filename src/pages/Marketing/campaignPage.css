@@ -36,6 +36,9 @@
 .campaign-columns, .campaign-main, .campaign-side, .campaign-results { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--standard-space-16); min-width: 0; }
 @media (min-width: 1100px) { .campaign-columns { grid-template-columns: minmax(0, 2.2fr) minmax(320px, 1fr); align-items: start; } }
 
+/* A laptop needs the room: its column takes half while it is the one shown. */
+@media (min-width: 1100px) { .campaign-columns:has(> * .standard-device[data-device='laptop'], > .campaign-card .standard-device[data-device='laptop']) { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
 /* Name and value pairs, two across. */
 .campaign-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--standard-space-12) var(--standard-space-16); margin: 0; }
 .campaign-facts > div { min-width: 0; }

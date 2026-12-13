@@ -222,6 +222,7 @@ describe('One filled main button, and the approved export', () => {
     const device = alone.tree.root.findByType('figure');
     expect(device.findByType('img').props.src).toBe('data:image/png,sample');
     expect(textOf(device)).toContain('Approved caption');
-    expect(textOf(device)).not.toMatch(/Approved design|Sponsored|Learn more/);
+    expect(textOf(device)).not.toMatch(/Learn more|Sign up|[0-9]+ likes|[0-9]+ comments/);
+    expect(textOf(device).replaceAll('Approved export: Approved design', '')).not.toContain('Approved design');
   });
 });

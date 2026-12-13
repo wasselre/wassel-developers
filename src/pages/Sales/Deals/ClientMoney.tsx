@@ -224,7 +224,7 @@ function Full({ tx, m, methods, onChanged }: Props & { m: DealMoneyFull }) {
           { label: t('تاريخ الدفعة', 'Paid on'), value: <Num>{dayLabel(sheet.payment.paid_on, lang)}</Num> },
           sheet.payment.reference ? { label: t('المرجع', 'Reference'), value: <Num>{sheet.payment.reference}</Num> } : null,
         ]} />
-        <Note>{t('تعود الدفعة كما كانت، ويُحسب مبلغها مدفوعاً من العميل.', 'The payment is back as it was, and counts as paid by the client.')}</Note>
+        <Note>{t('تعود الدفعة كما كانت، ويُحسب مبلغها مدفوعاً من العميل.', 'The payment comes back as it was, and counts as paid by the client.')}</Note>
       </ReviewSheet>}
       {(sheet?.kind === 'reject' || sheet?.kind === 'withdraw' || sheet?.kind === 'reverse') && (() => {
         const { kind, step } = sheet;

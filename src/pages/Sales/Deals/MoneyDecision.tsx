@@ -85,8 +85,12 @@ export function MoneyDecision({ mode, money, title, context, onSubmit, onOpenRec
   const needsOwnReason = decides && (mode !== 'cancel' || kind === 'keep');
   const kindMissing = decides && !kind;
 
-  // The window starts on its reason box, as every window that cannot be undone.
-  const startHere = (node: HTMLInputElement | HTMLTextAreaElement | null) => { node?.setAttribute('data-overlay-initial-focus', ''); };
+  // The window starts on its reason box, as every window that cannot be undone. Not on a phone: its keyboard would
+  // cover what the client paid and the choices.
+  const startHere = (node: HTMLInputElement | HTMLTextAreaElement | null) => { if (!narrow) node?.setAttribute('data-overlay-initial-focus', ''); };
+  // An empty box is a mistake only once the main button was pressed, or after something was written and emptied again.
+  const pressed = useRef(false), written = useRef(new Set<string>());
+  const needs = (box: string, message: string) => (v: string) => (!v.trim() && (pressed.current || written.current.has(box)) ? message : undefined);
   const payload = () => {
     const body: Record<string, unknown> = {};
     if (typedDeposit) Object.assign(body, { received_amount: received, received_note: receivedNote.trim() });
@@ -108,6 +112,7 @@ export function MoneyDecision({ mode, money, title, context, onSubmit, onOpenRec
         : t(`الاحتفاظ بمبلغ ${sum} ينتظر: يعتمده ${approver} أولاً.`, `Keeping ${sum} waits: ${approver} approves it first.`));
   };
   const submit = async () => {
+    pressed.current = true;
     setTried(true);
     if (busy || !form.check() || kindMissing || (kind === 'deduction' && !deduction)) return;
     setBusy(true);
@@ -146,13 +151,13 @@ export function MoneyDecision({ mode, money, title, context, onSubmit, onOpenRec
   const fields = <StandardForm form={form} className="brokers-sheet" onSubmit={() => { void submit(); }}>
     {failure && <FailureInView failure={failure} onClose={() => setFailure(null)} />}
     {!mayDecide && asks && <Note tone="danger">{t('في هذه الصفقة مبلغ مدفوع، وقراره يحتاج صلاحية «قرار مبلغ الصفقة الملغاة». اطلب من مدير المبيعات إلغاءها.', 'This deal has money paid, and deciding on it needs its own permission. Ask a Sales manager to cancel it.')}</Note>}
-    {mode === 'cancel' && <TextField label={t('سبب الإلغاء', 'Why it is cancelled')} value={why} onChange={setWhy} maxLength={500} required dir="auto" disabled={busy} inputRef={startHere}
-      validate={(v) => (v.trim() ? undefined : t('اكتب السبب ليُحفظ مع الإلغاء.', 'Write the reason; it is kept with the cancellation.'))} />}
+    {mode === 'cancel' && <TextField label={t('سبب الإلغاء', 'Why it is cancelled')} value={why} onChange={(v) => { if (v.trim()) written.current.add('Why'); setWhy(v); }} maxLength={500} required dir="auto" disabled={busy} inputRef={startHere}
+      validate={needs('Why', t('اكتب السبب ليُحفظ مع الإلغاء.', 'Write the reason; it is kept with the cancellation.'))} />}
     {mayDecide && typedDeposit && <div className="deal-money-pair">
       <DecimalMoneyField label={t('المبلغ الذي وصل', 'Amount that arrived')} value={received} onChange={setReceived} required disabled={busy}
         validate={(v) => (v === '' ? t('اكتب المبلغ، أو 0 إن لم يصل شيء.', 'Write the amount, or 0 if nothing arrived.') : undefined)} />
-      <TextField label={t('كيف عرفت؟', 'How do you know?')} value={receivedNote} onChange={setReceivedNote} maxLength={500} dir="auto" disabled={busy} required={colleague}
-        validate={(v) => (colleague && !v.trim() ? t('اكتب كيف عرفت المبلغ، مثل كشف الحساب.', 'Write how you know it, such as the bank statement.') : undefined)} />
+      <TextField label={t('كيف عرفت؟', 'How do you know?')} value={receivedNote} onChange={(v) => { if (v.trim()) written.current.add('ReceivedNote'); setReceivedNote(v); }} maxLength={500} dir="auto" disabled={busy} required={colleague}
+        validate={colleague ? needs('ReceivedNote', t('اكتب كيف عرفت المبلغ، مثل كشف الحساب.', 'Write how you know it, such as the bank statement.')) : undefined} />
     </div>}
     {colleague && <Note tone="warn">{recorded > 0 ? t(`هذا أقل من مبلغ الحجز ${moneyText(recorded, lang)}، فيوافق عليه زميل آخر أولاً.`, `This is less than the reservation amount of ${moneyText(recorded, lang)}, so a colleague agrees to it first.`)
       : t('لا مبلغ حجز مسجّل على هذه الصفقة، فيوافق زميل آخر على هذا المبلغ أولاً.', 'No reservation amount is recorded on this deal, so a colleague agrees to this amount first.')}</Note>}
@@ -174,11 +179,11 @@ export function MoneyDecision({ mode, money, title, context, onSubmit, onOpenRec
       {kind === 'move' && <TargetFields targets={money!.targets} target={target} onTarget={setTarget} transfer={transfer} onTransfer={setTransfer} later busy={busy} />}
       {kind === 'refund' && <Switch label={t('يستلم المبلغ شخص غير العميل', 'Somebody other than the client receives it')} description={t('يظهر اسمه وسببه لمن يعتمد الطلب.', 'The approver sees the name and the reason.')} checked={other} onChange={setOther} disabled={busy} />}
       {kind === 'refund' && other && <div className="deal-money-pair">
-        <TextField label={t('اسم المستلم', 'Who receives it')} value={payee} onChange={setPayee} maxLength={160} required dir="auto" disabled={busy} validate={(v) => (v.trim() ? undefined : t('اكتب اسمه.', 'Write their name.'))} />
-        <TextField label={t('لماذا ليس العميل؟', 'Why not the client?')} value={payeeReason} onChange={setPayeeReason} maxLength={500} required dir="auto" disabled={busy} validate={(v) => (v.trim() ? undefined : t('اكتب السبب.', 'Write the reason.'))} />
+        <TextField label={t('اسم المستلم', 'Who receives it')} value={payee} onChange={(v) => { if (v.trim()) written.current.add('Payee'); setPayee(v); }} maxLength={160} required dir="auto" disabled={busy} validate={needs('Payee', t('اكتب اسمه.', 'Write their name.'))} />
+        <TextField label={t('لماذا ليس العميل؟', 'Why not the client?')} value={payeeReason} onChange={(v) => { if (v.trim()) written.current.add('PayeeReason'); setPayeeReason(v); }} maxLength={500} required dir="auto" disabled={busy} validate={needs('PayeeReason', t('اكتب السبب.', 'Write the reason.'))} />
       </div>}
-      {kind && needsOwnReason && <TextField label={kind === 'keep' ? t('سبب عدم الاسترداد', 'Why it is not refunded') : t('السبب', 'Reason')} value={reason} onChange={setReason} maxLength={500} required dir="auto" disabled={busy}
-        validate={(v) => (v.trim() ? undefined : t('اكتب السبب.', 'Write the reason.'))} />}
+      {kind && needsOwnReason && <TextField label={kind === 'keep' ? t('سبب عدم الاسترداد', 'Why it is not refunded') : t('السبب', 'Reason')} value={reason} onChange={(v) => { if (v.trim()) written.current.add('Reason'); setReason(v); }} maxLength={500} required dir="auto" disabled={busy}
+        validate={needs('Reason', t('اكتب السبب.', 'Write the reason.'))} />}
       {kind === 'keep' && <p className="brokers-sheet__consequence">{t(`تحتفظ الشركة بمبلغ ${moneyText(all, lang)}.`, `The company keeps ${moneyText(all, lang)}.`)}</p>}
       {next && <Note>{next}</Note>}
     </>}

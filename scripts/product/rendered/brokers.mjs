@@ -184,12 +184,13 @@ async function checkBasics(page, label, width, expectedMain) {
 }
 
 /** An irreversible sheet: its action is the red button inside, no main button, and focus starts on its text box. */
-async function checkDangerSheet(page, label, width, action) {
+async function checkDangerSheet(page, label, width, action, typesAtOnce = true) {
   await dialog(page).waitFor({ state: 'visible' });
   await checkBasics(page, label, width, 0);
   const red = dialog(page).locator('button[data-tone="danger"]');
   if (await red.count() !== 1 || (await red.textContent()).trim() !== action) throw new Error(`${label}: the irreversible button is not the red «${action}»`);
-  if (!await page.evaluate(() => ['TEXTAREA', 'INPUT'].includes(document.activeElement?.tagName ?? ''))) throw new Error(`${label}: focus does not start on the reason box`);
+  // A window that shows more than its reason box opens on a phone without the keyboard, which would cover it.
+  if (await page.evaluate(() => ['TEXTAREA', 'INPUT'].includes(document.activeElement?.tagName ?? '')) !== typesAtOnce) throw new Error(`${label}: ${typesAtOnce ? 'focus does not start on the reason box' : 'the keyboard opens at once and covers the window'}`);
 }
 
 const param = (page, name) => new URL(page.url()).searchParams.get(name);
@@ -575,7 +576,7 @@ async function checkDeal(page, origin, width) {
   if (await page.locator('main button[data-tone="danger"]').count()) throw new Error(`${label}: a red button on the record itself`);
   await page.locator('#deal-reservation').waitFor({ state: 'visible' });
   await page.getByRole('button', { name: 'إلغاء الحجز', exact: true }).click();
-  await checkDangerSheet(page, `${label}-cancel`, width, 'إلغاء الحجز');
+  await checkDangerSheet(page, `${label}-cancel`, width, 'إلغاء الحجز', !isPhone(width));
   await closeSheet(page);
   console.log(`ok ${label}: opened from its card and back with focus on it; the current step is the main button; handover needs a name; cancel asks`);
 }
@@ -585,9 +586,20 @@ async function checkMoney(page, origin, width, lang) {
   const t = (ar, en) => (lang === 'en' ? en : ar), label = `deal-money-${width}-${lang}`, at = (id) => `?screen=deals&deal=${id}${lang === 'en' ? '&lang=en' : ''}`;
   const card = page.locator('#deal-money'), press = (where, ar, en) => where.getByRole('button', { name: t(ar, en), exact: true }).first().click();
   const says = async (where, ...words) => { const text = (await where.textContent()) ?? ''; for (const word of words) if (!text.includes(word)) throw new Error(`${label}: «${word}» is missing from: ${text.slice(0, 300)}`); };
-  // Cancelling: the reason alone is not enough when the client paid.
+  // Cancelling: no box is called empty before the button is pressed, or before something was written and emptied again.
   await open(page, origin, width, at('d4'));
   await press(page, 'إلغاء الحجز', 'Cancel the reservation');
+  const reason = dialog(page).getByRole('textbox').first(), scolds = async () => ((await dialog(page).textContent()) ?? '').includes(t('اكتب السبب ليُحفظ مع الإلغاء.', 'Write the reason; it is kept with the cancellation.'));
+  await reason.focus();
+  await dialog(page).getByRole('radio', { name: t(/عدم الاسترداد/, /No refund/) }).click();
+  if (await scolds()) throw new Error(`${label}: the empty reason is called a mistake before anything was pressed`);
+  await reason.fill('x'); await reason.fill(''); await reason.blur();
+  if (!await scolds()) throw new Error(`${label}: a reason written and emptied again is not called missing`);
+  await page.reload({ waitUntil: 'networkidle' });
+  await press(page, 'إلغاء الحجز', 'Cancel the reservation');
+  await dialog(page).locator('button[data-tone="danger"]').click();
+  if (!await scolds()) throw new Error(`${label}: pressing without a reason does not say it is missing`);
+  // The reason alone is not enough when the client paid.
   await says(dialog(page), '20,000', '100,000', '120,000');
   await dialog(page).getByRole('textbox').first().fill('نموذج');
   await dialog(page).locator('button[data-tone="danger"]').click();

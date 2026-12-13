@@ -237,7 +237,7 @@ function ChosenPost({ post, files }: { post: ResultPost; files: Asset[] }) {
   const handle = s.data?.accounts?.find((item) => item.id === accountId)?.handle || s.instagram.routes?.find((item) => item.platform === post.platform)?.handle;
   return (
     <PostPreview kind={kind} platform={isPlatformKey(post.platform) ? post.platform : undefined} format={isFormat(first?.aspect_ratio) ? first.aspect_ratio : undefined}
-      account={{ name: handle || platformName(post.platform, s.ar), handle: handle && !/\s/.test(handle) ? handle : undefined }} stats={postNumbers(post)} media={media} headline={media.length ? undefined : post.title}
+      account={{ name: handle || platformName(post.platform, s.ar), handle: handle && !/\s/.test(handle) ? handle : undefined }} stats={postNumbers(post)} publishedAt={post.published_at} media={media} headline={media.length ? undefined : post.title}
       // A Story carries no caption on any platform.
       caption={kind !== "story" && typeof caption === "string" && caption ? caption : undefined}
       emptyText={files.length ? signer?.error ? s.text("تعذّر عرض الصورة", "The picture could not be shown") : s.text("جارٍ تحميل الصورة…", "Loading the picture…") : s.text("لا صورة لهذا المنشور في التطبيق", "The app has no picture for this post")} />

@@ -447,6 +447,19 @@ describe('Social › Meta post results, the cards', () => {
     expect(cards(tree).map(card => choose(card).props['aria-pressed'])).toEqual([false, false, true]);
   });
 
+  it('dates the drawn post, and says nothing about likes the app does not know', async () => {
+    const drawn = (tree: ReactTestRenderer) => textContent(tree.root.find(n => n.type === 'figure'));
+    const unknown = drawn(await render(false, fixture({ likes: null, comments: null })));
+    expect(unknown).toContain('Sunday 15 November');
+    for (const absent of ['Just now', 'Be the first', 'like this', '0 likes']) expect(unknown).not.toContain(absent);
+    expect(drawn(await render(false))).toContain('610 likes');
+    const arabic = drawn(await render(true, fixture({ likes: null })));
+    expect(arabic).toContain('الأحد 15 نوفمبر');
+    for (const absent of ['الآن', 'كن أول من']) expect(arabic).not.toContain(absent);
+    // Only a number the platform really gave as 0 may say so.
+    expect(drawn(await render(false, fixture({ likes: 0 })))).toContain('Be the first to like this');
+  });
+
   it('opens the preview on demand on a phone, not beside the cards', async () => {
     studio.narrow = true;
     const tree = await render(false);

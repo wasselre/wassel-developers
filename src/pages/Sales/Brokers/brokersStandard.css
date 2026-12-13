@@ -555,3 +555,38 @@
 .brokers-rules__ask {
   margin-top: var(--standard-space-16);
 }
+
+/* A row's greyed action is the size of the others, its icon on the line of its words, and it stretches nobody. */
+.brokers-screen .standard-data-list__row-actions,
+.brokers-screen .standard-data-list__card-actions {
+  align-items: flex-start;
+}
+
+.brokers-screen .standard-data-list__row-actions .standard-button {
+  min-height: var(--standard-tap-phone);
+}
+
+.brokers-screen .standard-data-list--computer .standard-data-list__row-actions .standard-button {
+  min-height: var(--standard-tap-computer);
+  padding: var(--standard-space-4) var(--standard-space-8);
+  font-size: var(--standard-text-14);
+}
+
+.brokers-screen .standard-data-list__row-actions .standard-button__content > span,
+.brokers-screen .standard-data-list__card-actions .standard-button__content > span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--standard-space-4);
+}
+
+.brokers-tight-actions > * {
+  flex-shrink: 0;
+}
+
+.brokers-tight-actions {
+  display: inline-flex;
+  min-width: max-content;
+  align-items: flex-start;
+  gap: var(--standard-space-4);
+  white-space: nowrap;
+}

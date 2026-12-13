@@ -447,6 +447,23 @@ async function checkCommissions(page, origin, width, lang) {
   console.log(`ok ${label}: ${basics}; totals filter; the basis review needs a reason when corrected; cancel with its consequence`);
 }
 
+/** A tablet: each row's next step is a button, the rest are in one menu, and nothing is cut off. */
+async function checkTabletCommissions(page, origin) {
+  await open(page, origin, 820, '?screen=commissions');
+  await page.locator('[data-tight-actions]').first().waitFor({ state: 'visible' });
+  const cut = await page.locator('[data-tight-actions]').evaluateAll((cells) => cells.filter((cell) => {
+    const box = cell.getBoundingClientRect(), table = cell.closest('.standard-data-list').getBoundingClientRect();
+    return box.left < table.left || box.right > table.right;
+  }).length);
+  if (cut) throw new Error(`commissions-820: ${cut} rows have an action cut off`);
+  await page.getByRole('button', { name: /^إجراءات أخرى لـمكتب الوسيط الأول · نموذج · سارة/ }).click();
+  await page.getByRole('menuitem', { name: 'إلغاء' }).click();
+  await dialog(page).waitFor({ state: 'visible' });
+  if (!(await dialog(page).textContent()).includes('سبب إلغاء العمولة')) throw new Error('commissions-820: the menu does not open the cancellation');
+  await closeSheet(page);
+  console.log('ok commissions-820: no action cut off; the menu holds the rest and works');
+}
+
 /** Wave 2 lesson 3: a coded refusal is said in words, an unknown code says the server refused, only a real network failure says connection. */
 async function checkRefusals(page, origin, width) {
   const label = `brokers-refusals-${width}`;
@@ -585,6 +602,7 @@ async function main() {
       await checkDeal(page, server.origin, width);
       for (const [screen, list] of Object.entries(STATES)) for (const status of list) await checkStatus(page, server.origin, width, screen, status);
     }
+    await checkTabletCommissions(page, server.origin);
     if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);
     console.log('ok brokers preview: no request to another origin, /api or /rest');
     console.log('Brokers rendered checks passed.');

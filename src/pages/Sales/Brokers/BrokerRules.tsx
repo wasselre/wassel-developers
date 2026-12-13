@@ -78,10 +78,14 @@ export function BrokerRulesStandard() {
             {notice && !failure && <p role="status" className="brokers-note brokers-note--success">{t('حُفظت القواعد.', 'Rules saved.')}{applied > 0 && <> <Num>{t(`طُبّق موعد الاستحقاق على ${applied} من العمولات غير المصروفة.`, `The new moment applies to ${applied} unpaid commission${applied === 1 ? '' : 's'}.`)}</Num></>}</p>}
             {failure && <FailureInView failure={failure} onRetry={() => save()} onClose={() => setFailure(null)} />}
             <div className="brokers-rules">
+            <div className="brokers-sheet">
             <TextField label={t('مدة سريان التسجيل (أيام)', 'A registration stays valid for (days)')} inputMode="numeric" dir="ltr" value={days} disabled={!canEdit}
               required onChange={(v) => { setDays(v); setNotice(false); }} validate={() => daysValue.error} />
             <TextField label={t('العمولة الافتراضية (%)', 'Default commission (%)')} inputMode="decimal" dir="ltr" value={percent} disabled={!canEdit}
               required onChange={(v) => { setPercent(v); setNotice(false); }} validate={() => percentValue.error} />
+            <Switch label={t('يمكن أن يكون للعميل أكثر من وسيط', 'A client can have more than one broker')}
+              description={t('العمولة لأول تسجيل.', 'The earliest registration earns the commission.')} checked={multiple} disabled={!canEdit} onChange={(v) => { setMultiple(v); setNotice(false); }} />
+            </div>
             {stored?.commission_due && <div>
               <Choice label={t('متى تُستحق العمولة', 'When is the commission due')} value={due} disabled={!canEdit} onChange={(v) => { setDue(v as CommissionDue); setApply(false); setNotice(false); }}
                 options={[{ value: 'title_transfer', label: t('بعد الإفراغ', 'After the title transfer') }, { value: 'confirmation', label: t('بعد تأكيد الحجز', 'After the reservation is confirmed') }]} />
@@ -94,8 +98,6 @@ export function BrokerRulesStandard() {
                   : t('تنتظر الإفراغ قبل صرفها.', 'They will wait for the title transfer before they are paid.')}</Note>
             </div>}
             </div>}
-            <Switch label={t('يمكن أن يكون للعميل أكثر من وسيط', 'A client can have more than one broker')}
-              description={t('العمولة لأول تسجيل.', 'The earliest registration earns the commission.')} checked={multiple} disabled={!canEdit} onChange={(v) => { setMultiple(v); setNotice(false); }} />
             </div>
           </StandardForm>
           {!narrow && saveButton && <MainAction>{saveButton}</MainAction>}

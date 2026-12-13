@@ -8,8 +8,9 @@
  * On the design standard (SPEC L1): the title, the status totals as filters, the list with each commission's daily
  * actions on its row, and the decisions as sheets. Amounts are shown as SQL sends them; nothing is added up here.
  */
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { BadgeCheck, Banknote, ClipboardCheck, Scale } from 'lucide-react';
+import { ActionsMenu } from '@/components/ui/standard/ActionsMenu';
 import { Button } from '@/components/ui/standard/Button';
 import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
 import { DataList, type DataColumn, type DataRow, type DataRowAction } from '@/components/ui/standard/DataList';
@@ -48,9 +49,30 @@ interface CommissionRow extends DataRow { c: Commission }
 const waitsForDeal = (c: Commission) => c.status === 'approved' && c.is_due === false;
 const stageText = (c: Commission, isAr: boolean) => (c.deal ? STAGE_LABEL[dealStage(c.deal)][isAr ? 0 : 1] : '');
 
+/** Narrower than this (a tablet, or beside the side menu) the table would cut off a row's actions. */
+const ROOMY_WIDTH = 1000;
+/** Whether the page itself, not the window, is narrower than the full table needs (as the clients list does). */
+function useTightPage() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [tight, setTight] = useState(false);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const measure = () => setTight(element.getBoundingClientRect().width < ROOMY_WIDTH);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  return [ref, tight] as const;
+}
+
 export default function CommissionsPage() {
   const { lang, isAr, t } = useWords();
   const narrow = useNarrowScreen();
+  const [pageRef, tightPage] = useTightPage();
+  const tight = tightPage && !narrow;
   const api = useContext(BrokersApiContext);
   const canApprove = useHas('brokers', 'brokerage.commissions.approve');
   const canPay = useHas('brokers', 'brokerage.commissions.pay');
@@ -112,6 +134,8 @@ export default function CommissionsPage() {
     if (c.status === 'cancelled' && c.cancel_reason) return `${t('سبب الإلغاء', 'Cancelled because')}: ${cancelReasonText(c.cancel_reason, isAr)}`;
     return '';
   };
+  const chip = (c: Commission) => <StatusChip tone={c.recovery_status === 'needed' ? 'danger' : TONE[c.status]}>{COMMISSION_STATUS_LABEL[c.status][isAr ? 0 : 1]}</StatusChip>;
+  // On a tight page the status sits with what the commission waits for, so the actions have their room.
   const columns: DataColumn<CommissionRow>[] = [
     { key: 'broker', label: t('الوسيط', 'Broker'), kind: 'text', primary: true, phone: 'title', value: (r) => r.c.broker.name,
       render: (r) => <span className="brokers-cell"><span>{r.c.broker.name}</span>
@@ -121,10 +145,9 @@ export default function CommissionsPage() {
         <span className="brokers-cell__sub"><Num>{`${percentText(r.c.percent)} ${t('من', 'of')} ${moneyText(r.c.deal_value, lang)}`}</Num></span></span> },
     { key: 'note', label: t('ما تنتظره', 'What it waits for'), kind: 'text', phone: 'fact', value: (r) => note(r.c),
       // The deal's stage sits under what the commission waits for: a column of its own pushed the actions off a tablet.
-      render: (r) => <span className="brokers-cell"><Num>{note(r.c) || '—'}</Num>
+      render: (r) => <span className="brokers-cell">{tight && chip(r.c)}<Num>{note(r.c) || '—'}</Num>
         {stageText(r.c, isAr) && <span className="brokers-cell__sub">{`${t('مرحلة الصفقة', 'Deal stage')}: ${stageText(r.c, isAr)}`}</span>}</span> },
-    { key: 'status', label: t('الحالة', 'Status'), kind: 'status', phone: 'chip', value: (r) => ({ label: COMMISSION_STATUS_LABEL[r.c.status][isAr ? 0 : 1], tone: TONE[r.c.status] }),
-      render: (r) => <StatusChip tone={r.c.recovery_status === 'needed' ? 'danger' : TONE[r.c.status]}>{COMMISSION_STATUS_LABEL[r.c.status][isAr ? 0 : 1]}</StatusChip> },
+    ...(tight ? [] : [{ key: 'status', label: t('الحالة', 'Status'), kind: 'status' as const, phone: 'chip' as const, value: (r: CommissionRow) => ({ label: COMMISSION_STATUS_LABEL[r.c.status][isAr ? 0 : 1], tone: TONE[r.c.status] }), render: (r: CommissionRow) => chip(r.c) }]),
   ];
   const rowActions = (r: CommissionRow): DataRowAction[] => {
     const c = r.c;
@@ -140,10 +163,21 @@ export default function CommissionsPage() {
     return out;
   };
   const anyActions = canReview || canApprove || canPay || canCancel || canRecover;
+  // A tight page: the next step as a button and the rest in one menu, so none is cut off (owner UI rule 11).
+  if (tight && anyActions) columns.push({ key: 'rowActions', label: t('إجراءات', 'Actions'), kind: 'text', value: () => '', render: (r) => {
+    const actions = rowActions(r);
+    const main = actions.find((a) => a.next) ?? actions[0];
+    const rest = actions.filter((a) => a !== main);
+    return <span className="brokers-tight-actions" data-tight-actions="">
+      {main && <Button tone="secondary" icon={main.icon} aria-label={main.label} aria-haspopup={main.opensDialog ? 'dialog' : undefined} disabledReason={main.disabledReason} onClick={() => main.onClick?.()}>{main.text ?? main.label}</Button>}
+      {rest.length > 0 && <ActionsMenu compact label={t('المزيد', 'More')} ariaLabel={t(`إجراءات أخرى لـ${r.c.broker.name} · ${r.c.client.name ?? ''}`, `More actions for ${r.c.broker.name} · ${r.c.client.name ?? ''}`)}
+        items={rest.map((a) => ({ key: a.key, label: typeof a.text === 'string' ? a.text : a.label, disabledReason: a.disabledReason, onClick: () => a.onClick?.() }))} />}
+    </span>;
+  } });
 
   return (
-    <div className={`brokers-screen${narrow ? ' brokers-screen--phone' : ''}`} dir={standardDirection(lang)} role="region" aria-label={t('العمولات', 'Commissions')}>
-      <PageTop title={t('العمولات', 'Commissions')} count={data ? commissions.length : undefined}
+    <div ref={pageRef} className={`brokers-screen${narrow ? ' brokers-screen--phone' : ''}`} dir={standardDirection(lang)} role="region" aria-label={t('العمولات', 'Commissions')}>
+      <PageTop refresh={{ onClick: () => { void reload().catch(() => undefined); }, busy: loading }} title={t('العمولات', 'Commissions')} count={data ? commissions.length : undefined}
         help={{ topic: t('العمولات', 'Commissions'), content: <p>{t('تُنشأ عند تأكيد حجز عميل مسجّل، من قيمة الصفقة.', 'Created from the deal value when a reservation is confirmed for a registered client.')}</p> }} phone={narrow} />
       <ScreenState
         status={screenStatus(data, failure)}
@@ -170,9 +204,6 @@ export default function CommissionsPage() {
               <SearchPicker label={t('الوسيط', 'Broker')} options={[{ value: '', label: t('كل الوسطاء', 'All brokers') }, ...brokerOptions]} value={filters.broker} recentKey="sales-brokers-broker" onChange={(v) => list.setExtra('broker', v)} />
             </div>}
             resultCount={rows.length} onClearFilters={list.clear} />
-          <div className="brokers-toolbar">
-            <Button tone="quiet" icon={<icons.retry />} busy={loading} onClick={() => { void reload().catch(() => undefined); }}>{t('تحديث', 'Refresh')}</Button>
-          </div>
           {done && !actFailure && <p role="status" className="brokers-note brokers-note--success">{done}</p>}
           {actFailure && <FailureInView failure={actFailure} onClose={() => setActFailure(null)} />}
           {failure && data && failure.attempt !== closed && (
@@ -180,7 +211,7 @@ export default function CommissionsPage() {
           )}
           <DataList rows={rows} columns={columns} total={rows.length} filtered={list.filtered} resetKey={list.resetKey} limit={list.limit} onLimitChange={list.setLimit}
             onOpen={(r) => setSheet({ kind: 'details', c: r.c })}
-            rowActions={anyActions ? rowActions : undefined} rowActionsLabel={t('إجراءات', 'Actions')}
+            rowActions={anyActions && !tight ? rowActions : undefined} rowActionsLabel={t('إجراءات', 'Actions')}
             quietRow={(r) => r.c.status === 'cancelled'}
             empty={{ text: t('لا توجد عمولات في هذا العرض.', 'No commissions in this view.') }} />
         </div>

@@ -6,46 +6,50 @@
  * exactly the list its chip shows under the other filters. Reservation requests from the company
  * website sit above, for whoever holds reservation_requests.view (docs/sales/lead-to-keys.md).
  */
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { canReturn } from '@/components/ui/standard/useBackWithState';
-import { latin, restoreRowFocus } from '@/pages/Sales/Brokers/brokersStandard';
-import { AlertTriangle, Handshake, Loader2, RefreshCw } from 'lucide-react';
-import { useAppStore } from '@/stores/appStore';
+import { Choice, Num, latin, moneyText, restoreRowFocus, screenStatus, useLoad, useWords } from '@/pages/Sales/Brokers/brokersStandard';
+import { StatusChip } from '@/components/ui/standard/Chips';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { standardDirection } from '@/components/ui/standard/language';
+import { ListControls, type ActiveFilter } from '@/components/ui/standard/ListControls';
+import { PageTop } from '@/components/ui/standard/PageTop';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
+import { SearchPicker } from '@/components/ui/standard/SearchPicker';
+import { ScreenState } from '@/components/ui/standard/States';
+import { dealError } from '@/lib/deals/errors';
 import { useHas } from '@/lib/access/useAccess';
 import { signDownloadUrl, uploadFile } from '@/lib/files/client';
 import {
-  arabicDays, CARD_FLAGS, DealsApiContext, dealFlags, dealLines, dealStage, daysSince, DEFAULT_FILTERS, FLAG_LABEL, filterDeals, lastMoveAt, money, stageCounts, STAGE_LABEL,
-  type DealFilters, type DealRow, type DealsList, type DealStage,
+  arabicDays, CARD_FLAGS, DealsApiContext, dealFlags, dealLines, dealStage, daysSince, DEFAULT_FILTERS, FLAG_LABEL, filterDeals, lastMoveAt, stageCounts, STAGE_LABEL,
+  type DealFilters, type DealFlag, type DealRow, type DealStage,
 } from '@/lib/deals/deals';
 import DealPanel, { type DealFiles } from './DealPanel';
 import ReservationRequests from './ReservationRequests';
+import '@/pages/Sales/Brokers/brokersStandard.css';
+import './DealsPage.css';
 
 const defaultFiles: DealFiles = {
   upload: async (file, reservation) => (await uploadFile(file, { modelId: reservation.model_id, recordId: reservation.id })).id,
   open: async (fileId) => { window.open((await signDownloadUrl(fileId)).url, '_blank', 'noopener'); },
 };
+const DANGER: ReadonlySet<DealFlag> = new Set<DealFlag>(['hold_ended', 'transfer_overdue', 'handover_overdue']);
 const SHOWN: Array<DealStage | 'open'> = ['open', 'requested', 'confirmed', 'financing', 'transfer', 'handover', 'completed', 'refund', 'closed'];
 
 export default function DealsPage({ files = defaultFiles }: { files?: DealFiles }) {
   const api = useContext(DealsApiContext);
-  const isAr = useAppStore((s) => s.language) === 'ar';
-  const t = (ar: string, en: string) => (isAr ? ar : en);
-  const [list, setList] = useState<DealsList | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const { lang, isAr, t } = useWords();
+  const narrow = useNarrowScreen();
+  const [version, setVersion] = useState(0);
+  const { data: list, failure, loading, reload } = useLoad(async () => { const next = await api.list(); setVersion((v) => v + 1); return next; }, [api], dealError);
+  const load = () => reload().catch(() => undefined);
+  const [closed, setClosed] = useState(0);
   const [filters, setFilters] = useState<DealFilters>(DEFAULT_FILTERS);
   const [params, setParams] = useSearchParams();
   const openId = params.get('deal');
   const seesRequests = useHas('sales', 'reservation_requests.view');
-  const [version, setVersion] = useState(0);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    try { setList(await api.list()); setError(null); setVersion((v) => v + 1); } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
-    finally { setLoading(false); }
-  }, [api]);
-  useEffect(() => { void load(); }, [load]);
+  const stages = useRef<HTMLDivElement>(null);
 
   const rows = list?.deals ?? [];
   const now = new Date();
@@ -78,91 +82,99 @@ export default function DealsPage({ files = defaultFiles }: { files?: DealFiles 
     restoreRowFocus(name);
   }, [openId]);
   const set = (patch: Partial<DealFilters>) => setFilters((f) => ({ ...f, ...patch }));
+  // On a phone the stages are one line that swipes: the chosen one is brought into sight.
+  useEffect(() => {
+    if (narrow) stages.current?.querySelector?.('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'center' });
+  }, [narrow, filters.stage, list]);
+  const methodWord = (m: DealFilters['method']) => (m === 'cash' ? t('نقداً', 'Cash') : t('تمويل بنكي', 'Bank financing'));
+  const chosen: ActiveFilter[] = [
+    filters.project && { key: 'project', label: `${t('المشروع', 'Project')}: ${projects.find(([id]) => id === filters.project)?.[1] ?? ''}`, onRemove: () => set({ project: '' }) },
+    filters.agent && { key: 'agent', label: `${t('الموظف', 'Agent')}: ${agents.find(([id]) => id === filters.agent)?.[1] ?? ''}`, onRemove: () => set({ agent: '' }) },
+    filters.method && { key: 'method', label: `${t('طريقة الدفع', 'Payment method')}: ${methodWord(filters.method)}`, onRemove: () => set({ method: '' }) },
+  ].filter((x): x is ActiveFilter => Boolean(x));
 
   if (open) return <DealPanel row={open} isAr={isAr} files={files} onClose={() => setOpen(null)} onChanged={() => void load()} />;
 
   return (
-    <section className="space-y-4" aria-label={t('الصفقات', 'Deals')}>
-      <div className="app-work-heading">
-        <div>
-          <p className="app-eyebrow">{t('من الحجز حتى التسليم', 'FROM RESERVATION TO HANDOVER')}</p>
-          <h2>{t('الصفقات', 'Deals')}</h2>
-          <p>{list?.can_manage ? t('كل حجوزات المبيعات وما تنتظره كل صفقة.', 'Every reservation in Sales and what each deal waits for.') : t('حجوزات عملائك وما تنتظره كل صفقة.', 'Your clients’ reservations and what each deal waits for.')}</p>
-        </div>
-        <button type="button" className="app-secondary" onClick={() => void load()} disabled={loading}>
-          {loading ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}{t('تحديث', 'Refresh')}</button>
-      </div>
+    <section className={`brokers-screen${narrow ? ' brokers-screen--phone' : ''}`} dir={standardDirection(lang)} aria-label={t('الصفقات', 'Deals')}>
+      {/* The «all open» stage below says how many there are, so the title does not repeat it (P13.S2.2). */}
+      <PageTop title={t('الصفقات', 'Deals')} phone={narrow} refresh={{ onClick: () => { void load(); }, busy: loading }}
+        help={{ topic: t('الصفقات', 'Deals'), content: <p>{list?.can_manage ? t('كل حجوزات المبيعات من الحجز حتى التسليم، وما تنتظره كل صفقة.', 'Every reservation in Sales, from the reservation to the handover, and what each deal waits for.')
+          : t('حجوزات عملائك من الحجز حتى التسليم، وما تنتظره كل صفقة.', 'Your clients’ reservations, from the reservation to the handover, and what each deal waits for.')}</p> }} />
 
       {seesRequests && <ReservationRequests isAr={isAr} version={version} onOpenDeal={(id) => setOpen(id)} onChanged={() => void load()} />}
 
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label={t('مراحل الصفقات', 'Deal stages')}>
-        {SHOWN.map((s) => <button key={s} type="button" role="tab" aria-selected={filters.stage === s}
-          onClick={() => set({ stage: s })}
-          className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs ${filters.stage === s ? 'border-[#6b4226] bg-[#6b4226] text-white' : 'border-[#e8d9c0aa] bg-white text-charcoal'}`}>
-          {s === 'open' ? t('كل المفتوحة', 'All open') : STAGE_LABEL[s][isAr ? 0 : 1]}
-          <b className={`rounded-md px-1.5 ${filters.stage === s ? 'bg-white/20' : 'bg-[#f0e7d7] text-[#6b4226]'}`}>{counts[s]}</b>
-        </button>)}
-      </div>
+      <ScreenState
+        status={screenStatus(list, failure)}
+        loading={{ variant: 'list', label: t('جارٍ تحميل الصفقات…', 'Loading deals…') }}
+        failed={{ message: failure?.message ?? '', attempt: failure?.attempt ?? 1, onRetry: () => reload() }}
+      >
+        <div className="brokers-screen">
+          <div ref={stages} className="deals-stages" role="tablist" aria-label={t('مراحل الصفقات', 'Deal stages')}>
+            {SHOWN.map((s) => <button key={s} type="button" role="tab" aria-selected={filters.stage === s} className="deals-stage" onClick={() => set({ stage: s })}>
+              {s === 'open' ? t('كل المفتوحة', 'All open') : STAGE_LABEL[s][isAr ? 0 : 1]} <b className="deals-stage__count"><Num>{counts[s]}</Num></b>
+            </button>)}
+          </div>
+          <ListControls search={filters.search} onSearchChange={(search) => set({ search })}
+            searchLabel={t('بحث في الصفقات', 'Search deals')} searchPlaceholder={t('العميل أو الجوال أو المشروع أو الوحدة', 'Client, phone, project or unit')}
+            quickFilters={[{ key: 'action', label: `${t('تحتاج إجراء', 'Needs action')} ${counts.needs_action}` }]}
+            activeFilters={filters.needsAction ? ['action'] : []} onActiveFiltersChange={(keys) => set({ needsAction: keys.includes('action') })}
+            extraFilters={chosen} totalShownElsewhere
+            moreFiltersLabel={t('المزيد من التصفية', 'More filters')}
+            moreFilters={<div className="brokers-sheet">
+              <SearchPicker label={t('المشروع', 'Project')} options={[{ value: '', label: t('كل المشاريع', 'All projects') }, ...projects.map(([value, label]) => ({ value, label }))]}
+                value={filters.project} recentKey="sales-deals-project" onChange={(project) => set({ project })} />
+              {list?.can_manage && <SearchPicker label={t('الموظف', 'Agent')} options={[{ value: '', label: t('كل الموظفين', 'All agents') }, ...agents.map(([value, label]) => ({ value, label }))]}
+                value={filters.agent} recentKey="sales-deals-agent" onChange={(agent) => set({ agent })} />}
+              <Choice label={t('طريقة الدفع', 'Payment method')} value={filters.method} onChange={(m) => set({ method: m as DealFilters['method'] })}
+                options={[{ value: '', label: t('الكل', 'Any') }, { value: 'cash', label: methodWord('cash') }, { value: 'financing', label: methodWord('financing') }]} />
+            </div>}
+            resultCount={shown.length} onClearFilters={() => setFilters((f) => ({ ...DEFAULT_FILTERS, stage: f.stage }))} />
 
-      <div className="app-toolbar flex-wrap">
-        <input type="search" value={filters.search} onChange={(e) => set({ search: e.target.value })} placeholder={t('ابحث بالعميل أو الجوال أو المشروع أو الوحدة', 'Search client, phone, project or unit')} aria-label={t('بحث', 'Search')} />
-        <select value={filters.project} onChange={(e) => set({ project: e.target.value })} aria-label={t('المشروع', 'Project')}>
-          <option value="">{t('كل المشاريع', 'All projects')}</option>
-          {projects.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-        </select>
-        {list?.can_manage && <select value={filters.agent} onChange={(e) => set({ agent: e.target.value })} aria-label={t('الموظف', 'Agent')}>
-          <option value="">{t('كل الموظفين', 'All agents')}</option>
-          {agents.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-        </select>}
-        <select value={filters.method} onChange={(e) => set({ method: e.target.value as DealFilters['method'] })} aria-label={t('طريقة الدفع', 'Payment method')}>
-          <option value="">{t('كل طرق الدفع', 'Any payment method')}</option>
-          <option value="cash">{t('نقداً', 'Cash')}</option>
-          <option value="financing">{t('تمويل بنكي', 'Bank financing')}</option>
-        </select>
-        <label className="app-check"><input type="checkbox" checked={filters.needsAction} onChange={(e) => set({ needsAction: e.target.checked })} />
-          {t('تحتاج إجراء', 'Needs action')} <b className="rounded-md bg-amber-100 px-1.5 text-amber-800">{counts.needs_action}</b></label>
-      </div>
+          {failure && list && failure.attempt !== closed && <FailureBanner message={failure.message} attempt={failure.attempt} onRetry={() => reload()} onClose={() => setClosed(failure.attempt)} />}
+          {shown.length === 0 && <p className="brokers-note">{rows.length === 0
+            ? t('لا توجد حجوزات بعد. أنشئ حجزاً من «الأدوات» ← «إنشاء حجز وحدة».', 'No reservations yet. Create one from Tools → Create unit reservation.')
+            : t('لا صفقات تطابق هذا العرض.', 'No deals match this view.')}</p>}
 
-      {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
-      {!list && !error && <p className="flex items-center gap-2 text-sm text-charcoal/60"><Loader2 size={16} className="animate-spin" />{t('جارٍ تحميل الصفقات…', 'Loading deals…')}</p>}
-      {list && shown.length === 0 && <div className="app-empty"><Handshake size={28} /><p>{rows.length === 0
-        ? t('لا توجد حجوزات بعد. أنشئ حجزاً من «الأدوات» ← «إنشاء حجز وحدة».', 'No reservations yet. Create one from Tools → Create unit reservation.')
-        : t('لا صفقات تطابق هذا العرض.', 'No deals match this view.')}</p></div>}
-
-      <ul className="grid gap-2" aria-label={t('قائمة الصفقات', 'Deals list')}>
-        {shown.map((d) => <DealCard key={d.id} d={d} isAr={isAr} now={now} showAgent={!!list?.can_manage} onOpen={() => setOpen(d.id)} />)}
-      </ul>
-
+          <ul className="deals-list" aria-label={t('قائمة الصفقات', 'Deals list')}>
+            {shown.map((d) => <DealCard key={d.id} d={d} now={now} showAgent={!!list?.can_manage} onOpen={() => setOpen(d.id)} />)}
+          </ul>
+        </div>
+      </ScreenState>
     </section>
   );
 }
 
-function DealCard({ d, isAr, now, showAgent, onOpen }: { d: DealRow; isAr: boolean; now: Date; showAgent: boolean; onOpen: () => void }) {
-  const t = (ar: string, en: string) => (isAr ? ar : en);
+function DealCard({ d, now, showAgent, onOpen }: { d: DealRow; now: Date; showAgent: boolean; onOpen: () => void }) {
+  const { lang, isAr, t } = useWords();
   const stage = dealStage(d);
   // The two lines say where the deal is and what it waits for; the chips keep only what is about time.
   const lines = dealLines(d, now);
   const said = (w: [string, string] | null) => (w ? w[isAr ? 0 : 1] : t('لا شيء', 'Nothing'));
   const flags = dealFlags(d, now).filter((f) => CARD_FLAGS.has(f));
+  const flagWords = (f: DealFlag) => latin(FLAG_LABEL[f][isAr ? 0 : 1]);
   const days = daysSince(lastMoveAt(d), now);
+  const name = d.client.name ?? t('عميل', 'Client');
   const method = d.payment_method === 'cash' ? t('نقداً', 'Cash') : d.payment_method === 'financing' ? t('تمويل', 'Financing') : null;
+  const agent = isAr ? d.sales_rep.name_ar : d.sales_rep.name_en ?? d.sales_rep.name_ar;
   return <li>
-    <button type="button" data-row-open onClick={onOpen} aria-label={[d.client.name ?? t('عميل', 'Client'), STAGE_LABEL[stage][isAr ? 0 : 1], `${t('الحالة الآن', 'Status now')}: ${said(lines.now)}`, `${t('بانتظار', 'Waiting for')}: ${said(lines.waiting)}`, ...flags.map((f) => latin(FLAG_LABEL[f][isAr ? 0 : 1]))].join(' · ')} className="flex w-full flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-[#e8d9c066] bg-white p-3 text-start hover:border-[#b8734f]">
-      <span className="min-w-[180px] flex-1">
-        <strong className="block text-sm text-[#6b4226]">{d.client.name ?? t('عميل', 'Client')}</strong>
-        <small className="block text-xs text-charcoal/60">{[d.project.name, d.unit.number && t(`وحدة ${d.unit.number}`, `Unit ${d.unit.number}`)].filter(Boolean).join(' · ')}</small>
-        {showAgent && <small className="block text-[11px] text-charcoal/50">{isAr ? d.sales_rep.name_ar : d.sales_rep.name_en ?? d.sales_rep.name_ar}</small>}
+    <button type="button" data-row-open className="deals-card" onClick={onOpen}
+      aria-label={[name, STAGE_LABEL[stage][isAr ? 0 : 1], `${t('الحالة الآن', 'Status now')}: ${said(lines.now)}`, `${t('بانتظار', 'Waiting for')}: ${said(lines.waiting)}`, ...flags.map(flagWords)].join(' · ')}>
+      <span className="deals-card__who">
+        <strong className="deals-card__name">{name}</strong>
+        <span className="deals-card__meta">{[d.project.name, d.unit.number && t(`وحدة\u00a0${d.unit.number}`, `Unit\u00a0${d.unit.number}`), showAgent && agent].filter(Boolean).join(' · ')}</span>
       </span>
-      <span className="text-xs sm:w-[100px]">
-        <span className="rounded-full bg-[#f0e7d7] px-2 py-0.5 font-semibold text-[#6b4226]">{STAGE_LABEL[stage][isAr ? 0 : 1]}</span>
-        <small className="mt-1 block text-[11px] text-charcoal/50">{days === 0 ? t('تحرّكت اليوم', 'Moved today') : t(`منذ ${arabicDays(days)}`, `${days} day${days === 1 ? '' : 's'} in stage`)}</small>
+      <span className="deals-card__stage">
+        <StatusChip tone={stage === 'completed' ? 'success' : stage === 'closed' ? 'quiet' : 'sand'}>{STAGE_LABEL[stage][isAr ? 0 : 1]}</StatusChip>
+        <span className="deals-card__meta"><Num>{days === 0 ? t('تحرّكت اليوم', 'Moved today') : t(`منذ ${arabicDays(days)}`, `${days} day${days === 1 ? '' : 's'} in stage`)}</Num></span>
       </span>
-      <span className="grid w-full gap-1 text-xs sm:w-auto sm:min-w-[240px] sm:flex-1" data-deal-lines>
-        <span><span className="text-charcoal/70">{t('الحالة الآن', 'Status now')}: </span><strong className="text-charcoal">{said(lines.now)}</strong></span>
-        <span><span className="text-charcoal/70">{t('بانتظار', 'Waiting for')}: </span><strong className="text-charcoal">{said(lines.waiting)}</strong></span>
+      <span className="deals-card__lines" data-deal-lines>
+        <span><span className="deals-card__label">{t('الحالة الآن', 'Status now')}: </span><strong>{said(lines.now)}</strong></span>
+        <span><span className="deals-card__label">{t('بانتظار', 'Waiting for')}: </span><strong>{said(lines.waiting)}</strong></span>
       </span>
-      <span className="text-xs text-charcoal/70 sm:w-[110px]">{money(d.agreed_price, isAr)}{method && <small className="block text-[11px] text-charcoal/50">{method}{d.financing?.bank_name ? ` · ${d.financing.bank_name}` : ''}</small>}</span>
-      {flags.length > 0 && <span className="flex w-full flex-wrap gap-1">{flags.map((f) => <span key={f} className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] text-amber-800"><AlertTriangle size={11} />{latin(FLAG_LABEL[f][isAr ? 0 : 1])}</span>)}</span>}
+      <span className="deals-card__price"><Num>{moneyText(d.agreed_price, lang)}</Num>
+        {method && <span className="deals-card__meta">{method}{d.financing?.bank_name ? ` · ${d.financing.bank_name}` : ''}</span>}</span>
+      {flags.length > 0 && <span className="deals-card__flags">{flags.map((f) => <StatusChip key={f} tone={DANGER.has(f) ? 'danger' : 'sand'}>{flagWords(f)}</StatusChip>)}</span>}
     </button>
   </li>;
 }

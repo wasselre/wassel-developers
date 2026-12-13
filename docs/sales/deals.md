@@ -59,7 +59,8 @@ The financing and transfer records carry `client_id`, `project_id`, `unit_id`, `
 - **The tab** (`src/pages/Sales/Deals/DealsPage.tsx`):
   - A row of stages with counts. Each count is exactly what its chip shows under the other filters.
   - Reservation requests from the company website above it, for holders of `reservation_requests.view` ([lead-to-keys.md](lead-to-keys.md)).
-  - Filters: search by client, phone, project or unit; project; agent (managers); payment method; needs action.
+  - The header is one row: the title, its explanation behind ⓘ, and refresh. The stages wrap on a tablet and swipe on a phone.
+  - Filters on one row: search by client, phone, project or unit; needs action; and, in the sheet, project, agent (managers) and payment method.
   - One card per deal: client, project and unit, stage, days in the stage, price, method and bank, and two lines on every card: «الحالة الآن» Status now and «بانتظار» Waiting for (`dealLines` in `src/lib/deals/deals.ts`, from the facts `app_deals` already sends). The chips under them keep only what is about time: a hold ending or ended, a late transfer or handover, no financing update for 7 days.
   - The tab uses page id `sw_deals` (`deals.view`). It is hidden in the phone simple view, like Clients.
   - The view uses page id `sw_deals`. It is hidden in the phone simple view, like Clients.

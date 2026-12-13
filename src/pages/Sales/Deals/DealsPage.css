@@ -1,0 +1,121 @@
+/* The deals list (Sales review point 21): stages, then one card per deal whose columns line up. */
+.deals-stages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--standard-space-8);
+}
+
+.deals-stage {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--standard-space-8);
+  flex: 0 0 auto;
+  min-height: var(--standard-tap-computer);
+  padding: 0 var(--standard-space-12);
+  border: 1px solid var(--standard-border-20);
+  border-radius: var(--standard-radius-chip);
+  background: var(--standard-white);
+  color: var(--standard-earth);
+  font-family: var(--standard-font-family);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-bold);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.deals-stage[aria-selected='true'] {
+  border-color: var(--standard-earth);
+  background: var(--standard-earth);
+  color: var(--standard-cream);
+}
+
+.deals-stage:focus-visible,
+.deals-card:focus-visible {
+  outline: 2px solid var(--standard-copper);
+  outline-offset: 2px;
+}
+
+.deals-list {
+  display: grid;
+  gap: var(--standard-space-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.deals-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 116px minmax(0, 1.5fr) 132px;
+  align-items: center;
+  gap: var(--standard-space-4) var(--standard-space-16);
+  width: 100%;
+  padding: var(--standard-space-12) var(--standard-space-16);
+  border: 1px solid var(--standard-border-20);
+  border-radius: var(--standard-radius-16);
+  background: var(--standard-white);
+  color: var(--standard-shade);
+  font-family: var(--standard-font-family);
+  font-size: var(--standard-text-14);
+  text-align: start;
+  cursor: pointer;
+}
+
+.deals-card:hover {
+  border-color: var(--standard-copper);
+}
+
+.deals-card__who,
+.deals-card__stage,
+.deals-card__lines,
+.deals-card__price {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--standard-space-4);
+  min-width: 0;
+}
+
+.deals-card__name {
+  color: var(--standard-earth);
+  font-size: var(--standard-text-16);
+}
+
+.deals-card__meta,
+.deals-card__label {
+  color: var(--standard-earth);
+  font-weight: var(--standard-weight-medium);
+}
+
+.deals-card__flags {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  gap: var(--standard-space-4);
+}
+
+@media (max-width: 767px) {
+  /* One line that swipes; the page itself never scrolls sideways. */
+  .deals-stages {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .deals-stage {
+    min-height: var(--standard-tap-phone);
+  }
+
+  .deals-card {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .deals-card__lines {
+    grid-column: 1 / -1;
+  }
+
+  .deals-card__price {
+    flex-flow: row wrap;
+    grid-column: 1 / -1;
+    gap: var(--standard-space-8);
+  }
+}

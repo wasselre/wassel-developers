@@ -305,6 +305,13 @@ async function checkProjectMap(page, origin, width, lang, service) {
   await page.getByRole('button', { name: ar ? 'تصفح المشاريع والوحدات' : 'Browse projects & units', exact: true }).click();
   const sheet = page.getByRole('dialog').first();
   const listed = sheet.locator('[data-project]').filter({ hasText: 'مساكن الشرق' });
+  // The photo and the name open the project too; "Details" stays the one button for it.
+  for (const part of ['img', 'h3 span']) {
+    await listed.locator(part).first().click();
+    await sheet.locator('.project-card--open').waitFor();
+    await sheet.getByRole('button', { name: ar ? 'رجوع للقائمة' : 'Back to the list', exact: true }).click();
+    await listed.waitFor();
+  }
   expect((await listed.textContent()).includes(ar ? 'وحدات تناسب العميل: 2' : 'Units that suit the client: 2'), 'the card does not count the units that suit the client');
   await sheet.getByRole('button', { name: ar ? 'خريطة' : 'Map', exact: true }).click();
   await page.locator('.place-pin').first().waitFor();
@@ -394,7 +401,8 @@ async function checkProjectMap(page, origin, width, lang, service) {
   await page.keyboard.press('Escape');
   await sending.waitFor({ state: 'detached' });
   expect(await card.count() === 1, 'closing the send window closes the card');
-  await card.getByRole('button', { name: ar ? 'التفاصيل' : 'Details', exact: true }).click();
+  if (lang === 'ar') await card.getByRole('button', { name: 'التفاصيل', exact: true }).click();
+  else await card.locator('h3 span').click();
   await sheet.locator('.project-card--open').waitFor();
 }
 

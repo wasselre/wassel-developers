@@ -52,16 +52,20 @@ export default function ProjectCard({ v, facts, units = null, unitTotal = 0, pla
   const name = v.name ?? L('مشروع بلا اسم', 'Unnamed project');
   const sendButton = send && <Button tone={variant === 'map' ? 'main' : 'secondary'} icon={<Send aria-hidden="true" />} aria-haspopup="dialog" disabledReason={send.onSend ? undefined : send.reason} onClick={() => send.onSend?.()}>{L('إرسال للعميل', 'Send to client')}</Button>;
 
+  // The photo and the name open the project too, for the mouse and a finger. "Details" is the one button for the keyboard
+  // and a screen reader, so the card does not say the same step three times.
+  const opens = onOpen && variant !== 'open' ? { onClick: onOpen, 'data-opens': '' } : {};
+
   // Above a pin: short and wide, the photo at the side, every fact of the card in view, and the two steps in one row.
   if (variant === 'map') {
     const small = (label: string, value: string | null, wide = false) => <div className={wide ? 'project-pin-card__wide' : undefined}>
       <dt>{label}</dt><dd>{value ? <Num>{value}</Num> : <><span aria-hidden="true">—</span><span className="standard-visually-hidden">{L('غير معروف', 'Not known')}</span></>}</dd></div>;
     return (
       <article className="project-pin-card" data-project={v.id} aria-label={name}>
-        {image && !broken && <img src={image} alt="" onError={() => setBroken(true)} className="project-pin-card__photo" />}
+        {image && !broken && <img src={image} alt="" onError={() => setBroken(true)} className="project-pin-card__photo" {...opens} />}
         <div className="project-pin-card__body">
           <div className="project-pin-card__head">
-            <h3 title={name}>{name}</h3>
+            <h3 title={name}><span {...opens}>{name}</span></h3>
             <p>{[v.district, v.city].filter(Boolean).join(isAr ? '، ' : ', ') || L('الموقع غير محدد', 'Location not set')}</p>
           </div>
           {(place || kind !== 'unknown') && <div className="fu-chips">
@@ -90,10 +94,10 @@ export default function ProjectCard({ v, facts, units = null, unitTotal = 0, pla
 
   return (
     <article className={`fu-project project-card project-card--${variant}`} data-project={v.id} aria-label={v.name ?? L('مشروع بلا اسم', 'Unnamed project')}>
-      {image && !broken && <img src={image} alt="" loading="lazy" onError={() => setBroken(true)} className="fu-project__image" />}
+      {image && !broken && <img src={image} alt="" loading="lazy" onError={() => setBroken(true)} className="fu-project__image" {...opens} />}
       <div className="fu-project__body">
         {variant !== 'open' && <div className="project-card__head">
-          <h3 className="fu-project__name">{v.name ?? L('مشروع بلا اسم', 'Unnamed project')}</h3>
+          <h3 className="fu-project__name"><span {...opens}>{name}</span></h3>
           <p className="fu-project__place"><MapPin aria-hidden="true" />{[v.district, v.city].filter(Boolean).join(isAr ? '، ' : ', ') || L('الموقع غير محدد', 'Location not set')}</p>
         </div>}
         {(place || kind !== 'unknown') && <div className="fu-chips">

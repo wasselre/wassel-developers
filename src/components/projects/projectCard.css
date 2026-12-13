@@ -15,6 +15,9 @@
   .project-card--open .fu-facts dd { font-size: var(--standard-text-14); }
 }
 
+[data-project] [data-opens] { cursor: pointer; }
+@media (hover: hover) { [data-project] h3 [data-opens]:hover { color: var(--standard-earth); } }
+
 /* ---- Above a map pin: wide and short (Saad, 13 Dec 2026) ---- */
 .project-pin-card { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: var(--standard-space-16); padding: var(--standard-space-16); color: var(--standard-shade); font-family: var(--standard-font-family); line-height: var(--standard-line-interface); text-align: start; }
 .project-pin-card *, .project-pin-card *::before, .project-pin-card *::after { box-sizing: border-box; }

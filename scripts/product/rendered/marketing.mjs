@@ -24,6 +24,8 @@
  *     the other attribution model reads again (counted with the preview's read-order panel);
  *   - Paid ads with its campaign rows has one earth fill, the section header's main button «حملة جديدة», and no row
  *     action is earth: a row's «تشغيل» is secondary (MC-UI-1, MC-RV-2);
+ *   - the redesigned pages at 820 and 1200 px beside the app's side menu: no table or list wider than its box, every button
+ *     whole, no sideways scroll (marketing-tablet.mjs lists the pages);
  *   - Social › Post results refreshes synthetic automatic-publishing and Meta numbers through one action and shows
  *     their combined note, source and Riyadh as-of time in Latin digits; the workspace preview opens that same real
  *     screen with only performance.view.
@@ -36,6 +38,7 @@ import { createServer } from 'node:net';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
 import { openSteadyPage, settle } from '../check-design-rendered.mjs';
+import { checkTablet } from '../marketing-tablet.mjs';
 import { checkTopRow } from '../marketing-top-row.mjs';
 import { startMarketingPreview } from '../marketing-ui-preview.mjs';
 import { fillAndDigitProblems, readFillsAndDigits } from './studio.mjs';
@@ -713,11 +716,14 @@ async function main() {
       }
       await checkWorkspacePostResults(page, server.origin, lang);
     }
-    // The same top row inside the app's own frame, whose side menu takes 280 px of the screen.
+    // The same top row, and the pages on a tablet, inside the app's own frame, whose side menu takes 280 px of the screen.
     const framed = await startMarketingPreview();
     try {
       const covered = await checkTopRow(await browser.newPage({ reducedMotion: 'reduce' }), framed.origin);
-      if (covered.length) throw new Error(`${covered.length} top-row checks failed:\n  ${covered.join('\n  ')}`);
+      const cut = await checkTablet(await browser.newPage({ reducedMotion: 'reduce' }), framed.origin);
+      if (covered.length) console.error(`${covered.length} top-row checks failed:\n  ${covered.join('\n  ')}`);
+      if (cut.length) console.error(`${cut.length} tablet checks failed:\n  ${cut.join('\n  ')}`);
+      if (covered.length || cut.length) throw new Error([...covered, ...cut].join('\n  '));
     } finally { framed.child.kill('SIGTERM'); }
     console.log('Marketing rendered checks passed.');
   } finally {

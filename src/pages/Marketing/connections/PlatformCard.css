@@ -20,7 +20,7 @@
 .platform-card { display: flex; flex-direction: column; gap: var(--standard-space-12); }
 .platform-card__details { grid-column: 1 / -1; }
 
-.platform-card__head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: var(--standard-space-12); min-width: 0; }
+.platform-card__head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: var(--standard-space-8); min-width: 0; }
 .platform-card__name { margin: 0; font-size: var(--standard-text-18); font-weight: var(--standard-weight-bold); color: var(--standard-shade); overflow-wrap: anywhere; }
 /* With a line under the name, the mark stands beside both and the line has the width of the name and the status. */
 .platform-card__head:has(.platform-card__subtitle) > .standard-platform-mark { grid-row: 1 / span 2; align-self: start; margin-top: var(--standard-space-4); }

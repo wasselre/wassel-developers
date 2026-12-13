@@ -15,7 +15,7 @@ import type { LayerSpecification, StyleSpecification } from '@/lib/map/maplibre'
  * LOOK
  *   Both styles are run through {@link wasselizeStyle} on load, which repaints
  *   every land/water/road/boundary layer in the Wassel palette (cream land, sand
- *   parks, copper-sand water, copper highways — no Esri green or blue) and DROPS
+ *   parks, a quiet blue-grey sea, copper highways — no Esri green or blue) and DROPS
  *   every symbol layer. The app draws its own place names (useGeoBoundaryLayer,
  *   the district picker), so the basemap must carry no text at all — one name per
  *   place, ours. This is the MapLibre equivalent of the old Google
@@ -52,12 +52,15 @@ export const ESRI_ATTRIBUTION = 'Powered by <a href="https://www.esri.com" targe
 // these were mixed hex tints; here they are written as colour + opacity so the design check holds.)
 type Tone = readonly [colour: string, opacity: number];
 const CREAM = '#F8F5E9', WHITE = '#FFFFFF', SAND = '#E8D9C0', COPPER = '#B8734F', EARTH = '#6B4226';
+// Water only, the owner's decision under B1.8: in copper the Red Sea read as land.
+// design-allow named-colours-only: blue-grey water on the Esri map, recorded owner decision of 13 December 2026 (B1.8)
+export const SEA = '#8FA6B2';
 const P = {
   land: [CREAM, 1],
   urban: [SAND, 0.5],
   landuse: [SAND, 0.65],
   park: [SAND, 1],
-  water: [COPPER, 0.35],
+  water: [SEA, 0.45],
   building: [SAND, 0.6],
   buildingShadow: [SAND, 1],
   roadLocal: [WHITE, 1],

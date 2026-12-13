@@ -72,6 +72,7 @@ import BulkLinkModal from './library/BulkLinkModal';
 import PostUploadModal from './library/PostUploadModal';
 import UploadDropzone from './components/UploadDropzone';
 import { MaterialBar } from './library/MaterialBar';
+import { MaterialEmpty } from './library/MaterialEmpty';
 import type { Asked } from './library/materialChoices';
 import { MATERIAL_GROUPING, materialSearchFilters, readMaterialAddress, writeMaterialAddress } from './library/materialAddress';
 
@@ -551,7 +552,7 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
   const fixedFilters = (sysView?.build(currentUserId).filters ?? {}) as Record<string, unknown>;
   const changedFilters = Object.entries(filters).filter(([key, value]) =>
     JSON.stringify(value) !== JSON.stringify(fixedFilters[key])).length;
-  const activeCount = changedFilters + (q.trim() ? 1 : 0) + (project ? 1 : 0);
+  const activeCount = changedFilters + (q.trim() ? 1 : 0);
   const emptyKey = sysView?.key ?? 'all';
 
   // Marketing material: with a filter on, its own row says that nothing was found and offers to clear it.
@@ -746,15 +747,21 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
             <div className="flex-1 min-w-0" {...(material ? { id: 'material-results', role: 'tabpanel', 'aria-labelledby': viewSwitchTabId('material-view', layout) } : {})}>
               {loading && rows.length === 0 ? (
                 <LoadingShapes variant="cards" label={isAr ? 'جارٍ تحميل الملفات' : 'Loading files'} />
-              ) : !error && total === 0 && rowSaysEmpty ? null : !error && total === 0 ? (
+              ) : !error && total === 0 && rowSaysEmpty ? null : !error && total === 0 && material ? (
+                // One project picked and nothing in it, or nothing at all. Upload stays in the page head (the bottom bar on a phone).
+                <MaterialEmpty
+                  title={t(project ? 'files.library.empty_title' : 'files.library.empty.marketing.title')}
+                  body={t(project ? 'files.library.empty_filtered' : 'files.library.empty.marketing.body')}
+                  action={project ? { label: t('files.library.clear_all'), onClick: () => navigate({ pathname: basePath, search: '' }) } : undefined}
+                />
+              ) : !error && total === 0 ? (
                 <StandardEmpty
                   message={activeCount > 0
                     ? `${t('files.library.empty_title')} ${t('files.library.empty_filtered')}`
                     : `${t(`files.library.empty.${emptyKey}.title`)} ${t(`files.library.empty.${emptyKey}.body`)}`}
                   action={activeCount > 0
                     ? { label: t('files.library.clear_all'), onClick: () => { setSearchInput(''); navigate({ pathname: basePath, search: '' }); } }
-                    // Marketing material keeps its one Upload in the page head (the bottom bar on a phone).
-                    : shelf?.readOnly || material ? undefined
+                    : shelf?.readOnly ? undefined
                     : { label: t('files.upload.button'), icon: <Upload aria-hidden />, onClick: () => { window.dispatchEvent(new Event('files:open-picker')); } }}
                 />
               ) : (

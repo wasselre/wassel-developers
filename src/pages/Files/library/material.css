@@ -153,6 +153,10 @@
   width: auto;
 }
 
+.material-empty__body {
+  max-width: 48ch;
+}
+
 /* ── the list view ────────────────────────────────────────────────────────── */
 /* Lines or columns by the list's own width: at 820 px the side menu leaves it 476. */
 .material-groups--list {

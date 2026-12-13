@@ -81,7 +81,7 @@ button.mw-strip__slot[aria-pressed='true'] .mw-week__picture { border-color: var
 .mw-glance__row { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--standard-space-8) var(--standard-space-4); align-items: start; border-radius: var(--standard-radius-12); }
 .mw-glance__heads { display: none; }
 .mw-glance__who { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--standard-space-12); min-width: 0; padding-inline-end: var(--standard-space-32); }
-.mw-glance__tile { display: grid; flex: 0 0 auto; place-items: center; width: 44px; height: 44px; border-radius: var(--standard-radius-12); background: var(--standard-sand); color: var(--standard-earth); }
+.mw-glance__tile { display: grid; flex: 0 0 auto; place-items: center; width: 40px; height: 40px; border-radius: var(--standard-radius-12); background: var(--standard-sand); color: var(--standard-earth); }
 .mw-glance__tile svg { width: 20px; height: 20px; }
 .mw-glance__names { display: grid; flex: 1 1 auto; justify-items: start; min-width: 0; }
 .mw-glance__name { min-width: 0; font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); line-height: var(--standard-line-interface); color: var(--standard-shade); overflow-wrap: anywhere; }
@@ -95,6 +95,8 @@ button.mw-strip__slot[aria-pressed='true'] .mw-week__picture { border-color: var
 .mw-home a:is(.mw-glance__step, .mw-week__post):focus-visible { outline: 2px solid var(--standard-copper); outline-offset: -2px; }
 .mw-glance__label { font-weight: var(--standard-weight-bold); }
 .mw-glance__number { font-size: var(--standard-text-24); font-weight: var(--standard-weight-extra-bold); line-height: 30px; color: var(--standard-shade); }
+.mw-glance__line { display: flex; flex-wrap: wrap; gap: 0 var(--standard-space-8); }
+.mw-glance__line > span { white-space: nowrap; }
 .mw-glance__number[data-quiet] { font-weight: var(--standard-weight-medium); color: var(--standard-earth); }
 .mw-glance__open { position: absolute; inset-block-start: 12px; inset-inline-end: 0; width: 20px; height: 20px; color: var(--standard-earth); pointer-events: none; }
 .mw-glance__alert { display: flex; align-items: center; gap: var(--standard-space-8); margin-block-start: var(--standard-space-8); padding: var(--standard-space-4) var(--standard-space-4) var(--standard-space-4) var(--standard-space-12); border-radius: var(--standard-radius-12); background: var(--standard-danger-surface); color: var(--standard-danger); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); }
@@ -104,11 +106,11 @@ button.mw-strip__slot[aria-pressed='true'] .mw-week__picture { border-color: var
 .mw-glance__alert > a.standard-button { flex: 0 0 auto; }
 @container mw-glance (max-width: 280px) { .mw-glance__row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @container mw-glance (min-width: 560px) {
-  .mw-glance__row { grid-template-columns: minmax(0, 2.6fr) repeat(4, minmax(80px, 1fr)); align-items: center; padding-inline-end: 20px; }
+  .mw-glance__row { grid-template-columns: minmax(0, 200fr) minmax(0, 76fr) minmax(0, 144fr) minmax(0, 73fr) minmax(0, 70fr); align-items: center; padding-inline-end: 20px; }
   .mw-glance__heads { display: grid; padding-block-end: var(--standard-space-4); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); color: var(--standard-earth); }
-  .mw-glance__heads > span { padding-inline: var(--standard-space-4); }
+  .mw-glance__heads > span { padding-inline: 2px; }
   .mw-glance__who { grid-column: 1; gap: var(--standard-space-8); padding-inline-end: 0; }
-  .mw-glance__step { align-self: stretch; padding-inline: var(--standard-space-4); }
+  .mw-glance__step { align-self: stretch; padding-inline: 2px; }
   .mw-glance__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .mw-home a.mw-glance__name { margin-block: -4px; }
   .mw-glance__open { inset-block-start: calc(50% - 10px); }

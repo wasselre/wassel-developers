@@ -462,6 +462,7 @@ function Journey({ id, name, summary, canFacts, result }: { id: string; name: st
   const published = pubs.filter((p) => publicationState(p, data.execution.find((e) => e.publication_id === p.id)) === 'published');
   const scheduled = pubs.filter((p) => publicationState(p, data.execution.find((e) => e.publication_id === p.id)) === 'scheduled');
   const planned = items.filter((c) => c.target_publish_at && !pubs.some((p) => p.content_id === c.id));
+  const toGoOut = planned.length + scheduled.length;
   const campaigns = data.campaigns.filter((c) => c.project_id === id);
   const facts = !canFacts ? null
     : !summary ? { tone: 'neutral', label: text('…', '…') }
@@ -469,12 +470,13 @@ function Journey({ id, name, summary, canFacts, result }: { id: string; name: st
         : summary.approved.fingerprint !== summary.fingerprint ? { tone: 'danger', label: text('تغيّر المخزون', 'Inventory moved') }
           : { tone: 'good', label: text(`معتمدة · الإصدار ${n(true, summary.approved.version)}`, `Approved · version ${summary.approved.version}`) };
   // A step the role cannot open is plain text, never a way out of Marketing.
-  const step = (label: string, to: string, count: number | null, ...lines: [string, ...string[]]) => {
+  // The first line names the large number; a line of several parts stays whole where it fits and wraps between them.
+  const step = (label: string, to: string, count: number | null, ...lines: [string, ...(string | string[])[]]) => {
     const inside = (
       <>
         <span className="mw-glance__label">{label}</span>
         <b className="mw-glance__number" data-quiet={!count || undefined}>{count === null ? <span aria-hidden="true">—</span> : <bdi>{n(ar, count)}</bdi>}</b>
-        {lines.map((line) => <span key={line} className="mw-glance__line">{line}</span>)}
+        {lines.filter((line) => line.length > 0).map((line) => <span key={String(line)} className="mw-glance__line">{typeof line === 'string' ? line : line.map((part) => <span key={part}>{part}</span>)}</span>)}
       </>
     );
     return canOpen(to) ? <Link className="mw-glance__step" to={to}>{inside}</Link> : <div className="mw-glance__step">{inside}</div>;
@@ -494,7 +496,8 @@ function Journey({ id, name, summary, canFacts, result }: { id: string; name: st
           </span>
         </div>
         {step(text('الإنتاج', 'Production'), recheck, counts.in_progress, text('قيد العمل', 'in progress'), of(counts.approved, 'معتمد', 'approved'))}
-        {step(text('النشر', 'Posting'), `/m/calendar?project=${id}`, planned.length + scheduled.length, of(planned.length, 'مخطط', 'planned'), of(scheduled.length, 'مجدول', 'scheduled'), of(published.length, 'منشور', 'posted'))}
+        {step(text('النشر', 'Posting'), `/m/calendar?project=${id}`, toGoOut, text('للنشر', 'to go out'),
+          toGoOut ? [of(planned.length, 'مخطط', 'planned'), of(scheduled.length, 'مجدول', 'scheduled')] : [], of(published.length, 'منشور', 'posted'))}
         {step(text('الإعلانات', 'Ads'), `/m/campaigns?project=${id}`, campaigns.length, campaigns.length === 1 ? text('حملة', 'campaign') : text('حملات', 'campaigns'))}
         {result ? step(text('النتائج', 'Results'), `/m/results?project=${id}`, result.signed, text('حجز موقّع', 'signed'), of(result.arrivals ?? 0, 'وصلوا', 'arrived'))
           : step(text('النتائج', 'Results'), `/m/results?project=${id}`, null, result === null ? text('لا نتائج', 'no results') : text('العملاء والزيارات', 'clients, visits'))}

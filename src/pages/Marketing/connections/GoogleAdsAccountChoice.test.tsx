@@ -38,6 +38,7 @@ const all = (renderer: ReactTestRenderer) => textOf(renderer.toJSON() as unknown
 describe('Google Ads account choice (B13)', () => {
   beforeEach(() => {
     vi.stubGlobal('window', globalThis);
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
     state.fail = null;
     state.choose.mockReset(); state.choose.mockResolvedValue(undefined);
     reconnect.mockReset();

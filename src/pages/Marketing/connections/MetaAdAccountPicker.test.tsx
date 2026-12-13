@@ -47,6 +47,7 @@ const all = (renderer: ReactTestRenderer) => textOf(renderer.toJSON() as unknown
 describe('Meta ad account picker', () => {
   beforeEach(() => {
     vi.stubGlobal('window', globalThis);
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
     state.fail = null; state.undo = null;
     state.choose.mockReset(); state.choose.mockResolvedValue(undefined);
     state.chooseIdentity.mockReset(); state.chooseIdentity.mockResolvedValue(undefined);
@@ -68,9 +69,9 @@ describe('Meta ad account picker', () => {
     const choose = buttons(renderer, 'استخدم هذا الحساب لحملاتك');
     expect(choose).toHaveLength(3);
     expect(choose[1]!.props.disabled).toBe(true);
-    const chips = renderer.root.findAll(node => node.type === 'span' && String(node.props.className).includes('rounded-full'));
-    expect(chips.find(chip => textOf(chip as unknown as Node) === 'قيد مراجعة Meta')!.props.className).toContain('bg-sand');
-    expect(chips.find(chip => textOf(chip as unknown as Node) === 'موقوف من Meta')!.props.className).toContain('#F6DED8');
+    const chips = renderer.root.findAll(node => node.type === 'span' && typeof node.props['data-tone'] === 'string');
+    expect(chips.find(chip => textOf(chip as unknown as Node) === 'قيد مراجعة Meta')!.props['data-tone']).toBe('sand');
+    expect(chips.find(chip => textOf(chip as unknown as Node) === 'موقوف من Meta')!.props['data-tone']).toBe('danger');
     expect(text).not.toMatch(/[٠-٩]/);
     await act(async () => { await choose[0]!.props.onClick(); });
     expect(state.choose).toHaveBeenCalledWith('101');
@@ -128,8 +129,8 @@ describe('Meta ad account picker', () => {
     const text = all(renderer);
     expect(text).toContain('يحتاج إعادة ربط Meta قبل تشغيل أي حملة');
     expect(text).not.toContain('حملاتك تعمل على:');
-    const chip = renderer.root.findAll(node => node.type === 'span' && textOf(node as unknown as Node) === 'يحتاج إعادة ربط')[0]!;
-    expect(chip.props.className).toContain('bg-white');
+    const chip = renderer.root.findAll(node => node.type === 'span' && typeof node.props['data-tone'] === 'string' && textOf(node as unknown as Node) === 'يحتاج إعادة ربط')[0]!;
+    expect(chip.props['data-tone']).toBe('danger');
     const reconnectButtons = buttons(renderer, 'إعادة ربط Meta');
     expect(reconnectButtons.length).toBeGreaterThan(0);
     await act(async () => { reconnectButtons[0]!.props.onClick(); });

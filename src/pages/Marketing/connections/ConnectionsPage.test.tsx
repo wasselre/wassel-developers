@@ -31,7 +31,7 @@ vi.mock('@/lib/metaConnection/client', () => ({ loadMetaConnection: vi.fn() }));
 vi.mock('@/stores/appStore', () => ({ useAppStore: <T,>(select: (value: { language: string; users: unknown[] }) => T) => select({ language: state.language, users: [{ id: 'user-1', auth_uid: '00000000-0000-4000-8000-000000000010', name_ar: 'سارة', name_en: 'Sara' }] }) }));
 vi.mock('@/components/ui/ConfirmModal', () => ({ default: ({ open, message }: { open: boolean; message: unknown }) => open ? message : null }));
 import ConnectionsPage, { GOOGLE_READD_SESSION_KEY } from './ConnectionsPage';
-import { startConnection } from './client';
+import { PlatformCard } from './PlatformCard';
 
 function row(id: string, platform: Connection['platform'], health: Connection['health']): Connection {
   return {
@@ -52,6 +52,14 @@ async function render(path = '/m/connections') {
   return { renderer, json: () => JSON.stringify(renderer.toJSON()) };
 }
 
+/** One platform's card with what its Details opens, which is drawn beside the card. Opens them first, as a person would. */
+async function card(renderer: ReactTestRenderer, key: string, open = true) {
+  const find = () => renderer.root.find(node => node.type === PlatformCard && node.props.platform === key);
+  if (open && find().props.details?.open === false) await act(async () => { toggle(find()).props.onClick(); });
+  return find();
+}
+const toggle = (found: ReactTestRenderer['root']) => found.find(node => node.type === 'button' && typeof node.props['aria-expanded'] === 'boolean');
+
 describe('Connections page', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -68,14 +76,15 @@ describe('Connections page', () => {
     state.canManage = true;
     state.rows = [row('live', 'tiktok', 'connected'), row('old', 'tiktok', 'revoked')];
     const f = await render();
-    const tiktok = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-tiktok');
+    const tiktok = await card(f.renderer, 'tiktok');
     const text = textOf(tiktok as unknown as Node);
     expect(JSON.stringify(f.renderer.toJSON())).toContain('حساب واحد');
     expect(text).toContain('فُصلت سابقاً');
     const disconnects = tiktok.findAll(node => node.type === 'button' && textOf(node as unknown as Node).includes('فصل الحساب'));
     expect(disconnects).toHaveLength(1);
-    const details = tiktok.findByType('details');
-    expect(details.findAll(node => node.type === 'button')).toHaveLength(0);
+    const earlier = tiktok.find(node => node.type === 'ul' && node.props['aria-label'] === 'حسابات فُصلت سابقاً');
+    expect(earlier.findAll(node => node.type === 'li')).toHaveLength(1);
+    expect(earlier.findAll(node => node.type === 'button')).toHaveLength(0);
     await act(async () => { f.renderer.unmount(); });
   });
 
@@ -100,7 +109,7 @@ describe('Connections page', () => {
     state.canManage = true;
     state.rows = [{ ...row('live', 'tiktok', 'connected'), mode: 'client_owned' }, { ...row('old', 'tiktok', 'revoked'), mode: 'client_owned' }];
     const f = await render();
-    const tiktok = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-tiktok');
+    const tiktok = await card(f.renderer, 'tiktok');
     const disconnect = tiktok.findAll(node => node.type === 'button' && textOf(node as unknown as Node).includes('فصل الحساب'))[0]!;
     await act(async () => { disconnect.props.onClick(); });
     const text = textOf(f.renderer.root as unknown as Node);
@@ -113,7 +122,7 @@ describe('Connections page', () => {
     state.canManage = true;
     state.rows = [row('live', 'tiktok', 'connected'), row('old', 'tiktok', 'revoked')];
     const f = await render();
-    const tiktok = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-tiktok');
+    const tiktok = await card(f.renderer, 'tiktok');
     const disconnect = tiktok.findAll(node => node.type === 'button' && textOf(node as unknown as Node).includes('فصل الحساب'))[0]!;
     await act(async () => { disconnect.props.onClick(); });
     const text = textOf(f.renderer.root as unknown as Node);
@@ -128,7 +137,7 @@ describe('Connections page', () => {
     const f = await render('/m/connections?connected=tiktok');
     const connects = f.renderer.root.findAll(node => node.type === 'button' && textOf(node as unknown as Node).trim() === 'ربط الحساب');
     expect(connects.length).toBe(4);
-    expect(connects.filter(node => !String(node.props.className).includes('bg-white'))).toHaveLength(1);
+    expect(connects.filter(node => node.props['data-tone'] === 'main')).toHaveLength(1);
     expect(f.json()).toContain('اكتمل ربط تيك توك');
     // Screen readers hear which platform each Connect button is for.
     expect(connects.map(node => node.props['aria-label'])).toEqual(expect.arrayContaining(['ربط الحساب في ميتا', 'ربط الحساب في تيك توك']));
@@ -151,7 +160,7 @@ describe('Connections page', () => {
   ] as const)('describes Google Ads data use before consent in %s', async (language, action, copy, linkText) => {
     state.language = language;
     const f = await render();
-    const google = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-google_ads');
+    const google = await card(f.renderer, 'google_ads');
     const notice = google.findByProps({ id: 'google-ads-data-use' });
     const connect = google.find(node => node.type === 'button' && node.props['aria-label'] === action);
     const privacy = google.findByType('a');
@@ -188,7 +197,7 @@ describe('Connections page', () => {
     vi.stubGlobal('window', { location: { assign } });
     const f = await render();
     try {
-      const meta = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-meta');
+      const meta = await card(f.renderer, 'meta');
       const button = meta.findAll(node => node.type === 'button' && textOf(node as unknown as Node).trim() === 'ربط الحساب')[0]!;
       await act(async () => { button.props.onClick(); });
       expect(start).toHaveBeenCalledWith('meta');
@@ -230,7 +239,7 @@ describe('Connections page', () => {
     const text = f.json();
     expect(text).toContain('اختر الآن حساب الإعلانات');
     expect(text).toContain('تعذر قراءة حسابات الإعلانات من Meta');
-    const meta = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-meta');
+    const meta = await card(f.renderer, 'meta');
     expect(meta.findAll(node => node.type === 'button' && textOf(node as unknown as Node).includes('إعادة الربط'))).toHaveLength(1);
     await act(async () => { f.renderer.unmount(); });
     state.picker = false;
@@ -241,7 +250,7 @@ describe('Connections page', () => {
     state.picker = true;
     state.rows = [{ ...row('login', 'meta', 'connected'), account_kind: 'business', mode: 'client_owned' }];
     const f = await render();
-    const meta = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-meta');
+    const meta = await card(f.renderer, 'meta');
     const disconnect = meta.findAll(node => node.type === 'button' && textOf(node as unknown as Node).includes('فصل الحساب'))[0]!;
     await act(async () => { disconnect.props.onClick(); });
     await act(async () => { await Promise.resolve(); });
@@ -272,7 +281,7 @@ describe('Connections page', () => {
     const customers = Array.from({ length: 6 }, (_, index): Connection => ({ ...row(`c${index}`, 'google_ads', 'connected'), account_kind: 'customer', mode: 'client_owned', parent_external_id: 'login' }));
     state.rows = [login, ...customers];
     const f = await render();
-    const google = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-google_ads');
+    const google = await card(f.renderer, 'google_ads');
     const text = textOf(google as unknown as Node);
     expect(text).toContain('متصل');
     expect(text).not.toContain('يحتاج إعادة ربط');
@@ -288,7 +297,7 @@ describe('Connections page', () => {
     state.canManage = true;
     state.rows = [{ ...row('x1', 'x', 'connected'), display_name: '@DocumentedUser', mode: 'client_owned' }];
     const f = await render();
-    const x = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-x');
+    const x = await card(f.renderer, 'x');
     expect(textOf(x as unknown as Node)).toContain('الحساب');
     expect(textOf(x as unknown as Node)).not.toContain('الملف التجاري');
     await act(async () => { f.renderer.unmount(); });
@@ -342,7 +351,7 @@ describe('Connections page', () => {
     const customer: Connection = { ...row('c1', 'google_ads', 'connected'), account_kind: 'customer', mode: 'client_owned', parent_external_id: 'login' };
     state.rows = [login, customer];
     const f = await render();
-    const google = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-google_ads');
+    const google = await card(f.renderer, 'google_ads');
     const text = textOf(google as unknown as Node);
     expect(text).toContain('يحتاج إعادة ربط');
     expect(text).toContain('سُحبت الموافقة على الوصول');
@@ -357,7 +366,7 @@ describe('Connections page', () => {
     state.rows = [{ ...row('login', 'google_ads', 'connected'), account_kind: 'login', mode: 'client_owned', connected_by: '00000000-0000-4000-8000-000000000010' },
       { ...row('other', 'google_ads', 'connected'), account_kind: 'login', mode: 'client_owned', connected_by: '00000000-0000-4000-8000-000000000099' }];
     const f = await render();
-    const google = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-google_ads');
+    const google = await card(f.renderer, 'google_ads');
     const text = textOf(google as unknown as Node);
     expect(text).toContain('ربطه: سارة');
     expect(text.match(/ربطه:/g)).toHaveLength(1);
@@ -371,9 +380,10 @@ describe('Connections page', () => {
     const instagram = { ...row('ig', 'instagram', 'connected'), account_kind: 'ig_account', mode: 'client_owned', parent_external_id: 'page', display_name: 'IG account' } as Connection;
     state.rows = [page, instagram, { ...row('old', 'tiktok', 'revoked'), mode: 'client_owned' }];
     const f = await render();
-    const text = f.json();
-    expect(text).toContain('ERASE:page');
-    expect(text).toContain('ERASE:old');
+    await card(f.renderer, 'meta');
+    expect(f.json()).toContain('ERASE:page');
+    await card(f.renderer, 'tiktok');
+    expect(f.json()).toContain('ERASE:old');
     const forPage = erase.props.filter(props => props.connection.id === 'page').at(-1)!;
     expect(forPage.accountsUnder.map(account => account.display_name)).toEqual(['IG account']);
     await act(async () => { f.renderer.unmount(); });
@@ -384,6 +394,7 @@ describe('Connections page', () => {
     erase.props = [];
     state.rows = [row('live', 'tiktok', 'connected')];
     const f = await render();
+    await card(f.renderer, 'tiktok');
     expect(f.json()).not.toContain('ERASE:');
     await act(async () => { f.renderer.unmount(); });
     state.canManage = true;
@@ -396,6 +407,7 @@ describe('Connections page', () => {
     const { listConnections } = await import('./client');
     const f = await render();
     const calls = vi.mocked(listConnections).mock.calls.length;
+    await card(f.renderer, 'tiktok');
     await act(async () => { erase.props.at(-1)!.onErased('ABCD1234EFGH5678IJKL'); });
     expect(f.json()).toContain('ABCD 1234 EFGH 5678 IJKL');
     expect(f.json()).toContain('Shop TikTok');
@@ -413,7 +425,10 @@ describe('Connections page', () => {
     const managedChild = { ...row('ig', 'instagram', 'connected'), account_kind: 'ig_account', parent_external_id: 'page' } as Connection;
     state.rows = [page, managedChild, row('managed', 'tiktok', 'connected')];
     const f = await render();
-    expect(f.json()).not.toContain('ERASE:');
+    for (const key of ['meta', 'tiktok']) {
+      await card(f.renderer, key);
+      expect(f.json()).not.toContain('ERASE:');
+    }
     await act(async () => { f.renderer.unmount(); });
   });
 
@@ -421,6 +436,7 @@ describe('Connections page', () => {
     state.canManage = true;
     state.rows = [{ ...row('li', 'linkedin', 'connected'), account_kind: 'organization', mode: 'client_owned' }];
     const f = await render();
+    await card(f.renderer, 'linkedin');
     const text = f.json();
     expect(text).toContain('ERASE:li');
     expect(text).not.toContain('فصل الحساب');
@@ -432,9 +448,9 @@ describe('Connections page', () => {
     state.erase = false;
     state.rows = [{ ...row('li', 'linkedin', 'connected'), account_kind: 'organization', mode: 'client_owned' }];
     const f = await render();
-    const linkedin = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-linkedin');
+    const linkedin = await card(f.renderer, 'linkedin');
     const item = linkedin.findByType('li');
-    expect(item.findAll(node => node.type === 'div' && String(node.props.className ?? '').startsWith('mt-2 flex'))).toHaveLength(0);
+    expect(item.findAll(node => node.type === 'div' && String(node.props.className ?? '').includes('connections-row__action'))).toHaveLength(0);
     expect(f.json()).not.toContain('ERASE:');
     state.erase = true;
     await act(async () => { f.renderer.unmount(); });
@@ -457,7 +473,7 @@ describe('Connections page', () => {
     start.mockImplementation(async platform => { events.push(`connect:${platform}`); return new Promise<string>(() => {}); });
     vi.stubGlobal('window', { location: { assign: vi.fn() } });
     const f = await render();
-    const google = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-google_ads');
+    const google = await card(f.renderer, 'google_ads');
     const addBack = google.find(node => node.type === 'button' && textOf(node as unknown as Node).includes('إعادة إضافة الحساب'));
     expect(textOf(google as unknown as Node)).toContain('سننقلك إلى Google لتسجيل الدخول، ويعود الحساب إذا كان تسجيل الدخول يفتحه.');
     expect(f.json()).toContain('ERASE:readd');
@@ -484,7 +500,7 @@ describe('Connections page', () => {
     const { readdGoogleAdsAccount } = await import('./client');
     vi.mocked(readdGoogleAdsAccount).mockReset().mockReturnValue(new Promise<void>(() => {}));
     const f = await render();
-    const google = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-google_ads');
+    const google = await card(f.renderer, 'google_ads');
     const addBacks = google.findAll(node => node.type === 'button' && textOf(node as unknown as Node).includes('إعادة إضافة الحساب'));
     expect(addBacks).toHaveLength(3);
     await act(async () => { addBacks[0]!.props.onClick(); await Promise.resolve(); });
@@ -509,7 +525,7 @@ describe('Connections page', () => {
     vi.mocked(readdGoogleAdsAccount).mockReset().mockRejectedValue(new Error('network unavailable'));
     vi.mocked(startConnection).mockReset();
     const f = await render();
-    const google = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-google_ads');
+    const google = await card(f.renderer, 'google_ads');
     const addBack = google.find(node => node.type === 'button' && textOf(node as unknown as Node).includes('إعادة إضافة الحساب'));
     await act(async () => { addBack.props.onClick(); await Promise.resolve(); });
     expect(f.json()).toContain('لم يُضف الحساب: تعذر الوصول إلى الخادم. لم يتغير شيء؛ أعد المحاولة.');
@@ -530,7 +546,7 @@ describe('Connections page', () => {
     vi.mocked(readdGoogleAdsAccount).mockReset().mockRejectedValue(new PickerRequestError(status, code));
     vi.mocked(startConnection).mockReset();
     const f = await render();
-    const google = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-google_ads');
+    const google = await card(f.renderer, 'google_ads');
     const addBack = google.find(node => node.type === 'button' && textOf(node as unknown as Node).includes('إعادة إضافة الحساب'));
     await act(async () => { addBack.props.onClick(); await Promise.resolve(); });
     expect(f.json()).toContain(words);
@@ -552,6 +568,7 @@ describe('Connections page', () => {
       state.google = scenario.google;
       state.rows = [scenario.account];
       const f = await render();
+      await card(f.renderer, scenario.account.platform);
       expect(f.renderer.root.findAll(node => node.type === 'button' && textOf(node as unknown as Node).includes('إعادة إضافة الحساب'))).toHaveLength(0);
       await act(async () => { f.renderer.unmount(); });
     }
@@ -588,7 +605,7 @@ describe('Connections page', () => {
       vi.mocked(readdGoogleAdsAccount).mockReset().mockRejectedValue(new PickerRequestError(status, code));
       vi.mocked(startConnection).mockReset();
       const f = await render();
-      const google = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-google_ads');
+      const google = await card(f.renderer, 'google_ads');
       const button = google.find(node => node.type === 'button' && textOf(node as unknown as Node).includes(language === 'ar' ? 'إعادة إضافة الحساب' : 'Add this account back'));
       await act(async () => { button.props.onClick(); await Promise.resolve(); });
       expect(f.json()).toContain(language === 'ar' ? arabic : english);
@@ -608,7 +625,7 @@ describe('Connections page', () => {
     const f = await render();
     const before = vi.mocked(listConnections).mock.calls.length;
     vi.mocked(listConnections).mockImplementationOnce(async () => [{ ...original, health_detail: 'Comes back at the next Google sign-in.' }]);
-    const google = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-google_ads');
+    const google = await card(f.renderer, 'google_ads');
     const button = google.find(node => node.type === 'button' && textOf(node as unknown as Node).includes('إعادة إضافة الحساب'));
     await act(async () => { button.props.onClick(); await Promise.resolve(); await Promise.resolve(); });
     const message = 'لم نتمكن من فتح Google. الحساب جاهز للعودة عند تسجيل الدخول التالي؛ أعد المحاولة.';
@@ -639,7 +656,7 @@ describe('Connections page', () => {
     const assign = vi.fn(() => { events.push('navigate'); });
     vi.stubGlobal('window', { sessionStorage, location: { assign } });
     const f = await render();
-    const google = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-google_ads');
+    const google = await card(f.renderer, 'google_ads');
     const button = google.find(node => node.type === 'button' && textOf(node as unknown as Node).includes('إعادة إضافة الحساب'));
     await act(async () => { button.props.onClick(); await Promise.resolve(); await Promise.resolve(); });
     expect(sessionStorage.setItem).toHaveBeenCalledWith(GOOGLE_READD_SESSION_KEY, JSON.stringify({ id: 'stored', displayName: 'Name (123-456-7890)' }));
@@ -661,7 +678,7 @@ describe('Connections page', () => {
     const assign = vi.fn();
     vi.stubGlobal('window', { get sessionStorage(): never { throw new Error('blocked'); }, location: { assign } });
     const f = await render();
-    const google = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-google_ads');
+    const google = await card(f.renderer, 'google_ads');
     const button = google.find(node => node.type === 'button' && textOf(node as unknown as Node).includes('إعادة إضافة الحساب'));
     await act(async () => { button.props.onClick(); await Promise.resolve(); await Promise.resolve(); });
     expect(assign).toHaveBeenCalledOnce();
@@ -700,8 +717,8 @@ describe('Connections page', () => {
       expect(sessionStorage.removeItem).toHaveBeenCalledWith(GOOGLE_READD_SESSION_KEY);
       expect(unmarkGoogleAdsAccount).not.toHaveBeenCalled();
       if (health === 'revoked') {
-        const google = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-google_ads');
-        expect(google.findByType('details').props.open).toBe(true);
+        const google = await card(f.renderer, 'google_ads', false);
+        expect(toggle(google).props['aria-expanded']).toBe(true);
       }
       await act(async () => { f.renderer.unmount(); });
       vi.unstubAllGlobals();
@@ -729,8 +746,8 @@ describe('Connections page', () => {
     state.google = true;
     state.rows = [{ ...row('marked', 'google_ads', 'revoked'), account_kind: 'customer', mode: 'client_owned', health_detail: 'Comes back at the next Google sign-in.' }];
     const f = await render();
-    const google = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-google_ads');
-    expect(google.findByType('details').props.open).toBe(true);
+    const google = await card(f.renderer, 'google_ads', false);
+    expect(toggle(google).props['aria-expanded']).toBe(true);
     const button = google.find(node => node.type === 'button' && textOf(node as unknown as Node).includes('تسجيل الدخول إلى Google'));
     expect(button.props['data-tone']).toBe('quiet');
     expect(textOf(google as unknown as Node)).not.toContain('سننقلك إلى Google لتسجيل الدخول، ويعود الحساب إذا كان تسجيل الدخول يفتحه.');
@@ -742,6 +759,7 @@ describe('Connections page', () => {
     state.paidAds = false;
     state.rows = [{ ...row('module-off', 'google_ads', 'revoked'), account_kind: 'customer', mode: 'client_owned' }];
     const f = await render();
+    await card(f.renderer, 'google_ads');
     expect(f.renderer.root.findAll(node => node.type === 'button' && textOf(node as unknown as Node).includes('إعادة إضافة الحساب'))).toHaveLength(0);
     expect(f.json()).not.toContain('سننقلك إلى Google لتسجيل الدخول');
     await act(async () => { f.renderer.unmount(); });
@@ -751,7 +769,7 @@ describe('Connections page', () => {
     state.google = true;
     state.rows = ['one', 'two'].map(id => ({ ...row(id, 'google_ads', 'revoked'), account_kind: 'customer', mode: 'client_owned' }));
     const f = await render();
-    const google = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-google_ads');
+    const google = await card(f.renderer, 'google_ads');
     const helper = 'سننقلك إلى Google لتسجيل الدخول، ويعود الحساب إذا كان تسجيل الدخول يفتحه.';
     expect(textOf(google as unknown as Node).split(helper)).toHaveLength(2);
     const buttons = google.findAll(node => node.type === 'button' && textOf(node as unknown as Node).includes('إعادة إضافة الحساب'));
@@ -765,7 +783,7 @@ describe('Connections page', () => {
       { ...row('digits', 'google_ads', 'revoked'), account_kind: 'customer', mode: 'client_owned', display_name: '1234567890' },
     ];
     const f = await render();
-    const google = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-google_ads');
+    const google = await card(f.renderer, 'google_ads');
     const numbers = google.findAll(node => node.type === 'bdi' && node.props.dir === 'ltr').map(node => textOf(node as unknown as Node));
     expect(numbers).toEqual(expect.arrayContaining(['123-456-7890', '1234567890']));
     await act(async () => { f.renderer.unmount(); });
@@ -774,94 +792,67 @@ describe('Connections page', () => {
   it('explains where Google access remains when disconnecting a client Google login', async () => {
     state.rows = [{ ...row('google-login', 'google_ads', 'connected'), account_kind: 'login', mode: 'client_owned' }];
     const f = await render();
-    const google = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-google_ads');
+    const google = await card(f.renderer, 'google_ads');
     const disconnect = google.find(node => node.type === 'button' && textOf(node as unknown as Node).includes('فصل الحساب'));
     await act(async () => { disconnect.props.onClick(); });
     expect(f.json()).toContain('يبقى وصل ظاهراً في حسابك على Google حتى تزيله من هناك.');
     await act(async () => { f.renderer.unmount(); });
   });
 
-  describe('Connect while Meta is connected', () => {
-    const own = (id: string, platform: Connection['platform'], account_kind: Connection['account_kind'], health: Connection['health'] = 'connected'): Connection =>
-      ({ ...row(id, platform, health), account_kind, mode: 'client_owned' });
-    const connected = () => [own('login', 'meta', 'business'), own('page', 'facebook', 'page'), own('ig', 'instagram', 'ig_account'), own('ads', 'meta', 'ad_account')];
-    const metaCard = (renderer: ReactTestRenderer) => renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-meta');
-    const buttons = (node: ReactTestRenderer['root'], label: string) => node.findAll(child => child.type === 'button' && textOf(child as unknown as Node).trim() === label);
+  it('opens one card’s details at a time, and leaves them open after the list reloads', async () => {
+    state.rows = [{ ...row('m', 'meta', 'connected'), account_kind: 'business' }, row('t', 'tiktok', 'connected')];
+    const f = await render();
+    const expanded = async (key: string) => toggle(await card(f.renderer, key, false)).props['aria-expanded'];
+    expect([await expanded('meta'), await expanded('tiktok')]).toEqual([false, false]);
+    await card(f.renderer, 'meta');
+    expect([await expanded('meta'), await expanded('tiktok')]).toEqual([true, false]);
+    await card(f.renderer, 'tiktok');
+    expect([await expanded('meta'), await expanded('tiktok')]).toEqual([false, true]);
+    const refresh = f.renderer.root.find(node => node.type === 'button' && textOf(node as unknown as Node).includes('تحديث الحالة'));
+    await act(async () => { refresh.props.onClick(); });
+    expect([await expanded('meta'), await expanded('tiktok')]).toEqual([false, true]);
+    await act(async () => { f.renderer.unmount(); });
+  });
 
-    it('offers Connect above the accounts, and every account keeps Disconnect', async () => {
-      state.language = 'en';
-      state.rows = connected();
-      const f = await render();
-      const card = metaCard(f.renderer);
-      expect(buttons(card, 'Connect')).toHaveLength(1);
-      expect(buttons(card, 'Connect')[0]!.props['aria-label']).toBe('Connect Meta account');
-      expect(buttons(card, 'Disconnect')).toHaveLength(4);
-      const words = textOf(card as unknown as Node);
-      expect(words.indexOf('Connect', words.indexOf('4 accounts'))).toBeLessThan(words.indexOf('Account page'));
-      await act(async () => { f.renderer.unmount(); });
-    });
+  it('keeps a card connected while one account needs reconnecting, says so on the card, and adds no Reconnect', async () => {
+    state.language = 'en';
+    state.rows = [row('a', 'tiktok', 'connected'), row('b', 'tiktok', 'needs_reconnect'), row('c', 'tiktok', 'connected')];
+    const f = await render();
+    const tiktok = await card(f.renderer, 'tiktok', false);
+    expect(tiktok.props.status.label).toBe('Connected');
+    const text = textOf(tiktok as unknown as Node);
+    expect(text).toContain('3 accounts');
+    expect(text).toContain('1 of 3 needs reconnecting');
+    expect(text).not.toMatch(/Reconnect/);
+    await act(async () => { f.renderer.unmount(); });
+  });
 
-    it('asks first, names the accounts and campaigns at risk, and starts nothing when the person keeps the connection', async () => {
-      state.language = 'en';
-      state.rows = connected();
-      state.picker = true;
-      vi.mocked(startConnection).mockClear();
-      const f = await render();
-      // This picker sample asks for a reconnect; without it the card is plainly connected.
-      expect(buttons(metaCard(f.renderer), 'Reconnect')).toHaveLength(1);
-      await act(async () => { f.renderer.unmount(); });
-      state.picker = false;
-      const plain = await render();
-      await act(async () => { buttons(metaCard(plain.renderer), 'Connect')[0]!.props.onClick(); });
-      const words = textOf(plain.renderer.root as unknown as Node);
-      expect(words).toContain('Cancel there and nothing changes.');
-      expect(words).toContain('Account page, Account ig, Account ads');
-      expect(words).toContain('To keep them, choose them all again.');
-      expect(startConnection).not.toHaveBeenCalled();
-      const question = plain.renderer.root.findAll(node => node.props.title === 'Connect Meta again?')[0]!;
-      await act(async () => { question.props.onClose(); });
-      expect(textOf(plain.renderer.root as unknown as Node)).not.toContain('Cancel there');
-      expect(startConnection).not.toHaveBeenCalled();
-      await act(async () => { plain.renderer.unmount(); });
-    });
+  it('keeps Google’s data notice and its link on a connected card, with its details closed', async () => {
+    state.language = 'en';
+    state.rows = [{ ...row('login', 'google_ads', 'connected'), account_kind: 'login', mode: 'client_owned' }];
+    const f = await render();
+    const google = await card(f.renderer, 'google_ads', false);
+    expect(textOf(google.findByProps({ id: 'google-ads-data-use' }) as unknown as Node)).toBe('Wassel uses Google sign-in to find the Google Ads accounts you can access. Wassel stores account details and encrypted access credentials in your company workspace. With campaign tools enabled, Wassel sends your campaign changes to Google and displays performance data in your workspace reports.');
+    expect(google.findByType('a').props.href).toBe('https://wassel.re/privacy');
+    await act(async () => { f.renderer.unmount(); });
+  });
 
-    it('opens Meta only after the question is confirmed', async () => {
-      state.language = 'en';
-      state.rows = connected();
-      vi.stubGlobal('window', { location: { assign: vi.fn() }, sessionStorage: { getItem: () => null, setItem: () => undefined, removeItem: () => undefined }, setTimeout, clearTimeout });
-      vi.mocked(startConnection).mockReset().mockRejectedValue(new Error('not_configured'));
-      const f = await render();
-      await act(async () => { buttons(metaCard(f.renderer), 'Connect')[0]!.props.onClick(); });
-      await act(async () => { await f.renderer.root.findAll(node => node.props.title === 'Connect Meta again?')[0]!.props.onConfirm(); });
-      expect(startConnection).toHaveBeenCalledExactlyOnceWith('meta');
-      expect(textOf(f.renderer.root as unknown as Node)).toContain('no account changed');
-      expect(buttons(metaCard(f.renderer), 'Disconnect')).toHaveLength(4);
-      await act(async () => { f.renderer.unmount(); });
-    });
-
-    it('shows no Connect on a healthy card for accounts Wassel manages, other platforms, or someone who cannot manage', async () => {
-      state.language = 'en';
-      state.rows = [{ ...own('login', 'meta', 'business'), mode: 'wassel_managed' }, own('tik', 'tiktok', 'profile')];
-      const managed = await render();
-      expect(buttons(metaCard(managed.renderer), 'Connect')).toHaveLength(0);
-      expect(buttons(managed.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-tiktok'), 'Connect')).toHaveLength(0);
-      await act(async () => { managed.renderer.unmount(); });
-      state.rows = connected();
-      state.canManage = false;
-      const viewer = await render();
-      expect(buttons(metaCard(viewer.renderer), 'Connect')).toHaveLength(0);
-      await act(async () => { viewer.renderer.unmount(); });
-    });
-
-    it('a first connection is not asked about', async () => {
-      state.language = 'en';
-      state.rows = [];
-      vi.stubGlobal('window', { location: { assign: vi.fn() }, sessionStorage: { getItem: () => null, setItem: () => undefined, removeItem: () => undefined }, setTimeout, clearTimeout });
-      vi.mocked(startConnection).mockReset().mockRejectedValue(new Error('not_configured'));
-      const f = await render();
-      await act(async () => { buttons(metaCard(f.renderer), 'Connect')[0]!.props.onClick(); });
-      expect(startConnection).toHaveBeenCalledExactlyOnceWith('meta');
-      await act(async () => { f.renderer.unmount(); });
-    });
+  it('says a running or failed re-add on the card when its details are closed', async () => {
+    state.google = true;
+    state.rows = [{ ...row('old', 'google_ads', 'revoked'), account_kind: 'customer', mode: 'client_owned' }, row('t', 'tiktok', 'connected')];
+    const { PickerRequestError, readdGoogleAdsAccount } = await import('./client');
+    let refuse!: (error: Error) => void;
+    vi.mocked(readdGoogleAdsAccount).mockReset().mockReturnValue(new Promise<void>((_resolve, reject) => { refuse = reject; }));
+    const f = await render();
+    const google = await card(f.renderer, 'google_ads');
+    await act(async () => { google.find(node => node.type === 'button' && textOf(node as unknown as Node).includes('إعادة إضافة الحساب')).props.onClick(); });
+    await card(f.renderer, 'tiktok');
+    expect(textOf(await card(f.renderer, 'google_ads', false) as unknown as Node)).toContain('انتظر حتى ينتهي الإجراء الجاري.');
+    await act(async () => { refuse(new PickerRequestError(503, 'unavailable')); });
+    // TikTok's details stay open (a confirmation may be open in them); the failure shows on Google's own card.
+    expect(toggle(await card(f.renderer, 'tiktok', false)).props['aria-expanded']).toBe(true);
+    const alert = (await card(f.renderer, 'google_ads', false)).find(node => node.type === 'p' && node.props.role === 'alert');
+    expect(textOf(alert as unknown as Node)).toContain('الخدمة غير متاحة الآن');
+    await act(async () => { f.renderer.unmount(); });
   });
 });

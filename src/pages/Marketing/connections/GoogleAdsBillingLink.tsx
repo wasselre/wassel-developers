@@ -6,6 +6,8 @@ import { useHas } from '@/lib/access/useAccess';
 import { serviceOn } from '@/lib/services';
 import { googleAdsApi, type GoogleAdsApi, type GoogleBillingView } from '@/lib/googleAds/client';
 import { googleAdsErrorText } from '@/lib/googleAds/errors';
+import '@/components/ui/standard/tokens.css';
+import './connections.css';
 
 type Pair = [string, string];
 const LINK_STATES: Record<string, Pair> = {
@@ -66,8 +68,8 @@ export default function GoogleAdsBillingLink({ ar, api = googleAdsApi }: {
   }
 
   if (!enabled || !canSetup || view?.enabled === false) return null;
-  if (!view && !error) return <section className="rounded-2xl border border-[rgba(107,66,38,0.14)] bg-white p-5" role="status">{text('جارٍ قراءة ربط الدفع…', 'Reading billing setup…')}</section>;
-  if (!view) return <section className="rounded-2xl border border-[rgba(107,66,38,0.14)] bg-white p-5" role="alert">{googleAdsErrorText(error, ar)}<button className="google-billing-button app-btn" onClick={() => void load()}>{text('إعادة المحاولة', 'Retry')}</button></section>;
+  if (!view && !error) return <section className="connections-block" role="status">{text('جارٍ قراءة ربط الدفع…', 'Reading billing setup…')}</section>;
+  if (!view) return <section className="connections-block" role="alert"><p>{googleAdsErrorText(error, ar)}</p><div className="connections-actions"><Button className="google-billing-button" tone="secondary" onClick={() => void load()}>{text('إعادة المحاولة', 'Retry')}</Button></div></section>;
 
   const state = view.billing ?? null;
   const linkStatus = state?.link_status ?? 'none';
@@ -75,12 +77,14 @@ export default function GoogleAdsBillingLink({ ar, api = googleAdsApi }: {
   const customerReady = view.customer?.connected === true;
   const payerMismatch = state?.detail?.includes('another payments account') === true;
   const inactiveApproved = state?.detail?.includes('not currently effective') === true;
-  return <section className="rounded-2xl border border-[rgba(107,66,38,0.14)] bg-white p-5" aria-labelledby="google-wassel-billing" dir={ar ? 'rtl' : 'ltr'}>
-    <h2 id="google-wassel-billing" className="text-xl font-bold text-charcoal">{text('الدفع لـ Google من وصل', 'Wassel pays for Google ads')}</h2>
-    <p className="mt-3 text-base text-charcoal">{text('الربط بمدير وصل: ', 'Linked to Wassel’s manager: ')}<strong>{pair(LINK_STATES[linkStatus])}</strong></p>
-    <p className="mt-2 text-base text-charcoal">{text('تدفع وصل لـ Google: ', 'Wassel pays Google: ')}<strong>{pair(BILLING_STATES[billingStatus])}</strong></p>
-    <details className="mt-3 text-sm text-chocolate"><summary>{text('تفاصيل المدير', 'Manager details')}</summary><p>{text('مدير وصل: ', 'Wassel manager: ')}<bdi>{view.manager_id_dashed ?? '—'}</bdi></p></details>
-    <div className="mt-3 text-sm text-chocolate">
+  return <section className="connections-block" aria-labelledby="google-wassel-billing" dir={ar ? 'rtl' : 'ltr'}>
+    <div className="connections-block__head"><h2 id="google-wassel-billing">{text('الدفع لـ Google من وصل', 'Wassel pays for Google ads')}</h2></div>
+    <div className="connections-facts">
+      <p>{text('الربط بمدير وصل: ', 'Linked to Wassel’s manager: ')}<strong>{pair(LINK_STATES[linkStatus])}</strong></p>
+      <p>{text('تدفع وصل لـ Google: ', 'Wassel pays Google: ')}<strong>{pair(BILLING_STATES[billingStatus])}</strong></p>
+    </div>
+    <details className="connections-disclosure connections-quiet"><summary>{text('تفاصيل المدير', 'Manager details')}</summary><p>{text('مدير وصل: ', 'Wassel manager: ')}<bdi>{view.manager_id_dashed ?? '—'}</bdi></p></details>
+    <div className="connections-next">
       {billingStatus === 'stop_requested'
         ? <p>{text('الخطوة التالية: أنهِ إعداد الدفع النشط من إعدادات الفوترة في Google Ads أو عبر دعم Google. لا تتيح وصل تشغيل أي حملة بعد طلب الإيقاف.', 'Next step: end the active billing setup in Google Ads billing settings or through Google support. Wassel blocks every turn-on after a stop request.')}</p>
         : state?.wassel_payer === true
@@ -99,19 +103,19 @@ export default function GoogleAdsBillingLink({ ar, api = googleAdsApi }: {
             {inactiveApproved && <p>{text('إعداد وصل معتمد لكنه ليس ساري المفعول الآن. راجع تاريخ البداية أو الانتهاء في Google Ads.', 'Wassel’s setup is approved but not currently effective. Review its start or end date in Google Ads.')}</p>}
           </>}
     </div>
-    {!customerReady && billingStatus !== 'stop_requested' && <p className="mt-3 text-sm text-chocolate">{text('اختر حساب Google Ads متصلاً أعلاه قبل إعداد الدفع.', 'Choose a connected Google Ads account above before billing setup.')}</p>}
-    {state?.detail && !payerMismatch && !inactiveApproved && billingStatus !== 'stop_requested' && <p className="mt-3 text-sm text-chocolate">{text('تحتاج Google مراجعة لهذه الحالة قبل التشغيل.', 'Google needs this state reviewed before a campaign can turn on.')}</p>}
-    {notice && <p ref={noticeRef} tabIndex={-1} role="status" className="mt-3 rounded-xl bg-[#E2ECDF] p-3 text-base text-[#2F5634]">{notice}</p>}
-    {error ? <p className="mt-3 rounded-xl bg-[#F6DED8] p-3 text-base text-[#8E2F22]" role="alert">{googleAdsErrorText(error, ar)}</p> : null}
-    <div className="google-billing-actions mt-4 flex flex-wrap gap-2">
+    {!customerReady && billingStatus !== 'stop_requested' && <p className="connections-quiet">{text('اختر حساب Google Ads متصلاً أعلاه قبل إعداد الدفع.', 'Choose a connected Google Ads account above before billing setup.')}</p>}
+    {state?.detail && !payerMismatch && !inactiveApproved && billingStatus !== 'stop_requested' && <p className="connections-quiet">{text('تحتاج Google مراجعة لهذه الحالة قبل التشغيل.', 'Google needs this state reviewed before a campaign can turn on.')}</p>}
+    {notice && <p ref={noticeRef} tabIndex={-1} role="status" className="connections-line connections-line--text connections-line--success">{notice}</p>}
+    {error ? <p className="connections-line connections-line--text connections-line--danger" role="alert">{googleAdsErrorText(error, ar)}</p> : null}
+    <div className="google-billing-actions connections-actions">
       {customerReady && !['active', 'refused', 'inactive'].includes(linkStatus) && <Button className="google-billing-button" tone="secondary" busy={busy === 'billing_link'} disabled={Boolean(busy)} onClick={() => void run('billing_link')}>
         {text('الربط بوصل', 'Link to Wassel')}
       </Button>}
       {customerReady && linkStatus === 'active' && ['none', 'failed', 'cancelled'].includes(billingStatus) && <Button className="google-billing-button" tone="secondary" busy={busy === 'billing_setup'} disabled={Boolean(busy)} onClick={() => setConfirm('setup')}>
         {text('اجعل وصل الجهة الدافعة', 'Make Wassel the payer')}
       </Button>}
-      {customerReady && <Button className="google-billing-button" tone="quiet" busy={busy === 'billing_recheck'} disabled={Boolean(busy)} onClick={() => void run('billing_recheck')}>
-        <RefreshCw size={16} aria-hidden="true" />{text('تحقق مرة أخرى', 'Check again')}
+      {customerReady && <Button className="google-billing-button" tone="quiet" icon={<RefreshCw aria-hidden="true" />} busy={busy === 'billing_recheck'} disabled={Boolean(busy)} onClick={() => void run('billing_recheck')}>
+        {text('تحقق مرة أخرى', 'Check again')}
       </Button>}
       {view.customer && !['none', 'cancelled', 'stop_requested'].includes(billingStatus) && <Button className="google-billing-button" tone="quiet" busy={busy === 'billing_stop'} disabled={Boolean(busy)} onClick={() => setConfirm('stop')}>
         {text('إيقاف دفع وصل', 'Stop Wassel paying')}

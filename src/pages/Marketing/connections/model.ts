@@ -1,5 +1,6 @@
 import type { ConnectPlatform } from '@/lib/isolation/socialConnect';
 import { connectionStatus, type Connection, type Platform } from '@/lib/socialConnections';
+import { HEALTH_DETAIL_GOOGLE_READD, HEALTH_DETAIL_GOOGLE_READD_NOT_LISTED } from '@/lib/socialConnections/healthDetails';
 
 export interface ConnectionCardDefinition {
   key: ConnectPlatform;
@@ -104,4 +105,31 @@ export function accountCount(count: number, ar: boolean): string {
 /** Revoked rows are history: kept apart from the live list and its count. */
 export function splitRevoked(rows: Connection[]): { live: Connection[]; revoked: Connection[] } {
   return { live: rows.filter(row => row.health !== 'revoked'), revoked: rows.filter(row => row.health === 'revoked') };
+}
+
+/** A live account that cannot be used until its platform is connected again. */
+export function needsReconnect(account: Connection): boolean {
+  return connectionStatus([account]) === 'needs_reconnect';
+}
+
+/** The card's line while it stays «متصل» but some accounts do not: «حساب واحد من 3 يحتاج إعادة ربط». */
+export function needsReconnectLine(count: number, total: number, ar: boolean): string {
+  if (!ar) return `${count} of ${total} ${count === 1 ? 'needs' : 'need'} reconnecting`;
+  return `${accountCount(count, true)} من ${total === 2 ? 'حسابين' : total} ${count === 1 ? 'يحتاج' : count === 2 ? 'يحتاجان' : 'تحتاج'} إعادة ربط`;
+}
+
+/** Why a card needs reconnecting: the stored reason of the account that decides its status (cardStatus). */
+export function reconnectReason(card: ConnectionCardDefinition, rows: Connection[]): string | null {
+  const told = splitRevoked(cardAccounts(card, rows)).live.filter(row => row.health_detail);
+  // A Meta sign-in can stay connected and still say its ad accounts could not be read (B7).
+  const held = [...told.filter(needsReconnect), ...told.filter(row => row.account_kind === 'business')];
+  const deciding = card.key === 'x' ? held.filter(row => row.account_kind === 'profile')
+    : card.key === 'google_ads' ? [...held.filter(row => row.account_kind === 'login'), ...held] : held;
+  return deciding[0]?.health_detail ?? null;
+}
+
+/** The card whose details open by themselves: a disconnected Google account waits for, or was refused by, a sign-in. */
+export function selfOpeningCard(rows: Connection[]): ConnectPlatform | null {
+  return CONNECTION_CARDS.find(card => splitRevoked(cardAccounts(card, rows)).revoked.some(row =>
+    row.health_detail === HEALTH_DETAIL_GOOGLE_READD || row.health_detail === HEALTH_DETAIL_GOOGLE_READD_NOT_LISTED))?.key ?? null;
 }

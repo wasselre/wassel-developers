@@ -1,0 +1,108 @@
+/* Connections (/m/connections): page lines, account rows and the blocks under the platform cards. */
+.connections-page { display: flex; flex-direction: column; gap: var(--standard-space-16); }
+
+/* One compact line for a notice, a warning or a result (P13.S7.3). */
+.connections-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--standard-space-8) var(--standard-space-12);
+  min-width: 0;
+  padding: var(--standard-space-12) var(--standard-space-16);
+  border-radius: var(--standard-radius-12);
+  background: var(--standard-cream);
+  color: var(--standard-shade);
+  font-size: var(--standard-text-16);
+  line-height: var(--standard-line-interface);
+  overflow-wrap: anywhere;
+}
+.connections-line--text { display: block; }
+.connections-line--plain { border: 1px solid var(--standard-border-20); background: var(--standard-white); }
+.connections-line--success { background: var(--standard-success-surface); color: var(--standard-success); }
+.connections-line--danger { background: var(--standard-danger-surface); color: var(--standard-danger); }
+.connections-line > p { flex: 1 1 240px; min-width: 0; }
+.connections-page .connections-line h2 { margin: 0; font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); }
+.connections-danger { color: var(--standard-danger); }
+
+/* The cards' places while they load: Google's is the tall one, so the rows keep the size the cards will have. */
+.connections-skeleton { min-height: 148px; border-radius: var(--standard-radius-16); background: var(--standard-sand); }
+.connections-skeleton[data-platform='google_ads'] { min-height: 420px; }
+
+/* A block under the cards. */
+.connections-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: var(--standard-space-16); }
+.connections-block {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-12);
+  min-width: 0;
+  padding: var(--standard-space-16);
+  border: 1px solid var(--standard-border-20);
+  border-radius: var(--standard-radius-16);
+  background: var(--standard-white);
+  color: var(--standard-shade);
+  font-size: var(--standard-text-16);
+  line-height: var(--standard-line-interface);
+  scroll-margin-top: var(--standard-space-16);
+}
+/* The workspace's own heading styles are as strong as one class: the page's class keeps these ahead of them. */
+.connections-page .connections-block :is(h2, h3, h4, p),
+.connections-page .connections-details :is(h3, p) { margin: 0; overflow-wrap: anywhere; }
+.connections-block__head { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--standard-space-4); min-height: var(--standard-tap-phone); }
+.connections-page .connections-block__head h2 { font-size: var(--standard-text-20); font-weight: var(--standard-weight-bold); color: var(--standard-shade); }
+.connections-block__head > p { color: var(--standard-earth); }
+.connections-page :is(.connections-block, .connections-details) h3 { font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); color: var(--standard-shade); }
+.connections-quiet { color: var(--standard-earth); font-size: var(--standard-text-14); }
+.connections-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: var(--standard-space-16); align-items: start; }
+.connections-columns:empty { display: none; }
+.connections-column { display: flex; flex-direction: column; gap: var(--standard-space-8); min-width: 0; }
+.connections-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--standard-space-8); }
+.connections-used { display: inline-flex; align-items: center; gap: var(--standard-space-8); color: var(--standard-earth); font-weight: var(--standard-weight-bold); }
+.connections-used svg { flex: 0 0 auto; color: var(--standard-copper); }
+.connections-facts { display: flex; flex-wrap: wrap; gap: var(--standard-space-4) var(--standard-space-24); }
+.connections-next { display: flex; flex-direction: column; gap: var(--standard-space-4); color: var(--standard-earth); font-size: var(--standard-text-14); }
+.connections-search { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8); }
+
+.connections-disclosure summary { display: inline-flex; align-items: center; min-height: var(--standard-tap-computer); color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); cursor: pointer; }
+.connections-disclosure summary::before { content: ''; width: 7px; height: 7px; margin-inline: var(--standard-space-4) var(--standard-space-12); border: solid currentColor; border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); }
+.connections-disclosure[open] summary::before { transform: translateY(2px) rotate(225deg); }
+.connections-disclosure summary:focus-visible { outline: 2px solid var(--standard-copper); outline-offset: 2px; border-radius: var(--standard-radius-12); }
+
+/* What a card's Details opens. */
+.connections-next:empty { display: none; }
+.connections-details { display: flex; flex-direction: column; align-items: stretch; gap: var(--standard-space-12); }
+.connections-details > .standard-button-wrap { align-self: flex-start; }
+
+/* The rows. */
+.connections-rows { container: connections-rows / inline-size; min-width: 0; }
+.connections-rows__list { display: grid; grid-template-columns: minmax(0, 1fr) auto; margin: 0; padding: 0; overflow: hidden; border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-12); list-style: none; }
+.connections-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--standard-space-4) var(--standard-space-12);
+  padding: var(--standard-space-12);
+  background: var(--standard-white);
+}
+.connections-row + .connections-row { border-top: 1px solid var(--standard-divider-10); }
+.connections-row[data-chosen] { background: var(--standard-cream); }
+.connections-page .connections-rows .connections-row__name { font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); color: var(--standard-shade); }
+.connections-row__status { grid-column: 2; justify-self: end; }
+.connections-row__facts { grid-column: 1 / -1; min-width: 0; color: var(--standard-earth); font-size: var(--standard-text-14); }
+.connections-row__action { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--standard-space-8); margin-top: var(--standard-space-4); }
+.connections-row__action .standard-button__reason { max-width: 320px; }
+.connections-row__below { grid-column: 1 / -1; margin-top: var(--standard-space-8); }
+
+/* On a wide box one line: the columns are the list's own, so statuses and buttons line up from row to row. */
+@container connections-rows (min-width: 640px) {
+  .connections-rows__list { grid-template-columns: minmax(0, 1fr) auto fit-content(460px); }
+  .connections-row { grid-template-columns: minmax(0, 1fr) auto fit-content(460px); grid-template-columns: subgrid; grid-template-rows: auto 1fr; gap: 0 var(--standard-space-16); padding: var(--standard-space-8) var(--standard-space-12); }
+  .connections-row__facts { grid-column: 1; align-self: start; }
+  .connections-row__status { grid-row: 1 / span 2; }
+  .connections-row__action { grid-column: 3; grid-row: 1 / span 2; margin-top: 0; justify-content: flex-end; }
+}
+
+@media (max-width: 767px) {
+  .connections-disclosure summary { min-height: var(--standard-tap-phone); }
+}

@@ -10,6 +10,7 @@ vi.mock('@/components/ui/standard/Button', () => ({
   Button: ({ children, busy, disabled, onClick, icon }: { children: ReactNode; busy?: boolean; disabled?: boolean; onClick?: () => void; icon?: ReactNode }) =>
     <button disabled={disabled || busy} onClick={onClick}>{icon}{children}</button>,
 }));
+vi.mock('@/components/ui/standard/HelpButton', () => ({ HelpButton: ({ children }: { children: ReactNode }) => <div>{children}</div> }));
 vi.mock('@/components/ui/standard/States', () => ({
   EmptyState: ({ message }: { message: string }) => <p>{message}</p>,
   LoadingShapes: ({ label }: { label: string }) => <p role="status">{label}</p>,

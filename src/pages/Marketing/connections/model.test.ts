@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Connection } from '@/lib/socialConnections';
-import { accountCount, accountDisplayName, accountKindLabel, cardAccounts, cardStatus, CONNECTION_CARDS, orderedConnectionCards, platformLabel, splitRevoked } from './model';
+import { accountCount, accountDisplayName, accountKindLabel, cardAccounts, cardStatus, CONNECTION_CARDS, needsReconnectLine, orderedConnectionCards, platformLabel, reconnectReason, selfOpeningCard, splitRevoked } from './model';
 
 function row(platform: Connection['platform'], account_kind: Connection['account_kind'], health: Connection['health'] = 'connected'): Connection {
   return {
@@ -79,5 +79,32 @@ describe('Connections screen model', () => {
     expect(platformLabel('google_ads', true)).toBe('إعلانات جوجل');
     expect(platformLabel('tiktok', false)).toBe('TikTok');
     expect(platformLabel('something_new', false)).toBe('Other platform');
+  });
+
+  it('counts the accounts that need reconnecting in correct English and Arabic', () => {
+    expect(needsReconnectLine(1, 3, false)).toBe('1 of 3 needs reconnecting');
+    expect(needsReconnectLine(2, 3, false)).toBe('2 of 3 need reconnecting');
+    expect(needsReconnectLine(1, 2, true)).toBe('حساب واحد من حسابين يحتاج إعادة ربط');
+    expect(needsReconnectLine(1, 3, true)).toBe('حساب واحد من 3 يحتاج إعادة ربط');
+    expect(needsReconnectLine(2, 5, true)).toBe('حسابان من 5 يحتاجان إعادة ربط');
+    expect(needsReconnectLine(4, 9, true)).toBe('4 حسابات من 9 تحتاج إعادة ربط');
+    expect(needsReconnectLine(12, 20, true)).toBe('12 حساباً من 20 تحتاج إعادة ربط');
+  });
+
+  it('gives the reason of the account that decides the card: the Google sign-in, the X profile', () => {
+    const card = (key: string) => CONNECTION_CARDS.find(item => item.key === key)!;
+    const login = { ...row('google_ads', 'login', 'needs_reconnect'), health_detail: 'login reason' };
+    const customer = { ...row('google_ads', 'customer', 'needs_reconnect'), health_detail: 'customer reason' };
+    expect(reconnectReason(card('google_ads'), [customer, login])).toBe('login reason');
+    expect(reconnectReason(card('x'), [{ ...row('x', 'login', 'needs_reconnect'), health_detail: 'ads sign-in reason' }])).toBeNull();
+    expect(reconnectReason(card('tiktok'), [row('tiktok', 'profile')])).toBeNull();
+  });
+
+  it('opens a card by itself only for a Google account that waits for, or was refused by, a sign-in', () => {
+    const old = row('google_ads', 'customer', 'revoked');
+    expect(selfOpeningCard([old])).toBeNull();
+    expect(selfOpeningCard([{ ...old, health_detail: 'Comes back at the next Google sign-in.' }])).toBe('google_ads');
+    expect(selfOpeningCard([{ ...old, health_detail: 'This Google login does not open this account. Sign in with a Google login that can.' }])).toBe('google_ads');
+    expect(selfOpeningCard([{ ...old, health: 'connected', health_detail: 'Comes back at the next Google sign-in.' }])).toBeNull();
   });
 });

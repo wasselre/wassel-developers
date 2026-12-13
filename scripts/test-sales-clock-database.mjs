@@ -11,7 +11,7 @@ import { allMigrationsDatabase } from './lib/all-migrations-database.mjs';
 import { emptyLocalPostgres, LocalPostgres } from './lib/local-postgres.mjs';
 
 // Every step of the clock, by the name it has in the result. A step is taken off this list only when the owner stops it.
-const STEPS = ['sales_sweep', 'responses', 'health', 'sequences', 'next_action', 'overdue', 'quality', 'digest', 'duty', 'collections', 'reservations'];
+const STEPS = ['sales_sweep', 'responses', 'health', 'sequences', 'next_action', 'overdue', 'quality', 'digest', 'duty', 'collections', 'reservations', 'client_returns'];
 const CORE = ['health'];
 
 const address = process.env.SALES_CLOCK_POSTGRES;
@@ -242,6 +242,60 @@ if (address) {
       if (!mine.ok) assert.doesNotMatch(mine.m, /^(40P01|55P03)/);
       await clock(tick); assert.equal(await state(first), 'expired / available'); assert.match(await state(later), /^(expired|cancelled) \/ available$/);
       const k = `${mine.ok ? 'cancelled' : 'already expired'}, busy ${out.v.reservations.busy}`; tally[k] = (tally[k] ?? 0) + 1;
+    }
+    console.log('  ', JSON.stringify(tally));
+  });
+  // ---- a client who returns on a day (20261216180000)
+  const day = (n) => new Date(Date.now() + n * 864e5 + 3 * 36e5).toISOString().slice(0, 10), NEXT = `${day(1)}T09:00:00+03:00`;
+  const retired = async () => {
+    const id = await insert('clients', { client_name: `Client ${++seq}`, phone_number: `05514${10000 + seq}`, initial_action: 'none', client_owner: U.yusuf });
+    await q(`update records set data = data || jsonb_build_object('is_retired',true,'retired_at',now(),'retired_reason','manual','retired_note','Synthetic','retired_return_on',$2::text) where id=$1`, [id, day(1)]);
+    return id;
+  };
+  const returns = async (c) => Object.values((await c.query('select app_private.client_return_tick($1)', [NEXT])).rows[0])[0];
+  const calls = (id) => scalar(`select count(*)::int from records where model_id=$1 and app_private.sales_id(data->'client_id')=$2 and data->>'next_action_rule'='client_return'`, [models.followups, id]);
+  await test('a client somebody is working on is left for the next minute and stops nobody: the others return, and the person is never refused', async () => {
+    const [held, ...free] = [await retired(), await retired(), await retired()];
+    await person.exec('BEGIN'); await person.query('select 1 from records where id=$1 for update', [held]);
+    let from = Date.now(); const out = await returns(tick), ms = Date.now() - from;
+    assert.deepEqual(out, { returned: 2, busy: 1, failed: 0 }); assert.ok(ms < 3000, `${ms} ms`); console.log('  ', ms, 'ms');
+    // The person goes on and saves, which asks for the sales lock.
+    await person.query(`update records set data = data || '{"note":"x"}' where id=$1`, [held]); await person.exec('COMMIT');
+    assert.equal((await data(held)).is_retired, true); for (const c of free) { assert.equal((await data(c)).is_retired, false); assert.equal(await calls(c), 1); }
+    assert.deepEqual(await returns(tick), { returned: 1, busy: 0, failed: 0 }); assert.equal(await calls(held), 1);
+    // The client's own lock is taken (another step is making a task for them): half a second, then the next minute.
+    const other = await retired(); await person.exec('BEGIN'); await person.query(`select pg_advisory_xact_lock(hashtextextended('app-sales-client:'||$1::text,0))`, [other]);
+    from = Date.now(); assert.deepEqual(await returns(tick), { returned: 0, busy: 1, failed: 0 }); assert.ok(Date.now() - from < 2000); await person.exec('COMMIT');
+    assert.equal((await data(other)).is_retired, true); assert.equal(await calls(other), 0); assert.equal((await returns(tick)).returned, 1);
+    assert.equal(await scalar(`select count(*)::int from system_alerts where kind='client_return_failed'`), 0);
+  });
+  await test('200 clients on one day: no round holds the sales lock long, the next ones take the rest, and each gets one follow-up', async () => {
+    const size = Number(process.env.CLIENTS || 0);
+    await db.exec('SET session_replication_role = replica');
+    if (size) { // a company of this size: each client with eight follow-ups
+      await q(`insert into records(id,model_id,data) select gen_random_uuid(),$1,jsonb_build_object('client_name','Size','client_owner',$2::text,'client_stage','زيارة') from generate_series(1,$3::int)`, [models.clients, U.yusuf, size]);
+      await q(`insert into records(id,model_id,data) select gen_random_uuid(),$1,jsonb_build_object('client_id',c.id,'sales_rep',$2::text,'followup_type',jsonb_build_array('promised_answer'),'followup_status',case when k=1 then 'open' else 'completed' end,'scheduled_datetime',now(),'actual_datetime',now(),'call_result','answer_given') from records c, generate_series(1,8) k where c.model_id=$3 and c.data->>'client_name'='Size'`, [models.followups, U.yusuf, models.clients]);
+    }
+    const due = (await q(`insert into records(id,model_id,data) select gen_random_uuid(),$1,jsonb_build_object('client_name','Synthetic','client_owner',$2::text,'client_stage','زيارة','is_retired',true,'retired_at',now(),'retired_note','Synthetic','retired_return_on',$3::text) from generate_series(1,200) returning id`, [models.clients, U.yusuf, day(1)])).map((x) => x.id);
+    await db.exec('SET session_replication_role = origin; ANALYZE');
+    const rounds = []; let back = 0;
+    while (back < due.length && rounds.length < 300) { const from = performance.now(), out = await returns(tick); rounds.push([out.returned, performance.now() - from]); assert.ok(out.returned > 0 && out.failed === 0, JSON.stringify(out)); back += out.returned; }
+    assert.equal(back, due.length); assert.equal((await returns(tick)).returned, 0); assert.ok(rounds.length > 1 || rounds[0][1] < 400);
+    const ms = rounds.map((x) => x[1]).sort((a, b) => a - b); console.log(`   ${rounds.length} rounds of ${Math.min(...rounds.map((x) => x[0]))} to ${Math.max(...rounds.map((x) => x[0]))} clients, ${ms[ms.length >> 1].toFixed(0)} ms each, the longest ${ms.at(-1).toFixed(0)} ms${size ? `, with ${size} clients` : ''}`);
+    assert.ok(ms[ms.length >> 1] < 500);
+    assert.deepEqual(await q(`select count(*)::int n, count(distinct app_private.sales_id(data->'client_id'))::int c from records where model_id=$1 and data->>'next_action_rule'='client_return' and app_private.sales_id(data->'client_id') = any($2)`, [models.followups, due]), [{ n: 200, c: 200 }]);
+  });
+  await test(`two clocks, and the clock and the client's own message, at the same moment, ${N} rounds: active again, never two follow-ups for the day`, async () => {
+    const tally = {};
+    for (let i = 0; i < N; i += 1) {
+      const c = await retired(), [one, two] = await Promise.all([settle(returns(tick)), settle(returns(person))]);
+      assert.ok(one.ok, one.m); assert.ok(two.ok, two.m); assert.equal(one.v.returned + two.v.returned, 1); assert.equal(await calls(c), 1);
+      const w = await retired(), phone = (await data(w)).phone_number;
+      const steps = [() => returns(tick), () => person.query('select app_private.sales_intake($1,$2,$3)', [`synthetic:${w}`, 'whatsapp', JSON.stringify({ phone })])];
+      const [clock_, wrote] = await Promise.all(steps.map((f, k) => pause(((i + k) % 4) * 6).then(() => settle(f()))));
+      assert.ok(clock_.ok, clock_.m); assert.ok(wrote.ok, wrote.m); await returns(tick);
+      const d = await data(w); assert.equal(d.is_retired, false); assert.equal(d.retired_return_on, undefined);
+      const made = await calls(w); assert.ok(made <= 1); const k = made ? 'the day first' : 'the message first'; tally[k] = (tally[k] ?? 0) + 1;
     }
     console.log('  ', JSON.stringify(tally));
   });

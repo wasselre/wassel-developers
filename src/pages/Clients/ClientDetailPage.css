@@ -357,6 +357,16 @@
   }
 }
 
+/* No side column beside the menu: the contact buttons share rows, so the next step stays on the first screen. */
+.client-page--slim .standard-contact-bar--column .standard-contact-bar__list {
+  flex-flow: row wrap;
+  gap: var(--standard-space-8);
+}
+
+.client-page--slim .standard-contact-bar--column .standard-contact-bar__list > li {
+  flex: 1 1 auto;
+}
+
 /* The next booked appointment under the next step (BW-4). */
 .client-page__upcoming {
   padding-top: var(--standard-space-12);

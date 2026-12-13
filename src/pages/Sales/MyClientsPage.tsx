@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Calculator } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
@@ -34,7 +34,7 @@ import { latinDigits, moneyShort, phone as formatPhone } from '@/components/ui/s
 import { icons } from '@/components/ui/standard/icons';
 import { standardDirection, useStandardLanguage, type StandardLanguage } from '@/components/ui/standard/language';
 import { Num } from '@/components/ui/standard/Num';
-import { useNarrowScreen } from '@/components/ui/standard/responsive';
+import { useNarrowPage, useNarrowScreen } from '@/components/ui/standard/responsive';
 import { useListState } from '@/components/ui/standard/useListState';
 import { followupChannel, indexClientFollowups } from './lib/myWork';
 import { buildRelatedCountsIndex, enrichClients, type SalesClient } from './lib/salesClients';
@@ -259,22 +259,8 @@ const VIEW_KEYS: ViewKey[] = ['all', 'late', 'recent', 'today', 'week'];
  */
 const ROOMY_WIDTH = 1000;
 
-/** Whether the page itself, not the window, is narrower than the full table needs. */
-function useTightPage() {
-  const ref = useRef<HTMLDivElement>(null);
-  const [tight, setTight] = useState(false);
-  useLayoutEffect(() => {
-    const element = ref.current;
-    if (!element || typeof element.getBoundingClientRect !== 'function') return;
-    const measure = () => setTight(element.getBoundingClientRect().width < ROOMY_WIDTH);
-    measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-  return [ref, tight] as const;
-}
+/** Narrower than this (a tablet beside the side menu) even those four columns are cut off: the rows are cards. */
+const TABLE_WIDTH = 720;
 
 // --- Filters in the URL (F5) ----------------------------------------------------------
 
@@ -524,8 +510,11 @@ export default function MyClientsPage() {
   const isAr = language === 'ar';
   const t = TEXT[language];
   const narrow = useNarrowScreen();
-  const [pageRef, tightPage] = useTightPage();
-  const tight = tightPage && !narrow;
+  const [pageRef, squeezed] = useNarrowPage(ROOMY_WIDTH, TABLE_WIDTH);
+  const tight = squeezed === 1 && !narrow;
+  const slim = squeezed === 2 && !narrow;
+  /** Cards, as on a phone: a phone, or a page with no room for the table. */
+  const cards = narrow || slim;
 
   const { openWhatsApp } = useClientWhatsApp();
 
@@ -845,7 +834,7 @@ export default function MyClientsPage() {
 
   // K3: with few projects, each one is also a quick chip, kept in the same «المشاريع» condition as the sheet.
   // On a tight page the projects are chosen in «المزيد من التصفية» only, so the filters take two lines, not five.
-  const projectChips = !tight && names.companyProjects.length > 0 && names.companyProjects.length <= PROJECT_CHIP_LIMIT;
+  const projectChips = !tight && !slim && names.companyProjects.length > 0 && names.companyProjects.length <= PROJECT_CHIP_LIMIT;
   const projectCondition = filters.fields.projects;
   const chipProjects = projectChips && projectCondition.op === 'any' ? projectCondition.values : [];
   const quickFilters = [
@@ -960,7 +949,7 @@ export default function MyClientsPage() {
       key: 'call',
       label: t.callNumber(target.shown),
       // A phone card shows the number itself as the link (the table has its own phone column).
-      text: narrow ? <bdi dir="ltr">{target.shown}</bdi> : t.call,
+      text: cards ? <bdi dir="ltr">{target.shown}</bdi> : t.call,
       icon: <icons.phone />,
       href: target.href,
       next: channel === 'call',
@@ -1024,16 +1013,16 @@ export default function MyClientsPage() {
             ? <span className="flex flex-wrap items-center gap-1"><span>{row.name}</span><span className="whitespace-nowrap"><StatusChip tone={row.stage.tone}>{row.stage.label}</StatusChip></span></span>
             : <span>{row.name}</span>}
           {/* «آخر التعاملات» keeps its rows short: the code and the number share a line. */}
-          {(recent || tight) && !narrow ? (row.code || row.phone) && (
+          {(recent || tight) && !cards ? (row.code || row.phone) && (
             <span className="text-sm font-medium text-brand-earth">
               {row.code && <Num className="whitespace-nowrap">{row.code}</Num>}{row.code && row.phone && ' · '}
               {row.phone && <bdi dir="ltr" className="whitespace-nowrap text-brand-shade">{callTarget(row.phone)?.shown ?? formatPhone(row.phone)}</bdi>}
             </span>
-          ) : row.code && <Num className="text-sm font-medium text-brand-earth">{row.code}</Num>}
-          {!recent && !tight && !narrow && row.phone && <bdi dir="ltr" className="whitespace-nowrap text-sm font-medium">{callTarget(row.phone)?.shown ?? formatPhone(row.phone)}</bdi>}
+          ) : row.code && <Num className="self-start text-sm font-medium text-brand-earth">{row.code}</Num>}
+          {!recent && !tight && !cards && row.phone && <bdi dir="ltr" className="whitespace-nowrap text-sm font-medium">{callTarget(row.phone)?.shown ?? formatPhone(row.phone)}</bdi>}
           {/* UI-SI-05: a manager's computer table names the rep here rather than in its own column, so the actions fit. */}
-          {!narrow && showOwner && <span className="text-sm font-medium text-brand-earth">{t.columns.owner}: {row.owner}</span>}
-          {(tight || narrow) && row.wants && <span className="text-sm font-bold text-brand-shade" data-wants-to-buy="">{row.wants}</span>}
+          {!cards && showOwner && <span className="text-sm font-medium text-brand-earth">{t.columns.owner}: {row.owner}</span>}
+          {(tight || cards) && row.wants && <span className="text-sm font-bold text-brand-shade" data-wants-to-buy="">{row.wants}</span>}
           {tight && !row.wants && row.status && <span className="text-sm font-medium text-brand-earth" data-stage-status="">{t.columns.status}: {row.status}</span>}
         </span>
       ),
@@ -1050,13 +1039,13 @@ export default function MyClientsPage() {
       // as the stage bar does (P12), so the longest English name never widens the table past the side menu.
       render: (row: ClientRow) => (
         <span className="flex flex-col items-start gap-1">
-          {row.stage ? <span className="whitespace-nowrap"><StatusChip tone={row.stage.tone}>{!narrow && row.stage.step ? row.stage.step : row.stage.label}</StatusChip></span> : <span>—</span>}
+          {row.stage ? <span className="whitespace-nowrap"><StatusChip tone={row.stage.tone}>{!cards && row.stage.step ? row.stage.step : row.stage.label}</StatusChip></span> : <span>—</span>}
           {/* A lost client who still wants to buy: the reason says more than the status, so it takes the status's line. */}
-          {!narrow && row.wants && <span className="text-sm font-bold text-brand-shade" data-wants-to-buy="">{row.wants}</span>}
-          {!narrow && !recent && row.stage?.step && <span className="text-sm font-bold text-brand-shade">{row.stage.label}</span>}
+          {!cards && row.wants && <span className="text-sm font-bold text-brand-shade" data-wants-to-buy="">{row.wants}</span>}
+          {!cards && !recent && row.stage?.step && <span className="text-sm font-bold text-brand-shade">{row.stage.label}</span>}
           {/* UI-FS-02: labelled, so the status is never read as a second stage. */}
-          {!narrow && !row.wants && row.status && <span className="text-sm font-medium text-brand-earth" data-stage-status="">{recent && row.stage?.step && <><span className="font-bold text-brand-shade">{row.stage.label}</span> · </>}{t.columns.status}: {row.status}</span>}
-          {!narrow && recent && !row.status && row.stage?.step && <span className="text-sm font-bold text-brand-shade">{row.stage.label}</span>}
+          {!cards && !row.wants && row.status && <span className="text-sm font-medium text-brand-earth" data-stage-status="">{recent && row.stage?.step && <><span className="font-bold text-brand-shade">{row.stage.label}</span> · </>}{t.columns.status}: {row.status}</span>}
+          {!cards && recent && !row.status && row.stage?.step && <span className="text-sm font-bold text-brand-shade">{row.stage.label}</span>}
         </span>
       ),
     }]),
@@ -1088,7 +1077,7 @@ export default function MyClientsPage() {
     },
     // «آخر التعاملات» on a computer: the outcome stands in the budget's place, so the row keeps its width and the
     // actions stay in sight; the budget is in every other view, on the phone card and on the client's page.
-    ...(recent && !narrow ? [] : [{
+    ...(recent && !cards ? [] : [{
       key: 'budget',
       label: t.columns.budget,
       kind: 'money' as const,
@@ -1099,8 +1088,8 @@ export default function MyClientsPage() {
       },
     }]),
     // UI-7: the latest action is a card fact on a phone; the computer table leaves it out so the row fits 1300 px.
-    ...(narrow && !recent ? [{ key: 'latest', label: t.columns.latest, kind: 'text' as const, phone: showOwner ? false as const : 'fact' as const }] : []),
-    ...(narrow ? [{ key: 'status', label: t.columns.status, kind: 'text' as const, phone: false as const }] : []),
+    ...(cards && !recent ? [{ key: 'latest', label: t.columns.latest, kind: 'text' as const, phone: showOwner ? false as const : 'fact' as const }] : []),
+    ...(cards ? [{ key: 'status', label: t.columns.status, kind: 'text' as const, phone: false as const }] : []),
     // A tight page: the next step (or the call) as a button and the rest in one menu, so none is cut off (owner rule 11).
     // The menu is its icon alone, named for the client: a worded one leaves no room beside «WhatsApp» at 820.
     ...(tight ? [{
@@ -1122,7 +1111,7 @@ export default function MyClientsPage() {
         );
       },
     }] : []),
-    ...(showOwner && narrow ? [{ key: 'owner', label: t.columns.owner, kind: 'text' as const, phone: 'fact' as const, render: (row: ClientRow) => <span>{row.owner}</span> }] : []),
+    ...(showOwner && cards ? [{ key: 'owner', label: t.columns.owner, kind: 'text' as const, phone: 'fact' as const, render: (row: ClientRow) => <span>{row.owner}</span> }] : []),
   ];
 
   const status: ScreenStatus = !initialized ? 'loading'
@@ -1171,8 +1160,9 @@ export default function MyClientsPage() {
             moreFilters={moreFilters}
             resultCount={visible.length}
             onClearFilters={list.clear}
-            fitViews={tight}
-            totalShownElsewhere={tight}
+            fitViews={tight || slim}
+            stacked={slim}
+            totalShownElsewhere={tight || slim}
           />
           {!narrow && (
             <div className="flex flex-wrap items-center gap-4">
@@ -1209,6 +1199,7 @@ export default function MyClientsPage() {
           ) : (
             <DataList
               rows={rows}
+              cards={slim}
               columns={tableColumns}
               onOpen={(row) => navigate(`/model/clients/${row.id}`)}
               lateReason={recent ? undefined : (row) => row.late}

@@ -640,6 +640,50 @@ async function checkStatus(page, origin, width, height, lang, status) {
   return checkBasics(page, label, width, STATES[status]);
 }
 
+/**
+ * A tablet (820 px) beside the app's real side menu, open and closed: the client page and the clients list keep every
+ * button and word inside the page, nothing scrolls sideways, and the stage steps stay clear of the contact buttons.
+ */
+async function checkBesideMenu(page, origin, lang) {
+  const wide = [];
+  await page.setViewportSize({ width: 820, height: 1180 });
+  for (const menu of ['open', 'closed']) {
+    const query = `&menu=${menu}${lang === 'en' ? '&lang=en' : ''}`;
+    for (const [name, path, ready] of [
+      ['client', `/design-standard-clientpage-preview.html?client=late${query}`, '.standard-stage-bar__step'],
+      ['client who still wants to buy', `/design-standard-clientpage-preview.html?client=wants${query}`, '[data-wants-to-buy]'],
+      ['clients', `/design-standard-screens-preview.html?role=manager${query}`, '[data-standard-row]'],
+      ['recent clients', `/design-standard-screens-preview.html?role=manager&clients-view=recent${query}`, '[data-latest-outcome]'],
+    ]) {
+      await page.goto(origin + path);
+      await page.locator(ready).first().waitFor();
+      await page.evaluate(() => document.fonts.ready);
+      const faults = await page.evaluate(() => {
+        const main = document.querySelector('[data-preview-menu] main');
+        const box = main.getBoundingClientRect();
+        const seen = (element) => element.getClientRects().length > 0 && getComputedStyle(element).visibility !== 'hidden';
+        const found = [];
+        for (const element of main.querySelectorAll('button, a, input, .standard-stage-bar__step, .standard-status-chip')) {
+          const { left, right } = element.getBoundingClientRect();
+          if (seen(element) && (left < box.left - 1 || right > box.right + 1)) found.push(`outside the page: ${(element.getAttribute('aria-label') || element.textContent).trim().slice(0, 40)}`);
+        }
+        for (const element of main.querySelectorAll('*')) {
+          if (element.scrollWidth > element.clientWidth + 2 && /auto|scroll/.test(getComputedStyle(element).overflowX)) found.push(`scrolls sideways: ${element.className}`);
+        }
+        const contact = main.querySelector('.standard-contact-bar')?.getBoundingClientRect();
+        for (const step of contact ? main.querySelectorAll('.standard-stage-bar__step') : []) {
+          const s = step.getBoundingClientRect();
+          if (s.right > contact.left + 1 && s.left < contact.right - 1 && s.bottom > contact.top + 1 && s.top < contact.bottom - 1) found.push(`a stage step under the contact buttons: ${step.textContent}`);
+        }
+        return [...new Set(found)];
+      });
+      if (faults.length) wide.push(`${name}, menu ${menu}: ${faults.slice(0, 4).join('; ')}`);
+    }
+  }
+  if (wide.length) throw new Error(`clientpage-820-${lang} beside the side menu: ${wide.join(' | ')}`);
+  return 'beside the side menu, open and closed: the client page and the clients list, nothing cut, sideways or overlapping';
+}
+
 async function main() {
   const executablePath = browserExecutable();
   if (!executablePath) {
@@ -698,6 +742,7 @@ async function main() {
         for (const status of Object.keys(STATES)) console.log(`ok clientpage-${width}-${lang}-${status}: ${await checkStatus(page, server.origin, width, height, lang, status)}`);
       }
     }
+    for (const lang of ['ar', 'en']) console.log(`ok clientpage-820-${lang}: ${await checkBesideMenu(page, server.origin, lang)}`);
     if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);
     console.log('ok clientpage preview: no request to another origin, /api or /rest');
     console.log('Client page rendered checks passed.');

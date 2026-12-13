@@ -7,6 +7,7 @@ import { standardDirection, useStandardLanguage } from '@/components/ui/standard
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { installAccessPreviewRpc } from '@/lib/access/client';
 import { useAccessStore } from '@/lib/access/useAccess';
+import { PreviewMenuFrame } from './PreviewMenuFrame';
 import MyClientsPage from '@/pages/Sales/MyClientsPage';
 import { useAppStore } from '@/stores/appStore';
 import { buildClientsScreenFixture, type ScreenFixtureStatus, type ScreenRole } from './designStandardScreensFixture';
@@ -21,6 +22,7 @@ if (!import.meta.env.DEV) throw new Error('Design standard screens preview is de
  * The real Sales clients list (MyClientsPage) on sample data, for review without signing in.
  *   ?role=agent|manager                      who is looking (the manager sees «عملائي» and the sales rep filter)
  *   ?status=loading|empty|failed|no-access   the five states (S1–S4), set up through the store the page reads
+ *   ?menu=open|closed                        beside the app's side menu, open or closed
  *   ?lang=en                                 English
  * Nothing here reaches Supabase or any network: every request outside this page's own files is refused.
  */
@@ -108,7 +110,7 @@ function Preview() {
             ? `معاينة محلية · بيانات تجريبية · ${role === 'manager' ? 'مدير' : 'مستشار'} · لا اتصال بالشبكة`
             : `Local preview · sample data · ${role === 'manager' ? 'manager' : 'sales rep'} · no network`}
         </p>
-        <main className="design-screens__main">
+        <PreviewMenuFrame className="design-screens__main" workspace>
           <Routes>
             <Route path="/" element={<MyClientsPage />} />
             <Route path="/model/clients/new" element={<Destination kind="new" />} />
@@ -117,7 +119,7 @@ function Preview() {
             <Route path="/financing" element={<Destination kind="financing" />} />
             <Route path="*" element={<MyClientsPage />} />
           </Routes>
-        </main>
+        </PreviewMenuFrame>
       </div>
     </BrowserRouter>
   );

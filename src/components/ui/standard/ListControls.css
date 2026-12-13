@@ -259,6 +259,16 @@
   }
 }
 
+/* A page too narrow for both on one line (a tablet beside the side menu): the search, then full rows of filters. */
+.standard-list-controls--stacked > .standard-list-controls__bar {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.standard-list-controls--stacked > .standard-list-controls__bar > * {
+  flex: none;
+}
+
 /* Phone: «مسح الكل» at the start and the count at the end, on the line under the filter row. */
 .standard-list-controls__summary {
   display: flex;

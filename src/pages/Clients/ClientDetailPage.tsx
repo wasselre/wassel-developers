@@ -17,7 +17,7 @@ import { Num } from '@/components/ui/standard/Num';
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { PageTop } from '@/components/ui/standard/PageTop';
 import { RecordContactBar, type RecordContactBarProps } from '@/components/ui/standard/RecordContactBar';
-import { useNarrowScreen } from '@/components/ui/standard/responsive';
+import { useNarrowPage, useNarrowScreen } from '@/components/ui/standard/responsive';
 import { StageBar } from '@/components/ui/standard/StageBar';
 import { ScreenState, type ScreenStatus } from '@/components/ui/standard/States';
 import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
@@ -42,6 +42,8 @@ import LinkedRecordsTab from './components/tabs/LinkedRecordsTab';
 import { useReturnTarget } from '@/lib/navigation/useReturnTarget';
 
 type ClientTabKey = 'overview' | ProfileTabKey;
+/** Narrower than this (px), the page cannot hold the client and the side column: the five stage steps would run under it. */
+const SIDE_COLUMN_WIDTH = 640;
 /** The phone contact bar's height (Frame.css .standard-contact-bar--bar), kept clear for the undo bar. */
 // Kept here for its callers; the rule lives with the retire words (lib/retire.ts).
 export { cancelledOnRetire };
@@ -209,6 +211,9 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
   const direction = standardDirection(lang);
   const Back = backIcon(direction);
   const narrow = useNarrowScreen();
+  // A tablet's page beside the open side menu has no room for the side column: its contact buttons come above the tabs.
+  const [pageRef, squeezed] = useNarrowPage(SIDE_COLUMN_WIDTH);
+  const slim = squeezed > 0 && !narrow;
   const backTarget = useReturnTarget('clients');
   const { run } = useUndoableAction();
 
@@ -452,7 +457,7 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
           view={view}
           ctx={ctx}
           canEdit={canEdit}
-          showLatest={narrow}
+          showLatest={narrow || slim}
           phoneHref={phoneHref}
           onWhatsApp={whatsApp}
           onOpenFollowup={openNextFollowup}
@@ -468,7 +473,7 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
     { key: 'linked', label: t.linked, content: <LinkedRecordsTab key={`${client.id}-${section ?? 'records'}`} client={client} isAr={isAr} canEdit={canEdit} section={section} /> },
   ] : [];
 
-  const showSide = !narrow;
+  const showSide = !narrow && !slim;
   const bottomBar = contactBarAtBottom;
   // BW-FS-2/3: as its siblings, it needs edit on this client (visits follow clients.edit); a retired client is brought
   // back first, so the visit's follow-up never lands on a client hidden from every list.
@@ -478,7 +483,7 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
   );
 
   return (
-    <div className={`client-page${embedded ? ' client-page--embedded' : ''}${narrow ? ' client-page--phone' : ' client-page--computer'}`} dir={direction}>
+    <div ref={pageRef} className={`client-page${slim ? ' client-page--slim' : ''}${embedded ? ' client-page--embedded' : ''}${narrow ? ' client-page--phone' : ' client-page--computer'}`} dir={direction}>
       <div className="client-page__top-row">
         {/* On a phone the app's top bar carries back, named for where it goes (the shell's record-page bar, F3), so the
             page drops its own; an embedded page (opened over a chat) keeps it, as it closes the overlay. */}
@@ -511,7 +516,7 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
           >
             {ready && (
               <>
-                {narrow && embedded && <>{notice && <p className="client-page__notice client-page__notice--pinned" role="status">{notice}</p>}<RecordContactBar {...contact} placement="column" /></>}
+                {((narrow && embedded) || slim) && <>{notice && <p className="client-page__notice client-page__notice--pinned" role="status">{notice}</p>}<RecordContactBar {...contact} placement="column" /></>}
                 <div ref={tabsRef} className="client-page__tabs">
                   <Tabs label={t.tabs} items={tabs} selectedKey={activeTab} onChange={(key) => { setActiveTab(key as ClientTabKey); setSection(undefined); }} />
                 </div>

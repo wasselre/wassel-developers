@@ -224,6 +224,13 @@ describe('ListControls', () => {
   const rowLabels = () => renderer!.root.findAll((node) => node.type === 'button' && String(node.props.className).includes('standard-list-controls__view')).map((node) => node.findAllByType('span')[0]!.props.children);
   const fiveViews = ['a', 'b', 'c', 'd', 'e'].map((key, index) => ({ key, label: `view-${key}`, count: index }));
 
+  it('puts the filters under the search, at any window width, only when the page asks (stacked)', () => {
+    vi.stubGlobal('window', { matchMedia: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
+    const root = (stacked?: boolean) => { act(() => { renderer = create(<ListControls {...props} stacked={stacked} views={fiveViews} activeView="a" />, { createNodeMock: foldingRow({ wraps: 0 }) }); }); return String(renderer!.root.findAllByType('div')[0]!.props.className); };
+    expect(root()).toBe('standard-list-controls');
+    expect(root(true)).toBe('standard-list-controls standard-list-controls--stacked');
+  });
+
   it('keeps every view in a wrapping computer row unless the page asks to fold them (fitViews, coordinator 8 Dec 2026)', () => {
     vi.stubGlobal('window', { matchMedia: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
     const layout = { wraps: 99 };

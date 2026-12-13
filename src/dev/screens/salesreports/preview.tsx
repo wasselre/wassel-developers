@@ -11,6 +11,7 @@ import { KeyMarketing, KeySales, KeyService } from '@/pages/Sales/dashboards/Key
 import { recordingDashboardsApi } from './dashboardsFixture';
 import { SalesReportPanel } from '@/pages/Sales/salesReports/SalesReports';
 import type { SalesData } from '@/pages/Sales/salesReports/metrics';
+import { PreviewMenuFrame } from '@/dev/PreviewMenuFrame';
 import { useAppStore } from '@/stores/appStore';
 import { ME, buildCollectionsFixture, sampleClientsStore, sampleSalesData, previewAccess, type CollectionsRole, type CollectionsStatus, type ReminderCase } from './fixture';
 import '@/index.css';
@@ -90,9 +91,8 @@ function Preview() {
   const isAr = language === 'ar';
   return <div className="salesreports-preview" dir={isAr ? 'rtl' : 'ltr'}>
     <p className="salesreports-preview__note">{isAr ? 'معاينة على بيانات تجريبية · لا اتصال بالخادم' : 'Preview on sample data · no server'}</p>
-    <main className="salesreports-preview__main"><div className="app-sales app-sales-workspace" dir={isAr ? 'rtl' : 'ltr'}>
+    <BrowserRouter><PreviewMenuFrame className="salesreports-preview__main"><div className="app-sales app-sales-workspace" dir={isAr ? 'rtl' : 'ltr'}>
       <CollectionsApiContext.Provider value={api}>
-        <BrowserRouter>
           <Routes>
             <Route path="*" element={screen === 'log-request'
               ? <LogRequestFlow onClose={() => calls.push({ name: 'close', args: [] })} />
@@ -100,9 +100,8 @@ function Preview() {
                 : screen === 'dashboards' ? <DashboardTabs api={dashApi} slots={slots} />
                 : <CollectionsPage />} />
           </Routes>
-        </BrowserRouter>
       </CollectionsApiContext.Provider>
-    </div></main>
+    </div></PreviewMenuFrame></BrowserRouter>
   </div>;
 }
 

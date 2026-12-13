@@ -12,6 +12,7 @@ import { useAccessStore } from '@/lib/access/useAccess';
 import ClientDetailPage from '@/pages/Clients/ClientDetailPage';
 import ClientDetailModal from '@/pages/Followups/components/ClientDetailModal';
 import { installCoveragePreview } from '@/pages/Followups/components/QuickFollowupModal';
+import { PreviewMenuFrame } from '@/dev/PreviewMenuFrame';
 import { useAppStore } from '@/stores/appStore';
 import type { AppRecord } from '@/types';
 import {
@@ -44,6 +45,7 @@ if (!import.meta.env.DEV) throw new Error('The client page preview is developmen
  *   ?save=fail                               every save is refused, to show the failure messages
  *   ?host=modal                              the page inside the follow-up's «عرض العميل» pop-up (the old Modal),
  *                                            so a standard pop-up opens above an old one (wave rule 9, D2-UI-1)
+ *   ?menu=open|closed                        beside the app's side menu, open or closed
  *   ?lang=en                                 English
  * Nothing here reaches Supabase or any network: every request outside this page's own files is refused.
  */
@@ -196,13 +198,13 @@ function Preview() {
         <p className="client-preview__note">
           {lang === 'ar' ? 'معاينة محلية · بيانات تجريبية · لا اتصال بالشبكة' : 'Local preview · sample data · no network'}
         </p>
-        <main className="client-preview__main">
+        <PreviewMenuFrame className="client-preview__main">
           {params.get('host') === 'modal' ? <ModalHost /> : <Routes>
             <Route path="/model/clients/:recordId" element={<ClientDetailPage />} />
             <Route path="/" element={<Navigate to={`/model/clients/${startClient}${window.location.search}`} replace />} />
             <Route path="*" element={<Destination />} />
           </Routes>}
-        </main>
+        </PreviewMenuFrame>
       </div>
       <ToastContainer />
     </BrowserRouter>

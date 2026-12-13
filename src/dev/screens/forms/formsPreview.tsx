@@ -10,6 +10,7 @@ import { useAccessStore } from '@/lib/access/useAccess';
 import QuickFollowupModal, { installCoveragePreview, type CoverageWindow, type LoadCoverage } from '@/pages/Followups/components/QuickFollowupModal';
 import QuickVisitModal from '@/pages/Followups/components/QuickVisitModal';
 import ManualClientPage from '@/pages/Sales/ManualClientPage';
+import { PreviewMenuFrame } from '@/dev/PreviewMenuFrame';
 import { useAppStore } from '@/stores/appStore';
 import type { AppRecord } from '@/types';
 import { buildFormsFixture, type FormsFixtureStatus } from './formsFixture';
@@ -221,7 +222,7 @@ function Preview() {
         <p className="design-screens__note">
           {lang === 'ar' ? 'معاينة محلية · بيانات تجريبية · مستشار · لا اتصال بالشبكة' : 'Local preview · sample data · sales rep · no network'}
         </p>
-        <main className="design-screens__main">
+        <PreviewMenuFrame className="design-screens__main">
           {screen === 'followup' ? <><FollowupHost /><Toasts /></> : screen === 'visit' ? <><VisitHost /><Toasts /></> : (
             <>
               {/* The app's side menu is a router link outside the page, as Sidebar.tsx draws it. */}
@@ -241,7 +242,7 @@ function Preview() {
               <Toasts />
             </>
           )}
-        </main>
+        </PreviewMenuFrame>
       </div>
     </BrowserRouter>
   );

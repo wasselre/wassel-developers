@@ -32,6 +32,14 @@ afterEach(() => {
 });
 
 describe('DataList', () => {
+  it('draws the phone cards in a wide window when the page itself is too narrow for the table (cards)', () => {
+    expect(renderToStaticMarkup(<DataList rows={rows} columns={columns} />)).toContain('<table');
+    const html = renderToStaticMarkup(<DataList rows={rows} columns={columns} cards rowActions={() => [{ key: 'call', label: 'اتصال', onClick: opens }]} />);
+    expect(html).not.toContain('<table');
+    expect(html.match(/<article/g)).toHaveLength(2);
+    expect(html.match(/standard-data-list__card-actions/g)).toHaveLength(2);
+  });
+
   it('keeps comparison inactive with its reason until two rows are selected', () => {
     const compare = vi.fn();
     const action = { key: 'compare', label: 'Compare', onClick: compare, disabledReason: (picked: DataRow[]) => picked.length < 2 ? 'Select at least two units.' : undefined };

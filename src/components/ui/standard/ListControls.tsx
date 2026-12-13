@@ -77,6 +77,8 @@ export interface ListControlsProps {
   searchPlaceholder?: string;
   /** P6.1: how many views a phone shows before "المزيد" opens the rest in a sheet (default 3). */
   phoneViews?: number;
+  /** The search, then the filters in full rows under it, at any window width: for a page too narrow to share the line. */
+  stacked?: boolean;
   /**
    * UI-P13M-7: on a computer, fold views into «المزيد» when that keeps the filter row on one line, always keeping the
    * chosen view and the home view in the row. Off by default: a list's views are its small visible switch (P13,
@@ -309,6 +311,7 @@ export function ListControls({
   searchPlaceholder,
   phoneViews = 3,
   fitViews = false,
+  stacked = false,
   defaultView,
 }: ListControlsProps) {
   const language = useStandardLanguage();
@@ -438,7 +441,7 @@ export function ListControls({
   );
 
   return (
-    <div className="standard-list-controls" dir={direction}>
+    <div className={`standard-list-controls${stacked ? ' standard-list-controls--stacked' : ''}`} dir={direction}>
       {/* P13.S5.6: on a computer the search, the filter row and the count are one row (__bar); on a phone they stack. */}
       <div className="standard-list-controls__bar">
         <div className={`standard-list-controls__search${searching ? ' standard-list-controls__search--filled' : ''}`}>

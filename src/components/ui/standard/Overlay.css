@@ -17,7 +17,17 @@
   padding: 0;
   border: 0;
   background: var(--standard-shade-40);
+  -webkit-backdrop-filter: blur(var(--standard-window-blur));
+  backdrop-filter: blur(var(--standard-window-blur));
   cursor: pointer;
+}
+
+/* One blur at a time: with a window over a window only the top one blurs, all that is behind it; and a window that fills
+   the phone has nothing to show behind it. */
+.standard-overlay:has(~ .standard-overlay:not([data-suspended])) > .standard-overlay__backdrop,
+.standard-overlay:has(> .standard-overlay__surface--full-screen) > .standard-overlay__backdrop {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 .standard-overlay__surface {

@@ -45,6 +45,8 @@
   --standard-tap-computer: 40px;
   --standard-shadow: 0 8px 24px rgba(48, 40, 32, 0.12);
   --standard-shade-40: rgba(48, 40, 32, 0.40);
+  /* The page behind an open window (Saad, 13 Dec 2026): a light blur under the same dim. One value for every window. */
+  --standard-window-blur: 6px;
 }
 
 .standard-visually-hidden {
@@ -57,4 +59,9 @@
   clip-path: inset(50%);
   white-space: nowrap;
   border: 0;
+}
+
+/* Asked for less movement or transparency: the dim alone, as before. */
+@media (prefers-reduced-motion: reduce), (prefers-reduced-transparency: reduce) {
+  :root { --standard-window-blur: 0px; }
 }

@@ -121,7 +121,7 @@ Recorded owner decision, 6 December 2026 (Property Management study of Osool, ow
 | P3.2 | Only an action that cannot be undone asks first, and the question states what will be lost. |
 | P3.3 | Deleting something important (a file, a record with history) asks the person to type its name before the red button works. |
 | P3.4 | Never use the browser's grey boxes (`confirm`, `alert`, `prompt`). |
-| P3.5 | On a phone a question or short task opens as a bottom sheet; on a computer as a centred card over a dimmed page. |
+| P3.5 | On a phone a question or short task opens as a bottom sheet; on a computer as a centred card over a dimmed, lightly blurred page (Saad, 13 Dec 2026: windows stand in the middle, with round corners and a blurred page behind, not at the side). The blur is the token `--standard-window-blur`; it is off when a person asks for less motion or transparency, and only the top window blurs. |
 | P3.6 | A pop-up has a title, at most one main button, a way to close (button and tapping outside), and does not open a second pop-up on top. |
 | P3.7 | A task that needs more than 6 boxes or its own history is a page, not a pop-up; creating a record is one task screen (`TaskPage`) with sections and a progress bar, and editing an existing record opens its section in place on the record's own page, never a separate edit page. |
 

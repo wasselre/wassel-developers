@@ -262,7 +262,8 @@ async function checkManyPaidCampaigns(page, origin, width, lang) {
 async function checkContentDates(page, origin, width, lang) {
   const label = `marketing-content-dates-${width}-${lang}`;
   await open(page, origin, width, lang, '', '/m/content');
-  const cell = page.locator('table td span', { hasText: lang === 'ar' ? 'نوفمبر' : 'November' }).first();
+  // A phone draws the requests as cards, each with its due date in its own words.
+  const cell = page.locator(width < 768 ? '.rq-due' : 'table td span', { hasText: lang === 'ar' ? 'نوفمبر' : 'November' }).first();
   await cell.waitFor({ state: 'visible' });
   const value = (await cell.textContent()).trim();
   const expected = lang === 'ar' ? /^الأحد 1 نوفمبر( 2026)?$/ : /^Sunday 1 November( 2026)?$/;

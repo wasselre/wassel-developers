@@ -238,6 +238,8 @@
 @media (min-width: 768px) {
   .standard-list-controls__bar {
     flex-direction: row;
+    /* In a narrow column the filters go under the search, instead of standing one above the other past the card's edge. */
+    flex-wrap: wrap;
     align-items: flex-start;
   }
 
@@ -247,7 +249,7 @@
   }
 
   .standard-list-controls__bar > .standard-list-controls__filters-mask {
-    flex: 1 1 0;
+    flex: 1 1 240px;
   }
 
   .standard-list-controls__bar > .standard-list-controls__count-line {

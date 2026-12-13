@@ -217,10 +217,10 @@ export function NewContent({
               )}
               <div className="rq-fields full">
                 <Field label={s.text("الموجز", "Brief")}>
-                  <textarea rows={3} value={brief} onChange={(e) => setBrief(e.target.value)} />
+                  <textarea dir="auto" rows={3} value={brief} onChange={(e) => setBrief(e.target.value)} />
                 </Field>
                 <Field label={s.text("الرسالة المقصودة", "Intended message")}>
-                  <textarea rows={3} value={message} onChange={(e) => setMessage(e.target.value)} />
+                  <textarea dir="auto" rows={3} value={message} onChange={(e) => setMessage(e.target.value)} />
                 </Field>
               </div>
             </div>

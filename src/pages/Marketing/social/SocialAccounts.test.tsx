@@ -85,7 +85,27 @@ describe('Social › Accounts lists every platform the app posts to (B1)', () =>
     const marked = tree.root.findAll((n) => n.type === 'div' && n.props.className === 'platform-card__account');
     expect(marked.map(textOf)).toEqual(['@brand']);
     const plain = tree.root.findAll((n) => n.type === 'div' && n.props.className === 'platform-card__line');
-    expect(plain.map(textOf)).toEqual(['@Brand Page']);
+    expect(plain.map(textOf)).toEqual(['Brand Page']);
+  });
+
+  it('says plainly that a name is not read yet, with no @, no number and no highlight, in both languages', async () => {
+    for (const ar of [false, true]) {
+      const tree = await render(ar, [route({ platform: 'instagram', route: 'in_house', handle: 'Instagram business account 17800000000000000' }), route({ platform: 'facebook', route: 'in_house', handle: 'Brand Page' })]);
+      const all = textOf(tree.root);
+      expect(all).toContain(ar ? 'لم يُقرأ اسم الحساب بعد' : 'Name not read yet');
+      expect(all).not.toMatch(/17800000000000000|@Instagram|@Brand/);
+      expect(tree.root.findAll((n) => n.type === 'div' && n.props.className === 'platform-card__account').map(textOf)).toEqual(['Brand Page']);
+    }
+  });
+
+  it('does not say the company is not set up while a platform posts by another route', async () => {
+    const unset = async (): Promise<ChannelsView> => ({ activated: true, team: 'not_configured', channels: [] });
+    const posts = await render(false, [route({ platform: 'instagram', route: 'in_house', handle: 'brand' }), route({ platform: 'x', reason: 'in_house_blocked' })], unset);
+    expect(notices(posts)).toHaveLength(0);
+    expect(textOf(posts.root)).toContain('Posts through Wassel');
+    // With no route anywhere it is still said, once.
+    const none = await render(false, [route({ platform: 'instagram', reason: 'connect_account' })], unset);
+    expect(notices(none).map(textOf)).toEqual([expect.stringContaining('not set up for your company yet')]);
   });
 
   it('says once that publishing is off, and the cards keep only their badge for it (WF-4)', async () => {

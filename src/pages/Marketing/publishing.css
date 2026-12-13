@@ -65,6 +65,8 @@
 .publish-details__facts .app-notice { margin: 0; }
 .publish-details__facts .app-toolbar { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); }
 .publish-details__head { display: flex; align-items: start; justify-content: space-between; gap: var(--standard-space-12); }
+/* The title wraps; the status beside it is always read whole. */
+.publish-details__head > :last-child { flex: 0 0 auto; max-width: none; }
 .publish-details__head h3 { min-width: 0; margin: 0; font-size: var(--standard-text-20); font-weight: var(--standard-weight-bold); overflow-wrap: anywhere; }
 .publish-details__links { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); }
 

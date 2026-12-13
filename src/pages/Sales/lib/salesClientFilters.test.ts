@@ -221,6 +221,9 @@ describe('loss reason', () => {
     for (const lostReason of ['bought_elsewhere', 'other', 'not_serious', 'invalid_number', 'duplicate', 'a_company_reason', null]) expect(found([WANTS_TO_BUY], { ...LOST, lostReason }), String(lostReason)).toBe(false);
     expect(found([WANTS_TO_BUY], { ...LOST, lostReason: 'price', isRetired: true })).toBe(false);
     expect(found([WANTS_TO_BUY], { stage: 'مهتم', isRetired: false, lostReason: 'price' })).toBe(false);
+    // An old client still «غير مؤهل» (before the separate step) is found by the reason, not by the group.
+    expect(found([WANTS_TO_BUY], { stage: 'غير مؤهل', isRetired: false, lostReason: 'price' })).toBe(false);
+    expect(found(['price'], { stage: 'غير مؤهل', isRetired: false, lostReason: 'price' })).toBe(true);
   });
 
   it('a single reason is its own choice, a company\'s own included', () => {

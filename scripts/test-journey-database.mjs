@@ -845,7 +845,7 @@ await test('the later migrations end exactly at config/sales-catalog.json, and n
 });
 
 // ---------------------------------------------------------------- 20261213200000: not interested is Lost, by reason
-// The whole migration on clients recorded under the old rule, with the change history and the triggers
+// The whole migration, and its separate step for clients recorded under the old rule, with the change history and the triggers
 // that cancel a closed client's tasks and copy the loss reason to the client, all taken from their migrations.
 const fn = (suffix, name) => file(suffix).match(new RegExp(`CREATE (?:OR REPLACE )?FUNCTION public\\.${name}\\([\\s\\S]*?AS (\\$\\w*\\$)[\\s\\S]*?\\1;?`))[0].replace(/;?$/, ';');
 await db.exec('SET check_function_bodies = off');
@@ -871,7 +871,11 @@ const refused = async (reason, type = 'appointment_booking_call', outcome = 'not
   return c;
 };
 
-await test('before 20261213200000 every reason gives Not qualified; the migration moves the real ones to Lost and touches nothing else', async () => {
+const fix = async (apply) => scalar(`select app_private.not_interested_lost_fix(${apply === undefined ? '' : apply})`);
+const supersede = () => scalar(`select tgenabled from pg_trigger where tgname='records_supersede_followups'`);
+const everything = async () => q('select id, data from records order by id');
+
+await test('20261213200000 moves no client by itself; the separate step counts, then moves exactly the right ones, once', async () => {
   const old = {};
   for (const reason of Object.keys(REASONS)) old[reason] = await refused(reason);
   for (const c of Object.values(old)) assert.equal((await data(c)).client_stage, 'غير مؤهل');
@@ -882,34 +886,37 @@ await test('before 20261213200000 every reason gives Not qualified; the migratio
   const open = await task(again, 'appointment_booking_call', future(3), crypto.randomUUID());
   // As in production, where each task change refreshes its client's next action (records_followups_after_write).
   await q('update records set data=data where model_id=$1', [await model('clients')]);
-  const snapshot = async () => (await q(`select r.id, r.data from records r order by r.id`));
-  const before = await snapshot();
-  const jobs = await scalar('select count(*)::int from app_next_action_events');
+  const before = await everything();
+
+  await load('_not_interested_lost.sql');
+  assert.deepEqual(await everything(), before, 'the migration alone changes no record');
+
+  const right = [...Object.keys(REASONS).filter((r) => REASONS[r] === 'خاسر').map((r) => old[r]), again].sort();
+  assert.deepEqual(await fix(), { count: right.length, moved: 0, clients: right });
+  assert.deepEqual(await fix(false), { count: right.length, moved: 0, clients: right });
+  assert.deepEqual(await everything(), before, 'counting changes nothing');
 
   // A failure in the middle (here: the history cannot be written) undoes everything, the paused trigger included.
   await db.exec('ALTER TABLE records DISABLE TRIGGER zz_alk_record_history');
-  await assert.rejects(db.exec(file('_not_interested_lost.sql')), /clients moved but 0 in the change history/);
-  await db.exec('ROLLBACK; ALTER TABLE records ENABLE TRIGGER zz_alk_record_history');
-  assert.deepEqual(await snapshot(), before, 'nothing moved');
-  assert.equal(await scalar(`select tgenabled from pg_trigger where tgname='records_supersede_followups'`), 'O', 'the trigger is on again');
-  assert.deepEqual(await scalar('select catalog from app_sales_policy'), SEED);
-  assert.equal(await scalar(`select to_regprocedure('app_private.client_wants_to_buy(jsonb)') is null`), true);
+  await assert.rejects(fix(true), new RegExp(`${right.length} clients to move, ${right.length} moved, 0 in the change history`));
+  await db.exec('ALTER TABLE records ENABLE TRIGGER zz_alk_record_history');
+  assert.deepEqual(await everything(), before, 'nothing moved');
+  assert.equal(await supersede(), 'O', 'the trigger is on again');
 
-  await load('_not_interested_lost.sql');
-
-  const moved = new Set([...Object.keys(REASONS).filter((r) => REASONS[r] === 'خاسر').map((r) => old[r]), again]);
-  const after = new Map((await snapshot()).map((r) => [r.id, r.data]));
+  assert.deepEqual(await fix(true), { count: right.length, moved: right.length, clients: right });
+  const after = new Map((await everything()).map((r) => [r.id, r.data]));
   for (const { id, data: was } of before) {
-    assert.deepEqual(after.get(id), moved.has(id) ? { ...was, client_stage: 'خاسر' } : was, 'only the stage of the moved clients changed');
+    assert.deepEqual(after.get(id), right.includes(id) ? { ...was, client_stage: 'خاسر' } : was, 'only the stage of the moved clients changed');
   }
   assert.equal((await data(wrong)).client_stage, 'غير مؤهل');
   assert.equal((await data(open)).followup_status, 'open', 'an open task is not cancelled');
-  assert.equal(await scalar('select count(*)::int from app_next_action_events'), jobs);
-  const log = await q(`select record_id, actor_user_id, before->>'client_stage' b, after->>'client_stage' a from app_record_history where 'client_stage' = any(changed) and op='update' and after->>'client_stage'='خاسر'`);
-  assert.deepEqual(new Set(log.map((r) => r.record_id)), moved);
+  const log = await q(`select record_id, actor_user_id, before->>'client_stage' b from app_record_history where 'client_stage' = any(changed) and op='update' and after->>'client_stage'='خاسر'`);
+  assert.deepEqual(log.map((r) => r.record_id).sort(), right);
   assert.ok(log.every((r) => r.b === 'غير مؤهل' && r.actor_user_id === null), 'logged as the system, with the stage before');
+  assert.deepEqual(await fix(true), { count: 0, moved: 0, clients: [] }, 'a second run moves nobody');
+
   // The trigger that cancels tasks works again: a client closed today loses the open task.
-  assert.equal(await scalar(`select tgenabled from pg_trigger where tgname='records_supersede_followups'`), 'O');
+  assert.equal(await supersede(), 'O');
   const closing = await client({ client_owner: U.yusuf });
   const t = await task(closing, 'whatsapp_follow_up', future(2), crypto.randomUUID());
   await q(`update records set data=data||'{"client_stage":"خاسر"}'::jsonb where id=$1`, [closing]);
@@ -918,10 +925,23 @@ await test('before 20261213200000 every reason gives Not qualified; the migratio
   const late = await refused('not_serious');
   await q(`update records set data=data||'{"lost_reason":"price"}'::jsonb where data->>'client_id'=$1 and data->>'call_result'='not_interested'`, [late]);
   await db.exec('ALTER TABLE records DISABLE TRIGGER records_supersede_followups');
-  await db.exec(file('_not_interested_lost.sql').match(/DO \$clients\$[\s\S]*?END \$clients\$;/)[0]);
-  assert.equal((await data(late)).client_stage, 'خاسر');
-  assert.equal(await scalar(`select tgenabled from pg_trigger where tgname='records_supersede_followups'`), 'D');
+  assert.deepEqual(await fix(true), { count: 1, moved: 1, clients: [late] });
+  assert.equal(await supersede(), 'D');
   await db.exec('ALTER TABLE records ENABLE TRIGGER records_supersede_followups');
+});
+
+await test('only a maintainer runs the step: no signed-in person, not even the owner, and not the service role', async () => {
+  for (const who of [U.owner, U.manager, U.yusuf]) {
+    await as(who);
+    await assert.rejects(fix(), /permission denied/);
+    await assert.rejects(fix(true), /permission denied/);
+  }
+  await db.exec('RESET ROLE; SET ROLE service_role');
+  await assert.rejects(fix(true), /permission denied/);
+  await db.exec('RESET ROLE; SET ROLE anon');
+  await assert.rejects(fix(true), /permission denied/);
+  await reset();
+  assert.match(await scalar(`select proconfig::text from pg_proc where proname='not_interested_lost_fix'`), /lock_timeout=5s/);
 });
 
 await test('the project-interest job keeps reading lost clients who still want to buy, and no other lost client', async () => {

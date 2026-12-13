@@ -14,8 +14,11 @@
 --    in src/lib/salesProcess/lostReasons.ts; lostReasons.test.ts keeps the two lists equal.
 --    The job that notes which projects a client asks about (client_interest_detect_links) skips Lost clients but not
 --    Not qualified ones; it keeps including these buyers.
--- 4. Clients already in «غير مؤهل» from «غير مهتم» with a real reason move to «خاسر». Only the stage changes: status,
---    reason, date and open tasks stay. Each move is in the client's change history (app_record_history).
+-- 4. This file moves no client: a migration carries no change to business rows. It creates
+--    app_private.not_interested_lost_fix(p_apply), which a maintainer runs once per company after the release. Alone it
+--    counts the clients the old rule put in «غير مؤهل» although their reason was real; with p_apply it moves them to
+--    «خاسر». Only the stage changes: status, reason, date and open tasks stay, and each move is in the client's change
+--    history (app_record_history). Until it runs, those clients still read «غير مؤهل».
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL check_function_bodies = off;
@@ -99,13 +102,17 @@ SELECT pg_temp.fn_patch('public.client_interest_detect_links(integer)',
   $p$AND COALESCE(cl.data->>'client_stage', '') NOT IN ('خاسر', 'مغلق ناجح', 'يريد إيجار')$p$,
   $p$AND (COALESCE(cl.data->>'client_stage', '') NOT IN ('خاسر', 'مغلق ناجح', 'يريد إيجار') OR app_private.client_wants_to_buy(cl.data))$p$);
 
--- 4. Clients already recorded under the old rule.
-DO $clients$
-DECLARE moving uuid[]; moved int; logged int; clients uuid := (SELECT id FROM public.models WHERE name = 'clients');
+-- 4. Clients already recorded under the old rule: count them, or move them all or none. Run by hand, never from here.
+--      SELECT app_private.not_interested_lost_fix();      -- {"count": n, "moved": 0, "clients": [ids]}
+--      SELECT app_private.not_interested_lost_fix(true);  -- {"count": n, "moved": n, "clients": [ids]}
+CREATE OR REPLACE FUNCTION app_private.not_interested_lost_fix(p_apply boolean DEFAULT false) RETURNS jsonb
+LANGUAGE plpgsql SET search_path = pg_catalog, public, app_private, pg_temp SET lock_timeout = '5s' AS $$
+DECLARE moving uuid[]; moved int := 0; logged int; clients uuid := (SELECT id FROM public.models WHERE name = 'clients');
   cancels boolean := EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.records'::regclass AND tgname = 'records_supersede_followups' AND tgenabled <> 'D');
 BEGIN
+  IF p_apply THEN PERFORM pg_advisory_xact_lock(hashtextextended('app-sales-transaction', 0)); END IF;
   -- The result that set the stage: the client's latest task with a loss reason. A wrong number or a duplicate stays.
-  SELECT coalesce(array_agg(c.id), '{}') INTO moving FROM public.records c
+  SELECT coalesce(array_agg(c.id ORDER BY c.id), '{}') INTO moving FROM public.records c
    CROSS JOIN LATERAL (
      SELECT f.data FROM public.records f JOIN public.models m ON m.id = f.model_id AND m.name = 'followups'
       WHERE app_private.sales_id(f.data->'client_id') = c.id::text AND f.data->>'followup_status' = 'completed' AND nullif(f.data->>'lost_reason', '') IS NOT NULL
@@ -113,20 +120,23 @@ BEGIN
    WHERE c.model_id = clients AND c.data->>'client_stage' = 'غير مؤهل'
      AND last.data->>'call_result' = 'not_interested'
      AND last.data->>'lost_reason' NOT IN ('not_serious', 'invalid_number', 'duplicate');
-  IF cardinality(moving) = 0 THEN RAISE NOTICE 'Not interested: no client to move'; RETURN; END IF;
-  -- Where records_supersede_followups is on, moving to a closed stage cancels the client's open tasks; it can also start workflows. Nothing happened to these
-  -- clients today, so neither may run: only the stage is put right.
-  IF cancels THEN ALTER TABLE public.records DISABLE TRIGGER records_supersede_followups; END IF;
-  PERFORM set_config('wassell.system_write', 'not_interested_lost', true);
-  UPDATE public.records SET data = data || '{"client_stage":"خاسر"}'::jsonb WHERE id = ANY (moving);
-  GET DIAGNOSTICS moved = ROW_COUNT;
-  PERFORM set_config('wassell.system_write', '', true);
-  IF cancels THEN ALTER TABLE public.records ENABLE TRIGGER records_supersede_followups; END IF;
-  -- The history never stops a save, so check here that every move was written down.
-  SELECT count(DISTINCT h.record_id) INTO logged FROM public.app_record_history h
-   WHERE h.record_id = ANY (moving) AND h.at >= now() AND 'client_stage' = ANY (h.changed) AND h.after->>'client_stage' = 'خاسر';
-  IF logged <> moved THEN RAISE EXCEPTION 'Not interested: % clients moved but % in the change history', moved, logged; END IF;
-  RAISE NOTICE 'Not interested: % clients moved from Not qualified to Lost', moved;
-END $clients$;
+  IF p_apply AND cardinality(moving) > 0 THEN
+    -- Where records_supersede_followups is on, moving to a closed stage cancels the client's open tasks; it can also
+    -- start workflows. Nothing happened to these clients today, so neither may run: only the stage is put right.
+    IF cancels THEN ALTER TABLE public.records DISABLE TRIGGER records_supersede_followups; END IF;
+    PERFORM set_config('wassell.system_write', 'not_interested_lost', true);
+    UPDATE public.records SET data = data || '{"client_stage":"خاسر"}'::jsonb WHERE id = ANY (moving);
+    GET DIAGNOSTICS moved = ROW_COUNT;
+    PERFORM set_config('wassell.system_write', '', true);
+    IF cancels THEN ALTER TABLE public.records ENABLE TRIGGER records_supersede_followups; END IF;
+    -- The history never stops a save, so check here that every move was written down.
+    SELECT count(DISTINCT h.record_id) INTO logged FROM public.app_record_history h
+     WHERE h.record_id = ANY (moving) AND h.at >= now() AND 'client_stage' = ANY (h.changed) AND h.after->>'client_stage' = 'خاسر';
+    IF logged <> moved OR moved <> cardinality(moving) THEN
+      RAISE EXCEPTION 'Not interested: % clients to move, % moved, % in the change history', cardinality(moving), moved, logged; END IF;
+  END IF;
+  RETURN jsonb_build_object('count', cardinality(moving), 'moved', moved, 'clients', to_jsonb(moving));
+END $$;
+REVOKE ALL ON FUNCTION app_private.not_interested_lost_fix(boolean) FROM PUBLIC, anon, authenticated, service_role;
 
 COMMIT;

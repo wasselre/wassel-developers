@@ -87,8 +87,8 @@ export function BrochuresPage() {
   const offText = s.text('مصمم البروشورات غير مفعّل لهذه الشركة بعد.', 'The brochure designer is not switched on for this company yet.');
   const blockedText = notOffered ? s.text(NOT_IN_PLAN.ar, NOT_IN_PLAN.en) : off ? offText : undefined;
   const noContactText = o && !o.has_contact
-    ? s.text('أضف هاتف الشركة أو بريدها أو عنوانها في «ملف الشركة» أولًا؛ فالغلاف الأخير للبروشور يطبعها، ولا يُرسل بروشور بدونها.',
-      "Add the company's phone, email or address in the Company profile first: a brochure's back cover prints them, and none is sent without them.")
+    ? s.text('أضف هاتف الشركة أو بريدها أو عنوانها في «ملف الشركة» أولًا.',
+      "Add the company's phone, email or address in the Company profile first.")
     : undefined;
   // Both lists are read before either shows, so the cards never jump and one brochure's pages are asked for, not two.
   const loading = !offRefused && ((canMake && !o && !overview.error) || (canRelease && !waiting.data && !waiting.error) || (!canMake && canRelease && !status.data && !status.error));

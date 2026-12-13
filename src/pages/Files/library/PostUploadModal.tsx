@@ -523,7 +523,7 @@ export default function PostUploadModal({ files, types, onDismiss, onApplied }: 
                   {/* #4 preview */}
                   <button type="button" onClick={() => setPreview(f)}
                     aria-label={t('files.actions.preview')}
-                    className="shrink-0 min-w-(--standard-tap-phone) min-h-(--standard-tap-phone) md:min-w-(--standard-tap-computer) md:min-h-(--standard-tap-computer) p-1 rounded-md overflow-hidden flex items-center justify-center">
+                    className="shrink-0 size-(--standard-tap-phone) md:size-(--standard-tap-computer) p-1 rounded-md overflow-hidden flex items-center justify-center">
                     {thumb
                       ? <ThumbImg src={thumb} fallbackSrc={fullUrls[f.id]} className="w-full h-full object-cover" />
                       : <span className={`w-full h-full flex items-center justify-center ${accent.bg}`}><Icon size={15} className={accent.fg} aria-hidden /></span>}

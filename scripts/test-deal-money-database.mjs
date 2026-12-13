@@ -987,6 +987,20 @@ await test('27: refunds recorded before come over as they were, and nothing is r
   await refused(act(P.asker, 'decide', OLD.empty.tx, { kind: 'refund', request_id: crypto.randomUUID() }), 'WS409', /money_nothing/);
 });
 
+await test('the card names the ways to pay and nothing else about them, also when account details were sent with the rules', async () => {
+  const rules = await scalar('select app_private.collection_rules($1)', [SALES]);
+  const sneaky = rules.payment_methods.map((m) => ({ ...m, iban: 'SA' + '0'.repeat(22), account_name: 'Synthetic account' }));
+  await asUser(P.manager, () => scalar('select public.app_collection_rules_save($1)', [JSON.stringify({ ...rules, payment_methods: sneaky })]));
+  const d = await cancel(await confirmed(), decision('refund'));
+  for (const user of [P.payer, P.manager]) {
+    const { payment_methods: shown } = await money(user, d.tx);
+    assert.ok(shown.length > 0);
+    for (const m of shown) assert.deepEqual(Object.keys(m).sort(), ['label_ar', 'label_en', 'needs_reference', 'value']);
+  }
+  assert.equal((await money(P.reader, d.tx)).payment_methods, undefined);
+  await asUser(P.manager, () => scalar('select public.app_collection_rules_save($1)', [JSON.stringify(rules)]));
+});
+
 await test('the log keeps who did each step, when, with the amount and the reason', async () => {
   const d = await cancel(await confirmed(), decision('refund'));
   const [s] = await steps(d.tx);

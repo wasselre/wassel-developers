@@ -248,7 +248,7 @@ export function buildBrokersFixture({ role, status, fail, many, requests: sample
       project: projects[0]!, sales_rep: reps[0]!, financing: null, transfer: null, ...o,
     };
     const data: Record<string, unknown> = { reservation_status: st, expires_at: row.expires_at, payment_method: row.payment_method, sales_rep: ME, sent_at: row.sent_at, client_signed_at: row.client_signed_at,
-      payment_evidence_file_id: 'receipt', payment_evidence_at: row.receipt_at, confirmed_at: row.confirmed_at, reservation_amount: row.reservation_amount, agreed_price: row.agreed_price };
+      payment_evidence_file_id: 'receipt', payment_evidence_at: row.receipt_at, confirmed_at: row.confirmed_at, reservation_amount: row.reservation_amount, agreed_price: row.agreed_price, ...(row.cancelled_at ? { cancelled_at: row.cancelled_at, cancel_reason: 'العميل غيّر رأيه' } : {}) };
     return { row, data, financing: null, transfer: null, events: [{ at: row.created_at, action: 'draft_reservation', details: null, by_ar: reps[0]!.name_ar, by_en: reps[0]!.name_en }] };
   };
   const step = (st: string, d: number, note?: string): DealStep => ({ status: st, date: day(-d), at: ago(d), by: ME, note });

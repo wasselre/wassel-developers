@@ -144,11 +144,14 @@
 
 .deal-money-step__actions {
   display: flex;
-  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: flex-end;
   gap: var(--standard-space-8);
-  max-width: 320px;
+}
+
+/* A greyed button's reason takes lines under it; the menu stays beside the button. */
+.deal-money-step__action {
+  max-width: 220px;
 }
 
 @media (max-width: 767px) {

@@ -29,7 +29,7 @@ import DealSchedule from '@/pages/Sales/Collections/DealSchedule';
 import BuyerNationalAddress from './BuyerNationalAddress';
 import ClientMoney from './ClientMoney';
 import { MoneyDecision } from './MoneyDecision';
-import { DealMoneyApiContext, type DealMoney } from '@/lib/deals/money';
+import { DealMoneyApiContext, MONEY_STATE, type DealMoney } from '@/lib/deals/money';
 import { commerceError } from '@/lib/commerce/errors';
 import { Button } from '@/components/ui/standard/Button';
 import { StatusChip } from '@/components/ui/standard/Chips';
@@ -168,14 +168,14 @@ export default function DealPanel({ row, files, onClose, onChanged }: {
   // U1 / BW-1: the next step right after the header: what to do, why, and a way to it.
   const next: { title: string; section: string } | null = !state || stage === 'completed' || stage === 'closed' ? null
     : unitTaken ? { title: t('ألغِ هذا الطلب أو احجز للعميل وحدة أخرى', 'Cancel this request or reserve another unit for the client'), section: 'deal-reservation' }
-      : stage === 'refund' ? { title: t('أكمل تسوية مبلغ العميل', 'Finish settling the client’s money'), section: 'deal-money' }
+      : stage === 'refund' ? { title: money?.state ? MONEY_STATE[money.state].waiting?.[isAr ? 0 : 1] ?? '' : '', section: 'deal-money' }
         : holdEnded ? { title: state.can_extend ? t('مدّد الحجز', 'Extend the hold') : t('اطلب تمديد الحجز من مدير المبيعات', 'Ask a sales manager to extend the hold'), section: 'deal-reservation' }
           : stage === 'requested' ? { title: t('أكمل خطوات الحجز وأكّده', 'Finish the reservation steps and confirm it'), section: 'deal-reservation' }
             : stage === 'confirmed' ? { title: t('اختر طريقة الدفع', 'Choose the payment method'), section: 'deal-method' }
               : stage === 'financing' ? { title: t('سجّل خطوة التمويل التالية', 'Record the next financing step'), section: 'deal-financing' }
                 : stage === 'transfer' ? { title: t('سجّل خطوة الإفراغ التالية', 'Record the next transfer step'), section: 'deal-transfer' }
                   : { title: plannedHandover ? t('سلّم المفاتيح وسجّل من استلمها', 'Hand over the keys and record who received them') : t('حدد الموعد، ثم سلّم المفاتيح', 'Set the date, then hand over the keys'), section: 'deal-handover' };
-  const why = flags.length ? flags.map((f) => latin(FLAG_LABEL[f][isAr ? 0 : 1])).join(' · ') : `${t('المرحلة', 'Stage')}: ${STAGE_LABEL[stage][isAr ? 0 : 1]}`;
+  const why = stage === 'refund' && money?.state ? MONEY_STATE[money.state].now[isAr ? 0 : 1] : flags.length ? flags.map((f) => latin(FLAG_LABEL[f][isAr ? 0 : 1])).join(' · ') : `${t('المرحلة', 'Stage')}: ${STAGE_LABEL[stage][isAr ? 0 : 1]}`;
   const rep = isAr ? row.sales_rep.name_ar : row.sales_rep.name_en ?? row.sales_rep.name_ar;
 
   return (
@@ -226,6 +226,11 @@ export default function DealPanel({ row, files, onClose, onChanged }: {
               {t('حُجزت هذه الوحدة لعميل آخر، فلا يمكن تأكيد هذا الطلب. ألغه مع ذكر السبب وقرار المبلغ إن كان العميل قد دفع، أو احجز له وحدة أخرى.',
                 'This unit was reserved for another client, so this request cannot be confirmed. Cancel it with a reason and the decision on what the client paid, or reserve another unit for them.')}</p>}
             <div className="brokers-legacy" data-legacy="reservation-gates">
+              {(live.status === 'cancelled' || live.status === 'expired') && <Facts items={[
+                { label: t('الحالة', 'Status'), value: live.status === 'cancelled' ? t('أُلغي الحجز', 'Cancelled') : t('انتهت مدته', 'Expired') },
+                r.cancelled_at || r.expired_at ? { label: t('التاريخ', 'Date'), value: <Num>{momentLabel(r.cancelled_at ?? r.expired_at, lang)}</Num> } : null,
+                r.cancel_reason ? { label: t('السبب', 'Reason'), value: String(r.cancel_reason), wide: true } : null,
+              ]} />}
               <ReservationGateActionsContext.Provider value={gateActions}>
                 <ReservationGates reservation={reservation} isAr={isAr} canAct={canWrite} canConfirm={holdsConfirm} busy={busy} run={runInventory} inDeal />
               </ReservationGateActionsContext.Provider>

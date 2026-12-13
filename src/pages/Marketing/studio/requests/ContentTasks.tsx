@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AlertCircle } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/standard/Button';
+import { EmptyLine } from '@/components/ui/standard/EmptyLine';
 import { KeyFigure } from '@/components/ui/standard/KeyFigure';
 import { captureTaskPageReturn, restoreTaskPageReturn, type TaskPageReturn } from '@/components/ui/standard/TaskPage';
 import { viewSwitchTabId } from '@/components/ui/standard/ViewSwitch';
@@ -11,6 +12,7 @@ import { BatchList } from '../../BatchList';
 import { BatchPlanner } from '../../BatchPlanner';
 import { dateText, useStudio } from '../../StudioWorkspace';
 import { takeNewContent } from './address';
+import { blockedWords } from './blockedWords';
 import { openView, pressFigure, type Figure, type Shown } from './figures';
 import { NewContent } from './NewContent';
 import { NO_FILTERS, RequestsFilters, type RequestFilters } from './RequestsFilters';
@@ -60,7 +62,7 @@ export function ContentTasks() {
     { key: 'overdue', label: s.text('متأخر', 'Overdue'), value: scoped.filter((c) => overdue(c, s.data.tasks)).length },
     { key: 'approved', label: s.text('معتمد', 'Approved'), value: scoped.filter((c) => approved(c, s.data.tasks)).length },
   ];
-  const filtered = Boolean(f.query.trim() || f.purpose || f.type || f.stage || f.owner) || figure !== null;
+  const narrowed = Boolean(f.query.trim() || f.purpose || f.type || f.stage || f.owner);
   const standalone = s.data.standalone.filter((t) => t.status === 'open' && (!mine || t.assignee_user_id === s.userId) && (!s.project || t.project_id === s.project));
   return (
     <div className="rq-page">
@@ -74,19 +76,18 @@ export function ContentTasks() {
                   selected={key === 'mine' ? mine : figure === key} onSelect={() => setShown(pressFigure(shown, key))} />
               ))}
             </div>
-            <RequestsFilters value={f} onChange={setF} figureOn={figure !== null} figureIsCount={!mine} count={items.length}
-              onClear={() => { setF(NO_FILTERS); setShown({ ...shown, figure: null }); }} />
+            <RequestsFilters value={f} onChange={(change) => setF((old) => ({ ...old, ...change }))} count={items.length} countSaid={!(mine && figure)} />
             {waiting.length > 0 && (
               <div className="rq-note">
                 <AlertCircle aria-hidden="true" />
-                <p>{s.text(
-                  `${waiting.length} عناصر متوقفة. افتحها لعرض السبب وتغيير المسؤول أو إزالة العائق.`,
-                  `${waiting.length} items are blocked. Open them to see the reason, reassign or clear the blocker.`,
-                )}</p>
+                <p>{blockedWords(waiting.length, s.ar)}</p>
               </div>
             )}
-            {items.length > 0 && <RequestsList items={items} filtered={filtered} />}
-            {!items.length && !filtered && (
+            {items.length > 0 && <RequestsList items={items} />}
+            {!items.length && !narrowed && figure && (
+              <EmptyLine message={s.text('لا عناصر بهذه الحالة.', 'No requests in this state.')} action={{ label: s.text('إظهار الكل', 'Show all'), onClick: () => setShown({ ...shown, figure: null }) }} />
+            )}
+            {!items.length && !narrowed && !figure && (
               <div className="rq-empty">
                 <h2>{mine ? s.text('لا مهام مطلوبة منك الآن', 'No work needs your action right now') : s.text('مساحة إنتاج المحتوى', 'Your content production space')}</h2>
                 <p>{mine

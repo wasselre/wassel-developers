@@ -19,7 +19,7 @@ interface Row {
 }
 
 /** The requests as a calm list: late first, then blocked, each with its reason in words; cards on a phone. */
-export function RequestsList({ items, filtered }: { items: Content[]; filtered: boolean }) {
+export function RequestsList({ items }: { items: Content[] }) {
   const s = useStudio(), nav = useNavigate(), narrow = useNarrowScreen();
   const root = useHref('/').replace(/\/$/, '');
   const api = useMarketingApi(useContext(MarketingFormApiContext));
@@ -39,30 +39,38 @@ export function RequestsList({ items, filtered }: { items: Content[]; filtered: 
       blocked: t?.blocked ? t.blocked_reason || s.text('متوقف', 'Blocked') : '',
     };
   });
-  const columns: DataColumn<Row>[] = [
-    {
-      key: 'title', label: s.text('المحتوى', 'Content'), kind: 'text', primary: true, phone: 'title',
-      render: ({ c, title }) => (
-        <span className="rq-title">
-          <RequestPicture fileId={finishedFile(c, s.data)} aspect={catalog.find((p) => c.placements?.includes(p.key))?.aspect} format={c.format} />
-          <span className="rq-title__words">
-            <span className="rq-title__name" title={title} dir="auto">{title}</span>
-            <span className="rq-title__ref"><bdi>{c.ref}</bdi>{c.row_id ? ` · ${s.text('مجموعة منشورات', 'Grouped posts')}` : ''}</span>
-          </span>
+  const title: DataColumn<Row> = {
+    key: 'title', label: s.text('المحتوى', 'Content'), kind: 'text', primary: true, phone: 'title',
+    render: ({ c, title }) => (
+      <span className="rq-title">
+        <RequestPicture fileId={finishedFile(c, s.data)} aspect={catalog.find((p) => c.placements?.includes(p.key))?.aspect} format={c.format} />
+        <span className="rq-title__words">
+          <span className="rq-title__name" title={title} dir="auto">{title}</span>
+          <span className="rq-title__ref"><bdi>{c.ref}</bdi>{c.row_id ? ` · ${s.text('مجموعة منشورات', 'Grouped posts')}` : ''}</span>
         </span>
-      ),
-    },
-    { key: 'project', label: s.text('المشروع', 'Project'), kind: 'text', phone: 'fact', render: ({ c, project }) => (narrow ? <bdi>{project}</bdi> : <ProjectChip id={c.project_id} />) },
-    { key: 'purpose', label: s.text('الغرض', 'Purpose'), kind: 'text', phone: false },
-    { key: 'stage', label: s.text('المرحلة', 'Stage'), kind: 'status', phone: 'chip', render: ({ stage, tone }) => <StatusChip tone={tone}>{stage}</StatusChip> },
-    { key: 'owner', label: s.text('المسؤول', 'Owner'), kind: 'text', phone: 'fact' },
+      </span>
+    ),
+  };
+  const chip: DataColumn<Row> = { key: 'stage', label: s.text('المرحلة', 'Stage'), kind: 'status', phone: 'chip', render: ({ stage, tone }) => <StatusChip tone={tone}>{stage}</StatusChip> };
+  // A phone's card is three lines (P13.S9.4): the request; its stage with the lateness, the blocker or else the due date;
+  // its project and owner. The purpose is in the opened request.
+  const card: DataColumn<Row>[] = [title, chip,
+    { key: 'when', label: '', kind: 'text', phone: 'fact', render: ({ due, late, blocked }) => (late || blocked || due === '—' ? null : <>{s.text('الموعد', 'Due')} <span className="rq-due">{due}</span></>) },
+    { key: 'who', label: '', kind: 'text', phone: 'fact', render: ({ project, owner }) => <span className="rq-who"><bdi>{project}</bdi> · <bdi>{owner}</bdi></span> },
+  ];
+  const columns: DataColumn<Row>[] = [
+    title,
+    { key: 'project', label: s.text('المشروع', 'Project'), kind: 'text', render: ({ c }) => <ProjectChip id={c.project_id} /> },
+    { key: 'purpose', label: s.text('الغرض', 'Purpose'), kind: 'text' },
+    chip,
+    { key: 'owner', label: s.text('المسؤول', 'Owner'), kind: 'text' },
     {
-      key: 'due', label: s.text('الموعد', 'Due'), kind: 'text', phone: 'fact',
-      render: ({ due, late }) => <><span className="rq-due">{due}</span>{late && !narrow && <span className="rq-late">{late}</span>}</>,
+      key: 'due', label: s.text('الموعد', 'Due'), kind: 'text',
+      render: ({ due, late }) => <><span className="rq-due">{due}</span>{late && <span className="rq-late">{late}</span>}</>,
     },
   ];
-  if (!narrow && rows.some((row) => row.blocked)) columns.splice(4, 0, {
-    key: 'blocked', label: s.text('سبب التوقف', 'Why it is blocked'), kind: 'text', phone: false,
+  if (rows.some((row) => row.blocked)) columns.splice(4, 0, {
+    key: 'blocked', label: s.text('سبب التوقف', 'Why it is blocked'), kind: 'text',
     render: ({ blocked }) => (blocked ? <span className="rq-why" title={blocked} dir="auto">{blocked}</span> : null),
   });
   // The rows are real links, so one still opens in a new tab; a plain press stays inside the app.
@@ -75,7 +83,7 @@ export function RequestsList({ items, filtered }: { items: Content[]; filtered: 
   return (
     <RequestPictures>
       <div className="rq-list" onClick={open}>
-        <DataList rows={rows} columns={columns} getHref={(row) => `${root}${s.href(`/m/content/${row.id}`)}`} openCue totalShownElsewhere filtered={filtered}
+        <DataList rows={rows} columns={narrow ? card : columns} getHref={(row) => `${root}${s.href(`/m/content/${row.id}`)}`} openCue totalShownElsewhere
           lateReason={(row) => [row.late, row.blocked].filter(Boolean).join(' · ') || undefined} lateReasonLine={narrow} autoMore={false} />
       </div>
     </RequestPictures>

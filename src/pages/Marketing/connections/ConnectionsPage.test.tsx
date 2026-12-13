@@ -828,6 +828,7 @@ describe('Connections page', () => {
     it('opens Meta only after the question is confirmed', async () => {
       state.language = 'en';
       state.rows = connected();
+      vi.stubGlobal('window', { location: { assign: vi.fn() }, sessionStorage: { getItem: () => null, setItem: () => undefined, removeItem: () => undefined }, setTimeout, clearTimeout });
       vi.mocked(startConnection).mockReset().mockRejectedValue(new Error('not_configured'));
       const f = await render();
       await act(async () => { buttons(metaCard(f.renderer), 'Connect')[0]!.props.onClick(); });
@@ -855,6 +856,7 @@ describe('Connections page', () => {
     it('a first connection is not asked about', async () => {
       state.language = 'en';
       state.rows = [];
+      vi.stubGlobal('window', { location: { assign: vi.fn() }, sessionStorage: { getItem: () => null, setItem: () => undefined, removeItem: () => undefined }, setTimeout, clearTimeout });
       vi.mocked(startConnection).mockReset().mockRejectedValue(new Error('not_configured'));
       const f = await render();
       await act(async () => { buttons(metaCard(f.renderer), 'Connect')[0]!.props.onClick(); });

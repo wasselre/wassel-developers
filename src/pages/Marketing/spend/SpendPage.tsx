@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, ReceiptText } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAppStore } from '@/stores/appStore';
+import { Button } from '@/components/ui/standard/Button';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { DatePicker } from '@/components/ui/standard/DatePicker';
 import { KeyFigures, type KeyFigureItem } from '@/components/ui/standard/KeyFigure';
@@ -160,9 +161,10 @@ export default function SpendPage({ readFee = readCurrentAdsFeePct }: { readFee?
   const quickOn = QUICK_DAYS.find(days => { const quick = daysRange(days); return range.from === quick.from && range.to === quick.to; });
   const loadedIsChosen = loaded?.from === range.from && loaded.to === range.to;
   const Back = ar ? ArrowRight : ArrowLeft;
+  const backName = text('العودة إلى الحملات', 'Back to campaigns');
 
   return <div className="mw-page spend-page" dir={ar ? 'rtl' : 'ltr'}>
-    <MarketingPageHead title={title} back={<Link className="app-btn" to="/m/campaigns"><Back size={20} aria-hidden="true" /> {text('العودة إلى الحملات', 'Back to campaigns')}</Link>}
+    <MarketingPageHead title={title} back={<Link className="standard-button standard-button--secondary standard-icon-button" to="/m/campaigns" aria-label={backName} title={backName}><Back size={20} aria-hidden="true" /></Link>}
       help={<p>{fee.show
         ? text('إنفاق المنصة منفصل دائماً عن رسوم الخدمة. لا تُضاف ضريبة هنا؛ تُحصّل عند شحن المحفظة.', 'Platform spend is always separate from the service fee. No tax is added here; it is collected when the wallet is topped up.')
             : text('ما صرفته المنصات على حملاتك. لا تُضاف ضريبة هنا؛ تُحصّل عند شحن المحفظة.', 'What the platforms spent on your campaigns. No tax is added here; it is collected when the wallet is topped up.')}</p>} />
@@ -186,7 +188,7 @@ export default function SpendPage({ readFee = readCurrentAdsFeePct }: { readFee?
     <div className="spend-columns">
       <div className="spend-main">
         {error && <section className="spend-failed" role="alert">
-          <p>{error}</p><button type="button" className="app-btn" disabled={invalidRange} onClick={() => void load(range.from, range.to)}>{text('إعادة المحاولة', 'Try again')}</button>
+          <p>{error}</p><Button tone="secondary" disabled={invalidRange} onClick={() => void load(range.from, range.to)}>{text('إعادة المحاولة', 'Try again')}</Button>
         </section>}
         {showLoading && <LoadingRows label={text('جارٍ تحميل الإنفاق', 'Loading ad spend')} />}
         {ready && (!ready.length ? <section className="spend-card spend-empty">
@@ -197,7 +199,7 @@ export default function SpendPage({ readFee = readCurrentAdsFeePct }: { readFee?
               ? text('تظهر هنا أرقام المنصة ورسوم وصل بعد استيراد الإنفاق وتسويته.', 'Platform numbers and Wassel fees appear here after spend is imported and settled.')
               : text('تظهر هنا أرقام المنصة بعد استيراد الإنفاق وتسويته.', 'Platform numbers appear here after spend is imported and settled.')}</p>
           </div>
-          <Link className="app-btn" to="/m/campaigns">{text('فتح الحملات', 'Open campaigns')}</Link>
+          <Link className="standard-button standard-button--secondary" to="/m/campaigns">{text('فتح الحملات', 'Open campaigns')}</Link>
         </section> : <section className={`spend-statement${fee.show ? ' spend-statement--fee' : ''}`} aria-label={text('الإنفاق حسب الحملة', 'Spend by campaign')}>
           <div className="spend-table">
             <table>

@@ -4,7 +4,10 @@
 .mw-page.spend-page :is(p, dl, dd, h2, h3) { margin: 0; }
 .mw-page.spend-page h2 { font-size: var(--standard-text-20); font-weight: var(--standard-weight-bold); }
 .mw-page.spend-page h3 { font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); }
-.spend-page .app-btn { flex: 0 0 auto; font-size: var(--standard-text-16); }
+/* The way back is one arrow and there are no page buttons, so the title keeps its row at every width. */
+.spend-page .marketing-head__row { flex-wrap: nowrap; }
+.spend-page .marketing-head__row .standard-page-top, .spend-page .marketing-head__row .standard-page-top__row--one .standard-page-top__heading { flex: 1 1 0; min-width: 0; }
+.spend-page .marketing-head__row a { color: var(--standard-earth); }
 
 .spend-head { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--standard-space-8) var(--standard-space-12); }
 .spend-title { display: flex; min-width: 0; align-items: center; gap: var(--standard-space-8); }
@@ -68,12 +71,11 @@
 .spend-statement { container: spend-statement / inline-size; }
 .spend-table { display: none; max-width: 100%; overflow-x: auto; border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-16); background: var(--standard-white); }
 .spend-table table { width: 100%; border-collapse: collapse; text-align: start; }
-.spend-table thead th { height: 44px; padding: var(--standard-space-4) var(--standard-space-12); color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); text-align: start; }
+.spend-table thead th { height: 44px; padding: var(--standard-space-8) var(--standard-space-12); color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); text-align: start; }
 .spend-table tbody :is(th, td) { height: 56px; box-sizing: border-box; padding: var(--standard-space-4) var(--standard-space-12); border-block-start: 1px solid var(--standard-divider-10); text-align: start; white-space: nowrap; }
 .spend-table th:first-child { position: sticky; inset-inline-start: 0; background: var(--standard-white); }
 .spend-table tbody th > span { display: block; color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-medium); line-height: 20px; }
 .spend-cards { display: grid; gap: var(--standard-space-12); }
-.spend-main .spend-cards { grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); }
 @container spend-statement (min-width: 460px) {
   .spend-statement:not(.spend-statement--fee, .spend-statement--own) > .spend-table { display: block; }
   .spend-statement:not(.spend-statement--fee, .spend-statement--own) > .spend-cards { display: none; }
@@ -86,6 +88,12 @@
 .mw-page .spend-cards h2 > span { color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-medium); }
 .spend-cards .spend-facts > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--standard-space-12); }
 .spend-cards .spend-facts dt { flex: 1 1 0; min-width: 50%; }
+/* With the fee, a card wider than a phone's puts its figures three to a row, each under its name. */
+@container spend-statement (min-width: 460px) {
+  .spend-statement--fee .spend-cards .spend-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .spend-statement--fee .spend-cards .spend-facts > div { flex-flow: column nowrap; align-items: flex-start; }
+  .spend-statement--fee .spend-cards .spend-facts dt { flex: 0 1 auto; min-width: 0; }
+}
 
 @media (min-width: 1024px) {
   .spend-facts--four { grid-template-columns: repeat(4, minmax(0, 1fr)); }

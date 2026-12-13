@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Button } from '@/components/ui/standard/Button';
 import { HelpButton } from '@/components/ui/standard/HelpButton';
 import { supabase } from '@/lib/supabase';
 import { useCan } from '@/lib/access/useAccess';
@@ -79,7 +80,7 @@ export default function GoogleTransparency({ loadConnections = listConnections }
     </div>
     {error && <div className="spend-failed" role="alert">
       <p>{text('تعذر تحميل كشف Google. تحقق من صلاحية عرض الإنفاق ثم أعد المحاولة.', 'The Google statement could not be loaded. Check your spend-view permission and try again.')}</p>
-      <button type="button" className="app-btn" onClick={() => void load()}>{text('إعادة المحاولة', 'Try again')}</button>
+      <Button tone="secondary" onClick={() => void load()}>{text('إعادة المحاولة', 'Try again')}</Button>
     </div>}
     {!rows && !error && <div className="spend-loading" role="status" aria-label={text('جارٍ تحميل كشف Google', 'Loading the Google statement')}>
       <div aria-hidden="true" />

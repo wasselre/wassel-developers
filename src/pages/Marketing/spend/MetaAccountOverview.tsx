@@ -298,7 +298,7 @@ export default function MetaAccountOverview({
     <div className="spend-buttons">
       <StatusChip tone={words.tone}>{words.chip}</StatusChip>
       {ok.paymentLabel && <span className="spend-quiet"><bdi>{ok.paymentLabel}</bdi></span>}
-      {statusWords && <StatusChip tone={accountStatus === 1 ? 'sand' : 'danger'}>{text(`الحساب: ${statusWords[0]}`, `Account: ${statusWords[1]}`)}</StatusChip>}
+      {statusWords && <StatusChip tone={accountStatus === 1 ? 'success' : 'danger'}>{text(`الحساب: ${statusWords[0]}`, `Account: ${statusWords[1]}`)}</StatusChip>}
     </div>
     <p>{words.line}</p>
     {unpaid && <p className="spend-danger">{text('لم تستطع ميتا تحصيل المبلغ من بطاقتك. سدّد المبلغ المستحق أو غيّر البطاقة في صفحة «الفوترة والمدفوعات» لدى ميتا.', 'Meta could not charge your card. Pay the amount due or change the card in Meta\'s Billing & payments.')}</p>}

@@ -157,6 +157,10 @@
   /* Smaller letters, so a name with its role still takes two lines in less room. */
   .rq-list .standard-data-list__table .rq-owner { max-width: 120px; font-size: var(--standard-text-14); }
 }
+/* From 1440 px the title can spare the room: the project's name on one line, and only a very long one on two. */
+@media (min-width: 1440px) {
+  .rq-list .standard-data-list__table .app-project { box-sizing: border-box; width: max-content; max-width: 144px; }
+}
 @media (max-width: 1365.98px) {
   .rq-list .standard-data-list__table .standard-data-list__identifying { min-width: 224px; }
   .rq-list .standard-data-list__table .rq-why { width: 92px; }

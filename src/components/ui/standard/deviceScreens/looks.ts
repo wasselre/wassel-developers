@@ -1,10 +1,11 @@
 /** Which app is drawn around a post. A platform without its own screens, and a post with none, keeps the neutral one. */
+import { facebook } from './facebook';
 import { instagram } from './instagram';
 import type { DrawnScreen, ScreenFacts } from './parts';
 import { tiktok } from './tiktok';
 
 /** By the platform's English name, as ScreenFacts carries it. */
 const LOOKS = new Map<string, (facts: ScreenFacts) => DrawnScreen>([
-  ['TikTok', tiktok],
+  ['TikTok', tiktok], ['Facebook', facebook], ['Meta', facebook],
 ]);
 export const lookFor = (facts: ScreenFacts): DrawnScreen => (LOOKS.get(facts.app) ?? instagram)(facts);

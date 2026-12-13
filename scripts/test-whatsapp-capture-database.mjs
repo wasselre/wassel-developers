@@ -10,6 +10,17 @@ import { PGlite } from '@electric-sql/pglite';
 import { readFileSync, readdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
+// The same answer at every hour: who is on shift decides who gets a client, so the test lives on Monday 14 Dec 2026,
+// from 10:30 in Riyadh (customer service's shift), and at(…) moves it. PGlite takes now() from this Date.
+const RealDate = Date;
+let shift = 0;
+const at = (local) => { shift = RealDate.parse(`${local}:00+03:00`) - RealDate.now(); };
+globalThis.Date = class extends RealDate {
+  constructor(...args) { if (args.length) super(...args); else super(RealDate.now() + shift); }
+  static now() { return RealDate.now() + shift; }
+};
+at('2026-12-14T10:30');
+
 const db = new PGlite();
 await db.exec(`
 CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
@@ -214,6 +225,19 @@ await load('_whatsapp_reply_rules.sql');
 
 // ---------------------------------------------------------------- this migration
 await load('_remove_manychat.sql');
+// Who gets a new client today: the assignment functions as later migrations left them (that of 20261021120000 whole, the
+// rest of those files concern screens this chain does not have).
+await load('_next_step_assignee.sql');
+const today = (suffix, name) => {
+  const sql = readFileSync('supabase/migrations/' + readdirSync('supabase/migrations').find((n) => n.endsWith(suffix)), 'utf8').replace(/\r/g, '');
+  const from = sql.indexOf(`CREATE OR REPLACE FUNCTION app_private.${name}(`);
+  const quote = sql.slice(from).match(/\bAS (\$\w*\$)/)?.[1];
+  assert.ok(from >= 0 && quote, `${name} in ${suffix}`);
+  return sql.slice(from, sql.indexOf(`${quote};`, sql.indexOf(quote, from) + quote.length) + quote.length + 1);
+};
+await db.exec('CREATE TABLE IF NOT EXISTS public.app_model_grants(model_name text PRIMARY KEY, view_key text)'); // empty: the default keys
+for (const [suffix, name] of [['_sales_s7_fixes.sql', 'sales_can_take'], ['_sales_s7_fixes.sql', 'sales_allocate_pick_data'], ['_sales_s7_fixes.sql', 'sales_allocate_pick'],
+  ['_sales_s7_recheck1.sql', 'client_kept_by'], ['_sales_s7_recheck1.sql', 'sales_allocate']]) await db.exec(today(suffix, name));
 
 let passed = 0;
 const test = async (name, fn) => { await fn(); passed += 1; console.log('ok', name); };
@@ -332,7 +356,7 @@ await test('a project a salesperson sends counts as their reply', async () => {
   assert.equal((await obligationsOf('0512000004'))[0].responded_by, U.nora);
 });
 
-await test('a person’s own line: the client and the obligation are theirs, and the tick never moves it', async () => {
+await test('a person’s own line, its owner on shift: the client and the obligation are theirs, and the tick never moves it', async () => {
   await message(OWNED, '0512000005', 'in', ago(6));
   await drainAll();
   const cid = await clientByPhone('0512000005');
@@ -448,6 +472,22 @@ await test('nothing is left that names ManyChat', async () => {
   assert.equal(await scalar(`select count(*)::int from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in ('public','app_private') and (p.proname ~* 'manychat|broadcast' or p.prosrc ~* 'manychat|app_broadcast')`), 0);
   assert.equal(await scalar(`select count(*)::int from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in ('public','app_private') and c.relkind='r' and c.relname ~* 'manychat|broadcast|bot_call'`), 0);
   assert.equal(await scalar(`select count(*)::int from pg_trigger t join pg_proc p on p.oid=t.tgfoid where p.proname ~ '^mc_' or t.tgname ~* 'manychat'`), 0);
+});
+
+// Last, so every check above has run. It fails until the rule is put right (found 13 Dec 2026); only the nightly run
+// starts this file, so it holds no release.
+await test('a person’s own line, its owner off shift: a new client and the first call are still theirs', async () => {
+  const name = Object.fromEntries(Object.entries(U).map(([who, id]) => [id, who]));
+  const lost = [];
+  for (const [line, when, phone] of [['ahmed', '2026-12-14T18:00', '0512000021'], ['nora', '2026-12-15T18:00', '0512000022'], ['nora', '2026-12-16T10:30', '0512000023']]) {
+    at(when);
+    await q('update app_whatsapp_connections set owner_user_id=$1 where session_name=$2', [U[line], OWNED]);
+    await message(OWNED, phone, 'in', ago(6));
+    await drainAll();
+    const cid = await clientByPhone(phone), owner = (await data(cid)).client_owner, first = (await tasksOf(cid))[0]?.data.sales_rep;
+    if (owner !== U[line] || first !== U[line]) lost.push(`${when.slice(11)}: a client wrote to ${line}'s own line; the client went to ${name[owner] ?? 'nobody'}, the first call to ${name[first] ?? 'nobody'}`);
+  }
+  assert.deepEqual(lost, [], `KNOWN FAULT, a new client on a salesperson's own WhatsApp line goes to whoever is on shift: ${lost.join('; ')}`);
 });
 
 console.log(`${passed} checks passed`);

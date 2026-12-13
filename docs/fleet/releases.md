@@ -216,6 +216,16 @@ An exit status of 0 ignores the build. This command ignores a Git push to `relea
 
 The adapter has no deploy-hook path. Rollback uses `POST /v1/projects/{projectId}/rollback/{deploymentId}`. Supabase CLI v3.1.0 uses `--remote=<ref>`, held in one constant. `lib/deploy.mjs` is **built to the published spec, not observed live**.
 
+## Versions that can't go back
+
+The app can go back to the version before; the database stays new. After the versions below that stops daily work. Tell a
+company before it gets one, and when something is wrong, fix forward with a new version; don't roll back.
+
+- `20261213210000_deal_money.sql` and `20261213211000_deal_moves.sql` (a client's money on a cancelled deal,
+  docs/sales/deal-money.md). With the version before, refunds can't be recorded and a deal with money paid can't be cancelled:
+  the old screens don't send the decision this database asks for, so it refuses them. Refunds, deductions and moves recorded
+  since then stay in the database, unseen. A company whose migration history has these two files already has this version.
+
 ## A stopped release: retry, forward fix, roll back or abandon
 
 Every decision requires `--decide-kind retry|forward-fix|rollback|abandon` and records its kind, actor, time and explanation.

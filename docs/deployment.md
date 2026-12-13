@@ -380,6 +380,8 @@ The old hosted refs (`rcuyn…`, `kaosx…`, `dcxgq…`) are deleted. The fleet 
 
 ## Rolling back
 
+First read "Versions that can't go back" in docs/fleet/releases.md: after those, fix forward instead.
+
 Code: send traffic back to the previous revision. It takes seconds and doesn't need a rebuild:
 
 ```sh

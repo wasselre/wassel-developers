@@ -356,6 +356,22 @@ await test('30: money may have arrived with no receipt on the deal: cancelling a
   assert.equal(await state(none.tx), null);
 });
 
+await test('30: an old request that ran out with "cheque received" on it: back in the list, and closed whether the cheque arrived or not', async () => {
+  for (const arrived of [0, 20000]) {
+    const d = await requested({ receipt: false });
+    await setData(d.tx, { payment_status: 'cheque_received', reservation_status: 'expired', expired_at: '2026-11-01T00:00:00Z' });
+    assert.equal(await state(d.tx), 'decision'); await unsettled(d.tx);
+    const m = await money(P.manager, d.tx);
+    assert.deepEqual([m.totals.deposit_known, Number(m.totals.paid), m.evidence_file_id ?? null], [false, 0, null], 'the amount is asked for, not assumed');
+    if (arrived) { await act(P.manager, 'decide', d.tx, { received_amount: arrived, kind: 'refund', amount: arrived, reason: 'x', request_id: crypto.randomUUID() }); assert.equal(await state(d.tx), 'to_approve'); continue; }
+    await act(P.manager, 'decide', d.tx, { received_amount: 0, received_note: 'The cheque never arrived' });
+    assert.equal(await state(d.tx), 'deposit_check');
+    await act(P.approver, 'approve_deposit', d.tx, { check_id: (await check(P.approver, d.tx)).id });
+    assert.equal(await state(d.tx), null, 'nothing is left to settle');
+    assert.equal((await deals(P.manager)).find((x) => x.id === d.tx)?.money_state ?? null, null);
+  }
+});
+
 const reverse = (user, d, payment, reason = 'Wrong entry') => collect(user, 'payment_void', d.tx, { payment_id: payment, reason });
 const reversed = async (user, tx) => (await money(user, tx)).reversed_payments;
 

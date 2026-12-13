@@ -187,3 +187,15 @@ DEAL_MONEY_POSTGRES=postgres://tester@127.0.0.1:54999/postgres ROUNDS=40 node sc
 ```
 
 It runs the normal checks there, then each pair (`scripts/lib/deal-money-two-connections.mjs`). A deadlock fails it.
+
+## No way back to the version before
+
+The two migrations change how a reservation is cancelled and replace the old refund actions. With the app from before them:
+
+- `request_refund`, `approve_refund` and `mark_refund_paid` are refused (`use_deal_money`).
+- Cancelling a deal with any sign of money is refused (`money_decision_required`), because the old screen sends only the reason.
+- Refunds, deductions and moves recorded since then stay in `app_deal_money_steps`, and the old screens don't show them. A move
+  stays in the other deal's instalments, with the method `deal_move`.
+
+Nothing recorded is lost, and cancelling a deal without money works as before. So a fault is fixed forward, with a new version
+(docs/fleet/releases.md, "Versions that can't go back").

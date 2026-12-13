@@ -68,5 +68,20 @@ export const EXTRA_OPT_OUT_PHRASES: readonly string[] = [
   "don't message", 'remove my number', 'delete my number', 'no more messages', 'leave me alone', 'opt out', 'opt-out',
 ];
 
+/**
+ * Words that stop messages only when they are the whole message, on top of the database's required list
+ * (DEFAULT_OPT_OUT_EXACT, which the database keeps and checks, so a new word goes here). The official line
+ * reads it; the assistant doesn't yet. «وقف» also means an endowment, so it never counts inside a longer message.
+ */
+export const EXTRA_OPT_OUT_EXACT: readonly string[] = ['وقف'];
+
+/** Marks nobody sees, or that only vowel a word: diacritics, tatweel, direction marks, zero-width characters. */
+const UNSEEN = /[\p{M}\p{Cf}ـ]/gu;
+const AROUND = /^[\p{P}\s]+|[\p{P}\s]+$/gu;
+const bareWord = (text: string) => foldForTopics(text.normalize('NFKC').replace(UNSEEN, '')).replace(AROUND, '');
+const EXTRA_OPT_OUT_BARE = new Set(EXTRA_OPT_OUT_EXACT.map(bareWord));
+/** The whole message is one of EXTRA_OPT_OUT_EXACT, give or take spaces, punctuation around it and unseen marks. */
+export const isExtraOptOutWord = (raw: string): boolean => EXTRA_OPT_OUT_BARE.has(bareWord(raw));
+
 /** Real-data ways to ask for a person, added to the built-in person_ask signal (rules.ts). Matched on folded text. */
 export const EXTRA_PERSON_ASK = /(?:ابي|ابغي|ابغى|اريد|ودي)? ?احد (?:يكلمني|يتواصل معي|يتصل علي)|تواصل معي|تواصلو معي|كلمني|ابي اتصال|ممكن (?:اتصال|مكالمه)|ممكن رقم (?:التواصل|الموظف|المسؤول|المندوب|مدير|جوال|جوالك|المبيعات)|ارسل(?:ي|وا|و)? (?:لي )?رقم(?:كم|ك)|مدير (?:المبيعات|التسويق)|(?:can i|could i|i want to) (?:call|speak|talk)|(?:give me|send me) (?:your|a) number|call me/;

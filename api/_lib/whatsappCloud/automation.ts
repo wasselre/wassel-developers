@@ -4,6 +4,7 @@
  * logs its own failure and the message stays in the inbox.
  */
 
+import { EXTRA_OPT_OUT_EXACT, isExtraOptOutWord } from '../../../src/lib/whatsappAgent/builtInWords.js';
 import { normalizeText } from '../../../src/lib/whatsappFlows/text.js';
 import { whatsappCloudCapability } from '../../../src/lib/isolation/whatsappCloud.js';
 import { uuidV5FromWidSync } from '../chatIngest.js';
@@ -15,7 +16,7 @@ import { sendOnCloudLine } from './send.js';
 import type { CloudInboundMessage, CloudStatus } from './webhook.js';
 
 /** Words that stop broadcasts, and words that start them again (folded as keywords are). */
-export const STOP_WORDS = ['stop', 'unsubscribe', 'ايقاف', 'الغاء الاشتراك'].map(normalizeText);
+export const STOP_WORDS = ['stop', 'unsubscribe', 'ايقاف', 'الغاء الاشتراك', ...EXTRA_OPT_OUT_EXACT].map(normalizeText);
 export const START_WORDS = ['start', 'اشتراك'].map(normalizeText);
 
 const STOPPED_REPLY = 'تم إيقاف رسائلنا الجماعية لك. للعودة اكتب: اشتراك\nYou will not receive our broadcasts any more. To join again, reply START.';
@@ -35,7 +36,8 @@ export async function optOutWord(line: CloudLineRecord, message: CloudInboundMes
     if (error) throw new Error(`Opt-outs: ${error.message}`);
     return true;
   }
-  if (!STOP_WORDS.includes(said)) return false;
+  // isExtraOptOutWord also reads «وقف» with a direction mark or a rare diacritic inside it, which normalizeText turns into a space.
+  if (!STOP_WORDS.includes(said) && !isExtraOptOutWord(message.text)) return false;
   const { error } = await db.from('app_whatsapp_opt_outs').upsert(
     { chat_wid: chatWid, chat_record_id: uuidV5FromWidSync(chatWid), source: 'keyword', note: message.text.slice(0, 300) },
     { onConflict: 'chat_wid' },

@@ -51,3 +51,8 @@
 
 /* A unit that was sold while it was ticked: which one, above the list. */
 .inventory-sold-notice { margin: 0 0 var(--standard-space-8); padding: var(--standard-space-12) var(--standard-space-16); border-radius: var(--standard-radius-12); background: var(--standard-sand); color: var(--standard-shade); font-family: var(--standard-font-family); font-size: var(--standard-text-14); }
+
+/* The shared send-location button, in the words' size of the buttons beside it. */
+.unit-card__actions button:not(.standard-button) { font-family: var(--standard-font-family); font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); line-height: var(--standard-line-interface); }
+.unit-card__actions div > button:not(.standard-button) { min-height: var(--standard-tap-phone); }
+@media (min-width: 768px) { .unit-card__actions div > button:not(.standard-button) { min-height: var(--standard-tap-computer); } }

@@ -13,7 +13,7 @@ import { useGoogleEngine } from './googleEngine';
 import MapDataAttribution from './MapDataAttribution';
 import { useEsriEngine } from './esriEngine';
 import { firstMapService, type EngineState, type UseMapEngine } from './mapEngine';
-import { groupPins } from './pinGroups';
+import { groupPins, nameHidden, within } from './pinGroups';
 import { placePinCard, SHEET_BELOW, type PinCardBox } from './pinCardPlace';
 import './placesMap.css';
 
@@ -101,10 +101,10 @@ export default function PlacesMap({ pins, isAr, focus = null, cityIds, missing =
       if ([...at.values()].some((point) => !point)) { gatheredAt = null; return; }
       gatheredAt = engine.zoom();
       off.forEach((remove) => remove()); off = []; nodes.clear();
-      // Names may overlap; places so near each other that a name would hide another whole gather into one pin. An open one stands alone.
+      // Names may touch; places whose names would cover each other gather into one pin. An open one stands alone.
       const many = pins.length > NAMED_PINS && engine.zoom() < 16, alone = pins.filter((pin) => pin.id === shownRef.current);
       const rest = pins.filter((pin) => pin.id !== shownRef.current);
-      const groups = [...(engine.zoom() >= ALONE_ZOOM ? rest.map((pin) => ({ key: pin.id, pins: [pin] })) : groupPins(rest, (pin) => at.get(pin.id)!, many ? 72 : 28)), ...alone.map((pin) => ({ key: pin.id, pins: [pin] }))];
+      const groups = [...(engine.zoom() >= ALONE_ZOOM ? rest.map((pin) => ({ key: pin.id, pins: [pin] })) : groupPins(rest, (pin) => at.get(pin.id)!, many ? within(72) : nameHidden)), ...alone.map((pin) => ({ key: pin.id, pins: [pin] }))];
       for (const group of groups) {
         const pin = group.pins[0]!, holder = document.createElement('div'), button = document.createElement('button');
         holder.className = 'place-pin'; button.type = 'button'; holder.append(button);

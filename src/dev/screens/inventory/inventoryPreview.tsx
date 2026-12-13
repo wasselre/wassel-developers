@@ -13,6 +13,7 @@ import { useAppStore } from '@/stores/appStore';
 import { buildInventoryFixture, type InventoryFixtureStatus, type InventoryRole } from './inventoryFixture';
 import '@/index.css';
 import '@/lib/i18n';
+import { PreviewMenuFrame } from '@/dev/PreviewMenuFrame';
 import '@/components/ui/standard/tokens.css';
 import './inventoryPreview.css';
 
@@ -138,14 +139,14 @@ function Preview() {
             ? `معاينة محلية · بيانات تجريبية · ${role === 'manager' ? 'مدير المخزون' : 'مشاهد'} · لا اتصال بالشبكة`
             : `Local preview · sample data · ${role === 'manager' ? 'inventory manager' : 'viewer'} · no network`}
         </p>
-        <main className="design-inventory__main">
+        <PreviewMenuFrame className="design-inventory__main">
           <Routes>
             <Route path="/projects-inventory" element={<InventoryHome />} />
             <Route path="/projects-inventory/:section" element={<InventoryHome />} />
             <Route path="/" element={<InventoryHome />} />
             <Route path="*" element={<Destination />} />
           </Routes>
-        </main>
+        </PreviewMenuFrame>
       </div>
     </BrowserRouter>
   );

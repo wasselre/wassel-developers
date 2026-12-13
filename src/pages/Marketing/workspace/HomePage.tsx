@@ -254,7 +254,9 @@ export function HomePage() {
   const startBeside = !narrow && shown.length > 0 && postsToShow(posts, today).posts.length === 0;
   return (
     <div className="mw-page mw-home">
-      <MarketingPageHead title={text('الرئيسية', 'Home')} />
+      {/* The same form as on Requests, opened by its address. */}
+      <MarketingPageHead title={text('الرئيسية', 'Home')}
+        primary={canPlan && canOpen('/m/content') ? { label: text('محتوى جديد', 'New content'), onClick: () => navigate(s.href('/m/content?new=content')) } : undefined} />
       <KeyFigures label={text('أرقام التسويق', 'Marketing figures')} items={figures} />
       <div className="mw-home__cols">
         <div className="mw-home__col">

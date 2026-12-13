@@ -31,7 +31,8 @@ export interface PlatformCardProps {
   status: { label: string; tone: StatusTone };
   /**
    * The connected account's own name, «@company»: earth on sand with an account icon (Saad, 13 Dec 2026). Pass it only for
-   * a real account that is connected. It is text, not a control, and reads left to right in Arabic too.
+   * a real account that is connected. It is text, not a control. A handle reads left to right in Arabic too; an Arabic
+   * page name reads right to left, so a long one is cut at its end and not at its first word.
    */
   account?: string;
   /** The first line: «5 حسابات», or an account that is not connected now. */
@@ -70,7 +71,7 @@ export function PlatformCard({ platform, id, name, headingLevel = 2, subtitle, s
       </div>
       {account && <div className="platform-card__account">
         <CircleUserRound aria-hidden="true" />
-        <bdi dir="ltr" title={account}>{account}</bdi>
+        <bdi dir="auto" title={account}>{account}</bdi>
       </div>}
       {line && <div className="platform-card__line">{line}</div>}
       {note && <div className="platform-card__note">{note}</div>}

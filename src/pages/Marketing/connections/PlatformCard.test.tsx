@@ -22,11 +22,11 @@ describe('PlatformCard', () => {
     for (const part of ['subtitle', 'account', 'line', 'note', 'notice', 'foot', 'details']) expect(html).not.toContain(`platform-card__${part}`);
   });
 
-  it('draws a connected account as plain text with its whole name, left to right, never as a control', () => {
+  it('draws a connected account as plain text with its whole name, in the direction of the name, never as a control', () => {
     const name = '@waha.homes.riyadh.official';
     const html = draw(<PlatformCard platform="instagram" name="Instagram" status={{ label: 'Connected', tone: 'success' }} account={name} />);
     expect(html).toMatch(/<div class="platform-card__account"><svg[^>]*aria-hidden="true"/);
-    expect(html).toContain(`<bdi dir="ltr" title="${name}">${name}</bdi>`);
+    expect(html).toContain(`<bdi dir="auto" title="${name}">${name}</bdi>`);
     expect(html).not.toMatch(/<(a|button)\b/);
   });
 

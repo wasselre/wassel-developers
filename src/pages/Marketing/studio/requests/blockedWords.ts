@@ -12,3 +12,12 @@ export function blockedWords(n: number, ar: boolean): string {
     : rest >= 3 && rest <= 10 ? [`${n} عناصر متوقفة`, 'افتحها'] : rest >= 11 ? [`${n} عنصراً متوقفاً`, 'افتحها'] : [`${n} عنصر متوقف`, 'افتحها'];
   return `${count}. ${open} لعرض السبب وتغيير المسؤول أو إزالة العائق.`;
 }
+
+/** «عنصر واحد»، «عنصران»، «5 عناصر»، «11 عنصراً»، «100 عنصر»; "1 item", "5 items". */
+export function itemWords(n: number, ar: boolean, object = false): string {
+  if (!ar) return `${n} ${n === 1 ? 'item' : 'items'}`;
+  const rest = n % 100;
+  if (n === 1) return object ? 'عنصراً واحداً' : 'عنصر واحد';
+  if (n === 2) return object ? 'عنصرين' : 'عنصران';
+  return `${n} ${rest >= 3 && rest <= 10 ? 'عناصر' : rest >= 11 ? 'عنصراً' : 'عنصر'}`;
+}

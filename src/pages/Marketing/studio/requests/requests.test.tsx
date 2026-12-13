@@ -21,7 +21,7 @@ vi.mock('./RequestsList', () => ({ RequestsList: ({ items }: { items: Content[] 
 import { PostSpecEditor } from '../../PlacementPicker';
 import { Studio, type StudioContext } from '../../StudioWorkspace';
 import { takeNewContent } from './address';
-import { blockedWords } from './blockedWords';
+import { blockedWords, itemWords } from './blockedWords';
 import { ContentTasks } from './ContentTasks';
 import { openView, pressFigure } from './figures';
 import { finishedFile } from './RequestPicture';
@@ -197,5 +197,13 @@ describe('the size picker of a post', () => {
     draw(['instagram_feed', 'instagram_story']);
     expect(renderer!.root.findAll((node) => node.type === 'button' && node.props['data-format']).map((node) => node.props['data-format'])).toEqual(['instagram_feed', 'instagram_story']);
     expect(() => platform('TikTok')).toThrow();
+  });
+});
+
+describe('how many items a batch makes', () => {
+  it('agrees with its number in both languages', () => {
+    expect([1, 5].map((n) => itemWords(n, false))).toEqual(['1 item', '5 items']);
+    expect([1, 2, 5, 11, 100].map((n) => itemWords(n, true))).toEqual(['عنصر واحد', 'عنصران', '5 عناصر', '11 عنصراً', '100 عنصر']);
+    expect([1, 2, 5].map((n) => itemWords(n, true, true))).toEqual(['عنصراً واحداً', 'عنصرين', '5 عناصر']);
   });
 });

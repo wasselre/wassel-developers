@@ -1,6 +1,6 @@
 # Correct outcome («تصحيح النتيجة»)
 
-Owner, 13 Dec 2026 (Sales review, point 9 B). Migration `20261215130000_correct_outcome.sql`.
+Owner, 13 Dec 2026 (Sales review, point 9 B). Migration `20261216100000_correct_outcome.sql`.
 
 An employee closed a follow-up with the wrong outcome. They choose the right one, see what will change, and confirm.
 

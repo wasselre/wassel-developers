@@ -34,7 +34,7 @@ Salespeople also call from their own phones, outside the unified Maqsam number. 
 - A booked appointment is not recorded here. Use «حجز موعد» in Tools, which closes the open booking calls itself.
 - Results that need a visit or another appointment are not offered here either.
 
-## Since 20261215130000 (Correct outcome)
+## Since 20261216100000 (Correct outcome)
 
 The tool uses the same undo as «تصحيح النتيجة» (docs/correct-outcome.md), so it also puts back the stage and the tasks the
 old result cancelled. It stays free for "No answer" and "No reply". For any other result the rules of Correct outcome

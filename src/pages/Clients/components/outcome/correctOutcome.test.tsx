@@ -98,7 +98,7 @@ describe('what the app knows without asking', () => {
     }
   });
   it('has the same deal outcomes as the database, and words for each of its refusals', () => {
-    const sql = readFileSync('supabase/migrations/20261215130000_correct_outcome.sql', 'utf8');
+    const sql = readFileSync('supabase/migrations/20261216100000_correct_outcome.sql', 'utf8');
     const list = /coalesce\(p_result, ''\) IN \(([^)]+)\)/.exec(sql)![1]!.split(',').map((v) => v.trim().replace(/'/g, ''));
     expect(list.length).toBe(3); expect(list.every(isDealOutcome)).toBe(true);
     const unknown = correctionErrorText('something else', false);

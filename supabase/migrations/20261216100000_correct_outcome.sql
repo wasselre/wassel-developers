@@ -619,7 +619,7 @@ BEGIN
 END $$;
 SELECT pg_temp.fn_patch('app_private.sales_effects()', 1, $p$BEGIN
  SELECT name INTO n FROM models WHERE id=NEW.model_id;$p$, $p$BEGIN
- -- A correction is putting things back (20261215130000): nothing follows from that.
+ -- A correction is putting things back (20261216100000): nothing follows from that.
  IF current_setting('alk.sales_undo',true)='true' THEN RETURN NULL; END IF;
  SELECT name INTO n FROM models WHERE id=NEW.model_id;$p$);
 -- The client's loss reason is their latest one that still stands.

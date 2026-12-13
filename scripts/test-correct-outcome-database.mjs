@@ -1,4 +1,4 @@
-// Local PGlite checks for 20261215130000 (Sales review point 9 B, docs/correct-outcome.md): «تصحيح النتيجة» Correct outcome.
+// Local PGlite checks for 20261216100000 (Sales review point 9 B, docs/correct-outcome.md): «تصحيح النتيجة» Correct outcome.
 // On every migration of the repository (lib/all-migrations-database.mjs). The broad test: every outcome of every follow-up
 // type corrected to every other one must leave the client exactly as if the right outcome had been recorded at first.
 // Then the rules, one by one. Synthetic data only; nothing is sent. Run with: node scripts/test-correct-outcome-database.mjs
@@ -554,6 +554,12 @@ await test('a first call from a person\'s own line comes back to whoever has the
   assert.deepEqual(await who(), ['nora', 'nora']);
   await scalar('select app_private.response_tick(now())'); await scalar('select app_private.duty_tick(now())');
   assert.equal(new Set(await who()).size, 1, `together after the minute's check: ${await who()}`);
+  // The whole minute clock, all its steps (20261215200000), now and when the call is due.
+  const alerts = () => scalar('select count(*)::int from system_alerts'), before = await alerts();
+  for (const moment of ['2026-12-15T10:02', '2026-12-15T13:01']) {
+    at(moment); await db.exec('SET ROLE service_role'); try { await scalar('select public.app_ops_tick(now())'); } finally { await reset(); }
+    assert.deepEqual([new Set(await who()).size, (await data(call)).followup_status, await alerts()], [1, 'open', before], `${moment}: ${await who()}, no alert`);
+  }
 });
 
 // ------------------------------------------------------------------------------------------------ the picture fails; the preview; the tool

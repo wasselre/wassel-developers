@@ -1,4 +1,4 @@
-// Two people at the same moment on «تصحيح النتيجة» Correct outcome (20261215130000), and how long its two triggers and
+// Two people at the same moment on «تصحيح النتيجة» Correct outcome (20261216100000), and how long its two triggers and
 // its preview take with many clients. It needs a throwaway Postgres on this computer, which it empties:
 //   CORRECT_OUTCOME_POSTGRES=postgres://tester@127.0.0.1:55003/postgres node scripts/test-correct-outcome-two-people.mjs
 // CLIENTS=12000 also measures the time, with that many clients. Synthetic data only; nothing is sent.

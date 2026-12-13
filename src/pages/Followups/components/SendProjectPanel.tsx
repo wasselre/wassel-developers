@@ -133,7 +133,7 @@ export default function SendProjectPanel({ taskId, clientId, isAr, readOnly = fa
         />
       </div>}
 
-      {!readOnly && <div className="fu-row">
+      {!readOnly && <div className="fu-row fu-send">
         {(['ar', 'en'] as const).map((l) => <Button key={l} tone="secondary" busy={sending?.lang === l} icon={<Send aria-hidden="true" />}
           disabledReason={sending?.lang === l ? undefined : sendReason(l)} onClick={() => send(l)}>
           {l === 'ar' ? 'إرسال بالعربية' : 'Send in English'}</Button>)}

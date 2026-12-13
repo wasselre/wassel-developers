@@ -149,7 +149,7 @@ export function PapersBody({ entity, data, onOpen, onAttach, attachInHead = fals
         { key: 'added_at', label: t('أُرفقت', 'Attached'), kind: 'date', phone: 'fact', render: (p) => pmMoment(p.added_at, language) },
         { key: 'added_by', label: t('بواسطة', 'By'), kind: 'text', phone: 'fact', value: (p) => p.added_by?.name ?? '—' },
       ]} />}
-    {!attachInHead && <div className="pm-standard__actions"><AttachButton entity={entity} data={data} onAttach={onAttach} /></div>}
+    {!attachInHead && <div className="pm-standard__actions pm-papers__attach"><AttachButton entity={entity} data={data} onAttach={onAttach} /></div>}
   </>;
 }
 

@@ -287,7 +287,7 @@ export default function WhatsAppAddLinePanel({ api = lineOrderApi, initialData, 
               </ol>
             </section>
           </div>
-          <div><Button tone={awaitingSecret ? 'secondary' : 'main'} icon={<Plus />} busy={busy === 'create:wassel'}
+          <div className="wa-order"><Button tone={awaitingSecret ? 'secondary' : 'main'} icon={<Plus />} busy={busy === 'create:wassel'}
             disabledReason={!phone.trim() || !riskAccepted ? (ar ? 'أدخل الرقم واقرأ المخاطر ووافق عليها أولاً.' : 'Enter the number and accept the risk notice first.') : busy ? (ar ? 'انتظر انتهاء الخطوة الحالية.' : 'Wait for the current step.') : undefined}
             onClick={() => void create()}>{ar ? 'طلب خط وصل' : 'Order a Wassel line'}</Button></div></>}
       </article>}

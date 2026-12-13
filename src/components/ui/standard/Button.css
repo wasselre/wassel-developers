@@ -159,10 +159,17 @@
 }
 
 /* The reason wraps under its button, so it neither stretches a button nor pushes the one beside it. Only a button shorter
-   than its reason grows, to 176 px at most, so the reason never falls to one word a line. */
+   than its reason grows, to 176 px at most, so the reason never falls to one word a line.
+   A row with room says so once, on itself: --standard-button-reason-room is how wide a reason may stand in it (up to
+   560 px), and --standard-button-off-align keeps the button its own width over that longer reason (flex-start, or
+   flex-end where the row ends at the button); without it the button is as wide as its reason. */
+:where(.standard-button-wrap:has(> .standard-button__reason) > .standard-button) {
+  align-self: var(--standard-button-off-align, auto);
+}
+
 .standard-button__reason {
   min-width: 100%;
-  max-width: 176px;
+  max-width: var(--standard-button-reason-room, 176px);
   color: var(--standard-earth);
   font-family: var(--standard-font-family);
   font-size: var(--standard-text-14);

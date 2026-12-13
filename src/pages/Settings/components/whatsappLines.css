@@ -41,6 +41,9 @@
 .wa-stages__mark svg { width: 16px; height: 16px; }
 .wa-stages__name { font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); color: var(--standard-shade); overflow-wrap: anywhere; }
 .wa-stages__row > .standard-button-wrap, .wa-stages__row > .standard-button { flex: 0 0 auto; }
+/* Two greyed buttons that can have a line of their own, «Confirm link and activate line» and «Order a Wassel line»: the
+   reason takes that line's width, and the button keeps its own. */
+.wa-stages__row:nth-child(3), .wa-order { --standard-button-reason-room: 560px; --standard-button-off-align: flex-start; }
 
 /* The next step (W2): the action, its reason under it, then the road to a working line as short numbered lines. */
 .wa-next__action { margin: 0; font-size: var(--standard-text-18); font-weight: var(--standard-weight-bold); color: var(--standard-shade); }

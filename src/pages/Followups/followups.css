@@ -68,6 +68,15 @@
   gap: var(--standard-space-8);
 }
 
+/* The two languages stay side by side: greyed, each takes up to half the row for the one reason they share. */
+.fu-send {
+  --standard-button-reason-room: 100%;
+}
+
+.fu-send > .standard-button-wrap {
+  max-width: max(176px, calc(50% - var(--standard-space-4)));
+}
+
 .fu-row--between {
   justify-content: space-between;
 }

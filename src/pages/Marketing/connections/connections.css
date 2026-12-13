@@ -101,7 +101,8 @@
 .connections-row__status { grid-column: 2; justify-self: end; }
 .connections-row__facts { grid-column: 1 / -1; min-width: 0; color: var(--standard-earth); font-size: var(--standard-text-14); }
 .connections-row__action { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--standard-space-8); margin-top: var(--standard-space-4); }
-.connections-row__action .standard-button__reason { max-width: 320px; }
+/* A greyed button is as wide as the same button in the other rows; only its reason is longer. */
+.connections-row__action { --standard-button-reason-room: 320px; --standard-button-off-align: flex-start; }
 .connections-row__below { grid-column: 1 / -1; margin-top: var(--standard-space-8); }
 
 /* On a wide box one line: the columns are the list's own, so statuses and buttons line up from row to row. */
@@ -110,7 +111,7 @@
   .connections-row { grid-template-columns: minmax(0, 1fr) auto fit-content(460px); grid-template-columns: subgrid; grid-template-rows: auto 1fr; gap: 0 var(--standard-space-16); padding: var(--standard-space-8) var(--standard-space-12); }
   .connections-row__facts { grid-column: 1; align-self: start; }
   .connections-row__status { grid-row: 1 / span 2; }
-  .connections-row__action { grid-column: 3; grid-row: 1 / span 2; margin-top: 0; justify-content: flex-end; }
+  .connections-row__action { --standard-button-off-align: flex-end; grid-column: 3; grid-row: 1 / span 2; margin-top: 0; justify-content: flex-end; }
 }
 
 @media (max-width: 767px) {

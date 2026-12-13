@@ -26,6 +26,7 @@ import type { MessageProjectActions } from './MessageBubble';
 import Composer, { OfflineChatDraft } from './Composer';
 import OfficialChatBar from '@/pages/WhatsAppCloud/OfficialChatBar';
 import WasselLineActions from './WasselLineActions';
+import StopLine from './StopLine';
 import { whatsappReadiness } from '@/lib/whatsappReadiness';
 import ClientAgentReview from '@/lib/whatsappAgent/ClientAgentReview';
 import MainProjectInterest from '@/pages/Sales/components/MainProjectInterest';
@@ -803,6 +804,7 @@ export default function ChatDetail({ recordId, line = null }: {
             <IconButton label={t.dismiss} icon={<X />} onClick={() => setDetailNotice(null)} />
           </p>
         )}
+        {chatWid && <StopLine key={chatWid} chatWid={chatWid} newest={`${newestMessageId ?? ''}:${lastMessageAt ?? ''}`} />}
         {identity.status === 'ready' && chatLineKind === 'official' && (
           <OfficialChatBar chat={identity} lastMessageAt={lastMessageAt} />
         )}

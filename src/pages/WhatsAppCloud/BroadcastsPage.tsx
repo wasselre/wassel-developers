@@ -328,7 +328,7 @@ export default function BroadcastsPage() {
                 </div>
                 {(confirmation?.id === broadcast.id || results[broadcast.id]) && <div className="broadcasts-row__more">
                   {confirmation?.id === broadcast.id && <>
-                    <p className="broadcasts-line broadcasts-line--danger" role="alert">{confirmation.action === 'cancel' ? t('Cancel this draft? It will not be scheduled.', 'إلغاء هذه المسودة؟ لن تُجدول.') : t('Stop this broadcast? Messages already sent stay sent.', 'إيقاف هذه الرسالة الجماعية؟ ما أُرسل يبقى مرسلاً.')}</p>
+                    <p className="broadcasts-line broadcasts-line--danger" role="alert">{confirmation.action === 'cancel' ? t('Cancel this draft? It will not be scheduled.', 'إلغاء هذه المسودة؟ لن تُجدول.') : t('Stop this broadcast? Messages already sent stay sent. Some people in this round may still get it.', 'إيقاف هذه الرسالة الجماعية؟ ما أُرسل يبقى مرسلاً، وقد تصل إلى بعض من في هذه الدفعة.')}</p>
                     <div className="broadcasts-actions">
                       <Button tone="danger" disabled={busy} onClick={() => void run(async () => { await cancelBroadcast(broadcast.id); setConfirmation(null); }, confirmation.action === 'cancel' ? t('Draft cancelled.', 'أُلغيت المسودة.') : t('Stopped.', 'أُوقفت.'))}>
                         {confirmation.action === 'cancel' ? t('Cancel draft', 'إلغاء المسودة') : t('Stop broadcast', 'إيقاف الرسالة')}

@@ -8,6 +8,8 @@ import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { UndoProvider } from '@/components/ui/standard/UndoProvider';
 import { installAccessPreviewRpc } from '@/lib/access/client';
 import { useAccessStore } from '@/lib/access/useAccess';
+import { whatsappCloudCapability } from '@/lib/isolation/whatsappCloud';
+import { setPreviewBackend } from '@/lib/whatsappCloud/client';
 import { useAppStore } from '@/stores/appStore';
 import { buildClientPageFixture } from '../clientpage/fixture';
 import i18n from '@/lib/i18n';
@@ -42,6 +44,8 @@ if (!import.meta.env.DEV) throw new Error('The Chats design preview is developme
  *   ?lines=both          a second, official (Meta) line with one chat, so rows show both kinds of line
  *   ?frame=sales          the inbox where the app puts it: the real side menu, top bar (Header) and Sales section bar
  *                         (SalesWhatsAppFrame) around the embedded inbox, so a laptop's height is measured as it is
+ *   ?stop=1               the customer stopped automatic messages: the line above the message box (?stop=view: for a
+ *                         person who may not send, so without «تراجع»); ?fail=undo refuses the undo
  *   ?fail=save            every save is refused by the sample server; ?fail=send fails every send
  * Nothing here reaches Supabase or any network: every request outside this page's own files is refused and every
  * store action that would call the server is answered from fixture.ts.
@@ -79,13 +83,39 @@ const fixture = buildChatsFixture({ status, origin: window.location.origin, many
 // The client's page opened over a chat reads the person's access like the app does: the client page preview's
 // sample access, as the company owner so every sample workspace (our projects for the generator) is visible, answered
 // in the page.
-const access = { ...buildClientPageFixture().access, is_owner: true };
+const sampleAccess = buildClientPageFixture().access;
+const access = params.get('stop') === 'view'
+  ? { ...sampleAccess, workspaces: sampleAccess.workspaces.map((w) => ({ ...w, permissions: { ...w.permissions, 'conversations.view': 'all' as const } })) }
+  : { ...sampleAccess, is_owner: true };
 installAccessPreviewRpc(async (name) => {
   if (name === 'app_access_me') return access;
   if (name === 'app_modules_me') return [];
   throw new Error(`The design preview has no ${name}.`);
 });
 useAccessStore.setState({ me: access, status: 'ready', error: '' });
+// The stop list (?stop): every sample chat is on it, answered in the page; any other read here finds nothing.
+if (params.has('stop')) {
+  const stopped = new Set(Object.values(fixture.records).flat().map((r) => String(r.data.wid ?? '')));
+  const stoppedAt = new Date(Date.now() - 24 * 3_600_000).toISOString();
+  const read = (table: string) => {
+    let wid = '';
+    const query = {
+      select: () => query,
+      eq: (_column: string, value: string) => { wid = value; return query; },
+      limit: async () => ({
+        data: table === 'app_whatsapp_opt_outs' && stopped.has(wid) ? [{ chat_wid: wid, source: 'keyword', opted_out_at: stoppedAt }] : [], error: null,
+      }),
+    };
+    return query;
+  };
+  const rpc = async (name: string, args: { p_chat_wid: string }) => {
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    if (name !== 'app_wa_opt_back_staff' || fail === 'undo') return { data: null, error: { message: 'sample refusal' } };
+    stopped.delete(args.p_chat_wid);
+    return { data: { back: true, chats: [args.p_chat_wid] }, error: null };
+  };
+  setPreviewBackend({ capability: whatsappCloudCapability, database: { from: read, rpc } as never });
+}
 const refused: SaveResult = { status: 'conflict', kind: 'hard_stop', message: 'invalid_fields: sample refusal' } as SaveResult;
 const chatsModelId = fixture.models.find((m) => m.name === 'chats')!.id;
 

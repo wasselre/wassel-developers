@@ -110,6 +110,12 @@ describe('ad spend statement', () => {
     expect(wide.row()).not.toMatch(/[٠-٩]/);
     expect(rpc).toHaveBeenCalledTimes(1);
     expect(wide.renderer.root.findAll(node => node.type === 'input' && node.props['data-picker']).map(node => node.props.value)).toEqual([month.from, month.to]);
+    // Days picked by hand: the folded row follows them and names no quick range.
+    await act(async () => { wide.renderer.root.findAll(node => node.type === 'input' && node.props['data-picker'])[1]!.props.onChange({ target: { value: month.from } }); });
+    expect(wide.fold().props.open).toBe(false);
+    expect(wide.row()).not.toContain('آخر');
+    expect(wide.row()).toContain(`${dayWords(month.from).split(' ')[0]} `);
+    expect(wide.row().startsWith('تصفية')).toBe(true);
     await act(async () => { wide.renderer.unmount(); });
 
     // A phone starts folded. Days that can't be used open the filter, and a press on its title doesn't hide their message.

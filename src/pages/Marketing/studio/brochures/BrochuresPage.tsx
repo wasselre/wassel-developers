@@ -14,7 +14,7 @@ import { captureTaskPageReturn, restoreTaskPageReturn, type TaskPageReturn } fro
 import { ViewSwitch, viewSwitchTabId } from '@/components/ui/standard/ViewSwitch';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { NOT_IN_PLAN } from '@/lib/aiPlanText';
-import { useTight } from './useTight';
+import { useTight } from '../useTight';
 import { MarketingPageHead } from '../../MarketingPageHead';
 import { ErrorNotice, useStudio } from '../../StudioWorkspace';
 import { useAct, useLoad } from '../common';

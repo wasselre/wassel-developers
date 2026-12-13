@@ -45,7 +45,7 @@ export function BrochureChip({ row }: { row: BrochureRow }) {
 
 export function BrochureDate({ row }: { row: BrochureRow }) {
   const s = useStudio();
-  return <p className="br-quiet">{dateText(row.finished_at ?? row.created_at, s.ar, true)}{row.is_sample ? ` · ${s.text('نموذج ملف', 'Profile sample')}` : ''}</p>;
+  return <p className="br-quiet">{dateText(row.finished_at ?? row.created_at, s.ar, true).replace(/ (am|pm|ص|م)$/, '\u00a0$1')}{row.is_sample ? ` · ${s.text('نموذج ملف', 'Profile sample')}` : ''}</p>;
 }
 
 /** Why it failed, what was left out, why it is not sent, and where a released one went. Nothing when all is well. */

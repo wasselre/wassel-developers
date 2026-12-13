@@ -22,6 +22,7 @@ import SuggestedProjectsPage from '@/pages/Followups/SuggestedProjectsPage';
 import { useTrackPageTrail } from '@/lib/navigation/returnOrigin';
 import { useAppStore } from '@/stores/appStore';
 import { mergeRecordBatch } from '@/lib/realtime/mergeHandlers';
+import { installUnitReadPreview } from '@/lib/projects/soldCheck';
 import type { AppRecord } from '@/types';
 import {
   buildFollowupsFixture,
@@ -196,6 +197,21 @@ useAppStore.setState({
   openChatComposer: () => undefined,
 } as never);
 
+const unitNamed = (unitNumber: string): AppRecord => {
+  const unit = Object.values(useAppStore.getState().records).flat().find((r) => r.data.unit_code === unitNumber || r.data.unit_number === unitNumber);
+  if (!unit) throw new Error(`no unit ${unitNumber} in the preview`);
+  return unit;
+};
+const soldRow = (unit: AppRecord): AppRecord => ({ ...unit, updated_at: new Date(Date.now() + 60_000).toISOString(), data: { ...unit.data, unit_status: 'sold' } });
+// The units as the database has them, for the read before a save: a sale can be there with no news of it here.
+const soldInDatabase = new Set<string>();
+let unitReads = 0, unitReadFails = false;
+installUnitReadPreview(async (ids) => {
+  unitReads += 1;
+  if (unitReadFails) throw new Error('The preview cannot read the units.');
+  return Object.values(useAppStore.getState().records).flat().filter((r) => ids.includes(r.id)).map((r) => (soldInDatabase.has(r.id) ? soldRow(r) : r));
+});
+
 (window as typeof window & { followupsPreview?: unknown }).followupsPreview = {
   asked,
   record: (modelName: string, recordId: string) => {
@@ -209,12 +225,11 @@ useAppStore.setState({
     return m ? state.records[m.id] ?? [] : [];
   },
   /** Someone else sells the unit: the changed row arrives the way the live feed brings it. */
-  sell: (unitNumber: string) => {
-    const unit = Object.values(useAppStore.getState().records).flat().find((r) => r.data.unit_code === unitNumber || r.data.unit_number === unitNumber);
-    if (!unit) throw new Error(`no unit ${unitNumber} in the preview`);
-    const row = { ...unit, updated_at: new Date(Date.now() + 60_000).toISOString(), data: { ...unit.data, unit_status: 'sold' } };
-    return mergeRecordBatch([{ event: 'UPDATE', row }], useAppStore.setState as Parameters<typeof mergeRecordBatch>[1])[0];
-  },
+  sell: (unitNumber: string) => mergeRecordBatch([{ event: 'UPDATE', row: soldRow(unitNamed(unitNumber)) }], useAppStore.setState as Parameters<typeof mergeRecordBatch>[1])[0],
+  /** Sold, but the news never reaches this window. */
+  sellUnheard: (unitNumber: string) => { soldInDatabase.add(unitNamed(unitNumber).id); },
+  failUnitReads: () => { unitReadFails = true; },
+  unitReads: () => unitReads,
 };
 
 /** Stands in for the pages the follow-up opens (the work queue, a client, an appointment); back returns. */

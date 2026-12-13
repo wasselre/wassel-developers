@@ -18,6 +18,7 @@ import { resolveUnitView } from '@/lib/projects/unitView';
 import { saveProjectToClient, saveUnitToClient } from '@/lib/matching/saveUnitOption';
 import type { SaveOptionResult } from '@/lib/matching/clientOptions';
 import { soldSentence } from '@/lib/projects/soldUnits';
+import { unitsSoldNow } from '@/lib/projects/soldCheck';
 import ProjectsUnitsBrowser from '@/pages/Chats/components/ProjectsUnitsBrowser';
 import ProjectDetailPage from '@/pages/Projects/ProjectDetailPage';
 import UnitDrawer from '@/pages/Projects/components/UnitDrawer';
@@ -147,6 +148,15 @@ export default function BookingProjectPreferences({ client, draft, followupId, r
     if (!project || saving || readOnly || !canSave || unavailable) return;
     setSaving(true); setSaveMessage(''); setSaveFailed(false);
     try {
+      const sold = await unitsSoldNow(selectedUnits.map((unit) => unit.id));
+      if (sold.length) {
+        // They leave the choice and nothing is saved: the person reads which, then presses again.
+        manuallySelected.current = true;
+        setUnitIds((current) => current.filter((id) => !sold.some((unit) => unit.id === id)));
+        setSaveFailed(true);
+        setSaveMessage(soldSentence(sold.map((unit) => unit.label), isAr, true));
+        return;
+      }
       const results: SaveOptionResult[] = [];
       // Each unit save also upserts its parent project. Serialize units so the
       // shared project option never receives concurrent versioned writes.
@@ -174,6 +184,7 @@ export default function BookingProjectPreferences({ client, draft, followupId, r
     if (!openUnit || openUnit.status?.value !== 'available' || readOnly || !canSave || saving) return;
     setSaving(true); setUnitSaveMessage('');
     try {
+      if ((await unitsSoldNow([openUnit.id])).length) return; // the card now says it is sold
       const pair = await saveUnitToClient(client.id, openUnit.raw, 'follow_up');
       const results = [pair.unit, ...(pair.project ? [pair.project] : [])];
       const conflict = results.find(result => result.conflict)?.conflict;

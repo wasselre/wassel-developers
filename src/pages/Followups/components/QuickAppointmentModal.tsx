@@ -13,6 +13,7 @@ import { Building2 } from 'lucide-react';
 import DynamicField from '@/pages/Records/components/DynamicField';
 import type { PickedToolClient } from '@/pages/Sales/components/ClientSearch';
 import { soldSentence } from '@/lib/projects/soldUnits';
+import { unitsSoldNow } from '@/lib/projects/soldCheck';
 import { useProjectUnitsPicker } from '@/pages/Records/components/ProjectUnitsPicker';
 import { phoneFieldSlugs } from '@/lib/haberchat/normalize';
 import { DateTimePicker } from '@/components/ui/standard/DateTimePicker';
@@ -135,6 +136,15 @@ export default function QuickAppointmentModal({ clientId, phone, salesRep, follo
     setSoldNotice(soldSentence(picker.soldUnits.map((unit) => unit.label), isAr, true));
     setData((d) => ({ ...d, units: (Array.isArray(d.units) ? (d.units as string[]) : []).filter((id) => !gone.includes(id)) }));
   }, [soldKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Asked just before saving: the units sold meanwhile leave the appointment, and the person presses again. */
+  const dropSoldUnits = async (): Promise<boolean> => {
+    const chosen = Array.isArray(data.units) ? (data.units as string[]) : [];
+    const sold = await unitsSoldNow(chosen);
+    if (!sold.length) return false;
+    setSoldNotice(soldSentence(sold.map((unit) => unit.label), isAr, true));
+    setData((d) => ({ ...d, units: (Array.isArray(d.units) ? (d.units as string[]) : []).filter((id) => !sold.some((unit) => unit.id === id)) }));
+    return true;
+  };
 
   if (!apptModel) return null;
 
@@ -157,6 +167,7 @@ export default function QuickAppointmentModal({ clientId, phone, salesRep, follo
     }
     setSaving(true);
     try {
+      if (await dropSoldUnits()) return false;
       const now = new Date().toISOString();
       const rec: AppRecord = { id: recordId, model_id: apptModel.id, data: { ...data, appointment_date: appointmentDate }, created_at: now, updated_at: now };
       const res = await saveRecord(rec, { expectedVersion: null });

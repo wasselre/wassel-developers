@@ -393,6 +393,54 @@ async function checkSoldMeanwhile(page, origin, width, lang) {
   await sell();
   await trigger.waitFor({ state: 'detached', timeout: 10000 }).catch(() => { throw new Error(`${label}: a sold unit stays in the appointment`); });
   if (!/N-102/.test(await form.textContent())) throw new Error(`${label}: the appointment does not say which unit was sold`);
+
+  // The news never comes: the read just before the save finds it (Sales review, 13 Dec 2026).
+  const toAppointment = async () => {
+    await open(page, origin, width, q(lang));
+    await page.getByRole('button', { name: ar ? 'المواعيد والزيارات' : 'Appointments & visits' }).last().click();
+    await page.getByRole('button', { name: ar ? 'حجز موعد' : 'Book an appointment' }).last().click();
+    await form.locator('[data-picker-trigger]').filter({ hasText: ar ? /مشروع/ : /Project/i }).first().click();
+    await openUnits();
+    await box.click();
+    await choose().click();
+    await sheet.waitFor({ state: 'detached' });
+    await trigger.waitFor();
+    await form.locator('.standard-date-time-picker [data-picker-trigger]').click();
+    await page.getByRole('button', { name: ar ? /^غداً/ : /^Tomorrow/ }).first().click();
+    await page.locator('button[aria-pressed]').filter({ hasText: /^10:00/ }).first().click();
+    await page.getByRole('button', { name: ar ? /^تأكيد/ : /^Confirm/ }).click();
+  };
+  const saveIt = form.getByRole('button', { name: ar ? 'حفظ الموعد' : 'Save appointment' });
+  const saves = () => preview(page, () => window.followupsPreview.asked.saves.filter((data) => data.appointment_date));
+  for (const news of ['lost', 'unread', 'none']) {
+    await toAppointment();
+    if (news !== 'none') await preview(page, () => window.followupsPreview.sellUnheard('N-102'));
+    if (news === 'unread') await preview(page, () => window.followupsPreview.failUnitReads());
+    await saveIt.click();
+    if (news === 'lost') {
+      await trigger.waitFor({ state: 'detached', timeout: 10000 }).catch(() => { throw new Error(`${label}: the save does not stop for a unit sold without news`); });
+      if (!(ar ? /N-102 بيعت بعد اختيارها/ : /N-102 was sold after you chose it/).test(await form.textContent())) throw new Error(`${label}: the stopped save does not say why`);
+      if ((await saves()).length) throw new Error(`${label}: the appointment was saved with a sold unit`);
+      if (process.env.SOLD_SHOT) await page.screenshot({ path: `${process.env.SOLD_SHOT}/stopped-${lang}-${width}.png` });
+      await saveIt.click();
+    }
+    await form.waitFor({ state: 'detached' });
+    const saved = await saves();
+    const want = news === 'lost' ? 0 : 1;
+    if (saved.length !== 1 || (saved[0].units ?? []).length !== want) throw new Error(`${label}: news ${news}: saved ${JSON.stringify(saved.map((data) => data.units))}`);
+    if (await preview(page, () => window.followupsPreview.unitReads()) !== 1) throw new Error(`${label}: news ${news}: the units were not read once before the save`);
+  }
+
+  // The follow-up's «save selection» asks the same.
+  await openBrowser();
+  await box.click();
+  await choose().click();
+  await sheet.waitFor({ state: 'detached' });
+  await preview(page, () => window.followupsPreview.sellUnheard('N-102'));
+  const before = await preview(page, () => window.followupsPreview.asked.saves.length);
+  await card.getByRole('button', { name: ar ? 'حفظ الاختيار' : 'Save selection' }).click();
+  await card.getByText(ar ? /N-102 بيعت بعد اختيارها/ : /N-102 was sold after you chose it/).waitFor({ timeout: 10000 }).catch(() => { throw new Error(`${label}: the follow-up saved, or does not say the unit was sold`); });
+  if (await preview(page, () => window.followupsPreview.asked.saves.length) !== before) throw new Error(`${label}: the follow-up saved a sold unit`);
 }
 
 /**

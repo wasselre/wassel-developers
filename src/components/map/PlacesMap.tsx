@@ -25,6 +25,8 @@ const NAMED_PINS = 80;
 const ALONE_ZOOM = 18;
 /** Passing over many pins opens nothing; leaving a pin leaves time to reach its card. */
 const OPEN_MS = 150, CLOSE_MS = 350;
+/** Long enough for a service to have moved after a press on a gathered pin. */
+const NEARER_MS = 600;
 /** The controls' row at the top of the map: an opened pin on a phone stays under it. */
 const CONTROLS = 60;
 const canHover = () => typeof window.matchMedia === 'function' && window.matchMedia('(hover: hover)').matches;
@@ -91,12 +93,18 @@ export default function PlacesMap({ pins, isAr, focus = null, cityIds, missing =
     if (!engine) return;
     let off: Array<() => void> = [];
     const nodes = pinNodes.current;
+    // The zoom the pins were last gathered for; null: gather them again once the map has settled, whatever its zoom.
+    let gatheredAt: number | null = null, nearer = 0;
     const draw = () => {
+      // Without every position the pins would all lie on one spot and become one: wait for the next time it settles.
+      const at = new Map(pins.map((pin) => [pin.id, engine.project(pin)]));
+      if ([...at.values()].some((point) => !point)) { gatheredAt = null; return; }
+      gatheredAt = engine.zoom();
       off.forEach((remove) => remove()); off = []; nodes.clear();
       // Names may overlap; places so near each other that a name would hide another whole gather into one pin. An open one stands alone.
       const many = pins.length > NAMED_PINS && engine.zoom() < 16, alone = pins.filter((pin) => pin.id === shownRef.current);
-      const rest = pins.filter((pin) => pin.id !== shownRef.current), at = (pin: PlacePin) => engine.project(pin) ?? { x: 0, y: 0 };
-      const groups = [...(engine.zoom() >= ALONE_ZOOM ? rest.map((pin) => ({ key: pin.id, pins: [pin] })) : groupPins(rest, at, many ? 72 : 28)), ...alone.map((pin) => ({ key: pin.id, pins: [pin] }))];
+      const rest = pins.filter((pin) => pin.id !== shownRef.current);
+      const groups = [...(engine.zoom() >= ALONE_ZOOM ? rest.map((pin) => ({ key: pin.id, pins: [pin] })) : groupPins(rest, (pin) => at.get(pin.id)!, many ? 72 : 28)), ...alone.map((pin) => ({ key: pin.id, pins: [pin] }))];
       for (const group of groups) {
         const pin = group.pins[0]!, holder = document.createElement('div'), button = document.createElement('button');
         holder.className = 'place-pin'; button.type = 'button'; holder.append(button);
@@ -104,7 +112,14 @@ export default function PlacesMap({ pins, isAr, focus = null, cityIds, missing =
           holder.classList.add(many ? 'place-pin--count' : 'place-pin--group');
           const first = document.createElement('span'); first.dir = 'auto'; first.textContent = many ? String(group.pins.length) : `${pin.name} +${group.pins.length - 1}`; button.append(first);
           button.setAttribute('aria-label', L(`${group.pins.length} مشاريع هنا، اضغط للتقريب`, `${group.pins.length} projects here, zoom in`));
-          button.addEventListener('click', () => engine.fit(group.pins, { top: 110, bottom: 90, left: 130, right: 130 }, ALONE_ZOOM));
+          button.addEventListener('click', () => {
+            const before = engine.zoom();
+            gatheredAt = null;
+            engine.fit(group.pins, { top: 110, bottom: 90, left: 130, right: 130 }, ALONE_ZOOM);
+            // A press always comes nearer, also when the map finds that the places fit already.
+            window.clearTimeout(nearer);
+            nearer = window.setTimeout(() => { if (engine.zoom() < before + 0.5) engine.look(pin, before + 1); }, NEARER_MS);
+          });
           off.push(engine.attach(holder, pin, 'bottom', 2));
           continue;
         }
@@ -131,13 +146,14 @@ export default function PlacesMap({ pins, isAr, focus = null, cityIds, missing =
     if (pins.length) {
       const small = (wrap.current?.clientWidth ?? 0) < SHEET_BELOW;
       engine.fit(pins, small ? { top: 100, bottom: 90, left: 86, right: 86 } : { top: 90, bottom: 60, left: 110, right: 110 }, 15);
+      // The service may give the new zoom before it has drawn it: the pins above were gathered for the old view.
+      gatheredAt = null;
     }
-    let zoom = engine.zoom();
     const listeners = [
-      engine.on('settled', () => { if (engine.zoom() !== zoom) { zoom = engine.zoom(); draw(); } }),
+      engine.on('settled', () => { if (engine.zoom() !== gatheredAt) draw(); }),
       engine.on('grabbed', () => { if (!pinnedRef.current) closeCard(); }),
     ];
-    return () => { listeners.forEach((remove) => remove()); off.forEach((remove) => remove()); nodes.clear(); };
+    return () => { window.clearTimeout(nearer); listeners.forEach((remove) => remove()); off.forEach((remove) => remove()); nodes.clear(); };
     // Keyed on the pins' content, not on the array a parent makes anew on every render.
   }, [engine, pinsKey, isAr, openCard, closeCard, leaveCard, stopTimers]); // eslint-disable-line react-hooks/exhaustive-deps
   const [drawn, setDrawn] = useState(0);

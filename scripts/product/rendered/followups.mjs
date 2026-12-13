@@ -302,6 +302,18 @@ async function checkProjectOrder(page, origin, width, lang) {
   if (!(await plain.textContent()).includes(w.add) || (await plain.textContent()).includes(w.suits)) throw new Error(`${label}: without preferences the list does not say why nothing is marked`);
 }
 
+/** The map answers a move late: its pins stand where they stay once nothing has moved for a moment. */
+async function mapAtRest(page) {
+  const where = () => page.locator('.place-pin button').evaluateAll((all) => all.map((el) => { const box = el.getBoundingClientRect(); return `${el.textContent}${Math.round(box.left)},${Math.round(box.top)}`; }).join(' '));
+  for (let last = await where(), still = 0, turn = 0; still < 3; turn += 1) {
+    if (turn > 80) throw new Error('the map never comes to rest');
+    await page.waitForTimeout(100);
+    const now = await where();
+    still = now && now === last ? still + 1 : 0;
+    last = now;
+  }
+}
+
 /**
  * The projects map (Sales review, point 14), on Google's stand-in and on Esri's: a pin's card opens above or below it and
  * inside the map, at its full size; the pin under the mouse comes before its neighbours; the card stays open on the way to
@@ -329,6 +341,7 @@ async function checkProjectMap(page, origin, width, lang, service) {
   // Esri refused: the map is Google's, with the same pins.
   await page.locator(`[data-map="${service === 'esri' ? 'esri' : 'google'}"]`).waitFor();
   await page.locator('.place-name').first().waitFor();
+  await mapAtRest(page);
   const card = page.locator('[data-pin-card]');
   const pinned = (name) => page.locator('.place-pin:not(.place-pin--group) button').filter({ hasText: new RegExp(`^${name} ·`) });
   // Where a pin's own name can be pointed at, past the names over it.
@@ -373,6 +386,7 @@ async function checkProjectMap(page, origin, width, lang, service) {
       // A press on the gathered pin comes nearer until each stands for itself, the hovered one before its neighbours.
       await page.locator('.place-pin--group button').click();
       await page.locator('.place-pin--group').waitFor({ state: 'detached' });
+      await mapAtRest(page);
       for (const name of ['واحة الربيع', 'واحة الربيع 2', 'بيوت الندى']) {
         const spot = await pin(name);
         await page.mouse.move(spot.x, spot.y);
@@ -382,6 +396,7 @@ async function checkProjectMap(page, origin, width, lang, service) {
       await sheet.getByRole('button', { name: ar ? 'قائمة' : 'List', exact: true }).click();
       await sheet.getByRole('button', { name: ar ? 'خريطة' : 'Map', exact: true }).click();
       await page.locator('.place-name').first().waitFor();
+      await mapAtRest(page);
       Object.assign(at, await pin('مساكن الشرق'));
     }
     await page.mouse.move(at.x, at.y);
@@ -415,6 +430,32 @@ async function checkProjectMap(page, origin, width, lang, service) {
   if (lang === 'ar') await card.getByRole('button', { name: 'التفاصيل', exact: true }).click();
   else await card.locator('h3 span').click();
   await sheet.locator('.project-card--open').waitFor();
+}
+
+/**
+ * Places from the Red Sea to the Gulf (live fault, 13 Dec 2026: all projects in one pin, and a press on it did nothing).
+ * Google answers late: the first view still shows the cities apart, and each press on a gathered pin comes nearer.
+ */
+async function checkWideMap(page, origin, width, lang, service) {
+  const ar = lang === 'ar';
+  const label = `followups-wide-map-${service}-${width}-${lang}`;
+  await open(page, origin, width, q(lang, `projects=wide${service === 'google' ? '' : '&map=esri'}`));
+  await page.locator('[data-mode="task"] h1').waitFor();
+  await page.getByRole('button', { name: ar ? 'تصفح المشاريع والوحدات' : 'Browse projects & units', exact: true }).click();
+  await page.getByRole('dialog').first().getByRole('button', { name: ar ? 'خريطة' : 'Map', exact: true }).click();
+  const pins = () => page.locator('.place-pin button').evaluateAll((all) => all.map((el) => ({ text: el.textContent, x: Math.round(el.getBoundingClientRect().left) })));
+  await page.locator('.place-pin').first().waitFor();
+  await mapAtRest(page);
+  const first = await pins();
+  const far = Math.max(...first.map((pin) => pin.x)) - Math.min(...first.map((pin) => pin.x));
+  if (first.length < 5 || far < width / 4) throw new Error(`${label}: the first view shows ${first.length} pins, ${far} px apart: ${first.map((pin) => pin.text).join(' | ')}`);
+  for (let press = 1; await page.locator('.place-pin--group').count(); press += 1) {
+    if (press > 8) throw new Error(`${label}: pressing a gathered pin never parts its places`);
+    const before = JSON.stringify(await pins());
+    await page.locator('.place-pin--group button').first().evaluate((node) => node.click());
+    await page.waitForFunction((was) => JSON.stringify([...document.querySelectorAll('.place-pin button')].map((el) => ({ text: el.textContent, x: Math.round(el.getBoundingClientRect().left) }))) !== was, before, { timeout: 5000 }).catch(() => { throw new Error(`${label}: a press on a gathered pin does nothing`); });
+    await mapAtRest(page);
+  }
 }
 
 /** A refused completion is said in a banner in view; preferences save on their own; the appointment sheet. */
@@ -701,6 +742,9 @@ async function main() {
           await checkProjectMap(page, server.origin, width, lang, service);
           console.log(`ok followups-project-map-${service}-${width}-${lang}: the card opens by its pin, whole and inside the map; overlapping names; stays while used; the map still; send window and details`);
         }
+        esri.refuse = false;
+        for (const service of ['google', 'esri']) await checkWideMap(page, server.origin, width, lang, service);
+        console.log(`ok followups-wide-map-${width}-${lang}: far places apart in the first view; a press on a gathered pin always comes nearer`);
         await checkFinder(page, server.origin, width, lang);
         console.log(`ok followups-finder-${width}-${lang}: presented and result, message in place, «تم» to the follow-up, empty/needs/failed/timeout`);
         for (const status of Object.keys(STATES)) console.log(`ok followups-${width}-${lang}-${status}: ${await checkStatus(page, server.origin, width, lang, status)}`);

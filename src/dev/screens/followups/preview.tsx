@@ -91,7 +91,7 @@ window.WebSocket = class {
 } as unknown as typeof WebSocket;
 
 setDistrictShapeSource(async () => sampleDistricts());
-const fixture = buildFollowupsFixture({ status, access: params.get('access') === 'view' ? 'view' : 'edit', many: params.get('projects') === 'many' });
+const fixture = buildFollowupsFixture({ status, access: params.get('access') === 'view' ? 'view' : 'edit', many: ['many', 'wide'].includes(params.get('projects') ?? ''), wide: params.get('projects') === 'wide' });
 installAccessPreviewRpc(async (name) => {
   if (name === 'app_access_me') return fixture.access;
   if (name === 'app_modules_me') return [];
@@ -156,8 +156,8 @@ installFollowupPreviewApis({
     refresh: async () => undefined,
   },
   send: {
-    context: async (clientId: string) => sendContext(clientId, Date.now(), params.get('projects') === 'many'),
-    contextForTask: async () => sendContext(null, Date.now(), params.get('projects') === 'many'),
+    context: async (clientId: string) => sendContext(clientId, Date.now(), ['many', 'wide'].includes(params.get('projects') ?? '')),
+    contextForTask: async () => sendContext(null, Date.now(), ['many', 'wide'].includes(params.get('projects') ?? '')),
     messages: async () => [],
     saveMessage: async () => [],
     send: async (input: unknown) => { asked.sends.push(input); return { send: { id: 'preview-send', status: 'sent' } }; },

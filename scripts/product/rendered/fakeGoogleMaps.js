@@ -2,8 +2,12 @@
  * A stand-in for Google Maps in the rendered checks: no key, no network. It draws a plain background, puts each marker
  * where its coordinates fall and sends the same events (mouseover, mouseout, click, dragstart, bounds_changed, idle),
  * so a check can hover a pin and look at what the app does. It is never part of the app.
+ *
+ * It answers late, as Google does: getZoom() and getCenter() give the new view at once, but an overlay has no projection
+ * until it is added, and its projection follows a move only once the view is drawn (live fault, 13 Dec 2026).
  */
 (() => {
+  const DRAWN_MS = 40;
   const listeners = new WeakMap();
   const add = (target, name, fn) => { const map = listeners.get(target) ?? new Map(); listeners.set(target, map); const set = map.get(name) ?? new Set(); map.set(name, set); set.add(fn); return { remove: () => set.delete(fn) }; };
   const fire = (target, name, ...args) => { for (const fn of [...(listeners.get(target)?.get(name) ?? [])]) fn(...args); };
@@ -20,12 +24,19 @@
       div.style.position = 'relative'; div.style.overflow = 'hidden'; div.style.isolation = 'isolate'; div.dataset.fakeMap = '';
       div.style.background = 'repeating-linear-gradient(32deg,#e6dcc6 0 2px,transparent 2px 90px),repeating-linear-gradient(122deg,#e6dcc6 0 2px,transparent 2px 120px),#f2ead9';
       div.addEventListener('click', (e) => { if (e.target === div) fire(this, 'click', {}); });
+      this.drawn = { center: this.center, zoom: this.zoom };
       setTimeout(() => { fire(this, 'bounds_changed'); fire(this, 'idle'); }, 0);
     }
     // World pixels at this zoom, close enough to Mercator for a city.
-    world(p) { const s = 256 * 2 ** this.zoom; return { x: ((new LatLng(p).b + 180) / 360) * s, y: ((1 - Math.asinh(Math.tan((new LatLng(p).a * Math.PI) / 180)) / Math.PI) / 2) * s }; }
+    world(p, zoom = this.zoom) { const s = 256 * 2 ** zoom; return { x: ((new LatLng(p).b + 180) / 360) * s, y: ((1 - Math.asinh(Math.tan((new LatLng(p).a * Math.PI) / 180)) / Math.PI) / 2) * s }; }
     pixel(p) { const a = this.world(p), c = this.world(this.center); return new Point(a.x - c.x + this.div.clientWidth / 2, a.y - c.y + this.div.clientHeight / 2); }
-    moved() { for (const m of this.markers) m.place(); for (const o of this.overlays) o.draw?.(); fire(this, 'bounds_changed'); fire(this, 'center_changed'); setTimeout(() => fire(this, 'idle'), 0); }
+    /** Where the view on screen puts a place: after a move that is the old view until the new one is drawn. */
+    shown(p) { const a = this.world(p, this.drawn.zoom), c = this.world(this.drawn.center, this.drawn.zoom); return new Point(a.x - c.x + this.div.clientWidth / 2, a.y - c.y + this.div.clientHeight / 2); }
+    moved() {
+      for (const m of this.markers) m.place();
+      fire(this, 'center_changed'); clearTimeout(this.soon);
+      this.soon = setTimeout(() => { this.drawn = { center: this.center, zoom: this.zoom }; for (const o of this.overlays) if (o.added) o.draw?.(); fire(this, 'bounds_changed'); fire(this, 'idle'); }, DRAWN_MS);
+    }
     panTo(p) { this.center = new LatLng(p); window.fakeMapMoves = (window.fakeMapMoves ?? 0) + 1; this.moved(); } setCenter(p) { this.center = new LatLng(p); this.moved(); }
     panBy(x, y) { const s = 256 * 2 ** this.zoom; const c = this.world(this.center); const wy = c.y + y, wx = c.x + x; this.center = new LatLng((Math.atan(Math.sinh(Math.PI * (1 - (2 * wy) / s))) * 180) / Math.PI, (wx / s) * 360 - 180); this.moved(); }
     getCenter() { return this.center; } getZoom() { return this.zoom; } setZoom(z) { this.zoom = z; this.moved(); fire(this, 'zoom_changed'); } getDiv() { return this.div; } getBounds() { return new LatLngBounds().extend({ lat: 24, lng: 46 }).extend({ lat: 25, lng: 47 }); } setOptions() {}
@@ -44,14 +55,14 @@
   Marker.MAX_ZINDEX = 1000000;
   class OverlayView extends MVC {
     setMap(map) {
-      this.map?.overlays.delete(this); this.pane?.remove();
+      this.map?.overlays.delete(this); this.pane?.remove(); this.added = false;
       const before = this.map; this.map = map;
       if (!map) { if (before) this.onRemove?.(); return; }
       this.pane = document.createElement('div'); this.pane.style.cssText = 'position:absolute;left:0;top:0;width:0;height:0;z-index:3'; map.div.append(this.pane); map.overlays.add(this);
-      setTimeout(() => { this.onAdd?.(); this.draw?.(); }, 0);
+      setTimeout(() => { if (this.map !== map) return; this.added = true; this.onAdd?.(); this.draw?.(); }, DRAWN_MS);
     }
-    getMap() { return this.map; } getPanes() { return this.map ? { overlayMouseTarget: this.pane, overlayLayer: this.pane, floatPane: this.pane } : null; }
-    getProjection() { return this.map ? { fromLatLngToContainerPixel: (p) => this.map.pixel(p), fromLatLngToDivPixel: (p) => this.map.pixel(p) } : null; }
+    getMap() { return this.map; } getPanes() { return this.added ? { overlayMouseTarget: this.pane, overlayLayer: this.pane, floatPane: this.pane } : null; }
+    getProjection() { return this.added ? { fromLatLngToContainerPixel: (p) => this.map.shown(p), fromLatLngToDivPixel: (p) => this.map.shown(p) } : undefined; }
     static preventMapHitsFrom(element) { element.addEventListener('click', (e) => e.stopPropagation()); }
   }
   class Shape extends MVC { setMap() {} setStyle() {} addGeoJson() { return []; } forEach() {} remove() {} setPath() {} setPaths() {} }

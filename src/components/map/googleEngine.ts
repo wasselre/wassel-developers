@@ -7,7 +7,7 @@ import type { LatLng, MapEngine, UseMapEngine } from './mapEngine';
 
 interface Held { element: HTMLElement; at: LatLng; anchor: 'bottom' | 'center'; holder: HTMLElement }
 
-function makeEngine(map: google.maps.Map): { engine: MapEngine; stop: () => void } {
+function makeEngine(map: google.maps.Map, onReady: () => void): { engine: MapEngine; stop: () => void } {
   const held = new Set<Held>();
   const overlay = new google.maps.OverlayView();
   const put = (one: Held) => {
@@ -17,7 +17,9 @@ function makeEngine(map: google.maps.Map): { engine: MapEngine; stop: () => void
     one.holder.style.left = `${point.x}px`; one.holder.style.top = `${point.y}px`;
   };
   overlay.onAdd = () => held.forEach(put);
-  overlay.draw = () => held.forEach(put);
+  // Google gives no position before the overlay's first drawing, some time after it is added: nothing is asked of it until then.
+  let told = false;
+  overlay.draw = () => { held.forEach(put); if (!told && overlay.getProjection()) { told = true; onReady(); } };
   overlay.onRemove = () => held.forEach((one) => one.holder.remove());
   overlay.setMap(map);
   const point = (at: LatLng) => overlay.getProjection()?.fromLatLngToContainerPixel(new google.maps.LatLng(at.lat, at.lng)) ?? null;
@@ -61,8 +63,7 @@ export const useGoogleEngine: UseMapEngine = (box, isAr) => {
     if (!ready || !box.current) return;
     const map = new google.maps.Map(box.current, { center: DEFAULT_MAP_CENTER, zoom: 11, styles: GEO_MAP_STYLE, disableDefaultUI: true, clickableIcons: false, gestureHandling: 'greedy' });
     let made: ReturnType<typeof makeEngine> | null = null;
-    // The projection exists from the first drawn view on.
-    const first = google.maps.event.addListenerOnce(map, 'idle', () => { made = makeEngine(map); setTimeout(() => { if (made) setEngine(made.engine); }, 0); });
+    const first = google.maps.event.addListenerOnce(map, 'idle', () => { made = makeEngine(map, () => setTimeout(() => { if (made) setEngine(made.engine); }, 0)); });
     return () => { first.remove(); made?.stop(); made = null; setEngine(null); };
   }, [ready, box]);
   return { engine, failed: !!loadError || !isMapsKeyConfigured() };

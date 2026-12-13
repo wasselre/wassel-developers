@@ -55,18 +55,21 @@ const PHOTO = typeof window === 'undefined' ? null : new URL('/src/dev/sample-bu
 /** Made-up places for ?projects=many: names that overlap on the map, as a real district's do, and one by each edge. */
 const MANY: Array<[string, number, number]> = [['واحة الربيع', 24.8120, 46.6460], ['واحة الربيع 2', 24.8126, 46.6500], ['بيوت الندى', 24.8112, 46.6535], ['دار الياسمين - المرحلة الثانية', 24.7230, 46.7020],
   ['مساكن الشرق', 24.8240, 46.8420], ['حي الغرب', 24.6420, 46.5560], ['تلال الجنوب', 24.5760, 46.7080], ['قمة الشمال', 24.8930, 46.6050]];
+/** ?projects=wide: the same and others far away, from the Red Sea to the Gulf, as a real company's projects lie. */
+const FAR: Array<[string, number, number]> = [['شاطئ جدة', 21.6120, 39.1480], ['أبراج جدة', 21.5430, 39.1980], ['نسيم مكة', 21.4010, 39.8520], ['واحة المدينة', 24.4810, 39.6010], ['ربى القصيم', 26.3310, 43.9700], ['خليج الدمام', 26.4120, 50.0970], ['ضاحية الخبر', 26.2110, 50.1820]];
 /** Riyadh's larger districts, about where they are, so the local map carries names as the app's does (no database here). */
 const DISTRICTS: Array<[string, string, number, number]> = [['الملقا', 'Al Malqa', 24.806, 46.598], ['النرجس', 'An Narjis', 24.851, 46.672], ['الياسمين', 'Al Yasmin', 24.826, 46.642], ['القيروان', 'Al Qirawan', 24.866, 46.572], ['العارض', 'Al Arid', 24.903, 46.640],
   ['حطين', 'Hittin', 24.765, 46.600], ['العليا', 'Al Olaya', 24.694, 46.685], ['الروضة', 'Ar Rawdah', 24.737, 46.771], ['قرطبة', 'Qurtubah', 24.812, 46.737], ['الرمال', 'Ar Rimal', 24.868, 46.850], ['النسيم', 'An Nasim', 24.732, 46.832], ['الملز', 'Al Malaz', 24.664, 46.736],
   ['السويدي', 'As Suwaidi', 24.592, 46.664], ['الشفا', 'Ash Shifa', 24.552, 46.690], ['العزيزية', 'Al Aziziyah', 24.585, 46.768], ['طويق', 'Tuwaiq', 24.583, 46.545], ['لبن', 'Laban', 24.633, 46.565], ['عرقة', 'Irqah', 24.690, 46.588], ['السلي', 'As Sulay', 24.662, 46.838], ['منفوحة', 'Manfuhah', 24.612, 46.726]];
 export const sampleDistricts = () => DISTRICTS.map(([name, name_en, lat, lng], i) => ({ district_id: id(740 + i), name, name_en, geojson: { type: 'Polygon', coordinates: [[[lng - 0.022, lat - 0.018], [lng + 0.022, lat - 0.018], [lng + 0.022, lat + 0.018], [lng - 0.022, lat + 0.018]]] } }));
 
-export function buildFollowupsFixture({ status = 'ready', access: level = 'edit', now = Date.now(), many = false }: {
+export function buildFollowupsFixture({ status = 'ready', access: level = 'edit', now = Date.now(), many = false, wide = false }: {
   status?: FollowupsStatus;
   access?: FollowupsAccess;
   now?: number;
   /** More projects, with places, for the map and the cards. */
   many?: boolean;
+  wide?: boolean;
 } = {}) {
   const models: AppModel[] = structuredClone(SEED_MODELS);
   for (const [name, n] of [['cities', 720], ['districts', 721]] as const) {
@@ -91,7 +94,7 @@ export function buildFollowupsFixture({ status = 'ready', access: level = 'edit'
     payment_plan_schedule: [{ plan: 'خطة تجريبية', down: 20, before_handover: 0, on_handover: 80, after_handover: 0 }] });
   row('all_projects', 102, { project_name: 'مشروع الشرق · نموذج', location: { city: id(601) }, unit_types: ['شقة'] });
   if (many) {
-    for (const [i, [project_name, latitude, longitude]] of MANY.entries()) {
+    for (const [i, [project_name, latitude, longitude]] of [...MANY, ...(wide ? FAR : [])].entries()) {
       row('all_projects', 120 + i, { project_name: `${project_name} · نموذج`, latitude, longitude, main_image: i === 1 ? null : PHOTO, location: { city: id(601), district: id(602) }, unit_types: ['apartment'], construction_status: i % 2 ? 'structure' : 'ready',
         handover_date: i === 3 ? '2027-09-30' : null, inventory_counts: { total: 40 + i, open: 12 + i, sold: 20, reserved: 8, price_range: i === 6 ? null : i === 7 ? { min: 12_450_000, max: 118_900_000 } : { min: 870_000 + i * 10_000, max: 1_890_000 }, area_range: { min: 114, max: 186 } } });
       for (const n of [0, 1]) row('units', 800 + i * 2 + n, { project_id: id(120 + i), unit_number: String(101 + n), unit_code: `U-0${800 + i * 2 + n}`, unit_type: 'شقة', unit_status: 'available', bedrooms: 3 + n, bathrooms: 3, unit_area: 150 + n * 20, total_price: i === 6 ? null : i === 2 ? 1_900_000 : 1_150_000 + n * 90_000 });

@@ -21,6 +21,7 @@ import { installFollowupPreviewApis } from '@/pages/Followups/lib/previewApis';
 import SuggestedProjectsPage from '@/pages/Followups/SuggestedProjectsPage';
 import { useTrackPageTrail } from '@/lib/navigation/returnOrigin';
 import { useAppStore } from '@/stores/appStore';
+import { PreviewMenuFrame } from '@/dev/PreviewMenuFrame';
 import { mergeRecordBatch } from '@/lib/realtime/mergeHandlers';
 import { installUnitReadPreview } from '@/lib/projects/soldCheck';
 import type { AppRecord } from '@/types';
@@ -276,7 +277,7 @@ function Preview() {
         <p className="fu-preview__note">
           {lang === 'ar' ? 'معاينة محلية · بيانات تجريبية · لا اتصال بالشبكة' : 'Local preview · sample data · no network'}
         </p>
-        <main className="fu-preview__main">
+        <PreviewMenuFrame className="fu-preview__main">
           <BookingZoneOverridesContext.Provider value={[]}>
             <Routes>
               <Route path="/model/followups/:recordId/projects" element={<SuggestedProjectsPage />} />
@@ -286,7 +287,7 @@ function Preview() {
               <Route path="*" element={<Destination />} />
             </Routes>
           </BookingZoneOverridesContext.Provider>
-        </main>
+        </PreviewMenuFrame>
       </div>
       <ToastContainer />
     </BrowserRouter>

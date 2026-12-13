@@ -5,14 +5,14 @@ describe('saying the report\'s numbers', () => {
   it('never turns an unknown spend into a number', () => {
     expect(spendText({ spend: null, spend_status: 'unknown' }, 'SAR', false)).toBe('—');
     expect(spendText({ spend: '0', spend_status: 'unknown' }, 'SAR', false)).toBe('—');
-    expect(spendText({ spend: 1200, spend_status: 'known' }, 'SAR', false)).toBe('1,200 SAR');
-    expect(spendText({ spend: '0', spend_status: 'known' }, 'SAR', false)).toBe('0 SAR');
-    expect(spendText({ spend: 900, spend_status: 'partial' }, 'SAR', false)).toBe('at least 900 SAR');
+    expect(spendText({ spend: 1200, spend_status: 'known' }, 'SAR', false)).toBe('SAR\u00a01,200.00');
+    expect(spendText({ spend: '0', spend_status: 'known' }, 'SAR', false)).toBe('SAR\u00a00.00');
+    expect(spendText({ spend: 900, spend_status: 'partial' }, 'SAR', false)).toBe('at least SAR\u00a0900.00');
     expect(spendText({ spend: 900, spend_status: 'partial' }, 'SAR', true)).toContain('على الأقل');
   });
 
   it('says why there is no cost instead of showing one', () => {
-    expect(costText({ cost_per_signed: '3000.00', cost_reason: null }, 'SAR', false)).toBe('3,000 SAR');
+    expect(costText({ cost_per_signed: '3000.00', cost_reason: null }, 'SAR', false)).toBe('SAR\u00a03,000.00');
     expect(costText({ cost_per_signed: null, cost_reason: 'spend_unknown' }, 'SAR', false)).toBe('Spend unknown');
     expect(costText({ cost_per_signed: null, cost_reason: 'no_signed_reservations' }, 'SAR', true)).toBe('لا حجوزات موقّعة');
     expect(costText({ cost_per_signed: null, cost_reason: null }, 'SAR', false)).toBe('—');
@@ -20,7 +20,7 @@ describe('saying the report\'s numbers', () => {
 
   it('writes money in the account\'s currency', () => {
     expect(moneyText(1234.5, 'USD', false)).toBe('1,234.5 USD');
-    expect(moneyText(1234.5, 'SAR', true)).toBe('1,234.5 ريال');
+    expect(moneyText(1234.5, 'SAR', true)).toBe('\u2067\u20661,234.50\u2069\u00a0ر.س\u061c\u2069');
     expect(moneyText(null, 'SAR', false)).toBeNull();
     expect(moneyText('x', 'SAR', false)).toBeNull();
   });

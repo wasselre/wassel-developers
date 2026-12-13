@@ -3,6 +3,7 @@
  * Pure: the report's numbers come from SQL; this only says them, and never turns an unknown
  * spend into a number.
  */
+import { money } from '@/components/ui/standard/format';
 import type { AttributionModel, CampaignLine, CostReason, SpendReason, SpendStatus } from './client';
 
 type Words = [string, string];
@@ -72,9 +73,8 @@ export function moneyText(v: number | string | null | undefined, currency: strin
   const n = number(v);
   if (n === null) return null;
   // Latin digits in both languages (B6.1).
-  const amount = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(n);
-  const unit = currency === 'SAR' || !currency ? (isAr ? 'ريال' : 'SAR') : currency;
-  return `${amount} ${unit}`;
+  if (currency === 'SAR' || !currency) return money(n, isAr ? 'ar' : 'en');
+  return `${new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(n)} ${currency}`;
 }
 
 /** The spend cell: the amount when known, "at least" the known part when partial, a dash when unknown. */

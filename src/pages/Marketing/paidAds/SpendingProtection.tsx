@@ -34,7 +34,7 @@ export function SpendingProtection({ platform, api: provided }: { platform: 'goo
     {error && <button className="app-btn" onClick={() => void load()}>{s.text('إعادة المحاولة', 'Retry')}</button>}
     {!data && !error && <p role="status">{s.text('جارٍ قراءة الحماية…', 'Loading protection…')}</p>}
     <ul className="app-list">{data?.accounts.map(row => <li key={row.id}>
-      <strong>{s.text('حساب الإعلانات', 'Ad account')} {row.id}</strong>{' · '}
+      <strong>{s.text('حساب الإعلانات', 'Ad account')} <bdi dir="ltr">{row.id}</bdi></strong>{' · '}
       {row.removed ? s.text('أكدت المنصة إزالة الدفع', 'Platform confirmed billing removal') : row.stopped ? s.text('طلب الإيقاف مسجّل؛ إزالة الدفع قيد المتابعة', 'Stop requested; billing removal needs follow-up') : row.healthy ? s.text('الحماية تعمل', 'Protection is healthy') : s.text('الحماية تحتاج متابعة؛ التشغيل الجديد ممنوع', 'Protection needs attention; new activation is blocked')}
       {row.last_success_at && <p className="app-muted">{s.text('آخر فحص ناجح', 'Last successful check')}: {new Date(row.last_success_at).toLocaleString(s.ar ? 'ar-SA' : 'en-GB')}</p>}
       {!row.removed && <div className="app-actions">

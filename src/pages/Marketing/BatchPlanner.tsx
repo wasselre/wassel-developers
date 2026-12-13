@@ -80,6 +80,8 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
   const problemsId = useId(), postId = useId();
+  // On a phone the details stand under all seven days: the window moves to them, and not at all when they already show.
+  useEffect(() => { if (openPost) document.getElementById(postId)?.scrollIntoView?.({ block: 'nearest' }); }, [openPost, postId]);
   const operation = useRef(false), failedAction = useRef<"preview" | "create">("preview");
   const cancel = () => { if (!operation.current) { clearDraft(initial); onClose(); } };
   useEffect(() => setPreview(null), [plan]);

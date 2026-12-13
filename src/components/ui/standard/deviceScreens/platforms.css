@@ -273,6 +273,8 @@
 .xx-heads > span[data-on] { color: #0f1419; font-weight: 700; }
 .xx-heads > span[data-on]::after { position: absolute; bottom: 0; width: 56px; height: 4px; border-radius: 2px; background: #1d9bf0; content: ''; }
 .xx-head { display: flex; gap: 12px; padding: 12px 16px 0; }
+/* A post without words: the picture starts under the name, and the round picture hangs beside it, as in X. */
+.xx-head:not(:has(.xx-text)) { box-sizing: border-box; height: 36px; }
 .xx-head > div { flex: 1; min-width: 0; }
 .xx-name { display: flex; align-items: center; gap: 5px; font-size: 15px; line-height: 20px; }
 .xx-name > bdi { flex: 0 1 auto; min-width: 0; font-weight: 700; }

@@ -12,6 +12,7 @@ import {
   type MetaAdAccountList, type MetaAdAccountOption, type MetaIdentityOption, type MetaSwitchBlocker,
 } from './client';
 import { AccountList, AccountRow, DetailsToggle } from './AccountRows';
+import { KEEP_META_OPEN } from './metaReview';
 
 /**
  * B7: the client chooses the Meta ad account, Facebook Page and Instagram account Wassel runs its campaigns with.
@@ -57,7 +58,7 @@ export interface PickerSummary {
 }
 
 export default function MetaAdAccountPicker({
-  ar, canManage, onReconnect, reconnecting = false, onChanged, onSummary, keepListsOpen = true,
+  ar, canManage, onReconnect, reconnecting = false, onChanged, onSummary, keepListsOpen = KEEP_META_OPEN,
 }: {
   ar: boolean;
   canManage: boolean;
@@ -67,10 +68,7 @@ export default function MetaAdAccountPicker({
   /** The connections list above changed (BW-9). */
   onChanged?: () => void;
   onSummary?: (summary: PickerSummary) => void;
-  /**
-   * Meta's reviewer must see both choice lists without opening anything (META-REVIEW-KEEP, 13 Dec 2026). After Meta
-   * approves, make the default false: the lists then fold once both choices are made and fine, as Saad asked.
-   */
+  /** Both choice lists stand open, with no Details button; its default is the one setting in metaReview.ts. */
   keepListsOpen?: boolean;
 }) {
   const text = useCallback((arabic: string, english: string) => ar ? arabic : english, [ar]);

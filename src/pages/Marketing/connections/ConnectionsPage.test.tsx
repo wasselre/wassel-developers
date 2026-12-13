@@ -18,6 +18,9 @@ vi.mock('./client', async importOriginal => ({
 vi.mock('@/lib/access/useAccess', () => ({ useHas: (_kind: string, key: string) => key === 'marketing.connections_manage' ? state.canManage : true }));
 vi.mock('@/lib/services', () => ({ serviceOn: (path: string) => path === '/api/connect/start' || (state.erase && path === '/api/connect/erase') || (state.picker && path === '/api/connect/ad-accounts') || (state.google && path === '/api/connect/google-ads-account') }));
 vi.mock('@/lib/modules/useModules', () => ({ useModules: () => ({ modules: [], on: (key: string) => key !== 'paid_ads' || state.paidAds, loading: false, error: false }) }));
+/** The setting that holds Meta's parts open while Meta reviews the app (metaReview.ts): as it is today, unless a test turns it off. */
+const review = vi.hoisted(() => ({ open: true }));
+vi.mock('./metaReview', () => ({ get KEEP_META_OPEN() { return review.open; } }));
 const choice = vi.hoisted(() => ({ offered: undefined as undefined | ((offered: boolean) => void) }));
 vi.mock('./GoogleAdsAccountChoice', () => ({ default: ({ onSignInOffered }: { onSignInOffered?: (offered: boolean) => void }) => { choice.offered = onSignInOffered; return <section aria-label="Google Ads account choice">GOOGLE-ADS-ACCOUNT-CHOICE</section>; } }));
 vi.mock('./MetaAdAccountPicker', async () => {
@@ -66,6 +69,7 @@ const toggle = (found: ReactTestRenderer['root']) => found.find(node => node.typ
 describe('Connections page', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    review.open = true;
     state.canManage = true;
     state.rows = [];
     state.picker = false;
@@ -802,7 +806,24 @@ describe('Connections page', () => {
     await act(async () => { f.renderer.unmount(); });
   });
 
-  it('opens one card’s details at a time, and leaves them open after the list reloads', async () => {
+  it('while Meta reviews the app, its accounts stand open beside another card’s, until the person folds them', async () => {
+    state.language = 'en';
+    state.rows = [{ ...row('m', 'meta', 'connected'), account_kind: 'business', mode: 'client_owned' }, row('t', 'tiktok', 'connected')];
+    const f = await render();
+    const found = (key: string) => card(f.renderer, key, false);
+    const expanded = async () => [toggle(await found('meta')).props['aria-expanded'], toggle(await found('tiktok')).props['aria-expanded']];
+    expect(await expanded()).toEqual([true, false]);
+    const words = textOf(await found('meta') as unknown as Node);
+    for (const word of ['Connected accounts', 'Company-owned account', 'Disconnect']) expect(words).toContain(word);
+    await card(f.renderer, 'tiktok');
+    expect(await expanded()).toEqual([true, true]);
+    await act(async () => { toggle(await found('meta')).props.onClick(); });
+    expect(await expanded()).toEqual([false, true]);
+    await act(async () => { f.renderer.unmount(); });
+  });
+
+  it('after Meta approves: opens one card’s details at a time, and leaves them open after the list reloads', async () => {
+    review.open = false;
     state.rows = [{ ...row('m', 'meta', 'connected'), account_kind: 'business' }, row('t', 'tiktok', 'connected')];
     const f = await render();
     const expanded = async (key: string) => toggle(await card(f.renderer, key, false)).props['aria-expanded'];

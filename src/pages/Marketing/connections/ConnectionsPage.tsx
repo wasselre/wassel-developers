@@ -21,6 +21,7 @@ import LinkedInAdsBillingAdmin from './LinkedInAdsBillingAdmin';
 import { MarketingPageHead } from '../MarketingPageHead';
 import { AccountList, AccountRow } from './AccountRows';
 import { GOOGLE_DATA_USE_ID, GoogleDataNotice } from './GoogleDataNotice';
+import { KEEP_META_OPEN } from './metaReview';
 import { PlatformCard, PlatformCardGrid } from './PlatformCard';
 import './connections.css';
 import EraseConnectionData, { EraseConnectionNotice, eraseGoneText } from '@/components/platformData/EraseConnectionData';
@@ -317,6 +318,9 @@ export default function ConnectionsPage() {
   const [rows, setRows] = useState<Connection[] | null>(null);
   // One card's details at a time. They stay as the person left them across a reload, so a finished action is not hidden.
   const [openCard, setOpenCard] = useState<ConnectionCardDefinition['key'] | null>(null);
+  // While Meta reviews the app its card is open beside any other, until the person folds it (metaReview.ts).
+  const [metaFolded, setMetaFolded] = useState(false);
+  const standsOpen = (key: ConnectionCardDefinition['key']) => KEEP_META_OPEN && key === 'meta';
   const selfOpened = useRef<ConnectionCardDefinition['key'] | null>(null);
   const [legacy, setLegacy] = useState<MetaConnectionStatus | null>(null);
   const [loading, setLoading] = useState(true);
@@ -504,7 +508,8 @@ export default function ConnectionsPage() {
         reconnectAnyway={card.key === 'meta' && showAdAccountPicker && Boolean(pickerSummary?.needsReconnect)} connectAgain={card.key === 'meta' && metaLoginStored} connectedBy={connectedBy}
         onErased={(code, name) => { setNotice(''); setActionError(''); setErased({ code, name }); setPickerKey(key => key + 1); void load(); }}
         onGone={() => { setErased(null); setActionError(''); setNotice(eraseGoneText(ar)); setPickerKey(key => key + 1); void load(); }}
-        open={openCard === card.key} onToggle={() => setOpenCard(current => current === card.key ? null : card.key)} onReveal={() => setOpenCard(current => current ?? card.key)} googleSignIn={googleSignIn} />)}
+        open={standsOpen(card.key) ? !metaFolded : openCard === card.key}
+        onToggle={() => { if (standsOpen(card.key)) setMetaFolded(folded => !folded); else setOpenCard(current => current === card.key ? null : card.key); }} onReveal={() => setOpenCard(current => current ?? card.key)} googleSignIn={googleSignIn} />)}
     </PlatformCardGrid>}
     {rows && showAdAccountPicker && metaCard && <MetaAdAccountPicker key={`meta-${pickerKey}`} ar={ar} canManage={canManage}
       onReconnect={() => void connect(metaCard)} reconnecting={busy === 'connect:meta'}

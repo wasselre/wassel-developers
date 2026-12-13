@@ -191,10 +191,12 @@ export function PageDots({ at, count }: { at: number; count: number }) {
 /** Where the picture will be, while there is none. */
 export function NoPicture({ facts, box }: { facts: ScreenFacts; box: Box }) {
   if (!facts.empty) return null;
+  // A low box (a wide picture) takes smaller words, and only as many lines as fit: a long title ends in "…".
+  const low = box.h < 230, lines = Math.max(1, Math.min(4, Math.floor(low ? (box.h - 104) / 27 : (box.h - 144) / 32.4)));
   return (
-    <div className="drawn-empty" style={{ left: box.x, top: box.y, width: box.w, height: box.h }}>
+    <div className="drawn-empty" data-low={low || undefined} style={{ left: box.x, top: box.y, width: box.w, height: box.h }}>
       <Shape name="picture" size={40} width={1.5} />
-      {facts.headline && <strong dir="auto">{facts.headline}</strong>}
+      {facts.headline && <strong dir="auto" style={{ WebkitLineClamp: lines }}>{facts.headline}</strong>}
       <span>{facts.emptyText}</span>
     </div>
   );

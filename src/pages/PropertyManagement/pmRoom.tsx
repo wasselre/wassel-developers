@@ -36,3 +36,8 @@ export function usePmCards(): boolean {
   const phone = useNarrowScreen(), { room, least } = useContext(Room);
   return phone || (room > 0 && room < least);
 }
+
+/** A table cell with its main fact and a quiet second line under it, so a fact needs no column of its own (P13.S5.1). */
+export function PmTwoLines({ children, second }: { children: ReactNode; second?: string }) {
+  return <span className="pm-room__lines">{children}{second ? <span className="pm-room__second">{second}</span> : null}</span>;
+}

@@ -13,8 +13,22 @@
   /* The new building's agreement: two boxes to a line, so a date is whole. */
   .pm-room[data-tight] .pm-props__setup-three { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pm-room[data-tight] .pm-props__setup-three > :first-child { grid-column: 1 / -1; }
-  /* Finance's short rows: the status is read whole, and the name beside it gives way. */
-  .pm-room[data-tight] .pm-fin__row > .standard-status-chip { flex: 0 0 auto; max-width: none; }
+  /* Finance's short rows: the status is read whole, and the name beside it gives way; on a computer too. */
+  .pm-room .pm-fin__row > .standard-status-chip { flex: 0 0 auto; max-width: none; }
   /* Collections: space between a message, the search and the first card. */
   .pm-room[data-tight] .pm-money-scope .standard-list-controls { margin-block: var(--standard-space-16); }
+  /* Collections' three views stand whole in the line. */
+  .pm-room[data-tight] .pm-money-scope:not(.pm-fin-views) .standard-view-switch__view { padding-inline: var(--standard-space-12); gap: var(--standard-space-4); }
 }
+
+/* A fact and its quiet second line, in one table cell. */
+.pm-room__lines { display: flex; min-width: 0; flex-direction: column; align-items: flex-start; line-height: 24px; }
+.pm-room__second { color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-medium); line-height: 18px; }
+
+/* The widest lists fit a 1366 computer beside the side menu: short columns (a date, a count) keep their own width
+   instead of the shared 128 px floor, as a property record's tables do. */
+.pm-room__fit .standard-data-list__table :is(th, td) { min-width: 96px; }
+.pm-room__fit .standard-data-list__table .standard-data-list__identifying { min-width: 184px; }
+
+/* The portal is one narrow column (about 702 px inside a card): a table is as wide as its columns, not the shared 720 px floor. */
+.pm-portal .standard-data-list__table { min-width: 0; }

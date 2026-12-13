@@ -25,6 +25,7 @@ import {Button} from '@/components/ui/standard/Button';
 import {ChoiceButtons} from '@/components/ui/standard/ChoiceButtons';
 import {StatusChip,type StatusTone} from '@/components/ui/standard/Chips';
 import {DataList,type DataSort} from './PmDataList';
+import {PmTwoLines,usePmCards} from './pmRoom';
 import {DatePicker} from '@/components/ui/standard/DatePicker';
 import {RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';
 import {FormRow,StandardForm,TextField,Tick,useStandardForm} from '@/components/ui/standard/Field';
@@ -95,16 +96,16 @@ function RequestRead({read,children,noAccess}:{read:{data:unknown;error:string;r
 
 /** The requests as the Agreements page lists them in its «Contract requests» view (L1, P10). */
 export function ContractRequestList({rows,filtered,onOpen,limit,onLimitChange,sort,onSortChange,resetKey}:{rows:Row[];filtered:boolean;onOpen:(id:string)=>void;limit:number;onLimitChange:(limit:number)=>void;sort?:DataSort;onSortChange:(sort:DataSort)=>void;resetKey:string}){
- const {t,isAr,language}=usePmText();
- return <DataList<ListRow> rows={rows.map(row=>({...row,id:String(row.id)}))} filtered={filtered} empty={{text:t('لا توجد طلبات تعاقد في هذا العرض.','There are no contract requests in this view.')}} limit={limit||50} onLimitChange={onLimitChange} sort={sort} onSortChange={onSortChange} resetKey={resetKey} onOpen={row=>onOpen(row.id)} columns={[
-  {key:'number',label:t('الطلب','Request'),kind:'text',primary:true,phone:'title'},
+ const {t,isAr,language}=usePmText(),cards=usePmCards();
+ // A computer's page beside the side menu has no room for eight columns: the version stands under the number and the
+ // buildings under the units, as second lines (P13.S5.1). Cards keep their own facts.
+ return <div className="pm-room__fit"><DataList<ListRow> rows={rows.map(row=>({...row,id:String(row.id)}))} filtered={filtered} empty={{text:t('لا توجد طلبات تعاقد في هذا العرض.','There are no contract requests in this view.')}} limit={limit||50} onLimitChange={onLimitChange} sort={sort} onSortChange={onSortChange} resetKey={resetKey} onOpen={row=>onOpen(row.id)} columns={[
+  {key:'number',label:t('الطلب','Request'),kind:'text',primary:true,phone:'title',render:row=>cards?text(row.number)||'—':<PmTwoLines second={row.version?t('النسخة','Version')+' '+String(row.version):''}>{text(row.number)||'—'}</PmTwoLines>},
   {key:'owner',label:t('المالك','Owner'),kind:'text',phone:'fact',value:row=>text(row.owner)||'—'},
-  {key:'buildings',label:t('المباني','Buildings'),kind:'number',phone:false},
-  {key:'units',label:t('الوحدات','Units'),kind:'number',phone:'fact'},
+  {key:'units',label:t('الوحدات','Units'),kind:'number',phone:'fact',...(cards?{}:{render:(row:Row)=><PmTwoLines second={t('المباني','Buildings')+': '+String(row.buildings??'—')}><bdi>{String(row.units??'—')}</bdi></PmTwoLines>})},
   {key:'starts_on',label:t('تبدأ','Starts'),kind:'date',phone:'fact',render:row=>pmDay(row.starts_on,language)},
   {key:'responsible',label:t('الموظف المسؤول','Responsible employee'),kind:'text',phone:'fact',value:row=>personText(row.responsible as Person|null,isAr)||'—'},
-  {key:'version',label:t('النسخة','Version'),kind:'number',phone:false},
-  {key:'stage',label:t('المرحلة','Stage'),kind:'status',phone:'chip',value:row=>({label:requestStageWord(row,isAr),tone:requestStageTone(row.stage)})}]}/>;
+  {key:'stage',label:t('المرحلة','Stage'),kind:'status',phone:'chip',value:row=>({label:requestStageWord(row,isAr),tone:requestStageTone(row.stage)})}]}/></div>;
 }
 
 // ---------------------------------------------------------------- the editor

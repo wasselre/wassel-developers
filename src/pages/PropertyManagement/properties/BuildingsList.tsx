@@ -158,9 +158,9 @@ export function BuildingsList({ fallbackHref, notice, onAdd, onOpenUnits, onOpen
     ...(data?.can.money ? [{ key: 'late', label: t('المتأخر (ر.س)', 'Late (SAR)'), kind: 'money' as const, phone: 'number' as const,
       value: (r: Row) => Number(r.b.late?.amount ?? 0),
       render: (r: Row) => (lateOn(r.b)
-        ? (narrow ? <span className="pm-props__danger-text"><Num>{number(Number(r.b.late!.amount))}</Num></span>
+        ? (narrow ? <span className="pm-props__danger-text"><Num>{money(Number(r.b.late!.amount), language)}</Num></span>
           : <span className="pm-props__late-cell">
-            <span className="pm-props__danger-text"><Num>{number(Number(r.b.late!.amount))}</Num></span>
+            <span className="pm-props__danger-text"><Num>{amountOnly(Number(r.b.late!.amount))}</Num></span>
             <span className="pm-props__tags">
               {r.b.late!.days > 0 && <StatusChip tone="danger">{t(`متأخر ${number(r.b.late!.days)} يوماً`, `${number(r.b.late!.days)} days late`)}</StatusChip>}
               <span className="pm-props__quiet">{leasesWords(r.b.late!.leases)}</span>

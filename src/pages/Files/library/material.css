@@ -540,6 +540,14 @@
   outline-offset: 2px;
 }
 
+/* The bar for chosen files is centred from the middle of the window, so it was given half of it and its X fell to a second row.
+   It takes the width its buttons need, up to the window's. */
+@media (min-width: 768px) {
+  .app-library--material [data-library-bulk-bar] {
+    width: max-content;
+  }
+}
+
 /* The page numbers at the foot, at the standard's sizes. */
 .app-library--material [data-library-pager] span {
   color: var(--standard-earth);

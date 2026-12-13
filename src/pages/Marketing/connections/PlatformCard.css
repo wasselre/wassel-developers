@@ -32,6 +32,13 @@
 .platform-card__head:has(.platform-card__subtitle) > .standard-platform-mark { margin-top: var(--standard-space-4); }
 .platform-card p { margin: 0; overflow-wrap: anywhere; }
 .platform-card__subtitle { color: var(--standard-earth); }
+/* The connected account: a tinted label with square-ish corners at the row's start, so it reads neither as the status chip
+   (round, at the row's end) nor as a button (no border, no hover). A long name ends in «…» with the whole name on hover
+   (P13.S5.7); without a mouse it takes a second line instead. */
+.platform-card__account { box-sizing: border-box; display: flex; align-items: center; gap: var(--standard-space-8); width: fit-content; max-width: 100%; min-width: 0; min-height: 32px; padding-block: var(--standard-space-4); padding-inline: var(--standard-space-8) var(--standard-space-12); border-radius: var(--standard-space-8); background: var(--standard-sand); color: var(--standard-earth); font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); }
+.platform-card__account > svg { flex: 0 0 auto; width: 18px; height: 18px; }
+.platform-card__account > bdi { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (hover: none) { .platform-card__account > bdi { overflow-wrap: anywhere; white-space: normal; } }
 .platform-card__line { font-size: var(--standard-text-16); font-weight: var(--standard-weight-medium); overflow-wrap: anywhere; }
 .platform-card__note { color: var(--standard-earth); overflow-wrap: anywhere; }
 .platform-card__notice { font-size: var(--standard-text-16); }

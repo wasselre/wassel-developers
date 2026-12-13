@@ -76,6 +76,18 @@ describe('Social › Accounts lists every platform the app posts to (B1)', () =>
     } finally { studio.canConnections = true; }
   });
 
+  it('highlights only an account that posts now; one that must be reconnected stays a plain line, and no account draws nothing', async () => {
+    const tree = await render(false, [
+      route({ platform: 'instagram', route: 'in_house', handle: 'brand' }),
+      route({ platform: 'facebook', reason: 'reconnect_meta', handle: 'Brand Page' }),
+      route({ platform: 'linkedin', route: 'bundle' }),
+    ]);
+    const marked = tree.root.findAll((n) => n.type === 'div' && n.props.className === 'platform-card__account');
+    expect(marked.map(textOf)).toEqual(['@brand']);
+    const plain = tree.root.findAll((n) => n.type === 'div' && n.props.className === 'platform-card__line');
+    expect(plain.map(textOf)).toEqual(['@Brand Page']);
+  });
+
   it('says once that publishing is off, and the cards keep only their badge for it (WF-4)', async () => {
     const tree = await render(true, undefined, async () => ({ activated: false, team: 'ok', channels: [] }));
     const all = JSON.stringify(tree.toJSON());

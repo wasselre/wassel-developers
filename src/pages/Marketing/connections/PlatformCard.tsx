@@ -1,5 +1,5 @@
 import { useId, type ReactNode } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, CircleUserRound } from 'lucide-react';
 import { Button } from '@/components/ui/standard/Button';
 import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
 import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
@@ -29,7 +29,12 @@ export interface PlatformCardProps {
   /** One quiet line directly under the name: what the platform supports. */
   subtitle?: ReactNode;
   status: { label: string; tone: StatusTone };
-  /** The first line: «5 حسابات», «@company». */
+  /**
+   * The connected account's own name, «@company»: earth on sand with an account icon (Saad, 13 Dec 2026). Pass it only for
+   * a real account that is connected. It is text, not a control, and reads left to right in Arabic too.
+   */
+  account?: string;
+  /** The first line: «5 حسابات», or an account that is not connected now. */
   line?: ReactNode;
   /** The second, quieter line: the reason or the next step. The page's own markup is drawn unchanged. */
   note?: ReactNode;
@@ -48,7 +53,7 @@ export function PlatformCardGrid({ label, children }: { label: string; children:
   </div>;
 }
 
-export function PlatformCard({ platform, id, name, headingLevel = 2, subtitle, status, line, note, notice, action, details }: PlatformCardProps) {
+export function PlatformCard({ platform, id, name, headingLevel = 2, subtitle, status, account, line, note, notice, action, details }: PlatformCardProps) {
   const generated = useId();
   const headingId = id ?? `${generated}-name`;
   const panelId = `${generated}-details`;
@@ -63,6 +68,10 @@ export function PlatformCard({ platform, id, name, headingLevel = 2, subtitle, s
           {subtitle && <p className="platform-card__subtitle">{subtitle}</p>}
         </div>
       </div>
+      {account && <div className="platform-card__account">
+        <CircleUserRound aria-hidden="true" />
+        <bdi dir="ltr" title={account}>{account}</bdi>
+      </div>}
       {line && <div className="platform-card__line">{line}</div>}
       {note && <div className="platform-card__note">{note}</div>}
       {notice && <div className="platform-card__notice">{notice}</div>}

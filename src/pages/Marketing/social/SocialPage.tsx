@@ -117,7 +117,8 @@ export function SocialAccounts({ load = loadChannels }: { load?: () => Promise<C
               name={PLATFORM[r.platform].name[s.ar ? 0 : 1]}
               subtitle={PLATFORM[r.platform].supports[s.ar ? 0 : 1]}
               status={{ label: routeBadge(r.route, s.ar), tone: r.route ? "success" : "sand" }}
-              line={handle && <bdi dir="ltr">@{handle}</bdi>}
+              account={r.route && handle ? `@${handle}` : undefined}
+              line={!r.route && handle && <bdi dir="ltr">@{handle}</bdi>}
               note={r.route
                 ? <p className="social-account__line"><CheckCircle2 size={16} aria-hidden="true" /><span>{routeText(r.platform, r.route, s.ar)}</span></p>
                 : !held && <p className="social-account__line"><span>{routeReasonText(r.platform, r.reason, s.ar)}</span></p>}

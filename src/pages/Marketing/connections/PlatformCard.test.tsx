@@ -19,7 +19,15 @@ describe('PlatformCard', () => {
   it('leaves out every part the page does not pass', () => {
     const html = draw(<PlatformCard platform="x" name="X" headingLevel={3} status={{ label: 'Connected', tone: 'success' }} />);
     expect(html).toContain('X</h3>');
-    for (const part of ['subtitle', 'line', 'note', 'notice', 'foot', 'details']) expect(html).not.toContain(`platform-card__${part}`);
+    for (const part of ['subtitle', 'account', 'line', 'note', 'notice', 'foot', 'details']) expect(html).not.toContain(`platform-card__${part}`);
+  });
+
+  it('draws a connected account as plain text with its whole name, left to right, never as a control', () => {
+    const name = '@waha.homes.riyadh.official';
+    const html = draw(<PlatformCard platform="instagram" name="Instagram" status={{ label: 'Connected', tone: 'success' }} account={name} />);
+    expect(html).toMatch(/<div class="platform-card__account"><svg[^>]*aria-hidden="true"/);
+    expect(html).toContain(`<bdi dir="ltr" title="${name}">${name}</bdi>`);
+    expect(html).not.toMatch(/<(a|button)\b/);
   });
 
   it('accepts plain text where there is no button', () => {

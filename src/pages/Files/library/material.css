@@ -5,6 +5,9 @@
 .app-library--material {
   /* The marketing frame already gives the page its side padding (B3.4). */
   padding: 0;
+  /* Centred in the frame's column, the page would shrink to its content, and the filter row counts as none (it is a
+     size container, below). */
+  width: 100%;
   font-family: var(--standard-font-family);
 }
 
@@ -571,11 +574,38 @@
   outline-offset: 2px;
 }
 
-/* The bar for chosen files is centred from the middle of the window, so it was given half of it and its X fell to a second row.
-   It takes the width its buttons need, up to the window's. */
+/* The bar for chosen files is centred from the middle of the window, so it was given half of it, its X fell to a second row
+   and on a tablet its start lay under the side menu. Here it is centred over the page itself, beside the menu. */
 @media (min-width: 768px) {
   .app-library--material [data-library-bulk-bar] {
-    width: max-content;
+    inset-inline: calc(var(--content-inset-start) + var(--standard-space-8)) var(--standard-space-8);
+    width: fit-content;
+    max-width: none;
+    margin-inline: auto;
+    translate: none;
+  }
+}
+
+/* Beside the menu a tablet has no room for one row: the count and the X take the first, the actions the second, in words
+   alone so that the four of them fit. */
+@media (min-width: 768px) and (max-width: 1023.98px) {
+  .app-library--material [data-library-bulk-bar] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .app-library--material [data-library-bulk-bar] > .standard-icon-button {
+    grid-row: 1;
+    grid-column: 2;
+  }
+
+  .app-library--material [data-library-bulk-bar] > div {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+
+  .app-library--material [data-library-bulk-bar] > div .standard-button__icon {
+    display: none;
   }
 }
 

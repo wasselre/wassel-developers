@@ -258,27 +258,67 @@ async function checkReady(page, origin, width, height, role, lang) {
  */
 async function checkListFits(page, origin, role, lang) {
   const label = `clientboard-list-app-1366-${role}-${lang}`;
+  // With room, a row shows every action it has. Beside the side menu the same client must still reach each of them.
+  await open(page, origin, 1366, 900, `?role=${role}&layout=list${lang === 'en' ? '&lang=en' : ''}`);
+  await page.locator('.standard-data-list__table tbody tr').first().waitFor({ state: 'visible' });
+  const wide = await page.locator('.standard-data-list__table tbody tr').evaluateAll((rows) => rows.map((row) => ({
+    client: row.querySelector('.standard-data-list__row-open span span')?.textContent.trim() ?? '',
+    actions: [...row.querySelectorAll('.standard-data-list__action')].filter((action) => action.getBoundingClientRect().width > 0).map((action) => action.getAttribute('aria-label') || action.textContent.trim()),
+  })));
+  const short = wide.filter((row) => row.actions.length < 2);
+  if (!wide.length || short.length) throw new Error(`${label}: with room for all, ${short.length} of ${wide.length} rows show fewer than two actions`);
   await open(page, origin, 1366, 900, `?role=${role}&layout=list&frame=app${lang === 'en' ? '&lang=en' : ''}`);
   await page.locator('.standard-data-list__table tbody tr').first().waitFor({ state: 'visible' });
   const fit = await page.evaluate(() => {
     const scroll = document.querySelector('.standard-data-list__table-scroll');
     const box = scroll.getBoundingClientRect();
-    const outside = [...scroll.querySelectorAll('.standard-data-list__action')]
+    // Beside the side menu a row has its main action as a button and one menu for the rest (owner rule 11).
+    const shown = (element) => Boolean(element) && element.getBoundingClientRect().width > 0;
+    const actions = [...scroll.querySelectorAll('[data-tight-actions] button, [data-tight-actions] a')];
+    const bare = [...scroll.querySelectorAll('tbody tr')].filter((row) => !shown(row.querySelector('[data-tight-actions] .standard-button:not([aria-haspopup="menu"])'))
+      || !shown(row.querySelector('[data-tight-actions] [aria-haspopup="menu"]'))).length;
+    const outside = actions
       .map((action) => ({ name: action.getAttribute('aria-label') || action.textContent.trim(), rect: action.getBoundingClientRect() }))
       .filter(({ rect }) => rect.width > 0 && (rect.left < box.left - 1 || rect.right > box.right + 1))
       .map(({ name }) => name);
-    return { scroll: scroll.scrollWidth, room: scroll.clientWidth, width: Math.round(box.width), actions: scroll.querySelectorAll('.standard-data-list__action').length, outside };
+    return { scroll: scroll.scrollWidth, room: scroll.clientWidth, width: Math.round(box.width), actions: actions.length, bare, outside };
   });
   if (fit.width > 980) throw new Error(`${label}: the preview did not give the list the app's room (${fit.width} px)`);
   if (fit.scroll > fit.room + 1) throw new Error(`${label}: the table scrolls sideways (${fit.scroll}/${fit.room})`);
-  if (!fit.actions || fit.outside.length) throw new Error(`${label}: row actions past the table's edge: ${[...new Set(fit.outside)].slice(0, 4).join(', ')}`);
+  if (!fit.actions || fit.bare) throw new Error(`${label}: ${fit.actions ? `${fit.bare} rows miss` : 'the table misses'} the main action button or the menu`);
+  if (fit.outside.length) throw new Error(`${label}: row actions past the table's edge: ${[...new Set(fit.outside)].slice(0, 4).join(', ')}`);
+  // The button and the opened menu together are exactly that client's actions: the first row, and one whose main action
+  // is another.
+  const rows = page.locator('.standard-data-list__table tbody tr');
+  const mains = await rows.evaluateAll((all) => all.map((row) => row.querySelector('[data-tight-actions] .standard-button')?.getAttribute('aria-label') ?? ''));
+  const kind = (name) => name.replace(/[\d\s+]/g, '');
+  const other = mains.findIndex((name) => kind(name) !== kind(mains[0]));
+  if (other < 1) throw new Error(`${label}: every row has the same main action («${mains[0]}»), so only one kind of row is checked`);
+  const opened = [];
+  for (const index of [0, other]) {
+    const row = rows.nth(index);
+    const { client, actions: expected } = wide[index];
+    // The same row in both tables: the tight one writes the stage after the name.
+    if (!client || !(await row.locator('.standard-data-list__row-open').textContent()).includes(client)) throw new Error(`${label}: row ${index + 1} is not «${client}», as it is with room`);
+    await row.locator('[data-tight-actions] [aria-haspopup="menu"]').click();
+    const menu = page.getByRole('menu');
+    await menu.waitFor({ state: 'visible' });
+    const inMenu = await menu.locator('.standard-actions-menu__label').allTextContents();
+    const sorted = (names) => names.map((name) => name.trim()).sort().join(' | ');
+    if (sorted([mains[index], ...inMenu]) !== sorted(expected)) throw new Error(`${label}: «${client}» shows «${sorted([mains[index], ...inMenu])}», with room it shows «${sorted(expected)}»`);
+    const box = await menu.evaluate((element) => { const b = element.getBoundingClientRect(); return b.left >= 0 && b.top >= 0 && b.right <= window.innerWidth && b.bottom <= window.innerHeight; });
+    if (!box) throw new Error(`${label}: the menu of «${client}» is past the screen's edge`);
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'detached' });
+    opened.push(expected.length);
+  }
   // UI-FS-02: the status under the stage carries its label, and English shows English option labels.
   const statuses = await page.locator('[data-stage-status]').allTextContents();
   const word = lang === 'ar' ? 'الحالة: ' : 'Status: ';
   if (!statuses.length || statuses.some((text) => !text.startsWith(word))) throw new Error(`${label}: a status under the stage has no label («${statuses.find((text) => !text.startsWith(word))}»)`);
   if (lang === 'en' && !statuses.includes('Status: Interested')) throw new Error(`${label}: the status «مهتم» is not in English`);
   const basics = await checkBasics(page, label, 1366, 1);
-  console.log(`ok ${label}: statuses labelled «${word.trim()}», the table fits ${fit.room} px beside the side menu (${fit.scroll}/${fit.room}), all ${fit.actions} row actions inside it, tap-size (${basics.controls}), contrast (${basics.contrast} text nodes)`);
+  console.log(`ok ${label}: statuses labelled «${word.trim()}», the table fits ${fit.room} px beside the side menu (${fit.scroll}/${fit.room}), every row with its main button and menu (${fit.actions}) inside it, two opened menus complete (${opened.join(' and ')} actions, as with room), tap-size (${basics.controls}), contrast (${basics.contrast} text nodes)`);
 }
 
 /** RV-SI-4: the list and the board name each client's stage in the same words (one source, stageName). */

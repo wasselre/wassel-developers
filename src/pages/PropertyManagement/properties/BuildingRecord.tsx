@@ -20,7 +20,7 @@ import { Button } from '@/components/ui/standard/Button';
 import { DataList, type DataColumn, type DataRow } from '@/components/ui/standard/DataList';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { ListControls } from '@/components/ui/standard/ListControls';
-import { money, number } from '@/components/ui/standard/format';
+import { amountOnly, money, number } from '@/components/ui/standard/format';
 import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
 import { Num } from '@/components/ui/standard/Num';
 import { Overlay } from '@/components/ui/standard/Overlay';
@@ -172,9 +172,9 @@ export default function BuildingRecord({ id, fallbackHref, backLabel, saved, onE
     { key: 'units', label: t('الوحدات', 'Units'), value: number(b.units.length),
       hint: t(`${number(occupied)} مشغولة · ${number(vacant)} شاغرة`, `${number(occupied)} occupied · ${number(vacant)} vacant`) },
     ...(c ? [
-      { key: 'due', label: t('المستحق هذا الشهر (ر.س)', 'Due this month (SAR)'), value: number(Number(c.due)) },
-      { key: 'collected', label: t('المحصّل (ر.س)', 'Collected (SAR)'), value: number(Number(c.collected)), hint: share !== null ? `${number(share)}%` : undefined },
-      { key: 'late', label: t('المتأخر (ر.س)', 'Late (SAR)'), value: number(Number(c.late.amount)), tone: Number(c.late.amount) > 0 ? 'danger' as const : 'default' as const,
+      { key: 'due', label: t('المستحق هذا الشهر (ر.س)', 'Due this month (SAR)'), value: amountOnly(Number(c.due)) },
+      { key: 'collected', label: t('المحصّل (ر.س)', 'Collected (SAR)'), value: amountOnly(Number(c.collected)), hint: share !== null ? `${number(share)}%` : undefined },
+      { key: 'late', label: t('المتأخر (ر.س)', 'Late (SAR)'), value: amountOnly(Number(c.late.amount)), tone: Number(c.late.amount) > 0 ? 'danger' as const : 'default' as const,
         hint: Number(c.late.amount) > 0 ? lateWords({ ...c.late, amount: Number(c.late.amount) }, isAr).split(' · ').slice(1).join(' · ') : t('لا متأخرات', 'Nothing late') },
     ] : [{ key: 'collection', label: t('التحصيل', 'Collection'), value: '—', hint: moneyHiddenText(b.can.money_hidden_reason, isAr) }]),
   ] : [];

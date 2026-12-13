@@ -197,7 +197,7 @@ async function checkActiveLease(page, origin, width, lang) {
   // P13.S3: the schedule's four figures are key-figure boxes, read from the schedule (P13.S3.5).
   const figures = page.getByRole('group', { name: t('Lease figures', 'أرقام العقد'), exact: true });
   if ((await figures.locator('.standard-key-figure').count()) !== 4) throw new Error(`${label}: expected four key-figure boxes`);
-  for (const value of ['96,000', '11,000', '13,000']) if (!(await figures.getByText(value, { exact: true }).count())) throw new Error(`${label}: key figure ${value} missing`);
+  for (const value of ['96,000.00', '11,000.00', '13,000.00']) if (!(await figures.getByText(value, { exact: true }).count())) throw new Error(`${label}: key figure ${value} missing`);
   if (!(await figures.getByText(new RegExp(t('To verify', 'بانتظار المحاسب'))).count())) throw new Error(`${label}: the amount waiting for the accountant is missing`);
   // P13.K1 (UI-P13-1, BW-P13-1): MAIN (about two thirds) is the compact stages box first, then the version terms and
   // Ejar; SIDE (about a third) holds people, the unit, versions, inspections, papers and history. From 1200 px they sit

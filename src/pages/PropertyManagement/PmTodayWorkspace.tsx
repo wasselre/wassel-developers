@@ -27,7 +27,7 @@ import {TaskPage,captureTaskPageReturn,restoreTaskPageReturn,type TaskPageReturn
 import {KeyFigures,type KeyFigureItem} from '@/components/ui/standard/KeyFigure';
 import {ViewSwitch,viewSwitchTabId} from '@/components/ui/standard/ViewSwitch';
 import {EmptyLine} from '@/components/ui/standard/EmptyLine';
-import {number} from '@/components/ui/standard/format';
+import {amountOnly} from '@/components/ui/standard/format';
 import {pmRecordReadLost} from './designScope';
 import {usePmLoad} from './parts';
 import {PmCard,pmDay,pmMoment,usePmText} from './standardPm';
@@ -126,10 +126,10 @@ function useTodayMoney(reloadKey:number){
 function MoneyBoxes({part}:{part:Row}){
  const {t}=usePmText(),amount=(value:unknown)=>Number(value??0)||0,due=amount(part.due_month),collected=amount(part.collected_month),percent=due>0?Math.round(collected/due*100):null,late=amount(part.late_total),payable=part.payable_owners;
  const items:KeyFigureItem[]=[
-  {key:'due',label:t('مستحق الشهر (ر.س)','Month due (SAR)'),value:number(due)},
-  {key:'collected',label:t('محصّل الشهر (ر.س)','Month collected (SAR)'),value:number(collected),hint:percent===null?undefined:<Num>{percent+'%'}</Num>},
-  {key:'late',label:t('متأخر (ر.س)','Late (SAR)'),value:number(late),tone:late?'danger':'default',hint:<>{t('عقود متأخرة','Leases late')}: <Num>{amount(part.late_leases)}</Num></>},
-  ...(payable===null||payable===undefined?[]:[{key:'payable',label:t('مستحق للملاك (ر.س)','To owners (SAR)'),value:number(amount(payable))}])];
+  {key:'due',label:t('مستحق الشهر (ر.س)','Month due (SAR)'),value:amountOnly(due)},
+  {key:'collected',label:t('محصّل الشهر (ر.س)','Month collected (SAR)'),value:amountOnly(collected),hint:percent===null?undefined:<Num>{percent+'%'}</Num>},
+  {key:'late',label:t('متأخر (ر.س)','Late (SAR)'),value:amountOnly(late),tone:late?'danger':'default',hint:<>{t('عقود متأخرة','Leases late')}: <Num>{amount(part.late_leases)}</Num></>},
+  ...(payable===null||payable===undefined?[]:[{key:'payable',label:t('مستحق للملاك (ر.س)','To owners (SAR)'),value:amountOnly(amount(payable))}])];
  return <KeyFigures label={t('أرقام المال','Money figures')} items={items}/>;
 }
 

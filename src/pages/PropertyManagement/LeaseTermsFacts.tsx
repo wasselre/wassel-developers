@@ -6,11 +6,11 @@
  */
 import type {ReactNode} from 'react';
 import type {Row} from '@/lib/propertyManagement/api';
-import {number} from '@/components/ui/standard/format';
+import {amountOnly} from '@/components/ui/standard/format';
 import {Num} from '@/components/ui/standard/Num';
 import {CYCLES,VERSION_STATUS,word} from '@/lib/propertyManagement/labels';
 import {PmCard,pmDay,usePmText} from './standardPm';
-const plain=(value:unknown):ReactNode=>value===null||value===undefined||value===''||!Number.isFinite(Number(value))?'—':<Num>{number(Number(value))}</Num>;
+const plain=(value:unknown):ReactNode=>value===null||value===undefined||value===''||!Number.isFinite(Number(value))?'—':<Num>{amountOnly(Number(value))}</Num>;
 export function LeaseTermsFacts({row,title,rentInBox=false,compact=false}:{row:Row;title?:string;rentInBox?:boolean;compact?:boolean}){
  const {t,isAr,language}=usePmText();
  const facts:[string,ReactNode][]=[

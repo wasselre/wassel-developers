@@ -21,7 +21,7 @@ import { DataList, type DataColumn } from '@/components/ui/standard/DataList';
 import { FailureBanner, RevealedFailureBanner } from '@/components/ui/standard/FailureBanner';
 import { UserFacingError } from '@/components/ui/standard/UserFacingError';
 import { Num } from '@/components/ui/standard/Num';
-import { money, number } from '@/components/ui/standard/format';
+import { amountOnly, money } from '@/components/ui/standard/format';
 import { riyadhToday, useAct, usePmLoad } from '../parts';
 import { pmDay, usePmText } from '../standardPm';
 import { PmLink } from './links';
@@ -69,8 +69,8 @@ export function RefundReviews({ rows, canDecide, leaseHref, onDecided }: {
       render: (r) => { const to = phone ? null : leaseHref(r.lease_id); return to ? <PmLink to={to}>{r.number}</PmLink> : r.number; } },
     { key: 'unit', label: t('الوحدة', 'Unit'), kind: 'text', phone: 'fact', value: (r) => r.unit },
     { key: 'tenant', label: t('المستأجر', 'Tenant'), kind: 'text', phone: 'fact', value: (r) => r.tenant },
-    { key: 'paid', label: t('المدفوع (ر.س)', 'Paid (SAR)'), kind: 'money', phone: 'number', value: (r) => r.paid, render: (r) => <Num>{number(r.paid)}</Num> },
-    { key: 'left', label: t('المتبقي (ر.س)', 'Left (SAR)'), kind: 'money', phone: 'fact', value: (r) => r.left, render: (r) => <Num>{number(r.left)}</Num> },
+    { key: 'paid', label: t('المدفوع (ر.س)', 'Paid (SAR)'), kind: 'money', phone: 'number', value: (r) => r.paid, render: (r) => <Num>{amountOnly(r.paid)}</Num> },
+    { key: 'left', label: t('المتبقي (ر.س)', 'Left (SAR)'), kind: 'money', phone: 'fact', value: (r) => r.left, render: (r) => <Num>{amountOnly(r.left)}</Num> },
     { key: 'flagged_at', label: t('منذ', 'Flagged on'), kind: 'date', phone: 'fact', value: (r) => r.flagged_at, render: (r) => (r.flagged_at ? pmDay(r.flagged_at, language) : '—') },
   ];
   return <>

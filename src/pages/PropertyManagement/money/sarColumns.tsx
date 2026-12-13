@@ -4,11 +4,11 @@
  */
 import type {DataColumn,DataRow} from '@/components/ui/standard/DataList';
 import {Num} from '@/components/ui/standard/Num';
-import {money,number} from '@/components/ui/standard/format';
+import {amountOnly,money} from '@/components/ui/standard/format';
 import {useNarrowScreen} from '@/components/ui/standard/responsive';
 import {usePmText} from '../standardPm';
 
 export function useSarColumns(){
  const {t,language}=usePmText(),phone=useNarrowScreen();
- return <T extends DataRow>(list:DataColumn<T>[]):DataColumn<T>[]=>list.map(column=>column.kind!=='money'?column:{...column,label:phone?column.label:`${column.label} (${t('ر.س','SAR')})`,render:column.render??(row=>{const raw=column.value?column.value(row):row[column.key];const value=Number(raw);if(raw===null||raw===undefined||raw===''||!Number.isFinite(value))return '—';return phone?<Num>{money(value,language)}</Num>:<Num>{number(value)}</Num>;})});
+ return <T extends DataRow>(list:DataColumn<T>[]):DataColumn<T>[]=>list.map(column=>column.kind!=='money'?column:{...column,label:phone?column.label:`${column.label} (${t('ر.س','SAR')})`,render:column.render??(row=>{const raw=column.value?column.value(row):row[column.key];const value=Number(raw);if(raw===null||raw===undefined||raw===''||!Number.isFinite(value))return '—';return phone?<Num>{money(value,language)}</Num>:<Num>{amountOnly(value)}</Num>;})});
 }

@@ -15,7 +15,7 @@ import {MonthPicker} from '@/components/ui/standard/MonthPicker';
 import {DataList} from '@/components/ui/standard/DataList';
 import {KeyFigures} from '@/components/ui/standard/KeyFigure';
 import {HelpButton} from '@/components/ui/standard/HelpButton';
-import {number} from '@/components/ui/standard/format';
+import {amountOnly} from '@/components/ui/standard/format';
 import {StageStrip,type StageStripStep} from '@/components/ui/standard/StageBar';
 import {ScreenState} from '@/components/ui/standard/States';
 import {RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';
@@ -116,8 +116,8 @@ export function MonthCloseTask({period:initial,onClose,onChanged,retire,resume}:
    {read.error&&month&&<RevealedFailureBanner placement="in-place" message={read.error+t(' آخر قراءة ظاهرة.',' The last read is shown.')} attempt={1} onRetry={read.retry}/>}
    <ScreenState status={!month?read.error?'failed':'loading':'ready'} loading={{variant:'record-body'}} failed={{message:read.error,onRetry:read.retry}}>{month&&<>
     <KeyFigures label={t('أرقام الشهر','Month figures')} items={[
-     {key:'unbooked',label:t('خارج الدفاتر (ر.س)','Not booked (SAR)'),value:number(Number(unbooked.amount??0)||0),tone:Number(unbooked.count)>0?'danger':'default',hint:<><bdi>{String(unbooked.count??0)}</bdi> {t('استحقاق','dues')}</>},
-     {key:'booked',label:t('مقيد في الشهر (ر.س)','Booked (SAR)'),value:number(Number(booked.amount??0)||0),hint:<><bdi>{String(booked.count??0)}</bdi> {t('استحقاق','dues')}</>},
+     {key:'unbooked',label:t('خارج الدفاتر (ر.س)','Not booked (SAR)'),value:amountOnly(Number(unbooked.amount??0)||0),tone:Number(unbooked.count)>0?'danger':'default',hint:<><bdi>{String(unbooked.count??0)}</bdi> {t('استحقاق','dues')}</>},
+     {key:'booked',label:t('مقيد في الشهر (ر.س)','Booked (SAR)'),value:amountOnly(Number(booked.amount??0)||0),hint:<><bdi>{String(booked.count??0)}</bdi> {t('استحقاق','dues')}</>},
      {key:'reconcile',label:t('المطابقة','Reconciliation'),value:reconcile.ok?t('متطابقة','All clear'):t('بها فروقات','Differences found'),tone:reconcile.ok?'default':'danger',hint:failed.length?<><bdi>{failed.length}</bdi> {t('من','of')} <bdi>{checks.length}</bdi> {t('فحوص','checks')}</>:undefined},
      {key:'until',label:t('يُقيد حتى','Books up to'),value:pmDay(until,language),hint:!month.over?t('الشهر لم ينته','The month has not ended'):undefined},
     ]}/>

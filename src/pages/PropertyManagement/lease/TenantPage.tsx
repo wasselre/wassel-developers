@@ -14,7 +14,7 @@ import {PmCard,usePmText} from '../standardPm';
 import {shortRange} from './shortDates';
 import {KeyFigures} from '@/components/ui/standard/KeyFigure';
 import {HelpButton} from '@/components/ui/standard/HelpButton';
-import {number} from '@/components/ui/standard/format';
+import {amountOnly} from '@/components/ui/standard/format';
 import './people.css';
 import {LeasePagesApiContext} from './leasePagesApi';
 import {leaseHref,rentLeaseHref,unitHref} from './links';
@@ -31,7 +31,7 @@ export function TenantPage({party}:{party:string}){
   // P13.S3 (owner approved 7 Dec 2026): with one lease's balance, its own three figures are the page's boxes (nothing is
   // added up, P13.S3.5); with several, each lease's line stays in the side card, as before.
   balances=leases.filter(l=>l.balance),one=can.money&&balances.length===1?balances[0]!.balance as Row:null,side=!!can.money&&balances.length>1,
-  amount=(value:unknown)=>number(Number(value??0));
+  amount=(value:unknown)=>amountOnly(Number(value??0));
  const balanceCard=<PmCard title={t('الرصيد (ر.س)','Balance (SAR)')}><dl className="pm-people__balances">{balances.map(l=>{const b=l.balance as Row;return <div key={l.id}><dt><bdi>{String(l.number)}</bdi></dt><dd>{t('مستحق حتى اليوم','Due to date')}: <bdi>{amount(b.due_now)}</bdi> · {t('متأخر','Overdue')}: <bdi>{amount(b.overdue)}</bdi>{Number(b.pending_receipts??0)>0&&<> · {t('بانتظار التحقق','Waiting for verification')}: <bdi>{amount(b.pending_receipts)}</bdi></>}</dd></div>;})}</dl></PmCard>;
  return <>{read.error&&data&&<RevealedFailureBanner placement="in-place" message={read.error+t(' آخر قراءة ظاهرة.',' The last read is shown.')} attempt={1} onRetry={read.retry}/>}
  <ScreenState status={data?'ready':read.error?pmNoAccess(read.error)?'no-access':'failed':'loading'} loading={{variant:'record-body'}} noAccess={{message:t('تحتاج صلاحية فتح صفحة المستأجر.','You need the permission to open the tenant page.')}} failed={{message:read.error,onRetry:read.retry}}>

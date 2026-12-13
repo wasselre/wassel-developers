@@ -38,7 +38,7 @@ import { KeyFigures } from "@/components/ui/standard/KeyFigure";
 import { ShortList } from "@/components/ui/standard/ShortList";
 import { EmptyLine } from "@/components/ui/standard/EmptyLine";
 import { HelpButton } from "@/components/ui/standard/HelpButton";
-import { number } from "@/components/ui/standard/format";
+import { amountOnly } from "@/components/ui/standard/format";
 import { Num } from "@/components/ui/standard/Num";
 import { pmPendingDraftKeys, pmRecordReadLost } from "./designScope";
 import { usePmLoad } from "./parts";
@@ -143,7 +143,7 @@ export function LeaseRecord({
     value === "" ||
     !Number.isFinite(Number(value))
       ? "—"
-      : number(Number(value));
+      : amountOnly(Number(value));
   const row = retired ? null : read.data;
   // The schedule needs its own key and, as the database does, the rent view.
   const canScheduleKey = useHas("property", "pm.leases.schedule_view"),
@@ -901,7 +901,7 @@ export function LeaseRecord({
                                 {t("، وبقي ", ", kept ")}
                                 <Num>{d.kept}</Num>
                                 {t("، والمسدد ", ", paid ")}
-                                <Num>{number(d.paid)}</Num>
+                                <Num>{amountOnly(d.paid)}</Num>
                                 {t(
                                   " ر.س بانتظار مراجعة الاسترداد",
                                   " SAR waiting for refund review",

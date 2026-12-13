@@ -14,7 +14,7 @@ import { ScreenState } from '@/components/ui/standard/States';
 import { RevealedFailureBanner } from '@/components/ui/standard/FailureBanner';
 import { ViewSwitch } from '@/components/ui/standard/ViewSwitch';
 import { HelpButton } from '@/components/ui/standard/HelpButton';
-import { Num, moneyShort, number } from '@/components/ui/standard/format';
+import { amountOnly, Num, moneyShort, number } from '@/components/ui/standard/format';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { useCanAccessPage } from '@/hooks/usePermission';
 import { MARKETING, READINESS, REQUEST_STATUS, URGENCY, word } from '@/lib/propertyManagement/labels';
@@ -256,7 +256,7 @@ function CollectionsCards({ d, t, isAr, language, alone, canOpen, onOpen }: { d:
   const columns: DataColumn<LateRow & { id: string }>[] = [
     { key: 'tenant', label: t('المستأجر', 'Tenant'), kind: 'text', primary: true, phone: 'title', value: (row) => row.tenant?.name ?? row.number },
     { key: 'unit', label: t('الوحدة', 'Unit'), kind: 'text', phone: 'fact', value: (row) => row.unit ? (row.unit.building?.id ? `${row.unit.label} · ${buildingName(row.unit.building, isAr, t)}` : row.unit.label) : '—' },
-    { key: 'overdue', label: t('المتأخر (ر.س)', 'Late (SAR)'), kind: 'number', phone: 'number', value: (row) => num(row.overdue), render: (row) => <Num>{amount(num(row.overdue))}</Num> },
+    { key: 'overdue', label: t('المتأخر (ر.س)', 'Late (SAR)'), kind: 'number', phone: 'number', value: (row) => num(row.overdue), render: (row) => <Num>{amountOnly(num(row.overdue))}</Num> },
     { key: 'since', label: t('متأخر منذ', 'Late since'), kind: 'date', phone: 'fact', value: (row) => row.since, render: (row) => pmDay(row.since, language) }];
   return <>
     <PmCard title={t('التحصيل الشهري', 'Collections by month')} size="full">
@@ -273,8 +273,8 @@ function CollectionsCards({ d, t, isAr, language, alone, canOpen, onOpen }: { d:
       </>}
     </PmCard>
     <PmCard title={t('الإيجار المتأخر حسب العمر', 'Late rent by age')} size={alone ? 'full' : undefined}>
-      <Facts items={[[t('المتأخر (ر.س)', 'Late (SAR)'), <Num>{amount(num(c.late_total))}</Num>], [t('عقود متأخرة', 'Leases late'), <Num>{num(c.late_leases)}</Num>]]} />
-      <BarList label={t('المتأخر حسب العمر (ر.س)', 'Late by age (SAR)')} format={amount}
+      <Facts items={[[t('المتأخر (ر.س)', 'Late (SAR)'), <Num>{amountOnly(num(c.late_total))}</Num>], [t('عقود متأخرة', 'Leases late'), <Num>{num(c.late_leases)}</Num>]]} />
+      <BarList label={t('المتأخر حسب العمر (ر.س)', 'Late by age (SAR)')} format={amountOnly}
         items={c.late_by_age.map((band) => ({ key: band.band, label: t(...BANDS[band.band]!), value: num(band.amount), tone: band.band === '0_30' ? 'earth' : 'danger', hint: <><Num>{num(band.leases)}</Num> {t('عقود', 'leases')}</> }))} />
     </PmCard>
   </>;
@@ -287,10 +287,10 @@ function OwnerMoneyCard({ d, t, language, alone }: { d: Dashboard; t: T; languag
   return <PmCard title={t('أموال الملاك', 'Owner money')} size={alone ? 'full' : undefined}>
     {o.scope === 'owners' && <p className="pm-dashboard__quiet">{t('أموال الملاك تُحسب لكل مالك، فهذه إجماليات', 'Owner money is kept per owner, so these are the whole totals of the')} <Num>{num(o.owners)}</Num> {t('من ملاك الوحدات المختارة.', 'owners of the chosen units.')}</p>}
     <Facts items={[
-      [t('مستحق للملاك (ر.س)', 'Due to owners (SAR)'), <Num>{amount(num(o.due_to_owners))}</Num>],
+      [t('مستحق للملاك (ر.س)', 'Due to owners (SAR)'), <Num>{amountOnly(num(o.due_to_owners))}</Num>],
       [t('كشوف صدرت في الفترة', 'Statements issued in the period'), <Num>{num(o.statements_issued)}</Num>],
-      [t('بانتظار الاعتماد (ر.س)', 'Awaiting approval (SAR)'), <><Num>{amount(num(o.awaiting_approval.amount))}</Num> <span className="pm-dashboard__aside">· <Num>{num(o.awaiting_approval.count)}</Num> {payments(num(o.awaiting_approval.count))}</span></>],
-      [t('بانتظار التحويل (ر.س)', 'Awaiting transfer (SAR)'), <><Num>{amount(num(o.awaiting_transfer.amount))}</Num> <span className="pm-dashboard__aside">· <Num>{num(o.awaiting_transfer.count)}</Num> {payments(num(o.awaiting_transfer.count))}</span></>]]} />
+      [t('بانتظار الاعتماد (ر.س)', 'Awaiting approval (SAR)'), <><Num>{amountOnly(num(o.awaiting_approval.amount))}</Num> <span className="pm-dashboard__aside">· <Num>{num(o.awaiting_approval.count)}</Num> {payments(num(o.awaiting_approval.count))}</span></>],
+      [t('بانتظار التحويل (ر.س)', 'Awaiting transfer (SAR)'), <><Num>{amountOnly(num(o.awaiting_transfer.amount))}</Num> <span className="pm-dashboard__aside">· <Num>{num(o.awaiting_transfer.count)}</Num> {payments(num(o.awaiting_transfer.count))}</span></>]]} />
     <ColumnChart label={t('المدفوع للملاك شهرياً (ر.س)', 'Paid to owners per month (SAR)')} categories={categories} series={[{ key: 'amount', label: t('مدفوع', 'Paid'), tone: 'earth' }]}
       values={Object.fromEntries(o.paid_by_month.map((m) => [m.month.slice(0, 7), { amount: num(m.amount) }]))} format={(value) => moneyShort(value, language)} />
   </PmCard>;
@@ -333,7 +333,7 @@ function MaintenanceCards({ d, t, isAr, language }: { d: Dashboard; t: T; isAr: 
     {spend && spendChart && <PmCard title={t('الإنفاق على الصيانة', 'Repair spend')} actions={<HelpButton topic={t('الإنفاق على الصيانة', 'Repair spend')}>
       <p>{t('فواتير المورّدين المرحّلة أو المدفوعة المرتبطة بطلب صيانة فقط، حسب تاريخ الفاتورة.', 'Only posted or paid supplier bills tied to a repair request, by bill date.')}</p>
     </HelpButton>}>
-      <Facts items={[[t('الإنفاق في الفترة (ر.س)', 'Spend in the period (SAR)'), <Num>{amount(num(spend.total))}</Num>]]} />
+      <Facts items={[[t('الإنفاق في الفترة (ر.س)', 'Spend in the period (SAR)'), <Num>{amountOnly(num(spend.total))}</Num>]]} />
       {num(spend.total) === 0 ? <p className="pm-dashboard__quiet">{t('لا فواتير صيانة في هذه الفترة.', 'No repair bills in this period.')}</p>
         : <ColumnChart label={t('الإنفاق شهرياً حسب المبنى (ر.س)', 'Spend per month by building (SAR)')} categories={spendChart.categories} series={spendChart.series} values={spendChart.values} format={(value) => moneyShort(value, language)} />}
     </PmCard>}

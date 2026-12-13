@@ -34,6 +34,12 @@ export function money(value: number, language: StandardLanguage = 'ar') {
   return withRiyal(EXACT.format(value), language);
 }
 
+/** An exact amount whose label or column header already names the unit, «المتأخر (ر.س)»: "36,000.00" (P13.S3.3, B6.2). */
+export function amountOnly(value: number) {
+  assertAmount(value);
+  return EXACT.format(value);
+}
+
 /** A rounded amount, such as an average or a price per m²: the same order, without decimals that would claim to be exact. */
 export function moneyRounded(value: number, language: StandardLanguage = 'ar') {
   assertAmount(value);

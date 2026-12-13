@@ -8,7 +8,7 @@ import { useContext, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { EmptyLine } from "@/components/ui/standard/EmptyLine";
 import type { Row } from "@/lib/propertyManagement/api";
-import { number } from "@/components/ui/standard/format";
+import { amountOnly } from "@/components/ui/standard/format";
 import { Num } from "@/components/ui/standard/Num";
 import type { KeyFigureItem } from "@/components/ui/standard/KeyFigure";
 import {
@@ -229,7 +229,7 @@ export function leaseKeyFigures(
   const { data, balance, oldestLate } = schedule,
     current = (row.current ?? {}) as Row,
     amount = (value: unknown) =>
-      data ? number(Number(value ?? 0)) : undefined;
+      data ? amountOnly(Number(value ?? 0)) : undefined;
   const overdue = Number(balance.overdue ?? 0),
     pending = Number(balance.pending_receipts ?? 0);
   return [
@@ -238,7 +238,7 @@ export function leaseKeyFigures(
       label: t("الإيجار السنوي (ر.س)", "Yearly rent (SAR)"),
       value:
         current.annual_rent != null
-          ? number(Number(current.annual_rent))
+          ? amountOnly(Number(current.annual_rent))
           : undefined,
     },
     {
@@ -249,7 +249,7 @@ export function leaseKeyFigures(
         data && pending > 0 ? (
           <>
             {t("بانتظار المحاسب: ", "To verify: ")}
-            <Num>{number(pending)}</Num>
+            <Num>{amountOnly(pending)}</Num>
           </>
         ) : undefined,
     },
@@ -436,12 +436,12 @@ export function LeaseRentSchedule({
                     return (
                       <span className="pm-lease__one-line">
                         <Num>
-                          {Number.isFinite(amount) ? number(amount) : "—"}
+                          {Number.isFinite(amount) ? amountOnly(amount) : "—"}
                         </Num>
                         {part && (
                           <span className="pm-lease__left">
                             {" · " + t("المتبقي ", "Left ")}
-                            <Num>{number(left)}</Num>
+                            <Num>{amountOnly(left)}</Num>
                           </span>
                         )}
                       </span>

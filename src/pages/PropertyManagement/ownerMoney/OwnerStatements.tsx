@@ -9,7 +9,7 @@ import {usePmLoad} from '../parts';
 import {PmCard,pmDay,usePmText,type PmCardSize} from '../standardPm';
 import {HelpButton} from '@/components/ui/standard/HelpButton';
 import {Num} from '@/components/ui/standard/Num';
-import {number} from '@/components/ui/standard/format';
+import {amountOnly} from '@/components/ui/standard/format';
 import {ownerMoneyApi} from './ownerMoneyApi';
 
 export function OwnerStatements({owner,onOpen,refreshKey,size}:{owner:string;onOpen:(statement:string)=>void;/** Changes when the finance read refreshes, so a new version or payment shows. */refreshKey?:unknown;size?:PmCardSize}){
@@ -33,7 +33,7 @@ export function OwnerStatements({owner,onOpen,refreshKey,size}:{owner:string;onO
   <ScreenState status={!read.data?read.error?'failed':'loading':'ready'} loading={{variant:'list'}} failed={{message:read.error,onRetry:read.retry}}>
    <DataList<StatementRow> rows={rows} onOpen={row=>onOpen(row.id)} empty={{text:t('لم يصدر كشف حساب لهذا المالك بعد. أصدر كشفاً لتقترح دفعته منه.','No statement has been issued for this owner yet. Issue one to propose its payment from it.')}} columns={[
     {key:'period',label:t('الفترة','Period'),kind:'text',primary:true,phone:'title'},
-    {key:'closing',label:t('الرصيد الختامي (ر.س)','Closing balance (SAR)'),kind:'money',phone:'number',render:row=><Num>{number(Number(row.closing)||0)}</Num>},
+    {key:'closing',label:t('الرصيد الختامي (ر.س)','Closing balance (SAR)'),kind:'money',phone:'number',render:row=><Num>{amountOnly(Number(row.closing)||0)}</Num>},
     {key:'version_no',label:t('النسخة','Version'),kind:'number',phone:'fact',render:row=><Num>{String(row.version_no??'')}</Num>},
     {key:'payment',label:t('الدفعة','Payment'),kind:'status',phone:'chip',value:row=>{const payment=row.payment as Row|null;return payment?{label:word(STATUS,String(payment.status),isAr),tone:payment.status==='recorded'?'success':'sand'}:{label:t('لم تُقترح','Not proposed'),tone:'quiet'};}},
    ]} rowActions={row=>{const n=isNewest(row)?older(row.span):0;if(!n)return [];const shown=open.has(row.span),text=shown?t('إخفاء النسخ السابقة','Hide earlier versions'):t('النسخ السابقة','Earlier versions');return [{key:'versions',label:text+' · '+row.period,text:<>{text} (<Num>{n}</Num>)</>,onClick:()=>toggle(row.span)}];}} rowActionsLabel={t('النسخ','Versions')}/>

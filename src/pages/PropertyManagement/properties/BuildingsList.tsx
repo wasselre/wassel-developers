@@ -12,7 +12,7 @@ import type { ActionsMenuItem } from '@/components/ui/standard/ActionsMenu';
 import { StatusChip } from '@/components/ui/standard/Chips';
 import { DataList, type DataColumn, type DataRow } from '@/components/ui/standard/DataList';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
-import { money, number } from '@/components/ui/standard/format';
+import { amountOnly, money, number } from '@/components/ui/standard/format';
 import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
 import { Num } from '@/components/ui/standard/Num';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
@@ -186,7 +186,7 @@ export function BuildingsList({ fallbackHref, notice, onAdd, onOpenUnits, onOpen
       hint: data.totals.preparing ? t(`و${number(data.totals.preparing)} قيد التجهيز`, `and ${number(data.totals.preparing)} being prepared`) : undefined,
       openLabel: t('عرض الوحدات الشاغرة', 'Show the vacant units'), onOpen: () => onOpenUnits('vacant') },
     data.can.money && late
-      ? withOpen({ key: 'late', label: t('المتأخر (ر.س)', 'Late (SAR)'), value: number(Number(late.amount)), tone: Number(late.amount) > 0 ? 'danger' as const : 'default' as const,
+      ? withOpen({ key: 'late', label: t('المتأخر (ر.س)', 'Late (SAR)'), value: amountOnly(Number(late.amount)), tone: Number(late.amount) > 0 ? 'danger' as const : 'default' as const,
         hint: Number(late.amount) > 0 ? [leasesWords(late.leases), late.days > 0 ? t(`أقدمها متأخر ${number(late.days)} يوماً`, `oldest ${number(late.days)} days late`) : ''].filter(Boolean).join(' · ') : t('لا متأخرات', 'Nothing late'),
       }, rentHref ? { openLabel: t('فتح التحصيل', 'Open collection'), href: rentHref, onOpen: () => openKeepingPlace(rentHref, navigate) } : null)
       : { key: 'late', label: t('المتأخر', 'Late'), value: '—', hint: moneyHiddenText(data.can.money_hidden_reason, isAr) },

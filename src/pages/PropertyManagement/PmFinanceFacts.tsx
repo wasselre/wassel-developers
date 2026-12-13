@@ -7,7 +7,7 @@ import {PmCard,pmDay,pmMoment,usePmText} from './standardPm';
 import {KeyFigures} from '@/components/ui/standard/KeyFigure';
 import {useNarrowScreen} from '@/components/ui/standard/responsive';
 import {Num} from '@/components/ui/standard/Num';
-import {number} from '@/components/ui/standard/format';
+import {amountOnly} from '@/components/ui/standard/format';
 export function PmOwnerFacts({row}:{row:Row}){
  const {t,isAr}=usePmText(),position=(row.position??{}) as Row;return <PmCard title={t('موقف المالك الحالي','Current owner position')}><p><PmLink href={row.id?pmLinks.person(String(row.id)):null}>{String(row.name??'')}</PmLink></p><dl className="pm-standard__grid">{([['payable',t('مستحق في الدفاتر','Owed in the books')],['uncollected',t('غير محصّل','Uncollected')],['reserve',t('محتجز','Reserve')],['available',t('يمكن دفعه الآن','Can be paid now')]] as const).map(([key,label])=><div key={key}><dt>{label}</dt><dd>{sar(position[key],isAr)}</dd></div>)}</dl><p>{t('دفعات تنتظر','Payments waiting')}: {sar(position.settlements_pending,isAr)}</p><p className="pm-standard__note">{t('الرصيد في الدفاتر ليس نقداً متاحاً؛ تعرض القراءة ما يمكن دفعه بعد المستحقات غير المحصلة والاحتجاز والتسويات الجارية.','A book balance is not available cash; the read shows what can be paid after uncollected dues, reserves and pending settlements.')}</p></PmCard>;
 }
@@ -25,14 +25,14 @@ export function PmOpeningFacts({row}:{row:Row}){
  * (P13.S3.3); «دفعات تنتظر», a fifth figure, is the hint of «يمكن دفعه الآن» since it is one of what is taken off it.
  */
 export function PmOwnerFigures({row}:{row:Row}){
- const {t}=usePmText(),phone=useNarrowScreen(),position=(row.position??{}) as Row,value=(key:string)=>position[key]===null||position[key]===undefined?undefined:number(Number(position[key])||0);
+ const {t}=usePmText(),phone=useNarrowScreen(),position=(row.position??{}) as Row,value=(key:string)=>position[key]===null||position[key]===undefined?undefined:amountOnly(Number(position[key])||0);
  // RV-QC2-01: a phone box is 141 px wide and keeps one line per part, so its words are shorter there and its amounts come
  // first; a figure is never cut (P13.S3). «في الدفاتر» moves to the hint, so nothing is dropped.
  return <KeyFigures label={t('موقف المالك الحالي','Current owner position')} items={[
   phone?{key:'payable',label:t('مستحق (ر.س)','Owed (SAR)'),value:value('payable'),hint:t('في الدفاتر','In the books')}:{key:'payable',label:t('مستحق في الدفاتر (ر.س)','Owed in the books (SAR)'),value:value('payable')},
   {key:'uncollected',label:t('غير محصّل (ر.س)','Uncollected (SAR)'),value:value('uncollected')},
   {key:'reserve',label:t('محتجز (ر.س)','Reserve (SAR)'),value:value('reserve')},
-  {key:'available',label:phone?t('يمكن دفعه (ر.س)','Can pay now (SAR)'):t('يمكن دفعه الآن (ر.س)','Can be paid now (SAR)'),value:value('available'),hint:phone?<>{t('دفعات تنتظر','Pending')} <Num>{number(Number(position.settlements_pending)||0)}</Num></>:<>{t('دفعات تنتظر (ر.س)','Payments waiting (SAR)')}: <Num>{number(Number(position.settlements_pending)||0)}</Num></>},
+  {key:'available',label:phone?t('يمكن دفعه (ر.س)','Can pay now (SAR)'):t('يمكن دفعه الآن (ر.س)','Can be paid now (SAR)'),value:value('available'),hint:phone?<>{t('دفعات تنتظر','Pending')} <Num>{amountOnly(Number(position.settlements_pending)||0)}</Num></>:<>{t('دفعات تنتظر (ر.س)','Payments waiting (SAR)')}: <Num>{amountOnly(Number(position.settlements_pending)||0)}</Num></>},
  ]}/>;
 }
 /** The side card: how to read the balances (behind ⓘ is not enough: it decides what can be paid, P13.S7.4) and the owner's profile. */

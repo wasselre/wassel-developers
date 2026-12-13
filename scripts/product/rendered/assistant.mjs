@@ -273,7 +273,7 @@ async function checkScreen(page, origin, width, lang) {
 async function checkTry(page, origin, width) {
   const label = `assistant-try-${width}`;
   await open(page, origin, width);
-  const cases = [['stop', 'opt_out'], ['وقف؟', 'opt_out'], ['عندي وقف', 'model'], ['لا ترسلون لي شي', 'opt_out'], ['انا وسيط عقاري', 'broker'], ['معك مكتب تسويق', 'broker'], ['ابي اكلم موظف', 'handover'],
+  const cases = [['stop', 'opt_out'], ['وقف؟', 'opt_out'], ['عندي وقف', 'model'], ['START', 'opt_back'], ['اشتراك', 'opt_back'], ['لا ترسلون لي شي', 'opt_out'], ['انا وسيط عقاري', 'broker'], ['معك مكتب تسويق', 'broker'], ['ابي اكلم موظف', 'handover'],
     ['السلام عليكم', 'greeting'], ['كم السعر؟', 'model'], ['هل البنك بيوافق على تمويلي؟', 'handover'], ['تفسير العقد قانونيا', 'refused']];
   for (const [text, rule] of cases) { const got = await tryText(page, text); if (got !== rule) throw new Error(`${label}: «${text}» fired ${got}, expected ${rule}`); }
   const chip = await page.locator('.wa-try__result .standard-status-chip').textContent();

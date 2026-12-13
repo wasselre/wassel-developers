@@ -32,8 +32,8 @@
 
 .standard-search-picker__search input:focus-visible {
   outline: 2px solid var(--standard-copper);
-  /* On the border itself: the pop-up cuts whatever stands outside it, so a ring further out lost its two sides. */
-  outline-offset: -1px;
+  /* Inside the box: the pop-up cuts whatever stands outside it, so a ring further out lost its two sides. */
+  outline-offset: -2px;
 }
 
 .standard-search-picker__search-icon {

@@ -1115,6 +1115,7 @@ async function checkTabletBar(browser, screen, width, lang) {
     return {
       bar: document.querySelector('.shell-bar__row').getBoundingClientRect().height,
       words: { width: words.width, height: words.height },
+      cut: [name, ...name.querySelectorAll('*')].filter((element) => getComputedStyle(element).display !== 'none' && element.scrollWidth > element.clientWidth + 1 && getComputedStyle(element).overflowX !== 'visible').map((element) => element.textContent),
       covered: Math.min(words.right, tools.right) - Math.max(words.left, tools.left),
       toolsInside: tools.left >= -1 && tools.right <= window.innerWidth + 1,
       person: shown(document.querySelector('.shell-bar__tools button:has(> .shell-bar__who)')),
@@ -1122,10 +1123,11 @@ async function checkTabletBar(browser, screen, width, lang) {
     };
   });
   if (Math.abs(facts.bar - 56) > 0.5) throw new Error(`${label}: the top bar is ${facts.bar} px, expected 56`);
-  if (facts.words.width < 40 || facts.words.height > 42) throw new Error(`${label}: the place's name is not on one line: ${JSON.stringify(facts.words)}`);
+  if (facts.words.width < 8 || facts.words.height > 42) throw new Error(`${label}: the place's name is not on one line: ${JSON.stringify(facts.words)}`);
+  if (facts.cut.length) throw new Error(`${label}: the place's name is cut: ${facts.cut.join(' | ')}`);
   if (facts.covered > 0 || !facts.toolsInside) throw new Error(`${label}: the bar's buttons cover the place's name or leave the screen: ${JSON.stringify(facts)}`);
   for (const button of [facts.person, facts.preview]) {
-    if (!button.name || button.width < 36 || button.width > 48 || button.height < 39.5) throw new Error(`${label}: not a named 40 px icon: ${JSON.stringify(button)}`);
+    if (!button.name || button.width < 39.5 || button.width > 48 || button.height < 39.5) throw new Error(`${label}: not a named 40 px icon: ${JSON.stringify(button)}`);
   }
   await tapSizes(page, '.shell-bar__tools', false, label);
   await close(opened, label);
@@ -1174,7 +1176,7 @@ try {
     }
   }
   for (const lang of LANGS) {
-    for (const screen of ['settings', 'sales', 'hr', 'finance']) {
+    for (const screen of ['settings', 'sales', 'brokers', 'hr', 'property', 'legal', 'finance', 'procurement', 'inventory', 'followup']) {
       for (const width of [768, 820]) passed.push(await checkTabletBar(browser, screen, width, lang));
     }
     for (const screen of ['sales', 'hr', 'finance']) passed.push(await checkDrawerShadow(browser, screen, lang));

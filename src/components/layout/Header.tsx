@@ -515,7 +515,7 @@ export default function Header({ onMenuClick, hideOnPhone = false, authAvailable
           <WhatsAppOwnerBell />
 
           {/* ── Language toggle ───────────────────────────────────── */}
-          <button type="button" onClick={toggleLanguage} className="pill justify-center" aria-label={languageLabel}>
+          <button type="button" onClick={toggleLanguage} className="shell-bar__language pill justify-center" aria-label={languageLabel}>
             <Languages size={15} aria-hidden="true" />
             {language === 'ar' ? 'EN' : 'AR'}
           </button>

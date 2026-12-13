@@ -369,8 +369,15 @@ main:has(.shell-tabs-in-menu) {
   .shell-bar__tools .pill:has(> .shell-bar__who) > svg,
   .shell-bar__tools .shell-bar__preview > svg { color: var(--standard-shade); }
   .shell-bar__tools .shell-bar__preview { position: relative; justify-content: center; padding-inline: 0; }
-  .shell-bar__preview > select { position: absolute; inset: 0; width: 100%; padding: 0; opacity: 0; }
+  .shell-bar__preview > select { position: absolute; inset: -1.5px; width: calc(100% + 3px); max-width: none; padding: 0; opacity: 0; }
   .shell-bar__preview:focus-within { outline: 2px solid var(--standard-copper); outline-offset: 2px; }
+}
+/* A tablet beside the side menu: the workspace's name alone, whole. The open section's name is right under the bar, in the
+   section row and the page's title, and here it was cut to a letter or ran under the buttons («Procurement · A…»). */
+@container shell-bar (max-width: 520px) {
+  .shell-bar__breadcrumb li:last-child:not(:first-child),
+  .shell-bar__breadcrumb li[aria-hidden]:nth-last-child(2) { display: none; }
+  .shell-bar__language > svg { display: none; }
 }
 
 .shell-bar__breadcrumb ol {

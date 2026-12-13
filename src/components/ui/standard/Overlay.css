@@ -91,7 +91,9 @@
 
 .standard-overlay__body {
   min-height: 0;
-  padding-block: var(--standard-space-8);
+  /* It scrolls, so it cuts what stands outside it: 6 px at each side keep a focused box's frame whole (2 px, 2 px away). */
+  margin-inline: -6px;
+  padding: var(--standard-space-8) 6px;
   overflow-y: auto;
   font-size: var(--standard-text-16);
   line-height: var(--standard-line-interface);

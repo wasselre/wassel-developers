@@ -262,7 +262,7 @@ export function RunBadge({ state, ar }: { state: RunState; ar: boolean }) {
   return <span className={`app-run app-run-${state.tone}`}><i className={`app-dot ${state.tone}`} />{runLabel(state.key, ar)}</span>;
 }
 
-function StatusPanel({ state, meta, metaError: _metaError, loading, ar, f, refreshing, note, onRefresh }: {
+function StatusPanel({ state, meta, metaError, loading, ar, f, refreshing, note, onRefresh }: {
   state: RunState; meta: MetaCampaignNumbers | null; metaError: string; loading: boolean; ar: boolean; f: Formats;
   refreshing: boolean; note: string; onRefresh: () => void;
 }) {
@@ -271,6 +271,7 @@ function StatusPanel({ state, meta, metaError: _metaError, loading, ar, f, refre
     return (
       <div className="app-camp-status" role="status">
         {loading ? <span className="app-meta-muted">{t("جارٍ قراءة حالة الحملة في Meta…", "Reading the campaign's state in Meta…")}</span>
+          : metaError ? <span className="app-meta-muted">{t("تعذّرت قراءة حالة الحملة في Meta.", "The state at Meta could not be read.")}</span>
           : <span className="app-meta-muted">{t("حالة Meta غير متاحة لحسابك.", "The Meta state is not available to your account.")}</span>}
       </div>
     );
@@ -822,7 +823,7 @@ function AdsTab({ rows, sets, filter, onFilter, table, onTable, ar, f, creativeO
     <CampaignFilterContext.Provider value={filters.value}><section className="app-stack" aria-label={t("الإعلانات", "Ads")}>
       <div className="app-camp-bar">
         {sets.length > 1 && (
-          <MarketingFilterRow label={t('الإعلانات', 'Ads')} resultCount={inSet.length} totalShownElsewhere filters={[{ key: 'set', label: t('المجموعة', 'Ad set'), value: filter ?? '', home: '',
+          <MarketingFilterRow label={t('الإعلانات', 'Ads')} onClear={() => onFilter(null)} resultCount={inSet.length} totalShownElsewhere filters={[{ key: 'set', label: t('المجموعة', 'Ad set'), value: filter ?? '', home: '',
             options: [{ value: '', label: t('كل المجموعات', 'All ad sets') }, ...sets.map((set) => ({ value: set.key, label: set.name }))], onChange: (value) => onFilter(value || null) }]} />
         )}
         {canManage && !form && (

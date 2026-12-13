@@ -7,6 +7,8 @@ vi.mock('@/stores/appStore', () => ({ useAppStore: Object.assign((select: (state
 vi.mock('@/lib/studioWriter/client', () => ({ useWriterApi: () => ({}) }));
 vi.mock('@/lib/studioDesigner/client', () => ({ useDesignerApi: () => ({}) }));
 
+import { Tabs } from '@/components/ui/standard/Tabs';
+import { MarketingFilterRow } from './MarketingFilterRow';
 import { formats } from './StudioMetaNumbers';
 import { adOutSince, adStats, CampaignLive, type CampaignApis, type Creative } from './StudioCampaignView';
 
@@ -144,4 +146,29 @@ it('tells the ad steps when the campaign is on at Meta', async () => {
     expect(last).toBe(status === 'ACTIVE');
     act(() => tree!.unmount()); tree = undefined;
   }
+});
+
+it('clearing the ad set filter shows the ads of every ad set again', async () => {
+  const row = (meta_id: string, level: string, adset_meta_id: string | null) => ({ meta_id, level, name: meta_id, campaign_meta_id: 'c', adset_meta_id, effective_status: 'ACTIVE', issues: [], period: null, today: null, total: null, link: null });
+  const given = apis(true);
+  vi.mocked(given.meta.campaign).mockImplementation(async () => ({ ...numbers(true), objects: [row('set-a', 'adset', null), row('set-b', 'adset', null), row('ad-a', 'ad', 'set-a'), row('ad-b', 'ad', 'set-b')] }) as unknown as MetaCampaignNumbers);
+  const t = await render(true, given);
+  await act(async () => { t.root.findByType(Tabs).props.onChange('ads'); });
+  const ads = () => t.root.findAllByType('strong').map(textOf).filter((name) => name.startsWith('ad-'));
+  const row_ = () => t.root.findByType(MarketingFilterRow).props;
+  expect(ads()).toEqual(['ad-a', 'ad-b']);
+  await act(async () => { row_().filters![0]!.onChange('set-b'); });
+  expect(ads()).toEqual(['ad-b']);
+  await act(async () => { row_().onClear(); });
+  expect(ads()).toEqual(['ad-a', 'ad-b']);
+  expect(row_().filters![0]!.value).toBe('');
+});
+
+it('says the state could not be read when the read failed', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const given = apis(true);
+  vi.mocked(given.meta.campaign).mockRejectedValue(new Error('offline'));
+  const t = await render(true, given);
+  expect(textOf(t.root)).toContain('The state at Meta could not be read.');
+  expect(textOf(t.root)).not.toContain('not available to your account');
 });

@@ -1,4 +1,6 @@
 import { MarketingPageHead } from './MarketingPageHead';
+import { MarketingButton } from './StandardControls';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { MarketingPageTitle } from './StandardControls';
 import { useContext, useRef, useState } from "react";
 import { StudioMetaCampaign } from './StudioMetaCampaign';
@@ -40,7 +42,7 @@ export function CampaignDetail({ campaignApi }: { campaignApi?: CampaignApis } =
   const [creating, setCreating] = useState(false);
   // The ad beside the steps: the first approved one, until the person ticks or opens another.
   const [shownAd, setShownAd] = useState<{ campaignId: string; ad: ShownAd } | null>(null);
-  const device = useRef<HTMLElement>(null);
+  const device = useRef<HTMLElement>(null), narrow = useNarrowScreen();
   const [metaCreated, setMetaCreated] = useState<{ campaignId: string; created: boolean } | null>(null);
   if (!c)
     return (
@@ -83,7 +85,8 @@ export function CampaignDetail({ campaignApi }: { campaignApi?: CampaignApis } =
   const show = (next: ShownAd) => {
     setShownAd({ campaignId: c.id, ad: next });
     // A file the person opened comes into view beside the steps; nothing moves when it is already there.
-    if (next.media) device.current?.scrollIntoView?.({ block: "nearest" });
+    // On a phone it opens under its button, so the page stays where the person is.
+    if (next.media && !narrow) device.current?.scrollIntoView?.({ block: "nearest" });
   };
   const created = metaCreated?.campaignId === c.id && metaCreated.created;
   return (
@@ -111,13 +114,13 @@ export function CampaignDetail({ campaignApi }: { campaignApi?: CampaignApis } =
             {content.length ? (
               <ContentTable items={content} />
             ) : (
-              <EmptyLine
+              <div className="campaign-empty"><EmptyLine
                 message={`${s.text("المحتوى الذي تحتاجه الحملة", "The creative your campaign needs")}: ${s.text(
                   "أضف موجزاً للإعلان وأكمل مراحل الإنتاج والاعتماد.",
                   "Add an ad brief and complete production and approval.",
                 )}`}
-                action={{ label: s.text("إضافة محتوى", "Add content"), onClick: () => setCreating(true) }}
               />
+              <MarketingButton tone="secondary" onClick={() => setCreating(true)}>{s.text("إضافة محتوى", "Add content")}</MarketingButton></div>
             )}
             <h3>{s.text("طلبات إنشاء الإعلانات", "Ad creation requests")}</h3>
             {jobs.filter((x) => x.kind === "meta_ad").length ? (

@@ -290,3 +290,12 @@ describe('What the ad steps say about pausing', () => {
     expect(onShow.mock.lastCall![0].planned).toBe(true);
   });
 });
+
+it('on a phone shows the opened file under its button and in the page\'s device alike', async () => {
+  vi.stubGlobal('window', { matchMedia: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }), setTimeout, clearTimeout });
+  const onShow = vi.fn();
+  const { tree } = await setup(withFile(), { preview: async () => 'data:image/png,sample', onShow });
+  await press(tree, 'Review approved export');
+  expect(tree.root.findByType('figure').findByType('img').props.src).toBe('data:image/png,sample');
+  expect(onShow.mock.lastCall![0].media.url).toBe('data:image/png,sample');
+});

@@ -30,11 +30,11 @@ const api:WorkflowApi={load:loadMetaWorkflow,prepare:prepareMetaWorkflow,run:run
 /** The ad the page's device shows: its words from the plan, and its file once the person has asked for it. */
 /** `planned`: its files are checked and can be opened here. */
 export interface ShownAd {contentId:string;caption:string;planned?:boolean;format?:PreviewFormat;fileId?:string;media?:PreviewMedia}
-/** Loads the planned file only when pressed. It shows in the page's device when there is one beside the steps, else under the button. */
+/** Loads the planned file only when pressed. It shows in the page's device; on a phone, or with no such device, under the button too. */
 function ApprovedExport({ad,kind,title,ar,account,preview,shown,onShow}:{ad:ShownAd&{fileId:string};kind:'image'|'video';title:string;ar:boolean;account?:string;preview:WorkflowApi['preview'];shown?:boolean;onShow?:(ad:ShownAd)=>void}) {
   const [media,setMedia]=useState<PreviewMedia|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
   const narrow=useNarrowScreen(),beside=!!onShow&&!narrow;
-  async function load(){setBusy(true);setError('');try{const next:PreviewMedia={type:kind,url:await preview!(ad.fileId),alt:ar?`التصميم المعتمد: ${title}`:`Approved export: ${title}`};setMedia(next);if(beside)onShow?.({...ad,media:next});}catch{setError(ar?'تعذر عرض الملف المعتمد. أعد الفحص.':'The approved file could not be displayed. Recheck access.');}finally{setBusy(false);}}
+  async function load(){setBusy(true);setError('');try{const next:PreviewMedia={type:kind,url:await preview!(ad.fileId),alt:ar?`التصميم المعتمد: ${title}`:`Approved export: ${title}`};setMedia(next);onShow?.({...ad,media:next});}catch{setError(ar?'تعذر عرض الملف المعتمد. أعد الفحص.':'The approved file could not be displayed. Recheck access.');}finally{setBusy(false);}}
   return <><Button tone="secondary" disabled={busy||!preview} aria-pressed={beside?!!shown:undefined} onClick={()=>void load()}>{ar?'عرض الملف المعتمد':'Review approved export'}</Button>
     {media&&!beside&&<div className="campaign-export__device"><AdDevice ar={ar} account={account} media={media} caption={ad.caption} format={ad.format}/></div>}{error&&<p className="campaign-line campaign-line--danger" role="alert">{error}</p>}</>;
 }

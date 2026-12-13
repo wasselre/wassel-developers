@@ -498,7 +498,7 @@ function UnitsForScope({ projectId, projectName, isAr, project, chatPdf, clientI
           )}
           {priceBounds && priceBounds.max > priceBounds.min && (
             <DualRangeSlider
-              className="min-w-0 [&>div:first-of-type]:flex-col [&>div:first-of-type]:items-start [&>div:first-of-type]:gap-0.5"
+              className="riyal-label min-w-0 [&>div:first-of-type]:flex-col [&>div:first-of-type]:items-start [&>div:first-of-type]:gap-0.5"
               isAr={isAr}
               label={isAr ? 'السعر (ر.س)' : 'Price (SAR)'}
               min={priceBounds.min}

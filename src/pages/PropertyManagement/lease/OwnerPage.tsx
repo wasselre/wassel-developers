@@ -24,7 +24,6 @@ import {HelpButton} from '@/components/ui/standard/HelpButton';
 import {ShortList} from '@/components/ui/standard/ShortList';
 import {EmptyLine} from '@/components/ui/standard/EmptyLine';
 import {StatusChip} from '@/components/ui/standard/Chips';
-import {number} from '@/components/ui/standard/format';
 import './people.css';
 import {LeasePagesApiContext} from './leasePagesApi';
 import {ownerBalancesHref,settlementHref,unitHref} from './links';

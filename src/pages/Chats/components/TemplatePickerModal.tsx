@@ -547,7 +547,7 @@ export default function TemplatePickerModal({
                       {imageSendCount > 0 && <StatusChip tone="quiet"><Num>{t.images(imageSendCount)}</Num></StatusChip>}
                       {tags.slice(0, 3).map((tag) => <StatusChip key={tag} tone="quiet">{tag}</StatusChip>)}
                     </span>
-                    {preview && <span className="chats-template__preview" dir="auto">{preview}</span>}
+                    {preview && <span className="chats-template__preview currency-letters" dir="auto">{preview}</span>}
                   </span>
                 </button>
               </li>

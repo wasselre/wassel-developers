@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { AdLeadsPanel } from '../pages/Marketing/StudioAdLeads';
 import type { AdAttributionApi, AdLeadRow, AdLink, AdLinkInput, FunnelStep } from '../lib/adAttribution/client';
 import type { MetaCampaignNumbers, MetaInsightsApi, MetaObject, MetaSums } from '../lib/metaInsights/client';
+import '../components/ui/standard/tokens.css';
 import '../pages/Marketing/studio.css';
 // A DEV-only exercise of the campaign «Ad leads» tab (docs/ad-attribution.md). Synthetic data; no requests.
 // Shaped like Samma - IG1: two ad sets (G1, Option1 Olaya+Nafel), five linked ads each.
@@ -99,8 +100,8 @@ const metaApi: MetaInsightsApi = {
 };
 
 function Preview() {
-  const [ar, setAr] = React.useState(true);
-  return <main className="app-marketing" dir={ar ? 'rtl' : 'ltr'} style={{ maxWidth: 1100, margin: '30px auto', padding: 24, fontFamily: 'Arial', background: '#f5f2ee' }}>
+  const [ar, setAr] = React.useState(new URLSearchParams(location.search).get('lang') !== 'en');
+  return <main className="app-marketing" dir={ar ? 'rtl' : 'ltr'} style={{ maxWidth: 1100, margin: '30px auto', padding: 24, fontFamily: 'var(--standard-font-family)', background: '#f5f2ee' }}>
     <div className="app-header"><div><span className="app-eyebrow">APP · DEV QA</span><h1>Samma - IG1</h1>
       <p>{ar ? 'بيانات تجريبية — لا اتصال بالحساب' : 'Synthetic data — no account requests'}</p></div>
       <button className="app-btn" onClick={() => setAr(!ar)}>العربية / English</button></div>

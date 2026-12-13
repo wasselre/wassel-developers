@@ -553,7 +553,7 @@ export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: 
           {priceBounds && priceBounds.max > priceBounds.min ? (
             <div className="col-span-2 px-1 pt-1">
               <DualRangeSlider
-                className="w-full"
+                className="riyal-label w-full"
                 isAr={isAr}
                 label={L('السعر (ر.س)', 'Price (SAR)')}
                 min={priceBounds.min}

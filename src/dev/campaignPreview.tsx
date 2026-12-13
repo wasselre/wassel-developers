@@ -5,6 +5,7 @@ import { CampaignCardLive, CampaignLive, type CampaignApis, type Creative } from
 import type { AdLeadRow, AdLink } from '../lib/adAttribution/client';
 import type { AdRow, MarketingAds } from '../lib/dashboards/client';
 import type { MetaCampaignNumbers, MetaObject, MetaSums } from '../lib/metaInsights/client';
+import '../components/ui/standard/tokens.css';
 import '../pages/Marketing/studio.css';
 import '../pages/Marketing/mos.css';
 // A DEV-only exercise of the campaign page (docs/marketing-campaign-view.md). Synthetic data; no requests.
@@ -124,12 +125,12 @@ const creativeOf = (metaAdId: string): Creative | null => {
 };
 
 function Preview() {
-  const [ar, setAr] = useState(true);
+  const [ar, setAr] = useState(new URLSearchParams(location.search).get('lang') !== 'en');
   const [page, setPage] = useState<'list' | 'live' | 'plan'>('live');
   const t = (x: string, e: string) => (ar ? x : e);
   return (
     <MemoryRouter>
-      <div className="app-marketing" dir={ar ? 'rtl' : 'ltr'} lang={ar ? 'ar' : 'en'} style={{ padding: 24, maxWidth: 1240, margin: '30px auto', fontFamily: 'Arial', background: '#f5f2ee' }}>
+      <div className="app-marketing" dir={ar ? 'rtl' : 'ltr'} lang={ar ? 'ar' : 'en'} style={{ padding: 24, maxWidth: 1240, margin: '30px auto', fontFamily: 'var(--standard-font-family)', background: '#f5f2ee' }}>
         <div className="app-actions" style={{ marginBottom: 16 }}>
           <button className="app-btn" onClick={() => setAr(!ar)}>{ar ? 'English' : 'العربية'}</button>
           <button className="app-btn" onClick={() => setPage('list')}>{t('قائمة الحملات', 'Campaigns list')}</button>

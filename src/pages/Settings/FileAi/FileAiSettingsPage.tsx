@@ -401,7 +401,7 @@ function UseCard({ t, lang, page, can, reason, api, onRetried }: {
   const u = page.usage;
   const q = page.queue;
   const monthName = useMemo(() => new Intl.DateTimeFormat(lang === 'ar' ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-GB', { month: 'long', year: 'numeric' }), [lang]);
-  const sar = (n: number) => <Num>{withRiyal(n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), isAr ? 'ar' : 'en')}</Num>;
+  const sar = (n: number) => <Num>{withRiyal(n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), lang)}</Num>;
   const retryable = page.failures.length;
   return (
     <section className="file-ai__card" id="file-ai-use" aria-labelledby="file-ai-use-title">

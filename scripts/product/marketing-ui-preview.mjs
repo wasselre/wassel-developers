@@ -22,12 +22,14 @@ const root = fileURLToPath(new URL('../..', import.meta.url));
 const arg = (name) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : undefined; };
 const REF = 'fakelocalproject0000';
 
-export async function startMarketingPreview(port) {
+/** `database: false` leaves the key out, for the sample pages that refuse any database; `cacheDir` keeps two servers apart. */
+export async function startMarketingPreview(port, { database = true, cacheDir } = {}) {
   const at = port ?? await freePort();
   const url = `https://${REF}.supabase.co`;
   const child = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(at), '--strictPort'], {
     cwd: root, stdio: ['ignore', 'ignore', 'inherit'],
-    env: { ...process.env, APP_PROJECT_REF: REF, VITE_APP_PROJECT_REF: REF, SUPABASE_URL: url, VITE_SUPABASE_URL: url, VITE_SUPABASE_ANON_KEY: 'synthetic-rendered-key', APP_ORIGIN: 'https://app.invalid', FORCE_COLOR: '0' },
+    env: { ...process.env, APP_PROJECT_REF: REF, VITE_APP_PROJECT_REF: REF, SUPABASE_URL: url, VITE_SUPABASE_URL: url, VITE_SUPABASE_ANON_KEY: database ? 'synthetic-rendered-key' : '', APP_ORIGIN: 'https://app.invalid', FORCE_COLOR: '0',
+      ...(cacheDir ? { DESIGN_VITE_CACHE_DIR: cacheDir } : {}) },
   });
   const origin = `http://127.0.0.1:${at}`;
   for (const end = Date.now() + 60_000; Date.now() < end;) {

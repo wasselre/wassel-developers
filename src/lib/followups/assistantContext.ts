@@ -14,6 +14,7 @@
  *   priority:  draft form value  >  saved record value  >  missing
  */
 
+import { riyalFirst } from '@/components/ui/standard/format';
 import type { AppModel, ModelField } from '@/types';
 import { pickLocalized, type LocalizedName } from '@/lib/geo/localizedName';
 import { parseLocationItems, describeLocationItem } from '@/lib/geo/locationItems';
@@ -175,7 +176,7 @@ export function buildAssistantContext(args: BuildContextArgs): AssistantContext 
     if (!isPresent(raw)) continue;
     const field = fieldBySlug.get(def.slug);
     let value: string | null = null;
-    if (def.kind === 'money') value = formatMoneyRange(raw, isAr);
+    if (def.kind === 'money') { const range = formatMoneyRange(raw, isAr); value = range && riyalFirst(range); }
     else if (def.kind === 'area') value = formatAreaRange(raw, isAr);
     else if (def.kind === 'geo') {
       // raw is the `location` compound; geoKey selects the city / district level.

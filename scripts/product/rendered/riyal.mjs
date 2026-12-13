@@ -14,7 +14,9 @@
  * Sample pages only, on a fake project; no request leaves the page.
  *   node scripts/product/rendered/riyal.mjs [--origin http://127.0.0.1:5173] [--only finance,property]
  */
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 import { startMarketingPreview } from '../marketing-ui-preview.mjs';
 import { withAppFonts } from '../app-fonts.mjs';
@@ -46,7 +48,7 @@ const PAGES = [
   'design-standard-brokers-preview.html?screen=commissions', 'design-standard-brokers-preview.html?screen=deals',
   ...['d4', 'd7', 'd8', 'd10'].map((deal) => `design-standard-brokers-preview.html?screen=deals&deal=${deal}`),
   'design-standard-inventory-nested-preview.html?case=commercial', 'design-standard-inventory-nested-preview.html?case=commercial&money=1',
-  'design-standard-inventory-nested-preview.html?case=units', 'design-standard-inventory-nested-preview.html?case=units » .standard-data-list__row-open, .standard-data-list__card-open',
+  'design-standard-inventory-nested-preview.html?case=units', 'design-standard-inventory-nested-preview.html?case=units » .standard-data-list__row-open:visible, .standard-data-list__card-open:visible',
   'design-standard-followups-preview.html?screen=finder', 'design-standard-chats-preview.html?screen=picker',
 ];
 /** Where an amount could part from its symbol, or money is dense: also on a tablet and a phone. */
@@ -54,6 +56,8 @@ const NARROW = ['property-management-preview.html?section=today', 'property-mana
 
 const arg = (name) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : undefined; };
 const only = arg('only')?.split(',');
+
+const BRAND = readFileSync(new URL('../../../src/brand.css', import.meta.url), 'utf8');
 
 /** Runs in the page. */
 function readMoney() {
@@ -84,11 +88,15 @@ function readMoney() {
 const SAYS = { letters: 'still in letters', font: 'not in the app’s font', old: 'the old word ريال', order: 'the unit after the number', parted: 'the symbol and its number on two lines' };
 
 async function main() {
-  const given = arg('origin'), { origin, child } = given ? { origin: given } : await startMarketingPreview();
+  // Each server has a cache folder of its own, so neither spoils the other's pages, nor another check's.
+  const cache = (name) => mkdtempSync(join(tmpdir(), `wassel-riyal-${name}-`));
+  const given = arg('origin'), { origin, child } = given ? { origin: given } : await startMarketingPreview(undefined, { cacheDir: cache('one') });
+  // A few sample pages refuse any database, so they stay blank on the first server; those open on this one.
+  const { origin: bareOrigin, child: bareChild } = given ? { origin: given } : await startMarketingPreview(undefined, { database: false, cacheDir: cache('two') });
   const executablePath = [process.env.DESIGN_BROWSER_EXE, chromium.executablePath(), '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/chromium'].find((path) => path && existsSync(path));
   const browser = await chromium.launch({ executablePath });
   const faults = []; let amounts = 0, pages = 0;
-  const open = async (path, lang, width, { fonts = true, permissions = [] } = {}) => {
+  const open = async (path, lang, width, { fonts = true, permissions = [], on = origin } = {}) => {
     const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: 'reduce', timezoneId: 'Asia/Riyadh', permissions });
     if (fonts) await withAppFonts(context);
     // The older sample pages take the language the app remembers, not the one in the address.
@@ -96,9 +104,17 @@ async function main() {
     const page = await context.newPage();
     if (!fonts) await page.route('**/WasselTajawal*', (route) => route.abort());
     const [where, behind] = path.split(' » '), [address, hash] = where.split('#');
-    await page.goto(`${origin}/${address}${address.includes('?') ? '&' : '?'}lang=${lang}${hash ? `#${hash}` : ''}`, { timeout: 120000 });
+    await page.goto(`${on}/${address}${address.includes('?') ? '&' : '?'}lang=${lang}${hash ? `#${hash}` : ''}`, { timeout: 120000 });
     await page.waitForLoadState('networkidle', { timeout: 30000 }).catch(() => undefined);
-    await page.evaluate(() => document.fonts.ready);
+    const drew = await page.waitForFunction(() => document.body.innerText.trim().length >= 20, null, { timeout: on === bareOrigin ? 60000 : 15000 }).then(() => true, () => false);
+    if (!drew) {
+      await context.close();
+      if (on === bareOrigin) throw new Error('the page is blank');
+      return open(path, lang, width, { fonts, permissions, on: bareOrigin });
+    }
+    // As in the app: its own stylesheet, and the language on the page itself. In English, text that names no font of its own is in Arial.
+    await page.addStyleTag({ content: BRAND });
+    await page.evaluate((language) => { document.documentElement.lang = language; return document.fonts.ready; }, lang);
     if (behind) { await page.locator(behind).first().click(); await page.locator('.unit-card').first().waitFor({ timeout: 15000 }); }
     await page.waitForTimeout(500);
     return { page, context };
@@ -136,6 +152,7 @@ async function main() {
   } finally {
     await browser.close();
     child?.kill('SIGTERM');
+    bareChild?.kill('SIGTERM');
   }
   if (!only && amounts < 300) faults.push(`only ${amounts} amounts and units were found, so the pages did not draw as expected`);
   if (faults.length) throw new Error(`${faults.length} place(s) break B6.2:\n  ${faults.sort().join('\n  ')}`);

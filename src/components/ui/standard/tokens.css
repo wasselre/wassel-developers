@@ -23,6 +23,11 @@ h3,
   font-feature-settings: 'ss02';
 }
 
+.riyal-unit,
+.riyal-amount {
+  font-family: var(--standard-font-family);
+}
+
 :root {
   --standard-cream: #F8F5E9;
   --standard-white: #FFFFFF;

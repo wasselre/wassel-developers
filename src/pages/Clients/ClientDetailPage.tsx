@@ -2,10 +2,11 @@ import '@/pages/Sales/sales.css';
 import './ClientDetailPage.css';
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useSearchParams, useLocation, useNavigate } from 'react-router-dom';
-import { Archive, ArchiveRestore, Calculator, Compass, MapPin } from 'lucide-react';
+import { Archive, ArchiveRestore, Calculator, Compass, MapPin, UserRoundCog } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useCanAccessPage, useCanViewRecord, useCanEditRecord, usePermission } from '@/hooks/usePermission';
 import { phoneFieldSlugs } from '@/lib/haberchat/normalize';
+import { useHas } from '@/lib/access/useAccess';
 import { telUrl } from '@/lib/phone';
 import { serviceOn } from '@/lib/services';
 import { Button } from '@/components/ui/standard/Button';
@@ -29,6 +30,7 @@ import { useUndoableAction } from '@/components/ui/standard/useUndoableAction';
 // The generic form (?generic=1) is ~550 KB; the client workspace rarely opens it.
 const RecordFormPage = lazy(() => import('@/pages/Records/RecordFormPage'));
 import RecordFormModal from '@/pages/Records/components/RecordFormModal';
+import { ChangeOwnerWindow } from '@/pages/Sales/ownerMove/ChangeOwnerWindow';
 import QuickVisitModal from '@/pages/Followups/components/QuickVisitModal';
 import QuickFollowupModal from '@/pages/Followups/components/QuickFollowupModal';
 import { resolveClientView, isGenericMode, allFields, nonEmptyString, type ClientViewCtx } from './lib/clientView';
@@ -77,6 +79,8 @@ const TEXT = {
     appointmentRetired: 'العميل متقاعد: أعده بـ«إعادة تنشيط» أولاً، ثم أضف الموعد.',
     followup: 'متابعة جديدة',
     appointment: 'موعد جديد',
+    changeOwner: 'تغيير المسؤول',
+    ownerChanged: (name: string, rep: string) => `نُقل \u2068${name}\u2069 إلى \u2068${rep}\u2069.`,
     advanced: 'العرض المتقدم',
     advancedHint: 'فتح نموذج السجل الكامل (تعديل وحذف)',
     unretire: 'إعادة تنشيط',
@@ -120,6 +124,8 @@ const TEXT = {
     appointmentRetired: 'This client is retired: bring them back with “Un-retire” first, then add the appointment.',
     followup: 'Follow-up',
     appointment: 'Appointment',
+    changeOwner: 'Change owner',
+    ownerChanged: (name: string, rep: string) => `\u2068${name}\u2069 moved to \u2068${rep}\u2069.`,
     advanced: 'Advanced view',
     advancedHint: 'Open the full record form (edit & delete)',
     unretire: 'Un-retire',
@@ -234,6 +240,10 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
   const visitsModelId = models.find((m) => m.name === 'visits')?.id ?? '';
   const canVisit = usePermission(visitsModelId, 'create') && Boolean(visitsModelId);
   const [showVisit, setShowVisit] = useState(false);
+  // Only for whoever may change a client's owner; the server asks again.
+  const canChangeOwner = useHas('sales', 'clients.reassign');
+  const refreshRecord = useAppStore((s) => s.refreshRecordById);
+  const [showOwner, setShowOwner] = useState(false);
 
   const translationVersion = useRecordTranslationVersion();
   const ctx: ClientViewCtx = useMemo(
@@ -563,6 +573,9 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
             {canFinance && (
               <Button tone="secondary" fullWidth icon={<Calculator aria-hidden="true" />} onClick={fromTools(() => navigate(`/financing?client=${view.id}`))}>{t.financing}</Button>
             )}
+            {canChangeOwner && (
+              <Button tone="secondary" fullWidth icon={<UserRoundCog aria-hidden="true" />} aria-haspopup="dialog" onClick={fromTools(() => setShowOwner(true))}>{t.changeOwner}</Button>
+            )}
             <Button tone="secondary" fullWidth icon={<icons.fileText />} title={t.advancedHint} onClick={fromTools(openFullForm)}>{t.advanced}</Button>
             <Button tone="secondary" fullWidth icon={view.isRetired ? <ArchiveRestore aria-hidden="true" /> : <Archive aria-hidden="true" />} disabledReason={canEdit ? undefined : t.noEdit} onClick={fromTools(() => (view.isRetired ? unretire() : setConfirmRetire(true)))}>
               {view.isRetired ? t.unretire : t.retire}
@@ -610,6 +623,20 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
           salesRep={view.ownerId ?? currentUserId ?? null}
           followupId={null}
           onClose={() => setShowVisit(false)}
+        />
+      )}
+
+      {ready && showOwner && (
+        <ChangeOwnerWindow
+          clientId={client.id}
+          ownerId={view.ownerId ?? null}
+          ownerName={view.ownerName ?? null}
+          onClose={() => setShowOwner(false)}
+          onMoved={(rep) => {
+            setShowOwner(false);
+            setNotice(t.ownerChanged(name, rep));
+            void refreshRecord(client.id);
+          }}
         />
       )}
 

@@ -9,6 +9,7 @@ import { UndoProvider } from '@/components/ui/standard/UndoProvider';
 import ToastContainer from '@/components/ui/Toast';
 import { installAccessPreviewRpc } from '@/lib/access/client';
 import { useAccessStore } from '@/lib/access/useAccess';
+import { installSalesPreviewRpc } from '@/lib/appSales/client';
 import ClientDetailPage from '@/pages/Clients/ClientDetailPage';
 import ClientDetailModal from '@/pages/Followups/components/ClientDetailModal';
 import { installCoveragePreview } from '@/pages/Followups/components/QuickFollowupModal';
@@ -17,6 +18,7 @@ import { useAppStore } from '@/stores/appStore';
 import type { AppRecord } from '@/types';
 import {
   buildClientPageFixture,
+  ownerMoveAnswers,
   CLIENT_LATE_CALL,
   CLIENT_MISSING,
   CLIENT_NO_NEXT,
@@ -43,6 +45,7 @@ if (!import.meta.env.DEV) throw new Error('The client page preview is developmen
  *   ?client=wants|financing                  lost clients who still want to buy (the price, a financing problem)
  *   ?access=view                             may view but not edit the client
  *   ?access=team&client=colleague            views every client, edits only their own: a colleague's client (BW-FS-2)
+ *   ?access=manager                         may change a client's owner; &move=changed|failed|unavailable refuses the move once
  *   ?save=fail                               every save is refused, to show the failure messages
  *   ?host=modal                              the page inside the follow-up's «عرض العميل» pop-up (the old Modal),
  *                                            so a standard pop-up opens above an old one (wave rule 9, D2-UI-1)
@@ -83,7 +86,7 @@ window.WebSocket = class {
   }
 } as unknown as typeof WebSocket;
 
-const levels = ['view', 'team'] as const;
+const levels = ['view', 'team', 'manager'] as const;
 const fixture = buildClientPageFixture({ status, access: levels.find((level) => level === params.get('access')) ?? 'edit' });
 installAccessPreviewRpc(async (name) => {
   if (name === 'app_access_me') return fixture.access;
@@ -91,6 +94,21 @@ installAccessPreviewRpc(async (name) => {
   throw new Error(`The client page preview has no ${name}.`);
 });
 useAccessStore.setState({ me: fixture.access, status: 'ready', error: '' });
+// «تغيير المسؤول»: the server's answers, and what the window sent it.
+const ownerMove = ownerMoveAnswers();
+const moves: unknown[] = [];
+const refusals: Record<string, string> = { changed: 'client_changed: This client changed, look again', unavailable: 'owner_unavailable: Choose an active sales employee', failed: 'network' };
+let refuseMove = refusals[params.get('move') ?? ''];
+installSalesPreviewRpc(async (name, args) => {
+  if (name === 'app_sales_owner_move_people') return ownerMove.people;
+  if (name === 'app_sales_owner_move_summary') return ownerMove.summary((args.p_clients as string[])[0]!, args.p_to as string | null);
+  if (name === 'app_sales_owner_move') {
+    moves.push(structuredClone(args));
+    if (refuseMove) { const message = refuseMove; refuseMove = undefined; throw new Error(message); }
+    return { clients: 1, again: false };
+  }
+  throw new Error(`The client page preview has no ${name}.`);
+});
 /** What the page asked the store for, so the rendered check can see the action without a chat window. */
 const asked: { composer: unknown[]; popup: unknown[]; retire: string[]; unretire: string[]; saves: unknown[] } = { composer: [], popup: [], retire: [], unretire: [], saves: [] };
 useAppStore.setState({
@@ -165,6 +183,7 @@ if (isCorrectCase(correctCase) && closedCall && params.get('closed') !== '1' && 
 (window as typeof window & { clientPagePreview?: unknown }).clientPagePreview = {
   asked,
   corrections,
+  moves,
   client: (recordId: string) => {
     const state = useAppStore.getState();
     const clientsModel = state.models.find((m) => m.name === 'clients');

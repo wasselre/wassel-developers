@@ -74,7 +74,8 @@ A message on an owned sales line is captured by Level Zero, like the official li
 - The owner is gone (not active, not a Sales member, or no clients view): new clients go to the person on duty, and what is still open is handed on at once. Clients already theirs stay.
 - The open first call and the reply are always with one person, who keeps them until they are done. Only somebody who goes on leave or is gone hands them on.
 - The app lets anybody who may open the conversation answer on that line; the line itself is not asked.
-- Any outgoing message on the line (from the phone or the app) is the owner's reply.
+- A client who already has an owner is answered by that owner, also on another employee's line (migration 20261216120000, rule of 13 Dec 2026); only a client without one goes by the line.
+- A message sent from the phone is the line owner's reply; one sent from the app is the reply of whoever sent it.
 
 - On leave, a known customer's reply goes to the cover or the person on duty too, also without an open first call (migration 20261214220000).
 

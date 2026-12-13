@@ -9,7 +9,7 @@ import { toDateValue } from '@/components/ui/standard/dates';
  */
 export type ClientPageStatus = 'ready' | 'loading' | 'empty' | 'failed' | 'no-access';
 /** edit: own clients; view: view only; team: views every client but edits only their own (BW-FS-2). */
-export type ClientPageAccess = 'edit' | 'view' | 'team';
+export type ClientPageAccess = 'edit' | 'view' | 'team' | 'manager';
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 export const CLIENT_PAGE_REP_ID = id(1);
@@ -33,6 +33,7 @@ export const CLIENT_MISSING = id(299);
 function access(status: ClientPageStatus, level: ClientPageAccess): MyAccess {
   const permissions: Record<string, GrantScope> = status === 'no-access' ? {}
     : level === 'view' ? { 'clients.view': 'own' }
+      : level === 'manager' ? { 'clients.view': 'all', 'clients.edit': 'all', 'clients.reassign': 'all' }
       : level === 'team' ? { 'clients.view': 'all', 'clients.edit': 'own' }
         : { 'clients.view': 'own', 'clients.edit': 'own' };
   return {
@@ -43,6 +44,33 @@ function access(status: ClientPageStatus, level: ClientPageAccess): MyAccess {
     model_grants: ['clients', 'visits'].map((model) => ({ model, kind: 'sales' as const, view: 'clients.view', edit: 'clients.edit', delete: 'clients.delete', hidden: false, guarded: {} })),
     workspaces: [{ id: id(30), kind: 'sales', name_en: 'Sales', name_ar: 'المبيعات', member: true, can_configure: false, permissions }],
   };
+}
+
+/** The server's answers for «تغيير المسؤول» (app_sales_owner_move_*), for the sample client with the late call. */
+export function ownerMoveAnswers(now = Date.now()) {
+  const day = (n: number) => new Date(now + n * 86_400_000).toISOString();
+  const rep = CLIENT_PAGE_REP_ID, nora = id(902), yusuf = id(903), away = id(904);
+  const people = [
+    { user_id: rep, name_ar: 'مستشار تجريبي', name_en: 'Sample rep', open_tasks: 9, away_until: null },
+    { user_id: nora, name_ar: 'نورة · موظفة تجريبية', name_en: 'Nora (sample)', open_tasks: 4, away_until: null },
+    { user_id: yusuf, name_ar: 'يوسف · موظف تجريبي', name_en: 'Yusuf (sample)', open_tasks: 11, away_until: null },
+    { user_id: away, name_ar: 'سلمى · موظفة تجريبية', name_en: 'Salma (sample)', open_tasks: 1, away_until: day(5) },
+  ];
+  const summary = (client: string, to: string | null) => ({
+    at: day(0), load: {}, people: Object.fromEntries(people.map((x) => [x.user_id, { name_ar: x.name_ar, name_en: x.name_en }])),
+    clients: [{
+      client_id: client, client_name: 'سارة · عميلة تجريبية', from: rep, to, retired: false, stamp: 'sample',
+      tasks: [{ id: id(301), due: day(-1), late: true, first_call: false }, { id: id(311), due: day(2), late: false, first_call: false }, { id: id(312), due: day(6), late: false, first_call: false }],
+      appointments: [{ id: id(411), at: day(3) }], series: [id(511)], messages: [], replies: [{ id: id(611), due: day(0), moves: true }],
+      deals: client !== CLIENT_LATE_CALL ? [] : [
+        { id: id(711), kind: 'open', status: 'confirmed', unit_number: 'A-105', project_name: 'مشروع تجريبي أ', employee: rep, sale_for: rep },
+        { id: id(712), kind: 'open', status: 'draft', unit_number: 'B-201', project_name: 'مشروع تجريبي ب', employee: rep, sale_for: yusuf },
+        { id: id(713), kind: 'rest', status: 'cancelled', unit_number: 'B-108', project_name: 'مشروع تجريبي ب', employee: rep, sale_for: rep },
+      ],
+      old_line: client === CLIENT_LATE_CALL ? { label_ar: 'خط تجريبي', label_en: 'Sample line' } : null,
+    }],
+  });
+  return { people, summary };
 }
 
 export function buildClientPageFixture({ status = 'ready', access: level = 'edit', now = Date.now() }: {

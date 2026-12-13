@@ -118,7 +118,7 @@ await test('an owner who is gone: a new customer goes to the person on duty; an 
     const s = await state(fresh);
     assert.deepEqual(s.who, { customer: 'yusuf', call: 'yusuf', reply: 'yusuf' }, how);
     assert.equal(s.client.creation_line, undefined, 'nobody owns the line');
-    assert.equal(await scalar('select app_private.line_handover_person($1,$2)', [LINE, s.cid]), null, 'the usual routing');
+    assert.equal(name(await scalar('select app_private.line_handover_person($1,$2)', [LINE, s.cid])), 'yusuf', 'the customer has an owner now: theirs, whoever the line belonged to (20261216120000)');
     at('2026-12-14T18:30');
     await ticks(); await ticks();
     const left = await state(open);
@@ -243,7 +243,7 @@ await test('two messages are one customer and one first call; another person’s
   const after = await state(other);
   assert.equal(after.who.customer, before);
   assert.equal(after.client.creation_line, undefined);
-  assert.equal(after.who.reply, 'nora', 'the reply on her line is hers');
+  assert.equal(after.who.reply, before, 'the client’s own employee answers on every line (20261216120000)');
 });
 
 await test('a shared line, a missed call and a later task are as before: the person on duty', async () => {

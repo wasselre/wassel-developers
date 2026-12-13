@@ -26,6 +26,7 @@ import QuickAppointmentModal from './components/QuickAppointmentModal';
 import AppointmentStepCard, { appointmentStepMode } from './components/AppointmentStepCard';
 import ClientDetailModal from './components/ClientDetailModal';
 import OutcomePanel from './components/OutcomePanel';
+import { CorrectOutcomeButton } from '@/pages/Clients/components/outcome/CorrectOutcomeButton';
 import { usePreferencesAutosave } from './hooks/usePreferencesAutosave';
 import { salesRpc } from '@/lib/appSales/client';
 import { supabase } from '@/lib/supabase';
@@ -592,6 +593,7 @@ export default function FollowUpWorkspacePage() {
         <Button tone="quiet" icon={<SlidersHorizontal aria-hidden="true" />} onClick={goAdvanced}>
           {isAr ? 'الحقول المتقدمة' : 'Advanced Fields'}
         </Button>
+        <CorrectOutcomeButton followup={record} />
       </div>
 
 

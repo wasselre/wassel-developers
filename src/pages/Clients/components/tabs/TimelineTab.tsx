@@ -8,6 +8,7 @@ import { buildClientTimeline, type ClientView, type ClientViewCtx, type Timeline
 import { describeFollowup, type FollowupCard, type FollowupTone } from '../../lib/followupTimeline';
 import { useAppStore } from '@/stores/appStore';
 import { when } from './tabParts';
+import { CorrectOutcomeButton } from '../outcome/CorrectOutcomeButton';
 
 interface TimelineTabProps {
   view: ClientView;
@@ -22,7 +23,7 @@ const TONE: Record<FollowupTone, StatusTone> = {
   cancelled: 'quiet',
 };
 
-type Row = TimelineItem & { followup?: FollowupCard };
+type Row = TimelineItem & { followup?: FollowupCard; data?: Record<string, unknown> };
 
 /** Which row was opened, so back can return focus to it (C2, BW-CT-5). Per tab, gone once used. */
 const OPENED_KEY = 'client-timeline-opened';
@@ -48,7 +49,7 @@ export default function TimelineTab({ view, ctx, isAr }: TimelineTabProps) {
       const rec = ctx.records[item.modelId]?.find((r) => r.id === item.id);
       if (!rec) return item;
       const followup = describeFollowup(rec.data, isAr, rec.updated_at);
-      return { ...item, followup, date: followup.dateISO ?? item.date };
+      return { ...item, followup, data: rec.data, date: followup.dateISO ?? item.date };
     });
     const t = (r: Row) => { const v = r.date ? Date.parse(r.date) : NaN; return Number.isNaN(v) ? -Infinity : v; };
     return rows.sort((a, b) => t(b) - t(a));
@@ -121,7 +122,7 @@ export default function TimelineTab({ view, ctx, isAr }: TimelineTabProps) {
           <h3 id={`client-timeline-day-${index}`} className="client-tab__group-title">{group.key}</h3>
           <ul className="client-tab__list">
             {group.items.map((item) => (
-              <li key={`${item.modelName}-${item.id}`}>
+              <li key={`${item.modelName}-${item.id}`} className={item.data ? 'client-tab__row-line' : undefined}>
                 <button type="button" onClick={() => open(item)} className="client-tab__row" data-timeline-row={`${item.modelName}-${item.id}`}>
                   <span className="client-tab__row-icon" aria-hidden="true"><CircleDot /></span>
                   {item.followup ? <FollowupBody card={item.followup} ownerName={item.ownerName} language={language} undated={undated} /> : (
@@ -139,6 +140,7 @@ export default function TimelineTab({ view, ctx, isAr }: TimelineTabProps) {
                   )}
                   <span className="client-tab__row-end" aria-hidden="true"><Chevron /></span>
                 </button>
+                {item.data && <CorrectOutcomeButton followup={{ id: item.id, data: item.data }} about={[item.followup?.title, item.followup?.result].filter(Boolean).join(' · ')} />}
               </li>
             ))}
           </ul>

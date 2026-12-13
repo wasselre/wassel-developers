@@ -176,6 +176,18 @@
   cursor: pointer;
 }
 
+/* A closed follow-up's row with «تصحيح النتيجة» beside it; under it on a phone. */
+.client-tab__row-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--standard-space-8);
+}
+
+.client-tab__row-line > .client-tab__row {
+  flex: 1 1 280px;
+}
+
 .client-tab__row:hover {
   border-color: var(--standard-border-30);
 }

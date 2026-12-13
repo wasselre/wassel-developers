@@ -754,8 +754,8 @@ BEGIN
   RETURN report || jsonb_build_object('status', done, 'replayed', false);
 END $$;
 
--- The requests waiting: all for whoever approves, else one's own.
-CREATE FUNCTION public.app_outcome_requests() RETURNS jsonb
+-- The requests waiting: all for whoever approves, else one's own. p_client: of one client.
+CREATE FUNCTION public.app_outcome_requests(p_client uuid DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE me uuid := app_private.sales_actor(); approver boolean := app_private.has('sales', 'outcomes.approve');
 BEGIN
@@ -763,7 +763,7 @@ BEGIN
   RETURN jsonb_build_object('approver', approver, 'requests', coalesce((SELECT jsonb_agg(jsonb_build_object('id', q.id, 'followup_id', q.followup_id, 'client_id', q.client_id, 'client_name', c.data->>'client_name',
       'from', q.old_result, 'to', q.result, 'why', q.why, 'note', q.note, 'requested_by', q.requested_by, 'requested_at', q.requested_at, 'mine', q.requested_by = me) ORDER BY q.requested_at)
     FROM public.app_sales_outcome_requests q JOIN public.records c ON c.id = q.client_id
-   WHERE q.status = 'pending' AND (approver OR q.requested_by = me) AND app_private.sales_client_access(q.client_id)), '[]'::jsonb));
+   WHERE q.status = 'pending' AND (p_client IS NULL OR q.client_id = p_client) AND (approver OR q.requested_by = me) AND app_private.sales_client_access(q.client_id)), '[]'::jsonb));
 END $$;
 
 -- ---------------------------------------------------------------- the call-back tool, on the same undo
@@ -804,7 +804,7 @@ REVOKE ALL ON FUNCTION app_private.outcome_keys(jsonb, text), app_private.outcom
   app_private.outcome_stage_back(public.records, jsonb), app_private.outcome_client_back(public.records, jsonb, jsonb, boolean), app_private.outcome_apply(uuid, text, jsonb, jsonb, text, text, uuid, uuid),
   app_private.outcome_try(uuid, text, jsonb, jsonb), app_private.outcome_refuse(jsonb), app_private.outcome_blocked(jsonb) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.app_outcome_open(uuid), public.app_outcome_preview(uuid, text, jsonb, jsonb), public.app_outcome_correct(uuid, text, jsonb, jsonb, text, text),
-  public.app_outcome_decide(uuid, text, text, jsonb), public.app_outcome_requests() FROM PUBLIC, anon, service_role;
+  public.app_outcome_decide(uuid, text, text, jsonb), public.app_outcome_requests(uuid) FROM PUBLIC, anon, service_role;
 GRANT EXECUTE ON FUNCTION public.app_outcome_open(uuid), public.app_outcome_preview(uuid, text, jsonb, jsonb), public.app_outcome_correct(uuid, text, jsonb, jsonb, text, text),
-  public.app_outcome_decide(uuid, text, text, jsonb), public.app_outcome_requests() TO authenticated;
+  public.app_outcome_decide(uuid, text, text, jsonb), public.app_outcome_requests(uuid) TO authenticated;
 COMMIT;

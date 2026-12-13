@@ -41,6 +41,7 @@ const CANCEL_REASONS: Record<string, [string, string]> = {
   closed_won_project_client: ['عميل مشروع تم البيع له', 'Already a buyer'],
   test_cleanup: ['مهمة تجريبية', 'Test task'],
   superseded: ['استُبدلت بمهمة أحدث', 'Replaced by a newer task'],
+  result_corrected: ['صُحّحت النتيجة التي أنشأتها', 'The outcome that made it was corrected'],
   sequence_step_missed: ['فات موعد رسالة السلسلة', 'Series message was missed'],
 };
 
@@ -102,7 +103,12 @@ export function describeFollowup(data: Record<string, unknown>, isAr: boolean, u
     }
   }
   if (tone === 'done') {
-    const next = nextLine(data.default_next_action, isAr);
+    // «تصحيح النتيجة»: the old one says what replaced it, the new one what it replaced.
+    const to = data.result_corrected_by ? resultLabel(str(data.result_corrected_to), isAr) : null;
+    const from = data.corrects_followup_id ? resultLabel(str(data.corrected_result_from), isAr) : null;
+    if (to) lines.push(`${isAr ? 'صُحّحت إلى: ' : 'Corrected to: '}${to}`);
+    if (from) lines.push(`${isAr ? 'تصحيح لنتيجة: ' : 'Corrects the outcome: '}${from}`);
+    const next = to ? null : nextLine(data.default_next_action, isAr);
     if (next) lines.push(next);
   }
 

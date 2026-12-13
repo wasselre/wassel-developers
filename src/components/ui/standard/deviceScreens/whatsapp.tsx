@@ -9,13 +9,22 @@ export interface WhatsAppMessage {
   footer?: string;
   buttons?: WhatsAppButton[];
 }
+/** One line of a conversation the page itself holds: `in` on the near side, white; `out` on the far side, green. */
+export interface ChatLine { key: string; side: 'in' | 'out'; content: ReactNode; /** Not a real message: a note in the chat. */ note?: boolean }
 export interface ChatFacts {
   ar: boolean;
   view: 'phone' | 'laptop';
   name: string;
   avatarUrl?: string;
   approvedName: boolean;
-  message: WhatsAppMessage;
+  /** Under the name, instead of «Business account». */
+  under?: ReactNode;
+  message?: WhatsAppMessage;
+  /** A conversation instead of one template. */
+  lines?: readonly ChatLine[];
+  day?: string;
+  /** The messages must be read here, not only seen: they keep 14 px on the screen, as on a phone set to larger text. */
+  readable?: boolean;
   emptyText: string;
   reply?: string;
   answer?: string;
@@ -45,8 +54,8 @@ function Time({ at, read = false }: { at: string; read?: boolean }) {
 }
 const BUTTON_SHAPE: Record<NonNullable<WhatsAppButton['kind']>, ShapeName> = { link: 'open', phone: 'phone', reply: 'reply', copy: 'copy', form: 'list' };
 
-function Template({ facts }: { facts: ChatFacts }) {
-  const { header, body, footer, buttons = [] } = facts.message, words = WORDS[facts.ar ? 'ar' : 'en'];
+function Template({ facts, message }: { facts: ChatFacts; message: WhatsAppMessage }) {
+  const { header, body, footer, buttons = [] } = message, words = WORDS[facts.ar ? 'ar' : 'en'];
   const media = header && header.type !== 'text' ? header : null;
   return (
     <div className="chat-bubble chat-bubble--template">
@@ -69,11 +78,20 @@ function Template({ facts }: { facts: ChatFacts }) {
 /** The messages: real, readable content, unlike the drawn app around them. */
 function Messages({ facts }: { facts: ChatFacts }) {
   const words = WORDS[facts.ar ? 'ar' : 'en'];
+  if (facts.lines) {
+    return (
+      <>
+        {facts.day && <span className="chat-day">{facts.day}</span>}
+        {facts.lines.length === 0 && <p className="chat-day">{facts.emptyText}</p>}
+        {facts.lines.map((line) => <div key={line.key} className={`chat-bubble${line.side === 'out' ? ' chat-bubble--out' : ''}${line.note ? ' chat-bubble--note' : ''}`}><div className="chat-line" dir="auto">{line.content}</div></div>)}
+      </>
+    );
+  }
   return (
     <>
       <span className="chat-day" aria-hidden="true">{words.today}</span>
       <span className="chat-notice" aria-hidden="true">{words.notice}</span>
-      <Template facts={facts} />
+      {facts.message && <Template facts={facts} message={facts.message} />}
       {facts.reply && <div className="chat-bubble chat-bubble--out"><p className="chat-short" dir="auto">{facts.reply}<Time at="9:40" read /></p></div>}
       {facts.answer && <div className="chat-bubble"><p className="chat-short" dir="auto">{facts.answer}<Time at="9:41" /></p></div>}
     </>
@@ -84,7 +102,7 @@ function Head({ facts, children }: { facts: ChatFacts; children?: ReactNode }) {
     <div className="chat-head">
       {facts.view === 'phone' && <Shape name="back" size={23} width={2.2} flip={facts.ar} />}
       <Avatar facts={facts} size={38} />
-      <span className="chat-head__names"><b><bdi>{facts.name}</bdi>{facts.approvedName && <svg className="chat-approved" width="15" height="15" viewBox="0 0 24 24" focusable="false"><path fill="#1d9bf0" d="M12 1l3 2.300 3.700-.2 1 3.600 3.100 2-1.300 3.500 1.300 3.500-3.100 2-1 3.600-3.700-.2L12 23.400l-3-2.300-3.700.2-1-3.600-3.100-2 1.300-3.500-1.300-3.500 3.100-2 1-3.600 3.700.2z" /><path d="M7.500 12.200l3 3 6-6.400" fill="none" stroke="#fff" strokeWidth="2.200" strokeLinecap="round" strokeLinejoin="round" /></svg>}</b><small>{WORDS[facts.ar ? 'ar' : 'en'].business}</small></span>
+      <span className="chat-head__names"><b><bdi>{facts.name}</bdi>{facts.approvedName && <svg className="chat-approved" width="15" height="15" viewBox="0 0 24 24" focusable="false"><path fill="#1d9bf0" d="M12 1l3 2.300 3.700-.2 1 3.600 3.100 2-1.300 3.500 1.300 3.500-3.100 2-1 3.600-3.700-.2L12 23.400l-3-2.300-3.700.2-1-3.600-3.100-2 1.300-3.500-1.300-3.500 3.100-2 1-3.600 3.700.2z" /><path d="M7.500 12.200l3 3 6-6.400" fill="none" stroke="#fff" strokeWidth="2.200" strokeLinecap="round" strokeLinejoin="round" /></svg>}</b><small>{facts.under ?? WORDS[facts.ar ? 'ar' : 'en'].business}</small></span>
       {children}
     </div>
   );
@@ -98,7 +116,7 @@ export function whatsappScreen(facts: ChatFacts, thread: (messages: ReactNode) =
   const messages = thread(<Messages facts={facts} />);
   if (facts.view === 'phone') {
     return (
-      <div className="chat">
+      <div className={facts.readable ? 'chat chat--readable' : 'chat'}>
         <div className="chat-top" aria-hidden="true"><StatusBar /><Head facts={facts}><Shape name="camcorder" size={24} /><Shape name="phone" size={21} /></Head></div>
         {messages}
         <div className="chat-foot" aria-hidden="true"><Bar facts={facts} /><HomeBar /></div>
@@ -111,7 +129,7 @@ export function whatsappScreen(facts: ChatFacts, thread: (messages: ReactNode) =
       <div aria-hidden="true"><Browser title="WhatsApp" address="web.whatsapp.com" /></div>
       <div className="chat-web" style={{ top: BROWSER }}>
         {/* Other chats only as grey shapes: nobody is made up. */}
-        <div className="chat-list" aria-hidden="true"><h4>{words.chats}</h4><span data-on><Avatar facts={facts} size={42} /><span><b className="drawn-line">{facts.name}</b><small className="drawn-line">{(facts.answer ?? facts.message.body).replace(/[*_~]/g, '')}</small></span></span>{[0, 1, 2, 3, 4].map((key) => <span key={key}><i /><span><u /><u /></span></span>)}</div>
+        <div className="chat-list" aria-hidden="true"><h4>{words.chats}</h4><span data-on><Avatar facts={facts} size={42} /><span><b className="drawn-line">{facts.name}</b><small className="drawn-line">{(facts.answer ?? facts.message?.body ?? '').replace(/[*_~]/g, '')}</small></span></span>{[0, 1, 2, 3, 4].map((key) => <span key={key}><i /><span><u /><u /></span></span>)}</div>
         <div className="chat"><div className="chat-top" aria-hidden="true"><Head facts={facts}><Shape name="search" size={21} /></Head></div>{messages}<div className="chat-foot" aria-hidden="true"><Bar facts={facts} /></div></div>
       </div>
     </>

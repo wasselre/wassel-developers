@@ -178,9 +178,6 @@
 .wa-try__model { display: flex; gap: var(--standard-space-8); align-items: center; padding: var(--standard-space-8) var(--standard-space-12); border: 1px solid var(--standard-border-14); border-radius: var(--standard-radius-12); background: var(--standard-cream); }
 .wa-try__model > span:last-child { display: grid; }
 .wa-try__dot { width: 10px; height: 10px; flex: none; border-radius: var(--standard-radius-chip); background: var(--standard-success); }
-.wa-try__bubble { max-width: 85%; padding: var(--standard-space-8) var(--standard-space-12); border-radius: var(--standard-radius-12); white-space: pre-wrap; overflow-wrap: anywhere; }
-.wa-try__bubble--in { justify-self: start; background: var(--standard-white); border: 1px solid var(--standard-border-14); }
-.wa-try__bubble--out { justify-self: end; background: var(--standard-success-soft, var(--standard-sand)); }
 @media (min-width: 900px) {
   .wa-assistant__cards { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
   .wa-card--wide { grid-column: 1 / -1; }
@@ -189,12 +186,6 @@
   .wa-assistant__layout { grid-template-columns: minmax(0, 1fr) 340px; }
 }
 /* Try it as a WhatsApp chat (owner review, 9 Dec 2026: «the box with the colours of WhatsApp, back and forth»). */
-.wa-try__chat { display: flex; flex-direction: column; gap: var(--standard-space-8); min-height: 220px; max-height: 420px; overflow-y: auto; padding: var(--standard-space-12); border-radius: var(--standard-radius-12); background: color-mix(in srgb, var(--standard-sand) 55%, var(--standard-cream)); }
-.wa-try__empty { margin: auto; padding: var(--standard-space-8) var(--standard-space-12); border-radius: var(--standard-radius-12); background: var(--standard-white); color: var(--standard-earth); font-size: var(--standard-text-14); text-align: center; }
-.wa-try__bubble { position: relative; max-width: 85%; margin: 0; padding: var(--standard-space-8) var(--standard-space-12); border-radius: var(--standard-radius-12); font-size: var(--standard-text-16); line-height: var(--standard-line-paragraph); box-shadow: 0 1px 0 var(--standard-border-14); }
-.wa-try__bubble--in { align-self: flex-start; background: var(--standard-white); border: 0; border-start-start-radius: 4px; }
-.wa-try__bubble--out { align-self: flex-end; background: var(--standard-success-surface); border-start-end-radius: 4px; }
-.wa-try__bubble--ai { color: var(--standard-earth); font-style: italic; }
 .wa-try__fired { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); align-items: center; }
 .wa-try__result { background: transparent; padding: 0; }
 .wa-try__input { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--standard-space-8); align-items: end; }

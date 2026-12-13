@@ -39,6 +39,15 @@
 .chat-bar { display: flex; align-items: center; gap: 11px; padding: 9px 12px; }
 .chat-bar > span { display: flex; flex: 1; align-items: center; justify-content: space-between; padding: 8px 14px; border: 1px solid #e3e3e0; border-radius: 20px; background: #ffffff; color: #8696a0; font-size: 14.5px; }
 .chat-foot:has(.drawn-homebar) { padding-bottom: 22px; }
+.chat-line { padding: 6px 10px 7px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-line strong { display: block; font-weight: 700; }
+.chat-bubble--note { color: #54656f; font-style: italic; }
+/* Messages to be read here keep the app's own smallest size on the screen, whatever the drawing's scale. */
+.chat--readable .chat-bubble, .chat--readable .chat-day { font-size: calc(14px / var(--post-scale, 0.6)); }
+.chat--readable .chat-bubble { max-width: 350px; line-height: 1.35; }
+.chat--readable .chat-head__names b { font-size: calc(14px / var(--post-scale, 0.6)); }
+.chat--readable .chat-head__names small { white-space: normal; font-size: calc(13px / var(--post-scale, 0.6)); }
+.chat--readable .chat-head > .drawn-shape:not(:first-child) { display: none; }
 .chat-web { position: absolute; inset: 88px 0 0; display: grid; grid-template-columns: 330px minmax(0, 1fr); color: #0f1419; }
 .chat-web .chat { min-height: 0; border-inline-start: 1px solid #d1d7db; }
 .chat-web .chat-head { padding-block: 9px; }

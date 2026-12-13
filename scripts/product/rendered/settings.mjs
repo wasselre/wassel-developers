@@ -76,7 +76,7 @@ async function checkBasics(page, label, width) {
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const text = node.nodeValue?.trim(); const el = node.parentElement;
-      if (!text || !el || !visible(el) || el.closest('script, style, noscript, .standard-visually-hidden')) continue;
+      if (!text || !el || !visible(el) || el.closest('script, style, noscript, .standard-visually-hidden, .standard-post__drawn [aria-hidden="true"]')) continue;
       const range = document.createRange(); range.selectNodeContents(node); const rect = range.getBoundingClientRect();
       if (rect.width === 0 || rect.height === 0) continue;
       const style = getComputedStyle(el); let opacity = 1; for (let e = el; e; e = e.parentElement) opacity *= Number(getComputedStyle(e).opacity);

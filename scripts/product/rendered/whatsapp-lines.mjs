@@ -91,7 +91,7 @@ async function checkBasics(page, label, width) {
       const text = node.nodeValue?.trim();
       const element = node.parentElement;
       // A disabled button is exempt (WCAG 1.4.3); SPEC W7 asks for its reason under it instead, which is checked.
-      if (!text || !element || element.closest('.sr-only') || element.closest('button:disabled')) continue;
+      if (!text || !element || element.closest('.sr-only, .standard-post__drawn [aria-hidden="true"]') || element.closest('button:disabled')) continue;
       const range = document.createRange();
       range.selectNodeContents(node);
       const rect = range.getBoundingClientRect();

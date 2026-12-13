@@ -1,13 +1,11 @@
 /**
- * A WhatsApp line drawn as a small phone (Saad, 12 Dec 2026), after 21st.dev's «Great UI Mobile Mockup»
- * (https://21st.dev/@saurabh-2607/components/great-ui-mobile-mockup), rebuilt from the standard tokens only: the dark
- * shade band (B1.8) for the frame and the chat header, cream for the chat, white and sand bubbles, copper for the
- * icon. No WhatsApp brand colours. It shows only what the app knows about the line (P13.S6.2): its name, its number,
- * where it stands, and the messages the page gives it; it is a picture of the line, so its parts are not controls.
+ * A WhatsApp line on the shared phone (Saad, 13 Dec 2026, in place of the brown one of the 12th). It shows only what the
+ * app knows about the line (P13.S6.2): its name, its number, where it stands, and the messages the page gives it. The
+ * messages say things the person needs, so they keep the app's reading size (`readable`).
  */
 import type { ReactNode } from 'react';
-import { BadgeCheck, MessageCircle } from 'lucide-react';
-import './whatsappLines.css';
+import { DevicePreview } from '@/components/ui/standard/DevicePreview';
+import { WhatsAppPreview } from '@/components/ui/standard/WhatsAppPreview';
 
 export interface PhoneBubble { key: string; from: 'in' | 'out'; children: ReactNode }
 
@@ -26,21 +24,10 @@ export default function WhatsAppLinePhone({ ar, name, phone, status, verified = 
   /** What the picture shows, for screen readers. */
   label: string;
 }) {
-  return <figure className="wa-phone" aria-label={label} dir={ar ? 'rtl' : 'ltr'}>
-    <div className="wa-phone__frame">
-      <div className="wa-phone__notch" aria-hidden="true" />
-      <div className="wa-phone__bar">
-        <span className="wa-phone__avatar" aria-hidden="true"><MessageCircle /></span>
-        <span className="wa-phone__who">
-          <span className="wa-phone__name"><span>{name}</span>{verified && <BadgeCheck aria-label={ar ? 'اسم معتمد' : 'Approved name'} />}</span>
-          {(phone || status) && <span className="wa-phone__status">{phone && <bdi dir="ltr">{phone}</bdi>}{phone && status ? ' · ' : null}{status}</span>}
-        </span>
-      </div>
-      <div className="wa-phone__chat">
-        {day && <span className="wa-phone__day">{day}</span>}
-        {bubbles.map((bubble) => <div key={bubble.key} className={`wa-phone__bubble wa-phone__bubble--${bubble.from}`}>{bubble.children}</div>)}
-      </div>
-      <div className="wa-phone__input" aria-hidden="true"><span>{ar ? 'رسالة' : 'Message'}</span></div>
-    </div>
-  </figure>;
+  return (
+    <DevicePreview label={label} caption={null} size="small" className="wa-phone">
+      <WhatsAppPreview readable language={ar ? 'ar' : 'en'} day={day} lines={bubbles.map((bubble) => ({ key: bubble.key, side: bubble.from, content: bubble.children }))}
+        business={{ name, nameApproved: verified, under: phone || status ? <>{phone && <bdi dir="ltr">{phone}</bdi>}{phone && status ? ' · ' : null}{status}</> : undefined }} />
+    </DevicePreview>
+  );
 }

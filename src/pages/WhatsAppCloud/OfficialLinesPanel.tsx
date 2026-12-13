@@ -188,6 +188,19 @@ function LineBody({ ar, line, canConnect, live, blocked, technical, techOpen, on
     { key: 'pause', name: t('Pause when needed', 'إيقاف الخط عند الحاجة'), state: 'later',
       button: <Button tone="quiet" disabledReason={!locked ? t('The line is not open', 'الخط غير مفتوح') : wait} onClick={pause}>{t('Pause the line', 'إيقاف الخط')}</Button> },
   ];
+  // A saved line's fields stand beside its phone, under Meta's facts, so no room is left empty (P13).
+  const fields = canConnect && <div className="wa-fields">
+    <TextField label={t('Arabic label', 'الاسم بالعربية')} maxLength={120} value={line.label_ar} disabled={locked} onChange={(value) => change({ label_ar: value })} />
+    <TextField label={t('English label', 'الاسم بالإنجليزية')} maxLength={120} value={line.label_en} disabled={locked} onChange={(value) => change({ label_en: value })} />
+    <TextField label={t('Phone number', 'رقم الهاتف')} type="tel" dir="ltr" value={line.expected_phone ?? ''} disabled={locked} onChange={(value) => change({ expected_phone: value || null })} />
+    <div className="wa-fields__wide">
+      <ChoiceButtons label={t('Used for', 'الاستخدام')} value={line.purpose} onChange={(value) => { if (!locked) change({ purpose: value as WhatsAppDraft['purpose'] }); }}
+        options={[{ value: 'sales', label: t('Sales and customers', 'المبيعات والعملاء'), disabled: locked }, { value: 'operations', label: t('Internal operations', 'التواصل التشغيلي الداخلي'), disabled: locked }]} />
+    </div>
+    {onTechnical && <div className="wa-fields__end">
+      <Button tone="quiet" icon={techOpen ? <ChevronUp /> : <ChevronDown />} aria-expanded={techOpen} aria-controls="wa-official-technical" onClick={onTechnical}>{t('Technical details', 'التفاصيل التقنية')}</Button>
+    </div>}
+  </div>;
   return <>
     {line.cloud?.signup_error && <p role="alert" className="wa-banner wa-banner--danger">{(ar ? line.cloud.signup_error.ar : line.cloud.signup_error.en) || t('Meta did not finish sign-up. Start again.', 'لم تكمل ميتا التسجيل. أعد المحاولة.')}</p>}
     {/* The line as customers see it, beside Meta's facts in four aligned boxes (Saad, 12 Dec 2026; P13.S3). Until Meta
@@ -196,6 +209,7 @@ function LineBody({ ar, line, canConnect, live, blocked, technical, techOpen, on
       <WhatsAppLinePhone ar={ar} name={line.cloud?.verified_name || (ar ? line.label_ar : line.label_en) || line.session_name} phone={line.expected_phone}
         verified={line.cloud?.name_status === 'APPROVED'} status="" label={t('The line as customers see it on WhatsApp', 'الخط كما يراه العملاء على واتساب')}
         bubbles={[{ key: 'state', from: 'in', children: stateLine }]} />
+      <div className="wa-official__beside">
       <KeyFigures label={t("Meta's facts about this number", 'بيانات ميتا عن هذا الرقم')} items={[
         { key: 'name', label: t('Name review', 'مراجعة الاسم'), value: checked ? nameStatusLabel(line.cloud!.name_status, ar) : undefined, kind: 'text' },
         { key: 'quality', label: t('Quality', 'الجودة'), value: checked ? qualityLabel(line.cloud!.quality_rating, ar) : undefined, kind: 'text' },
@@ -203,19 +217,10 @@ function LineBody({ ar, line, canConnect, live, blocked, technical, techOpen, on
         // A short date in the box and the weekday and time under it, so it is never cut (KeyFigure `kind`).
         { key: 'checked', label: t('Checked with Meta', 'آخر تحقق'), value: checkedAt ? <bdi>{checkedAt.date}</bdi> : undefined, hint: checkedAt ? <bdi>{checkedAt.when}</bdi> : undefined, kind: 'text' },
       ]} />
-    </div></div>}
-    {canConnect && <div className="wa-fields">
-      <TextField label={t('Arabic label', 'الاسم بالعربية')} maxLength={120} value={line.label_ar} disabled={locked} onChange={(value) => change({ label_ar: value })} />
-      <TextField label={t('English label', 'الاسم بالإنجليزية')} maxLength={120} value={line.label_en} disabled={locked} onChange={(value) => change({ label_en: value })} />
-      <TextField label={t('Phone number', 'رقم الهاتف')} type="tel" dir="ltr" value={line.expected_phone ?? ''} disabled={locked} onChange={(value) => change({ expected_phone: value || null })} />
-      <div className="wa-fields__wide">
-        <ChoiceButtons label={t('Used for', 'الاستخدام')} value={line.purpose} onChange={(value) => { if (!locked) change({ purpose: value as WhatsAppDraft['purpose'] }); }}
-          options={[{ value: 'sales', label: t('Sales and customers', 'المبيعات والعملاء'), disabled: locked }, { value: 'operations', label: t('Internal operations', 'التواصل التشغيلي الداخلي'), disabled: locked }]} />
+      {fields}
       </div>
-      {onTechnical && <div className="wa-fields__end">
-        <Button tone="quiet" icon={techOpen ? <ChevronUp /> : <ChevronDown />} aria-expanded={techOpen} aria-controls="wa-official-technical" onClick={onTechnical}>{t('Technical details', 'التفاصيل التقنية')}</Button>
-      </div>}
-    </div>}
+    </div></div>}
+    {!saved && fields}
     {canConnect && technical && <div className="wa-fields" id="wa-official-technical">
       <TextField label={t('Line name', 'اسم الخط')} dir="ltr" value={line.session_name} disabled={saved} onChange={(value) => change({ session_name: value })} />
       <TextField label={t('Meta phone number id', 'معرّف الرقم لدى ميتا')} dir="ltr" inputMode="numeric" value={line.phone_number_id} disabled={locked} onChange={(value) => change({ phone_number_id: value.replace(/\D/g, '') })} />

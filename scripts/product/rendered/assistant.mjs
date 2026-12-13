@@ -146,7 +146,7 @@ async function checkBasics(page, label, width, expectedMain) {
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const text = node.nodeValue?.trim();
       const element = node.parentElement;
-      if (!text || !element || !visible(element) || element.closest('script, style, noscript, [data-legacy]')) continue;
+      if (!text || !element || !visible(element) || element.closest('script, style, noscript, [data-legacy], .standard-post__drawn [aria-hidden="true"]')) continue;
       const range = document.createRange();
       range.selectNodeContents(node);
       const rect = range.getBoundingClientRect();

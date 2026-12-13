@@ -7,6 +7,8 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/standard/Button';
 import { TextField } from '@/components/ui/standard/Field';
+import { DevicePreview } from '@/components/ui/standard/DevicePreview';
+import { WhatsAppPreview } from '@/components/ui/standard/WhatsAppPreview';
 import { StatusChip } from '@/components/ui/standard/Chips';
 import type { PublicCompanyProfile } from '@/lib/companyProfile/format';
 import type { TryApi } from '@/lib/whatsappAgent/client';
@@ -87,10 +89,11 @@ export function RulesTry({ t, ar, model, settings, rules, company, canTry, tryRu
   const fullReason = !chat.length ? t('Send a message first.', 'أرسل رسالة أولاً.') : dirty ? t('Save first: the full reply uses the saved settings.', 'احفظ أولاً: الرد الكامل يستخدم الإعدادات المحفوظة.') : undefined;
   return <SettingsCard id="wa-try" title={t('Try it', 'جرّبه')} help={<p>{t('Write as a customer. You see the reply and the rule that answered, with the settings on screen, saved or not. Nothing is sent to anyone.', 'اكتب كأنك عميل لترى الرد والقاعدة التي ردت، بالإعدادات المعروضة محفوظة أو لا. لا يُرسل شيء لأحد.')}</p>}>
     {model && <div className="wa-try__model"><span className="wa-try__dot" aria-hidden="true" /><span><strong dir="ltr">{model}</strong><span className="wa-note">{t('The model in use · sends nothing here', 'النموذج المستخدم · لا يرسل شيئاً هنا')}</span></span></div>}
-    <div className="wa-try__chat" role="log" aria-label={t('Test chat', 'محادثة التجربة')}>
-      {!chat.length && <p className="wa-try__empty">{t('Write a message below, as a customer would.', 'اكتب رسالة بالأسفل كما يكتبها العميل.')}</p>}
-      {chat.map((b, i) => <p key={i} dir="auto" className={`wa-try__bubble wa-try__bubble--${b.from === 'customer' ? 'in' : 'out'}${b.from === 'ai' ? ' wa-try__bubble--ai' : ''}`}>{b.text}</p>)}
-    </div>
+    {/* The box and the rule come before the phone, so a person types and sees the answer without scrolling. */}
+    <form className="wa-try__input" onSubmit={(e) => { e.preventDefault(); send(); }}>
+      <TextField label={t('Message as a customer', 'رسالة كعميل')} value={text} maxLength={2000} onChange={setText} />
+      <Button type="submit" tone="secondary">{t('Send', 'إرسال')}</Button>
+    </form>
     <div aria-live="polite">
       {live && <div className="wa-try__result" data-rule={live.kind}>
         {silent && <p className="wa-problem">{t('The assistant is not answering now, so it would not reply. If it were on:', 'المساعد متوقف الآن فلن يرد. لو كان يعمل:')}</p>}
@@ -100,10 +103,12 @@ export function RulesTry({ t, ar, model, settings, rules, company, canTry, tryRu
         <p className="wa-note">{live.shown.detail}</p>
       </div>}
     </div>
-    <form className="wa-try__input" onSubmit={(e) => { e.preventDefault(); send(); }}>
-      <TextField label={t('Message as a customer', 'رسالة كعميل')} value={text} maxLength={2000} onChange={setText} />
-      <Button type="submit" tone="secondary">{t('Send', 'إرسال')}</Button>
-    </form>
+    {/* On the shared phone (Saad, 13 Dec 2026): the customer's messages on one side, the assistant's in green on the other. */}
+    <DevicePreview className="wa-try__chat" label={t('Test chat', 'محادثة التجربة')} caption={null}>
+      <WhatsAppPreview readable language={ar ? 'ar' : 'en'} log={t('Test chat', 'محادثة التجربة')} business={{ name: (ar ? company.display_name_ar : company.display_name_en) || t('Your company', 'شركتك') }}
+        emptyText={t('Write a message below, as a customer would.', 'اكتب رسالة بالأسفل كما يكتبها العميل.')}
+        lines={chat.map((b, i) => ({ key: String(i), side: b.from === 'customer' ? 'in' as const : 'out' as const, note: b.from === 'ai', content: b.text }))} />
+    </DevicePreview>
     <div className="wa-try__actions">
       {canTry && tryRunner && <Button tone="secondary" disabledReason={fullReason} onClick={runFull}>{t('Full reply from the AI', 'الرد الكامل من الذكاء الاصطناعي')}</Button>}
       <Button tone="quiet" disabledReason={chat.length || text ? undefined : t('The chat is already empty.', 'المحادثة فارغة.')} onClick={() => { setChat([]); setLast(null); setText(''); setFullError(''); }}>{t('New chat', 'محادثة جديدة')}</Button>

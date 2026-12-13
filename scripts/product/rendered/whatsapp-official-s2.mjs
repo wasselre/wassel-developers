@@ -89,7 +89,7 @@ async function checkBasics(page, label, width) {
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const text = node.nodeValue?.trim();
       const element = node.parentElement;
-      if (!text || !element || element.closest('.sr-only')) continue;
+      if (!text || !element || element.closest('.sr-only, .standard-post__drawn [aria-hidden="true"]')) continue;
       const range = document.createRange();
       range.selectNodeContents(node);
       const rect = range.getBoundingClientRect();

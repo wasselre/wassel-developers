@@ -684,7 +684,7 @@ function UnitsForScope({ projectId, projectName, isAr, project, chatPdf, clientI
             { key: 'project', label: isAr ? 'المشروع' : 'Project', kind: 'text', phone: 'fact', value: ({ unit }) => projectViews.get(unit.projectId ?? '')?.name ?? '—' },
             { key: 'building', label: isAr ? 'المبنى' : 'Building', kind: 'text', value: ({ unit }) => unit.building ?? '—' },
             { key: 'type', label: isAr ? 'النوع' : 'Type', kind: 'text', phone: 'fact', value: ({ unit }) => unit.type ? isAr ? unit.type.label_ar : unit.type.label_en : '—' },
-            { key: 'area', label: isAr ? 'المساحة' : 'Area', kind: 'number', phone: 'fact', value: ({ unit }) => unit.area, render: ({ unit }) => unit.area === null ? '—' : `${number(unit.area)} m²` },
+            { key: 'area', label: isAr ? 'المساحة' : 'Area', kind: 'number', phone: 'fact', value: ({ unit }) => unit.area, render: ({ unit }) => unit.area === null ? '—' : `${number(unit.area)} ${isAr ? 'م²' : 'm²'}` },
             { key: 'floor', label: isAr ? 'الطابق' : 'Floor', kind: 'text', value: ({ unit }) => unit.floor ? isAr ? unit.floor.label_ar : unit.floor.label_en : '—' },
             { key: 'price', label: isAr ? 'سعر القائمة' : 'List price', kind: 'money', phone: 'number', value: ({ unit }) => unit.totalPrice },
             { key: 'status', label: clientId ? isAr ? 'الحالة وخيارات العميل' : 'Status and client options' : isAr ? 'الحالة' : 'Status', kind: 'status', phone: 'chip', value: ({ unit }) => ({ label: unit.status ? isAr ? unit.status.label_ar : unit.status.label_en : '—' }),

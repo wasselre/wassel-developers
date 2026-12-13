@@ -108,6 +108,14 @@ describe('screen map: the screen checks a change reaches', async () => {
     expect(choose(['src/shared-area/Unused.tsx']).checks).toEqual(['alpha.mjs']);
   });
 
+  it('checks a page on its own check, also when another that loads it already runs; other shared files keep one already chosen', () => {
+    const fake = { checks: ['list.mjs', 'shell.mjs', 'x.mjs'], sizes: new Map([['list.mjs', 5], ['shell.mjs', 500]]),
+      owners: new Map([['src/pages/a/ListPage.tsx', new Set(['shell.mjs', 'list.mjs'])], ['src/pages/a/row.tsx', new Set(['shell.mjs', 'list.mjs'])], ['src/bar.ts', new Set(['shell.mjs'])]]) };
+    const own = { areas: [], workspaces: [], general: 'x.mjs' };
+    expect(chooseScreenChecks(['src/pages/a/ListPage.tsx', 'src/bar.ts'], fake, own)).toMatchObject({ checks: ['list.mjs', 'shell.mjs'], why: ['list.mjs: src/pages/a/ListPage.tsx (a page: checked once, on its own check)', 'shell.mjs: src/bar.ts (loaded only here)'] });
+    expect(chooseScreenChecks(['src/pages/a/row.tsx', 'src/bar.ts'], fake, own).checks).toEqual(['shell.mjs']);
+  });
+
   it('runs every workspace\'s representative for a layout frame file, besides its own pick (owner\'s exception, 8 Dec 2026)', () => {
     // A map of its own: the made-up repository has two checks, so any wider choice would be all of them.
     const fake = { checks: ['a.mjs', 'b.mjs', 'c.mjs', 'home.mjs', 'shell.mjs', 'x.mjs'], owners: new Map([['src/frame/Top.tsx', new Set(['x.mjs'])], ['src/frame/Bar.css', new Set(['x.mjs', 'c.mjs'])], ['src/ui/Button.tsx', new Set(['x.mjs', 'a.mjs'])]]) };
@@ -257,6 +265,27 @@ describe('the real areas and workspaces', () => {
       expect(chooseScreenChecks([file], map).checks, file).toHaveLength(1);
     }
     expect(chooseScreenChecks(['src/components/layout/shell.test.tsx'], map).checks).toEqual([]);
+  }, 120_000);
+
+  it('a page runs its own check whatever else the change runs, and no page belongs to every check (13 Dec 2026)', async () => {
+    const map = await buildScreenMap(join(dirname(fileURLToPath(import.meta.url)), '../..'));
+    expect(map.error).toBeUndefined();
+    // Sales' release 4a5e5043 changed the clients list and ran these three checks only: clientboard.mjs, the list's
+    // own, broke unseen, because every check seemed to load the list.
+    const release = ['src/pages/Sales/MyClientsPage.tsx', 'src/pages/Followups/FollowUpWorkspacePage.tsx', 'src/pages/Sales/salesReports/SalesReports.tsx', 'src/pages/Clients/components/PreferredProjects.tsx', 'src/dev/screens/salesreports/preview.tsx'];
+    expect(chooseScreenChecks(release, map).checks).toContain('clientboard.mjs');
+    const pages = [...map.owners.keys()].filter((file) => /^src\/pages\/.*Page\.tsx$/.test(file));
+    expect(pages.length).toBeGreaterThan(80);
+    // Two checks that load most of the app are already chosen: the page's own still runs, and it is one that loads it.
+    const beside = ['scripts/product/rendered/chats.mjs', 'scripts/product/rendered/shell.mjs'];
+    for (const page of pages) {
+      const owners = [...map.owners.get(page)];
+      expect(owners.length, `${page} is loaded by every check`).toBeLessThan(map.checks.length / 2);
+      const [own, ...more] = chooseScreenChecks([page], map).checks;
+      expect(more, page).toEqual([]);
+      expect(owners, page).toContain(own);
+      expect(chooseScreenChecks([page, ...beside], map).checks, page).toContain(own);
+    }
   }, 120_000);
 
   it('finds a workspace by path or by a migration\'s words', () => {

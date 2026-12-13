@@ -20,7 +20,9 @@
  * So each changed file is checked once (the layout frame also on every workspace's representative):
  *   - a file one check loads: that check;
  *   - a file several checks load is used across screens: once, on the most specific of them (one whose own script
- *     names the file, else the one that loads the fewest files);
+ *     names the file, else the one that loads the fewest files), or on one already chosen that loads it;
+ *   - a page (a ...Page.tsx under src/pages/) several checks load: once, always on the most specific of them, its own check,
+ *     also when another one is already chosen (13 Dec 2026: the clients list changed and its own check did not run);
  *   - shared code (AREAS below: the standard controls and tokens, the shell and router, the access helpers, the screen
  *     runners and GitHub's workflow, the build and package settings): once, on a check that loads it (one already
  *     chosen, else the most specific); on its area's representative only when that check loads it or no check does;
@@ -42,7 +44,7 @@
  * change reaches every check anyway. Every choice says which file chose which check, and why.
  *
  * The map: each check, the preview pages it opens (any `*-preview.html` named in the check or in the local modules it
- * imports), and every file those pages' module scripts import, followed by esbuild (CSS @imports, `?raw` imports and
+ * imports, RUNNER left out), and every file those pages' module scripts import, followed by esbuild (CSS @imports, `?raw` imports and
  * an `import.meta.glob` folder included). A check's own file and the local modules it imports (fixtures, a sibling
  * check) belong to it as well, and so does what it names by path: its own Vite configuration (src/dev/screens/...,
  * started by path) with what that imports and the files it swaps in (`new URL('./x.ts', import.meta.url)`), and any
@@ -126,6 +128,15 @@ export const LAYOUT_FRAME = {
 export function frameChecks({ workspaces = WORKSPACES, general = GENERAL, frame = LAYOUT_FRAME } = {}) {
   return [...new Set([...workspaces.map(({ check }) => check), general, ...frame.checks])];
 }
+
+/**
+ * The helper every check imports to open its page. It is also a check of its own ("design rendered"), and names that
+ * check's preview pages; they are not the pages of the checks that import it. Read as theirs, they made all 70 checks
+ * load the clients list, so a change to it ran on a check that never draws it (Sales' release 4a5e5043, 13 Dec 2026).
+ */
+export const RUNNER = 'scripts/product/check-design-rendered.mjs';
+/** A page of the app: it always runs its own check. */
+const PAGE = /^src\/pages\/(?:.+\/)?[A-Z]\w*Page\.tsx$/;
 
 const toPosix = (path) => path.split(sep).join('/');
 const matches = (file, prefixes) => prefixes.some((prefix) => file === prefix || file.startsWith(prefix));
@@ -242,7 +253,7 @@ export async function buildScreenMap(start = defaultRoot) {
       for (const file of local) {
         if (!/\.[cm]?js$/.test(file)) continue;
         const text = readFileSync(join(root, file), 'utf8');
-        for (const [page] of text.matchAll(/[a-z0-9-]+-preview\.html/g)) if (existsSync(join(root, page))) pages.add(page);
+        if (file !== RUNNER) for (const [page] of text.matchAll(/[a-z0-9-]+-preview\.html/g)) if (existsSync(join(root, page))) pages.add(page);
         for (const [, path] of text.matchAll(NAMED)) {
           if (!existsSync(join(root, path))) continue;
           if (statSync(join(root, path)).isDirectory()) { for (const inside of filesUnder(root, join(root, path))) own(inside, check); continue; }
@@ -435,6 +446,7 @@ export function chooseScreenChecks(changed, map, options = {}) {
   }
   // Fewest users first, so a narrow file's choice can cover the wider ones after it.
   for (const item of several.sort((a, b) => a.users.length - b.users.length || a.thing.localeCompare(b.thing))) {
+    if (!item.database && PAGE.test(item.thing)) { choose(mostSpecific(item.users, item.thing, map, item), `${item.thing} (a page: checked once, on its own check)`); continue; }
     const covered = item.users.filter((check) => chosen.has(check));
     if (covered.length) choose(mostSpecific(covered, item.thing, map, item), item.because(true));
     else choose(mostSpecific(item.users, item.thing, map, item), item.because(false));

@@ -63,8 +63,11 @@ export function runAll(list, { run, say, now = Date.now }) {
     say(`FAILED  ${name}  ${took}  (${status === null ? 'stopped: it took too long or was ended' : `exit ${status}`})`);
     for (const line of output.split('\n').filter((l) => l.trim()).slice(-40)) say(`    ${line}`);
   }
+  // New failures first, and counted: a fault already known keeps the issue open, and must not hide the next one.
+  const known = failed.filter((name) => why[name].startsWith('KNOWN FAULT')), fresh = failed.filter((name) => !known.includes(name));
+  const count = !known.length ? '' : fresh.length ? ` (${fresh.length} NEW, ${known.length} known)` : ' (known, nothing new)';
   const lines = !list.length ? ['No database test to run: the search found none, which is a fault in the search.']
-    : failed.length ? [`${failed.length} of ${list.length} database tests failed:`, ...failed.map((name) => `- ${name}: ${why[name]}`)]
+    : failed.length ? [`${failed.length} of ${list.length} database tests failed${count}:`, ...[...fresh, ...known].map((name) => `- ${name}: ${why[name]}`)]
       : [`All ${list.length} database tests passed.`];
   for (const line of lines) say(line);
   return { failed, why, lines, ok: list.length > 0 && failed.length === 0 };

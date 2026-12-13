@@ -34,6 +34,11 @@ describe('the run', () => {
     expect(said).not.toContain('    quiet');
     expect(said.slice(-3)).toEqual(['2 of 3 database tests failed:', '- a: FAIL the rule', '- c: stopped: it took too long or was ended']);
   });
+  it('puts new failures before the known ones, and counts them', () => {
+    const known = { status: 1, output: 'AssertionError: KNOWN FAULT, a' }, fresh = { status: 1, output: 'FAIL b' };
+    expect(go(['a'], { a: known }).lines).toEqual(['1 of 1 database tests failed (known, nothing new):', '- a: KNOWN FAULT, a']);
+    expect(go(['a', 'b'], { a: known, b: fresh }).lines).toEqual(['2 of 2 database tests failed (1 NEW, 1 known):', '- b: FAIL b', '- a: KNOWN FAULT, a']);
+  });
   it('says why in one line: the known fault, else the failed check, else the first error', () => {
     expect(reason("ok a\nAssertionError [ERR_ASSERTION]: KNOWN FAULT, a client of `x`: more\n+ actual")).toBe('KNOWN FAULT, a client of x: more');
     expect(reason('PASS a\nFAIL the rule\nError: late')).toBe('FAIL the rule');

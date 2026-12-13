@@ -45,7 +45,10 @@ describe('Plan formatting review fixes', () => {
     expect(money(-590, false)).toBe('SAR\u00a0-590.00');
     expect(money(-125.5, true)).toBe('\u2067\u2066-125.50\u2069\u00a0ر.س\u061c\u2069');
     expect(money(125.5, true)).toBe('\u2067\u2066125.50\u2069\u00a0ر.س\u061c\u2069');
-    for (const amount of [money(-590, true), money(590, true)]) expect(amount).not.toMatch(/[\u200e\u200f\u061c]/u);
+    for (const amount of [money(-590, true), money(590, true)]) {
+      // No mark sits in or before the number; the only one is the riyal unit's own, after ر.س (format.ts).
+      expect(amount.replace('ر.س\u061c', 'ر.س')).not.toMatch(/[\u200e\u200f\u061c]/u);
+    }
   });
 
   it('uses decimal storage units with one decimal place', () => {

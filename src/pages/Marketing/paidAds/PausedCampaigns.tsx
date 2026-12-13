@@ -98,7 +98,7 @@ export function PausedCampaignsTable({ platform, campaigns, accounts, busy, canS
   if (!campaigns.length) return null;
   const clicksLabel = platform === 'snapchat' ? s.text('السحبات', 'Swipes') : s.text('النقرات', 'Clicks');
   const headers = [
-    s.text('الاسم', 'Name'), s.text('حساب الإعلانات', 'Ad account'), s.text('الحالة', 'Status'), s.text('الميزانية الكاملة', 'Lifetime budget'),
+    s.text('الاسم', 'Name'), s.text('الحالة', 'Status'), s.text('الميزانية الكاملة', 'Lifetime budget'),
     s.text(`إنفاق ${arName} (30 يوماً)`, `${enName} spend (30 days)`), clicksLabel, s.text('مرات الظهور', 'Impressions'), s.text('الإجراء', 'Action'),
   ];
   return <div className="app-table-wrap pa-table-wrap cl-table-wrap">
@@ -110,15 +110,14 @@ export function PausedCampaignsTable({ platform, campaigns, accounts, busy, canS
         const note = stateNote(platform, row.state, s.ar);
         const account = accounts.find(item => item.id === row.account_id);
         return <tr key={row.campaign_id}>
-          <td className="app-title-cell" data-label={headers[0]}><Link to={s.href(`/m/campaigns/${row.campaign_id}`)}><bdi>{row.name}</bdi></Link></td>
-          <td data-label={headers[1]}><bdi>{account ? accountLabel(account, accounts) : '—'}</bdi>
-            {account?.test_account && <>{' '}<Status tone="neutral">{s.text('حساب تجريبي', 'Test account')}</Status></>}</td>
-          <td className="cl-status" data-label={headers[2]}><Status tone={chipTone(status.tone)}>{status.label}</Status>{note && <span className="cl-note">{note}</span>}</td>
-          <td data-label={headers[3]}><bdi>{f.money(row.lifetime_budget)}</bdi></td>
-          <td data-label={headers[4]}><bdi>{row.days_read ? f.money(row.spend) : '—'}</bdi></td>
-          <td data-label={headers[5]}>{row.days_read ? f.n(row.clicks) : '—'}</td>
-          <td data-label={headers[6]}>{row.days_read ? f.n(row.impressions) : '—'}</td>
-          <td className="cl-actions" data-label={headers[7]}><div className="pa-actions">
+          <td className="app-title-cell" data-label={headers[0]}><Link to={s.href(`/m/campaigns/${row.campaign_id}`)}><bdi>{row.name}</bdi></Link>
+            <span className="app-muted">{s.text('حساب الإعلانات: ', 'Ad account: ')}<bdi>{account ? accountLabel(account, accounts) : '—'}</bdi>{account?.test_account && ` · ${s.text('حساب تجريبي', 'Test account')}`}</span></td>
+          <td className="cl-status" data-label={headers[1]}><Status tone={chipTone(status.tone)}>{status.label}</Status>{note && <span className="cl-note">{note}</span>}</td>
+          <td data-label={headers[2]}><bdi>{f.money(row.lifetime_budget)}</bdi></td>
+          <td data-label={headers[3]}><bdi>{row.days_read ? f.money(row.spend) : '—'}</bdi></td>
+          <td data-label={headers[4]}>{row.days_read ? f.n(row.clicks) : '—'}</td>
+          <td data-label={headers[5]}>{row.days_read ? f.n(row.impressions) : '—'}</td>
+          <td className="cl-actions" data-label={headers[6]}><div className="pa-actions">
             <CampaignControls platform={platform} row={row} account={account} available={available} disabled={Boolean(busy)} onChanged={onChanged} api={api}
               more={row.external_id && canSync ? [{ key: 'sync', label: s.text('تحديث الأرقام', 'Update numbers'), onClick: () => onSync(row.external_id!), disabledReason: busyReason(Boolean(busy), s.ar) }] : []}/>
             {row.external_id && busy === `sync:${row.external_id}` && <span className="cl-busy" role="status"><RefreshCw size={14} aria-hidden="true" className="app-spin" />{s.text('جارٍ التحديث…', 'Updating…')}</span>}

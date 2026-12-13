@@ -3,6 +3,8 @@
 .cl { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-16); min-width: 0; padding-bottom: var(--standard-space-16); }
 .cl > *, .cl-block > * { min-width: 0; }
 .cl .pa-bar, .cl .pa-local { margin: 0; }
+/* The tabs keep their own room for a panel under them. */
+.cl .pa-bar { grid-template-columns: minmax(0, 1fr); gap: 0; }
 .cl .app-btn { border-color: var(--standard-border-30); border-radius: var(--standard-radius-12); font-weight: var(--standard-weight-bold); }
 
 .cl-title { display: flex; align-items: center; gap: var(--standard-space-4); min-width: 0; }
@@ -37,6 +39,12 @@
 .cl-block .cl-part > .app-btn { justify-self: start; }
 .cl-block .google-fee-terms { gap: var(--standard-space-8) var(--standard-space-32); margin: 0; padding-inline-start: var(--standard-space-24); font-size: var(--standard-text-14); list-style: disc; }
 .cl-block .app-list { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8) var(--standard-space-24); margin: 0; padding: 0; list-style: none; font-size: var(--standard-text-14); }
+
+.cl-block .app-list li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-4) var(--standard-space-8); min-width: 0; }
+.cl-block .app-list :is(p, .app-actions) { flex: 1 1 100%; }
+.cl-block .app-list .app-actions { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); }
+.cl-part .app-fields { align-items: end; }
+.cl-part p > a { display: inline-flex; align-items: center; color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); }
 
 /* Rows: 56 to 64 px, status in its own column (P13.S5). */
 .cl .cl-table-wrap { border-color: var(--standard-border-20); border-radius: var(--standard-radius-16); }
@@ -88,8 +96,8 @@
   .cl .cl-table.pa-table tr { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8); margin: 0; padding: var(--standard-space-12) var(--standard-space-16); border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-16); background: var(--standard-white); }
   .cl .cl-table.pa-table tbody tr td:is(td, :first-child, :last-child) { box-sizing: border-box; display: block; flex: 0 0 calc((100% - var(--standard-space-8)) / 2); align-self: flex-start; width: auto; max-width: none; min-width: 0; height: auto; padding: 0; text-align: start; overflow-wrap: anywhere; }
   .cl .cl-table.pa-table td::before { display: block; font-size: var(--standard-text-13); font-weight: var(--standard-weight-medium); line-height: 18px; }
-  .cl .cl-table.pa-table tbody tr td.app-title-cell.app-title-cell:first-child { flex: 1 1 0; min-width: 50%; }
-  .cl .cl-table.pa-table tbody tr td.cl-status.cl-status.cl-status { flex: 0 0 auto; max-width: 100%; }
+  .cl .cl-table.pa-table tbody tr td.app-title-cell.app-title-cell:first-child { flex: 1 1 0; align-self: center; min-width: 50%; }
+  .cl .cl-table.pa-table tbody tr td.cl-status.cl-status.cl-status { flex: 0 0 auto; align-self: center; max-width: 100%; }
   .cl .cl-table.pa-table tbody tr td.cl-status.cl-status.cl-status:has(.cl-note) { flex-basis: 100%; }
   .cl .cl-table.pa-table :is(td.app-title-cell, td.cl-status, td.cl-actions)::before { display: none; }
   .cl .cl-table.pa-table tbody tr td.cl-actions.cl-actions:last-child { flex: 1 1 100%; }

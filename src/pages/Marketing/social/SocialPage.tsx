@@ -102,7 +102,7 @@ export function SocialAccounts({ load = loadChannels }: { load?: () => Promise<C
         <Button tone="secondary" busy={busy} icon={<RefreshCw />} onClick={() => { void refresh(true); }}>{s.text("تحديث الحالة", "Refresh status")}</Button>
       </div>
       <SocialNav />
-      <ErrorNotice error={error} />
+      <div className="social-accounts__error"><ErrorNotice error={error} /></div>
       {/* One notice for the whole page when nothing can be posted yet; the cards then keep their badge only. */}
       {pageNotice && <div className="app-notice" role="status">{pageNotice}</div>}
       {!view && !error && <div className="social-accounts__loading" role="status">{s.text("جارٍ فحص الحسابات…", "Checking the accounts…")}</div>}

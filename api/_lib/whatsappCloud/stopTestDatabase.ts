@@ -28,7 +28,14 @@ const ASSISTANT_NEEDS = `
   ALTER TABLE app_whatsapp_connections ADD COLUMN IF NOT EXISTS provider text NOT NULL DEFAULT 'waha', ADD COLUMN IF NOT EXISTS owner_user_id uuid;
   ALTER TABLE public.chat_messages ADD COLUMN IF NOT EXISTS subtype text, ADD COLUMN IF NOT EXISTS from_phone text, ADD COLUMN IF NOT EXISTS to_phone text, ADD COLUMN IF NOT EXISTS media_file_id text,
     ADD COLUMN IF NOT EXISTS media_mime text, ADD COLUMN IF NOT EXISTS media_size bigint, ADD COLUMN IF NOT EXISTS reference text, ADD COLUMN IF NOT EXISTS quoted jsonb, ADD COLUMN IF NOT EXISTS meta jsonb;`;
-const ASSISTANT_LATER = ['_wa_agent_tick.sql', '_whatsapp_phone_reminder.sql', '_whatsapp_line_failure_kind.sql', '_whatsapp_line_restrictions.sql', '_whatsapp_agent_block_reasons.sql', '_reservation_requests.sql'];
+const BLOCK_REASONS = '_whatsapp_agent_block_reasons.sql';
+/**
+ * The shared chain ran these already, but BLOCK_REASONS, which is older and not in it, writes wa_agent_block afresh.
+ * Their changes to that one function are applied again after it, as in a company's own order.
+ */
+const BLOCK_CHANGES = ['20261207180000_assistant_opt_out_everywhere.sql', '20261207190000_assistant_cap_handover_ack.sql', '20261208700000_assistant_pause_per_line.sql'];
+const BLOCK_PATCH = /SELECT pg_temp\.fn_patch\('app_private\.wa_agent_block\([\s\S]*?\$p\$\);/g;
+const ASSISTANT_LATER = ['_wa_agent_tick.sql', '_whatsapp_phone_reminder.sql', '_whatsapp_line_failure_kind.sql', '_whatsapp_line_restrictions.sql', BLOCK_REASONS, '_reservation_requests.sql'];
 
 /** Official lines, broadcasts, flows and the assistant with its way back, up to just before the stop's own migration. */
 export async function bootBeforeStop(): Promise<PGlite> {
@@ -38,6 +45,7 @@ export async function bootBeforeStop(): Promise<PGlite> {
   await db.exec(ASSISTANT_NEEDS);
   for (const name of readdirSync('supabase/migrations').sort()) {
     if (name < '20261214' && (ASSISTANT_LATER.some((end) => name.endsWith(end)) || (name >= '20261209300000' && /_wa_agent_/.test(name) && !name.endsWith('_wa_agent_settings_simple.sql')))) await db.exec(migration(name));
+    if (name.endsWith(BLOCK_REASONS)) for (const later of BLOCK_CHANGES) for (const patch of migration(later).match(BLOCK_PATCH)!) await db.exec(patch);
   }
   for (const name of ['20261213170000_whatsapp_broadcasts_skip_retired.sql', '20261214100000_wa_agent_opt_back.sql']) await db.exec(migration(name));
   return db;

@@ -23,12 +23,13 @@ import { getServiceSupabase } from '../_lib/supabaseServer.js';
 import { logWebhookReceipt } from '../_lib/activityLogger.js';
 import { observeLine } from '../_lib/whatsappLine.js';
 import { classifyGraphError } from '../_lib/whatsappCloud/graph.js';
-import { afterInbound, afterStatus } from '../_lib/whatsappCloud/automation.js';
+import { afterInbound, afterStatus, optOutWord } from '../_lib/whatsappCloud/automation.js';
 import { ingestInbound, ingestStatus } from '../_lib/whatsappCloud/ingest.js';
 import { cloudLineByNumber, type CloudLineRecord } from '../_lib/whatsappCloud/lines.js';
 import { meterCloudStatus } from '../_lib/whatsappCloud/usage.js';
 import { parseWebhook, subscriptionAnswer, verifySignature, type CloudEvent } from '../_lib/whatsappCloud/webhook.js';
 import { queueForAgent } from '../_lib/whatsappAgentQueue.js';
+import { holdsAssistant } from '../_lib/whatsappStop.js';
 import { whatsappAgent as agentConfig } from '../../config/runtimeBindings.js';
 
 export const config = {
@@ -99,11 +100,22 @@ async function handleEvent(event: CloudEvent, receivedAt: string): Promise<void>
     return;
   }
   await heartbeat(line, event.sentAt);
-  if (agentConfig.enabled && line.purpose === 'sales' && event.fromPhone) {
+  // A stop or start word is read first, and on Meta's retries too: one that was not saved comes again. The failure
+  // waits until the rest is done, so it costs only the retry.
+  let word = false;
+  let wordNotSaved: unknown = null;
+  try {
+    word = await optOutWord(line, event, result.chatWid);
+  } catch (err) {
+    console.error(`[webhook.whatsapp-cloud] stop or start word on ${line.session} not saved:`, err instanceof Error ? err.message : String(err));
+    wordNotSaved = err;
+  }
+  if (agentConfig.enabled && line.purpose === 'sales' && event.fromPhone && !holdsAssistant(wordNotSaved)) {
     await queueForAgent(line.session, { flow: 'in' }, event.messageId);
   }
-  // Opt-out words and flows answer only a message seen for the first time, never Meta's retry of it.
-  if (result.isNew) await afterInbound(line, event, result.chatWid);
+  if (wordNotSaved) throw wordNotSaved;
+  // Flows answer only a message seen for the first time, never Meta's retry of it.
+  if (result.isNew) await afterInbound(line, event, result.chatWid, word);
 }
 
 async function handler(req: Request): Promise<Response> {

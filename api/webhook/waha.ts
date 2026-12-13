@@ -41,7 +41,7 @@ import { wakeWorker } from '../_lib/leadPortals.js';
 import { resolveWahaCounterpartyPhone, resolveLidToPhone, extractAdReferral, mirrorWahaHostedMedia, recoverWahaText, getGroupSubject, type WahaMessageRaw } from '../_lib/whatsappGateway.js';
 import { observeLine } from '../_lib/whatsappLine.js';
 import { queueForAgent } from '../_lib/whatsappAgentQueue.js';
-import { fileStopWord, isConfirmationEcho } from '../_lib/whatsappStop.js';
+import { fileStopWord, holdsAssistant, isConfirmationEcho } from '../_lib/whatsappStop.js';
 import { queueGatewayVoiceNote } from '../_lib/transcription/voiceNotes.js';
 
 export const config = {
@@ -456,7 +456,7 @@ async function handleMessage(event: WahaEvent, session: string): Promise<void> {
   // Await durable enqueue on retries too: persisted message IDs provide dedupe.
   // The database kill switch blocks generation without discarding human observations.
   // When this integration is disabled, enqueue also checks prior human history at restart.
-  if (agentConfig.enabled && inFunnel && !groupWid && !ownConfirmation) {
+  if (agentConfig.enabled && inFunnel && !groupWid && !ownConfirmation && !holdsAssistant(wordNotSaved)) {
     await queueForAgent(session, { flow }, row.id);
   }
 

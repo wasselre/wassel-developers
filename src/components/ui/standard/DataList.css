@@ -330,6 +330,11 @@
   font-weight: var(--standard-weight-bold);
 }
 
+/* Hint brown is too pale on the bar's sand (3.6:1, A1), so a button that cannot be pressed yet keeps earth words here. */
+.standard-data-list__selection .standard-button:disabled:not(.standard-button--busy) {
+  color: var(--standard-earth);
+}
+
 /* Computer: stays in view at the top while the list scrolls. */
 .standard-data-list__selection--computer {
   position: sticky;

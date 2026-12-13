@@ -206,7 +206,7 @@ export function ProjectPage() {
           <div className="mw-approve">
             <div className="app-field">
 
-              <MarketingFieldControl label={<><span>{text('ملاحظة للاعتماد (اختيارية)', 'Note with the approval (optional)')}</span></>} child={<input aria-label={text('ملاحظة للاعتماد (اختيارية)', 'Note with the approval (optional)')} value={currentNote} maxLength={500} onChange={(e) => setNote({ projectId, value: e.target.value })} placeholder={text('مثال: الأسعار بعد تحديث قائمة الأسعار', 'Example: prices after the new price list')} />} />
+              <MarketingFieldControl label={<><span>{text('ملاحظة للاعتماد (اختيارية)', 'Note with the approval (optional)')}</span></>} child={<input aria-label={text('ملاحظة للاعتماد (اختيارية)', 'Note with the approval (optional)')} value={currentNote} maxLength={500} onChange={(e) => setNote({ projectId, value: e.target.value })} placeholder={text('مثال: الأسعار بعد تحديث قائمة الأسعار', 'For example: prices after the new price list')} />} />
             </div>
             <MarketingButton className="app-btn primary" disabled={Boolean(currentBusy) || Boolean(currentReading)} onClick={() => void approve()}>
               <BadgeCheck size={16} aria-hidden /> {latest ? text('اعتمد الحقائق الحالية', 'Approve the current facts') : text('اعتمد هذه الحقائق', 'Approve these facts')}

@@ -257,6 +257,8 @@
 }
 .chats-bubble__action-row { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); }
 .chats-bubble__reason { margin: 0; font-size: var(--standard-text-14); color: var(--standard-earth); }
+/* Our own bubble is sand, too dark for hint brown (A1): a button that cannot be pressed yet keeps earth words in it. */
+.chats-bubble--out .standard-button:disabled:not(.standard-button--busy) { color: var(--standard-earth); }
 .chats-bubble__saved.standard-button:disabled:not(.standard-button--busy) {
   background: var(--standard-success-surface); color: var(--standard-success); border-color: var(--standard-success-surface);
 }
@@ -359,7 +361,7 @@
   background: var(--standard-cream); color: var(--standard-shade);
   font-family: inherit; font-size: var(--standard-text-16); line-height: 1.5;
 }
-.chats-composer__input::placeholder { color: var(--standard-earth); opacity: 0.8; }
+.chats-composer__input::placeholder { color: var(--standard-hint); opacity: 1; }
 .chats-composer__input:focus { outline: 2px solid var(--standard-copper); outline-offset: 0; }
 .chats-composer__send.standard-button { min-width: 44px; }
 @media (max-width: 767px) {

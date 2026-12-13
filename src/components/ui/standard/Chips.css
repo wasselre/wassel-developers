@@ -106,6 +106,13 @@
   cursor: not-allowed;
 }
 
+/* P1.8, as every button that cannot be pressed yet. A filter that is on keeps the look above, so it still reads. */
+.standard-filter-chip:disabled:not([aria-pressed='true']) {
+  border-color: var(--standard-border-14);
+  background: transparent;
+  color: var(--standard-hint);
+}
+
 @media (min-width: 768px) {
   .standard-filter-chip {
     height: var(--standard-tap-computer);

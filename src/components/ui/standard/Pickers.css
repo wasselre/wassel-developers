@@ -103,7 +103,7 @@ button.standard-picker-trigger.standard-picker-trigger:focus-visible {
 }
 
 .standard-picker-trigger__value--empty {
-  color: var(--standard-earth);
+  color: var(--standard-hint);
   font-weight: var(--standard-weight-medium);
 }
 

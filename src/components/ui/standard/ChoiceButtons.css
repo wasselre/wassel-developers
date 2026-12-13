@@ -40,6 +40,13 @@
   cursor: not-allowed;
 }
 
+/* P1.8, as every button that cannot be pressed yet. The choice that is on keeps the look above, so it still reads. */
+.standard-choice-buttons__choice:disabled:not([aria-checked='true'], [aria-pressed='true']) {
+  border-color: var(--standard-border-14);
+  background: transparent;
+  color: var(--standard-hint);
+}
+
 @media (min-width: 768px) {
   .standard-choice-buttons__choice {
     min-width: var(--standard-tap-computer);

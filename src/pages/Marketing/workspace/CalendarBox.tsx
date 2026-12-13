@@ -66,7 +66,7 @@ export function CalendarBox({ box, onClose, text, dayName, today, phone, busy, c
         <div className="cal-box">
           {lines}
           <TextField label={text('الملاحظة', 'Note')} value={note.body} disabled={busy} maxLength={500} autoFocus inputRef={focusFirst}
-            onChange={(body) => setNote({ ...note, body })} placeholder={text('مثال: يوم فتح المبيعات في الموقع', 'Example: sales open at the site')} />
+            onChange={(body) => setNote({ ...note, body })} placeholder={text('مثال: يوم فتح المبيعات في الموقع', 'For example: sales open at the site')} />
           <DatePicker label={text('اليوم', 'Day')} value={note.day} disabled={busy} allowPast onChange={(day) => setNote({ ...note, day })} />
           {projects.length > 0 && (
             <MarketingSelect label={text('المشروع', 'Project')} value={note.project} disabled={busy} onChange={(event) => setNote({ ...note, project: event.target.value })}>

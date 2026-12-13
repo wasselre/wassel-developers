@@ -38,9 +38,3 @@
 .standard-confirm__action {
   margin-top: var(--standard-space-16);
 }
-
-.standard-confirm__action.standard-button:disabled {
-  border-color: var(--standard-danger);
-  background: var(--standard-danger-surface);
-  color: var(--standard-danger);
-}

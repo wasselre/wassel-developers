@@ -503,12 +503,12 @@ describe('actual AI billing pages and read ownership', () => {
   };
 
   const summaryMoney = (value: number, arabic: boolean): RegExp =>
-    new RegExp(`(?:^|[^\\d.])${value}(?:[.,]00)?\\u00a0${arabic ? 'ر\\.س' : 'SAR'}(?!\\d)`);
+    arabic ? new RegExp(`(?:^|[^\\d.])${value}(?:[.,]00)?\\u2069\\u00a0ر\\.س\\u061c`) : new RegExp(`SAR\\u00a0${value}(?:[.,]00)?(?![.,]?\\d)`);
 
   const hasMonthlyPromise = (lines: string[], value: number, arabic: boolean): boolean => lines.some((line) => {
     return arabic
-      ? new RegExp(`يتوقف الذكاء الاصطناعي[\\s\\u00a0]+عند[\\s\\u00a0]*${value}(?:[.,]00)?[\\s\\u00a0]+ر\\.س[\\s\\u00a0]+كل شهر`).test(line)
-      : new RegExp(`\\bAI pauses at[\\s\\u00a0]+${value}(?:[.,]00)?[\\s\\u00a0]+SAR[\\s\\u00a0]+(?:each|every) month\\b`, 'i').test(line);
+      ? new RegExp(`يتوقف الذكاء الاصطناعي[\\s\\u00a0]+عند[\\s\\u00a0\\u2066\\u2067]*${value}(?:[.,]00)?\\u2069?[\\s\\u00a0]+ر\\.س\\u061c?\\u2069?[\\s\\u00a0]+كل شهر`).test(line)
+      : new RegExp(`\\bAI pauses at[\\s\\u00a0]+SAR[\\s\\u00a0]+${value}(?:[.,]00)?[\\s\\u00a0]+(?:each|every) month\\b`, 'i').test(line);
   });
 
   const currentCreditUsage = (): AiUsage => usage({
@@ -729,19 +729,19 @@ describe('actual AI billing pages and read ownership', () => {
 
     await page.change(page.ceilingInput(), '350');
     const paragraphs = ceilingParagraphs(page);
-    const recurring = paragraphs.find((text) => /each month|every month|recurring|configured monthly(?: setting)?/i.test(text) && /(?:^|[^\d.])350(?:[.,]00)?\s*SAR/.test(text));
+    const recurring = paragraphs.find((text) => /each month|every month|recurring|configured monthly(?: setting)?/i.test(text) && /SAR\s*350(?:[.,]00)?(?![.,]?\d)/.test(text));
     expect(recurring).toBeDefined();
-    const current = paragraphs.find((text) => /this month|current/i.test(text) && /(?:^|[^\d.])450(?:[.,]00)?\s*SAR/.test(text)
-      && /credit/i.test(text) && /(?:^|[^\d.])100(?:[.,]00)?\s*SAR/.test(text));
+    const current = paragraphs.find((text) => /this month|current/i.test(text) && /SAR\s*450(?:[.,]00)?(?![.,]?\d)/.test(text)
+      && /credit/i.test(text) && /SAR\s*100(?:[.,]00)?(?![.,]?\d)/.test(text));
     expect(current).toBeDefined();
     expect(current).toMatch(/credit/i);
-    expect(current).toMatch(/(?:^|[^\d.])100(?:[.,]00)?\s*SAR/);
-    const provider = paragraphs.find((text) => /Wassel/.test(text) && /(?:^|[^\d.])360(?:[.,]00)?\s*SAR/.test(text));
+    expect(current).toMatch(/SAR\s*100(?:[.,]00)?(?![.,]?\d)/);
+    const provider = paragraphs.find((text) => /Wassel/.test(text) && /SAR\s*360(?:[.,]00)?(?![.,]?\d)/.test(text));
     expect(provider).toBeDefined();
-    expect(provider).toMatch(/(?:^|[^\d.])450(?:[.,]00)?\s*SAR/);
+    expect(provider).toMatch(/SAR\s*450(?:[.,]00)?(?![.,]?\d)/);
     expect(paragraphs.some((text) => /enter more than/i.test(text))).toBe(false);
     expect(paragraphs.some((text) => /this month|current/i.test(text) && /pauses?|stops?/i.test(text)
-      && /(?:^|[^\d.])350(?:[.,]00)?\s*SAR/.test(text) && !/(?:^|[^\d.])450(?:[.,]00)?\s*SAR/.test(text))).toBe(false);
+      && /SAR\s*350(?:[.,]00)?(?![.,]?\d)/.test(text) && !/SAR\s*450(?:[.,]00)?(?![.,]?\d)/.test(text))).toBe(false);
     expect(page.fake.calls.map((call) => call.name)).toEqual(['load', 'actions']);
     expect(page.fake.count('saveSettings')).toBe(0);
   });
@@ -753,16 +753,16 @@ describe('actual AI billing pages and read ownership', () => {
 
     await page.change(page.ceilingInput(), '250');
     const paragraphs = ceilingParagraphs(page);
-    const current = paragraphs.find((text) => /this month|current/i.test(text) && /(?:^|[^\d.])250(?:[.,]00)?\s*SAR/.test(text));
+    const current = paragraphs.find((text) => /this month|current/i.test(text) && /SAR\s*250(?:[.,]00)?(?![.,]?\d)/.test(text));
     expect(current).toBeDefined();
-    expect(current).not.toMatch(/(?:^|[^\d.])350(?:[.,]00)?\s*SAR/);
+    expect(current).not.toMatch(/SAR\s*350(?:[.,]00)?(?![.,]?\d)/);
     expect(paragraphs.some((text) => /each month|every month|recurring/i.test(text)
-      && /(?:^|[^\d.])250(?:[.,]00)?\s*SAR/.test(text))).toBe(true);
+      && /SAR\s*250(?:[.,]00)?(?![.,]?\d)/.test(text))).toBe(true);
     expect(paragraphs.some((text) => /Wassel/.test(text) && /360/.test(text))).toBe(false);
     const belowUsed = paragraphs.find((text) => /is already used this month/.test(text));
-    expect(belowUsed).toMatch(/409[.,]50?\s*SAR/);
+    expect(belowUsed).toMatch(/SAR\s*409[.,]50?/);
     expect(belowUsed).toMatch(/enter more than|higher configured ceiling/i);
-    expect(belowUsed).toMatch(/(?:^|[^\d.])250(?:[.,]00)?\s*SAR/);
+    expect(belowUsed).toMatch(/SAR\s*250(?:[.,]00)?(?![.,]?\d)/);
     expect(page.fake.count('saveSettings')).toBe(0);
   });
 
@@ -774,15 +774,15 @@ describe('actual AI billing pages and read ownership', () => {
     await page.change(page.ceilingInput(), '');
     expect(page.ceilingInput().props.value).toBe('');
     const paragraphs = ceilingParagraphs(page);
-    const current = paragraphs.find((text) => /this month|current/i.test(text) && /(?:^|[^\d.])400(?:[.,]00)?\s*SAR/.test(text)
-      && /credit/i.test(text) && /(?:^|[^\d.])100(?:[.,]00)?\s*SAR/.test(text));
+    const current = paragraphs.find((text) => /this month|current/i.test(text) && /SAR\s*400(?:[.,]00)?(?![.,]?\d)/.test(text)
+      && /credit/i.test(text) && /SAR\s*100(?:[.,]00)?(?![.,]?\d)/.test(text));
     expect(current).toBeDefined();
     expect(current).toMatch(/credit/i);
-    expect(current).toMatch(/(?:^|[^\d.])100(?:[.,]00)?\s*SAR/);
-    const provider = paragraphs.find((text) => /Wassel/.test(text) && /(?:^|[^\d.])360(?:[.,]00)?\s*SAR/.test(text));
-    expect(provider).toMatch(/(?:^|[^\d.])400(?:[.,]00)?\s*SAR/);
+    expect(current).toMatch(/SAR\s*100(?:[.,]00)?(?![.,]?\d)/);
+    const provider = paragraphs.find((text) => /Wassel/.test(text) && /SAR\s*360(?:[.,]00)?(?![.,]?\d)/.test(text));
+    expect(provider).toMatch(/SAR\s*400(?:[.,]00)?(?![.,]?\d)/);
     expect(paragraphs.some((text) => /this month|current/i.test(text) && /pauses?|stops?/i.test(text)
-      && /(?:^|[^\d.])300(?:[.,]00)?\s*SAR/.test(text) && !/(?:^|[^\d.])400(?:[.,]00)?\s*SAR/.test(text))).toBe(false);
+      && /SAR\s*300(?:[.,]00)?(?![.,]?\d)/.test(text) && !/SAR\s*400(?:[.,]00)?(?![.,]?\d)/.test(text))).toBe(false);
     expect(page.fake.count('saveSettings')).toBe(0);
   });
 
@@ -808,10 +808,10 @@ describe('actual AI billing pages and read ownership', () => {
     const paragraphs = ceilingParagraphs(page);
     const maximum = paragraphs.find((text) => /approved maximum|maximum beyond the allowance|postpaid maximum/i.test(text));
     expect(maximum).toBeDefined();
-    expect(maximum).toMatch(/(?:^|[^\d.])50(?:[.,]00)?\s*SAR/);
-    expect(maximum).toMatch(/57[.,]50\s*SAR[\s\S]*with VAT|with VAT[\s\S]*57[.,]50\s*SAR/);
-    expect(maximum).not.toMatch(/(?:^|[^\d.])150(?:[.,]00)?\s*SAR|172[.,]50\s*SAR/);
-    const current = paragraphs.find((text) => /this month|current/i.test(text) && /(?:^|[^\d.])450(?:[.,]00)?\s*SAR/.test(text));
+    expect(maximum).toMatch(/SAR\s*50(?:[.,]00)?(?![.,]?\d)/);
+    expect(maximum).toMatch(/SAR\s*57[.,]50[\s\S]*with VAT|with VAT[\s\S]*SAR\s*57[.,]50/);
+    expect(maximum).not.toMatch(/SAR\s*150(?:[.,]00)?(?![.,]?\d)|SAR\s*172[.,]50/);
+    const current = paragraphs.find((text) => /this month|current/i.test(text) && /SAR\s*450(?:[.,]00)?(?![.,]?\d)/.test(text));
     expect(current).toBeDefined();
     expect(current).toMatch(/credit/i);
     expect(page.fake.count('saveSettings')).toBe(0);
@@ -846,19 +846,19 @@ describe('actual AI billing pages and read ownership', () => {
       .map((node) => nodeText(node)).find((text) => /Saved/.test(text));
     expect(status).toBeDefined();
     expect(status).toMatch(/Wassel/);
-    expect(status).toMatch(/(?:^|[^\d.])360(?:[.,]00)?\s*SAR/);
-    expect(status).toMatch(/(?:^|[^\d.])450(?:[.,]00)?\s*SAR/);
+    expect(status).toMatch(/SAR\s*360(?:[.,]00)?(?![.,]?\d)/);
+    expect(status).toMatch(/SAR\s*450(?:[.,]00)?(?![.,]?\d)/);
     expect(status).not.toMatch(/Saved:\s*AI goes on,\s*up to[\s\S]*450/);
-    expect(status).not.toMatch(/AI pauses at\s*450(?:[.,]00)?\s*SAR\s*(?:each|every) month/i);
+    expect(status).not.toMatch(/AI pauses at\s*SAR\s*450(?:[.,]00)?\s*(?:each|every) month/i);
     const paragraphs = ceilingParagraphs(page);
-    const current = paragraphs.find((text) => /this month|current/i.test(text) && /(?:^|[^\d.])450(?:[.,]00)?\s*SAR/.test(text)
-      && /credit/i.test(text) && /(?:^|[^\d.])100(?:[.,]00)?\s*SAR/.test(text));
+    const current = paragraphs.find((text) => /this month|current/i.test(text) && /SAR\s*450(?:[.,]00)?(?![.,]?\d)/.test(text)
+      && /credit/i.test(text) && /SAR\s*100(?:[.,]00)?(?![.,]?\d)/.test(text));
     expect(current).toBeDefined();
     expect(current).toMatch(/credit/i);
-    expect(current).toMatch(/(?:^|[^\d.])100(?:[.,]00)?\s*SAR/);
-    expect(current).toMatch(/(?:^|[^\d.])450(?:[.,]00)?\s*SAR/);
+    expect(current).toMatch(/SAR\s*100(?:[.,]00)?(?![.,]?\d)/);
+    expect(current).toMatch(/SAR\s*450(?:[.,]00)?(?![.,]?\d)/);
     expect(current).toMatch(/configured monthly setting/i);
-    expect(current).toMatch(/(?:^|[^\d.])350(?:[.,]00)?\s*SAR/);
+    expect(current).toMatch(/SAR\s*350(?:[.,]00)?(?![.,]?\d)/);
     expect(current).toMatch(/future monthly budgets depend on the credit remaining after use/i);
     expect(page.fake.count('saveSettings')).toBe(1);
     expect(page.fake.count('startTopup')).toBe(0);
@@ -883,13 +883,13 @@ describe('actual AI billing pages and read ownership', () => {
     expect(page.ceilingInput().props['aria-describedby']).toBeUndefined();
     expect(page.ceilingInput().props.value).toBe('350');
     const paragraphs = ceilingParagraphs(page);
-    const current = paragraphs.find((text) => /this month|current/i.test(text) && /(?:^|[^\d.])450(?:[.,]00)?\s*SAR/.test(text)
-      && /credit/i.test(text) && /(?:^|[^\d.])100(?:[.,]00)?\s*SAR/.test(text));
+    const current = paragraphs.find((text) => /this month|current/i.test(text) && /SAR\s*450(?:[.,]00)?(?![.,]?\d)/.test(text)
+      && /credit/i.test(text) && /SAR\s*100(?:[.,]00)?(?![.,]?\d)/.test(text));
     expect(current).toBeDefined();
     expect(current).toMatch(/credit/i);
-    expect(current).toMatch(/(?:^|[^\d.])100(?:[.,]00)?\s*SAR/);
-    const provider = paragraphs.find((text) => /Wassel/.test(text) && /(?:^|[^\d.])360(?:[.,]00)?\s*SAR/.test(text));
-    expect(provider).toMatch(/(?:^|[^\d.])450(?:[.,]00)?\s*SAR/);
+    expect(current).toMatch(/SAR\s*100(?:[.,]00)?(?![.,]?\d)/);
+    const provider = paragraphs.find((text) => /Wassel/.test(text) && /SAR\s*360(?:[.,]00)?(?![.,]?\d)/.test(text));
+    expect(provider).toMatch(/SAR\s*450(?:[.,]00)?(?![.,]?\d)/);
     expect(ceilingSection(page).findAll((node) => node.props.role === 'status')
       .some((node) => /Saved|AI goes on/.test(nodeText(node)))).toBe(false);
     expect(page.fake.count('saveSettings')).toBe(1);
@@ -954,7 +954,7 @@ describe('actual AI billing pages and read ownership', () => {
     const draftAdvice = page.hosts('p')
       .filter((node) => node.props['aria-live'] === 'polite')
       .map((node) => nodeText(node).trim());
-    expect(draftAdvice).toEqual(['Enter 0 to SAR 10,000,000, to the halala, or leave it empty.']);
+    expect(draftAdvice).toEqual(['Enter SAR\u00a00 to 10,000,000, to the halala, or leave it empty.']);
     expect(draftAdvice.join(' ')).not.toContain('Until Wassel raises its limit');
     expect(draftAdvice.join(' ')).not.toContain('approved maximum');
     expect(draftAdvice.join(' ')).not.toContain('already used this month');

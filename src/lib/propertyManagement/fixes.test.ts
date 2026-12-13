@@ -72,7 +72,7 @@ describe('property management fixes: words', () => {
     expect(storedText('Repair cancelled: Owner fixed it', true)).toBe('أُلغي طلب الصيانة: Owner fixed it');
     expect(storedText('Checked on site', true)).toBe('Checked on site');
     // The amounts the server gives are shown (R9-U-3); a hidden person is not named in English (R9-U-5).
-    expect(pmError(new Error('bill_over_approved: Bills on this repair would come to 450.00, more than the approved 400.00'), false)).toContain('together 450.00, approved 400.00');
+    expect(pmError(new Error('bill_over_approved: Bills on this repair would come to 450.00, more than the approved 400.00'), false)).toContain('together SAR\u00a0450.00, approved SAR\u00a0400.00');
     expect(pmError(new Error('quote_below_billed: The repair is already billed 70.00; a quote cannot be less'), true)).toContain('70.00');
     expect(pmError(new Error('buyer_phone_on_file: Someone in People has this phone; say whether that is the buyer'), true)).not.toContain('Someone');
   });
@@ -81,7 +81,7 @@ describe('property management fixes: words', () => {
     // One code, several reasons: each reason has its own words.
     expect(pmError(new Error('warranty_fields: Choose who gives the warranty'), true)).toBe('اختر من يعطي الضمان.');
     expect(pmError(new Error('warranty_state: Only a claim the warranty covers is closed this way'), false)).toBe('Only a claim the warranty covers is closed this way.');
-    expect(pmError(new Error('charge_over: The charge is more than the repair was billed (150.00)'), false)).toContain('(billed 150.00 SAR)');
+    expect(pmError(new Error('charge_over: The charge is more than the repair was billed (150.00)'), false)).toContain('(billed SAR\u00a0150.00)');
     // A handoff refusal from the shared groundwork is worded there, not shown raw.
     expect(pmError(new Error('evidence_by_sender: The sender cannot record evidence'), true)).toMatch(/[؀-ۿ]/);
     expect(pmError(new Error('something_else: raw'), false)).toBe('The database refused this change; nothing was saved.');

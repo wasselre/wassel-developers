@@ -26,6 +26,17 @@ describe('financial protection controls', () => {
     expect(JSON.stringify(ui.toJSON())).toContain('billing removal needs follow-up');
     expect(button('Check with platform')).toBeTruthy(); await act(async () => ui.unmount());
   });
+  it('writes the last successful check as every date in the app, in Latin digits in both languages', async () => {
+    for (const ar of [true, false]) {
+      flags.ar = ar;
+      const api = fixture(); api.view.mockResolvedValue({ ...view(), accounts: [{ ...view().accounts[0]!, last_success_at: '2026-12-12T09:05:00Z' }] } as never);
+      await render(api);
+      const text = JSON.stringify(ui.toJSON());
+      expect(text).toContain(ar ? '12 ديسمبر' : '12 December');
+      expect(text).not.toMatch(/[٠-٩]|12\/12/);
+      await act(async () => ui.unmount());
+    }
+  });
   it('shows retry in Arabic after a failed read and reopens the durable financial record', async () => {
     flags.ar = true; const api = fixture(); api.view.mockRejectedValueOnce(new Error('secret provider body'));
     await render(api); expect(JSON.stringify(ui.toJSON())).not.toContain('secret provider body');

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useHas } from '@/lib/access/useAccess';
 import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
 import { spendingProtectionApi, type SpendingProtectionApi, type SpendingProtectionView } from '@/lib/adRoutes/client';
+import { formatFull } from '@/components/ui/standard/dates';
 import { PlatformMark } from '@/components/ui/standard/PlatformMark';
 import { ErrorNotice, useStudio } from '../StudioWorkspace';
 import './campaignsList.css';
@@ -36,7 +37,7 @@ export function SpendingProtection({ platform, api: provided }: { platform: 'goo
     <ul className="app-list">{data?.accounts.map(row => <li key={row.id}>
       <strong>{s.text('حساب الإعلانات', 'Ad account')} <bdi dir="ltr">{row.id}</bdi></strong>{' · '}
       {row.removed ? s.text('أكدت المنصة إزالة الدفع', 'Platform confirmed billing removal') : row.stopped ? s.text('طلب الإيقاف مسجّل؛ إزالة الدفع قيد المتابعة', 'Stop requested; billing removal needs follow-up') : row.healthy ? s.text('الحماية تعمل', 'Protection is healthy') : s.text('الحماية تحتاج متابعة؛ التشغيل الجديد ممنوع', 'Protection needs attention; new activation is blocked')}
-      {row.last_success_at && <p className="app-muted">{s.text('آخر فحص ناجح', 'Last successful check')}: {new Date(row.last_success_at).toLocaleString(s.ar ? 'ar-SA' : 'en-GB')}</p>}
+      {row.last_success_at && <p className="app-muted">{s.text('آخر فحص ناجح', 'Last successful check')}: {formatFull(new Date(row.last_success_at), new Date(), s.ar ? 'ar' : 'en')}</p>}
       {!row.removed && <div className="app-actions">
         <button className="app-btn" disabled={!!busy} onClick={() => void act('check', row.id).catch(() => {})}>{busy === row.id ? s.text('جارٍ التحقق…', 'Checking…') : s.text('تحقق من المنصة', 'Check with platform')}</button>
         {!row.stopped && <button className="app-btn" disabled={!!busy} onClick={() => setPending(row.id)}>{s.text('طلب إيقاف دفع وصل', 'Request a stop to Wassel billing')}</button>}

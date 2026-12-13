@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useHas } from '@/lib/access/useAccess';
 import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
+import { formatFull } from '@/components/ui/standard/dates';
 import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
 import type { AdAccount,LifecycleApi,PlatformBillingView } from '@/lib/adRoutes/client';
 import { adRouteErrorText,type AdRoutePlatform } from '@/lib/adRoutes/errors';
@@ -38,7 +39,7 @@ export function PlatformBilling({platform,accounts,api,onChanged}:{platform:AdRo
       const healthy=!!health?.last_success_at&&!health.last_error&&Date.parse(health.last_success_at)>Date.now()-5*60000;
       return <li key={row.account_id}><strong>{selected?accountLabel(selected,accounts):`${s.text('حساب غير متصل','Disconnected account')} · ${row.account_id}`}</strong>{' · '}
         {row.removal_confirmed_at?s.text('أُزيل الدفع','Billing removed'):row.stopped_at?s.text('طلب الإيقاف مسجّل؛ تابع إزالة الدفع لدى المنصة','Stop requested; follow up billing removal with the platform'):row.payer==='client'?s.text('تدفع الشركة مباشرة','Company pays directly'):s.text('تدفع وصل','Wassel pays')}
-        {row.payer==='wassel'&&!row.removal_confirmed_at&&<p className="app-muted">{healthy?s.text('حماية الإنفاق تعمل','Spending protection is healthy'):s.text('حماية الإنفاق تحتاج متابعة؛ التشغيل الجديد ممنوع','Spending protection needs attention; new activation is blocked')}{health?.last_success_at&&` · ${new Date(health.last_success_at).toLocaleString(s.ar?'ar-SA':'en-GB')}`}</p>}
+        {row.payer==='wassel'&&!row.removal_confirmed_at&&<p className="app-muted">{healthy?s.text('حماية الإنفاق تعمل','Spending protection is healthy'):s.text('حماية الإنفاق تحتاج متابعة؛ التشغيل الجديد ممنوع','Spending protection needs attention; new activation is blocked')}{health?.last_success_at&&` · ${formatFull(new Date(health.last_success_at),new Date(),s.ar?'ar':'en')}`}</p>}
         {!row.stopped_at&&<button className="app-btn" onClick={()=>setPending({action:'stop',id:row.account_id})}>{labels.stop}</button>}
         {row.stopped_at&&!row.removal_confirmed_at&&<button className="app-btn" onClick={()=>setPending({action:'removed',id:row.account_id})}>{labels.removed}</button>}
       </li>;

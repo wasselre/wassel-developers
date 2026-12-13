@@ -6,7 +6,8 @@ The text keeps its letters, "SAR" / «ر.س», and the font draws the symbol in 
 1. Beside an amount the app wrote, where the shared helpers in src/components/ui/standard/format.ts leave a sign people do
    not type: "SAR" with a no-break space after it, and «ر.س» with the invisible Arabic letter mark (U+061C) after it. The
    mark is an Arabic letter to the browser, so it always stays in one piece with the letters; a space before them does
-   not. It is on by itself (feature `liga`).
+   not. Safari takes the mark away before the font's rules run, so there the no-break space before «ر.س» tells it instead,
+   unless an Arabic letter follows. It is on by itself (feature `liga`).
 2. As a unit of the app's own. This is off until a stylesheet asks (src/components/ui/standard/tokens.css): labels and
    column headers draw it for a unit in brackets, «المتأخر (ر.س)» (feature `ss01`), and the class `riyal-unit` for a unit
    standing alone, such as the one inside an amount box (feature `ss02`).
@@ -74,7 +75,8 @@ for weight in ('Medium', 'Bold'):
             chain.rules.append(ChainContextualRule(before, word, after, [[ligature], None, None] if apply else [None] * 3))
         return chain
     joined = [['uni00A0']]
-    beside = rules(([sorted(latin)], sar, [], False), ([], sar, joined, True), ([sorted(arabic)], rs, [], False), ([], rs, [['uni061C']], True))
+    beside = rules(([sorted(latin)], sar, [], False), ([], sar, joined, True), ([sorted(arabic)], rs, [], False), ([], rs, [['uni061C']], True),
+                   (joined, rs, [sorted(arabic)], False), (joined, rs, [], True))
     unit = rules(([sorted(latin)], sar, [], False), ([], sar, [sorted(latin)], False), ([], sar, [], True),
                  ([sorted(arabic)], rs, [], False), ([], rs, [sorted(arabic)], False), ([], rs, [], True))
     # Inside Arabic the opening bracket is drawn by the mirrored glyph, «)».

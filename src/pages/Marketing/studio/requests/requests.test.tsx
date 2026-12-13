@@ -101,7 +101,7 @@ describe('the figures are the filters', () => {
     await page('/m/content');
     const all = rows();
     expect(all.split(',')).toHaveLength(4);
-    for (const [name, want] of [['Needs my action', 2], ['In production', 3], ['Overdue', 2], ['Approved for execution', 1]] as const) {
+    for (const [name, want] of [['Needs my action', 2], ['In production', 3], ['Overdue', 2], ['Approved', 1]] as const) {
       press(name);
       expect(rows().split(',')).toHaveLength(want);
       expect(pressed()).toEqual([name]);
@@ -116,7 +116,7 @@ describe('the figures are the filters', () => {
     expect(pressed()).toEqual(['Needs my action']);
     press('Overdue');
     expect(rows()).toBe('a-mine-late');
-    press('Approved for execution');
+    press('Approved');
     expect(rows()).toBe('d-approved');
     expect(openView({ view: 'all', figure: 'approved' }, 'mine')).toEqual({ view: 'mine', figure: null });
     expect(pressFigure({ view: 'mine', figure: 'overdue' }, 'mine')).toEqual({ view: 'all', figure: 'overdue' });

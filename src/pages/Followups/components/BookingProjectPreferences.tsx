@@ -199,6 +199,11 @@ export default function BookingProjectPreferences({ client, draft, followupId, r
         : unavailable ? L('إحدى الوحدات المختارة لم تعد متاحة. راجع الاختيار.', 'A selected unit is no longer available. Review the selection.')
           : undefined;
 
+  const unitCard = openUnit && <UnitDrawer taskView unit={openUnit} isAr={isAr} project={openUnitProjectView} projectName={openUnitProjectView?.name ?? undefined}
+      onSaveToClient={!readOnly && canSave && openUnit.status?.value === 'available' ? () => void saveInspectedUnit() : undefined}
+      saveOptionState={saving ? 'saving' : openUnitOption?.data.status === 'eliminated' ? 'eliminated' : openUnitOption ? 'saved' : 'idle'}
+      saveOptionMessage={unitSaveMessage || (!readOnly && openUnit.status?.value !== 'available' ? L('الوحدة غير متاحة؛ لا يمكن إضافتها إلى خيارات العميل.', 'Unit is unavailable; it cannot be added to client options.') : undefined)}
+      onClose={() => setOpenUnitId(null)}/>;
   return <FuCard title={title} icon={<Building2 />} label={title} className="fu-booking">
     {!readOnly && showSuggestions && <div className="fu-quote fu-stack" aria-live="polite">
       <h3 className="fu-row"><span className="fu-icon" aria-hidden="true"><ListFilter /></span>{L('أفضل الخيارات حسب تفضيلات العميل', 'Best options for the client’s preferences')}</h3>
@@ -233,16 +238,12 @@ export default function BookingProjectPreferences({ client, draft, followupId, r
     </div>
     {readOnly && unavailable && <p className="fu-hint">{L('إحدى الوحدات المختارة لم تعد متاحة. راجع الاختيار.', 'A selected unit is no longer available. Review the selection.')}</p>}
     {saveMessage && <FuNotice tone={saveFailed ? 'danger' : 'plain'} role={saveFailed ? 'alert' : 'status'}>{saveMessage}</FuNotice>}
-    {browserSeed && <ProjectsUnitsBrowser compactProjectSummary suitableUnitIds={suitableUnitIds} projectPlace={projectPlace} sendFrom={{ clientId: client.id, taskId: followupId, readOnly }} onInspectUnit={unit => setOpenUnitId(unit.id)} onClose={() => setBrowserSeed(null)} pick={readOnly ? undefined : {
+    {browserSeed && <ProjectsUnitsBrowser compactProjectSummary unitCard={unitCard} suitableUnitIds={suitableUnitIds} projectPlace={projectPlace} sendFrom={{ clientId: client.id, taskId: followupId, readOnly }} onInspectUnit={unit => setOpenUnitId(unit.id)} onClose={() => setBrowserSeed(null)} pick={readOnly ? undefined : {
       initialProjectId: browserSeed.projectId, initialUnitIds: browserSeed.unitIds, withUnits: true,
       onPick: ({ projectId: id, unitIds: ids }) => { if (!readOnly) pickProject(id, ids); setBrowserSeed(null); },
     }}/>}
     {/* The project page needs more room than the 440 px standard Overlay (PARITY D2, an orchestrator decision). */}
     {showProject && project && <Modal open onClose={() => setShowProject(false)} title={L('تفاصيل المشروع', 'Project details')} maxWidth="max-w-6xl"><ProjectDetailPage recordId={project.id} modelName="all_projects" onClose={() => setShowProject(false)}/></Modal>}
-    {openUnit && <UnitDrawer taskView unit={openUnit} isAr={isAr} project={openUnitProjectView} projectName={openUnitProjectView?.name ?? undefined}
-      onSaveToClient={!readOnly && canSave && openUnit.status?.value === 'available' ? () => void saveInspectedUnit() : undefined}
-      saveOptionState={saving ? 'saving' : openUnitOption?.data.status === 'eliminated' ? 'eliminated' : openUnitOption ? 'saved' : 'idle'}
-      saveOptionMessage={unitSaveMessage || (!readOnly && openUnit.status?.value !== 'available' ? L('الوحدة غير متاحة؛ لا يمكن إضافتها إلى خيارات العميل.', 'Unit is unavailable; it cannot be added to client options.') : undefined)}
-      onClose={() => setOpenUnitId(null)}/>}
+    {!browserSeed && unitCard}
   </FuCard>;
 }

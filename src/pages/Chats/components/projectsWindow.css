@@ -38,3 +38,7 @@
 .projects-window__switch button:focus-visible { outline: 2px solid var(--standard-copper); outline-offset: -4px; border-radius: var(--standard-radius-chip); }
 /* The app's own heading rule names another font: names read the same on the card and on the pin. */
 .projects-window__surface :is(h2, h3) { font-family: var(--standard-font-family); }
+/* An opened unit takes the whole window; the list under it stays as it was, out of sight and out of the Tab order. */
+.projects-window__unit:empty { display: none; }
+.projects-window__unit { position: absolute; z-index: 5; inset: 0; background: var(--standard-cream); }
+.projects-window__surface:has(> .projects-window__unit:not(:empty)) > :not(.projects-window__unit) { visibility: hidden; }

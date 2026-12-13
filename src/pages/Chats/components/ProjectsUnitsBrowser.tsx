@@ -33,6 +33,7 @@ import SendLocationButton from '@/components/chat/SendLocationButton';
 import Badge from '@/components/ui/Badge';
 import DualRangeSlider from '@/components/ui/DualRangeSlider';
 import PlacesMap, { type PlacePin } from '@/components/map/PlacesMap';
+import { UnitPlaceContext, type UnitPlace } from '@/pages/Projects/components/unitPlace';
 import UnitsInventory from '@/pages/Projects/components/UnitsInventory';
 import type { UnitView } from '@/lib/projects/unitView';
 import PaymentPlansTabPane from '@/pages/Records/components/PaymentPlansTabPane';
@@ -103,6 +104,8 @@ interface Props {
   /** Booking calls keep the summary small and own client-option unit actions. */
   compactProjectSummary?: boolean;
   onInspectUnit?: (unit: UnitView) => void;
+  /** The unit the caller opened: it shows in this window's own place. */
+  unitCard?: ReactNode;
   /** A follow-up: the project's units that suit the client, best first; null when the client gave nothing to match on. */
   suitableUnitIds?: (projectId: string) => string[] | null;
   /** A follow-up: where the project sits against the area the client asked for; null when they asked for none. */
@@ -128,7 +131,7 @@ const PAGE = 60;
 /** They land a moment after the first paint (lazyModels.PAINT_DEFERRED_MODEL_NAMES). */
 const CLIENT_OPTIONS_MODELS = ['client_property_options'];
 
-export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: chatWidProp, deviceId, chatLine, onClose, pick, compactProjectSummary = false, onInspectUnit, suitableUnitIds, projectPlace, sendFrom }: Props) {
+export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: chatWidProp, deviceId, chatLine, onClose, pick, compactProjectSummary = false, onInspectUnit, unitCard, suitableUnitIds, projectPlace, sendFrom }: Props) {
   // Pick mode runs with no client and no chat, which hides every send/save action.
   const clientId = pick ? null : clientIdProp;
   const chatWid = pick ? null : chatWidProp;
@@ -398,6 +401,12 @@ export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: 
   // opens from it (the send window, a unit's details) is drawn outside this element and keeps its own.
   const surfaceRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
+  const [unitPlace, setUnitPlace] = useState<HTMLElement | null>(null);
+  // «Choose this unit» on the card ticks it in the list underneath, which keeps the choice.
+  const [tick, setTick] = useState<{ id: string; chosen: boolean; nonce: number } | null>(null);
+  const choosing = !!pick?.withUnits;
+  const unitPlaceValue = useMemo<UnitPlace | null>(() => unitPlace && { element: unitPlace, close: onClose,
+    choice: choosing ? { ids: pickedUnitIds, set: (id, chosen) => setTick((last) => ({ id, chosen, nonce: (last?.nonce ?? 0) + 1 })) } : null }, [unitPlace, onClose, choosing, pickedUnitIds]);
   useEffect(() => {
     const surface = surfaceRef.current;
     if (!surface) return;
@@ -405,7 +414,7 @@ export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: 
     surface.focus({ preventScroll: true });
     const onTab = (e: KeyboardEvent) => {
       if (e.key !== 'Tab' || e.defaultPrevented) return;
-      const stops = [...surface.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex]')].filter((el) => el.tabIndex >= 0 && !el.matches(':disabled') && el.getClientRects().length > 0);
+      const stops = [...surface.querySelectorAll<HTMLElement>('a[href], button, summary, input, select, textarea, [tabindex]')].filter((el) => el.tabIndex >= 0 && !el.matches(':disabled') && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden');
       const first = stops[0], last = stops[stops.length - 1], active = document.activeElement;
       if (!first || !last) return;
       if (e.shiftKey && (active === first || active === surface)) { e.preventDefault(); last.focus(); }
@@ -589,6 +598,7 @@ export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: 
 
       {/* Full-screen on a phone, the centred window from md up. */}
       <div ref={surfaceRef} tabIndex={-1} className="projects-window__surface">
+        <UnitPlaceContext.Provider value={unitPlaceValue}>
         {/* Header */}
         <div className="flex shrink-0 flex-wrap items-center gap-2.5 bg-white px-3 py-2.5 md:gap-4">
           {openView ? (
@@ -659,7 +669,7 @@ export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: 
               clientId={clientRec ? clientId ?? null : null}
               onSend={() => setSendTarget({ id: openView.id, name: openView.name ?? '' })}
               onAdd={() => void addToOptions(openView)}
-              pickUnits={pick?.withUnits ? { initial: unitsSeedFor(openView.id), onChange: setPickedUnitIds, choose: narrow ? choose : undefined } : null}
+              pickUnits={pick?.withUnits ? { initial: unitsSeedFor(openView.id), tick, onChange: setPickedUnitIds, choose: narrow ? choose : undefined } : null}
               compact={compactProjectSummary}
               summary={compactProjectSummary ? <ProjectCard v={openView} isAr={isAr} variant="open" facts={factsOf(openView)} place={projectPlace?.(openView.id) ?? null} send={sendFrom ? sendOf(openView) : undefined} /> : null}
               onInspectUnit={onInspectUnit}
@@ -755,6 +765,9 @@ export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: 
             </button>
           </div>
         )}
+        {unitCard}
+        </UnitPlaceContext.Provider>
+        <div ref={setUnitPlace} className="projects-window__unit" />
       </div>
 
       {/* "WhatsApp this project" — the SAME flow the Project Finder and the
@@ -951,7 +964,7 @@ function ProjectDetail({
   onSend: () => void;
   onAdd: () => void;
   /** Pick mode: the unit checkboxes are the unit choice. */
-  pickUnits?: { initial: string[]; onChange: (ids: string[]) => void; choose?: () => void } | null;
+  pickUnits?: { initial: string[]; tick: { id: string; chosen: boolean; nonce: number } | null; onChange: (ids: string[]) => void; choose?: () => void } | null;
   compact?: boolean;
   /** A follow-up: the project's card, above its units. */
   summary?: ReactNode;
@@ -1137,6 +1150,7 @@ function ProjectDetail({
           chatPdf={chatPdf}
           clientId={clientId}
           initialSelectedIds={pickUnits?.initial}
+          tick={pickUnits?.tick}
           onSelectionChange={pickUnits?.onChange}
           suitableIds={suitableIds}
           windowed

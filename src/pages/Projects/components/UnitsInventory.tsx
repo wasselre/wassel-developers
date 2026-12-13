@@ -63,6 +63,8 @@ interface UnitsInventoryProps {
    * and reported on every change. Absent → selection is only for Compare.
    */
   initialSelectedIds?: string[];
+  /** A choice made outside the list, on the unit's card. A new nonce asks again. */
+  tick?: { id: string; chosen: boolean; nonce: number } | null;
   onSelectionChange?: (ids: string[]) => void;
   /** A host may open the shared unit drawer with its own client-option context. */
   onOpenUnit?: (unit: UnitView) => void;
@@ -89,7 +91,7 @@ export default function UnitsInventory(props: UnitsInventoryProps) {
   const actor = useAppStore((state) => `${state.currentUserId}:${state.authUid ?? ''}`);
   return <UnitsForScope key={`${actor}:${props.projectId ?? props.project?.id ?? 'all'}:${props.clientId ?? 'none'}`} {...props} />;
 }
-function UnitsForScope({ projectId, projectName, isAr, project, chatPdf, clientId, initialSelectedIds, onSelectionChange, initialStatus = '', initialUnitId, onOpenUnit, suitableIds, windowed = false, selectionChoose }: UnitsInventoryProps) {
+function UnitsForScope({ projectId, projectName, isAr, project, chatPdf, clientId, initialSelectedIds, tick, onSelectionChange, initialStatus = '', initialUnitId, onOpenUnit, suitableIds, windowed = false, selectionChoose }: UnitsInventoryProps) {
   const listRoot = useRef<HTMLDivElement>(null), route = useLocation(), navigate = useNavigate();
   const editorParams = new URLSearchParams(route.search), editorScope = `${projectId ?? project?.id ?? 'all'}:${clientId ?? 'none'}`;
   const editorHere = editorParams.get('inventory-editor-owner') === editorScope;
@@ -139,6 +141,12 @@ function UnitsForScope({ projectId, projectName, isAr, project, chatPdf, clientI
   const setSortKey = (value: UnitSortKey) => { listState.setExtra('order', value); listState.setSort(undefined); };
   const tableSort = listState.sort && ['price', 'area'].includes(listState.sort.key) ? listState.sort : undefined;
   const [selected, setSelected] = useState<Set<string>>(() => new Set(initialSelectedIds ?? []));
+  const ticked = useRef(tick?.nonce ?? 0);
+  useEffect(() => {
+    if (!tick || tick.nonce === ticked.current) return;
+    ticked.current = tick.nonce;
+    setSelected((before) => { const next = new Set(before); if (tick.chosen) next.add(tick.id); else next.delete(tick.id); return next; });
+  }, [tick]);
   useEffect(() => {
     onSelectionChange?.([...selected]);
     // Report the SELECTION only; a new callback identity each render must not re-fire it.

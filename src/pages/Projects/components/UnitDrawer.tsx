@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react';
-import { ExternalLink, FileText, Loader2, Check, Download, ListPlus } from 'lucide-react';
+import { useContext, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { ArrowLeft, ArrowRight, ChevronDown, ExternalLink, FileText, Loader2, Check, Download, ListPlus, X } from 'lucide-react';
 import { Overlay } from '@/components/ui/standard/Overlay';
+import { Button as StandardButton, IconButton } from '@/components/ui/standard/Button';
 import { StatusChip } from '@/components/ui/standard/Chips';
 import { money, number } from '@/components/ui/standard/format';
 import { InventoryLegacyButton as Button } from '@/pages/ProjectsInventory/InventoryControls';
@@ -18,6 +20,9 @@ import { downloadPdf, type ChatPdfContext } from '@/lib/projects/sendPdfToChat';
 import SendUnitsPdfModal from '@/pages/Chats/components/SendUnitsPdfModal';
 import { resolveProjectLocationLink, buildLocationMessage } from '@/lib/projects/projectLocationLink';
 import SendLocationButton from '@/components/chat/SendLocationButton';
+
+import { UnitPlaceContext } from './unitPlace';
+import './unitCard.css';
 
 interface UnitDrawerProps {
   unit: UnitView | null;
@@ -62,6 +67,7 @@ export default function UnitDrawer(props: UnitDrawerProps) {
   return props.unit ? <UnitDrawerForScope key={`${actor}:${props.unit.id}`} {...props} /> : null;
 }
 function UnitDrawerForScope({ unit, projectName, isAr, project, chatPdf, onSaveToClient, saveOptionState, saveOptionMessage, taskView = false, onEdit, onCommercialEdit, onClose }: UnitDrawerProps) {
+  const place = useContext(UnitPlaceContext);
   const addToast = useAppStore((s) => s.addToast);
   const models = useAppStore((s) => s.models);
   const records = useAppStore((s) => s.records);
@@ -152,41 +158,57 @@ function UnitDrawerForScope({ unit, projectName, isAr, project, chatPdf, onSaveT
   const locationMessage = locationLink
     ? buildLocationMessage(project?.name ?? projectName ?? null, locationLink, isAr, unit.code)
     : '';
-  const plan = (planUrl || taskView) && (
-    <section>
-      <h3 className="text-xs font-bold uppercase tracking-wide text-copper mb-1">{isAr ? 'المخطط' : 'Plan'}</h3>
-      {planUrl ? <a href={planUrl} target="_blank" rel="noreferrer">
-        <img src={planUrl} alt={isAr ? 'مخطط الوحدة' : 'Unit plan'} className="w-full rounded-lg border border-sand/50" loading="lazy" />
-      </a> : <p className="text-sm text-charcoal/50">{isAr ? 'لا يوجد مخطط متاح لهذه الوحدة.' : 'No plan is available for this unit.'}</p>}
-    </section>
-  );
+  const L = (ar: string, en: string) => (isAr ? ar : en);
+  const title = unit.unitNumber ?? unit.code ?? L('تفاصيل الوحدة', 'Unit details');
+  const shownTitle = unit.unitNumber ? L(`وحدة ${unit.unitNumber}`, `Unit ${unit.unitNumber}`) : title;
+  const fact = (label: string, value: React.ReactNode) => <div><dt>{label}</dt><dd>{value}</dd></div>;
 
-  return (
-    <Overlay open title={unit.unitNumber ?? unit.code ?? (isAr ? 'تفاصيل الوحدة' : 'Unit details')} onClose={onClose} phonePresentation="sheet"
-      secondary={{ label: isAr ? 'إغلاق' : 'Close', onClick: onClose }}>
-      <div className="inventory-commercial inventory-unit-details">
-        {/* Header */}
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            {unit.developerCode && (
-              <div className="text-xs text-charcoal/40">{isAr ? 'رمز المطور' : 'Dev. code'}: {unit.developerCode}{calc('code_generated')}</div>
-            )}
-            {unit.code && (unit.unitNumber != null || unit.developerCode) && (
-              <div className="text-xs text-charcoal/40">{isAr ? 'الكود الداخلي' : 'Internal code'}: {unit.code}</div>
-            )}
-            <div className="text-sm text-charcoal/50">{projectName ?? ''}</div>
-            <div className="mt-1 flex gap-1.5">
-              {unit.type && <StatusChip tone="sand">{lab(unit.type)}</StatusChip>}
-            </div>
-          </div>
-          <div className="flex items-center gap-1">
-            {onEdit && !taskView && (
-              <Button variant="secondary" className="text-sm min-h-11 whitespace-nowrap" onClick={onEdit}>{isAr ? 'تعديل الوحدة' : 'Edit unit'}</Button>
-            )}
-          </div>
-        </div>
+  // Only what has a value: no line and no group of dashes.
+  const size = (value: number | null) => (value !== null ? `${number(value)} ${L('م²', 'm²')}` : null);
+  const groups: Array<{ title: string; rows: Array<[string, React.ReactNode]>; link?: string | null }> = [
+    { title: L('الأسعار والرموز', 'Prices and codes'), rows: [
+      [L('السعر شامل الضريبة', 'Price with tax'), typeof unit.raw.data.price_with_tax === 'number' ? `${SAR(unit.raw.data.price_with_tax, isAr)}${calc('price_with_tax_calculated')}` : null],
+      [L('رمز المطور', 'Developer’s code'), unit.developerCode && `${unit.developerCode}${calc('code_generated')}`],
+      [L('الكود الداخلي', 'Internal code'), unit.code],
+    ] },
+    { title: L('التصميم', 'Layout'), rows: [
+      [L('تفصيل دورات المياه', 'Bathroom breakdown'), washrooms],
+      [L('المصعد', 'Elevator'), unit.elevator && lab(unit.elevator)],
+      [L('المساحة الخاصة', 'Private area'), size(unit.privateArea)],
+      [L('إجمالي المساحة', 'Total area'), size(unit.totalArea)],
+      [L('مساحة الصك', 'Deed area'), size(unit.deedArea)],
+    ] },
+    { title: L('الموقع', 'Location'), link: unit.locationLink, rows: [
+      [L('البلك', 'Block'), unit.block],
+      [L('عرض الشارع', 'Street width'), unit.streetWidth],
+    ] },
+  ];
+  const filled = groups.map((group) => ({ ...group, rows: group.rows.filter(([, value]) => value !== null && value !== undefined && value !== '') })).filter((group) => group.rows.length > 0 || group.link);
+  const hasMore = filled.length > 0 || unit.components.length > 0 || Boolean(unit.notes) || (!taskView && Boolean(unit.unitBrochure || unit.projectBrochure));
 
-        <div className="p-4 space-y-5 flex-1">
+  const body = (
+    <div className="inventory-commercial inventory-unit-details unit-card">
+      <div className={`unit-card__top${planUrl ? '' : ' unit-card__top--plain'}`}>
+        {planUrl && <a className="unit-card__plan" href={planUrl} target="_blank" rel="noreferrer">
+          <img src={planUrl} alt={L('مخطط الوحدة', 'Unit plan')} loading="lazy" />
+        </a>}
+        <div className="unit-card__main">
+          {!place && projectName && <p className="unit-card__project">{projectName}</p>}
+          <div className="unit-card__chips">
+            <StatusChip tone={unit.status?.value === 'sold' ? 'quiet' : 'sand'}>{unit.status ? (isAr ? unit.status.label_ar : unit.status.label_en) : DASH}</StatusChip>
+            {unit.type && <StatusChip tone="quiet">{lab(unit.type)}</StatusChip>}
+          </div>
+          <p className="unit-card__price">{unit.totalPrice !== null ? <><bdi>{SAR(unit.totalPrice, isAr)}</bdi>{calc('total_price_calculated')}</> : L('لم يُحدد السعر', 'No price yet')}</p>
+          <dl className="unit-card__facts">
+            {fact(L('المساحة', 'Area'), unit.area !== null ? <bdi>{`${number(unit.area)} ${L('م²', 'm²')}`}</bdi> : DASH)}
+            {fact(L('الغرف', 'Bedrooms'), unit.bedrooms ?? DASH)}
+            {fact(L('دورات المياه', 'Bathrooms'), unit.bathrooms ?? DASH)}
+            {unit.floor && fact(L('الطابق', 'Floor'), lab(unit.floor))}
+            {unit.building && fact(L('المبنى', 'Building'), unit.building)}
+            {fact(L('سعر المتر', 'Price / m²'), unit.pricePerM2 !== null ? <bdi>{SAR(unit.pricePerM2, isAr)}</bdi> : DASH)}
+          </dl>
+          {!planUrl && <p className="unit-card__no-plan">{L('لا يوجد مخطط لهذه الوحدة بعد.', 'No floor plan yet for this unit.')}</p>}
+          <div className="unit-card__actions">
           {/* Unit PDF — send this unit's one-pager to the client (in a chat) or
               download it. Needs the resolved project for the branded header. */}
           {!taskView && (project || chatPdf) && (
@@ -217,7 +239,6 @@ function UnitDrawerForScope({ unit, projectName, isAr, project, chatPdf, onSaveT
               )}
             </div>
           )}
-
           {/* Save this unit (and its parent project) to the client's options —
               only when a client is in context (finder / chat / options tab). */}
           {onSaveToClient && saveOptionState && (
@@ -240,23 +261,10 @@ function UnitDrawerForScope({ unit, projectName, isAr, project, chatPdf, onSaveT
           )}
 
           {saveOptionMessage && <p role="status" className="text-xs text-charcoal/70">{saveOptionMessage}</p>}
-
-          {/* Status — editable in place (one click to mark sold/reserved). */}
-          <section>
-            <h3 className="text-xs font-bold uppercase tracking-wide text-copper mb-1.5">{isAr ? 'حالة الوحدة' : 'Unit status'}</h3>
-            <StatusChip tone={unit.status?.value === "sold" ? "quiet" : "sand"}>{unit.status ? (isAr ? unit.status.label_ar : unit.status.label_en) : DASH}</StatusChip>
-            {!taskView && <CommercialPanel unit={unit.raw} isAr={isAr} onRequestEditor={onCommercialEdit} />}
-          </section>
-
-          {taskView && plan}
-
-          {/* Price */}
-          <section>
-            <h3 className="text-xs font-bold uppercase tracking-wide text-copper mb-1">{isAr ? 'السعر' : 'Price'}</h3>
-            <Row label={isAr ? 'السعر الإجمالي' : 'Total price'} value={unit.totalPrice !== null ? `${SAR(unit.totalPrice, isAr)}${calc('total_price_calculated')}` : DASH} />
-            {typeof unit.raw.data.price_with_tax === 'number' && <Row label={isAr ? 'السعر شامل الضريبة' : 'Price with tax'} value={`${SAR(unit.raw.data.price_with_tax, isAr)}${calc('price_with_tax_calculated')}`} />}
-            <Row label={isAr ? 'سعر المتر' : 'Price / m²'} value={unit.pricePerM2 !== null ? SAR(unit.pricePerM2, isAr) : DASH} />
-          </section>
+            {onEdit && !taskView && <Button variant="secondary" className="text-sm min-h-11 whitespace-nowrap" onClick={onEdit}>{L('تعديل الوحدة', 'Edit unit')}</Button>}
+          </div>
+        </div>
+      </div>
 
           {/* Payment plans — grouped by structure via the shared resolver
             * (`resolveUnitPaymentPlans`, also used by the Payment Plans tab and
@@ -279,8 +287,8 @@ function UnitDrawerForScope({ unit, projectName, isAr, project, chatPdf, onSaveT
             const priceLine = (min: number, max: number, fmt: (n: number, a: boolean) => string) =>
               min <= 0 && max <= 0 ? DASH : min === max ? fmt(min, isAr) : `${fmt(min, isAr)} — ${fmt(max, isAr)}`;
             return (
-              <section>
-                <h3 className="text-xs font-bold uppercase tracking-wide text-copper mb-1.5">
+              <section className="unit-card__plans">
+                <h3>
                   {isAr ? 'خطط السداد' : 'Payment Plans'}
                 </h3>
                 <div className="space-y-1.5">
@@ -289,7 +297,7 @@ function UnitDrawerForScope({ unit, projectName, isAr, project, chatPdf, onSaveT
                     return (
                       <div key={p.key} className="rounded-lg border border-sand/40 bg-cream/20 px-2.5 py-1.5">
                         <div className="text-[13px] font-medium text-charcoal">{p.name || label}</div>
-                        {p.name && <div className="text-xs text-charcoal/70">{label}</div>}
+                        {p.name && <div className="text-[13px] text-charcoal/70">{label}</div>}
                         {p.schedule && (
                           <div className="text-[11px] text-charcoal/55 mt-0.5 leading-relaxed">{p.schedule}</div>
                         )}
@@ -300,7 +308,7 @@ function UnitDrawerForScope({ unit, projectName, isAr, project, chatPdf, onSaveT
                           <div className="text-xs text-charcoal/70 mt-0.5">{priceLine(p.minAed, p.maxAed, AED)}</div>
                         )}
                         {p.minSar > 0 && (
-                          <div className="text-[11px] text-charcoal/45">{priceLine(p.minSar, p.maxSar, SAR)}</div>
+                          <div className="text-[13px] text-charcoal/70">{priceLine(p.minSar, p.maxSar, SAR)}</div>
                         )}
                       </div>
                     );
@@ -309,33 +317,22 @@ function UnitDrawerForScope({ unit, projectName, isAr, project, chatPdf, onSaveT
               </section>
             );
           })()}
+      {!taskView && <CommercialPanel unit={unit.raw} isAr={isAr} onRequestEditor={onCommercialEdit} />}
 
-          {/* Layout */}
-          <section>
-            <h3 className="text-xs font-bold uppercase tracking-wide text-copper mb-1">{isAr ? 'التصميم' : 'Layout'}</h3>
-            <Row label={isAr ? 'غرف النوم' : 'Bedrooms'} value={unit.bedrooms ?? DASH} />
-            <Row label={isAr ? 'دورات المياه' : 'Bathrooms'} value={unit.bathrooms ?? DASH} />
-            {washrooms && <Row label={isAr ? 'تفصيل دورات المياه' : 'Bathroom breakdown'} value={washrooms} />}
-            <Row label={isAr ? 'الطابق' : 'Floor'} value={lab(unit.floor)} />
-            <Row label={isAr ? 'المصعد' : 'Elevator'} value={lab(unit.elevator)} />
-          </section>
-
-          {/* Areas */}
-          <section>
-            <h3 className="text-xs font-bold uppercase tracking-wide text-copper mb-1">{isAr ? 'المساحات' : 'Areas'}</h3>
-            <Row label={isAr ? 'مساحة الوحدة' : 'Unit area'} value={unit.area !== null ? `${unit.area} m²` : DASH} />
-            <Row label={isAr ? 'المساحة الخاصة' : 'Private area'} value={unit.privateArea !== null ? `${unit.privateArea} m²` : DASH} />
-            <Row label={isAr ? 'إجمالي المساحة' : 'Total area'} value={unit.totalArea !== null ? `${unit.totalArea} m²` : DASH} />
-            <Row label={isAr ? 'مساحة الصك' : 'Deed area'} value={unit.deedArea !== null ? `${unit.deedArea} m²` : DASH} />
-          </section>
-
-          {/* Plan image */}
-          {!taskView && plan}
-
+      {hasMore && <details className="unit-card__more">
+        <summary>{L('المزيد من التفاصيل', 'More details')}<ChevronDown aria-hidden="true" /></summary>
+        <div className="unit-card__details">
+          {filled.map((group) => <section key={group.title}>
+            <h3>{group.title}</h3>
+            {group.rows.map(([label, value]) => <Row key={label} label={label} value={value} />)}
+            {group.link && <a href={group.link} target="_blank" rel="noreferrer" className="text-copper standard-link text-sm inline-flex items-center gap-1 mt-1">
+              <ExternalLink size={13} /> {L('فتح الموقع', 'Open location')}
+            </a>}
+          </section>)}
           {/* Components */}
           {unit.components.length > 0 && (
             <section>
-              <h3 className="text-xs font-bold uppercase tracking-wide text-copper mb-1">{isAr ? 'المكونات' : 'Components'}</h3>
+              <h3>{isAr ? 'المكونات' : 'Components'}</h3>
               <div className="flex flex-wrap gap-1">
                 {unit.components.map((c) => (
                   <span key={c.value} className="text-[11px] px-1.5 py-0.5 rounded-sm bg-cream text-charcoal/70 border border-sand/50">{lab(c)}</span>
@@ -343,24 +340,10 @@ function UnitDrawerForScope({ unit, projectName, isAr, project, chatPdf, onSaveT
               </div>
             </section>
           )}
-
-          {/* Location / building */}
-          <section>
-            <h3 className="text-xs font-bold uppercase tracking-wide text-copper mb-1">{isAr ? 'الموقع والمبنى' : 'Location & Building'}</h3>
-            <Row label={isAr ? 'رقم العمارة' : 'Building'} value={unit.building ?? DASH} />
-            <Row label={isAr ? 'البلك' : 'Block'} value={unit.block ?? DASH} />
-            <Row label={isAr ? 'عرض الشارع' : 'Street width'} value={unit.streetWidth ?? DASH} />
-            {unit.locationLink && (
-              <a href={unit.locationLink} target="_blank" rel="noreferrer" className="text-copper standard-link text-sm inline-flex items-center gap-1 mt-1">
-                <ExternalLink size={13} /> {isAr ? 'فتح الموقع' : 'Open location'}
-              </a>
-            )}
-          </section>
-
           {/* Documents */}
           {!taskView && (unit.unitBrochure || unit.projectBrochure) && (
             <section>
-              <h3 className="text-xs font-bold uppercase tracking-wide text-copper mb-1">{isAr ? 'المستندات' : 'Documents'}</h3>
+              <h3>{isAr ? 'المستندات' : 'Documents'}</h3>
               <div className="space-y-1">
                 {unit.unitBrochure && (
                   <a href={unit.unitBrochure} target="_blank" rel="noreferrer" className="text-copper standard-link text-sm inline-flex items-center gap-1">
@@ -375,17 +358,18 @@ function UnitDrawerForScope({ unit, projectName, isAr, project, chatPdf, onSaveT
               </div>
             </section>
           )}
-
           {/* Notes */}
           {unit.notes && (
             <section>
-              <h3 className="text-xs font-bold uppercase tracking-wide text-copper mb-1">{isAr ? 'ملاحظات' : 'Notes'}</h3>
+              <h3>{isAr ? 'ملاحظات' : 'Notes'}</h3>
               <p className="text-sm text-charcoal/80 whitespace-pre-wrap">{unit.notes}</p>
             </section>
           )}
         </div>
-      </div>
-
+      </details>}
+    </div>
+  );
+  const pdfWindow = (<>
       {/* Send/Download this unit's PDF (chat context). */}
       {!taskView && pdfOpen && chatPdf && project && (
         <SendUnitsPdfModal
@@ -405,6 +389,61 @@ function UnitDrawerForScope({ unit, projectName, isAr, project, chatPdf, onSaveT
           trackedLink={unit.projectId ? { projectId: unit.projectId, unitId: unit.id } : null}
         />
       )}
+  </>);
+
+  // Inside a window that gave its place: the unit replaces what the window shows, with Back to the list.
+  if (place) return createPortal(
+    <UnitPage title={shownTitle} project={projectName ?? ''} isAr={isAr} onBack={onClose} onCloseWindow={place.close}
+      foot={place.choice && <UnitChoice chosen={place.choice.ids.includes(unit.id)} isAr={isAr} onChange={(chosen) => { place.choice?.set(unit.id, chosen); onClose(); }} />}>{body}{pdfWindow}</UnitPage>, place.element);
+  return (
+    <Overlay open title={shownTitle} onClose={onClose} size="wide" phonePresentation="full-screen"
+      secondary={{ label: L('إغلاق', 'Close'), onClick: onClose }}>
+      {body}
+      {pdfWindow}
     </Overlay>
+  );
+}
+
+/** Choosing from the card itself: it ticks the unit in the list and goes back there. */
+function UnitChoice({ chosen, isAr, onChange }: { chosen: boolean; isAr: boolean; onChange: (chosen: boolean) => void }) {
+  return chosen
+    ? <><StatusChip tone="success">{isAr ? 'وحدة مختارة' : 'Chosen'}</StatusChip><StandardButton tone="secondary" onClick={() => onChange(false)}>{isAr ? 'إزالة من الاختيار' : 'Remove from the choice'}</StandardButton></>
+    : <StandardButton icon={<Check aria-hidden="true" />} onClick={() => onChange(true)}>{isAr ? 'اختيار هذه الوحدة' : 'Choose this unit'}</StandardButton>;
+}
+
+/** The unit in the window's own place. Focus starts on Back, and Escape goes back to the list, not out of the window. */
+function UnitPage({ title, project, isAr, onBack, onCloseWindow, foot, children }: { title: string; project: string; isAr: boolean; onBack: () => void; onCloseWindow: () => void; foot: React.ReactNode; children: React.ReactNode }) {
+  const page = useRef<HTMLElement>(null), back = useRef(onBack);
+  const opener = useRef<HTMLElement | null>(null);
+  back.current = onBack;
+  useEffect(() => {
+    opener.current ??= document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    page.current?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true });
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      // A window opened from the unit (sending its PDF) keeps its own Escape.
+      const top = document.activeElement?.closest('[role="dialog"], [role="alertdialog"]');
+      if (top && !top.contains(page.current)) return;
+      event.preventDefault(); event.stopImmediatePropagation();
+      back.current();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      // The list is in sight again only after this page is gone from the window.
+      requestAnimationFrame(() => requestAnimationFrame(() => { if (!page.current && opener.current?.isConnected) opener.current.focus({ preventScroll: true }); }));
+    };
+  }, []);
+  const BackIcon = isAr ? ArrowRight : ArrowLeft;
+  return (
+    <section ref={page} className="unit-page" aria-label={title}>
+      <header className="unit-page__head">
+        <IconButton label={isAr ? 'رجوع إلى قائمة الوحدات' : 'Back to the units list'} icon={<BackIcon aria-hidden="true" />} onClick={onBack} />
+        <div><h2>{title}</h2>{project && <p>{project}</p>}</div>
+        <IconButton className="unit-page__close" label={isAr ? 'إغلاق' : 'Close'} icon={<X aria-hidden="true" />} onClick={onCloseWindow} />
+      </header>
+      <div className="unit-page__body">{children}</div>
+      {foot && <footer className="unit-page__foot">{foot}</footer>}
+    </section>
   );
 }

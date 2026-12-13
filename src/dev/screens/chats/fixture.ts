@@ -46,6 +46,7 @@ export function buildChatsFixture({ status = 'ready', now = new Date(), origin =
   row('all_projects', 102, { project_name: 'سكن الملقا 2 (تجريبي)', name_en: 'Malqa Living 2 (sample)' });
   row('our_projects', 111, { project_name: 'واحة النرجس (تجريبي)', project: id(101) });
   row('our_projects', 112, { project_name: 'سكن الملقا 2 (تجريبي)', project: id(102) });
+  for (const n of [1, 2]) row('units', 130 + n, { project_id: id(102), unit_number: `A-${n}`, unit_code: `U-013${n}`, unit_type: 'شقة', unit_status: n === 1 ? 'available' : 'sold', bedrooms: 2 + n, bathrooms: 2, unit_area: 120 + n * 10, total_price: 900_000 + n * 50_000 });
 
   const clients = [
     { n: 201, name: 'سارة القحطاني (تجريبي)', phone: '+966500000001', stage: 'تواصل واتساب', status: 'مهتم' },

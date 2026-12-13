@@ -52,6 +52,7 @@ function access(status: FollowupsStatus, level: FollowupsAccess): MyAccess {
 
 /** A drawn building, served by the development server only. */
 const PHOTO = typeof window === 'undefined' ? null : new URL('/src/dev/sample-building.svg', window.location.origin).href;
+const PLAN = typeof window === 'undefined' ? null : new URL('/src/dev/sample-plan.svg', window.location.origin).href;
 /** Made-up places for ?projects=many: names that overlap on the map, as a real district's do, and one by each edge. */
 const MANY: Array<[string, number, number]> = [['واحة الربيع', 24.8120, 46.6460], ['واحة الربيع 2', 24.8126, 46.6500], ['بيوت الندى', 24.8112, 46.6535], ['دار الياسمين - المرحلة الثانية', 24.7230, 46.7020],
   ['مساكن الشرق', 24.8240, 46.8420], ['حي الغرب', 24.6420, 46.5560], ['تلال الجنوب', 24.5760, 46.7080], ['قمة الشمال', 24.8930, 46.6050]];
@@ -97,7 +98,8 @@ export function buildFollowupsFixture({ status = 'ready', access: level = 'edit'
     for (const [i, [project_name, latitude, longitude]] of [...MANY, ...(wide ? FAR : [])].entries()) {
       row('all_projects', 120 + i, { project_name: `${project_name} · نموذج`, latitude, longitude, main_image: i === 1 ? null : PHOTO, location: { city: id(601), district: id(602) }, unit_types: ['apartment'], construction_status: i % 2 ? 'structure' : 'ready',
         handover_date: i === 3 ? '2027-09-30' : null, inventory_counts: { total: 40 + i, open: 12 + i, sold: 20, reserved: 8, price_range: i === 6 ? null : i === 7 ? { min: 12_450_000, max: 118_900_000 } : { min: 870_000 + i * 10_000, max: 1_890_000 }, area_range: { min: 114, max: 186 } } });
-      for (const n of [0, 1]) row('units', 800 + i * 2 + n, { project_id: id(120 + i), unit_number: String(101 + n), unit_code: `U-0${800 + i * 2 + n}`, unit_type: 'شقة', unit_status: 'available', bedrooms: 3 + n, bathrooms: 3, unit_area: 150 + n * 20, total_price: i === 6 ? null : i === 2 ? 1_900_000 : 1_150_000 + n * 90_000 });
+      for (const n of [0, 1]) row('units', 800 + i * 2 + n, { project_id: id(120 + i), unit_number: String(101 + n), unit_code: `U-0${800 + i * 2 + n}`, unit_type: 'شقة', unit_status: 'available', bedrooms: 3 + n, bathrooms: 3, unit_area: 150 + n * 20, total_price: i === 6 ? null : i === 2 ? 1_900_000 : 1_150_000 + n * 90_000,
+        unit_plan: n === 0 ? PLAN : null, notes: n === 0 ? 'ملاحظة تجريبية على الوحدة.' : null, payment_plans: n === 0 ? [{ plan: 'خطة تجريبية', down: 20, before_handover: 30, on_handover: 50, after_handover: 0 }, { plan: 'كاش', down: 100, before_handover: 0, on_handover: 0, after_handover: 0 }] : [] });
     }
   }
   row('our_projects', 111, { project: id(101) });

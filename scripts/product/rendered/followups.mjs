@@ -287,6 +287,14 @@ async function checkProjectOrder(page, origin, width, lang) {
   const under = (await plans.evaluate((node) => node.getBoundingClientRect().top)) - (await sheet.locator('[data-row-key]').evaluateAll((list) => Math.max(...list.map((row) => row.getBoundingClientRect().bottom))));
   if (!(under > 0)) throw new Error(`${label}: the payment plans are not after the units (${under})`);
   if (await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1)) throw new Error(`${label}: the page scrolls sideways`);
+  // A unit replaces the window's content: one window, Escape goes back to the same list.
+  await sheet.locator('[data-row-key]').filter({ hasText: 'N-101' }).first().click();
+  await sheet.locator('.unit-page .unit-card').waitFor();
+  if (await page.getByRole('dialog').count() !== 1) throw new Error(`${label}: the unit opens a window on the window`);
+  if (!await page.evaluate(() => document.querySelector('.unit-page').contains(document.activeElement))) throw new Error(`${label}: focus is not in the opened unit`);
+  await page.keyboard.press('Escape');
+  await sheet.locator('.unit-page').waitFor({ state: 'detached' });
+  if (!await sheet.locator('[data-row-key]').first().isVisible()) throw new Error(`${label}: Escape from a unit does not go back to the list`);
   const ticks = sheet.getByRole('checkbox', { name: /N-(102|090)/ });
   if (await ticks.count() !== 2) throw new Error(`${label}: ${await ticks.count()} of 2 units can be ticked`);
   for (const i of [0, 1]) await ticks.nth(i).click();

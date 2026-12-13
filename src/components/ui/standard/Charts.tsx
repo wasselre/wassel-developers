@@ -15,7 +15,7 @@ import './Charts.css';
  * Every chart is a <figure> named by `label`. The drawing is hidden from screen readers and the same numbers are given
  * as a table they read (A2), so nothing is only in a colour or a hover. Columns and lines also show one period's
  * values in a line above the drawing (the latest by default); a tap, a hover or the arrow keys pick another period. Time runs in the reading direction: right to
- * left in Arabic (A3). Units go in the label («المحصّل (ريال)», P13.S3.3), never after each value.
+ * left in Arabic (A3). Units go in the label («المحصّل (ر.س)», P13.S3.3), never after each value.
  */
 export type ChartTone = 'earth' | 'sand' | 'success' | 'danger' | 'quiet' | 'shade';
 

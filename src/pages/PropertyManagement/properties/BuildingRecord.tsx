@@ -167,7 +167,7 @@ export default function BuildingRecord({ id, fallbackHref, backLabel, saved, onE
   const share = c && Number(c.due) > 0 ? Math.round((Number(c.collected) / Number(c.due)) * 100) : null;
   const inProgress = (b?.repairs ?? []).filter((r) => r.status === 'in_progress' || r.status === 'scheduled').length;
   const vacant = allUnits.filter((u) => u.occupancy === 'vacant').length;
-  // Four boxes (P13.S3): units, and this month's due, collected and late, «ريال» in the label (P13.S3.3).
+  // Four boxes (P13.S3): units, and this month's due, collected and late, «ر.س» in the label (P13.S3.3).
   const figures: KeyFigureItem[] = b ? [
     { key: 'units', label: t('الوحدات', 'Units'), value: number(b.units.length),
       hint: t(`${number(occupied)} مشغولة · ${number(vacant)} شاغرة`, `${number(occupied)} occupied · ${number(vacant)} vacant`) },

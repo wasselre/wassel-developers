@@ -450,7 +450,7 @@ const FIELD_WORDS: Record<string, [string, string]> = {
 /** Changes whose details hold an old and a new amount ({from, to}, as asking_rent_changed logs), shown as money. */
 const MONEY_CHANGES = new Set(['asking_rent_changed']);
 const knownAmount = (v: unknown) => v != null && v !== '' && Number.isFinite(Number(v));
-/** «من 60,000 ريال إلى 62,000 ريال»; an empty side reads «غير محدد» (an asking rent set for the first time, or cleared). */
+/** «من 60,000 ر.س إلى 62,000 ر.س»; an empty side reads «غير محدد» (an asking rent set for the first time, or cleared). */
 export function MoneyChange({ action, details }: { action: unknown; details: unknown }) {
   const isAr = useIsAr();
   const t = useT();

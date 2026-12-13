@@ -463,7 +463,7 @@ async function checkOrders(page, origin, width) {
   const confirm = page.getByRole('dialog', { name: 'إصدار الأمر', exact: true });
   await confirm.waitFor({ state: 'visible' });
   if (!(await confirm.textContent()).includes('لا يمكن التراجع عن الإصدار.')) throw new Error(`${label}: the confirmation does not say it cannot be undone`);
-  if (!/1,311 ريال/.test(await confirm.textContent())) throw new Error(`${label}: the confirmation has no amount in ريال`);
+  if (!/1,311\.00\u00a0ر\.س/.test(await confirm.textContent())) throw new Error(`${label}: the confirmation has no amount in ر.س`);
   await checkBasics(page, `${label}-confirm`, width, 1);
   await confirm.locator('button[data-tone="danger"]').click();
   await confirm.waitFor({ state: 'detached' });
@@ -573,7 +573,7 @@ async function checkOrdersOther(page, origin, width) {
   for (const words of ['Orders & deliveries', 'Purchase orders', 'Deliveries', 'An order goes out after its award, funding, legal review and its saved file.', 'Show cancelled', 'Legal asked for changes']) {
     if (!text.includes(words)) throw new Error(`${label}: English is missing «${words}»`);
   }
-  if (!/SAR 1,311/.test(text)) throw new Error(`${label}: money is not "SAR 1,311"`);
+  if (!/1,311\.00\u00a0SAR/.test(text)) throw new Error(`${label}: money is not "1,311.00 SAR"`);
   console.log(`ok ${label}: English, LTR, ${await checkBasics(page, label, width, 0)}`);
 
   // R17-B-7: the receiving inspector sees the deliveries only, with quantities and no prices.
@@ -581,10 +581,10 @@ async function checkOrdersOther(page, origin, width) {
   await open(page, origin, width, '?screen=orders&role=inspector');
   await page.locator('.standard-data-list').waitFor({ state: 'visible' });
   if (await page.locator('[role="tablist"]').count()) throw new Error(`${label}: the inspector sees the orders tab`);
-  if ((await page.locator('body').innerText()).includes('ريال')) throw new Error(`${label}: the inspector sees a price`);
+  if (/ريال|ر\.س|SAR/.test(await page.locator('body').innerText())) throw new Error(`${label}: the inspector sees a price`);
   await page.getByRole('button', { name: /^فتح PO-2026-0001/ }).click();
   await waitHeading(page, 'PO-2026-0001', label);
-  if ((await page.locator('body').innerText()).includes('ريال')) throw new Error(`${label}: the inspector's delivery shows a price`);
+  if (/ريال|ر\.س|SAR/.test(await page.locator('body').innerText())) throw new Error(`${label}: the inspector's delivery shows a price`);
   console.log(`ok ${label}: deliveries only, no tabs and no prices, ${await checkBasics(page, label, width, 1)}`);
 
   for (const status of ['loading', 'failed', 'empty']) {

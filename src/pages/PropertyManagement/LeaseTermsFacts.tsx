@@ -2,7 +2,7 @@
  * Every original version fact remains reviewable without changing the stored rent or date calculations. P13.S4.3: the
  * facts are label–value pairs side by side; `rentInBox` leaves out the yearly rent where the lease page's key-figure box
  * already shows it (P13.S2.2), and only there; `compact` sets them two to a row for the record's side column. P13.S3.3:
- * the unit is in the label («(ريال)»), the value a plain amount.
+ * the unit is in the label («(ر.س)»), the value a plain amount.
  */
 import type {ReactNode} from 'react';
 import type {Row} from '@/lib/propertyManagement/api';

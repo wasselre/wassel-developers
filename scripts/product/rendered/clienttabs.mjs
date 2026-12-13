@@ -176,7 +176,7 @@ const T = {
   ar: {
     editClient: 'تعديل بيانات العميل', editPrefs: 'تعديل التفضيلات', savePrefs: 'حفظ التفضيلات', changeFirst: 'غيّر تفضيلاً أولاً',
     showEliminated: 'عرض المستبعدة', more: 'الحالة والترتيب والتصفية', status: 'الحالة', presented: 'تم العرض', interested: 'مهتم', clearAll: 'مسح الكل',
-    showResults: 'عرض النتائج', priceFrom: 'السعر من (ريال)', optionStatus: 'حالة الخيار', statusSaid: 'غيّرنا حالة', eliminate: 'استبعاد', eliminateOption: 'استبعاد الخيار',
+    showResults: 'عرض النتائج', priceFrom: 'السعر من (ر.س)', optionStatus: 'حالة الخيار', statusSaid: 'غيّرنا حالة', eliminate: 'استبعاد', eliminateOption: 'استبعاد الخيار',
     reason: 'سبب الاستبعاد', eliminated: 'استبعدنا', remove: 'حذف من القائمة', cannotUndo: 'لا يمكن التراجع', removed: 'حذفنا', refusedSave: 'رفض النظام', connection: 'الاتصال',
     source: 'نوع المصدر', sort: 'ترتيب الخيارات', quality: 'الجودة', units: 'الوحدات',
     editRegistration: 'تعديل التسجيل', portalRef: 'رقم العميل في البوابة', saveRegistration: 'حفظ التسجيل', savedRegistration: 'حفظنا تسجيل', refusedRead: 'رفض الخادم',

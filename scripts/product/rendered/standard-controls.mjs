@@ -36,7 +36,7 @@
  *   - the key-figure boxes are at most 88 px tall, four in one row on a computer and two per row on a phone, their text
  *     shown whole (P13.S3.2); on a list they are its filter, pressed while on (P13.S3.4): the list follows, the count
  *     stays out of sight while a pressed counting box alone says how many and shows once a chip narrows further
- *     (P13.S2.2), while a pressed amount box («متأخرة (ريال)») leaves it in view,
+ *     (P13.S2.2), while a pressed amount box («متأخرة (ر.س)») leaves it in view,
  *     no chip repeats the box, «مسح الكل» clears a box and a chip together, and pressing the box again releases it;
  *     plain boxes elsewhere are not buttons;
  *   cards (P13, owner approved 7 Dec 2026)
@@ -811,7 +811,7 @@ async function checkLongRow(browser, width, height, lang) {
 
 // ---- Figures (P13) --------------------------------------------------------------------------------------------------
 const FIGURE_WORDS = {
-  ar: { switch: 'عرض الأملاك', unitsFigure: 'الوحدات', units: 'كل الوحدات', buildings: 'المباني', unitFigures: 'أرقام الوحدات', buildingFigures: 'أرقام المباني', late: 'متأخرة (ريال)', due: 'مستحقة', visit: 'لديه زيارة', clearAll: 'مسح الكل', menu: 'إجراءات أخرى', next: 'ArrowLeft', previous: 'ArrowRight' },
+  ar: { switch: 'عرض الأملاك', unitsFigure: 'الوحدات', units: 'كل الوحدات', buildings: 'المباني', unitFigures: 'أرقام الوحدات', buildingFigures: 'أرقام المباني', late: 'متأخرة (ر.س)', due: 'مستحقة', visit: 'لديه زيارة', clearAll: 'مسح الكل', menu: 'إجراءات أخرى', next: 'ArrowLeft', previous: 'ArrowRight' },
   en: { switch: 'Property view', unitsFigure: 'Units', units: 'All units', buildings: 'Buildings', unitFigures: 'Unit figures', buildingFigures: 'Building figures', late: 'Late (SAR)', due: 'Due', visit: 'Has a visit', clearAll: 'Clear all', menu: 'More actions', next: 'ArrowRight', previous: 'ArrowLeft' },
 };
 const DANGER = 'rgb(142, 47, 34)';
@@ -957,7 +957,7 @@ async function checkFigures(browser, width, height, lang) {
   const box = (name) => page.locator('.standard-key-figure--filter', { has: page.locator('.standard-key-figure__label', { hasText: new RegExp(`^${name.replace(/[()]/g, '\\$&')}$`) }) });
   await box(words.late).click();
   if (await box(words.late).getAttribute('aria-pressed') !== 'true') throw new Error(`${label}: the pressed box should show pressed`);
-  // BW recheck B-1: «متأخرة (ريال)» shows an amount, not how many units it leaves, so its count is drawn.
+  // BW recheck B-1: «متأخرة (ر.س)» shows an amount, not how many units it leaves, so its count is drawn.
   if (await countMatches(page, label, true) !== 5) throw new Error(`${label}: the amount box «${words.late}» should leave 5 units and show the count`);
   if (await page.locator('.standard-list-controls__active').count()) throw new Error(`${label}: a pressed box must not be offered again as a removable chip (P13.S3.4, rule 12)`);
   if (await page.getByRole('button', { name: words.clearAll, exact: true }).count()) throw new Error(`${label}: «${words.clearAll}» shows from two filters, not one`);
@@ -1175,7 +1175,7 @@ async function checkCards(browser, width, height, lang) {
 
 const HEADER_WORDS = {
   ar: { title: 'العقود', count: '62', help: 'شرح العقود', helpText: 'كل عقود الإيجار وحالة دفعاتها.', views: ['الكل', 'المتأخرة', 'التجديد'], viewsLabel: 'عرض العقود',
-    sortBy: 'ترتيب حسب الإيجار السنوي (ريال)', refresh: 'تحديث', main: 'عقد جديد', second: 'استيراد', menu: 'إجراءات أخرى', items: ['تصدير', 'أرشفة المنتهية'], reason: 'لا عقود منتهية للأرشفة',
+    sortBy: 'ترتيب حسب الإيجار السنوي (ر.س)', refresh: 'تحديث', main: 'عقد جديد', second: 'استيراد', menu: 'إجراءات أخرى', items: ['تصدير', 'أرشفة المنتهية'], reason: 'لا عقود منتهية للأرشفة',
     unit: 'وحدة 12', kind: 'وحدة', tags: ['مؤجرة', 'متأخرة', 'مفروشة'], pay: 'تسجيل دفعة', home: 'اليوم', repair: 'طلب صيانة', note: 'كما في الثلاثاء 8 ديسمبر · 9:29 ص', todayHelp: 'شرح اليوم', todayText: 'ما يحتاج عملك اليوم.', subtitle: 'كل عقود الإيجار', lease: 'عقد' },
   en: { title: 'Leases', count: '62', help: 'About leases', helpText: 'Every lease and the state of its payments.', views: ['All', 'Late', 'Renewal'], viewsLabel: 'Lease views',
     sortBy: 'Sort by Yearly rent (SAR)', refresh: 'Refresh', main: 'New lease', second: 'Import', menu: 'More actions', items: ['Export', 'Archive ended'], reason: 'No ended leases to archive',

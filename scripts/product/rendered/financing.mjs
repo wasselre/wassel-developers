@@ -117,7 +117,7 @@ async function run(page,origin,width,lang){
   const loan=Math.max(0,p-d),total=loan+loan*rate*y;
   for(const [key,value] of Object.entries({monthly:money(total/(12*y)),loan:money(loan),total:money(total),rate:(rate*100).toFixed(2)+'%'})){
    const actual=await page.locator(`[data-financing-output=${key}]`).innerText();
-   assert(actual===value+(key==='rate'?'':ar?' ريال':' SAR'),`${label}: ${key} ${actual} differs from original flat calculation ${value}`);
+   assert(actual===value+(key==='rate'?'':ar?' ر.س':' SAR'),`${label}: ${key} ${actual} differs from original flat calculation ${value}`);
   }
  };
  const banks=()=>page.evaluate(()=>window.financingBankRows);

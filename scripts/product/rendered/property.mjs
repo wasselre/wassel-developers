@@ -1046,7 +1046,7 @@ async function checkPmRentRefunds(page,origin,width,lang){
  if(await status().getAttribute('role')||await status().getAttribute('aria-live'))throw new Error(label+': the refund preview is a live region');
  // 300 of 400: owner A gives back 180 of the rent and gets 16.56 of the fee; VAT 3.6 goes back; 100 stays with the owner.
  for(const part of ['SYNTHETIC owner A','180','16.56','SYNTHETIC owner B','120','11.04','3.6','100'])if(!effect.includes(part))throw new Error(label+': the refund effect does not show '+part+': '+effect);
- if(/\d (ريال)|SAR \d/.test(effect))throw new Error(label+': an amount can break between SAR and its number: '+effect);
+ if(/\d (ر\.س|ريال|SAR)|SAR \d/.test(effect))throw new Error(label+': an amount can break between SAR and its number: '+effect);
  await credit.fill('SYN-CN-1');
  await checkBasics(page,label+'-refunded',width,1);
  await save().click();

@@ -62,7 +62,7 @@ type Draft = Partial<CloudBroadcast> & { name: string; session_name: string; tem
 type Review = { broadcast: CloudBroadcast; estimate: CloudBroadcastEstimate };
 type Confirmation = { id: string; action: 'cancel' | 'stop' };
 
-/** "0.05 ريال" / "SAR 0.05" (design standard B6.2). */
+/** "0.05 ر.س" / "0.05 SAR" (design standard B6.2). */
 const money = (value: number, ar: boolean, digits = 2) => riyalText(value, ar, digits);
 
 /** «الجمعة 11 ديسمبر · 7:16 ص», Riyadh time (B6.3, B6.4). */

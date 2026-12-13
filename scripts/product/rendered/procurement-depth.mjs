@@ -107,7 +107,7 @@ async function run(page,origin,width,lang){
  const ar=lang==='ar',t=(en,arabic)=>ar?arabic:en,label=`procurement-settings-${width}-${lang}`;
  const open=async(extra='')=>{await page.setViewportSize({width,height:isPhone(width)?844:900});await page.goto(`${origin}/design-standard-procurement-preview.html?frame=settings&lang=${lang}&${extra}`,{waitUntil:'networkidle'});await page.evaluate(()=>document.fonts.ready);};
  const field=(en,arabic)=>page.getByRole('textbox',{name:t(en,arabic),exact:true});
- const prefix=()=>field('Order prefix','بادئة أوامر الشراء'),limit=()=>field('Exemption limit, total with VAT (SAR)','حد الإعفاء شامل الضريبة (ريال)'),vat=()=>field('Usual VAT %','الضريبة المعتادة %');
+ const prefix=()=>field('Order prefix','بادئة أوامر الشراء'),limit=()=>field('Exemption limit, total with VAT (SAR)','حد الإعفاء شامل الضريبة (ر.س)'),vat=()=>field('Usual VAT %','الضريبة المعتادة %');
  const calls=()=>page.evaluate(()=>window.__procPreview.calls.filter(c=>c.name==='saveSettings'));
  const count=async(n)=>page.waitForFunction(n=>window.__procPreview.calls.filter(c=>c.name==='saveSettings').length===n,n);
  const state=()=>page.evaluate(()=>window.__procPreview.settings.snapshot());

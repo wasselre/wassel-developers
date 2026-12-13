@@ -55,10 +55,10 @@ function useNarrow() {
 
 const FIELDS: [string, string][] = [
   ['اسم المستأجر', 'Tenant name'], ['رقم الهوية', 'ID number'], ['الجوال', 'Mobile'], ['البريد', 'Email'], ['المبنى', 'Building'],
-  ['الوحدة', 'Unit'], ['بداية العقد', 'Start date'], ['مدة العقد', 'Term'], ['الإيجار السنوي (ريال)', 'Annual rent (SAR)'],
-  ['دورة الدفع', 'Payment cycle'], ['التأمين (ريال)', 'Deposit (SAR)'], ['رسوم الخدمات (ريال)', 'Service charge (SAR)'],
+  ['الوحدة', 'Unit'], ['بداية العقد', 'Start date'], ['مدة العقد', 'Term'], ['الإيجار السنوي (ر.س)', 'Annual rent (SAR)'],
+  ['دورة الدفع', 'Payment cycle'], ['التأمين (ر.س)', 'Deposit (SAR)'], ['رسوم الخدمات (ر.س)', 'Service charge (SAR)'],
   ['رقم العقد', 'Lease number'], ['رقم إيجار', 'Ejar number'], ['ملاحظات', 'Notes'], ['الوسيط', 'Broker'],
-  ['العمولة (ريال)', 'Commission (SAR)'], ['تاريخ التسليم', 'Handover date'],
+  ['العمولة (ر.س)', 'Commission (SAR)'], ['تاريخ التسليم', 'Handover date'],
 ];
 
 const GROUPS: [string, string][] = [['الطرف الأول', 'First party'], ['الطرف الثاني', 'Second party'], ['الوحدة والمدة', 'Unit and term'], ['الدفعات', 'Payments']];

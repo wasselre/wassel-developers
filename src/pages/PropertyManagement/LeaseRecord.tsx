@@ -136,7 +136,7 @@ export function LeaseRecord({
   const keepOpen = (list: "versions" | "inspections", index: number) => {
     if (index >= 5) setWide((value) => ({ ...value, [list]: true }));
   };
-  // P13.S3.3: the unit is in the label («(ريال)»), the value a plain amount.
+  // P13.S3.3: the unit is in the label («(ر.س)»), the value a plain amount.
   const plain = (value: unknown) =>
     value === null ||
     value === undefined ||

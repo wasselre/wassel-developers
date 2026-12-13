@@ -225,7 +225,7 @@ function FiguresView() {
               label={t('أرقام الوحدات', 'Unit figures')}
               items={[
                 // An amount box: pressed, it leaves the count in view, since nothing else says how many rows match.
-                { key: 'late', label: t('متأخرة (ريال)', 'Late (SAR)'), value: '74,400', tone: 'danger', hint: t('منذ أكثر من 30 يومًا', 'Over 30 days') },
+                { key: 'late', label: t('متأخرة (ر.س)', 'Late (SAR)'), value: '74,400', tone: 'danger', hint: t('منذ أكثر من 30 يومًا', 'Over 30 days') },
                 { key: 'due', label: t('مستحقة', 'Due'), value: count('due') },
                 { key: 'vacant', label: t('شاغرة', 'Vacant'), value: count('vacant') },
                 { key: 'ended', label: t('منتهية', 'Ended'), value: count('ended') },
@@ -347,7 +347,7 @@ function RowsView() {
     { id: 'palm', name: t('برج النخيل', 'Palm Tower'), rent: 45000, units: 12, due: t('1 ديسمبر', '1 Dec'), owner: t('سارة', 'Sara'), status: { label: t('سارٍ', 'Live'), tone: 'success' } },
     { id: 'jasmine', name: t('عمارة الياسمين', 'Jasmine Block'), rent: 8000, units: 4, due: t('20 نوفمبر', '20 Nov'), owner: t('خالد', 'Khalid'), status: { label: t('متأخر', 'Late'), tone: 'danger' } },
     { id: 'long', name: t('مبنى بحي الملقا الشمالي على طريق الملك فهد، الرياض', 'Building in North Al Malqa on King Fahd Road, Riyadh'), rent: 120000, units: 36, due: t('15 يناير 2027', '15 Jan 2027'), owner: t('شركة الأملاك المتحدة للاستثمار العقاري', 'United Property Investment Company'), status: { label: t('بانتظار التوقيع', 'Awaiting signature'), tone: 'sand' } },
-    { id: 'code', name: t('سارة القحطاني · وحدة A-12', 'Sara Al-Qahtani · unit A-12'), rent: 200000, paid: t('سُدّد 100,000 ريال من 300,000 ريال', 'Paid SAR 100,000 of SAR 300,000'), units: 1, due: t('5 ديسمبر', '5 Dec'), owner: t('سارة', 'Sara'), status: { label: t('سارٍ', 'Live'), tone: 'success' } },
+    { id: 'code', name: t('سارة القحطاني · وحدة A-12', 'Sara Al-Qahtani · unit A-12'), rent: 200000, paid: t('سُدّد 100,000.00 ر.س من 300,000.00 ر.س', 'Paid 100,000.00 SAR of 300,000.00 SAR'), units: 1, due: t('5 ديسمبر', '5 Dec'), owner: t('سارة', 'Sara'), status: { label: t('سارٍ', 'Live'), tone: 'success' } },
   ];
   return (
     <>

@@ -24,6 +24,7 @@
 /* Label (one line), value (one line), hint (one line): 1 + 8 + 20 + 30 + 18 + 8 + 1 = 86 px at most. */
 .standard-key-figure {
   box-sizing: border-box;
+  container-type: inline-size;
   display: flex;
   min-width: 0;
   min-height: 64px;
@@ -49,8 +50,8 @@
   white-space: nowrap;
 }
 
-/* A value that is wider than its box takes a second line, its unit first; it never ends in «…». The box then grows past
-   its usual 88 px (P13.S3.2). */
+/* A value wider than its box takes a second line; it never ends in «…». The box then grows past its usual 88 px
+   (P13.S3.2). An amount and its unit are one word (B6.2), so a narrow box draws them smaller instead (below). */
 .standard-key-figure__value {
   display: block;
   min-width: 0;
@@ -77,6 +78,13 @@
   font-size: var(--standard-text-18);
   font-weight: var(--standard-weight-bold);
   line-height: 24px;
+}
+
+/* A box with less than 160 px for its text, such as half a phone: «1,340,000.00 ر.س» stays whole on one line. */
+@container (max-width: 159px) {
+  .standard-key-figure__value--text {
+    font-size: var(--standard-text-16);
+  }
 }
 
 /* Not known yet: a quiet dash, never a false zero (P13.S3.5). */

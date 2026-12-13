@@ -124,8 +124,8 @@ async function run(browser, origin, width, height, lang) {
   const boxes = page.locator('.pm-money__boxes .standard-key-figure');
   check(await boxes.count() === 4, `${label}: Collections does not show four key-figure boxes, shows ${await boxes.count()}`);
   const boxLabels = (await boxes.allTextContents()).join(' | ');
-  for (const words of ar ? ['متأخر (ريال)', 'مستحق الشهر (ريال)', 'بانتظار التحقق', 'وعود حلّ موعدها'] : ['Late (SAR)', 'Due in month (SAR)', 'Awaiting verification', 'Promises due']) check(boxLabels.includes(words), `${label}: no "${words}" box: ${boxLabels}`);
-  check(!/ريال\s*$|SAR \d/.test((await boxes.first().locator('.standard-key-figure__value').textContent()) ?? ''), `${label}: the late box repeats the unit after its value (P13.S3.3)`);
+  for (const words of ar ? ['متأخر (ر.س)', 'مستحق الشهر (ر.س)', 'بانتظار التحقق', 'وعود حلّ موعدها'] : ['Late (SAR)', 'Due in month (SAR)', 'Awaiting verification', 'Promises due']) check(boxLabels.includes(words), `${label}: no "${words}" box: ${boxLabels}`);
+  check(!/(ريال|ر\.س|SAR)\s*$|SAR \d/.test((await boxes.first().locator('.standard-key-figure__value').textContent()) ?? ''), `${label}: the late box repeats the unit after its value (P13.S3.3)`);
   const statuses = ar ? ['هذا الأسبوع', 'مدفوع جزئياً', 'وعد بالسداد', 'مسدد حتى اليوم', 'الكل'] : ['This week', 'Partly paid', 'Promise to pay', 'Paid to date', 'All'];
   const views = page.locator('.standard-list-controls__views').first();
   const shown = await views.locator('.standard-list-controls__view').allTextContents();
@@ -155,7 +155,7 @@ async function run(browser, origin, width, height, lang) {
   check(await text(ar ? 'آخر دفعة' : 'Last payment').isVisible() || phone, `${label}: Collections has no last payment column`);
   if (!phone) {
     const headers = (await page.locator('.standard-data-list th').allTextContents()).join(' | ');
-    for (const words of ar ? ['المتأخر (ريال)', 'هذا الشهر (ريال)'] : ['Late (SAR)', 'This month (SAR)']) check(headers.includes(words), `${label}: no "${words}" column header: ${headers}`);
+    for (const words of ar ? ['المتأخر (ر.س)', 'هذا الشهر (ر.س)'] : ['Late (SAR)', 'This month (SAR)']) check(headers.includes(words), `${label}: no "${words}" column header: ${headers}`);
     // RV-P13D-1: «مرات التأخر» names the late cell's second line, so the header stays short at the app's 972 px.
     const lateCells = (await page.locator('.standard-data-list').first().locator('tbody td .pm-money__sub').allTextContents()).join(' | ');
     check(lateCells.includes(ar ? 'مرات التأخر' : 'Times late'), `${label}: no late cell names «${ar ? 'مرات التأخر' : 'Times late'}»: ${lateCells.slice(0, 200)}`);
@@ -234,7 +234,7 @@ async function run(browser, origin, width, height, lang) {
   await promiseBox.click();
   await settle(page, label);
   check(await results() === before, `${label}: turning the promise box off did not bring the list back`);
-  const lateBox = boxes.filter({ hasText: ar ? 'متأخر (ريال)' : 'Late (SAR)' });
+  const lateBox = boxes.filter({ hasText: ar ? 'متأخر (ر.س)' : 'Late (SAR)' });
   await lateBox.click();
   await settle(page, label);
   check(new URL(page.url()).searchParams.get('pm-rent-x-status') === 'late', `${label}: the late box does not filter the list to late leases (${page.url()})`);

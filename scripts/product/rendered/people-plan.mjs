@@ -174,7 +174,7 @@ async function main() {
       await page.getByRole('alert').waitFor(); assert(await dialog().count() === 1, 'Failed AI pause closed its question.'); await retry().click(); await dialog().waitFor({ state: 'hidden' });
       assert((await calls('ai-feature')).length === 2, 'AI feature failure/retry made unexpected writes.'); await layout('ai-pause-recovered');
       await open('view=ai&fail=ai-save');
-      const ceiling = page.getByLabel(t('Monthly ceiling (SAR, before VAT)', 'السقف الشهري (ريال، قبل الضريبة)'), { exact: true });
+      const ceiling = page.getByLabel(t('Monthly ceiling (SAR, before VAT)', 'السقف الشهري (ر.س، قبل الضريبة)'), { exact: true });
       await ceiling.fill('350'); await page.getByRole('button', { name: t('Save', 'حفظ'), exact: true }).click(); await page.getByRole('alert').waitFor();
       assert(await ceiling.inputValue() === '350', 'AI refusal lost raw configured ceiling.'); await layout('ai-settings-refused');
       await ceiling.fill('375.25'); await retry().click(); await page.waitForFunction(() => JSON.parse(localStorage.getItem('people-plan-fixture-ai'))?.settings.ceiling_sar === 375.25);

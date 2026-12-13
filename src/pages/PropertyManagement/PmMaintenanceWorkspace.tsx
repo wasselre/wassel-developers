@@ -4,7 +4,7 @@ import {useEffect,useRef,useState} from 'react';
 import {useLocation} from 'react-router-dom';
 import {requestKey,type Row} from '@/lib/propertyManagement/api';
 import {REQUEST_STATUS,URGENCY,word} from '@/lib/propertyManagement/labels';
-/** An amount without its unit: the column header carries «(ريال)» (P13.S3.3, S5). */
+/** An amount without its unit: the column header carries «(ر.س)» (P13.S3.3, S5). */
 const amount=(value:unknown)=>plainAmount(value)??'—';
 import './repairs/repairs.css';
 import {Button} from '@/components/ui/standard/Button';

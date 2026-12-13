@@ -16,7 +16,7 @@ import { pmRepairAvailable, PM_REPAIR_WORDS } from '../pmRepairDesign';
 import { overOfficeLimit, repairStage, REPAIR_STAGE_WORDS, REPAIR_STEPS, submittedQuote } from './repairStage';
 import { pmRepairBills } from '../pmRepairDesign';
 
-/** An amount without its unit: the label carries «(ريال)» (P13.S3.3). */
+/** An amount without its unit: the label carries «(ر.س)» (P13.S3.3). */
 import { PmLink, pmLinks } from './links';
 
 export function RepairStageStrip({ row }: { row: Row }) {

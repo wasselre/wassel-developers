@@ -122,7 +122,7 @@ function useTodayMoney(reloadKey:number){
  return {any,read,on,money:part(seesMoney,'money'),late:part(seesLate,'late_rent'),receipts:part(seesReceipts,'receipts'),payouts:part(seesPayouts,'payouts')};
 }
 
-/** The four money figures as key-figure boxes (P13.S3): «ريال» in the label, the hints kept. */
+/** The four money figures as key-figure boxes (P13.S3): «ر.س» in the label, the hints kept. */
 function MoneyBoxes({part}:{part:Row}){
  const {t}=usePmText(),amount=(value:unknown)=>Number(value??0)||0,due=amount(part.due_month),collected=amount(part.collected_month),percent=due>0?Math.round(collected/due*100):null,late=amount(part.late_total),payable=part.payable_owners;
  const items:KeyFigureItem[]=[

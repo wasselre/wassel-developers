@@ -7,7 +7,7 @@ import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { SearchPicker, type SearchOption } from '@/components/ui/standard/SearchPicker';
 import { formatDate, formatFull } from '@/components/ui/standard/dates';
-import { money, moneyShort } from '@/components/ui/standard/format';
+import { money, moneyShort, withRiyal } from '@/components/ui/standard/format';
 import { useStandardLanguage, type StandardLanguage } from '@/components/ui/standard/language';
 import { commerceError } from '@/lib/commerce/errors';
 import './collections.css';
@@ -31,7 +31,7 @@ export function riyalShort(v: unknown, lang: StandardLanguage): string {
   if (v === null || v === undefined || v === '' || !Number.isFinite(n)) return '—';
   if (Math.abs(n) < 1000) return riyal(n, lang);
   const short = moneyShort(n, lang);
-  return lang === 'ar' ? short : `${short} SAR`;
+  return lang === 'ar' ? short : withRiyal(short, lang);
 }
 
 /** B6.3 for a stored calendar day (YYYY-MM-DD): «الاثنين 16 نوفمبر», the year only when it is not this year. */

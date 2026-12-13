@@ -288,7 +288,7 @@ async function checkActiveLease(page, origin, width, lang) {
     if (!rows.heights.length) throw new Error(`${label}: the schedule shows no rows to measure`);
     const off = rows.heights.filter((h) => h < 56 || h > 64);
     if (off.length) throw new Error(`${label}: schedule rows are not 56–64 px: ${JSON.stringify(rows.heights)}`);
-    if (!rows.heads.some((h) => h.includes(t('Amount (SAR)', 'المبلغ (ريال)')))) throw new Error(`${label}: the amount column does not carry its unit: ${JSON.stringify(rows.heads)}`);
+    if (!rows.heads.some((h) => h.includes(t('Amount (SAR)', 'المبلغ (ر.س)')))) throw new Error(`${label}: the amount column does not carry its unit: ${JSON.stringify(rows.heads)}`);
     const unitInCells = await page.evaluate(() => [...document.querySelectorAll('.pm-lease__schedule td')].filter((td) => /ريال|ر\.س|SAR/.test(td.textContent)).length);
     if (unitInCells) throw new Error(`${label}: ${unitInCells} schedule cells repeat the currency`);
     console.log(`measure ${label}: columns end ${rows.uneven} px apart; schedule ${rows.main} px; schedule row heights ${Math.min(...rows.heights)}–${Math.max(...rows.heights)} px over ${rows.heights.length} rows`);
@@ -1017,7 +1017,7 @@ async function checkRentCeiling(page, origin, width, lang) {
     await main().click();
     // The asking rent 130,000 is above the last lease's 120,000: the form starts at 120,000 and says why (UI-RC-4).
     if (await rentBox().inputValue() !== '120,000') throw new Error(`${label}-create-${mode}: the rent starts at ${await rentBox().inputValue()}`);
-    await page.getByText(new RegExp(t('the asking rent SAR 130,000 is above it', 'الإيجار المطلوب .*130,000.* أعلى منه'))).first().waitFor({ state: 'visible', timeout: 5000 });
+    await page.getByText(new RegExp(t('the asking rent 130,000\\.00\\sSAR is above it', 'الإيجار المطلوب .*130,000.* أعلى منه'))).first().waitFor({ state: 'visible', timeout: 5000 });
     if (await note().count()) throw new Error(`${label}-create-${mode}: a line at the limit`);
     await type('130000');
     await expectNote(`create-${mode}`, '120,000', mode === 'refuse' ? refuseTail : warnTail);
@@ -1073,7 +1073,7 @@ async function checkAskingRent(page, origin, width, lang) {
   const t = words(lang), label = `pm-lease-asking-${width}-${lang}`;
   const main = () => page.locator('button[data-tone="main"]:visible');
   // The asking rent's source, with the latest lease's rent beside it (BW-1): 130,000 asked, 120,000 last; 95,000 and 90,000.
-  const hintFor = (last) => new RegExp(t(`^From the unit’s asking rent; latest lease SAR ${last}; you can change it\\.$`, `^من الإيجار المطلوب للوحدة؛ إيجار آخر عقد .*${last}.*؛ يمكنك تغييره\\.$`));
+  const hintFor = (last) => new RegExp(t(`^From the unit’s asking rent; latest lease ${last}\\.00\\sSAR; you can change it\\.$`, `^من الإيجار المطلوب للوحدة؛ إيجار آخر عقد .*${last}.*؛ يمكنك تغييره\\.$`));
   await open(page, origin, width, `view=create&unit=u9&lang=${lang}`);
   await ready(page);
   await page.locator('[data-picker-trigger]:visible').first().click();

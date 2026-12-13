@@ -221,7 +221,7 @@ async function checkList(page, origin, width, lang) {
   if (!second.includes(ar ? 'متأخرة يومين' : '2 days late')) throw new Error(`${label}: the second overdue instalment is not second`);
   const basics = await checkBasics(page, label, width, 0);
   if (!ar) {
-    for (const text of ['Collections', 'All due', 'Overdue', 'Next 30 days', 'Record payment', 'Reminders run from the minute tick', phone ? 'SAR 700k' : 'SAR 700,000.50']) {
+    for (const text of ['Collections', 'All due', 'Overdue', 'Next 30 days', 'Record payment', 'Reminders run from the minute tick', phone ? '700k\u00a0SAR' : '700,000.50\u00a0SAR']) {
       if (!(await page.locator('body').textContent()).includes(text)) throw new Error(`${label}: English is missing «${text}»`);
     }
     if (await page.locator('.coll-std').getAttribute('dir') !== 'ltr') throw new Error(`${label}: English is not left to right`);
@@ -230,7 +230,7 @@ async function checkList(page, origin, width, lang) {
   }
   // Counters (L3.1): overdue in red with its amount; the view counts come from the database's totals.
   // SR-UI-5: the full amount on a computer, the short form on a phone, never split from its unit.
-  if (!(await page.locator('.coll-std__counter--late').textContent()).includes(phone ? '700.0 ألف' : '700,000.50 ريال') && !(await page.locator('.coll-std__counter--late').textContent()).includes(phone ? '700 ألف' : '700,000.50 ريال')) throw new Error(`${label}: the overdue counter is not red with its amount`);
+  if (!(await page.locator('.coll-std__counter--late').textContent()).includes(phone ? '700.0 ألف' : '700,000.50\u00a0ر.س') && !(await page.locator('.coll-std__counter--late').textContent()).includes(phone ? '700 ألف' : '700,000.50\u00a0ر.س')) throw new Error(`${label}: the overdue counter is not red with its amount`);
   const split = await page.locator('.coll-std__counter-value').evaluateAll((els) => els.filter((e) => e.getClientRects().length > 1 || e.getBoundingClientRect().height > parseFloat(getComputedStyle(e).lineHeight) * 1.5).length);
   if (split) throw new Error(`${label}: ${split} counter amounts break over two lines`);
   for (const [name, count] of [['كل المستحق', '6'], ['المتأخر', '2'], ['خلال 30 يوماً', '5']]) {
@@ -285,7 +285,7 @@ async function checkList(page, origin, width, lang) {
   // P5 / W3: a pinned line says what was recorded, on screen, without taking focus.
   const notice = page.locator('.coll-std__notice');
   await notice.waitFor({ state: 'visible' });
-  if (!(await notice.textContent()).includes('سجّلنا دفعة 100,000.50 ريال من نورة الشهري (تجربة)')) throw new Error(`${label}: no line after recording`);
+  if (!(await notice.textContent()).includes('سجّلنا دفعة 100,000.50\u00a0ر.س من نورة الشهري (تجربة)')) throw new Error(`${label}: no line after recording`);
   await settle(page, `${label}-notice`);
   const box = await notice.boundingBox();
   const view = page.viewportSize();
@@ -465,7 +465,7 @@ async function checkSalesResults(page, origin, width, lang) {
   const basics = await checkBasics(page, label, width, 0);
   if (phone ? !await page.locator('.sr-std__rep-card').count() : !await page.locator('.sr-std__table').count()) throw new Error(`${label}: the people are not ${phone ? 'cards' : 'a table'}`);
   if (!ar) {
-    for (const text of ['Sales outcomes & client progress', 'Active clients', 'Salesperson performance', 'SAR 1,340,000', 'All time · Clear filters']) {
+    for (const text of ['Sales outcomes & client progress', 'Active clients', 'Salesperson performance', '1,340,000.00\u00a0SAR', 'All time · Clear filters']) {
       if (!(await page.locator('body').textContent()).includes(text)) throw new Error(`${label}: English is missing «${text}»`);
     }
     console.log(`ok ${label}: English, ${basics}`);
@@ -473,7 +473,7 @@ async function checkSalesResults(page, origin, width, lang) {
   }
   const counter = (name) => page.locator('.sr-std__counter').filter({ hasText: name });
   if (!(await counter('عملاء نشطون').textContent()).includes('100')) throw new Error(`${label}: active clients is not 100`);
-  if (!(await page.locator('body').textContent()).includes('1,340,000 ريال')) throw new Error(`${label}: the sales value is not written in riyals`);
+  if (!(await page.locator('body').textContent()).includes('1,340,000.00\u00a0ر.س')) throw new Error(`${label}: the sales value is not written in riyals`);
   // A rep filter from the buttons recounts the figures.
   await page.getByRole('radio', { name: 'منى (تجربة)' }).or(page.getByRole('button', { name: 'منى (تجربة)', exact: true })).first().click();
   await page.waitForFunction(() => document.querySelector('.sr-std__counter .sr-std__counter-value')?.textContent?.trim() === '40');

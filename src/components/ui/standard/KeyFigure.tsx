@@ -8,7 +8,7 @@ import './KeyFigure.css';
 /**
  * P13.S3 key-figure boxes (owner approved 7 Dec 2026): the 3–4 figures a person acts on, each a big value, a short label
  * and an optional small hint line, at most about 88 px tall. The value may be a number, an amount, a date or a short
- * status. Units go in the label («المتأخر (ريال)», P13.S3.3). Only figures the app already has (P13.S3.5).
+ * status. Units go in the label («المتأخر (ر.س)», P13.S3.3). Only figures the app already has (P13.S3.5).
  */
 interface KeyFigureBase {
   key: string;
@@ -27,7 +27,8 @@ interface KeyFigureBase {
    * `figure` (24 px) for a number or an amount; `text` (18 px) for a date or a short status, which may take two lines
    * when the box has no hint, so it is never cut on a phone. Default: `text` for a value given as words (a string that
    * holds a letter), else `figure`. On a 390 px phone a box's text has about 140 px (two boxes to a row), so keep dates
-   * short («30 نوفمبر», the year in the hint) and hints to a few words; text that does not fit is cut with an ellipsis.
+   * short («30 نوفمبر», the year in the hint) and hints to a few words: a value that does not fit takes a second line and is
+   * never cut; a label or a hint that does not fit ends in an ellipsis.
    */
   kind?: 'figure' | 'text';
 }

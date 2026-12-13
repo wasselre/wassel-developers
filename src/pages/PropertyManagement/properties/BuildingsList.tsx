@@ -67,7 +67,7 @@ export function arCount(n: number, [one, two, few, many, none]: [string, string,
 export const AR_UNITS: [string, string, string, string, string] = ['وحدة واحدة', 'وحدتان', 'وحدات', 'وحدة', 'لا وحدات'];
 export const AR_BUILDINGS: [string, string, string, string, string] = ['مبنى واحد', 'مبنيان', 'مبانٍ', 'مبنى', 'لا مبانٍ بعد'];
 
-/** Late rent as one line: «17,325 ريال · عقدان · متأخر 35 يوماً». */
+/** Late rent as one line: «17,325 ر.س · عقدان · متأخر 35 يوماً». */
 export function lateWords(late: Late, isAr: boolean): string {
   const leases = isAr ? (late.leases === 1 ? 'عقد واحد' : `${number(late.leases)} عقود`) : `${number(late.leases)} ${late.leases === 1 ? 'lease' : 'leases'}`;
   const days = late.days > 0 ? (isAr ? `متأخر ${number(late.days)} يوماً` : `${number(late.days)} days late`) : '';
@@ -151,7 +151,7 @@ export function BuildingsList({ fallbackHref, notice, onAdd, onOpenUnits, onOpen
     // open with the building (its units box says «n مشغولة · n شاغرة»).
     { key: 'occupied', label: t('المشغولة', 'Occupied'), kind: 'number', phone: false, value: (r) => r.b.occupied },
     { key: 'vacant', label: t('الشاغرة', 'Vacant'), kind: 'number', phone: false, value: (r) => r.b.vacant },
-    // «ريال» is the column's unit (P13.S5.4); on a phone card late rent is the card's number (UI-R1-10).
+    // «ر.س» is the column's unit (P13.S5.4); on a phone card late rent is the card's number (UI-R1-10).
     // RV-SP-D1 (8 Dec): on a computer the lateness (days and leases) sits under the amount in the same cell instead of a
     // column of its own, so TEST-length rows fit the list's 970 px; the column still sorts by the amount, and the list's
     // own order already puts the most days late first.

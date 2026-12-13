@@ -65,7 +65,7 @@ export function momentLabel(value: unknown, lang: Lang, now = new Date()): strin
 export const riyadhToday = (now = new Date()) => toDateValue(now);
 export const riyadhDayFrom = (days: number, now = new Date()) => toDateValue(new Date(now.getTime() + days * 86_400_000));
 
-/** An amount from SQL as the standard writes it («1,250,000 ريال»); '—' when there is none. */
+/** An amount from SQL as the standard writes it («1,250,000 ر.س»); '—' when there is none. */
 export function moneyText(value: unknown, lang: Lang): string {
   if (value === null || value === undefined || value === '') return '—';
   const n = Number(value);

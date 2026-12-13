@@ -66,7 +66,7 @@ const VIEWS = [
 const LEASE_COLUMNS: DataColumn[] = [
   { key: 'lease', label: t('العقد', 'Lease'), kind: 'text', primary: true, phone: 'title' },
   // A heading long enough to break onto two lines in a squeezed column; the check squeezes it (P13.S5.1, RV-1).
-  { key: 'rent', label: t('الإيجار السنوي (ريال)', 'Yearly rent (SAR)'), kind: 'money', phone: 'number' },
+  { key: 'rent', label: t('الإيجار السنوي (ر.س)', 'Yearly rent (SAR)'), kind: 'money', phone: 'number' },
   { key: 'due', label: t('الاستحقاق', 'Due'), kind: 'date', phone: 'fact' },
 ];
 const LEASE_ROWS: DataRow[] = [3, 1, 2].map((index) => ({ id: `lease-${index}`, lease: `${t('عقد', 'Lease')} ${1040 + index}`, rent: 30000 * index, due: `2026-12-0${index}` }));
@@ -75,9 +75,9 @@ const DAY = 86_400_000;
 type DueState = { label: string; tone?: 'danger' | 'success' | 'sand' | 'quiet'; late?: number };
 const SCHEDULE_COLUMNS: DataColumn[] = [
   { key: 'due', label: t('الاستحقاق', 'Due'), kind: 'date', primary: true, phone: 'title' },
-  { key: 'amount', label: t('المبلغ (ريال)', 'Amount (SAR)'), kind: 'money', phone: 'number' },
-  { key: 'paid', label: t('المدفوع (ريال)', 'Paid (SAR)'), kind: 'money', phone: 'fact' },
-  { key: 'left', label: t('المتبقي (ريال)', 'Left (SAR)'), kind: 'money', phone: 'fact' },
+  { key: 'amount', label: t('المبلغ (ر.س)', 'Amount (SAR)'), kind: 'money', phone: 'number' },
+  { key: 'paid', label: t('المدفوع (ر.س)', 'Paid (SAR)'), kind: 'money', phone: 'fact' },
+  { key: 'left', label: t('المتبقي (ر.س)', 'Left (SAR)'), kind: 'money', phone: 'fact' },
   { key: 'state', label: t('الحالة', 'Status'), kind: 'status', phone: 'chip' },
 ];
 const SCHEDULE_STATES: DueState[] = [

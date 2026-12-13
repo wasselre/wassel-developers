@@ -412,7 +412,7 @@ async function checkUnitPage(page, origin, width, lang) {
 async function checkAskingRent(page, origin, width, lang) {
   const label = `buildings-${width}-${lang}-asking-rent`;
   const en = lang === 'en' ? '&lang=en' : '';
-  const money = (n) => (lang === 'ar' ? `${n} ريال` : `SAR ${n}`);
+  const money = (n) => `${n.includes('.') ? n.padEnd(n.indexOf('.') + 3, '0') : `${n}.00`}\u00a0${lang === 'ar' ? 'ر.س' : 'SAR'}`;
   const card = 'section[aria-labelledby="pm-unit-details"]';
   const line = () => page.locator(`${card} .pm-props__asking`);
   const editName = W('تعديل الإيجار المطلوب', 'Edit the asking rent', lang), setName = W('تحديد الإيجار المطلوب', 'Set the asking rent', lang);
@@ -547,7 +547,7 @@ async function checkBuildingSetup(page, origin, width, lang) {
   await page.getByLabel(W('الاسم بالعربية', 'Name in Arabic', lang), { exact: true }).nth(1).fill('برج تجريبي');
   await field(W('اسم الوحدة', 'Unit name', lang), 1).fill('A-101');
   await field(W('الرقم', 'Number', lang), 1).fill('101');
-  await field(W('الإيجار المطلوب سنوياً (ريال)', 'Asking rent a year (SAR)', lang), 1).fill('45000');
+  await field(W('الإيجار المطلوب سنوياً (ر.س)', 'Asking rent a year (SAR)', lang), 1).fill('45000');
   const add = page.getByRole('button', { name: W('إضافة وحدة', 'Add a unit', lang), exact: true });
   for (let i = 0; i < 19; i += 1) await add.click();
   if (await field(W('اسم الوحدة', 'Unit name', lang), 20).inputValue() !== 'A-120') throw new Error(`${label}: the 20th row does not count on to A-120`);
@@ -604,7 +604,7 @@ async function checkHiddenAndViewOnly(page, origin, width) {
   await page.locator('#pm-building-units').waitFor({ state: 'visible' });
   await expectText(page, label, ['Amounts show to roles with both']);
   if (await page.getByRole('button', { name: 'Edit building' }).count()) throw new Error(`${label}: view-only access still offers Edit building`);
-  if (await page.locator('main').textContent().then((t) => /SAR \d/.test(t))) throw new Error(`${label}: an amount shows without the rent permission`);
+  if (await page.locator('main').textContent().then((t) => /SAR \d|\d\sSAR/.test(t))) throw new Error(`${label}: an amount shows without the rent permission`);
   await basics(page, label, width, 1);
   await open(page, origin, width, 'unit=u2&money=rent_off&lang=en');
   await page.getByText('Rent is not switched on yet.').first().waitFor({ state: 'visible' });

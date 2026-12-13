@@ -53,7 +53,7 @@ export interface ListControlsProps {
   outsideFiltersOn?: number;
   /**
    * Whether the pressed box's figure is the number of rows it leaves (default true). Pass false while a box whose figure
-   * is an amount («المتأخر (ريال)») is pressed: nothing else then says how many rows match, so the count shows.
+   * is an amount («المتأخر (ر.س)») is pressed: nothing else then says how many rows match, so the count shows.
    */
   outsideFigureIsCount?: boolean;
   /**

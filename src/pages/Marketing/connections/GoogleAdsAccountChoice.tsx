@@ -106,7 +106,7 @@ export default function GoogleAdsAccountChoice({ ar, canManage, onReconnect, onC
       <HelpButton topic={text('حملاتك في Google', 'Your Google campaigns')}><p>{text('اختر حساب Google Ads الذي تشغّل وصل حملاتك عليه. يبقى الحساب ملك شركتك، ولا يبدأ الاختيار أي إنفاق.', 'Choose the Google Ads account Wassel runs your campaigns on. It stays your company’s, and choosing it starts no spending.')}</p></HelpButton>
       <p>{text('لا يبدأ الاختيار أي إنفاق.', 'Choosing starts no spending.')}</p>
     </div>
-    {chosen && <p className="connections-line connections-line--text connections-line--success">{text('حملات Google تعمل على: ', 'Google campaigns run on: ')}<bdi className="font-bold">{chosen.displayName}</bdi></p>}
+    {chosen && <p className={`connections-line connections-line--text${chosen.connected ? ' connections-line--success' : ''}`}>{text('حملات Google تعمل على: ', 'Google campaigns run on: ')}<bdi className="font-bold">{chosen.displayName}</bdi></p>}
     {!canManage && <p className="text-chocolate">{text('اختيار الحساب لمن يملك صلاحية «إدارة الحسابات المتصلة» في التسويق. اطلبها من مسؤول مساحة العمل.', 'Choosing the account needs the Marketing “manage connected accounts” permission. Ask your workspace administrator.')}</p>}
     {notice && <p className="connections-line connections-line--text connections-line--success" role="status">{notice}</p>}
     {failure && <FailureBanner message={pair(FAILURES[failure.code] ?? GENERIC)} attempt={failure.attempt} onClose={() => setFailure(null)}

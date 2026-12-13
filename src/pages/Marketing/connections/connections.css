@@ -32,7 +32,10 @@
 .connections-skeleton::before, .connections-skeleton::after { content: ''; display: block; border-radius: var(--standard-radius-12); background: var(--standard-sand); }
 .connections-skeleton::before { width: 55%; height: 40px; }
 .connections-skeleton::after { width: 35%; height: 16px; margin-top: var(--standard-space-12); }
-.connections-skeleton[data-tall] { min-height: 420px; }
+.connections-skeleton[data-tall] { grid-column: 1 / -1; min-height: 260px; }
+/* While Google's data notice stands in its card, the card takes its row: the words need three lines, not nine, and no
+   card beside it stands empty (look review, 13 Dec 2026). */
+.connections-page .platform-card:has(#google-ads-data-use) { grid-column: 1 / -1; }
 
 /* A block under the cards. */
 .connections-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: var(--standard-space-16); }

@@ -96,7 +96,7 @@ describe('Connections page', () => {
     const f = await render();
     const cards = f.renderer.root.findAll(node => node.type === 'article' && typeof node.props['aria-labelledby'] === 'string');
     expect(cards.map(card => card.props['aria-labelledby'])).toEqual([
-      'connection-meta', 'connection-tiktok', 'connection-google_ads', 'connection-x', 'connection-snapchat', 'connection-linkedin',
+      'connection-meta', 'connection-tiktok', 'connection-x', 'connection-google_ads', 'connection-snapchat', 'connection-linkedin',
     ]);
     const snapchat = cards.find(card => card.props['aria-labelledby'] === 'connection-snapchat')!;
     const text = textOf(snapchat as unknown as Node);

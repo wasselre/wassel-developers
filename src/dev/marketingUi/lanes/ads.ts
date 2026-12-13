@@ -63,6 +63,9 @@ const metaChoices: MetaAdAccountList = {
   ],
   blockers: [], managedPresent: false,
 };
+/** States 12 and 13: the choices say what their cards say, that Meta must be connected again. */
+const choicesNow = (): MetaAdAccountList => state === '12' ? { ...metaChoices, accounts: metaChoices.accounts.map((a) => a.chosen ? { ...a, chosenHealth: 'needs_reconnect' } : a) }
+  : state === '13' ? { ...metaChoices, accounts: metaChoices.accounts.map((a) => ({ ...a, loginHealth: 'needs_reconnect', chosenHealth: a.chosen ? 'needs_reconnect' : null })), identities: metaChoices.identities.map((i) => ({ ...i, health: 'needs_reconnect' })) } : metaChoices;
 const googleChoices: GoogleAdsAccountOption[] = [
   { id: googleCustomer.id, displayName: 'Waha Homes', customerId: '123-456-7890', manager: false, currency: 'SAR', readable: true, connected: true, chosen: true },
   { id: uuid(1671), displayName: 'Waha Homes Manager', customerId: '222-333-4444', manager: true, currency: 'SAR', readable: true, connected: true, chosen: false },
@@ -94,8 +97,8 @@ export const ads: Lane = {
       case '/rest/v1/rpc/app_ad_spend_statement': return json(200, spend);
       case '/rest/v1/rpc/app_google_ads_insights': return json(200, googleMonth);
       case '/api/meta': return method === 'GET' && query.get('view') === 'billing' ? json(200, billing) : null;
-      case '/api/connect/ad-accounts': return method === 'GET' ? json(200, metaChoices) : null;
-      case '/api/connect/google-ads-account': return method === 'GET' ? json(200, { accounts: googleChoices }) : null;
+      case '/api/connect/ad-accounts': return method === 'GET' ? json(200, choicesNow()) : null;
+      case '/api/connect/google-ads-account': return method === 'GET' ? json(200, { accounts: state === '14' ? googleChoices.map((a) => ({ ...a, connected: false })) : googleChoices }) : null;
       case '/api/connect/start': return state === '9' ? 'never' : json(503, { code: 'not_configured' });
       case '/api/connect/disconnect': return state === '19' ? json(409, { code: 'campaigns_active', campaigns: running }) : null;
       case '/api/connect/erase': return state === '20' ? json(200, { code: 'SAMPLE-ERASE-1' }) : null;

@@ -12,13 +12,13 @@ function row(platform: Connection['platform'], account_kind: Connection['account
 
 describe('Connections screen model', () => {
   it('keeps the six cards in the required order', () => {
-    expect(CONNECTION_CARDS.map(card => card.key)).toEqual(['meta', 'tiktok', 'snapchat', 'google_ads', 'linkedin', 'x']);
+    expect(CONNECTION_CARDS.map(card => card.key)).toEqual(['meta', 'tiktok', 'x', 'google_ads', 'snapchat', 'linkedin']);
   });
 
   it('puts enabled cards first and keeps each group stable', () => {
-    const enabled = new Set(['meta', 'tiktok', 'google_ads', 'x']);
+    const enabled = new Set(['meta', 'google_ads', 'x', 'linkedin']);
     expect(orderedConnectionCards(key => enabled.has(key)).map(card => card.key))
-      .toEqual(['meta', 'tiktok', 'google_ads', 'x', 'snapchat', 'linkedin']);
+      .toEqual(['meta', 'x', 'google_ads', 'linkedin', 'tiktok', 'snapchat']);
   });
 
   it('combines Meta business, Facebook Page, and Instagram accounts in the Meta card', () => {

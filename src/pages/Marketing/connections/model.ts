@@ -9,15 +9,17 @@ export interface ConnectionCardDefinition {
   labelEn: string;
 }
 
+/** The cards in the page's one order. Google Ads starts the second row, so its card can take that row while its data notice is in it, and no card moves when someone connects. */
 export const CONNECTION_CARDS: readonly ConnectionCardDefinition[] = [
   { key: 'meta', platforms: ['meta', 'facebook', 'instagram'], labelAr: 'ميتا', labelEn: 'Meta' },
   { key: 'tiktok', platforms: ['tiktok'], labelAr: 'تيك توك', labelEn: 'TikTok' },
-  { key: 'snapchat', platforms: ['snapchat'], labelAr: 'سناب شات', labelEn: 'Snapchat' },
-  { key: 'google_ads', platforms: ['google_ads'], labelAr: 'إعلانات جوجل', labelEn: 'Google Ads' },
-  { key: 'linkedin', platforms: ['linkedin'], labelAr: 'لينكدإن', labelEn: 'LinkedIn' },
   { key: 'x', platforms: ['x'], labelAr: 'إكس', labelEn: 'X' },
+  { key: 'google_ads', platforms: ['google_ads'], labelAr: 'إعلانات جوجل', labelEn: 'Google Ads' },
+  { key: 'snapchat', platforms: ['snapchat'], labelAr: 'سناب شات', labelEn: 'Snapchat' },
+  { key: 'linkedin', platforms: ['linkedin'], labelAr: 'لينكدإن', labelEn: 'LinkedIn' },
 ];
 
+/** Platforms Wassel offers now come before those it doesn't yet (UI-2); each group keeps the order above. */
 export function orderedConnectionCards(enabled: (platform: ConnectPlatform) => boolean): ConnectionCardDefinition[] {
   return CONNECTION_CARDS.map((card, index) => ({ card, index, enabled: enabled(card.key) }))
     .sort((a, b) => Number(b.enabled) - Number(a.enabled) || a.index - b.index)

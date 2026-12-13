@@ -85,6 +85,8 @@ export function MoneyDecision({ mode, money, title, context, onSubmit, onOpenRec
   const needsOwnReason = decides && (mode !== 'cancel' || kind === 'keep');
   const kindMissing = decides && !kind;
 
+  // The window starts on its reason box, as every window that cannot be undone.
+  const startHere = (node: HTMLInputElement | HTMLTextAreaElement | null) => { node?.setAttribute('data-overlay-initial-focus', ''); };
   const payload = () => {
     const body: Record<string, unknown> = {};
     if (typedDeposit) Object.assign(body, { received_amount: received, received_note: receivedNote.trim() });
@@ -144,7 +146,7 @@ export function MoneyDecision({ mode, money, title, context, onSubmit, onOpenRec
   const fields = <StandardForm form={form} className="brokers-sheet" onSubmit={() => { void submit(); }}>
     {failure && <FailureInView failure={failure} onClose={() => setFailure(null)} />}
     {!mayDecide && asks && <Note tone="danger">{t('في هذه الصفقة مبلغ مدفوع، وقراره يحتاج صلاحية «قرار مبلغ الصفقة الملغاة». اطلب من مدير المبيعات إلغاءها.', 'This deal has money paid, and deciding on it needs its own permission. Ask a Sales manager to cancel it.')}</Note>}
-    {mode === 'cancel' && <TextField label={t('سبب الإلغاء', 'Why it is cancelled')} value={why} onChange={setWhy} maxLength={500} required dir="auto" disabled={busy}
+    {mode === 'cancel' && <TextField label={t('سبب الإلغاء', 'Why it is cancelled')} value={why} onChange={setWhy} maxLength={500} required dir="auto" disabled={busy} inputRef={startHere}
       validate={(v) => (v.trim() ? undefined : t('اكتب السبب ليُحفظ مع الإلغاء.', 'Write the reason; it is kept with the cancellation.'))} />}
     {mayDecide && typedDeposit && <div className="deal-money-pair">
       <DecimalMoneyField label={t('المبلغ الذي وصل', 'Amount that arrived')} value={received} onChange={setReceived} required disabled={busy}

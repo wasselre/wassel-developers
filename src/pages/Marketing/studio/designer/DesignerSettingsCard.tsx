@@ -1,13 +1,16 @@
-import { useMarketingSettings } from '../../MarketingFeedback';
-import { MarketingButton } from '../../StandardControls';
-import { useMarketingDesignerApi as useDesignerApi, MarketingReadFeedback } from '../../MarketingFeedback';
-import { MarketingTick } from '../../StandardControls';
+import { WandSparkles } from "lucide-react";
+import { Switch } from "@/components/ui/standard/Field";
 import { useHas } from "@/lib/access/useAccess";
 import { DESIGNER_WORKER_NOTE } from "@/lib/aiPlanText";
 import { featurePlanText } from "@/lib/aiUsage/client";
+import { useMarketingDesignerApi as useDesignerApi, MarketingReadFeedback, useMarketingSettings } from "../../MarketingFeedback";
+import { MarketingButton } from "../../StandardControls";
 import { Status, useStudio } from "../../StudioWorkspace";
-import { Field } from "../../StudioForms";
 import { useLoad } from "../common";
+import { StudioCard } from "../pieces";
+import { Messages } from "./common";
+import "@/components/ui/standard/tokens.css";
+import "./designer.css";
 
 /**
  * The company's own switches for the designer: whether it works at all, and whether
@@ -38,30 +41,27 @@ export function DesignerSettingsCard() {
     acknowledge(Object.keys(patch) as Array<keyof Preferences>); await setup.reload();
   });
   const { busy, feedback, notice } = preferences;
+  const title = s.text("المصمم", "The designer");
   return (
-    <section className="app-card">{feedback}{notice}
-      <div className="app-card-top">
-        <h3 className="app-panel-title">{s.text("المصمم", "The designer")}</h3>
-        {notInPlan
+    <><Messages>{feedback}{notice}</Messages>
+      <StudioCard level={2} roomy icon={<WandSparkles />} title={title}
+        tools={notInPlan
           ? <Status tone="attention">{s.text("ليست ضمن باقتك", "Not in your plan")}</Status>
-          : d && <Status tone={d.enabled ? "success" : "attention"}>{d.enabled ? s.text("مفعّل", "On") : s.text("غير مفعّل", "Off")}</Status>}
-      </div>
-      <MarketingReadFeedback reads={[setup, plan]} />
-      {notInPlan
-        ? <p className="app-sidebar-note">{featurePlanText(false, s.ar, canAi)}</p>
-        : <p className="app-sidebar-note">{s.text(DESIGNER_WORKER_NOTE.ar, DESIGNER_WORKER_NOTE.en)}</p>}
-      {d && !notInPlan && (
-        <div className="app-fields">
-          <Field full label={s.text("التشغيل", "Switch")}>
-            <div className="app-check"><MarketingTick label={<>{s.text("السماح للمصمم بالعمل لهذه الشركة", "Let the designer work for this company")}</>} disabled={!canAi || busy || (!planAllowed && !preferences.draft.enabled)} checked={preferences.draft.enabled} onChange={(e) => preferences.change({ enabled: e.target.checked })} /></div>
-          </Field>
-          <Field full label={s.text("تعديل الصور", "Picture edits")}>
-            <div className="app-check"><MarketingTick label={<>{s.text("إضافة سماء حول الصورة حين يقع الكلام على المبنى (تُحتسب كل صورة في استخدام الذكاء الاصطناعي)", "Add sky around a picture when the words land on the building (each picture counts in AI use)")}</>} disabled={!canAi || busy || (!planAllowed && !preferences.draft.picture_edits_enabled)} checked={preferences.draft.picture_edits_enabled} onChange={(e) => preferences.change({ picture_edits_enabled: e.target.checked })} /></div>
-          </Field>
-        </div>
-      )}
-      {preferences.partiallySaved && <p role="status" className="app-sidebar-note">{s.text('حُفظ جزء من التغييرات. إعادة المحاولة تحفظ ما بقي فقط.', 'Some changes were saved. Retry saves only what is still pending.')}</p>}
-      {preferences.pending && canAi && <div className="marketing-savebar"><p role="status" className="app-sidebar-note">{s.text('تغييراتك بانتظار الحفظ.', 'Your changes are waiting to be saved.')}</p><MarketingButton busy={busy} disabled={busy || !canAi} onClick={preferences.save}>{s.text('حفظ التغييرات المعلقة', 'Save pending changes')}</MarketingButton></div>}
-    </section>
+          : d && <Status tone={d.enabled ? "success" : "attention"}>{d.enabled ? s.text("مفعّل", "On") : s.text("غير مفعّل", "Off")}</Status>}>
+        <MarketingReadFeedback reads={[setup, plan]} />
+        <p className="dz-note">{notInPlan ? featurePlanText(false, s.ar, canAi) : s.text(DESIGNER_WORKER_NOTE.ar, DESIGNER_WORKER_NOTE.en)}</p>
+        {d && !notInPlan && (
+          <div className="dz-switches">
+            <Switch label={s.text("التشغيل", "Switch")} description={s.text("السماح للمصمم بالعمل لهذه الشركة", "Let the designer work for this company")}
+              disabled={!canAi || busy || (!planAllowed && !preferences.draft.enabled)} checked={preferences.draft.enabled} onChange={(checked) => preferences.change({ enabled: checked })} />
+            <Switch label={s.text("تعديل الصور", "Picture edits")} description={s.text("إضافة سماء حول الصورة حين يقع الكلام على المبنى (تُحتسب كل صورة في استخدام الذكاء الاصطناعي)", "Add sky around a picture when the words land on the building (each picture counts in AI use)")}
+              disabled={!canAi || busy || (!planAllowed && !preferences.draft.picture_edits_enabled)} checked={preferences.draft.picture_edits_enabled} onChange={(checked) => preferences.change({ picture_edits_enabled: checked })} />
+          </div>
+        )}
+        {!canAi && d && !notInPlan && <p className="dz-note">{s.text("يغيّرها مسؤول الذكاء الاصطناعي.", "An AI manager changes these.")}</p>}
+        {preferences.partiallySaved && <p role="status" className="dz-note">{s.text('حُفظ جزء من التغييرات. إعادة المحاولة تحفظ ما بقي فقط.', 'Some changes were saved. Retry saves only what is still pending.')}</p>}
+        {preferences.pending && canAi && <div className="marketing-savebar"><p role="status" className="dz-note">{s.text('تغييراتك بانتظار الحفظ.', 'Your changes are waiting to be saved.')}</p><MarketingButton busy={busy} disabled={busy || !canAi} onClick={preferences.save}>{s.text('حفظ التغييرات المعلقة', 'Save pending changes')}</MarketingButton></div>}
+      </StudioCard>
+    </>
   );
 }

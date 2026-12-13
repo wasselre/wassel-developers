@@ -9,6 +9,8 @@ import Sidebar from '@/components/layout/Sidebar';
 import { APP_FRAME_CLASS, APP_MAIN_CLASS } from '@/components/layout/appFrame';
 import { WorkspaceFrame } from '@/components/layout/WorkspaceFrame';
 import { appLocalStorage } from '@/lib/isolation/storage';
+import { TaskPageBoundary } from '@/components/ui/standard/TaskPageHost';
+import { PmRoom } from '@/pages/PropertyManagement/pmRoom';
 import { PM_SECTIONS } from '@/pages/PropertyManagement/sections';
 import '@/pages/Sales/sales.css';
 import '@/pages/Sales/salesNav.css';
@@ -30,6 +32,6 @@ export function AppShellFrame({ screen, language, children }: { screen: string; 
   </div>;
   return <div className={APP_FRAME_CLASS}>
     <Sidebar mobileOpen={menu} onMobileClose={() => setMenu(false)} />
-    <div className="main-content"><Header onMenuClick={() => setMenu(true)} /><main className={APP_MAIN_CLASS}>{screen === 'portal' ? children : bar}</main></div>
+    <div className="main-content"><Header onMenuClick={() => setMenu(true)} /><main className={APP_MAIN_CLASS}>{screen === 'portal' ? children : <PmRoom><TaskPageBoundary>{bar}</TaskPageBoundary></PmRoom>}</main></div>
   </div>;
 }

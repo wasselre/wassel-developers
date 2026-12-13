@@ -3,7 +3,7 @@ import {useEffect,useRef,useState} from 'react';
 import type {Row} from '@/lib/propertyManagement/api';
 import {TaskPage,captureTaskPageReturn,type TaskPageReturn} from '@/components/ui/standard/TaskPage';
 import {Button} from '@/components/ui/standard/Button';
-import {DataList} from '@/components/ui/standard/DataList';
+import {DataList} from './PmDataList';
 import {StatusChip} from '@/components/ui/standard/Chips';
 import {ScreenState} from '@/components/ui/standard/States';
 import {RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';

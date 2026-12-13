@@ -12,7 +12,7 @@ import {Plus} from 'lucide-react';
 import type {Row} from '@/lib/propertyManagement/api';
 import {AGREEMENT_STATUS,word} from '@/lib/propertyManagement/labels';
 import {Button} from '@/components/ui/standard/Button';
-import {DataList} from '@/components/ui/standard/DataList';
+import {DataList} from './PmDataList';
 import {EmptyLine} from '@/components/ui/standard/EmptyLine';
 import {RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';
 import {ScreenState} from '@/components/ui/standard/States';

@@ -173,8 +173,16 @@ const boards = new WeakMap<HTMLElement, Board>();
 const lastPlace = new WeakMap<HTMLElement, Placement>();
 const PLACE_VARS = ['--pm-col', '--pm-span', '--pm-row', '--pm-rows'] as const;
 
-function columns(grid: HTMLElement): number {
+/**
+ * The columns the board's own width gives. Placed cards are set aside while counting: a card still placed in column 9 adds
+ * columns of its own to a board that has just become one column (a tablet turned upright), and the board would then keep
+ * its old places, with cards 34 px wide. Exported for the unit test.
+ */
+export function columns(grid: HTMLElement): number {
+  const packed = grid.dataset.pmPacked !== undefined;
+  delete grid.dataset.pmPacked;
   const template = getComputedStyle(grid).gridTemplateColumns;
+  if (packed) grid.dataset.pmPacked = '';
   return template && template !== 'none' ? template.trim().split(/\s+/).length : 1;
 }
 

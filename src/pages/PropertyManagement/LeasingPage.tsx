@@ -12,13 +12,14 @@ import {ENQUIRY_STATUS,LEASE_STATUS,STATUS,word} from '@/lib/propertyManagement/
 import {useHas} from '@/lib/access/useAccess';
 import {APPLICATION_STATUSES,APPLICATION_WINDOW,CLOSED_ENQUIRY_STATUSES,ENQUIRY_STATUSES} from './money/statusViews';
 import {Button} from '@/components/ui/standard/Button';
-import {DataList,type DataColumn} from '@/components/ui/standard/DataList';
+import {DataList,type DataColumn} from './PmDataList';
 import {ListControls} from '@/components/ui/standard/ListControls';
 import {KeyFigures,type KeyFigureItem} from '@/components/ui/standard/KeyFigure';
 import {ViewSwitch} from '@/components/ui/standard/ViewSwitch';
 import {StatusChip} from '@/components/ui/standard/Chips';
 import {useListState} from '@/components/ui/standard/useListState';
 import {useNarrowScreen} from '@/components/ui/standard/responsive';
+import {usePmCards} from './pmRoom';
 import {ScreenState} from '@/components/ui/standard/States';
 import {RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';
 import {captureTaskPageReturn,restoreTaskPageReturn,type TaskPageReturn} from '@/components/ui/standard/TaskPage';
@@ -50,7 +51,7 @@ export function leasingFinished(stage:LeasingGroup,row:Row){return stage==='enqu
 
 export default function LeasingPage(){
  const [searchParams]=useSearchParams();
- const {t,isAr,language}=usePmText(),requestViews=useHas('property','pm.leasing.request_views'),canCreate=useHas('property','pm.leasing.create_lease'),phone=useNarrowScreen(),state=useListState('pm-leasing',{extras:['record','closed']}),stage:LeasingGroup|'all'=(STAGES as readonly string[]).includes(state.view)?state.view as LeasingGroup:'all',closed=state.extras.closed==='yes',selected=state.extras.record,read=usePmLoad(api=>api.leasing({closed:closed?'true':''}),[closed]),[adding,setAdding]=useState(false),[creating,setCreating]=useState(false),[retired,setRetired]=useState(false),[needsRead,setNeedsRead]=useState(false),[observedCan,setObservedCan]=useState<Record<string,boolean>|null>(null),position=useRef<TaskPageReturn|null>(null);
+ const {t,isAr,language}=usePmText(),requestViews=useHas('property','pm.leasing.request_views'),canCreate=useHas('property','pm.leasing.create_lease'),phone=useNarrowScreen(),cards=usePmCards(),state=useListState('pm-leasing',{extras:['record','closed']}),stage:LeasingGroup|'all'=(STAGES as readonly string[]).includes(state.view)?state.view as LeasingGroup:'all',closed=state.extras.closed==='yes',selected=state.extras.record,read=usePmLoad(api=>api.leasing({closed:closed?'true':''}),[closed]),[adding,setAdding]=useState(false),[creating,setCreating]=useState(false),[retired,setRetired]=useState(false),[needsRead,setNeedsRead]=useState(false),[observedCan,setObservedCan]=useState<Record<string,boolean>|null>(null),position=useRef<TaskPageReturn|null>(null);
  // The «إيجار» view (places, owner decision 2026-12-06): every Ejar step, waiting ones first, with its own search
  // (`pm-leasing-ejar-q`, where the old Ejar section's links land). The steps keep their own read, Refresh and permissions;
  // there the page's Refresh reads the steps again (their card has no second one), and the view counts the steps shown.
@@ -90,7 +91,7 @@ export default function LeasingPage(){
   {key:'when',label:t('المرحلة والموعد','Stage and date'),kind:'date',phone:'fact',value:row=>when(row)??'',render:whenText},
   // P13.S5.2: a row's late reason is a second tag in its status column on a computer (one line per row); the phone card
   // keeps it under the chip as before. DataList still orders late rows first and marks them.
-  {key:'status',label:t('الحالة','Status'),kind:'status',phone:'chip',value:row=>statusOf(row),render:row=>{const status=statusOf(row),late=phone?undefined:lateReason(row),tag=late&&lateTag(row);return <span className="pm-leasing__status"><StatusChip tone={status.tone}>{status.label}</StatusChip>{tag&&<span className="pm-leasing__late" title={late}><StatusChip tone="danger">{tag}</StatusChip></span>}</span>;}},
+  {key:'status',label:t('الحالة','Status'),kind:'status',phone:'chip',value:row=>statusOf(row),render:row=>{const status=statusOf(row),late=cards?undefined:lateReason(row),tag=late&&lateTag(row);return <span className="pm-leasing__status"><StatusChip tone={status.tone}>{status.label}</StatusChip>{tag&&<span className="pm-leasing__late" title={late}><StatusChip tone="danger">{tag}</StatusChip></span>}</span>;}},
  ];
  const setStage=(view:string)=>{state.setView(view==='all'?'':view);state.setFilters([]);},startLease=()=>{capture();setCreating(true);},enquire=()=>{capture();setAdding(true);};
  const viewSwitch=<ViewSwitch label={t('عرض التأجير','Leasing views')} id="pm-leasing-view" panelId="pm-leasing-panel" value={ejarView?'ejar':'list'} onChange={key=>setStage(key==='ejar'?'ejar':'all')} items={[{key:'list',label:t('القائمة','List')},{key:'ejar',label:t('إيجار','Ejar'),...(ejarView?{count:ejarCount}:{})}]}/>;

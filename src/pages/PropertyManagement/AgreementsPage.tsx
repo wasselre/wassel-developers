@@ -9,7 +9,7 @@ import {AGREEMENT_STATUS,FEE_BASIS,STATUS,HISTORY_ACTIONS,word} from '@/lib/prop
 import {sar,percent} from '@/lib/commerce/format';
 import {PageTop} from '@/components/ui/standard/PageTop';
 import {Button} from '@/components/ui/standard/Button';
-import {DataList,type DataSort,type DataColumn} from '@/components/ui/standard/DataList';
+import {DataList,type DataSort,type DataColumn} from './PmDataList';
 import {ListControls} from '@/components/ui/standard/ListControls';
 import type {StatusTone} from '@/components/ui/standard/Chips';
 import {StageStrip,type StageStripStep} from '@/components/ui/standard/StageBar';

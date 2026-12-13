@@ -11,13 +11,13 @@
 import { useContext, useEffect, useId, useRef, useState } from 'react';
 import { PmApiContext } from '@/lib/propertyManagement/api';
 import { Overlay } from '@/components/ui/standard/Overlay';
-import { useNarrowScreen } from '@/components/ui/standard/responsive';
+import { usePmCards } from '../pmRoom';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { FormRow, StandardForm, TextField, useStandardForm } from '@/components/ui/standard/Field';
 import { DecimalMoneyField } from '@/components/ui/standard/DecimalMoneyField';
 import { DatePicker } from '@/components/ui/standard/DatePicker';
 import { ShortList } from '@/components/ui/standard/ShortList';
-import { DataList, type DataColumn } from '@/components/ui/standard/DataList';
+import { DataList, type DataColumn } from '../PmDataList';
 import { FailureBanner, RevealedFailureBanner } from '@/components/ui/standard/FailureBanner';
 import { UserFacingError } from '@/components/ui/standard/UserFacingError';
 import { Num } from '@/components/ui/standard/Num';
@@ -45,7 +45,7 @@ export function RefundReviews({ rows, canDecide, leaseHref, onDecided }: {
   onDecided: () => void;
 }) {
   const { t, language } = usePmText(),
-    phone = useNarrowScreen(),
+    phone = usePmCards(),
     [open, setOpen] = useState<RefundReview | null>(null),
     list = useRef<HTMLDivElement>(null),
     // UI-FR-1: the decided row leaves the list, so focus goes to the row now in its place (or the one before), else the list.

@@ -3,7 +3,7 @@ import { withRiyal } from '@/components/ui/standard/format';
 import type {Row} from '@/lib/propertyManagement/api';
 import {QUOTE_ROUTE,REQUEST_STATUS,STATUS,URGENCY,word} from '@/lib/propertyManagement/labels';
 import {plainAmount as amount} from './repairs/amount';
-import {DataList} from '@/components/ui/standard/DataList';
+import {DataList} from './PmDataList';
 import {StatusChip} from '@/components/ui/standard/Chips';
 import {EmptyLine} from '@/components/ui/standard/EmptyLine';
 import {PmCard,pmMoment,usePmText} from './standardPm';

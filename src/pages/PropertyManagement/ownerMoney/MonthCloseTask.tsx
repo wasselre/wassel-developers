@@ -12,7 +12,7 @@ import {Overlay} from '@/components/ui/standard/Overlay';
 import {Button} from '@/components/ui/standard/Button';
 import {TextField} from '@/components/ui/standard/Field';
 import {MonthPicker} from '@/components/ui/standard/MonthPicker';
-import {DataList} from '@/components/ui/standard/DataList';
+import {DataList} from '../PmDataList';
 import {KeyFigures} from '@/components/ui/standard/KeyFigure';
 import {HelpButton} from '@/components/ui/standard/HelpButton';
 import {amountOnly} from '@/components/ui/standard/format';

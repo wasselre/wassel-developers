@@ -5,7 +5,7 @@ import {HANDOFF_STATUS_WORDS,HANDOFF_MODE_WORDS,HANDOFF_EVENT_WORDS,RECEIVER_OFF
 import {LEGAL_OUTCOME,word,storedText} from '@/lib/propertyManagement/labels';
 import {Button} from '@/components/ui/standard/Button';
 import {StatusChip} from '@/components/ui/standard/Chips';
-import {DataList} from '@/components/ui/standard/DataList';
+import {DataList} from './PmDataList';
 import {RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';
 import {usePmLoad} from './parts';
 import {usePmMemoryDraft,pmPendingDraftKeys} from './designScope';

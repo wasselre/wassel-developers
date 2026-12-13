@@ -21,7 +21,7 @@ import { DatePicker } from '@/components/ui/standard/DatePicker';
 import { RevealedFailureBanner } from '@/components/ui/standard/FailureBanner';
 import { FormRow, StandardForm, TextField, Tick, useStandardForm } from '@/components/ui/standard/Field';
 import { icons } from '@/components/ui/standard/icons';
-import { useNarrowScreen } from '@/components/ui/standard/responsive';
+import { usePmCards } from '../pmRoom';
 import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { ScreenState } from '@/components/ui/standard/States';
 import { TaskPage } from '@/components/ui/standard/TaskPage';
@@ -155,7 +155,7 @@ function Section({ title, note, children }: { title: string; note?: string; chil
 export function BuildingSetup(frame: FormFrameProps) {
   const t = useT();
   const isAr = useIsAr();
-  const narrow = useNarrowScreen();
+  const narrow = usePmCards();
   const api = useContext(PmApiContext);
   const buildingsApi = useContext(BuildingsApiContext);
   const navigate = useNavigate();

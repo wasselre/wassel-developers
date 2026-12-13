@@ -4,7 +4,7 @@ import type {Row} from '@/lib/propertyManagement/api';
 import {HISTORY_ACTIONS,word} from '@/lib/propertyManagement/labels';
 import {TaskPage} from '@/components/ui/standard/TaskPage';
 import {Button} from '@/components/ui/standard/Button';
-import {DataList,type DataSort} from '@/components/ui/standard/DataList';
+import {DataList,type DataSort} from './PmDataList';
 import {ScreenState} from '@/components/ui/standard/States';
 import {RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';
 import {pmPendingDraftKeys,pmRecordReadLost} from './designScope';

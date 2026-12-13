@@ -1,0 +1,13 @@
+/* A tablet beside the side menu leaves a page about 428 px; the window is still wider than a phone, so the phone's rules
+   don't apply there. These do. */
+
+/* A record's or a form's title keeps room for whole words: with less than 14rem beside the buttons, they take the next line. */
+@media (min-width: 768px) {
+  .pm-room .standard-task-page > .standard-task-page__header > h1,
+  .pm-room [data-task-page].standard-task-page > .standard-task-page__header > .standard-task-page__title { flex: 1 1 14rem; }
+}
+/* A page head's buttons wrap onto a second line instead of running off the page. */
+.pm-room .standard-page-top__action { min-width: 0; max-width: 100%; }
+/* The new building's agreement: two boxes to a line, so a date is whole. */
+.pm-room[data-tight] .pm-props__setup-three { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.pm-room[data-tight] .pm-props__setup-three > :first-child { grid-column: 1 / -1; }

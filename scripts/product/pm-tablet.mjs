@@ -124,18 +124,18 @@ function read() {
     }
     if (r.left < -1 || r.right > innerWidth + 1) problems.push(`CUT «${name(control)}» passes the screen's edge`);
   }
-  // Squeezed: a word broken into letters (a box narrower than its longest word), or a card too thin to read.
-  const canvas = document.createElement('canvas').getContext('2d');
+  // Squeezed: a word broken over two lines, or a card too thin to read. Long file names and codes may break.
   for (const e of all) {
+    if (e.matches('textarea, input, option, select')) continue;
+    for (const node of [...e.childNodes].filter((n) => n.nodeType === 3 && n.textContent.trim())) {
+      for (const { 0: word, index } of node.textContent.matchAll(/[\p{L}\p{M}]{3,20}/gu)) {
+        const range = document.createRange(); range.setStart(node, index); range.setEnd(node, index + word.length);
+        const tops = new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top / 4)));
+        if (tops.size > 1 && !swiped(e)) { problems.push(`SQUEEZED «${word}» is broken over ${tops.size} lines in ${called(e.closest('h1, h2, h3, button, a, td, th, dd, dt, p, span') ?? e)}`); break; }
+      }
+    }
     const own = [...e.childNodes].filter((n) => n.nodeType === 3 && n.textContent.trim()).map((n) => n.textContent).join(' ').trim();
-    if (!own || e.matches('textarea, input, option')) continue;
-    const style = getComputedStyle(e), width = e.getBoundingClientRect().width;
-    const line = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.4;
-    canvas.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-    const longest = Math.max(...own.split(/[\s–—/·-]+/).map((w) => canvas.measureText(w).width));
-    const lines = Math.round(e.getBoundingClientRect().height / line);
-    if (style.display !== 'inline' && lines >= 2 && longest > width + 4 && longest < 400 && style.whiteSpace !== 'nowrap') problems.push(`SQUEEZED ${called(e)} «${own.slice(0, 40)}» is ${Math.round(width)} px wide and breaks its words`);
-    else if (cuts(e) && e.scrollWidth > e.clientWidth + 1) notes.push(`${own.slice(0, 50)}${e.closest('[title]') ? ' (whole in its title)' : ' (NOT in a title)'}`);
+    if (own && cuts(e) && e.scrollWidth > e.clientWidth + 1) notes.push(`${own.slice(0, 50)}${e.closest('[title]') ? ' (whole in its title)' : ' (NOT in a title)'}`);
   }
   for (const card of all.filter((e) => e.matches('.pm-standard__card, .standard-key-figure, .standard-data-list__card'))) {
     const width = card.getBoundingClientRect().width;

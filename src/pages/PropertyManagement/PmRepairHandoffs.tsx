@@ -5,7 +5,7 @@ import type {PmHandoff,RepairRouting,Row} from '@/lib/propertyManagement/api';
 import {HANDOFF_TYPE,REPAIR_OUTCOME,storedText,word} from '@/lib/propertyManagement/labels';
 import {sar} from '@/lib/commerce/format';
 import {Button} from '@/components/ui/standard/Button';
-import {DataList} from '@/components/ui/standard/DataList';
+import {DataList} from './PmDataList';
 import {StatusChip} from '@/components/ui/standard/Chips';
 import {RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';
 import {usePmLoad} from './parts';

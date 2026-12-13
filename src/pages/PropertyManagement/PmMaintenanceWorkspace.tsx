@@ -10,7 +10,7 @@ import './repairs/repairs.css';
 import {Button} from '@/components/ui/standard/Button';
 import {KeyFigures} from '@/components/ui/standard/KeyFigure';
 import {ListControls} from '@/components/ui/standard/ListControls';
-import {DataList} from '@/components/ui/standard/DataList';
+import {DataList} from './PmDataList';
 import {ScreenState} from '@/components/ui/standard/States';
 import {RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';
 import {useListState} from '@/components/ui/standard/useListState';

@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { itemFor, packRows, placeCards, PACK_GAP, PACK_ROW, type PackItem, type Placement } from './pmBoardPack';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { columns, itemFor, packRows, placeCards, PACK_GAP, PACK_ROW, type PackItem, type Placement } from './pmBoardPack';
 
 const small = itemFor('small', 12);
 const medium = itemFor('medium', 12);
@@ -137,5 +137,16 @@ describe('record board packing (owner, 8 Dec 2026: no empty areas between boxes)
     expect(first[3]).toMatchObject({ column: 0, span: 4, row: 20 });
     const kept = placeCards(12, items, rowsAt, [undefined, undefined, undefined, { column: 4, span: 4, row: 20, rows: 20 }]);
     expect(kept[3]).toMatchObject({ column: 4, span: 4, row: 20 });
+  });
+});
+
+describe('a board that narrows while its cards are placed (a tablet turned upright)', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  it('counts the columns without the placed cards, and leaves the board as it was', () => {
+    const grid = { dataset: { pmPacked: '' } } as unknown as HTMLElement;
+    // The browser adds columns for a card still placed in column 9 of a board that now has one column.
+    vi.stubGlobal('getComputedStyle', (e: HTMLElement) => ({ gridTemplateColumns: e.dataset.pmPacked !== undefined ? '34px 0px 378px' : '428px' }));
+    expect(columns(grid)).toBe(1);
+    expect(grid.dataset.pmPacked).toBe('');
   });
 });

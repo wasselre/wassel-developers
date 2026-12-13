@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import type { Row } from '@/lib/propertyManagement/api';
 import { sar } from '@/lib/commerce/format';
 import { plainAmount } from './amount';
-import { DataList } from '@/components/ui/standard/DataList';
+import { DataList } from '../PmDataList';
 import { ScreenState } from '@/components/ui/standard/States';
 import { usePmLoad } from '../parts';
 import { PmCard, usePmText } from '../standardPm';

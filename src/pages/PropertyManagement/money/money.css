@@ -36,6 +36,8 @@
 .pm-money__sheet-row { display:flex; flex-wrap:wrap; gap:var(--standard-space-8); }
 .pm-money__boxes { margin:0 0 var(--standard-space-16); }
 .pm-money__sub { display:block; color:var(--standard-earth); font-size:var(--standard-text-14); }
+/* What is read aloud in a table's cell belongs to the table's own scrolling box; else the page grows by every row in it. */
+.pm-money-scope .standard-data-list__table-scroll { position:relative; }
 .pm-money__sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
 /* P13.S5.1: on a computer the unit and building links in one cell are two short lines (24 px targets, WCAG 2.5.8); a phone keeps 44 px. */
 @media (min-width:768px) {

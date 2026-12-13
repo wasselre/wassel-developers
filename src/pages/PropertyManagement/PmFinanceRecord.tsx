@@ -9,7 +9,7 @@ import {sar} from '@/lib/commerce/format';
 import {useAccessStore} from '@/lib/access/useAccess';
 import {HISTORY_ACTIONS,STATUS,storedText,word} from '@/lib/propertyManagement/labels';
 import {TaskPage} from '@/components/ui/standard/TaskPage';
-import {DataList} from '@/components/ui/standard/DataList';
+import {DataList} from './PmDataList';
 import {ScreenState} from '@/components/ui/standard/States';
 import {RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';
 import {usePmLoad} from './parts';

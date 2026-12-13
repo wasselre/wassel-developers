@@ -158,7 +158,7 @@ useAppStore.setState({ language, initialized: true, currentUserId: ME.id, authUi
 
 function InspectionPreview(){const [shown,setShown]=React.useState(true);return shown?<InspectionPanel id="inspection-1" onDone={()=>setShown(false)}/>:<Button tone="main" onClick={()=>setShown(true)}>{language==='ar'?'إعادة فتح الفحص':'Reopen inspection'}</Button>;}
 
-function PreviewTaskBoundary({children}:{children:React.ReactNode}){return params.get('screen')==='portal'?<>{children}</>:<TaskPageBoundary>{children}</TaskPageBoundary>;}
+function PreviewTaskBoundary({children}:{children:React.ReactNode}){return params.get('screen')==='portal'||shellFrame?<>{children}</>:<TaskPageBoundary>{children}</TaskPageBoundary>;}
 
 /** The same preview in the other language: every other parameter (screen, list state, open record) is kept. */
 function otherLanguageHref(lang: 'ar' | 'en') {

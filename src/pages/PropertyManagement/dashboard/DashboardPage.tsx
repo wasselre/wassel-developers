@@ -8,7 +8,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState, type Rea
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { KeyFigures, withOpen, type KeyFigureItem } from '@/components/ui/standard/KeyFigure';
 import { BarList, ColumnChart, LineChart, StackedBar, type ChartCategory } from '@/components/ui/standard/Charts';
-import { DataList, type DataColumn } from '@/components/ui/standard/DataList';
+import { DataList, type DataColumn } from '../PmDataList';
 import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { ScreenState } from '@/components/ui/standard/States';
 import { RevealedFailureBanner } from '@/components/ui/standard/FailureBanner';

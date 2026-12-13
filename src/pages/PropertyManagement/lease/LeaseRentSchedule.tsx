@@ -18,7 +18,7 @@ import {
   word,
 } from "@/lib/propertyManagement/labels";
 import { Button } from "@/components/ui/standard/Button";
-import { DataList } from "@/components/ui/standard/DataList";
+import { DataList } from "../PmDataList";
 import { ScreenState } from "@/components/ui/standard/States";
 import { RevealedFailureBanner } from "@/components/ui/standard/FailureBanner";
 import { captureTaskPageReturn } from "@/components/ui/standard/TaskPage";

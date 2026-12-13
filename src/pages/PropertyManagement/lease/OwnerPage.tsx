@@ -13,7 +13,7 @@ import {RecordLink} from './RecordLink';
 import type {Row} from '@/lib/propertyManagement/api';
 import {amountOnly,money} from '@/components/ui/standard/format';
 import {AGREEMENT_STATUS,FEE_BASIS,LEASE_STATE,OCCUPANCY,word} from '@/lib/propertyManagement/labels';
-import {DataList} from '@/components/ui/standard/DataList';
+import {DataList} from '../PmDataList';
 import {ScreenState} from '@/components/ui/standard/States';
 import {RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';
 import {usePmLoad} from '../parts';

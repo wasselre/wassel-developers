@@ -2,5 +2,6 @@
 import {TaskPageBoundary} from '@/components/ui/standard/TaskPageHost';
 import {usePmAuthorityKey} from './designScope';
 import {usePmText} from './standardPm';
+import {PmRoom} from './pmRoom';
 import {PmPortalWorkspace} from './PmPortalWorkspace';
-export default function PortalPage(){const scope=usePmAuthorityKey(),{isAr}=usePmText();return <div className="mx-auto max-w-3xl p-4" dir={isAr?'rtl':'ltr'}><TaskPageBoundary key={scope}><PmPortalWorkspace/></TaskPageBoundary></div>;}
+export default function PortalPage(){const scope=usePmAuthorityKey(),{isAr}=usePmText();return <div className="mx-auto max-w-3xl p-4" dir={isAr?'rtl':'ltr'}><PmRoom><TaskPageBoundary key={scope}><PmPortalWorkspace/></TaskPageBoundary></PmRoom></div>;}

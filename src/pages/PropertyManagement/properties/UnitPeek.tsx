@@ -4,7 +4,7 @@
  * page; «فتح المبنى» opens the building as before. The figures are app_pm_building's, as on the building page.
  */
 import { useContext, useMemo, useState } from 'react';
-import { DataList, type DataColumn, type DataRow } from '@/components/ui/standard/DataList';
+import { DataList, type DataColumn, type DataRow } from '../PmDataList';
 import { ListControls } from '@/components/ui/standard/ListControls';
 import { number } from '@/components/ui/standard/format';
 import { Num } from '@/components/ui/standard/Num';

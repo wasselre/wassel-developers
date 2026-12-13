@@ -433,7 +433,7 @@ function Preview() {
   const screen = <TaskPageBoundary><Screen /></TaskPageBoundary>;
   return <div dir={isAr ? 'rtl' : 'ltr'} lang={isAr ? 'ar' : 'en'}>
     <PmApiContext.Provider value={pmApi}><EjarApiContext.Provider value={ejarApi}><PmPapersContext.Provider value={papersApi}><LeasePagesApiContext.Provider value={pages}>
-      <MemoryRouter initialEntries={['/property-management/leasing']}><LocationProbe />{params.get('frame') === 'shell' ? <AppShellFrame screen={view === 'person' ? 'people' : 'leasing'} language={isAr ? 'ar' : 'en'}>{screen}</AppShellFrame> : screen}</MemoryRouter>
+      <MemoryRouter initialEntries={['/property-management/leasing']}><LocationProbe />{params.get('frame') === 'shell' ? <AppShellFrame screen={view === 'person' ? 'people' : 'leasing'} language={isAr ? 'ar' : 'en'}><Screen /></AppShellFrame> : screen}</MemoryRouter>
     </LeasePagesApiContext.Provider></PmPapersContext.Provider></EjarApiContext.Provider></PmApiContext.Provider>
   </div>;
 }

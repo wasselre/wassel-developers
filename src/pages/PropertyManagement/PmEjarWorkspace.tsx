@@ -11,7 +11,7 @@ import {CAPABILITY_STATUS,EJAR_OPERATION,EJAR_STATE,word} from '@/lib/propertyMa
 import {Button} from '@/components/ui/standard/Button';
 import {RefreshCw} from 'lucide-react';
 import {Tabs} from '@/components/ui/standard/Tabs';
-import {DataList,type DataColumn} from '@/components/ui/standard/DataList';
+import {DataList,type DataColumn} from './PmDataList';
 import {ListControls} from '@/components/ui/standard/ListControls';
 import {ScreenState} from '@/components/ui/standard/States';
 import {RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';

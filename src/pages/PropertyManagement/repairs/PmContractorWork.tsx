@@ -7,7 +7,7 @@ import type { Row } from '@/lib/propertyManagement/api';
 import { REQUEST_STATUS, STATUS, word } from '@/lib/propertyManagement/labels';
 import { plainAmount } from './amount';
 import { useHas } from '@/lib/access/useAccess';
-import { DataList } from '@/components/ui/standard/DataList';
+import { DataList } from '../PmDataList';
 import { ScreenState } from '@/components/ui/standard/States';
 import { TaskPage } from '@/components/ui/standard/TaskPage';
 import { RevealedFailureBanner } from '@/components/ui/standard/FailureBanner';

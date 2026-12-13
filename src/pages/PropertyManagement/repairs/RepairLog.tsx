@@ -8,7 +8,7 @@ import { HISTORY_ACTIONS, word } from '@/lib/propertyManagement/labels';
 import { Button } from '@/components/ui/standard/Button';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { type StatusTone } from '@/components/ui/standard/Chips';
-import { DataList } from '@/components/ui/standard/DataList';
+import { DataList } from '../PmDataList';
 import { TextField } from '@/components/ui/standard/Field';
 import { ScreenState } from '@/components/ui/standard/States';
 import { RevealedFailureBanner } from '@/components/ui/standard/FailureBanner';

@@ -16,6 +16,7 @@ import { useAccessStore, useHas } from '@/lib/access/useAccess';
 import { useIsAr } from './parts';
 import { WorkspaceFrame } from '@/components/layout/WorkspaceFrame';
 import { PM_SECTIONS } from './sections';
+import { PmRoom } from './pmRoom';
 import { MOVED_SECTIONS, PlaceTasks, movedAddress, placeTaskSearch, useSettingsPlace, useTodayPlace } from './places';
 // The workspace look (headings, buttons, colours) is the Sales workspace's, loaded here so a
 // person who opens property management first gets it too.
@@ -36,7 +37,7 @@ const SettingsPage = lazy(() => import('./SettingsPage'));
 /** Sections that draw their own standard page title (PageTop); the shared bar draws the others' (B2.4). */
 const OWN_TITLE = new Set(['dashboard','properties','settings','people','leasing','rent','finance','maintenance','today']);
 
-export default function PropertyWorkspace(){const scope=usePmAuthorityKey();return <TaskPageBoundary key={scope}><PropertyForAuthority/></TaskPageBoundary>;}
+export default function PropertyWorkspace(){const scope=usePmAuthorityKey();return <PmRoom><TaskPageBoundary key={scope}><PropertyForAuthority/></TaskPageBoundary></PmRoom>;}
 function PropertyForAuthority() {
   const { section } = useParams();
   const location = useLocation();

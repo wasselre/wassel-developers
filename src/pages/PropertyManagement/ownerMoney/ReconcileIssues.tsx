@@ -5,7 +5,7 @@
  */
 import type {Row} from '@/lib/propertyManagement/api';
 import {sar} from '@/lib/commerce/format';
-import {DataList} from '@/components/ui/standard/DataList';
+import {DataList} from '../PmDataList';
 import {pmDay,usePmText} from '../standardPm';
 import {PmLink} from '../repairs/links';
 import {rentLeaseHref} from '../lease/links';

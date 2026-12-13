@@ -8,7 +8,7 @@ import {partyName} from '@/lib/parties/api';
 import {useHas} from '@/lib/access/useAccess';
 import {PmContractorWork} from './repairs/PmContractorWork';
 import {Button} from '@/components/ui/standard/Button';
-import {DataList,type DataSort} from '@/components/ui/standard/DataList';
+import {DataList,type DataSort} from './PmDataList';
 import {ListControls} from '@/components/ui/standard/ListControls';
 import {HelpButton} from '@/components/ui/standard/HelpButton';
 import {EmptyLine} from '@/components/ui/standard/EmptyLine';

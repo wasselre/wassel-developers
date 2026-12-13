@@ -10,7 +10,7 @@
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/standard/Button';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
-import { DataList } from '@/components/ui/standard/DataList';
+import { DataList } from './PmDataList';
 import { EmptyLine } from '@/components/ui/standard/EmptyLine';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { FilePreview } from '@/components/ui/standard/FilePreview';

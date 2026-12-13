@@ -9,7 +9,7 @@ import {Num} from '@/components/ui/standard/Num';
 import {amountOnly} from '@/components/ui/standard/format';
 import {clipText,shortDay} from './money/shortDay';
 import type {ActionsMenuItem} from '@/components/ui/standard/ActionsMenu';
-import {DataList,type DataSort} from '@/components/ui/standard/DataList';
+import {DataList,type DataSort} from './PmDataList';
 import {ScreenState} from '@/components/ui/standard/States';
 import {EmptyLine} from '@/components/ui/standard/EmptyLine';
 import {RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';

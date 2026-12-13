@@ -17,7 +17,7 @@ import type {Row} from '@/lib/propertyManagement/api';
 import {EJAR_STATE,ENQUIRY_STATUS,REQUEST_STATUS,URGENCY,word} from '@/lib/propertyManagement/labels';
 import {PageTop} from '@/components/ui/standard/PageTop';
 import {IconButton} from '@/components/ui/standard/Button';
-import {DataList,type DataColumn} from '@/components/ui/standard/DataList';
+import {DataList,type DataColumn} from './PmDataList';
 import {ListControls} from '@/components/ui/standard/ListControls';
 import {ScreenState} from '@/components/ui/standard/States';
 import {RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';

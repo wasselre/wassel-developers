@@ -58,7 +58,7 @@ export default function PreferredProjects({ client, isAr, canEdit, openDetails =
       actions={canEdit && model && !optionsPending ? <Button tone="secondary" icon={<Plus />} onClick={() => setAdding(true)}>{L('إضافة مشروع أو وحدة', 'Add project or unit')}</Button> : undefined}
     >
       <p className="client-tab__text">{L('المشروع الرئيسي: ', 'Main project: ')}<strong>{mainName ? String(mainName) : L('غير محدد', 'Not specified')}</strong></p>
-      <p className="client-tab__meta">{L('تم العرض تعني أننا أرسلنا الخيار؛ مهتم تعني أن العميل أبدى اهتمامه.', 'Presented means we sent the option; Interested means the client expressed interest.')}</p>
+      <p className="client-tab__meta">{L('تم العرض تعني أن الخيار عُرض على العميل؛ مهتم تعني أن العميل أبدى اهتمامه.', 'Presented means the option was shown to the client; Interested means the client expressed interest.')}</p>
       {optionsPending ? <LoadingShapes variant="list" rows={2} label={L('جارٍ تحميل الخيارات…', 'Loading options…')} />
         : visible.length && model ? <ul className="client-tab__list client-tab__divided">{visible.map(option => <OptionRow key={option.id} option={option} isAr={isAr} />)}</ul>
           : <p className="client-tab__note">{L('لا توجد خيارات نشطة محفوظة. تظهر هنا المشاريع والوحدات التي نعرضها على العميل.', 'No active options saved. The projects and units we show this client appear here.')}</p>}

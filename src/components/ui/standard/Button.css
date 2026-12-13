@@ -107,6 +107,11 @@
   white-space: nowrap;
 }
 
+/* A button with an icon alone: its empty words take no room, so no gap pushes the icon off the middle. */
+.standard-button__content > span:empty {
+  display: none;
+}
+
 .standard-button__result {
   opacity: 0;
 }

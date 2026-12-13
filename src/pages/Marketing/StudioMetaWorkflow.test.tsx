@@ -32,11 +32,11 @@ let tree: ReactTestRenderer | undefined;
 beforeEach(() => { vi.stubGlobal('window', { matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }), setTimeout, clearTimeout }); });
 afterEach(() => { if (tree) act(() => tree!.unmount()); tree = undefined; vi.unstubAllGlobals(); });
 
-async function render(view: WorkflowView, { linked, ar = false, afterRun }: { linked: boolean; ar?: boolean; afterRun?: WorkflowView }) {
+async function render(view: WorkflowView, { linked, ar = false, afterRun, running }: { linked: boolean; ar?: boolean; afterRun?: WorkflowView; running?: boolean }) {
   const api = fakeApi(view, afterRun);
   await act(async () => {
     tree = create(<MetaWorkflowPanel campaignId={campaignId} objective="traffic" lifetimeBudget={300} destination="website" url="https://example.com/"
-      items={[{ id: 'content-1', title: 'Approved design', approved: true }]} ar={ar} api={api} linked={linked} />);
+      items={[{ id: 'content-1', title: 'Approved design', approved: true }]} ar={ar} api={api} linked={linked} running={running} />);
   });
   return { tree: tree!, api };
 }
@@ -209,11 +209,11 @@ describe('One filled main button, and the approved export', () => {
   it('loads the approved file only when pressed, and shows it with the approved caption and no headline or button', async () => {
     const preview = vi.fn(async () => 'data:image/png,sample'), onShow = vi.fn();
     const beside = await setup(withFile(), { preview, onShow });
-    expect(onShow).toHaveBeenCalledWith({ contentId: 'content-1', caption: 'Approved caption' });
+    expect(onShow).toHaveBeenCalledWith({ contentId: 'content-1', caption: 'Approved caption', planned: true });
     expect(preview).not.toHaveBeenCalled();
     await press(beside.tree, 'Review approved export');
     expect(preview).toHaveBeenCalledWith(fileId);
-    expect(onShow).toHaveBeenLastCalledWith({ contentId: 'content-1', caption: 'Approved caption', format: '4:5', fileId, media: { type: 'image', url: 'data:image/png,sample', alt: 'Approved export: Approved design' } });
+    expect(onShow).toHaveBeenLastCalledWith({ contentId: 'content-1', caption: 'Approved caption', planned: true, format: '4:5', fileId, media: { type: 'image', url: 'data:image/png,sample', alt: 'Approved export: Approved design' } });
     act(() => beside.tree.unmount());
     // With no device beside the steps (a linked campaign, a phone) it opens under its button.
     const alone = await setup(withFile(), { preview });
@@ -234,5 +234,44 @@ describe('The file check’s warnings on an Arabic page', () => {
     act(() => english.tree.unmount());
     const { tree } = await render(withFile(), { linked: false, ar: true });
     expect(textOf(tree.root)).toContain('راجع وضوح النص وقصّ الصورة في الفيد. A new warning.');
+  });
+});
+
+describe('What the ad steps say about pausing', () => {
+  it('speaks only of the unfinished ads while the campaign is on at Meta', async () => {
+    const { tree } = await render(rejectedAd(), { linked: true, running: true });
+    const words = textOf(tree.root);
+    expect(words).toContain('Unfinished ads are paused');
+    expect(words).toContain('Unfinished ads stay paused and spend nothing until someone turns them on.');
+    expect(words).not.toMatch(/Paused · no spending|Spending stays off/);
+    const retry = tree.root.findAllByType('button').find((button) => textOf(button) === 'Retry')!;
+    await act(async () => { retry.props.onClick(); });
+    expect(textOf(tree.root)).toContain('All ad sets, creatives and ads are created and verified.');
+    expect(textOf(tree.root)).not.toMatch(/remain paused|Unfinished ads/);
+  });
+
+  it('keeps Meta’s reviewed words, with the budget as the page writes money, while nothing runs', async () => {
+    for (const linked of [true, false]) {
+      const { tree } = await render(withFile(), { linked });
+      const words = textOf(tree.root).replace(/\s/g, ' ');
+      expect(words).toContain('Paused · no spending');
+      expect(words).toMatch(/Planned lifetime budget: SAR 99\.90 · Ends: .+ · Spending stays off\./);
+      act(() => tree.unmount());
+    }
+    expect(textOf((await render(allCreated(), { linked: false })).tree.root)).toContain('Campaigns, ad sets and ads remain paused; spending is disabled.');
+  });
+
+  it('tells the preview whether the files are checked: yes with a plan, not for a ticked content or while editing', async () => {
+    const onShow = vi.fn();
+    const fresh = await setup(noPlan, { onShow });
+    await act(async () => { tick(fresh.tree, /^Approved design/).props.onChange({ target: { checked: true } }); });
+    expect(onShow.mock.lastCall![0].planned).toBeFalsy();
+    act(() => fresh.tree.unmount());
+    const { tree } = await setup(withFile(), { onShow });
+    expect(onShow.mock.lastCall![0].planned).toBe(true);
+    await press(tree, 'Edit plan');
+    expect(onShow.mock.lastCall![0].planned).toBe(false);
+    await press(tree, 'Cancel');
+    expect(onShow.mock.lastCall![0].planned).toBe(true);
   });
 });

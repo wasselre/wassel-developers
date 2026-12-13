@@ -157,7 +157,7 @@ type Tab = "results" | "sets" | "ads" | "content" | "arrivals";
  */
 export function CampaignLive({ campaignId, projectId, ar, apis = campaignApis, content, contentCount, setup, workflow, creativeOf, metaCreated = false, head, project, account }: {
   campaignId: string; projectId: string | null; ar: boolean; apis?: CampaignApis;
-  content: ReactNode; contentCount: number; setup: ReactNode; workflow?: ReactNode; creativeOf?: (metaAdId: string) => Creative | null;
+  content: ReactNode; contentCount: number; setup: ReactNode; workflow?: ReactNode | ((running: boolean) => ReactNode); creativeOf?: (metaAdId: string) => Creative | null;
   /** The campaign box in `setup` reports the paused campaign created in Meta, before the app links it. */
   metaCreated?: boolean;
   /** Draws the page's head. Before the campaign is linked its whole state is one word, so it sits beside the title. */
@@ -187,8 +187,8 @@ export function CampaignLive({ campaignId, projectId, ar, apis = campaignApis, c
   const linked = !!d.meta?.meta_campaign_ids.length;
   // While a reload runs (a new period, the 5-minute reload, Refresh) the numbers are briefly absent: keep the last
   // known linked state for this campaign so the paused ad steps are not unmounted mid-run.
-  const lastLinked = useRef<{ campaignId: string; linked: boolean } | null>(null);
-  if (d.meta) lastLinked.current = { campaignId, linked };
+  const lastLinked = useRef<{ campaignId: string; linked: boolean; on: boolean } | null>(null);
+  if (d.meta) lastLinked.current = { campaignId, linked, on: d.meta.objects.some((o) => o.level === "campaign" && o.effective_status === "ACTIVE") };
   const workflowShown = d.meta ? linked : lastLinked.current?.campaignId === campaignId && lastLinked.current.linked;
   // The campaign's first day with numbers, known from a «since start» read and kept while a shorter period shows.
   const started = useRef<{ campaignId: string; day: string | null } | null>(null);
@@ -229,7 +229,7 @@ export function CampaignLive({ campaignId, projectId, ar, apis = campaignApis, c
       )}
       {unknown && project}
       </div>}
-      {workflowShown && workflow}
+      {workflowShown && (typeof workflow === "function" ? workflow(!!lastLinked.current?.on) : workflow)}
       {!inMeta && !unknown && setup}
       <Tabs label={t('أقسام الحملة', 'Campaign sections')} selectedKey={shown} onChange={(key) => setTab(key as Tab)} items={tabs.map(([key, label]) => ({ key, label, content: null }))} />
       {d.appError && inMeta && shown !== "content" && (
@@ -696,7 +696,7 @@ function NoneShown({ cols, table, onTable, ar }: TableProps & { cols: number; ar
 /** Phone lists retain the same column sorting/filter commands outside the desktop table. */
 function PhoneTableControls({ name, booked = false, ...p }: TableProps & { name: string; booked?: boolean; statuses: string[]; ar: boolean }) {
   const columns: [ColumnKey, string][] = [['name', name], ...META_HEAD(p.ar), ...APP_HEAD(p.ar, booked)];
-  return <details className="marketing-campaign-controls"><summary>{p.ar ? 'الترتيب والفلاتر' : 'Sort and filters'}</summary>
+  return <details className="marketing-campaign-controls"><summary>{p.ar ? 'الترتيب والفلاتر' : 'Sort and filters'}<ChevronDown size={20} aria-hidden="true" /></summary>
     <div>{columns.map(([col, label]) => <div key={col}><ColumnControls {...p} col={col} label={label} /></div>)}</div>
   </details>;
 }

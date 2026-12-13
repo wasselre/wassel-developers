@@ -27,7 +27,7 @@ const apis = (linked: boolean): CampaignApis => ({
 let tree: ReactTestRenderer | undefined;
 afterEach(() => { if (tree) act(() => tree!.unmount()); tree = undefined; vi.unstubAllGlobals(); });
 
-async function render(linked: boolean, given = apis(linked), metaCreated?: boolean, creativeOf?: (id: string) => Creative | null) {
+async function render(linked: boolean, given = apis(linked), metaCreated?: boolean, creativeOf?: (id: string) => Creative | null, steps?: (running: boolean) => JSX.Element) {
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
   vi.stubGlobal('localStorage', { getItem: () => null, setItem() {}, removeItem() {} });
   vi.stubGlobal('addEventListener', () => undefined);
@@ -35,7 +35,7 @@ async function render(linked: boolean, given = apis(linked), metaCreated?: boole
   vi.stubGlobal('window', globalThis);
   await act(async () => {
     tree = create(<CampaignLive campaignId="00000000-0000-4000-8000-000000000154" projectId="p" ar={false} apis={given}
-      content={<p>content</p>} contentCount={0} setup={<p data-testid="setup">setup</p>} workflow={<p data-testid="workflow">workflow</p>} metaCreated={metaCreated} creativeOf={creativeOf} />);
+      content={<p>content</p>} contentCount={0} setup={<p data-testid="setup">setup</p>} workflow={steps ?? <p data-testid="workflow">workflow</p>} metaCreated={metaCreated} creativeOf={creativeOf} />);
   });
   await act(async () => { await Promise.resolve(); });
   return tree!;
@@ -133,3 +133,15 @@ it('writes the plan\'s budget as the page writes money', () => {
   expect(formats(true, 'SAR').money(100)).toContain('ريال');
 });
 
+it('tells the ad steps when the campaign is on at Meta', async () => {
+  const seen: boolean[] = [];
+  const on = (effective_status: string) => ({ ...numbers(true), objects: [{ meta_id: 'c', level: 'campaign', name: 'C', effective_status, issues: [], period: null, today: null, total: null }] }) as unknown as MetaCampaignNumbers;
+  for (const status of ['ACTIVE', 'PAUSED']) {
+    const given = apis(true);
+    vi.mocked(given.meta.campaign).mockImplementation(async () => on(status));
+    await render(true, given, undefined, undefined, (running) => { seen.push(running); return <p>steps</p>; });
+    const last = seen.at(-1);
+    expect(last).toBe(status === 'ACTIVE');
+    act(() => tree!.unmount()); tree = undefined;
+  }
+});

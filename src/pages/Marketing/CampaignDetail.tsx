@@ -103,7 +103,7 @@ export function CampaignDetail({ campaignApi }: { campaignApi?: CampaignApis } =
         account={account}
         campaignId={c.id}
         metaCreated={created}
-        workflow={<StudioMetaWorkflow campaignId={c.id} linked account={account} />}
+        workflow={(running) => <StudioMetaWorkflow campaignId={c.id} linked account={account} running={running} />}
         projectId={c.project_id}
         ar={s.ar}
         contentCount={content.length}
@@ -155,7 +155,9 @@ export function CampaignDetail({ campaignApi }: { campaignApi?: CampaignApis } =
                 <div className="campaign-card__head"><h3>{s.text("الإعلان", "The ad")}</h3></div>
                 <AdDevice ar={s.ar} account={account} media={ad?.media} caption={ad?.caption} format={ad?.format} switchable
                   emptyText={ad
-                    ? s.text("يظهر التصميم هنا عند الضغط على «عرض الملف المعتمد».", "The design shows here when you press «Review approved export».")
+                    ? ad.planned
+                      ? s.text("يظهر التصميم هنا عند الضغط على «عرض الملف المعتمد».", "The design shows here when you press “Review approved export”.")
+                      : s.text("يظهر التصميم هنا بعد فحص الملفات.", "The design shows here after the files are checked.")
                     : s.text("لا محتوى معتمداً بعد.", "No approved content yet.")} />
               </section>
               <section className="campaign-card">

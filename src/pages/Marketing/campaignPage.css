@@ -118,3 +118,14 @@
 .campaign-page .app-dot.success { background: var(--standard-success); }
 .campaign-page .app-dot.attention { background: var(--standard-copper); }
 .campaign-page .app-dot.danger { background: var(--standard-danger); }
+
+/* The ads list on a phone: the name starts where its state and ad set start, and the sorting opens from a button. */
+.app-marketing .campaign-page .marketing-campaign-card .app-meta-name { justify-content: start; padding-inline: 0; text-align: start; }
+.campaign-page .marketing-campaign-controls summary { display: inline-flex; gap: var(--standard-space-8); padding: var(--standard-space-8) var(--standard-space-16); border: 1px solid var(--standard-border-30); border-radius: var(--standard-radius-12); background: var(--standard-white); color: var(--standard-earth); font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); list-style: none; }
+.campaign-page .marketing-campaign-controls summary::-webkit-details-marker { display: none; }
+.campaign-page .marketing-campaign-controls summary:focus-visible { outline: 2px solid var(--standard-copper); outline-offset: 2px; }
+.campaign-page .marketing-campaign-controls[open] summary svg { transform: rotate(180deg); }
+
+/* Where the numbers come from is said over the first of them; a content's name sits just above its number. */
+.app-marketing .campaign-page .app-camp-table .app-meta-band th { text-align: start; }
+.app-marketing .campaign-page .app-table .app-title-cell a { display: flex; align-items: flex-end; margin-block-end: 0; }

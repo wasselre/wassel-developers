@@ -32,7 +32,7 @@ export function StudioMetaCampaign({ campaignId, onCreated, note }: { campaignId
   const unknown = ['attempted', 'uncertain'].includes(draft?.state ?? '');
   return <section className="campaign-card" aria-label="Meta campaign draft">
     <div className="campaign-card__head"><h3>{s.text('الحملة في Meta', 'Campaign in Meta')}</h3>
-      <Status tone={created ? 'success' : 'attention'}>{busy ? s.text('جارٍ الفحص', 'Checking') : created ? s.text('أُنشئت · متوقفة', 'Created · paused') : unknown ? s.text('تحتاج تأكيد النتيجة', 'Confirmation needed') : s.text('لم تُنشأ بعد', 'Not created')}</Status>
+      <Status tone="attention">{busy ? s.text('جارٍ الفحص', 'Checking') : created ? s.text('أُنشئت · متوقفة', 'Created · paused') : unknown ? s.text('تحتاج تأكيد النتيجة', 'Confirmation needed') : s.text('لم تُنشأ بعد', 'Not created')}</Status>
     </div>
     <p className="campaign-card__text">{s.text('أنشئ الحملة العقارية متوقفة، ثم جهّز مجموعاتها وتصاميمها وإعلاناتها في القسم التالي. يبقى الإنفاق غير مفعّل.', 'Create the paused housing campaign, then prepare its ad sets, creatives and ads below. Spending remains disabled.')}</p>
     {unknown && <p className="campaign-line" role="status">{s.text('قد يكون الطلب وصل إلى Meta. أعد التحقق من النتيجة؛ لن يُرسل طلب إنشاء آخر.', 'Meta may have received the request. Recheck its result; another create request will not be sent.')}</p>}

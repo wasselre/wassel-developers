@@ -8,6 +8,7 @@ import { SelectField } from '@/components/ui/standard/SelectField';
 import type { PreviewFormat, PreviewMedia } from '@/components/ui/standard/PostPreview';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { AdDevice, approvalOf, formatOf } from './StudioCampaignView';
+import { formats } from './StudioMetaNumbers';
 import { dateText, useStudio } from './StudioWorkspace';
 import { approved } from '@/lib/marketingOS/app';
 import { loadMetaWorkflow,prepareMetaWorkflow,runMetaWorkflowStep,metaWorkflowOptions,previewMetaApprovedFile } from '@/lib/metaConnection/client';
@@ -27,7 +28,8 @@ export interface WorkflowApi {
 }
 const api:WorkflowApi={load:loadMetaWorkflow,prepare:prepareMetaWorkflow,run:runMetaWorkflowStep,options:metaWorkflowOptions,preview:previewMetaApprovedFile};
 /** The ad the page's device shows: its words from the plan, and its file once the person has asked for it. */
-export interface ShownAd {contentId:string;caption:string;format?:PreviewFormat;fileId?:string;media?:PreviewMedia}
+/** `planned`: its files are checked and can be opened here. */
+export interface ShownAd {contentId:string;caption:string;planned?:boolean;format?:PreviewFormat;fileId?:string;media?:PreviewMedia}
 /** Loads the planned file only when pressed. It shows in the page's device when there is one beside the steps, else under the button. */
 function ApprovedExport({ad,kind,title,ar,account,preview,shown,onShow}:{ad:ShownAd&{fileId:string};kind:'image'|'video';title:string;ar:boolean;account?:string;preview:WorkflowApi['preview'];shown?:boolean;onShow?:(ad:ShownAd)=>void}) {
   const [media,setMedia]=useState<PreviewMedia|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
@@ -45,7 +47,9 @@ const WARNINGS:Record<string,string>={
 /** The device beside the steps: what it shows, and who hears which ad it should show. Without it a file opens under its button. */
 interface PagePreview {account?:string;shown?:ShownAd|null;onShow?:(ad:ShownAd)=>void;
   /** An earlier step of the page still has the main button (the campaign is not in Meta yet), so this card has none. */
-  waiting?:boolean}
+  waiting?:boolean;
+  /** The campaign is on at Meta, so this card may speak only of its own unfinished ads. */
+  running?:boolean}
 /** `linked`: the campaign is already in Meta (CampaignLive); the panel then shows only while a step is unfinished. */
 export function StudioMetaWorkflow({campaignId,linked=false,...page}:{campaignId:string;linked?:boolean}&PagePreview) {
   const s=useStudio(),c=s.data.campaigns.find(x=>x.id===campaignId)!;
@@ -80,7 +84,7 @@ export function MetaWorkflowPanel(p:{campaignId:string;objective:string;lifetime
   // The device follows the plan's first ad, then whatever the person opens or ticks.
   const show=useRef(p.onShow);show.current=p.onShow;
   const first=view?.plan?.content[0],planned=first?.id;
-  useEffect(()=>{if(first)show.current?.({contentId:first.id,caption:first.caption});},[planned]);
+  useEffect(()=>{if(first)show.current?.({contentId:first.id,caption:first.caption,planned:!editing});},[planned,editing]);
   async function runAll(){stop.current=false;setReview(false);await task(async()=>{
     let current=view;if(!current?.plan)return;
     for(let n=0;n<300&&!stop.current&&mounted.current;n++) {
@@ -115,10 +119,13 @@ export function MetaWorkflowPanel(p:{campaignId:string;objective:string;lifetime
   const blocked=busy?undefined:!selected.length?t('اختر محتوى معتمداً أولاً.','Choose approved content first.'):ended?t('اختر تاريخ انتهاء في المستقبل.','Choose an end date in the future.'):!settings.policyReviewed?t('ضع علامة المراجعة أعلاه أولاً.','Tick the review above first.'):undefined;
   // Written as the date box writes it, in the same (the person's) time zone.
   const end=view?.plan&&Number.isFinite(Date.parse(view.plan.settings.endsAt))?localDateTime(view.plan.settings.endsAt):'',planEnd=end?formatDateTime(end.slice(0,10),end.slice(11,16),new Date(),p.ar?'ar':'en'):'—';
+  // Every ad set and ad of a plan is sent to Meta as PAUSED and read back as PAUSED before it counts as verified (workflowPolicy.ts,
+  // workflowRunner.ts). On a campaign that is on, only the unfinished ones are sure to be: someone may have turned the others on.
+  const apart=!!p.running&&unfinished;
   const main=p.waiting?'secondary' as const:'main' as const;
   const variantName=(v:Variant)=>v==='feed'?t('فيد','Feed'):t('ستوري وريلز','Stories/Reels');
   return <section className="campaign-card" aria-labelledby={headingId} data-meta-workflow={p.linked?'linked':'setup'}>
-    <div className="campaign-card__head"><h3 id={headingId}>{t('المجموعات والإعلانات في Instagram','Instagram ad sets and ads')}</h3><StatusChip tone="sand">{t('متوقفة · دون إنفاق','Paused · no spending')}</StatusChip></div>
+    <div className="campaign-card__head"><h3 id={headingId}>{t('المجموعات والإعلانات في Instagram','Instagram ad sets and ads')}</h3>{!(p.running&&done)&&<StatusChip tone="sand">{apart?t('الإعلانات غير المكتملة متوقفة','Unfinished ads are paused'):t('متوقفة · دون إنفاق','Paused · no spending')}</StatusChip>}</div>
     <p className="campaign-card__text">{both?t('تصميم مستقل للفيد وآخر للستوري والريلز. تُستخدم الملفات والتعليقات المعتمدة فقط.','Separate feed and Stories/Reels exports. Only approved designs and captions are used.'):ad.instagram_feed?t('الفيد فقط. تُستخدم الملفات والتعليقات المعتمدة فقط.','Feed only. Only approved designs and captions are used.'):t('الستوري والريلز فقط. تُستخدم الملفات والتعليقات المعتمدة فقط.','Stories and Reels only. Only approved designs and captions are used.')}</p>
     {error&&<p role="alert" className="campaign-line campaign-line--danger">{error}</p>}
     {p.linked&&unfinished&&<p className="campaign-line">{t('بعض خطوات الإعلانات لم تكتمل. أعد المحاولة أو أعد الفحص هنا؛ الخطة للقراءة فقط.','Some ad steps are not finished. Retry or recheck them here; the plan is read-only.')}</p>}
@@ -153,12 +160,12 @@ export function MetaWorkflowPanel(p:{campaignId:string;objective:string;lifetime
         {editing&&<Button tone="secondary" disabled={busy} onClick={()=>setEditing(false)}>{t('إلغاء','Cancel')}</Button>}
       </div>
     </div>:<div className="campaign-form">
-      <p className="campaign-line">{t('الميزانية الكاملة المخططة','Planned lifetime budget')}: <bdi dir="ltr">{view.plan.settings.lifetimeBudget} {ad.currency}</bdi> · {t('تنتهي','Ends')}: <bdi>{planEnd}</bdi> · {(view.plan.settings.variants??['feed','vertical']).length===2?t('تُقسم بين الفيد والستوري والريلز. لا يبدأ الإنفاق.','Split across feed and Stories/Reels. Spending stays off.'):t('لا يبدأ الإنفاق.','Spending stays off.')}</p>
+      <p className="campaign-line">{t('الميزانية الكاملة المخططة','Planned lifetime budget')}: <bdi dir="ltr">{formats(p.ar,ad.currency).money(view.plan.settings.lifetimeBudget)}</bdi> · {t('تنتهي','Ends')}: <bdi>{planEnd}</bdi> · {(view.plan.settings.variants??['feed','vertical']).length===2?t('تُقسم بين الفيد والستوري والريلز. ','Split across feed and Stories/Reels. '):''}{apart?t('تبقى الإعلانات غير المكتملة متوقفة دون إنفاق حتى يشغّلها أحد.','Unfinished ads stay paused and spend nothing until someone turns them on.'):p.running?'':t('لا يبدأ الإنفاق.','Spending stays off.')}</p>
       {view.plan.content.map(c=><div key={c.id} className="campaign-planned"><h4>{c.title}</h4><p className="campaign-planned__caption" dir="auto">{c.caption}</p>
         <ul className="campaign-rows">{(view.plan?.settings.variants??(['feed','vertical'] as const)).flatMap(v=>c.media[v].map(m=><li key={`${v}:${m.fileId}`} className="campaign-export">
           <div className="campaign-rows__words"><b>{variantName(v)}</b><span><bdi dir="ltr">{m.width} × {m.height} · {(m.bytes/1048576).toFixed(1)} MB{m.duration?` · ${m.duration.toFixed(1)} s`:''}</bdi></span>{m.warnings.length>0&&<span dir="auto">{m.warnings.map(x=>p.ar?WARNINGS[x]??x:x).join(' ')}</span>}</div>
-          <ApprovedExport ad={{contentId:c.id,caption:c.caption,format:formatOf(m.width,m.height),fileId:m.fileId}} kind={m.kind} title={c.title} ar={p.ar} account={p.account} preview={p.api.preview} shown={p.shown?.fileId===m.fileId} onShow={p.onShow}/></li>))}</ul></div>)}
-      {done&&<p role="status" className="campaign-line campaign-line--success">{t('تم إنشاء جميع المجموعات والمواد والإعلانات والتحقق منها. الحملات والمجموعات والإعلانات متوقفة؛ الإنفاق غير مفعّل.','All ad sets, creatives and ads are created and verified. Campaigns, ad sets and ads remain paused; spending is disabled.')}</p>}
+          <ApprovedExport ad={{contentId:c.id,caption:c.caption,planned:true,format:formatOf(m.width,m.height),fileId:m.fileId}} kind={m.kind} title={c.title} ar={p.ar} account={p.account} preview={p.api.preview} shown={p.shown?.fileId===m.fileId} onShow={p.onShow}/></li>))}</ul></div>)}
+      {done&&<p role="status" className="campaign-line campaign-line--success">{p.running?t('تم إنشاء جميع المجموعات والمواد والإعلانات والتحقق منها.','All ad sets, creatives and ads are created and verified.'):t('تم إنشاء جميع المجموعات والمواد والإعلانات والتحقق منها. الحملات والمجموعات والإعلانات متوقفة؛ الإنفاق غير مفعّل.','All ad sets, creatives and ads are created and verified. Campaigns, ad sets and ads remain paused; spending is disabled.')}</p>}
       {(!p.linked||runnable||busy)&&<div className="campaign-actions">
         {!done&&(!p.linked||runnable)&&<Button tone={review?'secondary':main} disabled={busy} onClick={()=>setReview(true)}>{t('إنشاء جميع الإعلانات متوقفة','Create all ads as paused')}</Button>}
         {!p.linked&&<Button tone="secondary" disabled={busy} onClick={edit}>{frozen?t('إضافة محتوى معتمد','Add approved content'):t('تعديل الخطة','Edit plan')}</Button>}

@@ -16,7 +16,12 @@
   display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); grid-template-rows: auto 1fr; align-items: start; gap: var(--standard-space-16) var(--standard-space-24);
 }
 .marketing-modal-content:has(> :is(.publish-schedule, .publish-details)) > .standard-failure-banner { flex: 0 0 auto; margin-block-end: var(--standard-space-16); }
-.publish-schedule__preview > .app-btn { max-width: 100%; height: auto; text-align: center; white-space: normal; }
+/* A post's facts and its phone need no more than this. */
+.standard-overlay__surface--dialog.standard-overlay__surface--wide:has(.publish-details) { width: min(760px, calc(100vw - 48px)); }
+/* A link drawn as the shared Button: its box centres the words, which may take two lines. */
+.publish-link { display: inline-flex; gap: var(--standard-space-8); max-width: 100%; text-align: center; text-decoration: none; }
+/* TikTok's refresh button keeps its place and words, in the same secondary look. */
+.publish-schedule__form .app-card-top > .app-btn { padding-inline: var(--standard-space-16); border-color: var(--standard-border-30); border-radius: var(--standard-radius-12); color: var(--standard-earth); font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); }
 .publish-schedule__form { display: grid; grid-column: 1; align-content: start; gap: var(--standard-space-16); min-width: 0; }
 .publish-schedule__preview, .publish-details__preview {
   position: sticky; inset-block-start: 0; grid-column: 2; grid-row: 1 / span 2; display: grid; justify-items: center; gap: var(--standard-space-12); min-width: 0;
@@ -38,9 +43,11 @@
 /* ── the post in the phone or the laptop ────────────────────────────── */
 .publication-preview { display: grid; justify-items: center; gap: var(--standard-space-12); width: 100%; min-width: 0; }
 /* The whole phone, with the switch over it and the caption under it, fits beside the form on a short screen. */
-.publication-preview__device { --device-tall: clamp(400px, calc(100dvh - 424px), 560px); --device-phone: calc(var(--device-tall) / 2); }
-/* The words that will be sent, in full: a long caption scrolls here. */
-.publication-preview__caption { box-sizing: border-box; width: 100%; max-height: 64px; margin: 0; overflow: hidden auto; color: var(--standard-shade); font-size: var(--standard-text-14); line-height: var(--standard-line-interface); white-space: pre-wrap; overflow-wrap: anywhere; }
+.publication-preview__device { --device-tall: clamp(360px, calc(100dvh - 432px), 560px); --device-phone: calc(var(--device-tall) / 2); }
+/* The words that will be sent, in full. A long caption gets its own box and scrolls there; its last line shows half, so it
+   is seen to go on, and nothing under it is pushed away. */
+.publication-preview__caption { box-sizing: border-box; width: 100%; max-height: 92px; margin: 0; overflow: hidden auto; color: var(--standard-shade); font-size: var(--standard-text-14); line-height: var(--standard-line-interface); white-space: pre-wrap; overflow-wrap: anywhere; }
+.publication-preview__caption[data-long] { padding: var(--standard-space-8) var(--standard-space-12); border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-12); }
 .publication-preview__caption:focus-visible { outline: 2px solid var(--standard-copper); outline-offset: 2px; }
 .publication-preview__waiting { margin: 0; padding: var(--standard-space-16); color: var(--standard-earth); font-size: var(--standard-text-14); text-align: center; }
 
@@ -51,72 +58,131 @@
 
 /* ── a publication's details ────────────────────────────────────────── */
 .publish-details__facts { display: grid; grid-column: 1; align-content: start; gap: var(--standard-space-16); min-width: 0; font-size: var(--standard-text-16); }
-.publish-details__facts > p { margin: 0; color: var(--standard-earth); }
+.publish-facts { margin: 0; }
+.publish-facts > div { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: center; gap: var(--standard-space-12); min-height: var(--standard-tap-computer); }
+.publish-facts dt { color: var(--standard-earth); font-size: var(--standard-text-14); }
+.publish-facts dd { display: flex; align-items: center; gap: var(--standard-space-8); min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .publish-details__facts .app-notice { margin: 0; }
 .publish-details__head { display: flex; align-items: start; justify-content: space-between; gap: var(--standard-space-12); }
 .publish-details__head h3 { min-width: 0; margin: 0; font-size: var(--standard-text-20); font-weight: var(--standard-weight-bold); overflow-wrap: anywhere; }
 .publish-details__links { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); }
 
 /* ── the page ───────────────────────────────────────────────────────── */
-.publish-page, .publish-view { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-16); min-width: 0; }
+/* The page is the workspace's .mw-page too; two classes keep this spacing whichever stylesheet loads last. */
+.publish-page.mw-page, .publish-view { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-16); min-width: 0; }
 .publish-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8) var(--standard-space-16); min-width: 0; }
-.publish-bar__month { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8); min-width: 0; }
-.publish-bar__month h2 { min-width: 148px; margin: 0; font-size: var(--standard-text-18); font-weight: var(--standard-weight-bold); text-align: center; }
+.publish-bar__month { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8) var(--standard-space-12); min-width: 0; }
 .publish-bar > .marketing-filter-row { margin-inline-start: auto; }
 
-.publish-month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); overflow: hidden; border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-16); background: var(--standard-white); }
-.publish-month__weekday { padding: var(--standard-space-8); color: var(--standard-earth); font-size: var(--standard-text-14); text-align: center; }
-.publish-month__day { display: grid; align-content: start; gap: var(--standard-space-4); min-width: 0; min-height: 88px; padding: var(--standard-space-4); border-block-start: 1px solid var(--standard-divider-10); border-inline-start: 1px solid var(--standard-divider-10); }
-.publish-month__day:nth-child(7n + 1) { border-inline-start: 0; }
-.publish-month__day > strong { display: grid; place-items: center; width: 24px; height: 24px; color: var(--standard-earth); font-size: var(--standard-text-14); }
+/* The month, the same as the Calendar's (workspace/calendar.css .cal-step, .cal-grid, .cal-list): the two are to share one
+   set of rules once both screens are in. */
+.publish-step { box-sizing: border-box; display: flex; align-items: center; border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-12); background: var(--standard-white); }
+.publish-page .publish-step .standard-icon-button { width: var(--standard-tap-computer); min-width: var(--standard-tap-computer); height: var(--standard-tap-computer); min-height: var(--standard-tap-computer); }
+.publish-page .publish-step h2 { min-width: 144px; margin: 0; padding-inline: var(--standard-space-4); font-size: var(--standard-text-18); font-weight: var(--standard-weight-bold); line-height: var(--standard-line-interface); text-align: center; }
+
+.publish-month { overflow: hidden; border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-16); background: var(--standard-white); }
+.publish-month__week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.publish-month__names > div { padding: var(--standard-space-8) 14px; color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); text-align: start; }
+.publish-month__day { box-sizing: border-box; display: flex; flex-direction: column; gap: var(--standard-space-4); min-width: 0; min-height: 92px; padding: 2px var(--standard-space-4) var(--standard-space-4); border-block-start: 1px solid var(--standard-divider-10); }
+.publish-month__day + .publish-month__day { border-inline-start: 1px solid var(--standard-divider-10); }
 .publish-month__day[data-outside] { background: var(--standard-cream); }
-.publish-month__day[data-outside] > strong { font-weight: var(--standard-weight-medium); }
-.publish-month__day[data-today] > strong { border-radius: var(--standard-radius-chip); background: var(--standard-shade); color: var(--standard-cream); font-weight: var(--standard-weight-extra-bold); }
+.publish-month__number { display: grid; place-items: center; width: var(--standard-tap-computer); height: var(--standard-tap-computer); color: var(--standard-shade); font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); }
+.publish-month__number span { box-sizing: border-box; display: grid; place-items: center; min-width: 28px; height: 28px; border-radius: var(--standard-radius-chip); }
+.publish-month__day:is([data-past], [data-outside]) > .publish-month__number { color: var(--standard-earth); font-weight: var(--standard-weight-medium); }
+/* Today: cream on a dark circle, in the month and in the list of days. */
+.publish-month__day[data-today] > .publish-month__number span, .publish-agenda > li[data-today] h3 strong { background: var(--standard-shade); color: var(--standard-cream); }
 /* The four status words are read here exactly, so a long one takes a second line instead of «…». */
 .publish-month .post-chip__state { align-items: flex-start; }
 .publish-month .post-chip__state > span:not(.post-chip__icon, .post-chip__read) { overflow: visible; white-space: normal; }
-.publish-month__more { min-height: var(--standard-tap-computer); border: 1px solid var(--standard-border-14); border-radius: var(--standard-space-8); background: var(--standard-white); color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); cursor: pointer; }
-.publish-month__more:hover { border-color: var(--standard-border-30); }
-.publish-month__more:focus-visible { outline: 2px solid var(--standard-copper); outline-offset: 1px; }
+.publish-month__more { box-sizing: border-box; width: 100%; min-height: var(--standard-tap-computer); padding: 0 var(--standard-space-8); border: 0; border-radius: var(--standard-space-8); background: rgba(107, 66, 38, 0.10); color: var(--standard-earth); font-family: inherit; font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); text-align: start; cursor: pointer; }
+.publish-month__more:hover { background: rgba(107, 66, 38, 0.20); }
+.publish-month__more:focus-visible { outline: 2px solid var(--standard-copper); outline-offset: -2px; }
+/* The narrowest columns: the state's shape gives its room to its word. */
+@container (max-width: 132px) {
+  .publish-month .post-chip__icon { display: none; }
+}
 
-.publish-days { display: grid; gap: var(--standard-space-16); margin: 0; padding: 0; list-style: none; }
-.publish-days li { display: grid; gap: var(--standard-space-8); min-width: 0; }
-.publish-days h3 { margin: 0; color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); }
-div.publish-days { gap: var(--standard-space-8); }
+/* A phone or a tablet: an agenda in one card, each day beside its posts. */
+.publish-agenda { margin: 0; padding: 0 var(--standard-space-12); border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-16); background: var(--standard-white); list-style: none; }
+.publish-agenda > li { display: flex; align-items: flex-start; gap: var(--standard-space-8); padding-block: var(--standard-space-8); }
+.publish-agenda > li + li { border-block-start: 1px solid var(--standard-divider-10); }
+.publish-agenda > li > div { display: flex; flex: 1 1 0; flex-direction: column; gap: var(--standard-space-8); min-width: 0; }
+.publish-agenda h3 { box-sizing: border-box; display: flex; flex: 0 0 auto; flex-direction: column; align-items: center; justify-content: center; width: 60px; min-height: 52px; margin: 0; border: 1px solid var(--standard-border-14); border-radius: var(--standard-radius-12); color: var(--standard-earth); font-size: var(--standard-text-13); font-weight: var(--standard-weight-medium); line-height: 1.25; }
+.publish-agenda h3 strong { display: grid; place-items: center; min-width: 28px; height: 26px; border-radius: var(--standard-radius-chip); color: var(--standard-shade); font-size: var(--standard-text-18); font-weight: var(--standard-weight-bold); }
+/* One day's posts in its own pop-up. */
+.publish-days { display: grid; gap: var(--standard-space-8); }
 
 .publish-list { overflow-x: auto; border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-16); background: var(--standard-white); }
 .publish-list table { width: 100%; border-collapse: collapse; color: var(--standard-shade); font-size: var(--standard-text-14); text-align: start; }
-.publish-list th { height: 40px; padding: 0 var(--standard-space-12); background: var(--standard-cream); color: var(--standard-earth); font-weight: var(--standard-weight-bold); text-align: start; white-space: nowrap; }
-.publish-list td { height: 60px; padding: var(--standard-space-8) var(--standard-space-12); border-block-start: 1px solid var(--standard-divider-10); vertical-align: middle; }
+.publish-list th { height: 40px; padding: 0 var(--standard-space-8); background: var(--standard-cream); color: var(--standard-earth); font-weight: var(--standard-weight-bold); text-align: start; white-space: nowrap; }
+.publish-list td { height: 60px; padding: var(--standard-space-8); border-block-start: 1px solid var(--standard-divider-10); vertical-align: middle; }
 .publish-list tbody tr:hover { background: var(--standard-cream); }
 .publish-list :is(td, .publish-list__creative > span) > .app-muted { display: block; }
-.publish-list__creative { display: flex; align-items: center; gap: var(--standard-space-12); min-width: 200px; }
+.publish-list__creative { display: flex; align-items: center; gap: var(--standard-space-12); min-width: 188px; }
 .publish-list__creative > span:last-child { min-width: 0; }
 .publish-list__creative a, .publish-cards__top a { color: var(--standard-shade); font-weight: var(--standard-weight-bold); }
 .publish-list .publish-list__creative a { display: flex; align-items: center; min-height: 24px; }
 .publish-list__outcome { display: flex; align-items: center; gap: var(--standard-space-8); white-space: nowrap; }
+.publish-list tr > :first-child { padding-inline-start: var(--standard-space-12); }
 .publish-list td:last-child .standard-button { min-width: max-content; }
 .publish-list td:nth-child(3) { min-width: 140px; }
-.publish-list td:nth-child(4) { min-width: 172px; }
+.publish-list td:nth-child(4) { min-width: 164px; }
 .publish-list .app-project { white-space: nowrap; }
 
-.publish-cards { display: grid; gap: var(--standard-space-12); margin: 0; padding: 0; list-style: none; }
+.publish-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: var(--standard-space-12); margin: 0; padding: 0; list-style: none; }
 .publish-cards__card { display: grid; gap: var(--standard-space-8); min-width: 0; padding: var(--standard-space-16); border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-16); background: var(--standard-white); }
 .publish-cards__card > p { margin: 0; color: var(--standard-earth); font-size: var(--standard-text-14); overflow-wrap: anywhere; }
 .publish-cards__top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--standard-space-12); }
 .publish-cards__actions { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); }
 .publish-more { display: flex; align-items: center; justify-content: center; gap: var(--standard-space-12); }
 
+/* Beside an open side menu four boxes would cut «Needs attention»: two to a row there. */
+@media (min-width: 768px) and (max-width: 960px) { .publish-page { --standard-key-figures-columns: 2; } }
+
 @media (max-width: 767px) {
   .publish-bar__month { width: 100%; }
-  .publish-bar__month h2 { flex: 1 1 auto; min-width: 0; }
+  .publish-step { flex: 1 1 200px; justify-content: space-between; }
+  .publish-bar__month > .app-muted { flex-basis: 100%; }
+  .publish-facts > div { min-height: var(--standard-tap-phone); }
+  .publish-page .publish-step h2 { min-width: 0; font-size: var(--standard-text-16); }
+  .publish-page .publish-step .standard-icon-button { width: var(--standard-tap-phone); min-width: var(--standard-tap-phone); height: var(--standard-tap-phone); min-height: var(--standard-tap-phone); }
   .publish-bar > .marketing-filter-row { width: 100%; margin-inline-start: 0; }
   /* The details' buttons in their own order, two across, so the post keeps most of the screen. */
   .standard-overlay__surface:has(.publish-details) .marketing-modal-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
   .standard-overlay__surface:has(.publish-details) .marketing-modal-actions .standard-button { height: auto; white-space: normal; }
   .publish-schedule, .publish-details { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
   .publication-preview__device { --device-tall: 560px; }
-  .publication-preview__caption { max-height: none; }
+  .publish-details .publication-preview__caption { max-height: none; }
   .publish-schedule__preview, .publish-details__preview { position: static; grid-column: 1; grid-row: auto; }
   .publish-schedule__form .app-fields { grid-template-columns: minmax(0, 1fr); }
+
+  /* The schedule pop-up: Cancel and the main button on one row, in their order, so the post and the first choice have the room. */
+  .marketing-modal-actions:has(> .schedule-action) { flex-flow: row nowrap; align-items: flex-start; gap: var(--standard-space-8) var(--standard-space-12); }
+  .marketing-modal-actions:has(> .schedule-action) > .standard-button-wrap { flex: 0 0 auto; width: auto; }
+  .marketing-modal-actions > .schedule-action { flex: 1 1 0; }
+  .marketing-modal-actions:has(> .schedule-action) .standard-button { min-height: 48px; padding-inline: var(--standard-space-12); }
+  /* A touch leaves its hover behind, which would grey Cancel: only a button that cannot be pressed looks greyed. */
+  .marketing-modal-actions:has(> .schedule-action) .standard-button--secondary:not(:disabled) { background: var(--standard-white); }
+
+  /* The small phone with the switch, the words and the edit button beside it, so TikTok's first choice is on the same
+     screen as the whole video. One element in one place: only its box changes. */
+  .publish-schedule__preview { --device-tall: clamp(340px, calc(100dvh - 466px), 400px); --device-phone: calc(var(--device-tall) / 2); box-sizing: border-box; height: var(--device-tall); grid-template-columns: var(--device-phone) minmax(0, 1fr); grid-template-rows: max-content max-content max-content 1fr; align-items: start; justify-items: stretch; gap: var(--standard-space-12); }
+  .publish-schedule__preview > .publication-preview, .publish-schedule__preview .publication-preview__device { display: contents; }
+  .publish-schedule__preview .publication-preview__device { --device-tall: inherit; --device-phone: inherit; }
+  .publish-schedule__preview > *, .publish-schedule__preview .publication-preview > *, .publish-schedule__preview .standard-device__head { grid-column: 2; min-width: 0; }
+  .publish-schedule__preview .standard-device__stage { --device-laptop: 640px; grid-column: 1; grid-row: 1 / -1; min-height: var(--device-tall); }
+  .publish-schedule__preview .standard-device__head { flex-direction: column; align-items: flex-start; gap: var(--standard-space-4); }
+  .publish-schedule__preview .publication-preview__caption { max-height: calc(var(--device-tall) - 232px); }
+  .publish-schedule__preview:has(.app-btn) .publication-preview__caption { max-height: calc(var(--device-tall) - 288px); }
+  /* The laptop is wide: it takes the whole row under the switch, and the words go under it. */
+  .publish-schedule__preview:has([data-device="laptop"]) { height: auto; grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+  .publish-schedule__preview:has([data-device="laptop"]) :is(.standard-device__head, .standard-device__stage, .publication-preview > *), .publish-schedule__preview:has([data-device="laptop"]) > * { grid-column: 1; grid-row: auto; }
+  .publish-schedule__preview:has([data-device="laptop"]) .standard-device__stage { min-height: 0; }
+
+  /* TikTok's panel: the account's name beside its refresh button, and no loose space above the first choice. */
+  .publish-schedule__form .app-card-top { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 var(--standard-space-8); margin-block-end: var(--standard-space-8); }
+  .publish-schedule__form .app-card-top > div { display: contents; }
+  .publish-schedule__form .app-card-top h2 { grid-column: 1 / -1; }
+  .publish-schedule__form .app-card { padding: var(--standard-space-12); }
+  .publish-schedule__form .app-card-top > .app-btn { padding-inline: var(--standard-space-12); font-size: var(--standard-text-14); }
 }

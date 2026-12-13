@@ -155,6 +155,13 @@ describe('what the preview shows', () => {
     expect(read.signed).toEqual([['slide-1', 'slide-2']]);
   });
 
+  it('fills the phone with a vertical TikTok video, as the app does, and still shows its words whole', async () => {
+    const view = await open('tour');
+    await view.press('tiktok');
+    expect(view.root.findByType('article').props['data-layout']).toBe('reel');
+    expect(view.caption()[0]!.children).toEqual(['Two lines\n  kept as written']);
+  });
+
   it('shows no caption for a story', async () => {
     const view = await open('story');
     const post = view.root.findByType('article');

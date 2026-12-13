@@ -2,7 +2,7 @@
  * A post in the shared phone or laptop, for the schedule pop-up and a publication's details: the files that will be sent
  * (or were), the approved caption, and the account they go to. It only draws; it changes and sends nothing.
  */
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { DevicePreview } from "@/components/ui/standard/DevicePreview";
 import { PostPreview, type PreviewFormat, type PreviewKind, type PreviewMedia } from "@/components/ui/standard/PostPreview";
 import { isPlatformKey } from "@/components/ui/standard/PlatformMark";
@@ -24,12 +24,13 @@ export const previewFile = (asset: Asset): PreviewFile => ({
 const FORMATS: readonly string[] = ["4:5", "9:16", "1:1", "16:9", "1.91:1", "16:19"];
 
 /**
- * Which of the app's screens the post is on. A TikTok video is drawn as a post, not as a full-screen Reel: nothing may lie
- * over the exact video a person agrees to send.
+ * Which of the app's screens the post is on. A vertical TikTok video fills the screen, whole and edge to edge, as it will
+ * in the app; the drawing keeps clear of the video's own controls and cannot be pressed.
  */
 export function previewLayout(placement: Pick<Placement, "key" | "platform" | "aspect" | "shows_caption"> | undefined): { kind: PreviewKind; format?: PreviewFormat } {
   const format = placement && FORMATS.includes(placement.aspect) ? (placement.aspect as PreviewFormat) : undefined;
-  if (!placement || format !== "9:16" || placement.platform === "tiktok") return { kind: "feed", format };
+  if (!placement || format !== "9:16") return { kind: "feed", format };
+  if (placement.platform === "tiktok") return { kind: "reel", format };
   return { kind: placement.shows_caption === false ? "story" : /reel|short/.test(placement.key) ? "reel" : "feed", format };
 }
 
@@ -72,6 +73,22 @@ export function filesForPlacement(assets: Asset[], shapes: Record<string, FileSh
   });
 }
 
+/** The words that will be sent, whole. Longer than its room, the caption gets a box of its own and scrolls inside it. */
+function FullCaption({ label, children }: { label: string; children: string }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  const [long, setLong] = useState(false);
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node || typeof ResizeObserver === "undefined") return undefined;
+    const look = () => setLong(node.scrollHeight > node.clientHeight + 1);
+    const watch = new ResizeObserver(look);
+    watch.observe(node);
+    look();
+    return () => watch.disconnect();
+  }, [children]);
+  return <p ref={ref} className="publication-preview__caption" data-long={long || undefined} dir="auto" tabIndex={0} aria-label={label} role="group">{children}</p>;
+}
+
 export interface PublicationPreviewProps {
   platform: string;
   placement?: Placement;
@@ -88,9 +105,11 @@ export interface PublicationPreviewProps {
   none?: string;
   /** The page's own element in place of the files (TikTok's video, whose loading opens the posting panel). */
   mediaSlot?: ReactNode;
+  /** The post is out, since then: the drawing writes its date, and no line about likes it does not know. */
+  publishedAt?: string;
 }
 
-export function PublicationPreview({ platform, placement, account, caption, files, signed, reading = false, none, mediaSlot }: PublicationPreviewProps) {
+export function PublicationPreview({ platform, placement, account, caption, files, signed, reading = false, none, mediaSlot, publishedAt }: PublicationPreviewProps) {
   const s = useStudio();
   const video = files.find((file) => file.kind === "video");
   // Links are renewed every four minutes; a playing video keeps its first one, or it would start again.
@@ -118,10 +137,11 @@ export function PublicationPreview({ platform, placement, account, caption, file
           mediaSlot={mediaSlot}
           emptyText={said}
           caption={caption}
+          publishedAt={publishedAt}
         />
       </DevicePreview>
       {/* The app cuts a long caption, as the real one does; what will be sent is read here, whole. */}
-      {caption && <p className="publication-preview__caption" dir="auto" tabIndex={0} aria-label={s.text("النص كاملاً", "The full caption")} role="group">{caption}</p>}
+      {caption && <FullCaption label={s.text("النص كاملاً", "The full caption")}>{caption}</FullCaption>}
       {failed && (
         <MarketingButton type="button" className="app-btn" onClick={signed.retry}>
           {s.text("إعادة تحميل المعاينة", "Reload preview")}

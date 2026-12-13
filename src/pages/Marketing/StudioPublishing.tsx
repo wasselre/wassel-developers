@@ -1,7 +1,7 @@
 import { marketingSafeError } from './MarketingFeedback';
 import { MarketingTick } from './StandardControls';
 import { MarketingButton } from './StandardControls';
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   AlertCircle,
@@ -37,14 +37,15 @@ import { useCanAccessPage } from "@/hooks/usePermission";
 import { loadPlacements, type Placement } from "@/lib/marketingOS/planning";
 import { marketingErrorText } from "@/lib/marketingOS/errors";
 import { useOptionalWorkspace } from "./workspace/context";
-import { blocksRelease, FRESHNESS } from "./workspace/facts";
+import { blocksRelease, FRESHNESS, monthWeeks } from "./workspace/facts";
 import { PreflightPanel } from "./compliance/PreflightPanel";
 import { usePreflight } from "./compliance/usePreflight";
+import { Button, IconButton } from "@/components/ui/standard/Button";
 import { ChoiceButtons } from "@/components/ui/standard/ChoiceButtons";
 import { formatMonth, formatTime } from "@/components/ui/standard/dates";
 import { EmptyLine } from "@/components/ui/standard/EmptyLine";
 import { KeyFigures } from "@/components/ui/standard/KeyFigure";
-import { isPlatformKey } from "@/components/ui/standard/PlatformMark";
+import { isPlatformKey, PlatformMark } from "@/components/ui/standard/PlatformMark";
 import { useNarrowScreen } from "@/components/ui/standard/responsive";
 import { ViewSwitch, viewSwitchTabId } from "@/components/ui/standard/ViewSwitch";
 import Thumb, { ThumbSigner } from "./components/Thumb";
@@ -141,6 +142,8 @@ function riyadhInput(value: string | null) {
 function timeText(value: string | null, ar: boolean) {
   return value ? formatTime(riyadhInput(value).slice(11), ar ? "ar" : "en") : "";
 }
+/** A way out that stays a link (its own address, a new tab) and looks exactly like the shared secondary Button. */
+const LINK_BUTTON = "standard-button standard-button--secondary publish-link";
 /** Each state's shape, so colour is never alone. */
 const STATE_ICON: Record<string, typeof Clock3> = { scheduled: Clock3, publishing: Send, published: CheckCircle2, attention: AlertCircle, cancelled: Ban, draft: PencilLine };
 export function SchedulePublication({
@@ -399,7 +402,7 @@ export function SchedulePublication({
           {/* SPEC W7: a platform that cannot be chosen says why, here and only here. */}
           <PublishRoutes routes={routes} chosen={platform} ar={s.ar}
             action={(r) => !r.route && CONNECT_REASONS.has(r.reason ?? "") && (canOpenConnections
-              ? <Link className="app-btn" to={s.href("/m/connections")} onClick={onClose}>{s.text("الحسابات المتصلة", "Connections")}</Link>
+              ? <Link className={LINK_BUTTON} to={s.href("/m/connections")} onClick={onClose}>{s.text("الحسابات المتصلة", "Connections")}</Link>
               : CONNECTIONS_HOLDER[s.ar ? 0 : 1])} />
           {closed.some((r) => r.reason === "unknown" || r.reason === "bridge_unreachable") && (
             <MarketingButton type="button" className="app-btn" disabled={s.busy} onClick={() => void s.reload()} busy={Boolean(s.busy)}>
@@ -421,7 +424,7 @@ export function SchedulePublication({
                 {s.text("إعادة تحميل المعاينة", "Reload preview")}
               </MarketingButton>
             )}
-            {content && <Link className="app-btn" to={s.href(`/m/content/${content.id}`)} onClick={onClose}>
+            {content && <Link className={LINK_BUTTON} to={s.href(`/m/content/${content.id}`)} onClick={onClose}>
               {s.text("افتح المحتوى لتعديل النص واعتماده", "Open the content to revise and approve its caption")}
             </Link>}
           </section>
@@ -535,7 +538,7 @@ export function SchedulePublication({
           )}
           action={
             <Link
-              className="app-btn"
+              className={LINK_BUTTON}
               to={s.href("/m/content")}
               onClick={onClose}
             >
@@ -550,6 +553,10 @@ export function SchedulePublication({
 const LIST_PAGE = 50;
 const THUMB = { background: "var(--standard-cream)" };
 const DAY_CHIPS = 2;
+/** The least width for seven columns whose chips hold a whole status word (the Calendar's own limit). */
+const MONTH_LEAST = 864;
+/** The least width for the whole table; narrower, its rows are cards. */
+const TABLE_LEAST = 1000;
 export function OrganicPublishing() {
   const s = useStudio();
   const canPublish = useHas("marketing", "publishing.publish");
@@ -562,6 +569,19 @@ export function OrganicPublishing() {
   const [openDay, setOpenDay] = useState<string | null>(null);
   const [limit, setLimit] = useState(LIST_PAGE);
   const phone = useNarrowScreen();
+  // The page area, not the window, decides: seven readable columns or a whole table, else the days and the posts are listed.
+  const viewRef = useRef<HTMLElement>(null);
+  const [area, setArea] = useState(0);
+  useLayoutEffect(() => {
+    const node = viewRef.current;
+    if (!node || typeof ResizeObserver === "undefined") return;
+    const measure = () => setArea(node.clientWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  const narrow = phone || (area > 0 && area < (view === "calendar" ? MONTH_LEAST : TABLE_LEAST));
   const viewId = useId();
   const [schedule, setSchedule] = useState<Publication | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -635,22 +655,14 @@ export function OrganicPublishing() {
         : "")
     );
   };
-  const first = new Date(month.getFullYear(), month.getMonth(), 1, 12);
-  const start = new Date(first);
-  start.setDate(first.getDate() - first.getDay());
-  const days = Array.from({ length: 42 }, (_, i) => {
-    const d = new Date(start);
-    d.setDate(start.getDate() + i);
-    return d;
-  });
-  const keyDate = (d: Date) =>
-    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  const weekdays = Array.from({ length: 7 }, (_, i) =>
-    new Date(2026, 9, 4 + i).toLocaleDateString(
+  // The same weeks as the Calendar's month: Sunday to Saturday, with the days around it.
+  const weeks = monthWeeks(month.getFullYear(), month.getMonth());
+  const monthKey = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}`;
+  const weekday = (day: string) =>
+    new Date(`${day}T12:00:00`).toLocaleDateString(
       s.ar ? "ar-SA-u-ca-gregory" : "en-GB",
       { weekday: "short" },
-    ),
-  );
+    );
   async function cancel(p: Publication) {
     const ex = job(p);
     if (!ex) return;
@@ -664,10 +676,10 @@ export function OrganicPublishing() {
   const contentOf = (p: Publication) => s.data.content.find((c) => c.id === p.content_id);
   const titleOf = (p: Publication) => contentOf(p)?.title ?? s.text("محتوى غير متاح", "Unavailable content");
   const handleOf = (p: Publication) => s.data.accounts.find((a) => a.id === p.account_id)?.handle ?? s.text("الحساب غير مربوط", "Account not connected");
-  const statusTone = (p: Publication) => state(p) === "attention" ? "attention" : state(p) === "published" ? "success" : "purple";
+  const statusTone = (p: Publication) => state(p) === "attention" ? "danger" : state(p) === "published" ? "success" : "purple";
   const onDay = (day: string) => publications.filter((p) => p.scheduled_at && riyadhDate(p.scheduled_at) === day);
   const today = riyadhDate(new Date().toISOString());
-  const monthDays = days.filter((d) => d.getMonth() === month.getMonth()).map(keyDate);
+  const monthDays = weeks.flat().filter((day) => day.startsWith(monthKey));
   const listed = publications.slice(0, limit);
   const chip = (p: Publication, size: "compact" | "card") => {
     const Shape = STATE_ICON[state(p)] ?? Clock3;
@@ -681,7 +693,7 @@ export function OrganicPublishing() {
     );
   };
   const livePost = (p: Publication) => p.external_url && (
-    <a className="app-btn" href={p.external_url} target="_blank" rel="noopener noreferrer">
+    <a className={LINK_BUTTON} href={p.external_url} target="_blank" rel="noopener noreferrer">
       {s.text("المنشور المباشر", "Live post")}
       <ExternalLink size={16} aria-hidden="true" />
     </a>
@@ -692,7 +704,7 @@ export function OrganicPublishing() {
   const Back = s.ar ? ChevronRight : ChevronLeft;
   const Forward = s.ar ? ChevronLeft : ChevronRight;
   return (
-    <div className="publish-page">
+    <div className="mw-page publish-page">
       <MarketingPageHead title={s.text("النشر لدى المنصات", "Publishing to the platforms")}
         help={<p>
           {s.text(
@@ -709,28 +721,18 @@ export function OrganicPublishing() {
         onSelect={(key) => setFilter(filter === key ? "all" : key)}
         items={["scheduled", "publishing", "published", "attention"].map((key) => ({ key, label: label(key), value: scoped.filter((p) => state(p) === key).length }))} />
       {!selected && <ErrorNotice error={error} />}
-      {/* The list's pictures in one request; a month's chips gather their own. */}
-      <ThumbSigner rows={view === "list" ? listed.map((p) => contentAsset(s.data, p.content_id)) : []}>
-      <section className="publish-view" id={`${viewId}-panel`} role="tabpanel" aria-labelledby={viewSwitchTabId(viewId, view)}>
+      <section ref={viewRef} className="publish-view" id={`${viewId}-panel`} role="tabpanel" aria-labelledby={viewSwitchTabId(viewId, view)}>
         <div className="publish-bar">
           {view === "calendar" && (
             <div className="publish-bar__month">
-              <MarketingButton
-                className="app-btn icon"
-                aria-label={s.text("الشهر السابق", "Previous month")}
-                onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1, 12))}
-              >
-                <Back size={16} />
-              </MarketingButton>
-              <h2 aria-live="polite">{formatMonth(month.getFullYear(), month.getMonth(), s.ar ? "ar" : "en")}</h2>
-              <MarketingButton
-                className="app-btn icon"
-                aria-label={s.text("الشهر التالي", "Next month")}
-                onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1, 12))}
-              >
-                <Forward size={16} />
-              </MarketingButton>
-              <MarketingButton className="app-btn" onClick={() => setMonth(new Date())}>{s.text("اليوم", "Today")}</MarketingButton>
+              <div className="publish-step">
+                <IconButton icon={<Back />} label={s.text("الشهر السابق", "Previous month")}
+                  onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1, 12))} />
+                <h2 aria-live="polite">{formatMonth(month.getFullYear(), month.getMonth(), s.ar ? "ar" : "en")}</h2>
+                <IconButton icon={<Forward />} label={s.text("الشهر التالي", "Next month")}
+                  onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1, 12))} />
+              </div>
+              <Button tone="secondary" onClick={() => setMonth(new Date())}>{s.text("اليوم", "Today")}</Button>
               <span className="app-muted">{s.text("توقيت الرياض", "Riyadh time")}</span>
             </div>
           )}
@@ -739,37 +741,45 @@ export function OrganicPublishing() {
             filters={[{ key: "status", label: s.text("حالة المنشور", "Publication status"), value: filter, onChange: setFilter, home: filter === "cancelled" ? "all" : filter,
               options: [{ value: "all", label: s.text("جميع الحالات", "All statuses") }, ...["scheduled", "publishing", "published", "attention", "cancelled"].map((key) => ({ value: key, label: label(key) }))] }]} />
         </div>
-        {view === "calendar" ? (phone ? (
+        {view === "calendar" ? (narrow ? (
           monthDays.some((day) => onDay(day).length) ? (
-            <ol className="publish-days">
+            <ol className="publish-agenda">
               {monthDays.filter((day) => onDay(day).length).map((day) => (
-                <li key={day}>
-                  <h3>{dateText(day, s.ar)}{day === today && <> · {s.text("اليوم", "Today")}</>}</h3>
-                  {onDay(day).map((p) => chip(p, "card"))}
+                <li key={day} data-today={day === today || undefined}>
+                  <h3 aria-label={[dateText(day, s.ar), day === today && s.text("اليوم", "Today")].filter(Boolean).join(" · ")}>
+                    <span aria-hidden="true">{weekday(day)}</span><strong aria-hidden="true">{Number(day.slice(8))}</strong>
+                  </h3>
+                  <div>{onDay(day).map((p) => chip(p, "card"))}</div>
                 </li>
               ))}
             </ol>
           ) : <EmptyLine message={s.text("لا منشورات بهذه الحالة", "No publications in this view")} />
         ) : (
           <div className="publish-month">
-            {weekdays.map((w) => <div key={w} className="publish-month__weekday">{w}</div>)}
-            {days.map((d) => {
-              const key = keyDate(d), all = onDay(key);
-              return (
-                <div key={key} className="publish-month__day" data-outside={d.getMonth() !== month.getMonth() || undefined} data-today={key === today || undefined}>
-                  <strong>{d.getDate()}</strong>
-                  {all.slice(0, DAY_CHIPS).map((p) => chip(p, "compact"))}
-                  {all.length > DAY_CHIPS && (
-                    <button type="button" className="publish-month__more" onClick={() => setOpenDay(key)}>
-                      {s.text(`+${all.length - DAY_CHIPS} أخرى`, `+${all.length - DAY_CHIPS} more`)}
-                    </button>
-                  )}
-                </div>
-              );
-            })}
+            <div className="publish-month__week publish-month__names">{weeks[0]!.map((day) => <div key={day}>{weekday(day)}</div>)}</div>
+            {weeks.map((week) => (
+              <div key={week[0]} className="publish-month__week">
+                {week.map((day) => {
+                  const all = onDay(day);
+                  return (
+                    <div key={day} className="publish-month__day" data-outside={!day.startsWith(monthKey) || undefined} data-past={day < today || undefined} data-today={day === today || undefined}>
+                      <strong className="publish-month__number"><span>{Number(day.slice(8))}</span></strong>
+                      {all.slice(0, DAY_CHIPS).map((p) => chip(p, "compact"))}
+                      {all.length > DAY_CHIPS && (
+                        <button type="button" className="publish-month__more" onClick={() => setOpenDay(day)}>
+                          {s.text(`+${all.length - DAY_CHIPS} أخرى`, `+${all.length - DAY_CHIPS} more`)}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
           </div>
-        )) : publications.length ? (<>
-          {phone ? (
+        )) : publications.length ? (
+          // The list's pictures in one request.
+          <ThumbSigner rows={listed.map((p) => contentAsset(s.data, p.content_id))}>
+          {narrow ? (
             <ul className="publish-cards">
               {listed.map((p) => (
                 <li key={p.id} className="publish-cards__card">
@@ -839,7 +849,7 @@ export function OrganicPublishing() {
               <MarketingButton className="app-btn" onClick={() => setLimit(limit + LIST_PAGE)}>{s.text("عرض المزيد", "Show more")}</MarketingButton>
             </div>
           )}
-        </>) : (
+          </ThumbSigner>) : (
           <StudioEmpty
             icon="calendar"
             title={s.text(
@@ -866,7 +876,6 @@ export function OrganicPublishing() {
           <div className="publish-days">{onDay(openDay).map((p) => chip(p, "card"))}</div>
         </Modal>
       )}
-      </ThumbSigner>
       {selected && (
         <Modal
           wide
@@ -946,10 +955,15 @@ export function OrganicPublishing() {
                 {label(state(selected))}
               </Status>
             </div>
-            <p>
-              {placementLabel(selected, catalog, s.ar)} ·{" "}
-              {dateText(selected.scheduled_at, s.ar, true)}
-            </p>
+            <dl className="publish-facts">
+              <div>
+                <dt>{s.text("المنصة", "Platform")}</dt>
+                <dd>{isPlatformKey(selected.platform) && <PlatformMark platform={selected.platform} size={24} />}{placementLabel(selected, catalog, s.ar)}</dd>
+              </div>
+              <div><dt>{s.text("الحساب", "Account")}</dt><dd><bdi>{handleOf(selected)}</bdi></dd></div>
+              <div><dt>{s.text("المشروع", "Project")}</dt><dd><ProjectChip id={contentOf(selected)?.project_id ?? null} /></dd></div>
+              <div><dt>{s.text("وقت النشر", "Publication time")}</dt><dd>{dateText(selected.scheduled_at, s.ar, true)}</dd></div>
+            </dl>
             {reason(selected) && (
               <div className="app-notice">
                 <AlertCircle size={16} />
@@ -989,7 +1003,7 @@ export function OrganicPublishing() {
             <div className="publish-details__links">
             {selected.external_url && (
               <a
-                className="app-btn"
+                className={LINK_BUTTON}
                 href={selected.external_url}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -998,14 +1012,14 @@ export function OrganicPublishing() {
               </a>
             )}
             <Link
-              className="app-btn"
+              className={LINK_BUTTON}
               to={s.href(`/m/content/${selected.content_id}`)}
               onClick={() => setSelected(null)}
             >
               {s.text("فتح المحتوى المعتمد", "Open approved creative")}
             </Link>
             <Link
-              className="app-btn"
+              className={LINK_BUTTON}
               to={s.href("/m/settings")}
               onClick={() => setSelected(null)}
             >
@@ -1021,6 +1035,7 @@ export function OrganicPublishing() {
               caption={job(selected)?.snapshot?.caption ?? String(contentOf(selected)?.data.caption ?? "")}
               data={s.data}
               contentId={selected.content_id}
+              publishedAt={state(selected) === "published" ? selected.published_at ?? job(selected)?.published_at ?? selected.scheduled_at ?? undefined : undefined}
               fileIds={job(selected)?.snapshot?.files?.map((file) => file.file_id)}
             />
           </section>

@@ -146,7 +146,8 @@
     align-items: stretch;
   }
 
-  .deals-filter .standard-list-controls__bar > .standard-list-controls__search {
+  .deals-filter .standard-list-controls__bar > .standard-list-controls__search,
+  .deals-filter .standard-list-controls__bar > .standard-list-controls__filters-mask {
     flex: 0 0 auto;
   }
 }

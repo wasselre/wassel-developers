@@ -617,7 +617,8 @@
     align-items: stretch;
   }
 
-  .brokers-filter .standard-list-controls__bar > .standard-list-controls__search {
+  .brokers-filter .standard-list-controls__bar > .standard-list-controls__search,
+  .brokers-filter .standard-list-controls__bar > .standard-list-controls__filters-mask {
     flex: 0 0 auto;
   }
 }

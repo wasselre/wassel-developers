@@ -472,9 +472,11 @@ async function checkTabletCommissions(page, origin) {
       const edge = main.getBoundingClientRect();
       const bad = [...main.querySelectorAll('button, input')].filter((e) => e.checkVisibility()).filter((e) => { const box = e.getBoundingClientRect(); return box.width > 2 && (box.left < edge.left - 1 || box.right > edge.right + 1); }).map((e) => (e.getAttribute('aria-label') || e.textContent).slice(0, 40));
       const sideways = [...main.querySelectorAll('*')].filter((e) => /auto|scroll/.test(getComputedStyle(e).overflowX) && e.scrollWidth > e.clientWidth + 1).map((e) => String(e.className).slice(0, 40));
-      return [...bad, ...sideways];
+      // The filter row is as high as what it holds: a starting size meant for a row must not become empty height in a column.
+      const empty = [...main.querySelectorAll('.standard-list-controls__filters-mask')].filter((e) => e.getBoundingClientRect().height > e.firstElementChild.getBoundingClientRect().height + 24).map((e) => `empty space under the filters (${Math.round(e.getBoundingClientRect().height)} px)`);
+      return [...bad, ...sideways, ...empty];
     });
-    if (out.length) throw new Error(`${screen}-820-room-${room}${lang}: past the page's edge or behind a sideways scroll: ${out.join(' | ')}`);
+    if (out.length) throw new Error(`${screen}-820-room-${room}${lang}: past the page's edge, behind a sideways scroll, or empty: ${out.join(' | ')}`);
     console.log(`ok ${screen}-820-room-${room}${lang}: every button whole beside the side menu`);
     if (screen !== 'commissions') continue;
     // The row's own button does its own job, and the details still open.

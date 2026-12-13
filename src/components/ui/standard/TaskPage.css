@@ -91,11 +91,10 @@ body:has(.standard-task-host) { overflow:hidden; }
   .standard-task-page[data-task-layout='form'] { display:flex; flex-direction:column; }
   .standard-task-page[data-task-layout='form'][data-task-save] { --standard-frame-bottom:72px; }
   .standard-task-page__save-bar { position:sticky; bottom:0; z-index:10; box-sizing:border-box; display:flex; min-height:72px; flex-wrap:wrap; align-items:center; gap:var(--standard-space-12); padding-block:var(--standard-space-12); border-top:1px solid var(--standard-border-20); background:var(--standard-cream); }
-  /* The bar is as wide as the page: a reason takes up to 560 px in it, so the bar stays low, and the button its own width. */
-  .standard-task-page__save-bar:has(.standard-button__reason) { align-items:flex-start; }
-  .standard-task-page__save-bar > .standard-button-wrap:has(> .standard-button__reason) { max-width:560px; }
-  .standard-task-page__save-bar .standard-button__reason { max-width:560px; }
-  .standard-task-page__save-bar .standard-button-wrap:has(> .standard-button__reason) > .standard-button { align-self:flex-start; }
+  /* The reason has the bar's whole width, on its own line under the buttons: the bar stays low, and the button beside a
+     greyed one stays beside it. */
+  .standard-task-page__save-bar > .standard-button-wrap:has(> .standard-button__reason) { display:contents; }
+  .standard-task-page__save-bar .standard-button__reason { order:1; flex:0 0 100%; max-width:100%; margin-block-start:calc(-1 * var(--standard-space-8)); }
 }
 /* A field reached with Tab is scrolled clear of the save bar, never left under it, whichever box scrolls the page. */
 @media(min-width:768px){

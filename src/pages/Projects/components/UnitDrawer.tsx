@@ -200,12 +200,12 @@ function UnitDrawerForScope({ unit, projectName, isAr, project, chatPdf, onSaveT
           </div>
           <p className="unit-card__price">{unit.totalPrice !== null ? <><bdi>{SAR(unit.totalPrice, isAr)}</bdi>{calc('total_price_calculated')}</> : L('لم يُحدد السعر', 'No price yet')}</p>
           <dl className="unit-card__facts">
-            {fact(L('المساحة', 'Area'), unit.area !== null ? <bdi>{`${number(unit.area)} ${L('م²', 'm²')}`}</bdi> : DASH)}
-            {fact(L('الغرف', 'Bedrooms'), unit.bedrooms ?? DASH)}
-            {fact(L('دورات المياه', 'Bathrooms'), unit.bathrooms ?? DASH)}
+            {unit.area !== null && fact(L('المساحة', 'Area'), <bdi>{`${number(unit.area)} ${L('م²', 'm²')}`}</bdi>)}
+            {unit.bedrooms !== null && fact(L('الغرف', 'Bedrooms'), unit.bedrooms)}
+            {unit.bathrooms !== null && fact(L('دورات المياه', 'Bathrooms'), unit.bathrooms)}
             {unit.floor && fact(L('الطابق', 'Floor'), lab(unit.floor))}
             {unit.building && fact(L('المبنى', 'Building'), unit.building)}
-            {fact(L('سعر المتر', 'Price / m²'), unit.pricePerM2 !== null ? <bdi>{SAR(unit.pricePerM2, isAr)}</bdi> : DASH)}
+            {unit.pricePerM2 !== null && fact(L('سعر المتر', 'Price / m²'), <bdi>{SAR(unit.pricePerM2, isAr)}</bdi>)}
           </dl>
           {!planUrl && <p className="unit-card__no-plan">{L('لا يوجد مخطط لهذه الوحدة بعد.', 'No floor plan yet for this unit.')}</p>}
           <div className="unit-card__actions">

@@ -13,7 +13,9 @@ import {
   compareBaseline,
   countFindings,
   countGreyBoxes,
+  definedClasses,
   loweredBaseline,
+  sharedClassNames,
 } from './check-design.mjs';
 import { assertPreviewSource, decodeRawModule, freePort } from './check-design-rendered.mjs';
 
@@ -22,6 +24,20 @@ test('only the device drawings keep real device colours', () => {
   const count = (name) => countFindings(source, `src/components/ui/standard/${name}`)['named-colours-only'];
   for (const name of ['PostPreview.css', 'deviceScreens/deviceScreens.css']) assert.equal(count(name), 0, name);
   for (const name of ['DevicePreview.css', 'Button.css']) assert.ok(count(name) > 0, name);
+});
+
+test('a class belongs to one page file, and a shared part may be limited to a page', () => {
+  const names = (source) => [...definedClasses(source)].sort();
+  assert.deepEqual(names('/* .old {} */ .br-row, .br-pair > p { gap: 0; } @media (max-width: 767px) { .br-words:hover { gap: 0; } }'), ['br-pair', 'br-row', 'br-words']);
+  assert.deepEqual(names('.mw-page.home { gap: 0; } .box:has(> :is(.one, .two)) { gap: 0; } table .cell, h2 { gap: 0; } @container st-cols (min-width: 1px) { .mine { gap: 0; } }'), ['mine']);
+  assert.deepEqual(names('.row:is(:first-child, :last-child) { gap: 0; } .row:not([open]) > .x { gap: 0; }'), ['row']);
+
+  const brand = 'src/pages/Marketing/studio/brand.css', brochures = 'src/pages/Marketing/studio/brochures/brochures.css';
+  const rows = { [brand]: '.br-row { display: grid; } .br-words { gap: 0; }', [brochures]: '.br-row { grid-template-columns: 48px 1fr; }' };
+  assert.deepEqual(sharedClassNames(rows), { 'br-row': [brand, brochures] });
+  assert.deepEqual(sharedClassNames({ ...rows, [brochures]: '.broch-row { gap: 0; }' }), {});
+  assert.deepEqual(sharedClassNames({ [brand]: '.mw-page { gap: 0; }', [brochures]: '.mw-page { gap: 1px; }' }), {}, 'a part on the shared list');
+  assert.deepEqual(sharedClassNames({ [brand]: '.x { gap: 0; }', 'src/components/ui/standard/Button.css': '.x { gap: 0; }', 'src/dev/x.css': '.x { gap: 0; }' }), {});
 });
 
 const fixtures = [

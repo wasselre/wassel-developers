@@ -69,7 +69,7 @@ function FinancingDonut({ interestShare, totalPayable, isAr }: { interestShare: 
     <svg viewBox="0 0 128 128" aria-hidden="true"><circle cx="64" cy="64" r={R} fill="none" className="financing-donut__loan" strokeWidth="12" />
       <circle cx="64" cy="64" r={R} fill="none" className="financing-donut__interest" strokeWidth="12" strokeDasharray={`${interestLen} ${C - interestLen}`} /></svg>
     <div className="financing-donut__total"><span>{isAr ? 'إجمالي المبلغ المستحق' : 'Total amount due'}</span>
-      <strong data-financing-output="total"><bdi>{fmt(totalPayable, isAr)} {isAr ? 'ريال' : 'SAR'}</bdi></strong></div>
+      <strong data-financing-output="total"><bdi>{fmt(totalPayable, isAr)} {isAr ? 'ر.س' : 'SAR'}</bdi></strong></div>
   </div>;
 }
 
@@ -177,10 +177,10 @@ export default function FinancingPage() {
           options={[{ value: 'yes', label: t('نعم', 'Yes') }, { value: 'no', label: t('لا', 'No') }]} />}
         <SearchPicker label={t('البنك', 'Bank')} noRecent value={bankSlug} onChange={setBankSlug}
           options={banks.map((b) => ({ value: b.slug, label: isAr ? b.name_ar : b.name_en }))} />
-        <SliderRow label={t('السعر الإجمالي', 'Total price')} suffix={t('ريال', 'SAR')} money
+        <SliderRow label={t('السعر الإجمالي', 'Total price')} suffix={t('ر.س', 'SAR')} money
           value={price} min={PRICE_MIN} max={priceSliderMax} inputMax={PRICE_MAX} step={10_000}
           onValue={(n) => setPrice(clamp(n, PRICE_MIN, PRICE_MAX))} isAr={isAr} />
-        <SliderRow label={t('الدفعة الأولى', 'Down payment')} suffix={t('ريال', 'SAR')} money badge={`${downPct}%`}
+        <SliderRow label={t('الدفعة الأولى', 'Down payment')} suffix={t('ر.س', 'SAR')} money badge={`${downPct}%`}
           value={result.downPaymentAmount} min={minDown} max={maxDown} step={5_000} onValue={setDownPayment} isAr={isAr} />
         <SliderRow label={t('فترة السداد', 'Repayment period')} suffix={t('سنة', 'years')}
           value={term} min={MIN_TERM_YEARS} max={MAX_TERM_YEARS} step={1} onValue={(n) => setTerm(Math.round(n))} isAr={isAr} />
@@ -194,8 +194,8 @@ export default function FinancingPage() {
         <FinancingDonut interestShare={result.interestShare} totalPayable={result.totalPayableValue} isAr={isAr} />
         <div className="financing-legend"><span><i className="financing-legend__interest" />{t('الفائدة', 'Interest')}</span><span><i className="financing-legend__loan" />{t('قيمة التمويل', 'Financing value')}</span></div>
         <dl className="financing-facts">
-          <div><dt>{t('قسط شهري', 'Monthly instalment')}</dt><dd data-financing-output="monthly"><bdi>{fmt(result.monthlyInstalment, isAr)} {t('ريال', 'SAR')}</bdi></dd></div>
-          <div><dt>{t('إجمالي مبلغ التمويل', 'Total financing amount')}</dt><dd data-financing-output="loan"><bdi>{fmt(result.totalLoanAmount, isAr)} {t('ريال', 'SAR')}</bdi></dd></div>
+          <div><dt>{t('قسط شهري', 'Monthly instalment')}</dt><dd data-financing-output="monthly"><bdi>{fmt(result.monthlyInstalment, isAr)} {t('ر.س', 'SAR')}</bdi></dd></div>
+          <div><dt>{t('إجمالي مبلغ التمويل', 'Total financing amount')}</dt><dd data-financing-output="loan"><bdi>{fmt(result.totalLoanAmount, isAr)} {t('ر.س', 'SAR')}</bdi></dd></div>
           <div><dt>{t('نسبة سنوية ثابتة', 'Flat annual rate')}</dt><dd data-financing-output="rate"><bdi>{(rate * 100).toFixed(2)}%</bdi></dd></div>
         </dl>
         <Button fullWidth busy={copyState === 'copying'} onClick={copySummary} icon={copyState === 'copied' ? <Check /> : <Copy />}>

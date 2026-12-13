@@ -46,7 +46,7 @@ export function PaidAdsSummary({ period }: { period: TabPeriod }) {
   const delta = (n: number, before: number) => { const x = change(Math.round(n), Math.round(before)); return <div className={`text-[13px] ${x.tone === 'up' ? 'text-[color:var(--standard-success)]' : x.tone === 'down' ? 'text-[color:var(--standard-danger)]' : 'text-[color:var(--standard-earth)]'}`}><span dir="ltr" className="inline-block">{x.text}</span></div>; };
   return <div className="space-y-2">
     <div className="dashboard-metric-grid">
-      <Tile label={t('Spend (SAR)', 'الإنفاق (ريال)')} value={num(c.spend, isAr)} sub={delta(c.spend, b.spend)} />
+      <Tile label={t('Spend (SAR)', 'الإنفاق (ر.س)')} value={num(c.spend, isAr)} sub={delta(c.spend, b.spend)} />
       <Tile label={t('Leads', 'العملاء المحتملون')} value={num(c.leads, isAr)} sub={delta(c.leads, b.leads)} />
       <Tile label={t('Qualified', 'المؤهلون')} value={num(c.qualified, isAr)} sub={delta(c.qualified, b.qualified)} />
       <Tile label={t('Cost per lead', 'تكلفة العميل')} value={num(cpl, isAr, 1)} sub={cpl !== null && cplBefore !== null ? delta(cpl, cplBefore) : undefined} />

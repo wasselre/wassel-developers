@@ -88,9 +88,9 @@ describe('DynamicField maps every field type to the standard pieces', () => {
     expect(html('dropdown')).toContain('إضافة خيار');
     expect(html('multiselect')).toContain('aria-pressed');
     expect(html('assignee')).toContain('data-picker-trigger');
-    // BW-3: money reads typed Arabic-Indic digits through the number box, with «ريال».
+    // BW-3: money reads typed Arabic-Indic digits through the number box, with «ر.س».
     expect(html('currency')).toContain('inputMode="decimal"');
-    expect(html('currency')).toContain('ريال');
+    expect(html('currency')).toContain('ر.س');
   });
 });
 

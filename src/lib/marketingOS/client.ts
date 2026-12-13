@@ -1587,7 +1587,7 @@ export function successMeasureSuffix(
 ): string {
   const more = direction === 'higher';
   if (unit === 'currency') {
-    return more ? (isAr ? 'ريال أو أكثر' : 'SAR or more') : (isAr ? 'ريال أو أقل' : 'SAR or less');
+    return more ? (isAr ? 'ر.س أو أكثر' : 'SAR or more') : (isAr ? 'ر.س أو أقل' : 'SAR or less');
   }
   if (unit === 'percent') {
     return more ? (isAr ? '٪ أو أكثر' : '% or more') : (isAr ? '٪ أو أقل' : '% or less');

@@ -15,6 +15,7 @@ import { Num } from '@/components/ui/standard/Num';
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { LoadingShapes } from '@/components/ui/standard/States';
 import { formatDate, formatFull } from '@/components/ui/standard/dates';
+import { money } from '@/components/ui/standard/format';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { searchMatches } from '@/components/ui/standard/search';
 import { useAppStore } from '@/stores/appStore';
@@ -119,7 +120,7 @@ export function SalesReportPanel({ data, isAr, names = {}, projects = {}, reason
   const drillRows = (drill?.rows ?? []).filter(r => !search.trim() || searchMatches(search, label(r)) || r.id.includes(search.trim()));
   const pages = Math.max(1, Math.ceil(drillRows.length / PAGE));
   const percent = (part: number, whole: number) => `${fmt(Math.round(100 * part / whole))}%`;
-  const riyal = (n: number) => (isAr ? `${fmt(n)} ريال` : `SAR ${fmt(n)}`);
+  const riyal = (n: number) => money(n, isAr ? 'ar' : 'en');
   const stages = getSalesProcessConfig().stages;
   const allOption = (ar: string, en: string) => ({ value: '', label: t(ar, en) });
 

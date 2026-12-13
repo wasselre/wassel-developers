@@ -16,14 +16,32 @@ export function number(value: number, maximumFractionDigits = 2) {
   return new Intl.NumberFormat('en-US', { maximumFractionDigits }).format(value);
 }
 
+const EXACT = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** The riyal beside a value, in a label or in a column header: «ر.س» / "SAR" (B6.2; owner decision, 13 December 2026). */
+export function riyalUnit(language: StandardLanguage = 'ar') {
+  return language === 'ar' ? 'ر.س' : 'SAR';
+}
+
+/** An amount already written, then its unit. The space never breaks, so the two stay on one line. */
+export function withRiyal(amount: string, language: StandardLanguage = 'ar') {
+  return `${amount}\u00a0${riyalUnit(language)}`;
+}
+
+/** An exact amount of riyals, «36,000.00 ر.س» / "36,000.00 SAR": the amount first, always two decimals (B6.2). */
 export function money(value: number, language: StandardLanguage = 'ar') {
   assertAmount(value);
-  const formatted = number(value);
-  return language === 'ar' ? `${formatted} ريال` : `SAR ${formatted}`;
+  return withRiyal(EXACT.format(value), language);
+}
+
+/** A rounded amount, such as an average or a price per m²: the same order, without decimals that would claim to be exact. */
+export function moneyRounded(value: number, language: StandardLanguage = 'ar') {
+  assertAmount(value);
+  return withRiyal(number(value), language);
 }
 
 const SHORT_UNITS = [
-  { divisor: 1, ar: 'ريال', en: 'SAR' },
+  { divisor: 1, ar: 'ر.س', en: 'SAR' },
   { divisor: 1000, ar: 'ألف', en: 'k' },
   { divisor: 1_000_000, ar: 'مليون', en: 'm' },
   { divisor: 1_000_000_000, ar: 'مليار', en: 'bn' },
@@ -41,7 +59,8 @@ export function moneyShort(value: number, language: StandardLanguage = 'ar') {
   }
   const unit = SHORT_UNITS[index]!;
   const formatted = number(rounded, 2);
-  return language === 'ar' ? `${formatted} ${unit.ar}` : index === 0 ? `SAR ${formatted}` : `${formatted}${unit.en}`;
+  if (index === 0) return withRiyal(formatted, language);
+  return language === 'ar' ? `${formatted} ${unit.ar}` : `${formatted}${unit.en}`;
 }
 
 /** B6.7: a Saudi mobile reads "050 000 1234"; any other number is shown in E.164 from normalizePhone. */

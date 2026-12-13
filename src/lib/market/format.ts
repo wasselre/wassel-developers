@@ -43,7 +43,7 @@ const AR_CUR = 'ر.س';
 export function formatSAR(n: number | null | undefined, isAr: boolean): string {
   if (n == null || !Number.isFinite(n)) return isAr ? '—' : '—';
   const v = Math.round(n).toLocaleString('en-US');
-  return isAr ? `${v} ${AR_CUR}` : `SAR ${v}`;
+  return isAr ? `${v} ${AR_CUR}` : `${v} SAR`;
 }
 
 /** Compact SAR (e.g. 2.6M ر.س) for tight cells. */
@@ -53,14 +53,14 @@ export function formatSARCompact(n: number | null | undefined, isAr: boolean): s
   if (n >= 1_000_000) s = `${(n / 1_000_000).toFixed(n >= 10_000_000 ? 0 : 1)}M`;
   else if (n >= 1_000) s = `${Math.round(n / 1_000)}K`;
   else s = `${Math.round(n)}`;
-  return isAr ? `${s} ${AR_CUR}` : `SAR ${s}`;
+  return isAr ? `${s} ${AR_CUR}` : `${s} SAR`;
 }
 
 /** Format price-per-m² (always with /m² unit). */
 export function formatPpm2(n: number | null | undefined, isAr: boolean): string {
   if (n == null || !Number.isFinite(n)) return '—';
   const v = Math.round(n).toLocaleString('en-US');
-  return isAr ? `${v} ${AR_CUR}/م²` : `SAR ${v}/m²`;
+  return isAr ? `${v} ${AR_CUR}/م²` : `${v} SAR/m²`;
 }
 
 /** A signed percentage vs a reference, e.g. "+8%" / "−12%". */

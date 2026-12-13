@@ -405,7 +405,7 @@ function formatTableFormulaValue(
   if (outputType === 'currency') {
     const code = (column.formula_currency ?? 'SAR').trim() || 'SAR';
     if (code.toUpperCase() === 'SAR') {
-      return `${body} ${locale.startsWith('ar') ? 'ريال' : 'SAR'}`;
+      return `${body} ${locale.startsWith('ar') ? 'ر.س' : 'SAR'}`;
     }
     return `${body} ${code}`;
   }

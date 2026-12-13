@@ -36,7 +36,7 @@ export function JobRequestEditor({ job, canSave, onClose, onAcknowledged }: { jo
       <HrChoiceField form={form} label={t('المشروع', 'Project')} value={value.project_id} onChange={(next) => set('project_id', next)} disabled={disabled || !places.data} options={[{ value: '', label: '—' }, ...projects.map((project) => ({ value: project.id, label: project.name || t('مشروع بلا اسم', 'Unnamed project') }))]} />
       <HrCalendarField form={form} label={t('تاريخ البداية', 'Start date')} value={value.start_date} onChange={(next) => set('start_date', next)} required disabled={disabled} />
       <TextField label={t('عدد الأماكن', 'Places')} type="number" min={1} max={500} step={1} value={value.headcount} onChange={(next) => set('headcount', next)} disabled={disabled} />
-      <DecimalMoneyField label={t('الميزانية السنوية (ريال)', 'Yearly budget (SAR)')} value={value.budget} onChange={(next) => set('budget', next)} required disabled={disabled} />
+      <DecimalMoneyField label={t('الميزانية السنوية (ر.س)', 'Yearly budget (SAR)')} value={value.budget} onChange={(next) => set('budget', next)} required disabled={disabled} />
       <TextField label={t('المبرر', 'Why it is needed')} textarea rows={4} value={value.justification} onChange={(next) => set('justification', next)} disabled={disabled} />
     </StandardForm>
   </TaskPage>;

@@ -3,6 +3,7 @@
  * The old pieces (parts.tsx: Heading, Pill, Section, Note, Empty, Loading, Refusal) are gone. Amounts and states still
  * come from the database as they are; nothing here adds them up.
  */
+import { money } from '@/components/ui/standard/format';
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/standard/Button';
 import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
@@ -47,15 +48,13 @@ export function useProcWords() {
 // ---------------------------------------------------------------- numbers, money and dates
 
 /**
- * B6.2: «1,311 ريال» / "SAR 1,311". The database's two-decimal string is read only to write it; halalas stay when
- * there are any ("1,140.50 ريال"). Nothing is added up here.
+ * B6.2: «1,311.00 ر.س» / "1,311.00 SAR". The database's two-decimal string is read only to write it; nothing is
+ * added up here.
  */
 export function procMoney(value: unknown, language: StandardLanguage): string {
   const n = typeof value === 'number' ? value : Number(value);
   if (value === null || value === undefined || value === '' || !Number.isFinite(n)) return '—';
-  const whole = Number.isInteger(n);
-  const text = new Intl.NumberFormat('en-US', { minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: 2 }).format(n);
-  return language === 'ar' ? `${text} ريال` : `SAR ${text}`;
+  return money(n, language);
 }
 
 export function Money({ value, className = '' }: { value: unknown; className?: string }) {

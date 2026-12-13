@@ -3,6 +3,7 @@
  * counts, the balance, the sick tiers, what a pack carries); this file only words what it sent,
  * in one place, so every screen says a balance or a pay split the same way. Dates are Riyadh's.
  */
+import { money } from '@/components/ui/standard/format';
 import { PAY, word } from './labels';
 import type { Balance } from './api';
 
@@ -70,10 +71,11 @@ export function monthsText(n: number | string | null | undefined, isAr: boolean)
   return `${numberText(v, false)} ${Math.abs(v) === 1 ? 'month' : 'months'}`;
 }
 
-/** An amount in riyals, grouped as people read it: «١٨٬٠٠٠ ريال», «SAR 18,000». */
+/** An amount in riyals, grouped as people read it: «18,000.00 ر.س» / "18,000.00 SAR" (B6.2). */
 export function moneyText(n: number | string | null | undefined, isAr: boolean): string {
   if (n === null || n === undefined || n === '') return '—';
-  return isAr ? `${numberText(n, true)} ريال` : `SAR ${numberText(n, false)}`;
+  const v = Number(n);
+  return Number.isFinite(v) ? money(v, isAr ? 'ar' : 'en') : String(n);
 }
 
 /** Minutes as hours and minutes: 450 → 7:30. */

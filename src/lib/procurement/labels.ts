@@ -10,9 +10,7 @@ type Words = Record<string, [ar: string, en: string]>;
 /** An amount in SAR that stays whole inside Arabic: isolated, with a no-break space before the currency (R17-U-4). */
 export function procSar(v: unknown, isAr: boolean): string {
   const s = sar(v, isAr);
-  if (s === '—') return s;
-  const cut = s.lastIndexOf(' ');
-  return `\u2068${s.slice(0, cut)}\u00a0${s.slice(cut + 1)}\u2069`;
+  return s === '—' ? s : `\u2068${s}\u2069`;
 }
 
 /** The arrow from an old value to a new one, pointing the way the line reads (R17-U-3). */

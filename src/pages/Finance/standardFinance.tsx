@@ -1,3 +1,4 @@
+import { withRiyal } from '@/components/ui/standard/format';
 import {useFinanceMemoryDraft} from './memoryDraft';
 /**
  * The design-standard pieces the Bills and Payments sections share (docs/finance.md, design standard SPEC L1, L4,
@@ -34,12 +35,12 @@ export function useLang() {
   return { lang, isAr, t: (ar: string, en: string) => (isAr ? ar : en) };
 }
 
-/** B6.2: «11,500.00 ريال» / "SAR 11,500.00": the database's amount, two decimals, Latin digits; «—» when it is none. */
+/** B6.2: «11,500.00 ر.س» / "11,500.00 SAR": the database's amount, two decimals, Latin digits; «—» when it is none. */
 export function sar(v: unknown, lang: StandardLanguage): string {
   const h = toHalalas(v);
   if (h === null) return '—';
   const text = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(h / 100);
-  return lang === 'ar' ? `${text} ريال` : `SAR ${text}`;
+  return withRiyal(text, lang);
 }
 
 /** The amount as a number for sorting (DataList's money column); 0 when it is none. */

@@ -3,8 +3,8 @@ import { amountWords, bucketText, dayText, formatAmountInput, instantText, lastT
 
 describe('Plan display and top-up arithmetic', () => {
   it('uses Western digits in Arabic and rounds money to the halala', () => {
-    expect(money(100.015, true)).toBe('\u2066100.02\u2069 ريال');
-    expect(money(100.015, false)).toBe('\u2066100.02\u2069 SAR');
+    expect(money(100.015, true)).toBe('\u2066100.02\u2069\u00a0ر.س');
+    expect(money(100.015, false)).toBe('\u2066100.02\u2069\u00a0SAR');
     expect(money(0.004, false)).toContain('under 0.01');
     expect(westernDigits(String.fromCodePoint(...Array.from({ length: 10 }, (_, index) => 1632 + index)))).toBe('0123456789');
     expect(westernDigits(String.fromCodePoint(...Array.from({ length: 10 }, (_, index) => 1776 + index)))).toBe('0123456789');
@@ -42,9 +42,9 @@ describe('Plan display and top-up arithmetic', () => {
 
 describe('Plan formatting review fixes', () => {
   it('removes locale direction marks so positive and negative Arabic amounts align identically', () => {
-    expect(money(-590, false)).toBe('\u2066-590\u2069 SAR');
-    expect(money(-125.5, true)).toBe('\u2066-125.50\u2069 ريال');
-    expect(money(125.5, true)).toBe('\u2066125.50\u2069 ريال');
+    expect(money(-590, false)).toBe('\u2066-590.00\u2069\u00a0SAR');
+    expect(money(-125.5, true)).toBe('\u2066-125.50\u2069\u00a0ر.س');
+    expect(money(125.5, true)).toBe('\u2066125.50\u2069\u00a0ر.س');
     for (const amount of [money(-590, true), money(590, true)]) expect(amount).not.toMatch(/[\u200e\u200f\u061c]/u);
   });
 
@@ -58,7 +58,7 @@ describe('Plan formatting review fixes', () => {
 
   it.each([
     ['message', 'message', 'رسالة'], ['minute', 'minute', 'دقيقة'], ['post', 'post', 'منشور'],
-    ['sar', 'SAR', 'ريال'], ['month', 'month', 'شهر'],
+    ['sar', 'SAR', 'ر.س'], ['month', 'month', 'شهر'],
   ])('maps the %s unit to plain language', (unit, en, ar) => {
     expect(unitText(unit, false)).toBe(en);
     expect(unitText(unit, true)).toBe(ar);

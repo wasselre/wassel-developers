@@ -14,7 +14,7 @@ export function ProcMoneyField({ inputMode: _inputMode, value, ...props }: Props
       if (words) return `${negative ? language === 'ar' ? 'سالب ' : 'minus ' : ''}${words}`;
       // Original unit-price contracts permit four decimals. Never round a valid price into a different amount.
       return /^\d+(?:\.\d{1,4})?$/.test(absolute) && Number.isFinite(Number(absolute))
-        ? language === 'ar' ? `القيمة الدقيقة: ${canonical} ريال` : `Exact value: SAR ${canonical}` : undefined;
+        ? language === 'ar' ? `القيمة الدقيقة: ${canonical} ر.س` : `Exact value: ${canonical} SAR` : undefined;
     },
   }} />;
 }

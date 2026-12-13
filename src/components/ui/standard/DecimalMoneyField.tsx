@@ -47,7 +47,7 @@ export function DecimalMoneyField({ value, onChange, name, validate, policy, ...
     return value && (!Number.isFinite(amount) || Math.abs(amount * 100 - Math.round(amount * 100)) > .000001)
       ? ar ? 'أدخل مبلغاً صحيحاً، بمنزلتين عشريتين كحد أقصى.' : 'Enter a valid amount with at most two decimal places.' : undefined;
   };
-  return <><TextField {...props} inputRef={input} value={formatted} validate={invalid} type="text" inputMode="decimal" dir="ltr" suffix={ar ? 'ريال' : 'SAR'} support={words}
+  return <><TextField {...props} inputRef={input} value={formatted} validate={invalid} type="text" inputMode="decimal" dir="ltr" suffix={ar ? 'ر.س' : 'SAR'} support={words}
     onChange={(raw, event) => { const at = event?.target.selectionStart ?? raw.length; caret.current = raw.slice(0, at).replace(/[,\u066c]/g, '').length; setEdit((n) => n + 1); onChange((policy?.normalize ?? canonical)(raw)); }} />
     {name && <input type="hidden" name={name} value={value} disabled={props.disabled} />}</>;
 }

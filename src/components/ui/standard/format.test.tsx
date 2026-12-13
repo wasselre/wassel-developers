@@ -6,15 +6,15 @@ describe('standard number formatting', () => {
   it('uses Latin digits and thousands separators', () => {
     expect(latinDigits('٠١٢٣٤٥٦٧٨٩ ۰۹')).toBe('0123456789 09');
     expect(number(1340000)).toBe('1,340,000');
-    expect(money(1340000)).toBe('1,340,000 ريال');
-    expect(money(1340000, 'en')).toBe('SAR 1,340,000');
+    expect(money(1340000)).toBe('1,340,000.00\u00a0ر.س');
+    expect(money(1340000, 'en')).toBe('1,340,000.00\u00a0SAR');
   });
 
   it('shortens money without dropping its unit', () => {
     expect(moneyShort(1340000)).toBe('1.34 مليون');
     expect(moneyShort(1200000000)).toBe('1.2 مليار');
     expect(moneyShort(1340)).toBe('1.34 ألف');
-    expect(moneyShort(850)).toBe('850 ريال');
+    expect(moneyShort(850)).toBe('850\u00a0ر.س');
     expect(moneyShort(1340000, 'en')).toBe('1.34m');
   });
 
@@ -35,7 +35,7 @@ describe('standard number formatting', () => {
   });
 
   it('isolates numbers and codes inside Arabic text', () => {
-    const html = renderToStaticMarkup(<p>المبلغ <Num>1,340,000 ريال</Num></p>);
-    expect(html).toContain('<bdi dir="auto">1,340,000 ريال</bdi>');
+    const html = renderToStaticMarkup(<p>المبلغ <Num>1,340,000.00 ر.س</Num></p>);
+    expect(html).toContain('<bdi dir="auto">1,340,000.00 ر.س</bdi>');
   });
 });

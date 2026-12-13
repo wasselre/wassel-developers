@@ -51,8 +51,8 @@ describe('HR words for days, hours and balances', () => {
     expect(monthsText(4, true)).toBe('٤ أشهر');
     expect(monthsText(2, true)).toBe('شهران');
     expect(daysText(3, true)).toBe('٣ أيام');
-    expect(moneyText('12500.00', true)).toBe('١٢٬٥٠٠ ريال');
-    expect(moneyText('12500.00', false)).toBe('SAR 12,500');
+    expect(moneyText('12500.00', true)).toBe('12,500.00\u00a0ر.س');
+    expect(moneyText('12500.00', false)).toBe('12,500.00\u00a0SAR');
     expect(moneyText('', true)).toBe('—');
   });
 

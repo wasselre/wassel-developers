@@ -374,8 +374,7 @@ function DynamicCell({ field, value, allRecords, recordData, recordId }: Dynamic
       if (isFormulaErrorValue(value)) return <span className="font-mono font-bold text-[13px]" style={{ color: 'var(--standard-danger)' }}>{String(value)}</span>;
       if (typeof value === 'boolean') return <span>{value ? (isAr ? 'نعم' : 'true') : (isAr ? 'لا' : 'false')}</span>;
       const locale = isAr ? 'ar-SA-u-nu-latn' : 'en-SA';
-      // B6.2: a money result reads «ريال».
-      const formatted = formatFormulaValue(value as number | string, field, locale).replace(/ ر\.س$/, ' ريال');
+      const formatted = formatFormulaValue(value as number | string, field, locale);
       return <bdi dir="auto">{formatted}</bdi>;
     }
 
@@ -445,7 +444,7 @@ function DynamicCell({ field, value, allRecords, recordData, recordId }: Dynamic
     case 'currency': {
       const num = Number(value);
       if (isNaN(num)) return <span>{String(value)}</span>;
-      // B6.2: money reads «ريال» (the standard money format), Latin digits.
+      // B6.2: money reads «ر.س» (the standard money format), Latin digits.
       return <span>{money(num, isAr ? 'ar' : 'en')}</span>;
     }
 

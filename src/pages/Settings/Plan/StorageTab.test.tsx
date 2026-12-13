@@ -123,7 +123,7 @@ describe('Plan storage', () => {
     await click(button(renderer, 'Add pack; nothing is charged now'));
     expect(api.requestSubscription).toHaveBeenCalledWith('storage_100', 1);
     expect(api.storage).toHaveBeenNthCalledWith(2, true);
-    expect(text(renderer)).toContain('Storage pack added. Charged 0 SAR today. The storage quota has been refreshed.');
+    expect(text(renderer)).toContain('Storage pack added. Charged 0.00 SAR today. The storage quota has been refreshed.');
     expect(text(renderer)).toContain('Added');
     expect(text(renderer)).toContain('200.0 GB');
   });

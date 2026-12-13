@@ -543,7 +543,7 @@ export default function PerformanceDeskPage() {
               </div>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 13 }}>
-              <Field label={gMetric === 'cpl' ? (isAr ? 'الهدف (ريال/عميل)' : 'Target (SAR/lead)') : (isAr ? 'الهدف (%)' : 'Target (%)')}>
+              <Field label={gMetric === 'cpl' ? (isAr ? 'الهدف (ر.س/عميل)' : 'Target (SAR/lead)') : (isAr ? 'الهدف (%)' : 'Target (%)')}>
                 <input className="inp ltr" type="number" min={0} step="any" value={gTarget} onChange={(e) => setGTarget(e.target.value)} />
               </Field>
               <Field label={isAr ? 'المكافأة (% من الراتب)' : 'Bonus (% of salary)'}>

@@ -1,3 +1,4 @@
+import { money } from '@/components/ui/standard/format';
 import { rowById } from '@/lib/records/largeCollections';
 import { appLocalStorage } from '../../../lib/isolation/storage';
 import type React from 'react';
@@ -141,8 +142,7 @@ export function formatFieldValue(field: ModelField, raw: unknown, ctx: FormatCtx
     case 'currency': {
       const num = Number(raw);
       if (!Number.isFinite(num)) return String(raw);
-      const formatted = num.toLocaleString(isAr ? 'ar-SA' : 'en-SA');
-      return `${formatted} ${isAr ? 'ر.س' : 'SAR'}`;
+      return money(num, isAr ? 'ar' : 'en');
     }
 
     case 'number': {

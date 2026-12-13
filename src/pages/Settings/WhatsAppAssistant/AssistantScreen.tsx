@@ -289,7 +289,7 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
               return <div key={key} className="wa-setting-switch">
                 <Switch label={label(row)} description={locked ? t('Always', 'دائماً') : onOff(on)} checked={on} disabled={!canManage || locked}
                   onChange={(v) => setHandover({ triggers: v ? [...p.handover.triggers, key] : p.handover.triggers.filter((k) => k !== key) })} />
-                {on && key === 'high_budget' && <NumberField t={t} label={t('From a budget of', 'من ميزانية')} value={p.handover.budget_line} min={0} max={999999999} disabled={!canManage} suffix={t('SAR', 'ريال')} onChange={(n) => setHandover({ budget_line: n })} />}
+                {on && key === 'high_budget' && <NumberField t={t} label={t('From a budget of', 'من ميزانية')} value={p.handover.budget_line} min={0} max={999999999} disabled={!canManage} suffix={t('SAR', 'ر.س')} onChange={(n) => setHandover({ budget_line: n })} />}
               </div>; })}
             <SettingRow label={t('Who receives it', 'من يستلم')}>
               <ChoiceButtons label={t('Who receives it', 'من يستلم')} value={p.handover.recipient} onChange={(v) => setHandover({ recipient: v as AgentPolicy['handover']['recipient'] })}

@@ -1,6 +1,6 @@
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { StatusChip } from '@/components/ui/standard/Chips';
-import { money } from '@/components/ui/standard/format';
+import { money, moneyRounded } from '@/components/ui/standard/format';
 import { bestUnitBy, type UnitView } from '@/lib/projects/unitView';
 
 interface UnitCompareModalProps {
@@ -25,7 +25,7 @@ export default function UnitCompareModal({ open, onClose, units, isAr }: UnitCom
     { label: isAr ? 'الحالة' : 'Status', render: (u) => (u.status ? <StatusChip tone={u.status.value === "sold" ? "quiet" : "sand"}>{isAr ? u.status.label_ar : u.status.label_en}</StatusChip> : dash) },
     { label: isAr ? 'السعر' : 'Price', render: (u) => SAR(u.totalPrice, isAr) ?? dash, bestId: cheapestId },
     { label: isAr ? 'المساحة' : 'Area', render: (u) => (u.area !== null ? `${u.area} m²` : dash), bestId: largestId },
-    { label: isAr ? 'سعر المتر' : 'Price/m²', render: (u) => SAR(u.pricePerM2, isAr) ?? dash, bestId: bestPerM2Id },
+    { label: isAr ? 'سعر المتر' : 'Price/m²', render: (u) => (u.pricePerM2 === null ? dash : moneyRounded(u.pricePerM2, isAr ? 'ar' : 'en')), bestId: bestPerM2Id },
     { label: isAr ? 'غرف النوم' : 'Bedrooms', render: (u) => u.bedrooms ?? dash },
     { label: isAr ? 'دورات المياه' : 'Bathrooms', render: (u) => u.bathrooms ?? dash },
     { label: isAr ? 'الطابق' : 'Floor', render: (u) => (u.floor ? (isAr ? u.floor.label_ar : u.floor.label_en) : dash) },

@@ -235,7 +235,7 @@ export function leaseKeyFigures(
   return [
     {
       key: "rent",
-      label: t("الإيجار السنوي (ريال)", "Yearly rent (SAR)"),
+      label: t("الإيجار السنوي (ر.س)", "Yearly rent (SAR)"),
       value:
         current.annual_rent != null
           ? number(Number(current.annual_rent))
@@ -243,7 +243,7 @@ export function leaseKeyFigures(
     },
     {
       key: "paid",
-      label: t("المدفوع (ريال)", "Paid (SAR)"),
+      label: t("المدفوع (ر.س)", "Paid (SAR)"),
       value: amount(data?.paid),
       hint:
         data && pending > 0 ? (
@@ -255,12 +255,12 @@ export function leaseKeyFigures(
     },
     {
       key: "due",
-      label: t("مستحق حتى اليوم (ريال)", "Due to date (SAR)"),
+      label: t("مستحق حتى اليوم (ر.س)", "Due to date (SAR)"),
       value: amount(balance.due_now),
     },
     {
       key: "late",
-      label: t("متأخر (ريال)", "Overdue (SAR)"),
+      label: t("متأخر (ر.س)", "Overdue (SAR)"),
       value: amount(balance.overdue),
       tone: overdue > 0 ? "danger" : "default",
       hint:
@@ -423,7 +423,7 @@ export function LeaseRentSchedule({
                 },
                 {
                   key: "amount",
-                  label: t("المبلغ (ريال)", "Amount (SAR)"),
+                  label: t("المبلغ (ر.س)", "Amount (SAR)"),
                   kind: "number",
                   phone: "number",
                   // In the app's room at 1366 (about 972 px) the schedule has no space for a column of its own for what is
@@ -485,7 +485,7 @@ export function LeaseRentSchedule({
                 },
                 {
                   key: "amount",
-                  label: t("المبلغ (ريال)", "Amount (SAR)"),
+                  label: t("المبلغ (ر.س)", "Amount (SAR)"),
                   kind: "number",
                   phone: "number",
                 },

@@ -92,7 +92,7 @@ export function currencyWords(code: string, ar: boolean): string {
 function money(value: number | null, currency: string, ar: boolean): ReactNode {
   if (value === null) return <span>{ar ? 'لم تُرسله ميتا' : 'Not sent by Meta'}</span>;
   const figure = new Intl.NumberFormat(ar ? 'ar-SA-u-nu-latn' : 'en-SA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
-  const unit = currency === 'SAR' ? (ar ? 'ريال' : 'SAR') : currency;
+  const unit = currency === 'SAR' ? (ar ? 'ر.س' : 'SAR') : currency;
   return <span className="whitespace-nowrap"><Num>{figure}</Num> {unit}</span>;
 }
 

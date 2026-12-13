@@ -4,7 +4,7 @@ import { ArrowLeft, ArrowRight, ChevronDown, ExternalLink, FileText, Loader2, Ch
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { Button as StandardButton, IconButton } from '@/components/ui/standard/Button';
 import { StatusChip } from '@/components/ui/standard/Chips';
-import { money, number } from '@/components/ui/standard/format';
+import { money, moneyRounded, number } from '@/components/ui/standard/format';
 import { InventoryLegacyButton as Button } from '@/pages/ProjectsInventory/InventoryControls';
 import { useAppStore } from '@/stores/appStore';
 import { listTypePlans } from '@/lib/reader/data';
@@ -205,7 +205,7 @@ function UnitDrawerForScope({ unit, projectName, isAr, project, chatPdf, onSaveT
             {unit.bathrooms !== null && fact(L('دورات المياه', 'Bathrooms'), unit.bathrooms)}
             {unit.floor && fact(L('الطابق', 'Floor'), lab(unit.floor))}
             {unit.building && fact(L('المبنى', 'Building'), unit.building)}
-            {unit.pricePerM2 !== null && fact(L('سعر المتر', 'Price / m²'), <bdi>{SAR(unit.pricePerM2, isAr)}</bdi>)}
+            {unit.pricePerM2 !== null && fact(L('سعر المتر', 'Price / m²'), <bdi>{moneyRounded(unit.pricePerM2, isAr ? 'ar' : 'en')}</bdi>)}
           </dl>
           {!planUrl && <p className="unit-card__no-plan">{L('لا يوجد مخطط لهذه الوحدة بعد.', 'No floor plan yet for this unit.')}</p>}
           <div className="unit-card__actions">

@@ -1,3 +1,4 @@
+import { riyalUnit, withRiyal } from '@/components/ui/standard/format';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, ChevronDown, ReceiptText } from 'lucide-react';
@@ -37,14 +38,14 @@ export const validRange = (range: { from: string; to: string }) => Boolean(range
 export function spendMoney(value: number | string, ar: boolean): string {
   const amount = Number(value);
   const formatted = new Intl.NumberFormat(ar ? 'ar-SA-u-nu-latn' : 'en-SA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number.isFinite(amount) ? amount : 0);
-  return `${formatted} ${ar ? 'ريال' : 'SAR'}`;
+  return withRiyal(formatted, ar ? 'ar' : 'en');
 }
 
 /** Money in a sentence: only the figure is isolated, so the unit follows the reading direction. */
 export function Money({ value, ar }: { value: number | string; ar: boolean }) {
   const amount = Number(value);
   const figure = new Intl.NumberFormat(ar ? 'ar-SA-u-nu-latn' : 'en-SA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number.isFinite(amount) ? amount : 0);
-  return <span><bdi>{figure}</bdi> {ar ? 'ريال' : 'SAR'}</span>;
+  return <span><bdi>{figure}</bdi>{'\u00a0'}{riyalUnit(ar ? 'ar' : 'en')}</span>;
 }
 
 function spendNumber(value: number | string, ar: boolean): string {

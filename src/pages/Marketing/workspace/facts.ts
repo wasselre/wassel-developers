@@ -1,3 +1,4 @@
+import { withRiyal } from '@/components/ui/standard/format';
 import { formatDate } from '@/components/ui/standard/dates';
 import type { FactChange, Freshness, FreshnessState, RuleCondition, RuleMetric } from './api';
 import { displayNumber } from '../lib/displayNumber';
@@ -132,8 +133,8 @@ export const MONEY_METRICS = new Set<RuleMetric>(['spend', 'cost_per_conversatio
 /** A rule metric's value as it reads: riyals for money, a percent for click-through, a count otherwise. */
 export function metricValue(metric: string, value: number, ar: boolean): string {
   if (MONEY_METRICS.has(metric as RuleMetric)) {
-    const amount = new Intl.NumberFormat('en-US', { minimumFractionDigits: Number.isInteger(value) ? 0 : 2, maximumFractionDigits: 2 }).format(value);
-    return ar ? `${amount} ر.س` : `SAR ${amount}`;
+    const amount = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
+    return withRiyal(amount, ar ? 'ar' : 'en');
   }
   if (metric === 'ctr') return `${number(ar, value)}%`;
   return number(ar, value);

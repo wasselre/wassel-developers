@@ -158,7 +158,7 @@ function ProcSettingsBody() {
       <Card title={t('المراجعة القانونية والضريبة', 'Legal review and VAT')}>
         <Note>{data.standard_terms ? t(`شروط الشراء القياسية المعتمدة حالياً: النسخة ${data.standard_terms.version}.`, `Approved standard purchase terms now: version ${data.standard_terms.version}.`)
           : t('لا توجد شروط شراء قياسية معتمدة؛ لا يُعفى أي أمر.', 'There are no approved standard purchase terms; no order is exempt.')}</Note>
-        <ProcMoneyField label={t('حد الإعفاء شامل الضريبة (ريال)', 'Exemption limit, total with VAT (SAR)')} value={String(value('legal_exemption_limit'))} disabled={writing}
+        <ProcMoneyField label={t('حد الإعفاء شامل الضريبة (ر.س)', 'Exemption limit, total with VAT (SAR)')} value={String(value('legal_exemption_limit'))} disabled={writing}
           hint={t('الحد الفارغ يرسل كل أمر للمراجعة القانونية. الإعفاء للنسخة الحالية من الشروط القياسية فقط.', 'An empty limit sends every order to Legal. Exemption requires the current standard terms version.')}
           validate={(raw) => validPolicy('legal_exemption_limit', raw) ? undefined : policyError} onChange={(raw) => update('legal_exemption_limit', raw)} />
         <Tick label={t('الترسية على عرض وحيد تحتاج سبباً', 'An award on a single quote needs a reason')} checked={value('single_source_reason_required') === true} disabled={writing}

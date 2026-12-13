@@ -769,7 +769,7 @@ export function LeaseRecord({
                     </span>
                     <span className="pm-lease__item-meta">
                       {pmDay(v.starts_on, language)} ·{" "}
-                      {t("الإيجار السنوي (ريال): ", "Yearly rent (SAR): ")}
+                      {t("الإيجار السنوي (ر.س): ", "Yearly rent (SAR): ")}
                       <Num>{plain(v.annual_rent)}</Num>
                     </span>
                     <StatusChip
@@ -903,7 +903,7 @@ export function LeaseRecord({
                                 {t("، والمسدد ", ", paid ")}
                                 <Num>{number(d.paid)}</Num>
                                 {t(
-                                  " ريال بانتظار مراجعة الاسترداد",
+                                  " ر.س بانتظار مراجعة الاسترداد",
                                   " SAR waiting for refund review",
                                 )}
                               </span>

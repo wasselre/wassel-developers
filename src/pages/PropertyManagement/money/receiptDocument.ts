@@ -8,7 +8,8 @@
 import type {Row} from '@/lib/propertyManagement/api';
 import {DUE_KIND,METHODS} from '@/lib/propertyManagement/labels';
 import {formatDate} from '@/components/ui/standard/dates';
-import {latinDigits,money,phone as phoneText} from '@/components/ui/standard/format';
+import {latinDigits,phone as phoneText} from '@/components/ui/standard/format';
+import {documentMoney} from '@/lib/propertyManagement/documentMoney';
 import {amountInWords} from '@/components/ui/standard/money';
 import {CUSTOMER_COLORS,companyDisplayName,companyLegalName,companyMarkHtml,companyPrimaryColor,companyWebsiteLabel,documentFontFaces,type PublicCompanyProfile} from '@/lib/companyProfile/format';
 
@@ -19,7 +20,7 @@ const text=(value:unknown)=>value===null||value===undefined?'':String(value).tri
 const iso=(value:string)=>`<bdi dir="ltr">${esc(latinDigits(value))}</bdi>`;
 /** A receipt always writes the year, so the date is formatted against a reference far from it. */
 const day=(value:unknown,lang:'ar'|'en')=>{const raw=text(value).slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(raw))return '—';try{return esc(formatDate(raw,new Date('1900-01-01T12:00:00+03:00'),lang));}catch{return esc(raw);}};
-const amount=(value:unknown,lang:'ar'|'en')=>{const n=Number(value);return value===null||value===undefined||value===''||!Number.isFinite(n)?'—':iso(money(n,lang));};
+const amount=(value:unknown,lang:'ar'|'en')=>{const n=Number(value);return value===null||value===undefined||value===''||!Number.isFinite(n)?'—':iso(documentMoney(n,lang));};
 /** The receipt's short reference: the start of its id (the record has no separate receipt number). */
 export const receiptReference=(id:unknown)=>text(id).replace(/-/g,'').slice(0,8).toUpperCase();
 

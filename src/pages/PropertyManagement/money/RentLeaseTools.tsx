@@ -7,6 +7,7 @@
 import {useContext,useState} from 'react';
 import {PmApiContext,requestKey,type Row} from '@/lib/propertyManagement/api';
 import {useHas} from '@/lib/access/useAccess';
+import {documentMoney} from '@/lib/propertyManagement/documentMoney';
 import {companyLogoUrl,useCompanyProfile,useCompanyStore} from '@/lib/companyProfile/client';
 import {companyDisplayName,companyLegalName,companyNameForText} from '@/lib/companyProfile/format';
 import {Button} from '@/components/ui/standard/Button';
@@ -68,7 +69,7 @@ export function useLeaseActions({row,can,blocked,onRecord,onPromise,onContact,on
 
 /** The reminder's words, with the amount and since when, signed by the company (the tenant is its customer). */
 export function reminderText({tenant,number,unit,overdue,since,company,lang}:{tenant:string;number:string;unit:string;overdue:number;since:string;company:string;lang:'ar'|'en'}){
- const amount=money(overdue,lang),when=since?(lang==='ar'?` منذ ${since}`:` since ${since}`):'';
+ const amount=documentMoney(overdue,lang),when=since?(lang==='ar'?` منذ ${since}`:` since ${since}`):'';
  return lang==='ar'
   ?`السلام عليكم ${tenant}،\nنذكّركم بأن على عقد الإيجار ${number} للوحدة ${unit} مبلغاً متأخراً قدره ${amount}${when}.\nنرجو السداد أو التواصل معنا إن كان لديكم استفسار.\n${company}`
   :`Hello ${tenant},\nThis is a reminder that lease ${number} for unit ${unit} has ${amount} overdue${when}.\nPlease pay or contact us if you have any question.\n${company}`;

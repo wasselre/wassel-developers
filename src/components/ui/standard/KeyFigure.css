@@ -2,7 +2,14 @@
 .standard-key-figures {
   display: grid;
   min-width: 0;
-  grid-template-columns: repeat(var(--standard-key-figures-columns, 4), minmax(0, 1fr));
+  /* All its columns while each has room for an amount (190 px a box), else two, by the row's own width: beside the side
+     menu a tablet's page has about 476 px, and four boxes cut «661,100.00 SAR» (CEO, 13 Dec 2026). An amount is never cut. */
+  --columns: var(--standard-key-figures-columns, 4);
+  --gap: var(--standard-space-12);
+  grid-template-columns: repeat(auto-fill, minmax(clamp(
+    (100% - (var(--columns) - 1) * var(--gap)) / var(--columns) - 0.5px,
+    (var(--columns) * var(--standard-key-figures-room, 190px) - 100%) * 999,
+    (100% - var(--gap)) / 2 - 0.5px), 1fr));
   gap: var(--standard-space-12);
   font-family: var(--standard-font-family);
 }
@@ -20,7 +27,6 @@
   display: flex;
   min-width: 0;
   min-height: 64px;
-  max-height: 88px;
   flex-direction: column;
   /* Top-aligned, so label and value line up across a row where only some boxes have a hint. */
   justify-content: flex-start;
@@ -35,13 +41,20 @@
 }
 
 .standard-key-figure__label,
-.standard-key-figure__value,
 .standard-key-figure__hint {
   display: block;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* A value that is wider than its box takes a second line, its unit first; it never ends in «…». The box then grows past
+   its usual 88 px (P13.S3.2). */
+.standard-key-figure__value {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .standard-key-figure__label {
@@ -58,24 +71,12 @@
   line-height: 30px;
 }
 
-/* A date or a short status: 18 px. Without a hint it may take two lines (1 + 8 + 20 + 2 × 24 + 8 + 1 = 86 px), so a
-   long date is never cut on a phone; with a hint it keeps one line. */
+/* An amount with its unit, a date or a short status: 18 px, on two lines where one is too narrow
+   (1 + 8 + 20 + 2 × 24 + 8 + 1 = 86 px). */
 .standard-key-figure__value--text {
-  display: -webkit-box;
   font-size: var(--standard-text-18);
   font-weight: var(--standard-weight-bold);
   line-height: 24px;
-  white-space: normal;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-}
-
-.standard-key-figure--hinted .standard-key-figure__value--text {
-  display: block;
-  white-space: nowrap;
-  -webkit-line-clamp: none;
-  line-clamp: none;
 }
 
 /* Not known yet: a quiet dash, never a false zero (P13.S3.5). */

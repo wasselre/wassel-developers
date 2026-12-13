@@ -9,7 +9,8 @@
 import type {Row} from './api';
 import {FEE_BASIS} from './labels';
 import {formatDate,toDateValue} from '@/components/ui/standard/dates';
-import {latinDigits,money,number,phone as phoneText} from '@/components/ui/standard/format';
+import {documentMoney} from './documentMoney';
+import {latinDigits,number,phone as phoneText} from '@/components/ui/standard/format';
 import {CUSTOMER_COLORS,companyLegalName,companyMarkHtml,companyPrimaryColor,documentFontFaces,type PublicCompanyProfile} from '@/lib/companyProfile/format';
 
 export const CONTRACT_CLAUSES_PLACEHOLDER='تُضاف هنا البنود القانونية المعتمدة من إعدادات إدارة الأملاك.';
@@ -36,7 +37,7 @@ const list=(value:unknown)=>(Array.isArray(value)?value:[]) as Row[];
 const iso=(value:string)=>`<bdi dir="ltr">${esc(latinDigits(value))}</bdi>`;
 /** A contract always writes the year, so the date is formatted against a reference far from it. */
 const day=(value:unknown)=>{const raw=text(value).slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(raw))return '—';try{return esc(formatDate(raw,new Date('1900-01-01T12:00:00+03:00'),'ar'));}catch{return esc(raw);}};
-const amount=(value:unknown)=>{const n=Number(value);return value===null||value===undefined||value===''||!Number.isFinite(n)?'—':iso(money(n,'ar'));};
+const amount=(value:unknown)=>{const n=Number(value);return value===null||value===undefined||value===''||!Number.isFinite(n)?'—':iso(documentMoney(n,'ar'));};
 const percent=(value:unknown)=>{const n=Number(value);return value===null||value===undefined||value===''||!Number.isFinite(n)?'':iso(number(n,3)+'%');};
 const yes=(value:unknown)=>value===false?'لا':'نعم';
 const blank='<span class="blank"></span>';

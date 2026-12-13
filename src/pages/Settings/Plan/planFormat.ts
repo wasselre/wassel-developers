@@ -18,13 +18,13 @@ export function westernDigits(value: string): string {
 export function money(value: unknown, isAr: boolean): string {
   const n = Number(value);
   if (value === null || value === undefined || value === '' || !Number.isFinite(n)) return '—';
-  if (n > 0 && n < 0.005) return isAr ? 'أقل من 0.01 ريال' : 'under 0.01 SAR';
+  if (n > 0 && n < 0.005) return isAr ? 'أقل من 0.01 ر.س' : 'under 0.01 SAR';
   const text = n.toLocaleString(isAr ? 'ar-SA-u-nu-latn' : 'en-US', {
-    minimumFractionDigits: Number.isInteger(n) ? 0 : 2,
+    minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
   const number = westernDigits(text).replace(/[\u200e\u200f\u061c]/g, '');
-  return `\u2066${number}\u2069 ${isAr ? 'ريال' : 'SAR'}`;
+  return `\u2066${number}\u2069\u00a0${isAr ? 'ر.س' : 'SAR'}`;
 }
 
 export function count(value: unknown, isAr: boolean): string {
@@ -199,7 +199,7 @@ export function storageText(value: unknown, isAr: boolean): string {
 export function unitText(unit: string, isAr: boolean): string | null {
   const names: Record<string, [string, string]> = {
     message: ['message', 'رسالة'], minute: ['minute', 'دقيقة'], post: ['post', 'منشور'],
-    sar: ['SAR', 'ريال'], month: ['month', 'شهر'],
+    sar: ['SAR', 'ر.س'], month: ['month', 'شهر'],
   };
   const name = names[unit.trim().toLowerCase()];
   return name ? t(name[0], name[1]) : null;

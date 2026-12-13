@@ -170,7 +170,7 @@ export default function FinderCard({
   const unitTypes = Array.isArray(f.unit_types)
     ? (f.unit_types as unknown[]).filter((x): x is string => typeof x === 'string').map((t) => localizeUnitType(t, isAr)).join('، ')
     : '';
-  const cur = L('ريال', 'SAR');
+  const cur = L('ر.س', 'SAR');
   const price = fmtRange(f.price_range, cur);
   const area = fmtRange(f.area_range, L('م²', 'm²'));
   const beds = fmtRange(f.bedroom_range, '');

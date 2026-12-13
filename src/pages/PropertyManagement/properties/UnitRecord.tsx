@@ -440,10 +440,10 @@ function UnitFigures({ page, repairs, access }: { page: UnitPage | null; repairs
   const items: KeyFigureItem[] = [];
   if (page.can.tenancy) {
     if (page.can.money && l) {
-      items.push({ key: 'rent', label: t('الإيجار السنوي (ريال)', 'Annual rent (SAR)'), value: l.annual_rent != null ? number(Number(l.annual_rent)) : undefined,
+      items.push({ key: 'rent', label: t('الإيجار السنوي (ر.س)', 'Annual rent (SAR)'), value: l.annual_rent != null ? number(Number(l.annual_rent)) : undefined,
         hint: l.payment_cycle ? word(CYCLE_WORDS, l.payment_cycle, isAr) : undefined });
       const rentHref = p && access.rent ? pmLinks.rent(p.lease_id) : undefined;
-      const lateBox = { key: 'late', label: t('المتأخر (ريال)', 'Late (SAR)'), value: p ? number(Number(p.amount)) : undefined, tone: p && Number(p.amount) > 0 ? 'danger' as const : 'default' as const,
+      const lateBox = { key: 'late', label: t('المتأخر (ر.س)', 'Late (SAR)'), value: p ? number(Number(p.amount)) : undefined, tone: p && Number(p.amount) > 0 ? 'danger' as const : 'default' as const,
         // Zero says nothing is late; the hint names the next payment (the old payments line's words, shorter for a box).
         hint: !p ? undefined : Number(p.amount) > 0 ? t(`متأخرة ${number(p.days)} يوماً`, `${number(p.days)} days late`)
           : p.next_due ? t(`القادمة ${shortDay(p.next_due.due_on, true)}`, `Next due ${shortDay(p.next_due.due_on, false)}`) : t('لا متأخرات', 'Nothing late'),

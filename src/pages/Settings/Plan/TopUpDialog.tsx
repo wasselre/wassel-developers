@@ -56,7 +56,7 @@ export default function TopUpDialog({ api = planApi, open, onClose, redirect, mi
         <bdi>{centsMoney(preset * 100, isAr)}</bdi>
       </button>)}</div>
     </fieldset>
-    <MoneyField label={t('Amount before VAT (SAR)', 'المبلغ قبل الضريبة (ريال)')} ariaLabel={t('Amount before VAT (SAR)', 'المبلغ قبل الضريبة (ر.س)')} value={amount} isAr={isAr} disabled={busy} error={amountError} onBlur={() => setTouched(true)}
+    <MoneyField label={t('Amount before VAT (SAR)', 'المبلغ قبل الضريبة (ر.س)')} ariaLabel={t('Amount before VAT (SAR)', 'المبلغ قبل الضريبة (ر.س)')} value={amount} isAr={isAr} disabled={busy} error={amountError} onBlur={() => setTouched(true)}
       hint={`${limits} ${t('Amounts are to the halala.', 'حتى الهللة.')}`}
       onChange={(value) => { setAmount(value); }} />
     {quote && <dl className="my-4 space-y-2 rounded-xl bg-brand-sand/40 p-4 text-base">

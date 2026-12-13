@@ -193,7 +193,7 @@ export default function PreferenceSummary({ clientId, onEditFull, draft: draftPr
       const title = slug === 'budget' ? L('الحد الأقصى للميزانية', 'Maximum budget') : L('عدد غرف النوم المطلوب', 'Desired bedrooms');
       const options = [{ value: '', label: notSet }, ...bookingSingleOptions(field, current).map((n) => ({
         value: String(n),
-        label: slug === 'budget' ? `${fuNumber(n)} ${L('ريال', 'SAR')}` : fuNumber(n),
+        label: slug === 'budget' ? `${fuNumber(n)} ${L('ر.س', 'SAR')}` : fuNumber(n),
       }))];
       return <div key={field.id}>
         <FuChoice label={title} options={options} value={current === undefined ? '' : String(current)} disabled={readOnly}

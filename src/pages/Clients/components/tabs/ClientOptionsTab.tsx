@@ -888,7 +888,7 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
     const isEliminated = d.status === 'eliminated';
     const busy = busyId === r.id;
     const selected = selectedIds.has(r.id);
-    const cur = L('ريال', 'SAR');
+    const cur = L('ر.س', 'SAR');
     const city = typeof f.city === 'string' ? f.city : '';
     const district = typeof f.district === 'string' ? f.district : '';
     const unitTypes = Array.isArray(f.unit_types)
@@ -1127,7 +1127,7 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
   const extraFilters: ActiveFilter[] = [
     ...(statusFilter !== 'all' ? [{ key: 'status', label: `${L('الحالة', 'Status')}: ${statusLabel(statusFilter)}`, onRemove: () => setStatusFilter('all') }] : []),
     ...(sourceFilter !== 'all' ? [{ key: 'source', label: sourceLabel(sourceFilter), onRemove: () => setSourceFilter('all') }] : []),
-    ...(refine.priceMin || refine.priceMax ? [{ key: 'price', label: `${L('السعر', 'Price')} ${range(refine.priceMin, refine.priceMax, L('ريال', 'SAR'))}`, onRemove: () => setRefine((x) => ({ ...x, priceMin: '', priceMax: '' })) }] : []),
+    ...(refine.priceMin || refine.priceMax ? [{ key: 'price', label: `${L('السعر', 'Price')} ${range(refine.priceMin, refine.priceMax, L('ر.س', 'SAR'))}`, onRemove: () => setRefine((x) => ({ ...x, priceMin: '', priceMax: '' })) }] : []),
     ...(refine.areaMin || refine.areaMax ? [{ key: 'area', label: `${L('المساحة', 'Area')} ${range(refine.areaMin, refine.areaMax, L('م²', 'm²'))}`, onRemove: () => setRefine((x) => ({ ...x, areaMin: '', areaMax: '' })) }] : []),
     ...(refine.bedsMin ? [{ key: 'beds', label: L(`الغرف ${latin(refine.bedsMin)}+`, `Bedrooms ${latin(refine.bedsMin)}+`), onRemove: () => setRefine((x) => ({ ...x, bedsMin: '' })) }] : []),
     ...(refine.district !== 'all' ? [{ key: 'district', label: refine.district, onRemove: () => setRefine((x) => ({ ...x, district: 'all' })) }] : []),
@@ -1143,8 +1143,8 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
                   <LabelledChoice label={L('نوع المصدر', 'Source type')} options={sourceChoices} value={sourceFilter} onChange={(value) => setSourceFilter(value as 'all' | ClientOptionSourceType)} />
                   <LabelledChoice label={L('ترتيب الخيارات', 'Sort options')} options={sortChoices} value={sortKey} onChange={(value) => setSortKey(value as OptionSortKey)} />
                   <FormRow keepTogether>
-                    <TextField label={L('السعر من (ريال)', 'Price from (SAR)')} inputMode="decimal" value={refine.priceMin} onChange={(value) => setRefine((x) => ({ ...x, priceMin: value }))} />
-                    <TextField label={L('السعر إلى (ريال)', 'Price to (SAR)')} inputMode="decimal" value={refine.priceMax} onChange={(value) => setRefine((x) => ({ ...x, priceMax: value }))} />
+                    <TextField label={L('السعر من (ر.س)', 'Price from (SAR)')} inputMode="decimal" value={refine.priceMin} onChange={(value) => setRefine((x) => ({ ...x, priceMin: value }))} />
+                    <TextField label={L('السعر إلى (ر.س)', 'Price to (SAR)')} inputMode="decimal" value={refine.priceMax} onChange={(value) => setRefine((x) => ({ ...x, priceMax: value }))} />
                   </FormRow>
                   <FormRow keepTogether>
                     <TextField label={L('المساحة من (م²)', 'Area from (m²)')} inputMode="decimal" value={refine.areaMin} onChange={(value) => setRefine((x) => ({ ...x, areaMin: value }))} />

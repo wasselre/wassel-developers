@@ -621,8 +621,8 @@ function TopUp({ api, data, isAr }: { api: AiUsageApi; data: AiUsage; isAr: bool
       `يُضاف الرصيد إلى ميزانية هذا الشهر الحالية عندما يكون السقف المضبوط مساوياً للمشمول أو أعلى منه؛ أما إذا كان أقل من المشمول فلا يُضاف. ويبقى الرصيد غير المستخدم حتى يُستخدم. تُضاف ضريبة القيمة المضافة ${data.vat_pct}٪ عند الدفع.`)}>
     {failure && <ReadFailure message={t('The payment could not start. Your entry is still here; try again.', 'تعذّر بدء الدفع. ما أدخلته ما زال هنا؛ أعد المحاولة.')} retry={() => go(failure === 'topup' ? undefined : failure)} dismiss={() => setFailure(null)} />}
     <div className="flex flex-wrap items-end gap-3 mb-4">
-      <div className="w-full sm:w-64"><TextField label={t('Amount (SAR, before VAT)', 'المبلغ (ريال، قبل الضريبة)')} value={amount} disabled={busy} inputMode="decimal" dir="ltr" onChange={setAmount} hint={t(`From ${data.topup.min_sar} to ${data.topup.max_sar} SAR.`, `من ${data.topup.min_sar} إلى ${data.topup.max_sar} ريال.`)} /></div>
-      <Button busy={busy} disabledReason={!valid ? t(`Enter an amount from ${data.topup.min_sar} to ${data.topup.max_sar} SAR.`, `أدخل مبلغاً من ${data.topup.min_sar} إلى ${data.topup.max_sar} ريال.`) : undefined} onClick={() => void go()}><CreditCard size={20} />{t('Pay by card', 'الدفع بالبطاقة')}</Button>
+      <div className="w-full sm:w-64"><TextField label={t('Amount (SAR, before VAT)', 'المبلغ (ر.س، قبل الضريبة)')} value={amount} disabled={busy} inputMode="decimal" dir="ltr" onChange={setAmount} hint={t(`From ${data.topup.min_sar} to ${data.topup.max_sar} SAR.`, `من ${data.topup.min_sar} إلى ${data.topup.max_sar} ر.س.`)} /></div>
+      <Button busy={busy} disabledReason={!valid ? t(`Enter an amount from ${data.topup.min_sar} to ${data.topup.max_sar} SAR.`, `أدخل مبلغاً من ${data.topup.min_sar} إلى ${data.topup.max_sar} ر.س.`) : undefined} onClick={() => void go()}><CreditCard size={20} />{t('Pay by card', 'الدفع بالبطاقة')}</Button>
     </div>
     {data.open_invoices.length > 0 && <ul className="text-base space-y-2">{data.open_invoices.map((i) => <li key={i.id} className="flex flex-wrap items-center gap-3">
       <span>{t('Invoice', 'فاتورة')} <bdi>{i.number}</bdi>: <bdi>{money(i.total_sar)}</bdi></span>
@@ -681,7 +681,7 @@ function CeilingAndAlerts({ api, data, isAr, billingMode, onSaved, inputRef }: {
     return `${note} ${t(`For future use, once Wassel raises it, AI pauses at ${money(value)} each month.`, `للاستخدام المستقبلي، بعد أن ترفعها وصل، يتوقف الذكاء الاصطناعي عند ${money(value)} كل شهر.`)}`;
   };
   const typedValid = Number.isFinite(typed) && typed >= 0 && typed <= 10_000_000 && typed === Math.round(typed * 100) / 100;
-  const typedRange = typedValid ? '' : t('Enter 0 to 10,000,000 SAR, to the halala, or leave it empty.', 'أدخل من 0 إلى 10,000,000 ريال، حتى الهللة، أو اتركه فارغاً.');
+  const typedRange = typedValid ? '' : t('Enter 0 to 10,000,000 SAR, to the halala, or leave it empty.', 'أدخل من 0 إلى 10,000,000 ر.س، حتى الهللة، أو اتركه فارغاً.');
   const typedMaximum = typedValid && typed > allowance ? Math.max(Number(data.max_extra_sar ?? 0), typed - allowance) : 0;
   const providerUncovered = typedValid && providerNote(typedCurrentBudget) !== '';
   const belowUsedAdvice = typedValid && data.is_current && typedCurrentBudget < data.used_sar
@@ -760,7 +760,7 @@ function CeilingAndAlerts({ api, data, isAr, billingMode, onSaved, inputRef }: {
           `يستمر الاستخدام بعد المشمول (${money(data.allowance_sar)}) حتى هذا السقف فقط، ويُفوتر آخر الشهر مع ضريبة القيمة المضافة. يبقى السقف كل شهر حتى تغيّره. اتركه فارغاً ليتوقف عند المشمول.`)}</p>}
     {error && <FailureBanner message={error} attempt={saveAttempt} onClose={() => setError('')} onRetry={async () => { if (!await save()) throw new UserFacingError(error); }} />}
     {editCeiling && <>
-      <div className="w-full sm:max-w-md mb-1"><TextField label={t('Monthly ceiling (SAR, before VAT)', 'السقف الشهري (ريال، قبل الضريبة)')} inputRef={inputRef} inputMode="decimal" dir="ltr" value={ceiling} disabled={busy} placeholder={String(data.allowance_sar)} error={typedRange || undefined}
+      <div className="w-full sm:max-w-md mb-1"><TextField label={t('Monthly ceiling (SAR, before VAT)', 'السقف الشهري (ر.س، قبل الضريبة)')} inputRef={inputRef} inputMode="decimal" dir="ltr" value={ceiling} disabled={busy} placeholder={String(data.allowance_sar)} error={typedRange || undefined}
         onChange={(value) => { changed(); setCeiling(value); }} /></div>
       {typedRange
         ? <p id="ai-ceiling-range" className="text-lg text-charcoal/80 mb-4" aria-live="polite">{typedRange}</p>

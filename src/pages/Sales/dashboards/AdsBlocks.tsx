@@ -4,6 +4,7 @@
  * into the app, and what each of them cost. The three blocks share one request
  * per period and campaign. See docs/sales/dashboard-builder.md.
  */
+import { withRiyal } from '@/components/ui/standard/format';
 import { useCallback, type ReactNode } from 'react';
 import { Loader2 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
@@ -45,6 +46,8 @@ export function useFmt() {
   const num = (n: number | null | undefined, d = 0) => (n == null || !Number.isFinite(n) ? '—' : n.toLocaleString(loc, { maximumFractionDigits: d }));
   const money = (n: number | null | undefined, currency: string | null) => {
     if (n == null || !Number.isFinite(n)) return '—';
+    // B6.2's order and unit; the rounding stays this block's own.
+    if ((currency || 'SAR') === 'SAR') return withRiyal(num(n, n < 100 ? 2 : 0), isAr ? 'ar' : 'en');
     try { return new Intl.NumberFormat(loc, { style: 'currency', currency: currency || 'SAR', maximumFractionDigits: n < 100 ? 2 : 0 }).format(n); } catch { return num(n, 2); }
   };
   const t = (en: string, ar: string) => (isAr ? ar : en);

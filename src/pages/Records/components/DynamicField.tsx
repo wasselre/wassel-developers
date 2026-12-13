@@ -384,7 +384,7 @@ export default function DynamicField({
       case 'currency':
         // BW-3: the money box reads Arabic-Indic digits and «٫» like every number box; the stored value stays a
         // number. Not the standard MoneyField (wave rule 5: it has an open issue).
-        return <NumberBox label={label} value={value} onChange={onChange} required={required} suffix={isAr ? 'ريال' : 'SAR'} />;
+        return <NumberBox label={label} value={value} onChange={onChange} required={required} suffix={isAr ? 'ر.س' : 'SAR'} />;
 
       case 'url': {
         const urlVal = typeof value === 'string' ? value : '';
@@ -684,7 +684,7 @@ export default function DynamicField({
             ? (live ? (isAr ? 'نعم' : 'true') : (isAr ? 'لا' : 'false'))
             : isError
               ? String(live)
-              : formatFormulaValue(live, field, locale).replace(/ ر\.س$/, ' ريال');
+              : formatFormulaValue(live, field, locale);
         return (
           <div className={`records-readonly${isError ? ' records-readonly--error' : ''}`}>
             <Calculator aria-hidden="true" />

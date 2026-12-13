@@ -123,8 +123,8 @@ describe('facts as a developer reads them', () => {
     expect(changeLines(null, true)).toEqual([]);
   });
   it('writes a rule condition in words', () => {
-    expect(conditionText({ metric: 'cost_per_conversation', op: '>', value: 40 }, 7, false)).toBe('Cost per conversation above SAR 40 over the last 7 days');
-    expect(conditionText({ metric: 'cost_per_conversation', op: '>', value: 40 }, 14, true)).toBe('تكلفة المحادثة أكثر من 40 ر.س خلال آخر 14 يومًا');
+    expect(conditionText({ metric: 'cost_per_conversation', op: '>', value: 40 }, 7, false)).toBe('Cost per conversation above 40.00\u00a0SAR over the last 7 days');
+    expect(conditionText({ metric: 'cost_per_conversation', op: '>', value: 40 }, 14, true)).toBe('تكلفة المحادثة أكثر من 40.00\u00a0ر.س خلال آخر 14 يومًا');
     expect(conditionText({ metric: 'conversations', op: '<', value: 3 }, 7, true)).toBe('المحادثات أقل من 3 خلال آخر 7 أيام');
     expect(conditionText({ metric: 'ctr', op: '<', value: 1 }, 2, true)).toBe('نسبة النقر % أقل من 1% خلال آخر يومين');
   });

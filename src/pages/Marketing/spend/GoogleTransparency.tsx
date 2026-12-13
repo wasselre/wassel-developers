@@ -67,7 +67,7 @@ export default function GoogleTransparency({ loadConnections = listConnections }
   useEffect(() => { if (access !== 'none' && hasGoogle !== false && hasGoogle !== undefined) void load(); }, [access, hasGoogle, load]);
   if (access === 'none' || hasGoogle === false) return null;
   const number = (value: number) => new Intl.NumberFormat(ar ? 'ar-SA-u-nu-latn' : 'en-SA', { maximumFractionDigits: 0 }).format(value);
-  const money = (value: number, currency: string) => <span><bdi>{new Intl.NumberFormat(ar ? 'ar-SA-u-nu-latn' : 'en-SA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value)}</bdi> {currency === 'SAR' ? (ar ? 'ريال' : 'SAR') : <bdi>{currency}</bdi>}</span>;
+  const money = (value: number, currency: string) => <span><bdi>{new Intl.NumberFormat(ar ? 'ar-SA-u-nu-latn' : 'en-SA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value)}</bdi> {currency === 'SAR' ? (ar ? 'ر.س' : 'SAR') : <bdi>{currency}</bdi>}</span>;
   return <section className="spend-card" aria-labelledby="google-transparency-title">
     <div className="spend-head">
       <div className="spend-title">

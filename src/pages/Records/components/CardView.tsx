@@ -79,7 +79,7 @@ function formatScalar(field: ModelField, value: unknown, isAr: boolean, entityId
     return opt ? (isAr ? opt.label_ar : opt.label_en) : String(value);
   }
   if (field.type === 'currency') {
-    // B6.2: money with «ريال», Latin digits.
+    // B6.2: money with «ر.س», Latin digits.
     const n = Number(value);
     if (Number.isFinite(n)) return money(n, isAr ? 'ar' : 'en');
   }

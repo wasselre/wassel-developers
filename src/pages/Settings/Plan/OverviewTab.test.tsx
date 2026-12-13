@@ -27,7 +27,7 @@ describe('Plan overview', () => {
     (api.summary as Mock).mockResolvedValueOnce({ ...summary, balance_sar: 0, included_sar: 0, available_sar: 0, held_sar: 0, runway_days: null });
     await click(button(renderer, 'Retry'));
     expect(text(renderer)).toContain('Available');
-    expect(text(renderer)).toContain('0 SAR');
+    expect(text(renderer)).toContain('0.00 SAR');
     expect(text(renderer)).not.toContain('days');
   });
 
@@ -39,7 +39,7 @@ describe('Plan overview', () => {
     expect(text(renderer)).toContain('The last successfully read information remains visible.');
     expect(text(renderer)).toContain('1,737.50 SAR');
     await click(button(renderer, 'Retry'));
-    expect(text(renderer)).toContain('2,000 SAR');
+    expect(text(renderer)).toContain('2,000.00 SAR');
     expect(text(renderer)).not.toContain('The last successfully read information remains visible.');
   });
 
@@ -107,9 +107,9 @@ describe('Plan access refusal state', () => {
   it('hides a previously readable balance when its refreshed permission is refused', async () => {
     const api = makeApi({ summary: vi.fn().mockResolvedValueOnce(summary).mockRejectedValueOnce(new Error('permission required')) });
     const renderer = await renderPlan(<OverviewTab api={api} />);
-    expect(text(renderer)).toContain('1,700 SAR');
+    expect(text(renderer)).toContain('1,700.00 SAR');
     await click(button(renderer, 'Refresh'));
     expect(text(renderer)).toContain('You do not have permission to open this');
-    expect(text(renderer)).not.toContain('1,700 SAR');
+    expect(text(renderer)).not.toContain('1,700.00 SAR');
   });
 });

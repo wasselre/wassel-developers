@@ -45,12 +45,12 @@ export function RepairFigures({ row }: { row: Row }) {
   // The same words as the approval card's chip (P13.S2.2: one name per state).
   const status = pending ? over ? t('بانتظار رد المالك', 'Awaiting the owner’s reply') : t('بانتظار الاعتماد', 'Awaiting approval') : approved ? t('معتمد', 'Approved') : t('لا عرض سعر بعد', 'No quote yet');
   return <KeyFigures label={t('أرقام طلب الصيانة', 'Repair figures')} items={[
-    { key: 'quote', label: t('العرض الحالي (ريال)', 'Current quote (SAR)'), value: shown ? amount(shown.amount) : '—', hint: shown ? <>{t('النسخة', 'Version')} <bdi>{String(shown.version_no)}</bdi> · {status}</> : status },
-    { key: 'limit', label: t('حد المكتب (ريال)', 'Office limit (SAR)'), value: limitKnown ? amount(row.office_limit) : '—', hint: pending && limitKnown ? over ? t('العرض أعلى من الحد', 'The quote is over the limit') : t('العرض ضمن الحد', 'The quote is within the limit') : undefined, tone: pending && over ? 'danger' : 'default' },
+    { key: 'quote', label: t('العرض الحالي (ر.س)', 'Current quote (SAR)'), value: shown ? amount(shown.amount) : '—', hint: shown ? <>{t('النسخة', 'Version')} <bdi>{String(shown.version_no)}</bdi> · {status}</> : status },
+    { key: 'limit', label: t('حد المكتب (ر.س)', 'Office limit (SAR)'), value: limitKnown ? amount(row.office_limit) : '—', hint: pending && limitKnown ? over ? t('العرض أعلى من الحد', 'The quote is over the limit') : t('العرض ضمن الحد', 'The quote is within the limit') : undefined, tone: pending && over ? 'danger' : 'default' },
     // The cost is the quote above (said once, P13.S2); this box says who bears it.
     { key: 'cost', label: t('من يتحمل التكلفة', 'Who bears the cost'), value: bearer, kind: 'text' },
     // Bills come back null for a role without money access: that person gets no bills box, as before (BW-P13-01).
-    ...(billsKnown ? [{ key: 'bills', label: t('فواتير المورد (ريال)', 'Supplier bills (SAR)'), value: amount(bills.billed), hint: bills.approved && bills.left > 0 ? <>{t('المتبقي', 'Left')}: <bdi>{amount(bills.left)}</bdi></> : <>{t('عدد الفواتير', 'Bills')}: <bdi>{bills.bills.length}</bdi></> }] : []),
+    ...(billsKnown ? [{ key: 'bills', label: t('فواتير المورد (ر.س)', 'Supplier bills (SAR)'), value: amount(bills.billed), hint: bills.approved && bills.left > 0 ? <>{t('المتبقي', 'Left')}: <bdi>{amount(bills.left)}</bdi></> : <>{t('عدد الفواتير', 'Bills')}: <bdi>{bills.bills.length}</bdi></> }] : []),
   ]} />;
 }
 

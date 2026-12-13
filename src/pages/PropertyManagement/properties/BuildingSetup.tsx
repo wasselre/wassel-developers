@@ -304,7 +304,7 @@ export function BuildingSetup(frame: FormFrameProps) {
     : agreementOn && may.approve && f.approve ? t('حفظ وتفعيل الاتفاقية', 'Save and activate the agreement') : t('حفظ المبنى', 'Save the building');
 
   const unitName = (i: number) => t('الوحدة', 'Unit') + ' ' + (i + 1);
-  const rentHead = t('الإيجار المطلوب سنوياً (ريال)', 'Asking rent a year (SAR)');
+  const rentHead = t('الإيجار المطلوب سنوياً (ر.س)', 'Asking rent a year (SAR)');
   const money = (raw: string) => (raw.trim() && !leaseMoneyValid(raw, true) ? t('اكتب مبلغاً أكبر من صفر بمنزلتين على الأكثر.', 'Write an amount above zero with at most two decimals.') : undefined);
   const shareOk = (raw: string) => (!raw.trim() || (pmValidNumber(raw, 3, 100000n) && Number(pmNumberText(raw)) >= 0 && Number(pmNumberText(raw)) <= 100) ? undefined
     : t('النصيب من 0 إلى 100٪.', 'The share is 0 to 100%.'));
@@ -337,7 +337,7 @@ export function BuildingSetup(frame: FormFrameProps) {
     ...(showShares ? [t('نصيب المالك ٪', 'Owner\'s share %')] : []), ...(may.asking ? [rentHead] : [])];
   /** UI-6: a folded phone card is one line of what was typed, with «تعديل» to open it again. */
   const summary = (u: SetupUnit) => [u.inventory_unit_id ? u.inventory_label : u.label.trim(), u.inventory_unit_id ? '' : u.unit_number.trim(), u.floor.trim() && t(`الدور ${u.floor.trim()}`, `Floor ${u.floor.trim()}`),
-    showShares && `${shareOf(u) || '100'}${t('٪', '%')}`, may.asking && u.asking_rent.trim() && t(`${u.asking_rent.trim()} ريال`, `SAR ${u.asking_rent.trim()}`)].filter(Boolean).join(' · ');
+    showShares && `${shareOf(u) || '100'}${t('٪', '%')}`, may.asking && u.asking_rent.trim() && t(`${u.asking_rent.trim()} ر.س`, `${u.asking_rent.trim()} SAR`)].filter(Boolean).join(' · ');
   const addUnit = () => {
     if (frozen) return;
     const row = nextUnit(f.units);

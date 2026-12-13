@@ -17,6 +17,7 @@ import { documentFontFaces } from '@/lib/companyProfile/format';
 import { clientDocumentFields,unitDocumentFields,projectForUnit,riyadhToday,reservationExpiry,searchReservationClients } from '@/lib/reservations/form';
 import { generateReservation,saveReservationPdf,ReservationRequestRejected,type ReservationRequest } from '@/lib/reservations/client';
 import './reservationTool.css';
+import { money as standardMoney } from '@/components/ui/standard/format';
 
 export interface ReservationToolProps {
   unitId?: string; clientId?: string; onClose:()=>void;
@@ -135,9 +136,10 @@ export default function ReservationTool({unitId: initialUnitId,clientId:initialC
   const unitMatches=useMemo(()=>units.filter(u=>isOpenForSale(u) && linkedId(u.data.project_id)===projectId && [u.data.unit_number,u.data.unit_code].join(' ').toLowerCase().includes(unitQuery.trim().toLowerCase())),[units,projectId,unitQuery]);
   const filteredUnits=unitMatches.slice(0,50);
   if(unit && !filteredUnits.some(u=>u.id===unit.id) && projectId===project?.id){if(filteredUnits.length===50)filteredUnits.pop();filteredUnits.push(unit);}
-  const money=Number(price)>0?new Intl.NumberFormat(isAr?'ar-SA':'en-SA',{style:'currency',currency:'SAR'}).format(Number(price)):'—';
+  const riyals=(value:number)=>standardMoney(value,isAr?'ar':'en');
+  const money=Number(price)>0?riyals(Number(price)):'—';
   const facts:Array<[string,string,string]>=[['المشروع','Project',unitFields.project_name],['رقم الوحدة','Unit number',unitFields.unit_number],['نوع الوحدة','Unit type',String(unit?.data.unit_type??'')],['نموذج الوحدة','Unit model',unitFields.unit_model],['مساحة الوحدة (م²)','Unit area (m²)',unitFields.unit_area],['رقم المخطط','Plan number',unitFields.plan_number],['رقم البلك / القطعة','Block / parcel number',unitFields.parcel_number],['قيمة الوحدة غير شاملة الضريبة','Unit price excluding tax',money],
-    ['رسوم الحجز شاملة الضريبة','Reservation fee incl. VAT',terms?new Intl.NumberFormat(isAr?'ar-SA':'en-SA',{style:'currency',currency:'SAR'}).format(terms.fee):''],
+    ['رسوم الحجز شاملة الضريبة','Reservation fee incl. VAT',terms?riyals(terms.fee):''],
     ['مدة الحجز','Reservation duration',terms?t(`${terms.days} يوم`,`${terms.days} days`):'']];
   return <Modal open onClose={()=>{if(!busy)onClose();}} title={t('إنشاء حجز وحدة سكنية','Create unit reservation')} maxWidth="max-w-6xl">
     <div className="reservation-tool" dir={isAr?'rtl':'ltr'}>

@@ -17,10 +17,10 @@ export function LeaseTermsFacts({row,title,rentInBox=false,compact=false}:{row:R
   [t('النسخة','Version'),<><bdi>{String(row.version_no??'—')}</bdi> · {word(VERSION_STATUS,String(row.status??''),isAr)}</>],
   [t('يبدأ','Starts'),pmDay(row.starts_on,language)],
   [t('ينتهي','Ends'),pmDay(row.ends_on,language)],
-  ...(rentInBox?[]:[[t('الإيجار السنوي (ريال)','Yearly rent (SAR)'),plain(row.annual_rent)] as [string,ReactNode]]),
+  ...(rentInBox?[]:[[t('الإيجار السنوي (ر.س)','Yearly rent (SAR)'),plain(row.annual_rent)] as [string,ReactNode]]),
   [t('الدفع','Payments'),word(CYCLES,String(row.payment_cycle),isAr)],
-  [t('التأمين (ريال)','Deposit (SAR)'),plain(row.deposit)],
-  [t('الخدمات سنوياً (ريال)','Service charge a year (SAR)'),plain(row.service_charge)],
+  [t('التأمين (ر.س)','Deposit (SAR)'),plain(row.deposit)],
+  [t('الخدمات سنوياً (ر.س)','Service charge a year (SAR)'),plain(row.service_charge)],
   [t('ضريبة الإيجار','VAT on rent'),<bdi>{row.vat_percent===null||row.vat_percent===undefined?'—':String(row.vat_percent)+'%'}</bdi>],
  ];
  return <PmCard title={title??t('شروط النسخة','Version terms')}>

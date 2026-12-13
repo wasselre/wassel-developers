@@ -26,7 +26,7 @@ describe('startingRent', () => {
 describe('startingRentHint', () => {
   const unit = { asking_rent: 130000, last_rent: 120000 };
   it('names the asking rent and keeps the latest lease rent beside it', () => {
-    expect(startingRentHint(unit, '130000', 'en')).toBe('From the unit’s asking rent; latest lease SAR 120,000; you can change it.');
+    expect(startingRentHint(unit, '130000', 'en')).toBe('From the unit’s asking rent; latest lease 120,000.00\u00a0SAR; you can change it.');
     expect(startingRentHint(unit, '130000', 'ar')).toMatch(/^من الإيجار المطلوب للوحدة؛ إيجار آخر عقد .+؛ يمكنك تغييره\.$/);
   });
   it('says nothing more when both are the same, names the last lease for its value, and nothing for another value', () => {
@@ -40,7 +40,7 @@ describe('startingRentHint', () => {
 describe('rentCeilingNote', () => {
   const unit = (mode: string, applies = true, ceiling: number | null = 120000) => ({ rent_ceiling: { mode, applies, ceiling, refuses: mode === 'refuse' } });
   it('warns above the last lease rent, and says approval is refused in refuse mode', () => {
-    expect(rentCeilingNote(unit('warn'), '130000', 'en')).toBe('Above the unit’s last lease rent (SAR 120,000). Riyadh’s rent rule does not allow a higher rent; check the amount before approval.');
+    expect(rentCeilingNote(unit('warn'), '130000', 'en')).toBe('Above the unit’s last lease rent (120,000.00\u00a0SAR). Riyadh’s rent rule does not allow a higher rent; check the amount before approval.');
     expect(rentCeilingNote(unit('refuse'), '130000', 'en')).toMatch(/the lease will not be approved at this rent\.$/);
     expect(rentCeilingNote(unit('refuse'), '130000', 'ar')).toMatch(/^أعلى من إيجار آخر عقد للوحدة .+لن يُعتمد العقد بهذا الإيجار\.$/);
   });
@@ -59,7 +59,7 @@ describe('the rent rule in the starting rent and its hint (UI-RC-4, UI-RC-5, UI-
   const unit = { asking_rent: 130000, last_rent: 120000, rent_ceiling: rule() };
   it('starts at the ceiling, not an asking rent above it, and says why', () => {
     expect(startingRent(unit)).toBe('120000');
-    expect(startingRentHint(unit, '120000', 'en')).toBe('The unit’s last lease rent, the rent rule’s limit; the asking rent SAR 130,000 is above it. You can change it.');
+    expect(startingRentHint(unit, '120000', 'en')).toBe('The unit’s last lease rent, the rent rule’s limit; the asking rent 130,000.00\u00a0SAR is above it. You can change it.');
     expect(rentCeilingNote(unit, '120000', 'en')).toBeUndefined();
   });
   it('keeps an asking rent at or below the ceiling, and starts as before when the rule does not apply', () => {
@@ -68,10 +68,10 @@ describe('the rent rule in the starting rent and its hint (UI-RC-4, UI-RC-5, UI-
   });
   it('typed above the ceiling: the hint names the asking rent once and the rule line names the last lease rent', () => {
     expect(startingRentHint(unit, '130000', 'en')).toBe('From the unit’s asking rent; you can change it.');
-    expect(rentCeilingNote(unit, '130000', 'en')).toMatch(/^Above the unit’s last lease rent \(SAR 120,000\)\. Riyadh’s rent rule/);
+    expect(rentCeilingNote(unit, '130000', 'en')).toMatch(/^Above the unit’s last lease rent \(120,000.00\u00a0SAR\)\. Riyadh’s rent rule/);
   });
   it('asks for the city when it is not written, and never says refused', () => {
-    expect(rentCeilingNote({ rent_ceiling: rule({ city_unknown: true, refuses: false }) }, '130000', 'en')).toBe('Above the unit’s last lease rent (SAR 120,000). The building’s city is not written; if it is in Riyadh, Riyadh’s rent rule does not allow a higher rent. Write the building’s city.');
+    expect(rentCeilingNote({ rent_ceiling: rule({ city_unknown: true, refuses: false }) }, '130000', 'en')).toBe('Above the unit’s last lease rent (120,000.00\u00a0SAR). The building’s city is not written; if it is in Riyadh, Riyadh’s rent rule does not allow a higher rent. Write the building’s city.');
   });
   it('a rule for every unit does not cite Riyadh', () => {
     expect(rentCeilingNote({ rent_ceiling: rule({ scope: 'all' }) }, '130000', 'en')).toMatch(/The company’s rent rule does not allow a higher rent; the lease will not be approved at this rent\.$/);

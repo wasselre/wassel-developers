@@ -117,7 +117,7 @@ export default function PaymentDialog({ row, rules, open, onClose, onDone }: {
     <StandardForm form={form} className="coll-std__dialog" onSubmit={() => { void submit(); }}>
       <p className="coll-std__body">{label} · {t('المتبقي على هذه الدفعة', 'Left on this instalment')}: <strong><Num>{riyal(row.outstanding, lang)}</Num></strong></p>
       <Refused text={failure.text} attempt={failure.attempt} onClose={() => setFailure((f) => ({ ...f, text: '' }))} />
-      <TextField label={t('المبلغ (ريال)', 'Amount (SAR)')} value={amount} onChange={(v) => setAmount(amountInput(v))} dir="ltr" inputMode="decimal" required
+      <TextField label={t('المبلغ (ر.س)', 'Amount (SAR)')} value={amount} onChange={(v) => setAmount(amountInput(v))} dir="ltr" inputMode="decimal" required
         validate={(v) => amountProblem(v, row.outstanding, isAr)} />
       <div className="coll-std__pick">
         <DatePicker label={t('تاريخ الدفع', 'Payment date')} value={paidOn} onChange={(v) => { setPaidOn(v); setDateMissing(!v); }} allowPast max={today} />

@@ -51,7 +51,7 @@ export function RequestPaymentForm({bill,onClose,onDone}:{bill:PayableBill;onClo
    <p className="fin-std__body">{nameOf(bill.supplier,isAr)} · {t('المتبقي','Outstanding')} <strong><Num>{sar(bill.outstanding,lang)}</Num></strong></p>
    <IntentFailure command={command} frozen={frozen} retry={submit}/>
    <fieldset disabled={command.busy||frozen} className="fin-std__fieldset" aria-label={t('بيانات طلب السداد','Payment request fields')}>
-    <DecimalMoneyField label={t('المبلغ (ريال)','Amount (SAR)')} value={fields.amount} onChange={value=>state.set('amount',value)} required
+    <DecimalMoneyField label={t('المبلغ (ر.س)','Amount (SAR)')} value={fields.amount} onChange={value=>state.set('amount',value)} required
      hint={<>{t('يمكن طلب','Can be asked for')}: <Num>{sar(bill.askable,lang)}</Num>{cost?.below&&<> · {t('تكلفة الصيانة المعتمدة','approved repair cost')}: <Num>{sar(bill.repair_cost_now,lang)}</Num></>}</>}/>
     <TextField label={t('ملاحظة','Note')} value={fields.note} onChange={value=>state.set('note',value)} maxLength={500}/>
    </fieldset>

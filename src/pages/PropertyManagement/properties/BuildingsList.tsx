@@ -155,7 +155,7 @@ export function BuildingsList({ fallbackHref, notice, onAdd, onOpenUnits, onOpen
     // RV-SP-D1 (8 Dec): on a computer the lateness (days and leases) sits under the amount in the same cell instead of a
     // column of its own, so TEST-length rows fit the list's 970 px; the column still sorts by the amount, and the list's
     // own order already puts the most days late first.
-    ...(data?.can.money ? [{ key: 'late', label: t('المتأخر (ريال)', 'Late (SAR)'), kind: 'money' as const, phone: 'number' as const,
+    ...(data?.can.money ? [{ key: 'late', label: t('المتأخر (ر.س)', 'Late (SAR)'), kind: 'money' as const, phone: 'number' as const,
       value: (r: Row) => Number(r.b.late?.amount ?? 0),
       render: (r: Row) => (lateOn(r.b)
         ? (narrow ? <span className="pm-props__danger-text"><Num>{number(Number(r.b.late!.amount))}</Num></span>
@@ -186,7 +186,7 @@ export function BuildingsList({ fallbackHref, notice, onAdd, onOpenUnits, onOpen
       hint: data.totals.preparing ? t(`و${number(data.totals.preparing)} قيد التجهيز`, `and ${number(data.totals.preparing)} being prepared`) : undefined,
       openLabel: t('عرض الوحدات الشاغرة', 'Show the vacant units'), onOpen: () => onOpenUnits('vacant') },
     data.can.money && late
-      ? withOpen({ key: 'late', label: t('المتأخر (ريال)', 'Late (SAR)'), value: number(Number(late.amount)), tone: Number(late.amount) > 0 ? 'danger' as const : 'default' as const,
+      ? withOpen({ key: 'late', label: t('المتأخر (ر.س)', 'Late (SAR)'), value: number(Number(late.amount)), tone: Number(late.amount) > 0 ? 'danger' as const : 'default' as const,
         hint: Number(late.amount) > 0 ? [leasesWords(late.leases), late.days > 0 ? t(`أقدمها متأخر ${number(late.days)} يوماً`, `oldest ${number(late.days)} days late`) : ''].filter(Boolean).join(' · ') : t('لا متأخرات', 'Nothing late'),
       }, rentHref ? { openLabel: t('فتح التحصيل', 'Open collection'), href: rentHref, onOpen: () => openKeepingPlace(rentHref, navigate) } : null)
       : { key: 'late', label: t('المتأخر', 'Late'), value: '—', hint: moneyHiddenText(data.can.money_hidden_reason, isAr) },

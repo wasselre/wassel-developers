@@ -18,7 +18,7 @@ describe('Storage pack charge confirmation', () => {
     const renderer = await renderPlan(<AddPackDialog pack={pack} busy={false} onClose={vi.fn()} onConfirm={onConfirm} now={now} />);
     expect(proratedCharge(100, now)).toBe(66.6667);
     expect(text(renderer)).toContain('Monthly price:');
-    expect(text(renderer)).toContain('100 SAR');
+    expect(text(renderer)).toContain('100.00 SAR');
     expect(text(renderer)).toContain('Charged today for the rest of this month:');
     expect(text(renderer)).toContain('66.67 SAR');
     expect(text(renderer)).toContain('Cancelling takes effect at the end of the paid period.');

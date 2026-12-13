@@ -91,7 +91,7 @@ export function checkFinancial(f: FinancialInformationInput, totalRent?: number,
 export function checkUnitRent(cap: RentalCapUnit, rent: number): Problem[] {
   if (!(rent > 0)) return [err('unit_rent', 'Enter the unit rent.', 'أدخل إيجار الوحدة.')];
   if (cap.rentalCap > 0 && rent > cap.rentalCap) {
-    return [err('unit_rent', `Rent is above Ejar's limit for this unit (${cap.rentalCap} SAR).`, `الإيجار أعلى من الحد المسموح في إيجار لهذه الوحدة (${cap.rentalCap} ريال).`)];
+    return [err('unit_rent', `Rent is above Ejar's limit for this unit (${cap.rentalCap} SAR).`, `الإيجار أعلى من الحد المسموح في إيجار لهذه الوحدة (${cap.rentalCap} ر.س).`)];
   }
   return [];
 }
@@ -101,7 +101,7 @@ export function checkServiceAllowed(cap: RentalCapUnit, serviceType: string, fix
   const entry = cap.serviceCaps.find(s => s.serviceType === serviceType);
   if (!entry) return [err('utility_service_type', 'Ejar does not allow this service for this unit.', 'إيجار لا يسمح بهذه الخدمة لهذه الوحدة.')];
   if (entry.cap > 0 && fixedAmount !== undefined && fixedAmount > entry.cap) {
-    return [err('to_be_paid_at', `Service fee is above Ejar's limit (${entry.cap} SAR).`, `رسوم الخدمة أعلى من الحد المسموح (${entry.cap} ريال).`)];
+    return [err('to_be_paid_at', `Service fee is above Ejar's limit (${entry.cap} SAR).`, `رسوم الخدمة أعلى من الحد المسموح (${entry.cap} ر.س).`)];
   }
   return [];
 }

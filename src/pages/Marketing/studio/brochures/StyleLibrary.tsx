@@ -85,7 +85,7 @@ function Sources({ overview: o, desk, state, act, blockedText, readReason }: {
         )}
       <div className="broch-line broch-line--read">
         <TextField id="broch-budget" inputMode="decimal" label={s.text('ميزانية القراءة بالريال', "The reading's budget in riyals")} value={state.budget} onChange={(v) => state.setBudget(v.replace(/[^0-9.]/g, ''))}
-          hint={o.budget_max_sar != null ? <>{s.text('حتى ', 'Up to ')}<bdi>{o.budget_max_sar.toLocaleString('en-US')}</bdi>{s.text(' ريال', ' SAR')}</> : undefined} />
+          hint={o.budget_max_sar != null ? <>{s.text('حتى ', 'Up to ')}<bdi>{o.budget_max_sar.toLocaleString('en-US')}</bdi>{s.text(' ر.س', ' SAR')}</> : undefined} />
         <Button tone="secondary" disabled={desk.busy} disabledReason={readReason} onClick={act.read}>{s.text('اقرأ ', 'Read ')}<bdi>{brochuresText(picked.length, s.ar)}</bdi></Button>
       </div>
     </StudioCard>

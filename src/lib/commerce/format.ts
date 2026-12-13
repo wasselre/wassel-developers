@@ -2,14 +2,14 @@
  * Display only. Amounts arrive from SQL as they are; nothing here adds them up
  * (docs/sales/brokers-and-collections.md: totals have one SQL implementation).
  */
+import { money } from '@/components/ui/standard/format';
 const LOCALE = (isAr: boolean) => (isAr ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-GB');
 
-/** "1,250,000 ر.س", with the halalas only when there are some. */
+/** «1,250,000.00 ر.س» / "1,250,000.00 SAR" (B6.2). */
 export function sar(v: unknown, isAr: boolean): string {
   const n = Number(v);
   if (v === null || v === undefined || v === '' || !Number.isFinite(n)) return '—';
-  const text = n.toLocaleString(isAr ? 'ar-SA-u-nu-latn' : 'en-US', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 });
-  return `${text} ${isAr ? 'ر.س' : 'SAR'}`;
+  return money(n, isAr ? 'ar' : 'en');
 }
 
 export function percent(v: unknown, isAr: boolean): string {

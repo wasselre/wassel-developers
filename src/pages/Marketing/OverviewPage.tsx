@@ -589,7 +589,7 @@ function PaidAdsCard({ data, isAr }: { data: MosOverview; isAr: boolean }) {
               {num(Math.round(spent), isAr)}
             </span>
             <span style={{ fontSize: 11.5, color: 'var(--mute)' }}>
-              {isAr ? `من ${num(Math.round(budget), true)} ريال` : `of ${num(Math.round(budget), false)} SAR`}
+              {isAr ? `من ${num(Math.round(budget), true)} ر.س` : `of ${num(Math.round(budget), false)} SAR`}
             </span>
           </div>
           <div className="meter" style={{ marginTop: 8 }}>

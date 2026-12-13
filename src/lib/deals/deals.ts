@@ -4,6 +4,7 @@
  * migration 20261025200000); this module works out each deal's stage, what it
  * waits for and its labels, so the list, the filters and the deal panel agree.
  */
+import { money as riyals } from '@/components/ui/standard/format';
 import { createContext } from 'react';
 import { supabase } from '@/lib/supabase';
 import { MONEY_STATE, type MoneyState } from './money';
@@ -283,7 +284,7 @@ export const daysSince = (at: string, now: Date = new Date()) => Math.max(0, Mat
 
 export const money = (v: unknown, isAr: boolean) => {
   const n = Number(v);
-  return Number.isFinite(n) && v !== null && v !== '' ? `${n.toLocaleString(isAr ? 'ar-SA-u-nu-latn' : 'en-US', { maximumFractionDigits: 0 })} ${isAr ? 'ر.س' : 'SAR'}` : '—';
+  return Number.isFinite(n) && v !== null && v !== '' ? riyals(n, isAr ? 'ar' : 'en') : '—';
 };
 
 export interface DealFilters { search: string; stage: DealStage | 'open' | 'all'; project: string; agent: string; method: '' | 'cash' | 'financing'; needsAction: boolean }

@@ -122,7 +122,7 @@ function LinesEditor({ lines, setLines, orderLines, errors = {} }: { lines: Bill
           : <TextField label={t('الوصف', 'Description')} value={l.description ?? ''} onChange={(v) => set(i, { description: v })} />}
         <FormRow keepTogether>
           <TextField label={t('الكمية', 'Quantity')} value={l.qty} dir="ltr" inputMode="decimal" required onChange={(v) => set(i, { qty: v })} />
-          <DecimalMoneyField label={t('سعر الوحدة (ريال)', 'Unit price (SAR)')} value={l.unit_price} required onChange={(v) => set(i, { unit_price: v })}
+          <DecimalMoneyField label={t('سعر الوحدة (ر.س)', 'Unit price (SAR)')} value={l.unit_price} required onChange={(v) => set(i, { unit_price: v })}
             hint={amount ? <Num>{sar(amount, lang)}</Num> : undefined} />
         </FormRow>
       </div>;
@@ -288,7 +288,7 @@ function RegisterBill({ onDone, onBack, procurementLive, codes, repairs, default
       {d.source === 'order'
         ? d.order && <LinesEditor lines={d.lines} setLines={(l) => set('lines', l)} orderLines={d.order.lines} errors={lineErrors} />
         : <>
-          {d.lines.length === 0 && <DecimalMoneyField label={t('المبلغ قبل الضريبة (ريال)', 'Amount before VAT (SAR)')} value={d.before_vat} required onChange={(v) => set('before_vat', v)}
+          {d.lines.length === 0 && <DecimalMoneyField label={t('المبلغ قبل الضريبة (ر.س)', 'Amount before VAT (SAR)')} value={d.before_vat} required onChange={(v) => set('before_vat', v)}
             hint={repairTotal?.before_vat ? <>{t('المعتمد للصيانة قبل الضريبة', 'The repair\'s approved amount before VAT')}: <Num>{sar(repairTotal.before_vat, lang)}</Num> · {t('اكتب ما في الفاتورة', 'enter what the bill says')}</> : undefined} />}
           {d.lines.length === 0
             ? <div><Button tone="secondary" icon={<Plus />} onClick={() => set('lines', [{ description: '', qty: '1', unit_price: d.before_vat }])}>{t('تفصيل بالأسطر', 'Itemise in lines')}</Button></div>

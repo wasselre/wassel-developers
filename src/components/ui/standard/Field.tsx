@@ -415,7 +415,7 @@ export function moneyDecimalMark(raw: string) {
 }
 
 const MONEY_TEXT = {
-  ar: { currency: 'ريال', wholeOnly: 'المبلغ بالريال دون كسور' },
+  ar: { currency: 'ر.س', wholeOnly: 'المبلغ بالريال دون كسور' },
   en: { currency: 'SAR', wholeOnly: 'Whole riyals only' },
 } as const;
 

@@ -29,10 +29,10 @@ export function PmOwnerFigures({row}:{row:Row}){
  // RV-QC2-01: a phone box is 141 px wide and keeps one line per part, so its words are shorter there and its amounts come
  // first; a figure is never cut (P13.S3). «في الدفاتر» moves to the hint, so nothing is dropped.
  return <KeyFigures label={t('موقف المالك الحالي','Current owner position')} items={[
-  phone?{key:'payable',label:t('مستحق (ريال)','Owed (SAR)'),value:value('payable'),hint:t('في الدفاتر','In the books')}:{key:'payable',label:t('مستحق في الدفاتر (ريال)','Owed in the books (SAR)'),value:value('payable')},
-  {key:'uncollected',label:t('غير محصّل (ريال)','Uncollected (SAR)'),value:value('uncollected')},
-  {key:'reserve',label:t('محتجز (ريال)','Reserve (SAR)'),value:value('reserve')},
-  {key:'available',label:phone?t('يمكن دفعه (ريال)','Can pay now (SAR)'):t('يمكن دفعه الآن (ريال)','Can be paid now (SAR)'),value:value('available'),hint:phone?<>{t('دفعات تنتظر','Pending')} <Num>{number(Number(position.settlements_pending)||0)}</Num></>:<>{t('دفعات تنتظر (ريال)','Payments waiting (SAR)')}: <Num>{number(Number(position.settlements_pending)||0)}</Num></>},
+  phone?{key:'payable',label:t('مستحق (ر.س)','Owed (SAR)'),value:value('payable'),hint:t('في الدفاتر','In the books')}:{key:'payable',label:t('مستحق في الدفاتر (ر.س)','Owed in the books (SAR)'),value:value('payable')},
+  {key:'uncollected',label:t('غير محصّل (ر.س)','Uncollected (SAR)'),value:value('uncollected')},
+  {key:'reserve',label:t('محتجز (ر.س)','Reserve (SAR)'),value:value('reserve')},
+  {key:'available',label:phone?t('يمكن دفعه (ر.س)','Can pay now (SAR)'):t('يمكن دفعه الآن (ر.س)','Can be paid now (SAR)'),value:value('available'),hint:phone?<>{t('دفعات تنتظر','Pending')} <Num>{number(Number(position.settlements_pending)||0)}</Num></>:<>{t('دفعات تنتظر (ر.س)','Payments waiting (SAR)')}: <Num>{number(Number(position.settlements_pending)||0)}</Num></>},
  ]}/>;
 }
 /** The side card: how to read the balances (behind ⓘ is not enough: it decides what can be paid, P13.S7.4) and the owner's profile. */

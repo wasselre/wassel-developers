@@ -76,10 +76,10 @@ describe('Finance bills on the design standard', () => {
     const opens = hostAll(root, 'button').filter((b) => String(b.props['aria-label'] ?? '').startsWith('فتح FB-'));
     expect(opens.map((b) => b.props['aria-label'])).toEqual(['فتح FB-000001', 'فتح FB-000002']);
     const text = textOf(root);
-    for (const words of ['فواتير الموردين', 'استلامات من المشتريات', 'صيانة على حساب الشركة', 'إيقافات قانونية', 'قيد العمل', 'معتمدة', 'مسددة', 'الكل', 'موقوفة: كمية', '11,500.00 ريال']) {
+    for (const words of ['فواتير الموردين', 'استلامات من المشتريات', 'صيانة على حساب الشركة', 'إيقافات قانونية', 'قيد العمل', 'معتمدة', 'مسددة', 'الكل', 'موقوفة: كمية', '11,500.00\u00a0ر.س']) {
       expect(text).toContain(words);
     }
-    expect(text).not.toMatch(/ر\.س/);
+    expect(text).not.toMatch(/ريال/);
     // The same database calls as before: the open view's statuses, cost codes, settings and the inbox.
     expect(calls.find((c) => c.name === 'bills')?.args[0]).toEqual({ status: ['registered', 'on_hold', 'ready'], search: null });
     expect(calls.map((c) => c.name)).toEqual(expect.arrayContaining(['costCodes', 'settings', 'billInbox']));
@@ -88,7 +88,7 @@ describe('Finance bills on the design standard', () => {
   it('keeps every English string on the list', async () => {
     const { root } = await render('bills', { language: 'en' });
     const text = textOf(root);
-    for (const words of ['Supplier bills', 'Register a bill', 'Deliveries from Procurement', 'Company-paid repairs', 'Legal holds', 'Open', 'Approved', 'Paid', 'All', 'Take on', 'Apply to the bills', 'SAR 11,500.00']) {
+    for (const words of ['Supplier bills', 'Register a bill', 'Deliveries from Procurement', 'Company-paid repairs', 'Legal holds', 'Open', 'Approved', 'Paid', 'All', 'Take on', 'Apply to the bills', '11,500.00\u00a0SAR']) {
       expect(text).toContain(words);
     }
   });
@@ -141,8 +141,8 @@ describe('Finance payments on the design standard', () => {
 
 describe('Finance standard helpers', () => {
   it('writes money with its unit and two decimals, and dates in Riyadh', () => {
-    expect(sar('11500', 'ar')).toBe('11,500.00 ريال');
-    expect(sar('0.5', 'en')).toBe('SAR 0.50');
+    expect(sar('11500', 'ar')).toBe('11,500.00\u00a0ر.س');
+    expect(sar('0.5', 'en')).toBe('0.50\u00a0SAR');
     expect(sar(null, 'ar')).toBe('—');
     // 22:30 UTC on 1 March is 2 March in Riyadh.
     expect(dayLine('2026-03-01T22:30:00Z', 'ar', new Date('2026-06-01T00:00:00Z'))).toBe('الاثنين 2 مارس');
@@ -150,7 +150,7 @@ describe('Finance standard helpers', () => {
   });
 
   it('words the repair cost the same way as before, in riyals', () => {
-    expect(costLine({ repair_cost_now: '3500.00', amount: { total: '4000.00' } }, 'ar')?.text).toBe('تكلفة الصيانة المعتمدة الآن 3,500.00 ريال، أقل من الفاتورة: اتفق مع المقاول على إشعار دائن، أو سدّد حتى التكلفة المعتمدة فقط.');
+    expect(costLine({ repair_cost_now: '3500.00', amount: { total: '4000.00' } }, 'ar')?.text).toBe('تكلفة الصيانة المعتمدة الآن 3,500.00\u00a0ر.س، أقل من الفاتورة: اتفق مع المقاول على إشعار دائن، أو سدّد حتى التكلفة المعتمدة فقط.');
     expect(costLine({ repair_cost_now: '4000.00', amount: { total: '4000.00' } }, 'ar')).toBeNull();
     expect(isNoAccess('ليست لديك صلاحية لهذا الإجراء.')).toBe(true);
     expect(isNoAccess('تعذّر الاتصال. تحقّق من الإنترنت ثم أعد المحاولة.')).toBe(false);

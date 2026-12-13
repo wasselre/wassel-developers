@@ -708,7 +708,7 @@ function SensitiveForm({ employee, sensitive, onDone, onCancel }: { employee: st
       {failure && <FailureInView failure={failure} onRetry={retry} onClose={() => setFailure(null)} />}
       <FormRow>
         {/* Brief rule 5: money stays a plain decimal box for now. */}
-        <TextField label={t('الراتب الأساسي (ريال)', 'Basic salary (SAR)')} value={f.basic_salary} onChange={set('basic_salary')} inputMode="decimal" dir="ltr" />
+        <TextField label={t('الراتب الأساسي (ر.س)', 'Basic salary (SAR)')} value={f.basic_salary} onChange={set('basic_salary')} inputMode="decimal" dir="ltr" />
         <TextField label={t('البنك', 'Bank')} value={f.bank_name} onChange={set('bank_name')} />
       </FormRow>
       <TextField label={t('الآيبان', 'IBAN')} value={f.iban} onChange={set('iban')} dir="ltr" hint={t('SA ويتبعه 22 رقماً', 'SA followed by 22 digits')} />

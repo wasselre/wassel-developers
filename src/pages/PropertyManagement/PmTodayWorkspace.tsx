@@ -83,7 +83,7 @@ function TodayFeed({kind,rows}:{kind:Feed;rows:Row[]}){
  if(kind==='move_outs_open')columns.push({key:'missing',label:t('ما ينقص','Still needed'),kind:'text',phone:'fact',value:row=>row.moved_out?t('فحص التسليم','Move-out inspection'):t('تسليم المفاتيح','Key return')});
  if(kind==='ejar'){columns.push({key:'status',label:t('الحالة','Status'),kind:'text',phone:'fact',value:row=>{const status=row.status as Row|null;return [row.missing_number?t('رقم العقد ناقص','Contract number missing'):'',status?.state&&status.state!=='none'?word(EJAR_STATE,String(status.state),isAr):'',status?.stale?t('قديم','Stale'):''].filter(Boolean).join(' · ')||'—';}});}
  if(kind==='repairs')columns.push({key:'status',label:t('الحالة','Status'),kind:'status',phone:'chip',value:row=>({label:word(REQUEST_STATUS,String(row.status),isAr),tone:'quiet'})},{key:'urgency',label:t('الأولوية','Urgency'),kind:'text',phone:'fact',value:row=>word(URGENCY,String(row.urgency),isAr)},{key:'assigned',label:t('المكلّف','Assigned'),kind:'text',phone:'fact',value:row=>row.assigned?t('مسند','Assigned'):t('بلا مسؤول','Unassigned')});
- if(kind==='promises_due')columns.push({key:'amount',label:t('المبلغ (ريال)','Amount (SAR)'),kind:'money',phone:'number'});
+ if(kind==='promises_due')columns.push({key:'amount',label:t('المبلغ (ر.س)','Amount (SAR)'),kind:'money',phone:'number'});
  // The list's own total line is the card's one count (P13.S2.2): the head keeps only the way to the section.
  // «عرض المزيد» after the first five opens the next fifty, the pages the feed always had.
  // The first «عرض المزيد» reaches as far as it did before the card showed 5 rows (the list's first 50 and its next 50); each later one adds 50.
@@ -126,10 +126,10 @@ function useTodayMoney(reloadKey:number){
 function MoneyBoxes({part}:{part:Row}){
  const {t}=usePmText(),amount=(value:unknown)=>Number(value??0)||0,due=amount(part.due_month),collected=amount(part.collected_month),percent=due>0?Math.round(collected/due*100):null,late=amount(part.late_total),payable=part.payable_owners;
  const items:KeyFigureItem[]=[
-  {key:'due',label:t('مستحق الشهر (ريال)','Month due (SAR)'),value:number(due)},
-  {key:'collected',label:t('محصّل الشهر (ريال)','Month collected (SAR)'),value:number(collected),hint:percent===null?undefined:<Num>{percent+'%'}</Num>},
-  {key:'late',label:t('متأخر (ريال)','Late (SAR)'),value:number(late),tone:late?'danger':'default',hint:<>{t('عقود متأخرة','Leases late')}: <Num>{amount(part.late_leases)}</Num></>},
-  ...(payable===null||payable===undefined?[]:[{key:'payable',label:t('مستحق للملاك (ريال)','To owners (SAR)'),value:number(amount(payable))}])];
+  {key:'due',label:t('مستحق الشهر (ر.س)','Month due (SAR)'),value:number(due)},
+  {key:'collected',label:t('محصّل الشهر (ر.س)','Month collected (SAR)'),value:number(collected),hint:percent===null?undefined:<Num>{percent+'%'}</Num>},
+  {key:'late',label:t('متأخر (ر.س)','Late (SAR)'),value:number(late),tone:late?'danger':'default',hint:<>{t('عقود متأخرة','Leases late')}: <Num>{amount(part.late_leases)}</Num></>},
+  ...(payable===null||payable===undefined?[]:[{key:'payable',label:t('مستحق للملاك (ر.س)','To owners (SAR)'),value:number(amount(payable))}])];
  return <KeyFigures label={t('أرقام المال','Money figures')} items={items}/>;
 }
 

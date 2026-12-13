@@ -70,7 +70,7 @@ export function BasisSheet({ commissionId, title, onDone, onClose }: { commissio
           {basis.registered_after_reservation_request && <Note tone="warn">{t('سُجّل العميل لهذا الوسيط بعد طلب الحجز.', 'The client was registered for this broker after the reservation was requested.')}</Note>}
           {basis.other_brokers_now.length > 0 && <Note tone="warn"><Num>{basis.other_brokers_now.length === 1 ? t('للعميل تسجيل سارٍ لدى وسيط آخر.', 'The client has a live registration with another broker.')
             : t(`للعميل تسجيلات سارية لدى ${basis.other_brokers_now.length} وسطاء آخرين.`, `The client has live registrations with ${basis.other_brokers_now.length} other brokers.`)}</Num></Note>}
-          <TextField label={t('قيمة الصفقة (ريال)', 'Deal value (SAR)')} inputMode="decimal" dir="ltr" value={valueText} required onChange={setValue} validate={() => valueRead.error} />
+          <TextField label={t('قيمة الصفقة (ر.س)', 'Deal value (SAR)')} inputMode="decimal" dir="ltr" value={valueText} required onChange={setValue} validate={() => valueRead.error} />
           <TextField label={t('النسبة (%)', 'Percent (%)')} inputMode="decimal" dir="ltr" value={pctText} required onChange={setPct} validate={() => pctRead.error} />
           <p className="brokers-sheet__consequence" role="status"><Num>{`${t('العمولة بعد المراجعة', 'Commission after review')}: ${amount === null ? '—' : moneyText(amount, lang)}`}</Num></p>
           <TextField label={corrected || flagged ? t('السبب (مطلوب)', 'Reason (required)') : t('ملاحظة (اختيارية)', 'Note (optional)')} value={reason} maxLength={500}

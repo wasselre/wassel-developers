@@ -5,6 +5,7 @@
  * stays as «بطاقة مخصصة». Every number opens the clients behind it, and every
  * client opens their timeline.
  */
+import { money as standardMoney } from '@/components/ui/standard/format';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DatePicker } from '@/components/ui/standard/DatePicker';
 import { Tabs } from '@/components/ui/standard/Tabs';
@@ -196,7 +197,8 @@ function AdCosts({ card, res }: { card: CardSpec; res: CardResult }) {
   let fmt: Intl.NumberFormat;
   try { fmt = new Intl.NumberFormat(isAr ? 'ar-SA-u-nu-latn' : 'en-US', { style: 'currency', currency: spend.currency || 'SAR', maximumFractionDigits: 2 }); }
   catch { fmt = new Intl.NumberFormat(isAr ? 'ar-SA-u-nu-latn' : 'en-US', { maximumFractionDigits: 2 }); }
-  const money = (v: number | null) => (v == null ? '—' : fmt.format(v));
+  const riyals = (spend.currency || 'SAR') === 'SAR';
+  const money = (v: number | null) => (v == null ? '—' : riyals ? standardMoney(v, isAr ? 'ar' : 'en') : fmt.format(v));
   const step = (k: string) => res.rows.find((r) => r.key === k)?.clients;
   const items: [string, string][] = [
     [t('Meta spend', 'صرف Meta'), money(spend.spend)],

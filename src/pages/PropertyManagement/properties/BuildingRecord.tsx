@@ -172,9 +172,9 @@ export default function BuildingRecord({ id, fallbackHref, backLabel, saved, onE
     { key: 'units', label: t('الوحدات', 'Units'), value: number(b.units.length),
       hint: t(`${number(occupied)} مشغولة · ${number(vacant)} شاغرة`, `${number(occupied)} occupied · ${number(vacant)} vacant`) },
     ...(c ? [
-      { key: 'due', label: t('المستحق هذا الشهر (ريال)', 'Due this month (SAR)'), value: number(Number(c.due)) },
-      { key: 'collected', label: t('المحصّل (ريال)', 'Collected (SAR)'), value: number(Number(c.collected)), hint: share !== null ? `${number(share)}%` : undefined },
-      { key: 'late', label: t('المتأخر (ريال)', 'Late (SAR)'), value: number(Number(c.late.amount)), tone: Number(c.late.amount) > 0 ? 'danger' as const : 'default' as const,
+      { key: 'due', label: t('المستحق هذا الشهر (ر.س)', 'Due this month (SAR)'), value: number(Number(c.due)) },
+      { key: 'collected', label: t('المحصّل (ر.س)', 'Collected (SAR)'), value: number(Number(c.collected)), hint: share !== null ? `${number(share)}%` : undefined },
+      { key: 'late', label: t('المتأخر (ر.س)', 'Late (SAR)'), value: number(Number(c.late.amount)), tone: Number(c.late.amount) > 0 ? 'danger' as const : 'default' as const,
         hint: Number(c.late.amount) > 0 ? lateWords({ ...c.late, amount: Number(c.late.amount) }, isAr).split(' · ').slice(1).join(' · ') : t('لا متأخرات', 'Nothing late') },
     ] : [{ key: 'collection', label: t('التحصيل', 'Collection'), value: '—', hint: moneyHiddenText(b.can.money_hidden_reason, isAr) }]),
   ] : [];

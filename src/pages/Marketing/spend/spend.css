@@ -62,7 +62,7 @@
 .spend-figures .standard-key-figure { max-height: none; }
 .spend-figures :is(.standard-key-figure__label, .standard-key-figure__value, .standard-key-figure__hint) { white-space: normal; overflow-wrap: anywhere; }
 @media (max-width: 1199px) { .spend-figures .standard-key-figure__value { font-size: var(--standard-text-18); line-height: 24px; } }
-.spend-figures--three { --standard-key-figures-columns: 3; }
+.spend-figures--three { --standard-key-figures-columns: 3; --standard-key-figures-room: 140px; }
 
 /* The statement, with the company's own Meta account beside it when there is one. */
 .spend-columns { display: grid; min-width: 0; gap: var(--standard-space-16); align-items: start; }

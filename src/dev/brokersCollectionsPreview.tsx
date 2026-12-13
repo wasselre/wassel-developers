@@ -119,6 +119,8 @@ let role: Role = 'manager';
 const allDeals = () => deals.filter((d) => role !== 'agent' || d.owner === ME);
 
 const brokersApi: BrokersApi = {
+  uploadReceipt: async () => 'receipt',
+  openReceipt: async () => undefined,
   directory: async () => structuredClone({ rules: brokerRules, brokers }),
   saveBroker: async (input) => {
     if (input.name.trim().length < 2) throw Error('broker_name: x');

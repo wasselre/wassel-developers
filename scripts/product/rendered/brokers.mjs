@@ -375,6 +375,7 @@ async function checkRules(page, origin, width) {
   await page.getByLabel('مدة سريان التسجيل (أيام)').waitFor({ state: 'visible' });
   await checkBasics(page, label, width, 1);
   await page.getByLabel('مدة سريان التسجيل (أيام)').fill('٦٠');
+  for (const text of ['متى تُستحق العمولة', 'بعد الإفراغ', 'بعد تأكيد الحجز']) if (!(await body(page)).includes(text)) throw new Error(`${label}: the rules are missing «${text}»`);
   await visibleMain(page).first().click();
   await page.getByRole('status').filter({ hasText: 'حُفظت القواعد.' }).waitFor({ state: 'visible' });
   console.log(`ok ${label}: rules save with Arabic digits read`);
@@ -414,6 +415,20 @@ async function checkCommissions(page, origin, width, lang) {
   await approveRow.click();
   await page.waitForFunction(() => (document.activeElement?.getAttribute('aria-label') ?? '') === 'تسجيل الصرف · مكتب الوسيط الأول · نموذج · سارة القحطاني · نموذج');
   if (!(await body(page)).includes('اعتُمدت العمولة لـمكتب الوسيط الأول')) throw new Error(`${label}: the approval does not say which commission`);
+  // Point 29: each commission says its deal's stage; an approved one that is not due says why it cannot be paid.
+  const listed = await page.locator('.standard-data-list').textContent();
+  for (const text of ['مرحلة الصفقة', 'تمويل', 'تنتظر الإفراغ']) if (!listed.includes(text)) throw new Error(`${label}: the list is missing «${text}»`);
+  const early = page.getByRole('button', { name: 'تسجيل الصرف · سلمان الوسيط · نموذج · نورة الشهري · نموذج', exact: true });
+  if (!(await early.isDisabled()) && (await early.getAttribute('aria-disabled')) !== 'true') throw new Error(`${label}: a commission that is not due can be paid`);
+  // Paying needs a reference or a receipt, and a refused press keeps the sheet open.
+  await page.getByRole('button', { name: 'تسجيل الصرف · مكتب الوسيط الأول · نموذج · سارة القحطاني · نموذج', exact: true }).click();
+  await dialog(page).waitFor({ state: 'visible' });
+  await checkBasics(page, `${label}-pay`, width, 1);
+  await dialog(page).getByRole('button', { name: 'تأكيد الصرف', exact: true }).click();
+  if (!(await dialog(page).textContent()).includes('اكتب مرجع الصرف أو أرفق الإيصال')) throw new Error(`${label}: a payment went through without proof`);
+  await dialog(page).getByLabel('رقم الحوالة أو المرجع').fill('TRX-9001');
+  await dialog(page).getByRole('button', { name: 'تأكيد الصرف', exact: true }).click();
+  await dialog(page).waitFor({ state: 'detached' });
   // Cancelling cannot be undone.
   await page.getByRole('button', { name: /^إلغاء · سلمان الوسيط · نموذج/ }).first().click();
   await checkDangerSheet(page, `${label}-cancel`, width, 'إلغاء العمولة');

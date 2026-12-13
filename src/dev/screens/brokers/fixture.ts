@@ -34,7 +34,7 @@ const GRANTS: Record<BrokersRole, Record<string, GrantScope>> = {
 export function buildBrokersFixture({ role, status, fail, many, requests: sampleWanted = false }: FixtureOptions) {
   const empty = status === 'empty';
   const projects = [{ id: 'p1', name: 'مشروع نموذج الشمال' }, { id: 'p2', name: 'مشروع نموذج الواحة' }];
-  let rules: BrokerRules = { registration_valid_days: 90, multiple_brokers: false, default_commission_percent: 2.5 };
+  let rules: BrokerRules = { registration_valid_days: 90, multiple_brokers: false, default_commission_percent: 2.5, commission_due: 'title_transfer' };
   const brokers: Broker[] = empty ? [] : [
     { id: 'b1', name: 'مكتب الوسيط الأول · نموذج', company: 'شركة نموذج للعقار', phone: '966500000101', fal_licence: 'FAL-1200001', status: 'active', commission_percent: 3, version: 1, updated_at: now(), live_registrations: 2 },
     { id: 'b2', name: 'سلمان الوسيط · نموذج', company: null, phone: '966500000102', fal_licence: 'FAL-1200002', status: 'active', commission_percent: null, version: 1, updated_at: now(), live_registrations: 1 },
@@ -56,17 +56,20 @@ export function buildBrokersFixture({ role, status, fail, many, requests: sample
     reg('r5', brokers[1]!, clients[3]!, 0, 'ended', -100, -10, { end_reason: 'انسحب الوسيط' }),
   ];
   if (many && !empty) for (let i = 6; i <= 450; i += 1) registrations.push(reg(`r${i}`, brokers[i % 2]!, clients[i % 4]!, i % 2, 'active', -(i % 60), 30 + (i % 60)));
+  const SOLD: Commission['deal'] = { status: 'sold', payment_method: 'cash', refund_status: null, handover: {}, financing: null, transfer: { id: 't', status: 'completed', transfer_date: day(-2), last_step_at: ago(2) } };
+  const AT_BANK: Commission['deal'] = { status: 'confirmed', payment_method: 'financing', refund_status: null, handover: {}, transfer: null, financing: { id: 'f', status: 'bank_submitted', bank_name: 'بنك نموذج', last_step_at: ago(3) } };
+  const CANCELLED: Commission['deal'] = { status: 'cancelled', payment_method: 'cash', refund_status: null, handover: {}, financing: null, transfer: null };
   const commission = (id: string, b: Broker, c: (typeof clients)[number], p: number, st: CommissionStatus, percent: number, extra: Partial<Commission> = {}): Commission => ({
     id, status: st, created_at: ago(10), reservation_id: `tx-${id}`, deal_value: 1_250_000, percent, amount: Math.round(1_250_000 * percent) / 100, approved_at: null, paid_at: null, paid_on: null,
     payment_reference: null, cancelled_at: null, cancel_reason: null, reservation_status: 'confirmed', reservation_number: `2026-11-S${id}`, broker: brief(b), client: c, project: projects[p]!,
-    unit: { id: `u-${id}`, number: `A-${id}` }, basis_reviewed_at: null, recovery_status: 'none', ...extra });
+    unit: { id: `u-${id}`, number: `A-${id}` }, basis_reviewed_at: null, recovery_status: 'none', due_rule: 'title_transfer', is_due: true, payment_receipt_file_id: null, deal: SOLD, ...extra });
   const commissions: Commission[] = empty ? [] : [
     commission('1', brokers[0]!, clients[0]!, 0, 'pending', 3),
-    commission('2', brokers[1]!, clients[2]!, 0, 'pending', 2.5, { basis_reviewed_at: ago(1), basis_reviewed_by: 'هند · نموذج', basis_review: { reason: 'طابق العقد' } }),
-    commission('3', brokers[1]!, clients[2]!, 1, 'approved', 2.5, { basis_reviewed_at: ago(4), basis_reviewed_by: 'هند · نموذج', approved_by: 'ماجد · نموذج' }),
+    commission('2', brokers[1]!, clients[2]!, 0, 'pending', 2.5, { deal: AT_BANK, is_due: false, basis_reviewed_at: ago(1), basis_reviewed_by: 'هند · نموذج', basis_review: { reason: 'طابق العقد' } }),
+    commission('3', brokers[1]!, clients[2]!, 1, 'approved', 2.5, { deal: AT_BANK, is_due: false, basis_reviewed_at: ago(4), basis_reviewed_by: 'هند · نموذج', approved_by: 'ماجد · نموذج' }),
     commission('4', brokers[0]!, clients[1]!, 1, 'paid', 3, { paid_on: day(-3), payment_reference: 'TRX-7741', basis_reviewed_at: ago(9), basis_reviewed_by: 'هند · نموذج', paid_by: 'أمين · نموذج' }),
-    commission('5', brokers[1]!, clients[3]!, 1, 'paid', 2.5, { paid_on: day(-20), reservation_status: 'cancelled', recovery_status: 'needed', basis_reviewed_at: ago(30) }),
-    commission('6', brokers[2]!, clients[3]!, 0, 'cancelled', 2, { cancel_reason: 'reservation_cancelled' }),
+    commission('5', brokers[1]!, clients[3]!, 1, 'paid', 2.5, { paid_on: day(-20), payment_receipt_file_id: 'receipt', due_rule: 'confirmation', deal: CANCELLED, reservation_status: 'cancelled', recovery_status: 'needed', basis_reviewed_at: ago(30) }),
+    commission('6', brokers[2]!, clients[3]!, 0, 'cancelled', 2, { cancel_reason: 'reservation_cancelled', deal: CANCELLED, is_due: false }),
   ];
 
   // ---------------------------------------------------------------- the broker portal
@@ -154,9 +157,13 @@ export function buildBrokersFixture({ role, status, fail, many, requests: sample
     commissionAction: (action, id, p = {}) => write(() => {
       const c = commissions.find((x) => x.id === id)!;
       if (action === 'approve') Object.assign(c, { status: 'approved', approved_at: now(), approved_by: 'يوسف · نموذج' });
-      else if (action === 'pay') Object.assign(c, { status: 'paid', paid_at: now(), paid_on: p.paid_on, payment_reference: p.reference || null, paid_by: 'يوسف · نموذج' });
+      else if (action === 'pay' && c.is_due === false) throw new Error('commission_not_due: x');
+      else if (action === 'pay' && !String(p.reference ?? '').trim() && !p.receipt_file_id) throw new Error('payment_proof: x');
+      else if (action === 'pay') Object.assign(c, { status: 'paid', paid_at: now(), paid_on: p.paid_on, payment_reference: p.reference || null, payment_receipt_file_id: p.receipt_file_id ?? null, paid_by: 'يوسف · نموذج' });
       else Object.assign(c, { status: 'cancelled', cancel_reason: p.reason, cancelled_at: now() });
     }) as Promise<void>,
+    uploadReceipt: async () => (await write(() => 'receipt-new')) as string,
+    openReceipt: async () => undefined,
   };
 
   const reviewApi: ReviewApi = {

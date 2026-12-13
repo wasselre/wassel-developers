@@ -39,7 +39,7 @@ import { UserFacingError } from '@/components/ui/standard/UserFacingError';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { useDraft } from '@/components/ui/standard/useDraft';
 import {
-  Choice, Code, Facts, FailureInView, Note, Num, ReasonSheet, Section, dayLabel, latin, momentLabel, moneyText, nextFailure, readDecimal, refusalText,
+  Choice, ChosenFile, Code, Facts, FailureInView, Note, Num, ReasonSheet, Section, dayLabel, latin, momentLabel, moneyText, nextFailure, readDecimal, refusalText,
   riyadhDayFrom, riyadhToday, useFocusTitle, useWords, type Failure,
 } from '@/pages/Sales/Brokers/brokersStandard';
 import '@/pages/Sales/Brokers/brokersStandard.css';
@@ -325,13 +325,6 @@ function Steps({ steps, label }: { steps?: Array<{ status: string; date: string;
     <span className="brokers-timeline__when"><Num>{[dayLabel(s.date, lang), evidence(s)].filter(Boolean).join(' · ')}</Num></span>
     {s.note && <span className="brokers-timeline__when">{s.note}</span>}
   </li>)}</ol>;
-}
-
-/** One chosen file waiting to be sent with a step, with a way to take it back. */
-function ChosenFile({ file, onRemove }: { file: File; onRemove: () => void }) {
-  const { t } = useWords();
-  return <div className="brokers-toolbar"><span className="brokers-card__meta"><bdi>{file.name}</bdi></span>
-    <Button tone="quiet" icon={<icons.close />} aria-label={`${t('إزالة', 'Remove')} ${file.name}`} onClick={onRemove}>{t('إزالة', 'Remove')}</Button></div>;
 }
 
 function FinancingForm({ dealId, version, disabled, disabledReason, main, current, bank, upload, onSave }: {

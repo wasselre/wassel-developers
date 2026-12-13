@@ -59,6 +59,17 @@ describe('brokers, commissions and the deal panel on the design standard', () =>
     expect(countLabel(5)).toBe('5');
   });
 
+  it('keeps a commission unpaid until it is due, and asks for proof of the payment (point 29)', async () => {
+    const { brokersApi } = buildBrokersFixture({ role: 'manager', status: 'ready', fail: '', many: false });
+    const all = { status: '', project: '', broker: '' } as const;
+    await expect(brokersApi.commissionAction('pay', '3', { paid_on: '2026-11-12', reference: 'TRX-1' })).rejects.toThrow('commission_not_due');
+    await brokersApi.commissionAction('approve', '1');
+    await expect(brokersApi.commissionAction('pay', '1', { paid_on: '2026-11-12', reference: '  ' })).rejects.toThrow('payment_proof');
+    await brokersApi.commissionAction('pay', '1', { paid_on: '2026-11-12', receipt_file_id: await brokersApi.uploadReceipt(new File(['x'], 'r.pdf')) });
+    expect((await brokersApi.commissions(all)).commissions.find((c) => c.id === '1')).toMatchObject({ status: 'paid', payment_receipt_file_id: 'receipt-new' });
+    expect((await brokersApi.commissions(all)).commissions.find((c) => c.id === '3')?.status).toBe('approved');
+  });
+
   it('tells no access from a failure a retry can fix (S3, S4)', () => {
     expect(screenStatus(null, { message: 'x', attempt: 1, code: 'permission_required' })).toBe('no-access');
     expect(screenStatus(null, { message: 'x', attempt: 1 })).toBe('failed');

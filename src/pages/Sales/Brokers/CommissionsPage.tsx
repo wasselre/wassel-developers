@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/standard/Button';
 import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
 import { DataList, type DataColumn, type DataRow, type DataRowAction } from '@/components/ui/standard/DataList';
 import { DatePicker } from '@/components/ui/standard/DatePicker';
+import { FileAdder } from '@/components/ui/standard/FileAdder';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { StandardForm, TextField, useStandardForm } from '@/components/ui/standard/Field';
 import { icons } from '@/components/ui/standard/icons';
@@ -31,16 +32,21 @@ import {
   BrokersApiContext, cancelReasonText, COMMISSION_STATUSES, COMMISSION_STATUS_LABEL,
   type Commission, type CommissionStatus,
 } from '@/lib/commerce/brokers';
+import { dealStage, STAGE_LABEL } from '@/lib/deals/deals';
 import { RECOVERY_OUTCOME_LABEL } from '@/lib/commerce/brokerPortal';
 import { BasisSheet, RecoverySheet } from './CommissionReview';
 import {
-  FailureInView, Note, Num, ReasonSheet, dayLabel, moneyText, nextFailure, percentText, refusalText, riyadhToday, screenStatus, useLoad, useWords, type Failure,
+  ChosenFile, FailureInView, Note, Num, ReasonSheet, dayLabel, moneyText, nextFailure, percentText, refusalText, riyadhToday, screenStatus, useLoad, useWords, type Failure,
 } from './brokersStandard';
 
 const TONE: Record<CommissionStatus, StatusTone> = { pending: 'sand', approved: 'sand', paid: 'success', cancelled: 'quiet' };
 type Sheet = { kind: 'review' | 'pay' | 'cancel' | 'recovery' | 'details'; c: Commission };
 
 interface CommissionRow extends DataRow { c: Commission }
+
+/** Approved, and its deal has not reached the moment it may be paid. The database decides and refuses the payment too. */
+const waitsForDeal = (c: Commission) => c.status === 'approved' && c.is_due === false;
+const stageText = (c: Commission, isAr: boolean) => (c.deal ? STAGE_LABEL[dealStage(c.deal)][isAr ? 0 : 1] : '');
 
 export default function CommissionsPage() {
   const { lang, isAr, t } = useWords();
@@ -100,6 +106,7 @@ export default function CommissionsPage() {
     // BW-6: what the commission waits for, in the order of its steps.
     if (c.status === 'pending' && !c.basis_reviewed_at) return t('الاعتماد ينتظر مراجعة الأساس', 'Approval waits for the basis review');
     if (c.status === 'pending') return t('ينتظر الاعتماد', 'Waits for approval');
+    if (waitsForDeal(c)) return t('تنتظر الإفراغ', 'Waits for the title transfer');
     if (c.status === 'approved') return t('ينتظر الصرف', 'Waits for payment');
     if (c.status === 'paid') return `${t('صُرفت يوم', 'Paid on')} ${dayLabel(c.paid_on, lang)}${c.payment_reference ? ` · ${c.payment_reference}` : ''}`;
     if (c.status === 'cancelled' && c.cancel_reason) return `${t('سبب الإلغاء', 'Cancelled because')}: ${cancelReasonText(c.cancel_reason, isAr)}`;
@@ -112,6 +119,7 @@ export default function CommissionsPage() {
     { key: 'amount', label: t('العمولة', 'Commission'), kind: 'text', phone: 'fact', value: (r) => moneyText(r.c.amount, lang),
       render: (r) => <span className="brokers-cell"><Num>{moneyText(r.c.amount, lang)}</Num>
         <span className="brokers-cell__sub"><Num>{`${percentText(r.c.percent)} ${t('من', 'of')} ${moneyText(r.c.deal_value, lang)}`}</Num></span></span> },
+    { key: 'stage', label: t('مرحلة الصفقة', 'Deal stage'), kind: 'text', phone: 'fact', value: (r) => stageText(r.c, isAr) || '—' },
     { key: 'note', label: t('ما تنتظره', 'What it waits for'), kind: 'text', phone: 'fact', value: (r) => note(r.c), render: (r) => <Num>{note(r.c) || '—'}</Num> },
     { key: 'status', label: t('الحالة', 'Status'), kind: 'status', phone: 'chip', value: (r) => ({ label: COMMISSION_STATUS_LABEL[r.c.status][isAr ? 0 : 1], tone: TONE[r.c.status] }),
       render: (r) => <StatusChip tone={r.c.recovery_status === 'needed' ? 'danger' : TONE[r.c.status]}>{COMMISSION_STATUS_LABEL[r.c.status][isAr ? 0 : 1]}</StatusChip> },
@@ -123,7 +131,8 @@ export default function CommissionsPage() {
     const out: DataRowAction[] = [];
     if (c.status === 'pending' && canReview) out.push({ key: 'review', label: `${reviewed ? t('مراجعة مرة أخرى', 'Review again') : t('مراجعة الأساس', 'Review the basis')} · ${name}`, text: reviewed ? t('مراجعة مرة أخرى', 'Review again') : t('مراجعة الأساس', 'Review the basis'), icon: reviewed ? undefined : <ClipboardCheck aria-hidden="true" size={18} />, opensDialog: true, next: !reviewed, onClick: () => setSheet({ kind: 'review', c }) });
     if (c.status === 'pending' && canApprove && reviewed) out.push({ key: 'approve', label: `${t('اعتماد', 'Approve')} · ${name}`, text: acting === c.id ? t('جارٍ الاعتماد…', 'Approving…') : t('اعتماد', 'Approve'), icon: <BadgeCheck aria-hidden="true" size={18} />, next: true, onClick: () => { void approve(c); } });
-    if (c.status === 'approved' && canPay) out.push({ key: 'pay', label: `${t('تسجيل الصرف', 'Mark paid')} · ${name}`, text: t('تسجيل الصرف', 'Mark paid'), icon: <Banknote aria-hidden="true" size={18} />, opensDialog: true, next: true, onClick: () => setSheet({ kind: 'pay', c }) });
+    if (c.status === 'approved' && canPay) out.push({ key: 'pay', label: `${t('تسجيل الصرف', 'Mark paid')} · ${name}`, text: t('تسجيل الصرف', 'Mark paid'), icon: <Banknote aria-hidden="true" size={18} />, opensDialog: true, next: !waitsForDeal(c),
+      disabledReason: waitsForDeal(c) ? t('بعد الإفراغ', 'After the title transfer') : undefined, onClick: () => setSheet({ kind: 'pay', c }) });
     if (c.recovery_status === 'needed' && canRecover) out.push({ key: 'recovery', label: `${t('اتخاذ القرار', 'Decide')} · ${name}`, text: t('اتخاذ القرار', 'Decide'), icon: <Scale aria-hidden="true" size={18} />, opensDialog: true, next: true, onClick: () => setSheet({ kind: 'recovery', c }) });
     if ((c.status === 'pending' || c.status === 'approved') && canCancel) out.push({ key: 'cancel', label: `${t('إلغاء', 'Cancel')} · ${name}`, text: t('إلغاء', 'Cancel'), opensDialog: true, onClick: () => setSheet({ kind: 'cancel', c }) });
     return out;
@@ -190,6 +199,9 @@ export default function CommissionsPage() {
 /** Everything recorded on one commission (C8), as the old row's lines said it. */
 function DetailsSheet({ c, onClose }: { c: Commission; onClose: () => void }) {
   const { lang, isAr, t } = useWords();
+  const api = useContext(BrokersApiContext);
+  const [openFailure, setOpenFailure] = useState<Failure | null>(null);
+  const openReceipt = (id: string) => { void api.openReceipt(id).then(() => setOpenFailure(null)).catch((error) => setOpenFailure((f) => nextFailure(f, refusalText(error, isAr, 'load')))); };
   const reviewed = !!c.basis_reviewed_at;
   const closedAfterPaying = c.status === 'paid' && (c.reservation_status === 'cancelled' || c.reservation_status === 'expired');
   const reviewLine = reviewed ? `${t('راجع الأساس', 'Basis reviewed by')} ${c.basis_reviewed_by ?? '—'} ${t('في', 'on')} ${dayLabel(c.basis_reviewed_at, lang)}`
@@ -201,6 +213,10 @@ function DetailsSheet({ c, onClose }: { c: Commission; onClose: () => void }) {
       <div className="brokers-sheet">
         <p className="brokers-card__meta">{[c.client.name, c.project.name, c.unit.number && t(`وحدة ${c.unit.number}`, `Unit ${c.unit.number}`)].filter(Boolean).join(' · ')}</p>
         <p className="brokers-sheet__consequence"><Num>{`${moneyText(c.amount, lang)} · ${percentText(c.percent)} ${t('من', 'of')} ${moneyText(c.deal_value, lang)}`}</Num></p>
+        {openFailure && <FailureInView failure={openFailure} onClose={() => setOpenFailure(null)} />}
+        {stageText(c, isAr) && <Note>{`${t('مرحلة الصفقة', 'Deal stage')}: ${stageText(c, isAr)}`}</Note>}
+        {waitsForDeal(c) && <Note tone="warn">{t('معتمدة، وتُصرف بعد اكتمال الإفراغ.', 'Approved. It can be paid once the title transfer is done.')}</Note>}
+        {c.payment_receipt_file_id && <div className="brokers-toolbar"><Button tone="secondary" icon={<icons.fileText />} onClick={() => openReceipt(String(c.payment_receipt_file_id))}>{t('إيصال الصرف', 'Payment receipt')}</Button></div>}
         {c.status === 'paid' && <Note><Num>{`${t('صُرفت يوم', 'Paid on')} ${dayLabel(c.paid_on, lang)}${c.payment_reference ? ` · ${c.payment_reference}` : ''}`}</Num></Note>}
         {c.status === 'cancelled' && c.cancel_reason && <Note>{t('سبب الإلغاء', 'Cancelled because')}: {cancelReasonText(c.cancel_reason, isAr)}</Note>}
         {c.status === 'pending' && !reviewed && <Note tone="warn">{t('لم يُراجع أساس هذه العمولة بعد؛ الاعتماد ينتظر المراجعة.', 'This commission’s basis has not been reviewed yet; approval waits for it.')}</Note>}
@@ -220,12 +236,19 @@ function PaySheet({ c, onClose, onDone }: { c: Commission; onClose: () => void; 
   const form = useStandardForm();
   const [paidOn, setPaidOn] = useState(riyadhToday());
   const [reference, setReference] = useState('');
+  const [receipt, setReceipt] = useState<File | null>(null);
+  // A refused payment keeps the file that already went up, so trying again does not send it twice.
+  const sent = useRef<{ file: File; id: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
   const submit = async () => {
     if (busy || !form.check()) return;
     setBusy(true);
-    try { await api.commissionAction('pay', c.id, { paid_on: paidOn, reference }); setFailure(null); onDone(); }
+    try {
+      if (receipt && sent.current?.file !== receipt) sent.current = { file: receipt, id: await api.uploadReceipt(receipt) };
+      await api.commissionAction('pay', c.id, { paid_on: paidOn, reference: reference.trim(), ...(receipt && sent.current ? { receipt_file_id: sent.current.id } : {}) });
+      setFailure(null); onDone();
+    }
     catch (error) { setFailure((f) => nextFailure(f, refusalText(error, isAr))); }
     finally { setBusy(false); }
   };
@@ -236,7 +259,11 @@ function PaySheet({ c, onClose, onDone }: { c: Commission; onClose: () => void; 
       <StandardForm form={form} className="brokers-sheet" onSubmit={() => { void submit(); }}>
         {failure && <FailureInView failure={failure} onClose={() => setFailure(null)} />}
         <DatePicker label={t('تاريخ الصرف', 'Paid on')} value={paidOn} allowPast max={riyadhToday()} onChange={setPaidOn} />
-        <TextField label={t('المرجع', 'Reference')} value={reference} maxLength={120} onChange={setReference} dir="auto" />
+        <TextField label={t('رقم الحوالة أو المرجع', 'Transfer number or reference')} value={reference} maxLength={120} onChange={setReference} dir="auto" disabled={busy}
+          validate={(v) => (!receipt && !v.trim() ? t('اكتب مرجع الصرف أو أرفق الإيصال.', 'Write the payment reference or attach the receipt.') : undefined)} />
+        {receipt ? <ChosenFile file={receipt} onRemove={() => { if (!busy) setReceipt(null); }} />
+          : <FileAdder label={t('أو أرفق إيصال الصرف', 'Or attach the payment receipt')} multiple={false} accept="application/pdf,image/*"
+            hint={t('أو أرفق إيصال الصرف', 'Or attach the payment receipt')} disabledReason={busy ? t('جارٍ التسجيل…', 'Recording…') : undefined} onAdd={(f) => setReceipt(f[0] ?? null)} />}
       </StandardForm>
     </Overlay>
   );

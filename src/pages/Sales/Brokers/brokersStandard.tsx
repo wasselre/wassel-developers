@@ -267,6 +267,13 @@ export function Choice({ label, options, value, onChange, recentKey, disabled }:
   );
 }
 
+/** One chosen file waiting to be sent, with a way to take it back. */
+export function ChosenFile({ file, onRemove }: { file: File; onRemove: () => void }) {
+  const { t } = useWords();
+  return <div className="brokers-toolbar"><span className="brokers-card__meta"><bdi>{file.name}</bdi></span>
+    <Button tone="quiet" icon={<icons.close />} aria-label={`${t('إزالة', 'Remove')} ${file.name}`} onClick={onRemove}>{t('إزالة', 'Remove')}</Button></div>;
+}
+
 /**
  * Wave 2 lesson 5: a number a person types. Arabic-Indic digits and «٫» are accepted; the column's range and
  * decimals are checked. Returns the Latin text to send, or an error to show.

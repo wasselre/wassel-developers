@@ -61,6 +61,10 @@ const WORDS: Record<string, [string, string]> = {
   conflict_resolution_required: ['للعميل وسيط آخر: اختر استبدال تسجيله أو ارفض هذا الطلب.', 'Another broker has this client: choose to replace that registration or reject this request.'],
   client_name: ['اكتب اسم العميل.', 'Write the client’s name.'],
   client_phone: ['اكتب رقم جوال صحيحاً للعميل.', 'Write a valid phone number for the client.'],
+  // Paying a commission
+  commission_not_due: ['لم تُستحق هذه العمولة بعد: الإفراغ لم يكتمل.', 'This commission is not due yet: the title transfer is not done.'],
+  payment_proof: ['اكتب مرجع الصرف أو أرفق الإيصال.', 'Write the payment reference or attach the receipt.'],
+  rules_commission_due: ['اختر متى تُستحق العمولة.', 'Choose when a commission is due.'],
   // Campaign results
   report_period: ['اختر فترة لا تتجاوز سنة.', 'Choose a period of up to a year.'],
   report_model: ['اختر أول تواصل أو آخر تواصل.', 'Choose first or last touch.'],

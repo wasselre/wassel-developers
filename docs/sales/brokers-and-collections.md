@@ -60,6 +60,7 @@ A registration ties a broker, a client and a project. Rules, in `app_workspaces.
 | `registration_valid_days` | 90 |
 | `multiple_brokers`: can a client have more than one broker | false |
 | `default_commission_percent` | 2.5 |
+| `commission_due`: when a commission may be paid, `title_transfer` or `confirmation` (2026-12-13) | `title_transfer` |
 
 - A registration ends at the end of the last valid day in the workspace's timezone. Expiry is worked out from `expires_at`, never stored.
 - With `multiple_brokers` off, a client registered with one broker cannot be registered with another for any project while the first is live.
@@ -76,7 +77,7 @@ The commission freezes the deal value (`agreed_price`), the percent and the amou
 | --- | --- |
 | pending | Created at confirmation |
 | approved | `commissions.approve` |
-| paid | `commissions.pay`, with the date and a reference |
+| paid | `commissions.pay`, once it is due, with the date and a reference or a receipt |
 | cancelled | `commissions.cancel` with a reason, or the reservation closing |
 
 - A cancelled or expired reservation cancels a pending or approved commission.
@@ -93,6 +94,17 @@ Migration `20261103400200_broker_review.sql`, Nuzul audit B02 and C02.
 - **Basis review.** A pending commission cannot be approved until someone holding `commissions.review` has reviewed its basis (`app_commission_basis` shows the evidence first; `app_commission_review_action('basis_confirm')` records it). The evidence: the registration and its dates, whether it came from a reviewed request, the reservation's number, date, agreed price and signing time, whether the client was registered after the reservation was requested, other brokers' live registrations, and the percent and where it comes from. A correction of the deal value or the percent needs a reason and keeps the original values (`original_deal_value`, `original_percent`); a warning in the evidence also needs a reason. What the reviewer saw is kept on the commission (`basis_review`).
 - **Approving and paying** stay separate permissions; who reviewed, who approved and who paid are recorded on the commission and in the log, and shown on each row.
 - **A paid commission whose deal is cancelled** stays paid and now waits for a decision by someone holding `commissions.recovery` (`recovery_status = 'needed'`): recover it from the broker, or keep it paid, with a reason. Nothing about the review, the approval or the payment is cleared, and the log keeps every step. The Commissions page shows a banner and a filter for those waiting.
+
+### When a commission is paid (2026-12-13)
+
+Owner decision, 13 Dec 2026 (Sales review point 29), migration `20261213140000_commission_timing.sql`.
+
+- **The moment.** `commission_due` says when: after the title transfer (the default) or after the reservation is confirmed. Each commission keeps the moment it was created with (`due_rule`); changing the setting applies to new ones. Those that existed when the setting arrived wait for the title transfer.
+- **Reviewing and approving** can happen earlier. Paying before the moment is refused (`commission_not_due`), by `app_private.commission_due_at`, the one place it is decided.
+- **Proof.** Paying needs a reference or a receipt (`payment_proof`). The receipt is the payer's own upload and never sits on the reservation, because people who see a deal do not all see its commission. Whoever may see the commission may open it (`app_files_follow_commission`).
+- **The list** shows the deal's stage, worked out as on the Deals page. It sends statuses only: no bank, amount or date of the financing.
+
+Before a company's release, count its approved, unpaid commissions whose deal is not sold: they start waiting.
 
 ## Instalments
 
@@ -162,6 +174,7 @@ All are hidden in the phone simple view, like Deals.
 
 ## Checks
 
+- `node scripts/test-commission-timing-database.mjs`: when a commission may be paid, the proof, who opens a receipt, and what release day does to existing ones (also run with the unit tests).
 - `node scripts/test-brokers-collections-database.mjs`: PGlite, the real chain and these migrations. Commission creation and cancellation, separate approve and pay, partial payments, overdue and grace, waivers, schedules, scope, totals, reminders, permission refusals with their codes.
 - `npx vitest run src/lib/commerce`: page access, wording of refusals, display, the catalogue type in code and migration agreeing, the migrations' codes.
 - `brokers-collections-preview.html` (DEV, no backend): every screen on synthetic data, Arabic and English, by role. Its sums are the stand-in's only.

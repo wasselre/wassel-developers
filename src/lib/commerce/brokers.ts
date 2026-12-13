@@ -6,6 +6,7 @@
  */
 import { createContext } from 'react';
 import { supabase } from '@/lib/supabase';
+import type { DealRow } from '@/lib/deals/deals';
 
 export type BrokerStatus = 'active' | 'suspended' | 'inactive';
 export const BROKER_STATUSES: BrokerStatus[] = ['active', 'suspended', 'inactive'];
@@ -28,7 +29,13 @@ export interface Broker {
   updated_at: string;
   live_registrations: number;
 }
-export interface BrokerRules { registration_valid_days: number; multiple_brokers: boolean; default_commission_percent: number }
+/** When a commission may be paid: once the reservation is confirmed, or once the title transfer is recorded. */
+export type CommissionDue = 'confirmation' | 'title_transfer';
+export interface BrokerRules {
+  registration_valid_days: number; multiple_brokers: boolean; default_commission_percent: number;
+  /** Absent where the database does not have the setting yet: the screen then does not offer it. */
+  commission_due?: CommissionDue;
+}
 export interface BrokerDirectory { rules: BrokerRules; brokers: Broker[] }
 export interface BrokerInput {
   id?: string; name: string; company: string; phone: string; fal_licence: string; status: BrokerStatus;
@@ -108,6 +115,13 @@ export interface Commission {
   recovery_note?: string | null;
   recovery_reviewed_at?: string | null;
   recovery_reviewed_by?: string | null;
+  /** The moment it may be paid, kept when it was created. `is_due` false: the deal has not reached it. */
+  due_rule?: CommissionDue;
+  is_due?: boolean;
+  /** The file that shows the payment, when there is no reference (or beside it). */
+  payment_receipt_file_id?: string | null;
+  /** The deal's own facts, for its stage as the Deals page says it. */
+  deal?: Pick<DealRow, 'status' | 'payment_method' | 'refund_status' | 'handover' | 'financing' | 'transfer'> | null;
 }
 export interface CommissionList {
   totals: Record<CommissionStatus, { count: number; amount: number | string }>;
@@ -146,6 +160,9 @@ export interface BrokersApi {
   saveRules: (rules: BrokerRules) => Promise<BrokerRules>;
   commissions: (f: CommissionFilters) => Promise<CommissionList>;
   commissionAction: (action: CommissionAction, id: string, payload?: Record<string, unknown>) => Promise<void>;
+  /** Keeps a payment receipt as the person's own file; paying puts it on the commission. */
+  uploadReceipt: (file: File) => Promise<string>;
+  openReceipt: (fileId: string) => Promise<void>;
 }
 const blank = (v: string) => v || null;
 export const supabaseBrokersApi: BrokersApi = {
@@ -159,5 +176,8 @@ export const supabaseBrokersApi: BrokersApi = {
   saveRules: (rules) => call('app_broker_action', { p_action: 'rules_save', p_payload: rules }),
   commissions: (f) => call('app_commission_list', { p_status: blank(f.status), p_project: blank(f.project), p_broker: blank(f.broker) }),
   commissionAction: async (action, id, payload = {}) => { await call('app_commission_action', { p_action: action, p_id: id, p_payload: payload }); },
+  // Never uploaded onto the reservation: people who see a deal do not all see its commission.
+  uploadReceipt: async (file) => (await (await import('@/lib/files/client')).uploadFile(file, {})).id,
+  openReceipt: async (fileId) => { window.open((await (await import('@/lib/files/client')).signDownloadUrl(fileId)).url, '_blank', 'noopener'); },
 };
 export const BrokersApiContext = createContext<BrokersApi>(supabaseBrokersApi);

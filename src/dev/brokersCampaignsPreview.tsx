@@ -51,6 +51,8 @@ const commissions: Commission[] = [
     basis_reviewed_at: now(), basis_reviewed_by: 'مراجع (تجربة)' }),
 ];
 const brokersApi: BrokersApi = {
+  uploadReceipt: async () => 'receipt',
+  openReceipt: async () => undefined,
   directory: async () => ({ rules, brokers: structuredClone(brokerRows) }),
   saveBroker: async () => undefined,
   registrations: async () => ({ total: 0, registrations: [], rules, brokers: brokerRows.map((b) => ({ id: b.id, name: b.name, company: b.company })), projects, can_manage: true }),

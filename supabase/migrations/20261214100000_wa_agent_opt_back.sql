@@ -12,8 +12,10 @@
 --    when the customer has already come back after it.
 -- 6. The line that confirms a stop (send_source opt_out) is not a colleague writing in the chat.
 --
+--
 -- Lock order for everything that stops or brings back a chat: the chat locks 'app-wa-agent:<session>:<chat>'
--- (sorted), app_wa_agent_conversations, app_whatsapp_opt_outs (by chat_wid), app_whatsapp_flow_runs (by id).
+-- (sorted), app_wa_agent_conversations, then app_private.wa_stop_lock and the rows of app_whatsapp_opt_outs (by
+-- chat_wid), app_whatsapp_flow_runs (by id).
 -- The live functions are patched in place, so every earlier fix to them stays.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -58,6 +60,20 @@ END $$;
 REVOKE ALL ON FUNCTION app_private.wa_client_chats(text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION app_private.wa_client_chats(text) TO service_role;
 
+-- A stop and a way back of the same chat take turns, also when there is no row of the stop to wait on yet: each
+-- then sees what the other saved, and the customer's newest message wins. Taken before app_whatsapp_opt_outs is
+-- read or written, for every chat concerned.
+CREATE OR REPLACE FUNCTION app_private.wa_stop_lock(p_chats text[]) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE k text;
+BEGIN
+  FOR k IN SELECT DISTINCT x FROM unnest(p_chats) x WHERE x IS NOT NULL ORDER BY x LOOP
+    PERFORM pg_advisory_xact_lock(hashtextextended('app-wa-stop:' || k, 0));
+  END LOOP;
+END $$;
+REVOKE ALL ON FUNCTION app_private.wa_stop_lock(text[]) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION app_private.wa_stop_lock(text[]) TO service_role;
+
 -- ---------------------------------------------------------------- the record of a way back
 CREATE TABLE IF NOT EXISTS public.app_whatsapp_opt_backs (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -101,6 +117,7 @@ BEGIN
     PERFORM pg_advisory_xact_lock(hashtextextended('app-wa-agent:' || k.session || ':' || k.chat_wid, 0));
   END LOOP;
   PERFORM 1 FROM public.app_wa_agent_conversations c WHERE c.chat_wid = ANY (v_chats) ORDER BY c.session, c.chat_wid FOR UPDATE;
+  PERFORM app_private.wa_stop_lock(v_chats);
   PERFORM 1 FROM public.app_whatsapp_opt_outs o WHERE o.chat_wid = ANY (v_chats) ORDER BY o.chat_wid FOR UPDATE;
   -- The same START delivered twice: the first one was the answer.
   IF p_how = 'keyword' AND EXISTS (SELECT 1 FROM public.app_whatsapp_opt_backs b WHERE b.chat_wid = p_chat AND b.message_id = p_message_id) THEN
@@ -201,17 +218,22 @@ SELECT pg_temp.fn_patch('app_private.wa_agent_commit(uuid,uuid,jsonb)',
   $p$ ELSIF a->>'kind'='stop' THEN
    reply:=NULL;opening:=NULL;stop_at:=least(coalesce(c.last_inbound,now()),now());
    -- A stop from before the customer came back is over.
-   IF NOT EXISTS(SELECT 1 FROM public.app_whatsapp_opt_backs b WHERE b.chat_wid=j.chat_wid AND b.back_at>stop_at) THEN v_status:='stopped';opted:=true; END IF;$p$,
+   -- Nor does one said by the turn that answers their START: that message is the way back, whatever the history says.
+   IF NOT EXISTS(SELECT 1 FROM public.app_whatsapp_opt_backs b WHERE b.chat_wid=j.chat_wid AND (b.back_at>stop_at OR b.message_id=(SELECT m.id FROM public.chat_messages m
+     WHERE m.chat_wid=j.chat_wid AND m.device_id=j.session AND m.flow='in' ORDER BY m.date DESC,m.created_at DESC,m.id DESC LIMIT 1))) THEN v_status:='stopped';opted:=true; END IF;$p$,
   $p$  INSERT INTO public.app_whatsapp_opt_outs(chat_wid,chat_record_id,source,note)
   SELECT w.chat_wid,(SELECT r.id FROM public.records r JOIN public.models m ON m.id=r.model_id WHERE m.name='chats' AND r.data->>'wid'=w.chat_wid ORDER BY r.created_at LIMIT 1),'keyword','The customer asked the WhatsApp assistant to stop.'
   FROM (SELECT j.chat_wid UNION SELECT x.chat_wid FROM public.app_wa_agent_conversations x WHERE c.client_id IS NOT NULL AND x.client_id=c.client_id) w
   ON CONFLICT (chat_wid) DO NOTHING;$p$,
-  $p$  INSERT INTO public.app_whatsapp_opt_outs(chat_wid,chat_record_id,source,note,opted_out_at)
+  $p$  PERFORM app_private.wa_stop_lock(ARRAY(SELECT x FROM app_private.wa_client_chats(j.chat_wid) x));
+  INSERT INTO public.app_whatsapp_opt_outs(chat_wid,chat_record_id,source,note,opted_out_at)
   SELECT w.wid,(SELECT r.id FROM public.records r JOIN public.models m ON m.id=r.model_id WHERE m.name='chats' AND r.data->>'wid'=w.wid ORDER BY r.created_at LIMIT 1),'keyword','The customer asked the WhatsApp assistant to stop.',stop_at
   FROM app_private.wa_client_chats(j.chat_wid) w(wid)
   WHERE NOT EXISTS(SELECT 1 FROM public.app_whatsapp_opt_backs b WHERE b.chat_wid=w.wid AND b.back_at>stop_at)
   ORDER BY w.wid
-  ON CONFLICT (chat_wid) DO UPDATE SET opted_out_at=EXCLUDED.opted_out_at WHERE app_whatsapp_opt_outs.opted_out_at<EXCLUDED.opted_out_at;$p$,
+  -- Staff see a stop through its conversation record, so a row without one gets it. An older stop never moves the time back.
+  ON CONFLICT (chat_wid) DO UPDATE SET opted_out_at=greatest(app_whatsapp_opt_outs.opted_out_at,EXCLUDED.opted_out_at),chat_record_id=coalesce(app_whatsapp_opt_outs.chat_record_id,EXCLUDED.chat_record_id)
+   WHERE app_whatsapp_opt_outs.opted_out_at<EXCLUDED.opted_out_at OR (app_whatsapp_opt_outs.chat_record_id IS NULL AND EXCLUDED.chat_record_id IS NOT NULL);$p$,
   $p$ RETURN jsonb_build_object('committed',true,'outbox_count',$p$,
   $p$ RETURN jsonb_build_object('committed',true,'stopped',opted,'outbox_count',$p$);
 
@@ -222,6 +244,9 @@ SELECT pg_temp.fn_patch('app_private.wa_agent_block_unstopped(text,text,timestam
   $p$h.flow='out' AND h.send_source IS DISTINCT FROM 'ai'$p$, $p$h.flow='out' AND coalesce(h.send_source,'') NOT IN ('ai','opt_out')$p$);
 SELECT pg_temp.fn_patch('app_private.wa_agent_human(text,text)',
   $p$m.send_source='ai' OR$p$, $p$m.send_source IN ('ai','opt_out') OR$p$);
+-- In the turn's history it is the assistant's side, not a colleague's.
+SELECT pg_temp.fn_patch('app_private.wa_agent_context(uuid,uuid)',
+  $p$WHEN s.send_source='ai' THEN 'agent'$p$, $p$WHEN s.send_source IN ('ai','opt_out') THEN 'agent'$p$);
 
 NOTIFY pgrst, 'reload schema';
 COMMIT;

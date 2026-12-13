@@ -13,6 +13,7 @@ import { StatusChip } from '@/components/ui/standard/Chips';
 import type { PublicCompanyProfile } from '@/lib/companyProfile/format';
 import type { TryApi } from '@/lib/whatsappAgent/client';
 import { HANDOVER_TRIGGERS, REFUSED_TOPICS, replyLanguage, openingLine, type AssistantSettings } from '@/lib/whatsappAgent/settings';
+import { STOP_CONFIRMATION_TEXT } from '@/lib/whatsappAgent/builtInWords';
 import { firstPreRule, fixedLine, greetingReply, type AssistantRules, type PreRule } from '@/lib/whatsappAgent/rules';
 import { SettingsCard, type T } from './parts';
 
@@ -26,7 +27,11 @@ export function describeRule(rule: PreRule, t: T, ar: boolean, settings: Assista
   const lang = replyLanguage(settings.languages, languageOf(text));
   const label = (key: string) => { const row = HANDOVER_TRIGGERS.find((h) => h.key === key); return row ? (ar ? row.label_ar : row.label_en) : key; };
   switch (rule.kind) {
-    case 'opt_out': return done({ title: t('Opt-out', 'طلب إيقاف الرسائل'), detail: t('The assistant stops in this chat and never writes to this customer again, on any line.', 'يتوقف المساعد في المحادثة ولا يراسل هذا العميل مرة أخرى على أي خط.'), reply: null, model: false });
+    case 'opt_out': return done({ title: t('Opt-out', 'طلب إيقاف الرسائل'), detail: t('No automatic messages to this customer, on any line, until they reply START.', 'لا رسائل تلقائية لهذا العميل على أي خط حتى يكتب: اشتراك.'), reply: STOP_CONFIRMATION_TEXT, model: false });
+    case 'opt_back': return done({
+      title: t('Back after a stop', 'عودة بعد الإيقاف'),
+      detail: rule.greeting ? t('Clears a stop, if there is one, and answers with your greeting.', 'يلغي الإيقاف إن وُجد، ويرد بالترحيب.') : t('Clears a stop, if there is one. Greetings are off, so the AI answers.', 'يلغي الإيقاف إن وُجد. الترحيب متوقف، فيجيب الذكاء الاصطناعي.'),
+      reply: rule.greeting ? greetingReply(rules, settings, company, lang, true) : null, model: !rule.greeting });
     case 'media': return done({ title: t('Media nobody has read', 'ملف لم يُقرأ'), detail: t('A person takes over: the assistant never pretends to have heard or seen it.', 'يتولى موظف: المساعد لا يدّعي أنه سمع الملف أو رآه.'), reply: null, model: false });
     case 'broker': return done({
       title: t('Outside broker', 'وسيط خارجي'),

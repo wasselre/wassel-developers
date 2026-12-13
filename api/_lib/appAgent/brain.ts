@@ -12,6 +12,7 @@ import {
   DEFAULT_ASSISTANT_SETTINGS, openingLine, refusedClaimsIn, replyLanguage,
   type AssistantSettings,
 } from '../../../src/lib/whatsappAgent/settings.js';
+import { isStopConfirmation } from '../../../src/lib/whatsappAgent/builtInWords.js';
 import { DEFAULT_ASSISTANT_RULES, firstPreRule, fixedLine, greetedToday, greetingReply, isOptOutBy, refusedTopicsBy } from '../../../src/lib/whatsappAgent/rules.js';
 import { whatsappAgent as config } from '../../../config/runtimeBindings.js';
 import { isAiBudgetRefusal } from '../aiUsage.js';
@@ -207,10 +208,12 @@ export async function planAgentTurn(ctx: AgentContext, generate: Generate, limit
     let problems: string[] = [];
     let modelUsed = false;
     let aiPaused = false;
-    const firstReply = !ctx.messages.some(m => m.role === 'agent');
+    // The line that confirms a stop is the assistant's side of the chat, but not an answer it gave.
+    const replied = (m: AgentContext['messages'][number]) => m.role === 'agent' && !isStopConfirmation(m.text);
+    const firstReply = !ctx.messages.some(replied);
     // The welcome opens a conversation only when nobody from the company has written yet: joining a chat a
     // rep already handled must not greet mid-conversation (Stage 5 replay on real chats, 9 Dec).
-    const companySpoke = ctx.messages.some(m => m.role === 'agent' || m.role === 'human') || !!ctx.memory;
+    const companySpoke = ctx.messages.some(m => replied(m) || m.role === 'human') || !!ctx.memory;
     const opening = !companySpoke ? openingLine(settings, company, language, ctx.inside_team_hours ?? true) : null;
     const make = (reply: string | null, extra: { fallback?: boolean; opening?: string | null } = {}): AgentPlan => ({
         language, opening: extra.opening ?? null, relayed_question_ids: reply && !extra.fallback ? tools.relayedAnswers : [], reply, actions: tools.actions, trace,
@@ -239,6 +242,11 @@ export async function planAgentTurn(ctx: AgentContext, generate: Generate, limit
         tools.handover('unreviewed_media', 'Customer media needs a human or a verified transcript.');
         return make(fallbackText(language), { fallback: true });
     }
+    // The customer came back after a stop: the greeting reply, with no model. With greetings off the model answers,
+    // without the tool that stops: the history above this message says «stop», and it would stop them again.
+    const cameBack = rule.kind === 'opt_back';
+    if (cameBack && rule.greeting)
+        return make(greetingReply(rules, settings, company, language, ctx.inside_team_hours ?? true));
     // 2. The people this line does not sell to, by the manager's choice.
     if (rule.kind === 'broker') {
         tools.handover('broker', 'An outside broker wrote to the line.', rule.policy === 'handover');
@@ -303,7 +311,8 @@ export async function planAgentTurn(ctx: AgentContext, generate: Generate, limit
     const signal = AbortSignal.timeout(limits.deadlineMs);
     // Prompt in three parts, stable first so the prompt cache reuses the longest start: core rules (same
     // for every company), tool guidance (same while the tool list is), then this company's settings.
-    const system = joinPromptParts([coreRules(), toolGuidance(AGENT_TOOLS), companyPart(settings, company, rules)]);
+    const system = joinPromptParts([coreRules(), toolGuidance(cameBack ? AGENT_TOOLS.filter(t => t.name !== 'end_conversation') : AGENT_TOOLS), companyPart(settings, company, rules)]);
+    const wireTools = (cameBack ? WIRE_TOOLS.filter(t => t.name !== 'end_conversation') : WIRE_TOOLS) as typeof WIRE_TOOLS;
     let rewritten = false;
     const finish = (reply: string): AgentPlan => {
         // A relay turn's reply is the relay: its answers are used even if the model did not say so,
@@ -329,7 +338,7 @@ export async function planAgentTurn(ctx: AgentContext, generate: Generate, limit
             if (signal.aborted)
                 throw new Error('Turn deadline exceeded');
             modelUsed = true;
-            const response = await generate({ system, messages, tools: WIRE_TOOLS, signal });
+            const response = await generate({ system, messages, tools: wireTools, signal });
             // All input counted: uncached, read from the cache and written to it (12 Dec: only uncached was kept).
             usage = { input_tokens: usage.input_tokens + (response.usage?.input_tokens ?? 0), output_tokens: usage.output_tokens + (response.usage?.output_tokens ?? 0),
                 cache_read_tokens: usage.cache_read_tokens + (response.usage?.cache_read_input_tokens ?? 0), cache_write_tokens: usage.cache_write_tokens + (response.usage?.cache_creation_input_tokens ?? 0), model_calls: usage.model_calls + 1 };
@@ -349,6 +358,8 @@ export async function planAgentTurn(ctx: AgentContext, generate: Generate, limit
                 for (const call of calls) {
                     let result: unknown;
                     try {
+                        if (!wireTools.some(t => t.name === call.name) && call.name === 'end_conversation')
+                            throw new Error('Not offered in this turn');
                         result = await tools.execute(call.name, call.input);
                     }
                     catch (error) {

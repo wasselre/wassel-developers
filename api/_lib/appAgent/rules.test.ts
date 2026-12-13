@@ -11,10 +11,10 @@ import { TurnTools } from './tools.js';
 import { EMPTY_COMPANY_PROFILE } from '../../../src/lib/companyProfile/format.js';
 import { DEFAULT_ASSISTANT_SETTINGS as DEFAULTS, brokerDeclineLine, handoverLine, refusalLine, type AssistantSettings } from '../../../src/lib/whatsappAgent/settings.js';
 import {
-  BUILT_IN_COUNTS, BUILT_IN_OPT_OUT_EXACT, DEFAULT_ASSISTANT_RULES, DEFAULT_OPT_OUT_EXACT, DEFAULT_OPT_OUT_PHRASES, DEFAULT_VISIT_TIMEZONE, DEFAULT_WAIT_SECONDS, firstPreRule, fixedLine, timedCallAsk, greetedToday, isBareGreetingBy, isOptOutBy, handoverSignalsBy,
+  BUILT_IN_COUNTS, BUILT_IN_OPT_OUT_EXACT, DEFAULT_ASSISTANT_RULES, DEFAULT_OPT_OUT_EXACT, DEFAULT_OPT_OUT_PHRASES, DEFAULT_VISIT_TIMEZONE, DEFAULT_WAIT_SECONDS, firstPreRule, wholeMessageStop, fixedLine, timedCallAsk, greetedToday, isBareGreetingBy, isOptOutBy, handoverSignalsBy,
   readAssistantRules, rulesPayload, rulesProblem, type AssistantRules,
 } from '../../../src/lib/whatsappAgent/rules.js';
-import { EXTRA_OPT_OUT_PHRASES } from '../../../src/lib/whatsappAgent/builtInWords.js';
+import { EXTRA_OPT_OUT_PHRASES, STOP_CONFIRMATION_TEXT } from '../../../src/lib/whatsappAgent/builtInWords.js';
 import { whatsappAgent as config } from '../../../config/runtimeBindings.js';
 
 const company = { ...EMPTY_COMPANY_PROFILE, display_name_ar: 'شركة الاختبار', display_name_en: 'Sample Developer' };
@@ -101,6 +101,28 @@ describe('«وقف» alone (Saad, 13 Dec)', () => {
     const anywhere = rules((x) => { x.opt_out_phrases.push('وقف'); });
     expect(isOptOutBy(anywhere, 'وقف')).toBe(true);
     expect(isOptOutBy(anywhere, 'وقف لو سمحت')).toBe(true);
+  });
+});
+
+describe('the whole message as a stop, and the way back', () => {
+  it.each(['stop', 'STOP!', 'إيقاف', 'إيقاف؟', 'وقف', '«وقّف»', 'لا ترسل', 'الغاء الاشتراك.', 'unsubscribe', 'remove my number', 'opt-out'])('«%s» is a built-in stop', (said) => expect(wholeMessageStop(rules(), said)).toEqual({ word: null }));
+  it.each(['', '؟', 'وقف الرسائل لو سمحت', 'لا ترسل لي شقق', 'عندي وقف', 'stop by tomorrow', 'ابي شقة', 'خلاص'])('«%s» is not', (said) => expect(wholeMessageStop(rules(), said)).toBeNull());
+  it('names the company\'s own word, from either list, only as the whole message', () => {
+    const r = rules((x) => { x.opt_out_exact.push('خلاص'); x.opt_out_phrases.push('لا تزعجنا', 'وقف'); });
+    expect([wholeMessageStop(r, 'خلاص.'), wholeMessageStop(r, 'لا تزعجنا!'), wholeMessageStop(r, 'وقف'), wholeMessageStop(r, 'خلاص ابي الفيلا')]).toEqual([{ word: 'خلاص' }, { word: 'لا تزعجنا' }, { word: null }, null]);
+  });
+  const first = (text: string, r = rules(), s = settings()) => firstPreRule({ text, settings: s, rules: r, handsOver: () => true, greetedToday: true });
+  it.each(['START', 'start.', 'اشتراك', ' اشتراك! '])('«%s» is the way back, however often it greeted today', (said) => expect(first(said)).toEqual({ kind: 'opt_back', greeting: true }));
+  it.each(['كم الاشتراك', 'start with the villa', 'ابي اشتراك'])('«%s» is not', (said) => expect(first(said).kind).not.toBe('opt_back'));
+  it('stands after the stop and before brokers, hand-over and greetings, even when a company uses the word there', () => {
+    const own = rules((x) => { x.broker.words.push('start'); x.signals.person_ask.push('start'); x.greeting.words.push('start'); });
+    expect(first('start', own, settings({ broker_policy: 'decline' }))).toEqual({ kind: 'opt_back', greeting: true });
+    expect(first('start', rules((x) => { x.opt_out_exact.push('start'); }))).toEqual({ kind: 'opt_out', word: 'start' });
+    expect(first('start', rules((x) => { x.greeting.enabled = false; }))).toEqual({ kind: 'opt_back', greeting: false });
+  });
+  it('the confirmation is no greeting of today, in either line\'s wording', () => {
+    const said = (text: string) => greetedToday([{ role: 'agent', at: NOW, text }], NOW, rules());
+    expect([said(STOP_CONFIRMATION_TEXT), said('تم إيقاف رسائلنا الجماعية لك. للعودة اكتب: اشتراك'), said('حياك الله')]).toEqual([false, false, true]);
   });
 });
 

@@ -94,6 +94,13 @@ export const STOP_CONFIRMATION = {
   ar: 'تم إيقاف رسائلنا التلقائية لك. للعودة اكتب: اشتراك',
   en: "We've stopped our automatic messages to you. To get them again, reply START.",
 } as const;
+/** The message as it is sent: both languages, whatever the customer wrote in. */
+export const STOP_CONFIRMATION_TEXT = `${STOP_CONFIRMATION.ar}\n${STOP_CONFIRMATION.en}`;
+/**
+ * The confirmation stands on the assistant's side of the chat, but it answered nothing: no greeting, no first reply.
+ * Read by how it opens, so the official line's own wording («تم إيقاف رسائلنا الجماعية») counts too.
+ */
+export const isStopConfirmation = (text: string): boolean => text.trim().startsWith('تم إيقاف رسائلنا ');
 
 /** Real-data ways to ask for a person, added to the built-in person_ask signal (rules.ts). Matched on folded text. */
 export const EXTRA_PERSON_ASK = /(?:ابي|ابغي|ابغى|اريد|ودي)? ?احد (?:يكلمني|يتواصل معي|يتصل علي)|تواصل معي|تواصلو معي|كلمني|ابي اتصال|ممكن (?:اتصال|مكالمه)|ممكن رقم (?:التواصل|الموظف|المسؤول|المندوب|مدير|جوال|جوالك|المبيعات)|ارسل(?:ي|وا|و)? (?:لي )?رقم(?:كم|ك)|مدير (?:المبيعات|التسويق)|(?:can i|could i|i want to) (?:call|speak|talk)|(?:give me|send me) (?:your|a) number|call me/;

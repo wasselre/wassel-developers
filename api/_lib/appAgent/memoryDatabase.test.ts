@@ -35,7 +35,7 @@ beforeAll(async () => {
       detected_at timestamptz NOT NULL DEFAULT now(), portal_done_at timestamptz, portal_result jsonb, officer_done_at timestamptz, officer_result jsonb);
     -- The service role reads every table on a real stack.
     ALTER ROLE service_role BYPASSRLS; GRANT SELECT ON public.chat_messages, public.app_wa_agent_conversations TO service_role;`);
-  for (const suffix of ['_wa_agent_memory.sql', '_wa_agent_staff_sends.sql', '_wa_agent_context_voice.sql'])
+  for (const suffix of ['_wa_agent_memory.sql', '_wa_agent_staff_sends.sql', '_wa_agent_context_voice.sql', '_wa_agent_opt_back.sql'])
     await db.exec(readFileSync('./supabase/migrations/' + readdirSync('./supabase/migrations/').find((n) => n.endsWith(suffix))!, 'utf8'));
   await db.exec(`INSERT INTO app_whatsapp_connections(session_name,expected_phone,purpose,pairing_enabled,paired_phone,inbound_enabled) VALUES
     ('${LINE}','+966500000000','sales',true,'+966500000000',true),('app_second','+966500000009','sales',true,'+966500000009',true);`);
@@ -346,7 +346,7 @@ describe('the direct read of the chat', () => {
       ['audio', 'out', '', 'staff voice', null, null, at(5)], ['image', 'in', '', null, 'look at this', null, at(6)], ['image', 'in', null, null, null, null, at(7)],
       ['document', 'in', 'file text', null, 'caption', null, at(8)], ['video', 'in', '', 'spoken', 'caption', null, at(9)], ['video', 'out', null, null, 'ours', 'ai', at(10)],
       ['sticker', 'in', null, null, null, null, at(11)], ['reaction', 'in', '👍', null, null, null, at(12)], ['revoked', 'in', 'x', null, null, null, at(13)], ['notification', 'in', 'x', null, null, null, at(14)],
-      ['call_log', 'in', 'x', null, null, null, at(15)], ['protocol', 'in', 'x', null, null, null, at(16)], ['text', 'in', '😀'.repeat(4100), null, null, null, at(17)], ['text', 'in', '  ', null, null, null, at(18)],
+      ['call_log', 'in', 'x', null, null, null, at(15)], ['protocol', 'in', 'x', null, null, null, at(16)], ['text', 'in', '😀'.repeat(4100), null, null, null, at(17)], ['text', 'in', '  ', null, null, null, at(18)], ['text', 'out', 'the confirmation of a stop', null, null, 'opt_out', at(19)],
       ['text', 'in', 'a "quoted" \\ line\nbreak', null, null, null, '2026-12-08T10:00:00.123456Z'],
     ];
     const record = await one<string>(`select id from records where data->>'wid'=$1`, [c.wid]);
@@ -359,7 +359,9 @@ describe('the direct read of the chat', () => {
       if (i === 0) { await call('app_wa_agent_enqueue', { p_session: LINE, p_message: `${LINE}-${c.wid}-0` }); job = await claim(c); }
     }
     const context = contextFromSnapshot(await call<AgentContext>('app_wa_agent_context', { p_job: job.id, p_token: job.token }));
-    expect(context.messages).toHaveLength(16);
+    expect(context.messages).toHaveLength(17);
+    // The line confirming a stop is the assistant's side, never a colleague's.
+    expect(context.messages.find((m) => m.text === 'the confirmation of a stop')?.role).toBe('agent');
     expect(await readChatMessages(svc, { session: LINE, chat_wid: c.wid }, null, 100)).toEqual(context.messages);
     expect(context.messages.find((m) => m.voice)?.text).toContain('U-0214');
     // From a time on: the same list, shorter.

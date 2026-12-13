@@ -47,7 +47,7 @@ export async function readChatMessages(svc: SupabaseClient, chat: { session: str
     if (error || !data) throw new MemoryFailure('read_failed');
     return readableMessages((data as Array<{ id: string; flow: string; kind: string; body: string | null; transcript: string | null; media_caption: string | null; send_source: string | null; date: string }>).map(s => ({
         id: s.id,
-        role: s.flow === 'in' ? 'customer' : s.send_source === 'ai' ? 'agent' : 'human',
+        role: s.flow === 'in' ? 'customer' : s.send_source === 'ai' || s.send_source === 'opt_out' ? 'agent' : 'human',
         text: left((s.kind === 'audio' ? s.transcript : s.body || s.transcript || s.media_caption) || '[MEDIA_UNTRANSCRIBED]', 4000),
         at: s.date,
         media: s.flow === 'in' && (s.kind === 'image' || s.kind === 'document' || s.kind === 'video') ? s.kind : null,
